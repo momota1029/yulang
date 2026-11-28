@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74LiteralWhereCapture494
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+
+#print axioms literal_tail_capture_at_binder494
+#print axioms literal_tail_capture_keeps_the_same_slot494
+#print axioms literalTailSourceHead494
+#print axioms checked_candidate_reads_original_literal_tail_source494
+#print axioms original_literal_tail_source_is_at_most_one_declaration494
