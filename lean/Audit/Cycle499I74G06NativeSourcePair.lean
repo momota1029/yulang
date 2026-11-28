@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G06NativeSourcePair499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms indexed_g06_native_pair_replays_only_the_two_actual_source_endpoints499
+#print axioms declared_g06_window_has_exact_source_pair_indices499
+#print axioms actual_native_pair_keeps_the_two_original_syntax_values_in_every_fit499

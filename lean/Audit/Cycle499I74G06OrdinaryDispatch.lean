@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G06OrdinaryDispatch499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms original_g06_ordinary_dispatch_exact_at_the_supplied_frame499
+#print axioms each_accepted_g06_ordinary_dispatch_is_sound_in_every_original_model499

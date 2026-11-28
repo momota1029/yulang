@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74G06OrdinaryHead499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms checked_g06_equation_replays_the_original_ordinary_judgment499
+#print axioms original_ordinary_equation_read_has_an_exact_g06_wire499
+#print axioms g06_arbitrary_ordinary_head_iff_finite_center_wire499
+#print axioms g06_arbitrary_ordinary_head_list_iff_finite_ordered_wire499
+#print axioms checked_g06_ordinary_head_list_is_original_deep_head499
