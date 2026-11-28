@@ -1,0 +1,3 @@
+# Model and literal-frame meaning of the local report
+
+Ready and delayed use the same actual authored frame, unchanged argument triple, actual clause ID and occurrence, and the original candidate ordinal. The prepared evidence yields `DeepHead` and literal where meaning in every fitting model of that same State, from the original retained rows. It does not issue the where child or choose a candidate. A backed scalar mismatch excludes all captures for that exact candidate in a fitting state, not every candidate. The raw priority case can still be reconstructed as the existing R6 raw-root trace.

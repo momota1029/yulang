@@ -1,0 +1,3 @@
+# Keep original range names; recognize actual derivable bounds
+
+The C494 span used literal interval rows. C414's actual singleton X4 has no interval rows because all three endpoints coincide. Reuse the constructive directed bound closure on each of lower→center and center→upper, handling reflexive bounds directly, rather than inventing reflexive interval rows. Support is not filtered for ordinary bounds. Original roots/fields/where names and origin positions are those actually retained. Structural reads and the actual model use the new bound evidence and otherwise the same syntax and row receipts. C494's exact range still implies this form. Test both a true transitive original span with no direct interval and the unchanged legacy X4.
