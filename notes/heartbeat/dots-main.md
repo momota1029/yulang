@@ -3,9 +3,9 @@
 cycle: 499
 status: running
 started: 2026-11-28T22:31:33.000Z
-updated: 2026-11-28T22:31:58.099Z
-elapsed_min: 0
-activity: I-101 と前回の公開を照合し、G06 の一般構文の元相関を設計する
+updated: 2026-11-28T22:41:33.002Z
+elapsed_min: 10
+activity: 旧 Flat 入口を保つ分離型と生 K2 の優先度、同一モデル下での条件付き往復を対象検証
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c499
 last_local_commit: none
-resume_hint: 固定 G06Goal は変更しない。recursive where argument と実 authored alias の入力条件を分離する。
+resume_hint: 新旧 wire のラベル交差は禁止。次は実 where 再帰読取りを独立に検証する。
