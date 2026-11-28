@@ -1,0 +1,5 @@
+# Constructive finite alias closure
+
+Use the endpoints from the actual generators, not a bound on the largest literal name. For directed bounds, eliminate finite pivots by Warshall; fold over adjacency. The invariant is transitivity at all processed pivots, preservation at old pivots, and exact nonempty transitive reachability on the contained universe. Separately turn mutual bounds into undirected aliases, add only supported variable equations, and close again. Reflexive alias is checked directly, particularly for a fresh name outside both universes. Positive availability is an actual reachable supported constructor. This determines readiness without any conjectural rows, witnesses selected by the solver, or selection of the caller's Table. A separate report can still carry a frozen finite cut certificate.
+
+For execution, materialize an adjacency pair table after each pivot. The correctness bridge shows exactly the same boolean graph as the reference closure, including lookups outside the universe. It is ordinary list matrix tabulation, not recursive unfolding of exponentially repeated lookups.

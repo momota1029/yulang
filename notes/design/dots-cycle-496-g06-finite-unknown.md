@@ -1,0 +1,3 @@
+# finite unknown receipt
+
+Given a valid independent Table, represent the whole backward/forward supported alias component without guessing it from the raw candidate. The wire stores a transitive normalized bound table and one component list. Pair membership in both directions is exactly enough to preserve the list on bound-generated aliases, with equality handled by reflexivity. The bound table/region need not be minimal. The goal is both directions `(∃ wire, check … = true) ↔ ∀ tag, ¬ Knows …`. Same usable list implies same check. The existence theorem does not require choosing an authority, filling output goals, or semantic equivalence without a proof.
