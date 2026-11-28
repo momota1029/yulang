@@ -1,9 +1,11 @@
 # dots-main heartbeat
 
-cycle: 493
-status: completed
-started: 2026-11-28T16:26:22.212Z
-updated: 2026-11-28T17:16:23.360Z
-elapsed_min: 50
-activity: G06 の元 raw tail・alias/Supported・実候補 roster の部分を検証・公開。全 G06 は未完。
-report: notes/handoff/dots-cycle-493.md
+cycle: 494
+status: running
+started: 2026-11-28T17:34:25.773Z
+updated: 2026-11-28T17:34:38.638Z
+elapsed_min: 0
+activity: C493 完了を確認し、G06 の元 where 捕捉と実引数の境界を調査。
+workspace: /tmp/c494
+last_local_commit: none
+resume_hint: C493 の元 raw tail と元 roster を維持する。G04 の再開や where 選択の新設はしない。
