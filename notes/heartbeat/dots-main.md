@@ -1,9 +1,11 @@
 # dots-main heartbeat
 
-cycle: 497
-status: completed
-started: 2026-11-28T20:35:02.974Z
-updated: 2026-11-28T21:26:12.189Z
-elapsed_min: 51
-activity: 実元候補・三位置からの保留／可読／陽性不一致、索引付き直接照合と同じモデルでの意味を検証・公開。G06 全体は未完。
-report: notes/handoff/dots-cycle-497.md
+cycle: 498
+status: running
+started: 2026-11-28T21:30:36.240Z
+updated: 2026-11-28T21:31:06.521Z
+elapsed_min: 0
+activity: I-101 を確認。旧 Audit の相互 import 修正と不変の G06Goal の設計を開始
+workspace: /tmp/c498
+last_local_commit: none
+resume_hint: I-101 と C497 を再取得し、/tmp/c498 の検証ログから再開。
