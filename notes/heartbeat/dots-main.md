@@ -3,9 +3,9 @@
 cycle: 499
 status: running
 started: 2026-11-28T22:31:33.000Z
-updated: 2026-11-28T22:51:34.780Z
-elapsed_min: 20
-activity: 通常の根全体と再帰 where 全体の有限 Nat 往復、独立な原点の対を検証・公開
+updated: 2026-11-28T23:01:48.952Z
+elapsed_min: 30
+activity: 実 origin の declared 比較・DeepRead・混在 head を exact 化し、相関入力の余分な仮定を除去
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c499
-last_local_commit: c4941963
-resume_hint: 既存の declared 比較と DeepRead の有限化へ進む。固定 G06Goal と旧 Flat branch は変更しない。
+last_local_commit: 19b6e65
+resume_hint: B 公開済み。生 K2 と元 where の concrete entry を同じ固定入力で再監査する。

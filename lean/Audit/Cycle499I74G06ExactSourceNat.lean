@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74G06ExactSourceNat499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms g06_mixed_head_codec_round_trip499
+#print axioms g06_mixed_list_codec_round_trip499
+#print axioms g06_original_deep_head_has_exact_mixed_nat_wire499
+#print axioms original_g06_correlation_has_its_own_exact_finite_nat_reader499
+#print axioms g06_exact_nat_wire_is_an_unrestricted_original_correlation_iff499
