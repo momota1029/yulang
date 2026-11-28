@@ -3,9 +3,9 @@
 cycle: 495
 status: running
 started: 2026-11-28T18:28:38.273Z
-updated: 2026-11-28T18:58:38.837Z
-elapsed_min: 30
-activity: width / exact の裸の尾と mask の違い、元名の実 backing の定理を検証・公開。
+updated: 2026-11-28T19:08:38.713Z
+elapsed_min: 40
+activity: 元幅終端行の有限照合と、同じ実 X4 pending の二モデルを検証・公開。
 workspace: /tmp/c495
-last_local_commit: 34f8ddd
-resume_hint: 実 row ordinal と alias を読む有限証明、元 X4 の二モデルを次に照合する。
+last_local_commit: ee8f058
+resume_hint: 元 alias の全 hop、裏付け済みの三位置と、名前を作れない反例を次に読む。
