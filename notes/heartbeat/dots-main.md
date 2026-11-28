@@ -3,9 +3,9 @@
 cycle: 498
 status: running
 started: 2026-11-28T21:30:36.240Z
-updated: 2026-11-28T21:31:06.521Z
-elapsed_min: 0
-activity: I-101 を確認。旧 Audit の相互 import 修正と不変の G06Goal の設計を開始
+updated: 2026-11-28T21:40:36.242Z
+elapsed_min: 10
+activity: 16 本の監査依存を分離し、G06Goal を独立前提つきで記述。旧版の焦点依存を再構築中
 workspace: /tmp/c498
 last_local_commit: none
-resume_hint: I-101 と C497 を再取得し、/tmp/c498 の検証ログから再開。
+resume_hint: 旧版・新版の監査出力を比較してから公開。G06Goal は成文化のみ。
