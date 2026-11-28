@@ -1,0 +1,11 @@
+import Yulang.GeneralDeclarativeI65I74OriginalRawTailRoster493
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+
+#print axioms checkOriginalTailRole493_exact
+#print axioms checkTailCandidateLocalShape493_exact
+#print axioms checkOriginalRosterTailCandidate493_exact
+#print axioms checkOriginalIsolatedTailCandidate493_exact
+#print axioms checkedOriginalIsolatedTailCandidate493_sound
+#print axioms an_existing_X4_candidate_checks_at_its_original_roster_cell493
+#print axioms checkedOriginalIsolatedTailCandidate493_delays_the_named_lower
