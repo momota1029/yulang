@@ -1,11 +1,9 @@
 # dots-main heartbeat
 
 cycle: 496
-status: running
+status: completed
 started: 2026-11-28T19:31:58.188Z
-updated: 2026-11-28T20:18:29.552Z
-elapsed_min: 46
-activity: 正しく整形された non-Int head の独立補助を公開。任意の raw tag をそのまま不一致にしない対照も検証。
-workspace: /tmp/c496
-last_local_commit: 46967d0caf
-resume_hint: 全公開版を照合し、canonical 報告を完了する。
+updated: 2026-11-28T20:22:01.131Z
+elapsed_min: 50
+activity: 元 where の遅延・可読・実不一致・raw 根 K2 の区別と元 X4 を公開・検証。G06 全体は未完。
+report: notes/handoff/dots-cycle-496.md
