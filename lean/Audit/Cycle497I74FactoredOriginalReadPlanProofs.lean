@@ -1,0 +1,11 @@
+import Yulang.GeneralDeclarativeI65I74FactoredOriginalReadPlan497
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+#print axioms context_uses_the_exact_projected_scalar497
+#print axioms context_uses_the_exact_projected_constructor497
+#print axioms context_uses_the_exact_head_receipt_list497
+#print axioms availability_from_factored_span_probe_is_exact497
+#print axioms read_plan_availability_is_exact497
+#print axioms read_plan_mismatches_are_exact497
+#print axioms factored_original_roster_cell_is_exact497
+#print axioms factored_original_where_inventory_is_exact_for_every_packet497
