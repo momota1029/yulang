@@ -1,5 +1,5 @@
 import Yulang.GeneralDeclarativeI65I74NoOriginalMaskName495
-import Audit.Cycle494I74MaskedWhereCenter
+import Yulang.GeneralDeclarativeI65I74MaskedWhereCenterFixture498
 
 namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
 open CommonNominalFullCarrier (Ty Row record mask observeTy Equivalent)

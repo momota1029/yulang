@@ -1,5 +1,5 @@
 import Yulang.GeneralDeclarativeI65I74TypedHeadMismatchBoundary496
-import Audit.Cycle494I74KnownFieldWhereExamples
+import Yulang.GeneralDeclarativeI65I74KnownFieldWhereExamplesFixture498
 
 set_option maxHeartbeats 10000000
 namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

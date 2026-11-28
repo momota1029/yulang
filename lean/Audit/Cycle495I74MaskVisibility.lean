@@ -1,5 +1,5 @@
 import Yulang.GeneralDeclarativeI65I74MaskWhereVisibility495
-import Audit.Cycle495I74OriginalMaskTripletExamples
+import Yulang.GeneralDeclarativeI65I74OriginalMaskTripletExamplesFixture498
 
 namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
 open GeneralDeclarativeHead320 (Equation)

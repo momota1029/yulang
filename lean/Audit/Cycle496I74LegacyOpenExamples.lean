@@ -1,5 +1,5 @@
 import Yulang.GeneralDeclarativeI65I74LegacyOpenPending496
-import Audit.Cycle414I74OpenTailSpecX4
+import Yulang.GeneralDeclarativeI65I74OpenTailSpecX4Fixture498
 
 namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
 open GeneralDeclarativeWitnessOrigins350 (Table Attached)

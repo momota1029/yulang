@@ -1,5 +1,5 @@
 import Yulang.GeneralDeclarativeI65I74RawK2WireCompleteness496
-import Audit.Cycle496I74RawK2Examples
+import Yulang.GeneralDeclarativeI65I74RawK2ExamplesFixture498
 
 namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
 open GeneralDeclarativeWitnessCycle350 (Wire)
