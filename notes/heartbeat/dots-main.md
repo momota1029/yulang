@@ -3,9 +3,9 @@
 cycle: 494
 status: running
 started: 2026-11-28T17:34:25.773Z
-updated: 2026-11-28T18:04:31.524Z
-elapsed_min: 30
-activity: 元 clause の位置と実フレームの同じ引数を検証・公開。source 読みと Delayed を区別。
+updated: 2026-11-28T18:15:05.219Z
+elapsed_min: 40
+activity: 下・中央・上を元の record/where と同じ順に読む三位置の証明を検証・公開。
 workspace: /tmp/c494
-last_local_commit: fc44bd2
-resume_hint: 三位置の実 origin／record 行と、中央・上端が既知でも lower が未知の対照を進める。
+last_local_commit: ce0ddaa
+resume_hint: 実違い scalar と Backed の関係、元中心行なしの再構成とモデル反例を残す。
