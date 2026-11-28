@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74OriginalRawTail493
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+
+#print axioms checkOriginalTailOrigin493_exact
+#print axioms checkOriginalRawTailFragment493_exact
+#print axioms checkOriginalRawUnboundTail493_exact
+#print axioms checkedOriginalRawUnboundTail493_excludes_original_root_K2
+#print axioms existingOpenTail414_supplies_original_raw_fragment493
+#print axioms originalRawUnboundTail493_rejects_direct_tail_row
+#print axioms originalRawUnboundTail493_rejects_root_K2
+#print axioms originalRawTailNames493_unique_for_same_wire
