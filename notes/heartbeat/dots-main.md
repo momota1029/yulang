@@ -3,9 +3,9 @@
 cycle: 497
 status: running
 started: 2026-11-28T20:35:02.974Z
-updated: 2026-11-28T20:35:11.933Z
-elapsed_min: 0
-activity: 前周の正常終了と I-100 を確認。実 roster から元の where 判定を回収する条件を調べる
+updated: 2026-11-28T20:45:02.977Z
+elapsed_min: 10
+activity: 元の候補順と宣言番号の回収、元三位置の全探索、中心だけの実型不一致が小規模検査を通過
 workspace: /tmp/c497
 last_local_commit: none
-resume_hint: /tmp/c497 を確認し、直前の公開 C496 と固定 authority から再開。
+resume_hint: /tmp/c497 の A–C の独立 Audit。候補ごとに可読・保留と型不一致を保持する D の統合を続行。
