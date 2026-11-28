@@ -1,9 +1,11 @@
 # dots-main heartbeat
 
-cycle: 491
-status: completed
-started: 2026-11-28T14:34:46.221Z
-updated: 2026-11-28T15:24:46.225Z
-elapsed_min: 50
-activity: 元 tape と局所証拠の二段検証、古い receipt の再生境界、正確な有限証拠の生成を検証し公開。既存削除 0。
-report: notes/handoff/dots-cycle-491.md
+cycle: 492
+status: running
+started: 2026-11-28T15:31:34.856Z
+updated: 2026-11-28T15:31:40.052Z
+elapsed_min: 0
+activity: I-100 の期限。固定命題の各節を同じ検査器で照合し、対象を絞って検証。
+workspace: /tmp/c492/local-history
+last_local_commit: none
+resume_hint: 最新版 I-100 を確認し、G05 の候補順・実訪問の拒否根拠について独立な検証を続ける。
