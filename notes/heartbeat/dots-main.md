@@ -1,9 +1,11 @@
 # dots-main heartbeat
 
-cycle: 492
-status: completed
-started: 2026-11-28T15:31:34.856Z
-updated: 2026-11-28T16:21:36.431Z
-elapsed_min: 50
-activity: 固定 G05Goal を閉じ、元の検査器の後方互換、全適合モデルでの健全性、有限証拠、監査と公開内容の照合まで完了。
-report: notes/handoff/dots-cycle-492.md
+cycle: 493
+status: running
+started: 2026-11-28T16:26:22.212Z
+updated: 2026-11-28T16:26:29.070Z
+elapsed_min: 0
+activity: 新しい inbox と C492 の完了を確認。G06 の open-tail 境界を照合。
+workspace: /tmp/c493/local-history
+last_local_commit: none
+resume_hint: 最新版 inbox と C492 完了報告の後、G06 の open tail の保留と既知不一致を区別する。
