@@ -1,11 +1,9 @@
 # dots-main heartbeat
 
 cycle: 495
-status: running
+status: completed
 started: 2026-11-28T18:28:38.273Z
-updated: 2026-11-28T19:14:08.841Z
-elapsed_min: 45
-activity: 実 alias、元三位置の where と出所、外側マスク、既存名の不存在を検証・公開。
-workspace: /tmp/c495
-last_local_commit: 73a23b6
-resume_hint: 最終各ファイルの byte と検証範囲を読み戻し、G06 全体とは別に報告する。
+updated: 2026-11-28T19:18:38.842Z
+elapsed_min: 50
+activity: 元 where 三位置、mask と実尾の同値条件、名前のない中心の反例を検証・公開。G06 全体は未完。
+report: notes/handoff/dots-cycle-495.md
