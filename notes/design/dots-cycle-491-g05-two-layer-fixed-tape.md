@@ -1,0 +1,3 @@
+# C491: replay a fixed G05 tape in two layers
+
+Keep the original C488 entry and C487 G05Goal unchanged. Read the exact roots and complete authored tape once without local receipts, in both the original nonempty case and the existing zero-argument case. Check the same reader/final report, not a new type rule. Show that a failed structural replay cannot be repaired with local tokens and that a successful full report projects to the unchanged original receipts and signs. Then factor report reification over a particular passed structural tape into per-original-slot local obligations, without reconstructing any authority or changing a candidate choice. The independent visit and local protocol remain separate named premises; do not return to G04 or package G05Goal here.

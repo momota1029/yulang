@@ -3,9 +3,9 @@
 cycle: 491
 status: running
 started: 2026-11-28T14:34:46.221Z
-updated: 2026-11-28T14:44:46.223Z
-elapsed_min: 10
-activity: 元根・候補 tape の検査と局所証拠を二段階に分離。対象の焦点検証と arity 0 の対照を継続。
+updated: 2026-11-28T14:54:46.227Z
+elapsed_min: 20
+activity: 旧 checker と等しい二段読み戻し、同じ固定 tape で任意の exact report を完成できることを焦点検証し公開。
 workspace: /tmp/c491/local-history
-last_local_commit: none
+last_local_commit: a71c7fb0b4
 resume_hint: 最新版 I-100 を確認し、G05 の候補順・実訪問の拒否根拠について独立な検証を続ける。
