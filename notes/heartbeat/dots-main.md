@@ -3,9 +3,9 @@
 cycle: 496
 status: running
 started: 2026-11-28T19:31:58.188Z
-updated: 2026-11-28T20:18:14.571Z
+updated: 2026-11-28T20:18:29.552Z
 elapsed_min: 46
-activity: 元の raw 行に付着しない入力表を排除する検査と対照を公開。
+activity: 正しく整形された non-Int head の独立補助を公開。任意の raw tag をそのまま不一致にしない対照も検証。
 workspace: /tmp/c496
-last_local_commit: e606a402df
-resume_hint: 型付き head 不一致の別補助と対照を検証。
+last_local_commit: 46967d0caf
+resume_hint: 全公開版を照合し、canonical 報告を完了する。
