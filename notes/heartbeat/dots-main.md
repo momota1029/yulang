@@ -3,9 +3,9 @@
 cycle: 498
 status: running
 started: 2026-11-28T21:30:36.240Z
-updated: 2026-11-28T21:50:37.239Z
-elapsed_min: 20
-activity: 旧 Audit の16依存を除き、同一監査出力と G06Goal の型を確認して中間公開
+updated: 2026-11-28T22:00:37.285Z
+elapsed_min: 30
+activity: 独立 provenance・一般 open 構文・実 clause の全変数引数を元座標で検証し公開
 workspace: /tmp/c498
-last_local_commit: 972d302c0d
-resume_hint: A 公開済み。G06 の一般局所証拠、元 clause 読みと独立な可視根拠の部品を引き続き検証。
+last_local_commit: fddc4ac796
+resume_hint: B 公開済み。生の根・実 typed field・解禁の変化比較と、二 role の実モデルを確認する。
