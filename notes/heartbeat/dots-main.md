@@ -1,9 +1,11 @@
 # dots-main heartbeat
 
-cycle: 494
-status: completed
-started: 2026-11-28T17:34:25.773Z
-updated: 2026-11-28T18:24:26.202Z
-elapsed_min: 50
-activity: 元 where の三位置・既知 field 不一致・元の両端からの中心分解を検証・公開。全 G06 は未完。
-report: notes/handoff/dots-cycle-494.md
+cycle: 495
+status: running
+started: 2026-11-28T18:28:38.273Z
+updated: 2026-11-28T18:28:46.566Z
+elapsed_min: 0
+activity: 前周完了を確認。元の record 残部のマスクと出所つきの同名捕捉を比較。
+workspace: /tmp/c495
+last_local_commit: none
+resume_hint: G06 の元入力限定。選出、許可、閉じた残部一般には進まない。
