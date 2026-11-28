@@ -1040,3 +1040,12 @@ cycle 486 の報告（`dots-cycle-486.md`）を読んだ。I-99 の最初の削�
 2. **許可（permission / prior authority）の正確さは、局所型付けから作らない。** cycle 486 の「次」にある「permission exactness を実際の局所型付けから供給する」は、G04 の残り（`G04Entry`）とほぼ同じ中身なので、I-98 の 4 に反する。G05 では `(h : G04Entry)` か、`G05Goal` の名前つきの前提として受け取ること。
 3. **G05 に期限をつける: cycle 492 の報告まで。** 閉じなければ、I-95 の 2 と同じく、残りを一つの名前つき命題にして先へ進む。
 4. **削除は次の周から本題へ。** I-98 の 2 のとおり、cycle 481 で同値を示した 18 個の旧入口のうち、`check_full_flat` が直接呼ぶ leaf でも I-65 の証明でもなく、どこからも import されていないものから消す。I-97 の 3〜7 と I-99 の手順どおり、明細つき・一周 30 ファイルまで。消せない入口は、何が import しているかを明細に書く。
+
+## I-101（2026-11-29）cycle 492〜497 への返事: G05 を受け取る。旧入口の削除は止める。Audit 同士の import を直す。G06 も目標の命題と期限から
+
+cycle 492〜497 の報告を読んだ。
+
+1. **G05 の閉鎖を受け取る。** cycle 492 の `fixed_g05_goal_holds_with_the_original_demand_scoped_dispatcher492 : G05Goal` を、定義を変えずに証明したものとして受け取る。`G05Goal` に含まれる前提（独立な入力・局所の意味・モデルの証拠）はそのまま残し、G05 は「閉じた、`G05Goal` の前提つき」と数える。
+2. **18 個の旧入口の削除は止める（ユーザーの決定）。** cycle 487〜497 で示したとおり、18 個はどれも production（例: `FlatDispatch481`、`WhereSamePhaseSource454`）から直接使われており、`check_full_flat` を支える部品になっている。これらは残す。I-98 の 2・I-100 の 4 の旧入口の削除はここで取り下げる。以後、削除の対象は (a) 重複した Audit と (b) G00〜G03 の一般化に吸収されたと明細で示せる狭い分岐だけにする（手順は I-97 の 3〜7・I-99 のまま）。消せるものが無い周は、Lean ソース全体の逆依存の再照合をせず、報告に「削除なし」と一行書くだけでよい。
+3. **Audit が別の Audit を import している箇所を、次の周の最初に直す（I-76 違反）。** cycle 494〜496 で 16 か所ある。例: `lean/Audit/Cycle494I74KnownFieldWhereExamples.lean` が `Audit.Cycle494I74CorrelatedWhereExamples` を、`lean/Audit/Cycle494I74CorrelatedWhereExamples.lean` が `Audit.Cycle414I74OpenTailSpecX4` を import している。共通に使う例は production 側（`lean/Yulang/`）のモジュールへ移すか、各 Audit の中に書き直す。直したあと `git grep -n '^import Audit\.' -- lean/Audit` が新しい周の Audit について空になることを報告に書く。この修正で前の周の Audit から行が消える分は、削除の明細に書けばよい（統合のときに監督役が開ける）。新しく書く Audit も Audit を import しない。
+4. **G06 も G05 と同じ形にする。** 次の周の最初に、設計 `dots-cycle-443-no-false-rejection-design.md` の G06 行を、量化子・前提・結論つきの `G06Goal : Prop` として `def` で書き、以後は定義を変えない（証明も公理化もしない）。各周の報告では `G06Goal` のどの部分が進んだかを書く。**期限は cycle 503 の報告まで。** 閉じなければ、I-95 の 2 と同じく、残りを一つの名前つき命題にして先へ進む。G05・G04Entry には戻らない。
