@@ -8910,3 +8910,4 @@ import Yulang.GeneralDeclarativeI65I74G06MixedHead499
 import Yulang.GeneralDeclarativeI65I74G06ModeWindow499
 import Yulang.GeneralDeclarativeI65I74G06NativeDeep499
 import Yulang.GeneralDeclarativeI65I74G06NativeDeepExact499
+import Yulang.GeneralDeclarativeI65I74G06ConcreteEntry499
