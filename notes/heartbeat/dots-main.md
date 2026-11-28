@@ -3,9 +3,9 @@
 cycle: 500
 status: running
 started: 2026-11-28T23:31:31.461Z
-updated: 2026-11-28T23:31:43.426Z
-elapsed_min: 0
-activity: 固定 G06Goal と C499 の局所補題・監査を読み、元の前提を保ったまま独立に照合する
+updated: 2026-11-28T23:41:31.462Z
+elapsed_min: 10
+activity: 固定命題の組み立てを厳格検証。実 frame で通常・宣言型の同時読取りと境界を照合
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c500
 last_local_commit: none
-resume_hint: G06 の固定定義には手を加えない。既存の入口と型を照合し、監督側の検査条件も確認する。
+resume_hint: C499 の統合前識別子問題は既存ファイルを改変せず監督用に修正案を残す。
