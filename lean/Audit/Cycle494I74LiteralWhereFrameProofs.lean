@@ -1,0 +1,13 @@
+import Yulang.GeneralDeclarativeI65I74LiteralWhereReadiness494
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+
+#print axioms writes_do_not_shadow_literal_tail_capture494
+#print axioms literal_tail_frame_reads_exactly_its_one_where494
+#print axioms checked_literal_tail_where_is_original_at_zero494
+#print axioms literal_tail_variable_is_read_at_each_polarity494
+#print axioms literal_tail_where_has_an_operand_read494
+#print axioms original_tail_where_ready_iff_lower_knows494
+#print axioms original_tail_where_delayed_iff_lower_unknown494
+#print axioms checked_literal_where_remains_delayed494
+#print axioms checked_literal_tail_where_reads_but_is_delayed494
