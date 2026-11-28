@@ -1,0 +1,3 @@
+# Check the provenance packet's raw row membership before using it
+
+The C496 conditional semantics assumes an Attached table. A packet interface checks that the purported authored and produced entries really belong to the current raw ordinary state before the non-K2 report. This is only physical attachment: it does not turn a claimed completed owner or an authored marker into authority. The caller still supplies source/release metadata independently. An actually attempted raw recursive root yields the existing rejection even if the supplied readiness table has a malformed row; malformed input by itself is not a goal's pending, mismatch, or rejection verdict.
