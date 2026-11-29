@@ -1,0 +1,3 @@
+# C512: compose the existing exact semantic subtraction without printing new rows
+
+Prove an algebraic fact about the already-defined `GeneralDeclarativeExactDelete337.subtract`, for every value of the existing regular nominal carrier: deleting first and then last equals deleting the concatenation of their label lists. This is not a new rule for open tails, operator distribution, or required/optional fields. Factor through recordShell idempotence and commutation (including the existing bottom shell with key zero) and the two-filter calculation on hidden labels. Use precise carrier equality, and show why an opaque typed endpoint still cannot acquire an executable closed printed residual from this equality alone. Keep the original route and verdict unchanged.
