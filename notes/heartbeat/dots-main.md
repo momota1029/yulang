@@ -3,9 +3,9 @@
 cycle: 511
 status: running
 started: 2026-11-29T10:30:00.000Z
-updated: 2026-11-29T10:51:35.336Z
-elapsed_min: 21
-activity: prove automatically computed compact C415 packet complete for exactly the historical checker
+updated: 2026-11-29T10:55:33.223Z
+elapsed_min: 25
+activity: prove exact same-model meaning for proposals with already true rows, including the outputless real case
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c511
-last_local_commit: ef0b8ea
-resume_hint: make the precise same-model condition for an independently proposed write explicit
+last_local_commit: 87e727e
+resume_hint: check sparse representation limits of the historical certificate independently
