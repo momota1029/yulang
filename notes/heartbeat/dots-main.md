@@ -3,9 +3,9 @@
 cycle: 515
 status: running
 started: 2026-11-29T14:30:00.000Z
-updated: 2026-11-29T14:35:48.839Z
-elapsed_min: 5
-activity: share strict predecessor searches without changing site mask order
+updated: 2026-11-29T14:39:01.984Z
+elapsed_min: 9
+activity: share base rank words and exactly move each original site bit
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c515
-last_local_commit: be17481
-resume_hint: C515 共有検索を基準に、元の数値マスクを各サイト順へ正確に移す。
+last_local_commit: 98999d7
+resume_hint: 複数形の型付き測定・順位の再符号化を検証する。
