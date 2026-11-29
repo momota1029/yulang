@@ -2,10 +2,10 @@
 
 cycle: 516
 status: running
-started: 2026-11-29T15:30:00.000Z
-updated: 2026-11-29T15:55:14.311Z
-elapsed_min: 25
-activity: Prove exact numeric frame footprint parsing
+started: 2026-11-29T15:27:09.000Z
+updated: 2026-11-29T15:57:10.210Z
+elapsed_min: 30
+activity: G07 の元の prewrite 報告と選択木の有限 replay を検証する。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c516
 last_local_commit: cb8df20
-resume_hint: Review the remaining reachable authorized source reader and run the aggregate focused verification.
+resume_hint: 固定 G07Goal515、旧 G07、raw K2 を変更しない。検証済みの段階だけを公開。
