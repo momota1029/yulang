@@ -3,9 +3,9 @@
 cycle: 504
 status: running
 started: 2026-11-29T03:36:36.595864Z
-updated: 2026-11-29T04:06:39.105Z
-elapsed_min: 30
-activity: synchronized ordinary transport covers record, variant, pair, and invariant nominal; checked same-model example
+updated: 2026-11-29T04:16:39.126Z
+elapsed_min: 40
+activity: native shape exclusion admits an actual incompatible-window fixture with both original model interfaces; G05 positive receipt exact
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c504
-last_local_commit: proved C local commits
-resume_hint: continue native shape exclusion without choosing a language rule; no false SourceSupply premise
+last_local_commit: proved D local commits
+resume_hint: audit exact published bytes; keep G07 and immutable SourceSupply out of scope
