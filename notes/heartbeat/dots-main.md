@@ -3,9 +3,9 @@
 cycle: 505
 status: running
 started: 2026-11-29T04:30:00.002Z
-updated: 2026-11-29T05:10:50.695Z
-elapsed_min: 40
-activity: verified a fixed real mixed source witness with factored capture and complete old replay
+updated: 2026-11-29T05:11:01.648Z
+elapsed_min: 41
+activity: verified chosen native support is fallback independent, full mixed recheck is not
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c505
-last_local_commit: 72a524eeb66aa5ec33b8742c38620ce6987b0858
-resume_hint: separate stable native prerequisites from the full old recheck
+last_local_commit: 01fe5450ed71e235ab13965d8d4b13f7b2f60674
+resume_hint: report guarded certificates only; no global mixed semantics change
