@@ -3,9 +3,9 @@
 cycle: 517
 status: running
 started: 2026-11-29T16:34:24.000Z
-updated: 2026-11-29T16:55:54.454Z
-elapsed_min: 21
-activity: verify real whole merged payload and separate approved nominal joins
+updated: 2026-11-29T17:03:24.098Z
+elapsed_min: 29
+activity: show normalized whole-merge meaning and finite exact local report completeness
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c517
-last_local_commit: eb787d6
-resume_hint: Three plain binders on a real non-int fit share the exact three original slots. Continue normalized translation, raw visit boundary, and all-fit invariance.
+last_local_commit: 911606d
+resume_hint: Raw root veto unchanged; no unvisited branch inspection; preserve issuer and ordered names. Work on actual approved nominal bridge without widening language policy.
