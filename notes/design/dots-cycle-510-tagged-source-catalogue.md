@@ -1,0 +1,3 @@
+# C510 tagged physical catalogue
+
+A physical row is either the checked ordered source input or a real prior C381 written unary join. Both are scoped by the same full request and physical slot. Case distinction is a property of the supplied source evidence, never a fallback on reader failure. Count all exact-request rows before conversion, including failed and differently tagged rows. Then the common source visit planner checks the same literal original ordered children. Tests cover the pinned C509 parent-child pair and the actual previously compiled C357 join with B6 evidence at exactly its original output; no mixed-tree existence is claimed for fixtures in distinct compiler states.
