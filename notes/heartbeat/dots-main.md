@@ -3,9 +3,9 @@
 cycle: 519
 status: running
 started: 2026-11-29T18:30:41.000Z
-updated: 2026-11-29T18:53:40.763Z
-elapsed_min: 22
-activity: connect a computed nonpoint signed election to its exact original where fulfilment and associated write
+updated: 2026-11-29T18:56:03.966Z
+elapsed_min: 25
+activity: prove guarded open receipt existence and kernel-check a returning child and nonempty literal postfits
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c519
-last_local_commit: 4444fba
-resume_hint: Add concrete compatible post-write models and any general existence lemma after strict kernel checking.
+last_local_commit: 375fe20
+resume_hint: Audit the known no-split rule for any all-plain group, not only concrete fixture; aggregate exact read-back.
