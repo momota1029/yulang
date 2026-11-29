@@ -3,9 +3,9 @@
 cycle: 521
 status: running
 started: 2026-11-29T20:30:00.501Z
-updated: 2026-11-29T20:50:01.705Z
-elapsed_min: 20
-activity: 通常と native を同じ選択済みフレームの第0・第1引数で実際に読み戻し、順序・保留中の端点・偽の点化も検査
+updated: 2026-11-29T20:53:29.008Z
+elapsed_min: 23
+activity: 同一の実フレームで通常・非一点 native・元の where・異なる二つの B6 を検証し、共通の書込み後モデルを構成
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c521
-last_local_commit: 2ecf416
-resume_hint: 元の where 子と二つの出力、および両方の行を適用した実モデルまで照合
+last_local_commit: d7f5cb1
+resume_hint: 同じソース証拠を合流後の状態へ移しても、新しい書込みから照合結果が生まれないことを確認
