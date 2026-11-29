@@ -2,10 +2,10 @@
 
 cycle: 516
 status: running
-started: 2026-11-29T15:27:09.000Z
-updated: 2026-11-29T15:37:10.088Z
-elapsed_min: 10
-activity: G07 の元の prewrite 報告と選択木の有限 replay を検証する。
+started: 2026-11-29T15:30:00.000Z
+updated: 2026-11-29T15:37:55.033Z
+elapsed_min: 7
+activity: read all original event outputs from finite original frame tables instead of storing them
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c516
-last_local_commit: 385a125
-resume_hint: 固定 G07Goal515、旧 G07、raw K2 を変更しない。検証済みの段階だけを公開。
+last_local_commit: c814920
+resume_hint: 物理テーブルの過強な全 frame 網羅条件と、実際に観測される有限座標を検証する。
