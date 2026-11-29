@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 517
-status: completed
-started: 2026-11-29T16:34:24.000Z
-updated: 2026-11-29T17:24:45.732Z
-elapsed_min: 50
-activity: sealed G07 producer remainder and G08 whole payload local proof
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c517
-last_local_commit: b4216d9
-resume_hint: G07 stays incomplete under G07OriginalSplitSourceProducer517. Next connect G08 supported local capture to whole original election and ordered writes.
-report: notes/handoff/dots-cycle-517.md
+cycle: 518
+status: running
+started: 2026-11-29T17:31:10.000Z
+updated: 2026-11-29T17:31:31.024Z
+elapsed_min: 0
+activity: start G08 whole merge evidence in actual candidate election
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c518
+last_local_commit: none
+resume_hint: Inspect exact authored tape, local support, and old output/where paths. G07 deadline remainder left unchanged.
