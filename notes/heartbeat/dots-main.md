@@ -3,9 +3,9 @@
 cycle: 513
 status: running
 started: 2026-11-29T12:30:00.000Z
-updated: 2026-11-29T12:50:09.824Z
+updated: 2026-11-29T12:50:26.777Z
 elapsed_min: 20
-activity: prove the exact materialized pair square can be attained
+activity: store original raw aliases linearly and preserve the complete old C415 result
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c513
-last_local_commit: 47aeca1
-resume_hint: Test an equivalence-class representation separately from arbitrary directed relations.
+last_local_commit: 1762509
+resume_hint: Try independent incremental equality merging without first keeping a raw alias closure pair table.
