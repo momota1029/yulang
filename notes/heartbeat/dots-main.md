@@ -3,9 +3,9 @@
 cycle: 521
 status: running
 started: 2026-11-29T20:30:00.501Z
-updated: 2026-11-29T21:00:42.209Z
-elapsed_min: 30
-activity: 同一 binder の原文三出現が一度に正規化されても有限証拠で個別の出現を取り落とさないことを追加検証
+updated: 2026-11-29T21:10:02.329Z
+elapsed_min: 40
+activity: 原文重複・真の raw K2 を含め、公開版の定理と固定ソースを照合
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c521
 last_local_commit: 8421254
-resume_hint: すべての公開コードを最初の固定命題と照合し、canonical 再検証を仕上げる
+resume_hint: 45分以降は新規の証明を追加せず、同じ統合 pin と全実 blob を再照合して封印
