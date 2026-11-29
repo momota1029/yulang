@@ -1,0 +1,5 @@
+# C512: vary live support size separately from numeric name magnitude
+
+The previous measurements varied only a single very high reflexive padding name. Here hold an already very high name fixed and append additional distinct low unused self-equations. Prove by induction that every ordinary model, original raw-cycle verdict and historical rank scope stay fixed for any number of appended reflexive rows. Measure only small support sizes at first; real row-density, branching and richer authored programs are separate variables. Compare identical packets of the old sparse and strict materialized producers on the same original Problem. No default change is inferred from this synthetic family.
+
+The initial combined timed sweep of previous sparse, materialized and fused construction (fixed largest original name, extra names 0, 1, 2, 4, 8) was capped at 160 seconds and exited 124 before emitting any retained result; no per-point timing is claimed from that run. The actual source/wire equivalence and concrete width changes below are separately kernel checked.
