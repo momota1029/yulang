@@ -3,9 +3,9 @@
 cycle: 513
 status: running
 started: 2026-11-29T12:30:00.000Z
-updated: 2026-11-29T13:10:01.120Z
-elapsed_min: 40
-activity: verify focused exact readback and measured bounds
+updated: 2026-11-29T13:12:57.048Z
+elapsed_min: 42
+activity: check directed limits and record the negative process RSS control
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c513
-last_local_commit: 6e963ac
-resume_hint: Use the latest exact C513 readback; protect original raw priority and fixed G07.
+last_local_commit: a61beea
+resume_hint: Canonical audit and exact seal, no default changes.
