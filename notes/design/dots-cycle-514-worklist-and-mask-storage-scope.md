@@ -1,0 +1,3 @@
+# C514: storage scope of the on-demand path
+
+A single visited-name list opens with one artificial start and contains no duplicate visited vertices. Prove its length is at most K+1 for K distinct actual quotient names; paths cannot leak outside the quotient even when the queried original name is inactive. Every predecessor signature over N actual names is a natural below 2^N. These facts quantify returned rows and logical mask width only: the pending queue, adjacency indices, multiple temporary objects, list cells and Nat allocator bytes are different measures. No overall linear-byte, RSS or allocation benchmark is inferred.
