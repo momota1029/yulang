@@ -1,0 +1,13 @@
+import Yulang.GeneralDeclarativeI65I74NativeBindingReceipt505
+
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502
+
+#print axioms NativeBindingObligations505.single
+#print axioms NativeBindingObligations505.double
+#print axioms NativeBindingObligations505.transform
+#print axioms NativeBindingObligations505.concat
+#print axioms collectNativeObligations505
+#print axioms collectNativeArgumentList505
+#print axioms collectNativeArgument505
+#print axioms every_original_native_read_collects_exact_leaves505
+#print axioms original_native_head_is_exactly_one_realizable_collected_receipt505
