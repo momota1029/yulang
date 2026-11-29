@@ -3,9 +3,9 @@
 cycle: 512
 status: running
 started: 2026-11-29T11:30:00.000Z
-updated: 2026-11-29T11:48:11.046Z
-elapsed_min: 18
-activity: characterize historical rank rejection by an independent exact walk on the original typed source graph
+updated: 2026-11-29T11:50:01.085Z
+elapsed_min: 20
+activity: extend exact authored masking, check negative source boundaries
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c512
 last_local_commit: dbe38a9
-resume_hint: Reuse the shared graph for exact full packet production without a second raw snapshot.
+resume_hint: Read latest exact C512 additions and replay logs; keep I-103 and frozen G07 unchanged.
