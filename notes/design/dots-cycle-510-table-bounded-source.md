@@ -1,0 +1,3 @@
+# C510: a finite source catalogue supplies the visit depth
+
+A child request's real occurrence is the parent path with one index appended. Thus a walk over a finite exact request table cannot outrun its longest occurrence. Define closedness independently: every request reachable from the root by the actual child relation has a uniquely located reconstructed source event. Derive a depth budget from the table's maximum path length. Prove existence of a plan iff closedness; no attempt to characterize solver saturation or language-wide termination. No numeric fuel from an untrusted packet is needed on this finite catalogue route. Unsupported, missing and duplicate requests remain no result, not rejection.
