@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 512
-status: running
+status: completed
 started: 2026-11-29T11:30:00.000Z
-updated: 2026-11-29T12:20:01.075Z
+updated: 2026-11-29T12:20:12.778Z
 elapsed_min: 50
-activity: check final focused evidence and seal within the 55-minute limit
+activity: sealed exact C415 measurements and typed residual evidence
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c512
 last_local_commit: 26dea2b
-resume_hint: Read latest exact C512 additions and replay logs; keep I-103 and frozen G07 unchanged.
+resume_hint: Read the C512 report; keep historical priority and frozen G07 unchanged.
+report: notes/handoff/dots-cycle-512.md
