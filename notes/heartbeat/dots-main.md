@@ -3,9 +3,9 @@
 cycle: 519
 status: running
 started: 2026-11-29T18:30:41.000Z
-updated: 2026-11-29T18:30:41.912Z
-elapsed_min: 0
-activity: begin from completed C518: extend exact original source reading to a nonpoint demand without reinterpreting the prior verifier
+updated: 2026-11-29T18:32:36.021Z
+elapsed_min: 1
+activity: read a genuine open original argument, preserving its full range and lower structural observation
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c519
-last_local_commit: none
-resume_hint: First prove point overlap with the unchanged old argument-start read; then check a concrete open and mixed roster.
+last_local_commit: f7208e4
+resume_hint: Reuse exact old finite trail semantics for signs; prove overlap with the old point reader and reject wrong attribution.
