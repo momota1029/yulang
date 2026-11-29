@@ -3,9 +3,9 @@
 cycle: 511
 status: running
 started: 2026-11-29T10:30:00.000Z
-updated: 2026-11-29T10:41:23.657Z
-elapsed_min: 11
-activity: characterize historical C410 rank witness by alias-folded graph, with a real raw model contrast
+updated: 2026-11-29T10:44:58.256Z
+elapsed_min: 14
+activity: exact original C415 wire scope characterized by four compatibility checks
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c511
-last_local_commit: e0bab99
-resume_hint: reify the historical packet iff all four compatibility sites satisfy its stricter check
+last_local_commit: f797f2d
+resume_hint: compute a bounded old rank construction from verified actual graphs, not a change of K2
