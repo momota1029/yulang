@@ -3,9 +3,9 @@
 cycle: 507
 status: running
 started: 2026-11-29T06:30:00.000Z
-updated: 2026-11-29T06:51:37.895Z
-elapsed_min: 21
-activity: publish verified pre-I-103 fixed-frame positive witnesses; pivot to the new guarded supply
+updated: 2026-11-29T07:00:02.516Z
+elapsed_min: 30
+activity: freeze SourceSupply507; exact guarded conflict and both old model ranges kernel-checked
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c507
-last_local_commit: da9c7a71894ab6585b02e9608cfe46ea38dffa9f
-resume_hint: authority I-103 is already incorporated; next validate C503 exclusion and one authentic retained receipt
+last_local_commit: da51cd509c5385477ebf7aa24677b356cd1e6b16
+resume_hint: unchanged SourceSupply and G06Goal; native proof existence withholds only the old ordinary mismatch certificate
