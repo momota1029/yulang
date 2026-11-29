@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74SourceSupplyScalarRealization502
+
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502.ScalarFixture502
+
+#print axioms actual_scalar_stage_realizes_the_three_parts_of_source_supply502
+#print axioms source_supply_scalar_realization_has_an_actually_readable_conflict_and_a_fitting_model502

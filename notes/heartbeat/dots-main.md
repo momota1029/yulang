@@ -3,9 +3,9 @@
 cycle: 502
 status: running
 started: 2026-11-29T01:32:02.846343+00:00
-updated: 2026-11-29T02:12:05.242Z
-elapsed_min: 40
-activity: 元の許可、G05 の局所決定、G06 正衝突の入力アダプタを検証。実公開は定義と定理のみ
+updated: 2026-11-29T02:16:05.646Z
+elapsed_min: 44
+activity: 実スカラー一段階で正の衝突・全三入力・局所意味を検証。任意問題の供給は未証明
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c502
 last_local_commit: 966c797
-resume_hint: 次は実スカラー段階の全条件、原始パス decoder と旧 Fits の境界を再検査。
+resume_hint: C の固定ソースを厳格再検証して最終報告。G07 は未着手。
