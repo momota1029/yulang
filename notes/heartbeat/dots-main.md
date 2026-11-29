@@ -2,10 +2,10 @@
 
 cycle: 516
 status: running
-started: 2026-11-29T15:27:09.000Z
-updated: 2026-11-29T16:07:10.065Z
-elapsed_min: 40
-activity: G07 の元の prewrite 報告と選択木の有限 replay を検証する。
+started: 2026-11-29T15:30:00.000Z
+updated: 2026-11-29T16:13:35.631Z
+elapsed_min: 43
+activity: Keep authored head and body triples separate
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c516
-last_local_commit: cb8df20
-resume_hint: 固定 G07Goal515、旧 G07、raw K2 を変更しない。検証済みの段階だけを公開。
+last_local_commit: 5750ef0
+resume_hint: Seal the exact postwrite and source boundary; reuse source inputs without identifying head and body.
