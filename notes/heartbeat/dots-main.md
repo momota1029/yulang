@@ -3,9 +3,9 @@
 cycle: 515
 status: running
 started: 2026-11-29T14:30:00.000Z
-updated: 2026-11-29T14:50:01.126Z
-elapsed_min: 20
-activity: 逆向き探索の共有・順位の順序保存・全 Option の比較を検証
+updated: 2026-11-29T14:52:56.212Z
+elapsed_min: 22
+activity: verify topological word equations and preserve strict original paths and all C415 wires
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c515
-last_local_commit: d5a8a5c
-resume_hint: 作業中の検査結果は C515 の正規グループを参照。意味論、既定経路、凍結 G07 は変更しない。
+last_local_commit: de2e27a
+resume_hint: 新しい再合流・疎グラフの型付き実例と公開断片での計測を進める。
