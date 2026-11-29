@@ -3,9 +3,9 @@
 cycle: 502
 status: running
 started: 2026-11-29T01:32:02.846343+00:00
-updated: 2026-11-29T02:02:04.224Z
-elapsed_min: 30
-activity: 既存 G04・G05・G06 の条件を同じ独立 ledger から取り出し、実例の供給を検証
+updated: 2026-11-29T02:12:05.242Z
+elapsed_min: 40
+activity: 元の許可、G05 の局所決定、G06 正衝突の入力アダプタを検証。実公開は定義と定理のみ
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c502
 last_local_commit: 966c797
-resume_hint: G04 の有限再生は既存の scoped proof を利用。スカラー実例の旧 Fits と FitsFull を別々に監査。
+resume_hint: 次は実スカラー段階の全条件、原始パス decoder と旧 Fits の境界を再検査。
