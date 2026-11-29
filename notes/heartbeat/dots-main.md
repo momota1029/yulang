@@ -3,9 +3,9 @@
 cycle: 509
 status: running
 started: 2026-11-29T08:30:00.000Z
-updated: 2026-11-29T08:35:11.923Z
-elapsed_min: 5
-activity: C509: test frozen G07 selected output retention before attempting completeness
+updated: 2026-11-29T08:39:03.913Z
+elapsed_min: 9
+activity: assembled independent snapshot with typed int RHS and a fitting str target model; checking the actual candidate tape
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c509
 last_local_commit: none
-resume_hint: keep the frozen contract and independently check overflow of unretained associated outputs
+resume_hint: account for the declaration's real descent conditions before claiming a selected counterexample
