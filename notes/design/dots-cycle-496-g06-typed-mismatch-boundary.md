@@ -1,0 +1,3 @@
+# A mismatched head must be semantically tagged, not merely raw-tagged
+
+The already published scalar local report stays as-is. A separate positive mismatch helper treats exactly tagged stored expression heads: nominal, record, variant, well-shaped primitive pair or empty records, and zero-arity scalars. It follows the actual projected alias and proves all fitting models rule out the literal Int field. It must not equate a broad raw constructorTag with a semantic head. Example: an ill-arity Str primitive records a raw Str tag at arity one but its model value is bottom, a subtype of Int. Joins and ill-arity primitives therefore do not serve as mismatch witnesses here. No new election or implicit-arity normalization rule is introduced.

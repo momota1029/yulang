@@ -1,0 +1,3 @@
+# Raw root cycle is an independent exact priority check
+
+Reuse finite closure on the entire original ordinary state, not on its release projection. Enumerate real normalized shape children only, retaining existing shadow suppression and the fact that an unsupported raw row still matters to K2. A cycle needs a nonempty structural walk from demanded lower site and an actual raw alias back to it. A self alias, a path to a downstream cycle, or unsupported readiness must not yield that answer. This recognizes the existing raw `RootCycle`; it is not the frontend's I-93 type-quotient K2 on unrepresented inline observations. No change to semantics or rules.

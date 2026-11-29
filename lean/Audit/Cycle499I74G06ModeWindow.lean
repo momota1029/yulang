@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G06ModeWindow499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms checked_g06_declared_window_stays_at_the_two_indexed_origins499
+#print axioms every_original_g06_mode_window_has_exact_indexed_replay499

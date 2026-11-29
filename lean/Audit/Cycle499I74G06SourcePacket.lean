@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74G06SourcePacket499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms original_g06_packet_replays_exactly_both_subtokens499
+#print axioms original_g06_packet_rejects_a_truncated_head_receipt499
+#print axioms original_g06_binder_check_keeps_all_three_capture_names499
+#print axioms independently_exact_head_and_where_packets_supply_g06_correlation499

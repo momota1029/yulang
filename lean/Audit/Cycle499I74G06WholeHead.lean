@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G06WholeHead499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms g06_direct_whole_head_checks_the_literal_equation499
+#print axioms g06_direct_whole_heads_retain_original_alignment499
+#print axioms original_g06_whole_rows_supply_the_real_deep_head_span499

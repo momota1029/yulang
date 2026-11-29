@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G06UniformStage501
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms g06_fixed_ordinary_problem_has_one_finite_stage_with_all_union_supported_rows501
+#print axioms g06_fixed_problem_envelope_has_one_stage_equal_to_union_for_every_packet501

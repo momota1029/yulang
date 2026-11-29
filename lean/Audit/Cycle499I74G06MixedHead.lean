@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74G06MixedHead499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms checked_g06_mixed_head_is_original_deep_head499
+#print axioms every_original_deep_head_has_an_exact_finite_mixed_wire499
+#print axioms exact_g06_mixed_head_list_replays_original_argument_and_pattern_order499
+#print axioms g06_original_mixed_head_receipts_are_exact499

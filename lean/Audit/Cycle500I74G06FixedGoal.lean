@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G06FixedGoal500
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#check (fixed_g06_goal_holds_with_the_original_concrete_dispatcher500 : G06Goal)
+#print axioms fixed_g06_goal_holds_with_the_original_concrete_dispatcher500

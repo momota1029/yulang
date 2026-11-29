@@ -1,0 +1,19 @@
+import Yulang.GeneralDeclarativeI65I74OriginalMaskTripletExamplesFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeI65 (Origin AuthoredBodyFrame393 frameWhereKids400)
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeWhere319 (Capture)
+open GeneralDeclarativeWitnessOrigins350 (Table Attached support)
+open GeneralDeclarativeLowerKnown321 (Ready)
+open CommonNominalFullCarrier (Ty Equivalent Subtype record mask subtype_refl common_record_mono)
+open CommonNominalFullDemand (ProbeAt ProbeStep MaskedProbeStep producerLe_iff_probe)
+open RetainedFull445 (liftProblem FullProblem)
+open Checker408 (Problem)
+#print axioms check_original_mode_clean_exact495
+#print axioms check_original_mask_triplet_exact495
+#print axioms checked_three_backed_names_keep_one_original_where_frame495
+#print axioms all_three_modes_must_match_their_original_receipts495
+#print axioms original_three_named_masks_have_a_fitting_model495
+#print axioms triplet_really_uses_names_2_5_8_and_keeps_their_three_semantic_masks495
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G06OriginalLowerChange498
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+#print axioms g06_where_key_keeps_the_actual_argument_capture498
+#print axioms equal_g06_where_keys_keep_the_same_original_lower_name498
+#print axioms the_same_g06_marker_cannot_cover_both_unknown_and_known_lower498
+#print axioms g06_newly_readable_original_argument_has_an_actual_new_route498

@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74G06WholeEndpoint499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms g06_original_read_checks_both_reverse_bounds499
+#print axioms g06_frozen_read_test_ranges_over_only_actual_mode_sensitive_binders499
+#print axioms g06_whole_endpoint_checker_is_exact_without_any_center_equation499
+#print axioms g06_original_frozen_endpoints_supply_deep_head_without_checked_center_row499

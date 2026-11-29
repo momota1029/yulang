@@ -1,0 +1,22 @@
+import Yulang.GeneralDeclarativeI65I74ComputedUnknownReceipt496
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414
+#print axioms check_projected_lower_cut_exact496
+#print axioms checked_projected_lower_cut_excludes_every_constructor496
+#print axioms any_supported_constructor_rejects_the_cut496
+#print axioms check_bound_closure_exact496
+#print axioms every_bound_is_reflexive_or_in_the_table496
+#print axioms exact_finite_normal_bound_table_exists496
+#print axioms check_finite_projected_unknown_exact496
+#print axioms finite_projected_unknown_receipt_is_sound496
+#print axioms finite_projected_unknown_receipt_iff496
+#print axioms FiniteClosure496.close_exact
+#print axioms FiniteClosure496.run_exact
+#print axioms check_directed_bound_exact496
+#print axioms projected_alias_graph_exact496
+#print axioms check_projected_constructor_exact496
+#print axioms check_projected_constructor_false_iff_finite_receipt496
+#print axioms computed_projected_unknown_receipt_is_exact496
+#print axioms projected_constructor_survives_more_visible_support496
+#print axioms projected_constructor_ignores_visibility_encoding496
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414

@@ -1,0 +1,3 @@
+# Positive raw K2 can be checked by the existing wire
+
+The new exact Boolean uses finite closure to answer whether old raw K2 is present. Its positive answer has a genuinely indexed, nonempty wire in the already shipped raw checker. Prove existence by reifying each actual normalized bound into its original interval/ordinary ordinal, each raw alias or row hop into its real equation ordinal and direction, and each structural path into their concatenation plus actual alias closure. This reuses the old wire and (unlike a candidate-local delayed tag) connects to the old root rejection. Existence of a checked wire does not claim the runtime reports a shortest witness or computes the source type-quotient.

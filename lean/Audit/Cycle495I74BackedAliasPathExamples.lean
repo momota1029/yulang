@@ -1,0 +1,22 @@
+import Yulang.GeneralDeclarativeI65I74BackedAliasPathExamplesFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeI65 (Origin)
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeWitnessOrigins350 (Attached Table support visible_iff)
+open GeneralDeclarativeLowerKnown321 (Ready Delayed)
+open GeneralDeclarativeOrigins321 (restriction)
+open GeneralDeclarativeRecordSpine330 (Spine)
+open CommonNominalFullCarrier (Ty Equivalent record mask subtype_refl)
+open RetainedFull445 (liftProblem)
+open Checker408 (Problem)
+#print axioms check_original_backed_alias_path_exact495
+#print axioms original_backed_alias_path_yields_a_real_alias495
+#print axioms check_original_linked_width_read_exact495
+#print axioms linked_width_tail_reads_at_the_original_name495
+#print axioms alias_linked_width_mask_name_agrees_exactly_if_unshadowed495
+#print axioms actual_named_alias_requires_both_correct_directions_and_backing495
+#print axioms attached_back_alias_then_forward_alias_is_not_a_new_raw_tail495
+#print axioms actual_alias_fixture_has_a_shared_fitting_model495
+#print axioms same_supported_alias_route_preserves_unshadowed_label_and_rejects_shadow495
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

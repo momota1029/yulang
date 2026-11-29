@@ -1,0 +1,27 @@
+import Yulang.GeneralDeclarativeI65I74G06RecursiveWhere499
+import Yulang.GeneralDeclarativeI65I74TwoRoleOpenWhereFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+/-- Existing real two-role second-clause example has an exact recursive wire,
+not just the old literal-only boolean path. -/
+theorem two_role_actual_clause_has_recursive_where_wire499 :
+    ∃ ws, checkG06OriginalRecursiveClause499 exactSite498 ws = true :=
+  (original_recursive_clause_has_exact_g06_where_read499 _).mpr
+    (checked_g06_mixed_original_clause_retains_every_where_input498 exactSite498 (by decide +kernel))
+
+#print axioms checked_g06_read_row_at_exact_index499
+#print axioms checked_g06_recursive_read_proves_existing_read499
+#print axioms checked_g06_recursive_forest_proves_ordered_reads499
+#print axioms ordinary_bound_has_exact_indexed_replay499
+#print axioms ordinary_bound_has_finite_check499
+#print axioms existing_read_has_finite_g06_wire499
+#print axioms g06_recursive_ordinary_read_exactly_finite_wire499
+#print axioms g06_lexical_tracks_exactly_ordered_bound_paths499
+#print axioms checked_g06_recursive_where_arg_is_ordinary499
+#print axioms ordinary_where_arg_has_g06_recursive_wire499
+#print axioms g06_recursive_where_arg_exactly_finite_wire499
+#print axioms original_recursive_clause_has_exact_g06_where_read499
+#print axioms original_recursive_clause_uses_one_fitting_g06_model499
+#print axioms two_role_actual_clause_has_recursive_where_wire499
+end Yulang.GeneralDeclarativeI65.I72.G06Scope498

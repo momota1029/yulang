@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74OriginalOriginSpans497
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+#print axioms open_origin_payload_exact497
+#print axioms read_open_origin_point_exact497
+#print axioms original_origin_points_are_exhaustive497
+#print axioms assembled_origin_span_recovers_each_mode497
+#print axioms assembling_a_spans_own_points_is_identity497
+#print axioms raw_original_span_enumeration_has_exact_original_coordinates497
+#print axioms original_where_span_reader_is_exact497

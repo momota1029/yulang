@@ -1,0 +1,33 @@
+import Yulang.GeneralDeclarativeI65I74CorrelatedWhereExamplesFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeI65 (AuthoredBodyFrame393 frameWhereKids400 Origin)
+open GeneralDeclarativeWhere319 (Capture)
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeOrigins321 (Supported from_source restriction)
+open GeneralDeclarativeLowerKnown321 (Knows Ready Delayed knows_row Alias)
+open GeneralDeclarativeBounds319 (Bound)
+open GeneralDeclarativeWitnessDeclaredState357 (point)
+open GeneralDeclarativeK2Alias321 (AliasCycle)
+open GeneralDeclarativeK2Graph321 (Shape)
+open GeneralDeclarativeGraphRows321 (literal_head observed)
+open RetainedFull445 (liftProblem FullProblem)
+open List410 (ExactEscapeWire)
+open Checker408 (Problem)
+#print axioms actual_three_position_record_passes_with_two_known_higher_tails494
+#print axioms actual_endpoints_cannot_be_replaced_with_another_capture_or_repositioned_clauses494
+#print axioms center_and_interval_constraints_are_not_invented494
+#print axioms actual_known_lower_mutual_alias_and_root_cycle_all_fail_isolation494
+#print axioms upper_proof_is_available_but_actual_correlated_request_is_delayed494
+#print axioms exact_where_ordinal_is_not_its_authored_id_and_the_inputs_are_not_a_point494
+#print axioms lower_really_knows_upper_constructor_after_adding_reverse_interval494
+#print axioms spoofed_pending_input_really_has_raw_root_cycle494
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open CommonNominalFullCarrier (Ty Subtype Equivalent record subtype_refl common_record_mono)
+open GeneralDeclarativeLowerKnown321 (Delayed)
+open GeneralDeclarativeHead320 (byMode)
+open GeneralNominalMaterialization (Mode)
+#print axioms same_raw_span_has_two_semantically_distinct_fitting_lower_tails494
+#print axioms the_retained_where_query_does_not_force_a_single_lower_value494
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

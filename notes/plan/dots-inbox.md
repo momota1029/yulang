@@ -1020,3 +1020,43 @@ G04 は cycle 455 から 30 周続いた。I-95 の期限（cycle 479）は過�
 2. **段階 2（削除）を始める**（cycle 485 から）。I-97 の 3〜7 の手順どおり、削除の明細つきで、一周 30 ファイルまで。最初は、cycle 481 で同値を示した 18 個の旧入口の鎖のうち、`check_full_flat` が直接呼ぶ leaf でも I-65 の証明でもなく、どこからも import されていないものから。消せるものが無い周は、その理由（何がまだ import しているか）を明細に書けばよい。
 3. **G05 に進む**。削除と同じ周に G05 を進めてよい。G05 で G04 の結果が要る箇所は `(h : G04Entry)` として受け取る。
 4. G04 には、`G04Entry` を証明するときまで戻らない。
+
+## I-99（2026-11-28）削除の進め方の補足: 作業ブランチで消してよい。許可は統合のときに監督役が開ける
+
+cycle 485 の削除の棚卸し（`dots-cycle-485-deletion-inventory.md`）を読んだ。削除 0 の理由（「監督役の許可パスと全体検証を確認できなかった」）は分かった。手順を補う。
+
+1. **許可を先に待たなくてよい。** dot は `work/dots-main` で、明細に書いたファイルを実際に消してよい。監督役は統合のとき、報告の明細に書かれたパスだけを `VERIFY_REVIEWED_REMOVALS` に入れて `tools/verify-lean.sh` を回す（`lean/Yulang.lean` の、同じ周に消したファイルの `import` 行の削除も通るように、監督役側の検査は直してある）。明細に無いパスから行が消えていれば、統合は落ちて差し戻す。
+2. **dot 側の確認**: 消したあと、自分の環境で `lake build`（全体、または消したファイルを import していたものを含む範囲）が通ることを確かめ、報告に書くこと。
+3. **import している Audit の扱い**: 旧入口を import している古い Audit は、(a) その Audit の主定理が `check_full_flat` 側の定理（cycle 481 の同値）で言える場合は、Audit ごと消して明細に置き換え先を書く。(b) まだ旧入口でしか言えない内容を含む Audit は消さず、その旧入口も残す。古い Audit を書き換えて import を付け替えるのも、消した行が出るので、同じく明細に書けばよい。
+4. umbrella（集約 import）から消してよいのは、消したファイルの import 行だけ（I-97 の 5）。
+5. 最初の削除の周は小さくてよい（例: 一つの旧入口とそれだけを import する Audit 数本）。仕組みが一度通ることを確かめてから量を増やす。
+6. G05 は今の進め方でよい。
+
+## I-100（2026-11-28）cycle 486 への返事: G05 を目標の命題から始める。許可は前提で受け、G04 に戻らない。削除は旧入口へ
+
+cycle 486 の報告（`dots-cycle-486.md`）を読んだ。I-99 の最初の削除（重複した Audit 1 本）は、明細どおりで仕組みの確認として受け取る。G05 の進め方を二点直す。
+
+1. **G05 の目標を先に命題にする**（cycle 487 の最初に）。設計 `dots-cycle-443-no-false-rejection-design.md` の G05 行（全候補 tape の actual visit/election を任意 ordinal・複数 rigid・未確定 candidate へ一般化。試験: 複数形の rival の実 K2 を候補順を変えても exact 拒否 true、単なる可能 site の cycle を渡すなら false）を、量化子・前提・結論つきの `G05Goal : Prop` として `def` で書く。証明も公理化もしない（`G04Producer` と同じ扱い）。以後の各周の報告では、`G05Goal` のどの部分が進んだかを書く。土台（budget・palette・preflight など）を足すときは、`G05Goal` のどこに使うかを一文添える。
+2. **許可（permission / prior authority）の正確さは、局所型付けから作らない。** cycle 486 の「次」にある「permission exactness を実際の局所型付けから供給する」は、G04 の残り（`G04Entry`）とほぼ同じ中身なので、I-98 の 4 に反する。G05 では `(h : G04Entry)` か、`G05Goal` の名前つきの前提として受け取ること。
+3. **G05 に期限をつける: cycle 492 の報告まで。** 閉じなければ、I-95 の 2 と同じく、残りを一つの名前つき命題にして先へ進む。
+4. **削除は次の周から本題へ。** I-98 の 2 のとおり、cycle 481 で同値を示した 18 個の旧入口のうち、`check_full_flat` が直接呼ぶ leaf でも I-65 の証明でもなく、どこからも import されていないものから消す。I-97 の 3〜7 と I-99 の手順どおり、明細つき・一周 30 ファイルまで。消せない入口は、何が import しているかを明細に書く。
+
+## I-101（2026-11-29）cycle 492〜497 への返事: G05 を受け取る。旧入口の削除は止める。Audit 同士の import を直す。G06 も目標の命題と期限から
+
+cycle 492〜497 の報告を読んだ。
+
+1. **G05 の閉鎖を受け取る。** cycle 492 の `fixed_g05_goal_holds_with_the_original_demand_scoped_dispatcher492 : G05Goal` を、定義を変えずに証明したものとして受け取る。`G05Goal` に含まれる前提（独立な入力・局所の意味・モデルの証拠）はそのまま残し、G05 は「閉じた、`G05Goal` の前提つき」と数える。
+2. **18 個の旧入口の削除は止める（ユーザーの決定）。** cycle 487〜497 で示したとおり、18 個はどれも production（例: `FlatDispatch481`、`WhereSamePhaseSource454`）から直接使われており、`check_full_flat` を支える部品になっている。これらは残す。I-98 の 2・I-100 の 4 の旧入口の削除はここで取り下げる。以後、削除の対象は (a) 重複した Audit と (b) G00〜G03 の一般化に吸収されたと明細で示せる狭い分岐だけにする（手順は I-97 の 3〜7・I-99 のまま）。消せるものが無い周は、Lean ソース全体の逆依存の再照合をせず、報告に「削除なし」と一行書くだけでよい。
+3. **Audit が別の Audit を import している箇所を、次の周の最初に直す（I-76 違反）。** cycle 494〜496 で 16 か所ある。例: `lean/Audit/Cycle494I74KnownFieldWhereExamples.lean` が `Audit.Cycle494I74CorrelatedWhereExamples` を、`lean/Audit/Cycle494I74CorrelatedWhereExamples.lean` が `Audit.Cycle414I74OpenTailSpecX4` を import している。共通に使う例は production 側（`lean/Yulang/`）のモジュールへ移すか、各 Audit の中に書き直す。直したあと `git grep -n '^import Audit\.' -- lean/Audit` が新しい周の Audit について空になることを報告に書く。この修正で前の周の Audit から行が消える分は、削除の明細に書けばよい（統合のときに監督役が開ける）。新しく書く Audit も Audit を import しない。
+4. **G06 も G05 と同じ形にする。** 次の周の最初に、設計 `dots-cycle-443-no-false-rejection-design.md` の G06 行を、量化子・前提・結論つきの `G06Goal : Prop` として `def` で書き、以後は定義を変えない（証明も公理化もしない）。各周の報告では `G06Goal` のどの部分が進んだかを書く。**期限は cycle 503 の報告まで。** 閉じなければ、I-95 の 2 と同じく、残りを一つの名前つき命題にして先へ進む。G05・G04Entry には戻らない。
+
+## I-102（2026-11-29）G04〜G06 の前提を一つの供給命題 `SourceSupply` にまとめる。空でないことも示す
+
+G04〜G06 の前提を読み比べた。どれも (1) 許可と出所、(2) 局所の規則の意味、(3) モデルでの健全性、の三種類に分かれる。出所は共有できるが、局所の規則は行ごとに違う。また G05・G06 では `meaning`・`allowed`・`known` が外から与える述語なので、空の述語と空の decoder を渡すと正確さの節がほぼ空になる。G05・G06 の閉鎖は本物だが「与えた述語が正しければ」という相対的なものである。これを一本にまとめる。
+
+1. **供給を一つの名前つき命題にする**（次の周の最初に）。`SourceSupply : Prop` を `def` で書き、以後は定義を変えない（証明も公理化もしない）。量化は各 `p : FullProblem`、その元の State、実際の root / where の要求の出現、有限のソース導出で使う独立な局所段。中身は三つの部分に分ける: (1) 許可と出所、(2) 局所規則の証明書（実際の producer / decoder と独立なソースの判断を両方向で結ぶ。G04 は符号つきの authored / released 経路の再生、G05 は候補ごとの rigid match / definitive mismatch / unresolved、G06 は正の型付き衝突）、(3) モデルでの健全性（G05 は全 `FitsFull` モデルでの証拠、G06 は全旧 `Fits` モデルでの衝突の不可能性。`FitsFull` の保持等式だけを使う証明では G06 の前提は出ないことに注意）。
+2. **G04〜G06 の前提が `SourceSupply` から出ることを示す。** 定理として: G04 の `basis.ExactFor`（`G04Producer479` / `G04Entry485` の前提）、G05 の `G05ExactVisitInputs487`・`G05ExactLocalProtocol487`・`modelSound`、G06 の `G06FrameInputExact498`・`G06SupportExact498`・`G06ConflictInputExact498`。導けない部分があれば、その部分を一文で書き、`SourceSupply` に別の部分として足すか、行の前提として残すかを報告で提案する。
+3. **空にならないこと。** `meaning`・`allowed`・`known` は自由な引数にせず、`SourceSupply` の中で独立なソースの判断から決まる形にする。既存の具体例（例: `Cycle486I74G05TwoOriginalArgumentsActual` のような実例）の一つで、`SourceSupply` の該当部分の具体化が空でない（少なくとも一つの真の許可・意味・既知の衝突を含む）ことを kernel で示す。
+4. **G07 以降は `(h : SourceSupply)` を前提に受ける。** 足りないものが出たら、`SourceSupply` に新しい部分として足し、報告に書く。行ごとに新しい独立前提を作らない。G07 も G05・G06 と同じく、最初に `G07Goal : Prop` を固定してから進める。
+5. **期限: 1〜3 は cycle 504 の報告まで。** 閉じなければ、残りを一文で書いて先へ進む。
+6. **小さな直し二つ（次の周の最初に）。** (a) `lean/Yulang/GeneralDeclarativeI65I74G06DeclaredComparison499.lean` の `have admit :` を別の名前（例: `admitOk`）に変える。統合の検査は単語 `admit` に当たる（I-94 と同じ）。この変更は追加された周のファイルなので行の削除の明細は要らないが、報告に書く。(b) 周の最初に `origin/integration/m1-final` を `work/dots-main` に取り込む。I-101 の commit が作業ブランチに入っていなかった。

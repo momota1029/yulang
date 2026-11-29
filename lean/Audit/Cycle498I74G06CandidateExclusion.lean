@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74G06CandidateExclusion498
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+#print axioms g06_an_original_correlated_where_refutes_conflict_for_that_candidate498
+#print axioms g06_one_fitting_candidate_cannot_have_a_positive_mismatch_and_availability498

@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74MaskedWhereCenterFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeI65 (Origin)
+open CommonNominalFullCarrier (Ty Equivalent Subtype record mask observeTy subtype_refl common_record_mono)
+open CommonNominalFullDemand (Environment ProbeAt ProbeStep MaskedProbeStep producerLe_iff_probe)
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeWhere319 (Capture)
+open Checker408 (Problem)
+#print axioms authored_literal_integer_field_fits494
+#print axioms original_endpoint_int_fields_reassemble_the_masked_center494
+#print axioms same_two_authored_endpoints_can_fit_either_actual_center494
+#print axioms both_actual_centers_reassemble_with_their_own_masks494
+#print axioms identical_endpoints_do_not_determine_the_center_mask494
+#print axioms original_raw_span_cannot_assume_a_materialized_center494
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

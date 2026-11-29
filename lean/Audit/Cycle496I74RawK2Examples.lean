@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74RawK2ExamplesFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeWitnessOrigins350 (Table)
+open GeneralDeclarativeGraphRows321 (observed)
+open GeneralDeclarativeK2Alias321 (AliasCycle)
+#print axioms an_actual_aliased_return_is_a_cycle_but_an_off_root_cycle_is_not496
+#print axioms real_raw_scc_uses_one_structural_step_at_least496
+#print axioms raw_k2_uses_the_original_decoder_and_does_not_revive_shadowed_descent496
+#print axioms an_unreleased_raw_recursive_row_keeps_k2_priority496
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

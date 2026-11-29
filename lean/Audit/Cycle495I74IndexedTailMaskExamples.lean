@@ -1,0 +1,26 @@
+import Yulang.GeneralDeclarativeI65I74IndexedTailMaskExamplesFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeI65 (Origin)
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeWitnessOrigins350 (Attached Table support visible_iff)
+open GeneralDeclarativeLowerKnown321 (Ready Delayed knows_row)
+open GeneralDeclarativeOrigins321 (restriction)
+open GeneralDeclarativeRecordSpine330 (Spine)
+open GeneralDeclarativeWhere319 (Capture)
+open GeneralNominalCenteredHeadMatExpressions (Expr)
+open GeneralDeclarativeRecordResidual323 (withTail)
+open CommonNominalFullCarrier (Ty Equivalent record mask subtype_refl)
+open RetainedFull445 (FullProblem liftProblem)
+open Checker408 (Problem)
+#print axioms point_quality_model_is_not_vacuous495
+#print axioms two_real_point_cases_distinguish_retained_and_hidden_field495
+#print axioms the_computed_width_row_cannot_be_relabelled_or_readdressed495
+#print axioms a_real_clean_name_equals_the_mask_in_the_same_fit495
+#print axioms a_real_hidden_name_is_not_restored_in_the_same_fit495
+#print axioms the_same_physical_row_is_not_available_before_actual_release495
+#print axioms same_point_where_queries_change_readiness_only_after_supplied_owner_completion495
+#print axioms one_original_x4_fixture_has_real_pending_in_both_mask_cases495
+#print axioms exact_tail_model_fits_the_actual_original_mode495
+#print axioms exact_terminal_has_a_ready_name_but_not_the_width_mask495
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4

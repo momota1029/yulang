@@ -1,0 +1,18 @@
+import Yulang.GeneralDeclarativeI65I74OriginalWhereRosterExact497
+
+open Yulang.GeneralDeclarativeI65.I72.OpenTail414
+
+#print axioms literal_shape_supplies_its_own_seed497
+#print axioms decode_tail_cell_exact497
+#print axioms decode_original_tail_exact497
+#print axioms the_original_literal_cell_supplies_at_most_one_claim497
+#print axioms original_where_cell_exact497
+#print axioms original_where_cell_exists_iff_visible497
+#print axioms original_where_roster_preserves_exact_indices497
+#print axioms original_roster_raw_root_gate_exact497
+#print axioms original_roster_gate_is_exact497
+#print axioms original_roster_malformed_gate_exact497
+#print axioms inspected_original_roster_has_every_visible_cell_once497
+#print axioms an_original_roster_result_at_i_is_exact497
+#print axioms a_present_roster_cell_is_outside_iff_no_literal_claim497
+#print axioms an_unreported_literal_cell_is_not_a_pending_marker497

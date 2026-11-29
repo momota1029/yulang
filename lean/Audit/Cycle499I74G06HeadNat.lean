@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74G06HeadNat499
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms g06_equation_head_token_round_trip499
+#print axioms g06_center_head_token_round_trip499
+#print axioms g06_head_list_token_round_trip499
+#print axioms original_g06_ordinary_head_has_exact_nat_span499
+#print axioms g06_nat_correlation_replays_the_real_where_clause_and_all_ordinary_heads499
+#print axioms checked_g06_nat_ordinary_correlation_uses_the_same_original_frame499

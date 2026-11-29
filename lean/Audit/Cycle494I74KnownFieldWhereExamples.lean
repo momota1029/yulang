@@ -1,0 +1,18 @@
+import Yulang.GeneralDeclarativeI65I74KnownFieldWhereExamplesFixture498
+
+namespace Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
+open GeneralDeclarativeI65 (DeepHead)
+open GeneralDeclarativeHead320 (Equation)
+open GeneralDeclarativeOrigins321 (Supported from_source restriction)
+open GeneralDeclarativeLowerKnown321 (Knows knows_row Delayed)
+open RetainedFull445 (liftProblem FullProblem)
+open CommonNominalFullCarrier (Ty record subtype_refl)
+open GeneralDeclarativeWhere319 (Capture)
+open GeneralDeclarations (Declaration)
+open Checker408 (Problem)
+#print axioms real_str_point_model_fits494
+#print axioms unknown_tail_and_actual_wrong_int_field_coexist494
+#print axioms exact_original_scalar_location_not_just_an_unresolved_tail494
+#print axioms real_conflict_row_can_be_found_but_not_used_before_its_owner_is_done494
+#print axioms after_actual_completion_the_conflict_at_the_original_center_is_not_unknown494
+end Yulang.GeneralDeclarativeI65.I72.OpenTail414.SpecX4
