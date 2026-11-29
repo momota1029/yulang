@@ -1,0 +1,3 @@
+# C511 complete old C415 packet reification
+
+The compact raw certificates have already been shown exact for the old representation. To complete the packet, find every actual literal row's index, keeping the unique origin selected at the real root. Prove the former reader reconstructs identical data from any such addresses. The original ordinals come from the typed parent and child's candidate evidence. With the four independently computed rank certificates, run the unmodified old packet reader as a final check. Show an actual packet is computed iff one exists in the historic scope; the stronger diagnostic is not used by the original raw language test.
