@@ -1,0 +1,5 @@
+# C514: keep the exact old rank mask once per actual name
+
+The old sparse producer evaluates the same predecessor-mask rank while discovering attained values, assigning each entry, and searching again to choose a colour. Build an ordered (actual name, rank) row list once. Derive the attained values in the old order, recode the same ranks, and search encoded rows for the same first name and fallback colour. Prove exact equality for every list (including repeats), rank and colour function before using this as a producer optimization. Keep the old strict graph, old palette semantics, and all guards/selection behavior.
+
+An additional exact observation: two targets in one strong component have identical reflexive-inclusive predecessor bits from every name, including an actual name outside the directed finite pool. Compute one rank mask per distinct class among the historical name list, then look up the exact same mask for every historical address. SCC class order is only a memoization key; wire name order, attained mask order, recoding, first palette name, and all four colors remain exactly unchanged.
