@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G06ChangeBudget501
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms g06_backed_row_inclusion_makes_the_restriction_a_sublist501
+#print axioms g06_a_changed_packet_forces_strict_growth_of_the_supported_list501
+#print axioms g06_number_of_observed_checker_changes_is_bounded_by_ordinary_rows501
