@@ -148,6 +148,13 @@ done
 # 9. Audit.lean and lean/Audit/*.lean: insertions only at the end (existing files)
 for af in lean/Audit.lean $(git ls-tree -r --name-only "$base" -- lean/Audit | grep -E '\.lean$'); do
   git cat-file -e "$base":"$af" 2>/dev/null || continue
+  # An audit part listed in VERIFY_REVIEWED_REMOVALS (see check 4) may also be rewritten
+  # or deleted. lean/Audit.lean is frozen and never qualifies.
+  if [ "$af" != lean/Audit.lean ]; then
+    case " ${VERIFY_REVIEWED_REMOVALS:-} " in
+      *" $af "*) echo "note: $af exempt from append-only check (listed in VERIFY_REVIEWED_REMOVALS)"; continue ;;
+    esac
+  fi
   n=$(git show "$base":"$af" | wc -l)
   # Allowed: appending at the end, and inserting `import ...` lines before line 1.
   badhunks=$(git diff -U0 "$base"..HEAD -- "$af" | grep '^@@' | grep -vE "^@@ -$n(,0)? |^@@ -0,0 ")
