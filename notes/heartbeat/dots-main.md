@@ -3,9 +3,9 @@
 cycle: 521
 status: running
 started: 2026-11-29T20:30:00.501Z
-updated: 2026-11-29T20:53:29.008Z
-elapsed_min: 23
-activity: 同一の実フレームで通常・非一点 native・元の where・異なる二つの B6 を検証し、共通の書込み後モデルを構成
+updated: 2026-11-29T20:54:50.133Z
+elapsed_min: 24
+activity: 元の書込み前後でソース照合のみが変わらず、同じ実引数を ordinary と native の両方には解釈できないことを検証
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c521
-last_local_commit: d7f5cb1
-resume_hint: 同じソース証拠を合流後の状態へ移しても、新しい書込みから照合結果が生まれないことを確認
+last_local_commit: f7442a6
+resume_hint: 既存 C518–C520 の成功報告を固定 G08 の有限証拠へ構成的に移す
