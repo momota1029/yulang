@@ -1,0 +1,3 @@
+# C511: keep the original flat, retained G07, and C415 apart
+
+Use a local typed dispatch experiment, never the default resolver. Old flat calls the old flat checker with no changes. G07 retained calls the old retained checker and still needs actual retained rows for same-state meaning. C415 is explicitly tagged; the authenticated outputless legacy report is generated from the state and compared by the old exact no-write report test. A packet from another tag fails, with no fallback. Current raw priority is unchanged in all exposed entry points. The C509 post-write proposal remains a separate, non-applying operation and is not accepted by the same-state dispatcher.
