@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74G06FixedReceiptModel500
+
+open Yulang.GeneralDeclarativeI65.I72.G06Scope498
+
+#print axioms accepted_g06_availability_uses_the_one_decoded_original_head_and_where_in_each_fit500
