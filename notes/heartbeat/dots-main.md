@@ -3,9 +3,9 @@
 cycle: 513
 status: running
 started: 2026-11-29T12:30:00.000Z
-updated: 2026-11-29T12:50:01.158Z
+updated: 2026-11-29T12:50:09.824Z
 elapsed_min: 20
-activity: check original typed source controls and certificate size observations
+activity: prove the exact materialized pair square can be attained
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c513
-last_local_commit: 971957a
-resume_hint: Use the latest exact C513 readback; protect original raw priority and fixed G07.
+last_local_commit: 47aeca1
+resume_hint: Test an equivalence-class representation separately from arbitrary directed relations.
