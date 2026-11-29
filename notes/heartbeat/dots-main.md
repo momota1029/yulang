@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 501
-status: completed
-started: 2026-11-29T00:32:12.191309+00:00
-updated: 2026-11-29T01:22:15.479Z
-elapsed_min: 50
-activity: 同じ元パケットの完了元・有限段の定理と二所有者回帰を検証
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c501
-last_local_commit: 43d03be
-resume_hint: notes/handoff/dots-cycle-501.md。固定 Goal は不変。C499 の改名案は監督役の指示待ち。
-report: notes/handoff/dots-cycle-501.md
+cycle: 502
+status: running
+started: 2026-11-29T01:32:02.846343+00:00
+updated: 2026-11-29T01:32:35.021Z
+elapsed_min: 0
+activity: I-102 を取得。統合枝の指示二件を取り込み、C499 の許可済みの局所名を修正
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c502
+last_local_commit: none
+resume_hint: 次は固定 SourceSupply の三部と元の読取り条件を定式化。
