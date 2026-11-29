@@ -3,9 +3,9 @@
 cycle: 524
 status: running
 started: 2026-11-29T23:32:36.000Z
-updated: 2026-11-29T23:50:46.729Z
-elapsed_min: 18
-activity: produce selected G10 report from actual frames and witness genuine pre/post model boundary
+updated: 2026-11-29T23:52:13.590Z
+elapsed_min: 19
+activity: derive full eligible candidates and the report from actual source and frames with no supplied local assessments
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c524
-last_local_commit: 921dc29
-resume_hint: Continue to synthesize complete plain source packets automatically from original typed frames and attached rows.
+last_local_commit: cf4d59d
+resume_hint: Verify G09/G10 cannot conflict on an independently exact shared roster; test support changes and preserve frozen files.
