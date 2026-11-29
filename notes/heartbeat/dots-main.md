@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 523
-status: running
+status: completed
 started: 2026-11-29T22:30:00.501Z
-updated: 2026-11-29T23:20:03.656Z
+updated: 2026-11-29T23:20:21.073Z
 elapsed_min: 50
-activity: 研究を終了し、固定目標・元型付き資料および再読取りの検証結果を封印。
+activity: sealed fixed G09Goal plus scoped real original frame and sibling replay
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c523
 last_local_commit: e165dc9
-resume_hint: 元 G09 は条件つき証明済み。全 compiler の安定化は主張しない。
+resume_hint: G09Goal proved for its supplied source and stable scope. Re-read inbox; full scheduler and all original candidate production remain unproved.
+report: notes/handoff/dots-cycle-523.md
