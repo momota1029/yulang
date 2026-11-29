@@ -3,9 +3,9 @@
 cycle: 523
 status: running
 started: 2026-11-29T22:30:00.501Z
-updated: 2026-11-29T22:34:38.225Z
-elapsed_min: 4
-activity: 元 where 位置・全兄弟木・現行 typed 書込みを再読し、安定相の局所 iff を検証
+updated: 2026-11-29T22:39:15.563Z
+elapsed_min: 9
+activity: 実 where の片方が int を書く。未反映・途中なら曖昧を出さず、反映後の末尾で元の三候補を受理。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c523
-last_local_commit: 1517f8a
-resume_hint: 実際の新規行・欠けた候補・別の出力位置を否定試験で照合する。
+last_local_commit: dc4f3c4
+resume_hint: 独立の元 event が同じなら別 wire で新規行を隠せないことを調べる。
