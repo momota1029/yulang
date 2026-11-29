@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 500
-status: completed
-started: 2026-11-28T23:31:31.461Z
-updated: 2026-11-29T00:21:34.358Z
-elapsed_min: 50
-activity: 固定 G06Goal を独立前提つきで証明し、実例と公開対象の監査を確認
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c500
-last_local_commit: 7873790
-resume_hint: notes/handoff/dots-cycle-500.md。C499 の監督用改名案のみ未適用。
-report: notes/handoff/dots-cycle-500.md
+cycle: 501
+status: running
+started: 2026-11-29T00:32:12.191309+00:00
+updated: 2026-11-29T00:32:43.490Z
+elapsed_min: 0
+activity: I-101 を再取得、固定 G06Goal の公開済み証明と未統合の境界を再点検
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c501
+last_local_commit: none
+resume_hint: 公開済み C500 は完了。既存ファイルを修正せず、固定命題の利用境界を点検。
