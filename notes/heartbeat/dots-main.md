@@ -3,9 +3,9 @@
 cycle: 511
 status: running
 started: 2026-11-29T10:30:00.000Z
-updated: 2026-11-29T10:44:58.256Z
-elapsed_min: 14
-activity: exact original C415 wire scope characterized by four compatibility checks
+updated: 2026-11-29T10:48:55.421Z
+elapsed_min: 18
+activity: compute compact exact C410 certificates and replay an actual full C415 packet
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c511
-last_local_commit: f797f2d
-resume_hint: compute a bounded old rank construction from verified actual graphs, not a change of K2
+last_local_commit: adc8cf1
+resume_hint: prove the computed packet covers every case in the historical compatibility scope
