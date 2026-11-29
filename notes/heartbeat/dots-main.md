@@ -3,9 +3,9 @@
 cycle: 522
 status: running
 started: 2026-11-29T21:30:00.501Z
-updated: 2026-11-29T21:31:59.534Z
-elapsed_min: 1
-activity: G09 の安定した一需要に対する元候補 ID・raw K2・書込みなしの exact 報告を固定
+updated: 2026-11-29T21:34:30.065Z
+elapsed_min: 4
+activity: G08 元資料の非空実例と G09 exact 報告の対応を Lean 検証
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c522
-last_local_commit: 331a37d
-resume_hint: 元の候補判断は保ったまま、数値診断の健全性・完全性と重複 import の除外を構成
+last_local_commit: 05f4f36
+resume_hint: 重複 ID と元登録位置の証明、本物の三候補の再現
