@@ -3,9 +3,9 @@
 cycle: 519
 status: running
 started: 2026-11-29T18:30:41.000Z
-updated: 2026-11-29T19:02:04.546Z
-elapsed_min: 31
-activity: prove no union arm admits a structural visit, and valid signed/all-plain routes agree on the same actual roster
+updated: 2026-11-29T19:07:35.627Z
+elapsed_min: 36
+activity: verify a genuine independent mixed tag authority and lift every valid nonempty old point receipt without changing signs
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c519
-last_local_commit: 8e2a347
-resume_hint: Continue exact validation and document the remaining unproved source supply and mixed winner output.
+last_local_commit: cedc7f2
+resume_hint: Finish exact source/gates and freeze audit; no new semantics or unresolved diagnostics.
