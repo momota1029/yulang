@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 513
-status: completed
-started: 2026-11-29T12:30:00.000Z
-updated: 2026-11-29T13:20:19.294Z
-elapsed_min: 50
-activity: sealed exact C415 connected and incremental alias controls
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c513
-last_local_commit: a61beea
-resume_hint: Read the C513 report; keep raw priority, historical guard, native delay and frozen G07 unchanged.
-report: notes/handoff/dots-cycle-513.md
+cycle: 514
+status: running
+started: 2026-11-29T13:30:00.000Z
+updated: 2026-11-29T13:32:13.800Z
+elapsed_min: 2
+activity: reopened after C513; investigate sparse directed walks and asymmetric typed controls
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c514
+last_local_commit: none
+resume_hint: Keep exact C415 raw selection and historical ranking separate. No default or frozen change.
