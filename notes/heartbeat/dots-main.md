@@ -3,9 +3,9 @@
 cycle: 521
 status: running
 started: 2026-11-29T20:30:00.501Z
-updated: 2026-11-29T21:00:01.558Z
+updated: 2026-11-29T21:00:42.209Z
 elapsed_min: 30
-activity: 固定 G08 の九組を公開して読み戻し、旧成功報告の有限 replay と raw K2 を加えた
+activity: 同一 binder の原文三出現が一度に正規化されても有限証拠で個別の出現を取り落とさないことを追加検証
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c521
 last_local_commit: 8421254
-resume_hint: 全九組の独立再構築・公理監査と、I-105 の残る供給範囲を確定
+resume_hint: すべての公開コードを最初の固定命題と照合し、canonical 再検証を仕上げる
