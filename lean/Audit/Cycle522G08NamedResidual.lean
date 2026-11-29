@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74G08OriginalCatalogueResidual522
+import Yulang.GeneralDeclarativeI65I74SourceSupply522
+open Yulang.GeneralDeclarativeI65.I72.WholeMerge517
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502
+#print axioms G08OriginalCatalogueProducer522
+#print axioms SourceSupply522
+#print axioms the_extended_original_supply_preserves_both_frozen_prior_layers522
+#print axioms the_extended_original_supply_provides_the_named_unproved_g08_catalogue_boundary522
