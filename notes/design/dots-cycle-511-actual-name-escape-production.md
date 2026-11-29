@@ -1,0 +1,5 @@
+# C511 single-site escape production over actual raw names
+
+The new producer starts from the reachable raw bound and structural graphs already represented by actual finite row pools. Its predecessor signature has one bit per distinct name in the actual raw support, not one bit per integer up to the largest name, and its ordinal codes and colours are tabulated over attained values only. Monotonicity follows from bound transitivity. Equality of signatures on two used names recovers both directed bounds by inspecting the self bits, so the producer chooses the correct original colour even when several names share an attained rank.
+
+The candidate uses the folded raw proof graph for precisely the old rank scope, then satisfies the unchanged sparse historical check on the original unfurled snapshot. Arbitrarily large names for the single raw structural edge still give a valid two-entry result. This is a structural bound on rank-mask width and list support, not an asymptotic runtime claim or a default switch.
