@@ -3,9 +3,9 @@
 cycle: 519
 status: running
 started: 2026-11-29T18:30:41.000Z
-updated: 2026-11-29T18:32:36.021Z
-elapsed_min: 1
-activity: read a genuine open original argument, preserving its full range and lower structural observation
+updated: 2026-11-29T18:40:16.671Z
+elapsed_min: 9
+activity: compile original open signed visits and check their exact physically written sites and prefixes
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c519
-last_local_commit: f7208e4
-resume_hint: Reuse exact old finite trail semantics for signs; prove overlap with the old point reader and reject wrong attribution.
+last_local_commit: 861ec8c
+resume_hint: Complete actual-roster and root safety replay; preserve the old point result and test a real mixed original roster.
