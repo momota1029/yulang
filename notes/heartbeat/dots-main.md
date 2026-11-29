@@ -2,10 +2,10 @@
 
 cycle: 516
 status: running
-started: 2026-11-29T15:27:09.000Z
-updated: 2026-11-29T15:47:10.250Z
-elapsed_min: 20
-activity: G07 の元の prewrite 報告と選択木の有限 replay を検証する。
+started: 2026-11-29T15:30:00.000Z
+updated: 2026-11-29T15:48:07.862Z
+elapsed_min: 18
+activity: normalize the finite source frames while preserving the original entire report and every postfit model
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c516
-last_local_commit: 9743cdf
-resume_hint: 固定 G07Goal515、旧 G07、raw K2 を変更しない。検証済みの段階だけを公開。
+last_local_commit: 8d98272
+resume_hint: 同じ元報告を全て受ける供給 reader の未達部分を局所化する。
