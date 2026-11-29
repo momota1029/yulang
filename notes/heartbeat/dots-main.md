@@ -3,9 +3,9 @@
 cycle: 520
 status: running
 started: 2026-11-29T19:30:03.706Z
-updated: 2026-11-29T20:10:47.722Z
-elapsed_min: 40
-activity: independent source report satisfies exact original head and uniqueness before writes, exact row semantics only in postfits
+updated: 2026-11-29T20:13:14.021Z
+elapsed_min: 43
+activity: verified actual nominal mode supplies prepared query but cannot create the separate original raw root
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c520
-last_local_commit: 61a721c
-resume_hint: Complete last nominal-source boundary audit and seal with the full focused report after +50.
+last_local_commit: d6f09b3
+resume_hint: No nominal fallback. Final focused replay and CAS integrity checks on all groups, then report after +50.
