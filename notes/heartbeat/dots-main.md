@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 520
-status: running
+status: completed
 started: 2026-11-29T19:30:03.706Z
-updated: 2026-11-29T20:20:34.103Z
+updated: 2026-11-29T20:20:53.515Z
 elapsed_min: 50
-activity: I-105 appended after research; only final verified heartbeat and report now
+activity: sealed G08 guarded paired mixed selection, exact literal Where and B6 postfits
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c520
 last_local_commit: d6f09b3
-resume_hint: Next cycle starts from I-105: fix G08Goal and the expanded supply; workflow, code and freezes unchanged this cycle.
+resume_hint: G08 incomplete: start by pinning G08Goal from C443/spec and a new fixed SourceSupply conjunction per I-105; then map C518-C520 and prove a nonvacuous instance.
+report: notes/handoff/dots-cycle-520.md
