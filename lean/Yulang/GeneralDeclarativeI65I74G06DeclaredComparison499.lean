@@ -122,10 +122,10 @@ theorem original_g06_declared_comparison_iff_sparse_compiler_membership499
   · rintro ⟨proof⟩
     have scope : (visited lo ++ visited hi).all (hasLicense e table) = true :=
       List.all_eq_true.mpr fun site used => license_complete499 e table site (proof.actualSource site used)
-    have admit : (admitContext table context lo && admitContext table context hi) = true :=
+    have admittedEndpoints : (admitContext table context lo && admitContext table context hi) = true :=
       Bool.and_eq_true_iff.mpr ⟨(admit_context_exact ..).mpr proof.left,(admit_context_exact ..).mpr proof.right⟩
     obtain ⟨rows,eq,all⟩ := g06_declared_comparison_cites_only_original_compiler_leaves499 proof.compared
-    have emitted : compileInContext table context lo hi = some rows := by simp [compileInContext,admit,eq]
+    have emitted : compileInContext table context lo hi = some rows := by simp [compileInContext,admittedEndpoints,eq]
     simpa [checkG06DeclaredComparison499,scope,emitted,List.all_eq_true,Listed] using all
 
 end Yulang.GeneralDeclarativeI65.I72.G06Scope498
