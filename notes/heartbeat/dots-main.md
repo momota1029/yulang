@@ -3,9 +3,9 @@
 cycle: 521
 status: running
 started: 2026-11-29T20:30:00.501Z
-updated: 2026-11-29T21:10:02.329Z
-elapsed_min: 40
-activity: 原文重複・真の raw K2 を含め、公開版の定理と固定ソースを照合
+updated: 2026-11-29T21:20:02.252Z
+elapsed_min: 50
+activity: 固定した G08 の両経路、実 where・B6・postfit、raw K2 を canonical 公開版で検証済み
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c521
 last_local_commit: 8421254
-resume_hint: 45分以降は新規の証明を追加せず、同じ統合 pin と全実 blob を再照合して封印
+resume_hint: 検証済みの正確な Git 差分と最終報告を封印し、統合は別扱い
