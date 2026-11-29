@@ -1,0 +1,5 @@
+# C510: exact-original named capture from a separately supplied binding table
+
+An observed original binding row carries actual full request, role-filtered index, raw declaration index and exactly the declared input binders. Reject missing, duplicate or extraneous names. Retain all three coordinates for each name; there is no fallback to an existentially chosen head triple on this route. Recheck the original syntax/positions and all native/ordinary heads with C507 using this exact function. An absent/invalid table is not negative type evidence. Independent ownership of each binding row and declaration placement is still a premise, not established by the certificate wire or the type matcher.
+
+Target: any recognized table and valid ordered original head at the exact triple function has a candidate receipt; any successful receipt uses the table itself and the original roster. Use those reads to form a complete typed tape. For the actual C509 fixture derive the same child request, original B6 write and old three-list pre-write proposal without prebuilt tape/frame/event. Check a missing binder, wrong row stamp, duplicate binder and wrong physical child address.

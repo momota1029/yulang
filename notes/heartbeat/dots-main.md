@@ -3,9 +3,9 @@
 cycle: 510
 status: running
 started: 2026-11-29T09:30:00.000Z
-updated: 2026-11-29T09:40:46.920Z
-elapsed_min: 10
-activity: source positive scan computes ordered candidates; equal center does not fix child bound names
+updated: 2026-11-29T09:41:59.989Z
+elapsed_min: 11
+activity: checked physical source triples reproduce exact original child and unchanged old Nat packet
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c510
-last_local_commit: e4c7a95
-resume_hint: pin exact source bindings and check the same head, keeping C509 raw and post-write stance
+last_local_commit: 93dd4b7
+resume_hint: exact native rival reasons from stored physical origins; no default selection update
