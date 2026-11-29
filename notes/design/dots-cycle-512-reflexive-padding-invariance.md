@@ -1,0 +1,3 @@
+# C512: the measurement's high-name padding is logically inert
+
+Data are any old raw snapshot and a name. Append exactly its written self-equality row, not an arbitrary disconnected support edge. Prove that every original ordinary fitting assignment is still fitting and vice versa; the ordinary bound and alias relations and the literal structural view are unchanged. In the folded historical proof there are only two extra reflexive intervals, so its cycle truth is also unchanged. This explains why the benchmark grows the dense address range but not the semantic graph. It does not identify dependent verified objects of different snapshots byte for byte or prove general invariance under arbitrary new rows.
