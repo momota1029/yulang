@@ -3,9 +3,9 @@
 cycle: 521
 status: running
 started: 2026-11-29T20:30:00.501Z
-updated: 2026-11-29T20:57:29.891Z
-elapsed_min: 27
-activity: C518・C519・C520の元の全引数・where・B6 を有限証拠へ移し、未解放の raw K2 を両経路で優先
+updated: 2026-11-29T21:00:01.558Z
+elapsed_min: 30
+activity: 固定 G08 の九組を公開して読み戻し、旧成功報告の有限 replay と raw K2 を加えた
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c521
-last_local_commit: 43707ca
-resume_hint: 公開書込みと集合の exact 担保、旧統合先との差分監査
+last_local_commit: 8421254
+resume_hint: 全九組の独立再構築・公理監査と、I-105 の残る供給範囲を確定
