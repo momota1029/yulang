@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 502
-status: completed
-started: 2026-11-29T01:32:02.846343+00:00
-updated: 2026-11-29T02:22:07.798Z
-elapsed_min: 50
-activity: SourceSupply を固定し、実例で許可・局所証明書・旧/full モデルを検証
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c502
-last_local_commit: 966c797
-resume_hint: notes/handoff/dots-cycle-502.md。一般の frontend 供給は未証明。
-report: notes/handoff/dots-cycle-502.md
+cycle: 503
+status: running
+started: 2026-11-29T02:33:10.013523+00:00
+updated: 2026-11-29T02:33:35.068Z
+elapsed_min: 0
+activity: I-102 と前周の完了を再確認。固定 SourceSupply の有限局所証明書を検討
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c503
+last_local_commit: none
+resume_hint: 定義・既存 Goal は変更しない。旧 Fits の反証と計算可能な出典は別扱い。
