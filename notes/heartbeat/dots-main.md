@@ -3,9 +3,9 @@
 cycle: 515
 status: running
 started: 2026-11-29T14:30:00.000Z
-updated: 2026-11-29T14:47:57.977Z
-elapsed_min: 17
-activity: check the real edge order and fall back exactly on every directed cycle
+updated: 2026-11-29T14:50:01.126Z
+elapsed_min: 20
+activity: 逆向き探索の共有・順位の順序保存・全 Option の比較を検証
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c515
 last_local_commit: d5a8a5c
-resume_hint: 実入力で短絡が選ばれる場合と失敗する場合を確認し、DAG 集約は局所式を検査する。
+resume_hint: 作業中の検査結果は C515 の正規グループを参照。意味論、既定経路、凍結 G07 は変更しない。
