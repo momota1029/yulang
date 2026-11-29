@@ -64,7 +64,7 @@ if [ "$nobuild" != "--no-build" ]; then
     audits=$all_audits
     echo "ok: running all $(echo "$audits" | wc -l) audit files (existing files changed: $(echo "$existing_changed" | head -3 | tr '\n' ' '))"
   else
-    audits=$(git diff --name-only "$base"..HEAD -- lean/Audit.lean lean/Audit | sed 's#^lean/##' | grep -E '\.lean$' | sort || true)
+    audits=$(git diff --name-only --diff-filter=d "$base"..HEAD -- lean/Audit.lean lean/Audit | sed 's#^lean/##' | grep -E '\.lean$' | sort || true)
     echo "ok: no existing module changed since $base; running the $(echo "$audits" | grep -c .) new or changed audit files of $(echo "$all_audits" | wc -l)"
   fi
   : > "$log/audit.out"
