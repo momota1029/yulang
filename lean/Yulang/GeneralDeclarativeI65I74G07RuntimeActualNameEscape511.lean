@@ -53,8 +53,8 @@ theorem direct_actual_name_producer_has_a_valid_two_entry_witness_at_any_high_ra
     have neq : (n+1 == n) = false := beq_eq_false_iff_ne.mpr (Nat.ne_of_gt (Nat.lt_succ_self n))
     change ([n,n,n+1] : List Nat).eraseDups.length = 2
     rw [List.eraseDups_cons]
-    simp only [List.filter_cons,beq_self_eq_true,Bool.not_true,Bool.false_eq_true,if_false,
-      neq,Bool.not_false,if_true,List.filter_nil,List.length_cons]
+    simp only [List.filter_cons,beq_self_eq_true,Bool.not_true,Bool.false_eq_true,ite_false,
+      neq,Bool.not_false,ite_true,List.filter_nil,List.length_cons]
     rw [List.eraseDups_cons]
     rfl
 
