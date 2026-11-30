@@ -3,9 +3,9 @@
 cycle: 537
 status: running
 started: 2026-11-30T12:26:24.931Z
-updated: 2026-11-30T12:52:51.322Z
-elapsed_min: 26
-activity: check original proper rigid visit distinct from the source-backed structural root return
+updated: 2026-11-30T12:56:26.657Z
+elapsed_min: 30
+activity: Source-backed mixed cyclic example now proves finite exact structural return in a real fitted state
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c537
 last_local_commit: 3f0f52e
-resume_hint: Now distinguish checked physical rows from coverage of all same-name definitions.
+resume_hint: Compare root return with proper literal-only target, keep declared equality and existing signed admission independent.
