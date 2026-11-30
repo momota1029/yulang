@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G21FrameGroundPayload547
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.certified_codes_for_written_variables_survive_original_row_replacement
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.no_value_frame_code_means_no_written_variable_code
