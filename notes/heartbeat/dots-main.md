@@ -3,9 +3,9 @@
 cycle: 536
 status: running
 started: 2026-11-30T11:26:27.698Z
-updated: 2026-11-30T11:56:29.313Z
+updated: 2026-11-30T11:57:12.569Z
 elapsed_min: 30
-activity: Old C519 blocks on a real nonunary source; G10 joins on exact independent signed data
+activity: recover original raw lower frontiers and named or inline rigid source positions
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c536
-last_local_commit: b4bb3a1
-resume_hint: Test new physical raw-lower frontier only; no behavior is adopted by the production gate.
+last_local_commit: 9b972d3
+resume_hint: A named child can be read; the legacy inline descent is still missing, and location is not a signed bit.
