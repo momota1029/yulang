@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 541
-status: running
+status: completed
 started: 2026-11-30T16:30:26.107Z
-updated: 2026-11-30T17:20:48.907Z
+updated: 2026-11-30T17:21:24.909Z
 elapsed_min: 50
-activity: checked the 17-module frozen proof packet and its exact canonical source
+activity: sealed the exact mixed authored compiler and verified original-only replay
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c541
 last_local_commit: 9aa024e
-resume_hint: Seal the cycle and record the exact scope of the completed finite row checks.
+resume_hint: Read the inbox and the exact mixed-argument scope. General authored unions and K2 equality remain open.
+report: notes/handoff/dots-cycle-541.md
