@@ -3,9 +3,9 @@
 cycle: 532
 status: running
 started: 2026-11-30T07:31:44.979Z
-updated: 2026-11-30T07:39:46.843Z
-elapsed_min: 8
-activity: replay the real C438 source with current and stale permission controls
+updated: 2026-11-30T07:41:45.553Z
+elapsed_min: 10
+activity: G18 original-source and retained-release boundary
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c532
-last_local_commit: b6596af
-resume_hint: Do not infer authority from any accepted legacy proof or a duplicate retained output; test physical where descent.
+last_local_commit: none
+resume_hint: Keep completion, exact post-write retention and existing current authorization distinct.
