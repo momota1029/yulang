@@ -3,9 +3,9 @@
 cycle: 539
 status: running
 started: 2026-11-30T14:34:58.125Z
-updated: 2026-11-30T14:35:13.137Z
-elapsed_min: 0
-activity: reread I-106 and last seal; verify source-backed effect rows without defaulting to empty
+updated: 2026-11-30T14:40:55.409Z
+elapsed_min: 5
+activity: verify actual source row ordinals and two directed inclusion paths in the same fits
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c539
-last_local_commit: none
-resume_hint: Start with exact actual row inclusion evidence and keep language K2 and signed election unchanged.
+last_local_commit: 8f3d71e
+resume_hint: Prove exact unary row consequence relation and actual nonempty fitting example.
