@@ -3,9 +3,9 @@
 cycle: 530
 status: running
 started: 2026-11-30T05:30:00.001Z
-updated: 2026-11-30T06:00:01.140Z
-elapsed_min: 30
-activity: verify original associated outputs and parent or sibling retention
+updated: 2026-11-30T06:09:03.882Z
+elapsed_min: 39
+activity: G16 exact originally emitted DFS rows and checked successor under old election
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c530
-last_local_commit: 7e376cb
-resume_hint: validate exact authored route and same-state proof under actual appended rows
+last_local_commit: 8c98044
+resume_hint: replay real C433 two-child bound outputs, with a common model and unchanged physical requests

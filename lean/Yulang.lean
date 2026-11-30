@@ -9669,3 +9669,4 @@ import Yulang.GeneralDeclarativeI65I74G16Origin530
 import Yulang.GeneralDeclarativeI65I74G16Receivers530
 import Yulang.GeneralDeclarativeI65I74G16Route530
 import Yulang.GeneralDeclarativeI65I74G16Retention530
+import Yulang.GeneralDeclarativeI65I74G16Journal530
