@@ -3,9 +3,9 @@
 cycle: 531
 status: running
 started: 2026-11-30T06:30:42.237Z
-updated: 2026-11-30T06:41:46.854Z
-elapsed_min: 11
-activity: G17 fixed finite original support goal and ordered per-argument report before candidate entry
+updated: 2026-11-30T06:46:50.926Z
+elapsed_min: 16
+activity: G17 original public C434 completion dependency read with raw and authored counterexamples
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c531
-last_local_commit: fa265fe
-resume_hint: complete actual topology, authored and previously completed controls without adding release authority
+last_local_commit: b24124b
+resume_hint: attach trusted completed C438 port and prove explicit SCC/acyclic plus conjunction controls
