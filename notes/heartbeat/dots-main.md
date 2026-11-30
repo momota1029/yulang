@@ -3,9 +3,9 @@
 cycle: 543
 status: running
 started: 2026-11-30T18:30:00.002Z
-updated: 2026-11-30T18:51:06.574Z
-elapsed_min: 21
-activity: verify an executable old-source counterfit whose genuine value check and native syntax stay unchanged
+updated: 2026-11-30T18:53:34.872Z
+elapsed_min: 23
+activity: verify opposite input and output arrow effects and demonstrate a subtype truth value that changes with rows
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c543
-last_local_commit: 73722ed
-resume_hint: Test actual arrow variance atoms before attempting any broader row projection.
+last_local_commit: b6c12e0
+resume_hint: A checked recursive arrow/pair compiler may use these exact laws; unsupported constructors remain closed.
