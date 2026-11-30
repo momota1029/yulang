@@ -9700,3 +9700,5 @@ import Yulang.GeneralDeclarativeI65I74G18OriginalPath532
 import Yulang.GeneralDeclarativeI65I74G18TypedPort532
 import Yulang.GeneralDeclarativeI65I74G18Wire532
 import Yulang.GeneralDeclarativeI65I74G18Read532
+import Yulang.GeneralDeclarativeI65I74G18C438Bridge532
+import Yulang.GeneralDeclarativeI65I74G18C438Controls532
