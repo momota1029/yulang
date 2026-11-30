@@ -3,9 +3,9 @@
 cycle: 542
 status: running
 started: 2026-11-30T17:30:37.881Z
-updated: 2026-11-30T17:45:55.511Z
-elapsed_min: 15
-activity: verify exact row equality colors and that a single occurrence cannot separate a union fork
+updated: 2026-11-30T17:48:23.203Z
+elapsed_min: 17
+activity: verify that one concrete fitting union assignment realizes all selected row-equivalence classes
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c542
-last_local_commit: a25ea1c
-resume_hint: Instantiate exact row colors in original full models only after the named reconstruction guard passes.
+last_local_commit: d5e23d9
+resume_hint: Use this same witness for every colored vertex once the source-fit lift is checked.
