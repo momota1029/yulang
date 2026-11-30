@@ -3,9 +3,9 @@
 cycle: 528
 status: running
 started: 2026-11-30T03:30:19.578Z
-updated: 2026-11-30T03:40:21.064Z
-elapsed_min: 10
-activity: original record endpoint channels, exact mask and target proofs
+updated: 2026-11-30T03:43:33.288Z
+elapsed_min: 13
+activity: prove fixed G14 exact tape and same-model endpoint observations with only genuine retained targets
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c528
-last_local_commit: 1fe9004
-resume_hint: Read latest canonical G14 publication and original pinned reports. Keep required/optional and residual channels distinct.
+last_local_commit: 6e1d3f0
+resume_hint: check actual nonpoint source, mask, optional target, and old C426 interoperability
