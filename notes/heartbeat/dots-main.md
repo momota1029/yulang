@@ -3,9 +3,9 @@
 cycle: 531
 status: running
 started: 2026-11-30T06:30:42.237Z
-updated: 2026-11-30T06:46:50.926Z
+updated: 2026-11-30T06:47:39.340Z
 elapsed_min: 16
-activity: G17 original public C434 completion dependency read with raw and authored counterexamples
+activity: G17 actual old C438 completed port resumes; same target and wrong source stay excluded
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c531
-last_local_commit: b24124b
-resume_hint: attach trusted completed C438 port and prove explicit SCC/acyclic plus conjunction controls
+last_local_commit: 06f2f0f
+resume_hint: test outside and acyclic source diagrams and the difference between alternative and conjunctive prerequisites
