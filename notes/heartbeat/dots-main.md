@@ -3,9 +3,9 @@
 cycle: 524
 status: running
 started: 2026-11-29T23:32:36.000Z
-updated: 2026-11-30T00:02:37.161Z
-elapsed_min: 30
-activity: G10 stable observable marks and true signed K2 preflight verified; developing mixed original frame compiler
+updated: 2026-11-30T00:06:52.065Z
+elapsed_min: 34
+activity: compile normalized plain and actual covariant named groups at every original argument
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c524
-last_local_commit: bfd7bd7
-resume_hint: Draft audit and proof for automatic native/normalized plain input keeping all original positional captures.
+last_local_commit: f6cfc66
+resume_hint: Wire same elected grouped candidate to exact body read and verify selection cannot use requested outputs.
