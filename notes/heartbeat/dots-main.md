@@ -3,9 +3,9 @@
 cycle: 541
 status: running
 started: 2026-11-30T16:30:26.107Z
-updated: 2026-11-30T16:34:49.144Z
-elapsed_min: 4
-activity: proves lossless literal quotation of every original TyTerm constructor and each nested RowTerm
+updated: 2026-11-30T16:37:57.137Z
+elapsed_min: 7
+activity: proves actual literal evaluation is stable under the one independently justified required-field expansion; distinct unions remain distinct
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c541
-last_local_commit: 9185b3f
-resume_hint: Use exact syntactic quotation to leave the value entries of mixed authored arguments untouched. No K2 criterion selected.
+last_local_commit: f58290b
+resume_hint: Validate that preprocessing preserves the exact original same-slot view judgment and source provenance.
