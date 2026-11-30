@@ -3,9 +3,9 @@
 cycle: 530
 status: running
 started: 2026-11-30T05:30:00.001Z
-updated: 2026-11-30T05:48:00.899Z
-elapsed_min: 18
-activity: G16 ordered original row append and exact common post-append fit
+updated: 2026-11-30T05:50:01.066Z
+elapsed_min: 20
+activity: verify original associated outputs and parent or sibling retention
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c530
 last_local_commit: 7e376cb
-resume_hint: close the scoped theorem and check that raw/signed G10 guard the literal routes before any append
+resume_hint: validate exact authored route and same-state proof under actual appended rows
