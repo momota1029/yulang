@@ -1,0 +1,7 @@
+# C543: only erase value atoms proved independent of the row assignment
+
+- Scope from C542: original ordinary atoms, exact authored view agreement, retained native syntax, and original-only typed graph provenance.
+- Ordinary compiler reads every original written row inclusion. A value inclusion is erased only if the two written types become literally identical after the already proved required-record expansion. Since their actual evaluation is literally equal for every assignment, this constraint is a theorem by reflexivity, not a guessed structural subtype.
+- A visible row equality emits both inclusions without simplifying nested row joins. A proof-backed required-value normalization is accepted only by the exact whole-view compiler. Type assertions outside the guard are unsupported, not negative type diagnostics.
+- Structural seed: leave native origins, retained ordinary residual frames and original declaration data; temporarily omit only the checked ordinary list and visible table requirements. A fitting seed in that skeleton plus a successful compiler is enough to reconstruct a genuine original Fit with all rows initially empty; follow with arbitrary allowed row assignments. Protect source values and native syntax in every reconstruction.
+- Desired result: exact original full-model query and finite graph signs in this checked slice. New files only; no K2 election, general structural-type constraints, frozen goals, production Rust or full M1 claim.
