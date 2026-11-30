@@ -9619,3 +9619,4 @@ import Yulang.GeneralDeclarativeI65I74G13EveryGroup527
 import Yulang.GeneralDeclarativeI65I74G13GroupedFixture527
 import Yulang.GeneralDeclarativeI65I74G13CentersOnly527
 import Yulang.GeneralDeclarativeI65I74G13Goal527
+import Yulang.GeneralDeclarativeI65I74G13ActualPostfit527
