@@ -3,9 +3,9 @@
 cycle: 525
 status: running
 started: 2026-11-30T00:35:10.402Z
-updated: 2026-11-30T00:54:10.003Z
-elapsed_min: 18
-activity: prove model separation for named views and preserve real row/value constructor modes
+updated: 2026-11-30T00:55:11.718Z
+elapsed_min: 20
+activity: G11 ordered target checks and source mode compilation; verifying the literal compound reports
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c525
 last_local_commit: 4781c2f
-resume_hint: Extend the actual state by a derived atlas without changing any prefits; apply the exact root and where outputs only afterwards.
+resume_hint: Keep the same target ordinals and lexical bindings; exact source-derived atlas/reflection, then retained model checks.
