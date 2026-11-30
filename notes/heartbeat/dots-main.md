@@ -3,9 +3,9 @@
 cycle: 543
 status: running
 started: 2026-11-30T18:30:00.002Z
-updated: 2026-11-30T18:46:51.940Z
-elapsed_min: 16
-activity: verify genuine source reconstruction from a seed that is not itself a full Fit and retain nontrivial value atoms
+updated: 2026-11-30T18:48:42.418Z
+elapsed_min: 18
+activity: verify exact original graph signs with the genuinely retained value checks still present
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c543
-last_local_commit: df5281d
-resume_hint: Keep unsupported row-dependent type assertions out of the finite row compiler.
+last_local_commit: cc1e645
+resume_hint: Test original value constraints with a concrete witness and keep row-dependent subtype obligations unsupported.
