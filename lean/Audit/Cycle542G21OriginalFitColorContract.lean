@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21FullUnionColorContract542
+#print axioms Yulang.G21OriginalKind535.any_exact_realized_coloring_characterizes_all_original_fits542
