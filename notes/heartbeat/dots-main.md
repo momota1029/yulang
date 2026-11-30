@@ -3,9 +3,9 @@
 cycle: 527
 status: running
 started: 2026-11-30T02:30:26.706Z
-updated: 2026-11-30T02:39:03.341Z
-elapsed_min: 8
-activity: fix the G13 ordered original center-receipt contract before implementation
+updated: 2026-11-30T02:40:28.122Z
+elapsed_min: 10
+activity: G13 original elected groups and exact post-choice center receipts
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c527
 last_local_commit: 3922211
-resume_hint: compile the fixed scoped model statement and replay exact source ordinals
+resume_hint: Read latest focused canonical group, use the recorded fixed G13 scope, and never use endpoint equality in place of an actual center.
