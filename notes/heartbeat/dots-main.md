@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 533
-status: running
+status: completed
 started: 2026-11-30T08:27:37.400Z
-updated: 2026-11-30T09:17:39.305Z
+updated: 2026-11-30T09:17:55.153Z
 elapsed_min: 50
-activity: check fitting-model and separate input class boundariesn
+activity: sealed exact original merged-child and old priority
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c533
 last_local_commit: 319f1d8
-resume_hint: Keep independently grounded actual inputs, output obligations, and raw/signed candidate priority separate.
+resume_hint: Read current inbox. For G20 keep independent original endpoints and inherited kinds separate.
+report: notes/handoff/dots-cycle-533.md
