@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 547
-status: completed
-started: 2026-11-30T22:30:19.343Z
-updated: 2026-11-30T23:21:08.567Z
-elapsed_min: 50
-activity: 入れ子の固定値と元の可視ペアを検証、終端報告を封印
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c547
-last_local_commit: cdec7f8
-resume_hint: 入れ子の組と離れて書かれた可視ペアを元の適合条件に照合する。
-report: notes/handoff/dots-cycle-547.md
+cycle: 548
+status: running
+started: 2026-11-30T23:28:51.924Z
+updated: 2026-11-30T23:29:19.563Z
+elapsed_min: 0
+activity: 開始：元の可視ペアごとの有限効果証拠を束ねる
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c548
+last_local_commit: none
+resume_hint: 各可視ペアに付いた有限効果の証拠から、元のスロット順の表を作る。
