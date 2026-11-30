@@ -3,9 +3,9 @@
 cycle: 527
 status: running
 started: 2026-11-30T02:30:26.706Z
-updated: 2026-11-30T02:50:28.209Z
-elapsed_min: 20
-activity: G13 original elected groups and exact post-choice center receipts
+updated: 2026-11-30T02:55:09.813Z
+elapsed_min: 24
+activity: freeze the typed G13 statement in the exact prior elected source frame
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c527
-last_local_commit: e757d24
-resume_hint: Read latest focused canonical group, use the recorded fixed G13 scope, and never use endpoint equality in place of an actual center.
+last_local_commit: fec6798
+resume_hint: prove the old model fit and original binder-group agreements before composing the original replay
