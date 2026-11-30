@@ -3,9 +3,9 @@
 cycle: 534
 status: running
 started: 2026-11-30T09:31:55.344Z
-updated: 2026-11-30T09:32:12.365Z
-elapsed_min: 0
-activity: Review exact original finite nominal comparison and existing C440 entry
+updated: 2026-11-30T09:41:57.366Z
+elapsed_min: 10
+activity: Formalize exact original endpoint and crossing-row certificates; replay distinct three-level fixture
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c534
-last_local_commit: none
-resume_hint: Retain C533 untouched. Read G20 exact source positions and old signed check before expanding.
+last_local_commit: 7b4f2e8
+resume_hint: Use exact original origins, cross receipts and independent old table; read current inbox before continuation.
