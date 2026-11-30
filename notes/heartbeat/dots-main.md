@@ -3,9 +3,9 @@
 cycle: 525
 status: running
 started: 2026-11-30T00:35:10.402Z
-updated: 2026-11-30T01:05:11.708Z
-elapsed_min: 30
-activity: source compiler exercised on explicit compound and row/value lanes; same-state retained write bridge
+updated: 2026-11-30T01:11:10.584Z
+elapsed_min: 36
+activity: derive real child output and parent lexical read directly from original frames and prove shared postfit
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c525
-last_local_commit: ecf00fc
-resume_hint: Use verification logs and canonical manifests. Keep G11 source defaults and the original nominal preflight boundary separate.
+last_local_commit: 8198358
+resume_hint: Audit exact canonical modules, then read fresh integration pins and seal without adding a new language decision.
