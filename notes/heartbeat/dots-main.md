@@ -3,9 +3,9 @@
 cycle: 536
 status: running
 started: 2026-11-30T11:26:27.698Z
-updated: 2026-11-30T11:50:40.922Z
-elapsed_min: 24
-activity: prove the old C456 and C471 cannot read the new nonunary source geometry
+updated: 2026-11-30T11:55:05.477Z
+elapsed_min: 28
+activity: prove old signed producer cannot cover the real native roster and re-use G10 only with exact signed inputs
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c536
-last_local_commit: fb6169e
-resume_hint: Next: establish the precise old C519 whole producer boundary, and reuse the signed election contract only on exact data.
+last_local_commit: b4bb3a1
+resume_hint: Check the narrowly same raw lower shape before considering a typed graph decoder.
