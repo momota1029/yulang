@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G21CarrierLiteralBoundary540
+
+#print axioms Yulang.G21OriginalKind535.actual_full_carrier_equivalence_does_not_force_literal_value_identity540
