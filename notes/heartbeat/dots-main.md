@@ -3,9 +3,9 @@
 cycle: 536
 status: running
 started: 2026-11-30T10:32:13.733Z
-updated: 2026-11-30T11:26:37.782Z
+updated: 2026-11-30T11:26:52.359Z
 elapsed_min: 54
-activity: I-106 and sealed C535 read; independent full authored native footprint and signed boundary
+activity: Read C535 and I-106; checking complete authored input source to signed roster
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c536
 last_local_commit: none
-resume_hint: Preserve old priority; will align candidate physical ordinals before considering signed proof.
+resume_hint: Resume the exact original source read. No change to the old signed gate.
