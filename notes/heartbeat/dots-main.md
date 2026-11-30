@@ -3,9 +3,9 @@
 cycle: 548
 status: running
 started: 2026-11-30T23:28:51.924Z
-updated: 2026-11-30T23:29:19.563Z
-elapsed_min: 0
-activity: 開始：元の可視ペアごとの有限効果証拠を束ねる
+updated: 2026-11-30T23:38:53.623Z
+elapsed_min: 10
+activity: 可視ペアごとの効果の証拠と元の同じ適合条件を照合
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c548
-last_local_commit: none
+last_local_commit: 073c0fa
 resume_hint: 各可視ペアに付いた有限効果の証拠から、元のスロット順の表を作る。
