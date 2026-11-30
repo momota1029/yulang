@@ -9631,3 +9631,4 @@ import Yulang.GeneralDeclarativeI65I74G14ProjectionWire528
 import Yulang.GeneralDeclarativeI65I74G14Goal528
 import Yulang.GeneralDeclarativeI65I74G14ExactTape528
 import Yulang.GeneralDeclarativeI65I74G14SameModel528
+import Yulang.GeneralDeclarativeI65I74G14LegacyBoundary528
