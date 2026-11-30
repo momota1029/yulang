@@ -3,9 +3,9 @@
 cycle: 536
 status: running
 started: 2026-11-30T11:26:27.698Z
-updated: 2026-11-30T11:36:29.346Z
-elapsed_min: 10
-activity: Read C535 and I-106; checking complete authored input source to signed roster
+updated: 2026-11-30T11:40:39.124Z
+elapsed_min: 14
+activity: derive and replay all authored kind and origin receipts
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c536
-last_local_commit: c7b0902
-resume_hint: Resume the exact original source read. No change to the old signed gate.
+last_local_commit: 1bd81fe
+resume_hint: Now bind the generated input tape to the original visible roster and old signed barrier.
