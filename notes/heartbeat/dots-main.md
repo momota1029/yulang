@@ -3,9 +3,9 @@
 cycle: 532
 status: running
 started: 2026-11-30T07:31:44.979Z
-updated: 2026-11-30T07:54:20.749Z
-elapsed_min: 22
-activity: verify epoch separation and see the released deep source in an exact G17 scope
+updated: 2026-11-30T07:56:23.310Z
+elapsed_min: 24
+activity: confirm a genuinely smaller source derivation and document the G19 boundary
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c532
-last_local_commit: 1ae019d
-resume_hint: Audit exact rebuilt source and the old C433/C434/C438 compatibility; continue with scoped merged-child preparation only after frozen G18 results.
+last_local_commit: 6cc18a5
+resume_hint: Follow the exact original where and support locations, not hypothetical candidate growth; begin final independent canonical replay.
