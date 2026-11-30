@@ -3,9 +3,9 @@
 cycle: 524
 status: running
 started: 2026-11-29T23:32:36.000Z
-updated: 2026-11-30T00:06:52.065Z
-elapsed_min: 34
-activity: compile normalized plain and actual covariant named groups at every original argument
+updated: 2026-11-30T00:11:21.964Z
+elapsed_min: 38
+activity: emit exact mixed where and B6 outputs after same source seat is elected
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c524
-last_local_commit: f6cfc66
-resume_hint: Wire same elected grouped candidate to exact body read and verify selection cannot use requested outputs.
+last_local_commit: f4f736e
+resume_hint: Review canonical focused build and explicit output/marker limits. No unsupported signed geometry for the mixed fixture.
