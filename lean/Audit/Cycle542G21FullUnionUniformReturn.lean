@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21FullUnionUniformReturn542
+#print axioms Yulang.G21OriginalKind535.with_original_union_constraints_per_model_returns_and_one_uniform_return_are_equivalent542
