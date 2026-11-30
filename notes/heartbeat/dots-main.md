@@ -3,9 +3,9 @@
 cycle: 527
 status: running
 started: 2026-11-30T02:30:26.706Z
-updated: 2026-11-30T03:02:26.979Z
-elapsed_min: 32
-activity: verify the original preflight and raw K2 still run before any center receipt
+updated: 2026-11-30T03:10:28.248Z
+elapsed_min: 40
+activity: G13 original elected groups and exact post-choice center receipts
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c527
 last_local_commit: 912ddd4
-resume_hint: generalize conservative prior rows and validate source identity in a concrete match without asserting solver completeness
+resume_hint: Read latest focused canonical group, use the recorded fixed G13 scope, and never use endpoint equality in place of an actual center.
