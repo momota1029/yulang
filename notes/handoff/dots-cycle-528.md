@@ -1,0 +1,105 @@
+# C528: G14 の実端点から record projection を照合
+
+C443 の G14 と §6.5 の 2026-11-22 の判断に沿う固定目標について、元の G10 で選ばれた本体を変えずに、required / optional のフィールド観測と residual を、元の引数・出力位置で照合する定理を証明した。対象は実際の record head、上下端点で確認できる同じフィールド、元の明示関連式で対応が決まる出力。optional は、この可視フィールドを optional observer で観測した結果であり、上下端点の出所を持たない optional-only フィールドには拡張していない。
+
+- 原出典の両端点、発行元、引数と出力の物理位置、名前、出力先、mask を順序のある記録として固定する。欠落・偽造・入替えや別の発行元は通らない。G10 の採択と raw K2 の順序は変更しない。
+- 元の両端点を満たす任意の旧モデルで、同じ record の中心から required / optional / residual の全値が得られ、各観測値は元の区間に入る。中心に由来する独立した構文リテラルは不要。逆に、中心のリテラルを書き足しても端点の証拠を置き換えない。
+- 投影を書いた後の条件は旧制約に出力先の等式を足したもの。既存の B6 は消えず、同じ出力先なら優先順位ではなく値の同値性を要求する。residual は正確にそのラベルだけを隠し、他の required / optional observer を保つ。C426 の required 出力と条件が一致する場合、同じ実ターゲットに旧値を回収する。
+- 実宣言の非点区間、中心の無記載、独立した二つの端点発行元、端点と保持式の物理位置を両方向で確認、第二引数、optional 出力先だけが不一致になる旧モデルで確認した。既存の出力先が全て自動で合うとは主張していない。
+
+G15 以降、任意の射影・任意の mask、旧実装全体との同値性はこのサイクルの対象外。
+
+## 定理との対応
+
+- `fixed_G14_goal_for_original_endpoint_observations528`：固定 G10 勝者と原典の型付き射影が与えられたとき、任意有限個の実出力について正確な順序付き記録・検査器があり、任意の適合モデルで元の区間が保たれ、書込後はちょうど各実ターゲットの等式を追加したものになる。
+- `original_endpoint_read_succeeds_exactly_at_its_own_two_source_positions528`：任意の端点読みの成功は、指定された origin ordinal と保持式 ordinal の双方に定めた原データがあることと同値。上下の組は四位置を保つ。
+- `any_independent_ordinary_signed_return_blocks_all_G14_reports_before_reading_projection_rows528`：元の署名つき独立 K2 が実際の return を持つなら、新しい記録の探索や採択は行われない。
+- `writing_any_unattested_center_literal_cannot_change_the_old_B6_or_projected_model_fit528`：旧出典が一つも指定しない位置では、他のモデル成分を固定して任意の構文値を入れ替えても、旧 B6 と新しい出力制約の適合性は同値。
+
+次回候補は、監督役の I-106／新 inbox を再読してから G15 以降に進む。必要なら、G14 の出典を持たない optional-only 位置と任意 mask の扱いは別目標として境界を固定する。設計判断が新たに必要な点は今回なかったため質問ノートは追加していない。利用枠の残量は不明。
+
+### 適用境界の追加確認
+
+`a_real_G14_record_at_an_actual_argument_is_not_an_all_variable_G13_head528`：原典の
+実引数に今回の record があるとき、同じ本体は G13 の全引数変数だけの断片ではない。
+`equal_projection_wires_from_one_original_request_have_equal_output_ordinals528`：
+一つの原要求で wire が一致すれば実出力位置も一致する。ターゲットや値の一致だけで
+別の位置を潰さない。`an_empty_original_output_list_produces_no_projection_or_new_model_obligation528`：
+元の要求の出力が零件なら空記録を生成し、どのモデルにも新しい条件を加えない。
+
+## 監査対象の宣言名
+
+上の主張に対応する、固定 G14 射影・実原典位置・保持条件・検査例の公理監査一覧。
+
+### C528G14Postfit.lean
+
+- `checker_reflects_exact_original_occurrence_mask_channel_and_target_tape528`
+- `every_accepted_projection_ordinal_is_the_actual_original_wire528`
+- `the_original_field_exposed_as_a_projection_is_not_the_original_hidden_tail528`
+- `observed_required_optional_and_residual_values_exist_without_a_literal_center_read528`
+- `the_full_state_after_exact_projection_writes_retains_old_constraints_and_the_real_targets528`
+- `fixed_G14_goal_for_original_endpoint_observations528`
+
+### C528G14LegacyBoundary.lean
+
+- `original_observation_uses_the_actual_named_explicit_equation_not_a_replacement528`
+- `an_observation_reads_only_the_actual_center_type_but_not_native_syntax_or_endpoints528`
+- `old_required_B6_and_new_required_observation_read_the_same_actual_value_and_target528`
+- `exact_legacy_required_retention_already_satisfies_the_identical_new_address528`
+
+### GeneralI65G14RetainedSemantics528.lean
+
+- `prepared_projection_report_is_exact_at_the_already_elected_original_frame528`
+- `exact_elected_projection_checker_accepts_no_invented_address_or_role528`
+- `raw_K2_is_still_processed_before_any_projection_row_or_residual528`
+- `compatible_projection_batches_conjoin_without_overwriting_any_previous_row528`
+- `distinct_physical_output_rows_sharing_one_target_require_equivalence_not_priority528`
+- `adding_a_valid_projection_tape_cannot_drop_an_existing_B6_retained_constraint528`
+- `projection_rows_already_true_in_every_old_model_preserve_all_old_models528`
+- `a_retained_residual_reads_the_exact_mask_of_the_same_real_record_center528`
+- `residual_preserves_every_other_required_or_optional_record_observer_at_every_depth528`
+- `after_the_exact_residual_any_further_model_mask_preserves_its_original_endpoint_interval528`
+
+### GeneralI65G14ActualEndpointFixtures528.lean
+
+- `Fixture.an_actual_record_head_without_any_authored_center_reads_all_three_sources_at_the_actual_typed_targets528`
+- `Fixture.the_three_original_positional_observations_refuse_reordered_forged_hidden_or_other_targets528`
+- `Fixture.both_models_fit_the_same_actual_nonpoint_record_endpoints_without_any_center_literal528`
+- `Fixture.original_model_reads_required_optional_and_masked_residual_at_same_center528`
+- `Fixture.exact_optional_fixed_target_can_fail_after_projection_writes_with_both_other_targets_still_fitting528`
+- `Fixture.exact_mask_hides_only_the_original_field_and_preserves_the_live_sibling528`
+- `Fixture.an_actual_second_argument_retains_its_own_nonpoint_record_not_the_first_position528`
+- `Fixture.an_unattested_center_literal_does_not_replace_either_authored_endpoint528`
+- `Fixture.the_same_three_original_target_equalities_survive_an_unused_center_literal_change528`
+- `original_endpoint_and_retained_row_can_be_replayed_at_their_exact_original_addresses528`
+- `two_original_endpoint_reads_reconstruct_the_exact_pair_without_a_center_origin528`
+- `Fixture.different_authors_replay_from_their_exact_original_origin_and_row_ordinals528`
+- `Fixture.immutable_reads_decline_wrong_source_row_slot_and_the_unwritten_center528`
+
+### GeneralI65G14SignedAndPositions528.lean
+
+- `a_successful_original_endpoint_read_has_both_exact_physical_source_ordinals528`
+- `original_endpoint_read_succeeds_exactly_at_its_own_two_source_positions528`
+- `every_read_projection_endpoint_pair_preserves_all_four_physical_source_addresses528`
+- `signed_G14_reads_the_original_complete_winner_then_the_exact_original_projection_rows528`
+- `any_independent_ordinary_signed_return_blocks_all_G14_reports_before_reading_projection_rows528`
+
+### GeneralI65G14NativeIndependence528.lean
+
+- `neither_projection_interval_nor_fixed_target_output_depends_on_native_syntax528`
+- `changing_only_native_syntax_preserves_old_and_projected_fits_exactly_when_authored_reads_still_agree528`
+- `writing_any_unattested_center_literal_cannot_change_the_old_B6_or_projected_model_fit528`
+
+### GeneralI65G14ScopeBoundary528.lean
+
+- `a_real_G14_record_at_an_actual_argument_is_not_an_all_variable_G13_head528`
+- `equal_projection_wires_from_one_original_request_have_equal_output_ordinals528`
+- `an_empty_original_output_list_produces_no_projection_or_new_model_obligation528`
+
+## 復旧時の照合と公開
+
+- C528 は 2026-11-30T03:30:19.578Z 開始。+40 の途中公開の後に作業環境が中断され、+50 心拍と時間枠内の最終報告は未発行。次の C529 の冒頭で、公開済みのコードと検証記録を照合してこの報告を補いました。未公開の Lean ファイルはありません。
+- 固定 integration ae2aa3d64d3acc662ac07ba802a46395e0327e5c、standing 7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4、inbox 2a9987042f07809d3b73e4388cfa4b2bd36c24b4。既存・固定の 27 blob、順序付き import、公開中の 18 新モジュールと 7 監査ファイルを照合しました。
+- +50 を補ったとは数えません。確認した心拍: 10: f4d1c8846156eb7222a3dfadb1e291342fa08ac5 / 20: e0a9de849c0b8e0c10e87fee5a99e19353d0b2fa / 30: 750e9f852e4a8f972b061596dd2d158b62b7ece6 / 40: e2720240a1ccb97d3cbcdbb352cbed965986572f。
+- Lean 4.35.0：公開 blob の別作業木で `lean --trust=0 -DwarningAsError=true` の全組・集約は終了0、専用 `lake build --wfail` 終了0（8 jobs）。新規 44 公理照会は標準公理のみ。旧 C426 の6ファイル46宣言も元 blob のまま厳格再実行。全体ビルド・`tools/verify-lean.sh`・旧実機は未実行。
+- 中間公開: fixed-g14 6f721f508c65f50a776a50bc7a7ef55898c2bf46 / exact-g14-postfit d9f27b5d2ba99b56638fcbe450b786d41d6c9675 / old-required-compat 3feb3bda059d881550fe535332b3c5adda4bda4f / election-residual-conservation b4173566d042a3976394571296fdda0c2ae00206 / actual-endpoints-and-model-fixtures fc18e271b0e1ba5bad6697ccf6b8b7c8aaf1f920 / signed-priority-and-ordinal-reflection c8dd639f01265ac095d39a03f894d6ab88a90d91 / arbitrary-unattested-native-center 1c391ad5e3fbf2e331796a00e397e46cc01d5dd0 / head-scope-and-empty-boundary c192ed7d232131305d73cd040369cbe72be56ef6。
