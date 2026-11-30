@@ -3,9 +3,9 @@
 cycle: 544
 status: running
 started: 2026-11-30T19:30:01.058Z
-updated: 2026-11-30T20:10:03.152Z
-elapsed_min: 40
-activity: 可視値と効果行の元モデルを小さな単位で検証中
+updated: 2026-11-30T20:20:03.546Z
+elapsed_min: 50
+activity: 元の visible と実グラフの正本を読み戻し、36 モジュール・13 監査の厳格な再検証が終了。終端の照合を準備中
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c544
 last_local_commit: dc4e838
 resume_hint: C543 の実ソースを基準に、同位置の可視値の厳密な等しさを部分型と混同せず、入れ子の効果行に広げる。K2 は不変。
