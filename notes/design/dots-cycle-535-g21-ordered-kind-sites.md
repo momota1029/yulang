@@ -1,0 +1,2 @@
+# G21 exact ordered kind sites
+Recover the declared parameter and physical argument ordinals from the authored constructor-mode reader, before inspecting any payload. Preserve row and value channels separately even if they carry the same number. Check both endpoint kinds and the variance at that same position; unused is a mode, not a kind bypass. The executable evidence exposes original arguments, not a new binder or guessed rigid leaf. The independent relation is exact ordered readback of source metadata, registry and native arguments.
