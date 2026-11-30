@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 545
-status: completed
-started: 2026-11-30T20:34:12.311Z
-updated: 2026-11-30T21:25:08.651Z
-elapsed_min: 50
-activity: 固定効果を含む元の行とグラフの実反例を再検証し、終端報告を封印
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c545
-last_local_commit: 19fec83
-resume_hint: 固定効果の出現パターンと自由な行を分け、実際の反例と不整合を区別する。
-report: notes/handoff/dots-cycle-545.md
+cycle: 546
+status: running
+started: 2026-11-30T21:36:36.164Z
+updated: 2026-11-30T21:36:54.790Z
+elapsed_min: 0
+activity: 開始：前回の固定行の束を引き継ぐ
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c546
+last_local_commit: none
+resume_hint: 別々の場所を捕捉する固定行の束を小さな単位で厳格検証する。
