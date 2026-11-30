@@ -1790,3 +1790,238 @@ fn decimal_integer_core_keeps_its_direct_tail_chain() {
         ]
     );
 }
+
+fn parse_contextual_word_source(source: &str) -> (crate::ParsedFile, SyntaxNode) {
+    use std::sync::Arc;
+
+    let text: Arc<crate::SourceText> = Arc::from(source);
+    let parsed = crate::parse_file(
+        text.clone(),
+        Arc::new(crate::scan_header(text)),
+        Arc::new(crate::SyntaxEnvironment::empty()),
+    );
+    assert_eq!(parsed.green().to_string(), source);
+    let root = SyntaxNode::new_root(parsed.green().clone());
+    (parsed, root)
+}
+
+fn contextual_word_tokens(root: &SyntaxNode, from: usize) -> Vec<(SyntaxKind, String)> {
+    root.descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| {
+            usize::from(token.text_range().start()) >= from
+                && !token.text().is_empty()
+                && !token.text().trim().is_empty()
+        })
+        .map(|token| (token.kind(), token.text().to_owned()))
+        .collect()
+}
+
+fn assert_contextual_word_tokens(root: &SyntaxNode, from: usize, expected: &[(SyntaxKind, &str)]) {
+    let tokens = contextual_word_tokens(root, from);
+    assert_eq!(
+        tokens
+            .iter()
+            .map(|(kind, text)| (*kind, text.as_str()))
+            .collect::<Vec<_>>(),
+        expected,
+        "{root}",
+    );
+}
+
+#[test]
+fn contextual_word_boundaries_keep_maximal_identifiers() {
+    use crate::SyntaxDiagnosticKind::RawError;
+    use SyntaxKind::Identifier;
+
+    for source in [
+        "iffy", "if2", "if_", "if型", "if?", "if!", "catch!", "format",
+    ] {
+        let (parsed, root) = parse_contextual_word_source(source);
+        assert_contextual_word_tokens(&root, 0, &[(Identifier, source)]);
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+    }
+
+    let (parsed, root) = parse_contextual_word_source("if??");
+    assert_contextual_word_tokens(&root, 0, &[(Identifier, "if?"), (SyntaxKind::Error, "?")]);
+    let diagnostics = parsed.syntax_diagnostics().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].identity().kind(), RawError);
+    assert_eq!(diagnostics[0].primary(), &(3..4));
+}
+
+#[test]
+fn contextual_word_boundaries_keep_control_heads_and_recovery() {
+    use crate::SyntaxDiagnosticKind::RawError;
+    use SyntaxKind::{CaseExpression, ForStatement, IfExpression, IfKw};
+
+    for (source, kind) in [
+        ("if(x): y", IfExpression),
+        ("if'a: y", IfExpression),
+        ("case:\n    _ -> 1", CaseExpression),
+        ("for'a in xs {}", ForStatement),
+    ] {
+        let (parsed, root) = parse_contextual_word_source(source);
+        assert!(root.descendants().any(|node| node.kind() == kind), "{root}");
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+    }
+
+    for source in ["if-y", "if+1"] {
+        let (parsed, root) = parse_contextual_word_source(source);
+        assert_eq!(contextual_word_tokens(&root, 0)[0], (IfKw, "if".into()));
+        assert!(
+            parsed
+                .syntax_diagnostics()
+                .unwrap()
+                .iter()
+                .any(|diagnostic| {
+                    diagnostic.identity().kind() == RawError && diagnostic.primary().start == 2
+                }),
+            "{source}",
+        );
+    }
+}
+
+#[test]
+fn contextual_word_forall_is_reserved_only_at_type_heads() {
+    use crate::SyntaxDiagnosticKind::Missing;
+    use SyntaxKind::{ForallType, ForallTypeBinder, Identifier};
+
+    for (source, attached) in [
+        ("my x: for'a: 'a = y", true),
+        ("my x: for 'a: 'a = y", false),
+    ] {
+        let (parsed, root) = parse_contextual_word_source(source);
+        assert!(
+            root.descendants().any(|node| node.kind() == ForallType),
+            "{root}"
+        );
+        let diagnostics = parsed.syntax_diagnostics().unwrap();
+        if attached {
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].identity().kind(), Missing);
+            assert_eq!(diagnostics[0].primary(), &(9..9));
+            assert!(
+                parsed.structural_recoveries()[0]
+                    .path()
+                    .contains(&ForallTypeBinder)
+            );
+        } else {
+            assert_eq!(diagnostics, [], "{source}");
+        }
+    }
+
+    for (source, identifiers) in [
+        ("my for = for", &["for", "for"][..]),
+        ("my x: T for = y", &["x", "T", "for", "y"][..]),
+        ("my x: forall = y", &["x", "forall", "y"][..]),
+        ("my x: for! = y", &["x", "for!", "y"][..]),
+        ("my x: if = y", &["x", "if", "y"][..]),
+        ("x.if", &["x", "if"][..]),
+    ] {
+        let (parsed, root) = parse_contextual_word_source(source);
+        let tokens = contextual_word_tokens(&root, 0);
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|(kind, _)| *kind == Identifier)
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>(),
+            identifiers,
+            "{source}",
+        );
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+    }
+}
+
+#[test]
+fn contextual_word_clauses_keep_their_owner_specific_kinds() {
+    use SyntaxKind::{DerivesKw, Identifier, ViaKw};
+
+    let source = "my x = with where derives via";
+    let (parsed, root) = parse_contextual_word_source(source);
+    assert_contextual_word_tokens(
+        &root,
+        "my x = ".len(),
+        &[
+            (Identifier, "with"),
+            (Identifier, "where"),
+            (Identifier, "derives"),
+            (Identifier, "via"),
+        ],
+    );
+    assert_eq!(parsed.syntax_diagnostics().unwrap(), []);
+
+    let source = "type T = Body derives Eq via Instance";
+    let (parsed, root) = parse_contextual_word_source(source);
+    assert_contextual_word_tokens(
+        &root,
+        "type T = ".len(),
+        &[
+            (Identifier, "Body"),
+            (DerivesKw, "derives"),
+            (Identifier, "Eq"),
+            (ViaKw, "via"),
+            (Identifier, "Instance"),
+        ],
+    );
+    assert_eq!(parsed.syntax_diagnostics().unwrap(), []);
+}
+
+#[test]
+fn contextual_word_priority_preserves_dynamic_operator_spans_and_handoff() {
+    use crate::SyntaxDiagnosticKind::{Missing, RawError};
+    use SyntaxKind::{Condition, ElseArm, ElseKw, Error, IfKw, Operator};
+
+    let source = "nullfix (if) = n\nmy x = if?";
+    let (parsed, root) = parse_contextual_word_source(source);
+    assert_contextual_word_tokens(&root, source.len() - 3, &[(Operator, "if"), (Error, "?")]);
+    let diagnostics = parsed.syntax_diagnostics().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].identity().kind(), RawError);
+    assert_eq!(diagnostics[0].primary(), &(source.len() - 1..source.len()));
+
+    let source = "nullfix (if+) = n\nif+\nmy x = if+";
+    let (parsed, root) = parse_contextual_word_source(source);
+    let tokens = contextual_word_tokens(&root, "nullfix (if+) = n\n".len());
+    assert_eq!(tokens.first().unwrap(), &(Operator, "if+".into()));
+    assert_contextual_word_tokens(&root, source.len() - 3, &[(IfKw, "if"), (Error, "+")]);
+    let diagnostics = parsed.syntax_diagnostics().unwrap();
+    let plus = source.len() - 1;
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.identity().kind() == RawError && diagnostic.primary() == &(plus..plus + 1)
+    }));
+    assert!(
+        root.descendants()
+            .any(|node| { node.kind() == Condition && node.to_string() == "+" })
+    );
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.identity().kind() == Missing
+            && diagnostic.primary() == &(source.len()..source.len())
+    }));
+
+    let header = "infix (else) 5.0.0 5.0.1 = f\n";
+    let (parsed, root) = parse_contextual_word_source(&format!("{header}if x: y else: z"));
+    assert!(root.descendants().any(|node| node.kind() == ElseArm));
+    assert!(contextual_word_tokens(&root, header.len()).contains(&(ElseKw, "else".into())));
+    assert_eq!(parsed.syntax_diagnostics().unwrap(), []);
+
+    let source = format!("{header}if x: y else!: z");
+    let (parsed, root) = parse_contextual_word_source(&source);
+    assert!(!root.descendants().any(|node| node.kind() == ElseArm));
+    let bang = source.find('!').unwrap();
+    assert_contextual_word_tokens(
+        &root,
+        bang - "else".len(),
+        &[
+            (Operator, "else"),
+            (Error, "!"),
+            (Error, ":"),
+            (SyntaxKind::Identifier, "z"),
+        ],
+    );
+    let diagnostics = parsed.syntax_diagnostics().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].identity().kind(), RawError);
+    assert_eq!(diagnostics[0].primary(), &(bang..bang + 2));
+}

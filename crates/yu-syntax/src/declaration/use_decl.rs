@@ -1816,9 +1816,8 @@ fn use_tree_starter(item: &Item) -> bool {
 
 fn use_tree_starter_source(source: &str) -> bool {
     matches!(source.chars().next(), Some('{' | '('))
-        || source.starts_with("mod")
-            && source_identifier(source).is_some_and(|(word, _)| word == "mod")
-        || source_identifier(source).is_some_and(|(word, _)| use_identifier_spelling(word))
+        || source_identifier(source)
+            .is_some_and(|(word, _)| word == "mod" || use_identifier_spelling(word))
 }
 
 fn path_segment_starter_normalized(

@@ -58,36 +58,29 @@ pub(crate) fn scan_statement_item(mut i: LexIn, baseline: usize, stops: Stops) -
 /// Raw payload vocabulary for one normalized canonical-Statement Item.
 /// Current-Item owns leading trivia, fence boundaries, EOF, and Item assembly.
 pub(crate) fn scan_statement_payload(
-    mut i: LexIn,
+    i: LexIn,
     has_leading_trivia: bool,
     item_origin: usize,
     fence: Option<&FenceBoundary>,
     baseline: usize,
     stops: Stops,
 ) -> Option<AcceptedPayload> {
-    if let Some(keyword) = i.token(scan_statement_keyword) {
-        Some(AcceptedPayload {
-            payload: CurrentPayload::Token(keyword),
-            next_line_entry: LineEntry::InLine,
-        })
-    } else {
-        scan_expression_payload(
-            i,
-            OperatorSite::Nud,
-            has_leading_trivia,
-            item_origin,
-            fence,
-            baseline,
-            stops,
-        )
-    }
+    scan_expression_payload_at(
+        i,
+        ExpressionPayloadSite::StatementHead,
+        has_leading_trivia,
+        item_origin,
+        fence,
+        baseline,
+        stops,
+    )
 }
 
 /// Raw payload vocabulary for one normalized expression Item. Leading trivia,
 /// fence boundaries, EOF, and final Item construction remain owned by
 /// `current_item`.
 pub(crate) fn scan_expression_payload(
-    mut i: LexIn,
+    i: LexIn,
     site: OperatorSite,
     has_leading_trivia: bool,
     payload_origin: usize,
@@ -95,6 +88,51 @@ pub(crate) fn scan_expression_payload(
     baseline: usize,
     stops: Stops,
 ) -> Option<AcceptedPayload> {
+    scan_expression_payload_at(
+        i,
+        ExpressionPayloadSite::Expression(site),
+        has_leading_trivia,
+        payload_origin,
+        fence,
+        baseline,
+        stops,
+    )
+}
+
+enum ExpressionPayloadSite {
+    StatementHead,
+    Expression(OperatorSite),
+}
+
+fn scan_expression_payload_at(
+    mut i: LexIn,
+    acquisition: ExpressionPayloadSite,
+    has_leading_trivia: bool,
+    payload_origin: usize,
+    fence: Option<&FenceBoundary>,
+    baseline: usize,
+    stops: Stops,
+) -> Option<AcceptedPayload> {
+    let site = match acquisition {
+        ExpressionPayloadSite::StatementHead => OperatorSite::Nud,
+        ExpressionPayloadSite::Expression(site) => site,
+    };
+    let word = match site {
+        OperatorSite::Nud => source_identifier(i.remainder()).map(|(word, _)| word),
+        OperatorSite::Led => None,
+    };
+    if matches!(acquisition, ExpressionPayloadSite::StatementHead)
+        && let Some(keyword) = word.filter(|word| is_statement_keyword(word))
+    {
+        return Some(token_payload(consume_word(
+            i,
+            keyword,
+            TokenKind::Identifier,
+        )));
+    }
+
+    // Dynamic operator selection still receives the entire unconsumed source.
+    // Keep the recognized word for the ordinary identifier fallback.
     let record_spread = stops & STOP_RECORD_SPREAD != 0;
     let marker_after_operator = stops & STOP_RECORD_SPREAD_AFTER_OPERATOR != 0;
     let payload =
@@ -109,10 +147,8 @@ pub(crate) fn scan_expression_payload(
             && let Some(arrow) = i.token(scan_arm_arrow)
         {
             CurrentPayload::Token(arrow)
-        } else if matches!(site, OperatorSite::Nud)
-            && let Some(keyword) = i.token(scan_nud_keyword)
-        {
-            CurrentPayload::Token(keyword)
+        } else if let Some(keyword) = word.filter(|word| is_nud_keyword(word)) {
+            CurrentPayload::Token(consume_word(i, keyword, TokenKind::Identifier))
         } else if matches!(site, OperatorSite::Nud)
             && let Some(identifier) = i.token(scan_expression_sigil_identifier)
         {
@@ -151,14 +187,16 @@ pub(crate) fn scan_expression_payload(
             })
         {
             CurrentPayload::Operator(operator)
-        } else if marker_after_operator || (record_spread && matches!(site, OperatorSite::Led)) {
-            if let Some(marker) = i.token(scan_record_spread_marker) {
-                CurrentPayload::Token(marker)
-            } else {
-                CurrentPayload::Token(scan_token(i)?)
-            }
+        } else if (marker_after_operator || (record_spread && matches!(site, OperatorSite::Led)))
+            && let Some(marker) = i.token(scan_record_spread_marker)
+        {
+            CurrentPayload::Token(marker)
         } else {
-            CurrentPayload::Token(scan_token(i)?)
+            let word = match site {
+                OperatorSite::Nud => word,
+                OperatorSite::Led => source_identifier(i.remainder()).map(|(word, _)| word),
+            };
+            CurrentPayload::Token(scan_token(i, word)?)
         };
     Some(AcceptedPayload {
         payload,
@@ -176,6 +214,7 @@ pub(crate) fn scan_nud_payload(
     baseline: usize,
     stops: Stops,
 ) -> Option<AcceptedPayload> {
+    let word = source_identifier(i.remainder()).map(|(word, _)| word);
     let payload =
         if let Some(slash) = i.token(|lex| scan_lambda_backslash(lex, payload_origin, fence)) {
             CurrentPayload::Token(slash)
@@ -183,8 +222,8 @@ pub(crate) fn scan_nud_payload(
             && let Some(arrow) = i.token(scan_arm_arrow)
         {
             CurrentPayload::Token(arrow)
-        } else if let Some(keyword) = i.token(scan_nud_keyword) {
-            CurrentPayload::Token(keyword)
+        } else if let Some(keyword) = word.filter(|word| is_nud_keyword(word)) {
+            CurrentPayload::Token(consume_word(i, keyword, TokenKind::Identifier))
         } else if let Some(token) = i.token(scan_lparen) {
             CurrentPayload::Token(token)
         } else if let Some(token) = i.token(scan_lbrace) {
@@ -216,8 +255,8 @@ pub(crate) fn scan_nud_payload(
             CurrentPayload::Operator(operator)
         } else if let Some(token) = i.token(scan_expression_symbol_colon) {
             CurrentPayload::Token(token)
-        } else if let Some(token) = i.token(scan_identifier) {
-            CurrentPayload::Token(token)
+        } else if let Some(word) = word {
+            CurrentPayload::Token(consume_word(i, word, TokenKind::Identifier))
         } else {
             CurrentPayload::Token(i.token(scan_number)?)
         };
@@ -254,9 +293,11 @@ pub(crate) fn scan_path_segment_payload(
     )
 }
 
-fn scan_token(mut i: LexIn) -> Option<Token> {
+fn scan_token(mut i: LexIn, word: Option<&str>) -> Option<Token> {
+    if let Some(word) = word {
+        return Some(consume_word(i, word, TokenKind::Identifier));
+    }
     i.check(choice((
-        token(scan_identifier),
         token(scan_number),
         token(scan_expression_colon),
         token(scan_punctuation),
@@ -305,13 +346,18 @@ pub(crate) fn scan_case_label_payload(mut i: LexIn) -> Option<AcceptedPayload> {
 
 /// Raw NUD vocabulary for one normalized TypeExpression Item.
 pub(crate) fn scan_type_nud_payload(
-    mut i: LexIn,
+    i: LexIn,
     _has_leading_trivia: bool,
     payload_origin: usize,
     fence: Option<&FenceBoundary>,
 ) -> Option<AcceptedPayload> {
-    if let Some(forall) = i.token(scan_type_forall) {
-        return Some(token_payload(forall));
+    if let Some((word, _)) = source_identifier(i.remainder()) {
+        let kind = if word == "for" {
+            TokenKind::Forall
+        } else {
+            path_word_kind(word)
+        };
+        return Some(token_payload(consume_word(i, word, kind)));
     }
     scan_type_payload_at(i, true, payload_origin, fence)
 }
@@ -1023,65 +1069,49 @@ fn lambda_inline_suffix<'source>(
     }
 }
 
-pub(crate) fn scan_identifier(mut i: LexIn) -> Option<Token> {
-    let (accepted, text) = i.rb().with_str(|mut word| {
-        if !identifier_starts(word.remainder()) {
-            return None;
-        }
-        let _ = word.next()?;
-        while word.remainder().chars().next().is_some_and(is_xid_continue) {
-            word.next();
-        }
-        if matches!(word.remainder().chars().next(), Some('?' | '!')) {
-            word.next();
-        }
-        Some(())
-    });
-    accepted?;
-    Some(Token {
-        kind: TokenKind::Identifier,
-        text: text.into(),
-    })
+pub(crate) fn scan_identifier(i: LexIn) -> Option<Token> {
+    let (word, _) = source_identifier(i.remainder())?;
+    Some(consume_word(i, word, TokenKind::Identifier))
 }
 
-/// Contextual NUD keywords stay identifier-shaped until the accepting owner
-/// chooses their CST kind. This source-only scanner enforces maximal words
-/// before dynamic word operators are considered.
-fn scan_nud_keyword(mut i: LexIn) -> Option<Token> {
-    scan_exact_word(i.rb(), "if")
-        .or_else(|| scan_exact_word(i.rb(), "case"))
-        .or_else(|| scan_exact_word(i, "catch"))
-}
-
-fn scan_statement_keyword(mut i: LexIn) -> Option<Token> {
-    scan_exact_word(i.rb(), "my")
-        .or_else(|| scan_exact_word(i.rb(), "our"))
-        .or_else(|| scan_exact_word(i.rb(), "pub"))
-        .or_else(|| scan_exact_word(i.rb(), "use"))
-        .or_else(|| scan_exact_word(i.rb(), "mod"))
-        .or_else(|| scan_exact_word(i.rb(), "struct"))
-        .or_else(|| scan_exact_word(i.rb(), "type"))
-        .or_else(|| scan_exact_word(i, "for"))
-}
-
-/// Split the same maximal identifier spelling accepted by [`scan_identifier`]
-/// without consuming source.
-pub(crate) fn source_identifier(source: &str) -> Option<(&str, &str)> {
-    if !identifier_starts(source) {
-        return None;
+fn consume_word(i: LexIn, word: &str, kind: TokenKind) -> Token {
+    consume_exact_bytes(i, word.len());
+    Token {
+        kind,
+        text: word.into(),
     }
-    let mut end = source.chars().next()?.len_utf8();
-    for character in source[end..].chars() {
-        if is_xid_continue(character) {
-            end += character.len_utf8();
-        } else {
+}
+
+/// The accepting parser assigns the CST keyword kind. These lexical
+/// reservations give the full word priority over dynamic operators.
+fn is_nud_keyword(word: &str) -> bool {
+    matches!(word, "if" | "case" | "catch")
+}
+
+fn is_statement_keyword(word: &str) -> bool {
+    matches!(
+        word,
+        "my" | "our" | "pub" | "use" | "mod" | "struct" | "type" | "for"
+    )
+}
+
+/// Split the maximal identifier spelling without consuming source.
+pub(crate) fn source_identifier(source: &str) -> Option<(&str, &str)> {
+    let mut characters = source.chars();
+    let first = characters
+        .next()
+        .filter(|&first| is_identifier_start(first))?;
+    let mut end = first.len_utf8();
+    for character in characters {
+        if !is_xid_continue(character) {
+            if matches!(character, '?' | '!') {
+                end += character.len_utf8();
+            }
             break;
         }
+        end += character.len_utf8();
     }
-    if matches!(source[end..].chars().next(), Some('?' | '!')) {
-        end += 1;
-    }
-    Some((&source[..end], &source[end..]))
+    Some(source.split_at(end))
 }
 
 /// Report whether source begins with declaration-head lexical evidence.
@@ -1150,49 +1180,32 @@ pub(crate) fn is_exact_arm_arrow(remainder: &str) -> bool {
             .is_some_and(is_operator_shaped_character)
 }
 
-fn scan_exact_word(mut i: LexIn, word: &str) -> Option<Token> {
-    let suffix = i.remainder().strip_prefix(word)?;
-    if suffix
-        .chars()
-        .next()
-        .is_some_and(|character| is_xid_continue(character) || matches!(character, '?' | '!'))
-    {
-        return None;
-    }
-    let (accepted, text) = i.rb().with_str(|mut keyword| {
-        for expected in word.chars() {
-            (keyword.next()? == expected).then_some(())?;
-        }
-        Some(())
-    });
-    accepted?;
-    Some(Token {
-        kind: TokenKind::Identifier,
-        text: text.into(),
-    })
-}
-
 /// Classify the next scalar without consuming it.
 ///
 /// `:identifier` needs this one-scalar category probe to decide whether its
 /// colon is a composite Pattern token or a caller-owned colon stop.  The
 /// identifier's spelling is still consumed only by [`scan_identifier`].
 fn identifier_starts(remainder: &str) -> bool {
-    remainder
-        .chars()
-        .next()
-        .is_some_and(|first| first == '_' || is_xid_start(first))
+    remainder.chars().next().is_some_and(is_identifier_start)
 }
 
-pub(crate) fn scan_path_segment(mut i: LexIn) -> Option<Token> {
-    if let Some(mut word) = i.token(scan_identifier) {
-        if word.text.starts_with('_') && &*word.text != "_" {
-            word.kind = TokenKind::SigilIdentifier;
-        }
-        return Some(word);
-    }
+fn is_identifier_start(first: char) -> bool {
+    first == '_' || is_xid_start(first)
+}
 
+pub(crate) fn scan_path_segment(i: LexIn) -> Option<Token> {
+    if let Some((word, _)) = source_identifier(i.remainder()) {
+        return Some(consume_word(i, word, path_word_kind(word)));
+    }
     scan_sigil_path_segment(i)
+}
+
+fn path_word_kind(word: &str) -> TokenKind {
+    if word.starts_with('_') && word != "_" {
+        TokenKind::SigilIdentifier
+    } else {
+        TokenKind::Identifier
+    }
 }
 
 fn scan_sigil_path_segment(mut i: LexIn) -> Option<Token> {
@@ -1432,27 +1445,6 @@ fn scan_type_arrow(i: LexIn) -> Option<Token> {
     accepted?;
     Some(Token {
         kind: TokenKind::Arrow,
-        text: text.into(),
-    })
-}
-
-fn scan_type_forall(mut i: LexIn) -> Option<Token> {
-    let suffix = i.remainder().strip_prefix("for")?;
-    if suffix
-        .chars()
-        .next()
-        .is_some_and(|character| is_xid_continue(character) || matches!(character, '?' | '!'))
-    {
-        return None;
-    }
-    let (accepted, text) = i.rb().with_str(|mut keyword| {
-        (keyword.next()? == 'f').then_some(())?;
-        (keyword.next()? == 'o').then_some(())?;
-        (keyword.next()? == 'r').then_some(())
-    });
-    accepted?;
-    Some(Token {
-        kind: TokenKind::Forall,
         text: text.into(),
     })
 }
