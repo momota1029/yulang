@@ -3,9 +3,9 @@
 cycle: 526
 status: running
 started: 2026-11-30T01:33:46.493Z
-updated: 2026-11-30T01:53:47.805Z
+updated: 2026-11-30T01:54:19.964Z
 elapsed_min: 20
-activity: checking original role defaults, typed positions and same-model output writes
+activity: prove kind-wise source locality at exactly the used positional centers
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c526
-last_local_commit: e548c12
-resume_hint: Review live pins, preserve explicit precedence and true raw K2.
+last_local_commit: 1398858
+resume_hint: verify evidence against exact legacy sources and preserve model constraints
