@@ -313,8 +313,7 @@ fn accepted_payload(accepted: AcceptedPayload) -> Payload {
     }
 }
 
-/// A dynamic table may recognize a word prefix before the ordinary scanner's
-/// optional `?` / `!` suffix. A contextual word accepts only the full word.
+/// Checks that neither `?` nor `!` immediately follows the contextual word.
 pub(crate) fn contextual_word_suffix_follower(i: LexIn) -> Option<bool> {
     Some(!matches!(i.remainder().chars().next(), Some('?' | '!')))
 }

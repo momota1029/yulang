@@ -1969,17 +1969,54 @@ fn contextual_word_clauses_keep_their_owner_specific_kinds() {
 }
 
 #[test]
+fn word_operators_respect_identifier_boundaries_in_nud() {
+    use SyntaxKind::{Identifier, Operator};
+
+    let header = "nullfix (probe) = n\nmy x = ";
+    for (word, kind) in [
+        ("probe", Operator),
+        ("probe?", Identifier),
+        ("probe!", Identifier),
+        ("probex", Identifier),
+    ] {
+        let source = format!("{header}{word}");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert_contextual_word_tokens(&root, header.len(), &[(kind, word)]);
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+    }
+}
+
+#[test]
+fn word_operators_respect_identifier_boundaries_in_led() {
+    use SyntaxKind::{Identifier, Operator};
+
+    let header = "infix (and) 5.0.0 5.0.1 = f\nmy x = ";
+    for (word, kind) in [
+        ("and", Operator),
+        ("and?", Identifier),
+        ("and!", Identifier),
+        ("andy", Identifier),
+    ] {
+        let source = format!("{header}a {word} b");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert_contextual_word_tokens(
+            &root,
+            header.len(),
+            &[(Identifier, "a"), (kind, word), (Identifier, "b")],
+        );
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+    }
+}
+
+#[test]
 fn contextual_word_priority_preserves_dynamic_operator_spans_and_handoff() {
     use crate::SyntaxDiagnosticKind::{Missing, RawError};
     use SyntaxKind::{Condition, ElseArm, ElseKw, Error, IfKw, Operator};
 
     let source = "nullfix (if) = n\nmy x = if?";
     let (parsed, root) = parse_contextual_word_source(source);
-    assert_contextual_word_tokens(&root, source.len() - 3, &[(Operator, "if"), (Error, "?")]);
-    let diagnostics = parsed.syntax_diagnostics().unwrap();
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].identity().kind(), RawError);
-    assert_eq!(diagnostics[0].primary(), &(source.len() - 1..source.len()));
+    assert_contextual_word_tokens(&root, source.len() - 3, &[(SyntaxKind::Identifier, "if?")]);
+    assert_eq!(parsed.syntax_diagnostics().unwrap(), []);
 
     let source = "nullfix (if+) = n\nif+\nmy x = if+";
     let (parsed, root) = parse_contextual_word_source(source);
@@ -2009,19 +2046,25 @@ fn contextual_word_priority_preserves_dynamic_operator_spans_and_handoff() {
     let source = format!("{header}if x: y else!: z");
     let (parsed, root) = parse_contextual_word_source(&source);
     assert!(!root.descendants().any(|node| node.kind() == ElseArm));
-    let bang = source.find('!').unwrap();
     assert_contextual_word_tokens(
         &root,
-        bang - "else".len(),
+        source.find("else!").unwrap(),
         &[
-            (Operator, "else"),
-            (Error, "!"),
-            (Error, ":"),
+            (SyntaxKind::Identifier, "else!"),
+            (SyntaxKind::Colon, ":"),
             (SyntaxKind::Identifier, "z"),
         ],
     );
-    let diagnostics = parsed.syntax_diagnostics().unwrap();
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].identity().kind(), RawError);
-    assert_eq!(diagnostics[0].primary(), &(bang..bang + 2));
+    let arm = root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::IfArm)
+        .unwrap();
+    assert!(
+        arm.descendants()
+            .any(|node| { node.kind() == SyntaxKind::MlArgument && node.to_string() == "else!" })
+    );
+    assert!(arm.descendants().any(|node| {
+        node.kind() == SyntaxKind::ColonApplicationTail && node.to_string() == ": z"
+    }));
+    assert_eq!(parsed.syntax_diagnostics().unwrap(), []);
 }

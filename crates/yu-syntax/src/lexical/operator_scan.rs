@@ -1,6 +1,6 @@
 //! Raw successor evidence and lexical dynamic-operator selection.
 
-use unicode_ident::{is_xid_continue, is_xid_start};
+use unicode_ident::is_xid_start;
 
 use crate::operator_table::{OperatorFixities, OperatorFixity, OperatorKindSet, OperatorTable};
 
@@ -38,8 +38,7 @@ pub(crate) fn scan_operator_fenced(
 ) -> Option<OperatorToken> {
     let table = i.recovery().operators();
     let source = i.remainder();
-    let (use_, end) = table.longest_source_match_then(source, |last, entry, end| {
-        operator_boundary(last, &source[end..])?;
+    let (use_, end) = table.longest_source_match_then(source, |entry, end| {
         let kinds = entry.fixities().kinds();
         let observation = observe_fenced_trivia(
             &source[end..],
@@ -109,8 +108,7 @@ pub(crate) fn scan_dangling_operator_fenced(
 ) -> Option<OperatorToken> {
     let table = i.recovery().operators();
     let source = i.remainder();
-    let (use_, end) = table.longest_source_match_then(source, |last, entry, end| {
-        operator_boundary(last, &source[end..])?;
+    let (use_, end) = table.longest_source_match_then(source, |entry, end| {
         let fixities = entry.fixities();
         let fixity = match site {
             OperatorSite::Nud if fixities.prefix().is_some() && !fixities.is_nullfix() => {
@@ -173,15 +171,6 @@ fn dangling_follower_fenced(
             .then_some(())
         }
     }
-}
-
-fn operator_boundary(last: char, following: &str) -> Option<()> {
-    (!is_xid_continue(last)
-        || following
-            .chars()
-            .next()
-            .is_none_or(|character| !is_xid_continue(character)))
-    .then_some(())
 }
 
 fn raw_value_start(
