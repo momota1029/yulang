@@ -3,9 +3,9 @@
 cycle: 525
 status: running
 started: 2026-11-30T00:35:10.402Z
-updated: 2026-11-30T00:37:46.750Z
-elapsed_min: 2
-activity: freeze original explicit B6 target before proof
+updated: 2026-11-30T00:39:11.025Z
+elapsed_min: 4
+activity: prove fixed G11 with exact ordered rows and fixed targets
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c525
-last_local_commit: f6f7d25
-resume_hint: Prove the scoped G11 exact ordered output and fixed-target postfit, then test the actual compound fixture.
+last_local_commit: d989f45
+resume_hint: Build compound typed native/record fixture and independently exercise mutation of ordering, targets and source binding.
