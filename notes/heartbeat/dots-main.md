@@ -3,9 +3,9 @@
 cycle: 537
 status: running
 started: 2026-11-30T12:26:24.931Z
-updated: 2026-11-30T12:49:22.608Z
-elapsed_min: 22
-activity: prove typed closed quotient replay and unfold-vs-original return distinction
+updated: 2026-11-30T12:51:07.832Z
+elapsed_min: 24
+activity: check an exact original sorted cyclic graph and its real fitted source model
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c537
-last_local_commit: 9342473
-resume_hint: Check exact original source-edge and sorted vertex receipts before a source-backed example.
+last_local_commit: 915d83f
+resume_hint: The scoped quotient does not decide G10 or whether declaration equality is the same structural relation.
