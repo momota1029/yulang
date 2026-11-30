@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G12SameNameSameSyntax526
+
+open Yulang.GeneralDeclarativeI65.I72.OriginalDefault526
+
+#print axioms distinct_ordinals_of_the_same_original_name_read_the_same_body_and_typed_rhs526
+#print axioms the_output_target_does_not_choose_a_second_syntax_for_a_repeated_name526
