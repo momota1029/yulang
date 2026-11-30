@@ -3,9 +3,9 @@
 cycle: 525
 status: running
 started: 2026-11-30T00:35:10.402Z
-updated: 2026-11-30T00:58:17.637Z
+updated: 2026-11-30T00:58:52.898Z
 elapsed_min: 23
-activity: generate plain explicit write under independently computed original signed roster and literal child
+activity: retain existing state unchanged across source typing and apply precisely ordered root and where rows afterward
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c525
-last_local_commit: ee6bde2
-resume_hint: The actual named mixed case still needs a separately valid gate; default output is not silently dropped.
+last_local_commit: 3fe79aa
+resume_hint: Supplied grouped signed gate remains separate. Check exact emitted constraints and publish verification.
