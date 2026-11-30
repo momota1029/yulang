@@ -3,9 +3,9 @@
 cycle: 539
 status: running
 started: 2026-11-30T14:34:58.125Z
-updated: 2026-11-30T15:11:44.256Z
-elapsed_min: 36
-activity: prove the ordinary-only universal shortcut false for real authored row correlations and guard against it
+updated: 2026-11-30T15:15:00.311Z
+elapsed_min: 40
+activity: read exact ordinary inclusion ordinals and typed source row operands
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c539
-last_local_commit: 8ea97c2
-resume_hint: Recheck actual same-view extras and canonical sources; no new policy adoption.
+last_local_commit: 943f1d3
+resume_hint: Keep all-fits row equality separate from empty and from the full carrier value fit.
