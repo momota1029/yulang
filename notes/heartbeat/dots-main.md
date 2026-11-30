@@ -3,9 +3,9 @@
 cycle: 543
 status: running
 started: 2026-11-30T18:30:00.002Z
-updated: 2026-11-30T18:36:31.143Z
-elapsed_min: 6
-activity: verify exact empty-row reconstruction and arbitrary-fitting-row restoration from the retained native frame
+updated: 2026-11-30T18:38:37.002Z
+elapsed_min: 8
+activity: verify both original typed graph signs with required expansion and a retained native seed
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c543
-last_local_commit: f1082a8
-resume_hint: Add exact ordinary queries and graph signs on the unmodified original source.
+last_local_commit: 13ed2e6
+resume_hint: Check actual source fixtures and rows whose value atoms are genuinely nontrivial.
