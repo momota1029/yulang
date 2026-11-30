@@ -3,9 +3,9 @@
 cycle: 541
 status: running
 started: 2026-11-30T16:30:26.107Z
-updated: 2026-11-30T16:47:16.791Z
-elapsed_min: 16
-activity: verified the required-field preprocessing against actual old stored values and original-only replay for any sound compiler
+updated: 2026-11-30T16:48:48.831Z
+elapsed_min: 18
+activity: proves that authored row joins with empty or a repeated original variable preserve their exact actual row; distinct names are not merged
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c541
-last_local_commit: 34904cf
-resume_hint: Use genuine positive and negative mixed source fixtures. Definitional desugaring is not a language policy about K2 or subtyping.
+last_local_commit: c76dd91
+resume_hint: Combine with literal value normalization while continuing to validate original typed evidence only.
