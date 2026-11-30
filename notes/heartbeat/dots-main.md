@@ -3,9 +3,9 @@
 cycle: 524
 status: running
 started: 2026-11-29T23:32:36.000Z
-updated: 2026-11-30T00:13:56.299Z
-elapsed_min: 41
-activity: verify actual candidate marks and winner are unchanged by an absent B6 atlas
+updated: 2026-11-30T00:15:13.323Z
+elapsed_min: 42
+activity: prove exact mixed catalogue coverage and not confusing proof copies with original candidates
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c524
-last_local_commit: 8ec9fb0
-resume_hint: Finish canonical aggregate and fixed old C418 replay; prepare final exact handoff and seal.
+last_local_commit: 104cb64
+resume_hint: Run canonical aggregate, exact publish delta, and seal at the scheduled 50 minute heartbeat.
