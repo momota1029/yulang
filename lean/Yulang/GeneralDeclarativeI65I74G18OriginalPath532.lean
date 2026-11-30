@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74G16TraceRows530
+import Yulang.GeneralDeclarativeI65I74G16Journal530
 
 set_option backward.isDefEq.respectTransparency false
 namespace Yulang.GeneralDeclarativeI65.I72.CompletedRelease532
