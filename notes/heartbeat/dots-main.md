@@ -3,9 +3,9 @@
 cycle: 532
 status: running
 started: 2026-11-30T07:31:44.979Z
-updated: 2026-11-30T07:31:57.593Z
-elapsed_min: 0
-activity: read current G18 source and the completed C531 handoff
+updated: 2026-11-30T07:37:08.195Z
+elapsed_min: 5
+activity: prove original path and current retained-release boundary
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c532
-last_local_commit: none
-resume_hint: Freeze G18 distinction between completed retained output and currently authorized port; check actual legacy source and prior epoch.
+last_local_commit: 95819f9
+resume_hint: Validate the two-level source read and compare old C438 actual ports, wrong routes, and stale grants.
