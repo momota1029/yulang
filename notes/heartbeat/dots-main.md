@@ -3,9 +3,9 @@
 cycle: 526
 status: running
 started: 2026-11-30T01:33:46.493Z
-updated: 2026-11-30T01:52:48.266Z
-elapsed_min: 19
-activity: prove the exact root prefix and original where suffix of a mixed G12 report
+updated: 2026-11-30T01:53:47.805Z
+elapsed_min: 20
+activity: checking original role defaults, typed positions and same-model output writes
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c526
 last_local_commit: e548c12
-resume_hint: replay under exact original pins and inspect projection support locality
+resume_hint: Review live pins, preserve explicit precedence and true raw K2.
