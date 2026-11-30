@@ -3,9 +3,9 @@
 cycle: 542
 status: running
 started: 2026-11-30T17:30:37.881Z
-updated: 2026-11-30T17:45:13.222Z
-elapsed_min: 14
-activity: verify arbitrary written row arguments with exact value-shape matching under any literal evaluator
+updated: 2026-11-30T17:45:55.511Z
+elapsed_min: 15
+activity: verify exact row equality colors and that a single occurrence cannot separate a union fork
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c542
-last_local_commit: 0d288e2
-resume_hint: Instantiate the theorem at the actual original authored evaluator and restore the original Fits witness.
+last_local_commit: a25ea1c
+resume_hint: Instantiate exact row colors in original full models only after the named reconstruction guard passes.
