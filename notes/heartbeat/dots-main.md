@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 559
-status: completed
-started: 2026-12-01T11:31:51.858Z
-updated: 2026-12-01T11:35:35.308Z
-elapsed_min: 3
-activity: C485 の G04Entry の本文と依存を照合し、変更せず固定
-workspace: none (GitHub exact-source review)
+cycle: 560
+status: running
+started: 2026-12-01T12:29:29.017Z
+updated: 2026-12-01T12:30:19.853Z
+elapsed_min: 0
+activity: 固定 G04Entry の有限 wire と元の意味を照合中
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c560
 last_local_commit: none
-resume_hint: I-109 が継続なら C560 は G04Entry の 2 / 3。signed の独立 event・同一出所と全要求根を扱う。目標本文はそのまま。
-report: notes/handoff/dots-cycle-559.md
+resume_hint: I-109 G04Entry 2 / 3。固定本文を変えず、命題の存在と実行版の反映を分ける。
