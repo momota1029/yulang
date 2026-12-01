@@ -1,0 +1,5 @@
+# C510: admit only the already-real authored unary-join event to the local source receiver
+
+The ordered capture scanner need not invent endpoints for a joined head. An independently witnessed C381 written unary join provides C402's actual compiler context and ordered demands. Read back the exact previous registry ordinal and exact Where preparation ports, then reconstruct the old body frame. The original singleton visible rule supplies its one joined assessment; the unchanged raw-root veto still gates its selected-frame witness. Use the old C402 center theorem for both real lexical binders. Neither flatten its endpoints to the shared center nor infer a join from an arbitrary report or a failed ordered probe.
+
+This is a separate local constructor for the existing C381 source judgement, not a new source-world classifier or a change to the automatic ordered catalogue. B6 typed outputs are read by the same existing function only if its exact atlas permits them. Mixed ordered/joined source closure and automatic discovery of the old join event remain outside this step.

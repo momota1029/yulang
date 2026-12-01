@@ -1,0 +1,5 @@
+# C513: storage of the existing finite pair tables
+
+The data are the final materialized ordinary/mixed bound, raw alias, and literal structural reachability pair lists already used by the C512 experiments. A pair table contains at most the square of the number of distinct names in its own pool, independent of the largest numeric label. Distinguish the retained pair-list cells from transient work, closures, host heap/RSS, the bit length of names, and performance. Prove the generic bound for the verified `closeTable`/tabulation implementation, then apply it to both graphs without confusing the original raw rule with the historical mixed rule. Continue to leave every default and frozen claim unchanged.
+
+The per-site dense-independent sparse certificate stores one address/rank pair per distinct historically ordered actual name. The colour palette has at most one attained value per actual name and one spare slot. Hence it has at most `2N+1` list cells and `3N+1` numeric fields for that site's `N`; do not reinterpret this as bytes, process allocations, or a bound on the numeric values stored.

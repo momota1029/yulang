@@ -1,0 +1,3 @@
+# C511 exact legacy packet transport
+
+The C415 reader observes the root, int field, residual root and str field through their original four Boolean gates, in addition to literal rows and the two original ordinal reads. Switch all four certificates from dense to sparse without moving any of those rows or ordinals. An adapter expands exactly as much dense data as necessary for replay by the unmodified legacy checker. Its round trip preserves all original outcomes, including rejection, and the automatic sparse producer can replay exactly the previously reachable verified source objects. A real authored closed-record fixture exercises the completed adapter and a kernel replay. This is not a switch of the default verifier or a proof of reduced runtime allocation.

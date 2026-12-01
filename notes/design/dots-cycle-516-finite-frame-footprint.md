@@ -1,0 +1,2 @@
+# C516 | 原 frame の観測から有限データ側を切り出す
+実際の子 demand は元 clause の引数位置と出力 equation id だけを読む。実際の output binder が指す clause/equation は DeclarationChecked の identified + produced で同じ原行に戻る。以降の proof は inputNames・outputNames、実 clause の引数位置、元出力 id を観測範囲とする。指定範囲で同じ行なら、子 request（順序・occurrence・全 demand）と authored B6 の lexical slots（明示 body と default の両方）が変わらないことを証明する。これは物理 frame 全体の同値、hidden field の権限生成、同じ元報告が任意の読取り可能 source から生成される定理とは違う。

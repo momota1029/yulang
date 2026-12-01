@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74G09StableGoal522
+open Yulang.GeneralDeclarativeI65.I72.MergedAmbiguity522
+#print axioms G09Goal
+#print axioms ExactG09Ambiguity522

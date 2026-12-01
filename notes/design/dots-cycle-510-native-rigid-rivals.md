@@ -1,0 +1,5 @@
+# C510: positive origin proof for a native rigid rival
+
+Do not use ordinary conflict or missing capture as evidence of mismatch. An old typed RigidCandidateMiss supplies an actual demand argument and authored constructor pattern, a checked declared-mode use, and an actual stored native origin routed from the lower name. All routes at that lower name must agree on the one physical slot. Its nominal constructor tag must differ from the authored wanted key. These are the old rules, not new type/selection policy; root raw priority and current scoped unsupported behavior are unchanged.
+
+Inputs are the physical source roster, current native origins/routes and constructor metadata; a finite scan seeks the old certificate by original argument slot. Preserve and reflect the independent old RigidCandidateMiss relation. Return an optional reason, never a verdict from absence. It can supplement the typed nonpositive reader for one checked residual route without claiming pending production or all the other mismatch kinds.

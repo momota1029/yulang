@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21OriginalUnionAtomReader542
+#print axioms Yulang.G21OriginalKind535.reading_original_row_atoms_is_exactly_writing_them_back542

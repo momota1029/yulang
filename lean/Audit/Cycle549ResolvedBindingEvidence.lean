@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74G21ResolvedBindingEvidence549
+open Yulang.G21OriginalKind535.FixedEffect545
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.two_resolved_fixed_rows_and_matching_payloads_certify_the_original_capture
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.offerResolvedArrowBinding

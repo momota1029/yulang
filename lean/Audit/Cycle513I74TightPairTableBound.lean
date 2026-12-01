@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G07TightPairTableBound513
+
+open Yulang.GeneralDeclarativeI65.I72.ResidualScope508
+
+#print axioms tabulating_a_complete_supported_relation_returns_every_basis_pair513
+#print axioms closing_a_complete_cartesian_table_keeps_every_basis_pair513
+#print axioms the_materialized_pair_square_bound_is_exact_for_a_complete_relation513

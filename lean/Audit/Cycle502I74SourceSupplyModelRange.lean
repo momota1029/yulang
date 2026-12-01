@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SourceSupplyModelRange502
+
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502
+
+#print axioms one_original_old_model_refutation_can_supply_both_model_ranges502
+#print axioms lifting_all_retained_only_evidence_back_to_old_fits_requires_identity_conservativity502
+#print axioms a_separating_old_model_blocks_generic_evidence_back_transport502

@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74G08RepeatedWrittenBinder521
+
+open Yulang.GeneralDeclarativeI65.I72.WholeMerge517.Fixture
+#print axioms same_authored_binder_normalizes_once_without_losing_its_three_original_capture_occurrences521

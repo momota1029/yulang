@@ -1,0 +1,114 @@
+# Cycle 540: 可視ビューの同一場所制約と元の出所を分ける
+
+## 達成したこと
+
+1. 任意の有限の可視リストについて、実際に収納できることと「同じ場所にあるすべての行で、評価した tag、name、引数列が等しいこと」の同値を証明した。最初にその場所を指定した行から具体的な収納表を再構築し、出現しない場所の値を勝手に決めない。
+2. 実際の `current.visible` を読む。コンパイルが成功する断片は、同一場所のヘッダが揃い、引数列の各位置が空行または行変数の対応となる候補。異なる場所同士を結ばない。対応する各行の等号は二方向の通常包含と同値。元の `Fits` から生成した通常束へ値割当を変えずに移す。逆向きは、元の可視値表を再構成し、行だけでなく値割当と native syntax を保つ。存在だけの同値ではない。
+3. 自然な二段版のあと、出所の読取りを元の状態だけに限定した。追加の制約は行色の計算に使うが、元の位置番号の証拠に使わない。既知の旧 `Fits`、単項通常束、実出所確認、成功した可視コンパイルの下で、正負とも既存の独立な有限グラフ判断と同値。負の証明書から実際に refute する元の旧 `Fits` を構成できる。前周に旧 guard が拒否した実二ビュー例は、新しい元出所専用の再生で正になる。
+4. 境界を二つ実物で確認した。第一に、同じ場所の `int` と `int | int` は full carrier では互いに部分型だが構造が異なる。両通常制約は成立しても、元の可視値表には同時に置けない。第二に、追加制約の採用後だけ、実際の名前つき行の空上界証拠を番号3で読める例がある。元の状態の番号3では同じ検査は失敗する。意味的に生成した辺と元の出所を一緒にしない理由である。
+
+## 健全性・完全性と範囲
+
+健全性には元の型付き出所を確認すること、正の証明書から全旧モデルに共通の実歩道を与えること、負の証明書から元の反証モデルを復元することが効く。完全性には可視値表の復元、実収納と生成制約の双方向対応、対応断片内の有限証明書の存在が効く。主型性・全 M1 の iff は今回の結論ではない。
+
+未対応の結合行・一致しない値構文・ヘッダ差は、K2 の診断や仕様上の拒否とは別に扱う。値構文の同一性の一般エンコーダ、任意の可視ビュー、Rust 本番、既存 G08/G10 は対象外。C537 の I-93 質問に対する設計判断は未確定。削除なし。
+
+## Yulang2 との照合・次の候補
+
+監査 oracle と yulang3 の types / roles、C539 の相関設計、旧可視ビュー実装を確認した。今回の検査器は Lean の研究用断片で、Yulang2 実機での新規確認はない。新しい質問は作らず既存の質問を継続扱いとした。使用量の実測は不明。
+
+次の補題は二本。① 同じ型構文の値引数を持つ混合ビューを変えずに保存し、行位置だけを商へ移す。② その対応範囲から外れる構造的値の等号を、独立なソース判断としてどこまで検証できるか切り分ける。どちらも、K2 で採用すべき等しさの判断とは分ける。
+
+元のモデルごとに別の戻り道を許した条件も、この断片では一つの共通の戻り道を持つ条件と同値。正は「全ての元の適合モデルで何らかの帰還がある」、負は「帰還できない元の適合モデルが存在する」としても厳密。数値の行色の割当を変えても、モデルごとの帰還の有無は変わらない。
+
+## 検証・公開
+
+- 実開始 2026-11-30T15:30:00.377Z。開始時 integration ae2aa3d64d3acc662ac07ba802a46395e0327e5c、work/dots-main d7220aea09064024b4c051e510ada2ccb2956950。常設 7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4、I-106 2a9987042f07809d3b73e4388cfa4b2bd36c24b4。
+- 開始、実時間 10、20、30、40、50 分の公開心拍: 0 7cb6467236f1413994d5d77f7b565c8385ef436a / 10 79d3c61d435b39b777ff6d7d44ef601302c105b7 / 20 0816412e4de9e0e426e4d721f396558ce2adbcf5 / 30 a4e93667aeec402aa11ab4493977338a20f044c0 / 40 9fedd144cf98641898b86c9a46ab6b1912a090ad / 50 8582cb06e974169f307f10072e21db2bb0789a8f。
+- 読んだ yulang3 types、roles、監査 oracle、C539 の相関設計、前周質問ノート、元の可視ビュー実装: 2574477aae4173d0e3e9fdc3057278ce97c18eed / a3d903781fef0691b773f886ba8976a6b4ac871d / 0d75bdb801151589d5aeef453fd6b7dfa414baec / 3aef987210d9825c34ae7c7cc274a295c7012f8a / dee8d92ab6da7460b0b3d826f4a6df13e7552b45 / 3c128f4ca4dd6cab8b55b12caec73d03a8ae8731。
+- 公開 blob から取得した 9 新モジュールと、専用監査 8 本の入力を元の成功した Lean 4.35.0 の厳格検証入力とバイト単位で一致確認。各 lean --trust=0 -DwarningAsError=true は終了0。40 照会は標準公理のみ。同一の入力で集約した厳格監査も終了0。 全体 Lake、verify-lean.sh、CI、Rust 実機は未実行。
+- 既存 5121 依存ソースは開始 tree 3b045d86c9056dd3e7db3920305f8930a4ec7b24 とその exact 41 path 差分から再利用。直接の既存 import 5 件を確認。過去2周と G08/G10 の凍結対象 88 blobs は不変。
+
+### 中間公開
+
+- finite-slot-table-coherence: 64e9b126a093a09f77a73becd63a2d497f8771af
+- full-carrier-literal-value-boundary: 1aeba708cdc6c5e40f7b026c780dbf966cdf010e
+- finite-actual-authored-view-compiler: 4c9bfb9fafa2cfe0417bd88827f70f91a5d9c6ac
+- actual-authored-replay-and-counterfit: 6611e83fc7a2bc792ce687410be5c9eed3dce3f4
+- actual-same-slot-value-counterexample: 111d2e2dcbaf639bf13e85bf3b6409e98778e57b
+- one-original-provenance-check: 24a7125b65cdaca53108d9c167d486d74e6b5288
+- actual-ordinal-provenance-fence: 798d12400027cd641b751b82294848fcd39a348e
+- exact-all-fit-authored-decisions: e1d41d9c9069ead77eae716aaf648f54c39b5d11
+
+### 追加した正本
+
+- lean/Yulang/GeneralDeclarativeI65I74G21FiniteSlotCoherence540.lean
+- lean/Audit/Cycle540G21FiniteSlotCoherence.lean
+- notes/design/dots-cycle-540-authored-correlation-compiler.md
+- lean/Yulang/GeneralDeclarativeI65I74G21CarrierLiteralBoundary540.lean
+- lean/Audit/Cycle540G21CarrierLiteralBoundary.lean
+- notes/design/dots-cycle-540-literal-value-fence.md
+- lean/Yulang/GeneralDeclarativeI65I74G21AuthoredVisibleCore540.lean
+- lean/Audit/Cycle540G21AuthoredVisibleCore.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21ReplayCompiledAuthoredRows540.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21AuthoredRecoveredFixture540.lean
+- lean/Audit/Cycle540G21AuthoredReplay.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21AuthoredValueBoundary540.lean
+- lean/Audit/Cycle540G21AuthoredValueBoundary.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21ReplayOriginalOnlyAuthored540.lean
+- lean/Audit/Cycle540G21OriginalOnlyAuthored.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21OriginalProvenanceFence540.lean
+- lean/Audit/Cycle540G21OriginalProvenanceFence.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21OriginalAuthoredDecision540.lean
+- lean/Audit/Cycle540G21OriginalAuthoredDecision.lean
+
+### 監査対象宣言
+
+- Cycle540G21FiniteSlotCoherence.lean
+  Yulang.G21OriginalKind535.actual_slot_values_make_all_same_slot_members_agree540
+  Yulang.G21OriginalKind535.finite_first_slot_reader_recovers_every_requirement_exactly540
+  Yulang.G21OriginalKind535.a_shared_slot_table_is_realizable_exactly_when_its_finite_rows_agree540
+  Yulang.G21OriginalKind535.first_slot_reader_does_not_invent_a_value_for_an_unmentioned_slot540
+- Cycle540G21CarrierLiteralBoundary.lean
+  Yulang.G21OriginalKind535.actual_full_carrier_equivalence_does_not_force_literal_value_identity540
+- Cycle540G21AuthoredVisibleCore.lean
+  Yulang.G21OriginalKind535.seeing_an_authored_view_is_exactly_storing_its_evaluated_value540
+  Yulang.G21OriginalKind535.an_actual_view_table_enforces_same_place_pair_agreement540
+  Yulang.G21OriginalKind535.canonical_first_authored_reader_sees_every_view_when_same_place_pairs_agree540
+  Yulang.G21OriginalKind535.any_finite_authored_view_list_admits_an_actual_view_table_exactly_when_same_place_values_agree540
+  Yulang.G21OriginalKind535.read_visible_row_point_never_erases_a_join540
+  Yulang.G21OriginalKind535.evaluating_a_compiled_unary_authored_row_is_its_exact_old_row540
+  Yulang.G21OriginalKind535.compiled_authored_row_args_are_exact_slotwise_old_value_equalities540
+  Yulang.G21OriginalKind535.the_same_place_compiler_checks_exactly_the_actual_stored_value_equality540
+  Yulang.G21OriginalKind535.collecting_compiled_pairs_neither_drops_nor_invents_a_row_constraint540
+  Yulang.G21OriginalKind535.compiling_the_entire_authored_list_is_exact_for_pair_agreement540
+  Yulang.G21OriginalKind535.the_compiled_authored_row_constraints_are_equivalent_to_an_actual_view_table540
+  Yulang.G21OriginalKind535.compiled_native_row_equality_is_exactly_both_ordinary_inclusions540
+  Yulang.G21OriginalKind535.visible_compilation_preserves_assignment_and_native_origins_forward540
+  Yulang.G21OriginalKind535.visible_compilation_constructs_the_original_authored_values_back_without_changing_rows540
+  Yulang.G21OriginalKind535.an_old_fitting_model_exists_exactly_when_the_compiled_ordinary_source_has_one540
+- Cycle540G21AuthoredReplay.lean
+  Yulang.G21OriginalKind535.the_authored_operand_retains_its_same_unary_factored_term540
+  Yulang.G21OriginalKind535.all_generated_authored_edges_are_unary_and_keep_the_old_atom_prefix540
+  Yulang.G21OriginalKind535.a_single_actual_return_for_every_fit_survives_exact_authored_compilation_both_ways540
+  Yulang.G21OriginalKind535.actual_authored_source_replays_the_two_exact_uniform_return_signs_in_the_compiled_fragment540
+  Yulang.G21OriginalKind535.unsupported_authored_syntax_or_an_unreadable_original_source_gives_no_sign540
+  Yulang.G21OriginalKind535.existence_of_an_actual_interpreted_return_does_not_depend_on_numeric_row_colors540
+  Yulang.G21OriginalKind535.a_negative_authored_replay_reconstructs_a_refuting_fit_of_the_original_source540
+  Yulang.G21OriginalKind535.an_original_refuting_fit_suffices_for_a_negative_authored_certificate540
+  Yulang.G21OriginalKind535.Actual.Cyclic537.actual_shared_authored_slots_compile_their_exact_original_rows540
+  Yulang.G21OriginalKind535.Actual.Cyclic537.both_actual_typed_graph_reads_survive_compiling_the_authored_correlation540
+  Yulang.G21OriginalKind535.Actual.Cyclic537.authored_row_replay_now_produces_the_actual_uniform_positive_the_factor_guard_refused540
+  Yulang.G21OriginalKind535.Actual.Cyclic537.a_real_unhandled_joined_authored_operand_is_unsupported_not_a_negative_replay540
+- Cycle540G21AuthoredValueBoundary.lean
+  Yulang.G21OriginalKind535.the_mutual_value_atoms_hold_but_two_actual_same_slot_views_cannot_coexist540
+- Cycle540G21OriginalOnlyAuthored.lean
+  Yulang.G21OriginalKind535.the_original_provenance_check_alone_suffices_for_both_authored_replay_signs540
+  Yulang.G21OriginalKind535.original_only_authored_negative_replay_builds_a_refuting_fit_without_a_transformed_reader540
+- Cycle540G21OriginalProvenanceFence.lean
+  Yulang.G21OriginalKind535.Actual.Cyclic537.the_same_actual_shared_slot_returns_with_only_the_original_source_reader540
+  Yulang.G21OriginalKind535.Actual.Cyclic537.the_actual_authored_empty_view_compiles_the_named_row_to_empty540
+  Yulang.G21OriginalKind535.Actual.Cyclic537.a_compiled_row_edge_can_pass_the_ground_reader_at_a_non_original_ordinal540
+- Cycle540G21OriginalAuthoredDecision.lean
+  Yulang.G21OriginalKind535.an_original_fitting_model_without_a_return_gives_an_original_only_negative_certificate540
+  Yulang.G21OriginalKind535.both_authored_signs_describe_every_original_old_fit_or_an_actual_counterfit540

@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74I107DeclaredK2Boundary550
+#print axioms Yulang.I107FixedGoals550.DeclaredSame
+#print axioms Yulang.I107FixedGoals550.DeclaredStrictReturn

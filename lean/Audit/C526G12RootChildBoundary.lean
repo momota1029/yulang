@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G12RootChildBoundary526
+
+open Yulang.GeneralDeclarativeI65.I72.OriginalDefault526
+
+#print axioms after_original_election_the_report_prefix_cannot_be_filled_by_where_children526
+#print axioms root_ordinal_still_reads_its_own_declaration_even_in_a_complete_original_where_report526

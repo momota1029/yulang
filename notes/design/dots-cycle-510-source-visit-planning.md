@@ -1,0 +1,5 @@
+# C510: plan original where visits without caller-supplied trace
+
+Select a physical source row only if the complete request occurs in exactly one slot in an independently supplied finite catalogue; count matches before decoding, so a failed duplicate cannot be used to resolve an ambiguity. Reconstruct its pinned original event; follow precisely its ordered where children. Respect a finite depth bound; missing, ambiguous and exhausted visits merely fail to produce this scoped witness. No default language choice or rejection is added.
+
+Independent relation: original event at one uniquely addressed request with a recursively ordered forest of its literal own child requests and positive depth budget. Induction on budget and forest proves reflective exactness, plus every derived tree replays using the unmodified C509 readback. For the real parent and child derive the previous visit code without a supplied visit tree. Reuse it to pack the old three-field wire and leave endpoint/name evidence supplied and checked as before.

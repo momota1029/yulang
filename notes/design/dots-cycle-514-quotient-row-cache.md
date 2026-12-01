@@ -1,0 +1,3 @@
+# C514: strict row cache on the actual quotient
+
+Given a finite literal edge list, scan its adjacency index from each actual quotient name once, keeping only actual reached vertices in that row. This avoids pair-matrix intermediates for each pivot; the retained total may still be quadratic on a DAG with dense reach. Every old strictly reachable pair must read true, every false pair and inactive key must remain false. Use this cache on the mixed directed quotient. For raw alias preparation use only SCC labels and actual visible variable rows, without unnecessary strict quotient closure. Prove exact historical rank at every anchor, exact original raw discovery, guarded packet equality, and same regular-record inequality fixture.

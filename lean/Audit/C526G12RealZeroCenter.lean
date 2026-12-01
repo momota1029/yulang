@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74G12RealZeroCenter526
+
+open Yulang.GeneralDeclarativeI65.I72.OriginalDefault526
+
+#print axioms Fixture.a_real_original_zero_center_is_read_while_an_absent_position_is_not_fabricated526

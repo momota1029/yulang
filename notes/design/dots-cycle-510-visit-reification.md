@@ -1,0 +1,3 @@
+# C510: when a source catalogue has unique physical requests, reify the exact old visits
+
+The old wire was allowed to state visit indices. With a source table of unique exact request addresses, any successful replay of such an old visit code must agree with the source-planned code, down to every index and sibling order. Assume that each successful old row read is the same row used by the independent locator. This is a scoped reification relation, not an assertion about duplicate source addresses: those deliberately produce no automatic plan. Prove the relation by induction over the actual planned forest, using the old replay at each exact sibling.

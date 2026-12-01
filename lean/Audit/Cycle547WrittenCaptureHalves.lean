@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G21WrittenCaptureHalves547
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.every_read_half_renders_the_exact_original_view
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.every_supported_half_can_be_recovered_from_its_own_written_view

@@ -1,0 +1,3 @@
+# C511 sparse witness representation boundary
+
+Dense historical ranks default to zero at missing positions. Any checked original escape with a real structural child must distinguish the root and that child, so it cannot omit both physical positions. A high-name case forces a long dense ranks list even though only a few names occur. Introduce a separate sparse rank lookup retaining the same three checks and actual raw shapes. Prove it agrees with dense checking whenever grade lookups agree on the finite raw support; both representation directions are proof-only equivalences with no default change. The current compact dense producer remains correct; this observation does not claim the old wire carries sparse ranks or certify a new case of language K2.

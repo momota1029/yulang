@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21GroundCaptureCodes546
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.a_ground_capture_code_preserves_actual_nested_type_and_finite_effect_fields

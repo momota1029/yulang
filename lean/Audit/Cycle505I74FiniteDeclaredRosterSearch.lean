@@ -1,0 +1,18 @@
+import Yulang.GeneralDeclarativeI65I74FiniteDeclaredRosterSearch505
+import Yulang.GeneralDeclarativeI65I74OrdinaryGuardFixtures504
+
+namespace Yulang.GeneralDeclarativeI65.I72.SourceSupport502.FiniteRosterFixture505
+open NativeCenter503 (realProblem503 original503)
+
+theorem finite_declared_search_keeps_real_original_roster_and_ordinal505 :
+    checkOriginalAllDeclaredCandidate505 realProblem503 0 0 original503 = true ∧
+    checkOriginalAllDeclaredCandidate505 realProblem503 0 1 original503 = false := by
+  exact ⟨by decide +kernel,by decide +kernel⟩
+
+#print axioms original_argument_task_catalogue_is_exact_for_real_mode_windows505
+#print axioms window_alternative_search_is_exact_for_every_fixed_prior_task_prefix505
+#print axioms original_all_declared_candidate_search_is_exact_for_its_fixed_source_scope505
+#print axioms accepting_original_all_declared_search_produces_actual_g05_positive_evidence505
+#print axioms finite_declared_search_keeps_real_original_roster_and_ordinal505
+
+end Yulang.GeneralDeclarativeI65.I72.SourceSupport502.FiniteRosterFixture505

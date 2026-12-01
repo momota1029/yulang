@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G07SeparateHeadBodyCaptures516
+
+open Yulang.GeneralDeclarativeI65.I72.ResidualScope508
+
+#print axioms Counterexample509.an_exact_original_leaf_can_have_distinct_head_and_body_capture_triples516
+#print axioms Counterexample509.the_distinct_original_body_triple_is_preserved_by_the_numeric_footprint516
+#print axioms Counterexample509.exactSeparateHeadBodyAnchor516

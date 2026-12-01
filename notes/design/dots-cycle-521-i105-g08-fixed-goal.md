@@ -1,0 +1,4 @@
+# I-105: G08 と供給命題を固定
+C443 の G08 / C08 は、合流前の枝を読む規則ではない。spec §6.3 に従い、任意の実引数位置と元候補に、合流後の source payload を一度だけ対応づける。普通の variant では元宣言に書いた全 plain binder の出現列に同じ三座標を配る。合流済み型自体の式・スカラー・空性などは制限しない。元下端・上端は独立した ledger で裏付け、中心は実 source 行から位置を保持する。中心の行の出所を下端の既知性の代用にしない。承認済み nominal は同じタグの明示的な unary covariant constructor と同じ全 payload の観測から読む。実捕捉中心は共通だが、書き込み枠の binder ごとの準備された端点を point で上書きしない。
+旧 raw K2 veto を最初の意味的な条件として維持。型・位置・出現列を読み損ねたときの false を言語レベルの不一致にしない。不許可の nonplain 枝の分割は新しい正証拠にならない。従来の候補／曖昧性／signed geometry の G05・G09 の全体閉鎖はこの行の主張ではない。
+固定命題には (a) plain の元 source 判定の有限 witness の iff、(b) 承認された nominal の同様の iff、(c) whole の各元座標の全旧 Fits での意味と正確な capture、(d) 実際に与えられた元の型付き申告・実選択 frame に結びつけると where、B6 書込みの本来の位置と postfit 意味を保持、を載せる。witness は有限の Nat list、source 結論を丸ごと持つ Prop やモデルは wire ではない。供給は固定 SourceSupply507 と固定 G07 の source producer の連言。後者の全称は証明も公理化もしない。

@@ -1,0 +1,3 @@
+# C511: exact local semantic condition before retaining a proposed write
+
+Preserve the C509/C510 epoch split and unchanged frozen G07. For a fixed independently sourced event tree and one model, every proposed typed row holds iff each real node's fixed-output equality holds; the other local semantics use the unchanged old Fits. Use that premise directly, without changing the input state or claiming literal retention. For an already valid scoped proposal, derive its exact original report's same-state meaning in any old model satisfying its proposed equalities. Empty-write proposals are a safe special case in every old fit. This is not a default decoder, a way to install new semantics, or a claim that every old fit entails nonempty outputs.

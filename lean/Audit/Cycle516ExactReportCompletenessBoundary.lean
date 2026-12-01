@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G07SelectedReportCoverage516
+
+open Yulang.GeneralDeclarativeI65.I72.ResidualScope508
+
+#print axioms exactly_original_report_coverage_is_needed_for_this_executable_envelope516
+#print axioms the_frozen_postwrite_goal_follows_if_the_actual_source_supplies_report_coverage516

@@ -1,0 +1,103 @@
+# C554: invariant の複数位置と、元ソースで同じ中心と指定された位置
+
+I-107。C550 の G20/G21 の命題と C551 の条件付き証明は変更していない。C552 の未決の問い、すなわち ambient 区間を中継して K2 の等値移動を認めるか、C545 のモデルごとの帰還と全モデル共通の一本のどちらを採るかにも答えを仮定しない。
+
+## 確認したこと
+
+1. **登録した複数位置を独立に読む場合。** 有限な元のプロファイルに、同じ宣言のすべて使用中の ordinary な invariant value 位置だけがあるとする。一つの固定 assignment で、各位置ごとに全区間に入る型を同時に選べることと、その宣言による既存 kernel の比較が登録したすべての順序つき二プロファイルで成立することは同値。各位置における全下限・全上限の交差比較（対角を含む）を満たしたとき、下限の和集合がその場で使える。これは同じ行の異なる位置を同一視する主張ではない。
+2. **元が同じ中心と指定した位置。** 位置から元中心への対応を外から与える。対応が同じ位置では、別の位置と別の行をまたぐ全 crossing も必要十分。下限の和集合は中心ごとに最小の共通型。異なる位置ごとに試験を通るだけでは足りない。実 nominal full carrier で、片方の一点が bottom、他方が top なら独立に実現できるが、同じ中心を共有する場合は不可能。元対応を粗くすれば制約が増える。この逆の含意を仮定しない。
+3. **実ソースの leaf で試験。** 既存 C534 の raw ordinary の四葉から作った二列で、片方の窓の並びを反転しても、対応する葉の順序番号を直した証拠は通る。番号をコピーした証拠は落ちる。同じ中心にまとめた場合は、その四葉を今度は列をまたぐ全 crossing にも対応させて通る。列内だけの葉を渡して列間を省くと落ちる。同じ C534 の実 fitting state を使用した。元のコンパイラから二宣言位置や中心同値を発見したという意味ではない。
+4. **存在証人と元の変数は区別。** 別の checker は既に指定された ordinary 中心変数について、各窓で「下限 ≤ その変数」と「その変数 ≤ 上限」の両方の元葉を検査する。通れば任意の fitting model でその変数自体が窓に入る。単に共通型が存在したことや、和集合の型が取れたことから、記録された変数と同じだとはしない。C534 の例では実 ordinary 変数31をこれで裏づけ、同じ葉のまま変数35に替えた偽の証拠は通らない。この例を新しい native centre の抽出とみなさない。
+
+## 適用範囲
+
+意味の補助・正の証明書の健全性の結果。実物の registry 上の comparison proof、元に対応づけた leaf、同じ元変数の証拠を分けた。scope は普通型の invariant value 端点で、変性混在や row 値の一般化、全元構文の網羅性、有限被覆の閉性、K2 の選出・拒否は追加していない。G20/G21 の共有供給や G04Entry、G03b、GD は埋めていない。新しい質問ノートなし。
+
+最新 spec/06-roles.md §6.5 の補記は中心を実際の引数を指す既存の名前とし、ここでの存在証人を使って言語が中心を新たに選ぶとはしない。旧 Yulang2 の work/dots-audit の x-oracle.md X13–X16 を照合した。局所 co-occurrence、同頭、別頭の観測はあるが、今回の同じ中心・列間の交差の一般結果を実機が検証したという意味ではない。旧実機は回し直していない。
+
+## 検証・範囲
+
+- 実開始 2026-12-01T05:35:00.520Z、封印操作 2026-12-01T06:25:15.018Z。開始 work 0a3842fe6d4759b2b66512d125b5a241726034d4、integration a3a04e04b967f3c8b9f319b1ffaf65b70b0b296a、常設 7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4、I-107 inbox 5e07982b36bc3d7b887b0d7505b96219144da7a9。C553 の公開 8 パスを開始位置で照合。
+- 心拍（実経過分 / Git commit）: 0 17006e4274f13665a75d6f1d91c8a5960c609246 / 10 7a99cd68c747c92c24f2df16192651acf728c31b / 20 2ea8e5a75a4c71a9851b3316bf0e48d9f43af269 / 30 8fc6127a475b5aa6627b7c0c98953243bc890baf / 40 62644ef338f06bb6ff99f4b833413c07f081e3ff / 50 a62ae769e67a3f2f41c8e95aa13802fec1677b15.
+- Lean 4.35.0。新規本体 11 本と専用監査の個別 strict（`--trust=0 -DwarningAsError=true`）は終了0、全 31 照会は標準公理のみ。公開 Git blob の byte 再照合済み。公開再取得後の再生成・集約公理監査・`lake --no-cache --no-ansi build --wfail` 専用ターゲットは順に 0 / 0 / 0（0 のみ完了）。
+- 全体 Lake・`tools/verify-lean.sh`・CI・Rust/Yulang2 の実機は未実行。既存のビルド済み依存を再利用。使用枠不明。既存 Lean の削除・書換えなし（新規公開時の集約 import 追記のみ）、spec 不変。
+
+### ファイル
+
+- notes/design/dots-cycle-554-source-attested-multiple-slots.md
+- lean/Yulang/GeneralDeclarativeI65I74I107AbstractSourceCentres554.lean
+- lean/Audit/Cycle554I107AbstractSourceCentres.lean
+- notes/design/dots-cycle-554-source-centres.md
+- lean/Yulang.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107ConcreteCentreCarrier554.lean
+- lean/Audit/Cycle554I107ConcreteCentreCarrier.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107NominalCentresSound554.lean
+- lean/Audit/Cycle554I107NominalCentresSound.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107CentreAliasControl554.lean
+- lean/Audit/Cycle554I107CentreAliasControl.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107LinkedNominalProfiles554.lean
+- lean/Audit/Cycle554I107LinkedNominalProfiles.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107MultipleValueSlots554.lean
+- lean/Audit/Cycle554I107MultipleValueSlots.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107OriginalSlotOrder554.lean
+- lean/Audit/Cycle554I107OriginalSlotOrder.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107SourceCentreGroups554.lean
+- lean/Audit/Cycle554I107SourceCentreGroups.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107OriginalSharedPackets554.lean
+- lean/Audit/Cycle554I107OriginalSharedPackets.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107PinnedSourceCentre554.lean
+- lean/Audit/Cycle554I107PinnedSourceCentre.lean
+- lean/Yulang/GeneralDeclarativeI65I74I107OriginalCentreWitness554.lean
+- lean/Audit/Cycle554I107OriginalCentreWitness.lean
+
+### 固定した直接 import
+
+- lean/Yulang/CommonNominalFullConstructors.lean fad3965526424c73833bc98bae67effd4261ed6c
+- lean/Yulang/GeneralDeclarativeWitnessFullIntervals357.lean 8940858a110a3eb4bceefd7a767753321265e63e
+- lean/Yulang/GeneralDeclarativeI65I74I107SourceOrdinaryPackets553.lean 2170245608e61e048e21482dee41a758f0bb49ef
+
+### 中間公開
+
+- 初期設計 43837e521c3416a1b4bc443a2b6d3d34624bacdb
+- prove-the-exact-keyed-cross-bounds-for-source-centres b70406f0178f870868414ff080350a43b7d75dce
+- instantiate-keyed-crossings-in-the-actual-full-nominal-type-carrier 954e9675118cedbb278bbb77134d3a21836ba466
+- check-the-real-comparator-and-separate-independent-slots-from-shared-centres 3f7965c6ba6a47b57b6ebe0c4bbadfdededa663b
+- relate-linked-profile-feasibility-to-real-declared-nominal-checking e009fa9ed76e0ee24565e6c78d7014ae491a3810
+- route-several-registered-slots-to-the-original-ordinary-receipts 2b866c03ac08f8ecdafeaf2812919d1a0045df99
+- check-source-receipts-within-each-supplied-shared-centre 5ea7617d34a60f446f343ae7ef810ab272521a47
+- replay-the-actual-ordinary-receipts-for-a-shared-centre-not-just-each-slot 3d38ae22a435a43e7bd18004335c50a3b8c32bab
+- check-explicit-source-centre-endpoints-without-choosing-a-new-centre 8ce17215e80db50000a34193f587e1d46f75b8c3
+
+### 公理監査
+
+- Yulang.I107FixedGoals550.AbstractSourceCentres554.join_lowers_le_iff_each_lower_is_le554
+- Yulang.I107FixedGoals550.AbstractSourceCentres554.grouped_membership_iff_actual_source_key554
+- Yulang.I107FixedGoals550.AbstractSourceCentres554.keyed_realization_is_equivalent_to_all_same_key_crossings554
+- Yulang.I107FixedGoals550.AbstractSourceCentres554.canonical_grouped_choice_is_least_in_each_centre554
+- Yulang.I107FixedGoals550.ConcreteCentreCarrier554.actual_full_carrier_has_a_common_type_at_each_supplied_centre_iff_all_linked_windows_cross554
+- Yulang.I107FixedGoals550.NominalCentresSound554.arguments_with_the_written_invariant_declaration_compare_exactly_slotwise554
+- Yulang.I107FixedGoals550.NominalCentresSound554.real_nominal_comparison_in_the_registered_ordinary_invariant_fragment_is_slotwise554
+- Yulang.I107FixedGoals550.CentreAliasControl554.coarse_source_keys_require_at_least_the_crossings_of_any_given_refinement554
+- Yulang.I107FixedGoals550.CentreAliasControl554.independently_realizable_slots_can_fail_when_their_source_centres_are_identified554
+- Yulang.I107FixedGoals550.LinkedNominalProfiles554.the_original_row_constraints_can_be_checked_across_any_two_rows_at_same_source_key554
+- Yulang.I107FixedGoals550.LinkedNominalProfiles554.one_fitting_centre_tuple_implies_the_pairwise_existing_declared_nominal_checks554
+- Yulang.I107FixedGoals550.LinkedNominalProfiles554.when_each_declared_slot_has_its_own_key_the_existing_pairwise_checks_are_also_sufficient554
+- Yulang.I107FixedGoals550.a_common_tuple_exists_iff_every_registered_slot_has_every_cross_bound554
+- Yulang.I107FixedGoals550.checkSourceSlots554_is_exact_on_all_registered_source_leaves
+- Yulang.I107FixedGoals550.the_same_written_tuple_works_in_every_model_fitting_the_checked_source554
+- Yulang.I107FixedGoals550.an_infeasible_registered_slot_blocks_every_certificate_even_when_other_slots_fit554
+- Yulang.I107FixedGoals550.no_registered_slot_is_vacuously_checked554
+- Yulang.I107FixedGoals550.OriginalSlotOrder554.current_raw_leaf_receipts_accept_two_orders_only_with_correct_index_routing554
+- Yulang.I107FixedGoals550.OriginalSlotOrder554.the_checked_two_coordinate_vector_has_a_genuine_fitting_model554
+- Yulang.I107FixedGoals550.OriginalSlotOrder554.an_actual_fit_for_the_first_slot_cannot_rescue_an_infeasible_second_slot554
+- Yulang.I107FixedGoals550.group_membership_means_the_window_comes_from_a_slot_with_that_centre554
+- Yulang.I107FixedGoals550.the_linked_tuple_fits_iff_each_group_has_one_type_at_its_original_centre554
+- Yulang.I107FixedGoals550.linked_centres_exist_iff_all_cross_bounds_hold_between_windows_with_the_same_centre554
+- Yulang.I107FixedGoals550.attested_group_cross_bounds_supply_a_written_tuple_for_the_supplied_centre_links554
+- Yulang.I107FixedGoals550.each_slot_can_fit_while_its_original_shared_centre_cannot554
+- Yulang.I107FixedGoals550.OriginalSharedPackets554.the_four_original_facts_certify_the_shared_group_but_omitting_cross_slot_receipts_fails554
+- Yulang.I107FixedGoals550.OriginalSharedPackets554.the_two_reordered_actual_leaf_columns_can_have_one_shared_centre_in_a_fitting_model554
+- Yulang.I107FixedGoals550.pinned_source_checker_requires_both_original_centre_endpoint_receipts554
+- Yulang.I107FixedGoals550.accepted_pinned_receipts_show_that_the_original_centre_variable_itself_fits554
+- Yulang.I107FixedGoals550.OriginalCentreWitness554.original_ordinary_endpoint_facts_validate_variable31_but_not_the_same_receipts_for35_554
+- Yulang.I107FixedGoals550.OriginalCentreWitness554.the_original_ordinary_variable31_itself_fits_both_reordered_columns554
