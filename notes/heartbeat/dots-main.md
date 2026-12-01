@@ -3,9 +3,9 @@
 cycle: 571
 status: running
 started: 2026-12-01T23:26:07.751107+00:00
-updated: 2026-12-01T23:26:35.188Z
-elapsed_min: 0.5
-activity: I-112 の修理段 1/3。旧目標と実正例の境界を照合
+updated: 2026-12-01T23:45:37.028Z
+elapsed_min: 19.5
+activity: I-112 修理 1/3: 新しい固定命題と適用 7 件が厳格な Lean 検査を通過、中間公開
 workspace: cloud scratch (isolated focused checks)
 last_local_commit: none
-resume_hint: G13/G14/G20/G21 を新名で固定し、実正例の全前提と適用を確認する。
+resume_hint: 公開した 5 ファイルを blob から読み戻し、新規 OLean を作り直して focused Audit を再生する。旧固定命題と spec はそのまま。
