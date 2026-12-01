@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 570
-status: completed
-started: 2026-12-01T22:28:17.518Z
-updated: 2026-12-01T22:56:03.025Z
-elapsed_min: 27.8
-activity: 案1の固定命題と実正例二本の全前提＋適用を厳格確認。元四本の parser gap を切り分け
+cycle: 571
+status: running
+started: 2026-12-01T23:26:07.751107+00:00
+updated: 2026-12-01T23:26:35.188Z
+elapsed_min: 0.5
+activity: I-112 の修理段 1/3。旧目標と実正例の境界を照合
 workspace: cloud scratch (isolated focused checks)
 last_local_commit: none
-resume_hint: 最新 I-112 の順に G13/G14/G20/G21 を一つの修理段とし、全前提を満たす実正例を伴って新 Prop を固定。旧固定命題を変更しない。
-report: notes/handoff/dots-cycle-570.md
+resume_hint: G13/G14/G20/G21 を新名で固定し、実正例の全前提と適用を確認する。
