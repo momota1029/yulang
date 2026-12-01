@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74OriginalG03bWireCheck566
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.freshEdges566_exact
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.readFreshAfterGraph566_exact
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.listed_bound_iff566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.listed_return_cycle_iff566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.readReturnEnd566_exact
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.checkOriginalReturn566_exact
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.original_child_return566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.fixed_original_g03b_phase_goal_holds566

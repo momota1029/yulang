@@ -1,0 +1,52 @@
+import Yulang.GeneralDeclarativeI65I74GD1Positive558
+import Yulang.GeneralDeclarativeI65I74G04EntryExistence560
+import Yulang.GeneralDeclarativeI65I74G04StagedEntry560
+import Yulang.GeneralDeclarativeI65I74OriginalSourceLedgerHandoff562
+import Yulang.GeneralDeclarativeI65I74OriginalSourceLedgerReleaseRead562
+import Yulang.GeneralDeclarativeI65I74OriginalG07G08SupplyControls564
+import Yulang.GeneralDeclarativeI65I74OriginalG03bMaterializedSearch566
+import Yulang.GeneralDeclarativeI65I74OriginalG03bExecutableFixture566
+
+namespace Yulang.GeneralDeclarativeI65.I72.I109Audit567
+
+/-- Audit-only conjunction. The five existing Prop interfaces are checked
+in one environment, without claiming a new composed compiler entry. -/
+theorem five_fixed_targets_check :
+    GD1FixedGoal557.GD1FixedGoal ∧
+    Producer479.G04Entry ∧
+    SourceSupport502.OriginalSourceLedgerProducerGoal561 ∧
+    SourceSupport502.OriginalG07G08SupplyGoal563 ∧
+    OriginalG03b565.OriginalG03bPhaseGoal565 :=
+  ⟨GD1FixedGoal557.fixed_GD1_goal_holds558,
+    Producer479.fixed_g04_entry_holds_propositionally560,
+    SourceSupport502.fixed_original_source_ledger_producer_holds562,
+    SourceSupport502.fixed_original_g07_g08_supply_goal_holds564,
+    OriginalG03b565.fixed_original_g03b_phase_goal_holds566⟩
+
+/-- Existing guarded supply, not a fabricated input event or a default
+grant. This does not imply that each frontend retains a suitable tape. -/
+theorem existing_guarded_supply_checks : SourceSupport502.SourceSupply522 := by
+  change SourceSupport502.SourceSupply521 ∧ _
+  exact ⟨⟨SourceSupport502.fixed_guarded_source_supply_holds_on_independent_original_stages507,
+           SourceSupport502.fixed_original_g07_g08_supply_goal_holds564.1⟩,
+          SourceSupport502.fixed_original_g07_g08_supply_goal_holds564.2⟩
+
+#check Producer479.SignedContinuationExactOnSurvivors560
+#check Producer479.staged_entry_matches_the_frozen_witness_on_all_inputs560
+#check SourceSupport502.authored_source_event_provides_the_exact_prior_for_the_same_typed_input562
+#check SourceSupport502.released_source_event_provides_the_exact_prior_for_the_same_typed_input562
+#check SourceSupport502.stage_release_is_some_iff_original_placement_completion_and_current_grant562
+
+#print axioms five_fixed_targets_check
+#print axioms existing_guarded_supply_checks
+#print axioms GD1FixedGoal557.fixed_GD1_goal_holds558
+#print axioms Producer479.fixed_g04_entry_holds_propositionally560
+#print axioms SourceSupport502.fixed_original_source_ledger_producer_holds562
+#print axioms SourceSupport502.fixed_original_g07_g08_supply_goal_holds564
+#print axioms OriginalG03b565.fixed_original_g03b_phase_goal_holds566
+#print axioms ResidualScope508.Counterexample509.the_actual_original_root_report_has_a_shared_source_and_the_same_literal_writes564
+#print axioms WholeMerge517.Fixture.the_generated_shared_catalogue_replays_the_actual_mixed_where_and_both_writes564
+#print axioms WholeMerge517.Fixture.the_same_catalogue_generator_cannot_recover_the_missing_independent_plain_lower564
+#print axioms OriginalG03b565.FiniteWitness566.findOriginalPositiveMaterialized566_matches
+
+end Yulang.GeneralDeclarativeI65.I72.I109Audit567
