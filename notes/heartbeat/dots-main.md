@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 564
-status: running
+status: completed
 started: 2026-12-01T16:33:26.456Z
-updated: 2026-12-01T16:52:52.541Z
-elapsed_min: 19
-activity: 旧定義の G07 と G08 をともに証明し、実 mixed where/B6 の検査も通過。固定バイトを取り直して確認中
+updated: 2026-12-01T16:55:16.298Z
+elapsed_min: 21
+activity: 固定済みの G07/G08 をともに証明し、実例と公開バイトの厳格検査まで完了
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c564
 last_local_commit: none
-resume_hint: 新規7ファイルと集約・公理照会、設計を反映。最終報告の前に固定コミットのバイトで厳格局所検査。
+resume_hint: I-109 段4が完了。次周は最新 inbox を再読し、同じ指示なら段5 G03b の命題固定へ。
+report: notes/handoff/dots-cycle-564.md
