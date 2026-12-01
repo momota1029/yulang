@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G16Wire530
+
+open Yulang.GeneralDeclarativeI65.I72.OriginalHandoff530
+
+#print axioms checked_handoff_wire_has_the_exact_route_and_the_both_original_typed_rows530
+#print axioms check_handoff_tape_reflects_exact_order_length_and_both_typed_rows530

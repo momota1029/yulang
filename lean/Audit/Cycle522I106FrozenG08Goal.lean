@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74G08FrozenGoalProof522
+
+open Yulang.GeneralDeclarativeI65.I72.WholeMerge517
+#check (fixed_G08_closes_with_the_original_SourceSupply521_premise522 : G08Goal)
+#print axioms fixed_G08_closes_with_the_original_SourceSupply521_premise522

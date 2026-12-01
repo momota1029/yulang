@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74G13CentersOnly527
+
+open Yulang.GeneralDeclarativeI65.I72.OriginalCenters527
+
+#print axioms replay_of_a_single_receipt_reads_only_the_actual_center_projection527
+#print axioms swapping_only_endpoints_preserves_every_original_tie_but_does_not_choose_a_winner527
+#print axioms endpoint_changes_cannot_fabricate_or_erase_a_checkable_center_receipt527

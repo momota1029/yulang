@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74G20RawUnaryVisits534
+import Yulang.GeneralDeclarativeI65I74G20UnusedParameter534
+open Yulang.G20OriginalEnd534
+#print axioms rawUnaryQuery
+#print axioms old_raw_unary_visits_are_exactly_the_certified_stems
+#print axioms checked_escapes_for_all_actual_stems_exclude_old_pattern_K2
+#print axioms unused_value_stays_unused_under_inherited_invariance
+#print axioms opted_unused_point_layer_has_no_nested_comparison_obligation

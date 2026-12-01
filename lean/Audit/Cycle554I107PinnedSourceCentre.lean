@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74I107PinnedSourceCentre554
+
+#print axioms Yulang.I107FixedGoals550.pinned_source_checker_requires_both_original_centre_endpoint_receipts554
+#print axioms Yulang.I107FixedGoals550.accepted_pinned_receipts_show_that_the_original_centre_variable_itself_fits554

@@ -1,0 +1,150 @@
+# Cycle 542: 有限な行結合を、同じ元モデルの中で一度に区別する
+
+## 本周に Lean で確認したこと
+
+- 任意の有限な行包含束について、各出現点で制約を満たす真偽割当を、実際の一つの行割当の別々の出現点に記録した。列挙の外は全て空で、行束の前提を保存する。有限リスト中の含意が不成立なら、それぞれを別モデルへ分散せず、この一つのモデルが全部を同時に反証する。
+- 具体例は A⊆B∪C のもとで A⊄B と A⊄C が同じモデルに成立すること。A が一つの出現点だけに台を持つ場合には両方を同時に反証できない。1点プローブと、同一モデルで一様な分類に使える割当を区別した。
+- 任意の二つの書かれた行の相等を、両方向の含意検査で正確に判定できる。有限リストの名前に決定的な代表を選べば、同じ代表であることと、制約を満たすすべての行モデルにおける実際の行の相等が同値であり、その同値類を上の一つの具体割当が同時に実現する。
+- 元の ordinary atom の読み取りは、空・変数・任意の入れ子の結合を含む rowLe を構文どおり復元する。別種の atom を捨てて通さない。混合する引数では、構文上同一の値引数だけを制約なしと扱い、二つの行引数の完全な元構文を等式の対として保持する。任意のリテラルな評価器で、この対の成立と元の引数リストの評価値の等号が同値。
+
+- 実際の署名付き元モデルに接続した。ordinary atom が行包含だけで、可視ビューのコンパイルが成功し、元の適合モデルを一つ確保できているとする。このとき、元の任意の適合モデルは有限行検査に射影でき、逆に有限行条件を満たす任意の実行割当は、種の値成分と native syntax を変えず、元の可視ビューを戻して元の適合モデルへ持ち上がる。その上で、実行可能検査が真であることは全ての元の Fit で行包含が成り立つことと同値。偽なら元の Fit での反例を構成する。
+- 有限の型つきグラフの元出所検査を変えず、検査を通った元ソースと元の適合モデル一つを前提として、行の等号クラスだけを新しい行結合検査から作る。正の証明書が存在することと、同じ実際の戻り道が全ての元の Fit で成立することは同値。負の証明書からは、戻り道のない一つの実際の元モデルを構成した。対応しない入力に正負の証明書は付けない。
+- 既存の再帰的な実ソースの fixture に A⊆B∪C の元制約を置き、上の二つの非含意を同じ旧 full Fit が満たす例を Lean で構成した。種の値代入と native syntax はそのまま。
+
+- 同じ場所を共有する実際の混合ビューを別の fixture で確認。同一の値構文と行 A、B∪A を同時に置くと B⊆A は通るが A⊆B は通らず、後者の真の旧 Fit 反例を再構成できる。各モデルが個別に戻れることと、一つの戻り道が全ての元の Fit に使えることの同値も証明した。
+- C541 の証明済み required 展開を別の可視ビュー入口に合成し、任意の行結合を削らず実際の元ビュー相等を照合できることを証明した。異なる二変数を含む結合と required の表記差が混じる例で4つの同じ場所の行対を保持した。これは基本の旧 Fit 判定入口を書き換えず、別の正確なアダプターとして置いた。
+
+## 範囲
+
+有限行包含だけの ordinary 束、Literal 値一致を満たす可視ビュー、既知の元の Fit、および型付きの元出所検査という名指しの範囲での健全性・完全性。型の通常不等式など任意の値制約をこの断片へ投影していない。主型性、既存候補の採用と拒否、未決 K2、凍結 G08/G10、Rust 本番、全 M1 の定理は対象外。未対応の読み取りを型エラーにしない。既存ファイルの削除なし。
+
+## Yulang2 との照合と次の候補
+
+yulang3 types と roles、監査 oracle、C540/C541 の値等号の境界、実際の Type/Row と authored view の宣言を確認。Yulang2 実機で新しい行束の導線を走らせていない。C537 の K2 質問への判断は加えていない。次は、①既知の適合種を独立の native 条件から得る範囲、②証明済み required 展開の可視ビューアダプターを旧 Fit の判定入口へ接続すること、③値制約への依存を無視できない境界の具体例。使用量の実測は不明。
+
+## 検証・公開
+
+- 実開始 2026-11-30T17:30:37.881Z。開始時 integration ae2aa3d64d3acc662ac07ba802a46395e0327e5c、work/dots-main 62c0aa0da0d5717872f24bb3ba4d8d3f099158c9。常設 7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4、I-106 2a9987042f07809d3b73e4388cfa4b2bd36c24b4。
+- 開始、実時間 10、20、30、40、50 分の公開心拍: 0 f62cbbd0c738f0b14bfb14e9f3d5ccded3b2eea6 / 10 595dcba49cc82b9492cc8bffde7df6ccd5653fbf / 20 6c5394ce3d3f831efc29a94d90819245bccd6c9f / 30 5c42cd82e9630a43f33ec13066499fcea6ed8401 / 40 a9697c8bc8a64604cda3f1595c4b3be22ee4d17f / 50 44046d16a6c41a014c2cdcb9fcd9742ec7d52f1c。
+- 読んだ yulang3 types、roles、監査 oracle、値境界・K2質問、元の型・行構文と過去の行因子分解・可視照合のソース: 2574477aae4173d0e3e9fdc3057278ce97c18eed / a3d903781fef0691b773f886ba8976a6b4ac871d / 0d75bdb801151589d5aeef453fd6b7dfa414baec / 683ebe27247656e58ebf495ae18237295e58f524 / dee8d92ab6da7460b0b3d826f4a6df13e7552b45 / fc4a6e9adb613cff9d69131cab40f043ef9b8e33 / 14b01a37bb56541d3c41da361dd569f8f4f4ab84 / 0e383d20d488a18567a8c49051f370eb0c474b4a / 31a3b95bc862b2d525d9d063e6f25ca818123cfd / a70cb1c6c6e03ca9b9f14d8c134c8fdec62f04c8 / 7349894cfe459ccc3363733bcc4a40445fcc1824 / 85929f30b4e635aee5bb4184bf58b3aa6a4b5ec4 / c24a82cb9ad3466241f32da560a2ad992e5ffe6c / ab2184982592db6a3b935929f969cabc010621e7 / 267e82a138213478f5c253985899268fa14b688b / 7889f636237c51bbc0273766f59e4656affdb699。
+- 公開 blob から取得した 16 新モジュールと、専用監査 13 本の入力を元の成功した Lean 4.35.0 の厳格検証入力とバイト単位で一致確認。各 lean --trust=0 -DwarningAsError=true は終了0。54 照会は標準公理のみ。同一の入力で集約した厳格監査も終了0。専用 Lake build --wfail も終了0。 全体 Lake、verify-lean.sh、CI、Rust 実機は未実行。
+- 既存 5147 依存ソースは開始 tree df70c079b7d3fa7d5e51f7a57a70eec5d72a5873 とその exact 33 path 差分から再利用。直接の既存 import 11 件を確認。過去2周と G08/G10 の凍結対象 54 blobs は不変。
+
+### 中間公開
+
+- assign-each-union-valuation-a-real-occurrence: 12be9db519bf0f7789f786186f67deec2dfb6bea
+- one-real-assignment-separates-a-finite-row-query-roster: 1a9a662178eef6f3162c168ac9cebb06eaac725c
+- read-original-nested-union-inclusions: da108796f2d7f78d9fad09a3cf2a4c4cdf74452a
+- compile-complete-row-expression-pairs-without-erasing-values: 62a2819975b4cd517343321f76a0ee723712f017
+- actual-named-union-classes-and-a-two-occurrence-obstruction: c79779495d2468fdcef115462887c6e248c5fc8e
+- one-union-model-realizes-all-named-equivalence-classes: 4728ccfabfdb8f540e9ca530de3ef4622348bd52
+- color-contract-for-original-model-graph-semantics: 3b18724c58b6ced7336382530f631b152a4a3ef5
+- exact-full-original-fit-model-and-counterfit-restoration: 28827029cbc16f11427c8735e0989c9db37dba7c
+- exact-both-regular-graph-signs-under-original-union-models: 92b9365f6da49bddb20bca3ed787f179aee870e5
+- constructive-original-graph-counterfit-and-recursive-fork: 2a02d483d9145afa80056750903f1a05933c909c
+- actual-mixed-join-correlation-forces-one-direction-only: 88179d7f57a88b9565c4e4ab50e51d678d2b7a43
+- one-uniform-original-return-exactly-when-each-fit-can-return: 498bb976ec2e3f6f4df6fb2c0f75ec1012bcd549
+- proved-required-aliases-preserve-genuine-union-view-constraints: b90364c54f1f421d4357482c8c198f9f6fc4cf4a
+
+### 追加した正本
+
+- lean/Yulang/GeneralDeclarativeI65I74G21UnionSimultaneousWitness542.lean
+- lean/Audit/Cycle542G21UnionSimultaneousWitness.lean
+- notes/design/dots-cycle-542-original-union-frame.md
+- lean/Yulang/GeneralDeclarativeI65I74G21FiniteUnionSeparationRoster542.lean
+- lean/Audit/Cycle542G21FiniteUnionSeparator.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21OriginalUnionAtomReader542.lean
+- lean/Audit/Cycle542G21OriginalUnionAtomReader.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21LiteralUnionArgReader542.lean
+- lean/Audit/Cycle542G21LiteralUnionArgReader.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21UnionNamedClasses542.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21UnionForkTwoOccurrences542.lean
+- lean/Audit/Cycle542G21NamedUnionClassesAndFork.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21UnionClassesRealized542.lean
+- lean/Audit/Cycle542G21UnionClassesRealized.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21FullUnionColorContract542.lean
+- lean/Audit/Cycle542G21OriginalFitColorContract.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21ActualOriginalUnionFrame542.lean
+- lean/Audit/Cycle542G21ActualOriginalUnionFrame.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21SelectedFullFitUnionClasses542.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21FullUnionOriginalReplay542.lean
+- lean/Audit/Cycle542G21FullUnionOriginalReplay.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21FullUnionConcreteGraphCounterfit542.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21ActualUnionForkSource542.lean
+- lean/Audit/Cycle542G21ActualSourceCounterfits.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21MixedVisibleUnionSource542.lean
+- lean/Audit/Cycle542G21MixedVisibleUnionSource.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21FullUnionUniformReturn542.lean
+- lean/Audit/Cycle542G21FullUnionUniformReturn.lean
+- lean/Yulang/GeneralDeclarativeI65I74G21UnionRequiredViewFence542.lean
+- lean/Audit/Cycle542G21UnionRequiredViewFence.lean
+
+### 監査対象宣言
+
+- Cycle542G21UnionSimultaneousWitness.lean
+  Yulang.G21OriginalKind535.coordinate_flag_fits_combine_into_one_actual_union_model542
+  Yulang.G21OriginalKind535.any_violating_member_flag_refutes_the_same_inclusion_in_the_combined_model542
+  Yulang.G21OriginalKind535.every_computed_false_union_test_is_a_model_with_a_failing_occurrence542
+  Yulang.G21OriginalKind535.zero_flags_always_satisfy_all_pure_union_premises542
+- Cycle542G21FiniteUnionSeparator.lean
+  Yulang.G21OriginalKind535.every_written_name_of_a_listed_query_is_in_the_common_roster542
+  Yulang.G21OriginalKind535.every_index_of_the_common_union_flag_table_satisfies_the_original_constraints542
+  Yulang.G21OriginalKind535.the_one_common_union_separator_satisfies_all_actual_written_premises542
+  Yulang.G21OriginalKind535.one_concrete_union_model_simultaneously_refutes_every_listed_false_query542
+- Cycle542G21OriginalUnionAtomReader.lean
+  Yulang.G21OriginalKind535.reading_original_row_atoms_is_exactly_writing_them_back542
+- Cycle542G21LiteralUnionArgReader.lean
+  Yulang.G21OriginalKind535.full_union_arguments_match_under_every_literal_evaluator542
+- Cycle542G21NamedUnionClassesAndFork.lean
+  Yulang.G21OriginalKind535.checking_mutual_union_inclusion_is_exactly_actual_row_equality542
+  Yulang.G21OriginalKind535.a_chosen_union_class_representative_has_the_actual_row_of_its_source542
+  Yulang.G21OriginalKind535.equal_original_effects_search_with_identical_union_class_predicates542
+  Yulang.G21OriginalKind535.finite_union_named_colors_identify_exactly_equal_effects_on_the_roster542
+  Yulang.G21OriginalKind535.one_fit_of_the_written_union_fork_refutes_both_arms542
+  Yulang.G21OriginalKind535.one_occurrence_cannot_simultaneously_refute_both_union_fork_arms542
+- Cycle542G21UnionClassesRealized.lean
+  Yulang.G21OriginalKind535.the_one_real_union_model_realizes_all_listed_bidirectional_equalities542
+  Yulang.G21OriginalKind535.all_named_union_queries_include_every_pair_of_original_names542
+  Yulang.G21OriginalKind535.computed_union_classes_match_actual_row_values_in_the_single_named_separator542
+- Cycle542G21OriginalFitColorContract.lean
+  Yulang.G21OriginalKind535.any_exact_realized_coloring_characterizes_all_original_fits542
+- Cycle542G21ActualOriginalUnionFrame.lean
+  Yulang.G21OriginalKind535.full_union_arguments_match_exact_evaluated_stored_arguments542
+  Yulang.G21OriginalKind535.full_union_read_checks_actual_same_slot_agreement542
+  Yulang.G21OriginalKind535.collect_full_union_pairs_is_exact542
+  Yulang.G21OriginalKind535.full_union_visible_compiler_preserves_actual_same_place_agreement542
+  Yulang.G21OriginalKind535.evaluating_written_unions_uses_only_the_row_components542
+  Yulang.G21OriginalKind535.every_original_fit_projects_to_the_exact_read_union_constraints542
+  Yulang.G21OriginalKind535.exact_union_pairs_hold_iff_both_directed_inclusions_hold542
+  Yulang.G21OriginalKind535.actual_union_slice_fits_appended_constraints_iff_each_side_holds542
+  Yulang.G21OriginalKind535.actual_model_projection_satisfies_every_compiled_row_union542
+  Yulang.G21OriginalKind535.restored_full_union_frame_keeps_seed_values_native_syntax_and_requested_rows542
+  Yulang.G21OriginalKind535.any_fitting_union_assignment_lifts_to_original_full_fit_with_an_old_seed542
+  Yulang.G21OriginalKind535.compiled_original_row_union_entailment_is_exact_in_all_old_fits542
+  Yulang.G21OriginalKind535.a_false_compiled_source_row_query_reconstructs_a_genuine_original_counterfit542
+  Yulang.G21OriginalKind535.an_unsupported_original_union_frame_has_no_entailment_answer542
+  Yulang.G21OriginalKind535.a_compiled_original_union_query_is_false_exactly_when_a_full_old_model_refutes_it542
+- Cycle542G21FullUnionOriginalReplay.lean
+  Yulang.G21OriginalKind535.the_finite_union_separator_rebuilds_one_actual_fitting_source_model542
+  Yulang.G21OriginalKind535.selected_original_fit_realizes_every_named_class_from_the_pure_union_table542
+  Yulang.G21OriginalKind535.computed_union_colors_characterize_named_row_equality_in_every_original_fit542
+  Yulang.G21OriginalKind535.actual_original_source_rows_realize_the_union_colors_of_every_listed_vertex542
+  Yulang.G21OriginalKind535.exact_original_union_colors_are_sound_in_every_original_fitting_model542
+  Yulang.G21OriginalKind535.original_full_union_graph_return_is_the_same_actual_return_for_all_fits542
+  Yulang.G21OriginalKind535.original_read_only_union_replay_has_both_exact_signs_with_a_real_source_fit542
+  Yulang.G21OriginalKind535.no_sign_is_emitted_for_an_unsupported_original_union_frame542
+- Cycle542G21ActualSourceCounterfits.lean
+  Yulang.G21OriginalKind535.a_negative_original_union_graph_certificate_constructs_one_actual_no_return_fit542
+  Yulang.G21OriginalKind535.any_original_no_return_fit_yields_a_finite_negative_union_certificate542
+  Yulang.G21OriginalKind535.Actual.Cyclic537.original_union_fork_has_an_actual_seed_preserving_recursive_native_syntax542
+  Yulang.G21OriginalKind535.Actual.Cyclic537.original_recursive_source_reads_the_unchanged_union_atom542
+  Yulang.G21OriginalKind535.Actual.Cyclic537.one_old_full_fit_of_the_actual_recursive_source_has_both_union_counterexamples542
+- Cycle542G21MixedVisibleUnionSource.lean
+  Yulang.G21OriginalKind535.Actual.Cyclic537.actual_mixed_join_views_have_a_real_recursive_seed542
+  Yulang.G21OriginalKind535.Actual.Cyclic537.arbitrary_join_visible_correlation_is_read_as_one_direction_only542
+  Yulang.G21OriginalKind535.Actual.Cyclic537.mixed_visible_join_reverse_failure_is_a_genuine_old_counterfit542
+- Cycle542G21FullUnionUniformReturn.lean
+  Yulang.G21OriginalKind535.with_original_union_constraints_per_model_returns_and_one_uniform_return_are_equivalent542
+- Cycle542G21UnionRequiredViewFence.lean
+  Yulang.G21OriginalKind535.arbitrary_row_view_compilation_after_required_desugaring_checks_the_original_literal_values542
+  Yulang.G21OriginalKind535.two_distinct_union_operands_can_be_kept_through_verified_required_expansion542

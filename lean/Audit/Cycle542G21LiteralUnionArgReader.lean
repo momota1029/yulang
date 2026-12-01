@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21LiteralUnionArgReader542
+#print axioms Yulang.G21OriginalKind535.full_union_arguments_match_under_every_literal_evaluator542

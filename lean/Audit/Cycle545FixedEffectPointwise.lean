@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G21FixedEffectRows545
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.term_point_semantics
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.same_on_names_same_bits
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.claim_iff
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.local_passes_iff
+#print axioms Yulang.G21OriginalKind535.FixedEffect545.checked_copy

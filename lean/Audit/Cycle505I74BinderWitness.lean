@@ -1,0 +1,23 @@
+import Yulang.GeneralDeclarativeI65I74BinderEndpointWitness505
+import Yulang.GeneralDeclarativeI65I74OrdinaryGuardFixtures504
+
+namespace Yulang.GeneralDeclarativeI65.I72.SourceSupport502.BinderProofFixture505
+open GeneralDeclarationPatterns (normalize)
+open NativeCenter503 (realProblem503 head503 nativeOrigin503)
+
+theorem one_original_replay_produces_a_real_c503_native_certificate505 :
+    (replayOneBinderEndpointNative505 realProblem503.old.state.core false (normalize head503)
+      nativeOrigin503.endpoint nativeOrigin503.endpoint).isSome = true := by
+  rw [replay_one_binder_endpoint_has_exact_original_decision505,
+    binder_endpoint_native_result_equals_exhaustive_c504_replay505]
+  decide +kernel
+
+#print axioms picked_binder_ends_supply_its_real_source_leaves505
+#print axioms read_one_binder_exists_exactly_when_both_end_filters_pass505
+#print axioms a_picked_native_table_uses_each_named_binders_own_selection505
+#print axioms a_picked_native_assignment_supplies_all_original_binding_leaves505
+#print axioms read_native_binder_assignment_has_exact_decision505
+#print axioms replay_one_binder_endpoint_has_exact_original_decision505
+#print axioms one_original_replay_produces_a_real_c503_native_certificate505
+
+end Yulang.GeneralDeclarativeI65.I72.SourceSupport502.BinderProofFixture505

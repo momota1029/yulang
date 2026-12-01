@@ -1,0 +1,30 @@
+import Yulang.GeneralDeclarativeI65I74BinderEndpointNativeWindow505
+import Yulang.GeneralDeclarativeI65I74OrdinaryGuardFixtures504
+
+namespace Yulang.GeneralDeclarativeI65.I72.SourceSupport502.BinderWindowFixture505
+open NativeCenter503 (realProblem503 point503 head503 clashKey503)
+open G06Scope498
+
+theorem the_new_filter_still_finds_the_genuine_c503_native_window505 :
+    anyBinderEndpointNativeWindow505 realProblem503.old.state.core point503 head503 = true := by
+  rw [the_compiled_binder_scan_preserves_all_original_windows_exactly505]
+  decide +kernel
+
+theorem the_new_filter_does_not_admit_the_old_mixed_conflict505 :
+    checkNoActualNativeByBinderEnds505 realProblem503 clashKey503 = false := by
+  have lookup : readOrdinaryRoot504 realProblem503 clashKey503 =
+      some (head503,point503,.nominal 9 []) := rfl
+  simp [checkNoActualNativeByBinderEnds505,lookup,
+    the_new_filter_still_finds_the_genuine_c503_native_window505]
+
+#print axioms check_native_by_binders_has_exact_original_meaning505
+#print axioms binder_local_native_result_equals_exhaustive_c504_replay505
+#print axioms binder_endpoint_native_result_equals_exhaustive_c504_replay505
+#print axioms binder_endpoint_native_pair_keeps_exact_original_comparison505
+#print axioms the_compiled_binder_scan_preserves_all_original_windows_exactly505
+#print axioms optimized_native_exclusion_preserves_the_original_selected_cell505
+#print axioms the_binder_scan_retains_both_original_model_interfaces505
+#print axioms the_new_filter_still_finds_the_genuine_c503_native_window505
+#print axioms the_new_filter_does_not_admit_the_old_mixed_conflict505
+
+end Yulang.GeneralDeclarativeI65.I72.SourceSupport502.BinderWindowFixture505

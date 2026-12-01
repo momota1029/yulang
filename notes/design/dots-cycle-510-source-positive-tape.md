@@ -1,0 +1,5 @@
+# C510: turn authentic roster assessments into the original indexed tape
+
+Inputs: exact original request at one state, declarations visible at that request, executable old positive ordered constructor search (C506), and an independent partial reader of typed rigid-miss or waiting reasons for other cells. Preserve both registry and role-filtered indices and all slots. Check existing declaration mode coverage and retain the old declaration signature. Never infer a miss from the absence of positive evidence; an unsupported required cell stops the frame route.
+
+Independent relation: physical enumeration of the exact visible list, with one independently checked assessment at every original ordered position. The positive ordered branch means exactly existing source DeepHead plus existing declaration prerequisites. The guarded negative reader has the original typed reason, not a guessed boolean or the negation of the positive search. Exact execution theorem relates the indexed tape to that positional reader at every slot; an absent cell forces no result. No claim that every negative or joined status has a producer; no decision on the G07 epoch.

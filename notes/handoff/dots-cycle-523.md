@@ -1,0 +1,200 @@
+# Cycle 523 · 固定 G09 を証明し、元の兄弟の B6 再読取りから曖昧報告へ
+
+道具: モデル名不明、Lean 4.35.0・GitHub アプリ; 委譲: なし（Yulang 枠）。使用量の枠: 不明。
+
+## 固定目標と前提
+
+I-106 の G08 は C522 の元の `SourceSupply521` の下で証明済み。C523 では元の
+`G09Goal` に `fixed_G09_goal_holds_for_the_original_supplied_stable_scope523 : G09Goal`
+を与えた。凍結した **`G09Goal`・`SourceSupply521`・`SourceSupply522` は変更しない**。
+C522 の実 `checkStableG09Ambiguity522` を使い、与えられた元の型付き全候補 tape に
+対し、元の安定相、raw root K2、signed all-safe の正確な元 ordinal、保留なし、
+異なる元 ID 二つ以上、順序、正確な verdict と無書込みの独立定義との iff を組み立てた。
+これは固定命題の健全性・完全性。一般の source supply や主型性を証明していない。
+
+## 局所の兄弟相を生成し、組み立てる
+
+- **元資料と同じ scope（健全性・完全性）**: 独立に与えた元 selected frame から、
+  実際の clause 列の対象位置を照合する。出現パス、role、全 lower/center/upper と出力列が
+  一致しなければ別需要である。対象を一つだけ抜き、残る全実子を元順に読み、各元 B6 の
+  実出力行を確認する。欠けた子・出力・slot を空の成功にしない。
+- **typed 行とモデル（健全性・補助）**: 新規物理行を既存の正確な write code で区別し、
+  既に同じ行がある時だけ再追加を省く。そのフィルターは、余分な既存行も追加した場合と
+  各適合モデルの意味を同じにする。元の typed 行だけを加えると、元需要・元 raw を
+  変えず、同じ実森林の再読取りは no-op。これは保持台帳内の新規行の検査であって、
+  他相が停止したという主張ではない。
+- **元 wire の生成（健全性・完全性）**: 全 request に対する独立の有限 table の event を
+  もとに元の wire を自動で作る。子は元 occurrence を一階層伸ばすので、table の最大
+  パス長から計算した上界が、この table で実際に読むことのできる各森林の高さを抑える。
+  wire を報告入力から受け取らない。同じ元 table を残存行だけ追加した相へ運ぶ限り、
+  再計算の wire と元物理書込みは同一のまま。
+- **証明項の違い（補助、exact 検査）**: 同じ元 request の複数 event が、選択済み宣言 ID、
+  文法上の子 request の順序、完全な typed 物理 write 列で一致すれば、内部の未使用
+  placement が違っても取り扱える。全 proof 項が有限に列挙できるとは仮定しない。
+  違う元子の出力位置を「同じ観測」として扱わない。単純な distinct table 版は十分条件にすぎない。
+- **signed 判定と出力（健全性・完全性）**: raw root や independently authorized な
+  実候補訪問 K2 を迂回しない。入力が全部読め、保留なし、正確な元 signed tape が安全で、
+  ファイル末尾・新規行なしの場合にだけ、既存の曖昧報告を返せる。受理された全 ID の
+  入力意味は、既存の全適合モデルそれぞれの中で同時に成立する。曖昧報告のための
+  B6 は求めず、報告自体は出力も書き込みも生成しない。
+
+## 再読取りで保存するもの
+
+「同じ元 frame が読める」場合に限り、保持行を加えても元 request、元 slot、
+B6 の結果、event 観測、再計算される wire が保存される。一般の新しい source
+snapshot を古いものとして扱わない。実 fixture は typed B6 の新規行が
+初回 1 本、同じ frame の再読取りでは 0 本で、物理コード全体が等しい。
+
+## 元 slot を保つ部分的な B6 読み
+
+元 request が重複しない表では、B6 を全表に要求せず、対象の owner と元の兄弟
+森林に実際に必要な frame だけを読む別入口を作った。各成功は元 slot に戻れ、
+未読の穴を詰めない。必要な B6 / 芯の frame が無ければそのまま未達。
+逆に各到達 frame が独立に読める場合は、同じ元の高さ上界で wire が存在する。
+owner の出現木の外の frame を前に加えても、元表の一意性を保つなら、
+offset を付けた実 slot で曖昧検査の結果が両方向に一致する。
+構成例は先頭に未読 B6 があるのに、owner 1・書き手 2 の元 slot をそのまま取り、
+反映済み末尾にだけ実曖昧を受理した。誤って owner 0 を指定、又は書き手を削除すると
+進まない。重複 proof の観測版とは一つの任意 sparse table に統合していない。
+
+## 独立検証した実例と適合範囲
+
+実例は二つの where 子がある元の owner。対象側は同一の Int payload を実際に読む三つ
+（grouped、ground、単一捕捉）で元 raw ordinal 2,3,4、元 ID 57,58,59。もう一つの
+実 sibling は元 occurrence [810,1] で自身の位置 89 に Int を書く。対象側の期待出力
+（位置 80 の str）とは別であり、元の候補の比較に利用しない。書込みのない初期相では
+89 が str の適合モデルもある。それは実書込み適用後には適合せず、89 が Int のモデルは
+残る。三候補すべての signed bits が安全でも、反映前・途中では最終曖昧を出さず、真の
+元行を適用して読み直した末尾だけ、同じ三候補の曖昧診断を作る。これを元の frame と
+既存 B6 atlas だけからも実行し、出力済み event、wire、ID 一覧を報告側の入力にしなかった。
+
+欠けた兄弟、誤 owner/where 位置、元候補欠落、重複 ID、曖昧側への関係ない元 write
+挿入を拒む。これは失敗時に新しい言語の拒否を発行するという意味ではない。使われない
+placement 違いの二証明は観測 audit で通り、実子出力の差し替えは通らない。C509 の
+既存実 parent/child と元 int write/元 str 反例も回帰に使った。
+
+spec §6.2（元地点の可視性、異なる元実装の曖昧）、§6.3（兄弟が安定するまで遅延、入力と
+出力の分離）、C443 G09・G05 の表を確認した。旧 Yulang2 の監査
+`work/dots-audit` pin 55574b6052ef1534fd0fc36d6d3617ebede59a0e の X5/X6 は、構造
+variant head が parser/lowering で止まる。旧実機で新しい G09 実例が通ったとは主張しない。
+モデルに必要な証明は Lean kernel で確認した。Rust、CI、spec、性能測定、削除、質問ノート変更なし。
+
+残り: (1) 未選択・未解決を含む全兄弟の既存 phase producer と再収集、(2) 非 retained
+遷移を含む compiler 全体での真の安定相・末尾の供給、(3) 任意の候補についての元
+match/mismatch/defer の生成（G10 境界）。今回の有限再読取りの成功をこれらに置き換えない。
+
+### 追加の非公開回帰
+
+C417 の元 Audit blob `2165a03ba9a160f42fa8e106a8d79a654eba2a4d` と、その三つの
+追加依存元ファイルを現 integration pin に照合し、前周の同一 source の成果物を再利用して
+厳格検査を再実行（終了 0、12 件は標準公理のみ）。最初の局所 layer はこの旧依存を
+持たず、全体ビルドへ広げずに修正した。既存 X6 の Lean 回帰であり、旧実機で
+新しい例が通るという意味ではない。
+
+補助的な独立 kernel 検査では、同じ p の物理 write code 列が単なる順列なら、
+保持行だけに関する no-op の判定が同じことを確認した（標準公理のみ、公開範囲外）。
+元位置や候補の再収集まで含む一般の兄弟順序独立性には拡張していない。
+
+## 監査した主な宣言（グループ別）
+
+各群の型は対応する公開 Lean 宣言を参照。主定理の前提と達成範囲は上記の通り。
+
+- goal (1): `fixed_G09_goal_holds_for_the_original_supplied_stable_scope523`
+
+- epoch (12): `an_actual_pass_has_no_novel_rows_iff_each_its_physical_writes_is_already_retained523`、`applying_a_pass_keeps_the_original_demand_and_old_problem523`、`the_same_source_rows_are_all_represented_after_one_actual_append523`、`a_second_pass_of_the_same_exact_write_batch_does_not_extend_the_ledger523`、`filtering_only_previously_retained_physical_writes_preserves_each_postfit523`、`original_where_demand_compare_iff_same_occurrence_and_all_fields523`、`a_read_g09_sibling_pass_has_all_other_literal_children_and_exact_original_rows523`、`every_independently_addressed_g09_sibling_pass_has_a_finite_original_reader_wire523`、`g09_retained_epoch_is_final_iff_at_file_end_with_no_novel_literal_sibling_write523`、`repeating_the_same_verified_retained_batch_can_enter_only_the_file_end_epoch523`、`successful_g09_with_a_replayed_sibling_pass_requires_its_independent_exact_source_and_no_change523`、`each_independent_replayed_sibling_slice_and_exact_candidate_report_has_a_valid_finite_wire523`
+
+- actual (7): `the_old_literal_parent_replays_only_for_its_actual_where_child523`、`a_real_c509_write_keeps_a_file_end_pass_provisional_until_materialized523`、`the_genuine_g09_pass_removes_the_old_str_counterfit_by_the_actual_c509_write523`、`the_actual_g09_owner_expands_to_the_literal_focal_and_writing_siblings523`、`the_actual_sibling_read_has_one_literal_int_write_at_its_own_occurrence523`、`genuine_sibling_write_blocks_and_reread_at_file_end_allows_three_way_ambiguity523`、`actual_g09_stable_sibling_read_rejects_missing_positional_or_written_substitutions523`
+
+- meaning (10): `independently_addressed_sibling_trees_have_the_same_physical_rows523`、`independently_addressed_sibling_forests_have_the_same_physical_rows523`、`all_original_sibling_wires_read_the_same_batch_under_independent_event_agreement523`、`no_other_valid_wire_can_hide_a_novel_sibling_write_under_event_agreement523`、`a_distinct_actual_sibling_request_table_agrees_on_its_events523`、`a_checked_physical_catalogue_does_not_let_wire_choice_change_finalization523`、`an_actual_authorized_g05_return_cannot_be_hidden_by_a_sibling_finalization523`、`every_id_of_the_sibling_finalized_g09_report_has_actual_input_meaning_in_one_fit523`、`no_change_sibling_evidence_and_original_candidate_reads_suffice_without_output_writes523`、`the_actual_g09_sibling_write_is_nonvacuous_and_cannot_set_the_focal_expected_output523`
+
+- auto (17): `a_computed_original_event_index_reads_the_exact_whole_request523`、`an_addressed_original_event_is_found_by_the_independent_literal_lookup523`、`every_generated_g09_sibling_tree_wire_replays_at_the_same_source523`、`every_generated_g09_sibling_pass_reads_all_other_original_children523`、`a_distinct_source_table_recovers_the_original_index_not_a_new_election523`、`production_reconstructs_every_addressed_tree_with_enough_original_height523`、`production_reconstructs_every_addressed_forest_with_enough_original_height523`、`every_actually_read_event_has_at_most_the_original_table_depth523`、`any_literal_where_child_has_exactly_one_more_occurrence_component523`、`actual_addressed_tree_height_is_bounded_by_the_original_catalogue_depth523`、`actual_addressed_forest_height_is_bounded_at_its_literal_level523`、`the_computed_physical_depth_suffices_for_every_addressed_original_sibling_slice523`、`every_automatically_produced_g09_wire_replays_the_original_full_sibling_slice523`、`the_automatic_g09_sibling_entry_is_exact_for_its_independent_finite_physical_scope523`、`actual_sibling_wire_is_discovered_at_the_source_depth_and_not_supplied_by_the_report523`、`an_unavailable_actual_sibling_or_an_audit_duplicate_produces_no_automatic_wire523`、`target_finalization_with_no_supplied_sibling_wire_works_in_both_physical_table_orders523`
+
+- transport (9): `source_table_lookup_commutes_with_an_exact_retained_only_append523`、`moving_only_retained_rows_keeps_every_addressed_source_tree523`、`moving_only_retained_rows_keeps_every_addressed_source_forest523`、`a_retained_only_append_cannot_relocate_the_original_where_slice_or_its_written_rows523`、`the_original_sibling_table_can_reproduce_the_same_batch_after_installing_only_its_fresh_rows523`、`the_table_audit_and_maximum_source_depth_survive_retained_only_updates523`、`the_generated_source_tree_wire_does_not_change_when_only_retained_rows_are_installed523`、`the_same_original_sibling_wire_is_recomputed_after_retained_only_updates523`、`exact_replay_after_installation_verifies_that_the_same_original_sibling_batch_is_now_quiet523`
+
+- emit (4): `the_ordinary_output_free_g09_producer_emits_exactly_the_report_the_source_checker_accepts523`、`emitted_g09_ambiguity_cannot_set_any_focal_or_sibling_output523`、`the_writing_sibling_fixture_emits_the_original_ids_and_no_writes_automatically523`、`no_automatic_g09_output_is_created_while_the_scope_is_changing_or_a_real_cell_is_missing523`
+
+- observed (15): `exact_sibling_write_sequence_keeps_every_literal_row_and_its_order523`、`finite_sibling_event_comparison_is_exact_for_the_original_observables523`、`the_observational_g09_table_audit_is_exact_for_all_same_request_pairs523`、`a_checked_g09_observation_table_agrees_across_independently_read_proofs523`、`observable_sibling_events_determine_the_original_tree_write_sequence523`、`observable_sibling_events_determine_the_original_forest_write_sequence523`、`the_old_named_sibling_observations_fix_the_exact_physical_write_batch_without_proof_equality523`、`same_exact_physical_write_observations_give_the_same_final_retained_phase523`、`an_observationally_coherent_source_table_never_changes_g09_phase_by_switching_proof_wires523`、`enough_original_height_can_build_from_an_observationally_equal_event_table523`、`any_independently_addressed_sibling_slice_replays_its_exact_physical_observation_after_automatic_generation523`、`the_observed_sibling_g09_entry_is_exact_without_asking_for_all_event_proofs523`、`two_actual_g09_writer_events_can_differ_as_proof_data_but_have_the_same_observables523`、`the_finite_observation_audit_accepts_irrelevant_placement_but_rejects_a_real_child_target_change523`、`distinct_proof_events_with_one_observation_preserve_real_g09_before_and_after_the_sibling_write523`
+
+- frames (8): `a_frame_table_is_realized_iff_all_its_actual_checked_frames_can_read_their_outputs523`、`actual_frame_realization_keeps_each_whole_request_at_its_literal_index523`、`g09_from_authored_sibling_frames_is_exact_for_actual_b6_replay_and_the_source_verdict523`、`b6_from_original_frames_reconstructs_the_real_sibling_write_without_a_preloaded_event523`、`original_frames_and_the_live_atlas_suffice_for_the_real_scoped_ambiguity_without_sibling_outputs_as_inputs523`、`a_missing_original_b6_stops_realization_instead_of_becoming_a_quiet_empty_sibling_pass523`、`every_accepted_original_frame_g09_diagnostic_is_the_one_computed_from_actual_original_ids523`、`the_actual_scoped_g09_emitter_after_b6_frame_replay_takes_neither_outputs_nor_claimed_ids523`
+
+- round (7): `b6_reconstruction_of_one_original_frame_commutes_with_retained_only_updates523`、`the_entire_ordered_original_frame_table_can_be_reread_after_retained_only_additions523`、`the_exact_g09_event_observations_are_unchanged_in_a_retained_only_move523`、`synthesizing_the_observable_g09_sibling_wire_survives_retained_only_installation523`、`collected_g09_frame_rows_are_the_independently_read_original_wheres523`、`applying_the_actual_new_b6_rows_and_rereading_identical_source_frames_verifies_a_quiet_round523`、`the_real_authored_frame_batch_is_recomputed_with_exactly_one_then_zero_new_writes523`
+
+- sparse (20): `the_sparse_realization_reads_exactly_the_original_frame_slot_without_relocation523`、`a_missing_b6_before_a_reachable_frame_does_not_change_that_frames_original_index523`、`a_distinct_original_frame_index_lookup_recovers_a_successful_slot_without_skipping_holes523`、`sparse_frame_generated_tree_replays_the_uncollapsed_original_indices523`、`every_independently_addressed_sparse_tree_is_produced_at_its_actual_frame_indices523`、`every_independently_addressed_sparse_forest_is_produced_at_its_actual_frame_indices523`、`every_generated_sparse_frame_forest_replays_its_actual_original_children523`、`a_sparse_original_tree_bound_uses_original_path_depth_even_with_unavailable_frames523`、`a_sparse_original_forest_bound_uses_original_path_depth523`、`the_sparse_frame_pass_finds_every_independently_addressed_slice_without_realizing_unrelated_b6_523`、`g09_sparse_b6_is_exact_for_its_actual_reachable_frame_slice523`、`the_unrelated_unread_frame_does_not_move_the_actual_owners_or_siblings_frame_index523`、`a_real_missing_unrelated_b6_does_not_prevent_the_final_exact_g09_result523`、`adding_an_unrelated_original_frame_prefix_keeps_successful_source_reads_at_their_new_literal_indices523`、`a_prefix_preserves_every_old_independently_addressed_sibling_tree523`、`a_prefix_preserves_every_old_independently_addressed_sibling_forest523`、`unrelated_prefix_frames_do_not_change_the_exact_authored_sibling_write_batch523`、`unrelated_unread_frames_need_not_block_an_existing_exact_g09_diagnostic523`、`adding_a_source_prefix_outside_the_owner_subtree_leaves_exact_sibling_rows_in_both_directions523`、`sparse_g09_is_invariant_under_original_frame_prefixes_outside_its_owner_subtree523`
+
+
+## 公開と機械検証
+
+- 実開始 22:30:00 UTC、報告封印 2026-11-29T23:20:20.606Z。固定 integration/m1-final "ae2aa3d64d3acc662ac07ba802a46395e0327e5c"、開始作業枝 "85dd678ff5442e9263190919736eb74cb7c60b1a"。常設指示 7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4、封印時 I-106 inbox 2a9987042f07809d3b73e4388cfa4b2bd36c24b4。
+- 旧 G07、G08 目標とその証明、新旧供給前提、固定 G09 と従来検査の実 blob を読み戻し、順に b9c029c94b1adfef4f858f8f1354e9c0aae0a6de / 007d66eeb5be1cacd81c8c3cdbfabe1d53b9d579 / 2772809c7fb6bb678881f171c80e7d8188fcfa6f / 5822c17acf3012b65dd2bc4fbcb64bec0833e586 / eedd6bb54e3995e38f4d3fdedc344741083fbf95 / a2264a66994637572e2fc202bf7e10b6664c808c / 09a2a77ca5222d9047827e37fc359080b7359d05 / 7290f710f2416ae508f0dd10cb15f3147ffb13a8 / bb65031226c7ce828ce6f0661d3f906717d4c229 / 7034ea952def2994e6c97639f32f627636ff5171 / 40ad7672fde7acdb63bd439b01b3bb107559b89e が一致。凍結 Audit と README、および spec は差分なし。
+- 封印前 bf61ce774de4ad7f5788d0ee59c2697466fba92d の正確な差分は 57 パス。新 Lean 本体 39、新監査 11、既存は umbrella の import 追記と heartbeat のみ。小分けを含むすべての新規ファイル、コードと監査の canonical Git blob を読み戻した。
+- Lean 4.35.0。各公開 source と一致する別作業木で lean --trust=0 -DwarningAsError=true を使用、各組・集約は終了 0。専用監査の lake build --wfail 終了 0、12 jobs。公理照会 110 件は標準公理の範囲内。全体の Lake と tools/verify-lean.sh は常設の制限どおり未実行。
+- 公開組（固定 commit / 公理数）:
+  - goal: 55b6357ffdd92350bcf1e538b8b6bb75f3ff8075 / 1
+  - epoch: 5e6765d4008acac3abc5a355934e122d213920d4 / 12
+  - actual: a249c38b39211e10d85f30a748d802b594186b7e / 7
+  - meaning: 47a7397f75e3ed3dd6a3d037b22d658858602f27 / 10
+  - auto: ff9ae03498d3a53c83038ae01a3740eef851f985 / 17
+  - transport: b123b635bde8ba0ca9b6ba87040f6872dd942d6f / 9
+  - emit: 1a80e472bba101aed155a5e8729d86e8acc82e7e / 4
+  - observed: 6dfc2ee70a5d3b0714a1b6969dbac8cb1340fc26 / 15
+  - frames: 66916a07d70c9fbdee609763241ac3f9539f260e / 8
+  - round: 243dfd3cc7400718550f6b4f893d928ab7c8e498 / 7
+  - sparse: 6e60e5072bf76fbaf825d31a4fbca1fd9a021d51 / 20
+
+### 公開した新規ファイル
+
+- lean/Yulang/GeneralDeclarativeI65I74G09FrozenProof523.lean
+- lean/Audit/Cycle523G09FrozenProof.lean
+- notes/design/dots-cycle-523-g09-stable-source.md
+- lean/Yulang/GeneralDeclarativeI65I74G09NovelSiblingWrites523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09ActualSiblingPass523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingEpoch523.lean
+- lean/Audit/Cycle523G09AuthenticSiblingEpoch.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09RetainedSiblingReplayTests523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingSourceFixture523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingCandidateFixture523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingEndToEnd523.lean
+- lean/Audit/Cycle523G09ActualSiblingEndToEnd.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingPassDeterminacy523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingSignedMeaning523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingFixtureModels523.lean
+- lean/Audit/Cycle523G09SiblingCoherenceAndMeaning.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingWireProducer523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingWireCompleteness523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingWireDepth523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingAutomaticEntry523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09AutomaticSiblingFixture523.lean
+- lean/Audit/Cycle523G09AutomaticSiblingWire.lean
+- notes/design/dots-cycle-523-g09-bounded-sibling-wire.md
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingRetainedTransport523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingReplayAfterAppend523.lean
+- lean/Audit/Cycle523G09SiblingReplayAfterAppend.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingAmbiguityProducer523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09EmittedSiblingFixture523.lean
+- lean/Audit/Cycle523G09EmittedSiblingAmbiguity.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingEventObservables523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SiblingObservableReplay523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09ObservedSiblingWire523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09ObservedSiblingEntry523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09ObservedSiblingRealFixture523.lean
+- lean/Audit/Cycle523G09ObservableSiblingProofs.lean
+- notes/design/dots-cycle-523-g09-observable-source-catalogue.md
+- lean/Yulang/GeneralDeclarativeI65I74G09FrameCatalogue523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09OriginalFramesFixture523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09FromFramesEmitter523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09OriginalFramesEmissionFixture523.lean
+- lean/Audit/Cycle523G09OriginalFrameEmission.lean
+- notes/design/dots-cycle-523-g09-from-original-frames.md
+- lean/Yulang/GeneralDeclarativeI65I74G09OriginalFrameTransport523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09FrameBatchRound523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09FrameRoundFixture523.lean
+- lean/Audit/Cycle523G09OriginalFrameRoundTrip.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseFrames523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseFrameWire523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseFrameDepth523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseFrameEntry523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseFrameFixture523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseFrameExtension523.lean
+- lean/Yulang/GeneralDeclarativeI65I74G09SparseUnrelatedScope523.lean
+- lean/Audit/Cycle523G09ExactSparseFrames.lean
+- notes/design/dots-cycle-523-g09-sparse-frame-read.md

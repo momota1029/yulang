@@ -1,0 +1,6 @@
+# C542: arbitrary original row unions without changing native authority
+
+- Data: original ordinary atoms, unchanged typed provenance and native syntax, and the original same-place view list. The restricted ordinary guard reads every row inclusion, including nested unions; an unsupported ordinary atom is not a rejection.
+- Independent meaning: original `Fits`, literal agreement of visible evaluated arguments, and inclusion under every original full model. Keep the original value component and native syntax of a pre-existing fit; build the original authored view table back from exact agreement.
+- Executable path: read the original ordinary atoms exactly; emit both inclusions for paired written row arguments. Only known-equal literal value syntax can be erased from the row calculation. Reuse C541's finite truth table on the resulting constraints, not a new parser or provenance rule.
+- Target: for every supported original state s with an actual fitting seed, every left and right row-term query, `check s a b = some true ↔ ∀ m, Fits s m → rowLe (a.eval m) (b.eval m)`. If false, reconstruct a genuine old `Fits` model; if unsupported, return none. The existing K2, G08, G10, production Rust and judgments about arbitrary value constraints stay unchanged.

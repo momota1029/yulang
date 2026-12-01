@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G20Goal550
+#print axioms Yulang.I107FixedGoals550.G20Goal
+#print axioms Yulang.I107FixedGoals550.ActualNestedWindow20

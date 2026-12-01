@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74SourceSupplySignedReplay502
+
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502
+
+#print axioms the_existing_scoped_G04_replay_fills_the_signed_supply_both_ways502
+#print axioms a_granted_G04_event_replays_without_inventing_a_new_prior_and_keeps_full_fit_meaning502

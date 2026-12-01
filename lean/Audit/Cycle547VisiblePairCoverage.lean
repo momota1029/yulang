@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21VisiblePairCoverage547
+#print axioms Yulang.G21OriginalKind535.SharedPlace546.successful_gathering_contains_only_the_selected_eligible_adjacent_pairs

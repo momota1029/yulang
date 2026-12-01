@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74G09FrozenProof523
+
+open Yulang.GeneralDeclarativeI65.I72.MergedAmbiguity522
+
+#print axioms fixed_G09_goal_holds_for_the_original_supplied_stable_scope523

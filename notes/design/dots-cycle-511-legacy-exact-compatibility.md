@@ -1,0 +1,3 @@
+# C511: exact compatibility with the historical C415 wire
+
+A direct discovery carries all actual source rows and declarations but does not assume C410 rank evidence. For each of its four sites (root, explicit int, residual root, remaining str), check the folded-rank criterion only as a compatibility diagnostic. Reify original row addresses from actual membership and declaration addresses from the actual singleton reader. Prove that an old C415 packet for the same discovery exists iff all four stronger checks pass. This preserves, rather than silently expands, the historical wire's acceptance scope when a caller requires both. The diagnostic is not the raw language priority, and does not install any new default.

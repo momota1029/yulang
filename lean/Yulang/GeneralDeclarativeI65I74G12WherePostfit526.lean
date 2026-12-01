@@ -1,0 +1,50 @@
+import Yulang.GeneralDeclarativeI65I74G12EmitOriginalWhere526
+
+set_option backward.isDefEq.respectTransparency false
+namespace Yulang.GeneralDeclarativeI65.I72.OriginalDefault526
+
+open RetainedFull445 (FullProblem)
+open SourceSupport502 (SourceLedger502)
+open MergedAmbiguity522 (G09OriginalReader522)
+open OriginalElection524
+open OriginalExplicit525
+open CandidateTape485
+open ResidualScope508
+
+theorem only_the_exact_recorded_mixed_body_and_where_outputs_constrain_the_old_model526
+    {p : FullProblem} {s : SourceLedger502 p} {read : G09OriginalReader522 s}
+    {gate : Option PreElection485} {frames : List (PhysicalOriginalFrame509 p)} {r : Checker408.Result}
+    (h : ExactOriginalAuthoredWhere526 read gate frames r) :
+    ∃ (chosen : Seat524) (f : SelectedOutputFrame526 read chosen),
+      let children := originalWhereSource526 frames
+      let enriched := enrichFullProblem525 children (sourceOutputAtlas526 f.frame)
+      ∃ rows : List (RetainedEquation enriched.old.state),
+        ExactG10Winner524 read gate chosen ∧
+        rows.map decodeRowWrite509 = r.writes ∧
+        ∀ m : I72.Model, FitsFull (appendExactRows509 enriched rows).state m ↔
+          FitsFull p.state m ∧ ∀ w ∈ r.writes, PhysicalWriteMeans525 m w := by
+  obtain ⟨_,_,_,chosen,f,writes,kids,elect,source,_,rfl⟩ := h
+  let children := originalWhereSource526 frames
+  let atlas := sourceOutputAtlas526 f.frame
+  let enriched := enrichFullProblem525 children atlas
+  obtain ⟨parent,parentWrites,_⟩ := authored_default_and_explicit_rows_are_exactly_the_constraints_added_after_selection526
+    (p := children) f.frame f.ready.identified writes source
+  let head : List (RetainedEquation enriched.old.state) := parent
+  let tail : List (RetainedEquation enriched.old.state) :=
+    (originalForestRows509 kids.2).map (embedRetainedBeforeEnrichment525 (s := children.old.state) atlas)
+  let full : List (RetainedEquation enriched.old.state) := head ++ tail
+  have tailExact : tail.map decodeRowWrite509 = exactForestWrites508 kids.2 := by
+    change List.map decodeRowWrite509 (List.map (embedRetainedBeforeEnrichment525 (s := children.old.state) atlas) _) = _
+    rw [List.map_map,←physical_forest_rows_reencode_the_exact_preorder_writes509]
+    rfl
+  have report : full.map decodeRowWrite509 = (originalAuthoredResult526 f frames writes kids).writes := by
+    change List.map decodeRowWrite509 (head ++ tail) = writes ++ exactForestWrites508 kids.2
+    rw [List.map_append,tailExact]
+    exact congrArg (· ++ exactForestWrites508 kids.2) parentWrites
+  refine ⟨chosen,f,full,elect,report,?_⟩
+  intro m
+  rw [←report,append_enriched_exact_rows_is_equivalent_to_old_fits_and_their_original_encoded_equalities525,
+    show FitsFull children.state m ↔ FitsFull p.state m from
+      making_typed_output_annotations_available_does_not_change_any_fitting_model525 p (sourceOutputCatalogue526 frames) m]
+
+end Yulang.GeneralDeclarativeI65.I72.OriginalDefault526

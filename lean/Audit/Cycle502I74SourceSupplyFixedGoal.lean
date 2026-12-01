@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74SourceSupplyGoal502
+
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502
+
+#print axioms SourceSupply

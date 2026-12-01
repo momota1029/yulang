@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G07PrecontractBoundaryControls513
+
+open Yulang.GeneralDeclarativeI65.I72.ResidualScope508
+
+#print axioms a_real_three_cycle_without_literal_opposites_does_not_contract513
+#print axioms two_separate_literal_components_retain_reach_between_but_not_back513

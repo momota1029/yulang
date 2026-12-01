@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74SourceSupply521
+import Yulang.GeneralDeclarativeI65I74G08FixedGoal521
+
+open Yulang.GeneralDeclarativeI65.I72.WholeMerge517
+open Yulang.GeneralDeclarativeI65.I72.SourceSupport502
+#print axioms G08Goal
+#print axioms SourceSupply521
+#print axioms the_expanded_supply_retains_the_fixed_I103_supply521
+#print axioms the_expanded_supply_supplies_the_original_split_winner_and_body521
+#print axioms the_frozen_G07_is_closed_conditional_on_the_new_supply521

@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74G20ActualRawThree534
+open Yulang.G20OriginalEnd534.ActualRawThree
+#print axioms lower_raw_path_reads_all_three_original_nominals
+#print axioms upper_raw_path_reads_all_three_original_nominals
+#print axioms current_three_level_sample_has_a_fitting_model_and_no_native_center
+#print axioms raw_and_typed_evidence_use_both_original_three_level_paths

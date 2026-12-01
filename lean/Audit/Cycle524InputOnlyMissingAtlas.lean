@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74G10AbsentAtlas524
+
+open Yulang.GeneralDeclarativeI65.I72.OriginalElection524.Fixture
+
+#print axioms an_actual_unavailable_B6_atlas_cannot_demote_a_verified_preoutput_g10_head_match524

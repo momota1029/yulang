@@ -1,0 +1,5 @@
+# C511: characterize the old C410 witness separately from the raw graph
+
+C415 originally consumes C410 ranks. They identify ranks across original flat aliases, and are monotone along every directed ordinary Bound edge. Mixed paths can therefore force rank equality even when the two names are not aliases in the original raw graph. For diagnosis only, fold each literal flat variable alias into two directed interval pairs, retaining the exact equations. The old C410 Boolean is invariant under that added bookkeeping. The prior finite split-witness theorem then yields existence of an old C410 witness exactly when the folded graph has no alias-cycle at the queried site.
+
+The actual C511 reader uses the original graph, not the folded one. Demonstrating the mismatch does not choose any change of K2 or language acceptance; proof systems have different coverage. Compare an explicit finite raw hybrid cycle contrast, and if it occurs in the literal C415 fixture, state whether model existence has or has not been shown.

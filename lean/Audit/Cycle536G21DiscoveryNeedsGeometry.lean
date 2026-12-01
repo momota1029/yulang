@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74G21DiscoveryNeedsGeometry536
+
+#print axioms Yulang.G21OriginalKind535.Actual.same_emitted_native_candidate_can_have_opposite_raw_footprint_signs536
+#print axioms Yulang.G21OriginalKind535.Actual.no_assertion_from_native_receipts_alone_can_compute_that_raw_pattern_sign536

@@ -1,0 +1,2 @@
+import Yulang.GeneralDeclarativeI65I74G21AuthoredValueBoundary540
+#print axioms Yulang.G21OriginalKind535.the_mutual_value_atoms_hold_but_two_actual_same_slot_views_cannot_coexist540
