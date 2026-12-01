@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74I107ConcreteCentreCarrier554
+
+#print axioms Yulang.I107FixedGoals550.ConcreteCentreCarrier554.actual_full_carrier_has_a_common_type_at_each_supplied_centre_iff_all_linked_windows_cross554
