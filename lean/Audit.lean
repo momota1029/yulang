@@ -10905,3 +10905,4 @@ run_cmd do
 #print axioms Yulang.GeneralDictionaryHeadSharingSemantic220.rejected_iff_prior_or_conflict
 #print axioms Yulang.GeneralDictionaryHeadSharingSemantic220.selected_rejected_iff_conflict
 #print axioms Yulang.GeneralDictionaryHeadSharingRawSupport220.private_sources_raw
+#print axioms Yulang.GeneralDeclarativeI65.I72.GD1FixedGoal557.fixed_GD1_goal_holds558
