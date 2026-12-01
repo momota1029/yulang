@@ -3,9 +3,9 @@
 cycle: 568
 status: running
 started: 2026-12-01T20:31:01.408Z
-updated: 2026-12-01T20:31:27.972Z
-elapsed_min: 1
-activity: I-110 の表面断片の提案のみ。現行 spec、パーサ、I-109 の前提を照合
-workspace: none (GitHub read-only research)
+updated: 2026-12-01T20:36:44.634Z
+elapsed_min: 5
+activity: I-110 の候補2案と推奨を公開、元 report と実 K2 の境界を最終照合
+workspace: /workspace/scratch/1d0b4aaa3394
 last_local_commit: none
-resume_hint: I-110 を再読。提案より先に証明・実装・目標命題の固定を始めない。
+resume_hint: 公開した notes/design/dots-cycle-568-surface-nfr-proposal.md を読む。選択前に証明・実装・Prop 固定を始めない。
