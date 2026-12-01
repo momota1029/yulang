@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74OriginalG03bExecutableFixture566
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.Through.cut
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.tabled_correct
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.planBounds_sound
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.planBounds_complete
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.planLiftedReturns_complete_root
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.foundOriginalPositive_sound566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.findOriginalPositive_exists_iff566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.find_original_after_iff_legacy_cycle566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.Fixture566.optional_search_replays_changed_original_positions566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.Fixture566.one_direction_does_not_emit_optional_wire566
