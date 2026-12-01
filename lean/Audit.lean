@@ -10911,3 +10911,4 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.Producer479.exact_signed_input_passes_the_full_data_prefilter560
 #print axioms Yulang.GeneralDeclarativeI65.I72.Producer479.staged_entry_matches_the_frozen_witness_on_all_inputs560
 #print axioms Yulang.GeneralDeclarativeI65.I72.Producer479.phase_blind_output_cannot_replay_every_actual_release560
+#print axioms Yulang.GeneralDeclarativeI65.I72.SourceSupport502.OriginalSourceLedgerProducerGoal561
