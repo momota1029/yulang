@@ -1,10 +1,13 @@
 //! Total expression and pattern-opener lexical scans shared with sealed Error runs.
+use reborrow_generic::short::Rb;
+
 use crate::{
     cursor::{LexIn, SyntaxIn},
     lexical::{
-        current_item::{AcceptedPayload, CurrentPayload, LineEntry, current_item},
+        current_item::{AcceptedPayload, CurrentPayload, LineEntry, current_item_with_leading},
         item::Item,
         lexer::{scan_expression_payload_with_symbols, scan_operator_shaped_unknown},
+        observation::implicit_delimited_newline,
         operator_scan::OperatorSite,
         stops::Stops,
         trivia::{TriviaObservation, observe_fenced_trivia},
@@ -14,6 +17,7 @@ use crate::{
         quote_run, scan_expression_rule_literal_opener_token, scan_pattern_literal_opener_token,
         scan_string_opener_token,
     },
+    sequence::{SequenceContext, SequenceOwner},
 };
 
 pub(crate) fn expression_item(
@@ -33,7 +37,6 @@ pub(crate) fn expression_item(
         fence,
         baseline,
         stops,
-        false,
         None,
     )
 }
@@ -47,8 +50,7 @@ pub(crate) fn expression_item_with_doc_boundary(
     fence: Option<&FenceBoundary>,
     baseline: usize,
     stops: Stops,
-    doc_boundary: bool,
-    declaration_doc: Option<crate::sequence::DeclarationDocContext>,
+    sequence: SequenceContext,
 ) -> (Item, usize, LineEntry) {
     i.token(|lex| {
         Some(scan_expression_item_lexical_with_doc_boundary(
@@ -59,8 +61,7 @@ pub(crate) fn expression_item_with_doc_boundary(
             fence,
             baseline,
             stops,
-            doc_boundary,
-            declaration_doc,
+            sequence,
         ))
     })
     .expect("expression payload scanning is total")
@@ -84,7 +85,6 @@ pub(crate) fn scan_expression_item_lexical(
         fence,
         baseline,
         stops,
-        false,
         None,
     )
 }
@@ -98,9 +98,19 @@ fn scan_expression_item_lexical_with_doc_boundary(
     fence: Option<&FenceBoundary>,
     baseline: usize,
     stops: Stops,
-    doc_boundary: bool,
-    declaration_doc: Option<crate::sequence::DeclarationDocContext>,
+    sequence: SequenceContext,
 ) -> (Item, usize, LineEntry) {
+    let doc_boundary = crate::sequence::admits_doc_comment(sequence);
+    let declaration_doc = sequence.and_then(SequenceOwner::declaration_doc);
+    let statement_boundary = matches!(
+        sequence.map(SequenceOwner::without_declaration_doc),
+        Some(
+            SequenceOwner::RootStatement
+                | SequenceOwner::VirtualStatement
+                | SequenceOwner::IndentedStatement
+                | SequenceOwner::BracedStatement
+        )
+    );
     let (current, consumed) = i.with_str(|lex| {
         let marker_boundary = matches!(site, OperatorSite::Led)
             && (doc_boundary || declaration_doc.is_some())
@@ -117,7 +127,7 @@ fn scan_expression_item_lexical_with_doc_boundary(
                             crate::yumark::judge::StatementPosition::CanonicalLineStart { base_col: baseline },
                         ).is_some())
             );
-        current_item(
+        current_item_with_leading(
             lex,
             item_origin,
             line_entry,
@@ -131,8 +141,15 @@ fn scan_expression_item_lexical_with_doc_boundary(
                             next_line_entry: LineEntry::InLine,
                         });
                 }
+                if matches!(site, OperatorSite::Led)
+                    && statement_boundary
+                    && implicit_delimited_newline(baseline, leading)
+                    && let Some(payload) = scan_short_rule_literal_payload(lex.rb())
+                {
+                    return Some(payload);
+                }
                 scan_expression_payload_with_literals(
-                    lex, site, leading, origin, fence, baseline, stops,
+                    lex, site, leading.has_ordinary_trivia(), origin, fence, baseline, stops,
                 )
             },
         )
@@ -175,12 +192,17 @@ pub(crate) fn scan_expression_literal_payload(
     site: OperatorSite,
 ) -> Option<AcceptedPayload> {
     if matches!(site, OperatorSite::Nud)
-        && let Some(token) = i.token(scan_expression_rule_literal_opener_token)
+        && let Some(payload) = scan_short_rule_literal_payload(i.rb())
     {
-        return Some(literal_payload(token));
+        return Some(payload);
     }
     i.token(scan_string_opener_token)
         .map(|(token, _)| literal_payload(token))
+}
+
+pub(crate) fn scan_short_rule_literal_payload(mut i: LexIn) -> Option<AcceptedPayload> {
+    i.token(scan_expression_rule_literal_opener_token)
+        .map(literal_payload)
 }
 
 pub(crate) fn scan_pattern_literal_payload(mut i: LexIn) -> Option<AcceptedPayload> {

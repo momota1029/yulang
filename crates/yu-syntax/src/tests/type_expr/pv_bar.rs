@@ -73,6 +73,62 @@ fn polymorphic_variant_bar_form_parses_in_annotation_and_round_trips() {
 }
 
 #[test]
+fn binding_result_bar_variant_leaves_equals_with_the_binding() {
+    for (source, expected) in [
+        ("my f(x): :ready | :some int = x", ":ready | :some int"),
+        ("my f(x): :ready | :some = x", ":ready | :some"),
+        ("my f(x): (:ready | :some int) = x", ":ready | :some int"),
+    ] {
+        let text = Arc::<SourceText>::from(source);
+        let parsed = parse_file(
+            Arc::clone(&text),
+            Arc::new(scan_header(text)),
+            Arc::new(SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{root:#?}");
+        let variant = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::PolymorphicVariantType)
+            .unwrap();
+        assert_eq!(variant.to_string(), expected);
+        let header = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::BindingHeader)
+            .unwrap();
+        assert!(
+            header
+                .children_with_tokens()
+                .any(|child| child.kind() == SyntaxKind::Equals)
+        );
+        assert!(root.descendants().any(|node| {
+            node.kind() == SyntaxKind::BindingBody && node.to_string().trim() == "x"
+        }));
+    }
+}
+
+#[test]
+fn binding_result_bar_variant_recovers_up_to_an_exact_equals() {
+    let root = parse("my f(x): :ready | :some @ = x");
+    let variant = root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::PolymorphicVariantType)
+        .unwrap();
+    assert_eq!(variant.to_string(), ":ready | :some @");
+    assert!(
+        root.descendants()
+            .any(|node| node.kind() == SyntaxKind::BindingBody)
+    );
+
+    let root = parse("my f(x): :ready | :some == x");
+    assert!(root.descendants_with_tokens().any(|element| {
+        element.kind() == SyntaxKind::Error
+            && element.as_token().is_some_and(|token| token.text() == "==")
+    }));
+}
+
+#[test]
 fn polymorphic_variant_bar_rejects_non_tags_and_general_union_stays_rejected() {
     for source in [":ready | int", "int | str"] {
         let full = format!("my f(x: {source}) = 0");

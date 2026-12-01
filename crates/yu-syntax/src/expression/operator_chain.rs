@@ -171,8 +171,7 @@ pub(super) fn append_nud(
             fence,
             baseline,
             stops,
-            crate::sequence::admits_doc_comment(sequence),
-            sequence.and_then(|owner| owner.declaration_doc()),
+            sequence,
         );
         if successor.payload_view().token_kind() == Some(TokenKind::LBrace) {
             let entry = suffix_marker(i.rb());
@@ -563,8 +562,7 @@ pub(crate) fn scan_tail_after_accept_normalized(
         fence,
         baseline,
         stops,
-        crate::sequence::admits_doc_comment(sequence),
-        sequence.and_then(|owner| owner.declaration_doc()),
+        sequence,
     );
     tail_normalized(
         i,

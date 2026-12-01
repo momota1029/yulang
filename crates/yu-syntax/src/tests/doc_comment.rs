@@ -296,6 +296,44 @@ fn nested_block_doc_close_uses_the_opening_statement_column() {
 }
 
 #[test]
+fn leading_docs_before_the_first_struct_field() {
+    for source in [
+        "struct P:\n    -- field\n    x: int",
+        "struct P {\n    -- field\n    x: int\n}",
+        "struct P:\n    ---\n    field\n    ---\n    x: int",
+        "struct P {\n    ---\n    field\n    ---\n    x: int\n}",
+        "struct P {\n    x: int,\n    -- field\n    y: int\n}",
+    ] {
+        let parsed = parse(source);
+        assert_eq!(parsed.green().to_string(), source);
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        let doc = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::DocCommentDeclaration)
+            .unwrap_or_else(|| panic!("{root:#?}"));
+        assert_eq!(doc.next_sibling().unwrap().kind(), SyntaxKind::StructField);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{root:#?}");
+    }
+}
+
+#[test]
+fn dedented_doc_after_struct_stays_at_statement_level() {
+    let source = "struct P:\n    x: int\n-- binding\nmy y = 0";
+    let parsed = parse(source);
+    let root = SyntaxNode::new_root(parsed.green().clone());
+    assert_eq!(root.to_string(), source);
+    assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{root:#?}");
+    let doc = root
+        .children()
+        .find(|node| node.kind() == SyntaxKind::DocCommentDeclaration)
+        .unwrap();
+    assert_eq!(
+        doc.next_sibling().unwrap().kind(),
+        SyntaxKind::BindingStatement
+    );
+}
+
+#[test]
 fn field_and_owner_specific_sequences_do_not_admit_doc_declarations() {
     for (source, expected) in [
         (

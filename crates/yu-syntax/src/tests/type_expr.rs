@@ -374,6 +374,85 @@ fn t4p_seeded_contexts() -> [(&'static str, crate::type_expr::TypeMlContext); 4]
 }
 
 #[test]
+fn named_record_type_has_a_spread_item_for_the_tail() {
+    for (fields, tail, row) in [
+        ("x: int, ..'b", "..'b", "'b"),
+        ("x: int, ..R", "..R", "R"),
+        ("\n    x: int\n    ..R\n", "..R", "R"),
+        ("x: int, ..{y: int},", "..{y: int}", "{y: int}"),
+    ] {
+        let source = format!("my f(r: {{{fields}}}) = r");
+        let text = Arc::<crate::SourceText>::from(source.as_str());
+        let parsed = crate::parse_file(
+            Arc::clone(&text),
+            Arc::new(crate::scan_header(text)),
+            Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{root:#?}");
+        let record = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::NamedRecordType)
+            .unwrap();
+        let spread = record
+            .children()
+            .find(|node| node.kind() == SyntaxKind::RecordTypeSpreadItem)
+            .unwrap();
+        assert_eq!(spread.text(), tail);
+        assert!(
+            spread
+                .children()
+                .any(|node| { node.kind() == SyntaxKind::TypeExpression && node.text() == row })
+        );
+    }
+}
+
+#[test]
+fn named_record_type_spread_preserves_close_on_invalid_tail() {
+    for (source, spread_count) in [
+        ("my f(r: {x: int, ..}) = r", 1),
+        ("my f(r: {x: int, ...R}) = r", 0),
+        ("my f(r: {x: int, ..R, ..S}) = r", 1),
+        ("my f(r: {x: int, ..R, y: int}) = r", 1),
+        ("my f(r: {..R, x: int}) = r", 0),
+    ] {
+        let text = Arc::<crate::SourceText>::from(source);
+        let parsed = crate::parse_file(
+            Arc::clone(&text),
+            Arc::new(crate::scan_header(text)),
+            Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        assert!(
+            !parsed.syntax_diagnostics().unwrap().is_empty(),
+            "{root:#?}"
+        );
+        assert_eq!(
+            root.descendants()
+                .filter(|node| node.kind() == SyntaxKind::RecordTypeSpreadItem)
+                .count(),
+            spread_count,
+            "{root:#?}"
+        );
+        assert!(
+            root.descendants().any(|node| {
+                node.kind() == SyntaxKind::NamedRecordTypeClose
+                    && node
+                        .children_with_tokens()
+                        .any(|child| child.kind() == SyntaxKind::RBrace)
+            }),
+            "{root:#?}"
+        );
+        assert!(
+            root.descendants()
+                .any(|node| node.kind() == SyntaxKind::BindingBody)
+        );
+    }
+}
+
+#[test]
 fn type_parenthesized_context_matrix_preserves_phase_rejection_close_pending_and_fence() {
     for (label, context) in t4p_seeded_contexts() {
         let run = run_contextual_type_snapshot("(F A)", context, 0, 0, 0, LineEntry::InLine, None);

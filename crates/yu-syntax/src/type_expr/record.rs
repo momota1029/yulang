@@ -143,6 +143,8 @@ fn type_record_fields_normalized_contents(
     line_entry = next_line_entry;
     let baseline = type_delimited_baseline(incoming_baseline, item.leading_view());
     let mut position = RecordPosition::Initial;
+    let mut has_field = false;
+    let mut has_spread = false;
 
     loop {
         let newline = !item.payload_view().is_boundary()
@@ -190,17 +192,19 @@ fn type_record_fields_normalized_contents(
             continue;
         }
 
+        let spread = has_field && token_kind(&item) == Some(TokenKind::DotDot);
         let same_line_head = position == RecordPosition::AfterField
-            && type_record_next_field_normalized(
-                i.rb(),
-                &item,
-                baseline,
-                item_origin,
-                line_entry,
-                fence,
-                pipe_lexical,
-                ambient,
-            );
+            && ((spread && !newline)
+                || type_record_next_field_normalized(
+                    i.rb(),
+                    &item,
+                    baseline,
+                    item_origin,
+                    line_entry,
+                    fence,
+                    pipe_lexical,
+                    ambient,
+                ));
         let field_position = position != RecordPosition::AfterField || newline;
         let caller = is_type_caller_boundary(&item, caller_stops);
         let local_caller_head = caller
@@ -228,7 +232,7 @@ fn type_record_fields_normalized_contents(
                 line_entry,
             );
         }
-        if is_type_mismatched_close(&item, TokenKind::RBrace) {
+        if has_spread || is_type_mismatched_close(&item, TokenKind::RBrace) {
             if missing_field {
                 emit_record_field_missing(&mut i, &item, item_origin);
             }
@@ -262,7 +266,7 @@ fn type_record_fields_normalized_contents(
             i.state.finish_node();
             return complete(handoff(item), line_entry);
         }
-        if after_item && newline && !is_type_record_field_start(&item) {
+        if after_item && newline && !spread && !is_type_record_field_start(&item) {
             return record_boundary_normalized(i, item, baseline, true, item_origin, line_entry);
         }
         if same_line_head {
@@ -311,7 +315,25 @@ fn type_record_fields_normalized_contents(
         // slot or a speculative next-field query.
         item.emit_all_remaining_leading(&mut *i.state);
         let child_entry = suffix_marker(i.rb());
-        let exit = if is_type_record_field_name(&item) {
+        let exit = if spread {
+            has_spread = true;
+            i.state.start_node(SyntaxKind::RecordTypeSpreadItem.into());
+            emit_token_item(&mut i, item);
+            let exit = type_record_rhs_normalized(
+                i.rb(),
+                baseline,
+                type_ml,
+                outer_closes,
+                caller_stops,
+                pipe_lexical,
+                item_origin,
+                line_entry,
+                fence,
+                ambient,
+            );
+            i.state.finish_node();
+            exit
+        } else if is_type_record_field_name(&item) {
             type_record_field_normalized(
                 i.rb(),
                 item,
@@ -408,6 +430,7 @@ fn type_record_fields_normalized_contents(
             }
             NormalizedExit::Deferred(..) => unreachable!("normalized Type owners do not defer"),
         };
+        has_field = true;
         position = RecordPosition::AfterField;
     }
 }

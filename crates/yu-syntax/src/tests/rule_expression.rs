@@ -76,6 +76,57 @@ fn count(green: &GreenNode, kind: SyntaxKind) -> usize {
 }
 
 #[test]
+fn short_rule_literal_starts_a_statement_after_a_newline() {
+    for source in [
+        "0\n~\":name\"",
+        "my x = 0\n~\":name\"",
+        "{0\n~\":name\"}",
+        "0;~\":name\"",
+        "if yes:\n    0\n    ~\":name\"",
+    ] {
+        let text = std::sync::Arc::<crate::SourceText>::from(source);
+        let parsed = crate::parse_file(
+            text.clone(),
+            std::sync::Arc::new(crate::scan_header(text)),
+            std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{root:#?}");
+        let literal = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::RuleLiteral)
+            .expect("rule literal");
+        let statement = literal.parent().unwrap();
+        assert_eq!(statement.kind(), SyntaxKind::OperatorChain);
+        assert_eq!(statement.to_string(), "~\":name\"");
+    }
+}
+
+#[test]
+fn short_rule_literal_does_not_start_a_statement_on_a_continuation() {
+    for source in ["0 ~\":name\"", "0\n    ~\":name\""] {
+        let text = std::sync::Arc::<crate::SourceText>::from(source);
+        let parsed = crate::parse_file(
+            text.clone(),
+            std::sync::Arc::new(crate::scan_header(text)),
+            std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        assert!(
+            !parsed.syntax_diagnostics().unwrap().is_empty(),
+            "{root:#?}"
+        );
+        assert!(
+            !root
+                .descendants()
+                .any(|node| node.kind() == SyntaxKind::RuleLiteral)
+        );
+    }
+}
+
+#[test]
 fn contextual_rule_expression_and_pattern_accept_introducer_trivia() {
     for pattern in [false, true] {
         for source in [

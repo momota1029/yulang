@@ -388,6 +388,7 @@ fn scan_type_payload_at(
             token(scan_exact_equals),
             token(scan_malformed_equals),
             token(scan_type_arrow),
+            token(scan_record_spread_marker),
             token(scan_type_colon),
             token(scan_punctuation),
             token(scan_unknown),

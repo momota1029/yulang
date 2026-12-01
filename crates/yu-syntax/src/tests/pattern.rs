@@ -1550,6 +1550,7 @@ fn standalone_patterns_keep_fixed_tail_order_and_colon_handoffs() {
             SyntaxKind::IdentifierPattern,
             SyntaxKind::PatternAliasTail,
             SyntaxKind::PatternAlternationTail,
+            SyntaxKind::PatternAliasTail,
         ]
     );
     let alternation = pattern
@@ -1561,9 +1562,10 @@ fn standalone_patterns_keep_fixed_tail_order_and_colon_handoffs() {
         .find(|node| node.kind() == SyntaxKind::Pattern)
         .expect("alternation RHS");
     assert!(
-        rhs.children()
+        !rhs.children()
             .any(|node| node.kind() == SyntaxKind::PatternAliasTail)
     );
+    assert_eq!(alternation.next_sibling().unwrap().text(), "as c");
 
     let (green, exit) = run_pattern_with_colon_stop(":foo: body", true);
     assert_eq!(green.to_string(), ":foo");
@@ -1694,6 +1696,7 @@ fn standalone_patterns_keep_list_record_and_annotation_owners_local() {
         [
             SyntaxKind::IdentifierPattern,
             SyntaxKind::PatternAlternationTail,
+            SyntaxKind::PatternAliasTail,
             SyntaxKind::PatternTypeAnnotation,
         ]
     );

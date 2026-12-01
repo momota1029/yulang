@@ -5,7 +5,7 @@ use reborrow_generic::short::Rb;
 use crate::{
     cursor::LexIn,
     lexical::{
-        item::{ForeignSplit, Item, Payload, PendingFragments, PhysicalLeadingTrivia},
+        item::{ForeignSplit, Item, LeadingView, Payload, PendingFragments, PhysicalLeadingTrivia},
         lexer::{FencedBlockComment, scan_block_comment_fenced, scan_trivia_part},
         yumark::{FenceBoundary, FenceLineDecision, judge_fence_line},
     },
@@ -53,6 +53,33 @@ where
         &mut Option<Vec<ForeignSplit>>,
     ) -> Option<AcceptedPayload>,
 {
+    current_item_with_leading(
+        i.rb(),
+        item_origin,
+        line_entry,
+        fence,
+        |lex, leading, origin, fence, foreign| {
+            payload(lex, leading.has_ordinary_trivia(), origin, fence, foreign)
+        },
+    )
+}
+
+pub(crate) fn current_item_with_leading<P>(
+    mut i: LexIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    payload: P,
+) -> Option<CurrentItem>
+where
+    P: FnOnce(
+        LexIn,
+        LeadingView<'_>,
+        usize,
+        Option<&FenceBoundary>,
+        &mut Option<Vec<ForeignSplit>>,
+    ) -> Option<AcceptedPayload>,
+{
     i.token(|lex| scan_current_item(lex, item_origin, line_entry, fence, payload))
 }
 
@@ -66,7 +93,7 @@ fn scan_current_item<P>(
 where
     P: FnOnce(
         LexIn,
-        bool,
+        LeadingView<'_>,
         usize,
         Option<&FenceBoundary>,
         &mut Option<Vec<ForeignSplit>>,
@@ -75,7 +102,6 @@ where
     let source = i.remainder();
     let mut leading = PhysicalLeadingTrivia::default();
     let mut foreign = None;
-    let mut has_ordinary_leading = false;
 
     if let Some(fence) = fence
         && line_entry == LineEntry::PhysicalStart
@@ -101,7 +127,6 @@ where
             })?;
             match comment {
                 FencedBlockComment::Complete(comment) => {
-                    has_ordinary_leading = true;
                     leading.push_ordinary(comment);
                     continue;
                 }
@@ -116,7 +141,6 @@ where
             break;
         };
         let starts_next_physical_line = trivia.has_line_feed();
-        has_ordinary_leading = true;
         leading.push_ordinary(trivia);
         if starts_next_physical_line {
             if let Some(fence) = fence
@@ -158,13 +182,7 @@ where
     let AcceptedPayload {
         payload,
         next_line_entry,
-    } = payload(
-        i.rb(),
-        has_ordinary_leading,
-        payload_origin,
-        fence,
-        &mut foreign,
-    )?;
+    } = payload(i.rb(), leading.view(), payload_origin, fence, &mut foreign)?;
     let payload = match payload {
         CurrentPayload::Token(token) => Payload::Token(token),
         CurrentPayload::Operator(operator) => Payload::Operator(operator),
