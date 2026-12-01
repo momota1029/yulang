@@ -1943,3 +1943,169 @@ fn impl_private_owner_has_no_act_features_and_uses_canonical_statement_dispatch(
         1
     );
 }
+
+/// Parses a whole file through the public entry point and returns the syntax
+/// root together with the structural recovery count.
+fn parse_whole_file(source: &str) -> (SyntaxNode, usize, usize) {
+    use std::sync::Arc;
+    let text: Arc<crate::SourceText> = Arc::from(source);
+    let parsed = crate::parse_file(
+        Arc::clone(&text),
+        Arc::new(crate::scan_header(Arc::clone(&text))),
+        Arc::new(crate::SyntaxEnvironment::empty()),
+    );
+    let diagnostics = parsed.syntax_diagnostics().expect("diagnostics").len();
+    let recoveries = parsed.structural_recoveries().len();
+    (SyntaxNode::new_root(parsed.green().clone()), recoveries, diagnostics)
+}
+
+fn assert_no_recovery(source: &str) -> SyntaxNode {
+    let (root, recoveries, diagnostics) = parse_whole_file(source);
+    assert_eq!(root.to_string(), source, "lossless");
+    assert_eq!(count(&root, SyntaxKind::Missing), 0, "{source:?}\n{root:#?}");
+    assert_eq!(count(&root, SyntaxKind::Error), 0, "{source:?}\n{root:#?}");
+    assert_eq!(recoveries, 0, "{source:?}");
+    assert_eq!(diagnostics, 0, "{source:?}");
+    root
+}
+
+/// Direct `TypeApplyArgument` / `TypeCallTail` argument count of the head
+/// `TypeExpression` of the first impl declaration.
+fn impl_head_shape(root: &SyntaxNode) -> (usize, usize, String) {
+    let head = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ImplDeclaration)
+        .and_then(|d| d.children().find(|c| c.kind() == SyntaxKind::TypeExpression))
+        .expect("impl head");
+    let apply = head
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TypeApplyArgument)
+        .count();
+    let call = head
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TypeCallTail)
+        .count();
+    (apply, call, head.to_string())
+}
+
+#[test]
+fn impl_head_juxtaposition_application_inside_parentheses_is_one_argument() {
+    // `(list 'a)`, `(list 'a)` without a space and `list('a)` all give one
+    // role argument whose own type application is `list` applied to `'a`.
+    for (source, apply, call) in [
+        ("impl ShowPack (list 'a):\n    our xs.show_pack u = \"p\"\n", 1, 0),
+        ("impl ShowPack(list 'a):\n    our xs.show_pack u = \"p\"\n", 0, 1),
+        ("impl ShowPack list('a):\n    our xs.show_pack u = \"p\"\n", 1, 0),
+    ] {
+        let root = assert_no_recovery(source);
+        let (a, c, _) = impl_head_shape(&root);
+        assert_eq!((a, c), (apply, call), "{source:?}\n{root:#?}");
+    }
+    // Spaced parenthesized form: the group holds one TypeExpression with a
+    // single `'a` application argument and no second sibling expression.
+    let root = assert_no_recovery("impl ShowPack (list 'a):\n    our xs.show_pack u = \"p\"\n");
+    let group = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("group");
+    let inner: Vec<_> = group
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::TypeExpression)
+        .collect();
+    assert_eq!(inner.len(), 1, "{group:#?}");
+    assert_eq!(inner[0].to_string(), "list 'a");
+    assert_eq!(count(&inner[0], SyntaxKind::TypeApplyArgument), 1);
+    // Same application shape as the call spelling's argument-bearing type.
+    let call = assert_no_recovery("impl ShowPack(list 'a):\n    our xs.show_pack u = \"p\"\n");
+    let call_inner = call
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::TypeCallTail)
+        .and_then(|t| t.children().find(|c| c.kind() == SyntaxKind::TypeExpression))
+        .expect("call argument");
+    assert_eq!(call_inner.to_string(), inner[0].to_string());
+    // The same works for other heads.
+    assert_no_recovery("impl Keep (list 'a):\n    our xs.keep u = \"kept\"\n");
+}
+
+#[test]
+fn impl_head_unparenthesized_juxtaposition_stays_two_arguments_without_recovery() {
+    // `impl ShowPack list 'a:` is an arity mismatch for a one-parameter role,
+    // not a parse error: juxtaposition makes two arguments, and the parser
+    // does not reject the arity.
+    let root = assert_no_recovery("impl ShowPack list 'a:\n    our xs.show_pack u = \"p\"\n");
+    let (apply, call, head) = impl_head_shape(&root);
+    assert_eq!((apply, call), (2, 0), "{root:#?}");
+    assert_eq!(head, "ShowPack list 'a");
+    assert_eq!(count(&root, SyntaxKind::ParenthesizedTypeGroup), 0);
+}
+
+#[test]
+fn impl_head_parenthesized_groups_keep_tuple_and_arrow_forms() {
+    // A comma still separates group items; arrows stay inside one item.
+    let root = assert_no_recovery("impl K (list 'a, B):\n    our x.k u = 1\n");
+    let group = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("group");
+    assert_eq!(
+        group
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::TypeExpression)
+            .count(),
+        2
+    );
+    let root = assert_no_recovery("impl K (list 'a -> B):\n    our x.k u = 1\n");
+    let group = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("group");
+    assert_eq!(
+        group
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::TypeExpression)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn impl_head_parenthesized_application_reproduction_files_parse_without_recovery() {
+    let head = concat!(
+        "enum seed = one\nenum stone = pebble\n\n",
+        "role ShowAtom 'a:\n    our x.show_atom: () -> str\n",
+        "impl ShowAtom seed:\n    our x.show_atom u = \"seed\"\n",
+        "impl ShowAtom stone:\n    our x.show_atom u = \"stone\"\n\n",
+    );
+    let extra = "impl ShowAtom seed:\n    our x.show_atom u = \"second\"\n\n";
+    let rest = concat!(
+        "role ShowPack 'a:\n    our x.show_pack: () -> str\n",
+        "impl ShowPack (list 'a):\n    where 'a: ShowAtom\n    our xs.show_pack u = \"pack\"\n\n",
+        "role Keep 'a:\n    our x.keep: () -> str\n",
+        "impl Keep (list 'a):\n    our xs.keep u = \"kept\"\n\n",
+        "my loop(n: int) = {next: loop n}\n",
+    );
+    for prefix in [head.to_string(), format!("{head}{extra}")] {
+        for last in [
+            "my result = [seed::one].show_pack ()",
+            "my result = [loop 0].keep ()",
+            "my result = [loop 0].show_pack ()",
+        ] {
+            for newline in ["", "\n"] {
+                let source = format!("{prefix}{rest}{last}{newline}");
+                let root = assert_no_recovery(&source);
+                for decl in root
+                    .descendants()
+                    .filter(|n| n.kind() == SyntaxKind::ImplDeclaration)
+                {
+                    let text = decl.to_string();
+                    if text.starts_with("impl ShowPack") || text.starts_with("impl Keep") {
+                        let (apply, call, _) = impl_head_shape(&SyntaxNode::new_root(
+                            decl.green().into_owned(),
+                        ));
+                        assert_eq!((apply, call), (1, 0), "{text}");
+                    }
+                }
+            }
+        }
+    }
+}
