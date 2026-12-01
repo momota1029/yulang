@@ -762,3 +762,5 @@ The type-inference core calculus will be written in Lean and a companion documen
 - [C561: 元 SourceLedger 生産の固定命題](dots-cycle-561-original-source-ledger.md) (I-109, 2026-12-01, 有限の元イベント入力).
 
 - [C563: 元 G07 選択・本体と G08 catalogue の固定目標](dots-cycle-563-original-g07-g08-supply.md) (I-109, 2026-12-01).
+
+- [C564: 元 G07/G08 の共通供給の証明](dots-cycle-564-shared-original-g07-g08-supply.md) (I-109, 2026-12-01).
