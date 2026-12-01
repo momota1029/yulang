@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 548
-status: completed
-started: 2026-11-30T23:28:51.924Z
-updated: 2026-12-01T00:19:38.071Z
-elapsed_min: 50
-activity: 元の各可視ペアから有限効果の証拠を転送、終端報告を封印
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c548
-last_local_commit: b8baa23
-resume_hint: 各可視ペアに付いた有限効果の証拠から、元のスロット順の表を作る。
-report: notes/handoff/dots-cycle-548.md
+cycle: 549
+status: running
+started: 2026-12-01T00:33:10.210Z
+updated: 2026-12-01T00:33:27.238Z
+elapsed_min: 0
+activity: C548 の封印を確認。元の有限 source からの G21 証拠供給を開始
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c549
+last_local_commit: none
+resume_hint: 元の有限 source の構文から、固定値に合う局所効果証拠だけを供給する。
