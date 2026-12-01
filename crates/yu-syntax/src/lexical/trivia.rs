@@ -67,7 +67,7 @@ pub(crate) fn observe_logical_fenced_trivia<'source>(
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
 ) -> TriviaObservation<'source> {
-    observe_fenced_trivia_mode(source, source_origin, line_entry, fence, true).observation
+    observe_fenced_trivia_mode(source, source_origin, line_entry, fence, true, false).observation
 }
 
 /// Fence-aware observation retaining physical newlines at boundaries.
@@ -77,7 +77,17 @@ pub(crate) fn observe_fenced_trivia_with_newline<'source>(
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
 ) -> TriviaObservationWithNewline<'source> {
-    observe_fenced_trivia_mode(source, source_origin, line_entry, fence, false)
+    observe_fenced_trivia_mode(source, source_origin, line_entry, fence, false, false)
+}
+
+/// Operator follower evidence sees dash comments as ordinary expression trivia.
+pub(crate) fn observe_expression_trivia<'source>(
+    source: &'source str,
+    source_origin: usize,
+    fence: Option<&FenceBoundary>,
+) -> TriviaObservation<'source> {
+    observe_fenced_trivia_mode(source, source_origin, LineEntry::InLine, fence, false, true)
+        .observation
 }
 
 fn observe_fenced_trivia_mode<'source>(
@@ -86,9 +96,10 @@ fn observe_fenced_trivia_mode<'source>(
     mut line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
     opaque_comments: bool,
+    dash_comments: bool,
 ) -> TriviaObservationWithNewline<'source> {
     if fence.is_none() {
-        let observation = observe_ordinary_trivia(source, opaque_comments);
+        let observation = observe_ordinary_trivia(source, opaque_comments, dash_comments);
         let saw_physical_newline = matches!(
             &observation,
             TriviaObservation::Visible(visible) if visible.indentation.is_some()
@@ -183,10 +194,16 @@ fn observe_fenced_trivia_mode<'source>(
             continue;
         }
 
-        if source.starts_with("//") {
+        if source.starts_with("//") || (dash_comments && source.starts_with("--")) {
             present = true;
-            raw_trivia_character('/', &mut saw_newline, &mut at_line_start, &mut indentation);
-            raw_trivia_character('/', &mut saw_newline, &mut at_line_start, &mut indentation);
+            for opener in source[..2].chars() {
+                raw_trivia_character(
+                    opener,
+                    &mut saw_newline,
+                    &mut at_line_start,
+                    &mut indentation,
+                );
+            }
             advance_source(&mut source, &mut source_origin, 2);
             while let Some(character) = source.chars().next() {
                 if matches!(character, '\r' | '\n') {
@@ -250,6 +267,7 @@ fn observe_fenced_trivia_mode<'source>(
 fn observe_ordinary_trivia<'source>(
     mut source: &'source str,
     opaque_comments: bool,
+    dash_comments: bool,
 ) -> TriviaObservation<'source> {
     let mut present = false;
     let mut saw_newline = false;
@@ -271,11 +289,17 @@ fn observe_ordinary_trivia<'source>(
             );
             source = &source[character.len_utf8()..];
         }
-        if source.starts_with("//") {
+        if source.starts_with("//") || (dash_comments && source.starts_with("--")) {
             present = true;
+            for opener in source[..2].chars() {
+                raw_trivia_character(
+                    opener,
+                    &mut saw_newline,
+                    &mut at_line_start,
+                    &mut indentation,
+                );
+            }
             source = &source[2..];
-            raw_trivia_character('/', &mut saw_newline, &mut at_line_start, &mut indentation);
-            raw_trivia_character('/', &mut saw_newline, &mut at_line_start, &mut indentation);
             while let Some(character) = source.chars().next() {
                 if matches!(character, '\r' | '\n') {
                     break;

@@ -43,13 +43,12 @@ An accepted marker at the statement base column ends the preceding expression
 chain and wins over declared operators at that position. A same-line semicolon
 does not start a standalone doc statement.
 
-When `--` is absent from the effective operator table, a binding also accepts
-a line document after its complete expression on the line where the binding
-started, or directly after its `=` on that line before a body on following
-lines. If several bindings start on a line, the last one owns the document.
-A declared `--` retains its operator meaning in both positions. Continuation
-lines, required operands after operators, and the interior of parentheses or
-call arguments keep their existing parsing behavior.
+A binding also accepts a line document after its complete expression on the line
+where it started, or directly after its `=` on that line before a body on the
+following lines. If several bindings start on a line, the last one owns the document.
+Within an expression, `--` starts an ordinary line comment, for example after an
+operator awaiting an operand or inside a call argument. Operator names cannot
+start with `--`.
 
 Struct fields, enum variants, role methods, and act operations accept leading
 line documents on their own lines and trailing line documents on the member's

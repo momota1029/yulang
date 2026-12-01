@@ -28,11 +28,10 @@ fn facts(parsed: &crate::ParsedFile) -> Vec<StructuralFact> {
 #[test]
 fn statement_marker_wins_only_at_canonical_statement_start() {
     let source = concat!(
-        "prefix (--) 70 = value\n",
-        "infix (--) 50 51 = value;\n",
-        "infix (---) 50 51 = value;\n",
+        "prefix (-) 70 = value\n",
+        "infix (-) 50 51 = value;\n",
         "-- statement document\n",
-        "my a = --x\n",
+        "my a = -- equation\n    x\n",
         "my b = x -- y\n",
         "my c = x --- y\n",
     );
@@ -45,11 +44,11 @@ fn statement_marker_wins_only_at_canonical_statement_start() {
         parsed.structural_recoveries(),
     );
     let root = SyntaxNode::new_root(parsed.green().clone());
-    assert_eq!(count(&root, SyntaxKind::DocCommentDeclaration), 1);
-    assert_eq!(count(&root, SyntaxKind::PrefixOperatorUse), 1);
-    assert_eq!(count(&root, SyntaxKind::InfixOperatorUse), 2);
+    assert_eq!(count(&root, SyntaxKind::DocCommentDeclaration), 3);
+    assert_eq!(count(&root, SyntaxKind::PrefixOperatorUse), 0);
+    assert_eq!(count(&root, SyntaxKind::InfixOperatorUse), 0);
 
-    let source = "prefix (--) 70 = value\n---\nblock\n---\n";
+    let source = "prefix (-) 70 = value\n---\nblock\n---\n";
     let parsed = parse(source);
     assert_eq!(parsed.green().to_string(), source);
     assert!(
@@ -171,13 +170,13 @@ fn marker_boundary_is_independent_of_declared_operator_spelling_and_fixity() {
             "my x = 1\n",
         ),
         concat!(
-            "infix (--) 5.0.0 5.0.1 = f\n",
+            "infix (-) 5.0.0 5.0.1 = f\n",
             "my y = f\n",
             "-- doc\n",
             "my x = 1\n",
         ),
         concat!(
-            "infix (---) 5.0.0 5.0.1 = f\n",
+            "infix (-+) 5.0.0 5.0.1 = f\n",
             "my y = f\n",
             "---\nblock\n---\n",
             "my x = 1\n",
@@ -200,10 +199,10 @@ fn marker_boundary_is_independent_of_declared_operator_spelling_and_fixity() {
 }
 
 #[test]
-fn deeper_and_mid_line_markers_remain_dynamic_operators() {
+fn deeper_and_nested_expression_markers_are_line_comments() {
     for source in [
-        concat!("infix (--) 5.0.0 5.0.1 = f\n", "my y = f\n  -- x\n",),
-        concat!("infix (--) 5.0.0 5.0.1 = f\n", "my y = f -- x\n",),
+        "infix (-) 5.0.0 5.0.1 = f\nmy y = f\n  -- x\n",
+        "infix (-) 5.0.0 5.0.1 = f\nmy y = f(x -- x\n  )\n",
     ] {
         let parsed = parse(source);
         assert_eq!(parsed.green().to_string(), source, "{source:?}");
@@ -218,7 +217,11 @@ fn deeper_and_mid_line_markers_remain_dynamic_operators() {
             0,
             "{source:?}"
         );
-        assert_eq!(count(&root, SyntaxKind::InfixOperatorUse), 1, "{source:?}");
+        assert_eq!(count(&root, SyntaxKind::InfixOperatorUse), 0, "{source:?}");
+        assert!(
+            root.descendants_with_tokens()
+                .any(|e| e.kind() == SyntaxKind::LineComment && e.to_string() == "-- x")
+        );
     }
 }
 

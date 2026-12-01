@@ -63,6 +63,13 @@ impl TypeOuterBoundary {
     pub(super) const PIPE: Self = Self(1 << 5);
     pub(super) const STRUCT_BODY: Self = Self(1 << 6);
     pub(super) const VARIANT_BODY: Self = Self(1 << 7);
+    const NAMED_ARGUMENTS: Self = Self(1 << 29);
+    const IMPL_WHERE: Self = Self(1 << 30);
+    const WHERE_GOAL_END: Self = Self(1 << 31);
+    pub(super) const IMPL_HEAD: Self = Self::VARIANT_BODY
+        .with(Self::NAMED_ARGUMENTS)
+        .with(Self::IMPL_WHERE);
+    pub(super) const WHERE_GOAL: Self = Self::NAMED_ARGUMENTS.with(Self::WHERE_GOAL_END);
 
     const VARIANT_PIPE: Self = Self(1 << 24);
     const VARIANT_WITH: Self = Self(1 << 25);
@@ -115,7 +122,13 @@ impl TypeOuterBoundary {
     const fn without_variant_scope(self) -> Self {
         Self(
             self.0
-                & (0xff | Self::ARM_GUARD_IF.0 | Self::ARM_GUARD_WHERE.0 | Self::OPERATION_WHERE.0),
+                & (0xff
+                    | Self::ARM_GUARD_IF.0
+                    | Self::ARM_GUARD_WHERE.0
+                    | Self::OPERATION_WHERE.0
+                    | Self::NAMED_ARGUMENTS.0
+                    | Self::IMPL_WHERE.0
+                    | Self::WHERE_GOAL_END.0),
         )
     }
 
@@ -1658,6 +1671,7 @@ fn type_bracket_row_normalized(
         TokenKind::RBracket,
         baseline,
         TypeDelimitedOwner::BracketRow,
+        false,
         type_ml,
         outer_closes,
         caller_stops,
@@ -1846,7 +1860,8 @@ fn type_group_normalized(
         TokenKind::RParen,
         baseline,
         TypeDelimitedOwner::ParenthesizedGroup,
-        type_ml,
+        false,
+        TypeMlContext::INACTIVE,
         outer_closes,
         caller_stops,
         pipe_lexical,
@@ -1899,6 +1914,7 @@ fn type_call_tail_normalized(
         TokenKind::RParen,
         baseline,
         TypeDelimitedOwner::Call,
+        outer_boundary.contains(TypeOuterBoundary::NAMED_ARGUMENTS),
         type_ml,
         outer_closes,
         caller_stops,
@@ -2636,6 +2652,11 @@ fn is_type_outer_boundary(item: &Item, outer_boundary: TypeOuterBoundary) -> boo
     {
         return true;
     }
+    if outer_boundary.contains(TypeOuterBoundary::WHERE_GOAL_END)
+        && matches!(token_kind(item), Some(TokenKind::Colon | TokenKind::Comma))
+    {
+        return true;
+    }
     if token_kind(item) == Some(TokenKind::Pipe) {
         return outer_boundary.contains(TypeOuterBoundary::PIPE);
     }
@@ -2652,7 +2673,8 @@ fn is_type_outer_boundary(item: &Item, outer_boundary: TypeOuterBoundary) -> boo
         Some("impl") => outer_boundary.contains(TypeOuterBoundary::IMPL),
         Some("if") => outer_boundary.contains(TypeOuterBoundary::ARM_GUARD_IF),
         Some("where") => {
-            outer_boundary.contains(TypeOuterBoundary::ARM_GUARD_WHERE)
+            outer_boundary.contains(TypeOuterBoundary::IMPL_WHERE)
+                || outer_boundary.contains(TypeOuterBoundary::ARM_GUARD_WHERE)
                 || (outer_boundary.contains(TypeOuterBoundary::OPERATION_WHERE)
                     && item.leading_view().has_ordinary_newline())
         }

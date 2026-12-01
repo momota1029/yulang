@@ -60,7 +60,7 @@ my b = 2
 名前に dot を含む binding は、method の定義になる。
 
 ```yulang
-our x.tap f = f x; x                   // どの型にも付く method
+our x.tap f = { f x; x }                   // どの型にも付く method
 our p.norm2 = p.x * p.x + p.y * p.y    // トップレベルに書いても method になる
 ```
 

@@ -25,7 +25,7 @@ use crate::{
     statement::{
         StatementAdmission, StatementLineHandoff, braced_statement_block_normalized,
         canonical_statement_from_admission_normalized, classify_statement_item_normalized,
-        indented_declaration_body_normalized,
+        indented_declaration_body_normalized, is_where_clause_keyword, where_clause_normalized,
     },
     type_expr::{
         RequiredTypeFreshPrimaryPolicy, TypeOuterBoundary, is_type_caller_boundary,
@@ -79,15 +79,28 @@ pub(super) fn impl_tail_normalized(
             head,
             baseline,
             stops,
-            TypeOuterBoundary::VARIANT_BODY,
+            TypeOuterBoundary::IMPL_HEAD,
             item_origin,
             line_entry,
             fence,
             ambient,
         );
     item_origin = advanced_origin(item_origin, child_entry, i.rb());
-    let (item, item_origin, line_entry) =
+    let (mut item, mut item_origin, mut line_entry) =
         successor_after_type_normalized(i.rb(), exit, item_origin, baseline, stops, fence);
+    if head_complete && impl_gap_allowed(&item, baseline) && is_where_clause_keyword(&item) {
+        (item, item_origin, line_entry) = where_clause_normalized(
+            i.rb(),
+            item,
+            baseline,
+            stops,
+            item_origin,
+            line_entry,
+            fence,
+            ambient,
+            true,
+        );
+    }
     let exit = after_head_from_item_normalized(
         i.rb(),
         item,
@@ -152,13 +165,11 @@ fn after_head_from_item_normalized(
     ambient: AmbientClaimContext<'_>,
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
-    if !impl_gap_allowed(&item, baseline)
-        || (!body_starter(&item) && body_boundary(i.rb(), &item, baseline, stops))
-    {
+    if finish_bodyless_impl(&mut i, &mut item, baseline, head_complete) {
+        return complete(handoff(item), line_entry);
+    }
+    if !body_starter(&item) && body_boundary(i.rb(), &item, baseline, stops) {
         if head_complete {
-            if impl_gap_allowed(&item, baseline) && item.payload_view().is_eof() {
-                item.emit_eof_leading(&mut *i.state);
-            }
             impl_missing(&mut i, &item, item_origin);
         }
         return complete(handoff(item), line_entry);
@@ -318,13 +329,11 @@ fn body_from_item_normalized(
     ambient: AmbientClaimContext<'_>,
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
-    if !impl_gap_allowed(&item, baseline)
-        || (!body_starter(&item) && body_boundary(i.rb(), &item, baseline, stops))
-    {
+    if finish_bodyless_impl(&mut i, &mut item, baseline, upstream_complete) {
+        return complete(handoff(item), line_entry);
+    }
+    if !body_starter(&item) && body_boundary(i.rb(), &item, baseline, stops) {
         if upstream_complete {
-            if impl_gap_allowed(&item, baseline) && item.payload_view().is_eof() {
-                item.emit_eof_leading(&mut *i.state);
-            }
             impl_missing(&mut i, &item, item_origin);
         }
         return complete(handoff(item), line_entry);
@@ -678,7 +687,7 @@ fn after_completed_normalized(
     complete(handoff(item), line_entry)
 }
 
-fn colon_following_has_physical_newline(
+pub(crate) fn colon_following_has_physical_newline(
     i: SyntaxIn,
     item_origin: usize,
     fence: Option<&FenceBoundary>,
@@ -733,6 +742,24 @@ fn body_boundary(mut i: SyntaxIn, item: &Item, baseline: usize, stops: Stops) ->
             Some(TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace)
         )
         || active_statement_companion(i.rb(), item, baseline, stops).is_some()
+}
+
+fn finish_bodyless_impl(
+    i: &mut SyntaxIn,
+    item: &mut Item,
+    baseline: usize,
+    complete_head: bool,
+) -> bool {
+    if !impl_gap_allowed(item, baseline) {
+        return true;
+    }
+    if !item.payload_view().is_eof() {
+        return false;
+    }
+    if complete_head {
+        item.emit_eof_leading(&mut *i.state);
+    }
+    true
 }
 
 fn inline_body_boundary(mut i: SyntaxIn, item: &Item, baseline: usize, stops: Stops) -> bool {

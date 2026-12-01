@@ -147,16 +147,27 @@ fn polymorphic_variant_bar_rejects_non_tags_and_general_union_stays_rejected() {
 }
 
 #[test]
-fn lone_polymorphic_variant_tag_remains_rejected() {
+fn lone_polymorphic_variant_tag_is_a_complete_variant() {
     let source = "my f(x: :ready) = 0";
     let root = parse(source);
     assert_eq!(root.text(), source);
-    assert!(root.descendants_with_tokens().any(|node| {
+    assert!(!root.descendants_with_tokens().any(|node| {
         matches!(
             node.kind(),
             SyntaxKind::Error | SyntaxKind::Missing | SyntaxKind::Invalid
         )
     }));
+    let variant = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::PolymorphicVariantType)
+        .unwrap();
+    assert_eq!(
+        variant
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::PolymorphicVariantTag)
+            .count(),
+        1
+    );
 }
 
 #[test]

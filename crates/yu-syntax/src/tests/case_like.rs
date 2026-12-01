@@ -2885,9 +2885,7 @@ fn parentheses_can_limit_the_alias_to_one_alternative() {
 }
 
 #[test]
-fn bare_quote_arm_rule_literals_were_already_accepted_before_wp8() {
-    // Measured before the WP-8 parser change: both arm owners accepted the
-    // bare quote and built the existing RuleLiteral CST without recovery.
+fn bare_quote_arm_patterns_build_plain_strings() {
     for (source, arm_kind) in [
         (
             "case source:\n    \"GET :resource\" -> resource",
@@ -2905,16 +2903,16 @@ fn bare_quote_arm_rule_literals_were_already_accepted_before_wp8() {
             .expect("case-like arm");
         let literal = arm
             .descendants()
-            .find(|node| node.kind() == SyntaxKind::RuleLiteral)
-            .expect("arm RuleLiteral");
+            .find(|node| node.kind() == SyntaxKind::StringLiteral)
+            .expect("arm StringLiteral");
         assert_eq!(
-            literal
-                .descendants_with_tokens()
-                .filter_map(|element| element.into_token())
-                .find(|token| token.kind() == SyntaxKind::RuleLiteralStart)
-                .map(|token| (token.kind(), token.text().to_owned())),
-            Some((SyntaxKind::RuleLiteralStart, "\"".to_owned())),
-            "{source:?}"
+            literal.first_token().unwrap().kind(),
+            SyntaxKind::StringStart
+        );
+        assert_eq!(literal.text().to_string(), "\"GET :resource\"");
+        assert!(
+            !arm.descendants()
+                .any(|n| n.kind() == SyntaxKind::RuleLazyCapture)
         );
     }
 }

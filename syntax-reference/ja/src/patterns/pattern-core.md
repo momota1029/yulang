@@ -46,9 +46,8 @@ pattern_base := if OpeningTrivia ends after a physical newline
 
 隣接する `~"` は、Pattern primary を `RuleLiteral` へ route する。
 この形式は expression 形式と同じ opener と multiline 処理を使う。
-quote 1 個だけの opener も引き続き受理し、既存の `RuleLiteral` CST へ route する。
-3 個以上の quote run は `StringLiteral` へ route する。
-Pattern に `NormalString` route はない。
+`"..."` と `""` には通常の文字列の規則を適用し、`StringLiteral` を作る。
+3個以上の引用符で始まるヒアドキュメントも `StringLiteral` になる。
 `RuleExpression` は自身の CST を保ち、Pattern primary としても許される。
 
 ## 3. 順序と所有権

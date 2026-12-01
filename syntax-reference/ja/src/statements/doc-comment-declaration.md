@@ -40,11 +40,11 @@ statement base columnで受理されたmarkerは直前のexpression chainを終�
 その位置では宣言済みoperatorより優先される。
 same-line semicolonの直後は独立したdoc statementの開始位置ではない。
 
-有効なoperator tableに`--`がない場合、bindingは開始行の式末尾にもline documentを受理する。
+bindingは開始行の式末尾にline documentを受理する。
 同じ行の`=`直後にdocumentを置き、本体を後続行に書く形も受理する。
 同じ行で複数のbindingが始まった場合、最後のbindingがdocumentを所有する。
-`--`が宣言済みなら、両方の位置でoperatorとして扱う。
-継続行、operatorの直後に必要なoperand、括弧やcall引数の内側は従来の解析規則を保つ。
+式の途中、たとえば演算子の直後や呼び出しの引数の途中では、`--`から行末までを通常の行コメントとして扱う。
+`--`で始まる綴りは演算子名に使えない。
 
 structのfield、enumのvariant、roleのmethod、actのoperationも、直前行と開始行末尾のline documentを受理する。
 `=`を持つmemberでは、その直後にも置ける。

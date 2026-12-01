@@ -6,7 +6,9 @@ use crate::{
     cursor::LexIn,
     lexical::{
         item::{ForeignSplit, Item, LeadingView, Payload, PendingFragments, PhysicalLeadingTrivia},
-        lexer::{FencedBlockComment, scan_block_comment_fenced, scan_trivia_part},
+        lexer::{
+            FencedBlockComment, scan_block_comment_fenced, scan_dash_line_comment, scan_trivia_part,
+        },
         yumark::{FenceBoundary, FenceLineDecision, judge_fence_line},
     },
 };
@@ -65,7 +67,7 @@ where
 }
 
 pub(crate) fn current_item_with_leading<P>(
-    mut i: LexIn,
+    i: LexIn,
     item_origin: usize,
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
@@ -80,7 +82,28 @@ where
         &mut Option<Vec<ForeignSplit>>,
     ) -> Option<AcceptedPayload>,
 {
-    i.token(|lex| scan_current_item(lex, item_origin, line_entry, fence, payload))
+    current_item_with_trivia_policy(i, item_origin, line_entry, fence, |_, _, _| false, payload)
+}
+
+/// A caller can consume dash comments while leaving its declaration markers visible.
+pub(crate) fn current_item_with_trivia_policy<P>(
+    mut i: LexIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    dash_comment: impl Fn(&str, LeadingView<'_>, usize) -> bool,
+    payload: P,
+) -> Option<CurrentItem>
+where
+    P: FnOnce(
+        LexIn,
+        LeadingView<'_>,
+        usize,
+        Option<&FenceBoundary>,
+        &mut Option<Vec<ForeignSplit>>,
+    ) -> Option<AcceptedPayload>,
+{
+    i.token(|lex| scan_current_item(lex, item_origin, line_entry, fence, dash_comment, payload))
 }
 
 fn scan_current_item<P>(
@@ -88,6 +111,7 @@ fn scan_current_item<P>(
     item_origin: usize,
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
+    dash_comment: impl Fn(&str, LeadingView<'_>, usize) -> bool,
     payload: P,
 ) -> Option<CurrentItem>
 where
@@ -137,6 +161,19 @@ where
             }
         }
 
+        if i.remainder().starts_with("--")
+            && dash_comment(
+                i.remainder(),
+                leading.view(),
+                suffix_coordinate(source, item_origin, i.remainder()),
+            )
+        {
+            leading.push_ordinary(
+                i.token(scan_dash_line_comment)
+                    .expect("dash comment opener"),
+            );
+            continue;
+        }
         let Some(trivia) = i.token(scan_trivia_part) else {
             break;
         };

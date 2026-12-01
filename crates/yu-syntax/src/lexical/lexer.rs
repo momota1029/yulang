@@ -679,9 +679,17 @@ fn scan_line_feed(mut i: LexIn) -> Option<()> {
     (i.next()? == '\n').then_some(())
 }
 
-fn scan_line_comment(mut i: LexIn) -> Option<Trivia> {
+fn scan_line_comment(i: LexIn) -> Option<Trivia> {
+    scan_line_comment_with(i, '/')
+}
+
+pub(crate) fn scan_dash_line_comment(i: LexIn) -> Option<Trivia> {
+    scan_line_comment_with(i, '-')
+}
+
+fn scan_line_comment_with(mut i: LexIn, opener: char) -> Option<Trivia> {
     let (accepted, text) = i.rb().with_str(|mut comment| {
-        scan_pair(comment.rb(), '/', '/')?;
+        scan_pair(comment.rb(), opener, opener)?;
         while comment
             .remainder()
             .chars()
@@ -917,7 +925,7 @@ fn scan_lambda_backslash(
         if parameters != 0 && is_exact_arm_arrow(suffix) {
             break;
         }
-        let next = if let Some(after_reference) = lambda_reference_suffix(suffix) {
+        let next = if let Some(after_reference) = lambda_sigil_suffix(suffix) {
             after_reference
         } else if let Some((_, after_identifier)) = source_identifier(suffix) {
             after_identifier
@@ -936,10 +944,9 @@ fn scan_lambda_backslash(
     })
 }
 
-/// A bare reference pattern is one lambda parameter, while a bare `&` that
-/// cannot introduce an identifier remains available to operator parsing.
-fn lambda_reference_suffix(source: &str) -> Option<&str> {
-    let suffix = source.strip_prefix('&')?;
+/// A bare reference or label pattern is one lambda parameter.
+fn lambda_sigil_suffix(source: &str) -> Option<&str> {
+    let suffix = source.strip_prefix(['&', '\''])?;
     source_identifier(suffix).map(|(_, remainder)| remainder)
 }
 

@@ -1756,12 +1756,11 @@ pub(super) fn is_pattern_nud(item: &Item, stops: PatternStops) -> bool {
         || (token_kind(item) == Some(TokenKind::Colon)
             && stops & (PATTERN_STOP_COLON | PATTERN_STOP_PRIMARY_COLON) == 0)
         || is_pattern_rule_literal_opener(item)
-        || string_mode_from_opener(item)
-            .is_some_and(|mode| matches!(mode, crate::literal::StringMode::Heredoc { .. }))
+        || string_mode_from_opener(item).is_some()
 }
 
 fn is_pattern_rule_literal_opener(item: &Item) -> bool {
-    matches!(item.payload_view().spelling(), Some("\"" | "~\""))
+    item.payload_view().spelling() == Some("~\"")
 }
 
 fn is_pattern_primary_boundary(item: &Item, baseline: usize, stops: PatternStops) -> bool {

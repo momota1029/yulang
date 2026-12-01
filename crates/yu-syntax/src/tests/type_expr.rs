@@ -453,7 +453,7 @@ fn named_record_type_spread_preserves_close_on_invalid_tail() {
 }
 
 #[test]
-fn type_parenthesized_context_matrix_preserves_phase_rejection_close_pending_and_fence() {
+fn type_parenthesized_context_matrix_starts_fresh_and_preserves_close_pending_and_fence() {
     for (label, context) in t4p_seeded_contexts() {
         let run = run_contextual_type_snapshot("(F A)", context, 0, 0, 0, LineEntry::InLine, None);
         assert_eq!(run.green.to_string(), "sentinel(F A)", "{label}");
@@ -465,34 +465,20 @@ fn type_parenthesized_context_matrix_preserves_phase_rejection_close_pending_and
         assert_eq!(run.remainder, "", "{label}");
         assert_eq!(run.mark, (), "{label}");
         assert!(run.same_operators, "{label}");
-        let expects_separator = matches!(label, "outer-active" | "outer-dormant");
-        assert_eq!(
-            run.facts,
-            if expects_separator {
-                vec![(StructuralKind::Missing, 11..11)]
-            } else {
-                vec![]
-            },
-            "{label}"
-        );
+        assert!(run.facts.is_empty(), "{label}");
         assert_parenthesized_t4p_topology(
             &run.green,
-            if expects_separator {
-                &[
-                    (SyntaxKind::LParen, 8..9),
-                    (SyntaxKind::TypeExpression, 9..10),
-                    (SyntaxKind::Whitespace, 10..11),
-                    (SyntaxKind::Missing, 11..11),
-                    (SyntaxKind::TypeExpression, 11..12),
-                    (SyntaxKind::RParen, 12..13),
-                ]
-            } else {
-                &[
-                    (SyntaxKind::LParen, 8..9),
-                    (SyntaxKind::TypeExpression, 9..12),
-                    (SyntaxKind::RParen, 12..13),
-                ]
-            },
+            &[
+                (SyntaxKind::LParen, 8..9),
+                (SyntaxKind::TypeExpression, 9..12),
+                (SyntaxKind::RParen, 12..13),
+            ],
+        );
+        let group = parenthesized_group(&run.green);
+        let ty = group.first_child().expect("grouped type");
+        assert!(
+            ty.children()
+                .any(|child| child.kind() == SyntaxKind::TypeApplyArgument)
         );
 
         let eof = run_contextual_type_snapshot("(F", context, 0, 0, 0, LineEntry::InLine, None);
@@ -1516,41 +1502,31 @@ fn type_arrow_rhs_valid_control_has_no_recovery() {
 }
 
 #[test]
-fn type_parenthesized_t4p_nested_typeapply_restores_non_typeapply_payload_phase() {
+fn type_parenthesized_t4p_nested_groups_start_fresh_type_applications() {
     let source = ":{Tag (G (F A)) (F A)}";
     let (green, exit, facts) = run_type_with_structural_diagnostics(source);
     assert_eq!(green.to_string(), source);
     assert!(matches!(exit, Some(Err(Either::Right(_)))));
-    assert_eq!(facts, [(StructuralKind::Missing, (12)..(12))]);
+    assert!(facts.is_empty());
     let groups = SyntaxNode::new_root(green)
         .descendants()
         .filter(|node| node.kind() == SyntaxKind::ParenthesizedTypeGroup)
         .collect::<Vec<_>>();
     assert_eq!(groups.len(), 3);
-    assert_eq!(
-        groups
-            .iter()
-            .filter(|group| {
-                group
-                    .children()
-                    .any(|node| node.kind() == SyntaxKind::Missing)
-            })
-            .count(),
-        1,
-    );
-    let restored = groups[1]
-        .children()
-        .find(|node| node.kind() == SyntaxKind::Missing)
-        .expect("the nested TypeApply separator belongs to its inner group");
-    assert_eq!(usize::from(restored.text_range().start()), 12);
-    assert_eq!(restored.parent(), Some(groups[1].clone()));
-    assert_eq!(groups[1].text().to_string(), "(F A)");
-    assert!(
-        groups[2]
+    for (group, text, argument) in [
+        (&groups[0], "(G (F A))", " (F A)"),
+        (&groups[1], "(F A)", " A"),
+        (&groups[2], "(F A)", " A"),
+    ] {
+        assert_eq!(group.text().to_string(), text);
+        let ty = group.first_child().expect("grouped type");
+        let args = ty
             .children()
-            .all(|node| node.kind() != SyntaxKind::Missing),
-        "the following non-TypeApply payload must see restored context"
-    );
+            .filter(|child| child.kind() == SyntaxKind::TypeApplyArgument)
+            .map(|child| child.text().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(args, [argument]);
+    }
 }
 
 #[test]

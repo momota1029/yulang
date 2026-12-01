@@ -303,6 +303,7 @@ pub enum SyntaxKind {
     /// Opaque, lossless recovery after exhausting the parser stack budget.
     NestingTooDeep,
     RecordTypeSpreadItem,
+    TypeNamedArgument,
 }
 
 impl From<SyntaxKind> for RowanSyntaxKind {
@@ -320,6 +321,7 @@ impl Language for YulangLanguage {
 
     fn kind_from_raw(raw: RowanSyntaxKind) -> Self::Kind {
         match raw.0 {
+            value if value == SyntaxKind::TypeNamedArgument as u16 => SyntaxKind::TypeNamedArgument,
             value if value == SyntaxKind::RecordTypeSpreadItem as u16 => {
                 SyntaxKind::RecordTypeSpreadItem
             }

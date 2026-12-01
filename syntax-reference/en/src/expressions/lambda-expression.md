@@ -17,14 +17,14 @@ LambdaExpression := "\\" LambdaHeaderGap LambdaParameter
                     { LambdaHeaderGap LambdaParameter }
                     LambdaHeaderGap ExactArrow OperatorChain
 
-LambdaParameter := Identifier | ParenthesizedPattern | RecordPattern
+LambdaParameter := Identifier | LabelPattern | ReferencePattern | ParenthesizedPattern | RecordPattern
 ExactArrow := "->"
 ```
 
 `LambdaHeaderGap` is empty or existing inline trivia with no logical layout newline.
-At least one parameter is required, and a bare parameter must be an identifier.
+A lambda requires at least one parameter. Identifiers, labels such as `'done`, and references such as `&ref` can appear bare.
 A record pattern can use its braces directly.
-Other patterns must be enclosed in parentheses.
+Enclose other patterns in parentheses.
 
 ```yulang
 \x -> x + 1
@@ -67,7 +67,7 @@ The body is an `OperatorChain` read with `MlMode::All`; it does not cross a call
 Its children occur in source order as `Backslash`, the parameters, `Arrow`, and the body's `OperatorChain`.
 Trivia remains in the same source order.
 
-A bare identifier parameter is a direct `Identifier` token with no `Pattern` wrapper.
+A bare ordinary identifier is a direct `Identifier` token. A bare label or reference is a `Pattern` node containing a `SigilIdentifier` token.
 A parenthesized parameter is a direct `Pattern` node containing `ParenthesizedPattern`.
 A record parameter is also a direct `Pattern` node containing the existing `RecordPattern`.
 A spread uses the existing `RecordPatternSpreadItem` within that `RecordPattern`.

@@ -7,7 +7,7 @@ Authoritative polymorphic-variant section、polymorphic-variant current-Item
 recovery authority、structured `Invalid` topology authorityに従う。2026年9月10日の
 polymorphic-variant foreign-close slot authorityはforeign-close wrapperを定める。
 
-type-only formの`:{A Int, B}`と`:A | :B Int`、tag/payload boundary、recoveryを対象とする。
+型の表記`:{A Int, B}`、`:A | :B Int`、`:A`、およびtagとpayloadの境界、回復を対象とする。
 expression/pattern variant、type semantics、lowering、inference、diagnostic wordingは
 対象外である。
 
@@ -29,9 +29,9 @@ qualifying newlineをtag boundaryとしてclassifyできるのはouter tag list�
 ## 3. 受理と境界
 
 canonical primary judgeはactive stop/caller-owned closeを返した後、ordinary name/number/`(`/`{`
-より先に`for`、adjacent `"'["`、adjacent `":{"`、最初のtag後に`| :tag`が続くcolon-tag列をprobeする。
+より先に`for`、隣接する`"'["`と`":{"`、および`:`から始まるtag列を調べる。
 bare `:`はcommitしない。`:{A}`はvariant primaryだが、`: {A}`、`:/*c*/{A}`、`:\n{A}`は受理しない。
-lone `:A`はbar formを開始しない。
+tagが1個なら、`:A`や`:A Int`のように波括弧と`|`を省ける。構文木には`PolymorphicVariantTag`が1個入る。
 
 admission後、outer brace/list ownerがtag/close recoveryを所有する。tag内のsame-line payload
 candidateはType-ML scopeのsiblingであり、互いのTypeApply tailではない。complete variantは

@@ -739,6 +739,7 @@ fn colon_body_normalized(
             fence,
             ambient,
             crate::sequence::SequenceOwner::IndentedActOperation,
+            false,
         ),
         Some(_) => {
             let (item, origin, line_entry) = act_item_normalized(

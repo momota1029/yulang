@@ -12,9 +12,12 @@ type-attached tail、companion、member semantics、conformance、lowering、res
 ImplDeclaration := [ VisibilityKw Gimpl+ ] ImplKw Gimpl-head RequiredTypeExpression(Impl::Head) ImplAfterHead
 VisibilityKw := MyKw | OurKw | PubKw
 ImplKw := exact maximal word "impl"
-ImplAfterHead := ImplDescription ImplBody | ImplBody
+ImplAfterHead := [ ImplDescription ] ( ImplBody | BodylessEnd ) | WhereClause ImplColonBody
 ImplDescription := DescriptionColon G0* RequiredTypeExpression(Impl::Description)
-ImplBody := BodylessSemicolon | BracedStatementBlockExpression | ImplColonBody
+ImplBody := BracedStatementBlockExpression | ImplColonBody
+BodylessEnd := Semicolon | dedent or same-indent newline | EOF
+WhereClause := "where" WhereGoal { "," WhereGoal }
+WhereGoal := TypeExpression [ ":" TypeExpression ]
 ImplColonBody := BodyColon G0* RequiredCanonicalStatement(Impl::Body) [ InlineTerminalSemicolon ] | BodyColon Gimpl-indent IndentedStatementBlock(Impl::IndentedStatement)
 G0* := physical newlineを含まないmaximal trivia
 Gimpl-indent := declaration baseよりstrictly deeperなindentへ続くnon-empty continuation trivia
@@ -29,29 +32,28 @@ exact bareまたはvisibility-ledの`impl`がこの宣言を選ぶ。
 `implFoo`、`implement`、`my_impl`は分割しない。
 headの後のfirst bare colonは、その後のtriviaにphysical newlineがない場合だけdescription colonである。
 descriptionの後のcolonはbody colonである。
-`;`、`{`、body colonが三つのbody formを選ぶ。
-outer separator、dedent、matching close、unclaimed boundaryはouter ownerに残る。
+本体は`{`または本体の`:`で始まる。`;`、同じか浅い字下げへの改行、またはファイル末尾で本体なしの宣言が終わる。深い字下げへの改行はheadの続きを読む。
+headと本体の`:`の間に`where`を置ける。本体をインデントで書く場合は、先頭にも`where`を置ける。制約は`R T`、`T: R`、`Z`の形をコンマで区切って並べる。
 
 ## 4. Source-order Rowan schema
 
 ```text
-ImplDeclaration := [ VisibilityKw Trivia ] ImplKw Trivia TypeExpression [ ImplDescription ] ( Semicolon | BracedStatementBlockExpression | Colon ( Statement [ Semicolon ] | IndentedStatementBlock ) )
+ImplDeclaration := [ VisibilityKw Trivia ] ImplKw Trivia TypeExpression [ ImplDescription | WhereClause ] [ Semicolon | BracedStatementBlockExpression | Colon ( Statement [ Semicolon ] | IndentedStatementBlock ) ]
 ImplDescription := Colon Trivia TypeExpression
 ```
 
-declarationはhead一つ、descriptionを0または1個、selected body form一つを持つ。
-header、body、member-list、separatorのwrapperは作らない。
+宣言はheadを1個持つ。headの後のdescription、`WhereClause`、本体、終端の`;`は、書かれた形に応じて直接の子になる。
 
 ## 5. Recovery CST
 
 absent headは`Missing(Impl::Head)`であり、body introducerへcascadeしない。
 accepted description colonの後のmissing descriptionは`Missing(Impl::Description)`であり、same-causeのbody recoveryを作らない。
-complete headの後のabsent body starterは`Missing(Impl::BodyIntroducer)`である。
+本体の開始記号や本体なしの終端を要する位置では、欠けていれば`Missing(Impl::BodyIntroducer)`になる。
 accepted body colonの後のabsent inline bodyは`Missing(Impl::Body)`である。
 acceptedまたはretried headまたはdescription contentが始まった後のmalformed nested contentはTypeExpression ownerに残り、bracedとindented recoveryはselected child nodeに残る。
 
 ```xml
-<ImplDeclaration><ImplKw text="impl" /><Whitespace text=" " /><TypeExpression><Identifier text="T" /></TypeExpression><Missing /></ImplDeclaration>
+<ImplDeclaration><ImplKw text="impl" /><Whitespace text=" " /><TypeExpression><Identifier text="T" /></TypeExpression></ImplDeclaration>
 ```
 
 initial malformed head runは、`ImplDeclaration`に直接置く`Error+`である。
@@ -64,7 +66,7 @@ initial malformed description runは、`ImplDescription`に直接置く。
 
 ## 6. SourceとCSTの例
 
-受理する`impl int: Eq;`はdescription一つとbodyless body一つを持つ。
+`impl int: Eq;`は本体なしの宣言で、descriptionと終端の`;`を持つ。
 
 ```xml
 <ImplDeclaration><ImplKw text="impl" /><Whitespace text=" " /><TypeExpression><Identifier text="int" /></TypeExpression><ImplDescription><Colon text=":" /><Whitespace text=" " /><TypeExpression><Identifier text="Eq" /></TypeExpression></ImplDescription><Semicolon text=";" /></ImplDeclaration>

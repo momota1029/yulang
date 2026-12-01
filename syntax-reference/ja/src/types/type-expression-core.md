@@ -45,13 +45,13 @@ applyを判定する。
 `F A ::B`のpathはouter typeに属する。arrowは完全なRHSを所有するため`A -> B -> C`
 はright-associativeになる。same-line name-shaped path segmentはcontextual word
 boundaryより優先するが、newline-bearing contextual boundaryはcallerに残る。committed
-callはfresh nested type scopeを作り、return後にenclosing boundaryを復元する。
+callはfresh nested type scopeを作り、return後にenclosing boundaryを復元する。丸括弧で囲まれた型では、外側の型適用から独立して内側の型適用が始まる。
 
 ## 4. Direct Rowan CST
 
 `TypeExpression`はprimary、source-orderの`TypePathTail`、`TypeCallTail`、
 `TypeApplyArgument`、最大一つの`TypeArrowTail`を持つ。`ParenthesizedTypeGroup`と
-`TypeCallTail`はpunctuation、trivia、direct `TypeExpression` itemをsource orderで持つ。
+`TypeCallTail`はpunctuation、trivia、direct `TypeExpression` itemをsource orderで持つ。`impl`のheadと`where`のrole goalでは、`value = char`のような名前付き引数を`TypeNamedArgument`に格納する。
 
 `TypePathTail`は`::`、trivia、segmentを持つ。apply boundaryとargumentは
 `TypeApplyArgument`で表す。groupにはsynthetic grouping、tuple、separator nodeを

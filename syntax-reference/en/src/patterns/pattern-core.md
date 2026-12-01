@@ -44,9 +44,8 @@ pattern_base := if OpeningTrivia ends after a physical newline
 Later tokens and recovery positions do not recompute that base.
 
 An adjacent `~"` routes a Pattern primary to `RuleLiteral`, using the same opener and multiline handling as the expression form.
-A bare one-quote opener remains accepted and also routes to the existing `RuleLiteral` CST.
-A quote run of three or more routes it to `StringLiteral`.
-Pattern has no `NormalString` route.
+Ordinary quoted strings, including `""`, produce a `StringLiteral` node.
+A run of three or more opening quotes produces a heredoc `StringLiteral` node.
 `RuleExpression` retains its own CST and is also admitted as a Pattern primary.
 
 ## 3. Order and ownership

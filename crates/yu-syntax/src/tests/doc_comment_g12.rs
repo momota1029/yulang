@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{SourceText, SyntaxEnvironment, SyntaxNode};
 
 #[test]
-fn undeclared_marker_after_operator_preserves_baseline_cst() {
+fn dash_comment_after_operator_is_trivia_in_the_operand() {
     let source: Arc<SourceText> = Arc::from("infix (+) 5.0.0 5.0.1 = add\nmy a = 1 + -- c\n    2");
     let parsed = crate::parse_file(
         source.clone(),
@@ -60,18 +60,12 @@ fn undeclared_marker_after_operator_preserves_baseline_cst() {
         InfixOperatorUse@36..38
           Whitespace@36..37 " "
           Operator@37..38 "+"
-        Whitespace@38..39 " "
-        Error@39..40 "-"
-        Error@40..41 "-"
-        IdentifierExpression@41..43
-          Whitespace@41..42 " "
-          Identifier@42..43 "c"
-        Newline@43..44 "\n"
-        Whitespace@44..48 "    "
-        MlArgument@48..49
-          OperatorChain@48..49
-            IntegerLiteral@48..49
-              Integer@48..49 "2"
+        IntegerLiteral@38..49
+          Whitespace@38..39 " "
+          LineComment@39..43 "-- c"
+          Newline@43..44 "\n"
+          Whitespace@44..48 "    "
+          Integer@48..49 "2"
 "#
     );
 }

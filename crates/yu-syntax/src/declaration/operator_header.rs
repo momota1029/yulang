@@ -24,7 +24,10 @@ use crate::{
     cursor::recovery::emit::{emit_recovery_error_run, emit_recovery_missing},
     cursor::{LexIn, SyntaxIn},
     lexical::{
-        current_item::{AcceptedPayload, CurrentItem, CurrentPayload, LineEntry, current_item},
+        current_item::{
+            AcceptedPayload, CurrentItem, CurrentPayload, LineEntry,
+            current_item_with_trivia_policy,
+        },
         item::{Item, LeadingTrivia, Token, TokenKind},
         lexer::{scan_exact_equals, scan_operator_shaped_unknown},
         yumark::FenceBoundary,
@@ -44,6 +47,7 @@ fn fixity(text: &str) -> Option<(OperatorFixity, SyntaxKind)> {
 fn name(text: &str) -> Option<&str> {
     let inner = text.strip_prefix('(')?.strip_suffix(')')?;
     (!inner.is_empty()
+        && !inner.starts_with("--")
         && inner.chars().all(|c| {
             !c.is_whitespace()
                 && !matches!(
@@ -136,17 +140,21 @@ fn next_slot_item(
     let CurrentItem {
         item,
         next_line_entry,
-    } = current_item(
+    } = current_item_with_trivia_policy(
         i.rb(),
         origin,
         line,
         fence,
-        |mut lex, gap, payload_origin, _, _| {
+        |_, leading, _| !leading.contains_line_break(),
+        |mut lex, leading, payload_origin, _, _| {
             let special = lex.token(|mut lex| {
                 let (accepted, text) = lex.rb().with_str(|mut lex| {
                     let first = lex.remainder().chars().next()?;
                     if first == '(' && operator_name {
                         lex.next()?;
+                        if lex.remainder().starts_with("--") {
+                            return None;
+                        }
                         while let Some(c) = lex.remainder().chars().next() {
                             if c == ')' {
                                 lex.next()?;
@@ -204,7 +212,7 @@ fn next_slot_item(
             crate::lexical::expression_item::scan_expression_payload_with_literals(
                 lex,
                 OperatorSite::Nud,
-                gap,
+                leading.has_ordinary_trivia(),
                 payload_origin,
                 fence,
                 0,

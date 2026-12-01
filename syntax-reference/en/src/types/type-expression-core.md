@@ -48,14 +48,17 @@ arrow owns its complete RHS, so `A -> B -> C` is right-associative. A
 same-line name-shaped path segment wins over a contextual word boundary, but a
 newline-bearing contextual boundary remains with its caller. A committed call
 creates a fresh nested type scope and restores the enclosing boundary after it
-returns.
+returns. Parentheses start a fresh type application, including when the group
+is itself an applied argument.
 
 ## 4. Direct Rowan CST
 
 `TypeExpression` contains its primary, source-order `TypePathTail`,
 `TypeCallTail`, and `TypeApplyArgument` children, and at most one
 `TypeArrowTail`. `ParenthesizedTypeGroup` and `TypeCallTail` contain their
-punctuation, trivia, and direct `TypeExpression` items in source order.
+punctuation, trivia, and direct `TypeExpression` items in source order. Calls in
+an `impl` head or `where` goal wrap named arguments such as `value = char` in
+`TypeNamedArgument`.
 
 `TypePathTail` contains `::`, its trivia, and the segment. An apply boundary
 and its argument are represented by `TypeApplyArgument`. A group has no

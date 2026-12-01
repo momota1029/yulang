@@ -13,6 +13,7 @@ pub(super) mod error_decl;
 pub(super) mod fields;
 pub(super) mod impl_decl;
 mod impl_tail;
+pub(super) use impl_tail::colon_following_has_physical_newline as colon_ends_line;
 pub(super) mod mod_decl;
 pub(super) mod operator_header;
 pub(super) mod role_decl;

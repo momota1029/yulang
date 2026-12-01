@@ -17,14 +17,14 @@ LambdaExpression := "\\" LambdaHeaderGap LambdaParameter
                     { LambdaHeaderGap LambdaParameter }
                     LambdaHeaderGap ExactArrow OperatorChain
 
-LambdaParameter := Identifier | ParenthesizedPattern | RecordPattern
+LambdaParameter := Identifier | LabelPattern | ReferencePattern | ParenthesizedPattern | RecordPattern
 ExactArrow := "->"
 ```
 
 `LambdaHeaderGap`は空、またはlogical layout newlineを含まない既存のinline triviaである。
-parameterは1個以上必要であり、bare parameterはidentifierに限る。
+仮引数は1個以上必要である。識別子、`'done`のようなlabel、`&ref`のような参照をそのまま書ける。
 record patternは波括弧のまま書ける。
-それ以外のpatternは丸括弧で囲む。
+ほかのpatternは丸括弧で囲む。
 
 ```yulang
 \x -> x + 1
@@ -67,7 +67,7 @@ bodyは`MlMode::All`の`OperatorChain`であり、callerのcomma、close、quali
 そのchildはsource orderで`Backslash`、parameter、`Arrow`、bodyの`OperatorChain`となる。
 triviaも同じsource orderに残る。
 
-bare identifier parameterはdirect `Identifier` tokenであり、`Pattern` wrapperを持たない。
+通常の識別子の仮引数は直接の`Identifier`トークンになる。labelと参照は`SigilIdentifier`を持つ`Pattern`ノードになる。
 parenthesized parameterはdirect `Pattern` nodeであり、その内側に`ParenthesizedPattern`を持つ。
 record parameterもdirect `Pattern` nodeであり、その内側に既存の`RecordPattern`を持つ。
 spreadは、その`RecordPattern`内の既存の`RecordPatternSpreadItem`となる。

@@ -14,7 +14,7 @@ role Index 'container 'key:
     our container.index: 'key -> value
 ```
 
-- `role` は、型が実装できる method と、associated type（`type value`）の集まり。associated type は、role 側に default（`type value = char`）がなければ `impl` で必ず `type value = ...` と指定する。default があれば省略できる（確定, 2026-11-04）。型引数を複数持てる。
+- `role` は、型が実装できる method と、associated type（`type value`）の集まり。associated type は、role 側に default（`type value = char`）がなければ `impl` で指定する。default があれば省略できる（確定, 2026-11-04）。型引数を複数持てる。
 - method header `our a.add: ...` の `a` は、実装対象の型の値（receiver）を表す。
 - method は default の本体を持てる（確定, 2026-11-04）。`impl` が書かなければ default が使われ、書けば上書きする。本体のない method（型 signature だけ）は `impl` が必ず書く。
 
@@ -56,6 +56,7 @@ impl Index str int:
 - `impl` は具体的な型にも、型引数を持つ一般的な型（`impl Display (list 'a)`）にも、一部の型引数だけを決めた型（`impl Display (list int)`）にも書ける（確定, 2026-11-04）。候補が重なれば曖昧エラー、重ならなければ共存する。
 - **`impl` の head の `_` は、名前を付けない型変数である**（確定, 2026-11-05）。`impl Add (ref _ int)` は `impl Add (ref 'e int)` と同じ意味で、使わない変数の名前を省略した書き方になる。`_` は出現のたびに別の変数として扱う（同じ変数を二箇所に使いたいときは名前を付ける）。`where` から参照することはできない。
 - role 名の直後の型が最初の型引数を埋め、後ろの型が残りを埋める。
+- `impl` の本体は `:` または `{` で始まる。本体を省くと、`;`、同じか浅い字下げへの改行、またはファイル末尾で宣言が終わる。深い字下げへの改行は通常の継続規則に従い、head の続きを読む。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
 - `impl` の中の `our` が候補として公開される。`my` は `impl` の中の helper。
 - 足りない method、role にない method は検査で報告される。
 - `struct` の `with:` の中にも `impl` を書ける。その場合、外側の struct が role の最初の型引数として前に足される。
@@ -83,7 +84,10 @@ my twice(x: 'a) =
     x.add x
 ```
 
-- `where` は型変数に role の制約を付ける。binding・`role`・`impl` の body の中に書ける。`act` の operation の署名にも、署名の下に `where` を書ける（確定, 2026-11-05）。
+- `where` は role の制約を書く。binding の本体や `act` の operation の署名の下に書ける（確定, 2026-11-05）。
+- `role` と `impl` のインデント本体では、先頭に `where` を置く。メンバーの後に現れる `where` は制約節として読まれない。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
+- `impl Wrap int where Container int:` のように、`impl` の head の後から本体の `:` までの間にも `where` を書ける。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
+- 制約には、型を並べる `where Left int, Right int`、型引数のない `where Z`、先頭の型を `:` の左に置く `where int: Left` がある。コンマで区切った一つの節に `where int: Left, Right int` のように混在させてよい。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
 - **`where` は書かなくても、未解決の role 制約が型に自動で付く**（確定, 2026-11-05）。`my twice(x) = x.add x` は `'a -> 'a where 'a: Add` と推論される。`x` の型が分からないまま現れた role の method は、その制約を残したまま進み、一般化のとき、環境由来でない型変数に付いた制約を型に持ち上げる。使う側で型変数が決まるたびに、その制約の解決が走る（`twice 1` なら `Add int`）。hover にも `where` が出る。
 - **関連型は、新しい型変数と等式で表す**（確定, 2026-11-05）。`my first(c) = c.index 0` の型は、戻り値に型の射影（`'c::value` のような式）を書かず、新しい型変数 `'v` を置いて、制約の側に関連型の等式を持たせる。
 
@@ -91,7 +95,7 @@ my twice(x: 'a) =
   first : 'c -> 'v where 'c: Index(int, value = 'v)
   ```
 
-  `'c` が決まって `impl` が選ばれたとき、その `impl` の `type value = ...` が `'v` に代入される。型はいつも「変数＋制約」の形で、型の等価判定に関連型の簡約を持ち込まない。表記は旧版（`main:spec/2026-06-06-syntax-design.md`）の dump 表示 `Index(key, value = item)` に合わせる（暫定。通常引数を括弧に入れるか、`impl Index str int` のように並べるかは章7で決める）。
+  `'c` が決まって `impl` が選ばれたとき、その `impl` の `type value = ...` が `'v` に代入される。型はいつも「変数＋制約」の形で、型の等価判定に関連型の簡約を持ち込まない。制約は `where 'c: Index(int, value = 'v)` または `where Index('c, int, value = 'v)` と書ける。`impl Index(str, int, value = char):` のように head で関連型を指定することも、従来どおり本体に `type value = char` と書くこともできる。位置引数だけなら `Index(int)` の形も使える。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
 - **関連型の変数は普通の型変数で、等式は先に束縛しない**（確定, 2026-11-05）。`'v` には、`'c` が決まる前でも他の型との一致の制約が積まれる（上の `first xs` の結果を `str` として使えば `'v ≥ …` / `'v ≤ str` が積まれる）。`impl` が選ばれて `type value = ...` が分かったとき、等式 `'v = value` の制約が足されて、それまでに積まれた制約と合わなければ、その時点で型エラーになる。`'v` に関連型専用の規則はない。
 - **一般化できない束縛に残った未解決の role 制約は、同じファイル（module）の終わりまで待つ**（確定, 2026-11-05）。`my z = default ()` のように値でない束縛は一般化されず、`'a: Default` は単相の変数のまま残る。同じファイルの使い方で決まればそれでよく、ファイルの終わりでも決まらなければ、その時点でエラーにする（どの型の `Default` か決まらない）。決まっていない型変数は、ファイルの境界を越えて公開されない。
   - **ファイルの終わりの検査には、そのファイルで見える `impl` の集合を使う**（確定, 2026-11-05）。そのファイルが読み込んだ（`use` で見える）`impl` と、そのファイルが自分で書いた `impl` が候補で、他のファイルにだけある `impl` は含めない（章6.2）。この集合を使うのは、**型が決まった role 制約**の検査（見える `impl` で一つに決まる／曖昧／見つからない）だけである。ファイルの終わりまで型変数が決まらなかった場合は、見える `impl` が一つしかなくても**その型に決めない**。role 制約が付いていてもエラー（どの型か決まらない）にして、注釈で決めさせる（確定, 2026-11-05。`impl` を足しても既存のコードが壊れないようにするため）。
@@ -99,11 +103,13 @@ my twice(x: 'a) =
   1. 条件の型の大きさの合計が、`impl` の head の型の大きさの合計より**真に小さい**（型構築子と型変数を一個ずつ数える）。
   2. どの型変数も、条件の中での出現回数が head の中での出現回数を超えない。
 
+  `impl` の head で record 型を引数に渡すときは `impl R ({x: int}):` のように丸括弧で囲む。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
+
   **大きさの数え方（確定, 2026-11-07, ユーザーの決定）**: 大きさと出現回数は、**隠れた同名 field を取り除いた後の型**で数える（4.3: 隠れた field は型の上でも無かったことになる）。
-  `impl R {x: int, x: int}` の 2 つ目の `x` は数えないので、`where {x: int}: R` は「真に小さい」にならず、宣言時に拒否される。隠れた field の無い普通の `impl` の扱いは変わらない。
+  `impl R ({x: int, x: int}):` の 2 つ目の `x` は数えないので、`where {x: int}: R` は「真に小さい」にならず、宣言時に拒否される。隠れた field の無い普通の `impl` の扱いは変わらない。
   理由: 書いたままの大きさで数えると、隠れた field を好きなだけ足して「小さい」ことにでき、解決が停止しない registry が作れる（Lean: `CommonRoleFiniteShadowObstruction.finite_tree_registry_undecidable`）。
 
-  **record の tail（`..'a`）を持つ head は、引き算を遅らせて解く**（確定, 2026-11-07, ユーザーの決定）。`impl R {x: int, ..'a} where 'a: R` のような head の `..'a` は、「head と要求同値になる任意の代入」ではなく、**record の引き算の結果として決まる残り**である。
+  **record の tail（`..'a`）を持つ head は、引き算を遅らせて解く**（確定, 2026-11-07, ユーザーの決定）。`impl R ({x: int, ..'a}) where 'a: R:` のような head の `..'a` は、「head と要求同値になる任意の代入」ではなく、**record の引き算の結果として決まる残り**である。
   `R {x: int, ..'a}` の形の goal は、`'a` が未解決のうちは**解かずに保留する**（解いてはいけない）。具体的な record が来て、`{x: int, y: str} <: {x: int, ..'a}` のような判定で先頭の field が引かれたときに初めて、`'a` が `{y: str}` のように決まる（4.3: 受ける側の要求を残りに回すとき、先頭で書いた field の要求だけを取り除く）。
   そのため、`'a` を「head が隠れた同名 field を作るように」選び直すことはできず、`where` の各条件の意味は head と具体的な goal から一つに決まる。保留した goal は、具体化されるまで解決の対象にならないので、解決は止まらないことがある形にならない。
   理由: 任意の核の registry に対する Lean の反例（`CommonRoleFiniteTailObstruction.normalized_registry_undecidable`: `R {x:int, ..a} where R a` で `a := {x:int}` と捕まえると head が同値になる）は、この「任意の代入」の読みに依存していた。
@@ -400,7 +406,7 @@ my q: (int, str) = p              // 成分ごとに cast: (int, str)
     impl W (list 'u):
         where 'u: Hold
         type out = {x: int}
-    impl Pick {x: 'a, ..'rest}:
+    impl Pick ({x: 'a, ..'rest}):
         type out = 'a
     // 需要 (list 'u): W(out = 'center) と 'center: Pick(out = 'result)。
     // Hold が保留で W は片付かない。'center の record の行の由来は W の出力だけ。
@@ -495,14 +501,14 @@ enum app_err:
   例: `impl Len (list 'a)`（where なし）に対する `len [loop 1]` は通り、`impl Show (list 'a) where Show 'a` に対する `show [loop 1]` は `Show μ`（μ は再帰型）に降りたところで拒否される。報告では、どの impl の where で到達したかを示す。
   **決定（2026-11-07, ユーザー）: 名前の付いた再帰型は対象外。** `enum tree` のように名前で終わる再帰型は、通常どおり解決する（`impl Show tree` に名前で当たる）。拒否されるのは、名前の無い構造的な再帰型だけ。
   **決定（2026-11-07, ユーザー）: 拒否の場所を一つ足す。** impl の head を goal に照合するとき、head の非変数 pattern が名前の無い構造的な再帰型の constructor を調べる必要が出た時点でも、「再帰型のため解決できない」と拒否する。
-  例: `impl Check {box: {tick: 'a}} where Check {box: 'a}` に、`μ = {tick: μ}` を使う `Check {box: μ}` を解決させると、`{tick: 'a}` を μ の中身に当てる時点で拒否される（goal の根 `{box: …}` は再帰型ではないので、根の規則だけでは拒否できなかった）。
+  例: `impl Check ({box: {tick: 'a}}) where Check {box: 'a}` に、`μ = {tick: μ}` を使う `Check {box: μ}` を解決させると、`{tick: 'a}` を μ の中身に当てる時点で拒否される（goal の根 `{box: …}` は再帰型ではないので、根の規則だけでは拒否できなかった）。
   `'a` のように再帰型を変数で捕まえるだけの照合（`Len (list μ)`）は通る。理由: 根の規則だけでは、再帰型を `pair` などの中に残したまま、互いに同値でない goal を無限に作る registry が作れ、解決の停止が停止問題と同じ難しさになる（Lean: `CommonRoleReachedRootObstruction.reached_root_registry_undecidable`）。
   **拒否と曖昧性の優先順位（確定, 2026-11-08, ユーザーの決定）: 拒否が先。** goal に当たる impl の候補のうち、どれか一つでも「名前の無い構造的な再帰型の constructor を調べる」必要があるなら、他の安全な候補がいくつあっても、「再帰型のため解決できない」と拒否する。安全な候補が 2 つ以上あっても、1 つだけでも、曖昧性や選択より先に拒否する。impl の宣言の順に依存せず、調べる候補を避けて選ぶこともしない。
   例: `impl Check ({box: 'a})`（変数で受ける）と `impl Check ({box: {next: 'b}})`（中身を見る）が同時に見えるとき、`check {box: loop 0}`（`loop 0` の型は再帰型 μ = {next: μ}）は、前者が当たるだけでは通らず、後者のために拒否される。
   **決定（2026-11-12, ユーザー）: 循環の上にある根も K2。** 再帰型の判定は、型のグラフで「根（または head の非変数 pattern が調べる位置）が**循環の上にある**か」で行う。循環は名前つきの型（`list` など）の**引数**を通ってもよい。名前つきの型の中身（body）は開かない（名前で終わる再帰型は今までどおり対象外）。
   例: `my nest(n) = [nest n]` の結果の型は μ ≈ list μ で、根そのものが循環の上にある。`display (nest 0)` も `len (nest 0)` も「再帰型のため解決できない」と拒否する（`impl Len (list 'a)` に where がなくても）。一方 `len [loop 1]` の型 `list ν` は、根の `list` から ν の循環に入るだけで、根は循環の上にないので通る（上の決定のまま）。
   理由: 根の頭が名前つきの型だと、「無名の構造的な型」だけを見る規則では `Display μ` → `Display μ` と同じ需要に戻り続け、解決が止まらない（Lean: `GeneralNominalProgressObstruction`）。
-  **決定（2026-11-28, ユーザー「等しい型は同じ扱い」）: 循環の上にあるかは、再帰型として等しい型を同じ点とみなして判定する。** 書かれた（推論された）グラフの形ではなく、等しい部分を一つにまとめた最小のグラフで見る。たとえば `μ = {tick: μ}` のとき `{box: {tick: μ}}` は `{box: μ}` と等しいので、`impl Check {box: {tick: 'a}}` が box の中身を調べる位置は循環の上にあり、どちらの入力でも K2 で拒否する。型として等しい入力で、書き方や推論の経路によって受理と拒否が分かれることはない。出典: `notes/design/dots-cycle-469-i92-existing-raw-boundary.md`。
+  **決定（2026-11-28, ユーザー「等しい型は同じ扱い」）: 循環の上にあるかは、再帰型として等しい型を同じ点とみなして判定する。** 書かれた（推論された）グラフの形ではなく、等しい部分を一つにまとめた最小のグラフで見る。たとえば `μ = {tick: μ}` のとき `{box: {tick: μ}}` は `{box: μ}` と等しいので、`impl Check ({box: {tick: 'a}})` が box の中身を調べる位置は循環の上にあり、どちらの入力でも K2 で拒否する。型として等しい入力で、書き方や推論の経路によって受理と拒否が分かれることはない。出典: `notes/design/dots-cycle-469-i92-existing-raw-boundary.md`。
   K2 は、これで **確定**。B4 の修正 statement は「goal の型・行から構造的な再帰型を除いた有限木」を前提に書き直す（`notes/questions/2026-11-07-b4-regular-resolution-decidability.md`）。
 
 （I1〜I6 は反映済み。J4 で cast の有効範囲を確定。）

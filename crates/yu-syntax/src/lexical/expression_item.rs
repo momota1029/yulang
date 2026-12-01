@@ -4,13 +4,14 @@ use reborrow_generic::short::Rb;
 use crate::{
     cursor::{LexIn, SyntaxIn},
     lexical::{
-        current_item::{AcceptedPayload, CurrentPayload, LineEntry, current_item_with_leading},
-        item::Item,
+        current_item::{
+            AcceptedPayload, CurrentPayload, LineEntry, current_item_with_trivia_policy,
+        },
+        item::{Item, LeadingView},
         lexer::{scan_expression_payload_with_symbols, scan_operator_shaped_unknown},
         observation::implicit_delimited_newline,
         operator_scan::OperatorSite,
         stops::Stops,
-        trivia::{TriviaObservation, observe_fenced_trivia},
         yumark::FenceBoundary,
     },
     literal::{
@@ -111,29 +112,31 @@ fn scan_expression_item_lexical_with_doc_boundary(
                 | SequenceOwner::BracedStatement
         )
     );
+    let is_doc_marker = |source: &str, leading: LeadingView<'_>, origin: usize| {
+        (matches!(site, OperatorSite::Led)
+            && declaration_doc.is_some_and(|doc| origin <= doc.start_line_end)
+            && source.starts_with("--")
+            && !source.starts_with("---"))
+            || (doc_boundary
+                && leading.indentation_after_newline() == Some(baseline)
+                && crate::yumark::judge::judge_document_marker(
+                    source,
+                    0,
+                    crate::yumark::judge::StatementPosition::CanonicalLineStart {
+                        base_col: baseline,
+                    },
+                )
+                .is_some())
+    };
     let (current, consumed) = i.with_str(|lex| {
-        let marker_boundary = matches!(site, OperatorSite::Led)
-            && (doc_boundary || declaration_doc.is_some())
-            && matches!(
-                observe_fenced_trivia(lex.remainder(), item_origin, line_entry, fence),
-                TriviaObservation::Visible(visible) if
-                    (declaration_doc.is_some_and(|doc|
-                        item_origin + lex.remainder().len() - visible.source.len() <= doc.start_line_end)
-                        && visible.source.starts_with("--")
-                        && !visible.source.starts_with("---"))
-                    || (doc_boundary && visible.indentation == Some(baseline)
-                        && crate::yumark::judge::judge_document_marker(
-                            visible.source, 0,
-                            crate::yumark::judge::StatementPosition::CanonicalLineStart { base_col: baseline },
-                        ).is_some())
-            );
-        current_item_with_leading(
+        current_item_with_trivia_policy(
             lex,
             item_origin,
             line_entry,
             fence,
+            |source, leading, origin| !is_doc_marker(source, leading, origin),
             |mut lex, leading, origin, fence, _| {
-                if marker_boundary {
+                if is_doc_marker(lex.remainder(), leading, origin) {
                     return lex
                         .token(scan_operator_shaped_unknown)
                         .map(|token| AcceptedPayload {
@@ -149,7 +152,13 @@ fn scan_expression_item_lexical_with_doc_boundary(
                     return Some(payload);
                 }
                 scan_expression_payload_with_literals(
-                    lex, site, leading.has_ordinary_trivia(), origin, fence, baseline, stops,
+                    lex,
+                    site,
+                    leading.has_ordinary_trivia(),
+                    origin,
+                    fence,
+                    baseline,
+                    stops,
                 )
             },
         )
@@ -206,11 +215,6 @@ pub(crate) fn scan_short_rule_literal_payload(mut i: LexIn) -> Option<AcceptedPa
 }
 
 pub(crate) fn scan_pattern_literal_payload(mut i: LexIn) -> Option<AcceptedPayload> {
-    // Pattern reserves one quote for RuleLiteral and three or more for String;
-    // keep the rejected two-quote run maximal as one ordinary recovery Item.
-    if quote_run(i.remainder()) == 2 {
-        return i.token(scan_operator_shaped_unknown).map(literal_payload);
-    }
     i.token(scan_pattern_literal_opener_token)
         .map(literal_payload)
 }

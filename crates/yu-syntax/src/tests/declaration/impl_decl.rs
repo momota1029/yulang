@@ -150,13 +150,7 @@ fn impl_schema_completed_type_statement_shell_composition() {
                 0,
                 0,
             ),
-            (
-                "  ",
-                vec![(Whitespace, false, "  "), (Missing, true, "")],
-                "",
-                1,
-                0,
-            ),
+            ("  ", vec![(Whitespace, false, "  ")], "", 0, 0),
             (
                 " @  ",
                 vec![(Whitespace, false, " "), (Error, false, "@")],
@@ -788,7 +782,7 @@ fn impl_required_types_schema_distinguishes_head_and_description() {
 }
 
 #[test]
-fn impl_schema_completed_head_or_description_selects_body_introducer() {
+fn impl_schema_completed_head_or_description_accepts_bodyless_end() {
     use SyntaxKind::*;
     for (prefix, base) in [("impl 型", 8), ("impl 型: D", 11)] {
         for (tail, suffix) in [
@@ -797,8 +791,8 @@ fn impl_schema_completed_head_or_description_selects_body_introducer() {
                 " {}",
                 vec![(Whitespace, 0..1), (BracedStatementBlockExpression, 1..3)],
             ),
-            ("  ", vec![(Whitespace, 0..2), (Missing, 2..2)]),
-            ("\r\n", vec![(Missing, 0..0)]),
+            ("  ", vec![(Whitespace, 0..2)]),
+            ("\r\n", vec![]),
             ("  )", vec![(Missing, 0..0)]),
             (" @  ", vec![(Whitespace, 0..1), (Error, 1..2)]),
             (" @\r\nnext", vec![(Whitespace, 0..1), (Error, 1..2)]),
@@ -990,30 +984,26 @@ fn impl_body_protected_fence_and_contextual_stop_keep_exact_handoff() {
         close_column: 0,
     };
     for (source, owned, expected) in [
-        (
-            "impl T\r\n> > ```\r\nouter",
-            "impl T",
-            (StructuralKind::Missing, 6..6),
-        ),
+        ("impl T\r\n> > ```\r\nouter", "impl T", None),
         (
             "impl T: D:\r\n> > ```\r\nouter",
             "impl T: D:",
-            (StructuralKind::Missing, 10..10),
+            Some((StructuralKind::Missing, 10..10)),
         ),
         (
             "impl T @\r\n> > ```\r\nouter",
             "impl T @",
-            (StructuralKind::ErrorGroup, 7..8),
+            Some((StructuralKind::ErrorGroup, 7..8)),
         ),
         (
             "impl T: D: @\r\n> > ```\r\nouter",
             "impl T: D: @",
-            (StructuralKind::ErrorGroup, 11..12),
+            Some((StructuralKind::ErrorGroup, 11..12)),
         ),
     ] {
         let (green, exit, remainder) = typed_impl(source, 0, Some(&fence));
         assert_eq!(green.to_string(), owned);
-        assert_eq!(structural_facts(&green), [expected], "{source:?}");
+        assert_eq!(structural_facts(&green), expected.as_slice(), "{source:?}");
         let item = pending_item(exit, LineEntry::PhysicalStart);
         let (leading, boundary) = emit_terminal_leading_text(item);
         assert_eq!(leading, "\r\n");
@@ -1099,18 +1089,13 @@ fn typed_impl<'s>(
 }
 
 #[test]
-fn impl_body_introducer_eof_retains_equal_indent_newline() {
-    use crate::structural_diagnostic::StructuralKind;
+fn impl_bodyless_eof_retains_equal_indent_newline() {
     for owned in ["impl T", "impl T: D"] {
         let source = format!("{owned}\r\n");
         let (green, exit, remainder) = typed_impl(&source, 0, None);
         assert_eq!(green.to_string(), owned);
         assert_eq!(remainder, "");
-        assert_eq!(
-            structural_facts(&green),
-            [(StructuralKind::Missing, owned.len()..owned.len())],
-            "{source:?}"
-        );
+        assert!(structural_facts(&green).is_empty(), "{source:?}");
         let mut item = pending_item(exit, LineEntry::InLine);
         assert!(item.payload_view().is_eof());
         assert_eq!(emit_pending_leading_text(&mut item), "\r\n");
@@ -1120,8 +1105,16 @@ fn impl_body_introducer_eof_retains_equal_indent_newline() {
 #[test]
 fn impl_body_structural_facts_keep_exact_ranges_and_leading_ownership() {
     use crate::structural_diagnostic::StructuralKind;
+    let source = "impl T   ";
+    let (green, exit, remainder) = typed_impl(source, 0, None);
+    assert_eq!(green.to_string(), source);
+    assert_eq!(remainder, "");
+    let mut item = pending_item(exit, LineEntry::InLine);
+    assert!(item.payload_view().is_eof());
+    assert_eq!(emit_pending_leading_text(&mut item), "");
+    assert!(structural_facts(&green).is_empty());
+
     for (source, kind, range, owned, leading) in [
-        ("impl T   ", StructuralKind::Missing, 9..9, "impl T   ", ""),
         ("impl T  )", StructuralKind::Missing, 6..6, "impl T", "  "),
         (
             "impl T @  ~   ;",
@@ -1441,7 +1434,7 @@ fn impl_head_and_description_use_full_nested_type_surface() {
 }
 
 #[test]
-fn impl_head_retains_inherited_type_ml_stop_before_spaced_arrow() {
+fn impl_head_parenthesized_argument_accepts_spaced_arrow() {
     let source = "impl F (A -> B) 't;";
     let (green, _, remainder) = run_impl_declaration(source, 0, 0, LineEntry::InLine, None);
     assert_eq!(green.to_string(), source);
@@ -1454,18 +1447,24 @@ fn impl_head_retains_inherited_type_ml_stop_before_spaced_arrow() {
         1
     );
     assert_eq!(count(&node, SyntaxKind::Missing), 0, "{node:#?}");
-    assert_eq!(count(&node, SyntaxKind::Error), 1, "{node:#?}");
-    let error = crate::tests::recovery_output::recovery_groups(&node)
-        .into_iter()
-        .next()
-        .expect("spaced arrow is not a tail in inherited Type-ML");
-    assert_eq!(error.to_string(), "->");
-    assert_eq!(usize::from(error.text_range().start()), 10);
-    assert_eq!(usize::from(error.text_range().end()), 12);
-    assert_eq!(
-        error.parent().unwrap().kind(),
-        SyntaxKind::ParenthesizedTypeGroup
-    );
+    assert_eq!(count(&node, SyntaxKind::Error), 0, "{node:#?}");
+    let group = node
+        .descendants()
+        .find(|child| child.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("parenthesized head argument");
+    let arrow = group
+        .first_child()
+        .unwrap()
+        .children()
+        .find(|child| child.kind() == SyntaxKind::TypeArrowTail)
+        .expect("spaced arrow belongs to the grouped type");
+    let token = arrow
+        .children_with_tokens()
+        .find(|child| child.kind() == SyntaxKind::Arrow)
+        .unwrap();
+    assert_eq!(token.to_string(), "->");
+    assert_eq!(usize::from(token.text_range().start()), 10);
+    assert_eq!(usize::from(token.text_range().end()), 12);
 }
 
 #[test]
@@ -1726,7 +1725,7 @@ fn impl_body_recovery_is_bounded_and_keeps_terminal_boundaries_pending() {
         let node = declaration(&green);
         assert_eq!(
             count(&node, SyntaxKind::Missing),
-            1,
+            0,
             "{source:?}\n{node:#?}"
         );
         assert_eq!(count(&node, SyntaxKind::Error), 0, "{source:?}\n{node:#?}");

@@ -6,10 +6,9 @@ use crate::operator_table::{OperatorFixities, OperatorFixity, OperatorKindSet, O
 
 use crate::cursor::LexIn;
 use crate::lexical::{
-    current_item::LineEntry,
     item::{OperatorToken, OperatorUse},
     stops::{Stops, active_stop},
-    trivia::{TriviaObservation, observe_fenced_trivia},
+    trivia::{TriviaObservation, observe_expression_trivia},
     yumark::FenceBoundary,
 };
 
@@ -40,12 +39,8 @@ pub(crate) fn scan_operator_fenced(
     let source = i.remainder();
     let (use_, end) = table.longest_source_match_then(source, |entry, end| {
         let kinds = entry.fixities().kinds();
-        let observation = observe_fenced_trivia(
-            &source[end..],
-            payload_origin.checked_add(end)?,
-            LineEntry::InLine,
-            fence,
-        );
+        let observation =
+            observe_expression_trivia(&source[end..], payload_origin.checked_add(end)?, fence);
         let post_whitespace = match &observation {
             TriviaObservation::Boundary => true,
             TriviaObservation::Visible(visible) => {
@@ -152,7 +147,7 @@ fn dangling_follower_fenced(
     stops: Stops,
     fence: Option<&FenceBoundary>,
 ) -> Option<()> {
-    match observe_fenced_trivia(source, source_origin, LineEntry::InLine, fence) {
+    match observe_expression_trivia(source, source_origin, fence) {
         TriviaObservation::Boundary => Some(()),
         TriviaObservation::Visible(visible) => {
             if visible

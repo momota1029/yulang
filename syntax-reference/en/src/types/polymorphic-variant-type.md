@@ -9,7 +9,7 @@ polymorphic-variant current-Item recovery authority, and the structured
 polymorphic-variant foreign-close slot authority governs its foreign-close
 wrapper.
 
-It covers the type-only forms `:{A Int, B}` and `:A | :B Int`, tag and payload boundaries, and
+It covers the type-only forms `:{A Int, B}`, `:A | :B Int`, and `:A`, tag and payload boundaries, and
 recovery. It does not define expression or pattern variants, type semantics,
 lowering, inference, or diagnostic wording.
 
@@ -32,10 +32,9 @@ a tag boundary.
 ## 3. Admission and boundaries
 
 The canonical primary judge returns active stops and caller-owned closes before
-it probes `for`, adjacent `"'["`, adjacent `":{"`, and a colon-tag sequence
-whose first tag is followed by `| :tag`. Bare `:` does not commit: `:{A}` is a
-variant primary, while `: {A}`, `:/*c*/{A}`, and `:\n{A}` are not. A lone `:A`
-does not admit the bar spelling.
+it probes `for`, adjacent `"'["`, adjacent `":{"`, and a colon-tag sequence.
+The braced form requires `{` directly after `:`. The unbraced form can contain one tag,
+as in `:A` or `:A Int`. It produces one `PolymorphicVariantTag` child.
 
 After admission, the outer brace/list owner controls tags and close recovery.
 Within a tag, same-line payload candidates are siblings in Type-ML scope, not

@@ -70,6 +70,7 @@ pub(super) fn type_effect_row_normalized(
         TokenKind::RBracket,
         baseline,
         TypeDelimitedOwner::EffectRow,
+        false,
         type_ml,
         outer_closes,
         caller_stops,
@@ -131,7 +132,7 @@ pub(super) fn type_polymorphic_variant_normalized(
     );
     item_origin = next_origin;
     if token_kind(&open) != Some(TokenKind::LBrace) {
-        return type_polymorphic_variant_bar_normalized(
+        return type_polymorphic_variant_unbraced_normalized(
             i,
             open,
             baseline,
@@ -188,7 +189,7 @@ pub(super) fn type_polymorphic_variant_normalized(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn type_polymorphic_variant_bar_normalized(
+fn type_polymorphic_variant_unbraced_normalized(
     mut i: SyntaxIn,
     mut item: Item,
     baseline: usize,
@@ -204,7 +205,6 @@ fn type_polymorphic_variant_bar_normalized(
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
-    let mut saw_bar = false;
     loop {
         if !is_type_polymorphic_variant_tag_name(&item) {
             emit_polymorphic_variant_token_error(i.rb(), item, item_origin);
@@ -271,9 +271,6 @@ fn type_polymorphic_variant_bar_normalized(
             ),
             Err(Either::Left(next)) => (next, item_origin, line_entry),
             Err(Either::Right(end)) => {
-                if !saw_bar {
-                    emit_polymorphic_variant_missing(i.rb(), &end.item, item_origin);
-                }
                 i.state.finish_node();
                 return complete(handoff(end.item), line_entry);
             }
@@ -281,10 +278,6 @@ fn type_polymorphic_variant_bar_normalized(
         item_origin = next_origin;
         line_entry = next_line_entry;
         if token_kind(&next) != Some(TokenKind::Pipe) {
-            // The colon spelling is reserved for a non-singleton tag sequence.
-            if !saw_bar {
-                emit_polymorphic_variant_missing(i.rb(), &next, item_origin);
-            }
             i.state.finish_node();
             return continue_type_tail_normalized(
                 i,
@@ -304,7 +297,6 @@ fn type_polymorphic_variant_bar_normalized(
         }
         next.emit_all_remaining_leading(&mut *i.state);
         emit_token_item(&mut i, next);
-        saw_bar = true;
         let (mut colon, colon_origin, colon_line_entry) =
             type_nud_item_with_pipe_lexical_normalized(
                 i.rb(),

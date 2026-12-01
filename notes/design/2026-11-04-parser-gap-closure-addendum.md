@@ -78,6 +78,8 @@ The pattern opener also accepts `~"`. `rule_literal_normalized` is shared with t
 
 Result (2026-11-04): measured before the change, the bare `"..."` arm pattern was already a clean `RuleLiteral` in both `case` and `catch`; it stays accepted (no CST change). `~"` is now a Pattern NUD opener sharing `rule_literal_normalized`; in Pattern tail position `x ~"a"` is unchanged (not a primary), and `~name` keeps its recovery.
 
+Decision (2026-12-01, language owner): a bare quoted arm pattern builds a `StringLiteral`. The `~"` opener selects `RuleLiteral` and its captures. This supersedes the bare-rule result above.
+
 ### WP-9 bare-name pattern application (`just x`, `op x, k`)
 
 A pattern head that is a bare identifier followed on the same line by an argument is a `PatternMlApplicationTail`, when the arm stop set is active. The parser decides structure only; whether the head is a binding or a variant is name resolution's decision (`spec/03b-patterns.md` §3b.2).

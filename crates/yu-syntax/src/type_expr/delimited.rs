@@ -7,7 +7,8 @@ use crate::syntax_kind::SyntaxKind;
 use crate::type_expr::{
     TypeMlContext, TypeOuterBoundary, is_type_caller_boundary, is_type_deeper_newline,
     is_type_implicit_boundary, is_type_mismatched_close, is_type_nud, is_type_outer_close,
-    is_type_separator, type_chain_trivia, type_delimited_baseline, type_expr_from_nud_normalized,
+    is_type_separator, required_type_expr_inner_normalized, type_chain_trivia,
+    type_delimited_baseline, type_expr_from_nud_normalized,
     type_nud_item_with_pipe_lexical_normalized, with_type_outer_close,
 };
 use crate::{
@@ -19,9 +20,11 @@ use crate::{
     lexical::{
         current_item::LineEntry,
         item::{Item, LeadingTrivia, TokenKind},
+        lexer::is_exact_equals_source,
         observation::token_kind,
         position::{advanced_origin, suffix_marker},
         stops::Stops,
+        trivia::{TriviaObservation, observe_fenced_trivia},
         yumark::FenceBoundary,
     },
 };
@@ -40,6 +43,7 @@ pub(super) fn type_delimited_normalized(
     close: TokenKind,
     incoming_baseline: usize,
     owner: TypeDelimitedOwner,
+    named_arguments: bool,
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
@@ -55,6 +59,7 @@ pub(super) fn type_delimited_normalized(
             close,
             incoming_baseline,
             owner,
+            named_arguments,
             type_ml,
             outer_closes,
             caller_stops,
@@ -73,6 +78,7 @@ fn type_delimited_normalized_contents(
     close: TokenKind,
     incoming_baseline: usize,
     owner: TypeDelimitedOwner,
+    named_arguments: bool,
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
@@ -296,23 +302,85 @@ fn type_delimited_normalized_contents(
         }
 
         call_item_pending = false;
+        let named = named_arguments
+            && token_kind(&item) == Some(TokenKind::Identifier)
+            && i.rb()
+                .map(
+                    |lex: crate::cursor::LexIn| match observe_fenced_trivia(
+                        lex.remainder(),
+                        item_origin,
+                        line_entry,
+                        fence,
+                    ) {
+                        TriviaObservation::Visible(visible) if visible.indentation.is_none() => {
+                            is_exact_equals_source(visible.source).then_some(())
+                        }
+                        _ => None,
+                    },
+                    |()| (),
+                )
+                .is_some();
+        if named {
+            i.state.start_node(SyntaxKind::TypeNamedArgument.into());
+            emit_token_item(&mut i, item);
+            (item, item_origin, line_entry) = type_nud_item_with_pipe_lexical_normalized(
+                i.rb(),
+                item_origin,
+                line_entry,
+                fence,
+                pipe_lexical,
+                ambient,
+            );
+            debug_assert_eq!(token_kind(&item), Some(TokenKind::Equals));
+            emit_token_item(&mut i, item);
+            (item, item_origin, line_entry) = type_nud_item_with_pipe_lexical_normalized(
+                i.rb(),
+                item_origin,
+                line_entry,
+                fence,
+                pipe_lexical,
+                ambient,
+            );
+        }
         let entry = suffix_marker(i.rb());
-        let exit = type_expr_from_nud_normalized(
-            i.rb(),
-            item,
-            baseline,
-            item_type_ml,
-            None,
-            true,
-            with_type_outer_close(outer_closes, close),
-            caller_stops,
-            TypeOuterBoundary::NONE,
-            pipe_lexical,
-            item_origin,
-            line_entry,
-            fence,
-            ambient,
-        );
+        let exit = if named {
+            let (exit, _) = required_type_expr_inner_normalized(
+                i.rb(),
+                item,
+                baseline,
+                None,
+                true,
+                with_type_outer_close(outer_closes, close),
+                caller_stops,
+                TypeOuterBoundary::NONE,
+                Default::default(),
+                item_type_ml,
+                pipe_lexical,
+                item_origin,
+                line_entry,
+                fence,
+                ambient,
+            );
+            i.state.finish_node();
+            exit
+        } else {
+            type_expr_from_nud_normalized(
+                i.rb(),
+                item,
+                baseline,
+                item_type_ml,
+                None,
+                true,
+                with_type_outer_close(outer_closes, close),
+                caller_stops,
+                TypeOuterBoundary::NONE,
+                pipe_lexical,
+                item_origin,
+                line_entry,
+                fence,
+                ambient,
+            )
+        };
         item_origin = advanced_origin(item_origin, entry, i.rb());
         item = match exit {
             NormalizedExit::Complete(Ok(()), next_line_entry) => {
