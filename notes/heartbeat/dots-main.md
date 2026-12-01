@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 570
-status: running
+status: completed
 started: 2026-12-01T22:28:17.518Z
-updated: 2026-12-01T22:54:10.340Z
-elapsed_min: 25.9
-activity: I-111 固定 Prop と I-112 の実正例二本の適用を厳格検査。固定版の読み戻しを実施
+updated: 2026-12-01T22:56:03.025Z
+elapsed_min: 27.8
+activity: 案1の固定命題と実正例二本の全前提＋適用を厳格確認。元四本の parser gap を切り分け
 workspace: cloud scratch (isolated focused checks)
 last_local_commit: none
-resume_hint: 新型付け・lowering・parser は未変更。固定版の source と監査を再生。次周は I-112 の一つの修理段。
+resume_hint: 最新 I-112 の順に G13/G14/G20/G21 を一つの修理段とし、全前提を満たす実正例を伴って新 Prop を固定。旧固定命題を変更しない。
+report: notes/handoff/dots-cycle-570.md
