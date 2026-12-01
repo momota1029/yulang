@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74I107RawOrdinaryChain555
+
+#print axioms Yulang.I107FixedGoals550.raw_subtype_chain_reads_exactly_ordered_original_facts555
+#print axioms Yulang.I107FixedGoals550.a_chain_of_original_subtype_facts_has_model_meaning555
+#print axioms Yulang.I107FixedGoals550.the_chain_leaf_checker_reads_only_original_ordinary_subtyping_facts555
