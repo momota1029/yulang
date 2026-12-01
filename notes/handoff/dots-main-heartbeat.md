@@ -3,9 +3,9 @@
 cycle: 571
 status: running
 started: 2026-12-01T23:26:07.751107+00:00
-updated: 2026-12-01T23:50:19.288Z
-elapsed_min: 24.2
-activity: I-112 の旧境界対照を追加: C551 の両検査器が書込み変更を観測しないこと、旧 slot で実 bool を int として認証できることを確認
+updated: 2026-12-01T23:55:56.637Z
+elapsed_min: 29.8
+activity: 旧境界対照の公開・読み戻しと Lean 再生が完了。G21 mixed 例で旧 named source head が作れない理由を独立に型検査
 workspace: cloud scratch (isolated focused checks)
 last_local_commit: none
-resume_hint: 旧対照 2 ファイルを GitHub から読み戻し、厳格な再生と境界の限界の照合を行う。
+resume_hint: 固定命題は無変更。scope の対照の記録と、次周の検査器実装の接続先を確認する。
