@@ -10971,3 +10971,7 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.find_original_after_iff_legacy_cycle566
 #print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.Fixture566.optional_search_replays_changed_original_positions566
 #print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.Fixture566.one_direction_does_not_emit_optional_wire566
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.explicitTables_correct
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.buildBoundTable_matches
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.buildReturnTable_matches
+#print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.findOriginalPositiveMaterialized566_matches
