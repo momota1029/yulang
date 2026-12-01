@@ -1,8 +1,4 @@
-//! One transient, fence-aware lexical current-Item constructor.
-//!
-//! This module owns only a live lexical transaction and one Item's physical
-//! leading parts.  Grammar owners receive its completed Item immediately;
-//! neither the line fact nor the fence capability is retained.
+//! One fence-aware lexical current-Item constructor.
 
 use reborrow_generic::short::Rb;
 
@@ -178,18 +174,23 @@ where
         Some(_) => Item::finish(leading, payload, foreign, item_origin)
             .expect("one current Item owns ordered in-range foreign splits"),
     };
-    let successor = payload_origin + item.payload_view().spelling().map_or(0, str::len);
-    // A colon application such as `say:` is an executable statement head,
-    // independent of its callee's spelling. Only unmatched owners use it.
-    let suffix = i.remainder().trim_start_matches([' ', '\t']);
-    let colon_head = item.payload_view().token_kind() == Some(super::item::TokenKind::Identifier)
-        && suffix.starts_with(':')
-        && !suffix.starts_with("::");
-    item.mark_unmatched_boundary(unmatched_baseline, successor, colon_head);
+    if unmatched_baseline.is_some() {
+        let successor = payload_origin + item.payload_view().spelling().map_or(0, str::len);
+        let colon_head = is_colon_statement_head(&item, i.remainder());
+        item.mark_unmatched_boundary(unmatched_baseline, successor, colon_head);
+    }
     Some(CurrentItem {
         item,
         next_line_entry,
     })
+}
+
+// A colon application such as `say:` can end an unmatched delimiter.
+pub(crate) fn is_colon_statement_head(item: &Item, remainder: &str) -> bool {
+    let suffix = remainder.trim_start_matches([' ', '\t']);
+    item.payload_view().token_kind() == Some(super::item::TokenKind::Identifier)
+        && suffix.starts_with(':')
+        && !suffix.starts_with("::")
 }
 
 fn boundary_item(

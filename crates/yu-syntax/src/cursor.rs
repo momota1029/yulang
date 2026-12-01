@@ -288,7 +288,11 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
     }
 
     pub(crate) fn delimiter_is_unmatched(&self) -> bool {
-        self.recover.delimiter.baseline.is_some()
+        self.unmatched_delimiter_baseline().is_some()
+    }
+
+    pub(crate) fn unmatched_delimiter_baseline(&self) -> Option<usize> {
+        self.recover.delimiter.baseline
     }
 
     pub(crate) fn closer_is_paired(&self, successor: usize) -> bool {

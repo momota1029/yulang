@@ -7245,3 +7245,83 @@ fn use_c9_reaches_every_canonical_statement_site_but_not_inline_expression_sites
         );
     }
 }
+
+#[test]
+fn use_operator_lookahead_preserves_cst_and_recovery() {
+    use std::{fmt::Write as _, sync::Arc};
+
+    use rowan::{NodeOrToken, WalkEvent};
+
+    let cases = [
+        "use std::ops::(+)",
+        "use m::{(==), x}",
+        "use m::{{(==), x}, y::(+)}",
+        "use m::(",
+        "use m::()",
+        "use m::(foo)",
+        "use m::(and)",
+        "use m::(if?)",
+        "use m::(+",
+        "use m::(+ as x",
+        "use m::( +)",
+        "use m::(/*gap*/+)",
+        "use m::(\n+)",
+        "use m::(+\n)",
+        "use m:: (+)",
+        "use m::# (+)",
+        "use m::# (foo)",
+        "use m::# ()",
+        "use m::{(), x}",
+        "use m::{(foo), x}",
+        "use m::{a::(, y}",
+        "use m::{a::(+\n), x}",
+        "use m::* without (+)",
+        "use m::* without ()",
+        "use m::* without (foo)",
+        "use m::* without (and)",
+        "use m::* without (if?)",
+        "use m::* without (\n+)",
+        "use m::* without (+\n)",
+        "use m::* without (\nsay: 1\nuse n",
+        "use m::* without # (+)",
+        "use m::(*)",
+        "use m::(⊕)",
+        "use m::(/)",
+        "use m::(->)",
+    ];
+    let expected = include_str!("use_operator_lookahead.tsv");
+    assert_eq!(expected.lines().count(), cases.len());
+    for (source, expected) in cases.into_iter().zip(expected.lines()) {
+        let source_text = Arc::<str>::from(source);
+        let parsed = crate::parse_file(
+            source_text.clone(),
+            Arc::new(crate::scan_header(source_text)),
+            Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+
+        // The round trip and token byte lengths recover each token's exact text.
+        let mut cst = String::new();
+        for event in root.preorder_with_tokens() {
+            match event {
+                WalkEvent::Enter(NodeOrToken::Node(node)) => {
+                    write!(cst, " ({:?}", node.kind()).unwrap();
+                }
+                WalkEvent::Enter(NodeOrToken::Token(token)) => {
+                    write!(cst, " {:?}:{}", token.kind(), token.text().len()).unwrap();
+                }
+                WalkEvent::Leave(NodeOrToken::Node(_)) => cst.push(')'),
+                WalkEvent::Leave(NodeOrToken::Token(_)) => {}
+            }
+        }
+        let diagnostics: Vec<_> = parsed
+            .syntax_diagnostics()
+            .unwrap()
+            .into_iter()
+            .map(|diagnostic| (diagnostic.identity().kind(), diagnostic.primary().clone()))
+            .collect();
+        let actual = format!("{source:?}\t{}\t{diagnostics:?}", cst.trim_start());
+        assert_eq!(actual, expected, "{source:?}");
+    }
+}

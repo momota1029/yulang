@@ -41,6 +41,11 @@ impl ErrorRunOutput<'_, '_, '_> {
             .expect("an Error-run lexical operation is total")
     }
 
+    /// Commit the source extent of an Item scanned from a local suffix.
+    pub(crate) fn advance_bytes(&mut self, length: usize) {
+        self.input.advance_bytes(length);
+    }
+
     pub(crate) fn emit_item_as(&mut self, item: Item, successor_origin: usize) -> ItemExtent {
         let extent = item.extent(successor_origin);
         self.include_extent(extent.recovery_range());
