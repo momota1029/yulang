@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 569
-status: completed
-started: 2026-12-01T21:26:38.028Z
-updated: 2026-12-01T21:27:50.602Z
-elapsed_min: 1.2
-activity: I-110 に変更なし。提案の参照と I-109 の統合を確認し、採否待ちで終了
-workspace: none (GitHub only)
+cycle: 570
+status: running
+started: 2026-12-01T22:28:17.518Z
+updated: 2026-12-01T22:28:47.724Z
+elapsed_min: 0.3
+activity: I-111 の案1選択を確認。固定目標の設計と四つの完全なソースの parser 検証を準備
+workspace: pending (focused Lean and parser)
 last_local_commit: none
-resume_hint: 最新 inbox と採否を先に確認。未選択なら案の実装・証明・目標固定を始めない。
-report: notes/handoff/dots-cycle-569.md
+resume_hint: integration/m1-final a0ee4719731782d06a8b736232a832d9dc2c5351 の I-111 を読み直し、parser 改修や lowering 実装をしない。最終 Prop と段の設計を検証する。
