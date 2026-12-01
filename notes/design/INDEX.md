@@ -758,3 +758,11 @@ The type-inference core calculus will be written in Lean and a companion documen
 - [cycle263 multi-owner and Plan-free finite basis](2026-11-18-cycle263-multi-owner.md) — Draft, 2026-11-18, finite rebase/source-head bridges; not a complete compiler.
 
 - [cycle264 source transition draft](2026-11-18-cycle264-source-transition.md)
+
+- [C561: 元 SourceLedger 生産の固定命題](dots-cycle-561-original-source-ledger.md) (I-109, 2026-12-01, 有限の元イベント入力).
+
+- [C563: 元 G07 選択・本体と G08 catalogue の固定目標](dots-cycle-563-original-g07-g08-supply.md) (I-109, 2026-12-01).
+
+- [C564: 元 G07/G08 の共通供給の証明](dots-cycle-564-shared-original-g07-g08-supply.md) (I-109, 2026-12-01).
+
+- [C565: G03b の元 phase 一回の固定目標](dots-cycle-565-original-g03b-phase-goal.md) (I-109, 2026-12-01).

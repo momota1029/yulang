@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74GD1FixedGoal557
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.GD1FixedGoal557.GD1FixedGoal
+#print axioms Yulang.GeneralDeclarativeI65.I72.GD1FixedGoal557.NamedFiniteShellFragment
+#print axioms Yulang.GeneralDeclarativeI65.I72.GD1FixedGoal557.OriginalPositiveWire
+#print axioms Yulang.GeneralDeclarativeI65.I72.GD1FixedGoal557.OriginalBadCapture
