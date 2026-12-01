@@ -3,9 +3,9 @@
 cycle: 565
 status: running
 started: 2026-12-01T17:28:32.600Z
-updated: 2026-12-01T17:28:50.415Z
-elapsed_min: 0
-activity: I-109 の最終段 G03b。実 author/capture 相遷移の固定命題だけを照合
+updated: 2026-12-01T17:38:29.379Z
+elapsed_min: 9
+activity: G03b の一回の実相遷移を固定。型と C453/C454 の境界を検証し、公開バイトを照合中（証明は開始しない）
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c565
 last_local_commit: none
-resume_hint: C556 の承認済み形と C551 一覧を最新の実頂点・実辺・ordinal と照合。固定周では証明しない。
+resume_hint: 旧 centerPair の実適用後に、ordinal 付き実辺と全元子を読む目標。今回固定のみ。
