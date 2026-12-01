@@ -812,9 +812,9 @@ fn actual_expression_and_pattern_routes_publish_rule_structural_facts() {
     use crate::{handoff::MlMode, pattern::pattern_normalized, statement::StatementLineHandoff};
     for (source, pattern, at) in [
         ("~\":\"", false, 3),
-        ("\":\"", true, 2),
+        ("~\":\"", true, 3),
         ("~\"{a.}\"", false, 5),
-        ("\"{a::}\"", true, 5),
+        ("~\"{a::}\"", true, 6),
     ] {
         let operators = OperatorTable::empty();
         let mut recover = Recover::new_for_test(&operators);

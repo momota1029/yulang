@@ -16,8 +16,8 @@ use crate::{
     cursor::{LexIn, SyntaxIn},
     handoff::{Either, NormalizedExit, complete, handoff},
     lexical::{
-        current_item::{LineEntry, current_item},
-        expression_item::scan_pattern_quote_literal_payload,
+        current_item::{LineEntry, current_item_with_leading},
+        expression_item::{scan_pattern_quote_literal_payload, scan_short_rule_literal_payload},
         item::{Item, LeadingTrivia, Payload, TokenKind},
         lexer::{scan_identifier, scan_pattern_nud_payload, scan_pattern_payload},
         observation::{
@@ -174,8 +174,8 @@ pub(super) fn pattern_stops_from_owner(stops: Stops) -> PatternStops {
 enum PatternPrecedence {
     Lowest,
     TypeAnnotation,
-    Alternation,
     Alias,
+    Alternation,
     MlApplication,
 }
 
@@ -970,11 +970,22 @@ fn range_pattern_suffix(
 }
 
 fn pattern_item_normalized(
+    i: SyntaxIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    stops: PatternStops,
+) -> (Item, usize, LineEntry) {
+    pattern_tail_item_normalized(i, item_origin, line_entry, fence, stops, false)
+}
+
+fn pattern_tail_item_normalized(
     mut i: SyntaxIn,
     item_origin: usize,
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
     stops: PatternStops,
+    constructor_payload: bool,
 ) -> (Item, usize, LineEntry) {
     i.token(|lex| {
         Some(scan_pattern_item_lexical(
@@ -983,7 +994,11 @@ fn pattern_item_normalized(
             line_entry,
             fence,
             stops,
-            PatternScan::Tail,
+            if constructor_payload {
+                PatternScan::ConstructorTail
+            } else {
+                PatternScan::Tail
+            },
         ))
     })
     .expect("Pattern payload scanning is total")
@@ -1013,6 +1028,7 @@ fn pattern_nud_item_normalized(
 enum PatternScan {
     Nud,
     Tail,
+    ConstructorTail,
 }
 
 /// One total lexical operation shared by ordinary and sealed Error-run paths.
@@ -1025,15 +1041,37 @@ fn scan_pattern_item_lexical(
     mode: PatternScan,
 ) -> (Item, usize, LineEntry) {
     let (current, consumed) = i.with_str(|lex| {
-        current_item(
+        current_item_with_leading(
             lex,
             item_origin,
             line_entry,
             fence,
             |mut lex, leading, origin, fence, _| match mode {
-                PatternScan::Nud => scan_pattern_nud_payload(lex, leading, origin, fence, stops),
-                PatternScan::Tail => scan_pattern_quote_literal_payload(lex.rb())
-                    .or_else(|| scan_pattern_payload(lex, leading, origin, fence, stops)),
+                PatternScan::Nud => scan_pattern_nud_payload(
+                    lex,
+                    leading.has_ordinary_trivia(),
+                    origin,
+                    fence,
+                    stops,
+                ),
+                PatternScan::Tail | PatternScan::ConstructorTail => {
+                    if matches!(mode, PatternScan::ConstructorTail)
+                        && leading.has_ordinary_trivia()
+                        && !leading.has_ordinary_newline()
+                        && let Some(opener) = scan_short_rule_literal_payload(lex.rb())
+                    {
+                        return Some(opener);
+                    }
+                    scan_pattern_quote_literal_payload(lex.rb()).or_else(|| {
+                        scan_pattern_payload(
+                            lex,
+                            leading.has_ordinary_trivia(),
+                            origin,
+                            fence,
+                            stops,
+                        )
+                    })
+                }
             },
         )
         .expect("Pattern payload scanning is total")
@@ -1061,8 +1099,14 @@ fn scan_pattern_tail_normalized(
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
-    let (item, item_origin, line_entry) =
-        pattern_item_normalized(i.rb(), item_origin, line_entry, fence, stops);
+    let (item, item_origin, line_entry) = pattern_tail_item_normalized(
+        i.rb(),
+        item_origin,
+        line_entry,
+        fence,
+        stops,
+        completion.explicit_constructor,
+    );
     pattern_tail_normalized(
         i,
         item,
@@ -1121,7 +1165,7 @@ fn pattern_tail_normalized(
             emit_token_item(&mut i, item);
             member_completion.native = PatternCompletion::Complete;
             (item, item_origin, line_entry) =
-                pattern_item_normalized(i.rb(), item_origin, line_entry, fence, stops);
+                pattern_tail_item_normalized(i.rb(), item_origin, line_entry, fence, stops, true);
         } else {
             (item, item_origin, line_entry) = recover_pattern_path_member_normalized(
                 i.rb(),
@@ -1712,12 +1756,11 @@ pub(super) fn is_pattern_nud(item: &Item, stops: PatternStops) -> bool {
         || (token_kind(item) == Some(TokenKind::Colon)
             && stops & (PATTERN_STOP_COLON | PATTERN_STOP_PRIMARY_COLON) == 0)
         || is_pattern_rule_literal_opener(item)
-        || string_mode_from_opener(item)
-            .is_some_and(|mode| matches!(mode, crate::literal::StringMode::Heredoc { .. }))
+        || string_mode_from_opener(item).is_some()
 }
 
 fn is_pattern_rule_literal_opener(item: &Item) -> bool {
-    matches!(item.payload_view().spelling(), Some("\"" | "~\""))
+    item.payload_view().spelling() == Some("~\"")
 }
 
 fn is_pattern_primary_boundary(item: &Item, baseline: usize, stops: PatternStops) -> bool {

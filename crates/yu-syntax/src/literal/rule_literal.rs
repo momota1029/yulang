@@ -46,7 +46,7 @@ pub(crate) fn scan_expression_rule_literal_opener_token(mut i: LexIn) -> Option<
 #[cfg(test)]
 pub(crate) fn scan_pattern_literal_opener_witness(mut i: LexIn) -> Option<PatternLiteralOpener> {
     let token = i.token(scan_pattern_literal_opener_token)?;
-    if matches!(token.text.as_ref(), "\"" | "~\"") {
+    if token.text.as_ref() == "~\"" {
         return Some(PatternLiteralOpener::Rule(Item::plain(
             LeadingTrivia::default(),
             Payload::Token(token),
@@ -54,7 +54,8 @@ pub(crate) fn scan_pattern_literal_opener_witness(mut i: LexIn) -> Option<Patter
     }
     let mode = match token.text.len() {
         quotes @ 3.. => StringMode::Heredoc { quotes },
-        _ => unreachable!("a Pattern StringLiteral opener is a heredoc quote run"),
+        1 => StringMode::Normal,
+        _ => unreachable!("a Pattern StringLiteral opener has one or at least three quotes"),
     };
     Some(PatternLiteralOpener::String(
         Item::plain(LeadingTrivia::default(), Payload::Token(token)),
@@ -66,18 +67,7 @@ pub(crate) fn scan_pattern_literal_opener_token(mut i: LexIn) -> Option<Token> {
     if let Some(token) = i.token(scan_expression_rule_literal_opener_token) {
         return Some(token);
     }
-    let run = quote_run(i.remainder());
-    match run {
-        1 => {
-            let (_, text) = i.rb().with_str(|opener| consume_exact_bytes(opener, 1));
-            Some(Token {
-                kind: TokenKind::Unknown,
-                text: text.into(),
-            })
-        }
-        3.. => i.token(scan_string_opener_token).map(|(token, _)| token),
-        _ => None,
-    }
+    i.token(scan_string_opener_token).map(|(token, _)| token)
 }
 
 /// Builds the non-interpolation portion of an isolated RuleLiteral. A plain

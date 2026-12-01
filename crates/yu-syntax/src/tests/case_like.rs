@@ -2800,9 +2800,92 @@ fn case_like_literal_production(source: &str) -> SyntaxNode {
 }
 
 #[test]
-fn bare_quote_arm_rule_literals_were_already_accepted_before_wp8() {
-    // Measured before the WP-8 parser change: both arm owners accepted the
-    // bare quote and built the existing RuleLiteral CST without recovery.
+fn short_rule_literal_is_an_unparenthesized_variant_pattern_payload() {
+    for head in [":ok", "opt::just"] {
+        let source = format!("case p:\n    {head} ~\":name\" -> name");
+        let root = case_like_literal_production(&source);
+        let payload = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::PatternMlApplicationTail)
+            .unwrap_or_else(|| panic!("{root:#?}"));
+        let argument = payload.first_child().unwrap();
+        assert_eq!(argument.kind(), SyntaxKind::Pattern);
+        let literal = argument.first_child().unwrap();
+        assert_eq!(literal.kind(), SyntaxKind::RuleLiteral);
+
+        let parenthesized =
+            case_like_literal_production(&format!("case p:\n    {head} (~\":name\") -> name"));
+        let grouped_literal = parenthesized
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::RuleLiteral)
+            .unwrap();
+        assert_eq!(literal.green(), grouped_literal.green());
+    }
+}
+
+#[test]
+fn variant_payload_tilde_without_a_quote_keeps_recovery() {
+    for head in [":ok", "opt::just"] {
+        let source = format!("case p:\n    {head} ~name -> name");
+        let text = std::sync::Arc::<crate::SourceText>::from(source.as_str());
+        let parsed = crate::parse_file(
+            text.clone(),
+            std::sync::Arc::new(crate::scan_header(text)),
+            std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        assert!(!parsed.syntax_diagnostics().unwrap().is_empty());
+        assert!(
+            !root
+                .descendants()
+                .any(|node| node.kind() == SyntaxKind::RuleLiteral)
+        );
+    }
+}
+
+#[test]
+fn pattern_alias_binds_the_whole_alternation() {
+    for pattern in ["a | b as z", "a | b | c as z", "(a | b) as z"] {
+        let source = format!("case x:\n    {pattern} -> z");
+        let root = case_like_literal_production(&source);
+        let alias = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::PatternAliasTail)
+            .unwrap();
+        let left = alias.prev_sibling().unwrap();
+        assert!(
+            matches!(
+                left.kind(),
+                SyntaxKind::PatternAlternationTail | SyntaxKind::ParenthesizedPattern
+            ),
+            "{root:#?}"
+        );
+        assert_eq!(alias.to_string(), "as z");
+    }
+}
+
+#[test]
+fn parentheses_can_limit_the_alias_to_one_alternative() {
+    for source in [
+        "case x:\n    a | (b as z) -> z",
+        "case x:\n    (a as z) | b -> z",
+    ] {
+        let root = case_like_literal_production(source);
+        let alias = root
+            .descendants()
+            .find(|node| node.kind() == SyntaxKind::PatternAliasTail)
+            .unwrap();
+        assert_eq!(
+            alias.parent().unwrap().parent().unwrap().kind(),
+            SyntaxKind::ParenthesizedPattern,
+            "{root:#?}"
+        );
+    }
+}
+
+#[test]
+fn bare_quote_arm_patterns_build_plain_strings() {
     for (source, arm_kind) in [
         (
             "case source:\n    \"GET :resource\" -> resource",
@@ -2820,16 +2903,16 @@ fn bare_quote_arm_rule_literals_were_already_accepted_before_wp8() {
             .expect("case-like arm");
         let literal = arm
             .descendants()
-            .find(|node| node.kind() == SyntaxKind::RuleLiteral)
-            .expect("arm RuleLiteral");
+            .find(|node| node.kind() == SyntaxKind::StringLiteral)
+            .expect("arm StringLiteral");
         assert_eq!(
-            literal
-                .descendants_with_tokens()
-                .filter_map(|element| element.into_token())
-                .find(|token| token.kind() == SyntaxKind::RuleLiteralStart)
-                .map(|token| (token.kind(), token.text().to_owned())),
-            Some((SyntaxKind::RuleLiteralStart, "\"".to_owned())),
-            "{source:?}"
+            literal.first_token().unwrap().kind(),
+            SyntaxKind::StringStart
+        );
+        assert_eq!(literal.text().to_string(), "\"GET :resource\"");
+        assert!(
+            !arm.descendants()
+                .any(|n| n.kind() == SyntaxKind::RuleLazyCapture)
         );
     }
 }

@@ -7,9 +7,10 @@ use crate::syntax_kind::SyntaxKind;
 use crate::type_expr::{
     TypeApplyBoundary, TypeDelimitedOwner, TypeMlContext, TypeOuterBoundary,
     continue_type_tail_normalized, indentation_after_newline, is_type_caller_boundary,
-    is_type_mismatched_close, is_type_nud, is_type_outer_close, is_type_payload_boundary,
-    is_type_polymorphic_variant_tag_name, type_delimited_baseline, type_delimited_normalized,
-    type_expr_from_nud_normalized, type_nud_item_with_pipe_lexical_normalized,
+    is_type_mismatched_close, is_type_nud, is_type_outer_boundary, is_type_outer_close,
+    is_type_payload_boundary, is_type_polymorphic_variant_tag_name, type_delimited_baseline,
+    type_delimited_normalized, type_expr_from_nud_normalized,
+    type_nud_item_with_pipe_lexical_normalized,
     type_nud_item_with_pipe_lexical_normalized_in_error_run, with_type_outer_close,
 };
 use crate::{
@@ -69,6 +70,7 @@ pub(super) fn type_effect_row_normalized(
         TokenKind::RBracket,
         baseline,
         TypeDelimitedOwner::EffectRow,
+        false,
         type_ml,
         outer_closes,
         caller_stops,
@@ -130,7 +132,7 @@ pub(super) fn type_polymorphic_variant_normalized(
     );
     item_origin = next_origin;
     if token_kind(&open) != Some(TokenKind::LBrace) {
-        return type_polymorphic_variant_bar_normalized(
+        return type_polymorphic_variant_unbraced_normalized(
             i,
             open,
             baseline,
@@ -187,7 +189,7 @@ pub(super) fn type_polymorphic_variant_normalized(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn type_polymorphic_variant_bar_normalized(
+fn type_polymorphic_variant_unbraced_normalized(
     mut i: SyntaxIn,
     mut item: Item,
     baseline: usize,
@@ -203,7 +205,6 @@ fn type_polymorphic_variant_bar_normalized(
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
-    let mut saw_bar = false;
     loop {
         if !is_type_polymorphic_variant_tag_name(&item) {
             emit_polymorphic_variant_token_error(i.rb(), item, item_origin);
@@ -243,6 +244,11 @@ fn type_polymorphic_variant_bar_normalized(
             type_ml.dormant(),
             outer_closes,
             caller_stops,
+            if outer_boundary.contains(TypeOuterBoundary::EQUALS) {
+                TypeOuterBoundary::EQUALS
+            } else {
+                TypeOuterBoundary::NONE
+            },
             true,
             item_origin,
             line_entry,
@@ -265,9 +271,6 @@ fn type_polymorphic_variant_bar_normalized(
             ),
             Err(Either::Left(next)) => (next, item_origin, line_entry),
             Err(Either::Right(end)) => {
-                if !saw_bar {
-                    emit_polymorphic_variant_missing(i.rb(), &end.item, item_origin);
-                }
                 i.state.finish_node();
                 return complete(handoff(end.item), line_entry);
             }
@@ -275,10 +278,6 @@ fn type_polymorphic_variant_bar_normalized(
         item_origin = next_origin;
         line_entry = next_line_entry;
         if token_kind(&next) != Some(TokenKind::Pipe) {
-            // The colon spelling is reserved for a non-singleton tag sequence.
-            if !saw_bar {
-                emit_polymorphic_variant_missing(i.rb(), &next, item_origin);
-            }
             i.state.finish_node();
             return continue_type_tail_normalized(
                 i,
@@ -298,7 +297,6 @@ fn type_polymorphic_variant_bar_normalized(
         }
         next.emit_all_remaining_leading(&mut *i.state);
         emit_token_item(&mut i, next);
-        saw_bar = true;
         let (mut colon, colon_origin, colon_line_entry) =
             type_nud_item_with_pipe_lexical_normalized(
                 i.rb(),
@@ -505,6 +503,7 @@ fn type_polymorphic_variant_tags_normalized(
                 type_ml,
                 outer_closes,
                 caller_stops,
+                TypeOuterBoundary::NONE,
                 pipe_lexical,
                 item_origin,
                 line_entry,
@@ -619,6 +618,7 @@ fn type_polymorphic_variant_tag_normalized(
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
     pipe_lexical: bool,
     item_origin: usize,
     line_entry: LineEntry,
@@ -636,6 +636,7 @@ fn type_polymorphic_variant_tag_normalized(
         type_ml,
         outer_closes,
         caller_stops,
+        outer_boundary,
         pipe_lexical,
         ambient,
     );
@@ -686,6 +687,7 @@ fn type_polymorphic_variant_tag_after_name_normalized(
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
     pipe_lexical: bool,
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
@@ -705,6 +707,7 @@ fn type_polymorphic_variant_tag_after_name_normalized(
         type_ml,
         outer_closes,
         caller_stops,
+        outer_boundary,
         pipe_lexical,
         false,
         item_origin,
@@ -786,6 +789,7 @@ fn type_polymorphic_variant_malformed_tag_normalized(
         i.rb(),
         item,
         caller_stops,
+        TypeOuterBoundary::NONE,
         pipe_lexical,
         item_origin,
         line_entry,
@@ -810,6 +814,7 @@ fn type_polymorphic_variant_malformed_tag_normalized(
                 type_ml,
                 outer_closes,
                 caller_stops,
+                TypeOuterBoundary::NONE,
                 pipe_lexical,
                 ambient,
             )
@@ -860,6 +865,7 @@ fn recover_polymorphic_variant_run(
     i: SyntaxIn,
     mut item: Item,
     caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
     pipe_lexical: bool,
     mut item_origin: usize,
     mut line_entry: LineEntry,
@@ -878,7 +884,10 @@ fn recover_polymorphic_variant_run(
                     pipe_lexical,
                     ambient,
                 );
-            if is_polymorphic_variant_retry_boundary(&item, caller_stops) || is_type_nud(&item) {
+            if is_polymorphic_variant_retry_boundary(&item, caller_stops)
+                || is_type_outer_boundary(&item, outer_boundary)
+                || is_type_nud(&item)
+            {
                 return (item, item_origin, line_entry);
             }
         }
@@ -926,6 +935,7 @@ fn type_polymorphic_variant_tag_payloads_after_head_normalized(
         type_ml,
         outer_closes,
         caller_stops,
+        TypeOuterBoundary::NONE,
         pipe_lexical,
         true,
         item_origin,
@@ -943,6 +953,7 @@ fn type_polymorphic_variant_tag_payloads_normalized(
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
     pipe_lexical: bool,
     mut completed_payload: bool,
     mut item_origin: usize,
@@ -954,7 +965,9 @@ fn type_polymorphic_variant_tag_payloads_normalized(
         if item.payload_view().is_boundary() {
             return complete(handoff(item), line_entry);
         }
-        if completed_payload && is_type_caller_boundary(&item, caller_stops) {
+        if is_type_outer_boundary(&item, outer_boundary)
+            || (completed_payload && is_type_caller_boundary(&item, caller_stops))
+        {
             return complete(handoff(item), line_entry);
         }
         if is_type_polymorphic_variant_payload_boundary(&item) {
@@ -969,6 +982,7 @@ fn type_polymorphic_variant_tag_payloads_normalized(
                 type_ml,
                 outer_closes,
                 caller_stops,
+                outer_boundary,
                 pipe_lexical,
                 item_origin,
                 line_entry,
@@ -1012,6 +1026,7 @@ fn type_polymorphic_variant_tag_payloads_normalized(
             type_ml,
             outer_closes,
             caller_stops,
+            outer_boundary,
             pipe_lexical,
             item_origin,
             line_entry,
@@ -1058,6 +1073,7 @@ fn type_polymorphic_variant_payload_normalized(
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
     pipe_lexical: bool,
     item_origin: usize,
     line_entry: LineEntry,
@@ -1080,7 +1096,7 @@ fn type_polymorphic_variant_payload_normalized(
         true,
         outer_closes,
         caller_stops,
-        TypeOuterBoundary::NONE,
+        outer_boundary,
         pipe_lexical,
         item_origin,
         line_entry,
@@ -1099,6 +1115,7 @@ fn type_polymorphic_variant_malformed_payload_normalized(
     type_ml: TypeMlContext,
     outer_closes: u8,
     caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
     pipe_lexical: bool,
     mut item_origin: usize,
     mut line_entry: LineEntry,
@@ -1116,13 +1133,16 @@ fn type_polymorphic_variant_malformed_payload_normalized(
         i.rb(),
         item,
         caller_stops,
+        outer_boundary,
         pipe_lexical,
         item_origin,
         line_entry,
         fence,
         ambient,
     );
-    let exit = if is_polymorphic_variant_retry_boundary(&item, caller_stops) {
+    let exit = if is_polymorphic_variant_retry_boundary(&item, caller_stops)
+        || is_type_outer_boundary(&item, outer_boundary)
+    {
         complete(handoff(item), line_entry)
     } else {
         item.emit_all_remaining_leading(&mut *i.state);
@@ -1135,7 +1155,7 @@ fn type_polymorphic_variant_malformed_payload_normalized(
             true,
             outer_closes,
             caller_stops,
-            TypeOuterBoundary::NONE,
+            outer_boundary,
             pipe_lexical,
             item_origin,
             line_entry,

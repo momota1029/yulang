@@ -1,16 +1,14 @@
-//! One transient, fence-aware lexical current-Item constructor.
-//!
-//! This module owns only a live lexical transaction and one Item's physical
-//! leading parts.  Grammar owners receive its completed Item immediately;
-//! neither the line fact nor the fence capability is retained.
+//! One fence-aware lexical current-Item constructor.
 
 use reborrow_generic::short::Rb;
 
 use crate::{
     cursor::LexIn,
     lexical::{
-        item::{ForeignSplit, Item, Payload, PendingFragments, PhysicalLeadingTrivia},
-        lexer::{FencedBlockComment, scan_block_comment_fenced, scan_trivia_part},
+        item::{ForeignSplit, Item, LeadingView, Payload, PendingFragments, PhysicalLeadingTrivia},
+        lexer::{
+            FencedBlockComment, scan_block_comment_fenced, scan_dash_line_comment, scan_trivia_part,
+        },
         yumark::{FenceBoundary, FenceLineDecision, judge_fence_line},
     },
 };
@@ -57,11 +55,19 @@ where
         &mut Option<Vec<ForeignSplit>>,
     ) -> Option<AcceptedPayload>,
 {
-    i.token(|lex| scan_current_item(lex, item_origin, line_entry, fence, payload))
+    current_item_with_leading(
+        i.rb(),
+        item_origin,
+        line_entry,
+        fence,
+        |lex, leading, origin, fence, foreign| {
+            payload(lex, leading.has_ordinary_trivia(), origin, fence, foreign)
+        },
+    )
 }
 
-fn scan_current_item<P>(
-    mut i: LexIn,
+pub(crate) fn current_item_with_leading<P>(
+    i: LexIn,
     item_origin: usize,
     line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
@@ -70,7 +76,48 @@ fn scan_current_item<P>(
 where
     P: FnOnce(
         LexIn,
-        bool,
+        LeadingView<'_>,
+        usize,
+        Option<&FenceBoundary>,
+        &mut Option<Vec<ForeignSplit>>,
+    ) -> Option<AcceptedPayload>,
+{
+    current_item_with_trivia_policy(i, item_origin, line_entry, fence, |_, _, _| false, payload)
+}
+
+/// A caller can consume dash comments while leaving its declaration markers visible.
+pub(crate) fn current_item_with_trivia_policy<P>(
+    mut i: LexIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    dash_comment: impl Fn(&str, LeadingView<'_>, usize) -> bool,
+    payload: P,
+) -> Option<CurrentItem>
+where
+    P: FnOnce(
+        LexIn,
+        LeadingView<'_>,
+        usize,
+        Option<&FenceBoundary>,
+        &mut Option<Vec<ForeignSplit>>,
+    ) -> Option<AcceptedPayload>,
+{
+    i.token(|lex| scan_current_item(lex, item_origin, line_entry, fence, dash_comment, payload))
+}
+
+fn scan_current_item<P>(
+    mut i: LexIn,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    dash_comment: impl Fn(&str, LeadingView<'_>, usize) -> bool,
+    payload: P,
+) -> Option<CurrentItem>
+where
+    P: FnOnce(
+        LexIn,
+        LeadingView<'_>,
         usize,
         Option<&FenceBoundary>,
         &mut Option<Vec<ForeignSplit>>,
@@ -79,7 +126,6 @@ where
     let source = i.remainder();
     let mut leading = PhysicalLeadingTrivia::default();
     let mut foreign = None;
-    let mut has_ordinary_leading = false;
 
     if let Some(fence) = fence
         && line_entry == LineEntry::PhysicalStart
@@ -105,7 +151,6 @@ where
             })?;
             match comment {
                 FencedBlockComment::Complete(comment) => {
-                    has_ordinary_leading = true;
                     leading.push_ordinary(comment);
                     continue;
                 }
@@ -116,11 +161,23 @@ where
             }
         }
 
+        if i.remainder().starts_with("--")
+            && dash_comment(
+                i.remainder(),
+                leading.view(),
+                suffix_coordinate(source, item_origin, i.remainder()),
+            )
+        {
+            leading.push_ordinary(
+                i.token(scan_dash_line_comment)
+                    .expect("dash comment opener"),
+            );
+            continue;
+        }
         let Some(trivia) = i.token(scan_trivia_part) else {
             break;
         };
         let starts_next_physical_line = trivia.has_line_feed();
-        has_ordinary_leading = true;
         leading.push_ordinary(trivia);
         if starts_next_physical_line {
             if let Some(fence) = fence
@@ -162,13 +219,7 @@ where
     let AcceptedPayload {
         payload,
         next_line_entry,
-    } = payload(
-        i.rb(),
-        has_ordinary_leading,
-        payload_origin,
-        fence,
-        &mut foreign,
-    )?;
+    } = payload(i.rb(), leading.view(), payload_origin, fence, &mut foreign)?;
     let payload = match payload {
         CurrentPayload::Token(token) => Payload::Token(token),
         CurrentPayload::Operator(operator) => Payload::Operator(operator),
@@ -178,18 +229,23 @@ where
         Some(_) => Item::finish(leading, payload, foreign, item_origin)
             .expect("one current Item owns ordered in-range foreign splits"),
     };
-    let successor = payload_origin + item.payload_view().spelling().map_or(0, str::len);
-    // A colon application such as `say:` is an executable statement head,
-    // independent of its callee's spelling. Only unmatched owners use it.
-    let suffix = i.remainder().trim_start_matches([' ', '\t']);
-    let colon_head = item.payload_view().token_kind() == Some(super::item::TokenKind::Identifier)
-        && suffix.starts_with(':')
-        && !suffix.starts_with("::");
-    item.mark_unmatched_boundary(unmatched_baseline, successor, colon_head);
+    if unmatched_baseline.is_some() {
+        let successor = payload_origin + item.payload_view().spelling().map_or(0, str::len);
+        let colon_head = is_colon_statement_head(&item, i.remainder());
+        item.mark_unmatched_boundary(unmatched_baseline, successor, colon_head);
+    }
     Some(CurrentItem {
         item,
         next_line_entry,
     })
+}
+
+// A colon application such as `say:` can end an unmatched delimiter.
+pub(crate) fn is_colon_statement_head(item: &Item, remainder: &str) -> bool {
+    let suffix = remainder.trim_start_matches([' ', '\t']);
+    item.payload_view().token_kind() == Some(super::item::TokenKind::Identifier)
+        && suffix.starts_with(':')
+        && !suffix.starts_with("::")
 }
 
 fn boundary_item(

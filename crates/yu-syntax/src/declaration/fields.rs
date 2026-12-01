@@ -254,7 +254,7 @@ fn declaration_fields_with_defaults_normalized_contents(
     ambient: AmbientClaimContext<'_>,
 ) -> DeclarationFieldExit {
     emit_token_item(&mut i, open);
-    let (mut item, item_origin, line_entry) = field_item_normalized(
+    let (item, item_origin, line_entry) = field_item_normalized(
         i.rb(),
         item_origin,
         line_entry,
@@ -265,11 +265,6 @@ fn declaration_fields_with_defaults_normalized_contents(
         pipe_lexical,
     );
     let list_base = delimited_baseline(owner_baseline, item.leading_view());
-    if item.payload_view().is_eof() {
-        item.emit_eof_leading(&mut *i.state);
-    } else if !item.payload_view().is_boundary() {
-        item.emit_all_remaining_leading(&mut *i.state);
-    }
     field_sequence_normalized(
         i,
         item,
@@ -326,7 +321,7 @@ pub(super) fn parse_indented_fields_normalized(
         emit_missing_field_item(&mut i, &mut item, next_origin, false, false);
         return complete(handoff(item), next_entry);
     }
-    let (mut item, item_origin, line_entry) = declaration_item_normalized(
+    let (item, item_origin, line_entry) = declaration_item_normalized(
         i.rb(),
         item_origin,
         line_entry,
@@ -336,11 +331,6 @@ pub(super) fn parse_indented_fields_normalized(
         true,
         false,
     );
-    if item.payload_view().is_eof() {
-        item.emit_eof_leading(&mut *i.state);
-    } else if !item.payload_view().is_boundary() {
-        item.emit_all_remaining_leading(&mut *i.state);
-    }
     field_sequence_normalized(
         i,
         item,
@@ -375,7 +365,24 @@ fn field_sequence_normalized(
 ) -> DeclarationFieldExit {
     let mut need_field = true;
     let mut after_comma = false;
+    let mut first = true;
     loop {
+        let doc = if !first || defaults.is_some() {
+            super::doc_comment::member_leading_doc(
+                i.remainder(),
+                &item,
+                item_origin,
+                defaults.is_some(),
+            )
+        } else {
+            None
+        };
+        if first {
+            first = false;
+            if doc.is_none() && !item.payload_view().is_boundary() {
+                item.emit_all_remaining_leading(&mut *i.state);
+            }
+        }
         // Only a field list proven to lack its closer may yield early to a
         // companion. Keep its current Item and layout intact for the shell.
         if delimited.is_some()
@@ -476,9 +483,7 @@ fn field_sequence_normalized(
             };
         }
 
-        if let Some(admission) =
-            super::doc_comment::member_leading_doc(i.remainder(), &item, item_origin)
-        {
+        if let Some(admission) = doc {
             let entry = suffix_marker(i.rb());
             super::doc_comment::doc_comment_declaration_normalized(
                 i.rb(),

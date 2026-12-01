@@ -248,7 +248,7 @@ fn drive_variant_sequence(
         }
 
         if let Some(admission) =
-            super::doc_comment::member_leading_doc(i.remainder(), &item, item_origin)
+            super::doc_comment::member_leading_doc(i.remainder(), &item, item_origin, false)
         {
             let entry = suffix_marker(i.rb());
             super::doc_comment::doc_comment_declaration_normalized(

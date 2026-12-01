@@ -106,7 +106,7 @@ case xs:
     [first, ..rest] -> first
 ```
 
-- spread は 1 つだけ置ける。先頭にも末尾にも置ける(`[..init, last]`)。
+- 有効な list pattern に置ける spread は 1 つまで。先頭にも末尾にも置ける（`[..init, last]`）。個数は構文解析の後に検査する。
 - `..name` は**残りの要素の list** に束縛される。`[1, 2, 3]` を `[first, ..rest]` に合わせると、`rest = [2, 3]`。
 - record の spread とは意味が違う(record は入力全体、list は残りの要素)。
 

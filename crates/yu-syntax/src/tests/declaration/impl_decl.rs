@@ -150,13 +150,7 @@ fn impl_schema_completed_type_statement_shell_composition() {
                 0,
                 0,
             ),
-            (
-                "  ",
-                vec![(Whitespace, false, "  "), (Missing, true, "")],
-                "",
-                1,
-                0,
-            ),
+            ("  ", vec![(Whitespace, false, "  ")], "", 0, 0),
             (
                 " @  ",
                 vec![(Whitespace, false, " "), (Error, false, "@")],
@@ -788,7 +782,7 @@ fn impl_required_types_schema_distinguishes_head_and_description() {
 }
 
 #[test]
-fn impl_schema_completed_head_or_description_selects_body_introducer() {
+fn impl_schema_completed_head_or_description_accepts_bodyless_end() {
     use SyntaxKind::*;
     for (prefix, base) in [("impl 型", 8), ("impl 型: D", 11)] {
         for (tail, suffix) in [
@@ -797,8 +791,8 @@ fn impl_schema_completed_head_or_description_selects_body_introducer() {
                 " {}",
                 vec![(Whitespace, 0..1), (BracedStatementBlockExpression, 1..3)],
             ),
-            ("  ", vec![(Whitespace, 0..2), (Missing, 2..2)]),
-            ("\r\n", vec![(Missing, 0..0)]),
+            ("  ", vec![(Whitespace, 0..2)]),
+            ("\r\n", vec![]),
             ("  )", vec![(Missing, 0..0)]),
             (" @  ", vec![(Whitespace, 0..1), (Error, 1..2)]),
             (" @\r\nnext", vec![(Whitespace, 0..1), (Error, 1..2)]),
@@ -990,30 +984,26 @@ fn impl_body_protected_fence_and_contextual_stop_keep_exact_handoff() {
         close_column: 0,
     };
     for (source, owned, expected) in [
-        (
-            "impl T\r\n> > ```\r\nouter",
-            "impl T",
-            (StructuralKind::Missing, 6..6),
-        ),
+        ("impl T\r\n> > ```\r\nouter", "impl T", None),
         (
             "impl T: D:\r\n> > ```\r\nouter",
             "impl T: D:",
-            (StructuralKind::Missing, 10..10),
+            Some((StructuralKind::Missing, 10..10)),
         ),
         (
             "impl T @\r\n> > ```\r\nouter",
             "impl T @",
-            (StructuralKind::ErrorGroup, 7..8),
+            Some((StructuralKind::ErrorGroup, 7..8)),
         ),
         (
             "impl T: D: @\r\n> > ```\r\nouter",
             "impl T: D: @",
-            (StructuralKind::ErrorGroup, 11..12),
+            Some((StructuralKind::ErrorGroup, 11..12)),
         ),
     ] {
         let (green, exit, remainder) = typed_impl(source, 0, Some(&fence));
         assert_eq!(green.to_string(), owned);
-        assert_eq!(structural_facts(&green), [expected], "{source:?}");
+        assert_eq!(structural_facts(&green), expected.as_slice(), "{source:?}");
         let item = pending_item(exit, LineEntry::PhysicalStart);
         let (leading, boundary) = emit_terminal_leading_text(item);
         assert_eq!(leading, "\r\n");
@@ -1099,18 +1089,13 @@ fn typed_impl<'s>(
 }
 
 #[test]
-fn impl_body_introducer_eof_retains_equal_indent_newline() {
-    use crate::structural_diagnostic::StructuralKind;
+fn impl_bodyless_eof_retains_equal_indent_newline() {
     for owned in ["impl T", "impl T: D"] {
         let source = format!("{owned}\r\n");
         let (green, exit, remainder) = typed_impl(&source, 0, None);
         assert_eq!(green.to_string(), owned);
         assert_eq!(remainder, "");
-        assert_eq!(
-            structural_facts(&green),
-            [(StructuralKind::Missing, owned.len()..owned.len())],
-            "{source:?}"
-        );
+        assert!(structural_facts(&green).is_empty(), "{source:?}");
         let mut item = pending_item(exit, LineEntry::InLine);
         assert!(item.payload_view().is_eof());
         assert_eq!(emit_pending_leading_text(&mut item), "\r\n");
@@ -1120,8 +1105,16 @@ fn impl_body_introducer_eof_retains_equal_indent_newline() {
 #[test]
 fn impl_body_structural_facts_keep_exact_ranges_and_leading_ownership() {
     use crate::structural_diagnostic::StructuralKind;
+    let source = "impl T   ";
+    let (green, exit, remainder) = typed_impl(source, 0, None);
+    assert_eq!(green.to_string(), source);
+    assert_eq!(remainder, "");
+    let mut item = pending_item(exit, LineEntry::InLine);
+    assert!(item.payload_view().is_eof());
+    assert_eq!(emit_pending_leading_text(&mut item), "");
+    assert!(structural_facts(&green).is_empty());
+
     for (source, kind, range, owned, leading) in [
-        ("impl T   ", StructuralKind::Missing, 9..9, "impl T   ", ""),
         ("impl T  )", StructuralKind::Missing, 6..6, "impl T", "  "),
         (
             "impl T @  ~   ;",
@@ -1441,7 +1434,7 @@ fn impl_head_and_description_use_full_nested_type_surface() {
 }
 
 #[test]
-fn impl_head_retains_inherited_type_ml_stop_before_spaced_arrow() {
+fn impl_head_parenthesized_argument_accepts_spaced_arrow() {
     let source = "impl F (A -> B) 't;";
     let (green, _, remainder) = run_impl_declaration(source, 0, 0, LineEntry::InLine, None);
     assert_eq!(green.to_string(), source);
@@ -1454,18 +1447,24 @@ fn impl_head_retains_inherited_type_ml_stop_before_spaced_arrow() {
         1
     );
     assert_eq!(count(&node, SyntaxKind::Missing), 0, "{node:#?}");
-    assert_eq!(count(&node, SyntaxKind::Error), 1, "{node:#?}");
-    let error = crate::tests::recovery_output::recovery_groups(&node)
-        .into_iter()
-        .next()
-        .expect("spaced arrow is not a tail in inherited Type-ML");
-    assert_eq!(error.to_string(), "->");
-    assert_eq!(usize::from(error.text_range().start()), 10);
-    assert_eq!(usize::from(error.text_range().end()), 12);
-    assert_eq!(
-        error.parent().unwrap().kind(),
-        SyntaxKind::ParenthesizedTypeGroup
-    );
+    assert_eq!(count(&node, SyntaxKind::Error), 0, "{node:#?}");
+    let group = node
+        .descendants()
+        .find(|child| child.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("parenthesized head argument");
+    let arrow = group
+        .first_child()
+        .unwrap()
+        .children()
+        .find(|child| child.kind() == SyntaxKind::TypeArrowTail)
+        .expect("spaced arrow belongs to the grouped type");
+    let token = arrow
+        .children_with_tokens()
+        .find(|child| child.kind() == SyntaxKind::Arrow)
+        .unwrap();
+    assert_eq!(token.to_string(), "->");
+    assert_eq!(usize::from(token.text_range().start()), 10);
+    assert_eq!(usize::from(token.text_range().end()), 12);
 }
 
 #[test]
@@ -1726,7 +1725,7 @@ fn impl_body_recovery_is_bounded_and_keeps_terminal_boundaries_pending() {
         let node = declaration(&green);
         assert_eq!(
             count(&node, SyntaxKind::Missing),
-            1,
+            0,
             "{source:?}\n{node:#?}"
         );
         assert_eq!(count(&node, SyntaxKind::Error), 0, "{source:?}\n{node:#?}");
@@ -1943,4 +1942,170 @@ fn impl_private_owner_has_no_act_features_and_uses_canonical_statement_dispatch(
         count(&SyntaxNode::new_root(green), SyntaxKind::ImplDeclaration),
         1
     );
+}
+
+/// Parses a whole file through the public entry point and returns the syntax
+/// root together with the structural recovery count.
+fn parse_whole_file(source: &str) -> (SyntaxNode, usize, usize) {
+    use std::sync::Arc;
+    let text: Arc<crate::SourceText> = Arc::from(source);
+    let parsed = crate::parse_file(
+        Arc::clone(&text),
+        Arc::new(crate::scan_header(Arc::clone(&text))),
+        Arc::new(crate::SyntaxEnvironment::empty()),
+    );
+    let diagnostics = parsed.syntax_diagnostics().expect("diagnostics").len();
+    let recoveries = parsed.structural_recoveries().len();
+    (SyntaxNode::new_root(parsed.green().clone()), recoveries, diagnostics)
+}
+
+fn assert_no_recovery(source: &str) -> SyntaxNode {
+    let (root, recoveries, diagnostics) = parse_whole_file(source);
+    assert_eq!(root.to_string(), source, "lossless");
+    assert_eq!(count(&root, SyntaxKind::Missing), 0, "{source:?}\n{root:#?}");
+    assert_eq!(count(&root, SyntaxKind::Error), 0, "{source:?}\n{root:#?}");
+    assert_eq!(recoveries, 0, "{source:?}");
+    assert_eq!(diagnostics, 0, "{source:?}");
+    root
+}
+
+/// Direct `TypeApplyArgument` / `TypeCallTail` argument count of the head
+/// `TypeExpression` of the first impl declaration.
+fn impl_head_shape(root: &SyntaxNode) -> (usize, usize, String) {
+    let head = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ImplDeclaration)
+        .and_then(|d| d.children().find(|c| c.kind() == SyntaxKind::TypeExpression))
+        .expect("impl head");
+    let apply = head
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TypeApplyArgument)
+        .count();
+    let call = head
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TypeCallTail)
+        .count();
+    (apply, call, head.to_string())
+}
+
+#[test]
+fn impl_head_juxtaposition_application_inside_parentheses_is_one_argument() {
+    // `(list 'a)`, `(list 'a)` without a space and `list('a)` all give one
+    // role argument whose own type application is `list` applied to `'a`.
+    for (source, apply, call) in [
+        ("impl ShowPack (list 'a):\n    our xs.show_pack u = \"p\"\n", 1, 0),
+        ("impl ShowPack(list 'a):\n    our xs.show_pack u = \"p\"\n", 0, 1),
+        ("impl ShowPack list('a):\n    our xs.show_pack u = \"p\"\n", 1, 0),
+    ] {
+        let root = assert_no_recovery(source);
+        let (a, c, _) = impl_head_shape(&root);
+        assert_eq!((a, c), (apply, call), "{source:?}\n{root:#?}");
+    }
+    // Spaced parenthesized form: the group holds one TypeExpression with a
+    // single `'a` application argument and no second sibling expression.
+    let root = assert_no_recovery("impl ShowPack (list 'a):\n    our xs.show_pack u = \"p\"\n");
+    let group = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("group");
+    let inner: Vec<_> = group
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::TypeExpression)
+        .collect();
+    assert_eq!(inner.len(), 1, "{group:#?}");
+    assert_eq!(inner[0].to_string(), "list 'a");
+    assert_eq!(count(&inner[0], SyntaxKind::TypeApplyArgument), 1);
+    // Same application shape as the call spelling's argument-bearing type.
+    let call = assert_no_recovery("impl ShowPack(list 'a):\n    our xs.show_pack u = \"p\"\n");
+    let call_inner = call
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::TypeCallTail)
+        .and_then(|t| t.children().find(|c| c.kind() == SyntaxKind::TypeExpression))
+        .expect("call argument");
+    assert_eq!(call_inner.to_string(), inner[0].to_string());
+    // The same works for other heads.
+    assert_no_recovery("impl Keep (list 'a):\n    our xs.keep u = \"kept\"\n");
+}
+
+#[test]
+fn impl_head_unparenthesized_juxtaposition_stays_two_arguments_without_recovery() {
+    // `impl ShowPack list 'a:` is an arity mismatch for a one-parameter role,
+    // not a parse error: juxtaposition makes two arguments, and the parser
+    // does not reject the arity.
+    let root = assert_no_recovery("impl ShowPack list 'a:\n    our xs.show_pack u = \"p\"\n");
+    let (apply, call, head) = impl_head_shape(&root);
+    assert_eq!((apply, call), (2, 0), "{root:#?}");
+    assert_eq!(head, "ShowPack list 'a");
+    assert_eq!(count(&root, SyntaxKind::ParenthesizedTypeGroup), 0);
+}
+
+#[test]
+fn impl_head_parenthesized_groups_keep_tuple_and_arrow_forms() {
+    // A comma still separates group items; arrows stay inside one item.
+    let root = assert_no_recovery("impl K (list 'a, B):\n    our x.k u = 1\n");
+    let group = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("group");
+    assert_eq!(
+        group
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::TypeExpression)
+            .count(),
+        2
+    );
+    let root = assert_no_recovery("impl K (list 'a -> B):\n    our x.k u = 1\n");
+    let group = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("group");
+    assert_eq!(
+        group
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::TypeExpression)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn impl_head_parenthesized_application_reproduction_files_parse_without_recovery() {
+    let head = concat!(
+        "enum seed = one\nenum stone = pebble\n\n",
+        "role ShowAtom 'a:\n    our x.show_atom: () -> str\n",
+        "impl ShowAtom seed:\n    our x.show_atom u = \"seed\"\n",
+        "impl ShowAtom stone:\n    our x.show_atom u = \"stone\"\n\n",
+    );
+    let extra = "impl ShowAtom seed:\n    our x.show_atom u = \"second\"\n\n";
+    let rest = concat!(
+        "role ShowPack 'a:\n    our x.show_pack: () -> str\n",
+        "impl ShowPack (list 'a):\n    where 'a: ShowAtom\n    our xs.show_pack u = \"pack\"\n\n",
+        "role Keep 'a:\n    our x.keep: () -> str\n",
+        "impl Keep (list 'a):\n    our xs.keep u = \"kept\"\n\n",
+        "my loop(n: int) = {next: loop n}\n",
+    );
+    for prefix in [head.to_string(), format!("{head}{extra}")] {
+        for last in [
+            "my result = [seed::one].show_pack ()",
+            "my result = [loop 0].keep ()",
+            "my result = [loop 0].show_pack ()",
+        ] {
+            for newline in ["", "\n"] {
+                let source = format!("{prefix}{rest}{last}{newline}");
+                let root = assert_no_recovery(&source);
+                for decl in root
+                    .descendants()
+                    .filter(|n| n.kind() == SyntaxKind::ImplDeclaration)
+                {
+                    let text = decl.to_string();
+                    if text.starts_with("impl ShowPack") || text.starts_with("impl Keep") {
+                        let (apply, call, _) = impl_head_shape(&SyntaxNode::new_root(
+                            decl.green().into_owned(),
+                        ));
+                        assert_eq!((apply, call), (1, 0), "{text}");
+                    }
+                }
+            }
+        }
+    }
 }

@@ -7,9 +7,7 @@ use crate::{
         stops::{STOP_LINE_BREAK, Stops, active_stop_item},
     },
 };
-use reborrow_generic::Reborrow as _;
 
-/// Dynamic word operators retain `elsif?` and `else!` through lexical suffix observation.
 pub(crate) fn is_active_stop(i: SyntaxIn, item: &Item, stops: Stops) -> bool {
     i.map(
         |lex: LexIn| Some(is_active_stop_lex(lex, item, stops)),
@@ -18,7 +16,7 @@ pub(crate) fn is_active_stop(i: SyntaxIn, item: &Item, stops: Stops) -> bool {
     .expect("typed stop observation is total")
 }
 
-pub(crate) fn is_active_stop_lex(mut i: LexIn, item: &Item, stops: Stops) -> bool {
+pub(crate) fn is_active_stop_lex(i: LexIn, item: &Item, stops: Stops) -> bool {
     if token_kind(item).is_some_and(|kind| active_stop_item(kind, stops)) {
         return true;
     }
@@ -31,45 +29,26 @@ pub(crate) fn is_active_stop_lex(mut i: LexIn, item: &Item, stops: Stops) -> boo
     {
         return true;
     }
-    (stops & crate::lexical::stops::STOP_ELSIF != 0
-        && is_contextual_word_lex(i.rb(), item, "elsif"))
-        || (stops & crate::lexical::stops::STOP_ELSE != 0
-            && is_contextual_word_lex(i, item, "else"))
+    // Word operators have already passed the identifier boundary check.
+    (stops & crate::lexical::stops::STOP_ELSIF != 0 && matches_contextual_word(item, "elsif"))
+        || (stops & crate::lexical::stops::STOP_ELSE != 0 && matches_contextual_word(item, "else"))
 }
 
-pub(crate) fn is_contextual_word(mut i: SyntaxIn, item: &Item, word: &str) -> bool {
+pub(crate) fn is_contextual_word(i: SyntaxIn, item: &Item, word: &str) -> bool {
+    matches_contextual_word(item, word)
+        && (item.payload_view().operator_use().is_none()
+            || i.map(contextual_word_suffix_follower, |follower| follower)
+                .unwrap_or(false))
+}
+
+fn matches_contextual_word(item: &Item, word: &str) -> bool {
     let payload = item.payload_view();
-    if payload.token_kind() == Some(TokenKind::Identifier) {
-        return payload.spelling() == Some(word);
-    }
-    if payload.operator_use().is_some() {
-        return payload.spelling() == Some(word)
-            && i.rb()
-                .map(contextual_word_suffix_follower, |follower| follower)
-                .unwrap_or(false);
-    }
     assert!(
         !payload.is_boundary(),
         "a boundary is not a contextual word"
     );
-    false
-}
-
-fn is_contextual_word_lex(mut i: LexIn, item: &Item, word: &str) -> bool {
-    let payload = item.payload_view();
-    if payload.token_kind() == Some(TokenKind::Identifier) {
-        return payload.spelling() == Some(word);
-    }
-    if payload.operator_use().is_some() {
-        return payload.spelling() == Some(word)
-            && i.token(contextual_word_suffix_follower)
-                .expect("contextual suffix observation is total");
-    }
-    assert!(
-        !payload.is_boundary(),
-        "a boundary is not a contextual word"
-    );
-    false
+    (payload.token_kind() == Some(TokenKind::Identifier) || payload.operator_use().is_some())
+        && payload.spelling() == Some(word)
 }
 
 pub(crate) fn token_kind(item: &Item) -> Option<TokenKind> {

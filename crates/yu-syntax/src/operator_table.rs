@@ -65,7 +65,7 @@ impl OperatorTable {
     pub(crate) fn longest_source_match_then<T>(
         &self,
         source: &str,
-        mut accept: impl FnMut(char, &OperatorEntry, usize) -> Option<T>,
+        mut accept: impl FnMut(&OperatorEntry, usize) -> Option<T>,
     ) -> Option<(T, usize)> {
         self.trie
             .longest_source_match_then(&self.entries, source, &mut accept)
@@ -76,9 +76,7 @@ impl OperatorTable {
     /// the canonical trie and borrows the canonical entry storage.
     pub(crate) fn value_start_source_len(&self, source: &str) -> Option<usize> {
         self.value_start_trie
-            .longest_source_match_then(&self.entries, source, &mut |last_character, _entry, end| {
-                operator_boundary_source(last_character, &source[end..]).then_some(())
-            })
+            .longest_source_match_then(&self.entries, source, &mut |_, _| Some(()))
             .map(|((), end)| end)
     }
 
@@ -684,7 +682,7 @@ impl OperatorTrie {
         &self,
         entries: &[OperatorEntry],
         source: &str,
-        accept: &mut impl FnMut(char, &OperatorEntry, usize) -> Option<T>,
+        accept: &mut impl FnMut(&OperatorEntry, usize) -> Option<T>,
     ) -> Option<(T, usize)> {
         self.longest_source_match_from(entries, source, 0, 0, None, accept)
     }
@@ -696,7 +694,7 @@ impl OperatorTrie {
         node: usize,
         offset: usize,
         last_character: Option<char>,
-        accept: &mut impl FnMut(char, &OperatorEntry, usize) -> Option<T>,
+        accept: &mut impl FnMut(&OperatorEntry, usize) -> Option<T>,
     ) -> Option<(T, usize)> {
         if let Some(character) = source[offset..].chars().next()
             && let Some(next) = self.nodes[node].children.get(&character).copied()
@@ -715,17 +713,21 @@ impl OperatorTrie {
         }
 
         let entry = self.nodes[node].entry?;
-        let accepted = accept(last_character?, entries.get(entry)?, offset)?;
+        if !operator_boundary_source(last_character?, &source[offset..]) {
+            return None;
+        }
+        let accepted = accept(entries.get(entry)?, offset)?;
         Some((accepted, offset))
     }
 }
 
+/// An identifier can continue with XID_Continue or one trailing `?` or `!`.
 fn operator_boundary_source(last_character: char, remainder: &str) -> bool {
     !is_xid_continue(last_character)
         || remainder
             .chars()
             .next()
-            .is_none_or(|character| !is_xid_continue(character))
+            .is_none_or(|character| !is_xid_continue(character) && !matches!(character, '?' | '!'))
 }
 
 #[derive(Debug, Default)]
@@ -870,7 +872,7 @@ mod tests {
         ])
         .expect("overlap table");
         let mut offered = Vec::new();
-        let accepted = table.longest_source_match_then("+!tail", |_, entry, _| {
+        let accepted = table.longest_source_match_then("+!tail", |entry, _| {
             offered.push(entry.spelling().to_owned());
             (entry.spelling() == "+").then(|| entry.spelling().to_owned())
         });

@@ -46,7 +46,7 @@ use crate::{
             is_active_stop, is_active_stop_lex, is_close, is_separator, token_kind,
         },
         position::{advanced_origin, suffix_marker},
-        stops::{STOP_COLON, STOP_RECORD_SPREAD, Stops, stops_for},
+        stops::{STOP_RECORD_SPREAD, Stops, stops_for},
         yumark::FenceBoundary,
     },
     yumark::judge::StatementPosition,
@@ -634,6 +634,7 @@ pub(super) fn indented_owner_field_body_normalized(
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
     sequence: crate::sequence::SequenceOwner,
+    where_prefix: bool,
 ) -> NormalizedExit {
     indented_statement_block_inner_normalized(
         i,
@@ -643,7 +644,7 @@ pub(super) fn indented_owner_field_body_normalized(
         line_entry,
         fence,
         ambient,
-        false,
+        where_prefix,
         sequence,
     )
 }
@@ -702,7 +703,10 @@ fn indented_statement_block_inner_normalized(
     if !indented_statement_slot_boundary(i.rb(), &item, block_indent, stops) {
         item.emit_all_remaining_leading(&mut *i.state);
     }
-    while where_prefix && is_where_clause_keyword(&item) {
+    while where_prefix
+        && is_where_clause_keyword(&item)
+        && !indented_statement_slot_boundary(i.rb(), &item, block_indent, stops)
+    {
         let (next, next_origin, next_line_entry) = where_clause_normalized(
             i.rb(),
             item,
@@ -712,6 +716,7 @@ fn indented_statement_block_inner_normalized(
             line_entry,
             fence,
             ambient,
+            false,
         );
         item_origin = next_origin;
         item = next;
@@ -742,115 +747,101 @@ fn indented_statement_block_inner_normalized(
 }
 
 pub(super) fn is_where_clause_keyword(item: &Item) -> bool {
-    token_kind(item) == Some(TokenKind::Identifier)
+    item.payload_view().token_kind() == Some(TokenKind::Identifier)
         && item.payload_view().spelling() == Some("where")
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn where_clause_normalized(
     mut i: SyntaxIn,
-    keyword: Item,
+    mut item: Item,
     baseline: usize,
     caller_stops: Stops,
     mut item_origin: usize,
     mut line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
+    inline_impl: bool,
 ) -> (Item, usize, LineEntry) {
     i.state.start_node(SyntaxKind::WhereClause.into());
-    keyword.emit_remaining(&mut *i.state, SyntaxKind::WhereKw);
-    let entry = suffix_marker(i.rb());
-    item_origin = advanced_origin(item_origin, entry, i.rb());
-
-    let (subject, subject_origin, subject_line) =
-        crate::type_expr::type_nud_item_normalized_with_ambient(
+    item.emit_remaining(&mut *i.state, SyntaxKind::WhereKw);
+    loop {
+        (item, item_origin, line_entry) = where_goal_type_normalized(
             i.rb(),
+            baseline,
+            caller_stops,
             item_origin,
             line_entry,
             fence,
             ambient,
         );
-    if implicit_delimited_newline(baseline, subject.leading_view()) {
-        emit_recovery_missing(
-            i.rb(),
-            LeadingTrivia::default(),
-            subject.extent(subject_origin).recovery_range().start,
-        );
-        i.state.finish_node();
-        return (subject, subject_origin, subject_line);
+        // In an inline clause a final colon before the line break belongs to the impl body.
+        if token_kind(&item) == Some(TokenKind::Colon)
+            && !implicit_delimited_newline(baseline, item.leading_view())
+            && !(inline_impl && crate::declaration::colon_ends_line(i.rb(), item_origin, fence))
+        {
+            emit_token_item(&mut i, item);
+            (item, item_origin, line_entry) = where_goal_type_normalized(
+                i.rb(),
+                baseline,
+                caller_stops,
+                item_origin,
+                line_entry,
+                fence,
+                ambient,
+            );
+        }
+        if token_kind(&item) != Some(TokenKind::Comma)
+            || implicit_delimited_newline(baseline, item.leading_view())
+        {
+            break;
+        }
+        emit_token_item(&mut i, item);
     }
-    let child_entry = suffix_marker(i.rb());
-    let (exit, subject_complete) =
-        crate::type_expr::required_type_expr_with_caller_stops_and_outer_boundary_normalized_with_ambient(
-            i.rb(),
-            subject,
-            baseline,
-            caller_stops | STOP_COLON,
-            crate::type_expr::TypeOuterBoundary::NONE,
-            subject_origin,
-            subject_line,
-            fence,
-            ambient,
-        );
-    item_origin = advanced_origin(subject_origin, child_entry, i.rb());
-    let (item, origin, next_line_entry) =
-        where_type_successor(i.rb(), exit, item_origin, baseline, caller_stops, fence);
-    item_origin = origin;
-    line_entry = next_line_entry;
-    if !subject_complete || token_kind(&item) != Some(TokenKind::Colon) {
-        emit_recovery_missing(
-            i.rb(),
-            LeadingTrivia::default(),
-            item.extent(item_origin).recovery_range().start,
-        );
-        i.state.finish_node();
-        return (item, item_origin, line_entry);
-    }
+    i.state.finish_node();
+    (item, item_origin, line_entry)
+}
 
-    let entry = suffix_marker(i.rb());
-    emit_token_item(&mut i, item);
-    item_origin = advanced_origin(item_origin, entry, i.rb());
-    let (role, role_origin, role_line) = crate::type_expr::type_nud_item_normalized_with_ambient(
+#[allow(clippy::too_many_arguments)]
+fn where_goal_type_normalized(
+    mut i: SyntaxIn,
+    baseline: usize,
+    goal_stops: Stops,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    ambient: AmbientClaimContext<'_>,
+) -> (Item, usize, LineEntry) {
+    let (item, item_origin, line_entry) = crate::type_expr::type_nud_item_normalized_with_ambient(
         i.rb(),
         item_origin,
         line_entry,
         fence,
         ambient,
     );
-    if implicit_delimited_newline(baseline, role.leading_view()) {
-        emit_recovery_missing(
-            i.rb(),
-            LeadingTrivia::default(),
-            role.extent(role_origin).recovery_range().start,
-        );
-        i.state.finish_node();
-        return (role, role_origin, role_line);
-    }
-    let child_entry = suffix_marker(i.rb());
-    let (exit, role_complete) =
-        crate::type_expr::required_type_expr_with_caller_stops_and_outer_boundary_normalized_with_ambient(
-            i.rb(),
-            role,
-            baseline,
-            caller_stops,
-            crate::type_expr::TypeOuterBoundary::NONE,
-            role_origin,
-            role_line,
-            fence,
-            ambient,
-        );
-    item_origin = advanced_origin(role_origin, child_entry, i.rb());
-    let (item, item_origin, line_entry) =
-        where_type_successor(i.rb(), exit, item_origin, baseline, caller_stops, fence);
-    if !role_complete {
+    if implicit_delimited_newline(baseline, item.leading_view()) {
         emit_recovery_missing(
             i.rb(),
             LeadingTrivia::default(),
             item.extent(item_origin).recovery_range().start,
         );
+        return (item, item_origin, line_entry);
     }
-    i.state.finish_node();
-    (item, item_origin, line_entry)
+    let child_entry = suffix_marker(i.rb());
+    let (exit, _) =
+        crate::type_expr::required_type_expr_with_caller_stops_and_outer_boundary_normalized_with_ambient(
+            i.rb(),
+            item,
+            baseline,
+            goal_stops,
+            crate::type_expr::TypeOuterBoundary::WHERE_GOAL,
+            item_origin,
+            line_entry,
+            fence,
+            ambient,
+        );
+    let item_origin = advanced_origin(item_origin, child_entry, i.rb());
+    where_type_successor(i, exit, item_origin, baseline, goal_stops, fence)
 }
 
 #[allow(clippy::too_many_arguments)]

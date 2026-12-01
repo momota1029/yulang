@@ -1,15 +1,14 @@
 //! Raw successor evidence and lexical dynamic-operator selection.
 
-use unicode_ident::{is_xid_continue, is_xid_start};
+use unicode_ident::is_xid_start;
 
 use crate::operator_table::{OperatorFixities, OperatorFixity, OperatorKindSet, OperatorTable};
 
 use crate::cursor::LexIn;
 use crate::lexical::{
-    current_item::LineEntry,
     item::{OperatorToken, OperatorUse},
     stops::{Stops, active_stop},
-    trivia::{TriviaObservation, observe_fenced_trivia},
+    trivia::{TriviaObservation, observe_expression_trivia},
     yumark::FenceBoundary,
 };
 
@@ -38,15 +37,10 @@ pub(crate) fn scan_operator_fenced(
 ) -> Option<OperatorToken> {
     let table = i.recovery().operators();
     let source = i.remainder();
-    let (use_, end) = table.longest_source_match_then(source, |last, entry, end| {
-        operator_boundary(last, &source[end..])?;
+    let (use_, end) = table.longest_source_match_then(source, |entry, end| {
         let kinds = entry.fixities().kinds();
-        let observation = observe_fenced_trivia(
-            &source[end..],
-            payload_origin.checked_add(end)?,
-            LineEntry::InLine,
-            fence,
-        );
+        let observation =
+            observe_expression_trivia(&source[end..], payload_origin.checked_add(end)?, fence);
         let post_whitespace = match &observation {
             TriviaObservation::Boundary => true,
             TriviaObservation::Visible(visible) => {
@@ -109,8 +103,7 @@ pub(crate) fn scan_dangling_operator_fenced(
 ) -> Option<OperatorToken> {
     let table = i.recovery().operators();
     let source = i.remainder();
-    let (use_, end) = table.longest_source_match_then(source, |last, entry, end| {
-        operator_boundary(last, &source[end..])?;
+    let (use_, end) = table.longest_source_match_then(source, |entry, end| {
         let fixities = entry.fixities();
         let fixity = match site {
             OperatorSite::Nud if fixities.prefix().is_some() && !fixities.is_nullfix() => {
@@ -154,7 +147,7 @@ fn dangling_follower_fenced(
     stops: Stops,
     fence: Option<&FenceBoundary>,
 ) -> Option<()> {
-    match observe_fenced_trivia(source, source_origin, LineEntry::InLine, fence) {
+    match observe_expression_trivia(source, source_origin, fence) {
         TriviaObservation::Boundary => Some(()),
         TriviaObservation::Visible(visible) => {
             if visible
@@ -173,15 +166,6 @@ fn dangling_follower_fenced(
             .then_some(())
         }
     }
-}
-
-fn operator_boundary(last: char, following: &str) -> Option<()> {
-    (!is_xid_continue(last)
-        || following
-            .chars()
-            .next()
-            .is_none_or(|character| !is_xid_continue(character)))
-    .then_some(())
 }
 
 fn raw_value_start(

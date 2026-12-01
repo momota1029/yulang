@@ -1550,6 +1550,7 @@ fn standalone_patterns_keep_fixed_tail_order_and_colon_handoffs() {
             SyntaxKind::IdentifierPattern,
             SyntaxKind::PatternAliasTail,
             SyntaxKind::PatternAlternationTail,
+            SyntaxKind::PatternAliasTail,
         ]
     );
     let alternation = pattern
@@ -1561,9 +1562,10 @@ fn standalone_patterns_keep_fixed_tail_order_and_colon_handoffs() {
         .find(|node| node.kind() == SyntaxKind::Pattern)
         .expect("alternation RHS");
     assert!(
-        rhs.children()
+        !rhs.children()
             .any(|node| node.kind() == SyntaxKind::PatternAliasTail)
     );
+    assert_eq!(alternation.next_sibling().unwrap().text(), "as c");
 
     let (green, exit) = run_pattern_with_colon_stop(":foo: body", true);
     assert_eq!(green.to_string(), ":foo");
@@ -1694,6 +1696,7 @@ fn standalone_patterns_keep_list_record_and_annotation_owners_local() {
         [
             SyntaxKind::IdentifierPattern,
             SyntaxKind::PatternAlternationTail,
+            SyntaxKind::PatternAliasTail,
             SyntaxKind::PatternTypeAnnotation,
         ]
     );
@@ -2866,29 +2869,21 @@ fn trivia_parents(green: &GreenNode) -> Vec<SyntaxKind> {
 }
 
 #[test]
-fn pattern_literal_checkpoint_splits_one_quote_from_three_quote_string() {
+fn pattern_literal_checkpoint_distinguishes_normal_strings_rules_and_heredocs() {
     let (green, exit, remainder) = run_pattern_literal("\"a\\b:name\"tail");
     assert_eq!(remainder, "tail");
     assert_eq!(
         exit,
-        PatternLiteralWitnessExit::Rule(RuleLiteralExit::Complete)
+        PatternLiteralWitnessExit::String(StringLiteralExit::Complete)
     );
     let root = SyntaxNode::new_root(green);
     assert_eq!(
-        root.descendants()
-            .filter(|node| node.kind() == SyntaxKind::RuleLiteral)
-            .count(),
-        1
-    );
-    assert_eq!(
-        root.descendants()
-            .filter(|node| node.kind() == SyntaxKind::StringLiteral)
-            .count(),
-        0
+        root.first_child().unwrap().kind(),
+        SyntaxKind::StringLiteral
     );
     assert_eq!(
         root.first_token().map(|token| token.kind()),
-        Some(SyntaxKind::RuleLiteralStart)
+        Some(SyntaxKind::StringStart)
     );
 
     let (green, exit, remainder) = run_pattern_literal("~\"a:name\"tail");
@@ -2994,8 +2989,8 @@ fn tilde_quote_rule_literals_reach_binding_and_nested_pattern_primary_slots() {
 #[test]
 fn l7_pattern_primary_routes_literals_without_an_expression_wrapper() {
     for (source, rules, strings) in [
-        ("\"text:{capture}\"", 1, 0),
-        ("\"text{value}\"", 1, 0),
+        ("\"text:{capture}\"", 0, 1),
+        ("\"text{value}\"", 0, 1),
         ("\"\"\"α\"\"\"", 0, 1),
         ("\"\"\"outer%{role R;}tail\"\"\"", 0, 1),
     ] {
@@ -3019,12 +3014,16 @@ fn l7_pattern_primary_routes_literals_without_an_expression_wrapper() {
         }
     }
 
-    let (green, _, remainder) = run_l7_pattern("\"\"tail");
+    let (green, exit, remainder) = run_l7_pattern("\"\"tail");
     assert_eq!(remainder, "");
-    assert_eq!(green.to_string(), "\"\"tail");
+    assert_eq!(green.to_string(), "\"\"");
     assert_eq!(recovery_count(&green, SyntaxKind::RuleLiteral), 0);
-    assert_eq!(recovery_count(&green, SyntaxKind::StringLiteral), 0);
-    assert_eq!(recovery_count(&green, SyntaxKind::Error), 1);
+    assert_eq!(recovery_count(&green, SyntaxKind::StringLiteral), 1);
+    assert_eq!(recovery_count(&green, SyntaxKind::Error), 0);
+    let NormalizedExit::Complete(Err(Either::Left(item)), LineEntry::InLine) = exit else {
+        panic!("the identifier after the empty string must remain pending");
+    };
+    assert_eq!(item.payload_view().spelling(), Some("tail"));
 
     let operators = OperatorTable::empty();
     let recover = Recover::new_for_test(&operators);
@@ -3044,15 +3043,16 @@ fn l7_pattern_primary_routes_literals_without_an_expression_wrapper() {
         },
     )
     .expect("two-quote Pattern Item");
-    assert_eq!(item.payload_view().spelling(), Some("\"\""));
-    assert_eq!(input, "tail");
+    assert_eq!(item.payload_view().spelling(), Some("\""));
+    assert_eq!(input, "\"tail");
 }
 
 #[test]
 fn l7_pattern_literal_routes_preserve_multiline_and_fence_handoffs() {
     for (source, rule_literals, strings) in [
-        ("\"a\nb\"", 1, 0),
-        ("\"a\r\nb\"", 1, 0),
+        ("\"a\nb\"", 0, 1),
+        ("\"a\r\nb\"", 0, 1),
+        ("~\"a\nb\"", 1, 0),
         ("\"\"\"a\nb\"\"\"", 0, 1),
         ("\"\"\"a\r\nb\"\"\"", 0, 1),
     ] {

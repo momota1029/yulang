@@ -328,6 +328,7 @@ fn operation_where_clauses_normalized(
             line_entry,
             fence,
             ambient,
+            false,
         );
         item_origin = origin;
         exit = complete(handoff(item), line_entry);

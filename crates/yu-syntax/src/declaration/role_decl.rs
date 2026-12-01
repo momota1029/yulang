@@ -453,6 +453,7 @@ fn colon_body_normalized(
             fence,
             ambient,
             crate::sequence::SequenceOwner::IndentedOwnerField,
+            true,
         ),
         Some(_) => {
             let (item, origin, line_entry) = role_item_normalized(

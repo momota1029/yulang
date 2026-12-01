@@ -221,6 +221,7 @@ pub(super) fn member_leading_doc(
     source: &str,
     item: &Item,
     origin: usize,
+    allow_block: bool,
 ) -> Option<DocCommentAdmission> {
     let base_col = item.leading_view().indentation_after_newline()?;
     let admission = doc_comment_selected_lexical(
@@ -229,7 +230,7 @@ pub(super) fn member_leading_doc(
         origin,
         StatementPosition::CanonicalLineStart { base_col },
     )?;
-    (admission.kind == DocCommentKind::Line).then_some(admission)
+    (allow_block || admission.kind == DocCommentKind::Line).then_some(admission)
 }
 
 pub(super) fn member_trailing_doc_selected(

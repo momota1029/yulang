@@ -1089,7 +1089,7 @@ fn role_head_is_one_full_type_and_nested_body_punctuation_is_suspended() {
 }
 
 #[test]
-fn role_head_retains_inherited_type_ml_stop_before_spaced_arrow() {
+fn role_head_parenthesized_argument_accepts_spaced_arrow() {
     let source = "role F (A -> B) 't;";
     let (green, _, remainder) = run_role_declaration(source, 0, 0, LineEntry::InLine, None);
     assert_eq!(green.to_string(), source);
@@ -1102,18 +1102,24 @@ fn role_head_retains_inherited_type_ml_stop_before_spaced_arrow() {
         1
     );
     assert_eq!(count(&node, SyntaxKind::Missing), 0, "{node:#?}");
-    assert_eq!(count(&node, SyntaxKind::Error), 1, "{node:#?}");
-    let error = crate::tests::recovery_output::recovery_groups(&node)
-        .into_iter()
-        .next()
-        .expect("spaced arrow is not a tail in inherited Type-ML");
-    assert_eq!(error.to_string(), "->");
-    assert_eq!(usize::from(error.text_range().start()), 10);
-    assert_eq!(usize::from(error.text_range().end()), 12);
-    assert_eq!(
-        error.parent().unwrap().kind(),
-        SyntaxKind::ParenthesizedTypeGroup
-    );
+    assert_eq!(count(&node, SyntaxKind::Error), 0, "{node:#?}");
+    let group = node
+        .descendants()
+        .find(|child| child.kind() == SyntaxKind::ParenthesizedTypeGroup)
+        .expect("parenthesized head argument");
+    let arrow = group
+        .first_child()
+        .unwrap()
+        .children()
+        .find(|child| child.kind() == SyntaxKind::TypeArrowTail)
+        .expect("spaced arrow belongs to the grouped type");
+    let token = arrow
+        .children_with_tokens()
+        .find(|child| child.kind() == SyntaxKind::Arrow)
+        .unwrap();
+    assert_eq!(token.to_string(), "->");
+    assert_eq!(usize::from(token.text_range().start()), 10);
+    assert_eq!(usize::from(token.text_range().end()), 12);
 }
 
 #[test]

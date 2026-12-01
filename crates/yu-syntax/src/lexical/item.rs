@@ -52,6 +52,13 @@ impl PhysicalLeadingTrivia {
         });
     }
 
+    pub(crate) fn view(&self) -> LeadingView<'_> {
+        LeadingView {
+            physical: &self.0,
+            first_unemitted: 0,
+        }
+    }
+
     pub(crate) fn into_ordinary(self) -> LeadingTrivia {
         LeadingTrivia::ordinary(self.0.into_boxed_slice())
     }

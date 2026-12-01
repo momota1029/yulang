@@ -314,7 +314,6 @@ fn effect_separators_react_only_to_outer_typeapply_provenance() {
         ("G '[F A]", 6),
         ("G '[F\n  A]", 8),
         ("G '[F\r\n  A]", 9),
-        ("G ('[F A])", 7),
         ("G T('[F A])", 8),
         ("G T['[F A]]->U", 8),
     ] {
@@ -338,6 +337,7 @@ fn effect_separators_react_only_to_outer_typeapply_provenance() {
     }
     for source in [
         "'[F A]",
+        "G ('[F A])",
         "G '[F , A]",
         "G '[F\nA]",
         "G '[F\n  ]",

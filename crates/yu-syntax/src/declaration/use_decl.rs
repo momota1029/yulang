@@ -9,10 +9,13 @@ use crate::{
 };
 use crate::{
     cursor::recovery::emit::{emit_recovery_error_run, emit_recovery_missing},
-    cursor::{LexIn, SyntaxIn},
+    cursor::{LexIn, LexRecover, SyntaxIn},
     handoff::{NormalizedExit, complete, handoff},
     lexical::{
-        current_item::{AcceptedPayload, CurrentItem, CurrentPayload, LineEntry, current_item},
+        current_item::{
+            AcceptedPayload, CurrentItem, CurrentPayload, LineEntry, current_item,
+            is_colon_statement_head,
+        },
         item::{Item, LeadingTrivia, Token, TokenKind},
         lexer::{
             scan_arm_arrow, scan_identifier, scan_punctuation, scan_unknown, source_identifier,
@@ -22,6 +25,7 @@ use crate::{
         trivia::{TriviaObservation, observe_fenced_trivia},
         yumark::FenceBoundary,
     },
+    operator_table::OperatorTable,
 };
 
 /// Projection is collected by the grammar owner, with one temporary batch per
@@ -355,20 +359,19 @@ fn use_declaration_projected_normalized(
         match recover_until(
             i.rb(),
             item,
-            |_, item, _, _, _| use_tree_retry(item),
-            |_, _, _, _, _| false,
-            baseline,
+            RecoveryTarget::Tree,
+            None,
             stops,
             true,
             &mut item_origin,
             &mut line_entry,
             fence,
         ) {
-            Ok((true, mut next)) => {
+            Ok(Recovered::Retry(mut next, _)) => {
                 next.emit_all_remaining_leading(&mut *i.state);
                 item = next;
             }
-            Ok((false, next)) | Err(next) => {
+            Ok(Recovered::LocalBoundary(next)) | Err(next) => {
                 i.state.finish_node();
                 return complete(handoff(next), line_entry);
             }
@@ -415,6 +418,7 @@ fn parse_use_tree(
                     projection,
                     i.rb(),
                     item,
+                    None,
                     '}',
                     SyntaxKind::UseGroup,
                     baseline,
@@ -427,8 +431,15 @@ fn parse_use_tree(
             )
         } else if exact_char(&item, '(') {
             i.state.start_node(SyntaxKind::UsePath.into());
-            let item =
-                parse_operator_name(projection, i.rb(), item, item_origin, line_entry, fence);
+            let item = parse_operator_name(
+                projection,
+                i.rb(),
+                item,
+                None,
+                item_origin,
+                line_entry,
+                fence,
+            );
             parse_path_tail(
                 projection,
                 i.rb(),
@@ -520,7 +531,6 @@ fn parse_use_tree(
                 projection,
                 i.rb(),
                 item,
-                baseline,
                 stops,
                 item_origin,
                 line_entry,
@@ -533,7 +543,6 @@ fn parse_use_tree(
             projection,
             i.rb(),
             item,
-            baseline,
             stops,
             item_origin,
             line_entry,
@@ -582,7 +591,6 @@ fn parse_mod_target(
         projection,
         i.rb(),
         item,
-        baseline,
         stops,
         item_origin,
         line_entry,
@@ -628,6 +636,7 @@ fn parse_marker_target(
             projection,
             i,
             item,
+            None,
             '}',
             SyntaxKind::UseGroup,
             baseline,
@@ -659,7 +668,6 @@ fn parse_marker_target(
         projection,
         i.rb(),
         item,
-        baseline,
         stops,
         item_origin,
         line_entry,
@@ -715,6 +723,7 @@ fn parse_path_tail(
                 projection,
                 i,
                 item,
+                None,
                 '}',
                 SyntaxKind::UseGroup,
                 baseline,
@@ -748,7 +757,6 @@ fn parse_path_tail(
             projection,
             i.rb(),
             item,
-            baseline,
             stops,
             item_origin,
             line_entry,
@@ -768,21 +776,40 @@ fn parse_path_tail(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn required_path_segment(
     projection: &mut Projection,
     mut i: SyntaxIn,
     item: Item,
-    baseline: usize,
     stops: Stops,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
     fence: Option<&FenceBoundary>,
 ) -> UseResult<(bool, Item)> {
-    if path_segment_starter_normalized(i.rb(), &item, *item_origin, *line_entry, fence) {
+    let successor = exact_char(&item, '(').then(|| {
+        ScannedUseItem::scan(
+            i.remainder(),
+            i.operators(),
+            *item_origin,
+            *line_entry,
+            fence,
+        )
+    });
+    if word_starter(&item)
+        || successor
+            .as_ref()
+            .is_some_and(|next| operator_spelling(&next.current.item))
+    {
         return Ok((
             true,
-            parse_path_segment(projection, i, item, item_origin, line_entry, fence),
+            parse_path_segment(
+                projection,
+                i,
+                item,
+                successor,
+                item_origin,
+                line_entry,
+                fence,
+            ),
         ));
     }
     if path_local_boundary(&item) {
@@ -793,35 +820,40 @@ fn required_path_segment(
         missing(i.rb(), &item, *item_origin);
         return Err(item);
     }
-    let (retry, mut item) = recover_until(
+    match recover_until(
         i.rb(),
         item,
-        path_segment_retry,
-        |_, item, _, _, _| path_local_boundary(item),
-        baseline,
+        RecoveryTarget::PathSegment,
+        successor,
         stops,
         true,
         item_origin,
         line_entry,
         fence,
-    )?;
-    if retry {
-        item.emit_all_remaining_leading(&mut *i.state);
-        Ok((
-            true,
-            parse_path_segment(projection, i, item, item_origin, line_entry, fence),
-        ))
-    } else {
-        Ok((false, item))
+    )? {
+        Recovered::Retry(mut item, successor) => {
+            item.emit_all_remaining_leading(&mut *i.state);
+            Ok((
+                true,
+                parse_path_segment(
+                    projection,
+                    i,
+                    item,
+                    successor,
+                    item_origin,
+                    line_entry,
+                    fence,
+                ),
+            ))
+        }
+        Recovered::LocalBoundary(item) => Ok((false, item)),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn required_word(
     projection: &mut Projection,
     mut i: SyntaxIn,
     item: Item,
-    baseline: usize,
     stops: Stops,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
@@ -840,24 +872,23 @@ fn required_word(
         missing(i.rb(), &item, *item_origin);
         return Err(item);
     }
-    let (retry, item) = recover_until(
+    match recover_until(
         i.rb(),
         item,
-        |_, item, _, _, _| word_retry(item),
-        |_, item, _, _, _| reserved_use_atom(item),
-        baseline,
+        RecoveryTarget::Word,
+        None,
         stops,
         true,
         item_origin,
         line_entry,
         fence,
-    )?;
-    if retry {
-        projection.segment(item.payload_view().spelling().unwrap());
-        emit_item_as(&mut i, item, SyntaxKind::Identifier);
-        Ok((true, next_use_item(i, item_origin, line_entry, fence)))
-    } else {
-        Ok((false, item))
+    )? {
+        Recovered::Retry(item, _) => {
+            projection.segment(item.payload_view().spelling().unwrap());
+            emit_item_as(&mut i, item, SyntaxKind::Identifier);
+            Ok((true, next_use_item(i, item_origin, line_entry, fence)))
+        }
+        Recovered::LocalBoundary(item) => Ok((false, item)),
     }
 }
 
@@ -865,12 +896,21 @@ fn parse_path_segment(
     projection: &mut Projection,
     mut i: SyntaxIn,
     item: Item,
+    successor: Option<ScannedUseItem>,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
     fence: Option<&FenceBoundary>,
 ) -> Item {
-    if exact_char(&item, '(') {
-        parse_operator_name(projection, i, item, item_origin, line_entry, fence)
+    if successor.is_some() {
+        parse_operator_name(
+            projection,
+            i,
+            item,
+            successor,
+            item_origin,
+            line_entry,
+            fence,
+        )
     } else {
         projection.segment(item.payload_view().spelling().unwrap());
         emit_item_as(&mut i, item, SyntaxKind::Identifier);
@@ -882,14 +922,15 @@ fn parse_operator_name(
     projection: &mut Projection,
     mut i: SyntaxIn,
     open: Item,
+    successor: Option<ScannedUseItem>,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
     fence: Option<&FenceBoundary>,
 ) -> Item {
     i.state.start_node(SyntaxKind::OperatorName.into());
     emit_item_as(&mut i, open, SyntaxKind::LParen);
-    let item = next_use_item(i.rb(), item_origin, line_entry, fence);
-    if !item.leading_view().is_grammar_empty() || !operator_spelling(&item) {
+    let item = take_or_scan_use_item(i.rb(), successor, item_origin, line_entry, fence);
+    if !operator_spelling(&item) {
         missing(i.rb(), &item, *item_origin);
         i.state.finish_node();
         return item;
@@ -914,6 +955,7 @@ fn parse_group(
     projection: &mut Projection,
     i: SyntaxIn,
     open: Item,
+    successor: Option<ScannedUseItem>,
     close: char,
     kind: SyntaxKind,
     baseline: usize,
@@ -928,6 +970,7 @@ fn parse_group(
             projection,
             i,
             open,
+            successor,
             close,
             kind,
             baseline,
@@ -945,6 +988,7 @@ fn parse_group_contents(
     projection: &mut Projection,
     mut i: SyntaxIn,
     open: Item,
+    successor: Option<ScannedUseItem>,
     close: char,
     kind: SyntaxKind,
     baseline: usize,
@@ -967,7 +1011,9 @@ fn parse_group_contents(
     projection.frames.last_mut().unwrap().terminal = Terminal::Group;
     i.state.start_node(kind.into());
     emit_item_as(&mut i, open, open_kind(close));
-    let mut item = next_use_item(i.rb(), item_origin, line_entry, fence);
+    // The nesting-limit skip starts at the opener's successor; take the Item
+    // here, after the limit check and inside this group's delimiter scope.
+    let mut item = take_or_scan_use_item(i.rb(), successor, item_origin, line_entry, fence);
     let mut after_child = false;
     loop {
         if group_caller_boundary(i.rb(), &item, close, baseline, stops) {
@@ -1076,7 +1122,6 @@ fn parse_glob(
             projection,
             i.rb(),
             item,
-            baseline,
             stops,
             item_origin,
             line_entry,
@@ -1186,22 +1231,18 @@ fn required_exclusion(
         missing(i.rb(), &item, *item_origin);
         return Err(item);
     }
-    let (retry, item) = recover_until(
+    match recover_until(
         i.rb(),
         item,
-        |_, item, _, _, _| {
-            raw_char(item, '(') || raw_char(item, '{') || raw_char(item, '*') || word_retry(item)
-        },
-        |_, _, _, _, _| false,
-        baseline,
+        RecoveryTarget::Exclusion,
+        None,
         stops,
         true,
         item_origin,
         line_entry,
         fence,
-    )?;
-    if retry {
-        Ok((
+    )? {
+        Recovered::Retry(item, _) => Ok((
             true,
             parse_exclusion(
                 projection,
@@ -1214,9 +1255,8 @@ fn required_exclusion(
                 line_entry,
                 fence,
             )?,
-        ))
-    } else {
-        Ok((false, item))
+        )),
+        Recovered::LocalBoundary(item) => Ok((false, item)),
     }
 }
 
@@ -1234,11 +1274,19 @@ fn parse_exclusion(
 ) -> UseResult {
     i.state.start_node(SyntaxKind::UseExclusion.into());
     let result = if exact_char(&item, '(') {
-        if operator_name_follows(i.rb(), *item_origin, *line_entry, fence) {
+        let successor = ScannedUseItem::scan(
+            i.remainder(),
+            i.operators(),
+            *item_origin,
+            *line_entry,
+            fence,
+        );
+        if operator_spelling(&successor.current.item) {
             Ok(parse_operator_name(
                 projection,
                 i.rb(),
                 item,
+                Some(successor),
                 item_origin,
                 line_entry,
                 fence,
@@ -1248,6 +1296,7 @@ fn parse_exclusion(
                 projection,
                 i.rb(),
                 item,
+                Some(successor),
                 ')',
                 SyntaxKind::UseExclusionGroup,
                 baseline,
@@ -1263,6 +1312,7 @@ fn parse_exclusion(
             projection,
             i.rb(),
             item,
+            None,
             '}',
             SyntaxKind::UseExclusionGroup,
             baseline,
@@ -1283,12 +1333,10 @@ fn parse_exclusion(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 fn parse_aliases(
     projection: &mut Projection,
     mut i: SyntaxIn,
     mut item: Item,
-    baseline: usize,
     stops: Stops,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
@@ -1315,7 +1363,6 @@ fn parse_aliases(
             projection,
             i.rb(),
             item,
-            baseline,
             stops,
             item_origin,
             line_entry,
@@ -1335,12 +1382,10 @@ fn parse_aliases(
     Ok(item)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn parse_qualifiers(
     projection: &mut Projection,
     mut i: SyntaxIn,
     mut item: Item,
-    baseline: usize,
     stops: Stops,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
@@ -1366,7 +1411,6 @@ fn parse_qualifiers(
                     projection,
                     i.rb(),
                     item,
-                    baseline,
                     stops,
                     item_origin,
                     line_entry,
@@ -1378,7 +1422,6 @@ fn parse_qualifiers(
                 projection,
                 i.rb(),
                 item,
-                baseline,
                 stops,
                 item_origin,
                 line_entry,
@@ -1391,12 +1434,10 @@ fn parse_qualifiers(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 fn parse_anchor(
     projection: &mut Projection,
     mut i: SyntaxIn,
     mut item: Item,
-    baseline: usize,
     stops: Stops,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
@@ -1426,7 +1467,6 @@ fn parse_anchor(
             projection,
             i.rb(),
             item,
-            baseline,
             stops,
             item_origin,
             line_entry,
@@ -1440,7 +1480,6 @@ fn parse_anchor(
                     projection,
                     i.rb(),
                     item,
-                    baseline,
                     stops,
                     item_origin,
                     line_entry,
@@ -1459,57 +1498,102 @@ fn parse_anchor(
     result
 }
 
+enum RecoveryTarget {
+    Tree,
+    PathSegment,
+    Word,
+    Exclusion,
+}
+
+impl RecoveryTarget {
+    fn local_boundary(&self, item: &Item) -> bool {
+        match self {
+            Self::PathSegment => path_local_boundary(item),
+            Self::Word => reserved_use_atom(item),
+            Self::Tree | Self::Exclusion => false,
+        }
+    }
+
+    fn accepts(&self, item: &Item) -> bool {
+        match self {
+            Self::Tree => use_tree_retry(item),
+            Self::PathSegment | Self::Word => word_retry(item),
+            Self::Exclusion => {
+                raw_char(item, '(')
+                    || raw_char(item, '{')
+                    || raw_char(item, '*')
+                    || word_retry(item)
+            }
+        }
+    }
+}
+
+enum Recovered {
+    Retry(Item, Option<ScannedUseItem>),
+    LocalBoundary(Item),
+}
+
 #[allow(clippy::too_many_arguments)]
-fn recover_until<C, L>(
+fn recover_until(
     mut i: SyntaxIn,
     mut item: Item,
-    candidate: C,
-    local_boundary: L,
-    _baseline: usize,
+    target: RecoveryTarget,
+    mut successor: Option<ScannedUseItem>,
     stops: Stops,
     newline_boundary: bool,
     item_origin: &mut usize,
     line_entry: &mut LineEntry,
     fence: Option<&FenceBoundary>,
-) -> Result<(bool, Item), Item>
-where
-    C: Fn(LexIn, &Item, usize, LineEntry, Option<&FenceBoundary>) -> bool,
-    L: Fn(LexIn, &Item, usize, LineEntry, Option<&FenceBoundary>) -> bool,
-{
+) -> Result<Recovered, Item> {
     if declaration_boundary(i.rb(), &item, stops, newline_boundary) {
         return Err(item);
     }
-    if i.rb()
-        .map(
-            |lex: LexIn| Some(local_boundary(lex, &item, *item_origin, *line_entry, fence)),
-            |x| x,
-        )
-        .unwrap()
-    {
-        return Ok((false, item));
+    if target.local_boundary(&item) {
+        return Ok(Recovered::LocalBoundary(item));
     }
+    let baseline = i.unmatched_delimiter_baseline();
     item.emit_all_remaining_leading(&mut *i.state);
-    let result = emit_recovery_error_run(i.rb(), |run| {
+    emit_recovery_error_run(i, |run| {
         loop {
             run.emit_item_as(item, *item_origin);
-            item = run.lexical(|lex| next_use_item_lex(lex, item_origin, line_entry, fence));
-            let (boundary, accepted, local) = run.lexical(|mut lex| {
-                (
-                    declaration_boundary_lex(lex.rb(), &item, stops, newline_boundary),
-                    candidate(lex.rb(), &item, *item_origin, *line_entry, fence),
-                    local_boundary(lex, &item, *item_origin, *line_entry, fence),
+            item = if let Some(next) = successor.take() {
+                next.take(
+                    |bytes| run.advance_bytes(bytes),
+                    baseline,
+                    item_origin,
+                    line_entry,
                 )
-            });
-            if boundary || accepted || local {
-                return if boundary {
-                    Err(item)
-                } else {
-                    Ok((accepted, item))
-                };
+            } else {
+                run.lexical(|lex| next_use_item_lex(lex, item_origin, line_entry, fence))
+            };
+            if run.lexical(|lex| declaration_boundary_lex(lex, &item, stops, newline_boundary)) {
+                return Err(item);
+            }
+            if target.local_boundary(&item) {
+                return Ok(Recovered::LocalBoundary(item));
+            }
+            if target.accepts(&item) {
+                return Ok(Recovered::Retry(item, None));
+            }
+            if matches!(target, RecoveryTarget::PathSegment) && raw_char(&item, '(') {
+                let next = run.lexical(|mut lex| {
+                    ScannedUseItem::scan(
+                        lex.remainder(),
+                        lex.recovery().operators(),
+                        *item_origin,
+                        *line_entry,
+                        fence,
+                    )
+                });
+                if operator_spelling(&next.current.item) {
+                    return Ok(Recovered::Retry(item, Some(next)));
+                }
+                // The opener belongs to this Error run. Take its successor only
+                // after emitting the opener at the top of the next iteration.
+                successor = Some(next);
             }
         }
-    });
-    result
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1623,6 +1707,79 @@ fn is_exact_canonical_statement_intro(item: &Item) -> bool {
     )
 }
 
+// One successor scanned without changing the live cursor or applying a delimiter
+// marker. The eventual owner supplies the active baseline when it takes the Item.
+struct ScannedUseItem {
+    current: CurrentItem,
+    consumed: usize,
+    colon_head: bool,
+}
+
+impl ScannedUseItem {
+    fn scan(
+        source: &str,
+        operators: &OperatorTable,
+        origin: usize,
+        line: LineEntry,
+        fence: Option<&FenceBoundary>,
+    ) -> Self {
+        let mut remaining = source;
+        let mut recover = LexRecover::new(operators);
+        let current = scan_use_item(
+            LexIn::new(&mut remaining, &mut recover, ()),
+            origin,
+            line,
+            fence,
+        );
+        let colon_head = is_colon_statement_head(&current.item, remaining);
+        Self {
+            current,
+            consumed: source.len() - remaining.len(),
+            colon_head,
+        }
+    }
+
+    fn take(
+        self,
+        advance: impl FnOnce(usize),
+        baseline: Option<usize>,
+        origin: &mut usize,
+        line: &mut LineEntry,
+    ) -> Item {
+        let CurrentItem {
+            mut item,
+            next_line_entry,
+        } = self.current;
+        advance(self.consumed);
+        *origin += self.consumed;
+        *line = next_line_entry;
+        if item.payload_view().spelling().is_some() {
+            item.mark_unmatched_boundary(baseline, *origin, self.colon_head);
+        }
+        item
+    }
+}
+
+fn take_or_scan_use_item(
+    mut i: SyntaxIn,
+    successor: Option<ScannedUseItem>,
+    item_origin: &mut usize,
+    line_entry: &mut LineEntry,
+    fence: Option<&FenceBoundary>,
+) -> Item {
+    if let Some(successor) = successor {
+        let baseline = i.unmatched_delimiter_baseline();
+        successor.take(
+            |bytes| i.advance_bytes(bytes),
+            baseline,
+            item_origin,
+            line_entry,
+        )
+    } else {
+        next_use_item(i, item_origin, line_entry, fence)
+    }
+}
+
 pub(crate) fn next_use_item_lex(
     mut i: LexIn,
     item_origin: &mut usize,
@@ -1633,14 +1790,7 @@ pub(crate) fn next_use_item_lex(
     let CurrentItem {
         item,
         next_line_entry,
-    } = current_item(
-        i.rb(),
-        *item_origin,
-        *line_entry,
-        fence,
-        |lex, _, _, _, _| scan_use_payload(lex),
-    )
-    .expect("Use scanning is total");
+    } = scan_use_item(i.rb(), *item_origin, *line_entry, fence);
     *item_origin += before - i.remainder().len();
     *line_entry = next_line_entry;
     item
@@ -1654,6 +1804,18 @@ fn next_use_item(
 ) -> Item {
     i.token(|lex| Some(next_use_item_lex(lex, item_origin, line_entry, fence)))
         .unwrap()
+}
+
+fn scan_use_item(
+    i: LexIn,
+    origin: usize,
+    line: LineEntry,
+    fence: Option<&FenceBoundary>,
+) -> CurrentItem {
+    current_item(i, origin, line, fence, |lex, _, _, _, _| {
+        scan_use_payload(lex)
+    })
+    .expect("Use scanning is total")
 }
 
 fn scan_use_payload(mut i: LexIn) -> Option<AcceptedPayload> {
@@ -1816,38 +1978,8 @@ fn use_tree_starter(item: &Item) -> bool {
 
 fn use_tree_starter_source(source: &str) -> bool {
     matches!(source.chars().next(), Some('{' | '('))
-        || source.starts_with("mod")
-            && source_identifier(source).is_some_and(|(word, _)| word == "mod")
-        || source_identifier(source).is_some_and(|(word, _)| use_identifier_spelling(word))
-}
-
-fn path_segment_starter_normalized(
-    i: SyntaxIn,
-    item: &Item,
-    item_origin: usize,
-    line_entry: LineEntry,
-    fence: Option<&FenceBoundary>,
-) -> bool {
-    word_starter(item)
-        || exact_char(item, '(') && operator_name_follows(i, item_origin, line_entry, fence)
-}
-
-fn operator_name_follows(
-    mut i: SyntaxIn,
-    item_origin: usize,
-    line_entry: LineEntry,
-    fence: Option<&FenceBoundary>,
-) -> bool {
-    let mut accepted = false;
-    let _: Option<()> = i.token(|lex| {
-        let CurrentItem { item, .. } =
-            current_item(lex, item_origin, line_entry, fence, |lex, _, _, _, _| {
-                scan_use_payload(lex)
-            })?;
-        accepted = operator_spelling(&item);
-        None
-    });
-    accepted
+        || source_identifier(source)
+            .is_some_and(|(word, _)| word == "mod" || use_identifier_spelling(word))
 }
 
 fn exclusion_starter(item: &Item) -> bool {
@@ -1933,28 +2065,4 @@ fn word_retry(item: &Item) -> bool {
 }
 fn use_tree_retry(item: &Item) -> bool {
     raw_char(item, '{') || raw_char(item, '(') || item_word(item) == Some("mod") || word_retry(item)
-}
-fn path_segment_retry(
-    mut i: LexIn,
-    item: &Item,
-    origin: usize,
-    line: LineEntry,
-    fence: Option<&FenceBoundary>,
-) -> bool {
-    if word_retry(item) {
-        return true;
-    }
-    if !raw_char(item, '(') {
-        return false;
-    }
-    let mut accepted = false;
-    let _: Option<()> = i.token(|lex| {
-        let CurrentItem { item, .. } =
-            current_item(lex, origin, line, fence, |lex, _, _, _, _| {
-                scan_use_payload(lex)
-            })?;
-        accepted = operator_spelling(&item);
-        None
-    });
-    accepted
 }
