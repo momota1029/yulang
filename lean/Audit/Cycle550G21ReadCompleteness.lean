@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G21ReadCompleteness550
+#print axioms Yulang.I107FixedGoals550.the_original_kind_receipt_is_unique_on_the_four_raw_ordinals
+#print axioms Yulang.I107FixedGoals550.every_independent_original_kind_receipt_is_read_by_the_original_reader
