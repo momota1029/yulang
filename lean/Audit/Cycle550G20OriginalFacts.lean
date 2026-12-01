@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G20OriginalFacts550
+#print axioms Yulang.I107FixedGoals550.an_explicit_ordinary_crossing_reads_its_exact_original_fact
+#print axioms Yulang.I107FixedGoals550.an_explicit_original_fact_is_semantic_in_every_fitting_model

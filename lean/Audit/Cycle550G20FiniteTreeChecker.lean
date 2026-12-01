@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74G20FiniteTreeChecker550
+#print axioms Yulang.I107FixedGoals550.inspectG20Tree
+#print axioms Yulang.I107FixedGoals550.inspectG20Slots
