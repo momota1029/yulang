@@ -18,3 +18,10 @@ I-109 G04Entry の 2 / 3。C485 の固定命題はいじらない。I-93 の元�
 `readSourceIssueAtRoute` の添付・stamp・geometry の成功は `Read/ExactFor` の逆引きではない。release の有限 payload は write と origin ordinal だが、独立 event の `CheckedPhase` と対応する実 world/board/grant は別。任意の signed report に後付けはしない。根リスト `List (Fin n)` についても、既存チェックが直接受け取る checkpoint 証人列とは区別する。これらの関連の名前を明記し、実行版の証明が得られなければ「存在命題のみ」と記す。
 
 次段 SourceLedger の生産、G07/G08、G03b、G20/G21 はこの周には着手しない。
+
+## C560 で確認した実行部分
+
+- 根の有限リストには、改めて checkpoint を入力させず、元グラフの実到達 cone とその有限最小型商を各位置で作って検査する。正／負の両符号が独立な元相内の意味と同値。未解決・guard 不足は none。全引数の順と長さを保つ。
+- source は prior の manifest、保存された stamp 列、同じ最初の raw／著者 ordinal と完全な report を照合。release は元 physical row・完成 association に加えて元 origin の値と経路も照合。成功だけでは独立した元 Read や実 native grant があるとは言わない。
+- 実行する外枠 `stagedEntry560` は旧組を無変更で送り、混在と事前検査の失敗を false にする。残る名前つき契約 `SignedContinuationExactOnSurvivors560` は、通過データでだけ、その同じ prior と wire に対する `SignedOriginMeaning560` の正確な反映を要求する。そこが実装されれば固定証人と全入力で Bool が一致し、同じ wire の供給も移る。
+- `phase_blind_output_cannot_replay_every_actual_release560` は、受理済みの同じ実 route を、元 State・world・board を変えず grant だけ空にして再生すると none になることから、どの実 phase に対しても phase を見ない出力が同じにはならないと証明する。固定 `G04Entry` の `∃ event` に対する反例ではない。実際の phase を参照する場合に限った情報の境界である。

@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74SignedAuthorityPrefilter560
+import Yulang.GeneralDeclarativeI65I74G04StagedEntry560
 import Yulang.GeneralDeclarativeWitnessVarianceFixtures357
 import Yulang.GeneralDeclarativeI65I74FullState444
 
@@ -7,7 +7,7 @@ set_option maxHeartbeats 8000000
 set_option maxRecDepth 4096
 
 namespace Yulang.GeneralDeclarativeI65.I72.Producer479.G04EntryAudit560
-open GeneralDeclarativeI65 (B6OccurrenceAtlas401)
+open GeneralDeclarativeI65 (B6OccurrenceAtlas401 Origin)
 open RetainedFull445 (FullProblem liftProblem)
 open GeneralDeclarationPatterns (Pattern)
 open GeneralDeclarativeWitnessSparseVariance357 (compile)
@@ -24,7 +24,8 @@ open PreparedDeclarations463 (CertificateProtocol prepareTable)
 open LiteralVisits473 (Checkpoint)
 open GeneralDeclarativeWitnessNativeValue360 (Write)
 open GeneralDeclarativeWitnessOrigins350 (Table)
-open InputCoordinates475 (SamePhaseInputObservation478)
+open InputCoordinates475 (SamePhaseInputObservation478 rawAt)
+open NativeProducer465 (CheckedPhase)
 
 def empty560 : Expr := .primitive .emptyRecord []
 def firstRow560 : Equation :=
@@ -35,7 +36,7 @@ def secondRow560 : Equation := ⟨9, .record 51 (.variable 9) empty560⟩
 def declaration560 : Declaration := ⟨218, 19,
   [.record 30 (.record 40 (.var 3) (.app 9 [])) (.app 9 []), .var 8], [], [], []⟩
 
-def testProblem560 : Option FullProblem := do
+def testProblem560 (origins : List Origin) (second : Equation) : Option FullProblem := do
   let bodies := GeneralDeclarativeWitnessVarianceFixtures357.source
   let graph ← compile bodies
   let auth ← GeneralSourceMetadataBareBundle291.compile
@@ -44,12 +45,12 @@ def testProblem560 : Option FullProblem := do
      ⟨⟨.absent,catalogue⟩,⟨.absent,catalogue⟩,⟨0,[⟨19,2,[]⟩]⟩,[declaration560]⟩)
   let env : Environment := ⟨3,2,0,bodies,graph,auth⟩
   let core : GeneralDeclarativeI65.State :=
-    ⟨⟨env,⟨⟨[],[]⟩,[firstRow560,childRow560,secondRow560]⟩,[]⟩,
-      List.replicate 20 [] ++ [[⟨.value,.covariant⟩]], [], []⟩
+    ⟨⟨env,⟨⟨[],[]⟩,[firstRow560,childRow560,second]⟩,[]⟩,
+      List.replicate 20 [] ++ [[⟨.value,.covariant⟩]], origins, []⟩
   let atlas : B6OccurrenceAtlas401 core := ⟨fun _ _ _ _ => none⟩
   pure (liftProblem ⟨⟨core,atlas⟩,⟨[71,2],⟨19,[point 4,point 9],[]⟩⟩⟩)
 
-def problem560 : FullProblem := testProblem560.get (by decide +kernel)
+def problem560 : FullProblem := (testProblem560 [] secondRow560).get (by decide +kernel)
 
 def singletonClass560 (n : Nat) : ClassWire :=
   ⟨[(n,.same)], ⟨(List.range 10).map (fun k => if k = n then 1 else 0),[1,0]⟩⟩
@@ -64,19 +65,22 @@ def positions560 : Positions 7 :=
 def pairs560 : List (Fin 7 × Fin 7) :=
   [(0,0),(0,3),(3,0),(3,3),(1,1),(2,2),(2,4),(4,2),(4,4),(5,5),(5,6),(6,5),(6,6)]
 
-def measuredTable560 : CertificateProtocol problem560.old.state.core.current where
+def measuredTable560 (p : FullProblem)
+    (authorBits : RecordTrail455.localAuthorBits p.old.state.core.current.environment declaration560 = true) :
+    CertificateProtocol p.old.state.core.current where
   Data := Unit
   verify d _ := decide (d = declaration560)
   sound := by
     intro d _ yes
     obtain rfl : d = declaration560 := of_decide_eq_true yes
-    have test : RecordTrail455.localAuthorBits problem560.old.state.core.current.environment declaration560 = true := by
-      decide +kernel
-    obtain ⟨cover,sig,id,prod,only,scope⟩ := (RecordTrail455.local_author_bits_exact455 ..).mp test
+    obtain ⟨cover,sig,id,prod,only,scope⟩ :=
+      (RecordTrail455.local_author_bits_exact455 ..).mp authorBits
     refine ⟨sig,id,prod,only,scope,GeneralDeclarativeWitnessModeDeclaration357.scoped_decl cover,?_⟩
     intro c h; cases h
 
-def declarations560 := (prepareTable measuredTable560 [(declaration560,())]).get (by decide +kernel)
+def declarations560 :=
+  (prepareTable (measuredTable560 problem560 (by decide +kernel))
+    [(declaration560,())]).get (by decide +kernel)
 
 def firstProof560 : Checkpoint 7 :=
   ⟨0, 3, 2, ⟨#v[0,1,2], #v[.structural 0 [1],.structural 1 [2],.structural 1 [2]], 0⟩,
@@ -119,10 +123,53 @@ def associationProbe560 (basis : PriorPhase) (data : ReleasedIssueData) : Bool :
 #guard !(authorityProbe560 authBasis560 {localReport560 with
   frame := {localReport560.frame with sourceOrdinal := 1}})
 #guard associationProbe560 completedBasis560 releaseData560
+#guard !(checksLiteralReleaseOrigin560 problem560 positions560 originalRoute560 releaseData560)
 #guard !(associationProbe560 authBasis560 releaseData560)
 #guard !(associationProbe560 completedBasis560 {releaseData560 with originOrdinal := 1})
 #guard !(associationProbe560 {completedBasis560 with
   completed := [⟨77,2,firstRow560,storedWrite560,0⟩]} releaseData560)
+
+def phaseProblem560 : FullProblem :=
+  (testProblem560 [GeneralDeclarativeI65.originalOfWrite storedWrite560] ⟨9,empty560⟩).get (by decide +kernel)
+
+def phaseDeclarations560 :=
+  (prepareTable (measuredTable560 phaseProblem560 (by decide +kernel))
+    [(declaration560,())]).get (by decide +kernel)
+
+def phasePositions560 : Positions 7 :=
+  {positions560 with signs := [.record [30],.record [40],.record []]}
+
+def actualPhase560 : CheckedPhase phaseProblem560.old.state.core :=
+  ⟨⟨rawAt phaseProblem560,⟨[storedWrite560.address.owner],[storedWrite560]⟩⟩,rfl,
+    ⟨[storedWrite560.address]⟩⟩
+
+def releaseRead560 (phase : CheckedPhase phaseProblem560.old.state.core) :
+    Option SamePhaseInputObservation478 :=
+  readReleasedIssueAtRoute phaseProblem560 phaseDeclarations560 phasePositions560 pairs560
+    phase originalRoute560 releaseData560
+
+theorem supplied_grant_replays_the_actual_route560 :
+    releaseRead560 actualPhase560 = some localReport560 := by
+  have checked : (releaseRead560 actualPhase560).any
+      (fun x => compareSignedReports560 x localReport560) = true := by
+    decide +kernel
+  cases ran : releaseRead560 actualPhase560 with
+  | none => simp [ran] at checked
+  | some seen =>
+    have exact : compareSignedReports560 seen localReport560 = true := by
+      simpa [ran] using checked
+    rw [(compare_signed_reports_exact560 ..).mp exact]
+
+theorem there_is_no_phase_blind_release_for_this_literal_route560 :
+    ¬ ∃ output, ∀ phase, output = releaseRead560 phase :=
+  phase_blind_output_cannot_replay_every_actual_release560
+    phaseProblem560 phaseDeclarations560 phasePositions560 pairs560 actualPhase560
+    originalRoute560 releaseData560 localReport560 supplied_grant_replays_the_actual_route560
+
+#guard checksLiteralReleaseOrigin560 phaseProblem560 phasePositions560 originalRoute560 releaseData560
+#guard signedEntryDataPrefilter560 phaseProblem560 phaseDeclarations560 phasePositions560 pairs560
+  completedBasis560 localReport560 (⟨originalRoute560,.released releaseData560⟩, [0,5])
+#guard (releaseRead560 (samePhaseWithoutGrants560 actualPhase560)).isNone
 
 theorem actual_first_root_passes560 :
     canonicalSignedRootBit560 problem560.old.state.core positions560 pairs560 0 = some false := by
@@ -143,6 +190,17 @@ theorem actual_second_request_root_blocks_the_signed_diagnostic560 :
 #guard !(acceptsSignedRootIndices560 problem560 positions560 pairs560 [5,0])
 #guard canonicalSignedRootBit560 problem560.old.state.core positions560 [] 0 == none
 
+def alwaysContinue560 : SignedContinuation560 := fun _ _ _ _ _ _ => true
+
+#guard !(stagedEntry560 problem560 declarations560 alwaysContinue560 7 positions560 pairs560 authBasis560
+  (.inr localReport560) (.inr (authoredWire560, [0,5])))
+#guard !(stagedEntry560 problem560 declarations560 alwaysContinue560 7 positions560 pairs560 authBasis560
+  (.inr localReport560) (.inr (authoredWire560, [0])))
+
+#print axioms signed_entry_is_exact_roots_and_independent_origin560
+#print axioms staged_signed_entry_reflects_the_original_on_an_exact_continuation560
+#print axioms staged_entry_matches_the_frozen_witness_on_all_inputs560
+#print axioms qualified_event_has_an_accepted_wire_at_the_staged_entry560
 #print axioms fixed_g04_entry_holds_propositionally560
 #print axioms signed_entry_existence_witness_exact560
 #print axioms exact_signed_wire_retains_its_terminal_trail_and_all_original_models560
@@ -151,12 +209,18 @@ theorem actual_second_request_root_blocks_the_signed_diagnostic560 :
 #print axioms canonical_signed_root_safe_exact560
 #print axioms all_canonical_signed_roots_exact560
 #print axioms request_signed_root_indices_exact560
+#print axioms checked_release_root_retains_literal_origin560
+#print axioms cleared_grants_refuse_the_same_native_write560
+#print axioms clearing_only_grants_blocks_the_same_release_reader560
+#print axioms phase_blind_output_cannot_replay_every_actual_release560
 #print axioms compare_author_tables_exact560
 #print axioms compare_signed_reports_exact560
 #print axioms faithful_signed_inputs_pass_their_physical_authority_prefilter560
 #print axioms exact_signed_input_passes_the_full_data_prefilter560
 #print axioms a_rejected_signed_prefilter_has_no_original_accepted_event560
 #print axioms a_release_cannot_pass_with_no_completed_association560
+#print axioms supplied_grant_replays_the_actual_route560
+#print axioms there_is_no_phase_blind_release_for_this_literal_route560
 #print axioms actual_first_root_passes560
 #print axioms actual_second_root_is_returning560
 #print axioms actual_second_request_root_blocks_the_signed_diagnostic560
