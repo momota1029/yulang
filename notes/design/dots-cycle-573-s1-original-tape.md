@@ -9,3 +9,11 @@
 - 目標: 実行可能な一つの emitter、任意の scope 内全文と実 call に対しその出力が独立 exact tape、かつ decoder で元全文（bytes と全 located statement）へ往復する。出力側に既存の `CheckedTable`、typed root、model、K2、signed lane、古典的 G04/G07 を入れない。
 
 証明の分割は C574 以降: (1) statement から shell/child と字句参照を生成し、元位置の lookup と欠落・余分なしを別々に示す、(2) 元 slice で LF gap の境界を再生、(3) registry の元順・同じ head の保持、(4) decoder の元 statement と全文の同一性、(5) 同じ input の合成。入力は independent grammar の located File であり、任意 bytes の parser correctness はこの段の主張ではない。
+
+## C574 用の組立順（事前照合、まだ実装していない）
+
+1. 元の `f.statements.zipIdx` を一度基準にする。役割・head/where・引用 RHS・再帰/呼出しで、top は `headerOf`、child は元 record の span と tag で作る。各元文について child rank が厳密増加、異なる owner では 6 倍の基数差が後続 child より大きい、と分ける。catalog は lookup 前に絞らない。`List.mem_zipIdx_iff_getElem?` / `List.getElem?_mapIdx` を使うと元番地の両方向、`List.pairwise_append` で順序が示せる。
+2. `Link` は元文ごと・参照種別ごと・元 target 番号ごとに、元の全宣言から列挙。選出結果に依存させない。同名 method を持つ別 role は独立な複数 target。where binder と rec binder は当該 owner 内、rec invocation が参照する関数は元文より前であることを `Binds` と同じ source position で照合。
+3. decode 側の `find?` は `find?_eq_some_iff_append` / `mem_of_find?_eq_some` が利用可能。owner + site の一意性は `Child.order` と `Pairwise` から。必要 child と不在 child の両方を `childrenExact` から出す。位置で探して後から所有者を任意に足さない。
+4. 全文は元 bytes 上の境界列 (0,mathrm{start}_0,mathrm{end}_0,ldots,N) を使用。span/文順から単調と byte 範囲内、prefix/文間/suffix の LF は C570 `TextScope`。Lean 4.35 の `ByteArray.extract_append_extract` または `Array.extract_append_extract` と `Array.toList_extract` による切り出しの合成が候補。空の先頭／末尾 gap も一枠に数える。
+5. `emit` は型付けや候補成功で失敗させない。既存 `SyntaxScope` の外の挙動は凍結命題の対象外。子の raw bytes だけの変更は全文と located AST が両方再生できても不正。二つの復元式だけで `ExactTape` を略さない。

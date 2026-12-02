@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS1MethodRivals573
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.MethodRivals573
+
+#check a_rival_method_source_reaches_the_frozen_goal
+#print axioms both_written_roles_are_in_scope_before_selection
+#print axioms the_reference_positive_selection_has_no_choice_here
+#print axioms both_method_role_references_must_be_retained
+#print axioms a_rival_method_source_reaches_the_frozen_goal
