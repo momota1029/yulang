@@ -21,3 +21,7 @@ I-112 に従い、実 seed、再帰 Keep、選出が保留の再帰 ShowPack、�
 
 - 元の第三入力 `[loop 0].show_pack ()` も手で組んだ `TypedPrefix` が全条件を満たす。実 478 byte、unit `[475,477)`、2 方程式と `(37,36),(36,43),(43,36)`。一つの written role はあっても、C570 の独立参照選出は正にならない。exact S2 を選出成功や K2 判定に使用しない。
 - 競合 role を追加した別実入力では再帰文が 9 から 10 に移動する。元 `int` は `[468,471)`、return/RHS は 40/41。元の `SourceInterval` は新しい `(41,40)` を認め、旧 `(37,36)` を拒む。fixture の旧番地を機械的に使い回さない。
+
+## 次周の UTF-8 窓の補助検証
+
+[独立の byte preflight](../../lean/Audit/Cycle575I111S2ByteWindowPreflight.lean) で、元の正確な全範囲の bytes が prefix・token・suffix の連結なら、元に対する prefix の UTF-8 byte 数からの切出しがその token と一致することを証明。末尾 token の場合も確認した。Bool の source spelling 照合に使う String 版と、直前に多バイト文字を置いた実 byte 対照も通過。この補助だけで `SourceSpelling` から一般の typed prefix を構築・証明したとは数えない。
