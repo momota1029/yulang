@@ -3,9 +3,9 @@
 cycle: 580
 status: running
 started: 2026-12-02T08:30:00.000Z
-updated: 2026-12-02T09:00:01.274Z
-elapsed_min: 30.02
-activity: Real enrolled seed child frame and physical enum read are verified, while the static old compiler gate stays independently absent.
+updated: 2026-12-02T09:10:01.700Z
+elapsed_min: 40.03
+activity: Complete authored sequence, real enum FirstIs, and no legacy root choice under lexical ambiguity passed strict Lean.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Replay the verified old gate and exact nullary condition; compare the complete physical author sequence without changing typing modes.
+resume_hint: Replay the exact final audit and verify the unchanged frozen goal, source paths, and branch report.
