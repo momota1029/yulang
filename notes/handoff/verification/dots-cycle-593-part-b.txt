@@ -1,0 +1,34 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.deleting_an_owner_outside_a_link_packet_keeps_its_checked_data' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.keep_coverage_uses_two_different_owner_groups' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.actual_keep_groups_pass_after_unrelated_where_deletion_without_authenticating_all_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.verified_probe_pair_preserves_the_original_where_receipt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.removing_the_checked_probe_binder_loses_the_local_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.actual_recursive_showpack_certifies_two_groups_and_rejects_one_deleted_binder' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.written_byte_receipt_reads_only_the_declared_addresses' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.jointly_verified_views_preserve_each_covered_byte_child' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.actual_original_positive_reads_survive_only_two_independently_covered_views' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.dropped_byte_child_really_is_absent' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.link_views_do_not_claim_to_check_the_byte_child_field' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.real_seed_composes_both_views_but_rejects_a_required_missing_rhs' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.report_bytes_do_not_read_the_link_field' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Composed593.actual_seed_byte_reads_survive_required_where_link_deletion_but_the_joint_check_does_not' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

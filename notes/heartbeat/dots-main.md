@@ -3,9 +3,9 @@
 cycle: 593
 status: running
 started: 2026-12-02T21:31:20.982Z
-updated: 2026-12-02T22:01:21.556Z
-elapsed_min: 30.01
-activity: Stage A published-source checks match exactly; Keep, actual K2 and two-way byte/link separation pass locally.
+updated: 2026-12-02T22:11:48.722Z
+elapsed_min: 40.46
+activity: Actual Keep and reached K2 grouped boundary passed; strict published-source verification underway.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c593
 last_local_commit: none
-resume_hint: Work remains scoped to the original proof fragment. Next stage uses validated grouped byte and lexical coverage.
+resume_hint: See the scoped audit log. Continue only the original link evidence; no changes to inference or compiler Rust.
