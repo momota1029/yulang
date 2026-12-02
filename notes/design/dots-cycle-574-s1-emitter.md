@@ -7,3 +7,7 @@
 3. **参照**: owner、列挙順の種別、target を元 statement の有界位置から列挙し、同じ元文法の決定可能判定で濾過。各構文ケースごとの独立 OriginalLink と同値、範囲、順序の保存を分ける。同名 method は二つの元 role を残し、型で選ばない。
 4. **byte gap**: f の文の begin/end と全 byte 数から全 gap を復元。空の prefix と suffix も一行ずつ。SpanScope と TextScope の隣接条件を独立に使い、連結した extract が前の byte 並びに戻ることを示す。
 5. **合成**: 一つの汎用関数を frozen SurfaceS1Goal573 に代入し、上記すべてを証明できたときだけ閉じる。例や fallback table は入力としない。第二周で閉じない場合は検証できた部品を独立に残し、残りの名前と範囲を報告する。
+
+## 第二周の実装結果
+
+`Emit574.frozen_surface_S1_goal : SurfaceS1Goal573` は、実行可能な一つの `emit` と、任意の元 File・実 call に対する全フィールドの証明を与える。出力を前提にせず、元 AST と元 bytes から作る。links は最大 `8n²` の元番地の組を安定濾過し、独立述語 `OriginalLink` と全件で照合する。scope が保証する元 span と LF 区間を元ファイルの切り出しに使い、空 gap も保持。C573 で検査した decoder 分解を再利用して全構文の読戻しを示した。これは任意の生 bytes の parser や S2 型付け・選出の証明ではない。
