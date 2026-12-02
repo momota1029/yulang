@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS1DuplicateRow573
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1
+open Canonical573 DuplicateRow573
+
+#check exact_tape_unique
+#print axioms children_unique
+#print axioms links_unique
+#print axioms top_unique
+#print axioms gaps_unique
+#print axioms exact_tape_unique
+#print axioms duplicating_a_child_preserves_two_way_coverage
+#print axioms duplicating_a_child_preserves_both_round_trips
+#print axioms duplicating_a_child_violates_strict_order
+#print axioms duplicating_a_child_is_not_exact
+#print axioms any_exact_seed_tape_is_the_original_witness

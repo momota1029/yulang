@@ -17,3 +17,7 @@
 3. decode 側の `find?` は `find?_eq_some_iff_append` / `mem_of_find?_eq_some` が利用可能。owner + site の一意性は `Child.order` と `Pairwise` から。必要 child と不在 child の両方を `childrenExact` から出す。位置で探して後から所有者を任意に足さない。
 4. 全文は元 bytes 上の境界列 (0,mathrm{start}_0,mathrm{end}_0,ldots,N) を使用。span/文順から単調と byte 範囲内、prefix/文間/suffix の LF は C570 `TextScope`。Lean 4.35 の `ByteArray.extract_append_extract` または `Array.extract_append_extract` と `Array.toList_extract` による切り出しの合成が候補。空の先頭／末尾 gap も一枠に数える。
 5. `emit` は型付けや候補成功で失敗させない。既存 `SyntaxScope` の外の挙動は凍結命題の対象外。子の raw bytes だけの変更は全文と located AST が両方再生できても不正。二つの復元式だけで `ExactTape` を略さない。
+
+### Exact tape, if returned, is unique
+
+The frozen relation already determines all seven tape fields; the new Lean uniqueness theorem requires no emitter and needs neither `SyntaxScope` nor a new total-order premise. Coverage gives equal membership for children and lexical links, strict order gives no duplicates and canonical order; top lookup, byte length and source gaps then fix the remaining fields together with registry and call owner. The seed witness is therefore its only exact tape. A duplicate child still passes both reconstruction equalities and two-way membership, but fails pairwise order. This is a regression against treating a set of events as the ordered tape.
