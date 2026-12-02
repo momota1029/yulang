@@ -8,3 +8,9 @@
 - **境界**: これは [spec §10.8.2 と §10.21](https://github.com/momota1029/yulang/blob/dafc59e8f459012345123c374858ff30c7712323/spec/10-inference-core.md) の前に必要な written typing 導入・raw 生成の段。正則再帰 head の計算、モデルの有無、where で再帰 head を読んだ場合の K2 判定、Yulang の最終 checker の健全性はここに入れない。C570 `BodyExact` の引用 raw と、[spec §3.1](https://github.com/momota1029/yulang/blob/dafc59e8f459012345123c374858ff30c7712323/spec/03-expressions.md) の補間で実際に必要な束縛・Display は別。[C574 境界対照](dots-cycle-574-s2-handoff-guard.md) の `"%{z}"` に型付け済み stamp を付けない。
 
 I-112 に従い、実 seed、再帰 Keep、選出が保留の再帰 ShowPack、同名 method の実呼出しについて、同じ元の前提を Lean で確認した上で固定命題を適用する。S1 source の成果は変えない。
+
+## 二つの実 S2 出力の独立照合
+
+- `Seed575.seedTypedPrefix` は元 seed に全条件を満たす。role は実 `(5,"ShowPack")`、enum 項は元 0、元 `int` 注釈の範囲は `[421,424)`。raw 方程式 3 本（receiver、enum 項、再帰 RHS）、raw 辺 `(37,36)` のみ。
+- `Keep575.keepTypedPrefix` は同じ再帰定義を使う実 Keep 呼出しで全条件を満たす。role は元 `(7,"Keep")`、receiver の項は先行 return 9。方程式 2 本、raw 辺 `(37,36),(36,43),(43,36)`。reverse RHS `(36,37)` は、元規則の各 slot の剰余からどの元行にもならない。これは solver が後で導く型等式を決める主張ではない。
+- 実 S1 tape と独立照合した具体の二つであり、一般の `Tape → Option TypedPrefix` を構築・検証したわけではない。
