@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceRecursivePhysicalComponent582
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582
+
+#print axioms component_of_written_payload_preserves_all_edges
+#print axioms component_of_written_payload_has_distinct_physical_nodes
+#print axioms component_excludes_the_reverse_raw_rhs_edge
