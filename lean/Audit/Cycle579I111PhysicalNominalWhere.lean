@@ -1,0 +1,38 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS3NominalWhereRecursive579
+import Yulang.GeneralDeclarativeI65I74SurfaceS3NominalWhereOrder579
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579
+
+#print axioms SurfaceNominalWhereGoal579
+#print axioms Original
+#print axioms read
+#print axioms argument_from_physical_row
+#print axioms argument_exact
+#print axioms no_search_after_a_wrong_first_row
+#print axioms replacing_the_variable_is_observable
+#print axioms original_functional_at_registry_ordinal
+#print axioms receipt_rejects_a_misplaced_where_owner
+#print axioms receipt_preserves_parent
+#print axioms parents_keep_order
+#print axioms successful_read_preserves_order_and_distinct_parents
+#print axioms read_is_independent_of_static_flags
+#print axioms written_method_role_exact
+#print axioms matches_role_exact
+#print axioms read_emitted_tape_formula
+#print axioms seed_receipt_is_written
+#print axioms seed_read_has_the_actual_nominal_receipt
+#print axioms seed_applies_the_entire_fixed_goal
+#print axioms three_original_sources_erase_no_pending_where
+#print axioms method_ambiguity_does_not_erase_the_written_where
+#print axioms twice_where_is_a_real_in_scope_input
+#print axioms both_original_rivals_satisfy_the_relation
+#print axioms same_child_path_retains_both_original_parent_ordinals
+#print axioms third_written_item_is_return_but_not_rhs
+#print axioms third_shallow_item_head_is_not_available
+#print axioms seed_shallow_item_head_is_available
+#print axioms actual_third_lowering_has_the_exact_raw_obstruction
+#print axioms actual_third_problem_cannot_observe_a_shallow_item_head
+#print axioms nominal_receipts_alone_cannot_determine_shallow_readiness
+#print axioms third_record_observation_iff_reverse_bound
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579
