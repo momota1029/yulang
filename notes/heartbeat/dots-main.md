@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 578
-status: completed
-started: 2026-12-02T06:28:50.611730+00:00
-updated: 2026-12-02T07:19:03.049Z
-elapsed_min: 50.21
-activity: Executable C577 static stage exactness, physical C561 equation handoff, and local nominal-child boundary with 50 standard-only audit queries were published and replayed.
+cycle: 579
+status: running
+started: 2026-12-02T07:30:00.000Z
+updated: 2026-12-02T07:32:32.091Z
+elapsed_min: 2.53
+activity: Checking the original nominal-argument readback and typed-snapshot boundary.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Continue by designing an independent nominal-argument observation and justified typed snapshot; keep G06 tail, authored event coverage, ledger and NFR separate.
-report: notes/handoff/dots-cycle-578.md
+resume_hint: Recover from C578's published replay. Do not assign nominal modes absent independent typed evidence.
