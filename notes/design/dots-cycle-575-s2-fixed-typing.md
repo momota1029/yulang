@@ -18,3 +18,6 @@ I-112 に従い、実 seed、再帰 Keep、選出が保留の再帰 ShowPack、�
 ## 独立な弱さ・強さの対照
 
 同名 method の実入力では `[(5,"ShowPack"),(9,"Spare")]` の両方に元 `str` token を読み、unit token `[525,527)` を持つ typed occurrence は exact、`rootRole=none`。その同じ入力で typed root を勝手に 5 に固定すると失敗。seed unit の範囲を一字ずらす、再帰の int 注釈の同じ幅をずらす、Keep の実 alias `(43,36)` を落とす場合もそれぞれ exact ではない。いずれも S2 の独立条件そのものに対する実例で、選出判定を実装したという意味ではない。
+
+- 元の第三入力 `[loop 0].show_pack ()` も手で組んだ `TypedPrefix` が全条件を満たす。実 478 byte、unit `[475,477)`、2 方程式と `(37,36),(36,43),(43,36)`。一つの written role はあっても、C570 の独立参照選出は正にならない。exact S2 を選出成功や K2 判定に使用しない。
+- 競合 role を追加した別実入力では再帰文が 9 から 10 に移動する。元 `int` は `[468,471)`、return/RHS は 40/41。元の `SourceInterval` は新しい `(41,40)` を認め、旧 `(37,36)` を拒む。fixture の旧番地を機械的に使い回さない。
