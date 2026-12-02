@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 585
-status: running
+status: completed
 started: 2026-12-02T13:26:12.000Z
-updated: 2026-12-02T14:16:12.002Z
-elapsed_min: 50.00
-activity: Both waves independently replayed from GitHub bytes; sealing the report and the unchanged goal verification.
+updated: 2026-12-02T14:16:23.394Z
+elapsed_min: 50.19
+activity: Closed unchanged C584 local root routing; proved exact original positive election and body receipt. Froze the next source wire boundary.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c585
 last_local_commit: none
-resume_hint: Read the terminal commit and include the local-scope and unproved-checker boundaries in the Japanese report.
+resume_hint: Prove unchanged ScopedRecursivePositiveWireGoal585 from the same Tape, using readPositiveWire and the full finite report/wire equality helper; do not claim legacy dynamic trace or final NFR.
+report: notes/handoff/dots-cycle-585.md
