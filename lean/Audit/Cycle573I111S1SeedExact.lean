@@ -1,0 +1,29 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS1SeedExact573
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Probe573
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.ProbeExact573
+
+#check the_hand_addressed_seed_tape_satisfies_every_output_field
+#check a_nonempty_real_file_satisfies_the_input_and_the_example_output
+#print axioms seed_probe_reads_the_whole_literal_file
+#print axioms seed_where_and_member_have_distinct_sites_under_one_impl
+#print axioms seed_probe_top_rows_have_two_way_coverage
+#print axioms seed_probe_recovers_every_addressed_statement
+#print axioms seed_probe_registry_keeps_original_slot_and_impl
+#print axioms seed_probe_gap_bytes_are_all_actual_lf
+#print axioms seed_probe_children_exact
+#print axioms seed_probe_has_every_original_lexical_reference
+#print axioms exact_body_bytes_do_not_move_the_owner
+#print axioms moving_only_the_body_owner_breaks_the_same_readback
+#print axioms no_tape_with_the_moved_body_can_be_exact
+#print axioms wrong_child_bytes_can_pass_both_round_trips
+#print axioms frozen_exact_tape_rejects_a_same_span_byte_substitution
+#print axioms changing_only_the_referenced_role_cannot_pass_exact_tape
+#print axioms the_duplicate_impl_cannot_be_filtered_from_the_frozen_output
+#print axioms the_hand_addressed_seed_tape_satisfies_every_output_field
+#print axioms a_nonempty_real_file_satisfies_the_input_and_the_example_output
+
+#eval (seedTapeProbe.rebuildBytes.length, seedTapeProbe.rebuildStatements.map List.length,
+  seedTapeProbe.children.length, seedTapeProbe.registry, seedTapeProbe.links.length,
+  seedTapeProbe.gaps.length)
