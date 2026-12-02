@@ -11,3 +11,7 @@
 ## 第二周の実装結果
 
 `Emit574.frozen_surface_S1_goal : SurfaceS1Goal573` は、実行可能な一つの `emit` と、任意の元 File・実 call に対する全フィールドの証明を与える。出力を前提にせず、元 AST と元 bytes から作る。links は最大 `8n²` の元番地の組を安定濾過し、独立述語 `OriginalLink` と全件で照合する。scope が保証する元 span と LF 区間を元ファイルの切り出しに使い、空 gap も保持。C573 で検査した decoder 分解を再利用して全構文の読戻しを示した。これは任意の生 bytes の parser や S2 型付け・選出の証明ではない。
+
+## 同じ独立条件を使う候補 tape の検査
+
+`checkSourceTape f q t` は、元の SyntaxScope と実 call の位置を確かめ、再計算した tape と全表を比較する一つの Bool。独立な ExactTape の一意性を使い、true と「元 File に実 call があり、t が exact」が同値と証明した。正しい seed は通る。同じ範囲の子 bytes だけを置換、子一行の複製、where role の行き先の変更、元 call ではない番号は落ちる。型付けの判定器ではない。[主監査](../../lean/Audit/Cycle574I111S1Emitter.lean)、[反例の実行検査](../../lean/Audit/Cycle574I111S1ReplayCheck.lean)、[次段境界](dots-cycle-574-s2-handoff-guard.md)。
