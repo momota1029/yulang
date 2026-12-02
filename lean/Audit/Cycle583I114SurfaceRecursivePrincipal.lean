@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceRecursiveSource583
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582
+
+#print axioms cache_is_independent_of_physical_labels
+#print axioms known_cache_return_layer
+#print axioms known_cache_item_layer
+#print axioms known_cache_rhs_layer
+#print axioms coalesced_return_and_loop_agree_at_all_depths
+#print axioms coalesced_item_observes_exactly_the_independent_loop
+#print axioms actual_solver_gives_the_regular_principal_solution
+#print axioms actual_source_operand_selects_the_exact_written_receipt
+#print axioms frozen_surface_recursive_principal_goal_holds
+#print axioms both_real_recursive_calls_run_the_certified_frozen_goal
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582
