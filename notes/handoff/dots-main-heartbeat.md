@@ -3,9 +3,9 @@
 cycle: 590
 status: running
 started: 2026-12-02T18:26:28.452Z
-updated: 2026-12-02T18:27:23.123Z
-elapsed_min: 0.91
-activity: I-114: audit the authored recursive principal model and its exact routing and physical raw-row boundary.
+updated: 2026-12-02T18:36:28.454Z
+elapsed_min: 10.00
+activity: Reconstructing the focused exact baseline after environment reset; comparing all three slots jointly at every observation depth.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c590
 last_local_commit: none
-resume_hint: Keep C570/C589 untouched. Pressure-test principality and real Keep/ShowPack controls within the approved fragment.
+resume_hint: Use the original raw edges; keep right-hand record formation out of the raw reverse-bound graph. Verify actual Keep and ShowPack with separate certified routes.
