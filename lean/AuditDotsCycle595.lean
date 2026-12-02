@@ -1,0 +1,66 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1RawCst595
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Actual
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Cst
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.RawCst
+
+#print axioms extract_token
+#print axioms factor_original_row
+#print axioms scope_factors_original_row
+#print axioms part_splits_row
+#print axioms source_origin_reads_original_bytes
+#print axioms check_origin_iff_exact
+#print axioms check_origin_iff_source_when_scoped
+#print axioms part_enclosure_listed
+#print axioms parts_have_distinct_slots
+#print axioms emit_origins_membership_iff
+#print axioms origins_unique_at_owner_and_site
+#print axioms exact_origin_has_parent
+#print axioms where_rhs_lead_ends_in_space
+#print axioms source_origin_raw_bytes
+#print axioms source_mark_inside_original_owner
+#print axioms read_positions_separate_rows
+#print axioms source_mark_order_separates_distinct_owners
+#print axioms lexical_enclosure_really_contains_token
+#print axioms where_rhs_has_exact_same_owner_chain
+#print axioms check_cst_pair_iff_authored_and_raw
+#print axioms canonical_where_raw_is_not_the_trimmed_span
+#print axioms different_payload_same_key_is_rejected
+#print axioms same_span_different_original_owner_is_rejected
+#print axioms fixture_keeps_syntax_scope
+#print axioms every_emitted_fixture_origin_is_exact
+#print axioms twin_original_tokens_have_distinct_physical_parents
+#print axioms both_twins_are_valid_original_marks
+#print axioms authentic_token_cannot_borrow_another_parent
+#print axioms unicode_prefix_changes_byte_offsets_not_logical_owner
+#print axioms unicode_actual_rhs_has_checked_lexical_parent
+#print axioms cst_fixture_is_complete
+#print axioms rust_cst_certifies_original_file
+#print axioms raw_table_is_complete
+#print axioms rust_raw_entry_reads_original_bytes
+#print axioms unicode_raw_range_keeps_one_space_not_zero_or_two
+#print axioms rust_Seed_exact
+#print axioms rust_Stone_exact
+#print axioms rust_Closed_exact
+#print axioms rust_Mismatch_exact
+#print axioms rust_Keep_exact
+#print axioms rust_Inspect_exact
+#print axioms rust_Rival_exact
+#print axioms rust_Spare_exact
+#print axioms rust_SpareNominal_exact
+#print axioms rust_SpareList_exact
+#print axioms rust_Unicode_exact
+#print axioms rust_Duplicate_exact
+#print axioms rust_raw_Seed_exact
+#print axioms rust_raw_Stone_exact
+#print axioms rust_raw_Closed_exact
+#print axioms rust_raw_Mismatch_exact
+#print axioms rust_raw_Keep_exact
+#print axioms rust_raw_Inspect_exact
+#print axioms rust_raw_Rival_exact
+#print axioms rust_raw_Spare_exact
+#print axioms rust_raw_SpareNominal_exact
+#print axioms rust_raw_SpareList_exact
+#print axioms rust_raw_Unicode_exact
+#print axioms rust_raw_Duplicate_exact
