@@ -14,3 +14,7 @@ I-112 に従い、実 seed、再帰 Keep、選出が保留の再帰 ShowPack、�
 - `Seed575.seedTypedPrefix` は元 seed に全条件を満たす。role は実 `(5,"ShowPack")`、enum 項は元 0、元 `int` 注釈の範囲は `[421,424)`。raw 方程式 3 本（receiver、enum 項、再帰 RHS）、raw 辺 `(37,36)` のみ。
 - `Keep575.keepTypedPrefix` は同じ再帰定義を使う実 Keep 呼出しで全条件を満たす。role は元 `(7,"Keep")`、receiver の項は先行 return 9。方程式 2 本、raw 辺 `(37,36),(36,43),(43,36)`。reverse RHS `(36,37)` は、元規則の各 slot の剰余からどの元行にもならない。これは solver が後で導く型等式を決める主張ではない。
 - 実 S1 tape と独立照合した具体の二つであり、一般の `Tape → Option TypedPrefix` を構築・検証したわけではない。
+
+## 独立な弱さ・強さの対照
+
+同名 method の実入力では `[(5,"ShowPack"),(9,"Spare")]` の両方に元 `str` token を読み、unit token `[525,527)` を持つ typed occurrence は exact、`rootRole=none`。その同じ入力で typed root を勝手に 5 に固定すると失敗。seed unit の範囲を一字ずらす、再帰の int 注釈の同じ幅をずらす、Keep の実 alias `(43,36)` を落とす場合もそれぞれ exact ではない。いずれも S2 の独立条件そのものに対する実例で、選出判定を実装したという意味ではない。
