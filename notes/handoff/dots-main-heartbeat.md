@@ -3,9 +3,9 @@
 cycle: 576
 status: running
 started: 2026-12-02T04:31:57.572252+00:00
-updated: 2026-12-02T04:32:29.754Z
-elapsed_min: 0.54
-activity: I-111 S2 round 2: recheck frozen goal and build actual tape-only lexical and raw producer
+updated: 2026-12-02T04:41:57.994Z
+elapsed_min: 10.01
+activity: S2 source/recursive receipts and exact raw equations/intervals published; compiling actual tape-only lowerer and regression audit
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: C575 complete; reuse exact S1/S2 files, reject candidate-dependent inputs.
+resume_hint: Do not touch frozen goal; isolate S2 from dictionary selection, K2, and S3.
