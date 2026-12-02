@@ -25,3 +25,10 @@ I-112 に従い、実 seed、再帰 Keep、選出が保留の再帰 ShowPack、�
 ## 次周の UTF-8 窓の補助検証
 
 [独立の byte preflight](../../lean/Audit/Cycle575I111S2ByteWindowPreflight.lean) で、元の正確な全範囲の bytes が prefix・token・suffix の連結なら、元に対する prefix の UTF-8 byte 数からの切出しがその token と一致することを証明。末尾 token の場合も確認した。Bool の source spelling 照合に使う String 版と、直前に多バイト文字を置いた実 byte 対照も通過。この補助だけで `SourceSpelling` から一般の typed prefix を構築・証明したとは数えない。
+
+## 次周の組立順（設計、未実装）
+
+1. S2 の実引数は `Tape` 一つだけ。そこから `String.fromUTF8? t.rebuildBytes.toByteArray` と `t.rebuildStatements` を `Option` で読む。C574 の実 S1 tape の二つの復元式と `actualCall` で同じ File、q、c を得る。別の original File や caller の型表を引数に足さない。raw List UInt8 が String の元 bytes ならこの decode が `some` の元 String になる一般補助は strict Lean で確認済み（`List.data_toByteArray`、`Array.toArray_toList`、`String.fromUTF8?`、`dite_eq_left`）。
+2. 再帰注釈は元文の全 spelling を prefix・`"int"`・残りに分ける。unit と role の `str` は末端の token。`SpanScope` の内包、`SourceSpelling` の exact UTF-8、`atOffset` の位置式から上の byte-window 補助へ。任意の不正な tape の panic を使わず、範囲外は `Option` で扱う。
+3. item の元は `sourceItems` の実列から読む。enum は元 type name の一意性、再帰は一件上限と `Binds` の prefix 探索で earlier 0-based ordinal を照合する。role の `methodRoles` は全列を元順に保持、単一要素のときだけ `RootRole` の `some`。ここで選出の成功を問い合わせない。
+4. `source rows` は同じ元 statement から受け手、enum 項、各実再帰 RHS を列挙。戻り側の pair を本物の再帰項のみ追加。各列を `SourceEquation/SourceInterval` と両方向で等価にし、重複する再帰 receipt も作らない。S3 の registry と著者証明、S4 の head 観測にはまだ進まない。
