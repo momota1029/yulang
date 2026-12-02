@@ -2,10 +2,10 @@
 
 cycle: 592
 status: running
-started: 2026-12-02T20:31:34Z
-updated: 2026-12-02T20:37:12.020Z
-elapsed_min: 5.63
-activity: Verified ordered lexical fibers and the link-field check; rebuilding exact downstream S3 dependencies.
+started: 2026-12-02T20:31:57.149Z
+updated: 2026-12-02T20:41:57.150Z
+elapsed_min: 10.00
+activity: Strict checks pass for exact lexical ordering, original role fibers and actual Seed link omission／retargeting controls.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c592
 last_local_commit: none
-resume_hint: Continue typed-frontier/receiver and source-selection linking; a lowerer result alone does not certify a supplied link list.
+resume_hint: The same two successful lowerer outputs survive corrupt link fields; next connect the exact selected child to the spelling and declared owners.
