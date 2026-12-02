@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 592
-status: running
+status: completed
 started: 2026-12-02T20:31:57.149Z
-updated: 2026-12-02T21:12:02.839Z
-elapsed_min: 40.09
-activity: Published the same-file selected and solved-probe lexical receipt, with full actual applications.
+updated: 2026-12-02T21:21:58.820Z
+elapsed_min: 50.03
+activity: Exact lexical field, selected byte-and-link receipt and actual reached K2 replay passed strict published-source recompilation.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c592
 last_local_commit: none
-resume_hint: Read back exact published bytes, rebuild the selected dependency modules independently, and replay strict audits.
+resume_hint: Refresh I-114. Recorded links are independently authenticated; recomputing the same solver or router output does not validate them.
+report: notes/handoff/dots-cycle-592.md
