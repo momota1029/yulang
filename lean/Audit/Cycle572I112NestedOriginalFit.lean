@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74I112NestedMeaning572
+
+open Yulang.GeneralDeclarativeI65.I72.I112Repair571.NestedFixture
+
+#check three_declared_levels_really_have_an_old_fitting_model572
+#print axioms three_declared_levels_really_have_an_old_fitting_model572
+#print axioms three_declared_levels_read_both_origin_ends_in_that_model572

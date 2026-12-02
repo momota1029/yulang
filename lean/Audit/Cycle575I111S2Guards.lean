@@ -1,0 +1,13 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS2Guards575
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.Guards575
+
+#print axioms the_same_named_rivals_still_have_exact_written_call_typing
+#print axioms invented_typed_role_is_refused_before_selection
+#print axioms matching_source_still_rejects_a_shifted_unit_span
+#print axioms matching_source_still_rejects_a_shifted_int_receipt
+#print axioms a_missing_real_return_alias_is_not_exact
+
+#eval (rivalCallTyping.writtenRoles,rivalCallTyping.rootRole,rivalCallTyping.unitSpan)
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.Guards575

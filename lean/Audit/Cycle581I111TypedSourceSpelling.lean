@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceSourceTypedSnapshotSpelling581
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579.Snapshot581
+
+#print axioms scoped_enum_type_has_the_original_declaration_bytes
+#print axioms written_variant_operand_has_the_original_bytes
+#print axioms an_actual_enum_read_has_both_independent_original_spellings
+#print axioms actual_named_candidate_points_to_the_original_enum_tape_row

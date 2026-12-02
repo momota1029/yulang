@@ -1,0 +1,8 @@
+("seed", some true)
+("keep", some true)
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.AuditProbe.bothFromFinal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.unchanged_surface_no_false_rejection_A_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

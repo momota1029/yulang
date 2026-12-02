@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS3HandoffReplay578
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3
+#print axioms RawHandoff578.registry_at_root_is_the_written_registry
+#print axioms RawHandoff578.old_source_context_after_unique_written_root
+#print axioms RawHandoff578.no_old_root_choice
+#print axioms RawHandoff578.authored_equations_exact
+#print axioms HandoffReplay578.seed_has_old_context_and_three_positioned_authors
+#print axioms HandoffReplay578.two_written_roles_keep_static_stage_without_old_root
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3

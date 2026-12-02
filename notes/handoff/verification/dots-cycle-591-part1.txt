@@ -1,0 +1,62 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.bytes_at_iff_text_at' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.child_bytes_of_spelling' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.spelling_of_original_row' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.inside_end_le' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.original_impl_has_exact_source_tokens' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.original_call_has_exact_source_tokens' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.call_at_has_exact_original_tokens' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.original_recursive_record_has_exact_source_tokens' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.token_at_one_original_span_is_unique' does not depend on any axioms
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.enum_item_has_original_enum_spelling' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.raw_seed_has_exact_authored_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.each_actual_seed_equation_has_exact_raw_byte_receipts' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.same_recursive_source_has_distinct_stage_equation_indices_in_seed_and_keep' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.actual_seed_and_keep_origins_read_the_exact_call_tokens' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.original_raw_equation_has_exact_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.original_role_member_has_exact_source_tokens' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.written_where_seed_exposes_its_clause_and_role_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.executable_stage_outputs_byte_backed_raw_and_where_origins' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.recursive_showpack_has_byte_backed_static_where_without_a_positive_election' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.recursive_keep_retains_the_same_static_where_without_requiring_it' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.multibyte_prefix_and_equal_width_cannot_forge_the_literal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.exact_raw_equation_at_same_ordinal_determines_its_full_tag' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Provenance591.retagging_a_real_source_slot_cannot_still_attest_that_slot' depends on axioms: [propext,
+ Quot.sound]

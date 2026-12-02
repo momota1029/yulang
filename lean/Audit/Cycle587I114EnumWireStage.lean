@@ -1,0 +1,40 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceEnumStageWireActual587
+import Yulang.GeneralDeclarativeI65I74SurfaceEnumPositiveWirePremise587
+import Yulang.GeneralDeclarativeI65I74SurfaceEnumWhereFreeActual587
+import Yulang.GeneralDeclarativeI65I74SurfaceEnumRouteDomain587
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579.Snapshot581.EnumRoster586
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Positive
+
+#print axioms ordinary_offer_at_original_ordinal_iff587
+#print axioms all_actual_enum_root_marks_have_independent_meaning
+#print axioms actual_enum_root_marks_cover_every_visible_ordinal_in_order
+#print axioms elected_enum_has_an_applicable_original_row
+#print axioms an_actual_rigid_child_has_an_original_impl
+#print axioms original_applicable_offer_has_just_its_actual_where
+#print axioms actual_enum_election_reads_both_original_bodies
+#print axioms findElectedEnumRow587_exact
+#print axioms selected_enum_child_carries_every_literal_role_mark
+#print axioms actual_registry_read_is_full_problem_read587
+#print axioms actual_enum_stage_produces_independent_report_and_wire
+#print axioms enum_stage_wire_preserves_all_ordered_fields
+#print axioms ids_of_same_original_election_are_unique
+#print axioms actual_seed_stage_supplies_original_selected_body_and_marks
+#print axioms seed_applies_the_complete_frozen_enum_wire_goal
+#print axioms duplicate_cannot_supply_a_positive_packet_under_frozen_enum_wire_goal
+#print axioms written_enum_routing_exists_iff_scope_has_unique_method_and_enum_operand
+#print axioms wrong_source_root_or_operand_cannot_emit_enum_rows
+#print axioms actual_enum_keep_is_a_well_formed_independent_selection
+#print axioms actual_enum_keep_supplies_empty_original_child_wire
+
+#eval stageBodyWireView587 (Emit574.emittedTape seedFile 10)
+#eval (stageBodyWireView587 (Emit574.emittedTape Boundary577.duplicateFile 11)).isSome
+#eval (stageBodyWireView587 (Emit574.emittedTape NominalWhere579.twiceWhereFile 11)).isSome
+#eval stageBodyWireView587 (Emit574.emittedTape keepEnumFile587 10)
+#eval (NominalWhere579.read (Emit574.emittedTape NominalWhere579.twiceWhereFile 11)).map fun rs =>
+  ((findOriginalEnumParent rs 2 6).map (·.parent.clauseSpan.startByte),
+   (findOriginalEnumParent rs 4 9).map (·.parent.clauseSpan.startByte),
+   (findOriginalEnumParent rs 2 9).isSome,(findOriginalEnumParent rs 4 6).isSome)
