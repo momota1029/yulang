@@ -3,9 +3,9 @@
 cycle: 581
 status: running
 started: 2026-12-02T09:34:16.903Z
-updated: 2026-12-02T09:44:16.905Z
-elapsed_min: 10.00
-activity: Restored the exact published C580 closure; validating the frozen typed-source boundary and the actual full-premise seed application.
+updated: 2026-12-02T09:54:16.903Z
+elapsed_min: 20.00
+activity: Checked actual seed/recursive operands and exact original registry heads; finishing the source byte provenance audit.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c581
 last_local_commit: none
-resume_hint: Keep C577 static and C579 frozen; the proposed classifier is not legacy metadata and gives no C561/K2 result.
+resume_hint: The typed shape matches the original physical constructor; do not install compiler flags or report C561 / K2.
