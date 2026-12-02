@@ -3,9 +3,9 @@
 cycle: 579
 status: running
 started: 2026-12-02T07:30:00.000Z
-updated: 2026-12-02T08:00:00.963Z
-elapsed_min: 30.02
-activity: Original enum operand provenance and the two actual recursive ordinary models have passed focused trust=0 checks; preparing exact published replay.
+updated: 2026-12-02T08:10:01.330Z
+elapsed_min: 40.02
+activity: Exact replay of the published nominal and model sources passed; checking a second written enum and its original source addresses.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Use work/dots-main C579 results, keeping the full stage and recursive solve unclaimed.
+resume_hint: Replay the focused source and all four audits; then close the cycle with verified fingerprints.
