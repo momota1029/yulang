@@ -3,9 +3,9 @@
 cycle: 580
 status: running
 started: 2026-12-02T08:30:00.000Z
-updated: 2026-12-02T09:10:01.700Z
-elapsed_min: 40.03
-activity: Complete authored sequence, real enum FirstIs, and no legacy root choice under lexical ambiguity passed strict Lean.
+updated: 2026-12-02T09:20:01.248Z
+elapsed_min: 50.02
+activity: Completed exact public-source replay for all nine modules and all three audits; sealing verified code and report.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Replay the exact final audit and verify the unchanged frozen goal, source paths, and branch report.
+resume_hint: Keep closed SurfaceNominalWhereGoal579; next separate typed source metadata from the original static stage.
