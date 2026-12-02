@@ -3,9 +3,9 @@
 cycle: 587
 status: running
 started: 2026-12-02T15:32:48.517Z
-updated: 2026-12-02T15:33:37.491Z
-elapsed_min: 0.82
-activity: Read completed C586 and fresh I-114; preparing exact frozen enum-roster replay.
+updated: 2026-12-02T15:42:48.519Z
+elapsed_min: 10.00
+activity: Rebuilt exact enum dependencies after a workspace restore; the unchanged enum-roster theorem passed strict compilation.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c587
 last_local_commit: none
-resume_hint: Use the unchanged written enum goal and reconstruct each literal where receipt on the same Tape.
+resume_hint: Publish the focused proof and genuine seed/duplicate/rival-runs, then verify literal child and selected-body supply.
