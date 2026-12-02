@@ -1,0 +1,82 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.unchanged_surface_no_false_rejection_A_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Acceptance589.original_file_gate_iff_written_file_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.original_positive_file_gate_supplies_the_joint_lexical_replay' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.SelectsDictionary' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.surfaceRunner588' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.lowerAuthoredFile588' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.checkAuthoredFile588' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.checkOriginalFile588' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579.Snapshot581.EnumRoster586.makeEnumPositiveWire588' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.RootRouting584.makeRecursivePositiveWire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.inferWrittenRecursiveScheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.RootRouting584.compareFiniteWireFields' depends on axioms: [propext]
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.SelectsDictionary reaches these monitored constants (including itself): [methodRoles,
+ registryOrigins,
+ sourceItems,
+ rigidRoster,
+ sourceOffer,
+ rootOffers,
+ Selects,
+ Ids,
+ SelectsDictionary]
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Acceptance589.WrittenFileReference reaches these monitored constants (including itself): [methodRoles,
+ registryOrigins,
+ sourceItems,
+ rigidRoster,
+ sourceOffer,
+ rootOffers,
+ Selects,
+ Ids,
+ equations]
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.lowerAuthoredFile588 reaches these monitored constants (including itself): [methodRoles,
+ registryOrigins,
+ sourceItems,
+ equations,
+ lower,
+ lower]
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579.Snapshot581.EnumRoster586.makeEnumPositiveWire588 reaches these monitored constants (including itself): [methodRoles,
+ registryOrigins,
+ sourceItems,
+ equations,
+ lower,
+ lower,
+ routeWrittenEnum587,
+ makeEnumPositiveWire588]
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.RootRouting584.makeRecursivePositiveWire reaches these monitored constants (including itself): [methodRoles,
+ registryOrigins,
+ sourceItems,
+ equations,
+ lower,
+ lower,
+ routeWrittenSolvedRoot,
+ makeRecursivePositiveWire]
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.Runner588.checkAuthoredFile588 reaches these monitored constants (including itself): [methodRoles,
+ registryOrigins,
+ sourceItems,
+ equations,
+ lower,
+ lower,
+ routeWrittenEnum587,
+ routeWrittenSolvedRoot,
+ makeEnumPositiveWire588,
+ makeRecursivePositiveWire]

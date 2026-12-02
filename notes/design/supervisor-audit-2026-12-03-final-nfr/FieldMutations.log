@@ -1,0 +1,8 @@
+some
+  [("baseline", true), ("call site", false), ("dictionary", false), ("root owner", false), ("root ordinal", false),
+    ("root body span", false), ("root body text", false), ("remove child", false), ("child clause index", false),
+    ("child clause span", false), ("child body span", false), ("child body text", false), ("child owner", false),
+    ("child ordinal", false), ("add write", false), ("wire root", false), ("wire child", false),
+    ("receiver row", false), ("drop raw address", false), ("permute valid addresses", false),
+    ("change root mark", false), ("permute child marks", false), ("add step", false),
+    ("physical occurrence actually changed", true), ("bare checker on changed problem", true)]

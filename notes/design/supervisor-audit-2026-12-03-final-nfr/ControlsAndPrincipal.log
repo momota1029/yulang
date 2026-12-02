@@ -1,0 +1,28 @@
+(true, some [2], false, true, some none, false, false)
+(true,
+ [(2, Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Offer.applicable (some 0)),
+  (4, Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Offer.applicable (some 0))])
+([(5, "ShowPack"), (9, "Spare")],
+ [(2, Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Offer.applicable (some 0))],
+ [])
+some (36, 37, 43, true, [(37, 36), (36, 43), (43, 36)])
+some (36, 37, 43, true, [(37, 36), (36, 43), (43, 36)])
+Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.Joint590.actual_36_37_43_are_not_identified_by_the_joint_type_equality :
+  actualRecursiveComponent.physical retNode = 36 ∧
+    actualRecursiveComponent.physical rhsNode = 37 ∧
+      actualRecursiveComponent.physical itemNode = 43 ∧
+        Function.Injective actualRecursiveComponent.physical ∧
+          ∀ (n : Fin 3),
+            Across (bottomInstantiation (fromKnownCache actualRecursiveComponent)) (Sum.inl n)
+                (explicitLoop (labelKey "next")) () ∧
+              Across (explicitLoop (labelKey "next")) () (bottomInstantiation (fromKnownCache actualRecursiveComponent))
+                (Sum.inl n)
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.frozen_surface_recursive_principal_goal_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.Joint590.actual_bottom_is_least_at_all_three_slots_together' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.Joint590.unchanged_bottom_satisfies_both_distinct_raw_model_families' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

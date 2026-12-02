@@ -1189,3 +1189,12 @@ cycle 588 の `unchanged_surface_no_false_rejection_A_holds : SurfaceNoFalseReje
 4. **出力の意味は I-104 を保つ**: 書き込み前の型を決めず、書いた行を当てはめた後のモデルで意味を読む。出力で候補を絞らない（出力の一致は選出後の等式）。I-103・I-107・I-108・I-114 も保つ。
 5. **パーサ**: 案2の構文（`type out`、where 内の `Label(out = 'r)`）を最初の周に最新の `crates/yu-syntax`（I-113 でそろえた版）の `parse_file` に通し、回復なしで読めるかを報告する。読めない組み合わせがあれば、パーサには手を入れず切り分けて報告する。
 6. 意味の選択が必要になったら、spec の基本的な仕組みで問いが消えないかを先に確かめ、そのうえで遅延案を先に書いた質問ノートを出す。
+
+## I-116（2026-12-03）最後の定理の独立監査の結果: 中身あり。案2では method の解決を spec §6.4 に合わせる
+
+監督側で `SurfaceNoFalseRejectionA570` と証明 `unchanged_surface_no_false_rejection_A_holds` を独立に監査した（`notes/design/supervisor-audit-2026-12-03-final-nfr/README.md` と同じ場所の probe）。判定は **中身あり**: 選出規則は lowering・検査器と独立で、二つの正例に最後の定理そのものを当てはめて入口が true、22 通りの一項目の書き換えはすべて false、I-114 の主要型も主張どおり。統合（568〜592）も verify-lean が PASS した。
+
+1. **案2の最後の定理では、method の解決を spec §6.4 に合わせる（ユーザーの決定）。** 同じ method 名を書いた role が複数あっても、受け手の型の下界に対して実際にその method を持つ（その型に head が合う impl がある）role だけを候補にする。案1の規則（method 名を持つ role が一つでなければ選出しない）は、`role Spare` に impl が無いときも `[seed::one].show_pack ()` を止めてしまい、§6.4 より厳しい。案1の `SurfaceNoFalseRejectionA570` は書き換えない。案2の固定命題で、この §6.4 の規則を独立な選出規則として書き、`Spare` を足した版を正例（選出される）として入れる（I-112 のルール）。impl がある role が二つ以上ある場合は §6.2 どおり曖昧。
+2. **検証の入口はファイルの入口にする。** 生の Packet の検査器は `Packet.problem` を見ない（監査で確認）。案2でも、認証には同じファイルから lowering し直す入口を使い、生の Packet を外部入力として受ける入口は作らない。
+3. **共有の列挙を減らす。** 案2の独立な選出規則では、可視宣言・method を持つ role・raw 行の数を、lowering と共有する関数（`methodRoles`・`registryOrigins`・`sourceItems`・raw 方程式の生成）からではなく、文の位置から直接書く。共有関数を使うなら、それが直接の関係を実装していることを別に証明する。
+4. **配線の厳密さを述べるときは C589 の iff の形にする**（raw 番地の全列と空の steps まで）。

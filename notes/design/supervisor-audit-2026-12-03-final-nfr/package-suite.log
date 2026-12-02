@@ -1,0 +1,19 @@
+{
+  "directory": "/home/momota1029/yulang-audit-probes/2026-12-03-final-nfr/source/lean",
+  "environment": {
+    "TEMP": "/home/momota1029/yulang-audit-probes/2026-12-03-final-nfr/test-tmp",
+    "TMP": "/home/momota1029/yulang-audit-probes/2026-12-03-final-nfr/test-tmp",
+    "TMPDIR": "/home/momota1029/yulang-audit-probes/2026-12-03-final-nfr/test-tmp"
+  },
+  "passed": 11,
+  "failed": 0,
+  "runs": [
+    {
+      "suite": "lean",
+      "state": "passed",
+      "passed": 11,
+      "failed": 0,
+      "failures": []
+    }
+  ]
+}
