@@ -3,9 +3,9 @@
 cycle: 578
 status: running
 started: 2026-12-02T06:28:50.611730+00:00
-updated: 2026-12-02T06:29:23.500Z
-elapsed_min: 0.55
-activity: Restore exact C577 inputs and construct the source-ordered static S3 declaration producer against the frozen goal.
+updated: 2026-12-02T06:38:51.112Z
+elapsed_min: 10.01
+activity: Checking the exact S1/S2/S3 import closure and the source-origin declaration assembly boundary.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Recover the exact Lean cache and use the C577 design; keep dynamic authoring and the ledger separate.
+resume_hint: Use the exact C577 imports and compare every declaration row by original ordinal; do not choose winners.
