@@ -3,9 +3,9 @@
 cycle: 579
 status: running
 started: 2026-12-02T07:30:00.000Z
-updated: 2026-12-02T07:40:00.929Z
-elapsed_min: 10.02
-activity: Frozen nominal-argument target and its actual seed, Keep, recursive and ambiguous-source executions checked; auditing ordinary-head boundary.
+updated: 2026-12-02T07:50:00.461Z
+elapsed_min: 20.01
+activity: Verified five in-scope source runs, retained both literal rivals, and separated the actual recursive ordinary state from seed readiness.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Continue from yulang-c579; prove raw return/RHS separation and publish the focused staged results.
+resume_hint: Frozen S3b entry ready for independent work-branch replay; complete original enum-operand provenance and audit.
