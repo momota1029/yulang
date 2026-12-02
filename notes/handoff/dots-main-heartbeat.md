@@ -3,9 +3,9 @@
 cycle: 572
 status: running
 started: 2026-12-02T00:31:07.285948+00:00
-updated: 2026-12-02T00:41:01.133Z
-elapsed_min: 9.9
-activity: I-113 元四本が全て回復0。I-112 固定全命題を strict Lean で証明、結果の生成と raw 回帰を公開。
+updated: 2026-12-02T00:51:16.841Z
+elapsed_min: 20.1
+activity: 同じ元選出で G20/G21 全入口を接続。元の書込み削除と誤った実構文・端点を拒否する回帰を厳密検証中。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c572
 last_local_commit: 0211cbf
-resume_hint: 同じ Elected の結果・宣言窓・元 raw を結ぶ全入口を照合中。旧命題や parser/spec は変更しない。
+resume_hint: 固定命題は証明済み。三段全 declared の G20 も核で PASS、最終再監査中。
