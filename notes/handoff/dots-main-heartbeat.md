@@ -3,9 +3,9 @@
 cycle: 594
 status: running
 started: 2026-12-02T22:32:04.567Z
-updated: 2026-12-02T22:32:33.441Z
-elapsed_min: 0.48
-activity: I-115 read. Begin option 2 only: verify current parser, fix the one-associated-output A proposition, and plan stages.
+updated: 2026-12-02T22:37:04.568Z
+elapsed_min: 5.00
+activity: Testing the named-output source grammar and independent post-selection account; no Rust executable yet on this computer.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c594
 last_local_commit: none
-resume_hint: Do not extend option 1. Keep choice before output equality and release only after the written where is completed.
+resume_hint: Use pinned yu-syntax entry and parser evidence only. Continue genuine Lean positive, mismatch, and release fixtures even if Rust is unavailable.
