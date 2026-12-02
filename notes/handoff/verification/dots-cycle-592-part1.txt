@@ -1,0 +1,126 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.target_in_lexical_fiber_iff' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.every_fiber_has_exact_written_targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.original_call_at_unique' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.original_impl_at_unique' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.original_rec_at_unique' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.registry_lookup_reads_actual_impl' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.call_method_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.call_receiver_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.impl_role_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.rigid_head_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.lexical_targets_are_strictly_ordered' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.strictly_ordered_list_is_singleton' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.lexical_fiber_is_singleton' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.lexical_fiber_is_empty' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.where_role_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.where_binder_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.where_free_impl_has_no_where_link_at_either_site' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.self_callee_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.self_argument_fiber_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.method_roster_membership_is_written_role' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.written_method_owners_are_strictly_ordered' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.ordered_method_fiber_is_full_written_candidate_frontier' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.typed_written_item_uses_actual_receiver_link' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.real_prefix_has_its_ordered_frontier_and_receiver_link' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.receiver_singleton_for_known_written_item' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.valid_link_field_iff_exact_catalog' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.link_field_check_is_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.authentic_tape_passes_the_link_field_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.unique_accepted_replacement_for_a_known_exact_tape' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.deleting_a_written_link_fails_the_link_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.supplying_a_nonwritten_link_fails_the_link_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.prefix_does_not_read_link_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.static_stage_does_not_read_link_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.losing_one_actual_link_preserves_both_lowerer_outputs_but_not_exact_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_seed_supplies_both_whole_entry_fibers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_keep_uses_the_earlier_binder_not_a_where_fiber' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.real_method_rival_keeps_two_typed_roles_without_a_positive_election' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.seed_binder_link_is_written_and_redirected_record_is_not' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.seed_binder_mutations_preserve_successful_lowering_but_fail_the_link_field_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.positive_election_uses_the_actual_named_root_offer' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.a_selected_source_offer_has_a_list_head' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.a_recursive_item_offer_cannot_have_a_selected_child' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.written_impl_role_is_the_only_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.written_where_role_is_the_only_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_where_binds_at_its_own_impl_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.selected_impl_uses_the_call_roles_original_declaration' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_named_impl_head_has_the_single_enum_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_recursive_binder_retains_exactly_its_own_self_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
