@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 577
-status: running
+status: completed
 started: 2026-12-02T05:33:58.040894+00:00
-updated: 2026-12-02T06:23:58.530Z
-elapsed_min: 50.01
-activity: 50-minute checkpoint. Immutable goal, real C574/C576 seed, five exact caller shapes and five negative guards verified with strict Lean; 23 standard-only declarations audited. Frozen design and next-cycle implementation map published.
+updated: 2026-12-02T06:24:09.461Z
+elapsed_min: 50.19
+activity: Published and verified the fixed S3a declaration shell, real seed witness, five actual caller instances of its interface, five negative guards, and 23 standard-only audits. The generalized producer and dynamic S3b/S4 are out of scope.
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: Read back terminal report and exact branch delta; keep executable S3 assembly, authored body and placement, child reads, ledger stage correspondence, and S4 out of this cycle.
+resume_hint: Start from the immutable C577 goal, actual S1/S2 inputs, and the published assembly map. Prove source order and name ownership before connecting instantiated child reads and the ledger.
+report: notes/handoff/dots-cycle-577.md
