@@ -15,9 +15,15 @@
 1. 元の `f.statements.zipIdx` を一度基準にする。役割・head/where・引用 RHS・再帰/呼出しで、top は `headerOf`、child は元 record の span と tag で作る。各元文について child rank が厳密増加、異なる owner では 6 倍の基数差が後続 child より大きい、と分ける。catalog は lookup 前に絞らない。`List.mem_zipIdx_iff_getElem?` / `List.getElem?_mapIdx` を使うと元番地の両方向、`List.pairwise_append` で順序が示せる。
 2. `Link` は元文ごと・参照種別ごと・元 target 番号ごとに、元の全宣言から列挙。選出結果に依存させない。同名 method を持つ別 role は独立な複数 target。where binder と rec binder は当該 owner 内、rec invocation が参照する関数は元文より前であることを `Binds` と同じ source position で照合。
 3. decode 側の `find?` は `find?_eq_some_iff_append` / `mem_of_find?_eq_some` が利用可能。owner + site の一意性は `Child.order` と `Pairwise` から。必要 child と不在 child の両方を `childrenExact` から出す。位置で探して後から所有者を任意に足さない。
-4. 全文は元 bytes 上の境界列 (0,mathrm{start}_0,mathrm{end}_0,ldots,N) を使用。span/文順から単調と byte 範囲内、prefix/文間/suffix の LF は C570 `TextScope`。Lean 4.35 の `ByteArray.extract_append_extract` または `Array.extract_append_extract` と `Array.toList_extract` による切り出しの合成が候補。空の先頭／末尾 gap も一枠に数える。
+4. 全文は元 bytes 上の境界列 `[0, start₀, end₀, …, N]` を使用。span/文順から単調と byte 範囲内、prefix/文間/suffix の LF は C570 `TextScope`。Lean 4.35 の `ByteArray.extract_append_extract` または `Array.extract_append_extract` と `Array.toList_extract` による切り出しの合成が候補。空の先頭／末尾 gap も一枠に数える。
 5. `emit` は型付けや候補成功で失敗させない。既存 `SyntaxScope` の外の挙動は凍結命題の対象外。子の raw bytes だけの変更は全文と located AST が両方再生できても不正。二つの復元式だけで `ExactTape` を略さない。
 
 ### Exact tape, if returned, is unique
 
 The frozen relation already determines all seven tape fields; the new Lean uniqueness theorem requires no emitter and needs neither `SyntaxScope` nor a new total-order premise. Coverage gives equal membership for children and lexical links, strict order gives no duplicates and canonical order; top lookup, byte length and source gaps then fix the remaining fields together with registry and call owner. The seed witness is therefore its only exact tape. A duplicate child still passes both reconstruction equalities and two-way membership, but fails pairwise order. This is a regression against treating a set of events as the ordered tape.
+
+### Two Lean 4.35 library preflights
+
+The next proof need not use any native computation. The generic stitching lemma was checked by induction on the list of cut points: for (i\le j\le k), `ByteArray.extract_append_extract` reduces to `extract i k` by min/max; `ByteArray.extract_zero_size` handles full coverage. `ByteArray.data_append` and `Array.toList_append` transport this to the list of bytes. This does not yet prove that the actual gap-and-statement zip is that cut list.
+
+For the syntax decoder, a pointwise `f x = some (g x)` on every member is enough for `List.mapM f xs = some (List.map g xs)` by `List.mapM_cons`; that generic lemma was also checked. `List.getElem?_zipWith_eq_some`, `List.getElem_zip` and `List.getElem?_zipIdx` are available. Keep the proof of actual owned lookup and of gap ordering separate from these two generic lemmas.
