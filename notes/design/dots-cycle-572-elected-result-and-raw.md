@@ -10,3 +10,9 @@ C571 の `OriginalRepairStage571` はそのまま証明する。G13 は実 binde
 - C571 の四位置の実 mixed int 例は旧 named `SourceHead` の値にならない（通常 int の末端を declared deep reader が読めない）。元の例を改造して通ったことにしない。元 report と raw child の各回帰はそのまま使い、もし一つの全検査に届く別例を作る場合は両者を区別する。接続の不足は B4 や言語レベルの拒否と同一視しない。
 
 仕様参照: 型適用の括弧は §4.2、`impl` 本体/可視性は §6.2、preamble の literal where と associated の書式は §6.3、呼出し選択は §6.4・§10.14.2–4。K2 は章6末「確認してほしい点」の **K2**（§6.5 cast ではない）、§4.7b と moded 端点には I-107/I-108 を併記。I-111 の直接再帰は §10.8.2・§10.21、式の list 観測は §10.36 の既存型付け部分も照合する（ここでは正則型を推論していない）。
+
+## 独立な実回帰
+
+第一の全入口例は、一つの実可視候補を完全 tape で選ぶ、三つの kind（使用する共変 row、unused value、unused row）、異なる二つの物理端点、元の型付き書込み一つ、という混合宣言。value 側に構造的な到達位置がないことを宣言 mode と実 K2 グラフで示す。型が未知な root を受理する根拠にはしない。G20 の共変 row と G21 の raw binder/実 literal の両方を同じ election から検査する。
+
+別に G20 の入れ子断片を検査する場合は、元の実 typed endpoints の active value の深さだけを指標にする。任意の fitting model で、実端点比較がその深さを保ち、元 nominal の構造一歩が減らすことを証明する。**extra ordinary edge が無い断片に限定**し、新しい中継区間、存在しない辺、モデル選択、一般の K2 判定を導かない。実 source mode を持つ外側宣言を使って、legacy 外側に対する既存の局所試験とは区別する。
