@@ -1,0 +1,28 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I116594
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples
+
+def siteRow (name kind : String) (owner : Nat) (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span) :
+    String :=
+  String.intercalate "\t" [name,kind,toString owner,toString s.startByte,toString s.endByte] ++ "\n"
+
+def main : IO Unit := do
+  let files := [("spare-no-impl.yu",noImpl),("spare-wrong-head.yu",wrongHead),
+    ("spare-right-head.yu",rightHead)]
+  let mut manifest := ""
+  for (name,f) in files do
+    IO.FS.writeFile ("yulang-c594/fixtures/" ++ name) f.text
+    for row in f.rows do
+      if let .impl d := row.value then
+        let site := siteRow name
+        let owner := row.span.startByte
+        manifest := manifest ++ site "method-rhs" owner (d.rhsSpan row.span)
+        if let some w := d.whereClause then
+          manifest := manifest ++ site "where" owner (spanAt row.span (implLead d) (whereText w))
+          manifest := manifest ++ site "where-rhs" owner (whereOutputSpan d row.span w)
+        if let some o := d.output then
+          manifest := manifest ++ site "output" owner
+            (spanAt row.span (implLead d ++ implWherePrefix d) (outputText o))
+          manifest := manifest ++ site "output-rhs" owner (outputRhsSpan d row.span o)
+  IO.FS.writeFile "yulang-c594/lean-spans.tsv" manifest

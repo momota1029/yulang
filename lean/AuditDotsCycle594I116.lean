@@ -1,0 +1,22 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I116594
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples
+
+#print axioms authoredEntries
+#print axioms eligibleRoles
+#print axioms sourceHeadPick
+#print axioms authoredBaseRows
+#print axioms SourcePacket
+#print axioms ExactAuthoredWire
+#print axioms checkOriginalFile
+#print axioms SurfaceNoFalseRejectionA594I116
+#print axioms spare_controls_well_scoped
+#print axioms spare_call_at_12
+#print axioms spare_method_candidacy_depends_on_receiver_head
+#print axioms spare_is_a_real_positive_file
+#print axioms new_goal_really_applies_to_spare
+#print axioms wrong_head_spare_has_the_same_positive_outcome
+#print axioms spare_exact_raw_addresses_and_independent_steps
+#print axioms spare_raw_wire_rejects_order_missing_address_or_preloaded_step
+#print axioms new_selection_preserves_seed_stone_and_late_mismatch
+#print axioms file_entry_refuses_when_the_original_occurrence_does_not_lower

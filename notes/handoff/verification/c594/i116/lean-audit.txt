@@ -1,0 +1,30 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.authoredEntries' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.eligibleRoles' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.sourceHeadPick' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.authoredBaseRows' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.SourcePacket' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.ExactAuthoredWire' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.checkOriginalFile' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.SurfaceNoFalseRejectionA594I116' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.spare_controls_well_scoped' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.spare_call_at_12' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.spare_method_candidacy_depends_on_receiver_head' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.spare_is_a_real_positive_file' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.new_goal_really_applies_to_spare' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.wrong_head_spare_has_the_same_positive_outcome' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.spare_exact_raw_addresses_and_independent_steps' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.spare_raw_wire_rejects_order_missing_address_or_preloaded_step' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.new_selection_preserves_seed_stone_and_late_mismatch' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.Examples.file_entry_refuses_when_the_original_occurrence_does_not_lower' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

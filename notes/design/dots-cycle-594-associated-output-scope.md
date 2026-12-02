@@ -1,5 +1,7 @@
 # I-115 / 案2: 固定命題と段の順序
 
+I-116 の監督側決定を後から取り込みました。以下の初版は対照として維持し、現行命題は末尾の追補を参照。
+
 ## 今回固定する対象
 
 新しい `SurfaceNoFalseRejectionA594` を対象とし、受入済みの `SurfaceNoFalseRejectionA570` は変更しない。
@@ -29,3 +31,9 @@ I-104 に従い、出力は**追加した行の後**で読む。書込みは元�
 | Positive wire → A | C585–588 の一つの完全な report と固定原本 | named-output 実同値で同じ FullProblem を読み、全部の条件を合わせて新しい A を閉じる。旧 checker に false-positive を追加しない。 |
 
 最初の次段は S1 の独立な直接親と元 span。後段の未閉部分を仮定で隠さない。I-103・I-107・I-108・I-114 のガードを維持し、既存 signed レーンを使わない。仕様節 §6.1–6.3、§10.21、案2の提案に照らし、意味決定を新設していない。
+
+## I-116（C594 後半、現行）
+
+統合先が `c86329001bf87fb3d9283efadb07f925c7b97124` へ進み、I-116 を読みました。案1の命題は不変、上の `SurfaceNoFalseRejectionA594` は初版の対照です。現行は **`SurfaceNoFalseRejectionA594I116`**。この断片では receiver が既知の単要素 list なので、§6.4 は同名 role のうち普通の list head を持つ impl のある role だけを候補にします。別の `Spare` が宣言だけ、または名目型の head だけなら選出は変わりません。list head が二つの role で合えば曖昧です。出力は候補集合に入れません。
+
+元文の位置を直接読む別の列挙で role/impl、元の raw 行と順序つきアドレスを定義しました。公開検査の入口はファイルと呼出し位置だけを受け、元ファイルから lowering し直します。正確な報告との iff には raw の全アドレスと空の事前 steps を含め、6 件の名前付き出力の書込み・settle・release は別の phase trace とします。実装する runner、post-write の実割当て、完全な iff や最終定理の証明はまだありません。
