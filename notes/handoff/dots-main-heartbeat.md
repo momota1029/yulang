@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 574
-status: completed
-started: 2026-12-02T02:27:03.491448+00:00
-updated: 2026-12-02T03:17:25.230Z
-elapsed_min: 50.36
-activity: C573 の S1 を正確な実行生成器で閉じた。独立の候補 tape 検査、実入力と四反例を検証。公開八本と四公理監査39件を照合済み。
+cycle: 575
+status: running
+started: 2026-12-02T03:28:59.982137+00:00
+updated: 2026-12-02T03:29:34.326Z
+elapsed_min: 0.57
+activity: I-111 S2 第一周。同じ実 S1 tape に対する独立の型付け・raw 制約の目標を固定し、実入力を照合する。
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: 次周は実 S1 tape に対して S2 の型付け・制約目標を固定。再帰の逆辺と補間の型付けを前借りしない。
-report: notes/handoff/dots-cycle-574.md
+resume_hint: C574 の通った生成器を再利用。G04/G07・signed lane と補間の型付け済みという仮定を入れない。
