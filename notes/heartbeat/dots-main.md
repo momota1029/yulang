@@ -3,9 +3,9 @@
 cycle: 574
 status: running
 started: 2026-12-02T02:27:03.491448+00:00
-updated: 2026-12-02T02:37:03.492Z
-elapsed_min: 10.00
-activity: 元の文と子の一覧、子の厳密順と元 impl 番号の照合が厳格 Lean を通過。参照と gap の独立証明を検査中。
+updated: 2026-12-02T02:47:03.492Z
+elapsed_min: 20.00
+activity: C573 の固定 SurfaceS1Goal573 に対し、実行可能な生成器を与えて全条件を証明。厳格 Lean で通り、公開したコードも照合済み。
 workspace: isolated cloud work area
 last_local_commit: none
-resume_hint: C573 の frozen ExactTape は不変。通過した top/child を公開し、型や選出を使わず残りの元位置の検証を続ける。
+resume_hint: 同じ S1 の実例と公理監査を続ける。S2 や parser 全体の主張には進まない。
