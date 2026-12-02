@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS1Positive573
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Positive573
+
+#check SurfaceS1Goal573
+#check apply_the_exact_S1_goal_to_five_real_inputs
+#print axioms ExactTape
+#print axioms OriginalPieceAt
+#print axioms OriginalLink
+#print axioms SurfaceS1Goal573
+#print axioms actual_seed_input_has_where_rhs_and_call
+#print axioms duplicate_input_keeps_both_original_seats
+#print axioms utf8_input_has_real_call_and_multibyte_rhs
+#print axioms interpolation_bytes_are_in_the_same_fixed_domain
+#print axioms apply_the_exact_S1_goal_to_five_real_inputs

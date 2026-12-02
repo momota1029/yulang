@@ -1,0 +1,17 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS3SeedInput578
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3
+#print axioms SeedChild578.item_slot_is_from_original_receiver
+#print axioms SeedChild578.original_where_byte_and_binder_match_the_source_stage
+#print axioms SeedChild578.emitted_child_keeps_the_physical_argument
+#print axioms SeedChild578.real_nominal_child_is_outside_the_existing_g06_reader
+#print axioms SeedChild578.unary_nominal_head_cannot_supply_g06
+#print axioms SeedInput578.child_is_original_request
+#print axioms SeedInput578.source_item_offer_has_physical_placement
+#print axioms SeedInput578.ordinary_item_expression_is_observable
+#print axioms SeedInput578.visible_child_cell_has_actual_seed_head
+#print axioms SeedInput578.old_query_missing_despite_original_child_coordinates
+#print axioms SeedInput578.no_prechecked_head_at_the_given_original_child
+#print axioms SeedInput578.no_c561_event_at_this_address
+#print axioms SeedInput578.static_metadata_cannot_compile_a_nullary_old_query
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3

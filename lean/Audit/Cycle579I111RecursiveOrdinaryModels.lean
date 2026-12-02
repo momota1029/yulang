@@ -1,0 +1,14 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceS3NominalWhereModel579
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579
+
+#print axioms all_actual_ordinary_rows_fit_the_open_return_model
+#print axioms any_return_has_no_forced_record_head
+#print axioms actual_third_constraints_do_not_force_item_equal_rhs
+#print axioms regular_loop_unfolds_at_every_depth
+#print axioms regular_loop_is_its_shifted_record
+#print axioms all_actual_ordinary_rows_fit_the_regular_return_model
+#print axioms the_same_original_rows_admit_inequivalent_return_types
+#print axioms actual_third_tape_admits_two_distinct_ordinary_returns
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579

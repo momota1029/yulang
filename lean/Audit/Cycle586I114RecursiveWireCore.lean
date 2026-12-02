@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceRecursivePositiveWire586
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.RecursivePrincipal582.RootRouting584
+
+#print axioms recursive_wire_checker_reads_all_and_only_made_fields
+#print axioms same_tape_positive_make_equation
+#print axioms made_recursive_positive_packet_reads_its_original_source
+#print axioms every_independent_positive_recursive_dictionary_is_made_and_checked
+#print axioms unchanged_scoped_recursive_positive_wire_goal_holds

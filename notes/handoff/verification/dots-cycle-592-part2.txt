@@ -1,0 +1,56 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.written_enum_origin_names_the_actual_enum' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.exact_elected_child_links_are_for_that_where_and_that_enum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.typed_recursive_receiver_has_written_self_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.exact_positive_choice_matches_all_its_original_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.selected_link_receipt_only_reads_the_listed_fibers' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.dropping_a_link_of_another_owner_keeps_this_fiber' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.original_positive_file_gate_supplies_the_joint_lexical_replay' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.genuine_seed_application_has_all_selected_link_and_byte_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.genuine_keep_application_has_all_selected_link_and_byte_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_seed_role_and_binder_targets_are_not_the_selected_leaf_positions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.written_solved_probe_has_original_lexical_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actually_reached_root_routing_probe_in_joint_replay_has_same_original_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.genuine_keep_receipt_survives_an_unselected_where_deletion_but_the_tape_does_not' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_recursive_showpack_probe_joins_the_same_written_where_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_recursive_inference_ignores_the_recorded_link_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_solved_root_router_ignores_the_recorded_link_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.solved_where_scan_ignores_the_recorded_link_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_recursive_solver_and_router_can_run_after_dropping_the_required_lexical_link' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.actual_recursive_showpack_result_has_an_exact_routed_k2_lexical_receipt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.Lexical592.same_actual_k2_sites_survive_the_link_field_erasure_but_authentication_does_not' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
