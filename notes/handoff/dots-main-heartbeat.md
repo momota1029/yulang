@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 571
-status: completed
-started: 2026-12-01T23:26:07.751107+00:00
-updated: 2026-12-02T00:16:12.647Z
-elapsed_min: 50.1
-activity: I-112 repair 1/3 の目標と実適用、旧境界対照を公開。新目標の証明は未着手
-workspace: cloud scratch (isolated focused checks)
+cycle: 572
+status: 開始 pin dafc59e8。元の (list 'a) と CST の範囲を確認する。
+started: 2026-12-02T00:31:07.285948+00:00
+updated: 2026-12-02T00:31:42.659Z
+elapsed_min: 2
+activity: I-113: 最新 parser で C570 の元四本を再検証。その後 I-112 の修理 2/3
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c572
 last_local_commit: none
-resume_hint: C572 は I-113 の新 parser で四本の再生から入り、続いて I-112 の実装と証明。
-report: notes/handoff/dots-cycle-571.md
+resume_hint: 
