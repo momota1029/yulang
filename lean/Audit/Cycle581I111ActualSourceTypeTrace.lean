@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceSourceTypedSnapshotTrace581
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579.Snapshot581
+
+#print axioms actual_seed_has_both_written_types_and_both_original_rows
+#print axioms an_exact_recursive_operand_cannot_masquerade_as_a_typed_enum
+#print axioms third_source_retains_the_same_where_but_not_the_enum_value

@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceSourceTypedSnapshotRegistry581
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.S1.S2.S3.NominalWhere579.Snapshot581
+
+#print axioms original_head_agrees_with_written_type_class
+#print axioms every_original_impl_ordinal_has_a_correctly_typed_written_head
+#print axioms written_where_has_its_own_typed_parent_in_static_registry
