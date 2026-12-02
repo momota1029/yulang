@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 585
-status: completed
-started: 2026-12-02T13:26:12.000Z
-updated: 2026-12-02T14:16:23.394Z
-elapsed_min: 50.19
-activity: Closed unchanged C584 local root routing; proved exact original positive election and body receipt. Froze the next source wire boundary.
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c585
+cycle: 586
+status: running
+started: 2026-12-02T14:31:31.114Z
+updated: 2026-12-02T14:31:57.486Z
+elapsed_min: 0.44
+activity: Fresh ACTIVE I-114 and completed C585 checked; implementing and proving the unchanged positive recursive File-to-wire checker.
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c586
 last_local_commit: none
-resume_hint: Prove unchanged ScopedRecursivePositiveWireGoal585 from the same Tape, using readPositiveWire and the full finite report/wire equality helper; do not claim legacy dynamic trace or final NFR.
-report: notes/handoff/dots-cycle-585.md
+resume_hint: Use actual S2/S3, positiveReportAt/readPositiveWire, and full finite field comparison. Do not edit the frozen goal.
