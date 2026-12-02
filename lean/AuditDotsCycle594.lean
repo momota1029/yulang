@@ -1,0 +1,30 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2Actual594
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual
+
+#print axioms SyntaxScope
+#print axioms reference
+#print axioms headPick
+#print axioms typedDecl
+#print axioms SourceContext
+#print axioms ReadsPostWrites
+#print axioms SurfaceNoFalseRejectionA594
+#print axioms readPositions_of_locating
+#print axioms locating_preserves_every_statement
+#print axioms syntaxScope_fileOf_iff_grammar
+#print axioms positive_actual_canonical_grammar
+#print axioms release_actual_canonical_grammar
+#print axioms literal_match_and_mismatch_stay_in_scope
+#print axioms recursive_contrasts_stay_in_scope
+#print axioms input_rivals_with_different_output_stay_in_scope
+#print axioms positive_call_at_11
+#print axioms release_call_at_11
+#print axioms positive_source_with_captured_output
+#print axioms closed_expected_results_disagree_only_after_the_same_head_election
+#print axioms matching_output_does_not_disambiguate_two_actual_rigid_heads
+#print axioms release_fixture_has_a_completed_written_where_before_the_grant
+#print axioms recursive_keep_positive_and_inspecting_where_not_positive
+#print axioms actual_parent_has_output_only_binder_at_a_real_distinct_where_site
+#print axioms fixed_goal_applies_to_the_complete_real_positive_input
+#print axioms fixed_goal_applies_to_the_real_release_input

@@ -3,9 +3,9 @@
 cycle: 594
 status: running
 started: 2026-12-02T22:32:04.567Z
-updated: 2026-12-02T22:47:53.003Z
-elapsed_min: 15.81
-activity: Exact yu-syntax compiled with stable Rust; seven authored fixtures passed parse_file with zero recovery. Lean nonvacuity checks pass.
+updated: 2026-12-02T22:52:08.560Z
+elapsed_min: 20.07
+activity: Fixed option-2 proposition and real authored applications audited; published the Lean scope only. Rust named-argument parser check completed locally.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c594
 last_local_commit: none
-resume_hint: Verify span cross-check and audit the fixed proposition. Rust success is syntax only; no completed option-2 solver is claimed.
+resume_hint: Recompile exact GitHub Lean sources. Preserve ordered post-selection reads, where completion, and release.
