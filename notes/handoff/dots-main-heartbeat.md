@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 615
-status: completed
-started: 2026-12-03T19:33:22.006Z
-updated: 2026-12-03T20:23:23.552Z
-elapsed_min: 50.03
-activity: C615 exact GitHub source and byte replay complete
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c615
+cycle: 616
+status: running
+started: 2026-12-03T20:30:36.519Z
+updated: 2026-12-03T20:31:24.023Z
+elapsed_min: 0.79
+activity: C616 starts; previous cycle complete; verifying exact recursive source paths
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c616
 last_local_commit: none
-resume_hint: Fresh supervisor/inbox before C616; the recursive source roster candidate is not adopted
-report: notes/handoff/dots-cycle-615.md
+resume_hint: Fresh I-116 confirms previous scope; C615 13a75e5 is the exact base
