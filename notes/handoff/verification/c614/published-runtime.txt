@@ -1,0 +1,19 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS original role controls: absent/wrong-head Spare still certifies, two roles vs two same-role impls both stay ambiguous, empty roster differs from invalid occurrence
+PASS original matching child rivals retain their two ordered ordinals and reject
+PASS earlier nonmatching written impl shifts both selected ordinals and both mark tapes
+PASS counted preparation and root/field controls: one entry, one root observation, field only on actual record
+PASS explicit physical 24 / fresh 30; matched capture; late mismatch preserves child write, no parent write; K2 actual root/field with separate failure vs absence, malformed bytes, and report-only transplant refused
+PASS 73 archived originals: (prepared, direct, release, accepted)=(71, 38, 33, 60)
+PASS 32 independent synthetic originals: (prepared, direct, release, accepted)=(32, 0, 32, 4)
+PASS 135 generated matrices: (prepared, direct, release, accepted)=(84, 0, 84, 35)
+STRUCTURAL both-vs-routed ticket visits after entry: 374 vs 187 for 187 prepared inputs (guard interiors excluded)
+PASS 4 additional real byte controls with 0, 8, 16 and 32 nonmatching role declarations
+LOCAL ONLY 6 passes over 240 inputs; C613 4946 ms, C614 3994 ms; positives 594; not a language-runtime benchmark
+RoleScan613.evaluateIndexed: roles=false oldEntries=true oldRoster=true newRoster=false firstRead=false newScan=false oldRoute=true newRoute=false ordinalCount=true
+RoleScan613.checkPhysicalIndexed: roles=false oldEntries=true oldRoster=true newRoster=false firstRead=false newScan=false oldRoute=true newRoute=false ordinalCount=true
+RoleScan613.checkLegacyIndexed: roles=false oldEntries=true oldRoster=true newRoster=false firstRead=false newScan=false oldRoute=true newRoute=false ordinalCount=true
+RootReuse614.evaluateRootScan: roles=false oldEntries=false oldRoster=false newRoster=true firstRead=true newScan=true oldRoute=false newRoute=true ordinalCount=true
+RootReuse614.checkPhysicalRootScan: roles=false oldEntries=false oldRoster=false newRoster=true firstRead=true newScan=true oldRoute=false newRoute=true ordinalCount=true
+RootReuse614.checkLegacyRootScan: roles=false oldEntries=false oldRoster=false newRoster=true firstRead=true newScan=true oldRoute=false newRoute=true ordinalCount=true
+PASS static definition references: the new entrance scans actual declarations, post-boundary route reuses the list and root; old authored enumeration absent
