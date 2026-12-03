@@ -1,0 +1,12 @@
+{
+  "exact_child_post_write_discharges_only_its_written_where": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "unchanged_scoped_original_post_where_holds": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}

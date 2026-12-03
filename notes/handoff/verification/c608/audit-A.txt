@@ -1,0 +1,9 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS WhereSettlement608
+PASS original matching, mismatching, output-only capture, no-demand/recursive/ambiguous where controls
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.exact_child_post_write_discharges_only_its_written_where' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.unchanged_scoped_original_post_where_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
