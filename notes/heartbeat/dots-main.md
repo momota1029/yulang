@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 605
-status: completed
-started: 2026-12-03T09:31:32.899572Z
-updated: 2026-12-03T10:21:34.188Z
-elapsed_min: 50.02
-activity: C605 closed original first inspection, structural field return in the scoped relation, and the exact pre-head demand. All focused staged sources replayed.
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c605
+cycle: 606
+status: running
+started: 2026-12-03T10:31:38.867388Z
+updated: 2026-12-03T10:32:08.036Z
+elapsed_min: 0.49
+activity: Freeze and prove the pre-head ordinary root-only finite-cover criterion in the actual canonical solve.
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c606
 last_local_commit: none
-resume_hint: Use the independent pre-head root, including recursive no-child, for a precise one-model finite-cover root result. Language K2 verdict and writes remain open.
-report: notes/handoff/dots-cycle-605.md
+resume_hint: Use the C605 source-exact demand, including empty-child; witness a real field arc, not an identity edge or child match.
