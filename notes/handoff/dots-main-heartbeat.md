@@ -3,9 +3,9 @@
 cycle: 599
 status: running
 started: 2026-12-03T03:25:08.015160Z
-updated: 2026-12-03T03:35:18.715Z
-elapsed_min: 10.18
-activity: 10m: restored and strictly rebuilt the exact predecessor closure; the unchanged scoped S2 proposition and independent reference/checker iff have typechecked.
+updated: 2026-12-03T03:44:58.328Z
+elapsed_min: 19.84
+activity: 20m: the unchanged scoped S2 theorem, independent source-only checker iff, and genuine recursive/duplicate/no-output/mismatch controls passed focused Lean verification.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c599
 last_local_commit: none
-resume_hint: Next: independently replay real recursive, ambiguous, and mismatch cases; keep S3, K2 and post-write outside the scope.
+resume_hint: Keep entire ordered written record, both raw address streams, and blank pre-writing steps; replay A against pinned old dependencies.
