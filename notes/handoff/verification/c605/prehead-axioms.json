@@ -1,0 +1,22 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.unchanged_scoped_original_demand_before_heads_holds": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.reached_original_demand_supplies_its_actual_prehead_root": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.Examples.real_recursive_input_with_empty_child_supplies_the_frozen_premises": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.Examples.completed_prehead_demand_applies_to_the_actual_empty_child": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ]
+}

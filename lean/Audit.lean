@@ -11148,3 +11148,5 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.original_field_edge_is_never_an_identity_cache_edge
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.no_structural_edge_from_an_actual_no_traversal
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.no_traversal_has_no_strict_ordinary_return_in_the_local_relation
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.unchanged_scoped_original_demand_before_heads_holds
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.reached_original_demand_supplies_its_actual_prehead_root

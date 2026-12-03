@@ -1,0 +1,30 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5DemandBeforeHeads605
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.Archive605
+open Inspect Archive604
+set_option maxRecDepth 22000
+set_option maxHeartbeats 120000000
+
+def oracle : Trace → Option (Demand × OuterRead)
+  | .inspected d observed _ => some (d,observed)
+  | _ => none
+
+def test : IO Unit := do
+  let mut visited := 0
+  let mut skipped := 0
+  for case' in Archive604.cases do
+    match case'.expected with
+    | .noChildHead _ =>
+      throw (IO.userError "the older archive now contains a no-child case; update this reference partition")
+    | _ => pure ()
+    let r := oracle case'.expected
+    if readOriginalDemandRoot case'.original.toByteArray case'.call != some r then
+      throw (IO.userError s!"pre-head trace differs from archived original: {case'.sourceName}:{case'.call}")
+    if r.isSome then visited := visited + 1 else skipped := skipped + 1
+  if visited != 33 || skipped != 40 then
+    throw (IO.userError s!"unexpected checkpoint population: {visited} + {skipped}")
+  IO.println s!"PASS {visited} archived pre-head roots and {skipped} no-demand results; separate recursive no-child fixture in Cycle605DemandGate"
+
+#eval test
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.DemandGate.Archive605

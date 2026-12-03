@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${LEAN_EXE:?official Lean 4.35.0}"
+: "${DEPS:?the successfully replayed prior focus output}"
+: "${SRC:?exact stage C and earlier pinned archive modules}"
+: "${OUT:?fresh output folder}"
+if [ -e "$OUT" ]; then echo "refusing an existing output directory" >&2; exit 1; fi
+archive=Yulang/GeneralDeclarativeI65I74SurfaceA2S5Archive604
+test "$(git hash-object "$SRC/$archive.lean")" = e888e4342481c6ff188f485de32742253fca1386
+mkdir -p "$OUT/Yulang"
+while IFS= read -r -d '' a; do
+  ln -s "$a" "$OUT/Yulang/${a##*/}"
+done < <(find "$DEPS/Yulang" -maxdepth 1 -name '*.olean' ! -name '*DemandBeforeHeads605.olean' ! -name '*S5Archive604.olean' -print0)
+ln -s "$DEPS/Main.olean" "$OUT/Main.olean"
+export LEAN_PATH="$OUT"
+cd "$SRC"
+cmd=("$LEAN_EXE" -j 1 --trust=0 -DwarningAsError=true "--root=$SRC")
+"$LEAN_EXE" --version
+n=Yulang/GeneralDeclarativeI65I74SurfaceA2S5DemandBeforeHeads605
+"${cmd[@]}" -o "$OUT/$n.olean" "$n.lean"
+echo "PASS ${n##*/}"
+"${cmd[@]}" Audit/Cycle605DemandGate.lean
+"${cmd[@]}" -o "$OUT/$archive.olean" "$archive.lean"
+"${cmd[@]}" DemandArchive605.lean
