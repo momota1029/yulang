@@ -1,0 +1,14 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.every_actual_eligible_seat_reads_its_exact_typed_source_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.original_seat_read_succeeds_iff_real_written_eligibility' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.any_successful_original_seat_read_has_the_exact_source_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.outputless_authored_seat_does_not_acquire_a_where_obligation' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.original_eligible_seat_anchors_its_literal_where_argument_to_its_own_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

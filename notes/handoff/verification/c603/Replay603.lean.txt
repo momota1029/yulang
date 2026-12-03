@@ -1,0 +1,72 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive603
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Actual603
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Replay603
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (key labelKey)
+open Archive603 S5 S5.Examples
+set_option maxRecDepth 20000
+set_option maxHeartbeats 80000000
+
+def readOne (name : String) (b : ByteArray) (q : Nat) (p : S4.Prepared)
+    (w : SeatExpected) : IO Unit := do
+  let some row := readSeatOriginal b q w.seat
+    | throw (IO.userError s!"eligible physical seat not readable {name}:{q}:{repr w.seat}")
+  if row.source != w.seat.implOwner || row.ordinal != w.seat.ordinal ||
+      row.span.startByte != w.startByte || row.span.endByte != w.endByte ||
+      row.declaration.role != key w.seat.roleOwner then
+    throw (IO.userError s!"physical declaration row differs from Rust archive {name}:{q}")
+  let some (.impl d) := atStmt p.origins.file w.seat.implOwner
+    | throw (IO.userError s!"no written impl at exact owner {name}:{q}")
+  if b.extract w.startByte w.endByte != (Stmt.impl d).spell.toByteArray then
+    throw (IO.userError s!"original impl bytes differ {name}:{q}")
+  match w.whereRhs with
+  | none =>
+    if !row.declaration.requirements.isEmpty || !row.declaration.outputBinders.isEmpty then
+      throw (IO.userError s!"synthetic where on an outputless seat {name}:{q}")
+  | some target =>
+    let [cl] := row.declaration.requirements
+      | throw (IO.userError s!"wrong literal where arity {name}:{q}")
+    let [eqn] := cl.outputs
+      | throw (IO.userError s!"wrong named-output arity {name}:{q}")
+    if cl.id != target.clauseStart || cl.role != key target.roleOwner ||
+       cl.arguments != [.var (key w.seat.implOwner)] || eqn.id != target.lo ||
+       eqn.name != labelKey "out" then
+      throw (IO.userError s!"wrong written where argument or RHS {name}:{q}")
+    if b.extract target.lo target.hi != target.text.toByteArray then
+      throw (IO.userError s!"wrong selected where token byte window {name}:{q}")
+    let marks := p.origins.children.filter (fun (m,_) => m.owner == w.seat.implOwner &&
+      m.site == .whereRhs && m.span.startByte == target.lo && m.span.endByte == target.hi &&
+      m.token == target.text)
+    if marks.length != 1 then
+      throw (IO.userError s!"missing/duplicate physical where token {name}:{q}")
+
+def run : IO Unit := do
+  let mut calls := 0
+  let mut seats := 0
+  let mut whereCount := 0
+  let mut forged := 0
+  for file in Archive603.cases do
+    let b := file.text.toByteArray
+    let some (p,rs) := rosterOriginal b file.call
+      | throw (IO.userError s!"file entry could not prepare {file.name}:{file.call}")
+    if rs != file.seats.map SeatExpected.seat then
+      throw (IO.userError s!"ordered roster differs {file.name}:{file.call}")
+    calls := calls+1
+    for w in file.seats do
+      readOne file.name b file.call p w
+      seats := seats+1
+      if w.whereRhs.isSome then whereCount := whereCount+1
+      for fake in [{w.seat with roleOwner:=w.seat.roleOwner+1000},
+                   {w.seat with implOwner:=w.seat.implOwner+1000},
+                   {w.seat with ordinal:=w.seat.ordinal+1000}] do
+        if (readSeatOriginal b file.call fake).isSome then
+          throw (IO.userError s!"forged typed row retrieved {file.name}:{file.call}")
+        forged := forged+1
+  if (readSeatOriginal missingList.text.toByteArray 10 mainSeat).isSome ||
+     (readSeatOriginal positive.text.toByteArray 0 mainSeat).isSome then
+    throw (IO.userError "vacant/non-call original produced a typed payload")
+  IO.println s!"PASS archived_calls={calls} exact_eligible_payloads={seats} actual_where_payloads={whereCount} forged_seats_rejected={forged} noncall_and_vacant_rejected=2"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Replay603

@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"
+export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+build() {
+  n="$prefix$1"
+  "${cmd[@]}" -o "$d/oleans/$n.olean" "$n.lean"
+  echo "PASS $1"
+}
+build ReadSeat603
+build WhereSource603
+"${cmd[@]}" Audit/Cycle603S5B.lean > "$d/audit-B.txt"
+cmp "$d/audit-B.txt" ../verification/audit-B.txt
+echo "PASS exact Audit B"
+python3 ../verification/gen603.py "$p/c599/fixtures" "$p/c599/parser-rows.txt" \
+  "${prefix}Archive603.lean" "$d/archive-counts.json"
+cmp "${prefix}Archive603.lean" ../verification/Archive603.lean.txt
+cmp "$d/archive-counts.json" ../verification/archive-counts.json
+echo "PASS independent archived declaration and where windows"
+build Archive603
+cp ../verification/Replay603.lean.txt Replay603.lean
+"${cmd[@]}" Replay603.lean > "$d/replay603.txt"
+cmp "$d/replay603.txt" ../verification/replay603-result.txt
+cat "$d/replay603.txt"
