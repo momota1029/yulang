@@ -1,0 +1,148 @@
+PASS Goal601
+PASS Positive601
+PASS Source601
+PASS Raw601
+PASS Examples601
+PASS Sound601
+PASS Retraction601
+PASS Compose601
+PASS Kernel601
+PASS Recipe601
+PASS Normalize601
+PASS Run601
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.ScopedS4OriginalCorrelatedScheme601 : Prop
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.authoredRecAt_iff_written_origin' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.recRoster_iff_written_origin' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.written_enum_name_has_only_one_position' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.written_recursive_name_has_only_one_position' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.rec_at_position_has_a_unique_binder' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.readItem_named_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.readItem_rec_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.actual_call_supplies_its_item_without_selection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_unfolds_at_every_depth' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.selfRecord_unfolds_at_every_depth' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_contains_original_parameter' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_satisfies_the_one_way_record_bound' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_is_least_postfixed_extension' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_retracts_an_original_postfixed_parameter' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.selfRecord_below_every_postfixed_type' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_bottom_is_the_canonical_self_record' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_equations_have_exact_written_meaning' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.actual_prefix_equation_iff' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.roster_lookup_finds_the_own_binder' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.instantiate_receiver_reads_the_same_item' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.instantiate_item_reads_the_own_recipe' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.instantiate_return_finds_own_original_recipe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.instantiate_rhs_uses_own_return_before_writes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.active_alias_uses_the_same_item_recipe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.active_literal_uses_the_same_enum_recipe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Examples.keep_original_premises' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Examples.inspected_original_premises' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Examples.named_original_premises' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Examples.original_S4_goal_really_applies_to_all_three_actual_calls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle601S4A.lean
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.unchanged_scoped_S4_correlated_scheme_holds :
+  ScopedS4OriginalCorrelatedScheme601
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.regular_instantiation_models_every_original_raw_constraint' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_model_checks_written_record_before_the_return_bound' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_model_returns_a_postfixed_record_not_an_assumed_equality' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_model_handles_receiver_and_item_together' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_model_named_item_uses_its_ordinary_written_equation' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_model_recursive_item_and_return_remain_correlated' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_return_can_parameterize_its_whole_regular_recipe' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.instantiated_item_and_original_item_are_equivalent' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.instantiated_receiver_preserves_invariant_argument_correlation' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.retraction_preserves_the_entire_original_assignment_jointly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.bottom_instantiation_reads_the_canonical_item' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.bottom_item_is_least_without_ordering_the_whole_receiver' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.unchanged_scoped_S4_correlated_scheme_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.actual_keep_inspect_and_named_all_have_the_same_kind_of_correlated_certificate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.the_whole_scheme_image_is_exact_with_no_residual_constraint' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.certified_original_runner_represents_all_joint_instances' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_one_field_inspection_keeps_arity_and_edges' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_single_field_solver_cache_label_independent' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_unaliased_rec_and_aliased_rec_compute_the_expected_caches' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_regular_schemes_for_arbitrary_original_field' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_two_state_template' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_three_state_template' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_solver_emits_literal_packed_templates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.actual_three_packed_return_and_item_share_the_layer' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.computed_unaliased_pack_equivalent_to_specialized_positive_recipe' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel.computed_aliased_pack_equivalent_to_one_joint_parameter' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.closePositive_monotone' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.every_written_recursive_row_runs_the_actual_solver_recipe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.original_bytes_only_runner_has_an_actual_solver_witness_for_every_recursion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle601S4B.lean
