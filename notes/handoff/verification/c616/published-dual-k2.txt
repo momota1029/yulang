@@ -1,0 +1,1 @@
+PASS C616 dual same-field K2 stops: call 12 owns recursive 10, call 13 owns recursive 11; exact old payloads and no pair

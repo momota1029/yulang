@@ -1,0 +1,103 @@
+{
+  "root": "13a75e55c3c5b0cf596cd0a20ff3537153334150",
+  "a": "9ac5068f57ef7cf64709ac9bd4a8edb592ed2d73",
+  "b": "63eed81c8270ec2c26fa2492b3c27096df631c22",
+  "supervisor": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "toolchain": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+  "publishedSourcePins": [
+    [
+      "lean/Audit.lean",
+      "c85e0dd6658eaf564fb11a50c7cae4e1066f29ab"
+    ],
+    [
+      "lean/Audit/Cycle616RosterGates.lean",
+      "542613bf94f5965308d8ea9c16af724df5dddaa2"
+    ],
+    [
+      "lean/Audit/Cycle616SourceRoster.lean",
+      "a4710e3efec5879f569c2d46ada3c7fe4a6da891"
+    ],
+    [
+      "lean/README.md",
+      "e1b6199a36a26cd7cdb1726c8f69f00deee596bf"
+    ],
+    [
+      "lean/Yulang.lean",
+      "aef2c82676582333da17553c41979d567c8aee58"
+    ],
+    [
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S4SourceRoster616.lean",
+      "5897fd5819be2f0d8a24fa5b5cfb2d5737c760c2"
+    ],
+    [
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RosterBytes616.lean",
+      "d1095d1eccdeb5a471d2e4be78fa7618a3ca02f6"
+    ],
+    [
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RosterPreparation616.lean",
+      "bc7536c38fd787eac06bd8dbde24c59be4857c79"
+    ],
+    [
+      "notes/design/dots-cycle-616-shared-source-positions.md",
+      "9a3e72f1fbb17852eb7aa68cead5daed4e094845"
+    ],
+    [
+      "notes/handoff/dots-main-heartbeat.md",
+      "17175b462a8d96b2c5f497b770d2c707fcf80be7"
+    ],
+    [
+      "notes/handoff/verification/c616/DualK2Smoke.lean.txt",
+      "c88df3d86893379959d54280f906ee10eb1aef0b"
+    ],
+    [
+      "notes/handoff/verification/c616/README.md",
+      "c7c55137dd5d73e7780f427d1bf96ad8f631a173"
+    ],
+    [
+      "notes/handoff/verification/c616/ReplaySourceRoster616.lean.txt",
+      "58d1c365c7ca7d3fbb21e8595643e2573d4d3eb4"
+    ],
+    [
+      "notes/handoff/verification/c616/baseline-build.txt",
+      "0bb0525a7ac68a6033ea26e203f2ffa2f1923846"
+    ],
+    [
+      "notes/handoff/verification/c616/baseline.json",
+      "ec479eeef3d5938a109ab5a6a62fe7685167af34"
+    ],
+    [
+      "notes/handoff/verification/c616/compile.sh.txt",
+      "69a8af1f3d816d5da3596cf27dea1c5a42600070"
+    ],
+    [
+      "notes/handoff/verification/c616/dual-k2-local.txt",
+      "ceac797f8d78c0f2f0fa4605a01a58e7eda8eba6"
+    ],
+    [
+      "notes/handoff/verification/c616/local-A.txt",
+      "d1646b9ab37330e06f060bff65c9205e98229972"
+    ],
+    [
+      "notes/handoff/verification/c616/local-B.txt",
+      "60784664fb0ff6b4738b2107bfbb88c134e1b429"
+    ],
+    [
+      "notes/handoff/verification/c616/published-A.txt",
+      "d1646b9ab37330e06f060bff65c9205e98229972"
+    ],
+    [
+      "notes/handoff/verification/c616/run-archive.sh.txt",
+      "a05bec9f5900ad5f57936917eb1f7bd72612141b"
+    ],
+    [
+      "notes/handoff/verification/c616/runtime-local.txt",
+      "32dbcf781baf429550a0a3fbc058550af8e3479c"
+    ],
+    [
+      "notes/heartbeat/dots-main.md",
+      "17175b462a8d96b2c5f497b770d2c707fcf80be7"
+    ]
+  ],
+  "audit": 17,
+  "input": 240
+}
