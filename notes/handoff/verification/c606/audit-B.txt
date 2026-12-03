@@ -1,0 +1,19 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS RootGuard606
+PASS RootReceipt606
+PASS verified same-file call isolation, seven altered stop claims, empty-child root precedence and preserved ordinary traces
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.original_file_root_gate_precedes_the_ordinary_first_probe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.check_guarded_claim_recomputes_the_exact_file_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.validated_prehead_stop_retains_its_original_call_and_item_port' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.a_certified_prehead_stop_does_not_replay_at_another_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.GuardExamples.original_probe_guard_applies_to_actual_keep_and_label' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

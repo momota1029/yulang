@@ -1,0 +1,27 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.original_file_root_gate_precedes_the_ordinary_first_probe": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.check_guarded_claim_recomputes_the_exact_file_result": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.validated_prehead_stop_retains_its_original_call_and_item_port": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.a_certified_prehead_stop_does_not_replay_at_another_call": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.GuardExamples.original_probe_guard_applies_to_actual_keep_and_label": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ]
+}
