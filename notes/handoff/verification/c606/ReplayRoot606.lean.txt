@@ -1,0 +1,44 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootComplete606
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.Archive606
+open Inspect Archive604
+open SurfaceA1Goal570 (itemType returned)
+set_option maxRecDepth 22000
+set_option maxHeartbeats 130000000
+
+def oracle606 (original : Trace) : Option Bool :=
+  match original with
+  | .inspected _ (.named _ _ _) _ => some false
+  | .inspected _ (.recordRoot _ _ _ _) _ => some true
+  | _ => none
+
+def test : IO Unit := do
+  let mut yes := 0
+  let mut no := 0
+  let mut unavailable := 0
+  for case' in Archive604.cases do
+    let raw := case'.original.toByteArray
+    let expected := oracle606 case'.expected
+    if checkRoot raw case'.call != some expected then
+      throw (IO.userError s!"original reachable root classification differs at {case'.sourceName}:{case'.call}")
+    match expected with
+    | some true =>
+      let .inspected d (.recordRoot i l e p) _ := case'.expected
+        | throw (IO.userError "positive source did not contain a retained field header")
+      if readField raw case'.call != some (some ⟨i,l,e,p,0,returned i⟩) ||
+        d.itemPort != itemType case'.call then
+        throw (IO.userError s!"finite strict arc lost original field endpoints at {case'.sourceName}:{case'.call}")
+      yes := yes+1
+    | some false => no := no+1
+    | none =>
+      if let .noChildHead _ := case'.expected then
+        throw (IO.userError "this pinned archive does not cover childless reached roots; use the dedicated fixture")
+      unavailable := unavailable+1
+  if (yes,no,unavailable) != (9,24,40) then
+    throw (IO.userError s!"unexpected partition {yes}/{no}/{unavailable}")
+  IO.println s!"PASS 73 archived original calls: {yes} reached cyclic ordinary roots, {no} ground nonreturns, {unavailable} absent child demand"
+
+#eval test
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.Archive606
