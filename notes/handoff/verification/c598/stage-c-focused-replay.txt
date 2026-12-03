@@ -1,0 +1,3 @@
+0 EXACT audit from independently built C
+0 EXACT types from independently built C
+0 EXACT projection from independently built C

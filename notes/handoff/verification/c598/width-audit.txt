@@ -1,0 +1,13 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_width_pair_supplies_every_projection_premise' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.unchanged_logical_prefix_theorem_is_applied_to_actual_width_change' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_original_bytes_lower_to_the_two_parser_observed_physical_prefixes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_width_change_preserves_slot_number_but_moves_the_later_call_span' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_width_change_rejects_the_old_certificate_even_with_equal_logical_rows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

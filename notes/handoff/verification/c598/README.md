@@ -60,3 +60,7 @@ arithmetic. Do not reinterpret absence of a prefix as a K2 diagnosis.
 ## C supplement
 
 Exact full interval order was proved in C, resolving the ordered-alias component noted above. The next step is to assemble the separate verified conditions of the unchanged frozen S2 proposition. The projection control is intentional: an irrelevant same-width body edit can have exactly the same ordinary certificate; this certificate does not attest the full original file on its own.
+
+## D supplement
+
+The two original corpus entries control-rose.yu and control-azure.yu instantiate the generic erasure theorem with all original-file premises. They share logical rows, edges and addresses, but their actual where-RHS and downstream call byte ranges differ. A complete older physical certificate is rejected.

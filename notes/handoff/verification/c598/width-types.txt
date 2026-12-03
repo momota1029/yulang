@@ -1,0 +1,63 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_width_pair_supplies_every_projection_premise :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortText.toByteArray
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.checkRose ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longText.toByteArray
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.wrongAzure ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.checkRose 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.wrongAzure 11
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall ∧
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.checkRose =
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.wrongAzure ∧
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall.operand =
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall.operand
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.unchanged_logical_prefix_theorem_is_applied_to_actual_width_change :
+  ∃ x y,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortText.toByteArray 11 =
+        some x ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longText.toByteArray 11 =
+          some y ∧
+        x.equations = y.equations ∧
+          x.edges = y.edges ∧
+            x.eqAddresses = y.eqAddresses ∧ x.edgeAddresses = y.edgeAddresses ∧ x.preSteps = [] ∧ y.preSteps = []
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_original_bytes_lower_to_the_two_parser_observed_physical_prefixes :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortText.toByteArray 11 =
+      some Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortPrefix ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longText.toByteArray 11 =
+      some Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longPrefix
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_width_change_preserves_slot_number_but_moves_the_later_call_span :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortPrefix.rows[0]? =
+      some
+        (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OrdinaryOrigin.root 11
+          { startByte := 506, endByte := 526 }) ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longPrefix.rows[0]? =
+        some
+          (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OrdinaryOrigin.root 11
+            { startByte := 507, endByte := 527 }) ∧
+      Option.map Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation.raw
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortPrefix.reservations[2]? =
+          some { startByte := 314, endByte := 319 } ∧
+        Option.map Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation.raw
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longPrefix.reservations[2]? =
+            some { startByte := 314, endByte := 320 } ∧
+          Option.map Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation.id
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortPrefix.reservations[2]? =
+              some 63 ∧
+            Option.map Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation.id
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longPrefix.reservations[2]? =
+              some 63
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.actual_width_change_rejects_the_old_certificate_even_with_equal_logical_rows :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longText.toByteArray 11
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.shortPrefix =
+    false
