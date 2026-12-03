@@ -1,0 +1,87 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputClaim607
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.Replay607
+open SurfaceA2Goal594 S1 S1.File596
+open SurfaceA1Goal570 (key Located)
+open Inspect.Archive604 Inspect.Synthetic604
+set_option maxRecDepth 24000
+set_option maxHeartbeats 200000000
+
+def locateOriginalEnum (f : File) (name : String) : Option Nat :=
+  (I116.positions f).find? fun i =>
+    match atStmt f i with
+    | some (.enum found _) => found == name
+    | _ => false
+
+def expectedPost (f : File) (c : Call) :
+    Option (Entry × Output × Nat × OutputReadback) := do
+  let plan ← I116.sourceHeadPick f c
+  let leaf ← plan.child
+  let clause ← plan.root.declaration.whereClause
+  let out ← leaf.declaration.output
+  let .named written := out.rhs | none
+  let i ← locateOriginalEnum f written
+  let result : OutputReadback ← match clause.expected with
+    | .named target => do
+      let j ← locateOriginalEnum f target
+      some (OutputReadback.closed (key i) (key j) (written == target))
+    | .outVar _ => some (.pendingCapture (key plan.root.source+1) (key i))
+  return (leaf,out,key i,result)
+
+def checkOne (b : ByteArray) (q : Nat) : IO (Nat × Nat × Nat × Nat) := do
+  let some f := decodeOriginalAssociatedFile b
+    | throw (IO.userError "pinned authored bytes did not decode")
+  let some (.call c) := atStmt f q
+    | throw (IO.userError "pinned position is not its source call")
+  let got := readAfterWrite b q
+  match expectedPost f c with
+  | none =>
+    if got.isSome then
+      throw (IO.userError s!"no independent authored child got a write at {q}")
+    return (0,0,0,1)
+  | some (leaf,own,k,expected) =>
+    let some pair@(posted,result) := got
+      | throw (IO.userError s!"actual independent authored child had no post-write result at {q}")
+    if result != expected || posted.postCtor != k ||
+       posted.callOwner != q || posted.writerOwner != leaf.source ||
+       posted.writerOrdinal != leaf.ordinal ||
+       posted.tokenStart != (outputRhsSpan leaf.declaration leaf.span own).startByte ||
+       posted.rawAddress != (I116.authoredBaseRows f q c).length ||
+       posted.outputSlot != 4*f.rows.length+2*leaf.source ||
+       !checkOutputClaim b q pair then
+      throw (IO.userError s!"post-write readback diverged from actual independent source at {q}")
+    match expected with
+    | .closed _ _ true => return (1,0,0,0)
+    | .closed _ _ false => return (0,1,0,0)
+    | .pendingCapture _ _ => return (0,0,1,0)
+
+def accum (a b : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
+  (a.1+b.1,a.2.1+b.2.1,a.2.2.1+b.2.2.1,a.2.2.2+b.2.2.2)
+
+def run : IO Unit := do
+  let mut totals := (0,0,0,0)
+  for f in Archive604.cases do
+    totals := accum totals (← checkOne f.original.toByteArray f.call)
+  if totals.1+totals.2.1+totals.2.2.1+totals.2.2.2 != 73 then
+    throw (IO.userError "wrong original archive population")
+  IO.println s!"PASS 73 parser-archived source calls against independent I116 election: (match,mismatch,pending,unread)={repr totals}"
+  let mut repeats := 0
+  let mut testing := (0,0,0,0)
+  for n in [0,1,2,3,4,5,8,13] do
+    let original := (full n).text.toByteArray
+    for delta in [0,1,2,3] do
+      let q := 12+n+delta
+      testing := accum testing (← checkOne original q)
+      if let some claim := readAfterWrite original q then
+        let wrong := if delta = 0 then q+2 else q-2
+        if checkOutputClaim original wrong claim then
+          throw (IO.userError "an identical physical output declaration forged another call result")
+        repeats := repeats+1
+  if testing != (4,0,0,28) || repeats != 4 then
+    throw (IO.userError s!"wrong synthetic partition: {repr testing} / {repeats}")
+  IO.println "PASS 32 original synthetic calls: 4 matching post-write claims, 28 unread, 4 cross-call output replays rejected"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.Replay607
