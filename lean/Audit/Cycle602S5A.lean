@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Actual602
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5
+open Examples
+#check ScopedS5OriginalListRoster602
+#print axioms ScopedS5OriginalListRoster602
+#print axioms same_role_and_no_list_are_authored
+#print axioms typed_roster_controls_keep_every_matching_physical_seat
+#print axioms root_eligibility_precedes_output_and_inspection
+#print axioms genuine_spare_candidate_has_direct_written_origin
+#print axioms genuine_second_role_has_direct_written_origin
+#print axioms fixed_roster_goal_applies_to_authored_spare
+#print axioms fixed_roster_goal_applies_to_actual_competing_methods

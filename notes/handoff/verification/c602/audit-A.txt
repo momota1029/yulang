@@ -1,0 +1,17 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.ScopedS5OriginalListRoster602 : Prop
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.ScopedS5OriginalListRoster602' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.same_role_and_no_list_are_authored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.typed_roster_controls_keep_every_matching_physical_seat' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.root_eligibility_precedes_output_and_inspection' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.genuine_spare_candidate_has_direct_written_origin' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.genuine_second_role_has_direct_written_origin' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.fixed_roster_goal_applies_to_authored_spare' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.fixed_roster_goal_applies_to_actual_competing_methods' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

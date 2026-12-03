@@ -1,0 +1,6 @@
+Fixed starting work tree: 47159adadb799379436dcc71c1ad6fc0740faf1c.
+Integration: c86329001bf87fb3d9283efadb07f925c7b97124.
+Official Lean 4.35.0 binary SHA256 bf8d54e4714cc4b03d3f6bb34c83b7202b87e49c8bfcbff6895c085bb90ceb38.
+Focused detached closure: 4,455 exact predecessor sources; 4,371 covered by
+source/dependency-matched cache, 84 rebuilt. Strict -j 1 --trust=0
+-DwarningAsError=true. No whole Lake, whole Audit or verify-lean asserted.
