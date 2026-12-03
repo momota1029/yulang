@@ -34,3 +34,19 @@ per physical slot. Finite observations zero through three give an executable
 cross-check; they do not replace the theorem at every depth.
 KernelShapeProbe601.lean.txt displays the two solver templates and their
 parameter holes. Neither probe is imported by production Yulang.
+
+## Stage D: exact image and independently authored stress
+
+Cycle601S4D audits five additional declarations (70 total). The executed
+solver has exactly the simultaneous model image up to JointSame, including
+arbitrary invariant observations of the entire assignment. Physical syntax
+inspection is not assumed invariant; this is not a shortcut to S5 or K2.
+A separate exact equality proves every parameter row is copied, not defaulted.
+
+The auxiliary Stress601.lean.txt generates 16 original canonical byte
+sources with 0–21 recursive blocks, both shared and distinct field labels.
+It checks all 122 written calls, including physical source/edge rosters,
+S1–S4 preparation, least item, receiver correlation, and 1,532 return/field
+pair observations for each of two kinds of parameter: a distinct atom and a
+nested nominal+record argument. These are not part of the Rust parser corpus.
+Run replay-published-d.sh.txt after the stage-C published replay.

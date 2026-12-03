@@ -1,0 +1,1 @@
+PASS canonical_synthetic_files=16 calls=122 prepared=122 distinct_return_parameter_field_checks=1532 nested_nominal_parameter_checks=1532 maximum_recursive_blocks=21

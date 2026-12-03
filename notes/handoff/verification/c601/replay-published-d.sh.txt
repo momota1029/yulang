@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+# Run from C601 verification root after replaying published stage C.
+p="$(pwd)"; o="$p/remoteC"; d="$p/remoteD"
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+mkdir -p "$d/oleans/Yulang"
+for f in "$o"/oleans/Yulang/*.olean; do
+  ln -sfn "$f" "$d/oleans/Yulang/${f##*/}"
+done
+ln -sfn "$o/oleans/Main.olean" "$d/oleans/Main.olean"
+export LEAN_PATH="$d/oleans"
+cd "$d/src"
+l=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+m=Yulang/GeneralDeclarativeI65I74SurfaceA2S4ExactExec601
+"${l[@]}" -o "$d/oleans/$m.olean" "$m.lean"
+echo "PASS ExactExec601"
+"${l[@]}" Audit/Cycle601S4D.lean >"$d/audit-D.txt"
+cmp "$d/audit-D.txt" ../verification/audit-D.txt
+echo "PASS Cycle601S4D"
+cp "$o/verification/Replay601.lean.txt" Replay601.lean
+"${l[@]}" -o "$d/oleans/Replay601.olean" Replay601.lean >"$d/Replay601.txt"
+cp ../verification/Stress601.lean.txt Stress601.lean
+"${l[@]}" Stress601.lean >"$d/stress-replay.txt"
+cmp "$d/stress-replay.txt" ../verification/stress-replay.txt
+cat "$d/stress-replay.txt"
+C601_AUDIT_C="$o" C601_AUDIT_D="$d" python3 - <<'PY'
+from pathlib import Path
+import os, re
+c=Path(os.environ["C601_AUDIT_C"])
+d=Path(os.environ["C601_AUDIT_D"])
+v="\n".join((c/f"audit-{q}.txt").read_text() for q in "ABC")+"\n"+(d/"audit-D.txt").read_text()
+names=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",v,re.S))
+assert len(names)==70,len(names)
+assert all(set(a.strip() for a in s.split(",") if a.strip())<={"propext","Classical.choice","Quot.sound"} for s in names.values())
+print("PASS 70 audited declarations; only standard axioms")
+PY

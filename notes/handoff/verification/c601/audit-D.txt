@@ -1,0 +1,13 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.joint_assignment_equivalence_symm' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.joint_assignment_equivalence_trans' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.actual_original_solver_joint_image_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.actual_solver_preserves_every_equivalence_invariant_joint_observation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.actual_original_solver_copies_parameter_rows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

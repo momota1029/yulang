@@ -1,0 +1,84 @@
+import Replay601
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S4Erasure601
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Stress601
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (returned rhsType itemType receiverType labelKey listKey key)
+open CommonNominalFullCarrier (nominal)
+open S4 S4.Corpus601
+
+set_option maxHeartbeats 30000000
+set_option maxRecDepth 20000
+
+def loopName (i : Nat) : String := "loop" ++ toString i
+def fieldName (same : Bool) (i : Nat) : String := if same then "shared" else "field" ++ toString i
+def recAt (same : Bool) (i : Nat) : Stmt :=
+  .recursive ⟨loopName i,"n",fieldName same i,loopName i,"n"⟩
+def useAt (i : Nat) : Stmt :=
+  .call ⟨"use" ++ toString i,.recCall (loopName i) 0,"keep"⟩
+def namedUse : Stmt := .call ⟨"ground",.variant "seed" "one","keep"⟩
+def stressFile (n : Nat) (same : Bool) : File :=
+  fileOf ([.enum "seed" "one",.role keepRole,.impl keepImpl] ++
+    (List.range n).map (recAt same) ++ [namedUse] ++ (List.range n).map useAt)
+
+def edgeRoster (n : Nat) : List (Nat × Nat) :=
+  (List.range n).map fun i => (rhsType (i+3),returned (i+3))
+
+/-- The old structural solver does not interpret this as a structural
+node. A syntactic marker is replaced by the complete nominal parameter. -/
+def richParams : GeneralNominalCommonBridge.Assignment := fun slot =>
+  (nominal (30000+slot) [.inl (CommonNominalFullCarrier.record (50500+slot)
+    (nominal (90000+slot) []) .emptyRecord)],Common.rowEmpty)
+
+def runStress : IO Unit := do
+  let mut calls := 0
+  let mut fieldChecks := 0
+  let mut prepared := 0
+  let mut files := 0
+  let mut nestedParams := 0
+  for n in [0,1,2,3,5,8,13,21] do
+    for same in [true,false] do
+      let f := stressFile n same
+      for j in List.range (n+1) do
+        let q := 3+n+j
+        let bs := f.text.toByteArray
+        let expected := edgeRoster n ++ (if j == 0 then [] else
+          [(returned (j+2),itemType q),(itemType q,returned (j+2))])
+        let some s := lowerOriginal bs q
+          | throw (IO.userError s!"outside stress canonical file n={n} share={same} j={j}")
+        let chosen := if j == 0 then Sum.inl 0 else Sum.inr (j+2,fieldName same (j-1))
+        if s.originalPrefix.edges != expected ||
+            shapeItem s.item != chosen ||
+            s.recs.map shapeRow != (List.range n).map (fun i => (i+3,fieldName same i)) then
+          throw (IO.userError s!"wrong stress physical linkage n={n} share={same} j={j}")
+        let some computed := solveOriginal bs q atomParams
+          | throw (IO.userError s!"no actual stress solve n={n} share={same} j={j}")
+        let some rich := solveOriginal bs q richParams
+          | throw (IO.userError s!"no nested nominal stress solve n={n} share={same} j={j}")
+        let compactRich := instantiate s richParams
+        let some before := prepareOriginal bs q
+          | throw (IO.userError s!"no complete stress preparation n={n} share={same} j={j}")
+        for d in [0,1,2] do
+          if !eqShape d (before.leastModel (itemType q)).1 (leastItem s.item) then
+            throw (IO.userError s!"least stress item moved n={n} share={same} j={j}")
+          if !eqShape d (computed (receiverType q)).1 (nominal listKey [.inl (computed (itemType q)).1]) then
+            throw (IO.userError s!"stress receiver/item decorrelated n={n} share={same} j={j}")
+        for (i,r) in s.recs do
+          if !literalPresent 0 (computed (returned i)).1 (20000+returned i) then
+            throw (IO.userError s!"stress parameter lost n={n} share={same} j={j} i={i}")
+          if !eqShape 1 (computed (rhsType i)).1
+              (CommonNominalFullCarrier.record (labelKey r.field) (computed (returned i)).1 .emptyRecord) then
+            throw (IO.userError s!"stress record label lost n={n} share={same} j={j} i={i}")
+          fieldChecks := fieldChecks+1
+          let slot := returned i
+          let deep := 4
+          if !eqShape deep (rich slot).1 (compactRich slot).1 ||
+              !literalPresent deep (rich slot).1 (90000+slot) then
+            throw (IO.userError s!"nested nominal parameter erased n={n} share={same} j={j} i={i}")
+          nestedParams := nestedParams+1
+        prepared := prepared+1
+        calls := calls+1
+      files := files+1
+  IO.println s!"PASS canonical_synthetic_files={files} calls={calls} prepared={prepared} distinct_return_parameter_field_checks={fieldChecks} nested_nominal_parameter_checks={nestedParams} maximum_recursive_blocks=21"
+#eval runStress
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Stress601

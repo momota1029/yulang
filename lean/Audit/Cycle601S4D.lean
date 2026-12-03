@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S4ExactExec601
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4
+#print axioms joint_assignment_equivalence_symm
+#print axioms joint_assignment_equivalence_trans
+#print axioms actual_original_solver_joint_image_iff
+#print axioms actual_solver_preserves_every_equivalence_invariant_joint_observation
+#print axioms actual_original_solver_copies_parameter_rows
