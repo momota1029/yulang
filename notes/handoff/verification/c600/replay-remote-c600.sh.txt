@@ -1,0 +1,66 @@
+#!/bin/bash
+set -euo pipefail
+# Run from the local C600 verification root; inputs in remoteC are byte-
+# matched to the named published commit before execution.
+p="$(pwd)"
+o="$p/remoteC"
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+prefix="Yulang/GeneralDeclarativeI65I74SurfaceA2S3"
+mkdir -p "$o/src/Yulang" "$o/oleans/Yulang"
+# Lean resolves the Yulang namespace against a single selected directory;
+# mirror the verified detached B outputs rather than assuming module-level
+# fallback across several search roots.
+for f in "$p"/replayB/Yulang/*.olean; do
+  ln -sfn "$f" "$o/oleans/Yulang/${f##*/}"
+done
+ln -sfn "$p/replayB/Main.olean" "$o/oleans/Main.olean"
+ln -sfn "$p/oleans/Yulang/RegularSchemeInference.olean" "$o/oleans/Yulang/RegularSchemeInference.olean"
+export LEAN_PATH="$o/oleans"
+base=( "$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$o/src" )
+cd "$o/src"
+python3 ../verification/generate600.py "$p/c599-corpus/fixtures" "$p/c599-corpus/parser-rows.txt" \
+ "${prefix}Corpus600.lean" ../oracle-recreated.json
+cmp "${prefix}Corpus600.lean" ../verification/Corpus600.lean.txt
+cmp ../oracle-recreated.json ../verification/oracle-summary.json
+python3 ../verification/cross600.py "${prefix}Corpus600.lean" "$p/c599-corpus/negative-fixtures" \
+ "${prefix}CrossData600.lean" ../cross-recreated.json
+cmp "${prefix}CrossData600.lean" ../verification/CrossData600.lean.txt
+cmp ../cross-recreated.json ../verification/cross-oracle.json
+echo "PASS exact independent oracle regeneration"
+for name in CompleteCatalogue Corpus CrossData; do
+ mod="$prefix${name}600"
+ "${base[@]}" -o "$o/oleans/$mod.olean" "$mod.lean"
+ echo "PASS $mod"
+done
+for phase in A B C; do
+ "${base[@]}" "Audit/Cycle600S3$phase.lean" > "$o/audit-$phase.txt"
+ echo "PASS audit $phase"
+done
+for name in Replay600 CrossReplay600; do
+ cp "../verification/$name.lean.txt" "$name.lean"
+ "${base[@]}" "$name.lean" > "$o/$name.txt"
+done
+cmp "$o/Replay600.txt" ../verification/corpus-replay.txt
+cmp "$o/CrossReplay600.txt" ../verification/cross-replay.txt
+grep '^PASS' "$o/Replay600.txt" "$o/CrossReplay600.txt" | sed -E 's#^.*:PASS#PASS#'
+for name in S4Probe600 S4NominalBoundary600 S4Transport600; do
+ cp "../verification/$name.lean.txt" "$name.lean"
+ "${base[@]}" -o "$o/oleans/$name.olean" "$name.lean" > "$o/$name.txt"
+ echo "PASS $name"
+done
+cmp "$o/S4Probe600.txt" ../verification/s4-probe.txt
+cmp "$o/S4NominalBoundary600.txt" ../verification/s4-nominal-boundary.txt
+cmp "$o/S4Transport600.txt" ../verification/s4-transport.txt
+python3 - <<'PY'
+import pathlib,re
+p=pathlib.Path('..')
+read=lambda paths:'\n'.join((p / name).read_text() for name in paths)
+rx=r"'([^']+)' depends on axioms: \[([^\]]*)\]"
+known={'Classical.choice','propext','Quot.sound'}
+for label,k,paths in [
+    ('main',59,['audit-A.txt','audit-B.txt','audit-C.txt']),
+    ('auxiliary S4',16,['S4Probe600.txt','S4NominalBoundary600.txt','S4Transport600.txt'])]:
+    found=dict(re.findall(rx,read(paths),re.S))
+    assert len(found)==k and all(set(a.strip() for a in st.split(','))<=known for st in found.values())
+    print('PASS',len(found),label,'axiom registrations')
+PY

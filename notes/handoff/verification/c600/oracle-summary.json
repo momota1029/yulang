@@ -1,0 +1,12 @@
+{
+  "bytes": 21762,
+  "clauses": 33,
+  "decls": 136,
+  "files": 41,
+  "impl_eqs": 95,
+  "list_heads": 74,
+  "nominal_heads": 62,
+  "output_binders": 28,
+  "where_body_var": 28,
+  "where_eqs": 33
+}

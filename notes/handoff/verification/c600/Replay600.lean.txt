@@ -1,0 +1,89 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S3Corpus600
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Corpus600
+open S3
+open GeneralDeclarationPatterns (Pattern)
+open GeneralDeclarations (Clause Equation OutputBinder)
+set_option maxRecDepth 20000
+set_option maxHeartbeats 20000000
+
+def mutationRows (row : TypedRow) : List (String × TypedRow) :=
+  let d := row.declaration
+  let wrap := fun (name : String) (d' : GeneralDeclarations.Declaration) =>
+    (name,{row with declaration := d'})
+  [("owner",{row with source := row.source+1}),
+   ("ordinal",{row with ordinal := row.ordinal+1}),
+   ("span-left",{row with span := {row.span with startByte := row.span.startByte+1}}),
+   ("span-right",{row with span := {row.span with endByte := row.span.endByte+1}}),
+   wrap "decl-id" {d with id := d.id+1},
+   wrap "decl-role" {d with role := d.role+1},
+   wrap "head" {d with head := []}] ++
+  (match d.requirements with
+  | [] => [wrap "spurious-clause" {d with requirements := [⟨0,0,[],[]⟩]}]
+  | c::cs =>
+    let cc := fun (name : String) (w : Clause) => wrap name {d with requirements := w::cs}
+    [wrap "absent-clause" {d with requirements := cs},
+     cc "clause-id" {c with id := c.id+1},
+     cc "clause-role" {c with role := c.role+1},
+     cc "clause-inputs" {c with arguments := []}] ++
+    (match c.outputs with
+    | [] => []
+    | e::es =>
+      let eq := fun (name : String) (w : Equation) => cc name {c with outputs := w::es}
+      [eq "where-raw-start-not-token" {e with id := e.id-1},
+       eq "where-name" {e with name := e.name+1},
+       eq "where-rhs" {e with rhs := .var 200000}])) ++
+  (match d.associated with
+  | [] => [wrap "spurious-assoc" {d with associated := [⟨0,0,.var 200000⟩]}]
+  | e::es =>
+    let ee := fun (name : String) (w : Equation) => wrap name {d with associated := w::es}
+    [wrap "absent-assoc" {d with associated := es},
+     ee "assoc-id" {e with id := e.id+1},
+     ee "assoc-name" {e with name := e.name+1},
+     ee "assoc-rhs" {e with rhs := .var 200000}]) ++
+  (match d.outputBinders with
+  | [] => [wrap "spurious-binder" {d with outputBinders := [⟨0,0,0⟩]}]
+  | b::bs =>
+    let bb := fun (name : String) (v : OutputBinder) => wrap name {d with outputBinders := v::bs}
+    [wrap "absent-binder" {d with outputBinders := bs},
+     bb "binder-name" {b with name := b.name-1},
+     bb "binder-clause" {b with clause := b.clause+1},
+     bb "binder-equation" {b with equation := b.equation-1}])
+
+def corruptionClaims (xs : List TypedRow) : List (String × List TypedRow) :=
+  (xs.zipIdx.flatMap fun (row,j) =>
+    (mutationRows row).map fun (label,other) => (label,xs.set j other)) ++
+  (xs.zipIdx.flatMap fun (row,j) =>
+    [("delete-row",xs.take j ++ xs.drop (j+1)),
+     ("duplicate-row",xs.take j ++ row :: xs.drop j)]) ++
+  (xs.zipIdx.filterMap fun (row,j) => match xs[j+1]? with
+    | none => none
+    | some next => some ("swap-adjacent-rows",(xs.set j next).set (j+1) row))
+
+def run : IO Unit := do
+  let mut fileCount := 0
+  let mut rowCount := 0
+  let mut mutationCount := 0
+  let mut stats : List (String × Nat) := []
+  for case in cases do
+    let bytes := case.original.toByteArray
+    if lowerOriginal bytes != some case.expected then
+      throw (IO.userError s!"Original table mismatch: {case.name}")
+    if !checkOriginal bytes case.expected then
+      throw (IO.userError s!"Exact table rejected: {case.name}")
+    let claims := corruptionClaims case.expected
+    for (label,stale) in claims do
+      if stale == case.expected then throw (IO.userError s!"Uneffective corruption {case.name}: {label}")
+      if checkOriginal bytes stale then throw (IO.userError s!"Accepted corruption {case.name}: {label}")
+      mutationCount := mutationCount+1
+      match stats.find? (fun x => x.1 == label) with
+      | none => stats := stats ++ [(label,1)]
+      | some x => stats := stats.map (fun y => if y.1 == label then (y.1,x.2+1) else y)
+    fileCount := fileCount+1
+    rowCount := rowCount+case.expected.length
+    IO.println s!"{case.name}\t{case.original.utf8ByteSize}\t{case.expected.length}\t{claims.length}"
+  IO.println s!"PASS files={fileCount} typed_rows={rowCount} rejected_claims={mutationCount}"
+  for (label,n) in stats do IO.println s!"{label}\t{n}"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Corpus600

@@ -1,0 +1,188 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2Compose599
+
+/-! An actual-source obstruction to ordering an entire nominal solver
+model coordinatewise. The least structural item does not imply that a
+single invariant nominal receiver is below all fitting receivers. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (Span Located key listKey labelKey returned receiverType itemType rhsType
+  RootRow RecRhsRow)
+open S1 S1.File596 S1.Frame597
+open CommonNominalFullCarrier (Ty Subtype Equivalent nominal)
+open GeneralNominalCommonBridge (Assignment)
+open CommonNominalFullDemand (Environment ProbeAt ProbeStep MaskedProbeStep producerLe_iff_probe)
+
+set_option maxRecDepth 18000
+set_option maxHeartbeats 5000000
+
+def currentFile := keepsRec
+def currentCall := keepCall
+def actualTransfer : LexicalTransfer :=
+  ⟨currentFile,rowFrames currentFile.rows,expectedRawOrder currentFile⟩
+def callRow : Located Stmt := currentFile.rows[11]
+def recRow : Located Stmt := currentFile.rows[10]
+def actualPrefix := S2.makePrefix actualTransfer 11 callRow currentCall
+def rawState : GeneralDeclarativeHead320.State :=
+  ⟨⟨[],actualPrefix.edges⟩,actualPrefix.equations⟩
+
+theorem actual_raw_state_is_from_the_original_keep_call :
+    S2.lowerOriginal currentFile.text.toByteArray 11 = some actualPrefix ∧
+    S2.ExactPrefix currentFile 11 currentCall actualPrefix := by
+  have original : AuthoredFile currentFile.text.toByteArray currentFile :=
+    authored_scope_has_exact_range recursive_contrasts_stay_in_scope.1
+  have lex : recoverLexicalTransfer currentFile.text.toByteArray = some actualTransfer :=
+    recoverLexicalTransfer_iff_original_reference.mpr ⟨original,rfl,rfl⟩
+  have dec : S2.lowerOriginal currentFile.text.toByteArray 11 = some actualPrefix :=
+    S2.lowerOriginal_iff_exact_original_ingress.mpr ⟨actualTransfer,callRow,currentCall,lex,rfl,rfl,rfl⟩
+  exact ⟨dec,(S2.original_lowering_iff_independent_exact_prefix original (by rfl)).mp dec⟩
+
+theorem raw_keep_edges_and_equations :
+    rawState.normal.intervals = [(41,40),(40,47),(47,40)] ∧
+    rawState.equations = [RootRow 11,RecRhsRow 10 (recOf recRow.span loop)] :=
+  ⟨rfl,rfl⟩
+
+private theorem any_is_upper (t : Ty) : Subtype t .top := by
+  intro depth
+  apply (producerLe_iff_probe _ _).mpr
+  intro rank env obs h
+  change ProbeAt Common.rowLe rank env .top obs at h
+  cases rank <;> cases obs <;> simp only [ProbeAt,ProbeStep,MaskedProbeStep] at h
+  all_goals try contradiction
+  all_goals exact CommonNominalFullDemand.probeStep_trivial _
+
+def tag := labelKey "next"
+def blockRef : CommonNominalSyntax.State Common.Row :=
+  .block [.record tag (.inl 0) .emptyRecord] 0
+def mu : Ty := .record tag blockRef .emptyRecord
+def anyRec : Ty := CommonNominalFullCarrier.record tag .top .emptyRecord
+
+private theorem mu_observe_unfolds (d : Nat) :
+    CommonNominalFullCarrier.observeTy d mu =
+      CommonNominalFullCarrier.observeTy d
+        (CommonNominalFullCarrier.record tag mu .emptyRecord) := by
+  cases d <;> rfl
+
+theorem mu_satisfies_its_unfolding : Equivalent mu (CommonNominalFullCarrier.record tag mu .emptyRecord) := by
+  constructor <;> intro d <;> rw [←mu_observe_unfolds] <;>
+    exact CommonNominalFullDemand.producerLe_refl _
+
+theorem any_and_mu_are_not_equivalent : ¬ Equivalent (.top : Ty) mu := by
+  intro both
+  let env : Environment Common.Row := ⟨fun _ => .bottom, fun _ => []⟩
+  have observe : ProbeAt Common.rowLe 0 env (CommonNominalFullCarrier.observeTy 0 mu) .records := by trivial
+  exact (producerLe_iff_probe _ _).mp (both.1 0) 0 env .records observe
+
+def mAny : Assignment := fun slot =>
+  ⟨if slot = rhsType 10 then anyRec else
+    if slot = receiverType 11 then nominal listKey [.inl .top] else .top,Common.rowEmpty⟩
+def mMu : Assignment := fun slot =>
+  ⟨if slot = receiverType 11 then nominal listKey [.inl mu] else mu,Common.rowEmpty⟩
+
+theorem both_models_fit_the_actual_before_write_constraints :
+    GeneralDeclarativeHead320.Models rawState mAny ∧
+      GeneralDeclarativeHead320.Models rawState mMu := by
+  constructor
+  · refine ⟨⟨?_,?_⟩,?_⟩
+    · intro a bad
+      exact False.elim (List.not_mem_nil bad)
+    · intro pair mem
+      rw [raw_keep_edges_and_equations.1] at mem
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl | rfl
+      · exact any_is_upper anyRec
+      · exact CommonNominalFullCarrier.subtype_refl .top
+      · exact CommonNominalFullCarrier.subtype_refl .top
+    · intro row mem
+      rw [raw_keep_edges_and_equations.2] at mem
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl <;>
+        exact GeneralNominalCenteredHeadMatPatternSemantics.eqv_refl _
+  · refine ⟨⟨?_,?_⟩,?_⟩
+    · intro a bad
+      exact False.elim (List.not_mem_nil bad)
+    · intro pair mem
+      rw [raw_keep_edges_and_equations.1] at mem
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl | rfl <;> exact CommonNominalFullCarrier.subtype_refl mu
+    · intro row mem
+      rw [raw_keep_edges_and_equations.2] at mem
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl
+      · exact GeneralNominalCenteredHeadMatPatternSemantics.eqv_refl _
+      · exact mu_satisfies_its_unfolding
+
+private theorem singleton_nominal_argument_is_invariant {a b : Ty}
+    (h : Subtype (nominal listKey [.inl a]) (nominal listKey [.inl b])) : Equivalent a b :=
+  ((CommonNominalFullCarrier.nominal_regular_invariant_exact _ _ _ _).mp h).2.2
+    0 (.inl a) (.inl b) rfl rfl
+
+theorem no_fitting_receiver_is_below_all_fitting_receivers :
+    ¬ ∃ m, GeneralDeclarativeHead320.Models rawState m ∧
+      ∀ e, GeneralDeclarativeHead320.Models rawState e →
+        Subtype (m (receiverType 11)).1 (e (receiverType 11)).1 := by
+  rintro ⟨m,holds,least⟩
+  have sourceRoot : RootRow 11 ∈ rawState.equations := by rw [raw_keep_edges_and_equations.2]; simp
+  have eq : Equivalent (m (receiverType 11)).1
+      (nominal listKey [.inl (m (itemType 11)).1]) := holds.2 (RootRow 11) sourceRoot
+  have ha := singleton_nominal_argument_is_invariant
+    (CommonNominalFullCarrier.subtype_trans eq.2 (least mAny both_models_fit_the_actual_before_write_constraints.1))
+  have hm := singleton_nominal_argument_is_invariant
+    (CommonNominalFullCarrier.subtype_trans eq.2 (least mMu both_models_fit_the_actual_before_write_constraints.2))
+  apply any_and_mu_are_not_equivalent
+  exact ⟨CommonNominalFullCarrier.subtype_trans ha.2 hm.1,
+    CommonNominalFullCarrier.subtype_trans hm.2 ha.1⟩
+
+theorem canonical_mu_is_least_in_actual_written_return_slot {m : Assignment}
+    (fitting : GeneralDeclarativeHead320.Models rawState m) :
+    Subtype mu (m (returned 10)).1 := by
+  have sourceRhs : RecRhsRow 10 (recOf recRow.span loop) ∈ rawState.equations := by
+    rw [raw_keep_edges_and_equations.2]
+    simp
+  have body : Equivalent (m (rhsType 10)).1
+      (CommonNominalFullCarrier.record tag (m (returned 10)).1 .emptyRecord) :=
+    fitting.2 _ sourceRhs
+  have edge : Subtype (m (rhsType 10)).1 (m (returned 10)).1 :=
+    fitting.1.2 (41,40) (by rw [raw_keep_edges_and_equations.1]; simp)
+  intro d
+  induction d with
+  | zero =>
+    exact CommonNominalFullDemand.producerLe_trans (body.2 0) (edge 0)
+  | succ d ih =>
+    rw [mu_observe_unfolds]
+    have next := CommonNominalFullDemand.producerLe_record_mono tag ih
+      (CommonNominalFullDemand.producerLe_refl (CommonNominalFullCarrier.observeTy (d+1) .emptyRecord))
+    exact CommonNominalFullDemand.producerLe_trans next
+      (CommonNominalFullDemand.producerLe_trans (body.2 (d+1)) (edge (d+1)))
+
+theorem canonical_mu_is_least_in_actual_written_item_slot {m : Assignment}
+    (fitting : GeneralDeclarativeHead320.Models rawState m) :
+    Subtype mu (m (itemType 11)).1 :=
+  CommonNominalFullCarrier.subtype_trans (canonical_mu_is_least_in_actual_written_return_slot fitting)
+    (fitting.1.2 (40,47) (by rw [raw_keep_edges_and_equations.1]; simp))
+
+def inspectFile := inspectsRec
+def inspectTransfer : LexicalTransfer :=
+  ⟨inspectFile,rowFrames inspectFile.rows,expectedRawOrder inspectFile⟩
+def inspectCallRow : Located Stmt := inspectFile.rows[11]
+def inspectPrefix := S2.makePrefix inspectTransfer 11 inspectCallRow recLabelCall
+
+theorem real_inspecting_call_has_the_same_ordinary_solver_problem :
+    S2.lowerOriginal inspectFile.text.toByteArray 11 = some inspectPrefix ∧
+    S2.ExactPrefix inspectFile 11 recLabelCall inspectPrefix ∧
+    (⟨⟨[],inspectPrefix.edges⟩,inspectPrefix.equations⟩ : GeneralDeclarativeHead320.State) = rawState := by
+  have original : AuthoredFile inspectFile.text.toByteArray inspectFile :=
+    authored_scope_has_exact_range recursive_contrasts_stay_in_scope.2
+  have lex : recoverLexicalTransfer inspectFile.text.toByteArray = some inspectTransfer :=
+    recoverLexicalTransfer_iff_original_reference.mpr ⟨original,rfl,rfl⟩
+  have dec : S2.lowerOriginal inspectFile.text.toByteArray 11 = some inspectPrefix :=
+    S2.lowerOriginal_iff_exact_original_ingress.mpr ⟨inspectTransfer,inspectCallRow,recLabelCall,lex,rfl,rfl,rfl⟩
+  exact ⟨dec,(S2.original_lowering_iff_independent_exact_prefix original (by rfl)).mp dec,rfl⟩
+
+#print axioms actual_raw_state_is_from_the_original_keep_call
+#print axioms both_models_fit_the_actual_before_write_constraints
+#print axioms no_fitting_receiver_is_below_all_fitting_receivers
+#print axioms canonical_mu_is_least_in_actual_written_return_slot
+#print axioms canonical_mu_is_least_in_actual_written_item_slot
+#print axioms real_inspecting_call_has_the_same_ordinary_solver_problem
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary

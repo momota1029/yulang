@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S3CompleteCatalogue600
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3
+#print axioms constructor_catalogue_iff_written_enum_or_builtin_list
+#print axioms role_arity_one_iff_named_at_written_source_key
+#print axioms unknown_role_key_has_no_arity_or_output
+#print axioms every_output_signature_is_written_and_has_no_default

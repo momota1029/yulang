@@ -1,0 +1,150 @@
+import S4Probe600
+import S4NominalBoundary600
+
+/-! Join the two fixed one-record probes by packing the actual computed
+bottom instantiation into the CommonNominal regular block. This is not a
+general transport of all nominal models to the structural solver. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Transport
+open S4Probe S4NominalBoundary
+open CommonNominalFullCarrier (Ty Subtype Equivalent observeTy)
+open CommonNominalFullDemand
+abbrev Ref := Nat ⊕ CommonNominalSyntax.State Common.Row
+abbrev NominalLayer := CommonNominalSyntax.Layer Common.Row Ref
+abbrev FiniteTy := CommonNominalFullDemand.Ty Common.Row
+
+def liftRef : Fin 3 ⊕ Unit → Ref
+  | .inl i => .inl i.val
+  | .inr _ => .inr (.node .bottom)
+
+def liftLayer : RegularValueTypes.Layer Unit (Fin 3 ⊕ Unit) → NominalLayer
+  | .base x => .base x
+  | .bottom => .bottom
+  | .top => .top
+  | .union a b => .union (liftLayer a) (liftLayer b)
+  | .inter a b => .inter (liftLayer a) (liftLayer b)
+  | .pair a b => .pair (liftRef a) (liftRef b)
+  | .emptyRecord => .emptyRecord
+  | .record l a b => .record l (liftRef a) (liftLayer b)
+  | .variant l a => .variant l (liftRef a)
+  | .arrow a _ b _ => .arrow (liftRef a) Common.rowEmpty (liftRef b) Common.rowEmpty
+
+def packedBody : List NominalLayer :=
+  (List.ofFn fun i : Fin 3 => liftLayer (bottomGraph (.inl i)))
+
+def packed (root : Fin 3) : Ty :=
+  CommonNominalSyntax.graph Common.Row (.block packedBody root.val)
+
+theorem packed_return_and_item_are_identical_block_exports :
+    packed 0 = packed 2 := rfl
+
+private def finiteStep (x : FiniteTy) : FiniteTy :=
+  let r : FiniteTy := .record S4NominalBoundary.tag x .emptyRecord
+  .union (.union r (.union r .bottom))
+      (.union (.inter .bottom .top) (.union (.inter .bottom .top) .bottom))
+
+theorem packed_return_first_observation : observeTy 0 (packed 0) = finiteStep .bottom := rfl
+
+theorem packed_return_uses_exact_computed_back_edge (n : Nat) :
+    observeTy (n+1) (packed 0) = finiteStep (observeTy n (packed 0)) := rfl
+
+private theorem bottom_le (a : FiniteTy) : ProducerLe Common.rowLe .bottom a := by
+  apply (producerLe_iff_probe _ _).mpr
+  intro rank env o _
+  simp
+
+private theorem finiteStep_shrinks (x : FiniteTy) :
+    ProducerLe Common.rowLe (finiteStep x) (.record S4NominalBoundary.tag x .emptyRecord) := by
+  refine (producerLe_union_iff _ _ _).mpr ⟨?_,?_⟩
+  · exact (producerLe_union_iff _ _ _).mpr
+      ⟨producerLe_refl _, (producerLe_union_iff _ _ _).mpr ⟨producerLe_refl _, bottom_le _⟩⟩
+  · let dead : FiniteTy := .inter .bottom .top
+    have h : ProducerLe Common.rowLe dead .bottom :=
+      ((producerLe_inter_iff _ _ _).mp (producerLe_refl dead)).1
+    have g := producerLe_trans h (bottom_le (.record S4NominalBoundary.tag x .emptyRecord))
+    exact (producerLe_union_iff _ _ _).mpr ⟨g, (producerLe_union_iff _ _ _).mpr ⟨g,bottom_le _⟩⟩
+
+private theorem finiteStep_contains (x : FiniteTy) :
+    ProducerLe Common.rowLe (.record S4NominalBoundary.tag x .emptyRecord) (finiteStep x) :=
+  producerLe_trans (producerLe_union_left _ _) (producerLe_union_left _ _)
+
+private theorem mu_first_observation :
+    observeTy 0 mu = .record S4NominalBoundary.tag .bottom .emptyRecord := rfl
+
+private theorem mu_later_observation (n : Nat) :
+    observeTy (n+1) mu = .record S4NominalBoundary.tag (observeTy n mu) .emptyRecord := rfl
+
+theorem packed_solver_item_equivalent_to_written_mu : Equivalent (packed 2) mu := by
+  rw [←packed_return_and_item_are_identical_block_exports]
+  have both (n : Nat) :
+      ProducerLe Common.rowLe (observeTy n (packed 0)) (observeTy n mu) ∧
+      ProducerLe Common.rowLe (observeTy n mu) (observeTy n (packed 0)) := by
+    induction n with
+    | zero =>
+      rw [packed_return_first_observation,mu_first_observation]
+      exact ⟨finiteStep_shrinks _,finiteStep_contains _⟩
+    | succ n ih =>
+      rw [packed_return_uses_exact_computed_back_edge,mu_later_observation]
+      exact ⟨producerLe_trans (finiteStep_shrinks _)
+        (producerLe_record_mono S4NominalBoundary.tag ih.1 (producerLe_refl _)),
+        producerLe_trans
+          (producerLe_record_mono S4NominalBoundary.tag ih.2 (producerLe_refl _))
+          (finiteStep_contains _)⟩
+  exact ⟨fun n => (both n).1,fun n => (both n).2⟩
+
+theorem actual_solver_yields_a_least_item_in_the_nominal_carrier :
+    S4Probe.result = some S4Probe.exactScheme ∧
+      (∀ m, GeneralDeclarativeHead320.Models rawState m →
+        Subtype (packed 2) (m (SurfaceA1Goal570.itemType 11)).1) :=
+  ⟨S4Probe.exact_solver_has_this_cache,fun _ m =>
+    CommonNominalFullCarrier.subtype_trans packed_solver_item_equivalent_to_written_mu.1
+      (canonical_mu_is_least_in_actual_written_item_slot m)⟩
+
+open SurfaceA1Goal570 (listKey receiverType itemType rhsType returned RootRow RecRhsRow)
+open CommonNominalFullCarrier (nominal)
+open GeneralNominalCommonBridge (Assignment)
+
+theorem both_actual_original_calls_run_the_same_literal_solver :
+    runSingleRec currentFile 11 = some ((40,41,47),S4NominalBoundary.tag,exactScheme.cache) ∧
+    runSingleRec inspectFile 11 = some ((40,41,47),S4NominalBoundary.tag,exactScheme.cache) := by
+  constructor
+  · unfold runSingleRec
+    rw [actual_raw_state_is_from_the_original_keep_call.1]
+    rfl
+  · unfold runSingleRec
+    rw [real_inspecting_call_has_the_same_ordinary_solver_problem.1]
+    rfl
+
+def packedModel : Assignment := fun slot =>
+  ⟨if slot = receiverType 11 then nominal listKey [.inl (packed 2)] else packed 2,Common.rowEmpty⟩
+
+private theorem packed_item_is_its_record :
+    Equivalent (packed 2) (CommonNominalFullCarrier.record S4NominalBoundary.tag (packed 2) .emptyRecord) := by
+  have matched := packed_solver_item_equivalent_to_written_mu
+  have congruence := GeneralNominalCenteredHeadMatPatternSemantics.record_congr
+    S4NominalBoundary.tag matched (GeneralNominalCenteredHeadMatPatternSemantics.eqv_refl .emptyRecord)
+  exact ⟨CommonNominalFullCarrier.subtype_trans matched.1
+      (CommonNominalFullCarrier.subtype_trans mu_satisfies_its_unfolding.1 congruence.2),
+    CommonNominalFullCarrier.subtype_trans congruence.1
+      (CommonNominalFullCarrier.subtype_trans mu_satisfies_its_unfolding.2 matched.2)⟩
+
+theorem computed_graph_fits_actual_nominal_before_write_constraints :
+    GeneralDeclarativeHead320.Models rawState packedModel := by
+  refine ⟨⟨?_,?_⟩,?_⟩
+  · intro a bad
+    exact False.elim (List.not_mem_nil bad)
+  · intro pair mem
+    rw [raw_keep_edges_and_equations.1] at mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> exact CommonNominalFullCarrier.subtype_refl (packed 2)
+  · intro row mem
+    rw [raw_keep_edges_and_equations.2] at mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl
+    · exact GeneralNominalCenteredHeadMatPatternSemantics.eqv_refl _
+    · exact packed_item_is_its_record
+
+#print axioms both_actual_original_calls_run_the_same_literal_solver
+#print axioms computed_graph_fits_actual_nominal_before_write_constraints
+#print axioms packed_solver_item_equivalent_to_written_mu
+#print axioms actual_solver_yields_a_least_item_in_the_nominal_carrier
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Transport

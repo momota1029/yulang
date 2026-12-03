@@ -1,0 +1,12 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Transport.both_actual_original_calls_run_the_same_literal_solver' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Transport.computed_graph_fits_actual_nominal_before_write_constraints' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Transport.packed_solver_item_equivalent_to_written_mu' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Transport.actual_solver_yields_a_least_item_in_the_nominal_carrier' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

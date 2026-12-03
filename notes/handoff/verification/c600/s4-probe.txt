@@ -1,0 +1,39 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.exact_solver_has_this_cache : result = some exactScheme
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.bottom_item_matches_mu_to_every_depth (depth : Nat) :
+  have a := observe bottomGraph depth (Sum.inl 2);
+  have b := observe explicitMu depth ();
+  StructuralBase.Subtype rowLe a b ∧ StructuralBase.Subtype rowLe b a
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.bottom_instantiated_item_is_least_in_this_graph
+  {State : Type} {g : Graph Unit State} {values : Fin 3 → State}
+  (model : RegularNestedModels.Models rowLe graph bounds g values) (depth : Nat) :
+  StructuralBase.Subtype rowLe (observe bottomGraph depth (Sum.inl 2)) (observe g depth (values 2))
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.output_instances_are_exact_for_this_literal_graph' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.bottom_instance_models_actual_graph' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.bottom_item_matches_mu_to_every_depth' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.bottom_instantiated_item_is_least_in_this_graph' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.recursive_payload_is_least_at_return_in_this_graph' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe.top_parameter_also_fits_but_fails_the_least_item_comparison' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some [(2, 2), (0, 0), (2, 0), (1, 2), (1, 0), (0, 2)]
+some ((40, 41, 47), 1890948035, [(2, 2), (0, 0), (2, 0), (1, 2), (1, 0), (0, 2)])
+some ((40, 41, 47), 1890948035, [(2, 2), (0, 0), (2, 0), (1, 2), (1, 0), (0, 2)])
+none
+some (2, [(41, 40), (40, 47), (47, 40)], 0)
+some (2, [(41, 40), (40, 47), (47, 40)], 0)
+[some "Never", some "(({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never)))",
+  some
+    "(({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|Never))|((Never&Any)|((Never&Any)|Never)))",
+  some
+    "(({1890948035: (({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|({1890948035: (({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|Never))|((Never&Any)|((Never&Any)|Never))); {}}|Never))|((Never&Any)|((Never&Any)|Never)))"]
+[some "Never", some "(({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Any&Any)|((Any&Any)|Never)))",
+  some
+    "(({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Any&Any)|((Any&Any)|Never))); {}}|({1890948035: (({1890948035: Never; {}}|({1890948035: Never; {}}|Never))|((Any&Any)|((Any&Any)|Never))); {}}|Never))|((Any&Any)|((Any&Any)|Never)))"]

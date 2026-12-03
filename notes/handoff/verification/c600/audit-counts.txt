@@ -1,0 +1,2 @@
+PASS 59 main theorem registrations; all standard axioms only or their subsets.
+PASS 16 auxiliary S4 probe registrations; all standard axioms only or their subsets.

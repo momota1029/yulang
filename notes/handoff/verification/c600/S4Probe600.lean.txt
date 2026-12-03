@@ -1,0 +1,211 @@
+import Yulang.RegularSchemeInference
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S3Goal600
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2Compose599
+
+/-! A §10.21 executable handoff experiment. This is not the next fixed
+statement or a proof of transport to the nominal carrier. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe
+open SurfaceA1Goal570 (labelKey returned rhsType itemType)
+open SurfaceA2Goal594
+open RegularSchemeInference RegularValueTypes
+
+def graph : NestedValueSolver.Graph 3 Unit := fun i =>
+  if i = 1 then .record [(labelKey "next",0)] else .var
+
+def bounds : List (NestedValueSolver.Edge 3) := [(1,0),(0,2),(2,0)]
+def rowTest : Unit → Unit → Bool := fun _ _ => true
+def rowLe : Unit → Unit → Prop := fun _ _ => True
+def result := infer rowTest graph bounds 2
+
+theorem output_instances_are_exact_for_this_literal_graph {State : Type}
+    (targetGraph : Graph Unit State) (target : Layer Unit State) :
+    (∃ scheme, result = some scheme ∧ scheme.Instance rowLe targetGraph target) ↔
+      RegularValueCoalescing.ConstrainedInstance graph bounds 2 rowLe targetGraph target :=
+  infer_principal_exact rowTest rowLe (fun _ => trivial) (fun _ _ => trivial)
+    (fun _ _ => by simp [rowTest,rowLe]) graph bounds 2 targetGraph target
+
+theorem every_returned_instantiation_fits_these_graph_bounds {State : Type}
+    {s : Scheme 3 Unit} (got : result = some s) (g : Graph Unit State)
+    (a : Fin 3 → Layer Unit State) :
+    RegularNestedModels.Models rowLe graph bounds (s.instantiate g a) Sum.inl :=
+  infer_sound rowTest rowLe (fun _ _ _ => trivial) graph bounds 2 got g a
+
+def nkey := labelKey "next"
+def exactScheme : Scheme 3 Unit :=
+  ⟨graph,[(2,2),(0,0),(2,0),(1,2),(1,0),(0,2)],2⟩
+
+theorem exact_solver_has_this_cache : result = some exactScheme := rfl
+
+def bottomGraph : Graph Unit (Fin 3 ⊕ Unit) :=
+  exactScheme.instantiate (fun _ => .bottom) (fun _ => .bottom)
+
+theorem bottom_instance_models_actual_graph :
+    RegularNestedModels.Models rowLe graph bounds bottomGraph Sum.inl :=
+  every_returned_instantiation_fits_these_graph_bounds exact_solver_has_this_cache _ _
+
+def stepLayer : Layer Unit (Fin 3 ⊕ Unit) :=
+  let r := Layer.record nkey (.inl 0) .emptyRecord
+  .union (.union r (.union r .bottom))
+    (.union (.inter .bottom .top) (.union (.inter .bottom .top) .bottom))
+
+theorem return_item_instantiation_reads_same_child :
+    bottomGraph (.inl 0) = stepLayer ∧ bottomGraph (.inl 2) = stepLayer := ⟨rfl,rfl⟩
+
+def explicitMu : Graph Unit Unit := fun _ => .record nkey () .emptyRecord
+
+private theorem record_le_record {a b : StructuralBase.Ty Unit}
+    (h : StructuralBase.Subtype rowLe a b) :
+    StructuralBase.Subtype rowLe (.record nkey a .emptyRecord) (.record nkey b .emptyRecord) := by
+  refine .record (.field .empty) (.field .empty) ?_ ?_
+  · intro k v eq
+    by_cases hit : k = nkey
+    · exact ⟨a,by simp [StructuralBase.Ty.lookup,hit]⟩
+    · simp [StructuralBase.Ty.lookup,hit] at eq
+  · intro k v w vEq wEq
+    by_cases hit : k = nkey
+    · simp [StructuralBase.Ty.lookup,hit] at vEq wEq
+      cases vEq
+      cases wEq
+      exact h
+    · simp [StructuralBase.Ty.lookup,hit] at vEq
+
+private def expansion (x : StructuralBase.Ty Unit) : StructuralBase.Ty Unit :=
+  let r := StructuralBase.Ty.record nkey x .emptyRecord
+  .union (.union r (.union r .bottom))
+    (.union (.inter .bottom .top) (.union (.inter .bottom .top) .bottom))
+
+private theorem fold_expansion_to_record (x : StructuralBase.Ty Unit) :
+    StructuralBase.Subtype rowLe (expansion x) (.record nkey x .emptyRecord) := by
+  refine .unionElim (.unionElim (.refl _) (.unionElim (.refl _) (.bottom _))) ?_
+  exact .unionElim (.trans (.interLeft _ _) (.bottom _))
+    (.unionElim (.trans (.interLeft _ _) (.bottom _)) (.bottom _))
+
+private theorem unfold_record_to_expansion (x : StructuralBase.Ty Unit) :
+    StructuralBase.Subtype rowLe (.record nkey x .emptyRecord) (expansion x) :=
+  .trans (.unionLeft _ _) (.unionLeft _ _)
+
+private theorem bottom_return_matches_mu_to_every_depth (depth : Nat) :
+    let a := observe bottomGraph depth (.inl 0)
+    let b := observe explicitMu depth ()
+    StructuralBase.Subtype rowLe a b ∧ StructuralBase.Subtype rowLe b a := by
+  induction depth with
+  | zero => exact ⟨.refl _,.refl _⟩
+  | succ depth ih =>
+    change StructuralBase.Subtype rowLe (expansion (observe bottomGraph depth (.inl 0)))
+          (.record nkey (observe explicitMu depth ()) .emptyRecord) ∧
+      StructuralBase.Subtype rowLe (.record nkey (observe explicitMu depth ()) .emptyRecord)
+          (expansion (observe bottomGraph depth (.inl 0)))
+    exact ⟨.trans (fold_expansion_to_record _) (record_le_record ih.1),
+      .trans (record_le_record ih.2) (unfold_record_to_expansion _)⟩
+
+theorem bottom_item_matches_mu_to_every_depth (depth : Nat) :
+    let a := observe bottomGraph depth (.inl 2)
+    let b := observe explicitMu depth ()
+    StructuralBase.Subtype rowLe a b ∧ StructuralBase.Subtype rowLe b a := by
+  cases depth with
+  | zero => exact ⟨.refl _,.refl _⟩
+  | succ d => exact bottom_return_matches_mu_to_every_depth (d+1)
+
+theorem recursive_payload_is_least_at_return_in_this_graph
+    {State : Type} {g : Graph Unit State} {values : Fin 3 → State}
+    (model : RegularNestedModels.Models rowLe graph bounds g values) (depth : Nat) :
+    StructuralBase.Subtype rowLe (observe explicitMu depth ()) (observe g depth (values 0)) := by
+  induction depth with
+  | zero => exact .refl _
+  | succ d ih =>
+    have nonvar : graph 1 ≠ .var := by simp [graph]
+    have rhsExact := (model.1 1 nonvar).2 d
+    have origEdge := model.2 (1,0) (by simp [bounds])
+    have rhsReturn := origEdge d
+    change StructuralBase.Subtype rowLe
+      (.record nkey (observe explicitMu d ()) .emptyRecord) (observe g (d+1) (values 0))
+    have left := record_le_record ih
+    exact .trans left (.trans rhsExact rhsReturn)
+
+theorem bottom_instantiated_item_is_least_in_this_graph
+    {State : Type} {g : Graph Unit State} {values : Fin 3 → State}
+    (model : RegularNestedModels.Models rowLe graph bounds g values) (depth : Nat) :
+    StructuralBase.Subtype rowLe (observe bottomGraph depth (.inl 2)) (observe g depth (values 2)) := by
+  have edge := model.2 (0,2) (by simp [bounds])
+  exact .trans (bottom_item_matches_mu_to_every_depth depth).1
+    (.trans (recursive_payload_is_least_at_return_in_this_graph model depth)
+      (RegularNestedModels.observe_subtype g rowLe edge depth))
+
+def topGraph : Graph Unit (Fin 3 ⊕ Unit) :=
+  exactScheme.instantiate (fun _ => .bottom) (fun _ => .top)
+
+theorem top_parameter_also_fits_but_fails_the_least_item_comparison :
+    RegularNestedModels.Models rowLe graph bounds topGraph Sum.inl ∧
+      ¬ StructuralBase.Subtype rowLe (observe topGraph 1 (.inl 2))
+        (observe bottomGraph 1 (.inl 2)) := by
+  refine ⟨every_returned_instantiation_fits_these_graph_bounds exact_solver_has_this_cache _ _,?_⟩
+  intro comparison
+  have yes : StructuralBase.Scalar .int (observe topGraph 1 (.inl 2)) := by
+    change (False ∨ (False ∨ False)) ∨ ((True ∧ True) ∨ ((True ∧ True) ∨ False))
+    simp
+  have no : ¬ StructuralBase.Scalar .int (observe bottomGraph 1 (.inl 2)) := by
+    change ¬ ((False ∨ (False ∨ False)) ∨ ((False ∧ True) ∨ ((False ∧ True) ∨ False)))
+    simp
+  exact no (StructuralBase.scalar_preserved comparison .int yes)
+
+#check exact_solver_has_this_cache
+#check bottom_item_matches_mu_to_every_depth
+#check bottom_instantiated_item_is_least_in_this_graph
+#print axioms output_instances_are_exact_for_this_literal_graph
+#print axioms bottom_instance_models_actual_graph
+#print axioms bottom_item_matches_mu_to_every_depth
+#print axioms bottom_instantiated_item_is_least_in_this_graph
+#print axioms recursive_payload_is_least_at_return_in_this_graph
+#print axioms top_parameter_also_fits_but_fails_the_least_item_comparison
+
+#eval result.map (·.cache)
+
+def showType : StructuralBase.Ty Unit → String
+  | .bottom => "Never"
+  | .top => "Any"
+  | .union a b => "(" ++ showType a ++ "|" ++ showType b ++ ")"
+  | .inter a b => "(" ++ showType a ++ "&" ++ showType b ++ ")"
+  | .emptyRecord => "{}"
+  | .record l v r => "{" ++ toString l ++ ": " ++ showType v ++ "; " ++ showType r ++ "}"
+  | .base _ => "Base"
+  | .pair a b => "(" ++ showType a ++ "," ++ showType b ++ ")"
+  | .variant l v => toString l ++ "(" ++ showType v ++ ")"
+  | .arrow a _ b _ => "(" ++ showType a ++ " -> " ++ showType b ++ ")"
+
+def render (param : Layer Unit Unit) (depth : Nat) : Option String :=
+  result.map fun s => showType (observe (s.instantiate (fun _ : Unit => .bottom) (fun _ => param))
+    depth (.inl 2))
+
+def compareActualEdges (f : File) := (S2.lowerOriginal f.text.toByteArray 11).map
+  (fun p => (p.equations.length,p.edges,p.preSteps.length))
+
+/-- Read the field atom and the three physical addresses from the real S2
+prefix. This empirical projection intentionally accepts just one written
+recursive RHS; it is not offered as the source-domain S4 implementation. -/
+def projectSingleRec (p : S2.Prefix) : Option (Nat × (Nat × Nat × Nat) ×
+    List (NestedValueSolver.Edge 3)) := do
+  let [.root q _,.recursiveRhs i r] := p.rows | none
+  let ret := returned i
+  let rhs := rhsType i
+  let item := itemType q
+  if p.callOwner != q || p.edges != [(rhs,ret),(ret,item),(item,ret)] ||
+      p.eqAddresses != [0,1] || p.edgeAddresses != [0,1,2] || !p.preSteps.isEmpty then none
+  else some (labelKey r.field,(ret,rhs,item),[(1,0),(0,2),(2,0)])
+
+def runSingleRec (f : File) (q : Nat) : Option ((Nat × Nat × Nat) × Nat ×
+    List (NestedValueSolver.Edge 3)) := do
+  let p ← S2.lowerOriginal f.text.toByteArray q
+  let (label,slots,edges) ← projectSingleRec p
+  let picked ← infer rowTest (fun i => if i = 1 then .record [(label,0)] else .var) edges 2
+  return (slots,label,picked.cache)
+
+#eval runSingleRec SurfaceA2Goal594.Actual.keepsRec 11
+#eval runSingleRec SurfaceA2Goal594.Actual.inspectsRec 11
+#eval runSingleRec SurfaceA2Goal594.Actual.positive 11
+
+#eval compareActualEdges SurfaceA2Goal594.Actual.keepsRec
+#eval compareActualEdges SurfaceA2Goal594.Actual.inspectsRec
+
+#eval (List.range 4).map (render .bottom)
+#eval (List.range 3).map (render .top)
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Probe

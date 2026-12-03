@@ -1,0 +1,14 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary.actual_raw_state_is_from_the_original_keep_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary.both_models_fit_the_actual_before_write_constraints' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary.no_fitting_receiver_is_below_all_fitting_receivers' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary.canonical_mu_is_least_in_actual_written_return_slot' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary.canonical_mu_is_least_in_actual_written_item_slot' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4NominalBoundary.real_inspecting_call_has_the_same_ordinary_solver_problem' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

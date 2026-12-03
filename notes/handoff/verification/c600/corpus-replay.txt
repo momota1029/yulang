@@ -1,0 +1,70 @@
+closed-match.yu	527	4	66
+duplicate-parent.yu	622	5	94
+groups-00.yu	559	4	69
+groups-01.yu	602	4	69
+groups-02.yu	680	4	69
+groups-03.yu	719	4	69
+groups-04.yu	792	4	69
+groups-05.yu	581	4	69
+groups-06.yu	615	4	69
+groups-07.yu	669	4	69
+groups-08.yu	714	4	69
+groups-09.yu	788	4	69
+groups-10.yu	572	4	69
+groups-11.yu	616	4	69
+groups-12.yu	689	4	69
+groups-13.yu	726	4	69
+groups-14.yu	783	4	69
+groups-15.yu	565	4	69
+groups-16.yu	605	4	69
+groups-17.yu	685	4	69
+inspect-rec.yu	520	4	69
+keep-rec.yu	519	4	69
+new-whole-file.yu	555	4	69
+physical-shift-azure.yu	528	4	66
+physical-shift-rose.yu	527	4	66
+plain-0-enum.yu	161	1	12
+plain-1-earliest.yu	196	1	12
+plain-1-enum.yu	198	1	12
+plain-1-latest.yu	198	1	12
+plain-3-earliest.yu	270	1	12
+plain-3-enum.yu	272	1	12
+plain-3-latest.yu	272	1	12
+plain-5-earliest.yu	344	1	12
+plain-5-enum.yu	346	1	12
+plain-5-latest.yu	346	1	12
+same-head-mismatch.yu	528	4	66
+seed-capture.yu	523	4	69
+spare-no-impl.yu	579	4	69
+spare-right-head.yu	682	5	91
+stone-release.yu	527	4	69
+two-genuine-calls.yu	562	4	69
+PASS files=41 typed_rows=136 rejected_claims=2294
+owner	136
+ordinal	136
+span-left	136
+span-right	136
+decl-id	136
+decl-role	136
+head	136
+spurious-clause	103
+absent-assoc	95
+assoc-id	95
+assoc-name	95
+assoc-rhs	95
+spurious-binder	108
+absent-clause	33
+clause-id	33
+clause-role	33
+clause-inputs	33
+where-raw-start-not-token	33
+where-name	33
+where-rhs	33
+spurious-assoc	41
+delete-row	136
+duplicate-row	136
+swap-adjacent-rows	95
+absent-binder	28
+binder-name	28
+binder-clause	28
+binder-equation	28

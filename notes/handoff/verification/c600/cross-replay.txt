@@ -1,0 +1,2 @@
+PASS cross_pairs=1681 accepted=173 rejected=1508 distinct_source_accepted=128
+PASS Rust-readable out-of-scope=3 malformed_utf8=1

@@ -1,0 +1,205 @@
+{
+  "c599_commit": "7b6e584e5c4c1d58ee7aee349864313864912543",
+  "inputs": [
+    {
+      "path": "fixtures/closed-match.yu",
+      "blob": "ed27e006a1da45357b3485468c497b2c8e79ae97"
+    },
+    {
+      "path": "fixtures/duplicate-parent.yu",
+      "blob": "a40a012957c30ca9f996edbe1bc93ef21be6a733"
+    },
+    {
+      "path": "fixtures/groups-00.yu",
+      "blob": "0be9505a7de56225ea5448656ec59f328fc7cebe"
+    },
+    {
+      "path": "fixtures/groups-01.yu",
+      "blob": "a13e44a134b9ce58319442a91e04167a9958667d"
+    },
+    {
+      "path": "fixtures/groups-02.yu",
+      "blob": "6dd44b0d0e1ca15e39978d4943d55c7a1e7a16de"
+    },
+    {
+      "path": "fixtures/groups-03.yu",
+      "blob": "e1dc96048b8e7fa7157c2d06cc194c4391e12273"
+    },
+    {
+      "path": "fixtures/groups-04.yu",
+      "blob": "40446220a0d1db5febae46a029e5c4a7b4f29234"
+    },
+    {
+      "path": "fixtures/groups-05.yu",
+      "blob": "e7c0ff1fc70978b3855d32eadd8c711bd9b02f05"
+    },
+    {
+      "path": "fixtures/groups-06.yu",
+      "blob": "d0ac7448c5456ab2b6839405f49e3a4754e4d4dd"
+    },
+    {
+      "path": "fixtures/groups-07.yu",
+      "blob": "695087ecaadc07316cdf86c717a2819db765b5cf"
+    },
+    {
+      "path": "fixtures/groups-08.yu",
+      "blob": "6e578d02e3f8cdff5058d71e2fb44a3d42b4306d"
+    },
+    {
+      "path": "fixtures/groups-09.yu",
+      "blob": "52a545ae666e7fe52c13fce10b92279304803361"
+    },
+    {
+      "path": "fixtures/groups-10.yu",
+      "blob": "3f9849dd65bf4a240775968f05b1665def757a4a"
+    },
+    {
+      "path": "fixtures/groups-11.yu",
+      "blob": "ab17535e55516bd0e80bdd55754a0ea1972a626d"
+    },
+    {
+      "path": "fixtures/groups-12.yu",
+      "blob": "5e6dc2c7da819009bcc52c248dc8947ac2266c57"
+    },
+    {
+      "path": "fixtures/groups-13.yu",
+      "blob": "0ef04ca18c42e9a7ceb9108eff184de831833962"
+    },
+    {
+      "path": "fixtures/groups-14.yu",
+      "blob": "66245b58544a92fd4e75a68dda57a25b19136703"
+    },
+    {
+      "path": "fixtures/groups-15.yu",
+      "blob": "f6920a5f2ef2500f44c8ac1a86e525a6c7357726"
+    },
+    {
+      "path": "fixtures/groups-16.yu",
+      "blob": "c35c8700d5e2397aaf1c9fa25ae82c550e573317"
+    },
+    {
+      "path": "fixtures/groups-17.yu",
+      "blob": "c49370b3152dffab32400c379a92a431cdba92cc"
+    },
+    {
+      "path": "fixtures/inspect-rec.yu",
+      "blob": "50df2609820c5a9a0c2a06b5ffd66bbfc87959fc"
+    },
+    {
+      "path": "fixtures/keep-rec.yu",
+      "blob": "d1e45c87d61ad592c9852c1fdc23500d109c7055"
+    },
+    {
+      "path": "fixtures/new-whole-file.yu",
+      "blob": "f2e4e1f015064e1fb4c264790269d84c1ac772c8"
+    },
+    {
+      "path": "fixtures/physical-shift-azure.yu",
+      "blob": "21daf1fa0fc85f4e048f0d2b53cf4637c4e429c4"
+    },
+    {
+      "path": "fixtures/physical-shift-rose.yu",
+      "blob": "ed27e006a1da45357b3485468c497b2c8e79ae97"
+    },
+    {
+      "path": "fixtures/plain-0-enum.yu",
+      "blob": "2f1df3e3ea524ecc83656ab1168f3a7106c2894d"
+    },
+    {
+      "path": "fixtures/plain-1-earliest.yu",
+      "blob": "009e50baf68c596255eb0214f0fc5867ef2c47ee"
+    },
+    {
+      "path": "fixtures/plain-1-enum.yu",
+      "blob": "1c11cbfb7c29cde891b39daab75569cb71142345"
+    },
+    {
+      "path": "fixtures/plain-1-latest.yu",
+      "blob": "3ce4f86865268466d50a373880339edfcb5a39e6"
+    },
+    {
+      "path": "fixtures/plain-3-earliest.yu",
+      "blob": "279048ae048642074fdf4169ae212364824386fb"
+    },
+    {
+      "path": "fixtures/plain-3-enum.yu",
+      "blob": "a705e975488698d247a10f02da073e7385ac13bd"
+    },
+    {
+      "path": "fixtures/plain-3-latest.yu",
+      "blob": "924af1e22d481363864038151583701be37d95d1"
+    },
+    {
+      "path": "fixtures/plain-5-earliest.yu",
+      "blob": "427782f423d2adeaae28d538b6b4d5934e836793"
+    },
+    {
+      "path": "fixtures/plain-5-enum.yu",
+      "blob": "ed706a651576f1051a1e06a2e12482f9f6941090"
+    },
+    {
+      "path": "fixtures/plain-5-latest.yu",
+      "blob": "8d07bbee1618b3adff015bc685c3ebfe127bd124"
+    },
+    {
+      "path": "fixtures/same-head-mismatch.yu",
+      "blob": "21daf1fa0fc85f4e048f0d2b53cf4637c4e429c4"
+    },
+    {
+      "path": "fixtures/seed-capture.yu",
+      "blob": "e3324fdc1519b645d26ed1ef7d4d27f08fcb3b75"
+    },
+    {
+      "path": "fixtures/spare-no-impl.yu",
+      "blob": "5ca8cc9c90cba058e33c1389a3d4f659594fff46"
+    },
+    {
+      "path": "fixtures/spare-right-head.yu",
+      "blob": "59edb963c23a4eead7d2f215934e2ba6e7eb801f"
+    },
+    {
+      "path": "fixtures/stone-release.yu",
+      "blob": "326a559a2be76ee527111c3890c2883ce503126c"
+    },
+    {
+      "path": "fixtures/two-genuine-calls.yu",
+      "blob": "588f6e850af611c6e881237784c158a916b591bc"
+    },
+    {
+      "path": "generate599.py",
+      "blob": "a3ec84e744e153f81a4bd2b1c88f95d33bea02f2"
+    },
+    {
+      "path": "make-fixtures599.py",
+      "blob": "0e4b79c87ddcafc5a40a4b3f225d33190decb4b3"
+    },
+    {
+      "path": "negative-fixtures/absent-bound-rec.yu",
+      "blob": "a7c00fcfd10b45a011c59b8934ba49af26ebc057"
+    },
+    {
+      "path": "negative-fixtures/duplicate-enum.yu",
+      "blob": "dad66442711cbc2f02b5d41b5469528f1a3da9c2"
+    },
+    {
+      "path": "negative-fixtures/loose-three-lf.yu",
+      "blob": "1eef115667577f5375ee8b7ca7f35b023bc72887"
+    },
+    {
+      "path": "parser-controls.txt",
+      "blob": "4cbb4680be662f12297046164460a096a87b3831"
+    },
+    {
+      "path": "parser-ranges.txt",
+      "blob": "2c50ac81523c8ec8e1a5e1ba21a3ce5e6e7990f6"
+    },
+    {
+      "path": "parser-rows.txt",
+      "blob": "5f721110d7e7cd01117ee305a0ca372251cf3816"
+    },
+    {
+      "path": "rust-build.txt",
+      "blob": "6c4727d52da4347539f648e98b3c859943633254"
+    }
+  ]
+}

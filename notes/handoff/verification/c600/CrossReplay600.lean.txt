@@ -1,0 +1,30 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S3CrossData600
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Corpus600
+open S3
+set_option maxRecDepth 18000
+set_option maxHeartbeats 14000000
+
+def crossReplay : IO Unit := do
+  let mut yes := 0
+  let mut no := 0
+  let mut distinct := 0
+  for (target,i) in cases.zipIdx do
+    for (claim,j) in cases.zipIdx do
+      let want := (matrix[i]?.getD [])[j]?
+      let got := checkOriginal target.original.toByteArray claim.expected
+      if want != some got then
+        throw (IO.userError s!"Cross mismatch: {target.name} vs {claim.name}: {want} vs {got}")
+      if got then
+        yes := yes+1
+        if target.original != claim.original then distinct := distinct+1
+      else no := no+1
+  for (name,txt) in negativeTexts do
+    if (lowerOriginal txt.toByteArray).isSome then
+      throw (IO.userError s!"Extra-scope text passed: {name}")
+  let malformed := ByteArray.mk #[255,0,255]
+  if (lowerOriginal malformed).isSome then throw (IO.userError "Malformed UTF-8 passed")
+  IO.println s!"PASS cross_pairs={yes+no} accepted={yes} rejected={no} distinct_source_accepted={distinct}"
+  IO.println s!"PASS Rust-readable out-of-scope={negativeTexts.length} malformed_utf8=1"
+#eval crossReplay
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Corpus600
