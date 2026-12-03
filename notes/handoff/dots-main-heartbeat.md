@@ -3,9 +3,9 @@
 cycle: 598
 status: running
 started: 2026-12-03T02:27:33.930564Z
-updated: 2026-12-03T02:37:39.978Z
-elapsed_min: 10.10
-activity: Scoped S2 proposition and slot provenance checks typechecked; deriving original raw-row and interval-order bridges.
+updated: 2026-12-03T02:47:39.595Z
+elapsed_min: 20.09
+activity: 20m: strict core modules passed; verifying the fixed-goal witness, ordinary-variable disjointness, and axioms. 41 real call ordinals compared with exact production CST.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c598
 last_local_commit: none
-resume_hint: The frozen target has only AuthoredFile and CallAt premises. Keep pre-write raw addresses and blank steps; check actual Rust fixture and each reservation independently.
+resume_hint: Keep the frozen target distinct from its concrete instance. 738 forged prefixes and 82 missing/noncall ordinals were rejected. Core publication follows the focused audit.
