@@ -1,0 +1,141 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S4Corpus601
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S4Prepare601
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Corpus601
+open SurfaceA1Goal570 (key labelKey listKey returned rhsType receiverType itemType)
+open CommonNominalFullCarrier (Ty nominal observeTy)
+open GeneralNominalCommonBridge (Assignment)
+open S4
+
+def itemSame (a b : ItemOrigin) : Bool :=
+  match a,b with
+  | .named i n t,.named j v w => i == j && n == v && t == w
+  | .recursive i r,.recursive j s => i == j && r == s
+  | _,_ => false
+
+def atomParams : Assignment :=
+  fun n => (nominal (20000 + n) [],Common.rowEmpty)
+
+/-- This is an executable normal form only for the test sublanguage, not
+the definition of subtyping. The proof uses the actual nominal preorder. -/
+def shape : Nat → CommonNominalFinite.Ty Common.Row → Option String
+  | 0, _ => none
+  | _+1,.bottom => some "0"
+  | _+1,.top => some "T"
+  | _+1,.emptyRecord => some "E"
+  | n+1,.record l p r => do
+    let a ← shape n p
+    let b ← shape n r
+    return s!"R{l}({a},{b})"
+  | n+1,.union p q => do
+    let a ← shape n p
+    let b ← shape n q
+    return if a == "0" || a == b then b
+      else if b == "0" then a
+      else if a == "T" || b == "T" then "T"
+      else s!"U({a},{b})"
+  | n+1,.inter p q => do
+    let a ← shape n p
+    let b ← shape n q
+    return if a == "T" || a == b then b
+      else if b == "T" then a
+      else if a == "0" || b == "0" then "0"
+      else s!"I({a},{b})"
+  | n+1,.nominal l args => do
+    let pieces ← args.mapM fun x => match x with
+      | .inl x => shape n x
+      | .inr _ => none
+    return "N" ++ toString l ++ "(" ++ String.intercalate "," pieces ++ ")"
+  | _,_ => none
+
+def eqShape (d : Nat) (a b : Ty) : Bool :=
+  match shape 100 (observeTy d a),shape 100 (observeTy d b) with
+  | some x,some y => x == y
+  | _,_ => false
+
+def literalPresent (d : Nat) (a : Ty) (label : Nat) : Bool :=
+  match shape 100 (observeTy d a) with
+  | some s => 
+      (s.splitOn ("N" ++ toString label ++ "()")).length > 1
+  | none => false
+
+set_option maxRecDepth 18000
+set_option maxHeartbeats 25000000
+
+def run : IO Unit := do
+  let mut counted := 0
+  let mut instances := 0
+  let mut prepared := 0
+  let mut observations := 0
+  let mut refs := 0
+  let mut invalid := 0
+  let mut seen : List String := []
+  for c in cases do
+    let b := c.original.toByteArray
+    let some s := lowerOriginal b c.call
+      | throw (IO.userError s!"no original recipe {c.name}:{c.call}")
+    if s.recs != c.roster || !itemSame s.item c.item ||
+        s.originalPrefix.callOwner != c.call || s.originalPrefix.edges != c.edges ||
+        s.originalPrefix.edgeAddresses != List.range c.edges.length ||
+        s.originalPrefix.eqAddresses != List.range (c.roster.length + (match c.item with | .named .. => 2 | _ => 1)) ||
+        !s.originalPrefix.preSteps.isEmpty then
+      throw (IO.userError s!"original recipe mismatch {c.name}:{c.call}")
+    let some ready := prepareOriginal b c.call
+      | throw (IO.userError s!"unprepared original call {c.name}:{c.call}")
+    if ready.origins.file.text != c.original ||
+        (ready.declarations.map S3.TypedRow.source) != c.implSources ||
+        !itemSame ready.scheme.item c.item || ready.scheme.originalPrefix.edges != c.edges then
+      throw (IO.userError s!"lost source attribution in S1-S4 composition {c.name}:{c.call}")
+    for d in [0,1,2,3] do
+      if !eqShape d (ready.leastModel (itemType c.call)).1 (leastItem c.item) then
+        throw (IO.userError s!"wrong prepared least item {c.name}:{c.call}")
+      observations := observations+1
+    prepared := prepared+1
+    let observed := [receiverType c.call,itemType c.call,0,10000] ++
+      c.roster.flatMap (fun (i,_) => [returned i,rhsType i])
+    for (params,isAtoms) in [(bottomParams,false),(atomParams,true)] do
+      let some combined := solveOriginal b c.call params
+        | throw (IO.userError s!"actual packed solver failed {c.name}:{c.call}")
+      let compact := instantiate s params
+      for slot in observed do
+        for d in [0,1,2,3] do
+          if !eqShape d (combined slot).1 (compact slot).1 then
+            throw (IO.userError s!"different observation {c.name}:{c.call} slot={slot} d={d} atoms={isAtoms}")
+          observations := observations+1
+      let expectedReceiver := nominal listKey [.inl ((combined (itemType c.call)).1)]
+      for d in [0,1,2,3] do
+        if !eqShape d (combined (receiverType c.call)).1 expectedReceiver then
+          throw (IO.userError s!"receiver/item frame lost {c.name}:{c.call}")
+        observations := observations+1
+      for (i,r) in c.roster do
+        let rhs := CommonNominalFullCarrier.record (labelKey r.field) (combined (returned i)).1 .emptyRecord
+        for d in [0,1,2,3] do
+          if !eqShape d (combined (rhsType i)).1 rhs then
+            throw (IO.userError s!"RHS provenance lost {c.name}:{c.call}:{i}")
+          observations := observations+1
+        if isAtoms && !literalPresent 0 (combined (returned i)).1 (20000 + returned i) then
+          throw (IO.userError s!"free coordinate erased {c.name}:{c.call}:{i}")
+        if isAtoms then refs := refs+1
+      if !isAtoms then
+        for d in [0,1,2,3] do
+          if !eqShape d (combined (itemType c.call)).1 (leastItem c.item) then
+            throw (IO.userError s!"least item changed {c.name}:{c.call}")
+          observations := observations+1
+      instances := instances+1
+    if !seen.contains c.name then
+      for q in c.invalid ++ [10000] do
+        if (lowerOriginal b q).isSome || (solveOriginal b q bottomParams).isSome then
+          throw (IO.userError s!"noncall ordinal entered S4 {c.name}:{q}")
+        invalid := invalid+1
+      seen := c.name::seen
+    counted := counted+1
+    IO.println s!"{c.name}\t{c.call}\t{c.roster.length}\t{c.edges.length}"
+  for (file,src) in outside do
+    if (lowerOriginal src.toByteArray 11).isSome then
+      throw (IO.userError s!"parser-readable but out-of-canonical case passed: {file}")
+  if (solveOriginal (ByteArray.mk #[255,0,255]) 0 bottomParams).isSome then
+    throw (IO.userError "malformed UTF-8 entered S4")
+  IO.println s!"PASS files={seen.length} calls={counted} computed_models={instances} prepared={prepared} finite_observation_checks={observations} free_return_params={refs} rejected_ordinals={invalid} outside_canonical={outside.length} malformed_utf8=1"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Corpus601

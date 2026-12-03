@@ -1,0 +1,27 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S4Kernel601
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel
+open RegularValueTypes
+def showRef {n} : Fin n ⊕ Unit → String
+  | .inl i => toString i.val
+  | .inr _ => "external"
+def showLayer {n} : Layer Unit (Fin n ⊕ Unit) → String
+  | .base x => if x == .int then "int" else "other base"
+  | .bottom => "0"
+  | .top => "⊤"
+  | .union a b => "(" ++ showLayer a ++ "|" ++ showLayer b ++ ")"
+  | .inter a b => "(" ++ showLayer a ++ "&" ++ showLayer b ++ ")"
+  | .emptyRecord => "{}"
+  | .record tag a b => "{" ++ toString tag ++ ":" ++ showRef a ++ ";" ++ showLayer b ++ "}"
+  | .pair a b => "(" ++ showRef a ++ "," ++ showRef b ++ ")"
+  | .variant k a => "v" ++ toString k ++ ":" ++ showRef a
+  | .arrow a _ b _ => showRef a ++ "→" ++ showRef b
+def probe {n} (g : NestedValueSolver.Graph n Unit) (edges : List (NestedValueSolver.Edge n))
+    (out : Fin n) : Option (List (NestedValueSolver.Edge n) × List String) :=
+  (RegularSchemeInference.infer rowCheck g edges out).map fun s =>
+    let ambient := fun _ : Unit => .bottom
+    let param := fun i : Fin n =>
+      if i.val = 0 then .base .int else if i.val = 2 then .base .unit else .top
+    (s.cache,(List.finRange n).map fun i => showLayer (s.instantiate ambient param (.inl i)))
+#eval probe (fieldGraph 0 1 37) twoEdges 0
+#eval probe (fieldGraph 0 1 37) threeEdges 2
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S4.Kernel
