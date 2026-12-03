@@ -3,9 +3,9 @@
 cycle: 597
 status: running
 started: 2026-12-03T01:34:08.356Z
-updated: 2026-12-03T01:54:08.358Z
-elapsed_min: 20.00
-activity: 100 production CST sources agree: 939 original owners and 801 associated children; 900 tape mutations rejected. Scoped S1 transfer and independent UTF-8 owner inputs verified.
+updated: 2026-12-03T01:59:08.357Z
+elapsed_min: 25.00
+activity: Stage B rebuilt from the published source and independently replayed the complete Rust owner/child tape. A second direct byte certificate and delimiter-boundary controls are being audited.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c597
 last_local_commit: none
-resume_hint: Run detached Rust/Lean reproduction and write the explicit last-S1 handoff; do not advance into S2.
+resume_hint: Publish certificate equivalence and explicit S1 exit map after focused exact test.
