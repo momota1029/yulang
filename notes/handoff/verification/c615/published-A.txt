@@ -1,0 +1,26 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS S2Ranked615
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.prefix_ranks_include_the_end' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.prefix_rank_at_any_in_bounds_statement_is_its_exact_original_count' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.safely_indexed_table_agrees_with_original_prefix_count_even_past_end' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.the_cached_prefix_rank_keeps_every_reservation_field_including_false_sites' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.one_ordinal_table_keeps_all_rows_edges_addresses_and_ordered_reservations' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.the_shared_s2_ordinal_table_is_exact_for_every_original_file_and_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.original_ranked_prefix_has_both_authored_kinds_at_one_real_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.the_ranked_s2_checker_accepts_exactly_the_same_candidate_prefixes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle615S2Rank
+PASS S5RankShare615
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RankShare615.fused_walk_exactly_reproduces_both_original_projections_after_every_prefix' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RankShare615.fused_scan_keeps_the_full_entry_list_and_each_s2_ordinal' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RankShare615.one_lexical_receipt_and_its_exact_ranks_preserve_the_entire_original_S4_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle615RankWalk
