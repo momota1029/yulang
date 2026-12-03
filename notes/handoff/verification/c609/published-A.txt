@@ -1,0 +1,23 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS DirectRoot609
+PASS DirectReference609
+PASS DirectExamples609
+PASS no-where reads of solved recursive Keep and direct literal, excluding demand, ambiguity and recursive stop
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Childless.actual_childless_guard_recovers_the_original_no_where_declaration' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Childless.unchanged_scoped_original_childless_root_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Childless.i116_original_no_child_selection_reaches_the_actual_guarded_declaration' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Childless.Examples.actual_direct_file_has_original_scope' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Childless.Examples.actual_direct_recursive_item_reaches_its_childless_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Childless.Examples.actual_keep_recursive_item_reaches_the_same_childless_boundary' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
