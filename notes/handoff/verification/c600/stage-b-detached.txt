@@ -1,0 +1,154 @@
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Goal600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Names600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Grammar600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Row600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Positions600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Examples600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Catalogue600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Checks600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3CheckedDecl600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Compose600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Exact600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3S2Link600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Handoff600
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2S3Controls600
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.ScopedS3OriginalDeclarationLowering600 : Prop
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.scope_imp_has_unique_role_names' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_statement_is_scoped' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_impl_is_scoped' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.roleAtName_actual' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.roleAtName_exists_of_written_role' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_role_is_lookup_role' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.enumAtName_actual' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.enumAtName_exists_of_written_name' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.grammar_supplies_all_local_names_and_shapes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.ordinary_pattern_reads_written_head' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.literal_pattern_reads_written_piece' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.where_clause_id_is_exact_original_token_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.where_equation_id_is_exact_original_token_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.impl_equation_id_is_exact_original_token_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.typed_where_has_exact_original_producer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.associated_translation_has_exact_original_equation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.typed_decl_is_total_at_every_original_impl' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_impl_entry_at' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.exact_impl_entry_has_written_source' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_impls_have_no_slack_entries' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_impl_is_at_its_preceding_impl_count' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.typed_input_roster_has_only_real_original_positions' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Examples.actual_seed_table_and_outputless_keep' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Examples.both_literal_expectations_are_typed_before_selection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Examples.actual_ambiguity_does_not_drop_declarations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Examples.actual_seed_is_original_file' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Examples.actual_wrong_literal_is_original_file' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Examples.fixed_goal_applies_to_real_seed_and_wrong_expected_output' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle600S3A.lean
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.unchanged_scoped_s3_original_declaration_lowering_holds :
+  ScopedS3OriginalDeclarationLowering600
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.source_enum_has_zero_argument_constructor' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.source_list_has_one_argument_constructor' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_head_fits_source_constructors' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_piece_fits_source_constructors' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.source_role_has_arity_one_and_only_its_written_output' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_declaration_has_actual_source_signature' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.actual_list_where_is_smaller_even_after_arbitrary_capture' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.own_where_meets_all_local_checks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.associated_rhs_is_checked_at_its_own_declared_field' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.original_schema_implies_all_declaration_checks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.typed_rows_supply_exactly_the_I116_input_declarations' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.every_authored_file_produces_exact_typed_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.unchanged_scoped_s3_original_declaration_lowering_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.actual_seed_and_literal_mismatch_both_have_the_certified_S3_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.exact_tables_determine_each_stamped_declaration' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.lower_original_iff_exact_typed_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.original_S3_checker_iff_entire_written_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.exact_S3_table_is_an_independently_checked_registry' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.same_source_equation_has_one_physical_reservation' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.typed_where_equation_and_S2_reservation_share_the_written_token' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.typed_impl_rhs_and_S2_reservation_agree_on_the_complete_token_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.written_call_produces_independent_prewriting_and_typed_declaration_certificates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.any_later_I116_SourcePacket_uses_the_same_plain_declaration_rows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Controls.declarations_need_no_call_or_prewrite_prefix' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Controls.spare_no_impl_has_no_extra_declaration_but_both_real_impls_remain_visible' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Controls.genuine_repeated_where_binders_keep_two_distinct_producers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.Controls.genuine_adjacent_row_id_can_equal_the_previous_local_binder' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle600S3B.lean
