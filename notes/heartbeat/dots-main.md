@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 595
-status: completed
-started: 2026-12-02T23:34:07.417Z
-updated: 2026-12-03T00:24:36.971Z
-elapsed_min: 50.49
-activity: Verified original-file S1 tape, 151 real CST receipts, exact one-space raw range and independent literal decoding. All detached readbacks replayed.
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c595
+cycle: 596
+status: running
+started: 2026-12-03T00:35:18.273Z
+updated: 2026-12-03T00:35:18.274Z
+elapsed_min: 0.00
+activity: Re-read standing orders and I-115/I-116; prior C595 completed. Restoring independent S1 input context.
+workspace: cloud attachment pending
 last_local_commit: none
-resume_hint: Next: assemble the original file decoder from independently owned source statements; keep I-116, solver and K2 unchanged.
-report: notes/handoff/dots-cycle-595.md
+resume_hint: Read C595 exact byte ownership/decode lemmas and study whole-file structural decoder.
