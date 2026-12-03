@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootScanRoute614
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.direct_root_scan_keeps_the_complete_report_wire_or_refusal
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.release_root_scan_keeps_the_complete_report_wire_or_refusal
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.root_scan_dispatch_preserves_every_indexed_result

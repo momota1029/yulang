@@ -1,0 +1,27 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS AuthoredScan614
+PASS RootScanViews614
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.tail_scan_replays_the_same_entries_after_any_original_prefix' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.authored_scan_preserves_all_original_rows_ordinals_and_spans' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.route_from_the_same_entry_looks_at_the_same_original_where_flag' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.one_scan_keeps_the_root_pick_and_full_child_uniqueness_test' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.actual_indexed_root_and_scan_keep_the_same_source_outcome' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.the_root_used_for_dispatch_also_keeps_the_same_outcome' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.same_direct_wire_including_all_marks_and_destinations' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RootReuse614.same_release_wire_including_both_ordered_mark_tapes_and_destinations' depends on axioms: [propext,
+ Quot.sound]
+PASS Audit/Cycle614Scan
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS RoleOrder613
+PASS RoleIngress613
+PASS RoleTickets613
+PASS RoleBytes613
+PASS RoleControls613
+PASS RoleRootReceipt613
