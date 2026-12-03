@@ -1,0 +1,13 @@
+PASS Goal602
+PASS Actual602
+PASS exact Audit A
+PASS Head602
+PASS Rank602
+PASS Erasure602
+PASS exact Audit B
+{"bytes": 21762, "calls": 73, "files": 41, "many": 2, "multi_role_many": 1, "none": 0, "one": 71, "same_role_many": 1, "seats": 75}
+PASS independent corpus regeneration matches public bytes
+PASS Corpus602
+PASS corpus_calls=73 corpus_seats=75 actual_contrasts=9 preserved_output_mismatch=1 invalid_call_ordinals=6 outside_canonical=3 invalid_utf8=1
+PASS synth_files=22 synth_seats=94 zero=4 unique=2 competing=16 max_written_roles=16 each_call_before_and_after_roles=true
+PASS 16 focused declarations, only standard axioms

@@ -3,9 +3,9 @@
 cycle: 602
 status: running
 started: 2026-12-03T06:31:06.199817Z
-updated: 2026-12-03T06:41:10.318Z
-elapsed_min: 10.07
-activity: Frozen the exact S5a list-roster statement and checked nondegenerate authored Spare premises.
+updated: 2026-12-03T06:51:06.696Z
+elapsed_min: 20.01
+activity: Checked list lower, physical ordinals and output erasure; 73 parser-archive calls and 22 synthetic inputs.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c602
 last_local_commit: none
-resume_hint: Read back the goal and verify strict Lean; no universal S5a proof in the fixing cycle.
+resume_hint: Read back the B artifacts and replay. Exact roster checker and independent diagnostic controls are next.

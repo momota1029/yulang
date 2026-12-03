@@ -1,0 +1,74 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Corpus602
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Replay602
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open S5 S5.Examples S5.Corpus602
+open SurfaceA1Goal570 (key listKey itemType receiverType)
+open GeneralDeclarationPatterns (Pattern)
+
+set_option maxRecDepth 22000
+set_option maxHeartbeats 50000000
+
+def testOne (name src : String) (q : Nat) (expected : List Seat) : IO Unit := do
+  let b := src.toByteArray
+  let some (prepared, got) := rosterOriginal b q
+    | throw (IO.userError s!"failed to lower written call {name}:{q}")
+  if got != expected then throw (IO.userError s!"wrong roster {name}:{q} got {repr got}")
+  if prepared.origins.file.text != src || prepared.scheme.originalPrefix.callOwner != q then
+    throw (IO.userError s!"wrong original preparation {name}:{q}")
+  for seat in got do
+    let hit := prepared.declarations[seat.ordinal]?
+    if hit.map (fun r => (r.source,r.declaration.role)) != some (seat.implOwner,key seat.roleOwner) then
+      throw (IO.userError s!"wrong typed identity {name}:{q} {repr seat}")
+    let some row := hit | throw (IO.userError "missing written declaration")
+    match row.declaration.head with
+    | [.app k [.var _]] =>
+      if k != listKey then throw (IO.userError s!"wrong list head {name}:{q}")
+    | _ => throw (IO.userError s!"non-list row {name}:{q}")
+  match classify got with
+  | .noSeat => if !expected.isEmpty then throw (IO.userError "false empty roster")
+  | .oneSeat s => if expected != [s] then throw (IO.userError "false unique roster")
+  | .competing a b tail => if expected != a::b::tail then throw (IO.userError "truncated rival roster")
+
+def expectedRhs (f : File) : Option Pattern := do
+  let (prepared,_) ← rosterOriginal f.text.toByteArray 11
+  let row ← prepared.declarations[2]?
+  let cl ← row.declaration.requirements[0]?
+  let eq ← cl.outputs[0]?
+  return eq.rhs
+
+def contrast : List (String × File × Nat × List Seat) :=
+  [("spare-no-impl",spareAbsent602,12,[mainSeat]),
+   ("spare-wrong-head",spareRigid602,13,[mainSeat]),
+   ("spare-matching",spareList602,13,[mainSeat,spareSeat]),
+   ("same-role-distinct-bodies",sameRole,12,[mainSeat,otherLabelSeat]),
+   ("no-list-impl",missingList,10,[]),
+   ("literal-rose",checkRose,11,[mainSeat]),
+   ("literal-azure",wrongAzure,11,[mainSeat]),
+   ("recursive-uninspected",keepsRec,11,[keepSeat]),
+   ("recursive-eligible-before-inspection",inspectsRec,11,[mainSeat])]
+
+def run : IO Unit := do
+  let mut seats := 0
+  let mut calls := 0
+  for f in cases do
+    testOne f.name f.text f.call f.expected
+    calls := calls + 1
+    seats := seats + f.expected.length
+  for (name,f,q,expect) in contrast do
+    testOne name f.text q expect
+  if expectedRhs checkRose != some (.app (key 2) []) ||
+     expectedRhs wrongAzure != some (.app (key 3) []) then
+    throw (IO.userError "original expected output erased or changed")
+  for (name,src) in outside do
+    if (rosterOriginal src.toByteArray 11).isSome then
+      throw (IO.userError s!"out-of-domain input admitted {name}")
+  let unsupported : List Nat := [0,4,7,10,12,100]
+  for ordinal in unsupported do
+    if (rosterOriginal checkRose.text.toByteArray ordinal).isSome then
+      throw (IO.userError s!"not a written call {ordinal}")
+  if (rosterOriginal ⟨#[255]⟩ 0).isSome then
+    throw (IO.userError "invalid UTF-8 admitted")
+  IO.println s!"PASS corpus_calls={calls} corpus_seats={seats} actual_contrasts={contrast.length} preserved_output_mismatch=1 invalid_call_ordinals={unsupported.length} outside_canonical={outside.length} invalid_utf8=1"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Replay602

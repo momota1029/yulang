@@ -1,0 +1,1 @@
+PASS synth_files=22 synth_seats=94 zero=4 unique=2 competing=16 max_written_roles=16 each_call_before_and_after_roles=true

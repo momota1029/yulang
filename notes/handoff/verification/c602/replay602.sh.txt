@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+# Use the fixed predecessor closure and exact readback files under remote.
+p="$(pwd)"; d="$p/remote"; base=GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+mkdir -p "$d/oleans/Yulang"
+for f in "$p"/oleans/Yulang/*.olean; do
+  n=${f##*/}
+  case "$n" in *SurfaceA2S5*602.olean) continue ;; esac
+  ln -sfn "$f" "$d/oleans/Yulang/$n"
+done
+ln -sfn "$p/oleans/Main.olean" "$d/oleans/Main.olean"
+cd "$d/src"
+export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+build() {
+  local n="Yulang/$base$1"
+  "${cmd[@]}" -o "$d/oleans/$n.olean" "$n.lean"
+  echo "PASS $1"
+}
+check_audit() {
+  "${cmd[@]}" "Audit/Cycle602S5$1.lean" > "$d/audit-$1.txt"
+  cmp "$d/audit-$1.txt" "../verification/audit-$1.txt"
+  echo "PASS exact Audit $1"
+}
+build Goal602; build Actual602; check_audit A
+if [ "${1:-B}" = A ]; then exit 0; fi
+for n in Head602 Rank602 Erasure602; do build "$n"; done
+check_audit B
+python3 ../verification/gen602.py "$p/c599/fixtures" "$p/c599/parser-rows.txt" \
+ "Yulang/${base}Corpus602.lean" "$d/corpus-oracle.json"
+cmp "Yulang/${base}Corpus602.lean" ../verification/Corpus602.lean.txt
+cmp "$d/corpus-oracle.json" ../verification/corpus-oracle.json
+echo "PASS independent corpus regeneration matches public bytes"
+build Corpus602
+for n in Replay602 Stress602; do
+  cp "../verification/$n.lean.txt" "$n.lean"
+  "${cmd[@]}" "$n.lean" >"$d/$n.txt"
+  if [ "$n" = Replay602 ]; then label=replay; else label=stress; fi
+  cmp "$d/$n.txt" "../verification/$label-result.txt"
+  cat "$d/$n.txt"
+done
+python3 - <<'PY'
+import re
+from pathlib import Path
+s="\n".join(Path(f"../audit-{i}.txt").read_text() for i in "AB")
+rows=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",s,re.S))
+assert len(rows)==16, len(rows)
+assert all(set(k.strip() for k in r.split(",") if k.strip())<={"propext","Quot.sound","Classical.choice"} for r in rows.values())
+print("PASS 16 focused declarations, only standard axioms")
+PY

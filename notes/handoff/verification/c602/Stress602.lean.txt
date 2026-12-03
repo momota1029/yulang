@@ -1,0 +1,72 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Actual602
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Stress602
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open S5
+set_option maxRecDepth 22000
+set_option maxHeartbeats 80000000
+
+def roleName (i : Nat) := "Helper" ++ toString i
+def chosen (i : Nat) : Role := ⟨roleName i,"a","x","run",none⟩
+def named (i tag : Nat) : Impl :=
+  ⟨roleName i,.named "seed",none,none,"x","run","arg","named" ++ toString tag⟩
+def list (i tag : Nat) : Impl :=
+  ⟨roleName i,.list "a",none,none,"x","run","arg","list" ++ toString tag⟩
+def sourceCall : Call := ⟨"result",.variant "seed" "one","run"⟩
+
+def rowBlock (i : Nat) : List Stmt :=
+  .role (chosen i) :: match i % 4 with
+  | 0 => []
+  | 1 => [.impl (named i 0)]
+  | 2 => [.impl (list i 0)]
+  | _ => [.impl (named i 0),.impl (list i 1),.impl (list i 2)]
+
+/-- Calculate expected owners/ordinals from construction cardinalities,
+not from S3, the decoder, or the root roster implementation. -/
+def expected (n : Nat) (callBefore : Bool) : List Seat := Id.run do
+  let mut owner := if callBefore then 2 else 1
+  let mut ordinal := 0
+  let mut ans := []
+  for i in List.range n do
+    match i % 4 with
+    | 0 => owner := owner + 1
+    | 1 =>
+      ordinal := ordinal + 1
+      owner := owner + 2
+    | 2 =>
+      ans := ans ++ [⟨owner,owner+1,ordinal⟩]
+      ordinal := ordinal + 1
+      owner := owner + 2
+    | _ =>
+      ans := ans ++ [⟨owner,owner+2,ordinal+1⟩,⟨owner,owner+3,ordinal+2⟩]
+      ordinal := ordinal + 3
+      owner := owner + 4
+  return ans
+
+def run : IO Unit := do
+  let mut total := 0
+  let mut seats := 0
+  let mut absent := 0
+  let mut unique := 0
+  let mut multiple := 0
+  for n in [1,2,3,4,5,6,7,8,9,12,16] do
+    let ss := (List.range n).flatMap rowBlock
+    for early in [false,true] do
+      let decl : Stmt := .enum "seed" "one"
+      let f := fileOf (decl :: (if early then .call sourceCall :: ss else ss ++ [.call sourceCall]))
+      let q := if early then 1 else ss.length+1
+      let wanted := expected n early
+      let some (pre, got) := rosterOriginal f.text.toByteArray q
+        | throw (IO.userError s!"Stress source did not lower n={n} early={early}")
+      if got != wanted || pre.origins.file.text != f.text ||
+         pre.scheme.originalPrefix.callOwner != q then
+        throw (IO.userError s!"Stress physical roster mismatch n={n} early={early} got={repr got}")
+      total := total + 1
+      seats := seats + wanted.length
+      match wanted with
+      | [] => absent := absent + 1
+      | [_] => unique := unique + 1
+      | _ => multiple := multiple + 1
+  IO.println s!"PASS synth_files={total} synth_seats={seats} zero={absent} unique={unique} competing={multiple} max_written_roles=16 each_call_before_and_after_roles=true"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Stress602
