@@ -1,0 +1,87 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_soleChildOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_directRootOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_directWriteOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_literalInputsOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_childWriteOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_settlementOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_parentRhsOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.same_bothWritesOnePrep": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.direct_ticket_with_shared_guard_keeps_the_exact_original_ticket": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.release_ticket_with_shared_guard_keeps_the_exact_original_ticket": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.prep_only_pair_preserves_the_full_original_report_and_wire": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_entry_preserves_all_byte_pairs": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_entry_preserves_oldest_canonical_file_observations": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_physical_check_is_observationally_identical": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_legacy_check_is_observationally_identical": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_physical_check_still_certifies_the_original_bytes_and_slots": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_legacy_check_still_certifies_the_frozen_evidence_on_original_bytes": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}
