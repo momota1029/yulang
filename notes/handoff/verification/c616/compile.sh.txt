@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+D="$(pwd)"
+L="$(dirname "$D")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+export LEAN_PATH="$D/oleans"
+P=GeneralDeclarativeI65I74SurfaceA2
+"$L" --version
+for mod in "$@"; do
+  if [[ "$mod" == Audit/* ]]; then
+    "$L" -j 1 --trust=0 -DwarningAsError=true --root=new "new/$mod.lean"
+  else
+    "$L" -j 1 --trust=0 -DwarningAsError=true --root=new -o "oleans/Yulang/$P$mod.olean" "new/Yulang/$P$mod.lean"
+  fi
+  echo "PASS $mod"
+done

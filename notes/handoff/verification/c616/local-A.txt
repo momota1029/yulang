@@ -1,0 +1,16 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS S4SourceRoster616
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceRoster616.direct_recursive_rows_recover_original_position_and_span_in_order' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceRoster616.the_S2_recursive_list_is_exactly_the_original_S4_recursive_roster' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceRoster616.reading_the_original_recursive_operand_from_the_same_roster_preserves_identity' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceRoster616.sharing_the_recursive_list_preserves_the_entire_ranked_correlated_scheme' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceRoster616.the_direct_named_search_keeps_the_first_exact_original_source_position' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceRoster616.two_actual_same_field_recursive_calls_choose_their_own_written_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle616SourceRoster

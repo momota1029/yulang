@@ -1,0 +1,17 @@
+{
+  "parent": "13a75e55c3c5b0cf596cd0a20ff3537153334150",
+  "supervisor": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "c612Manifest": "f793e59bcd2366aed060ab66fa8860a6d0c1bc19",
+  "c615Manifest": "b6c29362ca1c3c13839ee122d9eefec4f2c99f7c",
+  "C615": {
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S2Ranked615": "314177458cf655326845de5c13c10beb7d9e7250",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RankShare615": "95e3253f5a68f724a374e3ba8d75ce5f4f467d37",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RankedBytes615": "2cedad8a88cd5f4e5a6f67edc19ab3832b9a57c7",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RankedControls615": "29810cd2b58423f16693150e7e8504afc6f26e35",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RankedPrepare615": "bd6836aa9e8ea8d64ca409708e3b39214216eed8"
+  },
+  "sourceCount": 4582,
+  "githubContentRetrieved": 210,
+  "cached": 4371,
+  "rebuilt": 211
+}
