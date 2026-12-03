@@ -1,0 +1,27 @@
+scoped_s1_source_transfer_holds positive.text.toByteArray positive
+  (authored_scope_has_exact_range
+    positive_actual_canonical_grammar) : ∃ p,
+  recoverLexicalTransfer positive.text.toByteArray = some p ∧
+    p.file = positive ∧
+      verifyFramedCst positive.text.toByteArray p.owners p.children = some positive ∧
+        ∀ (m : Mark) (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span),
+          (m, s) ∈ p.children →
+            m.site = Site.whereRhs → ∃ head field tail clause, WhereChainAt p.owners p.children head m field tail clause
+scoped_s1_source_transfer_holds releaseStone.text.toByteArray releaseStone
+  (authored_scope_has_exact_range
+    release_actual_canonical_grammar) : ∃ p,
+  recoverLexicalTransfer releaseStone.text.toByteArray = some p ∧
+    p.file = releaseStone ∧
+      verifyFramedCst releaseStone.text.toByteArray p.owners p.children = some releaseStone ∧
+        ∀ (m : Mark) (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span),
+          (m, s) ∈ p.children →
+            m.site = Site.whereRhs → ∃ head field tail clause, WhereChainAt p.owners p.children head m field tail clause
+scoped_s1_source_transfer_holds wrongAzure.text.toByteArray wrongAzure
+  (authored_scope_has_exact_range
+    literal_match_and_mismatch_stay_in_scope.right) : ∃ p,
+  recoverLexicalTransfer wrongAzure.text.toByteArray = some p ∧
+    p.file = wrongAzure ∧
+      verifyFramedCst wrongAzure.text.toByteArray p.owners p.children = some wrongAzure ∧
+        ∀ (m : Mark) (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span),
+          (m, s) ∈ p.children →
+            m.site = Site.whereRhs → ∃ head field tail clause, WhereChainAt p.owners p.children head m field tail clause

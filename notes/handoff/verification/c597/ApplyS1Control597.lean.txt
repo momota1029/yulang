@@ -1,0 +1,18 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChain597
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
+open S1
+open S1.File596
+open S1.Frame597
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual
+  (positive releaseStone wrongAzure positive_actual_canonical_grammar
+   release_actual_canonical_grammar literal_match_and_mismatch_stay_in_scope)
+
+-- Apply the very same completed fixed S1 proposition to the positive,
+-- the release input, and the comparison which is only a later mismatch.
+#check scoped_s1_source_transfer_holds positive.text.toByteArray positive
+  (authored_scope_has_exact_range positive_actual_canonical_grammar)
+#check scoped_s1_source_transfer_holds releaseStone.text.toByteArray releaseStone
+  (authored_scope_has_exact_range release_actual_canonical_grammar)
+#check scoped_s1_source_transfer_holds wrongAzure.text.toByteArray wrongAzure
+  (authored_scope_has_exact_range literal_match_and_mismatch_stay_in_scope.2)

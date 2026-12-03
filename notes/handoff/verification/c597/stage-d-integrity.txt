@@ -1,0 +1,11 @@
+0 EXACT 13 Stage C independently rebuilt source modules unchanged in Stage D
+0 EXACT Yulang.lean append-only 63 bytes
+0 EXACT Audit.lean append-only 1538 bytes
+0 EXACT README.md append-only 469 bytes
+0 EXACT audited and runtime artifacts match tested local bytes
+Mode for separately rebuilding all 14 again: interrupted at exit 130 to
+prioritize the targeted proof and finish within this cycle's time cap.
+The published Stage C replay passed all 13 unchanged inputs, official
+CST regeneration and both physical verification paths. Stage D adds
+FrameChain597, with the independent focused result logged separately.
+No entire Lake build or verify-lean invocation was attempted.

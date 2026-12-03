@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 597
-status: running
+status: completed
 started: 2026-12-03T01:34:08.356Z
-updated: 2026-12-03T02:19:08.357Z
-elapsed_min: 45.00
-activity: Read back the exact final published scope and independent acceptance fixtures. Running last strict replay and source/registry integrity checks.
+updated: 2026-12-03T02:24:11.107Z
+elapsed_min: 50.05
+activity: Completed the canonical S1 exit, independent owner and direct byte certificates, proven local where chain and scoped real parser replay.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c597
 last_local_commit: none
-resume_hint: Keep the Stage D source pin; seal with exact logs, verified diff, and separate S2 handoff.
+resume_hint: Read the next live inbox. Canonical S1-only syntax evidence is ready; separately fix a nonvacuous S2 goal without external inference packets.
+report: notes/handoff/dots-cycle-597.md
