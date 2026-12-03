@@ -1,0 +1,7 @@
+0	1.66	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Compose599
+0	1.46	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Certificate599
+0	1.8	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Checklist599
+0	1.38	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Readback599
+0	1.43	Yulang.GeneralDeclarativeI65I74SurfaceA2S2IngressAudit599
+0	44.67	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Actual599
+PASS 6 strict modules built from exact fetched sources

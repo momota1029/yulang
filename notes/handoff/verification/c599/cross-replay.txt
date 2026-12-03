@@ -1,0 +1,1 @@
+EXACT 5476 ordered pairs of real target calls and real claims; 80 accepted and 5396 rejected

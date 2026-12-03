@@ -22,3 +22,19 @@ S3 は選出前の「原文の宣言をどの typedDecl / typedWhere にする�
   S2 は C599 で比較済み。I-116 は区間の所属しか要求しない箇所があるため、全順序の
   証拠を失わない書面側が必要なら S2 の順序をそのまま保つ。既存の固定最終命題や
   案1は変更しない。S3 の後に主型・§6.4 の選出・K2、出力等式は選出後。
+
+### 先に照合する現行契約
+
+固定の GeneralDeclarations (blob c47200315f1cc45baeeba75596758e5cb6e843bc) の
+DeclarationChecked には Signature / Identified / Produced / OutputOnly / Scoped /
+ConstructorScoped と、CountsCovered・Smaller・ConservativeSmaller・StableSmaller
+が別々にあります。構文が通ることだけで全フィールドを満たすと数えない。
+この断片の where は普通の list head にしかなく、引数はその内側の binder 一つ。
+その形で変数の出現回数と head から child への減少を別々に証明できるかを確認する。
+nominal enum と list の constructor arity、role の一引数と out 有無は元文から作る
+catalogue の別の義務。選出の結果や後の出力等式をこの catalogue の条件にはしない。
+
+独立な定義では where の clause id と named equation id に実 prefix の開始位置を
+使い、OutputBinder の (clause, equation) はその同じ本来の RHS を指すと述べる。
+現行 schema の typedDecl / typedWhere が返す数値との一致は証明する側。候補メニューや
+Packet を入力しておいて、その values を出力と照合するだけの命題にしない。

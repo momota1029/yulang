@@ -1,0 +1,31 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2CrossMatrix599
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus599
+open S2
+
+def reportIndex : PrefixAudit → Nat
+  | .differsAt .callOrdinal => 0
+  | .differsAt .ordinaryOrigins => 1
+  | .differsAt .intervalEdges => 2
+  | .differsAt .equationAddresses => 3
+  | .differsAt .intervalAddresses => 4
+  | .differsAt .prewritingSteps => 5
+  | .differsAt .outputReservations => 6
+  | .exact => 7
+  | .notCanonical => 8
+  | .notCall => 9
+
+#eval (do
+  let mut exacts := 0
+  for (i,target) in independentCrossCases.zipIdx.map Prod.swap do
+    for (j,claim) in independentCrossCases.zipIdx.map Prod.swap do
+      let expected := independentCrossMatrix[i]![j]!
+      let real := target.original.toByteArray
+      let p := claim.expected
+      let inspected := reportIndex (auditOriginalPrefix real target.q p)
+      unless inspected == expected && checkPrefix real target.q p == (expected == 7) do
+        throw (IO.userError s!"differential original-file pair {target.name}:{target.q} / {claim.name}:{claim.q} expected {expected} saw {inspected}")
+      if expected == 7 then exacts := exacts+1
+  IO.println s!"EXACT {independentCrossCases.length * independentCrossCases.length} ordered pairs of real target calls and real claims; {exacts} accepted and {independentCrossCases.length * independentCrossCases.length - exacts} rejected"
+  : IO Unit)
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus599

@@ -1,0 +1,7 @@
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2AssemblyBoundary599 from B
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2IntervalActual599 from B
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2CorpusData599 from B
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2ProjectionActual599 from B
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2ReleaseActual599 from B
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2ReservationProvenance599 from B
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2ProvenanceActual599 from B

@@ -43,3 +43,7 @@ source-prefix certificate fields, not other language spelling, candidate
 selection, writing, solver behavior, or general production parser equivalence.
 
 CorpusSubset599.lean.txt independently assigns a mutation bit to each of the seven physical fields. For each of five real calls it checks all 127 nonempty field subsets, requiring the first changed field independently of the comparator. C598's original 41 cases also replay separately; they are regression cases, not counted as 41 new inputs.
+
+## C supplement
+
+The versioned Python cross-file oracle compares all seven ordered fields of the independently emitted expected records. The 73 original positive records plus one real inert-body-edit control give 5,476 ordered target/claim pairs, including two ordered positive cross-file pairs where the original bytes are different but the projected records coincide. CrossReplay599.lean.txt verifies both the first field and the acceptance bit for every pair. Two corpus/matrix test modules remain auxiliary. The focused joint audit checks the 49 new public registrations together without loading the full aggregate.

@@ -1,0 +1,2 @@
+41 files; 73 actual call ordinals; 21762 original bytes
+0 EXACT Rust replay of 45 published fixture files and the independently regenerated Lean data

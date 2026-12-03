@@ -1,0 +1,5 @@
+Exact readback: A 0c1dc3a5d3cbd8a6a12ef37d2cbd9018c37de1ea, A2 d171dd62adf88771f057e059a4765e7e8de352cd, B af5344060c223c266b5a41a207d8efb5e7769b47.
+- 14 focused imports (6 + 2 + 6) match the published source modules in order.
+- 49 public audit registrations (27 + 10 + 12) are precisely the reproduced focused audit inputs, with no repeated names.
+- Yulang.lean, Audit.lean, and README.md preserve the entire C598 original file as a prefix.
+- No whole-aggregate typecheck, entire Lake build, or verify-lean was asserted.
