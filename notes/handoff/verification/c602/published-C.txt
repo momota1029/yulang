@@ -1,0 +1,12 @@
+Published C602 C de0ac2fb985027dae59553dbdaa79ca1905ac0cb: 14 exact input sources.
+PASS RoleIdentity602
+PASS Order602
+PASS Check602
+PASS Diagnostic602
+PASS DiagActual602
+PASS Ingress602
+PASS OriginalActual602
+PASS exact Audit C
+PASS checked_archived_calls=73 additional_controls=3 rejected_mutations=475 invalid_occurrence_not_empty=6
+PASS ownership declaration insertion shifts owners not ordinal; old claim and old call rejected; Unicode body retained without changing roster; duplicate role names rejected
+PASS 29 focused declarations; only standard axioms
