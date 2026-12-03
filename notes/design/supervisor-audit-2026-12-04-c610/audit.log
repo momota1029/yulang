@@ -1,0 +1,31 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.unchanged_surface_no_false_rejection_A594I116_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.scoped_canonical_original_file_checker_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.untrusted_original_bytes_iff_recovered_authored_call_and_exact_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'competing_roles_refuse_every_claim' depends on axioms: [propext, Classical.choice, Quot.sound]
+'competing_root_impls_refuse_every_claim' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.fixed_legacy_and_physical_file_entries_differ_at_a_real_written_literal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'competing_child_impls_refuse_every_claim' depends on axioms: [propext, Classical.choice, Quot.sound]
+'direct_has_reservation_24_and_no_reservation_30' depends on axioms: [propext]
+'frozen_applies_to_spare' depends on axioms: [propext, Classical.choice, Quot.sound]
+'physical_applies_to_spare' depends on axioms: [propext, Classical.choice, Quot.sound]
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-no-impl.yu @12 slots=[62, 66]: bytes=true file=true frozen=true
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-wrong-head.yu @13 slots=[66, 70]: bytes=true file=true frozen=true
+snapshot/notes/handoff/verification/c594/fixtures/stone-release.yu @11 slots=[60, 62]: bytes=true file=true frozen=true
+snapshot/notes/handoff/verification/c594/fixtures/keep-rec.yu @11 slots=[]: bytes=true file=true frozen=true
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-right-head.yu @13: packet=false pair=false bytes=false frozen=false
+same-role-overlap.yu @12: packet=false pair=false bytes=false frozen=false
+snapshot/notes/handoff/verification/c594/fixtures/ambiguous-output.yu @12: packet=true pair=false bytes=false frozen=false
+snapshot/notes/handoff/verification/c594/fixtures/same-head-mismatch.yu @11: packet=true pair=false bytes=false frozen=false
+direct-azure.yu @4 slots=[24]: bytes=true file=true frozen=true
+direct slot mutation 24 -> 30, reservations=[24]: bytes=false file=false frozen=true
+raw order reversed: physical=false frozen=false
+preloaded raw step: physical=false frozen=false
+PASS

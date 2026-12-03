@@ -1,0 +1,13 @@
+enum azure = color
+
+role Label 'a:
+    type out
+    our x.label: () -> str
+
+impl Label (list 'a):
+    type out = azure
+    our xs.label u = "pack"
+
+my loop(n: int) = {next: loop n}
+
+my result = [loop 0].label ()

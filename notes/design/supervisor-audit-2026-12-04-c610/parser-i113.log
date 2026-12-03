@@ -1,0 +1,201 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling fnv v1.0.7
+   Compiling ident_case v1.0.1
+   Compiling strsim v0.11.1
+   Compiling autocfg v1.5.1
+   Compiling seq-macro v0.3.6
+   Compiling rustc-hash v1.1.0
+   Compiling text-size v1.1.1
+   Compiling copy-range v0.1.1
+   Compiling countme v3.0.1
+   Compiling hashbrown v0.14.5
+   Compiling memoffset v0.9.1
+   Compiling rowan v0.15.17
+   Compiling syn v2.0.119
+   Compiling darling_core v0.21.3
+   Compiling darling_macro v0.21.3
+   Compiling darling v0.21.3
+   Compiling reborrow-generic-derive v0.1.1
+   Compiling reborrow-generic v0.1.2
+   Compiling chasa v0.5.0
+   Compiling chasa-recover v0.2.0 (/home/momota1029/yulang-c610-audit-2026-12-04/parser-i113/crates/chasa-recover)
+   Compiling yu-syntax v0.1.0 (/home/momota1029/yulang-c610-audit-2026-12-04/parser-i113/crates/yu-syntax)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.03s
+     Running `parser-i113/target/debug/examples/c610_audit_parser snapshot/notes/handoff/verification/c594/i116/fixtures/spare-no-impl.yu snapshot/notes/handoff/verification/c594/i116/fixtures/spare-wrong-head.yu snapshot/notes/handoff/verification/c594/i116/fixtures/spare-right-head.yu snapshot/notes/handoff/verification/c594/fixtures/ambiguous-output.yu snapshot/notes/handoff/verification/c594/fixtures/same-head-mismatch.yu snapshot/notes/handoff/verification/c594/fixtures/stone-release.yu snapshot/notes/handoff/verification/c594/fixtures/keep-rec.yu direct-azure.yu`
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-no-impl.yu: bytes=579 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 221..237 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 232..237: azure kinds=[TypeExpression]
+  BindingStatement 242..265 our x.label u = "stone" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 258..265: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 293..318 where 'a: Label(out = 'r) owner=Some((ImplDeclaration, 267)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 315..317: 'r kinds=[TypeExpression]
+    named-arg 309..317, direct owner TypeCallTail: true
+  TypeDeclaration 323..336 type out = 'r owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 334..336: 'r kinds=[TypeExpression]
+  BindingStatement 341..364 our xs.label u = "pack" owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 358..364: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 384..405 our x.keep: () -> str owner=Some((RoleDeclaration, 366)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 432..454 our xs.keep u = "kept" owner=Some((ImplDeclaration, 407)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 448..454: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 509..517 type out owner=Some((RoleDeclaration, 490)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 522..544 our x.label: () -> str owner=Some((RoleDeclaration, 490)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-wrong-head.yu: bytes=644 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 221..237 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 232..237: azure kinds=[TypeExpression]
+  BindingStatement 242..265 our x.label u = "stone" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 258..265: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 293..318 where 'a: Label(out = 'r) owner=Some((ImplDeclaration, 267)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 315..317: 'r kinds=[TypeExpression]
+    named-arg 309..317, direct owner TypeCallTail: true
+  TypeDeclaration 323..336 type out = 'r owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 334..336: 'r kinds=[TypeExpression]
+  BindingStatement 341..364 our xs.label u = "pack" owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 358..364: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 384..405 our x.keep: () -> str owner=Some((RoleDeclaration, 366)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 432..454 our xs.keep u = "kept" owner=Some((ImplDeclaration, 407)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 448..454: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 509..517 type out owner=Some((RoleDeclaration, 490)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 522..544 our x.label: () -> str owner=Some((RoleDeclaration, 490)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 567..582 type out = rose owner=Some((ImplDeclaration, 546)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 578..582: rose kinds=[TypeExpression]
+  BindingStatement 587..609 our x.label u = "seed" owner=Some((ImplDeclaration, 546)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 603..609: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-right-head.yu: bytes=682 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 221..237 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 232..237: azure kinds=[TypeExpression]
+  BindingStatement 242..265 our x.label u = "stone" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 258..265: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 293..318 where 'a: Label(out = 'r) owner=Some((ImplDeclaration, 267)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 315..317: 'r kinds=[TypeExpression]
+    named-arg 309..317, direct owner TypeCallTail: true
+  TypeDeclaration 323..336 type out = 'r owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 334..336: 'r kinds=[TypeExpression]
+  BindingStatement 341..364 our xs.label u = "pack" owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 358..364: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 384..405 our x.keep: () -> str owner=Some((RoleDeclaration, 366)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 432..454 our xs.keep u = "kept" owner=Some((ImplDeclaration, 407)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 448..454: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 509..517 type out owner=Some((RoleDeclaration, 490)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 522..544 our x.label: () -> str owner=Some((RoleDeclaration, 490)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  WhereClause 572..599 where 'a: Label(out = rose) owner=Some((ImplDeclaration, 546)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 594..598: rose kinds=[TypeExpression]
+    named-arg 588..598, direct owner TypeCallTail: true
+  TypeDeclaration 604..619 type out = rose owner=Some((ImplDeclaration, 546)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 615..619: rose kinds=[TypeExpression]
+  BindingStatement 624..647 our xs.label u = "pack" owner=Some((ImplDeclaration, 546)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 641..647: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+snapshot/notes/handoff/verification/c594/fixtures/ambiguous-output.yu: bytes=593 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 220..236 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 231..236: azure kinds=[TypeExpression]
+  BindingStatement 241..263 our x.label u = "seed" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 257..263: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 287..303 type out = azure owner=Some((ImplDeclaration, 265)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 298..303: azure kinds=[TypeExpression]
+  BindingStatement 308..331 our x.label u = "stone" owner=Some((ImplDeclaration, 265)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 324..331: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 359..386 where 'a: Label(out = rose) owner=Some((ImplDeclaration, 333)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 381..385: rose kinds=[TypeExpression]
+    named-arg 375..385, direct owner TypeCallTail: true
+  TypeDeclaration 391..406 type out = rose owner=Some((ImplDeclaration, 333)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 402..406: rose kinds=[TypeExpression]
+  BindingStatement 411..434 our xs.label u = "pack" owner=Some((ImplDeclaration, 333)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 428..434: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 454..475 our x.keep: () -> str owner=Some((RoleDeclaration, 436)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 502..524 our xs.keep u = "kept" owner=Some((ImplDeclaration, 477)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 518..524: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+snapshot/notes/handoff/verification/c594/fixtures/same-head-mismatch.yu: bytes=528 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 221..237 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 232..237: azure kinds=[TypeExpression]
+  BindingStatement 242..265 our x.label u = "stone" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 258..265: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 293..321 where 'a: Label(out = azure) owner=Some((ImplDeclaration, 267)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 315..320: azure kinds=[TypeExpression]
+    named-arg 309..320, direct owner TypeCallTail: true
+  TypeDeclaration 326..341 type out = rose owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 337..341: rose kinds=[TypeExpression]
+  BindingStatement 346..369 our xs.label u = "pack" owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 363..369: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 389..410 our x.keep: () -> str owner=Some((RoleDeclaration, 371)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 437..459 our xs.keep u = "kept" owner=Some((ImplDeclaration, 412)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 453..459: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+snapshot/notes/handoff/verification/c594/fixtures/stone-release.yu: bytes=527 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 221..237 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 232..237: azure kinds=[TypeExpression]
+  BindingStatement 242..265 our x.label u = "stone" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 258..265: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 293..318 where 'a: Label(out = 'r) owner=Some((ImplDeclaration, 267)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 315..317: 'r kinds=[TypeExpression]
+    named-arg 309..317, direct owner TypeCallTail: true
+  TypeDeclaration 323..336 type out = 'r owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 334..336: 'r kinds=[TypeExpression]
+  BindingStatement 341..364 our xs.label u = "pack" owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 358..364: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 384..405 our x.keep: () -> str owner=Some((RoleDeclaration, 366)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 432..454 our xs.keep u = "kept" owner=Some((ImplDeclaration, 407)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 448..454: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+snapshot/notes/handoff/verification/c594/fixtures/keep-rec.yu: bytes=519 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 97..105 type out owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 110..132 our x.label: () -> str owner=Some((RoleDeclaration, 78)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 155..170 type out = rose owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 166..170: rose kinds=[TypeExpression]
+  BindingStatement 175..197 our x.label u = "seed" owner=Some((ImplDeclaration, 134)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 191..197: "seed" kinds=[BindingBody, OperatorChain, StringLiteral]
+  TypeDeclaration 221..237 type out = azure owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 232..237: azure kinds=[TypeExpression]
+  BindingStatement 242..265 our x.label u = "stone" owner=Some((ImplDeclaration, 199)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 258..265: "stone" kinds=[BindingBody, OperatorChain, StringLiteral]
+  WhereClause 293..318 where 'a: Label(out = 'r) owner=Some((ImplDeclaration, 267)) parents=[IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 315..317: 'r kinds=[TypeExpression]
+    named-arg 309..317, direct owner TypeCallTail: true
+  TypeDeclaration 323..336 type out = 'r owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 334..336: 'r kinds=[TypeExpression]
+  BindingStatement 341..364 our xs.label u = "pack" owner=Some((ImplDeclaration, 267)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 358..364: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]
+  BindingStatement 384..405 our x.keep: () -> str owner=Some((RoleDeclaration, 366)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 432..454 our xs.keep u = "kept" owner=Some((ImplDeclaration, 407)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 448..454: "kept" kinds=[BindingBody, OperatorChain, StringLiteral]
+direct-azure.yu: bytes=212 recoveries=0 diagnostics=0 Missing/Error/Invalid=[0, 0, 0] lossless=true
+  TypeDeclaration 39..47 type out owner=Some((RoleDeclaration, 20)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  BindingStatement 52..74 our x.label: () -> str owner=Some((RoleDeclaration, 20)) parents=[Statement, IndentedStatementBlock, RoleDeclaration, Root]
+  TypeDeclaration 102..118 type out = azure owner=Some((ImplDeclaration, 76)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 113..118: azure kinds=[TypeExpression]
+  BindingStatement 123..146 our xs.label u = "pack" owner=Some((ImplDeclaration, 76)) parents=[Statement, IndentedStatementBlock, ImplDeclaration, Root]
+    rhs 140..146: "pack" kinds=[BindingBody, OperatorChain, StringLiteral]

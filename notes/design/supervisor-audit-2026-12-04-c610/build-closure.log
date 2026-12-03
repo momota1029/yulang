@@ -1,0 +1,296 @@
+baseline 5cf66cabdf9fbd0efd51ee21375704f38c031a06; target 0109d87507d8c34ec2ab4f2a92452d01b094028a
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+4551 modules in import closure
+built Yulang.GeneralDeclarativeI65I74SurfaceA2Syntax594 (18.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2Reference594 (2.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2Goal594 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2Actual594 (7.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2I116594 (49.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Origin595 (3.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Lineage595 (2.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Raw595 (2.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Tape595 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Decode595 (2.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Actual595 (5.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1File596 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileSound596 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRustParts596 (2.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1Frame597 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileReceipt596 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileLex596 (5.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameExact597 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameRaw597 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameBytes597 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileGrammar596 (41.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileScope596 (2.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRoundtrip596 (2.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameLex597 (3.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Goal600 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRanges596 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Names600 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Positions600 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Examples600 (2.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileCoverage596 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Grammar600 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileSegments596 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Row600 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Catalogue600 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameScope597 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Checks600 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChildren597 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3CheckedDecl600 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameData597 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Compose600 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Exact600 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameActual597 (21.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameBoundary597 (4.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameCertificate597 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameMerge597 (3.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597 (2.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChain597 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Prefix598 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Goal598 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Slots598 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Rows598 (2.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Ingress598 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2EdgeOrder598 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Isolation598 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Origins598 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Unique598 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Wire598 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Erasure598 (2.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Compose599 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Certificate599 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Goal601 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Examples601 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Positive601 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Checklist599 (2.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Source601 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Kernel601 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Readback599 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2Reservations599 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Raw601 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S2ReservationProvenance599 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Sound601 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3S2Link600 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Retraction601 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S3Handoff600 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Compose601 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Recipe601 (10.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Normalize601 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Run601 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5FieldLayout603 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Execute601 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S4Prepare601 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5FieldPorts603 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Padding603 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Goal602 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Diagnostic602 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Erasure602 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Head602 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Actual602 (3.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Order602 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Ingress602 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Rank602 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Check602 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5FieldValue603 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleIdentity602 (3.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Single603 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Roster603 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Compose603 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CallIsolation603 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReadSeat603 (4.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5UniqueRoot603 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5SharedDecl603 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5WhereSource603 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootBoundary603 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OriginalActual602 (21.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5Actual603 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PreInspect603 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectGoal604 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5TwoCalls603 (2.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectOuter604 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectActual604 (2.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectGates604 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectEnum604 (3.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectCandidates604 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectOrder604 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectDemand604 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectComplete605 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DemandBeforeHeads605 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PayloadRead605 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PayloadGoal605 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PayloadComplete605 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PayloadReturn605 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PayloadReceipt605 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5StrictReturn605 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootGoal606 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootCover606 (1.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootField606 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootComplete606 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootGuard606 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootPreservation606 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5GroundChild606 (2.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputInputs607 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputRecover607 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5LeafWrite607 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputSourceWitness607 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5BothWriteModel608 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputCompare607 (1.6s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputClaim607 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5WhereSettlement608 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5OutputReference607 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ParentRhs608 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ParentWrite608 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ParentSound608 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReleaseTicket608 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReleaseWire608 (1.7s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ParentReference608 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReleaseComplete608 (2.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReleaseBoundary608 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectRoot609 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectReference609 (1.8s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectOutput609 (2.0s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectExamples609 (2.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectTicket609 (2.1s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectComplete609 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectWire609 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5DirectBoundary609 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PreparedPacket609 (1.9s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PhysicalGap609 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5PacketPositive609 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalRead610 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalTicket610 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalBoundary610 (1.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalRefusal610 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalOccurrence610 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalIngress610 (2.3s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyFiniteFit610 (1.5s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalExamples610 (2.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalSeparation610 (1.4s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyWireView610 (1.4s)
+--- Audit.Cycle610 ---
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_recomputed_pair_has_exact_fitted_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.check_original_bytes_iff_exact_fitted_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_file_runner_is_exactly_the_same_bytes_and_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.scoped_canonical_original_file_checker_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.the_bytes_entry_can_never_accept_two_distinct_pairs' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Examples.fixed_actual_keep_direct_and_ground_branches_have_checked_claims' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Examples.actual_closed_mismatch_refuses_every_positive_report_and_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.lower_original_packet_recovers_an_authored_file_and_call_without_input_assumptions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.untrusted_original_bytes_iff_recovered_authored_call_and_exact_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_call_span_is_inside_its_exact_authored_row' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.later_accepted_original_call_has_strictly_later_report_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.one_report_cannot_replay_at_a_distinct_original_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.reportAt_is_exact' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.exact_reports_for_one_outcome_and_occurrence_agree' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.no_source_positive_outcome_forces_no_canonical_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_bytes_with_late_output_mismatch_refuse_every_claim' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.same_original_entry_rejects_any_changed_report_or_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.any_different_write_reservations_are_rejected_even_with_the_same_authored_steps' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_genuine_direct_write_separates_old_evidence_from_the_canonical_entry' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_one_wire_checker_cannot_implement_the_old_pointwise_iff_at_a_direct_literal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_call_has_its_written_anchor' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.direct_read_forces_no_release_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.release_read_forces_no_direct_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.two_source_accepted_outcomes_at_the_same_call_agree' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.physical_file_evidence_recomputes_the_exact_report_and_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_returned_pair_requires_a_source_positive_original_ticket' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+built Audit.Cycle610 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyBoundary610 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalByteReplay610 (1.2s)
+built Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyExamples610 (1.3s)
+--- Audit.Cycle610ByteReplay ---
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.one_report_cannot_replay_between_distinct_occurrences_in_the_same_original_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.legacy_file_entry_also_keeps_the_report_bound_to_the_original_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+built Audit.Cycle610ByteReplay (1.1s)
+--- Audit.Cycle610FrozenI116 ---
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.legacy_view_accepts_exactly_the_frozen_file_evidence_at_this_lowering' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.frozen_witness_file_entry_recomputes_the_actual_prepared_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.unchanged_surface_no_false_rejection_A594I116_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.unchanged_frozen_theorem_applies_to_the_written_spare_fixture' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.the_frozen_witness_certifies_the_real_spare_call_with_no_spare_impl' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.not_in_original_blocked_slots_iff_legacy_fresh' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.decoded_literal_bindings_preserve_exact_order_and_encode' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.any_encoded_write_list_can_be_read_as_ordered_literal_bindings' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.every_distinct_fresh_literal_binding_list_fits_the_original_graph' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.erasure_does_not_change_the_exact_authored_wire_condition' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.erasure_keeps_the_ordered_written_outputs' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.exact_authored_wires_with_the_same_ordered_writes_agree_after_erasure' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.reads_post_writes_implies_finite_legacy_checks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.finite_legacy_checks_construct_a_fitted_model_for_the_claimed_write_places' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.fixed_legacy_and_physical_file_entries_differ_at_a_real_written_literal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+built Audit.Cycle610FrozenI116 (1.1s)
+PASS: 4551 modules, 4377 reused, 174 rebuilt

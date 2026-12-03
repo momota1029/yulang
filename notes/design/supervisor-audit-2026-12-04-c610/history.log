@@ -1,0 +1,12 @@
+lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I116594.lean:
+  f4d862dadb3029c9586a20478e595933b06cded8 blob a097d413aefb300f679e798bbd3f816eba302fa4
+  0109d87507d8c34ec2ab4f2a92452d01b094028a blob a097d413aefb300f679e798bbd3f816eba302fa4
+  34bf701323d24c9c124c950c3485e410274b5a3a blob a097d413aefb300f679e798bbd3f816eba302fa4
+lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5CanonicalBoundary610.lean:
+  9336f7605b915dc148daf8426b18b5de6f77ff4d blob 4aea71a2cdca6f3757a0e59cf45531fb5826d8b2
+  0109d87507d8c34ec2ab4f2a92452d01b094028a blob 4aea71a2cdca6f3757a0e59cf45531fb5826d8b2
+  34bf701323d24c9c124c950c3485e410274b5a3a blob 4aea71a2cdca6f3757a0e59cf45531fb5826d8b2
+Frozen proposition closure: 4377 repo modules
+Changed closure sources from freeze to C610: []
+C610 source additions or edits: 18
+Finished source scan; #print axioms supplies the transitive trust audit.

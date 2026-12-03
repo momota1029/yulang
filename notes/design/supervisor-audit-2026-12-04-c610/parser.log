@@ -1,0 +1,133 @@
+   Compiling yu-syntax v0.1.0 (/home/momota1029/yulang-c610-audit-2026-12-04/snapshot/crates/yu-syntax)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running `snapshot/target/debug/examples/c610_audit_parser snapshot/notes/handoff/verification/c594/i116/fixtures/spare-no-impl.yu snapshot/notes/handoff/verification/c594/i116/fixtures/spare-wrong-head.yu snapshot/notes/handoff/verification/c594/i116/fixtures/spare-right-head.yu snapshot/notes/handoff/verification/c594/fixtures/ambiguous-output.yu snapshot/notes/handoff/verification/c594/fixtures/same-head-mismatch.yu snapshot/notes/handoff/verification/c594/fixtures/stone-release.yu snapshot/notes/handoff/verification/c594/fixtures/keep-rec.yu direct-azure.yu`
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-no-impl.yu: 579 bytes, 4 recoveries, 4 diagnostics, 4 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..215  stone
+  TypeApplyArgument 277..287  (list 'a)
+  WhereClause 293..318 where 'a: Label(out = 'r)
+  TypeApplyArgument 375..378  'a
+  TypeApplyArgument 416..426  (list 'a)
+  TypeApplyArgument 500..503  'a
+  recovery Missing 284..284 Node(Missing@284..284)
+  recovery Error 313..314 Token(Error@313..314 "=")
+  recovery Error 315..317 Token(Error@315..317 "'r")
+  recovery Missing 423..423 Node(Missing@423..423)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 284..284, cause: Structural(StructuralDiagnostic { kind: Missing, range: 284..284, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 313..314, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 313..314, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 315..317, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 315..317, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 423..423, cause: Structural(StructuralDiagnostic { kind: Missing, range: 423..423, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(9) }) }
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-wrong-head.yu: 644 bytes, 4 recoveries, 4 diagnostics, 4 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..215  stone
+  TypeApplyArgument 277..287  (list 'a)
+  WhereClause 293..318 where 'a: Label(out = 'r)
+  TypeApplyArgument 375..378  'a
+  TypeApplyArgument 416..426  (list 'a)
+  TypeApplyArgument 500..503  'a
+  TypeApplyArgument 556..561  seed
+  recovery Missing 284..284 Node(Missing@284..284)
+  recovery Error 313..314 Token(Error@313..314 "=")
+  recovery Error 315..317 Token(Error@315..317 "'r")
+  recovery Missing 423..423 Node(Missing@423..423)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 284..284, cause: Structural(StructuralDiagnostic { kind: Missing, range: 284..284, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 313..314, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 313..314, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 315..317, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 315..317, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 423..423, cause: Structural(StructuralDiagnostic { kind: Missing, range: 423..423, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(9) }) }
+snapshot/notes/handoff/verification/c594/i116/fixtures/spare-right-head.yu: 682 bytes, 7 recoveries, 7 diagnostics, 7 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..215  stone
+  TypeApplyArgument 277..287  (list 'a)
+  WhereClause 293..318 where 'a: Label(out = 'r)
+  TypeApplyArgument 375..378  'a
+  TypeApplyArgument 416..426  (list 'a)
+  TypeApplyArgument 500..503  'a
+  TypeApplyArgument 556..566  (list 'a)
+  WhereClause 572..599 where 'a: Label(out = rose)
+  recovery Missing 284..284 Node(Missing@284..284)
+  recovery Error 313..314 Token(Error@313..314 "=")
+  recovery Error 315..317 Token(Error@315..317 "'r")
+  recovery Missing 423..423 Node(Missing@423..423)
+  recovery Missing 563..563 Node(Missing@563..563)
+  recovery Error 592..593 Token(Error@592..593 "=")
+  recovery Error 594..598 Token(Error@594..598 "rose")
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 284..284, cause: Structural(StructuralDiagnostic { kind: Missing, range: 284..284, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 313..314, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 313..314, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 315..317, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 315..317, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 423..423, cause: Structural(StructuralDiagnostic { kind: Missing, range: 423..423, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(9) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [36, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 4 }, primary: 563..563, cause: Structural(StructuralDiagnostic { kind: Missing, range: 563..563, ordinal: 4, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [36, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(12) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [36, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 5 }, primary: 592..593, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 592..593, ordinal: 5, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [36, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(12) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [36, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 6 }, primary: 594..598, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 594..598, ordinal: 6, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [36, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(12) }) }
+snapshot/notes/handoff/verification/c594/fixtures/ambiguous-output.yu: 593 bytes, 4 recoveries, 4 diagnostics, 4 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..214  seed
+  TypeApplyArgument 275..281  stone
+  TypeApplyArgument 343..353  (list 'a)
+  WhereClause 359..386 where 'a: Label(out = rose)
+  TypeApplyArgument 445..448  'a
+  TypeApplyArgument 486..496  (list 'a)
+  recovery Missing 350..350 Node(Missing@350..350)
+  recovery Error 379..380 Token(Error@379..380 "=")
+  recovery Error 381..385 Token(Error@381..385 "rose")
+  recovery Missing 493..493 Node(Missing@493..493)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [24, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 350..350, cause: Structural(StructuralDiagnostic { kind: Missing, range: 350..350, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [24, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(8) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [24, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 379..380, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 379..380, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [24, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(8) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [24, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 381..385, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 381..385, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [24, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(8) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [30, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 493..493, cause: Structural(StructuralDiagnostic { kind: Missing, range: 493..493, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [30, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(10) }) }
+snapshot/notes/handoff/verification/c594/fixtures/same-head-mismatch.yu: 528 bytes, 4 recoveries, 4 diagnostics, 4 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..215  stone
+  TypeApplyArgument 277..287  (list 'a)
+  WhereClause 293..321 where 'a: Label(out = azure)
+  TypeApplyArgument 380..383  'a
+  TypeApplyArgument 421..431  (list 'a)
+  recovery Missing 284..284 Node(Missing@284..284)
+  recovery Error 313..314 Token(Error@313..314 "=")
+  recovery Error 315..320 Token(Error@315..320 "azure")
+  recovery Missing 428..428 Node(Missing@428..428)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 284..284, cause: Structural(StructuralDiagnostic { kind: Missing, range: 284..284, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 313..314, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 313..314, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 315..320, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 315..320, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 428..428, cause: Structural(StructuralDiagnostic { kind: Missing, range: 428..428, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(9) }) }
+snapshot/notes/handoff/verification/c594/fixtures/stone-release.yu: 527 bytes, 4 recoveries, 4 diagnostics, 4 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..215  stone
+  TypeApplyArgument 277..287  (list 'a)
+  WhereClause 293..318 where 'a: Label(out = 'r)
+  TypeApplyArgument 375..378  'a
+  TypeApplyArgument 416..426  (list 'a)
+  recovery Missing 284..284 Node(Missing@284..284)
+  recovery Error 313..314 Token(Error@313..314 "=")
+  recovery Error 315..317 Token(Error@315..317 "'r")
+  recovery Missing 423..423 Node(Missing@423..423)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 284..284, cause: Structural(StructuralDiagnostic { kind: Missing, range: 284..284, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 313..314, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 313..314, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 315..317, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 315..317, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 423..423, cause: Structural(StructuralDiagnostic { kind: Missing, range: 423..423, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(9) }) }
+snapshot/notes/handoff/verification/c594/fixtures/keep-rec.yu: 519 bytes, 4 recoveries, 4 diagnostics, 4 error tokens, lossless=true
+  TypeApplyArgument 88..91  'a
+  TypeApplyArgument 144..149  seed
+  TypeApplyArgument 209..215  stone
+  TypeApplyArgument 277..287  (list 'a)
+  WhereClause 293..318 where 'a: Label(out = 'r)
+  TypeApplyArgument 375..378  'a
+  TypeApplyArgument 416..426  (list 'a)
+  recovery Missing 284..284 Node(Missing@284..284)
+  recovery Error 313..314 Token(Error@313..314 "=")
+  recovery Error 315..317 Token(Error@315..317 "'r")
+  recovery Missing 423..423 Node(Missing@423..423)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 284..284, cause: Structural(StructuralDiagnostic { kind: Missing, range: 284..284, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [21, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, kind: RawError, ordinal: 1 }, primary: 313..314, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 313..314, ordinal: 1, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 1], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, kind: RawError, ordinal: 2 }, primary: 315..317, cause: Structural(StructuralDiagnostic { kind: ErrorGroup, range: 315..317, ordinal: 2, path: [Root, ImplDeclaration, IndentedStatementBlock, WhereClause, TypeExpression, TypeCallTail, TypeCallClose], occurrence_path: [21, 4, 2, 3, 2, 2, 3], slot: None, direct_root_ordinal: Some(7) }) }
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 3 }, primary: 423..423, cause: Structural(StructuralDiagnostic { kind: Missing, range: 423..423, ordinal: 3, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [27, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(9) }) }
+direct-azure.yu: 212 bytes, 1 recoveries, 1 diagnostics, 1 error tokens, lossless=true
+  TypeApplyArgument 30..33  'a
+  TypeApplyArgument 86..96  (list 'a)
+  recovery Missing 93..93 Node(Missing@93..93)
+  diagnostic SyntaxDiagnostic { identity: SyntaxDiagnosticIdentity { occurrence_path: [6, 2, 1, 1, 0, 3], slot: None, kind: Missing, ordinal: 0 }, primary: 93..93, cause: Structural(StructuralDiagnostic { kind: Missing, range: 93..93, ordinal: 0, path: [Root, ImplDeclaration, TypeExpression, TypeApplyArgument, TypeExpression, ParenthesizedTypeGroup], occurrence_path: [6, 2, 1, 1, 0, 3], slot: None, direct_root_ordinal: Some(2) }) }
