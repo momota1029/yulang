@@ -1,0 +1,44 @@
+{
+  "parent": "8428aff239a74b697b295ffeec0fcc5eb309ce99",
+  "supervisor": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "stageA": {
+    "sha": "b80273fd4a78ac43fee63e594dd9850fa2af9a91",
+    "pins": {
+      "lean/Audit/Cycle615RankWalk.lean": "3b5a83963927ec0d6877fc07ce2670815da5b52a",
+      "lean/Audit/Cycle615S2Rank.lean": "427e85cc5581c2c0a011d9540fe73e64e612c1d2",
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S2Ranked615.lean": "314177458cf655326845de5c13c10beb7d9e7250",
+      "lean/Audit.lean": "4722caf87cfb17bbb290a884d657299d67f847ea",
+      "lean/Yulang.lean": "55f17596393b706cad1dae25bb50a86697832f6e",
+      "notes/handoff/dots-main-heartbeat.md": "716f9c95876b1593d2ba18cd04b18f75c6b6e687",
+      "notes/handoff/verification/c615/baseline-additions.json": "b6c29362ca1c3c13839ee122d9eefec4f2c99f7c",
+      "notes/handoff/verification/c615/compile.sh.txt": "69a8af1f3d816d5da3596cf27dea1c5a42600070",
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RankShare615.lean": "95e3253f5a68f724a374e3ba8d75ce5f4f467d37",
+      "notes/handoff/verification/c615/baseline-build.txt": "956295f8c296d88579af9e54a502c0be10d0ae9a",
+      "notes/heartbeat/dots-main.md": "716f9c95876b1593d2ba18cd04b18f75c6b6e687",
+      "notes/handoff/verification/c615/local-A.txt": "a2445fa7b8a0d300b4c59f5a54f9bf31761cd779"
+    }
+  },
+  "stageB": {
+    "sha": "c6eaec876079ded219f34757667dd2e294b9decb",
+    "pins": {
+      "lean/Audit/Cycle615RankedControls.lean": "1539c1abbb0067d6881eef8394fdd95a03020b9d",
+      "lean/Audit/Cycle615FusedRank.lean": "f2a1675cab5a5c6eb5eaa8e23e133c322e0c072f",
+      "lean/Yulang.lean": "21088968939e0e3363f5c926ad3eeda7f33ccfd1",
+      "lean/README.md": "8f5d2004f09b5d64ac1b8e6107ddb231fd1c4a4d",
+      "lean/Audit.lean": "bea112685bcc67be8183cd332b5e7a45a4898947",
+      "notes/handoff/dots-main-heartbeat.md": "033260f1c8c6e3a2100d4405d3746e1d8243c9f8",
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RankedPrepare615.lean": "bd6836aa9e8ea8d64ca409708e3b39214216eed8",
+      "notes/handoff/verification/c615/README.md": "66870bcb506cc30cf88b6242f228f970780b58e9",
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RankedBytes615.lean": "2cedad8a88cd5f4e5a6f67edc19ab3832b9a57c7",
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RankedControls615.lean": "29810cd2b58423f16693150e7e8504afc6f26e35",
+      "notes/handoff/verification/c615/ReplayRanked615.lean.txt": "23474d800f059361bee679392bfcb9ff664d69e6",
+      "notes/handoff/verification/c615/run-archive.sh.txt": "90168233e97ae7101fda0bf56946542b4d2602bc",
+      "notes/handoff/verification/c615/local-B.txt": "7450ef52d9a78348665e39680a5cb2ddee06ec58",
+      "notes/handoff/verification/c615/runtime-local.txt": "f2cf56532eb18bdfd58b4807c257a362576e68ac",
+      "notes/handoff/verification/c615/published-A.txt": "a2445fa7b8a0d300b4c59f5a54f9bf31761cd779",
+      "notes/heartbeat/dots-main.md": "033260f1c8c6e3a2100d4405d3746e1d8243c9f8"
+    }
+  },
+  "toolchain": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+  "sourceReplay": "25 unique theorem axioms; 240 inputs and written controls"
+}
