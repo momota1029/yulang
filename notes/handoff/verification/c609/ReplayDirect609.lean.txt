@@ -1,0 +1,70 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5PacketPositive609
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.Replay
+open SurfaceA2Goal594 S1 S1.File596 Childless PostOutput Inspect.Archive604 Inspect.Synthetic604
+open SurfaceA1Goal570 (key)
+open InputCoordinates475 (rawAt registryAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 200000000
+
+def checkPrepared (f : File) (q : Nat) (c : Call) (b : ByteArray) : IO Unit := do
+  let some packet := lowerOriginalPacket b q | throw (IO.userError "source-positive original failed prewrite Packet")
+  let [(i,_)] := I116.eligibleRoles f c | throw (IO.userError "source-positive roles were not a singleton")
+  let some registry := (I116.authoredEntries f).mapM (typedDecl f)
+    | throw (IO.userError "independent typed declarations missing")
+  if packet.occurrence != q || packet.problem.root.occurrence != [q] ||
+      packet.problem.root.demand.role != key i ||
+      (rawAt packet.problem).equations != I116.authoredBaseRows f q c ||
+      registryAt packet.problem != registry || !packet.problem.state.retained.isEmpty then
+    throw (IO.userError "live Packet does not match independent written positions")
+
+def mark (b : ByteArray) (q : Nat) : IO (Nat × Nat × Nat × Nat) := do
+  let some f := decodeOriginalAssociatedFile b | throw (IO.userError "archive bytes did not decode")
+  let some (.call c) := atStmt f q | throw (IO.userError "archive call not at its original index")
+  let noChild := readChildlessTicket b q
+  let oneChild := readReleaseTicket b q
+  match I116.sourceOutcome f c with
+  | .accepted s a =>
+    checkPrepared f q c b
+    match s.child with
+    | none =>
+      let some t := noChild | throw (IO.userError "zero/one output original failed childless ticket")
+      if t.root != s.root || t.after != a || !checkChildlessTicket b q t || oneChild.isSome ||
+        t.rawAddresses != List.range (I116.authoredBaseRows f q c).length || !t.rawSteps.isEmpty then
+        throw (IO.userError "childless physical wire diverged")
+      return (1,0,0,0)
+    | some _ =>
+      let some t := oneChild | throw (IO.userError "ground positive failed two-write ticket")
+      if t.pick != s || t.after != a || !checkReleaseTicket b q t || noChild.isSome then
+        throw (IO.userError "two-write branch or root boundary diverged")
+      return (0,1,0,0)
+  | .outputMismatch .. =>
+    if noChild.isSome || oneChild.isSome || !(readAfterWrite b q).isSome then
+      throw (IO.userError "late mismatch lost its prior write or acquired a positive ticket")
+    return (0,0,1,0)
+  | _ =>
+    if noChild.isSome || oneChild.isSome then throw (IO.userError "nonpositive source acquired positive wire")
+    return (0,0,0,1)
+
+def add (a b : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
+  (a.1+b.1,a.2.1+b.2.1,a.2.2.1+b.2.2.1,a.2.2.2+b.2.2.2)
+def run : IO Unit := do
+  let mut total := (0,0,0,0)
+  for src in Archive604.cases do
+    total := add total (← mark src.original.toByteArray src.call)
+  if total.1+total.2.1+total.2.2.1+total.2.2.2 != 73 || total.2.1 != 22 || total.2.2.1 != 2 then
+    throw (IO.userError s!"unexpected archive partition {repr total}")
+  IO.println s!"PASS 73 parser-archived original calls: (childless, two-write, mismatch, nonpositive)={repr total}"
+  let mut synthetic := (0,0,0,0)
+  for n in [0,1,2,3,4,5,8,13] do
+    let bytes := (full n).text.toByteArray
+    for d in [0,1,2,3] do
+      synthetic := add synthetic (← mark bytes (12+n+d))
+  if synthetic.1+synthetic.2.1+synthetic.2.2.1+synthetic.2.2.2 != 32 || synthetic.2.1 != 4 then
+    throw (IO.userError s!"unexpected synthetic partition {repr synthetic}")
+  IO.println s!"PASS 32 independent synthetic original calls: (childless, two-write, mismatch, nonpositive)={repr synthetic}"
+#eval run
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.Replay

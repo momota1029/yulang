@@ -1,0 +1,52 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.actual_prepared_context_assembles_its_own_source_packet": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.successful_original_packet_has_the_exact_live_prewrite_context": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.a_positive_original_pick_supplies_the_packet_role_without_output_data": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.positive_i116_and_actual_singleton_roster_share_the_original_packet": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.fixed_i116_evidence_does_not_force_a_direct_write_to_its_source_slot": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.the_original_ground_and_childless_checks_cannot_both_accept_one_call": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.a_different_childless_wire_cannot_be_original_physical_evidence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.every_i116_positive_source_has_a_prepared_packet_with_its_canonical_evidence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.Examples.actual_direct_packet_distinguishes_original_24_from_fresh_unwritten_30": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Packet609.Examples.original_captured_two_write_release_also_reaches_a_real_prepared_packet": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}
