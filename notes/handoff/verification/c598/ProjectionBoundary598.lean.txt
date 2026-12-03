@@ -1,0 +1,15 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2Actual598
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2
+open S2.Actual598
+def unchangedWidthChangedBody : String := "enum seed = one\n\nenum stone = pebble\n\nenum rose = flower\n\nenum azure = color\n\nrole Label 'a:\n    type out\n    our x.label: () -> str\n\nimpl Label seed:\n    type out = rose\n    our x.label u = \"reed\"\n\nimpl Label stone:\n    type out = azure\n    our x.label u = \"stone\"\n\nimpl Label (list 'a):\n    where 'a: Label(out = 'r)\n    type out = 'r\n    our xs.label u = \"pack\"\n\nrole Keep 'a:\n    our x.keep: () -> str\n\nimpl Keep (list 'a):\n    our xs.keep u = \"kept\"\n\nmy loop(n: int) = {next: loop n}\n\nmy result = [seed::one].label ()\n"
+
+#eval (do
+  let old := originalText.toByteArray
+  let current := unchangedWidthChangedBody.toByteArray
+  unless old != current && old.size == current.size &&
+    checkPrefix old 11 actualPrefix && checkPrefix current 11 actualPrefix do
+    throw (IO.userError "ordinary prefix should not certify the entire original body")
+  IO.println "EXACT same ordinary certificate for different original files with equal-width, irrelevant body text"
+  : IO Unit)
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2

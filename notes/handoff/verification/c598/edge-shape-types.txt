@@ -1,0 +1,68 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.interval_edges_implement_independent_full_original_order
+  (p : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.LexicalTransfer) (q : Nat)
+  (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt)
+  (c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call)
+  (call : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt p.file q c) :
+  (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.makePrefix p q s c).edges =
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.sourceEdges p.file q c
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.independent_written_equations_use_only_the_ordinary_source_shape
+  (f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File) (q : Nat)
+  (c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call) :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.authoredBaseRows f q c =
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.equationsFromShape
+      (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf f) q c.operand
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.independent_written_edges_use_only_the_ordinary_source_shape
+  (f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File) (q : Nat)
+  (c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call) :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.sourceEdges f q c =
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.edgesFromShape
+      (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf f) q c.operand
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.same_ordinary_source_shape_forces_identical_prewriting_logical_prefix
+  {b d : ByteArray} {q : Nat} {x y : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {p r : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.LexicalTransfer}
+  {s t :
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  {c a : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  (hx : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal b q = some x)
+  (hy : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal d q = some y)
+  (pRead : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer b = some p)
+  (rRead : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer d = some r)
+  (sLoc : p.file.rows[q]? = some s) (tLoc : r.file.rows[q]? = some t)
+  (sCall : s.value = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt.call c)
+  (tCall : t.value = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt.call a)
+  (shape :
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf p.file =
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf r.file)
+  (operand : c.operand = a.operand) :
+  x.equations = y.equations ∧
+    x.edges = y.edges ∧
+      x.eqAddresses = y.eqAddresses ∧ x.edgeAddresses = y.edgeAddresses ∧ x.preSteps = [] ∧ y.preSteps = []
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.original_call_alone_produces_the_prewriting_prefix {b : ByteArray}
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  (auth : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f)
+  (call : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt f q c) :
+  ∃ p row,
+    p.file = f ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer b = some p ∧
+        p.file.rows[q]? = some row ∧
+          row.value = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt.call c ∧
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal b q =
+              some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.makePrefix p q row c)
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.two_original_files_with_the_same_ordinary_shape_have_the_same_logical_prefix
+  {b d : ByteArray} {f g : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c a : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  (hf : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f)
+  (hg : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile d g)
+  (cf : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt f q c)
+  (cg : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt g q a)
+  (shape :
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf f =
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ordinaryShapeOf g)
+  (op : c.operand = a.operand) :
+  ∃ x y,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal b q = some x ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal d q = some y ∧
+        x.equations = y.equations ∧
+          x.edges = y.edges ∧
+            x.eqAddresses = y.eqAddresses ∧ x.edgeAddresses = y.edgeAddresses ∧ x.preSteps = [] ∧ y.preSteps = []

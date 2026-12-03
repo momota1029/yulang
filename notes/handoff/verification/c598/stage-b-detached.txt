@@ -1,0 +1,13 @@
+0	2.56	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Prefix598
+0	1.75	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Goal598
+0	3.06	Yulang.GeneralDeclarativeI65I74SurfaceA2S2CorpusData598
+0	2.5	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Rows598
+0	1.76	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Slots598
+0	1.94	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Ingress598
+0	34.31	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Actual598
+0	9.16	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Isolation598
+0	1.58	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Origins598
+0	2.12	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Unique598
+0	2.04	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Wire598
+0	52.36	Yulang.GeneralDeclarativeI65I74SurfaceA2S2Contrast598
+PASS 12 strict modules from pinned fetched commit

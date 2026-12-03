@@ -4744,3 +4744,5 @@ The same source witness and the same full assignment are retained.
 - Cycle597 / S1: independent original UTF-8 statement framing, a direct byte certificate, and every raw associated child (including the entire literal where path) rebased inside its actual owner. ScopedS1SourceTransfer closes this canonical syntax stage, with a full application to genuine Rust evidence. Wider production-parser equivalence is a separate residual; no inference Packet, S2 supply, selection, or K2 change. [Report](../notes/handoff/dots-cycle-597.md).
 
 - Cycle598 / S2: freeze the original-byte ordinary prefix and reserve source-associated result sites separately from ordinary variables. Neither selection nor writing is performed by this stage. [Design](../notes/design/dots-cycle-598-s2-ordinary-prefix.md).
+
+- Cycle598 supplement: ordered interval transport, the same logical prefix for two original files with the same ordinary source shape, and a separate physical receipt/certificate check. The scoped S2 target is frozen; final typed declarations, selected writes, and their post-state are not proved here.

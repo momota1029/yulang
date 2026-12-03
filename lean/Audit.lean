@@ -11064,3 +11064,11 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.equationVariables
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WrittenOrdinaryOrigin
+
+-- C598: exact edge order and logical source projection.
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.interval_edges_implement_independent_full_original_order
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.independent_written_equations_use_only_the_ordinary_source_shape
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.independent_written_edges_use_only_the_ordinary_source_shape
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.same_ordinary_source_shape_forces_identical_prewriting_logical_prefix
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.original_call_alone_produces_the_prewriting_prefix
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.two_original_files_with_the_same_ordinary_shape_have_the_same_logical_prefix

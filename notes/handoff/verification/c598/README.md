@@ -56,3 +56,7 @@ pre-steps on the same lowered prefix. S3 integrates source-proved
 `typedDecl`/`typedWhere`; neither assignment to actual demand
 instances, K2, nor general parser refinement comes from the reservation
 arithmetic. Do not reinterpret absence of a prefix as a K2 diagnosis.
+
+## C supplement
+
+Exact full interval order was proved in C, resolving the ordered-alias component noted above. The next step is to assemble the separate verified conditions of the unchanged frozen S2 proposition. The projection control is intentional: an irrelevant same-width body edit can have exactly the same ordinary certificate; this certificate does not attest the full original file on its own.
