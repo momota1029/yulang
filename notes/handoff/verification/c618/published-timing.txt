@@ -1,0 +1,54 @@
+repeated actual route round 0 separate C617: 514126581 ns, checksum 13600
+repeated actual route round 0 memo reference C618: 38351736 ns, checksum 13600
+repeated actual route round 0 stream C618: 37982207 ns, checksum 13600
+repeated actual route round 1 stream C618: 38481872 ns, checksum 13600
+repeated actual route round 1 memo reference C618: 37170160 ns, checksum 13600
+repeated actual route round 1 separate C617: 530538527 ns, checksum 13600
+repeated actual route round 2 separate C617: 512567725 ns, checksum 13600
+repeated actual route round 2 memo reference C618: 37008916 ns, checksum 13600
+repeated actual route round 2 stream C618: 36097889 ns, checksum 13600
+repeated actual route round 3 stream C618: 37475881 ns, checksum 13600
+repeated actual route round 3 memo reference C618: 39634244 ns, checksum 13600
+repeated actual route round 3 separate C617: 531407680 ns, checksum 13600
+repeated actual route round 4 separate C617: 494835013 ns, checksum 13600
+repeated actual route round 4 memo reference C618: 37763557 ns, checksum 13600
+repeated actual route round 4 stream C618: 37680952 ns, checksum 13600
+repeated actual route round 5 stream C618: 36834653 ns, checksum 13600
+repeated actual route round 5 memo reference C618: 37091421 ns, checksum 13600
+repeated actual route round 5 separate C617: 506229575 ns, checksum 13600
+many sparse rejected keys round 0 separate C617: 223551134 ns, checksum 13056
+many sparse rejected keys round 0 memo reference C618: 27541994 ns, checksum 13056
+many sparse rejected keys round 0 stream C618: 20645847 ns, checksum 13056
+many sparse rejected keys round 1 stream C618: 20398215 ns, checksum 13056
+many sparse rejected keys round 1 memo reference C618: 27310116 ns, checksum 13056
+many sparse rejected keys round 1 separate C617: 226673884 ns, checksum 13056
+many sparse rejected keys round 2 separate C617: 222733324 ns, checksum 13056
+many sparse rejected keys round 2 memo reference C618: 27782877 ns, checksum 13056
+many sparse rejected keys round 2 stream C618: 21344258 ns, checksum 13056
+many sparse rejected keys round 3 stream C618: 20673890 ns, checksum 13056
+many sparse rejected keys round 3 memo reference C618: 27827354 ns, checksum 13056
+many sparse rejected keys round 3 separate C617: 222713694 ns, checksum 13056
+many sparse rejected keys round 4 separate C617: 236677146 ns, checksum 13056
+many sparse rejected keys round 4 memo reference C618: 28797143 ns, checksum 13056
+many sparse rejected keys round 4 stream C618: 21108213 ns, checksum 13056
+many sparse rejected keys round 5 stream C618: 20915784 ns, checksum 13056
+many sparse rejected keys round 5 memo reference C618: 27450316 ns, checksum 13056
+many sparse rejected keys round 5 separate C617: 231125101 ns, checksum 13056
+archive mix round 0 separate C617: 1055244227 ns, checksum 5187
+archive mix round 0 memo reference C618: 458209683 ns, checksum 5187
+archive mix round 0 stream C618: 455196799 ns, checksum 5187
+archive mix round 1 stream C618: 455539185 ns, checksum 5187
+archive mix round 1 memo reference C618: 500241932 ns, checksum 5187
+archive mix round 1 separate C617: 1017216613 ns, checksum 5187
+archive mix round 2 separate C617: 1036729204 ns, checksum 5187
+archive mix round 2 memo reference C618: 481158371 ns, checksum 5187
+archive mix round 2 stream C618: 470293178 ns, checksum 5187
+archive mix round 3 stream C618: 507120006 ns, checksum 5187
+archive mix round 3 memo reference C618: 513635957 ns, checksum 5187
+archive mix round 3 separate C617: 1062961431 ns, checksum 5187
+archive mix round 4 separate C617: 1049544614 ns, checksum 5187
+archive mix round 4 memo reference C618: 463634412 ns, checksum 5187
+archive mix round 4 stream C618: 454608888 ns, checksum 5187
+archive mix round 5 stream C618: 479435288 ns, checksum 5187
+archive mix round 5 memo reference C618: 455413001 ns, checksum 5187
+archive mix round 5 separate C617: 1115211390 ns, checksum 5187

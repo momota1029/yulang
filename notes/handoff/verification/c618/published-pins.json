@@ -1,0 +1,22 @@
+{
+  "readbackCommit": "a18a8f86bb7f725381767d960c802c30eab82975",
+  "baselineSources": 4588,
+  "strictRebuild": 217,
+  "verifiedReused": 4371,
+  "lean": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+  "status": 0,
+  "pins": {
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ClaimCache618.lean": "8be1dde756f73a5c777993891bbd61d801a02ef1",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ClaimReference618.lean": "f52b7e57769e27eb01410748055833aa94138275",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ClaimStream618.lean": "cb425fa000f5e3ddd1987d070a87286aeed47a9f",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ClaimEvidence618.lean": "d3370c674f58ea1049284f48d448c24dda76daae",
+    "lean/Audit/Cycle618ClaimReference.lean": "3277b68eebaa60cfd2297701cc13d0024e4cb074",
+    "lean/Audit/Cycle618ClaimEvidence.lean": "aa8884bb6c02307a0045dd5f67d10f7fc57c0928",
+    "lean/Audit/Cycle618ClaimCache.lean": "c7c9c188cdbe893eafdb5ef881f61165bcb85206",
+    "lean/Audit/Cycle618ClaimStream.lean": "f421c3971fb4d05546f427df4cd14450efc52776",
+    "notes/handoff/verification/c618/ClaimDependencies618.lean.txt": "c050f05e25e1cf0c0a9cd31f247f58f74a7f5c93",
+    "notes/handoff/verification/c618/CountClaims618.lean.txt": "5d6ae6491f655691ced289241e23c3ae769642ea",
+    "notes/handoff/verification/c618/ReplayClaim618.lean.txt": "03a976174393fa0daf4ddb5a4ccc7a1ef1ecd394",
+    "notes/handoff/verification/c618/LocalTiming618.lean.txt": "c0ef3cbacd46257bf86f1fc9a2222d24d7e7ec41"
+  }
+}
