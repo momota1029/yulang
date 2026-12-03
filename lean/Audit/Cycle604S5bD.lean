@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectCall604
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect
+#print axioms computed_demand_trace_has_the_original_call_and_item_port
+#print axioms demand_bearing_trace_cannot_be_reused_at_another_original_call

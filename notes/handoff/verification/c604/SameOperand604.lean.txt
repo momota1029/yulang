@@ -1,0 +1,53 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectCall604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectActual604
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.SameOperand604
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (itemType)
+open Inspect
+set_option maxRecDepth 16000
+set_option maxHeartbeats 20000000
+
+def twinDemand : File :=
+  fileOf (rows (.named "rose") (.named "rose") seedCall ++
+      [.call {seedCall with binding := "repeated"}])
+
+def twinRecursion : File :=
+  let ss := rows (.named "rose") (.named "rose") seedCall
+  let backup := {loop with name:="secondLoop",callee:="secondLoop"}
+  fileOf (ss.take 11 ++ [.recursive backup,.call recLabelCall,
+    .call {recLabelCall with binding:="secondResult",operand:=.recCall "secondLoop" 0}])
+
+def checkSiblingRecursion : IO Unit := do
+  let b := twinRecursion.text.toByteArray
+  let some (.inspected d₁ (.recordRoot first tag entry port) reads₁) := runOriginal b 12
+    | throw (IO.userError "first genuine recursion missing")
+  let some (.inspected d₂ (.recordRoot second tag' entry' port') reads₂) := runOriginal b 13
+    | throw (IO.userError "second genuine recursion missing")
+  if reads₁ != reads₂ || first != 10 || second != 11 || tag != tag' ||
+     entry != 2 || entry' != 2 || port != itemType 12 || port' != itemType 13 then
+    throw (IO.userError "same-label recursion witnesses did not retain physical owners")
+  if checkOriginalTrace b 12 (.inspected d₁ (.recordRoot second tag entry port) reads₁) ||
+     checkOriginalTrace b 13 (.inspected d₂ (.recordRoot first tag' entry' port') reads₂) then
+    throw (IO.userError "alternate real binder with the same label was accepted")
+  IO.println "PASS two genuine same-field recursive binders: source-owner-only forgery rejected both ways"
+
+def run : IO Unit := do
+  let b := twinDemand.text.toByteArray
+  let some (.inspected d₁ h₁ a₁) := runOriginal b 11
+    | throw (IO.userError "original named call did not reach a head")
+  let some (.inspected d₂ h₂ a₂) := runOriginal b 12
+    | throw (IO.userError "same operand at second call did not reach a head")
+  let sameD := {d₁ with callOwner:=12,itemPort:=itemType 12}
+  let sameH := match h₁ with
+    | .named i key _ => .named i key (itemType 12)
+    | other => other
+  if a₁ != a₂ || sameD != d₂ || sameH != h₂ then
+    throw (IO.userError "same operand unexpectedly changed lexical demand or nominal head")
+  if checkOriginalTrace b 11 (.inspected d₂ h₂ a₂) ||
+     checkOriginalTrace b 12 (.inspected d₁ h₁ a₁) then
+    throw (IO.userError "same lexical demand and same nominal head bypassed the call port")
+  IO.println "PASS same operand, lexical where and attempt list but different original call ports; stale traces rejected both ways"
+  checkSiblingRecursion
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.SameOperand604

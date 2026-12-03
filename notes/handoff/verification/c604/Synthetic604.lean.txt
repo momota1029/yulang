@@ -1,0 +1,91 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectActual604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectGates604
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Synthetic604
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (key labelKey itemType)
+open Inspect
+set_option maxRecDepth 22000
+set_option maxHeartbeats 90000000
+
+def baseRole : Role := {labelRole with name := "Base"}
+def rivalRole : Role := {labelRole with name := "Rival"}
+def otherParentRole : Role := {labelRole with name := "OtherParent",method := "later"}
+
+def childImpl (i : Nat) : Impl :=
+  let src := if i % 2 == 0 then seedImpl else stoneImpl
+  let result := if (i/2) % 2 == 0 then "rose" else "azure"
+  {src with role:=baseRole.name,output:=some ⟨"out",.named result⟩,body:="body"++toString i}
+
+def inParent (other : Bool) : Impl :=
+  let d := parent (.named "rose") (.named "rose")
+  let r := if other then otherParentRole.name else labelRole.name
+  let m := if other then otherParentRole.method else labelRole.method
+  let w := d.whereClause.map (fun clause => {clause with role := baseRole.name})
+  {d with role := r, method := m, whereClause := w}
+
+def rootCall (other recurse : Bool) : Call :=
+  let c := if recurse then recLabelCall else seedCall
+  let n := (if other then "other" else "primary") ++ (if recurse then "Rec" else "Named")
+  let m := if other then "later" else "label"
+  {c with binding := n, method := m}
+
+def full (n : Nat) : File := fileOf
+  ([.enum "seed" "one",.enum "stone" "pebble",.enum "rose" "flower",.enum "azure" "color",
+    .role labelRole,.role baseRole,.role rivalRole,.role otherParentRole,
+    .impl {seedImpl with role:=rivalRole.name}] ++
+    (List.range n).map (fun i => .impl (childImpl i)) ++
+    [.impl (inParent false),.impl (inParent true),.recursive loop,
+     .call (rootCall false false),.call (rootCall false true),
+     .call (rootCall true false),.call (rootCall true true)])
+
+def expect (n : Nat) (other recurse : Bool) : IO (Nat × Nat × Nat) := do
+  let f := full n
+  let b := f.text.toByteArray
+  let root := 9+n+(if other then 1 else 0)
+  let q := 12+n+(if other then 2 else 0)+(if recurse then 1 else 0)
+  let role := if other then 7 else 4
+  let ordinal := n+1+(if other then 1 else 0)
+  let expected : List Attempt := (List.range n).map (fun i =>
+    ⟨9+i,1+i,.rigid (key (i%2)),(!recurse && (i%2==0))⟩)
+  let some got := runOriginal b q | throw (IO.userError s!"valid stress source not read n={n} q={q}")
+  let check (d : Demand) : IO Unit := do
+    if d.callOwner != q || d.parent != ⟨role,root,ordinal⟩ || d.childRole != key 5 ||
+       d.capturedBinder != key root || d.itemPort != itemType q ||
+       d.clauseByte >= d.outputByte then
+      throw (IO.userError s!"wrong physical stamp n={n} : {repr d}")
+  match got with
+  | .noChildHead d =>
+    if n != 0 then throw (IO.userError "legitimate child heads omitted")
+    check d
+    return (d.clauseByte,d.outputByte,0)
+  | .inspected d h attempts =>
+    if n == 0 then throw (IO.userError "nonexistent child inspected")
+    check d
+    let want : OuterRead :=
+      if recurse then .recordRoot (11+n) (labelKey "next") 2 (itemType q)
+      else .named 0 (key 0) (itemType q)
+    if h != want || attempts != expected || !checkOriginalTrace b q got then
+      throw (IO.userError s!"wrong independently specified head/candidate coverage n={n} q={q}")
+    return (d.clauseByte,d.outputByte,attempts.length)
+  | _ => throw (IO.userError "unique written where failed to produce its first demand")
+
+def run : IO Unit := do
+  let mut fixtures := 0
+  let mut calls := 0
+  let mut attempts := 0
+  for n in [0,1,2,3,4,5,8,13] do
+    let a ← expect n false false
+    let b ← expect n false true
+    let c ← expect n true false
+    let d ← expect n true true
+    if a.1 != b.1 || a.2.1 != b.2.1 || c.1 != d.1 || c.2.1 != d.2.1 ||
+       a.1 == c.1 || a.2.1 == c.2.1 then
+      throw (IO.userError "same literal where in different owners was not physically disambiguated")
+    fixtures := fixtures+1
+    calls := calls+4
+    attempts := attempts+a.2.2+b.2.2+c.2.2+d.2.2
+  IO.println s!"PASS synthetic_files={fixtures} synthetic_calls={calls} ordered_child_attempts={attempts} max_child_rows=13 duplicate_where_owners_distinguished={fixtures} independent_empty_child_controls=4"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Synthetic604

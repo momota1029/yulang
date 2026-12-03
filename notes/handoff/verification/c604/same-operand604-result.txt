@@ -1,0 +1,2 @@
+PASS same operand, lexical where and attempt list but different original call ports; stale traces rejected both ways
+PASS two genuine same-field recursive binders: source-owner-only forgery rejected both ways

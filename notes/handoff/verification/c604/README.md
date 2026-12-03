@@ -29,3 +29,12 @@ head filters. The recursive anchor is a proved literal layout of the
 actual prepared least item, not an any-solution, invented interval or
 cache identity. The reader does not interpret or follow a field.
 A comparison, a mark, a record label, and a K2 verdict are distinct.
+
+C supplies separate typed child candidate membership, role/enum origins,
+ordinal order, exact truth marks and independence from expected output
+payloads. It also verifies mutation rejection by re-reading the original
+bytes. D proves that a demand-bearing trace cannot be transplanted across
+calls even within one original file. Run replay-C.sh.txt and replay-D.sh.txt
+after the earlier scripts in the same detached output directory.
+Neither separate lemma package composes the frozen source theorem.
+The D replay also substitutes a different genuine original recursive binder with the same written field, while retaining the right call port. Those reports are rejected independently of simple numeric-out-of-range edits.

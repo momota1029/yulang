@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"; export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+name="${prefix}InspectCall604"
+"${cmd[@]}" -o "$d/oleans/$name.olean" "$name.lean"
+echo "PASS InspectCall604"
+"${cmd[@]}" Audit/Cycle604S5bD.lean > "$d/audit-D.txt"
+cmp "$d/audit-D.txt" ../verification/audit-D.txt
+echo "PASS exact Audit D"
+for x in Synthetic604 SameOperand604; do cp "../verification/$x.lean.txt" "$x.lean"; done
+"${cmd[@]}" Synthetic604.lean > "$d/synthetic604.txt"
+"${cmd[@]}" SameOperand604.lean > "$d/same-operand604.txt"
+cmp "$d/synthetic604.txt" ../verification/synthetic604-result.txt
+cmp "$d/same-operand604.txt" ../verification/same-operand604-result.txt
+cat "$d/synthetic604.txt" "$d/same-operand604.txt"
+python3 - <<'PY'
+from pathlib import Path
+import re
+s="\n".join(Path(f"../audit-{k}.txt").read_text() for k in "ABCD")
+hit=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",s,re.S))
+independent=set(re.findall(r"'([^']+)' does not depend on any axioms",s))
+assert not independent.intersection(hit)
+assert len(hit)+len(independent)==28,(len(hit),len(independent))
+assert all(set(k.strip() for k in r.split(",") if k.strip())<={"Classical.choice","propext","Quot.sound"} for r in hit.values())
+print("PASS 28 focused declarations; only standard axioms")
+PY

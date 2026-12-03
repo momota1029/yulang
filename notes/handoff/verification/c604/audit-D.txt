@@ -1,0 +1,6 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.computed_demand_trace_has_the_original_call_and_item_port' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.demand_bearing_trace_cannot_be_reused_at_another_original_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
