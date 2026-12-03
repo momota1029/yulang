@@ -1,0 +1,38 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RankedControls615
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.RankMutation615
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S1 S5.Inspect.Canonical610
+open S5.Inspect.Canonical610.Examples S5.Inspect.RootReuse614
+open S5.Inspect.Archive604 S5.Inspect.Synthetic604
+set_option maxRecDepth 26000
+set_option maxHeartbeats 250000000
+
+def altered (r : S2.Reservation) : List S2.Reservation :=
+  [{r with source := r.source+1}, {r with implOrdinal := r.implOrdinal+1},
+   {r with kind := match r.kind with | .implResult => .whereResult | .whereResult => .implResult},
+   {r with id := r.id+1}, {r with mark := {r.mark with owner := r.mark.owner+1}},
+   {r with raw := {r.raw with startByte := r.raw.startByte+1}}]
+
+def run : IO Unit := do
+  let mut positives := 0
+  let mut mutants := 0
+  let cases := S5.Inspect.Archive604.cases.map (fun x => (x.original.toByteArray,x.call)) ++
+    [(positive.text.toByteArray,11),(prefixedOriginal614.text.toByteArray,13)]
+  for (b, q) in cases do
+    if let some p := S2.lowerOriginalWithRankedPrefix b q then
+      if !S2.checkRankedPrefix615 b q p || !S2.checkPrefix b q p then
+        throw (IO.userError s!"bad original at {q}")
+      positives := positives+1
+      for (r,k) in p.reservations.zipIdx do
+        for m in altered r do
+          let pp := {p with reservations := p.reservations.set k m}
+          if S2.checkRankedPrefix615 b q pp || S2.checkPrefix b q pp then
+            throw (IO.userError s!"bad mutation at {q}, reservation {k}")
+          mutants := mutants+1
+  if positives < 60 || mutants < 200 then throw (IO.userError "nonvacuous controls unexpectedly absent")
+  IO.println s!"PASS C615 independent reservation-field mutation replay: {positives} exact prefixes, {mutants} rejected alterations"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.RankMutation615
