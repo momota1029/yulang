@@ -1,0 +1,4 @@
+PASS 73 original archived first-read/skip traces
+PASS actual controls: ground mismatch, recursive Keep/Label, no child, same-file call origins, genuine duplicate child, Spare, invalid input
+PASS 9 real archived recursive-field continuations and 64 nontraversals
+PASS 33 archived pre-head roots and 40 no-demand results; separate recursive no-child fixture in Cycle605DemandGate
