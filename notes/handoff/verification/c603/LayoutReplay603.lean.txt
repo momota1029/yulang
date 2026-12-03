@@ -1,0 +1,48 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5LayoutArchive603
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5FieldPorts603
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.LayoutReplay603
+open SurfaceA1Goal570 (returned rhsType itemType)
+open S5
+set_option maxRecDepth 16000
+set_option maxHeartbeats 30000000
+
+def run : IO Unit := do
+  let mut active := 0
+  let mut inactive := 0
+  let mut named := 0
+  for c in LayoutArchive603.cases do
+    let b := c.original.toByteArray
+    let some s := S4.lowerOriginal b c.call
+      | throw (IO.userError s!"missing original source {c.label}:{c.call}")
+    if s.recs.map (fun (i,r) => (i,r.field)) != c.written || s.originalPrefix.callOwner != c.call then
+      throw (IO.userError s!"wrong written solver roster {c.label}:{c.call}")
+    let projected := (readOriginalRecursiveLayout b c.call).map (fun (r,l) => (r.field,l))
+    match c.selected with
+    | none =>
+      if projected.isSome then throw (IO.userError "named item invented a selected recursive layout")
+      named := named+1
+    | some (i,label) =>
+      if projected != some (label,.aliased i c.call) then
+        throw (IO.userError s!"false selected recursive layout {c.label}:{c.call}")
+    for (i,r) in s.recs do
+      let layout := layoutFor s i
+      let isActive := c.selected.any (fun target => target.1 == i)
+      let should := if isActive then [returned i,rhsType i,itemType c.call] else [returned i,rhsType i]
+      if layout.ports != should || layout.entry != (if isActive then 2 else 0) ||
+          !layout.orderedEdges.all s.originalPrefix.edges.contains then
+        throw (IO.userError s!"wrong physical source port or absent original edge {c.label}:{c.call}:{i}")
+      if !(S4.runFieldReturn s i r .bottom).isSome then
+        throw (IO.userError s!"layout listed an uncomputed field {c.label}:{c.call}:{i}")
+      if isActive then
+        let projected := translateLocalEdge layout ((2,2) : NestedValueSolver.Edge 3)
+        let callItem := itemType c.call
+        if projected != some (callItem,callItem) ||
+           s.originalPrefix.edges.contains (callItem,callItem) then
+          throw (IO.userError "solver cache edge incorrectly counted as a physical source edge")
+        active := active+1
+      else inactive := inactive+1
+  IO.println s!"PASS archived_calls={LayoutArchive603.cases.length} selected_alias_layouts={active} unaliased_layouts={inactive} cache_self_edges_excluded={active} named_calls_without_recursive_item={named}"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.LayoutReplay603

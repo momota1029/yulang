@@ -33,3 +33,20 @@ part of the production import list.
 
 Run replay-A.sh.txt and then replay-B.sh.txt from the verification root
 with the fixed original input archive and separately rebuilt focused output.
+
+## Subsequent focused rehearsals
+
+C validates a unique physical root and rejects full typed-roster mutations;
+ordinary root election and its written child boundary are not K2.
+D separates a shared declaration and equal ordered rosters from distinct
+physical call preparations, using a real named call and a real recursive call.
+E pins the de-aliased and aliased local ingress layouts, the original raw
+ports and the literal packed output of the actual solver. Packing can hide
+physical entry identity. The independently generated layout archive checks
+both chosen and unchosen recursions. All auxiliary archive Lean sources are
+reconstructed from bytes in the verification area, not imported at runtime.
+Execute replay-C.sh.txt, replay-D.sh.txt and replay-E.sh.txt after A and B
+in the same detached verification tree. Each one has its own receipt.
+The final E composition supplies one prepared occurrence for unique root, written child boundary, and actual item stamp without asserting inspection.
+Finite ingress ports translate exactly to ordered original edges. The alias saturation cache's self-pair is not an original S2 edge; the test checks this separately on selected recursive calls.
+The literal padded alias template has two syntactic copies of one authored record reference; neither copy establishes a second physical field or an inspected path.

@@ -1,0 +1,33 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.physical_layout_has_unique_original_ports' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.packed_type_equality_does_not_distinguish_original_return_and_call_item' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.actual_authored_field_run_replays_its_stamped_layout_and_raw_edges' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.actual_recursive_item_value_is_the_stamped_packed_output' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.authored_recursive_call_supplies_its_stamped_actual_item' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.authored_named_item_cannot_borrow_a_recursive_item_layout' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.scoped_original_unique_root_supplies_one_preinspection_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.checked_singleton_original_roster_supplies_preinspection_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.actual_spare_positive_applies_the_combined_preinspection_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.local_solver_ingress_translates_exactly_to_stamped_ordered_raw_edges' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.authored_s2_edges_never_use_a_reflexive_physical_port' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.saturated_alias_cache_self_edge_is_not_an_authored_ingress_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.aliased_entry_has_two_syntactic_copies_of_the_same_return_port' depends on axioms: [propext]

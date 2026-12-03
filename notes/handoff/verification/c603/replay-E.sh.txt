@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"
+export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+for unit in FieldLayout603 FieldValue603 PreInspect603 FieldPorts603 Padding603; do
+  name="$prefix$unit"
+  "${cmd[@]}" -o "$d/oleans/$name.olean" "$name.lean"
+  echo "PASS $unit"
+done
+"${cmd[@]}" Audit/Cycle603S5E.lean > "$d/audit-E.txt"
+cmp "$d/audit-E.txt" ../verification/audit-E.txt
+echo "PASS exact Audit E"
+python3 ../verification/gen-layout603.py "$p/c599/fixtures" "$p/c599/parser-rows.txt" \
+ "${prefix}LayoutArchive603.lean" "$d/layout-counts.json"
+cmp "$d/layout-counts.json" ../verification/layout-counts.json
+cmp "${prefix}LayoutArchive603.lean" ../verification/LayoutArchive603.lean.txt
+echo "PASS independent original recursive layout regeneration"
+"${cmd[@]}" -o "$d/oleans/${prefix}LayoutArchive603.olean" "${prefix}LayoutArchive603.lean"
+cp ../verification/LayoutReplay603.lean.txt LayoutReplay603.lean
+"${cmd[@]}" LayoutReplay603.lean > "$d/layout603.txt"
+cmp "$d/layout603.txt" ../verification/layout603-result.txt
+cat "$d/layout603.txt"
+python3 - <<'PY'
+from pathlib import Path
+import re
+s="\n".join(Path(f"../audit-{i}.txt").read_text() for i in "ABCDE")
+hits=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",s,re.S))
+independent=set(re.findall(r"'([^']+)' does not depend on any axioms",s))
+assert not independent.intersection(hits)
+assert len(hits)+len(independent)==43,(len(hits),len(independent))
+assert all(set(a.strip() for a in r.split(",") if a.strip())<={"propext","Quot.sound","Classical.choice"} for r in hits.values())
+print("PASS 43 focused declarations; only standard axioms")
+PY
