@@ -1,0 +1,47 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597
+import Lean.Data.Json
+
+open Lean
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
+
+structure OracleFrame where
+  lo : Nat
+  hi : Nat
+  text : String
+  deriving FromJson
+
+def OracleFrame.toFrame (r : OracleFrame) : Frame := ⟨⟨r.lo,r.hi⟩,r.text⟩
+
+structure OracleCase where
+  octets : List Nat
+  expected : Option (List OracleFrame)
+  deriving FromJson
+
+def main (args : List String) : IO Unit := do
+  let [filename] := args | throw (IO.userError "expected one raw-oracle JSON input")
+  let text ← IO.FS.readFile filename
+  let cases : List OracleCase ← IO.ofExcept (Json.parse text >>= fromJson?)
+  let mut accepted := 0
+  let mut rejected := 0
+  let mut invalidOwner := 0
+  for c in cases do
+    let input := ByteArray.mk (c.octets.map UInt8.ofNat).toArray
+    let expected := c.expected.map (List.map OracleFrame.toFrame)
+    unless frameOriginal input == expected do
+      throw (IO.userError s!"byte segmentation disagreement: {c.octets}")
+    match expected with
+    | none => rejected := rejected+1
+    | some fs =>
+      accepted := accepted+1
+      unless reconstructFramedBytes fs == input && checkByteCertificate input fs do
+        throw (IO.userError s!"reconstruction disagreement: {c.octets}")
+      for f in fs do
+        unless input.extract f.span.startByte f.span.endByte == f.raw.toByteArray do
+          throw (IO.userError s!"sliced-byte disagreement: {c.octets}")
+      let bad := match fs with
+        | [] => [⟨⟨0,0⟩,""⟩]
+        | h::t => {h with span := {h.span with endByte := h.span.endByte+1}}::t
+      unless !(checkByteCertificate input bad) do
+        throw (IO.userError s!"wrong interval accepted: {c.octets}")
+      invalidOwner := invalidOwner+1
+  IO.println s!"RAW-ORACLE\t{cases.length}\t{accepted}\t{rejected}\t{invalidOwner}"

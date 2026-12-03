@@ -10993,3 +10993,17 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.shadow_copy_has_identical_bytes_but_cannot_own_rhs
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decimal_scanner_reads_padded_zero
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_file_entry_rejects_a_lexically_readable_duplicate_enum
+
+-- C597: independent original-byte owners, exact lexical transfer, and byte certificates.
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_iff_written_framing
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_payload_reconstruction
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_reads_its_original_byte_interval
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verifyOwnerFrames_iff_original_owners
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verifyFramedCst_iff_written_owners_and_children
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer_iff_original_reference
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_child_rebases_to_its_independent_owner_slice
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.genuine_fixture_applies_full_source_transfer
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.checkByteCertificate_iff_written_framing
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.byte_certified_cst_and_independently_framed_cst_agree
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_written_where_chain_is_under_one_original_owner
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.scoped_s1_source_transfer_holds

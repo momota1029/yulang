@@ -89,3 +89,41 @@ Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.triple_lf_can_fram
   frameOriginal tripleBreakText.toByteArray = some afterTripleBreak ∧
     checkByteCertificate tripleBreakText.toByteArray afterTripleBreak = true ∧
       verifyOwnerFrames tripleBreakText.toByteArray afterTripleBreak = none
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_written_where_chain_is_under_one_original_owner
+  {b : ByteArray} {roots : List Frame}
+  {children :
+    List
+      (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark ×
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span)}
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} (verified : verifyFramedCst b roots children = some f)
+  {rhs : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark}
+  {s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span} (observed : (rhs, s) ∈ children)
+  (site : rhs.site = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Site.whereRhs) :
+  ∃ head field tail clause, WhereChainAt roots children head rhs field tail clause
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.both_genuine_where_chains_are_rooted_at_different_original_intervals :
+  ∃ h₁ f₁ t₁ c₁ h₂ f₂ t₂ c₂,
+    WhereChainAt actualTwinOwners actualTwinChildren h₁ genuineLeft f₁ t₁ c₁ ∧
+      WhereChainAt actualTwinOwners actualTwinChildren h₂ genuineRight f₂ t₂ c₂ ∧ h₁.span ≠ h₂.span
+def Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.ScopedS1SourceTransfer : Prop :=
+∀ (b : ByteArray) (f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File),
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f →
+    ∃ p,
+      recoverLexicalTransfer b = some p ∧
+        p.file = f ∧
+          verifyFramedCst b p.owners p.children = some f ∧
+            ∀ (m : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark)
+              (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span),
+              (m, s) ∈ p.children →
+                m.site = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Site.whereRhs →
+                  ∃ head field tail clause, WhereChainAt p.owners p.children head m field tail clause
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.scoped_s1_source_transfer_holds : ScopedS1SourceTransfer
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.scoped_s1_exit_is_applied_to_actual_independent_fixture :
+  ∃ p,
+    recoverLexicalTransfer actualTwinText.toByteArray = some p ∧
+      p.file = twinReferenceFile ∧
+        verifyFramedCst actualTwinText.toByteArray p.owners p.children = some twinReferenceFile ∧
+          ∀ (m : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark)
+            (s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span),
+            (m, s) ∈ p.children →
+              m.site = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Site.whereRhs →
+                ∃ head field tail clause, WhereChainAt p.owners p.children head m field tail clause

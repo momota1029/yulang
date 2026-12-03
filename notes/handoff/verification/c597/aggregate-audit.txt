@@ -1,0 +1,36 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_iff_written_framing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_payload_reconstruction' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_reads_its_original_byte_interval' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verifyOwnerFrames_iff_original_owners' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verifyFramedCst_iff_written_owners_and_children' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer_iff_original_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_child_rebases_to_its_independent_owner_slice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.genuine_fixture_applies_full_source_transfer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.checkByteCertificate_iff_written_framing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.byte_certified_cst_and_independently_framed_cst_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_written_where_chain_is_under_one_original_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.scoped_s1_source_transfer_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

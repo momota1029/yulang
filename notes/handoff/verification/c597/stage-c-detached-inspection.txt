@@ -1,0 +1,4 @@
+0 EXACT lean-audit.txt
+0 EXACT lean-types.txt
+0 EXACT call-graph.txt
+0 EXACT 187 original parser/config files; no sibling target reused

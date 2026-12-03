@@ -46,3 +46,9 @@ exact bytes and offsets; the delimiter law rejects it. A triple LF allows
 one raw piece to begin with the third LF, which is outside canonical
 grammar, even though the production parser can still read two declarations.
 The wider production correspondence remains explicitly unproved.
+
+The physical full-chain theorem in FrameChain597 checks actual anchored
+RHS/named-argument/call-tail/clause observations locally inside one owner.
+For an extra framing-only audit independent of the production Rust parser,
+run raw-oracle/replay.sh. Its 4,546 byte strings are synthetic and are not
+Yulang acceptance tests. The package-wide Lake verifier is not run here.

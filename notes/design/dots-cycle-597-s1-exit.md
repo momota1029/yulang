@@ -47,3 +47,15 @@ must be solved separately before I-107/I-108 K2. Receiver-aware §6.4
 candidate selection stays independent of expected output; selection and
 selected result are separate (I-104, I-116). Do not change accepted option 1,
 the fixed option-2 final declaration, or G20/G21 scope.
+
+## Scoped exit theorem
+
+ScopedS1SourceTransfer is instantiated by scoped_s1_source_transfer_holds.
+For every exact AuthoredFile witness of original bytes, the executable returns
+one lexical transfer from those bytes, its owner and child tapes pass the
+combined check, and every literal where RHS has its three upper regions plus
+all four direct CST parent tags in one independently recovered original frame.
+Every listed region's raw span slices to exactly its local token bytes.
+The freshly produced Rust fixture (including the two identical impls at
+different byte intervals) is passed to that very theorem, not to a weaker
+fixture-only proposition.

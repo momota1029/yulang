@@ -68,6 +68,28 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.byte_certified_cst_and_independently_framed_cst_agree' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.actual_source_origin_occurs_in_ordered_child_tape' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verified_child_has_exact_local_certificate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.original_child_has_its_direct_cst_parent_tag' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_written_where_chain_is_under_one_original_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.genuine_repeated_where_applies_both_full_chain_certificates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.both_genuine_where_chains_are_rooted_at_different_original_intervals' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.scoped_s1_source_transfer_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.scoped_s1_exit_is_applied_to_actual_independent_fixture' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verifyFramedCst_iff_written_owners_and_children' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]

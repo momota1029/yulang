@@ -1,0 +1,10 @@
+FILES	100	55390
+EXACT-ROOTS	939	f28088360383409849c1403acbe8b26869a679a0aa3f08f3a1434deeae183380
+SOURCE-SHA256	ba7dd4778da7e530b75511841f5aaaaa5a4e6272cff1dd18c8694f4ae06c1128
+REJECTED	600 six owner tape mutations per original source
+RUST-CST-COMBINED	100	939	801	300
+STALE	unchanged child CST on same-width call edit; old roots rejected and new roots accepted
+BOUNDARY	invalid UTF-8, missing LF and blank owners rejected; CRLF framing does not authorize grammar
+BYTE-CERT	both checks agree on 100 originals and 900 mutations; merged owner rejected even with exact bytes and offsets
+TRIPLE-LF	physical evidence retains third LF in owner; canonical grammar rejects it
+triple-lf.yu: bytes=37 roots=2 zero recovery/diagnostics and lossless

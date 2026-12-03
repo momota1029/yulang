@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChain597
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 
@@ -20,3 +20,8 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 #check byte_certified_cst_and_independently_framed_cst_agree
 #check exact_bytes_and_offsets_do_not_authorize_joined_owners
 #check triple_lf_can_frame_but_is_not_the_canonical_separator
+#check certified_written_where_chain_is_under_one_original_owner
+#check both_genuine_where_chains_are_rooted_at_different_original_intervals
+#print ScopedS1SourceTransfer
+#check scoped_s1_source_transfer_holds
+#check scoped_s1_exit_is_applied_to_actual_independent_fixture
