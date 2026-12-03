@@ -1,0 +1,18 @@
+Published commit 6c7900c81451525a88df3cefd5cbdd3ffc9aca51 (exact application readback, 20 replay inputs).
+{"bytes": 21762, "clauses": 33, "decls": 136, "files": 41, "impl_eqs": 95, "list_heads": 74, "nominal_heads": 62, "output_binders": 28, "where_body_var": 28, "where_eqs": 33}
+{'pairs': 1681, 'accepted': 173, 'rejected': 1508, 'equal_table_different_bytes': 128}
+PASS exact independent oracle regeneration
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2S3CompleteCatalogue600
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2S3Corpus600
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2S3CrossData600
+PASS audit A
+PASS audit B
+PASS audit C
+PASS files=41 typed_rows=136 rejected_claims=2294
+PASS cross_pairs=1681 accepted=173 rejected=1508 distinct_source_accepted=128
+PASS Rust-readable out-of-scope=3 malformed_utf8=1
+PASS S4Probe600
+PASS S4NominalBoundary600
+PASS S4Transport600
+PASS 59 main axiom registrations
+PASS 16 auxiliary S4 axiom registrations

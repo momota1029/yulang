@@ -1,0 +1,9 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Correlation.second_original_recursive_binder_is_the_only_item_alias' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Correlation.genuine_recursive_source_alias_has_the_canonical_item_lower_bound' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Correlation.any_written_self_record_bound_controls_the_actual_return' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Correlation.individually_fitting_components_do_not_make_a_joint_fit' depends on axioms: [propext,
+ Quot.sound]

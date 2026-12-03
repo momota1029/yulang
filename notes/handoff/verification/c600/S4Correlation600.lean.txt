@@ -1,0 +1,141 @@
+import S4NominalBoundary600
+
+/-! Actual input items and nominal receivers are not independently
+choosable, even when each displayed value occurs in a fitting model.
+This supplies a negative test for an S4 theorem based only on marginal
+instance exactness. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Correlation
+open S4NominalBoundary
+open SurfaceA1Goal570 (RootRow listKey itemType receiverType)
+open CommonNominalFullCarrier (Ty Equivalent Subtype nominal)
+open GeneralNominalCommonBridge (Assignment)
+
+def receiver : Ty := nominal listKey [.inl .top]
+def item : Ty := mu
+
+theorem individually_fitting_components_do_not_make_a_joint_fit :
+    (∃ m, GeneralDeclarativeHead320.Models rawState m ∧
+      Equivalent (m (receiverType 11)).1 receiver) ∧
+    (∃ m, GeneralDeclarativeHead320.Models rawState m ∧
+      Equivalent (m (itemType 11)).1 item) ∧
+    ¬ ∃ m, GeneralDeclarativeHead320.Models rawState m ∧
+      Equivalent (m (receiverType 11)).1 receiver ∧ Equivalent (m (itemType 11)).1 item := by
+  refine ⟨⟨mAny,both_models_fit_the_actual_before_write_constraints.1,
+      GeneralNominalCenteredHeadMatPatternSemantics.eqv_refl _⟩,
+    ⟨mMu,both_models_fit_the_actual_before_write_constraints.2,
+      GeneralNominalCenteredHeadMatPatternSemantics.eqv_refl _⟩,?_⟩
+  rintro ⟨m,fit,receiverEq,itemEq⟩
+  have root : RootRow 11 ∈ rawState.equations := by rw [raw_keep_edges_and_equations.2]; simp
+  have physical : Equivalent (m (receiverType 11)).1
+      (nominal listKey [.inl (m (itemType 11)).1]) := fit.2 _ root
+  have compare : Subtype (nominal listKey [.inl .top])
+      (nominal listKey [.inl (m (itemType 11)).1]) :=
+    CommonNominalFullCarrier.subtype_trans receiverEq.2 physical.1
+  have itemFixed : Equivalent (.top : Ty) (m (itemType 11)).1 :=
+    ((CommonNominalFullCarrier.nominal_regular_invariant_exact _ _ _ _).mp compare).2.2
+      0 (.inl .top) (.inl (m (itemType 11)).1) rfl rfl
+  exact any_and_mu_are_not_equivalent
+    ⟨CommonNominalFullCarrier.subtype_trans itemFixed.1 itemEq.1,
+      CommonNominalFullCarrier.subtype_trans itemEq.2 itemFixed.2⟩
+
+open SurfaceA2Goal594
+open SurfaceA1Goal570 (RecBinder RecRhsRow returned rhsType labelKey)
+
+def canonicalSelfRecord (label : Nat) : Ty :=
+  .record label (.block [.record label (.inl 0) .emptyRecord] 0) .emptyRecord
+
+private theorem canonicalSelfRecord_unfolds (label depth : Nat) :
+    CommonNominalFullCarrier.observeTy depth (canonicalSelfRecord label) =
+      CommonNominalFullCarrier.observeTy depth
+        (CommonNominalFullCarrier.record label (canonicalSelfRecord label) .emptyRecord) := by
+  cases depth <;> rfl
+
+/-- Other raw equations and inequalities may remain. This only gives the
+lower comparison in all models, not existence or a new reverse raw edge. -/
+theorem any_written_self_record_bound_controls_the_actual_return
+    {s : GeneralDeclarativeHead320.State} {m : Assignment} {i : Nat} {r : RecBinder}
+    (fitting : GeneralDeclarativeHead320.Models s m)
+    (eqRow : RecRhsRow i r ∈ s.equations)
+    (rhsBelowReturn : (rhsType i,returned i) ∈ s.normal.intervals) :
+    Subtype (canonicalSelfRecord (labelKey r.field)) (m (returned i)).1 := by
+  let l := labelKey r.field
+  have explains : Equivalent (m (rhsType i)).1
+      (CommonNominalFullCarrier.record l (m (returned i)).1 .emptyRecord) := fitting.2 _ eqRow
+  have ret := fitting.1.2 _ rhsBelowReturn
+  intro depth
+  induction depth with
+  | zero => exact CommonNominalFullDemand.producerLe_trans (explains.2 0) (ret 0)
+  | succ n ih =>
+    rw [canonicalSelfRecord_unfolds]
+    have step := CommonNominalFullDemand.producerLe_record_mono l ih
+      (CommonNominalFullDemand.producerLe_refl (CommonNominalFullCarrier.observeTy (n+1) .emptyRecord))
+    exact CommonNominalFullDemand.producerLe_trans step
+      (CommonNominalFullDemand.producerLe_trans (explains.2 (n+1)) (ret (n+1)))
+
+/-- Scoped A2 prefix: the incoming item lower bound works for the real
+written recursive binder even when other recursive declarations coexist.
+The theorem uses honest constraints; it neither produces a model nor
+asserts equality at the item of arbitrary fitting models. -/
+theorem genuine_recursive_source_alias_has_the_canonical_item_lower_bound
+    {f : File} {q i : Nat} {c : Call} {p : S2.Prefix} {r : RecBinder}
+    {arg : Nat} {m : Assignment}
+    (exact : S2.ExactPrefix f q c p) (actual : OriginRec f i r)
+    (call : c.operand = .recCall r.name arg) (earlier : i < q)
+    (fitting : GeneralDeclarativeHead320.Models ⟨⟨[],p.edges⟩,p.equations⟩ m) :
+    Subtype (canonicalSelfRecord (labelKey r.field)) (m (itemType q)).1 := by
+  obtain ⟨row,rec,loc,tag,span⟩ := actual
+  have actual : OriginRec f i r := ⟨row,rec,loc,tag,span⟩
+  have read : I116.authoredRecAt f i = some r := by
+    simp [I116.authoredRecAt,loc,tag,span]
+  have found : RecRhsRow i r ∈ p.equations := by
+    rw [exact.2.2.1]
+    simp only [I116.authoredBaseRows,List.mem_cons,List.mem_append]
+    refine Or.inr (Or.inr (List.mem_filterMap.mpr ⟨i,?_,?_⟩))
+    · exact List.mem_range.mpr (List.getElem?_eq_some_iff.mp loc).1
+    · simp [read]
+  have rhs := (exact.2.2.2.2.1 _).mpr (Or.inl ⟨i,r,actual,rfl⟩)
+  have alias := (exact.2.2.2.2.1 _).mpr
+    (Or.inr ⟨i,r,r.name,arg,earlier,actual,call,rfl,Or.inl rfl⟩)
+  exact CommonNominalFullCarrier.subtype_trans
+    (any_written_self_record_bound_controls_the_actual_return fitting found rhs)
+    (fitting.1.2 _ alias)
+
+open SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (Located)
+open S1 S1.File596 S1.Frame597
+
+def secondLoop : Rec := ⟨"echo","n","again","echo","n"⟩
+def secondCall : Call := ⟨"result",.recCall "echo" 0,"keep"⟩
+def twoRecFile : File := fileOf (
+  (rows (.outVar "r") (.outVar "r") keepCall).take 11 ++ [.recursive secondLoop,.call secondCall])
+def twoRecTransfer : LexicalTransfer :=
+  ⟨twoRecFile,rowFrames twoRecFile.rows,expectedRawOrder twoRecFile⟩
+def secondAnchor : Located Stmt := twoRecFile.rows[12]
+def secondRecRow : Located Stmt := twoRecFile.rows[11]
+def twoRecPrefix : S2.Prefix := S2.makePrefix twoRecTransfer 12 secondAnchor secondCall
+
+theorem second_original_recursive_binder_is_the_only_item_alias :
+    S2.lowerOriginal twoRecFile.text.toByteArray 12 = some twoRecPrefix ∧
+    S2.ExactPrefix twoRecFile 12 secondCall twoRecPrefix ∧
+    twoRecPrefix.edges = [(41,40),(45,44),(44,51),(51,44)] ∧
+    ∀ m, GeneralDeclarativeHead320.Models ⟨⟨[],twoRecPrefix.edges⟩,twoRecPrefix.equations⟩ m →
+      Subtype (canonicalSelfRecord (labelKey "again")) (m (itemType 12)).1 := by
+  have sc : SyntaxScope twoRecFile := (syntaxScope_fileOf_iff_grammar _).mpr (by decide)
+  have auth := authored_scope_has_exact_range sc
+  have lex : recoverLexicalTransfer twoRecFile.text.toByteArray = some twoRecTransfer :=
+    recoverLexicalTransfer_iff_original_reference.mpr ⟨auth,rfl,rfl⟩
+  have lowered : S2.lowerOriginal twoRecFile.text.toByteArray 12 = some twoRecPrefix :=
+    S2.lowerOriginal_iff_exact_original_ingress.mpr ⟨twoRecTransfer,secondAnchor,secondCall,lex,rfl,rfl,rfl⟩
+  have certificate := (S2.original_lowering_iff_independent_exact_prefix auth (by rfl)).mp lowered
+  let origin := recOf secondRecRow.span secondLoop
+  have written : OriginRec twoRecFile 11 origin := ⟨secondRecRow,secondLoop,rfl,rfl,rfl⟩
+  refine ⟨lowered,certificate,rfl,?_⟩
+  intro m fit
+  exact genuine_recursive_source_alias_has_the_canonical_item_lower_bound certificate written rfl
+    (by decide : 11 < 12) fit
+
+#print axioms second_original_recursive_binder_is_the_only_item_alias
+#print axioms genuine_recursive_source_alias_has_the_canonical_item_lower_bound
+#print axioms any_written_self_record_bound_controls_the_actual_return
+#print axioms individually_fitting_components_do_not_make_a_joint_fit
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S3.S4Correlation
