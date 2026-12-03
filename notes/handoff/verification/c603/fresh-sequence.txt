@@ -1,0 +1,34 @@
+45 blob-pinned source and verification files copied; no generated Lean object copied.
+Replay chain: fresh production outputs only; each A–E published script changes only the output directory.
+PASS Single603
+PASS Roster603
+PASS Compose603
+PASS Actual603
+PASS exact Audit A
+PASS ReadSeat603
+PASS WhereSource603
+PASS exact Audit B
+{"calls": 73, "eligible_seats": 75, "files": 41, "original_impl_bytes": 5397, "plain_seats": 38, "where_seats": 37}
+PASS independent archived declaration and where windows
+PASS Archive603
+PASS archived_calls=73 exact_eligible_payloads=75 actual_where_payloads=37 forged_seats_rejected=225 noncall_and_vacant_rejected=2
+PASS UniqueRoot603
+PASS RootBoundary603
+PASS exact Audit C
+PASS unique_archived=71 competing_archived=2 forged_root_claims_rejected=492 body_not_attested=1 written_keep_label_boundary=2 empty_roster_rejected=1
+PASS CallIsolation603
+PASS SharedDecl603
+PASS TwoCalls603
+PASS exact Audit D
+PASS same-file same-method shared roster and exact typed root; distinct original call owners and named/recursive items
+PASS 30 focused declarations; only standard axioms
+PASS FieldLayout603
+PASS FieldValue603
+PASS PreInspect603
+PASS FieldPorts603
+PASS Padding603
+PASS exact Audit E
+{"aliased": 37, "calls": 73, "files": 41, "named": 36, "recursive": 37, "unaliased": 160, "written_rows": 197}
+PASS independent original recursive layout regeneration
+PASS archived_calls=73 selected_alias_layouts=37 unaliased_layouts=160 cache_self_edges_excluded=37 named_calls_without_recursive_item=36
+PASS 43 focused declarations; only standard axioms
