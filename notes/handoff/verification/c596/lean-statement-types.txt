@@ -1,0 +1,89 @@
+def Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile : ByteArray →
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File → Prop :=
+fun bs f =>
+  bs = f.text.toByteArray ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SyntaxScope f ∧
+      ∀ (i : Nat)
+        (row :
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt),
+        f.rows[i]? = some row → bs.extract row.span.startByte row.span.endByte = row.value.spell.toByteArray
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.authoredAssociatedDecoderSound {bs : ByteArray}
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} (h : decodeOriginalAssociatedFile bs = some f) :
+  AuthoredFile bs f
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.authoredAssociatedDecoderComplete {bs : ByteArray}
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} (ref : AuthoredFile bs f) :
+  decodeOriginalAssociatedFile bs = some f
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.original_file_decoder_iff_actual_written_file
+  (bs : ByteArray) (f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File) :
+  decodeOriginalAssociatedFile bs = some f ↔ AuthoredFile bs f
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.original_file_owner_list_unique {bs : ByteArray}
+  {f g : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} (first : AuthoredFile bs f)
+  (second : AuthoredFile bs g) : f = g
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.no_different_bytes_can_return_the_same_authored_file
+  {bs cs : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File}
+  (b : decodeOriginalAssociatedFile bs = some f) (c : decodeOriginalAssociatedFile cs = some f) : bs = cs
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.check_cst_iff_authored_file_and_actual_tape
+  (bs : ByteArray)
+  (tape :
+    List
+      (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark ×
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span))
+  (f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File) :
+  decodeAndCheckCst bs tape = some f ↔
+    AuthoredFile bs f ∧ tape = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.expectedRawOrder f
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decode_plain_body_iff_authored_file (bs : ByteArray)
+  (f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File) :
+  decodePlainAssociatedFile bs = some f ↔ AuthoredFile bs f ∧ implBodiesArePlain f = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.restore_the_actual_original_from_decoded_byte_slices
+  {bs : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File}
+  (dec : decodeOriginalAssociatedFile bs = some f) :
+  restoreFromOriginalSlices (List.map (fun r => bs.extract r.span.startByte r.span.endByte) f.rows) = bs
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.whole_decode_reads_exact_original_separator
+  {bs : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File}
+  (decoded : decodeOriginalAssociatedFile bs = some f) {i : Nat}
+  {a b :
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  (left : f.rows[i]? = some a) (right : f.rows[i + 1]? = some b) :
+  bs.extract a.span.endByte b.span.startByte = "\n\n".toByteArray
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decoded_last_owner_leaves_original_lf {bs : ByteArray}
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} (dec : decodeOriginalAssociatedFile bs = some f)
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  (loc : f.rows.getLast? = some r) : bs.extract r.span.endByte bs.size = "\n".toByteArray
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.every_decoded_statement_has_positive_byte_width
+  {bs : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File}
+  (dec : decodeOriginalAssociatedFile bs = some f) {i : Nat}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  (loc : f.rows[i]? = some r) : r.span.startByte < r.span.endByte
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.authored_impl_body_bytes {bs : ByteArray}
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  {i : Nat} {d : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Impl}
+  (dec : decodeOriginalAssociatedFile bs = some f) (loc : f.rows[i]? = some r)
+  (shape : r.value = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt.impl d) :
+  have s := d.rhsSpan r.span;
+  bs.extract s.startByte s.endByte = (Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.quoted d.body).toByteArray
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_associated_origin_does_not_overlap_its_impl_body
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File}
+  {m : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  {d : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Impl}
+  (orig : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.SourceOrigin f m) (loc : f.rows[m.owner]? = some r)
+  (shape : r.value = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt.impl d) :
+  (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.rawSpanFor m).endByte ≤ (d.rhsSpan r.span).startByte
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.shadow_copy_has_identical_bytes_but_cannot_own_rhs :
+  shadowFixture.text.toByteArray.extract 370 372 = "'r".toByteArray ∧
+    ¬Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.SourceOrigin shadowFixture shadowCopiedWhere
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.same_child_tape_allows_fresh_original_but_not_old_file :
+  decodeAndCheckCst freshCallFile.text.toByteArray
+        (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.expectedRawOrder
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.positive) =
+      some freshCallFile ∧
+    ¬decodeAndCheckCst freshCallFile.text.toByteArray
+          (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.expectedRawOrder
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.positive) =
+        some Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.positive
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decimal_scanner_reads_padded_zero (tail : Input) :
+  scanNatural ("000".toList ++ ']' :: tail) = some (0, ']' :: tail)
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_file_entry_rejects_a_lexically_readable_duplicate_enum :
+  decodeOriginalAssociatedFile duplicateEnumProposal.text.toByteArray = none

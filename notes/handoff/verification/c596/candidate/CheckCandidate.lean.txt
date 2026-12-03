@@ -1,0 +1,24 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileCandidateGuard596
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
+
+def main (args : List String) : IO Unit := do
+  let base := args.headD "verification"
+  let original ← IO.FS.readBinFile (base ++ "/fixtures/new-whole-file.yu")
+  let some expected := decodeOriginalAssociatedFile original
+    | throw (IO.userError "canonical baseline failed")
+  let padded ← IO.FS.readBinFile (base ++ "/candidate/padded-decimal.yu")
+  let some paddedText := String.fromUTF8? padded
+    | throw (IO.userError "padded control is not UTF-8")
+  unless scanCandidate paddedText == some expected.rows && padded.size == original.size + 1 &&
+      (decodeOriginalAssociatedFile padded).isNone do
+    throw (IO.userError "lexical candidate/final byte gate not separated")
+  IO.println s!"PADDED\t{original.size}\t{padded.size}\tsame candidate rows; byte entry rejected"
+  let duplicate ← IO.FS.readBinFile (base ++ "/candidate/duplicate-enum.yu")
+  let some duplicateText := String.fromUTF8? duplicate
+    | throw (IO.userError "duplicate control is not UTF-8")
+  unless duplicate == duplicateEnumProposal.text.toByteArray &&
+      scanCandidate duplicateText == some duplicateEnumProposal.rows &&
+      (decodeOriginalAssociatedFile duplicate).isNone do
+    throw (IO.userError "lexical candidate/final binding gate not separated")
+  IO.println s!"DUPLICATE\t{duplicate.size}\ttwo lexical rows; binding entry rejected"

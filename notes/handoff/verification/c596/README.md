@@ -46,3 +46,13 @@ root/child/raw outputs are compared against the production CST, with checksums.
 The five valid-but-outside-fixed-canonical-grammar inputs are kept apart from
 the positive files; their Rust parse is clean, but the canonical decoder
 intentionally refuses them. No production grammar or design contract changes.
+
+## Candidate versus entry point
+
+A padded decimal lexically reads to the same natural number, but the original
+byte width may differ. Duplicate declarations also can produce provisional
+lexical rows while violating binding. The final entry has both checks. Two
+small raw controls parse losslessly in the production parser but are refused
+by the canonical file entry. Run the candidate/CheckCandidate.lean.txt script
+as a copied .lean input with the verification root argument. The focused
+aggregate suffix separately checks the exact ten new public audit entries.

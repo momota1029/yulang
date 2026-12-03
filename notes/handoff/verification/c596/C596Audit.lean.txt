@@ -1,5 +1,5 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileBodySeparation596
 import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileSegments596
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileCandidateGuard596
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
 
@@ -26,6 +26,10 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
 #print axioms exact_canonical_source_is_not_a_plain_body_certificate
 #print axioms same_width_fresh_call_is_original
 #print axioms same_child_tape_allows_fresh_original_but_not_old_file
+#print axioms decimal_scanner_reads_padded_zero
+#print axioms lexical_candidate_accepts_duplicate_declaration_syntax
+#print axioms raw_file_entry_rejects_a_lexically_readable_duplicate_enum
+#print axioms successful_file_entry_requires_candidate_agreement_and_scope
 #print axioms decoded_every_owner_lies_in_original_bytes
 #print axioms decoded_first_owner_begins_at_byte_zero
 #print axioms terminal_owner_before_one_lf

@@ -58,6 +58,18 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.same_child_tape_allows_fresh_original_but_not_old_file' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decimal_scanner_reads_padded_zero' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.lexical_candidate_accepts_duplicate_declaration_syntax' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_file_entry_rejects_a_lexically_readable_duplicate_enum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.successful_file_entry_requires_candidate_agreement_and_scope' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decoded_every_owner_lies_in_original_bytes' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]

@@ -1,0 +1,2 @@
+PADDED	555	556	same candidate rows; byte entry rejected
+DUPLICATE	33	two lexical rows; binding entry rejected

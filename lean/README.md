@@ -4738,3 +4738,5 @@ The same source witness and the same full assignment are retained.
 - Cycle220 tight raw support: private propagation depends on old semantic sources and the current declaration capture endpoints, not unused reserved registry keys. This is a single-transition support lemma, not historical freshness.
 
 - Cycle595 / S1: original related-output source ownership, exact UTF-8/raw CST ranges, complete ordered tape and literal RHS decoding for the canonical option-2 source. No inference runner or general parser-equivalence claim. [Scope and verification](../notes/handoff/dots-cycle-595.md).
+
+- Cycle596 / S1: decode the entire canonical option-2 file directly from original UTF-8, without a preconstructed File or CST receipt. Strict roundtrip and ownership, exact whole-source partitions, comparison against production parser fixtures, and a separate explicit no-interpolation body gate. The lexical candidate does not replace the final spelling and binding checks. No general Rust parser equivalence, no S2 slot supply, and no change to the fixed inference target. [Scope and verification](../notes/handoff/dots-cycle-596.md).

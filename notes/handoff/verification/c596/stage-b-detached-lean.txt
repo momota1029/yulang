@@ -1,0 +1,20 @@
+0	1.92	Yulang.GeneralDeclarativeI65I74SurfaceA2S1File596
+0	3.65	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileLex596
+0	1.87	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRust596
+0	1.80	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRustParts596
+0	1.27	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileSound596
+0	1.27	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileBody596
+0	36.02	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileGrammar596
+0	1.35	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileReceipt596
+0	1.48	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileScope596
+0	1.33	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileView596
+0	4.62	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileActual596
+0	1.67	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRoundtrip596
+0	3.34	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileBoundary596
+0	1.63	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRanges596
+0	22.25	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileBodySeparation596
+0	1.33	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileCoverage596
+0	1.69	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileSegments596
+0	EXACT	lean-audit.txt
+0	EXACT	raw-file-readback.txt
+PASS added modules 17, replayed exact audit and file/cst logs

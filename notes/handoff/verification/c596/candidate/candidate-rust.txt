@@ -1,0 +1,2 @@
+duplicate-enum.yu: bytes=33 roots=2 zero recovery/diagnostics and lossless
+padded-decimal.yu: bytes=556 roots=12 zero recovery/diagnostics and lossless

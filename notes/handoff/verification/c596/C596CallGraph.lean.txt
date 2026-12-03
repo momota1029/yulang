@@ -1,0 +1,32 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileCandidateGuard596
+import Lean.Util.FoldConsts
+
+open Lean
+
+/-- Inspection only: follow constants in executable definitions within the
+project namespace. Do not follow theorem proofs or treat all imported
+definitions as if they were dependencies. -/
+partial def visitFileCalls (e : Environment) (todo : List Name)
+    (seen : NameSet) (names : Array String) : Array String :=
+  match todo with
+  | [] => names
+  | n :: tail =>
+    if seen.contains n then visitFileCalls e tail seen names
+    else
+      let names := names.push n.toString
+      let seen := seen.insert n
+      let next := match e.find? n with
+        | some (.defnInfo d) => d.value.getUsedConstants.toList.filter (fun m => "Yulang".toName.isPrefixOf m || m.toString.startsWith "_private.Yulang.")
+        | _ => []
+      visitFileCalls e (next ++ tail) seen names
+
+run_cmd
+  let e ← getEnv
+  let ns := "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596."
+  let roots := ["decodeOriginalAssociatedFile","decodePlainAssociatedFile","decodeAndCheckCst"].map
+    fun s => (ns ++ s).toName
+  for n in roots do
+    unless (e.find? n).isSome do throwError m!"unknown source root {n}"
+  let names := visitFileCalls e roots {} #[]
+  logInfo m!"{names.size} in-repo constants visited"
+  for n in names.toList.mergeSort do logInfo n

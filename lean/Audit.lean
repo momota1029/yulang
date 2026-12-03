@@ -10981,3 +10981,15 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.where_rhs_has_exact_same_owner_chain
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.s1_original_file_gate_iff
 #print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.decode_original_rhs_iff
+
+-- C596: standalone source decoding and scoped original byte ownership.
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.authoredAssociatedDecoderSound
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.original_file_decoder_iff_actual_written_file
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.restore_the_actual_original_from_decoded_byte_slices
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.whole_decode_reads_exact_original_separator
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.check_cst_iff_authored_file_and_actual_tape
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decode_plain_body_iff_authored_file
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_associated_origin_does_not_overlap_its_impl_body
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.shadow_copy_has_identical_bytes_but_cannot_own_rhs
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decimal_scanner_reads_padded_zero
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_file_entry_rejects_a_lexically_readable_duplicate_enum
