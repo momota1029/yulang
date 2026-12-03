@@ -1,0 +1,100 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ClaimStream618
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ClaimEvidence618
+import C617PreviousReplay
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual SurfaceA2Goal594.SourceRoster616 Canonical610 Packet609 RosterShare616 Batch617
+open SurfaceA1Goal570 (receiverType itemType returned rhsType)
+open Routed611
+set_option maxRecDepth 26000
+set_option maxHeartbeats 280000000
+
+def moveActual (w : I116.FileWire) : I116.FileWire :=
+  {w with core := {w.core with writePlaces := w.core.writePlaces.map fun (d,v) => (d+7777,v)}}
+
+def replayC618 : IO Unit := do
+  let b := positive.text.toByteArray
+  let some (r,w) := evalSourceRoster616 b 11 | throw (IO.userError "real output pair absent")
+  let duplicate := {w with core := {w.core with writePlaces := w.core.writePlaces.map fun (_,v) => (80000,v)}}
+  let capturedWrites := (w.core.writePlaces.zipIdx).map fun ((d,v),i) =>
+    ((if i == 0 then receiverType 11 else d),v)
+  let captured := {w with core := {w.core with writePlaces := capturedWrites}}
+  let spoofRaw := {w with rawAddresses := [12345]}
+  let spoofSteps := {w with rawSteps := [.selected 0 0]}
+  let test := [(11,r,w),(11,r,moveActual w),(11,r,spoofRaw),(11,r,spoofSteps),
+    (500,r,w),(11,r,duplicate),(11,r,captured),(11,r,w),(500,r,w)]
+  let expected := [(true,true),(false,true),(false,false),(false,false),(false,false),
+    (false,false),(false,false),(true,true),(false,false)]
+  if w.core.writePlaces.length != 2 then throw (IO.userError "duplicate case would be vacuous")
+  if combinedClaimCache b test != expected || checkClaimReferences618 b test != expected ||
+      checkClaimStream618 b test != expected then
+    throw (IO.userError "memoized a verdict too early or returned out of given order")
+  let [(first,v₀),(second,v₁)] := w.core.writePlaces
+    | throw (IO.userError "actual written destinations missing")
+  let blockedExpected := [receiverType 11,itemType 11,returned 10,rhsType 10]
+  let pool := ([first,second,0,1,80000,90000] ++ blockedExpected).eraseDups
+  let pairs := pool.flatMap fun d => pool.map fun e => (d,e)
+  let grid := pairs.map fun (d,e) => (11,r,{w with core := {w.core with writePlaces := [(d,v₀),(e,v₁)]}})
+  let expectedGrid := pairs.map fun (d,e) =>
+    (d == first && e == second,d != e && !(blockedExpected.contains d) && !(blockedExpected.contains e))
+  if checkClaimStream618 b grid != expectedGrid || checkClaimReferences618 b grid != expectedGrid then
+    throw (IO.userError "real two-write grid did not match independent protected-slot oracle")
+  let relabeled := {w with core := {w.core with
+    writePlaces := [(first,{v₀ with chosenValue := "azure"}),(second,v₁)]}}
+  if checkClaimStream618 b [(11,r,relabeled)] != [(false,false)] then
+    throw (IO.userError "another name with a literal encoding was mistaken for the original result")
+  IO.println s!"PASS C618 destination grid: {pairs.length} actual two-slot variants with four independently specified protected slots; other valid literal rejected"
+  let sparse := 2^80 + 11
+  let burst := [(11,r,w),(sparse,r,w),(11,r,moveActual w),(sparse,r,w),(11,r,spoofRaw)]
+  let repeated := (List.replicate 257 burst).flatten
+  let repeatedExpected := (List.replicate 257
+    [(true,true),(false,false),(false,true),(false,false),(false,false)]).flatten
+  if checkClaimStream618 b repeated != repeatedExpected then
+    throw (IO.userError "sparse repeated valid/invalid indices changed order")
+  IO.println s!"PASS C618 ordered stream: {repeated.length} interleaved submitted claims and repeated sparse invalid key"
+  let twin := twoSameFieldOwners616.text.toByteArray
+  let some (r12,w12) := evalSourceRoster616 twin 12 | throw (IO.userError "call 12 absent")
+  let some (r13,w13) := evalSourceRoster616 twin 13 | throw (IO.userError "call 13 absent")
+  let alternating := [(13,r13,w13),(12,r13,w12),(13,r12,w13),(12,r12,w12),(13,r13,w13)]
+  if combinedClaimCache twin alternating != [(true,true),(false,false),(false,false),(true,true),(true,true)] then
+    throw (IO.userError "mutated real-call claims shared a verdict across owners")
+  if checkClaimReferences618 twin alternating != combinedClaimCache twin alternating ||
+      checkClaimStream618 twin alternating != combinedClaimCache twin alternating then
+    throw (IO.userError "reference projection changed the same-field control")
+  let negatives := [inspectsRec.text.toByteArray,wrongAzure.text.toByteArray,(positive.text ++ "#").toByteArray]
+  for x in negatives do
+    let probes := [(11,r,w),(11,r,moveActual w),(500,r,w),(11,r,w)]
+    let expected := [(false,false),(false,false),(false,false),(false,false)]
+    if combinedClaimCache x probes != expected || checkClaimReferences618 x probes != expected ||
+        checkClaimStream618 x probes != expected || !(checkClaimReferences618 x []).isEmpty ||
+        !(checkClaimStream618 x []).isEmpty then
+      throw (IO.userError "retained K2 stop, late mismatch or broken file allowed a claim")
+  IO.println "PASS C618 actual relocation only accepted by legacy; duplicate, protected, forged raw and raw steps reject; recursive K2/late mismatch/malformed reject"
+  IO.println "PASS C618 cache: actual same-field owners retain their distinct evidence across alternate valid and invalid claims"
+  let suite := RosterShare616.Replay.archived ++ RosterShare616.Replay.synthetic ++ RosterShare616.Replay.matrix
+  let keys := (suite.map fun x => x.1.data).eraseDups
+  let mut claimCount := 0
+  let mut negativeCount := 0
+  let mut distinctCount := 0
+  for key in keys do
+    let bytes := ByteArray.mk key
+    let qs := (suite.filter (fun x => x.1.data == key)).map Prod.snd
+    let qs := qs ++ qs.take 1
+    let claims := qs.flatMap fun q =>
+      match evalSourceRoster616 bytes q with
+      | none => [(q,r,w)]
+      | some (rr,ww) => [(q,rr,ww),(q,rr,moveActual ww),(q,rr,{ww with rawAddresses := [12345]})]
+    let baseline := claims.map (oneClaim bytes)
+    let independent := claims.map fun (q,rr,ww) => (checkPhysical bytes q rr ww,checkLegacy bytes q rr ww)
+    if combinedClaimCache bytes claims != baseline || checkClaimReferences618 bytes claims != independent ||
+        checkClaimStream618 bytes claims != independent || baseline != independent ||
+        baseline != (checkBatchPhysical617 bytes claims).zip (checkBatchLegacy617 bytes claims) then
+      throw (IO.userError "memoized route pairs differ from independent claim verdicts")
+    claimCount := claimCount+claims.length
+    negativeCount := negativeCount+(qs.filter (fun q => (evalSourceRoster616 bytes q).isNone)).length
+    distinctCount := distinctCount+(claims.map Prod.fst).eraseDups.length
+  IO.println s!"C618 archive contains {negativeCount} rejected-route claim visits and {distinctCount} distinct source/index pairs"
+  IO.println s!"PASS C618 combined claim cache: {keys.length} original groups, {claimCount} paired verdicts, real relocated destination and inconsistent claims at one index"
+
+#eval replayC618
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618

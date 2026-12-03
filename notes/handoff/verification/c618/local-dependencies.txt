@@ -1,0 +1,1 @@
+PASS C618 static: streaming entry uses original preparation, one indexed reference, tree cache and per-claim slot check; no fall-back to either old batch gate or whole repeated legacy literal decoding

@@ -1,0 +1,15 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS ClaimReference618
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.literal_lookup_success_ignores_only_the_destinations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.legacy_can_reuse_original_values_but_not_claimed_slots' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.exact_reference_accepts_each_claim_on_its_own_written_destinations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.using_one_reference_per_call_preserves_every_ordered_verdict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle618ClaimReference

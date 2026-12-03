@@ -1,0 +1,6 @@
+PASS C618 destination grid: 100 actual two-slot variants with four independently specified protected slots; other valid literal rejected
+PASS C618 ordered stream: 1285 interleaved submitted claims and repeated sparse invalid key
+PASS C618 actual relocation only accepted by legacy; duplicate, protected, forged raw and raw steps reject; recursive K2/late mismatch/malformed reject
+PASS C618 cache: actual same-field owners retain their distinct evidence across alternate valid and invalid claims
+C618 archive contains 252 rejected-route claim visits and 231 distinct source/index pairs
+PASS C618 combined claim cache: 175 original groups, 741 paired verdicts, real relocated destination and inconsistent claims at one index

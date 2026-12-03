@@ -4754,3 +4754,5 @@ C615 appends a focused I-116 preparation/gate path with one authored scan provid
 C616 shares the actual ordered recursive declaration list between the ranked S2 prefix and S4 source scheme. Named inputs keep the first original enum position. See [focused reproduction](../notes/handoff/verification/c616/README.md).
 
 C617 checks ordered batches from one original file preparation against the exact individual-call entry. The optional evaluator preserves repeated positions even when computing per distinct index. See [focused reproduction](../notes/handoff/verification/c617/README.md).
+
+C618 adds an ordered claim validator with one original-call reference on first use (including recorded failure), exact physical and legacy verdicts per claim, and no caller-supplied cache or certification packet. See [focused reproduction](../notes/handoff/verification/c618/README.md).

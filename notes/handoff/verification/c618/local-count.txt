@@ -1,0 +1,7 @@
+PASS C618 explicit counted plan: 175 file preparations / 201 distinct route slots / 94 positive references / 741 claim comparisons
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.counted_route_plan_constructs_exact_references_for_all_indices' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.counted_claims_preserve_all_claim_results_and_count_each_distinct_route' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

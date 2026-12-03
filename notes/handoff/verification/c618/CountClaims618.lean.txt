@@ -1,0 +1,91 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ClaimReference618
+import C617PreviousReplay
+
+/-! Counters describe the explicit evaluation plan; they do not measure
+wall time, heap allocation, or compiler optimization. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618
+open SurfaceA2Goal594 Packet609 Batch617 RosterShare616
+
+structure ClaimCounters where
+  filePreparations : Nat
+  routeSlots : Nat
+  positiveReferences : Nat
+  claims : Nat
+  deriving Repr, DecidableEq
+
+def countedRoutePlan (x : SharedInput) :
+    List Nat → List (Nat × Option ClaimReference) × (Nat × Nat)
+  | [] => ([],(0,0))
+  | q :: qs =>
+    let head := (routeAt x q).map (makeClaimReference q)
+    let tail := countedRoutePlan x qs
+    ((q,head) :: tail.1,(tail.2.1+1,tail.2.2+(if head.isSome then 1 else 0)))
+
+theorem counted_route_plan_constructs_exact_references_for_all_indices
+    (x : SharedInput) (qs : List Nat) :
+    (countedRoutePlan x qs).1 = qs.map (fun q => (q,(routeAt x q).map (makeClaimReference q))) ∧
+      (countedRoutePlan x qs).2.1 = qs.length ∧
+      (countedRoutePlan x qs).2.2 = (qs.filter fun q => (routeAt x q).isSome).length := by
+  induction qs with
+  | nil => simp [countedRoutePlan]
+  | cons q qs ih =>
+    cases h : routeAt x q <;> simp [countedRoutePlan,h,ih.1,ih.2.1,ih.2.2]
+
+def runCountedClaims (b : ByteArray) (claims : List Proposed) : List (Bool × Bool) × ClaimCounters :=
+  match buildSharedInput b with
+  | none => (claims.map fun _ => (false,false),⟨1,0,0,claims.length⟩)
+  | some x =>
+    let run := countedRoutePlan x (claims.map Prod.fst).eraseDups
+    (claims.map fun (q,r,w) => verdictAgainstReference ((readMemoIndex run.1 q).getD none) r w,
+      ⟨1,run.2.1,run.2.2,claims.length⟩)
+
+theorem counted_claims_preserve_all_claim_results_and_count_each_distinct_route
+    (b : ByteArray) (claims : List Proposed) :
+    (runCountedClaims b claims).1 = checkClaimReferences618 b claims ∧
+      (runCountedClaims b claims).2 =
+      match buildSharedInput b with
+      | none => ⟨1,0,0,claims.length⟩
+      | some x =>
+        let qs := (claims.map Prod.fst).eraseDups
+        ⟨1,qs.length,(qs.filter fun q => (routeAt x q).isSome).length,claims.length⟩ := by
+  cases h : buildSharedInput b with
+  | none => simp [h,runCountedClaims,checkClaimReferences618]
+  | some x =>
+    have e := counted_route_plan_constructs_exact_references_for_all_indices x (claims.map Prod.fst).eraseDups
+    simp [runCountedClaims,checkClaimReferences618,h,e.1,e.2.1,e.2.2]
+
+open SurfaceA2Goal594.Actual
+set_option maxRecDepth 26000
+set_option maxHeartbeats 280000000
+
+def replayCountedClaims618 : IO Unit := do
+  let some (r,w) := evalSourceRoster616 positive.text.toByteArray 11
+    | throw (IO.userError "missing genuine positive to probe stopped routes")
+  let suite := RosterShare616.Replay.archived ++ RosterShare616.Replay.synthetic ++ RosterShare616.Replay.matrix
+  let keys := (suite.map fun x => x.1.data).eraseDups
+  let mut cs : ClaimCounters := ⟨0,0,0,0⟩
+  for key in keys do
+    let b := ByteArray.mk key
+    let qs := (suite.filter (fun x => x.1.data == key)).map Prod.snd
+    let qs := qs ++ qs.take 1
+    let claims := qs.flatMap fun q =>
+      match evalSourceRoster616 b q with
+      | none => [(q,r,w)]
+      | some (rr,ww) =>
+        let moved := {ww with core := {ww.core with
+          writePlaces := ww.core.writePlaces.map fun (z,v) => (z+7777,v)}}
+        [(q,rr,ww),(q,rr,moved),(q,rr,{ww with rawAddresses := [12345]})]
+    let (results,t) := runCountedClaims b claims
+    if results != checkClaimReferences618 b claims || t.filePreparations != 1 ||
+        t.claims != claims.length || t.positiveReferences > t.routeSlots then
+      throw (IO.userError "counted plan lost a result or repeated a reference")
+    cs := ⟨cs.filePreparations+t.filePreparations,cs.routeSlots+t.routeSlots,
+      cs.positiveReferences+t.positiveReferences,cs.claims+t.claims⟩
+  if cs.filePreparations != keys.length || cs.routeSlots >= cs.claims then
+    throw (IO.userError "repeated original routes not observed")
+  IO.println s!"PASS C618 explicit counted plan: {cs.filePreparations} file preparations / {cs.routeSlots} distinct route slots / {cs.positiveReferences} positive references / {cs.claims} claim comparisons"
+
+#eval replayCountedClaims618
+#print axioms counted_route_plan_constructs_exact_references_for_all_indices
+#print axioms counted_claims_preserve_all_claim_results_and_count_each_distinct_route
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618

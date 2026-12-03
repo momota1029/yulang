@@ -1,0 +1,62 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ClaimStream618
+import C617PreviousReplay
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.LocalTimingOnly
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual Packet609 Batch617 RosterShare616
+
+set_option maxRecDepth 26000
+set_option maxHeartbeats 480000000
+
+abbrev Gate := ByteArray → List Proposed → List (Bool × Bool)
+abbrev Run := List (ByteArray × List Proposed)
+
+def fromC617 : Gate := fun b p => (checkBatchPhysical617 b p).zip (checkBatchLegacy617 b p)
+
+def times (g : Gate) (reps : Nat) (runs : Run) : IO (Nat × Nat) := do
+  let start ← IO.monoNanosNow
+  let mut checksum := 0
+  for k in List.range reps do
+    for (b,p) in runs do
+      checksum := (g b p).foldl (fun n (a,b) =>
+        n + (if a then 11+k else 3) + (if b then 5 else 1)) checksum
+  return (checksum,(← IO.monoNanosNow)-start)
+
+def benchmarkSuite (n : String) (runs : Run) (reps : Nat) : IO Unit := do
+  for (b,cs) in runs do
+    let expected := fromC617 b cs
+    if checkClaimStream618 b cs != expected || checkClaimReferences618 b cs != expected then
+      throw (IO.userError "timing fixture mismatch")
+  let gates : List (String × Gate) :=
+    [("separate C617",fromC617),("memo reference C618",checkClaimReferences618),("stream C618",checkClaimStream618)]
+  let mut sums : List Nat := []
+  for k in List.range 6 do
+    let order := if k % 2 == 0 then gates else gates.reverse
+    for (label,gate) in order do
+      let (c,t) ← times gate reps runs
+      sums := c :: sums
+      IO.println s!"{n} round {k} {label}: {t} ns, checksum {c}"
+  if !(sums.all (· == sums.head!)) then throw (IO.userError "measured outputs differed")
+
+def investigate : IO Unit := do
+  let b := positive.text.toByteArray
+  let some (r,w) := evalSourceRoster616 b 11 | throw (IO.userError "positive missing")
+  let moved := {w with core := {w.core with writePlaces := w.core.writePlaces.map fun (d,v) => (d+7777,v)}}
+  let bad := {w with rawSteps := [.selected 0 0]}
+  let alt := (List.replicate 80 [(11,r,w),(2^80+11,r,w),(11,r,moved),(11,r,bad)]).flatten
+  let many := (List.range 128).flatMap (fun i => [(2^80+i,r,w),(11,r,w),(2^80+i,r,bad)])
+  let ds := RosterShare616.Replay.archived ++ RosterShare616.Replay.synthetic ++ RosterShare616.Replay.matrix
+  let ks := (ds.map fun y => y.1.data).eraseDups
+  let mixed := ks.map fun key =>
+    let bytes := ByteArray.mk key
+    let qs := (ds.filter (fun inp => inp.1.data == key)).map Prod.snd
+    let claims := qs.flatMap fun q =>
+      match evalSourceRoster616 bytes q with
+      | none => [(q,r,w)]
+      | some (rr,ww) => [(q,rr,ww),(q,rr,{ww with rawAddresses := [12345]})]
+    (bytes,claims)
+  benchmarkSuite "repeated actual route" [(b,alt)] 5
+  benchmarkSuite "many sparse rejected keys" [(b,many)] 4
+  benchmarkSuite "archive mix" mixed 2
+
+#eval investigate
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ClaimCache618.LocalTimingOnly

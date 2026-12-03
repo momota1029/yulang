@@ -1,0 +1,43 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ClaimStream618
+import Lean
+
+/-! Static executable-reference audit only. Independent outcome/evidence
+lemmas are checked by Lean, not inferred from this dependency walk. -/
+open Lean Elab Command
+namespace ClaimDependencies618
+private def name (s : String) : Name := (s.splitOn ".").foldl Name.str Name.anonymous
+private partial def definitionsFrom (env : Environment) : List Name → NameSet → NameSet
+  | [], done => done
+  | n::todo,done =>
+    if done.contains n then definitionsFrom env todo done else
+      let more := match env.find? n with
+        | some (.defnInfo d) => d.value.getUsedConstants.toList
+        | some (.opaqueInfo d) => d.value.getUsedConstants.toList
+        | _ => []
+      definitionsFrom env (more ++ todo) (done.insert n)
+
+elab "#audit_claimstream618" : command => do
+  let env ← getEnv
+  let inspect := "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect."
+  let batch := inspect ++ "Batch617."
+  let this := batch ++ "ClaimCache618."
+  let root := name (this ++ "checkClaimStream618")
+  if (env.find? root).isNone then throwError "stream source entry absent"
+  let expected := [batch ++ "buildSharedInput", batch ++ "prepareAt",
+    this ++ "routeAt", this ++ "makeClaimReference", this ++ "verdictAgainstReference",
+    this ++ "claimSlotsPass", this ++ "valuesEncode", "Std.TreeMap.insert"]
+  let excluded := [batch ++ "readMemoIndex",batch ++ "checkBatchPhysical617",batch ++ "checkBatchLegacy617",
+    this ++ "checkClaimReferences618",this ++ "combinedClaimCache",
+    inspect ++ "RosterShare616.physicalSourceRoster616",inspect ++ "RosterShare616.legacySourceRoster616",
+    inspect ++ "Canonical610.Legacy.legacySideChecks",
+    inspect ++ "Canonical610.Legacy.literalBinding"]
+  for target in expected ++ excluded do
+    if (env.find? (name target)).isNone then throwError "static control target missing: {target}"
+  let graph := definitionsFrom env [root] {}
+  for target in expected do
+    if !graph.contains (name target) then throwError "missing expected source dependency {target}"
+  for target in excluded do
+    if graph.contains (name target) then throwError "unexpected fallback or repeated legacy check {target}"
+  logInfo "PASS C618 static: streaming entry uses original preparation, one indexed reference, tree cache and per-claim slot check; no fall-back to either old batch gate or whole repeated legacy literal decoding"
+#audit_claimstream618
+end ClaimDependencies618
