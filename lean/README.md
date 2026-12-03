@@ -4736,3 +4736,5 @@ The same source witness and the same full assignment are retained.
 - Cycle220 follow-up: SafeKnown gates sharing rejection; pending and ambiguity are exactly preserved from V7. Reachable non-repeated head captures preserve selection. Separated aggregate support (in particular singleton captures) proves a genuine common-head amalgamation fragment, not general EvidenceNode.
 
 - Cycle220 tight raw support: private propagation depends on old semantic sources and the current declaration capture endpoints, not unused reserved registry keys. This is a single-transition support lemma, not historical freshness.
+
+- Cycle595 / S1: original related-output source ownership, exact UTF-8/raw CST ranges, complete ordered tape and literal RHS decoding for the canonical option-2 source. No inference runner or general parser-equivalence claim. [Scope and verification](../notes/handoff/dots-cycle-595.md).

@@ -10975,3 +10975,9 @@ run_cmd do
 #print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.buildBoundTable_matches
 #print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.buildReturnTable_matches
 #print axioms Yulang.GeneralDeclarativeI65.I72.OriginalG03b565.FiniteWitness566.findOriginalPositiveMaterialized566_matches
+
+-- C595: scoped original associated-output syntax, not inference.
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.source_origin_reads_original_bytes
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.where_rhs_has_exact_same_owner_chain
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.s1_original_file_gate_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.decode_original_rhs_iff
