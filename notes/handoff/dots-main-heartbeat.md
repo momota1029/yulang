@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 604
-status: completed
-started: 2026-12-03T08:33:47.349865Z
-updated: 2026-12-03T09:23:48.265Z
-elapsed_min: 50.02
-activity: Fixed the first original child-head inspection and checked the actual original/synthetic source controls; universal goal still open.
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c604
+cycle: 605
+status: running
+started: 2026-12-03T09:31:32.899572Z
+updated: 2026-12-03T09:32:53.700Z
+elapsed_min: 1.35
+activity: Prove the unchanged original-call inspection contract from the authored bytes and actual call.
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c605
 last_local_commit: none
-resume_hint: Close the unchanged S5b source proposition next, then address physical field inspection and K2 separately.
-report: notes/handoff/dots-cycle-604.md
+resume_hint: Use the verified source roster and demand provenance. Prove the universal S5b statement without following the physical field or using expected output.
