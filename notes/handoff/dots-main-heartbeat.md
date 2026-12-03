@@ -3,9 +3,9 @@
 cycle: 598
 status: running
 started: 2026-12-03T02:27:33.930564Z
-updated: 2026-12-03T02:47:39.595Z
-elapsed_min: 20.09
-activity: 20m: strict core modules passed; verifying the fixed-goal witness, ordinary-variable disjointness, and axioms. 41 real call ordinals compared with exact production CST.
+updated: 2026-12-03T02:53:18.749Z
+elapsed_min: 25.75
+activity: 25m verification: core source and 26 declarations passed focused local audit; independently rebuilding fetched core commit while checking fixture and separation proofs.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c598
 last_local_commit: none
-resume_hint: Keep the frozen target distinct from its concrete instance. 738 forged prefixes and 82 missing/noncall ordinals were rejected. Core publication follows the focused audit.
+resume_hint: Current checked core is 3c140f4ed0df. Full source reservation evidence and concrete positive application are being checked separately.
