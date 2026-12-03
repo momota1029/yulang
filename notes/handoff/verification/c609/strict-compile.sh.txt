@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d="$(cd "$(dirname "$0")" && pwd)"
+src="${1:-$d/new}"; root="${2:-$d/oleans}"; shift 2 || true
+L="$(dirname "$d")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+export LEAN_PATH="$root"
+cd "$src"
+"$L" --version
+for n in "$@"; do
+ if [[ "$n" == Audit/* ]]; then
+  "$L" -j 1 --trust=0 -DwarningAsError=true --root="$src" "$n.lean"
+ else
+  p="Yulang/GeneralDeclarativeI65I74SurfaceA2S5$n"
+  "$L" -j 1 --trust=0 -DwarningAsError=true --root="$src" -o "$root/$p.olean" "$p.lean"
+  echo "PASS $n"
+ fi
+done
