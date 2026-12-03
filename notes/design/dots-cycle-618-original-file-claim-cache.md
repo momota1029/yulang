@@ -1,0 +1,7 @@
+# C618 design: one complete route result per original call
+
+I-116, work/dots-main only. Input is original file bytes and an ordered list of proposed index, report, and complete wire. The cache is built internally and contains the actual indexed authored entry plus the optional complete result; no caller supplies an index result, Packet, or Boolean verdict. A missing call still has a cache entry recording failure.
+
+Independent reference: C617 runs the physical and legacy checks separately on the authored source, using original physical wire equality on the first side and destination erasure plus independently recomputed legacy side checks on the second. For all byte arrays and all lists of claims, show equality to their ordered zip, including repetition, bad syntax, invalid indexes, and conflicting claims at the same index. Do not replace side checks by a cached truth value. At each list position recover its original-file evidence, with distinct physical versus legacy meaning; no typed-instance, output, K2 or language-selection change.
+
+Supervisor context was reloaded at `c86329001bf87fb3d9283efadb07f925c7b97124`, including the I-116 final audit and the latest §6.4. The supervisor-only diff since the branch merge base contains no Lean source changes. This focused build does not copy its Rust/spec changes into the work branch or retest that parser. In particular, the existing ordinary role-selection restriction is not a theorem about every field, ref, union, or unresolved receiver rule in §6.4.

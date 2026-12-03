@@ -1,0 +1,23 @@
+{
+  "branchBase": "4737446e88e6a09076f479fac3f6218d6d44d59e",
+  "supervisor": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "manifestC612": "f793e59bcd2366aed060ab66fa8860a6d0c1bc19",
+  "manifestC615": "b6c29362ca1c3c13839ee122d9eefec4f2c99f7c",
+  "manifestC616": "ec479eeef3d5938a109ab5a6a62fe7685167af34",
+  "manifestC617": "117d435d1ee685eb63a3c3f3eb925fe143a8b96e",
+  "C617": {
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5BatchPreparation617": "f4b5b0e3a56aca0d4677f884533d2b18b6d6f869",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5BatchGates617": "a3cd017639c9f3599c00fb5f3f3b600b164d7352",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5BatchMemo617": "77a89c7a4ff48ad9cb9537a6a6031e6d3b8ccdca"
+  },
+  "sourceCount": 4588,
+  "readByImmutableGitBlob": 216,
+  "reusedVerified": 4371,
+  "rebuiltStrict": 217,
+  "fixturePins": {
+    "C604": "e888e4342481c6ff188f485de32742253fca1386",
+    "synthetic": "b13adc60db6e524b2af886008bcc7133281d3995",
+    "C616": "58d1c365c7ca7d3fbb21e8595643e2573d4d3eb4",
+    "C617": "4819dfbda6bec5788452c601229a6ea6f83a9e4c"
+  }
+}
