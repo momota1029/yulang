@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1File596
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
+
+def main (ps : List String) : IO Unit := do
+  for p in ps do
+    let b ← IO.FS.readBinFile p
+    unless (decodeOriginalAssociatedFile b).isNone do
+      throw (IO.userError s!"expected original spelling outside fixed grammar: {p}")
+    IO.println s!"OUTSIDE_CANONICAL\t{(System.FilePath.mk p).fileName.getD p}\t{b.size}"

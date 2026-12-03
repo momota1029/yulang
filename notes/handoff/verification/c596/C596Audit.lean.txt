@@ -1,5 +1,5 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileBoundary596
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileRanges596
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileBodySeparation596
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileSegments596
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
 
@@ -10,6 +10,14 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
 #print axioms original_blank_canonical_text_only
 #print axioms decode_plain_body_iff_canonical_and_no_percent
 #print axioms plain_decoder_reads_original_canonical_file
+#print axioms impl_part_rest_contains_quoted_body_bytes
+#print axioms impl_part_ends_before_body
+#print axioms authored_impl_body_bytes
+#print axioms associated_origin_does_not_overlap_its_impl_body
+#print axioms raw_associated_origin_does_not_overlap_its_impl_body
+#print axioms shadow_source_is_in_scope
+#print axioms shadow_real_where_decodes_only_original_associated_token
+#print axioms shadow_copy_has_identical_bytes_but_cannot_own_rhs
 #print axioms decode_plain_body_iff_authored_file
 #print axioms check_cst_iff_authored_file_and_actual_tape
 #print axioms authored_file_must_be_same_original_bytes
@@ -18,6 +26,11 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
 #print axioms exact_canonical_source_is_not_a_plain_body_certificate
 #print axioms same_width_fresh_call_is_original
 #print axioms same_child_tape_allows_fresh_original_but_not_old_file
+#print axioms decoded_every_owner_lies_in_original_bytes
+#print axioms decoded_first_owner_begins_at_byte_zero
+#print axioms terminal_owner_before_one_lf
+#print axioms decoded_last_owner_leaves_exactly_one_byte
+#print axioms decoded_last_owner_leaves_original_lf
 #print axioms start_enum
 #print axioms start_role
 #print axioms start_impl
@@ -65,6 +78,11 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596
 #print axioms scope_where_lexical
 #print axioms scope_impl_tokens_are_lexical
 #print axioms scope_every_statement_reads
+#print axioms restored_spelling_byte_slices_equal_document
+#print axioms restore_the_actual_original_from_decoded_byte_slices
+#print axioms original_statement_spelling_nonempty
+#print axioms every_decoded_statement_has_positive_byte_width
+#print axioms invalid_utf8_never_yields_authored_file
 #print axioms decodeText_iff
 #print axioms decoded_original_has_exact_text
 #print axioms authoredAssociatedDecoderSound

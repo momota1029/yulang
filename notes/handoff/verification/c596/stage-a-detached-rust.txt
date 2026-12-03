@@ -1,0 +1,2 @@
+PASS 187 exact original parser/config source blobs; no sibling target tree reused
+PASS detached Rust parser: complete original + raw tape, interpolation CST, both generated Lean tables

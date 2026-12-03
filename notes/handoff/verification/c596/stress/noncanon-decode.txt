@@ -1,0 +1,5 @@
+OUTSIDE_CANONICAL	compact-head.yu	522
+OUTSIDE_CANONICAL	extra-final-newline.yu	524
+OUTSIDE_CANONICAL	extra-rhs-space.yu	524
+OUTSIDE_CANONICAL	multiple-spaces.yu	524
+OUTSIDE_CANONICAL	trailing-head-parens.yu	522

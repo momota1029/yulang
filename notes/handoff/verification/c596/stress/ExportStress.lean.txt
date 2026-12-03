@@ -1,0 +1,38 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileView596
+
+open Yulang.GeneralDeclarativeI65.I72
+open SurfaceA2Goal594.S1
+open SurfaceA2Goal594.S1.File596
+
+def hexUtf8 (s : String) : String :=
+  String.ofList (s.toByteArray.data.toList.flatMap fun b =>
+    [Nat.digitChar (b.toNat/16), Nat.digitChar (b.toNat%16)])
+
+def siteS : Site → String
+  | .roleField => "roleField" | .whereClause => "whereClause"
+  | .whereTail => "whereTail" | .whereArg => "whereArg" | .whereRhs => "whereRhs"
+  | .implField => "implField" | .implRhs => "implRhs"
+
+def nodeS : Node → String
+  | .typeDecl => "typeDecl" | .statement => "statement" | .whereClause => "whereClause"
+  | .indentedBlock => "indentedBlock" | .typeCallTail => "typeCallTail"
+  | .typeExpression => "typeExpression" | .typeNamedArgument => "typeNamedArgument"
+
+def ownerS : Owner → String
+  | .roleDecl => "roleDecl" | .implDecl => "implDecl"
+
+def main (paths : List String) : IO Unit := do
+  for path in paths do
+    let name := (System.FilePath.mk path).fileName.getD path
+    let bs ← IO.FS.readBinFile path
+    let some f := decodePlainAssociatedFile bs
+      | throw (IO.userError s!"invalid independent fixture {path}")
+    unless f.text.toByteArray == bs do
+      throw (IO.userError s!"source bytes changed on {path}")
+    for (r,i) in f.rows.zipIdx do
+      let view := summarizeRow name r i
+      let atoms := String.intercalate "," (view.atoms.map hexUtf8)
+      IO.println s!"ROW\t{name}\t{i}\t{view.kind}\t{view.raw.startByte}\t{view.raw.endByte}\t{view.authored.startByte}\t{view.authored.endByte}\t{atoms}"
+    for (m,s) in expectedRawOrder f do
+      IO.println s!"PART\t{name}\t{m.owner}\t{ownerS m.ownerKind}\t{m.ownerSpan.startByte}\t{m.ownerSpan.endByte}\t{siteS m.site}\t{nodeS m.node}\t{nodeS m.parent}\t{m.enclosure.startByte}\t{m.enclosure.endByte}\t{m.span.startByte}\t{m.span.endByte}\t{m.token}"
+      IO.eprintln s!"RAW\t{name}\t{m.owner}\t{siteS m.site}\t{s.startByte}\t{s.endByte}"

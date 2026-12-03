@@ -29,3 +29,20 @@ trivia is distinct from authored spans. The 13 inputs are not a proof of
 equivalence to arbitrary real Rust CSTs. Interpolation is a separate concrete
 limit. The standing fixed option-2 proposition, selected role, regular solver,
 I-104 output timing, I-108/K2, and the S2 raw slot supply are unchanged.
+
+## Added exact byte coverage and independent stress tests
+
+FileSegments596 reassembles the entire actual byte payload from decoded owned
+sources, separators and final LF, not from an external candidate or cached
+text. FileBodySeparation596 proves that an authored associated-type origin
+and its raw range must end before the quoted method body in the same impl.
+In a real fixture, the where RHS and two substrings of the body have the same
+bytes 'r, yet only the original where RHS owns that mark.
+
+Run stress/replay-stress.sh with the path to the same Rust probe and the strict
+Lean environment. It generates 81 independent plain-text programs on disk.
+No expected Lean file or parser tape enters the source-only validator. Its
+root/child/raw outputs are compared against the production CST, with checksums.
+The five valid-but-outside-fixed-canonical-grammar inputs are kept apart from
+the positive files; their Rust parse is clean, but the canonical decoder
+intentionally refuses them. No production grammar or design contract changes.

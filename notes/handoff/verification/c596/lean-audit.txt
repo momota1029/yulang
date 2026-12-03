@@ -15,6 +15,25 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.plain_decoder_reads_original_canonical_file' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.impl_part_rest_contains_quoted_body_bytes' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.impl_part_ends_before_body' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.authored_impl_body_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.associated_origin_does_not_overlap_its_impl_body' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.raw_associated_origin_does_not_overlap_its_impl_body' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.shadow_source_is_in_scope' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.shadow_real_where_decodes_only_original_associated_token' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.shadow_copy_has_identical_bytes_but_cannot_own_rhs' depends on axioms: [propext,
+ Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decode_plain_body_iff_authored_file' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
@@ -37,6 +56,20 @@
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.same_child_tape_allows_fresh_original_but_not_old_file' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decoded_every_owner_lies_in_original_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decoded_first_owner_begins_at_byte_zero' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.terminal_owner_before_one_lf' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decoded_last_owner_leaves_exactly_one_byte' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decoded_last_owner_leaves_original_lf' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.start_enum' depends on axioms: [propext,
@@ -170,6 +203,20 @@
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.scope_every_statement_reads' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.restored_spelling_byte_slices_equal_document' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.restore_the_actual_original_from_decoded_byte_slices' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.original_statement_spelling_nonempty' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.every_decoded_statement_has_positive_byte_width' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.invalid_utf8_never_yields_authored_file' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.decodeText_iff' depends on axioms: [propext,

@@ -1,0 +1,5 @@
+compact-head.yu: bytes=522 roots=12 zero recovery/diagnostics and lossless
+extra-final-newline.yu: bytes=524 roots=12 zero recovery/diagnostics and lossless
+extra-rhs-space.yu: bytes=524 roots=12 zero recovery/diagnostics and lossless
+multiple-spaces.yu: bytes=524 roots=12 zero recovery/diagnostics and lossless
+trailing-head-parens.yu: bytes=522 roots=12 zero recovery/diagnostics and lossless

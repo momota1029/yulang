@@ -1,0 +1,23 @@
+ROW	quoted-shadow.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	quoted-shadow.yu	1	enum	17	36	17	36	73746f6e65,706562626c65
+ROW	quoted-shadow.yu	2	enum	38	56	38	56	726f7365,666c6f776572
+ROW	quoted-shadow.yu	3	enum	58	76	58	76	617a757265,636f6c6f72
+ROW	quoted-shadow.yu	4	role	78	132	78	132	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	quoted-shadow.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+ROW	quoted-shadow.yu	5	impl	134	197	134	197	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,73656564
+PART	quoted-shadow.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+PART	quoted-shadow.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+ROW	quoted-shadow.yu	6	impl	199	265	199	265	4c6162656c,73746f6e65,6f7574,617a757265,78,6c6162656c,75,73746f6e65
+PART	quoted-shadow.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+PART	quoted-shadow.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+ROW	quoted-shadow.yu	7	impl	267	389	267	389	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,2772,6f7574,2772,7873,6c6162656c,75,e99baa20736861646f77202772204c6162656c286f7574203d20277229
+PART	quoted-shadow.yu	7	implDecl	267	389	whereClause	whereClause	indentedBlock	267	389	293	318	where 'a: Label(out = 'r)
+PART	quoted-shadow.yu	7	implDecl	267	389	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+PART	quoted-shadow.yu	7	implDecl	267	389	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+PART	quoted-shadow.yu	7	implDecl	267	389	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+PART	quoted-shadow.yu	7	implDecl	267	389	implField	typeDecl	statement	267	389	323	336	type out = 'r
+PART	quoted-shadow.yu	7	implDecl	267	389	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+ROW	quoted-shadow.yu	8	role	391	430	391	430	4b656570,2761,78,6b656570,737472
+ROW	quoted-shadow.yu	9	impl	432	479	432	479	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	quoted-shadow.yu	10	recursive	481	513	481	513	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	quoted-shadow.yu	11	call	515	547	515	547	726573756c74,73656564,6f6e65,6c6162656c

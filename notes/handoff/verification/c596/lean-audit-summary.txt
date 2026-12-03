@@ -1,0 +1,2 @@
+87 standard-only, 2 axiom-free; total 89
+Axioms found: Classical.choice, Quot.sound, propext

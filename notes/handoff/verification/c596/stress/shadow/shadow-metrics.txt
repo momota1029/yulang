@@ -1,0 +1,5 @@
+quoted-shadow.yu: bytes=548 roots=12 zero recovery/diagnostics and lossless
+            StringLiteral@358..389
+              StringText@359..388 "雪 shadow 'r Label(o ..."
+RAW	quoted-shadow.yu	7	whereRhs	314	317
+Authored RHS 315..317; copied quote-body bytes 370..372 and 385..387
