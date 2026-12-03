@@ -1,0 +1,5 @@
+Verified from exact readback of D 89fd1d00f4a7cd5069ef58d9d73ee5be8402e327
+- 14 new Yulang module imports exactly, in the listed order
+- 66 public axiom lines exactly equal to the focused audit inputs (55 + 6 + 5); no duplicates
+- Yulang.lean, Audit.lean and README.md append only compared with C597 terminal
+- No entire aggregate or Lake build claimed

@@ -1,0 +1,2 @@
+38 files; 41 actual call ordinals; 21262 original bytes
+0 EXACT production parse; independent expected-prefix generator; 40 pinned fixture paths from B
