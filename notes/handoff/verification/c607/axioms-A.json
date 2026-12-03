@@ -1,0 +1,37 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.original_ground_singleton_reference_supplies_a_computed_child": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.unchanged_scoped_original_literal_inputs_hold": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.frozen_input_stage_applies_to_actual_match_mismatch_and_capture": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.proved_input_stage_applies_to_actual_match_mismatch_and_capture": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.actual_matching_source_supplies_the_original_child": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.actual_wrong_expected_source_supplies_the_original_child": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.actual_captured_output_source_supplies_the_original_child": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ]
+}

@@ -1,0 +1,26 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS OutputInputs607
+PASS OutputRecover607
+PASS OutputSourceWitness607
+PASS original matching/wrong-expected child is identical, both reserved token sites exact, and inactive sources stay unread
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.original_ground_singleton_reference_supplies_a_computed_child' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.unchanged_scoped_original_literal_inputs_hold' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.frozen_input_stage_applies_to_actual_match_mismatch_and_capture' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.proved_input_stage_applies_to_actual_match_mismatch_and_capture' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.actual_matching_source_supplies_the_original_child' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.actual_wrong_expected_source_supplies_the_original_child' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.InputExamples.actual_captured_output_source_supplies_the_original_child' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
