@@ -1,0 +1,7 @@
+Published C604 C de777f90e45b2ddcdfe4e67875f8dc39d99d350a: 9 exact sources
+PASS InspectEnum604
+PASS InspectCandidates604
+PASS InspectOrder604
+PASS InspectDemand604
+PASS exact Audit C
+PASS original_claims=74 altered_claims_rejected=1184 cross_call_replays_rejected=2

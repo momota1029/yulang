@@ -1,0 +1,9 @@
+Published C604 B f97263b0c461cea3c3adc65baf6fd45836133b0d: 10 exact sources
+PASS InspectOuter604
+PASS InspectGates604
+PASS exact Audit B
+{"calls": 73, "candidate_attempts": 99, "files": 41, "inspected_named": 24, "inspected_record": 9, "matches": 24, "mismatches": 75, "no_child_head": 0, "no_where": 38, "unavailable_root": 2}
+PASS independent first-read oracle regenerated
+PASS Archive604
+PASS 73 original archived first-read/skip traces
+PASS actual controls: ground mismatch, recursive Keep/Label, no child, same-file call origins, genuine duplicate child, Spare, invalid input

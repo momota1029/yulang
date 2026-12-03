@@ -1,0 +1,7 @@
+Published C604 D 9dbee1f63b2ac73b2876a1964560e56d9dfa5d96: 8 exact sources
+PASS InspectCall604
+PASS exact Audit D
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS same operand, lexical where and attempt list but different original call ports; stale traces rejected both ways
+PASS two genuine same-field recursive binders: source-owner-only forgery rejected both ways
+PASS 28 focused declarations; only standard axioms
