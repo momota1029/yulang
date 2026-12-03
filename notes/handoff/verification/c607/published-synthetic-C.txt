@@ -1,0 +1,3 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS 73 parser-archived source calls against independent I116 election: (match,mismatch,pending,unread)=(2, 2, 20, 49)
+PASS 32 original synthetic calls: 4 matching post-write claims, 28 unread, 4 cross-call output replays rejected

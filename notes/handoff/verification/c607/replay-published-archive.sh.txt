@@ -1,0 +1,19 @@
+# C607 exact original-source archive replay (focused Lean only)
+# Populate D/oleans by the strict stage replay and put the three exact listed
+# source blobs under D/archive; use a clean archive/out-final directory.
+# The location of the official Lean 4.35.0 tree is the same as strict-compile.
+set -e
+D="$(cd "${1:?pass the focused replay directory}" && pwd)"
+L="$(dirname "$D")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$D/archive"
+mkdir -p out-final/Yulang
+ln -s "$D/oleans/Main.olean" out-final/
+ln -s "$D/oleans/Yulang/"*.olean out-final/Yulang/
+export LEAN_PATH="$D/archive/out-final"
+{
+for mod in GeneralDeclarativeI65I74SurfaceA2S5Archive604 C607SyntheticInput604; do
+    "$L" -j 1 --trust=0 -DwarningAsError=true -o "out-final/Yulang/$mod.olean" "Yulang/$mod.lean"
+done
+"$L" -j 1 --trust=0 -DwarningAsError=true ReplayOutput607.lean
+} >"$D/archive.log" 2>&1
+cat "$D/archive.log"

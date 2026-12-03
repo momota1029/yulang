@@ -1,0 +1,75 @@
+{
+  "baseline": "3a22cb288a86a40b6a96ca2cb5701c6beb17bea1",
+  "integration": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "specPins": {
+    "standing": "7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4",
+    "inbox": "0105a10afe3aa244a634e918a3b91337c120f8e6",
+    "audit": "0d75bdb801151589d5aeef453fd6b7dfa414baec"
+  },
+  "stages": {
+    "a": {
+      "parent": "cd38030fdb30a7febdaa316d8812ed031f756e17",
+      "sha": "d5c088e6e872d9745fb3ae668e3324ff56665c0a",
+      "tree": "5262241180a3408a1decaf32130f0edd4fe0f757",
+      "count": 14
+    },
+    "b": {
+      "parent": "d5c088e6e872d9745fb3ae668e3324ff56665c0a",
+      "sha": "a4a5dd4b678af9ac060b25e188775594cfb1e544",
+      "tree": "991daed210231181e1aa60e17ccb532d396ff75a",
+      "count": 12
+    },
+    "c": {
+      "parent": "a4a5dd4b678af9ac060b25e188775594cfb1e544",
+      "sha": "8a35713caf0fdca246ae90b87f99d15bb694a133",
+      "tree": "12f3377ad9e4a882aae06a6474e30e8393f0e47d",
+      "count": 15
+    }
+  },
+  "stagedBlobPins": {
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OutputInputs607.lean": "ce7883d6100d378b54a704d1399466a3fe8a364d",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OutputRecover607.lean": "b4082e94725e0b84fc861f2f7a8f7a70d319847f",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OutputSourceWitness607.lean": "a95df11e989f5ec7e071f83826478b89b4489bcc",
+    "lean/Audit/Cycle607Inputs.lean": "a2b74b9fa438e100204004c4434545f7e5b9836e",
+    "notes/handoff/verification/c607/audit-A.txt": "ef0b183d8adf323817228578453978e737f29a16",
+    "notes/handoff/verification/c607/strict-compile.sh.txt": "8f346e91b935c60ac7da93bf4244af38a5848b2e",
+    "notes/handoff/verification/c607/axioms-A.json": "b630c5b34d24cdc6ae5b3b8f277e1a73b49dff75",
+    "notes/handoff/verification/c607/dependency-manifest.json": "e1f0de24f0918e67d28e98b148bb995d10b2728a",
+    "lean/Yulang.lean": "93145a00c0356042e804a8a21ba66b9fe057bcad",
+    "lean/Audit.lean": "cd75d44c95c806b0cc2a67a3410b8fb39cc1b857",
+    "notes/design/dots-cycle-607-exact-literal-inputs.md": "32298e3ac4340db230b62d7f8eb49051f7ead6ce",
+    "notes/design/dots-cycle-607-original-ground-witness.md": "d65466078784424acb1146d547d13d4ca33d9a45",
+    "notes/heartbeat/dots-main.md": "08574c6624080360f1f89d691f91adb824883231",
+    "notes/handoff/dots-main-heartbeat.md": "08574c6624080360f1f89d691f91adb824883231",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5LeafWrite607.lean": "3dc769022e0b324d10a580717184e6e4e6c4e2be",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OutputCompare607.lean": "97d76d3ed4665bb4277dae13359d3bb085e20045",
+    "lean/Audit/Cycle607Write.lean": "2ea880321e47d6a38a3b9916470c3bfa1204ba45",
+    "notes/handoff/verification/c607/audit-B.txt": "bb5440a68d3ba78c60b5752669a2b9f19f3679d2",
+    "notes/handoff/verification/c607/axioms-B.json": "5e6610d181d47fc31ca1820248d0ede197f9c2a9",
+    "notes/design/dots-cycle-607-actual-post-write-row.md": "e7a10ed9f8162b843353c0565bc079d11f772432",
+    "notes/design/dots-cycle-607-compare-after-write.md": "9b0379c8301ac6dec3bc6db21346717c77747760",
+    "notes/handoff/verification/c607/published-A.txt": "ef0b183d8adf323817228578453978e737f29a16",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OutputClaim607.lean": "e93a1cb8de72791d13cf22f927decf75d65f558f",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OutputReference607.lean": "b0074a413b97ecbd5c8c432e647f30ee227b3811",
+    "lean/Audit/Cycle607Claim.lean": "4168ee66b8cf54f145374791feafe93db332acc4",
+    "notes/handoff/verification/c607/audit-C.txt": "5157e0291fc788bf5f57b665d2f210e6fe56fbb3",
+    "notes/handoff/verification/c607/ReplayOutput607.lean.txt": "906ada6ee303ec3c46ceff40182a7ecc756eda76",
+    "notes/handoff/verification/c607/archive-C.txt": "99933c2167c969720558317c25ad1b5fda206c09",
+    "notes/handoff/verification/c607/axioms-C.json": "291f67358224bb2e614b39dc992058f4dcaf139b",
+    "notes/design/dots-cycle-607-file-first-output-claim.md": "1d75db9f7f18203025b18712c52e368e4d9446ec",
+    "notes/design/dots-cycle-607-independent-source-writer.md": "4bca1c5d6c19d3a8e51514ad0fe2eee772a705d8",
+    "notes/design/dots-cycle-607-next-settlement.md": "7cb8e422fcf2ab4d31fd542fde0aae386fc580ed",
+    "notes/handoff/verification/c607/published-B.txt": "bb5440a68d3ba78c60b5752669a2b9f19f3679d2"
+  },
+  "pastArchiveSources": {
+    "Archive604": "e888e4342481c6ff188f485de32742253fca1386",
+    "Synthetic604": "b13adc60db6e524b2af886008bcc7133281d3995"
+  },
+  "counts": {
+    "modules": 7,
+    "auditModules": 3,
+    "audited": 22,
+    "archivedOriginalCalls": 73,
+    "syntheticAuthoredCalls": 32
+  }
+}
