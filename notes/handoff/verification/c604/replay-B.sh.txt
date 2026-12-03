@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"; export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+build() {
+  n="$prefix$1"
+  "${cmd[@]}" -o "$d/oleans/$n.olean" "$n.lean"
+  echo "PASS $1"
+}
+build InspectOuter604
+build InspectGates604
+"${cmd[@]}" Audit/Cycle604S5bB.lean > "$d/audit-B.txt"
+cmp "$d/audit-B.txt" ../verification/audit-B.txt
+echo "PASS exact Audit B"
+python3 ../verification/gen604.py "$p/c599/fixtures" "$p/c599/parser-rows.txt" \
+  "${prefix}Archive604.lean" "$d/oracle604.json"
+cmp "${prefix}Archive604.lean" ../verification/Archive604.lean.txt
+cmp "$d/oracle604.json" ../verification/oracle604.json
+echo "PASS independent first-read oracle regenerated"
+build Archive604
+cp ../verification/Replay604.lean.txt Replay604.lean
+"${cmd[@]}" Replay604.lean > "$d/replay604.txt"
+cmp "$d/replay604.txt" ../verification/first-replay604.txt
+cat "$d/replay604.txt"

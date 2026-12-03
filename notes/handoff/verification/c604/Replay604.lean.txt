@@ -1,0 +1,66 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectActual604
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Replay604
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open SurfaceA1Goal570 (key itemType labelKey)
+open Inspect.Examples
+open Inspect Archive604
+set_option maxRecDepth 22000
+set_option maxHeartbeats 120000000
+
+def validate (target : Fixture) : IO Unit := do
+  let actual := runOriginal target.original.toByteArray target.call
+  if actual != some target.expected then
+    throw (IO.userError s!"first source observation differs: {target.sourceName}:{target.call}; {repr actual}")
+
+def controls : IO Unit := do
+  match runOriginal emptyChild604.text.toByteArray 12 with
+  | some (.noChildHead d) =>
+    if d.callOwner != 12 || d.childRole != key 11 || d.itemPort != itemType 12 then
+      throw (IO.userError "empty child demand does not point to its real original owner")
+  | val => throw (IO.userError s!"empty child demand was incorrectly inspected {repr val}")
+  match runOriginal keepsRec.text.toByteArray 11 with
+  | some (.noWrittenWhere s) =>
+    if s.implOwner != 9 then throw (IO.userError "Keep root selection changed")
+  | val => throw (IO.userError s!"Keep spuriously examined captured recursion {repr val}")
+  for f in [Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.spareList602,Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.sameRole] do
+    let q := f.rows.length-1
+    if runOriginal f.text.toByteArray q != some .noUniqueRoot then
+      throw (IO.userError "Ambiguous ordinary root was probed")
+  let some (.inspected good n base) := runOriginal checkRose.text.toByteArray 11
+    | throw (IO.userError "matched original literal not reached")
+  let some (.inspected bad w difference) := runOriginal wrongAzure.text.toByteArray 11
+    | throw (IO.userError "mismatched original literal prefiltered the demand")
+  if good != bad || n != w || base != difference then
+    throw (IO.userError "Expected named output changed the first head comparisons")
+  let b := bothLabel604.text.toByteArray
+  let some (.inspected d₁ n₁ a₁) := runOriginal b 11
+    | throw (IO.userError "original same-file named call not probed")
+  let some (.inspected d₂ n₂ a₂) := runOriginal b 12
+    | throw (IO.userError "original same-file recursive call not probed")
+  if d₁.parent != d₂.parent || d₁.callOwner != 11 || d₂.callOwner != 12 ||
+     d₁.itemPort != itemType 11 || d₂.itemPort != itemType 12 ||
+     n₁ != .named 0 (key 0) (itemType 11) ||
+     n₂ != .recordRoot 10 (labelKey "next") 2 (itemType 12) ||
+     !(a₁.any Attempt.affirmed) || a₂.any Attempt.affirmed then
+    throw (IO.userError "named and recursive initial observations shared the wrong call identity")
+  let some (.inspected _ _ duplicate) := runOriginal ambiguous.text.toByteArray 12
+    | throw (IO.userError "duplicate matching child heads did not get compared")
+  if (duplicate.filter Attempt.affirmed).length != 2 then
+    throw (IO.userError "duplicate child matches incorrectly collapsed")
+  let some (.inspected _ _ spare) := runOriginal Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.spareAbsent602.text.toByteArray 12
+    | throw (IO.userError "Spare with no applicable impl blocked the original positive")
+  if (spare.filter Attempt.affirmed).length != 1 then
+    throw (IO.userError "Spare changed child attempt results")
+  if (runOriginal b 0).isSome || (runOriginal ⟨#[255]⟩ 0).isSome then
+    throw (IO.userError "non-call or invalid UTF-8 produced an observation")
+  IO.println "PASS actual controls: ground mismatch, recursive Keep/Label, no child, same-file call origins, genuine duplicate child, Spare, invalid input"
+
+def run : IO Unit := do
+  for f in Archive604.cases do validate f
+  IO.println s!"PASS {Archive604.cases.length} original archived first-read/skip traces"
+  controls
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Replay604
