@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+D="$(pwd)"
+L="${LEAN_BIN:-$(dirname "$D")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean}"
+mkdir -p overlay/Yulang
+for obj in "$D/oleans/Yulang/"*.olean; do ln -sf "$obj" overlay/Yulang/; done
+ln -sf "$D/oleans/Main.olean" overlay/
+export LEAN_PATH="$D/overlay"
+P=GeneralDeclarativeI65I74SurfaceA2S5
+"$L" --version
+for mod in "$@"; do
+  if [[ "$mod" == Audit/* ]]; then
+    "$L" -j 1 --trust=0 -DwarningAsError=true --root=new "new/$mod.lean"
+  else
+    "$L" -j 1 --trust=0 -DwarningAsError=true --root=new -o "overlay/Yulang/$P$mod.olean" "new/Yulang/$P$mod.lean"
+  fi
+  echo "PASS $mod"
+done

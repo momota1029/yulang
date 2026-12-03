@@ -1,0 +1,21 @@
+{
+  "lean": "4.35.0",
+  "leanCommit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+  "workParent": "34746d9d3cbbc080173f20cc3ded75eba8304f82",
+  "integration": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "originalInputs": {
+    "notes/handoff/verification/c604/Archive604.lean.txt": "e888e4342481c6ff188f485de32742253fca1386",
+    "notes/handoff/verification/c604/Synthetic604.lean.txt": "b13adc60db6e524b2af886008bcc7133281d3995"
+  },
+  "comparedExactSources": {
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5K2Cover612.lean": "f9ec8f7c490b6d641a193a02c1efd10097314f04",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5K2Observation612.lean": "ec700353d0bdde70f64494a46b2af2d52bb4270f",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OnePrepEntry612.lean": "ddae1cae07428a6774ada055bf4757f9caef2745",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OnePrepTickets612.lean": "b5e312ca6056d4509d5f975feb5f4e7722d7d796",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OnePrepWrites612.lean": "3abf881ff0be15b585abb1da438410d2795aef33",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5AuthoredRoleSites612.lean": "440538155356a3c96e5640aa0b3cc932c149edae",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OnePrepAccounting612.lean": "f9f07901061c1d36829ca1564758c476f793c7de",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5OnePrepExamples612.lean": "f4246fc207c51503cf831350b8880310a6dea299",
+    "notes/handoff/verification/c612/focused-closure-git-blobs.json": "f793e59bcd2366aed060ab66fa8860a6d0c1bc19"
+  }
+}

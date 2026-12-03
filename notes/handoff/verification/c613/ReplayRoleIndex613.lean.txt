@@ -1,0 +1,301 @@
+import Lean
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleRootReceipt613
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleControls613
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalExamples610
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepExamples612
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepAccounting612
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RoleScan613.Replay
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S1 S1.File596 Packet609 Childless PostOutput
+open Canonical610 Canonical610.Examples Archive604 Synthetic604 PreHead DemandGate Routed611 RoleScan613 OnePrep612
+set_option maxRecDepth 26000
+set_option maxHeartbeats 250000000
+
+abbrev Sample := ByteArray × Nat
+abbrev Counts := Nat × Nat × Nat × Nat
+def accumulated (a b : Counts) : Counts :=
+  (a.1+b.1,a.2.1+b.2.1,a.2.2.1+b.2.2.1,a.2.2.2+b.2.2.2)
+
+def replaceDestinations (w : I116.FileWire) (offset : Nat) : I116.FileWire :=
+  let slots := (List.range w.core.writePlaces.length).map (offset+·)
+  {w with core := {w.core with writePlaces := slots.zip (w.core.writePlaces.map Prod.snd)}}
+
+def checkPair (b : ByteArray) (q : Nat) : IO Counts := do
+  let baseline := originalPairEntry b q
+  if decide (baseline ≠ evaluateOnce b q ∨ baseline ≠ evaluateIndexed b q) then
+    throw (IO.userError s!"routed pair differs at occurrence {q}")
+  let oldEntry := readPreparedEntry b q
+  let newEntry := readIndexedEntry b q
+  if (oldEntry.map (·.root)) != (newEntry.map (·.entry.root)) then
+    throw (IO.userError "original byte entry lost or gained a seat")
+  match S5.rosterOriginal b q with
+  | none =>
+    if newEntry.isSome then throw (IO.userError "failed preparation acquired a role")
+  | some (p,seats) =>
+    let f := p.origins.file
+    let some (.call c) := atStmt f q | throw (IO.userError "missing original call")
+    let roles := I116.eligibleRoles f c
+    if orderedRoleOwners seats != roles.map Prod.fst then
+      throw (IO.userError "ordered role index reconstruction differs")
+    if decide (rolesFromRoster f seats ≠ roles) then
+      throw (IO.userError "ordered written role row reconstruction differs")
+    if newEntry.isSome != (seats.length == 1) then
+      throw (IO.userError "role-ID equality collapsed raw implementation multiplicity")
+    if let some x := newEntry then
+      if decide (readRootEntryAtSeat f x.entry.root ≠ I116.authoredEntryAt f x.entry.root.implOwner) then
+        throw (IO.userError "cached original ordinal or source span differs")
+      if decide (outcomeFromIndexedRoot x ≠ I116.sourceOutcome f c) then
+        throw (IO.userError "one-row proof candidate differs from the old outcome")
+      if decide (authoredOutcomeAtRole f c x.role ≠ I116.sourceOutcome f c) then
+        throw (IO.userError "authored outcome differed from source outcome")
+  let route := branchVisits b q
+  let prepared := (lowerOriginalPacket b q).isSome
+  if route.length != (if prepared then 1 else 0) then
+    throw (IO.userError "routed visit count diverges")
+  match readPreparedEntry b q with
+  | none =>
+    if (observeOriginalFile b q).isSome then throw (IO.userError "unprepared input supplied an observation")
+  | some e =>
+    let o := observeUsing e.before q
+    if o.root != readOriginalDemandRoot b q || o.field != readField b q ||
+        decisionFromObservation o != checkRoot b q ||
+        onePreparedGuard e.before q != guardOriginalFirstProbe b q then
+      throw (IO.userError "an actual root, field, stop or fallback observation changed")
+  match baseline with
+  | none =>
+    let some (r,w) := twoRoseClaim | throw (IO.userError "missing independent positive control")
+    if checkPhysicalIndexed b q r w || checkLegacyIndexed b q r w || checkPhysical b q r w || checkLegacy b q r w ||
+        checkOriginalBytes b q r w || checkLegacyBytesReference b q r w then
+      throw (IO.userError "nonpositive original acquired acceptance")
+  | some (r,w) =>
+    if !checkPhysicalIndexed b q r w || !checkLegacyIndexed b q r w ||
+        checkPhysicalIndexed b q r w != checkPhysicalOnce b q r w ||
+        checkLegacyIndexed b q r w != checkLegacyOnce b q r w then
+      throw (IO.userError "exact routed positive was refused")
+    let moved := replaceDestinations w 100000
+    if !checkLegacyIndexed b q r moved || checkPhysicalIndexed b q r moved != w.core.writePlaces.isEmpty ||
+        checkPhysicalIndexed b q r moved != checkPhysicalOnce b q r moved ||
+        checkLegacyIndexed b q r moved != checkLegacyOnce b q r moved then
+      throw (IO.userError "legacy and physical address policies collapsed")
+    if checkPhysicalIndexed b q r {w with rawAddresses := [999]} ||
+        checkLegacyIndexed b q r {w with rawSteps := [.selected 0 0]} then
+      throw (IO.userError "raw tape mutation accepted")
+  return (if prepared then 1 else 0,if route == [.direct] then 1 else 0,
+    if route == [.release] then 1 else 0,if baseline.isSome then 1 else 0)
+
+def extraRows (mode : Nat) : List Stmt :=
+  if mode == 0 then []
+  else if mode == 1 then [.role I116.Examples.spare]
+  else if mode == 2 then [.role I116.Examples.spare,.impl {seedImpl with role := "Spare"}]
+  else if mode == 3 then [.role I116.Examples.spare,.impl {parent (.named "rose") (.named "rose") with role := "Spare"}]
+  else [.impl {seedImpl with output := some ⟨"out",.named "azure"⟩}]
+
+def matrix : List Sample := Id.run do
+  let mut r := []
+  let terms : List TypePiece := [.named "rose",.named "azure",.outVar "r"]
+  for x in terms do
+    for y in terms do
+      for c in [seedCall,stoneCall,recLabelCall] do
+        for m in [0,1,2,3,4] do
+          let ss := rows x y c
+          let extra := extraRows m
+          let f := fileOf (ss.take 11 ++ extra ++ ss.drop 11)
+          r := (f.text.toByteArray,11+extra.length) :: r
+  return r.reverse
+
+def archived : List Sample := Archive604.cases.map (fun x => (x.original.toByteArray,x.call))
+def synthetic : List Sample := [0,1,2,3,4,5,8,13].flatMap fun n =>
+  [0,1,2,3].map fun i => ((full n).text.toByteArray,12+n+i)
+
+def inspect (label : String) (expected total : Nat) (cases : List Sample) : IO Counts := do
+  if cases.length != total then throw (IO.userError s!"unexpected {label} input size")
+  let mut mark := (0,0,0,0)
+  for (b,q) in cases do
+    mark := accumulated mark (← checkPair b q)
+  if mark.2.2.2 != expected || mark.2.1+mark.2.2.1 != mark.1 then
+    throw (IO.userError s!"unexpected {label} partition: {repr mark}")
+  IO.println s!"PASS {label}: (prepared, direct, release, accepted)={repr mark}"
+  return mark
+
+def compareSpecific : IO Unit := do
+  let spareWithoutImpl := S5.Examples.spareAbsent602.text.toByteArray
+  let spareWrongHead := S5.Examples.spareRigid602.text.toByteArray
+  let spareMatch := S5.Examples.spareList602.text.toByteArray
+  let sameRole := S5.Examples.sameRole.text.toByteArray
+  let missing := S5.Examples.missingList.text.toByteArray
+  let some a := readIndexedEntry spareWithoutImpl 12 | throw (IO.userError "noneligible Spare blocked selection")
+  let some b := readIndexedEntry spareWrongHead 13 | throw (IO.userError "rigid head Spare blocked selection")
+  if a.role.name != "Label" || b.role.name != "Label" || !(evaluateIndexed spareWithoutImpl 12).isSome ||
+      !(evaluateIndexed spareWrongHead 13).isSome then
+    throw (IO.userError "ineligible Spare chose the wrong role or inhibited a real positive")
+  let some (_,twinRoles) := S5.rosterOriginal spareMatch 13 | throw (IO.userError "lost distinct-role roster")
+  let some (_,twinImpls) := S5.rosterOriginal sameRole 12 | throw (IO.userError "lost same-role roster")
+  let some (_,nothing) := S5.rosterOriginal missing 10 | throw (IO.userError "lost valid empty roster")
+  if orderedRoleOwners twinRoles != [4,11] || twinRoles.length != 2 ||
+      orderedRoleOwners twinImpls != [4] || twinImpls.length != 2 || !nothing.isEmpty ||
+      (readIndexedEntry spareMatch 13).isSome || (readIndexedEntry sameRole 12).isSome ||
+      (readIndexedEntry missing 10).isSome || (S5.rosterOriginal missing 0).isSome then
+    throw (IO.userError "distinct-role ambiguity, same-role ambiguity, and empty roster were conflated")
+  IO.println "PASS original role controls: absent/wrong-head Spare still certifies, two roles vs two same-role impls both stay ambiguous, empty roster differs from invalid occurrence"
+  let f := Childless.Examples.actualDirect609
+  let some (r,w) := oneClaim | throw (IO.userError "direct source fixture failed to construct")
+  let b := f.text.toByteArray
+  let (_,payload) :: _ := w.core.writePlaces | throw (IO.userError "missing direct payload")
+  let altered := Packet609.replaceDirectWireSlot w 30 payload
+  if !checkPhysicalIndexed b 4 r w || !checkLegacyIndexed b 4 r w || checkPhysicalIndexed b 4 r altered ||
+      !checkLegacyIndexed b 4 r altered then
+    throw (IO.userError "direct slot 24 versus 30 distinction lost")
+  let some (r',v) := twoRoseClaim | throw (IO.userError "release fixture failed to construct")
+  let miss := wrongAzure.text.toByteArray
+  if branchVisits miss 11 != [.release] || !(readAfterWrite miss 11).isSome ||
+      (readParentAfterWrite miss 11).isSome || checkPhysicalIndexed miss 11 r' v || checkLegacyIndexed miss 11 r' v then
+    throw (IO.userError "late mismatch tried direct branch, lost child write or granted release")
+  if !checkPhysicalIndexed releaseStone.text.toByteArray 11 (twoStoneClaim.getD (r',v)).1
+        (twoStoneClaim.getD (r',v)).2 ||
+      checkPhysicalIndexed (positive.text ++ "#").toByteArray 11 r' v then
+    throw (IO.userError "captured release or malformed input diverged")
+  let recursive := inspectsRec.text.toByteArray
+  let some entry := readPreparedEntry recursive 11 | throw (IO.userError "recursive input lost its prepared root")
+  let some (.stopsAtRecursiveRoot d h step) := onePreparedGuard entry.before 11
+    | throw (IO.userError "scoped K2 stop was not preserved")
+  let stopped := observeUsing entry.before 11
+  if stopped.root != some (some (d,h)) || stopped.field != some (some step) ||
+      coverFromObservation stopped != some (some true) then
+    throw (IO.userError "recursive stop lost the exact actual root/field")
+  if coverFromObservation {stopped with root := none} != none ||
+      coverFromObservation {stopped with root := some none} != some none ||
+      coverFromObservation {stopped with field := none} != none ||
+      coverFromObservation {stopped with field := some none} != some (some false) then
+    throw (IO.userError "nested failure and observed absence collapsed")
+  if branchVisits recursive 11 != [.release] || checkLegacyIndexed recursive 11 r' v ||
+      checkPhysicalIndexed recursive 11 r' v || (evaluateOnce recursive 11).isSome then
+    throw (IO.userError "recursive stop fell through to another branch")
+  let later := {recLabelCall with binding := "later"}
+  let double := fileOf (f.rows.map SurfaceA1Goal570.Located.value ++ [.call later])
+  let some (a,u) := referenceClaim double 4 recLabelCall [28] | throw (IO.userError "first repeated call")
+  let some (z,v') := referenceClaim double 5 later [28] | throw (IO.userError "second repeated call")
+  let src := double.text.toByteArray
+  if !checkPhysicalIndexed src 4 a u || !checkLegacyIndexed src 4 a u ||
+      !checkPhysicalIndexed src 5 z v' || !checkLegacyIndexed src 5 z v' ||
+      checkPhysicalIndexed src 5 a v' || checkLegacyIndexed src 5 a v' ||
+      checkPhysicalIndexed src 4 z u || checkLegacyIndexed src 4 z u then
+    throw (IO.userError "report-only transplant to an otherwise positive occurrence")
+  let (onceFailure,cost) := (evaluateCountingPreparation (positive.text ++ "#").toByteArray 11).run 0
+  if cost != 1 || onceFailure.isSome then throw (IO.userError "failed original preparation did not consume one entrance")
+  let (onceStop,stopCost) := (evaluateCountingPreparation recursive 11).run 0
+  if stopCost != 1 || onceStop.isSome then throw (IO.userError "recursive original did not consume one entrance")
+  let (recordObs,recordCost) := (observeCountingBoundaries entry.before 11).run (0,0)
+  if recordObs != stopped || recordCost != (1,1) then
+    throw (IO.userError "counting record root did not read one root and one physical field")
+  let g := positive.text.toByteArray
+  let some grd := readPreparedEntry g 11 | throw (IO.userError "ground source missing")
+  let (groundObs,groundCost) := (observeCountingBoundaries grd.before 11).run (0,0)
+  if coverFromObservation groundObs != some (some false) || groundCost != (1,0) then
+    throw (IO.userError "ordinary named root should have no physical record field")
+  let k := keepsRec.text.toByteArray
+  let some keep := readPreparedEntry k 11 | throw (IO.userError "Keep source missing")
+  let (noDemand,noCost) := (observeCountingBoundaries keep.before 11).run (0,0)
+  if coverFromObservation noDemand != some none || noCost != (1,0) then
+    throw (IO.userError "Keep should observe no demand and no physical field")
+  IO.println "PASS counted preparation and root/field controls: one entry, one root observation, field only on actual record"
+  IO.println "PASS explicit physical 24 / fresh 30; matched capture; late mismatch preserves child write, no parent write; K2 actual root/field with separate failure vs absence, malformed bytes, and report-only transplant refused"
+
+/-- Dependencies are the same authored source, but unneeded role
+positions and incompatible head declarations rise with the size. -/
+def stressSource (n : Nat) : Sample :=
+  let spare : List Stmt := (List.range n).flatMap fun i =>
+    let name := s!"Spare{i}"
+    let r : Role := {labelRole with name := name}
+    if i % 2 == 0 then [.role r] else [.role r,.impl {seedImpl with role := name}]
+  let base := rows (.outVar "r") (.outVar "r") seedCall
+  ((fileOf (base.take 11 ++ spare ++ base.drop 11)).text.toByteArray,11+spare.length)
+
+def dry (f : ByteArray → Nat → Option (Report × I116.FileWire))
+    (cases : List Sample) (reps : Nat) : IO (Nat × Nat) := do
+  let start ← IO.monoMsNow
+  let mut selected := 0
+  for _ in List.range reps do
+    for (b,q) in cases do
+      if (f b q).isSome then selected := selected+1
+  return (selected,(← IO.monoMsNow)-start)
+
+def run : IO Unit := do
+  compareSpecific
+  let a ← inspect "73 archived originals" 60 73 archived
+  let s ← inspect "32 independent synthetic originals" 4 32 synthetic
+  let m ← inspect "135 generated matrices" 35 135 matrix
+  let total := accumulated (accumulated a s) m
+  IO.println s!"STRUCTURAL both-vs-routed ticket visits after entry: {2*total.1} vs {total.1} for {total.1} prepared inputs (guard interiors excluded)"
+  let stress := [0,8,16,32].map stressSource
+  for (b,q) in stress do
+    let before := evaluateOnce b q
+    let after := evaluateIndexed b q
+    if before.isNone || decide (before ≠ after) then
+      throw (IO.userError s!"decoy-role stress original failed at {q}")
+    let some (r,w) := after | throw (IO.userError "indexed stress result missing")
+    if !checkPhysicalIndexed b q r w || !checkLegacyIndexed b q r w then
+      throw (IO.userError "decoy-role stress claim failed")
+  IO.println "PASS 4 additional real byte controls with 0, 8, 16 and 32 nonmatching role declarations"
+  let samples := archived ++ synthetic ++ matrix
+  let before ← dry evaluateOnce samples 6
+  let after ← dry evaluateIndexed samples 6
+  if before.1 != after.1 || after.1 != 6*total.2.2.2 then
+    throw (IO.userError "timed parity failed")
+  IO.println s!"LOCAL ONLY 6 passes over {samples.length} inputs; C612 {before.2} ms, C613 {after.2} ms; positives {after.1}; not a language-runtime benchmark"
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RoleScan613.Replay
+
+/-! This is a static audit of references in Lean definition values.
+It deliberately does not traverse theorem proofs or infer execution time.
+The exact equivalences live in the ordinary kernel-checked modules. -/
+open Lean Elab Command
+
+namespace RoleRouteDependencies613
+
+private def lookupName (s : String) : Name :=
+  (s.splitOn ".").foldl Name.str Name.anonymous
+
+private partial def walk (env : Environment) : List Name → NameSet → NameSet
+  | [], done => done
+  | n :: ns, done =>
+    if done.contains n then walk env ns done else
+      let done := done.insert n
+      let outgoing := match env.find? n with
+        | some (.defnInfo d) => d.value.getUsedConstants.toList
+        | some (.opaqueInfo d) => d.value.getUsedConstants.toList
+        | _ => []
+      walk env (outgoing ++ ns) done
+
+private def base : String := "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594."
+private def roles : Name := lookupName (base ++ "I116.eligibleRoles")
+private def entries : Name := lookupName (base ++ "I116.authoredEntries")
+private def roster : Name := lookupName (base ++ "S5.rosterOriginal")
+private def priorImplCount : Name := lookupName (base ++ "I116.priorImplCount")
+
+elab "#audit_role_routes_613" : command => do
+  let env ← getEnv
+  for n in [roles,entries,roster,priorImplCount] do
+    if (env.find? n).isNone then throwError "missing audit target {n}"
+  for (label, hadRoles) in [
+      ("OnePrep612.evaluateOnce",true),
+      ("OnePrep612.checkPhysicalOnce",true),
+      ("OnePrep612.checkLegacyOnce",true),
+      ("RoleScan613.evaluateIndexed",false),
+      ("RoleScan613.checkPhysicalIndexed",false),
+      ("RoleScan613.checkLegacyIndexed",false)] do
+    let root := lookupName (base ++ "S5.Inspect." ++ label)
+    if (env.find? root).isNone then throwError "missing entry {root}"
+    let scope := walk env [root] {}
+    if scope.contains roles != hadRoles || !scope.contains entries || !scope.contains roster then
+      throwError "unexpected structural role/registry/roster reachability in {label}"
+    logInfo m!"{label}: original role enumeration reachable = {hadRoles}; original implementation rows and typed roster remain reachable"
+  let row := lookupName (base ++ "S5.Inspect.RoleScan613.readRootEntryAtSeat")
+  if (env.find? row).isNone || (walk env [row] {}).contains priorImplCount then
+    throwError "exact cached root row unexpectedly reaches the authored prefix count"
+  logInfo "PASS static definition references: indexed role gates omit the original role enumeration; unused exact root row avoids its old ordinal scan"
+
+#audit_role_routes_613
+
+end RoleRouteDependencies613
