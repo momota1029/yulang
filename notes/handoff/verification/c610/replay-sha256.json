@@ -1,0 +1,8 @@
+{
+  "canonical-published.log": "6375dd22809d2bc7cd5766be98e8e2e41950e6ad56c40a757377fa36e454913e",
+  "frozen-published.log": "a6b4289a5955cbe1888d04c79a13d7c2623df89722c5d13ba6ad1ea98da119fc",
+  "cross-occurrence-published.log": "cc72fa8a5734d21b465e34f8808a23e39eb52066b587b9c3558f2a22d6ef1865",
+  "dependency-replayed.log": "d30b759b66a5673e386e843da724229f18f245b649546e4a326ddafb53509950",
+  "closure.json": "5d8bfa0e0153e9a980f19d9067e7a26b30425e6ac620af073466fb683ffa1c46",
+  "interface-readback.log": "3a359f3fc5ca4ac84167dc01fe1b90b22ecc4bd56a0141d6b1f817571ea09c3b"
+}

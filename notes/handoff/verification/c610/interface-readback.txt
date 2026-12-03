@@ -1,0 +1,13 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.unchanged_frozen_theorem_applies_to_the_written_spare_fixture :
+  ∃ k p r w,
+    k.lower I116.Examples.noImpl 12 = some p ∧
+      I116.ExactFileEvidence I116.Examples.noImpl 12 Actual.seedCall p r w ∧
+        I116.checkOriginalFile k I116.Examples.noImpl 12 r w = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.fixed_legacy_and_physical_file_entries_differ_at_a_real_written_literal :
+  have f := S5.Inspect.Childless.Examples.actualDirect609;
+  ∃ p r w w',
+    Legacy.frozenWitnessRunner.lower f 4 = some p ∧
+      w ≠ w' ∧
+        I116.checkOriginalFile Legacy.frozenWitnessRunner f 4 r w = true ∧
+          I116.checkOriginalFile Legacy.frozenWitnessRunner f 4 r w' = true ∧
+            I116.checkOriginalFile runner f 4 r w = true ∧ I116.checkOriginalFile runner f 4 r w' = false

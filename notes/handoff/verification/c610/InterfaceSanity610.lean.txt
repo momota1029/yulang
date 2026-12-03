@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyExamples610
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalBoundary610
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610
+
+-- An independent user of the frozen proposition sees exactly the old
+-- type, not a proposition specialized to the stronger physical checker.
+example : I116.SurfaceNoFalseRejectionA594I116 :=
+  Legacy.unchanged_surface_no_false_rejection_A594I116_holds
+
+example : ScopedCanonicalOriginalFile610 :=
+  scoped_canonical_original_file_checker_holds
+
+#check Legacy.Examples.unchanged_frozen_theorem_applies_to_the_written_spare_fixture
+#check Legacy.Examples.fixed_legacy_and_physical_file_entries_differ_at_a_real_written_literal
