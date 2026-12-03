@@ -1,0 +1,151 @@
+seed-capture.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+seed-capture.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+seed-capture.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+seed-capture.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+seed-capture.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+seed-capture.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+seed-capture.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+seed-capture.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+seed-capture.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+seed-capture.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+seed-capture.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+stone-release.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+stone-release.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+stone-release.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+stone-release.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+stone-release.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+stone-release.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+stone-release.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+stone-release.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+stone-release.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+stone-release.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+stone-release.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+closed-match.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+closed-match.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+closed-match.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+closed-match.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+closed-match.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+closed-match.yu	7	implDecl	267	368	whereClause	whereClause	indentedBlock	267	368	293	320	where 'a: Label(out = rose)
+closed-match.yu	7	implDecl	267	368	whereTail	typeCallTail	typeExpression	293	320	308	320	(out = rose)
+closed-match.yu	7	implDecl	267	368	whereArg	typeNamedArgument	typeCallTail	308	320	309	319	out = rose
+closed-match.yu	7	implDecl	267	368	whereRhs	typeExpression	typeNamedArgument	309	319	315	319	rose
+closed-match.yu	7	implDecl	267	368	implField	typeDecl	statement	267	368	325	340	type out = rose
+closed-match.yu	7	implDecl	267	368	implRhs	typeExpression	typeDecl	325	340	336	340	rose
+same-head-mismatch.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+same-head-mismatch.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+same-head-mismatch.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+same-head-mismatch.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+same-head-mismatch.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+same-head-mismatch.yu	7	implDecl	267	369	whereClause	whereClause	indentedBlock	267	369	293	321	where 'a: Label(out = azure)
+same-head-mismatch.yu	7	implDecl	267	369	whereTail	typeCallTail	typeExpression	293	321	308	321	(out = azure)
+same-head-mismatch.yu	7	implDecl	267	369	whereArg	typeNamedArgument	typeCallTail	308	321	309	320	out = azure
+same-head-mismatch.yu	7	implDecl	267	369	whereRhs	typeExpression	typeNamedArgument	309	320	315	320	azure
+same-head-mismatch.yu	7	implDecl	267	369	implField	typeDecl	statement	267	369	326	341	type out = rose
+same-head-mismatch.yu	7	implDecl	267	369	implRhs	typeExpression	typeDecl	326	341	337	341	rose
+keep-rec.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+keep-rec.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+keep-rec.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+keep-rec.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+keep-rec.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+keep-rec.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+keep-rec.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+keep-rec.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+keep-rec.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+keep-rec.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+keep-rec.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+inspect-rec.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+inspect-rec.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+inspect-rec.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+inspect-rec.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+inspect-rec.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+inspect-rec.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+inspect-rec.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+inspect-rec.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+inspect-rec.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+inspect-rec.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+inspect-rec.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+ambiguous-output.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+ambiguous-output.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+ambiguous-output.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+ambiguous-output.yu	6	implDecl	199	263	implField	typeDecl	statement	199	263	220	236	type out = azure
+ambiguous-output.yu	6	implDecl	199	263	implRhs	typeExpression	typeDecl	220	236	231	236	azure
+ambiguous-output.yu	7	implDecl	265	331	implField	typeDecl	statement	265	331	287	303	type out = azure
+ambiguous-output.yu	7	implDecl	265	331	implRhs	typeExpression	typeDecl	287	303	298	303	azure
+ambiguous-output.yu	8	implDecl	333	434	whereClause	whereClause	indentedBlock	333	434	359	386	where 'a: Label(out = rose)
+ambiguous-output.yu	8	implDecl	333	434	whereTail	typeCallTail	typeExpression	359	386	374	386	(out = rose)
+ambiguous-output.yu	8	implDecl	333	434	whereArg	typeNamedArgument	typeCallTail	374	386	375	385	out = rose
+ambiguous-output.yu	8	implDecl	333	434	whereRhs	typeExpression	typeNamedArgument	375	385	381	385	rose
+ambiguous-output.yu	8	implDecl	333	434	implField	typeDecl	statement	333	434	391	406	type out = rose
+ambiguous-output.yu	8	implDecl	333	434	implRhs	typeExpression	typeDecl	391	406	402	406	rose
+spare-no-impl.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+spare-no-impl.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+spare-no-impl.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+spare-no-impl.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+spare-no-impl.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+spare-no-impl.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+spare-no-impl.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+spare-no-impl.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+spare-no-impl.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+spare-no-impl.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+spare-no-impl.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+spare-no-impl.yu	11	roleDecl	490	544	roleField	typeDecl	statement	490	544	509	517	type out
+spare-wrong-head.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+spare-wrong-head.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+spare-wrong-head.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+spare-wrong-head.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+spare-wrong-head.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+spare-wrong-head.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+spare-wrong-head.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+spare-wrong-head.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+spare-wrong-head.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+spare-wrong-head.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+spare-wrong-head.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+spare-wrong-head.yu	11	roleDecl	490	544	roleField	typeDecl	statement	490	544	509	517	type out
+spare-wrong-head.yu	12	implDecl	546	609	implField	typeDecl	statement	546	609	567	582	type out = rose
+spare-wrong-head.yu	12	implDecl	546	609	implRhs	typeExpression	typeDecl	567	582	578	582	rose
+spare-right-head.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+spare-right-head.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+spare-right-head.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+spare-right-head.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+spare-right-head.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+spare-right-head.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+spare-right-head.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+spare-right-head.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+spare-right-head.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+spare-right-head.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+spare-right-head.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+spare-right-head.yu	11	roleDecl	490	544	roleField	typeDecl	statement	490	544	509	517	type out
+spare-right-head.yu	12	implDecl	546	647	whereClause	whereClause	indentedBlock	546	647	572	599	where 'a: Label(out = rose)
+spare-right-head.yu	12	implDecl	546	647	whereTail	typeCallTail	typeExpression	572	599	587	599	(out = rose)
+spare-right-head.yu	12	implDecl	546	647	whereArg	typeNamedArgument	typeCallTail	587	599	588	598	out = rose
+spare-right-head.yu	12	implDecl	546	647	whereRhs	typeExpression	typeNamedArgument	588	598	594	598	rose
+spare-right-head.yu	12	implDecl	546	647	implField	typeDecl	statement	546	647	604	619	type out = rose
+spare-right-head.yu	12	implDecl	546	647	implRhs	typeExpression	typeDecl	604	619	615	619	rose
+unicode-before-owner.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+unicode-before-owner.yu	5	implDecl	134	200	implField	typeDecl	statement	134	200	155	170	type out = rose
+unicode-before-owner.yu	5	implDecl	134	200	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+unicode-before-owner.yu	6	implDecl	202	268	implField	typeDecl	statement	202	268	224	240	type out = azure
+unicode-before-owner.yu	6	implDecl	202	268	implRhs	typeExpression	typeDecl	224	240	235	240	azure
+unicode-before-owner.yu	7	implDecl	270	367	whereClause	whereClause	indentedBlock	270	367	296	321	where 'a: Label(out = 'r)
+unicode-before-owner.yu	7	implDecl	270	367	whereTail	typeCallTail	typeExpression	296	321	311	321	(out = 'r)
+unicode-before-owner.yu	7	implDecl	270	367	whereArg	typeNamedArgument	typeCallTail	311	321	312	320	out = 'r
+unicode-before-owner.yu	7	implDecl	270	367	whereRhs	typeExpression	typeNamedArgument	312	320	318	320	'r
+unicode-before-owner.yu	7	implDecl	270	367	implField	typeDecl	statement	270	367	326	339	type out = 'r
+unicode-before-owner.yu	7	implDecl	270	367	implRhs	typeExpression	typeDecl	326	339	337	339	'r
+duplicate-parent.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+duplicate-parent.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+duplicate-parent.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+duplicate-parent.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+duplicate-parent.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+duplicate-parent.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+duplicate-parent.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+duplicate-parent.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+duplicate-parent.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+duplicate-parent.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+duplicate-parent.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+duplicate-parent.yu	8	implDecl	366	463	whereClause	whereClause	indentedBlock	366	463	392	417	where 'a: Label(out = 'r)
+duplicate-parent.yu	8	implDecl	366	463	whereTail	typeCallTail	typeExpression	392	417	407	417	(out = 'r)
+duplicate-parent.yu	8	implDecl	366	463	whereArg	typeNamedArgument	typeCallTail	407	417	408	416	out = 'r
+duplicate-parent.yu	8	implDecl	366	463	whereRhs	typeExpression	typeNamedArgument	408	416	414	416	'r
+duplicate-parent.yu	8	implDecl	366	463	implField	typeDecl	statement	366	463	422	435	type out = 'r
+duplicate-parent.yu	8	implDecl	366	463	implRhs	typeExpression	typeDecl	422	435	433	435	'r

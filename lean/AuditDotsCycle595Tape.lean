@@ -1,0 +1,18 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1TapeActual595
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual
+
+#print axioms parts_sites_are_required
+#print axioms emitted_keys_match_original_order
+#print axioms source_records_determined_by_ordered_keys
+#print axioms whole_tape_check_iff_exact_order
+#print axioms raw_tape_check_iff_exact_value_and_order
+#print axioms s1_original_file_gate_iff
+#print axioms real_trimmed_tape_passes_file_check
+#print axioms real_raw_tape_passes_file_check
+#print axioms parser_tape_can_be_valid_locally_but_not_in_swapped_order
+#print axioms missing_and_duplicated_origins_fail_file_check
+#print axioms dropping_real_trivia_fails_raw_tape_but_not_the_authored_origin
+#print axioms real_raw_tape_passes_original_file_gate
+#print axioms same_width_file_edit_invalidates_old_original_gate

@@ -1,0 +1,33 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.parts_sites_are_required' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.emitted_keys_match_original_order' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.source_records_determined_by_ordered_keys' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.whole_tape_check_iff_exact_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.raw_tape_check_iff_exact_value_and_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.s1_original_file_gate_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.real_trimmed_tape_passes_file_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.real_raw_tape_passes_file_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.parser_tape_can_be_valid_locally_but_not_in_swapped_order' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.missing_and_duplicated_origins_fail_file_check' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.dropping_real_trivia_fails_raw_tape_but_not_the_authored_origin' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.real_raw_tape_passes_original_file_gate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.TapeActual.same_width_file_edit_invalidates_old_original_gate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

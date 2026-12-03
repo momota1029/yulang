@@ -1,0 +1,40 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1Actual595
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Actual
+
+def ownerName : Owner → String
+  | .roleDecl => "roleDecl"
+  | .implDecl => "implDecl"
+
+def siteName : Site → String
+  | .roleField => "roleField"
+  | .whereClause => "whereClause"
+  | .whereTail => "whereTail"
+  | .whereArg => "whereArg"
+  | .whereRhs => "whereRhs"
+  | .implField => "implField"
+  | .implRhs => "implRhs"
+
+def nodeName : Node → String
+  | .typeDecl => "typeDecl"
+  | .statement => "statement"
+  | .whereClause => "whereClause"
+  | .indentedBlock => "indentedBlock"
+  | .typeCallTail => "typeCallTail"
+  | .typeExpression => "typeExpression"
+  | .typeNamedArgument => "typeNamedArgument"
+
+def rowTsv (f : String) (m : Mark) : String :=
+  String.intercalate "\t" [
+    f,toString m.owner,ownerName m.ownerKind,toString m.ownerSpan.startByte,toString m.ownerSpan.endByte,
+    siteName m.site,nodeName m.node,nodeName m.parent,toString m.enclosure.startByte,
+    toString m.enclosure.endByte,toString m.span.startByte,toString m.span.endByte,m.token] ++ "\n"
+
+def main : IO Unit := do
+  let mut s := ""
+  IO.FS.createDirAll "fixtures"
+  for (n,f) in fixtures do
+    IO.FS.writeFile ("fixtures/" ++ n) f.text
+    s := s ++ String.join ((emitOrigins f).map (rowTsv n))
+  IO.FS.writeFile "lean-origins.tsv" s

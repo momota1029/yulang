@@ -1,0 +1,4 @@
+same token, wrong owner: rejected by strict Lean comparison
+same span, wrong immediate parent: rejected by strict Lean comparison
+same valid rows, transposed sequence: rejected by strict Lean comparison
+trimmed instead of raw: rejected by strict Lean comparison
