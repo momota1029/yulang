@@ -1,0 +1,52 @@
+import Yulang.C606SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5GroundChild606
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootReceipt606
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.Stress606
+open SurfaceA2Goal594 Inspect Synthetic604 Ground
+open SurfaceA1Goal570 (itemType returned labelKey)
+set_option maxRecDepth 22000
+set_option maxHeartbeats 160000000
+
+def run : IO Unit := do
+  let mut nStops := 0
+  let mut nGround := 0
+  let mut nReceipts := 0
+  let mut nCross := 0
+  for n in [0,1,2,3,4,5,8,13] do
+    let b := (full n).text.toByteArray
+    for other in [false,true] do
+      let q := 12+n+(if other then 2 else 0)
+      let r := q+1
+      if checkRoot b q != some (some false) || checkRoot b r != some (some true) then
+        throw (IO.userError s!"wrong pre-head root selection at size {n}, base call {q}")
+      let some report@(.stopsAtRecursiveRoot d (.recordRoot i l entry p) s) :=
+        guardOriginalFirstProbe b r
+        | throw (IO.userError s!"recursive reached root did not stop at call {r}")
+      if d.callOwner != r || p != itemType r || i != 11+n || l != labelKey "next" ||
+        entry != 2 || s.targetPort != returned (11+n) || s.sourcePort != itemType r then
+        throw (IO.userError s!"stop crossed a physical endpoint at original call {r}")
+      let otherRec := if other then r-2 else r+2
+      if !checkGuardClaim b r report || checkGuardClaim b otherRec report then
+        throw (IO.userError s!"stop claim escaped original call {r}")
+      if (readSoleOrdinaryChild b r).isSome then
+        throw (IO.userError "root stop became an ordinary child receipt")
+      if guardOriginalFirstProbe b q != (runOriginal b q).map .ordinaryProbe then
+        throw (IO.userError s!"ground path changed the old ordinary trace at {q}")
+      match readSoleOrdinaryChild b q with
+      | none =>
+        if 1 ≤ n && n ≤ 2 then throw (IO.userError s!"sole real match disappeared at {q}")
+      | some row =>
+        if !(1 ≤ n && n ≤ 2) || row.row.source != 9 || row.row.ordinal != 1 ||
+            row.attempt.implOwner != 9 || row.attempt.implOrdinal != 1 || row.demand.callOwner != q then
+          throw (IO.userError s!"wrong sole ground match or collapsed duplicates at {q}")
+        nReceipts := nReceipts+1
+      nStops := nStops+1
+      nGround := nGround+1
+      nCross := nCross+1
+  if (nStops,nGround,nReceipts,nCross) != (16,16,4,16) then
+    throw (IO.userError "wrong independent synthetic partition")
+  IO.println s!"PASS 32 original synthetic calls: {nStops} root stops, {nGround} unchanged ground probes, {nReceipts} unique ground child receipts, {nCross} rejected same-file cross-call stop replays"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PreHead.Stress606

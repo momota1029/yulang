@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+src="${1:-$root/new}"
+out="${2:-$root/oleans}"
+lean="$(dirname "$root")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+export LEAN_PATH="$out"
+cd "$src"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$src")
+"$lean" --version
+n=Yulang/GeneralDeclarativeI65I74SurfaceA2S5GroundChild606
+"${cmd[@]}" -o "$out/$n.olean" "$n.lean"
+echo "PASS GroundChild606"
+"${cmd[@]}" Audit/Cycle606GroundChild.lean
+n=Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootPreservation606
+"${cmd[@]}" -o "$out/$n.olean" "$n.lean"
+echo "PASS RootPreservation606"
+"${cmd[@]}" Audit/Cycle606RootPreservation.lean
