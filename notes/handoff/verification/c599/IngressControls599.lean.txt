@@ -1,0 +1,19 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2IngressAudit599
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2Actual598
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IngressControls599
+open S2
+
+def incompatible : List (String × ByteArray) := [
+  ("absent-bound-rec.yu",("enum seed = one\n\nenum stone = pebble\n\nenum rose = flower\n\nenum azure = color\n\nrole Label 'a:\n    type out\n    our x.label: () -> str\n\nimpl Label seed:\n    type out = rose\n    our x.label u = \"seed\"\n\nimpl Label stone:\n    type out = azure\n    our x.label u = \"stone\"\n\nimpl Label (list 'a):\n    where 'a: Label(out = 'r)\n    type out = 'r\n    our xs.label u = \"pack\"\n\nrole Keep 'a:\n    our x.keep: () -> str\n\nimpl Keep (list 'a):\n    our xs.keep u = \"kept\"\n\nmy loop(n: int) = {next: loop n}\n\nmy result = [missing 32].keep ()\n").toByteArray),
+  ("duplicate-enum.yu",("enum seed = one\n\nenum seed = one\n\nenum stone = pebble\n\nenum rose = flower\n\nenum azure = color\n\nrole Label 'a:\n    type out\n    our x.label: () -> str\n\nimpl Label seed:\n    type out = rose\n    our x.label u = \"seed\"\n\nimpl Label stone:\n    type out = azure\n    our x.label u = \"stone\"\n\nimpl Label (list 'a):\n    where 'a: Label(out = 'r)\n    type out = 'r\n    our xs.label u = \"pack\"\n\nrole Keep 'a:\n    our x.keep: () -> str\n\nimpl Keep (list 'a):\n    our xs.keep u = \"kept\"\n\nmy loop(n: int) = {next: loop n}\n\nmy result = [seed::one].label ()\n").toByteArray),
+  ("loose-three-lf.yu",("enum seed = one\n\n\nenum stone = pebble\n\nenum rose = flower\n\nenum azure = color\n\nrole Label 'a:\n    type out\n    our x.label: () -> str\n\nimpl Label seed:\n    type out = rose\n    our x.label u = \"seed\"\n\nimpl Label stone:\n    type out = azure\n    our x.label u = \"stone\"\n\nimpl Label (list 'a):\n    where 'a: Label(out = 'r)\n    type out = 'r\n    our xs.label u = \"pack\"\n\nrole Keep 'a:\n    our x.keep: () -> str\n\nimpl Keep (list 'a):\n    our xs.keep u = \"kept\"\n\nmy loop(n: int) = {next: loop n}\n\nmy result = [seed::one].label ()\n").toByteArray),
+  ("invalid-utf8",⟨#[255,254,192,0]⟩)]
+#eval (do
+  for (name,b) in incompatible do
+    let p := S2.Actual598.actualPrefix
+    unless auditOriginalPrefix b 11 p == .notCanonical && !checkPrefix b 11 p do
+      throw (IO.userError s!"canonical S2 boundary failed: {name} ({repr (auditOriginalPrefix b 11 p)})")
+    IO.println s!"DECLINED scoped ingress {name}; no selection/K2 classification"
+  : IO Unit)
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IngressControls599

@@ -1,0 +1,44 @@
+enum seed = one
+
+enum stone = pebble
+
+enum rose = flower
+
+enum azure = color
+
+role Label 'a:
+    type out
+    our x.label: () -> str
+
+impl Label seed:
+    type out = rose
+    our x.label u = "雪雪 8"
+
+impl Label stone:
+    type out = azure
+    our x.label u = "stone"
+
+impl Label (list 'a):
+    where 'a: Label(out = 'r)
+    type out = 'r
+    our xs.label u = "pack"
+
+role Keep 'a:
+    our x.keep: () -> str
+
+impl Keep (list 'a):
+    our xs.keep u = "kept"
+
+my loop0(n: int) = {step0: loop0 n}
+
+my result0 = [stone::pebble].keep ()
+
+my loop1(n: int) = {step1: loop1 n}
+
+my loop2(n: int) = {step2: loop2 n}
+
+my result2 = [seed::one].label ()
+
+my loop3(n: int) = {step3: loop3 n}
+
+my result4 = [loop3 139].keep ()

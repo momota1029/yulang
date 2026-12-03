@@ -1,0 +1,39 @@
+absent-bound-rec.yu: bytes=523 roots=12 zero recovery/diagnostics and lossless
+RAW	absent-bound-rec.yu	4	roleField	97	105
+RAW	absent-bound-rec.yu	5	implField	155	170
+RAW	absent-bound-rec.yu	5	implRhs	166	170
+RAW	absent-bound-rec.yu	6	implField	221	237
+RAW	absent-bound-rec.yu	6	implRhs	232	237
+RAW	absent-bound-rec.yu	7	whereClause	293	318
+RAW	absent-bound-rec.yu	7	whereTail	308	318
+RAW	absent-bound-rec.yu	7	whereArg	309	317
+RAW	absent-bound-rec.yu	7	whereRhs	314	317
+absent-bound-rec.yu owner 7: whereRhs raw=314..317, authored=315..317
+RAW	absent-bound-rec.yu	7	implField	323	336
+RAW	absent-bound-rec.yu	7	implRhs	334	336
+duplicate-enum.yu: bytes=540 roots=13 zero recovery/diagnostics and lossless
+RAW	duplicate-enum.yu	5	roleField	114	122
+RAW	duplicate-enum.yu	6	implField	172	187
+RAW	duplicate-enum.yu	6	implRhs	183	187
+RAW	duplicate-enum.yu	7	implField	238	254
+RAW	duplicate-enum.yu	7	implRhs	249	254
+RAW	duplicate-enum.yu	8	whereClause	310	335
+RAW	duplicate-enum.yu	8	whereTail	325	335
+RAW	duplicate-enum.yu	8	whereArg	326	334
+RAW	duplicate-enum.yu	8	whereRhs	331	334
+duplicate-enum.yu owner 8: whereRhs raw=331..334, authored=332..334
+RAW	duplicate-enum.yu	8	implField	340	353
+RAW	duplicate-enum.yu	8	implRhs	351	353
+loose-three-lf.yu: bytes=524 roots=12 zero recovery/diagnostics and lossless
+RAW	loose-three-lf.yu	4	roleField	98	106
+RAW	loose-three-lf.yu	5	implField	156	171
+RAW	loose-three-lf.yu	5	implRhs	167	171
+RAW	loose-three-lf.yu	6	implField	222	238
+RAW	loose-three-lf.yu	6	implRhs	233	238
+RAW	loose-three-lf.yu	7	whereClause	294	319
+RAW	loose-three-lf.yu	7	whereTail	309	319
+RAW	loose-three-lf.yu	7	whereArg	310	318
+RAW	loose-three-lf.yu	7	whereRhs	315	318
+loose-three-lf.yu owner 7: whereRhs raw=315..318, authored=316..318
+RAW	loose-three-lf.yu	7	implField	324	337
+RAW	loose-three-lf.yu	7	implRhs	335	337

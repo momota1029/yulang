@@ -1,0 +1,13 @@
+non-binding-body-edit.yu: bytes=523 roots=12 zero recovery/diagnostics and lossless
+RAW	non-binding-body-edit.yu	4	roleField	97	105
+RAW	non-binding-body-edit.yu	5	implField	155	170
+RAW	non-binding-body-edit.yu	5	implRhs	166	170
+RAW	non-binding-body-edit.yu	6	implField	221	237
+RAW	non-binding-body-edit.yu	6	implRhs	232	237
+RAW	non-binding-body-edit.yu	7	whereClause	293	318
+RAW	non-binding-body-edit.yu	7	whereTail	308	318
+RAW	non-binding-body-edit.yu	7	whereArg	309	317
+RAW	non-binding-body-edit.yu	7	whereRhs	314	317
+non-binding-body-edit.yu owner 7: whereRhs raw=314..317, authored=315..317
+RAW	non-binding-body-edit.yu	7	implField	323	336
+RAW	non-binding-body-edit.yu	7	implRhs	334	336

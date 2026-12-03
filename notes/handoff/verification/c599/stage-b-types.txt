@@ -1,0 +1,178 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.future_source_packet_agrees_with_s2_equations_and_interval_membership
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  {ordinaryInput : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {packet : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Packet}
+  (exactPrefix : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix f q c ordinaryInput)
+  (source : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.SourcePacket f q c packet) :
+  (Yulang.GeneralDeclarativeI65.I72.InputCoordinates475.rawAt packet.problem).equations = ordinaryInput.equations ∧
+    (∀ (pair : Nat × Nat),
+        pair ∈ (Yulang.GeneralDeclarativeI65.I72.InputCoordinates475.rawAt packet.problem).normal.intervals ↔
+          pair ∈ ordinaryInput.edges) ∧
+      (Yulang.GeneralDeclarativeI65.I72.InputCoordinates475.rawAt packet.problem).normal.ordinary = []
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.future_source_packet_cannot_place_reserved_output_in_prewriting_raw_constraints
+  {b : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  {ordinaryInput : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {packet : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Packet}
+  (auth : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f)
+  (call : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt f q c)
+  (exactPrefix : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix f q c ordinaryInput)
+  (source : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.SourcePacket f q c packet)
+  {res : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation} (mem : res ∈ ordinaryInput.reservations) :
+  (∀ (e : Yulang.GeneralDeclarativeHead320.Equation),
+      e ∈ (Yulang.GeneralDeclarativeI65.I72.InputCoordinates475.rawAt packet.problem).equations →
+        ¬res.id ∈ Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.equationVariables e) ∧
+    ∀ (e : Nat × Nat),
+      e ∈ (Yulang.GeneralDeclarativeI65.I72.InputCoordinates475.rawAt packet.problem).normal.intervals →
+        res.id ≠ e.fst ∧ res.id ≠ e.snd
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.future_authored_wire_has_the_same_complete_raw_addresses_and_blank_steps
+  {b : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  {ordinaryInput : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {sel : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Pick}
+  {after : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.After}
+  {wire : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.FileWire}
+  (auth : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f)
+  (call : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt f q c)
+  (ex : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix f q c ordinaryInput)
+  (w : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.ExactAuthoredWire f q c sel after wire) :
+  ordinaryInput.equations[wire.core.receiverEq]? = some (Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.RootRow q) ∧
+    ordinaryInput.eqAddresses = wire.rawAddresses ∧ ordinaryInput.preSteps = wire.rawSteps
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.authentic_recursive_interval_reordering_preserves_membership_but_is_forbidden :
+  (∀ (e : Nat × Nat),
+      e ∈ Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.reversedActualIntervals.edges ↔
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.BaseInterval
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepsRec 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepCall e) ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.reversedActualIntervals.eqAddresses =
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepObserved.eqAddresses ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.reversedActualIntervals.edgeAddresses =
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepObserved.edgeAddresses ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.reversedActualIntervals.preSteps = [] ∧
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepText.toByteArray 11
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.reversedActualIntervals =
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.differsAt
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixField.intervalEdges ∧
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepText.toByteArray 11
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.reversedActualIntervals =
+              false
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.irrelevant_edited_body_is_a_genuine_different_authored_input :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.bodyEditedText.toByteArray
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.bodyEditedFile ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.bodyEditedText.toByteArray ≠
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual598.originalText.toByteArray
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.same_ordinary_certificate_from_two_different_original_files :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.bodyEditedText.toByteArray ≠
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual598.originalText.toByteArray ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual598.originalText.toByteArray 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual598.actualPrefix =
+        true ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.bodyEditedText.toByteArray 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual598.actualPrefix =
+        true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.a_genuine_later_release_cannot_be_replayed_on_the_prewriting_side :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.stoneText.toByteArray 11
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.stoneObserved =
+      true ∧
+    ∃ s a grant,
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.SourceAccepted
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.releaseStone
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.stoneCall s a ∧
+        a.grant = some grant ∧
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Step.release grant ∈ a.steps ∧
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+                  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.stoneText.toByteArray 11
+                  (have __src := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.stoneObserved;
+                  { callOwner := __src.callOwner, rows := __src.rows, edges := __src.edges,
+                    eqAddresses := __src.eqAddresses, edgeAddresses := __src.edgeAddresses,
+                    preSteps := [Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Step.release grant],
+                    reservations := __src.reservations }) =
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.differsAt
+                  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixField.prewritingSteps ∧
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+                  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.stoneText.toByteArray 11
+                  (have __src := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.stoneObserved;
+                  { callOwner := __src.callOwner, rows := __src.rows, edges := __src.edges,
+                    eqAddresses := __src.eqAddresses, edgeAddresses := __src.edgeAddresses,
+                    preSteps := [Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Step.release grant],
+                    reservations := __src.reservations }) =
+                false
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.accepted_output_reservation_reads_exact_original_owner_and_rhs_bytes
+  {b : ByteArray} {q i : Nat} {p : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {k : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OutputKind}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation}
+  (checked : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix b q p = true)
+  (look : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.readReservation p i k = some r) :
+  ∃ t head,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer b = some t ∧
+      t.owners[i]? = some head ∧
+        head.span = r.mark.ownerSpan ∧
+          r.mark.site = k.site ∧
+            head.span.startByte ≤ r.raw.startByte ∧
+              r.raw.startByte ≤ r.raw.endByte ∧
+                r.raw.endByte ≤ head.span.endByte ∧
+                  head.raw.toByteArray.extract (r.raw.startByte - head.span.startByte)
+                      (r.raw.endByte - head.span.startByte) =
+                    (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.rawSpelling r.mark).toByteArray
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.accepted_where_reservation_retains_all_original_ancestry_under_its_own_statement
+  {b : ByteArray} {q i : Nat} {p : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation}
+  (checked : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix b q p = true)
+  (look :
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.readReservation p i
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OutputKind.whereResult =
+      some r) :
+  ∃ t head arg tail clause,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer b = some t ∧
+      t.owners[i]? = some head ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.WhereChainAt t.owners t.children head r.mark arg
+          tail clause
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.accepted_impl_reservation_is_a_direct_child_of_its_authored_type_declaration
+  {b : ByteArray} {q i : Nat} {p : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation}
+  (checked : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix b q p = true)
+  (look :
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.readReservation p i
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OutputKind.implResult =
+      some r) :
+  ∃ t,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer b = some t ∧
+      (r.mark, r.raw) ∈ t.children ∧
+        r.mark.owner = i ∧
+          r.mark.site = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Site.implRhs ∧
+            r.mark.parent = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Node.typeDecl
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.two_checked_duplicate_where_sites_recover_different_full_original_owners :
+  ∃ t h₁ h₂ a₁ t₁ c₁ a₂ t₂ c₂,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.recoverLexicalTransfer
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinText.toByteArray =
+        some t ∧
+      t.owners[7]? = some h₁ ∧
+        t.owners[8]? = some h₂ ∧
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.WhereChainAt t.owners t.children h₁
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReservationActual599.twinLeftWhere.mark a₁ t₁ c₁ ∧
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.WhereChainAt t.owners t.children h₂
+                Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReservationActual599.twinRightWhere.mark a₂ t₂ c₂ ∧
+              h₁.span ≠ h₂.span
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.copying_the_other_identical_where_text_cannot_certify_the_retained_slot_number :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.splicedTwinSlot.id =
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReservationActual599.twinRightWhere.id ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.rawSpelling
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.splicedTwinSlot.mark =
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.rawSpelling
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReservationActual599.twinRightWhere.mark ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinText.toByteArray 12
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.splicedTwinPrefix =
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.differsAt
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixField.outputReservations ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinText.toByteArray 12
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.splicedTwinPrefix =
+          false

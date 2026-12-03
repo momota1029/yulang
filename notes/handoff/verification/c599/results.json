@@ -1,0 +1,15 @@
+{
+  "production_parser_pin_count": 187,
+  "files": 41,
+  "original_bytes": 21762,
+  "actual_call_ordinals": 73,
+  "raw_equations": 306,
+  "interval_edges": 271,
+  "source_reservations": 256,
+  "single_field_rejected": 1241,
+  "multiple_field_rejected_with_first_difference": 219,
+  "noncall_or_absent": 146,
+  "rust_readable_outside_canonical_scope": 3,
+  "malformed_utf8_controls": 1,
+  "parser_table_sha256": "e46ad351d9dd5548683fb05294322561409f379ca188a7ab989361ce940927d7"
+}

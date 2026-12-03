@@ -1,0 +1,45 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2CorpusData599
+
+/-! Independently assign the seven test bits to physical fields. The
+expected first set bit is computed before comparing any Lean record. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus599
+
+open S2
+
+def maskClaim (p : Prefix) (i : Nat) : Prefix :=
+  let r : Reservation :=
+    ⟨0,0,.implResult,0,⟨0,.implDecl,⟨0,0⟩,.implRhs,.typeExpression,.typeDecl,⟨0,0⟩,⟨0,0⟩,""⟩,⟨0,0⟩⟩
+  {callOwner := if i.testBit 0 then p.callOwner+1 else p.callOwner,
+   rows := if i.testBit 1 then p.rows++[.root 999 ⟨0,0⟩] else p.rows,
+   edges := if i.testBit 2 then p.edges++[(101,102)] else p.edges,
+   eqAddresses := if i.testBit 3 then p.eqAddresses++[777] else p.eqAddresses,
+   edgeAddresses := if i.testBit 4 then p.edgeAddresses++[777] else p.edgeAddresses,
+   preSteps := if i.testBit 5 then [.selected 999 999] else p.preSteps,
+   reservations := if i.testBit 6 then p.reservations++[r] else p.reservations}
+
+def maskExpectation (i : Nat) : PrefixAudit :=
+  if i.testBit 0 then .differsAt .callOrdinal
+  else if i.testBit 1 then .differsAt .ordinaryOrigins
+  else if i.testBit 2 then .differsAt .intervalEdges
+  else if i.testBit 3 then .differsAt .equationAddresses
+  else if i.testBit 4 then .differsAt .intervalAddresses
+  else if i.testBit 5 then .differsAt .prewritingSteps
+  else if i.testBit 6 then .differsAt .outputReservations
+  else .exact
+
+def matrixBases : List Case :=
+  [case_seed_capture_11,case_keep_rec_11,case_duplicate_parent_12,
+   case_physical_shift_azure_11,case_plain_0_enum_4]
+
+#eval (do
+  for c in matrixBases do
+    let b := c.original.toByteArray
+    for m in List.range 128 do
+      let p := maskClaim c.expected m
+      let seen := auditOriginalPrefix b c.q p
+      unless seen == maskExpectation m && checkPrefix b c.q p == (m == 0) do
+        throw (IO.userError s!"subset matrix: {c.name} mask {m}, saw {repr seen}")
+  IO.println s!"EXACT {matrixBases.length} real base calls, {matrixBases.length * 127} nonempty subsets of altered fields; always first differing field"
+  : IO Unit)
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus599

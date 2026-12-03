@@ -1,0 +1,1 @@
+EXACT 5 real base calls, 635 nonempty subsets of altered fields; always first differing field

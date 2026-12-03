@@ -1,0 +1,21 @@
+enum seed = one
+
+enum stone = pebble
+
+role Keep 'a:
+    our x.keep: () -> str
+
+impl Keep (list 'a):
+    our xs.keep u = "kept"
+
+my loop0(n: int) = {step0: loop0 n}
+
+my loop1(n: int) = {step1: loop1 n}
+
+my loop2(n: int) = {step2: loop2 n}
+
+my loop3(n: int) = {step3: loop3 n}
+
+my loop4(n: int) = {step4: loop4 n}
+
+my result0 = [loop4 300].keep ()

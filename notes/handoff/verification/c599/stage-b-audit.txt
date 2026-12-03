@@ -1,0 +1,36 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.future_source_packet_agrees_with_s2_equations_and_interval_membership' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.future_source_packet_cannot_place_reserved_output_in_prewriting_raw_constraints' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.future_authored_wire_has_the_same_complete_raw_addresses_and_blank_steps' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.IntervalActual599.authentic_recursive_interval_reordering_preserves_membership_but_is_forbidden' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.irrelevant_edited_body_is_a_genuine_different_authored_input' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProjectionActual599.same_ordinary_certificate_from_two_different_original_files' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ReleaseActual599.a_genuine_later_release_cannot_be_replayed_on_the_prewriting_side' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.accepted_output_reservation_reads_exact_original_owner_and_rhs_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.accepted_where_reservation_retains_all_original_ancestry_under_its_own_statement' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.accepted_impl_reservation_is_a_direct_child_of_its_authored_type_declaration' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.two_checked_duplicate_where_sites_recover_different_full_original_owners' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ProvenanceActual599.copying_the_other_identical_where_text_cannot_certify_the_retained_slot_number' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

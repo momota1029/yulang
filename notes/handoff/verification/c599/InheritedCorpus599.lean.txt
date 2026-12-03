@@ -1,0 +1,11 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2CorpusData598
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2Checklist599
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2
+#eval (do
+  for c in Corpus598.cases do
+    unless auditOriginalPrefix c.original.toByteArray c.q c.expected == .exact do
+      throw (IO.userError s!"previously validated prefix rejected by C599 audit: {c.name}")
+  IO.println s!"EXACT C598 corpus: all {Corpus598.cases.length} inherited prefixes also satisfy the C599 audit"
+  : IO Unit)
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2

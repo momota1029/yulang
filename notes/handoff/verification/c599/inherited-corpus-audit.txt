@@ -1,0 +1,1 @@
+EXACT C598 corpus: all 41 inherited prefixes also satisfy the C599 audit

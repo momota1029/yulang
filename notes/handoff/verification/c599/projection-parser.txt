@@ -1,0 +1,23 @@
+ROW	non-binding-body-edit.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	non-binding-body-edit.yu	1	enum	17	36	17	36	73746f6e65,706562626c65
+ROW	non-binding-body-edit.yu	2	enum	38	56	38	56	726f7365,666c6f776572
+ROW	non-binding-body-edit.yu	3	enum	58	76	58	76	617a757265,636f6c6f72
+ROW	non-binding-body-edit.yu	4	role	78	132	78	132	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	non-binding-body-edit.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+ROW	non-binding-body-edit.yu	5	impl	134	197	134	197	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,72656564
+PART	non-binding-body-edit.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+PART	non-binding-body-edit.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+ROW	non-binding-body-edit.yu	6	impl	199	265	199	265	4c6162656c,73746f6e65,6f7574,617a757265,78,6c6162656c,75,73746f6e65
+PART	non-binding-body-edit.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+PART	non-binding-body-edit.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+ROW	non-binding-body-edit.yu	7	impl	267	364	267	364	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,2772,6f7574,2772,7873,6c6162656c,75,7061636b
+PART	non-binding-body-edit.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+PART	non-binding-body-edit.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+PART	non-binding-body-edit.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+PART	non-binding-body-edit.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+PART	non-binding-body-edit.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+PART	non-binding-body-edit.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+ROW	non-binding-body-edit.yu	8	role	366	405	366	405	4b656570,2761,78,6b656570,737472
+ROW	non-binding-body-edit.yu	9	impl	407	454	407	454	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	non-binding-body-edit.yu	10	recursive	456	488	456	488	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	non-binding-body-edit.yu	11	call	490	522	490	522	726573756c74,73656564,6f6e65,6c6162656c

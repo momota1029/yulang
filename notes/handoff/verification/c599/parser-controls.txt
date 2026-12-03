@@ -1,0 +1,70 @@
+ROW	absent-bound-rec.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	absent-bound-rec.yu	1	enum	17	36	17	36	73746f6e65,706562626c65
+ROW	absent-bound-rec.yu	2	enum	38	56	38	56	726f7365,666c6f776572
+ROW	absent-bound-rec.yu	3	enum	58	76	58	76	617a757265,636f6c6f72
+ROW	absent-bound-rec.yu	4	role	78	132	78	132	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	absent-bound-rec.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+ROW	absent-bound-rec.yu	5	impl	134	197	134	197	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,73656564
+PART	absent-bound-rec.yu	5	implDecl	134	197	implField	typeDecl	statement	134	197	155	170	type out = rose
+PART	absent-bound-rec.yu	5	implDecl	134	197	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+ROW	absent-bound-rec.yu	6	impl	199	265	199	265	4c6162656c,73746f6e65,6f7574,617a757265,78,6c6162656c,75,73746f6e65
+PART	absent-bound-rec.yu	6	implDecl	199	265	implField	typeDecl	statement	199	265	221	237	type out = azure
+PART	absent-bound-rec.yu	6	implDecl	199	265	implRhs	typeExpression	typeDecl	221	237	232	237	azure
+ROW	absent-bound-rec.yu	7	impl	267	364	267	364	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,2772,6f7574,2772,7873,6c6162656c,75,7061636b
+PART	absent-bound-rec.yu	7	implDecl	267	364	whereClause	whereClause	indentedBlock	267	364	293	318	where 'a: Label(out = 'r)
+PART	absent-bound-rec.yu	7	implDecl	267	364	whereTail	typeCallTail	typeExpression	293	318	308	318	(out = 'r)
+PART	absent-bound-rec.yu	7	implDecl	267	364	whereArg	typeNamedArgument	typeCallTail	308	318	309	317	out = 'r
+PART	absent-bound-rec.yu	7	implDecl	267	364	whereRhs	typeExpression	typeNamedArgument	309	317	315	317	'r
+PART	absent-bound-rec.yu	7	implDecl	267	364	implField	typeDecl	statement	267	364	323	336	type out = 'r
+PART	absent-bound-rec.yu	7	implDecl	267	364	implRhs	typeExpression	typeDecl	323	336	334	336	'r
+ROW	absent-bound-rec.yu	8	role	366	405	366	405	4b656570,2761,78,6b656570,737472
+ROW	absent-bound-rec.yu	9	impl	407	454	407	454	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	absent-bound-rec.yu	10	recursive	456	488	456	488	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	absent-bound-rec.yu	11	call	490	522	490	522	726573756c74,6d697373696e67,3332,6b656570
+ROW	duplicate-enum.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	duplicate-enum.yu	1	enum	17	32	17	32	73656564,6f6e65
+ROW	duplicate-enum.yu	2	enum	34	53	34	53	73746f6e65,706562626c65
+ROW	duplicate-enum.yu	3	enum	55	73	55	73	726f7365,666c6f776572
+ROW	duplicate-enum.yu	4	enum	75	93	75	93	617a757265,636f6c6f72
+ROW	duplicate-enum.yu	5	role	95	149	95	149	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	duplicate-enum.yu	5	roleDecl	95	149	roleField	typeDecl	statement	95	149	114	122	type out
+ROW	duplicate-enum.yu	6	impl	151	214	151	214	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,73656564
+PART	duplicate-enum.yu	6	implDecl	151	214	implField	typeDecl	statement	151	214	172	187	type out = rose
+PART	duplicate-enum.yu	6	implDecl	151	214	implRhs	typeExpression	typeDecl	172	187	183	187	rose
+ROW	duplicate-enum.yu	7	impl	216	282	216	282	4c6162656c,73746f6e65,6f7574,617a757265,78,6c6162656c,75,73746f6e65
+PART	duplicate-enum.yu	7	implDecl	216	282	implField	typeDecl	statement	216	282	238	254	type out = azure
+PART	duplicate-enum.yu	7	implDecl	216	282	implRhs	typeExpression	typeDecl	238	254	249	254	azure
+ROW	duplicate-enum.yu	8	impl	284	381	284	381	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,2772,6f7574,2772,7873,6c6162656c,75,7061636b
+PART	duplicate-enum.yu	8	implDecl	284	381	whereClause	whereClause	indentedBlock	284	381	310	335	where 'a: Label(out = 'r)
+PART	duplicate-enum.yu	8	implDecl	284	381	whereTail	typeCallTail	typeExpression	310	335	325	335	(out = 'r)
+PART	duplicate-enum.yu	8	implDecl	284	381	whereArg	typeNamedArgument	typeCallTail	325	335	326	334	out = 'r
+PART	duplicate-enum.yu	8	implDecl	284	381	whereRhs	typeExpression	typeNamedArgument	326	334	332	334	'r
+PART	duplicate-enum.yu	8	implDecl	284	381	implField	typeDecl	statement	284	381	340	353	type out = 'r
+PART	duplicate-enum.yu	8	implDecl	284	381	implRhs	typeExpression	typeDecl	340	353	351	353	'r
+ROW	duplicate-enum.yu	9	role	383	422	383	422	4b656570,2761,78,6b656570,737472
+ROW	duplicate-enum.yu	10	impl	424	471	424	471	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	duplicate-enum.yu	11	recursive	473	505	473	505	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	duplicate-enum.yu	12	call	507	539	507	539	726573756c74,73656564,6f6e65,6c6162656c
+ROW	loose-three-lf.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	loose-three-lf.yu	1	enum	18	37	18	37	73746f6e65,706562626c65
+ROW	loose-three-lf.yu	2	enum	39	57	39	57	726f7365,666c6f776572
+ROW	loose-three-lf.yu	3	enum	59	77	59	77	617a757265,636f6c6f72
+ROW	loose-three-lf.yu	4	role	79	133	79	133	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	loose-three-lf.yu	4	roleDecl	79	133	roleField	typeDecl	statement	79	133	98	106	type out
+ROW	loose-three-lf.yu	5	impl	135	198	135	198	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,73656564
+PART	loose-three-lf.yu	5	implDecl	135	198	implField	typeDecl	statement	135	198	156	171	type out = rose
+PART	loose-three-lf.yu	5	implDecl	135	198	implRhs	typeExpression	typeDecl	156	171	167	171	rose
+ROW	loose-three-lf.yu	6	impl	200	266	200	266	4c6162656c,73746f6e65,6f7574,617a757265,78,6c6162656c,75,73746f6e65
+PART	loose-three-lf.yu	6	implDecl	200	266	implField	typeDecl	statement	200	266	222	238	type out = azure
+PART	loose-three-lf.yu	6	implDecl	200	266	implRhs	typeExpression	typeDecl	222	238	233	238	azure
+ROW	loose-three-lf.yu	7	impl	268	365	268	365	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,2772,6f7574,2772,7873,6c6162656c,75,7061636b
+PART	loose-three-lf.yu	7	implDecl	268	365	whereClause	whereClause	indentedBlock	268	365	294	319	where 'a: Label(out = 'r)
+PART	loose-three-lf.yu	7	implDecl	268	365	whereTail	typeCallTail	typeExpression	294	319	309	319	(out = 'r)
+PART	loose-three-lf.yu	7	implDecl	268	365	whereArg	typeNamedArgument	typeCallTail	309	319	310	318	out = 'r
+PART	loose-three-lf.yu	7	implDecl	268	365	whereRhs	typeExpression	typeNamedArgument	310	318	316	318	'r
+PART	loose-three-lf.yu	7	implDecl	268	365	implField	typeDecl	statement	268	365	324	337	type out = 'r
+PART	loose-three-lf.yu	7	implDecl	268	365	implRhs	typeExpression	typeDecl	324	337	335	337	'r
+ROW	loose-three-lf.yu	8	role	367	406	367	406	4b656570,2761,78,6b656570,737472
+ROW	loose-three-lf.yu	9	impl	408	455	408	455	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	loose-three-lf.yu	10	recursive	457	489	457	489	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	loose-three-lf.yu	11	call	491	523	491	523	726573756c74,73656564,6f6e65,6c6162656c

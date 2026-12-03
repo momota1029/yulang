@@ -1,0 +1,63 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2CorpusData599
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus599
+open S2
+
+def reserveFallback : Reservation :=
+  ⟨0,0,.implResult,0,⟨0,.implDecl,⟨0,0⟩,.implRhs,.typeExpression,.typeDecl,⟨0,0⟩,⟨0,0⟩,""⟩,⟨0,0⟩⟩
+
+def controls (p : Prefix) : List (Prefix × PrefixField) :=
+  let first := p.reservations.headD reserveFallback
+  let fake : Step := .selected first.source first.implOrdinal
+  [({p with callOwner := p.callOwner + 1}, .callOrdinal),
+   ({p with rows := p.rows.reverse}, .ordinaryOrigins),
+   ({p with rows := p.rows.drop 1}, .ordinaryOrigins),
+   ({p with rows := p.rows ++ p.rows.take 1}, .ordinaryOrigins),
+   ({p with edges := p.edges ++ [(3,4)]}, .intervalEdges),
+   ({p with edges := if p.edges.isEmpty then [(0,0)] else p.edges.drop 1}, .intervalEdges),
+   ({p with eqAddresses := p.eqAddresses.reverse}, .equationAddresses),
+   ({p with eqAddresses := p.eqAddresses.drop 1}, .equationAddresses),
+   ({p with edgeAddresses := p.edgeAddresses ++ [101]}, .intervalAddresses),
+   ({p with preSteps := [fake]}, .prewritingSteps),
+   ({p with reservations := p.reservations ++ [first]}, .outputReservations),
+   ({p with reservations := if p.reservations.isEmpty then [first] else p.reservations.drop 1}, .outputReservations),
+   ({p with reservations := {first with id := first.id+1} :: p.reservations.drop 1}, .outputReservations),
+   ({p with reservations := {first with raw := {first.raw with startByte := first.raw.startByte+1}} :: p.reservations.drop 1}, .outputReservations),
+   ({p with reservations := {first with implOrdinal := first.implOrdinal+1} :: p.reservations.drop 1}, .outputReservations),
+   ({p with reservations := {first with mark := {first.mark with token := first.mark.token++"x"}} :: p.reservations.drop 1}, .outputReservations),
+   ({p with reservations := {first with source := first.source+1} :: p.reservations.drop 1}, .outputReservations),
+   ({p with callOwner := p.callOwner + 1, preSteps := [fake]}, .callOrdinal),
+   ({p with rows := p.rows.reverse, reservations := p.reservations ++ [first]}, .ordinaryOrigins),
+   ({p with eqAddresses := p.eqAddresses.reverse, edgeAddresses := p.edgeAddresses ++ [101]}, .equationAddresses) ]
+
+def checkOne (c : Case) : IO (Nat × Nat × Nat) := do
+  let b := c.original.toByteArray
+  unless checkPrefix b c.q c.expected && auditOriginalPrefix b c.q c.expected == .exact do
+    throw (IO.userError s!"accepted fixture disagrees: {c.name}:{c.q} audit {repr (auditOriginalPrefix b c.q c.expected)}")
+  unless auditOriginalPrefix b 0 c.expected == .notCall &&
+      auditOriginalPrefix b (c.q+1000) c.expected == .notCall &&
+      !checkPrefix b 0 c.expected && !checkPrefix b (c.q+1000) c.expected do
+    throw (IO.userError s!"bad ordinal entered case {c.name}")
+  let mut singleton := 0
+  let mut both := 0
+  for ((p,expected),i) in (controls c.expected).zipIdx do
+    let v := auditOriginalPrefix b c.q p
+    unless !checkPrefix b c.q p && v == .differsAt expected do
+      throw (IO.userError s!"mutation {i} {c.name}:{c.q} expected {repr expected}, got {repr v}")
+    if i<17 then singleton := singleton+1 else both := both+1
+  IO.println s!"EXACT {c.name}:{c.q} {c.expected.rows.length} rows {c.expected.edges.length} edges {c.expected.reservations.length} reservations {singleton} single-field {both} dual-field"
+  pure (singleton,both,2)
+
+#eval (do
+  let mut single := 0
+  let mut paired := 0
+  let mut ordinals := 0
+  for c in cases do
+    let (x,y,z) ← checkOne c
+    single := single+x
+    paired := paired+y
+    ordinals := ordinals+z
+  IO.println s!"EXACT {cases.length} authored calls; {single} single-field + {paired} two-field earliest-error controls; {ordinals} noncall/absent ordinals"
+  : IO Unit)
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus599

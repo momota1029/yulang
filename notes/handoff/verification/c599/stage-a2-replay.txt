@@ -1,0 +1,6 @@
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2Reservations599 compiled against detached A
+0 EXACT GeneralDeclarativeI65I74SurfaceA2S2ReservationActual599 compiled against detached A
+0 EXACT A Audit after A2 append
+0 EXACT A Types after A2 append
+0 EXACT A2 Audit after A2 append
+0 EXACT A2 Types after A2 append

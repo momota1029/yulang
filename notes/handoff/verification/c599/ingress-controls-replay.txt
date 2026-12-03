@@ -1,0 +1,4 @@
+DECLINED scoped ingress absent-bound-rec.yu; no selection/K2 classification
+DECLINED scoped ingress duplicate-enum.yu; no selection/K2 classification
+DECLINED scoped ingress loose-three-lf.yu; no selection/K2 classification
+DECLINED scoped ingress invalid-utf8; no selection/K2 classification
