@@ -1,0 +1,32 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597
+import Lean.Util.FoldConsts
+
+open Lean
+
+partial def visitFrameCode597 (e : Environment) (todo : List Name)
+    (seen : NameSet) (hit : Array String) : Array String :=
+  match todo with
+  | [] => hit
+  | n :: tail =>
+    if seen.contains n then visitFrameCode597 e tail seen hit
+    else
+      let dep := match e.find? n with
+        | some (.defnInfo d) =>
+          d.value.getUsedConstants.toList.filter (fun m =>
+            "Yulang".toName.isPrefixOf m || m.toString.startsWith "_private.Yulang.")
+        | _ => []
+      visitFrameCode597 e (dep++tail) (seen.insert n) (hit.push n.toString)
+
+run_cmd
+  let e ← getEnv
+  let ns := "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597."
+  let a := "Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570."
+  for name in ["frameOriginal","checkByteCertificate"] do
+    let n := (ns++name).toName
+    unless (e.find? n).isSome do throwError m!"unknown root {n}"
+    let hit := visitFrameCode597 e [n] {} #[]
+    let extra := hit.filter (fun s =>
+      !(s.startsWith ns || s.startsWith (a++"Span") || s.startsWith (a++"instDecidableEqSpan")))
+    unless extra.isEmpty do throwError m!"unexpected framing dependencies: {extra}"
+    logInfo m!"{name}: {hit.size} checked project definitions and constructors"
+    for s in hit.toList.mergeSort do logInfo s

@@ -1,3 +1,5 @@
 RUST-CST-COMBINED	100	939	801	300
 STALE	unchanged child CST on same-width call edit; old roots rejected and new roots accepted
 BOUNDARY	invalid UTF-8, missing LF and blank owners rejected; CRLF framing does not authorize grammar
+BYTE-CERT	both checks agree on 100 originals and 900 mutations; merged owner rejected even with exact bytes and offsets
+TRIPLE-LF	physical evidence retains third LF in owner; canonical grammar rejects it

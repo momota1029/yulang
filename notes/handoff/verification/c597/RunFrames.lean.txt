@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameScope597
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameCertificate597
 import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileView596
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
@@ -16,7 +16,7 @@ def main (paths : List String) : IO Unit := do
     let b ← IO.FS.readBinFile p
     let some frames := frameOriginal b | throw (IO.userError s!"frame failed {name}")
     let some file := decodeOriginalAssociatedFile b | throw (IO.userError s!"decode failed {name}")
-    unless frames == rowFrames file.rows &&
+    unless frames == rowFrames file.rows && checkByteCertificate b frames &&
         (verifyOwnerFrames b frames).any (exactFile file) do
       throw (IO.userError s!"two independent Lean paths disagree on {name}")
     for (f,i) in frames.zipIdx do
@@ -33,7 +33,7 @@ def main (paths : List String) : IO Unit := do
        ({first with span := {first.span with startByte := first.span.startByte + 1}})::second::rest,
        ({first with span := second.span})::second::rest]
     for e in edits do
-      unless (verifyOwnerFrames b e).isNone do
+      unless (verifyOwnerFrames b e).isNone && !(checkByteCertificate b e) do
         throw (IO.userError s!"bad receipt accepted {name}")
     rejected := rejected + edits.length
   IO.eprintln s!"REJECTED\t{rejected} six owner tape mutations per original source"

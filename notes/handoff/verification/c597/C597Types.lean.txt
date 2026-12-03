@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameBoundary597
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 
@@ -15,3 +15,8 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 #check genuine_fixture_applies_full_source_transfer
 #check framing_alone_admits_a_non_yulang_statement
 #check GeneralProductionCstRefinement
+#check checkByteCertificate_iff_written_framing
+#check different_owner_verification_paths_agree
+#check byte_certified_cst_and_independently_framed_cst_agree
+#check exact_bytes_and_offsets_do_not_authorize_joined_owners
+#check triple_lf_can_frame_but_is_not_the_canonical_separator

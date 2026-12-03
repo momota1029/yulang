@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameBoundary597
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 
@@ -26,12 +26,22 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 #print axioms same_original_owner_tape_forces_same_source_bytes
 #print axioms raw_frame_factor
 #print axioms frameOriginal_reads_its_original_byte_interval
+#print axioms interiorPieceCheck_iff
+#print axioms checkByteCertificate_iff_written_framing
+#print axioms check_byte_certificate_exactly_matches_independent_producer
+#print axioms different_owner_verification_paths_agree
+#print axioms genuine_raw_certificate_checks_every_original_owner
+#print axioms byte_certified_cst_and_independently_framed_cst_agree
 #print axioms verifyFramedCst_iff_written_owners_and_children
 #print axioms recoverLexicalTransfer_iff_original_reference
 #print axioms syntax_transfer_can_be_checked_again_without_any_supplied_file
 #print axioms raw_mark_within_author_owner
 #print axioms member_of_exact_children_is_source
 #print axioms certified_child_rebases_to_its_independent_owner_slice
+#print axioms canonical_spelling_begins_with_its_root_initial
+#print axioms checked_owner_starts_at_the_written_root_keyword
+#print axioms physical_owner_starting_at_lf_cannot_certify_canonical_file
+#print axioms triple_lf_can_frame_but_is_not_the_canonical_separator
 #print axioms takeFrame_exact_prefix
 #print axioms scanFrames_produces_nonempty
 #print axioms scanFrames_partitions_actual_source
@@ -51,6 +61,9 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597
 #print axioms clean_rec
 #print axioms clean_call
 #print axioms all_scoped_original_statement_interiors
+#print axioms merged_reconstruction_is_literal_original
+#print axioms merged_piece_hides_an_actual_delimiter
+#print axioms exact_bytes_and_offsets_do_not_authorize_joined_owners
 #print axioms enough_room_for_frames
 #print axioms interleaved_nonempty_has_more_than_one_char
 #print axioms scanFrames_reads_all_interleaved

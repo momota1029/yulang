@@ -70,3 +70,22 @@ Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.GeneralProductionC
             (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark ×
               Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span))) :
   Prop
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.checkByteCertificate_iff_written_framing (b : ByteArray)
+  (tape : List Frame) : checkByteCertificate b tape = true ↔ WrittenFraming b tape
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.different_owner_verification_paths_agree (b : ByteArray)
+  (tape : List Frame) : verifyByteCertifiedOwners b tape = verifyOwnerFrames b tape
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.byte_certified_cst_and_independently_framed_cst_agree
+  (b : ByteArray) (tape : List Frame)
+  (children :
+    List
+      (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark ×
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Span)) :
+  verifyCstFromByteCertificate b tape children = verifyFramedCst b tape children
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.exact_bytes_and_offsets_do_not_authorize_joined_owners :
+  reconstructFramedBytes mergedFixtureTape = (mergedFixtureText ++ "\n").toByteArray ∧
+    mergedFixtureTape = placeFrames 0 (List.map Frame.raw mergedFixtureTape) ∧
+      checkByteCertificate (mergedFixtureText ++ "\n").toByteArray mergedFixtureTape = false
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.triple_lf_can_frame_but_is_not_the_canonical_separator :
+  frameOriginal tripleBreakText.toByteArray = some afterTripleBreak ∧
+    checkByteCertificate tripleBreakText.toByteArray afterTripleBreak = true ∧
+      verifyOwnerFrames tripleBreakText.toByteArray afterTripleBreak = none

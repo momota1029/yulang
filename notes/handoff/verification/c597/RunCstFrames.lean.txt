@@ -1,4 +1,4 @@
-import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChildren597
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameEdges597
 import Lean.Data.Json
 
 open Lean
@@ -76,7 +76,10 @@ def testWholeFile (b : ByteArray) (packet : RustFile) : IO (Nat × Nat × Nat) :
   let heads := packet.heads.map RustHead.toFrame
   let kids ← IO.ofExcept (packet.children.mapM RustKid.toReceipt)
   let some f := verifyFramedCst b heads kids | throw (IO.userError s!"combined gate failed: {packet.file}")
-  unless f.text.toByteArray == b && reconstructFramedBytes heads == b do
+  let some g := verifyCstFromByteCertificate b heads kids
+    | throw (IO.userError s!"independent direct-byte gate failed: {packet.file}")
+  unless f.text.toByteArray == b && reconstructFramedBytes heads == b &&
+      f.text == g.text && f.rows == g.rows do
     throw (IO.userError s!"original bytes changed: {packet.file}")
   for (m,s) in kids do
     let some owner := heads[m.owner]? | throw (IO.userError "no real parent")
@@ -91,7 +94,8 @@ def testWholeFile (b : ByteArray) (packet : RustFile) : IO (Nat × Nat × Nat) :
      (a.1,{a.2 with endByte := a.2.endByte+1})::d::rest,
      d::a::rest]
   for bad in edits do
-    unless (verifyFramedCst b heads bad).isNone do
+    unless (verifyFramedCst b heads bad).isNone &&
+        (verifyCstFromByteCertificate b heads bad).isNone do
       throw (IO.userError s!"bad child evidence accepted: {packet.file}")
   return (heads.length,kids.length,edits.length)
 
@@ -124,7 +128,8 @@ def main (args : List String) : IO Unit := do
   let (old,oldRoots,oldKids) ← readNamed packets paths "seed-capture.yu"
   let (fresh,freshRoots,freshKids) ← readNamed packets paths "same-width-rename.yu"
   unless old.size == fresh.size && old != fresh && oldKids == freshKids &&
-      oldRoots != freshRoots && (verifyFramedCst fresh oldRoots oldKids).isNone &&
+      oldRoots != freshRoots && !(checkByteCertificate fresh oldRoots) &&
+      (verifyFramedCst fresh oldRoots oldKids).isNone &&
       (verifyFramedCst fresh freshRoots oldKids).isSome do
     throw (IO.userError "same-width stale evidence ambiguity")
   IO.println "STALE\tunchanged child CST on same-width call edit; old roots rejected and new roots accepted"
@@ -137,3 +142,15 @@ def main (args : List String) : IO Unit := do
       (verifyOwnerFrames crlf ((frameOriginal crlf).getD [])).isNone do
     throw (IO.userError "UTF-8 or hard framing boundary control failed")
   IO.println "BOUNDARY\tinvalid UTF-8, missing LF and blank owners rejected; CRLF framing does not authorize grammar"
+  let joined := (mergedFixtureText ++ "\n").toByteArray
+  unless reconstructFramedBytes mergedFixtureTape == joined &&
+      mergedFixtureTape == placeFrames 0 (mergedFixtureTape.map Frame.raw) &&
+      !(checkByteCertificate joined mergedFixtureTape) do
+    throw (IO.userError "merged owner swallowed a real delimiter")
+  IO.println "BYTE-CERT\tboth checks agree on 100 originals and 900 mutations; merged owner rejected even with exact bytes and offsets"
+  let tri := tripleBreakText.toByteArray
+  unless frameOriginal tri == some afterTripleBreak &&
+      checkByteCertificate tri afterTripleBreak &&
+      (verifyOwnerFrames tri afterTripleBreak).isNone do
+    throw (IO.userError "raw third LF confused with a canonical root")
+  IO.println "TRIPLE-LF\tphysical evidence retains third LF in owner; canonical grammar rejects it"

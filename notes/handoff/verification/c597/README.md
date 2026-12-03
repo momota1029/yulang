@@ -32,3 +32,17 @@ identical but the old original-root tape is rejected.
   recovery, diagnostic and missing/error/invalid nodes on these inputs.
 - C597Audit.lean.txt and C597Types.lean.txt are standalone check inputs
   (copy each to .lean). The whole Lake verifier is not run in this cycle.
+
+## Two independent owner checks and the scoped S1 boundary
+
+The certificate verifier checks exact reconstructed bytes, the resulting
+UTF-8 intervals, and the local delimiter law for each candidate piece. It
+does not run the original-source framer on the payload. The new iff theorem
+proves that this verifier accepts exactly the tape returned by the framer.
+The same original and modified tapes run through both paths in the replay.
+
+A single proposed owner that merges two real statements can still offer the
+exact bytes and offsets; the delimiter law rejects it. A triple LF allows
+one raw piece to begin with the third LF, which is outside canonical
+grammar, even though the production parser can still read two declarations.
+The wider production correspondence remains explicitly unproved.

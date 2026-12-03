@@ -1,0 +1,11 @@
+0	1.79	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Frame597
+0	1.42	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameExact597
+0	2.56	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameLex597
+0	1.38	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameRaw597
+0	1.71	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameScope597
+0	1.27	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameBytes597
+0	1.33	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChildren597
+0	1.22	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameData597
+0	18.39	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameActual597
+0	2.53	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameBoundary597
+PASS 10 strict modules from pinned published sources

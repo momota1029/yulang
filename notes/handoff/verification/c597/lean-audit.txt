@@ -51,6 +51,23 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.frameOriginal_reads_its_original_byte_interval' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.interiorPieceCheck_iff' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.checkByteCertificate_iff_written_framing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.check_byte_certificate_exactly_matches_independent_producer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.different_owner_verification_paths_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.genuine_raw_certificate_checks_every_original_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.byte_certified_cst_and_independently_framed_cst_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.verifyFramedCst_iff_written_owners_and_children' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
@@ -66,6 +83,18 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.member_of_exact_children_is_source' depends on axioms: [propext,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.certified_child_rebases_to_its_independent_owner_slice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.canonical_spelling_begins_with_its_root_initial' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.checked_owner_starts_at_the_written_root_keyword' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.physical_owner_starting_at_lf_cannot_certify_canonical_file' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.triple_lf_can_frame_but_is_not_the_canonical_separator' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.takeFrame_exact_prefix' depends on axioms: [propext,
@@ -120,6 +149,15 @@
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.all_scoped_original_statement_interiors' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.merged_reconstruction_is_literal_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.merged_piece_hides_an_actual_delimiter' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.exact_bytes_and_offsets_do_not_authorize_joined_owners' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Frame597.enough_room_for_frames' depends on axioms: [propext,
