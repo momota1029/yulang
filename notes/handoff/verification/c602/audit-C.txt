@@ -1,0 +1,33 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.sorted_physical_rosters_with_the_same_seats_are_equal' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.roster_file_checker_requires_the_exact_ordered_computation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.roster_file_checker_rejects_any_different_claim' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.checked_roster_iff_direct_membership_and_order_under_frozen_goal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.two_written_positions_of_same_role_name_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.root_diagnostic_keeps_real_overlap_or_distinct_role' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.overlapping_witnesses_cannot_be_the_same_physical_seat' does not depend on any axioms
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.actual_root_diagnostics_distinguish_missing_overlap_and_role_rival' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.successful_preparation_preserves_its_own_computed_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.successful_exact_preparation_exposes_known_list_lower' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.original_spare_controls_select_only_applicable_roles' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.original_same_role_rivals_cannot_be_shortened_to_one_seat' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.original_empty_roster_differs_from_an_invalid_call_position' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

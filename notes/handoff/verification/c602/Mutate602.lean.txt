@@ -1,0 +1,41 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Check602
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Corpus602
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Mutate602
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open S5 S5.Examples S5.Corpus602
+set_option maxRecDepth 22000
+set_option maxHeartbeats 120000000
+
+def forged (s : Seat) : List Seat :=
+  [{s with roleOwner:=s.roleOwner+10000},{s with implOwner:=s.implOwner+10000},
+   {s with ordinal:=s.ordinal+10000}]
+
+def mutations (ss : List Seat) : List (List Seat) :=
+  (if ss.length > 1 then [ss.reverse] else []) ++
+  [ss ++ [⟨9999,9998,9997⟩]] ++ ss.zipIdx.flatMap (fun (s,i) =>
+    let l := ss.take i
+    let r := ss.drop (i+1)
+    [l++r,l++s::s::r] ++ (forged s).map (fun bad => l++bad::r))
+
+def expect (f src : String) (q : Nat) (ss : List Seat) : IO Nat := do
+  if !checkOriginalRoster src.toByteArray q ss then
+    throw (IO.userError s!"actual original seat list refused at {f}:{q}")
+  let ms := mutations ss
+  for other in ms do
+    if other == ss || checkOriginalRoster src.toByteArray q other then
+      throw (IO.userError s!"mutated roster accepted at {f}:{q}: {repr other}")
+  return ms.length
+
+def run : IO Unit := do
+  let mut controls := 0
+  for f in cases do controls := controls + (← expect f.name f.text f.call f.expected)
+  controls := controls + (← expect "empty known head roster" missingList.text 10 [])
+  controls := controls + (← expect "same-role physical rival" sameRole.text 12 [mainSeat,otherLabelSeat])
+  controls := controls + (← expect "distinct-role physical rival" spareList602.text 13 [mainSeat,spareSeat])
+  for q in [0,4,7,10,12,100] do
+    if checkOriginalRoster positive.text.toByteArray q [] then
+      throw (IO.userError s!"missing occurrence accepted as empty list: {q}")
+  IO.println s!"PASS checked_archived_calls={cases.length} additional_controls=3 rejected_mutations={controls} invalid_occurrence_not_empty=6"
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Mutate602

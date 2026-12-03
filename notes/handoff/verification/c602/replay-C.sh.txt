@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+# Run after exact replay602.sh in the same verification directory.
+p="$(pwd)"; d="$p/remote"; base=GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"
+export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+for unit in RoleIdentity602 Order602 Check602 Diagnostic602 DiagActual602 Ingress602 OriginalActual602; do
+  name="Yulang/$base$unit"
+  "${cmd[@]}" -o "$d/oleans/$name.olean" "$name.lean"
+  echo "PASS $unit"
+done
+"${cmd[@]}" Audit/Cycle602S5C.lean > "$d/audit-C.txt"
+cmp "$d/audit-C.txt" ../verification/audit-C.txt
+echo "PASS exact Audit C"
+cp ../verification/Mutate602.lean.txt Mutate602.lean
+"${cmd[@]}" Mutate602.lean >"$d/Mutate602.txt"
+cmp "$d/Mutate602.txt" ../verification/mutate-result.txt
+cat "$d/Mutate602.txt"
+cp ../verification/Ownership602.lean.txt Ownership602.lean
+"${cmd[@]}" Ownership602.lean >"$d/Ownership602.txt"
+cmp "$d/Ownership602.txt" ../verification/ownership.txt
+cat "$d/Ownership602.txt"
+python3 - <<'PY'
+from pathlib import Path
+import re
+s="\n".join(Path(f"../audit-{x}.txt").read_text() for x in "ABC")
+hits=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",s,re.S))
+independent=set(re.findall(r"'([^']+)' does not depend on any axioms", s))
+assert len(hits)+len(independent)==29,(len(hits),len(independent))
+assert not independent.intersection(hits)
+assert all(set(k.strip() for k in r.split(",") if k.strip())<={"propext","Quot.sound","Classical.choice"} for r in hits.values())
+print("PASS 29 focused declarations; only standard axioms")
+PY

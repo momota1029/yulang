@@ -1,0 +1,1 @@
+PASS ownership declaration insertion shifts owners not ordinal; old claim and old call rejected; Unicode body retained without changing roster; duplicate role names rejected

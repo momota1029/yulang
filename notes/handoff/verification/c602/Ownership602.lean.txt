@@ -1,0 +1,44 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5OriginalActual602
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Ownership602
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open S5 S5.Examples
+set_option maxRecDepth 18000
+set_option maxHeartbeats 20000000
+
+def sameTextRows := rows (.named "rose") (.named "rose") seedCall
+
+/-- One genuine irrelevant declaration moves both physical owners by
+one, without changing the earlier impl count or ordinary meanings. -/
+def shifted : File := fileOf (.enum "extra" "unused" :: sameTextRows)
+
+-- Only an authored body token is changed. Geometry of the physical
+-- seat / indexes is unchanged; this is not a full source attestation.
+def changedBody : File := fileOf (sameTextRows.take 7 ++
+  [.impl {parent (.named "rose") (.named "rose") with body := "café 日本語"}] ++
+  sameTextRows.drop 8)
+
+def duplicateRole : File := fileOf
+  (sameTextRows.take 8 ++ [.role labelRole] ++ sameTextRows.drop 8)
+
+def run : IO Unit := do
+  let p := shifted.text.toByteArray
+  let x := checkRose.text.toByteArray
+  let y := changedBody.text.toByteArray
+  let stale : List Seat := [mainSeat]
+  let relocated : List Seat := [⟨5,8,2⟩]
+  if !checkOriginalRoster p 12 relocated || checkOriginalRoster p 12 stale ||
+     checkOriginalRoster p 11 relocated then
+    throw (IO.userError "physical relocation or stale call owner not distinguished")
+  if !checkOriginalRoster x 11 stale || !checkOriginalRoster y 11 stale ||
+     x == y then
+    throw (IO.userError "irrelevant body control unexpectedly changed the seat")
+  let some (z,_) := rosterOriginal y 11 | throw (IO.userError "changed body did not prepare")
+  let some (.impl owner) := atStmt z.origins.file 7 | throw (IO.userError "authored impl lost")
+  if owner.body != "café 日本語" || z.origins.file.text != changedBody.text then
+    throw (IO.userError "role roster erased physical original source provenance")
+  if (rosterOriginal duplicateRole.text.toByteArray 12).isSome then
+    throw (IO.userError "duplicate authored role name admitted")
+  IO.println "PASS ownership declaration insertion shifts owners not ordinal; old claim and old call rejected; Unicode body retained without changing roster; duplicate role names rejected"
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Ownership602
