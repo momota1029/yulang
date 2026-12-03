@@ -4752,3 +4752,5 @@ The same source witness and the same full assignment are retained.
 C615 appends a focused I-116 preparation/gate path with one authored scan providing S2 ordinals and the ordered implementation list. See [focused replay](../notes/handoff/verification/c615/README.md). No old gate is changed.
 
 C616 shares the actual ordered recursive declaration list between the ranked S2 prefix and S4 source scheme. Named inputs keep the first original enum position. See [focused reproduction](../notes/handoff/verification/c616/README.md).
+
+C617 checks ordered batches from one original file preparation against the exact individual-call entry. The optional evaluator preserves repeated positions even when computing per distinct index. See [focused reproduction](../notes/handoff/verification/c617/README.md).

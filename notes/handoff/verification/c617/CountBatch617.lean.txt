@@ -1,0 +1,80 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5BatchMemo617
+import C617PreviousReplay
+
+/-! Focused verification instrument only. Counters record file preparation
+and per-index routing in the evaluator's explicit staged plan, not elapsed
+time, low-level calls, or the backend's own runtime optimizations. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount
+open SurfaceA2Goal594 Packet609 Batch617
+
+abbrev Count := Nat × Nat
+
+def countedPositions {α : Type} (f : Nat → α) : List Nat → Count → List α × Count
+  | [],s => ([],s)
+  | q::qs,(p,n) =>
+    let r := countedPositions f qs (p,n+1)
+    (f q :: r.1,r.2)
+
+theorem counted_positions_preserve_the_list_and_count_every_visited_position
+    {α : Type} (f : Nat → α) (qs : List Nat) (p n : Nat) :
+    countedPositions f qs (p,n) = (qs.map f,(p,n+qs.length)) := by
+  induction qs generalizing n with
+  | nil => simp [countedPositions]
+  | cons q qs ih =>
+    simp [countedPositions,ih,Nat.add_comm,Nat.add_left_comm]
+
+def countBatchEvaluation (b : ByteArray) (qs : List Nat) :
+    List (Option (Report × I116.FileWire)) × Count :=
+  match buildSharedInput b with
+  | none => (qs.map fun _ => none,(1,0))
+  | some x =>
+    let tmp := countedPositions (fun q => (q,evalAt x q)) qs.eraseDups (1,0)
+    (qs.map (fun q => (readMemoIndex tmp.1 q).getD none),tmp.2)
+
+theorem counted_batch_keeps_the_original_order_with_one_preparation_and_distinct_routing
+    (b : ByteArray) (qs : List Nat) :
+    countBatchEvaluation b qs =
+      (evalBatchDistinct617 b qs,
+        (1,if (buildSharedInput b).isSome then qs.eraseDups.length else 0)) := by
+  cases h : buildSharedInput b with
+  | none => simp [countBatchEvaluation,evalBatchDistinct617,h]
+  | some x =>
+    simp [countBatchEvaluation,evalBatchDistinct617,h,
+      counted_positions_preserve_the_list_and_count_every_visited_position]
+
+theorem counted_batch_preserves_independent_original_results_even_when_preparation_fails
+    (b : ByteArray) (qs : List Nat) :
+    (countBatchEvaluation b qs).1 = qs.map (RosterShare616.evalSourceRoster616 b) := by
+  rw [counted_batch_keeps_the_original_order_with_one_preparation_and_distinct_routing]
+  exact memoized_batch_is_exactly_the_original_one_call_map b qs
+
+
+set_option maxRecDepth 26000
+set_option maxHeartbeats 280000000
+
+def testExplicitCounts : IO Unit := do
+  let inputs := RosterShare616.Replay.archived ++ RosterShare616.Replay.synthetic ++ RosterShare616.Replay.matrix
+  let keys := (inputs.map fun p => p.1.data).eraseDups
+  let mut prep := 0
+  let mut positions := 0
+  let mut routes := 0
+  for k in keys do
+    let b := ByteArray.mk k
+    let p0 := (inputs.filter (fun r => r.1.data == k)).map Prod.snd
+    let qs := p0 ++ [10000] ++ p0.take 1 ++ [10000]
+    let (vals,(p,r)) := countBatchEvaluation b qs
+    if p != 1 || vals.length != qs.length ||
+        r != (if (buildSharedInput b).isSome then qs.eraseDups.length else 0) ||
+        decide (vals ≠ evalBatchDistinct617 b qs) then
+      throw (IO.userError "counted plan or original ordered output differs")
+    prep := prep+p
+    routes := routes+r
+    positions := positions+qs.length
+  IO.println s!"PASS C617 counted plan, not timing: {prep} preparations, {routes} distinct route slots, {positions} returned positions"
+#eval testExplicitCounts
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount.counted_positions_preserve_the_list_and_count_every_visited_position
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount.counted_batch_keeps_the_original_order_with_one_preparation_and_distinct_routing
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount.counted_batch_preserves_independent_original_results_even_when_preparation_fails

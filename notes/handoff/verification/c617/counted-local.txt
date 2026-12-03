@@ -1,0 +1,8 @@
+PASS C617 counted plan, not timing: 175 preparations, 346 distinct route slots, 765 returned positions
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount.counted_positions_preserve_the_list_and_count_every_visited_position' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount.counted_batch_keeps_the_original_order_with_one_preparation_and_distinct_routing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.ExecutionCount.counted_batch_preserves_independent_original_results_even_when_preparation_fails' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

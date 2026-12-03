@@ -1,0 +1,113 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5BatchMemo617
+import C617PreviousReplay
+import Lean
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.Replay
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual SurfaceA2Goal594.SourceRoster616
+open RosterShare616 Packet609 Batch617
+
+set_option maxRecDepth 26000
+set_option maxHeartbeats 480000000
+
+def changeTargets (w : I116.FileWire) : I116.FileWire :=
+  {w with core := {w.core with
+    writePlaces := w.core.writePlaces.map fun (slot,value) => (slot+10000,value)}}
+
+def replayCases617 : IO Unit := do
+  let b := twoSameFieldOwners616.text.toByteArray
+  let qs := [13,10000,12,13,0,10000]
+  let expected := qs.map (evalSourceRoster616 b)
+  if expected.map Option.isSome != [true,false,true,true,false,false] ||
+      decide (evalBatch617 b qs ≠ expected ∨ evalBatchDistinct617 b qs ≠ expected) then
+    throw (IO.userError "lost two owners, invalid indices or duplicates")
+  let some (l,wl) := evalSourceRoster616 b 12 | throw (IO.userError "owner 10 result missing")
+  let some (r,wr) := evalSourceRoster616 b 13 | throw (IO.userError "owner 11 result missing")
+  let claims := [(13,r,wr),(13,l,wr),(10000,l,wl),(12,l,wl),(13,r,wr)]
+  if checkBatchPhysical617 b claims != [true,false,false,true,true] ||
+      checkBatchLegacy617 b claims != [true,false,false,true,true] then
+    throw (IO.userError "ordered batch accepted a transplanted or invalid claim")
+  let bad := (twoSameFieldOwners616.text ++ "#").toByteArray
+  if (evalBatch617 bad qs).map Option.isSome != [false,false,false,false,false,false] ||
+      (evalBatchDistinct617 bad qs).map Option.isSome != [false,false,false,false,false,false] ||
+      checkBatchPhysical617 bad claims != [false,false,false,false,false] ||
+      checkBatchLegacy617 bad claims != [false,false,false,false,false] ||
+      !(evalBatch617 b []).isEmpty || !(evalBatchDistinct617 b []).isEmpty ||
+      !(checkBatchPhysical617 b []).isEmpty || !(checkBatchLegacy617 b []).isEmpty then
+    throw (IO.userError "malformed file or empty batch acquired/dropped a result")
+  IO.println "PASS C617 real owners/duplicates/invalid positions and malformed file with exact ordered outputs"
+  let good := positive.text.toByteArray
+  let some (rr,ww) := evalSourceRoster616 good 11 | throw (IO.userError "two-written-output source missing")
+  if ww.core.writePlaces.isEmpty then throw (IO.userError "destination mutation would be vacuous")
+  let moved := changeTargets ww
+  let raw := {ww with rawAddresses := [999999]}
+  let rawSteps := {ww with rawSteps := [.selected 0 0]}
+  let writes := [(11,rr,ww),(11,rr,moved),(11,rr,raw),(11,rr,rawSteps),(11,rr,ww)]
+  if checkBatchPhysical617 good writes != [true,false,false,false,true] ||
+      checkBatchLegacy617 good writes != [true,true,false,false,true] then
+    throw (IO.userError "physical/legacy destination distinction or raw rejection lost")
+  IO.println "PASS C617 real moved destination is legacy-only; forged raw addresses and raw steps rejected by both"
+  let ds := RosterShare616.Replay.archived ++ RosterShare616.Replay.synthetic ++ RosterShare616.Replay.matrix
+  let groupkeys := (ds.map fun r => r.1.data).eraseDups
+  let mut placed := 0
+  let mut actual := 0
+  let mut claimCount := 0
+  for k in groupkeys do
+    let bytes := ByteArray.mk k
+    let q0 := (ds.filter (fun p => p.1.data == k)).map Prod.snd
+    let qs := q0 ++ [10000] ++ q0.take 1 ++ [10000]
+    let expected := qs.map (evalSourceRoster616 bytes)
+    let withNamedMemo := evalBatchDistinct617 bytes qs
+    if decide (evalBatch617 bytes qs ≠ expected ∨ withNamedMemo ≠ expected) then
+      throw (IO.userError "batched report or wire differed from actual individual file entry")
+    let claims := (qs.zip expected).flatMap fun (q,result) =>
+      match result with
+      | none => []
+      | some (r,w) => [(q,r,w),(q,r,changeTargets w),(q,r,{w with rawAddresses := [999999]})]
+    let physical := claims.map (fun (q,r,w) => physicalSourceRoster616 bytes q r w)
+    let legacy := claims.map (fun (q,r,w) => legacySourceRoster616 bytes q r w)
+    if checkBatchPhysical617 bytes claims != physical || checkBatchLegacy617 bytes claims != legacy then
+      throw (IO.userError "grouped physical/legacy claims differed from individual original checks")
+    placed := placed + qs.length
+    actual := actual + q0.length
+    claimCount := claimCount + claims.length
+  if actual != 240 || placed <= actual || claimCount <= 250 then
+    throw (IO.userError "replay became too small or lost extra positions")
+  IO.println s!"PASS C617 {actual} original positions, {groupkeys.length} original byte groups, {placed} ordered slots with added repeats and invalids, {claimCount} claims in each gate"
+
+#eval replayCases617
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.Replay
+
+open Lean Elab Command
+namespace BatchDependencies617
+private def name (s : String) : Name := (s.splitOn ".").foldl Name.str Name.anonymous
+private partial def walk (env : Environment) : List Name → NameSet → NameSet
+  | [], done => done
+  | n::todo,done =>
+    if done.contains n then walk env todo done else
+    let more := match env.find? n with
+      | some (.defnInfo d) => d.value.getUsedConstants.toList
+      | some (.opaqueInfo d) => d.value.getUsedConstants.toList
+      | _ => []
+    walk env (more ++ todo) (done.insert n)
+elab "#audit_batch617" : command => do
+  let env ← getEnv
+  let base := "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect."
+  let current := base ++ "Batch617."
+  let prep := name (current ++ "buildSharedInput")
+  let atCall := name (current ++ "prepareAt")
+  let old := name (base ++ "RosterShare616.prepareFromSourceRoster616")
+  let oldEval := name (base ++ "RosterShare616.evalSourceRoster616")
+  let oldPhys := name (base ++ "RosterShare616.physicalSourceRoster616")
+  let oldLeg := name (base ++ "RosterShare616.legacySourceRoster616")
+  let memo := name (current ++ "readMemoIndex")
+  for (suffix,mem) in [("evalBatch617",false),("evalBatchDistinct617",true),
+    ("checkBatchPhysical617",false),("checkBatchLegacy617",false)] do
+    let root := name (current ++ suffix)
+    if (env.find? root).isNone then throwError "missing original byte batch gate"
+    let reach := walk env [root] {}
+    if !reach.contains prep || !reach.contains atCall || reach.contains old || reach.contains oldEval ||
+        reach.contains oldPhys || reach.contains oldLeg || reach.contains memo != mem then
+      throwError "unexpected preparation reachability for {suffix}"
+  logInfo "PASS C617 static: batch gates use shared original file preparation, not the independent single-call entry"
+#audit_batch617
+end BatchDependencies617
