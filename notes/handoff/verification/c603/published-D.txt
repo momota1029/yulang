@@ -1,0 +1,7 @@
+Published C603 D ba5081f99fc12045c11f9e55c54ecc0bd29ea3de: 8 exact sources
+PASS CallIsolation603
+PASS SharedDecl603
+PASS TwoCalls603
+PASS exact Audit D
+PASS same-file same-method shared roster and exact typed root; distinct original call owners and named/recursive items
+PASS 30 focused declarations; only standard axioms

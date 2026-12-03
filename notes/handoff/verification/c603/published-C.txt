@@ -1,0 +1,5 @@
+Published C603 C e56c3eeb831062a309847b16ab9af786b60f2a72: 7 exact sources
+PASS UniqueRoot603
+PASS RootBoundary603
+PASS exact Audit C
+PASS unique_archived=71 competing_archived=2 forged_root_claims_rejected=492 body_not_attested=1 written_keep_label_boundary=2 empty_roster_rejected=1

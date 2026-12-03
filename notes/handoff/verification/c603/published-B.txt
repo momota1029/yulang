@@ -1,0 +1,8 @@
+Published C603 B 749a7ec26e10ca26e1c71791c5bcdf4cec96a651: 10 exact sources
+PASS ReadSeat603
+PASS WhereSource603
+PASS exact Audit B
+{"calls": 73, "eligible_seats": 75, "files": 41, "original_impl_bytes": 5397, "plain_seats": 38, "where_seats": 37}
+PASS independent archived declaration and where windows
+PASS Archive603
+PASS archived_calls=73 exact_eligible_payloads=75 actual_where_payloads=37 forged_seats_rejected=225 noncall_and_vacant_rejected=2
