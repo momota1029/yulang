@@ -1,0 +1,52 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.authored_original_continuation_supplies_its_verified_endpoint_receipt": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.authored_recursive_first_read_supplies_the_followed_endpoint": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.verified_endpoint_source_port_belongs_to_the_original_call": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.a_payload_receipt_cannot_be_replayed_at_a_distinct_original_call": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.exact_original_field_step_has_one_declared_structural_return": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.original_field_edge_is_never_an_identity_cache_edge": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.no_structural_edge_from_an_actual_no_traversal": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.no_traversal_has_no_strict_ordinary_return_in_the_local_relation": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Examples.original_label_case_supplies_the_local_return_for_its_actual_field": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Examples.original_keep_case_cannot_fake_a_local_return": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ]
+}

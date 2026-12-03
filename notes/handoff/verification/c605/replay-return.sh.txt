@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${LEAN_EXE:?official Lean 4.35.0}"
+: "${DEPS:?previous stage focused olean tree, with no C605 receipt/return outputs}"
+: "${SRC:?exact published Stage B sources and pinned C550 source}"
+: "${OUT:?fresh target directory}"
+C550=Yulang/GeneralDeclarativeI65I74I107DeclaredK2Boundary550
+test "$(git hash-object "$SRC/$C550.lean")" = 109204eeba84385f4ced9dd6fd0c8ccfc3fbe012
+if [ -e "$OUT" ]; then echo "refusing an existing output directory" >&2; exit 1; fi
+mkdir -p "$OUT/Yulang"
+while IFS= read -r -d '' a; do
+  ln -s "$a" "$OUT/Yulang/${a##*/}"
+done < <(find "$DEPS/Yulang" -maxdepth 1 -name '*.olean' ! -name '*PayloadReceipt605.olean' ! -name '*StrictReturn605.olean' ! -name '*DeclaredK2Boundary550.olean' -print0)
+ln -s "$DEPS/Main.olean" "$OUT/Main.olean"
+export LEAN_PATH="$OUT"
+cd "$SRC"
+cmd=("$LEAN_EXE" -j 1 --trust=0 -DwarningAsError=true "--root=$SRC")
+"$LEAN_EXE" --version
+for m in "$C550" Yulang/GeneralDeclarativeI65I74SurfaceA2S5PayloadReceipt605 Yulang/GeneralDeclarativeI65I74SurfaceA2S5StrictReturn605; do
+  test ! -e "$OUT/$m.olean"
+  "${cmd[@]}" -o "$OUT/$m.olean" "$m.lean"
+  echo "PASS $m"
+done
+"${cmd[@]}" Audit/Cycle605StrictReturn.lean
