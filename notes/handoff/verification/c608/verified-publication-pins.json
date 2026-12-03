@@ -1,0 +1,76 @@
+{
+  "baseline": "1d7de367f84ca27d5f3fa29ce3f676bf9daf95bd",
+  "integration": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "specPins": {
+    "standing": "7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4",
+    "inbox": "0105a10afe3aa244a634e918a3b91337c120f8e6",
+    "audit": "0d75bdb801151589d5aeef453fd6b7dfa414baec"
+  },
+  "stages": {
+    "a": {
+      "parent": "a4080114e2bdb7b7544d7e3df6f5ae3f5ed7f7df",
+      "sha": "906653cf74f02183d978c9d87fcb05218d2c8211",
+      "tree": "6f0eb10b735caccfb097d60d37c46618684ce242",
+      "count": 11
+    },
+    "b": {
+      "parent": "906653cf74f02183d978c9d87fcb05218d2c8211",
+      "sha": "d523f2db6c9fac32b7e6e02a79c86fbe87e5d4b5",
+      "tree": "8efa4056bfca646d0575614f6572a037d6e47452",
+      "count": 12
+    },
+    "c": {
+      "parent": "d523f2db6c9fac32b7e6e02a79c86fbe87e5d4b5",
+      "sha": "d0e15136ff2bd68e7460a61b5a484c89c2a6e427",
+      "tree": "78364e92fd9468a3c0f3cf5591b508115311a89d",
+      "count": 18
+    }
+  },
+  "stagedBlobPins": {
+    "notes/heartbeat/dots-main.md": "6593358e4a4d640fa4481ffa53ff2091a3dd2a28",
+    "notes/handoff/dots-main-heartbeat.md": "6593358e4a4d640fa4481ffa53ff2091a3dd2a28",
+    "notes/design/dots-cycle-608-original-post-where.md": "b3c289d0b74849d2293d47bef3bb7c25a7eb17b1",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5WhereSettlement608.lean": "5d08292e01d88598ba97632bbbfdfa6befd4c2fc",
+    "notes/handoff/verification/c608/dependency-build.txt": "1bcbe965a400f38d7add4d8133a5ed5a4fd21ffc",
+    "notes/handoff/verification/c608/strict-compile.sh.txt": "8f346e91b935c60ac7da93bf4244af38a5848b2e",
+    "lean/Audit/Cycle608Where.lean": "08cb3a825e09162942bca405be48fbe808cb34e2",
+    "notes/handoff/verification/c608/audit-A.txt": "b3eedba0e6e743cbee7d1e1d6b40d92686aeec9e",
+    "notes/handoff/verification/c608/dependency-manifest.json": "799f6b9a3f80bf5e4297266ec0cfc7cb5f7ec2f4",
+    "notes/handoff/verification/c608/axioms-A.json": "0441317a442a7d9c3aae7fb066badeae58b89560",
+    "lean/Yulang.lean": "5829989a2339ece36565e92d008d0599c9e110c2",
+    "lean/Audit.lean": "95f917b67aa047e3904cc24a996ae6b24ca46c88",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5BothWriteModel608.lean": "a1fd8e0d84b62c840a897ef9e41fd0a2dd2e8a9c",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ParentRhs608.lean": "5a1975f06adda64d17b40c1b450daa1acef9e600",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ParentWrite608.lean": "746f72171d5d857e9d3a5aa5b34faa3cb6c7425d",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ParentSound608.lean": "41c32168c2200cea2f300230f299038df1244723",
+    "lean/Audit/Cycle608Parent.lean": "81c6b7f856efa5bbf94b292f37122ed9e2d5cd6a",
+    "notes/handoff/verification/c608/audit-B.txt": "067d1fd20f7d6784ade5115ef14ecc32515384d3",
+    "notes/handoff/verification/c608/axioms-B.json": "744f6e7f6fd5ef0b78324f1ff19525da4887b9c9",
+    "notes/handoff/verification/c608/published-A.txt": "b3eedba0e6e743cbee7d1e1d6b40d92686aeec9e",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ReleaseTicket608.lean": "00dbd62015f8b55ed46e38b69745d3b2fafab044",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ParentReference608.lean": "2b277ee6417059503e9e407505df097cea1e63a7",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ReleaseWire608.lean": "fe25378def3320fc72441589bd33629cc596620d",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ReleaseComplete608.lean": "a498e710788c2c0a69d11ddc159fc4e05790cb6f",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5ReleaseBoundary608.lean": "2d76c55efd95011778114bab363c21acbb79c7c7",
+    "lean/Audit/Cycle608Release.lean": "fd5e74bacd8a33ef37ff7f59748c06fa517bb090",
+    "notes/handoff/verification/c608/audit-C.txt": "f58d749042016e9e3727ba68b600e34df330dab0",
+    "notes/handoff/verification/c608/ReplayRelease608.lean.txt": "aecb08c575c69d45d9c1459cad62ed3907166781",
+    "notes/handoff/verification/c608/archive-C.txt": "afa76111c609498853e2c50c59f41b5c20f36258",
+    "notes/handoff/verification/c608/replay-published-archive.sh.txt": "a2d181ccea2d81825ef19c49bc0746d9a57d9d37",
+    "notes/handoff/verification/c608/archive-closure-build.txt": "b6223ad7fdde1e1c2f6e1ef5fefc8d3de7878986",
+    "notes/handoff/verification/c608/axioms-C.json": "b4ad26b074aa1332947168cde1fb1ba23c403515",
+    "notes/design/dots-cycle-608-next-no-child.md": "afc1dc03af9705ae75a2f072a8145f94066daf14",
+    "notes/handoff/verification/c608/published-B.txt": "067d1fd20f7d6784ade5115ef14ecc32515384d3"
+  },
+  "pastArchiveSources": {
+    "Archive604": "e888e4342481c6ff188f485de32742253fca1386",
+    "Synthetic604": "b13adc60db6e524b2af886008bcc7133281d3995"
+  },
+  "counts": {
+    "modules": 10,
+    "auditModules": 3,
+    "audited": 24,
+    "archivedOriginalCalls": 73,
+    "syntheticAuthoredCalls": 32
+  }
+}

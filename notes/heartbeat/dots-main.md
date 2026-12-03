@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 608
-status: running
+status: completed
 started: 2026-12-03T12:29:11.612613Z
-updated: 2026-12-03T13:09:12.693Z
-elapsed_min: 40.02
-activity: Verified soundness and completeness of the original ground two-write release, including exact address wire and source-event order.
+updated: 2026-12-03T13:19:13.054Z
+elapsed_min: 50.02
+activity: Verified the exact two-write source release in both directions, with the original where binding and full authored wire.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c608
 last_local_commit: none
-resume_hint: Read back the exact terminal stage and replay the parser-archived and independent synthetic cases before sealing.
+resume_hint: Next handle no-child zero/direct output, then connect all source arms to the actual packet; no full I116 claim.
+report: notes/handoff/dots-cycle-608.md

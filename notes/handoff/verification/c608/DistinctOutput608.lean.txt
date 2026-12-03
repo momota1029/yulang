@@ -1,0 +1,30 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReleaseBoundary608
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S1 S1.File596
+open SurfaceA1Goal570 (key)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 60000000
+
+def differentClosedParent608 : File :=
+  fileOf (rows (.named "rose") (.named "azure") seedCall)
+
+def ignoredCaptureWithOwnParent608 : File :=
+  fileOf (rows (.outVar "r") (.named "rose") stoneCall)
+
+def readDistinct608 : IO Unit := do
+  let tests := [(differentClosedParent608,18,19,"rose","azure"),
+    (ignoredCaptureWithOwnParent608,19,18,"azure","rose")]
+  for (f,child,parent,childName,parentName) in tests do
+    let b := f.text.toByteArray
+    let some t := readReleaseTicket b 11 | throw (IO.userError "original distinct output did not release")
+    if !checkReleaseTicket b 11 t || t.post.childAfter != child ||
+      t.post.parentAfter != parent || t.post.childAfter == t.post.parentAfter ||
+      t.after.writes.map WrittenOutput.chosenValue != [childName,parentName] ||
+      (t.after.grant.map Release.value) != some parentName ||
+      t.post.parentSlot == t.post.plan.child.outputSlot then
+      throw (IO.userError "parent has mistaken the child literal for its own distinct literal")
+  IO.println "PASS distinct authored child/parent values in both directions, including an unused where capture"
+#eval readDistinct608
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput
