@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"
+export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+for unit in UniqueRoot603 RootBoundary603; do
+  name="$prefix$unit"
+  "${cmd[@]}" -o "$d/oleans/$name.olean" "$name.lean"
+  echo "PASS $unit"
+done
+"${cmd[@]}" Audit/Cycle603S5C.lean > "$d/audit-C.txt"
+cmp "$d/audit-C.txt" ../verification/audit-C.txt
+echo "PASS exact Audit C"
+cp ../verification/UniqueReplay603.lean.txt UniqueReplay603.lean
+"${cmd[@]}" UniqueReplay603.lean > "$d/unique603.txt"
+cmp "$d/unique603.txt" ../verification/unique603-result.txt
+cat "$d/unique603.txt"

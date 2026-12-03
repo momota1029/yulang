@@ -1,0 +1,21 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.exact_roster_is_singleton_iff_unique_authored_seat' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.unique_ordinary_root_read_iff_authored_election_and_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.read_unique_ordinary_root_has_exact_written_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.competing_or_missing_authored_seats_do_not_read_unique_root' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.successful_original_unique_root_has_exact_written_child_boundary' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.checking_claimed_root_requires_the_same_whole_typed_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.checking_claimed_root_certifies_the_written_boundary_from_original_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

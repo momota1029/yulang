@@ -1,0 +1,80 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive603
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootBoundary603
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Actual603
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.UniqueReplay603
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual
+open S5 S5.Examples Archive603
+set_option maxRecDepth 22000
+set_option maxHeartbeats 160000000
+
+def mutateTyped (r : S3.TypedRow) : List S3.TypedRow :=
+  [{r with source := r.source+1000},{r with ordinal:=r.ordinal+1000},
+   {r with declaration:={r.declaration with id := r.declaration.id+1000}},
+   {r with declaration:={r.declaration with role:=r.declaration.role+1000}},
+   {r with span:={r.span with endByte:=r.span.endByte+1000}}] ++
+  (if r.declaration.requirements.isEmpty then [] else
+    [{r with declaration:={r.declaration with requirements:=[]}}]) ++
+  (if r.declaration.associated.isEmpty then [] else
+    [{r with declaration:={r.declaration with associated:=[]}}])
+
+def expectUnique (case : Fixture) : IO (Nat × Nat × Nat) := do
+  let b := case.text.toByteArray
+  match case.seats with
+  | [want] =>
+    let some (seat,r) := readUniqueRootOriginal b case.call
+      | throw (IO.userError s!"genuine unique root did not read: {case.name}:{case.call}")
+    if seat != want.seat || readSeatOriginal b case.call seat != some r ||
+       !checkUniqueRootOriginal b case.call (seat,r) then
+      throw (IO.userError s!"incorrect unique typed root: {case.name}:{case.call}")
+    if checkUniqueRootOriginal b case.call ({seat with implOwner:=seat.implOwner+1000},r) then
+      throw (IO.userError s!"forged physical seat passed: {case.name}:{case.call}")
+    let forged := mutateTyped r
+    for bad in forged do
+      if bad == r || checkUniqueRootOriginal b case.call (seat,bad) then
+        throw (IO.userError s!"forged typed root passed: {case.name}:{case.call}")
+    return (1,0,forged.length+1)
+  | _ =>
+    if (readUniqueRootOriginal b case.call).isSome then
+      throw (IO.userError s!"competing or absent root was selected: {case.name}:{case.call}")
+    for want in case.seats do
+      if (readSeatOriginal b case.call want.seat).isNone then
+        throw (IO.userError s!"candidate was lost at rejected unique election: {case.name}:{case.call}")
+    return (0,1,0)
+
+def alternateSameWidthBody : File := Id.run do
+  let ss := rows (.named "rose") (.named "rose") seedCall
+  return fileOf (ss.take 7 ++ [.impl {parent (.named "rose") (.named "rose") with body := "twin"}] ++ ss.drop 8)
+
+def controlBodySummary : IO Unit := do
+  let x := checkRose.text.toByteArray
+  let y := alternateSameWidthBody.text.toByteArray
+  let some r := readUniqueRootOriginal x 11 | throw (IO.userError "original root unavailable")
+  if x == y || readUniqueRootOriginal y 11 != some r then
+    throw (IO.userError "typed root read was mistakenly a body-byte attestation")
+  let some (p,_) := rosterOriginal y 11 | throw (IO.userError "changed body did not prepare")
+  let some (.impl d) := atStmt p.origins.file 7 | throw (IO.userError "changed body origin lost")
+  if d.body != "twin" then throw (IO.userError "body was not preserved")
+  let some (_,keep) := readUniqueRootOriginal keepsRec.text.toByteArray 11
+    | throw (IO.userError "Keep root missing")
+  let some (_,label) := readUniqueRootOriginal inspectsRec.text.toByteArray 11
+    | throw (IO.userError "eligible Label root missing")
+  if !keep.declaration.requirements.isEmpty || label.declaration.requirements.length != 1 then
+    throw (IO.userError "written child boundary does not match actual Keep/Label")
+  if (readUniqueRootOriginal missingList.text.toByteArray 10).isSome then
+    throw (IO.userError "empty written roster produced a root")
+
+def run : IO Unit := do
+  let mut unique := 0
+  let mut rejected := 0
+  let mut mutations := 0
+  for c in Archive603.cases do
+    let (u,x,m) ← expectUnique c
+    unique := unique+u
+    rejected := rejected+x
+    mutations := mutations+m
+  controlBodySummary
+  IO.println s!"PASS unique_archived={unique} competing_archived={rejected} forged_root_claims_rejected={mutations} body_not_attested=1 written_keep_label_boundary=2 empty_roster_rejected=1"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.UniqueReplay603

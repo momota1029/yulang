@@ -1,0 +1,1 @@
+PASS unique_archived=71 competing_archived=2 forged_root_claims_rejected=492 body_not_attested=1 written_keep_label_boundary=2 empty_roster_rejected=1
