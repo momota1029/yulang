@@ -38,3 +38,15 @@ catalogue の別の義務。選出の結果や後の出力等式をこの catalo
 使い、OutputBinder の (clause, equation) はその同じ本来の RHS を指すと述べる。
 現行 schema の typedDecl / typedWhere が返す数値との一致は証明する側。候補メニューや
 Packet を入力しておいて、その values を出力と照合するだけの命題にしない。
+
+### 実 seed での位置の読み合わせ
+
+既存の typedDecl だけを読むプローブで、seed の親宣言は普通の入力 [23]、
+出力 binder [24]、where 句 ID 293、where の出力方程式 ID 315、impl の
+関連出力方程式 ID 334。Rust の元記録で where RHS のトークン範囲は
+315..317、先行空白を含む生範囲は 314..317 です。従って型付き方程式 ID の
+315 に予約の生範囲開始 314 を使わない。C599 は S2 の側でこの二つの範囲を
+区別して保っています。literal rose / azure の対照はどちらも where ID 293、
+方程式 ID 315、binder は空で、後続の関連出力位置だけ 336 / 337。
+出力のない Keep は普通の入力 [25]、出力・where・関連出力は空です。
+これは将来の検査で比較する既存参照値の読み合わせで、新たな S3 証明ではありません。

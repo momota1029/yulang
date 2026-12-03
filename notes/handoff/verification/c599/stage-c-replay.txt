@@ -1,0 +1,4 @@
+1 files; 1 actual call ordinals; 523 original bytes
+{"pairs": 5476, "earliest_index_0_to_6": [4390, 1002, 0, 0, 0, 0, 4], "exact_records": 80, "same_file_different_call": 96, "different_original_bytes_same_record": 2}
+0 EXACT cross-file: source matrix independently regenerated; all 5,476 ordered cases reproduced
+0 EXACT joint audit: 49 declarations in the 14 published source modules

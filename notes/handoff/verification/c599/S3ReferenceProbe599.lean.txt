@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2Actual594
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
+open SurfaceA2Goal594.Actual
+
+def readTypedShape (f : File) (i : Nat) :
+    Option (List Nat × List Nat × List Nat × List Nat × List Nat) :=
+  (((registry f).find? (fun e => e.source == i)).bind (typedDecl f)).map fun d =>
+    (d.inputNames,d.outputNames,d.requirements.map GeneralDeclarations.Clause.id,
+      d.requirements.flatMap (fun w => w.outputs.map GeneralDeclarations.Equation.id),
+      d.associated.map GeneralDeclarations.Equation.id)
+
+#eval (readTypedShape positive 7, readTypedShape checkRose 7,
+  readTypedShape wrongAzure 7,readTypedShape positive 9)
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594

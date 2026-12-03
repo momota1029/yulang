@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 599
-status: running
+status: completed
 started: 2026-12-03T03:25:08.015160Z
-updated: 2026-12-03T04:04:44.624Z
-elapsed_min: 39.61
-activity: 40m: fetched B reproduced every main proof, audit, parser table and mutation result; joint 49-declaration check and 5,476 ordered original-call/claim pairs also passed.
+updated: 2026-12-03T04:15:10.831Z
+elapsed_min: 50.05
+activity: Completed the unchanged scoped S2 theorem, original checker iff, exact source slot provenance, and all detached proofs/corpus verification.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c599
 last_local_commit: none
-resume_hint: Perform the final exact replay of C artefacts and verify the full terminal diff. S2 is closed only for the fixed canonical fragment.
+resume_hint: Read the next live inbox. If unchanged, start S3 by fixing its own nonvacuous source-declaration proposition; preserve selection, K2, and post-write separately.
+report: notes/handoff/dots-cycle-599.md
