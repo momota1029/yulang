@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 607
-status: completed
-started: 2026-12-03T11:26:41.071477Z
-updated: 2026-12-03T12:16:42.264Z
-elapsed_min: 50.02
-activity: Verified the actual sole original child's reserved output write and exact post-write claim; where capture remains pending.
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c607
+cycle: 608
+status: running
+started: 2026-12-03T12:29:11.612613Z
+updated: 2026-12-03T12:29:38.674Z
+elapsed_min: 0.45
+activity: Reopened completed C607; recover the exact authored clause and scope the post-write settlement.
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c608
 last_local_commit: none
-resume_hint: Next settle the exact original where binding before the parent's output write and release; no full A2 claim yet.
-report: notes/handoff/dots-cycle-607.md
+resume_hint: Keep the clause reservation distinct from the logical binder and parent output; start focused verification after provider startup.
