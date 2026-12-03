@@ -1,0 +1,7 @@
+Work baseline: c513c3b496134065179555156ebc112e6e1f57c0.
+Integration pinned: c86329001bf87fb3d9283efadb07f925c7b97124.
+The frozen C602 goal module was read from the original Git tree and left unchanged.
+Official Lean 4.35.0 SHA256 bf8d54e4714cc4b03d3f6bb34c83b7202b87e49c8bfcbff6895c085bb90ceb38.
+Their import closure: 4,468 exact predecessor modules; reused 4,371 source-
+and dependency-matched outputs, rebuilt 97. New checks with -j 1 --trust=0
+-DwarningAsError=true; no whole Lake, aggregate Audit or verify-lean run.

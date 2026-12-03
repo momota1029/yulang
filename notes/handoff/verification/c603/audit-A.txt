@@ -1,0 +1,34 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.unchanged_scoped_s5_original_list_roster_holds :
+  ScopedS5OriginalListRoster602
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.computed_seat_of_written_row_gives_direct_original_seat' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.direct_original_seat_is_computed_from_its_written_row' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.computed_roster_iff_direct_written_seat' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.exact_typed_table_produces_strictly_ordered_physical_seats' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.unchanged_scoped_s5_original_list_roster_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.original_file_roster_checker_iff_authored_membership_and_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.authored_original_produces_an_exact_root_roster_diagnostic' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.actual_spare_positive_source_has_complete_verified_roster' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.actual_spare_matching_role_is_present_in_a_complete_verified_roster' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.entire_actual_same_role_roster_has_both_written_seats_and_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.actual_known_list_with_no_matching_impl_has_no_written_candidate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
