@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 600
-status: completed
-started: 2026-12-03T04:32:32.709053Z
-updated: 2026-12-03T05:23:18.611Z
-elapsed_min: 50.77
-activity: Completed the unchanged authored S3 theorem, exact full-table verification, and actual recursive least-item/no-least-receiver controls.
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c600
+cycle: 601
+status: running
+started: 2026-12-03T05:31:08.966814Z
+updated: 2026-12-03T05:31:32.955Z
+elapsed_min: 0.40
+activity: Pinned original S4 instructions and complete C600; fixing one source-only S4 contract before implementation.
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c601
 last_local_commit: none
-resume_hint: Read the next live inbox. Freeze a separate S4 proposition distinguishing the least item from the invariant nominal receiver's correlated scheme.
-report: notes/handoff/dots-cycle-600.md
+resume_hint: Preserve one-way raw edges, distinguish least item from full joint scheme, and do not classify K2 here.
