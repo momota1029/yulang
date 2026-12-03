@@ -1,0 +1,23 @@
+ROW	interpolated-body.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	interpolated-body.yu	1	enum	17	36	17	36	73746f6e65,706562626c65
+ROW	interpolated-body.yu	2	enum	38	56	38	56	726f7365,666c6f776572
+ROW	interpolated-body.yu	3	enum	58	76	58	76	617a757265,636f6c6f72
+ROW	interpolated-body.yu	4	role	78	132	78	132	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	interpolated-body.yu	4	roleDecl	78	132	roleField	typeDecl	statement	78	132	97	105	type out
+ROW	interpolated-body.yu	5	impl	134	211	134	211	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,70726566697820,75,20737566666978
+PART	interpolated-body.yu	5	implDecl	134	211	implField	typeDecl	statement	134	211	155	170	type out = rose
+PART	interpolated-body.yu	5	implDecl	134	211	implRhs	typeExpression	typeDecl	155	170	166	170	rose
+ROW	interpolated-body.yu	6	impl	213	279	213	279	4c6162656c,73746f6e65,6f7574,617a757265,78,6c6162656c,75,73746f6e65
+PART	interpolated-body.yu	6	implDecl	213	279	implField	typeDecl	statement	213	279	235	251	type out = azure
+PART	interpolated-body.yu	6	implDecl	213	279	implRhs	typeExpression	typeDecl	235	251	246	251	azure
+ROW	interpolated-body.yu	7	impl	281	378	281	378	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,2772,6f7574,2772,7873,6c6162656c,75,7061636b
+PART	interpolated-body.yu	7	implDecl	281	378	whereClause	whereClause	indentedBlock	281	378	307	332	where 'a: Label(out = 'r)
+PART	interpolated-body.yu	7	implDecl	281	378	whereTail	typeCallTail	typeExpression	307	332	322	332	(out = 'r)
+PART	interpolated-body.yu	7	implDecl	281	378	whereArg	typeNamedArgument	typeCallTail	322	332	323	331	out = 'r
+PART	interpolated-body.yu	7	implDecl	281	378	whereRhs	typeExpression	typeNamedArgument	323	331	329	331	'r
+PART	interpolated-body.yu	7	implDecl	281	378	implField	typeDecl	statement	281	378	337	350	type out = 'r
+PART	interpolated-body.yu	7	implDecl	281	378	implRhs	typeExpression	typeDecl	337	350	348	350	'r
+ROW	interpolated-body.yu	8	role	380	419	380	419	4b656570,2761,78,6b656570,737472
+ROW	interpolated-body.yu	9	impl	421	468	421	468	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	interpolated-body.yu	10	recursive	470	502	470	502	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	interpolated-body.yu	11	call	504	536	504	536	726573756c74,73656564,6f6e65,6c6162656c

@@ -1,0 +1,68 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileView596
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FileReceipt596
+
+open Yulang.GeneralDeclarativeI65.I72
+open SurfaceA2Goal594
+open SurfaceA2Goal594.S1.File596
+
+def main (args : List String) : IO Unit := do
+  let base := args.headD "verification"
+  let mut total := 0
+  let mut rt := 0
+  let mut atoms := 0
+  let mut childCount := 0
+  let mut negativeReceipts := 0
+  for (name, expected) in probes do
+    let raw ← IO.FS.readBinFile (base ++ "/fixtures/" ++ name)
+    let some got := decodeOriginalAssociatedFile raw
+      | throw (IO.userError s!"source-only decoder rejected {name}")
+    unless raw == expected.text.toByteArray && exactFile expected got do
+      throw (IO.userError s!"literal source/reconstructed row mismatch: {name}")
+    let some view := decodedTape name raw
+      | throw (IO.userError s!"cannot project decoded file: {name}")
+    let expectedTape := rustRowsFor name
+    unless view == expectedTape do
+      for (lean,rust) in view.zip expectedTape do
+        unless lean == rust do IO.eprintln s!"Lean={repr lean}\nRust={repr rust}"
+      throw (IO.userError s!"Rust file tape mismatch {name}, lengths {view.length}, {expectedTape.length}")
+    let parts := rustPartsFor name
+    unless (decodeAndCheckCst raw parts).any (exactFile expected) do
+      throw (IO.userError s!"raw receipt mismatch {name}")
+    let first :: second :: rest := parts | throw (IO.userError "expected two receipts")
+    let damaged :=
+      [({first.1 with owner := first.1.owner + 1},first.2) :: second :: rest,
+       second :: first :: rest,
+       first :: rest,
+       first :: first :: second :: rest,
+       parts.map fun (m,s) => (m, if m.site == .whereRhs then m.span else s)]
+    for edit in damaged do
+      unless (decodeAndCheckCst raw edit).isNone do
+        throw (IO.userError s!"mutated parser evidence accepted {name}")
+    childCount := childCount + parts.length
+    negativeReceipts := negativeReceipts + damaged.length
+    let ca := view.foldl (fun k r => k + r.atoms.length) 0
+    IO.println s!"{name}\t{raw.size}\t{view.length}\t{ca}"
+    total := total + raw.size
+    rt := rt + view.length
+    atoms := atoms + ca
+  IO.println s!"EXACT\t{probes.length}\t{total}\t{rt}\t{atoms}\t{childCount}"
+  IO.println s!"RECEIPTS\t{negativeReceipts} wrong-owner/order/missing/duplicate/raw mutations rejected"
+  let bad := deniedVariants.filter (fun s => (decodeOriginalAssociatedFile s.toByteArray).isSome)
+  unless bad.isEmpty do throw (IO.userError s!"decoded {bad.length} negative controls")
+  let bytes ← IO.FS.readBinFile (base ++ "/fixtures/seed-capture.yu")
+  unless (decodeOriginalAssociatedFile (bytes.push 255)).isNone do
+    throw (IO.userError "invalid UTF-8 accepted")
+  IO.println s!"REJECTED\t{deniedVariants.length} shape/spacing/binding/trailing changes + invalid UTF-8"
+  let ambiguousBody ← IO.FS.readBinFile (base ++ "/boundary/interpolated-body.yu")
+  let some admitted := decodeOriginalAssociatedFile ambiguousBody
+    | throw (IO.userError "expected old canonical lexical scope to admit written interpolation bytes")
+  unless ambiguousBody == interpolatedReference.text.toByteArray &&
+      exactFile interpolatedReference admitted &&
+      lexicalBodyByOwner admitted 5 == some "prefix %{u} suffix" &&
+      (decodePlainAssociatedFile ambiguousBody).isNone do
+    throw (IO.userError "scope boundary failed")
+  for (name,f) in probes do
+    let raw ← IO.FS.readBinFile (base ++ "/fixtures/" ++ name)
+    unless (decodePlainAssociatedFile raw).any (exactFile f) do
+      throw (IO.userError s!"plain-body check failed {name}")
+  IO.println "INTERPOLATION\told written body yes; explicitly plain-body gate no; 13 actual plain fixtures yes"

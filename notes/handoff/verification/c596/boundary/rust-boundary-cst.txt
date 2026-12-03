@@ -1,0 +1,453 @@
+interpolated-body.yu: bytes=537 roots=12 zero recovery/diagnostics and lossless
+interpolated-body.yu top 0: EnumDeclaration@0..15
+  EnumKw@0..4 "enum"
+  Whitespace@4..5 " "
+  Identifier@5..9 "seed"
+  Whitespace@9..10 " "
+  Equals@10..11 "="
+  EnumVariant@11..15
+    Whitespace@11..12 " "
+    Identifier@12..15 "one"
+
+interpolated-body.yu top 1: EnumDeclaration@17..36
+  EnumKw@17..21 "enum"
+  Whitespace@21..22 " "
+  Identifier@22..27 "stone"
+  Whitespace@27..28 " "
+  Equals@28..29 "="
+  EnumVariant@29..36
+    Whitespace@29..30 " "
+    Identifier@30..36 "pebble"
+
+interpolated-body.yu top 2: EnumDeclaration@38..56
+  EnumKw@38..42 "enum"
+  Whitespace@42..43 " "
+  Identifier@43..47 "rose"
+  Whitespace@47..48 " "
+  Equals@48..49 "="
+  EnumVariant@49..56
+    Whitespace@49..50 " "
+    Identifier@50..56 "flower"
+
+interpolated-body.yu top 3: EnumDeclaration@58..76
+  EnumKw@58..62 "enum"
+  Whitespace@62..63 " "
+  Identifier@63..68 "azure"
+  Whitespace@68..69 " "
+  Equals@69..70 "="
+  EnumVariant@70..76
+    Whitespace@70..71 " "
+    Identifier@71..76 "color"
+
+interpolated-body.yu top 4: RoleDeclaration@78..132
+  RoleKw@78..82 "role"
+  Whitespace@82..83 " "
+  TypeExpression@83..91
+    Identifier@83..88 "Label"
+    TypeApplyArgument@88..91
+      Whitespace@88..89 " "
+      TypeExpression@89..91
+        SigilIdentifier@89..91 "'a"
+  Colon@91..92 ":"
+  IndentedStatementBlock@92..132
+    Newline@92..93 "\n"
+    Whitespace@93..97 "    "
+    Statement@97..105
+      TypeDeclaration@97..105
+        TypeKw@97..101 "type"
+        Whitespace@101..102 " "
+        Identifier@102..105 "out"
+    BlockStatementSeparator@105..110
+      Newline@105..106 "\n"
+      Whitespace@106..110 "    "
+    Statement@110..132
+      BindingStatement@110..132
+        BindingHeader@110..132
+          OurKw@110..113 "our"
+          Whitespace@113..114 " "
+          Pattern@114..132
+            IdentifierPattern@114..115
+              Identifier@114..115 "x"
+            PatternFieldTail@115..121
+              Dot@115..116 "."
+              Identifier@116..121 "label"
+            PatternTypeAnnotation@121..132
+              Colon@121..122 ":"
+              Whitespace@122..123 " "
+              TypeExpression@123..132
+                ParenthesizedTypeGroup@123..125
+                  LParen@123..124 "("
+                  RParen@124..125 ")"
+                TypeArrowTail@125..132
+                  Whitespace@125..126 " "
+                  Arrow@126..128 "->"
+                  TypeExpression@128..132
+                    Whitespace@128..129 " "
+                    Identifier@129..132 "str"
+
+RAW	interpolated-body.yu	4	roleField	97	105
+interpolated-body.yu top 5: ImplDeclaration@134..211
+  ImplKw@134..138 "impl"
+  Whitespace@138..139 " "
+  TypeExpression@139..149
+    Identifier@139..144 "Label"
+    TypeApplyArgument@144..149
+      Whitespace@144..145 " "
+      TypeExpression@145..149
+        Identifier@145..149 "seed"
+  Colon@149..150 ":"
+  IndentedStatementBlock@150..211
+    Newline@150..151 "\n"
+    Whitespace@151..155 "    "
+    Statement@155..170
+      TypeDeclaration@155..170
+        TypeKw@155..159 "type"
+        Whitespace@159..160 " "
+        Identifier@160..163 "out"
+        Whitespace@163..164 " "
+        Equals@164..165 "="
+        Whitespace@165..166 " "
+        TypeExpression@166..170
+          Identifier@166..170 "rose"
+    BlockStatementSeparator@170..175
+      Newline@170..171 "\n"
+      Whitespace@171..175 "    "
+    Statement@175..211
+      BindingStatement@175..211
+        BindingHeader@175..190
+          OurKw@175..178 "our"
+          Whitespace@178..179 " "
+          Pattern@179..188
+            IdentifierPattern@179..180
+              Identifier@179..180 "x"
+            PatternFieldTail@180..186
+              Dot@180..181 "."
+              Identifier@181..186 "label"
+            Whitespace@186..187 " "
+            PatternMlApplicationTail@187..188
+              Pattern@187..188
+                IdentifierPattern@187..188
+                  Identifier@187..188 "u"
+          Whitespace@188..189 " "
+          Equals@189..190 "="
+        BindingBody@190..211
+          Whitespace@190..191 " "
+          OperatorChain@191..211
+            StringLiteral@191..211
+              StringStart@191..192 "\""
+              StringText@192..199 "prefix "
+              StringInterpolation@199..203
+                StringInterpolationPercent@199..200 "%"
+                StringInterpolationOpenBrace@200..201 "{"
+                StringInterpolationBody@201..202
+                  Statement@201..202
+                    OperatorChain@201..202
+                      IdentifierExpression@201..202
+                        Identifier@201..202 "u"
+                StringInterpolationCloseBrace@202..203 "}"
+              StringText@203..210 " suffix"
+              StringEnd@210..211 "\""
+
+RAW	interpolated-body.yu	5	implField	155	170
+RAW	interpolated-body.yu	5	implRhs	166	170
+interpolated-body.yu top 6: ImplDeclaration@213..279
+  ImplKw@213..217 "impl"
+  Whitespace@217..218 " "
+  TypeExpression@218..229
+    Identifier@218..223 "Label"
+    TypeApplyArgument@223..229
+      Whitespace@223..224 " "
+      TypeExpression@224..229
+        Identifier@224..229 "stone"
+  Colon@229..230 ":"
+  IndentedStatementBlock@230..279
+    Newline@230..231 "\n"
+    Whitespace@231..235 "    "
+    Statement@235..251
+      TypeDeclaration@235..251
+        TypeKw@235..239 "type"
+        Whitespace@239..240 " "
+        Identifier@240..243 "out"
+        Whitespace@243..244 " "
+        Equals@244..245 "="
+        Whitespace@245..246 " "
+        TypeExpression@246..251
+          Identifier@246..251 "azure"
+    BlockStatementSeparator@251..256
+      Newline@251..252 "\n"
+      Whitespace@252..256 "    "
+    Statement@256..279
+      BindingStatement@256..279
+        BindingHeader@256..271
+          OurKw@256..259 "our"
+          Whitespace@259..260 " "
+          Pattern@260..269
+            IdentifierPattern@260..261
+              Identifier@260..261 "x"
+            PatternFieldTail@261..267
+              Dot@261..262 "."
+              Identifier@262..267 "label"
+            Whitespace@267..268 " "
+            PatternMlApplicationTail@268..269
+              Pattern@268..269
+                IdentifierPattern@268..269
+                  Identifier@268..269 "u"
+          Whitespace@269..270 " "
+          Equals@270..271 "="
+        BindingBody@271..279
+          Whitespace@271..272 " "
+          OperatorChain@272..279
+            StringLiteral@272..279
+              StringStart@272..273 "\""
+              StringText@273..278 "stone"
+              StringEnd@278..279 "\""
+
+RAW	interpolated-body.yu	6	implField	235	251
+RAW	interpolated-body.yu	6	implRhs	246	251
+interpolated-body.yu top 7: ImplDeclaration@281..378
+  ImplKw@281..285 "impl"
+  Whitespace@285..286 " "
+  TypeExpression@286..301
+    Identifier@286..291 "Label"
+    TypeApplyArgument@291..301
+      Whitespace@291..292 " "
+      TypeExpression@292..301
+        ParenthesizedTypeGroup@292..301
+          LParen@292..293 "("
+          TypeExpression@293..300
+            Identifier@293..297 "list"
+            TypeApplyArgument@297..300
+              Whitespace@297..298 " "
+              TypeExpression@298..300
+                SigilIdentifier@298..300 "'a"
+          RParen@300..301 ")"
+  Colon@301..302 ":"
+  IndentedStatementBlock@302..378
+    Newline@302..303 "\n"
+    Whitespace@303..307 "    "
+    WhereClause@307..332
+      WhereKw@307..312 "where"
+      TypeExpression@312..315
+        Whitespace@312..313 " "
+        SigilIdentifier@313..315 "'a"
+      Colon@315..316 ":"
+      TypeExpression@316..332
+        Whitespace@316..317 " "
+        Identifier@317..322 "Label"
+        TypeCallTail@322..332
+          LParen@322..323 "("
+          TypeNamedArgument@323..331
+            Identifier@323..326 "out"
+            Whitespace@326..327 " "
+            Equals@327..328 "="
+            TypeExpression@328..331
+              Whitespace@328..329 " "
+              SigilIdentifier@329..331 "'r"
+          TypeCallClose@331..332
+            RParen@331..332 ")"
+    Newline@332..333 "\n"
+    Whitespace@333..337 "    "
+    Statement@337..350
+      TypeDeclaration@337..350
+        TypeKw@337..341 "type"
+        Whitespace@341..342 " "
+        Identifier@342..345 "out"
+        Whitespace@345..346 " "
+        Equals@346..347 "="
+        Whitespace@347..348 " "
+        TypeExpression@348..350
+          SigilIdentifier@348..350 "'r"
+    BlockStatementSeparator@350..355
+      Newline@350..351 "\n"
+      Whitespace@351..355 "    "
+    Statement@355..378
+      BindingStatement@355..378
+        BindingHeader@355..371
+          OurKw@355..358 "our"
+          Whitespace@358..359 " "
+          Pattern@359..369
+            IdentifierPattern@359..361
+              Identifier@359..361 "xs"
+            PatternFieldTail@361..367
+              Dot@361..362 "."
+              Identifier@362..367 "label"
+            Whitespace@367..368 " "
+            PatternMlApplicationTail@368..369
+              Pattern@368..369
+                IdentifierPattern@368..369
+                  Identifier@368..369 "u"
+          Whitespace@369..370 " "
+          Equals@370..371 "="
+        BindingBody@371..378
+          Whitespace@371..372 " "
+          OperatorChain@372..378
+            StringLiteral@372..378
+              StringStart@372..373 "\""
+              StringText@373..377 "pack"
+              StringEnd@377..378 "\""
+
+RAW	interpolated-body.yu	7	whereClause	307	332
+RAW	interpolated-body.yu	7	whereTail	322	332
+RAW	interpolated-body.yu	7	whereArg	323	331
+RAW	interpolated-body.yu	7	whereRhs	328	331
+interpolated-body.yu owner 7: whereRhs raw=328..331, authored=329..331
+RAW	interpolated-body.yu	7	implField	337	350
+RAW	interpolated-body.yu	7	implRhs	348	350
+interpolated-body.yu top 8: RoleDeclaration@380..419
+  RoleKw@380..384 "role"
+  Whitespace@384..385 " "
+  TypeExpression@385..392
+    Identifier@385..389 "Keep"
+    TypeApplyArgument@389..392
+      Whitespace@389..390 " "
+      TypeExpression@390..392
+        SigilIdentifier@390..392 "'a"
+  Colon@392..393 ":"
+  IndentedStatementBlock@393..419
+    Newline@393..394 "\n"
+    Whitespace@394..398 "    "
+    Statement@398..419
+      BindingStatement@398..419
+        BindingHeader@398..419
+          OurKw@398..401 "our"
+          Whitespace@401..402 " "
+          Pattern@402..419
+            IdentifierPattern@402..403
+              Identifier@402..403 "x"
+            PatternFieldTail@403..408
+              Dot@403..404 "."
+              Identifier@404..408 "keep"
+            PatternTypeAnnotation@408..419
+              Colon@408..409 ":"
+              Whitespace@409..410 " "
+              TypeExpression@410..419
+                ParenthesizedTypeGroup@410..412
+                  LParen@410..411 "("
+                  RParen@411..412 ")"
+                TypeArrowTail@412..419
+                  Whitespace@412..413 " "
+                  Arrow@413..415 "->"
+                  TypeExpression@415..419
+                    Whitespace@415..416 " "
+                    Identifier@416..419 "str"
+
+interpolated-body.yu top 9: ImplDeclaration@421..468
+  ImplKw@421..425 "impl"
+  Whitespace@425..426 " "
+  TypeExpression@426..440
+    Identifier@426..430 "Keep"
+    TypeApplyArgument@430..440
+      Whitespace@430..431 " "
+      TypeExpression@431..440
+        ParenthesizedTypeGroup@431..440
+          LParen@431..432 "("
+          TypeExpression@432..439
+            Identifier@432..436 "list"
+            TypeApplyArgument@436..439
+              Whitespace@436..437 " "
+              TypeExpression@437..439
+                SigilIdentifier@437..439 "'a"
+          RParen@439..440 ")"
+  Colon@440..441 ":"
+  IndentedStatementBlock@441..468
+    Newline@441..442 "\n"
+    Whitespace@442..446 "    "
+    Statement@446..468
+      BindingStatement@446..468
+        BindingHeader@446..461
+          OurKw@446..449 "our"
+          Whitespace@449..450 " "
+          Pattern@450..459
+            IdentifierPattern@450..452
+              Identifier@450..452 "xs"
+            PatternFieldTail@452..457
+              Dot@452..453 "."
+              Identifier@453..457 "keep"
+            Whitespace@457..458 " "
+            PatternMlApplicationTail@458..459
+              Pattern@458..459
+                IdentifierPattern@458..459
+                  Identifier@458..459 "u"
+          Whitespace@459..460 " "
+          Equals@460..461 "="
+        BindingBody@461..468
+          Whitespace@461..462 " "
+          OperatorChain@462..468
+            StringLiteral@462..468
+              StringStart@462..463 "\""
+              StringText@463..467 "kept"
+              StringEnd@467..468 "\""
+
+interpolated-body.yu top 10: BindingStatement@470..502
+  BindingHeader@470..487
+    MyKw@470..472 "my"
+    Whitespace@472..473 " "
+    Pattern@473..485
+      IdentifierPattern@473..477
+        Identifier@473..477 "loop"
+      PatternCallTail@477..485
+        LParen@477..478 "("
+        Pattern@478..484
+          IdentifierPattern@478..479
+            Identifier@478..479 "n"
+          PatternTypeAnnotation@479..484
+            Colon@479..480 ":"
+            Whitespace@480..481 " "
+            TypeExpression@481..484
+              Identifier@481..484 "int"
+        RParen@484..485 ")"
+    Whitespace@485..486 " "
+    Equals@486..487 "="
+  BindingBody@487..502
+    Whitespace@487..488 " "
+    OperatorChain@488..502
+      BracedStatementBlockExpression@488..502
+        LBrace@488..489 "{"
+        Statement@489..501
+          OperatorChain@489..501
+            IdentifierExpression@489..493
+              Identifier@489..493 "next"
+            ColonApplicationTail@493..501
+              Colon@493..494 ":"
+              Whitespace@494..495 " "
+              OperatorChain@495..501
+                IdentifierExpression@495..499
+                  Identifier@495..499 "loop"
+                Whitespace@499..500 " "
+                MlArgument@500..501
+                  OperatorChain@500..501
+                    IdentifierExpression@500..501
+                      Identifier@500..501 "n"
+        RBrace@501..502 "}"
+
+interpolated-body.yu top 11: BindingStatement@504..536
+  BindingHeader@504..515
+    MyKw@504..506 "my"
+    Whitespace@506..507 " "
+    Pattern@507..513
+      IdentifierPattern@507..513
+        Identifier@507..513 "result"
+    Whitespace@513..514 " "
+    Equals@514..515 "="
+  BindingBody@515..536
+    Whitespace@515..516 " "
+    OperatorChain@516..536
+      ListExpression@516..527
+        LBracket@516..517 "["
+        OperatorChain@517..526
+          IdentifierExpression@517..521
+            Identifier@517..521 "seed"
+          PathTail@521..526
+            ColonColon@521..523 "::"
+            Identifier@523..526 "one"
+        RBracket@526..527 "]"
+      FieldTail@527..533
+        Dot@527..528 "."
+        Identifier@528..533 "label"
+      Whitespace@533..534 " "
+      MlArgument@534..536
+        OperatorChain@534..536
+          ParenthesizedExpression@534..536
+            LParen@534..535 "("
+            RParen@535..536 ")"
+

@@ -1,0 +1,18 @@
+Task count 16 already complete 0
+0	9.09	Yulang.GeneralDeclarativeI65I74SurfaceA1Goal570	1/16
+0	1.98	Yulang.GeneralDeclarativeI65I74SurfaceA2Syntax594	2/16
+0	1.97	Yulang.GeneralDeclarativeI65I74SurfaceA2Reference594	3/16
+0	1.57	Yulang.GeneralDeclarativeI65I74SurfaceA2Goal594	4/16
+0	6.74	Yulang.GeneralDeclarativeI65I74SurfaceA2Actual594	5/16
+0	38.29	Yulang.GeneralDeclarativeI65I74SurfaceA2I116594	6/16
+0	2.07	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Origin595	7/16
+0	1.42	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Lineage595	8/16
+0	1.72	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Raw595	9/16
+0	1.42	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Tape595	10/16
+0	4.73	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Actual595	11/16
+0	1.72	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Decode595	12/16
+0	6.19	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Cst595	13/16
+0	1.93	Yulang.GeneralDeclarativeI65I74SurfaceA2S1RawCst595	14/16
+0	2.22	Yulang.GeneralDeclarativeI65I74SurfaceA2S1TapeActual595	15/16
+0	4.23	Yulang.GeneralDeclarativeI65I74SurfaceA2S1DecodeActual595	16/16
+done 16 bad 0 blocked-by-dependencies 0 unresolved 0

@@ -1,0 +1,17 @@
+seed-capture.yu	523	12	65
+stone-release.yu	527	12	65
+closed-match.yu	527	12	65
+same-head-mismatch.yu	528	12	65
+keep-rec.yu	519	12	65
+inspect-rec.yu	520	12	65
+ambiguous-output.yu	593	13	73
+spare-no-impl.yu	579	13	71
+spare-wrong-head.yu	644	14	79
+spare-right-head.yu	682	14	84
+unicode-before-owner.yu	526	12	65
+duplicate-parent.yu	622	13	78
+new-whole-file.yu	555	12	65
+EXACT	13	7345	163	905	162
+RECEIPTS	65 wrong-owner/order/missing/duplicate/raw mutations rejected
+REJECTED	12 shape/spacing/binding/trailing changes + invalid UTF-8
+INTERPOLATION	old written body yes; explicitly plain-body gate no; 13 actual plain fixtures yes

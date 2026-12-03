@@ -1,0 +1,2 @@
+4387 exact dependency source hashes; 4371 reused compiled entries, 16 rebuilt from pinned bytes
+root compiler: Lean 4.35.0, --trust=0, -DwarningAsError=true
