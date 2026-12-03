@@ -1,0 +1,9 @@
+{
+  "published-A.log": "c604a2f4cdee28f7e495209b6549c12334741e28c957dd83b099581e9d806545",
+  "published-B.log": "70c7ee73ca98189fc19e99ec0cb60eff572bb67347a5b9233d56e973f84f3494",
+  "published-C.log": "452b12ac601b8f9faab3315e519af3904d80d9a73c8ab003ab9aae541e2776bd",
+  "published-runtime.log": "f1a353f088b39ac4272dd55f6459baa0cbcdaeebf81b196711729989258d2587",
+  "c612-exact-replay.log": "059c612c0c5257dfc21a16ef1973d40691e6a56426cfd06ef5910a68c0df1b11",
+  "dependency-attestation.log": "be1beaa4aa198592c18973e7e3505d9531e1c9ad71b479b40380d8f235fb686f",
+  "dependency-closure.json": "47d092e4d4a1ab360f1169f2c00bd3784f11493be0e9ba134e10796e3cd1e18d"
+}

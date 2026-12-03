@@ -1,0 +1,17 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS original role controls: absent/wrong-head Spare still certifies, two roles vs two same-role impls both stay ambiguous, empty roster differs from invalid occurrence
+PASS counted preparation and root/field controls: one entry, one root observation, field only on actual record
+PASS explicit physical 24 / fresh 30; matched capture; late mismatch preserves child write, no parent write; K2 actual root/field with separate failure vs absence, malformed bytes, and report-only transplant refused
+PASS 73 archived originals: (prepared, direct, release, accepted)=(71, 38, 33, 60)
+PASS 32 independent synthetic originals: (prepared, direct, release, accepted)=(32, 0, 32, 4)
+PASS 135 generated matrices: (prepared, direct, release, accepted)=(84, 0, 84, 35)
+STRUCTURAL both-vs-routed ticket visits after entry: 374 vs 187 for 187 prepared inputs (guard interiors excluded)
+PASS 4 additional real byte controls with 0, 8, 16 and 32 nonmatching role declarations
+LOCAL ONLY 6 passes over 240 inputs; C612 5188 ms, C613 4899 ms; positives 594; not a language-runtime benchmark
+OnePrep612.evaluateOnce: original role enumeration reachable = true; original implementation rows and typed roster remain reachable
+OnePrep612.checkPhysicalOnce: original role enumeration reachable = true; original implementation rows and typed roster remain reachable
+OnePrep612.checkLegacyOnce: original role enumeration reachable = true; original implementation rows and typed roster remain reachable
+RoleScan613.evaluateIndexed: original role enumeration reachable = false; original implementation rows and typed roster remain reachable
+RoleScan613.checkPhysicalIndexed: original role enumeration reachable = false; original implementation rows and typed roster remain reachable
+RoleScan613.checkLegacyIndexed: original role enumeration reachable = false; original implementation rows and typed roster remain reachable
+PASS static definition references: indexed role gates omit the original role enumeration; unused exact root row avoids its old ordinal scan
