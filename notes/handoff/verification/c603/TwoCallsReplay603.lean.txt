@@ -1,0 +1,27 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5TwoCalls603
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RootBoundary603
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.TwoCallsReplay603
+open S5 S5.Examples
+set_option maxRecDepth 16000
+set_option maxHeartbeats 20000000
+
+def run : IO Unit := do
+  let b := dualLabel603.text.toByteArray
+  let some (a,s) := rosterOriginal b 11 | throw (IO.userError "named call not accepted")
+  let some (r,t) := rosterOriginal b 12 | throw (IO.userError "recursive call not accepted")
+  if s != [mainSeat] || t != s || a.declarations != r.declarations then
+    throw (IO.userError "ordinary method roster or shared source declaration changed")
+  if a.scheme.originalPrefix.callOwner != 11 || r.scheme.originalPrefix.callOwner != 12 then
+    throw (IO.userError "physical calls were joined by shared declaration")
+  if readUniqueRootOriginal b 11 != readUniqueRootOriginal b 12 ||
+     (readUniqueRootOriginal b 11).isNone then
+    throw (IO.userError "same exact root declaration was not shared")
+  match a.scheme.item,r.scheme.item with
+  | .named i "seed" "one",.recursive j rec =>
+    if i != 0 || j != 10 || rec.field != "next" then
+      throw (IO.userError "named or recursive source item has wrong written owner")
+  | _,_ => throw (IO.userError "independent call items were conflated")
+  IO.println "PASS same-file same-method shared roster and exact typed root; distinct original call owners and named/recursive items"
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.TwoCallsReplay603

@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"
+export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+for unit in CallIsolation603 SharedDecl603 TwoCalls603; do
+  name="$prefix$unit"
+  "${cmd[@]}" -o "$d/oleans/$name.olean" "$name.lean"
+  echo "PASS $unit"
+done
+"${cmd[@]}" Audit/Cycle603S5D.lean > "$d/audit-D.txt"
+cmp "$d/audit-D.txt" ../verification/audit-D.txt
+echo "PASS exact Audit D"
+cp ../verification/TwoCallsReplay603.lean.txt TwoCallsReplay603.lean
+"${cmd[@]}" TwoCallsReplay603.lean > "$d/twocalls603.txt"
+cmp "$d/twocalls603.txt" ../verification/twocalls603-result.txt
+cat "$d/twocalls603.txt"
+python3 - <<'PY'
+from pathlib import Path
+import re
+s="\n".join(Path(f"../audit-{i}.txt").read_text() for i in "ABCD")
+hits=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",s,re.S))
+independent=set(re.findall(r"'([^']+)' does not depend on any axioms", s))
+assert not independent.intersection(hits)
+assert len(hits)+len(independent)==30,(len(hits),len(independent))
+assert all(set(a.strip() for a in s.split(",") if a.strip())<={"propext","Quot.sound","Classical.choice"} for s in hits.values())
+print("PASS 30 focused declarations; only standard axioms")
+PY

@@ -1,0 +1,20 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.written_seat_only_depends_on_the_call_method' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.original_known_list_calls_with_same_method_share_all_ordered_seats' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.computed_preparations_at_distinct_written_calls_are_distinct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.distinct_call_preparations_in_same_file_share_one_exact_typed_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.same_method_original_calls_read_the_same_typed_seats_without_sharing_a_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.dual_label_has_two_written_calls_in_scope' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Examples.both_real_calls_have_equal_rosters_but_distinct_preparations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
