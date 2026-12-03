@@ -1,0 +1,77 @@
+{
+  "baseline": "14106dd6130313316522698fed917322357139a7",
+  "integration": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "specPins": {
+    "auditHead": "55574b6052ef1534fd0fc36d6d3617ebede59a0e",
+    "old": "0d75bdb801151589d5aeef453fd6b7dfa414baec",
+    "roles": "56a831b3c71889288250e41eab640d770d172ff4",
+    "inference": "60008e0edd66649f48d9ab387d7892b6037138d0"
+  },
+  "stages": {
+    "a": {
+      "parent": "ca766442e3d7d8d8fe3beb288caeb819eb0ef145",
+      "sha": "1ef2aa50c88d2a28a26e9c3f7118f6ed60ebeef0",
+      "tree": "bebe3d59b22d506f89d2cb8686d1d3a04b1decdf",
+      "count": 16
+    },
+    "b": {
+      "parent": "1ef2aa50c88d2a28a26e9c3f7118f6ed60ebeef0",
+      "sha": "f030b5179f5a04ed3cfe5d70de1512e49a955a34",
+      "tree": "2a4f19a3d9fcc84b821eac2ff619eb3f317b369e",
+      "count": 12
+    },
+    "c": {
+      "parent": "f030b5179f5a04ed3cfe5d70de1512e49a955a34",
+      "sha": "cfa3a40dfa816daf00cf85ef27f7ed3a9b47d606",
+      "tree": "f10e3483cc50a76d0420eb11b9fb5a787052d023",
+      "count": 18
+    }
+  },
+  "stagedBlobPins": {
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootComplete606.lean": "9b1829a1eaafaffbf6ec54cd807576188b01d2b5",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootCover606.lean": "4d73d1994d1463816401e5cc07ae6048b66f866e",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootField606.lean": "39acb600cc931fa182fdc2c9be1a983e319b8bee",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootGoal606.lean": "806d2e031042cff99c8b1e0e65360f325644b5ff",
+    "lean/Audit/Cycle606Root.lean": "29f160a7cce918fe5c7182258e4df4766a5682ab",
+    "notes/handoff/verification/c606/replay-A.sh.txt": "fd2adf0e8e4165e71944fb565d3000f4cff8f2b6",
+    "notes/handoff/verification/c606/audit-A.txt": "e06568c653864dcaa9acffce60417efe0eb0fe85",
+    "notes/handoff/verification/c606/archive-A.txt": "4ef87720962f664e6692c006c23a06d24f21e9da",
+    "notes/handoff/verification/c606/ReplayRoot606.lean.txt": "fd22cfd1b3105a611a1316cbd1ef5f64f9fc00c7",
+    "notes/handoff/verification/c606/dependency-manifest.json": "648b5ef0a6aa7f7910e5ef6b0466f6ea155b6120",
+    "notes/handoff/verification/c606/axioms-A.json": "846ef40d6f52dee3c68190b457612ae8b66a1c31",
+    "lean/Yulang.lean": "fc795e90ad180f75a4bdf46d52ce013f8f5b9ea6",
+    "lean/Audit.lean": "5f2bd56c4ebde8a25a83df89d154a49fc44a0119",
+    "notes/design/dots-cycle-606-prehead-root-criterion.md": "f852614d5a598b9ed327e612e79841bf38e93255",
+    "notes/heartbeat/dots-main.md": "060ce706e47f4be08eed88671f11d63f22e7f073",
+    "notes/handoff/dots-main-heartbeat.md": "060ce706e47f4be08eed88671f11d63f22e7f073",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootGuard606.lean": "14f8f3141aa7145b985b4d4f89387ed0531c6dce",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootReceipt606.lean": "574807ce3a46c012c5b876d2dc32d845dad437c9",
+    "lean/Audit/Cycle606Guard.lean": "9c46c10322aefe9bce711dc4c9ed60cc8ea3d3b8",
+    "notes/handoff/verification/c606/replay-B.sh.txt": "3dd6b3e04214fb875a11063a9b9aca1e078a6866",
+    "notes/handoff/verification/c606/audit-B.txt": "979041d2f69180763fec0ad1c3824d312d3a2a14",
+    "notes/handoff/verification/c606/axioms-B.json": "283266f7a2f30cd39137b3d12acf4b4f9f734e91",
+    "notes/design/dots-cycle-606-file-first-root-guard.md": "5396f67faeae93cc65848c1beda5cb048934d0d9",
+    "notes/handoff/verification/c606/published-A.txt": "e06568c653864dcaa9acffce60417efe0eb0fe85",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5GroundChild606.lean": "6f76b183a65fd1fe62a4ab63f67e68a7509a723c",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootPreservation606.lean": "2d953cda531c846b55508177b1d9029ae27ece12",
+    "lean/Audit/Cycle606GroundChild.lean": "74c36f5399cced11357143a3de4ba5a7bea8f393",
+    "lean/Audit/Cycle606RootPreservation.lean": "744dc19c263e48744515347d7c3534dcfaefb081",
+    "notes/handoff/verification/c606/replay-C.sh.txt": "eb2ee0872a21717b86e8a240b9d68b06312ab19f",
+    "notes/handoff/verification/c606/audit-C.txt": "6598526d9c06b82608e05544208f0a4c0a3bbaec",
+    "notes/handoff/verification/c606/synthetic-C.txt": "e730ec4d3302003214140407c433670df3e604b7",
+    "notes/handoff/verification/c606/ReplaySynthetic606.lean.txt": "cc7f4fe995dac02ebdbcc88b483dadc5cacc3aa2",
+    "notes/handoff/verification/c606/axioms-C.json": "0cbb1191042fbe0263fb416d373694281afdf539",
+    "notes/design/dots-cycle-606-original-ground-typed-row.md": "1a5c752c50425f36ad87275197c432fe105ccd74",
+    "notes/design/dots-cycle-606-preserve-i116-source-pick.md": "9f16fc4f7c8648977c9555a7741dadf10c9bda17",
+    "notes/design/dots-cycle-606-next-written-output.md": "47af7dfedc938de0cc3058ff16f08f9cff1493c6",
+    "notes/handoff/verification/c606/published-B.txt": "979041d2f69180763fec0ad1c3824d312d3a2a14",
+    "notes/handoff/verification/c606/published-original-archive-A.txt": "4ef87720962f664e6692c006c23a06d24f21e9da"
+  },
+  "counts": {
+    "modules": 8,
+    "auditModules": 4,
+    "audited": 23,
+    "archivedOriginalCalls": 73,
+    "syntheticAuthoredCalls": 32
+  }
+}

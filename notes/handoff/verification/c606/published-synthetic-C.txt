@@ -1,0 +1,2 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS 32 original synthetic calls: 16 root stops, 16 unchanged ground probes, 4 unique ground child receipts, 16 rejected same-file cross-call stop replays
