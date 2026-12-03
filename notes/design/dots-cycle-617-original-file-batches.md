@@ -1,0 +1,8 @@
+# C617 design: original-file preparation shared across ordered checks
+
+Fresh I-116 is unchanged. C616 remains the exact single-call reference and no eligibility, K2, write, address, parser, or language rule changes.
+
+1. Build a file-owned preparation from original bytes, recovering the lexical transfer, ordered authored entries, source rows, S2 reservations, declaration table and shared recursive roster once. Prove that consuming this preparation at any index yields the exact original optional preparation and model. Keep the independent original source available as comparison, not as implementation.
+2. Expose the executable batch only as original bytes plus a list of call positions, or original bytes plus a list of expected reports/wires tied to written call positions. No external packet, table, cooked position, forced successful result, or preselected dictionary. Transform each list to its exact original map, including duplicate/missing indices, malformed files, and physical versus legacy claims.
+3. Separately show that memoizing evaluation per distinct requested index also returns the same ordered list; an evaluated none is kept as an exact stored outcome. The two validation maps do not claim per-index memoization; both reuse file preparation.
+4. Apply the unconditional theorems to the actual C616 same-field dual-owner source with reordered/duplicated/missing calls. Replay actual bytes, valid reports, displaced destinations (legacy only), and forged raw addresses (both reject). Focused strict verification only. Keep old gates, Rust, integration and frozen definitions unchanged.
