@@ -1,0 +1,1 @@
+PASS 135 newly generated input configurations: (positive, positive with two different values, late mismatch, other scoped refusal, outside grammar)=(35, 14, 14, 56, 30)

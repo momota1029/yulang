@@ -1,0 +1,75 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyExamples610
+
+/-! A deterministic, newly generated matrix, separate from both
+published parser archives. Compare independently described source
+outcomes with the two executable file-entry boundaries. -/
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Matrix
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S1 S1.File596 Childless PostOutput
+open Canonical610.Examples
+set_option maxRecDepth 26000
+set_option maxHeartbeats 200000000
+
+def extraRows (mode : Nat) : List Stmt :=
+  if mode == 0 then []
+  else if mode == 1 then [.role I116.Examples.spare]
+  else if mode == 2 then [.role I116.Examples.spare,.impl {seedImpl with role := "Spare"}]
+  else if mode == 3 then [.role I116.Examples.spare,.impl {parent (.named "rose") (.named "rose") with role := "Spare"}]
+  else [.impl {seedImpl with output := some ⟨"out",.named "azure"⟩}]
+
+def scenario (expected rhs : TypePiece) (c : Call) (mode : Nat) : File :=
+  let ss := rows expected rhs c
+  fileOf (ss.take 11 ++ extraRows mode ++ ss.drop 11)
+
+def count (expected rhs : TypePiece) (c : Call) (mode : Nat) : IO (Nat × Nat × Nat × Nat × Nat) := do
+  let f := scenario expected rhs c mode
+  let q := 11 + (extraRows mode).length
+  let b := f.text.toByteArray
+  let some (reprR,reprW) := twoRoseClaim | throw (IO.userError "positive contrast not built")
+  let some fromBytes := decodeOriginalAssociatedFile b | do
+    if checkOriginalBytes b q reprR reprW || I116.checkOriginalFile frozenWitnessRunner f q reprR reprW then
+      throw (IO.userError "malformed source passed the file entry")
+    return (0,0,0,0,1)
+  if fromBytes.rows != f.rows || atStmt fromBytes q != some (.call c) then
+    throw (IO.userError "constructed matrix file was not recovered literally")
+  match I116.sourceOutcome fromBytes c with
+  | .accepted s a =>
+    let some ch := s.child | throw (IO.userError "matrix positive did not have a written child")
+    let l := fromBytes.rows.length
+    let ps := [S2.slotId l ch.source .implResult,S2.slotId l s.root.source .implResult]
+    let some (r,w) := referenceClaim fromBytes q c ps | throw (IO.userError "reference pair not built")
+    let some (farR,farW) := referenceClaim fromBytes q c [4100,4101] |
+      throw (IO.userError "alternative wire not built")
+    if !checkOriginalBytes b q r w ||
+        !I116.checkOriginalFile frozenWitnessRunner fromBytes q r w ||
+        checkOriginalBytes b q farR farW ||
+        !I116.checkOriginalFile frozenWitnessRunner fromBytes q farR farW then
+      throw (IO.userError s!"mode {mode} canonical or fixed legacy result diverged")
+    return (1,if (a.writes.map WrittenOutput.chosenValue).eraseDups.length == 2 then 1 else 0,0,0,0)
+  | .outputMismatch .. =>
+    if (pairFromTickets b fromBytes q).isSome ||
+        !(readAfterWrite b q).isSome ||
+        I116.checkOriginalFile frozenWitnessRunner fromBytes q reprR reprW ||
+        checkOriginalBytes b q reprR reprW then
+      throw (IO.userError "late mismatch did not preserve actual earlier effect and refuse release")
+    return (0,0,1,0,0)
+  | _ =>
+    if (pairFromTickets b fromBytes q).isSome ||
+        I116.checkOriginalFile frozenWitnessRunner fromBytes q reprR reprW ||
+        checkOriginalBytes b q reprR reprW then
+      throw (IO.userError "recursive stop or ambiguity admitted a positive")
+    return (0,0,0,1,0)
+
+def run : IO Unit := do
+  let mut n := (0,0,0,0,0)
+  let terms : List TypePiece := [.named "rose",.named "azure",.outVar "r"]
+  for x in terms do
+    for y in terms do
+      for c in [seedCall,stoneCall,recLabelCall] do
+        for m in [0,1,2,3,4] do
+          let r ← count x y c m
+          n := (n.1+r.1,n.2.1+r.2.1,n.2.2.1+r.2.2.1,n.2.2.2.1+r.2.2.2.1,n.2.2.2.2+r.2.2.2.2)
+  if n.1 + n.2.2.1 + n.2.2.2.1 + n.2.2.2.2 != 135 then throw (IO.userError "case count inconsistent")
+  IO.println s!"PASS 135 newly generated input configurations: (positive, positive with two different values, late mismatch, other scoped refusal, outside grammar)={repr n}"
+#eval run
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Matrix
