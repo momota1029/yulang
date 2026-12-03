@@ -1,0 +1,35 @@
+{
+  "priorClosure": {
+    "path": "notes/handoff/verification/c612/focused-closure-git-blobs.json",
+    "sha": "f793e59bcd2366aed060ab66fa8860a6d0c1bc19",
+    "count": 4557
+  },
+  "priorAdditions": {
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5AuthoredRoleSites612": "440538155356a3c96e5640aa0b3cc932c149edae",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5K2Cover612": "f9ec8f7c490b6d641a193a02c1efd10097314f04",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5K2Observation612": "ec700353d0bdde70f64494a46b2af2d52bb4270f",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepAccounting612": "f9f07901061c1d36829ca1564758c476f793c7de",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepEntry612": "ddae1cae07428a6774ada055bf4757f9caef2745",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepExamples612": "f4246fc207c51503cf831350b8880310a6dea299",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepTickets612": "b5e312ca6056d4509d5f975feb5f4e7722d7d796",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5OnePrepWrites612": "3abf881ff0be15b585abb1da438410d2795aef33",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleBytes613": "d8895bf0879b05712884022b0384cfd10aa6432d",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleControls613": "925a4ac33cbd965dccc76877eba3c0037323be49",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleIngress613": "8961d61db0a6c3b7eaee87bcee9ea5b5ebf9a1ca",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleOrder613": "f283b368fb79249a0559f273ba46d06ac1b8a911",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleRootReceipt613": "2e1733439b1068ee3d215444c5bc093851dc6864",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoleTickets613": "a3e7788a45a2ca5e44ad5c28f43a672d3d016f30"
+  },
+  "C614": {
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5AuthoredScan614.lean": "834d71b56ab93f537843a359c6dc8d9530cc208b",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootScanBytes614.lean": "f7b8e639b300a2cb9cd7c6a6ec2200817638d48c",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootScanControls614.lean": "f1dbd91e148c3f0bbf8408686761fff9a0d8d1df",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootScanPreparation614.lean": "423a7d8778207d497bf6cdc5a0e084ae37581f39",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootScanRoute614.lean": "478fa74f9b6c38831b01e8be126b8ef28824781b",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5RootScanViews614.lean": "00dd5602346a5274919682b12641973d21dd8147"
+  },
+  "sources": 4577,
+  "fromReadback": 205,
+  "reused": 4371,
+  "strictRebuild": 206
+}
