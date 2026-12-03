@@ -33,3 +33,14 @@ execution tests, not fresh Rust parser runs.
 
 No next-stage physical inspection, K2, dictionary, output writes, release,
 signed solve, full method-priority ladder or whole NoFalseRejection proved.
+
+Stage C additionally reruns the source-first checker on exact archive bytes,
+rejects 475 mutated claimed rosters, and distinguishes source relocation
+from body changes that leave the candidate roster unchanged. Use
+replay-C.sh.txt after replay602.sh.txt. Scope and pinned dependency facts
+are in scope-matrix.md and dependency-manifest.json.
+
+Stage D proves the exact finite syntactic instance family of a canonical list
+head and that two such declaration patterns have common instances at every
+item. This is not a nominal semantic matcher or a claim about where
+satisfiability. Audit D is a separate strict check.

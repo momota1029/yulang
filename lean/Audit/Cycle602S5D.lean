@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Pattern602
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5
+#print axioms canonical_list_pattern_has_exactly_the_unary_list_instances
+#print axioms two_canonical_list_impl_heads_overlap_at_every_ordinary_item
+#print axioms written_rigid_enum_head_cannot_be_an_instance_of_the_list_pattern

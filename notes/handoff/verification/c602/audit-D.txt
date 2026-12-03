@@ -1,0 +1,3 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.canonical_list_pattern_has_exactly_the_unary_list_instances' does not depend on any axioms
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.two_canonical_list_impl_heads_overlap_at_every_ordinary_item' does not depend on any axioms
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.written_rigid_enum_head_cannot_be_an_instance_of_the_list_pattern' depends on axioms: [propext]
