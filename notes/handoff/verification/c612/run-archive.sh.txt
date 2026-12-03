@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+D="$(cd "${1:?pass exact focused build root}" && pwd)"
+L="$(dirname "$D")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$D/archive"
+mkdir -p out/Yulang
+ln -sf "$D/overlay/Main.olean" out/
+for o in "$D/overlay/Yulang/"*.olean; do ln -sf "$o" out/Yulang/; done
+export LEAN_PATH="$D/archive/out"
+for mod in GeneralDeclarativeI65I74SurfaceA2S5Archive604 C607SyntheticInput604; do
+  "$L" -j 1 --trust=0 -DwarningAsError=true -o "out/Yulang/$mod.olean" "Yulang/$mod.lean"
+done
+"$L" -j 1 --trust=0 -DwarningAsError=true ReplayOnePrep612.lean

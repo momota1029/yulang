@@ -1,0 +1,83 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.i116_eligible_role_is_exactly_a_direct_authored_role_site": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.direct_authored_role_at_a_site_iff_it_owns_an_exact_ordinary_seat": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.actual_typed_roster_and_independently_enumerated_roles_have_the_same_sites": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.pure_preparation_interpretation_is_the_original_byte_entry": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.accounted_byte_entry_prepares_once_even_if_preparation_fails": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.pure_root_and_record_read_interpretation_is_the_batched_observation": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.accounted_observation_reads_one_root_and_only_the_actual_record_field": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.on_the_original_file_success_recovers_both_physical_observations": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.a_missing_root_is_failure_not_an_absent_demand": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.a_successfully_observed_no_demand_is_not_a_failed_read": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_a_demand_is_observed_a_missing_field_read_is_failure": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.a_reached_demand_with_no_field_step_has_a_false_cover_edge": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.a_reached_genuine_field_is_passed_as_a_true_cover_edge": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_physical_refuses_report_only_transfer_at_a_second_occurrence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.once_prepared_legacy_also_refuses_report_only_transfer_at_a_second_occurrence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.authentic_preparation_keeps_the_full_scoped_k2_source_evidence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.Examples.once_prepared_proof_applies_to_actual_zero_one_and_two_write_originals": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.OnePrep612.Examples.once_prepared_original_mismatch_still_refuses_every_exact_claim": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}
