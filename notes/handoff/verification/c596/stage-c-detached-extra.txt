@@ -1,0 +1,7 @@
+0 EXACT candidate/final gate differential and production CST examples
+0 EXACT lean-statement-types.txt
+0 EXACT call-graph.txt
+0 EXACT append-only Audit.lean: 1274 bytes appended to parent
+0 EXACT append-only README.md: 538 bytes appended to parent
+0 EXACT append-only Yulang.lean: 136 bytes appended to parent
+0 EXACT all ten aggregate audit declarations
