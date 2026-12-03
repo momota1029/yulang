@@ -1,0 +1,56 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.unchanged_scoped_s5b_original_first_inspection_holds": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.accepted_original_first_trace_has_its_written_meaning": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.completed_first_inspection_at_real_keep_and_recursive_label": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.completed_first_inspection_at_two_distinct_physical_calls": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.completed_first_inspection_at_written_demand_without_implementation": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.both_padded_copies_decode_the_same_physical_payload": [
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.exact_recursive_outer_determines_its_written_payload_coordinates": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.unchanged_scoped_s5c_original_payload_continuation_holds": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.actual_recursive_inspection_ports_are_distinct_but_carry_equal_solved_types": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Examples.fixed_continuation_applies_to_the_real_recursive_label": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Examples.completed_continuation_applies_to_the_real_recursive_label": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ]
+}

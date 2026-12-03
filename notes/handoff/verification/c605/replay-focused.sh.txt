@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Inputs: exact published focused Lean files in SRC, and an already
+# verified predecessor olean tree DEPS. OUT must be a fresh location.
+set -euo pipefail
+: "${LEAN_EXE:?set LEAN_EXE to official Lean 4.35.0}"
+: "${DEPS:?set DEPS to the checked prior import tree}"
+: "${SRC:?set SRC to the directory containing Yulang and Audit}"
+: "${OUT:?set OUT to a fresh directory}"
+if [ -e "$OUT" ]; then echo "refusing an existing output directory" >&2; exit 1; fi
+mkdir -p "$OUT/Yulang"
+while IFS= read -r -d '' a; do
+  ln -s "$a" "$OUT/Yulang/${a##*/}"
+done < <(find "$DEPS/Yulang" -maxdepth 1 -name '*.olean' -not -name '*605.olean' -print0)
+ln -s "$DEPS/Main.olean" "$OUT/Main.olean"
+export LEAN_PATH="$OUT"
+cd "$SRC"
+cmd=("$LEAN_EXE" -j 1 --trust=0 -DwarningAsError=true "--root=$SRC")
+"$LEAN_EXE" --version
+p=GeneralDeclarativeI65I74SurfaceA2S5
+for m in InspectComplete605 PayloadRead605 PayloadGoal605 PayloadComplete605 PayloadReturn605; do
+  f="Yulang/$p$m"
+  test ! -e "$OUT/$f.olean"
+  "${cmd[@]}" -o "$OUT/$f.olean" "$f.lean"
+  echo "PASS $p$m"
+done
+for a in Cycle605S5b Cycle605Payload; do
+  "${cmd[@]}" "Audit/$a.lean"
+done

@@ -1,0 +1,31 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5PayloadReturn605
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Archive605
+open SurfaceA1Goal570 (itemType returned)
+open Inspect Archive604
+
+set_option maxRecDepth 22000
+set_option maxHeartbeats 120000000
+
+def oracle (q : Nat) : Trace → Option Step
+  | .inspected _ (.recordRoot i l _ _) _ => some ⟨i,l,2,itemType q,0,returned i⟩
+  | _ => none
+
+def test : IO Unit := do
+  let mut reads := 0
+  let mut skips := 0
+  for c in Archive604.cases do
+    let expected := oracle c.call c.expected
+    if followOriginal c.original.toByteArray c.call != some expected then
+      throw (IO.userError s!"old parser archive disagrees with payload continuation: {c.sourceName}:{c.call}")
+    if expected.isSome then
+      reads := reads + 1
+    else
+      skips := skips + 1
+  if reads != 9 || skips != 64 then
+    throw (IO.userError s!"wrong archive partition: {reads} plus {skips}")
+  IO.println s!"PASS {reads} real archived recursive-field continuations and {skips} nontraversals"
+
+#eval test
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Archive605

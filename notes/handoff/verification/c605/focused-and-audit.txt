@@ -1,0 +1,40 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS GeneralDeclarativeI65I74SurfaceA2S5InspectComplete605
+PASS GeneralDeclarativeI65I74SurfaceA2S5PayloadRead605
+PASS GeneralDeclarativeI65I74SurfaceA2S5PayloadGoal605
+PASS GeneralDeclarativeI65I74SurfaceA2S5PayloadComplete605
+PASS GeneralDeclarativeI65I74SurfaceA2S5PayloadReturn605
+PASS exact existing entry on Keep, recursive Label and no-child
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.unchanged_scoped_s5b_original_first_inspection_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.accepted_original_first_trace_has_its_written_meaning' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.completed_first_inspection_at_real_keep_and_recursive_label' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.completed_first_inspection_at_two_distinct_physical_calls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.completed_first_inspection_at_written_demand_without_implementation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS real original recursive payload, Keep/named/no-child/invalid source, five mismatched coordinates, one nonrecord path, padding deduplicated
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.both_padded_copies_decode_the_same_physical_payload' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.exact_recursive_outer_determines_its_written_payload_coordinates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.unchanged_scoped_s5c_original_payload_continuation_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.actual_recursive_inspection_ports_are_distinct_but_carry_equal_solved_types' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Examples.fixed_continuation_applies_to_the_real_recursive_label' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Payload.Examples.completed_continuation_applies_to_the_real_recursive_label' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
