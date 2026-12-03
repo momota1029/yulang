@@ -1,0 +1,6 @@
+C603 terminal base 8f047bfb2429921582827501be89e5ace6118612.
+Integration c86329001bf87fb3d9283efadb07f925c7b97124.
+Lean 4.35.0 binary SHA256 bf8d54e4714cc4b03d3f6bb34c83b7202b87e49c8bfcbff6895c085bb90ceb38.
+Fixed predecessor closure 4,484 Git-pinned sources; 4,371 matched cached
+source/dependency outputs; 113 strict rebuilds. Focused checks -j 1
+--trust=0 -DwarningAsError=true. Not whole Lake, aggregate Audit or verify-lean.

@@ -1,0 +1,19 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.ScopedS5bOriginalFirstInspection604 : Prop
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.ScopedS5bOriginalFirstInspection604' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.empty_child_file_has_real_written_call_and_scope' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.original_keep_and_label_supply_fixed_goal_premises' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.fixed_first_inspection_applies_to_the_actual_shape_contrast' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.fixed_first_inspection_applies_at_both_actual_call_owners' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Examples.fixed_first_inspection_applies_to_a_written_demand_without_child_impl' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
