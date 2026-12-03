@@ -1,0 +1,77 @@
+{
+  "baseline": "717e9944883ec0367a7e903026958c32e90e1e7c",
+  "integration": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "specPins": {
+    "standing": "7ae4d68d2ac7df80d1eadbd061dadd2296faf4c4",
+    "inbox": "0105a10afe3aa244a634e918a3b91337c120f8e6",
+    "audit": "0d75bdb801151589d5aeef453fd6b7dfa414baec"
+  },
+  "stages": {
+    "a": {
+      "parent": "1fa5671e25b939ea269eb73427a61463813731dc",
+      "sha": "1452b24856913124d3c92b3486a11d80fa9e01b8",
+      "tree": "af19bd7db1f6c0a44b71431415b84ac274e1cda1",
+      "count": 13
+    },
+    "b": {
+      "parent": "1452b24856913124d3c92b3486a11d80fa9e01b8",
+      "sha": "074c16dfa9317386c22fa66c298fffd64e3b9b82",
+      "tree": "7dc9af633b3240668078b82090ed42340e0d26c4",
+      "count": 13
+    },
+    "c": {
+      "parent": "074c16dfa9317386c22fa66c298fffd64e3b9b82",
+      "sha": "d9a291b9431a68eec796877380fb3d58171dcc11",
+      "tree": "2ed569f77d616c7d71227539ccee232eb3c3f1dc",
+      "count": 16
+    }
+  },
+  "stagedBlobPins": {
+    "notes/heartbeat/dots-main.md": "6837f5cf8077eedb47e933e439944ef7ceb5dcb3",
+    "notes/handoff/dots-main-heartbeat.md": "6837f5cf8077eedb47e933e439944ef7ceb5dcb3",
+    "notes/design/dots-cycle-609-original-childless.md": "00fe4147a06434613032cee9ce949a3b228cf507",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectRoot609.lean": "f6b55aad65dcfc5bb772c231d9c8fe86305973f1",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectReference609.lean": "a6c896be3f4c4f3c39f583bd9d09204534b7e931",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectExamples609.lean": "94767e974eeb95dd164b46f83ca9892dacfda39a",
+    "lean/Audit/Cycle609Root.lean": "b4dae731d9d512f38913fd45cf3dad7cae74dd28",
+    "notes/handoff/verification/c609/audit-A.txt": "3bf8df8fd781b9a1978b2cb47a093c18353aaa99",
+    "notes/handoff/verification/c609/strict-compile.sh.txt": "8f346e91b935c60ac7da93bf4244af38a5848b2e",
+    "notes/handoff/verification/c609/dependency-build.txt": "733777c3df3d84bd3b54fbf3a01863e282fc25aa",
+    "notes/handoff/verification/c609/dependency-manifest.json": "f8fceb07341d9247a783b01ae85a98b674c6f446",
+    "notes/handoff/verification/c609/axioms-A.json": "5dee01a592b5febaaf74b928f763f2be97865cf3",
+    "lean/Yulang.lean": "678186e381fc9eab5bbe0777661042b98d5a0e88",
+    "lean/Audit.lean": "246972997e12858d90c4e9a088ae958190854d98",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectOutput609.lean": "ae3d8c46aa09c8d132691f904dedb231910a1df7",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectTicket609.lean": "e0102047984dda9a22bd91d605d804cb72f943ee",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectComplete609.lean": "77c7f9320d51ab29a0fe568b22a886271dbdee04",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectWire609.lean": "ebaf04f377792957090d91911c85bb1ba933be6b",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5DirectBoundary609.lean": "db6e28f70eb3d6248edb7661feec488be864fa7c",
+    "lean/Audit/Cycle609Direct.lean": "2ecb60126bdafcd3971d33586fa4348092e5b376",
+    "notes/handoff/verification/c609/audit-B.txt": "a15f0126eeb4edea7011f42696829f8b3e14e97e",
+    "notes/handoff/verification/c609/axioms-B.json": "27d172bb38c785bbe36bc95cb1401a57f60c880c",
+    "notes/handoff/verification/c609/published-A.txt": "3bf8df8fd781b9a1978b2cb47a093c18353aaa99",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5PreparedPacket609.lean": "85512a9ba544f9b601ccb8de4120cc657e360700",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5PhysicalGap609.lean": "3f17201666c15e01a273a1bf1845d3e42978b099",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5PacketPositive609.lean": "3a19b55c40586ab888ba929f8cf6408c473ec822",
+    "lean/Audit/Cycle609Packet.lean": "4e985bbbcc46238206ea81b7373848de01236084",
+    "notes/handoff/verification/c609/audit-C.txt": "33fc912ea605b73290a72fa88f41e48914601f7c",
+    "notes/handoff/verification/c609/ReplayDirect609.lean.txt": "01cfca8d906c24263cee7933f33c6ac8f85a5918",
+    "notes/handoff/verification/c609/replay-published-archive.sh.txt": "3edf18c6842ffcc0b80916e691b2447b22b2e43b",
+    "notes/handoff/verification/c609/archive-C.txt": "f2d11ddd54a7d2abf47afab458d041663786cba3",
+    "notes/handoff/verification/c609/axioms-C.json": "dd838bd82eb71f7da093bd0df45e5ba0920f8c47",
+    "notes/handoff/verification/c609/published-B.txt": "a15f0126eeb4edea7011f42696829f8b3e14e97e",
+    "notes/design/dots-cycle-609-next-physical-checker.md": "d444f4cf425b9629c8e4a87723af350d62de87fa",
+    "notes/questions/2026-12-03-dots-C609-physical-output-address.md": "ef92d32489cedd649f38410a27c2583c219d527f"
+  },
+  "pastArchiveSources": {
+    "Archive604": "e888e4342481c6ff188f485de32742253fca1386",
+    "Synthetic604": "b13adc60db6e524b2af886008bcc7133281d3995"
+  },
+  "counts": {
+    "modules": 11,
+    "auditModules": 3,
+    "audited": 27,
+    "archivedOriginalCalls": 73,
+    "syntheticAuthoredCalls": 32
+  }
+}
