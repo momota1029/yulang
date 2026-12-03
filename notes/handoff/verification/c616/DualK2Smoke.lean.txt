@@ -1,0 +1,28 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RosterBytes616
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RosterK2Extra616
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S4 S5 RosterShare616 OnePrep612 DemandGate PreHead
+set_option maxRecDepth 26000
+set_option maxHeartbeats 90000000
+
+def twoLabelCalls616 : File :=
+  let other : Call := ⟨"later",.recCall "spin" 0,"label"⟩
+  let spin : Rec := ⟨"spin","n","next","spin","n"⟩
+  fileOf ((rows (.outVar "r") (.outVar "r") recLabelCall).take 11 ++
+    [.recursive spin,.call recLabelCall,.call other])
+
+def checkDualStops616 : IO Unit := do
+  let b := twoLabelCalls616.text.toByteArray
+  for (q,k) in [(12,10),(13,11)] do
+    let some (x,_) := readSourceRosterEntry616 b q
+       | throw (IO.userError "original same-field Label did not prepare")
+    let g := onePreparedGuard x.entry.before q
+    let some (.stopsAtRecursiveRoot demand (.recordRoot owner _ _ _) _) := g
+       | throw (IO.userError "expected actual K2 stop")
+    if owner != k || demand.callOwner != q || decide (g ≠ guardOriginalFirstProbe b q) ||
+        (evalSourceRoster616 b q).isSome then
+      throw (IO.userError s!"wrong actual stop payload at {q}, expected recursive owner {k}, got {owner}")
+  IO.println "PASS C616 dual same-field K2 stops: call 12 owns recursive 10, call 13 owns recursive 11; exact old payloads and no pair"
+
+#eval checkDualStops616
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.RosterK2Extra616

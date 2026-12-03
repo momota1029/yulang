@@ -4750,3 +4750,5 @@ The same source witness and the same full assignment are retained.
 - Cycle599 / S2: prove the unchanged scoped raw pre-write lowering proposition and the original-byte checker iff for the whole independent written record. Exact certificate errors do not classify candidate selection, K2 or post-write outcomes. [Design](../notes/design/dots-cycle-599-s2-composition.md).
 
 C615 appends a focused I-116 preparation/gate path with one authored scan providing S2 ordinals and the ordered implementation list. See [focused replay](../notes/handoff/verification/c615/README.md). No old gate is changed.
+
+C616 shares the actual ordered recursive declaration list between the ranked S2 prefix and S4 source scheme. Named inputs keep the first original enum position. See [focused reproduction](../notes/handoff/verification/c616/README.md).
