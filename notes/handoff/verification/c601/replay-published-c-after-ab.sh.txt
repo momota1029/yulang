@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+# Run from C601 verification root; remoteC contains exact read-back data.
+p="$(pwd)"; o="$p/remoteC"
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+mkdir -p "$o/oleans/Yulang"
+for f in "$p"/oleans/Yulang/*.olean; do
+  n=${f##*/}
+  case "$n" in *SurfaceA2S4*601.olean) continue ;; esac
+  ln -sfn "$f" "$o/oleans/Yulang/$n"
+done
+for f in "$p"/remoteAB/oleans/Yulang/*SurfaceA2S4*601.olean; do
+  ln -sfn "$f" "$o/oleans/Yulang/${f##*/}"
+done
+ln -sfn "$p/oleans/Main.olean" "$o/oleans/Main.olean"
+export LEAN_PATH="$o/oleans"
+cd "$o/src"
+l=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$o/src")
+prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S4
+python3 ../verification/generate601.py "$p/c599/fixtures" "$p/c599/parser-rows.txt" "${prefix}Corpus601.lean" ../corpus-oracle-recreated.json
+cmp "${prefix}Corpus601.lean" ../verification/Corpus601.lean.txt
+cmp ../corpus-oracle-recreated.json ../verification/corpus-oracle.json
+echo "PASS exact independent corpus regeneration"
+for n in Execute601 Prepare601 Erasure601 Corpus601; do
+  m="$prefix$n"
+  "${l[@]}" -o "$o/oleans/$m.olean" "$m.lean"
+  echo "PASS $n"
+done
+for a in A B C; do
+  "${l[@]}" "Audit/Cycle601S4$a.lean" > "$o/audit-$a.txt"
+  echo "PASS Cycle601S4$a"
+done
+for n in KernelShapeProbe601 Replay601; do
+  cp "../verification/$n.lean.txt" "$n.lean"
+  "${l[@]}" "$n.lean" > "$o/$n.txt"
+  echo "PASS $n"
+done
+cmp "$o/Replay601.txt" ../verification/corpus-replay.txt
+cmp "$o/KernelShapeProbe601.txt" ../verification/kernel-shape.txt
+grep '^PASS ' "$o/Replay601.txt"
+python3 - <<'PY'
+from pathlib import Path
+import re
+v="\n".join((Path("..")/f"audit-{q}.txt").read_text() for q in "ABC")
+names=dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",v,re.S))
+assert len(names)==65,len(names)
+assert all(set(axiom.strip() for axiom in s.split(","))<={"propext","Classical.choice","Quot.sound"} for s in names.values())
+print("PASS 65 audited declarations; only standard axioms")
+PY

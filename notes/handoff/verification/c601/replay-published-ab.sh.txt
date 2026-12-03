@@ -1,0 +1,25 @@
+#!/bin/bash
+set -eu
+# From C601 verification root with fixed predecessor oleans and A/B readbacks.
+p="$(pwd)"; o="$p/remoteAB"
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+mkdir -p "$o/oleans/Yulang"
+for f in "$p"/oleans/Yulang/*.olean; do
+  n=${f##*/}
+  case "$n" in *SurfaceA2S4*601.olean) continue ;; esac
+  ln -sfn "$f" "$o/oleans/Yulang/$n"
+done
+ln -sfn "$p/oleans/Main.olean" "$o/oleans/Main.olean"
+export LEAN_PATH="$o/oleans"
+cd "$o/src"
+l=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$o/src")
+for n in Goal Source Positive Raw Examples Sound Retraction Compose Kernel Recipe Normalize Run; do
+  m="Yulang/GeneralDeclarativeI65I74SurfaceA2S4${n}601"
+  "${l[@]}" -o "$o/oleans/$m.olean" "$m.lean"
+  echo "PASS ${n}601"
+done
+for a in A B; do
+  "${l[@]}" "Audit/Cycle601S4$a.lean" > "$o/audit-$a.txt"
+  cmp "$o/audit-$a.txt" "$p/remoteC/audit-$a.txt"
+  echo "PASS exact audit $a"
+done

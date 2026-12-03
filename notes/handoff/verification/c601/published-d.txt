@@ -1,0 +1,5 @@
+Published C601 D 22e93b8339563e29c740ba0b0ae78a60b1ad0e0a: 6 exact readback inputs.
+PASS ExactExec601
+PASS Cycle601S4D
+PASS canonical_synthetic_files=16 calls=122 prepared=122 distinct_return_parameter_field_checks=1532 nested_nominal_parameter_checks=1532 maximum_recursive_blocks=21
+PASS 70 audited declarations; only standard axioms

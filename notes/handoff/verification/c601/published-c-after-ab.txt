@@ -1,0 +1,13 @@
+{"bytes": 21762, "calls": 73, "files": 41, "named": 36, "raw_edges": 271, "rec_roster_entries": 197, "recursive": 37}
+PASS exact independent corpus regeneration
+PASS Execute601
+PASS Prepare601
+PASS Erasure601
+PASS Corpus601
+PASS Cycle601S4A
+PASS Cycle601S4B
+PASS Cycle601S4C
+PASS KernelShapeProbe601
+PASS Replay601
+PASS files=41 calls=73 computed_models=146 prepared=73 finite_observation_checks=8232 free_return_params=197 rejected_ordinals=486 outside_canonical=3 malformed_utf8=1
+PASS 65 audited declarations; only standard axioms

@@ -1,0 +1,15 @@
+Published C601 stages A/B 9ce6b0ea1ee17e32342a3c2a3a4272eb186c3ce8: 14 exact readback modules.
+PASS Goal601
+PASS Source601
+PASS Positive601
+PASS Raw601
+PASS Examples601
+PASS Sound601
+PASS Retraction601
+PASS Compose601
+PASS Kernel601
+PASS Recipe601
+PASS Normalize601
+PASS Run601
+PASS exact audit A
+PASS exact audit B
