@@ -3,9 +3,9 @@
 cycle: 611
 status: running
 started: 2026-12-03T15:34:11.942362Z
-updated: 2026-12-03T15:34:36.950Z
-elapsed_min: 0.42
-activity: C611: replay review and prove observationally equal short-circuit dispatch.
+updated: 2026-12-03T15:44:14.219Z
+elapsed_min: 10.04
+activity: Exact input closure reconstructed; checking route disjointness and reuse of original prepared rows for the writes.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c611
 last_local_commit: none
-resume_hint: Use prior exact dependency slice; do not change frozen I116, spec, or existing implementations.
+resume_hint: Strictly validate both public byte entry equalities and replay positives, mismatches, and other refusals.
