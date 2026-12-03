@@ -1,0 +1,25 @@
+32 blob-pinned original source/artifact files; no generated Lean output copied.
+A–D replay: only the output directory is relocated; all verification source pins are unchanged.
+PASS InspectGoal604
+PASS InspectActual604
+PASS exact Audit A
+PASS InspectOuter604
+PASS InspectGates604
+PASS exact Audit B
+{"calls": 73, "candidate_attempts": 99, "files": 41, "inspected_named": 24, "inspected_record": 9, "matches": 24, "mismatches": 75, "no_child_head": 0, "no_where": 38, "unavailable_root": 2}
+PASS independent first-read oracle regenerated
+PASS Archive604
+PASS 73 original archived first-read/skip traces
+PASS actual controls: ground mismatch, recursive Keep/Label, no child, same-file call origins, genuine duplicate child, Spare, invalid input
+PASS InspectEnum604
+PASS InspectCandidates604
+PASS InspectOrder604
+PASS InspectDemand604
+PASS exact Audit C
+PASS original_claims=74 altered_claims_rejected=1184 cross_call_replays_rejected=2
+PASS InspectCall604
+PASS exact Audit D
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS same operand, lexical where and attempt list but different original call ports; stale traces rejected both ways
+PASS two genuine same-field recursive binders: source-owner-only forgery rejected both ways
+PASS 28 focused declarations; only standard axioms
