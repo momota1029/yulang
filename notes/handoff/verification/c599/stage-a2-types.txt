@@ -1,0 +1,124 @@
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.reference_fixture_is_verified_without_a_selection_premise
+  {b : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  {s : Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570.Located Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt}
+  {r : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  (auth : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f) (loc : f.rows[q]? = some s)
+  (tag : s.value = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Stmt.call c)
+  (projected : r = Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.writtenPrefixRecord f q c s) :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal b q = some r ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix b q r = true ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix b q r =
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.exact ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix f q c r
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.actual_named_source_uses_the_closed_frozen_theorem :
+  ∃ p,
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual598.originalText.toByteArray 11 =
+        some p ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.positive 11
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall p
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.actual_recursive_sources_satisfy_every_frozen_premise :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepText.toByteArray
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepsRec ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepsRec 11
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepCall ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.inspectText.toByteArray
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.inspectsRec ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.inspectsRec 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.recLabelCall
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.both_actual_recursive_calls_use_the_closed_frozen_theorem :
+  (∃ p,
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepText.toByteArray 11 =
+          some p ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepsRec 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.keepCall p) ∧
+    ∃ p,
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.lowerOriginal
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.inspectText.toByteArray 11 =
+          some p ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.inspectsRec 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.recLabelCall p
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.actual_recursive_reports_are_exact_even_without_a_positive_selection_trace :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepText.toByteArray 11
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepObserved =
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.exact ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.inspectText.toByteArray 11
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.inspectObserved =
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.exact ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepObserved.edges =
+          [(41, 40), (40, 47), (47, 40)] ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.inspectObserved.edges =
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.keepObserved.edges ∧
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.sourceOutcome
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.inspectsRec
+              Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.recLabelCall =
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Outcome.noPositiveTrace
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.actual_duplicate_parent_call_has_raw_prefix_but_no_unique_head_trace :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinText.toByteArray 12
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinObserved =
+      true ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinText.toByteArray 12
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinObserved =
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.exact ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.sourceHeadPick
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinFile
+            Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall =
+          none ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.twinObserved.reservations.length = 6
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.actual_no_output_call_has_nonempty_raw_equations_and_no_reservations :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.plainText.toByteArray 4
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.plainObserved =
+      true ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.plainObserved.equations.length = 2 ∧
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.plainObserved.edges = [] ∧
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.plainObserved.reservations = []
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Actual599.late_mismatch_still_has_exact_original_certificate :
+  Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.auditOriginalPrefix
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longText.toByteArray 11
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.WidthActual598.longPrefix =
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.PrefixAudit.exact ∧
+    ∃ s,
+      Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.sourceOutcome
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.wrongAzure
+          Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Actual.seedCall =
+        Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Outcome.outputMismatch s "rose" "azure"
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.every_written_output_rhs_has_one_exact_source_reservation
+  {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  {p : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  (ex : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.ExactPrefix f q c p)
+  {m : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.Mark}
+  {k : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OutputKind}
+  (authored : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.SourceOrigin f m) (site : m.site = k.site) :
+  have r :=
+    { source := m.owner, implOrdinal := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I116.priorImplCount f m.owner,
+      kind := k, id := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.slotId f.rows.length m.owner k, mark := m,
+      raw := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.rawSpanFor m };
+  r ∈ p.reservations ∧
+    Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.readReservation p m.owner k = some r ∧
+      ∀ (x : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Reservation),
+        x ∈ p.reservations → x.source = m.owner → x.kind = k → x = r
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.original_checked_slot_exists_exactly_for_an_authored_rhs_of_that_kind
+  {b : ByteArray} {f : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.File} {q : Nat}
+  {c : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.Call}
+  {p : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Prefix}
+  (auth : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.File596.AuthoredFile b f)
+  (call : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.CallAt f q c)
+  (hit : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.checkPrefix b q p = true) (owner : Nat)
+  (k : Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.OutputKind) :
+  (∃ r, Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.readReservation p owner k = some r) ↔
+    ∃ m, Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.SourceOrigin f m ∧ m.owner = owner ∧ m.site = k.site
