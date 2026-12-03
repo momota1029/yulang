@@ -1,0 +1,16 @@
+{
+  "previous": "6a497389eadae765729a18a33fe9b44757d53f69",
+  "supervisor": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "c612Manifest": "f793e59bcd2366aed060ab66fa8860a6d0c1bc19",
+  "c615Manifest": "b6c29362ca1c3c13839ee122d9eefec4f2c99f7c",
+  "c616Manifest": "ec479eeef3d5938a109ab5a6a62fe7685167af34",
+  "C616": {
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S4SourceRoster616": "5897fd5819be2f0d8a24fa5b5cfb2d5737c760c2",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RosterBytes616": "d1095d1eccdeb5a471d2e4be78fa7618a3ca02f6",
+    "Yulang.GeneralDeclarativeI65I74SurfaceA2S5RosterPreparation616": "bc7536c38fd787eac06bd8dbde24c59be4857c79"
+  },
+  "sourceCount": 4585,
+  "openedFromGitHub": 213,
+  "reused": 4371,
+  "strictNew": 214
+}

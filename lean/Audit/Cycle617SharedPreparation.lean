@@ -1,0 +1,3 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5BatchPreparation617
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Batch617.preparing_from_the_shared_source_matches_the_single_original_preparation
