@@ -1,0 +1,17 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1DecodeActual595
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S1.DecodeActual
+
+#print axioms string_from_its_own_bytes
+#print axioms read_literal_decodes_spelling
+#print axioms part_has_rhs_payload
+#print axioms canonical_enum_name_is_word
+#print axioms scoped_where_rhs_is_word
+#print axioms syntax_scope_rhs_has_valid_word
+#print axioms decode_original_rhs_at_certified_site
+#print axioms decode_original_rhs_iff
+#print axioms certified_rhs_has_a_decoded_literal
+#print axioms every_real_parser_rhs_decodes
+#print axioms actual_capture_and_late_mismatch_have_different_literal_tokens
+#print axioms the_named_argument_whole_is_not_itself_a_decoded_rhs
