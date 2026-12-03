@@ -1,0 +1,46 @@
+ROW	jade.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	jade.yu	1	enum	17	36	17	36	73746f6e65,706562626c65
+ROW	jade.yu	2	enum	38	56	38	56	726f7365,666c6f776572
+ROW	jade.yu	3	enum	58	75	58	75	6a616465,636f6c6f72
+ROW	jade.yu	4	role	77	131	77	131	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	jade.yu	4	roleDecl	77	131	roleField	typeDecl	statement	77	131	96	104	type out
+ROW	jade.yu	5	impl	133	196	133	196	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,73656564
+PART	jade.yu	5	implDecl	133	196	implField	typeDecl	statement	133	196	154	169	type out = rose
+PART	jade.yu	5	implDecl	133	196	implRhs	typeExpression	typeDecl	154	169	165	169	rose
+ROW	jade.yu	6	impl	198	263	198	263	4c6162656c,73746f6e65,6f7574,6a616465,78,6c6162656c,75,73746f6e65
+PART	jade.yu	6	implDecl	198	263	implField	typeDecl	statement	198	263	220	235	type out = jade
+PART	jade.yu	6	implDecl	198	263	implRhs	typeExpression	typeDecl	220	235	231	235	jade
+ROW	jade.yu	7	impl	265	366	265	366	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,6a616465,6f7574,726f7365,7873,6c6162656c,75,7061636b
+PART	jade.yu	7	implDecl	265	366	whereClause	whereClause	indentedBlock	265	366	291	318	where 'a: Label(out = jade)
+PART	jade.yu	7	implDecl	265	366	whereTail	typeCallTail	typeExpression	291	318	306	318	(out = jade)
+PART	jade.yu	7	implDecl	265	366	whereArg	typeNamedArgument	typeCallTail	306	318	307	317	out = jade
+PART	jade.yu	7	implDecl	265	366	whereRhs	typeExpression	typeNamedArgument	307	317	313	317	jade
+PART	jade.yu	7	implDecl	265	366	implField	typeDecl	statement	265	366	323	338	type out = rose
+PART	jade.yu	7	implDecl	265	366	implRhs	typeExpression	typeDecl	323	338	334	338	rose
+ROW	jade.yu	8	role	368	407	368	407	4b656570,2761,78,6b656570,737472
+ROW	jade.yu	9	impl	409	456	409	456	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	jade.yu	10	recursive	458	490	458	490	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	jade.yu	11	call	492	524	492	524	726573756c74,73656564,6f6e65,6c6162656c
+ROW	rose.yu	0	enum	0	15	0	15	73656564,6f6e65
+ROW	rose.yu	1	enum	17	36	17	36	73746f6e65,706562626c65
+ROW	rose.yu	2	enum	38	56	38	56	726f7365,666c6f776572
+ROW	rose.yu	3	enum	58	75	58	75	6a616465,636f6c6f72
+ROW	rose.yu	4	role	77	131	77	131	4c6162656c,2761,6f7574,78,6c6162656c,737472
+PART	rose.yu	4	roleDecl	77	131	roleField	typeDecl	statement	77	131	96	104	type out
+ROW	rose.yu	5	impl	133	196	133	196	4c6162656c,73656564,6f7574,726f7365,78,6c6162656c,75,73656564
+PART	rose.yu	5	implDecl	133	196	implField	typeDecl	statement	133	196	154	169	type out = rose
+PART	rose.yu	5	implDecl	133	196	implRhs	typeExpression	typeDecl	154	169	165	169	rose
+ROW	rose.yu	6	impl	198	263	198	263	4c6162656c,73746f6e65,6f7574,6a616465,78,6c6162656c,75,73746f6e65
+PART	rose.yu	6	implDecl	198	263	implField	typeDecl	statement	198	263	220	235	type out = jade
+PART	rose.yu	6	implDecl	198	263	implRhs	typeExpression	typeDecl	220	235	231	235	jade
+ROW	rose.yu	7	impl	265	366	265	366	4c6162656c,6c697374,2761,2761,4c6162656c,6f7574,726f7365,6f7574,726f7365,7873,6c6162656c,75,7061636b
+PART	rose.yu	7	implDecl	265	366	whereClause	whereClause	indentedBlock	265	366	291	318	where 'a: Label(out = rose)
+PART	rose.yu	7	implDecl	265	366	whereTail	typeCallTail	typeExpression	291	318	306	318	(out = rose)
+PART	rose.yu	7	implDecl	265	366	whereArg	typeNamedArgument	typeCallTail	306	318	307	317	out = rose
+PART	rose.yu	7	implDecl	265	366	whereRhs	typeExpression	typeNamedArgument	307	317	313	317	rose
+PART	rose.yu	7	implDecl	265	366	implField	typeDecl	statement	265	366	323	338	type out = rose
+PART	rose.yu	7	implDecl	265	366	implRhs	typeExpression	typeDecl	323	338	334	338	rose
+ROW	rose.yu	8	role	368	407	368	407	4b656570,2761,78,6b656570,737472
+ROW	rose.yu	9	impl	409	456	409	456	4b656570,6c697374,2761,7873,6b656570,75,6b657074
+ROW	rose.yu	10	recursive	458	490	458	490	6c6f6f70,6e,696e74,6e657874,6c6f6f70,6e
+ROW	rose.yu	11	call	492	524	492	524	726573756c74,73656564,6f6e65,6c6162656c

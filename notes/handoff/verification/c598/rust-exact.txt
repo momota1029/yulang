@@ -1,0 +1,28 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling fnv v1.0.7
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling autocfg v1.5.1
+   Compiling memoffset v0.9.1
+   Compiling seq-macro v0.3.6
+   Compiling syn v2.0.119
+   Compiling rustc-hash v1.1.0
+   Compiling text-size v1.1.1
+   Compiling copy-range v0.1.1
+   Compiling countme v3.0.1
+   Compiling hashbrown v0.14.5
+   Compiling rowan v0.15.17
+   Compiling darling_core v0.21.3
+   Compiling darling_macro v0.21.3
+   Compiling darling v0.21.3
+   Compiling reborrow-generic-derive v0.1.1
+   Compiling reborrow-generic v0.1.2
+   Compiling chasa v0.5.0
+   Compiling chasa-recover v0.2.0 (/workspace/scratch/1d0b4aaa3394/yulang-c598/rust-exact/crates/chasa-recover)
+   Compiling yu-syntax v0.1.0 (/workspace/scratch/1d0b4aaa3394/yulang-c598/rust-exact/crates/yu-syntax)
+    Finished `dev` profile [unoptimized] target(s) in 21.70s
+0 EXACT independent Rust build; all corpus and equal-width source records

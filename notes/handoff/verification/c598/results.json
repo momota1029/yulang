@@ -1,0 +1,25 @@
+{
+  "files": 38,
+  "original_bytes": 21262,
+  "totals": {
+    "ordinary_rows": 122,
+    "interval_edges": 79,
+    "output_reservations": 172,
+    "prefix_mutations_rejected": 738,
+    "prefix_mutations": 738
+  },
+  "separate_noncall_and_absent_ordinal_controls": 82,
+  "parser_rows_sha256": "a64f79dab95c8243bc216717f10a712df77d9c93e4a0958d04f17e8f0f8e4910",
+  "equal_width_contrast_bytes_each": 525,
+  "only_contrast_span": [
+    313,
+    317
+  ],
+  "changed_bytes": [
+    313,
+    314,
+    315
+  ],
+  "matched": "rose",
+  "mismatched": "jade"
+}

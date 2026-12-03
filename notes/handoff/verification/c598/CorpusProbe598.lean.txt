@@ -1,0 +1,47 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S2CorpusData598
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus598
+open S2
+
+def mutations (p : Prefix) : List Prefix :=
+  let first := p.reservations.headD ⟨0,0,.implResult,0,⟨0,.implDecl,⟨0,0⟩,.implRhs,.typeExpression,.typeDecl,⟨0,0⟩,⟨0,0⟩,""⟩,⟨0,0⟩⟩
+  [ {p with callOwner := p.callOwner + 1},
+    {p with rows := p.rows.reverse},
+    {p with rows := p.rows.drop 1},
+    {p with rows := p.rows ++ p.rows.take 1},
+    {p with edges := p.edges.drop 1},
+    {p with edges := p.edges.map Prod.swap},
+    {p with eqAddresses := p.eqAddresses.reverse},
+    {p with eqAddresses := p.eqAddresses.drop 1},
+    {p with edgeAddresses := p.edgeAddresses ++ [101]},
+    {p with preSteps := [.selected first.source first.implOrdinal]},
+    {p with reservations := p.reservations.reverse},
+    {p with reservations := p.reservations.drop 1},
+    {p with reservations := {first with id := first.id+1} :: p.reservations.drop 1},
+    {p with reservations := {first with raw := {first.raw with startByte := first.raw.startByte+1}} :: p.reservations.drop 1},
+    {p with reservations := {first with implOrdinal := first.implOrdinal+1} :: p.reservations.drop 1},
+    {p with reservations := {first with mark := {first.mark with token := first.mark.token++"x"}} :: p.reservations.drop 1},
+    {p with reservations := {first with source := first.source+1} :: p.reservations.drop 1},
+    {p with reservations := {first with kind := .whereResult} :: p.reservations.drop 1} ]
+
+def test (c : Case) : Bool × Nat × Nat × Bool :=
+  let b := c.original.toByteArray
+  let pass := checkPrefix b c.q c.expected
+  let controls := mutations c.expected
+  let rejected := (controls.filter fun mutant => !checkPrefix b c.q mutant).length
+  (pass,rejected,controls.length,
+    !checkPrefix b 4 c.expected && !checkPrefix b (c.q+1000) c.expected)
+
+#eval (do
+  let mut rejects := 0
+  let mut total := 0
+  for c in cases do
+    let (pass,rej,neg,orc) := test c
+    unless pass && rej == neg && orc do
+      throw (IO.userError s!"S2 replay failed on {c.name} at {c.q}: {pass} {rej}/{neg} absent/noncall:{orc}")
+    rejects := rejects + rej
+    total := total + neg
+    IO.println s!"EXACT {c.name} call {c.q}: {c.expected.rows.length} rows; {c.expected.edges.length} edges; {c.expected.reservations.length} reservations; {rej}/{neg} rejected"
+  IO.println s!"EXACT {cases.length} actual calls; {rejects}/{total} bad prefix records rejected; {2*cases.length} noncall/absent ordinals rejected" : IO Unit)
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S2.Corpus598

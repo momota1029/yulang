@@ -1,0 +1,26 @@
+jade.yu: bytes=525 roots=12 zero recovery/diagnostics and lossless
+RAW	jade.yu	4	roleField	96	104
+RAW	jade.yu	5	implField	154	169
+RAW	jade.yu	5	implRhs	165	169
+RAW	jade.yu	6	implField	220	235
+RAW	jade.yu	6	implRhs	231	235
+RAW	jade.yu	7	whereClause	291	318
+RAW	jade.yu	7	whereTail	306	318
+RAW	jade.yu	7	whereArg	307	317
+RAW	jade.yu	7	whereRhs	312	317
+jade.yu owner 7: whereRhs raw=312..317, authored=313..317
+RAW	jade.yu	7	implField	323	338
+RAW	jade.yu	7	implRhs	334	338
+rose.yu: bytes=525 roots=12 zero recovery/diagnostics and lossless
+RAW	rose.yu	4	roleField	96	104
+RAW	rose.yu	5	implField	154	169
+RAW	rose.yu	5	implRhs	165	169
+RAW	rose.yu	6	implField	220	235
+RAW	rose.yu	6	implRhs	231	235
+RAW	rose.yu	7	whereClause	291	318
+RAW	rose.yu	7	whereTail	306	318
+RAW	rose.yu	7	whereArg	307	317
+RAW	rose.yu	7	whereRhs	312	317
+rose.yu owner 7: whereRhs raw=312..317, authored=313..317
+RAW	rose.yu	7	implField	323	338
+RAW	rose.yu	7	implRhs	334	338
