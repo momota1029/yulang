@@ -1,0 +1,140 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalExamples610
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5RoutedTrace611
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Routed611.Replay
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S1 S1.File596 Packet609 Childless PostOutput
+open Canonical610 Canonical610.Examples Archive604 Synthetic604 PreHead
+set_option maxRecDepth 26000
+set_option maxHeartbeats 250000000
+
+abbrev Sample := ByteArray × Nat
+abbrev Counts := Nat × Nat × Nat × Nat
+def accumulated (a b : Counts) : Counts :=
+  (a.1+b.1,a.2.1+b.2.1,a.2.2.1+b.2.2.1,a.2.2.2+b.2.2.2)
+
+def replaceDestinations (w : I116.FileWire) (offset : Nat) : I116.FileWire :=
+  let slots := (List.range w.core.writePlaces.length).map (offset+·)
+  {w with core := {w.core with writePlaces := slots.zip (w.core.writePlaces.map Prod.snd)}}
+
+def checkPair (b : ByteArray) (q : Nat) : IO Counts := do
+  let baseline := originalPairEntry b q
+  if decide (baseline ≠ evaluatePair b q) then
+    throw (IO.userError s!"routed pair differs at occurrence {q}")
+  let route := branchVisits b q
+  let prepared := (lowerOriginalPacket b q).isSome
+  if route.length != (if prepared then 1 else 0) then
+    throw (IO.userError "routed visit count diverges")
+  match baseline with
+  | none =>
+    let some (r,w) := twoRoseClaim | throw (IO.userError "missing independent positive control")
+    if checkPhysical b q r w || checkLegacy b q r w ||
+        checkOriginalBytes b q r w || checkLegacyBytesReference b q r w then
+      throw (IO.userError "nonpositive original acquired acceptance")
+  | some (r,w) =>
+    if !checkPhysical b q r w || !checkLegacy b q r w then
+      throw (IO.userError "exact routed positive was refused")
+    let moved := replaceDestinations w 100000
+    if !checkLegacy b q r moved || checkPhysical b q r moved != w.core.writePlaces.isEmpty then
+      throw (IO.userError "legacy and physical address policies collapsed")
+    if checkPhysical b q r {w with rawAddresses := [999]} ||
+        checkLegacy b q r {w with rawSteps := [.selected 0 0]} then
+      throw (IO.userError "raw tape mutation accepted")
+  return (if prepared then 1 else 0,if route == [.direct] then 1 else 0,
+    if route == [.release] then 1 else 0,if baseline.isSome then 1 else 0)
+
+def extraRows (mode : Nat) : List Stmt :=
+  if mode == 0 then []
+  else if mode == 1 then [.role I116.Examples.spare]
+  else if mode == 2 then [.role I116.Examples.spare,.impl {seedImpl with role := "Spare"}]
+  else if mode == 3 then [.role I116.Examples.spare,.impl {parent (.named "rose") (.named "rose") with role := "Spare"}]
+  else [.impl {seedImpl with output := some ⟨"out",.named "azure"⟩}]
+
+def matrix : List Sample := Id.run do
+  let mut r := []
+  let terms : List TypePiece := [.named "rose",.named "azure",.outVar "r"]
+  for x in terms do
+    for y in terms do
+      for c in [seedCall,stoneCall,recLabelCall] do
+        for m in [0,1,2,3,4] do
+          let ss := rows x y c
+          let extra := extraRows m
+          let f := fileOf (ss.take 11 ++ extra ++ ss.drop 11)
+          r := (f.text.toByteArray,11+extra.length) :: r
+  return r.reverse
+
+def archived : List Sample := Archive604.cases.map (fun x => (x.original.toByteArray,x.call))
+def synthetic : List Sample := [0,1,2,3,4,5,8,13].flatMap fun n =>
+  [0,1,2,3].map fun i => ((full n).text.toByteArray,12+n+i)
+
+def inspect (label : String) (expected total : Nat) (cases : List Sample) : IO Counts := do
+  if cases.length != total then throw (IO.userError s!"unexpected {label} input size")
+  let mut mark := (0,0,0,0)
+  for (b,q) in cases do
+    mark := accumulated mark (← checkPair b q)
+  if mark.2.2.2 != expected || mark.2.1+mark.2.2.1 != mark.1 then
+    throw (IO.userError s!"unexpected {label} partition: {repr mark}")
+  IO.println s!"PASS {label}: (prepared, direct, release, accepted)={repr mark}"
+  return mark
+
+def compareSpecific : IO Unit := do
+  let f := Childless.Examples.actualDirect609
+  let some (r,w) := oneClaim | throw (IO.userError "direct source fixture failed to construct")
+  let b := f.text.toByteArray
+  let (_,payload) :: _ := w.core.writePlaces | throw (IO.userError "missing direct payload")
+  let altered := Packet609.replaceDirectWireSlot w 30 payload
+  if !checkPhysical b 4 r w || !checkLegacy b 4 r w || checkPhysical b 4 r altered ||
+      !checkLegacy b 4 r altered then
+    throw (IO.userError "direct slot 24 versus 30 distinction lost")
+  let some (r',v) := twoRoseClaim | throw (IO.userError "release fixture failed to construct")
+  let miss := wrongAzure.text.toByteArray
+  if branchVisits miss 11 != [.release] || !(readAfterWrite miss 11).isSome ||
+      (readParentAfterWrite miss 11).isSome || checkPhysical miss 11 r' v || checkLegacy miss 11 r' v then
+    throw (IO.userError "late mismatch tried direct branch, lost child write or granted release")
+  if !checkPhysical releaseStone.text.toByteArray 11 (twoStoneClaim.getD (r',v)).1
+        (twoStoneClaim.getD (r',v)).2 ||
+      checkPhysical (positive.text ++ "#").toByteArray 11 r' v then
+    throw (IO.userError "captured release or malformed input diverged")
+  let recursive := inspectsRec.text.toByteArray
+  let some entry := readPreparedEntry recursive 11 | throw (IO.userError "recursive input lost its prepared root")
+  let some (.stopsAtRecursiveRoot ..) := guardedProbeUsing recursive 11 entry.before
+    | throw (IO.userError "scoped K2 stop was not preserved")
+  if branchVisits recursive 11 != [.release] || checkLegacy recursive 11 r' v ||
+      checkPhysical recursive 11 r' v || (evaluatePair recursive 11).isSome then
+    throw (IO.userError "recursive stop fell through to another branch")
+  let later := {recLabelCall with binding := "later"}
+  let double := fileOf (f.rows.map SurfaceA1Goal570.Located.value ++ [.call later])
+  let some (a,u) := referenceClaim double 4 recLabelCall [28] | throw (IO.userError "first repeated call")
+  let some (z,v') := referenceClaim double 5 later [28] | throw (IO.userError "second repeated call")
+  let src := double.text.toByteArray
+  if !checkPhysical src 4 a u || !checkLegacy src 4 a u ||
+      !checkPhysical src 5 z v' || !checkLegacy src 5 z v' ||
+      checkPhysical src 5 a v' || checkLegacy src 5 a v' ||
+      checkPhysical src 4 z u || checkLegacy src 4 z u then
+    throw (IO.userError "report-only transplant to an otherwise positive occurrence")
+  IO.println "PASS explicit physical 24 / fresh 30; matched capture; late mismatch preserves child write, no parent write; K2 stop, malformed bytes, and report-only transplant refused"
+
+def dry (f : ByteArray → Nat → Option (Report × I116.FileWire))
+    (cases : List Sample) (reps : Nat) : IO (Nat × Nat) := do
+  let start ← IO.monoMsNow
+  let mut selected := 0
+  for _ in List.range reps do
+    for (b,q) in cases do
+      if (f b q).isSome then selected := selected+1
+  return (selected,(← IO.monoMsNow)-start)
+
+def run : IO Unit := do
+  compareSpecific
+  let a ← inspect "73 archived originals" 60 73 archived
+  let s ← inspect "32 independent synthetic originals" 4 32 synthetic
+  let m ← inspect "135 generated matrices" 35 135 matrix
+  let total := accumulated (accumulated a s) m
+  IO.println s!"STRUCTURAL both-vs-routed ticket visits after entry: {2*total.1} vs {total.1} for {total.1} prepared inputs (guard interiors excluded)"
+  let samples := archived ++ synthetic ++ matrix
+  let old ← dry originalPairEntry samples 3
+  let fast ← dry evaluatePair samples 3
+  if old.1 != fast.1 || fast.1 != 3*total.2.2.2 then throw (IO.userError "timed parity failed")
+  IO.println s!"LOCAL ONLY 3 passes over {samples.length} inputs; reference {old.2} ms, routed {fast.2} ms; positives {fast.1}; not a language-runtime benchmark"
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Routed611.Replay

@@ -1,0 +1,7 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS explicit physical 24 / fresh 30; matched capture; late mismatch preserves child write, no parent write; K2 stop, malformed bytes, and report-only transplant refused
+PASS 73 archived originals: (prepared, direct, release, accepted)=(71, 38, 33, 60)
+PASS 32 independent synthetic originals: (prepared, direct, release, accepted)=(32, 0, 32, 4)
+PASS 135 generated matrices: (prepared, direct, release, accepted)=(84, 0, 84, 35)
+STRUCTURAL both-vs-routed ticket visits after entry: 374 vs 187 for 187 prepared inputs (guard interiors excluded)
+LOCAL ONLY 3 passes over 240 inputs; reference 62445 ms, routed 24374 ms; positives 297; not a language-runtime benchmark
