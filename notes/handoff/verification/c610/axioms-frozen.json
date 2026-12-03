@@ -1,0 +1,67 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.legacy_view_accepts_exactly_the_frozen_file_evidence_at_this_lowering": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.frozen_witness_file_entry_recomputes_the_actual_prepared_original": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.unchanged_surface_no_false_rejection_A594I116_holds": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.unchanged_frozen_theorem_applies_to_the_written_spare_fixture": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.the_frozen_witness_certifies_the_real_spare_call_with_no_spare_impl": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.not_in_original_blocked_slots_iff_legacy_fresh": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.decoded_literal_bindings_preserve_exact_order_and_encode": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.any_encoded_write_list_can_be_read_as_ordered_literal_bindings": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.every_distinct_fresh_literal_binding_list_fits_the_original_graph": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.erasure_does_not_change_the_exact_authored_wire_condition": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.erasure_keeps_the_ordered_written_outputs": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.exact_authored_wires_with_the_same_ordered_writes_agree_after_erasure": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.reads_post_writes_implies_finite_legacy_checks": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.finite_legacy_checks_construct_a_fitted_model_for_the_claimed_write_places": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Examples.fixed_legacy_and_physical_file_entries_differ_at_a_real_written_literal": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}

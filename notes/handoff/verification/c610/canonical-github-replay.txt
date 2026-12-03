@@ -1,0 +1,84 @@
+done 164 bad 0 blocked-by-dependencies 0 unresolved 0
+>>> CanonicalRead610
+>>> CanonicalTicket610
+>>> CanonicalBoundary610
+>>> CanonicalRefusal610
+>>> CanonicalIngress610
+>>> CanonicalSeparation610
+>>> CanonicalOccurrence610
+>>> CanonicalExamples610
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_recomputed_pair_has_exact_fitted_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.check_original_bytes_iff_exact_fitted_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_file_runner_is_exactly_the_same_bytes_and_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.scoped_canonical_original_file_checker_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.the_bytes_entry_can_never_accept_two_distinct_pairs' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Examples.fixed_actual_keep_direct_and_ground_branches_have_checked_claims' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Examples.actual_closed_mismatch_refuses_every_positive_report_and_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.lower_original_packet_recovers_an_authored_file_and_call_without_input_assumptions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.untrusted_original_bytes_iff_recovered_authored_call_and_exact_physical_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_call_span_is_inside_its_exact_authored_row' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.later_accepted_original_call_has_strictly_later_report_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.one_report_cannot_replay_at_a_distinct_original_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.reportAt_is_exact' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.exact_reports_for_one_outcome_and_occurrence_agree' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.no_source_positive_outcome_forces_no_canonical_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_bytes_with_late_output_mismatch_refuse_every_claim' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.same_original_entry_rejects_any_changed_report_or_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.any_different_write_reservations_are_rejected_even_with_the_same_authored_steps' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_genuine_direct_write_separates_old_evidence_from_the_canonical_entry' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_one_wire_checker_cannot_implement_the_old_pointwise_iff_at_a_direct_literal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_call_has_its_written_anchor' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.direct_read_forces_no_release_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.release_read_forces_no_direct_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.two_source_accepted_outcomes_at_the_same_call_agree' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.physical_file_evidence_recomputes_the_exact_report_and_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_returned_pair_requires_a_source_positive_original_ticket' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS explicit original Keep/direct/rose/stone; slots 24 versus 30, reversed and reused slots, mismatch after a real write, child/root ambiguity, recursive stop, corrupted bytes, raw tapes, and report-only transfer between two real positive calls
+PASS 73 archived original cases: (zero, one, two, mismatch, other)=(38, 0, 22, 2, 11); 780 altered individual fields refused
+PASS 32 independent synthetic cases: (zero, one, two, mismatch, other)=(0, 0, 4, 0, 28); 52 altered individual fields refused

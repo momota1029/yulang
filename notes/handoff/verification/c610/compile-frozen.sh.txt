@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+D="$(cd "${1:-.}" && pwd)"
+L="$(dirname "$D")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$D"
+P=GeneralDeclarativeI65I74SurfaceA2S5
+export LEAN_PATH="$D/overlay"
+for mod in LegacyFiniteFit610 LegacyWireView610 LegacyBoundary610 LegacyExamples610; do
+  echo ">>> $mod"
+  "$L" -j 1 --trust=0 -DwarningAsError=true --root=new -o "overlay/Yulang/$P$mod.olean" "new/Yulang/$P$mod.lean"
+done
+"$L" -j 1 --trust=0 -DwarningAsError=true --root=new new/Audit/Cycle610FrozenI116.lean

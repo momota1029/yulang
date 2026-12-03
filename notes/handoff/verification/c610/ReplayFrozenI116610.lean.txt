@@ -1,0 +1,84 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5LegacyExamples610
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Replay
+open SurfaceA2Goal594 SurfaceA2Goal594.Actual S1 S1.File596 Childless
+open Canonical610.Examples Archive604 Synthetic604
+open SurfaceA1Goal570 (receiverType itemType returned rhsType)
+set_option maxRecDepth 26000
+set_option maxHeartbeats 200000000
+
+def legacyAccept (f : File) (q : Nat) (claim : Option (Report × I116.FileWire)) : Bool :=
+  match claim with
+  | none => false
+  | some (r,w) => I116.checkOriginalFile frozenWitnessRunner f q r w
+
+def distinctWrites : File :=
+  fileOf (rows (.outVar "r") (.named "azure") seedCall)
+
+def concreteDifferences : IO Unit := do
+  let direct := Childless.Examples.actualDirect609
+  let base := referenceClaim direct 4 recLabelCall [24]
+  let alternate := referenceClaim direct 4 recLabelCall [30]
+  if !legacyAccept direct 4 base || !acceptClaim direct 4 base ||
+      !legacyAccept direct 4 alternate || acceptClaim direct 4 alternate then
+    throw (IO.userError "legacy-versus-physical rule did not separate at [24] versus [30]")
+  for blockedSlot in [receiverType 4,itemType 4,returned 3,rhsType 3] do
+    if legacyAccept direct 4 (referenceClaim direct 4 recLabelCall [blockedSlot]) then
+      throw (IO.userError s!"protected original variable {blockedSlot} accepted")
+  let original := referenceClaim distinctWrites 11 seedCall [58,62]
+  let swapped := referenceClaim distinctWrites 11 seedCall [62,58]
+  let offSource := referenceClaim distinctWrites 11 seedCall [100,104]
+  let duplicate := referenceClaim distinctWrites 11 seedCall [100,100]
+  let some (report,wire) := original | throw (IO.userError "distinct values are not source-positive")
+  if wire.core.writePlaces.map (fun e => e.2.chosenValue) != ["rose","azure"] then
+    throw (IO.userError "non-distinct reported values")
+  if !legacyAccept distinctWrites 11 original || !acceptClaim distinctWrites 11 original ||
+      !legacyAccept distinctWrites 11 swapped || acceptClaim distinctWrites 11 swapped ||
+      !legacyAccept distinctWrites 11 offSource || acceptClaim distinctWrites 11 offSource ||
+      legacyAccept distinctWrites 11 duplicate ||
+      legacyAccept distinctWrites 11
+        (some (report,{wire with core := {wire.core with writePlaces := wire.core.writePlaces.reverse}})) then
+    throw (IO.userError "legacy ordered rows versus alternative destinations not separated")
+  IO.println "PASS fixed legacy iff: real 24 versus fresh 30, four protected slots rejected; two distinct values accept other fresh destinations only in legacy, duplicate and reversed values refused"
+
+def checkExample (b : ByteArray) (q : Nat) : IO (Nat × Nat) := do
+  let some f := decodeOriginalAssociatedFile b | throw (IO.userError "archived decode failed")
+  let some (.call c) := atStmt f q | throw (IO.userError "archived call missing")
+  match I116.sourceOutcome f c with
+  | .accepted s a =>
+    let conventional :=
+      match s.child with
+      | some child => [S2.slotId f.rows.length child.source .implResult,S2.slotId f.rows.length s.root.source .implResult]
+      | none => if a.writes.isEmpty then [] else [S2.slotId f.rows.length s.root.source .implResult]
+    let far := List.range a.writes.length |>.map (fun i => 100000+i)
+    if !legacyAccept f q (referenceClaim f q c conventional) || !legacyAccept f q (referenceClaim f q c far) then
+      throw (IO.userError "a legacy accepted shape lost its original or fresh-address witness")
+    if !a.writes.isEmpty && acceptClaim f q (referenceClaim f q c far) then
+      throw (IO.userError "physical checker accepted far artificial slots")
+    return (1,0)
+  | _ =>
+    let some pair := twoRoseClaim | throw (IO.userError "missing positive control")
+    if legacyAccept f q (some pair) then throw (IO.userError "nonpositive case accepted a positive claim")
+    return (0,1)
+
+def run : IO Unit := do
+  concreteDifferences
+  let mut counts := (0,0)
+  for item in Archive604.cases do
+    let (p,n) ← checkExample item.original.toByteArray item.call
+    counts := (counts.1+p,counts.2+n)
+  if counts != (60,13) then throw (IO.userError "unexpected archive shape")
+  IO.println s!"PASS frozen legacy: 73 archived cases (positive, nonpositive)={repr counts}"
+  let mut synthetic := (0,0)
+  for n in [0,1,2,3,4,5,8,13] do
+    let b := (full n).text.toByteArray
+    for i in [0,1,2,3] do
+      let (p,neg) ← checkExample b (12+n+i)
+      synthetic := (synthetic.1+p,synthetic.2+neg)
+  if synthetic != (4,28) then throw (IO.userError "unexpected synthetic shape")
+  IO.println s!"PASS frozen legacy: 32 synthetic cases (positive, nonpositive)={repr synthetic}"
+#eval run
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Legacy.Replay

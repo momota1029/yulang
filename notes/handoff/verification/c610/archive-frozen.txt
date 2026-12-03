@@ -1,0 +1,4 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS fixed legacy iff: real 24 versus fresh 30, four protected slots rejected; two distinct values accept other fresh destinations only in legacy, duplicate and reversed values refused
+PASS frozen legacy: 73 archived cases (positive, nonpositive)=(60, 13)
+PASS frozen legacy: 32 synthetic cases (positive, nonpositive)=(4, 28)
