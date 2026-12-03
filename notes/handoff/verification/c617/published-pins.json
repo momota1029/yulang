@@ -1,0 +1,43 @@
+{
+  "parent": "6a497389eadae765729a18a33fe9b44757d53f69",
+  "supervisor": "c86329001bf87fb3d9283efadb07f925c7b97124",
+  "ta": {
+    "sha": "a56794af58d5a06d4d0fa201ea05378ffe631455",
+    "pins": {
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5BatchPreparation617.lean": "f4b5b0e3a56aca0d4677f884533d2b18b6d6f869",
+      "lean/Yulang.lean": "9ed9f3f2a3f17347ab4bd3f5742043a61e762ef5",
+      "notes/handoff/dots-main-heartbeat.md": "6742353cef86a3cc41bb85da3a3467e4e9282076",
+      "lean/Audit.lean": "ff25ad22378e9c178e28d331d5f615578158d9f9",
+      "lean/Audit/Cycle617SharedPreparation.lean": "f5b181f8589b8d2b5a22b46b8897b93b47e47abc",
+      "notes/handoff/verification/c617/compile.sh.txt": "69a8af1f3d816d5da3596cf27dea1c5a42600070",
+      "notes/handoff/verification/c617/baseline.json": "117d435d1ee685eb63a3c3f3eb925fe143a8b96e",
+      "notes/handoff/verification/c617/baseline-build.txt": "b30f607a4a38d2d41412695650987c5c7aef652a",
+      "notes/handoff/verification/c617/local-A.txt": "15f1e405f6829dbebd05928157743e4f71cc0fad",
+      "notes/heartbeat/dots-main.md": "6742353cef86a3cc41bb85da3a3467e4e9282076"
+    }
+  },
+  "tb": {
+    "sha": "271aa651b1febad3cd61414f5b3e1effa1f3d975",
+    "pins": {
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5BatchGates617.lean": "a3cd017639c9f3599c00fb5f3f3b600b164d7352",
+      "lean/Audit/Cycle617BatchGates.lean": "0c303fcf616bf688b3b138c9d3407bb071a8b806",
+      "lean/Yulang.lean": "857fba88d0919ad39eeaeb2c8227da4cf07834c1",
+      "lean/README.md": "0b46fbee15e246451343082967dfb5bf0e0a1b3a",
+      "lean/Audit.lean": "f11b65001e95c92a9902e134fb2e0ec0ee6528a9",
+      "notes/handoff/verification/c617/ReplayBatch617.lean.txt": "4819dfbda6bec5788452c601229a6ea6f83a9e4c",
+      "notes/handoff/verification/c617/CountBatch617.lean.txt": "4673e9c96891d19a9577e962300df624655bec22",
+      "notes/handoff/dots-main-heartbeat.md": "1ed5aa1f474b62c1e636bf025711ff67b259d449",
+      "notes/handoff/verification/c617/README.md": "a59d501298dff5edccd103bee3b3c1032dc06c76",
+      "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2S5BatchMemo617.lean": "77a89c7a4ff48ad9cb9537a6a6031e6d3b8ccdca",
+      "notes/handoff/verification/c617/run-archive.sh.txt": "f277118eefa951272cd2c1aa96019a8908173f2c",
+      "notes/handoff/verification/c617/runtime-local.txt": "07591f63e23e1b67a589cb363ca3b319c73ad673",
+      "notes/handoff/verification/c617/local-B.txt": "39b7b5dee24fcdd55829872128ac92aeefe11ccf",
+      "notes/handoff/verification/c617/published-A.txt": "15f1e405f6829dbebd05928157743e4f71cc0fad",
+      "notes/handoff/verification/c617/counted-local.txt": "c52c2ec430c48807006cadafca41aff5487d2dd2",
+      "notes/heartbeat/dots-main.md": "1ed5aa1f474b62c1e636bf025711ff67b259d449"
+    }
+  },
+  "lean": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+  "names": 12,
+  "countedPlanNames": 3
+}
