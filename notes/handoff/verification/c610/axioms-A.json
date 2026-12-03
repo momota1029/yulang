@@ -1,0 +1,125 @@
+{
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_recomputed_pair_has_exact_fitted_physical_evidence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.check_original_bytes_iff_exact_fitted_physical_evidence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_file_runner_is_exactly_the_same_bytes_and_occurrence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.scoped_canonical_original_file_checker_holds": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.the_bytes_entry_can_never_accept_two_distinct_pairs": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Examples.fixed_actual_keep_direct_and_ground_branches_have_checked_claims": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Examples.actual_closed_mismatch_refuses_every_positive_report_and_wire": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.lower_original_packet_recovers_an_authored_file_and_call_without_input_assumptions": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.untrusted_original_bytes_iff_recovered_authored_call_and_exact_physical_evidence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_call_span_is_inside_its_exact_authored_row": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.later_accepted_original_call_has_strictly_later_report_start": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.one_report_cannot_replay_at_a_distinct_original_occurrence": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.reportAt_is_exact": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.exact_reports_for_one_outcome_and_occurrence_agree": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.no_source_positive_outcome_forces_no_canonical_pair": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_bytes_with_late_output_mismatch_refuse_every_claim": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.same_original_entry_rejects_any_changed_report_or_wire": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.any_different_write_reservations_are_rejected_even_with_the_same_authored_steps": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_genuine_direct_write_separates_old_evidence_from_the_canonical_entry": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_one_wire_checker_cannot_implement_the_old_pointwise_iff_at_a_direct_literal": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.original_call_has_its_written_anchor": [
+    "propext",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.direct_read_forces_no_release_read": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.release_read_forces_no_direct_read": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.two_source_accepted_outcomes_at_the_same_call_agree": [
+    "propext"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.physical_file_evidence_recomputes_the_exact_report_and_wire": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.a_returned_pair_requires_a_source_positive_original_ticket": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+D="$(cd "${1:-.}" && pwd)"
+L="$(dirname "$D")/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$D"
+P=GeneralDeclarativeI65I74SurfaceA2S5
+mkdir -p overlay/Yulang
+for obj in "$D/oleans/Yulang/"*.olean; do ln -sf "$obj" overlay/Yulang/; done
+ln -sf "$D/oleans/Main.olean" overlay/
+export LEAN_PATH="$D/overlay"
+for mod in CanonicalRead610 CanonicalTicket610 CanonicalBoundary610 CanonicalRefusal610 CanonicalIngress610 CanonicalSeparation610 CanonicalOccurrence610 CanonicalExamples610; do
+  echo ">>> $mod"
+  "$L" -j 1 --trust=0 -DwarningAsError=true --root=new -o "overlay/Yulang/$P$mod.olean" "new/Yulang/$P$mod.lean"
+done
+"$L" -j 1 --trust=0 -DwarningAsError=true --root=new new/Audit/Cycle610.lean

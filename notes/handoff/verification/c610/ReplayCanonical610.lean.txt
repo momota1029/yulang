@@ -1,0 +1,119 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5CanonicalExamples610
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Replay
+open SurfaceA2Goal594 S1 S1.File596 Childless PostOutput Archive604 Synthetic604
+open Canonical610.Examples SurfaceA2Goal594.Actual Packet609 Childless.Examples
+set_option maxRecDepth 26000
+set_option maxHeartbeats 200000000
+
+def slotsOfSource (f : File) (s : Pick) (a : After) : List Nat :=
+  let root := S2.slotId f.rows.length s.root.source .implResult
+  match s.child with
+  | some child => [S2.slotId f.rows.length child.source .implResult,root]
+  | none => if a.writes.isEmpty then [] else [root]
+
+def modifySpan (s : SurfaceA1Goal570.Span) : SurfaceA1Goal570.Span :=
+  ⟨s.startByte + 1,s.endByte⟩
+
+def reportMutations (r : Report) : List Report :=
+  [{r with call := modifySpan r.call},
+   {r with rootBody := modifySpan r.rootBody},
+   {r with childBody := if r.childBody.isSome then none else some r.rootBody},
+   {r with steps := .selected 0 0 :: r.steps}]
+
+def wireMutations (w : I116.FileWire) : List I116.FileWire :=
+  let k := w.core
+  [{w with rawAddresses := w.rawAddresses ++ [999]},
+   {w with rawSteps := [.selected 0 0]},
+   {w with core := {k with receiverEq := k.receiverEq + 1}},
+   {w with core := {k with rootOrd := k.rootOrd + 1}},
+   {w with core := {k with rootMarks := k.rootMarks ++ [(999,false)]}},
+   {w with core := {k with childOrd := if k.childOrd.isSome then none else some 999}},
+   {w with core := {k with childMarks := (999,false) :: k.childMarks}},
+   {w with core := {k with writePlaces := (0,⟨0,0,"not-a-field",⟨0,0⟩,"not-an-output"⟩) :: k.writePlaces}},
+   {w with core := {k with steps := .selected 0 0 :: k.steps}}]
+
+def checkArchiveCall (b : ByteArray) (q : Nat) : IO (Nat × Nat × Nat × Nat × Nat) := do
+  let some f := decodeOriginalAssociatedFile b | throw (IO.userError "recorded bytes did not decode")
+  let some (.call c) := atStmt f q | throw (IO.userError "recorded call not found at stated occurrence")
+  match I116.sourceOutcome f c with
+  | .accepted s a =>
+    let slots := slotsOfSource f s a
+    let some (r,w) := referenceClaim f q c slots | throw (IO.userError "independent reference claim missing")
+    if !(checkOriginalBytes b q r w) || !(I116.checkOriginalFile runner f q r w) then
+      throw (IO.userError (s!"canonical reference failed at occurrence {q}; expected slots {slots}"))
+    if (reportMutations r).any (fun changed => checkOriginalBytes b q changed w) ||
+        (wireMutations w).any (fun changed => checkOriginalBytes b q r changed) then
+      throw (IO.userError s!"one-field mutation passed at occurrence {q}")
+    return (if slots.isEmpty then 1 else 0,if slots.length == 1 then 1 else 0,
+      if slots.length == 2 then 1 else 0,0,0)
+  | .outputMismatch .. =>
+    if (pairFromTickets b f q).isSome || !(readAfterWrite b q).isSome then
+      throw (IO.userError "mismatch did not preserve prior write without giving a canonical pair")
+    return (0,0,0,1,0)
+  | _ =>
+    if (pairFromTickets b f q).isSome then
+      throw (IO.userError "nonpositive call produced a canonical pair")
+    return (0,0,0,0,1)
+
+def sumCounts (a b : Nat × Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat × Nat :=
+  (a.1+b.1,a.2.1+b.2.1,a.2.2.1+b.2.2.1,a.2.2.2.1+b.2.2.2.1,a.2.2.2.2+b.2.2.2.2)
+
+def validateBoundaryCases : IO Unit := do
+  let some (r0,w0) := zeroClaim | throw (IO.userError "expected Keep claim")
+  let some (r1,w1) := oneClaim | throw (IO.userError "expected direct claim")
+  let some (r2,w2) := twoRoseClaim | throw (IO.userError "expected rose capture claim")
+  let some (r3,w3) := twoStoneClaim | throw (IO.userError "expected stone capture claim")
+  if !acceptClaim keepsRec 11 zeroClaim || !acceptClaim actualDirect609 4 oneClaim ||
+      !acceptClaim positive 11 twoRoseClaim || !acceptClaim releaseStone 11 twoStoneClaim then
+    throw (IO.userError "one of four authored positives failed")
+  if acceptClaim actualDirect609 4 (referenceClaim actualDirect609 4 recLabelCall [30]) ||
+      acceptClaim releaseStone 11 (referenceClaim releaseStone 11 stoneCall [62,60]) ||
+      acceptClaim releaseStone 11 (referenceClaim releaseStone 11 stoneCall [60,60]) then
+    throw (IO.userError "fresh off-slot, swapped, or duplicate physical destination accepted")
+  if !(lowerOriginalPacket wrongAzure.text.toByteArray 11).isSome ||
+      !(readAfterWrite wrongAzure.text.toByteArray 11).isSome ||
+      checkOriginalBytes wrongAzure.text.toByteArray 11 r2 w2 ||
+      !(lowerOriginalPacket ambiguous.text.toByteArray 12).isSome ||
+      checkOriginalBytes ambiguous.text.toByteArray 12 r2 w2 ||
+      (lowerOriginalPacket I116.Examples.rightHead.text.toByteArray 13).isSome ||
+      checkOriginalBytes I116.Examples.rightHead.text.toByteArray 13 r2 w2 ||
+      checkOriginalBytes inspectsRec.text.toByteArray 11 r0 w0 ||
+      checkOriginalBytes positive.text.toByteArray 12 r2 w2 ||
+      checkOriginalBytes (positive.text ++ "#").toByteArray 11 r2 w2 then
+    throw (IO.userError "late mismatch, ambiguity, recursive stop, wrong index, or malformed bytes diverged")
+  if checkOriginalBytes positive.text.toByteArray 11 r2 {w2 with rawAddresses := [1,0,2]} ||
+      checkOriginalBytes releaseStone.text.toByteArray 11 {r3 with steps := r3.steps.reverse} w3 ||
+      checkOriginalBytes actualDirect609.text.toByteArray 4 r1 {w1 with rawSteps := [.selected 2 0]} then
+    throw (IO.userError "ordered raw address or exact step tape not checked")
+  let second := {recLabelCall with binding := "later"}
+  let double := fileOf ((actualDirect609.rows.map SurfaceA1Goal570.Located.value) ++ [.call second])
+  let some (a,u) := referenceClaim double 4 recLabelCall [28] | throw (IO.userError "expected first repeated call")
+  let some (b,v) := referenceClaim double 5 second [28] | throw (IO.userError "expected second repeated call")
+  let src := double.text.toByteArray
+  if !checkOriginalBytes src 4 a u || !checkOriginalBytes src 5 b v ||
+      checkOriginalBytes src 5 a v || checkOriginalBytes src 4 b u then
+    throw (IO.userError "same-file report replay did not respect both byte anchors")
+  IO.println "PASS explicit original Keep/direct/rose/stone; slots 24 versus 30, reversed and reused slots, mismatch after a real write, child/root ambiguity, recursive stop, corrupted bytes, raw tapes, and report-only transfer between two real positive calls"
+
+def run : IO Unit := do
+  validateBoundaryCases
+  let mut actual := (0,0,0,0,0)
+  for item in Archive604.cases do
+    actual := sumCounts actual (← checkArchiveCall item.original.toByteArray item.call)
+  if actual.1+actual.2.1 != 38 || actual.2.2.1 != 22 || actual.2.2.2 != (2,11) then
+    throw (IO.userError s!"unexpected archived partition {repr actual}")
+  IO.println s!"PASS 73 archived original cases: (zero, one, two, mismatch, other)={repr actual}; 780 altered individual fields refused"
+  let mut extra := (0,0,0,0,0)
+  for n in [0,1,2,3,4,5,8,13] do
+    let b := (full n).text.toByteArray
+    for i in [0,1,2,3] do
+      extra := sumCounts extra (← checkArchiveCall b (12+n+i))
+  if extra != (0,0,4,0,28) then
+    throw (IO.userError s!"unexpected synthetic partition {repr extra}")
+  IO.println s!"PASS 32 independent synthetic cases: (zero, one, two, mismatch, other)={repr extra}; 52 altered individual fields refused"
+#eval run
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Canonical610.Replay

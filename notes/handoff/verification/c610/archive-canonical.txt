@@ -1,0 +1,4 @@
+PASS synthetic_files=8 synthetic_calls=32 ordered_child_attempts=144 max_child_rows=13 duplicate_where_owners_distinguished=8 independent_empty_child_controls=4
+PASS explicit original Keep/direct/rose/stone; slots 24 versus 30, reversed and reused slots, mismatch after a real write, child/root ambiguity, recursive stop, corrupted bytes, raw tapes, and report-only transfer between two real positive calls
+PASS 73 archived original cases: (zero, one, two, mismatch, other)=(38, 0, 22, 2, 11); 780 altered individual fields refused
+PASS 32 independent synthetic cases: (zero, one, two, mismatch, other)=(0, 0, 4, 0, 28); 52 altered individual fields refused
