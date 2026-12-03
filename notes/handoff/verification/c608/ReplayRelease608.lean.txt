@@ -1,0 +1,68 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.C607SyntheticInput604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5ReleaseWire608
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.Replay608
+open SurfaceA2Goal594 S1 S1.File596 Inspect.Archive604 Inspect.Synthetic604
+set_option maxRecDepth 24000
+set_option maxHeartbeats 200000000
+
+def checkOne (b : ByteArray) (q : Nat) : IO (Nat × Nat × Nat) := do
+  let some f := decodeOriginalAssociatedFile b
+    | throw (IO.userError "archived authored bytes did not decode")
+  let some (.call c) := atStmt f q
+    | throw (IO.userError "archived row is not its own authored call")
+  let got := readReleaseTicket b q
+  match I116.sourceOutcome f c with
+  | .accepted pick after =>
+    match pick.child with
+    | none =>
+      if got.isSome then throw (IO.userError "no-child source acquired a two-row release")
+      return (0,0,1)
+    | some leaf =>
+      let some t := got | throw (IO.userError s!"ground source written release not read at {q}")
+      let raw := (I116.authoredBaseRows f q c).length
+      let w := wireFromTicket f c t
+      if t.pick != pick || t.after != after || !checkReleaseTicket b q t ||
+        t.post.plan.child.callOwner != q || t.post.plan.child.rawAddress != raw ||
+        t.post.parentAddress != raw+1 || t.rawAddresses != List.range raw ||
+        !t.rawSteps.isEmpty || t.post.plan.child.outputSlot != 4*f.rows.length+2*leaf.source ||
+        t.post.parentSlot != 4*f.rows.length+2*pick.root.source ||
+        w.core.writePlaces.map Prod.fst != [t.post.plan.child.outputSlot,t.post.parentSlot] ||
+        w.core.writePlaces.map Prod.snd != after.writes then
+        throw (IO.userError s!"post-write/source wire differed at archived call {q}")
+      return (1,0,0)
+  | .outputMismatch .. =>
+    if got.isSome || (readParentAfterWrite b q).isSome || !(readAfterWrite b q).isSome then
+      throw (IO.userError "mismatch did not retain only the earlier write")
+    return (0,1,0)
+  | _ =>
+    if got.isSome then throw (IO.userError "unaccepted source acquired a release")
+    return (0,0,1)
+
+def add (a b : Nat × Nat × Nat) : Nat × Nat × Nat :=
+  (a.1+b.1, a.2.1+b.2.1, a.2.2+b.2.2)
+def run : IO Unit := do
+  let mut total := (0,0,0)
+  for f in Archive604.cases do
+    total := add total (← checkOne f.original.toByteArray f.call)
+  if total != (22,2,49) then throw (IO.userError s!"archive partition: {repr total}")
+  IO.println "PASS 73 parser-archived original calls: 22 exact ground releases, 2 retained mismatches, 49 outside this read"
+  let mut syntheticTotal := (0,0,0)
+  let mut rejected := 0
+  for n in [0,1,2,3,4,5,8,13] do
+    let original := (full n).text.toByteArray
+    for delta in [0,1,2,3] do
+      let q := 12+n+delta
+      syntheticTotal := add syntheticTotal (← checkOne original q)
+      if let some claim := readReleaseTicket original q then
+        let other := if delta = 0 then q+2 else q-2
+        if checkReleaseTicket original other claim then
+          throw (IO.userError "copied release ticket crossed a synthetic original call site")
+        rejected := rejected+1
+  if syntheticTotal != (4,0,28) || rejected != 4 then
+    throw (IO.userError s!"synthetic partition: {repr syntheticTotal} / {rejected}")
+  IO.println "PASS 32 synthetic original calls: 4 exact releases, 28 outside, 4 rejected cross-call release replays"
+#eval run
+
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.Replay608

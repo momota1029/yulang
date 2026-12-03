@@ -1,0 +1,30 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS BothWriteModel608
+PASS ParentRhs608
+PASS ParentWrite608
+PASS ParentSound608
+PASS two actual consecutive original writes, distinct reservations and shared fitted readbacks
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.the_second_fresh_literal_preserves_the_first_and_fits_the_complete_graph' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.two_real_literals_are_read_at_their_consecutive_original_addresses' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.the_second_literal_read_is_from_the_same_model_as_the_first' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.the_actual_parent_rhs_uses_its_own_settled_clause_and_original_reservation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.actual_original_parent_write_has_a_fitted_two_row_readback' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.the_actual_closed_mismatch_can_never_write_a_parent_output' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.successful_original_settlement_recovers_fitted_context' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.successful_original_parent_rhs_certifies_written_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.PostOutput.successful_original_parent_post_write_certifies_the_two_rows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
