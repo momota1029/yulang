@@ -1,0 +1,139 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameChildren597
+import Lean.Data.Json
+
+open Lean
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594
+open S1
+open S1.Frame597
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA1Goal570 (Span)
+
+structure Rng where
+  lo : Nat
+  hi : Nat
+  deriving FromJson
+
+def Rng.span (s : Rng) : Span := ⟨s.lo,s.hi⟩
+
+structure RustHead where
+  whereAt : Rng
+  text : String
+  deriving FromJson
+
+structure RustKid where
+  ordinal : Nat
+  owner : String
+  ownerLoc : Rng
+  site : String
+  node : String
+  parent : String
+  container : Rng
+  authored : Rng
+  text : String
+  raw : Rng
+  deriving FromJson
+
+structure RustFile where
+  file : String
+  heads : List RustHead
+  children : List RustKid
+  deriving FromJson
+
+def RustHead.toFrame (o : RustHead) : Frame := ⟨o.whereAt.span,o.text⟩
+
+def toOwner : String → Except String Owner
+  | "roleDecl" => .ok .roleDecl
+  | "implDecl" => .ok .implDecl
+  | s => .error ("unknown owner " ++ s)
+
+def toSite : String → Except String Site
+  | "roleField" => .ok .roleField
+  | "whereClause" => .ok .whereClause
+  | "whereTail" => .ok .whereTail
+  | "whereArg" => .ok .whereArg
+  | "whereRhs" => .ok .whereRhs
+  | "implField" => .ok .implField
+  | "implRhs" => .ok .implRhs
+  | s => .error ("unknown site " ++ s)
+
+def toNode : String → Except String Node
+  | "typeDecl" => .ok .typeDecl
+  | "statement" => .ok .statement
+  | "whereClause" => .ok .whereClause
+  | "indentedBlock" => .ok .indentedBlock
+  | "typeCallTail" => .ok .typeCallTail
+  | "typeExpression" => .ok .typeExpression
+  | "typeNamedArgument" => .ok .typeNamedArgument
+  | s => .error ("unknown node " ++ s)
+
+def RustKid.toReceipt (k : RustKid) : Except String (Mark × Span) := do
+  let kind ← toOwner k.owner
+  let loc ← toSite k.site
+  let node ← toNode k.node
+  let direct ← toNode k.parent
+  return (⟨k.ordinal,kind,k.ownerLoc.span,loc,node,direct,k.container.span,k.authored.span,k.text⟩,k.raw.span)
+
+def testWholeFile (b : ByteArray) (packet : RustFile) : IO (Nat × Nat × Nat) := do
+  let heads := packet.heads.map RustHead.toFrame
+  let kids ← IO.ofExcept (packet.children.mapM RustKid.toReceipt)
+  let some f := verifyFramedCst b heads kids | throw (IO.userError s!"combined gate failed: {packet.file}")
+  unless f.text.toByteArray == b && reconstructFramedBytes heads == b do
+    throw (IO.userError s!"original bytes changed: {packet.file}")
+  for (m,s) in kids do
+    let some owner := heads[m.owner]? | throw (IO.userError "no real parent")
+    unless owner.span == m.ownerSpan && owner.span.startByte ≤ s.startByte &&
+        s.endByte ≤ owner.span.endByte &&
+        owner.raw.toByteArray.extract (s.startByte-owner.span.startByte)
+          (s.endByte-owner.span.startByte) == (rawSpelling m).toByteArray do
+      throw (IO.userError s!"raw child not locally rebased: {packet.file} owner {m.owner}")
+  let a::d::rest := kids | throw (IO.userError "nonempty child control")
+  let edits :=
+    [({a.1 with owner := a.1.owner+1},a.2)::d::rest,
+     (a.1,{a.2 with endByte := a.2.endByte+1})::d::rest,
+     d::a::rest]
+  for bad in edits do
+    unless (verifyFramedCst b heads bad).isNone do
+      throw (IO.userError s!"bad child evidence accepted: {packet.file}")
+  return (heads.length,kids.length,edits.length)
+
+def readNamed
+    (packets : List RustFile) (paths : List String) (name : String) :
+    IO (ByteArray × List Frame × List (Mark × Span)) := do
+  let some p := packets.find? (·.file == name) | throw (IO.userError s!"missing CST {name}")
+  let some path := paths.find? (fun s => (System.FilePath.mk s).fileName == some name)
+    | throw (IO.userError s!"missing source {name}")
+  let b ← IO.FS.readBinFile path
+  let kids ← IO.ofExcept (p.children.mapM RustKid.toReceipt)
+  return (b,p.heads.map RustHead.toFrame,kids)
+
+def main (args : List String) : IO Unit := do
+  let jfile::paths := args | throw (IO.userError "missing probe inputs")
+  let raw ← IO.FS.readFile jfile
+  let packets : List RustFile ← IO.ofExcept (Json.parse raw >>= fromJson?)
+  let mut roots := 0
+  let mut children := 0
+  let mut rejected := 0
+  for p in packets do
+    let some path := paths.find? (fun s => (System.FilePath.mk s).fileName == some p.file)
+      | throw (IO.userError s!"missing original {p.file}")
+    let b ← IO.FS.readBinFile path
+    let (a,c,d) ← testWholeFile b p
+    roots := roots+a
+    children := children+c
+    rejected := rejected+d
+  IO.println s!"RUST-CST-COMBINED\t{packets.length}\t{roots}\t{children}\t{rejected}"
+  let (old,oldRoots,oldKids) ← readNamed packets paths "seed-capture.yu"
+  let (fresh,freshRoots,freshKids) ← readNamed packets paths "same-width-rename.yu"
+  unless old.size == fresh.size && old != fresh && oldKids == freshKids &&
+      oldRoots != freshRoots && (verifyFramedCst fresh oldRoots oldKids).isNone &&
+      (verifyFramedCst fresh freshRoots oldKids).isSome do
+    throw (IO.userError "same-width stale evidence ambiguity")
+  IO.println "STALE\tunchanged child CST on same-width call edit; old roots rejected and new roots accepted"
+  let some orig := String.fromUTF8? old | throw (IO.userError "invalid original")
+  let crlf := (orig.replace "\n" "\r\n").toByteArray
+  let noFinal := old.extract 0 (old.size-1)
+  unless (frameOriginal (old.push 255)).isNone && (frameOriginal noFinal).isNone &&
+      (frameOriginal ("\n\n".toByteArray)).isNone && frameOriginal "\n".toByteArray == some [] &&
+      (frameOriginal crlf).any (fun a => a.length == 1) &&
+      (verifyOwnerFrames crlf ((frameOriginal crlf).getD [])).isNone do
+    throw (IO.userError "UTF-8 or hard framing boundary control failed")
+  IO.println "BOUNDARY\tinvalid UTF-8, missing LF and blank owners rejected; CRLF framing does not authorize grammar"

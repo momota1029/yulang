@@ -1,0 +1,2 @@
+63 standard-only, 1 axiom-free; total 64
+Classical.choice, Quot.sound, propext

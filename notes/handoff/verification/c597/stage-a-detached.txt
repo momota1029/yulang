@@ -1,0 +1,6 @@
+0	1.7	Yulang.GeneralDeclarativeI65I74SurfaceA2S1Frame597
+0	1.67	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameExact597
+0	2.44	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameLex597
+0	1.59	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameRaw597
+0	1.64	Yulang.GeneralDeclarativeI65I74SurfaceA2S1FrameScope597
+PASS 5 strict modules from pinned published sources
