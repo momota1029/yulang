@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+p="$(pwd)"; d="$p/remote"; prefix=Yulang/GeneralDeclarativeI65I74SurfaceA2S5
+lean="$p/../yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin/lean"
+cd "$d/src"; export LEAN_PATH="$d/oleans"
+cmd=("$lean" -j 1 --trust=0 -DwarningAsError=true "--root=$d/src")
+for unit in InspectEnum604 InspectCandidates604 InspectOrder604 InspectDemand604; do
+ n="$prefix$unit"
+ "${cmd[@]}" -o "$d/oleans/$n.olean" "$n.lean"
+ echo "PASS $unit"
+done
+"${cmd[@]}" Audit/Cycle604S5bC.lean > "$d/audit-C.txt"
+cmp "$d/audit-C.txt" ../verification/audit-C.txt
+echo "PASS exact Audit C"
+cp ../verification/Mutate604.lean.txt Mutate604.lean
+"${cmd[@]}" Mutate604.lean > "$d/mutate604.txt"
+cmp "$d/mutate604.txt" ../verification/mutate604-result.txt
+cat "$d/mutate604.txt"

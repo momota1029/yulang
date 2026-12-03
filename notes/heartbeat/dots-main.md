@@ -3,9 +3,9 @@
 cycle: 604
 status: running
 started: 2026-12-03T08:33:47.349865Z
-updated: 2026-12-03T08:53:48.509Z
-elapsed_min: 20.02
-activity: Checked literal prepared head, skip gates and 73 archived first-read traces.
+updated: 2026-12-03T08:58:47.787Z
+elapsed_min: 25.01
+activity: Checked exact child-role attempts and stamps; 1,184 forged trace claims rejected.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c604
 last_local_commit: none
-resume_hint: Reread B and replay. Exact child candidate origin/order and physical trace forgery tests are next.
+resume_hint: Read back C; verify distinct same-operand call ports and repeated literal owners next.

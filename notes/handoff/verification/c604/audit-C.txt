@@ -1,0 +1,27 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.authored_enum_names_are_unique_in_their_physical_rows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.child_head_decoder_reflects_written_head' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.child_role_typed_roster_reads_exactly_its_written_ordinary_attempts' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.typed_child_attempts_preserve_strict_original_ordinal_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.local_comparison_has_the_unique_boolean_truth_mark' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.computed_child_marks_preserve_every_head_and_its_source_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.exact_written_child_receipt_yields_its_actual_demand_stamp' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.child_heads_factor_through_source_ordinary_footprint' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.unchanged_ordinary_child_footprint_preserves_head_attempts_even_if_outputs_change' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.computed_head_mark_iff_direct_written_attempt_and_truth' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

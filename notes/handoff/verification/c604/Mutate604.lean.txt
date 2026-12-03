@@ -1,0 +1,70 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5Archive604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectActual604
+import Yulang.GeneralDeclarativeI65I74SurfaceA2S5InspectGates604
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Mutate604
+open S5 Inspect Inspect.Examples Archive604
+open SurfaceA2Goal594.Actual
+set_option maxRecDepth 22000
+set_option maxHeartbeats 240000000
+
+def fakeSeat : Seat := ⟨9997,9998,9999⟩
+def demandMutations (d : Demand) : List Demand :=
+  [{d with callOwner:=d.callOwner+1000},{d with parent:=fakeSeat},
+   {d with childRole:=d.childRole+1000},{d with capturedBinder:=d.capturedBinder+1000},
+   {d with itemPort:=d.itemPort+1000},{d with clauseByte:=d.clauseByte+1000},
+   {d with outputByte:=d.outputByte+1000}]
+
+def outerMutations : OuterRead → List OuterRead
+  | .named i k q =>
+    [.named (i+1000) k q,.named i (k+1000) q,.named i k (q+1000),.recordRoot i k 2 q]
+  | .recordRoot i l e q =>
+    [.recordRoot (i+1000) l e q,.recordRoot i (l+1000) e q,.recordRoot i l 0 q,
+     .recordRoot i l e (q+1000),.named i l q]
+
+def attemptMutations (ss : List Attempt) : List (List Attempt) :=
+  (if ss.length > 1 then [ss.reverse] else []) ++
+  ss.zipIdx.flatMap fun (a,i) =>
+    let pre := ss.take i
+    let post := ss.drop (i+1)
+    [pre++post,pre++a::a::post,pre++{a with affirmed:=!a.affirmed}::post,
+     pre++{a with implOwner:=a.implOwner+1000}::post,
+     pre++{a with implOrdinal:=a.implOrdinal+1000}::post,
+     pre++{a with expected:=.rigid 9999}::post]
+
+def altered : Trace → List Trace
+  | .noUniqueRoot => [.noWrittenWhere fakeSeat]
+  | .noWrittenWhere s => [.noUniqueRoot,.noWrittenWhere {s with implOwner:=s.implOwner+1000}]
+  | .noChildHead d => .noUniqueRoot :: (demandMutations d).map Trace.noChildHead
+  | .inspected d h a =>
+    [.noUniqueRoot,.noWrittenWhere d.parent,.noChildHead d] ++
+    (demandMutations d).map (fun dd => .inspected dd h a) ++
+    (outerMutations h).map (fun hh => .inspected d hh a) ++
+    (attemptMutations a).map (fun aa => .inspected d h aa)
+
+def checkCase (name text : String) (q : Nat) (trace : Trace) : IO Nat := do
+  let b := text.toByteArray
+  if !checkOriginalTrace b q trace then throw (IO.userError ("genuine trace refused " ++ name))
+  let mut rejected := 0
+  for fake in altered trace do
+    if fake == trace || checkOriginalTrace b q fake then
+      throw (IO.userError s!"mutated first-read claim accepted {name}:{q}: {repr fake}")
+    rejected := rejected + 1
+  return rejected
+
+def run : IO Unit := do
+  let mut rejected := 0
+  for case in Archive604.cases do
+    rejected := rejected + (← checkCase case.sourceName case.original case.call case.expected)
+  let some empty := runOriginal emptyChild604.text.toByteArray 12
+    | throw (IO.userError "no actual empty child baseline")
+  rejected := rejected + (← checkCase "no-child" emptyChild604.text 12 empty)
+  let b := bothLabel604.text.toByteArray
+  let some one := runOriginal b 11 | throw (IO.userError "missing named call")
+  let some two := runOriginal b 12 | throw (IO.userError "missing recursive call")
+  if checkOriginalTrace b 11 two || checkOriginalTrace b 12 one then
+    throw (IO.userError "cross-call observation replay accepted")
+  IO.println s!"PASS original_claims={Archive604.cases.length+1} altered_claims_rejected={rejected} cross_call_replays_rejected=2"
+
+#eval run
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.S5.Inspect.Mutate604
