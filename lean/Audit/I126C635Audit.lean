@@ -1,0 +1,18 @@
+import Audit.I126C635Fixtures
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+
+#print axioms written_decoder635
+#print axioms election_written_exact635
+#print axioms phase_written_exact635
+#print axioms written_only_i126_holds635
+#print axioms swapped_arg_gets_no_match635
+#print axioms physical_slot_injective635
+#print axioms lift_physical_valuation635
+#print axioms read_physical_valuation635
+#print axioms physical_graph_models635
+#print axioms anchored_physical_graph_models635
+#print axioms physical_recovery_from_bytes635
+#print axioms concrete_nested_has_physical635
+#print axioms frozen_physical_model_bridge_refuted635
+#print axioms frozen_i126_combined_refuted635
