@@ -1,0 +1,32 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I122Examples628
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures
+
+#print axioms ScopedCanonicalProjectionDefaultsI122
+#print axioms projection_scope_iff
+#print axioms role_lookup_iff
+#print axioms enum_lookup_iff
+#print axioms tape_exact
+#print axioms selected_iff
+#print axioms completed_type_is_written_choice
+#print axioms completed_method_is_written_choice
+#print axioms explicit_type_never_uses_default_origin
+#print axioms explicit_method_never_uses_default_origin
+#print axioms projection_addresses_are_source_separated
+#print axioms fresh_local_projection_and_release
+#print axioms canonical_source_decodes
+#print axioms decoded_is_canonical
+#print axioms authored_realizes_after_ordinary_projection_and_release
+#print axioms realized_projection_report_recovers_authored_source
+#print axioms scoped_projection_defaults_forward
+#print axioms scoped_projection_defaults_reverse
+#print axioms scoped_canonical_projection_defaults_holds628
+#print axioms different_projection_report_is_refused
+#print axioms default_authored
+#print axioms explicit_authored
+#print axioms frozen_target_holds_on_both_original_files
+#print axioms undeclared_projection_has_no_authored_witness
+#print axioms mismatched_explicit_body_has_no_authored_witness
+#print axioms undeclared_projection_refuses_every_report
+#print axioms mismatched_explicit_body_refuses_every_report

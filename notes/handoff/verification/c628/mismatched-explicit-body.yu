@@ -1,0 +1,37 @@
+enum seed = one
+
+enum stone = one
+
+enum rose = one
+
+enum amber = one
+
+role Container 'x:
+    type item = rose
+    our x.mark: () -> str
+    our x.mark u = "既定"
+
+role Wrap 'x:
+    type out
+    our x.make: () -> out
+
+role Finish 'x:
+    our x.finish: () -> str
+
+impl Container stone:
+    type item = amber
+
+impl Container seed:
+    type item = amber
+    our x.mark u = [amber::one]
+
+impl Wrap (list 'a):
+    where 'a: Container
+    type out = list 'a::item
+    our x.make u = [amber::one]
+
+impl Finish (list 'q):
+    our x.finish u = "finished"
+
+my prepared = [seed::one].make ()
+my final = prepared.finish ()
