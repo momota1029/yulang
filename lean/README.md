@@ -4778,3 +4778,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### I-122: 一意な関連型投影と単純な default（C628）
 
 `ScopedCanonicalProjectionDefaultsI122` は原本 UTF-8 と実呼出し位置から、一件の `list 'a::item` を出力専用変数と名前つき等式に展開し、同名の明示を default より優先する地上の切断。`scoped_canonical_projection_defaults_holds628` はその両方向で、投影元の holder と範囲、予約と実書込み、release 後の普通の読み直しまで照合する。I-121 の再帰・K2 の命題や意味は変更せず、この切断での統合を主張しない。[C628](../notes/handoff/dots-cycle-628.md) と `Audit/I122Complete628.lean` を参照。
+
+### I-123: 投影と default を含む一件の release・単一再帰（C629）
+
+`ScopedCanonicalProjectionRecursiveReleaseI123` の両方向は `scoped_canonical_projection_recursive_release_holds629`。一つの原本と実出現から、書かれた default／明示 member、出力専用の名前つき等式、実 release と fresh な再帰需要を同時に照合する。`label` の達した循環上の where は投影を予約するが、K2 は選出より先で、拒否された子の出力は書かない。`keep` 側では ground な生産者の投影を実際に書き、後続は再帰 item を調べず捕捉する。二つの K2 の読みの一致はこの fresh な主要グラフに限定。一般の K2／構文／型推論の決定ではない。[C629 の報告](../notes/handoff/dots-cycle-629.md) と `Audit/I123Complete629.lean`、`Audit/I123Negative629.lean` を参照。
