@@ -1,0 +1,104 @@
+C622: official Lean 4.35.0, -j 1 --trust=0 -DwarningAsError=true.
+Focused command: yulang-c622/compile.sh Yulang/<C622 module path> (dependency order, unchanged C620 readback closure); same flags standalone/import on dedicated Audit files. No global run.
+Core 10-query readback-equivalent audit (exit 0):
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.positive_original_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.exAuthoredCompletedRelease' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.exOriginalAfterRead' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.fixed_target_applies_to_the_actual_release' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.positive_wire_has_independent_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.bound_cannot_solve_as_equality' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.ordinary_ground_read_is_recomputed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.ground_scope_has_no_actual_positive_return' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.decoded_bytes_are_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.authored_two_children_output_iff_produced' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Final byte and support audits (both exit 0):
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Composition622
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119FixtureBytes622
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.split_all_good_blocks622' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.pair_block_reflect622' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.positive_original_byte_decode' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.literal_realize_exact' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.original_byte_fixture_accepts' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_forged_completion_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_other_issuer_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_stale_grant_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_replaced_write_address_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_prewrite_value_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_nonedge_return_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_empty_return_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.on_original_bytes_one_way_alias_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119ByteFinal622
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.literal_realize_exact' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.actual_post_release_wire_accepts' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_forged_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_other_issuer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_stale_grant' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_replaced_write_address' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_prewrite_value' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_nonedge_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_empty_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.rejects_one_way_alias' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119WireSupport622
+
+Independent #eval under the strict harness (supplemental, not a proof): positive true; 9 wire negatives [false,false,false,false,false,false,false,false,false].
+Source 0ded18e0e1ace70ac23348b48195b40d01ac7553: all 23 artifact paths compared byte-exact; see pins.json. Whole-repository build and Rust parse_file were not run.

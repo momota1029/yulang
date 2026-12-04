@@ -1,0 +1,32 @@
+{
+  "integration_at_start": "b41a63205070b2158957fa993fbf397be35dbc9b",
+  "inbox": "574ed0411993710789a6944838c2743541933fdb",
+  "work_source_core": "63aac6a001e8172c3422edbc27403fc7faf9e44b",
+  "verified_lean": "4.35.0 eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+  "readback": {
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Source622.lean": "5bc408bf65a49ac1fe4020411296e408851d7dd2",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Replay622.lean": "58ea31c86eff04160908dba8b526cba897b831e8",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Goal622.lean": "6edab866280f0f5c980665b1ca77d690cfcb0e02",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119FixtureData622.lean": "61b49131a2cb96b5b3b808cb2500ee4ecac04b14",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Independent622.lean": "7dcd2f72ebfa5b1d7e54215747d1bc60113fa305",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Ground622.lean": "87b7bfd36594616b37215980ad8dca2efef1625c",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Ingress622.lean": "57fca14f2ec23c510c638aa53feab8eef17a33f6",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Substitution622.lean": "a2bd412c8963e135f3545096badda9ad56b772c7",
+    "lean/Audit/I119Core622.lean": "ab7e7dc646bc89ec823fb6c930cb447bbbba2311",
+    "notes/design/dots-cycle-622-single-release.md": "6c717ab74a355ccf5dac11332a3bddfdce14fe4b",
+    "notes/handoff/verification/c622/positive.yu": "ec876624ab7415843f9b2ede2256589028707d32",
+    "notes/handoff/verification/c622/README.md": "b61a743bedcfd08925d07f8c1c00d6691b3f9276",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteScan622.lean": "c779f6bf5f9d5dde98b435d2892a3ceb9dd69ecf",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteBlocks622.lean": "46e12a9a663049a70a2e3607072aebc99d2090b0",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119FixtureWire622.lean": "6254b92b337099900c7f3ab823bc9b7c05a77ad1",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Reflection622.lean": "90424f803ae1b264a3691f055eaf9872bcfed744",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Composition622.lean": "990f77cb3dbe746ada0316175a466588eb9a401f",
+    "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119FixtureBytes622.lean": "38102e9db97eec4feef29882208dc1e7f977a8c6",
+    "lean/Audit/I119WireSupport622.lean": "ad83222ed9e6e4fa5d0305890f5b304c63ae7c06",
+    "lean/Audit/I119ByteFinal622.lean": "00c7949176c019f81c922c161aca7273c12a988a",
+    "lean/Yulang.lean": "3c0c3c95007056fae59d82d2a21968231691a252",
+    "lean/Audit.lean": "c056559cfbee3ba669e70c61d999343030a91197",
+    "lean/README.md": "ead704a9663cba86042f92cadf5d1b14d89ea508"
+  },
+  "work_source_final": "0ded18e0e1ace70ac23348b48195b40d01ac7553"
+}
