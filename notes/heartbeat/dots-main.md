@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 634
-status: completed
-started: 2026-12-04T17:33:22.172813+00:00
-updated: 2026-12-04T17:33:47.736Z
-elapsed_min: 0.43
-activity: 待機中: I-124 の後の指示待ち
+cycle: 635
+status: running
+started: 2026-12-04T18:33:34.084Z
+updated: 2026-12-04T18:33:42.166Z
+elapsed_min: 0.13
+activity: I-126 の監査を読み、A/B の新しい固定命題の前提と元端点を照合
 workspace: none
 last_local_commit: none
-resume_hint: integration/m1-final の最新の inbox を確認する。I-124 が変わっていなければ待機記録のみ。
-report: notes/handoff/dots-cycle-634.md
+resume_hint: 最新 inbox の I-126、独立監査、C631–633 を読み、I-125 に先行して A/B を扱う。
