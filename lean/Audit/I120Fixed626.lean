@@ -1,0 +1,17 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I120Fixture626
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I120Forward626
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+
+#print axioms I120.ScopedCanonicalLiteralTerminalReleaseI120
+#print axioms I120.positive_authored626
+#print axioms I120.fixed_target_applies_to_positive626
+#print axioms I120.positive_exact_receipt626
+#print axioms I120.c623_mutation_fails_authored626
+#print axioms I120.c623_exact_bytes_fail_authored626
+#print axioms I120.authored_reads_execute626
+#print axioms I120.executed_reads_are_authored626
+#print axioms I120.report_is_exact626
+#print axioms I120.authored_literal_realizes626
+#print axioms I120.scoped_literal_terminal_forward626
+#print axioms C623Body.frozen_positive_has_counterexample
