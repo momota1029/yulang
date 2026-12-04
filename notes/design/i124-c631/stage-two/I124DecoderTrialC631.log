@@ -1,0 +1,16 @@
+PASS trial-reads-authored-nested-original-exactly
+PASS old-run-with-trial-nested-file-keeps-row-12
+PASS trial-reads-nested-where-input
+PASS frozen-where-input-repeats-the-pattern-loss
+PASS old-fixture-decode-and-wire-preserved cross-structural-nominal-tie.yu
+PASS old-fixture-decode-and-wire-preserved head-arity-mismatch.yu
+PASS old-fixture-decode-and-wire-preserved other-position-mismatch-first.yu
+PASS old-fixture-decode-and-wire-preserved other-position-mismatch-last.yu
+PASS old-fixture-decode-and-wire-preserved output-is-not-input.yu
+PASS old-fixture-decode-and-wire-preserved output-only-used-as-input.yu
+PASS old-fixture-decode-and-wire-preserved paterson-count.yu
+PASS old-fixture-decode-and-wire-preserved paterson-size.yu
+PASS old-fixture-decode-and-wire-preserved second-distinguishes.yu
+PASS old-fixture-decode-and-wire-preserved second-position-k2.yu
+PASS old-fixture-decode-and-wire-preserved swapped-head.yu
+PASS old-fixture-decode-and-wire-preserved two-input-where-k2.yu
