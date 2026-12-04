@@ -1,0 +1,19 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairMetadata633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairElection633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairGuards633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairIngress633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairReservation633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairPhase633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairForward633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairReverseRun633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairTokenSound633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairFileSound633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairCanonical633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124StageTwoRepairProof633
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I124RepairDuplicateControls633
+PASS exact replay of phase1-axioms
+PASS exact replay of final-axioms
+PASS exact replay of runtime-proof
+PASS exact replay of runtime-frozen
+Focused independent readback complete; no full package build.
