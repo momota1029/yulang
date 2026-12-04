@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 623
-status: completed
-started: 2026-12-04T03:27:09.003197+00:00
-updated: 2026-12-04T04:10:47.234Z
-elapsed_min: 43.64
-activity: 固定前向きの反例、全称の元バイト復元、受理時の実書込み・grant・後続の再選出を検証・報告。
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c623
+cycle: 624
+status: running
+started: 2026-12-04T04:33:40.530941+00:00
+updated: 2026-12-04T04:34:05.443Z
+elapsed_min: 0.42
+activity: I-119 の期限。固定前向きの反例と元ファイルを独立に再照合。
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c624
 last_local_commit: none
-resume_hint: 次は C624 の期限。同じ I-119 のままなら反例を参照して固定した偽の方向は再開しない。新しい命題と範囲は指示を待つ。
-report: notes/handoff/dots-cycle-623.md
+resume_hint: C623 を土台に、凍結命題の反例を再検証して期限報告。C622 の定義は変更せず、報告後は新指示待ち。
