@@ -1,0 +1,119 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+Fri Dec  4 03:50:48 UTC 2026
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119RosterRole623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Roster623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119CheckGuard623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyData623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyReject623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyDecode623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodySource623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyCounter623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteToken623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteAtoms623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteLines623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteRows623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteImpl623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteClean623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteBlock623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119CanonicalDecode623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119EnumLookup623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119TerminalChild623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119PostRead623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyWire623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119OriginalOffsets623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119OriginalSites623
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.role_lookup_matches_authored_position623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.scanned_seat_iff_declared623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.roster_matches_authored_order623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.selection_matches_authored_wins623' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.selected_roster_matches_source623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.authored_exact_tape_is_the_roster623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119Roster623
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.positive_original_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.positive_assembled_bytes622' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exAuthoredCompletedRelease' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exOriginalAfterRead' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.altered_terminal_child_has_no_result' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.rejected_realization' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.decoder_then_realization_rejects623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.all_wires_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119ChildBody623
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.split2_clean_tokens623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.splitFirst_after_clean_token623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.parse_declaration_block623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.parse_final_calls_block623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_top_level_decomposition623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_blocks_clean623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_blocks_parse623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_original_byte_ingress_holds623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119Ingress623
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.enum_lookup_matches_authored_position623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.terminal_child_iff_written_literal623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.post_write_ground_replay623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.counter_file_has_exact_declared_wire623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exact_declared_wire_rejected623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119TerminalAndReplay623
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.factor_written_impl_source623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.factor_canonical_consumer_source623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.original_release_write_sites623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.original_release_grant_use_site623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119OriginalSites623

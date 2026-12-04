@@ -1,0 +1,11 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119CanonicalDecode623
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms split2_clean_tokens623
+#print axioms splitFirst_after_clean_token623
+#print axioms parse_declaration_block623
+#print axioms parse_final_calls_block623
+#print axioms canonical_top_level_decomposition623
+#print axioms canonical_blocks_clean623
+#print axioms canonical_blocks_parse623
+#print axioms canonical_original_byte_ingress_holds623

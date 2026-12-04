@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119TerminalChild623
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119ChildBodyWire623
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms enum_lookup_matches_authored_position623
+#print axioms terminal_child_iff_written_literal623
+#print axioms post_write_ground_replay623
+#print axioms C623Body.counter_file_has_exact_declared_wire623
+#print axioms C623Body.exact_declared_wire_rejected623

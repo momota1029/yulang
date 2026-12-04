@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119OriginalSites623
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms factor_written_impl_source623
+#print axioms factor_canonical_consumer_source623
+#print axioms original_release_write_sites623
+#print axioms original_release_grant_use_site623

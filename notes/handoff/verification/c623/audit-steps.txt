@@ -1,0 +1,14 @@
+Lean 4.35.0 (official release eb6cafb7290e8bd5f2937522d8d804f58f02bafc).
+Clean focused replay used an empty C623 output directory with the prior exact
+C622/I118 dependency modules addressable; compiled each listed C623 module
+and ran each listed Audit unit as a standalone input.
+
+Modules:
+  lean -j 1 --trust=0 -DwarningAsError=true -o <separate-output>/<module>.olean <module>.lean
+Audit units:
+  lean -j 1 --trust=0 -DwarningAsError=true <audit-unit>.lean
+
+Baseline full-project Lake and tools/verify-lean.sh were not run, per the
+standing focused-build rule. No verified Rust parser/type-check run for the
+C623 fixture. Some exploratory all-in-one proof attempts exhausted memory;
+the clean final replay uses the separated decoder/source/realization units.
