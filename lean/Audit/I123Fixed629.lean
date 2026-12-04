@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Graph629
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123
+
+#print axioms ScopedCanonicalProjectionRecursiveReleaseI123
+#print axioms composed_fresh_graph_exact
+#print axioms k2_readings_agree_on_the_composed_fresh_principal_fragment
+#print axioms actual_item_has_the_genuine_return
+#print axioms outer_capture_has_no_return
+#print axioms raw_rhs_bound_has_no_reverse_in_composition
+#print axioms generated_output_has_no_fresh_edge
+#print axioms directed_evidence_cannot_fill_a_fresh_slot
