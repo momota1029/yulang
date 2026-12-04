@@ -24,7 +24,8 @@ def checkC620Corpus (d : System.FilePath) : IO Unit := do
   if !(same ++ parse ++ physical :: corruptions ++ [stable,ambiguity,mismatch]).all id then
     throw (IO.userError "C620 byte corpus regression")
 
-#eval do
+def runC620FromCheckout : IO Unit := do
   let published : System.FilePath := "../notes/handoff/verification/c620"
   let path ← if ← (published / "positive.yu").pathExists then pure published else pure "../fixtures"
   checkC620Corpus path
+#eval runC620FromCheckout
