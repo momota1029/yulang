@@ -3,9 +3,9 @@
 cycle: 622
 status: running
 started: 2026-12-04T02:34:48.106Z
-updated: 2026-12-04T03:04:37.071Z
-elapsed_min: 29.82
-activity: I-119 固定命題と実バイト正例の独立前提適用を中間公開。元入口の陽性・陰性の kernel 検査を分割中
+updated: 2026-12-04T03:14:36.928Z
+elapsed_min: 39.81
+activity: 固定命題・独立正例を読み戻し済み。一正九負の実バイト無条件証明を部品から合成中
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c622
 last_local_commit: none
-resume_hint: 公開済み Source/Replay/Goal/FixtureData/Independent/Ground/Ingress/Substitution と専用監査から再開。実行の一正九負は PASS。全称の双方向は未証明。
+resume_hint: 公開 C622 core 63aac6a001e8 を保持。ByteScan/ByteBlocks/Reflection/FixtureWire は strict PASS。FixtureBytes の合成と公理監査を確認し、未通過分は明示する。新しい統合監査は C620 のみ合格、inbox は同じ。
