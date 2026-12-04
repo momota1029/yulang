@@ -1,0 +1,161 @@
+C627 independent output-directory replay; published source a7e696bc5b28255f3f32ca1fcff6ca7764ba70cf
+19 exact source/audit/fixture blob readbacks:
+7df8e19067155c83c69a3493613f9358cf3ed564  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Complete627.lean
+5762386963e72b81b63b78b2d816fb30ac1a4e0e  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Controls627.lean
+81d23e9b7d17131845dc2b112104ad9b1197585b  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121DemandOrigin627.lean
+5a16424e3277af0a7ceac6d7e45678c4f87d8617  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121DemandProof627.lean
+f8dee21ef709206e5ab18090f34ca4efe290b8e6  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Fixtures627.lean
+39a756f1763e9d737be2c925676b9cf48e7b4aba  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Goal627.lean
+ea18c7cda2e4ba8c696374a2f2bd91cf67a48ef0  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121GraphProof627.lean
+754819521ffc571e699e3f0b944e1ee820a9d434  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Ingress627.lean
+d2d1fc85b1a41bcb5da543b3cbbc0a6ae99079e4  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Lex627.lean
+6b0aeb88b6cb841019dff028fc14d46b907461c8  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121OriginProof627.lean
+a9edfab2834e7a2c8b435ed11f55f1bc200abf23  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121ProduceProof627.lean
+a704f11d16bec54f14a4104116801318cda1914c  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121RealizeProof627.lean
+4c25bb8cd982257850cfbb126f66d18a6da49fe9  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Replay627.lean
+8f77f3193cfcb80578ea8f735907074d9bfdc0f1  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Reverse627.lean
+87872b2db692af74f46938f9b7c88e237e2d2b50  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I121Source627.lean
+b71b9323b1c061aa3fa4f9655ac9853105bd4ced  lean/Audit/I121C627.lean
+d1060621f3d0a2c4939c2e8f90f63fd2e30ec99a  notes/handoff/verification/c627/label-after-release.yu
+a350feda96c1a39c22fd2b899ebf643ac3fc5e2e  notes/handoff/verification/c627/keep-after-release.yu
+467773ea648e78332a53b590ab43a2073f531d15  notes/handoff/verification/c627/Replay627.lean
+
+toolchain:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+focused options: -j 1 --trust=0 -DwarningAsError=true
+strict module Source627: PASS
+strict module Replay627: PASS
+strict module Goal627: PASS
+strict module ProduceProof627: PASS
+strict module GraphProof627: PASS
+strict module DemandProof627: PASS
+strict module OriginProof627: PASS
+strict module RealizeProof627: PASS
+strict module DemandOrigin627: PASS
+strict module Ingress627: PASS
+strict module Lex627: PASS
+strict module Reverse627: PASS
+strict module Complete627: PASS
+strict module Fixtures627: PASS
+strict module Controls627: PASS
+=== AXIOMS ===
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.ScopedCanonicalRecursiveReleaseI121' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.canonical_document_bytes_are_actually_decoded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.decoded_document_uses_actual_canonical_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.actual_producer_reads_its_authored_fields' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.actual_producer_recovers_written_origins' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.released_value_controls_the_actual_recursion_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.fresh_component_has_the_regular_principal_solution' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.actual_fresh_graph_is_the_written_shape' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.no_raw_alias_from_the_rhs_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.written_item_has_its_one_edge_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.outer_root_is_not_on_any_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.k2_readings_agree_on_the_fresh_principal_fragment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.actual_demands_replay' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.actual_reads_recover_all_authored_demands' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.scoped_recursive_release_forward' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.scoped_recursive_release_reverse' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.scoped_canonical_recursive_release_holds627' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.accepted_original_does_not_choose_between_k2_readings' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures.label_authored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures.keep_authored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures.both_real_sources_apply_to_the_frozen_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures.fixed_target_applies_to_both_byte_examples' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures.exact_source_accepts_only_one_report_and_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures.a_changed_wire_field_is_refused' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+=== FILE REPLAY ===
+PASS exact-1138-byte-label
+PASS exact-1137-byte-keep
+PASS actual-label-K2
+PASS actual-keep-selected
+PASS leaf-field-site
+PASS recursive-body-application-site
+PASS real-release-use-site
+PASS raw-app-edge-and-solved-return
+PASS mismatched-annotation-still-decodes
+PASS mismatched-annotation-cannot-release
+PASS wrong-binding-still-decodes
+PASS wrong-binding-cannot-read-release
+PASS renamed-actual-field-certificate
+PASS K2-before-candidate-ambiguity
+PASS forged-non-graph-edge
+PASS empty-return
+PASS actual-edge-wrong-root
+PASS wrong-ordinal
+PASS stale-graph-return
+PASS wrong-owner
+PASS wrong-issuer
+PASS substituted-write-address
+PASS directed-bound
+PASS stale-grant
+PASS forged-completion
+PASS removed-fresh-graph
+PASS K2-forged-kept-report
+PASS capture-forged-inspection
+([{ address := 101, origin := { lo := 521, hi := 554 }, value := 2 },
+  { address := 130, origin := { lo := 555, hi := 592 }, value := 3 },
+  { address := 100, origin := { lo := 608, hi := 610 }, value := 2 }],
+ { issuer := { call := 18, owner := 10 }, address := 100, useSite := { lo := 1119, hi := 1127 }, phase := 1 },
+ [(69, 68), (68, 79), (79, 68)],
+ [{ src := 78, target := 68, field := none }, { src := 68, target := 68, field := some 1890948035 }],
+ [{ point := { call := 19,
+               owner := 14,
+               place := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Endpoint.child 0,
+               site := { lo := 858, hi := 887 },
+               role := "Label",
+               raw := 79,
+               inspected := 68 },
+    graphOwner := 17,
+    round := 1,
+    issuer := { call := 18, owner := 10 },
+    path := [{ src := 68, target := 68, field := some 1890948035 }] }])
+
+EXIT: 0 (15 strict modules; 24 axiom queries; 28 replay checks).
