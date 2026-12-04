@@ -38,3 +38,9 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.frozen_i126_combined_refuted635' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.direct_right_written635' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.direct_right_bytes_and_physical635' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

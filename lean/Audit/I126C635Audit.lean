@@ -1,4 +1,5 @@
 import Audit.I126C635Fixtures
+import Audit.I126C635DirectFixture
 
 open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
 
@@ -16,3 +17,6 @@ open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
 #print axioms concrete_nested_has_physical635
 #print axioms frozen_physical_model_bridge_refuted635
 #print axioms frozen_i126_combined_refuted635
+
+#print axioms direct_right_written635
+#print axioms direct_right_bytes_and_physical635
