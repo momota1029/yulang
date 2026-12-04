@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 621
-status: completed
-started: 2026-12-04T01:29:02.193699+00:00
-updated: 2026-12-04T01:29:51.539Z
-elapsed_min: 0.82
-activity: 待機中: I-118 の後の指示待ち
-workspace: none
+cycle: 622
+status: running
+started: 2026-12-04T02:34:48.106Z
+updated: 2026-12-04T02:36:18.273Z
+elapsed_min: 1.50
+activity: I-119 の元 release と後続需要を spec と実バイト上で照合中
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c622
 last_local_commit: none
-resume_hint: 次回も最新の inbox を確認し、新しい指示がなければ待機の手順だけを行う。
-report: notes/handoff/dots-cycle-621.md
+resume_hint: integration/m1-final b41a63205070 と I-119 を確認。固定した I-118 は変更せず、一件の release の元イベント認可を spec から確かめる。
