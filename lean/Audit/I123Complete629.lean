@@ -1,0 +1,27 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Controls629
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123
+
+#print axioms ScopedCanonicalProjectionRecursiveReleaseI123
+#print axioms canonical_bytes_decode
+#print axioms decoded_source_is_canonical
+#print axioms authored_producer_replays
+#print axioms actual_producer_has_origin
+#print axioms read_shape
+#print axioms demand_read_iff
+#print axioms written_demands_replay
+#print axioms executed_demands_are_authored
+#print axioms actual_returns_match_written
+#print axioms authored_phase_order
+#print axioms actual_phase_recovers_source
+#print axioms composed_authored_replay
+#print axioms actual_replay_recovers_source
+#print axioms scoped_projection_recursive_release_forward
+#print axioms scoped_projection_recursive_release_reverse
+#print axioms scoped_canonical_projection_recursive_release_holds629
+#print axioms k2_readings_agree_on_the_composed_fresh_principal_fragment
+#print axioms accepted_source_has_both_principal_k2_readings
+#print axioms generated_output_has_no_fresh_edge
+#print axioms a_forged_generated_return_is_never_accepted
+#print axioms accepted_projection_recursive_wire_unique
+#print axioms both_composed_fixtures_inhabit_the_fixed_theorem

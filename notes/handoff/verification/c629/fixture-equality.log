@@ -1,0 +1,5 @@
+PASS exact Lean witness bytes: label-default (967)
+PASS exact Lean witness bytes: keep-explicit (943)
+PASS exact Lean witness bytes: undeclared-member (969)
+PASS exact Lean witness bytes: wrong-explicit-body (941)
+PASS exact Lean witness bytes: wrong-impl-type (945)
