@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 632
-status: completed
-started: 2026-12-04T12:30:18.991649+00:00
-updated: 2026-12-04T15:52:02.899Z
-elapsed_min: 20.87
-activity: recovered: independently fixed the two owner-approved repairs without altering the original
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c632
+cycle: 633
+status: running
+started: 2026-12-04T16:34:14.425Z
+updated: 2026-12-04T16:34:14.425Z
+elapsed_min: 0
+activity: verify the latest integration inbox and start the owner-approved I-124 stage-2 exactness obligations
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c633
 last_local_commit: none
-resume_hint: read latest inbox and notes/design/i124-stage2-repair-approved/README.md; continue the separately fixed repaired proposition, semantic directions pending
-report: notes/handoff/dots-cycle-632.md
+resume_hint: retain the C631 refutation, both frozen frames and the latest C632 outputs; prove only supplementary named obligations.
