@@ -1,0 +1,7 @@
+# C633: two semantic directions up to the exact byte boundary
+
+The separately fixed `ScopedTwoOrdinaryStructuralInputsRepairedI124` and all original frozen files are unchanged. The complete original-byte forward implication is proved as `repaired_stage_two_forward633`. The semantic run on the source returned by the actual decoder has an unconditional reverse, `repaired_run_recovers_raw633`: it recovers the raw written witness, independent report and exact port properties. The only outstanding top-level step is to show, without already assuming canonical data, that successful decoding recovers `CanonicalMulti` on the same bytes and occurrence.
+
+The proof relates both real ordinary positions before election. An eligible where captures its own actual input; the one projected member is reconstructed as a unique written holder at the real where ordinal. The actual arity and metadata gates inspect even negative recorded rows. The outcome checks ordinary candidates only, and the existing exact K2 scan precedes election. No source supplied fitted tape, adopted default marker, grant, report, reservation, or graph is used.
+
+Eight focused new modules and the 16 focused axiom queries ran on Lean 4.35.0 with `-j1 --trust=0 -DwarningAsError=true`; the declarations depend only on the standard three axioms. No whole-repository verification or accepted public theorem of both directions is claimed at this checkpoint.

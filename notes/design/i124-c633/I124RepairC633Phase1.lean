@@ -1,0 +1,20 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124RepairReverseRun633
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+
+#print axioms consumer_output_shape_exact633
+#print axioms repaired_metadata_present_exact633
+#print axioms election_support_exact633
+#print axioms repaired_election_exact633
+#print axioms repaired_election_exists633
+#print axioms actual_use_source_exact633
+#print axioms single_written_use_exact633
+#print axioms exact_written_wire_ports633
+#print axioms ground_method_separation_exact633
+#print axioms repaired_declaration_guard_exact633
+#print axioms reached_reservation_exact633
+#print axioms raw_projected_phase_builds_reservation633
+#print axioms final_recovers_raw_phase633
+#print axioms repaired_written_source_runs633
+#print axioms repaired_stage_two_forward633
+#print axioms repaired_run_recovers_raw633
