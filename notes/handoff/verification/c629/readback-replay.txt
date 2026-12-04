@@ -1,0 +1,274 @@
+# C629 exact published-source replay
+Core source 47a8dbf50605ad9d2a785aa0d4d6f45c262c619c; formal negatives 3cac945e49493b0900a63183234a3dcd393dde68; append-only registration d791076dcedf56ad299266a55f546bbf257d45ea.
+49 published artifacts read back exactly, and three aggregate text files verified as append-only. Lean -j 1 --trust=0 -DwarningAsError=true; read-only previously checked prerequisite objects; new outputs in a separate directory.
+Core replay exit 0; negative build and audit exit 0. 22 focused project modules, four audit files, 55 axiom checks, 43 runtime PASS entries.
+
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Source629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Replay629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Goal629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Graph629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Registry629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Defaults629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Projection629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Child629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Fixtures629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Produce629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Demand629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Read629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Phase629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Forward629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Ingress629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Lex629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123ProduceOrigin629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Reverse629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Bytes629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Complete629.lean
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Controls629.lean
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.ScopedCanonicalProjectionRecursiveReleaseI123' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.composed_fresh_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.k2_readings_agree_on_the_composed_fresh_principal_fragment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.actual_item_has_the_genuine_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.outer_capture_has_no_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.raw_rhs_bound_has_no_reverse_in_composition' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.generated_output_has_no_fresh_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.directed_evidence_cannot_fill_a_fresh_slot' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.role_lookup_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.enum_lookup_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.member_lookup_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.scan_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.tape_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.selected_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.effective_body_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.effective_type_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.explicit_body_never_uses_default' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.explicit_type_never_uses_default' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.projection_lookup_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.reservation_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.authored_child_replays' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.actual_child_has_authored_origin' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.authored_producer_replays' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.two_real_files_have_canonical_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.both_original_fixtures_have_all_authored_premises' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.fixed_proposition_applied_to_the_actual_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.ScopedCanonicalProjectionRecursiveReleaseI123' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.canonical_bytes_decode' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.decoded_source_is_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.authored_producer_replays' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.actual_producer_has_origin' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.read_shape' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.demand_read_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.written_demands_replay' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.executed_demands_are_authored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.actual_returns_match_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.authored_phase_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.actual_phase_recovers_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.composed_authored_replay' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.actual_replay_recovers_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.scoped_projection_recursive_release_forward' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.scoped_projection_recursive_release_reverse' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.scoped_canonical_projection_recursive_release_holds629' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.k2_readings_agree_on_the_composed_fresh_principal_fragment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.accepted_source_has_both_principal_k2_readings' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.generated_output_has_no_fresh_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.a_forged_generated_return_is_never_accepted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.accepted_projection_recursive_wire_unique' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.both_composed_fixtures_inhabit_the_fixed_theorem' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS label outcome and accepted exact wire
+PASS default and explicit chosen in one original
+PASS default source versus explicit source byte slices
+PASS projection originates at reached where and actual RHS
+PASS label has reservation but no cyclic-child write
+PASS exact fresh record edge; no generator in either edge list
+PASS generated fresh output is not a return middle node
+PASS empty, missing and forged paths
+PASS actual edge attached to wrong endpoint and changed K2 position
+PASS stale round and foreign graph owner or issuer
+PASS fabricated owner, position or reservation address
+PASS raw bound cannot alias RHS or invent converse
+PASS ordinary release requires exact current equality, grant and issuer
+PASS wrong call and fake selection
+PASS exact actual release use and recursion RHS byte spans
+PASS keep selected, exact same composed checker
+PASS explicit overrides two written defaults; other child uses defaults
+PASS real written generated address then list witness; one nominal release
+PASS refuse claimed default over explicit or forged projection write
+PASS refuse attaching a fabricated return to root
+PASS both defaults/explicit distributions independently run
+PASS K2 precedes ambiguity with two root hits
+PASS undeclared-member decodes as source, but guards reject
+PASS wrong-impl-type decodes as source, but guards reject
+PASS wrong-explicit-body decodes as source, but guards reject
+PASS wrong-recursion-callee decodes as source, but guards reject
+PASS wrong-annotation decodes as source, but guards reject
+PASS wrong-release-use decodes as source, but guards reject
+PASS same source layout with changed field has a different real graph
+label: (14,
+ 15,
+ some { site := { owner := 12, outputOrdinal := 0, output := "out", binder := "a", member := "out" },
+   rhs := { lo := 809, hi := 821 },
+   holder := 4,
+   whereOrdinal := 0,
+   whereSite := { lo := 770, hi := 793 },
+   whereRole := "LeftLabel",
+   generated := 140,
+   outputSlot := 156,
+   namedEquation := { ordinaryInput := "a", role := "LeftLabel", child := 0, member := "out", target := 140 } },
+ [{ point := { call := 15,
+               owner := 12,
+               place := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Endpoint.child 0,
+               site := { lo := 770, hi := 793 },
+               role := "LeftLabel",
+               raw := 63,
+               inspected := 52 },
+    graphOwner := 13,
+    round := 1,
+    issuer := { call := 14, owner := 10 },
+    path := [{ src := 52, target := 52, field := some 1890948035 }] }])
+keep: (14,
+ 15,
+ some { site := { owner := 10, outputOrdinal := 1, output := "witness", binder := "a", member := "out" },
+   rhs := { lo := 689, hi := 701 },
+   holder := 4,
+   whereOrdinal := 0,
+   whereSite := { lo := 579, hi := 612 },
+   whereRole := "LeftLabel",
+   generated := 138,
+   outputSlot := 154,
+   namedEquation := { ordinaryInput := "a", role := "LeftLabel", child := 0, member := "out", target := 138 } },
+ [{ address := 138,
+    site := { lo := 689, hi := 701 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.nominal 2 },
+  { address := 154,
+    site := { lo := 689, hi := 701 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.singletonList 2 }])
+PASS exact Lean witness bytes: label-default (967)
+PASS exact Lean witness bytes: keep-explicit (943)
+PASS exact Lean witness bytes: undeclared-member (969)
+PASS exact Lean witness bytes: wrong-explicit-body (941)
+PASS exact Lean witness bytes: wrong-impl-type (945)
+PASS C627 genuine edge but wrong written root point
+PASS C627 substituted grant address and removed fresh graph
+PASS C627 forged edge target is the non-aliased raw RHS
+PASS C627 renamed actual recursion and field, old certificate invalid
+PASS C628 default versus explicit leaves do not change ordinary elections
+PASS C628 forged default type over explicit and wrong projection write origins
+PASS C628 two same ordinary heads with distinct named outputs remain ambiguous
+PASS explicit rose beats a different written default azure on the actually projected leaf
+PASS exact raw directed and ordinary-equality constraints survive projected release
+
+BUILD Yulang/GeneralDeclarativeI65I74SurfaceA2I123Negative629.lean
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.missing_member_bytes_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.wrong_body_bytes_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.wrong_type_bytes_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.undeclared_projection_rejects_every_report_and_source_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.incompatible_explicit_body_rejects_every_report_and_source_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures.incompatible_explicit_type_rejects_every_report_and_source_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
