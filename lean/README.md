@@ -4756,3 +4756,7 @@ C616 shares the actual ordered recursive declaration list between the ranked S2 
 C617 checks ordered batches from one original file preparation against the exact individual-call entry. The optional evaluator preserves repeated positions even when computing per distinct index. See [focused reproduction](../notes/handoff/verification/c617/README.md).
 
 C618 adds an ordered claim validator with one original-call reference on first use (including recorded failure), exact physical and legacy verdicts per claim, and no caller-supplied cache or certification packet. See [focused reproduction](../notes/handoff/verification/c618/README.md).
+
+### I-118: two same-phase literal where sites (C620)
+
+`I118.scoped_canonical_original_two_where_checker_holds` proves the frozen byte-only goal `ScopedCanonicalTwoWhereI118` for the ordinary canonical ground-list fragment. All three tapes retain false marks in original implementation order, the two clause ranges are distinct UTF-8 slices, the first write preserves the prior S2 address, and the fitted post-state interprets the actual raw equations. The original-byte example exercises both siblings and a losing seat; negative controls keep overlap and late named-output mismatch within grammar. The C610/I-116 one-child boundary is unchanged. See [C620](../notes/handoff/dots-cycle-620.md). This is not a Rust-parser or general Yulang proof.
