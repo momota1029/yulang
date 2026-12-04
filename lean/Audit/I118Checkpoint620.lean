@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I118FixtureSource620
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118
+#print axioms ScopedCanonicalTwoWhereI118
+#print axioms decoded_is_canonical
+#print axioms scan_document_reads_canonical_layout
+#print axioms tape_reconstructs_the_three_source_rosters
+#print axioms executable_winner_iff_source_winner
+#print axioms original_tape_is_unique
+#print axioms c612_role_eligibility_agrees_on_projection
+#print axioms new_mark_reads_legacy_s3_impl_ordinal
+#print axioms reservation_is_injective
+#print axioms assigned_ground_state_really_fits_the_three_physical_writes
+#print axioms original_two_where_spans_really_slice_distinct_tokens
+#print axioms Examples.positive_in_independent_reference
+#print axioms Examples.apply_fixed_goal_to_the_genuine_two_child_file

@@ -1,0 +1,39 @@
+enum seed = one
+
+enum stone = one
+
+enum rose = one
+
+enum azure = one
+
+role LeftLabel 'x:
+    type out
+    our x.left_label: () -> str
+
+role RightLabel 'x:
+    type out
+    our x.right_label: () -> str
+
+role PairLabel 'x:
+    type out
+    our x.pair_label: () -> str
+
+impl LeftLabel stone:
+    type out = azure
+    our x.left_label u = "stone"
+
+impl LeftLabel seed:
+    type out = rose
+    our x.left_label u = "left"
+
+impl RightLabel seed:
+    type out = azure
+    our x.right_label u = "right"
+
+impl PairLabel (list 'a):
+    where 'a: RightLabel(out = azure)
+    where 'a: LeftLabel(out = 'x)
+    type out = 'x
+    our x.pair_label u = "ひとつ"
+
+my tagged = [seed::one].pair_label ()
