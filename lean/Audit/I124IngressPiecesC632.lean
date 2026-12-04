@@ -1,0 +1,39 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialImplIngress632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialRoleIngress632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialBlockClean632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialRowFraming632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialRowDispatch632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialRowReader632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialSourceRows632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124WhereReturnSlots632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124PairedWhereExact632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124PairedEarlyK2632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialFileIngress632
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_trial_impl_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.binary_role_ingress632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.clean_binary_role_lines632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.clean_impl_lines632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.clean_call2_line632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_row_block_clean632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_row_split_lines632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.binary_dispatch_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.new_impl_dispatch_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.old_impl_dispatch_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.old_nonimpl_dispatch632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_role_block_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_impl_block_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_legacy_block_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.exact_binary_role_names632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_known_names_occurrences632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_rows_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.raw_implies_trial_row_ready632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.resolve_where_cycle_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.reached_where_written_slot632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.paired_seat_captures_and_where632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.paired_where_k2_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.paired_k2_before_election_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.decode_trial_frame_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.decode_trial_canonical_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.decode_trial_exact_for_raw632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.same_original_raw_source_unique632
