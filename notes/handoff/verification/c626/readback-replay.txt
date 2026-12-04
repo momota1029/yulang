@@ -1,0 +1,103 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120Goal626
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120Reads626
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120Fixture626
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120Lex626
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120AcceptedFile626
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120Forward626
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I120Reverse626
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.ScopedCanonicalLiteralTerminalReleaseI120' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.positive_authored626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.fixed_target_applies_to_positive626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.positive_exact_receipt626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.c623_mutation_fails_authored626' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.c623_exact_bytes_fail_authored626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.authored_reads_execute626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.executed_reads_are_authored626' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.report_is_exact626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.authored_literal_realizes626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.scoped_literal_terminal_forward626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I120Fixed626.lean
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.scoped_canonical_literal_terminal_release_holds626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.scoped_literal_terminal_forward626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.scoped_literal_terminal_reverse626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.realized_literal_has_authored626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.decoded_and_realized_are_canonical626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.decoder_produces_lexical_file626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.completed_file_shape626' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.positive_exact_receipt626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I120.c623_exact_bytes_fail_authored626' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exact_declared_wire_rejected623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_original_byte_ingress_holds623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.post_write_ground_replay623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.ground_scope_has_no_actual_positive_return' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.bound_cannot_solve_as_equality' depends on axioms: [propext]
+PASS Audit/I120Complete626.lean
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.counter_file_has_exact_declared_wire623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exact_declared_wire_rejected623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_original_byte_ingress_holds623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS both disk files byte-for-byte equal the corresponding Lean inputs
+PASS UTF-8 sizes 883 and 887
+PASS unmodified C622 input is accepted
+PASS altered input is rejected with its own recomputed exact wire
+PASS actual two where origins and parent origin: 87/107/86
+PASS grant use is the new input's binder at bytes [868,876)
+PASS actual fixture file replay from read-back blobs

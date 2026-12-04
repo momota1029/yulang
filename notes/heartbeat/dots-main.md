@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 626
-status: running
+status: completed
 started: 2026-12-04T06:26:59.096847+00:00
-updated: 2026-12-04T06:27:21.140Z
-elapsed_min: 0.37
-activity: I-120：C623 の反例を出発点に、独立な元規則と実行側の前提を照合。
-workspace: none
+updated: 2026-12-04T06:36:31.473Z
+elapsed_min: 9.54
+activity: I-120 の両方向を Lean 検証・読み戻し済み。I-120 の後の指示待ち。
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c626
 last_local_commit: none
-resume_hint: integration/m1-final 214d15fc と I-120 の最新 inbox を読み、凍結した I-119 は変えない。新しい Prop の固定前に実行側全条件を洗い出す。
+resume_hint: integration/m1-final と inbox を新しく読み、I-120 が同じなら §10 の待機報告と心拍のみ。
+report: notes/handoff/dots-cycle-626.md
