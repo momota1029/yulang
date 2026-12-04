@@ -1,0 +1,144 @@
+Source f8e31ab63a96b76e6715185b2e6b419745acba40: focused modules and proof audits, then portable runner pre-fix failure
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Syntax620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Physical620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Goal620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Roster620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118TapeUnique620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Reuse620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Replay620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Fit620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118ByteSites620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Model620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Obligations620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Sibling620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Names620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Child620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118IngressFacts620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118FixtureSource620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118FixtureCore620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118FixtureControls620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118PositiveBytes620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Complete620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Sound620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118LexShape620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118LexProof620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118RowScan620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Grammar620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118Theorem620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118FixtureCanonicalNeg620
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I118FinalControls620
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.ScopedCanonicalTwoWhereI118' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.decoded_is_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.scan_document_reads_canonical_layout' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.tape_reconstructs_the_three_source_rosters' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.executable_winner_iff_source_winner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.original_tape_is_unique' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.c612_role_eligibility_agrees_on_projection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.new_mark_reads_legacy_s3_impl_ordinal' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.reservation_is_injective' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.assigned_ground_state_really_fits_the_three_physical_writes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.original_two_where_spans_really_slice_distinct_tokens' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.positive_in_independent_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.apply_fixed_goal_to_the_genuine_two_child_file' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I118Checkpoint620
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.ground_fit_interprets_old_raw_equations_and_new_writes' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.selecting_both_sibling_outputs_realizes_the_common_environment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.reverse_siblings_preserve_the_resolved_output' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.canonical_enum_lookup_is_complete' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.read_child_writes_only_independent_ground_value' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.each_independent_ground_child_write_is_read_back' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.recomputed_file_accepts_every_independent_positive_selection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.recomputed_file_acceptance_has_independent_original_evidence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.close_fixed_target_from_decoder_and_election_bridges' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.exact_positive_physical_claim' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.true_two_sibling_original_is_accepted_and_byte_mutations_are_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.swapped_physical_evaluation_keeps_same_dictionary_members' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.both_canonical_negatives_have_no_byte_only_claim_after_decode' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/Cycle620I118
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.lexical_row_is_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.canonical_row_lexical_and_ordered' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.canonical_decoder_is_complete' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.ScopedCanonicalTwoWhereI118' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.scoped_canonical_original_two_where_checker_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.final_theorem_applies_to_two_genuine_sibling_sites' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.true_two_sibling_original_is_accepted_and_byte_mutations_are_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.actual_swapped_bytes_keep_dictionary_members_with_swapped_physical_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Examples.overlapping_impl_and_output_mismatch_decode_but_reject_any_claim' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I118Closed620
+Audit/I118ByteCorpus620.lean:30:2: error: Type mismatch
+  checkC620Corpus path
+has type
+  IO Unit
+but is expected to have type
+  BaseIO ?m.28
+
+READBACK_EXIT=1
+
+Source bde60bee3a99094090761c13d7cf0268face5280: portable runner fixed, same proof-source blobs and local rebuilt objects
+exact_bytes=[true, true, true, true]; canonical_decodes=[true, true, true, true]; accepted=true
+mutations_refused=[true, true, true, true, true, true]; sibling_swap=true; overlap=true; output_mismatch=true
+PASS Audit/I118ByteCorpus620
+CORPUS_REPLAY_EXIT=0
