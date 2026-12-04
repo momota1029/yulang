@@ -1,0 +1,11 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119ChildBodyCounter623
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms C623Body.positive_original_canonical
+#print axioms C623Body.positive_assembled_bytes622
+#print axioms C623Body.exAuthoredCompletedRelease
+#print axioms C623Body.exOriginalAfterRead
+#print axioms C623Body.altered_terminal_child_has_no_result
+#print axioms C623Body.rejected_realization
+#print axioms decoder_then_realization_rejects623
+#print axioms C623Body.all_wires_rejected
+#print axioms C623Body.frozen_positive_has_counterexample

@@ -1,0 +1,24 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.positive_original_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.positive_assembled_bytes622' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exAuthoredCompletedRelease' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exOriginalAfterRead' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.altered_terminal_child_has_no_result' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.rejected_realization' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.decoder_then_realization_rejects623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.all_wires_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119ChildBody623

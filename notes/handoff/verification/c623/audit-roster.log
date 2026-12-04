@@ -1,0 +1,17 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.role_lookup_matches_authored_position623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.scanned_seat_iff_declared623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.roster_matches_authored_order623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.selection_matches_authored_wins623' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.selected_roster_matches_source623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.authored_exact_tape_is_the_roster623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119Roster623

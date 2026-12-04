@@ -1,0 +1,49 @@
+enum seed = one
+
+enum stone = one
+
+enum rose = one
+
+enum azure = one
+
+role LeftLabel 'x:
+    type out
+    our x.left_label: () -> str
+
+role RightLabel 'x:
+    type out
+    our x.right_label: () -> str
+
+role PairLabel 'x:
+    type out
+    our x.make_ready: () -> out
+
+role FinalLabel 'x:
+    our x.finish: () -> str
+
+impl LeftLabel stone:
+    type out = azure
+    our x.left_label u = "stone"
+
+impl LeftLabel seed:
+    type out = rose
+    our x.left_label u = rose::one
+
+impl RightLabel seed:
+    type out = azure
+    our x.right_label u = "right"
+
+impl PairLabel (list 'a):
+    where 'a: LeftLabel(out = 'x)
+    where 'a: RightLabel(out = azure)
+    type out = 'x
+    our x.make_ready u = rose::one
+
+impl FinalLabel azure:
+    our x.finish u = "wrong-head"
+
+impl FinalLabel rose:
+    our x.finish u = "released"
+
+my prepared = [seed::one].make_ready ()
+my finalized = prepared.finish ()

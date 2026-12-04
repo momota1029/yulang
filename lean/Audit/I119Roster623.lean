@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119Roster623
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms role_lookup_matches_authored_position623
+#print axioms scanned_seat_iff_declared623
+#print axioms roster_matches_authored_order623
+#print axioms selection_matches_authored_wins623
+#print axioms selected_roster_matches_source623
+#print axioms authored_exact_tape_is_the_roster623
