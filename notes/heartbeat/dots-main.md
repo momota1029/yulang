@@ -3,9 +3,9 @@
 cycle: 631
 status: running
 started: 2026-12-04T11:31:01.050622+00:00
-updated: 2026-12-04T11:31:12.754Z
-elapsed_min: 0.20
-activity: I-124 第1段。C629 監査の A・B を読み、修理する命題を洗い出す。
+updated: 2026-12-04T11:41:00.857Z
+elapsed_min: 10.00
+activity: I-124 第1段の両方向は focused Lean を通過。実原本の形式適用と公理監査を検査中。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c631
 last_local_commit: none
-resume_hint: I-124 第1段だけ。C629 凍結を保存し、監査・spec・元側の欄を照合する。
+resume_hint: C631 固定 6d4f226ad69d。A・B の実原本と監査を確認してから第2段へ。
