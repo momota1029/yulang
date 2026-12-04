@@ -3,9 +3,9 @@
 cycle: 628
 status: running
 started: 2026-12-04T08:34:43.153614+00:00
-updated: 2026-12-04T08:35:15.954Z
-elapsed_min: 0.55
-activity: I-122 の一意な投影と明示優先の default を、原本規則から照合中。
+updated: 2026-12-04T08:44:58.670Z
+elapsed_min: 10.26
+activity: I-122 を固定。実ファイルで default と明示の採用を確認し、原本・求解の両方向を証明中。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c628
 last_local_commit: none
-resume_hint: 新規固定前に実仕様の構文と全欄を照合。旧固定命題を変更しない。
+resume_hint: f4c966b3 の命題は凍結。Registry/Defaults/Physical は型検査済み。実ファイルと原本証拠、段ごとの残りを確かめる。
