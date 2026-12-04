@@ -1,0 +1,14 @@
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126Raw635
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126Physical635
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126RawLemmas635
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126RawProof635
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126PhysicalModels635
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126Link635
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I126ScopeRefutation635
+PASS strict rebuild Audit/I126C635Fixtures
+PASS strict rebuild Audit/I126C635DirectFixture
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I127Goal640
+PASS strict rebuild Yulang/GeneralDeclarativeI65I74SurfaceA2I127Proof640
+PASS strict rebuild Audit/I127C640Fixtures
+PASS 11 axiom queries, byte-for-byte independent replay
+PASS 12 new and 43 legacy controls, byte-for-byte independent replay
