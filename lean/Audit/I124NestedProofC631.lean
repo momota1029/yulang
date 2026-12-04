@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiLocalGap631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiCheckedPorts631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiFirstFieldTrial631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiNestedProducer631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiNestedPremises631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiNestedClean631
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.frozen_nested_record_lexical_reader_gap
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.frozen_single_record_reads
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.frozen_nested_record_impl_row_gap
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.checkMulti_recovers_original_actual_ports
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.first_field_trial_roundtrips_every_lexical_pattern
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.nested_original_ground_written
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.nested_file_is_canonical
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.nested_file_has_all_raw_premises
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.cleanBlockBool_sound
