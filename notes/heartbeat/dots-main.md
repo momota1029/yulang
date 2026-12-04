@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 626
-status: completed
-started: 2026-12-04T06:26:59.096847+00:00
-updated: 2026-12-04T06:36:31.473Z
-elapsed_min: 9.54
-activity: I-120 の両方向を Lean 検証・読み戻し済み。I-120 の後の指示待ち。
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c626
+cycle: 627
+status: running
+started: 2026-12-04T07:35:07.453244+00:00
+updated: 2026-12-04T07:35:39.394Z
+elapsed_min: 0.53
+activity: I-121 の実原本・単一再帰・release 後の K2 の義務を照合中。
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c627
 last_local_commit: none
-resume_hint: integration/m1-final と inbox を新しく読み、I-120 が同じなら §10 の待機報告と心拍のみ。
-report: notes/handoff/dots-cycle-626.md
+resume_hint: I-121 で開いた断片のみ。固定前に全欄と guard を洗い出し、旧固定命題は変更しない。
