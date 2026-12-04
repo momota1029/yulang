@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119FixtureWire622
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms literal_realize_exact
+#print axioms actual_post_release_wire_accepts
+#print axioms rejects_forged_completion
+#print axioms rejects_other_issuer
+#print axioms rejects_stale_grant
+#print axioms rejects_replaced_write_address
+#print axioms rejects_prewrite_value
+#print axioms rejects_nonedge_return
+#print axioms rejects_empty_return
+#print axioms rejects_one_way_alias

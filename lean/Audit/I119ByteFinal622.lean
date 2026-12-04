@@ -1,0 +1,16 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119FixtureBytes622
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms split_all_good_blocks622
+#print axioms pair_block_reflect622
+#print axioms positive_original_byte_decode
+#print axioms literal_realize_exact
+#print axioms original_byte_fixture_accepts
+#print axioms on_original_bytes_forged_completion_rejected
+#print axioms on_original_bytes_other_issuer_rejected
+#print axioms on_original_bytes_stale_grant_rejected
+#print axioms on_original_bytes_replaced_write_address_rejected
+#print axioms on_original_bytes_prewrite_value_rejected
+#print axioms on_original_bytes_nonedge_return_rejected
+#print axioms on_original_bytes_empty_return_rejected
+#print axioms on_original_bytes_one_way_alias_rejected

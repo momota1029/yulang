@@ -4760,3 +4760,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### I-118: two same-phase literal where sites (C620)
 
 `I118.scoped_canonical_original_two_where_checker_holds` proves the frozen byte-only goal `ScopedCanonicalTwoWhereI118` for the ordinary canonical ground-list fragment. All three tapes retain false marks in original implementation order, the two clause ranges are distinct UTF-8 slices, the first write preserves the prior S2 address, and the fitted post-state interprets the actual raw equations. The original-byte example exercises both siblings and a losing seat; negative controls keep overlap and late named-output mismatch within grammar. The C610/I-116 one-child boundary is unchanged. See [C620](../notes/handoff/dots-cycle-620.md). This is not a Rust-parser or general Yulang proof.
+
+### I-119: one completed authored output and its later ordinary demand (C622)
+
+`ScopedCanonicalSingleReleaseI119` is the new frozen statement; its universal directions remain open. The independently justified 883-byte ground example actually releases a written result to a later separate binder-receiver call. The focused checks cover the exact byte input, the nine requested wire mutations, the finite ordinary after-read, nonempty return in the one-edge ground graph, and the two-child output-environment bridge. Prior I-118, C610 and I-116 are unchanged. See [C622](../notes/handoff/dots-cycle-622.md). No full Rust parser or general principal-solver claim.
