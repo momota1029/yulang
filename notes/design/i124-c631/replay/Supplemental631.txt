@@ -1,0 +1,9 @@
+PASS C627 genuine edge but wrong written root point
+PASS C627 substituted grant address and removed fresh graph
+PASS C627 forged edge target is the non-aliased raw RHS
+PASS C627 renamed actual recursion and field, old certificate invalid
+PASS C628 default versus explicit leaves do not change ordinary elections
+PASS C628 forged default type over explicit and wrong projection write origins
+PASS C628 two same ordinary heads with distinct named outputs remain ambiguous
+PASS explicit rose beats a different written default azure on the actually projected leaf
+PASS exact raw directed and ordinary-equality constraints survive projected release

@@ -1,0 +1,133 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.ScopedCanonicalRawEarlyK2RepairI124' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.headHit_iff' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.soleHead_iff' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.body_from_bytes_iff' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.type_from_bytes_iff' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.authored_read_lifts' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.lexical_environment_support' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.reads_recover_authored' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.reads_recover_agreement' does not depend on any axioms
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.holder_builds_reservation' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.reservation_recovers_holder' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.restore_leaf_written' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.forget_leaf_written' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawPlacement_builds' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.legacyPlacement_forgets' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawProducer_constructs_legacy' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.legacyProducer_recovers_raw' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawProducer_execution_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawRoleUnique' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.old_demand_is_admitted' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.written_safe_plain_builds_old' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.written_reached_builds_old' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.admitted_metadata_some' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadata_some_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadata_some_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.safe_metadata' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.reached_metadata' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.safe_ne_reached' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadata_classifies_reservation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.hits_have_head' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.head_has_hit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.hits_strict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.root_in_capture_has_no_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.written_where_has_return' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.points_has_return_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.early_return_exists_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.hits_single_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.earlyDecision_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.mapM_option_defined_iff' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.mapM_option_filterMap' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadataMap_iff_cover' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadata_reserves_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadata_reserved_owner' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.metadata_reservations_empty_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.mapOption_pairwise' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.one_metadata_reservation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.projection_absent_iff' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.safe_decision_exists' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawOriginal_runs' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.run_recovers_rawOriginal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawEarlyK2_repair_reverse' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.rawEarlyK2_repair_forward' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.scoped_canonical_raw_early_k2_repair_holds631' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.repaired_principal_readings_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.accepted_wire_has_fresh_principal_view' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.TestFiles631.label_control_has_all_raw_premises' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.TestFiles631.label_both_orders_apply_fixed_theorem' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.TestFiles631.undeclared_member_rejected631' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.TestFiles631.wrong_explicit_body_rejected631' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.TestFiles631.wrong_explicit_type_rejected631' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

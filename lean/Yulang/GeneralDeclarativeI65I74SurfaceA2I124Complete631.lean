@@ -231,4 +231,43 @@ theorem repaired_principal_readings_agree (f : Source) (a : I121.FreshRead)
     PerModelReturn f n ↔ CommonReturn f n :=
   k2_readings_agree_on_the_composed_fresh_principal_fragment f n a round
 
+/-- The accepted physical wire comes from the actual round-1 solver input
+and output of this checker. The canonical graph and nominal argument
+read are recovered, not posited as audit premises. -/
+theorem accepted_wire_has_fresh_principal_view {bytes : ByteArray} {q : Nat}
+    {c : NewReport} {w : NewWire} (h : check bytes q c w = true) :
+    ∃ f,Canonical bytes q f ∧ CurrentPrincipalView f w.argumentRead w.freshGraph ∧
+        ExactFreshGraph f w.freshGraph ∧
+        (∀ n,PerModelReturn f n ↔ CommonReturn f n) := by
+  obtain ⟨f,decoded,ran⟩ := Option.bind_eq_some_iff.mp (of_decide_eq_true h)
+  have rq := (run_recovers_rawOriginal ran).1
+  have lex : Canonical bytes q f := by rw [rq]; exact decoded_source_is_canonical decoded
+  have recovered := (run_recovers_rawOriginal ran).2
+  obtain ⟨p₀,x₀,raw,_⟩ := recovered
+  have rb : I121.checkRecUse (recView f) = true := by simp [I121.checkRecUse,raw.2.2.1]
+  rw [run_factored] at ran
+  simp only [rq,rb,bne_self_eq_false,Bool.not_true,Bool.or_self,Bool.false_eq_true,ite_false] at ran
+  obtain ⟨p,_,ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨b,bb,ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨a,ar,ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨g,gr,ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨o,_,ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨ms,_,ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨opt,_,ran⟩ := Option.bind_eq_some_iff.mp ran
+  have wp := (Prod.mk.inj (Option.some.inj ran)).2
+  subst w
+  obtain ⟨z,zw,ex⟩ := actual_producer_has_origin bb
+  have rd := read_shape zw ex
+  have ann : f.recursion.annotation = z.outputName := by
+    by_cases ok : f.recursion.annotation = z.outputName
+    · exact ok
+    · simp [rd,ok] at ar
+  have ae : expectedRead f z = a := Option.some.inj (by simpa [rd,ann] using ar)
+  subst a
+  have round : (expectedRead f z).round = 1 := rfl
+  obtain ⟨g',gr',exactG⟩ := composed_fresh_graph_exact f _ round
+  have same : g' = g := Option.some.inj (gr'.symm.trans gr)
+  subst g'
+  exact ⟨f,lex,⟨round,gr⟩,exactG,fun n => repaired_principal_readings_agree f _ round n⟩
+
 end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124

@@ -1,0 +1,51 @@
+enum seed = one
+
+enum stone = one
+
+enum rose = one
+
+enum azure = one
+
+role LeftLabel 'x:
+    type out = rose
+    our x.left_label: () -> str
+    our x.left_label u = "既定左"
+
+role RightLabel 'x:
+    type note = azure
+    our x.right_label: () -> str
+    our x.right_label u = "既定右"
+
+role PairLabel 'x:
+    type out
+    our x.make_ready: () -> out
+
+impl LeftLabel stone:
+    type out = azure
+    our x.left_label u = "stone"
+
+impl LeftLabel seed
+
+impl RightLabel seed:
+    type note = azure
+    our x.right_label u = "明示右"
+
+impl PairLabel (list 'a):
+    where 'a: LeftLabel(out = 'x)
+    where 'a: RightLabel(note = azure)
+    type out = 'x
+    our x.make_ready u = rose::one
+
+role Label 'x:
+    type out
+    our x.label: () -> str
+
+impl Label (list 'a):
+    where 'a: LeftLabel
+    type out = list 'a::out
+    our x.label u = "包む"
+
+my loop(n: rose) = {again: loop n}
+
+my prepared = [seed::one].make_ready ()
+my finalized = [loop prepared].label ()

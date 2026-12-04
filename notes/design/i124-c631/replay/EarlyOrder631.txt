@@ -1,0 +1,10 @@
+PASS label-plain-first old replay fails at shape; new checker gives K2; two hits
+PASS label-plain-first genuine return belongs to written where, not generated cell
+PASS label-plain-first forged early inputs and safe-side winner refused
+PASS label-plain-last old replay fails at shape; new checker gives K2; two hits
+PASS label-plain-last genuine return belongs to written where, not generated cell
+PASS label-plain-last forged early inputs and safe-side winner refused
+PASS two capture-only heads, different outputs, no return and no winner
+PASS malformed safe default: early K2 and separate declaration guard
+PASS independent moved projection on Keep reaches renamed recursion and rejects
+PASS independent taken RightLabel str default of ctor shape blocks ground release

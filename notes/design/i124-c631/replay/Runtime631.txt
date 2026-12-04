@@ -1,0 +1,68 @@
+PASS label outcome and accepted exact wire
+PASS default and explicit chosen in one original
+PASS default source versus explicit source byte slices
+PASS projection originates at reached where and actual RHS
+PASS label has reservation but no cyclic-child write
+PASS exact fresh record edge; no generator in either edge list
+PASS generated fresh output is not a return middle node
+PASS empty, missing and forged paths
+PASS actual edge attached to wrong endpoint and changed K2 position
+PASS stale round and foreign graph owner or issuer
+PASS fabricated owner, position or reservation address
+PASS raw bound cannot alias RHS or invent converse
+PASS ordinary release requires exact current equality, grant and issuer
+PASS wrong call and fake selection
+PASS exact actual release use and recursion RHS byte spans
+PASS keep selected, exact same composed checker
+PASS explicit overrides two written defaults; other child uses defaults
+PASS real written generated address then list witness; one nominal release
+PASS refuse claimed default over explicit or forged projection write
+PASS refuse attaching a fabricated return to root
+PASS both defaults/explicit distributions independently run
+PASS K2 precedes ambiguity with two root hits
+PASS undeclared-member decodes as source, but guards reject
+PASS wrong-impl-type decodes as source, but guards reject
+PASS wrong-explicit-body decodes as source, but guards reject
+PASS wrong-recursion-callee decodes as source, but guards reject
+PASS wrong-annotation decodes as source, but guards reject
+PASS wrong-release-use decodes as source, but guards reject
+PASS same source layout with changed field has a different real graph
+label: (14,
+ 15,
+ some { site := { owner := 12, outputOrdinal := 0, output := "out", binder := "a", member := "out" },
+   rhs := { lo := 809, hi := 821 },
+   holder := 4,
+   whereOrdinal := 0,
+   whereSite := { lo := 770, hi := 793 },
+   whereRole := "LeftLabel",
+   generated := 140,
+   outputSlot := 156,
+   namedEquation := { ordinaryInput := "a", role := "LeftLabel", child := 0, member := "out", target := 140 } },
+ [{ point := { call := 15,
+               owner := 12,
+               place := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Endpoint.child 0,
+               site := { lo := 770, hi := 793 },
+               role := "LeftLabel",
+               raw := 63,
+               inspected := 52 },
+    graphOwner := 13,
+    round := 1,
+    issuer := { call := 14, owner := 10 },
+    path := [{ src := 52, target := 52, field := some 1890948035 }] }])
+keep: (14,
+ 15,
+ some { site := { owner := 10, outputOrdinal := 1, output := "witness", binder := "a", member := "out" },
+   rhs := { lo := 689, hi := 701 },
+   holder := 4,
+   whereOrdinal := 0,
+   whereSite := { lo := 579, hi := 612 },
+   whereRole := "LeftLabel",
+   generated := 138,
+   outputSlot := 154,
+   namedEquation := { ordinaryInput := "a", role := "LeftLabel", child := 0, member := "out", target := 138 } },
+ [{ address := 138,
+    site := { lo := 689, hi := 701 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.nominal 2 },
+  { address := 154,
+    site := { lo := 689, hi := 701 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.singletonList 2 }])
