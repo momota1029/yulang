@@ -1,0 +1,17 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119Independent622
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119Ground622
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119Ingress622
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119Substitution622
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+
+#print axioms positive_original_canonical
+#print axioms exAuthoredCompletedRelease
+#print axioms exOriginalAfterRead
+#print axioms fixed_target_applies_to_the_actual_release
+#print axioms positive_wire_has_independent_evidence
+#print axioms bound_cannot_solve_as_equality
+#print axioms ordinary_ground_read_is_recomputed
+#print axioms ground_scope_has_no_actual_positive_return
+#print axioms decoded_bytes_are_exact
+#print axioms authored_two_children_output_iff_produced
