@@ -4764,3 +4764,9 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### I-119: one completed authored output and its later ordinary demand (C622)
 
 `ScopedCanonicalSingleReleaseI119` is the new frozen statement; its universal directions remain open. The independently justified 883-byte ground example actually releases a written result to a later separate binder-receiver call. The focused checks cover the exact byte input, the nine requested wire mutations, the finite ordinary after-read, nonempty return in the one-edge ground graph, and the two-child output-environment bridge. Prior I-118, C610 and I-116 are unchanged. See [C622](../notes/handoff/dots-cycle-622.md). No full Rust parser or general principal-solver claim.
+
+### I-119: counterexample to the frozen positive direction, and independent byte/ground seams (C623)
+
+`C623Body.frozen_positive_has_counterexample` refutes the unchanged `ScopedCanonicalSingleReleaseI119`: the frozen authored terminal-child premises do not check the method body, whereas the checker requires a literal string. One edit from `"左"` to `rose::one` leaves the scoped original premises valid and the exact decoder succeeds, yet every report is rejected; even a separately checked exact-source wire is rejected. This is not a claim that the edited body has type `str` in full Yulang.
+
+`canonical_original_byte_ingress_holds623` proves the outstanding lexical roundtrip. The executable rosters match the ordered authored relations for all four demands. Given a successful canonical check, separate results recover the exact UTF-8 source slices, phase-one issuer and grant, newly solved nominal endpoint and independent downstream selection. This does not establish the full reverse implication. See [C623](../notes/handoff/dots-cycle-623.md) and the [scope question](../notes/questions/2026-12-04-dots-C623-terminal-child-body.md). No frozen statement or checker changed.
