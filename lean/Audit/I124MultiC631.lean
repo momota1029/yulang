@@ -1,0 +1,32 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiGoal631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiPorts631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiHeads631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiDemand631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiTokens631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiAcceptance631
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiFirstFieldTrial631
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.actual_position_principality_holds631
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.freshly_solved_actual_item
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.arg_lexical_shape_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.input_ports_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.role_position_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.roleCandidate_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.multiRole_lookup_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.paired_visits_for_written_head
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.computed_seat_has_written_head
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.eligible_two_tests
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.paired_candidate_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.positional_returns_characterization
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.paired_head_k2_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.capture_cyclic_value_iff
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.captured_names_sublist
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.parseCallNames_written
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.parseArg_written
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.argument_no_close
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.parseCall2_written
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.decoded_multi_bytes_exact
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.runMulti_recovers_actual_ports
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.first_field_trial_reads_counterexample_pattern
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.first_field_trial_preserves_top_shape
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.first_field_trial_does_not_accept_malformed_field

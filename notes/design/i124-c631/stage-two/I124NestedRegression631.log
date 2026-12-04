@@ -1,0 +1,6 @@
+PASS frozen-source-lexical-nested-pattern
+PASS frozen-pattern-reader-rejects-nested
+PASS frozen-pattern-reader-keeps-flat
+PASS frozen-file-reader-rejects-original-nested
+PASS frozen-file-reader-keeps-flat-original
+PASS trial-pattern-reader-recovers-nested
