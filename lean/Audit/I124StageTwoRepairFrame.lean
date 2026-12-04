@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124StageTwoRepair
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.ScopedTwoOrdinaryStructuralInputsRepairedI124
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.checkMultiStageTwoRepairI124
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.decode_trial_exact_for_raw632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.validate_where_unique_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.unique_projected_holder_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.actual_position_principality_holds631
