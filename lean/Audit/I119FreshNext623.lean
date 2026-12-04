@@ -1,0 +1,4 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119NextSelection623
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms checked_fresh_downstream_selection623

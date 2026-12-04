@@ -1,0 +1,30 @@
+Fri Dec  4 03:58:58 UTC 2026
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Binder623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ProducerTrace623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ProducerRead623
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119AcceptedOrigins623
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.no_conflicting_binder_matches_original623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.realized_issuer_is_current623' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.realized_grant_is_for_its_actual_use623' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.realized_writes_follow_both_terminal_children623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.checked_release_uses_current_original_bytes623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.realized_read_trace623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.realized_ground_endpoint_is_the_applied_root_write623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.checked_ground_endpoint_is_the_applied_root_write623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119ProducedOrigins623
+Fri Dec  4 04:00:10 UTC 2026
+exit=0

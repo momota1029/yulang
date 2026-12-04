@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119AcceptedOrigins623
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I119Binder623
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119
+#print axioms no_conflicting_binder_matches_original623
+#print axioms realized_issuer_is_current623
+#print axioms realized_grant_is_for_its_actual_use623
+#print axioms realized_writes_follow_both_terminal_children623
+#print axioms checked_release_uses_current_original_bytes623
+#print axioms realized_read_trace623
+#print axioms realized_ground_endpoint_is_the_applied_root_write623
+#print axioms checked_ground_endpoint_is_the_applied_root_write623
