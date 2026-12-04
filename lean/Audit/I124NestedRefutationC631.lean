@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124MultiNestedCounterexample631
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.actual_block_clean
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.header_screen_gets_only_viewer
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.decode2_none_of_fixed_row_failure
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.nested_authored_file_does_not_decode
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.Nested631.frozen_stage_two_has_nested_record_counterexample
