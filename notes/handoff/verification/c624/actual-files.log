@@ -1,0 +1,19 @@
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.counter_file_has_exact_declared_wire623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exact_declared_wire_rejected623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_original_byte_ingress_holds623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS both disk files byte-for-byte equal the corresponding Lean inputs
+PASS UTF-8 sizes 883 and 887
+PASS unmodified C622 input is accepted
+PASS altered input is rejected with its own recomputed exact wire
+PASS actual two where origins and parent origin: 87/107/86
+PASS grant use is the new input's binder at bytes [868,876)
+exit=0

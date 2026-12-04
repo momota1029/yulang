@@ -1,0 +1,114 @@
+PASS exact inputs, 32 blobs
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Source622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Source622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Replay622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Replay622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Goal622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Goal622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119CheckGuard623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119CheckGuard623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119FixtureData622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119FixtureData622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyData623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyData623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteScan622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteScan622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteBlocks622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteBlocks622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Reflection622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Reflection622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Composition622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Composition622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyDecode623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyDecode623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyReject623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyReject623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119RosterRole623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119RosterRole623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Roster623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Roster623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodySource623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodySource623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyCounter623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyCounter623.lean
+START Audit/I119ChildBody623.lean
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.positive_original_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.positive_assembled_bytes622' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exAuthoredCompletedRelease' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.exOriginalAfterRead' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.altered_terminal_child_has_no_result' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.rejected_realization' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.decoder_then_realization_rejects623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.all_wires_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.C623Body.frozen_positive_has_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119ChildBody623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteRows623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteRows623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteToken623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteToken623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteAtoms623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteAtoms623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteLines623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteLines623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteImpl623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteImpl623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteClean623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteClean623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteBlock623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ByteBlock623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Ingress622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Ingress622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119CanonicalDecode623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119CanonicalDecode623.lean
+START Audit/I119Ingress623.lean
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.split2_clean_tokens623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.splitFirst_after_clean_token623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.parse_declaration_block623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.parse_final_calls_block623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_top_level_decomposition623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_blocks_clean623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_blocks_parse623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.canonical_original_byte_ingress_holds623' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS Audit/I119Ingress623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119Ground622.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119Ground622.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119PostRead623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119PostRead623.lean
+START Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyWire623.lean
+PASS Yulang/GeneralDeclarativeI65I74SurfaceA2I119ChildBodyWire623.lean
+START Audit/CounterSiteRuntime623.lean
+[(87, 574, 607), (107, 608, 645), (86, 661, 663)]
+(868, 876)
+PASS Audit/CounterSiteRuntime623.lean
+exit=0

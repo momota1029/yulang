@@ -1,0 +1,5 @@
+574 607 b"    where 'a: LeftLabel(out = 'x)"
+608 645 b"    where 'a: RightLabel(out = azure)"
+661 663 b"'x"
+868 876 b'prepared'
+PASS single-body byte-changing diff; all four original-byte slices
