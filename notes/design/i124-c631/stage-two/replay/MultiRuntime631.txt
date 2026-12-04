@@ -1,0 +1,19 @@
+PASS second-distinguishes
+PASS only second written ordinary position distinguishes the heads
+PASS position and ordered original argument bytes and distinct named endpoints
+PASS reversed ordinary position wire and exchanged original spans rejected
+PASS cross-structural-nominal-tie
+PASS second-position-k2
+PASS K2 is attached to the second original position and inner list path
+PASS forged return slot/path/endpoint and claimed selection rejected
+PASS other-position-mismatch-first
+PASS other-position-mismatch-last
+PASS definite mismatch at another position removes that candidate in either order
+PASS two-input-where-k2
+PASS where has both written inputs and the distinct generated output only
+PASS swapped-head not accepted in this slice
+PASS output-is-not-input not accepted in this slice
+PASS head-arity-mismatch not accepted in this slice
+PASS paterson-size not accepted in this slice
+PASS paterson-count not accepted in this slice
+PASS output-only-used-as-input not accepted in this slice
