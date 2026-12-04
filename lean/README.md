@@ -4774,3 +4774,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### I-121: 一件の実 release を受ける単一再帰（C627）
 
 `ScopedCanonicalRecursiveReleaseI121` は原本 UTF-8 と呼出し位置から、元の二子・一件の release と、その値を実引数にする直接再帰の後続需要を照合する。`scoped_canonical_recursive_release_holds627` は `label` の K2 拒否と `keep` の選出を含む両方向。`accepted_original_does_not_choose_between_k2_readings` はこの断片の fresh な正則主要グラフで二通りの読みが一致することを示し、一般の K2 の意味は選ばない。I-120 以下の固定命題と一般の型推論・実行時停止は変更しない。[C627 の報告](../notes/handoff/dots-cycle-627.md) と `Audit/I121C627.lean` を参照。
+
+### I-122: 一意な関連型投影と単純な default（C628）
+
+`ScopedCanonicalProjectionDefaultsI122` は原本 UTF-8 と実呼出し位置から、一件の `list 'a::item` を出力専用変数と名前つき等式に展開し、同名の明示を default より優先する地上の切断。`scoped_canonical_projection_defaults_holds628` はその両方向で、投影元の holder と範囲、予約と実書込み、release 後の普通の読み直しまで照合する。I-121 の再帰・K2 の命題や意味は変更せず、この切断での統合を主張しない。[C628](../notes/handoff/dots-cycle-628.md) と `Audit/I122Complete628.lean` を参照。
