@@ -1,0 +1,17 @@
+PASS old wire unchanged cross-structural-nominal-tie.yu
+PASS old wire unchanged head-arity-mismatch.yu
+PASS old wire unchanged other-position-mismatch-first.yu
+PASS old wire unchanged other-position-mismatch-last.yu
+PASS old wire unchanged output-is-not-input.yu
+PASS old wire unchanged output-only-used-as-input.yu
+PASS old wire unchanged paterson-count.yu
+PASS old wire unchanged paterson-size.yu
+PASS old wire unchanged second-distinguishes.yu
+PASS old wire unchanged second-position-k2.yu
+PASS old wire unchanged swapped-head.yu
+PASS old wire unchanged two-input-where-k2.yu
+PASS nested reads, selects original row 12, and checks complete wire
+PASS unique-projection preserves the reached K2 scan and enforces the written holder
+PASS unique-named preserves the reached K2 scan and enforces the written holder
+PASS duplicate-projection preserves the reached K2 scan and enforces the written holder
+PASS duplicate-named preserves the reached K2 scan and enforces the written holder

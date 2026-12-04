@@ -4788,3 +4788,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 - C629 の候補到達や既成の証拠を入力とする部分を、元のUTF-8宣言から候補・K2・予約を再構成する固定命題に置き換えず、別の強い定理として証明した。二つの宣言順、循環のない曖昧性、同名メンバー・本体の不正例を、記載の限定範囲で点検した。
 - stage 1: `I124Fixtures631`、専用 `Audit/I124C631.lean`。60件標準公理、48件の実行検査、別チェックアウト相当の公開バイト読み戻し。既存の C629 定理はそのまま。
 - stage 2: ordinary 2位置の型制約と実位置照合には別の証明あり。凍結した元の byte-checker 命題は成功扱いしない。入れ子レコードの読み取り差と独立の修正試案は `notes/design/i124-c631/stage-two/`。本体・仕様・統合枝には未反映。
+
+### I-124 第2段：承認後の別名固定と両方向の証明（C633）
+
+別名固定 `ScopedTwoOrdinaryStructuralInputsRepairedI124` の原本・実出現からの順方向と、受理された全配線から原本・独立証拠を回復する逆方向を `scoped_two_ordinary_structural_inputs_repaired_holds633` が証明する。対象は固定の二位置、一件の release、一件の投影だけ。旧命題の反例は残したまま。全体ビルドは未実施。[証明範囲](../notes/design/i124-c633/proof.md)・`Audit/I124RepairC633Proof.lean`。

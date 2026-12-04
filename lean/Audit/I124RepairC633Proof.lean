@@ -1,0 +1,20 @@
+import Audit.I124RepairC633Fixtures
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124RepairDuplicateControls633
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+
+#print axioms trial_pattern_is_lexical633
+#print axioms trial_impl_is_lexical633
+#print axioms binary_role_parser_sound633
+#print axioms paired_call_parser_sound633
+#print axioms trial_row_parser_sound633
+#print axioms actual_trial_frame_recovers633
+#print axioms decoded_trial_source_is_canonical633
+#print axioms repaired_stage_two_forward633
+#print axioms repaired_stage_two_reverse633
+#print axioms scoped_two_ordinary_structural_inputs_repaired_holds633
+#print axioms accepted_repaired_principal_readings_agree633
+#print axioms actual_position_principality_holds631
+#print axioms repair_nested_original_inhabits_fixed_goal633
+#print axioms MemberGap632.duplicate_bytes_have_no_canonical_raw_witness633
+#print axioms MemberGap632.repaired_checker_rejects_duplicate_control633

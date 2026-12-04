@@ -10651,3 +10651,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Negative629
 
 -- C631 I-124 stage 1: repaired raw early-K2 theorem and literal controls.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I124Fixtures631
+
+-- C633: both sides of the separately fixed I-124 stage-2 repair.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124StageTwoRepairProof633

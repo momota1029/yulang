@@ -11460,3 +11460,6 @@ import Audit.I123Negative629
 
 -- C631 I-124 stage 1 dedicated audit (60 declarations).
 import Audit.I124C631
+
+-- Focused C633 I-124 stage 2 proof and rejection controls.
+import Audit.I124RepairC633Proof

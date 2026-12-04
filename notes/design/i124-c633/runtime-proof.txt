@@ -1,0 +1,49 @@
+PASS kernel theorem's authored nested AST emits the exact published original UTF-8
+PASS universal named-duplicate refutation uses the published original UTF-8
+PASS universal projected-duplicate refutation uses the published original UTF-8
+PASS second distinguishes makes the exact independent outcome and whole wire
+PASS second distinguishes rejects swapped real argument occurrences
+PASS second distinguishes rejects swapped ordered signed position equalities
+PASS second distinguishes rejects a different consumer occurrence
+PASS second distinguishes rejects bytes with a trailing extra space
+PASS second distinguishes rejects shifted visit position evidence
+PASS structural/nominal tie makes the exact independent outcome and whole wire
+PASS structural/nominal tie rejects swapped real argument occurrences
+PASS structural/nominal tie rejects swapped ordered signed position equalities
+PASS structural/nominal tie rejects a different consumer occurrence
+PASS structural/nominal tie rejects bytes with a trailing extra space
+PASS structural/nominal tie rejects shifted visit position evidence
+PASS second-position K2 makes the exact independent outcome and whole wire
+PASS second-position K2 rejects swapped real argument occurrences
+PASS second-position K2 rejects swapped ordered signed position equalities
+PASS second-position K2 rejects a different consumer occurrence
+PASS second-position K2 rejects bytes with a trailing extra space
+PASS second-position K2 rejects shifted visit position evidence
+PASS second-position K2 rejects a forged sole elected candidate
+PASS where with two ordinary inputs K2 makes the exact independent outcome and whole wire
+PASS where with two ordinary inputs K2 rejects swapped real argument occurrences
+PASS where with two ordinary inputs K2 rejects swapped ordered signed position equalities
+PASS where with two ordinary inputs K2 rejects a different consumer occurrence
+PASS where with two ordinary inputs K2 rejects bytes with a trailing extra space
+PASS where with two ordinary inputs K2 rejects shifted visit position evidence
+PASS where with two ordinary inputs K2 rejects a forged sole elected candidate
+PASS where with two ordinary inputs K2 rejects a different written where ordinal
+PASS where with two ordinary inputs K2 rejects a different associated holder
+PASS mismatch first row not K2 makes the exact independent outcome and whole wire
+PASS mismatch first row not K2 rejects swapped real argument occurrences
+PASS mismatch first row not K2 rejects swapped ordered signed position equalities
+PASS mismatch first row not K2 rejects a different consumer occurrence
+PASS mismatch first row not K2 rejects bytes with a trailing extra space
+PASS mismatch first row not K2 rejects shifted visit position evidence
+PASS mismatch last row not K2 makes the exact independent outcome and whole wire
+PASS mismatch last row not K2 rejects swapped real argument occurrences
+PASS mismatch last row not K2 rejects swapped ordered signed position equalities
+PASS mismatch last row not K2 rejects a different consumer occurrence
+PASS mismatch last row not K2 rejects bytes with a trailing extra space
+PASS mismatch last row not K2 rejects shifted visit position evidence
+PASS nested record makes the exact independent outcome and whole wire
+PASS nested record rejects swapped real argument occurrences
+PASS nested record rejects swapped ordered signed position equalities
+PASS nested record rejects a different consumer occurrence
+PASS nested record rejects bytes with a trailing extra space
+PASS nested record rejects shifted visit position evidence
