@@ -1,0 +1,24 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Fixtures629
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Produce629
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Graph629
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123
+
+#print axioms role_lookup_iff
+#print axioms enum_lookup_iff
+#print axioms member_lookup_iff
+#print axioms scan_iff
+#print axioms tape_exact
+#print axioms selected_iff
+#print axioms effective_body_iff
+#print axioms effective_type_iff
+#print axioms explicit_body_never_uses_default
+#print axioms explicit_type_never_uses_default
+#print axioms projection_lookup_iff
+#print axioms reservation_iff
+#print axioms authored_child_replays
+#print axioms actual_child_has_authored_origin
+#print axioms authored_producer_replays
+#print axioms Fixtures.two_real_files_have_canonical_bytes
+#print axioms Fixtures.both_original_fixtures_have_all_authored_premises
+#print axioms Fixtures.fixed_proposition_applied_to_the_actual_bytes
