@@ -3,9 +3,9 @@
 cycle: 627
 status: running
 started: 2026-12-04T07:35:07.453244+00:00
-updated: 2026-12-04T07:35:39.394Z
-elapsed_min: 0.53
-activity: I-121 の実原本・単一再帰・release 後の K2 の義務を照合中。
+updated: 2026-12-04T07:45:05.536Z
+elapsed_min: 9.97
+activity: I-121 の命題を固定し、実 release・新しい求解・K2 の両読みを検証中。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c627
 last_local_commit: none
-resume_hint: I-121 で開いた断片のみ。固定前に全欄と guard を洗い出し、旧固定命題は変更しない。
+resume_hint: 固定内容 307712bd。Producer/Graph/Demand の焦点ビルド済み。原本の ingress、実例・対照、残った双方向を続ける。
