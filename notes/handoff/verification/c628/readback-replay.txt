@@ -1,0 +1,202 @@
+C628 independent output-directory replay; exact published source baa25e28060081320398e270d99c05f635b4f17b
+23 exact source/audit/fixture readbacks:
+e11b11035b9676e742808e90458c686570d6f1e2  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Complete628.lean
+e1407af5d6e5edcd62c937f7ee648913e6849ca5  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Controls628.lean
+9b6e5b4eef6693e7d1368d4b244dc208285c95a3  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Defaults628.lean
+f5bd76768fce9a3fd35645c631331f8f7ddca4ca  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Examples628.lean
+0b827663367b04cba16626dd2e64b6e08b37aa17  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Fixtures628.lean
+d73aab027d7792203a1e7eb008ef3e838a7aa89a  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Forward628.lean
+27910c2760c3a56095cda6a058ad89fe1ae68e2c  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Goal628.lean
+68c8fd86ed6e5a14de757bfb0fd569c05ec766dd  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Ingress628.lean
+d7b63344f824d60b2a1cb238cac928be7f8a0671  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Lex628.lean
+de1f62f0d6016cfa5b8bec172c3358cae14a9d14  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Lines628.lean
+90992bedecd482ad99defbba8490b6a0d7c85ff4  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Origin628.lean
+ab743ce9b6567c449aa9e8e2208d29548348c572  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Physical628.lean
+f766bfc3627745aefe48aba7c3a902197fdfd302  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Registry628.lean
+ed603fe65b993008acd644c67280ec677dfb0421  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Replay628.lean
+3d4b59315cb9c294367cfa3850eb68c9785a0ede  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Source628.lean
+ae10bfdd525999c0c4842bec107f5c1269d87fc7  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Tokens628.lean
+a7e24167d56323d66f19d51b985d9a1449bb5e0b  lean/Audit/I122Complete628.lean
+96388ce7b7cae13b76ede47fd3a92899312e9faf  lean/Audit/I122Fixed628.lean
+3b21d01ee76c3a41ebd97f17cc7a573117c6b489  notes/handoff/verification/c628/default.yu
+e2cd6b80ae9a71468365a1d53198e42f9aa15eb3  notes/handoff/verification/c628/explicit.yu
+67bb16b7a59c99f894ce930f85431a30da449fd9  notes/handoff/verification/c628/mismatched-explicit-body.yu
+9831e138f1ec15b075851258f1b48dc6cb78ded0  notes/handoff/verification/c628/undeclared-projection.yu
+56085f0871039f2d3226278571c5c0cc5ea045ca  notes/handoff/verification/c628/Runtime628.lean
+
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+focused flags: -j 1 --trust=0 -DwarningAsError=true
+strict module Source628: PASS
+strict module Replay628: PASS
+strict module Goal628: PASS
+strict module Registry628: PASS
+strict module Defaults628: PASS
+strict module Physical628: PASS
+strict module Forward628: PASS
+strict module Tokens628: PASS
+strict module Lines628: PASS
+strict module Ingress628: PASS
+strict module Lex628: PASS
+strict module Origin628: PASS
+strict module Complete628: PASS
+strict module Fixtures628: PASS
+strict module Controls628: PASS
+strict module Examples628: PASS
+=== AXIOMS ===
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.ScopedCanonicalProjectionDefaultsI122' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Authored' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.WrittenTypeChoice' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.WrittenBodyChoice' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.ExactWire' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.ScopedCanonicalProjectionDefaultsI122' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.projection_scope_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.role_lookup_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.enum_lookup_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.tape_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.selected_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.completed_type_is_written_choice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.completed_method_is_written_choice' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.explicit_type_never_uses_default_origin' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.explicit_method_never_uses_default_origin' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.projection_addresses_are_source_separated' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.fresh_local_projection_and_release' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.canonical_source_decodes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.decoded_is_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.authored_realizes_after_ordinary_projection_and_release' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.realized_projection_report_recovers_authored_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.scoped_projection_defaults_forward' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.scoped_projection_defaults_reverse' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.scoped_canonical_projection_defaults_holds628' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.different_projection_report_is_refused' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.default_authored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.explicit_authored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.frozen_target_holds_on_both_original_files' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.undeclared_projection_has_no_authored_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.mismatched_explicit_body_has_no_authored_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.undeclared_projection_refuses_every_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I122.Fixtures.mismatched_explicit_body_refuses_every_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+=== EXACT ORIGINAL BYTES AND CONTROLS ===
+PASS default-bytes-match-Lean-premises
+PASS explicit-bytes-match-Lean-premises
+PASS missing-member-bytes-match-Lean-counterexample
+PASS mismatched-body-bytes-match-Lean-counterexample
+PASS both-real-default-members
+PASS both-real-explicit-members-win
+PASS same-election-through-default-and-explicit
+PASS real-source-projection-byte-site
+PASS real-source-holder-where-site
+PASS real-default-type-spelling
+PASS real-explicit-type-spelling
+PASS utf8-default-method-body
+PASS utf8-explicit-method-body
+PASS uses-written-release-binding
+PASS unwritten-associated-member-refused
+PASS explicit-body-type-mismatch-refused
+PASS wrong-reserved-holder-refused
+PASS wrong-reserved-span-refused
+PASS wrong-write-span-refused
+PASS wrong-write-address-refused
+PASS forged-default-type-refused
+PASS forged-default-method-refused
+PASS stale-grant-refused
+PASS directed-bound-not-equality
+PASS same-input-different-output-stays-ambiguous
+({ component := { parentRow := 9,
+                  whereOrdinal := 0,
+                  whereSite := { lo := 351, hi := 374 },
+                  roleRow := 4,
+                  member := "item",
+                  writtenRhs := { lo := 390, hi := 403 },
+                  inputBinder := "a",
+                  generated := 113 },
+   namedOutput := "item",
+   namedOutputVariable := 113,
+   release := 70 },
+ [{ address := 113,
+    site := { lo := 390, hi := 403 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.nominal 2 },
+  { address := 70,
+    site := { lo := 390, hi := 403 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.singletonList 2 }],
+ { issuer := { call := 11, owner := 9 }, address := 70, useSite := { lo := 537, hi := 545 }, phase := 1 },
+ { nominal := "rose",
+   tag := "one",
+   enumRow := 2,
+   origin := { row := 4, site := { lo := 105, hi := 109 }, isDefault := true } },
+ { text := "既定", origin := { row := 4, site := { lo := 155, hi := 163 }, isDefault := true } })
+({ component := { parentRow := 9,
+                  whereOrdinal := 0,
+                  whereSite := { lo := 402, hi := 425 },
+                  roleRow := 4,
+                  member := "item",
+                  writtenRhs := { lo := 441, hi := 454 },
+                  inputBinder := "a",
+                  generated := 113 },
+   namedOutput := "item",
+   namedOutputVariable := 113,
+   release := 70 },
+ [{ address := 113,
+    site := { lo := 441, hi := 454 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.nominal 3 },
+  { address := 70,
+    site := { lo := 441, hi := 454 },
+    value := Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I118.Ground.singletonList 3 }],
+ { issuer := { call := 11, owner := 9 }, address := 70, useSite := { lo := 589, hi := 597 }, phase := 1 },
+ { nominal := "amber",
+   tag := "one",
+   enumRow := 3,
+   origin := { row := 8, site := { lo := 346, hi := 351 }, isDefault := false } },
+ { text := "明示", origin := { row := 8, site := { lo := 371, hi := 379 }, isDefault := false } })
+
+EXIT: 0 (16 strict modules; 32 axiom queries; 25 actual-byte checks).

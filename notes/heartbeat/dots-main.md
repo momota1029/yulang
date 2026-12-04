@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 628
-status: running
+status: completed
 started: 2026-12-04T08:34:43.153614+00:00
-updated: 2026-12-04T08:44:58.670Z
-elapsed_min: 10.26
-activity: I-122 を固定。実ファイルで default と明示の採用を確認し、原本・求解の両方向を証明中。
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c628
+updated: 2026-12-04T08:50:59.059Z
+elapsed_min: 16.27
+activity: I-122 の両方向を Lean 証明し、公開版を読み戻して再検証。I-122 の後の指示待ち。
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c628-readback
 last_local_commit: none
-resume_hint: f4c966b3 の命題は凍結。Registry/Defaults/Physical は型検査済み。実ファイルと原本証拠、段ごとの残りを確かめる。
+resume_hint: integration/m1-final と inbox を新しく読み、I-122 が同じなら §10 の待機報告と心拍のみ。
+report: notes/handoff/dots-cycle-628.md
