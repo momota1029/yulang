@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 639
-status: completed
-started: 2026-12-04T22:31:46.699Z
-updated: 2026-12-04T22:32:11.912Z
-elapsed_min: 0.42
-activity: 待機中: I-126 の後の指示待ち
-workspace: none
+cycle: 640
+status: running
+started: 2026-12-04T23:33:01.643Z
+updated: 2026-12-04T23:33:01.643Z
+elapsed_min: 0
+activity: I-127 承認確認。B の二箇所の括弧だけを別名で修理する前に guard と固定命題を照合。
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c640
 last_local_commit: none
-resume_hint: I-126 と C635 を確認し、B の固定版を保持。返事なしで別名の修理や I-125 に進まない。
-report: notes/handoff/dots-cycle-639.md
+resume_hint: 封印した B・合成・反証はそのまま。I-127 inbox と C635 の Link を読む。I-125 はまだ開始しない。
