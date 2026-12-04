@@ -1,0 +1,15 @@
+import Audit.I127C640Fixtures
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+
+#print axioms ScopedPhysicalModelBridgeI127640
+#print axioms ScopedWrittenAndPhysicalI127640
+#print axioms physical_model_bridge_i127_holds640
+#print axioms written_and_physical_i127_holds640
+#print axioms nested_repaired_b_replays640
+#print axioms direct_right_repaired_b_replays640
+#print axioms nested_counterexample_is_scoped_out640
+#print axioms nested_altered_shape_anchor_is_outside_guard640
+#print axioms written_only_i126_holds635
+#print axioms frozen_physical_model_bridge_refuted635
+#print axioms frozen_i126_combined_refuted635
