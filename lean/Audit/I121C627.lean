@@ -1,0 +1,29 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I121Controls627
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I121.Fixtures
+
+#print axioms ScopedCanonicalRecursiveReleaseI121
+#print axioms canonical_document_bytes_are_actually_decoded
+#print axioms decoded_document_uses_actual_canonical_bytes
+#print axioms actual_producer_reads_its_authored_fields
+#print axioms actual_producer_recovers_written_origins
+#print axioms released_value_controls_the_actual_recursion_argument
+#print axioms fresh_component_has_the_regular_principal_solution
+#print axioms actual_fresh_graph_is_the_written_shape
+#print axioms no_raw_alias_from_the_rhs_bound
+#print axioms written_item_has_its_one_edge_return
+#print axioms outer_root_is_not_on_any_return
+#print axioms k2_readings_agree_on_the_fresh_principal_fragment
+#print axioms actual_demands_replay
+#print axioms actual_reads_recover_all_authored_demands
+#print axioms scoped_recursive_release_forward
+#print axioms scoped_recursive_release_reverse
+#print axioms scoped_canonical_recursive_release_holds627
+#print axioms accepted_original_does_not_choose_between_k2_readings
+#print axioms label_authored
+#print axioms keep_authored
+#print axioms both_real_sources_apply_to_the_frozen_target
+#print axioms fixed_target_applies_to_both_byte_examples
+#print axioms exact_source_accepts_only_one_report_and_wire
+#print axioms a_changed_wire_field_is_refused
