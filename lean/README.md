@@ -4782,3 +4782,9 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### I-123: 投影と default を含む一件の release・単一再帰（C629）
 
 `ScopedCanonicalProjectionRecursiveReleaseI123` の両方向は `scoped_canonical_projection_recursive_release_holds629`。一つの原本と実出現から、書かれた default／明示 member、出力専用の名前つき等式、実 release と fresh な再帰需要を同時に照合する。`label` の達した循環上の where は投影を予約するが、K2 は選出より先で、拒否された子の出力は書かない。`keep` 側では ground な生産者の投影を実際に書き、後続は再帰 item を調べず捕捉する。二つの K2 の読みの一致はこの fresh な主要グラフに限定。一般の K2／構文／型推論の決定ではない。[C629 の報告](../notes/handoff/dots-cycle-629.md) と `Audit/I123Complete629.lean`、`Audit/I123Negative629.lean` を参照。
+
+### C631: I-124 stage 1 の補正と stage 2 の境界
+
+- C629 の候補到達や既成の証拠を入力とする部分を、元のUTF-8宣言から候補・K2・予約を再構成する固定命題に置き換えず、別の強い定理として証明した。二つの宣言順、循環のない曖昧性、同名メンバー・本体の不正例を、記載の限定範囲で点検した。
+- stage 1: `I124Fixtures631`、専用 `Audit/I124C631.lean`。60件標準公理、48件の実行検査、別チェックアウト相当の公開バイト読み戻し。既存の C629 定理はそのまま。
+- stage 2: ordinary 2位置の型制約と実位置照合には別の証明あり。凍結した元の byte-checker 命題は成功扱いしない。入れ子レコードの読み取り差と独立の修正試案は `notes/design/i124-c631/stage-two/`。本体・仕様・統合枝には未反映。

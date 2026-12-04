@@ -11457,3 +11457,6 @@ import Audit.I122Complete628
 
 import Audit.I123Complete629
 import Audit.I123Negative629
+
+-- C631 I-124 stage 1 dedicated audit (60 declarations).
+import Audit.I124C631

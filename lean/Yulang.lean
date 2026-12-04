@@ -10648,3 +10648,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I122Complete628
 
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Controls629
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Negative629
+
+-- C631 I-124 stage 1: repaired raw early-K2 theorem and literal controls.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124Fixtures631
