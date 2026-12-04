@@ -1,0 +1,32 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124WhereGuards632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124ProjectedHolder632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124WhereIngress632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124RawWhereIngress632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124WhereMemberGap632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124WhereProjectionGap632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124HeadScanner632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124HeadTokenPartition632
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I124TrialHeadIngress632
+
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.check_paterson_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.validate_where_unique_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.unique_projected_holder_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.parse_where_trial_written632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.raw_where_has_ordinary_input632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.raw_where_trial_ingress632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.duplicate_probe_has_no_unique_out632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.duplicate_named_where_guard_gap632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.duplicate_named_decoded_source_has_no_raw_witness632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.duplicate_unnamed_where_no_written_holder632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.unique_named_guard_rejects_duplicate632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.duplicate_projected_decoded_source_has_no_raw_witness632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.MemberGap632.unique_projection_trial_rejects_duplicate632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_trial_scan_step632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_trial_scan_end632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_scan_straight632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_scan_authored_pat632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.trial_head_order632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_trial_heads_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_trial_body_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_ordinary_output_exact632
+#print axioms Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.fixed_role_associated_type_exact632
