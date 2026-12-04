@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 635
-status: running
+status: completed
 started: 2026-12-04T18:33:34.084Z
-updated: 2026-12-04T18:43:20.126Z
-elapsed_min: 9.77
-activity: A の両方向と実原本の反証を公開、B の括弧修理は承認待ち。独立な読み戻しを確認中。
+updated: 2026-12-04T18:44:54.706Z
+elapsed_min: 11.34
+activity: A の元バイト対応は証明済み。B の固定版を反証し、別名の括弧修理の返事待ち。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c635
 last_local_commit: none
-resume_hint: 85585fa1 の固定版を保持する。A と反証は 1ed515f5。I-125 へ進まず、質問の返事を確認する。
+resume_hint: 最新 I-126 と C635 報告を読み、凍結版を保持。B の別名修理は本人の回答後のみ。I-125 に進まない。
+report: notes/handoff/dots-cycle-635.md

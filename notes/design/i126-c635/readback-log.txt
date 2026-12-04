@@ -1,0 +1,11 @@
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126Raw635
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126Physical635
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126RawLemmas635
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126RawProof635
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126PhysicalModels635
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126Link635
+PASS rebuilt Yulang/GeneralDeclarativeI65I74SurfaceA2I126ScopeRefutation635
+PASS rebuilt Audit/I126C635Fixtures
+PASS rebuilt Audit/I126C635DirectFixture
+PASS exact axiom output
+PASS exact runtime output
