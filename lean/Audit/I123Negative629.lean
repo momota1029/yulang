@@ -1,0 +1,10 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I123Negative629
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.Fixtures
+
+#print axioms missing_member_bytes_canonical
+#print axioms wrong_body_bytes_canonical
+#print axioms wrong_type_bytes_canonical
+#print axioms undeclared_projection_rejects_every_report_and_source_witness
+#print axioms incompatible_explicit_body_rejects_every_report_and_source_witness
+#print axioms incompatible_explicit_type_rejects_every_report_and_source_witness
