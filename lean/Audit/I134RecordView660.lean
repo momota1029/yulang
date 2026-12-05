@@ -1,0 +1,12 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134RecordView660
+
+#print axioms C660.item_unfolds_as_same_record
+#print axioms C660.source_record_view_exact660
+#print axioms C660.matching_capture_recovers_regular_view660
+#print axioms C660.independent_prelude_back_edge660
+#print axioms C660.wrong_capture_label_rejected660
+#print axioms C660.wrong_cycle_number_rejected660
+#print axioms C660.absent_labelled_back_edge_rejected660
+#print axioms C660.different_written_label_gives_different_view660
+#print axioms C660.subtype_preserves_field_demand
+#print axioms C660.regular_record_label_not_equivalent660

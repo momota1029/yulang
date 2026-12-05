@@ -4849,3 +4849,7 @@ prior ordinary decision and independently attests the covariant graph.
 Local receipts distinguish the actual head endpoint from the separate
 binder equality witness. See notes/design/i134-c659/guard-design.md for
 the admitted source fragment and remaining obligations.
+
+### C660: original first-position recursive record interpretation
+
+- `GeneralDeclarativeI65I74SurfaceA2I134RecordView660` is the bounded view of the independent original producer back-edge and the written record capture. The recursive item is a guarded regular block; the outer field is retained. Theorems compare the exact reads, show finite-depth separation of distinct labels, and are audited in `Audit.I134RecordView660`. This does not add a general nominal, effect, or parser rule and does not freeze I-134.
