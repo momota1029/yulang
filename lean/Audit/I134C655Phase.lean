@@ -1,0 +1,19 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayPhase655
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms exact_lexical_subwindow655
+#print axioms provider_alias_render655
+#print axioms consumer_alias_render655
+#print axioms alias_physical_windows655
+#print axioms original_pair_where_order655
+#print axioms selected_delay_original_pair655
+#print axioms alias_endpoints_ordered655
+#print axioms alias_observer_exact655
+#print axioms checked_alias_observer_exact655
+#print axioms grant_trace_exact655
+#print axioms delay_events_exact655
+#print axioms delay_events_causally_ordered655
+#print axioms opened_grant_has_original_source655
+#print axioms checked_bound_grant_trace_exact655
+#print axioms checked_open_has_earlier_original_issue655
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
