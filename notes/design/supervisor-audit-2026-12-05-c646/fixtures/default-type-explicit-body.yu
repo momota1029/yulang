@@ -1,0 +1,53 @@
+enum kernel = one
+
+enum stone = one
+
+enum coral_palette = one
+
+enum sable_wide = one
+
+role LeftLabel 'x:
+    type out = coral_palette
+    our x.left_label: () -> str
+    our x.left_label u = "亀🐢の既定左"
+
+role PairLabel 'x:
+    type out
+    type witness
+    our x.make_ready: () -> out
+
+impl LeftLabel stone:
+    type out = sable_wide
+    our x.left_label u = "𓆏"
+
+impl LeftLabel kernel:
+    type out = coral_palette
+
+impl RightLabel kernel:
+    our x.right_label u = "右は明示é🦊"
+
+impl PairLabel (list 'a):
+    where 'a: LeftLabel(out = 'x)
+    where 'a: RightLabel(note = sable_wide)
+    type out = 'x
+    type witness = list 'a::out
+    our x.make_ready u = coral_palette::one
+
+role Visit 'x 'y:
+    our x.visit_pair: 'y -> str
+
+role Guest 'x 'y:
+    our x.visit_pair: 'y -> str
+
+impl Visit 'first 'second:
+    our x.visit_pair y = "右へ"
+
+role RightLabel 'x:
+    type note = sable_wide
+    our x.right_label: () -> str
+    our x.right_label u = "右は明示é🦊"
+
+my loop(n: coral_palette) = {next: loop n}
+
+my prepared = [kernel::one].make_ready ()
+my finalized = (coral_palette::one).visit_pair ({n: loop prepared})

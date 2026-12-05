@@ -1,0 +1,53 @@
+enum sprout = one
+
+enum stone = one
+
+enum peony = one
+
+enum sea_glass = one
+
+role LeftLabel 'x:
+    type out = peony
+    our x.left_label: () -> str
+    our x.left_label u = "亀🐢の既定左"
+
+role PairLabel 'x:
+    type out
+    type witness
+    our x.make_ready: () -> out
+
+impl LeftLabel stone:
+    type out = sea_glass
+    our x.left_label u = "π"
+
+impl LeftLabel sprout
+
+impl PairLabel (list 'a):
+    where 'a: LeftLabel(out = 'x)
+    where 'a: RightLabel(note = sea_glass)
+    type out = 'x
+    type witness = list 'a::out
+    our x.make_ready u = peony::one
+
+role Visit 'x 'y:
+    our x.survey: 'y -> str
+
+role Guest 'x 'y:
+    our x.survey: 'y -> str
+
+impl Visit 'first 'second:
+    our x.survey y = "Ｓ"
+
+role RightLabel 'x:
+    type note = sea_glass
+    our x.right_label: () -> str
+    our x.right_label u = "後置 🎻 右"
+
+impl RightLabel sprout:
+    type note = sea_glass
+    our x.right_label u = "後置 🎻 右"
+
+my loop(n: peony) = {next: loop n}
+
+my prepared = [sprout::one].make_ready ()
+my finalized = (peony::one).survey ({n: loop prepared})

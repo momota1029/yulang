@@ -1,0 +1,53 @@
+enum seed_cluster = one
+
+enum stone = one
+
+enum poppy = one
+
+enum indigo_for_type = one
+
+role LeftLabel 'x:
+    type out = poppy
+    our x.left_label: () -> str
+    our x.left_label u = "同じ左🐚"
+
+role PairLabel 'x:
+    type out
+    type witness
+    our x.make_ready: () -> out
+
+impl LeftLabel stone:
+    type out = indigo_for_type
+    our x.left_label u = "前置き café 🦉"
+
+impl LeftLabel seed_cluster:
+    our x.left_label u = "同じ左🐚"
+
+impl PairLabel (list 'a):
+    where 'a: LeftLabel(out = 'x)
+    where 'a: RightLabel(note = indigo_for_type)
+    type out = 'x
+    type witness = list 'a::out
+    our x.make_ready u = poppy::one
+
+role Visit 'x 'y:
+    our x.inspect_packet: 'y -> str
+
+role Guest 'x 'y:
+    our x.inspect_packet: 'y -> str
+
+impl Visit 'first 'second:
+    our x.inspect_packet y = "見る 🧭"
+
+role RightLabel 'x:
+    type note = indigo_for_type
+    our x.right_label: () -> str
+    our x.right_label u = "栞é𠮷—右"
+
+impl RightLabel seed_cluster:
+    type note = indigo_for_type
+
+my loop(n: poppy) = {next: loop n}
+
+my prepared = [seed_cluster::one].make_ready ()
+my finalized = (poppy::one).inspect_packet ({n: loop prepared})
