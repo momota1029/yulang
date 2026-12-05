@@ -3,9 +3,9 @@
 cycle: 650
 status: running
 started: 2026-12-05T12:32:08.000Z
-updated: 2026-12-05T12:53:58.655Z
-elapsed_min: 21.84
-activity: 新命題を別名で固定し、29ファイルを work/dots-main の 0ed6a3d1 に公開・照合。新87対照と旧入口との19対照が通過。
+updated: 2026-12-05T12:59:20.341Z
+elapsed_min: 27.21
+activity: 両方向と未読込ファイルの全出力不変性を 3147c041 に公開。主要24宣言は標準公理のみ。実原本のカーネル対照と旧監査再生を実行中。
 workspace: yulang-c650 (cloud workspace label)
-last_local_commit: a54dab51
-resume_hint: 固定命題と元データは変更せず、両方向・未読込 payload 定理、旧監査の厳格再生を確認する。
+last_local_commit: b52fef31
+resume_hint: strict replay と旧監査の最終ログを確認し、成果物と報告を公開後、同じ remote tree を照合する。
