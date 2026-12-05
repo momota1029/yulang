@@ -28,6 +28,14 @@ child/entry bytes, typed where admission, actual prior producer, early K2,
 retained release and the same head's physical row receipt. It proves why
 an actual typed K2 has no dictionary, not why the syntax failed.
 
+## Loaded versus visible
+
+`VisibilityLedger660.lean` proves that any independently authenticated
+typed ordinary report contains *all* loaded heads in source order.
+Filtering its physical receipts by original visibility gives exactly the
+ordered ordinary election input. A hidden head has an authentic physical
+receipt but no visible candidature, even when no head is selected.
+
 ## First ordinary value
 
 The [audited library view](../../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RecordView660.lean)
