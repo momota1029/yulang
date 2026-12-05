@@ -1,0 +1,36 @@
+PASS actual scoped body and declared return row
+PASS all argument sites exact in original UTF-8
+PASS visible head is original child with exact independent binder and role
+PASS row packet and source identities distinct from covariance
+PASS unloaded identical candidate does not join the roster
+PASS private child remains locally read but is absent from visible projection
+PASS pure call instantiates empty lower requirement, same child head
+PASS pure and operation packets cannot be exchanged
+PASS both visible heads recovered independent of supplied file order
+PASS reject forged kind
+PASS reject forged polarity
+PASS reject forged missing covariant edge
+PASS reject forged reversed inclusion
+PASS reject forged borrowed path
+PASS reject forged wrong argument window
+PASS reject forged edge origin
+PASS reject forged physical endpoint
+PASS outside row reader: wrong operation
+PASS outside row reader: field-local polymorphism
+PASS outside row reader: literal effect annotation
+PASS outside row reader: wrong constructed nominal
+PASS outside row reader: non-argument terminal
+PASS outside row reader: no terminal call
+PASS duplicate written act family is refused at the updated call ordinal
+PASS ordinal is genuinely tied to the call
+PASS unadapted old call does not cover new row positions
+PASS role application after shape projection retains actual selected child path
+PASS reattachment verifies actual child body across a changed header byte length
+PASS reattached call and both argument sites are actual byte windows
+PASS reattachment rejects stale original body, not merely same width
+PASS private head (shape-only control): no role election
+PASS both load orders (shape-only control): ambiguity
+PASS pure control (shape-only): produces same candidate and release
+PASS shape-only static scan checks loaded private child even when it cannot win
+PASS static remap authenticates original child header and mutated method windows
+PASS both load orders (shape-only): K2 before visible ambiguity

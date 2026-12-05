@@ -1,0 +1,19 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Lex652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Read652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Written652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Graph652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Roster652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Separate652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Boundary652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Shadow652
+PASS strict module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Origins652
+PASS 26 axiom checks (standard only)
+PASS runtime: 36 controls
+PASS c651: 15 controls
+PASS c650-supervisor: 54 controls
+PASS c649-supervisor: 61 controls
+PASS c640: 12 controls
+PASS c650-Runtime: 87 controls
+PASS c650-Compatibility: 19 controls
+PASS c650-Matrix: 84 bundles
