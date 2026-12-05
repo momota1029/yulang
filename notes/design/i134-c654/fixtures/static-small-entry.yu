@@ -1,0 +1,7 @@
+mod h;
+
+role Visit 'x 'y:
+    our x.m: 'y -> str
+
+my u = t::only
+my v = (t::only).m (x)

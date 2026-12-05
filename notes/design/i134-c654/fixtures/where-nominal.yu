@@ -1,0 +1,4 @@
+our impl Visit ({n: 'a}) (relay 'effect):
+    where LeftLabel(seed, out = rose)
+    type out = rose
+    our x.view y = rose::one

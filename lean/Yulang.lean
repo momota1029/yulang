@@ -10678,3 +10678,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134PreludeExact653
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Strict653
 
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OriginalWhereTransport653
+
+-- I-134 C654: original static diagnostics, where decision and closed dictionary.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Boundary654

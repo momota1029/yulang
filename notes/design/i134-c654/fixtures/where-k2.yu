@@ -1,0 +1,3 @@
+our impl Visit ({n: 'a}) (relay 'effect):
+    where LeftLabel('a, out = rose)
+    our x.view y = "行・返り"
