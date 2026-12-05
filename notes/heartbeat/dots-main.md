@@ -3,9 +3,9 @@
 cycle: 642
 status: running
 started: 2026-12-05T01:33:34.264Z
-updated: 2026-12-05T01:33:34.264Z
-elapsed_min: 0.00
-activity: I-128 の受領を確認、I-125 の意味と固定前の guard を調査中
-workspace: none
+updated: 2026-12-05T01:36:08.312Z
+elapsed_min: 2.57
+activity: 既知 receiver の候補と role 間の K2/曖昧が未決。実バイトの対照と、決めに依らない復元を検証中
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c642
 last_local_commit: none
-resume_hint: 最新 inbox と C640 の独立監査を読み、I-125 で意味が未確定の項は質問ノートに切り分ける。既存の凍結命題を変更しない。
+resume_hint: I-128 と I-125 の確定範囲を照合。現行 I-127 の凍結を維持し、役割別の実データを検証してから質問ノートにする。
