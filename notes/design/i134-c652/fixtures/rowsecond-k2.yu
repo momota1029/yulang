@@ -1,0 +1,2 @@
+our impl Visit ({n: ({next: 'a})}) (relay 'effect):
+    our x.view y = "再帰行"

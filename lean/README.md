@@ -4800,3 +4800,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### C651: I-136 の診断位置
 
 別名の `ScopedDiagnosticOccurrenceI136651` は、診断を実際に書かれた元バイト列の呼び出し位置と照合する。旧診断があっても呼び出し文がなければ入らず、呼び出しの候補や配線の成立は新しい条件ではない。正常結果は C650 と同一。`CleanSourceWritten651` の第1項は許された非公開子 impl を含む静的な全読込ビュー、第2項だけが射影した可視ビューを読む。子 role・可視性語のない子 impl の処理は引き続き範囲外。[対応表と再生](../notes/design/i136-c651/README.md)
+
+### C652: I-134 の固定前、通常引数の共変な戻り行
+
+実 operation と純粋本文を元バイトから区別し、宣言した row kind と実引数・impl head の別端点へ結ぶ。第2位置の片方向包含と二つの元同一性を分け、局所の行制約から求解した scheme との全解一致、および複数 head の共有行を証明。既存選出との接続は shape-only と出典の読み戻しの試作。I-134 全体は未固定。[範囲と次の証明](../notes/design/i134-c652/README.md)・`Audit/I134C652.lean`。

@@ -1,0 +1,2 @@
+our impl Visit ({n: 'a}) (relay 'effect):
+    our x.view y = "行・二"

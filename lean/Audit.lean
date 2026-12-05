@@ -11470,3 +11470,6 @@ import Audit.I133C650Proof
 -- C651 I-136 original diagnosis occurrence and raw fixture audit.
 import Audit.I136C651Proof
 import Audit.I136C651Literal
+
+-- C652 I-134 focused original row fragment and all-model lemmas.
+import Audit.I134C652

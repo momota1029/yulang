@@ -10661,3 +10661,8 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I133Unloaded650
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I133FullInert650
 
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I136Inert651
+
+-- I-134 C652: original covariant-row slice (before the joint claim is frozen).
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Written652
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Boundary652
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Origins652
