@@ -1,0 +1,16 @@
+PASS strict literal module Layout
+PASS strict literal module Files
+PASS strict literal module Loads
+PASS strict literal module Pack
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.nested_literal_complete649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.direct_literal_complete649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.nested_wrong_ordinal_rejected649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS strict literal module Apply
+PASS 148 literal-certificate declarations in 5 modules; only standard axioms
+PASS strict literal module Axioms
