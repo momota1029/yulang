@@ -1,0 +1,12 @@
+PASS nested-original complete report/wire matches exact independent fixture bytes
+PASS direct-right-recursive-endpoint complete report/wire matches exact independent fixture bytes
+PASS only-arguments-swapped complete report/wire matches exact independent fixture bytes
+PASS both fixture files agree with the ASTs in the repaired-B theorems
+PASS accepted original nested fixture still elects row 12, with original phase
+PASS actual physical orders differ, with both demand positions still literal
+PASS original physical layouts differ in the real ordinary solver inputs
+PASS direct right K2 rejects a forged keep and a forged ambiguity
+PASS misassigned demand span is rejected by byte checker and packet recovery
+PASS misassigned actual endpoint is rejected by byte checker and packet recovery
+PASS cross-fixture borrowed wires reject in both directions
+PASS swapped-argument no-match has no graph and cannot borrow an accepted report

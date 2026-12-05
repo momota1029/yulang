@@ -1,0 +1,14 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I125KnownProof643
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+
+#print axioms I125Upper643.scoped_known_method_priority_holds643
+#print axioms I125Upper643.scoped_method_forward643
+#print axioms I125Upper643.scoped_method_reverse643
+#print axioms I125Upper643.read_companion_written
+#print axioms I125Upper643.read_upper_syntax_written
+#print axioms I125Upper643.old_canonical_forms_are_not_upper
+#print axioms I125Upper643.constructor_written_exact
+#print axioms I125Upper643.argument_use_is_written
+#print axioms I125Upper643.upper_core_runs
+#print axioms I125Upper643.upper_core_recovers

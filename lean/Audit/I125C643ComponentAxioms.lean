@@ -1,0 +1,20 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I125KnownDispatch643
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+
+#print axioms I125RolePriority643.role_priority_written
+#print axioms I125RolePriority643.role_priority_any_written_return
+#print axioms I125RolePriority643.applicable_owned_positions
+#print axioms I125RolePriority643.a_returning_impl_vetoes_other_roles
+#print axioms I125RolePriority643.accepted_role_fresh_readings
+#print axioms I125RolePriority643.select_first_without_role
+#print axioms I125Upper643.read_upper_accepts_whole_bytes
+#print axioms I125Upper643.own_member_exact
+#print axioms I125Upper643.upper_byte_origin
+#print axioms I125Upper643.kept_prelude_window
+#print axioms I125Upper643.static_declarations_written
+#print axioms I125Upper643.accepted_upper_member_origin
+#print axioms I125Upper643.ordinary_old_upper_absence
+#print axioms I125Upper643.upper_dispatch_does_not_fall_through
+#print axioms I125Upper643.accepted_role_replay_only_after_upper_absence
+#print axioms I125Upper643.accepted_upper_replay

@@ -1,0 +1,15 @@
+PASS upper-field-wins: fixed relation applied to exact first-stage bytes and wire; origin/use and wrong occurrence mutations rejected
+PASS upper-field-skips-role-root-k2: fixed relation applied to exact first-stage bytes and wire; origin/use and wrong occurrence mutations rejected
+PASS upper-companion-wins: fixed relation applied to exact first-stage bytes and wire; origin/use and wrong occurrence mutations rejected
+PASS one-impl-two-role-names: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.kept 13); fake election and input tape rejected
+PASS one-role-k2-other-role-safe: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); fake election and input tape rejected
+PASS same-role-k2-reordered: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); fake election and input tape rejected
+PASS two-roles-both-safe: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); fake election and input tape rejected
+PASS two-roles-both-safe-reordered: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); fake election and input tape rejected
+PASS role-no-applicable-impl: fixed relation applied to exact role-stage bytes and wire, result none; fake election and input tape rejected
+PASS borrowing upper/role results or mixing their wires fails in both directions
+PASS upper-alien-owner: outside the scoped dispatch relation
+PASS upper-private-companion: outside the scoped dispatch relation
+PASS upper-wrong-constructor-tag: outside the scoped dispatch relation
+PASS upper-duplicate-nominal-owner: outside the scoped dispatch relation
+PASS old-field-not-callable: outside the scoped dispatch relation

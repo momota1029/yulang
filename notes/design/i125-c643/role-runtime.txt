@@ -1,0 +1,4 @@
+PASS one-impl-two-role-names.yu: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.kept 13; exact actual inputs and checked result, forged result and occurrence rejected
+PASS one-role-k2-other-role-safe.yu: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2; exact actual inputs and checked result, forged result and occurrence rejected
+PASS same-role-k2-reordered.yu: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2; exact actual inputs and checked result, forged result and occurrence rejected
+PASS two-roles-both-safe.yu: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous; exact actual inputs and checked result, forged result and occurrence rejected

@@ -1,0 +1,43 @@
+PASS nested-original exact bytes/occurrence and complete report/wire
+PASS nested-original refuses an altered occurrence
+PASS nested-original refuses reversed physical operands
+PASS refutation fixture agrees with the proved raw written AST
+PASS nested original elects row 12, preserves approved phase and report
+PASS demand coordinates agree with actual head spans, not just a fixed order
+PASS only-arguments-swapped exact bytes/occurrence and complete report/wire
+PASS only-arguments-swapped refuses an altered occurrence
+PASS only-arguments-swapped refuses reversed physical operands
+PASS the separate no-match authored witness emits exact file bytes
+PASS no-match is a report rather than failure, with no invented projection or graph
+PASS old checker does not report the no-match call
+PASS no-match does not allow a forged winner or K2
+PASS direct-right-recursive-endpoint exact bytes/occurrence and complete report/wire
+PASS direct-right-recursive-endpoint refuses an altered occurrence
+PASS direct-right-recursive-endpoint refuses reversed physical operands
+PASS direct physical theorem uses exact literal candidate and rewritten recursive endpoint
+PASS direct right endpoint is the original recursive node, ordered ahead of nominal left
+PASS the actual graph changes when the right written endpoint becomes the direct cycle
+PASS direct-recursive site remains K2, not an ordinary election
+PASS regular solver incorporates the real compact physical equation layout
+PASS head-span/argument-span interchange cannot recover a physical packet
+PASS altering actual endpoint cannot recover a physical packet
+PASS reached-holder exact bytes/occurrence and complete report/wire
+PASS reached-holder refuses an altered occurrence
+PASS reached-holder refuses reversed physical operands
+PASS actual reached two-input where preserves K2 and precise holder
+PASS unreached-holder-with-winner exact bytes/occurrence and complete report/wire
+PASS unreached-holder-with-winner refuses an altered occurrence
+PASS unreached-holder-with-winner refuses reversed physical operands
+PASS unreached holder does not remove the distinct safe winner
+PASS unreached projected output cannot borrow a real committed phase
+PASS unreached-holder-with-no-match exact bytes/occurrence and complete report/wire
+PASS unreached-holder-with-no-match refuses an altered occurrence
+PASS unreached-holder-with-no-match refuses reversed physical operands
+PASS unreached holder with no match is also reported
+PASS second-distinguishes preserves approved election, release, original visits, bodies and reservation
+PASS cross-structural-nominal-tie preserves approved election, release, original visits, bodies and reservation
+PASS second-position-k2 preserves approved election, release, original visits, bodies and reservation
+PASS two-input-where-k2 preserves approved election, release, original visits, bodies and reservation
+PASS other-position-mismatch-first preserves approved election, release, original visits, bodies and reservation
+PASS other-position-mismatch-last preserves approved election, release, original visits, bodies and reservation
+PASS nested-record-reader-gap preserves approved election, release, original visits, bodies and reservation

@@ -1,0 +1,7 @@
+PASS upper-field-wins: preserved true upper member, call operands, release use, recursive field and call, forged wire rejected
+PASS upper-field-skips-role-root-k2: preserved true upper member, call operands, release use, recursive field and call, forged wire rejected
+PASS upper-companion-wins: preserved true upper member, call operands, release use, recursive field and call, forged wire rejected
+PASS cross-file/cross-tier wire and forged report owner rejected
+PASS upper-alien-owner: scoped upper replay rejects
+PASS upper-private-companion: scoped upper replay rejects
+PASS upper-wrong-constructor-tag: scoped upper replay rejects
