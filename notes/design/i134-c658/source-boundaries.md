@@ -27,3 +27,13 @@ function value is claimed. With the full 574-byte entry, the runtime
 contrast shows that the old bounded fallback still admits neither
 new where-bearing child. This snapshot neither changes the accepted
 where-free fragment nor declares the clauses unsatisfiable.
+
+
+### Row-kind boundary
+
+In a third 64-byte original, only the where argument changes to
+`Q('r)` at [29,44). `actual_same_width_row_binder_rejected658`
+shows that the original where reader rejects it. More generally
+`original_where_excludes_distinguished_row658` proves that each
+successfully written clause excludes the head's distinct row binder
+from the ordinary argument variables, before the direct-cycle detector.

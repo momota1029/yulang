@@ -19,6 +19,8 @@ where-closed-child.yu: 63 bytes, SHA-256 be0c93ec778d0f83679d37dd71c4e15df0513b3
   PASS [29,43) b'    where Q(E)'
 where-captured-child.yu: 64 bytes, SHA-256 22b5b5848f9c04cfa5880730dc1ace2a82e7ecbfe9a74790946ee503b40b4700
   PASS [29,44) b"    where Q('a)"
+where-row-child.yu: 64 bytes, SHA-256 0ce471bf3058ea23d268ed0d2571b97080ad2ed13c5deb6164853b534dd41331
+  PASS [29,44) b"    where Q('r)"
 other-companion-entry.yu: 246 bytes, SHA-256 c6034b4611460cbe3e70ac32fa2429b41d756d82b849c430e4d630ff1b6177f0
   PASS [8,18) b'enum e = t'
   PASS [20,62) b'struct Z { w: e } with:\n    our z.c u = ""'
