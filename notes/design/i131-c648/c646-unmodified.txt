@@ -1,0 +1,25 @@
+PASS role-late-default-holder: role kept 12; type [800,805) -> [797,802), body [865,876) -> [862,873); exact original wire and mutations
+PASS role-long-default: role kept 12; type [844,857) -> [841,854), body [917,941) -> [914,938); exact original wire and mutations
+PASS role-shift-before: role kept 12; type [829,834) -> [826,831), body [894,905) -> [891,902); exact original wire and mutations
+PASS role-explicit-type: role kept 12; type [455,460) -> [455,460), body [888,899) -> [885,896); exact original wire and mutations
+PASS role-explicit-body: role kept 12; type [846,851) -> [843,848), body [465,483) -> [465,483); exact original wire and mutations
+PASS role-late-explicit-child: role kept 11; type [780,785) -> [777,782), body [812,830) -> [809,827); exact original wire and mutations
+PASS unchanged classification upper-field-wins
+PASS unchanged classification upper-field-skips-role-root-k2
+PASS unchanged classification upper-companion-wins
+PASS unchanged classification companion-field-and-method-share-name
+PASS unchanged classification upper-field-wins-late-default-holder
+PASS unchanged classification upper-companion-wins-late-default-holder
+PASS unchanged classification one-impl-two-role-names
+PASS unchanged classification one-role-k2-other-role-safe
+PASS unchanged classification same-role-k2-reordered
+PASS unchanged classification two-roles-both-safe
+PASS unchanged classification two-roles-both-safe-reordered
+PASS unchanged classification role-no-applicable-impl
+PASS unchanged classification upper-unrelated-visible-impl
+PASS unchanged classification companion-requested-member-missing
+PASS unchanged classification upper-alien-owner
+PASS unchanged classification upper-private-companion
+PASS unchanged classification upper-wrong-constructor-tag
+PASS unchanged classification upper-duplicate-nominal-owner
+PASS unchanged classification old-field-not-callable

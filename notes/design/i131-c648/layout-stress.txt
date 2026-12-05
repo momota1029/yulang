@@ -1,0 +1,1 @@
+PASS 288 layout samples; 192 prepared; 192 semantic accepts with original trace

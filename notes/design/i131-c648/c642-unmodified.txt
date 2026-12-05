@@ -1,0 +1,15 @@
+PASS one-impl-two-role-names: literal bytes, decoder, whole I-126 record and declared source agree
+PASS one-impl-two-role-names: scoped per-role observation agrees with the physical byte replay
+PASS one-role-k2-other-role-safe: literal bytes, decoder, whole I-126 record and declared source agree
+PASS one-role-k2-other-role-safe: scoped per-role observation agrees with the physical byte replay
+PASS same-role-k2-reordered: literal bytes, decoder, whole I-126 record and declared source agree
+PASS same-role-k2-reordered: scoped per-role observation agrees with the physical byte replay
+PASS two-roles-both-safe: literal bytes, decoder, whole I-126 record and declared source agree
+PASS two-roles-both-safe: scoped per-role observation agrees with the physical byte replay
+PASS report and wire borrowed from the safe fixture are rejected at the cycling bytes
+PASS producer, rather than consumer, occurrence has no role facts
+PASS I-126 old pooled election differs across one-match, cycling and safe controls
+PASS only Visit reaches K2 among two eligible roles, with no root K2
+PASS row permutation moves the K2 row but keeps the offending role
+PASS same name with no impl differs from a safe second eligible role
+PASS forged role origin still fails the whole-byte gate

@@ -1,0 +1,37 @@
+PASS safe expected chosen:safe.yu got chosen:safe.yu
+PASS safe expected chosen:safe.yu got chosen:safe.yu
+PASS safe expected no-match got no-match
+PASS unloaded expected no-match got no-match
+PASS both expected ambiguous got ambiguous
+PASS both-reversed expected ambiguous got ambiguous
+PASS k2 expected K2 got K2
+PASS k2-reversed expected K2 got K2
+PASS k2 expected chosen:safe.yu got chosen:safe.yu
+PASS safe expected out-of-pilot got out-of-pilot
+PASS safe expected out-of-pilot got out-of-pilot
+PASS safe expected out-of-pilot got out-of-pilot
+PASS same-role expected ambiguous got ambiguous
+PASS same bundle, equally numbered calls, different actual scopes
+PASS kernel expected chosen:nestedgood.yu got chosen:nestedgood.yu
+PASS kernel-k2 expected K2 got K2
+PASS reached expected K2 got K2
+PASS reached consumer where points to original loaded impl
+PASS where expected chosen:safe.yu got chosen:safe.yu
+PASS where-unloaded expected out-of-pilot got out-of-pilot
+PASS use expected chosen:safe.yu got chosen:safe.yu
+PASS use-missing expected out-of-pilot got out-of-pilot
+PASS use-wrong expected out-of-pilot got out-of-pilot
+PASS upper-field expected upper got upper
+PASS upper-companion expected upper got upper
+PASS upper-collision expected upper got upper
+PASS upper selection survives loaded K2 impl
+PASS upper collision has both origins and no role wire
+PASS explicit use binds actual child export
+PASS exact provenance with multibyte method body
+PASS good full claim
+PASS forged foreign origin at equal row rejected
+PASS load-set insertion rejected
+PASS visible winning impl omitted rejected
+PASS wrong file and occurrence rejected
+PASS producer where child reuses direct entry scope and exact original bytes
+PASS producer child cross-file span mutation rejected

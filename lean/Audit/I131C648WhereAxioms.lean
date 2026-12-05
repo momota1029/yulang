@@ -1,0 +1,5 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I131WhereFrames648
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131
+#print axioms where_clause_inside_partition648
+#print axioms reached_where_inside_partition648
