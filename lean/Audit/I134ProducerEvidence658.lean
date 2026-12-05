@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProducerEvidence658
+
+open C658
+
+#print axioms producer_at_exact658
+#print axioms producer_at_has_origin658
+#print axioms evidence_exact658
+#print axioms evidence_total_on_authored_producer658
