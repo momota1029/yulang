@@ -35,6 +35,11 @@ typed ordinary report contains *all* loaded heads in source order.
 Filtering its physical receipts by original visibility gives exactly the
 ordered ordinary election input. A hidden head has an authentic physical
 receipt but no visible candidature, even when no head is selected.
+`AttachmentLedger660.lean` proves the complementary boundary:
+for an accepted report, a physical graph is attached exactly for a
+typed ordinary result and is the independently checked raw graph.
+An earlier upper result or original static diagnostic cannot gain an
+ordinary graph merely because the source can also be read as raw rows.
 
 ## First ordinary value
 
