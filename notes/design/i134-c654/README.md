@@ -44,3 +44,10 @@ role is one closed type, not arbitrary projected outputs. The ordinary
 bridge is on all valuations of the retained value slot; interpretation
 anchors remain the explicit inherited hypothesis, not a new regular-type
 semantics. A missing bounded dictionary does not reject the source program.
+
+The physical supplement is described in [physical-flow.md](physical-flow.md).
+The extended observer always returns the four original producer tokens on
+a typed result, separately from either dictionary materialization; projection
+erases its added evidence exactly. Role defaults and later explicit overrides
+are supported independently for type RHS and string body. Each generated row
+edge has original UTF-8 endpoints and exactly the authored direction.
