@@ -10714,3 +10714,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ChunkLayout656
 
 -- C656: the terminal occurrence is unique on each authored path.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Occurrence656
+
+-- C656: original block offset tape and trusted width normalization.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OffsetTape656

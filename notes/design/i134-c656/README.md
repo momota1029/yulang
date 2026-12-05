@@ -50,3 +50,17 @@ ordinal therefore cannot turn the prior release line into a consumer.
 An admitted checked upper call with no written retained producer has no
 final view in this fragment; it does not fall back to the ordinary branch.
 Run `replay-occurrence.sh` against the physical-stage objects.
+
+## Kernel application of the complete 527-byte retained source
+
+`RetainedKernel.lean` proves `exact_actual_retained656` starting from
+`include_str` of the original fixture. Its complete final application
+retains the release, passes both original producer-window checks and
+rejects the prior release row as the consumer ordinal. The decoded
+entry and the solver packets are internal proof witnesses. The
+pinned loader's private layout routine is used only once, via a
+kernel-checked equality to the independently defined chunk layout;
+none of the previous sources are modified. This is the actual upper
+field example, not the whole ordinary I-134 roster or a freeze.
+
+Run `bash notes/design/i134-c656/replay-kernel.sh SOURCE_ROOT LEAN OCCURRENCE_STAGE_OBJECTS OUTPUT`.
