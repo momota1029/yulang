@@ -1,0 +1,4 @@
+our impl V ({n: 'a}) (A 'r):
+    where Carry('gen, item = 'gen)
+    where Deliver('gen, result = e)
+    our x.v y = "通常"
