@@ -1,0 +1,32 @@
+Lean 4.35.0 official binary, eb6cafb7290e8bd5f2937522d8d804f58f02bafc
+Strict scope: focused new source files and proof/fixture audits, not a whole Lake build.
+Flags: -j 1 --trust=0 -DwarningAsError=true.
+Pinned integration/m1-final: 1258475ea30ce155b49846f96b4a588a854902c7 (unchanged).
+
+Published source readback:
+  52685b6406e167e90e34c36e04c4e70ff6063039: 23 checked blobs; 13 focused modules.
+  380298aece18074eb21645fd87df29fc7cafa21e: 15 checked blobs; 4 focused modules.
+  f7204ba9f388ecdd9a6da0e85ad194f2ae0af817: 6 checked blobs; 1 focused module.
+  67c28e5013fd4716d83a7c98b20c347d73c14f3d: 4 checked blobs; 1 focused module.
+
+81 checks reported only the standard axioms propext, Classical.choice, Quot.sound
+(or no axioms). Individual reports are in axioms.txt.
+C653 runtime bundle controls: 33 base + 6 where + 8 producer/typed + 2 edge mutations = 49.
+Regression controls: C652 36; C651 15; C650 supervisor 54; C649 supervisor 61;
+C640 12; C650 runtime 87, compatibility 19, source-bundle matrix 84.
+The file-limited base replay was resumed with the fixed prior i126-c635,
+i131-c648 and i133-c650 fixtures after the C640 process reported a missing file.
+All affected runs were read from the pinned source thereafter; no skipped case
+is counted as a pass.
+
+The exact original bytes in Small.lean and PlainSmall.lean were checked by Lean
+reduction at the lexical and structural/plain boundaries respectively.
+The richer typed producer bundle was checked with the listed runtime controls.
+verify-lean --no-build: PASS against pre-cycle 9bf7b581a5fb2fe07036c6f77f0621d72c4630f4.
+The diff gate is not a whole-build claim. No change to frozen statements or
+existing Lean source lines, the toolchain, integration branch, or spec.
+
+Standalone replay-edges.sh: PASS 2 focused modules, 7 standard-only axiom
+checks, and both original covariance mutations, using the prior independently
+verified typed objects. No complete proof emitted by the additional bounded
+kernel-reduction trial on the richer typed bundle; not counted.
