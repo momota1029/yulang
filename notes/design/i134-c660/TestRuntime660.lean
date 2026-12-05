@@ -54,3 +54,7 @@ def main : IO Unit := do
   require "changing only the outer record field prevents capture and K2 without removing the loaded row"
     (me.decision == .noMatch && mismatch.rows.any (fun x => x.receipts.length == 1) &&
       checkJoint renamedFiles site mismatch && !checkJoint renamedFiles site k2)
+  let kindFiles := originals (cyclicChild.replace "where L('a, a = e)" "where L('r, a = e)")
+  require "an ordinary where input cannot borrow the distinct effect-row binder"
+    ((runJoint kindFiles site).isNone && !checkJoint kindFiles site k2 &&
+      runGraph kindFiles site == k2.rows)

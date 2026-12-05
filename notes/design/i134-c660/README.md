@@ -40,6 +40,12 @@ for an accepted report, a physical graph is attached exactly for a
 typed ordinary result and is the independently checked raw graph.
 An earlier upper result or original static diagnostic cannot gain an
 ordinary graph merely because the source can also be read as raw rows.
+`WhereKind660.lean` proves that all loaded and authenticated where
+clauses exclude the distinct row binder from ordinary value arguments.
+The literal negative control substitutes `'r` for `'a` in the child:
+the ordinary report cannot be rebuilt and cannot be borrowed, even
+though the raw row graph is unchanged.
+See the [working guard crosswalk](guard-crosswalk.md); this is not a freeze.
 
 ## First ordinary value
 

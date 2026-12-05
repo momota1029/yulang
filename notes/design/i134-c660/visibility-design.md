@@ -17,3 +17,10 @@ only visible or selected heads. We will show:
 The checker still receives only bytes/presence/path and call occurrence,
 plus a proposed result to compare. No change to the old visibility rules,
 the classifier, or the I-134 freeze boundary.
+
+New negative guard: row binder versus ordinary where input. Give the
+same field, head, and original body, but substitute the written row
+binder for the captured ordinary value in the where clause. The raw
+row graph can stay unchanged. The ordinary typed result must not
+accept that argument: the independently written where windows carry a
+separate row-binder exclusion at each clause. This is not a new K2 rule.
