@@ -1,0 +1,20 @@
+mod h;
+
+enum t = a
+
+role T 'x 'y:
+    our x.m: 'y -> str
+
+struct A 'r { f: () -> ['r] bool }
+
+act e:
+    our g: () -> bool
+
+my f () = e::g()
+
+my x = A { f: f }
+
+my loop(n: t) = {next: loop n}
+
+my u = [t::a].prep ()
+my v = ({n: loop u}).m (x)

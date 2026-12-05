@@ -1,0 +1,2 @@
+our impl T ({n: 'a}) (A 'r):
+    our x.m y = "ok"

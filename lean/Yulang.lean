@@ -10671,3 +10671,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Surface652
 
 -- I-134 C653: original row/head inventory, plain election and mixed wire slices.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Direct653
+
+-- I-134 C653 supplement: original producer/read and where K2 paths.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134PreludeExact653

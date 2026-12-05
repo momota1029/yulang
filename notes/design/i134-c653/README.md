@@ -53,3 +53,31 @@ source-level *typed legacy producer* certificate. It is a statement about
 a structurally read original receiver and method head inside a limited
 scope, so no extension to general provided bodies or to where-derived
 outputs is implied.
+
+### Typed supplement
+
+- `original_prelude_exact` checks the original release prefix and proves
+  both directions for its typed producer, single projection, read and
+  fresh graph. It uses the established C629 semantics on the exact
+  retained prelude, omits only lexically checked row-source blocks and
+  separate binary role declarations, and does not introduce a synthetic
+  row atom. The producer and both child impl/role holders can be read
+  back into their original entry blocks.
+- `typed_plain_exact` combines that original prefix with the direct
+  literal consumer and explicit plain-role election. The result is
+  invariant when the original recursion ordinal is replaced by the
+  recovered graph node. This is not the full inherited static decoder:
+  imported producer enums, general mixed ordinary/row heads, full
+  where and associated-output dictionaries, and comprehensive static
+  diagnostic outputs are not treated by this theorem.
+- `original_where_exact` and `where_election_exact` give a separate,
+  exact original-source where-clause read and value-capture K2 layer.
+  An eligible clause's reached value input takes precedence; named
+  output is not an input, a row binder cannot be used as a value there,
+  and an ordinary structural miss cannot supply a where return.
+  This layer has not yet been composed with the typed plain dictionary.
+- `PlainSmall.lean` applies both directions for an actual small original
+  **direct/structural** `.yu` bundle; its original method body and
+  emitted value edges are checked by reduction. That small fixture
+  does not establish a typed producer. The typed producer + consumer
+  uses the richer C652 bundle in runtime tests.
