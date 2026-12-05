@@ -23,3 +23,17 @@ the full guard table of I-134 and a language-wide absence claim are
 not within this prototype. C657's constructor inspection and captured
 where counterexamples still separate the unrestricted interpretation
 from the accepted non-inspecting one.
+
+## A separate direct-where guard, not an admission extension
+
+`WhereNoninspection658.lean` proves that direct where arguments
+disjoint from the first pattern's captures cannot trigger this
+particular direct-cycle read. Combined with C657's non-inspecting
+opaque roster, the current shape algorithm's decision is the same
+for every payload. A nonempty nominal-only **abstract** where request
+and the captured-binder control decide differently on a cyclic field.
+This does not check whether the where request is satisfiable or
+authorized in an original source; the original fallback continues
+to demand the closed where-free fragment. In particular it does not
+erase nested-payload observations, imply general K2 equivalence, or
+choose a meaning for an unresolved clause.

@@ -61,3 +61,17 @@ holding the seven earlier source windows and the earlier solve fixed.
 `AmbiguityRuntime658.lean` reverses two real imported candidates.
 Both leave the earlier producer available. The ambiguous report carries
 no selected head or ordered roster field; both canonical reports coincide.
+
+
+`NominalAbsenceAt658.lean` composes both nominal absence forms with
+the actual marked frontier and clean static inputs. It uses the same
+original path and occurrence as the old reader. `fixture-audit.py`
+separately checks each published UTF-8 buffer and the displayed spans.
+
+A closed (not necessarily empty) abstract where request and a where
+argument that directly requests the captured field are separated by
+`WhereNoninspection658.lean` and `WhereFieldCriterion658.lean`.
+See [the guard boundary](guard-boundary.md). No changes are made to
+the admitted where-free fallback classifier. The effect-to-pure control
+changes the callback's actual row and shifts the two later entry
+anchors; it does not choose a different role or alter the earlier solve.

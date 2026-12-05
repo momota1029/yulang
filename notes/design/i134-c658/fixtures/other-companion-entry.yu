@@ -1,0 +1,21 @@
+mod h;
+
+enum e = t
+
+struct Z { w: e } with:
+    our z.c u = ""
+
+role V 'x 'y:
+    our x.v: 'y -> str
+
+struct A 'r { f: () -> ['r] bool }
+
+act E:
+    our o: () -> bool
+
+my f () = E::o()
+
+my x = A { f: f }
+
+my a = true
+my b = (Z { w: e::t }).v (x)

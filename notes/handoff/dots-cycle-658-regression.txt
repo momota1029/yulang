@@ -1,0 +1,149 @@
+C658 older-scope controls. Lean 4.35.0; -j 1 --trust=0 -DwarningAsError=true.
+C654 suite ended after 62 PASS before the first C640 fixture lookup. The first lookup used a worktree without the fixture.
+The C640/C645 tail was replayed from an existing exact audit file with the matching fixture root, then C656/C657.
+
+
+=== C654 StaticRuntime ===
+PASS original typed row example has no static method fault
+PASS same name in legal my helper does not implement the method
+PASS loaded private original impl diagnoses both missing and unexpected methods
+PASS private diagnostic is in original child bytes, not transformed head
+PASS helper preceding extra own body preserves UTF-8 method offset
+PASS role default prevents missing despite helper-only impl
+PASS diagnosis survives unavailable argument reconstruction
+PASS same ordinal without method-call syntax has no diagnostic
+PASS statically bad method found before row binder is scoped as where input
+PASS unread wrong implementation is inert
+
+=== C654 WhereRuntime ===
+PASS real typed release plus original where scope elects the authored row
+PASS where source windows are exact bytes in the original visible child
+PASS changing a related output does not filter the keeper
+PASS where on captured ordinary cycle takes K2 before an otherwise valid keeper
+PASS hidden K2 still has a loaded where receipt but cannot supply visible K2
+PASS original static faults take priority over malformed release and unavailable outcome
+PASS capturing a row binder as an ordinary where input is out of scope
+PASS two original child orders preserve ambiguity and where K2 priority
+PASS ordinary second binder is not silently dropped from the admitted roster
+
+=== C654 DictionaryRuntime ===
+PASS keeper materializes literal method and genuine original unary where dictionary
+PASS retained row capture is still positive with exact left/row positions
+PASS wrong associated output leaves the election unchanged and no dictionary is fabricated
+PASS proper K2 produces no dictionary before related output reduction
+PASS unary child default body preserves its original role window
+PASS parent default literal is from original role and helper is not the implementation
+PASS checker rejects a forged original dictionary body window
+PASS checker rejects deletion of the original one-way row edge
+PASS static diagnostic packets cannot be submitted with a dictionary
+
+=== C654 NominalRuntime ===
+PASS constructor result comes from the original selected impl's explicit nominal member
+PASS full original constructor token is compared, not a prefix
+PASS a different valid output type cannot supply the old literal body
+PASS original type and method defaults preserve both declaration token windows
+PASS explicit impl member overrides role output default without changing selected implementation
+
+=== C654 ReleaseRuntime ===
+PASS both type and UTF-8 body slices of the explicit left impl are original
+PASS both default tokens come from the original right role
+PASS late default follows original declaration position, not post-release placeholder
+PASS same name explicit override is not confused with the default type or body site
+PASS altering a single equal-width UTF-8 token invalidates an old release readback
+PASS duplicate original path invalidates old release readback
+PASS type default and explicit method need not share an authored block
+
+=== C654 ObserverRuntime ===
+PASS typed original result erases unchanged and has its independent release witnesses
+PASS actual effect, nominal declaration, field row, and child binder use their own slices
+PASS one-way row and two-way head-binder identities are distinct
+PASS producer whitespace/codepoint confusion cannot shift a UTF-8 token
+PASS typed observations do not accept omitted or swapped release data
+PASS missing bounded associated output changes the dictionary, not election or release
+PASS K2 retains its old verdict and independent producer, without a dictionary
+PASS private row endpoint remains loaded with no visible match
+PASS two original child orders keep both physical rows and ambiguity
+PASS genuine private static fault has no producer or dictionary premise
+PASS a static diagnostic cannot take somebody else's producer readback
+
+=== C654 ValueRuntime ===
+PASS both value endpoints survive as physical source keys
+PASS physical identity constraints are kept separate at each source site
+PASS forged identical-looking head origin erased by old graph is rejected by witness checker
+PASS swapped roles, order, or omitted equality cannot attest the original witness
+PASS typed result without a ready dictionary rejects a fabricated ordinary wire
+PASS original nominal dictionary has the same three physical value relations
+PASS short independent original bundle has a typed keeper and exact value/row witness
+
+=== C654 ClosedRuntime ===
+PASS closed authored child is readable before comparing its nominal output
+PASS mismatch can have the same actual child and all its UTF-8 windows
+PASS same logical condition without its original byte source is not an inspection
+PASS K2 is not misreported as closed nominal disagreement
+
+
+=== I127C640Runtime ===
+PASS nested-original complete report/wire matches exact independent fixture bytes
+PASS direct-right-recursive-endpoint complete report/wire matches exact independent fixture bytes
+PASS only-arguments-swapped complete report/wire matches exact independent fixture bytes
+PASS both fixture files agree with the ASTs in the repaired-B theorems
+PASS accepted original nested fixture still elects row 12, with original phase
+PASS actual physical orders differ, with both demand positions still literal
+PASS original physical layouts differ in the real ordinary solver inputs
+PASS direct right K2 rejects a forged keep and a forged ambiguity
+PASS misassigned demand span is rejected by byte checker and packet recovery
+PASS misassigned actual endpoint is rejected by byte checker and packet recovery
+PASS cross-fixture borrowed wires reject in both directions
+PASS swapped-argument no-match has no graph and cannot borrow an accepted report
+
+=== I130C645Runtime ===
+PASS upper-field-wins: original type/body and read receipt; role preempted
+PASS upper-field-skips-role-root-k2: original type/body and read receipt; role preempted
+PASS upper-companion-wins: original type/body and read receipt; role preempted
+PASS companion-field-and-method-share-name: old companion winner reproduced; new ambiguity has no consumer wire; swapped declaration sites/old winner rejected
+PASS upper-field-wins-late-default-holder: type 800..805 -> 797..802; body 865..876 -> 862..873; forged wire and receipt rejected
+PASS upper-companion-wins-late-default-holder: type 877..882 -> 880..885; body 942..953 -> 945..956; forged wire and receipt rejected
+PASS one-impl-two-role-names: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.kept 13); altered claims rejected
+PASS one-role-k2-other-role-safe: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); altered claims rejected
+PASS same-role-k2-reordered: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); altered claims rejected
+PASS two-roles-both-safe: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); altered claims rejected
+PASS two-roles-both-safe-reordered: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); altered claims rejected
+PASS role-no-applicable-impl: role result none; altered claims rejected
+PASS upper-unrelated-visible-impl: outside the retained source fragment
+PASS companion-requested-member-missing: outside the retained source fragment
+PASS upper-alien-owner: outside the retained source fragment
+PASS upper-private-companion: outside the retained source fragment
+PASS upper-wrong-constructor-tag: outside the retained source fragment
+PASS upper-duplicate-nominal-owner: outside the retained source fragment
+PASS old-field-not-callable: outside the retained source fragment
+PASS scope guards isolated: unrelated binary impl passes its declaration check; extended missing member cannot fall back to legacy parsing
+
+=== C656 OrdinaryActual ===
+PASS full original ordinary call keeps the visible authored row head, release, and ready dictionary
+PASS effect removal keeps the identical written head and yields the empty row
+PASS the my impl remains loaded and checked but does not become a visible candidate
+PASS duplicated visible heads at distinct source windows are ambiguous, not selected
+PASS the same loaded ordinary source does not accept its earlier producer as the consumer
+
+=== C656 RetainedActual ===
+PASS original upper keeps the completed release and exact three source windows
+PASS same bytes at the release line do not authorize a terminal consumer occurrence
+PASS a same-width RHS change selects the other authored child, not the old projection
+PASS a callback cannot repair a projection to a missing associated output
+PASS original producer annotation is required when the consumer bytes have not changed
+
+=== C657 Runtime657 ===
+PASS C657.Side.hidden actual final: exact visibility/ambiguity, no dictionary, earlier release
+PASS C657.Side.ourPub actual final: exact visibility/ambiguity, no dictionary, earlier release
+PASS C657.Side.pubOur actual final: exact visibility/ambiguity, no dictionary, earlier release
+PASS pure full 565-byte source: same written head, empty actual row, ready dictionary
+PASS own original row reports accepted, cross-file replacement rejected
+PASS one removed or reversed covariance edge both rejected as exact physical reports
+
+=== C657 FallbackRuntime657 ===
+PASS real absent upper field, old observer none, auxiliary selects original visible head
+PASS same child with only privacy changed: real no-match, not upper syntax failure
+PASS two physical captures are ambiguous in both literal file orders
+PASS when the requested field exists the auxiliary is closed
+PASS payload inspection is unsupported, not a claimed no-match
+PASS a non-consumer original occurrence does not activate the auxiliary

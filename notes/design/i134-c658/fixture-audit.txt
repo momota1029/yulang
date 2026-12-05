@@ -1,0 +1,22 @@
+producer-entry.yu: 574 bytes, SHA-256 4cb2d6abb622ea65cc92812809f170130b0ad50107ddcc5628d9bf469f1fa1a3
+  PASS [501,522) b'my j(k: e) = {n: j k}'
+  PASS [524,542) b'my a = [e::t].p ()'
+  PASS [327,337) b"list 'a::a"
+  PASS [44,45) b'e'
+  PASS [85,87) b'""'
+  PASS [113,114) b'e'
+  PASS [154,156) b'""'
+  PASS [543,573) b'my b = ({w: \\z -> "ok"}).v (x)'
+  PASS [571,572) b'x'
+producer-child.yu: 48 bytes, SHA-256 1e8ed135516a5d5640ff697c9d65ea1345be47ad8a605a5e09bb2f3c08dc32b7
+  PASS [9,10) b'V'
+  PASS [39,40) b'v'
+  PASS [45,47) b'""'
+bare-nominal-entry.yu: 221 bytes, SHA-256 b3362dc92de90b7381e44d1e38a9e47db772ed86b865749ea16dbfda21d08309
+  PASS [8,18) b'enum e = t'
+  PASS [20,37) b'struct Z { w: e }'
+other-companion-entry.yu: 246 bytes, SHA-256 c6034b4611460cbe3e70ac32fa2429b41d756d82b849c430e4d630ff1b6177f0
+  PASS [8,18) b'enum e = t'
+  PASS [20,62) b'struct Z { w: e } with:\n    our z.c u = ""'
+  PASS [54,55) b'c'
+  PASS [60,62) b'""'
