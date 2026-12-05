@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 652
-status: completed
-started: 2026-12-05T15:29:22Z
-updated: 2026-12-05T16:00:41.356Z
-elapsed_min: 31.32
-activity: I-134 の元行読取、元窓と全モデル、形だけの選出対照、宣言等の round-trip を厳格に再検証。
-workspace: yulang-c652 (cloud workspace label)
-last_local_commit: 24ba95e0
-resume_hint: I-134 は未固定で作業周を数えていない。公開ソース 077c9fc6、追加 821a894e。独立な元 binding と実 C640/K2/配線を接続してから固定する。
-report: notes/handoff/dots-cycle-652.md
+cycle: 653
+status: running
+started: 2026-12-05T16:25:37Z
+updated: 2026-12-05T16:26:04.788Z
+elapsed_min: 0
+activity: I-134。元バイトからの独立な束縛・読み込みと、値側と行側の binder の分離を確認する。
+workspace: yulang-c653 (cloud workspace label)
+last_local_commit: none
+resume_hint: C652 完了、I-134 は未固定。元 binding の独立な条件から始める。
