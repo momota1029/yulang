@@ -3,9 +3,9 @@
 cycle: 655
 status: running
 started: 2026-12-05T18:27:52Z
-updated: 2026-12-05T18:37:54.631Z
-elapsed_min: 10
-activity: 上段 field・companion・衝突と実 row 引数を元バイトから照合。元 producer を保持した実例と Lean の局所検証を実行。
+updated: 2026-12-05T18:47:58.827Z
+elapsed_min: 20
+activity: 上段優先と元 producer の公開版を再検証。生成 where の実例は局所検証済み。GitHub の反映エラーを切り分け中。
 workspace: yulang-c655 (cloud workspace label)
-last_local_commit: none
-resume_hint: 実上段への優先と診断を検証しつつ、元 producer の明示／既定トークンを回収。I-134 は未固定。
+last_local_commit: 901efc95bdbad3eab9c3865e1ba269ffb090601f
+resume_hint: 第2差分は元 producer バイト窓と生成 where の限定遅延。未反映なら作業枝の先端を確認して再試行。
