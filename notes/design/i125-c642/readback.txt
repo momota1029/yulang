@@ -1,0 +1,3 @@
+PASS exact blobs: 11 published paths; final four modifications read back.
+PASS strict separate object replay: 15 runtime controls and 7 axiom queries match independently.
+PASS C640 (12) and C635 (43) controls match both published transcripts exactly.
