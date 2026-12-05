@@ -158,6 +158,7 @@ mod test:
 - `mod test name:` は名前付き、`mod test:` は無名の test module を作る。通常の実行（`yulang run`）では飛ばされ、
   テスト実行（`yulang test`）では module 内の binding が test として実行される。test module は言語仕様の一部（確定）。
 - inline の `mod` は nested module を作る。ファイル形式の `mod name;` は `name.yu` または `name/mod.yu` を子 module として読み込む（確定, 2026-11-04。`index.html` のようにディレクトリの代表ファイルを置けるため）。両方あったらエラー。
+- コンパイルの対象は読み込み木に含まれるファイルだけである。[章6.2 の検査範囲](06-roles.md#L73)を参照。
 - module 内の path は `::` で辿る。
 - 子 module は字句的に親の内側にあるので、親の `my` の名前も参照できる（確定, 2026-11-04）。
 
