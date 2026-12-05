@@ -3,9 +3,9 @@
 cycle: 649
 status: running
 started: 2026-12-05T08:28:03.881Z
-updated: 2026-12-05T09:03:56.770Z
-elapsed_min: 35.88
-activity: 実原本2組のLean適用を公開版から再構築。追加の公理監査・対照再生を確認中。
+updated: 2026-12-05T09:07:46.120Z
+elapsed_min: 39.70
+activity: 公開版の両方向証明と実原本2組、ファイル表の順序不変、全対照を再検証済み。
 workspace: yulang-c649 (cloud workspace label)
 last_local_commit: none
-resume_hint: 43363cfd の原本適用5モジュールを新規出力で再構築し、両適用と別行拒否の公理を確認済み。
+resume_hint: 独立出力の公理監査（889+135、実原本148）と840件の並べ替え対照が合格。最終報告を照合中。
