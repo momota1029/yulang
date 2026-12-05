@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 646
-status: completed
-started: 2026-12-05T05:26:54.045Z
-updated: 2026-12-05T05:36:20.524Z
-elapsed_min: 9.44
-activity: I-132 role 段の元座標を修正し、両方向と報告不変を厳格検証・読み戻し済み。独立監査待ち
-workspace: yulang-c646
+cycle: 647
+status: running
+started: 2026-12-05T06:27:33.765Z
+updated: 2026-12-05T06:27:33.765Z
+elapsed_min: 0
+activity: 最新 inbox と I-132 独立監査の反映を確認
+workspace: none
 last_local_commit: none
-resume_hint: I-132 の監督役独立監査が integration に現れるまで I-131 は未発効。次回は inbox と最新 push を確認。
-report: notes/handoff/dots-cycle-646.md
+resume_hint: C646 の検証済み成果は公開済み。監督役の I-132 独立監査が入るまでは I-131 を始めない。
