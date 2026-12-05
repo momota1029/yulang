@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 659
-status: running
+status: completed
 started: 2026-12-05T22:33:53.751Z
-updated: 2026-12-05T23:23:54.333Z
+updated: 2026-12-05T23:24:10.841Z
 elapsed_min: 50
-activity: 原本と公開版の厳格再検証の結果を照合し、終報をまとめています。
+activity: 共変な行の出典・旧決定・全モデルを Lean で照合し、GitHub 反映済み。
 workspace: yulang-c659 (cloud workspace label)
-last_local_commit: ed49b81ab76c2d53db9a9349de089661a17ae3af
-resume_hint: 公開版の Lean 章と原本対照を照合。I-134 全体の固定はしていない。
+last_local_commit: 69b26060f435544a3e08dbf50b71e2b4d4c7779f
+report: dots-cycle-659.md
+resume_hint: I-134 全体は未固定。原本の第1値位置の具体的解釈と K2 全経路を分割して検証。
