@@ -1,12 +1,12 @@
 # dots-main heartbeat
 
 cycle: 650
-status: running
+status: completed
 started: 2026-12-05T12:32:08.000Z
-updated: 2026-12-05T13:05:20.098Z
-elapsed_min: 33.20
-activity: 旧監査61件まで厳格再生し、最終報告・証拠を 56712aa6 に公開。公開版から別の作業木で最終照合中。
+updated: 2026-12-05T13:07:42.071Z
+elapsed_min: 35.57
+activity: I-133 / I-135 の両方向、未読込 payload の全出力不変性、旧負例と原本の対照を厳格確認。公開版を読み戻し再生。
 workspace: yulang-c650 (cloud workspace label)
-last_local_commit: e11b58db
-resume_hint: 公開版の focused replay と出力一致を確認して完了心拍を置く。I-134 は I-133 の独立監査まで待つ。
+last_local_commit: 3cd6a739
+resume_hint: I-133 の独立監査を待つ。I-134 の作業周を開始しない。公開ソース 48e70de9adb0e2cc5bf69bd8a778d27896456751。
 report: notes/handoff/dots-cycle-650.md
