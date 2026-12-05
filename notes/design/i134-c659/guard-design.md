@@ -35,3 +35,24 @@ no change to the existing role election. This design does not by
 itself prove a user-facing compiler wire, the complete static domain,
 the two ordinary value positions in a new theorem, or that every I-134
 obligation is met. No frozen statement is advanced by this note.
+
+## Elements exercised in the working prototype
+
+| Guard / field | Independent source reading and exact interface | Explicit remaining limit |
+|---|---|---|
+| Author's files, entry path, terminal ordinal | `SourceIngress` is checked by `source_ingress_exact`; filepath/ordinal, two final lines, constructor, field declaration, callback and role-head row roster are from the original file | General parser and arbitrary import/re-export remain out of scope. |
+| Kind and polarity | The one simple `[]` slot in the return row of the authored field compiles to a row-covariant slot; its declaration token and its field-use token are separately tracked | Not arbitrary mixed kind, higher-order effects, native or signed slots. |
+| Loaded vs. visible | `ReceiptWritten` is over the complete recognized loaded row roster, with `FreshHead`; the existing typed election decides a visible projection, and loaded never implies selected | The existing syntax recognizer and static declaration limits stay; the extra graph does not decide role membership. |
+| Two physical endpoints of each inclusion/equality half | All edges satisfy `WrittenPhysicalEdge`; common seed/source/argument keys and head/binder keys have distinct constructors. The old binder window does not masquerade as a head endpoint | The old receipt and its old checker are unmodified. |
+| Lower direction and equalities | Paired directions for the two physical identities, one unpaired actual-to-head edge. Mapping to local slot constraints is exactly unchanged; shared graph is the original ordered graph, without dropping the common seed edges when no head was loaded | No reverse inclusion or value equality is inferred from covariance. |
+| All solver assignments | Independent source and graph row models coincide; once the actual row is fixed and contains the seed, a pointwise least extension exists. Extra effects are admissible at an isolated loaded head | This is not inference of the actual row from a candidate; it is not a principal type theorem for Yulang. |
+| Prior static, field and companion results, K2/ordinary election | The observed prior result is not filtered or changed. Only an already typed ordinary role decision brings the graph; diagnostics, upper-tier or delayed results do not gain a guessed graph; non-selection is not terminal parse failure | No new mixed role expansion, no changed K2 semantics, no extension to nominal/where fallback as explored in C658. |
+| Ready dictionary and wire | A selected ready dictionary refers to a member of the actual row graph. Its old row-constraint list is exactly preserved; its original value locations and solver edges are separate from the row locations | The two-direction model theorem uses explicitly related value assignments (not an extra parser input), and does not lower arbitrary original syntax or implement Rust. |
+
+In particular, the previously verified ordinary source and the repaired
+physical accounting can coexist even when the old dictionary still carries
+the legacy receipt for compatibility. No old declaration or legacy
+checker is recast as proving the new physical invariant. A full freeze
+would also need the complete guard inventory at the admitted static and
+value-lowering boundary, the actual source application of every named
+obligation, and eventual supervisor review.

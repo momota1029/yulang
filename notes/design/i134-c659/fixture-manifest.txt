@@ -1,0 +1,12 @@
+C659 pinned original fixtures (before runtime mutations)
+Immutable source: 0dc973f30c41b51a1696ffb24bdd2ebd39885c57
+All local test inputs match the public Git blobs.
+
+36bf4968e6b29adf818cc367cad53c7569306df7  1105 bytes  notes/design/i134-c652/fixtures/entry.yu
+3a255ddd59ddb5ae2bce95cc5c46b453fa900d46  1121 bytes  notes/design/i134-c652/fixtures/entry-both.yu
+5e1fe1fbea3e87a5f0b359e6bc3271c5019eb407  1121 bytes  notes/design/i134-c652/fixtures/entry-both-reversed.yu
+01142a70f5e9cf449ecb39caa389c4bfb8a3e6a4  114 bytes  notes/design/i134-c654/fixtures/where-hit.yu
+1082e81d9e51ace3dc047802865f22083c4d0642  112 bytes  notes/design/i134-c654/fixtures/where-k2.yu
+c9fbea264da555012fd10df70052cc238f63e1ff  567 bytes  notes/design/i134-c656/fixtures/ordinary-kept.yu
+35e023e90d31bd3d6250e9bd1817ed324c78978a  48 bytes  notes/design/i134-c656/fixtures/ingress-public.yu
+5c892cff361688fc29e5d6a65db87d98205401f5  47 bytes  notes/design/i134-c656/fixtures/ingress-private.yu

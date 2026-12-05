@@ -1,0 +1,62 @@
+# I-134 C659: physical head endpoints, with the old decision preserved
+
+The input is the original UTF-8 files, path and call occurrence.
+The corrected report keeps the old checked ordinary decision (and
+its ready dictionary, when it had one) and independently attests
+the row graph. No candidate list, fitting row, interpreted model or
+decoded release is an extra input.
+
+## The concrete distinction
+
+In the existing 567-byte ordinary entry and 48-byte authored child:
+
+| Position | File | Half-open bytes |
+|---|---|---:|
+| Actual row argument | `e.yu` | [564,565) |
+| Applicable implementation head | `h.yu` | [0,28) |
+| Written row binder inside that head | `h.yu` | [24,26) |
+
+The old local receipt names the **head slot** as the target of
+covariance but puts the **binder window** in that edge's destination
+metadata. The shared solver graph already says actual-to-head. The
+new physical receipt follows that tag; a **separate bidirectional
+identity** relates the head and its binder. The old receipt, its
+legacy checker, its constraint list, and the old dictionary are kept
+as-is. This is not a counterexample to the old exact legacy checker.
+
+`legacy_misses_every_properly_written_head659` proves that this
+physical mismatch is not confined to one fixture. The repaired
+graph rejects a reversed or omitted edge, a swapped endpoint, a
+fake kind/polarity, a publication-order substitution or another
+occurrence's metadata. Empty loaded rosters still keep the three
+edges of the common source row.
+
+## Models and old results
+
+- [Physical row provenance](../../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659.lean)
+  proves the ordered row graph exact against the authored roster and
+  verifies each original endpoint and all row models.
+- [Original decision and row model](../../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659.lean)
+  proves the checked joint result exact, plus the selected dictionary's
+  physical row and value wiring without altering the old decision.
+  For a specified actual row containing the seed there is a least
+  extension. An independent head may contain a fresh effect not in
+  the actual row; covariance does not invent the reverse comparison.
+  The ready value-and-row solver equivalence explicitly relates the
+  two assignments. It is not a principal typing theorem.
+- `ActualReceipt659.lean` applies the exact joint relation in Lean to
+  the real ready ordinary fixture, reusing the previous proof of that
+  unchanged dictionary and release. The numeric endpoint display
+  above is also checked independently in `Runtime659.lean`.
+- `Runtime659.lean` and `K2Runtime659.lean` exercise the original
+  positive, pure, private, ambiguous and static-fault controls.
+  In genuine authored cross-role variants K2 still precedes the
+  other safe candidate, in either child order. This is a check of
+  the inherited decision, not a fresh K2 semantics. The independently
+  read graph includes every admitted loaded row, not only winners.
+
+See [the guard inventory](guard-design.md) for explicit remaining
+limits. C650's independent audit arrived in integration (C651 records
+activation). C659 does not fix or start the count of a full I-134
+proposition and does not widen the parser, original role fragment,
+compiler pipeline or Rust implementation.
