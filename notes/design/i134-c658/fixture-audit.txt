@@ -15,6 +15,10 @@ producer-child.yu: 48 bytes, SHA-256 1e8ed135516a5d5640ff697c9d65ea1345be47ad8a6
 bare-nominal-entry.yu: 221 bytes, SHA-256 b3362dc92de90b7381e44d1e38a9e47db772ed86b865749ea16dbfda21d08309
   PASS [8,18) b'enum e = t'
   PASS [20,37) b'struct Z { w: e }'
+where-closed-child.yu: 63 bytes, SHA-256 be0c93ec778d0f83679d37dd71c4e15df0513b3010f1b01f225ca94639304148
+  PASS [29,43) b'    where Q(E)'
+where-captured-child.yu: 64 bytes, SHA-256 22b5b5848f9c04cfa5880730dc1ace2a82e7ecbfe9a74790946ee503b40b4700
+  PASS [29,44) b"    where Q('a)"
 other-companion-entry.yu: 246 bytes, SHA-256 c6034b4611460cbe3e70ac32fa2429b41d756d82b849c430e4d630ff1b6177f0
   PASS [8,18) b'enum e = t'
   PASS [20,62) b'struct Z { w: e } with:\n    our z.c u = ""'

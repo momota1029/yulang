@@ -15,6 +15,8 @@ checks = {
     ]),
     "producer-child.yu": (48, [(9, 10, b"V"), (39, 40, b"v"), (45, 47, b'""')]),
     "bare-nominal-entry.yu": (221, [(8, 18, b"enum e = t"), (20, 37, b"struct Z { w: e }")]),
+    "where-closed-child.yu": (63, [(29, 43, b"    where Q(E)")]),
+    "where-captured-child.yu": (64, [(29, 44, b"    where Q('a)")]),
     "other-companion-entry.yu": (246, [
         (8, 18, b"enum e = t"),
         (20, 62, b'struct Z { w: e } with:\n    our z.c u = ""'),
