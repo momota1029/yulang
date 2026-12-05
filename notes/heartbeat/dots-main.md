@@ -3,9 +3,9 @@
 cycle: 654
 status: running
 started: 2026-12-05T17:32:44Z
-updated: 2026-12-05T18:02:43.629Z
-elapsed_min: 30
-activity: 保持した producer の型名・本文の4つの元バイト窓と、行制約の向き・出典を厳格 Lean で確認。公開と実ファイル再生を継続。
+updated: 2026-12-05T18:12:44.803Z
+elapsed_min: 40
+activity: 元の値・行の両端点、関連出力比較と選出の独立性、型付き実例の対照を公開。公開バイトの再検証と限定範囲の確認を継続。
 workspace: yulang-c654 (cloud workspace label)
-last_local_commit: 5bfabe821dfd7657eb516f608a53d433db8715a0
-resume_hint: I-134 は未固定。producer の出典付与は選出に影響せず、辞書欠如も候補を落とさない。
+last_local_commit: 3d577d4c404e6edf955d5b81cead79e72c470617
+resume_hint: I-134 は未固定。次は共変行を残した元上段メソッドの優先順と、生成 where 出力の遅延。
