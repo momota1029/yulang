@@ -1,0 +1,15 @@
+mod h;
+
+enum t = a
+
+struct A 'r { f: () -> ['r] bool }
+
+act e:
+    our g: () -> bool
+
+my f () = e::g()
+
+my x = A { f: f }
+
+my u = t::a
+my v = (t::a).m (x)

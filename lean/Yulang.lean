@@ -10668,3 +10668,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Boundary652
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Origins652
 
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Surface652
+
+-- I-134 C653: original row/head inventory, plain election and mixed wire slices.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Direct653
