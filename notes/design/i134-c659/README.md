@@ -54,6 +54,15 @@ edges of the common source row.
   other safe candidate, in either child order. This is a check of
   the inherited decision, not a fresh K2 semantics. The independently
   read graph includes every admitted loaded row, not only winners.
+  `K2Join659.lean` proves the original guarded K2 branch keeps the
+  earlier release with no dictionary and associates a visible where
+  cycle with its original row receipt. `K2Leaf659.lean` verifies the
+  actual child bytes at the lexical leaf for explicit cyclic and
+  noncyclic receivers. Only the runtime suite checks the whole
+  actual K2 producer-to-report pipeline.
+- `ActualStrictFlow659.lean` applies the strict one-way model to the
+  actual active source: the argument includes `E`, and a separate
+  effect can occur at both the head and binder but not at the argument.
 
 - `LegacyAdapter659.lean` checks the old batch against the authored
   bytes before translating its metadata. An invalid legacy packet

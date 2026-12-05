@@ -10,3 +10,7 @@ All local test inputs match the public Git blobs.
 c9fbea264da555012fd10df70052cc238f63e1ff  567 bytes  notes/design/i134-c656/fixtures/ordinary-kept.yu
 35e023e90d31bd3d6250e9bd1817ed324c78978a  48 bytes  notes/design/i134-c656/fixtures/ingress-public.yu
 5c892cff361688fc29e5d6a65db87d98205401f5  47 bytes  notes/design/i134-c656/fixtures/ingress-private.yu
+edde937ed8aa50c4e82d2fa61867ad85c3b0dd19  565 bytes  notes/design/i134-c657/fixtures/pure-entry.yu
+5c892cff361688fc29e5d6a65db87d98205401f5  47 bytes  notes/design/i134-c657/fixtures/hidden.yu
+c1c7a3bc407b428fc595daa16b032a0848a01a7f  97 bytes  notes/design/i134-c657/fixtures/our-pub.yu
+361a0098f705cd826f708336dbc089a424399ff0  97 bytes  notes/design/i134-c657/fixtures/pub-our.yu

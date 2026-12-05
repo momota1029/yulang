@@ -28,7 +28,8 @@ for module in EndpointBridge659 ReceiptGuard659 SharedGraph659 DecisionJoin659 R
     LeastRows659 HeadSlack659 DeclarationWindows659 CombinedModel659 PhysicalOrder659 \
     ActualEnvelope659 ActualIngress659 ActualReceipt659 LegacyAdapter659 JointIntroduction659 ActualNonselected659 \
     OccurrenceGuard659 AttachmentDomain659 AnchorSolvability659 ActualSolvability659 \
-    NumericWindows659 Relocation659 ActualRelocation659 LegacyRoundtrip659 PureSolvability659; do
+    NumericWindows659 Relocation659 ActualRelocation659 LegacyRoundtrip659 PureSolvability659 \
+    K2Join659 K2Leaf659 ActualStrictFlow659; do
   printf '\n=== %s ===\n' "$module"
   timeout 180s "$lean" "${opts[@]}" --root="$here" -o "$out/$module.olean" "$here/$module.lean"
 done
