@@ -28,6 +28,12 @@ child/entry bytes, typed where admission, actual prior producer, early K2,
 retained release and the same head's physical row receipt. It proves why
 an actual typed K2 has no dictionary, not why the syntax failed.
 
+A pure-callback control removes the effect lower set without erasing
+the first-position K2. Separately making the loaded head private and
+giving it a wrong method name still yields the static diagnostic
+before ordinary election; raw row admission does not authorize a
+typed report.
+
 ## Loaded versus visible
 
 `VisibilityLedger660.lean` proves that any independently authenticated

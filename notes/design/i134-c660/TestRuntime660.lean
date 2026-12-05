@@ -68,3 +68,10 @@ def main : IO Unit := do
       checkJoint pureFiles site pure &&
       pure.rows.any (fun g => g.receipts.any (fun r => r.argument.body.lower.isEmpty)) &&
       !checkJoint pureFiles site k2)
+  let privateFault := originals ((cyclicChild.replace "our impl" "my impl").replace "our x.v" "our x.z")
+  let some faultResult := runJoint privateFault site | throw (IO.userError "no private static diagnostic")
+  let some diag := view faultResult.decision | throw (IO.userError "not a scoped original diagnostic")
+  let .staticRejected info := diag.result.judgment | throw (IO.userError "private stale method bypassed static validation")
+  require "a loaded private wrong method is diagnosed before election even though raw rows remain readable"
+    (!info.faults.isEmpty && faultResult.rows.isNone && (runGraph privateFault site).isSome &&
+      checkJoint privateFault site faultResult)
