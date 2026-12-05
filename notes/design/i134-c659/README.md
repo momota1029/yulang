@@ -47,7 +47,7 @@ edges of the common source row.
 - `ActualReceipt659.lean` applies the exact joint relation in Lean to
   the real ready ordinary fixture, reusing the previous proof of that
   unchanged dictionary and release. The numeric endpoint display
-  above is also checked independently in `Runtime659.lean`.
+  above is checked directly in Lean by `NumericWindows659.lean` and independently at runtime.
 - `Runtime659.lean` and `K2Runtime659.lean` exercise the original
   positive, pure, private, ambiguous and static-fault controls.
   In genuine authored cross-role variants K2 still precedes the
@@ -81,6 +81,12 @@ edges of the common source row.
   original active fixture: the incoming row must include `E`, not be
   exactly `{E}`. No arbitrary semantic interpretation is inferred
   from a ready dictionary.
+
+- `Relocation659.lean` transports the whole row model set when the
+  incoming origin and each *paired* head/binder are reindexed.
+  `ActualRelocation659.lean` gives an explicit invertible relocation
+  for the two original ambiguous child orders. This is not a claim
+  that text motion leaves absolute byte coordinates unchanged.
 
 See [the guard inventory](guard-design.md) for explicit remaining
 limits. C650's independent audit arrived in integration (C651 records
