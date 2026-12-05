@@ -78,3 +78,10 @@ example and all three ordinary negative variants still appear as
 previous results, with the same previous dictionary option and release
 evidence. Erasure of the extension restores the previous entire Option
 result, including absence.
+
+The separate old-only nominal boundary is proved for a uniquely
+written nominal declaration when both its field label and companion
+method differ from the requested name. It makes the independent
+missing-member premise explicit, without treating failure of the
+present reader as a source judgment. No nominal fallback implementation
+or nominal original-file application is claimed.

@@ -39,7 +39,7 @@ done
 for n in NegativeFiles NegativeHeadLex NegativeHeads NegativeMethodLex NegativeStatic NegativeCandidateLex NegativeInputs NegativePrelude NegativeFinal \
   PureData PureBytes PureSpelling PureClean PureBlockData PureTape0 PureTape1 PureTape2 PureFrames PureLoader PureReadTable PureArgument \
   PureStaticRoster PureStaticNames PureStatic PurePrelude PureSelected PureReady ReceiptInputs657 ReceiptSingleton657 ReceiptTranspose657 ReceiptHidden657 StrictRowsActual657 ReceiptMutations657 \
-  OpaqueReceiver657 OpaqueElection657 UpperGapActual FallbackObserved FallbackRoster657 \
+  OpaqueReceiver657 OpaqueElection657 UpperGapActual NominalGap657 FallbackObserved FallbackRoster657 \
   FallbackExact657 FallbackReplay657 FallbackApplication657 OpaqueBoundary657 FallbackMember657 \
   FallbackExtension657 FallbackErasure657 FallbackMemberInput657 FallbackMemberActual657 FallbackExtensionActual657 FallbackCompat657; do
   [[ -f "$d/$n.lean" ]] || continue
