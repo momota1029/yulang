@@ -1,0 +1,7 @@
+PASS original collision: q=17, field [18,22), method [47,51); preflight accepts both declarations; only call ambiguity without wire
+PASS upper-field-wins-late-default-holder: type [800,805) → [797,802) "azure"; body [865,876) → [862,873) "\"既定右\""; read [1011,1019); forged sites, flag, row, spelling and grant rejected
+PASS upper-companion-wins-late-default-holder: type [877,882) → [880,885) "azure"; body [942,953) → [945,956) "\"既定右\""; read [1093,1101); forged sites, flag, row, spelling and grant rejected
+PASS field-late-utf8-length: type [842,855) → [839,852) "sapphire_long"; body [915,939) → [912,936) "\"既定𠮷—café🐾\""; read [1074,1082); forged sites, flag, row, spelling and grant rejected
+PASS companion-late-utf8-length: type [921,931) → [936,946) "cyanmedium"; body [991,1006) → [1006,1021) "\"右𝄞 とé\""; read [1170,1178); forged sites, flag, row, spelling and grant rejected
+PASS original C643 scope fixtures: unrelated impl passes all local checks; missing upper member has no old-grammar route
+OBSERVED role winner .kept 12: type [800,805) vs original [797,802); body [865,876) is invalid UTF-8, original [862,873); corrected wire rejected; read grant has original site

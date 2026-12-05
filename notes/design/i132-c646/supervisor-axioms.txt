@@ -1,0 +1,1 @@
+PASS 408 declarations in 12 modules; allowed union [propext, Classical.choice, Quot.sound]
