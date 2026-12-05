@@ -1,0 +1,2 @@
+pub impl Visit ({n: 'a}) rose:
+    our x.view y = "別ファイル UTF-8 🦊"

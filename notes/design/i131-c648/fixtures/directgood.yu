@@ -1,0 +1,2 @@
+our impl Visit rose ({n: 'a}):
+    our x.view y = "選ぶ"

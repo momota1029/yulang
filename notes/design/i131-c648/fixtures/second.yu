@@ -1,0 +1,2 @@
+our impl Guest ({n: 'a}) rose:
+    our x.view y = "別辞書"

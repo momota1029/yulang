@@ -1,0 +1,4 @@
+our impl Visit rose (list 'a):
+    where Probe('a, rose)
+    type out = list 'a::out
+    our x.view y = "選ぶ"

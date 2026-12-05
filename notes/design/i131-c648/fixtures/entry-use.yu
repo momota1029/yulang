@@ -1,0 +1,54 @@
+mod safe;
+
+mod types;
+
+use types::seed
+
+enum stone = one
+
+enum rose = one
+
+enum azure = one
+
+role LeftLabel 'x:
+    type out = rose
+    our x.left_label: () -> str
+    our x.left_label u = "既定左"
+
+role RightLabel 'x:
+    type note = azure
+    our x.right_label: () -> str
+    our x.right_label u = "既定右"
+
+role PairLabel 'x:
+    type out
+    type witness
+    our x.make_ready: () -> out
+
+impl LeftLabel stone:
+    type out = azure
+    our x.left_label u = "stone"
+
+impl LeftLabel seed:
+    type out = rose
+    our x.left_label u = "明示左"
+
+impl RightLabel seed
+
+impl PairLabel (list 'a):
+    where 'a: LeftLabel(out = 'x)
+    where 'a: RightLabel(note = azure)
+    type out = 'x
+    type witness = list 'a::out
+    our x.make_ready u = rose::one
+
+role Visit 'x 'y:
+    our x.view: 'y -> str
+
+role Guest 'x 'y:
+    our x.view: 'y -> str
+
+my loop(n: rose) = {next: loop n}
+
+my prepared = [seed::one].make_ready ()
+my finalized = ({n: loop prepared}).view (rose::one)

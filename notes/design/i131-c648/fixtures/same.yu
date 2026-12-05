@@ -1,0 +1,2 @@
+our impl Visit ({n: 'a}) rose:
+    our x.view y = "同じ role"

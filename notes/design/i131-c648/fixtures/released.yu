@@ -1,0 +1,3 @@
+our impl RightLabel seed:
+    type note = azure
+    our x.right_label u = "子ファイル供給 🦊"
