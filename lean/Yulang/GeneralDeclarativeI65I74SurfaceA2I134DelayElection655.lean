@@ -155,7 +155,7 @@ theorem no_expansion_without_kept_head655 (files : List OriginalFile) (p : Mixed
   rintro r ⟨h,keep,_,_,_⟩
   exact nonkeeper h keep
 
-/-- Once both original inputs admit the same source-side election
+/-- Once both original inputs share the same source-side election
 skeleton, changing readiness or an associated output can only change
 the selected payload, not static/role ordering or the K2 verdict. -/
 theorem mixed_election_ignores_named_readiness655 {files other : List OriginalFile}
