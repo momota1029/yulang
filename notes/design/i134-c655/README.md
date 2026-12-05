@@ -60,3 +60,8 @@ in the kernel to ordered faults and no producer or consumer evidence.
 original projection expression at the author's associated-output
 ordinal. Same-file relocation is in UTF-8 byte units, and unlike the
 upper consumer wire it remains valid for an upper collision.
+
+The recursive declaration and the first line of the original terminal pair
+have separate, exact producer source windows. The second line is not used
+as a recursive consumer. After the projection replay, run
+`bash notes/design/i134-c655/replay-anchors.sh <source> <lean> <objects> <fresh-output>`.

@@ -10699,3 +10699,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayPhase655
 
 -- C655: exact authored upper-producer projection RHS window.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProjectionWindow655
+
+-- C655: source-byte anchors of the retained recursive producer and release call.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProducerAnchors655
