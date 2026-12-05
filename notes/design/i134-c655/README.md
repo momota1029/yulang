@@ -81,3 +81,11 @@ nonempty and empty callbacks. A smaller source reduces in the kernel to
 its actual empty upper row; changing only the ordinal produces no priority.
 Run `bash notes/design/i134-c655/replay-contrast.sh <source> <lean> <objects> <logs>`
 after the agreement replay.
+
+Two small nominal examples reduce in the kernel from the original source:
+the companion yields the nonempty authored callback row and three wire
+edges, while the same-name field/companion collision keeps distinct
+original positions and has no consumer wire. Neither fixture supplies the
+retained full producer. Run
+`bash notes/design/i134-c655/replay-nominal.sh <source> <lean> <objects> <logs>`
+with the verified agreement objects.
