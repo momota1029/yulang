@@ -252,6 +252,41 @@ theorem scope_rows_exact (r : ReadEntry) (s : ScopeRows) :
     cases s
     rfl
 
+/-- An ordered correspondence does not introduce any synthetic right
+element: it is paired with an actual element of the authored list. -/
+theorem correspondence_mem_right {R : α → β → Prop} {xs : List α} {ys : List β}
+    (h : Corresponds R xs ys) {y : β} (m : y ∈ ys) : ∃ x ∈ xs, R x y := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp [Corresponds] at h m
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at m
+    | cons z zs =>
+      have both : R x z ∧ Corresponds R xs zs := h
+      rcases List.mem_cons.mp m with rfl|tail
+      · exact ⟨x,List.mem_cons_self,both.1⟩
+      · obtain ⟨v,a,b⟩ := ih both.2 tail
+        exact ⟨v,List.mem_cons_of_mem x a,b⟩
+
+theorem scoped_impl_original {e : ReadEntry} {s : ScopeRows}
+    (rows : ScopeRowsWritten e s) {i : ImplSlice} (m : i ∈ s.childImpls) :
+    ∃ child ∈ e.children, i.block ∈ child.blocks ∧ IntroWritten i.block i := by
+  obtain ⟨b,h,exactB⟩ := correspondence_mem_right rows.2.2.2 m
+  have h' : b ∈ e.children.flatMap DirectChild.blocks := (List.mem_filter.mp h).1
+  obtain ⟨c,mem,block⟩ := List.mem_flatMap.mp h'
+  exact ⟨c,mem,exactB.1 ▸ block,exactB.1 ▸ exactB⟩
+
+theorem scoped_enum_original {e : ReadEntry} {s : ScopeRows}
+    (rows : ScopeRowsWritten e s) {entry : (String × String) × PackedBlock}
+    (m : entry ∈ s.childExports) :
+    ∃ child ∈ e.children, ∃ b ∈ child.blocks, ChildExportWritten child b entry := by
+  obtain ⟨lists,h,eq⟩ := rows.2.2.1
+  rw [eq] at m
+  obtain ⟨xs,more,inXS⟩ := List.mem_flatten.mp m
+  obtain ⟨c,inC,fromC⟩ := correspondence_mem_right h more
+  obtain ⟨b,inB,exp⟩ := correspondence_mem_right fromC inXS
+  exact ⟨c,inC,b,(List.mem_filter.mp inB).1,exp⟩
+
 /-- The same actual root's authored loading and visibility restrict the
 projected rows. Nothing in ScopeRows or these conditions is an election,
 K2 verdict, candidate value or solver model. -/
