@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134RetainedStaging656
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms staged_retained_upper_forward656
+#print axioms staged_retained_upper_reverse656
+#print axioms exact_staged_retained_upper656
+#print axioms staged_upper_physical_receipts656
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655

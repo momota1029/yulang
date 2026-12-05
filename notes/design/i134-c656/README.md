@@ -1,0 +1,31 @@
+# I-134 C656: retained upper branch, decomposed
+
+The prior scope is unchanged. The source fixture consists of one complete
+authored file, one earlier release, one later literal-field upper call
+with a genuine effect callback. The later argument is not read as an
+ordinary recursive consumer.
+
+`RetainedStaging656` gives both directions between the existing final
+view with this retained producer and independently checkable obligations:
+original entry, terminal/static roster, bound callback, located member,
+and producer. The same accepted result has the exact original recursive
+declaration, release line, and projection RHS. These obligations are not
+new input parameters to the original reader.
+
+`ProducePacket.lean` independently reduces the concrete producer's
+normalized declarations in the kernel. This is a stage witness, not
+by itself a kernel proof that the raw fixture reads to those declarations.
+`RetainedActual.lean` checks the whole raw-file entry with `lean --run`.
+Besides the positive case, changing the same-width projected member to
+the other declared member switches the producing child. A missing
+member, wrong call occurrence, or wrong recursion annotation cannot
+reuse the original evidence.
+
+To verify from the exact published source using the verified C655 objects:
+
+```sh
+bash notes/design/i134-c656/replay.sh SOURCE_ROOT LEAN C655_OBJECTS OUTPUT
+```
+
+I-134 remains pre-freeze. No existing frozen declaration changes;
+this is not an extension of role fallback or I-136 scope.

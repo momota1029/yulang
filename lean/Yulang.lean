@@ -10705,3 +10705,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProducerAnchors655
 
 -- C655: bound issue/open receipts agree with the original alias observer.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayAgreement655
+
+-- C656: independent staged original retained producer replay.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134RetainedStaging656
