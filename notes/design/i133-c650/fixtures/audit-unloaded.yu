@@ -1,0 +1,52 @@
+mod left;
+
+enum acorn = sprout
+
+enum flint = glint
+
+enum amber = glow
+
+enum indigo = dusk
+
+role Warm 'x:
+    type out = amber
+    our x.warm: () -> str
+    our x.warm u = "既定の左"
+
+role Cool 'x:
+    type note = indigo
+    our x.cool: () -> str
+    our x.cool u = "既定の右"
+
+role Assemble 'x:
+    type out
+    type witness
+    our x.assemble: () -> out
+
+impl Warm flint:
+    type out = indigo
+    our x.warm u = "火打石"
+
+impl Warm acorn:
+    type out = amber
+    our x.warm u = "実の左"
+
+impl Cool acorn
+
+impl Assemble (list 'a):
+    where 'a: Warm(out = 'p)
+    where 'a: Cool(note = indigo)
+    type out = 'p
+    type witness = list 'a::out
+    our x.assemble u = amber::glow
+
+role Inspect 'x 'y:
+    our x.scan: 'y -> str
+
+role Examine 'x 'y:
+    our x.scan: 'y -> str
+
+my coil(v: amber) = {around: coil v}
+
+my released = [acorn::sprout].assemble ()
+my result = ({box: coil released}).scan (amber::glow)

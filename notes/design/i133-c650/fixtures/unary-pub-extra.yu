@@ -1,0 +1,3 @@
+pub impl Check acorn:
+    our x.check u = "正しい 𐐀"
+    our x.other u = "余分 🦉"

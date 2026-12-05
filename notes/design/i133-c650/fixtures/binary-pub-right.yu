@@ -1,0 +1,2 @@
+pub impl Examine flint amber:
+    our x.scan y = "正しい 𐐀"

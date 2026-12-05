@@ -1,0 +1,3 @@
+our impl Cool acorn:
+    type note = indigo
+    our x.cool u = "右の供給 🌙"

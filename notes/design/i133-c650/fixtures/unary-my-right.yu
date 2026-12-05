@@ -1,0 +1,2 @@
+my impl Check acorn:
+    our x.check u = "正しい 𐐀"
