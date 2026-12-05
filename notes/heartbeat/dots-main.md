@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 655
-status: running
+status: completed
 started: 2026-12-05T18:27:52Z
-updated: 2026-12-05T19:17:52.252Z
-elapsed_min: 50
-activity: 原典の再帰・射影・共変の向きと、生成辞書・解禁証跡の一致を公開検証済み。短い名目型の正例・同名衝突を公開し、公開バイトを厳格再検証中。
+updated: 2026-12-05T19:19:25Z
+elapsed_min: 51
+activity: 原典の上段、生成 where の解禁、共変の向き、短い名目型の正例と衝突を公開バイトから厳格再検証した。
 workspace: yulang-c655 (cloud workspace label)
 last_local_commit: 4f999e0506e2279cb0ec848e0d9a2f06aa054e6f
-resume_hint: 名目型の公開再検証を確認してから周報を封じる。I-134 は未固定。
+report: notes/handoff/dots-cycle-655.md
+resume_hint: I-134 は未固定。先行生成元を含む元ファイルからのカーネル適用と、残る fallback／入れ子の延期を続ける。
