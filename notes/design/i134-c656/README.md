@@ -80,3 +80,15 @@ the private variant returns no match, and two visible original sites
 produce ambiguity rather than a dictionary. These full-entry contrasts
 are strict `lean --run` observations. Run `replay-ingress.sh` against the
 occurrence-stage objects.
+
+## Staging the full ordinary path
+
+A written non-upper frontier and an independently written ordinary
+observation are equivalent to the corresponding prior ordinary final
+view. At an authored typed election, the retained release tokens and
+exact optional dictionary are kept together. The normalized solver
+fixture additionally proves that the actual recursive read and fresh
+graph agree with the ordinary record receiver. This normalized proof is
+not yet a kernel verification of the complete ordinary raw-file path.
+`FramedFiles` is a reusable certificate-to-loader bridge. Run
+`replay-ordinary-stage.sh` against the retained-kernel-stage objects.

@@ -10717,3 +10717,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Occurrence656
 
 -- C656: original block offset tape and trusted width normalization.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OffsetTape656
+
+-- C656: preserve the written ordinary decision and exact release evidence in the final view.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OrdinaryStaging656

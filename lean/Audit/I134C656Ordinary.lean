@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OrdinaryStaging656
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms original_ordinary_observation_lifts656
+#print axioms staged_ordinary_observation_exact656
+#print axioms original_typed_ordinary_lifts656
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
