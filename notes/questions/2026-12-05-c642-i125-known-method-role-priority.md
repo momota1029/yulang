@@ -53,3 +53,10 @@ my finalized = ({n: loop prepared}).view (rose::one)
 - [§6.2](https://github.com/momota1029/yulang/blob/32433718b3c3ac7038efabb419f4c21ede8b300e/spec/06-roles.md#L60-L77) は impl の読み込み・可視性と同一 role の曖昧を定める。[K2](https://github.com/momota1029/yulang/blob/32433718b3c3ac7038efabb419f4c21ede8b300e/spec/06-roles.md#L498-L508) の文言は goal に当たる impl の候補間についてで、異なる role の同名選択と K2 の相対順までは固定しない。[§10.14](https://github.com/momota1029/yulang/blob/32433718b3c3ac7038efabb419f4c21ede8b300e/spec/10-inference-core.md#L525-L543) の既知型部分は構造 field と入力済みの fallback の接続に留まる。
 - 通常引数も receiver の外形も既知で、関連型出力を候補選びに使わない。SCC 安定化へ単に遅らせても新しい情報がない。古い I-126 の pooled scan の診断を見えるようにしたが、それは新しい役割間順序の証拠ではない。
 - [検証ログ](../design/i125-c642/runtime.txt): 独立に書いた4ファイルの bytes と Lean 側の元データの一致、型付き scan の role ごとの行、順の反転、両方安全な対照、誤った出現と別ファイルの配線の拒否を確認。これは質問を具体化する範囲であり、I-125 の完成・固定ではない。
+
+## 回答（2026-12-05、I-129）
+
+[持ち主の回答を記録した I-129](https://github.com/momota1029/yulang/blob/fa80f7e214776f4e2720ac2a1cdd9230c5c0980b/notes/plan/dots-inbox.md#L1556-L1575) を受領。旧質問と対照例は変更しない。
+
+1. **Visit に決まる。** 既知の受け手・引数に head が当たる可視の impl が候補。Guest の role 宣言だけでは候補は増えない。[spec 6.4](https://github.com/momota1029/yulang/blob/fa80f7e214776f4e2720ac2a1cdd9230c5c0980b/spec/06-roles.md#L284-L305)
+2. **別の role にまたがっても K2 拒否が先。** 上段が空で role の段に進んだ場合は同名の method を持つ role の公開 impl をすべて照合し、一つでも対象の constructor 検査があれば安全な候補の数・宣言順にかかわらず拒否する。上段で見つかれば role を調べない。[spec K2 の追記](https://github.com/momota1029/yulang/blob/fa80f7e214776f4e2720ac2a1cdd9230c5c0980b/spec/06-roles.md#L525-L526)
