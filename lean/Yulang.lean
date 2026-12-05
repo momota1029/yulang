@@ -10654,3 +10654,8 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I124Fixtures631
 
 -- C633: both sides of the separately fixed I-124 stage-2 repair.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I124StageTwoRepairProof633
+
+-- I-133/I-135: exact static method diagnostics on the authored load tree.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I133Proof650
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I133Unloaded650
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I133FullInert650

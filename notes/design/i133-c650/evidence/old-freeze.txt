@@ -1,0 +1,4 @@
+095d7ab48150bb487ffab6c46a7ff8860cafdc3a dots-cycle-648.md
+3b32caa3ad080033810bb09533c91dee35f51672 dots-cycle-649.md
+PASS 47 frozen paths across 14 revisions; 17358 earlier paths unchanged
+PASS goal blob 2cf4216d67ec1390cdc06cd261fb48d4b47bfdd3

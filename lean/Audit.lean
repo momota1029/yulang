@@ -11463,3 +11463,6 @@ import Audit.I124C631
 
 -- Focused C633 I-124 stage 2 proof and rejection controls.
 import Audit.I124RepairC633Proof
+
+-- C650 focused I-133/I-135 static declaration and original-window audit.
+import Audit.I133C650Proof

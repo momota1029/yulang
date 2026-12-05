@@ -4792,3 +4792,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### I-124 第2段：承認後の別名固定と両方向の証明（C633）
 
 別名固定 `ScopedTwoOrdinaryStructuralInputsRepairedI124` の原本・実出現からの順方向と、受理された全配線から原本・独立証拠を回復する逆方向を `scoped_two_ordinary_structural_inputs_repaired_holds633` が証明する。対象は固定の二位置、一件の release、一件の投影だけ。旧命題の反例は残したまま。全体ビルドは未実施。[証明範囲](../notes/design/i124-c633/proof.md)・`Audit/I124RepairC633Proof.lean`。
+
+### C650: 読み込んだ宣言の静的 method 診断（I-133 / I-135）
+
+`ScopedLoadedMethodStaticI133650` は、直属モジュールの限定された原本断片で、読み込んだ unary/binary の `impl` を可視性や使用の有無と別に照合し、不足・余分な method に元のファイルとバイト窓を付ける。診断が空のときは C649 の同じ結果と実配線を返す。未読込ファイルの内容は構文解析・検査しない。旧定理を変更しない。[guard 表と範囲](../notes/design/i133-c650/guard-inventory.md)

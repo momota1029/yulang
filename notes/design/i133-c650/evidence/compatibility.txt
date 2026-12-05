@@ -1,0 +1,19 @@
+PASS same-band our exact report, wire and original trace
+PASS same-band pub exact report, wire and original trace
+PASS private produces no match exact report, wire and original trace
+PASS unloaded produces no match exact report, wire and original trace
+PASS cross-role ambiguity exact report, wire and original trace
+PASS cross-role ambiguity reversed exact report, wire and original trace
+PASS same-role ambiguity exact report, wire and original trace
+PASS K2 before ambiguity exact report, wire and original trace
+PASS K2 before ambiguity reversed exact report, wire and original trace
+PASS invisible K2 impl exact report, wire and original trace
+PASS nested positives exact report, wire and original trace
+PASS direct K2 exact report, wire and original trace
+PASS where K2 exact report, wire and original trace
+PASS retained provider where exact report, wire and original trace
+PASS named use origin exact report, wire and original trace
+PASS upper field before K2 exact report, wire and original trace
+PASS upper with before K2 exact report, wire and original trace
+PASS upper collision exact report, wire and original trace
+PASS former negative private binary now has missing view and unexpected wrong diagnoses
