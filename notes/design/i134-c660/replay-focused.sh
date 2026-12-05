@@ -21,7 +21,7 @@ done < "$here/fixture-manifest.txt"
 canonical=Yulang/GeneralDeclarativeI65I74SurfaceA2I134RecordView660
 timeout -k 15s 210s "$lean" "${opts[@]}" --root="$repo/lean" -o "$out/$canonical.olean" "$repo/lean/$canonical.lean"
 timeout -k 15s 130s "$lean" "${opts[@]}" --root="$repo/lean" "$repo/lean/Audit/I134RecordView660.lean"
-for name in RecordView660 ReadyRecord660 ConcreteModels660 DemandExact660 ReadyDomain660 RecordModels660 CycleFiles660 CycleData660 CycleHead660 CycleWhere660 CycleMethod660 CycleLex660 CycleStatic660 CycleFinal660 VisibilityLedger660 AttachmentLedger660 WhereKind660; do
+for name in RecordView660 ReadyRecord660 ConcreteModels660 DemandExact660 ReadyDomain660 RecordModels660 CycleFiles660 CycleData660 CycleHead660 CycleWhere660 CycleMethod660 CycleLex660 CycleStatic660 CycleFinal660 VisibilityLedger660 AttachmentLedger660 WhereKind660 NonBorrow660; do
   printf '\n=== %s ===\n' "$name"
   timeout -k 15s 210s "$lean" "${opts[@]}" --root="$here" -o "$out/$name.olean" "$here/$name.lean"
 done

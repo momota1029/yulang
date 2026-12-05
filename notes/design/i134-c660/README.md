@@ -51,6 +51,10 @@ clauses exclude the distinct row binder from ordinary value arguments.
 The literal negative control substitutes `'r` for `'a` in the child:
 the ordinary report cannot be rebuilt and cannot be borrowed, even
 though the raw row graph is unchanged.
+`NonBorrow660.lean` proves the complementary anti-borrowing check:
+if two independently accepted ordinary reports differ in their selection
+outcome, neither full report is accepted on the other original subject.
+Coinciding physical row graphs do not change this conclusion.
 See the [working guard crosswalk](guard-crosswalk.md); this is not a freeze.
 
 ## First ordinary value
