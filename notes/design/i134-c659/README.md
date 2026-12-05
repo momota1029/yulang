@@ -55,6 +55,16 @@ edges of the common source row.
   the inherited decision, not a fresh K2 semantics. The independently
   read graph includes every admitted loaded row, not only winners.
 
+- `LegacyAdapter659.lean` checks the old batch against the authored
+  bytes before translating its metadata. An invalid legacy packet
+  still fails even if a permissive translation would output the
+  same new ordered graph. Four controls in `LegacyRuntime659.lean`
+  exercise this distinction.
+- `ActualNonselected659.lean` separately checks exact joint results
+  for the original private/hidden and ambiguous cases, including
+  both orders of the ambiguous roster. The graph is not limited to
+  selected implementations.
+
 See [the guard inventory](guard-design.md) for explicit remaining
 limits. C650's independent audit arrived in integration (C651 records
 activation). C659 does not fix or start the count of a full I-134
