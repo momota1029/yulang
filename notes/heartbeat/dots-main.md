@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 645
-status: completed
-started: 2026-12-05T04:32:23.337Z
-updated: 2026-12-05T04:47:32.169Z
-elapsed_min: 15.15
-activity: I-130 A〜C を証明・読み戻し済み。独立監査待ち
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c645
+cycle: 646
+status: running
+started: 2026-12-05T05:26:54.045Z
+updated: 2026-12-05T05:26:54.045Z
+elapsed_min: 0
+activity: I-132: 独立監査の role 段の元位置を照合し、新しい命題を固定する
+workspace: pending
 last_local_commit: none
-resume_hint: I-130 の独立監査が integration に現れるまで I-131 は未発効。次回は最新 inbox と監査の push を確認。
-report: notes/handoff/dots-cycle-645.md
+resume_hint: 最新 inbox I-132 と独立監査を読む。C645 を変更せず、I-131 は未発効。
