@@ -1,0 +1,152 @@
+C659 supplemental inherited boundary replay (unchanged code, exit 0)
+Earlier source checkout: 247730ce0c13ef5e6d08dc02d127ac1c37144d9b.
+Focused Lean 4.35.0, -j 1 --trust=0 -DwarningAsError=true.
+Previously verified base objects reused. Not a full rebuild.
+
+
+=== inherited boundary I126C635Runtime ===
+PASS nested-original exact bytes/occurrence and complete report/wire
+PASS nested-original refuses an altered occurrence
+PASS nested-original refuses reversed physical operands
+PASS refutation fixture agrees with the proved raw written AST
+PASS nested original elects row 12, preserves approved phase and report
+PASS demand coordinates agree with actual head spans, not just a fixed order
+PASS only-arguments-swapped exact bytes/occurrence and complete report/wire
+PASS only-arguments-swapped refuses an altered occurrence
+PASS only-arguments-swapped refuses reversed physical operands
+PASS the separate no-match authored witness emits exact file bytes
+PASS no-match is a report rather than failure, with no invented projection or graph
+PASS old checker does not report the no-match call
+PASS no-match does not allow a forged winner or K2
+PASS direct-right-recursive-endpoint exact bytes/occurrence and complete report/wire
+PASS direct-right-recursive-endpoint refuses an altered occurrence
+PASS direct-right-recursive-endpoint refuses reversed physical operands
+PASS direct physical theorem uses exact literal candidate and rewritten recursive endpoint
+PASS direct right endpoint is the original recursive node, ordered ahead of nominal left
+PASS the actual graph changes when the right written endpoint becomes the direct cycle
+PASS direct-recursive site remains K2, not an ordinary election
+PASS regular solver incorporates the real compact physical equation layout
+PASS head-span/argument-span interchange cannot recover a physical packet
+PASS altering actual endpoint cannot recover a physical packet
+PASS reached-holder exact bytes/occurrence and complete report/wire
+PASS reached-holder refuses an altered occurrence
+PASS reached-holder refuses reversed physical operands
+PASS actual reached two-input where preserves K2 and precise holder
+PASS unreached-holder-with-winner exact bytes/occurrence and complete report/wire
+PASS unreached-holder-with-winner refuses an altered occurrence
+PASS unreached-holder-with-winner refuses reversed physical operands
+PASS unreached holder does not remove the distinct safe winner
+PASS unreached projected output cannot borrow a real committed phase
+PASS unreached-holder-with-no-match exact bytes/occurrence and complete report/wire
+PASS unreached-holder-with-no-match refuses an altered occurrence
+PASS unreached-holder-with-no-match refuses reversed physical operands
+PASS unreached holder with no match is also reported
+PASS second-distinguishes preserves approved election, release, original visits, bodies and reservation
+PASS cross-structural-nominal-tie preserves approved election, release, original visits, bodies and reservation
+PASS second-position-k2 preserves approved election, release, original visits, bodies and reservation
+PASS two-input-where-k2 preserves approved election, release, original visits, bodies and reservation
+PASS other-position-mismatch-first preserves approved election, release, original visits, bodies and reservation
+PASS other-position-mismatch-last preserves approved election, release, original visits, bodies and reservation
+PASS nested-record-reader-gap preserves approved election, release, original visits, bodies and reservation
+
+=== inherited boundary I125C642ScopeRuntime ===
+PASS one-impl-two-role-names: literal bytes, decoder, whole I-126 record and declared source agree
+PASS one-impl-two-role-names: scoped per-role observation agrees with the physical byte replay
+PASS one-role-k2-other-role-safe: literal bytes, decoder, whole I-126 record and declared source agree
+PASS one-role-k2-other-role-safe: scoped per-role observation agrees with the physical byte replay
+PASS same-role-k2-reordered: literal bytes, decoder, whole I-126 record and declared source agree
+PASS same-role-k2-reordered: scoped per-role observation agrees with the physical byte replay
+PASS two-roles-both-safe: literal bytes, decoder, whole I-126 record and declared source agree
+PASS two-roles-both-safe: scoped per-role observation agrees with the physical byte replay
+PASS report and wire borrowed from the safe fixture are rejected at the cycling bytes
+PASS producer, rather than consumer, occurrence has no role facts
+PASS I-126 old pooled election differs across one-match, cycling and safe controls
+PASS only Visit reaches K2 among two eligible roles, with no root K2
+PASS row permutation moves the K2 row but keeps the offending role
+PASS same name with no impl differs from a safe second eligible role
+PASS forged role origin still fails the whole-byte gate
+
+=== inherited boundary I125C643KnownRuntime ===
+PASS upper-field-wins: fixed relation applied to exact first-stage bytes and wire; origin/use and wrong occurrence mutations rejected
+PASS upper-field-skips-role-root-k2: fixed relation applied to exact first-stage bytes and wire; origin/use and wrong occurrence mutations rejected
+PASS upper-companion-wins: fixed relation applied to exact first-stage bytes and wire; origin/use and wrong occurrence mutations rejected
+PASS one-impl-two-role-names: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.kept 13); fake election and input tape rejected
+PASS one-role-k2-other-role-safe: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); fake election and input tape rejected
+PASS same-role-k2-reordered: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); fake election and input tape rejected
+PASS two-roles-both-safe: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); fake election and input tape rejected
+PASS two-roles-both-safe-reordered: fixed relation applied to exact role-stage bytes and wire, result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); fake election and input tape rejected
+PASS role-no-applicable-impl: fixed relation applied to exact role-stage bytes and wire, result none; fake election and input tape rejected
+PASS borrowing upper/role results or mixing their wires fails in both directions
+PASS upper-alien-owner: outside the scoped dispatch relation
+PASS upper-private-companion: outside the scoped dispatch relation
+PASS upper-wrong-constructor-tag: outside the scoped dispatch relation
+PASS upper-duplicate-nominal-owner: outside the scoped dispatch relation
+PASS old-field-not-callable: outside the scoped dispatch relation
+
+=== inherited boundary I132C646Runtime ===
+PASS role-late-default-holder: role kept 12; type [800,805) -> [797,802), body [865,876) -> [862,873); exact original wire and mutations
+PASS role-long-default: role kept 12; type [844,857) -> [841,854), body [917,941) -> [914,938); exact original wire and mutations
+PASS role-shift-before: role kept 12; type [829,834) -> [826,831), body [894,905) -> [891,902); exact original wire and mutations
+PASS role-explicit-type: role kept 12; type [455,460) -> [455,460), body [888,899) -> [885,896); exact original wire and mutations
+PASS role-explicit-body: role kept 12; type [846,851) -> [843,848), body [465,483) -> [465,483); exact original wire and mutations
+PASS role-late-explicit-child: role kept 11; type [780,785) -> [777,782), body [812,830) -> [809,827); exact original wire and mutations
+PASS unchanged classification upper-field-wins
+PASS unchanged classification upper-field-skips-role-root-k2
+PASS unchanged classification upper-companion-wins
+PASS unchanged classification companion-field-and-method-share-name
+PASS unchanged classification upper-field-wins-late-default-holder
+PASS unchanged classification upper-companion-wins-late-default-holder
+PASS unchanged classification one-impl-two-role-names
+PASS unchanged classification one-role-k2-other-role-safe
+PASS unchanged classification same-role-k2-reordered
+PASS unchanged classification two-roles-both-safe
+PASS unchanged classification two-roles-both-safe-reordered
+PASS unchanged classification role-no-applicable-impl
+PASS unchanged classification upper-unrelated-visible-impl
+PASS unchanged classification companion-requested-member-missing
+PASS unchanged classification upper-alien-owner
+PASS unchanged classification upper-private-companion
+PASS unchanged classification upper-wrong-constructor-tag
+PASS unchanged classification upper-duplicate-nominal-owner
+PASS unchanged classification old-field-not-callable
+
+=== inherited boundary I131C649BundleOrder ===
+PASS 840 bundle-order cases across 7 fixtures; full unchanged qualified output
+
+=== inherited audit I131C649BundlePermutation ===
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.check_pilot_permutation649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.run_pilot_permutation649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+=== inherited audit I131C649Proof ===
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.scoped_known_direct_visibility_holds649 :
+  ScopedKnownDirectVisibilityI131648
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.scoped_known_direct_visibility_holds649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.nested_prepared_complete649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.direct_prepared_complete649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.separator_score649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.role_answer_alignment649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.upper_answer_alignment649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.upper_collision_alignment649' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS 889 inherited declarations in 11 modules and 135 new declarations in 6 modules; only standard axioms
+
+=== inherited audit I131C649LiteralAxioms ===
+PASS 148 literal-certificate declarations in 5 modules; only standard axioms
+Earlier I-126/I-125/I-132/I-131 boundary replay PASS
