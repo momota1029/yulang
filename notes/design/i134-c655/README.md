@@ -42,3 +42,16 @@ of the selected head. Static and role priority, ambiguity and K2 come
 first. The two-clause dictionary is optional and has an exact source
 relation, both physical ordinary ports and covariant row flows.
 Run replay-extended.sh after the first replay and preserve both logs.
+
+## Third tranche
+[Original alias windows](alias-origins.md) and [causal receipt](phase-tape.md)
+check the selected provider and downstream input positions even when the
+same variable spelling occurs three times. Opening requires the exact
+earlier authored issue with the certified type window, not merely a
+chronologically valid duplicate record. [Full scope table](guard-inventory.md).
+Run replay-phase.sh against the verified second replay objects.
+
+SmallUpperStatic.lean applies the independent final view to a concrete
+small upper-literal call with a loaded non-public impl missing its own
+method and defining an extra method. The exact original source reduces
+in the kernel to ordered faults and no producer or consumer evidence.
