@@ -10684,3 +10684,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Boundary654
 
 -- C654 supplement: mandatory original release and row endpoint origins.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Observer654
+
+-- C654 wiring supplements: both ordinary source sites and closed where readiness.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Noninterference654

@@ -51,3 +51,14 @@ a typed result, separately from either dictionary materialization; projection
 erases its added evidence exactly. Role defaults and later explicit overrides
 are supported independently for type RHS and string body. Each generated row
 edge has original UTF-8 endpoints and exactly the authored direction.
+
+See [physical-values.md](physical-values.md) for the two-ended ordinary
+witness graph, [ground-defer.md](ground-defer.md) for solved closed-clause
+readiness, and [guard-inventory.md](guard-inventory.md) for the explicit
+pre-freeze guard table and open scope. `SmallRow.lean` applies the byte
+and all-row-model bridge by kernel reduction to the row slice of actual
+files, independently of the static or full producer branch.
+
+[Election noninterference](election-noninterference.md) compares two
+independently admitted typed answers without using their output or ready
+dictionary. The verdict is unchanged at the same original inputs.

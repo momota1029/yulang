@@ -1,0 +1,25 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Noninterference654
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C654
+#print axioms physical_value_distinct
+#print axioms authored_value_flow_exact
+#print axioms erase_physical_value_flows
+#print axioms physical_value_models_exact
+#print axioms every_source_value_assignment
+#print axioms every_compact_value_assignment
+#print axioms original_ready_value_pair
+#print axioms original_ready_value_flow_windows
+#print axioms checked_physical_original_models
+#print axioms compact_value_assignment_unique
+#print axioms checked_interpreted_original_models
+#print axioms checked_original_value_witnesses
+#print axioms demand_site_erases
+#print axioms closed_where_materializes_iff_name
+#print axioms closed_where_exact_false_name
+#print axioms closed_where_inspection_exact
+#print axioms independent_closed_inspection_total
+#print axioms closed_where_inspection_name_controls_readiness
+#print axioms where_election_factors_through_inputs
+#print axioms where_named_outputs_do_not_change_election
+#print axioms checked_original_elections_same_inputs
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C654
