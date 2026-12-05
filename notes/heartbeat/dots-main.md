@@ -3,9 +3,9 @@
 cycle: 651
 status: running
 started: 2026-12-05T14:27:03.000Z
-updated: 2026-12-05T14:52:34.000Z
-elapsed_min: 25.52
-activity: 原本のロード、可視・静的射影と block 振り分けを厳格検証。残りは各 role/impl の reader と既知の診断への合成。旧87・19・84対照も再生済み。
+updated: 2026-12-05T14:57:05.000Z
+elapsed_min: 30.03
+activity: 元 bundle の全前提と定理適用を無仮定で Lean 検証し e6bdab26 に公開。公開版の別作業木で focused replay を実行中。
 workspace: yulang-c651 (cloud workspace label)
-last_local_commit: 8a4d29f7
-resume_hint: 一括 roster 検証のメモリ停止を受け、原本の各宣言・各 byte window で個別に検証している。
+last_local_commit: 2f3567ce
+resume_hint: e6bdab26 の原本 fixture と監査モジュールを再生し、ログと周報を添えて完了心拍を置く。I-134 の発効待ちは解除済み。
