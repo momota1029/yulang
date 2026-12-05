@@ -1,0 +1,66 @@
+mod h;
+
+enum e = t
+
+role L 'x:
+    type a = e
+    our x.l: () -> str
+    our x.l u = "左"
+
+role R 'x:
+    type b = e
+    our x.r: () -> str
+    our x.r u = "右"
+
+role P 'x:
+    type n
+    type w
+    our x.p: () -> n
+
+impl L e
+
+impl R e
+
+impl P (list 'a):
+    where 'a: L(a = 'z)
+    where 'a: R(b = e)
+    type n = 'z
+    type w = list 'a::a
+    our x.p u = e::t
+
+role V 'x 'y:
+    our x.v: 'y -> str
+
+enum ore = one
+
+role Carry 'x:
+    type item = ore
+    our x.carry: () -> str
+    our x.carry u = "素材"
+
+role Deliver 'x:
+    type result = e
+    our x.deliver: () -> str
+    our x.deliver u = "実引数"
+
+impl Carry e
+
+impl Deliver ore
+
+impl Deliver e:
+    type result = ore
+    our x.deliver u = "期待名の誤使用"
+
+struct A 'r { f: () -> ['r] bool }
+
+act E:
+    our o: () -> bool
+
+my f () = E::o()
+
+my x = A { f: f }
+
+my j(k: e) = {n: j k}
+
+my a = [e::t].p ()
+my b = ({n: j a}).v (x)
