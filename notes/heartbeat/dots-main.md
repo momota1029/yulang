@@ -3,9 +3,9 @@
 cycle: 648
 status: running
 started: 2026-12-05T07:33:20.921Z
-updated: 2026-12-05T08:00:10.479Z
-elapsed_min: 26.83
-activity: 実ファイル33対照、C642/643/645/646とC635/640の再生。元ファイルの区間復元補題を拡張
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c648
+updated: 2026-12-05T08:05:20.574Z
+elapsed_min: 31.99
+activity: 同じ番地・同じ綴りでも別ファイルの辞書を拒否。正の実入力の厳格再生中
+workspace: yulang-c648 (cloud workspace label)
 last_local_commit: none
-resume_hint: 固定候補の逆方向と、各正規化ブロック内の非空区間の元位置復元を検証済み。実入力のカーネル評価を別に継続。
+resume_hint: 固定候補の証明は元ファイル・元窓の逆方向まで。順方向を既存の物理サイトと入力ブロックの整合性に切り分ける。
