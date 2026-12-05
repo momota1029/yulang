@@ -11466,3 +11466,7 @@ import Audit.I124RepairC633Proof
 
 -- C650 focused I-133/I-135 static declaration and original-window audit.
 import Audit.I133C650Proof
+
+-- C651 I-136 original diagnosis occurrence and raw fixture audit.
+import Audit.I136C651Proof
+import Audit.I136C651Literal

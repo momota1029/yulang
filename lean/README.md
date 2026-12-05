@@ -4796,3 +4796,7 @@ C618 adds an ordered claim validator with one original-call reference on first u
 ### C650: 読み込んだ宣言の静的 method 診断（I-133 / I-135）
 
 `ScopedLoadedMethodStaticI133650` は、直属モジュールの限定された原本断片で、読み込んだ unary/binary の `impl` を可視性や使用の有無と別に照合し、不足・余分な method に元のファイルとバイト窓を付ける。診断が空のときは C649 の同じ結果と実配線を返す。未読込ファイルの内容は構文解析・検査しない。旧定理を変更しない。[guard 表と範囲](../notes/design/i133-c650/guard-inventory.md)
+
+### C651: I-136 の診断位置
+
+別名の `ScopedDiagnosticOccurrenceI136651` は、診断を実際に書かれた元バイト列の呼び出し位置と照合する。旧診断があっても呼び出し文がなければ入らず、呼び出しの候補や配線の成立は新しい条件ではない。正常結果は C650 と同一。`CleanSourceWritten651` の第1項は許された非公開子 impl を含む静的な全読込ビュー、第2項だけが射影した可視ビューを読む。子 role・可視性語のない子 impl の処理は引き続き範囲外。[対応表と再生](../notes/design/i136-c651/README.md)
