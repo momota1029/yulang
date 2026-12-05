@@ -10690,3 +10690,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Noninterference654
 
 -- C655 I-134 pre-freeze: original upper member priority and real row argument.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134UpperSealed655
+
+-- C655 extension: original producer tokens and post-election named delay.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Final655
