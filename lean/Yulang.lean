@@ -10708,3 +10708,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayAgreement655
 
 -- C656: independent staged original retained producer replay.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134RetainedStaging656
+
+-- C656: physical layout of original UTF-8 chunks.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ChunkLayout656

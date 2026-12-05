@@ -29,3 +29,15 @@ bash notes/design/i134-c656/replay.sh SOURCE_ROOT LEAN C655_OBJECTS OUTPUT
 
 I-134 remains pre-freeze. No existing frozen declaration changes;
 this is not an extension of role fallback or I-136 scope.
+
+## Physical branch replay
+
+The original fixture is proven equal to its numeric byte array once, then
+local extraction proofs check the original terminal, static role names,
+member and callback windows. `ChunkLayout656` proves that every placed block
+has its original bytes and that neighboring blocks are separated by the
+actual two-byte blank-line margin. `ProduceContrast.lean` distinguishes left
+and right child issuers in the kernel despite identical RHS width; a missing
+member cannot release.
+
+Run `bash notes/design/i134-c656/replay-physical.sh SOURCE_ROOT LEAN FIRST_STAGE_OBJECTS OUTPUT`.
