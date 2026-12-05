@@ -68,6 +68,14 @@ actual row exactly when it contains `E`. This is not a general
 source-to-model algorithm for other pattern fragments, a new language
 rule, compiler parity, or principal type theorem.
 
+`ReadyDomain660.lean` recovers equality of the record labels from the
+actual original selection on any authenticated ready report in this
+fragment; label agreement is not an extra input. `RecordModels660.lean`
+then proves that the fixed incoming row of any such report has a joint
+model with these concrete regular anchors exactly when it includes
+its authored lower effect set. The resulting statement still belongs
+only to the single-record variable-capture subfragment.
+
 Run [the focused replay](replay-focused.sh) under Lean 4.35.0 with prior
 verified base module objects. The fixture hashes and declaration audit
 are part of the replay.

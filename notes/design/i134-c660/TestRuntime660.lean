@@ -58,3 +58,13 @@ def main : IO Unit := do
   require "an ordinary where input cannot borrow the distinct effect-row binder"
     ((runJoint kindFiles site).isNone && !checkJoint kindFiles site k2 &&
       runGraph kindFiles site == k2.rows)
+  let pureEntry := include_str "../i134-c657/fixtures/pure-entry.yu"
+  let pureFiles : List OriginalFile := [⟨"e.yu",pureEntry.toUTF8⟩,⟨"h.yu",cyclicChild.toUTF8⟩]
+  let some pure := runJoint pureFiles site | throw (IO.userError "no pure K2 joint result")
+  let some pv := view pure.decision | throw (IO.userError "not ordinary pure K2")
+  let .elected pe := pv.result.judgment | throw (IO.userError "not typed pure K2")
+  require "making the callback pure removes the lower effect but cannot erase first-position K2"
+    (pe.decision == .rejectedK2 && pv.release.isSome && pv.result.ready.isNone &&
+      checkJoint pureFiles site pure &&
+      pure.rows.any (fun g => g.receipts.any (fun r => r.argument.body.lower.isEmpty)) &&
+      !checkJoint pureFiles site k2)
