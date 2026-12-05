@@ -1,0 +1,694 @@
+C659 exact-source verification (focused only; no whole-package or Rust build)
+Verified work/dots-main source commit: 69b26060f435544a3e08dbf50b71e2b4d4c7779f
+Toolchain: Lean official release 4.35.0 (eb6cafb7290e8bd5f2937522d8d804f58f02bafc).
+Flags: -j 1 --trust=0 -DwarningAsError=true; immutable Git blob IDs checked at readback.
+Earlier regression checkout: 247730ce0c13ef5e6d08dc02d127ac1c37144d9b, no tracked edits.
+
+--- GITHUB DIFF / IMMUTABLE BLOB READBACK ---
+C659 remote exact-readback inventory
+Baseline: 0dc973f30c41b51a1696ffb24bdd2ebd39885c57
+Focused source: 69b26060f435544a3e08dbf50b71e2b4d4c7779f
+GitHub compare status: ahead; 15 commits; 46 files; no out-of-scope path.
+
+Canonical payloads:
+6efe4f3b5aec9c297088d443479ea63e75cc58ea  lean/Yulang.lean
+7b2c5ff389bd8c377d41633995c9ad8fcde86324  lean/Audit.lean
+3ff8541964faf7e349f79d024a66be19c74d44d9  lean/README.md
+6f2aa50b9743cf806049ca7da395d445a571721e  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659.lean
+2b52c098832b067922337880f61a83ca0ecf4191  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659.lean
+06199ef55f54d79ee10f21edc441aa707b1fcd9e  lean/Audit/I134OriginalRowDecision659.lean
+
+Unchanged sampled frozen/spec payloads:
+f066b30362e330662c62410de7f15d3c82e4cccf  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134Graph652.lean
+2f34fa134daa84b8e3bfe08ae6430181f880fdee  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134Roster652.lean
+76319d0477610d2bfe8ea5876e5dcb8178b8f4b9  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134Final655.lean
+de2acc5ab8272efbfc5c0adf1b68239bc5efe2d5  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I133Goal650.lean
+2574477aae4173d0e3e9fdc3057278ce97c18eed  spec/04-types.md
+dde4dafdfbf305900c736dd667e8b5237ca419fb  spec/05-effects.md
+2732b1d76476e382489803943a9f44fa18aef544  spec/06-roles.md
+60008e0edd66649f48d9ab387d7892b6037138d0  spec/10-inference-core.md
+
+All paths and statuses reported by compare:
+modified  lean/Audit.lean
+added  lean/Audit/I134OriginalRowDecision659.lean
+modified  lean/README.md
+modified  lean/Yulang.lean
+added  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659.lean
+added  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659.lean
+added  notes/design/i134-c659/ActualEnvelope659.lean
+added  notes/design/i134-c659/ActualIngress659.lean
+added  notes/design/i134-c659/ActualNonselected659.lean
+added  notes/design/i134-c659/ActualReceipt659.lean
+added  notes/design/i134-c659/ActualRelocation659.lean
+added  notes/design/i134-c659/ActualSolvability659.lean
+added  notes/design/i134-c659/ActualStrictFlow659.lean
+added  notes/design/i134-c659/AnchorSolvability659.lean
+added  notes/design/i134-c659/AttachmentDomain659.lean
+added  notes/design/i134-c659/CombinedModel659.lean
+added  notes/design/i134-c659/DecisionJoin659.lean
+added  notes/design/i134-c659/DeclarationWindows659.lean
+added  notes/design/i134-c659/EndpointBridge659.lean
+added  notes/design/i134-c659/FileIdentityRuntime659.lean
+added  notes/design/i134-c659/HeadSlack659.lean
+added  notes/design/i134-c659/JointIntroduction659.lean
+added  notes/design/i134-c659/K2Join659.lean
+added  notes/design/i134-c659/K2Leaf659.lean
+added  notes/design/i134-c659/K2Runtime659.lean
+added  notes/design/i134-c659/LeastRows659.lean
+added  notes/design/i134-c659/LegacyAdapter659.lean
+added  notes/design/i134-c659/LegacyRoundtrip659.lean
+added  notes/design/i134-c659/LegacyRuntime659.lean
+added  notes/design/i134-c659/NumericWindows659.lean
+added  notes/design/i134-c659/OccurrenceGuard659.lean
+added  notes/design/i134-c659/OccurrenceRuntime659.lean
+added  notes/design/i134-c659/PhysicalOrder659.lean
+added  notes/design/i134-c659/PureSolvability659.lean
+added  notes/design/i134-c659/README.md
+added  notes/design/i134-c659/ReadyWire659.lean
+added  notes/design/i134-c659/ReceiptGuard659.lean
+added  notes/design/i134-c659/Relocation659.lean
+added  notes/design/i134-c659/Runtime659.lean
+added  notes/design/i134-c659/SharedGraph659.lean
+added  notes/design/i134-c659/fixture-manifest.txt
+added  notes/design/i134-c659/freeze-crosswalk.md
+added  notes/design/i134-c659/guard-design.md
+added  notes/design/i134-c659/replay-focused.sh
+added  notes/handoff/dots-cycle-659-verify-lean-no-build.txt
+modified  notes/heartbeat/dots-main.md
+
+--- FOCUSED REPLAY, exit 0 ---
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+=== Yulang/GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659 ===
+'C659.physical_edge_exact659' depends on axioms: [propext]
+'C659.physical_edge_labels_match_slots659' does not depend on any axioms
+'C659.physical_edge_key_list659' does not depend on any axioms
+'C659.physical_constraints_unchanged659' depends on axioms: [propext]
+'C659.legacy_covariance_target_mismatch659' depends on axioms: [propext]
+'C659.physical_receipt_exact659' depends on axioms: [propext]
+'C659.physical_receipts_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_physical_receipts_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_local_constraints_all_models659' depends on axioms: [propext, Quot.sound]
+'C659.checked_edge_has_original_windows659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.make_graph_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.shared_graph_preserves_order659' depends on axioms: [propext]
+'C659.checked_graph_original_all_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.empty_roster_retains_all_three_source_edges659' depends on axioms: [propext]
+
+=== Yulang/GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659 ===
+'C659.ordinary_input_is_original659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.independent_graph_is_unique659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.joint_report_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.joint_preserves_previous659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_joint_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.same_original_ready659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_ready_wire_and_physical_receipt659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.least_extension_is_source_model659' depends on axioms: [propext, Quot.sound]
+'C659.least_extension_is_least659' depends on axioms: [propext, Quot.sound]
+'C659.checked_graph_has_least_extension659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.single_raised_head_fits659' depends on axioms: [propext]
+'C659.checked_graph_has_independent_strict_head659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.head_window_starts_before_binder659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.legacy_misses_every_properly_written_head659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.declaration_ends_before_return_row659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.authenticated_positive_row_origin659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_joint_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_joint_interpreted_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.physical_edge_exact659' depends on axioms: [propext]
+'C659.physical_edge_key_list659' does not depend on any axioms
+'C659.physical_constraints_unchanged659' depends on axioms: [propext]
+'C659.legacy_covariance_target_mismatch659' depends on axioms: [propext]
+'C659.checked_physical_receipts_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_edge_has_original_windows659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_graph_original_all_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_joint_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_ready_wire_and_physical_receipt659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_graph_has_least_extension659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_graph_has_independent_strict_head659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.legacy_misses_every_properly_written_head659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.authenticated_positive_row_origin659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_joint_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_joint_interpreted_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== EndpointBridge659 ===
+
+=== ReceiptGuard659 ===
+
+=== SharedGraph659 ===
+
+=== DecisionJoin659 ===
+
+=== ReadyWire659 ===
+
+=== LeastRows659 ===
+
+=== HeadSlack659 ===
+
+=== DeclarationWindows659 ===
+
+=== CombinedModel659 ===
+
+=== PhysicalOrder659 ===
+'C659.roster_permutation_preserves_edges659' depends on axioms: [propext, Quot.sound]
+'C659.roster_permutation_preserves_models659' depends on axioms: [propext, Quot.sound]
+'C659.authenticated_permutation_preserves_joint_row_models659' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+=== ActualEnvelope659 ===
+'C659.original_actual_envelope_exact659' depends on axioms: [propext, Quot.sound]
+'C659.checked_joint_actual_envelope_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualIngress659 ===
+'C659Actual.actual_corrected_graphs659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualReceipt659 ===
+'C659Actual.actual_joint_ready659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659Actual.actual_graph_coexists_with_verified_wire659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== LegacyAdapter659 ===
+'C659.normalizes_legacy_receipt659' does not depend on any axioms
+'C659.normalization_does_not_change_constraints659' depends on axioms: [propext]
+'C659.import_legacy_graph_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.imported_legacy_graph_has_exact_source659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.normalization_cannot_replace_legacy_authentication659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== JointIntroduction659 ===
+'C659.joint_from_actual_old_read659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualNonselected659 ===
+'C659Actual.actual_nonselected_joint659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== OccurrenceGuard659 ===
+'C659.graph_occurrence_unique659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.wrong_occurrence_rules_out_every_graph659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.wrong_occurrence_rules_out_joint659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== AttachmentDomain659 ===
+'C659.joint_attachment_domain_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.joint_no_attachment_domain_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== AnchorSolvability659 ===
+'C659.value_anchor_solvability659' depends on axioms: [propext]
+'C659.checked_joint_fixed_input_solvability659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualSolvability659 ===
+'C659Actual.original_E_and_anchor_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== NumericWindows659 ===
+'C659Actual.head_site_numeric659' depends on axioms: [propext]
+'C659Actual.binder_site_numeric659' depends on axioms: [propext]
+'C659Actual.argument_site_numeric659' depends on axioms: [propext]
+'C659Actual.corrected_endpoint_is_head_not_binder659' depends on axioms: [propext]
+
+=== Relocation659 ===
+'C659.relocated_roster_models659' depends on axioms: [propext, Quot.sound]
+'C659.checked_graph_models_relocate659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.relocated_roster_model_bijection659' depends on axioms: [propext, Quot.sound]
+
+=== ActualRelocation659 ===
+'C659Actual.move_both_inverse659' depends on axioms: [propext]
+'C659Actual.original_ambiguous_relocation659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659Actual.original_ambiguity_graphs_are_isomorphic659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== LegacyRoundtrip659 ===
+'C659.export_legacy_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.physical_legacy_roundtrip659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.legacy_physical_roundtrip659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== PureSolvability659 ===
+'C659Actual.pure_original_row_and_anchor_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== K2Join659 ===
+'C659.accepted_k2_cycle_has_physical_receipt659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.k2_where_explanation_exact659' depends on axioms: [propext]
+'C659.original_k2_has_prior_release_and_graph659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_k2_keeps_source_row_while_explaining_rejection659' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+=== K2Leaf659 ===
+'C659Actual.original_k2_child_window659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualStrictFlow659 ===
+'C659Actual.original_strict_covariance_witness659' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Runtime659 ===
+PASS ordinary result keeps the original ready dictionary and original release
+PASS covariant endpoint is the original header; the binder remains a distinct equality witness
+PASS old receipt still runs as before, but cannot pass as the normalized physical report
+PASS the reversed inclusion, omitted inclusion, wrong kind and wrong polarity are rejected
+PASS changing source callback to pure closes the lower seed; source windows prohibit borrowed report
+PASS an accepted ordinary decision cannot omit its physical report
+PASS private child is checked as a loaded row without becoming a visible candidate
+PASS distinct admissible physical windows survive a genuine ambiguity without a dictionary
+PASS an empty candidate roster retains the three physical edges at the actual source
+PASS static faults take priority over any speculative row attachment
+PASS a wrong terminal occurrence cannot reuse the genuine joint result
+
+=== K2Runtime659 ===
+PASS the authored cyclic where demand keeps K2 and earlier release but no dictionary, with exact row graph
+PASS only changing privacy keeps the row attested but removes its visible K2
+PASS both genuine module orders preserve K2 precedence and report the two original covariant heads
+PASS both genuine module orders preserve ambiguity without changing the row graph's arity
+PASS K2 across distinct eligible role names still precedes a safe Visit head in both orders
+PASS two applicable safe heads from different role names still give ambiguity in both orders
+PASS reversing the submitted physical receipt order alone cannot attest the same original
+
+=== LegacyRuntime659 ===
+PASS legacy authenticated source upgrades to the independently checked physical graph
+PASS a changed old packet that would normalize to the same correct graph is rejected before normalization
+PASS legacy lexical success does not replace fresh row-versus-value kind validation
+PASS an old packet or an empty packet cannot choose another original occurrence
+
+=== OccurrenceRuntime659 ===
+PASS empty roster raw report rejects both adjacent ordinals in the same authored file
+PASS actual raw row graph cannot be attached to a static-rejected original decision
+PASS ordinary attachment and separately read raw graph agree at their admitted ordinal
+
+=== FileIdentityRuntime659 ===
+PASS equal spelling and byte offsets in different files do not authenticate a borrowed header or binder
+PASS a valid header cannot carry a same-spelled binder borrowed from an unloaded original file
+C659 public focused replay PASS
+
+--- C640/C645/C654/C656/C657 REGRESSION, exit 0 ---
+
+=== C654 StaticRuntime ===
+PASS original typed row example has no static method fault
+PASS same name in legal my helper does not implement the method
+PASS loaded private original impl diagnoses both missing and unexpected methods
+PASS private diagnostic is in original child bytes, not transformed head
+PASS helper preceding extra own body preserves UTF-8 method offset
+PASS role default prevents missing despite helper-only impl
+PASS diagnosis survives unavailable argument reconstruction
+PASS same ordinal without method-call syntax has no diagnostic
+PASS statically bad method found before row binder is scoped as where input
+PASS unread wrong implementation is inert
+
+=== C654 WhereRuntime ===
+PASS real typed release plus original where scope elects the authored row
+PASS where source windows are exact bytes in the original visible child
+PASS changing a related output does not filter the keeper
+PASS where on captured ordinary cycle takes K2 before an otherwise valid keeper
+PASS hidden K2 still has a loaded where receipt but cannot supply visible K2
+PASS original static faults take priority over malformed release and unavailable outcome
+PASS capturing a row binder as an ordinary where input is out of scope
+PASS two original child orders preserve ambiguity and where K2 priority
+PASS ordinary second binder is not silently dropped from the admitted roster
+
+=== C654 DictionaryRuntime ===
+PASS keeper materializes literal method and genuine original unary where dictionary
+PASS retained row capture is still positive with exact left/row positions
+PASS wrong associated output leaves the election unchanged and no dictionary is fabricated
+PASS proper K2 produces no dictionary before related output reduction
+PASS unary child default body preserves its original role window
+PASS parent default literal is from original role and helper is not the implementation
+PASS checker rejects a forged original dictionary body window
+PASS checker rejects deletion of the original one-way row edge
+PASS static diagnostic packets cannot be submitted with a dictionary
+
+=== C654 NominalRuntime ===
+PASS constructor result comes from the original selected impl's explicit nominal member
+PASS full original constructor token is compared, not a prefix
+PASS a different valid output type cannot supply the old literal body
+PASS original type and method defaults preserve both declaration token windows
+PASS explicit impl member overrides role output default without changing selected implementation
+
+=== C654 ReleaseRuntime ===
+PASS both type and UTF-8 body slices of the explicit left impl are original
+PASS both default tokens come from the original right role
+PASS late default follows original declaration position, not post-release placeholder
+PASS same name explicit override is not confused with the default type or body site
+PASS altering a single equal-width UTF-8 token invalidates an old release readback
+PASS duplicate original path invalidates old release readback
+PASS type default and explicit method need not share an authored block
+
+=== C654 ObserverRuntime ===
+PASS typed original result erases unchanged and has its independent release witnesses
+PASS actual effect, nominal declaration, field row, and child binder use their own slices
+PASS one-way row and two-way head-binder identities are distinct
+PASS producer whitespace/codepoint confusion cannot shift a UTF-8 token
+PASS typed observations do not accept omitted or swapped release data
+PASS missing bounded associated output changes the dictionary, not election or release
+PASS K2 retains its old verdict and independent producer, without a dictionary
+PASS private row endpoint remains loaded with no visible match
+PASS two original child orders keep both physical rows and ambiguity
+PASS genuine private static fault has no producer or dictionary premise
+PASS a static diagnostic cannot take somebody else's producer readback
+
+=== C654 ValueRuntime ===
+PASS both value endpoints survive as physical source keys
+PASS physical identity constraints are kept separate at each source site
+PASS forged identical-looking head origin erased by old graph is rejected by witness checker
+PASS swapped roles, order, or omitted equality cannot attest the original witness
+PASS typed result without a ready dictionary rejects a fabricated ordinary wire
+PASS original nominal dictionary has the same three physical value relations
+PASS short independent original bundle has a typed keeper and exact value/row witness
+
+=== C654 ClosedRuntime ===
+PASS closed authored child is readable before comparing its nominal output
+PASS mismatch can have the same actual child and all its UTF-8 windows
+PASS same logical condition without its original byte source is not an inspection
+PASS K2 is not misreported as closed nominal disagreement
+
+=== I127C640Runtime ===
+PASS nested-original complete report/wire matches exact independent fixture bytes
+PASS direct-right-recursive-endpoint complete report/wire matches exact independent fixture bytes
+PASS only-arguments-swapped complete report/wire matches exact independent fixture bytes
+PASS both fixture files agree with the ASTs in the repaired-B theorems
+PASS accepted original nested fixture still elects row 12, with original phase
+PASS actual physical orders differ, with both demand positions still literal
+PASS original physical layouts differ in the real ordinary solver inputs
+PASS direct right K2 rejects a forged keep and a forged ambiguity
+PASS misassigned demand span is rejected by byte checker and packet recovery
+PASS misassigned actual endpoint is rejected by byte checker and packet recovery
+PASS cross-fixture borrowed wires reject in both directions
+PASS swapped-argument no-match has no graph and cannot borrow an accepted report
+
+=== I130C645Runtime ===
+PASS upper-field-wins: original type/body and read receipt; role preempted
+PASS upper-field-skips-role-root-k2: original type/body and read receipt; role preempted
+PASS upper-companion-wins: original type/body and read receipt; role preempted
+PASS companion-field-and-method-share-name: old companion winner reproduced; new ambiguity has no consumer wire; swapped declaration sites/old winner rejected
+PASS upper-field-wins-late-default-holder: type 800..805 -> 797..802; body 865..876 -> 862..873; forged wire and receipt rejected
+PASS upper-companion-wins-late-default-holder: type 877..882 -> 880..885; body 942..953 -> 945..956; forged wire and receipt rejected
+PASS one-impl-two-role-names: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.kept 13); altered claims rejected
+PASS one-role-k2-other-role-safe: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); altered claims rejected
+PASS same-role-k2-reordered: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.rejectedK2); altered claims rejected
+PASS two-roles-both-safe: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); altered claims rejected
+PASS two-roles-both-safe-reordered: role result some (Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Result.ambiguous); altered claims rejected
+PASS role-no-applicable-impl: role result none; altered claims rejected
+PASS upper-unrelated-visible-impl: outside the retained source fragment
+PASS companion-requested-member-missing: outside the retained source fragment
+PASS upper-alien-owner: outside the retained source fragment
+PASS upper-private-companion: outside the retained source fragment
+PASS upper-wrong-constructor-tag: outside the retained source fragment
+PASS upper-duplicate-nominal-owner: outside the retained source fragment
+PASS old-field-not-callable: outside the retained source fragment
+PASS scope guards isolated: unrelated binary impl passes its declaration check; extended missing member cannot fall back to legacy parsing
+
+=== C656 OrdinaryActual ===
+PASS full original ordinary call keeps the visible authored row head, release, and ready dictionary
+PASS effect removal keeps the identical written head and yields the empty row
+PASS the my impl remains loaded and checked but does not become a visible candidate
+PASS duplicated visible heads at distinct source windows are ambiguous, not selected
+PASS the same loaded ordinary source does not accept its earlier producer as the consumer
+
+=== C656 RetainedActual ===
+PASS original upper keeps the completed release and exact three source windows
+PASS same bytes at the release line do not authorize a terminal consumer occurrence
+PASS a same-width RHS change selects the other authored child, not the old projection
+PASS a callback cannot repair a projection to a missing associated output
+PASS original producer annotation is required when the consumer bytes have not changed
+
+=== C657 Runtime657 ===
+PASS C657.Side.hidden actual final: exact visibility/ambiguity, no dictionary, earlier release
+PASS C657.Side.ourPub actual final: exact visibility/ambiguity, no dictionary, earlier release
+PASS C657.Side.pubOur actual final: exact visibility/ambiguity, no dictionary, earlier release
+PASS pure full 565-byte source: same written head, empty actual row, ready dictionary
+PASS own original row reports accepted, cross-file replacement rejected
+PASS one removed or reversed covariance edge both rejected as exact physical reports
+
+=== C657 FallbackRuntime657 ===
+PASS real absent upper field, old observer none, auxiliary selects original visible head
+PASS same child with only privacy changed: real no-match, not upper syntax failure
+PASS two physical captures are ambiguous in both literal file orders
+PASS when the requested field exists the auxiliary is closed
+PASS payload inspection is unsupported, not a claimed no-match
+PASS a non-consumer original occurrence does not activate the auxiliary
+
+--- C648/C649 REGRESSION + C650 DECLARATION AUDIT ---
+
+=== existing C648/C649 I131C648Runtime ===
+PASS safe expected chosen:safe.yu got chosen:safe.yu
+PASS safe expected chosen:safe.yu got chosen:safe.yu
+PASS safe expected no-match got no-match
+PASS unloaded expected no-match got no-match
+PASS both expected ambiguous got ambiguous
+PASS both-reversed expected ambiguous got ambiguous
+PASS k2 expected K2 got K2
+PASS k2-reversed expected K2 got K2
+PASS k2 expected chosen:safe.yu got chosen:safe.yu
+PASS safe expected out-of-pilot got out-of-pilot
+PASS safe expected out-of-pilot got out-of-pilot
+PASS safe expected out-of-pilot got out-of-pilot
+PASS same-role expected ambiguous got ambiguous
+PASS same bundle, equally numbered calls, different actual scopes
+PASS kernel expected chosen:nestedgood.yu got chosen:nestedgood.yu
+PASS kernel-k2 expected K2 got K2
+PASS reached expected K2 got K2
+PASS reached consumer where points to original loaded impl
+PASS where expected chosen:safe.yu got chosen:safe.yu
+PASS where-unloaded expected out-of-pilot got out-of-pilot
+PASS use expected chosen:safe.yu got chosen:safe.yu
+PASS use-missing expected out-of-pilot got out-of-pilot
+PASS use-wrong expected out-of-pilot got out-of-pilot
+PASS upper-field expected upper got upper
+PASS upper-companion expected upper got upper
+PASS upper-collision expected upper got upper
+PASS upper selection survives loaded K2 impl
+PASS upper collision has both origins and no role wire
+PASS explicit use binds actual child export
+PASS exact provenance with multibyte method body
+PASS good full claim
+PASS forged foreign origin at equal row rejected
+PASS load-set insertion rejected
+PASS visible winning impl omitted rejected
+PASS wrong file and occurrence rejected
+PASS producer where child reuses direct entry scope and exact original bytes
+PASS producer child cross-file span mutation rejected
+
+=== existing C648/C649 I131C648SourceInstances ===
+PASS six external UTF-8 files match authored bundle literals
+PASS selected-entry projection equals the independent C631/C635 nested file and occurrence
+PASS K2-entry projection equals the independent C635 direct-right file and occurrence
+PASS same nested file bundle gives the authenticated selected dictionary
+PASS same direct file bundle gives K2 without a selected dictionary
+
+=== existing C648/C649 I131C648LayoutStress ===
+PASS 288 layout samples; 192 prepared; 192 semantic accepts with original trace
+
+=== existing C648/C649 I131C649UpperUse ===
+PASS upper binding direct
+PASS one-byte left shift rejects: direct
+PASS upper binding listed
+PASS one-byte left shift rejects: listed
+PASS upper binding record
+PASS one-byte left shift rejects: record
+
+=== existing C648/C649 I131C649SeparatorControls ===
+PASS 16104 padded words; 340 clean-key matches; UTF-8, overlaps, empty blocks, and two out-of-scope alias controls
+
+=== existing C650 I133C650Proof ===
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.role_row_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.impl_row_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.loaded_token_origin650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.read_loaded_methods_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.faults_sound_complete' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.faults_total' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.checks_name_exact' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.checked_fault_exact' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.lexical_pack_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.fault_windows_from_roster' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.static_read_reverse' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.static_read_forward' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.no_faults_iff_methods' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.result_implies_authored_domain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.check650_resolved_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.check650_diagnostic_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.check650_reverse' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.scoped_loaded_method_static_holds650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.replaced_other_path_filter' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.replaced_paths_exist' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.replace_unloaded_entry_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.replace_unloaded_static_equal650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.static_block_paths' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.replace_unloaded_full_pilot_equal650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+
+--- C650 RUNTIME / COMPATIBILITY / 84-CASE MATRIX, exit 0 ---
+
+=== existing C650 I133C650Runtime ===
+PASS independent audit bundle: old C649 run selected left.yu and accepted report
+PASS audit unchanged private unary: actual loaded roster includes role row
+PASS audit unchanged private unary: exact method and original UTF-8 windows
+PASS audit unchanged private unary: unmodified diagnostic accepted
+PASS audit unchanged private unary: name/file/window/cross-role/kind mutations rejected
+PASS audit unchanged private unary: empty and duplicated reports rejected
+PASS same bytes at an unloaded twin path do not authenticate a substituted diagnosis
+PASS old positive report cannot bypass new diagnostic
+PASS same invalid unary bytes unloaded: old answer selects left.yu
+PASS same invalid unary bytes unloaded: no static error; exact old/new report and wire unchanged
+PASS unloaded invalid UTF-8 never parsed: old answer selects left.yu
+PASS unloaded invalid UTF-8 never parsed: no static error; exact old/new report and wire unchanged
+PASS audit repair keeps actual call: old answer selects left.yu
+PASS audit repair keeps actual call: no static error; exact old/new report and wire unchanged
+PASS unary-my extra loaded (unused): actual loaded roster includes role row
+PASS unary-my extra loaded (unused): exact method and original UTF-8 windows
+PASS unary-my extra loaded (unused): unmodified diagnostic accepted
+PASS unary-my extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS unary-my extra loaded (unused): empty and duplicated reports rejected
+PASS unary-my missing loaded: actual loaded roster includes role row
+PASS unary-my missing loaded: exact method and original UTF-8 windows
+PASS unary-my missing loaded: unmodified diagnostic accepted
+PASS unary-my missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS unary-my missing loaded: empty and duplicated reports rejected
+PASS unary-my extra unloaded: old answer selects left.yu
+PASS unary-my extra unloaded: no static error; exact old/new report and wire unchanged
+PASS unary-my correct loaded: old answer selects left.yu
+PASS unary-my correct loaded: no static error; exact old/new report and wire unchanged
+PASS unary-pub extra loaded (unused): actual loaded roster includes role row
+PASS unary-pub extra loaded (unused): exact method and original UTF-8 windows
+PASS unary-pub extra loaded (unused): unmodified diagnostic accepted
+PASS unary-pub extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS unary-pub extra loaded (unused): empty and duplicated reports rejected
+PASS unary-pub missing loaded: actual loaded roster includes role row
+PASS unary-pub missing loaded: exact method and original UTF-8 windows
+PASS unary-pub missing loaded: unmodified diagnostic accepted
+PASS unary-pub missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS unary-pub missing loaded: empty and duplicated reports rejected
+PASS unary-pub extra unloaded: old answer selects left.yu
+PASS unary-pub extra unloaded: no static error; exact old/new report and wire unchanged
+PASS unary-pub correct loaded: old answer selects left.yu
+PASS unary-pub correct loaded: no static error; exact old/new report and wire unchanged
+PASS binary-my extra loaded (unused): actual loaded roster includes role row
+PASS binary-my extra loaded (unused): exact method and original UTF-8 windows
+PASS binary-my extra loaded (unused): unmodified diagnostic accepted
+PASS binary-my extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS binary-my extra loaded (unused): empty and duplicated reports rejected
+PASS binary-my missing loaded: actual loaded roster includes role row
+PASS binary-my missing loaded: exact method and original UTF-8 windows
+PASS binary-my missing loaded: unmodified diagnostic accepted
+PASS binary-my missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS binary-my missing loaded: empty and duplicated reports rejected
+PASS binary-my extra unloaded: old answer selects left.yu
+PASS binary-my extra unloaded: no static error; exact old/new report and wire unchanged
+PASS binary-my correct loaded: old answer selects left.yu
+PASS binary-my correct loaded: no static error; exact old/new report and wire unchanged
+PASS binary-pub extra loaded (unused): actual loaded roster includes role row
+PASS binary-pub extra loaded (unused): exact method and original UTF-8 windows
+PASS binary-pub extra loaded (unused): unmodified diagnostic accepted
+PASS binary-pub extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS binary-pub extra loaded (unused): empty and duplicated reports rejected
+PASS binary-pub missing loaded: actual loaded roster includes role row
+PASS binary-pub missing loaded: exact method and original UTF-8 windows
+PASS binary-pub missing loaded: unmodified diagnostic accepted
+PASS binary-pub missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS binary-pub missing loaded: empty and duplicated reports rejected
+PASS binary-pub extra unloaded: old answer selects left.yu
+PASS binary-pub extra unloaded: no static error; exact old/new report and wire unchanged
+PASS binary-pub correct loaded: old answer selects left.yu
+PASS binary-pub correct loaded: no static error; exact old/new report and wire unchanged
+PASS helper with name check is not an implementing method: actual loaded roster includes role row
+PASS helper with name check is not an implementing method: exact method and original UTF-8 windows
+PASS helper with name check is not an implementing method: unmodified diagnostic accepted
+PASS helper with name check is not an implementing method: name/file/window/cross-role/kind mutations rejected
+PASS helper with name check is not an implementing method: empty and duplicated reports rejected
+PASS entry-level unary extra: actual loaded roster includes role row
+PASS entry-level unary extra: exact method and original UTF-8 windows
+PASS entry-level unary extra: unmodified diagnostic accepted
+PASS entry-level unary extra: name/file/window/cross-role/kind mutations rejected
+PASS entry-level unary extra: empty and duplicated reports rejected
+PASS deterministic packet preserves order, both faults and both file origins
+PASS a wrong-only method triggers both kinds on the same declaration
+PASS loaded static error before upper field: actual loaded roster includes role row
+PASS loaded static error before upper field: exact method and original UTF-8 windows
+PASS loaded static error before upper field: unmodified diagnostic accepted
+PASS loaded static error before upper field: name/file/window/cross-role/kind mutations rejected
+PASS loaded static error before upper field: empty and duplicated reports rejected
+
+=== existing C650 I133C650Compatibility ===
+PASS same-band our exact report, wire and original trace
+PASS same-band pub exact report, wire and original trace
+PASS private produces no match exact report, wire and original trace
+PASS unloaded produces no match exact report, wire and original trace
+PASS cross-role ambiguity exact report, wire and original trace
+PASS cross-role ambiguity reversed exact report, wire and original trace
+PASS same-role ambiguity exact report, wire and original trace
+PASS K2 before ambiguity exact report, wire and original trace
+PASS K2 before ambiguity reversed exact report, wire and original trace
+PASS invisible K2 impl exact report, wire and original trace
+PASS nested positives exact report, wire and original trace
+PASS direct K2 exact report, wire and original trace
+PASS where K2 exact report, wire and original trace
+PASS retained provider where exact report, wire and original trace
+PASS named use origin exact report, wire and original trace
+PASS upper field before K2 exact report, wire and original trace
+PASS upper with before K2 exact report, wire and original trace
+PASS upper collision exact report, wire and original trace
+PASS former negative private binary now has missing view and unexpected wrong diagnoses
+
+=== existing C650 I133C650Matrix ===
+PASS 84 full source-bundle matrix cases
+C659 inherited C648/C649/C650 replay PASS
+
+--- C650 auxiliary literal ---
+Separate run exit: 0
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.audit_row_receipt650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.unaryExtra_row_receipt650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.unaryMissing_row_receipt650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.binaryExtra_row_receipt650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.binaryMissing_row_receipt650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.audit_original_windows650' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.actual_audit_application650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.actual_audit_independent_forward650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.actual_audit_old_boundary650' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS exact original UTF-8 audit bytes meet the typed application's scan premise
