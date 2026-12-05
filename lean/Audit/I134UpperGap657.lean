@@ -1,0 +1,6 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134UpperGap657
+
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+
+#print axioms marked_upper_missing_field_no_final657
+#print axioms marked_final_is_upper657

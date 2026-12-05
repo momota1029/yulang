@@ -4836,3 +4836,5 @@ C654 補足では、保持した producer の左右について、型名と文�
 C656 の段階別証明は、元のエントリ・上段・実行・生成元を一つの原本と出現に結び付ける。元の呼出しに追加の入力は要求しない。
 
 - I-134 C657: `I134OrdinaryNegative657` separates non-selection and dictionary absence from retention of the earlier release; hidden rows and reversed lists of two non-strict visible captures remain in the existing ordinary scope.
+
+- I-134 C657: `I134UpperGap657` audits the existing bounded upper-envelope router when no written field matches. It characterizes an implementation boundary, not a new language rejection or fallback rule.
