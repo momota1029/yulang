@@ -1,0 +1,254 @@
+Published source: e6bdab26ea1c7767eaadc4b89bbf67018ae19705
+Integration audit pin: 1258475ea30ce155b49846f96b4a588a854902c7
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS frozen C651 blobs
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Syntax651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Goal651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Proof651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Inert651
+PASS strict audit module Audit/I136C651LiteralBlocks
+PASS strict audit module Audit/I136C651Proof
+PASS strict audit module Audit/I136C651LiteralLoad
+PASS strict audit module Audit/I136C651LiteralRoster
+PASS strict audit module Audit/I136C651LiteralWindows
+PASS strict audit module Audit/I136C651LiteralStatic
+PASS strict audit module Audit/I136C651Literal
+PASS 15 C651 declarations with standard axioms only
+PASS runtime: 15 checks
+PASS runtime-650-supervisor: 54 checks
+PASS legacy-Runtime: 87 checks
+PASS legacy-Compatibility: 19 checks
+PASS legacy-Matrix: 84 original source bundles
+
+--- audit-Proof ---
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.receiver_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.consumer_line_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.occurrence_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.check651_resolved_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.check651_diagnostic_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.guard_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.reverse651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.scoped_diagnostic_occurrence_holds651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.input_only_iff651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'audited_call_line651' depends on axioms: [propext, Classical.choice, Quot.sound]
+'audited_plain_line651' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- audit-Literal ---
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.audit_original_static_written651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.audit_occurrence_written651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.audit_exact_application651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+--- runtime ---
+PASS entry: exact supervisor bytes
+PASS winner: exact supervisor bytes
+PASS 1-my-extra: exact supervisor bytes
+PASS audit original: exact old and new diagnosis including original windows
+PASS packed occurrence is the exact original call byte window
+PASS only the call line is replaced, same terminal ordinal and declaration packet
+PASS new checker refuses the old no-call packet
+PASS original bytes, forged occurrence: { path := "entry.yu", row := 20 }
+PASS original bytes, forged occurrence: { path := "entry.yu", row := 22 }
+PASS original bytes, forged occurrence: { path := "winner.yu", row := 21 }
+PASS written occurrence does not require a matching candidate, election or wire
+PASS clean route preserves exact old report, wire and trace
+PASS field-entry: static fault gate covers existing upper syntax
+PASS companion-entry: static fault gate covers existing upper syntax
+PASS actual unread invalid UTF-8 changes neither diagnostic nor clean answer
+
+--- runtime-650-supervisor ---
+PASS role clean baseline keeps exact report, wire and trace
+PASS role clean baseline keeps exact report, wire and trace
+PASS 1-my-missing exact diagnostics on unused child: file, block, UTF-8
+PASS 1-my-missing cannot propose a role result alongside the fault
+PASS 1-my-missing unloaded preserves exact role result
+PASS 1-my-extra exact diagnostics on unused child: file, block, UTF-8
+PASS 1-my-extra cannot propose a role result alongside the fault
+PASS 1-my-extra unloaded preserves exact role result
+PASS 1-pub-missing exact diagnostics on unused child: file, block, UTF-8
+PASS 1-pub-missing cannot propose a role result alongside the fault
+PASS 1-pub-missing unloaded preserves exact role result
+PASS 1-pub-extra exact diagnostics on unused child: file, block, UTF-8
+PASS 1-pub-extra cannot propose a role result alongside the fault
+PASS 1-pub-extra unloaded preserves exact role result
+PASS 2-my-missing exact diagnostics on unused child: file, block, UTF-8
+PASS 2-my-missing cannot propose a role result alongside the fault
+PASS 2-my-missing unloaded preserves exact role result
+PASS 2-my-extra exact diagnostics on unused child: file, block, UTF-8
+PASS 2-my-extra cannot propose a role result alongside the fault
+PASS 2-my-extra unloaded preserves exact role result
+PASS 2-pub-missing exact diagnostics on unused child: file, block, UTF-8
+PASS 2-pub-missing cannot propose a role result alongside the fault
+PASS 2-pub-missing unloaded preserves exact role result
+PASS 2-pub-extra exact diagnostics on unused child: file, block, UTF-8
+PASS 2-pub-extra cannot propose a role result alongside the fault
+PASS 2-pub-extra unloaded preserves exact role result
+PASS adding a byte-identical unloaded twin keeps the genuine packet
+PASS checker rejects mutation file
+PASS checker rejects mutation ordinal
+PASS checker rejects mutation span
+PASS checker rejects mutation name
+PASS checker rejects mutation kind
+PASS checker rejects mutation unloaded identical file
+PASS forged unloaded windows still extract the original names
+PASS only exact packet multiplicity is accepted
+PASS same impl has both faults in canonical order, with no omissions
+PASS role clean baseline keeps exact report, wire and trace
+PASS declared default fills the missing method
+PASS role clean baseline keeps exact report, wire and trace
+PASS declared binary-default fills the missing method
+PASS same-name helper leaves the required method missing
+PASS field clean baseline keeps exact report, wire and trace
+PASS field result is blocked by the loaded fault
+PASS companion clean baseline keeps exact report, wire and trace
+PASS companion result is blocked by the loaded fault
+PASS entry.yu: genuinely changed unloaded payload at spare.yu
+PASS entry.yu: genuinely changed unloaded payload at twin.yu
+PASS same payload replacement at a loaded path changes the result
+PASS adding an alternative target path changes a real loader guard
+PASS false iff side has a successful static scan and no output
+PASS wrong ordinal cannot produce the genuine packet
+PASS child-local is outside the packer before diagnostics
+PASS child-role is outside the packer before diagnostics
+PASS a terminal ordinal with no call still admits the global fault
+
+--- legacy-Runtime ---
+PASS independent audit bundle: old C649 run selected left.yu and accepted report
+PASS audit unchanged private unary: actual loaded roster includes role row
+PASS audit unchanged private unary: exact method and original UTF-8 windows
+PASS audit unchanged private unary: unmodified diagnostic accepted
+PASS audit unchanged private unary: name/file/window/cross-role/kind mutations rejected
+PASS audit unchanged private unary: empty and duplicated reports rejected
+PASS same bytes at an unloaded twin path do not authenticate a substituted diagnosis
+PASS old positive report cannot bypass new diagnostic
+PASS same invalid unary bytes unloaded: old answer selects left.yu
+PASS same invalid unary bytes unloaded: no static error; exact old/new report and wire unchanged
+PASS unloaded invalid UTF-8 never parsed: old answer selects left.yu
+PASS unloaded invalid UTF-8 never parsed: no static error; exact old/new report and wire unchanged
+PASS audit repair keeps actual call: old answer selects left.yu
+PASS audit repair keeps actual call: no static error; exact old/new report and wire unchanged
+PASS unary-my extra loaded (unused): actual loaded roster includes role row
+PASS unary-my extra loaded (unused): exact method and original UTF-8 windows
+PASS unary-my extra loaded (unused): unmodified diagnostic accepted
+PASS unary-my extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS unary-my extra loaded (unused): empty and duplicated reports rejected
+PASS unary-my missing loaded: actual loaded roster includes role row
+PASS unary-my missing loaded: exact method and original UTF-8 windows
+PASS unary-my missing loaded: unmodified diagnostic accepted
+PASS unary-my missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS unary-my missing loaded: empty and duplicated reports rejected
+PASS unary-my extra unloaded: old answer selects left.yu
+PASS unary-my extra unloaded: no static error; exact old/new report and wire unchanged
+PASS unary-my correct loaded: old answer selects left.yu
+PASS unary-my correct loaded: no static error; exact old/new report and wire unchanged
+PASS unary-pub extra loaded (unused): actual loaded roster includes role row
+PASS unary-pub extra loaded (unused): exact method and original UTF-8 windows
+PASS unary-pub extra loaded (unused): unmodified diagnostic accepted
+PASS unary-pub extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS unary-pub extra loaded (unused): empty and duplicated reports rejected
+PASS unary-pub missing loaded: actual loaded roster includes role row
+PASS unary-pub missing loaded: exact method and original UTF-8 windows
+PASS unary-pub missing loaded: unmodified diagnostic accepted
+PASS unary-pub missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS unary-pub missing loaded: empty and duplicated reports rejected
+PASS unary-pub extra unloaded: old answer selects left.yu
+PASS unary-pub extra unloaded: no static error; exact old/new report and wire unchanged
+PASS unary-pub correct loaded: old answer selects left.yu
+PASS unary-pub correct loaded: no static error; exact old/new report and wire unchanged
+PASS binary-my extra loaded (unused): actual loaded roster includes role row
+PASS binary-my extra loaded (unused): exact method and original UTF-8 windows
+PASS binary-my extra loaded (unused): unmodified diagnostic accepted
+PASS binary-my extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS binary-my extra loaded (unused): empty and duplicated reports rejected
+PASS binary-my missing loaded: actual loaded roster includes role row
+PASS binary-my missing loaded: exact method and original UTF-8 windows
+PASS binary-my missing loaded: unmodified diagnostic accepted
+PASS binary-my missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS binary-my missing loaded: empty and duplicated reports rejected
+PASS binary-my extra unloaded: old answer selects left.yu
+PASS binary-my extra unloaded: no static error; exact old/new report and wire unchanged
+PASS binary-my correct loaded: old answer selects left.yu
+PASS binary-my correct loaded: no static error; exact old/new report and wire unchanged
+PASS binary-pub extra loaded (unused): actual loaded roster includes role row
+PASS binary-pub extra loaded (unused): exact method and original UTF-8 windows
+PASS binary-pub extra loaded (unused): unmodified diagnostic accepted
+PASS binary-pub extra loaded (unused): name/file/window/cross-role/kind mutations rejected
+PASS binary-pub extra loaded (unused): empty and duplicated reports rejected
+PASS binary-pub missing loaded: actual loaded roster includes role row
+PASS binary-pub missing loaded: exact method and original UTF-8 windows
+PASS binary-pub missing loaded: unmodified diagnostic accepted
+PASS binary-pub missing loaded: name/file/window/cross-role/kind mutations rejected
+PASS binary-pub missing loaded: empty and duplicated reports rejected
+PASS binary-pub extra unloaded: old answer selects left.yu
+PASS binary-pub extra unloaded: no static error; exact old/new report and wire unchanged
+PASS binary-pub correct loaded: old answer selects left.yu
+PASS binary-pub correct loaded: no static error; exact old/new report and wire unchanged
+PASS helper with name check is not an implementing method: actual loaded roster includes role row
+PASS helper with name check is not an implementing method: exact method and original UTF-8 windows
+PASS helper with name check is not an implementing method: unmodified diagnostic accepted
+PASS helper with name check is not an implementing method: name/file/window/cross-role/kind mutations rejected
+PASS helper with name check is not an implementing method: empty and duplicated reports rejected
+PASS entry-level unary extra: actual loaded roster includes role row
+PASS entry-level unary extra: exact method and original UTF-8 windows
+PASS entry-level unary extra: unmodified diagnostic accepted
+PASS entry-level unary extra: name/file/window/cross-role/kind mutations rejected
+PASS entry-level unary extra: empty and duplicated reports rejected
+PASS deterministic packet preserves order, both faults and both file origins
+PASS a wrong-only method triggers both kinds on the same declaration
+PASS loaded static error before upper field: actual loaded roster includes role row
+PASS loaded static error before upper field: exact method and original UTF-8 windows
+PASS loaded static error before upper field: unmodified diagnostic accepted
+PASS loaded static error before upper field: name/file/window/cross-role/kind mutations rejected
+PASS loaded static error before upper field: empty and duplicated reports rejected
+
+--- legacy-Compatibility ---
+PASS same-band our exact report, wire and original trace
+PASS same-band pub exact report, wire and original trace
+PASS private produces no match exact report, wire and original trace
+PASS unloaded produces no match exact report, wire and original trace
+PASS cross-role ambiguity exact report, wire and original trace
+PASS cross-role ambiguity reversed exact report, wire and original trace
+PASS same-role ambiguity exact report, wire and original trace
+PASS K2 before ambiguity exact report, wire and original trace
+PASS K2 before ambiguity reversed exact report, wire and original trace
+PASS invisible K2 impl exact report, wire and original trace
+PASS nested positives exact report, wire and original trace
+PASS direct K2 exact report, wire and original trace
+PASS where K2 exact report, wire and original trace
+PASS retained provider where exact report, wire and original trace
+PASS named use origin exact report, wire and original trace
+PASS upper field before K2 exact report, wire and original trace
+PASS upper with before K2 exact report, wire and original trace
+PASS upper collision exact report, wire and original trace
+PASS former negative private binary now has missing view and unexpected wrong diagnoses
+
+--- legacy-Matrix ---
+PASS 84 full source-bundle matrix cases
+
+Frozen manifests checked locally and against the fetched source: C651 10 paths, C650 28 paths, C648 47 paths.
