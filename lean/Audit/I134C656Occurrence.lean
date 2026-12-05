@@ -1,0 +1,9 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Occurrence656
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms same_entry_original_call_unique656
+#print axioms final_read_has_original_frontier656
+#print axioms same_path_final_read_occurrence_unique656
+#print axioms wrong_row_final_none656
+#print axioms no_retained_producer_no_final655_checked656
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655

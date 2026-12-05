@@ -10711,3 +10711,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134RetainedStaging656
 
 -- C656: physical layout of original UTF-8 chunks.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ChunkLayout656
+
+-- C656: the terminal occurrence is unique on each authored path.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Occurrence656

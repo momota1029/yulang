@@ -41,3 +41,12 @@ and right child issuers in the kernel despite identical RHS width; a missing
 member cannot release.
 
 Run `bash notes/design/i134-c656/replay-physical.sh SOURCE_ROOT LEAN FIRST_STAGE_OBJECTS OUTPUT`.
+
+## Original occurrence and missing producer
+
+On the same loaded source path, two accepted final reads have the same
+terminal occurrence and exactly the same final view. Changing only its
+ordinal therefore cannot turn the prior release line into a consumer.
+An admitted checked upper call with no written retained producer has no
+final view in this fragment; it does not fall back to the ordinary branch.
+Run `replay-occurrence.sh` against the physical-stage objects.
