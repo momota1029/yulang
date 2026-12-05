@@ -1,0 +1,8 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProjectionWindow655
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms projection_window_exact655
+#print axioms original_upper_projection_window_total655
+#print axioms checked_final_projection_exact655
+#print axioms final_upper_projection_total655
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
