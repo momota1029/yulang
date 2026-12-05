@@ -10696,3 +10696,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Final655
 
 -- C655 provenance of the physical alias issue and subsequent ordinary demand.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayPhase655
+
+-- C655: exact authored upper-producer projection RHS window.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProjectionWindow655
