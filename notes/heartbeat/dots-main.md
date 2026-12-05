@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 642
-status: completed
-started: 2026-12-05T01:33:34.264Z
-updated: 2026-12-05T01:40:24.195Z
-elapsed_min: 6.83
-activity: I-125 の role 2点は判断待ち。独立な照合と帰りの対応は検証済み
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c642
+cycle: 643
+status: running
+started: 2026-12-05T02:30:01.895Z
+updated: 2026-12-05T02:30:01.895Z
+elapsed_min: 0.00
+activity: I-129 の回答受領。I-125 固定前の全 guard と上段の出典を照合中
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c643
 last_local_commit: none
-resume_hint: 最新 inbox を確認し、質問ノートの2点を決め打ちしない。未回答なら上段の原本出典など判断に依らない範囲のみ。新 Prop の固定は未実施、期限未計上。
-report: notes/handoff/dots-cycle-642.md
+resume_hint: 最新 integration の I-129 と spec 6.2, 6.4, K2を再確認。固定前に実 guard を全列挙して、C640 の修正版だけを土台にする。
