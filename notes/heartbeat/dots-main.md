@@ -2,10 +2,10 @@
 
 cycle: 650
 status: running
-started: 2026-12-05T12:32:12.645Z
-updated: 2026-12-05T12:32:12.645Z
-elapsed_min: 0
-activity: I-133/I-135 の旧検査の再現と、読み込んだ宣言の method 照合の設計。
+started: 2026-12-05T12:32:08.000Z
+updated: 2026-12-05T12:39:25.326Z
+elapsed_min: 7.29
+activity: I-133 の静的診断と原本照合を作成中。C649 の厳格依存を再構築し、旧監査と新しい実ファイル対照を準備。
 workspace: yulang-c650 (cloud workspace label)
 last_local_commit: none
-resume_hint: integration 3eafe19b と C649 の固定版を照合し、読み込んだ行と元の byte span を分離して扱う。
+resume_hint: .strict650-build.log を確認。固定前は I-133 の guard 表と旧監査 C649 の再生を優先。
