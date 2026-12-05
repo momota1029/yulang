@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 650
-status: completed
-started: 2026-12-05T12:32:08.000Z
-updated: 2026-12-05T13:07:42.071Z
-elapsed_min: 35.57
-activity: I-133 / I-135 の両方向、未読込 payload の全出力不変性、旧負例と原本の対照を厳格確認。公開版を読み戻し再生。
-workspace: yulang-c650 (cloud workspace label)
-last_local_commit: 3cd6a739
-resume_hint: I-133 の独立監査を待つ。I-134 の作業周を開始しない。公開ソース 48e70de9adb0e2cc5bf69bd8a778d27896456751。
-report: notes/handoff/dots-cycle-650.md
+cycle: 651
+status: running
+started: 2026-12-05T14:27:03.000Z
+updated: 2026-12-05T14:27:16.000Z
+elapsed_min: 0.22
+activity: C650 独立監査合格を確認。I-136 の診断側の原本呼び出し位置を既存の固定条件から切り分ける。
+workspace: yulang-c651 (cloud workspace label)
+last_local_commit: none
+resume_hint: I-136 を先行し、旧 C650 の固定内容を保存。統合枝 1258475ea30ce155b49846f96b4a588a854902c7。
