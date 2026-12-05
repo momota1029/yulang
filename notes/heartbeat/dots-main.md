@@ -3,9 +3,9 @@
 cycle: 656
 status: running
 started: 2026-12-05T19:30:25.992Z
-updated: 2026-12-05T19:40:26.272Z
-elapsed_min: 10
-activity: 生成元の段階別同値と、原本の同じ幅で異なる投影を選ぶ対照を公開・再検証。UTF-8 の一回の変換から局所バイト窓を証明中。
+updated: 2026-12-05T19:50:26.554Z
+elapsed_min: 20
+activity: 元の527バイトから保持生成元と最終ビューを得るカーネル証明を公開。公開原本から再検証を進め、通常の二位置の読込み対照に着手。
 workspace: yulang-c656 (cloud workspace label)
-last_local_commit: dab5700df4c50bcbbceeaa4380d811b732077ce8
-resume_hint: 公開第一段は厳格 PASS。キャッシュした元バイトと純粋なブロック配列を使い、I-134 全体は未固定。
+last_local_commit: 7904f9e1f0c7bb1f8e51bcbda36511e1af9f532e
+resume_hint: 上段の完全原本例がローカル厳格 PASS。通常候補の全体や I-134 の固定とは区別。
