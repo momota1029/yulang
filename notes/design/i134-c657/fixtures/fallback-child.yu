@@ -1,0 +1,2 @@
+our impl V ({w: 'a}) (A 'r):
+    our x.v y = ""
