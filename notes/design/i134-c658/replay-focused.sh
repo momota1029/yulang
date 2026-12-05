@@ -24,7 +24,7 @@ for p in ProducerEvidence658 FallbackWithProducer658 PacketChecks658 ProducerLoc
     Spelling658 EntryChecks658 EntryFrames658 Entry658 Terminal658 Static658 Producer658 \
     Selection658 ActualReport658 ActualAnchors658 NominalBareGap658 BarePositions658 ActualBare658 NominalAbsence658 \
     NominalAbsenceAt658 WhereNoninspection658 WhereFieldCriterion658 \
-    NominalNoDispatch658 ActualWhereWindows658 WhereRowBoundary658; do
+    NominalNoDispatch658 ActualWhereWindows658 WhereRowBoundary658 ReportPriority658; do
   printf '\n=== %s ===\n' "$p"
   timeout 180s "$lean" "${opts[@]}" --root="$here" -o "$out/$p.olean" "$here/$p.lean"
 done

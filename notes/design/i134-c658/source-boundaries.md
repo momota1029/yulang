@@ -37,3 +37,12 @@ shows that the original where reader rejects it. More generally
 `original_where_excludes_distinguished_row658` proves that each
 successfully written clause excludes the head's distinct row binder
 from the ordinary argument variables, before the direct-cycle detector.
+
+
+### Priority stays conservative
+
+`previous_result_keeps_exact_priority658` proves that whenever the
+previous reader produced a result (including a diagnostic), the new
+checker accepts exactly that old result with no new supplemental
+field. Producer evidence alone cannot induce a report when both the
+previous reader and the bounded fallback return nothing.
