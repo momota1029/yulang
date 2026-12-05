@@ -1,0 +1,5 @@
+our impl V ({n: 'a}) (A 'r):
+    our x.v y = ""
+
+pub impl V ({n: 'a}) (A 'r):
+    our x.v y = ""

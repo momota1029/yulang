@@ -10720,3 +10720,5 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OffsetTape656
 
 -- C656: preserve the written ordinary decision and exact release evidence in the final view.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OrdinaryStaging656
+
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OrdinaryNegative657
