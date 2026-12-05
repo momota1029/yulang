@@ -1,0 +1,17 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659
+
+#print axioms C659.physical_edge_exact659
+#print axioms C659.physical_edge_key_list659
+#print axioms C659.physical_constraints_unchanged659
+#print axioms C659.legacy_covariance_target_mismatch659
+#print axioms C659.checked_physical_receipts_exact659
+#print axioms C659.checked_edge_has_original_windows659
+#print axioms C659.checked_graph_original_all_models659
+#print axioms C659.checked_joint_exact659
+#print axioms C659.verified_ready_wire_and_physical_receipt659
+#print axioms C659.checked_graph_has_least_extension659
+#print axioms C659.checked_graph_has_independent_strict_head659
+#print axioms C659.legacy_misses_every_properly_written_head659
+#print axioms C659.authenticated_positive_row_origin659
+#print axioms C659.verified_joint_models659
+#print axioms C659.verified_joint_interpreted_models659

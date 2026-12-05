@@ -4843,3 +4843,9 @@ I-134 C658 (pre-freeze): the producer-evidence module reconstructs an
 earlier recursion and release, a projection RHS, and both children’s
 type/body from authored source windows. It neither changes role dispatch
 nor supplies language-wide recursive-consumer or compiler semantics.
+
+I-134 C659, not a freeze: the row-provenance prototype retains the exact
+prior ordinary decision and independently attests the covariant graph.
+Local receipts distinguish the actual head endpoint from the separate
+binder equality witness. See notes/design/i134-c659/guard-design.md for
+the admitted source fragment and remaining obligations.
