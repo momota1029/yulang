@@ -1,0 +1,15 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS five supplementary source/config/document blobs match published Git objects
+PASS strict public module Yulang/GeneralDeclarativeI65I74SurfaceA2I134Surface652
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.declaration_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.callback_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.construction_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Audit.I134C652Surface.written_case_c652' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS strict public module Audit/I134C652Surface
+PASS four supplementary axiom checks
