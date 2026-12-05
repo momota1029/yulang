@@ -1,0 +1,48 @@
+import K2Join659
+
+open C659
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C654
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+
+private def originalEntry := include_str "../i134-c656/fixtures/ordinary-kept.yu"
+private def baselineChild := include_str "../i134-c656/fixtures/ingress-public.yu"
+private def cyclicChild := include_str "fixtures/ordinary-k2-child.yu"
+private def originals (child : String) : List OriginalFile := [⟨"e.yu",originalEntry.toUTF8⟩,⟨"h.yu",child.toUTF8⟩]
+private def site : OriginalOccurrence := ⟨"e.yu",15⟩
+
+private def view (v : FinalView655) : Option OriginalObservation654 :=
+  match v.ruling with
+  | .prior p => match p.retained.priority with
+    | .role o => some o
+    | .upper _ => none
+  | .delayed _ => none
+
+private def require (label : String) (ok : Bool) : IO Unit :=
+  if ok then IO.println ("PASS " ++ label) else throw (IO.userError label)
+
+def main : IO Unit := do
+  let files := originals cyclicChild
+  let some k2 := runJoint files site | throw (IO.userError "no K2 joint result")
+  let some o := view k2.decision | throw (IO.userError "not ordinary K2")
+  let .elected e := o.result.judgment | throw (IO.userError "not typed")
+  require "unchanged archived producer, original where capture, K2, retained release and physical graph"
+    (e.decision == .rejectedK2 && o.result.ready.isNone && o.release.isSome &&
+      k2.rows.isSome && checkJoint files site k2)
+  let plain := originals baselineChild
+  let some before := runJoint plain site | throw (IO.userError "no ready joint result after deletion")
+  let some old := view before.decision | throw (IO.userError "not ordinary baseline")
+  require "deleting exactly the where line restores the original ready outcome without changing the row graph"
+    (cyclicChild.replace "    where L('a, a = e)\n" "" == baselineChild &&
+      old.result.ready.isSome && old.release == o.release && before.rows == k2.rows &&
+      checkJoint plain site before)
+  require "unchanged physical row graph is not authority for a borrowed non-K2 decision or dictionary"
+    (!checkJoint files site before && !checkJoint plain site k2)
+  let privateFiles := originals (cyclicChild.replace "our impl" "my impl")
+  let some hidden := runJoint privateFiles site | throw (IO.userError "no hidden joint result")
+  let some hiddenView := view hidden.decision | throw (IO.userError "not ordinary hidden")
+  let .elected hiddenElection := hiddenView.result.judgment | throw (IO.userError "not typed hidden")
+  require "privacy alone hides the where candidate but does not delete its loaded physical row"
+    (hiddenElection.decision == .noMatch && hiddenView.result.ready.isNone &&
+      hidden.rows.any (fun x => x.receipts.length == 1) && checkJoint privateFiles site hidden)

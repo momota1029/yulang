@@ -1,0 +1,3 @@
+our impl V ({n: 'a}) (A 'r):
+    where L('a, a = e)
+    our x.v y = ""

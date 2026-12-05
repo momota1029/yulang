@@ -1,0 +1,4 @@
+C660 exact original fixtures
+c9fbea264da555012fd10df70052cc238f63e1ff 567 bytes notes/design/i134-c656/fixtures/ordinary-kept.yu
+35e023e90d31bd3d6250e9bd1817ed324c78978a 48 bytes notes/design/i134-c656/fixtures/ingress-public.yu
+3c61b24a5e20146e14b3b6800eda02066836ef7a 71 bytes notes/design/i134-c660/fixtures/ordinary-k2-child.yu
