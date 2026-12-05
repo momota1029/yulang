@@ -1,0 +1,7 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OriginalWhereTransport653
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C653
+#print axioms captured_renumbered
+#print axioms original_where_number_inert
+#print axioms original_where_election_number_inert
+#print axioms where_election_at_typed_receiver
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C653
