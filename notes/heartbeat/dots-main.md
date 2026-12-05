@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 644
-status: completed
-started: 2026-12-05T03:33:49Z
-updated: 2026-12-05T03:34:07.662Z
-elapsed_min: 0.31
-activity: 待機中: I-125 の後の指示待ち
-workspace: none (GitHub の読取り照合だけ)
+cycle: 645
+status: running
+started: 2026-12-05T04:32:23.337Z
+updated: 2026-12-05T04:32:23.337Z
+elapsed_min: 0.00
+activity: I-130 着手: 監査の三点と旧固定を確認
+workspace: none (GitHub の読み取り照合)
 last_local_commit: none
-resume_hint: 次回も最新 inbox を確認。I-125 §11 を守り、新指示がなければ他の作業に着手しない。
-report: notes/handoff/dots-cycle-644.md
+resume_hint: I-130 の監査・仕様・旧固定を照合し、A〜C の修理だけを進める。I-131 は未発効。
