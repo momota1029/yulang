@@ -9,15 +9,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-mkdir -p "$out/Yulang"
-export LEAN_PATH="$out:$base"
+# Lean resolves all modules in a namespace from one search root.
+# Mirror exact old artifacts with links, but do not reuse C658 products.
+cp -as "$base/." "$out/"
+find "$out" -type l -name '*658.*' -delete
+export LEAN_PATH="$out"
 "$lean" --version
 p=Yulang/GeneralDeclarativeI65I74SurfaceA2I134ProducerEvidence658
 opts=(-j 1 --trust=0 -DwarningAsError=true)
 timeout 180s "$lean" "${opts[@]}" --root="$repo/lean" -o "$out/$p.olean" "$repo/lean/$p.lean"
 timeout 180s "$lean" "${opts[@]}" --root="$repo/lean" "$repo/lean/Audit/I134ProducerEvidence658.lean"
 for p in ProducerEvidence658 FallbackWithProducer658 PacketChecks658 ProducerLocality658 \
-    CompactNegative658 PhysicalEvidence658 RawData658 RawByteSplit658 RawPrefix658 Raw658 \
+    CompactNegative658 PhysicalEvidence658 WitnessLocality658 RawData658 RawByteSplit658 RawPrefix658 Raw658 \
     Spelling658 EntryChecks658 EntryFrames658 Entry658 Terminal658 Static658 Producer658 \
     Selection658 ActualReport658 ActualAnchors658; do
   printf '\n=== %s ===\n' "$p"
