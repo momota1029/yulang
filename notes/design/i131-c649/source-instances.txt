@@ -1,0 +1,6 @@
+PASS six external UTF-8 files match authored bundle literals
+PASS selected-entry projection equals the independent C631/C635 nested file and occurrence
+PASS K2-entry projection equals the independent C635 direct-right file and occurrence
+PASS same nested file bundle gives the authenticated selected dictionary
+PASS same direct file bundle gives K2 without a selected dictionary
+exit=0

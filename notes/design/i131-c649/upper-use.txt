@@ -1,0 +1,6 @@
+PASS upper binding direct
+PASS one-byte left shift rejects: direct
+PASS upper binding listed
+PASS one-byte left shift rejects: listed
+PASS upper binding record
+PASS one-byte left shift rejects: record
