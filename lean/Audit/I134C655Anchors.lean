@@ -4,4 +4,7 @@ namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
 #print axioms original_producer_anchors655
 #print axioms original_producer_anchors_total655
 #print axioms checked_producer_anchors_total655
+#print axioms producer_anchors_read_exact655
+#print axioms checked_producer_anchors_exact655
+#print axioms checked_producer_anchor_pair_unique655
 end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655

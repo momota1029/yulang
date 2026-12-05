@@ -178,4 +178,59 @@ theorem checked_producer_anchors_total655 {files : List OriginalFile} {q : Origi
     refine ⟨a,?_,recOrig,callOrig⟩
     simp [checkFinalProducerAnchors655,(checked_final_view_exact655 _ _ _).mpr accepted,inUpper,read]
 
+def ProducerAnchorsWritten655 (files : List OriginalFile) (q : OriginalOccurrence)
+    (p : UpperProducer655) (a : ProducerAnchors655) : Prop :=
+  ∃ (e : ReadEntry) (calls recur : Block) (rest : List Block),
+    EntryReadWritten files q.path e ∧ e.core.reverse = calls :: recur :: rest ∧
+      a.recursive = recur.origin ∧
+      a.release = afterPrefix655 calls.origin "" p.source.producer.emit ∧
+      WindowInOriginal files p.source.recursion.emit.toUTF8 a.recursive ∧
+      WindowInOriginal files p.source.producer.emit.toUTF8 a.release
+
+theorem producer_anchors_read_exact655 {files : List OriginalFile} {q : OriginalOccurrence}
+    {p : UpperProducer655} {a : ProducerAnchors655} :
+    readProducerAnchors655 files q p = some a ↔ ProducerAnchorsWritten655 files q p a := by
+  constructor
+  · intro read
+    unfold readProducerAnchors655 at read
+    obtain ⟨e,rd,tail⟩ := Option.bind_eq_some_iff.mp read
+    split at tail
+    · rename_i calls recur rest order
+      obtain ⟨r,rr,c,cr,done⟩ :=
+        (Option.bind_eq_some_iff.mp tail).imp (fun a h => And.intro h.1 (Option.bind_eq_some_iff.mp h.2))
+      cases Option.some.inj done
+      obtain ⟨rl,rw⟩ := (certify_original_exact _ _ _ _).mp rr
+      obtain ⟨cl,cw⟩ := (certify_original_exact _ _ _ _).mp cr
+      exact ⟨e,calls,recur,rest,(direct_entry_exact _ _ _).mp rd,order,rl,cl,rw,cw⟩
+    · contradiction
+  · rintro ⟨e,calls,recur,rest,entry,order,rl,cl,rw,cw⟩
+    have rd := (direct_entry_exact _ _ _).mpr entry
+    have rr := (certify_original_exact _ _ _ _).mpr ⟨rl,rw⟩
+    have cr := (certify_original_exact _ _ _ _).mpr ⟨cl,cw⟩
+    cases a
+    simp [readProducerAnchors655,rd,order,rr,cr]
+
+theorem checked_producer_anchors_exact655 {files : List OriginalFile} {q : OriginalOccurrence}
+    {v : FinalView655} {a : ProducerAnchors655} :
+    checkFinalProducerAnchors655 files q v a = true ↔
+      FinalViewWritten655 files q v ∧
+        ∃ p, retainedUpperOf655 v = some p ∧ ProducerAnchorsWritten655 files q p a := by
+  simp only [checkFinalProducerAnchors655, Bool.and_eq_true,decide_eq_true_eq,
+    checked_final_view_exact655, Option.bind_eq_some_iff,producer_anchors_read_exact655]
+
+theorem checked_producer_anchor_pair_unique655 {files : List OriginalFile} {q : OriginalOccurrence}
+    {v₁ v₂ : FinalView655} {a₁ a₂ : ProducerAnchors655}
+    (h₁ : checkFinalProducerAnchors655 files q v₁ a₁ = true)
+    (h₂ : checkFinalProducerAnchors655 files q v₂ a₂ = true) :
+    v₁ = v₂ ∧ a₁ = a₂ := by
+  have v₁r := (checked_producer_anchors_exact655.mp h₁).1
+  have v₂r := (checked_producer_anchors_exact655.mp h₂).1
+  have eq : v₁ = v₂ := Option.some.inj
+    (((final_view_exact655 _ _ _).mpr v₁r).symm.trans ((final_view_exact655 _ _ _).mpr v₂r))
+  cases eq
+  have x₁ := (Bool.and_eq_true_iff.mp h₁).2
+  have x₂ := (Bool.and_eq_true_iff.mp h₂).2
+  exact ⟨rfl,Option.some.inj ((of_decide_eq_true x₁).symm.trans (of_decide_eq_true x₂))⟩
+
+
 end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655

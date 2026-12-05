@@ -27,8 +27,8 @@ import re,sys
 p=Path(sys.argv[1])
 x=(p/'axioms.txt').read_text()
 a=re.findall(r'depends on axioms: \[([^]]*)\]',x)
-assert len(a)+x.count('does not depend on any axioms')==3
+assert len(a)+x.count('does not depend on any axioms')==6
 assert all({t.strip() for t in row.split(',')} <= {'propext','Classical.choice','Quot.sound'} for row in a)
 assert sum(line.startswith('PASS ') for line in (p/'runtime.txt').read_text().splitlines())==5
-print('PASS ProducerAnchors: 3 standard-only axiom checks and 5 actual-source controls')
+print('PASS ProducerAnchors: 6 standard-only axiom checks and 5 actual-source controls')
 PY
