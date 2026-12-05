@@ -27,7 +27,7 @@ timeout 120s "$lean" "${opts[@]}" --root="$repo/lean" "$repo/lean/Audit/I134Orig
 for module in EndpointBridge659 ReceiptGuard659 SharedGraph659 DecisionJoin659 ReadyWire659 \
     LeastRows659 HeadSlack659 DeclarationWindows659 CombinedModel659 PhysicalOrder659 \
     ActualEnvelope659 ActualIngress659 ActualReceipt659 LegacyAdapter659 JointIntroduction659 ActualNonselected659 \
-    OccurrenceGuard659 AttachmentDomain659; do
+    OccurrenceGuard659 AttachmentDomain659 AnchorSolvability659 ActualSolvability659; do
   printf '\n=== %s ===\n' "$module"
   timeout 180s "$lean" "${opts[@]}" --root="$here" -o "$out/$module.olean" "$here/$module.lean"
 done

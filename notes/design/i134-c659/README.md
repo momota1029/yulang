@@ -73,6 +73,15 @@ edges of the common source row.
   An original static fault can leave the raw graph readable while
   still forbidding that graph in the joint report.
 
+- `AnchorSolvability659.lean` states the model-existence condition with
+  fixed incoming row and ordinary value interpretations. The two tests
+  are independent: the ordinary interpreted values must be equivalent,
+  and the incoming row must contain the authored seed.
+  `ActualSolvability659.lean` applies this directly to the accepted
+  original active fixture: the incoming row must include `E`, not be
+  exactly `{E}`. No arbitrary semantic interpretation is inferred
+  from a ready dictionary.
+
 See [the guard inventory](guard-design.md) for explicit remaining
 limits. C650's independent audit arrived in integration (C651 records
 activation). C659 does not fix or start the count of a full I-134
