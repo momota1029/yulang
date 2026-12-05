@@ -26,11 +26,12 @@ done
 timeout 120s "$lean" "${opts[@]}" --root="$repo/lean" "$repo/lean/Audit/I134OriginalRowDecision659.lean"
 for module in EndpointBridge659 ReceiptGuard659 SharedGraph659 DecisionJoin659 ReadyWire659 \
     LeastRows659 HeadSlack659 DeclarationWindows659 CombinedModel659 PhysicalOrder659 \
-    ActualEnvelope659 ActualIngress659 ActualReceipt659 LegacyAdapter659 JointIntroduction659 ActualNonselected659; do
+    ActualEnvelope659 ActualIngress659 ActualReceipt659 LegacyAdapter659 JointIntroduction659 ActualNonselected659 \
+    OccurrenceGuard659 AttachmentDomain659; do
   printf '\n=== %s ===\n' "$module"
   timeout 180s "$lean" "${opts[@]}" --root="$here" -o "$out/$module.olean" "$here/$module.lean"
 done
-for module in Runtime659 K2Runtime659 LegacyRuntime659; do
+for module in Runtime659 K2Runtime659 LegacyRuntime659 OccurrenceRuntime659; do
   printf '\n=== %s ===\n' "$module"
   timeout 220s "$lean" "${opts[@]}" --root="$here" --run "$here/$module.lean"
 done

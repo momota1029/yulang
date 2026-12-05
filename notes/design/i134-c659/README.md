@@ -65,6 +65,14 @@ edges of the common source row.
   both orders of the ambiguous roster. The graph is not limited to
   selected implementations.
 
+- `OccurrenceGuard659.lean` proves that for fixed files and a fixed
+  path no raw graph exists at an alternative terminal ordinal, even
+  for an empty roster and without assuming a final decision.
+  `AttachmentDomain659.lean` proves the exact distinction between raw
+  graph admission and its attachment to a completed decision.
+  An original static fault can leave the raw graph readable while
+  still forbidding that graph in the joint report.
+
 See [the guard inventory](guard-design.md) for explicit remaining
 limits. C650's independent audit arrived in integration (C651 records
 activation). C659 does not fix or start the count of a full I-134
