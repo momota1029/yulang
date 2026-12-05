@@ -115,3 +115,13 @@ family 行を補う旧実機の出力がある。X25 は明示注釈付き高階
 不一致で、本試作はその注釈や handler capture を使用しない。
 `y2-claims-effects-types.md`・`x21-field-quantification-boundary.md` の
 旧結果を参照。今回の全リレー例への Yulang2 実機対応は未確認。
+
+## 追加: 書かれた行宣言と構築の round-trip
+
+`Surface652` の `declaration_written`・`callback_written`・
+`construction_written` は、ASCII 名と記載の狭い字句文法の任意の
+元宣言・純粋/operation 本文・構築が読取で同じ名前と内容に戻ることを示す。
+`" { "` の前の宣言 binder には空白が一つあるため、先頭空白だけを delimiter
+とせず、実際の brace を含む区切りを使う。独立な元関係の順方向に進むための
+小部品で、全文字列の構文解析の完全性でも、選出・配線の固定命題でもない。
+`Audit/I134C652Surface.lean` はこの3補題と原本の4断片への型付き適用を監査する。
