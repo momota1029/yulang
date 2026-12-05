@@ -1,0 +1,80 @@
+Lean 4.35.0 (eb6cafb7290e8bd5f2937522d8d804f58f02bafc): strict targeted axioms
+Flags: -j 1 --trust=0 -DwarningAsError=true
+Only completed local or targeted public runs are included; this is not a whole Lake build.
+Unique audited declarations: 75
+
+audit-generic: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.nonselected_ready_none657 : Classical.choice, Quot.sound, propext
+audit-generic: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.original_nonselected_ordinary_lifts657 : Classical.choice, Quot.sound, propext
+audit-generic: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.hidden_rows_no_match657 : Classical.choice, Quot.sound, propext
+audit-generic: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.two_capturing_rows_ambiguous657 : Classical.choice, Quot.sound, propext
+UpperAudit: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.marked_upper_missing_field_no_final657 : Classical.choice, Quot.sound, propext
+UpperAudit: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.marked_final_is_upper657 : Classical.choice, Quot.sound, propext
+NegativeFiles: C657.child_frame : Classical.choice, Quot.sound, propext
+NegativeFiles: C657.variant_entry : Classical.choice, Quot.sound, propext
+NegativeFiles: C657.variant_argument : Classical.choice, Quot.sound, propext
+NegativeHeads: C657.exact_roster : Classical.choice, Quot.sound, propext
+NegativeHeads: C657.exact_guarded : Classical.choice, Quot.sound, propext
+NegativeMethodLex: C657.variant_methods : Classical.choice, Quot.sound, propext
+NegativeStatic: C657.variant_names : Quot.sound, propext
+NegativeStatic: C657.variant_static : Classical.choice, Quot.sound, propext
+NegativeCandidateLex: C657.one_hid : Classical.choice, Quot.sound, propext
+NegativeCandidateLex: C657.one_our0 : Classical.choice, Quot.sound, propext
+NegativePrelude: C657.variant_prelude : Classical.choice, Quot.sound, propext
+NegativeInputs: C657.original_where_inp : Classical.choice, Quot.sound, propext
+NegativeFinal: C657.hidden_loaded_not_visible : propext
+NegativeFinal: C657.ordinary_two_sites : propext
+NegativeFinal: C657.written_decision : Classical.choice, Quot.sound, propext
+NegativeFinal: C657.authored_negative_final657 : Classical.choice, Quot.sound, propext
+PureBytes: C657Pure.entry_bytes : propext
+PureSpelling: C657Pure.spelled_entry : Quot.sound, propext
+PureLoader: C657Pure.exact_root : Classical.choice, Quot.sound, propext
+PureArgument: C657Pure.pure_ingress_uses_same_header : Classical.choice, Quot.sound, propext
+PureStaticRoster: C657Pure.pure_methods : Classical.choice, Quot.sound, propext
+PureStaticNames: C657Pure.pure_names : Quot.sound, propext
+PureStatic: C657Pure.pure_static : Classical.choice, Quot.sound, propext
+PurePrelude: C657Pure.pure_prelude_and_receiver : Classical.choice, Quot.sound, propext
+PureSelected: C657Pure.authored_pure_selection657 : Classical.choice, Quot.sound, propext
+PureReadyPublic657: C657Pure.pure_dictionary_written : Classical.choice, Quot.sound, propext
+PureReadyPublic657: C657Pure.authored_pure_ready657 : Classical.choice, Quot.sound, propext
+UpperGapActual: C657UpperGap.actual_missing_field_stays_unclassified657 : Classical.choice, Quot.sound, propext
+OpaqueReceiver657: C657Opaque.opaque_probe_written : propext
+OpaqueReceiver657: C657Opaque.opaque_plain_election_invariant657 : Classical.choice, Quot.sound, propext
+OpaqueReceiver657: C657Opaque.opaque_closed_where_invariant657 : Classical.choice, Quot.sound, propext
+OpaqueElection657: C657Opaque.read_probe_exact657 : propext
+OpaqueElection657: C657Opaque.read_roster_exact657 : Quot.sound, propext
+OpaqueElection657: C657Opaque.opaque_election_exact657 : Quot.sound, propext
+OpaqueElection657: C657Opaque.opaque_result_agrees_with_every_payload657 : Classical.choice, Quot.sound, propext
+FallbackObserved: C657Fallback.fallback_literal_head657 : Classical.choice, Quot.sound, propext
+FallbackObserved: C657Fallback.opaque_actual_head_selected657 : Classical.choice, Quot.sound, propext
+FallbackObserved: C657Fallback.actual_gap_roster_observed657 : Classical.choice, Quot.sound, propext
+FallbackObserved: C657Fallback.actual_fallback_gap657 : Classical.choice, Quot.sound, propext
+FallbackRoster657: C657Fallback.closed_fallback_head_exact657 : Classical.choice, Quot.sound, propext
+FallbackRoster657: C657Fallback.closed_fallback_roster_exact657 : Classical.choice, Quot.sound, propext
+FallbackExact657: C657Fallback.closed_literal_fallback_exact657 : Classical.choice, Quot.sound, propext
+FallbackReplay657: C657Fallback.fallback_from_actual_files657 : Classical.choice, Quot.sound, propext
+FallbackApplication657: C657Fallback.fallback_written_from_actual_files657 : Classical.choice, Quot.sound, propext
+FallbackMember657: C657Fallback.closed_impl_for_head_exact657 : Classical.choice, Quot.sound, propext
+FallbackMember657: C657Fallback.closed_fallback_member_exact657 : Classical.choice, Quot.sound, propext
+FallbackExtension657: C657Fallback.optional_fallback_member_exact657 : Classical.choice, Quot.sound, propext
+FallbackExtension657: C657Fallback.extended_fallback_exact657 : Classical.choice, Quot.sound, propext
+FallbackExtension657: C657Fallback.extended_preserves_every_old657 : Classical.choice, Quot.sound, propext
+FallbackErasure657: C657Fallback.erase_fallback_recovers_previous657 : Classical.choice, Quot.sound, propext
+FallbackMemberInput657: C657Fallback.exact_front_read : Classical.choice, Quot.sound, propext
+FallbackMemberInput657: C657Fallback.exact_static_read : Classical.choice, Quot.sound, propext
+FallbackMemberActual657: C657Fallback.fallback_member_read_from_actual_files657 : Classical.choice, Quot.sound, propext
+FallbackMemberActual657: C657Fallback.fallback_member_written_from_actual_files657 : Classical.choice, Quot.sound, propext
+FallbackExtensionActual657: C657Fallback.original_extended_fallback_literal657 : Classical.choice, Quot.sound, propext
+FallbackExtensionActual657: C657Fallback.original_extended_fallback_written657 : Classical.choice, Quot.sound, propext
+FallbackCompat657: C657Fallback.ordinary_nonselected_stays_previous657 : Classical.choice, Quot.sound, propext
+FallbackCompat657: C657Fallback.pure_ready_stays_previous657 : Classical.choice, Quot.sound, propext
+OpaqueBoundary657: C657Fallback.inspection_cannot_be_erased657 : propext
+OpaqueBoundary657: C657Fallback.captured_where_cannot_be_erased657 : propext
+ReceiptInputs657: C657Receipt.read_active : Classical.choice, Quot.sound, propext
+ReceiptInputs657: C657Receipt.read_pure : Classical.choice, Quot.sound, propext
+ReceiptInputs657: C657Receipt.read_side : Classical.choice, Quot.sound, propext
+ReceiptSingleton657: C657Receipt.active_receipt_iff : Classical.choice, Quot.sound, propext
+ReceiptSingleton657: C657Receipt.pure_receipt_iff : Classical.choice, Quot.sound, propext
+ReceiptMutations657: C657Receipt.authored_mutated_receipts_rejected657 : Classical.choice, Quot.sound, propext
+ReceiptTranspose657: C657Receipt.pure_active_receipts_separated657 : Classical.choice, Quot.sound, propext
+ReceiptHidden657: C657Receipt.hidden_receipt_valid657 : Classical.choice, Quot.sound, propext
+StrictRowsActual657: C657Receipt.concrete_rows_strict657 : Classical.choice, Quot.sound, propext
