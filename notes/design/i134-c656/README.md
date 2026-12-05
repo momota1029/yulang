@@ -103,3 +103,10 @@ The parser stages are proved separately. It is stronger than a normalized
 AST calculation, and still does not by itself assert that the role was
 elected or that the optional dictionary was generated. Run
 `replay-full-ordinary.sh` against the verified ordinary-stage objects.
+
+The original 567-byte ordinary file and 48-byte child now reach the
+actual kept head and exact ready dictionary in the kernel theorem
+`C656OrdinaryReady.actual_ordinary_ready656`. For the full staged
+ordinary replay, use `replay-full-ordinary.sh` with verified ordinary
+stage objects; it rebuilds the authored-byte inputs and checks 20 axiom
+queries. This does not freeze I-134 or extend to arbitrary ordinary inputs.
