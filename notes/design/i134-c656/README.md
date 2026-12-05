@@ -64,3 +64,19 @@ none of the previous sources are modified. This is the actual upper
 field example, not the whole ordinary I-134 roster or a freeze.
 
 Run `bash notes/design/i134-c656/replay-kernel.sh SOURCE_ROOT LEAN OCCURRENCE_STAGE_OBJECTS OUTPUT`.
+
+## Ordinary path contrasts
+
+The three `Ingress*` proofs start from the original two-file bundles and
+prove the independent `SourceIngress` relation in the kernel. A true
+callback removes the seed but preserves the visible child head. The
+same `my impl` remains loaded but has no visible candidate. Exact source
+paths and binder/argument byte positions are checked. These are ingress
+proofs, not a kernel proof of the earlier release or ordinary election.
+
+`OrdinaryActual.lean` separately exercises the full 567-byte entry with
+its actual release. Its original visible call keeps a ready dictionary;
+the private variant returns no match, and two visible original sites
+produce ambiguity rather than a dictionary. These full-entry contrasts
+are strict `lean --run` observations. Run `replay-ingress.sh` against the
+occurrence-stage objects.
