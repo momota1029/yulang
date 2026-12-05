@@ -1,0 +1,4 @@
+my impl AuditOne grain:
+    our x.audit u = "先頭 🐚"
+
+my impl AuditOne pebble

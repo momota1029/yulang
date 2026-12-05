@@ -1,0 +1,5 @@
+role LocalRole 'x:
+    our x.local_method: () -> str
+
+my impl LocalRole pebble:
+    our x.wrong u = "別の宣言"

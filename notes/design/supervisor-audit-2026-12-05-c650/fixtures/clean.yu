@@ -1,0 +1,2 @@
+my impl AuditOne pebble:
+    our x.audit u = "正常 🇯🇵"

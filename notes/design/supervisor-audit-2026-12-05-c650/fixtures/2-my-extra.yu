@@ -1,0 +1,6 @@
+my impl AuditOne grain:
+    our x.audit u = "先頭 🐚"
+
+my impl AuditPair pebble cobalt:
+    our x.render y = "正しい 🧭"
+    our x.wrong y = "余分 λ"
