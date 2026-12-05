@@ -1,8 +1,8 @@
 C658 immutable Git tree integrity
-Source: 293d795882a2d3aef3aae0979b246355a26b8d7a
+Source: 9aff9c024b67ee0952f208ecd1fa9bc98ca58444
 Compared with C657 terminal: 02082f8b588e037841c5aaa290b94e8ab63cf6f4
 Changed top-level trees: lean, notes (spec and all other top-level paths unchanged)
-Current exact changed paths: 60; Lean paths: 5
+Current exact changed paths: 61; Lean paths: 5
 
 1a99677659307574c020dc1fdbc7df27c0609a8d 768104 lean/Audit.lean
 4744ae30e715d54c77bb8d0ee5d51f5dd8bde53f 243 lean/Audit/I134ProducerEvidence658.lean
@@ -47,11 +47,12 @@ c550ff598f8c44e970a1c5cc14e8ce516e094df3 126 notes/design/i134-c658/ProducerEvid
 60950ff5804be6770879c15be95e64fa287b91e3 2319 notes/design/i134-c658/RawData658.lean
 6d24a134ed2ae9971813a8a51445447bf8564997 1306 notes/design/i134-c658/RawPrefix658.lean
 589a8b722fed886d5f6ddd0f6ae6511a0c0324b9 4100 notes/design/i134-c658/README.md
-13c9b4a6b55e717fae365b1890a6fcab5cab8256 2100 notes/design/i134-c658/replay-focused.sh
+e1d140125408d102191fa6a9f717331a0d7c66cc 2118 notes/design/i134-c658/replay-focused.sh
+6e0a48728959497f9984dc0a159710af9e526694 1664 notes/design/i134-c658/ReportPriority658.lean
 3b45a4ec53134746934727c18f11bfc5f909290e 4292 notes/design/i134-c658/RetainedRuntime658.lean
 1fa506c17bbc33a83954cadc4529bde0d1d79bb6 2357 notes/design/i134-c658/RowLocalityRuntime658.lean
 281d52a19fce0b41f064a1ac03487ad241f0c1c6 5054 notes/design/i134-c658/Selection658.lean
-57b7422dbdef14129a16a5ca01fd2e89e5f4c3d6 1872 notes/design/i134-c658/source-boundaries.md
+3b8cf0ec5bf19a7119272d348c01a1475f33b2b9 2232 notes/design/i134-c658/source-boundaries.md
 d20e15437abcee533bb8ae78d44a5fb656773439 1783 notes/design/i134-c658/Spelling658.lean
 f21eccc3a7a093147962aae41971abf3436dffb8 5912 notes/design/i134-c658/Static658.lean
 f3eb8ee1f1ffd9905c684e54f0b62e36fb62e429 2612 notes/design/i134-c658/TamperRuntime658.lean

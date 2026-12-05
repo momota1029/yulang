@@ -216,3 +216,7 @@ C658 source boundary replay PASS
  Quot.sound]
 'C658SourceWhere.actual_same_width_row_binder_rejected658' depends on axioms: [propext, Classical.choice, Quot.sound]
 C658 distinguished row boundary replay PASS
+
+=== 9aff9c024b67ee0952f208ecd1fa9bc98ca58444: exact previous-result priority ===
+'C658.previous_result_keeps_exact_priority658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.missing_both_classifiers_cannot_accept_a_report658' depends on axioms: [propext, Classical.choice, Quot.sound]
