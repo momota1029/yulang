@@ -70,3 +70,11 @@ original literal-body readback. The two alternatives are proved exact
 against their independent original relations. This does not modify the
 previous reader, does not synthesize its older result, and does not
 claim either wire compatibility or general I-134 coverage.
+
+The actual 192-byte fallback entry and 48-byte child apply the extended
+rule without further assumptions. The source member is h.yu method v
+at bytes [39,40), with the literal body at [45,47). The pure ordinary
+example and all three ordinary negative variants still appear as
+previous results, with the same previous dictionary option and release
+evidence. Erasure of the extension restores the previous entire Option
+result, including absence.

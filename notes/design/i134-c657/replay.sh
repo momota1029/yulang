@@ -38,10 +38,10 @@ for m in OrdinaryNegative UpperGap; do
 done
 for n in NegativeFiles NegativeHeadLex NegativeHeads NegativeMethodLex NegativeStatic NegativeCandidateLex NegativeInputs NegativePrelude NegativeFinal \
   PureData PureBytes PureSpelling PureClean PureBlockData PureTape0 PureTape1 PureTape2 PureFrames PureLoader PureReadTable PureArgument \
-  PureStaticRoster PureStaticNames PureStatic PurePrelude PureSelected PureReady ReceiptInputs657 ReceiptSingleton657 Receipt657 StrictRowsActual657 ReceiptMutations657 \
+  PureStaticRoster PureStaticNames PureStatic PurePrelude PureSelected PureReady ReceiptInputs657 ReceiptSingleton657 ReceiptTranspose657 ReceiptHidden657 StrictRowsActual657 ReceiptMutations657 \
   OpaqueReceiver657 OpaqueElection657 UpperGapActual FallbackObserved FallbackRoster657 \
   FallbackExact657 FallbackReplay657 FallbackApplication657 OpaqueBoundary657 FallbackMember657 \
-  FallbackExtension657 FallbackEntry657 FallbackMemberInput657 FallbackMemberActual657 FallbackExtensionActual657; do
+  FallbackExtension657 FallbackErasure657 FallbackMemberInput657 FallbackMemberActual657 FallbackExtensionActual657 FallbackCompat657; do
   [[ -f "$d/$n.lean" ]] || continue
   rm -f "$out/objects/$n.olean" "$out/objects/$n.olean.private" "$out/objects/$n.olean.server" "$out/objects/$n.ir"
   timeout 205s "$lean" --root="$d" "${flags[@]}" -o "$out/objects/$n.olean" "$d/$n.lean" >"$out/logs/$n.txt"
