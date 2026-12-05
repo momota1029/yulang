@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 649
-status: completed
-started: 2026-12-05T08:28:03.881Z
-updated: 2026-12-05T09:18:05.683Z
-elapsed_min: 50.03
-activity: I-131 の凍結命題、実原本2組、追加対照を公開版から厳格再検証。
-workspace: yulang-c649 (cloud workspace label)
+cycle: 650
+status: running
+started: 2026-12-05T12:32:12.645Z
+updated: 2026-12-05T12:32:12.645Z
+elapsed_min: 0
+activity: I-133/I-135 の旧検査の再現と、読み込んだ宣言の method 照合の設計。
+workspace: yulang-c650 (cloud workspace label)
 last_local_commit: none
-resume_hint: I-131 の次は監督役の独立監査か新しい inbox。C648 と C649 の範囲は固定。
-report: notes/handoff/dots-cycle-649.md
+resume_hint: integration 3eafe19b と C649 の固定版を照合し、読み込んだ行と元の byte span を分離して扱う。
