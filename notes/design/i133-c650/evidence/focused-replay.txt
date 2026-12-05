@@ -1,0 +1,12 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS strict new module GeneralDeclarativeI65I74SurfaceA2I133Static650
+PASS strict new module GeneralDeclarativeI65I74SurfaceA2I133Goal650
+PASS strict new module GeneralDeclarativeI65I74SurfaceA2I133Proof650
+PASS strict new module GeneralDeclarativeI65I74SurfaceA2I133Unloaded650
+PASS strict new module GeneralDeclarativeI65I74SurfaceA2I133FullInert650
+PASS axioms: 24 audited declarations, standard axioms only
+PASS literal: 9 audited declarations, standard axioms only
+PASS exact original audit scan premise of typed literal application
+PASS runtime: 87 checks
+PASS compatibility: 19 checks
+PASS 84 full source-bundle matrix cases

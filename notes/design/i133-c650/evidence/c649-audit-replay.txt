@@ -1,0 +1,90 @@
+I131C648Runtime (37 lines) 22b9a21087f6ce0051257edec6cb6d4e7ec02670504fa35c7165e98eefb4db4e  c649-replay/I131C648Runtime.log
+I131C648LayoutStress (1 lines) 5884305afe32ecbc45bff9498273a09fbe9a9dfe51ae8cfd8b5a4b09a5697127  c649-replay/I131C648LayoutStress.log
+I131C648SourceInstances (5 lines) 1f1dbfdba14b68cabfc26a8829a8890df8f1f9688818093ff1f0d5bc48e91c68  c649-replay/I131C648SourceInstances.log
+I132C646Runtime (25 lines) 291ce46c039a6605cd4ed450e4a2ca94fc5190e77d209c84ea88301519087be4  c649-replay/I132C646Runtime.log
+I130C645Runtime (20 lines) 5643a4bdaca1303feccfd75fb8bd3f9254511c9c0855e410336af4bf80c4225e  c649-replay/I130C645Runtime.log
+I125C643KnownRuntime (15 lines) 927e6df5eac32880c8daa19ef0b8a88af780f35572dc7f4a6dcc166f81c0628e  c649-replay/I125C643KnownRuntime.log
+I125C642ScopeRuntime (15 lines) 113537a8b856a510d27e3551605f2b5242870565c63ee26f796c53fb685bba4e  c649-replay/I125C642ScopeRuntime.log
+I126C635Runtime (43 lines) 8ab436d4c204f2fcf61ab6c87d77d1b555642fe0f3133104b148e2e65fde6e3b  c649-replay/I126C635Runtime.log
+I127C640Runtime (12 lines) f423a0a6bf8c0eafdbf1723097016d6d41bc1c7bc4f0cc94a00a388dbd04bc26  c649-replay/I127C640Runtime.log
+b5b8817f6af3ef6a8d9ae9de5cf2276835aaf17746be675ff6320f6bfec2a138  c649-replay/I131C648Axioms.log
+a3ff6f239c6e2bcae0bf9852a127cd20b2468d84f0df3f662214e280d7b3e680  c649-replay/I131C648WhereAxioms.log
+e478ad113a9f568c24c198eb5008e9d0d94a2124146fba3db189dbf8c54acfbb  c649-replay/I131C649Proof.log
+5c290282f5fa20f97eebafdc5ab44901163f8d01fdea6168a11c06fc1be29369  c649-replay/I131C649LiteralAxioms.log
+2aa5013a8091624f1ec51fadf5f049d8268186088c1b781f87679340e68d3455  c649-replay/I131C649BundlePermutation.log
+8ebb0ed956ca4fc0091f2514e823c5d16e06da32f7304625739853d733c08ead  c649-replay/I131C649SeparatorControls.log
+5a546a923dc34f5c1b1225b86f2064a2519db87c6def53b676739fc2fc9bb209  c649-replay/I131C649UpperUse.log
+39b8a9ce3afd2bb11f02378a796732c585754fd65a3ce580d1003e4da9092ecc  c649-replay/I131C649BundleOrder.log
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.extended_both_directions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.wrong_occurrence_is_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.empty_entry_boundary' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.separator_boundary' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS caller alpha [selected left.yu]
+PASS caller beta [selected twin.yu]
+PASS same local ordinal, offsets and bytes, distinct file-qualified origins
+PASS forged implementation/body paths at identical bytes rejected
+PASS borrowed full claim from another caller rejected
+PASS unloaded visible-looking bytes excluded [no candidate]
+PASS loaded same-band pub [selected right.yu]
+PASS our to my flip retains the exact inner our line
+PASS loaded my impl with our member [no candidate]
+PASS old claim rejected after our to my
+PASS swap paths of left and right [selected left.yu]
+PASS path swap changes original selected body and rejects stale claim
+PASS move our impl to an unloaded file [no candidate]
+PASS old full claim rejected after moving public impl
+PASS different file set at same paths [selected left.yu]
+PASS borrowed wire alone rejected with current report and trace
+PASS duplicate visible impls for one role [role ambiguity]
+PASS safe candidates across roles [role ambiguity]
+PASS K2 before cross-role ambiguity ["mod left;", "mod right;", "mod recursive;"] [K2]
+PASS K2 has no selected dictionary
+PASS K2 before cross-role ambiguity ["mod recursive;", "mod right;", "mod left;"] [K2]
+PASS K2 has no selected dictionary
+PASS explicit use [selected left.yu]
+PASS explicit use points to child enum bytes
+PASS explicit use conflicts with own declaration [outside]
+PASS loading alone does not bind explicit nominal name [outside]
+PASS spec coverage gap: unrelated public export [outside]
+PASS spec coverage gap: our enum is visible in same band [outside]
+PASS spec coverage gap: alpha-renamed child type variable [outside]
+PASS producer where uses caller-visible child [selected left.yu]
+PASS nested where releases exact origin in caller-loaded file
+PASS producer where cannot borrow unloaded child [outside]
+PASS private unary impl is invisible [selected left.yu]
+PASS spec defect: loaded private unary impl with undeclared method bypasses static guard [selected left.yu]
+PASS field wins with a loaded dangerous role [field]
+PASS field/with collision [upper ambiguity]
+PASS collision retains both exact member windows and no role wire
+PASS with wins with a loaded dangerous role [companion]
+PASS unrelated private binary impl survives lexical packing but fails static guard
+PASS loaded private impl for unrelated method blocks upper envelope [outside]
+PASS loaded visible impl for unrelated method blocks upper envelope [outside]
+PASS unrelated loaded private impl blocks role envelope too [outside]
+PASS unloaded unrelated private impl cannot block role lookup [selected left.yu]
+PASS consumer where reaches K2 at caller [K2]
+PASS consumer where origin is in the visible child
+PASS unloaded consumer where never reaches K2 [outside]
+PASS loaded file leading [outside]
+PASS unloaded file leading cannot change valid claim [selected left.yu]
+PASS loaded file trailing [outside]
+PASS unloaded file trailing cannot change valid claim [selected left.yu]
+PASS loaded file consecutive [outside]
+PASS unloaded file consecutive cannot change valid claim [selected left.yu]
+PASS loaded file empty [outside]
+PASS unloaded file empty cannot change valid claim [selected left.yu]
+PASS loaded file helper [outside]
+PASS unloaded file helper cannot change valid claim [selected left.yu]
+PASS leading LF on entry [outside]
+PASS surplus trailing LF on entry [outside]
+PASS empty separate module loaded alongside a good impl [outside]
+PASS spec layout left/mod.yu alone [outside]
+PASS both module paths conflict [outside]
