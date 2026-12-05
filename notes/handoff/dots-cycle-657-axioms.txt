@@ -1,7 +1,7 @@
 Lean 4.35.0 (eb6cafb7290e8bd5f2937522d8d804f58f02bafc): strict targeted axioms
 Flags: -j 1 --trust=0 -DwarningAsError=true
 Only completed local or targeted public runs are included; this is not a whole Lake build.
-Unique audited declarations: 75
+Unique audited declarations: 77
 
 audit-generic: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.nonselected_ready_none657 : Classical.choice, Quot.sound, propext
 audit-generic: Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655.original_nonselected_ordinary_lifts657 : Classical.choice, Quot.sound, propext
@@ -78,3 +78,5 @@ ReceiptMutations657: C657Receipt.authored_mutated_receipts_rejected657 : Classic
 ReceiptTranspose657: C657Receipt.pure_active_receipts_separated657 : Classical.choice, Quot.sound, propext
 ReceiptHidden657: C657Receipt.hidden_receipt_valid657 : Classical.choice, Quot.sound, propext
 StrictRowsActual657: C657Receipt.concrete_rows_strict657 : Classical.choice, Quot.sound, propext
+NominalGap657: C657Fallback.marked_upper_without_written_member657 : Classical.choice, Quot.sound, propext
+NominalGap657: C657Fallback.nominal_absence_stays_outside_old657 : Classical.choice, Quot.sound, propext
