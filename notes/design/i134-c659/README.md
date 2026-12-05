@@ -59,7 +59,7 @@ edges of the common source row.
   bytes before translating its metadata. An invalid legacy packet
   still fails even if a permissive translation would output the
   same new ordered graph. Four controls in `LegacyRuntime659.lean`
-  exercise this distinction.
+  exercise this distinction. `LegacyRoundtrip659.lean` also checks both guarded round trips.
 - `ActualNonselected659.lean` separately checks exact joint results
   for the original private/hidden and ambiguous cases, including
   both orders of the ambiguous roster. The graph is not limited to
@@ -71,7 +71,10 @@ edges of the common source row.
   `AttachmentDomain659.lean` proves the exact distinction between raw
   graph admission and its attachment to a completed decision.
   An original static fault can leave the raw graph readable while
-  still forbidding that graph in the joint report.
+  still forbidding that graph in the joint report. A copied module with
+  identical spelling and byte offsets cannot supply the original
+  header or binder; the runtime contrast checks both full and mixed
+  replacements.
 
 - `AnchorSolvability659.lean` states the model-existence condition with
   fixed incoming row and ordinary value interpretations. The two tests
@@ -79,7 +82,7 @@ edges of the common source row.
   and the incoming row must contain the authored seed.
   `ActualSolvability659.lean` applies this directly to the accepted
   original active fixture: the incoming row must include `E`, not be
-  exactly `{E}`. No arbitrary semantic interpretation is inferred
+  exactly `{E}`. `PureSolvability659.lean` lifts the exact original pure contrast: with matching ordinary anchors, every incoming row, including the empty one, is allowed. No arbitrary semantic interpretation is inferred
   from a ready dictionary.
 
 - `Relocation659.lean` transports the whole row model set when the
@@ -88,7 +91,7 @@ edges of the common source row.
   for the two original ambiguous child orders. This is not a claim
   that text motion leaves absolute byte coordinates unchanged.
 
-See [the guard inventory](guard-design.md) for explicit remaining
+See [the guard inventory](guard-design.md) and [pre-freeze crosswalk](freeze-crosswalk.md) for explicit remaining
 limits. C650's independent audit arrived in integration (C651 records
 activation). C659 does not fix or start the count of a full I-134
 proposition and does not widen the parser, original role fragment,
