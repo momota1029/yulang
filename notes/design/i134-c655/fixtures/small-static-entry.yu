@@ -1,0 +1,7 @@
+mod h;
+
+role V 'x 'y:
+    our x.m: 'y -> str
+
+my a = true
+my b = ({m: \z -> "k"}).m (x)
