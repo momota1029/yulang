@@ -1,0 +1,42 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I130Proof645
+import Audit.I130C645Runtime
+open Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi
+open I125Upper643
+#print axioms decoded_authored_prelude645
+#print axioms authored_fresh_readings645
+#print axioms original_release_written645
+#print axioms upper_preflight_written645
+#print axioms upper_written_preflight645
+#print axioms nominal_field_bytes645
+#print axioms collision_report_written645
+#print axioms collision_no_consumer_wire645
+#print axioms check_collision_excludes_legacy_winner645
+#print axioms retained_token_window_verified645
+#print axioms published_origins_are_rebuilt645
+#print axioms upper_scope_from_written_decls645
+#print axioms producer_preflight_unchanged645
+#print axioms role_replay_identical645
+#print axioms role_forward645
+#print axioms role_reverse645
+#print axioms producer_prefix_peel645
+#print axioms authored_prelude_layout645
+#print axioms upper_request_original645
+#print axioms intercalate_row_splice645
+#print axioms original_decl_splice645
+#print axioms original_leaf_type645
+#print axioms original_leaf_body645
+#print axioms original_leaf_written645
+#print axioms producer_impl_is_original645
+#print axioms legacy_leaf_names_declaring_role645
+#print axioms producer_leaf_role_is_original645
+#print axioms first_tier_collision_written645
+#print axioms token_bytes_exact645
+#print axioms scoped_original_forward645
+#print axioms scoped_original_reverse645
+#print axioms scoped_known_original_holds645
+#print axioms original_read_window645
+#print axioms written_slice_from_splice645
+#print axioms original_token_from_decl645
+#print axioms apply_fixed645
+#print axioms outside_has_no_source645
+#print axioms accepted_old_claim_still_has_old_witness645
