@@ -10693,3 +10693,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134UpperSealed655
 
 -- C655 extension: original producer tokens and post-election named delay.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Final655
+
+-- C655 provenance of the physical alias issue and subsequent ordinary demand.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayPhase655
