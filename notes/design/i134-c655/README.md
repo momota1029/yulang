@@ -71,3 +71,13 @@ at exactly the original alias observer's ordered byte windows. An authentic
 open with a wrong expected result need not produce a dictionary, and a
 parked receipt never produces one. After the anchors replay, run
 `bash notes/design/i134-c655/replay-agreement.sh <source> <lean> <objects> <fresh-output>`.
+
+The direction of the original covariant head is strict, not equality:
+a fresh effect absent from the pinned callback belongs to the head and
+its captured binder, not to the argument. Reversing any stated loaded-head
+edge loses this model; the checked delayed dictionary inherits this contrast.
+Two source runs exhibit it with a genuinely declared spare effect, for both
+nonempty and empty callbacks. A smaller source reduces in the kernel to
+its actual empty upper row; changing only the ordinal produces no priority.
+Run `bash notes/design/i134-c655/replay-contrast.sh <source> <lean> <objects> <logs>`
+after the agreement replay.

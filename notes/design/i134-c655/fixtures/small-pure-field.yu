@@ -1,0 +1,8 @@
+struct A 'r { f: () -> ['r] bool }
+
+my f () = true
+
+my x = A { f: f }
+
+my a = true
+my b = ({v: \z -> "ok"}).v (x)
