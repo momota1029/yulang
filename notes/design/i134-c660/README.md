@@ -1,0 +1,54 @@
+# I-134 C660: actual K2 source application and record interpretation
+
+No outer I-134 proposition is frozen here. C659's original reader
+and physical row graph are unchanged. C660 adds an exact source
+application and an audited one-field view of the first ordinary value.
+
+## The K2 pair changes one authored line
+
+The entry is the **same archived 567-byte** `ordinary-kept.yu` used in
+C656/C659. It uses its original producer, the reconstructed recursive
+return, and the same terminal call. The directly loaded child is the
+original `ingress-public.yu` with one line inserted:
+`where L('a, a = e)`. This is the checked 71-byte
+[child](fixtures/ordinary-k2-child.yu), not a prepared candidate.
+
+| Site | Byte interval |
+|---|---:|
+| Original call, `e.yu` | [543,566) |
+| Implementation head, `h.yu` | [0,28) |
+| Distinct row binder, `h.yu` | [24,26) |
+| Inserted where, `h.yu` | [29,51) |
+| Original member name as written in this child, `h.yu` | [62,63) |
+
+The inserted clause inspects the captured ordinary `'a`; it does not
+turn the covariant row variable `'r` into a value or affect the incoming
+`E` constraint. The literal Lean proof follows independently framed
+child/entry bytes, typed where admission, actual prior producer, early K2,
+retained release and the same head's physical row receipt. It proves why
+an actual typed K2 has no dictionary, not why the syntax failed.
+
+## First ordinary value
+
+The [audited library view](../../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RecordView660.lean)
+uses an independently recovered single labelled recursive edge. The
+item is a guarded one-node **regular record block** that unfolds to
+the same labelled record, not a nominal atom or an arbitrary constant.
+The outer receiver is a separate record. On the demand side recover the
+written one-field variable capture at path [0], and reconstruct the
+pattern's outer record around that same item. Finite-depth width separates
+different outer labels. C590 previously demonstrated literal label-key
+injectivity and the related width argument for Unit; C660 uses the
+method for the original outer wrapper.
+
+The accepted ready control uses the same actual producer. Both checked
+original first-position windows generate the same concrete regular
+record; no default in the semantic read wrappers is used at those
+windows. The generated joint model is then satisfiable with a specified
+actual row exactly when it contains `E`. This is not a general
+source-to-model algorithm for other pattern fragments, a new language
+rule, compiler parity, or principal type theorem.
+
+Run [the focused replay](replay-focused.sh) under Lean 4.35.0 with prior
+verified base module objects. The fixture hashes and declaration audit
+are part of the replay.

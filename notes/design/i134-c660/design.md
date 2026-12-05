@@ -38,3 +38,10 @@ explicit original graph and successful capture, and exhibit a distinct
 value for changed outer field when labels differ. This is a concrete
 interpretation witness for the recorded ordinary slot, not a new
 nominal/list/effect carrier rule or principal typing theorem.
+
+The finite width observation is the same underlying argument as C590's
+`finite_subtype_preserves_required_field` (there stated on the Unit row
+carrier). Here it is stated for any row relation and applied to the
+*outer original receiver wrapper*, not to arbitrary regular types.
+C590 already proves literal label-key injectivity; we do not claim that
+result as new or change the literal label encoding.

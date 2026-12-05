@@ -46,3 +46,11 @@ def main : IO Unit := do
   require "privacy alone hides the where candidate but does not delete its loaded physical row"
     (hiddenElection.decision == .noMatch && hiddenView.result.ready.isNone &&
       hidden.rows.any (fun x => x.receipts.length == 1) && checkJoint privateFiles site hidden)
+  let renamedEntry := originalEntry.replace "({n: j a}).v" "({m: j a}).v"
+  let renamedFiles : List OriginalFile := [⟨"e.yu",renamedEntry.toUTF8⟩,⟨"h.yu",cyclicChild.toUTF8⟩]
+  let some mismatch := runJoint renamedFiles site | throw (IO.userError "no mismatched-record joint result")
+  let some mv := view mismatch.decision | throw (IO.userError "not ordinary mismatch")
+  let .elected me := mv.result.judgment | throw (IO.userError "not typed mismatch")
+  require "changing only the outer record field prevents capture and K2 without removing the loaded row"
+    (me.decision == .noMatch && mismatch.rows.any (fun x => x.receipts.length == 1) &&
+      checkJoint renamedFiles site mismatch && !checkJoint renamedFiles site k2)
