@@ -1,0 +1,2 @@
+pub impl Examine ({box: ({around: 'b})}) amber:
+    our x.scan y = "再帰を開く"

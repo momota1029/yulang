@@ -1,0 +1,2 @@
+struct lantern { scan: amber } with:
+    our x.scan arg = "同じ段"

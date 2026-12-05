@@ -1,0 +1,2 @@
+pub impl Examine ({box: 'a}) amber:
+    our x.scan y = "右側の候補"

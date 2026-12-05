@@ -1,0 +1,3 @@
+our impl Inspect ({box: 'a}) amber:
+    my message = "監査 λ 🦉"
+    our x.scan y = message
