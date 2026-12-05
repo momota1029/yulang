@@ -60,3 +60,13 @@ patterns; the proof does not choose a representation for a function.
 - General record and companion forms, unknown effects, arbitrary
   where dependencies, K2 for inspections, bringing the actual producer
   and compiler wire through this branch, and full I-134 remain open.
+
+## Conservative wrapper
+
+The wrapper uses a new sum type. A previous success returns unmodified
+as the previous branch (including static diagnoses). Only previous
+absence can return a separate bounded fallback election, with optional
+original literal-body readback. The two alternatives are proved exact
+against their independent original relations. This does not modify the
+previous reader, does not synthesize its older result, and does not
+claim either wire compatibility or general I-134 coverage.

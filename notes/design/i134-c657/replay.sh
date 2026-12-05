@@ -32,22 +32,30 @@ flags=(-j 1 --trust=0 -DwarningAsError=true)
 for m in OrdinaryNegative UpperGap; do
   name="Yulang/GeneralDeclarativeI65I74SurfaceA2I134${m}657"
   [[ -f "$src/lean/$name.lean" ]] || continue
+  rm -f "$out/objects/$name.olean" "$out/objects/$name.olean.private" "$out/objects/$name.olean.server" "$out/objects/$name.ir"
   timeout 205s "$lean" --root="$src/lean" "${flags[@]}" -o "$out/objects/$name.olean" "$src/lean/$name.lean" >"$out/logs/$m.txt"
   echo "PASS strict $name"
 done
-for n in NegativeFiles NegativeHeadLex NegativeHeads NegativeMethodLex NegativeStatic NegativeCandidateLex NegativeInputs NegativeFinal \
+for n in NegativeFiles NegativeHeadLex NegativeHeads NegativeMethodLex NegativeStatic NegativeCandidateLex NegativeInputs NegativePrelude NegativeFinal \
   PureData PureBytes PureSpelling PureClean PureBlockData PureTape0 PureTape1 PureTape2 PureFrames PureLoader PureReadTable PureArgument \
-  PureStaticRoster PureStaticNames PureStatic PurePrelude PureSelected PureReady Receipt657 \
-  OpaqueReceiver657 UpperGapActual FallbackObserved; do
+  PureStaticRoster PureStaticNames PureStatic PurePrelude PureSelected PureReady ReceiptInputs657 ReceiptSingleton657 Receipt657 StrictRowsActual657 ReceiptMutations657 \
+  OpaqueReceiver657 OpaqueElection657 UpperGapActual FallbackObserved FallbackRoster657 \
+  FallbackExact657 FallbackReplay657 FallbackApplication657 OpaqueBoundary657 FallbackMember657 \
+  FallbackExtension657 FallbackEntry657 FallbackMemberInput657 FallbackMemberActual657 FallbackExtensionActual657; do
   [[ -f "$d/$n.lean" ]] || continue
+  rm -f "$out/objects/$n.olean" "$out/objects/$n.olean.private" "$out/objects/$n.olean.server" "$out/objects/$n.ir"
   timeout 205s "$lean" --root="$d" "${flags[@]}" -o "$out/objects/$n.olean" "$d/$n.lean" >"$out/logs/$n.txt"
   echo "PASS strict $n"
 done
 for n in I134OrdinaryNegative657 I134UpperGap657; do
   [[ -f "$src/lean/Audit/$n.lean" ]] || continue
+  rm -f "$out/objects/$name.olean" "$out/objects/$name.olean.private" "$out/objects/$name.olean.server" "$out/objects/$name.ir"
   timeout 205s "$lean" --root="$src/lean" "${flags[@]}" "$src/lean/Audit/$n.lean" >"$out/logs/$n.txt"
 done
 timeout 120s "$lean" --root="$d" "${flags[@]}" --run "$d/Runtime657.lean" | tee "$out/logs/runtime.txt"
+if [[ -f "$d/FallbackRuntime657.lean" ]]; then
+  timeout 120s "$lean" --root="$d" "${flags[@]}" --run "$d/FallbackRuntime657.lean" | tee "$out/logs/runtime-fallback.txt"
+fi
 python3 - "$out/logs" <<'PY'
 from pathlib import Path
 import re, sys
@@ -58,5 +66,7 @@ groups=re.findall(r'depends on axioms: \[([^]]*)\]',logs)
 for g in groups:
     assert {x.strip() for x in g.split(",")} <= {"propext","Classical.choice","Quot.sound"}
 assert sum(line.startswith("PASS ") for line in (paths/"runtime.txt").read_text().splitlines()) == 6
+assert not (paths/"runtime-fallback.txt").exists() or sum(
+    line.startswith("PASS ") for line in (paths/"runtime-fallback.txt").read_text().splitlines()) == 6
 print(f"PASS standard axioms: {len(groups) + logs.count('does not depend on any axioms')} queries")
 PY
