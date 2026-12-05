@@ -1,0 +1,10 @@
+7973aa73bdcbc32c1ac284d759a0360701ec4770  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I136Goal651.lean
+2d5f61aa6701a8aeb0da659ad95d4704149bfccb  lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I136Syntax651.lean
+593a00f1bb339a55cefffb41ccdb7f3cd7504f1e  notes/design/i136-c651/README.md
+61a7490e8329d5363b600d4e438fa2b2dbc013b1  notes/design/i136-c651/fixtures/1-my-extra.yu
+3fc2aca88cc8d452756022d207b30f5c1dce0e70  notes/design/i136-c651/fixtures/entry.yu
+6bdb20c99b40b64a915148c47fdb0e4c9feee3c2  notes/design/i136-c651/fixtures/kernel-bystander.yu
+d5f9a2c2e0ac17feaf0f6c25ea58f19f50bfec1e  notes/design/i136-c651/fixtures/kernel-entry.yu
+42ded749443990065c9059b7be97528399c80b37  notes/design/i136-c651/fixtures/kernel-missing.yu
+82e7aceaf0a527f47cac504924296c8bfee8d088  notes/design/i136-c651/fixtures/no-call.yu
+66dba0ac4065e5f034f506cb648f44e22a0f0379  notes/design/i136-c651/fixtures/winner.yu

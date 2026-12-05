@@ -1,0 +1,9 @@
+mod sub;
+
+role R 'x:
+    our x.m: () -> str
+
+my recur = 0
+
+my p = [a::b].make ()
+my r = (a::b).m (a::b)
