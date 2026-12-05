@@ -10702,3 +10702,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProjectionWindow655
 
 -- C655: source-byte anchors of the retained recursive producer and release call.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134ProducerAnchors655
+
+-- C655: bound issue/open receipts agree with the original alias observer.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134DelayAgreement655

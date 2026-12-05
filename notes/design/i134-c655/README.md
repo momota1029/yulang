@@ -65,3 +65,9 @@ The recursive declaration and the first line of the original terminal pair
 have separate, exact producer source windows. The second line is not used
 as a recursive consumer. After the projection replay, run
 `bash notes/design/i134-c655/replay-anchors.sh <source> <lean> <objects> <fresh-output>`.
+
+The successful generated dictionary implies an earlier issue/open receipt
+at exactly the original alias observer's ordered byte windows. An authentic
+open with a wrong expected result need not produce a dictionary, and a
+parked receipt never produces one. After the anchors replay, run
+`bash notes/design/i134-c655/replay-agreement.sh <source> <lean> <objects> <fresh-output>`.
