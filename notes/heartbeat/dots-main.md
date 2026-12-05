@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 641
-status: completed
-started: 2026-12-05T00:26:04.105Z
-updated: 2026-12-05T00:26:14.397Z
-elapsed_min: 0.17
-activity: 待機中: I-127 の後の指示待ち
+cycle: 642
+status: running
+started: 2026-12-05T01:33:34.264Z
+updated: 2026-12-05T01:33:34.264Z
+elapsed_min: 0.00
+activity: I-128 の受領を確認、I-125 の意味と固定前の guard を調査中
 workspace: none
 last_local_commit: none
-resume_hint: integration の C635 監査は I-126 と監査側の修理試作が対象。C640 の公開分に対する監督役の監査を確認するまで I-125 を開始・計上しない。
-report: notes/handoff/dots-cycle-641.md
+resume_hint: 最新 inbox と C640 の独立監査を読み、I-125 で意味が未確定の項は質問ノートに切り分ける。既存の凍結命題を変更しない。
