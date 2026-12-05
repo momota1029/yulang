@@ -3,9 +3,9 @@
 cycle: 651
 status: running
 started: 2026-12-05T14:27:03.000Z
-updated: 2026-12-05T14:37:00.000Z
-elapsed_min: 9.95
-activity: I-136 の両方向を厳格型検査し、監査の元 bundle と呼び出しなし・ordinal 改変を再生。元バイト列の全前提を小さな Lean 証明に分けて確認中。
+updated: 2026-12-05T14:42:04.000Z
+elapsed_min: 15.02
+activity: 両方向・旧正常結果の同一性と未読バイト不変を f19454bc に公開。原本の block・roster と診断適用を分割して厳格検証中。
 workspace: yulang-c651 (cloud workspace label)
-last_local_commit: fb38066f
-resume_hint: 固定公開 8521230f。新旧 runtime 15件を確認。元 bundle の独立証明が未完、I-134 は新規固定前。
+last_local_commit: 8a4d29f7
+resume_hint: 監査 Runtime 新15件は通過。大きな一括評価は時間切れで、個別 byte slice の証明へ移行。元の固定は 8521230f。
