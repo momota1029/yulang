@@ -55,3 +55,8 @@ SmallUpperStatic.lean applies the independent final view to a concrete
 small upper-literal call with a loaded non-public impl missing its own
 method and defining an extra method. The exact original source reduces
 in the kernel to ordered faults and no producer or consumer evidence.
+
+[The upper projection readback](projection-origin.md) attests the exact
+original projection expression at the author's associated-output
+ordinal. Same-file relocation is in UTF-8 byte units, and unlike the
+upper consumer wire it remains valid for an upper collision.
