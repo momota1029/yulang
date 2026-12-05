@@ -76,6 +76,29 @@ theorem role_seat_exact642 (f : Source2) (l r : InputSite) (roleRow declRow : Na
     rw [written_visit_exact hu,written_visit_exact hv] at tests
     exact ⟨s,seat_tape_contains633 h,rr,owner,(eligible_two_tests s _ _ tests).mpr ⟨nu,nv⟩⟩
 
+/-- A returning position remains tied to the same named role seat. This
+factorization does not order it against another role's name ambiguity. -/
+theorem role_head_return_exact642 (f : Source2) (l r : InputSite) (roleRow declRow : Nat) :
+    (∃ s ∈ actualPairTape632 f l r,
+      s.roleRow = roleRow ∧ s.owner = declRow ∧ positionalReturns s.visits ≠ []) ↔
+      (WrittenRoleSeat f l.shape r.shape roleRow declRow ∧
+        PairInspectsCycle f l.shape r.shape declRow) := by
+  constructor
+  · rintro ⟨s,seen,who,owner,hit⟩
+    have ok := ((positional_returns_characterization s.visits).mp hit).1
+    have h := seat_tape_row633 seen
+    rw [owner] at h
+    exact ⟨(role_seat_exact642 f l r roleRow declRow).mp ⟨s,seen,who,owner,ok⟩,
+      (paired_head_k2_iff f l r declRow).mp ⟨s,h,hit⟩⟩
+  · rintro ⟨own,k2⟩
+    obtain ⟨s,seen,who,owner,_⟩ := (role_seat_exact642 f l r roleRow declRow).mpr own
+    obtain ⟨t,ht,hit⟩ := (paired_head_k2_iff f l r declRow).mpr k2
+    have hs := seat_tape_row633 seen
+    rw [owner] at hs
+    have eq : t = s := Option.some.inj (ht.symm.trans hs)
+    subst t
+    exact ⟨s,seen,who,owner,hit⟩
+
 /-- Kernel-size control: use the actual authored sites and the same
 inspector. The runtime separately replays those facts from the real
 UTF-8 bytes through the inherited decoder and release. -/

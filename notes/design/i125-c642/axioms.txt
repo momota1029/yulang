@@ -8,3 +8,6 @@
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I125ScopeProbe642.role_seat_exact642' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I125ScopeProbe642.role_head_return_exact642' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
