@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Focused replay only. Requires Lean 4.35.0 and trusted pre-built
+# dependencies for the C656/C657 design modules and prior Yulang library.
+# Run as: bash replay-focused.sh /absolute/path/to/lean /absolute/path/to/base-oleans
+set -euo pipefail
+lean=$(realpath "${1:?Lean 4.35.0 executable required}")
+base=$(realpath "${2:?C656/C657 and library olean directory required}")
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../.." && pwd)
+out=$(mktemp -d)
+trap 'rm -rf -- "$out"' EXIT
+mkdir -p "$out/Yulang"
+export LEAN_PATH="$out:$base"
+"$lean" --version
+p=Yulang/GeneralDeclarativeI65I74SurfaceA2I134ProducerEvidence658
+opts=(-j 1 --trust=0 -DwarningAsError=true)
+timeout 180s "$lean" "${opts[@]}" --root="$repo/lean" -o "$out/$p.olean" "$repo/lean/$p.lean"
+timeout 180s "$lean" "${opts[@]}" --root="$repo/lean" "$repo/lean/Audit/I134ProducerEvidence658.lean"
+for p in ProducerEvidence658 FallbackWithProducer658 PacketChecks658 ProducerLocality658 \
+    CompactNegative658 PhysicalEvidence658 RawData658 RawByteSplit658 RawPrefix658 Raw658 \
+    Spelling658 EntryChecks658 EntryFrames658 Entry658 Terminal658 Static658 Producer658 \
+    Selection658 ActualReport658 ActualAnchors658; do
+  printf '\n=== %s ===\n' "$p"
+  timeout 180s "$lean" "${opts[@]}" --root="$here" -o "$out/$p.olean" "$here/$p.lean"
+done
+for p in RetainedRuntime658 TamperRuntime658 CrossFileRuntime658; do
+  printf '\n=== %s ===\n' "$p"
+  timeout 180s "$lean" "${opts[@]}" --root="$here" --run "$here/$p.lean"
+done
+printf '\nC658 focused replay PASS\n'
