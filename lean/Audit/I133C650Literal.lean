@@ -92,7 +92,7 @@ def actualAuditSite650 : OriginalOccurrence := ⟨"alpha.yu",17⟩
 
 /-- The remaining lexical-load equality is checked for these very file bytes
 by the corresponding IO replay. The new theorem is instantiated at the
-fixed original audit bundle and does not admit a chosen candidate or wire. -/
+fixed original audit bundle and does not take a chosen candidate or wire as input. -/
 theorem actual_audit_application650
     (sourceScan : readMethodFaults actualAuditFiles650 actualAuditSite650 = some [auditFault]) :
     ResultWritten650 actualAuditFiles650 actualAuditSite650 (.staticRejected [auditFault]) ∧
