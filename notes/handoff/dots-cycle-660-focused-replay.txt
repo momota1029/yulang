@@ -1,0 +1,86 @@
+C660 surviving verification before cloud environment restart
+Toolchain official Lean 4.35.0; -j 1 --trust=0 -DwarningAsError=true.
+Public record replay source: f4fab8a660afb5c7f66d17620885a32a754aeccd.
+K2 working sources published with verified matching reads at f172693dedce7420785286a83a5a18280408f652.
+The public replay in the first section used four runtime tests at that revision; the extra fifth test was then run locally.
+Scope: focused only. Do not infer a fresh complete C656 rebuild or full Lake build.
+
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+=== canonical ===
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+
+=== audit ===
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+
+=== RecordView660 ===
+
+=== ReadyRecord660 ===
+'C660.verified_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_file_window_is_not_an_anchor660' depends on axioms: [propext]
+'C660.ready_actual_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ConcreteModels660 ===
+'C660.concrete_original_models660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- original original contrasting where-line tests ---
+PASS unchanged archived producer, original where capture, K2, retained release and physical graph
+PASS deleting exactly the where line restores the original ready outcome without changing the row graph
+PASS unchanged physical row graph is not authority for a borrowed non-K2 decision or dictionary
+PASS privacy alone hides the where candidate but does not delete its loaded physical row
+Public C660 record replay PASS
+
+--- Pre-restart strict focused K2 declarations ---
+
+=== CycleFiles660 (exit 0) ===
+'C660.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.entry_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.argument_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleHead660 (exit 0) ===
+'C660.child_head' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.cycle_guarded' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleWhere660 (exit 0) ===
+'C660.child_where' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.source_cycle_written' depends on axioms: [propext]
+
+=== CycleMethod660 (exit 0) ===
+'C660.raw_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.static_child_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleLex660 (exit 0) ===
+'C660.candidate_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleStatic660 (exit 0) ===
+'C660.read_cycle_methods' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.all_cycle_names' depends on axioms: [propext, Quot.sound]
+'C660.read_static' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleFinal660 (exit 0) ===
+'C660.unchanged_prelude' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.input_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_typed_k2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_joint_k2_certificate660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== DemandExact660 (exit 0) ===
+'C660.demand_record_view_exact660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.the_two_generated_views_agree660' depends on axioms: [propext, Classical.choice, Quot.sound]
