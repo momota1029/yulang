@@ -1,0 +1,3 @@
+my impl V ({n: 'a}) (A 'r):
+    where L(e, a = e)
+    our x.extra y = "完"

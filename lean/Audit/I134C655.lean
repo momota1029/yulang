@@ -1,0 +1,42 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134UpperSealed655
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms parse_parts_exact655
+#print axioms upper_receiver_exact655
+#print axioms terminal_exact655
+#print axioms upper_row_operation_exact655
+#print axioms bound_row_windows_exact655
+#print axioms bound_row_exact655
+#print axioms companion_block_exact655
+#print axioms nominal_declaration_exact655
+#print axioms nominal_choice_exact655
+#print axioms upper_choice_exact655
+#print axioms member_tokens_exact655
+#print axioms located_choice_exact655
+#print axioms upper_static_exact655
+#print axioms upper_static_fault_has_written_names655
+#print axioms upper_branch_exact655
+#print axioms frontier_exact655
+#print axioms priority_exact655
+#print axioms written_upper_never_role655
+#print axioms checked_priority_exact655
+#print axioms upper_argument_model_exact655
+#print axioms upper_argument_flow_exact655
+#print axioms no_role_end_in_upper_wire655
+#print axioms upper_wire_exact655
+#print axioms upper_collision_no_consumer655
+#print axioms upper_wire_when_callable655
+#print axioms checked_upper_wire_original655
+#print axioms original_binding_transports655
+#print axioms original_upper_argument_edges655
+#print axioms checked_upper_source_row655
+#print axioms accepted_collision_original655
+#print axioms upper_prelude_exact655
+#print axioms producer_projection_ignores_consumer655
+#print axioms upper_producer_ignores_consumer655
+#print axioms producer_annotation_exact655
+#print axioms upper_producer_exact655
+#print axioms retain_upper_extras_exact655
+#print axioms retained_priority_exact655
+#print axioms checked_retained_priority_exact655
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655

@@ -10687,3 +10687,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Observer654
 
 -- C654 wiring supplements: both ordinary source sites and closed where readiness.
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Noninterference654
+
+-- C655 I-134 pre-freeze: original upper member priority and real row argument.
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134UpperSealed655
