@@ -1,0 +1,218 @@
+C658 strict focused replay from immutable Git source bytes.
+Lean 4.35.0, -j 1 --trust=0 -DwarningAsError=true. No full Lake.
+
+=== 8f72260e81c3bb308ddf270fdc8ec9d0c6bcc009: fresh main proof and runtime ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'C658.producer_at_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.evidence_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.evidence_total_on_authored_producer658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.producer_at_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.producer_at_has_origin658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.evidence_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.evidence_total_on_authored_producer658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ProducerEvidence658 ===
+
+=== FallbackWithProducer658 ===
+'C658.common_fallback_producer_front658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.optional_evidence_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.report_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.report_erases658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== PacketChecks658 ===
+'C658.checked_report_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.absent_evidence_rejects_forged_certificate658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.retained_evidence_cannot_be_dropped658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.independent_producer_retains_fallback658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ProducerLocality658 ===
+'C658.producer_footprint_ignores_terminal658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.producer_footprint_transports_agreed_prelude658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CompactNegative658 ===
+'C658Compact.no_producer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Compact.genuine_none_and_any_forgery_rejected658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== PhysicalEvidence658 ===
+'C658.evidence_all_seven_in_original658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.accepted_fallback_all_seven_in_original658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.different_packet_rejected658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== WitnessLocality658 ===
+'C658.located_producer_ignores_terminal658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658.locate_producer_needs_the_path_not_another_consumer_ordinal658' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C658.readEvidence_forget_placeholder658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== RawData658 ===
+
+=== RawByteSplit658 ===
+'C658Raw.bytes' depends on axioms: [propext]
+'C658Raw.old_bytes' depends on axioms: [propext]
+
+=== RawPrefix658 ===
+'C658Raw.prefix_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Raw658 ===
+'C658Raw.bytes' depends on axioms: [propext]
+'C658Raw.prefix_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Raw.last_window' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Spelling658 ===
+'C658Raw.spelling' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== EntryChecks658 ===
+'C658Raw.clean_entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Raw.consistent_entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Raw.block_tape' depends on axioms: [propext]
+
+=== EntryFrames658 ===
+'C658Raw.entry_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Raw.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Entry658 ===
+'C658Raw.entry_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Raw.root_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Terminal658 ===
+'C658Source.front_seen' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.term_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.row_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Static658 ===
+'C658Source.original_methods' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.names_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.static_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Producer658 ===
+'C658Source.prelude_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.actual_producer658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== Selection658 ===
+'C658Source.fallback_authored658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.fallback_member658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.fallback_seen658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualReport658 ===
+'C658Source.actual_retained_fallback658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualAnchors658 ===
+'C658Source.actual_anchors_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Source.actual_fallback_is_physically_anchored658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== NominalBareGap658 ===
+'C658Bare.bare_nominal_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Bare.bare_nominal_has_no_existing_upper_choice658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Bare.bare_gap_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Bare.authored_bare_gap_excluded_from_old_upper658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== BarePositions658 ===
+'C658Bare.bare_gap_has_original_windows658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ActualBare658 ===
+'C658BareActual.actual_read658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658BareActual.actual_bare_boundary658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== NominalAbsence658 ===
+'C658Nominal.bare_and_companion_disjoint658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Nominal.nominal_absence_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Nominal.nominal_absence_has_no_upper_choice658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== NominalAbsenceAt658 ===
+'C658Nominal.nominal_absence_at_exact658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Nominal.bare_result_recovers_exactly658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Nominal.authored_nominal_absence_excluded_from_old_upper658' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+=== WhereNoninspection658 ===
+'C658Where.no_direct_cycle_if_disjoint658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Where.opaque_where_guarded658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Where.opaque_where_result_uniform658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Where.closed_where_not_captured_control658' depends on axioms: [propext]
+
+=== WhereFieldCriterion658 ===
+'C658Where.direct_field_demands_cyclic_payload_iff658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Where.direct_field_nominal_payload_does_not_cycle658' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== RetainedRuntime658 ===
+PASS fallback keeper, checked literal body, completed earlier release and three original windows
+PASS four earlier type/body windows sit in the authored entry
+PASS same-width projection moves to the actual other authored child without changing the role
+PASS missing projection removes producer evidence but keeps the independent role result
+PASS wrong recursion annotation removes producer evidence but not the fallback
+PASS non-selected hidden role still retains the genuine earlier producer
+PASS pointing at the real release line is not a valid consumer occurrence
+PASS earlier compact example without producer returns the same fallback, not a fake witness
+PASS restoring the requested field preserves the previous upper result, adding nothing
+
+=== TamperRuntime658 ===
+PASS exact report accepted and omission of the actual producer rejected
+PASS alternate original accepts its own report and rejects the old one despite same role
+PASS absent projection admits unchanged fallback without evidence, not borrowed evidence
+PASS recursion window cannot replace the actual release window
+PASS actual release line cannot replace the projection source window
+PASS the two child-origin packets cannot be exchanged even with equal printed types and bodies
+PASS the same completed report cannot be submitted at the earlier release position
+
+=== CrossFileRuntime658 ===
+PASS identical child bytes at a fresh imported path preserve the earlier entry producer but not the child-origin result
+PASS same child path with changed method literal cannot borrow the old result or alter the earlier producer
+PASS the same child text in an unimported file cannot replace the original child
+PASS the correct ordinal in another source path is not the original entry occurrence
+
+=== TerminalLocalityRuntime658 ===
+PASS changing the same-width terminal binding changes the legacy carrier placeholder, not the earlier solve
+PASS the seven original earlier windows and role result are unchanged
+PASS complete reports still authenticate the exact terminal source when checking the full packet
+
+=== AmbiguityRuntime658 ===
+PASS the loader really reverses the two original child paths and both reports are ambiguous
+PASS the real earlier producer still accompanies both non-selected outcomes
+PASS ambiguity has no winner or ordered roster field in the public packet, so the two canonical reports coincide
+
+=== RowLocalityRuntime658 ===
+PASS an actual pure callback changes the row from E::o to pure without using annotation as evidence
+PASS effect versus pure does not choose a different fallback head or earlier release solve
+PASS the changed callback shifts both following anchors by two bytes, so reports cannot be exchanged
+
+=== BareNominalRuntime658 ===
+PASS one-line bare owner and enum have exact original positions, and old upper has no result
+PASS the nominal field with the requested name is not missing every upper member
+PASS no such owner is not a certified bare owner
+PASS an actual different companion is not a bare struct
+PASS a malformed companion is not a bare struct either
+PASS two declarations of the same owner are not evidence of an unambiguous bare struct
+PASS a different constructor tag is not covered by the certified singleton enum
+PASS the preceding non-call line cannot substitute for the terminal occurrence
+
+=== NominalAbsenceRuntime658 ===
+PASS bare struct and a real differently named companion produce different absence witnesses
+PASS requested companion method is not absent even when the literal field has another name
+PASS requested nominal field is not absent even when the companion has another name
+PASS malformed companion and unresolved owner stay outside both forms of certified absence
+
+C658 focused replay PASS
+
+=== 2718bbc61e43e717928a6f76e94f64d4948ccb9f: separate nominal and written where boundary ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'C658Nominal.nominal_absence_has_no_literal_dispatch658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658Nominal.literal_dispatch_cannot_supply_nominal_absence658' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C658SourceWhere.original_where_lines658' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C658SourceWhere.original_where_guard_differentiates658' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS both written where clauses are found at the actual original byte windows
+PASS cyclic abstract field affects the captured-argument probe but not the closed one
+PASS literal fallback still implements the where-free fragment, not the abstract guard extension
+22b5b5848f9c04cfa5880730dc1ace2a82e7ecbfe9a74790946ee503b40b4700  where-captured-child.yu
+be0c93ec778d0f83679d37dd71c4e15df0513b3010f1b01f225ca94639304148  where-closed-child.yu
+C658 source boundary replay PASS
+
+=== 293d795882a2d3aef3aae0979b246355a26b8d7a: distinct row kind boundary ===
+'C658SourceWhere.original_where_excludes_distinguished_row658' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C658SourceWhere.actual_same_width_row_binder_rejected658' depends on axioms: [propext, Classical.choice, Quot.sound]
+C658 distinguished row boundary replay PASS

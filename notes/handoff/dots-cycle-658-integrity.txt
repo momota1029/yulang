@@ -1,0 +1,82 @@
+C658 immutable Git tree integrity
+Source: 293d795882a2d3aef3aae0979b246355a26b8d7a
+Compared with C657 terminal: 02082f8b588e037841c5aaa290b94e8ab63cf6f4
+Changed top-level trees: lean, notes (spec and all other top-level paths unchanged)
+Current exact changed paths: 60; Lean paths: 5
+
+1a99677659307574c020dc1fdbc7df27c0609a8d 768104 lean/Audit.lean
+4744ae30e715d54c77bb8d0ee5d51f5dd8bde53f 243 lean/Audit/I134ProducerEvidence658.lean
+1b72924baa4d31f2f2ef6b895ea3e6e75b626190 578180 lean/README.md
+204c9ae6129323da50b79f92173b828d8e40010b 530418 lean/Yulang.lean
+da34d941672fd200338b88334453c2560d059b83 5275 lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134ProducerEvidence658.lean
+f3bb1cd8743f06a541ed15ea5e9f982bcefd4e7f 2527 notes/design/i134-c658/ActualAnchors658.lean
+8ae0107fd5cc3c11b058e8828e5593270717bf38 1706 notes/design/i134-c658/ActualBare658.lean
+b2570c4b2733278d5e6b0ad4175e876516b52da7 1772 notes/design/i134-c658/ActualReport658.lean
+2146646b759a9e777ab891e44389d6526009d466 2632 notes/design/i134-c658/ActualWhereWindows658.lean
+1cc7c1b06bae314b59ca201798a2baf5b116c584 1969 notes/design/i134-c658/AmbiguityRuntime658.lean
+da243f910c1d4ed817915f27a6be8dd62f7ddf5b 2195 notes/design/i134-c658/BareNominalRuntime658.lean
+cd4a3f088ea433c5e631cf20ee9f285a90c9bb1e 2221 notes/design/i134-c658/BarePositions658.lean
+57379d12d19cd2596d1a012ab1bdaa7cce49b930 2037 notes/design/i134-c658/CompactNegative658.lean
+f1151484fdd4d704459afdbb4bcc668848e27832 2119 notes/design/i134-c658/CrossFileRuntime658.lean
+1cb2ec1a8611dd8ba3c54a415866d547834a893b 2490 notes/design/i134-c658/Entry658.lean
+3a652ed5b323f4a90a2f5962a5251ec7b55243f0 2164 notes/design/i134-c658/EntryChecks658.lean
+746d3c0952c24b6866a4172279da6820be53441f 1708 notes/design/i134-c658/EntryFrames658.lean
+ea851bd1b5cec9ac86f0d50f19b9ce46ffacfade 4980 notes/design/i134-c658/FallbackWithProducer658.lean
+b8957af43fe12238ce84203bc2315ed765af4326 1458 notes/design/i134-c658/fixture-audit.py
+fa7254378c86873f8ca884a7d4d12239fb842f04 1367 notes/design/i134-c658/fixture-audit.txt
+1f584a139b7e04b4e4867635498fedf788ea64b6 221 notes/design/i134-c658/fixtures/bare-nominal-entry.yu
+401aa36b37d80606e73b9a7a9650cdd32bd68a7e 246 notes/design/i134-c658/fixtures/other-companion-entry.yu
+085a3fd1c6893414d01ae377c3b0ff7b42b6cb48 48 notes/design/i134-c658/fixtures/producer-child.yu
+8b350f3a570d8913820bb39cdab3236a56a10cf3 574 notes/design/i134-c658/fixtures/producer-entry.yu
+c4ff331d4812d6c47911b407255efe03428f56c4 64 notes/design/i134-c658/fixtures/where-captured-child.yu
+b7dc474f4597205155b46a7d8c6b79a848423c7f 63 notes/design/i134-c658/fixtures/where-closed-child.yu
+84b7f2bf6d6b94833b1568679d59cf90a7ab4197 64 notes/design/i134-c658/fixtures/where-row-child.yu
+9acc1f00aac5b335f42ed07668ce24385e8cffb1 3435 notes/design/i134-c658/guard-boundary.md
+ce80d8d37cc4c7bd32935a13853e91b53d7fe8e0 5121 notes/design/i134-c658/NominalAbsence658.lean
+961b8ba22166c4b1ec60d500d8528b37b3a482d6 3472 notes/design/i134-c658/NominalAbsenceAt658.lean
+42023430960c682faa94712723803baaf28d62bd 1988 notes/design/i134-c658/NominalAbsenceRuntime658.lean
+a7e143a8e16459be1928489ab0dfcf77ac98f2d2 5625 notes/design/i134-c658/NominalBareGap658.lean
+7d14f42e9aa3e1eb08005b8c44ba7e084edd5eaa 2296 notes/design/i134-c658/NominalNoDispatch658.lean
+570770715a91d1551cea9936903246e7bd3b9cde 3188 notes/design/i134-c658/PacketChecks658.lean
+08260cfd78446050989efe402754b69f593b058a 3049 notes/design/i134-c658/PhysicalEvidence658.lean
+13dc1f096f1a1a8b68d411ccdd5f05d9f55574f0 3026 notes/design/i134-c658/Producer658.lean
+c550ff598f8c44e970a1c5cc14e8ce516e094df3 126 notes/design/i134-c658/ProducerEvidence658.lean
+4667749d9657a95d5371f6c3aa797d193fd017b8 3738 notes/design/i134-c658/ProducerLocality658.lean
+887072eebf6f1a0da1d4aa175f24f41de789b6eb 2343 notes/design/i134-c658/Raw658.lean
+8198e239a8fa616fc8d3ae3bbf571ee17f5a768c 1193 notes/design/i134-c658/RawByteSplit658.lean
+60950ff5804be6770879c15be95e64fa287b91e3 2319 notes/design/i134-c658/RawData658.lean
+6d24a134ed2ae9971813a8a51445447bf8564997 1306 notes/design/i134-c658/RawPrefix658.lean
+589a8b722fed886d5f6ddd0f6ae6511a0c0324b9 4100 notes/design/i134-c658/README.md
+13c9b4a6b55e717fae365b1890a6fcab5cab8256 2100 notes/design/i134-c658/replay-focused.sh
+3b45a4ec53134746934727c18f11bfc5f909290e 4292 notes/design/i134-c658/RetainedRuntime658.lean
+1fa506c17bbc33a83954cadc4529bde0d1d79bb6 2357 notes/design/i134-c658/RowLocalityRuntime658.lean
+281d52a19fce0b41f064a1ac03487ad241f0c1c6 5054 notes/design/i134-c658/Selection658.lean
+57b7422dbdef14129a16a5ca01fd2e89e5f4c3d6 1872 notes/design/i134-c658/source-boundaries.md
+d20e15437abcee533bb8ae78d44a5fb656773439 1783 notes/design/i134-c658/Spelling658.lean
+f21eccc3a7a093147962aae41971abf3436dffb8 5912 notes/design/i134-c658/Static658.lean
+f3eb8ee1f1ffd9905c684e54f0b62e36fb62e429 2612 notes/design/i134-c658/TamperRuntime658.lean
+ece2938679ed9094804875bd5a6dbd788efc296a 3349 notes/design/i134-c658/Terminal658.lean
+2b00596ca71e7e92987c234610ee63ff4708cc2f 2047 notes/design/i134-c658/TerminalLocalityRuntime658.lean
+70cf7fd93e54c2c8473a059f5071e5043e861521 2850 notes/design/i134-c658/WhereFieldCriterion658.lean
+11274bc1e3cca78349e1b7af80cf89fc33c98f80 3582 notes/design/i134-c658/WhereNoninspection658.lean
+3eb0c242b1232f02415f0167e81273e86a94632f 1988 notes/design/i134-c658/WhereRowBoundary658.lean
+a25f3dadbc52e0bebc0542767b3e5ce9c67225ca 1739 notes/design/i134-c658/WhereSourceRuntime658.lean
+026213cde08dd09022735b6ac96a96f608bda7da 3351 notes/design/i134-c658/WitnessLocality658.lean
+0aeccd471752f2180aa613ab5f2ed5b17b5c4ab5 10165 notes/handoff/dots-cycle-658-regression.txt
+4c5486b243e2fed400f2947bea3fe655f40720c6 302015 notes/handoff/dots-cycle-658-verify-lean-no-build.txt
+
+Older regression source readback: ff1344062903440614748ba72e7a57efee0b4254
+a59296848467b0c47b2f3d36396a4ccaefd5c246 MATCH notes/design/i134-c654/StaticRuntime.lean
+75a1d303a500b180e0c516a25d4dde7204cac9e9 MATCH notes/design/i134-c654/WhereRuntime.lean
+7f62c340aacdf1c8bb49520713bc8531e6f880cf MATCH notes/design/i134-c654/DictionaryRuntime.lean
+3a326dd3ad02be787a2e52a2b3a64228cb20c984 MATCH notes/design/i134-c654/NominalRuntime.lean
+148ae9698d4e9361d62ca0a00f5fa5753311a050 MATCH notes/design/i134-c654/ReleaseRuntime.lean
+ccf98f24c4012aa716e972e19509d5fbf2d68638 MATCH notes/design/i134-c654/ObserverRuntime.lean
+39b6c6ab046ce7c9ab1263e86ebe8bf8bc606954 MATCH notes/design/i134-c654/ValueRuntime.lean
+1773a9cdfffb2d8d461b89a8c9675989ca615fbd MATCH notes/design/i134-c654/ClosedRuntime.lean
+30a16ddab1a51fe6e832859344bf7b78e5fd6a45 MATCH lean/Audit/I127C640Runtime.lean
+d4855b2232241f37fb4f8e302e500c33e5aed788 MATCH lean/Audit/I130C645Runtime.lean
+98d36b89bbc3d9e881f07cd8b39293dab7dfbe62 MATCH notes/design/i134-c656/OrdinaryActual.lean
+cd4697f3692ff729704a9677d26e954ecc697c63 MATCH notes/design/i134-c656/RetainedActual.lean
+26a41895b9f25950547be032f14adae92714ed98 MATCH notes/design/i134-c657/Runtime657.lean
+ec5beea0461642d035a0a23b78f3fe20a0f5d581 MATCH notes/design/i134-c657/FallbackRuntime657.lean
