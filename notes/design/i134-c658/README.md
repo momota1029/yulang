@@ -42,3 +42,22 @@ independent authored relation and rejects any changed complete packet
 for the same source occurrence. `CrossFileRuntime658.lean` distinguishes
 a moved or edited imported role body (which changes the result) from the
 earlier entry producer (which stays unchanged).
+
+
+## Separate nominal upper-absence boundary
+
+`NominalBareGap658.lean` proves both directions for a single valid
+one-line nominal owner with no `with:` block, an actual enum
+constructor, a different field name and clean static source. A failed
+decode and a malformed or duplicate owner do **not** count as proof of
+absence. `ActualBare658.lean` applies the relation to the 221-byte
+original entry and proves the old upper result is absent.
+`NominalAbsence658.lean` separates this witness from one for a real
+but differently named companion. Neither case elects a nominal role
+or changes the original fallback observer.
+
+`TerminalLocalityRuntime658.lean` changes the terminal binding while
+holding the seven earlier source windows and the earlier solve fixed.
+`AmbiguityRuntime658.lean` reverses two real imported candidates.
+Both leave the earlier producer available. The ambiguous report carries
+no selected head or ordered roster field; both canonical reports coincide.

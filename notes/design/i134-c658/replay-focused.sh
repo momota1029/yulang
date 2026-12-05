@@ -22,11 +22,12 @@ timeout 180s "$lean" "${opts[@]}" --root="$repo/lean" "$repo/lean/Audit/I134Prod
 for p in ProducerEvidence658 FallbackWithProducer658 PacketChecks658 ProducerLocality658 \
     CompactNegative658 PhysicalEvidence658 WitnessLocality658 RawData658 RawByteSplit658 RawPrefix658 Raw658 \
     Spelling658 EntryChecks658 EntryFrames658 Entry658 Terminal658 Static658 Producer658 \
-    Selection658 ActualReport658 ActualAnchors658; do
+    Selection658 ActualReport658 ActualAnchors658 NominalBareGap658 BarePositions658 ActualBare658 NominalAbsence658; do
   printf '\n=== %s ===\n' "$p"
   timeout 180s "$lean" "${opts[@]}" --root="$here" -o "$out/$p.olean" "$here/$p.lean"
 done
-for p in RetainedRuntime658 TamperRuntime658 CrossFileRuntime658; do
+for p in RetainedRuntime658 TamperRuntime658 CrossFileRuntime658 TerminalLocalityRuntime658 \
+    AmbiguityRuntime658 BareNominalRuntime658 NominalAbsenceRuntime658; do
   printf '\n=== %s ===\n' "$p"
   timeout 180s "$lean" "${opts[@]}" --root="$here" --run "$here/$p.lean"
 done
