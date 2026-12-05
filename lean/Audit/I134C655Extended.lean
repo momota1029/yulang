@@ -1,0 +1,52 @@
+import Yulang.GeneralDeclarativeI65I74SurfaceA2I134Final655
+
+namespace Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
+#print axioms upper_retained_prelude_block655
+#print axioms actual_upper_prelude_decl655
+#print axioms relocate_upper_token_exact655
+#print axioms upper_prelude_token_total655
+#print axioms upper_retained_body_total655
+#print axioms upper_retained_type_total655
+#print axioms upper_child_tokens_exact655
+#print axioms upper_child_tokens_total655
+#print axioms upper_release_tokens_exact655
+#print axioms upper_release_tokens_total655
+#print axioms upper_release_tokens_unique655
+#print axioms retained_producer_origin655
+#print axioms attach_producer_tokens_exact655
+#print axioms attested_priority_exact655
+#print axioms upper_tokens_do_not_change_priority655
+#print axioms checked_attested_priority_exact655
+#print axioms provider_input_exact655
+#print axioms make_demand_pair_exact655
+#print axioms pair_role_exact655
+#print axioms read_demand_pair_exact655
+#print axioms delayed_pair_has_no_fabricated_capture655
+#print axioms closed_production_exact655
+#print axioms original_closed_production_total655
+#print axioms optional_production_exact655
+#print axioms delayed_evidence_exact655
+#print axioms reopening_demands_real_producer655
+#print axioms delayed_and_legacy_admissions_disjoint655
+#print axioms where_admission_exact655
+#print axioms mixed_candidate_exact655
+#print axioms mixed_input_exact655
+#print axioms mixed_election_exact655
+#print axioms selected_delay_exact655
+#print axioms optional_selected_delay_exact655
+#print axioms mixed_role_exact655
+#print axioms no_expansion_without_kept_head655
+#print axioms mixed_election_ignores_named_readiness655
+#print axioms retained_frontier_exists655
+#print axioms stitched_exact655
+#print axioms checked_stitched_exact655
+#print axioms no_delayed_path_on_upper655
+#print axioms prior_attestation_preserved655
+#print axioms generated_dictionary_exact655
+#print axioms generated_dictionary_uses_original_producer655
+#print axioms generated_dictionary_models655
+#print axioms optional_generated_dictionary_exact655
+#print axioms final_view_exact655
+#print axioms checked_final_view_exact655
+#print axioms dictionary_does_not_change_ruling655
+end Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I134C652.C655
