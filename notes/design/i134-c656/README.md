@@ -92,3 +92,14 @@ graph agree with the ordinary record receiver. This normalized proof is
 not yet a kernel verification of the complete ordinary raw-file path.
 `FramedFiles` is a reusable certificate-to-loader bridge. Run
 `replay-ordinary-stage.sh` against the retained-kernel-stage objects.
+
+## Full ordinary original file through the producer/read stage
+
+`original_full_ordinary_prelude656` starts from the complete 567-byte entry
+and the original direct child. In the kernel it checks root/child decoding,
+reads the original effect-bearing row argument and child head, and obtains
+the real recursive read, producer release and its source-token evidence.
+The parser stages are proved separately. It is stronger than a normalized
+AST calculation, and still does not by itself assert that the role was
+elected or that the optional dictionary was generated. Run
+`replay-full-ordinary.sh` against the verified ordinary-stage objects.
