@@ -286,6 +286,23 @@ x.add y
 
 - 候補の探し方は、まず receiver の型に結びついた field と、`with:` で定義した method。次に role の method と effect 行の method。
   **この順序は仕様**で、同じ名前が複数の段にあるときは**この順で先に見つかったものが選ばれる**（確定, 2026-11-04）。
+- **receiver の型が分かっているとき、role の段で数えるのは、receiver と呼び出しの引数に head が当たる可視の `impl`**（確定, 2026-12-05, ユーザーの決定）。6.2 のとおり、候補を公開するのは `impl` の中の `our` であり、`role` 宣言自体は候補にならない。同名の method を持つ可視の role の名前を 0・1・複数で数えるのは、SCC が安定しても receiver の型が分からないときだけである。
+  次は C642 の例の抜粋である。`loop prepared` の型を μ = {next: μ} とし、field と `with:` に `view` はないものとする。
+
+  ```text
+  role Visit 'x 'y:
+      our x.view: 'y -> str
+
+  role Guest 'x 'y:
+      our x.view: 'y -> str
+
+  impl Visit ({n: 'a}) rose:
+      our x.view y = "選ぶ"
+
+  my finalized = ({n: loop prepared}).view (rose::one)
+  ```
+
+  `Guest` には `impl` がないので候補は `Visit` の `impl` 一つであり、呼び出しは `Visit` の `view` に決まる。
 - **`x` が `ref 'e 'a` のとき、探すのは `ref` だけである**（確定, 2026-11-05）。中身の `'a` には降りない。中身の method を使いたいときは、値を読み出して `$n.add 1` と書く。`ref` は普通の nominal な型として扱い、特別な委譲規則はない。
   `ref` に対する method は、型の一部だけを決めた形に対しても定義できる。例えば `ref _ int`（effect 行は任意、中身は `int`）に特化した method を `with:` や `impl` で書ける。
 
@@ -505,6 +522,8 @@ enum app_err:
   `'a` のように再帰型を変数で捕まえるだけの照合（`Len (list μ)`）は通る。理由: 根の規則だけでは、再帰型を `pair` などの中に残したまま、互いに同値でない goal を無限に作る registry が作れ、解決の停止が停止問題と同じ難しさになる（Lean: `CommonRoleReachedRootObstruction.reached_root_registry_undecidable`）。
   **拒否と曖昧性の優先順位（確定, 2026-11-08, ユーザーの決定）: 拒否が先。** goal に当たる impl の候補のうち、どれか一つでも「名前の無い構造的な再帰型の constructor を調べる」必要があるなら、他の安全な候補がいくつあっても、「再帰型のため解決できない」と拒否する。安全な候補が 2 つ以上あっても、1 つだけでも、曖昧性や選択より先に拒否する。impl の宣言の順に依存せず、調べる候補を避けて選ぶこともしない。
   例: `impl Check ({box: 'a})`（変数で受ける）と `impl Check ({box: {next: 'b}})`（中身を見る）が同時に見えるとき、`check {box: loop 0}`（`loop 0` の型は再帰型 μ = {next: μ}）は、前者が当たるだけでは通らず、後者のために拒否される。
+  **同名の method を持つ role の間でも、K2 の拒否が先**（確定, 2026-12-05, ユーザーの決定）。receiver の型が分かっていて role の段に進んだときは、その method を宣言するすべての role から可視の `impl` を集めて照合する。そのうち一つでも名前の無い構造的な再帰型の constructor を調べる必要があれば、安全な候補の数や宣言順にかかわらず、role 間の曖昧性の判定や選択より先に「再帰型のため解決できない」と拒否する。別の role の安全な候補を選んで回避することはできない。field または `with:` の段で method が見つかれば role の段は調べず、その段の候補による K2 の拒否は起きない（6.4）。
+  6.4 の `view` の例で、`Visit` の `impl` を `impl Visit ({n: ({next: 'a})}) rose` に替え、`impl Guest ({n: 'a}) rose` を足すと、`({n: loop prepared}).view (rose::one)` は「再帰型のため解決できない」と拒否される。`Guest` は `n` の中身を変数で受けるが、`Visit` は `n` の下で再帰型の constructor `next` を調べる必要がある。
   **決定（2026-11-12, ユーザー）: 循環の上にある根も K2。** 再帰型の判定は、型のグラフで「根（または head の非変数 pattern が調べる位置）が**循環の上にある**か」で行う。循環は名前つきの型（`list` など）の**引数**を通ってもよい。名前つきの型の中身（body）は開かない（名前で終わる再帰型は今までどおり対象外）。
   例: `my nest(n) = [nest n]` の結果の型は μ ≈ list μ で、根そのものが循環の上にある。`display (nest 0)` も `len (nest 0)` も「再帰型のため解決できない」と拒否する（`impl Len (list 'a)` に where がなくても）。一方 `len [loop 1]` の型 `list ν` は、根の `list` から ν の循環に入るだけで、根は循環の上にないので通る（上の決定のまま）。
   理由: 根の頭が名前つきの型だと、「無名の構造的な型」だけを見る規則では `Display μ` → `Display μ` と同じ需要に戻り続け、解決が止まらない（Lean: `GeneralNominalProgressObstruction`）。

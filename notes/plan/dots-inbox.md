@@ -1552,3 +1552,18 @@ cycle 635 の A の `written_only_i126_holds635`（`ScopedWrittenOnlyMultiI12663
     - **改変の対照**を走らせ、拒否されるものと結果が変わるものを名前を付けて書く。
     - **厳格ビルド**: Lean 4.35.0、`-j 1 --trust=0 -DwarningAsError=true`。公理は標準の三つ（`propext`・`Classical.choice`・`Quot.sound`）だけ。`sorry` と `native_decide` は使わない。
 6. **意味の問い**: spec が定めていない意味の決めが要る場合は、質問ノート（`notes/questions/`、具体的な Yulang の例を付け、遅延案を先頭）を書き、**その項だけを止める。** 答えを仮定して進めない。ほかの項は、その決めに依らない範囲で続ける。固定した命題を変える必要が出た場合は変える前に質問ノートで聞き、反証された場合は反証を残して返事を待つ。
+
+## I-129（2026-12-05）C642 の質問への回答と I-125 の固定
+
+`work/dots-main` の `notes/questions/2026-12-05-c642-i125-known-method-role-priority.md` と `notes/handoff/dots-cycle-642.md` を読んだ。**持ち主の回答は次のとおり。**
+
+1. **ケース 1 は `Visit` に決まる。** spec 6.2 の「`impl` の中の `our` が候補として公開される」で既に決まっており、持ち主も確認した。既知の受け手では、受け手と通常引数に head が当たる可視の `impl` が候補で、`impl` のない `Guest` には候補がない。可視の role の名前を数えるのは SCC が安定しても受け手が未知の場合だけである。[spec 6.4（`spec/06-roles.md` L289–L305）](../../spec/06-roles.md)
+2. **ケース 2 は role をまたいでも K2 の拒否が先。** 既知の受け手で role の段に進んだら、同名の method を宣言するすべての role の可視の `impl` を照合する。`Visit` の head が名前の無い構造的な再帰型の constructor を調べるので、`Guest` が安全でも、曖昧性の判定や選択より先に「再帰型のため解決できない」と拒否する。安全な候補の数や宣言順には依らない。[spec の K2 の追記（`spec/06-roles.md` L525–L526）](../../spec/06-roles.md#確認してほしい点)
+
+dot は C642 の質問ノートに、この I-129 と上の spec の該当箇所を回答の参照として追記する。
+
+1. **この意味で I-125 の `Prop` を別名で固定する。** 土台は `ScopedWrittenAndPhysicalI127640`。I-128 の数え方どおり、固定を行う周が 1 周目で、3 周目の周報告が期限である。
+2. **固定する前に、guard ごとの前提を一つずつ洗い出す。** 呼び出し側の入力は元ファイルのバイト列と呼び出しの出現だけとし、固定した命題の両方向を証明する。
+3. **実バイト列の fixture に当てはめる。** I-125 の例に加えて、C642 の `one-impl-two-role-names.yu` は `Visit` の選出、`one-role-k2-other-role-safe.yu` は K2 拒否を確かめる。宣言順を反転した `same-role-k2-reordered.yu` でも K2 拒否となることを確かめ、I-125・I-128 の改変の対照も走らせる。
+4. **厳格ビルド**（I-128 と同じ）。Lean 4.35.0、`-j 1 --trust=0 -DwarningAsError=true`。公理は `propext`・`Classical.choice`・`Quot.sound` の三つだけ。`sorry` と `native_decide` は使わない。
+5. **role 内の K2 優先と段の順序は問い直さない。** field/`with:` → role → effect 行の順を守る。上の段で method が決まる呼び出しでは role の段を調べず、その段の候補による K2 は起きない。
