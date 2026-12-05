@@ -31,3 +31,14 @@ The stronger retained observer is used to check the bounded combined
 branch on the full fixtures. Upper syntax with an unhandled or missing
 member does not fall back artificially. These are separate results
 before freezing, not a full-language or outer I-134 theorem.
+
+## Second tranche
+The upper producer keeps exact type/body token spans of both leaf
+releases. This does not create an imaginary fresh recursion read
+for an upper source. Attached source bytes project away without
+changing priority. The bounded generated-name ordinary path described
+in [delay.md](delay.md) derives its dependency pair from actual readback
+of the selected head. Static and role priority, ambiguity and K2 come
+first. The two-clause dictionary is optional and has an exact source
+relation, both physical ordinary ports and covariant row flows.
+Run replay-extended.sh after the first replay and preserve both logs.
