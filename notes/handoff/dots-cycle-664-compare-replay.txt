@@ -1,0 +1,15 @@
+C664 recovery PASS: eight strict statements over original observer declarations; extracted replay, no Rust
+'I137Observer662.C664.mapNode_undo' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.mapNodes_undo' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.topCall_shift_iff' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.binding_filter_shift' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Observer662.C664.compare_shift' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS original positive observer comparison
+PASS coherent observer translation with only target fibre injective
+PASS translated wanted extents cannot validate stale descendant extents
+PASS duplicate anchor remains rejected even when both shapes agree
+PASS collapsed root fibre invalidates previously safe out-of-window recovery
+PASS a wrong nested argument extent cannot borrow the outer extent
+PASS unavailable recovery projection stays rejected, not empty
+PASS unknown-owner point recovery on final byte boundary still rejects
+C664 compare PASS: five strict statements, eight synthetic observer checks; no Rust
