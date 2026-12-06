@@ -1,0 +1,16 @@
+C667 selected literal PASS: four additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.no_quotes_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.automatic_masks_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.automatic_masks_have_at_most_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.automatic_never_claims_multiple_unhandled_quotes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS quote-free terminal may use the empty mask list within this envelope
+PASS one completed normal literal yields its exact native mask
+PASS a second unhandled quote rules out the one-mask envelope
+PASS a close-looking string under line comment does not become an automatic mask
+PASS original quoted-punctuation source certifies one complete native mask
+PASS scoped terminal quote stage on exact original reserved-argument
+PASS scoped terminal quote stage on exact original extra-space
+PASS scoped terminal quote stage on exact original open-block-comment
+C667 automatic masks PASS: four additional strict declarations and eight controls; no fresh Rust
