@@ -1,0 +1,8 @@
+PASS synthetic selected owner and complete empty projection
+PASS synthetic projection failure remains unknown
+PASS synthetic zero-width end recovery is a contrary observation
+PASS synthetic missing recovery record does not become empty
+PASS synthetic forged owner ordinal is not the marked root
+PASS synthetic retimed receiver extent is rejected
+PASS synthetic omitted direct-root record cannot pass count
+PASS synthetic wrong endpoint classification is rejected
