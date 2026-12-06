@@ -1,0 +1,45 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+PASS 13 exact archived source files and fixed Rust MlArgument source
+C668 exact field bridge PASS: four strict declarations and six controls; supplied same-parse still required; no fresh Rust
+'Dots.I137.C669.word_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.all_taken' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.next_not_taken' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.take_drop_exact' depends on axioms: [propext]
+'Dots.I137.C669.word_prefix_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.atom_prefix_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.gap_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.entire_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.expr_tail_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.expr_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.unwrap_exact' depends on axioms: [propext]
+'Dots.I137.C669.record_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.inner_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.argument_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.site_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.argument_is_inside_original' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.checked_arg_site_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.narrowed_agreement_preserves_old_guard' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.ambiguous_or_malformed_cannot_use_external_tree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS entry.yu: physical source argument has exact modeled spelling and class
+PASS extra-space.yu: physical source argument has exact modeled spelling and class
+PASS extra-space modeled operand, original physical spans, and supplied same-root observation agree
+PASS utf8-prefix.yu: physical source argument has exact modeled spelling and class
+PASS unselectable.yu: physical source argument has exact modeled spelling and class
+PASS field-entry.yu: physical source argument has exact modeled spelling and class
+PASS companion-entry.yu: physical source argument has exact modeled spelling and class
+PASS quoted-punctuation.yu: physical source argument has exact modeled spelling and class
+PASS field-if.yu: physical source argument has exact modeled spelling and class
+PASS reserved-argument.yu: supplying a fabricated clean shape no longer rescues the malformed local operand
+PASS field-if-with-reserved-argument.yu: supplying a fabricated clean shape no longer rescues the malformed local operand
+PASS no-call.yu: does not supply an original raw argument site
+PASS line-comment.yu: does not supply an original raw argument site
+PASS open-block-comment.yu: does not supply an original raw argument site
+PASS ASCII horizontal spacing inside this subset does not require canonical spelling
+PASS reserved-like prefixes remain distinct ordinary names
+PASS extra path segments, empty arguments, unhandled quotes and multi-field arguments are outside scope
+C669 argument site PASS: 19 strict declarations and 17 controls; no fresh Rust
