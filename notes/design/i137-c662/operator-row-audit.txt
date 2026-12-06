@@ -1,0 +1,4 @@
+PASS pinned Rust 16 x 4 finite fixity table equals Lean transcription
+'I137OperatorRow662.suffix_only_always_led662' depends on axioms: [propext]
+'I137OperatorRow662.empty_table_never_led662' depends on axioms: [propext]
+'I137OperatorRow662.suffix_conflicts_with_plain_field662' depends on axioms: [propext]
