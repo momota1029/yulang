@@ -3,9 +3,9 @@
 cycle: 661
 status: running
 started: 2026-12-06T00:25:47.000Z
-updated: 2026-12-06T00:55:48.516Z
-elapsed_min: 30
-activity: 原本の診断をLeanの核で確認して公開。実パーサーのCST所有と照合するため元の各区間を型付きで分解中。
+updated: 2026-12-06T01:05:48.092Z
+elapsed_min: 40
+activity: 誤受理2件の原本で任意の診断を退ける証明と、演算子の範囲対照を公開して再検証済み。
 workspace: yulang-c661 (cloud workspace label)
-last_local_commit: 522f2120342cacb525631c3793a1e706720df6f0
-resume_hint: C661の原本適用と順序証明は公開済み。実パーサーと修正範囲の対応は未完、未固定。
+last_local_commit: 8c389d7188cfc1f04f09e11cae335f339fa73157
+resume_hint: C661の原本・三窓・拒否証明は公開済み。演算子環境とフィールド名の実パーサー照合は未完。
