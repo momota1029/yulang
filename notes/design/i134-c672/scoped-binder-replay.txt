@@ -1,0 +1,13 @@
+'Dots.I134.C672.Scoped.link_exactly_factors_through_original_declared_slot' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C672.Scoped.distinct_physical_slots_have_all_independent_assignments' depends on axioms: [propext]
+'Dots.I134.C672.Scoped.plain_spelling_cannot_represent_two_physical_assignments' does not depend on any axioms
+'Dots.I134.C672.Scoped.two_occurrences_same_header_binder_share_one_slot' depends on axioms: [propext]
+'Dots.I134.C672.Scoped.distinct_header_start_separates_the_same_spelling' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C672.Scoped.two_distinct_slots_do_not_steal_each_others_membership' depends on axioms: [propext]
+'Dots.I134.C672.Scoped.second_slot_checks_its_own_row_not_the_first' depends on axioms: [propext]
+PASS two real nominal declarations use one spelling at disjoint physical binder positions
+PASS the pure and effectful constructors of the same nominal refer to one physical binder
+PASS assigning effects to the first binder cannot satisfy the other same-written slot
+PASS reversing the independent values reverses the effectful answers
+PASS the previous spelling-only instantiation cannot express this split
+PASS same bytes at the same offsets in another original file retain a separate slot

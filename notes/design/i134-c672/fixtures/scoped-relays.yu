@@ -1,0 +1,17 @@
+mod opdeck;
+
+my docs = "灯 🐚"
+
+struct relay 'e { run: () -> ['e] bool }
+
+struct spare 'e { run: () -> ['e] bool }
+
+my trigger () = flip::coin()
+
+my untouched () = true
+
+my packet = relay { run: trigger }
+
+my backup = spare { run: trigger }
+
+my idle = relay { run: untouched }
