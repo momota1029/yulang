@@ -1,0 +1,18 @@
+'Dots.I134.C672.loaded_read_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.right_has_written_edge' depends on axioms: [propext]
+'Dots.I134.C672.loaded_child_has_origin_in_original_entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.chosen_distinct_provider_comes_from_a_written_load_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.equal_direct_loader_scope_means_equal_operation_results' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS exact original named provider is derived through one real mod edge
+PASS the exact original byte slice gives the load directive
+PASS unloaded byte-identical twin and invalid UTF-8 in a different file cannot alter the provider
+PASS canonical declaration present in the bundle cannot replace an absent mod edge
+PASS two loaded equal canonical declarations are not a unique provider
+PASS a loaded declaration from the same family but wrong operation cannot suffice
+PASS alternative on-disk layout is outside the archived loader
+PASS unreadable or duplicate declared path cannot be supplied by an unreferenced twin
+PASS nested directory loading remains outside the inherited contract

@@ -1,0 +1,7 @@
+mod opdeck;
+
+mod twin;
+
+my seed = "灯 🐚"
+
+my bit = flip::coin()

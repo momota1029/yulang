@@ -1,0 +1,5 @@
+mod nested;
+
+my seed = "灯 🐚"
+
+my bit = flip::coin()

@@ -1,0 +1,5 @@
+# I-134 (pre-freeze): the original authored load edge, not the directory listing
+
+The whole-file canonical act fragment from BundleOperation672 can be filtered by the exact C648 direct loader, which already has an independent authored load relation and a proof linking it to the executable reader. The input remains original files and the body path/window. The scan uses the entry and direct children read by that fixed loader, not a supplied list of potentially visible declarations. If a provider is found, its direct module declaration is recoverable at a real byte span of the original entry, and the provider's exact qualified name is independently read. Merely adding an unloaded identical .yu cannot furnish or disturb this result. If a declared loader target is ambiguous, malformed, or has the alternative child/mod.yu layout, this workbench uses the fixed loader's refusal.
+
+The loaded scope is not the language's visibility or act import semantics. No choice about public/private act names, module export, normal inference, or general alternative paths is made here. The exact source relation is shared with the archived load behavior, not a proposal to change it.
