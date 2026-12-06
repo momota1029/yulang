@@ -1,0 +1,15 @@
+PASS four pinned Rust source/test blobs and four exact Lean source blobs
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C665.DashMode.selects_slash_without_dash_permission' depends on axioms: [propext]
+'Dots.I137.C665.DashMode.selects_dash_only_when_enabled' depends on axioms: [propext]
+'Dots.I137.C665.DashMode.retains_text_and_remainder' depends on axioms: [propext]
+'Dots.I137.C665.DashMode.widths_and_remaining_agree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.DashMode.after_selected_break' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.DashMode.same_width_not_same_original_marker' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS selected dash comment leaves original line-break suffix
+PASS same raw dash spelling is not admitted when caller mode is off
+PASS separated minus spellings do not start a dash comment
+PASS ordinary slash mode accepts slash without dash mode
+PASS different preserved marker bytes, same width and untouched CRLF suffix
+PASS EOF body is exact without inventing a line break
+C665 dash PASS: six strict statements and six scoped runtime controls; no fresh Rust
