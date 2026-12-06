@@ -1,0 +1,24 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+C668 block tape PASS: nine strict declarations and nine controls; no fresh Rust
+'Dots.I137.C668.tape_step_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_step_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_edge_partition' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_fuel_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_fuel_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_zone_ranges' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.zone_has_own_edge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.mask_tape_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.each_mask_from_original_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS original quoted tape keeps quote provenance at unchanged UTF-8 offsets
+PASS original cross-line open block still fails upstream of local masks
+PASS quotes and delimiter lookalikes inside closed nested comments are not parsed as code
+PASS comment spellings inside quotes are kept as text and cannot start comments
+PASS closing parentheses inside comments cannot repair an actually unclosed receiver
+PASS nested block can shield its own quote without hiding following normal quote
+PASS open outer comment after nested close refuses the whole tape
+PASS scope excludes trailing line comment, even if it has a visually complete call
+PASS opaque atom before a bracket does not change pending outer bracket
+PASS tilde opener is refused from the unsliced tape rather than split before the quote
+PASS adjacent completed comments retain distinct physical owners
+C668 opaque tape PASS: ten strict declarations and eleven controls; no fresh Rust
