@@ -1,0 +1,2 @@
+act flip:
+    pub coin: () -> bool

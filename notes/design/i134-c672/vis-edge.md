@@ -1,0 +1,3 @@
+# I-134 (pre-freeze): retain the written operation modifier
+
+Pinned spec §5.1 [L17–L19](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/spec/05-effects.md#L17-L19) lists both our and pub for an operation signature. The canonical one-operation declaration reader previously handled only our. This packet explicitly reads both, rejects my in the fragment, and preserves which modifier is written and its physical byte span in addition to family/operation names. It does not assert that the two forms have the same visibility; no environment selection or availability across modules is decided. Names remain simple ASCII words restricted by the existing workbench, not the complete context-sensitive language grammar.

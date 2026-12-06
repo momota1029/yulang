@@ -1,0 +1,13 @@
+'Dots.I134.C672.Visibility.mid_length' does not depend on any axioms
+'Dots.I134.C672.Visibility.read_with_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Visibility.modifier_exact_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Visibility.canonical_family_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Visibility.only_one_modifier' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Visibility.read_marked_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Visibility.lexical_our_is_old_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS same qualified names, authentically distinct written modifiers
+PASS my is outside the operation signature fragment
+PASS canonical public spelling retains original byte intervals for modifier and both names
+PASS same length gives the same operation byte window but cannot change the retained modifier
+PASS an uppercase lookalike tag is not a normalized alias
+PASS the older reader remains exact for its scope rather than silently widening
