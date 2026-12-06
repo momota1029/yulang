@@ -1,0 +1,16 @@
+C670 source-body to finite row solver PASS: 3 strict declarations and 6 controls; no parser/kind/selection theorem
+'Dots.I134.C670.single_authored_anchor_decoding_commutes_with_known_binding' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C670.prepared_absent_body_is_exactly_unbound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.fast_original_insertion_matches_late_full_rebuild_for_a_valid_new_body' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C670.fast_insertion_rejects_an_ill_formed_explicit_body' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS before inserting, the downstream source endpoint has no authored anchor
+PASS local insertion of the matching written operation agrees with complete raw decode and solver
+PASS a genuine authored empty body can reject the new comparison without affecting prior raw text
+PASS truncated original insert cannot be repaired with a declaration or the old ceiling
+C670 incremental source-body binding PASS: 4 strict declarations and 4 controls; no I-134 freeze
