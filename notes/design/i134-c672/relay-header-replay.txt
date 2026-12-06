@@ -1,0 +1,11 @@
+'Dots.I134.C672.Relay.read_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Relay.two_physical_windows_preserve_the_same_declared_row_name' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Relay.declared_binder_and_its_return_row_are_disjoint' depends on axioms: [propext, Quot.sound]
+PASS nominal, declared slot and field recover from exact authored syntax
+PASS the two original variable occurrences have different positions and equal bytes
+PASS renaming only the row occurrence cannot be assigned the declared parameter
+PASS renaming both original occurrences recovers the new one physical slot
+PASS a value type occurrence is not confused with a return effect row
+PASS adding another row slot is outside the independent canonical grammar
