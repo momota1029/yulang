@@ -1,0 +1,108 @@
+Official Lean 4.35.0: lake -d <exact-43-dependency-checkout> build --wfail +Yulang.I139DeclaredAstRelayAllRows673:olean
+info: yulang-inference: no previous manifest, creating one from scratch
+info: toolchain not updated; already up-to-date
+✔ [2/45] Built Yulang.FiniteWorklist (614ms)
+✔ [3/45] Built Yulang.Types (1.2s)
+✔ [4/45] Built Yulang.Effects (1.2s)
+✔ [5/45] Built Yulang.FiniteHorn (544ms)
+✔ [6/45] Built Yulang.StructuralBase (689ms)
+✔ [7/45] Built Yulang.Directed (1.1s)
+✔ [8/45] Built Yulang.RowFlowSchemes (1.4s)
+✔ [9/45] Built Yulang.RegularValueTypes (1.9s)
+✔ [10/45] Built Yulang.Inference (3.2s)
+✔ [11/45] Built Yulang.StructuralCut (3.5s)
+✔ [12/45] Built Yulang.ConstraintNormalForm (1.5s)
+✔ [13/45] Built Yulang.CorePresenceGenerationModel (2.0s)
+✔ [14/45] Built Yulang.EffectInference (2.2s)
+✔ [15/45] Built Yulang.StructuralRowResolution (1.3s)
+✔ [16/45] Built Yulang.ProducerContextual (5.6s)
+✔ [17/45] Built Yulang.RowInference (1.3s)
+✔ [18/45] Built Yulang.SignedStructural (632ms)
+✔ [19/45] Built Yulang.StructuralDecisions (1.7s)
+✔ [20/45] Built Yulang.ValueBounds (1.4s)
+✔ [21/45] Built Yulang.ValueBoundElimination (878ms)
+✔ [22/45] Built Yulang.ValueUpperBounds (618ms)
+✔ [23/45] Built Yulang.ValueBoundSchemes (586ms)
+✔ [24/45] Built Yulang.NestedValueSolver (2.1s)
+✔ [25/45] Built Yulang.TypeSimplification (2.1s)
+✔ [26/45] Built Yulang.CommonFinite (7.2s)
+✔ [27/45] Built Yulang.LayerBoundTemplates (1.1s)
+✔ [28/45] Built Yulang.RigidValueLayers (817ms)
+✔ [29/45] Built Yulang.NestedRowRequirements (871ms)
+✔ [30/45] Built Yulang.RegularNestedModels (672ms)
+✔ [31/45] Built Yulang.TypeConstraintGraph (1.0s)
+✔ [32/45] Built Yulang.RegularValueCoalescing (568ms)
+✔ [33/45] Built Yulang.ConstraintProblems (511ms)
+✔ [34/45] Built Yulang.TypeConstraintRowInstantiation (460ms)
+✔ [35/45] Built Yulang.RegularInferenceModel (715ms)
+✔ [36/45] Built Yulang.TypeConstraintGraphEquivalence (733ms)
+✔ [37/45] Built Yulang.TypeConstraintInference (758ms)
+✔ [38/45] Built Yulang.SourceConstraintSupport (1.1s)
+✔ [39/45] Built Yulang.CommonSyntax (1.3s)
+✔ [40/45] Built Yulang.JointConstraintInference (593ms)
+✔ [41/45] Built Yulang.SourcePrincipalInference (537ms)
+✔ [42/45] Built Yulang.Common (420ms)
+✔ [43/45] Built Yulang.CommonRowHeadFlow (415ms)
+✔ [44/45] Built Yulang.CommonRowHeadSolver (412ms)
+ℹ [45/45] Built Yulang.I139DeclaredAstRelayAllRows673 (1.8s)
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:696:0: 'Dots.I139.C673.Fixture.relay_meaning_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:697:0: 'Dots.I139.C673.Fixture.reverse_only_is_not_returned' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:698:0: 'Dots.I139.C673.Fixture.reorder_transports_meaning' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:699:0: 'Dots.I139.C673.Fixture.reorder_transports_all_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:700:0: 'Dots.I139.C673.hit_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:701:0: 'Dots.I139.C673.visible_exact' depends on axioms: [propext]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:702:0: 'Dots.I139.C673.unique_hit_origin' does not depend on any axioms
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:703:0: 'Dots.I139.C673.receiver_is_from_tree' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:704:0: 'Dots.I139.C673.nominal_is_from_tree' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:705:0: 'Dots.I139.C673.family_is_from_tree' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:706:0: 'Dots.I139.C673.selected_header_field' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:707:0: 'Dots.I139.C673.selected_operation_is_written' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:708:0: 'Dots.I139.C673.original_declaration' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:709:0: 'Dots.I139.C673.no_extra_position' does not depend on any axioms
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:710:0: 'Dots.I139.C673.Fixture.resolved_declared_positions' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:711:0: 'Dots.I139.C673.Fixture.receiver_origin' does not depend on any axioms
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:712:0: 'Dots.I139.C673.Fixture.baseline_satisfies_declaration' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:713:0: 'Dots.I139.C673.Fixture.baseline_from_fixed_theorem' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:714:0: 'Dots.I139.C673.Fixture.strict_containment' depends on axioms: [propext]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:715:0: 'Dots.I139.C673.Fixture.unused_row_can_have_arbitrary_support' depends on axioms: [propext]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:716:0: 'Dots.I139.C673.Fixture.reject_unknown_receiver' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:717:0: 'Dots.I139.C673.Fixture.reject_receiver_under_invisible_ancestor' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:718:0: 'Dots.I139.C673.Fixture.reject_duplicate_visible_field' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:719:0: 'Dots.I139.C673.Fixture.unrelated_field_keeps_selection' does not depend on any axioms
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:720:0: 'Dots.I139.C673.Fixture.unrelated_field_keeps_schemes' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:721:0: 'Dots.I139.C673.Fixture.unrelated_field_keeps_all_original_meanings' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:722:0: 'Dots.I139.C673.Fixture.hidden_same_name_field_keeps_schemes' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:723:0: 'Dots.I139.C673.Fixture.reject_nonmatching_row_formal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:724:0: 'Dots.I139.C673.Fixture.reject_undeclared_binder' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:725:0: 'Dots.I139.C673.Fixture.phantom_fourth_position_impossible' does not depend on any axioms
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:726:0: 'Dots.I139.C673.Fixture.reject_duplicate_binder_name' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:727:0: 'Dots.I139.C673.Fixture.same_name_lowers_to_same_position' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:728:0: 'Dots.I139.C673.Fixture.follows_binder_declaration_order' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:729:0: 'Dots.I139.C673.Fixture.explicit_pure_expected_conflicts' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:730:0: 'Dots.I139.C673.Fixture.reject_unwritten_operation' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:731:0: 'Dots.I139.C673.Fixture.reject_invisible_operation' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:732:0: 'Dots.I139.C673.Fixture.reject_operation_outside_mono_signature' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:733:0: 'Dots.I139.C673.Fixture.same_family_other_operation_keeps_schemes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:734:0: 'Dots.I139.C673.Fixture.literal_body_can_obey_pure_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:735:0: 'Dots.I139.C673.Fixture.pure_body_does_not_default_unused_binder' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:736:0: 'Dots.I139.C673.Fixture.unrelated_declaration_keeps_schemes' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:738:0: 'Dots.I139.C673.header_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:739:0: 'Dots.I139.C673.upper_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:740:0: 'Dots.I139.C673.head_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:741:0: 'Dots.I139.C673.lower_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:742:0: 'Dots.I139.C673.generated_exact' depends on axioms: [propext, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:743:0: 'Dots.I139.C673.all_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:744:0: 'Dots.I139.C673.source_binder_name' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:745:0: 'Dots.I139.C673.same_binder_same_position' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Yulang/I139DeclaredAstRelayAllRows673.lean:746:0: 'Dots.I139.C673.source_domain_cardinality' depends on axioms: [propext]
+Build completed successfully (45 jobs).

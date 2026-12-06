@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 673
-status: running
+status: completed
 started: 2026-12-06T13:30:06.061Z
-updated: 2026-12-06T13:30:06.061Z
-elapsed_min: 0.00
-activity: I-139 を受領。C672 と監査を固定し、宣言つき AST から受け手・field・行 binder を引く最小断片を設計する。
+updated: 2026-12-06T13:39:39.285Z
+elapsed_min: 9.55
+activity: I-139 宣言つき AST の全行割当ての両方向を固定・公開。公開原本から厳格再生、1,024 対照を確認。
 workspace: isolated C673 build and replay
 last_local_commit: none
-resume_hint: C672 は変更しない。統合 39d92e1168 と I-139 の受入範囲を確認し、新しい宣言つき AST の定理・対照だけを扱う。パーサーには戻らない。
+report: notes/handoff/dots-cycle-673.md
+resume_hint: I-139 の今回の断片は閉じた。次の inbox を待つ。C672 と旧 parser/lexer の作業は変更しない。
