@@ -1,0 +1,2 @@
+PASS real multiline-string fixture contains no block opener and passes the conservative byte gate
+PASS the still-unfixed workbench counts binding-shaped text inside the multiline literal
