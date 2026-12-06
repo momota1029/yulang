@@ -1,0 +1,20 @@
+PASS exact Rust source blob for ancestor cast, record counter and checked final coordinate
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C666.Coordinate.cast_ancestor_exact' depends on axioms: [propext]
+'Dots.I137.C666.Coordinate.checked_child_exact' depends on axioms: [propext]
+'Dots.I137.C666.Coordinate.ancestor_path_exact' depends on axioms: [propext]
+'Dots.I137.C666.Coordinate.ancestor_path_injective_in_bounds' depends on axioms: [propext]
+'Dots.I137.C666.Coordinate.checked_path_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Coordinate.checked_path_determines_parent_and_child' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Coordinate.emit_iff_budget_and_child' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Coordinate.record_ordinal_reservation_independent' depends on axioms: [propext]
+'Dots.I137.C666.Coordinate.u32_coordinate_overflow_not_same_as_path_cast' depends on axioms: [propext, Quot.sound]
+PASS bounded nested path preserves every child coordinate and record counter
+PASS a maximal final child coordinate is still representable
+PASS an out-of-range final child fails even with spare record budget
+PASS a maximal incoming record counter fails despite a representable child
+PASS the previous counter can reserve the final counter value
+PASS wide natural arithmetic contrasts cast ancestor and checked final child
+PASS synthetic omitted ancestor bound loses uniqueness, although final child is checked
+PASS different bounded parents and suffix coordinates do not collapse
+C666 occurrence coordinates PASS: nine strict declarations and eight comparisons; no fresh Rust
