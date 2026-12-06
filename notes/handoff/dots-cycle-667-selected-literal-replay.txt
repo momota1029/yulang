@@ -1,0 +1,14 @@
+C667 incoming scope PASS: three additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.prior_quote_guard_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.complete_range_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.first_mask_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.first_mask_owns_exact_global_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS first live normal string is derived in exact terminal bytes
+PASS same spelling under a line comment cannot supply a literal mask
+PASS prior open block prevents a terminal string-looking mask
+PASS earlier UTF-8 shifts the absolute origin by full byte length
+PASS this first-normal-opener route deliberately declines heredoc mode
+PASS a malformed escape does not establish a clean mask from the first opener
+PASS the quoted-punctuation mask is resolved without a supplied opener offset
+PASS after deriving that mask, the authentic raw punctuation candidates reduce to one
+C667 selected literal PASS: four additional strict declarations and eight controls; no fresh Rust

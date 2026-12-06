@@ -1,0 +1,5 @@
+# Derive the first normal-literal mask from original source
+
+The completed mask no longer needs a supplied numerical quote start for the narrow first-quote path. From the original last-line partition, it checks the preceding root scope, round-trips the exact terminal bytes, scans the text up to its first ASCII quote using the existing conservative prefix lexer, and requires actual code state and the ordinary quote event. A completed local semantic body is then required. The theorem equates this with a written source relation and proves that the returned global mask slices the original native bytes exactly.
+
+The exact quoted-punctuation fixture derives [1173,1186) without a numerical opener supplied. That mask removes byte candidate 1178 and leaves 1187. A quote in an ordinary line comment does not pass, a prior unclosed block does not pass, malformed escapes fail, and triple-quote entry is explicitly declined by this conservative prefix route. The matched byte candidate and source mask are not a new production parser trace. Four strict declarations and eight controls.
