@@ -1,0 +1,28 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+committed registry versions and checksums: 22 matched
+entry.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1180, 1180..1187, 1188..1202]); local recoveries []
+no-call.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal None; local recoveries []
+utf8-prefix.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1160..1183, 1183..1190, 1191..1205]); local recoveries []
+unselectable.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1180, 1180..1196, 1197..1211]); local recoveries []
+extra-space.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1158..1181, 1181..1188, 1189..1203]); local recoveries []
+line-comment.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal None; local recoveries []
+open-block-comment.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal None; local recoveries []
+reserved-argument.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1180, 1180..1187, 1188..1197]); local recoveries [StructuralRecovery { kind: Missing, range: 1192..1192, ordinal: 0, path: [Root, BindingStatement, BindingBody, OperatorChain, MlArgument, OperatorChain, ParenthesizedExpression, OperatorChain, IfExpression, IfArm, Condition, OperatorChain], direct_root_ordinal: Some(21) }, StructuralRecovery { kind: Missing, range: 1196..1196, ordinal: 1, path: [Root, BindingStatement, BindingBody, OperatorChain, MlArgument, OperatorChain, ParenthesizedExpression, OperatorChain, IfExpression, ElseArm], direct_root_ordinal: Some(21) }]
+field-entry.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1185, 1185..1192, 1193..1208]); local recoveries []
+companion-entry.yu: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1230..1259, 1259..1266, 1267..1290]); local recoveries []
+operator before first root module: preamble 0..43, imports 0, local ["+"]; effective plus true, render false;          terminal Some([1200..1223, 1223..1230, 1231..1245]); local recoveries []
+same operator after first nonheader: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1200..1223, 1223..1230, 1231..1245]); local recoveries []
+two separate bindings in one physical line: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal None; local recoveries []
+punctuation inside UTF-8 string: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1188, 1188..1195, 1196..1211]); local recoveries []
+modifier gap comment: preamble 0..51, imports 0, local ["+"]; effective plus true, render false;          terminal Some([1208..1231, 1231..1238, 1239..1253]); local recoveries []
+contextual field .if: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1180, 1180..1183, 1184..1198]); local recoveries []
+same slot with malformed ordinary argument: preamble 0..0, imports 0, local []; effective plus false, render false;          terminal Some([1157..1180, 1180..1183, 1184..1193]); local recoveries [StructuralRecovery { kind: Missing, range: 1188..1188, ordinal: 0, path: [Root, BindingStatement, BindingBody, OperatorChain, MlArgument, OperatorChain, ParenthesizedExpression, OperatorChain, IfExpression, IfArm, Condition, OperatorChain], direct_root_ordinal: Some(21) }, StructuralRecovery { kind: Missing, range: 1192..1192, ordinal: 1, path: [Root, BindingStatement, BindingBody, OperatorChain, MlArgument, OperatorChain, ParenthesizedExpression, OperatorChain, IfExpression, ElseArm], direct_root_ordinal: Some(21) }]
+early named suffix render: preamble 0..34, imports 0, local ["render"]; effective plus false, render true;          terminal None; local recoveries [StructuralRecovery { kind: Missing, range: 1215..1215, ordinal: 0, path: [Root, BindingStatement, BindingBody, OperatorChain, FieldTail], direct_root_ordinal: Some(23) }]
+zero local header, nonempty imported syntax: preamble 0..0, imports 0, local []; effective plus true, render false;          terminal Some([1157..1180, 1180..1187, 1188..1202]); local recoveries []

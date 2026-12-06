@@ -1,0 +1,51 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling fnv v1.0.7
+   Compiling ident_case v1.0.1
+   Compiling strsim v0.11.1
+   Compiling autocfg v1.5.1
+   Compiling seq-macro v0.3.6
+   Compiling text-size v1.1.1
+   Compiling copy-range v0.1.1
+   Compiling rustc-hash v1.1.0
+   Compiling countme v3.0.1
+   Compiling hashbrown v0.14.5
+   Compiling memoffset v0.9.1
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-m64" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/proc-macro2/1f556a046c37a163/out/rustc8CfCfi/symbols.o" "<2 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,libcfg_if-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,liblibc-*,librustc_std_workspace_core-*,liballoc-*,libcore-*,libcompiler_builtins-*}.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/proc-macro2/1f556a046c37a163/out/rustc8CfCfi/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/proc-macro2/1f556a046c37a163/out/build_script_build" "-Wl,--gc-sections" "-pie" "-Wl,-z,relro,-z,now" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: cannot open output file /home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/proc-macro2/1f556a046c37a163/out/build_script_build: No such file or directory
+          collect2: error: ld returned 1 exit status
+          
+
+error: could not compile `proc-macro2` (build script) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-m64" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/quote/a87265b5078f5dd7/out/rustcMcGTT1/symbols.o" "<2 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,libcfg_if-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,liblibc-*,librustc_std_workspace_core-*,liballoc-*,libcore-*,libcompiler_builtins-*}.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/quote/a87265b5078f5dd7/out/rustcMcGTT1/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/quote/a87265b5078f5dd7/out/build_script_build" "-Wl,--gc-sections" "-pie" "-Wl,-z,relro,-z,now" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: cannot open output file /home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/quote/a87265b5078f5dd7/out/build_script_build: No such file or directory
+          collect2: error: ld returned 1 exit status
+          
+
+error: could not compile `quote` (build script) due to 1 previous error
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-m64" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/memoffset/3b5c87dfb90bb2a8/out/rustcddpVgn/symbols.o" "<2 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/autocfg/f2557e2a9aa6b622/out/libautocfg-f2557e2a9aa6b622.rlib" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,libcfg_if-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,liblibc-*,librustc_std_workspace_core-*,liballoc-*,libcore-*,libcompiler_builtins-*}.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/memoffset/3b5c87dfb90bb2a8/out/rustcddpVgn/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/memoffset/3b5c87dfb90bb2a8/out/build_script_build" "-Wl,--gc-sections" "-pie" "-Wl,-z,relro,-z,now" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: cannot open output file /home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/memoffset/3b5c87dfb90bb2a8/out/build_script_build: No such file or directory
+          collect2: error: ld returned 1 exit status
+          
+
+error: could not compile `memoffset` (build script) due to 1 previous error
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-Wl,--version-script=/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/seq-macro/03c6ebfb3aa7e584/out/rustckXfMUg/list" "-Wl,--no-undefined-version" "-m64" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/seq-macro/03c6ebfb3aa7e584/out/rustckXfMUg/symbols.o" "<3 object files omitted>" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/seq-macro/03c6ebfb3aa7e584/out/rustckXfMUg/rmeta.o" "<1 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libproc_macro-*,librustc_literal_escaper-*,libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,libcfg_if-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,liblibc-*,librustc_std_workspace_core-*,liballoc-*,libcore-*,libcompiler_builtins-*}.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/seq-macro/03c6ebfb3aa7e584/out/rustckXfMUg/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/seq-macro/03c6ebfb3aa7e584/out/libseq_macro-03c6ebfb3aa7e584.so" "-Wl,--gc-sections" "-shared" "-Wl,-z,relro,-z,now" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: cannot open output file /home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/comparator/target/debug/build/seq-macro/03c6ebfb3aa7e584/out/libseq_macro-03c6ebfb3aa7e584.so: No such file or directory
+          collect2: error: ld returned 1 exit status
+          
+
+error: could not compile `seq-macro` (lib) due to 1 previous error

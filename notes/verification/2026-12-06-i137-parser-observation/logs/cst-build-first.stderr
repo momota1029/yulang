@@ -1,0 +1,15 @@
+   Compiling source-owner-c662 v0.0.0 (/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/retry)
+error[E0433]: cannot find `SyntaxElement` in `yu_syntax`
+  --> src/bin/cst-probe.rs:13:28
+   |
+13 |                 yu_syntax::SyntaxElement::Node(child) => dump(&child, depth + 1, window),
+   |                            ^^^^^^^^^^^^^ could not find `SyntaxElement` in `yu_syntax`
+
+error[E0433]: cannot find `SyntaxElement` in `yu_syntax`
+  --> src/bin/cst-probe.rs:14:28
+   |
+14 |                 yu_syntax::SyntaxElement::Token(token) => {
+   |                            ^^^^^^^^^^^^^ could not find `SyntaxElement` in `yu_syntax`
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `source-owner-c662` (bin "cst-probe") due to 2 previous errors

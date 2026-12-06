@@ -1,0 +1,27 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling fnv v1.0.7
+   Compiling ident_case v1.0.1
+   Compiling strsim v0.11.1
+   Compiling autocfg v1.5.1
+   Compiling seq-macro v0.3.6
+   Compiling copy-range v0.1.1
+   Compiling text-size v1.1.1
+   Compiling countme v3.0.1
+   Compiling hashbrown v0.14.5
+   Compiling rustc-hash v1.1.0
+   Compiling memoffset v0.9.1
+   Compiling rowan v0.15.17
+   Compiling syn v2.0.119
+   Compiling darling_core v0.21.3
+   Compiling darling_macro v0.21.3
+   Compiling darling v0.21.3
+   Compiling reborrow-generic-derive v0.1.1
+   Compiling reborrow-generic v0.1.2
+   Compiling chasa v0.5.0
+   Compiling chasa-recover v0.2.0 (/home/momota1029/yulang-parser-obs-2026-12-06/crates/chasa-recover)
+   Compiling yu-syntax v0.1.0 (/home/momota1029/yulang-parser-obs-2026-12-06/crates/yu-syntax)
+   Compiling source-owner-c662 v0.0.0 (/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/retry)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 16.14s
+     Running `target/debug/source-owner-c662 '/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/notes/design/i137-c661/fixtures' '/home/momota1029/.local/state/fuzukue/home%momota1029%fuzukue/workspaces/ddb3d4b5f5d1732409aeb2dd65b99f42a7cf1450c8880b05e55bf4e009cf6ead/worker-CfEw3H/i137.lGNWTfXW/notes/design/i137-c662/fixtures'`
