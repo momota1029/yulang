@@ -3,9 +3,9 @@
 cycle: 662
 status: running
 started: 2026-12-06T01:26:55Z
-updated: 2026-12-06T01:36:56.382Z
-elapsed_min: 10.0
-activity: I-137: 先頭の mod で区切れる候補範囲と同じ構文木所有・回復判定を Lean 検証中
+updated: 2026-12-06T01:46:56.321Z
+elapsed_min: 20.0
+activity: I-137: 原本バイトから3窓を予測し、同一所有・回復対照21件を確認
 workspace: yulang-c662
-last_local_commit: d582598cc4ddc9b6d4b33866c0cfd2e46f0250aa
-resume_hint: C662 の狭い入口と CST 比較器を続行。新たな実パーサー実行は Cargo 不在で未確認。
+last_local_commit: 62c1ae6f3bccd5ec42eace8cbf38a412ab73e50a
+resume_hint: 冒頭 mod の狭い scope と出典を Lean 検証。実 Rust の新結果は監督役に再走依頼。
