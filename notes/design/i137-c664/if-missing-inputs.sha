@@ -1,0 +1,7 @@
+d47065b923168d91f040209afe10f591b6e7bc40  expression/if_expr.rs
+05ecc7e0bea34adb25b46cfbaf47145ee28d50f7  expression/required_operand.rs
+12d1f129a919d2d5db9409d45a47d5e51754fadf  expression/delimited.rs
+afc1942bf8ccb6e73e3cb84d5f3ccc3638499915  lexical/observation.rs
+9022d0197f3694be261b451d1311f29340026f2b  lexical/stops.rs
+73ffe2841dd56496523305fa16b2b89521a0364d  lexical/item.rs
+df8221768f7224c64d0ce48e920c5d765a2cf628  fixtures/reserved-argument.yu

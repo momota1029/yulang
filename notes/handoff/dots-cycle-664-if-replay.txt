@@ -1,0 +1,17 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS six pinned Rust source blobs and one original raw fixture
+'Dots.I137.C664.IfMissing.allLeading_eq_payloadStart' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.IfMissing.partialLeading_before_payloadStart' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.IfMissing.else_condition_stops_before_nud' does not depend on any axioms
+'Dots.I137.C664.IfMissing.emitted_condition_prevents_parent_duplicate' does not depend on any axioms
+'Dots.I137.C664.IfMissing.positions_from_selected_branches' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.IfMissing.common_prefix_translate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C664.IfMissing.width_and_order' depends on axioms: [propext, Quot.sound]
+PASS exact original file roundtrip and single selected terminal suffix
+PASS original fixture positions are the payload points
+PASS three added UTF-8 bytes before the terminal move both points by three
+PASS extra gap before else moves both points
+PASS extra gap after else moves only its body point
+PASS ordinary identifier admission does not consume an active else stop
+PASS without the contextual stop the otherwise identical NUD enters
+C664 if-missing PASS: seven strict declarations, seven raw and local comparisons; no Rust executed
