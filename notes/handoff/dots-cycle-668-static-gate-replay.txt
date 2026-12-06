@@ -1,0 +1,17 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+C668 occurrence bridge PASS: five strict declarations and nine controls; no fresh Rust
+'Dots.I137.C668.gate_reply_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.never_changes_normal_route' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.diagnostic_preserves_old_packet_and_owned_query' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C668.static_route_does_not_require_success' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.absent_gate_cannot_create_diagnostics' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS same original with independent synthetic occurrence keeps the exact old packet
+PASS missing projection blocks a pending old diagnostic, not its normal reply
+PASS an impossible empty old diagnostic is not promoted to a source result
+PASS no old static scan result stays absent even when the occurrence is valid
+PASS wrong source cannot borrow a diagnostic but does not change the separate normal route
+PASS original unselectable spelling can keep the model diagnostic without any candidate selection input
+C668 static gate PASS: five strict declarations and six controls; no fresh Rust
