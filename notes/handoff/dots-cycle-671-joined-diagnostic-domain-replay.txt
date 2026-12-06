@@ -1,0 +1,43 @@
+'Dots.I137.C670.host_match_iff_exact_admission' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.host_witness_implies_pure_original_spelling' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.equivalence_reduces_to_the_single_native_completeness_direction' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.no_diagnostic_can_skip_the_raw_written_side' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.raw_scoped_reader_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.absent_native_product_is_not_a_raw_source_failure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.submitted_packet_matches_exact_old_scanner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.exact_scanner_plus_host_match_suffices' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.submitted_diagnostic_is_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.projected_submission_cannot_accept_swapped_faults' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.native_completeness_implies_diagnostic_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.function_exact_on_nonempty_static_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.diagnostic_completeness_iff_run_on_the_written_nonempty_slice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.absence_of_static_packet_rules_out_diagnostic_independent_of_native' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.two_guards_need_agree_only_on_the_diagnostic_arm' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.calibrated_guard_reads_raw_under_diagnostic_only_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.calibrating_the_guard_on_clean_or_failed_inputs_cannot_change_the_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.original_domain_and_composed_result_under_diagnostic_only_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS clean written call may have no product, yet filling the unused guard keeps the real original resolved trace
+PASS with a genuine nonempty scanner result the same missing acquisition is not excused by raw spelling
+PASS nonempty exact diagnostic uses a supplied controlled product rather than the fallback guard
+PASS changing an unused guard cannot rescue failed original loader, even when forced true
+C671 joined original domain with diagnostic-only native obligation PASS: 4 new declarations and 4 controls; native completeness remains a premise
