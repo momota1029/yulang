@@ -1,0 +1,23 @@
+C667 binding head PASS: four additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C668.clean_chunk_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.quote_boundary_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.masks_fuel_sound' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.literal_progress' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.masks_fuel_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.trace_ranges' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.trace_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.multi_masks_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.multi_mask_global_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS unchanged quoted original retains its sole literal at exact byte range 1173..1186
+PASS unchanged reserved and extra-space originals are both lexical-only positives
+PASS unchanged open-block and line-comment originals fail clean terminal traversal
+PASS two literals survive with the same carried closing-parenthesis stack
+PASS UTF-8 and fake markers are extracted from their exact original bytes
+PASS malformed closing bracket after the second literal cannot escape the carried stack
+PASS unfinished third literal refuses the whole traversal, not two apparently safe masks
+PASS unsupported tilde opener inside the line is rejected at the real boundary
+PASS a quote inside a block comment is not reclassified as a literal
+PASS a completed quote does not clear a subsequent unclosed block comment
+PASS closing text inside a first literal cannot discharge the actual bracket stack
+PASS empty normal literal has two physical bytes, not a zero-width mask
+C668 multi literal PASS: nine strict declarations and twelve controls; no fresh Rust
