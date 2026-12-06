@@ -1,0 +1,17 @@
+C667 auto windows PASS: five additional strict declarations and eight controls; no fresh Rust
+C667 recovery rejection PASS: four additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.verify_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.verified_plan_matches_scoped_agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.no_known_projection_no_verified_plan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.verified_plan_cannot_contain_known_missing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS fully raw-derived coordinates agree with a synthetic known-local observation
+PASS unknown recovery is a genuine stopped state for automatic agreement
+PASS an in-window zero-width recovery rejects the internally derived plan
+PASS separate syntactic window cannot be borrowed from a similar root
+PASS same geometry in a different source is rejected
+PASS authored reserved has a raw plan but unknown Rust result does not count as agreement
+PASS reported historical Missing rejects the actual raw plan and synthetic matching CST
+PASS prior open block cannot be overridden by a synthetic positive CST
+C667 source agreement PASS: four additional strict declarations and eight controls; no fresh Rust

@@ -1,0 +1,5 @@
+# Raw-derived fixture plan plus an original-source-bound held observation
+
+The narrow physical candidate selector no longer takes numerical offsets or caller-provided masks. The agreement check additionally requires the exact original path and bytes and a separately supplied held CST/known recovery satisfying the independently stated observer relation at the same returned three ranges. The proof runs both directions for this jointly stated relation. An in-window zero-width report at either endpoint or an unavailable recovery list makes the result fail.
+
+Historical reserved-argument evidence at byte 1192 is a control on the exact original bytes, with an expressly synthetic CST; it rejects. A synthetic positive observation also cannot override the earlier open-block-comment guard. None of these controls obtains a genuine Rust CST by itself. This is a proposed envelope around evidence, not the frozen source-only I-137 theorem or an implementation change. Four strict declarations and eight controls.
