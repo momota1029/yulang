@@ -1,0 +1,13 @@
+C669 full call admission PASS: 6 strict declarations and 10 controls; no fresh Rust
+'Dots.I137.C669.success_implies_raw' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.rejected_spelling_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.diagnosed_success_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.no_snapshot_known_valid_spelling' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS entry.yu: clean shape and unavailable recovery cannot confuse spelling or snapshot status
+PASS duplicate or absent original is above syntax and capture in modeled order
+PASS same category distinguishes a broken root from a distinct lexical byte window
+PASS wrong lexical occurrence is not reported as parser unavailability
+PASS reserved-argument.yu: clean shape and unavailable recovery cannot confuse spelling or snapshot status
+PASS field-if.yu: clean shape and unavailable recovery cannot confuse spelling or snapshot status
+PASS field-if-with-reserved-argument.yu: clean shape and unavailable recovery cannot confuse spelling or snapshot status
+C669 failure status PASS: 4 strict declarations and 7 controls; no fresh Rust
