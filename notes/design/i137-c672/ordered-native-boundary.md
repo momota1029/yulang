@@ -1,0 +1,5 @@
+# I-137: reduce arbitrary submitted diagnostic packets to the remaining syntax obligation
+
+The authored ordered-effect relation from the previous archive packet is equivalent to the exact nonempty static output. On that slice only, assuming the fixed guard reflects the independently defined occurrence predicate, checking any submitted diagnostic is equivalent to the original ordered list together with that occurrence. The checker does not ask for an arbitrary native witness or forgive a changed/duplicated/reordered list; any list outside the ordered original relation is rejected for every possible guard. A true empty scanner result never makes the diagnostic constructor with an empty list legal. The original C650 result predicate follows from the strengthened relation rather than being changed.
+
+The proof explicitly quantifies over a purported fixed syntax implementation and its remaining semantic premise. It does not establish the premise, identify a native parse, or freeze I-137. Controlled true, false and unknown values in the replay test the interface only.

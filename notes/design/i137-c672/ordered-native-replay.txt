@@ -1,0 +1,18 @@
+'Dots.I137.C672.Ordered.base_exact_ordered_acceptance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C672.Ordered.the_only_submissions_that_need_acquisition_are_ordered_original_diagnostics' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.Ordered.guarded_packet_iff_exact_order_and_native_condition' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.Ordered.strengthened_ordered_diagnostic_refines_the_frozen_written_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.Ordered.nonordered_packet_is_rejected_with_every_implemented_gate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS verified original ordering is precisely where the controlled external guard matters
+PASS reordered packet cannot change verdict even with a true guard
+PASS duplicate physical method provenance does not make a duplicate fault acceptable
+PASS an empty diagnostic constructor is not a successful empty scanner result
+PASS unknown and false remain distinct at exactly the required native observation
