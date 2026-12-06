@@ -1,0 +1,27 @@
+PASS pinned independent C650 originals and clean variant
+C670 immutable product model PASS: 3 strict declarations and 10 controls; no native conformance claim
+'Dots.I137.C670.run_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.previously_resolved_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.both_original_endpoints_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.accepted_diagnostic_packet_is_original_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.model_diagnostic_still_depends_only_on_witness_not_candidate_availability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.token_origin_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.packet_origins_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.origin_checked_old_diagnostic_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.origin_check_does_not_change_resolved' depends on axioms: [propext]
+'Dots.I137.C670.checked_diagnostic_has_old_exact_origins_and_new_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS four audited spelling and byte-window references reread on the exact three C650 originals
+PASS model preserves the exact frozen audit descriptor on both endpoints
+PASS extra-space.yu: exact audit references still match; the source gate alone changes verdict
+PASS reserved-argument.yu: exact audit references still match; the source gate alone changes verdict
+PASS open-block-comment.yu: exact audit references still match; the source gate alone changes verdict
+PASS no-call.yu: exact audit references still match; the source gate alone changes verdict
+PASS a changed ordinal or duplicate packet does not pass exact identity even if window membership matches
+PASS moving the cited byte range or switching role and implementation provenance cannot pass
+PASS an old diagnostic supplied for changed spare bytes is not replayed against the wrong source
+PASS unavailable parser and provenance check do not interfere with the normal static route
+C670 original submission and static-origin closure PASS: 10 strict declarations and 10 controls; no native conformance claim
