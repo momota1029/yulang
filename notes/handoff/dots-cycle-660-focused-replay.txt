@@ -412,3 +412,190 @@ C660 focused replay PASS
 
 === LiteralReplay660 (exit 0) ===
 'C660.archived_and_inserted_where_reject_borrowed_reports660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ReleaseReplay660 (exit 0) ===
+'C660.two_originals_agree_on_retained_token660' depends on axioms: [propext]
+'C660.two_originals_agree_on_all_release_tokens660' depends on axioms: [propext]
+'C660.archived_and_inserted_where_have_same_release_bytes660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CompleteDeferred660 (exit 0) ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+
+=== RecordView660 ===
+
+=== ReadyRecord660 ===
+'C660.verified_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_file_window_is_not_an_anchor660' depends on axioms: [propext]
+'C660.ready_actual_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ConcreteModels660 ===
+'C660.concrete_original_models660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== DemandExact660 ===
+'C660.demand_record_view_exact660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.the_two_generated_views_agree660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ReadyDomain660 ===
+'C660.written_ready_head_was_kept660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.kept_first_argument_matched660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.matching_renumbered_fields660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.ready_record_field_comes_from_original_match660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== RecordModels660 ===
+'C660.checked_record_model_exists_exactly_above_seed660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleFiles660 ===
+'C660.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.entry_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.argument_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleData660 ===
+
+=== CycleHead660 ===
+'C660.child_head' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.cycle_guarded' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleWhere660 ===
+'C660.child_where' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.source_cycle_written' depends on axioms: [propext]
+
+=== CycleMethod660 ===
+'C660.raw_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.static_child_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleLex660 ===
+'C660.candidate_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleStatic660 ===
+'C660.read_cycle_methods' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.all_cycle_names' depends on axioms: [propext, Quot.sound]
+'C660.read_static' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleFinal660 ===
+'C660.unchanged_prelude' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.input_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_typed_k2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_joint_k2_certificate660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== VisibilityLedger660 ===
+'C660.ordinary_typed_recovers_source_input660' depends on axioms: [propext]
+'C660.ordinary_typed_result_is_written660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.checked_ordinary_visibility_ledger660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== AttachmentLedger660 ===
+'C660.admitted_graph_iff_typed_result660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.checked_rows_equiv_raw_original660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.prior_upper_never_claims_ordinary_rows660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_static_fault_never_claims_ordinary_rows660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== WhereKind660 ===
+'C660.checked_loaded_where_arguments_are_not_row_binders660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.written_where_windows_exclude_row_binder660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.authentic_candidate_where_uses_only_value_vars660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_kind_where_argument_cannot_authenticate660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== NonBorrow660 ===
+'C660.checks_joint_iff_its_computed_report660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.different_ordinary_results_cannot_be_borrowed660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== LiteralAntiBorrow660 ===
+'C660.archived_and_inserted_where_reject_borrowed_reports660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ReleaseStable660 ===
+'C660.two_originals_agree_on_retained_token660' depends on axioms: [propext]
+'C660.two_originals_agree_on_all_release_tokens660' depends on axioms: [propext]
+'C660.archived_and_inserted_where_have_same_release_bytes660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ReadinessGuard660 ===
+'C660.checked_ready_does_not_replace_unready660' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS unchanged archived producer, original where capture, K2, retained release and physical graph
+PASS deleting exactly the where line restores the original ready outcome without changing the row graph
+PASS unchanged physical row graph is not authority for a borrowed non-K2 decision or dictionary
+PASS privacy alone hides the where candidate but does not delete its loaded physical row
+PASS changing only the outer record field prevents capture and K2 without removing the loaded row
+PASS an ordinary where input cannot borrow the distinct effect-row binder
+PASS making the callback pure removes the lower effect but cannot erase first-position K2
+PASS a loaded private wrong method is diagnosed before election even though raw rows remain readable
+PASS original missing associated output preserves kept head, raw row graph and release but blocks borrowed ready dictionary
+C660 focused replay PASS
+
+=== I137Replay660 (exit 0) ===
+C651 public checker, unchanged source: supervisor probes from I-137 integration 5000431825d0f1bb0aac32d4f765054f8a57eaa2
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS typed application embeds exactly the three independent C650 originals
+PASS real occurrence and exact old diagnostic, all four original token windows
+PASS same membership with a duplicate still fails the exact executable packet
+PASS C650 accepts the stale packet on original no-call bytes
+PASS C651 rejects the no-call result and packet despite the same static fault
+PASS ordinal one before the occurrence fails
+PASS ordinal one past the occurrence fails
+PASS loaded child path at the same ordinal fails
+PASS real call with no matching method still gives the exact loaded diagnostic
+PASS line-comment lookalike fails despite a successful old scan
+PASS three extra UTF-8 bytes before the unchanged call move both window endpoints by three
+PASS counterexample: the scanner accepts the call text after an unmatched block-comment opener
+PASS counterexample: the scanner accepts the reserved words if else as an ordinary argument
+PASS canonical spacing limit: a second space before = keeps the scan but loses the diagnostic
+PASS clean input preserves the complete resolved answer, trace and wire
+PASS replacement corrupts an existing unloaded file without changing its path
+PASS unloaded replacement preserves a nonempty diagnostic and a resolved result
+Strict original-direction, malformed-argument and duplicate-packet proof probes:
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.input_only_iff651
+  (files : List OriginalFile) (q : OriginalOccurrence) :
+  (∃ p s,
+      StaticWritten files q p s ∧
+        ((CleanSourceWritten651 p ∧ ∀ (d : MethodFault), ¬MethodFaultWritten s d) ∨
+          OccurrenceWritten files p.call ∧ ∃ d, MethodFaultWritten s d)) ↔
+    ∃ out, ResultWritten651 files q out ∧ checkPilot651 files q out = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.check651_resolved_iff
+  (files : List OriginalFile) (q : OriginalOccurrence) (a : Pilot648) :
+  checkPilot651 files q (Pilot650.resolved a) = true ↔ checkPilot650 files q (Pilot650.resolved a) = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651
+  (files : List OriginalFile) (q : OriginalOccurrence) (e : ReadEntry) (p : PackedEntry) (s : LoadedMethods)
+  (path : String) (bytes : ByteArray) (loaded : EntryReadWritten files q.path e) (packed : PackedWritten e q p)
+  (roster : LoadedMethodsWritten p s)
+  (outside : path ≠ q.path ∧ ∀ (c : DirectChild), c ∈ e.children → path ≠ c.name ++ ".yu") :
+  runPilot651 (replacePayload files path bytes) q = runPilot651 files q
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_original_application' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_false_with_fault' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_plain_line_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_reserved_argument_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_written_packet_allows_duplicate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+C651 exact supervisor Lean repro PASS (including expected old false acceptances)
+
+=== I137Intake660 (exit 0) ===
+'I137Intake660.no_isolated_window_classifier_separates660' does not depend on any axioms
+I-137 exact windows agree in Lean runtime; opener physically precedes the selected window
