@@ -130,3 +130,37 @@ window yields a plausible spelling.
 [Ownership and terminal-seam verification](../../handoff/dots-cycle-661-ownership-replay.txt).
 Run `replay-ownership.sh REPOSITORY LEAN_BINARY VERIFIED_C661_LITERAL_OBJECTS FRESH_OUT`
 after the supplemental replay.
+
+## Exact negative application and remaining operator scope
+
+For each exact authored open-comment and malformed-argument entry,
+`no_diagnostic_for_open_comment661` and
+`no_diagnostic_for_malformed_argument661` reject **every** proposed
+static diagnostic at original path and ordinal 21.
+`no_static_return_exact_mutations661` excludes a static diagnostic from
+the executable entry as well. The proof uses uniqueness of the actual
+terminal LF seam, so it does not rely on a prepared guard success or
+a guessed offset. The entire constructed bundles are byte-compared
+with the original independent audit fixtures; the old pilot accepts
+the old packet, and the new Lean runtime returns none for both.
+`spaced_original_source661` constructs the written occurrence for
+the exact spaced entry and the executable Lean test retains the original
+packet. Run `replay-rejects.sh` after the ownership replay.
+
+One explicit boundary remains. Inserting a local
+`pub infix (released) ...` heading before the declarations gives a
+new source that the un-narrowed candidate still diagnoses. This is a
+Lean scope-control observation, **not a reproduced Rust mismatch**.
+The Rust `parse_file` implementation
+[combines external and local header operators](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/full_parse.rs#L402-L427),
+so an empty external environment alone cannot settle this probe.
+The optional `OperatorEnvelope661` variant conservatively refuses
+explicit declaration-looking prefix lines, leaves the clean route
+unchanged, and passes the 20 prior runtime controls under that extra
+restriction. It does not prove absence of all active operator definitions
+or coverage of all valid source, and it is not applied to the canonical
+prototype or production parser. Run `replay-operator-envelope.sh` for
+the two boundary checks and rerun suite.
+
+[Rejection and scope-envelope logs](../../handoff/dots-cycle-661-rejection-replay.txt).
+The actual parser scope still needs a choice and comparison; no freeze.

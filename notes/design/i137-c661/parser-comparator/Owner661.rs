@@ -106,5 +106,34 @@ fn main() {
         if let Some(want) = audited_ranges {
             assert_eq!(owned, Some(want), "{name}: physical byte windows");
         }
+        if name == "reserved-argument.yu" {
+            for point in [1192, 1196] {
+                assert!(local.iter().any(|r| r.range() == &(point..point)),
+                    "{name}: expected supervisor's zero-width recovery at {point}");
+            }
+        }
     }
+
+    // Additional scope probe, not part of the pinned historical truth table.
+    // Empty external syntax does not disable locally declared operators.
+    let baseline = fs::read_to_string(dir.join("entry.yu")).unwrap();
+    let header_end = "mod spare;\n\n";
+    let declaration = "pub infix (released) 5.0.0 5.0.1 = \\x -> \\y -> x\n\n";
+    let variant: Arc<str> = baseline
+        .replace(header_end, &(header_end.to_owned() + declaration))
+        .into();
+    let end = variant.strip_suffix('\n').expect("final LF").len();
+    let start = variant[..end].rfind('\n').map(|n| n + 1).unwrap_or(0);
+    let window = start..end;
+    let header = Arc::new(scan_header(Arc::clone(&variant)));
+    let local_operators = header.operators().len();
+    let parsed = parse_file(variant, header, Arc::new(SyntaxEnvironment::empty()));
+    let projected = parsed.try_structural_recoveries().expect("structural projection");
+    let root = parsed.source_root();
+    let located = terminal_windows(root.syntax(), &window);
+    let local: Vec<_> = projected.iter()
+        .filter(|r| covers_or_is_zero_width_at(&window, r.range()))
+        .collect();
+    println!("operator scope probe (exploratory, no asserted expected parser output): \
+        declared operators = {local_operators}, terminal = {located:?}, recovery = {local:?}");
 }

@@ -72,3 +72,13 @@ explicitly puts these children in source order. The
 lists three kinds. Reject a range intersecting the candidate or a zero-width
 point at either boundary; do not silently drop missing-node evidence.
 These are source-review anchors, not an independent run of the draft.
+
+The draft now prints the owned receiver, field and argument ranges,
+asserts the known physical coordinates for the original and shifted
+variants, and separately prints the dynamic-operator control without
+assuming an outcome. The control uses the same mutation tested in Lean.
+For a pinned checkout with a local Cargo dependency cache:
+`bash run.sh PINNED_PARSER_CHECKOUT PINNED_FIXTURES NEW_SCRATCH`.
+The script verifies the Git tree and fixture blobs and uses offline Cargo
+without altering the parser checkout. Its shell syntax was checked;
+the Rust compile and execution were not run in C661.

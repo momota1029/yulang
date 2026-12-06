@@ -1,0 +1,72 @@
+C661 exact authored rejections. Fresh object directory based on public ownership proof fe974f7927928d65b6eae3c0f6081749f1af80ba.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS focused strict LiteralPrefix661
+PASS focused strict RejectedTerminal661
+PASS focused strict ExactRejects661
+PASS 8 additional audited declarations and 3 repeated prerequisite declarations
+PASS 4 complete original byte / returned packet runtime checks
+'I137Prefix661.actual_common_root661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.prefix_as_blocks661' depends on axioms: [propext, Quot.sound]
+'I137Prefix661.actual_prefix661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.actual_prefix_size661' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.constructed_slices661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.reject_other_anchors661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.rejects_bad_terminal661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.no_diagnostic_for_open_comment661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.no_diagnostic_for_malformed_argument661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.no_static_return_exact_mutations661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.spaced_original_source661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS exact frozen winner and spare are the same kernel proof files
+PASS open-block-comment: entire exact fixture is the kernel mutation, old accepts, new returns none
+PASS reserved-argument: entire exact fixture is the kernel mutation, old accepts, new returns none
+PASS entire spaced fixture equals the original plus its one gap change, accepts exact packet
+
+Optional conservative operator scope envelope. Canonical C661 route unchanged.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 3 strict operator-envelope declarations, two scope-boundary checks and 20 rerun controls
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.operator_screen_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.scoped_diagnostic_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.scoped_resolved_unchanged' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS scope-boundary witness: Lean pilot still admits a source containing the inserted infix declaration; Rust classification untested
+PASS optional scope envelope excludes the authored heading before diagnosis; production parser unchanged
+PASS original: exact authored window, diagnosis, four original token windows
+PASS original aligns with exact C651 packet, not a same-membership duplicate
+PASS wrong ordinals and wrong original path do not alias the operation
+PASS no call and line-comment cases reject despite the same old static packet
+PASS preceding unmatched block comment rejects unchanged 57-byte call, old C651 accepted
+PASS if else is not an ordinary argument; old accepted both run and submitted packet
+PASS extra horizontal space is admitted, with unmodified published packet and shifted original endpoint
+PASS unselectable method gives the static diagnosis without a candidate
+PASS three physical UTF-8 bytes shift both endpoints, not the referenced diagnostics
+PASS same length, offset and terminal bytes as open comment, but preceding line comment ends
+PASS balanced nested comments admit; remaining outer comment rejects
+PASS earlier unterminated delimiter does not borrow root position
+PASS plain string hides slash-star; block comment hides quote
+PASS complete resolved answer, source trace and old wire remain unchanged
+PASS replacement of existing unloaded bytes preserves both exact routes
+PASS field-entry: inherited upper source, exact diagnosis and clean route
+PASS companion-entry: inherited upper source, exact diagnosis and clean route
+PASS other inherited terminal receiver forms use real one-call token structure
+PASS two unrelated nodes or unfilled structures do not constitute one call
+PASS unsupported source modes fail closed instead of lending root state
+C661 scoped guard runtime PASS

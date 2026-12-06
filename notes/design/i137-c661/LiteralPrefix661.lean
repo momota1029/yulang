@@ -339,6 +339,29 @@ theorem prefix_as_blocks661 : originalBefore661 =
     String.intercalate_singleton, String.append_assoc,
     groups0, groups1, groups2, groups3, groups4, groups5, groups6, groups7, groups8, groups9, groups10, groups11, groups12, groups13, groups14, groups15, groups16, groups17, groups18, groups19, groups20]
 
+def actualCommon661 : String :=
+  String.intercalate "\n\n" oldBodyBlocks661 ++ "\n\n"
+
+private def commonGroups : List String := g0 ++ g1 ++ g2 ++ g3 ++ g4 ++ g5 ++ g6 ++ g7 ++ g8 ++ g9 ++ g10 ++ g11 ++ g12 ++ g13 ++ g14 ++ g15 ++ g16 ++ g17 ++ g18 ++ g19
+
+theorem actual_common_root661 : RootWritten actualCommon661.toList := by
+  have split : parts = commonGroups ++ g20 := rfl
+  have roots : ∀ x ∈ commonGroups, RootWritten x.toList := by
+    intro x hx
+    apply partsOK
+    rw [split]
+    exact List.mem_append_left _ hx
+  have common : actualCommon661 = joinLines commonGroups := by
+    simp only [actualCommon661, commonGroups, join_append, oldBodyBlocks661,
+      String.intercalate_cons_cons, String.intercalate_singleton, String.append_assoc,
+      groups0, groups1, groups2, groups3, groups4, groups5, groups6, groups7, groups8, groups9, groups10, groups11, groups12, groups13, groups14, groups15, groups16, groups17, groups18, groups19]
+  rw [common]
+  rcases combine _ roots with no | yes
+  · contradiction
+  · exact yes
+
+#print axioms actual_common_root661
+
 #print axioms prefix_as_blocks661
 
 #print axioms actual_prefix661
