@@ -1,0 +1,17 @@
+PASS exact pinned authored UTF-8 quoted-punctuation fixture
+C667 literal run PASS: thirteen additional strict declarations and ten controls; no fresh Rust
+'Dots.I137.C667.Quotes.consumeOpener_bounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.admitted_opener_exact_ascii_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.from_opener_partition' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.from_opener_never_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.from_opener_exact_native_ranges' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.no_ascii_quote_no_candidate' depends on axioms: [propext]
+PASS Unicode typographic opener is not an ASCII literal candidate
+PASS adjacent ASCII quotes represent a locally complete empty normal string
+PASS three-quote opener does not lose a fourth quote in a later rejected run
+PASS four-quote opener requires the later whole four-quote close
+PASS after choosing opener, a nonempty interpolation exits before its code body
+PASS exact authored quoted receiver owns [1173,1186) as native bytes
+PASS the counterfeit dot marker falls strictly inside that owned window
+PASS the later literal closing-punctuation candidate remains outside the string
+C667 literal opener PASS: six additional strict declarations and eight controls; no fresh Rust
