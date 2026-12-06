@@ -1,0 +1,16 @@
+'Dots.I137.C671.native_completeness_implies_diagnostic_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.function_exact_on_nonempty_static_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.diagnostic_completeness_iff_run_on_the_written_nonempty_slice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.absence_of_static_packet_rules_out_diagnostic_independent_of_native' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS same authored source reaches scanner in both cases; only the faulting child creates a diagnostic obligation
+PASS missing native acquisition is an unmet diagnostic obligation on real raw spelling with real nonempty packet
+PASS clean loaded bundle has no diagnostic regardless of whether acquisition is attempted
+PASS open-block-comment.yu: scanner packet alone does not trigger the native obligation
+PASS reserved-argument.yu: scanner packet alone does not trigger the native obligation
+C671 nonempty static completeness slice PASS: 4 strict declarations and 5 controls; native obligation open
