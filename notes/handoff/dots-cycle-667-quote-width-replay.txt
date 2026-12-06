@@ -1,0 +1,19 @@
+PASS exact pinned source files for ordinary literal and recovery quote-width decisions
+C666 native line extent PASS: eight additional strict declarations and twelve comparisons; no fresh Rust
+'Dots.I137.C667.Quotes.quote_codec_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.exact_quote_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.raw_run_native' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.raw_opener_and_close_agree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.accepted_double_opener_leaves_one' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.opener_heredoc_has_at_least_three' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.exact_heredoc_close_only' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.wrong_run_is_opaque_payload_not_terminator' depends on axioms: [propext]
+PASS two ASCII quotes leave a normal opener and a possible close
+PASS three ASCII quotes are consumed as a maximal heredoc opener
+PASS a fourth ASCII quote is part of the opener width rather than a partial close
+PASS four quotes are not a three-quote heredoc terminator
+PASS a shorter positive run is opaque content for a larger heredoc
+PASS the exact run closes the heredoc without reading following Unicode
+PASS Unicode typographic quotes are not ASCII delimiter bytes
+PASS ordinary string uses only the first byte of a positive quote run
+C667 quote width PASS: eight additional strict declarations and eight model controls; no fresh Rust
