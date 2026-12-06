@@ -1,0 +1,37 @@
+Supplemental I-137 audit on C661, distinct from full Rust/parity verification.
+New sequential verification objects; canonical dependencies from GitHub readback d4f8b103ece817aeaf28aed479cc33d166c79b9a.
+Focused Lean exit 0; standard axioms only.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS focused strict Join661
+PASS focused strict LiteralPrefix661
+PASS focused strict LiteralTokens661
+PASS focused strict Reframe661
+PASS focused strict Contrast661
+PASS focused strict Literal661
+PASS focused strict Duplicate661
+PASS 12 supplemental declarations; only standard axioms
+PASS 4 exact byte/ordered-packet runtime checks
+'I137Prefix661.reads_append_line' depends on axioms: [propext]
+'I137Prefix661.prefix_as_blocks661' depends on axioms: [propext, Quot.sound]
+'I137Prefix661.actual_prefix661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.actual_prefix_size661' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.audited_call_source661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.raw_joined_blocks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'I137Prefix661.same_position_opposite_boundary661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.malformed_fixture_no_witness661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.spaced_fixture_has_witness661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.expects_original_source661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.exact_original_diagnostic661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.exact_duplicate_boundary661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS actual original bytes equal the public kernel proof input and terminal offsets
+PASS exact open-comment fixture instantiates the marker contrast with same total length and terminal window
+PASS malformed and spaced theorem inputs are the exact two terminal fixture lines
+PASS real source mutation keeps missing-first and exact declaration order; reversed submission rejected

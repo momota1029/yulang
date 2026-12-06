@@ -141,3 +141,72 @@ Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133
 'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+
+=== fresh public candidate replay, first publication ===
+Canonical sources and exact fixture blobs rematerialized from
+d4f8b103ece817aeaf28aed479cc33d166c79b9a.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 14 exact frozen audit fixture blobs
+PASS focused strict Yulang/I137C661Prefix
+PASS focused strict Yulang/I137C661Terminal
+PASS focused strict Yulang/I137C661TokenLex
+PASS focused strict Yulang/I137C661Source
+PASS focused strict Yulang/I137C661Ordered
+PASS focused strict Yulang/I137C661Transport
+PASS 14 canonical audit declarations; only standard axioms
+PASS 20 exact original, contrast, or scope-runtime checks
+'I137Prefix661.root_exact' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.tokenizer_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.written_line_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.terminal_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.occurrence_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.resolved_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.keeps_diagnostic_packet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.replace_unloaded_equal661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.ordered_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.original_order_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_written_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.accepted_has_written_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.input_produces_checked_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS original: exact authored window, diagnosis, four original token windows
+PASS original aligns with exact C651 packet, not a same-membership duplicate
+PASS wrong ordinals and wrong original path do not alias the operation
+PASS no call and line-comment cases reject despite the same old static packet
+PASS preceding unmatched block comment rejects unchanged 57-byte call, old C651 accepted
+PASS if else is not an ordinary argument; old accepted both run and submitted packet
+PASS extra horizontal space is admitted, with unmodified published packet and shifted original endpoint
+PASS unselectable method gives the static diagnosis without a candidate
+PASS three physical UTF-8 bytes shift both endpoints, not the referenced diagnostics
+PASS same length, offset and terminal bytes as open comment, but preceding line comment ends
+PASS balanced nested comments admit; remaining outer comment rejects
+PASS earlier unterminated delimiter does not borrow root position
+PASS plain string hides slash-star; block comment hides quote
+PASS complete resolved answer, source trace and old wire remain unchanged
+PASS replacement of existing unloaded bytes preserves both exact routes
+PASS field-entry: inherited upper source, exact diagnosis and clean route
+PASS companion-entry: inherited upper source, exact diagnosis and clean route
+PASS other inherited terminal receiver forms use real one-call token structure
+PASS two unrelated nodes or unfilled structures do not constitute one call
+PASS unsupported source modes fail closed instead of lending root state
+C661 scoped guard runtime PASS

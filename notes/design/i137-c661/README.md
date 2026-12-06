@@ -77,3 +77,33 @@ route stay unchanged. [CST comparator](parser-comparator/README.md)
 is a draft, not executed here. Real-parser correspondence is not proved
 in general; the I-137 proposition and three-cycle count have not been
 fixed. I-134's final freeze stays pending.
+
+## Literal application and ordered contrasts
+
+The kernel checked `exact_original_diagnostic661` for the exact frozen
+C651 audit bundle and its original ordinal 21. The C661 witness reads
+the original prefix as 67 physical lines, combines the traces only
+across physical LF seams, reconnects the old verified block partition,
+and checks both fresh physical UTF-8 slices. There is no whole-input
+kernel evaluation assumption and no prepared lexical state provided by
+the caller. `actual_prefix_size661` proves the prefix length 1145.
+The auxiliary `Reframe661` is an audit-only alias of the frozen locator
+to expose its already-existing text projection to the kernel; no
+production parser or frozen artifact changes.
+
+Separately `same_position_opposite_boundary661` shows that, after any
+root-valid LF prefix, the equal-sized `/*` and `//` variants change the
+incoming state despite identical terminal coordinates. Independent
+written-token witnesses prove the malformed and spaced terminal
+contrasts. The old membership-only relation admits a duplicate of the
+actual fault; the new independent sequence relation does not, by
+`exact_duplicate_boundary661`. A real-source two-extra-method contrast
+returns the missing signature first, then the two extras in their
+written order, and rejects the reversed packet.
+
+[Supplemental strict replay evidence](../../handoff/dots-cycle-661-literal-replay.txt).
+Run `replay-literals.sh REPOSITORY LEAN_BINARY VERIFIED_C661_OBJECTS FRESH_OUT`
+after the canonical candidate replay. The written-relation and exact
+application proofs are kernel checked; the four additional tests check
+exact file bytes and a multi-fault packet in the executable Lean runtime.
+Those are separate evidence from the previous independent Rust results.
