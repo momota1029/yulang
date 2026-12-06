@@ -1,0 +1,4 @@
+541c5d0f458d88a3b6876c3bcf7737952f108c61  operator_compilation.rs
+d15b96cadd55006715bbbdc0452ec08c1b102fce  operator_table.rs
+298957dcc696571ff1e45d3844cb483ac472713c  syntax_environment.rs
+30f008a682c62da533dbac673782e344d3d77c3e  declaration/use_decl.rs

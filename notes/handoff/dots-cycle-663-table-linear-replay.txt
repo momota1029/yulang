@@ -1,0 +1,35 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 4 pinned Rust operator/header source blobs, no Rust binary invoked
+'PrefixLinear663.read_width_exact' depends on axioms: [propext]
+'PrefixLinear663.take_width_for_event' depends on axioms: [propext, Quot.sound]
+'PrefixLinear663.fast_explanation_exact' depends on axioms: [propext, Quot.sound]
+'PrefixLinear663.explain_fast_empty_exact' depends on axioms: [propext, Quot.sound]
+'EffectiveTable663.merge_preserves_existing' depends on axioms: [propext]
+'EffectiveTable663.exact_effective_lookup' depends on axioms: [propext, Quot.sound]
+'EffectiveTable663.chosen_empty_context_stays_empty' does not depend on any axioms
+'EffectiveTable663.exact_imported_site_wins' depends on axioms: [propext, Quot.sound]
+'EffectiveTable663.later_local_fills_different_fixity' does not depend on any axioms
+'EffectiveTable663.neither_one_sided_emptiness_is_enough' does not depend on any axioms
+'SealedHeader663.sealed_head_exact' does not depend on any axioms
+'SealedHeader663.sealed_no_local_facts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SealedHeader663.source_seal_with_empty_imports663' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SealedHeader663.late_source_text_cannot_cancel_an_imported_capability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS entry: exact full-prefix explanation
+SOURCE entry: Snapshot.accepted { mode := I137Prefix661.Region.code, closes := [] }
+PASS prefix-lone-target: exact full-prefix explanation
+SOURCE prefix-lone-target: Snapshot.blocked 1086 1049 (PrefixExplain663.Reason.missingEscapeTarget)
+PASS prefix-good-target: exact full-prefix explanation
+SOURCE prefix-good-target: Snapshot.accepted { mode := I137Prefix661.Region.code, closes := [] }
+PASS prefix-unicode-target: exact full-prefix explanation
+SOURCE prefix-unicode-target: Snapshot.blocked 1086 1049 (PrefixExplain663.Reason.unicodeEscapeScope)
+PASS synthetic scalar tape 917
+LOCAL 917 scalars 3011283 / 896413 ns
+PASS synthetic scalar tape 2717
+LOCAL 2717 scalars 20985129 / 2658931 ns
+PASS synthetic scalar tape 6317
+LOCAL 6317 scalars 82237965 / 6397151 ns
+PASS synthetic scalar tape 11717
+LOCAL 11717 scalars 242582402 / 11559519 ns
+C663 additional PASS: 14 scoped Lean declarations and 8 explanation replays
