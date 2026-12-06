@@ -1,0 +1,19 @@
+C667 Unicode escape PASS: eleven additional strict declarations and fourteen controls; no fresh Rust
+'Dots.I137.C667.Quotes.byte_hex_low' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.scalar_hex_ascii' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.hex_codec_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.native_hex_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.escape_native_partition' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.local_missing_events_independent_at_eof' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.local_immediate_brace_owns_one_byte' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.positive_width_for_any_nonempty_error' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.local_error_range_positive' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ASCII hexdigits stop before a fullwidth digit without part of its UTF-8 bytes
+PASS native raw detector does not accept Unicode letters as ASCII hex
+PASS four-byte scalar produces full error extent between one-byte hex and brace
+PASS two-byte scalar error has a following zero-width missing brace at the caller quote
+PASS immediate empty brace has missing hex before consuming exactly one brace byte
+PASS two independent missing slots may share the same EOF point
+PASS percent is not in the escape's owned byte events
+PASS malformed EOF has error followed by one local missing brace, not two
+C667 Unicode byte ranges PASS: nine additional strict declarations and eight model controls; no fresh Rust
