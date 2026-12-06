@@ -1,0 +1,18 @@
+C667 literal opener PASS: six additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.classify_outside_exact' depends on axioms: [propext]
+'Dots.I137.C667.Mask.classify_positive_inside' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.classify_crossing_exact' depends on axioms: [propext]
+'Dots.I137.C667.Mask.classify_origin_invariant' depends on axioms: [propext]
+'Dots.I137.C667.Mask.candidates_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.outside_candidates_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.fully_inside_never_outside' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.complete_literal_requires_clean_result' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS an exact nonempty interval owned by a literal is an inside candidate
+PASS left and right adjacency are disjoint under half-open ranges
+PASS straddling the boundary is neither inside nor outside
+PASS bad escape does not establish a clean literal mask
+PASS delegated code does not establish a complete literal mask
+PASS empty needle does not create one candidate for every byte
+PASS unmasked authored fixture has exactly two punctuation candidates
+PASS masking the completed literal leaves only the later raw punctuation candidate
+C667 masked delimiter PASS: eight additional strict declarations and eight controls; no fresh Rust
