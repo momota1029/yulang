@@ -1,0 +1,18 @@
+C667 format ownership PASS: ten additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Quotes.esc_partition' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.format_step_partition' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.literal_step_partition' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.escape_consumes_lead' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.format_consumes_lead' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.literal_advance_consumes' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.literal_advance_shrinks' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.known_code_other_than_empty_hands_off' depends on axioms: [propext, Quot.sound]
+PASS isolated semantic closing quote after malformed escape remains for the owner
+PASS normal escaped quote followed by another quote advances without consuming the close
+PASS Unicode escape consumes its brace without exposing the caller quote
+PASS malformed Unicode escape stops with raw payload kept and caller percent untouched
+PASS quote within raw format cannot end the selected string even with synthetic empty child
+PASS nonempty interpolation body is handed off including a call-looking expression
+PASS missing opening brace is a format stop rather than a closing literal
+PASS whole wrong-width run advances without creating a closing subrun
+C667 literal step PASS: eight additional strict declarations and eight controls; no fresh Rust
