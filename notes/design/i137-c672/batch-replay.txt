@@ -1,0 +1,15 @@
+'Dots.I137.C672.any_iff_contains_native' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.no_batch_request_means_every_filling_is_irrelevant' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.different_verdicts_change_a_batch_with_a_native_request' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.batch_answer_changes_exactly_at_a_demand' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.a_batch_with_demand_has_no_verdict_independent_answer' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.replay_from_a_single_native_verdict_matches_archived_checks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.no_demand_makes_the_batch_effect_free' depends on axioms: [propext]
+'Dots.I137.C672.at_demand_the_batch_is_one_read' depends on axioms: [propext]
+PASS same original query: two exact submissions share one read; order preserved
+PASS same original query: acquisition failure remains unknown only at sensitive slots
+PASS batch of altered reports requests no native acquisition
+PASS clean original query with mixed submissions keeps actual normal-answer equality
+PASS empty batch does not run its observer

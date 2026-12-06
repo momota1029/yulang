@@ -1,0 +1,5 @@
+# I-137: one native acquisition for a fixed byte bundle and occurrence
+
+Several callers can submit results for one immutable, already resolved source bundle and one occurrence. All sensitivity is to the same diagnostic-occurrence proposition, proved in Demand672. This packet proves that the batch takes zero native reads if no exact original diagnostic is submitted; otherwise, one native observation suffices for all submissions in order. Zero cannot suffice in the second case for a deterministic verifier that sees only the static plan and must agree under either possible native verdict. In the original C650 two-fault fixture, two exact submissions interleaved with corrupted ones use only one actual callback; unavailable remains unknown at those exact positions only.
+
+This is deliberately a same-query statement, not a cache keyed by file size, fingerprint, or physical ranges, and it does not merge two different paths, revisions, occurrences, or syntax environments. It accepts no arbitrary result in place of a native observation.
