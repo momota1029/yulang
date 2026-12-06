@@ -1,0 +1,21 @@
+C669 whole source relocation PASS: 36 strict declarations and 10 controls; no fresh Rust
+'Dots.I137.C669.shifted_touch_exact' depends on axioms: [propext]
+'Dots.I137.C669.shifted_interference_exact' depends on axioms: [propext]
+'Dots.I137.C669.combined_recovery_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.foreign_left_prefix_is_safe' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.safe_prefix_reduces_to_original' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.a_zero_width_prefix_at_left_remains_blocking' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.hits_bases_add' depends on axioms: [propext]
+'Dots.I137.C669.hits_over_unmarked_prepend' depends on axioms: [propext]
+'Dots.I137.C669.selected_with_unmarked_prepend' depends on axioms: [propext]
+'Dots.I137.C669.combined_select_and_recover' depends on axioms: [propext, Quot.sound]
+PASS positive-width older recovery just touching the left endpoint is disjoint
+PASS foreign zero-width recovery at the same endpoint cannot be discarded
+PASS relocating both axes preserves same-owner veto arbitrarily far from the call
+PASS EOF-width zero recovery remains on the new closed boundary
+PASS unknown prefix and unknown suffix are each still unknown
+PASS disjoint known prefix plus known safe suffix preserves the original verdict
+PASS raw direct-child index and node-only ordinal move by two different prefix counts
+PASS combined chosen coordinates require both known projections and exclude boundary touch
+PASS an additional marked root child invalidates uniqueness before any recovery narrowing
+C669 recovery composition PASS: 10 strict declarations and 9 controls; no fresh Rust
