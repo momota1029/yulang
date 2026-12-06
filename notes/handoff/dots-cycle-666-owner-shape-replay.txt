@@ -1,0 +1,14 @@
+C666 root selection PASS: eight additional strict declarations and eight comparisons; no fresh Rust
+'Dots.I137.C666.OwnerShape.singleton_mem_iff' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.OwnerShape.only_body_iff' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.OwnerShape.independent_body_intro' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.OwnerShape.inspect_shape_exact' depends on axioms: [propext, Quot.sound]
+PASS one direct body with one complete chain returns the three exact windows
+PASS two identical modeled bodies are not a singleton
+PASS a body nested under an unrelated sibling is not a direct body
+PASS receiver and argument from one chain cannot borrow a field from the next
+PASS the inner grouped expression must have the exact outer argument span
+PASS a one-byte gap between receiver and field invalidates the chain window
+PASS a complete argument cannot end before the advertised final anchor
+PASS two nested argument nodes do not masquerade as one contained chain
+C666 owner shape PASS: four additional strict declarations and eight comparisons; no fresh Rust
