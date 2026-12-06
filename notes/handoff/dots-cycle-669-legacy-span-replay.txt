@@ -1,0 +1,20 @@
+C669 failure status PASS: 4 strict declarations and 7 controls; no fresh Rust
+PASS projection byte-identical to six pinned frozen C651 source blobs
+'Dots.I137.C669.old_exact_name_reader_accepts_contextual_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C669.old_check_is_blind_to_bytes_outside_supplied_window' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C669.two_distinct_sources_can_share_old_span_verdict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C669.original_spelling_rejection_is_final' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS entry.yu: measured original [1145,1202), C651 span reader true, C669 raw model true
+PASS extra-space.yu: measured original [1145,1203), C651 span reader false, C669 raw model true
+PASS reserved-argument.yu: measured original [1145,1197), C651 span reader true, C669 raw model false
+PASS open-block-comment.yu: measured original [1148,1205), C651 span reader true, C669 raw model false
+PASS line-comment.yu: measured original [1145,1205), C651 span reader false, C669 raw model false
+PASS utf8-prefix.yu: measured original [1148,1205), C651 span reader true, C669 raw model true
+PASS field-if-with-reserved-argument.yu: measured original [1145,1193), C651 span reader true, C669 raw model false
+C669 legacy span differential PASS: 4 strict declarations and 7 original-byte controls; no fresh Rust
