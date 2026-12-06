@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 661
-status: running
+status: completed
 started: 2026-12-06T00:25:47.000Z
-updated: 2026-12-06T01:15:48.127Z
+updated: 2026-12-06T01:15:56.356Z
 elapsed_min: 50
-activity: 公開版の一貫リプレイは52宣言すべて合格。元の三窓・誤受理・空白対照を読み戻して確定。
+activity: I-137の原本・誤受理2件・空白対照をLeanで検証し、公開済み。
 workspace: yulang-c661 (cloud workspace label)
 last_local_commit: 1de0e7859f4abc528e6d2f119d64fc71d707c328
-resume_hint: C661の原本と厳格ログを参照。I-137はRust照合が残り未固定。
+report: dots-cycle-661.md
+resume_hint: 実パーサーの同一所有と演算子環境、文脈依存のフィールド名を照合。I-137・I-134は未固定。
