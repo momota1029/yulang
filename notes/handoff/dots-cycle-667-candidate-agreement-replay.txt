@@ -1,0 +1,19 @@
+C667 candidate windows PASS: four additional strict declarations and ten controls; no fresh Rust
+C666 original-window guard PASS: four additional strict declarations and eight comparisons; no fresh Rust
+'Dots.I137.C667.Mask.view_injective' depends on axioms: [propext]
+'Dots.I137.C667.Mask.check_agreement_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.agreement_needs_known_recovery' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.agreement_does_not_attest_outside_raw_shape' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS matching synthetic source envelope and supplied observation agree
+PASS an independently wrong held field extent is not repaired by the raw oracle
+PASS unknown recovery is not allowed to count as clean despite all three ranges
+PASS same-owner recovery elsewhere still blocks the agreement
+PASS a nonempty unrelated range wholly after the right edge is disjoint
+PASS same original bytes cannot repoint the observation to another file path
+PASS same-length byte edit cannot be hidden by matching ranges
+PASS caller cannot substitute a different terminal window with the same extent end
+PASS a raw candidate in an owned zone cannot be promoted by matching held windows
+PASS a duplicate marked direct root is rejected instead of picking the right-looking one
+C667 candidate agreement PASS: four additional strict declarations and ten controls; no fresh Rust
