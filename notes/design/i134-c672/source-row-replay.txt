@@ -1,0 +1,13 @@
+'Dots.I134.C672.Row.at_one_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Row.source_catalogue_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Row.authored_body_selection_is_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Row.infer_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Row.empty_effect_row_is_witnessed_purity_not_failed_search' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS authored original trace produces one exact operation key with no payload type parameters
+PASS visible canonical pure body yields a successful empty row, not failed lookup
+PASS failed provider resolution is not converted to an empty row
+PASS unequal occurrence names never borrow a valid operation receipt
+PASS the written modifier changes source provenance, not the operation key in this extraction
+PASS ambiguous original bindings are neither inferred pure nor assigned an operation
