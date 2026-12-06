@@ -1,0 +1,7 @@
+'C662OriginStudy.regular_record_erases_node_number' depends on axioms: [propext]
+'C662OriginStudy.source_view_equal_value_separate_numbers' depends on axioms: [propext]
+'C662OriginStudy.authored_preludes_do_not_exchange_occurrence_number' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C662OriginStudy.local_shift_still_requires_exact_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C662OriginStudy.demand_capture_preserves_actual_number' depends on axioms: [propext, Classical.choice, Quot.sound]
