@@ -1,0 +1,19 @@
+PASS exact pinned Rust Item source and original C651 fixture blob
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C666.Extent.size_append' depends on axioms: [propext]
+'Dots.I137.C666.Extent.exact_partition' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.established_extent_slide' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.recovered_width_from_unread' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.emit_next_part' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.undersized_successor_not_a_zero_start' depends on axioms: [propext]
+'Dots.I137.C666.Extent.joined_width' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.unread_exact_raw' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.Extent.raw_payload_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS original reserved-argument raw UTF-8 roundtrip and exact terminal predecessor
+PASS raw fixture: before emission owns one byte of trivia and four payload bytes
+PASS raw fixture: after emitting trivia the payload remains put and unread starts at 1192
+PASS a UTF-8 prefix insertion shifts the model by three bytes without changing raw payload
+PASS emitting the one multibyte trivia part shifts only the unread start by seven bytes
+PASS out-of-range part counts and insufficient successors reject rather than truncate
+PASS equal-width trivia cannot authenticate its raw text
+C666 extent PASS: nine strict declarations and seven comparisons; no fresh Rust
