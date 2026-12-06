@@ -1,0 +1,21 @@
+C666 held root PASS: one additional strict declaration and eight comparisons; no fresh Rust
+C666 terminal window PASS: four additional strict declarations and eight comparisons; no fresh Rust
+'Dots.I137.C666.OriginalWindowGuard.inspect_original_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.OriginalWindowGuard.wrong_raw_always_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C666.OriginalWindowGuard.wrong_path_always_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C666.OriginalWindowGuard.equation_of_arrays_not_a_parser_theorem' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS exact original and known supplied complete observation are admitted
+PASS same-length mutation cannot reuse the old stored source bytes
+PASS same raw bytes cannot make a differently named source receipt match
+PASS authentic matching CRLF bytes do not license reuse of an LF endpoint
+PASS an exact original without final LF is not a fixture of this comparator
+PASS exact origin cannot turn an unavailable recovery projection into a clean one
+PASS right-edge zero-width recovery remains incoherent with a clean observation
+PASS agreeing copies deliberately do not attest the synthetic tree is real
+C666 original-window guard PASS: four additional strict declarations and eight comparisons; no fresh Rust
