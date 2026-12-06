@@ -1,0 +1,5 @@
+# Source-derived raw plan removes all external numeric position hints
+
+The returned plan is characterized by the original terminal window, the conservative zero-or-one quote-mask envelope, unique clear matches for the fixed ASCII equivalent of “equals + space + left parenthesis” and “right parenthesis + dot” within that window, and the byte-envelope guard. No numeric receiver origin, delimiter position, mask, or terminal window is supplied to the executable. Positive ranges stay ordered and preserve the actual spans. If more than one candidate could be chosen, this deliberately narrow fixture oracle returns none.
+
+The exact quoted-punctuation file gives only the later marker and previously matched three native ranges. Extra-space also derives its raw ranges. Open-block-comment fails earlier scope. Reserved-argument still gives the raw plan, showing why original bytes and physical order alone are not proof of parser acceptance, especially in a recovered argument. Five additional strict declarations and eight model comparisons; actual Rust parser output remains outstanding.

@@ -1,0 +1,15 @@
+C667 automatic masks PASS: four additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.scoped_candidates_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.only_nat_iff' depends on axioms: [propext]
+'Dots.I137.C667.Mask.auto_plan_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.auto_plan_uses_actual_coordinates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.no_automatic_masks_no_physical_plan' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS more than one unmasked right-parenthesis dot candidate is outside this envelope
+PASS multiple outer opener needles are not resolved by arbitrary first match
+PASS a second terminal quote region is outside the represented automatic envelope
+PASS without any quote or supplied positions a simple physical candidate is recovered
+PASS original raw plan without supplied offsets: reserved-argument
+PASS original raw plan without supplied offsets: extra-space
+PASS original raw plan without supplied offsets: open-block-comment
+PASS quoted counterfeit source yields the later marker with an internally derived mask
+C667 auto windows PASS: five additional strict declarations and eight controls; no fresh Rust
