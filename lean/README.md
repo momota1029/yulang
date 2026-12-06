@@ -4853,3 +4853,13 @@ the admitted source fragment and remaining obligations.
 ### C660: original first-position recursive record interpretation
 
 - `GeneralDeclarativeI65I74SurfaceA2I134RecordView660` is the bounded view of the independent original producer back-edge and the written record capture. The recursive item is a guarded regular block; the outer field is retained. Theorems compare the exact reads, show finite-depth separation of distinct labels, and are audited in `Audit.I134RecordView660`. This does not add a general nominal, effect, or parser rule and does not freeze I-134.
+
+### C661: I-137 scoped source prototype (not frozen)
+
+- `Yulang.I137C661Transport` brings the original UTF-8 prefix, complete
+  terminal binding, and exact ordered prior diagnostics into a bounded
+  independent written relation. `Audit.I137C661` checks the listed
+  focused theorems. This adds no production parser route and does not
+  assert general `yu-syntax` parity. The admitted envelope, exact
+  audit-fixture outcomes and remaining parser comparison are in
+  `notes/design/i137-c661/README.md`.

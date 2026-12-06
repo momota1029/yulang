@@ -1,0 +1,68 @@
+mod winner;
+
+mod spare;
+
+enum grain = sprout
+
+enum pebble = chip
+
+enum cobalt = blue
+
+enum ochre = gold
+
+role Rise 'x:
+    type out = cobalt
+    our x.rise: () -> str
+    our x.rise u = "左の既定"
+
+role Settle 'x:
+    type note = ochre
+    our x.settle: () -> str
+    our x.settle u = "右の既定 🌙"
+
+role Pack 'x:
+    type out
+    type witness
+    our x.pack: () -> out
+
+impl Rise pebble:
+    type out = ochre
+    our x.rise u = "石"
+
+impl Rise grain:
+    type out = cobalt
+    our x.rise u = "芽"
+
+impl Settle grain
+
+impl Pack (list 'a):
+    where 'a: Rise(out = 'p)
+    where 'a: Settle(note = ochre)
+    type out = 'p
+    type witness = list 'a::out
+    our x.pack u = cobalt::blue
+
+role Render 'x 'y:
+    our x.render: 'y -> str
+
+role AuditOne 'x:
+    our x.audit: () -> str
+
+role AuditPair 'x 'y:
+    our x.render: 'y -> str
+
+role DefaultAudit 'x:
+    our x.audit: () -> str
+    our x.audit u = "既定 🦊"
+
+role DefaultPair 'x 'y:
+    our x.render: 'y -> str
+    our x.render y = "二項 🦊"
+
+role Unrelated 'x 'y:
+    our x.alternate: 'y -> str
+
+my wind(v: cobalt) = {again: wind v}
+
+my released = [grain::sprout].pack ()
+my answer  = ({slot: wind released}).render (cobalt::blue)

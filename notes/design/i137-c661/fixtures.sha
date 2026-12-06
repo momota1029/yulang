@@ -1,0 +1,14 @@
+61a7490e8329d5363b600d4e438fa2b2dbc013b1 notes/design/i137-c661/fixtures/1-my-extra.yu
+395e8376e7a3c1f266fe4b3dd0e9cb81537ce7f0 notes/design/i137-c661/fixtures/clean.yu
+d9a3412d20afac996a58a60f68a487cc9eaa3876 notes/design/i137-c661/fixtures/companion-entry.yu
+5b9842139f93815fe0ad0db88f96bd09e773b840 notes/design/i137-c661/fixtures/companion-winner.yu
+3fc2aca88cc8d452756022d207b30f5c1dce0e70 notes/design/i137-c661/fixtures/entry.yu
+f535dc8a85231a6f24b6f042bbd6b2e2609ace90 notes/design/i137-c661/fixtures/extra-space.yu
+5dbe3040fd056c91e11d2f2643efb35dd4760d0c notes/design/i137-c661/fixtures/field-entry.yu
+db2c3d728b831df0043c2f460539a4d339eb6bf7 notes/design/i137-c661/fixtures/line-comment.yu
+82e7aceaf0a527f47cac504924296c8bfee8d088 notes/design/i137-c661/fixtures/no-call.yu
+39460690288ee380784fb97a0cc7144bab516e0d notes/design/i137-c661/fixtures/open-block-comment.yu
+df8221768f7224c64d0ce48e920c5d765a2cf628 notes/design/i137-c661/fixtures/reserved-argument.yu
+8ad415c503fc8cbd3e45c3335c8174d3d467229b notes/design/i137-c661/fixtures/unselectable.yu
+68ca6c02513ad290e33c971ad02535d5d966c362 notes/design/i137-c661/fixtures/utf8-prefix.yu
+66dba0ac4065e5f034f506cb648f44e22a0f0379 notes/design/i137-c661/fixtures/winner.yu

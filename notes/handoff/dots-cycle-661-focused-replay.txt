@@ -1,0 +1,143 @@
+C661 focused verification for I-137 pre-freeze candidate (not production yu-syntax parity).
+Base C651 dependency checkout e6bdab26ea1c7767eaadc4b89bbf67018ae19705, prior public strict objects; integration audit/fixtures 5000431825d0f1bb0aac32d4f765054f8a57eaa2.
+New canonical closure built in a fresh object directory; Lean -j 1 --trust=0 -DwarningAsError=true.
+Full lake build, full Audit root and Rust parser not run in C661.
+
+=== canon: exit 0 ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 14 exact frozen audit fixture blobs
+PASS focused strict Yulang/I137C661Prefix
+PASS focused strict Yulang/I137C661Terminal
+PASS focused strict Yulang/I137C661TokenLex
+PASS focused strict Yulang/I137C661Source
+PASS focused strict Yulang/I137C661Ordered
+PASS focused strict Yulang/I137C661Transport
+PASS 14 canonical audit declarations; only standard axioms
+PASS 20 exact original, contrast, or scope-runtime checks
+'I137Prefix661.root_exact' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.tokenizer_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.written_line_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.terminal_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.occurrence_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.resolved_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.keeps_diagnostic_packet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.replace_unloaded_equal661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.ordered_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.original_order_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_written_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.accepted_has_written_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.input_produces_checked_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS original: exact authored window, diagnosis, four original token windows
+PASS original aligns with exact C651 packet, not a same-membership duplicate
+PASS wrong ordinals and wrong original path do not alias the operation
+PASS no call and line-comment cases reject despite the same old static packet
+PASS preceding unmatched block comment rejects unchanged 57-byte call, old C651 accepted
+PASS if else is not an ordinary argument; old accepted both run and submitted packet
+PASS extra horizontal space is admitted, with unmodified published packet and shifted original endpoint
+PASS unselectable method gives the static diagnosis without a candidate
+PASS three physical UTF-8 bytes shift both endpoints, not the referenced diagnostics
+PASS same length, offset and terminal bytes as open comment, but preceding line comment ends
+PASS balanced nested comments admit; remaining outer comment rejects
+PASS earlier unterminated delimiter does not borrow root position
+PASS plain string hides slash-star; block comment hides quote
+PASS complete resolved answer, source trace and old wire remain unchanged
+PASS replacement of existing unloaded bytes preserves both exact routes
+PASS field-entry: inherited upper source, exact diagnosis and clean route
+PASS companion-entry: inherited upper source, exact diagnosis and clean route
+PASS other inherited terminal receiver forms use real one-call token structure
+PASS two unrelated nodes or unfilled structures do not constitute one call
+PASS unsupported source modes fail closed instead of lending root state
+C661 scoped guard runtime PASS
+
+=== old-runtime: exit 0 ===
+PASS entry: exact supervisor bytes
+PASS winner: exact supervisor bytes
+PASS 1-my-extra: exact supervisor bytes
+PASS audit original: exact old and new diagnosis including original windows
+PASS packed occurrence is the exact original call byte window
+PASS only the call line is replaced, same terminal ordinal and declaration packet
+PASS new checker refuses the old no-call packet
+PASS original bytes, forged occurrence: { path := "entry.yu", row := 20 }
+PASS original bytes, forged occurrence: { path := "entry.yu", row := 22 }
+PASS original bytes, forged occurrence: { path := "winner.yu", row := 21 }
+PASS written occurrence does not require a matching candidate, election or wire
+PASS clean route preserves exact old report, wire and trace
+PASS field-entry: static fault gate covers existing upper syntax
+PASS companion-entry: static fault gate covers existing upper syntax
+PASS actual unread invalid UTF-8 changes neither diagnostic nor clean answer
+
+=== supervisor-runtime: exit 0 ===
+PASS typed application embeds exactly the three independent C650 originals
+PASS real occurrence and exact old diagnostic, all four original token windows
+PASS same membership with a duplicate still fails the exact executable packet
+PASS C650 accepts the stale packet on original no-call bytes
+PASS C651 rejects the no-call result and packet despite the same static fault
+PASS ordinal one before the occurrence fails
+PASS ordinal one past the occurrence fails
+PASS loaded child path at the same ordinal fails
+PASS real call with no matching method still gives the exact loaded diagnostic
+PASS line-comment lookalike fails despite a successful old scan
+PASS three extra UTF-8 bytes before the unchanged call move both window endpoints by three
+PASS counterexample: the scanner accepts the call text after an unmatched block-comment opener
+PASS counterexample: the scanner accepts the reserved words if else as an ordinary argument
+PASS canonical spacing limit: a second space before = keeps the scan but loses the diagnostic
+PASS clean input preserves the complete resolved answer, trace and wire
+PASS replacement corrupts an existing unloaded file without changing its path
+PASS unloaded replacement preserves a nonempty diagnostic and a resolved result
+
+=== supervisor-directions: exit 0 ===
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.input_only_iff651
+  (files : List OriginalFile) (q : OriginalOccurrence) :
+  (∃ p s,
+      StaticWritten files q p s ∧
+        ((CleanSourceWritten651 p ∧ ∀ (d : MethodFault), ¬MethodFaultWritten s d) ∨
+          OccurrenceWritten files p.call ∧ ∃ d, MethodFaultWritten s d)) ↔
+    ∃ out, ResultWritten651 files q out ∧ checkPilot651 files q out = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.check651_resolved_iff
+  (files : List OriginalFile) (q : OriginalOccurrence) (a : Pilot648) :
+  checkPilot651 files q (Pilot650.resolved a) = true ↔ checkPilot650 files q (Pilot650.resolved a) = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651
+  (files : List OriginalFile) (q : OriginalOccurrence) (e : ReadEntry) (p : PackedEntry) (s : LoadedMethods)
+  (path : String) (bytes : ByteArray) (loaded : EntryReadWritten files q.path e) (packed : PackedWritten e q p)
+  (roster : LoadedMethodsWritten p s)
+  (outside : path ≠ q.path ∧ ∀ (c : DirectChild), c ∈ e.children → path ≠ c.name ++ ".yu") :
+  runPilot651 (replacePayload files path bytes) q = runPilot651 files q
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_original_application' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_false_with_fault' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_plain_line_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_reserved_argument_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_written_packet_allows_duplicate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

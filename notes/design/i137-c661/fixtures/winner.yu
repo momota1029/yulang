@@ -1,0 +1,2 @@
+our impl Render ({slot: 'a}) cobalt:
+    our x.render y = "選定 🌠"

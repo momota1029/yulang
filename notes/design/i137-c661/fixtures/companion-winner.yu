@@ -1,0 +1,2 @@
+our impl Render frame 'a:
+    our x.render y = "候補 🌠"

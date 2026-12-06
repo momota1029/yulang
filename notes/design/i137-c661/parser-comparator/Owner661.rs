@@ -1,0 +1,98 @@
+// Follow-up comparator for a checkout of integration/m1-final
+// 5000431825d0f1bb0aac32d4f765054f8a57eaa2.
+// Draft for a Cargo-equipped environment. Not executed in C661.
+use std::{env, fs, ops::Range, path::Path, sync::Arc};
+
+use yu_syntax::{SyntaxEnvironment, SyntaxKind as K, SyntaxNode, parse_file, scan_header};
+
+fn extent(node: &SyntaxNode) -> Range<usize> {
+    let range = node.text_range();
+    usize::from(range.start())..usize::from(range.end())
+}
+
+fn covers_or_is_zero_width_at(w: &Range<usize>, r: &Range<usize>) -> bool {
+    if r.is_empty() {
+        w.start <= r.start && r.start <= w.end
+    } else {
+        r.start < w.end && w.start < r.end
+    }
+}
+
+fn owns_terminal_call(root: &SyntaxNode, w: &Range<usize>) -> bool {
+    let mut hits = root.children().filter(|statement| {
+        if statement.kind() != K::BindingStatement {
+            return false;
+        }
+        let has_exact_my = statement.descendants_with_tokens().any(|element| {
+            let Some(t) = element.into_token() else { return false };
+            t.kind() == K::MyKw && usize::from(t.text_range().start()) == w.start
+        });
+        if !has_exact_my {
+            return false;
+        }
+        let Some(body) = statement.children().find(|n| n.kind() == K::BindingBody) else {
+            return false;
+        };
+        let Some(chain) = body.children().find(|n| n.kind() == K::OperatorChain) else {
+            return false;
+        };
+        let nodes: Vec<_> = chain.children().collect();
+        let [recv, field, arg] = nodes.as_slice() else { return false };
+        // Direct source-order siblings of one outer chain, not existential
+        // descendants possibly from separate calls or recovered statements.
+        if recv.kind() != K::ParenthesizedExpression
+            || field.kind() != K::FieldTail
+            || arg.kind() != K::MlArgument
+            || extent(recv).end != extent(field).start
+            || extent(field).end >= extent(arg).start
+            || extent(arg).end != w.end
+        {
+            return false;
+        }
+        let inner: Vec<_> = arg.children().collect();
+        let [arg_chain] = inner.as_slice() else { return false };
+        if arg_chain.kind() != K::OperatorChain {
+            return false;
+        }
+        let inner: Vec<_> = arg_chain.children().collect();
+        matches!(inner.as_slice(), [group] if group.kind() == K::ParenthesizedExpression)
+    });
+    hits.next().is_some() && hits.next().is_none()
+}
+
+fn main() {
+    let dir = env::args_os().nth(1).expect("pass the fixture directory");
+    let dir = Path::new(&dir);
+    for (name, expected) in [
+        ("entry.yu", true),
+        ("no-call.yu", false),
+        ("utf8-prefix.yu", true),
+        ("unselectable.yu", true),
+        ("extra-space.yu", true),
+        ("line-comment.yu", false),
+        ("open-block-comment.yu", false),
+        ("reserved-argument.yu", false),
+        ("field-entry.yu", true),
+        ("companion-entry.yu", true),
+    ] {
+        let source: Arc<str> = fs::read_to_string(dir.join(name)).unwrap().into();
+        let end = source.strip_suffix('\n').expect("pinned final LF").len();
+        let start = source[..end].rfind('\n').map(|n| n + 1).unwrap_or(0);
+        let window = start..end;
+        let header = Arc::new(scan_header(Arc::clone(&source)));
+        // The exact test environment from the supervisor's C651 comparator;
+        // this probe does not model user-defined operators in other bundles.
+        let parsed = parse_file(source, header, Arc::new(SyntaxEnvironment::empty()));
+        let recoveries = parsed
+            .try_structural_recoveries()
+            .expect("projection failure is not recovery-free syntax");
+        let local: Vec<_> = recoveries
+            .iter()
+            .filter(|r| covers_or_is_zero_width_at(&window, r.range()))
+            .collect();
+        let root = parsed.source_root();
+        let owned = owns_terminal_call(root.syntax(), &window);
+        println!("{name}: one root binding owns call = {owned}; recovery = {local:?}");
+        assert_eq!(owned && local.is_empty(), expected, "{name}");
+    }
+}

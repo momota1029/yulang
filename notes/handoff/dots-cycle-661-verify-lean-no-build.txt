@@ -1,0 +1,9 @@
+Selected-path diff fixture only; C660 root blobs and lake configuration exact; no whole-tree build.
+verify-lean.sh Git blob 127f7383570ee8e459a9e2a904aa601ffb92ab35.
+verify-lean: [changed-path-diff-fixture] @ a509e46 (base b71749408ed901b5148e027362fefb3c2010dd63)
+ok: no removed lines in lean/ since b71749408ed901b5148e027362fefb3c2010dd63
+ok: no sorry/native_decide/axiom-like constructs in added lines
+ok: lake config unchanged (or only SpecExamples*/Main* libs added)
+ok: new files are Yulang modules only
+ok: lean/Audit.lean only appended (plus top import lines)
+verify-lean: PASS (diff checks only, NO build)
