@@ -1,0 +1,30 @@
+PASS exact existing standalone scoped effect kernel, no edits
+C665 frame PASS: 23 additional strict declarations and six scope-limited runtime comparisons, no Rust
+'Dots.I137.C665.ErrorRun.collapsed_of_indexed' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.rawBatchRecords_map' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.grouped_all_fits_exactly' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.grouped_pass_iff_flatten' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.frame_scan_observation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.batch_count_le_fragments' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.budgeted_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.budgeted_grouping' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.unpack_pack_effect' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.unpack_effect_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.pack_effect_injective' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.unpack_pack_occurrence' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.pack_occurrence_injective' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.row_subset_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.capture_condition_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.captured_exports' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.residual_exports' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.releases_export' depends on axioms: [propext]
+'Dots.I134.C665.protect_exports' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS receipt roundtrip retains declared family, argument and repeated barriers
+PASS same spelling in distinct declaring paths cannot be captured by a foreign family
+PASS same family with different argument cannot be captured by another instance
+PASS captured uses full key and no barriers, not just the written family name
+PASS residual preserves exact occurrence order and barriers
+PASS one release keeps the repeated barrier protected
+PASS two releases remove the actual two activations
+PASS numeric key whose argument does not decode is rejected
+C665 composition PASS: 19 new strict declarations and eight runtime comparisons, no fresh Rust
