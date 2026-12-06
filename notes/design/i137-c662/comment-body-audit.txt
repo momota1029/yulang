@@ -1,0 +1,8 @@
+PASS two pinned ordinary Rust block-comment loops checked in source
+'I137CommentBody662.ordinary_body_steps_agree662' depends on axioms: [propext]
+'I137CommentBody662.input_length_is_enough662' depends on axioms: [propext, Quot.sound]
+'I137CommentBody662.consumed_suffix_agrees662' depends on axioms: [propext]
+'I137CommentBody662.eof_is_not_closed662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137CommentBody662.closed_inner_and_outer662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137CommentBody662.exhausted_block_persists662' depends on axioms: [propext, Quot.sound]
+'I137CommentBody662.closed_block_resumes662' depends on axioms: [propext, Quot.sound]

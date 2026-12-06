@@ -1,0 +1,9 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'C662OriginStudy.regular_record_erases_node_number' depends on axioms: [propext]
+'C662OriginStudy.source_view_equal_value_separate_numbers' depends on axioms: [propext]
+'C662OriginStudy.authored_preludes_do_not_exchange_occurrence_number' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C662OriginStudy.local_shift_still_requires_exact_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C662OriginStudy.demand_capture_preserves_actual_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS five conditional I-134 pre-freeze declarations, standard axioms
