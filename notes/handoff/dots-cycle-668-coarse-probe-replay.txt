@@ -1,0 +1,19 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+C668 source gate PASS: three strict declarations and four controls; acquisition contract still open; no fresh Rust
+'Dots.I137.C668.historic_tail_eq_touch_inside_end' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.known_supported_recovery_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.once_past_terminal_end_old_may_be_stricter' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.outside_selected_owner_old_may_be_weaker' depends on axioms: [propext]
+'Dots.I137.C668.forest_sees_member' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.strict_shape_has_both_descendants' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.loose_pair_cannot_create_same_owner' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.old_projection_of_same_owner' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS the two historically reported Missing positions pass both physical filters
+PASS a positive unowned recovery touching only the LF is included by suffix but not by window
+PASS disjoint earlier recovery of same root owner is deliberately stricter in the new guard
+PASS zero-width at the exact terminal end matters to both rules
+PASS two different model owners satisfy separate descendant flags but fail one-owner extraction
+PASS ordered bounded range equivalence survives finite exhaustive offset comparison
+C668 coarse probe PASS: eight strict declarations and six controls; historical scope does not attest same-owner; no fresh Rust
