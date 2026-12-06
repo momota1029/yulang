@@ -1,0 +1,54 @@
+'Dots.I137.C670.archive_has_requested_coordinates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.archived_sites_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.frozen650_static_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.frozen651_static_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.projected_admission_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.repaired_projected_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.frozen651_original_diagnostic_and_submission' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.projected_check_matches_repaired_execution' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.FullArchive.original_c651_guard_is_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.FullArchive.replacement_never_changes_resolved_answer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.FullArchive.replacement_never_changes_resolved_submission' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.FullArchive.exact_scanner_and_replacement_gate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.joined_model_keeps_the_actual_archived_normal_backend' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.joined_model_agrees_with_diagnostic_projection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.joined_model_submissions_require_exact_constructor_and_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS original C650 normal role: archived role resolver, wire and source trace are equal even with an always-false new gate
+PASS unary default: archived role resolver, wire and source trace are equal even with an always-false new gate
+PASS binary default: archived role resolver, wire and source trace are equal even with an always-false new gate
+PASS spare.yu has no load directive: archived role resolver, wire and source trace are equal even with an always-false new gate
+PASS unloaded bad source and malformed UTF-8 preserve the full archived normal answer
+PASS field archive: archived field resolver, wire and source trace are equal even with an always-false new gate
+PASS companion archive: archived companion resolver, wire and source trace are equal even with an always-false new gate
+PASS role: loaded fault retains its bundle-specific spans and suppresses the prior resolved answer
+PASS field: loaded fault retains its bundle-specific spans and suppresses the prior resolved answer
+PASS companion: loaded fault retains its bundle-specific spans and suppresses the prior resolved answer
+PASS failure to read loaded malformed UTF-8 is neither diagnostic nor normal under either gate
+PASS extra-space.yu: actual old route decision and gate replacement are confined to the original static packet
+PASS open-block-comment.yu: actual old route decision and gate replacement are confined to the original static packet
+PASS reserved-argument.yu: actual old route decision and gate replacement are confined to the original static packet
+PASS role: composed real normal route including full trace survives unavailable diagnostic-product acquisition
+PASS role: the same absent acquisition does not let a static fault fall through to normal
+PASS field: composed real normal route including full trace survives unavailable diagnostic-product acquisition
+PASS field: the same absent acquisition does not let a static fault fall through to normal
+PASS companion: composed real normal route including full trace survives unavailable diagnostic-product acquisition
+PASS companion: the same absent acquisition does not let a static fault fall through to normal
+PASS extra-space.yu: same original scanner packet under the exact archive and controlled product gate
+PASS open-block-comment.yu: same original scanner packet under the exact archive and controlled product gate
+PASS reserved-argument.yu: same original scanner packet under the exact archive and controlled product gate
+PASS no-call.yu: same original scanner packet under the exact archive and controlled product gate
+PASS utf8-prefix.yu: same original scanner packet under the exact archive and controlled product gate
+PASS unselectable.yu: same original scanner packet under the exact archive and controlled product gate
+C671 exact archived normal plus controlled diagnostic composition PASS: 7 strict declarations and 26 controls; no native parser claim
