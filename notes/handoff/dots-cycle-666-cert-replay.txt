@@ -1,0 +1,25 @@
+C666 extent PASS: nine strict declarations and seven comparisons; no fresh Rust
+C666 RowFlow preparation PASS: eight strict declarations and six solver controls; no I-134 freeze
+'Dots.I137.C666.Extent.claimedBytes_width' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.certify_exact_raw' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS independently match the literal archived else Item under both emission states
+PASS wrong bytes of the same length do not authenticate a leading slice
+PASS wrong successor, oversized successor, or underflow reject
+PASS literal byte prefix relocation certifies the moved window
+PASS an exact local byte match alone does not select the actual payload owner
+PASS a local certificate is not validation of the entire original UTF-8 file
+'Dots.I134.C666.unpack_code_occurrence_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.unpack_occurrence_row_roundtrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.unpack_occurrence_row_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.unpack_row_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.validated_iff_image' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.model_certificate_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.models_check_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C666.accept_certificate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS complete valid typed receipt and forward inclusion both pass
+PASS valid encodings do not turn reversed inclusion into a model
+PASS unused malformed UTF-8 slot passes numeric comparison alone but fails certificate
+PASS decode preserves repeat barriers and row order
+PASS checking one given valuation is distinct from supporting automated synthesis
+PASS zero-slot empty problem is a valid empty receipt
+C666 certificates PASS: ten additional strict declarations and twelve controls; no fresh Rust or final I-134 freeze
