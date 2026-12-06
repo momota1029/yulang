@@ -1,0 +1,40 @@
+'I137Terminal661.canonical_implies_slot662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.slot_owner_from_written662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.slot_owner_limits662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.slot_owner_same_when_canonical662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.slot_prediction_same_on_canonical662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.slot_prediction_fits662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'I137Observer662.same_owner_implies_weak662' depends on axioms: [propext, Quot.sound]
+'I137Observer662.two_owners_counter662' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.target_original_iff662' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.bound_audit_exact662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.failed_original_observation_rejects662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.bound_unread_same_input662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.bound_audit_observed_origin662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.prediction_matches_query662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.acquired_bytes_are_exact_original662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS candidate slot parser keeps exactly the canonical baseline prediction
+PASS optional .if field obtains exact original spans, without changing canonical guard
+PASS ordinary if else still cannot borrow field-name acceptance
+PASS two owners still fool only the abstract weaker pair check, not the strong one
+PASS same-sized changed method spelling produces the same three byte windows
+PASS unbound toy payload can agree with either set of coordinates
+PASS bound checker requests exact original bytes, cannot borrow same-window payload
+PASS bound checker fails closed on projection error or duplicate original path
+C662 addon PASS: fifteen audited declarations, eight runtime controls; not a Rust run

@@ -1,0 +1,288 @@
+C651 historical fingerprint and strict public replay (not Rust)
+2026-12-06T01:40:30Z
+Focused historical replay; no whole Lake or Rust
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS frozen C651 blobs
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Syntax651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Goal651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Proof651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Inert651
+PASS strict audit module Audit/I136C651LiteralBlocks
+PASS strict audit module Audit/I136C651Proof
+PASS strict audit module Audit/I136C651LiteralLoad
+PASS strict audit module Audit/I136C651LiteralRoster
+PASS strict audit module Audit/I136C651LiteralWindows
+PASS strict audit module Audit/I136C651LiteralStatic
+PASS strict audit module Audit/I136C651Literal
+PASS 15 C651 declarations with standard axioms only
+PASS runtime: 15 checks
+PASS runtime-650-supervisor: 54 checks
+PASS legacy-Runtime: 87 checks
+PASS legacy-Compatibility: 19 checks
+PASS legacy-Matrix: 84 original source bundles
+C651 independently pinned Directions and Runtime (both exit 0)
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.input_only_iff651
+  (files : List OriginalFile) (q : OriginalOccurrence) :
+  (∃ p s,
+      StaticWritten files q p s ∧
+        ((CleanSourceWritten651 p ∧ ∀ (d : MethodFault), ¬MethodFaultWritten s d) ∨
+          OccurrenceWritten files p.call ∧ ∃ d, MethodFaultWritten s d)) ↔
+    ∃ out, ResultWritten651 files q out ∧ checkPilot651 files q out = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.check651_resolved_iff
+  (files : List OriginalFile) (q : OriginalOccurrence) (a : Pilot648) :
+  checkPilot651 files q (Pilot650.resolved a) = true ↔ checkPilot650 files q (Pilot650.resolved a) = true
+Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651
+  (files : List OriginalFile) (q : OriginalOccurrence) (e : ReadEntry) (p : PackedEntry) (s : LoadedMethods)
+  (path : String) (bytes : ByteArray) (loaded : EntryReadWritten files q.path e) (packed : PackedWritten e q p)
+  (roster : LoadedMethodsWritten p s)
+  (outside : path ≠ q.path ∧ ∀ (c : DirectChild), c ∈ e.children → path ≠ c.name ++ ".yu") :
+  runPilot651 (replacePayload files path bytes) q = runPilot651 files q
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_original_application' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_false_with_fault' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_plain_line_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_reserved_argument_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.independent_written_packet_allows_duplicate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.replace_unloaded_occurrence_equal651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS typed application embeds exactly the three independent C650 originals
+PASS real occurrence and exact old diagnostic, all four original token windows
+PASS same membership with a duplicate still fails the exact executable packet
+PASS C650 accepts the stale packet on original no-call bytes
+PASS C651 rejects the no-call result and packet despite the same static fault
+PASS ordinal one before the occurrence fails
+PASS ordinal one past the occurrence fails
+PASS loaded child path at the same ordinal fails
+PASS real call with no matching method still gives the exact loaded diagnostic
+PASS line-comment lookalike fails despite a successful old scan
+PASS three extra UTF-8 bytes before the unchanged call move both window endpoints by three
+PASS counterexample: the scanner accepts the call text after an unmatched block-comment opener
+PASS counterexample: the scanner accepts the reserved words if else as an ordinary argument
+PASS canonical spacing limit: a second space before = keeps the scan but loses the diagnostic
+PASS clean input preserves the complete resolved answer, trace and wire
+PASS replacement corrupts an existing unloaded file without changing its path
+PASS unloaded replacement preserves a nonempty diagnostic and a resolved result
+C661 archived exact focused transitive replay (exit 0)
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 14 exact frozen audit fixture blobs
+PASS focused strict Yulang/I137C661Prefix
+PASS focused strict Yulang/I137C661Terminal
+PASS focused strict Yulang/I137C661TokenLex
+PASS focused strict Yulang/I137C661Source
+PASS focused strict Yulang/I137C661Ordered
+PASS focused strict Yulang/I137C661Transport
+PASS 14 canonical audit declarations; only standard axioms
+PASS 20 exact original, contrast, or scope-runtime checks
+'I137Prefix661.root_exact' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.tokenizer_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.written_line_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.terminal_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.occurrence_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.resolved_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.keeps_diagnostic_packet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.replace_unloaded_equal661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.ordered_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.original_order_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_written_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.accepted_has_written_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.input_produces_checked_report' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS original: exact authored window, diagnosis, four original token windows
+PASS original aligns with exact C651 packet, not a same-membership duplicate
+PASS wrong ordinals and wrong original path do not alias the operation
+PASS no call and line-comment cases reject despite the same old static packet
+PASS preceding unmatched block comment rejects unchanged 57-byte call, old C651 accepted
+PASS if else is not an ordinary argument; old accepted both run and submitted packet
+PASS extra horizontal space is admitted, with unmodified published packet and shifted original endpoint
+PASS unselectable method gives the static diagnosis without a candidate
+PASS three physical UTF-8 bytes shift both endpoints, not the referenced diagnostics
+PASS same length, offset and terminal bytes as open comment, but preceding line comment ends
+PASS balanced nested comments admit; remaining outer comment rejects
+PASS earlier unterminated delimiter does not borrow root position
+PASS plain string hides slash-star; block comment hides quote
+PASS complete resolved answer, source trace and old wire remain unchanged
+PASS replacement of existing unloaded bytes preserves both exact routes
+PASS field-entry: inherited upper source, exact diagnosis and clean route
+PASS companion-entry: inherited upper source, exact diagnosis and clean route
+PASS other inherited terminal receiver forms use real one-call token structure
+PASS two unrelated nodes or unfilled structures do not constitute one call
+PASS unsupported source modes fail closed instead of lending root state
+C661 scoped guard runtime PASS
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS focused strict Join661
+PASS focused strict LiteralPrefix661
+PASS focused strict LiteralTokens661
+PASS focused strict Reframe661
+PASS focused strict Contrast661
+PASS focused strict Literal661
+PASS focused strict Duplicate661
+PASS 13 supplemental declarations; only standard axioms
+PASS 4 exact byte/ordered-packet runtime checks
+'I137Prefix661.reads_append_line' depends on axioms: [propext]
+'I137Prefix661.actual_common_root661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.prefix_as_blocks661' depends on axioms: [propext, Quot.sound]
+'I137Prefix661.actual_prefix661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.actual_prefix_size661' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.audited_call_source661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.raw_joined_blocks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'I137Prefix661.same_position_opposite_boundary661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.malformed_fixture_no_witness661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.spaced_fixture_has_witness661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.expects_original_source661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.exact_original_diagnostic661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.exact_duplicate_boundary661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS actual original bytes equal the public kernel proof input and terminal offsets
+PASS exact open-comment fixture instantiates the marker contrast with same total length and terminal window
+PASS malformed and spaced theorem inputs are the exact two terminal fixture lines
+PASS real source mutation keeps missing-first and exact declaration order; reversed submission rejected
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS focused strict Literal661
+PASS focused strict Ownership661
+PASS focused strict ByteSpans661
+PASS focused strict ExampleWindows661
+PASS focused strict TerminalSeam661
+PASS 9 original-window ownership declarations with standard axioms only
+'I137Terminal661.physical_owner_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.terminal_owner_unique' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.middle_has_original_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.one_call_three_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.audit_three_original_windows661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'I137Terminal661.single_physical_line' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.tail_after_LF' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.slices_reconstruct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.terminal_pair_unique' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS focused strict LiteralPrefix661
+PASS focused strict RejectedTerminal661
+PASS focused strict ExactRejects661
+PASS 8 additional audited declarations and 3 repeated prerequisite declarations
+PASS 4 complete original byte / returned packet runtime checks
+'I137Prefix661.actual_common_root661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.prefix_as_blocks661' depends on axioms: [propext, Quot.sound]
+'I137Prefix661.actual_prefix661' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix661.actual_prefix_size661' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.constructed_slices661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.reject_other_anchors661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.rejects_bad_terminal661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.no_diagnostic_for_open_comment661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.no_diagnostic_for_malformed_argument661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.no_static_return_exact_mutations661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.spaced_original_source661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS exact frozen winner and spare are the same kernel proof files
+PASS open-block-comment: entire exact fixture is the kernel mutation, old accepts, new returns none
+PASS reserved-argument: entire exact fixture is the kernel mutation, old accepts, new returns none
+PASS entire spaced fixture equals the original plus its one gap change, accepts exact packet
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 3 strict operator-envelope declarations, two scope-boundary checks and 20 rerun controls
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.operator_screen_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.scoped_diagnostic_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.scoped_resolved_unchanged' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS scope-boundary witness: Lean pilot still admits a source containing the inserted infix declaration; Rust classification untested
+PASS optional scope envelope excludes the authored heading before diagnosis; production parser unchanged
+PASS original: exact authored window, diagnosis, four original token windows
+PASS original aligns with exact C651 packet, not a same-membership duplicate
+PASS wrong ordinals and wrong original path do not alias the operation
+PASS no call and line-comment cases reject despite the same old static packet
+PASS preceding unmatched block comment rejects unchanged 57-byte call, old C651 accepted
+PASS if else is not an ordinary argument; old accepted both run and submitted packet
+PASS extra horizontal space is admitted, with unmodified published packet and shifted original endpoint
+PASS unselectable method gives the static diagnosis without a candidate
+PASS three physical UTF-8 bytes shift both endpoints, not the referenced diagnostics
+PASS same length, offset and terminal bytes as open comment, but preceding line comment ends
+PASS balanced nested comments admit; remaining outer comment rejects
+PASS earlier unterminated delimiter does not borrow root position
+PASS plain string hides slash-star; block comment hides quote
+PASS complete resolved answer, source trace and old wire remain unchanged
+PASS replacement of existing unloaded bytes preserves both exact routes
+PASS field-entry: inherited upper source, exact diagnosis and clean route
+PASS companion-entry: inherited upper source, exact diagnosis and clean route
+PASS other inherited terminal receiver forms use real one-call token structure
+PASS two unrelated nodes or unfilled structures do not constitute one call
+PASS unsupported source modes fail closed instead of lending root state
+C661 scoped guard runtime PASS
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 3 strict field-slot declarations and one real-source control
+'I137Terminal661.slot_terminal_exact' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.slot_line_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.contextual_field_stays_separate661' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS field-slot countercheck: canonical C661 rejects contextual field name; split-slot reader admits field but still rejects malformed argument
+PASS end-to-end focused C661 readback: 52 distinct audited declarations, all standard axioms
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.physical_terminal_offsets_unique661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.terminal_ordinal_unique661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.admitted_static_addresses_unique661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS equal-length open quote before terminal line: old isolated slice accepts, ordinary-prefix candidate refuses
