@@ -1,0 +1,17 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS exact five-module RowFlow/Effects kernel and three exact receipt dependencies
+'Dots.I134.C666.rowAlgebra' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C666.eval_packRows' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C666.equivalent_pack' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.constraint_pack' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.models_pack' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.instantiate_pack' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C666.pointwise_pack' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.solve_models_for_packed_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS same solved scheme and exact receipt at every slot
+PASS forward edge carries the lower key into the upper, alongside distinct barriers
+PASS unrelated slot preserves its nonempty valuation and exact declaring path
+PASS flow to a required empty row forces precisely the two connected slots to empty
+PASS right-hand join remains an unsupported solver shape, not a new reject rule
+PASS mutual membership equivalence is not equality of list presentations
+C666 RowFlow preparation PASS: eight strict declarations and six solver controls; no I-134 freeze

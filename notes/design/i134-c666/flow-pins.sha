@@ -1,0 +1,8 @@
+cd9bb89f1b9bbd9b88c0ecc9234defb84f723894  lean/Yulang/Types.lean  Yulang.Types
+7497d6e08b1a45939af67660da754c782a0ce6e1  lean/Yulang/StructuralBase.lean  Yulang.StructuralBase
+ed3b812172656753effc86ae9fd99298f467d890  lean/Yulang/FiniteWorklist.lean  Yulang.FiniteWorklist
+c43a71e5dfc7817f7c02d34da5332d1d825703cf  lean/Yulang/RowFlowSchemes.lean  Yulang.RowFlowSchemes
+4267387626b11cbfc096a72ba476c4a819cfb670  lean/Yulang/Effects.lean  Yulang.Effects
+610505a8a233ebe046138070705f89c525983939  notes/design/i134-c664/LabelDecode664.lean  LabelDecode664
+af8143d8101f77aa10fbd787a47d623deba5d3cb  notes/design/i134-c665/CanonicalRows665.lean  CanonicalRows665
+1bbbad385901e0c6ed45521d8075a6a0c6bea8b2  notes/design/i134-c665/KernelEffectCodec665.lean  KernelEffectCodec665
