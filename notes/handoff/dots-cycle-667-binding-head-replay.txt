@@ -1,0 +1,14 @@
+C667 source agreement PASS: four additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.my_head_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.terminal_my_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.binding_plan_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.binding_agreement_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ASCII my followed by a tab can mark the physical terminal binding candidate
+PASS my with punctuation is not a raw binding marker
+PASS a my spelling after a preceded line-comment marker is not the terminal head
+PASS a later my marker in the middle of a line is not borrowed
+PASS actual line-comment raw occurrence is eliminated by the extra terminal head guard
+PASS original extra-space leaves a raw physical binding plan without treating it as syntax
+PASS original no-call has my head but cannot supply the other physical markers
+PASS reserved argument still passes physical binding geometry, not the recovery check
+C667 binding head PASS: four additional strict declarations and eight controls; no fresh Rust
