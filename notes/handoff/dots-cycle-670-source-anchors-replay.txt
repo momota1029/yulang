@@ -1,0 +1,13 @@
+C670 original body operation identity PASS: 9 strict declarations and 6 controls; I-134 not frozen
+'Dots.I134.C670.one_authored_anchor_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.every_source_anchor_is_read_without_default' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.supported_row_check_with_original_body_anchors_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS one explicit authored nonempty request flows to an unbound endpoint in the existing solver
+PASS an explicit pure body is an exact empty anchor, not an unconstrained endpoint
+PASS family conversion cannot make a substituted operation available in the palette or among declared keys
+PASS a present malformed original body cannot be silently read as an absent anchor
+PASS two genuine pure anchors keep the empty display despite declared operations
+PASS an unsupported constraint is not rescued by successful original body extraction
+C670 source-body to finite row solver PASS: 3 strict declarations and 6 controls; no parser/kind/selection theorem
