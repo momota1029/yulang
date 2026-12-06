@@ -1,0 +1,8 @@
+PASS exact C662 Rust comparator source blob, not executed
+C664 compare PASS: five strict statements, eight synthetic observer checks; no Rust
+'I137Observer662.C664.ordered_probe_touch_exact' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.reversed_input_exposes_scope' depends on axioms: [propext]
+'I137Observer662.C664.known_owner_probe_exact' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.missing_owner_not_equal_missing' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.probeGeometry_shift' depends on axioms: [propext]
+C664 adapter PASS: five strict scoped statements; no Rust
