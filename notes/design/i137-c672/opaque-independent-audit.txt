@@ -1,0 +1,2 @@
+PASS C672 opaque addendum independent byte replay: 4 new declarations, 7 Lean runtime controls
+TOTAL C672 focused: 125 new declarations and 137 Lean runtime controls; no new Rust run
