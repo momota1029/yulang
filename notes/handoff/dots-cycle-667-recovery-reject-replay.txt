@@ -1,0 +1,19 @@
+PASS exact historical audit and reserved-argument fixture; historical coordinates are supplied observations only
+C667 incoming scope PASS: three additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.agreement_recovery_window' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.known_interfering_recovery_blocks' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.zero_recovery_in_inclusive_terminal_window_blocks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C667.Mask.both_reported_reserved_anchors_can_block' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS exact reserved original retains all three unparsed physical byte windows
+PASS a synthesized clean hold illustrates why physical match is not authentic evidence
+PASS historically reported first Missing rejects without an asserted owner
+PASS historically reported second Missing rejects even with a different asserted owner
+PASS a zero-width Missing at the closed end of the physical window rejects
+PASS one byte beyond that end is outside when the owner is unknown
+PASS a positive error starting at the half-open right edge remains outside
+PASS unknown projection rejects without pretending there are zero recoveries
+C667 recovery rejection PASS: four additional strict declarations and eight controls; no fresh Rust
