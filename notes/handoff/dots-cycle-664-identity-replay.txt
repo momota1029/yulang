@@ -1,0 +1,6 @@
+'Dots.I137.C664.zero_extent_iff' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.sibling_key_eq_iff' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.foreign_brand' does not depend on any axioms
+'Dots.I137.C664.common_shift_iff' depends on axioms: [propext]
+'Dots.I137.C664.collision_does_not_identify_sibling' does not depend on any axioms
+'Dots.I137.C664.middle_positive_separates' does not depend on any axioms
