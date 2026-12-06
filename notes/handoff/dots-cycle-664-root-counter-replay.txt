@@ -1,0 +1,9 @@
+PASS two exact pinned Rust file hashes
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C664.Counters.counters_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.Counters.insert_clean_token' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C664.Counters.insert_clean_node' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C664.Counters.record_change_only' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C664.Counters.root_report_owner_differs' does not depend on any axioms
+'Dots.I137.C664.Counters.inherited_report_owner_agrees' does not depend on any axioms
+C664 counters PASS: six strict local declarations; no Rust
