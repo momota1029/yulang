@@ -27,6 +27,9 @@ turn the covariant row variable `'r` into a value or affect the incoming
 child/entry bytes, typed where admission, actual prior producer, early K2,
 retained release and the same head's physical row receipt. It proves why
 an actual typed K2 has no dictionary, not why the syntax failed.
+`ReleaseStable660.lean` checks that the changed and archived subjects
+retain exactly the same original two type and two body token windows,
+not merely two unrelated successful releases.
 
 A pure-callback control removes the effect lower set without erasing
 the first-position K2. Separately making the loaded head private and
