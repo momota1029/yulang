@@ -3,9 +3,9 @@
 cycle: 674
 status: running
 started: 2026-12-06T23:30:00Z
-updated: 2026-12-06T23:30:15.614Z
-elapsed_min: 0
-activity: I-140 を取得。C673 固定版を保存し、名前解決が宣言的判断に含まれる AST を定める。
-workspace: /tmp/yulang-c674
+updated: 2026-12-06T23:40:03.423Z
+elapsed_min: 10
+activity: I-140 の独立な名前解決・全行の両方向を固定。focused build と対照を通し、公開候補から厳格リプレイ中。
+workspace: isolated C674 build and replay
 last_local_commit: none
-resume_hint: 統合 d94aabbd11bebc24bc84df49ee577bd0ab92e119 の I-140 と監査を確認。C673 の公開済み証明は編集しない。
+resume_hint: C674 の固定候補 Git tree 05049984f22b3e7b0a364bdb6513039deea3ef8e。再生と公理監査が通った原本だけを公表し、C672/C673 は変更しない。
