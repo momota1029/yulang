@@ -1,0 +1,8 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+C668 exact field bridge PASS: four strict declarations and six controls; supplied same-parse still required; no fresh Rust
+Generated fixtures SHA-256: ade0eb88dae5882cbb0cdfb4b96ec2fb57fb25998b19f5acd9eb4faf1eb819df
+PASS independent assembled UTF-8 byte ranges and typed masks: 4096 positives, 512 negative scope controls
+C668 joint tape stress PASS: independently assembled expected bytes and masks; no fresh Rust
