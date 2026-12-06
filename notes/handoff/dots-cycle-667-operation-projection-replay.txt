@@ -1,0 +1,16 @@
+C666 RowFlow preparation PASS: eight strict declarations and six solver controls; no I-134 freeze
+'Dots.I134.C667.exact_projection_equal' depends on axioms: [propext]
+'Dots.I134.C667.equality_of_occurrences_from_operation' depends on axioms: [propext]
+'Dots.I134.C667.projected_subset_iff_local_cover' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.exact_reflects_under_local_separation' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.singletons_disagree_when_operation_identity_is_lost' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.no_reflection_problem_for_uniform_chosen_operation' depends on axioms: [propext, Quot.sound]
+PASS same family and argument can hide a different operation at the coarse level
+PASS family projection does not discard type arguments
+PASS same printed family name in another source path is still a different key
+PASS family projection does not discard occurrence barriers
+PASS family projection retains the order within a barrier stack
+PASS when chosen operation is kept, repeats and reordering leave exact inclusion
+PASS capturing one operation does not remove its unhandled sibling
+PASS coarse captured-family membership is not the precise operation coverage test
+C667 operation projection PASS: six additional strict declarations and eight controls; no I-134 freeze

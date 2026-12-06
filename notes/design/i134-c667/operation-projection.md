@@ -1,0 +1,5 @@
+# Operation identity versus the displayed family-row projection
+
+For arbitrary finite rows in the actual existing Yulang Effects kernel, projecting an operation occurrence to its family key retains its exact family identity, ordered arguments and local barrier stack, but forgets the operation name. Projected inclusion is equivalent to coverage by an occurrence with those retained fields. It reflects exact inclusion when every cross-row pair agreeing on the projected key must agree on operation identity (in particular when that operation is fixed by the retained key on the selected fragment). Two same-family singletons with different operations provide the opposite control outside that envelope. Coarse family membership is not a coverage proof for handling the original requests.
+
+This is I-134 preparation only: it neither widens the fixed source fragment to handlers nor selects a representation or starts the I-134 freeze/clock. Reuses the exact previously pinned Effects module; six strict declaration checks and eight controls.
