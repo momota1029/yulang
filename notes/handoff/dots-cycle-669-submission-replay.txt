@@ -1,0 +1,24 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+C669 call envelope PASS: 14 strict declarations and 14 controls; no fresh Rust
+'Dots.I137.C669.locate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.raw_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.resolved_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.submission_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.normal_submission_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.two_entrypoints_with_independent_source_contract' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS extra-space.yu: modeled run and submission agree after separate original-byte grammar check
+PASS exact packet order and multiplicity stay part of submission identity
+PASS query ordinal and path cannot borrow valid bytes or a supplied unrelated observation
+PASS no recovery projection and foreign stored brand block diagnostic submission
+PASS an unavailable native observation blocks a diagnostic but never edits the old normal route
+PASS unselected malformed UTF-8 is not read by the source filter, with old static packet held fixed
+PASS unselectable.yu: modeled run and submission agree after separate original-byte grammar check
+PASS quoted-punctuation.yu: modeled run and submission agree after separate original-byte grammar check
+PASS reserved-argument.yu: modeled run and submission agree after separate original-byte grammar check
+PASS field-if-with-reserved-argument.yu: modeled run and submission agree after separate original-byte grammar check
+C669 submission PASS: 6 strict declarations and 10 controls; no fresh Rust
