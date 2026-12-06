@@ -1,0 +1,32 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS fixed Rust retained parser identity and caller syntax fingerprint sources
+C668 if else tape PASS: six strict declarations and seven controls; no fresh Rust
+'Dots.I137.C668.unique_original_iff' depends on axioms: [propext]
+'Dots.I137.C668.bind_from_bundle_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.bundle_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.bundle_resolution_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.gate_ignores_unselected_payloads' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.no_new_diagnostic_from_duplicate_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.acquire_exact' depends on axioms: [propext]
+'Dots.I137.C668.diagnosis_from_one_held_parse' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.distinct_parses_can_agree_in_all_public_fields' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C668.from_foreign_brand_rejected_even_if_public_fields_same' depends on axioms: [propext]
+'Dots.I137.C668.same_brand_without_projection_is_still_unknown' depends on axioms: [propext]
+'Dots.I137.C668.normal_reply_does_not_require_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS model selects only one exact original path and retains its unmodified packet
+PASS replacement by invalid UTF-8 at another path does not enter local occurrence lookup
+PASS two copies of the chosen path are not silently coalesced
+PASS byte-identical original under a different path cannot stand in for selected path
+PASS opaque recovery-safety observation stays tied to bytes even if path is correct
+PASS duplicate original path does not block the separate resolved route
+PASS same-brand cloned capture can carry the synthetic packet through the original bundle
+PASS bytes and public metadata can coincide across distinct model acquisitions
+PASS do not combine a foreign recovery read with the genuine root read
+PASS do not combine a foreign root read with the genuine recovery read
+PASS same brand without recoveries is unavailable, not a clean observation
+PASS foreign capture does not block separate resolved output
+C668 held bundle PASS: twelve strict declarations and twelve controls; no fresh Rust
