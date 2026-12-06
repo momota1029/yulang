@@ -1,0 +1,20 @@
+C667 quote width PASS: eight additional strict declarations and eight model controls; no fresh Rust
+'Dots.I137.C667.Quotes.hop_conserves' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.quote_head_width_pos' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.hop_advance_shrinks' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.bounded_conserves' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.hop_never_budget' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.bounded_enough_never_budget' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.scan_never_budget' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.scan_raw_partition' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.scan_stops_at_unescaped_percent' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.escape_one_whole_scalar' depends on axioms: [propext]
+PASS three-quote frame scans through a wrong four-quote run and call-like text
+PASS a four-quote frame treats three quotes as text through EOF
+PASS normal mode closes on one byte even when another quote follows
+PASS an opaque escape consumes the whole UTF-8 scalar
+PASS end after trailing backslash is still EOF in this recovery-only model
+PASS unescaped percent leaves the percent and suffix untouched for interpolation
+PASS escaped percent is consumed rather than passed to the interpolation branch
+PASS an escaped first quote is not a close in this opaque frame
+C667 opaque string PASS: ten additional strict declarations and eight model controls; no fresh Rust
