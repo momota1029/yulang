@@ -11513,3 +11513,6 @@ import Audit.I137C661
 import Audit.I137C662
 
 import Audit.I137C663
+
+-- C674: independent resolver and authored-path / row controls.
+import Audit.I140C674

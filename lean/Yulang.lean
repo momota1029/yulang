@@ -10739,3 +10739,6 @@ import Yulang.I137C662Observer
 import Yulang.I137C663Gap
 import Yulang.I137C663NormalString
 import Yulang.I137C663Prefix
+
+-- C674: I-140 written-path resolution and independent row correspondence.
+import Yulang.I140FamilyNameIdentity674

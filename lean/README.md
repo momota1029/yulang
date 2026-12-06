@@ -4879,3 +4879,9 @@ the admitted source fragment and remaining obligations.
   prefix reading at the pinned normal-string escape boundary. See
   `Audit.I137C663` and `notes/design/i137-c663/` for scoped proofs,
   original window comparisons and limits. This is not a Rust replay.
+
+### C674: I-140 named-path effect row fragment
+
+- `Yulang.I140NamedScopeResolve674` separates authored resolution judgments from the executable scan. `Yulang.I140NameResolutionExact674` proves `Dots.I140.C674.resolve_exact` to relate them on all input trees and reference paths in this fragment.
+- `Dots.I140.C674.all_rows` identifies all and only the unrestricted assignments over original row binders for the one-call fragment; `familyHead_path_exact` rules out collisions of the adapter on distinct written paths. Focused audit: `Audit.I140C674`. See `notes/design/i140-c674/README.md` for scope, controls, and replay.
+- This covers one band and single-name imports to direct declarations. It does not certify full source semantics, wildcards/import chains, Rust parser or inference integration, or the full package build. C672 and C673 are unchanged.
