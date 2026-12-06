@@ -1,0 +1,18 @@
+SAME .cargo 3bcee01182baf37a3d600c15d63b96dd7d717b28
+SAME Cargo.toml 8588d03024bb13a5ec05b6f7a75761ec51ff79d2
+SAME Cargo.lock 41e3d443911bd760f75d7e06921d9cbca8304464
+SAME crates 46fd79f708469b731bd43a76e7e7fb74b92bab22
+SAME crates/yu-syntax 7cfc444e8460433cf5c08bdd87410fd50e96eaa5
+SAME rules e096d91b7b02a33950718febcecd02e1c1368c7f
+SAME rustfmt.toml f216078d96fdb19df0b120685e346b3197a47e89
+NOTES-ONLY files=13
+SAME historical input entry.yu 3fc2aca88cc8d452756022d207b30f5c1dce0e70
+SAME historical input no-call.yu 82e7aceaf0a527f47cac504924296c8bfee8d088
+SAME historical input utf8-prefix.yu 68ca6c02513ad290e33c971ad02535d5d966c362
+SAME historical input unselectable.yu 8ad415c503fc8cbd3e45c3335c8174d3d467229b
+SAME historical input extra-space.yu f535dc8a85231a6f24b6f042bbd6b2e2609ace90
+SAME historical input line-comment.yu db2c3d728b831df0043c2f460539a4d339eb6bf7
+SAME historical input open-block-comment.yu 39460690288ee380784fb97a0cc7144bab516e0d
+SAME historical input reserved-argument.yu df8221768f7224c64d0ce48e920c5d765a2cf628
+PASS fixed historical coarse audit probe and checked-recovery adapter source
+Scope: historical Rust evidence carried over at identical code and input identities; no new Rust execution or direct-root range attestation.
