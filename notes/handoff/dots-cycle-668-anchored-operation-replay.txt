@@ -1,0 +1,34 @@
+C667 operation coverage PASS: seven additional strict declarations and eight controls; no I-134 freeze
+'Dots.I134.C668.lift_necessities' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.seed_projects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.seed_respects_fixed_upper' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.in_propagation' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.lift_suffices' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.anchored_fiber_lift_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.operand_kernel_anchored_lift' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.call_projection_constant' does not depend on any axioms
+'Dots.I134.C668.visible_fork_flows' does not depend on any axioms
+'Dots.I134.C668.fixed_fork_compatible' depends on axioms: [propext]
+'Dots.I134.C668.no_common_operation_in_fork' depends on axioms: [propext]
+'Dots.I134.C668.each_sink_separately_has_a_representative' depends on axioms: [propext]
+'Dots.I134.C668.no_lift_even_despite_pairwise_coverage' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.adding_common_operation_repairs_fork' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.flat_exact_flow_and_pure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.exact_flat_operation_lift' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.supported_operation_lift' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.fixed_targets_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.fits_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.pick_some_iff_shared_fiber' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.choices_check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.default_is_section' does not depend on any axioms
+'Dots.I134.C668.fork_choice_fails' depends on axioms: [propext]
+'Dots.I134.C668.fork_choice_passes_after_repair' depends on axioms: [propext]
+PASS two operation keys differ while family arguments and repeated barriers agree
+PASS each incompatible sink separately admits the requested family fiber
+PASS both exact singleton sinks cannot share either operation in the same source row
+PASS adding the identical operation to the second sink creates the common choice
+PASS search is order-insensitive for feasibility, even with a repeated fixed row
+PASS matching operation name with one missing barrier cannot witness exact coverage
+PASS no fixed upper rows means a supplied family-section key can be used without erasing barriers
+PASS actual flat flow solver propagates purity only to predecessors of pure rows
+C668 anchored operation PASS: 24 strict declarations and eight controls; no I-134 freeze
