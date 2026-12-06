@@ -61,6 +61,12 @@ Coinciding physical row graphs do not change this conclusion.
 `LiteralAntiBorrow660.lean` applies that theorem in the kernel to the
 two actual archived and inserted-where subjects: both physical graphs
 are identical while each rejects the other full report.
+A separate pair of previously archived originals instead has the
+*same* kept head, physical row graph, and retained release; missing
+one associated output prevents the bounded dictionary. The original
+checker accepts both appropriate reports but never the other's.
+`ReadinessGuard660.lean` proves the general case abstractly, and
+`DeferredRuntime660.lean` checks these original bytes.
 See the [working guard crosswalk](guard-crosswalk.md); this is not a freeze.
 
 ## First ordinary value
