@@ -1,0 +1,16 @@
+C666 certificates PASS: ten additional strict declarations and twelve controls; no fresh Rust or final I-134 freeze
+'Dots.I134.C666.unpack_possible_iff_all' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.valid_under_equal_members' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.pointwise_of_members' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C666.checked_model_under_equal_members' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C666.certificate_under_equal_members' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.certificate_under_row_permutations' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.certificate_erase_exact_duplicates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C666.keeping_invalid_duplicate_never_passes' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS source row order and exact duplicates do not change certification
+PASS the exact decoded source receipt still differs in order and multiplicity
+PASS same family and arguments at another path are not the required occurrence
+PASS the same family and arguments without barriers do not cover a held occurrence
+PASS barrier order is part of the exact coded occurrence
+PASS exact deduplication cannot hide an unused invalid coded occurrence
+C666 certificate sets PASS: eight additional strict declarations and six comparisons; no I-134 freeze
