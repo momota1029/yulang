@@ -1,0 +1,16 @@
+'ParseBrand672.model_codec' does not depend on any axioms
+'ParseBrand672.reconstructed_path' does not depend on any axioms
+'ParseBrand672.key_not_cross_brand' does not depend on any axioms
+'ParseBrand672.same_brand_does_not_fix_path' does not depend on any axioms
+'ParseBrand672.separated_nonempty_starts' depends on axioms: [propext, Quot.sound]
+'ParseBrand672.separated_nonempty_keys' depends on axioms: [propext, Quot.sound]
+'ParseBrand672.assemble_iff' depends on axioms: [propext, Quot.sound]
+'ParseBrand672.assemble_rejects_foreign' depends on axioms: [propext, Quot.sound]
+PASS original round trip
+PASS permissible same-brand clone
+PASS same bytes/range from foreign parse
+PASS reused green coordinate with fresh brand
+PASS same-brand zero-width sibling keys alias
+PASS positional rows still distinguish them
+PASS adjacent nonempty siblings differ even with reused allocation label
+PASS assembled three children cannot borrow a foreign field
