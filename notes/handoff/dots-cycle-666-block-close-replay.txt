@@ -1,0 +1,22 @@
+C666 native line extent PASS: eight additional strict declarations and twelve comparisons; no fresh Rust
+'Dots.I137.C666.DocJudge.encode_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.close_suffix_matches' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.encode_drop_ascii_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.raw_block_close_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.native_block_close_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.empty_after_open_precedes_context' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.strict_close_has_equal_column' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.no_committed_chunk_at_missing_eof' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS EOF after opening is a zero-width missing close, not a chunk
+PASS before entering the open block EOF is still text in this local judge
+PASS a strict close permits horizontal suffix and then EOF
+PASS the same EOF text is not a strict opening marker
+PASS CRLF after horizontal suffix is excluded from the committed close
+PASS strict LF close requires a physical line start
+PASS a strictly deeper candidate is text
+PASS a strictly shallower candidate is text to this sink-free judge
+PASS a fourth hyphen leaves a non-horizontal suffix
+PASS a bare CR is not a close suffix terminator
+PASS Unicode whitespace is not strict ASCII suffix
+PASS pinned close fixture: only three close bytes are committed and suffix remains
+C666 block close PASS: eight additional strict declarations and twelve comparisons; no fresh Rust
