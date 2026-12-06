@@ -1,0 +1,15 @@
+PASS exact existing Rust observer and three exact existing raw fixture blobs
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C666.TerminalWindow.split_written_fixture' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.TerminalWindow.window_has_exact_raw_line' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.TerminalWindow.unique_terminal_segments' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.TerminalWindow.crlf_retains_cr' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS a fixture without its final LF is outside the observer shape
+PASS a consecutive final pair of LFs has an empty last body
+PASS an initial LF stays in the prefix and does not move the end
+PASS UTF-8 width rather than scalar count sets both physical endpoints
+PASS the CR byte remains between the last body character and terminal LF
+PASS exact pinned reserved-argument terminal physical window
+PASS exact pinned open-block-comment terminal physical window
+PASS exact pinned extra-space terminal physical window
+C666 terminal window PASS: four additional strict declarations and eight comparisons; no fresh Rust
