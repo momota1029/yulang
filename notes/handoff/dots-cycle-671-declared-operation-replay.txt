@@ -1,0 +1,21 @@
+'Dots.I134.C671.strip_exact' depends on axioms: [propext]
+'Dots.I134.C671.canonical_ascii_words_only' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C671.reads_exact_canonical_act' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C671.declared_and_called_operation_must_match_from_raw_inputs' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C671.original_declaration_retains_both_name_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C671.declared_and_called_names_have_four_original_byte_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS body follows a byte-counted UTF-8 prefix and its declaration is read without an external key table
+PASS all four physical family and operation name intervals extract their exact original bytes
+PASS same declared family with a different operation spelling cannot authorize the original call
+PASS same operation spelling under a different declared family cannot authorize the original call
+PASS a private member spelling does not stand for this public operation declaration
+PASS unconsumed duplicate signature is not an exact one-declaration input
+PASS a retimed source substring still cannot consume a receipt for the original family
+PASS body of pure true and the same exact declaration cannot assert an operation
+C671 canonical original declaration and body identity PASS: 6 strict declarations and 8 controls; I-134 not frozen
