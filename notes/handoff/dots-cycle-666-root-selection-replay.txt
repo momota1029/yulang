@@ -1,0 +1,18 @@
+C666 root ordinal PASS: nine additional strict declarations and eight comparisons; no fresh Rust
+'Dots.I137.C666.RootOrdinal.raw_rank_suffix' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.hit_lower_bounds' depends on axioms: [propext]
+'Dots.I137.C666.RootOrdinal.hits_from_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.RootOrdinal.hits_are_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.RootOrdinal.hits_nodup' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.unique_selection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.RootOrdinal.marked_has_rank' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.selection_exact_unique_mark' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS empty root has no marked candidate
+PASS unmarked raw tokens and unmarked nodes cannot select
+PASS a single marked node at the first raw position selects rank zero
+PASS unmarked nodes advance the ordinal while tokens only advance raw index
+PASS two equal marker flags at distinct raw nodes are not collapsed
+PASS before filtering a second unmarked direct node still contributes rank
+PASS with a prefixed token the unique rank is the same and the raw site shifts
+PASS equal local ranks in different roots are not identifying data
+C666 root selection PASS: eight additional strict declarations and eight comparisons; no fresh Rust
