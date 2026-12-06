@@ -1,0 +1,14 @@
+'Dots.I134.C672.Marked.chosen_at_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Marked.provider_list_iff_original' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Marked.scan_providers_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Marked.scoped_scan_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Marked.operation_byte_names_and_label' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Marked.successful_scan_recovers_actual_loader_edge_and_names' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS loaded public and our originals keep their exact modifier and same nominal name
+PASS five exact original name and modifier byte windows
+PASS a nonloaded differently marked same name cannot change the target
+PASS loaded our and pub outcomes with identical name do not silently choose by order
+PASS no declared source edge means no declaration selected
+PASS moving the original body window by one byte rejects even a valid loaded signature
