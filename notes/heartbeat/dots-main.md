@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 673
-status: completed
-started: 2026-12-06T13:30:06.061Z
-updated: 2026-12-06T13:39:39.285Z
-elapsed_min: 9.55
-activity: I-139 宣言つき AST の全行割当ての両方向を固定・公開。公開原本から厳格再生、1,024 対照を確認。
-workspace: isolated C673 build and replay
+cycle: 674
+status: running
+started: 2026-12-06T23:30:00Z
+updated: 2026-12-06T23:30:15.614Z
+elapsed_min: 0
+activity: I-140 を取得。C673 固定版を保存し、名前解決が宣言的判断に含まれる AST を定める。
+workspace: /tmp/yulang-c674
 last_local_commit: none
-report: notes/handoff/dots-cycle-673.md
-resume_hint: I-139 の今回の断片は閉じた。次の inbox を待つ。C672 と旧 parser/lexer の作業は変更しない。
+resume_hint: 統合 d94aabbd11bebc24bc84df49ee577bd0ab92e119 の I-140 と監査を確認。C673 の公開済み証明は編集しない。
