@@ -1,0 +1,23 @@
+PASS exact pinned Rust-authored input bytes extracted from six checked-in test literals
+C666 native marker PASS: fifteen additional strict declarations and six comparisons; no fresh Rust
+'Dots.I137.C666.DocJudge.line_requires_two_hyphens' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.line_drop_two_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.drop_two_native_bytes' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.encode_width' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.default_raw_offset' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.byte_extent_matches' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.native_string_extent_matches' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.block_marker_not_native_line' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS the full marker and nine UTF-8 body bytes end before CRLF
+PASS a bare CR remains part of EOF-terminated document text
+PASS an immediate LF belongs to neither the marker nor the body
+PASS selected strict block opener does not become a line extent
+PASS an invalid triple prefix is not retried as a two-hyphen line
+PASS Unicode dash after the two ASCII hyphens stays in the body
+PASS pinned Rust-authored input empty-lf gives exact local model extents
+PASS pinned Rust-authored input empty-crlf gives exact local model extents
+PASS pinned Rust-authored input empty-eof gives exact local model extents
+PASS pinned Rust-authored input text-eof gives exact local model extents
+PASS pinned Rust-authored input text-lf gives exact local model extents
+PASS pinned Rust-authored input text-crlf gives exact local model extents
+C666 native line extent PASS: eight additional strict declarations and twelve comparisons; no fresh Rust
