@@ -1,0 +1,18 @@
+C667 mask set PASS: eight additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.guarded_preserves_physical_order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.guarded_reports_only_clear_delimiter' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.inside_delimiter_cannot_supply_spans' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.guarded_regions_cannot_shift_field_start' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS a byte-only three-span candidate excludes the separator itself
+PASS the same shape admits an ASCII tab gap
+PASS no horizontal separator is outside this raw fixture envelope
+PASS a non-ASCII field candidate is outside the plain raw fixture envelope
+PASS a different final source byte does not leave the same physical argument shape
+PASS authored quoted punctuation fails at the fake inner delimiter
+PASS authored quoted punctuation has the three expected byte windows outside the mask
+PASS the byte-only fixture shape exists even without proving syntax or state: extra-space
+PASS the byte-only fixture shape exists even without proving syntax or state: reserved-argument
+PASS the byte-only fixture shape exists even without proving syntax or state: open-block-comment
+C667 candidate windows PASS: four additional strict declarations and ten controls; no fresh Rust

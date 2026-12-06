@@ -1,0 +1,5 @@
+# A masked source-fixture window is not syntactic acceptance
+
+The checked byte-only envelope needs a supplied receiver opener and target window, the exact unmasked right-parenthesis/dot, plain ASCII spelling after the dot, a nonempty horizontal separator, and physically delimited argument endpoints. If it emits the three half-open ranges, they have the expected order and use the same original raw delimiter and endpoint. A delimiter inside any supplied zone cannot produce a result.
+
+In the exact quoted-punctuation source, only the later raw candidate gives the three spans [1157,1188), [1188,1195), [1196,1211). The extra-space fixture retains a physical match. Crucially, so do the reserved-argument and open-block-comment negatives if no enclosing mask/state is supplied: this is an explicit limitation of even the corrected byte oracle, not a Rust acceptance result. Full CST, recovery and preceding lexical context are independent obligations. Four additional strict declarations and ten controls.
