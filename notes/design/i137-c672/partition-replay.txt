@@ -1,0 +1,14 @@
+'Dots.I137.C672.unique_mem' depends on axioms: [propext]
+'Dots.I137.C672.unique_no_duplicates' depends on axioms: [propext]
+'Dots.I137.C672.selected_keys_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.selected_keys_no_duplicate' depends on axioms: [propext]
+'Dots.I137.C672.needed_iff' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.exactly_needed_keys_are_sufficient' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.a_missing_needed_key_can_change_the_result' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.minimal_support' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS repeated exact query is read once; different occurrence and contents remain separate
+PASS same spelled owner under a different exact selected environment cannot borrow its observation
+PASS unknown is retained for read keys, unneeded key is absent altogether
+PASS positions and per-query known or unknown values survive the grouped acquisition
+PASS changing just the original occurrence can change only slots demanding it
+PASS an unneeded key cannot change any result, even with a stored definitive answer
