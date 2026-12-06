@@ -1,0 +1,19 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+C668 tape plan PASS: six strict declarations and eleven controls; no fresh Rust
+'Dots.I137.C668.unique_source_site' depends on axioms: [propext]
+'Dots.I137.C668.site_owns_request' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.binding_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.binding_has_selected_root_safety' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.rebased_request_does_not_bypass_declared_site' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS lexical ordinal 21, synthetic raw child 3, and synthetic node-only root ordinal 1 stay separate
+PASS same-root recovery outside the byte window still rejects (using root ordinal 1)
+PASS an outside-window recovery with numeric lexical ordinal is not relabelled as same-root
+PASS physical interference rejects even without an owner ordinal
+PASS wrong requested ordinal never reaches the valid supplied shape
+PASS wrong lexical site byte window cannot be repaired by a same-root observation
+PASS ambiguous duplicate site list is refused even if both sites spell the same bounds
+PASS missing recovery collection refuses proof of a clean result
+PASS a wrong source path cannot borrow the same exact original payload
+C668 occurrence bridge PASS: five strict declarations and nine controls; no fresh Rust
