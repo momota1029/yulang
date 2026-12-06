@@ -1,0 +1,26 @@
+'Dots.I137.C672.Ordered.exact_archived_function' depends on axioms: [propext]
+'Dots.I137.C672.Ordered.use_role_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C672.Ordered.is_a_missing_case' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.Ordered.prefix_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.Ordered.extra_exact' depends on axioms: [propext]
+'Dots.I137.C672.Ordered.whole_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C672.Ordered.exact_frozen_packet_order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C672.Ordered.ordered_static_source_iff_complete_archived_scanner_output' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.Ordered.same_original_bundle_has_one_ordered_static_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.Ordered.every_member_of_exact_ordered_packet_retains_original_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.Ordered.exact_unconditionally_ordered_scanner_and_conditional_syntax_gate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS authored scope gives exact original missing first and extra second
+PASS frozen scan and independently ordered copy agree on exact two-fault sequence
+PASS order and multiplicity are enforced by exact checker even when spelling is established
+PASS known original static order does not bypass a failed syntax guard
+PASS clean source scan yields a verified empty ordered list, not arbitrary leftovers
+PASS unreadable loaded original reaches no ordered list, not an empty ordered list
+PASS two extra methods within one loaded block keep their authored order after missing
