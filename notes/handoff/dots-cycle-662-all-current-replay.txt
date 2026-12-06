@@ -1,0 +1,175 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+Core Yulang.I137C662Seal
+Core Yulang.I137C662Scoped
+Core Yulang.I137C662Observer
+'I137Header662.read_seal_iff' depends on axioms: [propext, Quot.sound]
+'I137Header662.after_first_line_irrelevant' depends on axioms: [propext, Quot.sound]
+'I137Observer662.recovery_safe_iff' depends on axioms: [propext, Quot.sound]
+'I137Observer662.zero_at_right_is_not_disjoint' does not depend on any axioms
+'I137Observer662.adjacent_positive_is_disjoint' depends on axioms: [propext, Quot.sound]
+'I137Observer662.same_owner_rejects_regardless_of_coordinates' depends on axioms: [propext, Quot.sound]
+'I137Observer662.extract_same_owner_iff' depends on axioms: [propext]
+'I137Observer662.compare_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.sealed_at_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.sealed_input_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_seal_same_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_exact662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.resolved_exact662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.old_packet_stays662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.unloaded_exact662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Supplement Tape662
+'I137Terminal661.attach_exact_for_lexed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.cut_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.owner662_from_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+Supplement Predict662
+'I137Terminal661.written_from_owner662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.predict_has_original_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.predict_iff_sealed_occurrence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.compare_predict_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Supplement Geometry662
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.literal_geometry662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.prediction_fits_terminal662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Supplement Status662
+'I137Observer662.classify_is_outside_iff662' depends on axioms: [propext]
+'I137Observer662.classify_missing_projection662' depends on axioms: [propext]
+'I137Observer662.classify_matches_iff662' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.comparison_status_success662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.comparison_status_outside662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Supplement Space662
+'I137Terminal661.widened_lexical662' depends on axioms: [propext]
+'I137Terminal661.pad_all_gaps662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.open_all_horizontal_gaps662' depends on axioms: [propext, Classical.choice, Quot.sound]
+Supplement Joint662
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnosis_predicts_own_windows662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.combined_audit_exact662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.prediction_unread_inert662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.combined_audit_unread_inert662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Supplement Original662
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.exact_original_seal662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.original662_checked' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.original662_expected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS original reused exact packet and expected UTF-8 windows
+PASS extra-space: original packet and actual byte windows retained
+PASS utf8-prefix: original packet and actual byte windows retained
+PASS unselectable: original packet and actual byte windows retained
+PASS no-call: no expected syntax windows, no output, packet rejected
+PASS line-comment: no expected syntax windows, no output, packet rejected
+PASS open-block-comment: no expected syntax windows, no output, packet rejected
+PASS reserved-argument: no expected syntax windows, no output, packet rejected
+PASS known field and companion source shapes retain expected-window predictions
+PASS UTF-8 literal containing ). cannot steal the outer closing parenthesis
+PASS two source bindings on one line: no source-owned terminal triple
+PASS late plus declaration stays past the source seal; early/control-comment variants are excluded
+PASS old line-head heuristic misses modifier comment spelling
+PASS missing or duplicate original entry path cannot mint source windows
+PASS unused invalid UTF-8 leaves exact diagnostic and original expectations alone
+PASS successful answer, trace and wire unchanged with and without unread garbage
+PASS synthetic CST: one same-owner match accepted; absent recovery projection rejected
+PASS synthetic CST: two owners or duplicate exact anchors cannot contribute one owner
+PASS synthetic CST: unrelated positive range at left boundary is not counted
+PASS synthetic CST: exact zero-width recovery at either boundary is counted
+PASS synthetic CST: a same-owner recovery outside the physical target still rejects
+PASS observer keeps unavailable, no-owner, mismatched-window and recovery outcomes distinct
+PASS out-of-scope keeps its own status even if observer is unavailable
+PASS joint observation cannot authorize a reordered/duplicated old diagnostic list
+PASS joint observation preserved when unloaded bytes are replaced
+PASS 27 horizontal spacing combinations preserve all exact child spans and the same diagnostic
+PASS 39 unique C662 declarations audited, only standard axioms
+PASS 26 labeled runtime comparisons, including the 27-case spacing grid
+C662 focused replay PASS; no whole Lake/Rust claim
+'I137Terminal661.canonical_implies_slot662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.slot_owner_from_written662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.slot_owner_limits662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.slot_owner_same_when_canonical662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.slot_prediction_same_on_canonical662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.slot_prediction_fits662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'I137Observer662.same_owner_implies_weak662' depends on axioms: [propext, Quot.sound]
+'I137Observer662.two_owners_counter662' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.target_original_iff662' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.bound_audit_exact662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.failed_original_observation_rejects662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.bound_unread_same_input662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.bound_audit_observed_origin662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.prediction_matches_query662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.acquired_bytes_are_exact_original662' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS candidate slot parser keeps exactly the canonical baseline prediction
+PASS optional .if field obtains exact original spans, without changing canonical guard
+PASS ordinary if else still cannot borrow field-name acceptance
+PASS two owners still fool only the abstract weaker pair check, not the strong one
+PASS same-sized changed method spelling produces the same three byte windows
+PASS unbound toy payload can agree with either set of coordinates
+PASS bound checker requests exact original bytes, cannot borrow same-window payload
+PASS bound checker fails closed on projection error or duplicate original path
+C662 addon PASS: fifteen audited declarations, eight runtime controls; not a Rust run
+PASS pinned Rust 16 x 4 finite fixity table equals Lean transcription
+'I137OperatorRow662.suffix_only_always_led662' depends on axioms: [propext]
+'I137OperatorRow662.empty_table_never_led662' depends on axioms: [propext]
+'I137OperatorRow662.suffix_conflicts_with_plain_field662' depends on axioms: [propext]
+PASS two pinned ordinary Rust block-comment loops checked in source
+'I137CommentBody662.ordinary_body_steps_agree662' depends on axioms: [propext]
+'I137CommentBody662.input_length_is_enough662' depends on axioms: [propext, Quot.sound]
+'I137CommentBody662.consumed_suffix_agrees662' depends on axioms: [propext]
+'I137CommentBody662.eof_is_not_closed662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137CommentBody662.closed_inner_and_outer662' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137CommentBody662.exhausted_block_persists662' depends on axioms: [propext, Quot.sound]
+'I137CommentBody662.closed_block_resumes662' depends on axioms: [propext, Quot.sound]
+C662 I-137: 64 scoped Lean declarations audited; not a Rust execution
