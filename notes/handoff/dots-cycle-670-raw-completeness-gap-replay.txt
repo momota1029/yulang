@@ -1,0 +1,18 @@
+C670 native coordinate fit PASS: 4 strict declarations and 7 controls; bounded integers only
+'Dots.I137.C670.host_match_iff_exact_admission' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.host_witness_implies_pure_original_spelling' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.equivalence_reduces_to_the_single_native_completeness_direction' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.no_diagnostic_can_skip_the_raw_written_side' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.raw_scoped_reader_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.absent_native_product_is_not_a_raw_source_failure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS source-only spelling does not depend on whether any parser observation can be acquired
+PASS the same exact code and static packet are admitted once an appropriate controlled host witness exists
+PASS extra-space.yu: pure archived scope and original-byte grammar compared independently of host
+PASS open-block-comment.yu: pure archived scope and original-byte grammar compared independently of host
+PASS reserved-argument.yu: pure archived scope and original-byte grammar compared independently of host
+PASS even source-only work requires the exact archived lexical ordinal
+C670 source soundness with explicit native completeness gap PASS: 6 strict declarations and 6 controls
