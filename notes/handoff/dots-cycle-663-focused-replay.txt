@@ -1,0 +1,90 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PINNED 17 Rust blobs; no Rust binary invoked
+READ lexical/lexer.rs:653-665 ordered 3 source anchors
+READ lexical/item.rs:195-218 ordered 6 source anchors
+READ lexical/trivia.rs:267-344 ordered 5 source anchors
+READ lexical/item.rs:253-259 ordered 2 source anchors
+READ expression/operator_chain.rs:633-851 ordered 10 source anchors
+READ expression/operator_chain.rs:857-869 ordered 5 source anchors
+READ expression/operator_chain.rs:881-929 ordered 7 source anchors
+READ expression/tails/fixed_access.rs:104-179 ordered 9 source anchors
+READ literal/mod.rs:603-651 ordered 9 source anchors
+READ literal/mod.rs:832-844 ordered 3 source anchors
+READ lexical/current_item.rs:109-177 ordered 3 source anchors
+READ lexical/expression_item.rs:115-131 ordered 5 source anchors
+Core Yulang.I137C663Gap
+Core Yulang.I137C663NormalString
+Core Yulang.I137C663Prefix
+'I137Gap663.horizontal_inline_no_indentation' depends on axioms: [propext]
+'I137Gap663.newline_horizontal_exact' depends on axioms: [propext]
+'I137Gap663.comment_contents_logical_opaque' depends on axioms: [propext, Quot.sound]
+'I137Gap663.one_cr_is_newline_not_physical_lf' depends on axioms: [propext]
+'I137Gap663.raw_logical_separate_on_ordinary_block' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Gap663.split_before_paren' depends on axioms: [propext]
+'I137Gap663.ml_gap_characterization' depends on axioms: [propext, Quot.sound]
+'I137Gap663.raw_tail_paren' depends on axioms: [propext]
+'I137Gap663.no_ml_mode_no_gap_dispatch' depends on axioms: [propext]
+'I137Gap663.equal_baseline_returns' depends on axioms: [propext]
+'I137Gap663.block_only_gap_not_adjacency' depends on axioms: [propext]
+'I137Gap663.block_only_gap_not_newline_layout' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Gap663.unicode_nbsp_not_horizontal' does not depend on any axioms
+'I137NormalString663.read_sound' depends on axioms: [propext]
+'I137NormalString663.read_complete' depends on axioms: [propext, Quot.sound]
+'I137NormalString663.write_read_iff' depends on axioms: [propext, Quot.sound]
+'I137NormalString663.old_run_resumes_on_written' depends on axioms: [propext, Quot.sound]
+'I137NormalString663.escape_projection_not_reversible' depends on axioms: [propext]
+'I137NormalString663.escaped_quote_at_end_has_no_recovery' does not depend on any axioms
+'I137NormalString663.ordinary_special_chars_are_outside' does not depend on any axioms
+'I137Prefix663.sound' depends on axioms: [propext, Quot.sound]
+'I137Prefix663.complete' depends on axioms: [propext, Quot.sound]
+'I137Prefix663.forget_scope' depends on axioms: [propext]
+'I137Prefix663.incoming_scoped_exact' depends on axioms: [propext, Quot.sound]
+'I137Prefix663.scoped_is_old_root' depends on axioms: [propext, Quot.sound]
+'I137Prefix663.whole_prefix_escape_contrast' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix663.safe_escape_and_nested_comments_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix663.dash_document_scope_not_silently_admitted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Prefix663.scoped_quote_reaches_first_close' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.guarded_prediction_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.original_separator_ml663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.guarded_original_and_local_gap663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.compare_guarded_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS archived source and exact three windows retained
+PASS synthetic owner projections still distinguish clean/absent recovery
+PASS entry: original acquisition unchanged
+PASS extra-space: original acquisition unchanged
+PASS utf8-prefix: original acquisition unchanged
+PASS unselectable: original acquisition unchanged
+PASS field-entry: original acquisition unchanged
+PASS companion-entry: original acquisition unchanged
+PASS no-call: no original window prediction
+PASS line-comment: no original window prediction
+PASS open-block-comment: no original window prediction
+PASS reserved-argument: no original window prediction
+PASS embedded UTF-8 and punctuation retained
+PASS single-escaped-quote: scope changes only the guarded prefix admission
+CONTROL single-escaped-quote: previous full prediction false; new false
+PASS single-escaped-quote: bundle pack already outside; no stronger claim
+PASS escape-before-close: scope changes only the guarded prefix admission
+CONTROL escape-before-close: previous full prediction false; new false
+PASS escape-before-close: bundle pack already outside; no stronger claim
+PASS plain-escape: scope changes only the guarded prefix admission
+CONTROL plain-escape: previous full prediction false; new false
+PASS plain-escape: bundle pack already outside; no stronger claim
+PASS unicode-escape: scope changes only the guarded prefix admission
+CONTROL unicode-escape: previous full prediction false; new false
+PASS unicode-escape: bundle pack already outside; no stronger claim
+PASS dash-doc: scope changes only the guarded prefix admission
+CONTROL dash-doc: previous full prediction false; new false
+PASS dash-doc: bundle pack already outside; no stronger claim
+PASS removing the gap gives no terminal ML prediction
+PASS tab runs keep strict source windows; no space normalization
+C663 focused PASS: 33 unique standard-axiom checks; 25 Lean runtime comparisons
+Rust source anchors verified; no executable Rust or full Lake build claimed

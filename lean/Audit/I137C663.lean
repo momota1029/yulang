@@ -1,0 +1,32 @@
+import Yulang.I137C663Gap
+import Yulang.I137C663Prefix
+
+#print axioms I137Gap663.horizontal_inline_no_indentation
+#print axioms I137Gap663.newline_horizontal_exact
+#print axioms I137Gap663.comment_contents_logical_opaque
+#print axioms I137Gap663.one_cr_is_newline_not_physical_lf
+#print axioms I137Gap663.raw_logical_separate_on_ordinary_block
+#print axioms I137Gap663.split_before_paren
+#print axioms I137Gap663.ml_gap_characterization
+#print axioms I137Gap663.raw_tail_paren
+#print axioms I137Gap663.no_ml_mode_no_gap_dispatch
+#print axioms I137Gap663.equal_baseline_returns
+#print axioms I137Gap663.block_only_gap_not_adjacency
+#print axioms I137Gap663.block_only_gap_not_newline_layout
+#print axioms I137Gap663.unicode_nbsp_not_horizontal
+#print axioms I137NormalString663.read_sound
+#print axioms I137NormalString663.read_complete
+#print axioms I137NormalString663.write_read_iff
+#print axioms I137NormalString663.old_run_resumes_on_written
+#print axioms I137NormalString663.escape_projection_not_reversible
+#print axioms I137NormalString663.escaped_quote_at_end_has_no_recovery
+#print axioms I137NormalString663.ordinary_special_chars_are_outside
+#print axioms I137Prefix663.sound
+#print axioms I137Prefix663.complete
+#print axioms I137Prefix663.forget_scope
+#print axioms I137Prefix663.incoming_scoped_exact
+#print axioms I137Prefix663.scoped_is_old_root
+#print axioms I137Prefix663.whole_prefix_escape_contrast
+#print axioms I137Prefix663.safe_escape_and_nested_comments_preserved
+#print axioms I137Prefix663.dash_document_scope_not_silently_admitted
+#print axioms I137Prefix663.scoped_quote_reaches_first_close

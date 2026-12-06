@@ -1,0 +1,17 @@
+16e68ef264a4881015801ecf68bfcae48a6eba1a  cursor/recovery/emit.rs
+f4bf3ab32dad41d7c3c7921272feb29d379d7840  declaration/binding.rs
+9b851e4f03947babe7c47e1ae356335a5ebdfa8f  declaration/mod_decl.rs
+12d1f129a919d2d5db9409d45a47d5e51754fadf  expression/delimited.rs
+e5eaf3c3c46e033b9c83d994f73d0f7256587caa  expression/mod.rs
+2575fe7a198245b7502d223c72f476a98baf9a62  expression/operator_chain.rs
+07756ce97231e4122ebfdb18b267904466b3972e  expression/tails/fixed_access.rs
+e6573b9469b45c38c7d802d012520ec8bbf9c90b  full_parse.rs
+4dd957a067ba5ee74c0c87a894c7c45b9d565ab3  header.rs
+8bd9e2bd17c91f75ad2e746e6f7c6df406cc8136  lexical/current_item.rs
+d6d50ca5e8305d06b79a240d6f10efb01f3f0e7c  lexical/expression_item.rs
+73ffe2841dd56496523305fa16b2b89521a0364d  lexical/item.rs
+1b47f67fc2fe515f973713b83c4e476a0dc67d9a  lexical/lexer.rs
+afc1942bf8ccb6e73e3cb84d5f3ccc3638499915  lexical/observation.rs
+5551806e918544158871304d4df61f709651fb3e  lexical/trivia.rs
+f7d4229330978a365bd67c4ed07a35cf8f4b2e75  literal/mod.rs
+a125d90461f9b9e2f5b8227787bc75d234fc7649  structural_diagnostic.rs

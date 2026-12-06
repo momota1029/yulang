@@ -4872,3 +4872,10 @@ the admitted source fragment and remaining obligations.
   `Audit.I137C662` checks this focused layer. The executable byte-window
   predictions, exact fixture regressions, and separately pending real
   Rust observation are under `notes/design/i137-c662/`.
+
+- I-137 C663 pre-freeze: `Yulang.I137C663Gap` checks ordinary layout
+  versus source-only layout and the local LParen gap dispatch.
+  `Yulang.I137C663NormalString` and `Yulang.I137C663Prefix` narrow
+  prefix reading at the pinned normal-string escape boundary. See
+  `Audit.I137C663` and `notes/design/i137-c663/` for scoped proofs,
+  original window comparisons and limits. This is not a Rust replay.
