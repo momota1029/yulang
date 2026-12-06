@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 672
-status: completed
-started: 2026-12-06T11:33:59.213Z
-updated: 2026-12-06T12:27:13.503Z
-elapsed_min: 53.24
-activity: 終盤 I-138 に切り替え、狭い AST の全行解対応を固定・両方向検証。I-137 限定モデルは終了。
-workspace: retained replay datasets
+cycle: 673
+status: running
+started: 2026-12-06T13:30:06.061Z
+updated: 2026-12-06T13:30:06.061Z
+elapsed_min: 0.00
+activity: I-139 を受領。C672 と監査を固定し、宣言つき AST から受け手・field・行 binder を引く最小断片を設計する。
+workspace: isolated C673 build and replay
 last_local_commit: none
-report: notes/handoff/dots-cycle-672.md
-resume_hint: I-138 の固定範囲を保つ。次の inbox を最初に読む。旧 parser/lexer には戻らない。
+resume_hint: C672 は変更しない。統合 39d92e1168 と I-139 の受入範囲を確認し、新しい宣言つき AST の定理・対照だけを扱う。パーサーには戻らない。
