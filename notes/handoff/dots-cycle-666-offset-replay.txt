@@ -1,0 +1,24 @@
+C666 doc-owner PASS: 23 strict declarations and 14 local controls; no fresh Rust or global scope extension
+'Dots.I137.C666.DocJudge.small_input_byte_character' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.lf_byte_only_in_lf' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.cr_byte_only_in_cr' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.raw_split_append_plain' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.encoded_head_lf' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.document_scan_matches_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.raw_conserve' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.raw_prefix_no_lf' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.raw_tail_shape' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.single_lf_has_no_stray_cr' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.rust_offset_matches_split' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.rust_offset_matches_document' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.encode_toByteArray' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.string_native_offset' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.rust_offset_or_full_width' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.doc_right_endpoint_uses_raw_offset' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS two, three and four byte scalars before CRLF give offset nine
+PASS bare CR remains before a later physical LF
+PASS EOF after CR is not a physical line break
+PASS LF after a four-byte scalar is offset four
+PASS CRLF immediately at cursor returns zero without underflow
+PASS only the CR directly before the LF is removed from the body
+C666 UTF-8 doc offset PASS: sixteen additional strict declarations and six controls; no fresh Rust
