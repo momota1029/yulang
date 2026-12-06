@@ -1,0 +1,5 @@
+# I-134 (pre-freeze): exact operation recovered from an original bundle
+
+Narrow workbench only: every recognized declaration occupies its entire, separately supplied file in the C671 canonical two-line fragment. The nominated body file and byte window are the only query; the caller does not submit the declaration path, names or an operation table. This fragment treats exact matching declarations in the supplied bundle as candidates; real module loading, visibility, declaration checking, family-global name policy and general `act` bodies are not modeled. No choice is made when two physical source occurrences have the same fully qualified name, even if their contents are equal. This is a conservative refusal in this workbench, not a rule for genuine language-level duplicate declarations.
+
+The independent relation ties a unique original body file, exact authored body and a singleton of canonical declarations in the whole given bundle. The output includes the declaration's original file (and independently reconstructible original token windows). No parsed Rust CST is assumed.

@@ -1,0 +1,14 @@
+'Dots.I134.C672.matching_membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.canonical_matches' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.bundle_read_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.bundle_keeps_exact_original_provider' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.exact_original_provider_names' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS whole byte originals recover exactly the declaration file without a submitted name
+PASS reordering the original file table leaves this result unchanged
+PASS a different operation in the same family is insufficient
+PASS the same operation in a different family is insufficient
+PASS two distinct original provider occurrences with equal bytes are not one
+PASS repeated same payload is not one source occurrence
+PASS a nonmatching duplicate at the provider path is also rejected
+PASS a duplicate original consumer path is rejected
+PASS body window is located in bytes, not the number of Unicode characters
