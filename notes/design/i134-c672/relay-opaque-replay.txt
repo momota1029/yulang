@@ -1,0 +1,15 @@
+'Dots.I134.C672.RelayOpaque.block_open_in_cons' depends on axioms: [propext]
+'Dots.I134.C672.RelayOpaque.scans_exact_raw_block_opener' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.RelayOpaque.admitted_scoped_inputs_have_no_raw_block_opener' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.RelayOpaque.scoped_guard_is_exactly_the_conservative_exclusion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS an exact binding-shaped line inside a written block comment fooled the bare lexical workbench
+PASS the separate conservative whole-scope gate rejects the same original raw bytes
+PASS the certified narrow gate still admits the original effectful constructor
+PASS intentionally conservative: inside a quoted literal the same raw opener is outside this gate
+PASS comment opener in an unloaded original does not change the selected-file scope
+PASS the same noise bytes are screened once the child is in the original loaded scope
+PASS similar punctuation separated by whitespace is not the raw block opener
