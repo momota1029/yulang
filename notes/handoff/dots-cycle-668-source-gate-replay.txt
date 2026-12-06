@@ -1,0 +1,14 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+C668 held bundle PASS: twelve strict declarations and twelve controls; no fresh Rust
+'Dots.I137.C668.source_gate_resolved_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.source_gate_diagnostic_exact_under_acquisition' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C668.source_gate_has_original_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS source-only entry may be given locally mocked procedures without new caller evidence arguments
+PASS a mock that ignores requested occurrence still cannot authorize a wrong ordinal
+PASS missing acquisition blocks a diagnostic even if old static base claims one
+PASS normal route is unchanged without a node or recovery acquisition
+C668 source gate PASS: three strict declarations and four controls; acquisition contract still open; no fresh Rust
