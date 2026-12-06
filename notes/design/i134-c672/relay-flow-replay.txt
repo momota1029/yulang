@@ -1,0 +1,15 @@
+'Dots.I134.C672.RelayFlow.expression_evaluates_to_precise_source_row' depends on axioms: [propext]
+'Dots.I134.C672.RelayFlow.check_iff_row_subset' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C672.RelayFlow.all_assignments_match_written_lower_to_upper_flow' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C672.RelayFlow.compile_keeps_distinct_physical_slots' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C672.RelayFlow.adding_authorized_occurrences_cannot_break_a_solution' depends on axioms: [propext,
+ Quot.sound]
+'Dots.I134.C672.RelayFlow.pure_source_has_nontrivial_covariant_extension' depends on axioms: [propext, Quot.sound]
+PASS original recorded binder and use both read the same row variable at different absolute bytes
+PASS authored exact operation forbids the empty row instantiation
+PASS same family and wrong operation do not satisfy the exact lower requirement
+PASS containing the operation permits additional authorized effects
+PASS attaching the effect to a different variable is not the declared solution
+PASS a protected occurrence is not the same unprotected effect row member
+PASS both empty and nonempty upper rows are solutions for a truly authored pure function
+PASS the exact lower-to-upper inclusion is strict when the authorized row has another occurrence
