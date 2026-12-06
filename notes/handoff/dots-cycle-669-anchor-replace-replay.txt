@@ -1,0 +1,15 @@
+C669 anchor conflict count PASS: 8 strict declarations, 6 controls; no I-134 freeze
+'Dots.I134.C669.replacement_conflict_delta' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.old_penalty_is_counted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.replace_enables_exactly_at_last_veto' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.replacement_outside_reachable_is_inert' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.replacing_distinct_anchors_commutes' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.exact_key_reenters_ceiling_after_one_replacement' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS substitution moves the veto to a different exact op of the same displayed family
+PASS a distinct reachable anchor still vetoes restoration after replacing one of two
+PASS replacement genuinely opens an operation exactly when it cancels the last veto
+PASS vertices outside the replaced anchor's predecessors retain all original veto counts
+PASS distinct anchor replacements commute on pinned rows and the complete finite ceiling
+C669 anchor replacement PASS: 6 strict declarations, 5 controls; no I-134 freeze
