@@ -1,0 +1,24 @@
+'Dots.I134.C672.Binding.read_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Binding.an_authored_binding_supplies_its_body_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Binding.nominated_binding_requires_original_whole_block' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Binding.picked_body_location_is_from_the_lexical_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Binding.exact_absolute_body_origin' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Binding.pure_authored_binding_never_uses_an_effect_declaration' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Binding.selected_effect_and_authored_function_name_share_the_original_body' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS no submitted body offsets: original exact UTF-8 function and term are selected
+PASS absolute original byte window differs from Unicode character offset
+PASS body selected from the binding, operation selected from the loaded exact signature
+PASS pure original has a selected body but no declared operation is attributed to it
+PASS two canonical physical body occurrences cannot satisfy the unique binding query
+PASS exact fragment does not take the operation prefix of larger or differently spaced bodies
+PASS nominating a different original function cannot borrow an existing effect

@@ -1,0 +1,7 @@
+mod opdeck;
+
+my docs = "灯 🐚"
+
+my trigger () = flip::coin()
+
+my untouched () = true
