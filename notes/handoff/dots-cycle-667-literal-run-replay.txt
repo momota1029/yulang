@@ -1,0 +1,29 @@
+C667 literal step PASS: eight additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Quotes.body_fuel_has_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.body_path_unique' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.body_exact_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.path_preserves_source' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.body_run_raw_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.code_handoff_cannot_masquerade_as_clean_termination' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C667.Quotes.invalid_escape_cannot_masquerade_as_clean_termination' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C667.Quotes.escape_ordinary_never_budget' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.format_ordinary_never_budget' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.literal_step_never_budget' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.path_never_budget' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.body_run_never_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.body_run_native_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS a wrong heredoc run does not prematurely expose the apparent method
+PASS literal normal close after an escaped quote leaves later bytes in the caller
+PASS nonempty code handoff is the outcome after a regular prefix and format
+PASS same handoff after format is at the proper raw byte coordinate
+PASS malformed Unicode blocks the local guard even though closed caller quote remains
+PASS proper Unicode lexical escape and ordinary contents can both precede a close
+PASS format without brace remains a differentiated stop, not plain EOF
+PASS unclosed literal is EOF with the observed body conserved
+PASS large harmless prefix follows the finite path without budget failure
+PASS exact pinned authored empty interpolation source leaves its actual caller tail
+C667 literal run PASS: thirteen additional strict declarations and ten controls; no fresh Rust
