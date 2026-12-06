@@ -1,0 +1,15 @@
+C668 maximal lift PASS: nine strict declarations, five Lean controls and exhaustive independent set check; no I-134 freeze
+'Dots.I134.C668.flat_check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.equivalent_check_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.check_prescribed_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.check_image_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.validate_ceiling_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.validate_ceiling_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.greatest_solver_validation_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C668.every_other_flat_solution_below_executable' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS kernel-supported fork passes only after adding a common exact operation
+PASS actual finite reach catalog recovers the expected pointwise greatest rows
+PASS pure upper bound eliminates predecessor row without defaulting the independent row
+PASS unsupported right join is not reclassified as a known feasible solver instance
+PASS a bidirectional flow retains both exact names at both vertices up to row inclusion
+C668 maximal flow PASS: eight strict declarations and five Lean controls; no I-134 freeze
