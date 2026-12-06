@@ -9,3 +9,12 @@ PASS field-slot countercheck: canonical C661 rejects contextual field name; spli
 
 Additional same-coordinate quote contrast (Lean only), using the public rejection objects:
 PASS equal-length open quote before terminal line: old isolated slice accepts, ordinary-prefix candidate refuses
+
+Public-byte name-slot and quote reruns from dd61ffdf1623ed1a879f409ed0940993a7e9fbb3, both exit 0.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 3 strict field-slot declarations and one real-source control
+'I137Terminal661.slot_terminal_exact' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.slot_line_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.contextual_field_stays_separate661' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS field-slot countercheck: canonical C661 rejects contextual field name; split-slot reader admits field but still rejects malformed argument
+PASS equal-length open quote before terminal line: old isolated slice accepts, ordinary-prefix candidate refuses

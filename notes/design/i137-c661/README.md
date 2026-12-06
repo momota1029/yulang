@@ -184,3 +184,14 @@ isolated-line packet, and C661 refuses the out-of-envelope quoted
 prefix. This is a supplemental Lean check, not an independent Rust
 observation. See [next audit checklist](NEXT.md) for the scope gates
 still required before selecting a fixed proposition.
+
+`AddressUnique661` strengthens the same-input provenance check:
+two admitted terminal partitions of one original path share their
+physical lo/hi, and two accepted static submissions on that path
+cannot cite different ordinals. The latter is an old-pack fact from the
+same original entry and terminal rows, not an added premise on callers.
+[Address proof audit](../../handoff/dots-cycle-661-address-replay.txt).
+The unchanged C651 public focused source was also rebuilt in new C651
+objects against its verified C650 base and reran its frozen, original
+and legacy controls. This is separate from rebuilding the complete
+C661 Lake/Audit roots, which was not done.

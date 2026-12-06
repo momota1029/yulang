@@ -210,3 +210,25 @@ PASS other inherited terminal receiver forms use real one-call token structure
 PASS two unrelated nodes or unfilled structures do not constitute one call
 PASS unsupported source modes fail closed instead of lending root state
 C661 scoped guard runtime PASS
+
+=== Fresh rebuild/replay of the unchanged public C651 focused source, exit 0 ===
+C651 exact detached source e6bdab26ea1c7767eaadc4b89bbf67018ae19705; frozen blob checks, fresh C651 objects, verified C650 input objects.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS frozen C651 blobs
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Syntax651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Goal651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Proof651
+PASS strict new module Yulang/GeneralDeclarativeI65I74SurfaceA2I136Inert651
+PASS strict audit module Audit/I136C651LiteralBlocks
+PASS strict audit module Audit/I136C651Proof
+PASS strict audit module Audit/I136C651LiteralLoad
+PASS strict audit module Audit/I136C651LiteralRoster
+PASS strict audit module Audit/I136C651LiteralWindows
+PASS strict audit module Audit/I136C651LiteralStatic
+PASS strict audit module Audit/I136C651Literal
+PASS 15 C651 declarations with standard axioms only
+PASS runtime: 15 checks
+PASS runtime-650-supervisor: 54 checks
+PASS legacy-Runtime: 87 checks
+PASS legacy-Compatibility: 19 checks
+PASS legacy-Matrix: 84 original source bundles

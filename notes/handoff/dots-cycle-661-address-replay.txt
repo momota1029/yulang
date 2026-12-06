@@ -1,0 +1,11 @@
+C661 unique original addresses: strict Lean exit 0, using public terminal seam objects.
+Run the address module with verified C661 ownership objects and Lean -j 1 --trust=0 -DwarningAsError=true.
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.physical_terminal_offsets_unique661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.terminal_ordinal_unique661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.admitted_static_addresses_unique661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
