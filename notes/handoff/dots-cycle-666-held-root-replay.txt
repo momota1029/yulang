@@ -1,0 +1,12 @@
+C666 owner shape PASS: four additional strict declarations and eight comparisons; no fresh Rust
+C666 observation PASS: eight additional strict declarations and four comparisons; no fresh Rust
+'Dots.I137.C666.HeldRoot.checked_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS known clean observation with raw index three and node rank one is admitted
+PASS missing recovery projection does not impersonate an empty known list
+PASS far recovery with the same node-only rank still interferes
+PASS far recovery labeled by the raw index is unrelated to rank one
+PASS a zero-width unknown-owner recovery at the argument endpoint interferes
+PASS positive-width other-owner recovery adjacent to the endpoint is disjoint
+PASS two marked owners cannot trade parts or pick one arbitrarily
+PASS unique owner and known clean recovery do not compensate for missing argument shape
+C666 held root PASS: one additional strict declaration and eight comparisons; no fresh Rust
