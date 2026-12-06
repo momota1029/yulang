@@ -204,3 +204,9 @@ the current tree also prints the shared-prefix lemma added with the
 exact rejections, so its expected count is now 13 rather than the
 12 recorded at the earlier literal checkpoint. This does not expand
 the verified scope to whole Lake, Rust, or Yulang2.
+
+The complete focused chain was rerun from the GitHub source snapshot
+`1de032f19f9e3e9e6526e181b81923ea8b1ba5f5` against freshly rebuilt
+C651 focused objects. All stages exited 0; 52 distinct declarations
+passed the standard-axiom check.
+[Combined readback log](../../handoff/dots-cycle-661-chain-replay.txt).
