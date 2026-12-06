@@ -1,0 +1,3 @@
+PASS ordered static and conditional gate: 20 additional distinct Lean declarations; 15 runtime controls
+PASS supplemental synthetic wire replay: 8 controls, excluded from Lean and native counts
+LIMIT: conditional native semantics only; no actual Rust parse or new freeze
