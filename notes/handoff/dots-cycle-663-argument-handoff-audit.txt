@@ -1,0 +1,4 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'ArgumentHandoff663.ml_argument_never_consumes_following_trivia' does not depend on any axioms
+'ArgumentHandoff663.nested_argument_returns_the_final_linefeed' depends on axioms: [propext]
+'ArgumentHandoff663.adjacent_insideArgument_reaches_later_checks' does not depend on any axioms
