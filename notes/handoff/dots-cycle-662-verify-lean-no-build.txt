@@ -1,0 +1,7 @@
+verify-lean: focused changed-path mirror @ 2df503c (base 7ff5eb188e241dc4f89f7f9507e8ec60a10a0170)
+ok: no removed lines in lean/ since 7ff5eb188e241dc4f89f7f9507e8ec60a10a0170
+ok: no sorry/native_decide/axiom-like constructs in added lines
+ok: lake config unchanged (or only SpecExamples*/Main* libs added)
+ok: new files are Yulang modules only
+ok: lean/Audit.lean only appended (plus top import lines)
+verify-lean: PASS (diff checks only, NO build)

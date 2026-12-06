@@ -10732,3 +10732,6 @@ import Yulang.GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659
 import Yulang.GeneralDeclarativeI65I74SurfaceA2I134RecordView660
 
 import Yulang.I137C661Transport
+
+import Yulang.I137C662Scoped
+import Yulang.I137C662Observer

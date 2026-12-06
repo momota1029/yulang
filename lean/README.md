@@ -4863,3 +4863,12 @@ the admitted source fragment and remaining obligations.
   assert general `yu-syntax` parity. The admitted envelope, exact
   audit-fixture outcomes and remaining parser comparison are in
   `notes/design/i137-c661/README.md`.
+
+- I-137 C662 pre-freeze checks add `Yulang.I137C662Seal`,
+  `Yulang.I137C662Scoped` and `Yulang.I137C662Observer`.
+  A diagnostic-only envelope derived from the original physical source
+  covers a root `mod NAME;\n` seal; an independent same-owner comparison
+  rejects mixed child spans and missing recovery observations.
+  `Audit.I137C662` checks this focused layer. The executable byte-window
+  predictions, exact fixture regressions, and separately pending real
+  Rust observation are under `notes/design/i137-c662/`.
