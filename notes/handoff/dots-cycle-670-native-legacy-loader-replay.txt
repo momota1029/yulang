@@ -1,0 +1,27 @@
+C670 frozen static differential PASS: 8 strict declarations and 14 controls; native parser still controlled
+'Dots.I137.C670.archived_filter_ignores_other_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.archived_path_exists_ignores_every_payload' depends on axioms: [propext]
+'Dots.I137.C670.actual_child_reader_skips_unloaded_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.archived_children_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.actual_loader_ignores_unread_original_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.direct_scope_preserves_old_packed_call' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.archived_name_window_unchanged_off_file' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.static_diagnostics_ignore_change_outside_pack_and_cited_files' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.archive_occurrence_eq_off_edited_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.real_packed_static_scope_controls_all_tokens' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.old_guard_unchanged_if_packed_site_is_on_another_path' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.replayed_archived_static_endpoints_unchanged_if_fault_and_guard_unchanged' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS unread substitution bytes are not valid UTF-8
+PASS loaded scope is derived from real root directives, not from a hard-coded candidate path list
+PASS the scan's every reported token belongs to an actually loaded static block
+PASS changing unread bytes to invalid UTF-8 preserves both actual C651 static endpoints
+PASS authored read paths, guard and exact packed call also survive the unread replacement
+PASS changing a loaded private implementation to the exact clean one removes the old static rejection
+PASS physical competing path is kept and rejects both before and after its byte replacement
+C670 frozen loader and scope PASS: 12 strict declarations and 7 controls; native parser still controlled
