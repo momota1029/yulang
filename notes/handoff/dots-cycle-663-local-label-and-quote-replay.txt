@@ -1,0 +1,16 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'NormalEntry663.no_triple_enters_quoted_mode' depends on axioms: [propext]
+'NormalEntry663.empty_string_not_heredoc' depends on axioms: [propext]
+'NormalEntry663.triple_quotes_outside_ordinary_scope' depends on axioms: [propext, Classical.choice, Quot.sound]
+'NormalEntry663.first_normal_close_from_code' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AuthoredPair663.authored_graph_index663' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AuthoredPair663.one_retained_decl_rebases_by_four663' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AuthoredPair663.one_retained_decl_cannot_be_transport_authority663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'LabelExact663.exact_byte_list_keys' depends on axioms: [propext, Quot.sound]
+'LabelExact663.exact_source_label_key' depends on axioms: [propext, Quot.sound]
+'LabelExact663.distinct_authored_labels_not_same_regular_type' depends on axioms: [propext, Quot.sound]
+'LabelExact663.multibyte_labels_cannot_be_prefix_or_normalization_aliases' does not depend on any axioms
+'LabelExact663.regular_view_equality_exact' depends on axioms: [propext, Quot.sound]
+'LabelExact663.authored_regular_view_eq_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
