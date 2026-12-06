@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 667
-status: running
+status: completed
 started: 2026-12-06T06:25:58.616Z
-updated: 2026-12-06T07:15:59.289Z
-elapsed_min: 50.01
-activity: 照合結果と再現記録を確認中。
+updated: 2026-12-06T07:16:19.518Z
+elapsed_min: 50.35
+activity: 元のバイト範囲・文書コメントと直下ノード照合のモデルを厳格 Lean で検証。
 workspace: published-replay-packets
 last_local_commit: none
-resume_hint: I-137 と I-134 の最終命題は未固定。C666 の固定 Rust 入力を再利用する。
+report: notes/handoff/dots-cycle-667.md
+resume_hint: 実 Rust の同一 parse 観測未確認。I-137 と I-134 は未固定。
