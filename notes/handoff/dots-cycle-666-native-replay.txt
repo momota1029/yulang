@@ -1,0 +1,23 @@
+C666 UTF-8 doc offset PASS: sixteen additional strict declarations and six controls; no fresh Rust
+'Dots.I137.C666.DocJudge.char_encoding_nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.encode_selected_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.hyphen_codec_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.horizontal_codec_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.newline_codec_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.strict_suffix_on_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.all_taken_hyphens' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.ascii_hyphen_count' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.run_lengths_on_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.byte_judge_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.owned_hyphens_validation_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.parts_agree_on_utf8' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.raw_bytes_are_encoded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.native_prefix_matches_judge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.native_owned_prefix_matches_judge' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS native ASCII marker plus CRLF gives the same three-byte block
+PASS Unicode dash is not an ASCII opener
+PASS Unicode dash after two ASCII markers is body rather than a third marker byte
+PASS Unicode fullwidth space is not strict horizontal suffix trivia
+PASS already-owned one-byte hyphen leaves two bytes of strict opener
+PASS a non-ASCII owned dash is rejected, not truncated to an empty prefix
+C666 native marker PASS: fifteen additional strict declarations and six comparisons; no fresh Rust
