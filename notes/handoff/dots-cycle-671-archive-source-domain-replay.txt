@@ -1,0 +1,14 @@
+PASS exact 16-module archive proof delta
+'Dots.I137.C671.FullArchive.replacement_keeps_old_source_and_needs_written_syntax_only_on_diagnostic' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C671.FullArchive.archived_domain_equivalence_from_fixed_gate_relation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.scoped_diagnostic_occurrence_holds651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I136.input_only_iff651' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+C671 archive original source-domain transfer PASS: 2 new and 2 existing audited declarations; gate conformance conditional
