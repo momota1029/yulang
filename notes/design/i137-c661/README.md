@@ -164,3 +164,23 @@ the two boundary checks and rerun suite.
 
 [Rejection and scope-envelope logs](../../handoff/dots-cycle-661-rejection-replay.txt).
 The actual parser scope still needs a choice and comparison; no freeze.
+
+The second exploratory boundary is contextual names. The published
+canonical prototype excludes `if` from the ordinary word set in all
+of its slots. It therefore also excludes the otherwise unchanged
+original ending with `).if (cobalt::blue)`. The source suggests the
+fixed-dot field slot may accept this spelling, separately from the
+expression slot which must reject `if else`. The optional reader in
+`NameSlots661` separates the two written relations and proves these
+contrasts in Lean; it does not change the canonical entry or declare a
+new language-wide rule. The Rust draft prints this fixture's outcome
+when run. See [name-slot evidence](../../handoff/dots-cycle-661-name-slots-replay.txt)
+and `replay-name-slots.sh`.
+
+A further same-coordinate quote control appends an unmatched quote before
+the terminal line. Its complete source has the same length and selected
+terminal bytes as the open-block-comment control. C651 accepts the
+isolated-line packet, and C661 refuses the out-of-envelope quoted
+prefix. This is a supplemental Lean check, not an independent Rust
+observation. See [next audit checklist](NEXT.md) for the scope gates
+still required before selecting a fixed proposition.

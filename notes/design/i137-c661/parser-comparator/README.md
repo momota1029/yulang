@@ -82,3 +82,12 @@ For a pinned checkout with a local Cargo dependency cache:
 The script verifies the Git tree and fixture blobs and uses offline Cargo
 without altering the parser checkout. Its shell syntax was checked;
 the Rust compile and execution were not run in C661.
+
+The exploratory cases must not be conflated: the injected infix
+heading changes the effective operator environment, whereas `.if`
+changes only the position in which a word is seen. In this revision
+[the field scanner](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/expression/tails/fixed_access.rs#L179-L227)
+asks the [path-segment lexer](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/lexical/lexer.rs#L1203-L1214)
+for a segment word; this is a reason to test whether `if` is still an
+identifier after a fixed dot, not an observation that the entire Rust
+body succeeds. Neither exploratory case makes an expected Rust claim.

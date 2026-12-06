@@ -1,0 +1,11 @@
+I-137 follow-up boundary: names at a fixed field tail versus a plain expression.
+Pinned canonical base d4f8b103ece817aeaf28aed479cc33d166c79b9a; no change to the old or new canonical route and no new Rust execution.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS 3 strict field-slot declarations and one real-source control
+'I137Terminal661.slot_terminal_exact' depends on axioms: [propext, Quot.sound]
+'I137Terminal661.slot_line_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.contextual_field_stays_separate661' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS field-slot countercheck: canonical C661 rejects contextual field name; split-slot reader admits field but still rejects malformed argument
+
+Additional same-coordinate quote contrast (Lean only), using the public rejection objects:
+PASS equal-length open quote before terminal line: old isolated slice accepts, ordinary-prefix candidate refuses
