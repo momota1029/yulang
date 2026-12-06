@@ -1,0 +1,10 @@
+3fc2aca88cc8d452756022d207b30f5c1dce0e70	notes/design/supervisor-audit-2026-12-05-c650/fixtures/entry.yu
+82e7aceaf0a527f47cac504924296c8bfee8d088	notes/design/supervisor-audit-2026-12-06-c651/fixtures/no-call.yu
+68ca6c02513ad290e33c971ad02535d5d966c362	notes/design/supervisor-audit-2026-12-06-c651/fixtures/utf8-prefix.yu
+8ad415c503fc8cbd3e45c3335c8174d3d467229b	notes/design/supervisor-audit-2026-12-06-c651/fixtures/unselectable.yu
+f535dc8a85231a6f24b6f042bbd6b2e2609ace90	notes/design/supervisor-audit-2026-12-06-c651/fixtures/extra-space.yu
+db2c3d728b831df0043c2f460539a4d339eb6bf7	notes/design/supervisor-audit-2026-12-06-c651/fixtures/line-comment.yu
+39460690288ee380784fb97a0cc7144bab516e0d	notes/design/supervisor-audit-2026-12-06-c651/fixtures/open-block-comment.yu
+df8221768f7224c64d0ce48e920c5d765a2cf628	notes/design/supervisor-audit-2026-12-06-c651/fixtures/reserved-argument.yu
+fffafb69b5dbfe49f69bd82a5752884c82d3decc	notes/design/supervisor-audit-2026-12-06-c651/probes/Parser.rs
+f45ae8419455104c2c0175be927c656d688cff89	notes/design/supervisor-audit-2026-12-06-c651/README.md
