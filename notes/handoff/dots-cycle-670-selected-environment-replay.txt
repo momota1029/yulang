@@ -1,0 +1,20 @@
+C670 direct-node catalogue PASS: 9 strict declarations and 7 controls; no native Rust observation
+'Dots.I137.C670.selected_parse_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.cannot_authenticate_stale_environment_with_identical_original_path_and_bytes' depends on axioms: [propext]
+'Dots.I137.C670.projected_admission_requires_the_selected_environment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.no_environment_unavailable_fallback_from_raw_syntax' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.accepted_frozen_packet_lifts_from_one_selected_product' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS matching environment permits the real archived packet with a controlled projection
+PASS same original and spans cannot rescue an earlier revision or a different operator context
+PASS selected dependency provenance also matters with the same operator spelling
+PASS unavailable effective selection does not fall back to the old raw range
+PASS recovering node-only catalogue leaves the same selected environment and archived packet
+PASS matching environment cannot admit ill-formed original argument even with matching mock shape
+PASS an absent environment alone does not alter a previously resolved route
+C670 selected environment PASS: 5 strict declarations and 7 controls; abstract key comparison, not native conformance
