@@ -1,0 +1,19 @@
+C670 selected environment PASS: 5 strict declarations and 7 controls; abstract key comparison, not native conformance
+'Dots.I137.C670.all_emitted_source_coordinates_fit_inside_actual_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.selected_native_raw_child_and_node_increment_are_lossless_if_bounded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.admitted_call_coordinates_lossless_if_source_is_native_sized' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.record_budget_can_fail_for_an_in_bounds_ancestor_and_child' depends on axioms: [propext]
+PASS entry.yu: all eight verified coordinates stay inside the exact byte array
+PASS extra-space.yu: all eight verified coordinates stay inside the exact byte array
+PASS utf8-prefix.yu: all eight verified coordinates stay inside the exact byte array
+PASS field-entry.yu: all eight verified coordinates stay inside the exact byte array
+PASS companion-entry.yu: all eight verified coordinates stay inside the exact byte array
+PASS record ordinal budget is independent of a valid bounded ancestor and raw child
+PASS an overflowing raw child cannot enter through the modular ancestor cast
+C670 native coordinate fit PASS: 4 strict declarations and 7 controls; bounded integers only
