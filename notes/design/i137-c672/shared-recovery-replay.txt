@@ -1,0 +1,17 @@
+'Dots.I137.C672.Recovery.clean_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.Recovery.observed_clean_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.Recovery.observed_unclean_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C672.Recovery.unavailability_is_not_an_empty_certified_projection' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C672.Recovery.no_nonempty_proposal_needs_no_recovery_read' does not depend on any axioms
+'Dots.I137.C672.Recovery.separately_scoped_queries_share_one_recovery_projection' does not depend on any axioms
+'Dots.I137.C672.Recovery.appending_recoveries_cannot_make_an_interfering_site_clean' depends on axioms: [propext,
+ Quot.sound]
+'Dots.I137.C672.Recovery.zero_width_recovery_at_either_endpoint_refuses_the_owner' does not depend on any axioms
+PASS one vector with reported C651 positions and synthetic sibling sites is read once
+PASS labelled recovery outside the physical window still blocks its exact owner
+PASS half-open positive span only touching endpoint is not a zero-width recovery
+PASS zero-width mark at either bound is interfering even without owner label
+PASS a successful empty projection is a current witness for each clean site
+PASS foreign parse identity cannot fill even an empty projection
+PASS unavailable walk is not empty success or witnessed failure
+PASS no sites consume no projection
