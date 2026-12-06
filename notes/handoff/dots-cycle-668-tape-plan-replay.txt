@@ -1,0 +1,20 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+C668 opaque tape PASS: ten strict declarations and eleven controls; no fresh Rust
+'Dots.I137.C668.assemble_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_plan_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_plan_avoids_every_opaque_zone' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.align_tape_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_alignment_has_scoped_agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.tape_alignment_no_unknown_as_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS archived quoted punctuation retains exact recorded three physical ranges
+PASS archived extra-space retains all three ranges without canonical respelling
+PASS archived prefix block stays rejected
+PASS a closed nested block and a literal can both contain counterfeit marks
+PASS a fake marker inside the only comment cannot act as the actual field
+PASS two genuine code-marker spellings still fail uniqueness
+PASS handle false equals/opener inside a block without erasing its physical bytes
+PASS synthetic local tree agrees, separately from typed original masks
+PASS recovery collection unavailable gives neither an attestation nor a diagnostic
+PASS zero-width missing at end blocks the same synthetic shape
+PASS reserved physical plan cannot override reported historical missing nodes
+C668 tape plan PASS: six strict declarations and eleven controls; no fresh Rust
