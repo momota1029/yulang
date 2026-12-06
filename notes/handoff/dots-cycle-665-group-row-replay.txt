@@ -1,0 +1,40 @@
+PASS original Rust structural walk, exact C662 observer, C664 decoder and both C663 source fixtures
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C665.ErrorRun.two_adjacent_hits_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.grouped_hits_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.run_nonempty' does not depend on any axioms
+'Dots.I137.C665.ErrorRun.grouped_same_frame_interferes_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.empty_target_counterexample' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.nonadjacent_counterexample' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.run_positive' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.observer_record_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.observer_grouping_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.fuse_consecutive_safe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.check_code_iff' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C665.original_code_membership' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.check_source_covariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.decodeRow_of_encoded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.decodeRow_to_encoded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.validate_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.inclusion_composes' does not depend on any axioms
+'Dots.I134.C665.genuine_inclusion_not_literal_equality' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.decode_address_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.address_equality_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.bare_same_label_does_not_imply_resolved_family' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS adjacent positive errors grouped or split reject touching positive target
+PASS adjacent grouped or split both allow disjoint other owner
+PASS same owner disjoint rejects independently of grouping
+PASS filling a real gap could invent interference
+PASS zero target at an internal adjacency is outside the theorem
+PASS zero-width missing at a positive target endpoint is not an Error fragment
+PASS the two archive texts independently yield literal operation family E
+PASS closed label inclusion is covariant, not equality or reverse containment
+PASS a lexical case change is not normalization
+PASS unused invalid UTF-8 code is not discarded from the upper row
+PASS invalid digit is not silently discarded from the lower row
+PASS empty closed row compares below a duplicate-containing closed row
+PASS same literal name from different synthetic declaring paths differs
+PASS no matching archive call is not treated as a pure result
+C665 scoped PASS: 21 new strict declarations and 14 runtime comparisons, no fresh Rust
