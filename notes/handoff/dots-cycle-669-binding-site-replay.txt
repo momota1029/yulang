@@ -1,0 +1,32 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+C669 submission PASS: 6 strict declarations and 10 controls; no fresh Rust
+'Dots.I137.C669.listed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.extended_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.ordinary_word_all_ascii' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.canonical_direct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.canonical_atom' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.canonical_record_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.preserve_canonical_noncontextual_legacy_arguments' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C669.binding_head_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.whole_receiver_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_at_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_call_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.check_full_call_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS entry.yu: original ASCII binding name preserved through receiver and argument classification
+PASS extra-space.yu: original ASCII binding name preserved through receiver and argument classification
+PASS utf8-prefix.yu: original ASCII binding name preserved through receiver and argument classification
+PASS unselectable.yu: original ASCII binding name preserved through receiver and argument classification
+PASS field-entry.yu: original ASCII binding name preserved through receiver and argument classification
+PASS companion-entry.yu: original ASCII binding name preserved through receiver and argument classification
+PASS quoted-punctuation.yu: original ASCII binding name preserved through receiver and argument classification
+PASS field-if.yu: original ASCII binding name preserved through receiver and argument classification
+PASS legacy listed application is recognized at both positions without rewriting its bytes
+PASS known listed shape cannot substitute for an unknown recovery projection
+PASS actual binding-head prefix must contain one noncontextual name and equals
+PASS legacy list shape excludes more terms, empty payload and the contextual pair
+C669 binding and canonical legacy forms PASS: 12 strict declarations and 12 controls; no fresh Rust
