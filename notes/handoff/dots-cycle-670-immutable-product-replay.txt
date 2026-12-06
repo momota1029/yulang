@@ -1,0 +1,17 @@
+C669 full call admission PASS: 6 strict declarations and 10 controls; no fresh Rust
+'Dots.I137.C670.inspect_product_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.admit_original_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.same_parser_product_supplies_bytes_and_known_recovery' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS entry.yu: controlled projection cannot replace source grammar
+PASS caller ordinal, physical child index and retained node-only ordinal are distinct
+PASS an unknown structural projection is not a successful empty projection
+PASS equal geometry does not authorize a different original path or byte array
+PASS a remote byte position still vetoes when it belongs to the selected node
+PASS duplicate originals or duplicate packed sites cannot select one producer
+PASS extra-space.yu: controlled projection cannot replace source grammar
+PASS utf8-prefix.yu: controlled projection cannot replace source grammar
+PASS reserved-argument.yu: controlled projection cannot replace source grammar
+PASS field-if-with-reserved-argument.yu: controlled projection cannot replace source grammar
+C670 immutable product model PASS: 3 strict declarations and 10 controls; no native conformance claim
