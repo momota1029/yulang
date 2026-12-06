@@ -1,0 +1,33 @@
+C670 source soundness with explicit native completeness gap PASS: 6 strict declarations and 6 controls
+'Dots.I137.C670.horizontal_bytes_are_not_identifier_continuations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.binding_whitespace_exactly_preserves_the_authored_name' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.frozen_pack_accepts_at_most_one_ordinal_for_a_given_entry' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS independent horizontal binding gaps across the 125-entry matrix
+PASS "my\tanswer = (": a horizontal source spelling preserves exact static report and raw binding
+PASS "my answer\t= (": a horizontal source spelling preserves exact static report and raw binding
+PASS "my answer =\t(": a horizontal source spelling preserves exact static report and raw binding
+PASS "my   answer\t =    (": a horizontal source spelling preserves exact static report and raw binding
+PASS "my \tanswer = \t(": a horizontal source spelling preserves exact static report and raw binding
+PASS split receiver-dot and missing argument gap are outside this exact fragment
+ORIGINAL-BYTE PREDICTION entry.yu row 21: [1145,1202); [1157,1180); [1180,1187); [1188,1202)
+ORIGINAL-BYTE PREDICTION extra-space.yu row 21: [1145,1203); [1158,1181); [1181,1188); [1189,1203)
+ORIGINAL-BYTE PREDICTION utf8-prefix.yu row 21: [1148,1205); [1160,1183); [1183,1190); [1191,1205)
+ORIGINAL-BYTE PREDICTION unselectable.yu row 21: [1145,1211); [1157,1180); [1180,1196); [1197,1211)
+ORIGINAL-BYTE PREDICTION field-entry.yu row 21: [1145,1208); [1157,1185); [1185,1192); [1193,1208)
+PASS companion declaration adds one real lexical row without changing the raw grammar's admissibility
+ORIGINAL-BYTE PREDICTION companion-entry.yu row 22: [1218,1290); [1230,1259); [1259,1266); [1267,1290)
+ORIGINAL-BYTE PREDICTION line-comment.yu row 21: raw spelling rejected
+ORIGINAL-BYTE PREDICTION open-block-comment.yu row 21: raw spelling rejected
+ORIGINAL-BYTE PREDICTION reserved-argument.yu row 21: raw spelling rejected
+ORIGINAL-BYTE PREDICTION no-call.yu row 21: raw spelling rejected
+ORIGINAL-BYTE PREDICTION field-if.yu row 21: [1145,1198); [1157,1180); [1180,1183); [1184,1198)
+ORIGINAL-BYTE PREDICTION field-if-with-reserved-argument.yu row 21: raw spelling rejected
+ORIGINAL-BYTE PREDICTION quoted-punctuation.yu row 21: [1145,1211); [1157,1188); [1188,1195); [1196,1211)
+PASS complete archived prediction table; these are not native observations
+C670 binding whitespace and archival range predictions PASS: 3 strict declarations and 9 controls; predictions only
