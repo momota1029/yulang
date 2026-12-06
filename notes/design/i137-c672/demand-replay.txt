@@ -1,0 +1,21 @@
+'Dots.I137.C672.native_is_requested_iff_exact_original_static_submission' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.known_native_answer_agrees_with_the_exact_archived_checker' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.unknown_only_for_the_exact_static_submission' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C672.changing_native_answer_changes_result_iff_native_needed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C672.no_effectful_read_if_result_is_independent' does not depend on any axioms
+PASS exact static result demands one native read, true accepts
+PASS exact static result demands one native read, false rejects
+PASS exact static result demands one native read, failure stays unknown
+PASS reordered faults are rejected before native acquisition
+PASS dropped fault is rejected before native acquisition
+PASS duplicate fault is rejected before native acquisition
+PASS actual archived resolution is accepted without native acquisition
+PASS resolved submission cannot bypass archived static failure
+PASS a static submission against clean files is denied without native acquisition
+PASS failed UTF-8 loader cannot be rescued by native acquisition
