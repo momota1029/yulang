@@ -55,6 +55,9 @@ though the raw row graph is unchanged.
 if two independently accepted ordinary reports differ in their selection
 outcome, neither full report is accepted on the other original subject.
 Coinciding physical row graphs do not change this conclusion.
+`LiteralAntiBorrow660.lean` applies that theorem in the kernel to the
+two actual archived and inserted-where subjects: both physical graphs
+are identical while each rejects the other full report.
 See the [working guard crosswalk](guard-crosswalk.md); this is not a freeze.
 
 ## First ordinary value
