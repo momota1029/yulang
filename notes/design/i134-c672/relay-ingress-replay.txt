@@ -1,0 +1,21 @@
+'Dots.I134.C672.Initializer.read_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Initializer.exact_nominal_and_field_not_just_compatible_expression' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Initializer.initialized_function_preserves_original_name_window' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C672.Ingress.unique_exact' depends on axioms: [propext]
+'Dots.I134.C672.Ingress.exact_header_member' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Ingress.exact_initializer_member' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C672.Ingress.accepted_ingress_has_original_nominal_field_and_function_row' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS the exact nominal field links to the original function and recovers its nonempty row
+PASS the same nominal field admits a separately authored pure control with an actual empty row
+PASS the physical initializer token identifies its exact function
+PASS operation lookup failure is propagated, not silently converted to a field with empty row
+PASS a different field name cannot borrow the declared slot
+PASS a different nominal name cannot borrow the same function row
+PASS a field spelling that does not identify an original function supplies no row
+PASS two equal-spelled header occurrences are not one authored declaration
