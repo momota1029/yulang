@@ -1,0 +1,18 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+C668 fixed field PASS: sixteen strict declarations and eleven controls; ASCII proposal, actual Item context not inferred; no fresh Rust
+'Dots.I137.C668.fixed_source_plan_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.align_fixed_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.wider_field_still_rejects_original_in_window_missing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C668.wider_field_cannot_borrow_different_source' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS suffix field can pass the new layout against a synthetic single-owner tree
+PASS field suffix and opaque UTF-8 marker do not defeat missing checks
+PASS the same spelling in different bytes and path cannot borrow a receipt
+PASS known recovery projection cannot be synthesized from the improved byte geometry
+PASS original .if receives the same physical plan as the prior small oracle
+PASS archived bad argument still rejected if the historical missing node is supplied separately
+C668 exact field bridge PASS: four strict declarations and six controls; supplied same-parse still required; no fresh Rust
