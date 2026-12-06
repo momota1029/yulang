@@ -1,0 +1,18 @@
+C668 maximal flow PASS: eight strict declarations and five Lean controls; no I-134 freeze
+'Dots.I134.C669.ceiling_membership_under_new_anchor' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.incremental_ceiling_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.insertion_conditions_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.unchanged_rows_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.finite_ceiling_has_local_update' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.incremental_validation_equals_full_recomputation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C669.incremental_validation_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS old anchored fork with one open endpoint has a valid greatest row assignment
+PASS compatible insertion only intersects predecessors and changes no unaffected row
+PASS same displayed family at both exact sinks cannot rescue lost shared predecessor under insertion
+PASS conditioned local validation and full recomputation agree on the rejected fork
+PASS a key outside the finite exact palette remains forbidden despite matching visible family
+PASS fixed earlier exact row blocks a later anchor with a compatible family but different operation
+PASS cycle insertion filters both reachable vertices but not the unrelated one
+C669 incremental anchor PASS: 7 declarations and 7 controls on existing core; no I-134 freeze
