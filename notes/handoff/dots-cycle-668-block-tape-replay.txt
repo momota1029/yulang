@@ -1,0 +1,21 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+C668 multi window PASS: seven strict declarations and eleven controls; no fresh Rust
+'Dots.I137.C668.block_atom_open' depends on axioms: [propext]
+'Dots.I137.C668.block_atom_close' depends on axioms: [propext]
+'Dots.I137.C668.block_atom_text' depends on axioms: [propext]
+'Dots.I137.C668.block_body_sound' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.block_body_complete' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.block_body_partition' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.complete_block_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.complete_block_partition' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C668.complete_block_native_partition' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS minimal block has two opening and two closing bytes
+PASS nested block closes only at the matching outer delimiter
+PASS only the first complete block is owned
+PASS closing inner block alone does not make the outer block complete
+PASS overlapping opener asterisk is not recycled as a closer
+PASS ordinary slash and stars do not start a nested transition
+PASS quotes and bogus call text in a block body need no literal interpretation
+PASS native byte cuts account for both three-byte and two-byte characters
+PASS line endings in this nonfenced local body are ordinary content
+C668 block tape PASS: nine strict declarations and nine controls; no fresh Rust
