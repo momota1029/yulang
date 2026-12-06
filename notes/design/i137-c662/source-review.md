@@ -1,0 +1,21 @@
+# What the pinned Rust source does, and what remains an observation
+
+Pinned integration commit `5000431825d0f1bb0aac32d4f765054f8a57eaa2`.
+These findings are a source review, not a replay of the Rust binary.
+
+| Production boundary | Source reading and consequence |
+| --- | --- |
+| Leading header | [header.rs 59–117](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/header.rs#L59-L117) stops at the first ordinary root that is neither a use nor an operator header; [use selection](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/declaration/use_decl.rs#L265-L278) starts with use or a visibility modifier. On the exact sealed tests the first token is `mod`, so a later operator line is not collected by that discovery loop. |
+| Actual operators | [full_parse 402–420](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/full_parse.rs#L402-L420) merges the chosen imported table with the collected local header once, before root parse. `SyntaxEnvironment::empty()` alone does not force an empty table, and empty local header facts alone do not either. |
+| Authored modifier trivia | [header 176–225](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/header.rs#L176-L225) asks the use-item/trivia reader after visibility and/or lazy; it does not split plain words by spaces. The C661 line-head flag misses `pub /*gap*/ infix …`, as shown on the Lean side. Whether the exact authored comment becomes a dynamic capability is an actual-parser probe, not a claim about all comments. |
+| Root ownership | [binding header and body](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/declaration/binding.rs#L197-L299) put the visibility marker inside the header and the expression in a sibling body. [structural_diagnostic.rs 270–287](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/structural_diagnostic.rs#L270-L287) counts child *nodes* under the full root. Those ordinals are separate from both token positions and the C661 lexical block ordinal. |
+| Argument support | [operator_chain 857–913](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/expression/operator_chain.rs#L857-L913) requires leading trivia for an ML argument, emits it to the enclosing chain, then opens MlArgument and parses its inner expression. The expected byte span therefore should start on the parenthesis, not the preceding space. Verify the exact CST on real input. |
+| Field name vs ordinary NUD | [fixed_access field admission](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/expression/tails/fixed_access.rs#L119-L145) accepts contiguous identifier/integer items that do not hit the boundary; [field lexical acquisition](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/expression/tails/fixed_access.rs#L200-L228) uses the LED vocabulary, not NUD. Thus the NUD `if` test is not a sound reason by itself to reject a field spelling `.if`. Dynamic operators and sticky stops still matter; don't infer exact AST or selected method without running it. |
+| Recovery projection | [full_parse.rs 240–278](https://github.com/momota1029/yulang/blob/5000431825d0f1bb0aac32d4f765054f8a57eaa2/crates/yu-syntax/src/full_parse.rs#L240-L278) distinguishes projection failure from successful empty results. The comparator retains direct owner and physical incidence (zero length at either endpoint is included). This is an explicit conservative criterion, not a change to the parser. |
+
+The public C661 supervisor results were for a weaker existence-of-two-nodes
+test using one line search window. The new two-bindings case is an authored
+attempt to distinguish the weak condition from one owner's direct children;
+the Rust assertion has not run. The synthetic Lean case separately proves
+the corresponding distinction in the observation adapter. Do not infer
+coverage of general layout, opaque modes or Yulang2 from either case.
