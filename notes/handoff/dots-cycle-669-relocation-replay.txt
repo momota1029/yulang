@@ -1,0 +1,54 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+C669 binding and canonical legacy forms PASS: 12 strict declarations and 12 controls; no fresh Rust
+'Dots.I137.C669.move_range_eq' depends on axioms: [propext]
+'Dots.I137.C669.original_slice_under_byte_insertion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.binding_slice_under_byte_insertion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_at_rebase' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.malformed_preserved_by_byte_insertion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.move_zone_add' depends on axioms: [propext]
+'Dots.I137.C669.tape_relocation' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.tape_fuel_relocation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.boundary_append' depends on axioms: [propext]
+'Dots.I137.C669.terminal_insert_shape' depends on axioms: [propext]
+'Dots.I137.C669.terminal_window_relocation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.recomputed_tape_masks_relocate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.terminal_my_relocated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.move_disjoint' depends on axioms: [propext]
+'Dots.I137.C669.move_clear' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.drop_at_shift' depends on axioms: [propext]
+'Dots.I137.C669.get_at_shift' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.has_marker_at_shift' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.marker_range_shift' depends on axioms: [propext]
+'Dots.I137.C669.opener_at_shift' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.no_opener_inside_inserted_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.all_openers_relocate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.flatten_candidate_filter' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.candidate_test_relocation' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C669.all_scoped_candidates_relocate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.only_mapped' depends on axioms: [propext]
+'Dots.I137.C669.fixed_field_at_relocates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.fixed_source_plan_relocated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_raw_call_relocated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.tape_fuel_map_all' depends on axioms: [propext]
+'Dots.I137.C669.tape_masks_commute_with_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.raw_selector_commutes_with_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_raw_call_commutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.byte_insertion_never_authorizes_using_old_native_snapshot' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C669.terminal_body_factorization' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.raw_occurrence_independent_of_clean_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS extra-space.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS utf8-prefix.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS unselectable.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS companion-entry.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS reserved-argument.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS quoted-punctuation.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS field-if-with-reserved-argument.yu: complete physical selector, grammar result and opaque ranges shift by native byte length
+PASS archived UTF-8 prefix replacement reproduces byte displacement without moving the terminal spelling
+PASS same normalized call does not authenticate a stale observation of the pre-insertion bytes
+PASS prefix opening a comment violates incoming scope; raw selector correctly overrides naive translation
+C669 whole source relocation PASS: 36 strict declarations and 10 controls; no fresh Rust
