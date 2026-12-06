@@ -1,0 +1,30 @@
+C661 three exact physical subwindows and one terminal seam; no Rust execution claim.
+Canonical and literal dependencies rematerialized at d4f8b103ece817aeaf28aed479cc33d166c79b9a and 522f2120342cacb525631c3793a1e706720df6f0.
+Literal supplemental readback: exit 0, 12 strict declarations and four runtime cases.
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS focused strict Literal661
+PASS focused strict Ownership661
+PASS focused strict ByteSpans661
+PASS focused strict ExampleWindows661
+PASS focused strict TerminalSeam661
+PASS 9 original-window ownership declarations with standard axioms only
+'I137Terminal661.physical_owner_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Terminal661.terminal_owner_unique' depends on axioms: [propext]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.middle_has_original_bytes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.one_call_three_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.audit_three_original_windows661' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'I137Terminal661.single_physical_line' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.tail_after_LF' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.slices_reconstruct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.terminal_pair_unique' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

@@ -107,3 +107,26 @@ after the canonical candidate replay. The written-relation and exact
 application proofs are kernel checked; the four additional tests check
 exact file bytes and a multi-fault packet in the executable Lean runtime.
 Those are separate evidence from the previous independent Rust results.
+
+## Physical ownership bridge for the next parser comparison
+
+`physical_owner_witness` derives a partition of the **original**
+characters, including exact gap widths, into the receiver, field and
+argument owned by the same binding. `one_call_three_windows` places
+those three nonempty UTF-8 pieces back onto the same original path and
+ordinal; none is a printed reconstruction of a lowered expression.
+For the exact independent original, `audit_three_original_windows661`
+proves receiver `[1157,1180)`, field `[1180,1187)`, and argument
+`[1188,1202)`. The draft comparator now checks these distinct spans
+(and the shifted ones on variants) in one Rust tree owner. It remains
+unexecuted here.
+
+`terminal_pair_unique` proves a terminal line containing no LF has a
+unique actual preceding LF seam when both decompositions come from the
+same original path. The proof reconstructs the full original bytes from
+the slices, then uses physical LF, rather than choosing whichever byte
+window yields a plausible spelling.
+
+[Ownership and terminal-seam verification](../../handoff/dots-cycle-661-ownership-replay.txt).
+Run `replay-ownership.sh REPOSITORY LEAN_BINARY VERIFIED_C661_LITERAL_OBJECTS FRESH_OUT`
+after the supplemental replay.

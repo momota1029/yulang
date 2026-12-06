@@ -73,6 +73,11 @@ private theorem literal_slices :
     rw [sndBytes]
     exact ⟨I136.decode_text651 _,rfl⟩
 
+theorem exact_original_slices661 :
+    SlicesWritten I136.auditFiles651 I136.auditPack651.call
+      I137Prefix661.originalBefore661 I137Terminal661.auditedCallLine661 :=
+  literal_slices
+
 theorem expects_original_source661 :
     AtWritten I136.auditFiles651 I136.auditPack651.call :=
   ⟨beforeCall,givenCall,literal_slices,root_source_written,terminal_source_written⟩

@@ -18,26 +18,26 @@ fn covers_or_is_zero_width_at(w: &Range<usize>, r: &Range<usize>) -> bool {
     }
 }
 
-fn owns_terminal_call(root: &SyntaxNode, w: &Range<usize>) -> bool {
-    let mut hits = root.children().filter(|statement| {
+fn terminal_windows(root: &SyntaxNode, w: &Range<usize>) -> Option<[Range<usize>; 3]> {
+    let mut hits = root.children().filter_map(|statement| {
         if statement.kind() != K::BindingStatement {
-            return false;
+            return None;
         }
         let has_exact_my = statement.descendants_with_tokens().any(|element| {
-            let Some(t) = element.into_token() else { return false };
+            let Some(t) = element.into_token() else { return None };
             t.kind() == K::MyKw && usize::from(t.text_range().start()) == w.start
         });
         if !has_exact_my {
-            return false;
+            return None;
         }
         let Some(body) = statement.children().find(|n| n.kind() == K::BindingBody) else {
-            return false;
+            return None;
         };
         let Some(chain) = body.children().find(|n| n.kind() == K::OperatorChain) else {
-            return false;
+            return None;
         };
         let nodes: Vec<_> = chain.children().collect();
-        let [recv, field, arg] = nodes.as_slice() else { return false };
+        let [recv, field, arg] = nodes.as_slice() else { return None };
         // Direct source-order siblings of one outer chain, not existential
         // descendants possibly from separate calls or recovered statements.
         if recv.kind() != K::ParenthesizedExpression
@@ -47,17 +47,19 @@ fn owns_terminal_call(root: &SyntaxNode, w: &Range<usize>) -> bool {
             || extent(field).end >= extent(arg).start
             || extent(arg).end != w.end
         {
-            return false;
+            return None;
         }
         let inner: Vec<_> = arg.children().collect();
-        let [arg_chain] = inner.as_slice() else { return false };
+        let [arg_chain] = inner.as_slice() else { return None };
         if arg_chain.kind() != K::OperatorChain {
-            return false;
+            return None;
         }
         let inner: Vec<_> = arg_chain.children().collect();
         matches!(inner.as_slice(), [group] if group.kind() == K::ParenthesizedExpression)
+            .then(|| [extent(recv), extent(field), extent(arg)])
     });
-    hits.next().is_some() && hits.next().is_none()
+    let one = hits.next()?;
+    if hits.next().is_some() { None } else { Some(one) }
 }
 
 fn main() {
@@ -91,8 +93,18 @@ fn main() {
             .filter(|r| covers_or_is_zero_width_at(&window, r.range()))
             .collect();
         let root = parsed.source_root();
-        let owned = owns_terminal_call(root.syntax(), &window);
-        println!("{name}: one root binding owns call = {owned}; recovery = {local:?}");
-        assert_eq!(owned && local.is_empty(), expected, "{name}");
+        let owned = terminal_windows(root.syntax(), &window);
+        println!("{name}: one root binding's receiver, field and argument = {owned:?}; recovery = {local:?}");
+        assert_eq!(owned.is_some() && local.is_empty(), expected, "{name}");
+        let audited_ranges = match name {
+            "entry.yu" => Some([1157..1180, 1180..1187, 1188..1202]),
+            "extra-space.yu" => Some([1158..1181, 1181..1188, 1189..1203]),
+            "utf8-prefix.yu" => Some([1160..1183, 1183..1190, 1191..1205]),
+            "unselectable.yu" => Some([1157..1180, 1180..1196, 1197..1211]),
+            _ => None,
+        };
+        if let Some(want) = audited_ranges {
+            assert_eq!(owned, Some(want), "{name}: physical byte windows");
+        }
     }
 }
