@@ -1,0 +1,30 @@
+PASS twelve exact Rust-authored literal inputs extracted from the pinned source
+C667 escape ownership PASS: eight additional strict declarations and ten controls; no fresh Rust
+'Dots.I137.C667.Quotes.error_cut_fuel_conserves' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.error_cut_conserves' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.error_cut_fuel_stops' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.error_cut_stops_only_at_sentinel' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.error_prefix_empty_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.unicode_reconstruction' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.empty_brace_adds_only_missing_hex' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.immediate_eof_has_two_missing_slots' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.immediate_percent_leaves_caller_marker' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C667.Quotes.immediate_close_leaves_delimiter' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.malformed_is_never_also_missing_hex' depends on axioms: [propext]
+PASS non-ASCII fullwidth digit is malformed, not a hex token
+PASS malformed heredoc run of the wrong quote width cannot advance past caller closing width
+PASS local escape plan on exact authored case valid
+PASS local escape plan on exact authored case empty
+PASS local escape plan on exact authored case malformed
+PASS local escape plan on exact authored case q0
+PASS local escape plan on exact authored case q1
+PASS local escape plan on exact authored case p0
+PASS local escape plan on exact authored case p1
+PASS local escape plan on exact authored case qbad
+PASS local escape plan on exact authored case pbad
+PASS local escape plan on exact authored case e0
+PASS local escape plan on exact authored case e1
+PASS local escape plan on exact authored case ebad
+C667 Unicode escape PASS: eleven additional strict declarations and fourteen controls; no fresh Rust
