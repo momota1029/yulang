@@ -195,3 +195,12 @@ The unchanged C651 public focused source was also rebuilt in new C651
 objects against its verified C650 base and reran its frozen, original
 and legacy controls. This is separate from rebuilding the complete
 C661 Lake/Audit roots, which was not done.
+
+To replay the complete **focused** C661 chain from fresh output
+directories, run `replay-chain.sh REPOSITORY LEAN_BINARY
+VERIFIED_C651_OBJECTS FRESH_OUT`. The combined audit deduplicates
+declarations reused across the later scripts. The literal stage in
+the current tree also prints the shared-prefix lemma added with the
+exact rejections, so its expected count is now 13 rather than the
+12 recorded at the earlier literal checkpoint. This does not expand
+the verified scope to whole Lake, Rust, or Yulang2.

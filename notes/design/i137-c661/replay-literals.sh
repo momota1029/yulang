@@ -32,11 +32,11 @@ text="".join(x.read_text() for x in sorted(r.glob("*661.txt")))
 pattern=r"^'([^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)"
 items=re.findall(pattern,text,re.M)
 allowed={"propext","Classical.choice","Quot.sound"}
-assert len(items)==12 and len({n for n,_ in items})==12
+assert len(items)==13 and len({n for n,_ in items})==13
 assert all({x.strip() for x in a.split(",") if x.strip()}<=allowed for _,a in items)
 runtime=(r/"runtime.txt").read_text().splitlines()
 assert len(runtime)==4 and all(c.startswith("PASS ") for c in runtime)
-print("PASS 12 supplemental declarations; only standard axioms")
+print("PASS 13 supplemental declarations; only standard axioms")
 print("PASS 4 exact byte/ordered-packet runtime checks")
 PY
 for n in Join661 LiteralPrefix661 LiteralTokens661 Reframe661 Contrast661 Literal661 Duplicate661 runtime; do
