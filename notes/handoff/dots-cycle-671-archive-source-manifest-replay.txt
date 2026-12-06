@@ -1,0 +1,13 @@
+4708 archived modules; standard imports: ['Init.Data.String.Lemmas.Intercalate', 'Init.Data.String.Lemmas.Pattern.TakeDrop.String', 'Init.Omega', 'Lean', 'Lean.Elab.Tactic', 'Std', 'Std.Data.String.ToNat']
+PASS complete old source closure by pinned Git blob, independent of the current worktree
+Lean import graph agreement: 500
+Lean import graph agreement: 1000
+Lean import graph agreement: 1500
+Lean import graph agreement: 2000
+Lean import graph agreement: 2500
+Lean import graph agreement: 3000
+Lean import graph agreement: 3500
+Lean import graph agreement: 4000
+Lean import graph agreement: 4500
+Lean --deps independently agreed on every archived import: 4708
+C671 exact archive source manifest PASS: 4708 source blobs and Lean header comparisons; this is source preflight, not runtime evidence
