@@ -1,0 +1,5 @@
+# Semantic escape entry is not opaque-recovery consumption
+
+For an already selected mode and a cursor immediately after its backslash, a lone normal closing quote or an exact-width heredoc closing run is left untouched by the semantic escape (missing escape target), whereas the opaque recovery frame takes the quote as the escaped scalar. Two or more leading quotes in normal mode take one quote as content instead. A wrong-width heredoc quote run takes one simple target scalar; an ASCII u-plus-brace prefix instead selects the separate Unicode escape before reading a simple target. An actual LF is flagged as after-line; CR preceding LF is one scalar and leaves LF for its own treatment.
+
+Five model controls derive their input bytes from the actual pinned tests, including the double-quote, single-scalar, LF and CRLF forms. Five additional synthetic controls separate the local mode decisions. This is neither the Unicode escape body nor fence/multi-line CST integration; it does not reproduce a Rust run. The two scanner treatments cannot be interchanged when extending the I-137 source guard.
