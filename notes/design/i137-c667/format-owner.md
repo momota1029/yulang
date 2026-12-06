@@ -1,0 +1,5 @@
+# The interpolation format is raw up to its first actual opening brace
+
+After a selected percent, with no active caller fence, quotes, backslash, closing brace, percent, LF/CRLF, and Unicode characters can all be raw format text. They do not close the string or start a nested escape from this state. Any brace-free chunk can be skipped without changing the next owned boundary. The first ASCII opening brace is the only handoff in this local scanner; a Unicode lookalike cannot masquerade as that byte. Native UTF-8 prefix and remainder agree with scalar partition, and the one ASCII brace moves the body origin by exactly one byte.
+
+The pinned Rust-authored test with mixed quotes, backslash, CRLF and a four-byte scalar reproduces the expected local format text and raw suffix under the model. Other controls establish both percent-without-brace EOF and brace ownership. The actual child grammar, caller-fence transitions, and Rust implementation were not executed. Ten strict declarations and eight comparisons.

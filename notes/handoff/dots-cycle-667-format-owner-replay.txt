@@ -1,0 +1,21 @@
+PASS exact format fixture bytes extracted from pinned Rust test
+C667 Unicode byte ranges PASS: nine additional strict declarations and eight model controls; no fresh Rust
+'Dots.I137.C667.Quotes.format_codec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.tail_brace_or_eof' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.take_format_has_no_brace' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.format_partition' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.native_first_unowned_brace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.no_brace_no_premature_close' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.brace_immediately_hands_body' depends on axioms: [propext]
+'Dots.I137.C667.Quotes.format_byte_anchor' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Quotes.format_known_raw_prefix' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Quotes.format_quote_run_and_crlf_are_raw' depends on axioms: [propext, Quot.sound]
+PASS raw quote run and CRLF remain inside format text
+PASS backslash does not escape the opening brace in raw format text
+PASS native Unicode brace lookalike does not open interpolation code
+PASS percent and closing brace remain raw before first opening brace
+PASS fake call without a brace stays raw to EOF
+PASS exact opening brace is one byte after six Unicode UTF-8 bytes
+PASS exact Rust-authored interpolation literal retains raw format text
+PASS the handed-off child starts after the same authentic format brace
+C667 format ownership PASS: ten additional strict declarations and eight controls; no fresh Rust
