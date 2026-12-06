@@ -3,9 +3,9 @@
 cycle: 671
 status: running
 started: 2026-12-06T10:32:41.701Z
-updated: 2026-12-06T11:02:42.360Z
-elapsed_min: 30.01
-activity: 原本束・出現から得る局所関係を検証。
+updated: 2026-12-06T11:07:42.643Z
+elapsed_min: 35.02
+activity: 旧 Lean ソースの厳格ビルド・原本比較: C651 exact closure compiled under Lean 4.35.0 using validated source-identical cached modules and strict new objects
 workspace: published-replay-packets
 last_local_commit: none
 resume_hint: I-137 の同一 parse と静的診断、I-134 は固定前のみ。
