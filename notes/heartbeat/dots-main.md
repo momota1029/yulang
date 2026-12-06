@@ -3,9 +3,9 @@
 cycle: 662
 status: running
 started: 2026-12-06T01:26:55Z
-updated: 2026-12-06T01:56:56.217Z
-elapsed_min: 30.0
-activity: I-137: 公開版39宣言と原本対照を再検証。観測を同一バイトに結ぶ追加15宣言も公開
+updated: 2026-12-06T02:06:56.163Z
+elapsed_min: 40.0
+activity: I-137: 普通の入れ子コメントの局所対応を追加検証。I-134補助資料も公開版で再走
 workspace: yulang-c662
-last_local_commit: ee91b3ed132e23fa6250b201acdbadfe0d3c844f
-resume_hint: C662 Rust 再照合は監督役の返答を待つ。I-134 は固定前の元番号対照のみ。
+last_local_commit: 19262037f03a4f0084d820b57d67c9f2279999d4
+resume_hint: 残りは同一原本・構文木・回復を実パーサーで再照合し、全入力の橋を閉じる条件。
