@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 671
-status: completed
-started: 2026-12-06T10:32:41.701Z
-updated: 2026-12-06T11:22:49.841Z
-elapsed_min: 50.14
-activity: 旧正常経路と非空診断側を原本から合成。実Rustの同一構文木は未照合。
-workspace: published-replay-packets
+cycle: 672
+status: running
+started: 2026-12-06T11:33:59.213Z
+updated: 2026-12-06T11:34:26.476Z
+elapsed_min: 0.45
+activity: 固定旧版と現在の Rust ソースから、同一 parse の観測条件を精査中。
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c672
 last_local_commit: none
-report: notes/handoff/dots-cycle-671.md
-resume_hint: I-137 の同一 parse と静的診断、I-134 は固定前のみ。
+resume_hint: I-137 の実構文木への対応を確認。I-134 の最終命題は固定しない。
