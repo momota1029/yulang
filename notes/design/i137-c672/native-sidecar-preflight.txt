@@ -1,0 +1,9 @@
+PASS 1258475ea30ce155b49846f96b4a588a854902c7 same eight pinned workspace objects
+PASS 2920d13ef39eb8e40a2534c6cd782136533f5e5b same eight pinned workspace objects
+PASS 5000431825d0f1bb0aac32d4f765054f8a57eaa2 same eight pinned workspace objects
+PASS independent audit to current integration changes only the inbox
+PASS eight original probe input blobs and two audit/probe text blobs
+PASS archived public to current Rust inventory: 152 identical, 44 changed, 2 added, none removed
+RUST CLAIM LIMIT: historical coarse observer only, no new native comparison or Rust execution
+UNAVAILABLE: cargo is missing; no Rust was executed.
+sidecar exit=77
