@@ -1,0 +1,15 @@
+C666 extent PASS: nine strict declarations and seven comparisons; no fresh Rust
+'Dots.I137.C666.Extent.prefix_width_le' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.Extent.remaining_point_inside_valid_item' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.Extent.zero_marker_in_item_interferes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.Extent.whole_window_ordinary_missing_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.Extent.narrowed_payload_can_miss_leading_recovery' does not depend on any axioms
+'Dots.I137.C666.Extent.coherent_edge_move' does not depend on any axioms
+'Dots.I137.C666.Extent.boundary_ignores_ordinary_changes' depends on axioms: [propext]
+'Dots.I137.C666.Extent.same_item_does_not_fix_boundary' does not depend on any axioms
+PASS exact original observer declaration body and pinned Rust operand source
+PASS complete fixture argument window catches either ordinary marker
+PASS using payload-only window can lose the leading marker
+PASS moving fence coordinate without ordinary rebase is an independent choice
+PASS same root rejects even a boundary point elsewhere; unknown is not an invented owner
+C666 observation PASS: eight additional strict declarations and four comparisons; no fresh Rust
