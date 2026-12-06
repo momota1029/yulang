@@ -1,0 +1,17 @@
+C667 operation projection PASS: six additional strict declarations and eight controls; no I-134 freeze
+'Dots.I134.C667.exact_capture_implies_shown' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.count_capture_discrepancy' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.count_exact_iff_local_coverage' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C667.covered_local_selection_commutes' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.coarse_residual_underapproximates' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.covered_local_residual_commutes' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C667.blocked_occurrence_is_never_coarse_only' does not depend on any axioms
+PASS two repeated omitted operations produce exactly two coarse-only occurrences
+PASS a barred sibling is neither captured nor counted as a coarse-only loss
+PASS different type arguments remain visible in both residual rows
+PASS coarse handling underapproximates residual operations without full coverage
+PASS coverage commutes for captured order and multiplicity, with a protected occurrence retained
+PASS coverage commutes for the residual list without erasing the unrelated argument
+PASS an absent handling family creates no accidental discrepancy
+PASS a hidden operation alone can disappear from the wrongly coarse residual
+C667 operation coverage PASS: seven additional strict declarations and eight controls; no I-134 freeze
