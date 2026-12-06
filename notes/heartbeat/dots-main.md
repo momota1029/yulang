@@ -3,9 +3,9 @@
 cycle: 661
 status: running
 started: 2026-12-06T00:25:47.000Z
-updated: 2026-12-06T01:10:48.692Z
-elapsed_min: 45
-activity: 公開版から焦点の一貫リプレイ中。原本・拒否・出典窓の個別検証は完了。
+updated: 2026-12-06T01:15:48.127Z
+elapsed_min: 50
+activity: 公開版の一貫リプレイは52宣言すべて合格。元の三窓・誤受理・空白対照を読み戻して確定。
 workspace: yulang-c661 (cloud workspace label)
-last_local_commit: 1de032f19f9e3e9e6526e181b81923ea8b1ba5f5
-resume_hint: C661は固定前。GitHubに成果を保持し、Rustの照合は未実行。
+last_local_commit: 1de0e7859f4abc528e6d2f119d64fc71d707c328
+resume_hint: C661の原本と厳格ログを参照。I-137はRust照合が残り未固定。
