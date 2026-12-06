@@ -3,9 +3,9 @@
 cycle: 666
 status: running
 started: 2026-12-06T05:30:19.490Z
-updated: 2026-12-06T05:40:20.069Z
-elapsed_min: 10.01
-activity: 原本・トークン選択・構文回復の境界を照合。
+updated: 2026-12-06T05:50:20.161Z
+elapsed_min: 20.01
+activity: 同じ入力の焦点を絞った照合を実行。
 workspace: published-replay-packets
 last_local_commit: none
-resume_hint: 実 Rust の専用実行の有無を確認。
+resume_hint: I-137 と I-134 の最終命題は固定前。
