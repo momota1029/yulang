@@ -3,9 +3,9 @@
 cycle: 666
 status: running
 started: 2026-12-06T05:30:19.490Z
-updated: 2026-12-06T06:00:20.316Z
-elapsed_min: 30.01
-activity: 原本照合の対照と範囲を検証。
+updated: 2026-12-06T06:10:20.192Z
+elapsed_min: 40.01
+activity: 公開済みの焦点検証とソースを読み戻し。
 workspace: published-replay-packets
 last_local_commit: none
-resume_hint: 成果は検証後に作業枝へ反映。
+resume_hint: 実 Rust が未着なら未確認を明記。
