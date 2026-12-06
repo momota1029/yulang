@@ -1,0 +1,20 @@
+C668 multi literal PASS: nine strict declarations and twelve controls; no fresh Rust
+'Dots.I137.C668.opener_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.openers_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.broad_plan_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.broad_geometry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.broad_agreement_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.broad_agreement_needs_original_observation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.broad_cannot_attest_recovered_in_window' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS unchanged quoted source retains genuine recorded physical receiver/field/argument
+PASS unchanged extra-space retains three source coordinates
+PASS multiple literal masks do not lend a fake opener or fake field marker
+PASS both zero gap and mixed horizontal gap are byte-fixture shapes, not syntax claims
+PASS a nonhorizontal separator is not skipped
+PASS two unmasked opener spellings fail uniqueness
+PASS unscanned closed block-comment punctuation is conservative, not silently borrowed
+PASS provided synthetic same-root shape agrees without pretending to attest a parser run
+PASS projection unavailable is distinct from no projected errors
+PASS same physical byte geometry from a different path is not borrowed
+PASS known historical Missing positions override raw reserved-argument geometry
+C668 multi window PASS: seven strict declarations and eleven controls; no fresh Rust
