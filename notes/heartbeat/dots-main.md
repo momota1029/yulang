@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 672
-status: running
+status: completed
 started: 2026-12-06T11:33:59.213Z
-updated: 2026-12-06T12:13:59.214Z
-elapsed_min: 40.00
-activity: 原本の静的診断の順序まで独立関係で証明。公開済み成果を別出力へ再実行中。
-workspace: /workspace/scratch/1d0b4aaa3394/yulang-c672
+updated: 2026-12-06T12:27:13.503Z
+elapsed_min: 53.24
+activity: 終盤 I-138 に切り替え、狭い AST の全行解対応を固定・両方向検証。I-137 限定モデルは終了。
+workspace: retained replay datasets
 last_local_commit: none
-resume_hint: P22/P23 の原本診断・残る構文ガードの条件を公開済み。後者の実Rustは未観測。
+report: notes/handoff/dots-cycle-672.md
+resume_hint: I-138 の固定範囲を保つ。次の inbox を最初に読む。旧 parser/lexer には戻らない。
