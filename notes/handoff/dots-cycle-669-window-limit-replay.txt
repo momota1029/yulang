@@ -1,0 +1,11 @@
+C669 recovery composition PASS: 10 strict declarations and 9 controls; no fresh Rust
+'Dots.I137.C669.exact_example_terminal_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.genuine_context_split' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.no_isolated_terminal_reader' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.same_extent_and_window_still_split' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.no_terminal_window_reader_even_with_extents' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS synthetic clean and open-comment sources have the same terminal bytes and opposite model verdicts
+PASS same limitation holds for byte-pinned archived entry/open-comment originals
+PASS terminal-only decision gets one archived side wrong whether set to allow or reject
+PASS equal file length and absolute byte coordinates still cannot reveal the incoming comment
+C669 isolated terminal impossibility PASS: 5 strict declarations and 4 controls; no fresh Rust
