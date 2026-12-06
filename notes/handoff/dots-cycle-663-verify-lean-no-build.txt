@@ -1,0 +1,7 @@
+verify-lean: C663 changed-path mirror @ 9b32196 (base 4b3593870bae6dc2779a2b320ebc4dbedb5b6819)
+ok: no removed lines in lean/ since 4b3593870bae6dc2779a2b320ebc4dbedb5b6819
+ok: no sorry/native_decide/axiom-like constructs in added lines
+ok: lake config unchanged (or only SpecExamples*/Main* libs added)
+ok: new files are Yulang modules only
+ok: lean/Audit.lean only appended (plus top import lines)
+verify-lean: PASS (diff checks only, NO build)

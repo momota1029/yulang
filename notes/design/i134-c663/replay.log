@@ -1,0 +1,17 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS exact one-declaration insertion
+'C662OriginStudy.regular_record_erases_node_number' depends on axioms: [propext]
+'C662OriginStudy.source_view_equal_value_separate_numbers' depends on axioms: [propext]
+'C662OriginStudy.authored_preludes_do_not_exchange_occurrence_number' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C662OriginStudy.local_shift_still_requires_exact_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C662OriginStudy.demand_capture_preserves_actual_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AuthoredPair663.authored_graph_index663' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AuthoredPair663.one_retained_decl_rebases_by_four663' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AuthoredPair663.one_retained_decl_cannot_be_transport_authority663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+(28, (32, (111, 111)))
+PASS both authored graphs independently read; same source field, own ids accepted and crossed ids rejected
+I-134 C663 scoped preparation: three new strict declarations and one independently loaded authored pair

@@ -1,0 +1,72 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.prefix_input_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.same_written_prefix663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.diagnostic_guarded_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.clean_guarded_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.guarded_unloaded_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'RootOrdinal663.walk_ordinals_are_node_only' depends on axioms: [propext]
+'RootOrdinal663.same_root_ord_same_element' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RootOrdinal663.prepend_tokens_preserves_root_ord' depends on axioms: [propext]
+'RootOrdinal663.touching_terminal_right_boundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RootOrdinal663.unknown_owner_relevant_iff' depends on axioms: [propext]
+'RootOrdinal663.missing_must_not_be_filtered_by_owner_only' does not depend on any axioms
+PASS same original ordered diagnostic and packet retained
+PASS complete clean result incl. trace and wire unchanged
+PASS unloaded existing payload replacement is immaterial
+PASS no-call: exact old diagnostic cannot be submitted
+PASS line-comment: exact old diagnostic cannot be submitted
+PASS open-block-comment: exact old diagnostic cannot be submitted
+PASS reserved-argument: exact old diagnostic cannot be submitted
+PASS prefix-lone-target: same hidden pack and original diagnostic, differing guard only
+PASS prefix-good-target: same hidden pack and original diagnostic, differing guard only
+PASS prefix-unicode-target: same hidden pack and original diagnostic, differing guard only
+'WordDispatch663.empty_table_accepts_each_field_word' does not depend on any axioms
+'WordDispatch663.field_word_exact' depends on axioms: [propext]
+'WordDispatch663.keyword_nud_reservation_wins' depends on axioms: [propext]
+'WordDispatch663.fixed_if_and_prefix_if_use_different_branches' depends on axioms: [propext]
+'WordDispatch663.operator_hit_displaces_field_but_not_nud_keyword' depends on axioms: [propext]
+'WordDispatch663.identifier_token_not_enough_for_bare_argument' depends on axioms: [propext]
+'Emission663.modeled_emission_computes_original_windows' does not depend on any axioms
+'Emission663.terminal_end_conserves_utf8_bytes' depends on axioms: [propext, Quot.sound]
+'Emission663.emitted_children_match_single_owner_for_a_clean_projection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Emission663.move_leading_changes_range_not_bytes' depends on axioms: [propext, Quot.sound]
+'Emission663.misplaced_gap_would_fail_owner_windows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.emitted_ranges_agree_with_original_tape663' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.expected_observation_uses_real_tape663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'PrefixExplain663.explicit_none_exact' depends on axioms: [propext]
+'PrefixExplain663.explanation_erase_exact' depends on axioms: [propext, Quot.sound]
+'PrefixExplain663.explanation_retains_exact_original' depends on axioms: [propext, Quot.sound]
+'PrefixExplain663.unicode_shift_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PrefixExplain663.explanation_marker_is_exact_utf8' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.guarded_observation_exact663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.refined_guard_implies_old_bound663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.unavailable_cannot_produce663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.refined_observer_gets_original663' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS synthetic source-bound observation returns original ordered diagnostics
+PASS reader or projection unavailability is not an empty recovery list
+PASS unknown-owner endpoint Missing still interferes
+PASS byte-equal-length spelling cannot reuse original reader output
+C663 extension PASS: 33 unique standard-axiom checks, ten diagnostic and four synthetic observation comparisons
