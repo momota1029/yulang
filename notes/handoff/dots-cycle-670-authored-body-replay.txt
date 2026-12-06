@@ -1,0 +1,22 @@
+C670 native coordinate fit PASS: 4 strict declarations and 7 controls; bounded integers only
+C669 anchor replacement PASS: 6 strict declarations, 5 controls; no I-134 freeze
+'Dots.I134.C670.bare_body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.qualified_body_has_both_verbatim_names' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.body_origin_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.direct_source_cannot_default_to_pure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.displayed_family_can_forget_the_exact_operation_in_authored_zero_arg_bodies' depends on axioms: [propext]
+'Dots.I134.C670.middle_original_slice' depends on axioms: [propext]
+'Dots.I134.C670.exact_names_are_at_the_original_family_and_operation_byte_windows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I134.C670.body_and_exact_known_operation_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C670.same_family_different_declared_operation_cannot_authorize_a_source_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS UTF-8 prefix moves physical offsets by bytes, not scalar count
+PASS a source-level zero-argument name selects the exact existing kernel operation
+PASS display projection forgets operation identity but exact singleton does not
+PASS pure true produces the empty row, never the direct operation row
+PASS unknown spelling, trailing tokens, nonzero arguments and incomplete call are not silently pure
+PASS shifted byte span cannot authorize the original written operation; invalid and widened spans reject
+C670 original body operation identity PASS: 9 strict declarations and 6 controls; I-134 not frozen
