@@ -1,0 +1,25 @@
+C670 unloaded byte invariance PASS: 8 strict declarations and 6 controls; fixed read scope only
+PASS literal frozen static dependency slices and old executable entrypoints
+'Dots.I137.C670.archive_has_requested_coordinates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.archived_sites_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.frozen650_static_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.frozen651_static_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.projected_admission_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.repaired_projected_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.frozen651_original_diagnostic_and_submission' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.projected_check_matches_repaired_execution' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS exact frozen loader and static roster derive the original diagnostic and all four cited windows
+PASS repaired model uses legacy pack selected by the original query, not the supplied pack callback
+PASS loaded private impl has static fault whereas the exact clean replacement has none
+PASS extra-space.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS open-block-comment.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS reserved-argument.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS no-call.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS line-comment.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS unselectable.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS utf8-prefix.yu: archived static packet unchanged, frozen and repaired model endpoints compared
+PASS frozen ordinal and wrong file route reject before a valid-looking parse can be used
+PASS real frozen loader does not decode an unloaded malformed UTF-8 payload
+PASS additional competing module path is not equivalent to an unread byte change
+PASS exact real static duplicate packet is rejected independently of the source evidence
+C670 frozen static differential PASS: 8 strict declarations and 14 controls; native parser still controlled

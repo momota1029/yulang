@@ -1,0 +1,247 @@
+{
+  "revision": "e6bdab26ea1c7767eaadc4b89bbf67018ae19705",
+  "entries": [
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I119Source622.lean",
+      "sha": "5bc408bf65a49ac1fe4020411296e408851d7dd2",
+      "spans": [
+        [
+          7,
+          103
+        ],
+        [
+          108,
+          169
+        ],
+        [
+          182,
+          185
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I122Source628.lean",
+      "sha": "3d4b59315cb9c294367cfa3850eb68c9785a0ede",
+      "spans": [
+        [
+          5,
+          35
+        ],
+        [
+          43,
+          56
+        ],
+        [
+          90,
+          90
+        ],
+        [
+          123,
+          187
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I123Source629.lean",
+      "sha": "2294a1e6fc4a332a66d5c47d3b1e491848083ca2",
+      "spans": [
+        [
+          6,
+          70
+        ],
+        [
+          109,
+          162
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I124MultiCore631.lean",
+      "sha": "d90f255a68b7b7ada5e2e75b78e3c69f90ece706",
+      "spans": [
+        [
+          8,
+          19
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I124MultiSource631.lean",
+      "sha": "d0e7b3601f56ceeb2c3ebfd0dd4461935142c6c8",
+      "spans": [
+        [
+          7,
+          37
+        ],
+        [
+          71,
+          88
+        ],
+        [
+          113,
+          157
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I124MultiFirstFieldTrial631.lean",
+      "sha": "4ec9fbf3541b4e4d43077900e6ee7b50df9a18ea",
+      "spans": [
+        [
+          9,
+          23
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I124MultiDecoderTrial631.lean",
+      "sha": "299ed8195c773575703f39b6b54763a0d81077fe",
+      "spans": [
+        [
+          8,
+          48
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I125UpperSyntax643.lean",
+      "sha": "264ab2dbf59725072d1165a917bd843aa6e0bb7a",
+      "spans": [
+        [
+          12,
+          16
+        ],
+        [
+          30,
+          35
+        ],
+        [
+          42,
+          43
+        ],
+        [
+          55,
+          65
+        ],
+        [
+          84,
+          88
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I125UpperBytes643.lean",
+      "sha": "c887d5fb403f0a221db5656f5778fc33423cbadd",
+      "spans": [
+        [
+          100,
+          104
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I131Loader648.lean",
+      "sha": "2829bd8547f3f3242bba597a8d45b308dc5112ff",
+      "spans": [
+        [
+          8,
+          113
+        ],
+        [
+          269,
+          298
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I131Pilot648.lean",
+      "sha": "4e7450d72ae0b1f6122363753f3c319b50b2f803",
+      "spans": [
+        [
+          6,
+          147
+        ],
+        [
+          257,
+          269
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I133Static650.lean",
+      "sha": "712c4c440c9f6aece69b3b0d0f3e30c16a302937",
+      "spans": [
+        [
+          10,
+          253
+        ],
+        [
+          255,
+          275
+        ],
+        [
+          292,
+          300
+        ],
+        [
+          316,
+          318
+        ],
+        [
+          423,
+          427
+        ],
+        [
+          440,
+          441
+        ],
+        [
+          447,
+          448
+        ],
+        [
+          459,
+          498
+        ],
+        [
+          530,
+          533
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I133Goal650.lean",
+      "sha": "de2acc5ab8272efbfc5c0adf1b68239bc5efe2d5",
+      "spans": [
+        [
+          6,
+          18
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I136Syntax651.lean",
+      "sha": "2d5f61aa6701a8aeb0da659ad95d4704149bfccb",
+      "spans": [
+        [
+          6,
+          30
+        ],
+        [
+          38,
+          46
+        ]
+      ]
+    },
+    {
+      "path": "lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I136Goal651.lean",
+      "sha": "7973aa73bdcbc32c1ac284d759a0360701ec4770",
+      "spans": [
+        [
+          6,
+          18
+        ]
+      ]
+    }
+  ]
+}
