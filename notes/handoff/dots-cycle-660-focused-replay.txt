@@ -1,10 +1,9 @@
-C660 surviving verification before cloud environment restart
-Toolchain official Lean 4.35.0; -j 1 --trust=0 -DwarningAsError=true.
-Public record replay source: f4fab8a660afb5c7f66d17620885a32a754aeccd.
-K2 working sources published with verified matching reads at f172693dedce7420785286a83a5a18280408f652.
-The public replay in the first section used four runtime tests at that revision; the extra fifth test was then run locally.
-Scope: focused only. Do not infer a fresh complete C656 rebuild or full Lake build.
+C660 focused Lean evidence; no full Lake build, Rust or Yulang2 acceptance claim
+Canonically published original source and tests replayed with Lean 4.35.0 and -j 1 --trust=0 -DwarningAsError=true.
+C660 core K2 source snapshot f172693dedce7420785286a83a5a18280408f652; canonical source snapshot f4fab8a660afb5c7f66d17620885a32a754aeccd.
 
+
+=== PublicRecordReplay660 (exit 0) ===
 Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
 
 === canonical ===
@@ -48,39 +47,368 @@ PASS unchanged physical row graph is not authority for a borrowed non-K2 decisio
 PASS privacy alone hides the where candidate but does not delete its loaded physical row
 Public C660 record replay PASS
 
---- Pre-restart strict focused K2 declarations ---
+=== Recover660 (exit 0) ===
+Recovered persistent module links: 4856
+START LoaderAgreement yulang-c656/notes/design/i134-c656/LoaderAgreement.lean
+'C656LoaderAgreement.layout_agrees' does not depend on any axioms
+PASS LoaderAgreement
+START FramedFiles yulang-c656/notes/design/i134-c656/FramedFiles.lean
+'C656FramedFiles.framed_blocks' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS FramedFiles
+START OrdinaryData yulang-c656/notes/design/i134-c656/OrdinaryData.lean
+PASS OrdinaryData
+START OrdinaryBytes yulang-c656/notes/design/i134-c656/OrdinaryBytes.lean
+'C656OrdinaryBytes.entry_bytes' depends on axioms: [propext]
+'C656OrdinaryBytes.child_bytes' depends on axioms: [propext]
+PASS OrdinaryBytes
+START OrdinaryTapeA yulang-c656/notes/design/i134-c656/OrdinaryTapeA.lean
+PASS OrdinaryTapeA
+START OrdinaryTapeB yulang-c656/notes/design/i134-c656/OrdinaryTapeB.lean
+PASS OrdinaryTapeB
+START OrdinaryClean yulang-c656/notes/design/i134-c656/OrdinaryClean.lean
+PASS OrdinaryClean
+START OrdinarySpelling yulang-c656/notes/design/i134-c656/OrdinarySpelling.lean
+'C656OrdinaryFrames.spelled_entry' depends on axioms: [propext, Quot.sound]
+PASS OrdinarySpelling
+START OrdinaryFrames yulang-c656/notes/design/i134-c656/OrdinaryFrames.lean
+PASS OrdinaryFrames
+START OrdinaryLoader yulang-c656/notes/design/i134-c656/OrdinaryLoader.lean
+'C656OrdinaryLoader.entry_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryLoader.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryLoader.exact_root' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryLoader
+START OrdinaryArgData yulang-c656/notes/design/i134-c656/OrdinaryArgData.lean
+PASS OrdinaryArgData
+START OrdinaryArgReadTable yulang-c656/notes/design/i134-c656/OrdinaryArgReadTable.lean
+PASS OrdinaryArgReadTable
+START OrdinaryArgument yulang-c656/notes/design/i134-c656/OrdinaryArgument.lean
+'C656OrdinaryArgument.exact_argument' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryArgument.head_authored' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryArgument.loaded_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryArgument
+START CycleFiles660 yulang-c660/.public/notes/design/i134-c660/CycleFiles660.lean
+'C660.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.entry_written' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.argument_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS CycleFiles660
+START ProducePacket yulang-c656/notes/design/i134-c656/ProducePacket.lean
+'C656ProducePacket.chosen_projection' depends on axioms: [propext]
+'C656ProducePacket.producer_exists' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ProducePacket
+START OrdinaryNormalized yulang-c656/notes/design/i134-c656/OrdinaryNormalized.lean
+'C656OrdinaryNormalized.actual_solver_pipeline' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryNormalized.actual_solver_with_matching_receiver' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryNormalized
+START OrdinaryPrelude yulang-c656/notes/design/i134-c656/OrdinaryPrelude.lean
+'C656OrdinaryPrelude.guarded_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryPrelude.actual_prelude656' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryPrelude.original_full_ordinary_prelude656' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryPrelude
+START OrdinaryStatic yulang-c656/notes/design/i134-c656/OrdinaryStatic.lean
+'C656OrdinaryStatic.methods_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryStatic.all_names' depends on axioms: [propext, Quot.sound]
+'C656OrdinaryStatic.no_faults' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryStatic
+START OrdinaryElection yulang-c656/notes/design/i134-c656/OrdinaryElection.lean
+'C656OrdinaryElection.actual_typed_election656' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryElection.actual_typed_final656' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryElection
+START CycleData660 yulang-c660/.public/notes/design/i134-c660/CycleData660.lean
+PASS CycleData660
+START CycleHead660 yulang-c660/.public/notes/design/i134-c660/CycleHead660.lean
+'C660.child_head' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.cycle_guarded' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS CycleHead660
+START CycleWhere660 yulang-c660/.public/notes/design/i134-c660/CycleWhere660.lean
+'C660.child_where' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.source_cycle_written' depends on axioms: [propext]
+PASS CycleWhere660
+START CycleMethod660 yulang-c660/.public/notes/design/i134-c660/CycleMethod660.lean
+'C660.raw_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.static_child_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS CycleMethod660
+START CycleLex660 yulang-c660/.public/notes/design/i134-c660/CycleLex660.lean
+'C660.candidate_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS CycleLex660
+START CycleStatic660 yulang-c660/.public/notes/design/i134-c660/CycleStatic660.lean
+'C660.read_cycle_methods' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.all_cycle_names' depends on axioms: [propext, Quot.sound]
+'C660.read_static' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS CycleStatic660
+START Yulang.GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659 yulang-c659/.public/lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659.lean
+'C659.physical_edge_exact659' depends on axioms: [propext]
+'C659.physical_edge_labels_match_slots659' does not depend on any axioms
+'C659.physical_edge_key_list659' does not depend on any axioms
+'C659.physical_constraints_unchanged659' depends on axioms: [propext]
+'C659.legacy_covariance_target_mismatch659' depends on axioms: [propext]
+'C659.physical_receipt_exact659' depends on axioms: [propext]
+'C659.physical_receipts_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_physical_receipts_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_local_constraints_all_models659' depends on axioms: [propext, Quot.sound]
+'C659.checked_edge_has_original_windows659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.make_graph_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.shared_graph_preserves_order659' depends on axioms: [propext]
+'C659.checked_graph_original_all_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.empty_roster_retains_all_three_source_edges659' depends on axioms: [propext]
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2I134RowProvenance659
+START Yulang.GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659 yulang-c659/.public/lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659.lean
+'C659.ordinary_input_is_original659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.independent_graph_is_unique659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.joint_report_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.joint_preserves_previous659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_joint_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.same_original_ready659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_ready_wire_and_physical_receipt659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.least_extension_is_source_model659' depends on axioms: [propext, Quot.sound]
+'C659.least_extension_is_least659' depends on axioms: [propext, Quot.sound]
+'C659.checked_graph_has_least_extension659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.single_raised_head_fits659' depends on axioms: [propext]
+'C659.checked_graph_has_independent_strict_head659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.head_window_starts_before_binder659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.legacy_misses_every_properly_written_head659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.declaration_ends_before_return_row659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.authenticated_positive_row_origin659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_joint_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.verified_joint_interpreted_models659' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2I134OriginalRowDecision659
+START DecisionJoin659 yulang-c659/.public/notes/design/i134-c659/DecisionJoin659.lean
+PASS DecisionJoin659
+START JointIntroduction659 yulang-c659/.public/notes/design/i134-c659/JointIntroduction659.lean
+'C659.joint_from_actual_old_read659' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS JointIntroduction659
+START Yulang.GeneralDeclarativeI65I74SurfaceA2I134OrdinaryNegative657 yulang-c657/.public/lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134OrdinaryNegative657.lean
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2I134OrdinaryNegative657
+START K2Join659 yulang-c659/.public/notes/design/i134-c659/K2Join659.lean
+'C659.accepted_k2_cycle_has_physical_receipt659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.k2_where_explanation_exact659' depends on axioms: [propext]
+'C659.original_k2_has_prior_release_and_graph659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659.checked_k2_keeps_source_row_while_explaining_rejection659' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS K2Join659
+START CycleFinal660 yulang-c660/.public/notes/design/i134-c660/CycleFinal660.lean
+'C660.unchanged_prelude' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.input_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_typed_k2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_joint_k2_certificate660' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS CycleFinal660
+START Yulang.GeneralDeclarativeI65I74SurfaceA2I134RecordView660 yulang-c660/.public/lean/Yulang/GeneralDeclarativeI65I74SurfaceA2I134RecordView660.lean
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+PASS Yulang.GeneralDeclarativeI65I74SurfaceA2I134RecordView660
+START RecordView660 yulang-c660/.public/notes/design/i134-c660/RecordView660.lean
+PASS RecordView660
+START SharedGraph659 yulang-c659/.public/notes/design/i134-c659/SharedGraph659.lean
+PASS SharedGraph659
+START PureData yulang-c657/.public/notes/design/i134-c657/PureData.lean
+PASS PureData
+START PureBytes yulang-c657/.public/notes/design/i134-c657/PureBytes.lean
+'C657Pure.entry_bytes' depends on axioms: [propext]
+PASS PureBytes
+START PureSpelling yulang-c657/.public/notes/design/i134-c657/PureSpelling.lean
+'C657Pure.spelled_entry' depends on axioms: [propext, Quot.sound]
+PASS PureSpelling
+START PureClean yulang-c657/.public/notes/design/i134-c657/PureClean.lean
+PASS PureClean
+START PureBlockData yulang-c657/.public/notes/design/i134-c657/PureBlockData.lean
+PASS PureBlockData
+START PureTape0 yulang-c657/.public/notes/design/i134-c657/PureTape0.lean
+PASS PureTape0
+START PureTape1 yulang-c657/.public/notes/design/i134-c657/PureTape1.lean
+PASS PureTape1
+START PureTape2 yulang-c657/.public/notes/design/i134-c657/PureTape2.lean
+PASS PureTape2
+START PureFrames yulang-c657/.public/notes/design/i134-c657/PureFrames.lean
+PASS PureFrames
+START PureLoader yulang-c657/.public/notes/design/i134-c657/PureLoader.lean
+'C657Pure.exact_root' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS PureLoader
+START PureReadTable yulang-c657/.public/notes/design/i134-c657/PureReadTable.lean
+PASS PureReadTable
+START PureArgument yulang-c657/.public/notes/design/i134-c657/PureArgument.lean
+'C657Pure.pure_ingress_uses_same_header' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS PureArgument
+START NegativeFiles yulang-c657/.public/notes/design/i134-c657/NegativeFiles.lean
+'C657.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C657.variant_entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C657.variant_argument' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS NegativeFiles
+START NegativeHeadLex yulang-c657/.public/notes/design/i134-c657/NegativeHeadLex.lean
+PASS NegativeHeadLex
+START NegativeHeads yulang-c657/.public/notes/design/i134-c657/NegativeHeads.lean
+'C657.exact_roster' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C657.exact_guarded' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS NegativeHeads
+START ReceiptInputs657 yulang-c657/.public/notes/design/i134-c657/ReceiptInputs657.lean
+'C657Receipt.read_active' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C657Receipt.read_pure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C657Receipt.read_side' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ReceiptInputs657
+START ActualIngress659 yulang-c659/.public/notes/design/i134-c659/ActualIngress659.lean
+'C659Actual.actual_corrected_graphs659' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ActualIngress659
+START OrdinaryLiteral yulang-c656/notes/design/i134-c656/OrdinaryLiteral.lean
+'C656OrdinaryReady.literal_authored' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryLiteral
+START OrdinaryReady yulang-c656/notes/design/i134-c656/OrdinaryReady.lean
+'C656OrdinaryReady.dictionary_authored' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C656OrdinaryReady.actual_ordinary_ready656' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS OrdinaryReady
+START ReadyWire659 yulang-c659/.public/notes/design/i134-c659/ReadyWire659.lean
+PASS ReadyWire659
+START ActualReceipt659 yulang-c659/.public/notes/design/i134-c659/ActualReceipt659.lean
+'C659Actual.actual_joint_ready659' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C659Actual.actual_graph_coexists_with_verified_wire659' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ActualReceipt659
+START CombinedModel659 yulang-c659/.public/notes/design/i134-c659/CombinedModel659.lean
+PASS CombinedModel659
+START LeastRows659 yulang-c659/.public/notes/design/i134-c659/LeastRows659.lean
+PASS LeastRows659
+START AnchorSolvability659 yulang-c659/.public/notes/design/i134-c659/AnchorSolvability659.lean
+'C659.value_anchor_solvability659' depends on axioms: [propext]
+'C659.checked_joint_fixed_input_solvability659' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS AnchorSolvability659
+START ActualSolvability659 yulang-c659/.public/notes/design/i134-c659/ActualSolvability659.lean
+'C659Actual.original_E_and_anchor_exact659' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ActualSolvability659
+START ReadyRecord660 yulang-c660/.public/notes/design/i134-c660/ReadyRecord660.lean
+'C660.verified_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_file_window_is_not_an_anchor660' depends on axioms: [propext]
+'C660.ready_actual_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ReadyRecord660
+START ConcreteModels660 yulang-c660/.public/notes/design/i134-c660/ConcreteModels660.lean
+'C660.concrete_original_models660' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS ConcreteModels660
 
-=== CycleFiles660 (exit 0) ===
+=== LedgerReplay660 (exit 0) ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+=== exact published VisibilityLedger660 ===
+'C660.ordinary_typed_recovers_source_input660' depends on axioms: [propext]
+'C660.ordinary_typed_result_is_written660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.checked_ordinary_visibility_ledger660' depends on axioms: [propext, Classical.choice, Quot.sound]
+=== exact published AttachmentLedger660 ===
+'C660.admitted_graph_iff_typed_result660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.checked_rows_equiv_raw_original660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.prior_upper_never_claims_ordinary_rows660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_static_fault_never_claims_ordinary_rows660' depends on axioms: [propext, Classical.choice, Quot.sound]
+C660 published visibility and attachment replay PASS
+
+=== FinalReplay660 (exit 0) ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+'C660.item_unfolds_as_same_record' depends on axioms: [propext]
+'C660.source_record_view_exact660' depends on axioms: [propext]
+'C660.matching_capture_recovers_regular_view660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.independent_prelude_back_edge660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_capture_label_rejected660' depends on axioms: [propext]
+'C660.wrong_cycle_number_rejected660' depends on axioms: [propext]
+'C660.absent_labelled_back_edge_rejected660' depends on axioms: [propext]
+'C660.different_written_label_gives_different_view660' does not depend on any axioms
+'C660.subtype_preserves_field_demand' depends on axioms: [propext, Quot.sound]
+'C660.regular_record_label_not_equivalent660' depends on axioms: [propext, Quot.sound]
+
+=== RecordView660 ===
+
+=== ReadyRecord660 ===
+'C660.verified_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_file_window_is_not_an_anchor660' depends on axioms: [propext]
+'C660.ready_actual_record_anchors660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ConcreteModels660 ===
+'C660.concrete_original_models660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== DemandExact660 ===
+'C660.demand_record_view_exact660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.the_two_generated_views_agree660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== ReadyDomain660 ===
+'C660.written_ready_head_was_kept660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.kept_first_argument_matched660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.matching_renumbered_fields660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.ready_record_field_comes_from_original_match660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== RecordModels660 ===
+'C660.checked_record_model_exists_exactly_above_seed660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== CycleFiles660 ===
 'C660.child_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.entry_written' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.argument_read' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-=== CycleHead660 (exit 0) ===
+=== CycleData660 ===
+
+=== CycleHead660 ===
 'C660.child_head' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.cycle_guarded' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-=== CycleWhere660 (exit 0) ===
+=== CycleWhere660 ===
 'C660.child_where' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.source_cycle_written' depends on axioms: [propext]
 
-=== CycleMethod660 (exit 0) ===
+=== CycleMethod660 ===
 'C660.raw_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.static_child_read' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-=== CycleLex660 (exit 0) ===
+=== CycleLex660 ===
 'C660.candidate_read' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-=== CycleStatic660 (exit 0) ===
+=== CycleStatic660 ===
 'C660.read_cycle_methods' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.all_cycle_names' depends on axioms: [propext, Quot.sound]
 'C660.read_static' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-=== CycleFinal660 (exit 0) ===
+=== CycleFinal660 ===
 'C660.unchanged_prelude' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.input_read' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.original_typed_k2' depends on axioms: [propext, Classical.choice, Quot.sound]
 'C660.original_joint_k2_certificate660' depends on axioms: [propext, Classical.choice, Quot.sound]
 
-=== DemandExact660 (exit 0) ===
-'C660.demand_record_view_exact660' depends on axioms: [propext, Classical.choice, Quot.sound]
-'C660.the_two_generated_views_agree660' depends on axioms: [propext, Classical.choice, Quot.sound]
+=== VisibilityLedger660 ===
+'C660.ordinary_typed_recovers_source_input660' depends on axioms: [propext]
+'C660.ordinary_typed_result_is_written660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.checked_ordinary_visibility_ledger660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== AttachmentLedger660 ===
+'C660.admitted_graph_iff_typed_result660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.checked_rows_equiv_raw_original660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.prior_upper_never_claims_ordinary_rows660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.original_static_fault_never_claims_ordinary_rows660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== WhereKind660 ===
+'C660.checked_loaded_where_arguments_are_not_row_binders660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.written_where_windows_exclude_row_binder660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.authentic_candidate_where_uses_only_value_vars660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.wrong_kind_where_argument_cannot_authenticate660' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== NonBorrow660 ===
+'C660.checks_joint_iff_its_computed_report660' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C660.different_ordinary_results_cannot_be_borrowed660' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS unchanged archived producer, original where capture, K2, retained release and physical graph
+PASS deleting exactly the where line restores the original ready outcome without changing the row graph
+PASS unchanged physical row graph is not authority for a borrowed non-K2 decision or dictionary
+PASS privacy alone hides the where candidate but does not delete its loaded physical row
+PASS changing only the outer record field prevents capture and K2 without removing the loaded row
+PASS an ordinary where input cannot borrow the distinct effect-row binder
+PASS making the callback pure removes the lower effect but cannot erase first-position K2
+PASS a loaded private wrong method is diagnosed before election even though raw rows remain readable
+C660 focused replay PASS
+
+=== LiteralReplay660 (exit 0) ===
+'C660.archived_and_inserted_where_reject_borrowed_reports660' depends on axioms: [propext, Classical.choice, Quot.sound]
