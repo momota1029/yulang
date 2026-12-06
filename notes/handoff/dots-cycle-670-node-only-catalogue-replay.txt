@@ -1,0 +1,22 @@
+C670 frozen loader and scope PASS: 12 strict declarations and 7 controls; native parser still controlled
+'Dots.I137.C670.native_node_only_catalog_uses_same_ranks' does not depend on any axioms
+'Dots.I137.C670.native_select_uses_same_node_ordinal' depends on axioms: [propext]
+'Dots.I137.C670.exact_node_recovered_from_node_only_catalog' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.checking_same_single_owner_is_invariant_under_root_token_erasure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.original_observation_does_not_require_raw_root_token_catalog' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C670.full_call_does_not_require_root_tokens' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.single_product_output_has_same_node_owner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.original_node_numbers_preserve_admission' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.both_endpoint_values_ignore_root_tokens' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS native node listing yields dense rank, not the raw child index or caller lexical ordinal
+PASS real archived packet remains accepted through the projected node-only catalogue
+PASS selected node's off-window recovery veto is preserved even after tokens disappear
+PASS unknown projection does not turn into an empty recovery tape under token erasure
+PASS duplicate real marked nodes remain ambiguous even when interleaved with tokens
+PASS a number resembling a raw child index is not mistaken for the recovery owner rank
+PASS a densely re-enumerated synthetic CST still cannot legitimize original if else
+C670 direct-node catalogue PASS: 9 strict declarations and 7 controls; no native Rust observation
