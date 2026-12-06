@@ -1,0 +1,34 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+PASS exact fixed-field Rust source and paired contextual original fixtures
+C669 argument site PASS: 19 strict declarations and 17 controls; no fresh Rust
+'Dots.I137.C669.trim_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.one_string_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.string_uses_first_native_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.lambda_head_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.lambda_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.record_pieces_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.lambda_field_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.nominal_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.receiver_choices_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.receiver_choices_no_duplicate_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.read_receiver_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.method_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.original_call_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.check_call_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS entry.yu: receiver class record and fixed method spelling render
+PASS extra-space.yu: receiver class record and fixed method spelling render
+PASS utf8-prefix.yu: receiver class record and fixed method spelling render
+PASS unselectable.yu: receiver class record and fixed method spelling auditImpossible
+PASS known synthetic same-tree receipt does not need selection/wiring for source occurrence
+PASS field-entry.yu: receiver class field-lambda and fixed method spelling render
+PASS companion-entry.yu: receiver class nominal and fixed method spelling render
+PASS quoted-punctuation.yu: receiver class field-lambda and fixed method spelling render
+PASS quoted punctuation belongs to the original UTF-8 literal, not the outer method
+PASS field-if.yu: receiver class record and fixed method spelling if
+PASS reserved-argument.yu: complete receiver shape does not authorize malformed selected argument
+PASS field-if-with-reserved-argument.yu: complete receiver shape does not authorize malformed selected argument
+PASS same receiver relation allows horizontal spacing before/after arrow and original UTF-8 literal
+PASS unfinished literal, missing arrow, unsupported extra expression are not certified
+C669 call envelope PASS: 14 strict declarations and 14 controls; no fresh Rust
