@@ -1,0 +1,44 @@
+C670 binding whitespace and archival range predictions PASS: 3 strict declarations and 9 controls; predictions only
+'Dots.I137.C671.submitted_packet_matches_exact_old_scanner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.exact_scanner_plus_host_match_suffices' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.submitted_diagnostic_is_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C671.projected_submission_cannot_accept_swapped_faults' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS 1-my-extra.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 1-my-extra.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.unexpected AuditOne@entry.yu:14:[751,759) AuditOne@spare.yu:1:[67,75) audit@entry.yu:14:[774,779) wrong@spare.yu:1:[131,136)
+PASS 1-my-extra.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 1-my-missing.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 1-my-missing.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.missing AuditOne@entry.yu:14:[751,759) AuditOne@spare.yu:1:[67,75) audit@entry.yu:14:[774,779) audit@entry.yu:14:[774,779)
+PASS 1-my-missing.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 1-pub-extra.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 1-pub-extra.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.unexpected AuditOne@entry.yu:14:[751,759) AuditOne@spare.yu:1:[68,76) audit@entry.yu:14:[774,779) wrong@spare.yu:1:[132,137)
+PASS 1-pub-extra.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 1-pub-missing.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 1-pub-missing.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.missing AuditOne@entry.yu:14:[751,759) AuditOne@spare.yu:1:[68,76) audit@entry.yu:14:[774,779) audit@entry.yu:14:[774,779)
+PASS 1-pub-missing.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 2-my-extra.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 2-my-extra.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.unexpected AuditPair@entry.yu:15:[797,806) AuditPair@spare.yu:1:[67,76) render@entry.yu:15:[824,830) wrong@spare.yu:1:[140,145)
+PASS 2-my-extra.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 2-my-missing.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 2-my-missing.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.missing AuditPair@entry.yu:15:[797,806) AuditPair@spare.yu:1:[67,76) render@entry.yu:15:[824,830) render@entry.yu:15:[824,830)
+PASS 2-my-missing.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 2-pub-extra.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 2-pub-extra.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.unexpected AuditPair@entry.yu:15:[797,806) AuditPair@spare.yu:1:[68,77) render@entry.yu:15:[824,830) wrong@spare.yu:1:[141,146)
+PASS 2-pub-extra.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS 2-pub-missing.yu: matches independent pinned expectation for every byte offset, block and token
+STATIC 2-pub-missing.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.missing AuditPair@entry.yu:15:[797,806) AuditPair@spare.yu:1:[68,77) render@entry.yu:15:[824,830) render@entry.yu:15:[824,830)
+PASS 2-pub-missing.yu: exact independently named role/kinds and all raw source locations; both projections accept
+STATIC wrong-only.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.missing AuditOne@entry.yu:14:[751,759) AuditOne@spare.yu:0:[8,16) audit@entry.yu:14:[774,779) audit@entry.yu:14:[774,779)
+STATIC wrong-only.yu Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.MethodFaultKind.unexpected AuditOne@entry.yu:14:[751,759) AuditOne@spare.yu:0:[8,16) audit@entry.yu:14:[774,779) wrong@spare.yu:0:[35,40)
+PASS wrong-only.yu: exact independently named role/kinds and all raw source locations; both projections accept
+PASS reordered or incomplete genuine fault set cannot be submitted
+PASS byte-perfect forged window in an unloaded twin is rejected, while the good packet is invariant
+PASS a genuine fault with forged method path or duplicate entry is not the exact packet
+CLEAN? default.yu, q=21: (some 0)
+PASS default.yu with original default or no loaded directive produces no static fault
+CLEAN? binary-default.yu, q=21: (some 0)
+PASS binary-default.yu with original default or no loaded directive produces no static fault
+CLEAN? 1-my-missing.yu, q=20: (some 0)
+PASS 1-my-missing.yu with original default or no loaded directive produces no static fault
+C671 exact archived diagnostic packet PASS: 4 strict declarations and 23 controls; controlled parser only
