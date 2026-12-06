@@ -1,0 +1,28 @@
+PASS shared Effects Git blob 4267387626b11cbfc096a72ba476c4a819cfb670 at both pins and both retained sources
+Retained object a sha256=1155aa123b6f087130371d212e3c9ef658d0fe0d3067a6fc9c9ed311b80dfcb3
+Retained object b sha256=d4598d3356866512e17b562cbefcb8ff503e6f53aaaccc7e189dc89a889a6c25
+'Yulang.Effects.RowExpr.eval_subst' depends on axioms: [propext]
+'Yulang.Effects.RowExpr.substituted_tail_noncapture' depends on axioms: [propext, Quot.sound]
+Yulang.Effects.RowSubset.{u_1} {Key : Type u_1} (left right : Yulang.Effects.Row Key) : Prop
+PASS authored namespace overlay preserves 9 object paths; only Effects is re-selected
+PASS archive namespace overlay preserves 4711 object paths; only Effects is re-selected
+PASS fresh object is actually selected in both Lean namespace contexts
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS independent brand matches published verification bytes
+PASS independent selected-inputs matches published verification bytes
+PASS independent bundle matches published verification bytes
+PASS independent demand matches published verification bytes
+PASS independent batch matches published verification bytes
+PASS independent partition matches published verification bytes
+PASS independent loaded matches published verification bytes
+PASS independent visibility matches published verification bytes
+PASS independent shared-recovery matches published verification bytes
+PASS independent marked matches published verification bytes
+PASS independent binding matches published verification bytes
+PASS independent source-row matches published verification bytes
+PASS independent relay-header matches published verification bytes
+PASS independent relay-ingress matches published verification bytes
+PASS independent relay-flow matches published verification bytes
+PASS independent scoped-binder matches published verification bytes
+PASS strict focused public audit: 101 distinct new declarations and 115 runtime controls
+LIMIT: retained prior audited objects; no whole build, no fresh native Rust parser observation
