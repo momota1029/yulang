@@ -1,0 +1,19 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS independent brand matches published verification bytes
+PASS independent selected-inputs matches published verification bytes
+PASS independent bundle matches published verification bytes
+PASS independent demand matches published verification bytes
+PASS independent batch matches published verification bytes
+PASS independent partition matches published verification bytes
+PASS independent loaded matches published verification bytes
+PASS independent visibility matches published verification bytes
+PASS independent shared-recovery matches published verification bytes
+PASS independent marked matches published verification bytes
+PASS independent binding matches published verification bytes
+PASS independent source-row matches published verification bytes
+PASS independent relay-header matches published verification bytes
+PASS independent relay-ingress matches published verification bytes
+PASS independent relay-flow matches published verification bytes
+PASS independent scoped-binder matches published verification bytes
+PASS strict focused public audit: 101 distinct new declarations and 115 runtime controls
+LIMIT: retained prior audited objects; no whole build, no fresh native Rust parser observation
