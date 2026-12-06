@@ -1,0 +1,18 @@
+C666 held root PASS: one additional strict declaration and eight comparisons; no fresh Rust
+'Dots.I137.C666.RecoveryOwner.descendants_inherit_rank' depends on axioms: [propext]
+'Dots.I137.C666.RecoveryOwner.missing_stays_in_parent' does not depend on any axioms
+'Dots.I137.C666.RecoveryOwner.invalid_and_error_report_parent_then_enter_child' does not depend on any axioms
+'Dots.I137.C666.RecoveryOwner.only_descending_error_suppresses_direct_tokens' depends on axioms: [propext]
+'Dots.I137.C666.RecoveryOwner.nesting_limit_reports_child_without_descent' does not depend on any axioms
+'Dots.I137.C666.RecoveryOwner.direct_root_branches_have_different_emitted_owners' does not depend on any axioms
+'Dots.I137.C666.RecoveryOwner.parent_report_without_root_label_uses_physical_touch' depends on axioms: [propext]
+'Dots.I137.C666.RecoveryOwner.same_label_nesting_report_blocks_even_without_touch' does not depend on any axioms
+PASS missing direct root node emits in the parent and does not descend
+PASS nesting limit at root emits with the assigned child rank and does not descend
+PASS invalid root child report uses parent but descendants get child rank
+PASS error root child begins a child frame suppressing its direct raw errors
+PASS entering a non-root descendant carries the inherited rank, not its local index
+PASS parent-owned, unlabelled missing still interferes at the exact right edge
+PASS an unlabelled parent report does not block a disjoint source window
+PASS the selected root label cannot be masked by moving the byte span
+C666 recovery owner PASS: eight additional strict declarations and eight comparisons; no fresh Rust
