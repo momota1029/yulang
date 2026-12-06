@@ -1,0 +1,13 @@
+'SelectedInputs672.context_inputs_exact' depends on axioms: [propext]
+'SelectedInputs672.retained_context_implies_effective_parse' depends on axioms: [propext]
+'SelectedInputs672.weak_view_cannot_recover_operator_presence' does not depend on any axioms
+'SelectedInputs672.same_labels_and_bytes_can_fail_context' does not depend on any axioms
+'SelectedInputs672.label_not_used_as_context_evidence' does not depend on any axioms
+'SelectedInputs672.same_operator_table_does_not_authenticate_dependencies' depends on axioms: [propext]
+PASS same caller label and same original bytes
+PASS name is absent from the sealed table
+PASS same label has a named suffix in the populated table
+PASS same spelling and parse input but different provider site
+PASS changed dependency bytes not hidden by otherwise identical table
+PASS changed original bytes
+PASS independent labels over exact equal inputs cannot deny the relation
