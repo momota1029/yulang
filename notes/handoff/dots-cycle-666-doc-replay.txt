@@ -1,0 +1,40 @@
+PASS three exact pinned Rust source blobs for the expression Item caller, policy, and document judge
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+'Dots.I137.C666.DashOwner.inline_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DashOwner.canonical_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DashOwner.marker_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DashOwner.ordinary_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DashOwner.pair_classification_exclusive' depends on axioms: [propext]
+'Dots.I137.C666.DashOwner.both_positions_rebase' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DashOwner.triple_not_inline' depends on axioms: [propext]
+'Dots.I137.C666.DashOwner.triple_can_still_be_canonical' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DashOwner.moving_only_origin_can_flip' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.prefixed_hyphens' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.parts_exact' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.non_hyphen_owned_rejected' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.long_run_cannot_report_line' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.triple_at_end_not_an_open' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.full_three_only_with_strict_suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.inline_field_independent_of_canonical_judge' depends on axioms: [propext]
+'Dots.I137.C666.triple_document_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.invalid_triple_goes_to_ordinary_dash' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.DocJudge.physical_parts_conserve' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.physical_remainder_is_break_or_eof' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.no_lf_in_document_body' depends on axioms: [propext]
+'Dots.I137.C666.DocJudge.confirmed_line_extent' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.DocJudge.line_extents_do_not_own_the_break' depends on axioms: [propext, Quot.sound]
+PASS canonical block opener accepts horizontal suffix then CRLF and commits three bytes
+PASS when one hyphen is already owned, same range needs only two trailing marker bytes
+PASS two hyphens at the same-line statement marker use the line form
+PASS failed strict triple never falls back to a line document
+PASS non-statement context rejects even a strict opening marker
+PASS exact canonical indentation and strict judge preserve the doc marker
+PASS wrong indentation permits ordinary dash rather than borrowing canonical owner
+PASS moving both inline absolute positions is not moving only the observation cursor
+PASS CRLF is preserved whole after Japanese body
+PASS bare CR is retained as text until a later physical LF
+PASS bare CR at EOF remains body, not a physical line separator
+PASS UTF-8 body width excludes either physical break byte
+PASS bare CR between two multibyte scalars contributes one byte to the body
+PASS valid block opener cannot be reinterpreted as a line document extent
+C666 doc-owner PASS: 23 strict declarations and 14 local controls; no fresh Rust or global scope extension
