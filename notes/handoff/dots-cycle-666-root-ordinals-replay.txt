@@ -1,0 +1,22 @@
+PASS exact existing C662 observer blob for node-only root enumeration
+C666 occurrence coordinates PASS: nine strict declarations and eight comparisons; no fresh Rust
+'Dots.I137.C666.RootOrdinal.inverse_rank' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C666.RootOrdinal.raw_tag_and_prefix_count' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.selected_rank_bound' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.prefix_tokens_change_raw_not_rank' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.raw_coordinate_and_direct_ordinal_not_interchangeable' does not depend on any axioms
+'Dots.I137.C666.RootOrdinal.no_distinct_direct_child_with_same_rank' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Dots.I137.C666.RootOrdinal.nodes_le_raw_length' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.raw_selected_in_bounds' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C666.RootOrdinal.bounded_root_gives_both_coordinates' depends on axioms: [propext, Quot.sound]
+PASS first node rank is zero despite a leading raw token
+PASS an interior token cannot be reused as a direct node
+PASS the second direct node is physically the fifth raw element
+PASS the third direct node is physically the sixth raw element
+PASS an ordinal beyond the actual node list is absent despite trailing trivia
+PASS adding two leading raw tokens preserves rank but changes raw index
+PASS an all-token root has no raw position for rank zero
+PASS equal rank across different raw roots does not certify raw identity
+C666 root ordinal PASS: nine additional strict declarations and eight comparisons; no fresh Rust
