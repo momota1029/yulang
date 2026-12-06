@@ -1,0 +1,16 @@
+C670 original submission and static-origin closure PASS: 10 strict declarations and 10 controls; no native conformance claim
+'Dots.I137.C670.expose_preserves_all_path_positions' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.patch_unloaded_then_expose' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.exposed_original_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.hidden_file_cannot_witness_a_nonempty_origin' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C670.same_after_unread_replacement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.exposed_inputs_equal_exactly_when_agree_visible' depends on axioms: [propext]
+'Dots.I137.C670.all_unread_bytes_can_change_at_once' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C670.origins_of_any_scoped_diagnostic_are_loaded' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS protected path order and multiplicity survive without exposing ignored bytes
+PASS both scheduled endpoints remain invariant under multiple unloaded invalid UTF-8 replacements
+PASS selected input bytes remain identical through the masked pack
+PASS hiding a physically present implementation file prevents even known bytes from being cited
+PASS an actual loaded edit can change the diagnostic verdict
+PASS an explicitly unselected entry request is never parsed by the scoped model
+C670 unloaded byte invariance PASS: 8 strict declarations and 6 controls; fixed read scope only
