@@ -1,0 +1,18 @@
+C668 anchored operation PASS: 24 strict declarations and eight controls; no I-134 freeze
+'Dots.I134.C668.ceiling_member' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.ceiling_flows' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.lift_below_ceiling' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.ceiling_is_greatest_solution' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.ceiling_check_complete' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.singletons_same_visible' does not depend on any axioms
+'Dots.I134.C668.no_least_two_name_completion' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.member_bounded_by_sum' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C668.no_greatest_unbounded_name_completion' depends on axioms: [propext, Quot.sound]
+PASS disjoint exact anchored fibers leave an empty upper bound at the source
+PASS one shared exact operation produces a greatest source row without altering the sinks
+PASS unfixed displayed singleton may retain both exact operations in the largest finite lift
+PASS a missing fixed operation cannot be conjured by the finite palette
+PASS the exact allowed palette still rejects a same-name occurrence with a different barrier list
+PASS brute-force exact assignment enumeration: 29 preorders, 1353024 cases, 14172 feasible
+PASS computed greatest rows equal the independent bitwise union of all exact solutions
+C668 maximal lift PASS: nine strict declarations, five Lean controls and exhaustive independent set check; no I-134 freeze
