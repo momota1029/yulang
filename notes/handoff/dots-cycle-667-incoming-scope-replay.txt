@@ -1,0 +1,16 @@
+PASS exact earlier prefix and normal-string modules
+C667 candidate agreement PASS: four additional strict declarations and ten controls; no fresh Rust
+'Dots.I137.C667.Mask.incoming_written_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.scoped_agreement_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C667.Mask.scoped_refuses_if_previous_region_not_root' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS source with no prior physical line starts at the conservative root
+PASS open multiline comment across the last LF is not a clean prior state
+PASS closed nested ordinary comments do not poison a clean preceding source region
+PASS invalid UTF-8 in the earlier region is not silently normalized
+PASS the exact earlier source region yields the expected conservative class: reserved-argument
+PASS the exact earlier source region yields the expected conservative class: extra-space
+PASS the exact earlier source region yields the expected conservative class: open-block-comment
+PASS the exact quoted-punctuation source has a clean preceding root region
+C667 incoming scope PASS: three additional strict declarations and eight controls; no fresh Rust

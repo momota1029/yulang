@@ -1,0 +1,5 @@
+# Exact preceding source guard before a held parse comparison
+
+This packet also requires the fitted terminal line's exact preceding UTF-8 bytes to be recognized by the existing conservative C663 lexer as a clean root at the physical LF (or an empty prefix at the start of source). The executable prefixes are exactly the written terminal partition, round-tripped UTF-8, and prior scoped trace. With actual bytes, the earlier open-block-comment fixture is excluded here. The reserved-argument and extra-space earlier prefixes are both clean; argument syntax and recovery cannot be inferred from that. The quoted-punctuation fixture also reaches the earlier clean root.
+
+The checked result is the conjunction with the supplied-CST agreement, not an independently obtained Rust parse. We recompiled the exact earlier three lexer modules with strict flags, without extending their declared conservative scope. Three new strict declarations and eight comparisons, four of them on fixed authored source fixtures.
