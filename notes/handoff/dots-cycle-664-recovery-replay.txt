@@ -1,0 +1,13 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS original observer blob hash; compile verbatim body with only import replaced
+'I137Observer662.C664.physicalTouch_slide_iff' depends on axioms: [propext]
+'I137Observer662.C664.relabel_interferes_iff' depends on axioms: [propext]
+'I137Observer662.C664.recoveryFree_relabel_iff' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.recoverySafe_relabel' depends on axioms: [propext, Quot.sound]
+'I137Observer662.C664.same_ranges_different_owner' does not depend on any axioms
+'I137Observer662.C664.noninjective_relabel_creates_interference' does not depend on any axioms
+'I137Observer662.C664.uniform_recovery_law_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'I137Observer662.C664.modeled_missing_touches_original_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+C664 recovery PASS: eight strict statements over original observer declarations; extracted replay, no Rust
