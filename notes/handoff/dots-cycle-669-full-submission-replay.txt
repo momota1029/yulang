@@ -1,0 +1,20 @@
+C669 binding and canonical legacy forms PASS: 12 strict declarations and 12 controls; no fresh Rust
+'Dots.I137.C669.locate_full_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_resolved_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_submission_diagnostic_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_normal_submission_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C669.full_entrypoints_with_independent_source_contract' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS extra-space.yu: complete binding grammar at both modeled entrypoints
+PASS field-if.yu: complete binding grammar at both modeled entrypoints
+PASS reserved-argument.yu: complete binding grammar at both modeled entrypoints
+PASS field-if-with-reserved-argument.yu: complete binding grammar at both modeled entrypoints
+PASS known receipt admits the narrow listed receiver and listed argument without changing bytes
+PASS a reserved binding name fails even if the physical plan and fabricated clean tree agree
+PASS a permitted fixed-field spelling does not legalize the contextual argument
+PASS wrong ordinal cannot use the same listed grammar and witnessed span
+PASS same packet must not survive unknown recovery or reordering
+PASS a modeled normal reply is still independent of this grammar and acquisition
+C669 full call admission PASS: 6 strict declarations and 10 controls; no fresh Rust
