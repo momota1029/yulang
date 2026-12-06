@@ -1,0 +1,18 @@
+C667 masked delimiter PASS: eight additional strict declarations and eight controls; no fresh Rust
+'Dots.I137.C667.Mask.clear_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.clear_candidates_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.append_masks_is_conjunction' depends on axioms: [propext]
+'Dots.I137.C667.Mask.mask_membership_invariance' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.clear_mask_candidates_order_independent' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.adding_mask_can_only_remove' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.no_borrowing_across_adjacent_zones' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C667.Mask.conservative_mask_enlargement' depends on axioms: [propext]
+PASS with no masks all exact raw candidates are retained
+PASS two separated masks remove their matches but preserve the last
+PASS mask order and exact repeats do not change matching candidates
+PASS a nonempty candidate crossing adjacent certified ranges is not licensed
+PASS the same crossing candidate is not fully inside either owner
+PASS a candidate exactly adjacent to both masks is outside each
+PASS enlarging a mask can remove a formerly available candidate
+PASS a crossing positive candidate cannot survive by avoiding token starts
+C667 mask set PASS: eight additional strict declarations and eight controls; no fresh Rust
