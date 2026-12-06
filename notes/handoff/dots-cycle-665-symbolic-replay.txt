@@ -1,0 +1,21 @@
+C665 composition PASS: 19 new strict declarations and eight runtime comparisons, no fresh Rust
+'Dots.I134.C665.eval_receipt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.receipt_subst' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.receipt_eval_subst' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.symbolic_covariance_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.substituted_symbolic_covariance_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.family_projection_commutes' does not depend on any axioms
+'Dots.I134.C665.unpack_pack_operation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.pack_op_inj' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.exact_operation_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.operation_residual_exports' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C665.residual_family_reports_commute' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS a shared variable can produce an unprotected and a protected occurrence in different positions
+PASS transport preserves substitution and both occurrences of the same variable
+PASS substitution leaves protected parameter instances and unhandled ordinary instance in order
+PASS a second scope release cannot stand in for the actual first activation
+PASS two operations have the same reported family but different request keys
+PASS handling only o leaves a distinct operation and the protected o
+PASS handling every listed operation does not erase a protected activation
+PASS malformed operation spelling does not silently become a family call
+C665 symbolic PASS: 11 new strict declarations and eight runtime checks; no final I-134 freeze
