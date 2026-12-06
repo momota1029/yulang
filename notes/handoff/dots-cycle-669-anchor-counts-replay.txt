@@ -1,0 +1,16 @@
+C669 incremental anchor PASS: 7 declarations and 7 controls on existing core; no I-134 freeze
+'Dots.I134.C669.forbids_exact' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.no_conflict_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.count_update_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.insert_conflict_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.clear_restores_free' depends on axioms: [propext]
+'Dots.I134.C669.clear_then_restore_same' depends on axioms: [propext, Quot.sound]
+'Dots.I134.C669.clear_conflict_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I134.C669.count_ceilings_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS same maximal predecessor row can hide one or two live vetoes for a sibling operation
+PASS forgetting one of two equivalent vetoes must not restore the forbidden exact operation
+PASS forgetting the only veto really restores that same operation in the original order
+PASS independent branches can separately veto distinct operations of one family
+PASS unreachable anchor has zero effect on each exact key
+PASS insertion and clearing give equal counts on undo at every vertex and palette key
+C669 anchor conflict count PASS: 8 strict declarations, 6 controls; no I-134 freeze
