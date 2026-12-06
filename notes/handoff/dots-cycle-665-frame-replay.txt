@@ -1,0 +1,31 @@
+C665 scoped PASS: 21 new strict declarations and 14 runtime comparisons, no fresh Rust
+'Dots.I137.C665.RecoveryOrdinal.exact_reservation' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.RecoveryOrdinal.valid_emission_count' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.RecoveryOrdinal.grouping_preserves_capacity_in_one_direction' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.RecoveryOrdinal.grouping_changes_next_ordinal' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.RecoveryOrdinal.real_cap_synthetic_contrast' does not depend on any axioms
+'Dots.I137.C665.RecoveryOrdinal.error_is_not_empty_success' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.collect_raw_exact' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.indexed_run_forgets_index' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.indexed_run_first' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.indexed_run_length' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.singleton_pending' does not depend on any axioms
+'Dots.I137.C665.ErrorRun.indexed_run_right' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.pending_end' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.extend_pending' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.pending_valid_batch' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.cons_good' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.collect_good_batches' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.scan_batches_are_runs' depends on axioms: [propext, Quot.sound]
+'Dots.I137.C665.ErrorRun.contiguous_child_extends' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.separator_even_if_zero_width_flushes' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.gap_starts_a_new_run' depends on axioms: [propext]
+'Dots.I137.C665.ErrorRun.compare_fuse_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C665.ErrorRun.compare_none_unconditionally_rejects' depends on axioms: [propext]
+PASS two tokens coalesce, byte gap starts a separate run, EOF flushes it
+PASS ordinary child forces flush even with abutting physical ranges and keeps its skipped index
+PASS leading and repeated separators do not invent batches
+PASS flatten exact ordered raw fragment indexes
+PASS at u32Max−1 two split records fail capacity while merged one reserves the final counter
+PASS at u32Max a zero insertion succeeds but an attempted first emission fails
+C665 frame PASS: 23 additional strict declarations and six scope-limited runtime comparisons, no Rust
