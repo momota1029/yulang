@@ -1,0 +1,59 @@
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS nine inherited blobs, four pinned Rust source slices, no Rust execution
+'Seam664.append_after_lf' depends on axioms: [propext]
+'Seam664.append_code_after_checked_root' depends on axioms: [propext, Quot.sound]
+'Seam664.unsafe_cut_has_counterexample' depends on axioms: [propext]
+'Seam664.split_at_lf' depends on axioms: [propext, Quot.sound]
+'Seam664.protected_cut_iff' depends on axioms: [propext, Quot.sound]
+'Seam664.exact_after_root_lf' depends on axioms: [propext, Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.same_slice_from_same_call664' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.guarded_source_seam664' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.prediction_retains_computed_tape664' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.GeneralDeclarativeI65.I72.SurfaceA2Goal594.I119.I123.I124.Multi.I131.I133.I137661.identical_terminal_translation664' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'OrdinaryLine664.pieces_conserve_source' depends on axioms: [propext]
+'OrdinaryLine664.resumption_after_line_body' depends on axioms: [propext, Quot.sound]
+'OrdinaryLine664.eof_line_body_stays_opaque' depends on axioms: [propext, Quot.sound]
+'OrdinaryLine664.slash_open_and_restart' depends on axioms: [propext, Quot.sound]
+'OrdinaryLine664.newline_cursor_before_crlf' depends on axioms: [propext, Classical.choice, Quot.sound]
+'WordSeam664.exact_ascii_word' depends on axioms: [propext, Quot.sound]
+'WordSeam664.single_attached_suffix_not_bare_if' depends on axioms: [propext, Classical.choice, Quot.sound]
+'WordSeam664.a_horizontal_gap_stops_before_suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS entry: original LF seam and byte-exact positive whole scan
+PASS extra-space: original LF seam and byte-exact positive whole scan
+PASS utf8-prefix: original LF seam and byte-exact positive whole scan
+PASS unselectable: original LF seam and byte-exact positive whole scan
+PASS field-entry: original LF seam and byte-exact positive whole scan
+PASS companion-entry: original LF seam and byte-exact positive whole scan
+PASS ordinary line / balanced partial call
+PASS ordinary line / underclosed group
+PASS ordinary line / unexpected closer
+PASS ordinary line / scoped quote excludes percent
+PASS ordinary line / returns in block
+PASS nested block / balanced partial call
+PASS nested block / underclosed group
+PASS nested block / unexpected closer
+PASS nested block / scoped quote excludes percent
+PASS nested block / returns in block
+PASS quote under delimiter / balanced partial call
+PASS quote under delimiter / underclosed group
+PASS quote under delimiter / unexpected closer
+PASS quote under delimiter / scoped quote excludes percent
+PASS quote under delimiter / returns in block
+PASS normal escape / balanced partial call
+PASS normal escape / underclosed group
+PASS normal escape / unexpected closer
+PASS normal escape / scoped quote excludes percent
+PASS normal escape / returns in block
+PASS unprotected seam admits different lexical state
+PASS original multibyte prefix changes every absolute window by +3, no relative change
+PASS horizontal edit inside terminal preserves lexical shape, not all relative coordinates
+PASS synthetic observation: replay of other absolute windows fails even if its anchor is replaced
+C664 seam PASS: 18 unique strict audits, 30 runnable comparisons
