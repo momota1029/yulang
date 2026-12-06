@@ -1,0 +1,18 @@
+PASS fixed ordinary (non-fenced) Rust comment sources
+PASS exact original unselectable bytes
+PASS fixed Rust if-arm and else-arm source
+C668 static gate PASS: five strict declarations and six controls; no fresh Rust
+'Dots.I137.C668.take_is_horizontal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.split_horizontal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.if_else_tape_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.slot_prediction_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.distinct_predicted_slots' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dots.I137.C668.source_prediction_exact_coordinates' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS actual archived malformed argument predicts the two historical positions, not an observed parse
+PASS unrelated real positive and no-call inputs are not diagnosed by this local signature
+PASS leading, internal and trailing horizontal widths shift coordinates
+PASS required word separator cannot be inferred from a keyword prefix
+PASS a supplied else body and nonhorizontal gap are left unclassified
+PASS quoted spelling is not an actual two-word argument
+PASS changing same-width field spelling does not change argument-only local prediction
+C668 if else tape PASS: six strict declarations and seven controls; no fresh Rust
