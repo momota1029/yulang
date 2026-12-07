@@ -1,0 +1,13 @@
+'Yulang.I143.C686.CorrelatedRowWitness.sound' depends on axioms: [propext]
+'Yulang.I143.C686.CorrelatedRowWitness.partition' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.CorrelatedRowWitness.between' does not depend on any axioms
+'Yulang.I143.C686.CorrelatedRowWitness.retraction' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.CorrelatedRowWitness.image_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.CorrelatedRowWitness.packed_instance' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.CorrelatedRowWitness.independent_projection_fails' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.ConflictWitness.safe' does not depend on any axioms
+'Yulang.I143.C686.ConflictWitness.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictWitness.with_flow' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictWitness.mask_preserves' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictWitness.copy_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictWitness.projection_can_break_flow' depends on axioms: [propext, Classical.choice, Quot.sound]
