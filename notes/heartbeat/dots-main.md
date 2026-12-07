@@ -3,9 +3,9 @@
 cycle: 686
 status: running
 started: 2026-12-07T19:32:41.000Z
-updated: 2026-12-07T19:52:41.002Z
-elapsed_min: 20.00
-activity: Strict replay of the row-scheme impossibility, optimal finite-scope cover, and the source-backed record-spine continuation.
+updated: 2026-12-07T20:02:41.002Z
+elapsed_min: 30.00
+activity: Checked source-backed record continuations, an exact finite conflict checker, and an infinite-fibre obstruction.
 workspace: /tmp/yulang-c686-work
 last_local_commit: none
-resume_hint: Continue semantic correlated parameter readback; preserve frozen entry, existing rejected/deferred cases and scope. Check independent replay before terminal.
+resume_hint: Continue split-channel observation checks; preserve old frozen entry, discharged outcomes and unsupported residuals. Exact final replay follows.
