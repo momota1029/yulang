@@ -1,0 +1,2 @@
+'Yulang.I143.C689.ArrowUnionBoundary.contravariant_union' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.ArrowUnionBoundary.impossible_disjunctive_rewrite' depends on axioms: [propext, Quot.sound]
