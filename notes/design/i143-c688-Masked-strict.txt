@@ -1,0 +1,7 @@
+'Yulang.I143.C688.MaskedEnvelope.orIndependent' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedEnvelope.andIndependent' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedEnvelope.lower_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedEnvelope.upper_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedAudit.exact_authored_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedAudit.exact_dual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedAudit.two_masks_are_one_valuation' depends on axioms: [propext, Classical.choice, Quot.sound]
