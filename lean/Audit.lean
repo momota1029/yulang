@@ -11554,3 +11554,17 @@ import Audit.I143C678FamilyTransport
 -- C678: the actual mirror is recognized by the new matcher; one uses a real pure readback.
 import Audit.I143C678PairTreeMatcher
 import Audit.I143C678OneCoverage
+
+-- C679: focused proofs and actual checked I-143 controls (not a whole-build claim).
+import Audit.I143C679Core
+import Audit.I143C679MultiRigid
+import Audit.I143C679JoinAndDense
+import Audit.I143C679Higher
+import Audit.I143C679Eta
+import Audit.I143C679PurePair
+import Audit.I143C679Rigid
+import Audit.I143C679NestedArrowBoundary
+import Audit.I143C679NestedActualKernel
+import Audit.I143C679UpperBridge
+import Audit.I143C679LateRoute
+import Audit.I143C679Regression

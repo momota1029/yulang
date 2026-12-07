@@ -10778,3 +10778,11 @@ import Yulang.I143FamilyTransport678
 
 -- C678: checked nested ordered-pair syntax for the next resumption revision.
 import Yulang.I143PairTreeMatcher678
+
+-- C679: checked recursive resumption, exact structured-upper and binder bridges.
+import Yulang.I143CombinedResume679
+import Yulang.I143NoFiniteProbes679
+import Yulang.I143UpperBridge679
+import Yulang.I143ComputationUpper679
+import Yulang.I143CapturedBounds679
+import Yulang.I143DeadChoices679
