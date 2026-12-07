@@ -1,0 +1,4 @@
+'Yulang.I143.C684.CompactProfile.reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.CompactProfile.compact_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.CompactAudit.distinct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.CompactAudit.syntax_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]

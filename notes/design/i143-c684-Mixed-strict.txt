@@ -1,0 +1,6 @@
+'Yulang.I143.C684.MixedSplit.concrete_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedPiece.make_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedPiece.either' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedAudit.shapes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedAudit.default_at_unconstrained' depends on axioms: [propext, Classical.choice, Quot.sound]

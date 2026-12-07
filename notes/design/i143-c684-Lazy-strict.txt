@@ -1,0 +1,5 @@
+'Yulang.I143.C684.LazyDefault.fallback_unused' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.LazyDefault.retain' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.LazyResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.LazyAudit.authored_fallback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.LazyAudit.needed_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
