@@ -3,9 +3,9 @@
 cycle: 679
 status: running
 started: 2026-12-07T12:36:18.043Z
-updated: 2026-12-07T12:51:57.405Z
-elapsed_min: 15.66
-activity: 中間公開: 複数剛体・高階関数・レコード・型の和・節の圧縮。主要定理の strict 公理監査 PASS。
+updated: 2026-12-07T12:56:01.212Z
+elapsed_min: 19.72
+activity: 高階の入出力・二型の継続領域をカーネルで検証。let の単一参照は元の残余を保つ別入口で実回収。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c675/lean
-last_local_commit: 350f6699f986ce706e4d651a69ad02b3a91bc23d
-resume_hint: 独立復元し実 AST の全結果回収を再検証。let では生きた選言を残したまま。
+last_local_commit: f549d5fc6a636fd9e12090d493a0f5f1716e6d4a
+resume_hint: 固定 C678 と中間公開済みの C679 入口は不変。実 AST 追加監査と未解決境界を照合する。

@@ -1,0 +1,28 @@
+strict object I143ArrowJoin679
+strict object I143MeetExtrema679
+strict object I143JoinTrees679
+strict object I143MultiRigidTree679
+strict object I143MultiRigidFactor679
+strict object I143JoinSplice679
+strict object I143DenseClauses679
+strict object I143MultiRigidTrial679
+'Yulang.I143.C679.LiveBoundary.live_retained' depends on axioms: [propext]
+'Yulang.I143.C679.LiveBoundary.live_switches_at_extrema' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.DefaultBoundary.default_joint_join_fails' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ArrowJoin.join' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.MeetExtrema.inner_extrema_meet' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.JoinTrees.Tree.universal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.JoinTrees.Unary.defaultEmpty' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.MultiRigidTree.Domain.meet_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.MultiRigidTree.Tree.two_tests' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.MultiRigidTree.check_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.MultiRigidTree.universal_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.MultiRigidFactor.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.JoinSplice.gather_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.JoinSplice.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.JoinSplice.clean_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.DenseClauses.compact_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.MultiRigidTrial.prepare_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.MultiRigidTrial.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.MultiRigidTrial.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.MultiRigidTrial.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
