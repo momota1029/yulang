@@ -1,0 +1,7 @@
+'Yulang.I143.C679.DeadChoices.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.CapturedBounds.factor_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.CapturedBounds.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.ComputationUpper.exact_slot' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.ComputationUpper.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.LateRoute.exact_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.LateRoute.annotated_typed' depends on axioms: [propext, Quot.sound]

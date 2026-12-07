@@ -1,0 +1,20 @@
+'Yulang.I143.C679.ScopedUpper.upper_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ScopedUpper.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.StructuredUpper.structured' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.StructuredUpper.Capture.lower_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.UpperBridge.extract_exact' depends on axioms: [propext]
+'Yulang.I143.C679.UpperBridge.tryOne_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.UpperBridge.linked_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.UpperBridgeAudit.capture_edit_rejected' depends on axioms: [propext]
+'Yulang.I143.C679.UpperBridgeAudit.original_requires_quantifier' depends on axioms: [propext]
+'Yulang.I143.C679.UpperBridgeAudit.linked_is_normalisable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.UpperBridgeAudit.linked_preserves_upper_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C679.DeadChoices.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.CapturedBounds.factor_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.CapturedBounds.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.ComputationUpper.exact_slot' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.ComputationUpper.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.LateRoute.exact_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+9 prior-AST runtime controls passed

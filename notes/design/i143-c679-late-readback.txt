@@ -1,0 +1,57 @@
+strict object I143LetEta679
+strict object I143LetEtaTrial679
+strict object I143CertifiedRigid679
+strict object I143PurePairLet679
+strict object I143PurePairTrial679
+strict object I143CombinedResume679
+strict object I143NoFiniteProbes679
+strict audit I143C679Eta
+'Yulang.I143.C679.LetEta.widen' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.LetEta.let_eta' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.LetEta.input_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.LetEtaTrial.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.LetEtaTrial.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.LetEtaTrial.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualEta.wrong_ref_untouched' depends on axioms: [propext]
+'Yulang.I143.C679.ActualEta.recognition' depends on axioms: [propext]
+'Yulang.I143.C679.ActualEta.exact_source_pair' depends on axioms: [propext, Classical.choice, Quot.sound]
+strict audit I143C679PurePair
+'Yulang.I143.C679.PurePairLet.Uses.mapTyping' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.PurePairLet.pure_pair_least' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.PurePairLet.inline_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.PurePairLet.arm_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.PurePairLet.input_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.PurePairTrial.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.PurePairTrial.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.PurePairTrial.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualPurePair.leaves_effectful' depends on axioms: [propext]
+'Yulang.I143.C679.ActualPurePair.leaves_nested_binder' depends on axioms: [propext]
+'Yulang.I143.C679.ActualPurePair.first_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualPurePair.repeated_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualPurePair.reverse_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualPurePair.capture_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualPurePair.captured_effect_required' depends on axioms: [propext, Classical.choice, Quot.sound]
+strict audit I143C679Rigid
+'Yulang.I143.C679.CertifiedRigid.accepted_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.CertifiedRigid.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.CertifiedRigid.direct_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.CertifiedRigid.resumed_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualRigid.actually_rigid' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualRigid.field_all' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualRigid.field_typed' depends on axioms: [propext, Quot.sound]
+strict audit I143C679NestedArrowBoundary
+'Yulang.I143.C679.NestedArrowBoundary.deeper_two_tests_fail' depends on axioms: [propext, Quot.sound]
+strict audit I143C679LetWitness
+'Yulang.I143.C679.LetWitness.let_typed' depends on axioms: [propext, Quot.sound]
+strict object of independently typed nested actual counterexample
+'Yulang.I143.C679.NoFiniteProbes.inner_rank_forces_tag' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.NoFiniteProbes.not_lower_envelope' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.NoFiniteProbes.no_fixed_finite_sample_with' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.declarative_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.source_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.finite_arm_check_is_insufficient' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+kernel check of the actual empty alternative list
+'Yulang.I143.C679.NestedActual.kernel_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.combined_counterexample' depends on axioms: [propext, Classical.choice, Quot.sound]
