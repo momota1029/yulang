@@ -1,0 +1,9 @@
+'Yulang.I143.C688.MaskedRecordPayload.variant' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedRecordPayload.withObservedSlot' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedRecordPayload.equivalent_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedRecordPayload.exact_field' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedRecordAudit.inside_real_record' depends on axioms: [propext]
+'Yulang.I143.C688.MaskedRecordAudit.observed_fragment' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedRecordAudit.actual_fragment_exact_lower' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
