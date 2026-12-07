@@ -1,0 +1,4 @@
+'Yulang.I143.C684.ScalarProbeGap.scalar_gap' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.ScalarProbeGap.bottom_candidate_admits' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.ScalarProbeGap.separated' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.ScalarProbeGap.lower_not_attained' depends on axioms: [propext, Quot.sound]
