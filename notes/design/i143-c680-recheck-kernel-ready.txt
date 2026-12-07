@@ -1,0 +1,10 @@
+'Yulang.I143.C680.RecheckKernelReady.kernel_certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckKernelReady.kernel_readback_of_retry' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C680.RecheckKernelReady.result_with_immediate_row' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C680.RecheckKernelReady.main_entry_of_observed_rejection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
