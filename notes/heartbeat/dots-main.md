@@ -3,9 +3,9 @@
 cycle: 682
 status: running
 started: 2026-12-07T15:31:53.565Z
-updated: 2026-12-07T15:41:50.501Z
-elapsed_min: 9.95
-activity: 公開点から依存284件を復元し厳格検証。深い矢印・ペア・variant の比較と変換を検証中
+updated: 2026-12-07T15:52:26.814Z
+elapsed_min: 20.55
+activity: 矢印・ペア・variant・単一必須フィールドの実装と監査を中間公開。別検証を継続
 workspace: /tmp/yulang-c682-work
 last_local_commit: none
-resume_hint: restore.log は PASS。前周の AST と混合 AST は実行検査で各1代替、カーネル証明書の監査を継続中。
+resume_hint: C681 依存の固定 SHA と focused 監査を照合。複数フィールドと異なるラベルへの default の比較は別証明。既存入口と仕様は変更なし。

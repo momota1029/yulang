@@ -1,0 +1,5 @@
+# C682: why the fresh-tag test is not a universal lattice rule
+
+At the level of reusable type relations, a test with a fresh variant sees only role observations common to that variant and a typed pair. A query pair with top payloads satisfies those role observations but knows nothing about whether either payload is a Bool. Therefore even checking every variant label is insufficient in the target of a union with a fixed pair. When the variable is bottom, the same union demands the pair's Boolean payload again. This is an ordinary subtyping failure in the original Common carrier, not a claim that the lattice template has no greatest lower bound: here it is monotone and the bottom specialization is the exact lower bound.
+
+Keep comparisons with an active variable under unsupported union/intersection/default constructors pending unless a separate exact rule applies. A two-sided shared hole is not eligible for independent extremal substitution either; the identity comparison is a simple control.
