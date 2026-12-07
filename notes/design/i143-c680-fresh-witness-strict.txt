@@ -1,0 +1,7 @@
+'Yulang.I143.C680.FreshWitness.probe_stable' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.FreshWitness.choose_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.FreshWitness.computed_counterexample' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.FreshWitness.compact_counterexample' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.FreshWitnessAudit.numeric_cut' depends on axioms: [propext]
+'Yulang.I143.C680.FreshWitnessAudit.no_visible_tags' depends on axioms: [propext]
+'Yulang.I143.C680.FreshWitnessAudit.union_root_cut' depends on axioms: [propext]
