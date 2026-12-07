@@ -1,0 +1,9 @@
+'Yulang.I143.C681.ReferenceSupport.eval' depends on axioms: [propext]
+'Yulang.I143.C681.ReferenceSupport.captured_finite' depends on axioms: [propext]
+'Yulang.I143.C681.ReferenceSupport.node_finite' depends on axioms: [propext]
+'Yulang.I143.C681.ReferenceSupport.block_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AllTypeSupport.state_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AllTypeSupport.any_support' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AllTypeSupport.arbitrary_upper_one_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.AllTypeSupportAudit.old_and_external_states_have_uniform_support' depends on axioms: [propext,
+ Quot.sound]
