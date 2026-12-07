@@ -1,0 +1,9 @@
+'Yulang.I143.C689.SymbolicRename.ref_injective' does not depend on any axioms
+'Yulang.I143.C689.SymbolicRename.return_preserved' depends on axioms: [propext]
+'Yulang.I143.C689.SymbolicRename.return_reflected' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SymbolicRename.infer_natural' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SymbolicRename.residual_preserved' depends on axioms: [propext]
+'Yulang.I143.C689.SymbolicRename.residual_pullback' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SymbolicRename.valuation_pullback' does not depend on any axioms
+'Yulang.I143.C689.RenameAudit.pending_preserved' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.RenameAudit.quotient_is_not_renaming' depends on axioms: [propext]
