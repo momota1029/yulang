@@ -10787,3 +10787,27 @@ import Yulang.I143ComputationUpper679
 import Yulang.I143CapturedBounds679
 import Yulang.I143DeadChoices679
 import Yulang.I143GuardedFinish679
+
+-- C680: separate I-143 trial, concrete deadline counterexample remains.
+import Yulang.I143AnnotatedFamily680
+import Yulang.I143AxesUpper680
+import Yulang.I143AxisDichotomy680
+import Yulang.I143AxisFamily680
+import Yulang.I143AxisResume680
+import Yulang.I143CapturedUpper680
+import Yulang.I143CheckedContradiction680
+import Yulang.I143CompactObservation680
+import Yulang.I143CompareHeads680
+import Yulang.I143DiagonalObservation680
+import Yulang.I143FreeAxisFamily680
+import Yulang.I143FreshWitness680
+import Yulang.I143LatticeExpose680
+import Yulang.I143OrderedArrowMeet680
+import Yulang.I143RecheckReject680
+import Yulang.I143RepeatedPartial680
+import Yulang.I143RepeatedResidual680
+import Yulang.I143ResidualStage680
+import Yulang.I143ShapedDiagonal680
+import Yulang.I143SharedSandwich680
+import Yulang.I143SymbolicDiagonal680
+import Yulang.I143SymbolicResume680

@@ -11569,3 +11569,23 @@ import Audit.I143C679UpperBridge
 import Audit.I143C679LateRoute
 import Audit.I143C679Regression
 import Audit.I143C679GuardedFinish
+
+-- C680: focused proof and runtime audits (not a whole-build assertion).
+import Audit.I143C680Annotated
+import Audit.I143C680Axes
+import Audit.I143C680CheckedContradiction
+import Audit.I143C680CompactObservation
+import Audit.I143C680DeadlineCounterexample
+import Audit.I143C680Diagonal
+import Audit.I143C680FreeAxis
+import Audit.I143C680FreshWitness
+import Audit.I143C680FrozenFailure
+import Audit.I143C680FrozenWorklist
+import Audit.I143C680LatestCounterexample
+import Audit.I143C680Lattice
+import Audit.I143C680OldRoute
+import Audit.I143C680RecheckKernelReady
+import Audit.I143C680RecheckRuntime
+import Audit.I143C680RepeatedPartial
+import Audit.I143C680RepeatedResidual
+import Audit.I143C680SharedSandwich
