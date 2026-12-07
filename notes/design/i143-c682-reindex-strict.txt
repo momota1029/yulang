@@ -1,0 +1,7 @@
+'Yulang.I143.C682.ModularEnvelope.Envelope.reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.upper_reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.lower_reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.upper_diagonal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.lower_diagonal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ReindexAudit.other_same_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ReindexAudit.closed_same_value' depends on axioms: [propext, Classical.choice, Quot.sound]

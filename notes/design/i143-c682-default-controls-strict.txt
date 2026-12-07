@@ -1,0 +1,7 @@
+'Yulang.I143.C682.DefaultControls.absent_flat' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.concrete_absent' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.same_field' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.duplicate_at_zero' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.concrete_same' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ControlAudit.same_label_normal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ControlAudit.same_label_least' depends on axioms: [propext, Classical.choice, Quot.sound]
