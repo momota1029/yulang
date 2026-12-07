@@ -1,0 +1,5 @@
+'Yulang.I143.C689.DiscardContinuation.body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.DiscardContinuation.lambda_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.DiscardContinuation.matched_pure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.DiscardAudit.native_control_changed' depends on axioms: [propext]
+'Yulang.I143.C689.DiscardAudit.pure_for_every_family_type' depends on axioms: [propext, Classical.choice, Quot.sound]
