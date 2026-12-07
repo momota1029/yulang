@@ -1,0 +1,14 @@
+'Yulang.I143.C687.ScopedPrincipality.up_mono' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipality.criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipality.singleton' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipality.least_extracted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.principal_of_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.echo_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.pure_arrow_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.fixed_send_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.fixed_send_integer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.fixed_send_boolean' depends on axioms: [propext, Classical.choice, Quot.sound]
