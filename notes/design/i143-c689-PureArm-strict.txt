@@ -1,0 +1,8 @@
+'Yulang.I143.C689.PureArmEntry.read_exact' depends on axioms: [propext]
+'Yulang.I143.C689.PureArmEntry.inspect_exact' depends on axioms: [propext]
+'Yulang.I143.C689.PureArmEntry.row_really_empty' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.PureArmEntry.minimum_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.PureArmEntry.returned_scheme_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PureArmAudit.actual_pure_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PureArmAudit.old_pending_bound_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PureArmAudit.old_symbolic_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
