@@ -1,0 +1,3 @@
+'Yulang.I143.C686.MixedCellShallow.at_rank_zero' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.MixedCellShallow.at_depth_zero' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.MixedCellShallow.subtype_at_rank_zero' depends on axioms: [propext, Quot.sound]
