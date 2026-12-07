@@ -1,0 +1,12 @@
+C688 focused verification
+Toolchain: Lean 4.35.0, revision eb6cafb7290e8bd5f2937522d8d804f58f02bafc.
+Strict command: lean -j 1 --trust=0 -DwarningAsError=true, with explicit root and LEAN_PATH.
+Previous work baseline: 021801b14c3382fb2e396181a13f4c65eb755655. Live integration pin: 55e4be90f503d85dcbeb4ba6507d0b8c9c73b2f1.
+Stages 1–22 compiled their new source modules and strict audits: PASS.
+Exact Git source blobs replayed sequentially with new C688 object files and existing pinned pre-C688 dependencies: PASS.
+All per-audit output bytes reproduced in the clean replay: PASS.
+Focused aggregate imports and key-declaration axiom output reproduced: PASS.
+42 new source modules; 23 staged audits; 235 distinct axiom-query names and 55 executable guard commands in the stage audits.
+The stage logs and focused log are the complete strict outputs. Standard propext, Classical.choice, Quot.sound only.
+The guard commands test executable outcomes; the property theorems are checked by the kernel, with explicit coverage and admissibility premises where needed.
+No whole lake build, tools/verify-lean.sh, Rust build, or hosted CI is asserted in this cycle.

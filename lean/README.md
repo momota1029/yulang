@@ -4983,3 +4983,16 @@ rows of `both` have scoped proofs; `send` is proved only at fixed family
 arguments, not at a generalized symbolic family center. See the
 [cycle report](../notes/handoff/dots-cycle-687.md) and
 [next exact obligation](../notes/design/i143-c687-next-obligation.md).
+
+### I-143 cycle 688: correlated record recovery and ground family projection
+
+The checked work-only adapter recovers the actual `sameTagUnion` record:
+one alternative, no residual. It preserves the same selected local across
+both occurrences while masking the independent slot only. The explicit
+`covered` and admissibility hypotheses delimit completeness and contextual
+principality. The separate symbolic `send` receipt shares a single source
+center across the value and latent effect. Actual `infer` principality is
+proved for the checked finite ground menu; no actual uninstantiated
+symbolic return is asserted. See the [cycle report](../notes/handoff/dots-cycle-688.md),
+[focused verification](../notes/design/i143-c688-focused-verification.txt),
+and [remaining obligation](../notes/design/i143-c688-next-obligation.md).

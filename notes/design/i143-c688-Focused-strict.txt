@@ -1,0 +1,25 @@
+'Yulang.I143.C688.CheckedFinal.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.retains_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.principal_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicSend.forall_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicSendEffect.source_model_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicFamilyRows.residual_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.GroundTableInvariance.reorder_infer_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.ClosedGroundMenu.actual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.ClosedGroundMenu.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.LegacyEnvelopeBarrier.no_old_certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedRecordAudit.actual_fragment_exact_lower' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.MaskedUniversalPiece.decode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedSelected.bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedResume.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedMasked.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedMasked.retains_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedMasked.principal_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedResumeAudit.recovered' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedSingleton.singleton_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundProfile.all_checked_projections_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.GroundProfileAudit.profile_ready' depends on axioms: [propext, Classical.choice, Quot.sound]
