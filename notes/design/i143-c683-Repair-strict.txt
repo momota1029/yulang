@@ -1,0 +1,3 @@
+'Yulang.I143.C683.DefaultUnionRepair.applyUnion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.RepairResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.RepairAudit.boundary_admissible' depends on axioms: [propext, Classical.choice, Quot.sound]

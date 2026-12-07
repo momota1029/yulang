@@ -1,0 +1,2 @@
+'Yulang.I143.C683.CompatibleBoundary.no_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.CompatibleBoundary.still_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
