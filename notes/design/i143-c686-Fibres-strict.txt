@@ -1,0 +1,8 @@
+'Yulang.I143.C686.ConflictFibres.fibre_mem' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.ConflictFibres.project' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictFibres.combine' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictFibres.exists_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.ConflictFibres.hasWitness_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FibreAudit.two_fibres_found' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FibreAudit.no_cross_key_transfer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FibreAudit.head_key_missing' depends on axioms: [propext, Classical.choice, Quot.sound]
