@@ -1,0 +1,7 @@
+'Yulang.I143.C679.CertifiedRigid.accepted_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.CertifiedRigid.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.CertifiedRigid.direct_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.CertifiedRigid.resumed_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualRigid.actually_rigid' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualRigid.field_all' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.ActualRigid.field_typed' depends on axioms: [propext, Quot.sound]

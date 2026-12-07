@@ -1,0 +1,10 @@
+'Yulang.I143.C679.NoFiniteProbes.inner_rank_forces_tag' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.NoFiniteProbes.not_lower_envelope' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C679.NoFiniteProbes.no_fixed_finite_sample_with' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.declarative_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.source_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.finite_arm_check_is_insufficient' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C679.NestedActual.kernel_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.NestedActual.combined_counterexample' depends on axioms: [propext, Classical.choice, Quot.sound]
