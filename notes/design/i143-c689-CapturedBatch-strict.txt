@@ -1,0 +1,7 @@
+'Yulang.I143.C689.CapturedBatch.tuple_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.CapturedBatch.all_uses' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.CapturedBatch.actual_if_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.CapturedBatch.capture_present' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.CapturedBatch.no_cross_site' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.CapturedBatchAudit.genuine_three_use_program' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.CapturedBatchAudit.first_and_third_not_second' depends on axioms: [propext, Quot.sound]
