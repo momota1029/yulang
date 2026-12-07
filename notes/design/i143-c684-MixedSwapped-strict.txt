@@ -1,0 +1,2 @@
+'Yulang.I143.C684.MixedSwapped.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedSwapped.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
