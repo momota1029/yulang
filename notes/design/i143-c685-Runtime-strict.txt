@@ -1,0 +1,17 @@
+(112, 28, 24)
+'Yulang.I143.C685.HandlerFiniteRows.outer_order' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C685.HandlerFiniteRows.finite_at' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerFiniteRows.finite_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerFiniteRows.no_fixed_menu' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerFiniteRows.finite_at_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerFiniteRows.adaptive_cap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerRowBudget.counted_cap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerPoleBarrier.recover_branch' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C685.HandlerPoleBarrier.no_closed_argument_producer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C685.HandlerPoleBarrier.no_closed_handler_term' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerPoleBarrier.exact_after_grounding' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.HandlerPoleBarrier.no_closed_argument_readback' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
