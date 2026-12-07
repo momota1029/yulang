@@ -1,0 +1,11 @@
+'Yulang.I143.C689.GroundCommutation.via_resolved_sites' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.GroundCommutation.from_return' depends on axioms: [propext]
+'Yulang.I143.C689.GroundCommutation.original_reference_preserved' depends on axioms: [propext]
+'Yulang.I143.C689.GroundCommutation.grounded_model_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.GroundCommutation.grounded_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.GroundCommutation.grounded_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.GroundBridgeAudit.both_agree' depends on axioms: [propext]
+'Yulang.I143.C689.GroundBridgeAudit.split_differs_when_revealed' depends on axioms: [propext]
+'Yulang.I143.C689.GroundBridgeAudit.actual_legacy_contains_projection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
