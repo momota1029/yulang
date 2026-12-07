@@ -1,0 +1,3 @@
+'Yulang.I143.C689.TwoIndexSend.body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.TwoIndexSend.lambda_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.TwoIndexAudit.nonadjacent' depends on axioms: [propext, Classical.choice, Quot.sound]
