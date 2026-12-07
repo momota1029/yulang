@@ -1,0 +1,6 @@
+'Yulang.I144.C690.Fragment.decidableF' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.GroundClosure.finish' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.GroundClosure.empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.EntryPoint.FixedExactC690' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.EntryPoint.FixedPrincipalC690' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.EntryPoint.FixedRejectC690' depends on axioms: [propext, Classical.choice, Quot.sound]
