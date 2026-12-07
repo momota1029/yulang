@@ -1,0 +1,2 @@
+'Yulang.I143.C683.LatticeEmptyOverlap.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.LatticeEmptyOverlap.covers' depends on axioms: [propext, Classical.choice, Quot.sound]

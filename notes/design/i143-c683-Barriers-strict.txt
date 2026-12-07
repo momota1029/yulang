@@ -1,0 +1,3 @@
+'Yulang.I143.C683.TagBarrier.no_shared_tag_envelope' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.ClosedOverlapBarrier.union_no_flat' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.ClosedOverlapBarrier.inter_no_flat' depends on axioms: [propext, Quot.sound]

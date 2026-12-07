@@ -1,0 +1,5 @@
+'Yulang.I143.C683.OpenMeet.mask_meet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.OpenMeet.concrete_meet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.OpenMeetMerge.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.ClosedOverlapBarrier.union_no_flat' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.ClosedOverlapBarrier.inter_no_flat' depends on axioms: [propext, Quot.sound]
