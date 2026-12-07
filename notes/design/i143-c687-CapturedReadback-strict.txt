@@ -1,0 +1,6 @@
+'Yulang.I143.C687.CapturedReadback.sub_result' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.CapturedReadback.exact_out' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CapturedReadback.all_captures_returned' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CapturedReadbackAudit.check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CapturedReadbackAudit.exact_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CapturedReadbackAudit.retained_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
