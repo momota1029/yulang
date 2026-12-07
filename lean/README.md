@@ -4890,3 +4890,8 @@ the admitted source fragment and remaining obligations.
 
 - Defines and freezes `Yulang.I141.C675.ResolvedRecursiveCoreSoundnessI141C675` before proving it. The independent typing judgement uses the resolved expression and declared environment. The executable path runs the finite signed row/value solver, and retains unsupported formulas without returning a solution.
 - Focused `Audit.I141C675` checks actual AST inputs, including shallow handling, removal of the handler, and protected/released effects. The frozen `Prop` is not a proved theorem in C675. See `notes/design/i141-c675/README.md`.
+
+### C676: resolved recursive core soundness (I-141)
+
+- `Yulang.I141.C676.resolved_recursive_core_sound676` proves the unchanged C675 contract: all alternatives actually returned by `infer`, under all free row and value parameters, satisfy independent typing of the original input. This includes both successful normalisation paths; a retained residual returns no alternative. It does not assert completeness or principality.
+- The focused audit is `Audit.I141C676`; see `notes/handoff/dots-cycle-676.md` for build, replay, and scope.

@@ -1,0 +1,27 @@
+"inferred"
+"inferred"
+"rejected (no returned clause family)"
+"rejected (no returned clause family)"
+"inferred"
+"inferred"
+"rejected (no returned clause family)"
+"rejected (no returned clause family)"
+"rejected (no returned clause family)"
+"inferred"
+"inferred"
+"inferred"
+"inferred"
+"rejected (no returned clause family)"
+"inferred"
+"inferred"
+def Yulang.I141.C675.ResolvedRecursiveCoreSoundnessI141C675 : Prop :=
+∀ (count : Nat) (input : Input count) (alternative : C675.Alternative count),
+  alternative ∈ (infer input).alternatives →
+    ∀ (rows : alternative.RParameters) (values : alternative.VParameters),
+      Declarative input (alternative.instantiate rows values)
+Yulang.I141.C676.resolved_recursive_core_sound676 : ResolvedRecursiveCoreSoundnessI141C675
+'Yulang.I141.C676.erase_zero_universals_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I141.C676.raw_models_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I141.C676.solve_clause_members_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I141.C676.infer_members_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I141.C676.resolved_recursive_core_sound676' depends on axioms: [propext, Classical.choice, Quot.sound]

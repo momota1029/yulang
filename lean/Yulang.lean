@@ -10745,3 +10745,6 @@ import Yulang.I140FamilyNameIdentity674
 
 -- C675: fixed I-141 resolved recursive core inference contract (not its proof).
 import Yulang.I141ResolvedCore675
+
+-- C676: proof of the frozen I-141 resolved recursive core soundness contract.
+import Yulang.I141ResolvedCoreSound676
