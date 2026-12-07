@@ -1,0 +1,2 @@
+'Yulang.I143.C686.OpenMeetBarrier.observed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.OpenMeetBarrier.tied_impossible' depends on axioms: [propext, Classical.choice, Quot.sound]
