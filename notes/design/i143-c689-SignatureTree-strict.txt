@@ -1,0 +1,10 @@
+'Yulang.I143.C689.SymbolicSignatureTree.row_exact' depends on axioms: [propext]
+'Yulang.I143.C689.SymbolicSignatureTree.emits_match' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SymbolicSignatureTree.signed_projection_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SymbolicSignatureTree.numeric_agrees' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SymbolicSignatureTree.returned_signature_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.SignatureTreeAudit.remains_when_structural_values_separate' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SignatureTreeAudit.removed_when_structural_values_alias' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SignatureTreeAudit.resumed_occurrence_still_present' depends on axioms: [propext, Quot.sound]
