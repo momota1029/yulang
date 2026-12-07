@@ -3,9 +3,9 @@
 cycle: 687
 status: running
 started: 2026-12-07T20:27:14.000Z
-updated: 2026-12-07T20:47:45.224Z
-elapsed_min: 20.52
-activity: 元の echo 実返却、非関数の拒否、strip/strip2 と定数ラムダを厳格検証。
+updated: 2026-12-07T20:57:14.001Z
+elapsed_min: 30.00
+activity: both の捕捉行と二つの局所行について、実返却の存在と全結果の読み戻しをカーネルで確認。
 workspace: /tmp/yulang-c687-work
 last_local_commit: none
-resume_hint: 捕捉行を二使用で共有する both の実際の入口と残余を調べる。
+resume_hint: 実際の検査で通った入力を対象に、独立判断の弱化と既存入口の読み戻しをまとめる。
