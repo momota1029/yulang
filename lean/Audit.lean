@@ -11538,3 +11538,8 @@ import Audit.I143C678MixedShape
 -- C678: actual scoped trial, refusal controls and finite checked recovery.
 import Audit.I143C678ScopedTrial
 import Audit.I143C678Recovery
+
+-- C678: kernel checks of the actual mixed and echo recovery conditions, plus the mirror boundary.
+import Audit.I143C678KernelReplay
+import Audit.I143C678Mirror
+import Audit.I143C678EchoCoverage

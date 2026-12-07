@@ -1,0 +1,5 @@
+'Yulang.I143.C678.ScopedTrial.Mirror.declared' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.Mirror.obstructs' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.Mirror.mirrored_extrema' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.Mirror.actual_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.Mirror.trial_refuted' depends on axioms: [propext, Classical.choice, Quot.sound]
