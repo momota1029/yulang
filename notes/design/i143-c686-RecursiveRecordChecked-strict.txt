@@ -1,0 +1,8 @@
+'Yulang.I143.C686.RecursiveRecord.scan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RecursiveRecord.entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RecursiveRecord.settled' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RecursiveRecord.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RecursiveRecordAudit.new_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RecursiveRecordAudit.typed_negative_control' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
