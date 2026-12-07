@@ -4996,3 +4996,15 @@ proved for the checked finite ground menu; no actual uninstantiated
 symbolic return is asserted. See the [cycle report](../notes/handoff/dots-cycle-688.md),
 [focused verification](../notes/design/i143-c688-focused-verification.txt),
 and [remaining obligation](../notes/design/i143-c688-next-obligation.md).
+
+### I-143 cycle 689: verified symbolic family return and union resumption
+
+The checked Lean outer entry returns a symbolic family scheme from its
+resolved source before receiving a valuation. It has scoped completeness
+and principality proofs for the recognized source fragment and checks
+mixed-tree alias/interval obligations before grounded return. In the
+frozen executable a well-typed primitive-union case rejects; the work
+entry instead preserves its exact residual and has a verified finite
+union resumption. See the [cycle report](../notes/handoff/dots-cycle-689.md),
+[focused verification](../notes/design/i143-c689-focused-verification.txt),
+and [next exact obligation](../notes/design/i143-c689-next-obligation.md).

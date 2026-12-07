@@ -1,0 +1,9 @@
+C689 focused verification
+Lean 4.35.0, revision eb6cafb7290e8bd5f2937522d8d804f58f02bafc.
+Strict flags: -j 1 --trust=0 -DwarningAsError=true with explicit source root/Lean path.
+Prior work baseline: 80c87ff6a92d26fc8c68af48fbc9b368f49b8061; live integration: 55e4be90f503d85dcbeb4ba6507d0b8c9c73b2f1.
+All 37 staged groups passed strict compilation; 48 new source modules and 37 staged audits. 291 distinct staged axiom-query names and 36 executable guard commands.
+All staged source and audit blobs were replayed in a separate source/object overlay with newly built C689 objects atop pinned pre-C689 objects. Strict log outputs match the exact uploaded blobs byte for byte. The focused aggregate also passed and reproduced its output. Standard axioms only (propext, Classical.choice, Quot.sound).
+Guard checks exercise actual outcomes; individual semantic theorems are kernel checked. The legacy one-leaf union rejection and normalized/packed trace are executable guards, not independently kernel reduced as large closed equalities. Its well-formed source typing and formula model are independent kernel theorems.
+The full structured 71 menu was proved case by case (36); two-ID full structural proof and expanded legacy captured-let attempts timed out. Do not infer those broader checks from the focused PASS.
+Whole Lake, tools/verify-lean.sh, Rust and hosted CI not run. No overwrite of frozen files.

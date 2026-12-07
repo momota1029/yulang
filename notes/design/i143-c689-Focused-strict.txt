@@ -1,0 +1,36 @@
+'Yulang.I143.C689.TwoIndexSend.lambda_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.SymbolicTyping.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.SymbolicTyping.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.SymbolicTyping.principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.OuterSymbolic.source_scheme_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.OuterAudit.actual_prevaluation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AliasResume.residual_exact_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AliasAudit.verified_ready_back_to_infer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchoredInterval.exact_interval' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyBundleGround.commutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.BundleGroundAudit.actual_holds_joint_minimum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.PlanPrincipality.symbolic_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanPrincipality.pending_principal_after_value' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.FamilyNormal.models' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.AnchoredFamily.feasibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.SymbolicSignatureTree.signed_projection_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FiniteUnionWitness.reified_witness' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.PlanGroundAudit.actual_infer_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnionResumeAudit.checked_result_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.MinimalUnionCounterexample.typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.MinimalUnionCounterexample.contradiction_if_frozen_rejects' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.UnsupportedGrammar.residual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.GuardedUnionBridge.residual_iff_returned_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.FiniteUnionReduction.not_right_split' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.StripModels.generated_equiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.CapturedBatch.all_uses' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.ArrowUnionBoundary.impossible_disjunctive_rewrite' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.OneMenuAudit.any_ground_valuation' depends on axioms: [propext, Classical.choice, Quot.sound]
