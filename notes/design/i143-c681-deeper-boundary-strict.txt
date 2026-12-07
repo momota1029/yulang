@@ -1,0 +1,3 @@
+'Yulang.I143.C681.DeeperBoundary.typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.DeeperBoundary.no_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.DeeperBoundary.still_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
