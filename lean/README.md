@@ -4947,3 +4947,24 @@ A closed intersection can need different mandatory and optional payloads at the 
 ## I-143 C685: exact correlated lower and the authored handler
 
 The correlated union has an exact semantic lower at every rank, with one full inner output row, but no closed ordinary type represents it. A finite row test can be chosen at each finite comparison, and an exact checker handles closed source types. The unchanged older handler has a verified semantic least output but is still deferred by inference. Scope-restricted meet and used-fallback continuations recover separate authored cases. See [C685](../notes/handoff/dots-cycle-685.md). The earlier definitions, entries, and proofs are preserved.
+
+
+### C686: symbolic effect rows and open-record readback
+
+Finite-rank signed arrow observations on arbitrary predicate rows
+factor into shape checks and explicit row requirements. The minimal
+universal-right-arrow fixture uses disjoint input rows. It is not
+exactly coverable by any family of existing finite row schemes for
+arbitrary rows, and on (m) fixed zero-payload operation keys exactly
+(2^m) actual schemes are necessary and sufficient. A shared semantic
+selector retains the coupling. An explicit finite-support checker
+preserves signed transport and factors by key; a positive signed loop
+shows why rejection on finite support is not unbounded rejection.
+The frozen handler comparison is factored without replacing its entry.
+
+Separate source-backed continuations handle certified unions, split
+required/optional meets, and absent, certified optional, or required
+record defaults; required and optional reads need not agree. Nested
+authored guards exercise successful recovery and preserved deferral.
+General completeness and principality are not claimed, and no
+compiler or solver policy is changed. See [C686](../notes/handoff/dots-cycle-686.md).

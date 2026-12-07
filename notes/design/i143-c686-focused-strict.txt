@@ -1,0 +1,6 @@
+version: Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+focused source: d846666f6907a4a1e2d16d07c84b322136f9efb9
+working exit: 0
+independent replay exit: 0
+work/replay focused stdout bytes: 0
+byte-identical strict per-audit logs: 22
