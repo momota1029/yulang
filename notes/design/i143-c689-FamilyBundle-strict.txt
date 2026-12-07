@@ -1,0 +1,7 @@
+'Yulang.I143.C689.FamilyBundle.compile_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FamilyBundle.raw_model_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyBundle.infer_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FamilyBundle.actual_return_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyBundleAudit.original_two_families_return' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyBundleAudit.actual_split_leaf_stays_pending' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyBundleAudit.pure_pair_layer_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
