@@ -1,0 +1,2 @@
+'Yulang.I143.C684.SplitReverse.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.SplitReverse.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
