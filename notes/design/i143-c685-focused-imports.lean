@@ -1,0 +1,67 @@
+import Yulang.I143ArrowShape685
+import Yulang.I143RankOne685
+import Audit.I143C685RankOne
+import Yulang.I143FreshArrow685
+import Yulang.I143CorrelatedTransfer685
+import Audit.I143C685Correlated
+import Yulang.I143EmptyRows685
+import Yulang.I143TermBoundary685
+import Audit.I143C685Boundary
+import Yulang.I143DualMeet685
+import Yulang.I143MeetPiece685
+import Yulang.I143MeetContext685
+import Yulang.I143MeetResume685
+import Yulang.I143StrongMeet685
+import Yulang.I143StrongPiece685
+import Yulang.I143Coeffective685
+import Yulang.I143StrongResume685
+import Audit.I143C685Actual
+import Yulang.I143UsedFallback685
+import Yulang.I143FallbackPiece685
+import Yulang.I143ProbeContext685
+import Yulang.I143UsedFallbackResume685
+import Audit.I143C685Used
+import Yulang.I143SelfResult685
+import Yulang.I143SelfPiece685
+import Yulang.I143SelfResume685
+import Audit.I143C685Self
+import Yulang.I143FallbackSubtyping685
+import Yulang.I143StructuredFallback685
+import Yulang.I143StructuredResume685
+import Audit.I143C685Structured
+import Yulang.I143Unattained685
+import Yulang.I143CorrelatedResult685
+import Audit.I143C685Result
+import Yulang.I143RowSeparator685
+import Yulang.I143RowTests685
+import Yulang.I143RowWidth685
+import Audit.I143C685Rows
+import Yulang.I143HeadDecision685
+import Yulang.I143EmptyDomainDecision685
+import Yulang.I143DeliverDecision685
+import Yulang.I143ClosedDepth685
+import Yulang.I143ClosedCompare685
+import Audit.I143C685Closed
+import Yulang.I143HandlerExact685
+import Yulang.I143NestedPoleBarrier685
+import Audit.I143C685Handler
+import Yulang.I143HandlerFiniteRows685
+import Yulang.I143HandlerRowBudget685
+import Yulang.I143HandlerPoleBarrier685
+import Audit.I143C685Runtime
+import Yulang.I143C685Preservation
+import Audit.I143C685Preservation
+
+open Yulang.I143.C685
+#print axioms CorrelatedTransfer.subtype_iff
+#print axioms RankOne.old_transfer_false
+#print axioms Unattained.no_single_assignment
+#print axioms TermBoundary.no_closed_term
+#print axioms RowWidth.sharp_width
+#print axioms ClosedCompare.exact_original
+#print axioms HandlerExact.least_exact
+#print axioms HandlerAudit.exact_old_ast
+#print axioms HandlerRowBudget.counted_cap
+#print axioms HandlerPoleBarrier.no_closed_argument_readback
+#print axioms Preservation.settled
+#print axioms Preservation.pending_same_models

@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 685
-status: running
+status: completed
 started: 2026-12-07T18:34:21.000Z
-updated: 2026-12-07T19:14:21.001Z
-elapsed_min: 40.00
-activity: 同じ実ハンドラの意味論上の最小型を証明。閉じた型の完全な比較器と有限台の上限を確認。
+updated: 2026-12-07T19:24:22.514Z
+elapsed_min: 50.03
+activity: C684 の実ハンドラの最小型を証明して公開。他の28形で再開を確認。直接の和は実推論では保留。
 workspace: /tmp/yulang-c685-work
 last_local_commit: none
-resume_hint: 最後の固定版を再実行中。未解決の一般返却スキームを今回の意味論証明と区別する。
+resume_hint: 閉じた型の比較器と有限台の証明を保存。次は unknown type/row を含む返却表現の検討。
+report: notes/handoff/dots-cycle-685.md
