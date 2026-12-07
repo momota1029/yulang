@@ -1,0 +1,7 @@
+'Yulang.I143.C684.DualPiece.combine_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DualPiece.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DualPiece.fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DualResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DualAudit.mandatory_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DualAudit.optional_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DualAudit.promote_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
