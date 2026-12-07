@@ -1,0 +1,3 @@
+# C682 follow-up executable: other-field default
+
+The new pass recognizes only a default whose source syntax is one explicit field at a different label and whose rest is exactly the open-width empty record. A certificate reconstructs the original syntax, including its otherwise arbitrary fallback. The independently proved envelope says this fallback does not affect observation for this source; closed results and captured rows still have to be checked. Arrows may surround the default. The solver endpoint is separate from every published entry and emits no alternative unless the existing clause certificate passes. Unknown-width and exact-empty sources are distinguished by a kernel-checked audit, not conflated in the parser.

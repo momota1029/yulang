@@ -1,0 +1,3 @@
+'Yulang.I143.C682.KernelAudit.previous_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.KernelAudit.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.KernelAudit.all_actual' depends on axioms: [propext, Classical.choice, Quot.sound]

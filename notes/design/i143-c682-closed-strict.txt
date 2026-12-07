@@ -1,0 +1,8 @@
+'Yulang.I143.C682.FixedTail.head_own' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FixedTail.source' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FixedTail.target' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FixedTail.finite_closed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FixedTail.concrete_closed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.defaultClosed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ClosedAudit.exact_frontier' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ClosedAudit.least_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
