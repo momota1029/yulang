@@ -1,0 +1,13 @@
+'Yulang.I143.C689.PureBranchAdapter.preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PureBranchAdapter.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PureBranchAdapter.actual_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FiniteUnionReduction.reading_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FiniteUnionReduction.exact_comparison' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FiniteUnionReduction.not_right_split' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.SourceRepairAudit.literal_pure_control_recognized' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.SourceRepairAudit.actual_reused_entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.SourceRepairAudit.effectful_guard_is_not_erased' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
