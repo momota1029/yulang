@@ -1,0 +1,11 @@
+'Yulang.I143.C689.IntervalPacket.one_center' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.IntervalPacket.normal_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.IntervalPacket.least_valuation' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.IntervalPacket.read_exact' depends on axioms: [propext]
+'Yulang.I143.C689.IntervalPacket.read_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.IntervalPacket.capture_feasibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PacketAudit.a_structural_model_exists' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PacketAudit.no_basic_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PacketAudit.different_centers_can_remain_basic' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
