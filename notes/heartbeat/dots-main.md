@@ -3,9 +3,9 @@
 cycle: 681
 status: running
 started: 2026-12-07T14:28:29.981Z
-updated: 2026-12-07T14:28:49.164Z
-elapsed_min: 0.32
-activity: C681：残った共有型変数の反例探索と制約を確認
+updated: 2026-12-07T14:38:29.716Z
+elapsed_min: 10.00
+activity: 実 AST の型付けを観測文脈なしの条件に分解。有限タグ対角の枝数は厳密に n
 workspace: /tmp/yulang-c681-work
 last_local_commit: none
-resume_hint: C680 の反例・固定命題を保持。共有変数の上下限を使い、明示的な比較が失敗する条件だけをまず調べる。
+resume_hint: C681 の区間判定と射影を公開。低深さと低ランクの境界を独立に監査し、任意の a の全称は残す。
