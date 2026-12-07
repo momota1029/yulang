@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 683
-status: running
+status: completed
 started: 2026-12-07T16:31:40.770Z
-updated: 2026-12-07T17:11:49.049Z
-elapsed_min: 40.14
-activity: 40分。公開した閉／開の和型・交差型を再実行中。平坦化と共有タグの限界をLeanで証明し、別経路で default を和の各枝に適用してから比較する3入力を回収。
-workspace: /tmp/yulang-c683-work
+updated: 2026-12-07T17:21:41.601Z
+elapsed_min: 50.01
+activity: exactEmpty・和型 default を含む実 AST を回収。閉じた交差の型付け可能な反例を保存。
+workspace: focused research and replay
 last_local_commit: none
-resume_hint: C682 の固定入口を保存。exact-empty と同ラベルの再開と厳格監査。
+resume_hint: 固定済み入口は不変。必須・任意を別々に保持する比較表示へ。 [次の範囲](../design/i143-c683-next.md)
+report: notes/handoff/dots-cycle-683.md
