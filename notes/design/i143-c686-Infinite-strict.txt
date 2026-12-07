@@ -1,0 +1,5 @@
+'Yulang.I143.C686.InfiniteFibre.infiniteModel' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.InfiniteFibre.generates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.InfiniteFibre.no_finite_support' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.InfiniteFibre.every_finite_check_fails' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.InfiniteFibre.permission_control' depends on axioms: [propext, Classical.choice, Quot.sound]
