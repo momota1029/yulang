@@ -1,0 +1,4 @@
+'Yulang.I143.C680.LatestCounterexample.typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.LatestCounterexample.empty_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.LatestCounterexample.latest_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.LatestCounterexample.actual_residual' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,7 @@
+'Yulang.I143.C680.RecheckReject.prepare_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckReject.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckReject.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckReject.check_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckReject.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckRuntime.positive' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RecheckRuntime.changed_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
