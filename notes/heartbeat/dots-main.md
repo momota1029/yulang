@@ -3,9 +3,9 @@
 cycle: 678
 status: running
 started: 2026-12-07T11:33:47.502Z
-updated: 2026-12-07T11:43:57.765Z
-elapsed_min: 10.17
-activity: echo の実際の保留から再開して1代替。mixed-pair の残る障害を対照にし、有限節の回収と scoped pair 補題を厳格検証。
+updated: 2026-12-07T11:52:18.513Z
+elapsed_min: 18.52
+activity: C678 再開候補と mixed-pair の厳密なモデル形を固定し、公開前の Git bytes から厳格監査を再現。独立の型スロット除去を調査中。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c675/lean
-last_local_commit: none
-resume_hint: 固定 C677 は不変。C678 の再開・監査を固定 Git bytes から検証、候補の反例と次の穴を区別する。
+last_local_commit: 6e02a97c6348f5d24589b740ed38dfde6cc38ba3
+resume_hint: C677 と C678 の候補は不変。mixed-pair の即時行は空、返す継続の潜在行には echo。修正候補は別名で作る。
