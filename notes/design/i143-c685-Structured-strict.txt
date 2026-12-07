@@ -1,0 +1,7 @@
+'Yulang.I143.C685.FallbackSubtyping.Cert.sound' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C685.FallbackSubtyping.derive' depends on axioms: [propext]
+'Yulang.I143.C685.FallbackSubtyping.certify' depends on axioms: [propext]
+'Yulang.I143.C685.StructuredFallback.fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.StructuredFallback.scan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.StructuredResume.entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.StructuredResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
