@@ -1,0 +1,6 @@
+'Yulang.I143.C688.MaskedUniversalPiece.hi_bracket' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedUniversalPiece.at_hi' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.MaskedUniversalPiece.baseBound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedUniversalPiece.piece' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedUniversalPiece.decode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.UniversalMaskAudit.preserves_fragment' depends on axioms: [propext, Classical.choice, Quot.sound]
