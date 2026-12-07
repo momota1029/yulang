@@ -1,0 +1,9 @@
+'Yulang.I143.C689.GuardedUnionBridge.residual_iff_returned_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.GuardedUnionBridge.residual_has_the_returned_minimum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.GuardedUnionBridgeAudit.actual_residual_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
