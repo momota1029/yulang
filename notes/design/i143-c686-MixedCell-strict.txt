@@ -1,0 +1,5 @@
+'Yulang.I143.C686.MixedCellVariance.covariant_fail' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.MixedCellVariance.contravariant_fail' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.MixedCellVariance.no_sign' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.MixedCellAudit.reads_cell' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.MixedCellAudit.not_certified' depends on axioms: [propext, Classical.choice, Quot.sound]
