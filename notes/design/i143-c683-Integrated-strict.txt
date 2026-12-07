@@ -1,0 +1,5 @@
+'Yulang.I143.C683.Integrated.keeps_answer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.Integrated.preserves_all_deferred_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.Integrated.all_returned_instances_are_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

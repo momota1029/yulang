@@ -1,0 +1,2 @@
+'Yulang.I143.C683.RepairLeftExtra.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.RepairLeftExtra.covers' depends on axioms: [propext, Classical.choice, Quot.sound]

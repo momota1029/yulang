@@ -1,0 +1,6 @@
+'Yulang.I143.C683.OptionalProfiles.union_field' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.OptionalProfiles.union_optional' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.OptionalProfiles.inter_field' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.OptionalProfiles.inter_optional' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.ProfilesAudit.preserved_closed_end' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.ProfilesAudit.effective_payload' depends on axioms: [propext, Classical.choice, Quot.sound]
