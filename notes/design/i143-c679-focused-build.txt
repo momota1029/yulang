@@ -1,0 +1,4 @@
+✔ [116/119] Built Yulang.I143MultiRigidTree679 (2.1s)
+✔ [119/233] Built Yulang.I143MultiRigidFactor679 (1.2s)
+✔ [233/233] Built Yulang.I143MultiRigidTrial679 (557ms)
+Build completed successfully (233 jobs).
