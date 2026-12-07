@@ -1,0 +1,11 @@
+'Yulang.I143.C689.AnchoredInterval.witness_below_every_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchoredInterval.exact_interval' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchoredInterval.local_witness_choice_is_semantic' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.AnchoredIntervalAudit.larger_cap_allows_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.AnchoredIntervalAudit.cap_applies_through_transitive_alias' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
