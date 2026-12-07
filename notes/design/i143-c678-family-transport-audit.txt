@@ -1,0 +1,6 @@
+'Yulang.I143.C678.FamilyTransport.shift_transport' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.FamilyTransport.residual_transport' depends on axioms: [propext]
+'Yulang.I143.C678.FamilyTransport.residual_injective' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.FamilyTransport.residual_lengths' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.FamilyTransport.residual_transport_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.FamilyTransport.centre_collision' depends on axioms: [propext]

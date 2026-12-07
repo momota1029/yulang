@@ -11547,3 +11547,6 @@ import Audit.I143C678EchoCoverage
 -- C678: same captured row with two independent actual local row instantiations, and pair-tree extrema.
 import Audit.I143C678BothCoverage
 import Audit.I143C678PairTree
+
+-- C678: collision criterion for signed residuals under family-argument specialization.
+import Audit.I143C678FamilyTransport

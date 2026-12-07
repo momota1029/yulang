@@ -10772,3 +10772,6 @@ import Yulang.I143NoRigidRecovery678
 -- C678: actual direct-clause grammar recovery and algebraic support for nested ordered pairs.
 import Yulang.I143DirectRecovery678
 import Yulang.I143PairTreeExtrema678
+
+-- C678: independent symbolic argument transport review; no change to the concrete resolved core.
+import Yulang.I143FamilyTransport678
