@@ -1,0 +1,7 @@
+# C681: shared-binder failure under an exposed interval
+
+Scope: I-143 follow-up analysis of the C680 real counterexample, not a new completeness/principal contract. Preserve C677, C678 and C680 definitions and all pending models. Start from C680's independently exact signed `SharedSandwich.Observation`; rows facing the identity must still be empty in the original directions.
+
+Data: a finite list of signed positive comparisons sharing one Common type `a`, and a second finite list of tests. The independent semantics is the existing subtype relation and the same actual `a` for every comparison. The conjunction of old positives has endpoints the join of its lowers and the meet of its uppers, and it may be empty if rows or pairwise bounds fail. For every positive packet and test packet, proving **every** value in the interval obeys all tests is equivalent to checking the two endpoints, guarded by nonemptiness. Equivalently, any failing test has a witness that is one of those computed endpoints. This is an adaptive test determined by the explicit packet, not a fixed list for arbitrary upper types. No negative-connective or principal inference interface to add.
+
+Controls: empty interval must imply the universal vacuously; a three-way cover can be true at both endpoints yet false at an intermediate type; refute global extrapolation before considering a route to an actual upper bound. Investigate whether useful exposed conditional observations can be obtained from finite observations of the compact C680 domain, without freezing a new policy.
