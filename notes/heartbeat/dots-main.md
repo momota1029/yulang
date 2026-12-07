@@ -3,9 +3,9 @@
 cycle: 685
 status: running
 started: 2026-12-07T18:34:21.000Z
-updated: 2026-12-07T18:34:50.293Z
-elapsed_min: 0.49
-activity: 前周の完了と I-143 の継続を確認。相関する和の正階数比較を調査。
+updated: 2026-12-07T18:44:21.002Z
+elapsed_min: 10.00
+activity: 同じ変数を保った和の全階数下限を証明。閉じた型式では表せないことも厳格検証。
 workspace: /tmp/yulang-c685-work
 last_local_commit: none
-resume_hint: C684 の固定済み入口を変更しない。正の階数の下限を比較できる範囲から調べる。
+resume_hint: 全階数の二証人移送・型式の表現不能を固定。次は交差の反対方向と実際の再開を検査。
