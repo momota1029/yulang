@@ -1,0 +1,5 @@
+'Yulang.I143.C688.ClosedGroundMenu.fixed_receipt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.ClosedGroundMenu.projected_receipt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.ClosedGroundMenu.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.ClosedGroundMenu.actual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.ClosedGroundAudit.all_ground_valuations' depends on axioms: [propext, Classical.choice, Quot.sound]
