@@ -1,0 +1,7 @@
+'Yulang.I142.C677.ResolvedRecursiveCoreSoundnessI142C677' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.Audit.collided_table_outside_contract' does not depend on any axioms
+'Yulang.I142.C677.Audit.permission_edit_keeps_coreView' does not depend on any axioms
+'Yulang.I142.C677.Audit.external_let_has_actual_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.Audit.external_let_readback_has_io' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.Audit.external_let_readback_is_scalar_unit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.Audit.external_let_readback_exact_row' depends on axioms: [propext, Classical.choice, Quot.sound]
