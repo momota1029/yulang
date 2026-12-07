@@ -1,0 +1,24 @@
+'Yulang.I143.C681.FreshBit.source_trim' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshBit.target_representative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshBit.source_representative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UnboundedBundles.bounded_by_support' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FiniteBundleBasis.basis_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FiniteBundleBasis.rank_basis' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FiniteBundleBasis.closed_block_basis' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.root_fresh' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.lower_from_fresh' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.atom_to_top' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.self_fresh' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.exact_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.arbitrary_candidate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.real_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.uniform_candidate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.one_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.closed_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheckAudit.the_adaptive_check_accepts_the_top_candidate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.CandidateCheckAudit.fixed_test_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.CandidateCheckAudit.finite_basis_with_two_named_tags' depends on axioms: [propext, Quot.sound]
