@@ -1,0 +1,26 @@
+'Yulang.I143.C688.SymbolicGroundLink.lookup_references_present' depends on axioms: [propext]
+'Yulang.I143.C688.SymbolicGroundLink.project_shape' depends on axioms: [propext]
+'Yulang.I143.C688.SymbolicGroundLink.model_of_projected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicGroundLink.declare_independent_of_outer_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.SymbolicGroundLink.actual_projected_alternative' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.SymbolicGroundLink.actual_projected_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.GroundLinkAudit.lone_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundLinkAudit.mixed_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundLinkAudit.both_projected_results' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundLinkAudit.same_declarative_computations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.GroundTableInvariance.ground_raw' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.GroundTableInvariance.actual_infer_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundTableInvariance.direct_gate_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundTableInvariance.project_infer_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundTableInvariance.reorder_infer_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundLinkAudit.actually_same_solver_outcome' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
