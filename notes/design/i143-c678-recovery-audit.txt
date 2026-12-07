@@ -1,0 +1,8 @@
+'Yulang.I143.C678.NoRigid.run_no_rigid_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.NoRigid.model_is_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.NoRigid.solveClause_recovers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.NoRigid.recovers_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.NoRigid.mixed_recovers_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.NoRigid.Audit.mixed_exact_readback_of_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

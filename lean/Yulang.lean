@@ -10762,3 +10762,9 @@ import Yulang.I143ClauseRecovery678
 
 -- C678: exact declarative shape of the mixed-pair residual.
 import Yulang.I143MixedPairShape678
+
+-- C678: independent exact checked scoped trial, not a replacement for the frozen candidate.
+import Yulang.I143ScopedLower678
+import Yulang.I143MixedFactor678
+import Yulang.I143ScopedResumeTrial678
+import Yulang.I143NoRigidRecovery678

@@ -11534,3 +11534,7 @@ import Audit.I143C678
 
 -- C678: mixed-pair latent row and exact canonical residual models.
 import Audit.I143C678MixedShape
+
+-- C678: actual scoped trial, refusal controls and finite checked recovery.
+import Audit.I143C678ScopedTrial
+import Audit.I143C678Recovery

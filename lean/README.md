@@ -4905,3 +4905,5 @@ The separately locked I-142 proposition is subsequently proved by `Yulang.I142.C
 ### I-143 C678: sound resumption; completeness candidate fails
 
 `Yulang.I143.C678.resume` consumes only the actual C677 deferred payload. Pending residuals remain exact and returned alternatives are sound. The mixed-pair control refutes the fixed C678 executable completeness candidate (runtime guard and a separate kernel implication). Symbolic family `send`, general completeness and principality remain open. See the [candidate freeze](../notes/design/i143-c678-resume-freeze.md) and [cycle report](../notes/handoff/dots-cycle-678.md).
+
+A separately named `ScopedTrial.resume` makes the real mixed-pair control return one alternative. Its two passes preserve residual models and its actual returned alternatives are sound. The exact readback theorem applies when the executable empty-rigid check succeeds. That check was run on the mixed control; its Boolean result is not used as a kernel-reduced equality. Neither trial is claimed complete on all resolved inputs or principal. The frozen candidate remains intact.

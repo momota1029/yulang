@@ -1,0 +1,16 @@
+'Yulang.I143.C678.ScopedLower.valueFree_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedLower.plug_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.ScopedLower.splice_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedLower.trySplice_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedLower.pick_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedLower.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.MixedFactor.extract_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.MixedFactor.factor_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.MixedFactor.compactOne_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.MixedFactor.pass_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.prepare_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.ScopedTrial.Audit.mixed_readback_above_least' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
