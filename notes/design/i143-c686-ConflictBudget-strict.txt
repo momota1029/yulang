@@ -1,0 +1,6 @@
+'Yulang.I143.C686.FiniteConflictBudget.choices_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.FiniteConflictBudget.count_locations' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.FiniteConflictBudget.exact_candidate_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.FiniteConflictBudget.output_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictBudget.uniques_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictBudget.exists_match' depends on axioms: [propext, Classical.choice, Quot.sound]
