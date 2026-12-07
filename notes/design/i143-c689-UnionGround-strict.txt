@@ -1,0 +1,12 @@
+'Yulang.I143.C689.GroundVocabulary.exact_family_equality' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.GroundVocabulary.well_formed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.GroundVocabulary.signature_found' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.VocabularyPlan.exact_commutation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.VocabularyPlan.grounded_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.VocabularyPlan.actual_checked_minimum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnionVocabulary.union_well_kind' does not depend on any axioms
+'Yulang.I143.C689.UnionGroundAudit.shared_ground_for_three_refs' depends on axioms: [propext]
+'Yulang.I143.C689.UnionGroundAudit.symbolic_and_ground_agree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnionGroundAudit.grounded_with_union_is_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
