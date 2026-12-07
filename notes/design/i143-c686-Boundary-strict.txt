@@ -1,0 +1,15 @@
+'Yulang.I143.C686.DisjointRows.arrow_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.DisjointRows.right_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.DisjointRows.cross' does not depend on any axioms
+'Yulang.I143.C686.DisjointRows.no_finite_cover' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.DisjointRows.no_row_only_elimination' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RowKeyCut.lower_keep' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.RowKeyCut.upper_keep' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.RowKeyCut.models_keep' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.RowKeyCut.finite_key_model' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.RowKeyCut.no_full_guard' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.RowBoundaryActual.retained_type_atom' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RowBoundaryActual.exact_parameter_family' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.RowBoundaryActual.no_row_only_guard_for_parameter_family' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
