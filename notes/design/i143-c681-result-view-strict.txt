@@ -1,0 +1,5 @@
+'Yulang.I143.C681.ResultView.meet_probe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultView.probe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultView.result_order' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultView.target_full' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultViewAudit.missing_output_is_not_top' depends on axioms: [propext, Quot.sound]
