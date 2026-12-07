@@ -1,0 +1,5 @@
+'Yulang.I143.C689.DeclarationRelocation.returns_unchanged_reference' depends on axioms: [propext]
+'Yulang.I143.C689.DeclarationRelocation.same_symbols' does not depend on any axioms
+'Yulang.I143.C689.DeclarationRelocation.uniform_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.RelocationAudit.numeric_sites_change' does not depend on any axioms
+'Yulang.I143.C689.RelocationAudit.moved_still_returns' depends on axioms: [propext]
