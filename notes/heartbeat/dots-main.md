@@ -3,9 +3,9 @@
 cycle: 685
 status: running
 started: 2026-12-07T18:34:21.000Z
-updated: 2026-12-07T19:04:21.001Z
-elapsed_min: 30.00
-activity: 交差と使用される fallback の新規28例を実行確認。相関する和の単一代入不可能性も公開。
+updated: 2026-12-07T19:14:21.001Z
+elapsed_min: 40.00
+activity: 同じ実ハンドラの意味論上の最小型を証明。閉じた型の完全な比較器と有限台の上限を確認。
 workspace: /tmp/yulang-c685-work
 last_local_commit: none
-resume_hint: 全出力行の有限台テストを厳格検証中。従来の固定入口と直接の和の保留を維持。
+resume_hint: 最後の固定版を再実行中。未解決の一般返却スキームを今回の意味論証明と区別する。
