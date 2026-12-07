@@ -1,0 +1,12 @@
+'Yulang.I143.C686.CountableRows.diagonal_disjoint' does not depend on any axioms
+'Yulang.I143.C686.CountableRows.merged_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.CountableRows.escape' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.CountableRows.no_countable_cover' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.CountableRows.no_countable_row_schemes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.CountableRows.actual_atom_not_countable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FreshKeyCopy.transport' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FreshKeyCopy.model_copy' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FreshKeyCopy.pair_copies' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FreshKeyCopy.no_safe_branch' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FreshKeyCopy.no_arbitrary_cover' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FreshKeyCopy.actual_atom_not_arbitrary' depends on axioms: [propext, Classical.choice, Quot.sound]
