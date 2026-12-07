@@ -1,0 +1,3 @@
+# C681: isolate the genuinely mixed-rank portion of the real counterexample
+
+The projected obligation for `(a → a) → bottom` is constant in a through domain-depth 2. At argument-rank zero every arrow argument probe is uninformative; at rank one the inner arrow is compared at rank zero, so only its result is visible. There, substituting top in the shared variable controls every a. Quantify over arbitrary U as in the actual counterexample family, and keep the row/output guard untouched. Prove an equality of typing predicates leaving only rank ≥ 2 and depth ≥ 3 at the projected domain (not a claimed global cutoff). Include a control that rank zero and one are different contextual comparisons.
