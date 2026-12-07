@@ -1,0 +1,2 @@
+'Yulang.I143.C680.FrozenFailure.original_top_not_dispatched' depends on axioms: [propext]
+'Yulang.I143.C680.FrozenFailure.top_is_reflexive' depends on axioms: [propext, Quot.sound]
