@@ -1,0 +1,18 @@
+'Yulang.I143.C687.SharedStrip.branch_same' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.SharedStrip.handler_minimum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.SharedStrip.authored_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.SharedStrip.generated_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.SharedStrip.deferred_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.StripCondition.branch_minimum' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.StripCondition.effectful_condition_separates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C687.DirectReceipt.second_members' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.DirectReceipt.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.OneWeakening.exact_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.OneWeakening.any_immediate' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.OneWeakening.principal_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.StripAndOneAudit.images_equiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.StripAndOneAudit.permission_controls' depends on axioms: [propext]
+'Yulang.I143.C687.StripAndOneAudit.one_returned_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.StripAndOneAudit.one_extra_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
