@@ -1,0 +1,5 @@
+'Yulang.I143.C680.CompactObservation.same_argument_observation' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.CompactObservation.exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.CompactObservation.no_concrete_exact_compact_domain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
