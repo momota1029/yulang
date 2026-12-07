@@ -1,0 +1,199 @@
+C682 independent focused replay
+compiler: Lean 4.35.0 (eb6cafb7290e8bd5f2937522d8d804f58f02bafc)
+flags: -j 1 --trust=0 -DwarningAsError=true
+source: independently fetched and hashed fixed GitHub work/dots-main blobs; fresh focused object output
+dependencies: verified work C681 closure (284 source blobs, including initial audit), plus 3 supporting modules from that snapshot
+baseline reconstruction: 181 matched cached dependencies, 103 direct builds including prior negative audit; no overridden integration dependencies
+stage 1 fixed source: 4a10834ce1d42dcd20508ea5633aa014c7f9d950
+stage 2 fixed source: 3a95ef67a184beff41565967c68560795b2a65c4
+stage 3 fixed source: c08808643c28dc656f3c32059de2faf56d302fdc
+stage 4 fixed source: f6170f3ed128a20f7dea360e1ceed72a3f0dedd0
+stage 5 fixed source: 10047a8c052837d7dd55f2f4b10f88db3e0e03db
+stage 6 fixed source: 9c8c2ff76846a3800e020572fe734723cdba81c0
+focused combined import root (18 new Yulang modules): exit 0; aggregate root files not fully built
+all selected published files were read back and compared byte-for-byte
+
+I143CaptureRestore682: exit 0 (no diagnostics)
+I143CovariantChannels682: exit 0 (no diagnostics)
+I143FieldChannels682: exit 0 (no diagnostics)
+I143NestedEnvelope682: exit 0 (no diagnostics)
+I143NestedRewrite682: exit 0 (no diagnostics)
+I143NestedResume682: exit 0 (no diagnostics)
+I143NestedActual682: exit 0 (no diagnostics)
+I143LatticeBoundary682: exit 0 (no diagnostics)
+I143FlatRecord682: exit 0 (no diagnostics)
+I143FlatDefault682: exit 0 (no diagnostics)
+I143ModularEnvelope682: exit 0 (no diagnostics)
+I143DefaultRewrite682: exit 0 (no diagnostics)
+I143DefaultResume682: exit 0 (no diagnostics)
+I143FixedTail682: exit 0 (no diagnostics)
+I143UniformEnvelope682: exit 0 (no diagnostics)
+I143EnvelopeReindex682: exit 0 (no diagnostics)
+I143DefaultControls682: exit 0 (no diagnostics)
+I143EnvelopeProducts682: exit 0 (no diagnostics)
+FocusedC682: exit 0 (no diagnostics)
+
+I143C682Nested: exit 0
+'Yulang.I143.C682.CaptureRestore.ty_closed' depends on axioms: [propext]
+'Yulang.I143.C682.CovariantChannels.packet_mask' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.CovariantChannels.view_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.CovariantChannels.pair_target' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.CovariantChannels.pair_source' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.CovariantChannels.variant_target' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.CovariantChannels.variant_source' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FieldChannels.packet_mask' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FieldChannels.supports' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FieldChannels.required_source' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FieldChannels.required_target' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.brackets' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.view_tags' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.target_zero' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.concrete_upper' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.concrete_lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedEnvelope.concrete_outer_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedRewrite.Shape.encode_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedRewrite.Shape.extreme_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedRewrite.Atom.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedRewrite.detect_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedRewrite.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedResume.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedResume.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedResume.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.Actual.action_least' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.Actual.action_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.Actual.family' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.Actual.least_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.Actual.template_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedAudit.exact_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedAudit.latent_head' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedAudit.two_sided_stays' depends on axioms: [propext]
+'Yulang.I143.C682.NestedAudit.local_row_stays' depends on axioms: [propext]
+'Yulang.I143.C682.NestedAudit.right_test' depends on axioms: [propext]
+'Yulang.I143.C682.NestedAudit.separate_ends_unsound' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.NestedAudit.mixed_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedAudit.field_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedAudit.boundary_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.NestedAudit.field_packets_distinct' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.LatticeBoundary.finite_role' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.LatticeBoundary.literal_tag_tests_not_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.LatticeBoundary.this_lower_exists' depends on axioms: [propext, Quot.sound]
+
+I143C682Modular: exit 0
+'Yulang.I143.C682.FlatRecord.field_mask' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FlatRecord.optional_mask' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FlatRecord.source' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FlatRecord.target' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FlatRecord.finite_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FlatRecord.concrete_lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FlatRecord.concrete_upper' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FlatDefault.finite_width' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FlatDefault.positive_depth' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FlatDefault.concrete_width' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FlatDefault.fallback_irrelevant' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.fn' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.defaultOther' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.isGreatestLower' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.isLeastUpper' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularAudit.boundary_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ModularAudit.boundary_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ModularAudit.top_fallback_not_valid_for_exactEmpty' depends on axioms: [propext, Quot.sound]
+
+I143C682Default: exit 0
+'Yulang.I143.C682.DefaultRewrite.Shape.encode_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultRewrite.Shape.extreme_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultRewrite.Atom.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultRewrite.detect_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultRewrite.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultResume.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultResume.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultResume.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultAudit.raw_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultAudit.exactEmpty_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultAudit.raw_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultAudit.distinct_guard' depends on axioms: [propext]
+
+I143C682Closed: exit 0
+'Yulang.I143.C682.FixedTail.head_own' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FixedTail.source' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FixedTail.target' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FixedTail.finite_closed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.FixedTail.concrete_closed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.defaultClosed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ClosedAudit.exact_frontier' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ClosedAudit.least_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682Regression: exit 0
+'Yulang.I143.C682.Regression.nested_keeps' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.Regression.default_keeps' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.Regression.old_kept' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682Kernel: exit 0
+'Yulang.I143.C682.KernelAudit.previous_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.KernelAudit.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.KernelAudit.all_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682MixedKernel: exit 0
+'Yulang.I143.C682.MixedKernel.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.MixedKernel.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682FieldKernel: exit 0
+'Yulang.I143.C682.FieldKernel.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.FieldKernel.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682DefaultKernel: exit 0
+'Yulang.I143.C682.DefaultKernel.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultKernel.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682DefaultBoundaryKernel: exit 0
+'Yulang.I143.C682.DefaultBoundaryKernel.no_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.DefaultBoundaryKernel.still_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682RawKernel: exit 0
+'Yulang.I143.C682.RawKernel.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.RawKernel.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682Uniform: exit 0
+'Yulang.I143.C682.UniformEnvelope.upper_by_one' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.UniformEnvelope.lower_by_one' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.UniformEnvelope.both' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.UniformAudit.other_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.UniformAudit.closed_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682Reindex: exit 0
+'Yulang.I143.C682.ModularEnvelope.Envelope.reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.upper_reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.lower_reindex' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.upper_diagonal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.lower_diagonal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ReindexAudit.other_same_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ReindexAudit.closed_same_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682DefaultControls: exit 0
+'Yulang.I143.C682.DefaultControls.absent_flat' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.concrete_absent' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.same_field' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.duplicate_at_zero' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.DefaultControls.concrete_same' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ControlAudit.same_label_normal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.ControlAudit.same_label_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682Atlas: exit 0
+(96, 96, 32, 32)
+
+I143C682ProductDefault: exit 0
+'Yulang.I143.C682.ModularEnvelope.Envelope.pair' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.variant' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ProductDefault.exact_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+I143C682Outcome: exit 0
+'Yulang.I143.C682.OutcomeAudit.some_alternative' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.nested_inferred' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.default_inferred' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.closed_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.actual_closed_residual' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Result: 18 new modules and 17 focused audit files; 127 axiom prints, allowed set only.
+Runtime counts in guards are distinguished from kernel-checked certificate truth and model-set readback.

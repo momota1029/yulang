@@ -4931,3 +4931,7 @@ The fixed C678 completeness commitment remains refuted. The latest separate tria
 #### I-143 C681: a scoped concrete envelope, two real recoveries
 
 The new checked trials recover one actual alternative for each of the C680 free continuation and its all-shared result-binder variant. The concrete least upper of this specific shape is characterized against arbitrary Common uppers; it is not a representation of the exact probe union, and no finite list of actual valuations is substituted for the universal. The original fixed entry remains untouched. A real declaration with one extra alternating arrow still gives no alternative, so the latest trial is incomplete as well. See [the C681 report](../notes/handoff/dots-cycle-681.md) for the exact statements, limitations, and independent replay.
+
+#### I-143 C682: nested concrete envelopes and scoped defaults
+
+C682 adds independent checked continuations, without replacing any frozen entry. The adaptive envelope extends through nested arrows, pairs, variants and a required field. A distinct-label default over one open-width field has an exact envelope and is handled by a further continuation. An exact-empty default is different: its fallback is observed. Its least declarative typing is formalized, but the latest continuation still has a kernel-checked pending counterexample. See [the C682 report](../notes/handoff/dots-cycle-682.md) and the focused replay record; neither whole build nor principality is claimed.
