@@ -1,0 +1,4 @@
+'Yulang.I143.C687.ClauseBudget.product_length' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.ClauseBudget.core_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.ClauseBudget.exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.BudgetAudit.no_spurious_solution' depends on axioms: [propext, Quot.sound]
