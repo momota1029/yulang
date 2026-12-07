@@ -1,0 +1,3 @@
+'Yulang.I143.C683.SameLabelAudit.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.SameLabelAudit.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.SameLabelAudit.least_represented' depends on axioms: [propext, Classical.choice, Quot.sound]
