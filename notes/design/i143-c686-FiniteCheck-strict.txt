@@ -1,0 +1,14 @@
+'Yulang.I143.C686.FiniteConflictCheck.in_universe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.FiniteConflictCheck.flow_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictCheck.conflict_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictCheck.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictSolve.chosen_subset' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.FiniteConflictSolve.filter_chosen' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C686.FiniteConflictSolve.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictSolve.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteConflictSolve.extract_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteCheckAudit.outside_not_dropped' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteCheckAudit.in_scope_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.FiniteCheckAudit.incompatible_with_identity' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
