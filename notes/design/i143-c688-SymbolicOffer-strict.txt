@@ -1,0 +1,18 @@
+'Yulang.I143.C688.SymbolicSendEffect.one_center' does not depend on any axioms
+'Yulang.I143.C688.SymbolicSendEffect.latent_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicSendEffect.no_immediate' does not depend on any axioms
+'Yulang.I143.C688.SymbolicSendEffect.source_model_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicSendEffect.capture_reindex_with_fresh_locals' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicSendEffect.projection_declares_exact_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.SymbolicSendEffect.actual_ground_alternative' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.SymbolicSendEffect.actual_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicOfferAudit.int_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicOfferAudit.bool_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicOfferAudit.actual_int_offer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicOfferAudit.actual_bool_offer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicOfferAudit.exact_symbolic_offer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicOfferAudit.actual_ground_weakening' depends on axioms: [propext, Classical.choice, Quot.sound]
