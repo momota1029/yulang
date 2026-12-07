@@ -1,0 +1,12 @@
+'Yulang.I143.C689.AnchoredFamily.anchor_given' depends on axioms: [propext]
+'Yulang.I143.C689.AnchoredFamily.anchor_exists' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.AnchoredFamily.anchor_same_group' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.AnchoredFamily.keeps_captures' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchoredFamily.witness_equiv_fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchoredFamily.satisfies' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchoredFamily.feasibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchorsAudit.top_anchor_is_allowed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchorsAudit.fixed_int_anchor_blocks_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.AnchorsAudit.unlike_captures_conflict_even_without_literals' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
