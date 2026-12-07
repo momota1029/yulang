@@ -1,0 +1,14 @@
+'Yulang.I143.C688.FamilyLocalBarrier.same_ast' depends on axioms: [propext]
+'Yulang.I143.C688.FamilyLocalBarrier.request_lower' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.request_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.arm_bounds' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.fixed_answer_lost' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.fixed_cannot_reproduce_local_minimum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.FamilyLocalBarrier.int_models_incomparable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.FamilyBarrierAudit.survives_bot' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.FamilyBarrierAudit.separates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.FamilyBarrierAudit.no_instance_is_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]
