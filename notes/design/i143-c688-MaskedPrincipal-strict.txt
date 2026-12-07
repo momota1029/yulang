@@ -1,0 +1,3 @@
+'Yulang.I143.C688.MaskedSingleton.self_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedSingleton.singleton_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.MaskedPrincipalAudit.principal_on_real' depends on axioms: [propext, Classical.choice, Quot.sound]
