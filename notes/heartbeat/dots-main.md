@@ -3,9 +3,9 @@
 cycle: 688
 status: running
 started: 2026-12-07T21:32:48.520Z
-updated: 2026-12-07T21:52:48.522Z
-elapsed_min: 20.00
-activity: Authoritative symbolic center receipt, signed-row specialization and fixed-input readbacks staged; polar record transport under audit.
+updated: 2026-12-07T22:02:48.521Z
+elapsed_min: 30.00
+activity: Same-head lattice and diagonal arrow cases verified with actual readback; a failed fixed sampling rule has a typed countermodel and a narrow repair.
 workspace: /tmp/yulang-c688-work
 last_local_commit: none
-resume_hint: Finish verified record recovery and separate scope from the still-unproved general symbolic inference theorem.
+resume_hint: Advance finite known specialisation and exact replay without claiming general symbolic inference.
