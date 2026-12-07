@@ -1,0 +1,13 @@
+'Yulang.I143.C689.BaseUnionOrder.excludes_probe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.BaseUnionOrder.contains_base' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.BaseUnionOrder.subset_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.BaseUnionOrder.not_top' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.BaseUnionCode.semantic_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.BaseUnionCode.faithful' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FiniteUnionWitness.reified_witness' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FiniteUnionWitness.ground_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionWitnessAudit.not_a_top_guess' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionWitnessAudit.not_any_single_compiled_base' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionWitnessAudit.original_chain_typed_at_reified_value' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
