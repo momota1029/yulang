@@ -1,0 +1,9 @@
+'Yulang.I143.C689.FamilyFrame.select_ref' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyFrame.capture_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyFrame.representatives_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyFrame.substitutions_independent' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyFrame.captured_equal_in_two_uses' does not depend on any axioms
+'Yulang.I143.C689.FamilyFrame.models_of_captured_scheme' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FrameAudit.kept_at_both_uses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FrameAudit.fresh_has_two_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FrameAudit.frozen_cannot_pick_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
