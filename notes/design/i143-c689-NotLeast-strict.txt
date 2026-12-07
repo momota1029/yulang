@@ -1,0 +1,7 @@
+'Yulang.I143.C689.NotJustLeastWitness.occurs_exactly_at_same_value' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.NotJustLeastWitness.cannot_share_one_ground_head' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.NotJustLeastWitness.a_fixed_row_atom_cannot_replace_two_instances' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.I143.C689.NotLeastAudit.both_valuations_legal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.NotLeastAudit.value_order_does_not_identify_atom' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.NotLeastAudit.one_fixed_atom_loses_a_legal_instance' depends on axioms: [propext, Quot.sound]
