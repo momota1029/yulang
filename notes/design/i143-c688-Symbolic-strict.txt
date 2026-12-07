@@ -1,0 +1,16 @@
+'Yulang.I143.C688.SymbolicCenter.same_name_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicCenter.same_decl_different_center_varies' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicCenter.rename_matches' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicCenter.capture_kept' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicCenter.capture_comparison' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicSend.shape_exact' depends on axioms: [propext]
+'Yulang.I143.C688.SymbolicSend.receipt_derived' depends on axioms: [propext]
+'Yulang.I143.C688.SymbolicSend.actual_body_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicSend.forall_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SymbolicSend.two_use_sites_share' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicSend.common_source_ref_instantiation' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SymbolicAudit.one_scheme_all_semantic_types' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.SymbolicAudit.split_can_match_after_instantiation_but_not_uniformly' depends on axioms: [propext,
+ Quot.sound]
