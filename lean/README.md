@@ -4901,3 +4901,7 @@ the admitted source fragment and remaining obligations.
 `Yulang.I142.C677.ResolvedRecursiveCoreSoundnessI142C677` is a fixed proposition, not yet proved. The input separates resolved operation identities and requires unique operation keys, supports external computation annotations with immediate effect heads, and retains explicit boundary and handler permission data. The focused `Audit.I142C677` exercises the actual new entry. C675 and C676 are unchanged. See `notes/handoff/dots-cycle-677.md`.
 
 The separately locked I-142 proposition is subsequently proved by `Yulang.I142.C677.resolved_recursive_core_sound142`. The proof also derives admissibility for every actual returned alternative. `Audit.I142C677Sound` applies it to actual external-let and permitted-handler alternatives; see the cycle report. No completeness or principality result.
+
+### I-143 C678: sound resumption; completeness candidate fails
+
+`Yulang.I143.C678.resume` consumes only the actual C677 deferred payload. Pending residuals remain exact and returned alternatives are sound. The mixed-pair control refutes the fixed C678 executable completeness candidate (runtime guard and a separate kernel implication). Symbolic family `send`, general completeness and principality remain open. See the [candidate freeze](../notes/design/i143-c678-resume-freeze.md) and [cycle report](../notes/handoff/dots-cycle-678.md).

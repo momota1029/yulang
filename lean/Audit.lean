@@ -11528,3 +11528,6 @@ import Audit.I142C677
 
 -- C677: I-142 soundness proof and applications to actual members.
 import Audit.I142C677Sound
+
+-- C678: deferred resumption, actual outcomes and the mixed-pair obstruction.
+import Audit.I143C678

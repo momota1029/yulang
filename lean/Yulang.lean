@@ -10754,3 +10754,8 @@ import Yulang.I142ResolvedCore677
 
 -- C677: checked proof of the separately fixed I-142 contract.
 import Yulang.I142ResolvedCoreSound677
+
+-- C678: outer resumption candidate and its scoped value/solver lemmas.
+import Yulang.I143ResolvedCoreResume678
+import Yulang.I143PairVariance678
+import Yulang.I143ClauseRecovery678
