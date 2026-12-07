@@ -1,0 +1,8 @@
+'Yulang.I142.C677.external_context_related' depends on axioms: [propext, Quot.sound]
+'Yulang.I142.C677.raw_models_exact142' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.infer_members_checked_models142' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.resolved_recursive_core_sound142' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I142.C677.SoundAudit.external_let_actual_member_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I142.C677.SoundAudit.permission_actual_member_typed' depends on axioms: [propext, Classical.choice, Quot.sound]

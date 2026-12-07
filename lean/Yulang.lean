@@ -10751,3 +10751,6 @@ import Yulang.I141ResolvedCoreSound676
 
 -- C677: frozen I-142 contract (theorem itself not yet proved).
 import Yulang.I142ResolvedCore677
+
+-- C677: checked proof of the separately fixed I-142 contract.
+import Yulang.I142ResolvedCoreSound677

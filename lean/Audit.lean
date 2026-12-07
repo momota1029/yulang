@@ -11525,3 +11525,6 @@ import Audit.I141C676
 
 -- C677: I-142 fixed-contract actual AST controls.
 import Audit.I142C677
+
+-- C677: I-142 soundness proof and applications to actual members.
+import Audit.I142C677Sound
