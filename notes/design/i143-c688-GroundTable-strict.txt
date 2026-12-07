@@ -1,0 +1,19 @@
+'Yulang.I143.C688.FiniteGroundFamilies.base_equivalent' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.code_injective' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.code_faithful' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.one_decl_per_ground_key' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.resolve_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.same_class_same_position' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.different_class_different_position' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.FiniteGroundFamilies.ground_admissible' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.IndexedGroundSend.body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.IndexedGroundSend.closed_input_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.IndexedGroundSend.actual_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundTableAudit.aliases_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundTableAudit.across_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.GroundTableAudit.alias_one_ground_alternative' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.GroundTableAudit.nonzero_index_ground_alternative' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
