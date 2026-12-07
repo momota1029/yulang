@@ -3,9 +3,9 @@
 cycle: 689
 status: running
 started: 2026-12-07T22:34:20.016Z
-updated: 2026-12-07T22:54:20.017Z
-elapsed_min: 20.00
-activity: 型引数を待たず記号的 scheme を返す入口と、混在する AST 全体の残余を検証。
+updated: 2026-12-07T23:04:20.018Z
+elapsed_min: 30.00
+activity: 合併型の残余モデルと捕捉条件を検証。既存推論が返さない合併型の対照を照合中。
 workspace: /tmp/yulang-c689-work
 last_local_commit: none
-resume_hint: 構造型の ground 射影と実 infer の再生を、元のソース参照を保ったまま照合する。
+resume_hint: 作業枝の記号的返却と既存推論を分け、実際の返却・宣言的型付け・条件付き再開を別々に検証する。
