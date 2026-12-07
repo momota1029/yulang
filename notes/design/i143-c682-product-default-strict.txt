@@ -1,0 +1,3 @@
+'Yulang.I143.C682.ModularEnvelope.Envelope.pair' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ModularEnvelope.Envelope.variant' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.ProductDefault.exact_least' depends on axioms: [propext, Classical.choice, Quot.sound]
