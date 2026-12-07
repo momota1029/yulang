@@ -4935,3 +4935,7 @@ The new checked trials recover one actual alternative for each of the C680 free 
 #### I-143 C682: nested concrete envelopes and scoped defaults
 
 C682 adds independent checked continuations, without replacing any frozen entry. The adaptive envelope extends through nested arrows, pairs, variants and a required field. A distinct-label default over one open-width field has an exact envelope and is handled by a further continuation. An exact-empty default is different: its fallback is observed. Its least declarative typing is formalized, but the latest continuation still has a kernel-checked pending counterexample. See [the C682 report](../notes/handoff/dots-cycle-682.md) and the focused replay record; neither whole build nor principality is claimed.
+
+#### I-143 C683: closed layouts and separate record observation channels
+
+The next checked entries recover the old exact-empty, same-label, and nested product defaults, and add finite layout recovery through compatible unions and intersections. The final entry can first distribute a default across a union when the plain source cannot be flattened. Separate mandatory/optional probes and a contextual fresh-tag obstruction delimit the method. An oriented endpoint check proves exact bounds where the two polarities do not conflict. A real closed-width intersection still refutes the general completeness contract. See [the C683 report](../notes/handoff/dots-cycle-683.md). Frozen definitions and earlier entries are unchanged.
