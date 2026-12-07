@@ -1,0 +1,12 @@
+'Yulang.I143.C680.DiagonalObservation.ideal_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.DiagonalObservation.cross_at' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.DiagonalObservation.domains_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.DiagonalObservation.finite_cross' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.DiagonalObservation.no_finite_exact_observation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C680.DiagonalObservation.no_concrete_exact_observation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C680.SymbolicDiagonal.cross_comparison' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.SymbolicDiagonal.Query.exact' depends on axioms: [propext, Quot.sound]

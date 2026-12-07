@@ -1,0 +1,18 @@
+'Yulang.I143.C680.OrderedArrowMeet.meet_ordered' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.OrderedArrowMeet.actual_pair_join' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.OrderedArrowMeet.universal' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.OrderedArrowMeet.attained' depends on axioms: [propext]
+'Yulang.I143.C680.AxisDichotomy.not_common_domain' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.AxisDichotomy.repeating_no_finite_tests' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.AxesUpper.Envelope.lower_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.AxesUpper.recogniseEnvelope_exact' depends on axioms: [propext]
+'Yulang.I143.C680.FreeAxisFamily.family_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.FreeAxisFamily.distinct_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.FreeAxisFamily.shared_no_finite_checker' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.FreeAxisAudit.least_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.FreeAxisAudit.formerly_real_constraint_mutated' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C680.FreeAxisAudit.actual_certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.FreeAxisAudit.all_results' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.FreeAxisAudit.least_result' depends on axioms: [propext, Classical.choice, Quot.sound]

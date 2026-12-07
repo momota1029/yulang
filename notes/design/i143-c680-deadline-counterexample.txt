@@ -1,0 +1,3 @@
+'Yulang.I143.C680.DeadlineCounterexample.typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.DeadlineCounterexample.empty_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.DeadlineCounterexample.latest_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
