@@ -3,9 +3,9 @@
 cycle: 682
 status: running
 started: 2026-12-07T15:31:53.565Z
-updated: 2026-12-07T15:32:22.153Z
-elapsed_min: 0.48
-activity: C681 の深い実反例を調査。実行環境の再接続を試行中
+updated: 2026-12-07T15:41:50.501Z
+elapsed_min: 9.95
+activity: 公開点から依存284件を復元し厳格検証。深い矢印・ペア・variant の比較と変換を検証中
 workspace: /tmp/yulang-c682-work
 last_local_commit: none
-resume_hint: 公開済み C681 を起点とし、固定入口を変更しない。環境の接続が確認できたら focused 検証。
+resume_hint: restore.log は PASS。前周の AST と混合 AST は実行検査で各1代替、カーネル証明書の監査を継続中。
