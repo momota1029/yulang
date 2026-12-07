@@ -4939,3 +4939,7 @@ C682 adds independent checked continuations, without replacing any frozen entry.
 #### I-143 C683: closed layouts and separate record observation channels
 
 The next checked entries recover the old exact-empty, same-label, and nested product defaults, and add finite layout recovery through compatible unions and intersections. The final entry can first distribute a default across a union when the plain source cannot be flattened. Separate mandatory/optional probes and a contextual fresh-tag obstruction delimit the method. An oriented endpoint check proves exact bounds where the two polarities do not conflict. A real closed-width intersection still refutes the general completeness contract. See [the C683 report](../notes/handoff/dots-cycle-683.md). Frozen definitions and earlier entries are unchanged.
+
+## I-143 C684: independent record channels and oriented extrema
+
+A closed intersection can need different mandatory and optional payloads at the same label. The two-channel comparison is preserved through scoped record combinations and defaults. Unused defaults keep their authored AST; a use that actually requires an unsupported fallback stays pending. Achieved extrema support a scoped arrow transfer even when the same local has opposed occurrences; the old shared-tag lower transfer has a concrete obstruction. No general completeness or principality claim. See [C684](../notes/handoff/dots-cycle-684.md).
