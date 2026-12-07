@@ -1,0 +1,2 @@
+'Yulang.I143.C680.OldRouteAudit.no_plain_clauses' depends on axioms: [propext]
+'Yulang.I143.C680.OldRouteAudit.old_fallback_clauses' depends on axioms: [propext, Classical.choice, Quot.sound]

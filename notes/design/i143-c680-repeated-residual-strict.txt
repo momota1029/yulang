@@ -1,0 +1,7 @@
+'Yulang.I143.C680.RepeatedResidual.factor_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.RepeatedResidual.pending_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C680.RepeatedResidual.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RepeatedResidual.resume_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RepeatedResidual.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RepeatedResidualAudit.actual_lowered' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C680.RepeatedResidualAudit.still_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
