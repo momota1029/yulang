@@ -10759,3 +10759,6 @@ import Yulang.I142ResolvedCoreSound677
 import Yulang.I143ResolvedCoreResume678
 import Yulang.I143PairVariance678
 import Yulang.I143ClauseRecovery678
+
+-- C678: exact declarative shape of the mixed-pair residual.
+import Yulang.I143MixedPairShape678

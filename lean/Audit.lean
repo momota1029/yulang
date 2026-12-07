@@ -11531,3 +11531,6 @@ import Audit.I142C677Sound
 
 -- C678: deferred resumption, actual outcomes and the mixed-pair obstruction.
 import Audit.I143C678
+
+-- C678: mixed-pair latent row and exact canonical residual models.
+import Audit.I143C678MixedShape
