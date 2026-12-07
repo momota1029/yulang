@@ -3,9 +3,9 @@
 cycle: 687
 status: running
 started: 2026-12-07T20:27:14.000Z
-updated: 2026-12-07T20:27:45.782Z
-elapsed_min: 0.53
-activity: C686 の確定報告と現行 inbox を照合。混合型セルの検証を開始。
+updated: 2026-12-07T20:37:32.424Z
+elapsed_min: 10.31
+activity: C686 の混合セルを実際の保留から回復。独立・正の依存・反復する矢印を監査。
 workspace: /tmp/yulang-c687-work
 last_local_commit: none
-resume_hint: 最初に実際の混合セル a ∩ (a → b) の比較を調べ、認められない境界は保留として保存。
+resume_hint: 次は一つの観測に現れる引数名を保ちつつ、複合型での一般化を検証。
