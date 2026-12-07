@@ -1,0 +1,51 @@
+Lean 4.35.0, -j 1 --trust=0 -DwarningAsError=true。通常は --run Probes.lean、first field wins は末尾のネイティブ実行。
+実行した試験名と Bool 値を転記。colliding keys は Admissible の外。
+
+probe	covered	nonempty alternatives	residual
+echo	true	true	false
+echo with literal function	true	false	false
+strip	true	true	false
+strip2	true	true	false
+send[Int]	true	true	false
+send[Bool]	true	true	false
+one	true	true	false
+cross	false	false	true
+new program	true	true	false
+unit	true	true	false
+effectful application	true	true	false
+literal application	true	false	false
+wrong request argument	true	false	false
+record field	false	true	false
+variant	true	true	false
+field on variant	true	false	false
+first field wins	false	false	true
+polymorphic let	true	true	false
+computed let	true	false	false
+effectful let	true	true	false
+effectful let in pure gate	true	false	false
+matching arm	true	true	false
+wrong key	true	false	false
+colliding keys	true	false	false
+denied arm	true	false	false
+re-emitting arm	true	false	false
+resuming arm in pure gate	true	false	false
+protected action	true	false	false
+released action	true	true	false
+echo with payload arm	true	true	false
+C681 former counterexample	false	true	false
+
+カーネルの証明（Probes.lean）
+both	true	true	false
+both_covered と both_readback により、ある実代替が存在する。実行リストの列挙は行っていない。
+記号的 send は Input に表せない。send[Int] と send[Bool] は接地された別の入力。
+first field wins の局所測定
+direct false、deferred false、literal-call rejection false。
+C677 は代替なし・残余なし。今回の宣言表は整形式。
+元の式、通常 prepare 後、C679 MultiRigidTrial.prepare 後の節数は各 some 1。
+C680 AxisResume.prepare の DeadChoices、CapturedBounds、ComputationUpper、AxesUpper、
+CompareHeads、二度目の CapturedBounds、ComputationUpper、CompareHeads の後も各 some 1。
+
+first field wins の最終入口をネイティブで再演（replay.sh DOT_WORKTREE duplicate、終了コード0）
+covered	false
+outcome	deferred
+この2値は DuplicateField.lean の実行結果。直接の cbv は100秒で打ち切った。
