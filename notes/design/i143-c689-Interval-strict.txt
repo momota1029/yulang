@@ -1,0 +1,12 @@
+'Yulang.I143.C689.PendingInterval.source_exact' depends on axioms: [propext]
+'Yulang.I143.C689.PendingInterval.inspect_exact' depends on axioms: [propext]
+'Yulang.I143.C689.PendingInterval.exact_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PendingInterval.model_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PendingInterval.closeBase_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.PendingInterval.closeBase_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.IntervalAudit.pending_before_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.IntervalAudit.agrees_when_bool' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.IntervalAudit.does_not_guess_int' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.IntervalAudit.existing_source_still_returns' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
