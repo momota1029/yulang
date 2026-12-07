@@ -1,0 +1,15 @@
+'Yulang.I143.C689.FamilyObligations.code_exact' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyObligations.leaf_exact' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyObligations.raw_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyPlanEntry.static_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyPlanEntry.ground_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FamilyPlanEntry.infer_ready' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyPlanEntry.infer_pending' depends on axioms: [propext]
+'Yulang.I143.C689.FamilyPlanEntry.pending_exact_at_ground' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FamilyPlanEntry.consumed_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanAudit.whole_tree_is_pending' depends on axioms: [propext]
+'Yulang.I143.C689.PlanAudit.closes_all_at_bool' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.PlanAudit.no_partial_return' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.PlanAudit.closed_tree_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
