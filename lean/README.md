@@ -4943,3 +4943,7 @@ The next checked entries recover the old exact-empty, same-label, and nested pro
 ## I-143 C684: independent record channels and oriented extrema
 
 A closed intersection can need different mandatory and optional payloads at the same label. The two-channel comparison is preserved through scoped record combinations and defaults. Unused defaults keep their authored AST; a use that actually requires an unsupported fallback stays pending. Achieved extrema support a scoped arrow transfer even when the same local has opposed occurrences; the old shared-tag lower transfer has a concrete obstruction. No general completeness or principality claim. See [C684](../notes/handoff/dots-cycle-684.md).
+
+## I-143 C685: exact correlated lower and the authored handler
+
+The correlated union has an exact semantic lower at every rank, with one full inner output row, but no closed ordinary type represents it. A finite row test can be chosen at each finite comparison, and an exact checker handles closed source types. The unchanged older handler has a verified semantic least output but is still deferred by inference. Scope-restricted meet and used-fallback continuations recover separate authored cases. See [C685](../notes/handoff/dots-cycle-685.md). The earlier definitions, entries, and proofs are preserved.
