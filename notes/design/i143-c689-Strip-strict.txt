@@ -1,0 +1,6 @@
+'Yulang.I143.C689.StripModels.branch_identical' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.StripModels.handler_action_congr' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StripModels.source_equiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StripModels.generated_equiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StripModels.resumed_residuals' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StripAudit.model_sets_same' depends on axioms: [propext, Classical.choice, Quot.sound]
