@@ -4926,3 +4926,8 @@ An actual handler with a deeper alternating continuation type refutes general co
 #### I-143 C680: deadline and remaining shared binder
 
 The fixed C678 completeness commitment remains refuted. The latest separate trial returns an exact residual, with the actual repeated example's telescope arity reduced from two to one, but no alternative. Two executable successes are the previously deferred annotated application and the distinct inner-axis continuation. A separate certified retry repairs a positive three-axis annotation rejected by the frozen solver, while its changed unsupported annotation can be rejected by a verified literal-contradiction check. Runtime outcome tests and kernel readback are distinguished in [the C680 report](../notes/handoff/dots-cycle-680.md). Computable finite-sampling separators and exact signed comparison packets characterize parts of the remaining repeated-axis boundary, not general completeness or principal schemes.
+
+
+#### I-143 C681: a scoped concrete envelope, two real recoveries
+
+The new checked trials recover one actual alternative for each of the C680 free continuation and its all-shared result-binder variant. The concrete least upper of this specific shape is characterized against arbitrary Common uppers; it is not a representation of the exact probe union, and no finite list of actual valuations is substituted for the universal. The original fixed entry remains untouched. A real declaration with one extra alternating arrow still gives no alternative, so the latest trial is incomplete as well. See [the C681 report](../notes/handoff/dots-cycle-681.md) for the exact statements, limitations, and independent replay.

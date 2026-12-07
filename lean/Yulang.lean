@@ -10811,3 +10811,32 @@ import Yulang.I143ShapedDiagonal680
 import Yulang.I143SharedSandwich680
 import Yulang.I143SymbolicDiagonal680
 import Yulang.I143SymbolicResume680
+
+-- C681: scoped I-143 candidate check and separate certified resume stages.
+import Yulang.I143AdaptiveTags681
+import Yulang.I143AllTypeSupport681
+import Yulang.I143ArgumentProjection681
+import Yulang.I143AxisEnvelope681
+import Yulang.I143CandidateCheck681
+import Yulang.I143ConcreteEnvelope681
+import Yulang.I143EnvelopeResume681
+import Yulang.I143EnvelopeRewrite681
+import Yulang.I143FiniteBundleBasis681
+import Yulang.I143FiniteDiagonal681
+import Yulang.I143FreshBit681
+import Yulang.I143FreshUniversal681
+import Yulang.I143FullySharedEnvelope681
+import Yulang.I143FullySharedResume681
+import Yulang.I143FullySharedRewrite681
+import Yulang.I143IntervalWitness681
+import Yulang.I143RankBoundary681
+import Yulang.I143RankPackets681
+import Yulang.I143Rectangles681
+import Yulang.I143ReferenceSupport681
+import Yulang.I143ResultView681
+import Yulang.I143StableTagSupport681
+import Yulang.I143TagBundles681
+import Yulang.I143TagEquivariance681
+import Yulang.I143TagSlots681
+import Yulang.I143UnboundedBundles681
+import Yulang.I143UniformBundles681

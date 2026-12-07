@@ -1,0 +1,284 @@
+=== yulang-c681-replay-deeper.log ===
+BEGIN audit I143C681DeeperBoundary
+'Yulang.I143.C681.DeeperBoundary.typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.DeeperBoundary.no_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.DeeperBoundary.still_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS audit I143C681DeeperBoundary
+REPLAY DEEPER PASS
+=== yulang-c681-replay-envelope.log ===
+BEGIN object I143ConcreteEnvelope681
+PASS object I143ConcreteEnvelope681
+BEGIN object I143EnvelopeRewrite681
+PASS object I143EnvelopeRewrite681
+BEGIN object I143EnvelopeResume681
+PASS object I143EnvelopeResume681
+BEGIN object I143FullySharedEnvelope681
+PASS object I143FullySharedEnvelope681
+BEGIN object I143FullySharedRewrite681
+PASS object I143FullySharedRewrite681
+BEGIN object I143FullySharedResume681
+PASS object I143FullySharedResume681
+BEGIN object I143AxisEnvelope681
+PASS object I143AxisEnvelope681
+BEGIN audit I143C681EnvelopeResume
+'Yulang.I143.C681.ConcreteEnvelope.inner_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ConcreteEnvelope.domain_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ConcreteEnvelope.least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ConcreteEnvelope.actual_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeRewrite.Atom.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeRewrite.detect_exact' depends on axioms: [propext]
+'Yulang.I143.C681.EnvelopeRewrite.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.actual_typed_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.actual_verified_certificate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.all_actual_results' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.actual_latency_preserved' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.row_scope_not_discarded' depends on axioms: [propext]
+'Yulang.I143.C681.EnvelopeResumeAudit.unknown_upper_scope_not_erased' depends on axioms: [propext]
+PASS audit I143C681EnvelopeResume
+BEGIN audit I143C681FullyShared
+'Yulang.I143.C681.FullySharedEnvelope.result_fresh_absorbs' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FullySharedEnvelope.strengthen_result' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FullySharedEnvelope.domain_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedEnvelope.least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedEnvelope.actual_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedRewrite.Atom.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedRewrite.detect_exact' depends on axioms: [propext]
+'Yulang.I143.C681.FullySharedRewrite.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedResume.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedResume.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedResume.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedAudit.typed_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedAudit.actual_certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedAudit.all_real_results' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedAudit.latent_row_present' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FullySharedAudit.no_merging_distinct_binder' depends on axioms: [propext]
+PASS audit I143C681FullyShared
+BEGIN audit I143C681AxisEnvelope
+'Yulang.I143.C681.AxisEnvelope.all_identities' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS audit I143C681AxisEnvelope
+REPLAY ENVELOPE PASS
+=== yulang-c681-replay-first.log ===
+BEGIN object I143IntervalWitness681
+PASS object I143IntervalWitness681
+BEGIN object I143Rectangles681
+PASS object I143Rectangles681
+BEGIN object I143FiniteDiagonal681
+PASS object I143FiniteDiagonal681
+BEGIN object I143ArgumentProjection681
+PASS object I143ArgumentProjection681
+BEGIN object I143RankPackets681
+PASS object I143RankPackets681
+BEGIN object I143RankBoundary681
+PASS object I143RankBoundary681
+BEGIN audit I143C681IntervalWitness
+'Yulang.I143.C681.IntervalWitness.meet_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.admissible_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.endpoints' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.implies_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.implies_one' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.failure_at_endpoint' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.excluded_lowers' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitness.excluded_uppers' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitnessAudit.empty_interval_is_vacuous' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitnessAudit.endpoints_can_hide_disjunction' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.IntervalWitnessAudit.mixed_failures_need_an_interior_type' depends on axioms: [propext, Quot.sound]
+PASS audit I143C681IntervalWitness
+BEGIN audit I143C681Projection
+'Yulang.I143.C681.Rectangles.split_arrow' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.Rectangles.probe_exact_mask' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.Rectangles.rectangles' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FiniteDiagonal.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FiniteDiagonal.singleton_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FiniteDiagonal.finite_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FiniteDiagonal.sharp' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ArgumentProjection.meet_at' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ArgumentProjection.branch_forces' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ArgumentProjection.observeArrow' depends on axioms: [propext]
+'Yulang.I143.C681.ArgumentProjection.outer_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ArgumentProjection.real_condition' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ProjectionAudit.actual_branches' depends on axioms: [propext]
+'Yulang.I143.C681.ProjectionAudit.finite_diagonal_three' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ProjectionAudit.control_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+PASS audit I143C681Projection
+BEGIN audit I143C681RankBoundary
+'Yulang.I143.C681.RankPackets.out_exact_mask' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankPackets.union_probe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankPackets.result_forces' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankPackets.source_arrow' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankPackets.target_arrow' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankPackets.repeat_domain' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundary.zero_ignores_input' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundary.shallow' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundary.rank_zero' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundary.rank_one' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundary.guard_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundary.real_split' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.RankBoundaryAudit.zero_can_miss_argument' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundaryAudit.one_detects_argument' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.RankBoundaryAudit.domain_depth_two_can_see_the_binder' depends on axioms: [propext]
+PASS audit I143C681RankBoundary
+REPLAY FIRST PASS
+=== yulang-c681-replay-regression.log ===
+BEGIN audit I143C681EntryRegression
+PASS audit I143C681EntryRegression
+REPLAY REGRESSION PASS
+=== yulang-c681-replay-second.log ===
+BEGIN object I143TagEquivariance681
+PASS object I143TagEquivariance681
+BEGIN object I143AdaptiveTags681
+PASS object I143AdaptiveTags681
+BEGIN object I143TagSlots681
+PASS object I143TagSlots681
+BEGIN object I143TagBundles681
+PASS object I143TagBundles681
+BEGIN object I143StableTagSupport681
+PASS object I143StableTagSupport681
+BEGIN object I143UniformBundles681
+PASS object I143UniformBundles681
+BEGIN object I143FreshBit681
+PASS object I143FreshBit681
+BEGIN object I143UnboundedBundles681
+PASS object I143UnboundedBundles681
+BEGIN object I143FiniteBundleBasis681
+PASS object I143FiniteBundleBasis681
+BEGIN object I143FreshUniversal681
+PASS object I143FreshUniversal681
+BEGIN object I143CandidateCheck681
+PASS object I143CandidateCheck681
+BEGIN audit I143C681AdaptiveTags
+'Yulang.I143.C681.TagEquivariance.ty_twice' depends on axioms: [propext]
+'Yulang.I143.C681.TagEquivariance.environment_twice' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.TagEquivariance.step' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagEquivariance.probe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagEquivariance.order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.AdaptiveTags.fixes' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AdaptiveTags.target_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.AdaptiveTags.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.AdaptiveTags.repeated_config' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagSlots.length_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagSlots.range' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagSlots.invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagSlots.bounded_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagBundles.alias_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagBundles.all_bundles_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.TagBundles.failure_bundles_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.AdaptiveTagsAudit.swap_does_not_rename_record_fields_or_effect_rows' depends on axioms: [propext]
+'Yulang.I143.C681.AdaptiveTagsAudit.swap_moves_variant_role_heads_only' depends on axioms: [propext]
+'Yulang.I143.C681.AdaptiveTagsAudit.literal_support_includes_nested_tags' depends on axioms: [propext]
+'Yulang.I143.C681.AdaptiveTagsAudit.aliases_reuse_first_fresh' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AdaptiveTagsAudit.swap_later_collision_preserves_aliases' depends on axioms: [propext, Quot.sound]
+PASS audit I143C681AdaptiveTags
+BEGIN audit I143C681UniformBundles
+'Yulang.I143.C681.StableTagSupport.eval_support' depends on axioms: [propext]
+'Yulang.I143.C681.StableTagSupport.graph_support' depends on axioms: [propext]
+'Yulang.I143.C681.StableTagSupport.close_observe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.StableTagSupport.close_supported' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.StableTagSupport.branch_support' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.StableTagSupport.guarded_support' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.UniformBundles.bundle_observe' depends on axioms: [propext]
+'Yulang.I143.C681.UniformBundles.domain_observe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.UniformBundles.guard_stable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundles.uniform_finite_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundles.closed_block_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundles.one_failed_bundle_refutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundlesAudit.exact_support_with_cycle' depends on axioms: [propext]
+'Yulang.I143.C681.UniformBundlesAudit.fixed_palette_for_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PASS audit I143C681UniformBundles
+BEGIN audit I143C681CandidateCheck
+'Yulang.I143.C681.FreshBit.source_trim' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshBit.target_representative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshBit.source_representative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UnboundedBundles.bounded_by_support' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FiniteBundleBasis.basis_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FiniteBundleBasis.rank_basis' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FiniteBundleBasis.closed_block_basis' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.root_fresh' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.lower_from_fresh' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.atom_to_top' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.self_fresh' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.FreshUniversal.exact_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.arbitrary_candidate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.real_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.uniform_candidate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.one_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheck.closed_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.CandidateCheckAudit.the_adaptive_check_accepts_the_top_candidate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.CandidateCheckAudit.fixed_test_counterexample' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.CandidateCheckAudit.finite_basis_with_two_named_tags' depends on axioms: [propext, Quot.sound]
+PASS audit I143C681CandidateCheck
+REPLAY SECOND PASS
+=== yulang-c681-replay-support.log ===
+BEGIN object I143ReferenceSupport681
+PASS object I143ReferenceSupport681
+BEGIN object I143AllTypeSupport681
+PASS object I143AllTypeSupport681
+BEGIN audit I143C681AllTypeSupport
+'Yulang.I143.C681.ReferenceSupport.eval' depends on axioms: [propext]
+'Yulang.I143.C681.ReferenceSupport.captured_finite' depends on axioms: [propext]
+'Yulang.I143.C681.ReferenceSupport.node_finite' depends on axioms: [propext]
+'Yulang.I143.C681.ReferenceSupport.block_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AllTypeSupport.state_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AllTypeSupport.any_support' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.AllTypeSupport.arbitrary_upper_one_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.AllTypeSupportAudit.old_and_external_states_have_uniform_support' depends on axioms: [propext,
+ Quot.sound]
+PASS audit I143C681AllTypeSupport
+REPLAY SUPPORT PASS
+=== yulang-c681-replay-view.log ===
+BEGIN object I143ResultView681
+PASS object I143ResultView681
+BEGIN audit I143C681ResultView
+'Yulang.I143.C681.ResultView.meet_probe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultView.probe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultView.result_order' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultView.target_full' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.ResultViewAudit.missing_output_is_not_top' depends on axioms: [propext, Quot.sound]
+PASS audit I143C681ResultView
+REPLAY VIEW PASS
+=== Focused import of all new C681 code ===
+Yulang.I143.C681.AllTypeSupport.arbitrary_upper_one_test (U : Yulang.Common.Ty) :
+  ∃ S,
+    Yulang.I143.C681.StableTagSupport.supported U S ∧
+      ∀ (key : Nat) (immediate : Yulang.Common.Row),
+        Yulang.I142.C677.Declarative (Yulang.I143.C680.FreeAxisFamily.input key 0 1) (U, immediate) ↔
+          Yulang.Common.Subtype
+            (Yulang.Common.arrow
+              (Yulang.I143.C681.ArgumentProjection.knownDomain
+                (Yulang.I143.C679.NoFiniteProbes.tagged (Yulang.I143.C681.AdaptiveTags.next S)))
+              Yulang.Common.rowEmpty Yulang.I143.C680.FreeAxisFamily.unitTy (Yulang.I143.C680.FreeAxisFamily.row key))
+            U
+Yulang.I143.C681.AxisEnvelope.all_identities {n : Nat} (i j k : Fin n) (ri ro : Yulang.Common.Row)
+  (r U : Yulang.Common.Ty) :
+  (∀ (ls : Fin n → Yulang.Common.Ty),
+      Yulang.Common.Subtype (Yulang.I143.C680.OrderedArrowMeet.atAxes i j k ri ro r ls) U) ↔
+    Yulang.Common.Subtype (Yulang.I143.C680.OrderedArrowMeet.envelope ri ro r) U
+Yulang.I143.C681.FullySharedResume.readback {s : Nat} (i : Yulang.I142.C677.Input s)
+  (valid : Yulang.I143.C681.FullySharedResume.check i = true) (out : Yulang.CommonEffectRequestGeneration.Computation)
+  (typed : Yulang.I142.C677.Declarative i out) :
+  ∃ a,
+    a ∈ (Yulang.I143.C681.FullySharedResume.resume i).alternatives ∧
+      ∃ rows values, Yulang.Common.CompEquivalent (a.instantiate rows values) out
+Yulang.I143.C681.ResultView.target_full (Q A R : Yulang.I143.C681.Rectangles.T) (ri ro : Yulang.Common.Row)
+  (rank : Nat) :
+  Yulang.CommonFinite.ProducerLeAt Yulang.Common.rowLe (rank + 1) Q (Yulang.CommonFinite.Ty.arrow A ri R ro) ↔
+    Yulang.CommonFinite.ProducerLeAt Yulang.Common.rowLe (rank + 1) Q
+        (Yulang.CommonFinite.Ty.bottom.arrow ri Yulang.CommonFinite.Ty.top ro) ∧
+      Yulang.I143.C681.Rectangles.accepts rank A (Yulang.I143.C681.Rectangles.branches Q) ∧
+        Yulang.CommonFinite.ProducerLeAt Yulang.Common.rowLe (rank + 1) (Yulang.I143.C681.ResultView.view Q) R
+PASS focused imports

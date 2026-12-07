@@ -11589,3 +11589,18 @@ import Audit.I143C680RecheckRuntime
 import Audit.I143C680RepeatedPartial
 import Audit.I143C680RepeatedResidual
 import Audit.I143C680SharedSandwich
+
+-- C681: focused proofs, actual readback, and explicit deeper counterexample.
+import Audit.I143C681AdaptiveTags
+import Audit.I143C681AllTypeSupport
+import Audit.I143C681AxisEnvelope
+import Audit.I143C681CandidateCheck
+import Audit.I143C681DeeperBoundary
+import Audit.I143C681EntryRegression
+import Audit.I143C681EnvelopeResume
+import Audit.I143C681FullyShared
+import Audit.I143C681IntervalWitness
+import Audit.I143C681Projection
+import Audit.I143C681RankBoundary
+import Audit.I143C681ResultView
+import Audit.I143C681UniformBundles
