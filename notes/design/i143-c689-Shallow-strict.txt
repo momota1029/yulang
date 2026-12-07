@@ -1,0 +1,11 @@
+'Yulang.I143.C689.ShallowBoundary.body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.ShallowBoundary.lambda_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.ShallowBoundary.cannot_hide_row' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.ShallowBoundary.cannot_return_pure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.ShallowAudit.distinct_declarations_still_have_raw_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.ShallowAudit.distinct_declarations_not_uniform' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.ShallowAudit.actual_return_not_pure' depends on axioms: [propext, Classical.choice, Quot.sound]
