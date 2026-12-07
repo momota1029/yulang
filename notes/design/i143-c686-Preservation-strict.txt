@@ -1,0 +1,8 @@
+'Yulang.I143.C686.Preservation.settled685' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.Preservation.settled684' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.Preservation.chosen_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.Preservation.pending_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.Preservation.rejected_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.Preservation.handler_weakening' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.Preservation.readback_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C686.PreservationAudit.exact_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
