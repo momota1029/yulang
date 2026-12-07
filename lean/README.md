@@ -4968,3 +4968,18 @@ record defaults; required and optional reads need not agree. Nested
 authored guards exercise successful recovery and preserved deferral.
 General completeness and principality are not claimed, and no
 compiler or solver policy is changed. See [C686](../notes/handoff/dots-cycle-686.md).
+
+### C687: certified source recovery, with completeness and principality separated
+
+`Yulang.I143.C687.VariantPathResume.final_exact` gives exact representability for
+all declaratively typed outputs of an admissible resolved AST when a
+check computed from that AST passes. It combines direct/prepared C677,
+C678 deferred resumption, and source-backed nested cell/arrow/product/variant
+recovery. An unchecked outcome retains its genuine residual; this is
+not unconditional completeness. The new entry leaves the frozen entry
+and previous declarations unchanged. The single-scheme subsumption
+criterion is separate. `echo`, pure `strip`/`strip2`, `one`, and all captured
+rows of `both` have scoped proofs; `send` is proved only at fixed family
+arguments, not at a generalized symbolic family center. See the
+[cycle report](../notes/handoff/dots-cycle-687.md) and
+[next exact obligation](../notes/design/i143-c687-next-obligation.md).

@@ -1,0 +1,49 @@
+# C687 focused verification
+
+Official Lean 4.35.0, verified toolchain revision eb6cafb; direct -j 1 --trust=0 -DwarningAsError=true.
+44 new module sources, 21 phase audit sources, 50 phase executable guards,
+241 distinct phase axiom queries; additional combined focused root: 6 guards and 11 repeated axiom queries.
+Local kernel build and independent Git-blob source replay compiled every new module and audit.
+Prior already-built objects were reused separately from fresh C687 objects; no whole-package claim.
+Input source SHA-1s, phase strict outputs, and focused output agreed byte-for-byte.
+Executable guards and kernel-checked theorem certificates are distinct; guards are not axiom-free theorem witnesses.
+Only propext, Classical.choice, and Quot.sound occur in audit outputs; some lemmas use fewer.
+No whole project build, CI, Rust, or supervisor integration run was requested or attempted.
+
+## Phase audits (local and published-blob replay)
+01  dfbfd7ab31f4fcc11505b9c365e83148e6328a99  VariantBound  PASS
+02  b471c5df5940b8a12a69524a7eca4fc1085157ea  MixedResume  PASS
+03  79fa22cb3b15bd49d37c5e13c8ca13cd06031085  TopDependent  PASS
+04  619460bc301575b5dc4f2be3a5d942554624f12f  Spine  PASS
+05  7ad4e591e2ba557c2478e8cebe4c399e253a2618  Echo  PASS
+06  f26e80af9edde3ab5f8960ec489464033d43a83d  LiteralReject  PASS
+07  bec0d9d76a650bc046324ea5845b67e41d95b2ba  StripAndOne  PASS
+08  61f51b548ae76cbba053f23cd4e3c9a31d4954fa  FixedSendAudit  PASS
+09  e2817ad06fd1a3a4180083fd5b92af64badca093  CapturedBothAudit  PASS
+10  1536634c099c543c0993b74a558426bbe9e85eb0  ClauseBudgetAudit  PASS
+11  fa049c8fc0662efaad2326aaee5640a0032d99a4  NegativeTemplate  PASS
+12  664abbaaa67fa1130b3018bdb294b108243f1f8c  CapturedReadback  PASS
+13  cf175321c5623f442aa13432d5cde7d328fcc5b1  CheckedImage  PASS
+14  4ee6d33218b8fb8cdff3052a6707bc0197506ba3  PipelineImage  PASS
+15  cf427fae7e1d7481569ced7f174c14d5d09c5386  ScopedPrincipality  PASS
+16  a6858b5a8ae2e6666e104e187256edd2f55ca5cb  Compound  PASS
+17  6e95ad637d7e7d51f11fadcd0a07e8ba2ab03b55  Product  PASS
+18  85a82ad0ac2514cd32cb0bbf480297cb6bbcfc20  CycleEntry  PASS
+19  ed38935f708edab82445323c782135132de9ee40  ProductDependent  PASS
+20  ebeae4a45b06efc3d95a329e83b44358637a1874  FinalEntry  PASS
+21  da0500289e67f1d9ec0affc9e7a2d52a6f03ac09  VariantPath  PASS
+
+## Combined focused root (both exits 0, exact output)
+'Yulang.I143.C687.FinalCheckedEntry.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.FinalCheckedEntry.pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.principal_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.FinalCheckedAudit.keeps_both' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ProductDomain.exact_upper' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.ProductDependent.envelope' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.DeferredReceipt.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.ScopedPrincipalityAudit.fixed_send_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C687.EchoAudit.actual_return_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.VariantPathResume.final_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.VariantDomain.at_port' depends on axioms: [propext, Quot.sound]
