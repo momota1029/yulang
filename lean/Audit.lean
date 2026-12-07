@@ -11516,3 +11516,6 @@ import Audit.I137C663
 
 -- C674: independent resolver and authored-path / row controls.
 import Audit.I140C674
+
+-- C675: fixed I-141 contract and actual recursive AST inference controls.
+import Audit.I141C675

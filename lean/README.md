@@ -4885,3 +4885,8 @@ the admitted source fragment and remaining obligations.
 - `Yulang.I140NamedScopeResolve674` separates authored resolution judgments from the executable scan. `Yulang.I140NameResolutionExact674` proves `Dots.I140.C674.resolve_exact` to relate them on all input trees and reference paths in this fragment.
 - `Dots.I140.C674.all_rows` identifies all and only the unrestricted assignments over original row binders for the one-call fragment; `familyHead_path_exact` rules out collisions of the adapter on distinct written paths. Focused audit: `Audit.I140C674`. See `notes/design/i140-c674/README.md` for scope, controls, and replay.
 - This covers one band and single-name imports to direct declarations. It does not certify full source semantics, wildcards/import chains, Rust parser or inference integration, or the full package build. C672 and C673 are unchanged.
+
+### C675: I-141 resolved recursive effect core
+
+- Defines and freezes `Yulang.I141.C675.ResolvedRecursiveCoreSoundnessI141C675` before proving it. The independent typing judgement uses the resolved expression and declared environment. The executable path runs the finite signed row/value solver, and retains unsupported formulas without returning a solution.
+- Focused `Audit.I141C675` checks actual AST inputs, including shallow handling, removal of the handler, and protected/released effects. The frozen `Prop` is not a proved theorem in C675. See `notes/design/i141-c675/README.md`.

@@ -10742,3 +10742,6 @@ import Yulang.I137C663Prefix
 
 -- C674: I-140 written-path resolution and independent row correspondence.
 import Yulang.I140FamilyNameIdentity674
+
+-- C675: fixed I-141 resolved recursive core inference contract (not its proof).
+import Yulang.I141ResolvedCore675
