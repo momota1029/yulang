@@ -1,0 +1,9 @@
+'Yulang.I143.C689.UnionPlanResume.leaf_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionPlanResume.check_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionPlanResume.checked_output' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionPlanResume.returns_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnionResumeAudit.actual_union_resume' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.UnionResumeAudit.checked_result_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnionResumeAudit.still_typed_without_legacy_candidates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
