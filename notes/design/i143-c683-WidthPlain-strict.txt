@@ -1,0 +1,3 @@
+'Yulang.I143.C683.WidthPlainAudit.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.WidthPlainAudit.all_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.WidthPlainAudit.least_present' depends on axioms: [propext, Classical.choice, Quot.sound]
