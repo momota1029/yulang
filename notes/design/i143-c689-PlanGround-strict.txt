@@ -1,0 +1,8 @@
+'Yulang.I143.C689.PlanGround.ground_leaf' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGround.canonical_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGround.exact_commutation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGround.exact_pending_ground' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGround.actual_ground_after_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGroundAudit.receipt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGroundAudit.grounded_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.PlanGroundAudit.actual_infer_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
