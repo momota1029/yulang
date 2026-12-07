@@ -1,0 +1,5 @@
+# C681: adaptive representatives for a single-tag subfamily
+
+Correction to the initial rank-boundary sketch: Common.observeTy 0 already preserves the root constructor. The projected repeated domain is independent of the binder at depths 0 and 1, not at depth 2; the audit distinguishes Bool and Unit there. Low probe ranks 0 and 1 are controlled by top as described.
+
+New subgoal: finite contextual producer order is invariant under a bijective renaming of variant tags only, including variant role heads, observer parameter types and nested variant observations. Record fields, effect keys, masks and rows do not get renamed. Formalize the map and its involutive special case needed for a transposition. If a finite target contains neither i nor j, then that order treats a repeated single-tag substitution i and j the same at any fixed rank. Hence for this subfamily one can check the relevant finite support and one fresh tag of that particular target. This is adaptive and does not contradict C680's fixed-sample counterexample, nor does it decide arbitrary Common binders or arbitrary-depth families.
