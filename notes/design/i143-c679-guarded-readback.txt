@@ -1,0 +1,3 @@
+'Yulang.I143.C679.GuardedFinish.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.GuardedFinish.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C679.GuardedFinish.rejected_after_deferred' depends on axioms: [propext, Classical.choice, Quot.sound]
