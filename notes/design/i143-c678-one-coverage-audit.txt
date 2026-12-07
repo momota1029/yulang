@@ -1,0 +1,1 @@
+'Yulang.I143.C678.OneCoverage.readback_pure_and_weakens' depends on axioms: [propext, Classical.choice, Quot.sound]

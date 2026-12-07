@@ -11550,3 +11550,7 @@ import Audit.I143C678PairTree
 
 -- C678: collision criterion for signed residuals under family-argument specialization.
 import Audit.I143C678FamilyTransport
+
+-- C678: the actual mirror is recognized by the new matcher; one uses a real pure readback.
+import Audit.I143C678PairTreeMatcher
+import Audit.I143C678OneCoverage

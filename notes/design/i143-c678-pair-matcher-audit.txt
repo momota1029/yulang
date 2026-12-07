@@ -1,0 +1,5 @@
+'Yulang.I143.C678.PairTreeMatcher.Tree.max_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.PairTreeMatcher.check_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.PairTreeMatcher.universal_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.PairTreeMatcher.Audit.real_pair_observed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.PairTreeMatcher.Audit.real_mirror_observed' depends on axioms: [propext, Classical.choice, Quot.sound]
