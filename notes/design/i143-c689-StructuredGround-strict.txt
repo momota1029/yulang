@@ -1,0 +1,11 @@
+'Yulang.I143.C689.StructuredProfile.complete_menu' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.StructuredProfile.member_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StructuredProfile.uses_returned_reference' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StructuredProfile.actual_has_principal_at_gate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.StructuredProfile.actual_has_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StructuredGroundAudit.pair_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StructuredGroundAudit.arrow_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StructuredGroundAudit.recovered_pair' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.StructuredGroundAudit.recovered_arrow' depends on axioms: [propext, Classical.choice, Quot.sound]
