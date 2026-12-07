@@ -1,0 +1,16 @@
+'Yulang.I143.C681.StableTagSupport.eval_support' depends on axioms: [propext]
+'Yulang.I143.C681.StableTagSupport.graph_support' depends on axioms: [propext]
+'Yulang.I143.C681.StableTagSupport.close_observe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.StableTagSupport.close_supported' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.StableTagSupport.branch_support' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.StableTagSupport.guarded_support' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.UniformBundles.bundle_observe' depends on axioms: [propext]
+'Yulang.I143.C681.UniformBundles.domain_observe' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C681.UniformBundles.guard_stable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundles.uniform_finite_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundles.closed_block_test' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundles.one_failed_bundle_refutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.UniformBundlesAudit.exact_support_with_cycle' depends on axioms: [propext]
+'Yulang.I143.C681.UniformBundlesAudit.fixed_palette_for_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
