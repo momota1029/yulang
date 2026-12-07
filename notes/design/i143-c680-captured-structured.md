@@ -1,0 +1,7 @@
+# C680 — capture-aware structured upper factoring
+
+I-143 completeness deadline, cycle 3 of the original C678 contract. Frozen candidate and counterexamples stay byte-identical; no new general completeness promise. Initial live integration and inbox unchanged.
+
+On the *actual* annotated application from C679, tracing binder identities shows that its provisional upper substitution **does** transfer the literal two-arrow bound to the comparison for k. Normalization was still blocked: the atom is inside conjunctions and a narrow inner existential, not the entire body of the one-rigid-type quantifier. It is inaccurate to diagnose only a failed upper-bound transfer.
+
+Plan: maintain a scope view into the captured environment plus the one rigid source binder. The exact existing capture-lowering checker must account for **every** referenced computation component. Reuse the published structured-upper recognizer on both lowered endpoints. Only factor from conjunctions, extending the scope view with no mapping for new existential witnesses. Do not move tests through a live disjunction or a different universal. For every original formula and captured valuation, the emitted structured constraints plus retained universal residual must have the same models. Then test actual returned alternatives and readback on the annotated AST. No concrete type enumeration for the unannotated counterexample, no semantics or solver answers added to the input.
