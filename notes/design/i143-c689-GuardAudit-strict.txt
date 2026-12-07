@@ -1,0 +1,11 @@
+'Yulang.I143.C689.UnsupportedGrammar.alternatives_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnsupportedGrammar.supported_rejection_unchanged' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.UnsupportedGrammar.actual_deferral' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnsupportedGrammar.returned_unchanged_if_supported' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.UnsupportedGrammar.residual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.UnsupportedGrammar.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.GuardAudit.newly_pending_preserves_model' depends on axioms: [propext, Classical.choice, Quot.sound]
