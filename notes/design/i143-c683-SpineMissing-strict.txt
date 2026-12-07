@@ -1,0 +1,3 @@
+'Yulang.I143.C683.SpineMissingKernel.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.SpineMissingKernel.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.SpineMissingKernel.exact_return' depends on axioms: [propext, Classical.choice, Quot.sound]
