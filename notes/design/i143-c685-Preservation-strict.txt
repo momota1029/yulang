@@ -1,0 +1,5 @@
+'Yulang.I143.C685.Preservation.settled' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.Preservation.earlier_alternatives' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.Preservation.accepted_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.Preservation.pending_same_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C685.Preservation.rejected_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
