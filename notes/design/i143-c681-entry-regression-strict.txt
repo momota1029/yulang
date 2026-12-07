@@ -1,0 +1,1 @@
+Runtime matrix: five positives, a rigid contradiction and a malformed key collision all preserved their observed outcomes.
