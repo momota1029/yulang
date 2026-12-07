@@ -1,0 +1,6 @@
+'Yulang.I143.C689.LiteralResume.argument_lower' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.LiteralResume.body_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.LiteralResume.lambda_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.BaseOrder.base_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.LiteralAudit.top_allows_literal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.LiteralAudit.int_blocks_literal' depends on axioms: [propext, Classical.choice, Quot.sound]
