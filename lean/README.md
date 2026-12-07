@@ -4895,3 +4895,7 @@ the admitted source fragment and remaining obligations.
 
 - `Yulang.I141.C676.resolved_recursive_core_sound676` proves the unchanged C675 contract: all alternatives actually returned by `infer`, under all free row and value parameters, satisfy independent typing of the original input. This includes both successful normalisation paths; a retained residual returns no alternative. It does not assert completeness or principality.
 - The focused audit is `Audit.I141C676`; see `notes/handoff/dots-cycle-676.md` for build, replay, and scope.
+
+### C677 / I-142 resolved recursive core soundness freeze
+
+`Yulang.I142.C677.ResolvedRecursiveCoreSoundnessI142C677` is a fixed proposition, not yet proved. The input separates resolved operation identities and requires unique operation keys, supports external computation annotations with immediate effect heads, and retains explicit boundary and handler permission data. The focused `Audit.I142C677` exercises the actual new entry. C675 and C676 are unchanged. See `notes/handoff/dots-cycle-677.md`.

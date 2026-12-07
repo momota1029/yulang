@@ -10748,3 +10748,6 @@ import Yulang.I141ResolvedCore675
 
 -- C676: proof of the frozen I-141 resolved recursive core soundness contract.
 import Yulang.I141ResolvedCoreSound676
+
+-- C677: frozen I-142 contract (theorem itself not yet proved).
+import Yulang.I142ResolvedCore677

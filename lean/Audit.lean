@@ -11522,3 +11522,6 @@ import Audit.I141C675
 
 -- C676: proof, axioms and actual recursive AST controls.
 import Audit.I141C676
+
+-- C677: I-142 fixed-contract actual AST controls.
+import Audit.I142C677
