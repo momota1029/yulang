@@ -1,0 +1,5 @@
+# I-143 C683 design
+
+Consume only actual DefaultResume deferred results. Reconstruct an original one-sided universally quantified atom (including all row terms and references). A default with literal exactEmpty must actively retain and parse the fallback. A default on an explicit same-name single open-width field retains the source payload instead; C682's observation equivalence, including the depth-zero duplicate, justifies this. Distinct-name single field remains the previous rule. Arrow, pair and variant propagation must use the checked modular envelope at each child. Leave unsupported active terms and two-sided dependencies intact. The original compiled entries and all fixed contracts remain unchanged.
+
+Test exact-empty, same-label and pair-wrapped default on the actual prior ASTs. Preserve the exact independent declarative model sets, including latent effect head. Readback requires the existing complete clause certificate and never presumes existence from input data. Recheck with official Lean 4.35.0, trust=0, warnings fatal, focused only. Find and preserve a new actual boundary if general completeness is still false.
