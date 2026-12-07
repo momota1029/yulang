@@ -1,0 +1,1 @@
+Runtime guards pass: unmodified normalized fallback, both result annotations [12,17,1,0,0,0,2,0].
