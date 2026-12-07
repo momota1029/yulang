@@ -1,0 +1,16 @@
+'Yulang.I143.C689.MinimalUnionCounterexample.well_kind' does not depend on any axioms
+'Yulang.I143.C689.MinimalUnionCounterexample.typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.MinimalUnionCounterexample.raw_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.MinimalUnionCounterexample.normalized_input_has_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.MinimalUnionCounterexample.rejected_when_normalized_empty' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.MinimalUnionCounterexample.contradiction_if_frozen_rejects' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.MinimalUnionFailureAudit.same_actual_ast' does not depend on any axioms
+'Yulang.I143.C689.MinimalUnionFailureAudit.minimal_failure_if_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
