@@ -11543,3 +11543,7 @@ import Audit.I143C678Recovery
 import Audit.I143C678KernelReplay
 import Audit.I143C678Mirror
 import Audit.I143C678EchoCoverage
+
+-- C678: same captured row with two independent actual local row instantiations, and pair-tree extrema.
+import Audit.I143C678BothCoverage
+import Audit.I143C678PairTree

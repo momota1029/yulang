@@ -10768,3 +10768,7 @@ import Yulang.I143ScopedLower678
 import Yulang.I143MixedFactor678
 import Yulang.I143ScopedResumeTrial678
 import Yulang.I143NoRigidRecovery678
+
+-- C678: actual direct-clause grammar recovery and algebraic support for nested ordered pairs.
+import Yulang.I143DirectRecovery678
+import Yulang.I143PairTreeExtrema678

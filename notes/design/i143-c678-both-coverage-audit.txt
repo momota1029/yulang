@@ -1,0 +1,6 @@
+'Yulang.I143.C678.DirectRecovery.clauseCheck_grammar' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C678.DirectRecovery.infer_direct_members' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.DirectRecovery.infer_direct_recovers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.BothCoverage.actualChecked' depends on axioms: [propext]
+'Yulang.I143.C678.BothCoverage.actual_both_all' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C678.BothCoverage.shared_capture_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
