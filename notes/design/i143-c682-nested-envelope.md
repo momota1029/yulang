@@ -1,0 +1,9 @@
+# I-143 C682: nested arrow envelope design
+
+C681 leaves an actual typed handler pending after adding one arrow to the operation response. Keep the original declarative relation and frozen contracts byte-for-byte; this work only adds separate checked components.
+
+Start with trees of leaves and pure arrows (or fixed rows if the proof naturally carries them). For finite observation depth, comparison rank, and a concrete query Q, assign one tag absent from Q to every open leaf. Prove by structural induction that a successful comparison toward/from that test yields comparison toward/from the corresponding polar envelope. Arrow inputs reverse polarity and decrease comparison rank; results do not decrease comparison rank. At zero rank no input observation is made. At zero unfolding depth some inputs are already bottom. A source uses the universal low/high packets; a target retains the same existential input-branch witness and uses the result-demand view, with the separate nonempty gate. Check that transformed queries still avoid the tag.
+
+Only after the finite result, lift to concrete Subtype through observeTy and the existing outer packet theorem. The reverse comparison is ordinary variance. Aim to cover the actual deeper handler while retaining captured rows and exact local-binder identities. If a term has fixed structure outside this grammar, keep its residual; no unsupported head, symbolic send, general completeness, or principality follows. A new continuation may consume only actual infer output and may emit an alternative only with every checked normalized clause; model-set equality and exact AST readback are separate obligations.
+
+Reconstruct the previous source closure from the pinned GitHub tree after environment reset. Recheck at Lean 4.35.0 with -j 1 --trust=0 -DwarningAsError=true and audit axioms. A runtime guard is not a proof.
