@@ -1,0 +1,7 @@
+'Yulang.I143.C687.Subsumption.comp_trans' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.Subsumption.typing' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.Subsumption.declarative' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.Subsumption.equivalent' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C687.CheckedImage.resume_of_direct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CheckedImage.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CheckedImage.checked_no_alternative' depends on axioms: [propext, Classical.choice, Quot.sound]
