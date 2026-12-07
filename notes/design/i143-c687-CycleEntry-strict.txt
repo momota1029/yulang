@@ -1,0 +1,14 @@
+'Yulang.I143.C687.CycleEntry.later_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.unchecked_fallback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.principal_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntry.retains_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntryAudit.unchecked_control_has_a_declarative_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C687.CycleEntryAudit.checked_captures' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntryAudit.exact_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntryAudit.echo_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C687.CycleEntryAudit.one_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
