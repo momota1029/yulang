@@ -1,0 +1,8 @@
+'Yulang.I143.C684.OpenOnly.optional_mask' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.OpenOnly.profile' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.MixedUnion.concrete_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.OpenDefault.concrete_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.OpenPiece.missing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.OpenResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.OpenAudit.rosters' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.OpenAudit.unknown_not_fallback' depends on axioms: [propext, Classical.choice, Quot.sound]

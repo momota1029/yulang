@@ -1,0 +1,103 @@
+import Yulang.I143OptionalOnly684
+
+/-! A tied profile with an open baseline outside the explicit labels. -/
+namespace Yulang.I143.C684.OpenOnly
+
+open Common (Ty Row rowLe)
+open CommonFinite (ProbeAt ProbeStep MaskedProbeAt MaskedProbeStep)
+open C681.Rectangles (T)
+open C682.CovariantChannels (E O)
+open Yulang.I143.C682
+open C683.WidthTable (flat profile)
+
+def surface (p : Nat → T) (mandatory constrained : List Nat) : T :=
+  .inter (flat false p mandatory) (.union (flat false p constrained) .exactEmpty)
+
+def concrete (p : Nat → Ty) (mandatory constrained : List Nat) : Ty :=
+  .inter (C683.WidthTable.concrete false p mandatory)
+    (.union (C683.WidthTable.concrete false p constrained) Common.exactEmpty)
+
+open SplitChannels (Tracks mask_inter)
+
+theorem observe_zero (p : Nat → Ty) (m c : List Nat) :
+    Common.observeTy 0 (concrete p m c) = surface (fun _ => .bottom) m c := by
+  unfold concrete surface
+  change CommonFinite.Ty.inter (Common.observeTy 0 (C683.WidthTable.concrete false p m))
+    (.union (Common.observeTy 0 (C683.WidthTable.concrete false p c)) .exactEmpty) = _
+  rw [C683.WidthTable.observe_zero,C683.WidthTable.observe_zero]
+
+theorem observe_succ (d : Nat) (p : Nat → Ty) (m c : List Nat) :
+    Common.observeTy (d+1) (concrete p m c) = surface (fun l => Common.observeTy d (p l)) m c := by
+  unfold concrete surface
+  change CommonFinite.Ty.inter (Common.observeTy (d+1) (C683.WidthTable.concrete false p m))
+    (.union (Common.observeTy (d+1) (C683.WidthTable.concrete false p c)) .exactEmpty) = _
+  rw [C683.WidthTable.observe_succ,C683.WidthTable.observe_succ]
+
+open OptionalOnly (mask_union)
+
+theorem field_mask (p : Nat → T) (m c : List Nat)
+    (l r : Nat) (e : E) (h : List Nat) (o : O) :
+    MaskedProbeAt rowLe r e h (surface p m c) (.field l o) ↔
+      (l ∈ m ∧ l ∉ h) ∧ ProbeAt rowLe r e (p l) o := by
+  unfold surface
+  rw [mask_inter,mask_union,C683.WidthTable.field_mask,C683.WidthTable.field_mask]
+  have no : ¬ MaskedProbeAt rowLe r e h .exactEmpty (.field l o) := by
+    cases r <;> simp [MaskedProbeAt,MaskedProbeStep]
+  simp [no]
+
+theorem optional_mask (p : Nat → T) (m c : List Nat)
+    (sub : ∀ j ∈ m, j ∈ c) (l r : Nat) (e : E) (h : List Nat) (o : O) :
+    MaskedProbeAt rowLe r e h (surface p m c) (.optional l o) ↔
+      profile false c l h (ProbeAt rowLe r e (p l) o) o := by
+  unfold surface
+  rw [mask_inter,mask_union,C683.WidthTable.optional_mask,C683.WidthTable.optional_mask]
+  have ex : MaskedProbeAt rowLe r e h .exactEmpty (.optional l o) ↔
+      l ∉ h ∨ o = .trivial := by
+    cases r <;> simp [MaskedProbeAt,MaskedProbeStep]
+  rw [ex]
+  by_cases mc : l ∈ c
+  · by_cases mm : l ∈ m <;> by_cases mh : l ∈ h <;>
+      simp [profile,mc,mm,mh] <;> grind
+  · have mm : l ∉ m := fun hm => mc (sub l hm)
+    by_cases mh : l ∈ h <;> simp [profile,mc,mm,mh]
+
+theorem channel (p : Nat → T) (m c : List Nat) (sub : ∀ j ∈ m, j ∈ c)
+    (l r : Nat) (e : E) (opt : Bool) (o : O) (act : Tracks m c opt l) :
+    ProbeAt rowLe r e (surface p m c) (FieldChannels.wrap opt l o) ↔
+      ProbeAt rowLe r e (p l) o := by
+  cases opt
+  · have h := field_mask p m c l r e [] o
+    have mem : l ∈ m := act
+    simp only [mem,List.not_mem_nil,not_false_eq_true,and_true,true_and] at h
+    cases r <;> exact h
+  · have h := optional_mask p m c sub l r e [] o
+    have mem : l ∈ c := act
+    simp [profile,mem] at h
+    have h' := h.trans ⟨fun a => a.elim id (fun q => q ▸ CommonFinite.probeAt_trivial _ _),Or.inl⟩
+    cases r <;> exact h'
+
+theorem off_channel (p q : Nat → T) (m c : List Nat) (sub : ∀ j ∈ m, j ∈ c)
+    (l r : Nat) (e : E) (opt : Bool) (o : O) (act : ¬ Tracks m c opt l) :
+    ProbeAt rowLe r e (surface p m c) (FieldChannels.wrap opt l o) ↔
+      ProbeAt rowLe r e (surface q m c) (FieldChannels.wrap opt l o) := by
+  cases opt
+  · have a := field_mask p m c l r e [] o
+    have b := field_mask q m c l r e [] o
+    have mem : l ∉ m := act
+    simp only [mem,false_and] at a b
+    cases r <;> exact a.trans b.symm
+  · have a := optional_mask p m c sub l r e [] o
+    have b := optional_mask q m c sub l r e [] o
+    have mem : l ∉ c := act
+    simp [profile,mem] at a b
+    cases r <;> exact a.trans b.symm
+
+theorem other (p q : Nat → T) (m c : List Nat) (r : Nat) (e : E) (o : O)
+    (off : ∀ opt l sub, o ≠ FieldChannels.wrap opt l sub) :
+    ProbeAt rowLe r e (surface p m c) o ↔ ProbeAt rowLe r e (surface q m c) o := by
+  unfold surface
+  rw [CommonFinite.probeAt_inter,CommonFinite.probeAt_inter,CommonFinite.probeAt_union,CommonFinite.probeAt_union]
+  exact or_congr (C683.WidthTable.other false p q m r e o off)
+    (and_congr (C683.WidthTable.other false p q c r e o off) Iff.rfl)
+
+end Yulang.I143.C684.OpenOnly

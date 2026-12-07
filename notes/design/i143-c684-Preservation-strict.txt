@@ -1,0 +1,3 @@
+'Yulang.I143.C684.Preservation.keeps_definite' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.Preservation.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.Preservation.all_instances_sound' depends on axioms: [propext, Classical.choice, Quot.sound]

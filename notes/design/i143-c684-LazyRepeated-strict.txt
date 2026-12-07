@@ -1,0 +1,2 @@
+'Yulang.I143.C684.LazyRepeated.certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.LazyRepeated.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
