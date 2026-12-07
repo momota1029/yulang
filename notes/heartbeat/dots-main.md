@@ -3,9 +3,9 @@
 cycle: 686
 status: running
 started: 2026-12-07T19:32:41.000Z
-updated: 2026-12-07T19:33:03.598Z
-elapsed_min: 0.38
-activity: C685 の完了と同じ I-143 を確認。未確定型・行を保つ表現を調査。
+updated: 2026-12-07T19:42:41.002Z
+elapsed_min: 10.00
+activity: 未知行の比較を厳格検証。行のみの節・スキームでは足りない反例を確認。
 workspace: /tmp/yulang-c686-work
 last_local_commit: none
-resume_hint: 元の AST と既存の健全性・完全性命題は変更しない。
+resume_hint: 既存の choose/instantiateRows の像を調べ、型制約を残す案と区別する。
