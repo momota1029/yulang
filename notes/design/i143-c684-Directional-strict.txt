@@ -1,0 +1,7 @@
+'Yulang.I143.C684.Directional.Selector.achieved' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.Directional.arrowLower' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.Directional.arrowUpper' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.DirectionalPiece.union_attained' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.DirectionalPiece.inter_attained' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C684.DirectionalResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C684.DirectionalAudit.remaining_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
