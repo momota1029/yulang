@@ -3,9 +3,9 @@
 cycle: 688
 status: running
 started: 2026-12-07T21:32:48.520Z
-updated: 2026-12-07T21:42:48.521Z
-elapsed_min: 10.00
-activity: Cross-polarity recovery and generic fresh-root removal now verified; actual deeply nested controls recover.
+updated: 2026-12-07T21:52:48.522Z
+elapsed_min: 20.00
+activity: Authoritative symbolic center receipt, signed-row specialization and fixed-input readbacks staged; polar record transport under audit.
 workspace: /tmp/yulang-c688-work
 last_local_commit: none
-resume_hint: Continue symbolic family-center boundary, then one-sided signed templates and focused replay.
+resume_hint: Finish verified record recovery and separate scope from the still-unproved general symbolic inference theorem.
