@@ -1,0 +1,17 @@
+'Yulang.I143.C688.PolarEnvelope.union' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarEnvelope.inter' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarEnvelope.fn' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarEnvelope.pair' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarEnvelope.variant' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarMeet.rootBound' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarMeet.meet' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.PolarMeet.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.PolarAudit.has_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.PolarAudit.same_negative_source' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.PolarAudit.negative_endpoints' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.PolarAudit.actual_positive_image' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.PolarAudit.negative_union_still_typable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.PolarAudit.standalone_positive_union_checked' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.PolarAudit.opposite_polarity_not_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
