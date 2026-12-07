@@ -1,0 +1,8 @@
+'Yulang.I143.C688.CheckedFinal.lifts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.retains_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinal.principal_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinalAudit.track_actual_control' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedFinalAudit.captures_checked' depends on axioms: [propext, Classical.choice, Quot.sound]

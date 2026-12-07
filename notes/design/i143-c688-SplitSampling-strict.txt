@@ -1,0 +1,6 @@
+'Yulang.I143.C688.SplitSampling.lower_from_override' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SplitSampling.lower_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.SplitSampling.sample_compare' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SplitSampling.below_lower_fails' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SplitSampling.diagonal_lower_rejected' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C688.SplitSamplingAudit.factor_real_domain' depends on axioms: [propext, Quot.sound]
