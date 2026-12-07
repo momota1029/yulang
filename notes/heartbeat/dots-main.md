@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 682
-status: completed
-started: 2026-12-07T15:31:53.565Z
-updated: 2026-12-07T16:21:53.567Z
-elapsed_min: 50.00
-activity: 深い矢印・ペアと variant・必須フィールド・別ラベル default の実例を回収。exact-empty の実反例と最小型を証明
-workspace: /tmp/yulang-c682-work
+cycle: 683
+status: running
+started: 2026-12-07T16:31:40.770Z
+updated: 2026-12-07T16:32:04.115Z
+elapsed_min: 0.39
+activity: 公開済み C682 を再確認。exact-empty の既定値を残す別入口を検証
+workspace: /tmp/yulang-c683-work
 last_local_commit: none
-resume_hint: 固定済み入口と一般完全性の反証を保存。次は exact-empty の閉じた末尾を保つ再開入口。[次の作業範囲](../design/i143-c682-next.md)
-report: notes/handoff/dots-cycle-682.md
+resume_hint: C682 の固定入口を保存。exact-empty と同ラベルの再開と厳格監査。
