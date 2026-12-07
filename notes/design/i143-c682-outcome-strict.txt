@@ -1,0 +1,5 @@
+'Yulang.I143.C682.OutcomeAudit.some_alternative' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.nested_inferred' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.default_inferred' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.closed_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C682.OutcomeAudit.actual_closed_residual' depends on axioms: [propext, Classical.choice, Quot.sound]
