@@ -1,0 +1,7 @@
+'Yulang.I143.C683.WidthUnionView.mask_join' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.WidthUnionView.concrete_join' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.UnionFrame.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.LayoutMerge.cover_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C683.LayoutMerge.same_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.LayoutMerge.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.LayoutAudit.declarative_top' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,8 @@
+'Yulang.I143.C683.OpenOverlap.mask_join' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.OpenOverlap.concrete_join' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.WidthInterView.mask_meet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.WidthInterView.concrete_meet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.InterFrame.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.OverlapMerge.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.MeetMerge.merge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C683.LatticeAudit.admissible_closedMismatch' depends on axioms: [propext, Classical.choice, Quot.sound]
