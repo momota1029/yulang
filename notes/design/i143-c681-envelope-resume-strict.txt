@@ -1,0 +1,21 @@
+'Yulang.I143.C681.ConcreteEnvelope.inner_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ConcreteEnvelope.domain_replace' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ConcreteEnvelope.least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.ConcreteEnvelope.actual_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeRewrite.Atom.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeRewrite.detect_exact' depends on axioms: [propext]
+'Yulang.I143.C681.EnvelopeRewrite.pass_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResume.rejected_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.actual_typed_least' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.actual_verified_certificate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.all_actual_results' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.actual_latency_preserved' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C681.EnvelopeResumeAudit.row_scope_not_discarded' depends on axioms: [propext]
+'Yulang.I143.C681.EnvelopeResumeAudit.unknown_upper_scope_not_erased' depends on axioms: [propext]
