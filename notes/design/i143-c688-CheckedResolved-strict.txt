@@ -1,0 +1,12 @@
+'Yulang.I143.C688.CheckedResolved.from_headed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.from_strong' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.later_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.retains_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolved.single_scheme' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C688.CheckedResolvedAudit.tracked_control_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C688.CheckedResolvedAudit.exact_readback_both' depends on axioms: [propext, Classical.choice, Quot.sound]
