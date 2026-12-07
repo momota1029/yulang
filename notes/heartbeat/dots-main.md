@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 688
-status: running
+status: completed
 started: 2026-12-07T21:32:48.520Z
-updated: 2026-12-07T22:12:48.521Z
-elapsed_min: 40.00
-activity: 型付きレコードの相関を保つ比較と、ground send の四つの基本型の推論を検証。残余の再開入口を作業中。
+updated: 2026-12-07T22:22:51.700Z
+elapsed_min: 50.05
+activity: 実 AST のレコード再開、四基本型の ground send、独立 focused 再検証を完了。
 workspace: /tmp/yulang-c688-work
 last_local_commit: none
-resume_hint: 公開済み C688 段階を照合。実 AST の最後の対照を保ち、work/dots-main のみで focused 再検証。
+resume_hint: 次回は実 infer が型引数を受け取る前に記号的 family scheme を返す入口へ。
+report: notes/handoff/dots-cycle-688.md
