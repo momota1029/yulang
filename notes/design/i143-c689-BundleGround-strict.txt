@@ -1,0 +1,16 @@
+'Yulang.I143.C689.FamilyBundleGround.admissible' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FamilyBundleGround.actual_lookup' depends on axioms: [propext, Quot.sound]
+'Yulang.I143.C689.FamilyBundleGround.numeric_tree_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyBundleGround.commutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.FamilyBundleGround.legacy_actual_if_checked' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.BundleGroundAudit.split_positions' depends on axioms: [propext]
+'Yulang.I143.C689.BundleGroundAudit.merge_positions' depends on axioms: [propext]
+'Yulang.I143.C689.BundleGroundAudit.canonical_agrees_on_all_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I143.C689.BundleGroundAudit.grounded_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I143.C689.BundleGroundAudit.actual_holds_joint_minimum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
