@@ -5,6 +5,7 @@ import Goal.GroundCheck
 import Goal.ExactRecord
 import Goal.AtomUnionOrder
 import Goal.DisjointDomain
+import Goal.ArrowUnion
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -74,12 +75,12 @@ theorem chosen_domain_exact (input target : Demand) (output desired : MonoTy)
           (and_congr (AtomDomain.exact input tree) Iff.rfl)
 
 /- A closed fragment of the all-cast *target* type: top, rigid heads,
-bottom, records with supported payloads, and arrows with represented or atomic-conjunction demands and
+bottom, records with rawSupported payloads, and arrows with represented or atomic-conjunction demands and
 supported results. The source can be any pure closed producer. -/
 mutual
-  def supported : {p : Polarity} → Ty Empty p → Bool
+  def rawSupported : {p : Polarity} → Ty Empty p → Bool
     | _,.record fields => rowsSupported fields
-    | .producer,.arrow d tail => (domainPlan d).isSome && supported tail
+    | .producer,.arrow d tail => (domainPlan d).isSome && rawSupported tail
     | .producer,.union left right => (AtomUnionOrder.read (.union left right)).isSome
     | _,.any | _,.never | _,.int | _,.bool | _,.unit | _,.nominal _ => true
     | _,_ => false
@@ -87,7 +88,7 @@ mutual
 
   def rowsSupported : {p : Polarity} → RecordTy Empty p → Bool
     | _,.nil => true
-    | _,.cons _ field tail => supported field && rowsSupported tail
+    | _,.cons _ field tail => rawSupported field && rowsSupported tail
   termination_by structural _ f => f
 end
 
@@ -111,15 +112,15 @@ theorem labels_complete {p : Polarity} (rows : RecordTy Empty p) :
       exact List.mem_cons_of_mem _ (ih label t there)
 
 theorem field_supported {p : Polarity} (rows : RecordTy Empty p) :
-    ∀ label t, fieldAt rows label = some t → rowsSupported rows = true → supported t = true := by
+    ∀ label t, fieldAt rows label = some t → rowsSupported rows = true → rawSupported t = true := by
   apply RecordTy.rec (motive_1 := fun _ _ => True)
     (motive_2 := fun _ f => ∀ label t, fieldAt f label = some t → rowsSupported f = true →
-      supported t = true) (t := rows)
+      rawSupported t = true) (t := rows)
   all_goals try (intros; exact True.intro)
   case nil => intro p label t found; simp [fieldAt] at found
   case cons =>
     intro p key before tail _ ih label t found within
-    have pair : supported before = true ∧ rowsSupported tail = true := by
+    have pair : rawSupported before = true ∧ rowsSupported tail = true := by
       simpa [rowsSupported] using within
     by_cases h : key=label
     · have eq : before=t := by simpa [fieldAt,h] using found
@@ -191,7 +192,7 @@ def decideAt : Nat → MonoTy → MonoTy → Bool
     | _ => false
 
 theorem exactAt (fuel : Nat) (source target : MonoTy)
-    (fits : supported target = true)
+    (fits : rawSupported target = true)
     (size : nodeCount source + nodeCount target < fuel) :
     decideAt fuel source target = true ↔ Subtype source target := by
   induction fuel generalizing source target with
@@ -216,7 +217,7 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
       exact (GroundCheck.accepts_iff _ _).trans (AtomOrderExact.subtype_iff source (.nominal f)).symm
     | union left right =>
       cases decoded : AtomUnionOrder.read (.union left right) with
-      | none => simp [supported,decoded] at fits
+      | none => simp [rawSupported,decoded] at fits
       | some tree =>
         have known := AtomUnionOrder.read_exact (.union left right) tree decoded
         change (match AtomUnionOrder.read (.union left right) with
@@ -226,10 +227,10 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
         exact AtomUnionOrder.check_exact source tree
     | arrow input output =>
       cases choice : domainPlan input with
-      | none => simp [supported,choice] at fits
+      | none => simp [rawSupported,choice] at fits
       | some plan =>
-        have outputOK : supported output = true := by
-          simpa [supported,choice] using fits
+        have outputOK : rawSupported output = true := by
+          simpa [rawSupported,choice] using fits
         cases source with
         | param x => exact nomatch x
         | never => exact ⟨fun _ => Order.never_is_bottom _,fun _ => by simp [decideAt,choice]⟩
@@ -274,23 +275,29 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
         change false=true ↔ _
         rw [ExactRecord.subtype_to_record_iff]
         simp [ExactRecord.ToRecord]
-    | _ => simp [supported] at fits
+    | _ => simp [rawSupported] at fits
+
+/-- Function joins are tested in an observation-equivalent form. The
+returned scheme always retains its original, authored producer type. -/
+def supported (target : MonoTy) : Bool :=
+  rawSupported (ArrowUnion.prepare target)
 
 def check (source target : MonoTy) : Option Bool :=
-  if supported target then some (decideAt (nodeCount source + nodeCount target + 1) source target)
+  let prepared := ArrowUnion.prepare target
+  if rawSupported prepared then some (decideAt (nodeCount source + nodeCount prepared + 1) source prepared)
   else none
 
 theorem check_exact (source target : MonoTy) (within : supported target = true) :
     check source target = some true ↔ Subtype source target := by
-  simp only [check,within,ite_true,Option.some.injEq]
-  simpa using exactAt (nodeCount source + nodeCount target + 1)
-    source target within (Nat.lt_succ_self _)
+  have inside : rawSupported (ArrowUnion.prepare target) = true := within
+  simp only [check,inside,ite_true,Option.some.injEq]
+  refine (exactAt _ _ _ inside (Nat.lt_succ_self _)).trans (ArrowUnion.target_iff source target)
 
 theorem check_sound (source target : MonoTy) (checkOK : check source target = some true) :
     Subtype source target := by
   by_cases inFragment : supported target = true
   · exact (check_exact source target inFragment).mp checkOK
-  · simp [check,inFragment] at checkOK
+  · have outside : ¬rawSupported (ArrowUnion.prepare target) = true := inFragment
+    simp [check,outside] at checkOK
 
 end Yulang.Goal.RecordDecision
-
