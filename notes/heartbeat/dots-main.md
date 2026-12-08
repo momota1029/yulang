@@ -3,10 +3,10 @@
 cycle: 703
 status: running
 started: 2026-12-08T12:26:25.777Z
-updated: 2026-12-08T13:06:25.780Z
-elapsed_min: 40.00
-activity: real mixed callback and sibling raw effects checked in the shared reader; checking inherited syntax boundary and replay
+updated: 2026-12-08T13:16:25.778Z
+elapsed_min: 50.00
+activity: sealing pinned independent readback proofs, audits, public compatibility and terminal report
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c703-work
 last_local_commit: none
-last_verified_code_commit: f957f5e5ab55149e357cc9d0602f3c9297282ca2
-resume_hint: All proven scopes use independent Typing; typed outward-capture remains deferred. Leave exterior and (a)–(c) unfixed.
+last_verified_code_commit: b0e95cf2c703353df9a19cc554c1dc164e9bff8f
+resume_hint: Use the latest verified proof commit and note; final F′, exterior, and (a)–(c) are not fixed.
