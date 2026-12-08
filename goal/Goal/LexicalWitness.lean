@@ -1,5 +1,6 @@
 import Goal.Lexical
 import Goal.SubtypeWitness
+import Goal.PaletteWalk
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -414,10 +415,115 @@ theorem checkedBottom_instance (scheme : Scheme) (test : checksBottom scheme = t
   | some a =>
     exact ⟨_,checked_instance scheme a (bottomRepair_compatible _ _ read) (by simpa [read] using test)⟩
 
+private def projectedFields {n : Nat} (a : Assignment n) (source : Fin n) :
+    List (Bound (Fin n)) → List (Nat × MonoTy)
+  | [] => []
+  | .subtype (.param i) (.record (.cons label value .nil))::tail =>
+    if i.val == source.val then (label,value.subst a)::projectedFields a source tail
+    else projectedFields a source tail
+  | _::tail => projectedFields a source tail
+
+private def combineFields {n : Nat} (s : List (Bound (Fin n))) (a : Assignment n) (source : Fin n) :
+    Assignment n :=
+  let wanted := projectedFields a source s
+  if (wanted.map Prod.fst).eraseDups.length ≥ 2 then
+    let fields := wanted.foldr (fun (label,t) rest => RecordTy.cons label t rest) RecordTy.nil
+    let chosen : MonoTy := .record fields
+    install a source (PolarView.demandView chosen) chosen
+  else a
+
+private theorem combineFields_ok {n : Nat} (s : List (Bound (Fin n))) (a : Assignment n) (source : Fin n)
+    (well : Intro.Compatible a) : Intro.Compatible (combineFields s a source) := by
+  unfold combineFields
+  dsimp only
+  split
+  · exact install_ok _ _ _ _ well (PolarView.demandView_guarantees _)
+  · exact well
+
+private theorem combineFields_fold_ok {n : Nat} (s : List (Bound (Fin n))) (a : Assignment n)
+    (keys : List (Fin n)) (well : Intro.Compatible a) :
+    Intro.Compatible (keys.foldl (combineFields s) a) := by
+  induction keys generalizing a with
+  | nil => exact well
+  | cons h t ih => exact ih _ (combineFields_ok s a h well)
+
+/-- A shared producer may be projected at several distinct labels. The old
+single-projection passes overwrite one field with another. Keep all the
+visible labels in a witness proposal and propagate it back through calls. -/
+def combinedProjectionProposal (s : Scheme) : Assignment s.parameters :=
+  let seeded := (List.finRange s.parameters).foldl (combineFields s.bounds) (guidedProposal s)
+  let backwards := s.bounds.reverse.foldl feedResultBack seeded
+  s.bounds.foldl feedArgument backwards
+
+theorem combinedProjection_compatible (s : Scheme) : Intro.Compatible (combinedProjectionProposal s) :=
+  fold_ok feedArgument feedArgument_ok _ _
+    (fold_ok feedResultBack feedResultBack_ok _ _
+      (combineFields_fold_ok _ _ _ (guided_ok _)))
+
+theorem combinedProjection_instance (s : Scheme) (okay : verifies s (combinedProjectionProposal s) = true) :
+    ∃ u, s.Instance u :=
+  ⟨_,checked_instance _ _ (combinedProjection_compatible _) okay⟩
+
+structure View where
+  positive : MonoTy
+  negative : Demand
+  deriving DecidableEq
+
+def View.Coherent (v : View) : Prop :=
+  ∀ c k q, Probe.holdsAt c k v.positive q → Probe.holdsAt c k v.negative q
+
+def views {n : Nat} (a : Assignment n) (i : Fin n) : View :=
+  ⟨a .producer i,a .demand i⟩
+
+def installViews {n : Nat} (a : Fin n → View) : Assignment n :=
+  fun
+  | .producer,i => (a i).positive
+  | .demand,i => (a i).negative
+
+theorem viewsCompatible {n : Nat} (a : Fin n → View)
+    (valid : ∀ i, (a i).Coherent) : Intro.Compatible (installViews a) := valid
+
+def proposals (s : Scheme) : List (Assignment s.parameters) :=
+  [proposal s,guidedProposal s,backwardsProposal s,sourceOrderProposal s,seededProposal s,
+   reverseSeededProposal s] ++ (bottomRepair s).toList
+
+theorem proposals_compatible (s : Scheme) (a : Assignment s.parameters)
+    (seen : a ∈ proposals s) : Intro.Compatible a := by
+  simp only [proposals,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at seen
+  rcases seen with (((rfl | rfl | rfl | rfl | rfl | rfl)) | via)
+  · exact passes_compatible _ _ Intro.anyCompatible
+  · exact guided_ok _
+  · exact backwards_ok _
+  · exact passes_compatible _ _ Intro.anyCompatible
+  · exact seeded_ok _
+  · exact reverseSeeded_ok _
+  · exact bottomRepair_compatible _ _ (by simpa using via)
+
+def palette (s : Scheme) (i : Fin s.parameters) : List View :=
+  ((proposals s).map (fun a => views a i)).eraseDups
+
+theorem palette_coherent (s : Scheme) (i : Fin s.parameters)
+    (v : View) (seen : v ∈ palette s i) : v.Coherent := by
+  obtain ⟨a,h,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp seen)
+  exact proposals_compatible s a h i
+
+/-- Recombine different guesses only between slots: a slot's polar pair
+is kept together. No more than 64 combinations are explored, and every
+candidate still passes the independent bound checker. -/
+def checksMixed (s : Scheme) : Bool :=
+  PaletteWalk.bounded 64 (palette s) (fun a => verifies s (installViews a))
+
+theorem checksMixed_instance (s : Scheme) (hit : checksMixed s = true) :
+    ∃ u, s.Instance u := by
+  obtain ⟨_,a,chosen,verified⟩ := (PaletteWalk.bounded_exact 64 _ _).mp hit
+  have compatible := viewsCompatible a (fun i => palette_coherent s i _ (chosen i))
+  exact ⟨_,checked_instance s _ compatible verified⟩
+
 def hasWitness (scheme : Scheme) : Bool :=
   verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
-    verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) || checksBottom scheme
+    verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
+    checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) || checksMixed scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -433,8 +539,12 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
           · exact ⟨_,seeded_instance scheme seeded⟩
           · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
             · exact ⟨_,reverseSeeded_instance scheme reversed⟩
-            · exact checkedBottom_instance scheme (by
-                simpa [hasWitness,fast,guided,back,forward,seeded,reversed] using ok)
+            · by_cases bottom : checksBottom scheme = true
+              · exact checkedBottom_instance scheme bottom
+              · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
+                · exact combinedProjection_instance scheme projections
+                · exact checksMixed_instance scheme (by
+                    simpa [hasWitness,fast,guided,back,forward,seeded,reversed,bottom,projections] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
