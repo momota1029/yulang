@@ -1,0 +1,5 @@
+import Yulang.I147ThunkNonEnumerationC704
+open Yulang.I147.C704.ThunkScope
+#print axioms every_authored_thunk_word_is_structurally_scoped
+#print axioms every_nonempty_authored_thunk_word_enters_the_fixed_fragment
+#print axioms finite_thunk_protocol_really_returns_one_scheme_for_all_captures_and_results
