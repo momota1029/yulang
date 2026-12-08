@@ -52,6 +52,13 @@ private theorem expose {enums : List EnumDecl} {ctx : List Binding} {e : Expr} {
       exact ⟨s,r,h,b,Order.subtype_trans low below⟩
     | _ => exact True.intro
 
+theorem local_case_view {enums : List EnumDecl} {ctx : List Binding} (src : Expr)
+    (arms : List (Pattern × Expr)) (target : MonoTy)
+    (typed : LocalTyping enums ctx (.caseE src arms) target) :
+    ∃ input result : MonoTy, LocalTyping enums ctx src input ∧
+      ArmsTyping enums ctx input arms result ∧ Subtype result target :=
+  expose typed
+
 theorem case_view (env : Env) (src : Expr) (arms : List (Pattern × Expr)) (target : MonoTy)
     (typed : Typing env (.caseE src arms) target) :
     ∃ input result : MonoTy, Typing env src input ∧

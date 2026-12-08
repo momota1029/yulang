@@ -1,5 +1,6 @@
 import Goal.SharedMonoCoverage
 import Goal.BoundlessLet
+import Goal.DefaultCase
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -92,19 +93,19 @@ private theorem install_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : 
   · change ((rhs.body.subst (fun _ i => .param (move i))).subst a) = _
     rw [Apply.subst_rename,aligned]
 
-def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+def runLeaf (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
   match emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
   | none => none
   | some pack =>
     let result : Scheme := ⟨size env rhs body,pack.bounds,pack.body⟩
     if pack.needs.isEmpty && LexicalWitness.hasWitness result then some result else none
 
-private theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme)
-    (returned : run env rhs body = some out) :
+private theorem run_leaf_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme)
+    (returned : runLeaf env rhs body = some out) :
     ∃ pack : Packet (size env rhs body),
       emitWith env (bank env rhs) (reader rhs) 0 0 body = some pack ∧
         out = ⟨size env rhs body,pack.bounds,pack.body⟩ ∧ LexicalWitness.hasWitness out = true ∧ pack.needs=[] := by
-  unfold run at returned
+  unfold runLeaf at returned
   cases built : emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
   | none => simp [built] at returned
   | some pack =>
@@ -118,12 +119,12 @@ private theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme
 
 abbrev binding (env : Env) (rhs : Expr) : Binding := .poly rhs (env.locals.map Binding.signature)
 
-theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
-    (returned : run env rhs body = some out)
+theorem run_leaf_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : runLeaf env rhs body = some out)
     (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t) :
     (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
       LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t := by
-  obtain ⟨pack,built,rfl,witness,empty⟩ := run_shape env rhs body out returned
+  obtain ⟨pack,built,rfl,witness,empty⟩ := run_leaf_shape env rhs body out returned
   refine ⟨LexicalWitness.witnessed _ witness,?_⟩
   intro t h
   obtain ⟨a,compatible,holds,rfl⟩ := h
@@ -180,16 +181,39 @@ theorem emitted_value_has_model (env : Env) (rhsExpr body : Expr) (rhs : Scheme)
   intro b mem
   cases b <;> exact ready.bounds _ mem
 
+theorem run_leaf_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : runLeaf env rhs body = some out)
+    (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
+    ∃ u, out.Instance u ∧ Subtype u target := by
+  obtain ⟨packet,built,rfl,_,_⟩ := run_leaf_shape env rhs body out returned
+  obtain ⟨ty,_,model,below⟩ := emitted_value_has_model env rhsExpr body rhs packet built rhsPos rhsNeg target typed
+  exact ⟨ty,model,below⟩
+
+/-- Different wildcard branches may independently instantiate a
+polymorphic value. The joint returned scheme still keeps every
+constraint emitted by each child. This is not used for a mono let. -/
+def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  DefaultCase.runTree (runLeaf env rhs) body
+
+theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : run env rhs body = some out)
+    (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t) :
+    (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
+      LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t :=
+  DefaultCase.runTree_sound _ _ _ (fun e s hit => run_leaf_sound env rhsExpr e rhs s hit rhsSound) body out returned
+
 theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : run env rhs body = some out)
     (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
     (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
       ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
     (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
-    ∃ u, out.Instance u ∧ Subtype u target := by
-  obtain ⟨packet,built,rfl,_,_⟩ := run_shape env rhs body out returned
-  obtain ⟨ty,_,model,below⟩ := emitted_value_has_model env rhsExpr body rhs packet built rhsPos rhsNeg target typed
-  exact ⟨ty,model,below⟩
+    ∃ u, out.Instance u ∧ Subtype u target :=
+  DefaultCase.runTree_covers _ _ _
+    (fun e s hit t says => run_leaf_covers env rhsExpr e rhs s hit rhsPos rhsNeg t says) body out returned target typed
 
 end Yulang.Goal.BoundedValueLet
 

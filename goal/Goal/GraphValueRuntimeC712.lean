@@ -44,7 +44,11 @@ theorem complete_bounded_value (env : Env) (source body : Expr) (rhs : Scheme)
       simp [LexicalWitness.previousCandidateOrder,ordinary]
     · exact GraphRuntimeC712.normalized_search_complete _ graph ⟨u,receipt⟩
   have bodyFound : BoundedValueLet.run env rhs body = some (bodyScheme env rhs body p) := by
-    simp [BoundedValueLet.run,emitted,closed,witness]
+    have leaf : BoundedValueLet.runLeaf env rhs body = some (bodyScheme env rhs body p) := by
+      simp [BoundedValueLet.runLeaf,emitted,closed,witness]
+    cases body <;> first
+      | exact leaf
+      | simp [SharedMono.emitWith] at emitted
   have result := AliasRoutes.bounded_succeeds_of_direct env rhs body _ bodyFound
   refine ⟨bodyScheme env rhs body p,?_⟩
   rw [Impl.infer_value_let env source body isValue]

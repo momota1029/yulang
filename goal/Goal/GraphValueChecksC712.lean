@@ -66,4 +66,44 @@ theorem actual_value_let_covers_both : ∃ s u, Impl.infer env term = .ok s ∧ 
 #print axioms fresh_reads_are_independently_typed
 #print axioms actual_value_let_covers_both
 
+def constantBody (v : Literal) : Expr := .lam (.lit v)
+def caseValueUse (v : Literal) : Expr := .app (.var 0) (constantBody v)
+def valueCaseArms : List (Pattern × Expr) :=
+  [(.wildcard,caseValueUse .unit),(.wildcard,caseValueUse (.bool true))]
+def valueCaseBody : Expr := .caseE (.lit .unit) valueCaseArms
+def valueCase : Expr := .letE rhs valueCaseBody
+
+theorem valueCase_typed : Typing env valueCase .any := by
+  let ctx : List Binding := [.poly rhs []]
+  have useUnit : LocalTyping [] ctx (caseValueUse .unit) (.unit : MonoTy) :=
+    LocalTyping.app (LocalTyping.var rfl (BindingTyping.poly (self_typed .any .unit)))
+      (LocalTyping.check (LocalTyping.lam (LocalTyping.lit (value := .unit)))
+        ((GroundCheck.accepts_iff (.arrow .any .unit) (selfDomain .any .unit)).mp rfl))
+  have useBool : LocalTyping [] ctx (caseValueUse (.bool true)) (.bool : MonoTy) :=
+    LocalTyping.app (LocalTyping.var rfl (BindingTyping.poly (self_typed .any .bool)))
+      (LocalTyping.check (LocalTyping.lam (LocalTyping.lit (value := .bool true)))
+        ((GroundCheck.accepts_iff (.arrow .any .bool) (selfDomain .any .bool)).mp rfl))
+  have joined : LocalTyping [] ctx valueCaseBody (.any : MonoTy) := by
+    apply LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp [valueCaseArms])
+    · exact Or.inl ⟨(.wildcard,caseValueUse .unit),List.mem_cons_self,rfl⟩
+    · exact ArmsTyping.cons (locals := []) rfl (LocalTyping.subsume useUnit (SubtypeWitness.check_sound _ _ rfl))
+        (ArmsTyping.cons (locals := []) rfl (LocalTyping.subsume useBool (SubtypeWitness.check_sound _ _ rfl))
+          ArmsTyping.nil)
+  exact LocalTyping.letValue rfl (self_typed .any .unit) joined
+
+theorem actual_value_case_returns : ∃ s, Impl.infer env valueCase = .ok s := by
+  unfold valueCase
+  rw [Impl.infer_value_let _ _ _ rfl,actual_rhs]
+  exact ⟨_,rfl⟩
+
+theorem actual_value_case_principal :
+    ∃ s, Impl.infer env valueCase = .ok s ∧
+      ∀ t, Typing env valueCase t → ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨s,actual⟩ := actual_value_case_returns
+  exact ⟨s,actual,ApplyPrincipal.returned_is_principal _ _ _ actual⟩
+
+#print axioms valueCase_typed
+#print axioms actual_value_case_returns
+#print axioms actual_value_case_principal
+
 end Yulang.Goal.GraphValueChecksC712

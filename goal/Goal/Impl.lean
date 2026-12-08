@@ -4,6 +4,7 @@ import Goal.ClosedCaseJoin
 import Goal.BoundedValueLet
 import Goal.SharedMono
 import Goal.SingleCase
+import Goal.DefaultCase
 import Goal.BoundlessLet
 import Goal.ComputedLet
 import Goal.LiteralLet
@@ -336,16 +337,28 @@ theorem enumSymbolic_shape (env : Env) (arms : List (Pattern × Expr)) (source :
           exact ⟨id,picked,okay,current,attached⟩
     · simp [family,okay] at found
 
+theorem not_default_only_if_tagged (env : Env) (family : Nat) (arms : List (Pattern × Expr))
+    (tagged : ClosedCase.header env family arms = true) :
+    DefaultCase.nonemptyWildcards arms = false := by
+  cases ready : DefaultCase.nonemptyWildcards arms
+  · rfl
+  · have all := DefaultCase.nonemptyWildcards_all ready
+    obtain ⟨arm,inArms,tag⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp tagged).1
+    rw [DefaultCase.wildcard_of_member all arm inArms] at tag
+    cases tag
+
 def enumRoute (env : Env) (arms : List (Pattern × Expr))
     (source : Except InferError Scheme) (compileArms : Nat → Except InferError Scheme) :
     Except InferError Scheme :=
   match source with
   | .error failure => .error failure
   | .ok source =>
-    match source.body with
-    | .nominal family =>
-      if ClosedCase.header env family arms then compileArms family else .error .untypable
-    | _ => enumSymbolic env arms source compileArms
+    if DefaultCase.nonemptyWildcards arms then compileArms 0
+    else
+      match source.body with
+      | .nominal family =>
+        if ClosedCase.header env family arms then compileArms family else .error .untypable
+      | _ => enumSymbolic env arms source compileArms
 
 mutual
   /-- The public entry extends the old verified fragment with recursive record
@@ -575,25 +588,33 @@ theorem enumRoute_sound (env : Env) (src : Expr) (arms : List (Pattern × Expr))
   cases srcHit : infer env src with
   | error why => simp [srcHit] at returned
   | ok result =>
-    cases headed : result.body with
-    | nominal family =>
-      by_cases fits : ClosedCase.header env family arms = true
-      · simp [srcHit,headed,fits] at returned
-        have armTypes := inferEnumArms_sound env family arms verified scheme returned
-        have sourceTypes := scrutinee result srcHit
-        obtain ⟨t,instanceAt⟩ := sourceTypes.1
-        have tEq : t = .nominal family := by
-          obtain ⟨a,_,_,eq⟩ := instanceAt
-          rw [headed] at eq
-          exact eq.symm
-        have plain := sourceTypes.2 t instanceAt
-        rw [tEq] at plain
-        exact ⟨armTypes.1,fun t inst => ClosedCase.typingOfArms env src family arms t fits plain
-          (armTypes.2 t inst)⟩
-      · simp [srcHit,headed,fits] at returned
-    | _ =>
-      simp [srcHit,headed] at returned
-      exact enumSymbolic_sound env src arms result (scrutinee result srcHit).2 verified scheme returned
+    by_cases defaults : DefaultCase.nonemptyWildcards arms = true
+    · have ran : inferEnumArms env 0 arms = .ok scheme := by simpa [srcHit,defaults] using returned
+      have armTypes := inferEnumArms_sound env 0 arms verified scheme ran
+      have sourceTypes := scrutinee result srcHit
+      obtain ⟨input,member⟩ := sourceTypes.1
+      exact ⟨armTypes.1,fun t inst =>
+        DefaultCase.wildcard_case_of_retargeted_arms defaults (sourceTypes.2 input member) (armTypes.2 t inst)⟩
+    ·
+      cases headed : result.body with
+      | nominal family =>
+        by_cases fits : ClosedCase.header env family arms = true
+        · simp [srcHit,defaults,headed,fits] at returned
+          have armTypes := inferEnumArms_sound env family arms verified scheme returned
+          have sourceTypes := scrutinee result srcHit
+          obtain ⟨t,instanceAt⟩ := sourceTypes.1
+          have tEq : t = .nominal family := by
+            obtain ⟨a,_,_,eq⟩ := instanceAt
+            rw [headed] at eq
+            exact eq.symm
+          have plain := sourceTypes.2 t instanceAt
+          rw [tEq] at plain
+          exact ⟨armTypes.1,fun t inst => ClosedCase.typingOfArms env src family arms t fits plain
+            (armTypes.2 t inst)⟩
+        · simp [srcHit,defaults,headed,fits] at returned
+      | _ =>
+        simp [srcHit,defaults,headed] at returned
+        exact enumSymbolic_sound env src arms result (scrutinee result srcHit).2 verified scheme returned
 
 private theorem ordinarySound (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
     GoodResult env e := by

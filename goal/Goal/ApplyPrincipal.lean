@@ -491,20 +491,29 @@ private theorem enumRouteCoverage (env : Env) (src : Expr) (arms : List (Pattern
   cases source : Impl.infer env src with
   | error failure => simp [source] at returned
   | ok ready =>
-    cases shape : ready.body with
-    | nominal family =>
-      by_cases yes : ClosedCase.header env family arms = true
-      · simp [source,shape,yes] at returned
-        obtain ⟨actual,preferred,_,armsTyped,less⟩ := SingleCase.case_view env src arms target typed
-        have eq := ClosedCase.input_family family yes armsTyped
-        subst actual
-        obtain ⟨t,inst,below⟩ := enumArmsCoverage env family arms covered scheme returned preferred armsTyped
-        exact ⟨t,inst,Order.subtype_trans below less⟩
-      · simp [source,shape,yes] at returned
-    | _ =>
-      simp [source,shape] at returned
-      exact enumSymbolicCoverage env src arms ready (sourceCovered ready source)
-        covered scheme returned target typed
+    by_cases defaults : DefaultCase.nonemptyWildcards arms = true
+    · have ran : Impl.inferEnumArms env 0 arms = .ok scheme := by
+        simpa [source,defaults] using returned
+      obtain ⟨input,preferred,_,branches,lower⟩ := SingleCase.case_view env src arms target typed
+      have nominal : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal 0) arms preferred :=
+        DefaultCase.retarget_wildcards (DefaultCase.nonemptyWildcards_all defaults) branches
+      obtain ⟨t,member,below⟩ := enumArmsCoverage env 0 arms covered scheme ran preferred nominal
+      exact ⟨t,member,Order.subtype_trans below lower⟩
+    ·
+      cases shape : ready.body with
+      | nominal family =>
+        by_cases yes : ClosedCase.header env family arms = true
+        · simp [source,defaults,shape,yes] at returned
+          obtain ⟨actual,preferred,_,armsTyped,less⟩ := SingleCase.case_view env src arms target typed
+          have eq := ClosedCase.input_family family yes armsTyped
+          subst actual
+          obtain ⟨t,inst,below⟩ := enumArmsCoverage env family arms covered scheme returned preferred armsTyped
+          exact ⟨t,inst,Order.subtype_trans below less⟩
+        · simp [source,defaults,shape,yes] at returned
+      | _ =>
+        simp [source,defaults,shape] at returned
+        exact enumSymbolicCoverage env src arms ready (sourceCovered ready source)
+          covered scheme returned target typed
 
 /-- The actual result covers every declarative producer type, including
 recursive record literals and first-visible-field selections. -/
@@ -829,6 +838,50 @@ theorem enum_arms_complete (env : Env) (family : Nat) (arms : List (Pattern × E
     have bodyFound : Impl.infer (ClosedCase.extend env tags) body = .ok head := first
     simp [headPlanned,bodyFound,next]
 
+/-- Completeness of the entire wildcard-only multi-arm case rule,
+assuming only the ordinary induction hypotheses for its children.
+No emitted-packet shape, successful witness search, or nominal
+scrutinee is required. The existing arm compiler is reused. -/
+theorem complete_wildcard_case (env : Env) (src : Expr) (first second : Pattern × Expr)
+    (tail : List (Pattern × Expr))
+    (all : DefaultCase.nonemptyWildcards (first::second::tail) = true)
+    (sourceIH : ∀ t, Typing env src t → ∃ s, Impl.infer env src = .ok s)
+    (armIH : ∀ arm ∈ first::second::tail, ∀ t,
+      Typing env arm.2 t → ∃ s, Impl.infer env arm.2 = .ok s)
+    (target : MonoTy) (typed : Typing env (.caseE src (first::second::tail)) target) :
+    ∃ s, Impl.infer env (.caseE src (first::second::tail)) = .ok s := by
+  let arms := first::second::tail
+  let source := Expr.caseE src arms
+  have only : DefaultCase.allWildcards arms = true := DefaultCase.nonemptyWildcards_all all
+  obtain ⟨input,armOut,typedSrc,typedArms,_⟩ := SingleCase.case_view env src arms target typed
+  obtain ⟨root,gotRoot⟩ := sourceIH input typedSrc
+  have nominal : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal 0) arms armOut :=
+    DefaultCase.retarget_wildcards only typedArms
+  have planned : ∀ arm ∈ arms, ∃ codes, ClosedCase.plan env 0 arm.1 = some codes := by
+    intro arm member
+    exact ⟨[],by rw [DefaultCase.wildcard_of_member only arm member]; rfl⟩
+  have childComplete : ∀ arm ∈ arms, ∀ codes, ClosedCase.plan env 0 arm.1 = some codes →
+      ∀ out, Typing (ClosedCase.extend env codes) arm.2 out →
+        ∃ s, Impl.infer (ClosedCase.extend env codes) arm.2 = .ok s := by
+    intro arm member codes selected out subtype
+    rw [DefaultCase.wildcard_of_member only arm member] at selected
+    have empty : codes = [] := (Option.some.inj selected).symm
+    subst codes
+    have envEq : ClosedCase.extend env [] = env := by cases env; rfl
+    rw [envEq] at subtype ⊢
+    exact armIH arm member out subtype
+  obtain ⟨result,ran⟩ := enum_arms_complete env 0 arms planned childComplete armOut nominal
+  cases base : Impl.inferBase env source with
+  | ok s => exact ⟨s,Impl.keepBase env source s base⟩
+  | error why =>
+    cases why
+    refine ⟨result,?_⟩
+    have boundary : Impl.enumBoundary arms = true := by
+      rcases first with ⟨p,b⟩
+      cases p <;> rfl
+    rw [Impl.infer_enum_case env src arms boundary base]
+    simpa [Impl.enumRoute,gotRoot,all,arms] using ran
+
 theorem complete_direct_enum_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
     (family : Nat) (root : Scheme)
     (recognized : Impl.enumBoundary arms = true)
@@ -848,7 +901,7 @@ theorem complete_direct_enum_case (env : Env) (source : Expr) (arms : List (Patt
   refine ⟨result,?_⟩
   rw [Impl.infer_enum_case _ _ _ recognized (Impl.base_tagged_case _ _ _
     (MixedMono.header_has_family env family header))]
-  simp [Impl.enumRoute,sourceAccepted,sourceHead,header,ok]
+  simp [Impl.enumRoute,sourceAccepted,sourceHead,header,ok,Impl.not_default_only_if_tagged env family arms header]
 
 
 /-- When the non-nominal source and inferred branches form a closed packet,
@@ -888,7 +941,7 @@ theorem complete_closed_enum_attachment (env : Env) (src : Expr) (arms : List (P
   rw [Impl.infer_enum_case _ _ _ recognized (Impl.base_tagged_case _ _ _
     (MixedMono.header_has_family env family header)),sourceAccepted]
   unfold Impl.enumRoute
+  simp only [Impl.not_default_only_if_tagged env family arms header, Bool.false_eq_true, ite_false]
   cases found : source.body <;> try simpa only [found] using selected
-  case nominal f => exact False.elim (nonNominal _ found)
 
 end Yulang.Goal.ApplyPrincipal
