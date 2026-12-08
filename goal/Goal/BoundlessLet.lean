@@ -133,6 +133,30 @@ private theorem expose {enums : List EnumDecl} {ctx : List Binding} {e : Expr} {
       · exact Or.inr (LocalTyping.check b fits)
     | _ => exact True.intro
 
+private def RhsInScope (enums : List EnumDecl) (ctx : List Binding) (term : Expr) : Prop :=
+  match term with
+  | .letE rhs _ => ∃ t : MonoTy, LocalTyping enums ctx rhs t
+  | _ => True
+
+private theorem rhs_in_scope {enums : List EnumDecl} {ctx : List Binding} {term : Expr} {p : Polarity}
+    {t : Ty Empty p} (typed : LocalTyping enums ctx term t) : RhsInScope enums ctx term := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} _ _ => RhsInScope enums scope e)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case letValue =>
+    intro _ _ _ _ _ _ _ rhs _ _ _
+    exact ⟨_,rhs⟩
+  case letMono =>
+    intro _ _ _ _ _ _ rhs _ _ _
+    exact ⟨_,rhs⟩
+  case subsume => intro _ _ _ _ _ _ ih; exact ih
+  case check => intro _ _ _ _ _ _ ih; exact ih
+
+theorem rhs_typable (env : Env) (source body : Expr) (t : MonoTy)
+    (typed : Typing env (.letE source body) t) : ∃ r, Typing env source r :=
+  rhs_in_scope typed
+
 theorem rebind_sound (env : Env) (rhs body : Expr) (sig : Signature) (out : MonoTy)
     (value : rhs.isValue = true) (rhsTyped : ∃ t, Typing env rhs t)
     (rhsSound : ∀ t, sig.Instance t → Typing env rhs t)

@@ -1,4 +1,4 @@
-import Goal.GraphCompositionChecksC712
+import Goal.GraphPlannedRuntimeC712
 
 set_option warningAsError true
 set_option autoImplicit false

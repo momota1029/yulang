@@ -1,4 +1,5 @@
-import Goal.GraphPlannedRuntimeC712
+import Goal.GraphSharedRuntimeC712
+import Goal.GraphValueRuntimeC712
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -50,6 +51,11 @@ private theorem written_child (env : Env) (fields : List (Nat × Expr))
       · exact ⟨_,value⟩
       · exact ih _ tail entry more
 
+def SharedCondition (env : Env) (rhs : Scheme) (body : Expr) : Prop :=
+  ComputedLet.read rhs.body = none ∧
+    ∃ prepared, ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared ∧
+      Plain env [false] prepared ∧ GraphSharedRuntimeC712.PacketShape env rhs prepared
+
 /-- The grammar can ask whether the *written* packet is supported after
 its actual children or its declared source preparation. It never asks
 whether that packet is satisfiable or whether its own inference succeeds. -/
@@ -78,6 +84,19 @@ inductive Fragment (env : Env) : Expr → Prop where
       Fragment env (.app f x)
   | discard {src body : Expr} :
       Fragment env src → Fragment env body → Fragment env (.caseE src [(.wildcard,body)])
+  | computedLet {source body : Expr} :
+      source.isValue = false → Fragment env source →
+      (∀ rhs, Impl.infer env source = .ok rhs → SharedCondition env rhs body) →
+      Fragment env (.letE source body)
+  | computedBind {source body : Expr} :
+      Fragment env source →
+      (∀ rhs, Impl.infer env source = .ok rhs → SharedCondition env rhs body) →
+      Fragment env (.caseE source [(.bind,body)])
+  | boundedValue {source body : Expr} :
+      source.isValue = true → Fragment env source →
+      (∀ rhs, Impl.infer env source = .ok rhs →
+        BoundlessLet.fromScheme rhs = none ∧ GraphValueRuntimeC712.EmitCondition env rhs body) →
+      Fragment env (.letE source body)
 
 theorem complete_compositions (env : Env) (e : Expr) (form : Fragment env e)
     (type : MonoTy) (valid : Typing env e type) :
@@ -109,6 +128,21 @@ theorem complete_compositions (env : Env) (e : Expr) (form : Fragment env e)
     obtain ⟨_,got⟩ := srcIH t input
     obtain ⟨s,found⟩ := bodyIH type result
     exact ⟨s,by simp [Impl.infer_wildcard_case,got,found]⟩
+  | computedLet computed child grammar ih =>
+    obtain ⟨t,sourceTyped,_⟩ := ComputedLet.exposeMono valid computed
+    obtain ⟨rhs,got⟩ := ih t sourceTyped
+    obtain ⟨reads,prepared,plan,plain,packets⟩ := grammar rhs got
+    exact GraphSharedRuntimeC712.complete_computed_let _ _ _ _ rhs computed got reads plan plain packets _ valid
+  | computedBind child grammar ih =>
+    obtain ⟨t,sourceTyped,_⟩ := SingleCase.bind_covers _ _ _ _ valid
+    obtain ⟨rhs,got⟩ := ih t sourceTyped
+    obtain ⟨reads,prepared,plan,plain,packets⟩ := grammar rhs got
+    exact GraphSharedRuntimeC712.complete_bound_case _ _ _ _ rhs got reads plan plain packets _ valid
+  | boundedValue value child grammar ih =>
+    obtain ⟨t,sourceTyped⟩ := BoundlessLet.rhs_typable _ _ _ _ valid
+    obtain ⟨rhs,got⟩ := ih t sourceTyped
+    obtain ⟨reads,form⟩ := grammar rhs got
+    exact GraphValueRuntimeC712.complete_bounded_value _ _ _ rhs value got reads form _ valid
 
 theorem principal_compositions (env : Env) (e : Expr) (form : Fragment env e)
     (type : MonoTy) (valid : Typing env e type) :

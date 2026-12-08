@@ -1,4 +1,5 @@
 import Goal.GraphSharedRuntimeC712
+import Goal.GraphCompositionChecksC712
 
 set_option warningAsError true
 set_option autoImplicit false
