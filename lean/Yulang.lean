@@ -11707,3 +11707,12 @@ import Yulang.I146FamilyDataEmitterC701
 import Yulang.I146FamilyDataLedgerC701
 import Yulang.I146FamilyDataReadbackC701
 import Yulang.I146FamilyDataLayerC701
+
+import Yulang.I146SharedCallbackSourceC701
+import Yulang.I146SharedCallbackSaturationC701
+import Yulang.I146SharedCallbackEmitterC701
+import Yulang.I146SharedCallbackCloseC701
+import Yulang.I146SharedCallbackReadbackC701
+import Yulang.I146SharedCallbackMembershipC701
+import Yulang.I146CertifiedFamilyAdapterC701
+import Yulang.I146SharedCallbackActualResidualC701

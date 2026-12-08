@@ -1,0 +1,26 @@
+import Yulang.I146SharedCallbackActualResidualC701
+open Yulang.I146.C701.Callback
+open Yulang.I146.C701.FamilyData
+#print axioms source_body_models
+#print axioms residual_rows_iff
+#print axioms all_called_rows_weaken_to_one
+#print axioms saturated_has_each_call
+#print axioms saturated_residual_is_below_tail
+#print axioms shared_tail_covers_all_results
+#print axioms actual_compile_trace
+#print axioms ordinary_visit_defers_callback_trace
+#print axioms actual_dispatch_is_port_branch
+#print axioms trace_grouped
+#print axioms port_compiles_trace
+#print axioms code_is_the_saturation
+#print axioms trace_readback_total
+#print axioms any_callback_trace_is_an_actual_checked_scheme
+#print axioms membership_is_source_only
+#print axioms membership_implies_actual_checked
+#print axioms certificate_exposes_exact_scheme
+#print axioms original_resume_matches_same_mask_readback
+#print axioms actual_composed_residual_returns_a_trace_scheme
+#print axioms original_callback_has_source_membership
+#print axioms actual_callbacks_produce_three_call_sites
+#print axioms three_leaf_actual_replay
+#print axioms differs_in_identity_even_at_the_same_center
