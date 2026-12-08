@@ -1,0 +1,8 @@
+import Yulang.I146BooleanBranchModelsC699
+open Yulang.I146.C699.Local.ClosedHigher.BooleanProbe
+#print axioms clamp_boolean
+#print axioms admitted_boolean_below_clamp
+#print axioms symbolic_branch_all_outcomes
+#print axioms demanded_boolean_can_move_to_lexical_environment
+#print axioms concrete_guard_obligation
+#print axioms pending_record_has_exact_source_family

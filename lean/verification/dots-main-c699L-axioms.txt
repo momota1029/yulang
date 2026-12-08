@@ -1,0 +1,8 @@
+'Yulang.I146.C699.Local.ClosedHigher.BooleanProbe.clamp_boolean' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.ClosedHigher.BooleanProbe.admitted_boolean_below_clamp' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.ClosedHigher.BooleanProbe.symbolic_branch_all_outcomes' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.ClosedHigher.BooleanProbe.demanded_boolean_can_move_to_lexical_environment' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.I146.C699.Local.ClosedHigher.BooleanProbe.concrete_guard_obligation' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.ClosedHigher.BooleanProbe.pending_record_has_exact_source_family' depends on axioms: [propext,
+ Quot.sound]

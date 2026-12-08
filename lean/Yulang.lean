@@ -11631,3 +11631,6 @@ import Yulang.I146ClosedHigherEntryC699
 import Yulang.I146FinalReadbackControlsC699
 import Yulang.I146RemainingCoreBoundaryC699
 import Yulang.I146PositivePairProbeC699
+
+import Yulang.I146BooleanBranchConstraintC699
+import Yulang.I146BooleanBranchModelsC699
