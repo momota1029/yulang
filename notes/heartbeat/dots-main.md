@@ -3,10 +3,10 @@
 cycle: 705
 status: running
 started: 2026-12-08T15:33:58.161Z
-updated: 2026-12-08T16:04:08.351Z
-elapsed_min: 30.17
-activity: Published and read back actual Impl.infer accepting finite self-application. Soundness and all-model coverage on every actual successful return are checked. Developing a structural closed demand decision and improved constructive witnesses.
+updated: 2026-12-08T16:14:06.101Z
+elapsed_min: 40.13
+activity: Verified and published the extended entry: higher-order witnesses, exact closed demand checks, and monomorphic enum constructors. Strict verification passed; independent exact readback is running.
 workspace: /tmp/yulang-goal-c705
 last_local_commit: none
-last_verified_code_commit: 21b19864a576919c3f3fb574a872b4d88a6509c6
-resume_hint: Overlay work/dots-main 21b19864a576 on unchanged integration. Complete still fails on record [] and other uncovered source forms; keep main fixed.
+last_verified_code_commit: 4ff8410c2e966168215830e9589b2b27af497e65
+resume_hint: Use published 4ff8410c2e96 over integration e7a8e9689b21. For final cycle proof report include the fixed hashes, exact smoke cases and remaining record gap.
