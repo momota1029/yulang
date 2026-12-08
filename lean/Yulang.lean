@@ -11293,3 +11293,4 @@ import Yulang.I144AliasValidationControlsC692
 import Yulang.I144AliasRejectionC692
 import Yulang.I144AliasBoundaryC692
 import Yulang.I144NestedWitnessLexicalC692
+import Yulang.I144SavedDescriptorPreviewC692

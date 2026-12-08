@@ -5048,3 +5048,7 @@ all-valuations ground decision, whole-Lake verification, or Rust/parser behavior
 Focused strict audits: `I144C692Least`, `I144C692Outer`, `I144C692Middle`, and
 `I144C692Closure`. See [design and scope](../notes/design/c692-alias-and-closure.md)
 and the [fixed source manifest](../notes/design/i144-c692-source-manifest.txt).
+
+The separately checked [heterogeneous-closure preview](../notes/design/c692-heterogeneous-preview.md)
+uses slot-indexed distinct saved descriptors, preserves all prior frozen results,
+and demonstrates a newly handled pair body and a still-pending open variant.
