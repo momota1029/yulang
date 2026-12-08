@@ -822,15 +822,57 @@ theorem exact_graph_negative (scheme : Scheme) (no : exactGraph scheme = some fa
   · exact FiniteGraphPacket.negative_impossibility scheme no
   · contradiction
 
+private def callableField {n : Nat} : RecordTy (Fin n) .producer → Bool
+  | .nil => false
+  | .cons _ (.arrow _ _) _ => true
+  | .cons _ _ rest => callableField rest
+
+private def guardedRecord {n : Nat} : Bound (Fin n) → Bool
+  | .accepts (.record (.cons _ (.record fields) _)) (.param _) => callableField fields
+  | _ => false
+
+/-- The checked record retained by copied value lets is a useful clue to
+try the compact call certificate before materializing larger candidates. -/
+def preferSharedCall (scheme : Scheme) : Bool :=
+  scheme.bounds.any guardedRecord
+
+private def treeCandidates (scheme : Scheme) : Bool :=
+  legacy_checksReplayRecord scheme || verifies scheme (proposal scheme) ||
+    verifies scheme (guidedProposal scheme) || verifies scheme (backwardsProposal scheme) ||
+    verifies scheme (sourceOrderProposal scheme) || verifies scheme (seededProposal scheme) ||
+    verifies scheme (reverseSeededProposal scheme) || checksBottom scheme ||
+    verifies scheme (combinedProjectionProposal scheme) || checksNested scheme ||
+    checksReplayRecord scheme
+
+def previousCandidateOrder (scheme : Scheme) : Bool :=
+  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme ||
+    (treeCandidates scheme || checksSharedCall scheme) ||
+    checksFormal scheme || graphOrMixed scheme
+
 def hasWitness (scheme : Scheme) : Bool :=
-  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || legacy_checksReplayRecord scheme || verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
-    verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
-    verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
-    checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) ||
-    checksNested scheme || checksReplayRecord scheme || checksSharedCall scheme || checksFormal scheme || graphOrMixed scheme
+  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme ||
+    (if preferSharedCall scheme then checksSharedCall scheme || treeCandidates scheme
+      else treeCandidates scheme || checksSharedCall scheme) ||
+    checksFormal scheme || graphOrMixed scheme
+
+/-- Changing priority does not add/remove any witness or adjust the
+meaning of rejection. The Boolean result is identical on every scheme. -/
+theorem priority_preserves_result (scheme : Scheme) :
+    hasWitness scheme = previousCandidateOrder scheme := by
+  unfold hasWitness previousCandidateOrder
+  by_cases early : preferSharedCall scheme = true
+  · simp only [early,ite_true]
+    rw [Bool.or_comm (checksSharedCall scheme) (treeCandidates scheme)]
+  · simp [early]
+
+theorem first_proposal_accepts (scheme : Scheme) (ready : verifies scheme (proposal scheme) = true) :
+    hasWitness scheme = true := by
+  rw [priority_preserves_result]
+  simp [previousCandidateOrder,treeCandidates,ready]
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
+  rw [priority_preserves_result] at ok
   by_cases shared : checksSharedProjection scheme = true
   · exact sharedProjection_instance scheme shared
   · by_cases uniform : BottomCertificateC711.allUpper scheme = true
@@ -862,7 +904,7 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
                             · by_cases formal : checksFormal scheme = true
                               · exact checked_formal_instance scheme formal
                               · exact graph_or_mixed_instance scheme (by
-                                  simpa [hasWitness,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
+                                  simpa [previousCandidateOrder,treeCandidates,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
                                     projections,recordReplay,nested,shareCall,formal] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal

@@ -82,7 +82,7 @@ theorem closed_scheme_exact (scheme : Scheme) (noParameters : scheme.parameters 
       cases b <;> exact holds _ mem
     rw [equal] at proof
     have ready := (verifies_iff scheme _ fragment).mpr proof
-    simp [LexicalWitness.hasWitness,ready]
+    exact LexicalWitness.first_proposal_accepts scheme ready
 
 end Yulang.Goal.ClosedBounds
 
