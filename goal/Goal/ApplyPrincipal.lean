@@ -436,7 +436,28 @@ private theorem enumArmsCoverage (env : Env) (family : Nat) (arms : List (Patter
             (covered (pat,body) List.mem_cons_self (ClosedCase.extend env codes) head firstBuilt)
             (ih (fun arm used => covered arm (List.mem_cons_of_mem _ used)) rest following)
 
+private theorem enumSymbolicCoverage (env : Env) (src : Expr) (arms : List (Pattern × Expr))
+    (source : Scheme) (srcCover : ∀ t, Typing env src t → ∃ u, source.Instance u ∧ Subtype u t)
+    (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
+    (scheme : Scheme) (returned : Impl.enumSymbolic env arms source
+      (fun family => Impl.inferEnumArms env family arms) = .ok scheme)
+    (target : MonoTy) (typed : Typing env (.caseE src arms) target) :
+    ∃ t, scheme.Instance t ∧ Subtype t target := by
+  obtain ⟨family,cases,ready,built,attached⟩ := Impl.enumSymbolic_shape _ _ _ _ _ returned
+  obtain ⟨rfl,_⟩ := ClosedCase.tryAttach_shape _ _ _ _ attached
+  obtain ⟨input,armOut,typedSrc,typedArms,less⟩ := SingleCase.case_view env src arms target typed
+  have same := ClosedCase.input_family family ready typedArms
+  subst input
+  obtain ⟨u,inSrc,asNominal⟩ := srcCover _ typedSrc
+  obtain ⟨t,armInst,lower⟩ := enumArmsCoverage env family arms covered cases built armOut typedArms
+  have yes : Accepts CastTable.empty (.nominal family) (.nominal family) := by
+    intro k q needed
+    cases k <;> cases q <;> exact needed
+  exact ⟨t,ClosedCase.attach_pack family cases source t u armInst inSrc
+    (asNominal CastTable.empty _ yes),Order.subtype_trans lower less⟩
+
 private theorem enumRouteCoverage (env : Env) (src : Expr) (arms : List (Pattern × Expr))
+    (sourceCovered : Covered env src)
     (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
     (scheme : Scheme) (returned : Impl.enumRoute env arms (Impl.infer env src)
       (fun family => Impl.inferEnumArms env family arms) = .ok scheme)
@@ -456,7 +477,10 @@ private theorem enumRouteCoverage (env : Env) (src : Expr) (arms : List (Pattern
         obtain ⟨t,inst,below⟩ := enumArmsCoverage env family arms covered scheme returned preferred armsTyped
         exact ⟨t,inst,Order.subtype_trans below less⟩
       · simp [source,shape,yes] at returned
-    | _ => simp [source,shape] at returned
+    | _ =>
+      simp [source,shape] at returned
+      exact enumSymbolicCoverage env src arms ready (sourceCovered ready source)
+        covered scheme returned target typed
 
 /-- The actual result covers every declarative producer type, including
 recursive record literals and first-visible-field selections. -/
@@ -532,19 +556,19 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
     cases arms with
     | nil =>
       rw [Impl.infer_enum_case _ _ _ rfl] at got
-      exact enumRouteCoverage env src [] armsIH scheme got target typed
+      exact enumRouteCoverage env src [] (srcIH env) armsIH scheme got target typed
     | cons arm rest =>
       rcases arm with ⟨pat,body⟩
       cases rest with
       | cons next tail =>
         rcases next with ⟨nextPat,nextBody⟩
         cases pat <;> (rw [Impl.infer_enum_case _ _ _ rfl] at got
-                       exact enumRouteCoverage env src _ armsIH scheme got target typed)
+                       exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed)
       | nil =>
         cases pat with
         | ctor family tag arity =>
           rw [Impl.infer_enum_case _ _ _ rfl] at got
-          exact enumRouteCoverage env src _ armsIH scheme got target typed
+          exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed
         | wildcard =>
           rw [Impl.infer_wildcard_case] at got
           cases entered : Impl.infer env src with

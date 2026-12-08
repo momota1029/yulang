@@ -179,4 +179,33 @@ theorem tag_case_now_returns :
 theorem tag_case_union_instance : tagScheme.Instance (.union .unit .never) :=
   ClosedCase.pack _ _ _ _ ((Impl.literal_instance_iff _ _).mpr rfl) ClosedCase.initial_instance
 
+def tagArms : List (Pattern × Expr) := [(.ctor 0 0 0,.lit .unit)]
+def symbolicTagSource : Expr := .app idExpr (.ctor 0 0)
+def symbolicTag : Expr := .caseE symbolicTagSource tagArms
+abbrev symbolicTagSourceScheme : Scheme :=
+  Apply.packet idScheme (MonomorphicCtor.schemeOf 0 []) (.param 0) (.param 0)
+abbrev symbolicTagScheme := ClosedCase.attached 0 tagScheme symbolicTagSourceScheme
+
+#guard succeeds tagEnv symbolicTag
+#guard !succeeds tagEnv (.caseE (.app idExpr yes) tagArms)
+#guard succeeds ⟨[bottomValue],[⟨[[]]⟩]⟩ (.caseE (.var 0) tagArms)
+
+theorem enum_arm_packet : Impl.inferEnumArms tagEnv 0 tagArms = .ok tagScheme := by
+  unfold tagArms
+  rw [Impl.inferEnumArms]
+  simp only [show ClosedCase.plan tagEnv 0 (.ctor 0 0 0) = some [] from rfl]
+  rw [Impl.keepBase (ClosedCase.extend tagEnv []) (.lit .unit) (Impl.literalScheme .unit) rfl]
+  rw [Impl.inferEnumArms]
+
+theorem symbolic_tag_case_returns :
+    Impl.infer tagEnv symbolicTag = .ok symbolicTagScheme := by
+  unfold symbolicTag
+  rw [Impl.infer_enum_case _ _ _ rfl,
+    Impl.keepBase tagEnv symbolicTagSource symbolicTagSourceScheme rfl]
+  change Impl.enumSymbolic tagEnv tagArms symbolicTagSourceScheme
+    (fun family => Impl.inferEnumArms tagEnv family tagArms) = .ok symbolicTagScheme
+  simp only [Impl.enumSymbolic,show ClosedCase.firstFamily tagArms = some 0 from rfl,
+    show ClosedCase.header tagEnv 0 tagArms = true from rfl,ite_true,enum_arm_packet]
+  rfl
+
 end Yulang.Goal.ChecksC707
