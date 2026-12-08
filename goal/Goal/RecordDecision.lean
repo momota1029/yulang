@@ -1,3 +1,5 @@
+import Goal.AnnotationViews
+import Goal.BoundlessLet
 import Goal.ArrowOrderExact
 import Goal.GroundCheck
 import Goal.ExactRecord
@@ -10,24 +12,24 @@ namespace Yulang.Goal.RecordDecision
 
 open GroundCheck CastExtension
 
-def rigid : Demand → Option MonoTy
-  | .int => some .int
-  | .bool => some .bool
-  | .unit => some .unit
-  | .nominal f => some (.nominal f)
-  | .any => some .any
-  | _ => none
+def rigid (d : Demand) : Option MonoTy :=
+  (BoundlessLet.read d).map (AnnotationTy.toTy .producer)
 
 theorem rigid_represents (d : Demand) (p : MonoTy) (selected : rigid d = some p) :
     ∀ (k : Nat) (obs : Probe),
       obs.holdsAt CastTable.empty k d ↔ obs.holdsAt CastTable.empty k p := by
-  cases d <;> simp [rigid] at selected <;> subst p
-  all_goals
+  unfold rigid at selected
+  cases read : BoundlessLet.read d with
+  | none => simp [read] at selected
+  | some tag =>
+    simp [read] at selected
+    subst p
     intro k q
-    cases k <;> cases q <;> rfl
+    rw [← BoundlessLet.reads_exact d tag read]
+    exact AnnotationViews.holds_eq CastTable.empty k tag q
 
 /- A closed fragment of the all-cast *target* type: top, rigid heads,
-records with supported payloads, and arrows with rigid demands and
+records with supported payloads, and arrows with annotation-shaped demands and
 supported results. The source can be any pure closed producer. -/
 mutual
   def supported : {p : Polarity} → Ty Empty p → Bool

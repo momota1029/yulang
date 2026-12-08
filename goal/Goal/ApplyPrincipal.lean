@@ -1,3 +1,4 @@
+import Goal.ClosedBounds
 import Goal.SharedMonoCoverage
 import Goal.IntroPrincipal
 import Goal.LexicalCoverage
@@ -693,5 +694,130 @@ theorem principal_if_complete (h : Complete Impl.infer) : Principal Impl.infer :
   obtain ⟨out, actual⟩ := h env expr type typed
   obtain ⟨inst, hInst, lower⟩ := returned_is_principal env expr out actual type typed
   exact ⟨out,inst,actual,hInst,lower⟩
+
+/-- A genuine completeness step at the application entry: when both
+children returned, the function packet has an arrow head and the combined
+packet is closed with supported closed bounds, a declarative application
+cannot be rejected by its witness search. Open packets are not covered. -/
+theorem complete_closed_application (env : Env) (ef ea : Expr) (fn arg : Scheme)
+    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (input : Ty (Fin fn.parameters) .demand) (output : Ty (Fin fn.parameters) .producer)
+    (isArrow : fn.body = .arrow input output)
+    (closed : (Apply.packet fn arg input output).parameters = 0)
+    (fragment : ClosedBounds.SupportedAt (Apply.packet fn arg input output)
+      (LexicalWitness.proposal (Apply.packet fn arg input output)))
+    (t : MonoTy) (typed : Typing env (.app ef ea) t) :
+    ∃ scheme, Impl.infer env (.app ef ea) = .ok scheme := by
+  obtain ⟨requested,result,typedF,checkedA,_⟩ := exposedCall typed
+  obtain ⟨source,typedA,sourceFits⟩ := negativeAtRoot env checkedA rfl
+  obtain ⟨left,fnInst,fnBelow⟩ :=
+    returned_is_principal env ef fn readFn (.arrow requested result) typedF
+  obtain ⟨right,argInst,argBelow⟩ := returned_is_principal env ea arg readArg source typedA
+  obtain ⟨d,out,rfl⟩ := outputOfArrow isArrow fnInst
+  have fits := FunctionOrder.sub_arrow_accepts_argument fnBelow
+    (argBelow CastTable.empty requested sourceFits)
+  have inhab : (Apply.packet fn arg input output).Instance out :=
+    Apply.combine_instances fn arg input output isArrow d out right fnInst argInst fits
+  have witness := (ClosedBounds.closed_scheme_exact _ closed fragment).mpr ⟨out,inhab⟩
+  have fastEnough : Impl.guidedApplication fn arg = some (Apply.packet fn arg input output) := by
+    unfold Impl.guidedApplication
+    rw [isArrow]
+    simp [witness]
+  cases baseline : Impl.inferBase env (.app ef ea) with
+  | ok chosen => exact ⟨chosen,Impl.keepBase env _ _ baseline⟩
+  | error why =>
+    rw [Impl.infer_app_after_base_error _ _ _ _ baseline,readFn,readArg]
+    cases tested : Apply.solve fn arg with
+    | none => exact ⟨Apply.packet fn arg input output,by simp [Impl.applyRecovered,Impl.recoveredApplication,tested,fastEnough]⟩
+    | some result => exact ⟨result,by simp [Impl.applyRecovered,Impl.recoveredApplication,tested]⟩
+
+/-- All branch packets are built from the actual branch inferences. Once
+the validated branch scopes are covered, union packaging adds no additional
+search obligation of its own. -/
+theorem enum_arms_complete (env : Env) (family : Nat) (arms : List (Pattern × Expr))
+    (planning : ∀ arm ∈ arms, ∃ codes, ClosedCase.plan env family arm.1 = some codes)
+    (continueBranch : ∀ arm ∈ arms, ∀ codes, ClosedCase.plan env family arm.1 = some codes →
+      ∀ out, Typing (ClosedCase.extend env codes) arm.2 out →
+        ∃ s, Impl.infer (ClosedCase.extend env codes) arm.2 = .ok s)
+    (out : MonoTy)
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) arms out) :
+    ∃ s, Impl.inferEnumArms env family arms = .ok s := by
+  induction arms with
+  | nil => exact ⟨ClosedCase.initial,by rw [Impl.inferEnumArms]⟩
+  | cons arm tail ih =>
+    rcases arm with ⟨pat,body⟩
+    obtain ⟨tags,planned⟩ := planning (pat,body) List.mem_cons_self
+    have bodyTyped := ClosedCase.covered_arm typed pat body List.mem_cons_self tags planned
+    obtain ⟨head,first⟩ := continueBranch (pat,body) List.mem_cons_self tags planned out bodyTyped
+    have tailTyped : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) tail out := by
+      cases typed with
+      | cons binds bodyTyped remaining => exact remaining
+    obtain ⟨rest,next⟩ := ih (fun arm h => planning arm (List.mem_cons_of_mem _ h))
+      (fun arm h => continueBranch arm (List.mem_cons_of_mem _ h)) tailTyped
+    refine ⟨ClosedCase.join head rest,?_⟩
+    rw [Impl.inferEnumArms]
+    have headPlanned : ClosedCase.plan env family pat = some tags := planned
+    have bodyFound : Impl.infer (ClosedCase.extend env tags) body = .ok head := first
+    simp [headPlanned,bodyFound,next]
+
+theorem complete_direct_enum_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (family : Nat) (root : Scheme)
+    (recognized : Impl.enumBoundary arms = true)
+    (sourceAccepted : Impl.infer env source = .ok root)
+    (sourceHead : root.body = .nominal family)
+    (header : ClosedCase.header env family arms = true)
+    (planning : ∀ arm ∈ arms, ∃ codes, ClosedCase.plan env family arm.1 = some codes)
+    (continueBranch : ∀ arm ∈ arms, ∀ codes, ClosedCase.plan env family arm.1 = some codes →
+      ∀ out, Typing (ClosedCase.extend env codes) arm.2 out →
+        ∃ s, Impl.infer (ClosedCase.extend env codes) arm.2 = .ok s)
+    (target : MonoTy) (typed : Typing env (.caseE source arms) target) :
+    ∃ s, Impl.infer env (.caseE source arms) = .ok s := by
+  obtain ⟨input,out,_,armsTyped,_⟩ := SingleCase.case_view env source arms target typed
+  have fam := ClosedCase.input_family family header armsTyped
+  subst input
+  obtain ⟨result,ok⟩ := enum_arms_complete env family arms planning continueBranch out armsTyped
+  refine ⟨result,?_⟩
+  rw [Impl.infer_enum_case _ _ _ recognized]
+  simp [Impl.enumRoute,sourceAccepted,sourceHead,header,ok]
+
+
+/-- When the non-nominal source and inferred branches form a closed packet,
+the exact restricted checker discharges the attachment witness.  The proof
+does not require any search-completeness claim for symbolic assignments. -/
+theorem complete_closed_enum_attachment (env : Env) (src : Expr) (arms : List (Pattern × Expr))
+    (family : Nat) (source branches : Scheme)
+    (recognized : Impl.enumBoundary arms = true)
+    (sourceAccepted : Impl.infer env src = .ok source)
+    (nonNominal : ∀ f, source.body ≠ .nominal f)
+    (familyFound : ClosedCase.firstFamily arms = some family)
+    (header : ClosedCase.header env family arms = true)
+    (armsAccepted : Impl.inferEnumArms env family arms = .ok branches)
+    (closed : (ClosedCase.attached family branches source).parameters = 0)
+    (shape : ClosedBounds.SupportedAt (ClosedCase.attached family branches source)
+      (LexicalWitness.proposal (ClosedCase.attached family branches source)))
+    (target : MonoTy) (typed : Typing env (.caseE src arms) target) :
+    Impl.infer env (.caseE src arms) = .ok (ClosedCase.attached family branches source) := by
+  obtain ⟨input,armOut,typedSrc,typedArms,_⟩ := SingleCase.case_view env src arms target typed
+  have same := ClosedCase.input_family family header typedArms
+  subst input
+  obtain ⟨u,inSrc,below⟩ := returned_is_principal env src source sourceAccepted _ typedSrc
+  have covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2 := by
+    intro arm _ localEnv scheme found t typed
+    exact returned_is_principal localEnv arm.2 scheme found t typed
+  obtain ⟨v,inBranches,_⟩ :=
+    enumArmsCoverage env family arms covered branches armsAccepted armOut typedArms
+  have self : Accepts CastTable.empty (.nominal family) (.nominal family) := by
+    intro k q ready
+    cases k <;> cases q <;> exact ready
+  have existsModel : (ClosedCase.attached family branches source).Instance v :=
+    ClosedCase.attach_pack family branches source v u inBranches inSrc (below CastTable.empty _ self)
+  have witness := (ClosedBounds.closed_scheme_exact _ closed shape).mpr ⟨v,existsModel⟩
+  have selected : Impl.enumSymbolic env arms source (fun f => Impl.inferEnumArms env f arms) =
+      .ok (ClosedCase.attached family branches source) := by
+    simp [Impl.enumSymbolic,familyFound,header,armsAccepted,ClosedCase.tryAttach,witness]
+  rw [Impl.infer_enum_case _ _ _ recognized,sourceAccepted]
+  unfold Impl.enumRoute
+  cases found : source.body <;> try simpa only [found] using selected
+  case nominal f => exact False.elim (nonNominal _ found)
 
 end Yulang.Goal.ApplyPrincipal

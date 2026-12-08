@@ -49,5 +49,19 @@ theorem all_cast_domain_is_necessary :
 #guard !SubtypeWitness.check wrongVisible small
 #guard SubtypeWitness.check sourceArrow targetArrow
 
+def narrowerDemand : Demand := .record (.cons 7 .bool .nil)
+def widerDemand : Demand := .record (.cons 7 .bool (.cons 9 .unit .nil))
+
+theorem record_domain_contravariance_is_decided :
+    RecordDecision.check (.arrow narrowerDemand wide) (.arrow widerDemand small) = some true :=
+  rfl
+
+theorem record_domain_wrong_direction_is_rejected :
+    RecordDecision.check (.arrow widerDemand wide) (.arrow narrowerDemand small) = some false :=
+  rfl
+
+#guard SubtypeWitness.check (.arrow narrowerDemand wide) (.arrow widerDemand small)
+#guard !SubtypeWitness.check (.arrow widerDemand wide) (.arrow narrowerDemand small)
+
 end Yulang.Goal.DecisionChecksC707
 
