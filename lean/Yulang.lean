@@ -11626,3 +11626,8 @@ import Yulang.I146SharedStrategyConservationC699
 import Yulang.I146SectionThreeExactC699
 import Yulang.I146ScalarAbstractionC699
 import Yulang.I146ScalarAbstractionControlsC699
+
+import Yulang.I146ClosedHigherEntryC699
+import Yulang.I146FinalReadbackControlsC699
+import Yulang.I146RemainingCoreBoundaryC699
+import Yulang.I146PositivePairProbeC699
