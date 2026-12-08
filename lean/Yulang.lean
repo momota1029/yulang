@@ -11202,3 +11202,5 @@ import Yulang.I143UnsupportedGrammar689
 import Yulang.I143GuardedUnionBridge689
 import Yulang.I143ArrowUnionBoundary689
 import Yulang.I143OneStructuredMenu689
+
+import Yulang.I144BoundaryEvidenceC690

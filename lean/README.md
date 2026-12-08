@@ -5008,3 +5008,17 @@ entry instead preserves its exact residual and has a verified finite
 union resumption. See the [cycle report](../notes/handoff/dots-cycle-689.md),
 [focused verification](../notes/design/i143-c689-focused-verification.txt),
 and [next exact obligation](../notes/design/i143-c689-next-obligation.md).
+
+### I-144 cycle 690: fixed source fragment and compositional resumption
+
+The static AST fragment and its three contracts are frozen. Rejection
+safety is proved for the fixed entry. The valuation-independent
+parameter type is refuted for exactness and principality on the
+fragment. The internal replacement composes symbolic application
+obligations and validates finite primitive-union instances without
+changing the written or displayed type language.
+
+See the [cycle report](../notes/handoff/dots-cycle-690.md),
+[fixed fragment](../notes/design/i144-c690-frozen-fragment.md),
+[valuation obstruction](../notes/design/i144-c690-valuation-obstruction.md),
+and [next bridges](../notes/design/i144-c690-next.md).

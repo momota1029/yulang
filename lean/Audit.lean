@@ -11749,3 +11749,7 @@ import Audit.I143C687Focused
 import Audit.I143C688Focused
 
 import Audit.I143C689Focused
+
+import Audit.I144C690Freeze
+import Audit.I144C690Proofs
+import Audit.I144C690Composition

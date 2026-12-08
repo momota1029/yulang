@@ -1,0 +1,44 @@
+'Yulang.I144.C690.ResidualComposition.compile' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.ResidualComposition.call' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.ResidualComposition.source_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.ResidualGate.immediate_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.ResidualGate.primitive_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.ResidualGate.test' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.ResidualExecution.returned_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.ResidualExecution.empty_refutes_only_current' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C690.ResidualControls.checked_shared_jointly' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.ResidualControls.shared_cannot_choose_by_use' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C690.ResidualControls.split_exact_control' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.ResidualControls.immediate_effect_cannot_become_a_pure_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C690.ResidualControls.pair_with_different_heads_retains_both' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C690.ResidualCoverage.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.ResidualCoverage.principal_all_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.ResidualDecisionCoverage.fully_grounded' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.FreshRowProjection.local_elimination_exact' does not depend on any axioms
+'Yulang.I144.C690.FreshRowProjection.falsely_identified_rows_lose_a_model' does not depend on any axioms
+'Yulang.I144.C690.RecordComposition.record_minimum' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.RecordComposition.first_required' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.RecordComposition.field_minimum' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.RecordComposition.missing_field_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.BindingConstructors.lambda_scheme' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.BindingConstructors.identity_scheme' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.BindingConstructors.request_scheme' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.HandlerComposition.canonical_action' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.HandlerComposition.arm_minima' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.BoundaryEvidence.union_fixture_pending_with_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C690.BoundaryEvidence.strip_and_strip2_exact_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C690.BoundaryEvidence.unused_argument_row_weakening' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C690.BoundaryEvidence.field_sees_first_label' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C690.BoundaryEvidence.field_missing_label' depends on axioms: [propext, Classical.choice, Quot.sound]
