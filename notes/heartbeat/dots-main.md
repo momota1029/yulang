@@ -3,9 +3,9 @@
 cycle: 699
 status: running
 started: 2026-12-08T08:27:36.585Z
-updated: 2026-12-08T08:57:36.974Z
-elapsed_min: 30.01
-activity: Guarded monomorphic closure dispatch; source-exact normalization and independent replay of the unused self-call control.
+updated: 2026-12-08T09:07:38.220Z
+elapsed_min: 40.03
+activity: Eight I-146 presentations now compared against every source model; verifying retained covariance, scalar abstraction and the top-level polymorphic value let.
 workspace: /tmp/yulang-c699-work
 last_local_commit: none
-resume_hint: Keep single shared capture-port valuation for a retained local adapter. No final fragment, exterior, or three propositions selected yet.
+resume_hint: Final focused readback and report are next. Preserve exact I-146 callback permission/head/tail; do not freeze an exterior or F' with higher-order boundary still open.
