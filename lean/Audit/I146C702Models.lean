@@ -1,0 +1,18 @@
+import Yulang.I146GuardNormalizedModelSetC702
+import Yulang.I146GuardCheckedResidualComparisonC702
+#print axioms Yulang.I146.C702.Guard.substituting_a_guard_ledger_leaves_the_whole_immediate_row
+#print axioms Yulang.I146.C702.Guard.satisfying_valuations_keep_the_printable_code_mutually_included
+#print axioms Yulang.I146.C702.Guard.boolean_elimination_is_exact_for_models_of_any_printable_code
+#print axioms Yulang.I146.C702.Guard.collected_compound_guard_eliminates_exactly_its_bool_upper_bound
+#print axioms Yulang.I146.C702.Guard.Mixed.an_unowned_formal_still_uses_its_older_checked_route
+#print axioms Yulang.I146.C702.Guard.Mixed.compound_guard_keeps_the_actual_typed_residual
+#print axioms Yulang.I146.C702.Guard.Mixed.captured_body_results
+#print axioms Yulang.I146.C702.Guard.Mixed.closed_capture_models
+#print axioms Yulang.I146.C702.Guard.Mixed.checked_shape_comes_from_both_real_lexical_sources
+#print axioms Yulang.I146.C702.Guard.Mixed.all_captured_arrows_have_the_declared_model
+#print axioms Yulang.I146.C702.Guard.Mixed.actual_direct_capture_returns_one_exact_scheme
+#print axioms Yulang.I146.C702.Guard.let_and_direct_captured_lambda_have_equal_declarative_results
+#print axioms Yulang.I146.C702.Guard.real_let_guard_has_one_exact_checked_scheme
+#print axioms Yulang.I146.C702.Guard.real_let_guard_return_compares_with_the_original_packet
+#print axioms Yulang.I146.C702.Guard.every_guard_chain_compares_with_the_original_packet
+#print axioms Yulang.I146.C702.Guard.formerly_deferred_compound_guard_has_one_exact_actual_return
