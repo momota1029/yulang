@@ -1,0 +1,61 @@
+'Yulang.I144.C693.MaskedScope.transport' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.MaskedScope.ignores_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GenericFamily.closedRow_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.closedType_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.stable_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.stable_operation_context' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.from_variance' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.extremal_types' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.centre_extremal' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.hybrid_refines' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.hybrid_agrees' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.RelayScope.Site.models' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.RelayScope.relay_shape' depends on axioms: [propext]
+'Yulang.I144.C693.RelayScope.transport' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.RelayScope.shared_outer' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.tied_eq' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.record_width' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.uniform_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.structurally_included_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GenericFamily.compilePlus_pure_let' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GenericFamily.coversPlus' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.generated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.inherited_unsupported' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.actual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.Controls.typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.Controls.actual_new_plan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.Controls.actual_mutation_inherits_and_is_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.ExtremalControls.chosen_extremes' depends on axioms: [propext]
+'Yulang.I144.C693.GroundSchema.Plus.ExtremalControls.actual_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.ExtremalControls.shared_variable_retains_prior' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.RelayControls.relay_proves_linked_uses' depends on axioms: [propext]
+'Yulang.I144.C693.GroundSchema.Plus.RelayControls.actual_relay_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GenericFamily.Selected.model_alignment' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.GenericFamily.Selected.actual_good_world_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GenericFamily.Selected.actual_bad_world_empty' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.UniformRelayControls.independent_width' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.GroundSchema.Plus.UniformRelayControls.actual_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GenericFamily.HandlerDiagnostics.gaps_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GenericFamily.HandlerDiagnostics.actual_fallback_from_gap' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.GenericFamily.HandlerDiagnostics.locates_nested_private_handler' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

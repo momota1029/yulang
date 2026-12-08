@@ -1,0 +1,50 @@
+import Yulang.I144GroundHandlerDiagnosticsC693
+open Yulang.I144.C693
+#print axioms MaskedScope.transport
+#print axioms MaskedScope.ignores_two
+#print axioms GenericFamily.closedRow_eval
+#print axioms GenericFamily.closedType_eval
+#print axioms GenericFamily.stable_eval
+#print axioms GenericFamily.stable_operation_context
+#print axioms GenericFamily.from_variance
+#print axioms GenericFamily.extremal_types
+#print axioms GenericFamily.centre_extremal
+#print axioms GenericFamily.hybrid_refines
+#print axioms GenericFamily.hybrid_agrees
+#print axioms RelayScope.Site.models
+#print axioms RelayScope.relay_shape
+#print axioms RelayScope.transport
+#print axioms RelayScope.shared_outer
+#print axioms GenericFamily.tied_eq
+#print axioms GenericFamily.record_width
+#print axioms GenericFamily.uniform_sound
+#print axioms GenericFamily.structurally_included_sound
+#print axioms GenericFamily.compilePlus_pure_let
+#print axioms GenericFamily.coversPlus
+#print axioms GroundSchema.Plus.generated
+#print axioms GroundSchema.Plus.inherited_unsupported
+#print axioms GroundSchema.Plus.actual_principal
+#print axioms GroundSchema.Plus.actual_exact
+#print axioms GroundSchema.Plus.Controls.typed
+#print axioms GroundSchema.Plus.Controls.actual_new_plan
+#print axioms GroundSchema.Plus.Controls.actual_mutation_inherits_and_is_typed
+#print axioms GroundSchema.Plus.ExtremalControls.chosen_extremes
+#print axioms GroundSchema.Plus.ExtremalControls.actual_principal
+#print axioms GroundSchema.Plus.ExtremalControls.shared_variable_retains_prior
+#print axioms GroundSchema.Plus.RelayControls.relay_proves_linked_uses
+#print axioms GroundSchema.Plus.RelayControls.actual_relay_principal
+#print axioms GenericFamily.Selected.model_alignment
+#print axioms GenericFamily.Selected.actual_good_world_principal
+#print axioms GenericFamily.Selected.actual_bad_world_empty
+#print axioms GroundSchema.Plus.UniformRelayControls.independent_width
+#print axioms GroundSchema.Plus.UniformRelayControls.actual_principal
+#print axioms GenericFamily.HandlerDiagnostics.gaps_exact
+#print axioms GenericFamily.HandlerDiagnostics.actual_fallback_from_gap
+#print axioms GenericFamily.HandlerDiagnostics.locates_nested_private_handler
+#guard GroundSchema.Plus.supported GroundSchema.Plus.Controls.input
+#guard !(GroundSchema.Plus.supported GroundSchema.Plus.Controls.mutated)
+#guard GroundSchema.Plus.supported (GroundSchema.Plus.ExtremalControls.input 1)
+#guard !(GroundSchema.Plus.supported (GroundSchema.Plus.ExtremalControls.input 0))
+#guard GroundSchema.Plus.supported GroundSchema.Plus.RelayControls.input
+#guard GroundSchema.Plus.supported GroundSchema.Plus.UniformRelayControls.input
+#guard !(GenericFamily.HandlerDiagnostics.groundGaps GenericFamily.HandlerDiagnostics.underLambda).isEmpty
