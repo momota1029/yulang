@@ -11569,3 +11569,5 @@ import Yulang.I146ClosureLedgerComparisonsC698
 import Yulang.I146AnnotatedCallbackASTC698
 import Yulang.I146LocalCallBinderC698
 import Yulang.I146GroundRelayLawC698
+
+import Yulang.I146LocalMultiCallC698

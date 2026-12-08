@@ -1,0 +1,2 @@
+'Yulang.I146.C698.Shared.Assembly.conjunction_is_lower_for_all' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.finite_local_call_saturation' depends on axioms: [propext, Quot.sound]
