@@ -1,0 +1,5 @@
+'Yulang.I145.C697.OperationControl.actual_operation_reference' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.OperationControl.no_shared_center_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.OperationControl.modified_source_loses_purity' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

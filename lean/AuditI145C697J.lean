@@ -1,0 +1,4 @@
+import Yulang.I145OperationIdentityControlC697
+#print axioms Yulang.I145.C697.OperationControl.actual_operation_reference
+#print axioms Yulang.I145.C697.OperationControl.no_shared_center_capture
+#print axioms Yulang.I145.C697.OperationControl.modified_source_loses_purity
