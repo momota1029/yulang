@@ -3,10 +3,10 @@
 cycle: 710
 status: running
 started: 2026-12-08T20:34:53.851Z
-updated: 2026-12-08T20:54:53.852Z
-elapsed_min: 20.00
-activity: Published checked finite alphabet and model traversal, and exact 3n+1 per-slot maximum budget on real emitted nested record programs. Extending argument-let chains and ground verification.
+updated: 2026-12-08T21:04:53.853Z
+elapsed_min: 30.00
+activity: Read back the scoped let, identity-record replay, and exact compact small-model search checkpoints. Auditing remaining source cases and cold verification.
 workspace: /tmp/yulang-goal-c710
 last_local_commit: none
-last_verified_code_commit: 88c853e51ff5ab4228800fbd374ecdb96d3f7224
-resume_hint: C710 stage 2 readback passed. Keep fixed files; new proof distinguishes candidate term size from label/family names and arbitrary ground verifier.
+last_verified_code_commit: 829977e600a024e24144b2845959e2e47d48cae5
+resume_hint: Keep the frozen theorem unchanged; focus on genuinely verified runtime fixtures. Full finite solvability for arbitrary generated packets still open.
