@@ -56,6 +56,25 @@ def saturate {n : Nat} (edges : List (Edge n)) : Nat → Partition n → Partiti
     let next := round edges p
     if next == p then p else saturate edges budget next
 
+/-- Group equal labels by the representative at the start of the pass.
+This avoids all ordered pairs of edges. A subsequent pass picks up new
+receiver equivalences; users of this proposal still certify the bounds. -/
+def bucketRound {n : Nat} (edges : List (Edge n)) (p : Partition n) : Partition n :=
+  let initial : Array (List (Nat × Fin n)) := Array.replicate n []
+  (edges.foldl (fun (state : Array (List (Nat × Fin n)) × Partition n) e =>
+    let receiver := (p.rep e.receiver).val
+    let bucket := state.1.getD receiver []
+    match bucket.find? (fun pair => pair.1 == e.label) with
+    | some prior => (state.1,merge state.2 prior.2 e.payload)
+    | none => (state.1.setIfInBounds receiver ((e.label,e.payload)::bucket),state.2))
+    (initial,p)).2
+
+def bucketSaturate {n : Nat} (edges : List (Edge n)) : Nat → Partition n → Partition n
+  | 0,p => p
+  | fuel+1,p =>
+    let next := bucketRound edges p
+    if next == p then p else bucketSaturate edges fuel next
+
 def relabel {n : Nat} (p : Partition n) (e : Edge n) : Edge n :=
   ⟨p.rep e.receiver,e.label,p.rep e.payload⟩
 
