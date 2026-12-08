@@ -1,0 +1,30 @@
+'Yulang.I145.C698.Alloc.closed_visited_bound' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C698.Alloc.checked_can_never_hide_slot' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C698.Relation.actual_deferred_data_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C698.Relation.Executed.real_send_all_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C698.Relation.fresh_variable_application' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.shared_tail_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.checked_contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.IR.solved_group_joins' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.checked_port_branch_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.only_stop_actual_deferred_assembly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_send' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_captured_record' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_escaping_poly' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.echo_actual_ground_display' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.strip_actual_ground_display' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.strip2_actual_ground_display' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.audited_both_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.broad_candidate_still_not_total' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.local_call_abstraction_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.Ground.authored_relay_request' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
