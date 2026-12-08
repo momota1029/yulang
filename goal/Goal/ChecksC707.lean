@@ -143,4 +143,40 @@ theorem capture_has_unit_codomain : capturedScheme.Instance (.arrow .any .unit) 
     subst bound
     exact (GroundCheck.accepts_iff _ _).mp rfl
 
+def tagEnv : Env := ⟨[],[⟨[[]]⟩]⟩
+def tagOnly : Expr := .caseE (.ctor 0 0) [(.ctor 0 0 0,.lit .unit)]
+def payloadEnv : Env :=
+  ⟨[⟨0,.nominal 0⟩],[⟨[[.int,.bool],[.bool,.int]]⟩]⟩
+
+def payloadBranches : Expr :=
+  .caseE (.var 0)
+    [(.ctor 0 0 2,.record [(6,.var 0),(7,.var 1)]),
+     (.ctor 0 1 2,.record [(6,.var 1),(7,.var 0)])]
+
+#guard succeeds tagEnv tagOnly
+#guard succeeds payloadEnv payloadBranches
+#guard succeeds payloadEnv (.field payloadBranches 6)
+#guard succeeds payloadEnv (.caseE (.var 0) [(.ctor 0 0 2,.var 0),(.wildcard,count)])
+#guard !succeeds payloadEnv (.caseE (.var 0) [(.ctor 0 0 2,.var 0)])
+#guard !succeeds payloadEnv (.caseE (.var 0) [(.ctor 0 0 1,.var 0),(.wildcard,count)])
+#guard !succeeds payloadEnv (.caseE (.var 0) [(.ctor 0 5 2,.var 0),(.wildcard,count)])
+#guard succeeds payloadEnv (.caseE (.var 0) [(.ctor 0 0 2,.var 2),(.wildcard,count)])
+#guard !succeeds payloadEnv (.caseE (.var 0) [(.ctor 0 0 2,.var 3),(.ctor 0 1 2,.var 0)])
+
+abbrev tagScheme := ClosedCase.join (Impl.literalScheme .unit) ClosedCase.initial
+
+theorem tag_case_now_returns :
+    Impl.infer tagEnv tagOnly = .ok tagScheme := by
+  unfold tagOnly
+  rw [Impl.infer_enum_case _ _ _ rfl,Impl.keepBase tagEnv (.ctor 0 0)
+    (MonomorphicCtor.schemeOf 0 []) rfl]
+  change Impl.inferEnumArms tagEnv 0 [(.ctor 0 0 0,.lit .unit)] = .ok tagScheme
+  rw [Impl.inferEnumArms]
+  simp only [show ClosedCase.plan tagEnv 0 (.ctor 0 0 0) = some [] from rfl]
+  rw [Impl.keepBase (ClosedCase.extend tagEnv []) (.lit .unit) (Impl.literalScheme .unit) rfl]
+  rw [Impl.inferEnumArms]
+
+theorem tag_case_union_instance : tagScheme.Instance (.union .unit .never) :=
+  ClosedCase.pack _ _ _ _ ((Impl.literal_instance_iff _ _).mpr rfl) ClosedCase.initial_instance
+
 end Yulang.Goal.ChecksC707

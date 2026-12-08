@@ -409,6 +409,55 @@ private theorem extendCovered (env : Env) (label : Nat) (e : Expr) (tail : List 
         exact ⟨.cons label h t, Records.extend_pack label head rest h t hm tm,
           RecordOrder.consCovariant label below pairs⟩
 
+private theorem enumArmsCoverage (env : Env) (family : Nat) (arms : List (Pattern × Expr))
+    (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
+    (out : Scheme) (returned : Impl.inferEnumArms env family arms = .ok out) :
+    ClosedCase.CoveredArms env family arms out := by
+  induction arms generalizing out with
+  | nil =>
+    simp [Impl.inferEnumArms] at returned
+    subst out
+    exact ClosedCase.empty_covers env family
+  | cons arm tail ih =>
+    rcases arm with ⟨pat,body⟩
+    rw [Impl.inferEnumArms] at returned
+    cases planned : ClosedCase.plan env family pat with
+    | none => simp [planned] at returned
+    | some codes =>
+      cases firstBuilt : Impl.infer (ClosedCase.extend env codes) body with
+      | error failure => simp [planned,firstBuilt] at returned
+      | ok head =>
+        cases following : Impl.inferEnumArms env family tail with
+        | error failure => simp [planned,firstBuilt,following] at returned
+        | ok rest =>
+          simp [planned,firstBuilt,following] at returned
+          subst out
+          exact ClosedCase.join_covers env family pat body codes planned tail head rest
+            (covered (pat,body) List.mem_cons_self (ClosedCase.extend env codes) head firstBuilt)
+            (ih (fun arm used => covered arm (List.mem_cons_of_mem _ used)) rest following)
+
+private theorem enumRouteCoverage (env : Env) (src : Expr) (arms : List (Pattern × Expr))
+    (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
+    (scheme : Scheme) (returned : Impl.enumRoute env arms (Impl.infer env src)
+      (fun family => Impl.inferEnumArms env family arms) = .ok scheme)
+    (target : MonoTy) (typed : Typing env (.caseE src arms) target) :
+    ∃ t, scheme.Instance t ∧ Subtype t target := by
+  unfold Impl.enumRoute at returned
+  cases source : Impl.infer env src with
+  | error failure => simp [source] at returned
+  | ok ready =>
+    cases shape : ready.body with
+    | nominal family =>
+      by_cases yes : ClosedCase.header env family arms = true
+      · simp [source,shape,yes] at returned
+        obtain ⟨actual,preferred,_,armsTyped,less⟩ := SingleCase.case_view env src arms target typed
+        have eq := ClosedCase.input_family family yes armsTyped
+        subst actual
+        obtain ⟨t,inst,below⟩ := enumArmsCoverage env family arms covered scheme returned preferred armsTyped
+        exact ⟨t,inst,Order.subtype_trans below less⟩
+      · simp [source,shape,yes] at returned
+    | _ => simp [source,shape] at returned
+
 /-- The actual result covers every declarative producer type, including
 recursive record literals and first-visible-field selections. -/
 theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
@@ -482,23 +531,20 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
     intro src arms srcIH armsIH env scheme got target typed
     cases arms with
     | nil =>
-      rw [Impl.infer.eq_1] at got
-      change Except.error InferError.untypable = Except.ok scheme at got
-      cases got
+      rw [Impl.infer_enum_case _ _ _ rfl] at got
+      exact enumRouteCoverage env src [] armsIH scheme got target typed
     | cons arm rest =>
       rcases arm with ⟨pat,body⟩
       cases rest with
       | cons next tail =>
         rcases next with ⟨nextPat,nextBody⟩
-        cases pat <;> (rw [Impl.infer.eq_1] at got
-                       change Except.error InferError.untypable = Except.ok scheme at got
-                       cases got)
+        cases pat <;> (rw [Impl.infer_enum_case _ _ _ rfl] at got
+                       exact enumRouteCoverage env src _ armsIH scheme got target typed)
       | nil =>
         cases pat with
         | ctor family tag arity =>
-          rw [Impl.infer.eq_1] at got
-          change Except.error InferError.untypable = Except.ok scheme at got
-          cases got
+          rw [Impl.infer_enum_case _ _ _ rfl] at got
+          exact enumRouteCoverage env src _ armsIH scheme got target typed
         | wildcard =>
           rw [Impl.infer_wildcard_case] at got
           cases entered : Impl.infer env src with

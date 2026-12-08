@@ -52,6 +52,12 @@ private theorem expose {enums : List EnumDecl} {ctx : List Binding} {e : Expr} {
       exact ⟨s,r,h,b,Order.subtype_trans low below⟩
     | _ => exact True.intro
 
+theorem case_view (env : Env) (src : Expr) (arms : List (Pattern × Expr)) (target : MonoTy)
+    (typed : Typing env (.caseE src arms) target) :
+    ∃ input result : MonoTy, Typing env src input ∧
+      ArmsTyping env.enums (env.locals.map Binding.signature) input arms result ∧ Subtype result target :=
+  expose typed
+
 theorem wildcard_covers (env : Env) (e body : Expr) (out : MonoTy)
     (typed : Typing env (.caseE e [(.wildcard,body)]) out) :
     ∃ t, Typing env e t ∧ Typing env body out := by

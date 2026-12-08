@@ -18,26 +18,21 @@ def oneTag : EnumDecl := ⟨[[]]⟩
 def enumEnv : Env := ⟨[],[oneTag]⟩
 def tagCase : Expr := .caseE (.ctor 0 0) [(.ctor 0 0 0,.lit .unit)]
 
-/-- Even a valid exhaustive one-constructor match is outside the two
-executable default-arm cases added here. -/
-theorem exhaustive_tag_case_gap :
-    Typing enumEnv tagCase .unit ∧ Impl.infer enumEnv tagCase = .error .untypable := by
-  constructor
-  · unfold tagCase
-    apply LocalTyping.caseE (input := .nominal 0)
-    · exact LocalTyping.ctor (decl := oneTag) (args := []) rfl rfl
-    · simp
-    · refine Or.inr ⟨0,oneTag,rfl,rfl,?_⟩
-      intro tag smaller
-      have bound : tag < 1 := smaller
-      have zero : tag = 0 := by omega
-      subst tag
-      exact ⟨(.ctor 0 0 0,.lit .unit),List.mem_cons_self,rfl⟩
-    · exact ArmsTyping.cons (locals := []) ⟨rfl,oneTag,[],rfl,rfl,rfl,rfl⟩
-        (LocalTyping.lit (value := .unit)) ArmsTyping.nil
-  · unfold tagCase
-    rw [Impl.infer.eq_1]
-    rfl
+/-- The declarative witness from C706 is retained. C707 now also
+takes this example through the executable enum branch. -/
+theorem exhaustive_tag_case_well_typed : Typing enumEnv tagCase .unit := by
+  unfold tagCase
+  apply LocalTyping.caseE (input := .nominal 0)
+  · exact LocalTyping.ctor (decl := oneTag) (args := []) rfl rfl
+  · simp
+  · refine Or.inr ⟨0,oneTag,rfl,rfl,?_⟩
+    intro tag smaller
+    have bound : tag < 1 := smaller
+    have zero : tag = 0 := by omega
+    subst tag
+    exact ⟨(.ctor 0 0 0,.lit .unit),List.mem_cons_self,rfl⟩
+  · exact ArmsTyping.cons (locals := []) ⟨rfl,oneTag,[],rfl,rfl,rfl,rfl⟩
+      (LocalTyping.lit (value := .unit)) ArmsTyping.nil
 
 end Yulang.Goal.RemainingC706
 

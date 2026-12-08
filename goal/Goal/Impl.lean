@@ -1,3 +1,4 @@
+import Goal.ClosedCaseJoin
 import Goal.BoundedValueLet
 import Goal.SharedMono
 import Goal.SingleCase
@@ -294,6 +295,21 @@ def finishBoundedValue (env : Env) (result : Scheme) (body : Expr) : Except Infe
   | none => .error .untypable
   | some chosen => .ok chosen
 
+def enumBoundary : List (Pattern × Expr) → Bool
+  | [(.wildcard,_)] | [(.bind,_)] => false
+  | _ => true
+
+def enumRoute (env : Env) (arms : List (Pattern × Expr))
+    (source : Except InferError Scheme) (compileArms : Nat → Except InferError Scheme) :
+    Except InferError Scheme :=
+  match source with
+  | .error failure => .error failure
+  | .ok source =>
+    match source.body with
+    | .nominal family =>
+      if ClosedCase.header env family arms then compileArms family else .error .untypable
+    | _ => .error .untypable
+
 mutual
   /-- The public entry extends the old verified fragment with recursive record
   construction and first-visible-field selection. Unhandled syntax still
@@ -329,6 +345,8 @@ mutual
           match ComputedLet.read result.body with
           | none => finishShared env result body
           | some tag => infer (ComputedLet.extend env tag) body
+      | .caseE source arms =>
+        enumRoute env arms (infer env source) (fun family => inferEnumArms env family arms)
       | _ => .error e
   termination_by sizeOf expr
   decreasing_by all_goals simp_wf <;> omega
@@ -338,6 +356,22 @@ mutual
     | (label, expr) :: tail => addField label (infer env expr) (inferFields env tail)
   termination_by fields => sizeOf fields
   decreasing_by all_goals simp_wf <;> omega
+
+  def inferEnumArms (env : Env) (family : Nat) : List (Pattern × Expr) → Except InferError Scheme
+    | [] => .ok ClosedCase.initial
+    | (pat,body)::tail =>
+      match ClosedCase.plan env family pat with
+      | none => .error .untypable
+      | some codes =>
+        match infer (ClosedCase.extend env codes) body with
+        | .error failure => .error failure
+        | .ok head =>
+          match inferEnumArms env family tail with
+          | .error failure => .error failure
+          | .ok rest => .ok (ClosedCase.join head rest)
+  termination_by arms => sizeOf arms
+  decreasing_by all_goals simp_wf <;> omega
+
 end
 
 def GoodResult (env : Env) (e : Expr) : Prop :=
@@ -428,6 +462,77 @@ theorem infer_bind_case (env : Env) (source body : Expr) :
         | none => finishShared env result body
         | some tag => infer (ComputedLet.extend env tag) body := by
   rw [infer.eq_1,show inferBase env (.caseE source [(.bind,body)]) = .error .untypable from rfl]
+
+theorem infer_enum_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (enumPath : enumBoundary arms = true) :
+    infer env (.caseE source arms) =
+      enumRoute env arms (infer env source) (fun family => inferEnumArms env family arms) := by
+  rw [infer.eq_1, show inferBase env (.caseE source arms) = .error .untypable from rfl]
+  cases arms with
+  | nil => rfl
+  | cons first rest =>
+    rcases first with ⟨pat,body⟩
+    cases rest with
+    | nil =>
+      cases pat <;> first | rfl | simp [enumBoundary] at enumPath
+    | cons next tail =>
+      rcases next with ⟨nextPat,nextBody⟩
+      cases pat <;> rfl
+
+theorem inferEnumArms_sound (env : Env) (family : Nat) (arms : List (Pattern × Expr))
+    (verified : ∀ arm ∈ arms, ∀ localEnv, GoodResult localEnv arm.2)
+    (out : Scheme) (returned : inferEnumArms env family arms = .ok out) :
+    ClosedCase.GoodArms env family arms out := by
+  induction arms generalizing out with
+  | nil =>
+    simp [inferEnumArms] at returned
+    subst out
+    exact ClosedCase.empty_sound env family
+  | cons first tail ih =>
+    rcases first with ⟨pat,body⟩
+    rw [inferEnumArms] at returned
+    cases planned : ClosedCase.plan env family pat with
+    | none => simp [planned] at returned
+    | some codes =>
+      cases firstBuilt : infer (ClosedCase.extend env codes) body with
+      | error why => simp [planned,firstBuilt] at returned
+      | ok first =>
+        cases following : inferEnumArms env family tail with
+        | error why => simp [planned,firstBuilt,following] at returned
+        | ok rest =>
+          simp [planned,firstBuilt,following] at returned
+          subst out
+          exact ClosedCase.join_sound env family pat body codes planned tail first rest
+            (verified (pat,body) List.mem_cons_self (ClosedCase.extend env codes) first firstBuilt)
+            (ih (fun item used => verified item (List.mem_cons_of_mem _ used)) rest following)
+
+theorem enumRoute_sound (env : Env) (src : Expr) (arms : List (Pattern × Expr))
+    (scrutinee : GoodResult env src)
+    (verified : ∀ arm ∈ arms, ∀ localEnv, GoodResult localEnv arm.2)
+    (scheme : Scheme)
+    (returned : enumRoute env arms (infer env src) (fun family => inferEnumArms env family arms) = .ok scheme) :
+    (∃ t, scheme.Instance t) ∧ ∀ t, scheme.Instance t → Typing env (.caseE src arms) t := by
+  unfold enumRoute at returned
+  cases srcHit : infer env src with
+  | error why => simp [srcHit] at returned
+  | ok result =>
+    cases headed : result.body with
+    | nominal family =>
+      by_cases fits : ClosedCase.header env family arms = true
+      · simp [srcHit,headed,fits] at returned
+        have armTypes := inferEnumArms_sound env family arms verified scheme returned
+        have sourceTypes := scrutinee result srcHit
+        obtain ⟨t,instanceAt⟩ := sourceTypes.1
+        have tEq : t = .nominal family := by
+          obtain ⟨a,_,_,eq⟩ := instanceAt
+          rw [headed] at eq
+          exact eq.symm
+        have plain := sourceTypes.2 t instanceAt
+        rw [tEq] at plain
+        exact ⟨armTypes.1,fun t inst => ClosedCase.typingOfArms env src family arms t fits plain
+          (armTypes.2 t inst)⟩
+      · simp [srcHit,headed,fits] at returned
+    | _ => simp [srcHit,headed] at returned
 
 private theorem ordinarySound (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
     GoodResult env e := by
@@ -603,23 +708,20 @@ theorem implemented_returns_are_sound : Sound infer := by
     intro source arms sourceIH armsIH env scheme got
     cases arms with
     | nil =>
-      rw [infer.eq_1] at got
-      change Except.error InferError.untypable = Except.ok scheme at got
-      cases got
+      rw [infer_enum_case _ _ _ rfl] at got
+      exact enumRoute_sound env source [] (sourceIH env) armsIH scheme got
     | cons arm rest =>
       rcases arm with ⟨pat,body⟩
       cases rest with
       | cons next tail =>
         rcases next with ⟨nextPat,nextBody⟩
-        cases pat <;> (rw [infer.eq_1] at got
-                       change Except.error InferError.untypable = Except.ok scheme at got
-                       cases got)
+        cases pat <;> (rw [infer_enum_case _ _ _ rfl] at got
+                       exact enumRoute_sound env source _ (sourceIH env) armsIH scheme got)
       | nil =>
         cases pat with
         | ctor family tag arity =>
-          rw [infer.eq_1] at got
-          change Except.error InferError.untypable = Except.ok scheme at got
-          cases got
+          rw [infer_enum_case _ _ _ rfl] at got
+          exact enumRoute_sound env source _ (sourceIH env) armsIH scheme got
         | wildcard =>
           rw [infer_wildcard_case] at got
           cases entered : infer env source with
