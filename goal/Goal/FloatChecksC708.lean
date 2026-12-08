@@ -44,9 +44,9 @@ theorem original_call_has_bool_to_int :
 
 def badArgument : Expr := .lam (.app (.var 1) (.letE (.app count count) (.var 1)))
 
-theorem value_code_is_not_floated :
+theorem value_code_is_not_rewritten_when_its_binder_moves :
     FloatComputedArgument.commute 2 (.var 1) (.letE idExpr (.var 1)) =
-      .app (.var 1) (.letE idExpr (.var 1)) := rfl
+      .letE idExpr (.app (.var 2) (.var 1)) := rfl
 
 #guard succeeds projectionCallEnv argumentWithTailParameter
 #guard !succeeds projectionCallEnv badArgument

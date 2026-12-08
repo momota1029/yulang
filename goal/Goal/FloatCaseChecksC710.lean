@@ -64,5 +64,35 @@ theorem source_default_typing : Typing env inDefaultArms (.arrow .int .bool) := 
   · exact ArmsTyping.cons (locals := []) rfl first
       (ArmsTyping.cons (locals := [.unit]) rfl next ArmsTyping.nil)
 
+def doubleComputed : Expr :=
+  .lam (.app (.var 1) (.letE ignored (.letE ignored (.var 2))))
+
+def mixedValueStack : Expr :=
+  .lam (.app (.var 1) (.letE (.lit .unit) (.letE ignored (.var 2))))
+
+def twoValueBinders : Expr :=
+  .lam (.app (.var 1) (.letE (.lam (.var 0)) (.letE (.lit (.int 2)) (.var 2))))
+
+def twoInvalid : Expr :=
+  .lam (.app (.var 1) (.letE ignored (.letE (.var 20) (.var 2))))
+
+#guard !rawEnters doubleComputed
+#guard !rawEnters mixedValueStack
+#guard !rawEnters twoValueBinders
+#guard enters doubleComputed
+#guard enters mixedValueStack
+#guard enters twoValueBinders
+#guard !enters twoInvalid
+
+theorem actual_mixed_value_stack_covers :
+    ∃ scheme, Impl.infer env mixedValueStack = .ok scheme ∧
+      ∀ t, Typing env mixedValueStack t → ∃ u, scheme.Instance u ∧ Subtype u t := by
+  have accepted : ∃ scheme, Impl.infer env mixedValueStack = .ok scheme := by
+    rw [Impl.infer.eq_1]
+    exact ⟨_,rfl⟩
+  obtain ⟨scheme,fact⟩ := accepted
+  exact ⟨scheme,fact,ApplyPrincipal.returned_is_principal _ _ _ fact⟩
+
+#print axioms actual_mixed_value_stack_covers
 #print axioms source_default_typing
 end Yulang.Goal.FloatCaseChecksC710

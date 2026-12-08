@@ -35,7 +35,6 @@ private theorem commute_is_computed (arity : Nat) (fn arg : Expr) :
     (commute arity fn arg).isValue = false := by
   cases arg <;> try rfl
   simp only [commute]
-  split <;> try rfl
   split <;> rfl
 
 /-- Floating does not turn an application or its surrounding computed let

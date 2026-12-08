@@ -72,16 +72,54 @@ theorem mono_parts {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
     obtain ⟨r,rhs,body⟩ := ih computed
     exact ⟨r,rhs,LocalTyping.check body need⟩
 
-/-- Only a computed argument binder is moved. This is for type inference,
-not a rule about evaluation order; the original expression is never changed
-in the declarative judgment. Its RHS is still checked. -/
+private inductive LetReadback (enums : List EnumDecl) (ctx : List Binding) (rhs body : Expr)
+    {p : Polarity} (out : Ty Empty p) : Prop where
+  | mono {value : MonoTy} : LocalTyping enums ctx rhs value →
+      LocalTyping enums (.mono value::ctx) body out → LetReadback enums ctx rhs body out
+  | poly {value : MonoTy} : rhs.isValue = true → LocalTyping enums ctx rhs value →
+      LocalTyping enums (.poly rhs ctx::ctx) body out → LetReadback enums ctx rhs body out
+
+private def GeneralParts (enums : List EnumDecl) (ctx : List Binding) (term : Expr)
+    {p : Polarity} (type : Ty Empty p) : Prop :=
+  match term with
+  | .letE rhs body => LetReadback enums ctx rhs body type
+  | _ => True
+
+private theorem let_parts {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) : GeneralParts enums ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun ctx term {_} type _ => GeneralParts enums ctx term type)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case letValue =>
+    intro _ _ _ _ _ _ fixed rhs body _ _
+    exact LetReadback.poly fixed rhs body
+  case letMono =>
+    intro _ _ _ _ _ _ rhs body _ _
+    exact LetReadback.mono rhs body
+  case subsume =>
+    intro ctx e t u _ below ih
+    cases e <;> try exact True.intro
+    cases ih with
+    | mono rhs body => exact LetReadback.mono rhs (LocalTyping.subsume body below)
+    | poly fixed rhs body => exact LetReadback.poly fixed rhs (LocalTyping.subsume body below)
+  case check =>
+    intro ctx e t d _ need ih
+    cases e <;> try exact True.intro
+    cases ih with
+    | mono rhs body => exact LetReadback.mono rhs (LocalTyping.check body need)
+    | poly fixed rhs body => exact LetReadback.poly fixed rhs (LocalTyping.check body need)
+
+/-- Move a leading chain of argument lets. This is an inference rewrite,
+not a rule about evaluation order. Every RHS stays in its original
+scope and the original value/mono typing choice is preserved. -/
 def commute (arity : Nat) (fn : Expr) : Expr → Expr
   | .letE rhs body =>
-    if rhs.isValue then .app fn (.letE rhs body)
-    else match erase (shiftPositions arity) fn with
-      | none => .app fn (.letE rhs body)
-      | some raised => .letE rhs (.app raised body)
+    match erase (shiftPositions arity) fn with
+    | none => .app fn (.letE rhs body)
+    | some raised => .letE rhs (commute (arity+1) raised body)
   | arg => .app fn arg
+termination_by structural arg => arg
 
 theorem commute_iff (enums : List EnumDecl) (ctx : List Binding) (live : AllLive enums ctx)
     (fn arg : Expr) {p : Polarity} (type : Ty Empty p) :
@@ -89,31 +127,56 @@ theorem commute_iff (enums : List EnumDecl) (ctx : List Binding) (live : AllLive
       LocalTyping enums ctx (commute ctx.length fn arg) type := by
   cases arg <;> try exact Iff.rfl
   case letE rhs body =>
-    by_cases value : rhs.isValue = true
-    · simp [commute,value]
-    · have computed : rhs.isValue = false := by cases h : rhs.isValue <;> simp_all
-      cases normal : erase (shiftPositions ctx.length) fn with
-      | none => simp [commute,value,normal]
-      | some raised =>
-        simp only [commute,value,normal]
-        constructor
-        · intro before
-          apply TypingLayer.map before ctx (.letE rhs (.app raised body))
+    cases normal : erase (shiftPositions ctx.length) fn with
+    | none => simp [commute,normal]
+    | some raised =>
+      simp only [commute,normal]
+      constructor
+      · intro before
+        apply TypingLayer.map before ctx (.letE rhs (commute (ctx.length+1) raised body))
+        intro q t raw
+        cases raw with
+        | applyE callable checked =>
+          cases let_parts checked with
+          | mono source inner =>
+            rename_i ty
+            let b : Binding := .mono ty
+            have child := liveCons live ⟨ty,BindingTyping.mono⟩
+            have shifted := (weaken_iff enums ctx b live fn raised normal _).mp callable
+            have lifted := (commute_iff enums (b::ctx) child raised body _).mp (LocalTyping.app shifted inner)
+            exact LocalTyping.letMono source lifted
+          | poly fixed source inner =>
+            let b : Binding := .poly rhs ctx
+            have child := liveCons live ⟨_,BindingTyping.poly source⟩
+            have shifted := (weaken_iff enums ctx b live fn raised normal _).mp callable
+            have lifted := (commute_iff enums (b::ctx) child raised body _).mp (LocalTyping.app shifted inner)
+            exact LocalTyping.letValue fixed source lifted
+        | other impossible _ => exact False.elim impossible
+      · intro after
+        cases let_parts after with
+        | mono source inner =>
+          rename_i ty
+          let b : Binding := .mono ty
+          have child := liveCons live ⟨ty,BindingTyping.mono⟩
+          have before := (commute_iff enums (b::ctx) child raised body type).mpr inner
+          apply TypingLayer.map before ctx (.app fn (.letE rhs body))
           intro q t raw
           cases raw with
           | applyE callable checked =>
-            obtain ⟨r,source,inner⟩ := mono_parts checked computed
-            exact LocalTyping.letMono source
-              (LocalTyping.app ((weaken_iff enums ctx (.mono r) live fn raised normal _).mp callable) inner)
-          | other impossible _ => exact False.elim impossible
-        · intro after
-          obtain ⟨r,source,inner⟩ := mono_parts after computed
-          apply TypingLayer.map inner ctx (.app fn (.letE rhs body))
-          intro q t raw
-          cases raw with
-          | applyE callable checked =>
-            exact LocalTyping.app ((weaken_iff enums ctx (.mono r) live fn raised normal _).mpr callable)
+            exact LocalTyping.app ((weaken_iff enums ctx b live fn raised normal _).mpr callable)
               (LocalTyping.letMono source checked)
           | other impossible _ => exact False.elim impossible
+        | poly fixed source inner =>
+          let b : Binding := .poly rhs ctx
+          have child := liveCons live ⟨_,BindingTyping.poly source⟩
+          have before := (commute_iff enums (b::ctx) child raised body type).mpr inner
+          apply TypingLayer.map before ctx (.app fn (.letE rhs body))
+          intro q t raw
+          cases raw with
+          | applyE callable checked =>
+            exact LocalTyping.app ((weaken_iff enums ctx b live fn raised normal _).mpr callable)
+              (LocalTyping.letValue fixed source checked)
+          | other impossible _ => exact False.elim impossible
+termination_by structural arg
 
 end Yulang.Goal.FloatComputedArgument
