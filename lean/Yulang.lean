@@ -11850,3 +11850,6 @@ import Yulang.I146FixedDataCallbackBuildC703
 import Yulang.I146FixedDataCallbackExactC703
 import Yulang.I146FixedCallbackCommonReaderC703
 import Yulang.I146FixedCallbackActualHandoffC703
+
+import Yulang.I146NoUniformAllowanceC703
+import Yulang.I146ReaderCoverageAndResidualAuditC703
