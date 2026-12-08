@@ -1,0 +1,17 @@
+'Yulang.I146.C700.Batch.open_saved_lookahead' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.lookahead_does_not_consume_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.Proof.from_recovered_labels' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Batch.Proof.arbitrary_finite_batch_all_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Batch.materialized_checked_at_every_length' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Batch.materialized_exact_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.six_actual_expansions_match' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.six_actual_checked_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Certified.task_support_makes_single_checked_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Certified.keeping_actual_unhandled_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Certified.advance_refutations_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Certified.ground_data_from_actual_prepare' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Certified.actual_unsupported_union_packet_retained' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

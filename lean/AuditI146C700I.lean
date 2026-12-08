@@ -1,0 +1,17 @@
+import Yulang.I146BatchPublishedModelsC700
+import Yulang.I146ActualResidualCompositionC700
+open Yulang.I146.C700.Batch
+open Yulang.I146.C700.Certified
+#print axioms open_saved_lookahead
+#print axioms lookahead_does_not_consume_capture
+#print axioms Proof.from_recovered_labels
+#print axioms Proof.arbitrary_finite_batch_all_models
+#print axioms materialized_checked_at_every_length
+#print axioms materialized_exact_checked
+#print axioms six_actual_expansions_match
+#print axioms six_actual_checked_models
+#print axioms task_support_makes_single_checked_result
+#print axioms keeping_actual_unhandled_models
+#print axioms advance_refutations_are_sound
+#print axioms ground_data_from_actual_prepare
+#print axioms actual_unsupported_union_packet_retained
