@@ -11752,3 +11752,9 @@ import Yulang.I146HigherPayloadCallStepsC701
 import Yulang.I146HigherPayloadReadbackC701
 import Yulang.I146HigherPayloadLayerC701
 import Yulang.I146C701CoverageBoundary
+
+import Yulang.I146OutwardCaptureModelC701
+import Yulang.I146JointLexicalWalkC701
+import Yulang.I146JointLexicalInvariantsC701
+import Yulang.I146JointOutwardReadbackC701
+import Yulang.I146GuardedRootNextBoundaryC701

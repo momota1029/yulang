@@ -1,0 +1,22 @@
+import Yulang.I146JointOutwardReadbackC701
+import Yulang.I146GuardedRootNextBoundaryC701
+import Yulang.I146JointLexicalInvariantsC701
+open Yulang.I146.C701.Boundary
+open Yulang.I146.C701.Joint
+#print axioms inner_rows_go_covariantly
+#print axioms outward_lambda_source_models
+#print axioms outward_application_uses_both_demands
+#print axioms outward_capture_has_a_clipped_model
+#print axioms joint_walk_preserves_names_and_prefix
+#print axioms signed_call_keeps_prefix
+#print axioms signed_call_stays_scoped
+#print axioms actual_signed_relocation_keeps_older_prefix
+#print axioms actual_joint_walker_keeps_both_outward_calls
+#print axioms all_actual_arguments_in_the_joint_closure
+#print axioms actual_joint_scheme_evaluation
+#print axioms verified_joint_outward_capture
+#print axioms repeated_guard_argument_is_the_root
+#print axioms preserved_models_at_actual_boolean_branch
+#print axioms computed_guard_is_declaratively_typed
+#print axioms next_boundary_is_the_computed_guard
+#print axioms uncovered_branch_keeps_its_real_residual
