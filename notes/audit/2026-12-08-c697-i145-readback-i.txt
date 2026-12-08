@@ -1,0 +1,10 @@
+'Yulang.I145.C697.Emitter.FiniteAdapter.obvious_valid' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.FiniteAdapter.checked_exact_visited' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C697.Emitter.FiniteAdapter.no_hidden_capture' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.FiniteAdapter.checked_code_captures_only_named_centers' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.I145.C697.Emitter.FiniteAdapter.complete_checked_ledger' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
