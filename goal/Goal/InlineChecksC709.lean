@@ -113,4 +113,14 @@ theorem heterogeneity_is_covered_by_actual_scheme :
   obtain ⟨inst,mem,lower⟩ := ApplyPrincipal.returned_is_principal noLocals _ scheme out _ heterogeneity_is_original_typing
   exact ⟨scheme,inst,out,mem,lower⟩
 
+def nestedInRhs : Expr :=
+  .lam (.letE (.lam (.letE (.lam (.app (.lam (.var 0)) (.var 2))) (.app (.var 0) (.var 1))))
+    (.record [(0,.app (.var 0) (.lit (.int 8))),(1,.app (.var 0) (.lit (.bool true)))]))
+
+def badInsideGuard : Expr :=
+  .lam (.letE (.lam (.letE (.lam (.var 15)) (.lit .unit))) (.lit .unit))
+
+#guard succeeds nestedInRhs
+#guard !succeeds badInsideGuard
+
 end Yulang.Goal.InlineChecksC709

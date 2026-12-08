@@ -1,4 +1,5 @@
 import Goal.InlineGuard
+import Goal.ScopeEquiv
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -7,10 +8,13 @@ namespace Yulang.Goal.InlineGuard
 
 open AliasVariables TypingLayer
 
+def prepare (arity : Nat) (before after body : Expr) : Expr :=
+  if before.isValue = after.isValue then atRoot arity after body else atRoot arity before body
+
 mutual
   def under (arity : Nat) : Expr → Expr
     | .lam body => .lam (under (arity+1) body)
-    | .letE rhs body => atRoot arity rhs (under (arity+1) body)
+    | .letE rhs body => prepare arity rhs (under arity rhs) (under (arity+1) body)
     | .app fn arg => .app (under arity fn) (under arity arg)
     | .record fields => .record (underFields arity fields)
     | .field source label => .field (under arity source) label
@@ -66,9 +70,20 @@ theorem under_iff (source : Expr) : InScope source := by
       | other impossible _ => exact False.elim impossible
     exact ⟨forward,backwards⟩
   case letE =>
-    intro rhs body _ ih enums ctx live p type
-    change LocalTyping enums ctx (.letE rhs body) type ↔
-      LocalTyping enums ctx (atRoot ctx.length rhs (under (ctx.length+1) body)) type
+    intro rhs body ihR ihB enums ctx live p type
+    let changed := under ctx.length rhs
+    let normalized := if rhs.isValue = changed.isValue then changed else rhs
+    have sameVal : rhs.isValue = normalized.isValue := by
+      by_cases h : rhs.isValue = changed.isValue <;> simp [normalized,h]
+    have sameRhs (q : Polarity) (u : Ty Empty q) :
+        LocalTyping enums ctx rhs u ↔ LocalTyping enums ctx normalized u := by
+      by_cases h : rhs.isValue = changed.isValue
+      · simpa [normalized,h,changed] using ihR enums ctx live u
+      · simp [normalized,h]
+    have shape : under ctx.length (.letE rhs body) =
+        atRoot ctx.length normalized (under (ctx.length+1) body) := by
+      by_cases h : rhs.isValue = changed.isValue <;> simp [under,prepare,normalized,← show changed = under ctx.length rhs from rfl,h]
+    rw [shape]
     refine Iff.trans ?_ (atRoot_iff enums ctx live _ _ type)
     constructor
     · intro original
@@ -76,23 +91,26 @@ theorem under_iff (source : Expr) : InScope source := by
       intro q t raw
       cases raw with
       | valueLet v r old =>
-        exact LocalTyping.letValue v r
-          ((ih enums (.poly rhs ctx::ctx) (liveCons live ⟨_,BindingTyping.poly r⟩) _).mp old)
+        have ready := (sameRhs _ _).mp r
+        have adjusted := (ScopeEquiv.retarget_poly sameRhs _).mp old
+        exact LocalTyping.letValue (sameVal.symm.trans v) ready
+          ((ihB enums (.poly normalized ctx::ctx) (liveCons live ⟨_,BindingTyping.poly ready⟩) _).mp adjusted)
       | monoLet r old =>
-        exact LocalTyping.letMono r
-          ((ih enums (.mono _::ctx) (liveCons live ⟨_,BindingTyping.mono⟩) _).mp old)
+        exact LocalTyping.letMono ((sameRhs _ _).mp r)
+          ((ihB enums (.mono _::ctx) (liveCons live ⟨_,BindingTyping.mono⟩) _).mp old)
       | other impossible _ => exact False.elim impossible
     · intro transformed
-      change LocalTyping enums ctx (.letE rhs (under (ctx.length+1) body)) type at transformed
       apply TypingLayer.map transformed ctx _
       intro q t raw
       cases raw with
       | valueLet v r old =>
-        exact LocalTyping.letValue v r
-          ((ih enums (.poly rhs ctx::ctx) (liveCons live ⟨_,BindingTyping.poly r⟩) _).mpr old)
+        have ready := (sameRhs _ _).mpr r
+        have adjusted := (ihB enums (.poly normalized ctx::ctx)
+          (liveCons live ⟨_,BindingTyping.poly r⟩) _).mpr old
+        exact LocalTyping.letValue (sameVal.trans v) ready ((ScopeEquiv.retarget_poly sameRhs _).mpr adjusted)
       | monoLet r old =>
-        exact LocalTyping.letMono r
-          ((ih enums (.mono _::ctx) (liveCons live ⟨_,BindingTyping.mono⟩) _).mpr old)
+        exact LocalTyping.letMono ((sameRhs _ _).mpr r)
+          ((ihB enums (.mono _::ctx) (liveCons live ⟨_,BindingTyping.mono⟩) _).mpr old)
       | other impossible _ => exact False.elim impossible
   case app =>
     intro fn arg fIH aIH enums ctx live p type
