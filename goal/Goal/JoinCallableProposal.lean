@@ -64,7 +64,7 @@ def replay {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
   | .subtype (.arrow (.param formal) (.param result)) (.arrow (.param input) (.param output)) =>
     if formal.val = result.val then
       match a .producer input with
-      | f@(.arrow _ _) => install (install a formal f) output f
+      | f@(.arrow _ _) | f@(.record _) => install (install a formal f) output f
       | _ => a
     else a
   | _ => a
@@ -74,9 +74,7 @@ private theorem replay_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n
   unfold replay
   split
   · split
-    · split
-      · exact install_compatible _ _ _ (install_compatible _ _ _ good)
-      · exact good
+    · split <;> first | exact install_compatible _ _ _ (install_compatible _ _ _ good) | exact good
     · exact good
   · exact good
 
@@ -122,6 +120,52 @@ theorem propose_common_compatible (s : Scheme) (initial : Assignment s.parameter
     (valid : Intro.Compatible initial) : Intro.Compatible (proposeCommon s initial) :=
   fold_compatible replay replay_compatible _ _
     (fold_compatible seedCommon seed_common_compatible _ _ valid)
+
+def recordLeaves {α : Type} : Ty α .producer → Option Nat
+  | .never => some 0
+  | .record _ => some 1
+  | .union l r => do
+      let a ← recordLeaves l
+      let b ← recordLeaves r
+      some (a+b)
+  | _ => none
+
+def joinedRecordKey {n : Nat} : Bound (Fin n) → Option (Fin n)
+  | .accepts p@(.union _ _) (.param k) =>
+    if (recordLeaves p).any (fun n => 2 ≤ n) then some k else none
+  | _ => none
+
+/-- The first normalization exposes the common record. That operation can
+leave new joins in the payloads; the second exposes callable fields for
+the existing application replay. This is only a candidate assignment. -/
+def seedRecord {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
+  match b,joinedRecordKey b with
+  | .accepts source _,some key =>
+    match ArrowUnion.prepare (ArrowUnion.prepare (source.subst a)) with
+    | record@(.record _) => install a key record
+    | _ => a
+  | _,_ => a
+
+private theorem seed_record_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (valid : Intro.Compatible a) : Intro.Compatible (seedRecord a b) := by
+  unfold seedRecord
+  split
+  · split
+    · exact install_compatible _ _ _ valid
+    · exact valid
+  · exact valid
+
+def proposeRecord (s : Scheme) (initial : Assignment s.parameters) : Assignment s.parameters :=
+  s.bounds.foldl replay (s.bounds.foldl seedRecord initial)
+
+theorem propose_record_compatible (s : Scheme) (initial : Assignment s.parameters)
+    (valid : Intro.Compatible initial) : Intro.Compatible (proposeRecord s initial) :=
+  fold_compatible replay replay_compatible _ _
+    (fold_compatible seedRecord seed_record_compatible _ _ valid)
+
+def eligibleRecord (s : Scheme) : Bool :=
+  s.parameters ≤ 64 && s.bounds.length ≤ 64 &&
+    s.bounds.any (fun bound => (joinedRecordKey bound).isSome)
 
 def eligible (s : Scheme) : Bool :=
   s.parameters ≤ 128 && s.bounds.length ≤ 96 &&
