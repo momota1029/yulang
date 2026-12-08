@@ -307,4 +307,45 @@ theorem both_have_some_instance :
 #print axioms different_result_family
 #print axioms both_have_some_instance
 
+
+set_option maxHeartbeats 1200000
+
+-- An unrelated producer-only chain feeding non-atomic records must not
+-- change satisfiability of the two written scalar clauses at slot zero.
+-- Expected answers derive from equality of the two authored atom tags.
+def atomM {α : Type} {p : Polarity} (b : Bool) : Ty α p := if b then .bool else .int
+
+def family (n : Nat) (provided asked flip : Bool) (salt : Nat) : Scheme :=
+  let variables := List.finRange (n+1)
+  let atomZero : Fin (n+1) := 0
+  let hang := variables.zip (variables.drop 1)
+  let leaves := (hang.drop 1).map fun (i,j) =>
+    if ((i.val+salt)%2==0) == flip then
+      Bound.subtype (.param i) (.record (.cons (i.val+salt) (.param j) .nil))
+    else
+      Bound.accepts (.param i) (.record (.cons (i.val+salt) (.param j) .nil))
+  let extremity := (variables.drop n).map fun (z : Fin (n+1)) =>
+    if z.val == 0 then Bound.subtype (atomM (α := Fin (n+1)) (p := .producer) provided) (.param atomZero)
+    else Bound.subtype (.param z) (.record (.cons salt .unit .nil))
+  ⟨n+1,[.subtype (atomM provided) (.param atomZero),
+    .accepts (.param atomZero) (atomM asked)] ++ leaves ++ extremity,.param atomZero⟩
+
+def rowsM (limit : Nat) : List (Scheme × Bool) :=
+  (List.range limit).flatMap fun size =>
+    [false,true].flatMap fun a =>
+      [false,true].flatMap fun b =>
+        [false,true].flatMap fun flip =>
+          (List.range 3).map fun salt => (family size a b flip salt,a==b)
+
+def trialsM (limit : Nat) : Nat × Nat × Nat × Nat :=
+  (rowsM limit).foldl (fun (yn,nn,additional,wrong) (s,want) =>
+    let before := GraphNormalize.decision s
+    let after := tryAfterUnknown s
+    (yn+(if after==some true then 1 else 0),nn+(if after==some false then 1 else 0),
+      additional+(if before.isNone && after.isSome then 1 else 0),
+      wrong+(if after==some want then 0 else 1))) (0,0,0,0)
+
+#eval trialsM 16
+#guard (trialsM 16).2.2.2 == 0
+
 end Yulang.Goal.NextFreeProducerC712
