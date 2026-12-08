@@ -1,0 +1,21 @@
+'Yulang.I146.C698.Shared.Assembly.checked_ground_connection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.echo_generated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.strip_generated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.strip2_generated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.echo_actual_ground_display' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.strip_actual_ground_display' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.strip2_actual_ground_display' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.family_uses_common_display' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.gather_split_inverse' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.lift_batch_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.both_out_has_materialized_captures' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.checked_both_actual_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.family_combined_display' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.scalar_ground_combined' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.echo_strip_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
