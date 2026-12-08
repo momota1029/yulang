@@ -27,6 +27,11 @@ mutual
       let f' ← splice arity slot replacement f
       let a' ← splice arity slot replacement a
       pure (.app f' a')
+    | .letE rhs body => do
+      let r ← splice arity slot replacement rhs
+      let moved ← raise arity replacement
+      let b ← splice (arity+1) (slot+1) moved body
+      if rhs.isValue = r.isValue then some (.letE r b) else none
     | .record rows => (spliceRows arity slot replacement rows).map Expr.record
     | .field source label => (splice arity slot replacement source).map (fun x => .field x label)
     | _ => none
@@ -52,37 +57,50 @@ def ReadsBackward (enums : List EnumDecl) (src dst : List Binding) (slot : Nat)
   ∀ i p (t : Ty Empty p), LocalTyping enums dst (select slot replacement i) t →
     LocalTyping enums src (.var i) t
 
-theorem sameHeadForward {enums : List EnumDecl} {src dst : List Binding} {slot : Nat}
+theorem withHeadForward {enums : List EnumDecl} {src dst : List Binding} {slot : Nat}
     {replacement moved : Expr} (known : ReadsForward enums src dst slot replacement)
-    (live : AllLive enums dst) (next : raise dst.length replacement = some moved) (b : Binding) :
-    ReadsForward enums (b::src) (b::dst) (slot+1) moved := by
+    (live : AllLive enums dst) (next : raise dst.length replacement = some moved) (l r : Binding)
+    (binding : ∀ {p : Polarity} {t : Ty Empty p}, BindingTyping enums l t → BindingTyping enums r t) :
+    ReadsForward enums (l::src) (r::dst) (slot+1) moved := by
   intro i p t typed
   cases i with
-  | zero => simpa [select] using (relocate (dst := b::dst) (j := 0) typed rfl)
+  | zero =>
+    simp only [select,Nat.succ_ne_zero,ite_false]
+    apply AliasVariables.transport typed (r::dst) 0
+    intro seen p val atHead member
+    simp at atHead
+    subst seen
+    exact LocalTyping.var rfl (binding member)
   | succ i =>
     have earlier := known i p t (relocate (dst := src) (j := i) typed rfl)
     by_cases same : slot=i
     · rw [show slot+1=i+1 from congrArg Nat.succ same,select,ite_eq_left rfl]
-      exact (weaken_iff enums dst b live replacement moved next t).mp (by simpa [select,same] using earlier)
+      exact (weaken_iff enums dst r live replacement moved next t).mp (by simpa [select,same] using earlier)
     · have different : slot+1 ≠ i+1 := fun e => same (Nat.succ.inj e)
       rw [select,ite_eq_right different]
       exact relocate (show LocalTyping enums dst (.var i) t by simpa [select,same] using earlier) rfl
 
-theorem sameHeadBackward {enums : List EnumDecl} {src dst : List Binding} {slot : Nat}
+theorem withHeadBackward {enums : List EnumDecl} {src dst : List Binding} {slot : Nat}
     {replacement moved : Expr} (known : ReadsBackward enums src dst slot replacement)
-    (live : AllLive enums dst) (next : raise dst.length replacement = some moved) (b : Binding) :
-    ReadsBackward enums (b::src) (b::dst) (slot+1) moved := by
+    (live : AllLive enums dst) (next : raise dst.length replacement = some moved) (l r : Binding)
+    (binding : ∀ {p : Polarity} {t : Ty Empty p}, BindingTyping enums r t → BindingTyping enums l t) :
+    ReadsBackward enums (l::src) (r::dst) (slot+1) moved := by
   intro i p t typed
   cases i with
   | zero =>
-    exact relocate (show LocalTyping enums (b::dst) (.var 0) t by simpa [select] using typed) rfl
+    have variableAt : LocalTyping enums (r::dst) (.var 0) t := by simpa [select] using typed
+    apply AliasVariables.transport variableAt (l::src) 0
+    intro seen p val atHead member
+    simp at atHead
+    subst seen
+    exact LocalTyping.var rfl (binding member)
   | succ i =>
     by_cases same : slot=i
-    · have inner : LocalTyping enums (b::dst) moved t := by simpa [select,same] using typed
-      have before := (weaken_iff enums dst b live replacement moved next t).mpr inner
+    · have inner : LocalTyping enums (r::dst) moved t := by simpa [select,same] using typed
+      have before := (weaken_iff enums dst r live replacement moved next t).mpr inner
       exact relocate (known i p t (by simpa [select,same] using before)) rfl
     · have different : slot+1 ≠ i+1 := fun e => same (Nat.succ.inj e)
-      have atVar : LocalTyping enums (b::dst) (.var (i+1)) t := by
+      have atVar : LocalTyping enums (r::dst) (.var (i+1)) t := by
         simpa only [select,ite_eq_right different] using typed
       exact relocate (known i p t (by
         rw [select,ite_eq_right same]
@@ -158,7 +176,7 @@ theorem transfer (source : Expr) : GoalAt source := by
           | lambda original =>
             apply LocalTyping.lam
             exact (ih enums _ _ _ moved _ (liveCons live (parameterLives enums _)) inner).1
-              (sameHeadForward movedRead live raised _) _ _ original
+              (withHeadForward movedRead live raised _ _ id) _ _ original
           | other impossible _ => exact False.elim impossible
         · apply TypingLayer.map old src _
           intro q u raw
@@ -166,7 +184,7 @@ theorem transfer (source : Expr) : GoalAt source := by
           | lambda original =>
             apply LocalTyping.lam
             exact (ih enums _ _ _ moved _ (liveCons live (parameterLives enums _)) inner).2
-              (sameHeadBackward movedRead live raised _) _ _ original
+              (withHeadBackward movedRead live raised _ _ id) _ _ original
           | other impossible _ => exact False.elim impossible
   case app =>
     intro f a fIH aIH enums src dst slot replacement target live compiled
@@ -186,7 +204,54 @@ theorem transfer (source : Expr) : GoalAt source := by
       cases raw with
       | applyE hf ha => exact LocalTyping.app (fn.2 moved _ _ hf) (arg.2 moved _ _ ha)
       | other impossible _ => exact False.elim impossible
-  case letE => intro _ _ _ _ _ _ _ _ _ _ _ finished; simp [splice] at finished
+  case letE =>
+    intro rhs body rhsIH bodyIH enums src dst slot replacement target live compiled
+    cases moved : raise dst.length replacement <;>
+      cases r : splice dst.length slot replacement rhs <;> simp [splice,moved,r] at compiled
+    rename_i next rhs'
+    cases b : splice (dst.length+1) (slot+1) next body with
+    | none => simp [b] at compiled
+    | some body' =>
+      by_cases restriction : rhs.isValue = rhs'.isValue
+      · simp [b,restriction] at compiled
+        subst target
+        have goRhs := rhsIH enums src dst slot replacement rhs' live r
+        constructor <;> intro mapped p t typed
+        · apply TypingLayer.map typed dst _
+          intro q u raw
+          cases raw with
+          | valueLet val rTyped bTyped =>
+            have good := goRhs.1 mapped _ _ rTyped
+            refine LocalTyping.letValue (restriction.symm.trans val) good ?_
+            refine (bodyIH enums _ _ _ next body' (liveCons live ⟨_,BindingTyping.poly good⟩) b).1
+              (withHeadForward mapped live moved _ _ ?_) _ _ bTyped
+            intro mode ty old
+            cases old with
+            | poly prior => exact BindingTyping.poly (goRhs.1 mapped _ _ prior)
+          | monoLet rTyped bTyped =>
+            have good := goRhs.1 mapped _ _ rTyped
+            exact LocalTyping.letMono good
+              ((bodyIH enums _ _ _ next body' (liveCons live ⟨_,BindingTyping.mono⟩) b).1
+                (withHeadForward mapped live moved _ _ id) _ _ bTyped)
+          | other impossible _ => exact False.elim impossible
+        · apply TypingLayer.map typed src _
+          intro q u raw
+          cases raw with
+          | valueLet val rTyped bTyped =>
+            have good := goRhs.2 mapped _ _ rTyped
+            refine LocalTyping.letValue (restriction.trans val) good ?_
+            refine (bodyIH enums _ _ _ next body' (liveCons live ⟨_,BindingTyping.poly rTyped⟩) b).2
+              (withHeadBackward mapped live moved _ _ ?_) _ _ bTyped
+            intro mode ty old
+            cases old with
+            | poly prior => exact BindingTyping.poly (goRhs.2 mapped _ _ prior)
+          | monoLet rTyped bTyped =>
+            have good := goRhs.2 mapped _ _ rTyped
+            exact LocalTyping.letMono good
+              ((bodyIH enums _ _ _ next body' (liveCons live ⟨_,BindingTyping.mono⟩) b).2
+                (withHeadBackward mapped live moved _ _ id) _ _ bTyped)
+          | other impossible _ => exact False.elim impossible
+      · simp [b,restriction] at compiled
   case record =>
     intro fields ih enums src dst slot replacement target live compiled
     cases rr : spliceRows dst.length slot replacement fields <;> simp [splice,rr] at compiled

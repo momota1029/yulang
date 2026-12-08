@@ -1,5 +1,5 @@
 import Goal.InlineCopy
-import Goal.CapturedConstant
+import Goal.FunctionOrder
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -10,12 +10,12 @@ open AliasVariables TypingLayer FloatComputedArgument InlineCopy
 
 /-- A computed guard checks the unchanged RHS on paths with no uses. The
 dummy scope position is kept so unrelated variable indices do not move. -/
-def guard (rhs : Expr) : Expr := .app (.lam (.lit .unit)) rhs
+def guard (rhs : Expr) : Expr := .app (.lam (.lit .unit)) (.record [(0,rhs)])
 
 theorem guard_type {enums : List EnumDecl} {ctx : List Binding} {rhs : Expr} {t : MonoTy}
     (usable : LocalTyping enums ctx rhs t) : LocalTyping enums ctx (guard rhs) (Ty.unit : MonoTy) :=
   LocalTyping.app (input := .any) (LocalTyping.lam LocalTyping.lit)
-    (LocalTyping.check usable (FunctionOrder.acceptsAny _ _))
+    (LocalTyping.check (LocalTyping.record (.cons usable .nil)) (FunctionOrder.acceptsAny _ _))
 
 private def AppArgumentExists (enums : List EnumDecl) (ctx : List Binding) (e : Expr) : Prop :=
   match e with
@@ -33,12 +33,29 @@ private theorem app_argument_exists {enums : List EnumDecl} {ctx : List Binding}
   case subsume => intro _ _ _ _ _ _ ih; exact ih
   case check => intro _ _ _ _ _ _ ih; exact ih
 
-theorem guard_unpacks {enums : List EnumDecl} {ctx : List Binding} {body : Expr} {t : MonoTy}
-    (usable : LocalTyping enums ctx (guard (.lam body)) t) :
-    ∃ u : MonoTy, LocalTyping enums ctx (.lam body) u := by
+private def RecordExists (enums : List EnumDecl) (ctx : List Binding) (e : Expr) : Prop :=
+  match e with
+  | .record rows => ∃ row, FieldsTyping enums ctx rows row
+  | _ => True
+
+private theorem record_exists {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    RecordExists enums ctx e := by
+  apply LocalTyping.rec (motive_1 := fun ctx e {_} _ _ => RecordExists enums ctx e)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case record => intro ctx fs row typed _; exact ⟨row,typed⟩
+  case subsume => intro _ _ _ _ _ _ ih; exact ih
+  case check => intro _ _ _ _ _ _ ih; exact ih
+
+theorem guard_unpacks {enums : List EnumDecl} {ctx : List Binding} {rhs : Expr} {t : MonoTy}
+    (usable : LocalTyping enums ctx (guard rhs) t) :
+    ∃ u : MonoTy, LocalTyping enums ctx rhs u := by
   obtain ⟨d,check⟩ := app_argument_exists usable
-  obtain ⟨u,typed,_⟩ := CapturedConstant.negative_origin check
-  exact ⟨u,typed⟩
+  obtain ⟨row,typed⟩ := record_exists check
+  cases typed with
+  | cons t _ => exact ⟨_,t⟩
 
 private theorem polyForward (enums : List EnumDecl) (ctx : List Binding) (rhs replacement : Expr)
     (dummy : MonoTy) (live : AllLive enums ctx) (shifted : raise ctx.length rhs = some replacement) :
@@ -94,11 +111,12 @@ can instantiate the copied producer or demand uses. Conversely the
 checked guard witnesses the original RHS, and each copy types a read
 of that value in its original captured context. -/
 theorem exact_scope (enums : List EnumDecl) (ctx : List Binding) (live : AllLive enums ctx)
-    (rhsBody body copy target : Expr) (shifted : raise ctx.length (.lam rhsBody) = some copy)
+    (rhs body copy target : Expr) (value : rhs.isValue = true)
+    (shifted : raise ctx.length rhs = some copy)
     (spliced : splice (ctx.length+1) 0 copy body = some target)
     {p : Polarity} (t : Ty Empty p) :
-    LocalTyping enums ctx (.letE (.lam rhsBody) body) t ↔
-      LocalTyping enums ctx (.letE (guard (.lam rhsBody)) target) t := by
+    LocalTyping enums ctx (.letE rhs body) t ↔
+      LocalTyping enums ctx (.letE (guard rhs) target) t := by
   constructor
   · intro original
     apply TypingLayer.map original ctx _
@@ -114,35 +132,35 @@ theorem exact_scope (enums : List EnumDecl) (ctx : List Binding) (live : AllLive
           (monoForward enums ctx _ copy _ .unit lhs live shifted) _ _ bodyTyped)
     | other impossible _ => exact False.elim impossible
   · intro normalized
-    obtain ⟨d,checked,uses⟩ := FloatComputedArgument.mono_parts normalized (show (guard (.lam rhsBody)).isValue = false from rfl)
+    obtain ⟨d,checked,uses⟩ := FloatComputedArgument.mono_parts normalized (show (guard rhs).isValue = false from rfl)
     obtain ⟨u,liveRhs⟩ := guard_unpacks checked
-    exact LocalTyping.letValue rfl liveRhs
+    exact LocalTyping.letValue value liveRhs
       ((transfer body enums _ _ 0 copy target (liveCons live ⟨d,BindingTyping.mono⟩) spliced).2
         (polyBackward enums ctx _ copy d live shifted) _ _ uses)
 
 def atRoot (arity : Nat) (rhs body : Expr) : Expr :=
-  match rhs with
-  | .lam term =>
+  if rhs.isValue then
     match raise arity rhs with
     | none => .letE rhs body
     | some copy =>
       match splice (arity+1) 0 copy body with
       | none => .letE rhs body
-      | some lowered => .letE (guard (.lam term)) lowered
-  | _ => .letE rhs body
+      | some lowered => .letE (guard rhs) lowered
+  else .letE rhs body
 
 theorem atRoot_iff (enums : List EnumDecl) (ctx : List Binding) (live : AllLive enums ctx)
     (rhs body : Expr) {p : Polarity} (t : Ty Empty p) :
     LocalTyping enums ctx (.letE rhs body) t ↔
       LocalTyping enums ctx (atRoot ctx.length rhs body) t := by
-  cases rhs <;> try exact Iff.rfl
-  case lam term =>
-    cases shifted : raise ctx.length (.lam term) with
-    | none => simp [atRoot,shifted]
+  by_cases value : rhs.isValue = true
+  · cases shifted : raise ctx.length rhs with
+    | none => simp [atRoot,value,shifted]
     | some copy =>
       cases spliced : splice (ctx.length+1) 0 copy body with
-      | none => simp [atRoot,shifted,spliced]
+      | none => simp [atRoot,value,shifted,spliced]
       | some lowered =>
-        simpa only [atRoot,shifted,spliced] using exact_scope enums ctx live term body copy lowered shifted spliced t
+        simpa only [atRoot,value,ite_true,shifted,spliced] using
+          exact_scope enums ctx live rhs body copy lowered value shifted spliced t
+  · simp [atRoot,value]
 
 end Yulang.Goal.InlineGuard
