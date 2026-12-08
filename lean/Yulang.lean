@@ -11663,3 +11663,8 @@ import Yulang.I146OrdinarySyntaxNamesC700
 import Yulang.I146SourceOnlyScalarProfileC700
 import Yulang.I146ScalarProfileCoverageC700
 import Yulang.I146ScalarProfileReadbackC700
+
+import Yulang.I146BatchOneUseC700
+import Yulang.I146BatchStreamC700
+import Yulang.I146NegativeCertificateC700
+import Yulang.I146OutwardRelocationC700
