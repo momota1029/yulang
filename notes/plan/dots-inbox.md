@@ -1862,3 +1862,32 @@ C695 では `KernelBoundary.joined_entry_not_full` が (a)・(b) を反証した
 4. **I-141〜I-144 の信頼境界・独立性・検証を引き継ぐ。** パーサーと名前解決器を信頼し、参照先の宣言の同一性を持つ AST を入力とする。候補・勝者・生成済み制約・求解済みの割当て・solver の成功や、それらを実質的に与える欄や仮定を持ち込まない。各型付け規則に仕様節を付け、`Typing` は制約生成器・solver・推論器から独立に定義する。固定済みの命題には手を入れない。Lean 4.35.0 の focused ビルドを `-j 1 --trust=0 -DwarningAsError=true` で通し、主要定理を `#print axioms` で監査する。許容する公理は `propext`・`Classical.choice`・`Quot.sound` のみ。`sorry`・`admit`・`native_decide` は使わない。`F′` 外でも型付け可能な入力は、残余を明示して `.deferred` を返し、拒否しない。表面の型言語と公開する scheme の構文は変えない。 [I-141〜I-143](dots-inbox.md#L1773-L1812) · [I-144 §5–6](dots-inbox.md#L1832-L1834) · [常設指示](dots-standing-orders.md#L58-L76)
 
 5. **期限は固定から 3 周目。** 固定周を 1 周目とし、3 周目の周報告を期限とする。固定周の報告には `F′` の全規則、§1 の対照一つひとつの内外と理由、正負の AST 対照を載せる。断片内で型付け可能な例の検査済み実返却、型付け不能な例の実拒否、断片外で型付け可能な例の残余つきの実保留を確認する。対照の改変は AST に加える。期限の報告には (a)–(c) の成否、厳格ビルド、公理監査を載せ、閉じていなければ最初に残った義務を名前と具体的な証拠つきで示す。 [I-144 §3・§7](dots-inbox.md#L1822-L1836) · [常設指示の報告項目](dots-standing-orders.md#L64-L66)
+
+## I-146（2026-12-08）注釈付き callback を `F′` に残し、行減算の読戻しを一つにする
+
+**I-146 は直ちに発効し、owner 決定 A のもとで I-145 を具体化する。** 構文で判定できる断片を閉じ、断片外の型付け可能な入力は明示的に保留する。公開型は既存の仕様で定まっているため、新たな owner 判断は要らない。 [I-144 §5](dots-inbox.md#L1832) · [I-145](dots-inbox.md#L1838-L1864) · [spec §5.4–5.5](../../spec/05-effects.md#L85-L142) · [T2](../../spec/traps.md#L39-L71)
+
+C696 の `CandidateF` は独立監査を通った。所属は構文から独立に判定でき、13 の対照がすべて内側に入り、監査した境界の形は外側にある。C697 は、呼び出し元から受け取った thunk の呼出しを操作ハンドラで囲む例について、`Tail.Actual.actual_resumed_row_slice` と `no_exact_family_of_numbered_receipts` を証明した。後者の不可能性は現行の `CompTerm`／番号付き `Receipt` の内部表現に限られる。仕様の公開型は、入力行 `['a, stop]` と出力行 `['a]` でこの減算を表せる。C697 の引継ぎが提案した `ActionScope.Proposed` はこの例を除外するため、注釈で許可した効果を高階引数の行から引くという基本的な handler の抽象化を失う。 [C696–C697 独立監査](../design/supervisor-audit-2026-12-08-c697/README.md#L5-L14) · [公開型と反証の範囲](../design/supervisor-audit-2026-12-08-c697/README.md#L16-L42) · [引継ぎの境界](../design/supervisor-audit-2026-12-08-c697/README.md#L80-L82) · [検証記録](../design/supervisor-audit-2026-12-08-c697/verification.txt)
+
+1. **注釈付き callback を `F′` に残す。** `ActionScope.Proposed` は採用しない。handler の action が呼び出し元から受け取った関数を呼ぶこと自体を除外条件にしてはならない。監査の次の例を I-145 §1 に加える必須対照とする。 [I-145 §1](dots-inbox.md#L1846-L1851) · [監査の `Callback.yu`](../design/supervisor-audit-2026-12-08-c697/Callback.yu)
+
+   ```yulang
+   act stop:
+       our abort: () -> ()
+
+   my run(f: () -> [stop] ()) = catch f():
+       stop::abort(), _ -> ()
+       v -> v
+   ```
+
+   `run` の期待する公開型は `(() -> ['a, stop] ()) -> ['a] ()`。callback の反変位置にある `[stop]` は `stop` の捕捉を許可し、処理後の行は同じ tail `'a` を共有する。 [spec §5.4–5.5](../../spec/05-effects.md#L85-L142) · [T2](../../spec/traps.md#L39-L71) · [spec §7.4b](../../spec/07-display.md#L117-L124)
+
+2. **内部の読戻し表現を拡張する。** 明示 head と共有 tail を扱い、作用域の全座標にわたる handler の行減算の捕捉条件（解決済み操作の同一性と全座標での重み 0）を保存する内部表現を加える。入口の実保留から実際に再開して得た packet と、検査済みの公開 head/tail scheme の具体化と subsumption が、任意の行・型の割当てについて同じ結果集合を表すことを両方向に証明する。表面の型言語と公開 scheme の構文は仕様どおりとする。 [行減算と共有 tail](../design/supervisor-audit-2026-12-08-c697/README.md#L37-L42) · [spec §7.3](../../spec/07-display.md#L43-L64) · [spec §10.26.5 決定 1・2・5](../../spec/10-inference-core.md#L921-L979)
+
+3. **読戻しを一つの経路に揃える。** 監査で別々の比較に頼っていた `both`、`echo`、`strip` / `strip2` と、三つの family 対照（`send`、捕捉 record ラムダ、多相 `id` の持ち出し）、§1 の callback を、実際の名前解決済み AST から検査済み公開 scheme へ自動で読み戻す同じ経路に接続する。fixture の期待型や solver の証人を入力に渡さない。 [監査の実返却の比較](../design/supervisor-audit-2026-12-08-c697/README.md#L64-L68)
+
+4. **§1–3 の完了後、一つの外側の入口を一度だけ固定する。** I-145 §2 に従い、入口と (a) `F′` 上の完全性と正確さ、(b) `F′` 上の主型性、(c) 全許容入力での拒否の健全性を、新しい名前で同じ周に固定する。§1 の callback を回帰対照に含める。固定した入口と命題は 3 周目の期限報告までそのまま保つ。期限前に反証が出たら、最初に残った義務として命題名とカーネルで確認した反例を報告し、再固定しない。 [I-145 §2](dots-inbox.md#L1853-L1858)
+
+5. **I-141〜I-145 の他の要件を引き継ぐ。** パーサーと名前解決器を信頼境界に置き、参照先の宣言の同一性を持つ AST を入力とする。候補・勝者・生成済み制約・求解済みの割当て・solver の成功や、それらに相当する答えを入力や前提に持ち込まない。 `Typing` は制約生成器・solver・推論器から独立に定義し、固定済みの命題は編集しない。Lean 4.35.0 の focused ビルドを `-j 1 --trust=0 -DwarningAsError=true` で通し、主要定理を `#print axioms` で監査する。許容する公理は `propext`・`Classical.choice`・`Quot.sound` のみ。`sorry`・`admit`・`native_decide` は使わない。`F′` 外の型付け可能な入力は拒否せず、残余を明示して `.deferred` を返す。形状別の認識器を新設しない。 [I-141〜I-144](dots-inbox.md#L1773-L1836) · [I-145 §3–4](dots-inbox.md#L1860-L1862) · [常設指示](dots-standing-orders.md#L58-L76)
+
+6. **期限は固定から 3 周目。** 固定前の各周報告には、§1–3 のそれぞれについて完了の有無と根拠を記す。固定した周を 1 周目とし、3 周目までに I-145 §5 の期限報告を出す。 [I-145 §5](dots-inbox.md#L1864) · [常設指示の報告項目](dots-standing-orders.md#L64-L66)
