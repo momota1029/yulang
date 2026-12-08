@@ -1,3 +1,4 @@
+import Goal.RecordDecision
 import Goal.GroundCheck
 import Goal.PolarView
 import Goal.RecordOrder
@@ -85,9 +86,25 @@ theorem checkAt_sound (fuel : Nat) (source target : MonoTy)
         · contradiction
 
 def check (source target : MonoTy) : Bool :=
-  checkAt (GroundCheck.nodeCount source + GroundCheck.nodeCount target) source target
+  checkAt (GroundCheck.nodeCount source + GroundCheck.nodeCount target) source target ||
+    (RecordDecision.check source target).getD false
 
 theorem check_sound (source target : MonoTy) (ok : check source target = true) :
-    Subtype source target := checkAt_sound _ source target ok
+    Subtype source target := by
+  unfold check at ok
+  rcases Bool.or_eq_true_iff.mp ok with earlier | exactCheck
+  · exact checkAt_sound _ source target earlier
+  · apply RecordDecision.check_sound source target
+    cases found : RecordDecision.check source target with
+    | none => simp [found] at exactCheck
+    | some b => simpa [found] using exactCheck
+
+theorem check_exact_on_fragment (source target : MonoTy)
+    (supported : RecordDecision.supported target = true) :
+    check source target = true ↔ Subtype source target := by
+  refine ⟨check_sound source target,?_⟩
+  intro holds
+  have yes := (RecordDecision.check_exact source target supported).mpr holds
+  simp [check,yes]
 
 end Yulang.Goal.SubtypeWitness

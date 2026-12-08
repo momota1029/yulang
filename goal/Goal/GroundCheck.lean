@@ -72,7 +72,7 @@ mutual
     | .cons _ field rest => 1+nodeCount field+fieldCount rest
 end
 
-private theorem fieldNodeCount {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
+theorem fieldNodeCount {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
     (type : Ty Empty p) (found : fieldAt fields label = some type) :
     nodeCount type < fieldCount fields := by
   revert label type
