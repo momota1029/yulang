@@ -5,6 +5,17 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.ProjectionGraph
 
+/-- Compare the actual indices. The default `BEq (Fin n)` comes through
+the bundled `Std.LinearOrderPackage`, whose proof term imports
+`Classical.choice` even though its equality test executes. Keep that
+package out of the executable dependency graph. -/
+local instance projectionFinBEq {n : Nat} : BEq (Fin n) :=
+  ⟨fun a b => a.val == b.val⟩
+
+local instance projectionFinLawfulBEq {n : Nat} : LawfulBEq (Fin n) where
+  eq_of_beq h := Fin.ext (beq_iff_eq.mp h)
+  rfl := by intro a; exact beq_self_eq_true a.val
+
 /-- Read only parameter-to-single-field constraints. This is a witness
 heuristic; equality of slots in its graph is not a bound of the scheme. -/
 structure Edge (n : Nat) where
