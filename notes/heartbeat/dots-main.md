@@ -3,10 +3,10 @@
 cycle: 706
 status: running
 started: 2026-12-08T16:34:54.912Z
-updated: 2026-12-08T16:44:55.265Z
-elapsed_min: 10.01
-activity: Ordered records, first-visible selection and mixed applications verified at the actual entry; keeping fixed main. Next: project directly from a bound parameter under lambda.
+updated: 2026-12-08T16:54:54.391Z
+elapsed_min: 19.99
+activity: Verified and published record literals, first-visible selection, record arguments and scoped Lambda row allocation. Working on direct demand for projections from lexical binders.
 workspace: /tmp/yulang-goal-c706
 last_local_commit: none
-last_verified_code_commit: c6bb06cac157464537c6146a399f9f4535b33770
-resume_hint: Stage1 scope: nested record, field, application; two same-label entries are both checked, only first visible. Strict baseline audit passed.
+last_verified_code_commit: 79490656ea0b6324d9551b9eee7e7ced4dffb336
+resume_hint: Stage3 fits all-cast subtype soundness and principal coverage; fixed main untouched. 27+28 guards, four unchanged smoke forms.
