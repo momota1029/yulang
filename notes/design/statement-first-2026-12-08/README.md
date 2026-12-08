@@ -1,6 +1,6 @@
 # 型推論で証明する三つの約束
 
-状態は**レビュー用の草案**（2026-12-08）。[Spec.lean](../../../lean/Yulang/Goal/Spec.lean) の型・型付け規則・三つの述語と、[Main.lean](../../../lean/Yulang/Goal/Main.lean) の定理文を固定する。[Impl.lean](../../../lean/Yulang/Goal/Impl.lean) は証明者が実装する。[Effects.lean](../../../lean/Yulang/Goal/Effects.lean) は将来の effect 付き推論の下書きで、今回の固定の対象外とする。
+状態は**レビュー用の草案**（2026-12-08）。[Spec.lean](../../../goal/Goal/Spec.lean) の型・型付け規則・三つの述語と、[Main.lean](../../../goal/Goal/Main.lean) を固定する。[Impl.lean](../../../goal/Goal/Impl.lean) は証明者が実装する。[Effects.lean](../../../goal/Goal/Effects.lean) は将来の effect 付き推論の下書きで、今回の固定の対象外とする。
 
 ## (a) 三つの定理
 
@@ -56,7 +56,7 @@ case answer::some 1:
 ### yulang が足した二つの仕組み
 
 - **不変区間。** `list 'a` のように無限に入れ子になりうる型引数は不変とする。仕様の区間は下限と上限の組で、実際の引数を共有するときは別に名前（中心）を持ち、`下限 ≤ 中心 ≤ 上限` を満たす。たとえば `list int` と `list bool` をまとめるとき、引数だけを `int | bool` に広げても共通の上位型にはならない。外側の union を使えるので、この例だけで型全体の順序から合流が消えるわけではない。Simple-sub の共変・反変に沿う合流と主型化をそのまま使えるかが問題になる。effect のない式でもこの型を扱えば必要になる。今回は型引数のない enum に絞るので、三定理は現案のままでよい。追加時は型の文法と `Instance` を拡張し、中心を共有する具体化について同じ三つの量化で成立するかを調べる。[仕様 §6.5](../../../spec/06-roles.md#L402-L411)・[§10.3.1](../../../spec/10-inference-core.md#L44-L54)
-- **effect 行の引き算。** `catch` では、見えていて payload 全体を覆う operation の出現だけを対象の行から引き、残りに各腕の effect を足す。同じ名前でも保護された出現は残り、shallow な継続には元の計算の行が残る。引く対象が決まっていれば行の和と両立するが、未知の行、保護、型引数の相関を含めた求解でもすべての解を保てるかは、Simple-sub の完全性や主型性からは分からない。引き算は [Effects.lean](../../../lean/Yulang/Goal/Effects.lean) の handler の行に置いた。将来の健全性は、値の型と即時 effect 行の**組**を具体化し、その組を型付けで導ける形に変わる。純粋な核の定理に変更はない。[仕様 §5.2–5.5](../../../spec/05-effects.md#L39-L142)・[§10.3.1–10.3.3](../../../spec/10-inference-core.md#L42-L87)
+- **effect 行の引き算。** `catch` では、見えていて payload 全体を覆う operation の出現だけを対象の行から引き、残りに各腕の effect を足す。同じ名前でも保護された出現は残り、shallow な継続には元の計算の行が残る。引く対象が決まっていれば行の和と両立するが、未知の行、保護、型引数の相関を含めた求解でもすべての解を保てるかは、Simple-sub の完全性や主型性からは分からない。引き算は [Effects.lean](../../../goal/Goal/Effects.lean) の handler の行に置いた。将来の健全性は、値の型と即時 effect 行の**組**を具体化し、その組を型付けで導ける形に変わる。純粋な核の定理に変更はない。[仕様 §5.2–5.5](../../../spec/05-effects.md#L39-L142)・[§10.3.1–10.3.3](../../../spec/10-inference-core.md#L42-L87)
 
 ## (d) 固定前の問いへの回答
 
@@ -78,7 +78,11 @@ case answer::some 1:
 
 ## (e) 証明と実装のリスク
 
-- **要求が作る順序。** `S ≤ T` は、純粋核で `T` が満たす要求を `S` もすべて満たすことをいう。要求が表す観測は、基本型、enum の宣言 ID、record とその必須 field、指定した引数で呼んだときの結果に限る。これが §4.7b の定義を純粋核に限った順序であり、集合論的な部分型付けは加えていない。旧 `ProducerLe` は `int` と `bool` の両方を含む role を観測できるので、`int | bool` を `any` から区別できる。純粋核では両者に共通する要求は自明なものだけで、Lean の例で `any ≤ int | bool` を検査している。旧定義の、role などを含まない optional field の単独観測は、この核の普通の record では、自明な payload なら record 自体の確認に、それ以外なら必須 field の確認に帰着する。他の型を含む旧定義との包含関係全体は証明していない。[仕様 §4.3](../../../spec/04-types.md#L91-L109)・[§4.7b](../../../spec/04-types.md#L286-L307)・[旧観測](../../../lean/Yulang/CommonNominalFullDemand.lean#L52-L122)
+- **キャストの拡張に対して保つ順序。** `S ≤ T` は、どのキャスト表でも、`T` がその表で満たす要求を `S` もすべて満たすことをいう。核では基本型と nominal の head の間の直接キャストを表す。期待する head と同じならそのまま通し、異なればその head へのキャストを要する。union ではすべてのメンバーが要求を満たさなければならない。利用側が `int → bool` を追加すると `int | bool` は `bool` の要求を満たすが、最上位型 `any` は満たさない。ライブラリを先に推論するときもこの違いを保つ。[仕様 §4.7b](../../../spec/04-types.md#L286-L307)・[§6.5](../../../spec/06-roles.md#L355-L365)
+
+  核にキャスト宣言がないため、`Env` のフィールド構成はそのままとし、式の要求検査と scheme の要求境界では空のキャスト表を使う。部分型付けと、引数の要求から保証される型を読む比較は、すべてのキャスト表に対して成り立つことを求める。空の表だけで比較する求解では、主型性のために保つべき区別を失ったり、完全性の証明で使う部分型付けを誤って判定したりするおそれがある。変更後の順序で両定理は未証明である。role の扱いは保留する。union の複数のメンバーに同じ method がある呼び出しは曖昧エラーになる。[仕様 §6.4](../../../spec/06-roles.md#L319)
+
+  旧定義の、role などを含まない optional field の単独観測は、この核の普通の record では、自明な payload なら record 自体の確認に、それ以外なら必須 field の確認に帰着する。他の型を含む旧定義との包含関係全体は証明していない。[仕様 §4.3](../../../spec/04-types.md#L91-L109)・[旧観測](../../../lean/Yulang/CommonNominalFullDemand.lean#L52-L122)
 - **Q3 有限型での充足可能性。** 入力の `Signature` は境界を持たないため、境界を詰め込んだ署名を変数一つで参照して任意の充足可能性問題を渡す経路はなくなった。`infer` が引き受けるのは式から生じる義務である。型の合わない適用のように、生成される制約にも解がない場合がある。MLsub は極性つき制約を biunification で処理し、成功時は正負別の代入で制約を解き、失敗時は矛盾を報告する。Simple-sub も上下の境界を伝播して不整合を検出する。両者は再帰型も認めるため、それらの結果からこの核の有限の具体化が常に作れるとはいえない。生成される義務に有限解があるかを判定するか、同じことを保証する構成的な求解を示す必要がある。終了と、成功時の有限な具体化は未証明。[仕様 §10.26.5](../../../spec/10-inference-core.md#L921-L937)・[MLsub §§4.3–4.5](https://doi.org/10.1145/3009837.3009882)・[Simple-sub §§3.2–3.4・5.1](https://doi.org/10.1145/3409006)
 - **自己適用。** `\x -> x x` には `(int & (int -> bool)) -> bool` が付く。外側の関数の入力が負の位置なので intersection を置ける。同じ引数の一方の使用は `int -> bool` として読み、他方は `int` の要求を満たす。Lean の例はこの導出を検査している。循環する境界を一律に拒否する求解では完全性を失い得る。再帰型でしか得られない型付けは固定した定理の量化の外にある。[Simple-sub §§2.3.2–2.3.3・3.4](https://doi.org/10.1145/3409006)
 - **関数の等式。** 旧草案の `(int -> unit) & (bool -> unit)` と `(int | bool) -> unit` を作る側の型として比較する反例は組み立てられなくなった。前者は正の位置に intersection を置き、後者は負の位置に union を置くためである。後者を要求として読む場合、その引数は正の位置になるので union を置ける。この修正だけで MLsub の型等式や制約分解の正しさ全体が移るわけではない。[仕様 §4.7b](../../../spec/04-types.md#L286-L307)・[MLsub 図 3・§4.3](https://doi.org/10.1145/3009837.3009882)
@@ -86,18 +90,23 @@ case answer::some 1:
 
 ## (f) 固定ファイルの監査と反証の扱い
 
-所有者は承認コミットと固定ファイル二つの SHA-256 を記録する。この草案の `sha256sum` は次のとおり。
+- 旧 `lean/` は読み取り専用の参照資料とする。証明は `goal/` の自由ファイルにコピーできる。`goal/` のモジュールから `lean/` のモジュールを import することは禁止する。
+- 固定の対象は `goal/Goal/Spec.lean`、`goal/Goal/Main.lean`、`goal/lakefile*`、`goal/lean-toolchain` の全文とする。変更できるのは所有者だけで、証明者は `Impl.lean` と自由ファイルで作業する。`main` の証明案も自由ファイルに書き、所有者に渡す。
+- `Spec.lean` の依存先は Lean core と Std に限る。`Main.lean` は `Goal.Spec` と `Goal.Impl` を import する。
+- 推論関数は計算可能とし、Lean の終了検査を通す。推論の計算経路で `Classical.choice`、`Classical.propDecidable`、`sorryAx` を使わない。定理の証明には古典論理を使ってよい。
+
+作業前後にリポジトリのルートで `sha256sum goal/Goal/Spec.lean goal/Goal/Main.lean goal/lakefile* goal/lean-toolchain` を実行し、承認コミットと以下の SHA-256 に照合する。
 
 ```text
-c5c7f583c31db714acb057f6de0747cdc4b089fa012af14db7fdbc9e9123efaf  lean/Yulang/Goal/Spec.lean
-eb8e3bf31a780115617bdd1aa6bf2dbcd3a961a232dcf9481aebed70a83da64d  lean/Yulang/Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  goal/Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  goal/Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  goal/lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal/lean-toolchain
 ```
 
-1. 作業前後に `sha256sum lean/Yulang/Goal/Spec.lean lean/Yulang/Goal/Main.lean` を実行し、承認コミットとの差分を確認する。`Spec.lean` は全文を固定し、取り込む Lean の依存先も承認版と照合する。`Main.lean` の初期ハッシュは草案の基準値であり、証明を入れると変わる。ここは `:=` より前の定理文を文字単位で比較し、変更が証明項に限られることを差分で確かめる。証明者は `Impl.lean` と必要な補助ファイルを書ける。
-2. `#print axioms Yulang.Goal.Impl.infer` に `Classical.choice` と `sorryAx` が出ないことを確認する。型付け可能性を判定する計算経路に `Classical.choice` または `Classical.propDecidable` を使う実装は退ける。`Impl.infer` が `noncomputable` として登録されていないことは `Lean.isNoncomputable` で確認し、呼び出す計算も Lean の通常の終了検査を通ることを確認する。定理の証明には古典論理を使ってよい。
-3. `lean/` で `lake build Yulang.Goal.Spec Yulang.Goal.Impl Yulang.Goal.Main Yulang.Goal.Smoke` を実行する。`Smoke.lean` の `#eval` が実際に推論を実行できることを確認する。現段階の仮実装はどの入力も `untypable` を返す。定理を証明した後は `#print axioms Yulang.Goal.main` で `sorryAx` が消えていることも確認する。
+`goal/` で `lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke` を実行する。[検証コマンド](../../../goal/README.md#verification)で、`--trust=0 -DwarningAsError=true` を指定した直接検査、`#print axioms` による公理の監査、`Lean.isNoncomputable` による `Impl.infer` の検査、`Spec.lean` の推移的な依存先の検査を行う。依存先は Lean 4.35.0 のツールチェーン内の 653 モジュールだった。
 
-Lean 4.35.0 で上の四つの対象をビルドし、`Smoke.lean` で自己適用の導出と極性違反の拒否を検査した。`lake env lean --stdin --trust=0 -DwarningAsError=true` で行った公理の監査結果を以下に示す。`Main.lean` は仮の証明項の `sorry` を一つ含む。
+`Smoke.lean` は自己適用の導出、極性に違反する型の拒否、キャストでの `any` と `int | bool` の区別、`never ≤ int | bool` と `int ≤ int | bool`、すべてのキャスト表で整数の要求に対する `any` の拒否を検査する。仮実装の四つの評価はいずれも `untypable` を返す。`Main.lean` の証明項には `sorry` が一つ残る。
 
 | 宣言 | `#print axioms` |
 | --- | --- |
@@ -110,4 +119,4 @@ Lean 4.35.0 で上の四つの対象をビルドし、`Smoke.lean` で自己適�
 1. 証明者は定理を書き換えない。弱める、分割する、対象や量化の範囲を変えることも不可。
 2. 証明者が置き換えの命題を追加することは不可。
 3. 反証として数えるのは、固定した文そのものに対する、Lean カーネルが検査した反例だけ。具体的な式と環境を出し、どの `infer` でもその定理が破れるか、実装した特定の `infer` で破れることを証明する。後者が示すのはその実装の失敗である。内部表現に収まらないことだけでは反証にならない。
-4. 反例は所有者に報告し、残る `sorry` の作業を続ける。固定ファイルを改めるのは所有者だけ。
+4. 反例は所有者に報告し、自由ファイルで証明の作業を続ける。固定ファイルを改めるのは所有者だけ。

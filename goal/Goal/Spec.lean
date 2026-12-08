@@ -110,6 +110,20 @@ mutual
     | .cons label field rest => .cons label (field.subst assign) (rest.subst assign)
 end
 
+/-- Base and nominal heads that can participate in an implicit cast. -/
+inductive Head where
+  | int
+  | bool
+  | unit
+  | nominal (family : Nat)
+
+/-- Direct implicit casts from source heads to expected heads. Identical heads
+are accepted without a cast. -/
+abbrev CastTable := Head → Head → Prop
+
+/-- The cast table used for demand checks in the declaration-free core. -/
+def CastTable.empty : CastTable := fun _ _ => False
+
 /-- Observable pure requirements. A call tests the result at its given
 argument. Field observations follow the first occurrence of a label. -/
 inductive Probe where
@@ -122,50 +136,66 @@ inductive Probe where
   | nominal (family : Nat)
   | call (argument : MonoTy) (result : Probe)
 
+@[simp] private def Probe.acceptsHead (casts : CastTable) (source : Head) : Probe → Prop
+  | .int => source = .int ∨ casts source .int
+  | .bool => source = .bool ∨ casts source .bool
+  | .unit => source = .unit ∨ casts source .unit
+  | .nominal family => source = .nominal family ∨ casts source (.nominal family)
+  | _ => False
+
 mutual
-  /-- Interpret a pure observation using the supplied comparison for call arguments. -/
-  def Probe.step (argumentFits : {p : Polarity} → MonoTy → Ty Empty p → Prop)
+  /-- Interpret a pure observation using the supplied cast table and comparison
+  for call arguments. Every branch of a producer union must pass the probe. -/
+  def Probe.step (casts : CastTable) (argumentFits : {p : Polarity} → MonoTy → Ty Empty p → Prop)
       {p : Polarity} : Ty Empty p → Probe → Prop
     | _, .trivial => True
     | .param name, _ => nomatch name
     | .never, _ => True
-    | .union left right, probe => Probe.step argumentFits left probe ∧ Probe.step argumentFits right probe
-    | .inter left right, probe => Probe.step argumentFits left probe ∨ Probe.step argumentFits right probe
-    | .int, .int | .bool, .bool | .unit, .unit => True
+    | .union left right, probe => Probe.step casts argumentFits left probe ∧ Probe.step casts argumentFits right probe
+    | .inter left right, probe => Probe.step casts argumentFits left probe ∨ Probe.step casts argumentFits right probe
+    | .int, probe => probe.acceptsHead casts .int
+    | .bool, probe => probe.acceptsHead casts .bool
+    | .unit, probe => probe.acceptsHead casts .unit
     | .record _, .records => True
-    | .record fields, .field label payload => probeFields argumentFits fields label payload
-    | .nominal actual, .nominal expected => actual = expected
+    | .record fields, .field label payload => probeFields casts argumentFits fields label payload
+    | .nominal family, probe => probe.acceptsHead casts (.nominal family)
     | .arrow domain codomain, .call argument result =>
-        argumentFits argument domain ∧ Probe.step argumentFits codomain result
+        argumentFits argument domain ∧ Probe.step casts argumentFits codomain result
     | _, _ => False
 
-  private def probeFields (argumentFits : {p : Polarity} → MonoTy → Ty Empty p → Prop)
+  private def probeFields (casts : CastTable) (argumentFits : {p : Polarity} → MonoTy → Ty Empty p → Prop)
       {p : Polarity} : RecordTy Empty p → Nat → Probe → Prop
     | .nil, _, _ => False
     | .cons label field rest, required, payload =>
-        if label = required then Probe.step argumentFits field payload
-        else probeFields argumentFits rest required payload
+        if label = required then Probe.step casts argumentFits field payload
+        else probeFields casts argumentFits rest required payload
 end
 
-/-- Interpret one pure observation at a given argument-comparison depth.
-Each argument comparison tests inclusion at the preceding depth. -/
-def Probe.holdsAt : Nat → {p : Polarity} → Ty Empty p → Probe → Prop
-  | 0, _, type, probe => Probe.step (fun _ _ => True) type probe
-  | depth + 1, _, type, probe => Probe.step (fun argument domain =>
-      ∀ test, holdsAt depth domain test → holdsAt depth argument test) type probe
+/-- Interpret one pure observation in the given cast table at a given
+argument-comparison depth. Each argument comparison tests inclusion at the
+preceding depth. The expected domain is read without casts. -/
+def Probe.holdsAt (casts : CastTable) : Nat → {p : Polarity} → Ty Empty p → Probe → Prop
+  | 0, _, type, probe => Probe.step casts (fun _ _ => True) type probe
+  | depth + 1, _, type, probe => Probe.step casts (fun argument domain =>
+      ∀ test, holdsAt CastTable.empty depth domain test → holdsAt casts depth argument test) type probe
 
-/-- Every pure observation guaranteed by a type is also guaranteed by the
-available type. Used internally to read assumptions and correlate instantiations. -/
-private def Guarantees {p q : Polarity} (available : Ty Empty p) (required : Ty Empty q) : Prop :=
-  ∀ depth probe, Probe.holdsAt depth required probe → Probe.holdsAt depth available probe
+/-- In the given cast table, the available type guarantees every pure
+observation of the required type. -/
+private def Guarantees (casts : CastTable) {p q : Polarity}
+    (available : Ty Empty p) (required : Ty Empty q) : Prop :=
+  ∀ depth probe, Probe.holdsAt casts depth required probe → Probe.holdsAt casts depth available probe
 
-/-- A producer satisfies all observations required by a pure demand. -/
-def Accepts (producer : MonoTy) (demand : Demand) : Prop :=
-  Guarantees producer demand
+/-- In the given cast table, a producer satisfies all observations of a demand.
+The demand itself is read without casts, so an expected head requires its own
+head observation even when casts out of that head are available. -/
+def Accepts (casts : CastTable) (producer : MonoTy) (demand : Demand) : Prop :=
+  ∀ depth probe, Probe.holdsAt CastTable.empty depth demand probe →
+    Probe.holdsAt casts depth producer probe
 
-/-- Producer order, defined by inclusion of the pure demands a producer accepts. -/
+/-- In every cast table, the source accepts every demand the target accepts
+in that same table. -/
 def Subtype (source target : MonoTy) : Prop :=
-  ∀ demand : Demand, Accepts target demand → Accepts source demand
+  ∀ (casts : CastTable) (demand : Demand), Accepts casts target demand → Accepts casts source demand
 
 /-- A finite constraint on a producer against either a producer or a demand. -/
 inductive Bound (α : Type) where
@@ -180,13 +210,14 @@ structure Scheme where
   body : Ty (Fin parameters) .producer
 
 /-- An instance uses one polarity-preserving assignment for the body and all
-bounds. A parameter's demand view guarantees its producer view. -/
+bounds. A parameter's demand view guarantees its producer view in every cast
+table. Demand bounds are checked in the core's empty cast table. -/
 def Scheme.Instance (scheme : Scheme) (type : MonoTy) : Prop :=
   ∃ assign : (p : Polarity) → Fin scheme.parameters → Ty Empty p,
-    (∀ name, Guarantees (assign .demand name) (assign .producer name)) ∧
+    (∀ name casts, Guarantees casts (assign .demand name) (assign .producer name)) ∧
     (∀ bound ∈ scheme.bounds, match bound with
       | .subtype source target => Subtype (source.subst assign) (target.subst assign)
-      | .accepts source demand => Accepts (source.subst assign) (demand.subst assign)) ∧
+      | .accepts source demand => Accepts CastTable.empty (source.subst assign) (demand.subst assign)) ∧
     scheme.body.subst assign = type
 
 /-- Annotation syntax in the pure core, with finite records and monomorphic
@@ -237,7 +268,8 @@ structure EnumDecl where
   constructors : List (List (AnnotationTy Empty))
 
 /-- The finite input environment of an already resolved expression.
-The head of `locals` is index zero. Enum declarations are indexed by family. -/
+The head of `locals` is index zero. Enum declarations are indexed by family.
+The core has no cast declarations, so its demand checks use `CastTable.empty`. -/
 structure Env where
   locals : List Signature
   enums : List EnumDecl
@@ -310,15 +342,16 @@ mutual
         LocalTyping enums ctx (.caseE scrutinee arms) output
     | subsume {ctx expr type target} : LocalTyping enums ctx expr type → Subtype type target →
         LocalTyping enums ctx expr target
-    | check {ctx expr source demand} : LocalTyping enums ctx expr source → Accepts source demand →
+    | check {ctx expr source demand} : LocalTyping enums ctx expr source → Accepts CastTable.empty source demand →
         LocalTyping enums ctx expr demand
 
   /-- Read the type of a binding, use observations guaranteed by a parameter,
-  instantiate a signature, or recheck a value in its original context. -/
+  instantiate a signature, or recheck a value in its original context. Parameter
+observations must be guaranteed in every cast table. -/
   inductive BindingTyping (enums : List EnumDecl) :
       Binding → {p : Polarity} → Ty Empty p → Prop where
     | mono {type} : BindingTyping enums (.mono type) type
-    | parameter {p input} {type : Ty Empty p} : Guarantees input type →
+    | parameter {p input} {type : Ty Empty p} : (∀ casts, Guarantees casts input type) →
         BindingTyping enums (.parameter input) type
     | signature {scheme type} : Signature.Instance scheme type → BindingTyping enums (.signature scheme) type
     | poly {p captured rhs} {type : Ty Empty p} : LocalTyping enums captured rhs type → BindingTyping enums (.poly rhs captured) type

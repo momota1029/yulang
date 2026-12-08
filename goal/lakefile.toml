@@ -1,0 +1,7 @@
+name = "goal"
+defaultTargets = ["Goal"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "Goal"
+globs = ["Goal.+"]

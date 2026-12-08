@@ -1,5 +1,5 @@
-import Yulang.Goal.Spec
-import Yulang.Goal.Impl
+import Goal.Spec
+import Goal.Impl
 
 set_option warningAsError true
 set_option autoImplicit false
