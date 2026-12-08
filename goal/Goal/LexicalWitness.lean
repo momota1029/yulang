@@ -5,6 +5,7 @@ import Goal.ProjectionGraph
 import Goal.SharedInferenceWitness
 import Goal.BottomCertificateC711
 import Goal.FiniteGraphPacket
+import Goal.ProducerBranchBounds
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -822,6 +823,28 @@ theorem exact_graph_negative (scheme : Scheme) (no : exactGraph scheme = some fa
   · exact FiniteGraphPacket.negative_impossibility scheme no
   · contradiction
 
+private def joinedProjection {n : Nat} : Bound (Fin n) → Bool
+  | .subtype (.union _ _) (.record _) => true
+  | _ => false
+
+/-- Keep the original return scheme. Use the exactly equivalent
+branch-wise obligations only to guide the finite witness search. -/
+def checksSplitProjection (scheme : Scheme) : Bool :=
+  scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
+    scheme.bounds.any joinedProjection &&
+    (let branches := ProducerBranchBounds.proposalView scheme
+     branches.bounds.length ≤ 128 &&
+       (checksSharedProjection branches || checksSharedCall branches))
+
+theorem split_projection_instance (scheme : Scheme)
+    (yes : checksSplitProjection scheme = true) : ∃ t, scheme.Instance t := by
+  let branches := ProducerBranchBounds.proposalView scheme
+  have ran : checksSharedProjection branches || checksSharedCall branches = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2).2
+  obtain ⟨type,member⟩ := (Bool.or_eq_true_iff.mp ran).elim
+    (sharedProjection_instance branches) (sharedCall_instance branches)
+  exact ⟨type,(ProducerBranchBounds.same_instances scheme type).mp member⟩
+
 private def callableField {n : Nat} : RecordTy (Fin n) .producer → Bool
   | .nil => false
   | .cons _ (.arrow _ _) _ => true
@@ -847,13 +870,13 @@ private def treeCandidates (scheme : Scheme) : Bool :=
 def previousCandidateOrder (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme ||
     (treeCandidates scheme || checksSharedCall scheme) ||
-    checksFormal scheme || graphOrMixed scheme
+    checksFormal scheme || checksSplitProjection scheme || graphOrMixed scheme
 
 def hasWitness (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme ||
     (if preferSharedCall scheme then checksSharedCall scheme || treeCandidates scheme
       else treeCandidates scheme || checksSharedCall scheme) ||
-    checksFormal scheme || graphOrMixed scheme
+    checksFormal scheme || checksSplitProjection scheme || graphOrMixed scheme
 
 /-- Changing priority does not add/remove any witness or adjust the
 meaning of rejection. The Boolean result is identical on every scheme. -/
@@ -903,9 +926,11 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
                             · exact sharedCall_instance scheme shareCall
                             · by_cases formal : checksFormal scheme = true
                               · exact checked_formal_instance scheme formal
-                              · exact graph_or_mixed_instance scheme (by
-                                  simpa [previousCandidateOrder,treeCandidates,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
-                                    projections,recordReplay,nested,shareCall,formal] using ok)
+                              · by_cases joined : checksSplitProjection scheme = true
+                                · exact split_projection_instance scheme joined
+                                · exact graph_or_mixed_instance scheme (by
+                                    simpa [previousCandidateOrder,treeCandidates,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
+                                      projections,recordReplay,nested,shareCall,formal,joined] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
