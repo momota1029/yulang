@@ -1,0 +1,134 @@
+import Goal.JoinedProjectionChecksC711
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.JoinedCallableIdentityProbeC711
+
+def env : Env := ⟨[],[]⟩
+abbrev outputs : MonoTy := .any
+abbrev leftFn : MonoTy := .arrow .any .bool
+abbrev rightFn : MonoTy := .arrow .any .unit
+abbrev structureType : RecordTy Empty .producer := .cons 0 leftFn (.cons 1 rightFn .nil)
+abbrev row : MonoTy := .record structureType
+abbrev need : Demand := PolarView.demandView row
+abbrev outer : List Binding := [.parameter need]
+abbrev inner : List Binding := .parameter .any::outer
+def closure (label : Nat) : Expr := .lam (.app (.field (.var 1) label) (.var 0))
+def choices : List (Pattern × Expr) :=
+  [(.wildcard,closure 0),(.wildcard,closure 1)]
+def choice : Expr := .caseE (.lit .unit) choices
+def intermediate : Expr := .app (.lam (.var 0)) choice
+def term : Expr := .lam (.letE intermediate (.record
+    [(0,.app (.var 0) (.lit (.int 3))),(1,.app (.var 0) (.lit (.bool true)))]))
+
+private theorem caller_typed (label : Nat) (out : MonoTy)
+    (visible : CastExtension.fieldAt structureType label = some (.arrow .any out)) :
+    LocalTyping [] outer (closure label) (.arrow .any out) := by
+  have strong : LocalTyping [] inner (.var 1) row :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees row))
+  have fn := LocalTyping.field (LocalTyping.subsume strong
+    (RecordOrder.singletonProjection structureType label (.arrow .any out) visible))
+  have arg : LocalTyping [] inner (.var 0) (.any : Demand) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+  exact LocalTyping.lam (LocalTyping.app fn arg)
+
+private theorem ontoAny (τ : MonoTy) : Subtype τ .any := by
+  apply FunctionOrder.subtype_of_probes
+  intro casts depth probe h
+  cases depth <;> cases probe <;> simp_all [Probe.holdsAt, Probe.step]
+
+theorem independent_typed : Typing env term (.arrow need (.record (.cons 0 outputs (.cons 1 outputs .nil)))) := by
+  
+  have q0 := LocalTyping.subsume (caller_typed 0 .bool rfl) (FunctionOrder.arrow_result (ontoAny .bool) .any)
+  have q1 := LocalTyping.subsume (caller_typed 1 .unit rfl) (FunctionOrder.arrow_result (ontoAny .unit) .any)
+  have fn : LocalTyping [] outer choice (.arrow .any outputs : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp [choices])
+      (.inl ⟨(.wildcard,closure 0),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl q0 (ArmsTyping.cons (locals := []) rfl q1 ArmsTyping.nil))
+  let f : MonoTy := .arrow .any outputs
+  let d : Demand := PolarView.demandView f
+  have copyBody : LocalTyping [] (.parameter d::outer) (.var 0) f :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees f))
+  have idTyped : LocalTyping [] outer (.lam (.var 0)) (Ty.arrow (p := .producer) d f) :=
+    LocalTyping.lam copyBody
+  have moved : LocalTyping [] outer intermediate f :=
+    LocalTyping.app idTyped (LocalTyping.check fn ((GroundCheck.accepts_iff _ _).mp rfl))
+  let ctx := .mono (.arrow .any outputs)::outer
+  have g : LocalTyping [] ctx (.var 0) (.arrow .any outputs : MonoTy) :=
+    LocalTyping.var rfl BindingTyping.mono
+  have a := LocalTyping.app g (LocalTyping.check (LocalTyping.lit (value := .int 3))
+    ((GroundCheck.accepts_iff _ _).mp rfl))
+  have b := LocalTyping.app g (LocalTyping.check (LocalTyping.lit (value := .bool true))
+    ((GroundCheck.accepts_iff _ _).mp rfl))
+  exact LocalTyping.lam (LocalTyping.letMono moved (LocalTyping.record (.cons a (.cons b .nil))))
+
+#eval (SharedSourceChecksC711.raw env term).map (fun s => (s.parameters,s.bounds.length))
+#print axioms independent_typed
+mutual
+  def ppTy {n : Nat} {p : Polarity} : Ty (Fin n) p → String
+  | .param a => (match p with | .producer => "p" | .demand => "d") ++ toString a.val
+  | .int => "Int"
+  | .bool => "Bool"
+  | .unit => "Unit"
+  | .any => "any"
+  | .never => "never"
+  | .arrow a b => "(" ++ ppTy a ++ " -> " ++ ppTy b ++ ")"
+  | .record fs => "{" ++ ppF fs ++ "}"
+  | .nominal i => "N" ++ toString i
+  | .union a b => "(" ++ ppTy a ++ " | " ++ ppTy b ++ ")"
+  | .inter a b => "(" ++ ppTy a ++ " & " ++ ppTy b ++ ")"
+  def ppF {n : Nat} {p : Polarity} : RecordTy (Fin n) p → String
+  | .nil => ""
+  | .cons i a rest => toString i ++ ": " ++ ppTy a ++ "; " ++ ppF rest
+end
+def ppBound {n : Nat} : Bound (Fin n) → String
+  | .subtype a b => ppTy a ++ " <: " ++ ppTy b
+  | .accepts a b => ppTy a ++ " |= " ++ ppTy b
+#eval (SharedSourceChecksC711.raw env term).map (fun s => (ppTy s.body, s.bounds.map ppBound))
+#eval (SharedSourceChecksC711.raw env term).map (fun s =>
+  let b := ProducerBranchBounds.proposalView s
+  (b.bounds.length, b.bounds.map ppBound))
+
+open SharedGroundModel SharedCertificate SharedRecordCertificate
+private def modelType (i : Nat) (p : Polarity) : Ty Empty p :=
+  match p with
+  | .producer => match i with
+    | 1 | 2 | 5 | 10 => .arrow .any .any
+    | 6 => .record (.cons 0 (.arrow .any .any) .nil)
+    | 11 => .record (.cons 1 (.arrow .any .any) .nil)
+    | _ => .any
+  | .demand => match i with
+    | 0 | 2 => .arrow .any .any
+    | 3 | 8 | 13 | 16 => .any
+    | _ => .never
+
+private def modelTable : (n : Nat) → Table n
+  | 0 => .empty
+  | n+1 => .extend (modelTable n) (fun p => (modelType n p).subst (fun _ x => nomatch x))
+
+abbrev actualPacket := (SharedSourceChecksC711.raw env term).getD ⟨0,[],.any⟩
+#guard actualPacket.parameters = 19
+#guard actualPacket.bounds.length = 10
+#guard actualPacket.bounds.all (checkBound (modelTable actualPacket.parameters) 23)
+#eval (List.finRange actualPacket.parameters).filter (fun i => !coherentSlot (modelTable actualPacket.parameters) i)
+
+private theorem any_observations (c : CastTable) (k : Nat) (q : Probe) :
+    q.holdsAt c k (.any : MonoTy) ↔ q.holdsAt c k (.any : Demand) := by
+  cases k <;> cases q <;> exact Iff.rfl
+
+theorem function_two_views (c : CastTable) (k : Nat) (q : Probe)
+    (h : q.holdsAt c k (Ty.arrow (p := .producer) .any .any : MonoTy)) :
+    q.holdsAt c k (Ty.arrow (p := .demand) .any .any : Demand) := by
+  cases q with
+  | call a test =>
+    cases k with
+    | zero => exact ⟨h.1, (any_observations c 0 test).mp h.2⟩
+    | succ k =>
+      exact ⟨fun obs holds => h.1 obs ((any_observations CastTable.empty k obs).mp holds),
+        (any_observations c (k+1) test).mp h.2⟩
+  | trivial => cases k <;> trivial
+  | int | bool | unit | nominal _ | records | field _ _ => cases k <;> contradiction
+
+#print axioms function_two_views
+end Yulang.Goal.JoinedCallableIdentityProbeC711

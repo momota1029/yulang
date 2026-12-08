@@ -1,0 +1,19 @@
+lake env lean --trust=0 -DwarningAsError=true NextBarrierC711.lean
+some (19, 10)
+'Yulang.Goal.JoinedCallableIdentityProbeC711.independent_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some
+  ("((d6 & d11) -> {0: p14; 1: p17; })",
+    ["(d2 -> p2) <: (d0 -> p1)", "((d3 -> p4) | ((d8 -> p9) | never)) |= d0", "p5 <: (d3 -> p4)", "p6 <: {0: p5; }",
+      "p10 <: (d8 -> p9)", "p11 <: {1: p10; }", "p1 <: (d13 -> p14)", "Int |= d13", "p1 <: (d16 -> p17)",
+      "Bool |= d16"])
+some
+  (12,
+    ["(d2 -> p2) <: (d0 -> p1)", "(d3 -> p4) |= d0", "(d8 -> p9) |= d0", "never |= d0", "p5 <: (d3 -> p4)",
+      "p6 <: {0: p5; }", "p10 <: (d8 -> p9)", "p11 <: {1: p10; }", "p1 <: (d13 -> p14)", "Int |= d13",
+      "p1 <: (d16 -> p17)", "Bool |= d16"])
+[2]
+'Yulang.Goal.JoinedCallableIdentityProbeC711.function_two_views' depends on axioms: [propext]
+
+exit 0
