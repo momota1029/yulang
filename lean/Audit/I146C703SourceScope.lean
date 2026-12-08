@@ -1,0 +1,7 @@
+import Yulang.I146CapturedRecordActualResidualC703
+
+#print axioms Yulang.I146.C703.Capture.Scope.labels_are_computed_from_the_actual_record_spine
+#print axioms Yulang.I146.C703.Capture.Scope.scope_of_a_record_is_its_distinct_labels_and_in_scope_reads
+#print axioms Yulang.I146.C703.Capture.Scope.actual_old_source_membership_is_independent_of_any_type_result
+#print axioms Yulang.I146.C703.Capture.Scope.source_distinct_capture_compares_with_the_real_resumed_family
+#print axioms Yulang.I146.C703.Capture.Scope.source_duplicate_width_is_not_a_semantic_rejection

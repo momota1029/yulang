@@ -11820,3 +11820,6 @@ import Yulang.I146CapturedRecordOwnershipC703
 import Yulang.I146CapturedRecordUseSemanticsC703
 import Yulang.I146CapturedRecordUsePublicC703
 import Yulang.I146CapturedRecordCrossC703
+
+import Yulang.I146CapturedRecordSourceScopeC703
+import Yulang.I146CapturedRecordActualResidualC703
