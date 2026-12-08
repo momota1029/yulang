@@ -13,6 +13,13 @@ abbrev underLambda (positions : List Nat) : List Nat :=
 /- Compile lexical aliases to positions, without copying a source term,
 sharing a polymorphic instance, or evaluating a computed right-hand side.
 An absent right-hand-side position is checked even for an unused alias. -/
+def aliasIndex : Expr → Option Nat
+  | .var i => some i
+  | _ => none
+
+theorem aliasIndex_exact (rhs : Expr) (i : Nat) (found : aliasIndex rhs = some i) : rhs = .var i := by
+  cases rhs <;> simp_all [aliasIndex]
+
 mutual
   def erase (positions : List Nat) : Expr → Option Expr
     | .var i => positions[i]?.map Expr.var
@@ -22,9 +29,15 @@ mutual
       let f ← erase positions fn
       let a ← erase positions arg
       some (.app f a)
-    | .letE (.var i) body => do
-      let point ← positions[i]?
-      erase (point::positions) body
+    | .letE rhs body =>
+      match aliasIndex rhs with
+      | some i => do
+        let point ← positions[i]?
+        erase (point::positions) body
+      | none => do
+        let r ← erase positions rhs
+        let b ← erase (underLambda positions) body
+        if rhs.isValue = r.isValue then some (.letE r b) else none
     | .record fields => (eraseFields positions fields).map Expr.record
     | .field source label => (erase positions source).map (fun e => .field e label)
     | _ => none
@@ -122,6 +135,54 @@ theorem aliasBackwards {enums : List EnumDecl} {src dst : List Binding} {positio
     subst k
     exact introduceAlias (r i point p t selected typed)
   | succ j => exact relocate (r j k p t found typed) rfl
+
+theorem pushPolyForwards {enums : List EnumDecl} {src dst : List Binding} {positions : List Nat}
+    {r r' : Expr} (rmap : Forwards enums src dst positions)
+    (code : ∀ {p : Polarity} {t : Ty Empty p}, LocalTyping enums src r t → LocalTyping enums dst r' t) :
+    Forwards enums (.poly r src::src) (.poly r' dst::dst) (underLambda positions) := by
+  intro i j p t found typ
+  cases i with
+  | zero =>
+    have e : 0=j := Option.some.inj found
+    subst j
+    apply AliasVariables.transport typ _ 0
+    intro binding mode u looked inst
+    simp at looked
+    subst binding
+    cases inst with
+    | poly prior => exact LocalTyping.var rfl (BindingTyping.poly (code prior))
+  | succ i =>
+    cases base : positions[i]? with
+    | none => simp [underLambda,List.getElem?_map,base] at found
+    | some prev =>
+      have next : prev.succ = j := by simpa [underLambda,List.getElem?_map,base] using found
+      subst j
+      have plain : LocalTyping enums src (.var i) t := relocate typ rfl
+      exact relocate (rmap i prev p t base plain) rfl
+
+theorem pushPolyBackwards {enums : List EnumDecl} {src dst : List Binding} {positions : List Nat}
+    {r r' : Expr} (rmap : Backwards enums src dst positions)
+    (code : ∀ {p : Polarity} {t : Ty Empty p}, LocalTyping enums dst r' t → LocalTyping enums src r t) :
+    Backwards enums (.poly r src::src) (.poly r' dst::dst) (underLambda positions) := by
+  intro i j p t found typ
+  cases i with
+  | zero =>
+    have e : 0=j := Option.some.inj found
+    subst j
+    apply AliasVariables.transport typ _ 0
+    intro binding mode u looked inst
+    simp at looked
+    subst binding
+    cases inst with
+    | poly prior => exact LocalTyping.var rfl (BindingTyping.poly (code prior))
+  | succ i =>
+    cases base : positions[i]? with
+    | none => simp [underLambda,List.getElem?_map,base] at found
+    | some prev =>
+      have next : prev.succ = j := by simpa [underLambda,List.getElem?_map,base] using found
+      subst j
+      have plain : LocalTyping enums dst (.var prev) t := relocate typ rfl
+      exact relocate (rmap i prev p t base plain) rfl
 
 def identity (count : Nat) : List Nat := List.range count
 

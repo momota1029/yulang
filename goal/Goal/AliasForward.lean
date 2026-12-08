@@ -68,13 +68,15 @@ theorem forward (source : Expr) : ForwardGoal source := by
     | applyE known need => exact LocalTyping.app (hfn enums _ _ _ _ f mapped known) (harg enums _ _ _ _ a mapped need)
     | other impossible _ => exact False.elim impossible
   case letE =>
-    intro rhs body _ bodyIH enums src dst positions target done mapped p ty typed
-    cases rhs <;> try (simp [erase] at done; done)
-    case var i _ =>
+    intro rhs body rightIH bodyIH enums src dst positions target done mapped p ty typed
+    cases isAlias : aliasIndex rhs with
+    | some i =>
+      have original := aliasIndex_exact rhs i isAlias
+      subst rhs
       cases head : positions[i]? with
-      | none => simp [erase,head] at done
+      | none => simp [erase,aliasIndex,head] at done
       | some point =>
-        have next : erase (point::positions) body = some target := by simpa [erase,head] using done
+        have next : erase (point::positions) body = some target := by simpa [erase,aliasIndex,head] using done
         apply TypingLayer.map typed dst target
         intro p u raw
         cases raw with
@@ -83,6 +85,26 @@ theorem forward (source : Expr) : ForwardGoal source := by
         | monoLet orig old =>
           exact bodyIH enums _ _ _ _ next (monoForwards mapped head orig) old
         | other impossible _ => exact False.elim impossible
+    | none =>
+      cases r : erase positions rhs <;> cases b : erase (underLambda positions) body <;>
+        simp [erase,isAlias,r,b] at done
+      rename_i rhs' body'
+      by_cases restriction : rhs.isValue = rhs'.isValue
+      · simp [restriction] at done
+        subst target
+        apply TypingLayer.map typed dst (.letE rhs' body')
+        intro p u raw
+        have usesRhs : ∀ {q : Polarity} {t : Ty Empty q}, LocalTyping enums src rhs t →
+            LocalTyping enums dst rhs' t := rightIH enums src dst positions rhs' r mapped
+        cases raw with
+        | valueLet val lhs old =>
+          exact LocalTyping.letValue (restriction.symm.trans val) (usesRhs (q := .producer) lhs)
+            (bodyIH enums _ _ _ _ b (pushPolyForwards mapped usesRhs) old)
+        | monoLet lhs old =>
+          exact LocalTyping.letMono (usesRhs (q := .producer) lhs)
+            (bodyIH enums _ _ _ _ b (pushForwards mapped _) old)
+        | other impossible _ => exact False.elim impossible
+      · simp [restriction] at done
   case record =>
     intro fs ih enums src dst positions target done mapped p ty typed
     cases read : eraseFields positions fs with

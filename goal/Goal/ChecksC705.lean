@@ -224,7 +224,8 @@ abbrev doubleComputed : Expr :=
 the mixed emitter can now check the original expression without erasing it. -/
 theorem double_computed_gap :
     Typing empty doubleComputed (.arrow .any .unit) ∧
-      AliasScope.normalize 1 (.lam (.letE (.app (.lam (.var 0)) (.var 1)) (.var 0))) = none := by
+      SharedMono.run empty (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0))
+        (.lam (.letE (.app (.lam (.var 0)) (.var 1)) (.var 0))) = none := by
   refine ⟨?_,rfl⟩
   exact LocalTyping.letMono (apply_unit_identity (LocalTyping.lit (value := .unit)))
     (LocalTyping.lam (LocalTyping.letMono (apply_unit_identity (LocalTyping.var rfl BindingTyping.mono))
@@ -235,7 +236,7 @@ abbrev innerValue : Expr := .lam (.letE (.lam (.var 0)) (.app (.var 0) (.lit .un
 /-- The checked value signature is no longer an alias in this example. -/
 theorem lexical_value_gap :
     Typing empty innerValue (.arrow .any .unit) ∧
-      AliasScope.normalize 0 innerValue = none := by
+      LexicalWitness.run empty innerValue = none := by
   refine ⟨?_,rfl⟩
   apply LocalTyping.lam
   apply LocalTyping.letMono (type := .arrow .unit .unit)

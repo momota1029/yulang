@@ -19,7 +19,7 @@ inductive Raw (enums : List EnumDecl) (ctx : List Binding) :
       Raw enums ctx (.lam body) (.arrow (p := .producer) d u)
   | applyE {f a d u} : LocalTyping enums ctx f (.arrow (p := .producer) d u) →
       LocalTyping enums ctx a d → Raw enums ctx (.app f a) u
-  | valueLet {p r b u} {t : Ty Empty p} : r.isValue = true →
+  | valueLet {p r b} {u : MonoTy} {t : Ty Empty p} : r.isValue = true →
       LocalTyping enums ctx r u → LocalTyping enums (.poly r ctx::ctx) b t →
       Raw enums ctx (.letE r b) t
   | monoLet {p r b u} {t : Ty Empty p} :
