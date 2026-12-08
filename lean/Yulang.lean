@@ -11520,3 +11520,10 @@ import Yulang.I145VisitBoundsC698
 import Yulang.I145NoStrayC698
 import Yulang.I145ConstructorRelationC698
 import Yulang.I145ExactCallsC698
+
+import Yulang.I145ExactBranchC698
+import Yulang.I145ExactRequestC698
+import Yulang.I145ExactHandlerC698
+import Yulang.I145ExactDataVisitC698
+import Yulang.I145DataPublicC698
+import Yulang.I145DataExecutedC698
