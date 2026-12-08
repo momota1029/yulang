@@ -306,10 +306,99 @@ theorem reverseSeeded_instance (scheme : Scheme)
     scheme.Instance (scheme.body.subst (reverseSeededProposal scheme)) :=
   checked_instance scheme _ (reverseSeeded_ok scheme) ok
 
+private def rigidDemand : Demand → Option Head
+  | .int => some .int
+  | .bool => some .bool
+  | .unit => some .unit
+  | .nominal family => some (.nominal family)
+  | _ => none
+
+private def requestedHead {n : Nat} (a : Assignment n) (key : Fin n) : Bound (Fin n) → Option Head
+  | .accepts (.param fromSlot) toType =>
+    if fromSlot = key then rigidDemand (toType.subst a) else none
+  | _ => none
+
+private def sameHead : Head → Head → Bool
+  | .int,.int | .bool,.bool | .unit,.unit => true
+  | .nominal a,.nominal b => a == b
+  | _,_ => false
+
+private def differsAmong : List Head → Bool
+  | [] => false
+  | head::rest => rest.any (fun other => !sameHead head other)
+
+private def addFresh {n : Nat} (seen : List (Fin n)) (key : Fin n) : List (Fin n) :=
+  if seen.contains key then seen else key::seen
+
+/-- A bottom tentative assignment can flow back through an actual shared
+variable edge or an identity-arrow packet. This finds candidates only;
+every polar constraint is still checked on the result. -/
+private def relayBottom {n : Nat} (seen : List (Fin n)) : Bound (Fin n) → List (Fin n)
+  | .accepts (.param source) (.param destination) =>
+    if seen.contains destination then addFresh seen source else seen
+  | .subtype (.arrow (.param d) (.param r)) (.arrow (.param input) (.param output)) =>
+    if d = r ∧ seen.contains output then addFresh (addFresh seen d) input else seen
+  | _ => seen
+
+private def propagateBottom {n : Nat} (bounds : List (Bound (Fin n))) :
+    Nat → List (Fin n) → List (Fin n)
+  | 0,seen => seen
+  | _+1,[] => []
+  | fuel+1,first::rest =>
+    let seen := first::rest
+    let next := bounds.foldl relayBottom seen
+    if next.length = seen.length then seen else propagateBottom bounds fuel next
+
+def bottomSlots (scheme : Scheme) : List (Fin scheme.parameters) :=
+  let heads := scheme.bounds.reverse.foldl feedArrow (proposal scheme)
+  let roots := (List.finRange scheme.parameters).filter
+    (fun slot => differsAmong (scheme.bounds.filterMap (requestedHead heads slot)))
+  propagateBottom scheme.bounds scheme.parameters roots
+
+private def installBottom {n : Nat} (a : Assignment n) (i : Fin n) : Assignment n :=
+  install a i .never .never
+
+private theorem installBottom_ok {n : Nat} (a : Assignment n) (i : Fin n)
+    (ok : Intro.Compatible a) : Intro.Compatible (installBottom a i) :=
+  install_ok _ _ _ _ ok (fun c k q _ => FunctionOrder.neverProbe c k q)
+
+private theorem foldBottom_ok {n : Nat} (xs : List (Fin n)) (a : Assignment n)
+    (well : Intro.Compatible a) : Intro.Compatible (xs.foldl installBottom a) := by
+  induction xs generalizing a with
+  | nil => exact well
+  | cons i rest ih => exact ih _ (installBottom_ok a i well)
+
+def bottomRepair (scheme : Scheme) : Option (Assignment scheme.parameters) :=
+  let chosen := bottomSlots scheme
+  if chosen.isEmpty then none
+  else some (chosen.foldl installBottom (guidedProposal scheme))
+
+def checksBottom (scheme : Scheme) : Bool :=
+  match bottomRepair scheme with
+  | none => false
+  | some candidate => verifies scheme candidate
+
+theorem bottomRepair_compatible (scheme : Scheme) (a : Assignment scheme.parameters)
+    (found : bottomRepair scheme = some a) : Intro.Compatible a := by
+  unfold bottomRepair at found
+  dsimp only at found
+  split at found
+  · contradiction
+  · cases found
+    exact foldBottom_ok _ _ (guided_ok scheme)
+
+theorem checkedBottom_instance (scheme : Scheme) (test : checksBottom scheme = true) :
+    ∃ t, scheme.Instance t := by
+  unfold checksBottom at test
+  cases read : bottomRepair scheme with
+  | none => simp [read] at test
+  | some a =>
+    exact ⟨_,checked_instance scheme a (bottomRepair_compatible _ _ read) (by simpa [read] using test)⟩
+
 def hasWitness (scheme : Scheme) : Bool :=
   verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
-    verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme)
+    verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) || checksBottom scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -323,9 +412,10 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
         · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
         · by_cases seeded : verifies scheme (seededProposal scheme) = true
           · exact ⟨_,seeded_instance scheme seeded⟩
-          · have reversed : verifies scheme (reverseSeededProposal scheme) = true := by
-              simpa [hasWitness,fast,guided,back,forward,seeded] using ok
-            exact ⟨_,reverseSeeded_instance scheme reversed⟩
+          · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
+            · exact ⟨_,reverseSeeded_instance scheme reversed⟩
+            · exact checkedBottom_instance scheme (by
+                simpa [hasWitness,fast,guided,back,forward,seeded,reversed] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/

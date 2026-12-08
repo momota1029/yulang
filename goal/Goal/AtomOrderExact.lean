@@ -109,5 +109,47 @@ theorem bottom_iff (source : MonoTy) : Subtype source .never ↔
   · exact below CastTable.empty .int (Order.never_accepts_all_demands _ _)
   · exact below CastTable.empty .bool (Order.never_accepts_all_demands _ _)
 
+
+/-- At the empty cast table, two distinct rigid heads force bottom, even
+when they are different nominal declarations. This does not assert that a
+particular witness proposal found the only valid head demands. -/
+theorem bottom_for_distinct_rigid (source : MonoTy) (left right : Head) (unequal : left ≠ right)
+    (l : Accepts CastTable.empty source (atom .demand left))
+    (r : Accepts CastTable.empty source (atom .demand right)) : Subtype source .never := by
+  cases source with
+  | param i => exact nomatch i
+  | never => exact Order.subtype_refl _
+  | union a b =>
+    obtain ⟨ha,hb⟩ := (Order.accepts_union_iff _ _ _ _).mp l
+    obtain ⟨ja,jb⟩ := (Order.accepts_union_iff _ _ _ _).mp r
+    exact (Order.union_is_join _ _ _).mpr
+      ⟨bottom_for_distinct_rigid a left right unequal ha ja,bottom_for_distinct_rigid b left right unequal hb jb⟩
+  | int =>
+    have f : Head.int = left := distinct_atoms (l 0 _ (observes_itself left))
+    have g : Head.int = right := distinct_atoms (r 0 _ (observes_itself right))
+    exact False.elim (unequal (f.symm.trans g))
+  | bool =>
+    have f : Head.bool = left := distinct_atoms (l 0 _ (observes_itself left))
+    have g : Head.bool = right := distinct_atoms (r 0 _ (observes_itself right))
+    exact False.elim (unequal (f.symm.trans g))
+  | unit =>
+    have f : Head.unit = left := distinct_atoms (l 0 _ (observes_itself left))
+    have g : Head.unit = right := distinct_atoms (r 0 _ (observes_itself right))
+    exact False.elim (unequal (f.symm.trans g))
+  | nominal i =>
+    have f : Head.nominal i = left := distinct_atoms (l 0 _ (observes_itself left))
+    have g : Head.nominal i = right := distinct_atoms (r 0 _ (observes_itself right))
+    exact False.elim (unequal (f.symm.trans g))
+  | _ =>
+    have impossible := l 0 _ (observes_itself left)
+    cases left <;> simp [observes,Probe.holdsAt,Probe.step] at impossible
+termination_by sizeOf source
+decreasing_by
+  all_goals
+    simp_wf
+    rename_i eq
+    cases eq
+    simp +arith
+
 end Yulang.Goal.AtomOrderExact
 
