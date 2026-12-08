@@ -16,7 +16,7 @@ def IntroForm : Expr → Prop
   | .lam body => IntroForm body
   | _ => False
 
-private inductive Direct (enums : List EnumDecl) : List Binding → Expr → MonoTy → Prop where
+inductive Direct (enums : List EnumDecl) : List Binding → Expr → MonoTy → Prop where
   | var {ctx index binding type} : ctx[index]? = some binding →
       BindingTyping enums binding type → Direct enums ctx (.var index) type
   | lit {ctx v} : Direct enums ctx (.lit v) (literalBody v)
@@ -28,7 +28,7 @@ private def Lower {enums : List EnumDecl}
   | .demand, _ => True
   | .producer, out => IntroForm e → ∃ t, Direct enums ctx e t ∧ Subtype t out
 
-private theorem normalize {enums : List EnumDecl} {ctx : List Binding}
+theorem normalize {enums : List EnumDecl} {ctx : List Binding}
     {e : Expr} {p : Polarity} {t : Ty Empty p} (h : LocalTyping enums ctx e t) :
     Lower (enums := enums) ctx e t := by
   apply LocalTyping.rec

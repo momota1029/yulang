@@ -50,6 +50,27 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
         simp [emit,selected] at returned
         subst pack
         exact LocalTyping.var (scope.mono_read i t selected) BindingTyping.mono
+      | captured count j =>
+        by_cases room : start<n
+        · simp [emit,selected,room] at returned
+          subst pack
+          let key : Fin n := ⟨start,room⟩
+          obtain ⟨rhs,saved,savedIx,owner,look,positive,shape,physical,ownerFound⟩ :=
+            scope.captured_read i count j selected
+          obtain ⟨input,found,demanded⟩ := needs (j,.param key) List.mem_cons_self
+          have same := Option.some.inj (ownerFound.symm.trans found)
+          subst input
+          have source : LocalTyping env.enums saved (.var savedIx) (a .producer key) :=
+            LocalTyping.var physical (BindingTyping.parameter (fun c k q seen => demanded c k q (ok key c k q seen)))
+          have typed := CapturedConstant.raisedVariable env.enums count saved savedIx (a .producer key) source
+          have readBack : BindingTyping env.enums (.poly rhs saved)
+              (CapturedConstant.constantType count (a .producer key)) := by
+            rw [shape]
+            exact BindingTyping.poly typed
+          change LocalTyping env.enums ctx (.var _) ((CapturedConstant.constantType count (.param key)).subst a)
+          rw [CapturedConstant.constantSubst]
+          exact LocalTyping.var look readBack
+        · simp [emit,selected,room] at returned
       | encoded sig =>
         by_cases room : start+sig.parameters≤n ∧ sig.parameters≤Bank
         · simp [emit,selected,room] at returned
@@ -90,16 +111,13 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
   case letE =>
     intro rhs body lhsIH bodyIH frames locals ctx start pack scope read hs needs
     by_cases val : rhs.isValue = true
-    · cases recoded : ClosedValues.encode env rhs with
+    · cases recoded : valueFrame env Bank frames rhs with
       | none => simp [emit,val,recoded] at read
-      | some sig =>
-        by_cases fits : sig.parameters≤Bank
-        · have next : emit env Bank (.encoded sig::frames) start body = some pack :=
-            by simpa [emit,val,recoded,fits] using read
-          obtain ⟨u,inhabited⟩ := ClosedValues.live env rhs sig ctx recoded
-          exact LocalTyping.letValue val inhabited
-            (bodyIH _ locals _ start pack (.encoded recoded scope) next hs needs)
-        · simp [emit,val,recoded,fits] at read
+      | some closure =>
+        have next : emit env Bank (closure::frames) start body = some pack :=
+          by simpa [emit,val,recoded] using read
+        obtain ⟨deeper,⟨u,inhabited⟩⟩ := scope.adjoinValue rhs closure recoded
+        exact LocalTyping.letValue val inhabited (bodyIH _ locals _ start pack deeper next hs needs)
     · cases first : emit env Bank frames start rhs with
       | none => simp [emit,val,first] at read
       | some source =>

@@ -1,5 +1,6 @@
 import Goal.SharedMonoCoverage
 import Goal.ClosedValues
+import Goal.CapturedConstant
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -14,11 +15,13 @@ inductive Frame (n : Nat) where
   | input (demand : Nat)
   | mono (producer : Ty (Fin n) .producer)
   | encoded (scheme : Signature)
+  | captured (lambdas demand : Nat)
 
 def Frame.shift {n : Nat} : Frame n → Frame n
   | .input k => .input (k+1)
   | .mono t => .mono t
   | .encoded sig => .encoded sig
+  | .captured k j => .captured k (j+1)
 
 def pushInput {n : Nat} (frames : List (Frame n)) : List (Frame n) :=
   .input 0::frames.map Frame.shift
@@ -47,10 +50,11 @@ theorem demandRoot_shape {n : Nat} {frames : List (Frame n)} {e : Expr} {i j : N
       exact ⟨rfl,picked⟩
     | mono t => simp [root,picked] at found
     | encoded sig => simp [root,picked] at found
+    | captured k j => simp [root,picked] at found
 
 def Frame.isInput {n : Nat} : Frame n → Bool
   | .input _ => true
-  | .mono _ | .encoded _ => false
+  | .mono _ | .encoded _ | .captured _ _ => false
 
 /-- Whether a demand at the result can reach an original lambda binder
 without a producer judgement. A let may hide such a path even though the
@@ -61,6 +65,77 @@ def tailInput (flags : List Bool) : Expr → Bool
   | .letE _ body => tailInput (false::flags) body
   | _ => false
 termination_by structural e => e
+
+structure Capture where
+  lambdas : Nat
+  physical : Nat
+  demand : Nat
+
+def captureProbe {n : Nat} (frames : List (Frame n)) (term : Expr) : Option Capture := do
+  let (k,i) ← CapturedConstant.split term
+  if 0<k ∧ k≤i then
+    match frames[i-k]? with
+    | some (.input j) => some ⟨k,i-k,j⟩
+    | _ => none
+  else none
+
+theorem captureProbe_shape {n : Nat} (frames : List (Frame n)) (term : Expr) (cap : Capture)
+    (found : captureProbe frames term = some cap) :
+    0<cap.lambdas ∧ term = CapturedConstant.abstraction cap.lambdas (.var (cap.lambdas+cap.physical)) ∧
+       frames[cap.physical]? = some (.input cap.demand) := by
+  unfold captureProbe at found
+  cases read : CapturedConstant.split term with
+  | none => simp [read] at found
+  | some result =>
+    rcases result with ⟨k,i⟩
+    by_cases guard : 0<k ∧ k≤i
+    · cases selected : frames[i-k]? with
+      | none => simp [read,guard,selected] at found
+      | some frame =>
+        cases frame with
+        | input j =>
+          simp [read,guard,selected] at found
+          subst cap
+          refine ⟨guard.1,?_,selected⟩
+          exact (CapturedConstant.split_exact term k i read).trans (by
+            congr 2
+            change i = k+(i-k)
+            omega)
+        | mono _ | encoded _ | captured _ _ => simp [read,guard,selected] at found
+    · simp [read,guard] at found
+
+def valueFrame {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (rhs : Expr) : Option (Frame n) :=
+  match ClosedValues.encode env rhs with
+  | some sig => if sig.parameters≤bank then some (.encoded sig) else none
+  | none => (captureProbe frames rhs).map (fun cap => .captured cap.lambdas cap.demand)
+
+theorem valueFrame_shape {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))
+    (rhs : Expr) (out : Frame n) (returned : valueFrame env bank frames rhs = some out) :
+    (∃ sig, ClosedValues.encode env rhs = some sig ∧ .encoded sig = out) ∨
+    ∃ cap, captureProbe frames rhs = some cap ∧ .captured cap.lambdas cap.demand = out := by
+  unfold valueFrame at returned
+  cases encoded : ClosedValues.encode env rhs with
+  | some sig =>
+    by_cases fit : sig.parameters≤bank
+    · simp [encoded,fit] at returned
+      exact .inl ⟨sig,rfl,returned⟩
+    · simp [encoded,fit] at returned
+  | none =>
+    cases captured : captureProbe frames rhs with
+    | none => simp [encoded,captured] at returned
+    | some cap =>
+      simp [encoded,captured] at returned
+      exact .inr ⟨cap,rfl,returned⟩
+
+theorem valueFrame_noInput {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))
+    (rhs : Expr) (out : Frame n) (returned : valueFrame env bank frames rhs = some out) :
+    Frame.isInput out = false := by
+  rcases valueFrame_shape env bank frames rhs out returned with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> rfl
+
+theorem valueFrame_noMono {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))
+    (rhs : Expr) (out : Frame n) (returned : valueFrame env bank frames rhs = some out)
+    (t : Ty (Fin n) .producer) : Frame.mono t ≠ out := by
+  rcases valueFrame_shape env bank frames rhs out returned with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> intro h <;> cases h
 
 /- Signature read windows must accommodate both ambient declarations and
 the closed introductions discovered in this expression. -/
@@ -107,6 +182,11 @@ mutual
     | .var i =>
       match frames[i]? with
       | some (.mono t) => some ⟨t,[],[]⟩
+      | some (.captured k j) =>
+        if room : start<n then
+          let key : Fin n := ⟨start,room⟩
+          some ⟨CapturedConstant.constantType k (.param key),[],[(j,.param key)]⟩
+        else none
       | some (.encoded sig) =>
         if room : start+sig.parameters≤n ∧ sig.parameters≤bank then
           some ⟨renamedSignature sig start room.1,[],[]⟩
@@ -139,10 +219,9 @@ mutual
       else none
     | .letE rhs body =>
       if rhs.isValue then
-        match ClosedValues.encode env rhs with
+        match valueFrame env bank frames rhs with
         | none => none
-        | some sig =>
-          if sig.parameters≤bank then emit env bank (.encoded sig::frames) start body else none
+        | some closure => emit env bank (closure::frames) start body
       else
         match emit env bank frames start rhs with
         | none => none
@@ -180,6 +259,11 @@ inductive Scope {n : Nat} (env : Env) (a : Assignment n) (demands : List Demand)
       Scope env a demands rest ctx → Scope env a demands (.mono code::rest) (.mono (code.subst a)::ctx)
   | encoded {rhs sig rest ctx} : ClosedValues.encode env rhs = some sig →
       Scope env a demands rest ctx → Scope env a demands (.encoded sig::rest) (.poly rhs ctx::ctx)
+  | captured {rhs saved rest ctx k i j owner} :
+      0<k → rhs = CapturedConstant.abstraction k (.var (k+i)) →
+      saved[i]? = some (.parameter owner) → demands[j]? = some owner →
+      Scope env a demands rest ctx →
+      Scope env a demands (.captured k j::rest) (.poly rhs saved::ctx)
 
 theorem Scope.shifted {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
@@ -189,6 +273,7 @@ theorem Scope.shifted {n : Nat} {env : Env} {a : Assignment n} {demands : List D
   | argument found scope ih => exact .argument found ih
   | computed scope ih => exact .computed ih
   | encoded proof scope ih => exact .encoded proof ih
+  | captured pos term read found scope ih => exact .captured pos term read found ih
 
 theorem Scope.lambda {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
@@ -210,7 +295,7 @@ theorem Scope.input_read {n : Nat} {env : Env} {a : Assignment n} {demands : Lis
       subst input
       rfl
     | succ i => exact ih i atFrame
-  | computed r ih | encoded _ r ih =>
+  | computed r ih | encoded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
@@ -232,7 +317,7 @@ theorem Scope.mono_read {n : Nat} {env : Env} {a : Assignment n} {demands : List
       subst u
       rfl
     | succ i => exact ih i atFrame
-  | encoded _ r ih =>
+  | encoded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
@@ -244,7 +329,7 @@ theorem Scope.encoded_read {n : Nat} {env : Env} {a : Assignment n} {demands : L
       ClosedValues.encode env rhs = some sig := by
   induction r generalizing i with
   | base => simp at atFrame
-  | argument found r ih | computed r ih =>
+  | argument found r ih | computed r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
@@ -256,6 +341,58 @@ theorem Scope.encoded_read {n : Nat} {env : Env} {a : Assignment n} {demands : L
       exact ⟨_,_,rfl,good⟩
     | succ i => exact ih i atFrame
 
+theorem Scope.captured_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+    (ix k j : Nat) (atFrame : frames[ix]? = some (.captured k j)) :
+    ∃ rhs captured i owner, ctx[ix]? = some (.poly rhs captured) ∧
+      0<k ∧ rhs = CapturedConstant.abstraction k (.var (k+i)) ∧
+      captured[i]? = some (.parameter owner) ∧ demands[j]? = some owner := by
+  induction r generalizing ix with
+  | base => simp at atFrame
+  | argument found r ih | computed r ih | encoded _ r ih =>
+    cases ix with
+    | zero => simp at atFrame
+    | succ ix => exact ih ix atFrame
+  | captured positive shape physical owner r ih =>
+    cases ix with
+    | zero =>
+      simp at atFrame
+      obtain ⟨rfl,rfl⟩ := atFrame
+      exact ⟨_,_,_,_,rfl,positive,shape,physical,owner⟩
+    | succ ix => exact ih ix atFrame
+
+theorem Scope.input_present {n : Nat} {env : Env} {a : Assignment n} {locals : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a locals frames ctx)
+    (i j : Nat) (seen : frames[i]? = some (.input j)) :
+    ∃ input, locals[j]? = some input ∧ ctx[i]? = some (.parameter input) := by
+  induction scope generalizing i with
+  | base => simp at seen
+  | argument found scope ih =>
+    cases i with
+    | zero =>
+      simp at seen
+      subst j
+      exact ⟨_,found,rfl⟩
+    | succ i => exact ih i seen
+  | computed scope ih | encoded _ scope ih | captured _ _ _ _ scope ih =>
+    cases i with
+    | zero => simp at seen
+    | succ i => exact ih i seen
+
+theorem Scope.adjoinValue {n : Nat} {env : Env} {bank : Nat} {a : Assignment n} {locals : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a locals frames ctx)
+    (rhs : Expr) (out : Frame n) (returned : valueFrame env bank frames rhs = some out) :
+    Scope env a locals (out::frames) (.poly rhs ctx::ctx) ∧ ∃ t : MonoTy, LocalTyping env.enums ctx rhs t := by
+  rcases valueFrame_shape env bank frames rhs out returned with ⟨sig,encoded,rfl⟩ | ⟨cap,capture,rfl⟩
+  · exact ⟨.encoded encoded scope,ClosedValues.live env rhs sig ctx encoded⟩
+  · obtain ⟨positive,shape,selected⟩ := captureProbe_shape frames rhs cap capture
+    obtain ⟨owner,available,found⟩ := scope.input_present cap.physical cap.demand selected
+    refine ⟨.captured positive shape found available scope,?_⟩
+    obtain ⟨t,inst⟩ := AliasVariables.parameterLives env.enums owner
+    have read := LocalTyping.var found inst
+    rw [shape]
+    exact ⟨_,CapturedConstant.raisedVariable env.enums cap.lambdas ctx cap.physical t read⟩
+
 theorem Scope.ambient_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
     (i : Nat) (atFrame : frames[i]? = none) :
@@ -266,7 +403,7 @@ theorem Scope.ambient_read {n : Nat} {env : Env} {a : Assignment n} {demands : L
     cases i with
     | zero => simp at atFrame
     | succ i => simpa using ih i atFrame
-  | computed r ih | encoded _ r ih =>
+  | computed r ih | encoded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => simpa using ih i atFrame

@@ -7,24 +7,6 @@ namespace Yulang.Goal.MixedMono
 
 open Lexical LexicalLocality SharedMono SharedMonoCoverage
 
-theorem Scope.input_present {n : Nat} {env : Env} {a : Assignment n} {locals : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a locals frames ctx)
-    (i j : Nat) (seen : frames[i]? = some (.input j)) :
-    ∃ input, locals[j]? = some input ∧ ctx[i]? = some (.parameter input) := by
-  induction scope generalizing i with
-  | base => simp at seen
-  | argument found scope ih =>
-    cases i with
-    | zero =>
-      simp at seen
-      subst j
-      exact ⟨_,found,rfl⟩
-    | succ i => exact ih i seen
-  | computed scope ih | encoded _ scope ih =>
-    cases i with
-    | zero => simp at seen
-    | succ i => exact ih i seen
-
 private def Admissible {n : Nat} (frames : List (Frame n)) (source : Expr) : Polarity → Prop
   | .producer => True
   | .demand => tailInput (frames.map Frame.isInput) source = false
@@ -93,6 +75,48 @@ private theorem coverStep {env : Env} (bank n : Nat)
         simp [MixedMono.emit,f] at hit
         subst pack
         exact ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl,by simp⟩,Order.subtype_refl _⟩
+      | captured count j =>
+        obtain ⟨rhs,saved,iSource,owner,atCtx,positive,sourceForm,physical,found⟩ :=
+          scope.captured_read i count j f
+        have same := Option.some.inj (looked.symm.trans atCtx)
+        subst binding
+        cases raw with
+        | poly typed =>
+          by_cases room : start<n
+          · simp [MixedMono.emit,f,room] at hit
+            subst pack
+            rw [sourceForm] at typed
+            have models : ∃ v : MonoTy,
+                (∀ (c : CastTable) (d : Nat) (q : Probe), q.holdsAt c d v → q.holdsAt c d owner) ∧
+                (match mode with
+                 | .producer => Subtype (CapturedConstant.constantType count v) ty
+                 | .demand => Accepts CastTable.empty (CapturedConstant.constantType count v) ty) := by
+              cases mode with
+              | producer => exact CapturedConstant.captures env.enums count saved iSource owner physical ty typed
+              | demand => exact CapturedConstant.captures_demand env.enums count positive saved iSource owner physical ty typed
+            obtain ⟨v,guarantees,lower⟩ := models
+            let key : Fin n := ⟨start,room⟩
+            let answer := setView base key owner v
+            have good := set_ok base key owner v baseOk guarantees
+            refine ⟨answer,⟨good,by simp [BoundModel],set_kept key _ _ widthOk (fun _ _ _ => rfl),?_⟩,?_⟩
+            · intro need present
+              obtain rfl := List.mem_singleton.mp present
+              refine ⟨owner,found,?_⟩
+              intro c d q ready
+              change q.holdsAt c d (answer .demand key) at ready
+              simpa [answer,setView] using ready
+            · have exactType : (CapturedConstant.constantType count (.param key)).subst answer =
+                CapturedConstant.constantType count v := by
+                rw [CapturedConstant.constantSubst]
+                simp [Ty.subst,answer,setView]
+              cases mode with
+              | producer =>
+                change Subtype ((CapturedConstant.constantType count (.param key)).subst answer) ty
+                rwa [exactType]
+              | demand =>
+                change Accepts CastTable.empty ((CapturedConstant.constantType count (.param key)).subst answer) ty
+                rwa [exactType]
+          · simp [MixedMono.emit,f,room] at hit
       | encoded sig =>
         obtain ⟨rhs,captured,atCtx,code⟩ := scope.encoded_read i sig f
         have same := Option.some.inj (looked.symm.trans atCtx)
@@ -185,36 +209,37 @@ private theorem coverStep {env : Env} (bank n : Nat)
           (FunctionOrder.arrow_result lower input)⟩
   case letValue =>
     intro mode ctx rhs r body out value hR hB rIH bIH big frames locals base limit start pack scope later well stable got admiss
-    cases recoded : ClosedValues.encode env rhs with
+    cases recoded : valueFrame env bank frames rhs with
     | none => simp [MixedMono.emit,value,recoded] at got
     | some sig =>
-      by_cases fit : sig.parameters≤bank
-      · have continuation : MixedMono.emit env bank (.encoded sig::frames) start body = some pack :=
-          by simpa [MixedMono.emit,value,recoded,fit] using got
-        have safe : Admissible (.encoded sig::frames) body mode := by
-          cases mode with
-          | producer => exact True.intro
-          | demand => exact admiss
-        exact bIH (by simp only [Expr.letE.sizeOf_spec] at big; omega) _ locals base limit start pack
-          (.encoded recoded scope) later well (stable.encoded sig) continuation safe
-      · simp [MixedMono.emit,value,recoded,fit] at got
+      have continuation : MixedMono.emit env bank (sig::frames) start body = some pack :=
+        by simpa [MixedMono.emit,value,recoded] using got
+      have safe : Admissible (sig::frames) body mode := by
+        cases mode with
+        | producer => exact True.intro
+        | demand =>
+          have noInput := valueFrame_noInput env bank frames rhs sig recoded
+          simpa [Admissible,noInput,tailInput] using admiss
+      exact bIH (by simp only [Expr.letE.sizeOf_spec] at big; omega) _ locals base limit start pack
+        (scope.adjoinValue rhs sig recoded).1 later well (stable.adjoinValue rhs sig recoded) continuation safe
   case letMono =>
     intro mode ctx rhs r body out hR hB rIH bIH big frames locals base limit start pack scope later well stable got admiss
     by_cases value : rhs.isValue = true
-    · cases recoded : ClosedValues.encode env rhs with
+    · cases recoded : valueFrame env bank frames rhs with
       | none => simp [MixedMono.emit,value,recoded] at got
       | some sig =>
-        by_cases fit : sig.parameters≤bank
-        · have continuation : MixedMono.emit env bank (.encoded sig::frames) start body = some pack :=
-            by simpa [MixedMono.emit,value,recoded,fit] using got
-          have safe : Admissible (.encoded sig::frames) body mode := by
-            cases mode with
-            | producer => exact True.intro
-            | demand => exact admiss
-          have bodySmall : sizeOf body<bound := by simp only [Expr.letE.sizeOf_spec] at big; omega
-          exact smaller (sizeOf body) bodySmall _ body (Nat.le_refl _) (polyHead hR hB) _ locals base limit
-            start pack (.encoded recoded scope) later well (stable.encoded sig) continuation safe
-        · simp [MixedMono.emit,value,recoded,fit] at got
+        have continuation : MixedMono.emit env bank (sig::frames) start body = some pack :=
+          by simpa [MixedMono.emit,value,recoded] using got
+        have safe : Admissible (sig::frames) body mode := by
+          cases mode with
+          | producer => exact True.intro
+          | demand =>
+            have noInput := valueFrame_noInput env bank frames rhs sig recoded
+            simpa [Admissible,noInput,tailInput] using admiss
+        have bodySmall : sizeOf body<bound := by simp only [Expr.letE.sizeOf_spec] at big; omega
+        exact smaller (sizeOf body) bodySmall _ body (Nat.le_refl _) (polyHead hR hB) _ locals base limit
+          start pack (scope.adjoinValue rhs sig recoded).1 later well
+          (stable.adjoinValue rhs sig recoded) continuation safe
     · cases builtR : MixedMono.emit env bank frames start rhs with
       | none => simp [MixedMono.emit,value,builtR] at got
       | some lhs =>
