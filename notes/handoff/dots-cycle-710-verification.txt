@@ -1,0 +1,5 @@
+C710 clean build and kernel verification, concatenated output in order:
+dots-cycle-710-verification-1.txt
+dots-cycle-710-verification-2.txt
+dots-cycle-710-verification-3.txt
+dots-cycle-710-verification-4.txt
