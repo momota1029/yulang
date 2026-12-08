@@ -1,0 +1,16 @@
+'Yulang.I146.C700.BoolLedger.test_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.BoolLedger.pair_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.BoolLedger.branch_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.BoolLedger.gather_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.abstract_plan_interp' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.BoolLedger.verified_boolean_draft' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.keeps_display' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.boolean_branch_readback_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.record_choice_is_now_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.nested_choices_share_one_formal_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.BoolLedger.wrong_guard_is_not_read_back' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.wrong_monomorphic_expansion_is_not_read_back' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
