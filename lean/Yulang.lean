@@ -11745,3 +11745,10 @@ import Yulang.I146RootSignedVarianceC701
 import Yulang.I146HigherSelfSourceC701
 import Yulang.I146SignedRootTrialC701
 import Yulang.I146HigherSelfActualReadbackC701
+
+import Yulang.I146HigherPayloadModelsC701
+import Yulang.I146HigherPayloadTraversalC701
+import Yulang.I146HigherPayloadCallStepsC701
+import Yulang.I146HigherPayloadReadbackC701
+import Yulang.I146HigherPayloadLayerC701
+import Yulang.I146C701CoverageBoundary

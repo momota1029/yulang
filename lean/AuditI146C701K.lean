@@ -1,0 +1,24 @@
+import Yulang.I146C701CoverageBoundary
+open Yulang.I146.C701.Signed.Higher
+open Yulang.I146.C701.Boundary
+#print axioms exact_inner_capture_of_minimum
+#print axioms exact_outer_capture_of_minimum
+#print axioms exact_double_crossing_with_payload
+#print axioms lexical_payload_is_minimum
+#print axioms independent_payload_source_models
+#print axioms code_payload_only_names_root
+#print axioms evaluated_payload_has_no_generated_calls
+#print axioms actual_local_call_records_payload
+#print axioms actual_local_close_of_payload
+#print axioms actual_saved_payload_reifies
+#print axioms actual_outer_walk
+#print axioms actual_payload_draft
+#print axioms named_payload_scheme_eval
+#print axioms all_higher_payloads_are_actually_checked
+#print axioms syntax_check_is_only_source
+#print axioms signed_scheme_exact
+#print axioms actual_higher_payload_residual_is_exact
+#print axioms higher_self_from_actual_residual
+#print axioms source_outward_capture_is_typed
+#print axioms actual_outward_capture_does_not_join_yet
+#print axioms outward_capture_keeps_original_residual
