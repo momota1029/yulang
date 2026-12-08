@@ -275,4 +275,36 @@ def fromSource (v : Literal) :=
 #print axioms exact_no
 #print axioms complete_if_swept_supported
 
+
+/-- Returning the pruned packet is observably wrong even for a single
+parameter. The Bool can enter the result exactly because the original
+unary Int requirement was removed during the existence-only check. -/
+abbrev nonEquivalent : Scheme := ⟨1,[.accepts (.param 0) .int],.param 0⟩
+
+theorem different_result_family :
+    (prune nonEquivalent).Instance .bool ∧ ¬ nonEquivalent.Instance .bool := by
+  constructor
+  · let a : Assignment 1 := fun _ _ => .bool
+    refine ⟨a,?_,?_,rfl⟩
+    · intro _ _ _ _ observed
+      exact PolarView.demandView_guarantees (.bool : MonoTy) _ _ _ observed
+    · intro bound mem
+      have gone : (prune nonEquivalent).bounds = [] := rfl
+      simp [gone] at mem
+  · rintro ⟨a,_,written,root⟩
+    have producer : a .producer 0 = .bool := root
+    have requirement : Accepts CastTable.empty (a .producer 0) .int :=
+      written (.accepts (.param 0) .int) (List.mem_cons_self)
+    rw [producer] at requirement
+    have h := (GroundCheck.accepts_iff (.bool : MonoTy) (.int : Demand)).mpr requirement
+    exact (show GroundCheck.accepts (.bool : MonoTy) (.int : Demand) ≠ true from by decide) h
+
+theorem both_have_some_instance :
+    (∃ t, (prune nonEquivalent).Instance t) ∧ ∃ t, nonEquivalent.Instance t := by
+  have extra : ∃ t, (prune nonEquivalent).Instance t := ⟨.bool,different_result_family.1⟩
+  exact ⟨extra,(prune_equisatisfiable nonEquivalent).mp extra⟩
+
+#print axioms different_result_family
+#print axioms both_have_some_instance
+
 end Yulang.Goal.NextFreeProducerC712

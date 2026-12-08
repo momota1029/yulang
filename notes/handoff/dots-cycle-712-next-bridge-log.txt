@@ -9,3 +9,5 @@
 'Yulang.Goal.NextFreeProducerC712.complete_if_swept_supported' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'Yulang.Goal.NextFreeProducerC712.different_result_family' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.NextFreeProducerC712.both_have_some_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
