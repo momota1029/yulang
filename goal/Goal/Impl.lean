@@ -1,6 +1,7 @@
 import Goal.Order
 import Goal.Intro
 import Goal.Apply
+import Goal.LexicalWitness
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -34,9 +35,9 @@ def applyInferred : Except InferError Scheme → Except InferError Scheme →
 /-- Executable inference under construction. Literals, variable lookup and
 lambda introduction return schemes; application constructs an argument bound
 for an available arrow and checks that its resulting scheme has an instance. -/
-def infer (env : Env) : Expr → Except InferError Scheme
+def inferFast (env : Env) : Expr → Except InferError Scheme
   | .lit value => .ok (literalScheme value)
-  | .app fn arg => applyInferred (infer env fn) (infer env arg)
+  | .app fn arg => applyInferred (inferFast env fn) (inferFast env arg)
   | expr => inferIntro env expr
 
 /-- A closed literal scheme has exactly the authored base instance. -/
@@ -61,7 +62,7 @@ theorem literal_generated_instance (env : Env) (value : Literal) :
 /-- The actual literal return is inhabited, and every one of its instances
 satisfies the unchanged source judgement. -/
 theorem literal_return_is_checked (env : Env) (value : Literal) :
-    infer env (.lit value) = .ok (literalScheme value) ∧
+    inferFast env (.lit value) = .ok (literalScheme value) ∧
       (∃ ty, (literalScheme value).Instance ty) ∧
       ∀ ty, (literalScheme value).Instance ty → Typing env (.lit value) ty := by
   refine ⟨rfl,⟨_,(literal_instance_iff value _).mpr rfl⟩,?_⟩
@@ -111,10 +112,10 @@ theorem inferIntro_sound : Sound inferIntro := by
 /-- Any successful result of the current executable entry is inhabited, and
 all of its instances satisfy the unchanged declarative judgment. This is not
 completeness of the partial implementation. -/
-theorem implemented_returns_are_sound : Sound infer := by
+theorem fast_returns_are_sound : Sound inferFast := by
   intro env expr
   apply Expr.rec (motive_1 := fun e =>
-    ∀ scheme, infer env e = .ok scheme →
+    ∀ scheme, inferFast env e = .ok scheme →
       (∃ ty, scheme.Instance ty) ∧ ∀ ty, scheme.Instance ty → Typing env e ty)
     (motive_2 := fun _ => True) (motive_3 := fun _ => True)
     (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
@@ -127,17 +128,44 @@ theorem implemented_returns_are_sound : Sound infer := by
     exact (literal_return_is_checked env v).2
   case app =>
     intro ef ea ifn iarg scheme actual
-    cases hf : infer env ef with
-    | error error => simp [infer, hf, applyInferred] at actual
+    cases hf : inferFast env ef with
+    | error error => simp [inferFast, hf, applyInferred] at actual
     | ok fn =>
-      cases ha : infer env ea with
-      | error error => simp [infer, hf, ha, applyInferred] at actual
+      cases ha : inferFast env ea with
+      | error error => simp [inferFast, hf, ha, applyInferred] at actual
       | ok arg =>
         cases h : Apply.solve fn arg with
-        | none => simp [infer, hf, ha, applyInferred, h] at actual
+        | none => simp [inferFast, hf, ha, applyInferred, h] at actual
         | some out =>
-          simp [infer, hf, ha, applyInferred, h] at actual
+          simp [inferFast, hf, ha, applyInferred, h] at actual
           subst scheme
           exact Apply.solve_sound env ef ea fn arg out (ifn fn hf).2 (iarg arg ha).2 h
+
+/-- The fixed public entry: use the already checked fast inference cases,
+then try the source-generated lexical packet with a validated finite witness.
+Both branches return a whole scheme, never just the proposed model. -/
+def infer (env : Env) (expr : Expr) : Except InferError Scheme :=
+  match inferFast env expr with
+  | .ok result => .ok result
+  | .error _ =>
+    match LexicalWitness.run env expr with
+    | some scheme => .ok scheme
+    | none => .error .untypable
+
+theorem implemented_returns_are_sound : Sound infer := by
+  intro env expr scheme actual
+  unfold infer at actual
+  cases fast : inferFast env expr with
+  | ok result =>
+    simp [fast] at actual
+    subst scheme
+    exact fast_returns_are_sound env expr result fast
+  | error why =>
+    cases lex : LexicalWitness.run env expr with
+    | none => simp [fast,lex] at actual
+    | some result =>
+      simp [fast,lex] at actual
+      subst scheme
+      exact LexicalWitness.run_sound env expr result lex
 
 end Yulang.Goal.Impl

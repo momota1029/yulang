@@ -1,4 +1,5 @@
 import Goal.IntroPrincipal
+import Goal.LexicalCoverage
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -115,9 +116,9 @@ private theorem fitIntroOfHit (env : Env) (expr : Expr) (scheme : Scheme)
   | some result => exact formOfEmit expr _ _ _ hit
 
 private theorem callBoundary (env : Env) (expr : Expr) (scheme : Scheme)
-    (ok : Impl.infer env expr = .ok scheme) : AtCallBoundary expr := by
+    (ok : Impl.inferFast env expr = .ok scheme) : AtCallBoundary expr := by
   cases expr <;> try exact True.intro
-  all_goals simp [Impl.infer, Impl.inferIntro, Intro.compile, Intro.emit] at ok
+  all_goals simp [Impl.inferFast, Impl.inferIntro, Intro.compile, Intro.emit] at ok
 
 private theorem outputOfArrow {fn : Scheme} {d : Ty (Fin fn.parameters) .demand}
     {out : Ty (Fin fn.parameters) .producer} (shape : fn.body = .arrow d out)
@@ -138,10 +139,10 @@ private theorem returnsPacket (fn arg result : Scheme) (ok : Apply.solve fn arg 
   · contradiction
 
 private theorem reuseIntro (env : Env) (e : Expr) (scheme : Scheme)
-    (form : IntroPrincipal.IntroForm e) (real : Impl.infer env e = .ok scheme)
+    (form : IntroPrincipal.IntroForm e) (real : Impl.inferFast env e = .ok scheme)
     (t : MonoTy) (typed : Typing env e t) :
     ∃ inst, scheme.Instance inst ∧ Subtype inst t := by
-  obtain ⟨s, inst, hit, h, low⟩ := IntroPrincipal.infer_principal_on_intro env e t form typed
+  obtain ⟨s, inst, hit, h, low⟩ := IntroPrincipal.inferFast_principal_on_intro env e t form typed
   rw [real] at hit
   cases hit
   exact ⟨inst,h,low⟩
@@ -150,11 +151,11 @@ private theorem reuseIntro (env : Env) (e : Expr) (scheme : Scheme)
 returned scheme is principal for every type of that source expression.
 This still needs a separate proof that inference succeeds on every typable
 expression; the success premise is not part of the frozen theorem. -/
-theorem returned_is_principal (env : Env) (expr : Expr) :
-    ∀ result, Impl.infer env expr = .ok result →
+theorem returnedFast_is_principal (env : Env) (expr : Expr) :
+    ∀ result, Impl.inferFast env expr = .ok result →
       ∀ type, Typing env expr type →
         ∃ inst, result.Instance inst ∧ Subtype inst type := by
-  apply Expr.rec (motive_1 := fun e => ∀ result, Impl.infer env e = .ok result →
+  apply Expr.rec (motive_1 := fun e => ∀ result, Impl.inferFast env e = .ok result →
     ∀ type, Typing env e type → ∃ inst, result.Instance inst ∧ Subtype inst type)
     (motive_2 := fun _ => True) (motive_3 := fun _ => True)
     (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
@@ -170,16 +171,16 @@ theorem returned_is_principal (env : Env) (expr : Expr) :
     exact reuseIntro env _ s (fitIntroOfHit env _ s actual) actual t typed
   case app =>
     intro ef ea fnSmall argSmall s actual t typed
-    cases fHit : Impl.infer env ef with
-    | error err => simp [Impl.infer, Impl.applyInferred, fHit] at actual
+    cases fHit : Impl.inferFast env ef with
+    | error err => simp [Impl.inferFast, Impl.applyInferred, fHit] at actual
     | ok f =>
-      cases aHit : Impl.infer env ea with
-      | error err => simp [Impl.infer, Impl.applyInferred, fHit, aHit] at actual
+      cases aHit : Impl.inferFast env ea with
+      | error err => simp [Impl.inferFast, Impl.applyInferred, fHit, aHit] at actual
       | ok a =>
         cases pHit : Apply.solve f a with
-        | none => simp [Impl.infer, Impl.applyInferred, fHit, aHit, pHit] at actual
+        | none => simp [Impl.inferFast, Impl.applyInferred, fHit, aHit, pHit] at actual
         | some packet =>
-          simp [Impl.infer, Impl.applyInferred, fHit, aHit, pHit] at actual
+          simp [Impl.inferFast, Impl.applyInferred, fHit, aHit, pHit] at actual
           subst s
           obtain ⟨sin,sout,arrowEq,rfl⟩ := returnsPacket f a packet pHit
           obtain ⟨d, r, fTyped, aChecked, low⟩ := exposedCall typed
@@ -193,7 +194,27 @@ theorem returned_is_principal (env : Env) (expr : Expr) :
             (FunctionOrder.sub_arrow_result fSub) low
           exact ⟨codomain, Apply.combine_instances f a sin sout arrowEq domain codomain aBase
             fModel aModel accepts, lower⟩
-  all_goals intros; simp [Impl.infer, Impl.inferIntro, Intro.compile, Intro.emit] at *
+  all_goals intros; simp [Impl.inferFast, Impl.inferIntro, Intro.compile, Intro.emit] at *
+
+/-- The actual return of the fixed entry covers every declarative type of
+that expression, whether it came from fast application or lexical generation. -/
+theorem returned_is_principal (env : Env) (expr : Expr) (scheme : Scheme)
+    (actual : Impl.infer env expr = .ok scheme)
+    (target : MonoTy) (typed : Typing env expr target) :
+    ∃ inst, scheme.Instance inst ∧ Subtype inst target := by
+  unfold Impl.infer at actual
+  cases fast : Impl.inferFast env expr with
+  | ok result =>
+    simp [fast] at actual
+    subst scheme
+    exact returnedFast_is_principal env expr result fast target typed
+  | error why =>
+    cases lex : LexicalWitness.run env expr with
+    | none => simp [fast,lex] at actual
+    | some result =>
+      simp [fast,lex] at actual
+      subst scheme
+      exact LexicalCoverage.lexical_witness_covers env expr result target lex typed
 
 /-- Completion of the frozen main now reduces to completeness of the current
 entry. This is an implication for that same entry, not a replacement target. -/

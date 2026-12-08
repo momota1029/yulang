@@ -53,22 +53,23 @@ theorem identity_application_returns_int :
       subst bound
       exact Apply.checkDemand_sound _ _ rfl
 
-/-- The checked new lexical path has a real model of the fixed self-application
-example, while the current public inference entry still lacks the connection. -/
-theorem self_application_gap :
-    Typing empty LexicalWitness.selfApplication
-      (.arrow (.inter .int (.arrow .int .bool)) .bool) ∧
-    Impl.infer empty LexicalWitness.selfApplication = .error .untypable := by
-  exact ⟨(LexicalWitness.run_sound empty _ _ LexicalWitness.self_application_returns).2
-    _ LexicalWitness.self_application_has_finite_instance, rfl⟩
+/-- Regression at the real entry, not only at the graph or witness evaluator. -/
+theorem self_application_at_entry :
+    Impl.infer empty LexicalWitness.selfApplication = .ok LexicalWitness.selfScheme ∧
+      LexicalWitness.selfScheme.Instance (.arrow (.inter .int (.arrow .int .bool)) .bool) :=
+  ⟨rfl,LexicalWitness.self_application_has_finite_instance⟩
 
-/-- This refutes completeness only of the current partial implementation;
-it does not refute the fixed goal as an existence/implementation task. -/
+/-- Existing declarative record typing is still outside the implemented
+entry. The following is an obstruction only for this partial implementation. -/
+theorem record_gap :
+    Typing empty (.record []) (Ty.record .nil) ∧
+      Impl.infer empty (.record []) = .error .untypable :=
+  ⟨LocalTyping.record FieldsTyping.nil,rfl⟩
+
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty LexicalWitness.selfApplication _
-    self_application_gap.1
-  rw [self_application_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty (.record []) _ record_gap.1
+  rw [record_gap.2] at hit
   contradiction
 
 end Yulang.Goal.ChecksC705

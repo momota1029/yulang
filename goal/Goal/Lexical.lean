@@ -155,16 +155,16 @@ private theorem enterBinder {n : Nat} (a : Assignment n) (locals : List Demand)
     obtain ⟨inp, hit, h⟩ := earlier (index,d) survived
     exact ⟨inp,hit,h⟩
 
-private def context (env : Env) (inputs : List Demand) : List Binding :=
+def context (env : Env) (inputs : List Demand) : List Binding :=
   inputs.map Binding.parameter ++ env.locals.map Binding.signature
 
-private theorem lookupLocal (env : Env) {locals : List Demand} {i : Nat} {d : Demand}
+theorem lookupLocal (env : Env) {locals : List Demand} {i : Nat} {d : Demand}
     (h : locals[i]? = some d) : (context env locals)[i]? = some (.parameter d) := by
   have lt : i < locals.length := (List.getElem?_eq_some_iff.mp h).1
   rw [context, List.getElem?_append_left (by simpa using lt), List.getElem?_map, h]
   rfl
 
-private theorem lookupOuter (env : Env) (locals : List Demand) {i : Nat} {sig : Signature}
+theorem lookupOuter (env : Env) (locals : List Demand) {i : Nat} {sig : Signature}
     (outside : ¬i < locals.length) (h : env.locals[i-locals.length]? = some sig) :
     (context env locals)[i]? = some (.signature sig) := by
   rw [context, List.getElem?_append_right (by simpa using Nat.le_of_not_gt outside), List.length_map,
