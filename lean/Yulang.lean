@@ -11853,3 +11853,8 @@ import Yulang.I146FixedCallbackActualHandoffC703
 
 import Yulang.I146NoUniformAllowanceC703
 import Yulang.I146ReaderCoverageAndResidualAuditC703
+
+import Yulang.I146OrdinaryMaskSpecializationC703
+import Yulang.I146FixedMaskSpecializationC703
+import Yulang.I146FusedPortReadbackC703
+import Yulang.I146FusedPublicHandoffC703
