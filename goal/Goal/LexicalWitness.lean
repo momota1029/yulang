@@ -192,6 +192,35 @@ private theorem guided_ok (scheme : Scheme) : Intro.Compatible (guidedProposal s
   fold_ok feedArgument feedArgument_ok _ _
     (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible))
 
+
+/-- If the output of one application is itself called, the later call has
+already proposed a concrete witness for that output. Try sending it back to
+the variable result of the earlier callable before copying the arrow views. -/
+def feedResultBack {n : Nat} (a : Assignment n) (bound : Bound (Fin n)) : Assignment n :=
+  match bound with
+  | .subtype (.arrow _ (.param result)) (.arrow _ (.param wanted)) =>
+    match a .producer wanted with
+    | .any => feedArrow a bound
+    | hint => feedArrow (install a result (PolarView.demandView hint) hint) bound
+  | _ => feedArrow a bound
+
+private theorem feedResultBack_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (coherent : Intro.Compatible a) : Intro.Compatible (feedResultBack a b) := by
+  unfold feedResultBack
+  split
+  · split
+    · exact feedArrow_ok _ _ coherent
+    · exact feedArrow_ok _ _ (install_ok _ _ _ _ coherent (PolarView.demandView_guarantees _))
+  · exact feedArrow_ok _ _ coherent
+
+def backwardsProposal (scheme : Scheme) : Assignment scheme.parameters :=
+  let heads := scheme.bounds.reverse.foldl feedResultBack (proposal scheme)
+  scheme.bounds.foldl feedArgument heads
+
+private theorem backwards_ok (scheme : Scheme) : Intro.Compatible (backwardsProposal scheme) :=
+  fold_ok feedArgument feedArgument_ok _ _
+    (fold_ok feedResultBack feedResultBack_ok _ _ (passes_compatible _ _ Intro.anyCompatible))
+
 def verifies (scheme : Scheme) (a : Assignment scheme.parameters) : Bool :=
   scheme.bounds.all (checks a)
 
@@ -208,15 +237,18 @@ theorem guided_instance (scheme : Scheme) (ok : verifies scheme (guidedProposal 
   checked_instance scheme _ (guided_ok scheme) ok
 
 def hasWitness (scheme : Scheme) : Bool :=
-  verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme)
+  verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
+    verifies scheme (backwardsProposal scheme)
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
   by_cases fast : verifies scheme (proposal scheme) = true
   · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
-  · have guided : verifies scheme (guidedProposal scheme) = true := by
-      simpa [hasWitness,fast] using ok
-    exact ⟨_,guided_instance scheme guided⟩
+  · by_cases guided : verifies scheme (guidedProposal scheme) = true
+    · exact ⟨_,guided_instance scheme guided⟩
+    · have back : verifies scheme (backwardsProposal scheme) = true := by
+        simpa [hasWitness,fast,guided] using ok
+      exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/

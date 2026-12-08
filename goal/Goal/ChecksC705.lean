@@ -122,6 +122,54 @@ theorem bottom_callee_returns :
     .param 1⟩,?_⟩
   rfl
 
+private def returnedCallable : Expr := .app (.app identity identity) litInt
+private def returnedCallableScheme : Scheme := ⟨6,
+    [.subtype (.param 3) (.arrow (.param 0) (.param 1)),
+     .subtype (.arrow (.param 4) (.param 4)) (.arrow (.param 2) (.param 3)),
+     .accepts (.arrow (.param 5) (.param 5)) (.param 2),
+     .accepts .int (.param 0)], .param 1⟩
+
+/-- A computed call result can itself be used as a callee. The first pass
+does not establish this, but result-to-callee propagation supplies a model. -/
+theorem apply_an_inferred_result :
+    Impl.infer empty returnedCallable = .ok returnedCallableScheme := by
+  rfl
+
+#guard succeeds empty returnedCallable
+
+private def nestedIntModel (p : Polarity) (i : Fin 6) : Ty Empty p :=
+  if i.val = 2 ∨ i.val = 3 ∨ i.val = 4 then .arrow .int .int else .int
+
+/-- The actual inferred result of applying identity to identity and then to
+an integer keeps an integer model, not merely the proposed default model. -/
+theorem nested_application_has_int :
+    returnedCallableScheme.Instance .int := by
+  refine ⟨nestedIntModel,?_,?_,rfl⟩
+  · intro i casts k q h
+    by_cases choose : i.val = 2 ∨ i.val = 3 ∨ i.val = 4
+    · simp [nestedIntModel,choose] at h ⊢
+      exact PolarView.demandView_guarantees (.arrow .int .int) casts k q h
+    · simp [nestedIntModel,choose] at h ⊢
+      exact PolarView.demandView_guarantees .int casts k q h
+  · intro b used
+    change b ∈
+      [Bound.subtype (Ty.param (3 : Fin 6)) (Ty.arrow (.param 0) (.param 1)),
+       Bound.subtype (Ty.arrow (.param 4) (.param 4)) (Ty.arrow (.param 2) (.param 3)),
+       Bound.accepts (Ty.arrow (.param 5) (.param 5)) (Ty.param 2),
+       Bound.accepts Ty.int (Ty.param 0)] at used
+    rcases List.mem_cons.mp used with first | afterFirst
+    · subst b
+      exact Order.subtype_refl (.arrow .int .int)
+    rcases List.mem_cons.mp afterFirst with second | afterSecond
+    · subst b
+      exact Order.subtype_refl (.arrow (.arrow .int .int) (.arrow .int .int))
+    rcases List.mem_cons.mp afterSecond with third | afterThird
+    · subst b
+      exact (GroundCheck.accepts_iff (.arrow .int .int) (.arrow .int .int)).mp rfl
+    have fourth := List.mem_singleton.mp afterThird
+    subst b
+    exact (GroundCheck.accepts_iff .int .int).mp rfl
+
 /-- Existing declarative record typing is still outside the implemented
 entry. The following is an obstruction only for this partial implementation. -/
 theorem record_gap :
