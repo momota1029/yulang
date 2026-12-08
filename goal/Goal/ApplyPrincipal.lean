@@ -376,6 +376,24 @@ private theorem recordLower (env : Env) {ctx : List Binding} {e : Expr}
     · obtain ⟨field,model,smaller⟩ := ih
       exact ⟨field,model,Order.subtype_trans smaller step⟩
 
+theorem application_children_typed (env : Env) (f x : Expr) (type : MonoTy)
+    (typed : Typing env (.app f x) type) :
+    ∃ fn arg : MonoTy, Typing env f fn ∧ Typing env x arg := by
+  obtain ⟨d,out,hasFn,required,_⟩ := exposedCall typed
+  obtain ⟨value,hasArg,_⟩ := negativeAtRoot env required rfl
+  exact ⟨.arrow d out,value,hasFn,hasArg⟩
+
+theorem field_source_typed (env : Env) (source : Expr) (label : Nat) (type : MonoTy)
+    (typed : Typing env (.field source label) type) :
+    ∃ field, Typing env source (.record (.cons label field .nil)) ∧ Subtype field type :=
+  recordLower env typed
+
+theorem record_fields_typed (env : Env) (fields : List (Nat × Expr)) (type : MonoTy)
+    (typed : Typing env (.record fields) type) :
+    ∃ row, FieldsTyping env.enums (env.locals.map Binding.signature) fields row :=
+  let ⟨row,each,_⟩ := recordLower env typed
+  ⟨row,each⟩
+
 private def Covered (env : Env) (e : Expr) : Prop :=
   ∀ s, Impl.infer env e = .ok s →
     ∀ t, Typing env e t → ∃ actual, s.Instance actual ∧ Subtype actual t
