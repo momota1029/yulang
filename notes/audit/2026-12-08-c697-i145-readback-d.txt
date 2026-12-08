@@ -1,0 +1,8 @@
+'Yulang.I145.C697.ActionScope.Controls.keeps_required' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.ActionScope.Controls.marks_actual_obstruction' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.ActionScope.tighten' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.ActionScope.context_ok' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.ActionScope.actual_handler_equiv_guarded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.ActionScope.actual_packet_for_tight_handler' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

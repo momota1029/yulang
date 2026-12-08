@@ -11480,3 +11480,7 @@ import Yulang.I145RowRegularTransportC697
 import Yulang.I145RowSymmetryFiniteC697
 import Yulang.I145TailCodeObstructionC697
 import Yulang.I145TailReceiptBoundaryC697
+
+import Yulang.I145ActionScopeGateC697
+import Yulang.I145ActionTighteningC697
+import Yulang.I145RestrictedHandlerRowsC697
