@@ -11823,3 +11823,7 @@ import Yulang.I146CapturedRecordCrossC703
 
 import Yulang.I146CapturedRecordSourceScopeC703
 import Yulang.I146CapturedRecordActualResidualC703
+
+import Yulang.I146FamilyWidthCommonReaderC703
+import Yulang.I146FamilyWidthCommonCoverageC703
+import Yulang.I146FamilyWidthCommonControlsC703

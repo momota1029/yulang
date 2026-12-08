@@ -1,0 +1,12 @@
+import Yulang.I146FamilyWidthCommonControlsC703
+
+#print axioms Yulang.I146.C703.FamilyReader.actual_width_draft_is_not_replaced_by_a_fallback
+#print axioms Yulang.I146.C703.FamilyReader.width_failure_keeps_the_whole_old_presentation
+#print axioms Yulang.I146.C703.FamilyReader.the_shared_family_reader_covers_all_captured_record_trees
+#print axioms Yulang.I146.C703.FamilyReader.the_ordinary_send_still_visits_the_same_frames
+#print axioms Yulang.I146.C703.FamilyReader.shared_family_reader_covers_arbitrary_alignment_sites
+#print axioms Yulang.I146.C703.FamilyReader.callbacks_remain_unavailable_to_any_ordinary_close_hook
+#print axioms Yulang.I146.C703.FamilyReader.shared_family_reader_preserves_every_same_mask_callback_case
+#print axioms Yulang.I146.C703.FamilyReader.shared_family_reader_has_the_actual_required_annotated_callback
+#print axioms Yulang.I146.C703.FamilyReader.old_captured_record_is_exact_at_the_same_family_entry
+#print axioms Yulang.I146.C703.FamilyReader.old_poly_identity_escape_is_exact_at_the_same_family_entry
