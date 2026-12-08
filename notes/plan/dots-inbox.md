@@ -1917,3 +1917,75 @@ C696 の `CandidateF` は独立監査を通った。所属は構文から独立�
 7. **C699 の補助監査の未解決名を直す。** `lean/AuditI146C699A.lean:32–33` の `discardedOpenCall` と `discardedBad` は、`Yulang.I146.C698.Shared.Assembly` の `open` が欠けているため解決しない。`open Yulang.I146.C698.Shared.Assembly (discardedOpenCall discardedBad)` を追加し、Lean 4.35.0 の `-j 1 --trust=0 -DwarningAsError=true` で当該ファイルを再実行して、guard と公理照会の結果を報告する。I-146 §5 の信頼境界・独立性・検証を引き継ぐ。 [C702 監査の再現](../design/supervisor-audit-2026-12-08-c702/README.md#L108-L131) · [I-146 §5](dots-inbox.md#L1891)
 
 **owner 質問なし。** callback の可視性、表面の型言語と公開 scheme の構文、保留・再開と subsumption の意味は既存仕様に従う。 [spec §5.4–5.5](../../spec/05-effects.md#L85-L142) · [spec §10.26.5](../../spec/10-inference-core.md#L921-L979)
+
+## I-148（2026-12-08）`goal/` の純粋核で型推論の健全性・完全性・主型性を証明する
+
+**2026-12-08 の owner 決定により、I-148 は直ちに発効し、I-144〜I-147 に取って代わる。** `F′` の外側の入口・読戻し・固定の作業を打ち切る。I-147 に基づく固定は一切行わず、`lean/` に新しい走査器や読戻しの入口を加えない。 [I-144〜I-147](dots-inbox.md#L1814-L1919) · [純粋核の設計](../design/statement-first-2026-12-08/README.md)
+
+1. **目標は `main` の `sorry` をなくすこと一つとする。** `Yulang.Goal.Impl.infer` を実装し、固定した三つの述語をその実装について証明する。 [Main.lean](../../goal/Goal/Main.lean#L11) · [Impl.lean](../../goal/Goal/Impl.lean) · [Spec.lean](../../goal/Goal/Spec.lean#L385-L404)
+
+   ```lean
+   theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+   ```
+
+   `Spec.lean` の三つの定義を原文のまま示す。
+
+   ```lean
+   /-- Every successful result has an instance, and every instance is derivable
+   at that type in the same environment. -/
+   def Sound (I : Env → Expr → Except InferError Scheme) : Prop :=
+     ∀ (env : Env) (expr : Expr) (scheme : Scheme),
+       I env expr = .ok scheme →
+       (∃ type, scheme.Instance type) ∧
+         ∀ type, scheme.Instance type → Typing env expr type
+
+   /-- Every declaratively typable expression succeeds in the same environment. -/
+   def Complete (I : Env → Expr → Except InferError Scheme) : Prop :=
+     ∀ (env : Env) (expr : Expr) (type : MonoTy),
+       Typing env expr type →
+       ∃ scheme, I env expr = .ok scheme
+
+   /-- Every declarative type is above an instance of the actual returned scheme. -/
+   def Principal (I : Env → Expr → Except InferError Scheme) : Prop :=
+     ∀ (env : Env) (expr : Expr) (type : MonoTy),
+       Typing env expr type →
+       ∃ scheme instanceType, I env expr = .ok scheme ∧
+         scheme.Instance instanceType ∧ Subtype instanceType type
+   ```
+
+2. **固定ファイルを守る。** 下表を起点の SHA-256 とする。
+
+   | ファイル | SHA-256 |
+   | --- | --- |
+   | `goal/Goal/Spec.lean` | `f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67` |
+   | `goal/Goal/Main.lean` | `34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2` |
+   | `goal/lakefile.toml` | `f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713` |
+   | `goal/lean-toolchain` | `ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c` |
+
+   **唯一の例外は、`Main.lean` の `main` の `:=` に続く証明項 `by sorry` の置き換え。** 定理の文面は空白も含めてバイト単位で同一に保ち、証明項の外側は一切編集しない。監督役は毎周、`main` の定理文を起点と照合し、他の 3 ファイルのハッシュが表と一致することを確認する。`Main.lean` のハッシュは毎周実測値を報告し、証明項の置き換えによる変化は許す。証明者による `Main.lean` の編集は、この例外について I-148 に従う。 [起点のハッシュ](../../goal/README.md#frozen-sha-256-hashes)
+
+3. **自由ファイルで作業する。** `goal/Goal/Impl.lean` と `goal/Goal/` の下に新設するファイルを使う。`Smoke.lean` と既存の例は引き続き通す。`Effects.lean` は固定対象外のスケッチで、今回は手を付けない。 [純粋核の設計](../design/statement-first-2026-12-08/README.md#L1-L3)
+
+4. **`goal/` を独立させる。** `goal/` から `lean/` のモジュールを一切 import しない。旧 `lean/` は読み取り専用の参照資料とし、既存の証明は `goal/` の自由ファイルにコピーしてよい。 [証明者の規則](../../goal/README.md#prover-rules)
+
+5. **`Impl.infer` は計算可能にする。** `noncomputable` にせず、Lean の終了検査を通す。`#print axioms Yulang.Goal.Impl.infer` に `Classical.choice` と `sorryAx` が出ないことを確認する。選択公理で型付け可能性を判定する `infer` は認めない。証明では古典論理を使ってよい。 [証明者の規則](../../goal/README.md#prover-rules)
+
+6. **固定した命題を変えない。** 書き換え、弱化、分割、対象や量化の範囲の変更を行わない。dot 独自の置き換え命題や中間の「固定」命題を立てず、通常の補題は加えてよい。反証として数えるのは、固定した文そのものに対して Lean カーネルで確認した反例だけとする。具体的な `env` と `expr` を示し、どの `infer` でもその性質が破れることを証明するか、現行の `infer` で破れることを証明したうえで、どの `infer` でも改善できない理由を示す。内部表現の限界だけでは反証にならない。この条件を満たす反例が出たら `notes/questions/` に質問ノートを置き、他の部分の作業を続ける。`Spec.lean` を改めるのは owner だけとする。 [反証の扱い](../design/statement-first-2026-12-08/README.md#L117-L122)
+
+7. **残る技術上の義務を確認する。** [設計のリスク](../design/statement-first-2026-12-08/README.md#L79-L89)
+
+   - `infer` 自身が生成する境界に有限型の解があるかを判定するか、同じことを保証する構成的な求解を示す。Simple-sub と MLsub は再帰型も認めるため、それらの結果だけでは有限型での充足可能性は決まらない。
+   - `Subtype` はすべてのキャスト表を量化する。式の要求検査が空の表を使う場合も、部分型付けの全キャスト表での比較を保つ。
+   - 自己適用 `λx. x x` を受理し、`(int & (int -> bool)) -> bool` を覆う。循環する境界を一律に拒否しない。
+
+8. **各周の報告に検証結果と次の義務を載せる。**
+
+   - 厳格ビルドの `cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke` と、`lake env lean --trust=0 -DwarningAsError=true` を使った直接検査のコマンドと結果。 [検証コマンド](../../goal/README.md#verification)
+   - §2 の 4 ファイルの SHA-256 実測値と、`main` の定理文。
+   - `#print axioms Yulang.Goal.main` と `#print axioms Yulang.Goal.Impl.infer` の結果。
+   - `goal/` 全体に残る `sorry` の件数と位置。
+   - 次に残る義務。
+
+9. **継続する規則を守り、着手前に空き容量を確保する。** Lean 4.35.0 を使う。証明で許す公理は `propext`・`Classical.choice`・`Quot.sound` のみ。`native_decide` は使わない。dot は `integration`・`integration/m1-final`・`main`・`spec` に書き込まず、`spec/` を編集しない。C703 終了時の空きは 9.8 MB だった。着手前に、不要になった旧 `lean/` モジュールの重複 `.olean` など、再生成できるビルド出力を整理する。ソースと履歴は削除しない。 [常設指示](dots-standing-orders.md#L68-L76)
+
+**owner 質問なし。**
