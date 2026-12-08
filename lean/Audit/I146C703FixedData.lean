@@ -1,0 +1,18 @@
+import Yulang.I146FixedCallbackActualHandoffC703
+
+#print axioms Yulang.I146.C703.Masks.Fixed.partition_preserves_every_named_row
+#print axioms Yulang.I146.C703.Masks.Fixed.evaluating_fixed_pieces_is_independent_of_parameter_values
+#print axioms Yulang.I146.C703.Masks.Fixed.real_ir_is_exactly_fixed_readback_plus_formal_residual
+#print axioms Yulang.I146.C703.Masks.Fixed.actual_fixed_and_formal_draft_is_sound
+#print axioms Yulang.I146.C703.Masks.Fixed.checked_fixed_and_formal_draft_has_no_spurious_models
+#print axioms Yulang.I146.C703.Masks.Fixed.closed_data_really_compiles_without_adding_any_call
+#print axioms Yulang.I146.C703.Masks.Fixed.closed_data_typing_is_independent_of_the_captured_caller
+#print axioms Yulang.I146.C703.Masks.Fixed.direct_pair_emits_the_fixed_and_formal_draft
+#print axioms Yulang.I146.C703.Masks.Fixed.original_typing_of_pair_yields_a_public_assignment
+#print axioms Yulang.I146.C703.Masks.Fixed.all_callback_fixed_data_pairs_have_one_exact_actual_readback
+#print axioms Yulang.I146.C703.FixedReader.fixed_raw_data_keeps_the_prior_drafts_from_claiming_the_pair
+#print axioms Yulang.I146.C703.FixedReader.previous_certified_models_keep_the_identical_published_readback
+#print axioms Yulang.I146.C703.FixedReader.a_callback_with_concurrent_raw_data_uses_the_same_checker
+#print axioms Yulang.I146.C703.FixedReader.real_resume_compares_to_the_checked_scheme_even_with_an_external_raw_effect
+#print axioms Yulang.I146.C703.FixedReader.sibling_request_of_a_handled_identity_stays_a_raw_result_head
+#print axioms Yulang.I146.C703.FixedReader.sibling_request_control_also_has_a_checked_public_result_through_the_common_reader

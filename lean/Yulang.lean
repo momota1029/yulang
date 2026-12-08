@@ -11842,3 +11842,11 @@ import Yulang.I146MaskedCallbackCheckedReadbackC703
 import Yulang.I146MaskedCallbackOldBoundaryC703
 import Yulang.I146MaskedUnifiedProgramReaderC703
 import Yulang.I146MaskedActualHandoffC703
+
+import Yulang.I146SeparatedFixedResidualC703
+import Yulang.I146FixedAndFormalClosureC703
+import Yulang.I146FixedFamilyDataC703
+import Yulang.I146FixedDataCallbackBuildC703
+import Yulang.I146FixedDataCallbackExactC703
+import Yulang.I146FixedCallbackCommonReaderC703
+import Yulang.I146FixedCallbackActualHandoffC703
