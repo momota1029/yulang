@@ -191,15 +191,17 @@ theorem binary_build_exact (n k : Nat) (inside : k≤n) :
 private theorem certified_equal_also_width (s : Scheme) (t : Table s.parameters)
     (checked : SharedCertificate.certify s t = true) : certifyWidth s t 1 = true := by
   obtain ⟨same,bounds⟩ := Bool.and_eq_true_iff.mp checked
-  refine Bool.and_eq_true_iff.mpr ⟨same,List.all_eq_true.mpr ?_⟩
-  intro b mem
-  have verified := List.all_eq_true.mp bounds b mem
-  cases b with
-  | accepts p d => contradiction
-  | subtype l r =>
-    have eq : SharedCertificate.readRoot t l = SharedCertificate.readRoot t r :=
-      of_decide_eq_true verified
-    simp [checkBound,SharedRecordCertificate.compare,eq]
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_,List.all_eq_true.mpr ?_⟩
+  · intro i member
+    exact Bool.or_eq_true_iff.mpr (.inl (List.all_eq_true.mp same i member))
+  · intro b mem
+    have verified := List.all_eq_true.mp bounds b mem
+    cases b with
+    | accepts p d => contradiction
+    | subtype l r =>
+      have eq : SharedCertificate.readRoot t l = SharedCertificate.readRoot t r :=
+        of_decide_eq_true verified
+      simp [checkBound,SharedRecordCertificate.compare,eq]
 
 theorem binary_solver_returns_shared_model (n : Nat) :
     solve (DuplicationBudget.binaryScheme n) 1 = some (towerTable n) := by

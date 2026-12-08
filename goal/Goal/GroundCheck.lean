@@ -7,11 +7,11 @@ namespace Yulang.Goal.GroundCheck
 
 open CastExtension
 
-private def labels {p : Polarity} : RecordTy Empty p → List Nat
+def labels {p : Polarity} : RecordTy Empty p → List Nat
   | .nil => []
   | .cons label _ tail => label :: labels tail
 
-private theorem foundLabel {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
+theorem foundLabel {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
     (type : Ty Empty p) (found : fieldAt fields label = some type) :
     label ∈ labels fields := by
   revert label type

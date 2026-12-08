@@ -1,4 +1,4 @@
-import Goal.SharedCertificate
+import Goal.SharedDemandCertificate
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -7,43 +7,28 @@ namespace Yulang.Goal.SharedRecordCertificate
 
 open SharedGroundModel SharedCertificate
 
-def readField {α : Type} {p : Polarity} :
-    RecordTy α p → Nat → Option (Ty α p)
-  | .nil,_ => none
-  | .cons label value tail,requested =>
-    if label=requested then some value else readField tail requested
+/-- Both domains are interpreted without casts by the frozen arrow rule.
+Recognize a universal argument or a shared equal domain without expansion. -/
+def domainCheck {n : Nat} (t : Table n) (actual wanted : Ty (Fin n) .demand) : Bool :=
+  decide (SharedAlias.root t actual = .any) ||
+    decide (SharedAlias.root t actual = SharedAlias.root t wanted)
 
-def fieldLabels {α : Type} {p : Polarity} : RecordTy α p → List Nat
-  | .nil => []
-  | .cons label _ rest => label::fieldLabels rest
-
-theorem read_walks_with_subst {α : Type} {p : Polarity} (fs : RecordTy α p)
-    (a : (q : Polarity) → α → Ty Empty q) (label : Nat) :
-    CastExtension.fieldAt (fs.subst a) label = (readField fs label).map (Ty.subst a) := by
-  apply RecordTy.rec
-    (motive_1 := fun _ _ => True)
-    (motive_2 := fun _ fs =>
-      CastExtension.fieldAt (fs.subst a) label = (readField fs label).map (Ty.subst a)) (t := fs)
-  all_goals try (intros; exact True.intro)
-  case nil => intro p; rfl
-  case cons =>
-    intro p key ty rest _ ih
-    by_cases eq : key=label <;> simp [RecordTy.subst,readField,CastExtension.fieldAt,eq,ih]
-
-theorem read_label {α : Type} {p : Polarity} (fs : RecordTy α p) (label : Nat)
-    (value : Ty α p) (known : readField fs label = some value) : label ∈ fieldLabels fs := by
-  revert value
-  apply RecordTy.rec
-    (motive_1 := fun _ _ => True)
-    (motive_2 := fun _ fs => ∀ value, readField fs label = some value → label ∈ fieldLabels fs) (t := fs)
-  all_goals try (intros; exact True.intro)
-  case nil => intro p v bad; simp [readField] at bad
-  case cons =>
-    intro p key value rest _ ih target ready
-    by_cases here : key=label
-    · subst key
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih target (by simpa [readField,here] using ready))
+theorem domain_sound {n : Nat} (t : Table n) (actual wanted : Ty (Fin n) .demand)
+    (checked : domainCheck t actual wanted = true) :
+    ∀ (k : Nat) (q : Probe), q.holdsAt CastTable.empty k (actual.subst (expand t)) →
+      q.holdsAt CastTable.empty k (wanted.subst (expand t)) := by
+  rcases Bool.or_eq_true_iff.mp checked with universal | same
+  · have any := congrArg (fun d : Ty (Fin n) .demand => d.subst (expand t))
+      (of_decide_eq_true universal)
+    rw [SharedAlias.root_expands] at any
+    rw [any]
+    intro k q seen
+    cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | contradiction
+  · have eq := congrArg (fun d : Ty (Fin n) .demand => d.subst (expand t))
+      (of_decide_eq_true same)
+    rw [SharedAlias.root_expands,SharedAlias.root_expands] at eq
+    rw [eq]
+    exact fun _ _ obs => obs
 
 def compare {n : Nat} (t : Table n) : Nat → Ty (Fin n) .producer → Ty (Fin n) .producer → Bool
   | 0,_,_ => false
@@ -55,6 +40,8 @@ def compare {n : Nat} (t : Table n) : Nat → Ty (Fin n) .producer → Ty (Fin n
       match left,right with
       | .never,_ => true
       | _,.any => true
+      | .arrow input output,.arrow wanted result =>
+        domainCheck t input wanted && compare t fuel output result
       | .record here,.record there =>
         (fieldLabels there).all fun label =>
           match readField there label with
@@ -88,6 +75,12 @@ theorem compare_sound {n : Nat} (t : Table n) (fuel : Nat)
         have held := accepted k q seen
         cases k <;> cases q <;> simp_all [Ty.subst,Probe.holdsAt,Probe.step]
         all_goals exact CastExtension.triv _ _ _
+      · rename_i input output wanted result sameL sameR
+        rw [sameL,sameR]
+        obtain ⟨safe,below⟩ := Bool.and_eq_true_iff.mp yes
+        have inc := domain_sound t input wanted safe
+        exact Order.subtype_trans (FunctionOrder.arrow_domain _ inc)
+          (FunctionOrder.arrow_result (ih output result below) _)
       · rename_i left right sameL sameR
         rw [sameL,sameR]
         apply RecordOrder.covariant
@@ -108,28 +101,43 @@ theorem compare_sound {n : Nat} (t : Table n) (fuel : Nat)
 
 def checkBound {n : Nat} (t : Table n) (fuel : Nat) : Bound (Fin n) → Bool
   | .subtype p q => compare t fuel p q
-  | .accepts _ _ => false
+  | .accepts p d => SharedDemandCertificate.accepts t p d
+
+def coherentSlot {n : Nat} (t : Table n) (i : Fin n) : Bool :=
+  decide (definition t .demand i = .never) ||
+    decide (definition t .producer i = .any)
+
+theorem coherent_slot_sound {n : Nat} (t : Table n) (i : Fin n)
+    (yes : coherentSlot t i = true) :
+    ∀ (c : CastTable) (k : Nat) (q : Probe), q.holdsAt c k (expand t .producer i) → q.holdsAt c k (expand t .demand i) := by
+  rcases Bool.or_eq_true_iff.mp yes with bottom | onlyTrivial
+  · have code : definition t .demand i = .never := of_decide_eq_true bottom
+    have eq := definition_expands t .demand i
+    rw [code] at eq
+    rw [← eq]
+    exact fun c k q _ => FunctionOrder.neverProbe c k q
+  · have code : definition t .producer i = .any := of_decide_eq_true onlyTrivial
+    have eq := definition_expands t .producer i
+    rw [code] at eq
+    rw [← eq]
+    intro c k q held
+    cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | contradiction
 
 def certifyWidth (s : Scheme) (table : Table s.parameters) (fuel : Nat) : Bool :=
-  (List.finRange s.parameters).all (fun i => decide (definition table .demand i = .never)) &&
+  (List.finRange s.parameters).all (coherentSlot table) &&
     s.bounds.all (checkBound table fuel)
 
 theorem width_certificate_sound (s : Scheme) (table : Table s.parameters) (fuel : Nat)
     (verified : certifyWidth s table fuel = true) : TypeRelabel.Model s (expand table) := by
   obtain ⟨compatible,bounds⟩ := Bool.and_eq_true_iff.mp verified
   refine ⟨?_,?_⟩
-  · intro i c k q _
-    have defn : definition table .demand i = .never :=
-      of_decide_eq_true (List.all_eq_true.mp compatible i (by simp))
-    have expand := definition_expands table .demand i
-    rw [defn] at expand
-    rw [← expand]
-    exact FunctionOrder.neverProbe _ _ _
+  · intro i
+    exact coherent_slot_sound table i (List.all_eq_true.mp compatible i (by simp))
   · intro b member
     have picked := List.all_eq_true.mp bounds b member
     cases b with
     | subtype p q => exact compare_sound table fuel p q picked
-    | accepts p d => contradiction
+    | accepts p d => exact (SharedDemandCertificate.accepts_iff table p d).mp picked
 
 def widthExample (n : Nat) : Scheme :=
   let last : Fin (n+2) := Fin.last (n+1)
