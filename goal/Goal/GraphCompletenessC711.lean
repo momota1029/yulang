@@ -21,7 +21,7 @@ theorem graph_fragment_search_complete (s : Scheme) (ready : inGraphFragment s =
   have checked := FiniteGraphPacket.supported_check_complete s shape real
   have verdict : LexicalWitness.exactGraph s = some true := by
     simp [LexicalWitness.exactGraph,count,edges,checked]
-  simp [LexicalWitness.hasWitness,LexicalWitness.graphOrMixed,verdict]
+  exact LexicalWitness.decided_original _ true verdict
 
 theorem graph_fragment_search_exact (s : Scheme) (ready : inGraphFragment s = true) :
     LexicalWitness.hasWitness s = true ↔ ∃ t, s.Instance t :=

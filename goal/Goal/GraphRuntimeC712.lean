@@ -11,11 +11,11 @@ theorem normalized_search_complete (s : Scheme) (ready : GraphNormalize.supporte
     (model : ∃ t, s.Instance t) : LexicalWitness.hasWitness s = true := by
   have joined := GraphNormalize.positive_complete s ready model
   cases early : LexicalWitness.exactGraph s with
-  | none => simp [LexicalWitness.hasWitness,LexicalWitness.graphOrMixed,early,joined]
+  | none => exact LexicalWitness.decided_normalized _ true early joined
   | some v =>
     cases v
     · exact False.elim (LexicalWitness.exact_graph_negative s early model)
-    · simp [LexicalWitness.hasWitness,LexicalWitness.graphOrMixed,early]
+    · exact LexicalWitness.decided_original _ true early
 
 theorem normalized_search_exact (s : Scheme) (ready : GraphNormalize.supported s = true) :
     LexicalWitness.hasWitness s = true ↔ ∃ t, s.Instance t :=

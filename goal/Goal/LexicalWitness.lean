@@ -895,7 +895,7 @@ def previousCandidateOrder (scheme : Scheme) : Bool :=
     (treeCandidates scheme || checksSharedCall scheme) ||
     checksFormal scheme || checksSplitProjection scheme || graphOrMixed scheme
 
-def hasWitness (scheme : Scheme) : Bool :=
+private def heuristicOrder (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme ||
     (if preferSharedCall scheme then checksSharedCall scheme || treeCandidates scheme
       else treeCandidates scheme || checksSharedCall scheme) ||
@@ -903,22 +903,16 @@ def hasWitness (scheme : Scheme) : Bool :=
 
 /-- Changing priority does not add/remove any witness or adjust the
 meaning of rejection. The Boolean result is identical on every scheme. -/
-theorem priority_preserves_result (scheme : Scheme) :
-    hasWitness scheme = previousCandidateOrder scheme := by
-  unfold hasWitness previousCandidateOrder
+private theorem heuristic_order_eq (scheme : Scheme) :
+    heuristicOrder scheme = previousCandidateOrder scheme := by
+  unfold heuristicOrder previousCandidateOrder
   by_cases early : preferSharedCall scheme = true
   · simp only [early,ite_true]
     rw [Bool.or_comm (checksSharedCall scheme) (treeCandidates scheme)]
   · simp [early]
 
-theorem first_proposal_accepts (scheme : Scheme) (ready : verifies scheme (proposal scheme) = true) :
-    hasWitness scheme = true := by
-  rw [priority_preserves_result]
-  simp [previousCandidateOrder,treeCandidates,ready]
-
-theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
+private theorem previous_witnessed (scheme : Scheme) (ok : previousCandidateOrder scheme = true) :
     ∃ type, scheme.Instance type := by
-  rw [priority_preserves_result] at ok
   by_cases shared : checksSharedProjection scheme = true
   · exact sharedProjection_instance scheme shared
   · by_cases uniform : BottomCertificateC711.allUpper scheme = true
@@ -956,6 +950,55 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
                                   · exact graph_or_mixed_instance scheme (by
                                       simpa [previousCandidateOrder,treeCandidates,shared,uniform,commonCallable,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
                                         projections,recordReplay,nested,shareCall,formal,joined] using ok)
+
+/-- An exact positive or negative result bypasses the heuristic search.
+Only the undecided branch evaluates any of the older candidates. -/
+def hasWitness (scheme : Scheme) : Bool :=
+  match exactGraph scheme with
+  | some v => v
+  | none =>
+    match GraphNormalize.decision scheme with
+    | some v => v
+    | none => heuristicOrder scheme
+
+theorem priority_preserves_result (scheme : Scheme) :
+    hasWitness scheme = previousCandidateOrder scheme := by
+  cases first : exactGraph scheme with
+  | none =>
+    cases second : GraphNormalize.decision scheme with
+    | none => simpa [hasWitness,first,second] using heuristic_order_eq scheme
+    | some verdict =>
+      cases verdict
+      · have no : previousCandidateOrder scheme = false :=
+          Bool.eq_false_iff.mpr (fun yes =>
+            GraphNormalize.no_has_no_model scheme second (previous_witnessed scheme yes))
+        simp [hasWitness,first,second,no]
+      · simp [hasWitness,previousCandidateOrder,graphOrMixed,first,second]
+  | some verdict =>
+    cases verdict
+    · have no : previousCandidateOrder scheme = false :=
+        Bool.eq_false_iff.mpr (fun yes =>
+          exact_graph_negative scheme first (previous_witnessed scheme yes))
+      simp [hasWitness,first,no]
+    · simp [hasWitness,previousCandidateOrder,graphOrMixed,first]
+
+theorem decided_original (scheme : Scheme) (answer : Bool)
+    (known : exactGraph scheme = some answer) : hasWitness scheme = answer := by
+  simp [hasWitness,known]
+
+theorem decided_normalized (scheme : Scheme) (answer : Bool)
+    (none : exactGraph scheme = Option.none) (known : GraphNormalize.decision scheme = some answer) :
+    hasWitness scheme = answer := by
+  simp [hasWitness,none,known]
+
+theorem first_proposal_accepts (scheme : Scheme) (ready : verifies scheme (proposal scheme) = true) :
+    hasWitness scheme = true := by
+  rw [priority_preserves_result]
+  simp [previousCandidateOrder,treeCandidates,ready]
+
+theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
+    ∃ type, scheme.Instance type :=
+  previous_witnessed scheme ((priority_preserves_result scheme).symm ▸ ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
