@@ -24,6 +24,11 @@ def tryPlan (run : Expr → Option Scheme) (arity : Nat) (source : Expr) : Optio
   | some s => some s
   | none => tryAliases run arity (FloatComputedArgument.under arity source)
 
+theorem retains_source_success (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
+    (scheme : Scheme) (known : run source = some scheme) :
+    tryPlan run arity source = some scheme := by
+  simp [tryPlan,tryAliases,known]
+
 private theorem alias_shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
     (result : Scheme) (got : tryAliases run arity source = some result) :
     run source = some result ∨

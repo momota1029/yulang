@@ -57,6 +57,21 @@ def lexical (env : Env) (source : Expr) : Option Scheme :=
   | .lam _ => ScopeRewrite.tryPlan (rawLexical env) env.locals.length source
   | _ => LexicalWitness.run env source
 
+theorem lexical_succeeds_of_mixed_lambda (env : Env) (body : Expr) (scheme : Scheme)
+    (succeeds : MixedMono.runLexical env (.lam body) = some scheme) :
+    ∃ out, lexical env (.lam body) = some out := by
+  cases first : LexicalWitness.run env (.lam body) with
+  | none =>
+    refine ⟨scheme,?_⟩
+    change ScopeRewrite.tryPlan (rawLexical env) env.locals.length (.lam body) = some scheme
+    apply ScopeRewrite.retains_source_success
+    simp [rawLexical,prefer,first,succeeds]
+  | some old =>
+    refine ⟨old,?_⟩
+    change ScopeRewrite.tryPlan (rawLexical env) env.locals.length (.lam body) = some old
+    apply ScopeRewrite.retains_source_success
+    simp [rawLexical,prefer,first]
+
 private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     ∃ target, ScopeRewrite.Plan env.locals.length source target ∧ rawLexical env target = some scheme := by
