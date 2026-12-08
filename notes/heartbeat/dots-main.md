@@ -3,9 +3,9 @@
 cycle: 697
 status: running
 started: 2026-12-08T06:29:43Z
-updated: 2026-12-08T06:59:49.150Z
-elapsed_min: 30.10
-activity: 作用域チェックが必須13対照を残すことと、純粋な ground 4例の公開書式を検証。
+updated: 2026-12-08T07:10:01.667Z
+elapsed_min: 40.31
+activity: both の任意の型・行の実返却と既存書式を照合し、echo・strip/strip2 と行の自動整理も検証。
 workspace: /tmp/yulang-c697-work
 last_local_commit: none
-resume_hint: both の任意値・行での captured/fresh 分離を、元の実返却に照合。入口未固定。
+resume_hint: 現在の型・行の書式で返せる条件と保留の境界を整え、公開版の厳格再検証に進む。
