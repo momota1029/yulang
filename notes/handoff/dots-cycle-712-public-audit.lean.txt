@@ -1,0 +1,95 @@
+import Lean
+import Goal.JoinedProjectionChecksC711
+import Goal.CapturedRecordPriorityC711
+import Goal.GraphCompletenessC711
+import Goal.ExecutableAuditC711
+import Goal.FormalRelayChecksC711
+import Goal.CaseArgumentChecksC711
+import Goal.SharedDemandChecksC711
+import Goal.SharedSourceChecksC711
+import Goal.DemandContainmentChecksC711
+import Goal.FiniteGraphChecksC711
+import Goal.SourceModelDepth
+import Goal.SynthesizeShared
+import Goal.RemainingC709
+
+open Lean
+set_option warningAsError true
+set_option autoImplicit false
+
+#print axioms Yulang.Goal.Impl.infer
+#print axioms Yulang.Goal.main
+#print axioms Yulang.Goal.Impl.implemented_returns_are_sound
+#print axioms Yulang.Goal.ApplyPrincipal.returned_is_principal
+#print axioms Yulang.Goal.RemainingC709.fixed_goal_iff_completeness
+#print axioms Yulang.Goal.MixedMono.emit_sound
+#print axioms Yulang.Goal.MixedMono.locality
+#print axioms Yulang.Goal.MixedMono.covers
+#print axioms Yulang.Goal.MixedMono.typed_plain_has_ground_model
+#print axioms Yulang.Goal.ProjectionGraph.propose
+#print axioms Yulang.Goal.ProjectionGraph.bucketSaturate
+#print axioms Yulang.Goal.DemandContainment.soundAt
+#print axioms Yulang.Goal.DemandContainment.demand_arrow_iff
+#print axioms Yulang.Goal.DemandContainment.prepared_sound
+#print axioms Yulang.Goal.SubtypeWitness.higher_order_check_sound
+#print axioms Yulang.Goal.SubtypeWitness.check_exact_on_fragment
+#print axioms Yulang.Goal.DemandContainmentChecksC711.nested_call_is_sound
+#print axioms Yulang.Goal.DemandContainmentChecksC711.reverse_order_is_false
+#print axioms Yulang.Goal.DemandContainmentChecksC711.packet_has_an_instance
+#print axioms Yulang.Goal.GroundDepth.eval_exact_at_depth
+#print axioms Yulang.Goal.SharedAlias.alias_decreases
+#print axioms Yulang.Goal.SharedAlias.root_is_head
+#print axioms Yulang.Goal.SharedHeight.expansion_height
+#print axioms Yulang.Goal.SharedDemandCertificate.matches_expansion
+#print axioms Yulang.Goal.SharedDemandCertificate.accepts_iff
+#print axioms Yulang.Goal.SharedRecordCertificate.width_certificate_sound
+#print axioms Yulang.Goal.SynthesizeShared.binary_solver_returns_shared_model
+#print axioms Yulang.Goal.SharedDemandChecksC711.tower_budget
+#print axioms Yulang.Goal.SharedDemandChecksC711.tower_positive_probe_semantic
+#print axioms Yulang.Goal.SharedInferenceWitness.instance_readback
+#print axioms Yulang.Goal.SharedInferenceWitness.reversed_instance_iff
+#print axioms Yulang.Goal.SharedInferenceWitness.coalesces_sound
+#print axioms Yulang.Goal.SharedSourceChecksC711.every_double_read_is_typed
+#print axioms Yulang.Goal.SharedSourceChecksC711.checked_source_return_covers
+#print axioms Yulang.Goal.BottomCertificateC711.has_instance
+#print axioms Yulang.Goal.BottomCertificateC711.forced_cycle_has_no_instance
+#print axioms Yulang.Goal.FiniteLowerGraph.closes_at_slots
+#print axioms Yulang.Goal.FiniteLowerGraph.finite_witness_size
+#print axioms Yulang.Goal.FiniteGraphPacket.decoded_iff
+#print axioms Yulang.Goal.FiniteGraphPacket.positive_model
+#print axioms Yulang.Goal.FiniteGraphPacket.negative_impossibility
+#print axioms Yulang.Goal.FiniteGraphPacket.supported_check_exact
+#print axioms Yulang.Goal.LexicalWitness.exact_graph_negative
+#print axioms Yulang.Goal.GraphCompletenessC711.graph_fragment_search_exact
+#print axioms Yulang.Goal.GraphCompletenessC711.complete_graph_lambda
+#print axioms Yulang.Goal.GraphCompletenessC711.complete_prepared_graph_lambda
+#print axioms Yulang.Goal.CaseArgumentChecksC711.original_call_is_typed
+#print axioms Yulang.Goal.FormalRelayChecksC711.original_source_typing
+#print axioms Yulang.Goal.FormalRelayChecksC711.identity_source_typing
+#print axioms Yulang.Goal.LexicalWitness.checked_formal_instance
+#print axioms Yulang.Goal.SourceModelDepth.exact_budget
+#print axioms Yulang.Goal.LexicalWitness.priority_preserves_result
+#print axioms Yulang.Goal.CapturedRecordPriorityC711.source_is_typed
+
+run_cmd do
+  let name := `Yulang.Goal.Impl.infer
+  let axioms ← collectAxioms name
+  unless !(Lean.isNoncomputable (← getEnv) name) &&
+      axioms.all (fun ax => ax == `propext || ax == `Quot.sound) do
+    throwError "I-148 §5: forbidden executable dependency {axioms}"
+  logInfo m!"I-148 §5 gate PASS: {axioms}"
+
+run_cmd do
+  let env ← Lean.importModules #[{ module := `Goal.Spec }] {} 0
+  let deps := env.allImportedModuleNames.filter (· != `Goal.Spec)
+  let libDir ← IO.FS.realPath (← Lean.getLibDir (← Lean.findSysroot))
+  for name in deps do
+    let path ← IO.FS.realPath (← Lean.findOLean name)
+    unless [`Init,`Lean,`Std].contains name.getRoot &&
+        (libDir.toString ++ "/").isPrefixOf path.toString do
+      throwError "unexpected frozen Spec dependency {name}"
+  logInfo m!"Spec closure = {deps.size} official toolchain modules"
+
+#print axioms Yulang.Goal.ProducerBranchBounds.same_instances
+#print axioms Yulang.Goal.JoinedProjectionChecksC711.typed
+#print axioms Yulang.Goal.LexicalWitness.split_projection_instance
