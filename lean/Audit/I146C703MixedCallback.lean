@@ -1,0 +1,17 @@
+import Yulang.I146MaskedActualHandoffC703
+
+#print axioms Yulang.I146.C703.Masks.Callback.actual_compile_uses_declared_identities_independently
+#print axioms Yulang.I146.C703.Masks.Callback.the_actual_ir_flattens_with_its_per_leaf_masks
+#print axioms Yulang.I146.C703.Masks.Callback.actual_masked_draft_reads_every_trace
+#print axioms Yulang.I146.C703.Masks.Callback.every_original_call_can_weaken_its_own_latent_row
+#print axioms Yulang.I146.C703.Masks.Callback.original_callback_body_yields_a_public_code_below_every_original_result
+#print axioms Yulang.I146.C703.Masks.Callback.any_computed_head_comes_from_a_real_mask
+#print axioms Yulang.I146.C703.Masks.Callback.arbitrary_masked_callback_trace_has_one_exact_public_result
+#print axioms Yulang.I146.C703.Masks.Callback.any_previous_group_success_uses_one_identical_leaf_key
+#print axioms Yulang.I146.C703.Masks.Callback.old_mixed_mask_miss_is_due_to_grouping_not_to_source_rejection
+#print axioms Yulang.I146.C703.MaskedReader.an_old_checked_result_keeps_priority
+#print axioms Yulang.I146.C703.MaskedReader.any_finite_callback_trace_uses_the_single_masked_reader
+#print axioms Yulang.I146.C703.MaskedReader.actual_mixed_handler_resume_has_the_exact_checked_models
+#print axioms Yulang.I146.C703.MaskedReader.separate_operations_at_the_same_center_do_not_share_the_root_mask
+#print axioms Yulang.I146.C703.MaskedReader.that_real_case_now_has_an_actual_checked_return
+#print axioms Yulang.I146.C703.MaskedReader.zero_weight_must_hold_in_every_coordinate_not_just_the_first
