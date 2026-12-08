@@ -11691,3 +11691,9 @@ import Yulang.I146SelfClosureRepresentableC700
 
 import Yulang.I146RetainedCallWalkC701
 import Yulang.I146ActualSelfReadbackC701
+
+import Yulang.I146RetainedTreeModelsC701
+import Yulang.I146RetainedTreeCodeC701
+import Yulang.I146RetainedTreeReadbackC701
+import Yulang.I146CallWalkConservationC701
+import Yulang.I146RetainedCovariantClosureC701
