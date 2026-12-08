@@ -193,18 +193,18 @@ private theorem structural_model (s : Scheme) : someModel (view s) ↔ ∃ t, s.
 Only an eligible written step triggers another pass. Exhausting fuel or
 space leaves residual constraints, never a negative verdict. -/
 def saturate : Nat → Scheme → Option Scheme
-  | 0,s => some (GraphFreeDemand.prune s)
+  | 0,s => some (GraphFreeDemand.shrink s)
   | fuel+1,s =>
     if s.bounds.length ≤ 128 && GraphClosedCall.applicable s then
       match view (GraphClosedCall.prepare s) with
       | none => none
       | some next => saturate fuel next
-    else some (GraphFreeDemand.prune s)
+    else some (GraphFreeDemand.shrink s)
 
 theorem saturate_exact (fuel : Nat) (s : Scheme) :
     someModel (saturate fuel s) ↔ ∃ t, s.Instance t := by
   induction fuel generalizing s with
-  | zero => exact GraphFreeDemand.prune_equisatisfiable s
+  | zero => exact GraphFreeDemand.shrink_equisatisfiable s
   | succ fuel ih =>
     by_cases usable : (s.bounds.length ≤ 128 && GraphClosedCall.applicable s) = true
     · have back := (structural_model (GraphClosedCall.prepare s)).trans
@@ -215,7 +215,7 @@ theorem saturate_exact (fuel : Nat) (s : Scheme) :
         have pass : (∃ t, next.Instance t) ↔ ∃ t, s.Instance t := by
           simpa [reached,someModel] using back
         simpa [saturate,usable,reached] using (ih next).trans pass
-    · simpa [saturate,usable,someModel] using GraphFreeDemand.prune_equisatisfiable s
+    · simpa [saturate,usable,someModel] using GraphFreeDemand.shrink_equisatisfiable s
 
 def settle (fuel : Nat) (s : Scheme) : Option Scheme :=
   if GraphDomainClosure.active s then

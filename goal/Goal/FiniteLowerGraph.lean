@@ -203,6 +203,33 @@ def sparseClose {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
       (seen ++ active.map Prod.snd)
 termination_by structural fuel
 
+private theorem partition_size {A : Type} (xs : List A) (p : A → Bool) :
+    (xs.filter p).length + (xs.filter (fun x => !p x)).length = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x tail ih =>
+    cases hit : p x <;> simp [List.filter,hit] <;> omega
+
+/-- The complete retained row uses no storage proportional to the
+ambient number of slot IDs. Written parallel edges may give duplicate
+entries, but each can contribute at most one entry. -/
+theorem sparseClose_size {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
+    (seen : List (Fin n)) :
+    (sparseClose fuel pending seen).length ≤ seen.length + pending.length := by
+  induction fuel generalizing pending seen with
+  | zero =>
+    simp only [sparseClose]
+    omega
+  | succ k ih =>
+    simp only [sparseClose]
+    split
+    · omega
+    · have cap := ih (pending.filter (fun e => !slotContains seen e.1))
+        (seen ++ (pending.filter (fun e => slotContains seen e.1)).map Prod.snd)
+      simp only [List.length_append,List.length_map] at cap
+      have splitLen := partition_size pending (fun e => slotContains seen e.1)
+      omega
+
 private theorem sparse_keeps {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
     (seen : List (Fin n)) : seen ⊆ sparseClose fuel pending seen := by
   induction fuel generalizing pending seen with
@@ -517,6 +544,7 @@ theorem finite_witness_size {n : Nat} (p : Problem n) (supported : upperDecidabl
 #print axioms below_model
 #print axioms closes_at_slots
 #print axioms sparseClose
+#print axioms sparseClose_size
 #print axioms sparseReached_eq
 #print axioms finish
 #print axioms finish_eq

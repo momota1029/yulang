@@ -62,7 +62,9 @@ normalizing or changing the value test of the whole entry expression. -/
 def lexical (env : Env) (source : Expr) : Option Scheme :=
   match source with
   | .lam _ => ExtendedRewrite.run (rawLexical env) env.locals.length source
-  | _ => if directMixedCase source then rawLexical env source else LexicalWitness.run env source
+  | _ => if directMixedCase source then
+      ExtendedRewrite.run (rawLexical env) env.locals.length source
+    else LexicalWitness.run env source
 
 theorem lexical_tagged_none (env : Env) (src : Expr) (arms : List (Pattern × Expr))
     (tagged : (MixedMono.firstFamily arms).isSome = true) :
@@ -113,6 +115,21 @@ theorem lexical_succeeds_of_planned_lambda (env : Env) (body target : Expr) (sch
     | some result => exact ⟨result,by simp [rawLexical,prefer,earlier]⟩
   exact ExtendedRewrite.success_of_plan plan got
 
+/-- The existing scope-preparation pipeline also serves a top-level
+default-only case. A tagged case still follows the enum route. -/
+theorem lexical_succeeds_of_planned_default (env : Env) (scrutinee target : Expr)
+    (first second : Pattern × Expr) (tail : List (Pattern × Expr)) (scheme : Scheme)
+    (defaultOnly : (MixedMono.firstFamily (first::second::tail)).isNone = true)
+    (plan : ExtendedRewrite.Plan env.locals.length (.caseE scrutinee (first::second::tail)) target)
+    (succeeds : MixedMono.runLexical env target = some scheme) :
+    ∃ out, lexical env (.caseE scrutinee (first::second::tail)) = some out := by
+  obtain ⟨out,got⟩ : ∃ candidate, rawLexical env target = some candidate := by
+    cases earlier : LexicalWitness.run env target with
+    | none => exact ⟨scheme,by simp [rawLexical,prefer,earlier,succeeds]⟩
+    | some result => exact ⟨result,by simp [rawLexical,prefer,earlier]⟩
+  obtain ⟨chosen,ran⟩ := ExtendedRewrite.success_of_plan plan got
+  exact ⟨chosen,by simpa only [lexical,directMixedCase,defaultOnly,ite_true] using ran⟩
+
 theorem shared_succeeds_of_planned_mono (env : Env) (rhs : Scheme)
     (source target : Expr) (scheme : Scheme)
     (plan : ExtendedRewrite.Plan (arity env) source target)
@@ -132,7 +149,7 @@ private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
   all_goals
     simp only [lexical] at found
     split at found
-    · exact ⟨_,.original .keep,found⟩
+    · exact ExtendedRewrite.shape _ _ _ _ found
     · exact ⟨_,.original .keep,by simp [rawLexical,prefer,found]⟩
 
 private theorem inMono (env : Env) (u : MonoTy) (source target : Expr)

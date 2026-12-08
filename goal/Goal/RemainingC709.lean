@@ -43,4 +43,40 @@ theorem fixed_goal_iff_completeness :
 #guard !ExprEquality.same multiDefault
   (.lam (.caseE (.lit .unit) [(.wildcard,.lit .unit),(.wildcard,.lit .unit)]))
 
+private def intSig : Signature := ⟨0,.int⟩
+private def withInt : Env := ⟨[intSig],[]⟩
+private def usedAlias : Expr := .letE (.var 0) (.var 0)
+private def aliasArms : List (Pattern × Expr) :=
+  [(.wildcard,usedAlias),(.wildcard,.lit (.int 7))]
+def topDefaultWithAlias : Expr := .caseE (.lit .unit) aliasArms
+
+/-- At the preceding implementation pin this independently typed
+source was rejected. Only the top-level default-case retry was absent. -/
+theorem topDefaultWithAlias_typed : Typing withInt topDefaultWithAlias .int := by
+  let ctx : List Binding := withInt.locals.map Binding.signature
+  have outer : LocalTyping [] ctx (.var 0) (.int : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance (.int : AnnotationTy (Fin 0))))
+  have term : LocalTyping [] ctx usedAlias (.int : MonoTy) :=
+    LocalTyping.letMono outer (LocalTyping.var rfl BindingTyping.mono)
+  apply ClosedCase.localTypingWithCover withInt _ (.lit .unit) .unit .int aliasArms (by simp [aliasArms])
+  · exact Or.inl ⟨(.wildcard,usedAlias),List.mem_cons_self,rfl⟩
+  · exact LocalTyping.lit
+  · exact ArmsTyping.cons (locals := []) rfl term
+      (ArmsTyping.cons (locals := []) rfl (LocalTyping.lit (value := .int 7)) ArmsTyping.nil)
+
+theorem topDefaultWithAlias_returns :
+    ∃ scheme, Impl.infer withInt topDefaultWithAlias = .ok scheme := by
+  rw [Impl.infer.eq_1]
+  exact ⟨_,rfl⟩
+
+theorem topDefaultWithAlias_principal :
+    ∃ scheme, Impl.infer withInt topDefaultWithAlias = .ok scheme ∧
+      ∀ t, Typing withInt topDefaultWithAlias t → ∃ u, scheme.Instance u ∧ Subtype u t := by
+  obtain ⟨scheme,hit⟩ := topDefaultWithAlias_returns
+  exact ⟨scheme,hit,ApplyPrincipal.returned_is_principal _ _ _ hit⟩
+
+#print axioms topDefaultWithAlias_typed
+#print axioms topDefaultWithAlias_returns
+#print axioms topDefaultWithAlias_principal
+
 end Yulang.Goal.RemainingC709

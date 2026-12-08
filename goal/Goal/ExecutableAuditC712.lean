@@ -20,6 +20,7 @@ run_cmd do
     `Yulang.Goal.MixedMono.inspectLexical,
     `Yulang.Goal.AliasRoutes.certifiedLexical,
     `Yulang.Goal.GraphNormalize.decision,
+    `Yulang.Goal.GraphFreeDemand.shrink,
     `Yulang.Goal.GraphDomainClosure.prepare,
     `Yulang.Goal.GraphClosedCall.prepare,
     `Yulang.Goal.GraphStructural.expand,
@@ -38,6 +39,8 @@ run_cmd do
 run_cmd do
   let names := [
     `Yulang.Goal.GraphNormalize.working_exact,
+    `Yulang.Goal.GraphFreeDemand.shrink_equisatisfiable,
+    `Yulang.Goal.GraphFreeDemand.shrink_fixed,
     `Yulang.Goal.FiniteLowerGraph.sparseReached_eq,
     `Yulang.Goal.FiniteLowerGraph.finish_eq,
     `Yulang.Goal.GraphDomainClosure.prepare_bound_count,
@@ -47,6 +50,7 @@ run_cmd do
     `Yulang.Goal.GraphNormalize.no_has_no_model,
     `Yulang.Goal.GraphDomainClosure.prepare_equisatisfiable,
     `Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_lambda,
+    `Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_defaults,
     `Yulang.Goal.GraphSharedRuntimeC712.complete_computed_let,
     `Yulang.Goal.GraphSharedRuntimeC712.complete_bound_case,
     `Yulang.Goal.GraphValueRuntimeC712.complete_bounded_value,

@@ -54,6 +54,25 @@ def blockedCall : Scheme := ⟨2,
   (p.parameters,p.bounds.length,(GraphNormalize.view p).map (·.bounds.length),
     (GraphNormalize.working p).map (·.bounds.length),GraphNormalize.decision p)))
 
+/-- This actual source used to require a witness heuristic: its
+demand and producer constraints are separated only after safe erasure. -/
+def selfAndClosedCall (last : Literal) : Expr :=
+  .lam (.record [(0,.app (.var 0) (.var 0)),(1,.app (.var 1) (casesArg last))])
+
+def selfAndClosedRaw (last : Literal) : Option (Nat × Nat × Option Bool) :=
+  (SharedSourceChecksC711.raw env (selfAndClosedCall last)).map (fun s =>
+    (s.parameters,s.bounds.length,GraphNormalize.decision s))
+
+def selfAndClosedReturned (last : Literal) : Option Nat :=
+  match Impl.infer env (selfAndClosedCall last) with
+  | .ok s => some s.bounds.length
+  | .error _ => none
+
+#guard selfAndClosedRaw (.int 3) == some (7,3,some true)
+#guard selfAndClosedRaw (.bool true) == some (7,3,some false)
+#guard selfAndClosedReturned (.int 3) == some 3
+#guard (GraphFreeDemand.shrink BottomCertificateC711.forcedCycle).bounds.length == 2
+
 #print axioms closed_call_source_typed
 
 end Yulang.Goal.GraphClosedCallChecksC712
