@@ -11527,3 +11527,10 @@ import Yulang.I145ExactHandlerC698
 import Yulang.I145ExactDataVisitC698
 import Yulang.I145DataPublicC698
 import Yulang.I145DataExecutedC698
+
+import Yulang.I145ExactLexicalLetC698
+import Yulang.I145LexicalDataVisitC698
+import Yulang.I145ExactLambdaC698
+import Yulang.I145LexicalLambdaVisitC698
+import Yulang.I145LambdaPublicC698
+import Yulang.I145LambdaExecutedC698
