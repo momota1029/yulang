@@ -1,0 +1,48 @@
+'Yulang.I145.C696.Scope.lift_mask' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Scope.allows_iff_flags' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Scope.no_relay' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.used_one_sided' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.payload_refines' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.continuation_refines' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.mid_refines' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.mid_agrees' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.selected_observation' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Operation.certified_transfer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Operation.exact_certified_arm' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Operation.nativeArm' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.static_support' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.ground_compiles' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.compiled_ground_internal_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.any_deferred_compiles_internal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.any_deferred_model_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.Controls.stated_candidates' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Structural.Controls.declared_exclusions' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Structural.Controls.original_nested_stays_internal_residual' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.Structural.Controls.echo_becomes_internal_without_shape_recovery' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.Readback.RecordGap.normal_type_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.RecordGap.not_that_legacy_grammar' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.RecordGap.identity_arrow_lower' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.RecordGap.record_arrow_lower' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.RecordGap.normal_type_principal_in_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.Readback.Escaping.escaped_id_principal_in_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.Readback.cleanCode_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.actual_internal_matches_code' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.captured_record_actual_packet_comparison' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.Readback.escaped_identity_actual_packet_comparison' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.Structural.candidate_inside_original' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Structural.outside_residual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Structural.mixed_nested_is_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.CapturedCode.site_uses_only_own_row' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.CapturedCode.existing_code_for_every_capture' depends on axioms: [propext, Quot.sound]

@@ -11434,3 +11434,17 @@ import Yulang.I145ResidualGateC696
 import Yulang.I145SignedBoundsC696
 import Yulang.I145OperationExtremeC696
 import Yulang.I145ExistingGroundReadbackC696
+
+import Yulang.I145ScopeAgreementC696
+import Yulang.I145UsedArmC696
+import Yulang.I145ArmCertificateC696
+import Yulang.I145StructuralCompilerC696
+import Yulang.I145InternalReceiptC696
+import Yulang.I145ExistingShapeWitnessC696
+import Yulang.I145CapturedRecordLowerC696
+import Yulang.I145CapturedRecordExactC696
+import Yulang.I145EscapingSchemeC696
+import Yulang.I145ExistingCodeNormalC696
+import Yulang.I145ActualCodeComparisonC696
+import Yulang.I145RefinedResidualGateC696
+import Yulang.I145CapturedBatchCodeC696

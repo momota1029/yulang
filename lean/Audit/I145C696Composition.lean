@@ -1,0 +1,39 @@
+import Yulang.I145RefinedResidualGateC696
+import Yulang.I145CapturedBatchCodeC696
+
+#print axioms Yulang.I145.C696.Scope.lift_mask
+#print axioms Yulang.I145.C696.Scope.allows_iff_flags
+#print axioms Yulang.I145.C696.Scope.no_relay
+#print axioms Yulang.I145.C696.Operation.used_one_sided
+#print axioms Yulang.I145.C696.Operation.payload_refines
+#print axioms Yulang.I145.C696.Operation.continuation_refines
+#print axioms Yulang.I145.C696.Operation.mid_refines
+#print axioms Yulang.I145.C696.Operation.mid_agrees
+#print axioms Yulang.I145.C696.Operation.selected_observation
+#print axioms Yulang.I145.C696.Operation.certified_transfer
+#print axioms Yulang.I145.C696.Operation.exact_certified_arm
+#print axioms Yulang.I145.C696.Operation.nativeArm
+#print axioms Yulang.I145.C696.Structural.static_support
+#print axioms Yulang.I145.C696.Structural.ground_compiles
+#print axioms Yulang.I145.C696.Structural.compiled_ground_internal_exact
+#print axioms Yulang.I145.C696.Structural.any_deferred_compiles_internal
+#print axioms Yulang.I145.C696.Structural.any_deferred_model_exact
+#print axioms Yulang.I145.C696.Structural.Controls.stated_candidates
+#print axioms Yulang.I145.C696.Structural.Controls.declared_exclusions
+#print axioms Yulang.I145.C696.Structural.Controls.original_nested_stays_internal_residual
+#print axioms Yulang.I145.C696.Structural.Controls.echo_becomes_internal_without_shape_recovery
+#print axioms Yulang.I145.C696.Readback.RecordGap.normal_type_is_typed
+#print axioms Yulang.I145.C696.Readback.RecordGap.not_that_legacy_grammar
+#print axioms Yulang.I145.C696.Readback.RecordGap.identity_arrow_lower
+#print axioms Yulang.I145.C696.Readback.RecordGap.record_arrow_lower
+#print axioms Yulang.I145.C696.Readback.RecordGap.normal_type_principal_in_models
+#print axioms Yulang.I145.C696.Readback.Escaping.escaped_id_principal_in_models
+#print axioms Yulang.I145.C696.Readback.cleanCode_eval
+#print axioms Yulang.I145.C696.Readback.actual_internal_matches_code
+#print axioms Yulang.I145.C696.Readback.captured_record_actual_packet_comparison
+#print axioms Yulang.I145.C696.Readback.escaped_identity_actual_packet_comparison
+#print axioms Yulang.I145.C696.Structural.candidate_inside_original
+#print axioms Yulang.I145.C696.Structural.outside_residual_exact
+#print axioms Yulang.I145.C696.Structural.mixed_nested_is_preserved
+#print axioms Yulang.I145.C696.Readback.CapturedCode.site_uses_only_own_row
+#print axioms Yulang.I145.C696.Readback.CapturedCode.existing_code_for_every_capture
