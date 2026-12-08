@@ -95,6 +95,34 @@ theorem propose_compatible (s : Scheme) (initial : Assignment s.parameters)
     (good : Intro.Compatible initial) : Intro.Compatible (propose s initial) :=
   fold_compatible replay replay_compatible _ _ (fold_compatible seed seed_compatible _ _ good)
 
+/-- A second candidate keeps the common domain discovered from the
+actual callable branches. Its result view is top only for this witness;
+every original bound and the original result scheme are retained. -/
+def seedCommon {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
+  match b,joinedArgumentKey b with
+  | .accepts actual _,some i =>
+    match ArrowUnion.prepare (actual.subst a) with
+    | .arrow d _ => install a i (.arrow d .any)
+    | _ => a
+  | _,_ => a
+
+private theorem seed_common_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (valid : Intro.Compatible a) : Intro.Compatible (seedCommon a b) := by
+  unfold seedCommon
+  split
+  · split
+    · exact install_compatible _ _ _ valid
+    · exact valid
+  · exact valid
+
+def proposeCommon (s : Scheme) (initial : Assignment s.parameters) : Assignment s.parameters :=
+  s.bounds.foldl replay (s.bounds.foldl seedCommon initial)
+
+theorem propose_common_compatible (s : Scheme) (initial : Assignment s.parameters)
+    (valid : Intro.Compatible initial) : Intro.Compatible (proposeCommon s initial) :=
+  fold_compatible replay replay_compatible _ _
+    (fold_compatible seedCommon seed_common_compatible _ _ valid)
+
 def eligible (s : Scheme) : Bool :=
   s.parameters ≤ 128 && s.bounds.length ≤ 96 &&
     s.bounds.any (fun edge => (joinedArgumentKey edge).isSome)

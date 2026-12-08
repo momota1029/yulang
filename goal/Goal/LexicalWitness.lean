@@ -876,19 +876,35 @@ private def treeCandidates (scheme : Scheme) : Bool :=
     verifies scheme (combinedProjectionProposal scheme) || checksNested scheme ||
     checksReplayRecord scheme
 
-/-- A finite candidate for a callable received from a written join and
-replayed through a shared formal. Checks refer to the original bounds. -/
+def proposeRigidJoined (scheme : Scheme) : Assignment scheme.parameters :=
+  let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)
+  let replayed := JoinCallableProposal.proposeCommon scheme offered
+  scheme.bounds.foldl feedArrow replayed
+
+private theorem rigid_join_compatible (scheme : Scheme) :
+    Intro.Compatible (proposeRigidJoined scheme) :=
+  fold_ok feedArrow feedArrow_ok _ _
+    (JoinCallableProposal.propose_common_compatible _ _
+      (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible)))
+
+/-- Both candidates are finite and checked against the original packet.
+The second pass starts from rigid argument evidence rather than assuming
+the offered functions all accept arbitrary values. -/
 def checksJoinedCallable (scheme : Scheme) : Bool :=
   JoinCallableProposal.eligible scheme &&
-    verifies scheme (JoinCallableProposal.propose scheme (sourceOrderProposal scheme))
+    (verifies scheme (JoinCallableProposal.propose scheme (sourceOrderProposal scheme)) ||
+      (scheme.parameters ≤ 64 && scheme.bounds.length ≤ 64 && verifies scheme (proposeRigidJoined scheme)))
 
 theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable scheme = true) :
     ∃ type, scheme.Instance type := by
-  let a := JoinCallableProposal.propose scheme (sourceOrderProposal scheme)
-  have good : Intro.Compatible a :=
-    JoinCallableProposal.propose_compatible scheme _
-      (passes_compatible _ _ Intro.anyCompatible)
-  exact ⟨_,checked_instance scheme a good (Bool.and_eq_true_iff.mp yes).2⟩
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with roomy | rigid
+  · let a := JoinCallableProposal.propose scheme (sourceOrderProposal scheme)
+    have good : Intro.Compatible a :=
+      JoinCallableProposal.propose_compatible scheme _
+        (passes_compatible _ _ Intro.anyCompatible)
+    exact ⟨_,checked_instance scheme a good roomy⟩
+  · exact ⟨_,checked_instance scheme _ (rigid_join_compatible scheme)
+      (Bool.and_eq_true_iff.mp rigid).2⟩
 
 def previousCandidateOrder (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme ||
