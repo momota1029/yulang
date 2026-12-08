@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 690
-status: completed
-started: 2026-12-07T23:31:54.612Z
-updated: 2026-12-08T00:21:55.239Z
-elapsed_min: 50.01
-activity: I-144の固定・拒否健全性・型引数ごとの公開済み再開を検証。断片全体の完全性と主型性は未達。
-workspace: /tmp/yulang-c690-work
+cycle: 691
+status: running
+started: 2026-12-08T00:27:08.171Z
+updated: 2026-12-08T00:27:42.951Z
+elapsed_min: 0.58
+activity: 前周の完了と I-144 の継続を確認。割当て依存の返却型を設計中。
+workspace: /tmp/yulang-c691-work
 last_local_commit: none
-resume_hint: I-144 の構文断片と凍結命題・反証を保持。割当て別の求解を一般の構文規則で進める。
-report: notes/handoff/dots-cycle-690.md
+resume_hint: I-144 の F と C690 の固定・反証を保存し、割当て依存の scheme と保留の正確さを検証する。
