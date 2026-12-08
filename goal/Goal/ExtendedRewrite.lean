@@ -20,6 +20,14 @@ theorem retains {execute : Expr → Option Scheme} {arity : Nat} {source : Expr}
     (known : execute source = some result) : run execute arity source = some result := by
   simp [run,ScopeRewrite.retains_source_success execute arity source result known]
 
+theorem copied_success {execute : Expr → Option Scheme} {arity : Nat} {source : Expr} {result : Scheme}
+    (known : execute (InlineGuard.under arity source) = some result) :
+    ∃ chosen, run execute arity source = some chosen := by
+  cases first : ScopeRewrite.tryPlan execute arity source with
+  | none => exact ⟨result,by
+      simp [run,first,ScopeRewrite.retains_source_success execute arity _ result known]⟩
+  | some old => exact ⟨old,by simp [run,first]⟩
+
 theorem shape (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) (result : Scheme)
     (found : run execute arity source = some result) :
     ∃ target, Plan arity source target ∧ execute target = some result := by

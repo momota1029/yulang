@@ -6,7 +6,7 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.InlineGuard
 
-open AliasVariables TypingLayer
+open AliasVariables TypingLayer AliasScope
 
 def prepare (arity : Nat) (before after body : Expr) : Expr :=
   if before.isValue = after.isValue then atRoot arity after body else atRoot arity before body
@@ -18,6 +18,7 @@ mutual
     | .app fn arg => .app (under arity fn) (under arity arg)
     | .record fields => .record (underFields arity fields)
     | .field source label => .field (under arity source) label
+    | .caseE src arms => .caseE (under arity src) (underArms arity arms)
     | rest => rest
   termination_by structural term => term
 
@@ -25,6 +26,12 @@ mutual
     | [] => []
     | (label,term)::rest => (label,under arity term)::underFields arity rest
   termination_by structural fields => fields
+  def underArms (arity : Nat) : List (Pattern × Expr) → List (Pattern × Expr)
+    | [] => []
+    | (pat,body)::rest =>
+      (pat,under (arity+binderCount pat) body)::underArms arity rest
+  termination_by structural arms => arms
+
 end
 
 private def InScope (source : Expr) : Prop :=
@@ -37,12 +44,25 @@ private def InRows (fields : List (Nat × Expr)) : Prop :=
     ∀ (type : RecordTy Empty .producer),
       FieldsTyping enums ctx fields type ↔ FieldsTyping enums ctx (underFields ctx.length fields) type
 
+private def InArms (arms : List (Pattern × Expr)) : Prop :=
+  ∀ (enums : List EnumDecl) (ctx : List Binding), AllLive enums ctx →
+    ∀ (input output : MonoTy),
+      ArmsTyping enums ctx input arms output ↔ ArmsTyping enums ctx input (underArms ctx.length arms) output
+
+theorem under_patterns (arity : Nat) (arms : List (Pattern × Expr)) :
+    (underArms arity arms).map Prod.fst = arms.map Prod.fst := by
+  induction arms with
+  | nil => rfl
+  | cons pair rest ih =>
+    rcases pair with ⟨pat,body⟩
+    simp [underArms,ih]
+
 /-- Compare every producer and demand judgment at the original source,
 including when only a deeply nested subexpression uses a copied value. -/
 theorem under_iff (source : Expr) : InScope source := by
   apply Expr.rec (motive_1 := InScope) (motive_2 := InRows)
-    (motive_3 := fun _ => True) (motive_4 := fun p => InScope p.2)
-    (motive_5 := fun _ => True) (t := source)
+    (motive_3 := InArms) (motive_4 := fun p => InScope p.2)
+    (motive_5 := fun p => InScope p.2) (t := source)
   all_goals try (intros; exact True.intro)
   case var => intro _ _ _ _ _ _; exact Iff.rfl
   case lit => intro _ _ _ _ _ _; exact Iff.rfl
@@ -164,7 +184,28 @@ theorem under_iff (source : Expr) : InScope source := by
       | recordE rows => exact LocalTyping.record ((ih enums ctx live _).mpr rows)
       | other impossible _ => exact False.elim impossible
   case ctor => intro _ _ _ _ _ _ _; exact Iff.rfl
-  case caseE => intro _ _ _ _ _ _ _ _ _; exact Iff.rfl
+  case caseE =>
+    intro src arms sIH aIH enums ctx live p ty
+    change LocalTyping enums ctx (.caseE src arms) ty ↔
+      LocalTyping enums ctx (.caseE (under ctx.length src) (underArms ctx.length arms)) ty
+    have patterns := under_patterns ctx.length arms
+    constructor <;> intro typed
+    · apply TypingLayer.map typed ctx _
+      intro q u raw
+      cases raw with
+      | caseDirect before inhabited cover all =>
+        exact ClosedCase.localTypingWithCover ⟨[],enums⟩ ctx _ _ _ _
+          (same_patterns_nonempty patterns inhabited) (ClosedCase.covered_relabel_bodies patterns cover)
+          ((sIH enums ctx live _).mp before) ((aIH enums ctx live _ _).mp all)
+      | other impossible _ => exact False.elim impossible
+    · apply TypingLayer.map typed ctx _
+      intro q u raw
+      cases raw with
+      | caseDirect before inhabited cover all =>
+        exact ClosedCase.localTypingWithCover ⟨[],enums⟩ ctx _ _ _ _
+          (same_patterns_nonempty patterns.symm inhabited) (ClosedCase.covered_relabel_bodies patterns.symm cover)
+          ((sIH enums ctx live _).mpr before) ((aIH enums ctx live _ _).mpr all)
+      | other impossible _ => exact False.elim impossible
   case nil => intro _ _ _ _; exact Iff.rfl
   case cons =>
     intro head tail ihHead ihTail enums ctx live row
@@ -181,6 +222,28 @@ theorem under_iff (source : Expr) : InScope source := by
       | cons first rest =>
         exact FieldsTyping.cons ((ihHead enums ctx live _).mpr first)
           ((ihTail enums ctx live _).mpr rest)
+  case nil => intro enums ctx live i t; exact Iff.rfl
+  case cons =>
+    intro head rest hIH tIH enums ctx live input out
+    rcases head with ⟨pat,body⟩
+    constructor <;> intro typed
+    · cases typed with
+      | cons bound first tail =>
+        rename_i vals
+        have len := matches_length bound
+        have result := (hIH enums (vals.map Binding.mono++ctx) (prefixLive enums ctx vals live) _).mp first
+        exact ArmsTyping.cons bound (by simpa [List.length_append,len,Nat.add_comm] using result)
+          ((tIH enums ctx live _ _).mp tail)
+    · change ArmsTyping enums ctx input
+        ((pat,under (ctx.length+binderCount pat) body)::underArms ctx.length rest) out at typed
+      cases typed with
+      | cons bound first tail =>
+        rename_i vals
+        have len := matches_length bound
+        apply ArmsTyping.cons bound _ ((tIH enums ctx live _ _).mpr tail)
+        apply (hIH enums (vals.map Binding.mono++ctx) (prefixLive enums ctx vals live) _).mpr
+        simpa [List.length_append,len,Nat.add_comm] using first
+  case mk => intro _ _ ih; exact ih
   case mk => intro _ _ ih; exact ih
 
 end Yulang.Goal.InlineGuard

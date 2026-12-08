@@ -199,12 +199,12 @@ theorem consArm {env : Env} {input out : MonoTy} {pat : Pattern} {e : Expr} {cod
     ArmsTyping env.enums (env.locals.map Binding.signature) input ((pat,e)::arms) out := by
   exact ArmsTyping.cons (locals := types codes) fits ((scope_iff _ _ _ _).mpr head) tail
 
-theorem localTypingOfArms (env : Env) (ctx : List Binding) (src : Expr) (family : Nat) (arms : List (Pattern × Expr))
-    (out : MonoTy) (okay : header env family arms = true)
-    (initial : LocalTyping env.enums ctx src (Ty.nominal family : MonoTy))
-    (typed : ArmsTyping env.enums ctx (.nominal family) arms out) :
+theorem localTypingWithCover (env : Env) (ctx : List Binding) (src : Expr) (input out : MonoTy)
+    (arms : List (Pattern × Expr)) (nonempty : arms ≠ [])
+    (cover : CoveredHeader env.enums input arms)
+    (initial : LocalTyping env.enums ctx src input)
+    (typed : ArmsTyping env.enums ctx input arms out) :
     LocalTyping env.enums ctx (.caseE src arms) out := by
-  obtain ⟨nonempty,cover⟩ := header_details env family arms okay
   refine LocalTyping.caseE initial nonempty ?_ typed
   rcases cover with ⟨⟨pat,body⟩,inside,seen⟩ | ⟨nominal,decl,source,seen,found⟩
   · refine Or.inl ⟨(pat,body),inside,?_⟩
@@ -215,12 +215,39 @@ theorem localTypingOfArms (env : Env) (ctx : List Binding) (src : Expr) (family 
     refine ⟨(pat,body),inside,?_⟩
     cases pat <;> exact valid
 
+theorem localTypingOfArms (env : Env) (ctx : List Binding) (src : Expr) (family : Nat) (arms : List (Pattern × Expr))
+    (out : MonoTy) (okay : header env family arms = true)
+    (initial : LocalTyping env.enums ctx src (Ty.nominal family : MonoTy))
+    (typed : ArmsTyping env.enums ctx (.nominal family) arms out) :
+    LocalTyping env.enums ctx (.caseE src arms) out := by
+  obtain ⟨nonempty,cover⟩ := header_details env family arms okay
+  exact localTypingWithCover env ctx src (.nominal family) out arms nonempty cover initial typed
+
+
 theorem typingOfArms (env : Env) (src : Expr) (family : Nat) (arms : List (Pattern × Expr))
     (out : MonoTy) (okay : header env family arms = true)
     (initial : Typing env src (.nominal family))
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) arms out) :
     Typing env (.caseE src arms) out :=
   localTypingOfArms env _ src family arms out okay initial typed
+
+theorem covered_relabel_bodies {enums : List EnumDecl} {input : MonoTy}
+    {before after : List (Pattern × Expr)}
+    (same : after.map Prod.fst = before.map Prod.fst)
+    (cover : CoveredHeader enums input before) : CoveredHeader enums input after := by
+  have transfer (a : Pattern × Expr) (member : a ∈ before) :
+      ∃ b ∈ after, b.1 = a.1 := by
+    have wanted : a.1 ∈ before.map Prod.fst := List.mem_map.mpr ⟨a,member,rfl⟩
+    rw [← same] at wanted
+    exact List.mem_map.mp wanted
+  rcases cover with ⟨a,inA,default⟩ | ⟨f,d,eq,found,tags⟩
+  · obtain ⟨b,inB,pat⟩ := transfer a inA
+    exact Or.inl ⟨b,inB,by rwa [pat]⟩
+  · refine Or.inr ⟨f,d,eq,found,?_⟩
+    intro t valid
+    obtain ⟨a,inA,seen⟩ := tags t valid
+    obtain ⟨b,inB,pat⟩ := transfer a inA
+    exact ⟨b,inB,by rwa [pat]⟩
 
 private theorem arm_at {enums : List EnumDecl} {ctx : List Binding} {input out : MonoTy}
     {arms : List (Pattern × Expr)} (typed : ArmsTyping enums ctx input arms out)

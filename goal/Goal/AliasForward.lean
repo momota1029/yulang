@@ -19,13 +19,19 @@ private def FieldsForwardGoal (source : List (Nat × Expr)) : Prop :=
     ∀ {r : RecordTy Empty .producer},
       FieldsTyping enums src source r → FieldsTyping enums dst target r
 
+private def ArmsForwardGoal (source : List (Pattern × Expr)) : Prop :=
+  ∀ (enums : List EnumDecl) (src dst : List Binding) (positions : List Nat) (target : List (Pattern × Expr)),
+    eraseArms positions source = some target → Forwards enums src dst positions →
+    ∀ {input output : MonoTy},
+      ArmsTyping enums src input source output → ArmsTyping enums dst input target output
+
 /-- Every declarative type of a successfully rewritten source remains a
 type after rewriting. The monomorphic let rule is included, not discarded. -/
 theorem forward (source : Expr) : ForwardGoal source := by
   apply Expr.rec (motive_1 := ForwardGoal) (motive_2 := FieldsForwardGoal)
-    (motive_3 := fun _ => True)
+    (motive_3 := ArmsForwardGoal)
     (motive_4 := fun p => ForwardGoal p.2)
-    (motive_5 := fun _ => True) (t := source)
+    (motive_5 := fun p => ForwardGoal p.2) (t := source)
   all_goals try (intros; exact True.intro)
   case var =>
     intro i enums src dst positions target done mapped p ty typed
@@ -134,7 +140,19 @@ theorem forward (source : Expr) : ForwardGoal source := by
     simp [erase] at done
     subst target
     exact TypingLayer.ctor_context typed dst
-  case caseE => intro src arms _ _ enums old new pos target done; simp [erase] at done
+  case caseE =>
+    intro source arms sIH aIH enums src dst pos target done mapped p t typed
+    cases closer : erase pos source <;> cases branches : eraseArms pos arms <;> simp [erase,closer,branches] at done
+    subst target
+    apply TypingLayer.map typed dst _
+    intro q u raw
+    cases raw with
+    | caseDirect before nonempty cover bodies =>
+      have patterns := erased_patterns pos arms _ branches
+      exact ClosedCase.localTypingWithCover ⟨[],enums⟩ dst _ _ _ _ (same_patterns_nonempty patterns nonempty)
+        (ClosedCase.covered_relabel_bodies patterns cover)
+        (sIH enums _ _ _ _ closer mapped before) (aIH enums _ _ _ _ branches mapped bodies)
+    | other impossible _ => exact False.elim impossible
   case nil =>
     intro enums src dst positions target done mapped row typed
     simp [eraseFields] at done
@@ -150,6 +168,23 @@ theorem forward (source : Expr) : ForwardGoal source := by
     cases typed with
     | cons before later =>
       exact FieldsTyping.cons (headIH enums _ _ _ _ h mapped before) (tailIH enums _ _ _ _ t mapped later)
+  case nil =>
+    intro enums src dst positions target done mapped input out typed
+    simp [eraseArms] at done
+    subst target
+    exact ArmsTyping.nil
+  case cons =>
+    intro head tail headIH tailIH enums src dst positions target done mapped input out typed
+    rcases head with ⟨pat,body⟩
+    cases h : erase (underMany (binderCount pat) positions) body <;>
+      cases t : eraseArms positions tail <;> simp [eraseArms,h,t] at done
+    subst target
+    cases typed with
+    | cons ready first later =>
+      have len := matches_length ready
+      exact ArmsTyping.cons ready (headIH enums _ _ _ _ h
+        (by rw [← len]; exact pushManyForwards mapped _) first) (tailIH enums _ _ _ _ t mapped later)
+  case mk => intro _ _ ih; exact ih
   case mk => intro _ e ih; exact ih
 
 end Yulang.Goal.AliasScope

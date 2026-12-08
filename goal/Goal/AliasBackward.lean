@@ -21,13 +21,20 @@ private def FieldsBackwardGoal (source : List (Nat × Expr)) : Prop :=
     Backwards enums src dst positions →
     ∀ {r : RecordTy Empty .producer}, FieldsTyping enums dst target r → FieldsTyping enums src source r
 
+private def ArmsBackwardGoal (source : List (Pattern × Expr)) : Prop :=
+  ∀ (enums : List EnumDecl) (src dst : List Binding) (positions : List Nat) (target : List (Pattern × Expr)),
+    eraseArms positions source = some target → positions.length = src.length → AllLive enums src →
+    Backwards enums src dst positions →
+    ∀ {input output : MonoTy},
+      ArmsTyping enums dst input target output → ArmsTyping enums src input source output
+
 /-- Reintroducing each scope-checked alias uses the original value-let rule,
 and therefore does not identify independently instantiated variable uses. -/
 theorem backward (source : Expr) : BackwardGoal source := by
   apply Expr.rec (motive_1 := BackwardGoal) (motive_2 := FieldsBackwardGoal)
-    (motive_3 := fun _ => True)
+    (motive_3 := ArmsBackwardGoal)
     (motive_4 := fun p => BackwardGoal p.2)
-    (motive_5 := fun _ => True) (t := source)
+    (motive_5 := fun p => BackwardGoal p.2) (t := source)
   all_goals try (intros; exact True.intro)
   case var =>
     intro i enums src dst positions target done len live mapped p ty typed
@@ -137,7 +144,20 @@ theorem backward (source : Expr) : BackwardGoal source := by
     simp [erase] at done
     subst target
     exact TypingLayer.ctor_context typed src
-  case caseE => intro src arms _ _ enums old new pos target done; simp [erase] at done
+  case caseE =>
+    intro source arms sIH aIH enums src dst pos target done length live mapped p t typed
+    cases closer : erase pos source <;> cases branches : eraseArms pos arms <;> simp [erase,closer,branches] at done
+    subst target
+    apply TypingLayer.map typed src _
+    intro q u raw
+    cases raw with
+    | caseDirect before nonempty cover bodies =>
+      have patterns := (erased_patterns pos arms _ branches).symm
+      exact ClosedCase.localTypingWithCover ⟨[],enums⟩ src _ _ _ _ (same_patterns_nonempty patterns nonempty)
+        (ClosedCase.covered_relabel_bodies patterns cover)
+        (sIH enums _ _ _ _ closer length live mapped before)
+        (aIH enums _ _ _ _ branches length live mapped bodies)
+    | other impossible _ => exact False.elim impossible
   case nil =>
     intro enums src dst positions target done len live mapped row typed
     simp [eraseFields] at done
@@ -153,6 +173,24 @@ theorem backward (source : Expr) : BackwardGoal source := by
     | cons before later =>
       exact FieldsTyping.cons (headIH enums _ _ _ _ h len live mapped before)
         (tailIH enums _ _ _ _ t len live mapped later)
+  case nil =>
+    intro enums src dst positions target done length live mapped input out typed
+    simp [eraseArms] at done
+    exact ArmsTyping.nil
+  case cons =>
+    intro head tail headIH tailIH enums src dst positions target done length live mapped input out typed
+    rcases head with ⟨pat,body⟩
+    cases h : erase (underMany (binderCount pat) positions) body <;>
+      cases t : eraseArms positions tail <;> simp [eraseArms,h,t] at done
+    subst target
+    cases typed with
+    | cons ready first later =>
+      have len := matches_length ready
+      exact ArmsTyping.cons ready (headIH enums _ _ _ _ h (by simp [underMany_LEN,length,len])
+        (prefixLive enums src _ live)
+        (by rw [← len]; exact pushManyBackwards mapped _) first)
+        (tailIH enums _ _ _ _ t length live mapped later)
+  case mk => intro _ _ ih; exact ih
   case mk => intro _ e ih; exact ih
 
 def normalize (arity : Nat) (e : Expr) : Option Expr := erase (identity arity) e

@@ -10,6 +10,35 @@ open AliasVariables TypingLayer
 abbrev underLambda (positions : List Nat) : List Nat :=
   0 :: positions.map Nat.succ
 
+def binderCount : Pattern → Nat
+  | .wildcard => 0
+  | .bind => 1
+  | .ctor _ _ arity => arity
+
+theorem matches_length {enums : List EnumDecl} {input : MonoTy} {pat : Pattern} {vals : List MonoTy}
+    (matchProof : ClosedCase.Matches enums input pat vals) :
+    vals.length = binderCount pat := by
+  cases pat with
+  | wildcard =>
+    change vals = [] at matchProof
+    simp [matchProof,binderCount]
+  | bind =>
+    change vals = [input] at matchProof
+    simp [matchProof,binderCount]
+  | ctor family tag arity =>
+    obtain ⟨_,_,args,_,_,rfl,agree⟩ := matchProof
+    simpa [binderCount] using agree
+
+def underMany : Nat → List Nat → List Nat
+  | 0,p => p
+  | n+1,p => underLambda (underMany n p)
+
+theorem underMany_LEN (positions : List Nat) (count : Nat) :
+    (underMany count positions).length = count + positions.length := by
+  induction count with
+  | zero => simp [underMany]
+  | succ n ih => simp [underMany,ih] <;> omega
+
 /- Compile lexical aliases to positions, without copying a source term,
 sharing a polymorphic instance, or evaluating a computed right-hand side.
 An absent right-hand-side position is checked even for an unused alias. -/
@@ -41,7 +70,10 @@ mutual
     | .record fields => (eraseFields positions fields).map Expr.record
     | .field source label => (erase positions source).map (fun e => .field e label)
     | .ctor family tag => some (.ctor family tag)
-    | .caseE _ _ => none
+    | .caseE source arms => do
+      let e ← erase positions source
+      let each ← eraseArms positions arms
+      some (.caseE e each)
   termination_by structural e => e
 
   def eraseFields (positions : List Nat) : List (Nat × Expr) → Option (List (Nat × Expr))
@@ -51,7 +83,33 @@ mutual
       let later ← eraseFields positions rest
       some ((name,term)::later)
   termination_by structural xs => xs
+  def eraseArms (positions : List Nat) : List (Pattern × Expr) → Option (List (Pattern × Expr))
+    | [] => some []
+    | (pat,e)::rest => do
+      let term ← erase (underMany (binderCount pat) positions) e
+      let later ← eraseArms positions rest
+      some ((pat,term)::later)
+  termination_by structural xs => xs
+
 end
+
+theorem erased_patterns (positions : List Nat) (source target : List (Pattern × Expr))
+    (done : eraseArms positions source = some target) :
+    target.map Prod.fst = source.map Prod.fst := by
+  induction source generalizing target with
+  | nil => simp [eraseArms] at done; subst target; rfl
+  | cons head tail ih =>
+    rcases head with ⟨pat,body⟩
+    cases r : erase (underMany (binderCount pat) positions) body <;>
+      cases t : eraseArms positions tail <;> simp [eraseArms,r,t] at done
+    subst target
+    simp only [List.map_cons,ih _ t]
+
+theorem same_patterns_nonempty {source target : List (Pattern × Expr)}
+    (same : target.map Prod.fst = source.map Prod.fst) (live : source ≠ []) : target ≠ [] := by
+  intro missing
+  subst target
+  exact live ((List.map_eq_nil_iff).mp same.symm)
 
 /-- Refinement of the answer at each mapped reference. The two directions
 are kept separate: a monomorphic declarative let may lose choices which the
@@ -101,6 +159,28 @@ theorem pushBackwards {enums : List EnumDecl} {src dst : List Binding} {position
       subst j
       have plain : LocalTyping enums dst (.var prev) t := relocate typ rfl
       exact relocate (r i prev p t base plain) rfl
+
+theorem pushManyForwards {enums : List EnumDecl} {src dst : List Binding} {positions : List Nat}
+    (r : Forwards enums src dst positions) (vals : List MonoTy) :
+    Forwards enums (vals.map Binding.mono++src) (vals.map Binding.mono++dst)
+      (underMany vals.length positions) := by
+  induction vals with
+  | nil => exact r
+  | cons v tail ih => exact pushForwards ih (.mono v)
+
+theorem pushManyBackwards {enums : List EnumDecl} {src dst : List Binding} {positions : List Nat}
+    (r : Backwards enums src dst positions) (vals : List MonoTy) :
+    Backwards enums (vals.map Binding.mono++src) (vals.map Binding.mono++dst)
+      (underMany vals.length positions) := by
+  induction vals with
+  | nil => exact r
+  | cons v tail ih => exact pushBackwards ih (.mono v)
+
+theorem prefixLive (enums : List EnumDecl) (src : List Binding) (vals : List MonoTy)
+    (live : AllLive enums src) : AllLive enums (vals.map Binding.mono++src) := by
+  induction vals with
+  | nil => exact live
+  | cons v tail ih => exact liveCons ih ⟨v,BindingTyping.mono⟩
 
 private theorem headForwards {enums : List EnumDecl} {src dst : List Binding} {positions : List Nat}
     (r : Forwards enums src dst positions) (b : Binding) (point : Nat)

@@ -72,6 +72,16 @@ theorem lexical_succeeds_of_mixed_lambda (env : Env) (body : Expr) (scheme : Sch
     apply ExtendedRewrite.retains
     simp [rawLexical,prefer,first]
 
+theorem lexical_succeeds_after_copied_lambda (env : Env) (body : Expr) (scheme : Scheme)
+    (succeeds : MixedMono.runLexical env (InlineGuard.under env.locals.length (.lam body)) = some scheme) :
+    ∃ out, lexical env (.lam body) = some out := by
+  let normalized := InlineGuard.under env.locals.length (.lam body)
+  obtain ⟨old,got⟩ : ∃ candidate, rawLexical env normalized = some candidate := by
+    cases before : LexicalWitness.run env normalized with
+    | none => exact ⟨scheme,by simp [rawLexical,prefer,before,normalized,succeeds]⟩
+    | some old => exact ⟨old,by simp [rawLexical,prefer,before]⟩
+  exact ExtendedRewrite.copied_success got
+
 private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     ∃ target, ExtendedRewrite.Plan env.locals.length source target ∧ rawLexical env target = some scheme := by

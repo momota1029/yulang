@@ -23,24 +23,36 @@ theorem direct_input_correct {n : Nat} (frames : List (Frame n)) (arg : Expr) :
 /- An independently recognizable lexical subset, expressed with declaration
 counts and the source's lambda/mono positions, not with inferred types,
 packets, or whether a solver succeeded. It includes arbitrary nesting of
-computed lets, plus record/field/lambda/application syntax. -/
+computed lets, declarations and case forms, plus record/field/lambda/application syntax. -/
 mutual
-  def Plain (ambient : Nat) (flags : List Bool) : Expr → Prop
-    | .var i => i<flags.length+ambient
+  def Plain (env : Env) (flags : List Bool) : Expr → Prop
+    | .var i => i<flags.length+env.locals.length
     | .lit _ => True
-    | .lam body => Plain ambient (true::flags) body
-    | .letE rhs body => rhs.isValue = false ∧ Plain ambient flags rhs ∧ Plain ambient (false::flags) body
-    | .app fn arg => Plain ambient flags fn ∧
-        (directInput flags arg = true ∨ (tailInput flags arg = false ∧ Plain ambient flags arg))
-    | .record fields => PlainRows ambient flags fields
-    | .field e _ => Plain ambient flags e
-    | _ => False
+    | .lam body => Plain env (true::flags) body
+    | .letE rhs body => rhs.isValue = false ∧ Plain env flags rhs ∧ Plain env (false::flags) body
+    | .app fn arg => Plain env flags fn ∧
+        (directInput flags arg = true ∨ (tailInput flags arg = false ∧ Plain env flags arg))
+    | .record fields => PlainRows env flags fields
+    | .field e _ => Plain env flags e
+    | .ctor family tag => (MonomorphicCtor.code env family tag).isSome = true
+    | .caseE src [(.wildcard,body)] => Plain env flags src ∧ Plain env flags body
+    | .caseE src [(.bind,body)] => Plain env flags src ∧ Plain env (false::flags) body
+    | .caseE src arms => Plain env flags src ∧
+        ∃ family, enumHead env arms = some family ∧ PlainArms env flags family arms
   termination_by structural e => e
 
-  def PlainRows (ambient : Nat) (flags : List Bool) : List (Nat × Expr) → Prop
+  def PlainRows (env : Env) (flags : List Bool) : List (Nat × Expr) → Prop
     | [] => True
-    | (_,term)::tail => Plain ambient flags term ∧ PlainRows ambient flags tail
+    | (_,term)::tail => Plain env flags term ∧ PlainRows env flags tail
   termination_by structural fields => fields
+  def PlainArms (env : Env) (flags : List Bool) (family : Nat) : List (Pattern × Expr) → Prop
+    | [] => True
+    | (pat,term)::rest =>
+      ∃ codes, ClosedCase.plan env family pat = some codes ∧
+        Plain env (List.replicate (ClosedCase.types codes).length false ++ flags) term ∧
+        PlainArms env flags family rest
+  termination_by structural arms => arms
+
 end
 
 def FrameRoom {n : Nat} (bank : Nat) (frames : List (Frame n)) : Prop :=
@@ -76,23 +88,64 @@ theorem frameRoomMono {n : Nat} {bank : Nat} {frames : List (Frame n)} (good : F
   · cases impossible
   · exact good sig tail
 
+theorem closedFlags {n : Nat} (types : List MonoTy) (frames : List (Frame n)) :
+    (closedFrames n types++frames).map Frame.isInput =
+      List.replicate types.length false++frames.map Frame.isInput := by
+  induction types with
+  | nil => rfl
+  | cons x tail ih =>
+    change false::(closedFrames n tail++frames).map Frame.isInput =
+      false::(List.replicate tail.length false++frames.map Frame.isInput)
+    rw [ih]
+
+theorem frameRoomClosed {n : Nat} {bank : Nat} {frames : List (Frame n)} (good : FrameRoom bank frames)
+    (types : List MonoTy) : FrameRoom bank (closedFrames n types++frames) := by
+  induction types with
+  | nil => exact good
+  | cons t ts ih => exact frameRoomMono ih _
+
 private def EmissionAt (env : Env) (bank n : Nat) (term : Expr) : Prop :=
   ∀ (frames : List (Frame n)) (start : Nat), start+width bank term ≤ n →
-    FrameRoom bank frames → Plain env.locals.length (frames.map Frame.isInput) term →
+    FrameRoom bank frames → Plain env (frames.map Frame.isInput) term →
     ∃ pack : Packet n, emit env bank frames start term = some pack
 
 private def RowEmissionAt (env : Env) (bank n : Nat) (term : List (Nat × Expr)) : Prop :=
   ∀ (frames : List (Frame n)) (start : Nat), start+widths bank term ≤ n →
-    FrameRoom bank frames → PlainRows env.locals.length (frames.map Frame.isInput) term →
+    FrameRoom bank frames → PlainRows env (frames.map Frame.isInput) term →
     ∃ pack : RowPacket n, emitRows env bank frames start term = some pack
+
+private def ArmEmissionAt (env : Env) (bank n : Nat) (arms : List (Pattern × Expr)) : Prop :=
+  ∀ (frames : List (Frame n)) (family start : Nat), start+armWidths bank arms ≤ n →
+    FrameRoom bank frames → PlainArms env (frames.map Frame.isInput) family arms →
+    ∃ pack : Packet n, emitArms env bank frames family start arms = some pack
+
+private theorem enum_emits (env : Env) (bank n : Nat) (src : Expr) (arms : List (Pattern × Expr))
+    (sIH : EmissionAt env bank n src) (aIH : ArmEmissionAt env bank n arms)
+    (frames : List (Frame n)) (start : Nat)
+    (limit : start+width bank (.caseE src arms) ≤ n) (coherent : FrameRoom bank frames)
+    (known : Plain env (frames.map Frame.isInput) src ∧
+      ∃ family, enumHead env arms = some family ∧ PlainArms env (frames.map Frame.isInput) family arms) :
+    ∃ pack : Packet n, (do
+      let f ← enumHead env arms
+      let a ← emit env bank frames start src
+      let b ← emitArms env bank frames f (start+width bank src) arms
+      some (enumPacket f a b)) = some pack := by
+  have amount : start+width bank src+armWidths bank arms ≤ n := by
+    simpa only [width,Nat.add_assoc] using limit
+  obtain ⟨before,⟨fam,checked,plain⟩⟩ := known
+  obtain ⟨root,ready⟩ := sIH frames start (by omega) coherent before
+  obtain ⟨each,built⟩ := aIH frames fam (start+width bank src) amount coherent plain
+  exact ⟨enumPacket fam root each,by simp [checked,ready,built]⟩
 
 /-- Front-end existence is separate from finite-type witness search. Once
 there is enough space, every term in the stated form emits a packet. -/
 theorem emit_plain (env : Env) (bank n : Nat) (capacity : ∀ s ∈ env.locals, s.parameters≤bank)
     (term : Expr) : EmissionAt env bank n term := by
   apply Expr.rec (motive_1 := EmissionAt env bank n) (motive_2 := RowEmissionAt env bank n)
-    (motive_3 := fun _ => True) (motive_4 := fun h => EmissionAt env bank n h.2)
-    (motive_5 := fun _ => True) (t := term)
+    (motive_3 := fun arms =>
+      (∀ e, e ∈ arms → EmissionAt env bank n e.2) ∧ ArmEmissionAt env bank n arms)
+    (motive_4 := fun h => EmissionAt env bank n h.2)
+    (motive_5 := fun h => EmissionAt env bank n h.2) (t := term)
   all_goals try (intros; exact True.intro)
   case var =>
     intro i frames start limit coherent declared
@@ -123,7 +176,7 @@ theorem emit_plain (env : Env) (bank n : Nat) (capacity : ∀ s ∈ env.locals, 
     exact ⟨_,by simp [emit] <;> rfl⟩
   case lam =>
     intro body ih frames start limit coherent declared
-    have child : Plain env.locals.length ((pushInput frames).map Frame.isInput) body := by
+    have child : Plain env ((pushInput frames).map Frame.isInput) body := by
       simpa only [pushFlags,Plain] using declared
     obtain ⟨part,ok⟩ := ih (pushInput frames) start limit (frameRoomInput coherent) child
     exact ⟨_,by simp [emit,ok] <;> rfl⟩
@@ -165,6 +218,38 @@ theorem emit_plain (env : Env) (bank n : Nat) (capacity : ∀ s ∈ env.locals, 
     intro fields ih frames start limit coherent declared
     obtain ⟨row,ok⟩ := ih frames start limit coherent declared
     exact ⟨_,by simp [emit,ok] <;> rfl⟩
+  case ctor =>
+    intro family tag frames start limit coherent found
+    change (MonomorphicCtor.code env family tag).isSome = true at found
+    cases ready : MonomorphicCtor.code env family tag with
+    | none => simp [ready] at found
+    | some ty => exact ⟨⟨MonomorphicCtor.liftClosed ty,[],[]⟩,by simp [emit,ready]⟩
+  case caseE =>
+    intro source arms sourceIH armsIH frames start limit coherent found
+    cases arms with
+    | nil => exact enum_emits env bank n source [] sourceIH armsIH.2 frames start limit coherent found
+    | cons head tail =>
+      cases tail with
+      | cons a b =>
+        rcases head with ⟨pat,term⟩
+        cases pat <;> exact enum_emits env bank n source _ sourceIH armsIH.2 frames start limit coherent found
+      | nil =>
+        rcases head with ⟨pat,body⟩
+        have armIH : EmissionAt env bank n body := armsIH.1 (pat,body) List.mem_cons_self
+        have amount : start+width bank source+width bank body≤n := by
+          simpa only [width,armWidths,Nat.add_zero,Nat.add_assoc] using limit
+        cases pat with
+        | ctor f t k => exact enum_emits env bank n source _ sourceIH armsIH.2 frames start limit coherent found
+        | wildcard =>
+          obtain ⟨a,b⟩ := found
+          obtain ⟨src,key⟩ := sourceIH frames start (by omega) coherent a
+          obtain ⟨arm,built⟩ := armIH frames _ amount coherent b
+          exact ⟨joinLet src arm,by simp [emit,key,built]⟩
+        | bind =>
+          obtain ⟨a,b⟩ := found
+          obtain ⟨src,key⟩ := sourceIH frames start (by omega) coherent a
+          obtain ⟨arm,built⟩ := armIH (.mono src.body::frames) _ amount (frameRoomMono coherent _) b
+          exact ⟨joinLet src arm,by simp [emit,key,built]⟩
   case nil =>
     intro frames start _ _ _
     exact ⟨_,rfl⟩
@@ -178,9 +263,28 @@ theorem emit_plain (env : Env) (bank n : Nat) (capacity : ∀ s ∈ env.locals, 
     obtain ⟨tail,ready⟩ := tailIH frames (start+width bank term) wide coherent t
     exact ⟨_,by simp [emitRows,ok,ready] <;> rfl⟩
   case mk => intro _ _ ih; exact ih
-  all_goals simp [EmissionAt,Plain]
+  case nil =>
+    exact ⟨fun _ member => by simp at member,fun _ _ _ _ _ _ => ⟨_,rfl⟩⟩
+  case cons =>
+    intro head tail atHead atTail
+    constructor
+    · intro e member
+      rcases List.mem_cons.mp member with rfl | inward
+      · exact atHead
+      · exact atTail.1 e inward
+    · intro frames family start limit coherent source
+      rcases head with ⟨pat,body⟩
+      obtain ⟨codes,read,first,rest⟩ := source
+      have amount : start+width bank body+armWidths bank tail≤n := by
+        simpa only [armWidths,Nat.add_assoc] using limit
+      have admissible : Plain env ((closedFrames n (ClosedCase.types codes)++frames).map Frame.isInput) body :=
+        by rw [closedFlags]; exact first
+      obtain ⟨lhs,built⟩ := atHead _ start (by change start+width bank body≤n; omega) (frameRoomClosed coherent _) admissible
+      obtain ⟨rhs,tailBuilt⟩ := atTail.2 frames family _ amount coherent rest
+      exact ⟨unionArms lhs rhs,by simp [emitArms,read,built,tailBuilt]⟩
+  case mk => intro _ _ ih; exact ih
 
-theorem source_has_packet (env : Env) (source : Expr) (form : Plain env.locals.length [] source) :
+theorem source_has_packet (env : Env) (source : Expr) (form : Plain env [] source) :
     ∃ pack : Packet (bodyWidth env source), emit env (bank env source) [] 0 source = some pack :=
   emit_plain env _ _ (bankEnough env source) source [] 0 (by simp)
     (by intro sig no; simp at no) form
@@ -189,7 +293,7 @@ theorem source_has_packet (env : Env) (source : Expr) (form : Plain env.locals.l
 the success of the executable witness procedure. The root has no deferred
 lambda observations. This localizes the remaining search obligation. -/
 theorem typed_plain_has_ground_model (env : Env) (source : Expr) (t : MonoTy)
-    (form : Plain env.locals.length [] source) (typed : Typing env source t) :
+    (form : Plain env [] source) (typed : Typing env source t) :
     ∃ (pack : Packet (bodyWidth env source)) (u : MonoTy),
       emit env (bank env source) [] 0 source = some pack ∧ pack.needs = [] ∧
       (⟨bodyWidth env source,pack.bounds,pack.body⟩ : Scheme).Instance u ∧ Subtype u t := by

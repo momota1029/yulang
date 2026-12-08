@@ -10,6 +10,11 @@ open AliasVariables TypingLayer AliasScope FloatComputedArgument
 abbrev raise (arity : Nat) (replacement : Expr) : Option Expr :=
   erase (shiftPositions arity) replacement
 
+def raiseMany (arity : Nat) : Nat → Expr → Option Expr
+  | 0, replacement => some replacement
+  | count+1, replacement =>
+    (raiseMany arity count replacement).bind (raise (arity+count))
+
 def select (slot : Nat) (replacement : Expr) (index : Nat) : Expr :=
   if slot=index then replacement else .var index
 
@@ -35,7 +40,10 @@ mutual
     | .record rows => (spliceRows arity slot replacement rows).map Expr.record
     | .field source label => (splice arity slot replacement source).map (fun x => .field x label)
     | .ctor family tag => some (.ctor family tag)
-    | .caseE _ _ => none
+    | .caseE source arms => do
+      let src ← splice arity slot replacement source
+      let each ← spliceArms arity slot replacement arms
+      some (.caseE src each)
   termination_by structural e => e
 
   def spliceRows (arity slot : Nat) (replacement : Expr) :
@@ -46,6 +54,17 @@ mutual
       let tail ← spliceRows arity slot replacement rest
       pure ((label,head)::tail)
   termination_by structural rows => rows
+  def spliceArms (arity slot : Nat) (replacement : Expr) :
+      List (Pattern × Expr) → Option (List (Pattern × Expr))
+    | [] => some []
+    | (pat,e)::rest => do
+      let k := binderCount pat
+      let moved ← raiseMany arity k replacement
+      let head ← splice (arity+k) (slot+k) moved e
+      let tail ← spliceArms arity slot replacement rest
+      pure ((pat,head)::tail)
+  termination_by structural arms => arms
+
 end
 
 def ReadsForward (enums : List EnumDecl) (src dst : List Binding) (slot : Nat)
@@ -107,6 +126,67 @@ theorem withHeadBackward {enums : List EnumDecl} {src dst : List Binding} {slot 
         rw [select,ite_eq_right same]
         exact relocate atVar rfl)) rfl
 
+theorem withManyForward {enums : List EnumDecl} {src dst : List Binding}
+    {slot : Nat} {replacement moved : Expr} (known : ReadsForward enums src dst slot replacement)
+    (live : AllLive enums dst) (vals : List MonoTy)
+    (next : raiseMany dst.length vals.length replacement = some moved) :
+    ReadsForward enums (vals.map Binding.mono++src) (vals.map Binding.mono++dst)
+      (slot+vals.length) moved := by
+  induction vals generalizing moved with
+  | nil =>
+    simp [raiseMany] at next
+    subst moved
+    exact known
+  | cons b tail ih =>
+    cases partly : raiseMany dst.length tail.length replacement with
+    | none => simp [raiseMany,partly] at next
+    | some old =>
+      have lifted : raise (tail.map Binding.mono++dst).length old = some moved := by
+        change (raiseMany dst.length tail.length replacement).bind
+          (raise (dst.length+tail.length)) = some moved at next
+        rw [partly] at next
+        simpa only [Option.bind,List.length_append,List.length_map,Nat.add_comm] using next
+      simpa [List.length_cons,Nat.add_assoc] using
+        withHeadForward (ih partly) (prefixLive enums dst tail live) lifted (.mono b) (.mono b) id
+
+theorem withManyBackward {enums : List EnumDecl} {src dst : List Binding}
+    {slot : Nat} {replacement moved : Expr} (known : ReadsBackward enums src dst slot replacement)
+    (live : AllLive enums dst) (vals : List MonoTy)
+    (next : raiseMany dst.length vals.length replacement = some moved) :
+    ReadsBackward enums (vals.map Binding.mono++src) (vals.map Binding.mono++dst)
+      (slot+vals.length) moved := by
+  induction vals generalizing moved with
+  | nil =>
+    simp [raiseMany] at next
+    subst moved
+    exact known
+  | cons b tail ih =>
+    cases partly : raiseMany dst.length tail.length replacement with
+    | none => simp [raiseMany,partly] at next
+    | some old =>
+      have lifted : raise (tail.map Binding.mono++dst).length old = some moved := by
+        change (raiseMany dst.length tail.length replacement).bind
+          (raise (dst.length+tail.length)) = some moved at next
+        rw [partly] at next
+        simpa only [Option.bind,List.length_append,List.length_map,Nat.add_comm] using next
+      simpa [List.length_cons,Nat.add_assoc] using
+        withHeadBackward (ih partly) (prefixLive enums dst tail live) lifted (.mono b) (.mono b) id
+
+theorem same_arm_patterns (arity slot : Nat) (replacement : Expr) (source target : List (Pattern × Expr))
+    (done : spliceArms arity slot replacement source = some target) :
+    target.map Prod.fst = source.map Prod.fst := by
+  induction source generalizing target with
+  | nil => simp [spliceArms] at done; subst target; rfl
+  | cons head tail ih =>
+    rcases head with ⟨pat,e⟩
+    cases r : raiseMany arity (binderCount pat) replacement with
+    | none => simp [spliceArms,r] at done
+    | some lifted =>
+      cases h : splice (arity+binderCount pat) (slot+binderCount pat) lifted e <;>
+        cases t : spliceArms arity slot replacement tail <;> simp [spliceArms,r,h,t] at done
+      subst target
+      simp only [List.map_cons,ih _ t]
+
 private def Transfer (enums : List EnumDecl) (src dst : List Binding) (slot : Nat)
     (replacement source target : Expr) : Prop :=
   (ReadsForward enums src dst slot replacement →
@@ -121,6 +201,13 @@ private def RowsTransfer (enums : List EnumDecl) (src dst : List Binding) (slot 
   (ReadsBackward enums src dst slot replacement →
     ∀ r, FieldsTyping enums dst target r → FieldsTyping enums src source r)
 
+private def ArmsTransfer (enums : List EnumDecl) (src dst : List Binding) (slot : Nat)
+    (replacement : Expr) (source target : List (Pattern × Expr)) : Prop :=
+  (ReadsForward enums src dst slot replacement →
+    ∀ input out, ArmsTyping enums src input source out → ArmsTyping enums dst input target out) ∧
+  (ReadsBackward enums src dst slot replacement →
+    ∀ input out, ArmsTyping enums dst input target out → ArmsTyping enums src input source out)
+
 private def GoalAt (source : Expr) : Prop :=
   ∀ (enums : List EnumDecl) (src dst : List Binding) (slot : Nat) (replacement target : Expr),
     AllLive enums dst → splice dst.length slot replacement source = some target →
@@ -132,13 +219,19 @@ private def RowsAt (source : List (Nat × Expr)) : Prop :=
     spliceRows dst.length slot replacement source = some target →
     RowsTransfer enums src dst slot replacement source target
 
+private def ArmsAt (source : List (Pattern × Expr)) : Prop :=
+  ∀ (enums : List EnumDecl) (src dst : List Binding) (slot : Nat) (replacement : Expr)
+    (target : List (Pattern × Expr)), AllLive enums dst →
+    spliceArms dst.length slot replacement source = some target →
+    ArmsTransfer enums src dst slot replacement source target
+
 /-- The substitutions are proven in both directions at every producer and
 demand type. A caller may also use only the forward part for a monomorphic
 binding knowing the producer judgment used when it was bound. -/
 theorem transfer (source : Expr) : GoalAt source := by
   apply Expr.rec (motive_1 := GoalAt) (motive_2 := RowsAt)
-    (motive_3 := fun _ => True) (motive_4 := fun p => GoalAt p.2)
-    (motive_5 := fun _ => True) (t := source)
+    (motive_3 := ArmsAt) (motive_4 := fun p => GoalAt p.2)
+    (motive_5 := fun p => GoalAt p.2) (t := source)
   all_goals try (intros; exact True.intro)
   case var =>
     intro i enums src dst slot replacement target live compiled
@@ -291,7 +384,31 @@ theorem transfer (source : Expr) : GoalAt source := by
     subst target
     exact ⟨fun _ _ _ typed => TypingLayer.ctor_context typed dst,
       fun _ _ _ typed => TypingLayer.ctor_context typed src⟩
-  case caseE => intro _ _ _ _ _ _ _ _ _ _ _ finished; simp [splice] at finished
+  case caseE =>
+    intro e arms eIH aIH enums src dst slot replacement target live done
+    cases root : splice dst.length slot replacement e <;>
+      cases each : spliceArms dst.length slot replacement arms <;> simp [splice,root,each] at done
+    subst target
+    have matchers := same_arm_patterns dst.length slot replacement arms _ each
+    have send := eIH enums src dst slot replacement _ live root
+    have branch := aIH enums src dst slot replacement _ live each
+    constructor <;> intro mapped p t typed
+    · apply TypingLayer.map typed dst _
+      intro q u raw
+      cases raw with
+      | caseDirect before nonempty cover messages =>
+        exact ClosedCase.localTypingWithCover ⟨[],enums⟩ dst _ _ _ _
+          (same_patterns_nonempty matchers nonempty) (ClosedCase.covered_relabel_bodies matchers cover)
+          (send.1 mapped _ _ before) (branch.1 mapped _ _ messages)
+      | other impossible _ => exact False.elim impossible
+    · apply TypingLayer.map typed src _
+      intro q u raw
+      cases raw with
+      | caseDirect before nonempty cover messages =>
+        exact ClosedCase.localTypingWithCover ⟨[],enums⟩ src _ _ _ _
+          (same_patterns_nonempty matchers.symm nonempty) (ClosedCase.covered_relabel_bodies matchers.symm cover)
+          (send.2 mapped _ _ before) (branch.2 mapped _ _ messages)
+      | other impossible _ => exact False.elim impossible
   case nil =>
     intro enums src dst slot replacement target live compiled
     simp [spliceRows] at compiled
@@ -310,6 +427,43 @@ theorem transfer (source : Expr) : GoalAt source := by
       cases typed with | cons h t => exact .cons (first.1 moved _ _ h) (rest.1 moved _ t),
       fun moved _ typed => by
       cases typed with | cons h t => exact .cons (first.2 moved _ _ h) (rest.2 moved _ t)⟩
+  case nil =>
+    intro enums src dst slot replacement target live done
+    simp [spliceArms] at done
+    subst target
+    exact ⟨fun _ _ _ _ => .nil,fun _ _ _ _ => .nil⟩
+  case cons =>
+    intro head tail headIH tailIH enums src dst slot replacement target live done
+    rcases head with ⟨pat,body⟩
+    cases elevated : raiseMany dst.length (binderCount pat) replacement with
+    | none => simp [spliceArms,elevated] at done
+    | some raised =>
+      cases h : splice (dst.length+binderCount pat) (slot+binderCount pat) raised body <;>
+        cases t : spliceArms dst.length slot replacement tail <;> simp [spliceArms,elevated,h,t] at done
+      subst target
+      have later := tailIH enums src dst slot replacement _ live t
+      constructor <;> intro mapped input out typed
+      · cases typed with
+        | cons chosen here tail =>
+          rename_i vals
+          have count := matches_length chosen
+          have padded := withManyForward mapped live vals (by simpa only [count] using elevated)
+          have comp := headIH enums (vals.map Binding.mono++src) (vals.map Binding.mono++dst)
+            (slot+binderCount pat) raised _ (prefixLive enums dst vals live)
+            (by simpa [count,Nat.add_comm] using h)
+          exact ArmsTyping.cons chosen (comp.1 (by simpa only [count] using padded) _ _ here)
+            (later.1 mapped _ _ tail)
+      · cases typed with
+        | cons chosen here tail =>
+          rename_i vals
+          have count := matches_length chosen
+          have padded := withManyBackward mapped live vals (by simpa only [count] using elevated)
+          have comp := headIH enums (vals.map Binding.mono++src) (vals.map Binding.mono++dst)
+            (slot+binderCount pat) raised _ (prefixLive enums dst vals live)
+            (by simpa [count,Nat.add_comm] using h)
+          exact ArmsTyping.cons chosen (comp.2 (by simpa only [count] using padded) _ _ here)
+            (later.2 mapped _ _ tail)
+  case mk => intro _ _ ih; exact ih
   case mk => intro _ _ ih; exact ih
 
 end Yulang.Goal.InlineCopy

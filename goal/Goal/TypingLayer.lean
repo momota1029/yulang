@@ -1,4 +1,5 @@
 import Goal.AliasVariables
+import Goal.ClosedCase
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -6,7 +7,7 @@ set_option autoImplicit false
 namespace Yulang.Goal.TypingLayer
 
 private def excluded : Expr → Prop
-  | .ctor _ _ | .caseE _ _ => True
+  | .ctor _ _ => True
   | _ => False
 
 /-- Raw outer rules for the lexical fragment. Their children are original
@@ -29,6 +30,9 @@ inductive Raw (enums : List EnumDecl) (ctx : List Binding) :
       Raw enums ctx (.record fields) (.record row)
   | fieldE {p e label} {u : Ty Empty p} : LocalTyping enums ctx e (.record (.cons label u .nil)) →
       Raw enums ctx (.field e label) u
+  | caseDirect {s input arms out} : LocalTyping enums ctx s input → arms ≠ [] →
+      ClosedCase.CoveredHeader enums input arms → ArmsTyping enums ctx input arms out →
+      Raw enums ctx (.caseE s arms) out
   | other {e p} {t : Ty Empty p} : excluded e → LocalTyping enums ctx e t → Raw enums ctx e t
 
 /-- Any rewrite preserving the unconverted root typing rules preserves
@@ -60,8 +64,15 @@ theorem map {enums : List EnumDecl} {src : List Binding} {e : Expr} {p : Polarit
   case field => intro p ctx e label t h _ dst target f; exact f (.fieldE h)
   case ctor => intro ctx family tag decl args found selected dst target f
                exact f (.other True.intro (LocalTyping.ctor found selected))
-  case caseE => intro ctx e input arms out hs nonempty exhaustive ha _ _ dst target f
-                exact f (.other True.intro (LocalTyping.caseE hs nonempty exhaustive ha))
+  case caseE =>
+    intro ctx e input arms out hs nonempty exhaustive ha _ _ dst target f
+    apply f (.caseDirect hs nonempty ?_ ha)
+    rcases exhaustive with ⟨⟨pat,b⟩,mem,seen⟩ | ⟨family,decl,eq,found,each⟩
+    · exact Or.inl ⟨(pat,b),mem,by cases pat <;> exact seen⟩
+    · refine Or.inr ⟨family,decl,eq,found,?_⟩
+      intro t valid
+      obtain ⟨⟨pat,b⟩,mem,seen⟩ := each t valid
+      exact ⟨(pat,b),mem,by cases pat <;> exact seen⟩
   case subsume => intro ctx e u v _ below ih dst target f; exact LocalTyping.subsume (ih dst target f) below
   case check => intro ctx e u d _ fits ih dst target f; exact LocalTyping.check (ih dst target f) fits
 
