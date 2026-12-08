@@ -73,6 +73,44 @@ def selfAndClosedReturned (last : Literal) : Option Nat :=
 #guard selfAndClosedReturned (.int 3) == some 3
 #guard (GraphFreeDemand.shrink BottomCertificateC711.forcedCycle).bounds.length == 2
 
+def duplicatedCallback : Expr :=
+  .caseE (.lit .unit) [(.wildcard,.var 2),(.wildcard,.var 2)]
+def callbackRecord : Expr := .record [(0,.app duplicatedCallback (.var 1))]
+def delayedRecord : Expr := .lam (.app (.lam callbackRecord) (.lit .unit))
+def expectedRecord : MonoTy := .record (.cons 0 .bool .nil)
+
+theorem delayedRecord_typed : Typing env delayedRecord (.arrow .int expectedRecord) := by
+  apply LocalTyping.lam
+  let ctx : List Binding := .parameter (.any : Demand):: .parameter (.int : Demand)::env.locals.map Binding.signature
+  have readF : LocalTyping [] ctx (.var 2) (.arrow .int .bool : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have readX : LocalTyping [] ctx (.var 1) (.int : Demand) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+  have branch : LocalTyping [] ctx duplicatedCallback (.arrow .int .bool : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 2),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl readF (ArmsTyping.cons (locals := []) rfl readF ArmsTyping.nil))
+  have body : LocalTyping [] ctx callbackRecord expectedRecord :=
+    LocalTyping.record (.cons (LocalTyping.app branch readX) .nil)
+  exact LocalTyping.app (LocalTyping.lam body)
+    (LocalTyping.check (LocalTyping.lit (value := .unit)) (FunctionOrder.acceptsAny _ _))
+
+def delayedRecordAccepted : Bool :=
+  match Impl.infer env delayedRecord with | .ok _ => true | .error _ => false
+
+#guard (SharedSourceChecksC711.raw env delayedRecord).any
+  (fun packet => packet.parameters == 7 && packet.bounds.length == 3 &&
+    GraphNormalize.decision packet == some true)
+#guard delayedRecordAccepted
+
+-- A result slot constrained later is not a free ceiling.
+abbrev usedRecordCeiling : Scheme :=
+  ⟨2,[.subtype (.record (.cons 0 (.param 0) .nil)) (.param 1),
+      .subtype (.param 1) .int],.param 1⟩
+#guard (GraphFreeDemand.shrink usedRecordCeiling).bounds.length == 2
+
+#print axioms delayedRecord_typed
+
 #print axioms closed_call_source_typed
 
 end Yulang.Goal.GraphClosedCallChecksC712

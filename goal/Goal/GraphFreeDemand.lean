@@ -54,18 +54,18 @@ theorem subs_agree {n : Nat} {p : Polarity} (t : Ty (Fin n) p)
       ih2 (fun i seen => h i (List.mem_append_right _ seen))]
   all_goals intros; rfl
 
-/-- Bare demand keys are intentionally not counted here. A reference
-to that physical slot anywhere deeper, or in any producer position,
-blocks erasure. Separate calls may constrain the bare demand together. -/
+/-- A bare right-hand slot can be filled with top in both views
+whether it names a demand requirement or a producer ceiling. All
+nested occurrences and left-hand occurrences still pin the slot. -/
 def pinnedBy {n : Nat} : Bound (Fin n) → List Nat
+  | .subtype p (.param _) | .accepts p (.param _) => keys p
   | .subtype p q => keys p ++ keys q
-  | .accepts p (.param _) => keys p
   | .accepts p q => keys p ++ keys q
 
 def pinned (s : Scheme) : List Nat := s.bounds.flatMap pinnedBy
 
 def keep {n : Nat} (blocked : List Nat) : Bound (Fin n) → Bool
-  | .accepts _ (.param k) => blocked.contains k.val
+  | .subtype _ (.param k) | .accepts _ (.param k) => blocked.contains k.val
   | _ => true
 
 def prune (s : Scheme) : Scheme :=
@@ -99,10 +99,16 @@ private theorem kept_agreement (s : Scheme) (b : Bound (Fin s.parameters))
   intro holds
   cases b with
   | subtype p q =>
-    have left := subs_agree p _ a (fun i used =>
-      agrees _ a i (pinned_bound s _ seen (List.mem_append_left _ used)))
-    have right := subs_agree q _ a (fun i used =>
-      agrees _ a i (pinned_bound s _ seen (List.mem_append_right _ used)))
+    have left := subs_agree p _ a (fun i used => agrees _ a i
+      (pinned_bound s _ seen (by cases q <;> first | exact used | exact List.mem_append_left _ used)))
+    have right := subs_agree q _ a (fun i used => by
+      apply agrees _ a i
+      cases q with
+      | param k =>
+        have value : i.val = k.val := by simpa [keys] using used
+        rw [value]
+        simpa [keep,List.contains_iff_mem] using stay
+      | _ => exact pinned_bound s _ seen (List.mem_append_right _ used))
     simpa only [Apply.Holds,left,right] using holds
   | accepts p d =>
     have left := subs_agree p _ a (fun i used => agrees _ a i
@@ -122,7 +128,16 @@ private theorem dropped_trivial (s : Scheme) (b : Bound (Fin s.parameters))
     (gone : ¬ keep (pinned s) b = true) (a : Assignment s.parameters) :
     Apply.Holds (completeViews (pinned s) a) b := by
   cases b with
-  | subtype p q => exact False.elim (gone rfl)
+  | subtype p q =>
+    cases q <;> try exact False.elim (gone rfl)
+    rename_i k
+    have clear : k.val ∉ pinned s := by simpa [keep,List.contains_iff_mem] using gone
+    have top : (Ty.param k : Ty (Fin s.parameters) .producer).subst
+        (completeViews (pinned s) a) = .any := by simp [Ty.subst,completeViews,clear]
+    rw [Apply.Holds,top]
+    apply FunctionOrder.subtype_of_probes
+    intro c depth obs seen
+    cases depth <;> cases obs <;> simp_all [Probe.holdsAt,Probe.step]
   | accepts p d =>
     cases d <;> try exact False.elim (gone rfl)
     rename_i k
