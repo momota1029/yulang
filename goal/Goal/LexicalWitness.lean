@@ -288,10 +288,28 @@ theorem seeded_instance (scheme : Scheme) (ok : verifies scheme (seededProposal 
     scheme.Instance (scheme.body.subst (seededProposal scheme)) :=
   checked_instance scheme _ (seeded_ok scheme) ok
 
+
+/-- Packet composition can put an outer relay before its inner ground source.
+Keep the original candidate, and also try evidence in dependency-reversed
+packet order. The complete packet is independently checked either way. -/
+def reverseSeededProposal (scheme : Scheme) : Assignment scheme.parameters :=
+  let seeded := scheme.bounds.reverse.foldl feedEvidence anyModel
+  let guided := scheme.bounds.reverse.foldl feedArrow seeded
+  scheme.bounds.foldl feedArgument guided
+
+private theorem reverseSeeded_ok (scheme : Scheme) : Intro.Compatible (reverseSeededProposal scheme) :=
+  fold_ok feedArgument feedArgument_ok _ _ (fold_ok feedArrow feedArrow_ok _ _
+    (fold_ok feedEvidence feedEvidence_ok _ _ Intro.anyCompatible))
+
+theorem reverseSeeded_instance (scheme : Scheme)
+    (ok : verifies scheme (reverseSeededProposal scheme) = true) :
+    scheme.Instance (scheme.body.subst (reverseSeededProposal scheme)) :=
+  checked_instance scheme _ (reverseSeeded_ok scheme) ok
+
 def hasWitness (scheme : Scheme) : Bool :=
   verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
-    verifies scheme (seededProposal scheme)
+    verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme)
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -303,9 +321,11 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
       · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
       · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
         · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
-        · have seeded : verifies scheme (seededProposal scheme) = true := by
-            simpa [hasWitness,fast,guided,back,forward] using ok
-          exact ⟨_,seeded_instance scheme seeded⟩
+        · by_cases seeded : verifies scheme (seededProposal scheme) = true
+          · exact ⟨_,seeded_instance scheme seeded⟩
+          · have reversed : verifies scheme (reverseSeededProposal scheme) = true := by
+              simpa [hasWitness,fast,guided,back,forward,seeded] using ok
+            exact ⟨_,reverseSeeded_instance scheme reversed⟩
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
