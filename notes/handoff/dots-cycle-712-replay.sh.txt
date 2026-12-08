@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+work="$1"; logs="$2"
+export PATH=/workspace/scratch/1d0b4aaa3394/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin:$PATH
+cd "$work"
+verify_bytes() {
+  while read -r hash file ref; do
+    test "$(git hash-object "$file")" = "$hash" || { printf 'SOURCE MISMATCH %s\n' "$file"; exit 31; }
+  done <"$logs/blob-manifest.txt"
+}
+verify_bytes
+printf 'Verified %s immutable Git blobs before clean build.\n' "$(wc -l <"$logs/blob-manifest.txt")"
+test ! -e .lake/build
+lean --version
+sha256sum Goal/Spec.lean Goal/Main.lean lakefile.toml lean-toolchain
+mapfile -t modules < <(find Goal -maxdepth 1 -type f -name '*.lean' -printf '%f\n' | sort)
+jobs=()
+for file in "${modules[@]}"; do jobs+=("Goal.${file%.lean}"); done
+printf '\nFOCUSED GOAL BUILD OF %s PURE-KERNEL SOURCE FILES\n' "${#modules[@]}"
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke "${jobs[@]}"
+for file in "${modules[@]}"; do
+  printf '\nSTRICT lake env lean --trust=0 -DwarningAsError=true Goal/%s\n' "$file"
+  timeout 40s lake env lean --trust=0 -DwarningAsError=true "Goal/$file"
+done
+printf '\nDIRECT PUBLIC AXIOM AUDIT\n'
+lake env lean --trust=0 -DwarningAsError=true "$logs/AuditC711.lean"
+printf '\nINDEPENDENT PREVIOUS NUMERIC AND SHARED-TYPE DIFFERENTIALS\n'
+lake env lean --trust=0 -DwarningAsError=true "$logs/IndependentC711.lean"
+printf '\nINDEPENDENT DEMAND CLOSURE / FLOYD ORACLE\n'
+lake env lean --trust=0 -DwarningAsError=true "$logs/IndependentDomainOracleC712.lean"
+printf '\nCOMPUTATIONAL GUARDS\n'
+grep -hE '^#guard ' Goal/*.lean | wc -l
+printf '\nPLACEHOLDER SCAN\n'
+if rg -n '\b(admit|native_decide)\b' Goal; then exit 32; fi
+rg -n '\bsorry\b' Goal
+test "$(rg -n 'by sorry\b' Goal | wc -l)" -eq 1
+verify_bytes
+printf '\nAll immutable Git blob IDs verified after strict checks.\n'
