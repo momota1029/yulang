@@ -187,26 +187,32 @@ theorem let_gap :
 private def computedRhs : Expr := .app (.lam (.var 0)) (.lit .unit)
 private def computedLet : Expr := .letE computedRhs (.var 0)
 
-/-- The literal case now has an executable route. A genuinely computed
-right-hand side remains an implementation gap, not a refutation. -/
+/-- The C706 annotation-only route cannot read this symbolic result.
+C707 keeps the shared assignment through a compiler for the body. -/
 theorem computed_let_gap :
-    Typing empty computedLet .unit ∧ Impl.infer empty computedLet = .error .untypable := by
+    ComputedLet.read (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)).body = none :=
+  rfl
+
+/-- Still a gap until the shared compiler can cross a nested binder. -/
+theorem computed_capture_gap :
+    Typing empty (.letE computedRhs (.lam (.var 1))) (.arrow .any .unit) ∧
+      Impl.infer empty (.letE computedRhs (.lam (.var 1))) = .error .untypable := by
   constructor
-  · apply LocalTyping.letMono (type := .unit) ?_ (LocalTyping.var rfl BindingTyping.mono)
+  · apply LocalTyping.letMono (type := .unit) ?_
+      (LocalTyping.lam (LocalTyping.var rfl BindingTyping.mono))
     apply LocalTyping.app (input := .unit)
     · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
         (PolarView.demandView_guarantees (.unit : MonoTy))))
     · exact LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl)
-  · unfold computedLet
-    rw [Impl.infer_computed_let _ _ _ rfl,
+  · rw [Impl.infer_computed_let _ _ _ rfl,
       Impl.keepBase empty computedRhs
         (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)) rfl]
     rfl
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty computedLet _ computed_let_gap.1
-  rw [computed_let_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty _ _ computed_capture_gap.1
+  rw [computed_capture_gap.2] at hit
   cases hit
 
 end Yulang.Goal.ChecksC705

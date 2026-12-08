@@ -1,3 +1,4 @@
+import Goal.SharedMonoCoverage
 import Goal.IntroPrincipal
 import Goal.LexicalCoverage
 
@@ -429,7 +430,16 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
       | error why => simp [src] at got
       | ok scheme =>
         cases read : ComputedLet.read scheme.body with
-        | none => simp [src,read] at got
+        | none =>
+          cases ready : SharedMono.run env scheme body with
+          | none => simp [src,read,Impl.finishShared,ready] at got
+          | some picked =>
+            simp [src,read,Impl.finishShared,ready] at got
+            subst out
+            obtain ⟨t,typedRhs,typedBody⟩ := ComputedLet.exposeMono typed computed
+            obtain ⟨u,inst,below⟩ := rhsIH env scheme src t typedRhs
+            exact SharedMonoCoverage.run_covers env scheme body picked ready u target inst
+              (SharedMonoCoverage.lower_scope env body u t target below typedBody)
         | some tag =>
           simp [src,read] at got
           obtain ⟨t,typedRhs,typedBody⟩ := ComputedLet.exposeMono typed computed
@@ -489,7 +499,16 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
           | error why => simp [entered] at got
           | ok lhs =>
             cases key : ComputedLet.read lhs.body with
-            | none => simp [entered,key] at got
+            | none =>
+              cases ready : SharedMono.run env lhs body with
+              | none => simp [entered,key,Impl.finishShared,ready] at got
+              | some picked =>
+                simp [entered,key,Impl.finishShared,ready] at got
+                subst scheme
+                obtain ⟨t,typedSrc,typedBody⟩ := SingleCase.bind_covers env src body target typed
+                obtain ⟨u,inside,below⟩ := srcIH env lhs entered t typedSrc
+                exact SharedMonoCoverage.run_covers env lhs body picked ready u target inside
+                  (SharedMonoCoverage.lower_scope env body u t target below typedBody)
             | some tag =>
               simp [entered,key] at got
               obtain ⟨t,typedSrc,typedBody⟩ := SingleCase.bind_covers env src body target typed

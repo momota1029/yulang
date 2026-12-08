@@ -1,0 +1,431 @@
+import Goal.SharedMonoLocality
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.SharedMonoCoverage
+
+open Lexical LexicalLocality SharedMono SharedMonoLocality
+
+def Kept {n : Nat} (base model : Assignment n) (limit : Nat) : Prop :=
+  ∀ p i, i.val < limit → model p i = base p i
+
+structure Model {n : Nat} (base a : Assignment n) (limit : Nat) (packet : Packet n) : Prop where
+  compatible : Intro.Compatible a
+  bounds : BoundModel a packet.bounds
+  kept : Kept base a limit
+
+private theorem keptSplice {n : Nat} {base a b : Assignment n} {limit : Nat} (cut : Nat)
+    (h1 : Kept base a limit) (h2 : Kept base b limit) : Kept base (splice a b cut) limit := by
+  intro p i inside
+  by_cases lower : i.val < cut
+  · simpa [splice,lower] using h1 p i inside
+  · simpa [splice,lower] using h2 p i inside
+
+private def setView {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (v : MonoTy) : Assignment n :=
+  fun p i => if i = key then
+    match p with | .producer => v | .demand => d
+  else a p i
+
+private theorem set_ok {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (v : MonoTy)
+    (ok : Intro.Compatible a)
+    (fit : ∀ (c : CastTable) (k : Nat) (q : Probe), q.holdsAt c k v → q.holdsAt c k d) : Intro.Compatible (setView a key d v) := by
+  intro i c k q h
+  by_cases same : i = key
+  · simpa [setView,same] using fit c k q (by simpa [setView,same] using h)
+  · simpa [setView,same] using ok i c k q (by simpa [setView,same] using h)
+
+private theorem set_kept {n : Nat} {base a : Assignment n} {limit : Nat} (key : Fin n)
+    (d : Demand) (v : MonoTy) (large : limit≤key.val) (saved : Kept base a limit) :
+    Kept base (setView a key d v) limit := by
+  intro p i low
+  have diff : i ≠ key := fun eq => by rw [eq] at low; omega
+  simpa [setView,diff] using saved p i low
+
+private theorem anyFor (d : Demand) (c : CastTable) (k : Nat) (q : Probe)
+    (seen : q.holdsAt c k (.any : MonoTy)) : q.holdsAt c k d := by
+  cases k <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private def insertRead {n m : Nat} (base : Assignment n) (a : Assignment m)
+    (start : Nat) : Assignment n :=
+  fun p i => if fits : start≤i.val ∧ i.val<start+m then
+    a p ⟨i.val-start,by omega⟩
+  else base p i
+
+private theorem insert_ok {n m : Nat} (base : Assignment n) (a : Assignment m) (start : Nat)
+    (hbase : Intro.Compatible base) (ha : Intro.Compatible a) :
+    Intro.Compatible (insertRead base a start) := by
+  intro key c k q seen
+  by_cases fits : start≤key.val ∧ key.val<start+m
+  · simpa [insertRead,fits] using ha ⟨key.val-start,by omega⟩ c k q (by simpa [insertRead,fits] using seen)
+  · simpa [insertRead,fits] using hbase key c k q (by simpa [insertRead,fits] using seen)
+
+private theorem insert_kept {n m : Nat} (base : Assignment n) (a : Assignment m) (start limit : Nat)
+    (later : limit≤start) : Kept base (insertRead base a start) limit := by
+  intro p i hi
+  have no : ¬ start≤i.val ∧ i.val<start+m := by omega
+  simp [insertRead,no]
+
+private theorem insert_read {n : Nat} (sig : Signature) (base : Assignment n)
+    (a : Assignment sig.parameters) (start : Nat) (room : start+sig.parameters≤n) :
+    (renamedSignature sig start room).subst (insertRead base a start) = (sig.body.toTy .producer).subst a := by
+  let shift : Fin sig.parameters → Fin n := fun i => ⟨start+i.val,by have h := i.isLt; omega⟩
+  change ((sig.body.toTy .producer).subst (fun _ i => .param (shift i))).subst (insertRead base a start) = _
+  rw [Apply.subst_rename]
+  congr 1
+  funext p i
+  have block : start≤(shift i).val ∧ (shift i).val<start+sig.parameters := by
+    have small := i.isLt
+    change start≤start+i.val ∧ start+i.val<start+sig.parameters
+    omega
+  simp [insertRead,block,shift]
+
+private theorem transfer {n : Nat} {base a b : Assignment n} {limit : Nat} {pack : Packet n}
+    (before : Model base a limit pack) (ok : Intro.Compatible b) (saved : Kept base b limit)
+    (eq : InterpretEq a b pack) : Model base b limit pack :=
+  ⟨ok,fun c mem => (eq.constraints c mem).mp (before.bounds c mem),saved⟩
+
+private def Result {n : Nat} (a : Assignment n) (pack : Packet n) :
+    {p : Polarity} → Ty Empty p → Prop
+  | .producer, value => Subtype (pack.body.subst a) value
+  | .demand, need => Accepts CastTable.empty (pack.body.subst a) need
+
+private def Covered (env : Env) (bank n limit : Nat) (base : Assignment n)
+    (fixed : Ty (Fin n) .producer) (ctx : List Binding) (expr : Expr) :
+    {p : Polarity} → Ty Empty p → Prop
+  | _, target =>
+    ctx = scope env (fixed.subst base) →
+      ∀ start pack, limit≤start → SharedMono.emit env bank fixed start expr = some pack →
+      ∃ a, Model base a limit pack ∧ Result a pack target
+
+private def CoveredRow (env : Env) (bank n limit : Nat) (base : Assignment n)
+    (fixed : Ty (Fin n) .producer) (ctx : List Binding) (fields : List (Nat × Expr))
+    (target : RecordTy Empty .producer) : Prop :=
+  ctx = scope env (fixed.subst base) →
+    ∀ start row, limit≤start → SharedMono.emitRow env bank fixed start fields = some row →
+    ∃ a, Model base a limit row.asValue ∧ RecordOrder.Pairs (row.shape.subst a) target
+
+private theorem projectModel (env : Env) (bank n limit : Nat) (base a : Assignment n)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank) (fixed : Ty (Fin n) .producer)
+    (stable : ∀ b, Kept base b limit → fixed.subst b = fixed.subst base)
+    (source : Expr) (start label : Nat) (widthOk : limit≤start) (room : start<n)
+    (prior : Packet n) (found : SharedMono.emit env bank fixed (start+1) source = some prior)
+    (old : Model base a limit prior) (field : MonoTy)
+    (lower : Subtype (prior.body.subst a) (.record (.cons label field .nil))) :
+    ∃ b, Model base b limit (projection label ⟨start,room⟩ prior) ∧
+      (projection label ⟨start,room⟩ prior).body.subst b = field := by
+  let key : Fin n := ⟨start,room⟩
+  let b := setView a key .never field
+  have ok := set_ok a key .never field old.compatible (fun c k q _ => FunctionOrder.neverProbe c k q)
+  have saved := set_kept key .never field widthOk old.kept
+  have same : InterpretEq a b prior := locality env bank n bankEnough fixed a b
+    ((stable a old.kept).trans (stable b saved).symm) source (start+1) prior found (by
+      intro p i low high
+      have diff : i≠key := fun eq => by rw [eq] at low; change start+1≤start at low; omega
+      simp [b,setView,diff])
+  have now := transfer old ok saved same
+  have out : b .producer key = field := by simp [b,setView]
+  refine ⟨b,⟨ok,?_,saved⟩,out⟩
+  intro bound mem
+  rcases List.mem_cons.mp mem with rfl | carried
+  · change Subtype (prior.body.subst b) (.record (.cons label (b .producer key) .nil))
+    rw [out,← same.result]
+    exact lower
+  · exact now.bounds _ carried
+
+private theorem applicationModel (env : Env) (bank n limit : Nat) (base left right : Assignment n)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank) (fixed : Ty (Fin n) .producer)
+    (stable : ∀ a, Kept base a limit → fixed.subst a = fixed.subst base)
+    (fn arg : Expr) (start : Nat) (widthOk : limit≤start) (space : start+1<n)
+    (fp ap : Packet n)
+    (emittedF : SharedMono.emit env bank fixed (start+2) fn = some fp)
+    (emittedA : SharedMono.emit env bank fixed (start+2+slots bank fn) arg = some ap)
+    (oldF : Model base left limit fp) (oldA : Model base right limit ap)
+    (d : Demand) (out : MonoTy)
+    (headLow : Subtype (fp.body.subst left) (.arrow d out))
+    (argFits : Accepts CastTable.empty (ap.body.subst right) d) :
+    let input : Fin n := ⟨start,by omega⟩
+    let output : Fin n := ⟨start+1,space⟩
+    let packet := call fp input output (.accepts ap.body (.param input)::ap.bounds) []
+    ∃ final, Model base final limit packet ∧ packet.body.subst final = out := by
+  let input : Fin n := ⟨start,by omega⟩
+  let output : Fin n := ⟨start+1,space⟩
+  let cut := start+2+slots bank fn
+  let joined := splice left right cut
+  let step := setView joined input d .any
+  let final := setView step output .never out
+  have joinedOk := splice_compatible left right cut oldF.compatible oldA.compatible
+  have stepOk := set_ok joined input d .any joinedOk (anyFor d)
+  have finalOk := set_ok step output .never out stepOk (fun c k q _ => FunctionOrder.neverProbe c k q)
+  have joinedSafe := keptSplice cut oldF.kept oldA.kept
+  have stepSafe := set_kept input d .any widthOk joinedSafe
+  have finalSafe := set_kept output .never out (by change limit≤start+1; omega) stepSafe
+  have read_eq (p : Polarity) (i : Fin n) (later : start+2≤i.val) : final p i = joined p i := by
+    have f : i≠input := fun eq => by rw [eq] at later; change start+2≤start at later; omega
+    have g : i≠output := fun eq => by rw [eq] at later; change start+2≤start+1 at later; omega
+    simp [final,step,setView,f,g]
+  have leftSame : InterpretEq left final fp := locality env bank n bankEnough fixed _ _
+    ((stable _ oldF.kept).trans (stable _ finalSafe).symm) fn _ fp emittedF (by
+      intro p i low high
+      change left p i = final p i
+      rw [read_eq p i low]
+      simp [joined,splice,cut,high])
+  have rightSame : InterpretEq right final ap := locality env bank n bankEnough fixed _ _
+    ((stable _ oldA.kept).trans (stable _ finalSafe).symm) arg _ ap emittedA (by
+      intro p i low high
+      change right p i = final p i
+      rw [read_eq p i (by omega)]
+      have over : ¬i.val<cut := Nat.not_lt_of_ge low
+      simp [joined,splice,over])
+  have inputIs : final .demand input = d := by
+    have diff : input ≠ output := by
+      intro eq
+      have e := congrArg Fin.val eq
+      change start=start+1 at e
+      omega
+    simp [final,step,setView,diff]
+  have outputIs : final .producer output = out := by simp [final,setView]
+  refine ⟨final,⟨finalOk,?_,finalSafe⟩,outputIs⟩
+  intro bound mem
+  rcases List.mem_cons.mp mem with rfl | other
+  · change Subtype (fp.body.subst final) (.arrow (final .demand input) (final .producer output))
+    rw [← leftSame.result,inputIs,outputIs]
+    exact headLow
+  · rcases List.mem_append.mp other with inF | inA
+    · exact (leftSame.constraints _ inF).mp (oldF.bounds _ inF)
+    · rcases List.mem_cons.mp inA with rfl | older
+      · change Accepts CastTable.empty (ap.body.subst final) (final .demand input)
+        rw [← rightSame.result,inputIs]
+        exact argFits
+      · exact (rightSame.constraints _ older).mp (oldA.bounds _ older)
+
+private theorem covers {env : Env} (bank n limit : Nat) (base : Assignment n)
+    (baseOk : Intro.Compatible base) (fixed : Ty (Fin n) .producer)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
+    (stable : ∀ a, Kept base a limit → fixed.subst a = fixed.subst base)
+    {ctx : List Binding} {expr : Expr} {p : Polarity} {type : Ty Empty p}
+    (typed : LocalTyping env.enums ctx expr type) : Covered env bank n limit base fixed ctx expr type := by
+  apply LocalTyping.rec
+    (motive_1 := fun scope e {_} t _ => Covered env bank n limit base fixed scope e t)
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun scope fs row _ => CoveredRow env bank n limit base fixed scope fs row)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case var =>
+    intro mode ctx i binding ty look reads _ aligned start pack widthOk built
+    rw [aligned] at look
+    cases i with
+    | zero =>
+      simp [SharedMono.emit] at built
+      subst pack
+      have loc : binding = Binding.mono (fixed.subst base) := (Option.some.inj look).symm
+      subst binding
+      cases reads
+      exact ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl⟩,Order.subtype_refl _⟩
+    | succ index =>
+      cases known : env.locals[index]? with
+      | none => simp [scope,known] at look
+      | some sig =>
+        have same : binding = .signature sig :=
+          (Option.some.inj (look.symm.trans (lookupAmbient env _ known)))
+        subst binding
+        cases reads with
+        | signature instanceAt =>
+          by_cases room : start+sig.parameters≤n
+          · simp [SharedMono.emit,known,room] at built
+            subst pack
+            obtain ⟨original,ok,_,rfl⟩ := instanceAt
+            let chosen := insertRead base original start
+            refine ⟨chosen,⟨insert_ok base original start baseOk ok,by simp [BoundModel],
+              insert_kept base original start limit widthOk⟩,?_⟩
+            change Subtype ((renamedSignature sig start room).subst chosen) _
+            rw [insert_read sig base original start room]
+            exact Order.subtype_refl _
+          · simp [SharedMono.emit,known,room] at built
+  case lit =>
+    intro ctx value aligned start pack widthOk built
+    simp [SharedMono.emit] at built
+    subst pack
+    refine ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl⟩,?_⟩
+    cases value <;> exact Order.subtype_refl _
+  case lam =>
+    intro ctx input out body _ _ aligned start pack widthOk hit
+    simp [SharedMono.emit] at hit
+  case letValue =>
+    intro mode ctx rhs r body out _ _ _ _ _
+    cases mode <;> intro aligned start pack widthOk hit <;> simp [SharedMono.emit] at hit
+  case letMono =>
+    intro mode ctx rhs r body out _ _ _ _
+    cases mode <;> intro aligned start pack widthOk hit <;> simp [SharedMono.emit] at hit
+  case ctor =>
+    intro ctx family tag decl args _ _ aligned start pack widthOk hit
+    simp [SharedMono.emit] at hit
+  case caseE =>
+    intro ctx x input cases out _ _ _ _ _ _ aligned start pack widthOk hit
+    simp [SharedMono.emit] at hit
+  case check =>
+    intro ctx e src need _ fits ih aligned start pack widthOk hit
+    obtain ⟨a,ready,below⟩ := ih aligned start pack widthOk hit
+    exact ⟨a,ready,below CastTable.empty need fits⟩
+  case subsume =>
+    intro ctx e src out _ low ih aligned start pack widthOk hit
+    obtain ⟨a,ready,below⟩ := ih aligned start pack widthOk hit
+    exact ⟨a,ready,Order.subtype_trans below low⟩
+  case app =>
+    intro ctx fn arg d out _ _ fIH aIH aligned start pack widthOk hit
+    by_cases room : start+1<n
+    · let ik : Fin n := ⟨start,by omega⟩
+      let ok : Fin n := ⟨start+1,room⟩
+      cases foundF : SharedMono.emit env bank fixed (start+2) fn with
+      | none => simp [SharedMono.emit,room,foundF] at hit
+      | some fp =>
+        cases foundA : SharedMono.emit env bank fixed (start+2+slots bank fn) arg with
+        | none => simp [SharedMono.emit,room,foundF,foundA] at hit
+        | some ap =>
+          have shape : call fp ik ok (.accepts ap.body (.param ik)::ap.bounds) [] = pack :=
+            by simpa [SharedMono.emit,room,foundF,foundA,ik,ok] using hit
+          subst pack
+          obtain ⟨a,fmodel,flow⟩ := fIH aligned (start+2) fp (by omega) foundF
+          obtain ⟨b,amodel,aguard⟩ := aIH aligned (start+2+slots bank fn) ap (by omega) foundA
+          obtain ⟨result,ready,resultEq⟩ := applicationModel env bank n limit base a b bankEnough
+            fixed stable fn arg start widthOk room fp ap foundF foundA fmodel amodel d out flow aguard
+          refine ⟨result,ready,?_⟩
+          change Subtype ((call fp ik ok (.accepts ap.body (.param ik)::ap.bounds) []).body.subst result) out
+          rw [resultEq]
+          exact Order.subtype_refl _
+    · simp [SharedMono.emit,room] at hit
+  case field =>
+    intro mode ctx source label ty _ ih
+    cases mode <;> intro aligned start pack widthOk got
+    all_goals
+      by_cases room : start<n
+      · cases found : SharedMono.emit env bank fixed (start+1) source with
+        | none => simp [SharedMono.emit,room,found] at got
+        | some prior =>
+          simp [SharedMono.emit,room,found] at got
+          subst pack
+          obtain ⟨a,old,low⟩ := ih aligned (start+1) prior (by omega) found
+          first
+          | obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough fixed stable
+              source start label widthOk room prior found old ty low
+            refine ⟨b,ready,?_⟩
+            change Subtype ((projection label ⟨start,room⟩ prior).body.subst b) ty
+            rw [eq]
+            exact Order.subtype_refl _
+          | obtain ⟨field,sub,fits⟩ := Records.reveal_demanded_field (prior.body.subst a) label ty low
+            obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough fixed stable
+              source start label widthOk room prior found old field sub
+            refine ⟨b,ready,?_⟩
+            change Accepts CastTable.empty ((projection label ⟨start,room⟩ prior).body.subst b) ty
+            rwa [eq]
+      · simp [SharedMono.emit,room] at got
+  case record =>
+    intro ctx fields ty _ ih aligned start pack widthOk got
+    cases read : SharedMono.emitRow env bank fixed start fields with
+    | none => simp [SharedMono.emit,read] at got
+    | some row =>
+      simp [SharedMono.emit,read] at got
+      subst pack
+      obtain ⟨a,good,covered⟩ := ih aligned start row widthOk read
+      exact ⟨a,good,RecordOrder.covariant covered⟩
+  case nil =>
+    intro ctx aligned start row widthOk got
+    simp [SharedMono.emitRow] at got
+    subst row
+    exact ⟨base,⟨baseOk,by simp [rowNil,RowPacket.asValue,BoundModel],fun _ _ _ => rfl⟩,
+      by simp [rowNil,RecordOrder.Pairs,CastExtension.fieldAt]⟩
+  case cons =>
+    intro ctx value type fields target label _ _ first rest aligned start row widthOk got
+    cases head : SharedMono.emit env bank fixed start value with
+    | none => simp [SharedMono.emitRow,head] at got
+    | some piece =>
+      cases tail : SharedMono.emitRow env bank fixed (start+slots bank value) fields with
+      | none => simp [SharedMono.emitRow,head,tail] at got
+      | some remainder =>
+        simp [SharedMono.emitRow,head,tail] at got
+        subst row
+        obtain ⟨a,oldHead,headSub⟩ := first aligned start piece widthOk head
+        obtain ⟨b,oldTail,tailPairs⟩ := rest aligned (start+slots bank value) remainder (by omega) tail
+        let joined := splice a b (start+slots bank value)
+        have ok := splice_compatible a b (start+slots bank value) oldHead.compatible oldTail.compatible
+        have saved := keptSplice (start+slots bank value) oldHead.kept oldTail.kept
+        have slotsEq := splice_adjacent a b start (slots bank value) (slotsRow bank fields)
+        have firstEq := locality env bank n bankEnough fixed a joined
+          ((stable a oldHead.kept).trans (stable joined saved).symm) value start piece head slotsEq.1
+        have tailEq := row_locality env bank n bankEnough fixed b joined
+          ((stable b oldTail.kept).trans (stable joined saved).symm) fields _ remainder tail slotsEq.2
+        have keepHead := transfer oldHead ok saved firstEq
+        have keepTail := transfer oldTail ok saved tailEq
+        have rowEq : remainder.shape.subst b = remainder.shape.subst joined := by
+          have eq := tailEq.result
+          change Ty.record (remainder.shape.subst b) = Ty.record (remainder.shape.subst joined) at eq
+          injection eq
+        refine ⟨joined,⟨ok,?_,saved⟩,?_⟩
+        · intro bound mem
+          rcases List.mem_append.mp mem with h | t
+          · exact keepHead.bounds _ h
+          · exact keepTail.bounds _ t
+        · change RecordOrder.Pairs (.cons label (piece.body.subst joined) (remainder.shape.subst joined))
+            (.cons label type target)
+          rw [← firstEq.result,← rowEq]
+          exact RecordOrder.consCovariant label headSub tailPairs
+
+theorem lower_scope (env : Env) (body : Expr) (lo hi out : MonoTy) (below : Subtype lo hi)
+    (typed : LocalTyping env.enums (scope env hi) body out) :
+    LocalTyping env.enums (scope env lo) body out := by
+  refine LiteralLet.transport typed (.cons (.direct ?_) (LiteralLet.sameContext _ _))
+  intro p ty ctx i got original
+  cases original
+  exact LocalTyping.subsume (LocalTyping.var got BindingTyping.mono) below
+
+/-- The returned body scheme covers every declarative body type coming from
+a fixed RHS instance. Both RHS provenance and all uses of the mono binder
+agree on one concrete assignment, even when the body has several reads. -/
+theorem run_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
+    (found : SharedMono.run env rhs body = some result) (host out : MonoTy)
+    (val : rhs.Instance host) (typed : LocalTyping env.enums (scope env host) body out) :
+    ∃ t, result.Instance t ∧ Subtype t out := by
+  obtain ⟨packet,emitted,rfl,good⟩ := run_shape env rhs body result found
+  obtain ⟨a,compatible,bounds,rfl⟩ := val
+  let extras : Assignment (width env body) := fun _ _ => .any
+  let base := Apply.joinAssignment a extras
+  have baseOk : Intro.Compatible base := by
+    intro j casts k q h
+    by_cases first : j.val<rhs.parameters
+    · simp [base,Apply.joinAssignment,first] at h ⊢
+      exact compatible _ casts k q h
+    · simp [base,Apply.joinAssignment,first,extras] at h ⊢
+      cases k <;> cases q <;> exact h
+  let l := Apply.leftIndex (n := rhs.parameters) (width env body)
+  have baseRead : (fun p i => base p (l i)) = a := Apply.join_left a extras
+  have anchorBase : (anchor env rhs body).subst base = rhs.body.subst a := by
+    change ((rhs.body.subst (fun _ i => .param (l i))).subst base) = _
+    rw [Apply.subst_rename,baseRead]
+  have stable (b : Assignment (count env rhs body)) (k : Kept base b rhs.parameters) :
+      (anchor env rhs body).subst b = (anchor env rhs body).subst base := by
+    change ((rhs.body.subst (fun _ i => .param (l i))).subst b) =
+      ((rhs.body.subst (fun _ i => .param (l i))).subst base)
+    rw [Apply.subst_rename,Apply.subst_rename]
+    congr 1
+    funext p i
+    exact k p (l i) i.isLt
+  have derived := covers (Intro.signatureCapacity env.locals) _ rhs.parameters base baseOk _
+    Intro.le_signatureCapacity stable typed
+  obtain ⟨b,ready,low⟩ := derived (by rw [anchorBase]) rhs.parameters packet (Nat.le_refl _) emitted
+  refine ⟨packet.body.subst b,⟨b,ready.compatible,?_,rfl⟩,low⟩
+  have readback : (fun p i => b p (l i)) = a := by
+    rw [← baseRead]
+    funext p i
+    exact ready.kept p (l i) i.isLt
+  intro bound mem
+  have interpreted : Apply.Holds b bound := by
+    rcases List.mem_append.mp mem with old | new
+    · obtain ⟨origin,has,rfl⟩ := List.mem_map.mp old
+      apply (Apply.holds_mapBound l b origin).mpr
+      rw [readback]
+      cases origin <;> exact bounds _ has
+    · exact ready.bounds _ new
+  cases bound <;> exact interpreted
+
+end Yulang.Goal.SharedMonoCoverage
+

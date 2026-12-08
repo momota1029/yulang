@@ -53,7 +53,7 @@ private theorem boundLambda {n : Nat} (a b : Assignment n) (body : Packet n)
       subst pair
       exact both.demands (index+1,need) mem
 
-private theorem boundCall {n : Nat} (a b : Assignment n) (fn : Packet n)
+theorem boundCall {n : Nat} (a b : Assignment n) (fn : Packet n)
     (input output : Fin n) (argBounds : List (Bound (Fin n))) (argNeeds : List (Need n))
     (fnEq : InterpretEq a b fn)
     (inputEq : a .demand input = b .demand input)
@@ -77,7 +77,7 @@ private theorem boundCall {n : Nat} (a b : Assignment n) (fn : Packet n)
     · exact needsEq _ arg
     · exact fnEq.demands _ funPart
 
-private theorem extendLocality {n : Nat} (a b : Assignment n) (label : Nat)
+theorem extendLocality {n : Nat} (a b : Assignment n) (label : Nat)
     (head : Packet n) (tail : RowPacket n) (left : InterpretEq a b head)
     (right : InterpretEq a b tail.asValue) :
     InterpretEq a b (rowCons label head tail).asValue := by

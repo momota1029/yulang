@@ -1,3 +1,4 @@
+import Goal.SharedMono
 import Goal.SingleCase
 import Goal.BoundlessLet
 import Goal.ComputedLet
@@ -282,6 +283,11 @@ theorem recoveredApplication_sound (env : Env) (ef ea : Expr) (fn arg packet : S
           BoundedCall.sound env ef ea fn arg t fSound aSound typed⟩
       · simp [fast,guided,valid] at actual
 
+def finishShared (env : Env) (result : Scheme) (body : Expr) : Except InferError Scheme :=
+  match SharedMono.run env result body with
+  | none => .error .untypable
+  | some scheme => .ok scheme
+
 mutual
   /-- The public entry extends the old verified fragment with recursive record
   construction and first-visible-field selection. Unhandled syntax still
@@ -304,7 +310,7 @@ mutual
             | some sig => infer (BoundlessLet.extend env sig) body
           else
             match ComputedLet.read result.body with
-            | none => .error .untypable
+            | none => finishShared env result body
             | some tag => infer (ComputedLet.extend env tag) body
       | .caseE source [(.wildcard,body)] =>
         match infer env source with
@@ -315,7 +321,7 @@ mutual
         | .error why => .error why
         | .ok result =>
           match ComputedLet.read result.body with
-          | none => .error .untypable
+          | none => finishShared env result body
           | some tag => infer (ComputedLet.extend env tag) body
       | _ => .error e
   termination_by sizeOf expr
@@ -378,7 +384,7 @@ theorem infer_computed_let (env : Env) (rhs body : Expr) (computed : rhs.isValue
       | .error why => .error why
       | .ok result =>
         match ComputedLet.read result.body with
-        | none => .error .untypable
+        | none => finishShared env result body
         | some tag => infer (ComputedLet.extend env tag) body := by
   rw [infer.eq_1, show inferBase env (.letE rhs body) = .error .untypable from rfl]
   cases src : infer env rhs <;> simp [src,computed]
@@ -413,7 +419,7 @@ theorem infer_bind_case (env : Env) (source body : Expr) :
       | .error why => .error why
       | .ok result =>
         match ComputedLet.read result.body with
-        | none => .error .untypable
+        | none => finishShared env result body
         | some tag => infer (ComputedLet.extend env tag) body := by
   rw [infer.eq_1,show inferBase env (.caseE source [(.bind,body)]) = .error .untypable from rfl]
 
@@ -529,7 +535,16 @@ theorem implemented_returns_are_sound : Sound infer := by
       | error why => simp [entered] at hit
       | ok result =>
         cases resolved : ComputedLet.read result.body with
-        | none => simp [entered,resolved] at hit
+        | none =>
+          cases ready : SharedMono.run env result body with
+          | none => simp [entered,resolved,finishShared,ready] at hit
+          | some picked =>
+            simp [entered,resolved,finishShared,ready] at hit
+            subst out
+            have both := SharedMono.run_sound env result body picked ready
+            exact ⟨both.1,fun t inst => by
+              obtain ⟨u,source,typed⟩ := both.2 t inst
+              exact LocalTyping.letMono ((rhsIH env result entered).2 u source) typed⟩
         | some tag =>
           simp [entered,resolved] at hit
           have good := ih (ComputedLet.extend env tag) out hit
@@ -607,7 +622,17 @@ theorem implemented_returns_are_sound : Sound infer := by
           | error why => simp [entered] at got
           | ok result =>
             cases read : ComputedLet.read result.body with
-            | none => simp [entered,read] at got
+            | none =>
+              cases okay : SharedMono.run env result body with
+              | none => simp [entered,read,finishShared,okay] at got
+              | some picked =>
+                simp [entered,read,finishShared,okay] at got
+                subst scheme
+                have both := SharedMono.run_sound env result body picked okay
+                exact ⟨both.1,fun t inst => by
+                  obtain ⟨u,sourceInst,typed⟩ := both.2 t inst
+                  exact SingleCase.bind_sound env source body u t
+                    ((sourceIH env result entered).2 u sourceInst) typed⟩
             | some tag =>
               simp [entered,read] at got
               have ready := armsIH (.bind,body) List.mem_cons_self

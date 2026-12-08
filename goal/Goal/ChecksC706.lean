@@ -292,7 +292,7 @@ def useLiteralLetArg : Expr := .app (.var 0) (.letE yes (.var 0))
 #guard succeeds projectionCallEnv useLiteralLetArg
 #guard !succeeds projectionCallEnv (.app (.var 0) (.letE count (.var 0)))
 #guard !succeeds emptyEnv (.letE yes (.var 1))
-#guard !succeeds emptyEnv (.letE (.app (.lam (.var 0)) (.lit .unit)) (.var 0))
+#guard succeeds emptyEnv (.letE (.app (.lam (.var 0)) (.lit .unit)) (.var 0))
 
 theorem literal_let_at_entry :
     Impl.infer emptyEnv literalLet = .ok (Impl.literalScheme .unit) := by
