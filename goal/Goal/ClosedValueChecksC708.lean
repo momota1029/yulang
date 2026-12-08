@@ -53,6 +53,6 @@ theorem open_lambda_is_not_promoted :
 #guard succeeds emptyEnv shadow
 #guard succeeds emptyEnv (.lam (.letE idExpr (.letE (.app (.var 0) count) (.var 0))))
 #guard !succeeds emptyEnv (.lam (.letE (.lam (.var 3)) (.lit .unit)))
-#guard !succeeds emptyEnv ChecksC705.innerCapturingApplication
+#guard succeeds emptyEnv ChecksC705.innerCapturingApplication
 
 end Yulang.Goal.ClosedValueChecksC708

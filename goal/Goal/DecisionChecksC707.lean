@@ -35,8 +35,8 @@ theorem rigid_arrow_succeeds : RecordDecision.check sourceArrow targetArrow = so
 theorem rigid_arrow_is_exact : Subtype sourceArrow targetArrow :=
   RecordDecision.check_sound _ _ rigid_arrow_succeeds
 
-theorem conservative_outside :
-    RecordDecision.check (.arrow .unit .unit) (.arrow ArrowDemandCounterexample.strong .unit) = none :=
+theorem formerly_unsupported_domain_is_rejected :
+    RecordDecision.check (.arrow .unit .unit) (.arrow ArrowDemandCounterexample.strong .unit) = some false :=
   rfl
 
 theorem all_cast_domain_is_necessary :
