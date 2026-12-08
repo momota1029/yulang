@@ -3,10 +3,10 @@
 cycle: 707
 status: running
 started: 2026-12-08T17:34:01.018Z
-updated: 2026-12-08T17:44:04.184Z
-elapsed_min: 10.05
-activity: Published the same-assignment computed let and bind-case packet; verifying independent instantiation of bounded value lets.
+updated: 2026-12-08T17:54:18.376Z
+elapsed_min: 20.29
+activity: Published symbolic mono and bounded value lets, lambda captures, and exhaustive constructor cases with ordered payload binders. Verifying symbolic case scrutinees without erasing source bounds.
 workspace: /tmp/yulang-goal-c707
 last_local_commit: none
-last_verified_code_commit: 0d0e79322748eb7f082199ff03667b24f4d0d57e
-resume_hint: Stage1 read back all 9 exact blobs. Shared body aliases use the same producer expression; actual pair model proves both payloads equal. Stage2 keeps all RHS boundaries per value occurrence.
+last_verified_code_commit: 4f6b4821e6c0f779b8a6a9e15b8f86b65433c897
+resume_hint: Stage4 build plus trust=0 passed; 25 C707 guards. Actual multi-arm synthesis maintains each branch's constraints. All fixed hashes unchanged.
