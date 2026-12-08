@@ -62,6 +62,6 @@ theorem unsupported_negative_tail_is_explicit :
 #guard succeeds emptyEnv nestedProject
 #guard succeeds emptyEnv (.lam (.letE (knownId .unit) (.letE (.app idExpr (.var 0)) (.var 0))))
 #guard !succeeds emptyEnv discardedBadRhs
-#guard !succeeds projectionCallEnv argumentWithTailParameter
+#guard succeeds projectionCallEnv argumentWithTailParameter
 
 end Yulang.Goal.MixedChecksC708

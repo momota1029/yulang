@@ -1,4 +1,5 @@
 import Goal.MixedMonoRoutes
+import Goal.ScopeRewrite
 import Goal.AliasBackward
 import Goal.BoundedValueLet
 import Goal.SharedMonoCoverage
@@ -42,7 +43,7 @@ abbrev arity (env : Env) : Nat := env.locals.length+1
 private def rawShared (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
   prefer (SharedMono.run env rhs body) (fun _ => MixedMono.run env rhs body)
 
-def shared (env : Env) (rhs : Scheme) := retry (rawShared env rhs) (arity env)
+def shared (env : Env) (rhs : Scheme) := ScopeRewrite.tryPlan (rawShared env rhs) (arity env)
 
 def bounded (env : Env) (rhs : Scheme) := retry (BoundedValueLet.run env rhs) (arity env)
 
@@ -53,26 +54,25 @@ private def rawLexical (env : Env) (term : Expr) : Option Scheme :=
 normalizing or changing the value test of the whole entry expression. -/
 def lexical (env : Env) (source : Expr) : Option Scheme :=
   match source with
-  | .lam _ => retry (rawLexical env) env.locals.length source
+  | .lam _ => ScopeRewrite.tryPlan (rawLexical env) env.locals.length source
   | _ => LexicalWitness.run env source
 
 private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
-    (LexicalWitness.run env source = some scheme ∨ MixedMono.runLexical env source = some scheme) ∨
-      ∃ target, normalize env.locals.length source = some target ∧ rawLexical env target = some scheme := by
-  cases source <;> try exact .inl (.inl found)
-  unfold lexical at found
-  rcases retry_shape _ _ _ _ found with early | later
-  · exact .inl (prefer_shape _ _ _ early)
-  · exact .inr later
+    ∃ target, ScopeRewrite.Plan env.locals.length source target ∧ rawLexical env target = some scheme := by
+  cases source
+  case lam body => exact ScopeRewrite.shape _ _ _ _ found
+  all_goals
+    simp only [lexical] at found
+    exact ⟨_,.keep,by simp [rawLexical,prefer,found]⟩
 
 private theorem inMono (env : Env) (u : MonoTy) (source target : Expr)
-    (changed : normalize (arity env) source = some target) {p : Polarity} (t : Ty Empty p) :
+    (changed : ScopeRewrite.Plan (arity env) source target) {p : Polarity} (t : Ty Empty p) :
     LocalTyping env.enums (SharedMono.scope env u) source t ↔
       LocalTyping env.enums (SharedMono.scope env u) target t := by
-  have sized : normalize (SharedMono.scope env u).length source = some target := by
+  have sized : ScopeRewrite.Plan (SharedMono.scope env u).length source target := by
     simpa [SharedMono.scope,SharedMono.scopeWith] using changed
-  exact typing_iff _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.mono⟩) _ _ sized t
+  exact ScopeRewrite.readback _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.mono⟩) sized t
 
 private theorem inBounded (env : Env) (rhs : Expr) (source target : Expr)
     (inhabited : ∃ u, Typing env rhs u)
@@ -85,9 +85,9 @@ private theorem inBounded (env : Env) (rhs : Expr) (source target : Expr)
   exact typing_iff _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.poly typed⟩) _ _ sized t
 
 private theorem inLexical (env : Env) (source target : Expr)
-    (changed : normalize env.locals.length source = some target) (t : MonoTy) :
+    (changed : ScopeRewrite.Plan env.locals.length source target) (t : MonoTy) :
     Typing env source t ↔ Typing env target t :=
-  typing_iff _ _ (signaturesLive _ _) _ _ (by simpa using changed) t
+  ScopeRewrite.readback _ _ (signaturesLive _ _) (by simpa using changed) t
 
 private theorem rawShared_sound (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : rawShared env rhs body = some result) :
@@ -101,13 +101,12 @@ theorem shared_sound (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : shared env rhs body = some result) :
     (∃ t, result.Instance t) ∧ ∀ t, result.Instance t →
       ∃ u, rhs.Instance u ∧ LocalTyping env.enums (SharedMono.scope env u) body t := by
-  rcases retry_shape _ _ _ _ found with before | ⟨target,changed,checked⟩
-  · exact rawShared_sound env rhs body result before
-  · obtain ⟨inhabited,proof⟩ := rawShared_sound env rhs target result checked
-    refine ⟨inhabited,?_⟩
-    intro t chosen
-    obtain ⟨u,rhsIn,typed⟩ := proof t chosen
-    exact ⟨u,rhsIn,(inMono env u body target changed t).mpr typed⟩
+  obtain ⟨target,changed,checked⟩ := ScopeRewrite.shape _ _ _ _ found
+  obtain ⟨inhabited,proof⟩ := rawShared_sound env rhs target result checked
+  refine ⟨inhabited,?_⟩
+  intro t chosen
+  obtain ⟨u,rhsIn,typed⟩ := proof t chosen
+  exact ⟨u,rhsIn,(inMono env u body target changed t).mpr typed⟩
 
 private theorem rawShared_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : rawShared env rhs body = some result) (host out : MonoTy)
@@ -121,10 +120,9 @@ theorem shared_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : shared env rhs body = some result) (host out : MonoTy)
     (val : rhs.Instance host) (typed : LocalTyping env.enums (SharedMono.scope env host) body out) :
     ∃ t, result.Instance t ∧ Subtype t out := by
-  rcases retry_shape _ _ _ _ found with before | ⟨target,changed,checked⟩
-  · exact rawShared_covers env rhs body result before host out val typed
-  · exact rawShared_covers env rhs target result checked host out val
-      ((inMono env host body target changed out).mp typed)
+  obtain ⟨target,changed,checked⟩ := ScopeRewrite.shape _ _ _ _ found
+  exact rawShared_covers env rhs target result checked host out val
+    ((inMono env host body target changed out).mp typed)
 
 theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : bounded env rhs body = some out)
@@ -154,25 +152,21 @@ theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
 theorem lexical_sound (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     (∃ type, scheme.Instance type) ∧ ∀ type, scheme.Instance type → Typing env source type := by
-  rcases lexical_shape env source scheme found with (old | mixed) | ⟨target,changed,checked⟩
-  · exact LexicalWitness.run_sound env source scheme old
-  · exact MixedMono.runLexical_sound env source scheme mixed
-  · have normalSound : (∃ type, scheme.Instance type) ∧ ∀ type, scheme.Instance type → Typing env target type := by
-      rcases prefer_shape _ _ _ checked with old | mixed
-      · exact LexicalWitness.run_sound env target scheme old
-      · exact MixedMono.runLexical_sound env target scheme mixed
-    exact ⟨normalSound.1,fun t member =>
-      (inLexical env source target changed t).mpr (normalSound.2 t member)⟩
+  obtain ⟨target,changed,checked⟩ := lexical_shape env source scheme found
+  have normalSound : (∃ type, scheme.Instance type) ∧ ∀ type, scheme.Instance type → Typing env target type := by
+    rcases prefer_shape _ _ _ checked with old | mixed
+    · exact LexicalWitness.run_sound env target scheme old
+    · exact MixedMono.runLexical_sound env target scheme mixed
+  exact ⟨normalSound.1,fun t member =>
+    (inLexical env source target changed t).mpr (normalSound.2 t member)⟩
 
 theorem lexical_covers (env : Env) (source : Expr) (scheme : Scheme) (t : MonoTy)
     (found : lexical env source = some scheme) (typed : Typing env source t) :
     ∃ u, scheme.Instance u ∧ Subtype u t := by
-  rcases lexical_shape env source scheme found with (old | mixed) | ⟨target,changed,checked⟩
-  · exact LexicalCoverage.lexical_witness_covers env source scheme t old typed
-  · exact MixedMono.runLexical_covers env source scheme t mixed typed
-  · have normal := (inLexical env source target changed t).mp typed
-    rcases prefer_shape _ _ _ checked with old | mixed
-    · exact LexicalCoverage.lexical_witness_covers env target scheme t old normal
-    · exact MixedMono.runLexical_covers env target scheme t mixed normal
+  obtain ⟨target,changed,checked⟩ := lexical_shape env source scheme found
+  have normal := (inLexical env source target changed t).mp typed
+  rcases prefer_shape _ _ _ checked with old | mixed
+  · exact LexicalCoverage.lexical_witness_covers env target scheme t old normal
+  · exact MixedMono.runLexical_covers env target scheme t mixed normal
 
 end Yulang.Goal.AliasRoutes
