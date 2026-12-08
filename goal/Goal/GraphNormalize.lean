@@ -1,5 +1,6 @@
 import Goal.FiniteGraphPacket
 import Goal.GraphStructural
+import Goal.GraphFreeDemand
 import Goal.Lexical
 
 set_option warningAsError true
@@ -167,10 +168,36 @@ theorem view_exact (s : Scheme) (t : MonoTy) :
     · rintro ⟨a,compatible,holds,body⟩
       exact ⟨a,compatible,(transformed_exact (n := s.parameters) a h).mpr holds,body⟩
 
+/-- Use the exact structural view first; then erase only free bare
+demand slots for the existence check. The result of inference never
+uses this reduced scheme as its public return. -/
+def working (s : Scheme) : Option Scheme := (view s).map GraphFreeDemand.prune
+
+private def someModel : Option Scheme → Prop
+  | none => False
+  | some s => ∃ t, s.Instance t
+
+theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
+  cases seen : view s with
+  | none =>
+    simp only [working,seen,Option.map_none,someModel]
+    refine ⟨False.elim,?_⟩
+    rintro ⟨t,fits⟩
+    have valid := (view_exact s t).mpr fits
+    simp only [seen] at valid
+  | some r =>
+    simp only [working,seen,Option.map_some,someModel]
+    rw [GraphFreeDemand.prune_equisatisfiable]
+    constructor
+    · rintro ⟨t,fit⟩
+      exact ⟨t,(view_exact s t).mp (by simpa only [seen] using fit)⟩
+    · rintro ⟨t,fit⟩
+      exact ⟨t,by simpa only [seen] using (view_exact s t).mpr fit⟩
+
 def eligible (s : Scheme) : Bool := s.parameters ≤ 64 && s.bounds.length ≤ 128
 
 def supported (s : Scheme) : Bool :=
-  eligible s && match view s with
+  eligible s && match working s with
   | none => true
   | some residual => residual.bounds.length ≤ 128 && FiniteGraphPacket.supported residual
 
@@ -179,7 +206,7 @@ conjunct splitting and evaluation of static constraints. Exceeding either
 cap or encountering an unsupported residual returns `none`. -/
 def decision (s : Scheme) : Option Bool :=
   if eligible s then
-    match view s with
+    match working s with
     | none => some false
     | some residual =>
       if residual.bounds.length ≤ 128 then FiniteGraphPacket.check residual else none
@@ -189,7 +216,7 @@ theorem supported_is_decided (s : Scheme) : (decision s).isSome = supported s :=
   unfold decision supported
   by_cases room : eligible s = true
   · simp only [room,Bool.true_and,ite_true]
-    cases h : view s with
+    cases h : working s with
     | none => rfl
     | some residual =>
       by_cases fit : residual.bounds.length ≤ 128
@@ -200,30 +227,29 @@ theorem supported_is_decided (s : Scheme) : (decision s).isSome = supported s :=
 
 theorem yes_has_model (s : Scheme) (hit : decision s = some true) : ∃ t, s.Instance t := by
   by_cases room : eligible s = true
-  · cases shaped : view s with
+  · cases shaped : working s with
     | none => simp [decision,room,shaped] at hit
     | some residual =>
       by_cases fit : residual.bounds.length ≤ 128
       · have ran : FiniteGraphPacket.check residual = some true := by
           simpa [decision,room,shaped,fit] using hit
-        obtain ⟨t,valid⟩ := FiniteGraphPacket.positive_model residual ran
-        have forward := (view_exact s t).mp
-        exact ⟨t,forward (by simpa only [shaped] using valid)⟩
+        apply (working_exact s).mp
+        simpa only [shaped,someModel] using FiniteGraphPacket.positive_model residual ran
       · simp [decision,room,shaped,fit] at hit
   · simp [decision,room] at hit
 
 theorem no_has_no_model (s : Scheme) (hit : decision s = some false) : ¬ ∃ t, s.Instance t := by
-  rintro ⟨t,member⟩
-  have valid := (view_exact s t).mpr member
+  intro member
+  have valid := (working_exact s).mpr member
   by_cases room : eligible s = true
-  · cases shaped : view s with
-    | none => simp only [shaped] at valid
+  · cases shaped : working s with
+    | none => simp only [shaped,someModel] at valid
     | some residual =>
       by_cases fit : residual.bounds.length ≤ 128
       · have ran : FiniteGraphPacket.check residual = some false := by
           simpa [decision,room,shaped,fit] using hit
         exact FiniteGraphPacket.negative_impossibility residual ran
-          ⟨t,by simpa only [shaped] using valid⟩
+          (by simpa only [shaped,someModel] using valid)
       · simp [decision,room,shaped,fit] at hit
   · simp [decision,room] at hit
 
@@ -238,6 +264,7 @@ theorem positive_complete (s : Scheme) (ready : supported s = true)
 
 #print axioms static_exact
 #print axioms view_exact
+#print axioms working_exact
 #print axioms yes_has_model
 #print axioms no_has_no_model
 
