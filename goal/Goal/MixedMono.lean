@@ -1,4 +1,5 @@
 import Goal.SharedMonoCoverage
+import Goal.ClosedValues
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -12,10 +13,12 @@ let is inside a lambda. A mono frame reads its original symbolic producer. -/
 inductive Frame (n : Nat) where
   | input (demand : Nat)
   | mono (producer : Ty (Fin n) .producer)
+  | encoded (scheme : Signature)
 
 def Frame.shift {n : Nat} : Frame n → Frame n
   | .input k => .input (k+1)
   | .mono t => .mono t
+  | .encoded sig => .encoded sig
 
 def pushInput {n : Nat} (frames : List (Frame n)) : List (Frame n) :=
   .input 0::frames.map Frame.shift
@@ -43,10 +46,11 @@ theorem demandRoot_shape {n : Nat} {frames : List (Frame n)} {e : Expr} {i j : N
       obtain ⟨rfl,rfl⟩ := found
       exact ⟨rfl,picked⟩
     | mono t => simp [root,picked] at found
+    | encoded sig => simp [root,picked] at found
 
 def Frame.isInput {n : Nat} : Frame n → Bool
   | .input _ => true
-  | .mono _ => false
+  | .mono _ | .encoded _ => false
 
 /-- Whether a demand at the result can reach an original lambda binder
 without a producer judgement. A let may hide such a path even though the
@@ -57,6 +61,25 @@ def tailInput (flags : List Bool) : Expr → Bool
   | .letE _ body => tailInput (false::flags) body
   | _ => false
 termination_by structural e => e
+
+/- Signature read windows must accommodate both ambient declarations and
+the closed introductions discovered in this expression. -/
+mutual
+  def valueBudget : Expr → Nat
+    | .lam e | .field e _ => valueBudget e
+    | .app f a => max (valueBudget f) (valueBudget a)
+    | .letE rhs body =>
+      max (if ClosedValues.closedIntro 0 rhs then Intro.binderCount rhs else 0)
+        (max (valueBudget rhs) (valueBudget body))
+    | .record rows => rowBudget rows
+    | _ => 0
+  termination_by structural e => e
+
+  def rowBudget : List (Nat × Expr) → Nat
+    | [] => 0
+    | (_,head)::rest => max (valueBudget head) (rowBudget rest)
+  termination_by structural rows => rows
+end
 
 mutual
   def width (bank : Nat) : Expr → Nat
@@ -84,6 +107,10 @@ mutual
     | .var i =>
       match frames[i]? with
       | some (.mono t) => some ⟨t,[],[]⟩
+      | some (.encoded sig) =>
+        if room : start+sig.parameters≤n ∧ sig.parameters≤bank then
+          some ⟨renamedSignature sig start room.1,[],[]⟩
+        else none
       | some (.input demand) =>
         if room : start<n then
           let key : Fin n := ⟨start,room⟩
@@ -111,7 +138,12 @@ mutual
                 (fun a => call f input output (.accepts a.body (.param input)::a.bounds) a.needs)
       else none
     | .letE rhs body =>
-      if rhs.isValue then none else
+      if rhs.isValue then
+        match ClosedValues.encode env rhs with
+        | none => none
+        | some sig =>
+          if sig.parameters≤bank then emit env bank (.encoded sig::frames) start body else none
+      else
         match emit env bank frames start rhs with
         | none => none
         | some right =>
@@ -146,6 +178,8 @@ inductive Scope {n : Nat} (env : Env) (a : Assignment n) (demands : List Demand)
       Scope env a demands rest ctx → Scope env a demands (.input form::rest) (.parameter d::ctx)
   | computed {code rest ctx} :
       Scope env a demands rest ctx → Scope env a demands (.mono code::rest) (.mono (code.subst a)::ctx)
+  | encoded {rhs sig rest ctx} : ClosedValues.encode env rhs = some sig →
+      Scope env a demands rest ctx → Scope env a demands (.encoded sig::rest) (.poly rhs ctx::ctx)
 
 theorem Scope.shifted {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
@@ -154,6 +188,7 @@ theorem Scope.shifted {n : Nat} {env : Env} {a : Assignment n} {demands : List D
   | base => exact .base
   | argument found scope ih => exact .argument found ih
   | computed scope ih => exact .computed ih
+  | encoded proof scope ih => exact .encoded proof ih
 
 theorem Scope.lambda {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
@@ -175,7 +210,7 @@ theorem Scope.input_read {n : Nat} {env : Env} {a : Assignment n} {demands : Lis
       subst input
       rfl
     | succ i => exact ih i atFrame
-  | computed r ih =>
+  | computed r ih | encoded _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
@@ -197,6 +232,29 @@ theorem Scope.mono_read {n : Nat} {env : Env} {a : Assignment n} {demands : List
       subst u
       rfl
     | succ i => exact ih i atFrame
+  | encoded _ r ih =>
+    cases i with
+    | zero => simp at atFrame
+    | succ i => exact ih i atFrame
+
+theorem Scope.encoded_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+    (i : Nat) (sig : Signature) (atFrame : frames[i]? = some (.encoded sig)) :
+    ∃ rhs captured, ctx[i]? = some (.poly rhs captured) ∧
+      ClosedValues.encode env rhs = some sig := by
+  induction r generalizing i with
+  | base => simp at atFrame
+  | argument found r ih | computed r ih =>
+    cases i with
+    | zero => simp at atFrame
+    | succ i => exact ih i atFrame
+  | encoded good r ih =>
+    cases i with
+    | zero =>
+      simp at atFrame
+      subst sig
+      exact ⟨_,_,rfl,good⟩
+    | succ i => exact ih i atFrame
 
 theorem Scope.ambient_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
@@ -208,7 +266,7 @@ theorem Scope.ambient_read {n : Nat} {env : Env} {a : Assignment n} {demands : L
     cases i with
     | zero => simp at atFrame
     | succ i => simpa using ih i atFrame
-  | computed r ih =>
+  | computed r ih | encoded _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => simpa using ih i atFrame

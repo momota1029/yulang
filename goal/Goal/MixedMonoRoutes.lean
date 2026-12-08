@@ -7,8 +7,11 @@ namespace Yulang.Goal.MixedMono
 
 open Lexical SharedMonoCoverage
 
-abbrev bank (env : Env) : Nat := Intro.signatureCapacity env.locals
-abbrev bodyWidth (env : Env) (e : Expr) := width (bank env) e
+abbrev bank (env : Env) (term : Expr) : Nat := max (Intro.signatureCapacity env.locals) (valueBudget term)
+abbrev bodyWidth (env : Env) (e : Expr) := width (bank env e) e
+
+theorem bankEnough (env : Env) (term : Expr) : ∀ s ∈ env.locals, s.parameters ≤ bank env term :=
+  fun s h => Nat.le_trans (Intro.le_signatureCapacity s h) (Nat.le_max_left _ _)
 abbrev count (env : Env) (rhs : Scheme) (e : Expr) := rhs.parameters+bodyWidth env e
 
 def anchor (env : Env) (rhs : Scheme) (e : Expr) : Ty (Fin (count env rhs e)) .producer :=
@@ -18,7 +21,7 @@ abbrev build (env : Env) (rhs : Scheme) (e : Expr) (pack : Packet (count env rhs
   ⟨count env rhs e,rhs.bounds.map (Apply.mapBound (Apply.leftIndex (bodyWidth env e))) ++ pack.bounds,pack.body⟩
 
 def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
-  match emit env (bank env) [.mono (anchor env rhs body)] rhs.parameters body with
+  match emit env (bank env body) [.mono (anchor env rhs body)] rhs.parameters body with
   | none => none
   | some pack =>
     let result := build env rhs body pack
@@ -26,10 +29,10 @@ def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
 
 theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : run env rhs body = some result) :
-    ∃ pack, emit env (bank env) [.mono (anchor env rhs body)] rhs.parameters body = some pack ∧
+    ∃ pack, emit env (bank env body) [.mono (anchor env rhs body)] rhs.parameters body = some pack ∧
       result = build env rhs body pack ∧ LexicalWitness.hasWitness result = true ∧ pack.needs=[] := by
   unfold run at found
-  cases wherePack : emit env (bank env) [.mono (anchor env rhs body)] rhs.parameters body with
+  cases wherePack : emit env (bank env body) [.mono (anchor env rhs body)] rhs.parameters body with
   | none => simp [wherePack] at found
   | some pack =>
     by_cases good : (pack.needs.isEmpty && LexicalWitness.hasWitness (build env rhs body pack)) = true
@@ -101,7 +104,7 @@ theorem run_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
   have scope : Scope env base [] [.mono (anchor env rhs body)] (SharedMono.scope env (rhs.body.subst a)) := by
     rw [← rootSame]
     exact .computed .base
-  obtain ⟨final,model,low⟩ := covers (bank env) (count env rhs body) Intro.le_signatureCapacity typed
+  obtain ⟨final,model,low⟩ := covers (bank env body) (count env rhs body) (bankEnough env body) typed
     _ [] base rhs.parameters rhs.parameters pack scope (Nat.le_refl _) baseOk stable built True.intro
   refine ⟨pack.body.subst final,⟨final,model.compatible,?_,rfl⟩,low⟩
   have preserved : (fun p i => final p (move i)) = a := by
@@ -119,7 +122,7 @@ theorem run_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
   cases b <;> exact membership
 
 def runLexical (env : Env) (term : Expr) : Option Scheme :=
-  match emit (n := bodyWidth env term) env (bank env) [] 0 term with
+  match emit (n := bodyWidth env term) env (bank env term) [] 0 term with
   | none => none
   | some pack =>
     let result : Scheme := ⟨bodyWidth env term,pack.bounds,pack.body⟩
@@ -128,11 +131,11 @@ def runLexical (env : Env) (term : Expr) : Option Scheme :=
 theorem runLexical_shape (env : Env) (term : Expr) (result : Scheme)
     (found : runLexical env term = some result) :
     ∃ pack : Packet (bodyWidth env term),
-      emit env (bank env) [] 0 term = some pack ∧
+      emit env (bank env term) [] 0 term = some pack ∧
       result = ⟨bodyWidth env term,pack.bounds,pack.body⟩ ∧
       LexicalWitness.hasWitness result = true ∧ pack.needs=[] := by
   unfold runLexical at found
-  cases wherePack : emit (n := bodyWidth env term) env (bank env) [] 0 term with
+  cases wherePack : emit (n := bodyWidth env term) env (bank env term) [] 0 term with
   | none => simp [wherePack] at found
   | some pack =>
     let chosen : Scheme := ⟨bodyWidth env term,pack.bounds,pack.body⟩
@@ -152,7 +155,7 @@ theorem runLexical_sound (env : Env) (term : Expr) (result : Scheme)
   obtain ⟨pack,built,rfl,witness,empty⟩ := runLexical_shape env term result found
   refine ⟨LexicalWitness.witnessed _ witness,?_⟩
   rintro t ⟨a,well,bounds,rfl⟩
-  exact emit_sound env (bank env) a well term [] [] _ 0 pack .base built
+  exact emit_sound env (bank env term) a well term [] [] _ 0 pack .base built
     (fun b hb => by cases b <;> exact bounds _ hb) (by simp [empty])
 
 theorem runLexical_covers (env : Env) (term : Expr) (result : Scheme) (t : MonoTy)
@@ -161,7 +164,7 @@ theorem runLexical_covers (env : Env) (term : Expr) (result : Scheme) (t : MonoT
   obtain ⟨pack,built,rfl,_,_⟩ := runLexical_shape env term result found
   let base : Assignment (bodyWidth env term) := fun _ _ => .any
   have stable : FrameStability [] base 0 := by intro _ _ _ _ _ absent; simp at absent
-  obtain ⟨a,model,low⟩ := covers (bank env) (bodyWidth env term) Intro.le_signatureCapacity typed
+  obtain ⟨a,model,low⟩ := covers (bank env term) (bodyWidth env term) (bankEnough env term) typed
     [] [] base 0 0 pack .base (Nat.le_refl _) Intro.anyCompatible stable built True.intro
   exact ⟨pack.body.subst a,⟨a,model.compatible,fun b mem => by cases b <;> exact model.bounds _ mem,rfl⟩,low⟩
 

@@ -50,6 +50,14 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
         simp [emit,selected] at returned
         subst pack
         exact LocalTyping.var (scope.mono_read i t selected) BindingTyping.mono
+      | encoded sig =>
+        by_cases room : start+sig.parameters≤n ∧ sig.parameters≤Bank
+        · simp [emit,selected,room] at returned
+          subst pack
+          obtain ⟨rhs,saved,look,enc⟩ := scope.encoded_read i sig selected
+          exact LocalTyping.var look (BindingTyping.poly
+            (ClosedValues.sound env rhs sig saved enc _ (signature_instance a ok sig start room.1)))
+        · simp [emit,selected,room] at returned
       | input j =>
         by_cases room : start<n
         · simp [emit,selected,room] at returned
@@ -82,7 +90,16 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
   case letE =>
     intro rhs body lhsIH bodyIH frames locals ctx start pack scope read hs needs
     by_cases val : rhs.isValue = true
-    · simp [emit,val] at read
+    · cases recoded : ClosedValues.encode env rhs with
+      | none => simp [emit,val,recoded] at read
+      | some sig =>
+        by_cases fits : sig.parameters≤Bank
+        · have next : emit env Bank (.encoded sig::frames) start body = some pack :=
+            by simpa [emit,val,recoded,fits] using read
+          obtain ⟨u,inhabited⟩ := ClosedValues.live env rhs sig ctx recoded
+          exact LocalTyping.letValue val inhabited
+            (bodyIH _ locals _ start pack (.encoded recoded scope) next hs needs)
+        · simp [emit,val,recoded,fits] at read
     · cases first : emit env Bank frames start rhs with
       | none => simp [emit,val,first] at read
       | some source =>

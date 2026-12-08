@@ -20,7 +20,7 @@ theorem Scope.input_present {n : Nat} {env : Env} {a : Assignment n} {locals : L
       subst j
       exact ⟨_,found,rfl⟩
     | succ i => exact ih i seen
-  | computed scope ih =>
+  | computed scope ih | encoded _ scope ih =>
     cases i with
     | zero => simp at seen
     | succ i => exact ih i seen
@@ -55,6 +55,16 @@ private theorem lowerHead {enums : List EnumDecl} {ctx : List Binding} {term : E
   cases inst
   exact LocalTyping.subsume (LocalTyping.var found BindingTyping.mono) below
 
+private theorem polyHead {enums : List EnumDecl} {ctx : List Binding} {term rhs : Expr}
+    {value : MonoTy} {p : Polarity} {ty : Ty Empty p}
+    (produced : LocalTyping enums ctx rhs value)
+    (before : LocalTyping enums (.mono value::ctx) term ty) :
+    LocalTyping enums (.poly rhs ctx::ctx) term ty := by
+  apply LiteralLet.transport before (.cons (.direct ?_) (LiteralLet.sameContext _ _))
+  intro p t scope ix found inst
+  cases inst
+  exact LocalTyping.var found (BindingTyping.poly produced)
+
 private def CoveredUpTo (env : Env) (bank n bound : Nat) : Prop :=
   ∀ (ctx : List Binding) (expr : Expr) {p : Polarity} {type : Ty Empty p},
     sizeOf expr ≤ bound →
@@ -83,6 +93,28 @@ private theorem coverStep {env : Env} (bank n : Nat)
         simp [MixedMono.emit,f] at hit
         subst pack
         exact ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl,by simp⟩,Order.subtype_refl _⟩
+      | encoded sig =>
+        obtain ⟨rhs,captured,atCtx,code⟩ := scope.encoded_read i sig f
+        have same := Option.some.inj (looked.symm.trans atCtx)
+        subst binding
+        cases raw with
+        | poly source =>
+          by_cases room : start+sig.parameters≤n ∧ sig.parameters≤bank
+          · simp [MixedMono.emit,f,room] at hit
+            subst pack
+            have witness : ∃ u, sig.Instance u ∧
+                (match mode with | .producer => Subtype u ty | .demand => Accepts CastTable.empty u ty) := by
+              cases mode with
+              | producer => exact ClosedValues.covers env rhs sig captured code ty source
+              | demand => exact ClosedValues.covers_demand env rhs sig captured code ty source
+            obtain ⟨u,⟨original,ok,_,instanceEq⟩,fact⟩ := witness
+            let answer := insertRead base original start
+            have physical : (renamedSignature sig start room.1).subst answer = u :=
+              (insert_read sig base original start room.1).trans instanceEq
+            refine ⟨answer,⟨insert_ok base original start baseOk ok,by simp [BoundModel],
+              insert_kept base original start limit widthOk,by simp⟩,?_⟩
+            cases mode <;> simpa only [Result,physical] using fact
+          · simp [MixedMono.emit,f,room] at hit
       | input j =>
         cases mode with
         | demand =>
@@ -152,12 +184,37 @@ private theorem coverStep {env : Env} (bank n : Nat)
         Order.subtype_trans (FunctionOrder.arrow_domain _ (LexicalCoverage.savedMeet old))
           (FunctionOrder.arrow_result lower input)⟩
   case letValue =>
-    intro mode ctx rhs r body out value hR hB rIH bIH big frames locals base limit start pack scope later well stable got _
-    simp [MixedMono.emit,value] at got
+    intro mode ctx rhs r body out value hR hB rIH bIH big frames locals base limit start pack scope later well stable got admiss
+    cases recoded : ClosedValues.encode env rhs with
+    | none => simp [MixedMono.emit,value,recoded] at got
+    | some sig =>
+      by_cases fit : sig.parameters≤bank
+      · have continuation : MixedMono.emit env bank (.encoded sig::frames) start body = some pack :=
+          by simpa [MixedMono.emit,value,recoded,fit] using got
+        have safe : Admissible (.encoded sig::frames) body mode := by
+          cases mode with
+          | producer => exact True.intro
+          | demand => exact admiss
+        exact bIH (by simp only [Expr.letE.sizeOf_spec] at big; omega) _ locals base limit start pack
+          (.encoded recoded scope) later well (stable.encoded sig) continuation safe
+      · simp [MixedMono.emit,value,recoded,fit] at got
   case letMono =>
     intro mode ctx rhs r body out hR hB rIH bIH big frames locals base limit start pack scope later well stable got admiss
     by_cases value : rhs.isValue = true
-    · simp [MixedMono.emit,value] at got
+    · cases recoded : ClosedValues.encode env rhs with
+      | none => simp [MixedMono.emit,value,recoded] at got
+      | some sig =>
+        by_cases fit : sig.parameters≤bank
+        · have continuation : MixedMono.emit env bank (.encoded sig::frames) start body = some pack :=
+            by simpa [MixedMono.emit,value,recoded,fit] using got
+          have safe : Admissible (.encoded sig::frames) body mode := by
+            cases mode with
+            | producer => exact True.intro
+            | demand => exact admiss
+          have bodySmall : sizeOf body<bound := by simp only [Expr.letE.sizeOf_spec] at big; omega
+          exact smaller (sizeOf body) bodySmall _ body (Nat.le_refl _) (polyHead hR hB) _ locals base limit
+            start pack (.encoded recoded scope) later well (stable.encoded sig) continuation safe
+        · simp [MixedMono.emit,value,recoded,fit] at got
     · cases builtR : MixedMono.emit env bank frames start rhs with
       | none => simp [MixedMono.emit,value,builtR] at got
       | some lhs =>

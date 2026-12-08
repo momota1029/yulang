@@ -18,6 +18,7 @@ theorem sameFrames_shift {n : Nat} {a b : Assignment n} {frames : List (Frame n)
   · obtain ⟨prev,used,shape⟩ := List.mem_map.mp other
     cases prev with
     | input j => cases shape
+    | encoded sig => cases shape
     | mono u =>
       change Frame.mono u = Frame.mono t at shape
       cases shape
@@ -42,6 +43,8 @@ theorem Scope.interpret_eq {n : Nat} {env : Env} {a b : Assignment n} {demands :
   | computed old ih =>
     rw [eq _ List.mem_cons_self]
     exact .computed (ih (fun u mem => eq u (List.mem_cons_of_mem _ mem)))
+  | encoded proof old ih =>
+    exact .encoded proof (ih (fun u mem => eq u (List.mem_cons_of_mem _ mem)))
 
 private theorem letLocality {n : Nat} (a b : Assignment n) (lhs rhs : Packet n)
     (left : InterpretEq a b lhs) (right : InterpretEq a b rhs) :
@@ -103,6 +106,22 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
         simp [emit,found] at hit
         subst packet
         exact ⟨framesEq t (List.mem_of_getElem? found),by simp,by simp⟩
+      | encoded sig =>
+        by_cases room : start+sig.parameters≤n ∧ sig.parameters≤bank
+        · simp [emit,found,room] at hit
+          subst packet
+          let move : Fin sig.parameters → Fin n := fun j => ⟨start+j.val,by have l := j.isLt; omega⟩
+          refine ⟨?_,by simp,by simp⟩
+          change ((sig.body.toTy .producer).subst (fun _ i => .param (move i))).subst a =
+            ((sig.body.toTy .producer).subst (fun _ i => .param (move i))).subst b
+          rw [Apply.subst_rename,Apply.subst_rename]
+          congr 1
+          funext p j
+          have inside := j.isLt
+          have cap := room.2
+          exact agree p (move j) (by change start≤start+j.val; omega)
+            (by change start+j.val<start+max 1 bank; omega)
+        · simp [emit,found,room] at hit
       | input j =>
         by_cases room : start<n
         · simp [emit,found,room] at hit
@@ -146,7 +165,19 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
     intro rhs body rhsIH bodyIH frames start packet hit framesEq agrees
     have agree : Agree a b start (width bank rhs+width bank body) := agrees
     by_cases value : rhs.isValue = true
-    · simp [emit,value] at hit
+    · cases code : ClosedValues.encode env rhs with
+      | none => simp [emit,value,code] at hit
+      | some sig =>
+        by_cases room : sig.parameters≤bank
+        · have next : emit env bank (.encoded sig::frames) start body = some packet :=
+            by simpa [emit,value,code,room] using hit
+          have stable : SameFrames a b (.encoded sig::frames) := by
+            intro u seen
+            rcases List.mem_cons.mp seen with impossible | present
+            · cases impossible
+            · exact framesEq u present
+          exact bodyIH _ _ _ next stable (fun p i lo hi => agree p i lo (by omega))
+        · simp [emit,value,code,room] at hit
     · cases read : emit env bank frames start rhs with
       | none => simp [emit,value,read] at hit
       | some left =>

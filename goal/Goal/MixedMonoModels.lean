@@ -15,6 +15,14 @@ theorem FrameStability.shift {n : Nat} {frames : List (Frame n)} {base : Assignm
     FrameStability (pushInput frames) base limit :=
   fun a b ka kb => sameFrames_shift (h a b ka kb)
 
+theorem FrameStability.encoded {n : Nat} {frames : List (Frame n)}
+    {base : Assignment n} {limit : Nat} (h : FrameStability frames base limit) (sig : Signature) :
+    FrameStability (.encoded sig::frames) base limit := by
+  intro a b ka kb u seen
+  rcases List.mem_cons.mp seen with impossible | tail
+  · cases impossible
+  · exact h a b ka kb u tail
+
 theorem kept_trans {n : Nat} {base middle a : Assignment n} {limit cut : Nat}
     (first : Kept base middle limit) (second : Kept middle a cut) (later : limit ≤ cut) :
     Kept base a limit := by

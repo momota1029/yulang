@@ -232,10 +232,26 @@ theorem double_computed_gap :
 
 abbrev innerValue : Expr := .lam (.letE (.lam (.var 0)) (.app (.var 0) (.lit .unit)))
 
-/-- A non-alias value under a lambda still needs a new scope rule after the
-mixed computed-let route. -/
+/-- The checked value signature is no longer an alias in this example. -/
 theorem lexical_value_gap :
-    Typing empty innerValue (.arrow .any .unit) ∧ Impl.infer empty innerValue = .error .untypable := by
+    Typing empty innerValue (.arrow .any .unit) ∧
+      AliasScope.normalize 0 innerValue = none := by
+  refine ⟨?_,rfl⟩
+  apply LocalTyping.lam
+  apply LocalTyping.letMono (type := .arrow .unit .unit)
+  · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
+      (PolarView.demandView_guarantees (.unit : MonoTy))))
+  · exact LocalTyping.app (input := .unit) (LocalTyping.var rfl BindingTyping.mono)
+      (LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl))
+
+abbrev innerCapturedValue : Expr :=
+  .lam (.letE (.lam (.var 1)) (.app (.var 0) (.lit .unit)))
+
+/-- A value capturing the surrounding parameter cannot be promoted to an
+independent closed signature. The actual entry still lacks this closure. -/
+theorem lexical_captured_value_gap :
+    Typing empty innerCapturedValue (.arrow .unit .unit) ∧
+      Impl.infer empty innerCapturedValue = .error .untypable := by
   refine ⟨?_,by rw [Impl.infer.eq_1]; rfl⟩
   apply LocalTyping.lam
   apply LocalTyping.letMono (type := .arrow .unit .unit)
@@ -246,8 +262,8 @@ theorem lexical_value_gap :
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty _ _ lexical_value_gap.1
-  rw [lexical_value_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty _ _ lexical_captured_value_gap.1
+  rw [lexical_captured_value_gap.2] at hit
   cases hit
 
 end Yulang.Goal.ChecksC705
