@@ -4,6 +4,7 @@ import Goal.ArrowOrderExact
 import Goal.GroundCheck
 import Goal.ExactRecord
 import Goal.AtomUnionOrder
+import Goal.AtomDomain
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -28,13 +29,48 @@ theorem rigid_represents (d : Demand) (p : MonoTy) (selected : rigid d = some p)
     rw [← BoundlessLet.reads_exact d tag read]
     exact AnnotationViews.holds_eq CastTable.empty k tag q
 
+inductive DomainPlan where
+  | represented (argument : MonoTy)
+  | atomic (requirements : AtomDomain.Tree)
+
+def domainPlan (d : Demand) : Option DomainPlan :=
+  match rigid d with
+  | some t => some (.represented t)
+  | none => (AtomDomain.read d).map .atomic
+
+def DomainPlan.check (plan : DomainPlan) (actual : Demand) : Bool :=
+  match plan with
+  | .represented t => GroundCheck.accepts t actual
+  | .atomic tree => AtomDomain.within tree.heads actual
+
+theorem chosen_domain_exact (input target : Demand) (output desired : MonoTy)
+    (plan : DomainPlan) (chosen : domainPlan target = some plan) :
+    Subtype (.arrow input output) (.arrow target desired) ↔
+      plan.check input = true ∧ Subtype output desired := by
+  unfold domainPlan at chosen
+  cases r : rigid target with
+  | some arg =>
+    simp [r] at chosen
+    subst plan
+    exact (ArrowOrderExact.rigid_domain_iff input target output desired arg
+      (rigid_represents target arg r)).trans (and_congr (GroundCheck.accepts_iff _ _).symm Iff.rfl)
+  | none =>
+    cases dec : AtomDomain.read target with
+    | none => simp [r,dec] at chosen
+    | some tree =>
+      simp [r,dec] at chosen
+      subst plan
+      rw [AtomDomain.read_type target tree dec]
+      exact (ArrowOrderExact.subtype_iff input tree.demand output desired).trans
+        (and_congr (AtomDomain.exact input tree) Iff.rfl)
+
 /- A closed fragment of the all-cast *target* type: top, rigid heads,
-bottom, records with supported payloads, and arrows with annotation-shaped demands and
+bottom, records with supported payloads, and arrows with represented or atomic-conjunction demands and
 supported results. The source can be any pure closed producer. -/
 mutual
   def supported : {p : Polarity} → Ty Empty p → Bool
     | _,.record fields => rowsSupported fields
-    | .producer,.arrow d tail => (rigid d).isSome && supported tail
+    | .producer,.arrow d tail => (domainPlan d).isSome && supported tail
     | .producer,.union left right => (AtomUnionOrder.read (.union left right)).isSome
     | _,.any | _,.never | _,.int | _,.bool | _,.unit | _,.nominal _ => true
     | _,_ => false
@@ -129,13 +165,13 @@ def decideAt : Nat → MonoTy → MonoTy → Bool
       | none => false
       | some tree => AtomUnionOrder.check p tree.heads
     | .arrow input out =>
-      match rigid input with
+      match domainPlan input with
       | none => false
-      | some repr =>
+      | some plan =>
         match p with
         | .never => true
         | .union l r => decideAt fuel l t && decideAt fuel r t
-        | .arrow d r => GroundCheck.accepts repr d && decideAt fuel r out
+        | .arrow d r => plan.check d && decideAt fuel r out
         | _ => false
     | .record fields =>
       match p with
@@ -180,9 +216,9 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
         rw [decoded,known]
         exact AtomUnionOrder.check_exact source tree
     | arrow input output =>
-      cases choice : rigid input with
+      cases choice : domainPlan input with
       | none => simp [supported,choice] at fits
-      | some repr =>
+      | some plan =>
         have outputOK : supported output = true := by
           simpa [supported,choice] using fits
         cases source with
@@ -196,9 +232,8 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
         | arrow d r =>
           have total : (1+nodeCount d+nodeCount r)+(1+nodeCount input+nodeCount output)<fuel+1 := size
           have h := ih r output outputOK (by omega)
-          have expose := ArrowOrderExact.rigid_domain_iff d input r output repr (rigid_represents input repr choice)
+          have expose := chosen_domain_exact d input r output plan choice
           simp only [decideAt,choice,Bool.and_eq_true,h,expose]
-          exact and_congr (GroundCheck.accepts_iff repr d) Iff.rfl
         | _ =>
           simp only [decideAt,choice]
           refine ⟨fun no => by contradiction,?_⟩
