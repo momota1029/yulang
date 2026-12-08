@@ -11814,3 +11814,9 @@ import Yulang.I146CapturedIdentityTypingC703
 import Yulang.I146CapturedRecordSourceC703
 import Yulang.I146CapturedIdentityVisitC703
 import Yulang.I146CapturedRecordModelsC703
+
+import Yulang.I146CapturedRecordUseVisitC703
+import Yulang.I146CapturedRecordOwnershipC703
+import Yulang.I146CapturedRecordUseSemanticsC703
+import Yulang.I146CapturedRecordUsePublicC703
+import Yulang.I146CapturedRecordCrossC703

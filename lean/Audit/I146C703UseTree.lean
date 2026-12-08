@@ -1,0 +1,15 @@
+import Yulang.I146CapturedRecordCrossC703
+
+#print axioms Yulang.I146.C703.Capture.captured_record_rhs_is_saved_with_all_of_its_issued_slots
+#print axioms Yulang.I146.C703.Capture.actual_read_of_the_saved_closure_advances_by_its_original_span
+#print axioms Yulang.I146.C703.Capture.actual_nested_let_uses_only_the_computed_artifacts
+#print axioms Yulang.I146.C703.Capture.the_saved_body_uses_no_transient_identity_slot
+#print axioms Yulang.I146.C703.Capture.when_freshened_every_referenced_slot_is_owned
+#print axioms Yulang.I146.C703.Capture.call_reads_the_exact_argument_and_no_transient_slot
+#print axioms Yulang.I146.C703.Capture.every_ordinary_escape_instantiation_is_representable
+#print axioms Yulang.I146.C703.Capture.actual_nested_capture_is_exact_for_all_named_assignments
+#print axioms Yulang.I146.C703.Capture.actual_nested_capture_yields_the_shared_draft
+#print axioms Yulang.I146.C703.Capture.readback_retains_independent_named_models
+#print axioms Yulang.I146.C703.Capture.arbitrary_captured_records_and_finite_use_trees_have_one_exact_checked_return
+#print axioms Yulang.I146.C703.Capture.Cross.previous_cross_control_has_exact_checked_models
+#print axioms Yulang.I146.C703.Capture.Cross.four_capture_reads_are_charged_at_each_of_the_four_independent_uses
