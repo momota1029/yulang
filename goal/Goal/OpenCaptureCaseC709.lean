@@ -1,5 +1,6 @@
 import Goal.TaggedCaseChecksC709
 import Goal.InlineChecksC709
+import Goal.SharedSourceChecksC711
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -33,10 +34,37 @@ theorem original_expression_is_typed : Typing env source (.arrow (.nominal 0) de
     (LocalTyping.app (input := .any) (LocalTyping.var rfl (BindingTyping.poly saved_value_has_a_type))
       (LocalTyping.check (LocalTyping.lit (value := .unit)) (FunctionOrder.acceptsAny _ _)))
 
+/-- The concrete copies still have independently verified legacy
+witnesses. Use the public route theorem rather than reducing every
+new exact search in the executable to a constructor by conversion. -/
+private theorem actual_from_checked_copy (body : Expr)
+    (checks : (SharedSourceChecksC711.raw env (InlineGuard.under env.locals.length (.lam body))).any
+      (fun s => LexicalWitness.verifies s (LexicalWitness.proposal s)) = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  let term := InlineGuard.under env.locals.length (.lam body)
+  change (SharedSourceChecksC711.raw env term).any
+    (fun s => LexicalWitness.verifies s (LexicalWitness.proposal s)) = true at checks
+  cases built : MixedMono.emit (n := MixedMono.bodyWidth env term)
+      env (MixedMono.bank env term) [] 0 term with
+  | none => simp [SharedSourceChecksC711.raw,built] at checks
+  | some p =>
+    by_cases empty : p.needs = []
+    · let scheme : Scheme := ⟨MixedMono.bodyWidth env term,p.bounds,p.body⟩
+      have good : LexicalWitness.verifies scheme (LexicalWitness.proposal scheme) = true := by
+        simpa [SharedSourceChecksC711.raw,built,empty,scheme] using checks
+      have passed : MixedMono.runLexical env term = some scheme := by
+        have witness := LexicalWitness.first_proposal_accepts scheme good
+        simp [MixedMono.runLexical,built,empty,scheme] at witness ⊢
+        exact witness
+      obtain ⟨result,ready⟩ := AliasRoutes.lexical_succeeds_after_copied_lambda env body scheme passed
+      cases earlier : Impl.inferFast env (.lam body) with
+      | ok s => exact ⟨s,Impl.keepBase env _ _ (by simp [Impl.inferBase,earlier])⟩
+      | error why => exact ⟨result,Impl.keepBase env _ _ (by simp [Impl.inferBase,earlier,ready])⟩
+    · simp [SharedSourceChecksC711.raw,built,empty] at checks
+
 theorem captured_tagged_value_reaches_actual_infer :
-    ∃ scheme, Impl.infer env source = .ok scheme := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl⟩
+    ∃ scheme, Impl.infer env source = .ok scheme :=
+  actual_from_checked_copy _ rfl
 
 theorem returned_tagged_value_covers_all_types :
     ∃ scheme, Impl.infer env source = .ok scheme ∧
@@ -64,9 +92,8 @@ theorem arm_internal_read_has_original_typing :
         (FunctionOrder.acceptsAny _ _))
 
 theorem reads_in_tagged_arms_are_accepted :
-    ∃ scheme, Impl.infer env usedInsideTags = .ok scheme := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl⟩
+    ∃ scheme, Impl.infer env usedInsideTags = .ok scheme :=
+  actual_from_checked_copy _ rfl
 
 theorem original_arm_types_are_covered :
     ∃ scheme, Impl.infer env usedInsideTags = .ok scheme ∧

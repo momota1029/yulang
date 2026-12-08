@@ -919,12 +919,30 @@ private theorem joined_record_compatible (scheme : Scheme) :
       (JoinCallableProposal.propose_record_compatible _ _
         (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible))))
 
+def proposeViaRecordFormal (scheme : Scheme) : Assignment scheme.parameters :=
+  let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)
+  let evidence := JoinCallableProposal.proposeRecord scheme offered
+  let formal := scheme.bounds.foldl JoinCallableProposal.relayFormalRecord evidence
+  let fields := scheme.bounds.reverse.foldl feedArrow formal
+  scheme.bounds.foldl feedArrow fields
+
+private theorem record_formal_compatible (scheme : Scheme) :
+    Intro.Compatible (proposeViaRecordFormal scheme) :=
+  fold_ok feedArrow feedArrow_ok _ _
+    (fold_ok feedArrow feedArrow_ok _ _
+      (fold_ok _ JoinCallableProposal.relay_formal_record_compatible _ _
+        (JoinCallableProposal.propose_record_compatible _ _
+          (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible)))))
+
 def checksJoinedRecord (scheme : Scheme) : Bool :=
-  JoinCallableProposal.eligibleRecord scheme && verifies scheme (proposeJoinedRecord scheme)
+  JoinCallableProposal.eligibleRecord scheme &&
+    (verifies scheme (proposeJoinedRecord scheme) || verifies scheme (proposeViaRecordFormal scheme))
 
 theorem joined_record_instance (scheme : Scheme) (yes : checksJoinedRecord scheme = true) :
-    ∃ type, scheme.Instance type :=
-  ⟨_,checked_instance scheme _ (joined_record_compatible scheme) (Bool.and_eq_true_iff.mp yes).2⟩
+    ∃ type, scheme.Instance type := by
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with relay | projected
+  · exact ⟨_,checked_instance scheme _ (joined_record_compatible scheme) relay⟩
+  · exact ⟨_,checked_instance scheme _ (record_formal_compatible scheme) projected⟩
 
 def previousCandidateOrder (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme || checksJoinedRecord scheme ||

@@ -1,5 +1,6 @@
 import Goal.SubtypeWitness
 import Goal.Lexical
+import Goal.SharedFields
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -162,6 +163,65 @@ theorem propose_record_compatible (s : Scheme) (initial : Assignment s.parameter
     (valid : Intro.Compatible initial) : Intro.Compatible (proposeRecord s initial) :=
   fold_compatible replay replay_compatible _ _
     (fold_compatible seedRecord seed_record_compatible _ _ valid)
+
+/-- Propagate first-visible fields of the concrete incoming record
+through a written formal demand. This only installs coherent candidates:
+omitted fields and conflicts are still checked in the original packet. -/
+def learnFormal {n : Nat} : Nat → Assignment n → Ty (Fin n) .demand → MonoTy → Assignment n
+  | 0,a,_,_ => a
+  | fuel+1,a,need,actual =>
+    match need,ArrowUnion.prepare actual with
+    | .param i,t => install a i t
+    | .inter l r,t => learnFormal fuel (learnFormal fuel a l t) r t
+    | .record requirement,.record fields =>
+      (SharedRecordCertificate.fieldLabels requirement).foldl (fun before label =>
+        match SharedRecordCertificate.readField requirement label, CastExtension.fieldAt fields label with
+        | some wants,some supplied => learnFormal fuel before wants supplied
+        | _,_ => before) a
+    | _,_ => a
+
+private theorem learn_compatible {n : Nat} (fuel : Nat) (a : Assignment n)
+    (need : Ty (Fin n) .demand) (actual : MonoTy) (good : Intro.Compatible a) :
+    Intro.Compatible (learnFormal fuel a need actual) := by
+  induction fuel generalizing a need actual with
+  | zero => exact good
+  | succ fuel ih =>
+    unfold learnFormal
+    split
+    · exact install_compatible _ _ _ good
+    · exact ih _ _ _ (ih _ _ _ good)
+    · rename_i requirement fields _
+      have step (before : Assignment n) (label : Nat) (ok : Intro.Compatible before) :
+          Intro.Compatible (match SharedRecordCertificate.readField requirement label,
+              CastExtension.fieldAt fields label with
+            | some wants,some supplied => learnFormal fuel before wants supplied
+            | _,_ => before) := by
+        split
+        · exact ih _ _ _ ok
+        · exact ok
+      generalize SharedRecordCertificate.fieldLabels requirement = labels
+      induction labels generalizing a with
+      | nil => exact good
+      | cons label tail iterate => exact iterate _ (step _ _ good)
+    · exact good
+
+def relayFormalRecord {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
+  | .subtype (.arrow input result) (.arrow (.param slot) (.param out)) =>
+    match a .producer slot with
+    | supplied@(.record _) =>
+      let aligned := learnFormal (GroundCheck.nodeCount input) a input supplied
+      install aligned out (result.subst aligned)
+    | _ => a
+  | _ => a
+
+theorem relay_formal_record_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (valid : Intro.Compatible a) : Intro.Compatible (relayFormalRecord a b) := by
+  unfold relayFormalRecord
+  split
+  · split
+    · exact install_compatible _ _ _ (learn_compatible _ _ _ _ valid)
+    · exact valid
+  · exact valid
 
 def eligibleRecord (s : Scheme) : Bool :=
   s.parameters ≤ 64 && s.bounds.length ≤ 64 &&
