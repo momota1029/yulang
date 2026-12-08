@@ -1,0 +1,36 @@
+'Yulang.I146.C699.Local.Monomorphic.passes_old_candidate' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.unsound_beta_actual_draft' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.call_uses_bound' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.identity_cannot_supply_both' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.bad_left_cannot_match_pair' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.invalid_generated_outcome_has_no_type' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.actual_checked_candidate_was_unsound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.once_iff' depends on axioms: [propext]
+'Yulang.I146.C699.Local.Monomorphic.no_affine_capture_lam' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.no_affine_capture_let_rhs' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.once_app_right' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.once_double_direct_false' does not depend on any axioms
+'Yulang.I146.C699.Local.Monomorphic.retained_usage_not_affine' does not depend on any axioms
+'Yulang.I146.C699.Local.Monomorphic.old_bad_never_exposed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.id_application_floor' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.two_calls_floor' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.id_value_in_context' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.let_calls_minimum' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.same_results_with_let' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.let_source_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.checked_distinguishes_value_let_from_lambda_parameter' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.both_code_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.returned_correlated_lambda_preserved' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.family_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.monomorphic_uses_one_widened_pair' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Monomorphic.repaired_source_is_not_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
