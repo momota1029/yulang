@@ -11772,3 +11772,8 @@ import Yulang.I146GuardClosureOwnersC702
 import Yulang.I146GuardChainModelC702
 import Yulang.I146GuardChainWalkC702
 import Yulang.I146GuardChainReadbackC702
+
+import Yulang.I146CompoundGuardRulesC702
+import Yulang.I146CompoundGuardWalkC702
+import Yulang.I146CompoundGuardScopeC702
+import Yulang.I146CompoundGuardModelsC702
