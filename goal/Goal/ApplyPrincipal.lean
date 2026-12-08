@@ -734,6 +734,40 @@ theorem complete_closed_application (env : Env) (ef ea : Expr) (fn arg : Scheme)
     | none => exact ⟨Apply.packet fn arg input output,by simp [Impl.applyRecovered,Impl.recoveredApplication,tested,fastEnough]⟩
     | some result => exact ⟨result,by simp [Impl.applyRecovered,Impl.recoveredApplication,tested]⟩
 
+/-- No arrow-head or closed-packet premise is needed for the semantic
+fallback application packet. For actual returned children, a declarative
+application provides a finite model of that packet and a result below the
+declared type. This separates the whole remaining search obligation. -/
+theorem general_application_packet_has_model (env : Env) (ef ea : Expr) (fn arg : Scheme)
+    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (out : MonoTy) (typed : Typing env (.app ef ea) out) :
+    ∃ u, (BoundedCall.packet fn arg).Instance u ∧ Subtype u out := by
+  obtain ⟨d,result,typedF,checkedA,resultBelow⟩ := exposedCall typed
+  obtain ⟨source,typedA,sourceFits⟩ := negativeAtRoot env checkedA rfl
+  obtain ⟨fnT,fnModel,fnBelow⟩ := returned_is_principal env ef fn readFn (.arrow d result) typedF
+  obtain ⟨argT,argModel,argBelow⟩ := returned_is_principal env ea arg readArg source typedA
+  exact ⟨result,BoundedCall.pack fn arg fnT argT d result fnModel argModel fnBelow
+    (argBelow CastTable.empty d sourceFits),resultBelow⟩
+
+theorem complete_application_of_finite_search (env : Env) (ef ea : Expr) (fn arg : Scheme)
+    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (search : (∃ t, (BoundedCall.packet fn arg).Instance t) →
+      LexicalWitness.hasWitness (BoundedCall.packet fn arg) = true)
+    (out : MonoTy) (typed : Typing env (.app ef ea) out) :
+    ∃ scheme, Impl.infer env (.app ef ea) = .ok scheme := by
+  obtain ⟨u,model,_⟩ := general_application_packet_has_model env ef ea fn arg readFn readArg out typed
+  have hit := search ⟨u,model⟩
+  cases base : Impl.inferBase env (.app ef ea) with
+  | ok s => exact ⟨s,Impl.keepBase env _ _ base⟩
+  | error why =>
+    rw [Impl.infer_app_after_base_error _ _ _ _ base,readFn,readArg]
+    cases simple : Apply.solve fn arg with
+    | some answer => exact ⟨answer,by simp [Impl.applyRecovered,Impl.recoveredApplication,simple]⟩
+    | none =>
+      cases easy : Impl.guidedApplication fn arg with
+      | some answer => exact ⟨answer,by simp [Impl.applyRecovered,Impl.recoveredApplication,simple,easy]⟩
+      | none => exact ⟨BoundedCall.packet fn arg,by simp [Impl.applyRecovered,Impl.recoveredApplication,simple,easy,hit]⟩
+
 /-- All branch packets are built from the actual branch inferences. Once
 the validated branch scopes are covered, union packaging adds no additional
 search obligation of its own. -/

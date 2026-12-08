@@ -14,7 +14,7 @@ inductive Plan (arity : Nat) (source : Expr) : Expr → Prop where
 def run (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) : Option Scheme :=
   match ScopeRewrite.tryPlan execute arity source with
   | some found => some found
-  | none => ScopeRewrite.tryPlan execute arity (InlineGuard.under arity source)
+  | none => ExprEquality.runChanged (ScopeRewrite.tryPlan execute arity) source (InlineGuard.under arity source)
 
 theorem retains {execute : Expr → Option Scheme} {arity : Nat} {source : Expr} {result : Scheme}
     (known : execute source = some result) : run execute arity source = some result := by
@@ -24,8 +24,9 @@ theorem copied_success {execute : Expr → Option Scheme} {arity : Nat} {source 
     (known : execute (InlineGuard.under arity source) = some result) :
     ∃ chosen, run execute arity source = some chosen := by
   cases first : ScopeRewrite.tryPlan execute arity source with
-  | none => exact ⟨result,by
-      simp [run,first,ScopeRewrite.retains_source_success execute arity _ result known]⟩
+  | none =>
+    have prefers := ScopeRewrite.retains_source_success execute arity _ result known
+    exact ⟨result,by simpa only [run,first] using ExprEquality.possible first prefers⟩
   | some old => exact ⟨old,by simp [run,first]⟩
 
 theorem shape (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) (result : Scheme)
@@ -34,8 +35,10 @@ theorem shape (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) (
   unfold run at found
   cases original : ScopeRewrite.tryPlan execute arity source with
   | none =>
+    have accepted : ExprEquality.runChanged (ScopeRewrite.tryPlan execute arity) source
+        (InlineGuard.under arity source) = some result := by simpa [original] using found
     obtain ⟨t,changed,got⟩ := ScopeRewrite.shape execute arity (InlineGuard.under arity source)
-      result (by simpa [original] using found)
+      result (ExprEquality.returned accepted)
     exact ⟨t,.copied changed,got⟩
   | some old =>
     simp [original] at found

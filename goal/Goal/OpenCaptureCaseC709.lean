@@ -74,4 +74,14 @@ theorem original_arm_types_are_covered :
   obtain ⟨s,editor⟩ := reads_in_tagged_arms_are_accepted
   exact ⟨s,editor,ApplyPrincipal.returned_is_principal env _ s editor⟩
 
+private def twoBinders : Env := ⟨[],[⟨[[.unit,.bool],[]]⟩]⟩
+private def twoPayloadReads : Expr :=
+  .lam (.letE (.lam (.app (.lam (.var 0)) (.var 1)))
+    (.caseE (.var 1) [(.ctor 0 0 2,.app (.var 2) (.var 0)),(.ctor 0 1 0,.app (.var 0) (.lit .unit))]))
+
+theorem copy_can_cross_zero_and_two_payload_binders :
+    ∃ s, Impl.infer twoBinders twoPayloadReads = .ok s := by
+  rw [Impl.infer.eq_1]
+  exact ⟨_,rfl⟩
+
 end Yulang.Goal.OpenCaptureCaseC709

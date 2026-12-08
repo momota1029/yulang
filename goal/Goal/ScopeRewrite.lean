@@ -1,4 +1,5 @@
 import Goal.FloatComputedScopes
+import Goal.ExprEquality
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -17,12 +18,12 @@ inductive Plan (arity : Nat) (source : Expr) : Expr → Prop where
 private def tryAliases (run : Expr → Option Scheme) (arity : Nat) (source : Expr) : Option Scheme :=
   match run source with
   | some s => some s
-  | none => (normalize arity source).bind run
+  | none => (normalize arity source).bind (ExprEquality.runChanged run source)
 
 def tryPlan (run : Expr → Option Scheme) (arity : Nat) (source : Expr) : Option Scheme :=
   match tryAliases run arity source with
   | some s => some s
-  | none => tryAliases run arity (FloatComputedArgument.under arity source)
+  | none => ExprEquality.runChanged (tryAliases run arity) source (FloatComputedArgument.under arity source)
 
 theorem retains_source_success (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
     (scheme : Scheme) (known : run source = some scheme) :
@@ -39,7 +40,9 @@ private theorem alias_shape (run : Expr → Option Scheme) (arity : Nat) (source
   | none =>
     cases norm : normalize arity source with
     | none => simp [first,norm] at got
-    | some target => exact .inr ⟨target,rfl,by simpa [first,norm] using got⟩
+    | some target =>
+      have checked : ExprEquality.runChanged run source target = some result := by simpa [first,norm] using got
+      exact .inr ⟨target,rfl,ExprEquality.returned checked⟩
 
 theorem shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr) (result : Scheme)
     (found : tryPlan run arity source = some result) :
@@ -53,8 +56,9 @@ theorem shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr) (resu
     · exact ⟨source,.keep,old⟩
     · exact ⟨target,.aliases normalized,got⟩
   | none =>
-    have retry : tryAliases run arity (FloatComputedArgument.under arity source) = some result := by
-      simpa [first] using found
+    have changed : ExprEquality.runChanged (tryAliases run arity) source
+        (FloatComputedArgument.under arity source) = some result := by simpa [first] using found
+    have retry := ExprEquality.returned changed
     rcases alias_shape _ _ _ _ retry with old | ⟨target,normalized,got⟩
     · exact ⟨_,.float,old⟩
     · exact ⟨target,.aliasesAfterFloat normalized,got⟩

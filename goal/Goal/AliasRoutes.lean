@@ -15,7 +15,7 @@ open AliasScope AliasVariables
 def retry (run : Expr → Option Scheme) (arity : Nat) (source : Expr) : Option Scheme :=
   match run source with
   | some existing => some existing
-  | none => (normalize arity source).bind run
+  | none => (normalize arity source).bind (ExprEquality.runChanged run source)
 
 theorem retry_shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr) (scheme : Scheme)
     (found : retry run arity source = some scheme) :
@@ -27,7 +27,9 @@ theorem retry_shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
   | none =>
     cases norm : normalize arity source with
     | none => simp [got,norm] at found
-    | some target => exact .inr ⟨target,rfl,by simpa [got,norm] using found⟩
+    | some target =>
+      have checked : ExprEquality.runChanged run source target = some scheme := by simpa [got,norm] using found
+      exact .inr ⟨target,rfl,ExprEquality.returned checked⟩
 
 private def prefer (first : Option Scheme) (again : Unit → Option Scheme) : Option Scheme :=
   match first with
