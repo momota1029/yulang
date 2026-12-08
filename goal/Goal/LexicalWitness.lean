@@ -746,6 +746,53 @@ theorem sharedCall_instance (scheme : Scheme)
   (Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).elim
     (SharedInferenceWitness.witnessed _) (SharedInferenceWitness.ordered_sound _)
 
+/-- Pass a concrete callback or record from the actual argument to the
+formal slot of a lambda. Unlike identity replay, its result is free to
+be another slot. This is a candidate, not a substitution rule. -/
+def relayFormal {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
+  | .subtype (.arrow (.param formal) _) (.arrow (.param received) _) =>
+    match a .producer received with
+    | ty@(.arrow _ _) | ty@(.record _) =>
+      install a formal (PolarView.demandView ty) ty
+    | _ => a
+  | _ => a
+
+theorem relayFormal_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (ok : Intro.Compatible a) : Intro.Compatible (relayFormal a b) := by
+  unfold relayFormal
+  split
+  · split <;> first | exact ok | exact install_ok _ _ _ _ ok (PolarView.demandView_guarantees _)
+  · exact ok
+
+def formalProposalFrom (scheme : Scheme) (seed : Assignment scheme.parameters) :
+    Assignment scheme.parameters :=
+  let before := scheme.bounds.reverse.foldl feedEvidence seed
+  let withFormals := scheme.bounds.foldl relayFormal before
+  let replay := scheme.bounds.reverse.foldl replayIdentityRecord withFormals
+  let replayAgain := scheme.bounds.reverse.foldl feedArrow replay
+  scheme.bounds.foldl feedIfNeeded replayAgain
+
+theorem formalProposal_compatible (scheme : Scheme) (seed : Assignment scheme.parameters)
+    (good : Intro.Compatible seed) : Intro.Compatible (formalProposalFrom scheme seed) := by
+  exact fold_ok feedIfNeeded feedIfNeeded_ok _ _
+    (fold_ok feedArrow feedArrow_ok _ _
+      (fold_ok replayIdentityRecord replayIdentity_ok _ _
+        (fold_ok relayFormal relayFormal_compatible _ _
+          (fold_ok feedEvidence feedEvidence_ok _ _ good))))
+
+def checksFormal (scheme : Scheme) : Bool :=
+  scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
+    scheme.bounds.any hasStructuredInput &&
+    (verifies scheme (formalProposalFrom scheme anyModel) ||
+      verifies scheme (formalProposalFrom scheme (sourceOrderProposal scheme)))
+
+theorem checked_formal_instance (scheme : Scheme) (yes : checksFormal scheme = true) :
+    ∃ t, scheme.Instance t := by
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with empty | shaped
+  · exact ⟨_,checked_instance scheme _ (formalProposal_compatible scheme _ Intro.anyCompatible) empty⟩
+  · exact ⟨_,checked_instance scheme _
+      (formalProposal_compatible scheme _ (passes_compatible _ _ Intro.anyCompatible)) shaped⟩
+
 /-- Take an exact finite-graph verdict before enumerating palettes.
 An unsupported shape or work budget never becomes a negative verdict. -/
 def exactGraph (scheme : Scheme) : Option Bool :=
@@ -780,7 +827,7 @@ def hasWitness (scheme : Scheme) : Bool :=
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
     verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
     checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) ||
-    checksNested scheme || checksReplayRecord scheme || checksSharedCall scheme || graphOrMixed scheme
+    checksNested scheme || checksReplayRecord scheme || checksSharedCall scheme || checksFormal scheme || graphOrMixed scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -812,9 +859,11 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
                           · exact checksReplayRecord_instance scheme recordReplay
                           · by_cases shareCall : checksSharedCall scheme = true
                             · exact sharedCall_instance scheme shareCall
-                            · exact graph_or_mixed_instance scheme (by
-                                simpa [hasWitness,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
-                                  projections,recordReplay,nested,shareCall] using ok)
+                            · by_cases formal : checksFormal scheme = true
+                              · exact checked_formal_instance scheme formal
+                              · exact graph_or_mixed_instance scheme (by
+                                  simpa [hasWitness,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
+                                    projections,recordReplay,nested,shareCall,formal] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
