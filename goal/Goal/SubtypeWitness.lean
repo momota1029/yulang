@@ -85,19 +85,38 @@ theorem checkAt_sound (fuel : Nat) (source target : MonoTy)
             exact known_field selected (ih visible need yes)
         · contradiction
 
+def normalizedCheck (source target : MonoTy) : Bool :=
+  let l := ArrowUnion.prepare source
+  let r := ArrowUnion.prepare target
+  checkAt (GroundCheck.nodeCount l + GroundCheck.nodeCount r) l r
+
+/-- The observation-preserving view can expose a syntactic equality even
+when its higher-order domain is outside the restricted exact decision.
+Do not depend on the exact fragment merely to use that equality. -/
+theorem normalized_check_sound (source target : MonoTy)
+    (ok : normalizedCheck source target = true) : Subtype source target := by
+  have between := checkAt_sound _ (ArrowUnion.prepare source) (ArrowUnion.prepare target) ok
+  intro casts demand fits
+  have targetView : Accepts casts (ArrowUnion.prepare target) demand :=
+    fun k q wanted => (ArrowUnion.observations target casts k q).mpr (fits k q wanted)
+  have sourceView := between casts demand targetView
+  exact fun k q wanted => (ArrowUnion.observations source casts k q).mp (sourceView k q wanted)
+
 def check (source target : MonoTy) : Bool :=
   checkAt (GroundCheck.nodeCount source + GroundCheck.nodeCount target) source target ||
-    (RecordDecision.check source target).getD false
+    (RecordDecision.check source target).getD false || normalizedCheck source target
 
 theorem check_sound (source target : MonoTy) (ok : check source target = true) :
     Subtype source target := by
   unfold check at ok
-  rcases Bool.or_eq_true_iff.mp ok with earlier | exactCheck
-  · exact checkAt_sound _ source target earlier
-  · apply RecordDecision.check_sound source target
-    cases found : RecordDecision.check source target with
-    | none => simp [found] at exactCheck
-    | some b => simpa [found] using exactCheck
+  rcases Bool.or_eq_true_iff.mp ok with partly | normalized
+  · rcases Bool.or_eq_true_iff.mp partly with earlier | exactCheck
+    · exact checkAt_sound _ source target earlier
+    · apply RecordDecision.check_sound source target
+      cases found : RecordDecision.check source target with
+      | none => simp [found] at exactCheck
+      | some b => simpa [found] using exactCheck
+  · exact normalized_check_sound _ _ normalized
 
 theorem check_exact_on_fragment (source target : MonoTy)
     (supported : RecordDecision.supported target = true) :

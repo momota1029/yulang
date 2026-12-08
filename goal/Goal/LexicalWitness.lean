@@ -527,11 +527,12 @@ theorem checksNested_instance (s : Scheme) (hit : checksNested s = true) :
       (by simpa [checksNested,plan] using hit)⟩
 
 private def identityRecord {n : Nat} (a : Assignment n) :
-    Bound (Fin n) → Option (Fin n × Fin n × RecordTy Empty .producer)
+    Bound (Fin n) → Option (Fin n × Fin n × MonoTy)
   | .subtype (.arrow (.param first) (.param last)) (.arrow (.param input) (.param output)) =>
     if first = last then
       match a .producer input with
-      | .record row => some (first,output,row)
+      | .record row => some (first,output,.record row)
+      | .arrow d r => some (first,output,.arrow d r)
       | _ => none
     else none
   | _ => none
@@ -539,8 +540,7 @@ private def identityRecord {n : Nat} (a : Assignment n) :
 private def replayIdentityRecord {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
   match identityRecord a b with
   | none => feedArrow a b
-  | some (key,out,row) =>
-    let ty : MonoTy := .record row
+  | some (key,out,ty) =>
     install (install a key (PolarView.demandView ty) ty) out (PolarView.demandView ty) ty
 
 private theorem replayIdentity_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n))
@@ -551,35 +551,44 @@ private theorem replayIdentity_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n
   · exact install_ok _ _ _ _ (install_ok _ _ _ _ good (PolarView.demandView_guarantees _))
       (PolarView.demandView_guarantees _)
 
-/-- When an identity-shaped actual constraint has concrete record input,
-keep the entire input record on the two shared polar endpoints, and read
-the real first-visible fields in dependency order. This is a proposal:
-even this exact syntactic pattern still has all its constraints checked. -/
+private def feedIfNeeded {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
+  match b with
+  | .accepts actual need =>
+    if Apply.checkDemand (actual.subst a) (need.subst a) then a else feedArgument a b
+  | _ => a
+
+private theorem feedIfNeeded_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (good : Intro.Compatible a) : Intro.Compatible (feedIfNeeded a b) := by
+  unfold feedIfNeeded
+  split
+  · split
+    · exact good
+    · exact feedArgument_ok _ _ good
+  · exact good
+
+/-- Replay a concrete record or function through an actual identity
+edge, preserving its complete closed shape. Do not overwrite a shared
+value merely because the current call asks for a less capable view it
+already satisfies. The independent checker still checks every bound. -/
 def replayRecordProposal (s : Scheme) : Option (Assignment s.parameters) :=
   let evidence := s.bounds.reverse.foldl feedEvidence anyModel
-  if s.bounds.any (fun b => (identityRecord evidence b).isSome) then
-    let passed := s.bounds.reverse.foldl replayIdentityRecord evidence
-    some (s.bounds.foldl feedArgument passed)
-  else none
+  let passed := s.bounds.reverse.foldl replayIdentityRecord evidence
+  some (s.bounds.foldl feedIfNeeded passed)
 
 theorem replayRecord_compatible (s : Scheme) (a : Assignment s.parameters)
     (got : replayRecordProposal s = some a) : Intro.Compatible a := by
-  unfold replayRecordProposal at got
-  dsimp only at got
-  split at got
-  · have same := Option.some.inj got
-    rw [← same]
-    exact fold_ok feedArgument feedArgument_ok _ _
-      (fold_ok replayIdentityRecord replayIdentity_ok _ _
-        (fold_ok feedEvidence feedEvidence_ok _ _ Intro.anyCompatible))
-  · contradiction
+  have same := Option.some.inj got
+  rw [← same]
+  exact fold_ok feedIfNeeded feedIfNeeded_ok _ _
+    (fold_ok replayIdentityRecord replayIdentity_ok _ _
+      (fold_ok feedEvidence feedEvidence_ok _ _ Intro.anyCompatible))
 
-private def hasRecordInput {n : Nat} : Bound (Fin n) → Bool
-  | .accepts (.record _) (.param _) => true
+private def hasStructuredInput {n : Nat} : Bound (Fin n) → Bool
+  | .accepts (.record _) (.param _) | .accepts (.arrow _ _) (.param _) => true
   | _ => false
 
 def checksReplayRecord (s : Scheme) : Bool :=
-  s.bounds.any hasRecordInput && (replayRecordProposal s).any (verifies s)
+  s.bounds.any hasStructuredInput && (replayRecordProposal s).any (verifies s)
 
 theorem checksReplayRecord_instance (s : Scheme) (checked : checksReplayRecord s = true) :
     ∃ t, s.Instance t := by
