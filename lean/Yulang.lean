@@ -11887,3 +11887,5 @@ import Yulang.I147FrozenCoverageProofsC704
 
 import Yulang.I147FrozenResidualContractC704
 import Yulang.I147FrozenBoundaryRegressionsC704
+
+import Yulang.I147LexicalNonEnumerationC704
