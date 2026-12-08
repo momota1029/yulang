@@ -11809,3 +11809,8 @@ import Yulang.I146RecordEscapeTreePublicC702
 import Yulang.I146WidthCloseConservativeC702
 
 import Yulang.I146C702CrossChecks
+
+import Yulang.I146CapturedIdentityTypingC703
+import Yulang.I146CapturedRecordSourceC703
+import Yulang.I146CapturedIdentityVisitC703
+import Yulang.I146CapturedRecordModelsC703

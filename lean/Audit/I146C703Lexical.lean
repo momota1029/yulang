@@ -1,0 +1,14 @@
+import Yulang.I146CapturedRecordModelsC703
+
+#print axioms Yulang.I146.C703.Identity.identity_lambda_has_exactly_its_instantiations
+#print axioms Yulang.I146.C703.Identity.read_poly_identity_is_exact_under_any_local_prefix
+#print axioms Yulang.I146.C703.Identity.mono_read_retains_soundness_but_not_generalization
+#print axioms Yulang.I146.C703.Identity.true_polymorphic_identity_preserves_the_entire_result_set_of_its_argument
+#print axioms Yulang.I146.C703.Identity.any_finite_poly_identity_chain_preserves_every_result
+#print axioms Yulang.I146.C703.Capture.closed_family_data_has_its_ordinary_model_in_an_arbitrary_context
+#print axioms Yulang.I146.C703.Capture.spine_is_exact_in_its_lexical_semantics
+#print axioms Yulang.I146.C703.Capture.actual_poly_identity_use_allocates_a_distinct_local_interval
+#print axioms Yulang.I146.C703.Capture.applying_the_saved_identity_returns_the_actual_argument_code
+#print axioms Yulang.I146.C703.Capture.actual_captured_record_discharge_keeps_each_id_read_in_the_counter
+#print axioms Yulang.I146.C703.Capture.captured_record_lambda_has_independent_models
+#print axioms Yulang.I146.C703.Capture.ordinary_nested_capture_and_any_use_tree_has_its_entire_model_set
