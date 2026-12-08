@@ -11872,3 +11872,8 @@ import Yulang.I147FamilyCapturePublicC704
 import Yulang.I147LexicalSourceCertificatesC704
 import Yulang.I147ValueLetScopeC704
 import Yulang.I147SourceScopedChoiceC704
+
+import Yulang.I147FrozenExteriorC704
+import Yulang.I147FrozenStatementsC704
+import Yulang.I147ExteriorResultsC704
+import Yulang.I147ExteriorControlsC704
