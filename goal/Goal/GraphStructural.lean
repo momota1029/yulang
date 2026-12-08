@@ -1,5 +1,6 @@
 import Goal.ProducerBranchBounds
 import Goal.GraphDemandStructure
+import Goal.GraphArrowDomain
 import Goal.SharedFields
 import Goal.ExactRecord
 import Goal.Lexical
@@ -105,7 +106,8 @@ theorem arrow_exact {n : Nat} (l r : Ty (Fin n) .demand)
 def step {n : Nat} : Bound (Fin n) → Option (List (Bound (Fin n)))
   | .subtype (.record source) (.record target) => some (recordClauses source target)
   | .subtype (.arrow l p) (.arrow r q) =>
-    if looseDomain l r then some [.subtype p q] else none
+    if looseDomain l r then some [.subtype p q]
+    else (GraphArrowDomain.requirements l r).map (List.cons (.subtype p q))
   | edge@(.subtype (.union _ _) _) | edge@(.accepts (.union _ _) _) =>
     some (ProducerBranchBounds.divide edge)
   | b => GraphDemandStructure.step b
@@ -117,11 +119,17 @@ theorem step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
   split at expanded
   · cases expanded
     exact record_exact _ _ a
-  · split at expanded
+  · rename_i l p r q
+    split at expanded
     · rename_i loose
       cases expanded
       simpa using arrow_exact _ _ _ _ a loose
-    · contradiction
+    · cases which : GraphArrowDomain.requirements l r with
+      | none => simp [which] at expanded
+      | some clauses =>
+        have exact : .subtype p q::clauses = rows := by simpa [which] using expanded
+        subst rows
+        exact GraphArrowDomain.split_exact a l r p q clauses which
   · cases expanded
     exact ProducerBranchBounds.equivalent_bound _ _
   · cases expanded
