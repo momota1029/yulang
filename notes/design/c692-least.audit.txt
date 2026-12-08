@@ -1,0 +1,2 @@
+'Yulang.I144.C692.specializes_body' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.lexical_call_least' depends on axioms: [propext, Quot.sound]
