@@ -1,0 +1,95 @@
+import Goal.GraphDomainClosureChecksC712
+import Goal.GraphStructuralChecksC712
+
+set_option warningAsError true
+set_option autoImplicit false
+set_option maxRecDepth 4096
+set_option maxHeartbeats 1200000
+
+namespace Yulang.Goal.IndependentDomainOracleC712
+
+inductive Atom where
+  | i | b | u | top | bot
+  deriving DecidableEq, Repr
+
+def positive : Atom → MonoTy
+  | .i => .int | .b => .bool | .u => .unit | .top => .any | .bot => .never
+def negative : Atom → Demand
+  | .i => .int | .b => .bool | .u => .unit | .top => .any | .bot => .never
+
+def atom (seed : UInt64) : Atom :=
+  match seed.toNat % 5 with | 0 => .i | 1 => .b | 2 => .u | 3 => .top | _ => .bot
+
+def passed (provided asked : Atom) : Bool :=
+  decide (provided = .bot ∨ asked = .top ∨ provided = asked)
+
+def spin (x : UInt64) : UInt64 :=
+  let p := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9
+  let q := (p ^^^ (p >>> 27)) * 0x94d049bb133111eb
+  q ^^^ (q >>> 31)
+
+structure Sample (n : Nat) where
+  edges : List (Fin n × Fin n)
+  ground : List (Fin n × Atom)
+  calls : List (Fin n × Atom)
+
+def inputs (n : Nat) (sampleId : Nat) : Sample n :=
+  let names := List.finRange n
+  let rho := UInt64.ofNat (sampleId + 0x9e3779b97f4a7c15)
+  let links := names.flatMap (fun i => (names.filter (fun j =>
+    (spin (rho + UInt64.ofNat (i.val * 127 + j.val * 389))).toNat % 17 < (sampleId % 12))).map
+      (fun j => (i,j)))
+  let grounded := names.flatMap (fun i =>
+    let h := spin (rho + UInt64.ofNat (2000+i.val*137))
+    if h.toNat % 4 = 0 then [] else
+      if h.toNat % 7 = 0 then [(i,atom h),(i,atom (spin h))]
+      else [(i,atom h)])
+  let used := names.flatMap (fun i =>
+    let h := spin (rho + UInt64.ofNat (4000+i.val*419))
+    if h.toNat % 3 ≠ 0 then [] else [(i,atom (spin h))])
+  ⟨links,grounded,used⟩
+
+def floyd {n : Nat} (c : Sample n) : Array Bool :=
+  let vertices := List.finRange n
+  let pairs := vertices.flatMap (fun i => vertices.map (fun j => (i,j)))
+  let first := (pairs.map (fun (i,j) =>
+    i.val == j.val || c.edges.any (fun (u,v) => i.val == u.val && j.val == v.val))).toArray
+  vertices.foldl (fun before k =>
+    (pairs.map (fun (i,j) =>
+      before.getD (i.val*n+j.val) false ||
+      (before.getD (i.val*n+k.val) false && before.getD (k.val*n+j.val) false))).toArray) first
+
+def expected {n : Nat} (c : Sample n) : Bool :=
+  let routes := floyd c
+  c.calls.all fun (target,x) =>
+    c.ground.all fun (starting,req) =>
+      !(routes.getD (starting.val*n+target.val) false) || passed x req
+
+def inputScheme {n : Nat} (c : Sample n) : Scheme :=
+  let edges := c.edges.map fun (a,b) =>
+    Bound.subtype (.arrow (.param a) .unit) (.arrow (.param b) .unit)
+  let seeds := c.ground.map fun (i,d) =>
+    Bound.subtype (.arrow (MonomorphicCtor.liftClosed (negative d)) .unit) (.arrow (.param i) .unit)
+  let guards := c.calls.map fun (i,p) =>
+    Bound.accepts (MonomorphicCtor.liftClosed (positive p)) (.param i)
+  ⟨n,edges++seeds++guards,.unit⟩
+
+def independently (lo count : Nat) : Nat × Nat × Nat :=
+  (List.range count).foldl (fun (yes,no,mismatch) i =>
+    let serial := lo+i
+    let s := inputs (2+serial%6) serial
+    let goal := expected s
+    let actual := GraphNormalize.decision (inputScheme s)
+    (yes+(if goal then 1 else 0),no+(if goal then 0 else 1),
+      mismatch+(if actual == some goal then 0 else 1))) (0,0,0)
+
+#eval [0,512,1024,1536].map (fun lo => independently lo 512)
+#guard [0,512,1024,1536].all (fun lo => (independently lo 512).2.2 = 0)
+
+def path (side : Bool) : Expr :=
+  GraphRelayChecksC712.program 20 (if side then .int 21 else .bool true)
+#eval [true,false].map (fun b =>
+  (SharedSourceChecksC711.raw GraphClosedCallChecksC712.env (path b)).map fun s =>
+    (s.parameters,s.bounds.length,GraphNormalize.decision s,LexicalWitness.hasWitness s))
+
+end Yulang.Goal.IndependentDomainOracleC712
