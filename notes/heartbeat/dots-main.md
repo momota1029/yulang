@@ -3,10 +3,10 @@
 cycle: 712
 status: running
 started: 2026-12-08T22:30:06.240Z
-updated: 2026-12-08T22:40:10.471Z
-elapsed_min: 10.07
-activity: Joined case callback now runs; the normalized finite graph also decides written records, same/any arrow domains and truly free demand slots.
+updated: 2026-12-08T22:50:07.767Z
+elapsed_min: 20.03
+activity: Verified exact demand propagation through long real callback chains, including cyclic packet controls, and proved the original lambda entry complete on the supported floated/copied plans.
 workspace: /tmp/yulang-c712/goal
 last_local_commit: none
-last_verified_code_commit: bea2a4ec0345dcf2691cee46077f24009df4a000
-resume_hint: Next: remove closed call-domain relays via exact equisatisfiability, then recheck actual emitted schemes.
+last_verified_code_commit: f91e352af155e1d8ed5a1356febfea8f74f3bece
+resume_hint: Next: compose the verified witnesses across actual application/record/projection APIs, then independent replay.
