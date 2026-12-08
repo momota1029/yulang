@@ -29,6 +29,20 @@ theorem copied_success {execute : Expr → Option Scheme} {arity : Nat} {source 
     exact ⟨result,by simpa only [run,first] using ExprEquality.possible first prefers⟩
   | some old => exact ⟨old,by simp [run,first]⟩
 
+theorem success_of_plan {execute : Expr → Option Scheme} {arity : Nat} {source target : Expr}
+    {result : Scheme} (plan : Plan arity source target) (ready : execute target = some result) :
+    ∃ actual, run execute arity source = some actual := by
+  cases plan with
+  | original old =>
+    obtain ⟨out,hit⟩ := ScopeRewrite.success_of_plan old ready
+    exact ⟨out,by simp [run,hit]⟩
+  | copied planned =>
+    cases earlier : ScopeRewrite.tryPlan execute arity source with
+    | none =>
+      obtain ⟨out,found⟩ := ScopeRewrite.success_of_plan planned ready
+      exact ⟨out,by simpa only [run,earlier] using ExprEquality.possible earlier found⟩
+    | some old => exact ⟨old,by simp [run,earlier]⟩
+
 theorem shape (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) (result : Scheme)
     (found : run execute arity source = some result) :
     ∃ target, Plan arity source target ∧ execute target = some result := by

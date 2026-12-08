@@ -102,6 +102,16 @@ theorem lexical_succeeds_after_copied_lambda (env : Env) (body : Expr) (scheme :
     | some old => exact ⟨old,by simp [rawLexical,prefer,before]⟩
   exact ExtendedRewrite.copied_success got
 
+theorem lexical_succeeds_of_planned_lambda (env : Env) (body target : Expr) (scheme : Scheme)
+    (plan : ExtendedRewrite.Plan env.locals.length (.lam body) target)
+    (succeeds : MixedMono.runLexical env target = some scheme) :
+    ∃ out, lexical env (.lam body) = some out := by
+  obtain ⟨out,got⟩ : ∃ candidate, rawLexical env target = some candidate := by
+    cases earlier : LexicalWitness.run env target with
+    | none => exact ⟨scheme,by simp [rawLexical,prefer,earlier,succeeds]⟩
+    | some result => exact ⟨result,by simp [rawLexical,prefer,earlier]⟩
+  exact ExtendedRewrite.success_of_plan plan got
+
 private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     ∃ target, ExtendedRewrite.Plan env.locals.length source target ∧ rawLexical env target = some scheme := by

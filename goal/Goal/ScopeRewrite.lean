@@ -30,6 +30,37 @@ theorem retains_source_success (run : Expr → Option Scheme) (arity : Nat) (sou
     tryPlan run arity source = some scheme := by
   simp [tryPlan,tryAliases,known]
 
+private theorem alias_success {run : Expr → Option Scheme} {arity : Nat} {source target : Expr}
+    {result : Scheme} (changed : normalize arity source = some target) (ready : run target = some result) :
+    ∃ actual, tryAliases run arity source = some actual := by
+  cases hit : run source with
+  | none => exact ⟨result,by simp [tryAliases,hit,changed,ExprEquality.possible hit ready]⟩
+  | some old => exact ⟨old,by simp [tryAliases,hit]⟩
+
+/-- Each syntactic plan is actually tried if an earlier plan has not
+already succeeded. The equality guard may only skip an identical term. -/
+theorem success_of_plan {run : Expr → Option Scheme} {arity : Nat} {source target : Expr}
+    {result : Scheme} (plan : Plan arity source target) (ready : run target = some result) :
+    ∃ actual, tryPlan run arity source = some actual := by
+  cases plan with
+  | keep => exact ⟨_,retains_source_success _ _ _ _ ready⟩
+  | aliases changed =>
+    obtain ⟨out,found⟩ := alias_success changed ready
+    exact ⟨out,by simp [tryPlan,found]⟩
+  | float =>
+    cases earlier : tryAliases run arity source with
+    | none =>
+      have next : tryAliases run arity (FloatComputedArgument.under arity source) = some result :=
+        by simp [tryAliases,ready]
+      exact ⟨result,by simpa only [tryPlan,earlier] using ExprEquality.possible earlier next⟩
+    | some out => exact ⟨out,by simp [tryPlan,earlier]⟩
+  | aliasesAfterFloat changed =>
+    cases earlier : tryAliases run arity source with
+    | none =>
+      obtain ⟨out,next⟩ := alias_success changed ready
+      exact ⟨out,by simpa only [tryPlan,earlier] using ExprEquality.possible earlier next⟩
+    | some out => exact ⟨out,by simp [tryPlan,earlier]⟩
+
 private theorem alias_shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
     (result : Scheme) (got : tryAliases run arity source = some result) :
     run source = some result ∨
