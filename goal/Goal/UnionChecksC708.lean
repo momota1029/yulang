@@ -25,8 +25,8 @@ theorem rigid_union_inside_arrow_result :
     Subtype (.arrow .bool narrow) (.arrow .bool broad) :=
   RecordDecision.check_sound _ _ rfl
 
-theorem genuinely_nonrigid_union_stays_unresolved :
-    RecordDecision.check .bool (.union .bool (.record .nil)) = none := rfl
+theorem structurally_mixed_union_now_reduces_to_top :
+    RecordDecision.check .bool (.union .bool (.record .nil)) = some true := rfl
 
 #guard SubtypeWitness.check narrow broad
 #guard !SubtypeWitness.check (.nominal 5) broad
