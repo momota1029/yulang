@@ -1,0 +1,10 @@
+I-144 C691 published source verification
+source=5d2eb286aaa5aa6fc6f41836ced65d2e7c1812e6
+registry=3cd130681dc4202e1ef97a6391f806c8fdae7bcd
+Lean 4.35.0 -j 1 --trust=0 -DwarningAsError=true
+46 pinned source/audit blobs and modes: exact
+43 focused source modules: PASS
+247 axiom queries; standard axioms only
+23 executable guards: PASS
+Three replay logs: byte-identical
+C691 PUBLISHED REPLAY PASS; 5d2eb286aaa5aa6fc6f41836ced65d2e7c1812e6 -> 3cd130681dc4202e1ef97a6391f806c8fdae7bcd; 43 new modules, 247 axioms queries, 23 executable guards.
