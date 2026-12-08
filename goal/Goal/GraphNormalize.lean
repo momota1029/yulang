@@ -188,26 +188,45 @@ private theorem structural_model (s : Scheme) : someModel (view s) ↔ ∃ t, s.
     · rintro ⟨t,fit⟩
       exact ⟨t,by simpa only [seen] using (view_exact s t).mpr fit⟩
 
-/-- Use structural/static normalization before and after closed call
-elimination. When no closed call is present, only free-demand pruning
-is needed. Both passes are witness-only; the return stays original. -/
+/-- Alternate exact structural decomposition and symbolic call relay.
+Only an eligible written step triggers another pass. Exhausting fuel or
+space leaves residual constraints, never a negative verdict. -/
+def saturate : Nat → Scheme → Option Scheme
+  | 0,s => some (GraphFreeDemand.prune s)
+  | fuel+1,s =>
+    if s.bounds.length ≤ 128 && GraphClosedCall.applicable s then
+      match view (GraphClosedCall.prepare s) with
+      | none => none
+      | some next => saturate fuel next
+    else some (GraphFreeDemand.prune s)
+
+theorem saturate_exact (fuel : Nat) (s : Scheme) :
+    someModel (saturate fuel s) ↔ ∃ t, s.Instance t := by
+  induction fuel generalizing s with
+  | zero => exact GraphFreeDemand.prune_equisatisfiable s
+  | succ fuel ih =>
+    by_cases usable : (s.bounds.length ≤ 128 && GraphClosedCall.applicable s) = true
+    · have back := (structural_model (GraphClosedCall.prepare s)).trans
+        (GraphClosedCall.prepare_equisatisfiable s)
+      cases reached : view (GraphClosedCall.prepare s) with
+      | none => simpa [saturate,usable,reached] using back
+      | some next =>
+        have pass : (∃ t, next.Instance t) ↔ ∃ t, s.Instance t := by
+          simpa [reached,someModel] using back
+        simpa [saturate,usable,reached] using (ih next).trans pass
+    · simpa [saturate,usable,someModel] using GraphFreeDemand.prune_equisatisfiable s
+
 def working (s : Scheme) : Option Scheme :=
   match view s with
   | none => none
-  | some r => if GraphClosedCall.applicable r then view (GraphClosedCall.prepare r)
-    else some (GraphFreeDemand.prune r)
+  | some r => saturate (min 16 (s.parameters+1)) r
 
 theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
   refine Iff.trans ?_ (structural_model s)
   cases seen : view s with
   | none => simp [working,seen]
   | some residual =>
-    by_cases relay : GraphClosedCall.applicable residual = true
-    · simpa [working,seen,relay,someModel] using
-        (structural_model (GraphClosedCall.prepare residual)).trans
-          (GraphClosedCall.prepare_equisatisfiable residual)
-    · simpa [working,seen,relay,someModel] using
-        GraphFreeDemand.prune_equisatisfiable residual
+    simpa [working,seen,someModel] using saturate_exact (min 16 (s.parameters+1)) residual
 
 def eligible (s : Scheme) : Bool := s.parameters ≤ 64 && s.bounds.length ≤ 128
 
@@ -279,6 +298,7 @@ theorem positive_complete (s : Scheme) (ready : supported s = true)
 
 #print axioms static_exact
 #print axioms view_exact
+#print axioms saturate_exact
 #print axioms working_exact
 #print axioms yes_has_model
 #print axioms no_has_no_model

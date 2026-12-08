@@ -1,85 +1,66 @@
 import Goal.GraphFreeDemand
-import Goal.CloseWrittenType
-import Goal.MonomorphicCtor
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.GraphClosedCall
 
-open Lexical CloseWrittenType GraphFreeDemand
+open Lexical GraphFreeDemand
 
-/-- The closed input demand is read from a written arrow, not from an
-expected solution. The two codomains may contain arbitrary slots. -/
+/-- All three type expressions come from a written arrow constraint.
+The source demand can be symbolic; every slot it mentions is pinned
+for this reconstruction step. -/
 inductive Clause (n : Nat) where
-  | call (argument : Fin n) (input : Demand) (left right : Ty (Fin n) .producer)
+  | call (argument : Fin n) (input : Ty (Fin n) .demand) (left right : Ty (Fin n) .producer)
   | accept (argument : Fin n) (value : Ty (Fin n) .producer)
   | raw (bound : Bound (Fin n))
 
 def read {n : Nat} (b : Bound (Fin n)) : Clause n :=
   match b with
-  | .subtype (.arrow d l) (.arrow (.param k) r) =>
-    match close d with
-    | some input => .call k input l r
-    | none => .raw b
+  | .subtype (.arrow d l) (.arrow (.param k) r) => .call k d l r
   | .accepts p (.param k) => .accept k p
   | _ => .raw b
 
 def Clause.Holds {n : Nat} (a : Assignment n) : Clause n → Prop
-  | .call k d l r => Subtype (.arrow d (l.subst a)) (.arrow (a .demand k) (r.subst a))
+  | .call k d l r => Subtype (.arrow (d.subst a) (l.subst a)) (.arrow (a .demand k) (r.subst a))
   | .accept k p => Accepts CastTable.empty (p.subst a) (a .demand k)
   | .raw b => Apply.Holds a b
 
 theorem read_exact {n : Nat} (a : Assignment n) (b : Bound (Fin n)) :
     (read b).Holds a ↔ Apply.Holds a b := by
   unfold read
-  split
-  · rename_i _ domain l k r
-    cases found : close domain with
-    | none => rfl
-    | some d =>
-      change Subtype (.arrow d (l.subst a)) (.arrow (a .demand k) (r.subst a)) ↔
-        Subtype (.arrow (domain.subst a) (l.subst a)) (.arrow (a .demand k) (r.subst a))
-      rw [closed_subst domain d found a]
-  · rfl
-  · rfl
+  split <;> rfl
 
 def written {n : Nat} : Clause n → Bound (Fin n)
-  | .call k d l r => .subtype (.arrow (MonomorphicCtor.liftClosed d) l) (.arrow (.param k) r)
+  | .call k d l r => .subtype (.arrow d l) (.arrow (.param k) r)
   | .accept k p => .accepts p (.param k)
   | .raw b => b
 
 theorem written_exact {n : Nat} (a : Assignment n) (c : Clause n) :
     Apply.Holds a (written c) ↔ c.Holds a := by
-  cases c with
-  | accept | raw => rfl
-  | call k d l r =>
-    change Subtype (.arrow ((MonomorphicCtor.liftClosed d).subst a) (l.subst a))
-        (.arrow (a .demand k) (r.subst a)) ↔
-      Subtype (.arrow d (l.subst a)) (.arrow (a .demand k) (r.subst a))
-    rw [MonomorphicCtor.subst_lift_closed]
+  cases c <;> rfl
 
 def marked {n : Nat} : Clause n → List Nat
-  | .call _ _ l r => keys l ++ keys r
+  | .call _ d l r => keys d ++ (keys l ++ keys r)
   | .accept _ p => keys p
   | .raw (.subtype p q) => keys p ++ keys q
   | .raw (.accepts p q) => keys p ++ keys q
 
 def blocked {n : Nat} (program : List (Clause n)) : List Nat := program.flatMap marked
 
-def neededAt {n : Nat} (i : Fin n) : Clause n → Option Demand
+def neededAt {n : Nat} (i : Fin n) : Clause n → Option (Ty (Fin n) .demand)
   | .call j d _ _ => if i.val = j.val then some d else none
   | _ => none
 
-def requirements {n : Nat} (program : List (Clause n)) (i : Fin n) : List Demand :=
+def requirements {n : Nat} (program : List (Clause n)) (i : Fin n) : List (Ty (Fin n) .demand) :=
   program.filterMap (neededAt i)
 
 theorem actual_needed {n : Nat} (program : List (Clause n)) (i : Fin n)
-    (d : Demand) (l r : Ty (Fin n) .producer) (there : Clause.call i d l r ∈ program) :
+    (d : Ty (Fin n) .demand) (l r : Ty (Fin n) .producer) (there : Clause.call i d l r ∈ program) :
     d ∈ requirements program i := by
   exact List.mem_filterMap.mpr ⟨_,there,by simp [neededAt]⟩
 
-theorem need_has_call {n : Nat} (program : List (Clause n)) (i : Fin n) (d : Demand)
+theorem need_has_call {n : Nat} (program : List (Clause n)) (i : Fin n) (d : Ty (Fin n) .demand)
     (found : d ∈ requirements program i) :
     ∃ l r, Clause.call i d l r ∈ program := by
   obtain ⟨cl,present,read⟩ := List.mem_filterMap.mp found
@@ -124,20 +105,23 @@ theorem meet_acceptance (producer : MonoTy) (ds : List Demand) :
     · intro all
       exact ⟨all _ List.mem_cons_self,fun d h => all d (List.mem_cons_of_mem _ h)⟩
 
+def actualDemands {n : Nat} (program : List (Clause n)) (i : Fin n)
+    (a : Assignment n) : List Demand := (requirements program i).map (Ty.subst a)
+
 def reducedClause {n : Nat} (program : List (Clause n)) (c : Clause n) : List (Bound (Fin n)) :=
   match c with
   | .call i _ l r =>
     if (blocked program).contains i.val then [written c] else [.subtype l r]
   | .accept i p =>
     if (blocked program).contains i.val then [written c]
-    else (requirements program i).map (fun d => .accepts p (MonomorphicCtor.liftClosed d))
+    else (requirements program i).map (fun d => .accepts p (d))
   | .raw b => [b]
 
 def restore {n : Nat} (program : List (Clause n)) (a : Assignment n) : Assignment n :=
   fun p i => if (blocked program).contains i.val then a p i else
     match p with
     | .producer => .any
-    | .demand => demandMeet (requirements program i)
+    | .demand => demandMeet (actualDemands program i a)
 
 private theorem restore_agrees {n : Nat} (program : List (Clause n)) (a : Assignment n)
     (i : Fin n) (seen : i.val ∈ blocked program) (p : Polarity) :
@@ -192,7 +176,7 @@ theorem reduce_forward {n : Nat} (program : List (Clause n)) (a : Assignment n)
       obtain ⟨l,r,call⟩ := need_has_call program i d found
       have valid := FunctionOrder.sub_arrow_accepts_argument
         (good (.call i d l r) call) fact
-      simpa only [Apply.Holds,MonomorphicCtor.subst_lift_closed] using valid
+      exact valid
 
 private theorem unchanged {n : Nat} (program : List (Clause n)) (a : Assignment n)
     (cl : Clause n) (seen : cl ∈ program) {p : Polarity} (t : Ty (Fin n) p)
@@ -219,40 +203,46 @@ theorem reduce_backward {n : Nat} (program : List (Clause n)) (a : Assignment n)
       have right := unchanged program a _ existing r (fun _ h => List.mem_append_right _ h)
       simpa only [Clause.Holds,Apply.Holds,left,right] using fact
   | call i d l r =>
-    have left := unchanged program a _ existing l (fun _ h => List.mem_append_left _ h)
-    have right := unchanged program a _ existing r (fun _ h => List.mem_append_right _ h)
+    have input := unchanged program a _ existing d (fun _ h => List.mem_append_left _ h)
+    have left := unchanged program a _ existing l
+      (fun _ h => List.mem_append_right _ (List.mem_append_left _ h))
+    have right := unchanged program a _ existing r
+      (fun _ h => List.mem_append_right _ (List.mem_append_right _ h))
     by_cases pin : i.val ∈ blocked program
     · have fact := (written_exact a (.call i d l r)).mp
         (used _ (by simp [reducedClause,pin]))
-      simpa only [Clause.Holds,left,right,restore_agrees program a i pin] using fact
+      simpa only [Clause.Holds,input,left,right,restore_agrees program a i pin] using fact
     · have fact : Subtype (l.subst a) (r.subst a) := used (.subtype l r) (by simp [reducedClause,pin])
-      have req := actual_needed program i d l r existing
-      have inc : ∀ (k : Nat) (q : Probe), q.holdsAt CastTable.empty k d →
-          q.holdsAt CastTable.empty k (demandMeet (requirements program i)) :=
+      have req : d.subst a ∈ actualDemands program i a :=
+        List.mem_map.mpr ⟨d,actual_needed program i d l r existing,rfl⟩
+      have inc : ∀ (k : Nat) (q : Probe), q.holdsAt CastTable.empty k (d.subst a) →
+          q.holdsAt CastTable.empty k (demandMeet (actualDemands program i a)) :=
         fun k q h => meet_observes _ _ req CastTable.empty k q h
-      change Subtype (.arrow d (l.subst (restore program a))) _
-      have useInput : restore program a .demand i = demandMeet (requirements program i) :=
+      change Subtype (.arrow (d.subst (restore program a)) (l.subst (restore program a))) _
+      have useInput : restore program a .demand i = demandMeet (actualDemands program i a) :=
         by simp [restore,pin]
-      simpa only [Ty.subst,left,right,useInput] using
+      simpa only [Ty.subst,input,left,right,useInput] using
         Order.subtype_trans (FunctionOrder.arrow_domain (l.subst a) inc)
-          (FunctionOrder.arrow_result fact (demandMeet (requirements program i)))
+          (FunctionOrder.arrow_result fact (demandMeet (actualDemands program i a)))
   | accept i v =>
     have actual := unchanged program a _ existing v (fun _ h => h)
     by_cases pin : i.val ∈ blocked program
     · have fact := (written_exact a (.accept i v)).mp
         (used _ (by simp [reducedClause,pin]))
       simpa only [Clause.Holds,actual,restore_agrees program a i pin] using fact
-    · have all : ∀ d ∈ requirements program i, Accepts CastTable.empty (v.subst a) d := by
-        intro d req
-        have get : Bound.accepts v (MonomorphicCtor.liftClosed d) ∈
+    · have all : ∀ d ∈ actualDemands program i a, Accepts CastTable.empty (v.subst a) d := by
+        intro seen req
+        obtain ⟨d,need,eq⟩ := List.mem_map.mp req
+        rw [← eq]
+        have get : Bound.accepts v d ∈
             reducedClause program (.accept i v) := by
-          have gen : Bound.accepts v (MonomorphicCtor.liftClosed d) ∈
-              (requirements program i).map (fun d => Bound.accepts v (MonomorphicCtor.liftClosed d)) :=
-            List.mem_map.mpr ⟨d,req,rfl⟩
+          have gen : Bound.accepts v (d) ∈
+              (requirements program i).map (fun d => Bound.accepts v (d)) :=
+            List.mem_map.mpr ⟨d,need,rfl⟩
           simpa only [reducedClause,List.contains_iff_mem,pin,ite_false] using gen
-        simpa only [Apply.Holds,MonomorphicCtor.subst_lift_closed] using used _ get
+        exact used _ get
       have combined := (meet_acceptance (v.subst a) _).mpr all
-      have useInput : restore program a .demand i = demandMeet (requirements program i) :=
+      have useInput : restore program a .demand i = demandMeet (actualDemands program i a) :=
         by simp [restore,pin]
       simpa only [Clause.Holds,actual,useInput] using combined
 
@@ -285,8 +275,15 @@ theorem prepare_equisatisfiable (s : Scheme) :
     have decisive := reduce_forward prog a has row use
     cases row <;> exact decisive
 
+/-- Progress guard depends only on the physical references in the written
+bounds, never on a proposed model or on the result of the graph test. -/
 def applicable (s : Scheme) : Bool :=
-  s.bounds.any (fun b => match read b with | .call _ _ _ _ => true | _ => false)
+  let program := s.bounds.map read
+  let pins := blocked program
+  program.any (fun c =>
+    match c with
+    | .call k _ _ _ => !(pins.contains k.val)
+    | _ => false)
 
 #print axioms read_exact
 #print axioms reduce_forward
