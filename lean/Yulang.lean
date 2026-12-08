@@ -11552,3 +11552,8 @@ import Yulang.I146AutoCallbackModelsC698
 import Yulang.I146OrdinaryAssemblyModelsC698
 import Yulang.I146OrdinaryFamilyBridgeC698
 import Yulang.I146CommonFamilyAssemblyTestsC698
+
+import Yulang.I146AssemblySoundBasicsC698
+import Yulang.I146StructuralAssemblySoundC698
+import Yulang.I146ClosePortSoundC698
+import Yulang.I146StructuralPortInvariantsC698

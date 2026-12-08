@@ -1,0 +1,25 @@
+'Yulang.I146.C698.Shared.Assembly.ctx_cons' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.ctx_skip' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.keeps_refl' does not depend on any axioms
+'Yulang.I146.C698.Shared.Assembly.keeps_trans' does not depend on any axioms
+'Yulang.I146.C698.Shared.Assembly.checks_restrict' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.symbol_call_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.record_floor' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.field_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.field_projection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.actual_compiler_checks_type' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.first_order_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.folded_arrow_below' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.same_ports_members' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.domain_unchanged' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.output_value_unchanged' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.sound_closed_port_code' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.first_cons' depends on axioms: [propext]
+'Yulang.I146.C698.Shared.Assembly.first_skip' depends on axioms: [propext]
+'Yulang.I146.C698.Shared.Assembly.literal_field_order' depends on axioms: [propext]
+'Yulang.I146.C698.Shared.Assembly.added_call_checked' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.compiler_supplies_structural_invariants' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.port_draft_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.checked_port_branch_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
