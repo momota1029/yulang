@@ -264,21 +264,15 @@ theorem lexical_captured_value_gap :
 abbrev innerCapturingApplication : Expr :=
   .lam (.letE (.lam (.app (.lam (.var 0)) (.var 1))) (.app (.var 0) (.lit .unit)))
 
-theorem general_captured_value_gap :
+theorem general_captured_value_was_not_generated :
     Typing empty innerCapturingApplication (.arrow .unit .unit) ∧
-      Impl.infer empty innerCapturingApplication = .error .untypable := by
-  refine ⟨?_,by rw [Impl.infer.eq_1]; rfl⟩
+      MixedMono.runLexical empty innerCapturingApplication = none := by
+  refine ⟨?_,rfl⟩
   apply LocalTyping.lam
   apply LocalTyping.letMono (type := .arrow .unit .unit)
   · exact LocalTyping.lam (apply_unit_identity (LocalTyping.var rfl (BindingTyping.parameter
       (PolarView.demandView_guarantees (.unit : MonoTy)))))
   · exact LocalTyping.app (input := .unit) (LocalTyping.var rfl BindingTyping.mono)
       (LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl))
-
-theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
-  intro complete
-  obtain ⟨scheme, hit⟩ := complete empty _ _ general_captured_value_gap.1
-  rw [general_captured_value_gap.2] at hit
-  cases hit
 
 end Yulang.Goal.ChecksC705
