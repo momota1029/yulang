@@ -1891,3 +1891,29 @@ C696 の `CandidateF` は独立監査を通った。所属は構文から独立�
 5. **I-141〜I-145 の他の要件を引き継ぐ。** パーサーと名前解決器を信頼境界に置き、参照先の宣言の同一性を持つ AST を入力とする。候補・勝者・生成済み制約・求解済みの割当て・solver の成功や、それらに相当する答えを入力や前提に持ち込まない。 `Typing` は制約生成器・solver・推論器から独立に定義し、固定済みの命題は編集しない。Lean 4.35.0 の focused ビルドを `-j 1 --trust=0 -DwarningAsError=true` で通し、主要定理を `#print axioms` で監査する。許容する公理は `propext`・`Classical.choice`・`Quot.sound` のみ。`sorry`・`admit`・`native_decide` は使わない。`F′` 外の型付け可能な入力は拒否せず、残余を明示して `.deferred` を返す。形状別の認識器を新設しない。 [I-141〜I-144](dots-inbox.md#L1773-L1836) · [I-145 §3–4](dots-inbox.md#L1860-L1862) · [常設指示](dots-standing-orders.md#L58-L76)
 
 6. **期限は固定から 3 周目。** 固定前の各周報告には、§1–3 のそれぞれについて完了の有無と根拠を記す。固定した周を 1 周目とし、3 周目までに I-145 §5 の期限報告を出す。 [I-145 §5](dots-inbox.md#L1864) · [常設指示の報告項目](dots-standing-orders.md#L64-L66)
+
+## I-147（2026-12-08）C704 までに `F′` の外側の入口を一つに固定する
+
+**I-147 は直ちに発効し、owner 決定 A のもとで I-145・I-146 の固定条件と期限を具体化する。** C702 までに I-146 §3 の八対照は共通の内部読戻しに揃った。実保留からの再開と証明つきの拒否を含む外側の入口は未成立で、(a)–(c) も未固定である。 [I-145](dots-inbox.md#L1838-L1864) · [I-146](dots-inbox.md#L1866-L1893) · [C698–C702 独立監査の判定](../design/supervisor-audit-2026-12-08-c702/README.md#L5-L14) · [I-147 の提案](../design/supervisor-audit-2026-12-08-c702/README.md#i-147-の提案)
+
+1. **C704 の終了を固定期限とする。** C703 は入出力と実保留の受け渡しの接続に使う。C704 終了までに、外側の入口一つと三つの `Prop` (a)–(c) を、新しい名前で同じ周に一度だけ固定する。固定周を 1 周目とし、3 周目の周報に各命題の成否を載せる。C704 に固定した場合は C706 が報告期限となる。C704 終了までに固定できなければ、期限未達、最初に残った接続、対象 AST、実返却を記録する。新しい走査を足すために期限を延ばさない。 [I-145 §2・§5](dots-inbox.md#L1853-L1864) · [C702 監査の提案 §1](../design/supervisor-audit-2026-12-08-c702/README.md#L135)
+
+2. **名前解決済み AST から走る外側の入口を一つにする。** 入口自身が実際に返した残余から再開し、scheme を返すときは同じ公開検査を通す。外側の返却は `.returned`・`.deferred`・`.rejected` のいずれかとする。まず既存の共通経路から I-146 §3 の八対照（`both`、`echo`、`strip`、`strip2`、`send`、捕捉 record ラムダ、多相 `id` の持ち出し、`run`）を接続する。次に通常の data と値 let 多相の対照を接続し、続いて `badCallee` が宣言的に型付け不能であることの証明を伴う拒否を同じ入口に接続する。構成子ごとの走査や構文で選ぶ証明済みの部品は内部で共有してよい。 [I-146 §3](dots-inbox.md#L1887) · [C702 監査の対照と実返却](../design/supervisor-audit-2026-12-08-c702/README.md#L42-L92)
+
+3. **旧入口を無条件の fallback に使わない。** C698 の `combinedDisplay`・`auditedDisplay` と C699 の `correlatedDisplay` を、未選出や保留のときに無条件で呼び出してはならない。`Negative.lean` の `unusedBadClosure_untypable` と `oldCombinedEmitsUnusedBadClosure` は、宣言的に型付け不能な `unusedBadClosure` に `combinedDisplay` が scheme を返すことを示す。`oldAuditedEmitsUntypableInstance` は、`auditedDisplay` が C699 の単相引数の反例で `correlatedDisplay` と同じく、内側の組を `(Int, Bool)` とする無効なインスタンスを返すことを示す。 [未使用の不正な閉包](../design/supervisor-audit-2026-12-08-c702/Negative.lean#L87-L99) · [単相引数の不正インスタンス](../design/supervisor-audit-2026-12-08-c702/Negative.lean#L101-L121) · [C702 監査の負例](../design/supervisor-audit-2026-12-08-c702/README.md#L24-L36)
+
+4. **固定時の `F′` は、入口が扱う範囲のうち所属を構文だけで独立に判定できる形に絞る。** `run` を含め、I-145・I-146 の必須対照を保つ。所属とその理由は名前解決済み AST と宣言の構造から与え、fixture 名、推論や solver の成否、残余に依存させない。通常の data には `DataSlice`、family には解決済み宣言の同一性を使う既存規則を土台にしてよい。旧 `CandidateF` 全体、異なる捕捉マスクの一般合成、C702 の追加対照は固定の要件にしない。 [I-145 §1](dots-inbox.md#L1846-L1851) · [I-146 §1](dots-inbox.md#L1872-L1883) · [C702 監査の提案 §3](../design/supervisor-audit-2026-12-08-c702/README.md#L137)
+
+5. **固定前に (a)–(c) の命題と全量化子を確認する。** [I-145 §2・§4](dots-inbox.md#L1853-L1862) · [C702 監査の提案 §4](../design/supervisor-audit-2026-12-08-c702/README.md#L138)
+
+   - **(a) `F′` 上の完全性と正確さ。** `F′` に属する任意の許容入力、任意の中心割当て・値型・effect 行について、独立な `Typing` が成立することと、入口が実際に返した代替の具体化に subsumption（部分型付け・行の弱化）を適用してその結果が得られることを同値とする。
+   - **(b) `F′` 上の主型性。** 型付け可能な各許容入力 `i ∈ F′` について、入口が実際に返した一つの scheme の具体化と subsumption で、すべての宣言的結果を覆う。
+   - **(c) 全許容入力での拒否の健全性。** `F′` への所属を仮定せず、入口が実際に `.rejected` を返した入力には宣言的な型付け結果が一つもないことを示す。
+
+   前提に候補・生成済み制約・求解済みの割当て・solver の成功など、結論にあたる結果を持ち込んでいないことを確認する。必須対照ごとの `F′` への所属とその根拠、同じ外側入口での実返却を確かめ、残余の同値はモデル集合の一致で述べる。固定周の周報には入口、再開の受け渡し、返却の意味、`F′` の規則、命題の全量化子と前提、対照の確認結果を載せる。一般証明の完了は固定の条件にしない。固定した入口と命題は期限報告まで保つ。3 周目の周報には厳格ビルド、公理監査、各命題の成否を載せ、閉じていなければ最初に残った義務を名前と具体的な証拠つきで示す。反証が出た場合は命題を保持し、Lean のカーネルで確認した反例を添え、再固定しない。 [I-145 §2・§5](dots-inbox.md#L1853-L1864) · [spec §10.26.5](../../spec/10-inference-core.md#L921-L979)
+
+6. **断片外の型付け可能な入力は実残余つきで保留する。** 入口が生成した残余を `.deferred` で返し、対象 AST と残る義務を記録する。例えば C702 が比較した、先に保存した多相関数を後続の record ラムダの欄から呼ぶ一般形は、固定時の `F′` の外なら、その全モデル同値を固定後の義務に回す。C693 の必須対照は既存の共通読戻しで維持する。断片外の義務を理由に固定を延期しない。 [C702 監査の範囲](../design/supervisor-audit-2026-12-08-c702/README.md#L104-L106) · [C702 監査の提案 §5](../design/supervisor-audit-2026-12-08-c702/README.md#L139)
+
+7. **C699 の補助監査の未解決名を直す。** `lean/AuditI146C699A.lean:32–33` の `discardedOpenCall` と `discardedBad` は、`Yulang.I146.C698.Shared.Assembly` の `open` が欠けているため解決しない。`open Yulang.I146.C698.Shared.Assembly (discardedOpenCall discardedBad)` を追加し、Lean 4.35.0 の `-j 1 --trust=0 -DwarningAsError=true` で当該ファイルを再実行して、guard と公理照会の結果を報告する。I-146 §5 の信頼境界・独立性・検証を引き継ぐ。 [C702 監査の再現](../design/supervisor-audit-2026-12-08-c702/README.md#L108-L131) · [I-146 §5](dots-inbox.md#L1891)
+
+**owner 質問なし。** callback の可視性、表面の型言語と公開 scheme の構文、保留・再開と subsumption の意味は既存仕様に従う。 [spec §5.4–5.5](../../spec/05-effects.md#L85-L142) · [spec §10.26.5](../../spec/10-inference-core.md#L921-L979)
