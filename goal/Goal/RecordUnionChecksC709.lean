@@ -37,4 +37,13 @@ theorem hidden_duplicate_is_not_a_valid_result :
   (.record (.cons 0 visible .nil))
   (.record (.cons 0 joined .nil)) == some true
 
+def closedMixed : MonoTy := .union .int (.record (.cons 3 .bool .nil))
+
+theorem disjoint_producer_shapes_are_exactly_top :
+    RecordDecision.check .any closedMixed = some true ∧ Subtype .any closedMixed :=
+  ⟨rfl,RecordDecision.check_sound _ _ rfl⟩
+
+#guard RecordDecision.check .any (.union (.arrow .unit .bool) (.record .nil)) == some true
+#guard RecordDecision.check .any (.union .int .bool) == some false
+
 end Yulang.Goal.RecordUnionChecksC709

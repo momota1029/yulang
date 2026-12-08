@@ -1,5 +1,6 @@
 import Goal.GroundCheck
 import Goal.RecordUnion
+import Goal.JoinShape
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -13,7 +14,7 @@ def fuse : {p : Polarity} → Ty Empty p → Ty Empty p → Ty Empty p
   | .producer,l, .never => l
   | .producer,.arrow a u, .arrow b v => .arrow (.inter a b) (fuse u v)
   | .producer,.record l,.record r => .record (RecordUnion.common r l)
-  | .producer,l,r => .union l r
+  | .producer,l,r => JoinShape.merge l r
   | .demand,l,_ => l
 termination_by structural _ a _ => a
 
@@ -56,7 +57,7 @@ theorem fuse_obs (a b : MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
           rw [domains,fuse_obs u v c (depth+1) out]
           exact ⟨fun ⟨⟨a,b⟩,u,v⟩ => ⟨⟨a,u⟩,⟨b,v⟩⟩,
             fun ⟨⟨a,u⟩,b,v⟩ => ⟨⟨a,b⟩,u,v⟩⟩
-    | _ => exact observes_union _ _ _ _ _
+    | _ => exact JoinShape.merge_obs _ _ _ _ _
   | record left =>
     cases b with
     | param i => exact nomatch i
@@ -64,11 +65,11 @@ theorem fuse_obs (a b : MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
     | record right =>
       rw [fuse]
       exact RecordUnion.obs left right c k q
-    | _ => exact observes_union _ _ _ _ _
+    | _ => exact JoinShape.merge_obs _ _ _ _ _
   | _ =>
     cases b <;> first
       | exact ⟨fun h => ⟨h,FunctionOrder.neverProbe _ _ _⟩,And.left⟩
-      | exact observes_union _ _ _ _ _
+      | exact JoinShape.merge_obs _ _ _ _ _
       | rename_i i; exact nomatch i
 termination_by nodeCount a + nodeCount b
 decreasing_by all_goals subst_vars; simp [nodeCount] <;> omega
