@@ -1,0 +1,4 @@
+'Yulang.I145.C696.Readback.Escaping.inner_specialization' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.Escaping.fixed_instantiation_does_not_cover' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

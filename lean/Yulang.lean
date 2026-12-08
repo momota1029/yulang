@@ -11451,3 +11451,5 @@ import Yulang.I145CapturedBatchCodeC696
 
 import Yulang.I145StableSlotNamingC696
 import Yulang.I145NumberedRowsC696
+
+import Yulang.I145EscapingFreshnessC696
