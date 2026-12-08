@@ -28,7 +28,7 @@ private theorem proveMeet {n : Nat} (a b : Assignment n) (types : List (Ty (Fin 
         Ty.inter (value.subst b) ((meet (head::tail)).subst b)
       rw [equiv value List.mem_cons_self, ih (fun d mem => equiv d (List.mem_cons_of_mem _ mem))]
 
-private theorem boundLambda {n : Nat} (a b : Assignment n) (body : Packet n)
+theorem boundLambda {n : Nat} (a b : Assignment n) (body : Packet n)
     (both : InterpretEq a b body) :
     InterpretEq a b ⟨.arrow (meet (here body.needs)) body.body,body.bounds,outer body.needs⟩ := by
   constructor

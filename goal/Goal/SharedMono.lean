@@ -9,9 +9,9 @@ namespace Yulang.Goal.SharedMono
 open Lexical
 
 /- A monomorphic read uses the entire producer expression of the right-hand
-packet, not one fresh instance of the right-hand scheme. Body allocation is
-disjoint from the right-hand packet. Lambda capture will need a further scope
-generalization; this path handles the first-order body syntax for now. -/
+packet rather than a fresh instance. Body allocation is disjoint from the
+right-hand slots; lambda parameters have their own local requirements. A
+value reader can instead supply a fresh complete instance at each use. -/
 mutual
   def emitWith {n : Nat} (env : Env) (bank : Nat) (readSlot : Nat → Option (Packet n))
       (depth start : Nat) : Expr → Option (Packet n)
@@ -27,10 +27,13 @@ mutual
             if h : start+sig.parameters ≤ n then
               some ⟨renamedSignature sig start h,[],[]⟩
             else none
+      else if room : start<n then
+        let key : Fin n := ⟨start,room⟩
+        some ⟨.param key,[],[(i,.param key)]⟩
       else none
     | .lam body =>
       (emitWith env bank readSlot (depth+1) start body).map
-        (fun result => ⟨.arrow .any result.body,result.bounds,result.needs⟩)
+        (fun result => ⟨.arrow (meet (here result.needs)) result.body,result.bounds,outer result.needs⟩)
     | .record fields => (emitRowsWith env bank readSlot depth start fields).map RowPacket.asValue
     | .field source label =>
       if room : start<n then
@@ -43,8 +46,11 @@ mutual
         match emitWith env bank readSlot depth (start+2) fn with
         | none => none
         | some f =>
-          (emitWith env bank readSlot depth (start+2+slots bank fn) arg).map
-            (fun a => call f input output (.accepts a.body (.param input)::a.bounds) [])
+          match localPath depth arg with
+          | some index => some (call f input output [] [(index,FieldDemand.pull arg (.param input))])
+          | none =>
+            (emitWith env bank readSlot depth (start+2+slots bank fn) arg).map
+              (fun a => call f input output (.accepts a.body (.param input)::a.bounds) a.needs)
       else none
     | _ => none
   termination_by structural e => e
@@ -74,6 +80,12 @@ def scopeWith (env : Env) (b : Binding) : List Binding :=
 
 def scopeScoped (env : Env) (b : Binding) (locals : List Demand) : List Binding :=
   locals.map Binding.parameter ++ scopeWith env b
+
+theorem scopedParameter (env : Env) (b : Binding) {locals : List Demand} {i : Nat} {d : Demand}
+    (found : locals[i]? = some d) : (scopeScoped env b locals)[i]? = some (.parameter d) := by
+  have before := (List.getElem?_eq_some_iff.mp found).1
+  rw [scopeScoped,List.getElem?_append_left (by simpa using before),List.getElem?_map,found]
+  rfl
 
 theorem scopedLookup (env : Env) (b : Binding) (locals : List Demand) {i : Nat}
     (later : locals.length≤i) :
@@ -109,24 +121,25 @@ theorem emitWith_sound (env : Env) (bank : Nat) {n : Nat} (readSlot : Nat → Op
       BindingTyping env.enums binding (packet.body.subst a))
     (expr : Expr) :
     ∀ (locals : List Demand) start pack, emitWith env bank readSlot locals.length start expr = some pack → BoundModel a pack.bounds →
+      (∀ needed ∈ pack.needs, Meets a locals needed) →
       LocalTyping env.enums (scopeScoped env binding locals) expr (pack.body.subst a) := by
   apply Expr.rec
     (motive_1 := fun e => ∀ (locals : List Demand) start pack, emitWith env bank readSlot locals.length start e = some pack →
-      BoundModel a pack.bounds → LocalTyping env.enums (scopeScoped env binding locals) e (pack.body.subst a))
+      BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) → LocalTyping env.enums (scopeScoped env binding locals) e (pack.body.subst a))
     (motive_2 := fun fields => ∀ (locals : List Demand) start rows, emitRowsWith env bank readSlot locals.length start fields = some rows →
-      BoundModel a rows.bounds → FieldsTyping env.enums (scopeScoped env binding locals) fields (rows.shape.subst a))
+      BoundModel a rows.bounds → (∀ needed ∈ rows.needs, Meets a locals needed) → FieldsTyping env.enums (scopeScoped env binding locals) fields (rows.shape.subst a))
     (motive_3 := fun _ => True)
     (motive_4 := fun pair => ∀ (locals : List Demand) start pack, emitWith env bank readSlot locals.length start pair.2 = some pack →
-      BoundModel a pack.bounds → LocalTyping env.enums (scopeScoped env binding locals) pair.2 (pack.body.subst a))
+      BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) → LocalTyping env.enums (scopeScoped env binding locals) pair.2 (pack.body.subst a))
     (motive_5 := fun _ => True) (t := expr)
   all_goals try (intros; exact True.intro)
   case lit =>
-    intro v locals start pack read _
+    intro v locals start pack read _ _
     simp [emitWith] at read
     subst pack
     cases v <;> exact LocalTyping.lit
   case var =>
-    intro i locals start pack read hs
+    intro i locals start pack read hs needs
     by_cases later : locals.length≤i
     · have located := scopedLookup env binding locals later
       cases relative : i-locals.length with
@@ -145,25 +158,33 @@ theorem emitWith_sound (env : Env) (bank : Nat) {n : Nat} (readSlot : Nat → Op
               exact lookupAmbientWith env binding found
             exact LocalTyping.var known (BindingTyping.signature (base_signature a ok sig start room))
           · simp [emitWith,later,relative,found,room] at read
-    · simp [emitWith,later] at read
+    · by_cases room : start<n
+      · simp [emitWith,later,room] at read
+        subst pack
+        let key : Fin n := ⟨start,room⟩
+        obtain ⟨input,found,needsProof⟩ := needs (i,.param key) List.mem_cons_self
+        exact LocalTyping.var (scopedParameter env binding found) (BindingTyping.parameter
+          (fun c k q seen => needsProof c k q (ok key c k q seen)))
+      · simp [emitWith,later,room] at read
   case lam =>
-    intro body ih locals start pack read hs
+    intro body ih locals start pack read hs needs
     cases generated : emitWith env bank readSlot (locals.length+1) start body with
     | none => simp [emitWith,generated] at read
     | some inner =>
       simp [emitWith,generated] at read
       subst pack
-      exact LocalTyping.lam (ih (.any::locals) start inner generated hs)
+      exact LocalTyping.lam (ih ((meet (here inner.needs)).subst a::locals) start inner generated hs
+        (Lexical.enterBinder a locals inner.needs needs))
   case record =>
-    intro fields ih locals start pack read hs
+    intro fields ih locals start pack read hs needs
     cases built : emitRowsWith env bank readSlot locals.length start fields with
     | none => simp [emitWith,built] at read
     | some row =>
       simp [emitWith,built] at read
       subst pack
-      exact LocalTyping.record (ih locals start row built hs)
+      exact LocalTyping.record (ih locals start row built hs needs)
   case field =>
-    intro source label ih locals start pack read hs
+    intro source label ih locals start pack read hs needs
     by_cases room : start<n
     · cases found : emitWith env bank readSlot locals.length (start+1) source with
       | none => simp [emitWith,room,found] at read
@@ -173,39 +194,60 @@ theorem emitWith_sound (env : Env) (bank : Nat) {n : Nat} (readSlot : Nat → Op
         have smaller : Subtype (prior.body.subst a) (.record (.cons label (a .producer ⟨start,room⟩) .nil)) :=
           hs _ List.mem_cons_self
         exact LocalTyping.field (LocalTyping.subsume
-          (ih locals (start+1) prior found (fun b hb => hs b (List.mem_cons_of_mem _ hb))) smaller)
+          (ih locals (start+1) prior found (fun b hb => hs b (List.mem_cons_of_mem _ hb)) needs) smaller)
     · simp [emitWith,room] at read
   case app =>
-    intro f e fIH eIH locals start pack got hs
+    intro f e fIH eIH locals start pack got hs needs
     by_cases room : start+1<n
     · let ik : Fin n := ⟨start,by omega⟩
       let ok : Fin n := ⟨start+1,room⟩
       cases left : emitWith env bank readSlot locals.length (start+2) f with
       | none => simp [emitWith,room,left] at got
       | some head =>
-        cases right : emitWith env bank readSlot locals.length (start+2+slots bank f) e with
-        | none => simp [emitWith,room,left,right] at got
-        | some arg =>
-          have Eq : call head ik ok (.accepts arg.body (.param ik)::arg.bounds) [] = pack := by
-            simpa [emitWith,room,left,right,ik,ok] using got
+        cases mode : localPath locals.length e with
+        | some index =>
+          have eq : call head ik ok [] [(index,FieldDemand.pull e (.param ik))] = pack := by
+            simpa [emitWith,room,left,mode,ik,ok] using got
           subst pack
-          have headTy := fIH locals (start+2) head left (fun b mem =>
-            hs b (List.mem_cons_of_mem _ (List.mem_append_left _ mem)))
-          have argTy := eIH locals (start+2+slots bank f) arg right (fun b mem =>
-            hs b (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ mem))))
-          have arrow : Subtype (head.body.subst a) (.arrow (a .demand ik) (a .producer ok)) :=
-            hs _ List.mem_cons_self
-          have fits : Accepts CastTable.empty (arg.body.subst a) (a .demand ik) :=
-            hs _ (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
-          exact LocalTyping.app (LocalTyping.subsume headTy arrow) (LocalTyping.check argTy fits)
+          obtain ⟨input,found,demanded⟩ :=
+            needs (index,FieldDemand.pull e (.param ik)) List.mem_cons_self
+          have fTyped := LocalTyping.subsume
+            (fIH locals (start+2) head left (Lexical.fnBounds hs)
+              (fun pair h => needs pair (List.mem_append_right _ h)))
+            (Lexical.headSubtype a head ik ok _ _ hs)
+          apply LocalTyping.app fTyped
+          apply (FieldDemand.check_root_iff _ _ _ _).mpr
+          rw [(localPath_spec mode).1]
+          apply LocalTyping.var (scopedParameter env binding found)
+          apply BindingTyping.parameter
+          intro c k q h
+          apply demanded c k q
+          simpa only [FieldDemand.pull_subst,Ty.subst] using h
+        | none =>
+          cases right : emitWith env bank readSlot locals.length (start+2+slots bank f) e with
+          | none => simp [emitWith,room,left,mode,right] at got
+          | some arg =>
+            have eq : call head ik ok (.accepts arg.body (.param ik)::arg.bounds) arg.needs = pack := by
+              simpa [emitWith,room,left,mode,right,ik,ok] using got
+            subst pack
+            have fTyped := LocalTyping.subsume
+              (fIH locals (start+2) head left (Lexical.fnBounds hs)
+                (fun pair h => needs pair (List.mem_append_right _ h)))
+              (Lexical.headSubtype a head ik ok _ _ hs)
+            have aTyped := eIH locals (start+2+slots bank f) arg right
+              (fun b mem => Lexical.otherBounds hs b (List.mem_cons_of_mem _ mem))
+              (fun pair h => needs pair (List.mem_append_left _ h))
+            have fits : Accepts CastTable.empty (arg.body.subst a) (a .demand ik) :=
+              Lexical.otherBounds hs _ List.mem_cons_self
+            exact LocalTyping.app fTyped (LocalTyping.check aTyped fits)
     · simp [emitWith,room] at got
   case nil =>
-    intro locals start row got _
+    intro locals start row got _ _
     simp [emitRowsWith] at got
     subst row
     exact FieldsTyping.nil
   case cons =>
-    intro pair tail headIH tailIH locals start row got hs
+    intro pair tail headIH tailIH locals start row got hs needs
     rcases pair with ⟨label,e⟩
     cases front : emitWith env bank readSlot locals.length start e with
     | none => simp [emitRowsWith,front] at got
@@ -215,8 +257,10 @@ theorem emitWith_sound (env : Env) (bank : Nat) {n : Nat} (readSlot : Nat → Op
       | some rest =>
         simp [emitRowsWith,front,back] at got
         subst row
-        exact FieldsTyping.cons (headIH locals start head front (fun b hb => hs b (List.mem_append_left _ hb)))
-          (tailIH locals (start+slots bank e) rest back (fun b hb => hs b (List.mem_append_right _ hb)))
+        exact FieldsTyping.cons (headIH locals start head front (fun b hb => hs b (List.mem_append_left _ hb))
+          (fun needed mem => needs needed (List.mem_append_left _ mem)))
+          (tailIH locals (start+slots bank e) rest back (fun b hb => hs b (List.mem_append_right _ hb))
+            (fun needed mem => needs needed (List.mem_append_right _ mem)))
   case mk =>
     intro label e ih
     exact ih
@@ -225,12 +269,16 @@ theorem emitWith_sound (env : Env) (bank : Nat) {n : Nat} (readSlot : Nat → Op
 theorem emit_sound (env : Env) (bank : Nat) {n : Nat} (anchor : Ty (Fin n) .producer)
     (a : Assignment n) (ok : Intro.Compatible a) (expr : Expr) :
     ∀ start pack, emit env bank anchor start expr = some pack → BoundModel a pack.bounds →
-      LocalTyping env.enums (scope env (anchor.subst a)) expr (pack.body.subst a) := by
-  apply emitWith_sound env bank (monoRead anchor) (.mono (anchor.subst a)) a ok ?_ expr []
-  intro start packet got _
-  simp [monoRead] at got
-  subst packet
-  exact BindingTyping.mono
+      pack.needs=[] → LocalTyping env.enums (scope env (anchor.subst a)) expr (pack.body.subst a) := by
+  have slot : ∀ start packet, monoRead anchor start = some packet → BoundModel a packet.bounds →
+      BindingTyping env.enums (.mono (anchor.subst a)) (packet.body.subst a) := by
+    intro start packet got _
+    simp [monoRead] at got
+    subst packet
+    exact BindingTyping.mono
+  intro start pack built hold no
+  exact emitWith_sound env bank (monoRead anchor) (.mono (anchor.subst a)) a ok slot expr [] start pack
+    built hold (by simp [no])
 
 abbrev width (env : Env) (body : Expr) := slots (Intro.signatureCapacity env.locals) body
 abbrev count (env : Env) (rhs : Scheme) (body : Expr) := rhs.parameters + width env body
@@ -246,20 +294,22 @@ def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
   | none => none
   | some packet =>
     let result := build env rhs body packet
-    if LexicalWitness.hasWitness result then some result else none
+    if packet.needs.isEmpty && LexicalWitness.hasWitness result then some result else none
 
 theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : run env rhs body = some result) :
     ∃ packet, emit env (Intro.signatureCapacity env.locals) (anchor env rhs body) rhs.parameters body = some packet ∧
-      result = build env rhs body packet ∧ LexicalWitness.hasWitness result = true := by
+      result = build env rhs body packet ∧ LexicalWitness.hasWitness result = true ∧ packet.needs=[] := by
   unfold run at found
   cases got : emit env (Intro.signatureCapacity env.locals) (anchor env rhs body) rhs.parameters body with
   | none => simp [got] at found
   | some packet =>
-    by_cases good : LexicalWitness.hasWitness (build env rhs body packet) = true
+    by_cases good : (packet.needs.isEmpty && LexicalWitness.hasWitness (build env rhs body packet)) = true
     · simp [got,good] at found
       subst result
-      exact ⟨packet,rfl,rfl,good⟩
+      have okay : packet.needs=[] ∧ LexicalWitness.hasWitness (build env rhs body packet) = true := by
+        simpa using good
+      exact ⟨packet,rfl,rfl,okay.2,okay.1⟩
     · simp [got,good] at found
 
 theorem fork_instance (env : Env) (rhs : Scheme) (body : Expr) (packet : Packet (count env rhs body))
@@ -283,11 +333,11 @@ theorem run_sound (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : run env rhs body = some result) :
     (∃ t, result.Instance t) ∧ ∀ t, result.Instance t →
       ∃ u, rhs.Instance u ∧ LocalTyping env.enums (scope env u) body t := by
-  obtain ⟨packet,read,rfl,witness⟩ := run_shape env rhs body result found
+  obtain ⟨packet,read,rfl,witness,empty⟩ := run_shape env rhs body result found
   refine ⟨LexicalWitness.witnessed _ witness,?_⟩
   intro t h
   obtain ⟨a,ok,rhsInst,held,rfl⟩ := fork_instance env rhs body packet t h
-  exact ⟨_,rhsInst,emit_sound env _ _ a ok body _ _ read held⟩
+  exact ⟨_,rhsInst,emit_sound env _ _ a ok body _ _ read held empty⟩
 
 end Yulang.Goal.SharedMono
 

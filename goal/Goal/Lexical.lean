@@ -216,7 +216,7 @@ private theorem observeMeet {n : Nat} (a : Assignment n) (casts : CastTable) (k 
         exact goal (.inl observed)
       · exact goal (.inr (ih more))
 
-private theorem enterBinder {n : Nat} (a : Assignment n) (locals : List Demand)
+theorem enterBinder {n : Nat} (a : Assignment n) (locals : List Demand)
     (needs : List (Need n))
     (earlier : ∀ pair ∈ outer needs, Meets a locals pair) :
     ∀ pair ∈ needs, Meets a ((meet (here needs)).subst a :: locals) pair := by
@@ -257,20 +257,20 @@ private theorem readSignature {n : Nat} (a : Assignment n) (good : Intro.Compati
   exact (Apply.subst_rename map a (sig.body.toTy .producer)).symm
 
 
-private theorem headSubtype {n : Nat} (a : Assignment n) (fn : Packet n) (input output : Fin n)
+theorem headSubtype {n : Nat} (a : Assignment n) (fn : Packet n) (input output : Fin n)
     (more : List (Bound (Fin n))) (need : List (Need n))
     (held : ∀ b ∈ (call fn input output more need).bounds, Apply.Holds a b) :
     Subtype (fn.body.subst a) (.arrow (a .demand input) (a .producer output)) := by
   have learned := held (.subtype fn.body (.arrow (.param input) (.param output))) List.mem_cons_self
   exact learned
 
-private theorem fnBounds {n : Nat} {a : Assignment n} {fn : Packet n} {input output : Fin n}
+theorem fnBounds {n : Nat} {a : Assignment n} {fn : Packet n} {input output : Fin n}
     {more : List (Bound (Fin n))} {need : List (Need n)}
     (held : ∀ b ∈ (call fn input output more need).bounds, Apply.Holds a b) :
     ∀ b ∈ fn.bounds, Apply.Holds a b :=
   fun b mem => held b (List.mem_cons_of_mem _ (List.mem_append_left _ mem))
 
-private theorem otherBounds {n : Nat} {a : Assignment n} {fn : Packet n} {input output : Fin n}
+theorem otherBounds {n : Nat} {a : Assignment n} {fn : Packet n} {input output : Fin n}
     {more : List (Bound (Fin n))} {need : List (Need n)}
     (held : ∀ b ∈ (call fn input output more need).bounds, Apply.Holds a b) :
     ∀ b ∈ more, Apply.Holds a b :=

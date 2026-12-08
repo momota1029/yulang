@@ -135,7 +135,7 @@ private theorem foldDemandCovered {n : Nat} (a : Assignment n) (input : Demand)
       · exact all d List.mem_cons_self c k q first
       · exact ih (fun need used => all need (List.mem_cons_of_mem _ used)) c k q later
 
-private theorem savedMeet {n : Nat} {a : Assignment n} {inputs : List Demand} {input : Demand}
+theorem savedMeet {n : Nat} {a : Assignment n} {inputs : List Demand} {input : Demand}
     {packet : Packet n} (model : Model a (input::inputs) packet) :
     ∀ (k : Nat) (q : Probe),
       q.holdsAt CastTable.empty k ((meet (here packet.needs)).subst a) →
@@ -151,7 +151,7 @@ private theorem savedMeet {n : Nat} {a : Assignment n} {inputs : List Demand} {i
   subst before
   exact covered
 
-private theorem leaveInput {n : Nat} {a : Assignment n} {inputs : List Demand} {input : Demand}
+theorem leaveInput {n : Nat} {a : Assignment n} {inputs : List Demand} {input : Demand}
     {packet : Packet n} (model : Model a (input::inputs) packet) :
     Model a inputs ⟨.arrow (meet (here packet.needs)) packet.body,packet.bounds,outer packet.needs⟩ := by
   refine ⟨model.coherent,model.bounds,?_⟩

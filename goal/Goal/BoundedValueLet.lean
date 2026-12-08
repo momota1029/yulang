@@ -83,7 +83,7 @@ private theorem install_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : 
       change start≤start+i.val ∧ start+i.val<start+rhs.parameters
       omega
     simp [a,insertRead,move,shift]
-  refine ⟨a,⟨insert_ok seed right start ok valid,?_,insert_kept seed right start 0 (Nat.zero_le _)⟩,?_⟩
+  refine ⟨a,⟨insert_ok seed right start ok valid,?_,insert_kept seed right start 0 (Nat.zero_le _),by simp [snapshot]⟩,?_⟩
   · intro b used
     obtain ⟨origin,mem,rfl⟩ := List.mem_map.mp used
     apply (Apply.holds_mapBound move a origin).mpr
@@ -97,21 +97,23 @@ def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
   | none => none
   | some pack =>
     let result : Scheme := ⟨size env rhs body,pack.bounds,pack.body⟩
-    if LexicalWitness.hasWitness result then some result else none
+    if pack.needs.isEmpty && LexicalWitness.hasWitness result then some result else none
 
 private theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme)
     (returned : run env rhs body = some out) :
     ∃ pack : Packet (size env rhs body),
       emitWith env (bank env rhs) (reader rhs) 0 0 body = some pack ∧
-        out = ⟨size env rhs body,pack.bounds,pack.body⟩ ∧ LexicalWitness.hasWitness out = true := by
+        out = ⟨size env rhs body,pack.bounds,pack.body⟩ ∧ LexicalWitness.hasWitness out = true ∧ pack.needs=[] := by
   unfold run at returned
   cases built : emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
   | none => simp [built] at returned
   | some pack =>
-    by_cases witness : LexicalWitness.hasWitness ⟨size env rhs body,pack.bounds,pack.body⟩ = true
+    by_cases witness : (pack.needs.isEmpty && LexicalWitness.hasWitness ⟨size env rhs body,pack.bounds,pack.body⟩) = true
     · simp [built,witness] at returned
       subst out
-      exact ⟨pack,rfl,rfl,witness⟩
+      have both : pack.needs=[] ∧ LexicalWitness.hasWitness ⟨size env rhs body,pack.bounds,pack.body⟩ = true := by
+        simpa using witness
+      exact ⟨pack,rfl,rfl,both.2,both.1⟩
     · simp [built,witness] at returned
 
 abbrev binding (env : Env) (rhs : Expr) : Binding := .poly rhs (env.locals.map Binding.signature)
@@ -121,7 +123,7 @@ theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t) :
     (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
       LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t := by
-  obtain ⟨pack,built,rfl,witness⟩ := run_shape env rhs body out returned
+  obtain ⟨pack,built,rfl,witness,empty⟩ := run_shape env rhs body out returned
   refine ⟨LexicalWitness.witnessed _ witness,?_⟩
   intro t h
   obtain ⟨a,compatible,holds,rfl⟩ := h
@@ -129,7 +131,7 @@ theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
       (found : reader rhs start = some part) (bounds : BoundModel a part.bounds) :
       BindingTyping env.enums (binding env rhsExpr) (part.body.subst a) :=
     BindingTyping.poly (rhsSound _ (read_instance rhs start part a compatible found bounds))
-  apply emitWith_sound env _ _ _ a compatible typedSlot body [] 0 pack built
+  refine emitWith_sound env _ _ _ a compatible typedSlot body [] 0 pack built ?_ (by simp [empty])
   intro b mem
   cases b <;> exact holds _ mem
 
@@ -140,7 +142,7 @@ theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
       ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
     (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
     ∃ u, out.Instance u ∧ Subtype u target := by
-  obtain ⟨packet,built,rfl,_⟩ := run_shape env rhs body out returned
+  obtain ⟨packet,built,rfl,_,empty⟩ := run_shape env rhs body out returned
   let a : Assignment (size env rhs body) := fun _ _ => .any
   have agreements : ReadingAgreement (bank env rhs) 0 a (reader rhs) :=
     fun left right _ _ => snapshot_agreement rhs _ (Nat.le_max_right _ _) left right
@@ -165,7 +167,7 @@ theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     Nat.le_trans (Intro.le_signatureCapacity s h) (Nat.le_max_left _ _)
   have covered := coversWith (bank env rhs) (size env rhs body) 0 a Intro.anyCompatible (reader rhs)
     (binding env rhsExpr) cap agreements coversSlot typed
-  obtain ⟨model,ready,lower⟩ := covered [] rfl 0 packet (Nat.le_refl _) built
+  obtain ⟨model,ready,lower⟩ := covered [] rfl 0 packet (Nat.le_refl _) built True.intro
   refine ⟨packet.body.subst model,⟨model,ready.compatible,?_,rfl⟩,lower⟩
   intro b mem
   cases b <;> exact ready.bounds _ mem

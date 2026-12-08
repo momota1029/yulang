@@ -208,4 +208,48 @@ theorem symbolic_tag_case_returns :
     show ClosedCase.header tagEnv 0 tagArms = true from rfl,ite_true,enum_arm_packet]
   rfl
 
+def lambdaSharesBoth : Expr :=
+  .letE (knownId (.bool true)) (.lam (.record [(7,.var 1),(8,.var 0)]))
+
+def lambdaCallsWithCapture : Expr :=
+  .letE (knownId .unit) (.lam (.app (.var 0) (.var 1)))
+
+def lambdaCheckedProjectionWithCapture : Expr :=
+  .letE (knownId (.bool true)) (.lam (.record
+    [(4,.var 1),(5,.app (.var 2) (.field (.var 0) 7))]))
+
+abbrev sharedLambdaScheme : Scheme := ⟨3,[.accepts .bool (.param 0)],
+  .arrow (.param 2) (.record (.cons 7 (.param 0) (.cons 8 (.param 2) .nil)))⟩
+
+#guard succeeds emptyEnv lambdaSharesBoth
+#guard succeeds emptyEnv lambdaCallsWithCapture
+#guard succeeds projectionCallEnv lambdaCheckedProjectionWithCapture
+#guard succeeds emptyEnv (.letE LexicalWitness.selfApplication (.lam (.app (.var 1) (.var 0))))
+#guard !succeeds emptyEnv (.letE (knownId .unit) (.lam (.record
+  [(7,.var 1),(7,.app count count)])))
+
+theorem lambda_shares_original_and_new_slots :
+    Impl.infer emptyEnv lambdaSharesBoth = .ok sharedLambdaScheme := by
+  unfold lambdaSharesBoth
+  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase emptyEnv (knownId (.bool true)) (idApplied (.bool true)) rfl]
+  rfl
+
+private def mixedSlots (p : Polarity) (i : Fin 3) : Ty Empty p :=
+  if i.val=0 then .bool else .int
+
+theorem same_lambda_accepts_int_and_captures_bool :
+    sharedLambdaScheme.Instance (.arrow .int (.record (.cons 7 .bool (.cons 8 .int .nil)))) := by
+  refine ⟨mixedSlots,?_,?_,rfl⟩
+  · intro i c k q seen
+    by_cases which : i.val=0
+    · simp [mixedSlots,which] at seen ⊢
+      exact PolarView.demandView_guarantees (.bool : MonoTy) c k q seen
+    · simp [mixedSlots,which] at seen ⊢
+      exact PolarView.demandView_guarantees (.int : MonoTy) c k q seen
+  · intro b mem
+    change b ∈ [Bound.accepts .bool (.param 0)] at mem
+    have eq := List.mem_singleton.mp mem
+    subst b
+    exact (GroundCheck.accepts_iff _ _).mp rfl
+
 end Yulang.Goal.ChecksC707

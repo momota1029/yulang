@@ -65,7 +65,20 @@ theorem localityWith (env : Env) (bank n : Nat)
               change start+i.val < start+max 1 bank
               omega
           · simp [SharedMono.emitWith,later,relative,found,room] at got
-    · simp [SharedMono.emitWith,later] at got
+    · by_cases room : start<n
+      · simp [SharedMono.emitWith,later,room] at got
+        subst pack
+        let key : Fin n := ⟨start,room⟩
+        have slot (p : Polarity) : a p key = b p key := close p key (Nat.le_refl _) (by
+          have one := Nat.le_max_left 1 bank
+          change start < start+max 1 bank
+          omega)
+        refine ⟨slot .producer,by simp,?_⟩
+        intro need used
+        have same := List.mem_singleton.mp used
+        subst need
+        exact slot .demand
+      · simp [SharedMono.emitWith,later,room] at got
   case lam =>
     intro body ih depth start pack got close
     cases read : SharedMono.emitWith env bank reader (depth+1) start body with
@@ -73,10 +86,7 @@ theorem localityWith (env : Env) (bank n : Nat)
     | some inner =>
       simp [SharedMono.emitWith,read] at got
       subst pack
-      have known := ih (depth+1) start inner read close
-      refine ⟨?_,known.constraints,known.demands⟩
-      change Ty.arrow .any (inner.body.subst a) = Ty.arrow .any (inner.body.subst b)
-      rw [known.result]
+      exact LexicalLocality.boundLambda a b inner (ih (depth+1) start inner read close)
   case lit =>
     intro v depth start pack got close
     simp [SharedMono.emitWith] at got
@@ -114,26 +124,37 @@ theorem localityWith (env : Env) (bank n : Nat)
       cases left : SharedMono.emitWith env bank reader depth (start+2) f with
       | none => simp [SharedMono.emitWith,fresh,left] at got
       | some fn =>
-        cases right : SharedMono.emitWith env bank reader depth (start+2+slots bank f) arg with
-        | none => simp [SharedMono.emitWith,fresh,left,right] at got
-        | some ap =>
-          have formed : call fn input output (.accepts ap.body (.param input)::ap.bounds) [] = pack :=
-            by simpa [SharedMono.emitWith,fresh,left,right,input,output] using got
+        have fEq := fIH depth (start+2) fn left (by
+          intro p i l r; exact all p i (by omega) (by omega))
+        have inputEq := all .demand input (Nat.le_refl _) (by change start < _; omega)
+        have outputEq := all .producer output (by change start ≤ start+1; omega)
+          (by change start+1 < _; omega)
+        cases mode : localPath depth arg with
+        | some index =>
+          have formed : call fn input output [] [(index,FieldDemand.pull arg (.param input))] = pack :=
+            by simpa [SharedMono.emitWith,fresh,left,mode,input,output] using got
           subst pack
-          have fEq := fIH depth (start+2) fn left (by
-            intro p i l r; exact all p i (by omega) (by omega))
-          have aEq := aIH depth (start+2+slots bank f) ap right (by
-            intro p i l r; exact all p i (by omega) (by omega))
-          have inputEq := all .demand input (Nat.le_refl _) (by change start < _; omega)
-          have outputEq := all .producer output (by change start ≤ start+1; omega)
-            (by change start+1 < _; omega)
-          apply LexicalLocality.boundCall a b fn input output _ _ fEq inputEq outputEq ?_ (by simp)
-          intro c mem
-          rcases List.mem_cons.mp mem with rfl | older
-          · change Accepts CastTable.empty (ap.body.subst a) (a .demand input) ↔
-              Accepts CastTable.empty (ap.body.subst b) (b .demand input)
-            rw [aEq.result,inputEq]
-          · exact aEq.constraints _ older
+          apply LexicalLocality.boundCall a b fn input output _ _ fEq inputEq outputEq (by simp) ?_
+          intro need used
+          have eq := List.mem_singleton.mp used
+          subst need
+          simp only [FieldDemand.pull_subst,Ty.subst,inputEq]
+        | none =>
+          cases right : SharedMono.emitWith env bank reader depth (start+2+slots bank f) arg with
+          | none => simp [SharedMono.emitWith,fresh,left,mode,right] at got
+          | some ap =>
+            have formed : call fn input output (.accepts ap.body (.param input)::ap.bounds) ap.needs = pack :=
+              by simpa [SharedMono.emitWith,fresh,left,mode,right,input,output] using got
+            subst pack
+            have aEq := aIH depth (start+2+slots bank f) ap right (by
+              intro p i l r; exact all p i (by omega) (by omega))
+            apply LexicalLocality.boundCall a b fn input output _ _ fEq inputEq outputEq ?_ aEq.demands
+            intro c mem
+            rcases List.mem_cons.mp mem with rfl | older
+            · change Accepts CastTable.empty (ap.body.subst a) (a .demand input) ↔
+                Accepts CastTable.empty (ap.body.subst b) (b .demand input)
+              rw [aEq.result,inputEq]
+            · exact aEq.constraints _ older
     · simp [SharedMono.emitWith,fresh] at got
   case record =>
     intro fs ih depth start pack got close
