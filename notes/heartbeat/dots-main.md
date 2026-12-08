@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 693
-status: running
+status: completed
 started: 2026-12-08T02:28:42.360Z
-updated: 2026-12-08T03:08:42.361Z
-elapsed_min: 40.00
-activity: 保持した F の family 主型を証明。private handler の未使用・極値・結び付いた継続の各条件を、小さな Lean 検証で確認。
+updated: 2026-12-08T03:18:42.886Z
+elapsed_min: 50.01
+activity: family の条件付き主型と private handler の対応条件を厳格に検証。公開ソースからの再検証が完了。
 workspace: /tmp/yulang-c693-work
 last_local_commit: none
-resume_hint: 作業枝の追加ファイルを読み戻し、公開バイトから厳格再検証。条件外の実フォールバックは維持。
+resume_hint: 固定反証と全 F 未達を維持。次は多相 handler の未対応条件と、証拠を実際に探索する有限手続を調査する。
+report: notes/handoff/dots-cycle-693.md
