@@ -11860,3 +11860,6 @@ import Yulang.I146FusedPortReadbackC703
 import Yulang.I146FusedPublicHandoffC703
 
 import Yulang.I146FusedAnnotatedScopeC703
+
+import Yulang.I146ActualFusedResumePilotC703
+import Yulang.I146ActualFusedResumeControlsC703

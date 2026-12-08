@@ -3,6 +3,7 @@ import Yulang.I146LocalDemandModelsC699
 import Yulang.I146HigherLocalLedgerC699
 import Yulang.I146LocalClosureControlsC699
 open Yulang.I146.C699.Local
+open Yulang.I146.C698.Shared.Assembly (discardedOpenCall discardedBad)
 open Yulang.I144.C690.Fragment (Program)
 #print axioms Yulang.I146.C699.Local.owned_iff
 #print axioms Yulang.I146.C699.Local.withheld_iff
