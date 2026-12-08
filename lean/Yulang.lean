@@ -11534,3 +11534,13 @@ import Yulang.I145ExactLambdaC698
 import Yulang.I145LexicalLambdaVisitC698
 import Yulang.I145LambdaPublicC698
 import Yulang.I145LambdaExecutedC698
+
+import Yulang.I145UnknownCallC698
+import Yulang.I145FrameRenameC698
+import Yulang.I145FrameUseC698
+import Yulang.I146SharedTailC698
+import Yulang.I146CheckedHeadTailC698
+import Yulang.I146CallbackSliceC698
+import Yulang.I146CallHandlerModelsC698
+import Yulang.I146SaturatedSchemeC698
+import Yulang.I146ActualCallbackFullC698
