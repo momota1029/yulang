@@ -1,0 +1,12 @@
+import Yulang.I146PerPortMaskSoundnessC703
+import Yulang.I146MaskedCallbackIndependentC703
+
+#print axioms Yulang.I146.C703.Masks.key_is_captured_wherever_the_port_occurs
+#print axioms Yulang.I146.C703.Masks.whole_zero_capture_is_preserved_at_every_coordinate
+#print axioms Yulang.I146.C703.Masks.a_port_row_uses_the_intersection_of_its_capture_heads
+#print axioms Yulang.I146.C703.Masks.union_of_masked_port_rows_has_the_exact_shared_tail_constraint
+#print axioms Yulang.I146.C703.Masks.collection_keeps_exactly_the_actual_flat_pieces
+#print axioms Yulang.I146.C703.Masks.actual_named_row_ir_has_no_extra_head_or_tail_condition
+#print axioms Yulang.I146.C703.Masks.real_masked_close_is_sound_for_every_input_valuation
+#print axioms Yulang.I146.C703.Masks.structural_masked_readback_has_no_spurious_models
+#print axioms Yulang.I146.C703.Masks.Callback.source_body_models

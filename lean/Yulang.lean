@@ -11830,3 +11830,8 @@ import Yulang.I146FamilyWidthCommonControlsC703
 
 import Yulang.I146UnifiedProgramDraftReaderC703
 import Yulang.I146UnifiedProgramReaderConformanceC703
+
+import Yulang.I146PerPortMaskAlgebraC703
+import Yulang.I146PerPortMaskReadbackC703
+import Yulang.I146PerPortMaskSoundnessC703
+import Yulang.I146MaskedCallbackIndependentC703
