@@ -11688,3 +11688,6 @@ import Yulang.I146RootSelfDemandC700
 
 import Yulang.I146EncodedSelfClosureC700
 import Yulang.I146SelfClosureRepresentableC700
+
+import Yulang.I146RetainedCallWalkC701
+import Yulang.I146ActualSelfReadbackC701

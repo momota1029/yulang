@@ -1,0 +1,8 @@
+import Yulang.I146ActualSelfReadbackC701
+open Yulang.I146.C701.Walk
+#print axioms actual_retained_draft
+#print axioms actual_retained_display
+#print axioms mixed_allocates_two_fresh_sites
+#print axioms compound_remains_unselected
+#print axioms preview_preserves_already_selected
+#print axioms preview_selects_real_self
