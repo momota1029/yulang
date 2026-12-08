@@ -1,0 +1,158 @@
+import Goal.FiniteGraphChecksC711
+import Goal.JoinedProjectionChecksC711
+import Goal.FormalRelayChecksC711
+import Goal.SharedDemandChecksC711
+set_option warningAsError true
+set_option autoImplicit false
+namespace Yulang.Goal.IndependentC711
+open FiniteLowerGraph SharedGroundModel
+
+def neighbors (bits : Nat) : List (Fin 3 × Fin 3) :=
+  ((List.finRange 3).flatMap fun i => (List.finRange 3).map fun j => (i,j)).filter
+    (fun (i,j) => bits.testBit (3*i.val+j.val))
+def subset (a b : Nat) : Bool := (a &&& b) == a
+def abstractModel (edges : List (Fin 3 × Fin 3)) (cap : Nat) : Bool :=
+  (List.range 64).any fun code =>
+    let a := fun (i : Fin 3) => (code / (4^i.val)) % 4
+    subset 1 (a 0) && subset 2 (a 1) && subset (a 2) cap &&
+      edges.all (fun (i,j) => subset (a i) (a j))
+def graphOutcome (bits cap : Nat) : Bool :=
+  let edges := neighbors bits
+  let upper : MonoTy := if cap=1 then .int else .union .int .bool
+  let p : Problem 3 := ⟨edges,[(0,.int),(1,.bool)],[(2,upper)],[]⟩
+  finish p == some (abstractModel edges cap)
+
+#guard (List.range 512).all (fun bits => graphOutcome bits 1 && graphOutcome bits 3)
+#eval ("GRAPH_FINITE_BITSET_ORACLE",1024)
+
+def data : Table 3 :=
+  .extend
+    (.extend
+      (.extend .empty (fun | .producer => .int | .demand => .int))
+      (fun | .producer => .record (.cons 5 (.param 0) (.cons 5 .bool .nil))
+           | .demand => .record (.cons 5 (.param 0) .nil)))
+    (fun | .producer => .param 1 | .demand => .param 1)
+def positives : List (Ty (Fin 3) .producer) :=
+  [.never,.any,.unit,.int,.bool,.nominal 7,.param 0,.param 1,.param 2,
+   .record (.cons 5 .bool (.cons 5 .int .nil)),.record .nil,
+   .union .int .bool,.union .never (.param 2),.arrow .int .bool,
+   .arrow (.param 2) (.param 0),.arrow (.inter .int .bool) (.record (.cons 5 .int .nil))]
+def negatives : List (Ty (Fin 3) .demand) :=
+  [.never,.any,.unit,.int,.bool,.nominal 7,.nominal 8,.param 0,.param 1,.param 2,
+   .record (.cons 5 .bool (.cons 5 .int .nil)),.record .nil,.inter .int .bool,
+   .inter .any (.param 2),.arrow .int .bool,.arrow (.param 2) (.param 0),
+   .arrow .never (.record (.cons 5 .int .nil)),.arrow (.union .int .bool) .any]
+def agree (t : Table 3) : Bool := positives.all (fun p => negatives.all (fun d =>
+  SharedDemandCertificate.accepts t p d ==
+    GroundCheck.accepts (p.subst (expand t)) (d.subst (expand t))))
+#guard agree data
+#guard agree (towerTable 2)
+#eval ("SYMBOLIC_VS_EXPANDED_DEMAND_ORACLE",2*positives.length*negatives.length)
+end Yulang.Goal.IndependentC711
+
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.JoinedCallableProbeC711
+
+def env : Env := ⟨[],[]⟩
+abbrev outputs : MonoTy := .union .bool .unit
+abbrev leftFn : MonoTy := .arrow .int .bool
+abbrev rightFn : MonoTy := .arrow .int .unit
+abbrev structureType : RecordTy Empty .producer := .cons 0 leftFn (.cons 1 rightFn .nil)
+abbrev row : MonoTy := .record structureType
+abbrev need : Demand := PolarView.demandView row
+abbrev outer : List Binding := [.parameter need]
+abbrev inner : List Binding := .parameter .int::outer
+def closure (label : Nat) : Expr := .lam (.app (.field (.var 1) label) (.var 0))
+def choices : List (Pattern × Expr) :=
+  [(.wildcard,closure 0),(.wildcard,closure 1)]
+def choice : Expr := .caseE (.lit .unit) choices
+def term : Expr := .lam (.app choice (.lit (.int 3)))
+
+private theorem caller_typed (label : Nat) (out : MonoTy)
+    (visible : CastExtension.fieldAt structureType label = some (.arrow .int out)) :
+    LocalTyping [] outer (closure label) (.arrow .int out) := by
+  have strong : LocalTyping [] inner (.var 1) row :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees row))
+  have fn := LocalTyping.field (LocalTyping.subsume strong
+    (RecordOrder.singletonProjection structureType label (.arrow .int out) visible))
+  have arg : LocalTyping [] inner (.var 0) (.int : Demand) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+  exact LocalTyping.lam (LocalTyping.app fn arg)
+
+theorem independent_typed : Typing env term (.arrow need outputs) := by
+  have low := (Order.union_is_join .bool .unit outputs).mp (Order.subtype_refl outputs)
+  have q0 := LocalTyping.subsume (caller_typed 0 .bool rfl) (FunctionOrder.arrow_result low.1 .int)
+  have q1 := LocalTyping.subsume (caller_typed 1 .unit rfl) (FunctionOrder.arrow_result low.2 .int)
+  have fn : LocalTyping [] outer choice (.arrow .int outputs : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp [choices])
+      (.inl ⟨(.wildcard,closure 0),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl q0 (ArmsTyping.cons (locals := []) rfl q1 ArmsTyping.nil))
+  exact LocalTyping.lam (LocalTyping.app fn (LocalTyping.check (LocalTyping.lit (value := .int 3))
+    ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+#eval match Impl.infer env term with | .ok _ => true | .error _ => false
+#eval (SharedSourceChecksC711.raw env term).map fun s =>
+  let branch := ProducerBranchBounds.proposalView s
+  (s.parameters,s.bounds.length,branch.bounds.length,SharedInferenceWitness.either branch)
+#print axioms independent_typed
+end Yulang.Goal.JoinedCallableProbeC711
+
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.JoinedCallableSharedProbeC711
+
+def env : Env := ⟨[],[]⟩
+abbrev outputs : MonoTy := .union .bool .unit
+abbrev leftFn : MonoTy := .arrow .any .bool
+abbrev rightFn : MonoTy := .arrow .any .unit
+abbrev structureType : RecordTy Empty .producer := .cons 0 leftFn (.cons 1 rightFn .nil)
+abbrev row : MonoTy := .record structureType
+abbrev need : Demand := PolarView.demandView row
+abbrev outer : List Binding := [.parameter need]
+abbrev inner : List Binding := .parameter .any::outer
+def closure (label : Nat) : Expr := .lam (.app (.field (.var 1) label) (.var 0))
+def choices : List (Pattern × Expr) :=
+  [(.wildcard,closure 0),(.wildcard,closure 1)]
+def choice : Expr := .caseE (.lit .unit) choices
+def term : Expr := .lam (.letE choice (.record
+    [(0,.app (.var 0) (.lit (.int 3))),(1,.app (.var 0) (.lit (.bool true)))]))
+
+private theorem caller_typed (label : Nat) (out : MonoTy)
+    (visible : CastExtension.fieldAt structureType label = some (.arrow .any out)) :
+    LocalTyping [] outer (closure label) (.arrow .any out) := by
+  have strong : LocalTyping [] inner (.var 1) row :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees row))
+  have fn := LocalTyping.field (LocalTyping.subsume strong
+    (RecordOrder.singletonProjection structureType label (.arrow .any out) visible))
+  have arg : LocalTyping [] inner (.var 0) (.any : Demand) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+  exact LocalTyping.lam (LocalTyping.app fn arg)
+
+theorem independent_typed : Typing env term (.arrow need (.record (.cons 0 outputs (.cons 1 outputs .nil)))) := by
+  have low := (Order.union_is_join .bool .unit outputs).mp (Order.subtype_refl outputs)
+  have q0 := LocalTyping.subsume (caller_typed 0 .bool rfl) (FunctionOrder.arrow_result low.1 .any)
+  have q1 := LocalTyping.subsume (caller_typed 1 .unit rfl) (FunctionOrder.arrow_result low.2 .any)
+  have fn : LocalTyping [] outer choice (.arrow .any outputs : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp [choices])
+      (.inl ⟨(.wildcard,closure 0),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl q0 (ArmsTyping.cons (locals := []) rfl q1 ArmsTyping.nil))
+  let ctx := .mono (.arrow .any outputs)::outer
+  have g : LocalTyping [] ctx (.var 0) (.arrow .any outputs : MonoTy) :=
+    LocalTyping.var rfl BindingTyping.mono
+  have a := LocalTyping.app g (LocalTyping.check (LocalTyping.lit (value := .int 3))
+    ((GroundCheck.accepts_iff _ _).mp rfl))
+  have b := LocalTyping.app g (LocalTyping.check (LocalTyping.lit (value := .bool true))
+    ((GroundCheck.accepts_iff _ _).mp rfl))
+  exact LocalTyping.lam (LocalTyping.letMono fn (LocalTyping.record (.cons a (.cons b .nil))))
+
+#eval match Impl.infer env term with | .ok _ => true | .error _ => false
+#eval (SharedSourceChecksC711.raw env term).map fun s =>
+  let branch := ProducerBranchBounds.proposalView s
+  (s.parameters,s.bounds.length,branch.bounds.length,SharedInferenceWitness.either branch)
+#print axioms independent_typed
+end Yulang.Goal.JoinedCallableSharedProbeC711
