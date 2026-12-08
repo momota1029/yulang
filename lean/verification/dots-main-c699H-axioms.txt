@@ -1,0 +1,17 @@
+'Yulang.I146.C699.Local.Seed.retained_lambda_floor' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.retained_pair_obligations' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.retained_capture_source_all' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.actual_shared_seed_draft' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Seed.shared_seed_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.retained_shared_seed_checked_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.seed_never_reopens_bad_monomorphic_draft' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.seed_never_skips_malformed_unused_draft' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.previous_selected_draft_kept' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Seed.seed_gate_preserves_ledger' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.seed_plain_route_still_uses_old_check' depends on axioms: [propext, Quot.sound]

@@ -1,0 +1,13 @@
+import Yulang.I146RetainedSeedSafetyShapeC699
+open Yulang.I146.C699.Local.Seed
+#print axioms retained_lambda_floor
+#print axioms retained_pair_obligations
+#print axioms retained_capture_source_all
+#print axioms actual_shared_seed_draft
+#print axioms shared_seed_models
+#print axioms retained_shared_seed_checked_exact
+#print axioms seed_never_reopens_bad_monomorphic_draft
+#print axioms seed_never_skips_malformed_unused_draft
+#print axioms previous_selected_draft_kept
+#print axioms seed_gate_preserves_ledger
+#print axioms seed_plain_route_still_uses_old_check
