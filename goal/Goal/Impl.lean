@@ -1,4 +1,6 @@
 import Goal.Order
+import Goal.Intro
+import Goal.Apply
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -15,11 +17,27 @@ def literalTy (α : Type) : Literal → Ty α .producer
 def literalScheme (value : Literal) : Scheme :=
   ⟨0, [], literalTy (Fin 0) value⟩
 
-/-- Inference under construction. Literal leaves now succeed with a
-closed scheme. The remaining source rules still need implementation. -/
-def infer (_env : Env) : Expr → Except InferError Scheme
+/-- Run the checked source elaboration for the supported nonliteral forms. -/
+def inferIntro (env : Env) (expr : Expr) : Except InferError Scheme :=
+  match Intro.compile env expr with
+  | some scheme => .ok scheme
+  | none => .error .untypable
+
+def applyInferred : Except InferError Scheme → Except InferError Scheme →
+    Except InferError Scheme
+  | .ok fn, .ok arg =>
+    match Apply.solve fn arg with
+    | some out => .ok out
+    | none => .error .untypable
+  | _, _ => .error .untypable
+
+/-- Executable inference under construction. Literals, variable lookup and
+lambda introduction return schemes; application constructs an argument bound
+for an available arrow and checks that its resulting scheme has an instance. -/
+def infer (env : Env) : Expr → Except InferError Scheme
   | .lit value => .ok (literalScheme value)
-  | _ => .error .untypable
+  | .app fn arg => applyInferred (infer env fn) (infer env arg)
+  | expr => inferIntro env expr
 
 /-- A closed literal scheme has exactly the authored base instance. -/
 theorem literal_instance_iff (value : Literal) (out : MonoTy) :
@@ -80,12 +98,46 @@ theorem literal_principal_instance (env : Env) (value : Literal) (out : MonoTy)
   ⟨(literal_instance_iff value _).mpr rfl, literal_lower_in_derivation typed⟩
 
 
-/-- Soundness of the current partial implementation: its only success
-branch is the literal rule. This says nothing about missing branches. -/
-theorem implemented_literal_returns_are_sound : Sound infer := by
+theorem inferIntro_sound : Sound inferIntro := by
   intro env expr scheme actual
-  cases expr <;> try cases actual
-  case lit value =>
-    exact (literal_return_is_checked env value).2
+  unfold inferIntro at actual
+  cases h : Intro.compile env expr with
+  | none => simp [h] at actual
+  | some result =>
+    simp [h] at actual
+    subst scheme
+    exact Intro.compile_returns env expr result h
+
+/-- Any successful result of the current executable entry is inhabited, and
+all of its instances satisfy the unchanged declarative judgment. This is not
+completeness of the partial implementation. -/
+theorem implemented_returns_are_sound : Sound infer := by
+  intro env expr
+  apply Expr.rec (motive_1 := fun e =>
+    ∀ scheme, infer env e = .ok scheme →
+      (∃ ty, scheme.Instance ty) ∧ ∀ ty, scheme.Instance ty → Typing env e ty)
+    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
+    (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
+  all_goals try (intros; exact True.intro)
+  all_goals try (intros; exact inferIntro_sound env _ _ (by assumption))
+  case lit =>
+    intro v scheme actual
+    change Except.ok (literalScheme v) = Except.ok scheme at actual
+    cases actual
+    exact (literal_return_is_checked env v).2
+  case app =>
+    intro ef ea ifn iarg scheme actual
+    cases hf : infer env ef with
+    | error error => simp [infer, hf, applyInferred] at actual
+    | ok fn =>
+      cases ha : infer env ea with
+      | error error => simp [infer, hf, ha, applyInferred] at actual
+      | ok arg =>
+        cases h : Apply.solve fn arg with
+        | none => simp [infer, hf, ha, applyInferred, h] at actual
+        | some out =>
+          simp [infer, hf, ha, applyInferred, h] at actual
+          subst scheme
+          exact Apply.solve_sound env ef ea fn arg out (ifn fn hf).2 (iarg arg ha).2 h
 
 end Yulang.Goal.Impl
