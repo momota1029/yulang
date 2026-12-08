@@ -1,0 +1,10 @@
+import Yulang.I146CompoundGuardReadbackC702
+import Yulang.I146GuardLexicalControlsC702
+import Yulang.I146SingleLambdaLetTransportC702
+#print axioms Yulang.I146.C702.Guard.Compound.real_compound_conditions_own_exactly_the_three_calls
+#print axioms Yulang.I146.C702.Guard.Compound.checked_code_has_the_compound_model
+#print axioms Yulang.I146.C702.Guard.Compound.substitution_keeps_printable_and_visible_syntax
+#print axioms Yulang.I146.C702.Guard.Compound.one_compound_checked_scheme_covers_all_ordinary_results
+#print axioms Yulang.I146.C702.Guard.Mixed.actual_speculation_gets_a_new_condition_but_must_roll_back
+#print axioms Yulang.I146.C702.Guard.Mixed.actual_let_adds_the_guard_once_at_its_real_use
+#print axioms Yulang.I146.C702.Guard.single_saved_lambda_application_iff_direct
