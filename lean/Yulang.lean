@@ -11884,3 +11884,6 @@ import Yulang.I147ScalarArmAvailabilityC704
 import Yulang.I147ScalarCoverageC704
 import Yulang.I147LexicalCoverageC704
 import Yulang.I147FrozenCoverageProofsC704
+
+import Yulang.I147FrozenResidualContractC704
+import Yulang.I147FrozenBoundaryRegressionsC704
