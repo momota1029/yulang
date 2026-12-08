@@ -1,0 +1,6 @@
+act stop:
+    our abort: () -> ()
+
+my run(f: () -> [stop] ()) = catch f():
+    stop::abort(), _ -> ()
+    v -> v

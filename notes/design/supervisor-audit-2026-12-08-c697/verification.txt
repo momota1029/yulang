@@ -1,0 +1,54 @@
+Audit parent: 83c02d802f818053d738329b3ae1ceca16c44d93
+Source worktree: 7b91faa537e6d851f2e7e62a7c77a14d87997d69
+
+$ bash notes/design/supervisor-audit-2026-12-08-c697/replay.sh /home/momota1029/yulang-c697-dots-2026-12-08
+Existing Lean and spec sources intact (Yulang.lean only adds imports)
+Checked 86 added Lean sources and the independent probe for forbidden proof forms
+78f552583e129904e916cd6f637051758e1dc27e
+7b91faa537e6d851f2e7e62a7c77a14d87997d69
+Build completed successfully (932 jobs).
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS I145C696Composition.lean (36 axiom queries, 0 guards)
+PASS I145C696Freshness.lean (2 axiom queries, 0 guards)
+PASS I145C696Naming.lean (10 axiom queries, 0 guards)
+PASS I145C696Prototype.lean (29 axiom queries, 0 guards)
+PASS AuditI145C697A.lean (23 axiom queries, 0 guards)
+PASS AuditI145C697B.lean (14 axiom queries, 0 guards)
+PASS AuditI145C697C.lean (11 axiom queries, 0 guards)
+PASS AuditI145C697D.lean (6 axiom queries, 0 guards)
+PASS AuditI145C697E.lean (13 axiom queries, 0 guards)
+PASS AuditI145C697F.lean (11 axiom queries, 0 guards)
+PASS AuditI145C697G.lean (8 axiom queries, 0 guards)
+PASS AuditI145C697H.lean (9 axiom queries, 0 guards)
+PASS AuditI145C697I.lean (5 axiom queries, 0 guards)
+PASS AuditI145C697J.lean (3 axiom queries, 0 guards)
+PASS Probes.lean (7 axiom queries, 2 guards)
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+PASS I145BatchPublicCodeC697.lean (0 axiom queries, 1 guards)
+PASS I145CloseCheckedLedgerC697.lean (0 axiom queries, 4 guards)
+PASS I145DataControlsC697.lean (0 axiom queries, 1 guards)
+PASS I145EchoStripCodeC697.lean (0 axiom queries, 2 guards)
+PASS I145ExtractedRowReadbackC697.lean (0 axiom queries, 4 guards)
+PASS I145FiniteLedgerAdapterC697.lean (0 axiom queries, 3 guards)
+PASS I145FragmentControlsC696.lean (0 axiom queries, 8 guards)
+PASS I145InternalReceiptC696.lean (0 axiom queries, 2 guards)
+PASS I145NamedFlowMixedC697.lean (0 axiom queries, 4 guards)
+PASS I145NamedRowReadbackC697.lean (0 axiom queries, 2 guards)
+PASS I145OperationIdentityControlC697.lean (0 axiom queries, 2 guards)
+PASS I145PublicLedgerNamesC697.lean (0 axiom queries, 3 guards)
+PASS I145RefinedResidualGateC696.lean (0 axiom queries, 1 guards)
+PASS I145SurfaceCheckC697.lean (0 axiom queries, 2 guards)
+
+Audit totals: 14 collaborator audits, 180 axiom queries, 39 source guards.
+Independent probe: 7 axiom queries, 2 guards.
+Allowed dependencies: propext, Classical.choice, Quot.sound.
+
+$ cargo run --locked -p yu-syntax --example syntax_guide_check -- --quiet notes/design/supervisor-audit-2026-12-08-c697/README.md
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running `target/debug/examples/syntax_guide_check --quiet notes/design/supervisor-audit-2026-12-08-c697/README.md`
+
+== summary ==
+file              line  status      detail
+README.md           27  ok          act stop:
+
+total 1: ok 1, recovery 0, unexpected-ok 0, expected-error 0, placeholder 0
