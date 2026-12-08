@@ -3,6 +3,8 @@ import Goal.SubtypeWitness
 import Goal.PaletteWalk
 import Goal.ProjectionGraph
 import Goal.SharedInferenceWitness
+import Goal.BottomCertificateC711
+import Goal.FiniteGraphPacket
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -742,44 +744,75 @@ theorem sharedCall_instance (scheme : Scheme)
     (ok : checksSharedCall scheme = true) : ∃ t, scheme.Instance t :=
   SharedInferenceWitness.witnessed _ (Bool.and_eq_true_iff.mp ok).2
 
+/-- Take an exact finite-graph verdict before enumerating palettes.
+An unsupported shape or work budget never becomes a negative verdict. -/
+def exactGraph (scheme : Scheme) : Option Bool :=
+  if scheme.parameters ≤ 64 && scheme.bounds.length ≤ 128 then FiniteGraphPacket.check scheme
+  else none
+
+def graphOrMixed (scheme : Scheme) : Bool :=
+  (exactGraph scheme).getD (checksMixed scheme)
+
+theorem graph_or_mixed_instance (scheme : Scheme)
+    (yes : graphOrMixed scheme = true) : ∃ t, scheme.Instance t := by
+  cases result : exactGraph scheme with
+  | none => exact checksMixed_instance scheme (by simpa [graphOrMixed,result] using yes)
+  | some verdict =>
+    have good : verdict = true := by simpa [graphOrMixed,result] using yes
+    have decoded : FiniteGraphPacket.check scheme = some true := by
+      unfold exactGraph at result
+      split at result
+      · simpa [good] using result
+      · contradiction
+    exact FiniteGraphPacket.positive_model scheme decoded
+
+theorem exact_graph_negative (scheme : Scheme) (no : exactGraph scheme = some false) :
+    ¬ ∃ t, scheme.Instance t := by
+  unfold exactGraph at no
+  split at no
+  · exact FiniteGraphPacket.negative_impossibility scheme no
+  · contradiction
+
 def hasWitness (scheme : Scheme) : Bool :=
-  checksSharedProjection scheme || legacy_checksReplayRecord scheme || verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
+  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || legacy_checksReplayRecord scheme || verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
     verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
     checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) ||
-    checksNested scheme || checksReplayRecord scheme || checksSharedCall scheme || checksMixed scheme
+    checksNested scheme || checksReplayRecord scheme || checksSharedCall scheme || graphOrMixed scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
   by_cases shared : checksSharedProjection scheme = true
   · exact sharedProjection_instance scheme shared
-  · by_cases oldRecord : legacy_checksReplayRecord scheme = true
-    · exact legacy_checksReplayRecord_instance scheme oldRecord
-    · by_cases fast : verifies scheme (proposal scheme) = true
-      · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
-      · by_cases guided : verifies scheme (guidedProposal scheme) = true
-        · exact ⟨_,guided_instance scheme guided⟩
-        · by_cases back : verifies scheme (backwardsProposal scheme) = true
-          · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
-          · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
-            · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
-            · by_cases seeded : verifies scheme (seededProposal scheme) = true
-              · exact ⟨_,seeded_instance scheme seeded⟩
-              · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
-                · exact ⟨_,reverseSeeded_instance scheme reversed⟩
-                · by_cases bottom : checksBottom scheme = true
-                  · exact checkedBottom_instance scheme bottom
-                  · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
-                    · exact combinedProjection_instance scheme projections
-                    · by_cases nested : checksNested scheme = true
-                      · exact checksNested_instance scheme nested
-                      · by_cases recordReplay : checksReplayRecord scheme = true
-                        · exact checksReplayRecord_instance scheme recordReplay
-                        · by_cases shareCall : checksSharedCall scheme = true
-                          · exact sharedCall_instance scheme shareCall
-                          · exact checksMixed_instance scheme (by
-                              simpa [hasWitness,shared,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
-                                projections,recordReplay,nested,shareCall] using ok)
+  · by_cases uniform : BottomCertificateC711.allUpper scheme = true
+    · exact BottomCertificateC711.witnessed scheme uniform
+    · by_cases oldRecord : legacy_checksReplayRecord scheme = true
+      · exact legacy_checksReplayRecord_instance scheme oldRecord
+      · by_cases fast : verifies scheme (proposal scheme) = true
+        · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
+        · by_cases guided : verifies scheme (guidedProposal scheme) = true
+          · exact ⟨_,guided_instance scheme guided⟩
+          · by_cases back : verifies scheme (backwardsProposal scheme) = true
+            · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
+            · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
+              · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
+              · by_cases seeded : verifies scheme (seededProposal scheme) = true
+                · exact ⟨_,seeded_instance scheme seeded⟩
+                · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
+                  · exact ⟨_,reverseSeeded_instance scheme reversed⟩
+                  · by_cases bottom : checksBottom scheme = true
+                    · exact checkedBottom_instance scheme bottom
+                    · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
+                      · exact combinedProjection_instance scheme projections
+                      · by_cases nested : checksNested scheme = true
+                        · exact checksNested_instance scheme nested
+                        · by_cases recordReplay : checksReplayRecord scheme = true
+                          · exact checksReplayRecord_instance scheme recordReplay
+                          · by_cases shareCall : checksSharedCall scheme = true
+                            · exact sharedCall_instance scheme shareCall
+                            · exact graph_or_mixed_instance scheme (by
+                                simpa [hasWitness,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
+                                  projections,recordReplay,nested,shareCall] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
