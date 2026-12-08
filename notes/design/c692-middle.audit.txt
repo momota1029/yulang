@@ -1,0 +1,90 @@
+'Yulang.I144.C692.Finite.Scalar.equivalent' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.confirmed_source' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.ValidationControls.root_int_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.root_int_empty_here' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.requested_argument' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.bound_argument_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.wrong_argument_only_unsuitable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.ValidationControls.unknown_row_keeps_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.same_fiber_has_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.retained_effectful_capture' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.ValidationControls.unused_good_rhs_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ValidationControls.unused_bad_rhs_is_not_skipped' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.PolyWitness.binds_push' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Escape.scheme_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Escape.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Escape.actual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Escape.keeps_symbolic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Escape.reject_safe' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.EscapeControls.escaping_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.escaping_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.escaping_inhabited' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.twice_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.two_picks_admitted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.two_picks_keep_capture' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.delayed_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.EscapeControls.g_call' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.EscapeControls.two_lets_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.two_lets_still_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.EscapeControls.two_lets_is_real_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyResidual.interpret_declaration' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.FamilyResidual.interpret_table' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.FamilyResidual.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyResidual.specialized_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.FamilyReplay.closed_image' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReplay.actual_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReplay.unavailable_preserves' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReplay.realized_pending_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.checked_source' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.actual_selection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.actual_exposed_value' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.bool_witness_works' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.int_witness_unsuitable_at_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.int_witness_works_at_int' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.opaque_purity_pending' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.same_bool_fiber_inhabited' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.Controls.both_values_checked' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.FamilyModelControls.actual_nested_residual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyModelControls.nested_residual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyModelControls.source_model_at_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyModelControls.specialized_original_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.FamilyModelControls.shared_center_syntactic_identity' does not depend on any axioms
+'Yulang.I144.C692.Finite.checkType' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.openCode' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.polyCode' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.letCode' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.validate' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.PolyWitness.applyPacket' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.PolyWitness.polyCall' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.PolyWitness.computed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.PolyWitness.compile' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.PolyReturn.generalized' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Escape.candidate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Escape.Plan.scheme' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.FamilyResidual.packet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReplay.candidate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReplay.replay' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.chosen' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.WitnessGate.evaluate' depends on axioms: [propext, Quot.sound]
