@@ -5022,3 +5022,8 @@ See the [cycle report](../notes/handoff/dots-cycle-690.md),
 [fixed fragment](../notes/design/i144-c690-frozen-fragment.md),
 [valuation obstruction](../notes/design/i144-c690-valuation-obstruction.md),
 and [next bridges](../notes/design/i144-c690-next.md).
+
+
+### I-144 C691: indexed outer schemes and conservative internal candidates
+
+The fixed C691 entry distinguishes valuation-indexed scheme fibers from global rejection. The whole-F fixed exactness and principal statements are refuted by a typable pending lexical input; rejection soundness is proved. See [the focused C691 evidence](../notes/design/i144-c691-conservative-proof.md) for the exact/principal control cases, source-identity and capture lemmas, and the still-pending non-minimum generalized binder. F, prior frozen entries and refutations, public syntax, and Rust are unchanged. The focused audit files are I144C691Freeze, I144C691Indexed, and I144C691Conservative. No whole-Lake or CI claim.
