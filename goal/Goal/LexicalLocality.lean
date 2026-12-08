@@ -77,18 +77,42 @@ private theorem boundCall {n : Nat} (a b : Assignment n) (fn : Packet n)
     · exact needsEq _ arg
     · exact fnEq.demands _ funPart
 
+private theorem extendLocality {n : Nat} (a b : Assignment n) (label : Nat)
+    (head : Packet n) (tail : RowPacket n) (left : InterpretEq a b head)
+    (right : InterpretEq a b tail.asValue) :
+    InterpretEq a b (rowCons label head tail).asValue := by
+  constructor
+  · have rows := right.result
+    change Ty.record (tail.shape.subst a) = Ty.record (tail.shape.subst b) at rows
+    have eq : tail.shape.subst a = tail.shape.subst b := by injection rows
+    change Ty.record (.cons label (head.body.subst a) (tail.shape.subst a)) =
+      Ty.record (.cons label (head.body.subst b) (tail.shape.subst b))
+    rw [left.result,eq]
+  · intro b mem
+    rcases List.mem_append.mp mem with l | r
+    · exact left.constraints _ l
+    · exact right.constraints _ r
+  · intro need mem
+    rcases List.mem_append.mp mem with l | r
+    · exact left.demands _ l
+    · exact right.demands _ r
+
 /-- Exact slot separation for emitted packets: changing a model outside a
 single source subtree's allocated interval cannot change a body instance,
 an ordinary bound, or any captured lexical requirement. -/
-theorem emit_locality (env : Env) (bank n : Nat)
+private theorem locality (env : Env) (bank n : Nat)
     (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank) (a b : Assignment n)
     (expr : Expr) : ∀ depth start pack, emit env.locals bank n depth start expr = some pack →
       Agree a b start (slots bank expr) → InterpretEq a b pack := by
   apply Expr.rec (motive_1 := fun e =>
     ∀ depth start pack, emit env.locals bank n depth start e = some pack →
       Agree a b start (slots bank e) → InterpretEq a b pack)
-    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
-    (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
+    (motive_2 := fun fields => ∀ depth start row, emitRow env.locals bank n depth start fields = some row →
+      Agree a b start (slotsRow bank fields) → InterpretEq a b row.asValue)
+    (motive_3 := fun _ => True)
+    (motive_4 := fun pair => ∀ depth start pack, emit env.locals bank n depth start pair.2 = some pack →
+      Agree a b start (slots bank pair.2) → InterpretEq a b pack)
+    (motive_5 := fun _ => True) (t := expr)
   all_goals try (intros; exact True.intro)
   case lit =>
     intro lit depth start pack actual _
@@ -140,52 +164,130 @@ theorem emit_locality (env : Env) (bank n : Nat)
       simp [emit,found] at actual
       subst pack
       exact boundLambda a b inner (ih (depth+1) start inner found same)
+  case field =>
+    intro source label ih depth start pack actual same
+    have interval : Agree a b start (1+slots bank source) := same
+    by_cases room : start<n
+    · cases got : emit env.locals bank n depth (start+1) source with
+      | none => simp [emit,room,got] at actual
+      | some prior =>
+        simp [emit,room,got] at actual
+        subst pack
+        let key : Fin n := ⟨start,room⟩
+        have prev : InterpretEq a b prior := ih depth (start+1) prior got (by
+          intro p i lo hi
+          exact interval p i (by omega) (by omega))
+        have eq : a .producer key = b .producer key :=
+          interval .producer key (Nat.le_refl _) (by change start < _; omega)
+        refine ⟨eq,?_,prev.demands⟩
+        intro bound used
+        rcases List.mem_cons.mp used with own | rest
+        · subst bound
+          change Subtype (prior.body.subst a) (.record (.cons label (a .producer key) .nil)) ↔
+            Subtype (prior.body.subst b) (.record (.cons label (b .producer key) .nil))
+          rw [prev.result,eq]
+        · exact prev.constraints _ rest
+    · simp [emit,room] at actual
   case app =>
     intro fn arg fi ai depth start pack actual same
     have all : Agree a b start (2+slots bank fn+slots bank arg) := same
-    by_cases room : start+1<n
-    · let input : Fin n := ⟨start,by omega⟩
-      let output : Fin n := ⟨start+1,room⟩
-      have inputEq : a .demand input = b .demand input :=
-        all .demand input (Nat.le_refl _) (by change start < _; omega)
-      have outputEq : a .producer output = b .producer output :=
-        all .producer output (by change start ≤ start+1; omega) (by change start+1 < _; omega)
-      cases head : emit env.locals bank n depth (start+2) fn with
-      | none => simp [emit,room,head] at actual
-      | some f =>
-        have fnPart : InterpretEq a b f := fi depth (start+2) f head (by
-          intro p i lower upper
-          exact all p i (by omega) (by omega))
-        cases mode : localIndex depth arg with
-        | some i =>
-          have samePack : call f input output [] [(i,.param input)] = pack := by
-            simpa [emit,room,head,mode,input,output] using actual
-          subst pack
-          refine boundCall a b f input output _ _ fnPart inputEq outputEq (by simp) ?_
-          intro need about
-          have only := List.mem_singleton.mp about
-          subst need
-          exact inputEq
-        | none =>
-          cases tail : emit env.locals bank n depth (start+2+slots bank fn) arg with
-          | none => simp [emit,room,head,mode,tail] at actual
-          | some ar =>
-            have samePack : call f input output (.accepts ar.body (.param input) :: ar.bounds) ar.needs = pack := by
-              simpa [emit,room,head,mode,tail,input,output] using actual
+    by_cases skip : isProjection arg = true
+    · simp [emit,skip] at actual
+    · by_cases room : start+1<n
+      · let input : Fin n := ⟨start,by omega⟩
+        let output : Fin n := ⟨start+1,room⟩
+        have inputEq : a .demand input = b .demand input :=
+          all .demand input (Nat.le_refl _) (by change start < _; omega)
+        have outputEq : a .producer output = b .producer output :=
+          all .producer output (by change start ≤ start+1; omega) (by change start+1 < _; omega)
+        cases head : emit env.locals bank n depth (start+2) fn with
+        | none => simp [emit,skip,room,head] at actual
+        | some f =>
+          have fnPart : InterpretEq a b f := fi depth (start+2) f head (by
+            intro p i lower upper
+            exact all p i (by omega) (by omega))
+          cases mode : localIndex depth arg with
+          | some i =>
+            have samePack : call f input output [] [(i,.param input)] = pack := by
+              simpa [emit,skip,room,head,mode,input,output] using actual
             subst pack
-            have argPart : InterpretEq a b ar := ai depth (start+2+slots bank fn) ar tail (by
-              intro p i lower upper
-              exact all p i (by omega) (by omega))
-            refine boundCall a b f input output _ _ fnPart inputEq outputEq ?_ argPart.demands
-            intro c found
-            rcases List.mem_cons.mp found with own | rest
-            · subst c
-              change Accepts CastTable.empty (ar.body.subst a) (a .demand input) ↔
-                Accepts CastTable.empty (ar.body.subst b) (b .demand input)
-              rw [argPart.result,inputEq]
-            · exact argPart.constraints _ rest
-    · simp [emit,room] at actual
+            refine boundCall a b f input output _ _ fnPart inputEq outputEq (by simp) ?_
+            intro need about
+            have only := List.mem_singleton.mp about
+            subst need
+            exact inputEq
+          | none =>
+            cases tail : emit env.locals bank n depth (start+2+slots bank fn) arg with
+            | none => simp [emit,skip,room,head,mode,tail] at actual
+            | some ar =>
+              have samePack : call f input output (.accepts ar.body (.param input) :: ar.bounds) ar.needs = pack := by
+                simpa [emit,skip,room,head,mode,tail,input,output] using actual
+              subst pack
+              have argPart : InterpretEq a b ar := ai depth (start+2+slots bank fn) ar tail (by
+                intro p i lower upper
+                exact all p i (by omega) (by omega))
+              refine boundCall a b f input output _ _ fnPart inputEq outputEq ?_ argPart.demands
+              intro c found
+              rcases List.mem_cons.mp found with own | rest
+              · subst c
+                change Accepts CastTable.empty (ar.body.subst a) (a .demand input) ↔
+                  Accepts CastTable.empty (ar.body.subst b) (b .demand input)
+                rw [argPart.result,inputEq]
+              · exact argPart.constraints _ rest
+      · simp [emit,skip,room] at actual
+  case record =>
+    intro fields ih depth start pack live equal
+    cases got : emitRow env.locals bank n depth start fields with
+    | none => simp [emit,got] at live
+    | some row =>
+      simp [emit,got] at live
+      subst pack
+      exact ih depth start row got equal
+  case nil =>
+    intro depth start row live _
+    simp [emitRow] at live
+    subst row
+    exact ⟨rfl,by simp [RowPacket.asValue,rowNil],by simp [RowPacket.asValue,rowNil]⟩
+  case cons =>
+    intro field tail headIH tailIH depth start row live common
+    rcases field with ⟨label,expr⟩
+    have cover : Agree a b start (slots bank expr+slotsRow bank tail) := common
+    cases head : emit env.locals bank n depth start expr with
+    | none => simp [emitRow,head] at live
+    | some prior =>
+      cases rest : emitRow env.locals bank n depth (start+slots bank expr) tail with
+      | none => simp [emitRow,head,rest] at live
+      | some rows =>
+        simp [emitRow,head,rest] at live
+        subst row
+        have left := headIH depth start prior head (by
+          intro p i l r
+          change i.val < start + slots bank expr at r
+          exact cover _ _ l (by omega))
+        have right := tailIH depth (start+slots bank expr) rows rest (by
+          intro p i l r
+          exact cover _ _ (by omega) (by omega))
+        exact extendLocality a b label prior rows left right
+  case mk => intro label e ih; exact ih
   all_goals intros; simp [emit] at *
+
+theorem emit_locality (env : Env) (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank) (a b : Assignment n)
+    (expr : Expr) (depth start : Nat) (pack : Packet n)
+    (built : emit env.locals bank n depth start expr = some pack)
+    (same : Agree a b start (slots bank expr)) :
+    InterpretEq a b pack :=
+  locality env bank n bankEnough a b expr depth start pack built same
+
+theorem emitRow_locality (env : Env) (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank) (a b : Assignment n)
+    (fields : List (Nat × Expr)) (depth start : Nat) (row : RowPacket n)
+    (built : emitRow env.locals bank n depth start fields = some row)
+    (same : Agree a b start (slotsRow bank fields)) :
+    InterpretEq a b row.asValue := by
+  have lifted : emit env.locals bank n depth start (.record fields) = some row.asValue := by
+    simp [emit,built]
+  exact locality env bank n bankEnough a b (.record fields) depth start row.asValue lifted same
 
 /-- Combining the assignments of adjacent subtrees does not identify their
 metavariables, even for repeated uses of one ambient quantified signature. -/

@@ -248,6 +248,6 @@ theorem infer_principal_on_intro (env : Env) (expr : Expr) (out : MonoTy)
     ∃ result instanceType, Impl.infer env expr = .ok result ∧
       result.Instance instanceType ∧ Subtype instanceType out := by
   obtain ⟨scheme,ty,fast,inst,lower⟩ := inferFast_principal_on_intro env expr out supported typed
-  exact ⟨scheme,ty,by simp [Impl.infer,fast],inst,lower⟩
+  exact ⟨scheme,ty,Impl.keepBase env expr scheme (by simp [Impl.inferBase,fast]),inst,lower⟩
 
 end Yulang.Goal.IntroPrincipal

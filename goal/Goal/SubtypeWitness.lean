@@ -1,5 +1,6 @@
 import Goal.GroundCheck
 import Goal.PolarView
+import Goal.RecordOrder
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -14,6 +15,19 @@ private theorem any_is_top (source : MonoTy) : Subtype source .any := by
   cases k <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
   all_goals exact CastExtension.triv _ _ _
 
+private theorem known_field {fields : RecordTy Empty .producer} {label : Nat}
+    {visible target : MonoTy} (found : CastExtension.fieldAt fields label = some visible)
+    (below : Subtype visible target) :
+    Subtype (.record fields) (.record (.cons label target .nil)) := by
+  apply RecordOrder.covariant
+  intro l need available
+  by_cases same : label=l
+  · subst l
+    simp [CastExtension.fieldAt] at available
+    subst need
+    exact ⟨visible,found,below⟩
+  · simp [CastExtension.fieldAt,same] at available
+
 /-- Sound computable certificates for closed producer subsumption. Failure
 is inconclusive; this is not a decision for the full all-cast order. -/
 def checkAt : Nat → MonoTy → MonoTy → Bool
@@ -27,6 +41,10 @@ def checkAt : Nat → MonoTy → MonoTy → Bool
     | .arrow input output,.arrow requestedInput requestedOutput =>
       GroundCheck.accepts (PolarView.producerView requestedInput) input &&
         checkAt fuel output requestedOutput
+    | .record fields,.record (.cons label need .nil) =>
+      match CastExtension.fieldAt fields label with
+      | some visible => checkAt fuel visible need
+      | none => false
     | _,_ => false
 
 theorem checkAt_sound (fuel : Nat) (source target : MonoTy)
@@ -58,6 +76,12 @@ theorem checkAt_sound (fuel : Nat) (source target : MonoTy)
               (passes k obs needed))
           exact Order.subtype_trans domain
             (FunctionOrder.arrow_result (ih _ _ both.2) requestedInput)
+        · rename_i fields label need _
+          cases selected : CastExtension.fieldAt fields label with
+          | none => simp [selected] at accepted
+          | some visible =>
+            have yes : checkAt fuel visible need = true := by simpa [selected] using accepted
+            exact known_field selected (ih visible need yes)
         · contradiction
 
 def check (source target : MonoTy) : Bool :=

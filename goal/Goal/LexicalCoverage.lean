@@ -1,4 +1,5 @@
 import Goal.LexicalLocality
+import Goal.RecordOrder
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -228,8 +229,14 @@ private def Coverage (env : Env) (bank n : Nat) (bindings : List Binding)
   | .demand, need =>
     ∀ (locals : List Demand), bindings = context env locals →
       ∀ start (pack : Packet n), emit env.locals bank n locals.length start expr = some pack →
-        localIndex locals.length expr = none →
+        localIndex locals.length expr = none → isProjection expr = false →
         ∃ a, Model a locals pack ∧ Accepts CastTable.empty (pack.body.subst a) need
+
+private def RowCoverage (env : Env) (bank n : Nat) (bindings : List Binding)
+    (fields : List (Nat × Expr)) (out : RecordTy Empty .producer) : Prop :=
+  ∀ (locals : List Demand), bindings = context env locals →
+    ∀ start (row : RowPacket n), emitRow env.locals bank n locals.length start fields = some row →
+      ∃ a, Model a locals row.asValue ∧ RecordOrder.Pairs (row.shape.subst a) out
 
 private theorem ambientVar (env : Env) {locals : List Demand} {i : Nat} {d : Demand} {b : Binding}
     (declared : (context env locals)[i]? = some b)
@@ -255,14 +262,15 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
     (typed : LocalTyping env.enums ctx expr type) : Coverage env bank n ctx expr type := by
   apply LocalTyping.rec (motive_1 := fun bindings expr {_} type _ =>
     Coverage env bank n bindings expr type)
-    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun scope fields row _ => RowCoverage env bank n scope fields row)
     (motive_4 := fun _ _ _ _ _ => True) (t := typed)
   all_goals try (intros; exact True.intro)
   case var =>
     intro mode bindings i b type declared boundRead _
     cases mode with
     | demand =>
-      intro locals aligned start pack emitted skip
+      intro locals aligned start pack emitted skip _
       have external : ¬ i < locals.length := by
         intro locallyBound
         simp [localIndex,locallyBound] at skip
@@ -334,94 +342,96 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
         (FunctionOrder.arrow_result low input)
   case app =>
     intro bindings ef ea input output ft atD fModel aModel locals aligned start pack hit
-    by_cases fresh : start+1<n
-    · let ik : Fin n := ⟨start,by omega⟩
-      let ok : Fin n := ⟨start+1,fresh⟩
-      cases done : emit env.locals bank n locals.length (start+2) ef with
-      | none => simp [emit,fresh,done] at hit
-      | some f =>
-        obtain ⟨left,leftOK,leftType⟩ := fModel locals aligned (start+2) f done
-        let widthF := slots bank ef
-        cases argMode : localIndex locals.length ea with
-        | some index =>
-          have asPack : call f ik ok [] [(index,.param ik)] = pack := by
-            simpa [emit,fresh,done,argMode,ik,ok] using hit
-          subst pack
-          let joined := callModel start widthF fresh input output left allAny
-          have same : InterpretEq left joined f :=
-            emit_locality env bank n bankEnough _ _ ef locals.length _ f done
-              (callModel_left start widthF fresh _ _ _ _)
-          have current : Model joined locals f := model_transfer leftOK
-            (callModel_ok _ _ fresh _ _ _ _ leftOK.coherent Intro.anyCompatible) same
-          have inEq : joined .demand ik = input := callModel_in start widthF fresh _ _ _ _
-          have outEq : joined .producer ok = output := callModel_out start widthF fresh _ _ _ _
-          have loc := localIndex_spec argMode
-          obtain ⟨rfl,lt⟩ := loc
-          let owner := locals[index]
-          have exactSlot : locals[index]? = some owner := List.getElem?_eq_getElem lt
-          have inEnv : bindings[index]? = some (.parameter owner) := by
-            rw [aligned]
-            exact lookupLocal env exactSlot
-          have direct := (CastExtension.parameter_check_iff env.enums bindings index owner input inEnv).mp atD
-          refine ⟨joined, ?_, ?_⟩
-          · apply completeCall f ik ok input output inEq outEq current
-            · rw [← same.result]
-              exact leftType
-            · simp
-            · intro pair used
-              have eq := List.mem_singleton.mp used
-              subst pair
-              refine ⟨owner,exactSlot,?_⟩
-              intro casts k q ready
-              change q.holdsAt casts k (joined .demand ik) at ready
-              rw [inEq] at ready
-              exact direct casts k q ready
-          · change Subtype (joined .producer ok) output
-            rw [outEq]
-            exact Order.subtype_refl _
-        | none =>
-          cases other : emit env.locals bank n locals.length (start+2+slots bank ef) ea with
-          | none => simp [emit,fresh,done,argMode,other] at hit
-          | some ap =>
-            have asPack : call f ik ok (.accepts ap.body (.param ik) :: ap.bounds) ap.needs = pack := by
-              simpa [emit,fresh,done,argMode,other,ik,ok] using hit
+    by_cases skip : isProjection ea = true
+    · simp [emit,skip] at hit
+    · by_cases fresh : start+1<n
+      · let ik : Fin n := ⟨start,by omega⟩
+        let ok : Fin n := ⟨start+1,fresh⟩
+        cases done : emit env.locals bank n locals.length (start+2) ef with
+        | none => simp [emit,skip,fresh,done] at hit
+        | some f =>
+          obtain ⟨left,leftOK,leftType⟩ := fModel locals aligned (start+2) f done
+          let widthF := slots bank ef
+          cases argMode : localIndex locals.length ea with
+          | some index =>
+            have asPack : call f ik ok [] [(index,.param ik)] = pack := by
+              simpa [emit,skip,fresh,done,argMode,ik,ok] using hit
             subst pack
-            obtain ⟨right,rightOK,rightType⟩ := aModel locals aligned (start+2+widthF) ap other argMode
-            let joined := callModel start widthF fresh input output left right
-            have sameF : InterpretEq left joined f :=
+            let joined := callModel start widthF fresh input output left allAny
+            have same : InterpretEq left joined f :=
               emit_locality env bank n bankEnough _ _ ef locals.length _ f done
                 (callModel_left start widthF fresh _ _ _ _)
-            have sameA : InterpretEq right joined ap :=
-              emit_locality env bank n bankEnough _ _ ea locals.length _ ap other
-                (callModel_right start widthF fresh _ _ _ _ _)
-            have compatible : Intro.Compatible joined :=
-              callModel_ok _ _ fresh _ _ _ _ leftOK.coherent rightOK.coherent
-            have l := model_transfer leftOK compatible sameF
-            have r := model_transfer rightOK compatible sameA
+            have current : Model joined locals f := model_transfer leftOK
+              (callModel_ok _ _ fresh _ _ _ _ leftOK.coherent Intro.anyCompatible) same
             have inEq : joined .demand ik = input := callModel_in start widthF fresh _ _ _ _
             have outEq : joined .producer ok = output := callModel_out start widthF fresh _ _ _ _
+            have loc := localIndex_spec argMode
+            obtain ⟨rfl,lt⟩ := loc
+            let owner := locals[index]
+            have exactSlot : locals[index]? = some owner := List.getElem?_eq_getElem lt
+            have inEnv : bindings[index]? = some (.parameter owner) := by
+              rw [aligned]
+              exact lookupLocal env exactSlot
+            have direct := (CastExtension.parameter_check_iff env.enums bindings index owner input inEnv).mp atD
             refine ⟨joined, ?_, ?_⟩
-            · apply completeCall f ik ok input output inEq outEq l
-              · rw [← sameF.result]
+            · apply completeCall f ik ok input output inEq outEq current
+              · rw [← same.result]
                 exact leftType
-              · intro bd mem
-                rcases List.mem_cons.mp mem with own | inherited
-                · subst bd
-                  change Accepts CastTable.empty (ap.body.subst joined) (joined .demand ik)
-                  rw [← sameA.result,inEq]
-                  exact rightType
-                · exact r.bounds _ inherited
-              · exact r.needs
+              · simp
+              · intro pair used
+                have eq := List.mem_singleton.mp used
+                subst pair
+                refine ⟨owner,exactSlot,?_⟩
+                intro casts k q ready
+                change q.holdsAt casts k (joined .demand ik) at ready
+                rw [inEq] at ready
+                exact direct casts k q ready
             · change Subtype (joined .producer ok) output
               rw [outEq]
               exact Order.subtype_refl _
-    · simp [emit,fresh] at hit
+          | none =>
+            cases other : emit env.locals bank n locals.length (start+2+slots bank ef) ea with
+            | none => simp [emit,skip,fresh,done,argMode,other] at hit
+            | some ap =>
+              have asPack : call f ik ok (.accepts ap.body (.param ik) :: ap.bounds) ap.needs = pack := by
+                simpa [emit,skip,fresh,done,argMode,other,ik,ok] using hit
+              subst pack
+              obtain ⟨right,rightOK,rightType⟩ := aModel locals aligned (start+2+widthF) ap other argMode (by simpa using skip)
+              let joined := callModel start widthF fresh input output left right
+              have sameF : InterpretEq left joined f :=
+                emit_locality env bank n bankEnough _ _ ef locals.length _ f done
+                  (callModel_left start widthF fresh _ _ _ _)
+              have sameA : InterpretEq right joined ap :=
+                emit_locality env bank n bankEnough _ _ ea locals.length _ ap other
+                  (callModel_right start widthF fresh _ _ _ _ _)
+              have compatible : Intro.Compatible joined :=
+                callModel_ok _ _ fresh _ _ _ _ leftOK.coherent rightOK.coherent
+              have l := model_transfer leftOK compatible sameF
+              have r := model_transfer rightOK compatible sameA
+              have inEq : joined .demand ik = input := callModel_in start widthF fresh _ _ _ _
+              have outEq : joined .producer ok = output := callModel_out start widthF fresh _ _ _ _
+              refine ⟨joined, ?_, ?_⟩
+              · apply completeCall f ik ok input output inEq outEq l
+                · rw [← sameF.result]
+                  exact leftType
+                · intro bd mem
+                  rcases List.mem_cons.mp mem with own | inherited
+                  · subst bd
+                    change Accepts CastTable.empty (ap.body.subst joined) (joined .demand ik)
+                    rw [← sameA.result,inEq]
+                    exact rightType
+                  · exact r.bounds _ inherited
+                · exact r.needs
+              · change Subtype (joined .producer ok) output
+                rw [outEq]
+                exact Order.subtype_refl _
+      · simp [emit,skip,fresh] at hit
   case subsume =>
     intro _ e _ _ _ low ih locals aligned start packet hit
     obtain ⟨a,models,smaller⟩ := ih locals aligned start packet hit
     exact ⟨a,models,Order.subtype_trans smaller low⟩
   case check =>
-    intro _ e _ demand _ fit ih locals aligned start packet hit skip
+    intro _ e _ demand _ fit ih locals aligned start packet hit skip _
     obtain ⟨a,models,smaller⟩ := ih locals aligned start packet hit
     exact ⟨a,models,smaller CastTable.empty demand fit⟩
   case letValue =>
@@ -431,11 +441,103 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
     intro p scope rhs type body out _ _ _ _
     cases p <;> intro locals aligned start pack hit <;> simp [emit] at hit
   case field =>
-    intro p scope expr label type _ _
-    cases p <;> intro locals aligned start pack hit <;> simp [emit] at hit
+    intro p bindings source label type original ih
+    cases p with
+    | demand =>
+      intro locals aligned start pack got _ impossible
+      simp [isProjection] at impossible
+    | producer =>
+      intro locals aligned start pack got
+      by_cases room : start<n
+      · cases produced : emit env.locals bank n locals.length (start+1) source with
+        | none => simp [emit,room,produced] at got
+        | some prior =>
+          simp [emit,room,produced] at got
+          subst pack
+          obtain ⟨a,before,below⟩ := ih locals aligned (start+1) prior produced
+          let key : Fin n := ⟨start,room⟩
+          let front := fixedSlot key .never type
+          let updated := splice front a (start+1)
+          have stable : InterpretEq a updated prior := emit_locality env bank n bankEnough
+            _ _ source locals.length (start+1) prior produced (by
+              intro mode i low high
+              have right := Nat.not_lt_of_ge low
+              simp [updated,splice,right])
+          have coherent : Intro.Compatible updated :=
+            splice_compatible front a (start+1)
+              (fixedSlot_ok key .never type (fun casts k q _ => FunctionOrder.neverProbe casts k q))
+              before.coherent
+          have still := model_transfer before coherent stable
+          have here : updated .producer key = type := by
+            have hi : key.val < start+1 := by change start<start+1; omega
+            simp [updated,splice,hi,front,fixedSlot]
+          refine ⟨updated,⟨coherent,?_,still.needs⟩,?_⟩
+          · intro b included
+            rcases List.mem_cons.mp included with first | rest
+            · subst b
+              change Subtype (prior.body.subst updated)
+                (.record (.cons label (updated .producer key) .nil))
+              rw [here,← stable.result]
+              exact below
+            · exact still.bounds _ rest
+          · change Subtype (updated .producer key) type
+            rw [here]
+            exact Order.subtype_refl _
+      · simp [emit,room] at got
   case record =>
-    intro scope fields type _ _ locals aligned start pack hit
-    simp [emit] at hit
+    intro scope fields type _ ih locals aligned start pack hit
+    cases got : emitRow env.locals bank n locals.length start fields with
+    | none => simp [emit,got] at hit
+    | some row =>
+      simp [emit,got] at hit
+      subst pack
+      obtain ⟨a, model, pairs⟩ := ih locals aligned start row got
+      exact ⟨a,model,RecordOrder.covariant pairs⟩
+  case nil =>
+    intro scope locals aligned start row hit
+    simp [emitRow] at hit
+    subst row
+    exact ⟨allAny,⟨Intro.anyCompatible,by simp [RowPacket.asValue,rowNil],
+      by simp [RowPacket.asValue,rowNil]⟩,by simp [rowNil,RecordOrder.Pairs,CastExtension.fieldAt]⟩
+  case cons =>
+    intro scope value type fields target label _ _ valueIH rowIH locals aligned start row hit
+    cases front : emit env.locals bank n locals.length start value with
+    | none => simp [emitRow,front] at hit
+    | some head =>
+      cases back : emitRow env.locals bank n locals.length (start+slots bank value) fields with
+      | none => simp [emitRow,front,back] at hit
+      | some tail =>
+        simp [emitRow,front,back] at hit
+        subst row
+        obtain ⟨a,headModel,headBelow⟩ := valueIH locals aligned start head front
+        obtain ⟨b,tailModel,tailPairs⟩ := rowIH locals aligned (start+slots bank value) tail back
+        let joined := splice a b (start+slots bank value)
+        have joinedOk : Intro.Compatible joined := splice_compatible _ _ _ headModel.coherent tailModel.coherent
+        have blocks := splice_adjacent a b start (slots bank value) (slotsRow bank fields)
+        have left := emit_locality env bank n bankEnough a joined value locals.length start head front blocks.1
+        have right := emitRow_locality env bank n bankEnough b joined fields locals.length
+          (start+slots bank value) tail back blocks.2
+        have headNow := model_transfer headModel joinedOk left
+        have tailNow := model_transfer tailModel joinedOk right
+        have rowEq : tail.shape.subst b = tail.shape.subst joined := by
+          have results := right.result
+          change Ty.record (tail.shape.subst b) = Ty.record (tail.shape.subst joined) at results
+          injection results
+        refine ⟨joined,⟨joinedOk,?_,?_⟩,?_⟩
+        · intro c hc
+          change c ∈ head.bounds ++ tail.bounds at hc
+          rcases List.mem_append.mp hc with used | used
+          · exact headNow.bounds _ used
+          · exact tailNow.bounds _ used
+        · intro d hd
+          change d ∈ head.needs ++ tail.needs at hd
+          rcases List.mem_append.mp hd with used | used
+          · exact headNow.needs _ used
+          · exact tailNow.needs _ used
+        · change RecordOrder.Pairs (.cons label (head.body.subst joined) (tail.shape.subst joined))
+            (.cons label type target)
+          rw [← left.result,← rowEq]
+          exact RecordOrder.consCovariant label headBelow tailPairs
   case ctor =>
     intro scope family tag decl args _ _ locals aligned start pack hit
     simp [emit] at hit
@@ -448,20 +550,21 @@ theorem lexical_packet_covers (env : Env) (expr : Expr) (scheme : Scheme) (targe
     ∃ t, scheme.Instance t ∧ Subtype t target := by
   have live := coverageTyped env (Intro.signatureCapacity env.locals)
     (slots (Intro.signatureCapacity env.locals) expr) Intro.le_signatureCapacity typed
-  unfold generate at generated
-  dsimp only at generated
-  cases form : emit env.locals (Intro.signatureCapacity env.locals)
-      (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
-  | none => simp [form] at generated
-  | some pack =>
-    by_cases noNeeds : pack.needs.isEmpty = true
-    · simp [form,noNeeds] at generated
-      subst scheme
-      obtain ⟨a,model,lower⟩ := live [] rfl 0 pack form
-      exact ⟨pack.body.subst a,⟨a,model.coherent,fun b hb => by
-        cases b <;> exact model.bounds _ hb,rfl⟩,lower⟩
-    · simp [form,noNeeds] at generated
-
+  by_cases skip : deferredRoot expr = true
+  · simp [generate,skip] at generated
+  · simp only [generate,skip] at generated
+    cases form : emit env.locals (Intro.signatureCapacity env.locals)
+        (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
+    | none => simp [form] at generated
+    | some pack =>
+      by_cases noNeeds : pack.needs.isEmpty = true
+      · simp [form,noNeeds] at generated
+        subst scheme
+        obtain ⟨a,model,lower⟩ := live [] rfl 0 pack form
+        exact ⟨pack.body.subst a,⟨a,model.coherent,fun b hb => by
+          cases b <;> exact model.bounds _ hb,rfl⟩,lower⟩
+      · simp [form,noNeeds] at generated
+  
 theorem lexical_witness_covers (env : Env) (expr : Expr) (scheme : Scheme) (target : MonoTy)
     (returned : LexicalWitness.run env expr = some scheme) (typed : Typing env expr target) :
     ∃ t, scheme.Instance t ∧ Subtype t target := by

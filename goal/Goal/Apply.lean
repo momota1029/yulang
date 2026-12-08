@@ -87,7 +87,7 @@ theorem checked_packet (env : Env) (ef ea : Expr) (fn arg : Scheme)
   rw [subst_rename left assign output]
   exact LocalTyping.app fTyped (LocalTyping.check aTyped fit)
 
-private def joinAssignment {n m : Nat}
+def joinAssignment {n m : Nat}
     (a : (p : Polarity) → Fin n → Ty Empty p)
     (b : (p : Polarity) → Fin m → Ty Empty p) :
     (p : Polarity) → Fin (n+m) → Ty Empty p :=
@@ -95,14 +95,14 @@ private def joinAssignment {n m : Nat}
     if low : i.val < n then a p ⟨i.val, low⟩
     else b p ⟨i.val - n, by have all := i.isLt; omega⟩
 
-private theorem join_left {n m : Nat}
+theorem join_left {n m : Nat}
     (a : (p : Polarity) → Fin n → Ty Empty p)
     (b : (p : Polarity) → Fin m → Ty Empty p) :
     (fun p i => joinAssignment a b p (leftIndex m i)) = a := by
   funext p i
   simp [joinAssignment, leftIndex, i.isLt]
 
-private theorem join_right {n m : Nat}
+theorem join_right {n m : Nat}
     (a : (p : Polarity) → Fin n → Ty Empty p)
     (b : (p : Polarity) → Fin m → Ty Empty p) :
     (fun p i => joinAssignment a b p (rightIndex n i)) = b := by

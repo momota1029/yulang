@@ -33,12 +33,15 @@ This is a witness construction, not a restriction on the represented models. -/
 def step {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
   | .subtype (.param name) (.arrow input output) =>
     setFunction a name (.arrow (input.subst a) (output.subst a))
+  | .subtype (.param name) (.record (.cons label payload .nil)) =>
+    setFunction a name (.record (.cons label (payload.subst a) .nil))
   | _ => a
 
 private theorem step_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (good : Intro.Compatible a) : Intro.Compatible (step a b) := by
   unfold step
   split
+  · exact setFunction_compatible _ _ _ good
   · exact setFunction_compatible _ _ _ good
   · exact good
 
@@ -112,6 +115,14 @@ def feedArrow {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
       let keep := retainCallable a f (.arrow actual out)
       install (install keep ik actual .any) ok (PolarView.demandView out) out
     | _ => a
+  | .subtype f (.record (.cons label (.param needed) .nil)) =>
+    match f.subst a with
+    | .record fields =>
+      match CastExtension.fieldAt fields label with
+      | some visible =>
+        install (retainCallable a f (.record fields)) needed (PolarView.demandView visible) visible
+      | none => a
+    | _ => a
   | _ => a
 
 private theorem feedArrow_ok {n : Nat} (a : Assignment n) (bound : Bound (Fin n))
@@ -122,6 +133,11 @@ private theorem feedArrow_ok {n : Nat} (a : Assignment n) (bound : Bound (Fin n)
     · exact install_ok _ _ _ _ (install_ok _ _ _ _
         (retainCallable_ok _ _ _ coherent) (coversAny _))
         (PolarView.demandView_guarantees _)
+    · exact coherent
+  · split
+    · split
+      · exact install_ok _ _ _ _ (retainCallable_ok _ _ _ coherent) (PolarView.demandView_guarantees _)
+      · exact coherent
     · exact coherent
   · exact coherent
 
@@ -236,9 +252,15 @@ theorem guided_instance (scheme : Scheme) (ok : verifies scheme (guidedProposal 
     scheme.Instance (scheme.body.subst (guidedProposal scheme)) :=
   checked_instance scheme _ (guided_ok scheme) ok
 
+/-- A second traversal order for chains of selections: a result further
+out can already be known to be record-shaped before its source is visited.
+The two orders are candidates, not a search-depth assumption. -/
+def sourceOrderProposal (scheme : Scheme) : Assignment scheme.parameters :=
+  scheme.bounds.foldl step anyModel
+
 def hasWitness (scheme : Scheme) : Bool :=
   verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
-    verifies scheme (backwardsProposal scheme)
+    verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme)
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -246,9 +268,11 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
   · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
   · by_cases guided : verifies scheme (guidedProposal scheme) = true
     · exact ⟨_,guided_instance scheme guided⟩
-    · have back : verifies scheme (backwardsProposal scheme) = true := by
-        simpa [hasWitness,fast,guided] using ok
-      exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
+    · by_cases back : verifies scheme (backwardsProposal scheme) = true
+      · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
+      · have forward : verifies scheme (sourceOrderProposal scheme) = true := by
+          simpa [hasWitness,fast,guided,back] using ok
+        exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/

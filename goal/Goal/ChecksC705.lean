@@ -43,7 +43,7 @@ theorem identity_application_returns_int :
     Impl.infer empty (.app identity litInt) = .ok appliedId ∧
       appliedId.Instance .int := by
   constructor
-  · rfl
+  · exact Impl.keepBase _ _ _ rfl
   · refine ⟨fun _ _ => .int, ?_, ?_, rfl⟩
     · intro i casts depth probe known
       cases depth <;> cases probe <;> exact known
@@ -57,7 +57,7 @@ theorem identity_application_returns_int :
 theorem self_application_at_entry :
     Impl.infer empty LexicalWitness.selfApplication = .ok LexicalWitness.selfScheme ∧
       LexicalWitness.selfScheme.Instance (.arrow (.inter .int (.arrow .int .bool)) .bool) :=
-  ⟨rfl,LexicalWitness.self_application_has_finite_instance⟩
+  ⟨Impl.keepBase _ _ _ rfl,LexicalWitness.self_application_has_finite_instance⟩
 
 private def expectsFunction : Signature := ⟨0,.arrow (.arrow .int .int) .bool⟩
 private def fixedFunction : Signature := ⟨0,.arrow .int .int⟩
@@ -88,7 +88,7 @@ theorem higher_application_returns_bool :
     Impl.infer higherEnvironment higherSource = .ok higherScheme ∧
       higherScheme.Instance .bool := by
   constructor
-  · rfl
+  · exact Impl.keepBase _ _ _ rfl
   · have concrete : higherScheme.body.subst (LexicalWitness.guidedProposal higherScheme) = .bool := rfl
     simpa only [concrete] using LexicalWitness.guided_instance higherScheme rfl
 
@@ -111,7 +111,7 @@ theorem enum_payload_constructor :
     Impl.infer ordinaryEnum (.ctor 0 1) = .ok (MonomorphicCtor.schemeOf 0 [.int,.bool]) ∧
       (MonomorphicCtor.schemeOf 0 [.int,.bool]).Instance
         (.arrow .int (.arrow .bool (.nominal 0))) :=
-  ⟨rfl,(MonomorphicCtor.instance_iff _ _ _).mpr rfl⟩
+  ⟨Impl.keepBase _ _ _ rfl,(MonomorphicCtor.instance_iff _ _ _).mpr rfl⟩
 
 private def bottomEnv : Env := ⟨[⟨0,.never⟩],[]⟩
 
@@ -120,7 +120,7 @@ theorem bottom_callee_returns :
   -- The literal contributes no slot, so the source-computed budget is three.
   refine ⟨⟨3,[.subtype .never (.arrow (.param 0) (.param 1)),.accepts .int (.param 0)],
     .param 1⟩,?_⟩
-  rfl
+  exact Impl.keepBase _ _ _ rfl
 
 private def returnedCallable : Expr := .app (.app identity identity) litInt
 private def returnedCallableScheme : Scheme := ⟨6,
@@ -132,8 +132,8 @@ private def returnedCallableScheme : Scheme := ⟨6,
 /-- A computed call result can itself be used as a callee. The first pass
 does not establish this, but result-to-callee propagation supplies a model. -/
 theorem apply_an_inferred_result :
-    Impl.infer empty returnedCallable = .ok returnedCallableScheme := by
-  rfl
+    Impl.infer empty returnedCallable = .ok returnedCallableScheme :=
+  Impl.keepBase _ _ _ rfl
 
 #guard succeeds empty returnedCallable
 
@@ -170,17 +170,27 @@ theorem nested_application_has_int :
     subst b
     exact (GroundCheck.accepts_iff .int .int).mp rfl
 
-/-- Existing declarative record typing is still outside the implemented
-entry. The following is an obstruction only for this partial implementation. -/
+/-- Historical C705 check: the base route alone could not infer an empty
+record. The extended public entry now constructs it. -/
 theorem record_gap :
     Typing empty (.record []) (Ty.record .nil) ∧
-      Impl.infer empty (.record []) = .error .untypable :=
+      Impl.inferBase empty (.record []) = .error .untypable :=
   ⟨LocalTyping.record FieldsTyping.nil,rfl⟩
+
+private def unitLet : Expr := .letE (.lit .unit) (.var 0)
+
+theorem let_gap :
+    Typing empty unitLet .unit ∧ Impl.infer empty unitLet = .error .untypable := by
+  constructor
+  · exact LocalTyping.letMono (LocalTyping.lit (value := .unit))
+      (LocalTyping.var rfl BindingTyping.mono)
+  · rw [Impl.outsideExtension_eq _ _ rfl]
+    rfl
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty (.record []) _ record_gap.1
-  rw [record_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty unitLet _ let_gap.1
+  rw [let_gap.2] at hit
   contradiction
 
 end Yulang.Goal.ChecksC705

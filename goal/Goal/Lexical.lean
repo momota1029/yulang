@@ -16,6 +16,19 @@ structure Packet (n : Nat) where
   bounds : List (Bound (Fin n))
   needs : List (Need n)
 
+structure RowPacket (n : Nat) where
+  shape : RecordTy (Fin n) .producer
+  bounds : List (Bound (Fin n))
+  needs : List (Need n)
+
+def RowPacket.asValue {n : Nat} (r : RowPacket n) : Packet n :=
+  ⟨.record r.shape,r.bounds,r.needs⟩
+
+def rowNil (n : Nat) : RowPacket n := ⟨.nil,[],[]⟩
+
+def rowCons {n : Nat} (label : Nat) (value : Packet n) (rest : RowPacket n) : RowPacket n :=
+  ⟨.cons label value.body rest.shape,value.bounds ++ rest.bounds,value.needs ++ rest.needs⟩
+
 def here {n : Nat} (needs : List (Need n)) : List (Ty (Fin n) .demand) :=
   needs.filterMap (fun
     | (0,d) => some d
@@ -46,14 +59,30 @@ theorem localIndex_spec {depth : Nat} {expr : Expr} {i : Nat}
     · simp [localIndex,h] at found
   | _ => simp [localIndex] at found
 
-/-- Slots are allocated by exact source subtree widths. Repeated references
+/-- A negative field expression requires a distinct demand-propagation rule.
+The lexical application compiler below leaves that source form to the
+outer record/application entry rather than assuming the positive rule suffices. -/
+def isProjection : Expr → Bool
+  | .field _ _ => true
+  | _ => false
+
+/- Slots are allocated by exact source subtree widths. Repeated references
 to an ambient signature receive distinct blocks. A local negative occurrence
 uses an existing demand and need not allocate a new variable. -/
-def slots (bank : Nat) : Expr → Nat
-  | .var _ => max 1 bank
-  | .lam body => slots bank body
-  | .app fn arg => 2 + slots bank fn + slots bank arg
-  | _ => 0
+mutual
+  def slots (bank : Nat) : Expr → Nat
+    | .var _ => max 1 bank
+    | .lam body => slots bank body
+    | .record fields => slotsRow bank fields
+    | .field source _ => 1 + slots bank source
+    | .app fn arg => 2 + slots bank fn + slots bank arg
+    | _ => 0
+  termination_by structural e => e
+  def slotsRow (bank : Nat) : List (Nat × Expr) → Nat
+    | [] => 0
+    | (_,expr)::tail => slots bank expr + slotsRow bank tail
+  termination_by structural fields => fields
+end
 
 def renamedSignature {n : Nat} (sig : Signature) (start : Nat)
     (fits : start + sig.parameters ≤ n) : Ty (Fin n) .producer :=
@@ -65,51 +94,82 @@ def call {n : Nat} (fn : Packet n) (input output : Fin n)
   ⟨.param output, .subtype fn.body (.arrow (.param input) (.param output)) ::
     fn.bounds ++ argumentBounds, argumentNeeds ++ fn.needs⟩
 
-/-- Syntax-directed finite constraint generation. This function does not
+def projection {n : Nat} (label : Nat) (result : Fin n) (source : Packet n) : Packet n :=
+  ⟨.param result,
+    .subtype source.body (.record (.cons label (.param result) .nil)) :: source.bounds,
+    source.needs⟩
+
+/- Syntax-directed finite constraint generation. This function does not
 decide finite satisfiability. In particular a returned packet is not itself
 an inference success. Both occurrences in `λx. x x` refer to the same binder
 and every positive read has its own type metavariable. -/
-def emit (locals : List Signature) (bank n depth next : Nat) :
-    Expr → Option (Packet n)
-  | .lit literal => some ⟨Intro.literalBody literal,[],[]⟩
-  | .var i =>
-    if i < depth then
-      if room : next < n then
-        let key : Fin n := ⟨next,room⟩
-        some ⟨.param key,[],[(i,.param key)]⟩
-      else none
-    else
-      match locals[i-depth]? with
-      | none => none
-      | some sig =>
-        if fits : next + sig.parameters ≤ n then
-          some ⟨renamedSignature sig next fits,[],[]⟩
+mutual
+  def emit (locals : List Signature) (bank n depth next : Nat) :
+      Expr → Option (Packet n)
+    | .lit literal => some ⟨Intro.literalBody literal,[],[]⟩
+    | .var i =>
+      if i < depth then
+        if room : next < n then
+          let key : Fin n := ⟨next,room⟩
+          some ⟨.param key,[],[(i,.param key)]⟩
         else none
-  | .lam e =>
-    (emit locals bank n (depth+1) next e).map
-      (fun pack => ⟨.arrow (meet (here pack.needs)) pack.body, pack.bounds, outer pack.needs⟩)
-  | .app ef ea =>
-    if fits : next+1 < n then
-      let input : Fin n := ⟨next,by omega⟩
-      let output : Fin n := ⟨next+1,fits⟩
-      match emit locals bank n depth (next+2) ef with
-      | none => none
-      | some fn =>
-        match localIndex depth ea with
-        | some i => some (call fn input output [] [(i,.param input)])
-        | none =>
-          (emit locals bank n depth (next+2+slots bank ef) ea).map
-            (fun arg => call fn input output (.accepts arg.body (.param input) :: arg.bounds) arg.needs)
-    else none
-  | _ => none
+      else
+        match locals[i-depth]? with
+        | none => none
+        | some sig =>
+          if fits : next + sig.parameters ≤ n then
+            some ⟨renamedSignature sig next fits,[],[]⟩
+          else none
+    | .lam e =>
+      (emit locals bank n (depth+1) next e).map
+        (fun pack => ⟨.arrow (meet (here pack.needs)) pack.body, pack.bounds, outer pack.needs⟩)
+    | .record fields => (emitRow locals bank n depth next fields).map RowPacket.asValue
+    | .field source label =>
+      if fit : next < n then
+        (emit locals bank n depth (next+1) source).map (projection label ⟨next,fit⟩)
+      else none
+    | .app ef ea =>
+      if isProjection ea then none else
+        if fits : next+1 < n then
+          let input : Fin n := ⟨next,by omega⟩
+          let output : Fin n := ⟨next+1,fits⟩
+          match emit locals bank n depth (next+2) ef with
+          | none => none
+          | some fn =>
+            match localIndex depth ea with
+            | some i => some (call fn input output [] [(i,.param input)])
+            | none =>
+              (emit locals bank n depth (next+2+slots bank ef) ea).map
+                (fun arg => call fn input output (.accepts arg.body (.param input) :: arg.bounds) arg.needs)
+        else none
+    | _ => none
+  termination_by structural e => e
 
+  def emitRow (locals : List Signature) (bank n depth start : Nat) :
+      List (Nat × Expr) → Option (RowPacket n)
+    | [] => some (rowNil n)
+    | (label,expr)::tail =>
+      match emit locals bank n depth start expr with
+      | none => none
+      | some value =>
+        (emitRow locals bank n depth (start+slots bank expr) tail).map (rowCons label value)
+  termination_by structural fields => fields
+end
+
+def deferredRoot : Expr → Bool
+  | .field _ _ | .record _ => true
+  | _ => false
+
+/-- Direct record/field roots use the composition entry, while this allocator
+is also available for a projection below a lambda or at a call head. -/
 def generate (env : Env) (expr : Expr) : Option Scheme :=
-  let bank := Intro.signatureCapacity env.locals
-  let n := slots bank expr
-  match emit env.locals bank n 0 0 expr with
-  | some pack =>
-    if pack.needs.isEmpty then some ⟨n,pack.bounds,pack.body⟩ else none
-  | none => none
+  if deferredRoot expr then none else
+    let bank := Intro.signatureCapacity env.locals
+    let n := slots bank expr
+    match emit env.locals bank n 0 0 expr with
+    | some pack =>
+      if pack.needs.isEmpty then some ⟨n,pack.bounds,pack.body⟩ else none
+    | none => none
 
 abbrev Assignment (n : Nat) := (p : Polarity) → Fin n → Ty Empty p
 
@@ -201,20 +261,30 @@ private theorem otherBounds {n : Nat} {a : Assignment n} {fn : Packet n} {input 
 /-- From every assignment satisfying its finite constraints and lexical
 input demands, obtain a derivation in the unchanged independent judgement.
 This is generation soundness, not a decision procedure for satisfiability. -/
-theorem emit_sound (env : Env) {bank n : Nat} (a : Assignment n) (coherent : Intro.Compatible a)
-    (expr : Expr) (locals : List Demand) (next : Nat) (pack : Packet n)
-    (hit : emit env.locals bank n locals.length next expr = some pack)
-    (known : ∀ b ∈ pack.bounds, Apply.Holds a b)
-    (needs : ∀ pair ∈ pack.needs, Meets a locals pair) :
-    LocalTyping env.enums (context env locals) expr (pack.body.subst a) := by
-  revert locals next pack
+private theorem emit_sound_both (env : Env) {bank n : Nat} (a : Assignment n) (coherent : Intro.Compatible a)
+    (expr : Expr) :
+    ∀ (locals : List Demand) next (pack : Packet n),
+      emit env.locals bank n locals.length next expr = some pack →
+      (∀ b ∈ pack.bounds, Apply.Holds a b) →
+      (∀ pair ∈ pack.needs, Meets a locals pair) →
+        LocalTyping env.enums (context env locals) expr (pack.body.subst a) := by
   apply Expr.rec (motive_1 := fun e =>
     ∀ locals next (pack : Packet n), emit env.locals bank n locals.length next e = some pack →
       (∀ b ∈ pack.bounds, Apply.Holds a b) →
       (∀ pair ∈ pack.needs, Meets a locals pair) →
       LocalTyping env.enums (context env locals) e (pack.body.subst a))
-    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
-    (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
+    (motive_2 := fun fields =>
+      ∀ locals next (row : RowPacket n), emitRow env.locals bank n locals.length next fields = some row →
+        (∀ b ∈ row.bounds, Apply.Holds a b) →
+        (∀ pair ∈ row.needs, Meets a locals pair) →
+          FieldsTyping env.enums (context env locals) fields (row.shape.subst a))
+    (motive_3 := fun _ => True)
+    (motive_4 := fun pair =>
+      ∀ locals next (pack : Packet n), emit env.locals bank n locals.length next pair.2 = some pack →
+        (∀ b ∈ pack.bounds, Apply.Holds a b) →
+        (∀ pair ∈ pack.needs, Meets a locals pair) →
+          LocalTyping env.enums (context env locals) pair.2 (pack.body.subst a))
+    (motive_5 := fun _ => True) (t := expr)
   all_goals try (intros; exact True.intro)
   case lit =>
     intro l locals next pack actual _ _
@@ -251,68 +321,126 @@ theorem emit_sound (env : Env) {bank n : Nat} (a : Assignment n) (coherent : Int
       subst pack
       exact LocalTyping.lam (ih ((meet (here inner.needs)).subst a :: locals) next inner
         stage held (enterBinder a locals inner.needs requirements))
+  case field =>
+    intro source label ih locals next pack actual bounded needs
+    by_cases room : next < n
+    · cases got : emit env.locals bank n locals.length (next+1) source with
+      | none => simp [emit,room,got] at actual
+      | some prior =>
+        simp [emit,room,got] at actual
+        subst pack
+        have sourceTyped := ih locals (next+1) prior got
+          (fun b mem => bounded b (List.mem_cons_of_mem _ mem)) needs
+        have fits : Subtype (prior.body.subst a)
+            (.record (.cons label (a .producer ⟨next,room⟩) .nil)) :=
+          bounded _ List.mem_cons_self
+        exact LocalTyping.field (LocalTyping.subsume sourceTyped fits)
+    · simp [emit,room] at actual
   case app =>
     intro ef ea leftIH rightIH locals next pack actual held requirements
-    by_cases room : next + 1 < n
-    · let input : Fin n := ⟨next,by omega⟩
-      let output : Fin n := ⟨next+1,room⟩
-      cases status : emit env.locals bank n locals.length (next+2) ef with
-      | none => simp [emit,room,status] at actual
-      | some left =>
-        cases mode : localIndex locals.length ea with
-        | some i =>
-          have actual' : call left input output [] [(i,.param input)] = pack := by
-            simpa [emit,room,status,mode,input,output] using actual
-          subst pack
-          obtain ⟨_,whereIs,demanded⟩ :=
-            requirements (i,.param input) List.mem_cons_self
-          have callHead := LocalTyping.subsume
-            (leftIH locals (next+2) left status (fnBounds held)
-              (fun pair h => requirements pair (List.mem_append_right _ h)))
-            (headSubtype a left input output _ _ held)
-          obtain ⟨rfl,_⟩ := localIndex_spec mode
-          exact LocalTyping.app callHead
-            (LocalTyping.var (lookupLocal env whereIs) (BindingTyping.parameter demanded))
-        | none =>
-          cases read : emit env.locals bank n locals.length (next+2+slots bank ef) ea with
-          | none => simp [emit,room,status,mode,read] at actual
-          | some arg =>
-            have actual' : call left input output
-                (.accepts arg.body (.param input) :: arg.bounds) arg.needs = pack := by
-              simpa [emit,room,status,mode,read,input,output] using actual
+    by_cases skip : isProjection ea = true
+    · simp [emit,skip] at actual
+    · by_cases room : next + 1 < n
+      · let input : Fin n := ⟨next,by omega⟩
+        let output : Fin n := ⟨next+1,room⟩
+        cases status : emit env.locals bank n locals.length (next+2) ef with
+        | none => simp [emit,skip,room,status] at actual
+        | some left =>
+          cases mode : localIndex locals.length ea with
+          | some i =>
+            have actual' : call left input output [] [(i,.param input)] = pack := by
+              simpa [emit,skip,room,status,mode,input,output] using actual
             subst pack
+            obtain ⟨_,whereIs,demanded⟩ :=
+              requirements (i,.param input) List.mem_cons_self
             have callHead := LocalTyping.subsume
               (leftIH locals (next+2) left status (fnBounds held)
                 (fun pair h => requirements pair (List.mem_append_right _ h)))
               (headSubtype a left input output _ _ held)
-            have positive := rightIH locals (next+2+slots bank ef) arg read
-              (fun b mem => otherBounds held b (List.mem_cons_of_mem _ mem))
-              (fun pair h => requirements pair (List.mem_append_left _ h))
-            have fit : Accepts CastTable.empty (arg.body.subst a) (a .demand input) :=
-              otherBounds held _ List.mem_cons_self
-            exact LocalTyping.app callHead (LocalTyping.check positive fit)
-    · simp [emit,room] at actual
+            obtain ⟨rfl,_⟩ := localIndex_spec mode
+            exact LocalTyping.app callHead
+              (LocalTyping.var (lookupLocal env whereIs) (BindingTyping.parameter demanded))
+          | none =>
+            cases read : emit env.locals bank n locals.length (next+2+slots bank ef) ea with
+            | none => simp [emit,skip,room,status,mode,read] at actual
+            | some arg =>
+              have actual' : call left input output
+                  (.accepts arg.body (.param input) :: arg.bounds) arg.needs = pack := by
+                simpa [emit,skip,room,status,mode,read,input,output] using actual
+              subst pack
+              have callHead := LocalTyping.subsume
+                (leftIH locals (next+2) left status (fnBounds held)
+                  (fun pair h => requirements pair (List.mem_append_right _ h)))
+                (headSubtype a left input output _ _ held)
+              have positive := rightIH locals (next+2+slots bank ef) arg read
+                (fun b mem => otherBounds held b (List.mem_cons_of_mem _ mem))
+                (fun pair h => requirements pair (List.mem_append_left _ h))
+              have fit : Accepts CastTable.empty (arg.body.subst a) (a .demand input) :=
+                otherBounds held _ List.mem_cons_self
+              exact LocalTyping.app callHead (LocalTyping.check positive fit)
+      · simp [emit,skip,room] at actual
+  case record =>
+    intro fields ih locals next pack actual checked uses
+    cases built : emitRow env.locals bank n locals.length next fields with
+    | none => simp [emit,built] at actual
+    | some row =>
+      simp [emit,built] at actual
+      subst pack
+      exact LocalTyping.record (ih locals next row built checked uses)
+  case nil =>
+    intro locals start row built _ _
+    simp [emitRow] at built
+    subst row
+    exact FieldsTyping.nil
+  case cons =>
+    intro pair tail leftIH rightIH locals start row actual checked uses
+    rcases pair with ⟨label,value⟩
+    cases first : emit env.locals bank n locals.length start value with
+    | none => simp [emitRow,first] at actual
+    | some head =>
+      cases rest : emitRow env.locals bank n locals.length (start+slots bank value) tail with
+      | none => simp [emitRow,first,rest] at actual
+      | some rows =>
+        simp [emitRow,first,rest] at actual
+        subst row
+        have headTyped := leftIH locals start head first
+          (fun b yes => checked b (List.mem_append_left _ yes))
+          (fun p yes => uses p (List.mem_append_left _ yes))
+        have tailTyped := rightIH locals (start+slots bank value) rows rest
+          (fun b yes => checked b (List.mem_append_right _ yes))
+          (fun p yes => uses p (List.mem_append_right _ yes))
+        exact FieldsTyping.cons headTyped tailTyped
+  case mk => intro label value ih; exact ih
   all_goals intros; simp [emit] at *
+
+theorem emit_sound (env : Env) {bank n : Nat} (a : Assignment n) (coherent : Intro.Compatible a)
+    (expr : Expr) (locals : List Demand) (next : Nat) (pack : Packet n)
+    (hit : emit env.locals bank n locals.length next expr = some pack)
+    (known : ∀ b ∈ pack.bounds, Apply.Holds a b)
+    (needs : ∀ pair ∈ pack.needs, Meets a locals pair) :
+    LocalTyping env.enums (context env locals) expr (pack.body.subst a) :=
+  emit_sound_both env a coherent expr locals next pack hit known needs
 
 /-- At the root no lexical requirements may escape. All models of the
 generated scheme are sound, including models using arrow subsumption. -/
 theorem generated_sound (env : Env) (expr : Expr) (scheme : Scheme)
     (hit : generate env expr = some scheme) (t : MonoTy) (model : scheme.Instance t) :
     Typing env expr t := by
-  unfold generate at hit
-  dsimp only at hit
-  cases stage : emit env.locals (Intro.signatureCapacity env.locals)
-      (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
-  | none => simp [stage] at hit
-  | some pack =>
-    by_cases closed : pack.needs.isEmpty = true
-    · simp [stage,closed] at hit
-      subst scheme
-      obtain ⟨a,good,held,rfl⟩ := model
-      have none : pack.needs = [] := List.isEmpty_iff.mp closed
-      exact emit_sound env a good expr [] 0 pack stage
-        (fun b mem => by cases b <;> exact held _ mem)
-        (fun pair mem => (by simp [none] at mem))
-    · simp [stage,closed] at hit
-
+  by_cases skip : deferredRoot expr = true
+  · simp [generate,skip] at hit
+  · simp only [generate,skip] at hit
+    cases stage : emit env.locals (Intro.signatureCapacity env.locals)
+        (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
+    | none => simp [stage] at hit
+    | some pack =>
+      by_cases closed : pack.needs.isEmpty = true
+      · simp [stage,closed] at hit
+        subst scheme
+        obtain ⟨a,good,held,rfl⟩ := model
+        have none : pack.needs = [] := List.isEmpty_iff.mp closed
+        exact emit_sound env a good expr [] 0 pack stage
+          (fun b mem => by cases b <;> exact held _ mem)
+          (fun pair mem => (by simp [none] at mem))
+      · simp [stage,closed] at hit
+  
 end Yulang.Goal.Lexical

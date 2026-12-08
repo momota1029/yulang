@@ -3,6 +3,7 @@ import Goal.Intro
 import Goal.Apply
 import Goal.LexicalWitness
 import Goal.MonomorphicCtor
+import Goal.Records
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -159,7 +160,7 @@ theorem fast_returns_are_sound : Sound inferFast := by
 /-- The fixed public entry: use the already checked fast inference cases,
 then try the source-generated lexical packet with a validated finite witness.
 Both branches return a whole scheme, never just the proposed model. -/
-def infer (env : Env) (expr : Expr) : Except InferError Scheme :=
+def inferBase (env : Env) (expr : Expr) : Except InferError Scheme :=
   match inferFast env expr with
   | .ok result => .ok result
   | .error _ =>
@@ -167,9 +168,9 @@ def infer (env : Env) (expr : Expr) : Except InferError Scheme :=
     | some scheme => .ok scheme
     | none => .error .untypable
 
-theorem implemented_returns_are_sound : Sound infer := by
+theorem base_returns_are_sound : Sound inferBase := by
   intro env expr scheme actual
-  unfold infer at actual
+  unfold inferBase at actual
   cases fast : inferFast env expr with
   | ok result =>
     simp [fast] at actual
@@ -183,10 +184,306 @@ theorem implemented_returns_are_sound : Sound infer := by
       subst scheme
       exact LexicalWitness.run_sound env expr result lex
 
+theorem base_complete_on_constructor (env : Env) (family tag : Nat) (out : MonoTy)
+    (typed : Typing env (.ctor family tag) out) :
+    ∃ scheme, inferBase env (.ctor family tag) = .ok scheme := by
+  obtain ⟨s,declared⟩ := MonomorphicCtor.emit_complete env family tag out typed
+  exact ⟨s,by simp [inferBase,inferFast,inferCtor,declared]⟩
+
+
+def select (label : Nat) : Except InferError Scheme → Except InferError Scheme
+  | .error e => .error e
+  | .ok source => match Records.project source label with
+    | some scheme => .ok scheme
+    | none => .error .untypable
+
+def wrapFields : Except InferError Records.Packet → Except InferError Scheme
+  | .error e => .error e
+  | .ok result => .ok result.scheme
+
+def addField (label : Nat) : Except InferError Scheme → Except InferError Records.Packet →
+    Except InferError Records.Packet
+  | .error e, _ => .error e
+  | .ok _, .error e => .error e
+  | .ok value, .ok rest => .ok (Records.extend label value rest)
+
+
+/-- Same compositional packet as the fast path; inherited bounds are checked
+by the constructive witness passes when the all-any assignment does not work. -/
+def guidedApplication (fn arg : Scheme) : Option Scheme :=
+  match fn.body with
+  | .arrow input output =>
+    let packet := Apply.packet fn arg input output
+    if LexicalWitness.hasWitness packet then some packet else none
+  | _ => none
+
+def recoveredApplication (fn arg : Scheme) : Option Scheme :=
+  match Apply.solve fn arg with
+  | some packet => some packet
+  | none => guidedApplication fn arg
+
+def applyRecovered : Except InferError Scheme → Except InferError Scheme → Except InferError Scheme
+  | .ok fn, .ok arg =>
+    match recoveredApplication fn arg with
+    | some packet => .ok packet
+    | none => .error .untypable
+  | _, _ => .error .untypable
+
+theorem guided_shape (fn arg packet : Scheme) (actual : guidedApplication fn arg = some packet) :
+    ∃ input output, fn.body = .arrow input output ∧
+      packet = Apply.packet fn arg input output ∧ LexicalWitness.hasWitness packet = true := by
+  unfold guidedApplication at actual
+  split at actual
+  · rename_i input output shaped
+    dsimp only at actual
+    split at actual
+    · rename_i checked
+      cases actual
+      exact ⟨input,output,shaped,rfl,checked⟩
+    · contradiction
+  · contradiction
+
+theorem recoveredApplication_sound (env : Env) (ef ea : Expr) (fn arg packet : Scheme)
+    (fSound : ∀ t, fn.Instance t → Typing env ef t)
+    (aSound : ∀ t, arg.Instance t → Typing env ea t)
+    (actual : recoveredApplication fn arg = some packet) :
+    (∃ t, packet.Instance t) ∧ ∀ t, packet.Instance t → Typing env (.app ef ea) t := by
+  unfold recoveredApplication at actual
+  cases fast : Apply.solve fn arg with
+  | some first =>
+    simp [fast] at actual
+    subst packet
+    exact Apply.solve_sound env ef ea fn arg first fSound aSound fast
+  | none =>
+    simp [fast] at actual
+    obtain ⟨input,output,shaped,rfl,checked⟩ := guided_shape fn arg packet actual
+    exact ⟨LexicalWitness.witnessed _ checked,
+      Apply.checked_packet env ef ea fn arg input output shaped fSound aSound⟩
+
+mutual
+  /-- The public entry extends the old verified fragment with recursive record
+  construction and first-visible-field selection. Unhandled syntax still
+  fails rather than returning an unchecked scheme. -/
+  def infer (env : Env) (expr : Expr) : Except InferError Scheme :=
+    match inferBase env expr with
+    | .ok scheme => .ok scheme
+    | .error e =>
+      match expr with
+      | .record fields => wrapFields (inferFields env fields)
+      | .field source label => select label (infer env source)
+      | .app fn arg => applyRecovered (infer env fn) (infer env arg)
+      | _ => .error e
+  termination_by sizeOf expr
+  decreasing_by all_goals simp_wf <;> omega
+
+  def inferFields (env : Env) : List (Nat × Expr) → Except InferError Records.Packet
+    | [] => .ok Records.empty
+    | (label, expr) :: tail => addField label (infer env expr) (inferFields env tail)
+  termination_by fields => sizeOf fields
+  decreasing_by all_goals simp_wf <;> omega
+end
+
+def GoodResult (env : Env) (e : Expr) : Prop :=
+  ∀ scheme, infer env e = .ok scheme →
+    (∃ ty, scheme.Instance ty) ∧ ∀ ty, scheme.Instance ty → Typing env e ty
+
+def GoodRecord (env : Env) (fields : List (Nat × Expr)) : Prop :=
+  ∀ r, inferFields env fields = .ok r →
+    (∃ types, r.scheme.Instance (.record types)) ∧
+      ∀ types, r.scheme.Instance (.record types) →
+        FieldsTyping env.enums (env.locals.map Binding.signature) fields types
+
+private theorem assembles {env : Env} {label : Nat} {expr : Expr} {tail : List (Nat × Expr)}
+    (valueRule : GoodResult env expr) (tailRule : GoodRecord env tail) :
+    GoodRecord env ((label,expr)::tail) := by
+  intro out actual
+  cases v : infer env expr with
+  | error why => simp [inferFields,addField,v] at actual
+  | ok value =>
+    cases p : inferFields env tail with
+    | error why => simp [inferFields,addField,v,p] at actual
+    | ok rest =>
+      simp [inferFields,addField,v,p] at actual
+      subst out
+      have valueOK := valueRule value v
+      have restOK := tailRule rest p
+      constructor
+      · obtain ⟨head,h⟩ := valueOK.1
+        obtain ⟨tailType,t⟩ := restOK.1
+        exact ⟨.cons label head tailType,Records.extend_pack label value rest head tailType h t⟩
+      · intro fields selected
+        obtain ⟨head,tailType,h,t,eq⟩ := Records.extend_unpack label value rest (.record fields) selected
+        cases eq
+        exact FieldsTyping.cons (valueOK.2 head h) (restOK.2 tailType t)
+
+def extensionBoundary : Expr → Bool
+  | .record _ | .field _ _ | .app _ _ => true
+  | _ => false
+
+theorem outsideExtension_eq (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
+    infer env e = inferBase env e := by
+  rw [infer.eq_1]
+  cases found : inferBase env e with
+  | ok result => rfl
+  | error why => cases e <;> simp_all [extensionBoundary]
+
+private theorem ordinarySound (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
+    GoodResult env e := by
+  intro scheme got
+  rw [outsideExtension_eq env e ordinary] at got
+  exact base_returns_are_sound env e scheme got
+
+theorem implemented_returns_are_sound : Sound infer := by
+  intro env expr
+  apply Expr.rec
+    (motive_1 := GoodResult env)
+    (motive_2 := GoodRecord env)
+    (motive_3 := fun _ => True)
+    (motive_4 := fun pair => GoodResult env pair.2)
+    (motive_5 := fun _ => True)
+    (t := expr)
+  all_goals try (intros; exact True.intro)
+  case record =>
+    intro fields ih scheme actual
+    cases baseline : inferBase env (.record fields) with
+    | ok first =>
+      simp [infer.eq_1,baseline] at actual
+      subst scheme
+      exact base_returns_are_sound env _ _ baseline
+    | error why =>
+      cases recResult : inferFields env fields with
+      | error e => simp [infer.eq_1,baseline,recResult,wrapFields] at actual
+      | ok pack =>
+        simp [infer.eq_1,baseline,recResult,wrapFields] at actual
+        subst scheme
+        have both := ih pack recResult
+        constructor
+        · obtain ⟨fields, model⟩ := both.1
+          exact ⟨.record fields,model⟩
+        · intro ty model
+          obtain ⟨row,eq⟩ := Records.packet_shape pack ty model
+          subst ty
+          exact LocalTyping.record (both.2 row model)
+  case field =>
+    intro source label ih scheme actual
+    rw [infer.eq_1] at actual
+    cases baseline : inferBase env (.field source label) with
+    | ok first =>
+      simp [baseline] at actual
+      subst scheme
+      exact base_returns_are_sound env _ _ baseline
+    | error why =>
+      cases input : infer env source with
+      | error e => simp [baseline,input,select] at actual
+      | ok found =>
+        cases read : Records.project found label with
+        | none => simp [baseline,input,select,read] at actual
+        | some result =>
+          simp [baseline,input,select,read] at actual
+          subst scheme
+          exact Records.project_sound env source label found result read (ih found input).1 (ih found input).2
+  case app =>
+    intro fn arg fOK aOK scheme actual
+    rw [infer.eq_1] at actual
+    cases baseline : inferBase env (.app fn arg) with
+    | ok previous =>
+      simp [baseline] at actual
+      subst scheme
+      exact base_returns_are_sound env _ _ baseline
+    | error why =>
+      cases fHit : infer env fn with
+      | error e => simp [baseline,fHit,applyRecovered] at actual
+      | ok fs =>
+        cases aHit : infer env arg with
+        | error e => simp [baseline,fHit,aHit,applyRecovered] at actual
+        | ok ascheme =>
+          cases solved : recoveredApplication fs ascheme with
+          | none => simp [baseline,fHit,aHit,applyRecovered,solved] at actual
+          | some result =>
+            simp [baseline,fHit,aHit,applyRecovered,solved] at actual
+            subst scheme
+            exact recoveredApplication_sound env fn arg fs ascheme result
+              (fOK fs fHit).2 (aOK ascheme aHit).2 solved
+  case nil =>
+    intro packet actual
+    simp [inferFields] at actual
+    subst packet
+    refine ⟨⟨.nil,Records.empty_has_model⟩,?_⟩
+    intro fields model
+    have same := Records.empty_model_eq (.record fields) model
+    cases same
+    exact FieldsTyping.nil
+  case cons =>
+    intro pair tail pairIH tailIH
+    rcases pair with ⟨label,expr⟩
+    exact assembles pairIH tailIH
+  case mk =>
+    intro label e ih
+    exact ih
+  case var => intro i; exact ordinarySound env (.var i) rfl
+  case lit => intro value; exact ordinarySound env (.lit value) rfl
+  case lam => intro body _; exact ordinarySound env (.lam body) rfl
+  case letE => intro rhs body _ _; exact ordinarySound env (.letE rhs body) rfl
+  case ctor => intro f t; exact ordinarySound env (.ctor f t) rfl
+  case caseE => intro value arms _ _; exact ordinarySound env (.caseE value arms) rfl
+
+/-- Previous successful source phrases keep their actual schemes. -/
+theorem keepBase (env : Env) (expr : Expr) (scheme : Scheme)
+    (success : inferBase env expr = .ok scheme) :
+    infer env expr = .ok scheme := by
+  rw [infer.eq_1,success]
+
 theorem complete_on_constructor (env : Env) (family tag : Nat) (out : MonoTy)
     (typed : Typing env (.ctor family tag) out) :
     ∃ scheme, infer env (.ctor family tag) = .ok scheme := by
-  obtain ⟨s,declared⟩ := MonomorphicCtor.emit_complete env family tag out typed
-  exact ⟨s,by simp [infer,inferFast,inferCtor,declared]⟩
+  obtain ⟨scheme,old⟩ := base_complete_on_constructor env family tag out typed
+  exact ⟨scheme,keepBase env _ _ old⟩
+
+
+theorem infer_record_eq (env : Env) (fields : List (Nat × Expr)) :
+    infer env (.record fields) = wrapFields (inferFields env fields) := by
+  rw [infer.eq_1, show inferBase env (.record fields) = .error .untypable from rfl]
+
+theorem infer_field_eq (env : Env) (source : Expr) (label : Nat) :
+    infer env (.field source label) = select label (infer env source) := by
+  rw [infer.eq_1, show inferBase env (.field source label) = .error .untypable from rfl]
+
+theorem infer_app_after_base_error (env : Env) (fn arg : Expr) (err : InferError)
+    (failed : inferBase env (.app fn arg) = .error err) :
+    infer env (.app fn arg) = applyRecovered (infer env fn) (infer env arg) := by
+  rw [infer.eq_1,failed]
+
+/-- Every written child must return a scheme. Visibility does not make any
+later declaration anonymous to type checking. -/
+theorem inferFields_accepts_iff (env : Env) (fields : List (Nat × Expr)) :
+    (∃ r, inferFields env fields = .ok r) ↔
+      ∀ field ∈ fields, ∃ scheme, infer env field.2 = .ok scheme := by
+  induction fields with
+  | nil => simp [inferFields]
+  | cons head tail ih =>
+    rcases head with ⟨label,expr⟩
+    constructor
+    · rintro ⟨r,got⟩
+      intro query isMember
+      cases headGot : infer env expr with
+      | error why => simp [inferFields,addField,headGot] at got
+      | ok scheme =>
+        cases tailGot : inferFields env tail with
+        | error why => simp [inferFields,addField,headGot,tailGot] at got
+        | ok rest =>
+          rcases List.mem_cons.mp isMember with rfl | later
+          · exact ⟨scheme,headGot⟩
+          · exact ih.mp ⟨rest,tailGot⟩ query later
+    · intro each
+      obtain ⟨value,headGot⟩ := each (label,expr) List.mem_cons_self
+      obtain ⟨rest,tailGot⟩ := ih.mpr (fun query h => each query (List.mem_cons_of_mem _ h))
+      exact ⟨Records.extend label value rest,by simp [inferFields,addField,headGot,tailGot]⟩
+
+theorem infer_record_accepts_iff (env : Env) (fields : List (Nat × Expr)) :
+    (∃ scheme, infer env (.record fields) = .ok scheme) ↔
+      ∀ field ∈ fields, ∃ scheme, infer env field.2 = .ok scheme := by
+  rw [infer_record_eq, ← inferFields_accepts_iff]
+  cases found : inferFields env fields <;> simp [wrapFields]
+
 
 end Yulang.Goal.Impl
