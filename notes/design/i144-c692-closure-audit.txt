@@ -1,0 +1,125 @@
+'Yulang.I144.C692.Prune.code_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Prune.same_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Prune.actual_optimized_nested' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Prune.actual_nested_model_same' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.DirectFamilyCertificate.closes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.DirectFamilyCertificate.one_replay_scheme' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.DirectFamilyCertificate.replay_empty_of_no_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.nested_actual_clause' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.nested_clause_certified' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.nested_pool_nonsplitting' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.tiny_good_actual_clause' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.tiny_good_certified' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.tiny_good_nonsplitting' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.tiny_bad_actual_clause' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.FamilyReceipts.tiny_bad_certified' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ClauseCount.product_count' depends on axioms: [propext]
+'Yulang.I144.C692.ClauseCount.core_exact' depends on axioms: [propext]
+'Yulang.I144.C692.ClauseCount.branches_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.ClauseCount.nested_original_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ClauseCount.nested_pruned_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedClosed.at_bool_inhabited' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedClosed.one_local' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedClosed.replay_after_optimization' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedClosed.actual_boundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedClosed.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.TinyClosed.actual_tiny' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.TinyClosed.replay_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.TinyClosed.chosen_boundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.TinyClosed.tiny_good_typable' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.TinyClosed.actual_tiny_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.TinyClosed.wrong_payload_no_result' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.TinyClosed.actual_tiny_mutation_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.LambdaChain.comp_count' depends on axioms: [propext]
+'Yulang.I144.C692.LambdaChain.mono_lookup_count' depends on axioms: [propext]
+'Yulang.I144.C692.LambdaChain.identity_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.LambdaChain.prune_identity_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.LambdaChain.original_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.LambdaChain.pruned_count' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.LambdaChain.normalisation_sizes' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.size_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.within' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.over' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.cannot_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.pending_preserves' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.nested_original_one_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.ReplayBudget.nested_pruned_one_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedInhabitation.send_at_center' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedInhabitation.real_source_at_every_center' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.NestedInhabitation.optimized_residual_at_every_center' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.PolyEta.forward_body' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.PolyEta.all_typings' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.PolyEta.binding_typings' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasWitness.alias_binds' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasEntry.scheme_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasEntry.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasEntry.actual_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasEntry.missing_keeps_residual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.actual_symbolic_nested' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.actual_all_centers_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.actual_inhabited_at_every_center' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.AliasControls.twice_compiles' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.twice_compiled_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.two_picks_allowed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.distinct_choices_shared_capture' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.AliasControls.effectful_twice_actual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.effectful_twice_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.effectful_two_picks' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.effectful_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasControls.effectful_int_centers_no_params' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.AliasDepth.compile_depth' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasDepth.arity_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasDepth.alias_adds_no_parameter' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.actual_selection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.checked_source' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.positive_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.wrong_center_unsuitable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.actual_without_choices_pending' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.checked_readback' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasRejection.residual_reject_safe' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasRejection.reject_safe' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasRejection.actual_rejection_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasRejection.unrelated_select_keeps_pending' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.AliasBoundary.typed_non_forwarding_rhs' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasBoundary.typed_call' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasBoundary.declaratively_inhabited' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasBoundary.shape_admitted' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.AliasBoundary.actual_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasBoundary.preserved_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.AliasBoundary.real_remaining_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.lexical_body' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.witness_result' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.lexical_with_argument_witness' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.lexical_two_witnesses' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.formation_at_bottom' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.formation_witnesses' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.hetero_body_compiled' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.hetero_body_at' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.NestedWitnessLexical.hetero_body_ready' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.nested_at_bool_checked' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.nested_int_capture_unsuitable_at_same_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C692.Finite.AliasGate.Controls.unsuitable_does_not_empty_same_world' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
