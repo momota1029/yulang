@@ -11756,3 +11756,7 @@ import Audit.I144C690Composition
 import Audit.I144C691Freeze
 import Audit.I144C691Indexed
 import Audit.I144C691Conservative
+import Audit.I144C692Least
+import Audit.I144C692Outer
+import Audit.I144C692Middle
+import Audit.I144C692Closure

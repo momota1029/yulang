@@ -5027,3 +5027,24 @@ and [next bridges](../notes/design/i144-c690-next.md).
 ### I-144 C691: indexed outer schemes and conservative internal candidates
 
 The fixed C691 entry distinguishes valuation-indexed scheme fibers from global rejection. The whole-F fixed exactness and principal statements are refuted by a typable pending lexical input; rejection soundness is proved. See [the focused C691 evidence](../notes/design/i144-c691-conservative-proof.md) for the exact/principal control cases, source-identity and capture lemmas, and the still-pending non-minimum generalized binder. F, prior frozen entries and refutations, public syntax, and Rust are unchanged. The focused audit files are I144C691Freeze, I144C691Indexed, and I144C691Conservative. No whole-Lake or CI claim.
+
+## I-144 C692: generalized lambda calls, first-class witnesses, and lexical aliases
+
+C692 preserves the frozen conclusions (including negative controls) and the independent
+source fragment. The local extensions compile actual returned symbolic plans with
+independent call witnesses and shared captures. The first-class path adds finite
+witness checking and a model-exact generated residual. A source-structural prune
+keeps one generalization branch and preserves semantic models. An exact clause count
+comes before allocation; a selected budget returns pending, not rejection.
+
+The separate alias compiler follows arbitrary-length chains of forwarding closures
+that capture the same generalized binding. For the demonstrated nested source and
+two-alias source it returns one actual principal indexed scheme, under every semantic
+valuation. A selected closed Bool replay and a selected finite witness check are
+separate interfaces. A genuinely non-forwarding captured lambda still has a
+model-exact residual. These results do not establish whole-F completeness/principality,
+all-valuations ground decision, whole-Lake verification, or Rust/parser behavior.
+
+Focused strict audits: `I144C692Least`, `I144C692Outer`, `I144C692Middle`, and
+`I144C692Closure`. See [design and scope](../notes/design/c692-alias-and-closure.md)
+and the [fixed source manifest](../notes/design/i144-c692-source-manifest.txt).
