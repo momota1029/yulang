@@ -1,0 +1,20 @@
+import Yulang.I146HigherSelfActualReadbackC701
+open Yulang.I146.C701.Covariant.Data
+open Yulang.I146.C701.Signed
+open Yulang.I146.C701.Signed.Higher
+#print axioms source_iff_positive_syntax
+#print axioms covered_scheme_exact
+#print axioms checked_trial_consumes_original_compound_packet
+#print axioms out_of_scope_capture_is_not_rejected_in_combined_layer
+#print axioms read_row_in_order
+#print axioms read_value_in_order
+#print axioms double_negative_value_and_row_are_approved
+#print axioms returned_closure_is_covariant
+#print axioms captured_closure_every_result
+#print axioms call_to_captured_closure_every_result
+#print axioms exact_double_crossing_source
+#print axioms signed_seal_exactly_matches_clamp
+#print axioms actual_higher_root_call_is_generated
+#print axioms actual_function_argument_requires_double_crossing
+#print axioms actual_higher_scheme_represents_exact_models
+#print axioms actual_checked_higher_self_all_results

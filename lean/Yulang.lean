@@ -11739,3 +11739,9 @@ import Yulang.I146CompoundRootDataModelsC701
 import Yulang.I146CompoundRootDataEmitterC701
 import Yulang.I146CompoundRootDataReadbackC701
 import Yulang.I146CompoundRootBoundaryC701
+
+import Yulang.I146CompoundRootSourceLayerC701
+import Yulang.I146RootSignedVarianceC701
+import Yulang.I146HigherSelfSourceC701
+import Yulang.I146SignedRootTrialC701
+import Yulang.I146HigherSelfActualReadbackC701
