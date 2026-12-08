@@ -1,0 +1,23 @@
+import Yulang.I147FrozenCoverageProofsC704
+import Yulang.I147ExteriorControlsC704
+
+open Yulang.I147.C704
+#print axioms ScalarProof.paired_ground_codes_are_valid
+#print axioms ScalarProof.valid_code_passes_the_same_checker
+#print axioms ScalarProof.scalar_action_compiles_while_preserving_all_certified_raw_names
+#print axioms ScalarProof.every_selected_operation_arm_actually_compiles
+#print axioms ScalarProof.valid_ground_handler_code_is_actually_emitted
+#print axioms ScalarProof.source_scalar_boundary_has_a_real_valid_draft
+#print axioms ScalarProof.the_scalar_gate_guarantees_a_real_public_checked_choice
+#print axioms thunk_ready_is_total_on_its_actual_source_word
+#print axioms empty_context_value_let_readback_is_total
+#print axioms checked_lexical_gate_guarantees_actual_publication
+#print axioms any_selected_symbolic_source_has_a_real_published_choice
+#print axioms Fixed.every_selected_source_gets_an_actual_checked_scheme
+#print axioms Fixed.all_sources_in_the_frozen_fragment_are_covered
+#print axioms Fixed.frozen_completeness_and_exactness
+#print axioms Fixed.frozen_principal_scheme
+#print axioms Fixed.frozen_refutation_soundness
+#check (Fixed.frozen_completeness_and_exactness : Fixed.CompleteExact)
+#check (Fixed.frozen_principal_scheme : Fixed.Principal)
+#check (Fixed.frozen_refutation_soundness : Fixed.RejectionSound)

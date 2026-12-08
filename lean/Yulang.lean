@@ -11877,3 +11877,10 @@ import Yulang.I147FrozenExteriorC704
 import Yulang.I147FrozenStatementsC704
 import Yulang.I147ExteriorResultsC704
 import Yulang.I147ExteriorControlsC704
+
+import Yulang.I147ScalarRawValuesC704
+import Yulang.I147ScalarActionAvailabilityC704
+import Yulang.I147ScalarArmAvailabilityC704
+import Yulang.I147ScalarCoverageC704
+import Yulang.I147LexicalCoverageC704
+import Yulang.I147FrozenCoverageProofsC704
