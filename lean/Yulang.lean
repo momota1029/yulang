@@ -11426,3 +11426,11 @@ import Yulang.I144KernelGroundBoundaryC695
 import Yulang.I144JoinedGroundGapC695
 import Yulang.I144OutsideControlsC695
 import Yulang.I144AlignedRecordTailC695
+
+import Yulang.I145SyntacticFragmentC696
+import Yulang.I145FragmentControlsC696
+import Yulang.I145ReadbackGapC696
+import Yulang.I145ResidualGateC696
+import Yulang.I145SignedBoundsC696
+import Yulang.I145OperationExtremeC696
+import Yulang.I145ExistingGroundReadbackC696
