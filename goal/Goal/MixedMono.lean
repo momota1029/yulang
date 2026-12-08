@@ -215,11 +215,99 @@ theorem enumHead_checked (env : Env) (arms : List (Pattern × Expr)) (family : N
 def closedFrames (n : Nat) (vals : List MonoTy) : List (Frame n) :=
   vals.map (fun t => .mono (MonomorphicCtor.liftClosed t))
 
+/-- The outer option is validation; the inner option separates a checked
+nominal family from a nonempty list containing only default patterns. -/
+def caseHead (env : Env) (arms : List (Pattern × Expr)) : Option (Option Nat) :=
+  match firstFamily arms with
+  | some f => if ClosedCase.header env f arms then some (some f) else none
+  | none => if arms.isEmpty then none else some none
+
+theorem caseHead_nominal (env : Env) (arms : List (Pattern × Expr)) (f : Nat)
+    (h : caseHead env arms = some (some f)) : ClosedCase.header env f arms = true := by
+  unfold caseHead at h
+  cases first : firstFamily arms with
+  | none => split at h <;> simp_all
+  | some k =>
+    by_cases valid : ClosedCase.header env k arms = true
+    · simp [first,valid] at h
+      subst k
+      exact valid
+    · simp [first,valid] at h
+
+theorem caseHead_default (env : Env) (arms : List (Pattern × Expr))
+    (h : caseHead env arms = some none) : firstFamily arms = none ∧ arms ≠ [] := by
+  unfold caseHead at h
+  cases first : firstFamily arms with
+  | some k => split at h <;> simp_all
+  | none => split at h <;> simp_all
+
+theorem default_pat {arms : List (Pattern × Expr)} (all : firstFamily arms = none)
+    {pat : Pattern} {body : Expr} (member : (pat,body) ∈ arms) :
+    pat = .bind ∨ pat = .wildcard := by
+  induction arms with
+  | nil => simp at member
+  | cons front tail ih =>
+    rcases front with ⟨p,e⟩
+    cases p <;> simp [firstFamily] at all
+    all_goals
+      rcases List.mem_cons.mp member with head | rest
+      · cases head; simp
+      · exact ih all rest
+
+theorem header_has_family (env : Env) (family : Nat) {arms : List (Pattern × Expr)}
+    (ok : ClosedCase.header env family arms = true) : (firstFamily arms).isSome = true := by
+  cases f : firstFamily arms with
+  | some k => rfl
+  | none =>
+    obtain ⟨⟨pat,body⟩,inside,tagged⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ok).1
+    rcases default_pat f (body := body) inside with same | same
+    all_goals subst pat; simp [ClosedCase.tagged] at tagged
+
+/-- A closed payload has a declared type. A bare binder in default
+mode instead receives the same symbolic scrutinee as all other binders. -/
+def armCodes (env : Env) (mode : Option Nat) (pat : Pattern) : Option (List (Option MonoTy)) :=
+  match mode with
+  | some f => (ClosedCase.plan env f pat).map (fun codes => (ClosedCase.types codes).map some)
+  | none => match pat with
+    | .bind => some [none]
+    | .wildcard => some []
+    | .ctor .. => none
+
+def caseInput {α : Type} (mode : Option Nat) (root : Ty α .producer) : Ty α .producer :=
+  mode.elim root Ty.nominal
+
+def codeTypes (root : MonoTy) (codes : List (Option MonoTy)) : List MonoTy :=
+  codes.map (fun t => t.getD root)
+
+def codeFrames {n : Nat} (root : Ty (Fin n) .producer) (codes : List (Option MonoTy)) : List (Frame n) :=
+  codes.map fun t => .mono (t.elim root MonomorphicCtor.liftClosed)
+
+theorem armCodes_matches (env : Env) (mode : Option Nat) (pat : Pattern)
+    (root : MonoTy) (codes : List (Option MonoTy)) (h : armCodes env mode pat = some codes) :
+    ClosedCase.Matches env.enums (caseInput mode root) pat (codeTypes root codes) := by
+  cases mode with
+  | none =>
+    cases pat <;> simp only [armCodes,Option.some.injEq,reduceCtorEq] at h
+    all_goals subst codes; rfl
+  | some f =>
+    cases found : ClosedCase.plan env f pat with
+    | none => simp [armCodes,found] at h
+    | some actual =>
+      simp [armCodes,found] at h
+      subst codes
+      simpa [caseInput,codeTypes,List.map_map,Function.comp_def] using
+        ClosedCase.plan_matches env f pat actual found
+
 def unionArms {n : Nat} (head tail : Packet n) : Packet n :=
   ⟨.union head.body tail.body,head.bounds++tail.bounds,head.needs++tail.needs⟩
 
 def enumPacket {n : Nat} (family : Nat) (source arms : Packet n) : Packet n :=
   ⟨arms.body,.subtype source.body (.nominal family)::(source.bounds++arms.bounds),source.needs++arms.needs⟩
+
+def casePacket {n : Nat} (mode : Option Nat) (source arms : Packet n) : Packet n :=
+  match mode with
+  | none => joinLet source arms
+  | some f => enumPacket f source arms
 
 mutual
   def emit {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (start : Nat) : Expr → Option (Packet n)
@@ -291,10 +379,10 @@ mutual
       | some input =>
         (emit env bank (.mono input.body::frames) (start+width bank lhs) body).map (joinLet input)
     | .caseE lhs arms => do
-      let family ← enumHead env arms
+      let mode ← caseHead env arms
       let source ← emit env bank frames start lhs
-      let packets ← emitArms env bank frames family (start+width bank lhs) arms
-      some (enumPacket family source packets)
+      let packets ← emitArms env bank frames mode source.body (start+width bank lhs) arms
+      some (casePacket mode source packets)
   termination_by structural e => e
 
   def emitRows {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))
@@ -306,13 +394,14 @@ mutual
       | some piece =>
         (emitRows env bank frames (start+width bank e) tail).map (rowCons label piece)
   termination_by structural xs => xs
-  def emitArms {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (family start : Nat) :
+  def emitArms {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))
+      (mode : Option Nat) (source : Ty (Fin n) .producer) (start : Nat) :
       List (Pattern × Expr) → Option (Packet n)
     | [] => some ⟨.never,[],[]⟩
     | (pattern,term)::rest => do
-      let codes ← ClosedCase.plan env family pattern
-      let head ← emit env bank (closedFrames n (ClosedCase.types codes) ++ frames) start term
-      let tail ← emitArms env bank frames family (start+width bank term) rest
+      let codes ← armCodes env mode pattern
+      let head ← emit env bank (codeFrames source codes ++ frames) start term
+      let tail ← emitArms env bank frames mode source (start+width bank term) rest
       some (unionArms head tail)
   termination_by structural xs => xs
 
@@ -357,6 +446,22 @@ theorem Scope.closed {n : Nat} {env : Env} {a : Assignment n} {demands : List De
     change Scope env a demands (.mono (MonomorphicCtor.liftClosed ty)::(closedFrames n rest++frames))
       (.mono ty::(rest.map Binding.mono++ctx))
     simpa only [eq] using (Scope.computed (code := MonomorphicCtor.liftClosed ty) ih)
+
+theorem Scope.codes {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a demands frames ctx)
+    (root : Ty (Fin n) .producer) (slots : List (Option MonoTy)) :
+    Scope env a demands (codeFrames root slots ++ frames)
+      ((codeTypes (root.subst a) slots).map Binding.mono ++ ctx) := by
+  induction slots with
+  | nil => exact scope
+  | cons t ts ih =>
+    cases t with
+    | none => exact .computed ih
+    | some ty =>
+      change Scope env a demands (.mono (MonomorphicCtor.liftClosed ty)::(codeFrames root ts++frames))
+        (.mono ty::((codeTypes (root.subst a) ts).map Binding.mono++ctx))
+      simpa only [MonomorphicCtor.subst_lift_closed ty a] using
+        (Scope.computed (code := MonomorphicCtor.liftClosed ty) ih)
 
 theorem Scope.lambda {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)

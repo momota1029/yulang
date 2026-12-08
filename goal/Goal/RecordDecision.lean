@@ -6,6 +6,7 @@ import Goal.ExactRecord
 import Goal.AtomUnionOrder
 import Goal.DisjointDomain
 import Goal.ArrowUnion
+import Goal.RecordMeet
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -36,7 +37,7 @@ inductive DomainPlan where
   | impossible
 
 def domainPlan (d : Demand) : Option DomainPlan :=
-  match rigid d with
+  match rigid (RecordMeet.prepare d) with
   | some t => some (.represented t)
   | none =>
     if DisjointDomain.disjoint d then some .impossible
@@ -53,12 +54,13 @@ theorem chosen_domain_exact (input target : Demand) (output desired : MonoTy)
     Subtype (.arrow input output) (.arrow target desired) ↔
       plan.check input = true ∧ Subtype output desired := by
   unfold domainPlan at chosen
-  cases r : rigid target with
+  cases r : rigid (RecordMeet.prepare target) with
   | some arg =>
     simp [r] at chosen
     subst plan
     exact (ArrowOrderExact.rigid_domain_iff input target output desired arg
-      (rigid_represents target arg r)).trans (and_congr (GroundCheck.accepts_iff _ _).symm Iff.rfl)
+      (fun k q => (RecordMeet.prepare_obs target CastTable.empty k q).symm.trans
+        (rigid_represents (RecordMeet.prepare target) arg r k q))).trans (and_congr (GroundCheck.accepts_iff _ _).symm Iff.rfl)
   | none =>
     by_cases disjoint : DisjointDomain.disjoint target = true
     · simp [r,disjoint] at chosen

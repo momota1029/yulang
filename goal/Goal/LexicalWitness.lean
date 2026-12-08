@@ -1,6 +1,7 @@
 import Goal.Lexical
 import Goal.SubtypeWitness
 import Goal.PaletteWalk
+import Goal.ProjectionGraph
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -467,6 +468,64 @@ theorem combinedProjection_instance (s : Scheme) (okay : verifies s (combinedPro
     ∃ u, s.Instance u :=
   ⟨_,checked_instance _ _ (combinedProjection_compatible _) okay⟩
 
+private def copyProjectionGraph {n : Nat} (plan : Fin n → Option MonoTy)
+    (a : Assignment n) (i : Fin n) : Assignment n :=
+  match plan i with
+  | some t => install a i (PolarView.demandView t) t
+  | none => a
+
+private theorem copyProjectionGraph_compatible {n : Nat} (plan : Fin n → Option MonoTy)
+    (keys : List (Fin n)) (a : Assignment n) (good : Intro.Compatible a) :
+    Intro.Compatible (keys.foldl (copyProjectionGraph plan) a) := by
+  induction keys generalizing a with
+  | nil => exact good
+  | cons i tail ih =>
+    apply ih
+    unfold copyProjectionGraph
+    split
+    · exact install_ok _ _ _ _ good (PolarView.demandView_guarantees _)
+    · exact good
+
+/-- Freshly generated projection children can refer to the same visible
+field. Try a witness where those children are given one shared recursive
+shape, then propagate it through callers. Every bound is checked separately. -/
+def nestedProjectionProposal (s : Scheme) : Option (Assignment s.parameters) := do
+  let initial := guidedProposal s
+  let plan ← ProjectionGraph.propose s.bounds (initial .producer)
+  let chosen := (List.finRange s.parameters).foldl (copyProjectionGraph plan) initial
+  let backwards := s.bounds.reverse.foldl feedResultBack chosen
+  some (s.bounds.foldl feedArgument backwards)
+
+theorem nestedProjection_compatible (s : Scheme) (a : Assignment s.parameters)
+    (chosen : nestedProjectionProposal s = some a) : Intro.Compatible a := by
+  cases plan : ProjectionGraph.propose s.bounds ((guidedProposal s) .producer) with
+  | none => simp [nestedProjectionProposal,plan] at chosen
+  | some model =>
+    let installed := (List.finRange s.parameters).foldl (copyProjectionGraph model) (guidedProposal s)
+    have computed : nestedProjectionProposal s =
+        some (s.bounds.foldl feedArgument (s.bounds.reverse.foldl feedResultBack installed)) := by
+      unfold nestedProjectionProposal
+      dsimp only
+      rw [plan]
+      rfl
+    rw [computed] at chosen
+    have same := Option.some.inj chosen
+    rw [← same]
+    exact fold_ok feedArgument feedArgument_ok _ _
+      (fold_ok feedResultBack feedResultBack_ok _ _
+        (copyProjectionGraph_compatible _ _ _ (guided_ok _)))
+
+def checksNested (s : Scheme) : Bool :=
+  (nestedProjectionProposal s).any (verifies s)
+
+theorem checksNested_instance (s : Scheme) (hit : checksNested s = true) :
+    ∃ t, s.Instance t := by
+  cases plan : nestedProjectionProposal s with
+  | none => simp [checksNested,plan] at hit
+  | some a =>
+    exact ⟨_,checked_instance s a (nestedProjection_compatible _ _ plan)
+      (by simpa [checksNested,plan] using hit)⟩
+
 structure View where
   positive : MonoTy
   negative : Demand
@@ -526,7 +585,8 @@ def hasWitness (scheme : Scheme) : Bool :=
   verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
     verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
-    checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) || checksMixed scheme
+    checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) || checksMixed scheme ||
+    checksNested scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -546,8 +606,10 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
               · exact checkedBottom_instance scheme bottom
               · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
                 · exact combinedProjection_instance scheme projections
-                · exact checksMixed_instance scheme (by
-                    simpa [hasWitness,fast,guided,back,forward,seeded,reversed,bottom,projections] using ok)
+                · by_cases mixed : checksMixed scheme = true
+                  · exact checksMixed_instance scheme mixed
+                  · exact checksNested_instance scheme (by
+                      simpa [hasWitness,fast,guided,back,forward,seeded,reversed,bottom,projections,mixed] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/

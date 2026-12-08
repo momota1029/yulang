@@ -20,17 +20,16 @@ theorem still_missing_source_is_typed : Typing blank multiDefault (.arrow .any .
   · exact ArmsTyping.cons (locals := []) rfl (LocalTyping.lit (value := .unit))
       (ArmsTyping.cons (locals := [.unit]) rfl (LocalTyping.var rfl BindingTyping.mono) ArmsTyping.nil)
 
-theorem all_default_multiarm_is_still_rejected : Impl.infer blank multiDefault = .error .untypable := by
+theorem all_default_multiarm_now_returns :
+    ∃ scheme, Impl.infer blank multiDefault = .ok scheme := by
   rw [Impl.infer.eq_1]
-  rfl
+  exact ⟨_,rfl⟩
 
-/-- A regression witness for this implementation, not a refutation of
-the existence of an implementation for the frozen main theorem. -/
-theorem current_runtime_not_complete : ¬ Complete Impl.infer := by
-  intro claim
-  obtain ⟨out,real⟩ := claim blank _ _ still_missing_source_is_typed
-  rw [all_default_multiarm_is_still_rejected] at real
-  cases real
+theorem all_default_actual_result_is_principal :
+    ∃ scheme, Impl.infer blank multiDefault = .ok scheme ∧
+      ∀ t, Typing blank multiDefault t → ∃ u, scheme.Instance u ∧ Subtype u t := by
+  obtain ⟨scheme,hit⟩ := all_default_multiarm_now_returns
+  exact ⟨scheme,hit,ApplyPrincipal.returned_is_principal _ _ _ hit⟩
 
 /-- For the actual inference entry the fixed goal now has a single missing
 implication: declarative typing must yield an actual return. Neither the

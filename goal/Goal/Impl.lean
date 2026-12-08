@@ -500,11 +500,18 @@ theorem infer_bind_case (env : Env) (source body : Expr) :
         | some tag => infer (ComputedLet.extend env tag) body := by
   rw [infer.eq_1,show inferBase env (.caseE source [(.bind,body)]) = .error .untypable from rfl]
 
+theorem base_tagged_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (tagged : (MixedMono.firstFamily arms).isSome = true) :
+    inferBase env (.caseE source arms) = .error .untypable := by
+  have fast : inferFast env (.caseE source arms) = .error .untypable := rfl
+  simp [inferBase,fast,AliasRoutes.lexical_tagged_none env source arms tagged]
+
 theorem infer_enum_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
-    (enumPath : enumBoundary arms = true) :
+    (enumPath : enumBoundary arms = true)
+    (fallback : inferBase env (.caseE source arms) = .error .untypable) :
     infer env (.caseE source arms) =
       enumRoute env arms (infer env source) (fun family => inferEnumArms env family arms) := by
-  rw [infer.eq_1, show inferBase env (.caseE source arms) = .error .untypable from rfl]
+  rw [infer.eq_1, fallback]
   cases arms with
   | nil => rfl
   | cons first rest =>
@@ -762,19 +769,28 @@ theorem implemented_returns_are_sound : Sound infer := by
     intro source arms sourceIH armsIH env scheme got
     cases arms with
     | nil =>
-      rw [infer_enum_case _ _ _ rfl] at got
+      rw [infer_enum_case _ _ _ rfl rfl] at got
       exact enumRoute_sound env source [] (sourceIH env) armsIH scheme got
     | cons arm rest =>
       rcases arm with ⟨pat,body⟩
       cases rest with
       | cons next tail =>
         rcases next with ⟨nextPat,nextBody⟩
-        cases pat <;> (rw [infer_enum_case _ _ _ rfl] at got
-                       exact enumRoute_sound env source _ (sourceIH env) armsIH scheme got)
+        cases base : inferBase env (.caseE source ((pat,body)::(nextPat,nextBody)::tail)) with
+        | ok landed =>
+          rw [infer.eq_1,base] at got
+          cases got
+          exact base_returns_are_sound env _ _ base
+        | error why =>
+          have whyEq : why = .untypable := by
+            cases why <;> first | rfl | simp [inferBase,inferFast] at base
+          subst why
+          cases pat <;> (rw [infer_enum_case _ _ _ rfl base] at got
+                         exact enumRoute_sound env source _ (sourceIH env) armsIH scheme got)
       | nil =>
         cases pat with
         | ctor family tag arity =>
-          rw [infer_enum_case _ _ _ rfl] at got
+          rw [infer_enum_case _ _ _ rfl rfl] at got
           exact enumRoute_sound env source _ (sourceIH env) armsIH scheme got
         | wildcard =>
           rw [infer_wildcard_case] at got

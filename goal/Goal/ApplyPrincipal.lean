@@ -559,19 +559,28 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
     intro src arms srcIH armsIH env scheme got target typed
     cases arms with
     | nil =>
-      rw [Impl.infer_enum_case _ _ _ rfl] at got
+      rw [Impl.infer_enum_case _ _ _ rfl rfl] at got
       exact enumRouteCoverage env src [] (srcIH env) armsIH scheme got target typed
     | cons arm rest =>
       rcases arm with ⟨pat,body⟩
       cases rest with
       | cons next tail =>
         rcases next with ⟨nextPat,nextBody⟩
-        cases pat <;> (rw [Impl.infer_enum_case _ _ _ rfl] at got
-                       exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed)
+        cases base : Impl.inferBase env (.caseE src ((pat,body)::(nextPat,nextBody)::tail)) with
+        | ok landed =>
+          rw [Impl.infer.eq_1,base] at got
+          cases got
+          exact returnedBase_is_principal env _ _ base target typed
+        | error why =>
+          have whyEq : why = .untypable := by
+            cases why <;> first | rfl | simp [Impl.inferBase,Impl.inferFast] at base
+          subst why
+          cases pat <;> (rw [Impl.infer_enum_case _ _ _ rfl base] at got
+                         exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed)
       | nil =>
         cases pat with
         | ctor family tag arity =>
-          rw [Impl.infer_enum_case _ _ _ rfl] at got
+          rw [Impl.infer_enum_case _ _ _ rfl rfl] at got
           exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed
         | wildcard =>
           rw [Impl.infer_wildcard_case] at got
@@ -814,7 +823,8 @@ theorem complete_direct_enum_case (env : Env) (source : Expr) (arms : List (Patt
   subst input
   obtain ⟨result,ok⟩ := enum_arms_complete env family arms planning continueBranch out armsTyped
   refine ⟨result,?_⟩
-  rw [Impl.infer_enum_case _ _ _ recognized]
+  rw [Impl.infer_enum_case _ _ _ recognized (Impl.base_tagged_case _ _ _
+    (MixedMono.header_has_family env family header))]
   simp [Impl.enumRoute,sourceAccepted,sourceHead,header,ok]
 
 
@@ -852,7 +862,8 @@ theorem complete_closed_enum_attachment (env : Env) (src : Expr) (arms : List (P
   have selected : Impl.enumSymbolic env arms source (fun f => Impl.inferEnumArms env f arms) =
       .ok (ClosedCase.attached family branches source) := by
     simp [Impl.enumSymbolic,familyFound,header,armsAccepted,ClosedCase.tryAttach,witness]
-  rw [Impl.infer_enum_case _ _ _ recognized,sourceAccepted]
+  rw [Impl.infer_enum_case _ _ _ recognized (Impl.base_tagged_case _ _ _
+    (MixedMono.header_has_family env family header)),sourceAccepted]
   unfold Impl.enumRoute
   cases found : source.body <;> try simpa only [found] using selected
   case nominal f => exact False.elim (nonNominal _ found)

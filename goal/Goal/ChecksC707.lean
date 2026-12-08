@@ -168,7 +168,7 @@ abbrev tagScheme := ClosedCase.join (Impl.literalScheme .unit) ClosedCase.initia
 theorem tag_case_now_returns :
     Impl.infer tagEnv tagOnly = .ok tagScheme := by
   unfold tagOnly
-  rw [Impl.infer_enum_case _ _ _ rfl,Impl.keepBase tagEnv (.ctor 0 0)
+  rw [Impl.infer_enum_case _ _ _ rfl rfl,Impl.keepBase tagEnv (.ctor 0 0)
     (MonomorphicCtor.schemeOf 0 []) rfl]
   change Impl.inferEnumArms tagEnv 0 [(.ctor 0 0 0,.lit .unit)] = .ok tagScheme
   rw [Impl.inferEnumArms]
@@ -200,7 +200,7 @@ theorem enum_arm_packet : Impl.inferEnumArms tagEnv 0 tagArms = .ok tagScheme :=
 theorem symbolic_tag_case_returns :
     Impl.infer tagEnv symbolicTag = .ok symbolicTagScheme := by
   unfold symbolicTag
-  rw [Impl.infer_enum_case _ _ _ rfl,
+  rw [Impl.infer_enum_case _ _ _ rfl rfl,
     Impl.keepBase tagEnv symbolicTagSource symbolicTagSourceScheme rfl]
   change Impl.enumSymbolic tagEnv tagArms symbolicTagSourceScheme
     (fun family => Impl.inferEnumArms tagEnv family tagArms) = .ok symbolicTagScheme

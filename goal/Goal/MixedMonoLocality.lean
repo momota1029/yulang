@@ -45,6 +45,19 @@ theorem SameFrames.closed {n : Nat} {a b : Assignment n} {frames : List (Frame n
     rw [MonomorphicCtor.subst_lift_closed,MonomorphicCtor.subst_lift_closed]
   · exact ready u there
 
+theorem SameFrames.codes {n : Nat} {a b : Assignment n} {frames : List (Frame n)}
+    (ready : SameFrames a b frames) (root : Ty (Fin n) .producer)
+    (rootEq : root.subst a = root.subst b) (codes : List (Option MonoTy)) :
+    SameFrames a b (codeFrames root codes++frames) := by
+  induction codes with
+  | nil => exact ready
+  | cons t ts ih =>
+    cases t with
+    | none => exact sameFrames_extend ih rootEq
+    | some ty =>
+      exact sameFrames_extend ih
+        ((MonomorphicCtor.subst_lift_closed ty a).trans (MonomorphicCtor.subst_lift_closed ty b).symm)
+
 theorem Scope.interpret_eq {n : Nat} {env : Env} {a b : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a demands frames ctx)
     (eq : SameFrames a b frames) : Scope env b demands frames ctx := by
@@ -96,45 +109,45 @@ private def RowsLocalityAt {n : Nat} (env : Env) (bank : Nat) (a b : Assignment 
 
 private def ArmsLocalityAt {n : Nat} (env : Env) (bank : Nat) (a b : Assignment n)
     (arms : List (Pattern × Expr)) : Prop :=
-  ∀ frames family start packet, emitArms env bank frames family start arms = some packet →
-    SameFrames a b frames → Agree a b start (armWidths bank arms) → InterpretEq a b packet
+  ∀ frames mode root start packet, emitArms env bank frames mode root start arms = some packet →
+    SameFrames a b frames → root.subst a = root.subst b →
+    Agree a b start (armWidths bank arms) → InterpretEq a b packet
 
-private theorem enum_locality {n : Nat} (env : Env) (bank : Nat) (a b : Assignment n)
+private theorem case_locality {n : Nat} (env : Env) (bank : Nat) (a b : Assignment n)
     (s : Expr) (arms : List (Pattern × Expr)) (srcProof : LocalityAt env bank a b s)
     (armsProof : ArmsLocalityAt env bank a b arms)
     (frames : List (Frame n)) (start : Nat) (pack : Packet n)
     (emitted : (do
-      let f ← enumHead env arms
+      let mode ← caseHead env arms
       let src ← emit env bank frames start s
-      let each ← emitArms env bank frames f (start+width bank s) arms
-      some (enumPacket f src each)) = some pack)
+      let each ← emitArms env bank frames mode src.body (start+width bank s) arms
+      some (casePacket mode src each)) = some pack)
     (scope : SameFrames a b frames)
     (agree : Agree a b start (width bank s + armWidths bank arms)) : InterpretEq a b pack := by
-  cases chosen : enumHead env arms with
+  cases chosen : caseHead env arms with
   | none => simp [chosen] at emitted
-  | some f =>
+  | some mode =>
     cases src : emit env bank frames start s with
     | none => simp [chosen,src] at emitted
     | some lhs =>
-      cases each : emitArms env bank frames f (start+width bank s) arms with
+      cases each : emitArms env bank frames mode lhs.body (start+width bank s) arms with
       | none => simp [chosen,src,each] at emitted
       | some rhs =>
         simp [chosen,src,each] at emitted
         subst pack
         have left := srcProof frames start lhs src scope (fun p i lo hi => agree p i lo (by omega))
-        have right := armsProof frames f _ rhs each scope (fun p i lo hi => agree p i (by omega) (by omega))
-        refine ⟨right.result,?_,?_⟩
-        · intro c h
+        have right := armsProof frames mode lhs.body _ rhs each scope left.result
+          (fun p i lo hi => agree p i (by omega) (by omega))
+        have joined := letLocality a b lhs rhs left right
+        cases mode with
+        | none => exact joined
+        | some f =>
+          refine ⟨joined.result,?_,joined.demands⟩
+          intro c h
           rcases List.mem_cons.mp h with rfl | rest
           · change Subtype (lhs.body.subst a) (.nominal f) ↔ Subtype (lhs.body.subst b) (.nominal f)
             rw [left.result]
-          · rcases List.mem_append.mp rest with l | r
-            · exact left.constraints c l
-            · exact right.constraints c r
-        · intro d h
-          rcases List.mem_append.mp h with l | r
-          · exact left.demands d l
-          · exact right.demands d r
+          · exact joined.constraints c rest
 
 /-- A packet uses its own interval of new variables and the symbolic mono
 frames. The newly bound producer in a computed let is transferred from the
@@ -328,12 +341,12 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
   case caseE =>
     intro source arms sourceIH armsIH frames start pack hit same agrees
     cases arms with
-    | nil => exact enum_locality env bank a b source [] sourceIH armsIH.2 frames start pack hit same agrees
+    | nil => exact case_locality env bank a b source [] sourceIH armsIH.2 frames start pack hit same agrees
     | cons head tail =>
       cases tail with
       | cons more rest =>
         rcases head with ⟨pat,body⟩
-        cases pat <;> exact enum_locality env bank a b source _ sourceIH armsIH.2 frames start pack hit same agrees
+        cases pat <;> exact case_locality env bank a b source _ sourceIH armsIH.2 frames start pack hit same agrees
       | nil =>
         rcases head with ⟨pat,body⟩
         have armIH : LocalityAt env bank a b body := armsIH.1 (pat,body) List.mem_cons_self
@@ -344,7 +357,7 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
           fun p i lo hi => full p i (by omega) (by omega)
         cases pat with
         | ctor f t k =>
-          exact enum_locality env bank a b source _ sourceIH armsIH.2 frames start pack hit same agrees
+          exact case_locality env bank a b source _ sourceIH armsIH.2 frames start pack hit same agrees
         | wildcard =>
           cases lhs : emit env bank frames start source with
           | none => simp [emit,lhs] at hit
@@ -401,7 +414,7 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
   case mk => intro _ _ ih; exact ih
   case nil =>
     refine ⟨fun item absent => by simp at absent,?_⟩
-    intro frames family start p hit _ _
+    intro frames mode root start p hit _ _ _
     simp [emitArms] at hit
     subst p
     exact ⟨rfl,by simp,by simp⟩
@@ -412,24 +425,24 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
       rcases List.mem_cons.mp member with rfl | later
       · exact atHead
       · exact atTail.1 item later
-    · intro frames family start pack hit scope agree
+    · intro frames mode root start pack hit scope rootEq agree
       rcases head with ⟨pat,body⟩
       have widthBoth : Agree a b start (width bank body+armWidths bank tail) := agree
-      cases coded : ClosedCase.plan env family pat with
+      cases coded : armCodes env mode pat with
       | none => simp [emitArms,coded] at hit
       | some codes =>
-        let extended := closedFrames n (ClosedCase.types codes) ++ frames
+        let extended := codeFrames root codes ++ frames
         cases head : emit env bank extended start body with
         | none => simp [emitArms,coded,extended,head] at hit
         | some left =>
-          cases rest : emitArms env bank frames family (start+width bank body) tail with
+          cases rest : emitArms env bank frames mode root (start+width bank body) tail with
           | none => simp [emitArms,coded,rest] at hit
           | some right =>
             simp [emitArms,coded,extended,head,rest] at hit
             subst pack
-            have h := atHead extended start left head (scope.closed _)
+            have h := atHead extended start left head (scope.codes root rootEq codes)
               (fun p i lo hi => widthBoth p i lo (by change i.val<start+width bank body at hi; omega))
-            have t := atTail.2 frames family _ right rest scope
+            have t := atTail.2 frames mode root _ right rest scope rootEq
               (fun p i lo hi => widthBoth p i (by omega) (by omega))
             have joined := letLocality a b left right h t
             refine ⟨?_,joined.constraints,joined.demands⟩

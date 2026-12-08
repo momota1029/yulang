@@ -31,42 +31,61 @@ private def RowSoundAt {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
 private def ArmsSoundAt {n : Nat} (env : Env) (bank : Nat) (a : Assignment n)
     (arms : List (Pattern × Expr)) : Prop :=
   ∀ (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding)
-    (family start : Nat) (pack : Packet n), Scope env a locals frames ctx →
-    emitArms env bank frames family start arms = some pack →
+    (mode : Option Nat) (root : Ty (Fin n) .producer) (start : Nat) (pack : Packet n),
+    Scope env a locals frames ctx →
+    emitArms env bank frames mode root start arms = some pack →
     BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) →
-    ArmsTyping env.enums ctx (.nominal family) arms (pack.body.subst a)
+    ArmsTyping env.enums ctx (caseInput mode (root.subst a)) arms (pack.body.subst a)
 
-private theorem enum_case_sound {n : Nat} (env : Env) (bank : Nat) (a : Assignment n)
+private theorem case_sound {n : Nat} (env : Env) (bank : Nat) (a : Assignment n)
     (source : Expr) (arms : List (Pattern × Expr))
     (sourceProof : SoundAt env bank a source) (armsProof : ArmsSoundAt env bank a arms)
     (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding) (start : Nat) (pack : Packet n)
     (scope : Scope env a locals frames ctx)
     (found : (do
-      let family ← enumHead env arms
+      let mode ← caseHead env arms
       let root ← emit env bank frames start source
-      let children ← emitArms env bank frames family (start+width bank source) arms
-      some (enumPacket family root children)) = some pack)
+      let children ← emitArms env bank frames mode root.body (start+width bank source) arms
+      some (casePacket mode root children)) = some pack)
     (hs : BoundModel a pack.bounds) (needs : ∀ d ∈ pack.needs, Meets a locals d) :
     LocalTyping env.enums ctx (.caseE source arms) (pack.body.subst a) := by
-  cases fam : enumHead env arms with
+  cases fam : caseHead env arms with
   | none => simp [fam] at found
-  | some family =>
+  | some mode =>
     cases src : emit env bank frames start source with
     | none => simp [fam,src] at found
     | some lhs =>
-      cases each : emitArms env bank frames family (start+width bank source) arms with
+      cases each : emitArms env bank frames mode lhs.body (start+width bank source) arms with
       | none => simp [fam,src,each] at found
       | some children =>
         simp [fam,src,each] at found
         subst pack
-        have base := sourceProof frames locals ctx start lhs scope src
-          (fun b h => hs b (List.mem_cons_of_mem _ (List.mem_append_left _ h)))
-          (fun d h => needs d (List.mem_append_left _ h))
-        have narrows : Subtype (lhs.body.subst a) (.nominal family) := hs _ List.mem_cons_self
-        exact ClosedCase.localTypingOfArms env ctx source family arms _ (enumHead_checked env arms family fam)
-          (LocalTyping.subsume base narrows) (armsProof frames locals ctx family _ children scope each
-            (fun b h => hs b (List.mem_cons_of_mem _ (List.mem_append_right _ h)))
-            (fun d h => needs d (List.mem_append_right _ h)))
+        cases mode with
+        | none =>
+          obtain ⟨noTags,nonempty⟩ := caseHead_default env arms fam
+          have base := sourceProof frames locals ctx start lhs scope src
+            (fun b h => hs b (List.mem_append_left _ h))
+            (fun d h => needs d (List.mem_append_left _ h))
+          have checked := armsProof frames locals ctx none lhs.body _ children scope each
+            (fun b h => hs b (List.mem_append_right _ h))
+            (fun d h => needs d (List.mem_append_right _ h))
+          apply LocalTyping.caseE base nonempty _ checked
+          cases arms with
+          | nil => exact False.elim (nonempty rfl)
+          | cons hd tl =>
+            rcases hd with ⟨pat,body⟩
+            rcases default_pat noTags (body := body) List.mem_cons_self with rfl | rfl
+            · exact Or.inl ⟨(.bind,body),List.mem_cons_self,rfl⟩
+            · exact Or.inl ⟨(.wildcard,body),List.mem_cons_self,rfl⟩
+        | some family =>
+          have base := sourceProof frames locals ctx start lhs scope src
+            (fun b h => hs b (List.mem_cons_of_mem _ (List.mem_append_left _ h)))
+            (fun d h => needs d (List.mem_append_left _ h))
+          have narrows : Subtype (lhs.body.subst a) (.nominal family) := hs _ List.mem_cons_self
+          exact ClosedCase.localTypingOfArms env ctx source family arms _ (caseHead_nominal env arms family fam)
+            (LocalTyping.subsume base narrows) (armsProof frames locals ctx (some family) lhs.body _ children scope each
+              (fun b h => hs b (List.mem_cons_of_mem _ (List.mem_append_right _ h)))
+              (fun d h => needs d (List.mem_append_right _ h)))
 
 /-- Original bodies are typed in the exact mixed binding stack. A computed
 let retains the typing of its RHS even when the result is unused. -/
@@ -247,18 +266,18 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
   case caseE =>
     intro source arms scrutineeIH armsIH frames locals ctx start pack scope got hs needs
     cases arms with
-    | nil => exact enum_case_sound env Bank a source [] scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
+    | nil => exact case_sound env Bank a source [] scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
     | cons head tail =>
       cases tail with
       | cons more rest =>
         rcases head with ⟨pat,body⟩
-        cases pat <;> exact enum_case_sound env Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
+        cases pat <;> exact case_sound env Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
       | nil =>
         rcases head with ⟨pat,body⟩
         have bodyIH : SoundAt env Bank a body := armsIH.1 (pat,body) List.mem_cons_self
         cases pat with
         | ctor f t k =>
-          exact enum_case_sound env Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
+          exact case_sound env Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
         | wildcard =>
           cases lhs : emit env Bank frames start source with
           | none => simp [emit,lhs] at got
@@ -326,7 +345,7 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
   case mk => intro _ _ ih; exact ih
   case nil =>
     refine ⟨fun item absent => by simp at absent,?_⟩
-    intro frames locals ctx family start pack scope hit hs needs
+    intro frames locals ctx mode root start pack scope hit hs needs
     simp [emitArms] at hit
     subst pack
     exact ArmsTyping.nil
@@ -337,29 +356,29 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
       rcases List.mem_cons.mp member with rfl | later
       · exact atHead
       · exact atTail.1 item later
-    · intro frames locals ctx family start pack scope hit hs needs
+    · intro frames locals ctx mode root start pack scope hit hs needs
       rcases head with ⟨pattern,body⟩
-      cases coded : ClosedCase.plan env family pattern with
+      cases coded : armCodes env mode pattern with
       | none => simp [emitArms,coded] at hit
       | some codes =>
-        let prep := closedFrames n (ClosedCase.types codes) ++ frames
+        let prep := codeFrames root codes ++ frames
         cases pos : emit env Bank prep start body with
         | none => simp [emitArms,coded,prep,pos] at hit
         | some front =>
-          cases rest : emitArms env Bank frames family (start+width Bank body) tail with
+          cases rest : emitArms env Bank frames mode root (start+width Bank body) tail with
           | none => simp [emitArms,coded,rest] at hit
           | some back =>
             simp [emitArms,coded,prep,pos,rest] at hit
             subst pack
-            have first := atHead prep locals _ start front (scope.closed _) pos
+            have first := atHead prep locals _ start front (scope.codes root codes) pos
               (fun c h => hs c (List.mem_append_left _ h)) (fun d h => needs d (List.mem_append_left _ h))
-            have later := atTail.2 frames locals ctx family _ back scope rest
+            have later := atTail.2 frames locals ctx mode root _ back scope rest
               (fun c h => hs c (List.mem_append_right _ h)) (fun d h => needs d (List.mem_append_right _ h))
             have upL : Subtype (front.body.subst a) ((unionArms front back).body.subst a) :=
               fun c d h => ((Order.accepts_union_iff _ _ _ _).mp h).1
             have upR : Subtype (back.body.subst a) ((unionArms front back).body.subst a) :=
               fun c d h => ((Order.accepts_union_iff _ _ _ _).mp h).2
-            exact ArmsTyping.cons (ClosedCase.plan_matches env family pattern codes coded)
+            exact ArmsTyping.cons (armCodes_matches env mode pattern (root.subst a) codes coded)
               (LocalTyping.subsume first upL) (DefaultCase.arms_subsume later upR)
   case mk => intro _ _ ih; exact ih
   all_goals simp [SoundAt,emit]

@@ -52,12 +52,30 @@ def bounded (env : Env) (rhs : Scheme) := retry (BoundedValueLet.run env rhs) (a
 private def rawLexical (env : Env) (term : Expr) : Option Scheme :=
   prefer (LexicalWitness.run env term) (fun _ => MixedMono.runLexical env term)
 
+private def directMixedCase : Expr → Bool
+  | .caseE _ (a::b::rest) => (MixedMono.firstFamily (a::b::rest)).isNone
+  | _ => false
+
 /-- The lambda path can combine alias elimination and computed frames, without
 normalizing or changing the value test of the whole entry expression. -/
 def lexical (env : Env) (source : Expr) : Option Scheme :=
   match source with
   | .lam _ => ExtendedRewrite.run (rawLexical env) env.locals.length source
-  | _ => LexicalWitness.run env source
+  | _ => if directMixedCase source then rawLexical env source else LexicalWitness.run env source
+
+theorem lexical_tagged_none (env : Env) (src : Expr) (arms : List (Pattern × Expr))
+    (tagged : (MixedMono.firstFamily arms).isSome = true) :
+    lexical env (.caseE src arms) = none := by
+  cases arms with
+  | nil => rfl
+  | cons a rest =>
+    cases rest with
+    | nil => rfl
+    | cons b tail =>
+      simp [lexical,directMixedCase,LexicalWitness.run,Lexical.generate,Lexical.emit]
+      cases f : MixedMono.firstFamily (a::b::tail) with
+      | none => simp [f] at tagged
+      | some family => simp
 
 theorem lexical_succeeds_of_mixed_lambda (env : Env) (body : Expr) (scheme : Scheme)
     (succeeds : MixedMono.runLexical env (.lam body) = some scheme) :
@@ -91,7 +109,9 @@ private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
   case lam body => exact ExtendedRewrite.shape _ _ _ _ found
   all_goals
     simp only [lexical] at found
-    exact ⟨_,.original .keep,by simp [rawLexical,prefer,found]⟩
+    split at found
+    · exact ⟨_,.original .keep,found⟩
+    · exact ⟨_,.original .keep,by simp [rawLexical,prefer,found]⟩
 
 private theorem inMono (env : Env) (u : MonoTy) (source target : Expr)
     (changed : ExtendedRewrite.Plan (arity env) source target) {p : Polarity} (t : Ty Empty p) :

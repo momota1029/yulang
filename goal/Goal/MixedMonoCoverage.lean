@@ -52,15 +52,57 @@ private def CoveredUpTo (env : Env) (bank n bound : Nat) : Prop :=
     sizeOf expr ≤ bound →
     LocalTyping env.enums ctx expr type → Covered env bank n ctx expr type
 
-private theorem enum_cover_arms (env : Env) (bank n bound family : Nat)
+private theorem codeMatch_unique {enums : List EnumDecl} {pat : Pattern} {left right : List MonoTy}
+    (mode : Option Nat) (root : MonoTy)
+    (l : ClosedCase.Matches enums (caseInput mode root) pat left)
+    (r : ClosedCase.Matches enums (caseInput mode root) pat right) : left = right := by
+  cases pat with
+  | wildcard => exact l.trans r.symm
+  | bind => exact l.trans r.symm
+  | ctor f t k =>
+    rcases l with ⟨_,decl,args,seen,tag,types,_⟩
+    rcases r with ⟨_,decl',args',seen',tag',types',_⟩
+    rw [seen] at seen'
+    cases seen'
+    rw [tag] at tag'
+    cases tag'
+    exact types.trans types'.symm
+
+private theorem lowerDefaultArms {enums : List EnumDecl} {ctx : List Binding}
+    {arms : List (Pattern × Expr)} {low high out : MonoTy}
+    (allDefault : firstFamily arms = none)
+    (below : Subtype low high) (before : ArmsTyping enums ctx high arms out) :
+    ArmsTyping enums ctx low arms out := by
+  induction arms with
+  | nil => exact ArmsTyping.nil
+  | cons arm tail ih =>
+    rcases arm with ⟨p,e⟩
+    rcases default_pat allDefault (pat := p) (body := e) List.mem_cons_self with rfl | rfl
+    · have tailDefault : firstFamily tail = none := allDefault
+      cases before with
+      | cons ready body remaining =>
+        change _ = [high] at ready
+        subst_vars
+        exact ArmsTyping.cons (pattern := .bind) (locals := [low]) rfl (lowerHead below body)
+          (ih tailDefault remaining)
+    · have tailDefault : firstFamily tail = none := allDefault
+      cases before with
+      | cons ready body remaining =>
+        change _ = [] at ready
+        subst_vars
+        exact ArmsTyping.cons (pattern := .wildcard) (locals := []) rfl body (ih tailDefault remaining)
+
+private theorem cover_arms (env : Env) (bank n bound : Nat) (mode : Option Nat)
+    (root : Ty (Fin n) .producer)
     (enough : ∀ s ∈ env.locals, s.parameters≤bank)
     (smaller : ∀ k<bound, CoveredUpTo env bank n k)
     (arms : List (Pattern × Expr)) (sizes : ∀ e ∈ arms, sizeOf e.2 < bound)
-    (ctx : List Binding) (out : MonoTy) (typed : ArmsTyping env.enums ctx (.nominal family) arms out)
+    (ctx : List Binding) (out : MonoTy)
     (frames : List (Frame n)) (locals : List Demand) (base : Assignment n) (limit start : Nat)
     (packet : Packet n) (scope : Scope env base locals frames ctx) (ok : Intro.Compatible base)
-    (stable : FrameStability frames base limit) (later : limit≤start)
-    (built : emitArms env bank frames family start arms = some packet) :
+    (stable : FrameStability (.mono root::frames) base limit) (later : limit≤start)
+    (typed : ArmsTyping env.enums ctx (caseInput mode (root.subst base)) arms out)
+    (built : emitArms env bank frames mode root start arms = some packet) :
     ∃ a, Model base a limit packet locals ∧ Subtype (packet.body.subst a) out := by
   induction arms generalizing base limit start packet with
   | nil =>
@@ -69,33 +111,43 @@ private theorem enum_cover_arms (env : Env) (bank n bound family : Nat)
     exact ⟨base,⟨ok,by simp [BoundModel],fun _ _ _ => rfl,by simp⟩,Order.never_is_bottom _⟩
   | cons item tail ih =>
     rcases item with ⟨pat,body⟩
-    cases chosen : ClosedCase.plan env family pat with
+    cases chosen : armCodes env mode pat with
     | none => simp [emitArms,chosen] at built
     | some codes =>
-      let armFrames := closedFrames n (ClosedCase.types codes) ++ frames
+      let armFrames := codeFrames root codes ++ frames
       cases head : emit env bank armFrames start body with
       | none => simp [emitArms,chosen,armFrames,head] at built
       | some left =>
         let cut := start+width bank body
-        cases rest : emitArms env bank frames family cut tail with
+        cases rest : emitArms env bank frames mode root cut tail with
         | none => simp [emitArms,chosen,cut,rest] at built
         | some right =>
           simp [emitArms,chosen,armFrames,head,cut,rest] at built
           subst packet
-          have source := ClosedCase.scoped_arm typed pat body List.mem_cons_self codes chosen
+          have source : LocalTyping env.enums ((codeTypes (root.subst base) codes).map Binding.mono++ctx) body out := by
+            cases typed with
+            | cons fit check _ =>
+              have same := codeMatch_unique mode (root.subst base) fit
+                (armCodes_matches env mode pat (root.subst base) codes chosen)
+              rwa [same] at check
+          have restrict (a b : Assignment n) (ka : Kept base a limit) (kb : Kept base b limit) :
+              SameFrames a b frames := fun t h => stable a b ka kb t (List.mem_cons_of_mem _ h)
+          have rootEq (a b : Assignment n) (ka : Kept base a limit) (kb : Kept base b limit) :
+              root.subst a = root.subst b := stable a b ka kb _ List.mem_cons_self
           have headStable : FrameStability armFrames base limit :=
-            fun a b ka kb => (stable a b ka kb).closed _
+            fun a b ka kb => (restrict a b ka kb).codes root (rootEq a b ka kb) codes
           obtain ⟨mid,mHead,lowHead⟩ := smaller (sizeOf body) (sizes (pat,body) List.mem_cons_self)
-            _ body (Nat.le_refl _) source armFrames locals base limit start left (scope.closed _)
+            _ body (Nat.le_refl _) source armFrames locals base limit start left (scope.codes root codes)
             later ok headStable head True.intro
-          have carryScope := scope.interpret_eq (stable base mid (fun _ _ _ => rfl) mHead.kept)
+          have carryScope := scope.interpret_eq (restrict base mid (fun _ _ _ => rfl) mHead.kept)
           have limitToCut : limit≤cut := by dsimp [cut]; omega
-          have tailStable : FrameStability frames mid cut :=
+          have tailStable : FrameStability (.mono root::frames) mid cut :=
             fun a b ka kb => stable a b (kept_trans mHead.kept ka limitToCut) (kept_trans mHead.kept kb limitToCut)
-          have restTyping : ArmsTyping env.enums ctx (.nominal family) tail out := by
+          have restTyping : ArmsTyping env.enums ctx (caseInput mode (root.subst mid)) tail out := by
+            rw [← rootEq base mid (fun _ _ _ => rfl) mHead.kept]
             cases typed with | cons _ _ remaining => exact remaining
           obtain ⟨final,mRest,lowRest⟩ := ih (fun item member => sizes item (List.mem_cons_of_mem _ member))
-            restTyping mid cut cut right carryScope mHead.compatible tailStable (Nat.le_refl _) rest
+            mid cut cut right carryScope mHead.compatible tailStable (Nat.le_refl _) restTyping rest
           have kept := kept_trans mHead.kept mRest.kept limitToCut
           have keptHead := locality env bank enough mid final body armFrames start left head
             (headStable mid final mHead.kept kept) (fun p i lo hi => (mRest.kept p i hi).symm)
@@ -105,7 +157,7 @@ private theorem enum_cover_arms (env : Env) (bank n bound family : Nat)
           change Subtype (.union (left.body.subst final) (right.body.subst final)) out
           exact (Order.union_is_join _ _ _).mpr ⟨by rw [← keptHead.result]; exact lowHead,lowRest⟩
 
-private theorem enum_case_coverage (env : Env) (bank n bound : Nat)
+private theorem case_coverage (env : Env) (bank n bound : Nat)
     (enough : ∀ s ∈ env.locals, s.parameters≤bank)
     (smaller : ∀ k<bound, CoveredUpTo env bank n k)
     (ctx : List Binding) (source : Expr) (input out : MonoTy) (arms : List (Pattern × Expr))
@@ -116,45 +168,59 @@ private theorem enum_case_coverage (env : Env) (bank n bound : Nat)
     (pack : Packet n) (scope : Scope env base locals frames ctx) (ready : limit≤start)
     (good : Intro.Compatible base) (stable : FrameStability frames base limit)
     (found : (do
-      let family ← enumHead env arms
+      let mode ← caseHead env arms
       let root ← emit env bank frames start source
-      let children ← emitArms env bank frames family (start+width bank source) arms
-      some (enumPacket family root children)) = some pack) :
+      let children ← emitArms env bank frames mode root.body (start+width bank source) arms
+      some (casePacket mode root children)) = some pack) :
     ∃ a, Model base a limit pack locals ∧ Subtype (pack.body.subst a) out := by
-  cases nominal : enumHead env arms with
+  cases nominal : caseHead env arms with
   | none => simp [nominal] at found
-  | some family =>
-    have headOK := enumHead_checked env arms family nominal
-    have equalInput := ClosedCase.input_family family headOK typed
-    subst input
+  | some mode =>
     cases left : emit env bank frames start source with
     | none => simp [nominal,left] at found
     | some root =>
       let cut := start+width bank source
-      cases right : emitArms env bank frames family cut arms with
-      | none => simp [nominal,cut,right] at found
+      cases right : emitArms env bank frames mode root.body cut arms with
+      | none => simp [nominal,left,cut,right] at found
       | some children =>
         simp [nominal,left,cut,right] at found
         subst pack
         obtain ⟨mid,rootModel,rootLow⟩ := atSource frames locals base limit start root scope ready good stable left True.intro
         have rootScope := scope.interpret_eq (stable base mid (fun _ _ _ => rfl) rootModel.kept)
         have limitToCut : limit≤cut := by dsimp [cut]; omega
-        have stableCut : FrameStability frames mid cut :=
-          fun a b ka kb => stable a b (kept_trans rootModel.kept ka limitToCut) (kept_trans rootModel.kept kb limitToCut)
-        obtain ⟨final,armModel,below⟩ := enum_cover_arms env bank n bound family enough smaller
-          arms sizes ctx out typed frames locals mid cut cut children rootScope rootModel.compatible stableCut
-          (Nat.le_refl _) right
+        have stableCut := stable.afterRhs env bank enough rootModel.kept ready source root left
+        have inputChecked : input = .nominal (mode.getD 0) ∨ mode = none := by
+          cases mode with
+          | none => exact Or.inr rfl
+          | some family =>
+            exact Or.inl (ClosedCase.input_family family (caseHead_nominal env arms family nominal) typed)
+        have narrowed : ArmsTyping env.enums ctx (caseInput mode (root.body.subst mid)) arms out := by
+          cases mode with
+          | none => exact lowerDefaultArms (caseHead_default env arms nominal).1 rootLow typed
+          | some f =>
+            rcases inputChecked with equal | absent
+            · subst input; exact typed
+            · contradiction
+        obtain ⟨final,armModel,below⟩ := cover_arms env bank n bound mode root.body enough smaller
+          arms sizes ctx out frames locals mid cut cut children rootScope rootModel.compatible stableCut
+          (Nat.le_refl _) narrowed right
         have kept := kept_trans rootModel.kept armModel.kept limitToCut
         have scopeEq := locality env bank enough mid final source frames start root left
           (stable mid final rootModel.kept kept) (fun p i lo hi => (armModel.kept p i hi).symm)
         have combined := concatenate (transfer rootModel armModel.compatible kept scopeEq)
           (show Model base final limit children locals from ⟨armModel.compatible,armModel.bounds,kept,armModel.needs⟩)
-        refine ⟨final,⟨combined.compatible,?_,combined.kept,combined.needs⟩,below⟩
-        intro edge member
-        rcases List.mem_cons.mp member with rfl | rest
-        · change Subtype (root.body.subst final) (.nominal family)
-          rwa [← scopeEq.result]
-        · exact combined.bounds edge rest
+        cases mode with
+        | none => exact ⟨final,combined,below⟩
+        | some family =>
+          refine ⟨final,⟨combined.compatible,?_,combined.kept,combined.needs⟩,below⟩
+          intro edge member
+          rcases List.mem_cons.mp member with rfl | rest
+          · change Subtype (root.body.subst final) (.nominal family)
+            rcases inputChecked with equal | absent
+            · subst input
+              rwa [← scopeEq.result]
+            · contradiction
+          · exact combined.bounds edge rest
 
 private theorem coverStep {env : Env} (bank n : Nat)
     (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
@@ -393,20 +459,20 @@ private theorem coverStep {env : Env} (bank n : Nat)
       omega
     cases arms with
     | nil =>
-      exact enum_case_coverage env bank n bound bankEnough smaller ctx source input out _ (sIH smallS)
+      exact case_coverage env bank n bound bankEnough smaller ctx source input out _ (sIH smallS)
         armTyped sizes frames locals base limit start pack scope ready good stable hit
     | cons headed tail =>
       cases tail with
       | cons extra later =>
         rcases headed with ⟨pattern,body⟩
-        cases pattern <;> exact enum_case_coverage env bank n bound bankEnough smaller ctx source input out _
+        cases pattern <;> exact case_coverage env bank n bound bankEnough smaller ctx source input out _
           (sIH smallS) armTyped sizes frames locals base limit start pack scope ready good stable hit
       | nil =>
         rcases headed with ⟨pattern,body⟩
         have smallB : sizeOf body < bound := by simp at big; omega
         cases pattern with
         | ctor f t k =>
-          exact enum_case_coverage env bank n bound bankEnough smaller ctx source input out _
+          exact case_coverage env bank n bound bankEnough smaller ctx source input out _
             (sIH smallS) armTyped sizes frames locals base limit start pack scope ready good stable hit
         | wildcard =>
           cases foundS : MixedMono.emit env bank frames start source with
