@@ -5056,3 +5056,9 @@ and demonstrates a newly handled pair body and a still-pending open variant.
 ### I-144 C693
 
 Frozen exactness and principality are refuted by the open-record control; rejection is proved. The separate guarded family entry is exact on the frozen family grammar at each semantic valuation. The Plus ground entry adds certified private-handler cases, including compatible extremal assignments and tied record-width relays. Unsupported handlers retain the prior result; this is not a whole-F, Rust, or whole-package verification claim.
+
+### I-144 C694
+
+The positive shortcut preserves the entire previous View. Its finite backtracking budget measures attempted candidates and stabilizes without making rejection claims. A mixed handler may refine the raw payload while a linked continuation retains its exact computation. The separate finite-cover preview uses several actual representatives at a common target for product readouts; it covers the invariant payload control without changing the older entry. Whole-F, whole-build, Rust, and unrestricted type-decision claims are excluded.
+
+The additional ArrowPilot policy recognizes a directly observed arrow with separately certifiable domain and result directions in the pure-local annotation carrier. Two representatives suffice for this policy, including the invariant arrow control. The dual intersection rule is false; the previous product preview is unchanged.
