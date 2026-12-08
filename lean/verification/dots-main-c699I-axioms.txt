@@ -1,0 +1,20 @@
+'Yulang.I146.C699.Local.Seed.Transport.clamp_le_raw' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Transport.direct_outward_joint_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.used_and_passed_source_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.actual_clipped_seed_draft' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.clipped_seed_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.used_and_passed_checked_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.selected_seed_draft_kept' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.typable_compound_does_not_yet_have_a_display' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.not_all_outward_contexts_are_covariant' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.raw_port_controls_outward_call' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.outward_ledger_weakens' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.actual_outward_closure_code_exact' depends on axioms: [propext, Quot.sound]

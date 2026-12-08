@@ -11613,3 +11613,10 @@ import Yulang.I146RetainedSeedRunnerC699
 import Yulang.I146RetainedSeedModelsC699
 import Yulang.I146RetainedSeedReadbackC699
 import Yulang.I146RetainedSeedSafetyShapeC699
+
+import Yulang.I146CovariantSeedTransportC699
+import Yulang.I146CovariantSeedRunnerC699
+import Yulang.I146CovariantSeedSourceC699
+import Yulang.I146CovariantSeedReadbackC699
+import Yulang.I146CovariantSeedBoundaryC699
+import Yulang.I146CovariantSeedGenericC699
