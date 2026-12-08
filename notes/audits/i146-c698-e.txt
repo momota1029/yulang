@@ -1,0 +1,43 @@
+'Yulang.I146.C698.Shared.IR.eval_from_row' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.fold_append' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.capture_union' depends on axioms: [propext]
+'Yulang.I146.C698.Shared.IR.residual_append' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.residual_no_keys' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.fold_residual' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.flatten_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.own_visible_removed' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.other_visible_preserved' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.piece_read_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.render_pieces_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.render_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.group_pieces' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.group_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.formal_bound' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.IR.solved_group_joins' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.auto_callback_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.port_quantifiers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.auto_callback_actual_all_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.denied_ast_keeps_no_public_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.fresh_centers' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.ordinary_name_interp' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.lift_ordinary_code' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.simple_draft_fields' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.ordinary_draft_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.real_ordinary_ledger' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.compare_above_cut' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.actual_old_preview' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.ordinary_family_emitter_same' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.real_family_replay_with_display' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.ordinary_family_replays' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_send' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_captured_record' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_escaping_poly' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.replay_callback' depends on axioms: [propext, Classical.choice, Quot.sound]
