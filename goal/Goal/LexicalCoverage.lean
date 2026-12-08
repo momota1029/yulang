@@ -342,7 +342,7 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
         (FunctionOrder.arrow_result low input)
   case app =>
     intro bindings ef ea input output ft atD fModel aModel locals aligned start pack hit
-    by_cases skip : isProjection ea = true
+    by_cases skip : unsupportedArg locals.length ea = true
     · simp [emit,skip] at hit
     · by_cases fresh : start+1<n
       · let ik : Fin n := ⟨start,by omega⟩
@@ -352,9 +352,9 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
         | some f =>
           obtain ⟨left,leftOK,leftType⟩ := fModel locals aligned (start+2) f done
           let widthF := slots bank ef
-          cases argMode : localIndex locals.length ea with
+          cases argMode : localPath locals.length ea with
           | some index =>
-            have asPack : call f ik ok [] [(index,.param ik)] = pack := by
+            have asPack : call f ik ok [] [(index,FieldDemand.pull ea (.param ik))] = pack := by
               simpa [emit,skip,fresh,done,argMode,ik,ok] using hit
             subst pack
             let joined := callModel start widthF fresh input output left allAny
@@ -365,14 +365,16 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
               (callModel_ok _ _ fresh _ _ _ _ leftOK.coherent Intro.anyCompatible) same
             have inEq : joined .demand ik = input := callModel_in start widthF fresh _ _ _ _
             have outEq : joined .producer ok = output := callModel_out start widthF fresh _ _ _ _
-            have loc := localIndex_spec argMode
-            obtain ⟨rfl,lt⟩ := loc
+            obtain ⟨rootIs,lt⟩ := localPath_spec argMode
             let owner := locals[index]
             have exactSlot : locals[index]? = some owner := List.getElem?_eq_getElem lt
             have inEnv : bindings[index]? = some (.parameter owner) := by
               rw [aligned]
               exact lookupLocal env exactSlot
-            have direct := (CastExtension.parameter_check_iff env.enums bindings index owner input inEnv).mp atD
+            have onRoot := (FieldDemand.check_root_iff env.enums bindings ea input).mp atD
+            rw [rootIs] at onRoot
+            have direct := (CastExtension.parameter_check_iff env.enums bindings index owner
+              (FieldDemand.pull ea input) inEnv).mp onRoot
             refine ⟨joined, ?_, ?_⟩
             · apply completeCall f ik ok input output inEq outEq current
               · rw [← same.result]
@@ -383,7 +385,9 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
                 subst pair
                 refine ⟨owner,exactSlot,?_⟩
                 intro casts k q ready
-                change q.holdsAt casts k (joined .demand ik) at ready
+                change q.holdsAt casts k ((FieldDemand.pull ea (.param ik)).subst joined) at ready
+                rw [FieldDemand.pull_subst] at ready
+                change q.holdsAt casts k (FieldDemand.pull ea (joined .demand ik)) at ready
                 rw [inEq] at ready
                 exact direct casts k q ready
             · change Subtype (joined .producer ok) output
@@ -396,7 +400,8 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
               have asPack : call f ik ok (.accepts ap.body (.param ik) :: ap.bounds) ap.needs = pack := by
                 simpa [emit,skip,fresh,done,argMode,other,ik,ok] using hit
               subst pack
-              obtain ⟨right,rightOK,rightType⟩ := aModel locals aligned (start+2+widthF) ap other argMode (by simpa using skip)
+              have simple := simple_arg_of_none argMode (Bool.eq_false_iff.mpr skip)
+              obtain ⟨right,rightOK,rightType⟩ := aModel locals aligned (start+2+widthF) ap other simple.1 simple.2
               let joined := callModel start widthF fresh input output left right
               have sameF : InterpretEq left joined f :=
                 emit_locality env bank n bankEnough _ _ ef locals.length _ f done

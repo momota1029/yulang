@@ -173,4 +173,135 @@ theorem pack_parameter_bool :
   · intro b used
     exact False.elim ((List.not_mem_nil : b ∉ []) used)
 
+def projectionCallEnv : Env := ⟨[takesBool],[]⟩
+
+def callProjected : Expr := .lam (.app (.var 1) (.field (.var 0) 7))
+def callNestedProjection : Expr := .lam (.app (.var 1) (.field (.field (.var 0) 2) 7))
+def callProjectionScheme : Scheme :=
+  ⟨5,[.subtype (.arrow .bool .int) (.arrow (.param 0) (.param 1))],
+    .arrow (.record (.cons 7 (.param 0) .nil)) (.param 1)⟩
+
+#guard succeeds projectionCallEnv callProjected
+#guard succeeds projectionCallEnv callNestedProjection
+#guard succeeds projectionCallEnv (.app callProjected duplicate)
+#guard !succeeds projectionCallEnv (.app callProjected (.record [(7,count)]))
+#guard !succeeds projectionCallEnv (.app callProjected (.record []))
+#guard !succeeds emptyEnv callProjected
+#guard succeeds projectionCallEnv
+  (.lam (.record [(1,.field (.var 0) 7),(2,.app (.var 1) (.field (.var 0) 7))]))
+
+theorem call_projection_at_entry :
+    Impl.infer projectionCallEnv callProjected = .ok callProjectionScheme :=
+  Impl.keepBase _ _ _ rfl
+
+theorem call_projection_instance :
+    callProjectionScheme.Instance (.arrow (.record (.cons 7 .bool .nil)) .int) :=
+  LexicalWitness.guided_instance callProjectionScheme rfl
+
+def returnedRecord : Expr := .app packParameter yes
+def projectedReturn : Expr := .field returnedRecord 8
+def bottomValue : Signature := ⟨0,.never⟩
+def bottomEnv : Env := ⟨[bottomValue],[]⟩
+def bottomScheme : Scheme := ⟨0,[],.never⟩
+
+#guard succeeds emptyEnv returnedRecord
+#guard succeeds emptyEnv projectedReturn
+#guard !succeeds emptyEnv (.field returnedRecord 12)
+#guard succeeds emptyEnv (.field
+  (.app (.lam (.record [(1,.record [(2,.var 0)])])) count) 1)
+#guard succeeds emptyEnv (.field (.field
+  (.app (.lam (.record [(1,.record [(2,.var 0)])])) count) 1) 2)
+#guard succeeds bottomEnv (.field (.var 0) 99)
+
+def returnedRecordScheme : Scheme := ⟨4,[
+  .subtype (.arrow (.inter (.param 2) (.param 3))
+    (.record (.cons 7 (.param 2) (.cons 8 (.param 3) .nil))))
+    (.arrow (.param 0) (.param 1)),
+  .accepts .bool (.param 0)], .param 1⟩
+
+theorem returned_record_at_entry :
+    Impl.infer emptyEnv returnedRecord = .ok returnedRecordScheme :=
+  Impl.keepBase _ _ _ rfl
+
+theorem projection_of_result_at_entry :
+    Impl.infer emptyEnv projectedReturn = .ok (Records.bounded returnedRecordScheme 8) := by
+  unfold projectedReturn
+  rw [Impl.infer_field_eq,returned_record_at_entry]
+  rfl
+
+theorem bottom_projection_at_entry :
+    Impl.infer bottomEnv (.field (.var 0) 99) = .ok (Records.bounded bottomScheme 99) := by
+  rw [Impl.infer_field_eq,Impl.keepBase bottomEnv (.var 0) bottomScheme rfl]
+  rfl
+
+theorem bottom_projection_covers (type : MonoTy) : (Records.bounded bottomScheme 99).Instance type :=
+  Records.bounded_pack bottomScheme 99 .never type
+    ⟨fun _ i => i.elim0,fun i => i.elim0,
+      fun bound used => False.elim ((List.not_mem_nil : bound ∉ []) used),rfl⟩
+    (Order.never_is_bottom _)
+
+/-- These source forms force the composition path: the closed projected
+argument is not a lexical binder path. -/
+def bottomCall : Expr := .app (.var 0) firstDuplicate
+
+def makeCallableRecord : Expr := .lam (.record [(8,.var 1)])
+def callableRecord : Expr := .app makeCallableRecord (.lit .unit)
+def projectCallable : Expr := .field callableRecord 8
+
+#guard succeeds bottomEnv bottomCall
+#guard succeeds projectionCallEnv (.app projectCallable firstDuplicate)
+#guard !succeeds projectionCallEnv (.app projectCallable (.field
+  (.record [(7,count),(7,yes)]) 7))
+#guard !succeeds emptyEnv (.app (.field (.record [(7,count)]) 7) firstDuplicate)
+
+theorem bottom_call_uses_bounded_packet :
+    Impl.infer bottomEnv bottomCall = .ok (BoundedCall.packet bottomScheme boolPacket) := by
+  have dup : Impl.infer bottomEnv duplicate = .ok duplicatePacket.scheme := by
+    unfold duplicate
+    rw [Impl.infer_record_eq,Impl.inferFields,Impl.keepBase bottomEnv yes boolPacket rfl,
+      Impl.inferFields,Impl.keepBase bottomEnv count intPacket rfl,Impl.inferFields]
+    rfl
+  have first : Impl.infer bottomEnv firstDuplicate = .ok boolPacket := by
+    unfold firstDuplicate
+    rw [Impl.infer_field_eq,dup]
+    rfl
+  unfold bottomCall
+  rw [Impl.infer_app_after_base_error _ _ _ _ rfl,Impl.keepBase bottomEnv (.var 0) bottomScheme rfl,first]
+  rfl
+
+theorem bottom_call_covers (t : MonoTy) :
+    (BoundedCall.packet bottomScheme boolPacket).Instance t := by
+  apply BoundedCall.pack _ _ .never .bool .bool t
+  · exact ⟨fun _ i => i.elim0,fun i => i.elim0,(fun b h => False.elim ((List.not_mem_nil : b ∉ []) h)),rfl⟩
+  · exact (Impl.literal_instance_iff _ _).mpr rfl
+  · exact Order.never_is_bottom _
+  · exact (GroundCheck.accepts_iff _ _).mp rfl
+
+/-- The same literal-let rule works across a nested binder and in the
+argument position of the public composition path. -/
+def literalLet : Expr := .letE (.lit .unit) (.var 0)
+def nestedLiteralLets : Expr :=
+  .letE yes (.letE count (.record [(1,.var 1),(2,.var 0)]))
+def captureLiteral : Expr := .letE count (.lam (.record [(1,.var 1),(2,.var 0)]))
+def useLiteralLetArg : Expr := .app (.var 0) (.letE yes (.var 0))
+
+#guard succeeds emptyEnv literalLet
+#guard succeeds emptyEnv nestedLiteralLets
+#guard succeeds emptyEnv captureLiteral
+#guard succeeds emptyEnv (.field nestedLiteralLets 2)
+#guard succeeds projectionCallEnv useLiteralLetArg
+#guard !succeeds projectionCallEnv (.app (.var 0) (.letE count (.var 0)))
+#guard !succeeds emptyEnv (.letE yes (.var 1))
+#guard !succeeds emptyEnv (.letE (.app (.lam (.var 0)) (.lit .unit)) (.var 0))
+
+theorem literal_let_at_entry :
+    Impl.infer emptyEnv literalLet = .ok (Impl.literalScheme .unit) := by
+  unfold literalLet
+  rw [Impl.infer_literal_let]
+  exact Impl.keepBase _ _ _ rfl
+
+theorem literal_let_is_unit :
+    (Impl.literalScheme .unit).Instance .unit :=
+  (Impl.literal_instance_iff .unit .unit).mpr rfl
+
 end Yulang.Goal.ChecksC706

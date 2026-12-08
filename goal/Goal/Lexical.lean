@@ -1,5 +1,6 @@
 import Goal.Apply
 import Goal.FunctionOrder
+import Goal.FieldDemand
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -59,12 +60,29 @@ theorem localIndex_spec {depth : Nat} {expr : Expr} {i : Nat}
     · simp [localIndex,h] at found
   | _ => simp [localIndex] at found
 
-/-- A negative field expression requires a distinct demand-propagation rule.
-The lexical application compiler below leaves that source form to the
-outer record/application entry rather than assuming the positive rule suffices. -/
+/-- A projection chain rooted in a lexical binder may be checked by passing
+the folded record demand directly to that binder, without synthesizing it.
+Other negative projections remain outside this lexical entry. -/
 def isProjection : Expr → Bool
   | .field _ _ => true
   | _ => false
+
+def localPath (depth : Nat) (e : Expr) : Option Nat :=
+  localIndex depth (FieldDemand.root e)
+
+def unsupportedArg (depth : Nat) (e : Expr) : Bool :=
+  (localPath depth e).isNone && isProjection e
+
+theorem localPath_spec {depth : Nat} {e : Expr} {i : Nat}
+    (got : localPath depth e = some i) : FieldDemand.root e = .var i ∧ i < depth :=
+  localIndex_spec got
+
+theorem simple_arg_of_none {depth : Nat} {e : Expr} (h : localPath depth e = none)
+    (ok : unsupportedArg depth e = false) :
+    localIndex depth e = none ∧ isProjection e = false := by
+  have plain : isProjection e = false := by simpa [unsupportedArg,h] using ok
+  refine ⟨?_,plain⟩
+  cases e <;> first | exact h | simp [isProjection] at plain
 
 /- Slots are allocated by exact source subtree widths. Repeated references
 to an ambient signature receive distinct blocks. A local negative occurrence
@@ -129,15 +147,15 @@ mutual
         (emit locals bank n depth (next+1) source).map (projection label ⟨next,fit⟩)
       else none
     | .app ef ea =>
-      if isProjection ea then none else
+      if unsupportedArg depth ea then none else
         if fits : next+1 < n then
           let input : Fin n := ⟨next,by omega⟩
           let output : Fin n := ⟨next+1,fits⟩
           match emit locals bank n depth (next+2) ef with
           | none => none
           | some fn =>
-            match localIndex depth ea with
-            | some i => some (call fn input output [] [(i,.param input)])
+            match localPath depth ea with
+            | some i => some (call fn input output [] [(i,FieldDemand.pull ea (.param input))])
             | none =>
               (emit locals bank n depth (next+2+slots bank ef) ea).map
                 (fun arg => call fn input output (.accepts arg.body (.param input) :: arg.bounds) arg.needs)
@@ -338,7 +356,7 @@ private theorem emit_sound_both (env : Env) {bank n : Nat} (a : Assignment n) (c
     · simp [emit,room] at actual
   case app =>
     intro ef ea leftIH rightIH locals next pack actual held requirements
-    by_cases skip : isProjection ea = true
+    by_cases skip : unsupportedArg locals.length ea = true
     · simp [emit,skip] at actual
     · by_cases room : next + 1 < n
       · let input : Fin n := ⟨next,by omega⟩
@@ -346,20 +364,25 @@ private theorem emit_sound_both (env : Env) {bank n : Nat} (a : Assignment n) (c
         cases status : emit env.locals bank n locals.length (next+2) ef with
         | none => simp [emit,skip,room,status] at actual
         | some left =>
-          cases mode : localIndex locals.length ea with
+          cases mode : localPath locals.length ea with
           | some i =>
-            have actual' : call left input output [] [(i,.param input)] = pack := by
+            have actual' : call left input output [] [(i,FieldDemand.pull ea (.param input))] = pack := by
               simpa [emit,skip,room,status,mode,input,output] using actual
             subst pack
             obtain ⟨_,whereIs,demanded⟩ :=
-              requirements (i,.param input) List.mem_cons_self
+              requirements (i,FieldDemand.pull ea (.param input)) List.mem_cons_self
             have callHead := LocalTyping.subsume
               (leftIH locals (next+2) left status (fnBounds held)
                 (fun pair h => requirements pair (List.mem_append_right _ h)))
               (headSubtype a left input output _ _ held)
-            obtain ⟨rfl,_⟩ := localIndex_spec mode
-            exact LocalTyping.app callHead
-              (LocalTyping.var (lookupLocal env whereIs) (BindingTyping.parameter demanded))
+            apply LocalTyping.app callHead
+            apply (FieldDemand.check_root_iff _ _ _ _).mpr
+            rw [(localPath_spec mode).1]
+            apply LocalTyping.var (lookupLocal env whereIs)
+            apply BindingTyping.parameter
+            intro casts k q h
+            apply demanded casts k q
+            simpa only [FieldDemand.pull_subst,Ty.subst] using h
           | none =>
             cases read : emit env.locals bank n locals.length (next+2+slots bank ef) ea with
             | none => simp [emit,skip,room,status,mode,read] at actual

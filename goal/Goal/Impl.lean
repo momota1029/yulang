@@ -1,3 +1,5 @@
+import Goal.LiteralLet
+import Goal.BoundedCall
 import Goal.Order
 import Goal.Intro
 import Goal.Apply
@@ -195,7 +197,9 @@ def select (label : Nat) : Except InferError Scheme → Except InferError Scheme
   | .error e => .error e
   | .ok source => match Records.project source label with
     | some scheme => .ok scheme
-    | none => .error .untypable
+    | none =>
+      let packet := Records.bounded source label
+      if LexicalWitness.hasWitness packet then .ok packet else .error .untypable
 
 def wrapFields : Except InferError Records.Packet → Except InferError Scheme
   | .error e => .error e
@@ -220,7 +224,12 @@ def guidedApplication (fn arg : Scheme) : Option Scheme :=
 def recoveredApplication (fn arg : Scheme) : Option Scheme :=
   match Apply.solve fn arg with
   | some packet => some packet
-  | none => guidedApplication fn arg
+  | none =>
+    match guidedApplication fn arg with
+    | some packet => some packet
+    | none =>
+      let packet := BoundedCall.packet fn arg
+      if LexicalWitness.hasWitness packet then some packet else none
 
 def applyRecovered : Except InferError Scheme → Except InferError Scheme → Except InferError Scheme
   | .ok fn, .ok arg =>
@@ -255,10 +264,20 @@ theorem recoveredApplication_sound (env : Env) (ef ea : Expr) (fn arg packet : S
     subst packet
     exact Apply.solve_sound env ef ea fn arg first fSound aSound fast
   | none =>
-    simp [fast] at actual
-    obtain ⟨input,output,shaped,rfl,checked⟩ := guided_shape fn arg packet actual
-    exact ⟨LexicalWitness.witnessed _ checked,
-      Apply.checked_packet env ef ea fn arg input output shaped fSound aSound⟩
+    cases guided : guidedApplication fn arg with
+    | some result =>
+      simp [fast,guided] at actual
+      subst packet
+      obtain ⟨input,output,shaped,rfl,checked⟩ := guided_shape fn arg result guided
+      exact ⟨LexicalWitness.witnessed _ checked,
+        Apply.checked_packet env ef ea fn arg input output shaped fSound aSound⟩
+    | none =>
+      by_cases valid : LexicalWitness.hasWitness (BoundedCall.packet fn arg) = true
+      · simp [fast,guided,valid] at actual
+        subst packet
+        exact ⟨LexicalWitness.witnessed _ valid,fun t typed =>
+          BoundedCall.sound env ef ea fn arg t fSound aSound typed⟩
+      · simp [fast,guided,valid] at actual
 
 mutual
   /-- The public entry extends the old verified fragment with recursive record
@@ -272,6 +291,7 @@ mutual
       | .record fields => wrapFields (inferFields env fields)
       | .field source label => select label (infer env source)
       | .app fn arg => applyRecovered (infer env fn) (infer env arg)
+      | .letE (.lit v) body => infer (LiteralLet.extend env v) body
       | _ => .error e
   termination_by sizeOf expr
   decreasing_by all_goals simp_wf <;> omega
@@ -317,7 +337,7 @@ private theorem assembles {env : Env} {label : Nat} {expr : Expr} {tail : List (
         exact FieldsTyping.cons (valueOK.2 head h) (restOK.2 tailType t)
 
 def extensionBoundary : Expr → Bool
-  | .record _ | .field _ _ | .app _ _ => true
+  | .record _ | .field _ _ | .app _ _ | .letE (.lit _) _ => true
   | _ => false
 
 theorem outsideExtension_eq (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
@@ -325,7 +345,14 @@ theorem outsideExtension_eq (env : Env) (e : Expr) (ordinary : extensionBoundary
   rw [infer.eq_1]
   cases found : inferBase env e with
   | ok result => rfl
-  | error why => cases e <;> simp_all [extensionBoundary]
+  | error why =>
+    cases e with
+    | letE rhs body => cases rhs <;> simp_all [extensionBoundary]
+    | _ => simp_all [extensionBoundary]
+
+theorem infer_literal_let (env : Env) (value : Literal) (body : Expr) :
+    infer env (.letE (.lit value) body) = infer (LiteralLet.extend env value) body := by
+  rw [infer.eq_1, show inferBase env (.letE (.lit value) body) = .error .untypable from rfl]
 
 private theorem ordinarySound (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
     GoodResult env e := by
@@ -335,16 +362,17 @@ private theorem ordinarySound (env : Env) (e : Expr) (ordinary : extensionBounda
 
 theorem implemented_returns_are_sound : Sound infer := by
   intro env expr
+  revert env
   apply Expr.rec
-    (motive_1 := GoodResult env)
-    (motive_2 := GoodRecord env)
+    (motive_1 := fun term => ∀ env, GoodResult env term)
+    (motive_2 := fun fields => ∀ env, GoodRecord env fields)
     (motive_3 := fun _ => True)
-    (motive_4 := fun pair => GoodResult env pair.2)
+    (motive_4 := fun pair => ∀ env, GoodResult env pair.2)
     (motive_5 := fun _ => True)
     (t := expr)
   all_goals try (intros; exact True.intro)
   case record =>
-    intro fields ih scheme actual
+    intro fields ih env scheme actual
     cases baseline : inferBase env (.record fields) with
     | ok first =>
       simp [infer.eq_1,baseline] at actual
@@ -356,7 +384,7 @@ theorem implemented_returns_are_sound : Sound infer := by
       | ok pack =>
         simp [infer.eq_1,baseline,recResult,wrapFields] at actual
         subst scheme
-        have both := ih pack recResult
+        have both := ih env pack recResult
         constructor
         · obtain ⟨fields, model⟩ := both.1
           exact ⟨.record fields,model⟩
@@ -365,7 +393,7 @@ theorem implemented_returns_are_sound : Sound infer := by
           subst ty
           exact LocalTyping.record (both.2 row model)
   case field =>
-    intro source label ih scheme actual
+    intro source label ih env scheme actual
     rw [infer.eq_1] at actual
     cases baseline : inferBase env (.field source label) with
     | ok first =>
@@ -377,13 +405,19 @@ theorem implemented_returns_are_sound : Sound infer := by
       | error e => simp [baseline,input,select] at actual
       | ok found =>
         cases read : Records.project found label with
-        | none => simp [baseline,input,select,read] at actual
+        | none =>
+          by_cases valid : LexicalWitness.hasWitness (Records.bounded found label) = true
+          · simp [baseline,input,select,read,valid] at actual
+            subst scheme
+            exact ⟨LexicalWitness.witnessed _ valid,fun type inst =>
+              Records.bounded_sound env source found label type (ih env found input).2 inst⟩
+          · simp [baseline,input,select,read,valid] at actual
         | some result =>
           simp [baseline,input,select,read] at actual
           subst scheme
-          exact Records.project_sound env source label found result read (ih found input).1 (ih found input).2
+          exact Records.project_sound env source label found result read (ih env found input).1 (ih env found input).2
   case app =>
-    intro fn arg fOK aOK scheme actual
+    intro fn arg fOK aOK env scheme actual
     rw [infer.eq_1] at actual
     cases baseline : inferBase env (.app fn arg) with
     | ok previous =>
@@ -403,9 +437,9 @@ theorem implemented_returns_are_sound : Sound infer := by
             simp [baseline,fHit,aHit,applyRecovered,solved] at actual
             subst scheme
             exact recoveredApplication_sound env fn arg fs ascheme result
-              (fOK fs fHit).2 (aOK ascheme aHit).2 solved
+              (fOK env fs fHit).2 (aOK env ascheme aHit).2 solved
   case nil =>
-    intro packet actual
+    intro env packet actual
     simp [inferFields] at actual
     subst packet
     refine ⟨⟨.nil,Records.empty_has_model⟩,?_⟩
@@ -414,18 +448,26 @@ theorem implemented_returns_are_sound : Sound infer := by
     cases same
     exact FieldsTyping.nil
   case cons =>
-    intro pair tail pairIH tailIH
+    intro pair tail pairIH tailIH env
     rcases pair with ⟨label,expr⟩
-    exact assembles pairIH tailIH
+    exact assembles (pairIH env) (tailIH env)
   case mk =>
     intro label e ih
     exact ih
-  case var => intro i; exact ordinarySound env (.var i) rfl
-  case lit => intro value; exact ordinarySound env (.lit value) rfl
-  case lam => intro body _; exact ordinarySound env (.lam body) rfl
-  case letE => intro rhs body _ _; exact ordinarySound env (.letE rhs body) rfl
-  case ctor => intro f t; exact ordinarySound env (.ctor f t) rfl
-  case caseE => intro value arms _ _; exact ordinarySound env (.caseE value arms) rfl
+  case var => intro i env; exact ordinarySound env (.var i) rfl
+  case lit => intro value env; exact ordinarySound env (.lit value) rfl
+  case lam => intro body _ env; exact ordinarySound env (.lam body) rfl
+  case letE =>
+    intro rhs body _ ih env
+    cases rhs with
+    | lit value =>
+      intro out hit
+      rw [infer_literal_let] at hit
+      have good := ih (LiteralLet.extend env value) out hit
+      exact ⟨good.1,fun t inst => LiteralLet.letBackward (good.2 t inst)⟩
+    | _ => exact ordinarySound env _ rfl
+  case ctor => intro f t env; exact ordinarySound env (.ctor f t) rfl
+  case caseE => intro value arms _ _ env; exact ordinarySound env (.caseE value arms) rfl
 
 /-- Previous successful source phrases keep their actual schemes. -/
 theorem keepBase (env : Env) (expr : Expr) (scheme : Scheme)

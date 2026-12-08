@@ -17,7 +17,7 @@ mutual
     | .lam body => Scoped ambient (depth+1) body
     | .record fields => ScopedRow ambient depth fields
     | .field source _ => Scoped ambient depth source
-    | .app fn arg => Scoped ambient depth fn ∧ Scoped ambient depth arg ∧ isProjection arg = false
+    | .app fn arg => Scoped ambient depth fn ∧ Scoped ambient depth arg ∧ unsupportedArg depth arg = false
     | _ => False
   termination_by structural e => e
 
@@ -80,13 +80,13 @@ theorem emits_when_scoped (env : Env) (bank n : Nat)
     have bounds : start+ (2+slots bank fn+slots bank arg) ≤ n := fit
     have fresh : start+1<n := by omega
     have pair : Scoped env.locals.length depth fn ∧ Scoped env.locals.length depth arg ∧
-      isProjection arg = false := h
+      unsupportedArg depth arg = false := h
     have safe := pair.2.2
     obtain ⟨f,emitted⟩ := fIH depth (start+2) pair.1 (by omega)
     let input : Fin n := ⟨start,by omega⟩
     let output : Fin n := ⟨start+1,fresh⟩
-    cases mode : localIndex depth arg with
-    | some index => exact ⟨call f input output [] [(index,.param input)],
+    cases mode : localPath depth arg with
+    | some index => exact ⟨call f input output [] [(index,FieldDemand.pull arg (.param input))],
       by simp [emit,safe,fresh,emitted,mode,input,output]⟩
     | none =>
       obtain ⟨a,found⟩ := aIH depth (start+2+slots bank fn) pair.2.1 (by omega)
@@ -176,19 +176,19 @@ theorem needs_in_scope (env : Env) (bank n : Nat) (expr : Expr) :
     · simp [emit,room] at h
   case app =>
     intro fn arg fIH aIH depth start pack h pair mem
-    by_cases skip : isProjection arg = true
+    by_cases skip : unsupportedArg depth arg = true
     · simp [emit,skip] at h
     · by_cases room : start+1<n
       · cases found : emit env.locals bank n depth (start+2) fn with
         | none => simp [emit,skip,room,found] at h
         | some fp =>
-          cases mode : localIndex depth arg with
+          cases mode : localPath depth arg with
           | some i =>
             simp [emit,skip,room,found,mode] at h
             subst pack
             rcases List.mem_cons.mp mem with first | other
             · rw [first]
-              exact (localIndex_spec mode).2
+              exact (localPath_spec mode).2
             · exact fIH depth (start+2) fp found pair other
           | none =>
             cases taken : emit env.locals bank n depth (start+2+slots bank fn) arg with

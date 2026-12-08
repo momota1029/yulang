@@ -180,17 +180,30 @@ theorem record_gap :
 private def unitLet : Expr := .letE (.lit .unit) (.var 0)
 
 theorem let_gap :
-    Typing empty unitLet .unit ∧ Impl.infer empty unitLet = .error .untypable := by
+    Typing empty unitLet .unit ∧ Impl.inferBase empty unitLet = .error .untypable :=
+  ⟨LocalTyping.letMono (LocalTyping.lit (value := .unit))
+    (LocalTyping.var rfl BindingTyping.mono),rfl⟩
+
+private def computedRhs : Expr := .app (.lam (.var 0)) (.lit .unit)
+private def computedLet : Expr := .letE computedRhs (.var 0)
+
+/-- The literal case now has an executable route. A genuinely computed
+right-hand side remains an implementation gap, not a refutation. -/
+theorem computed_let_gap :
+    Typing empty computedLet .unit ∧ Impl.infer empty computedLet = .error .untypable := by
   constructor
-  · exact LocalTyping.letMono (LocalTyping.lit (value := .unit))
-      (LocalTyping.var rfl BindingTyping.mono)
+  · apply LocalTyping.letMono (type := .unit) ?_ (LocalTyping.var rfl BindingTyping.mono)
+    apply LocalTyping.app (input := .unit)
+    · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
+        (PolarView.demandView_guarantees (.unit : MonoTy))))
+    · exact LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl)
   · rw [Impl.outsideExtension_eq _ _ rfl]
     rfl
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty unitLet _ let_gap.1
-  rw [let_gap.2] at hit
-  contradiction
+  obtain ⟨scheme, hit⟩ := complete empty computedLet _ computed_let_gap.1
+  rw [computed_let_gap.2] at hit
+  cases hit
 
 end Yulang.Goal.ChecksC705

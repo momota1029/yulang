@@ -191,7 +191,7 @@ private theorem locality (env : Env) (bank n : Nat)
   case app =>
     intro fn arg fi ai depth start pack actual same
     have all : Agree a b start (2+slots bank fn+slots bank arg) := same
-    by_cases skip : isProjection arg = true
+    by_cases skip : unsupportedArg depth arg = true
     · simp [emit,skip] at actual
     · by_cases room : start+1<n
       · let input : Fin n := ⟨start,by omega⟩
@@ -206,16 +206,16 @@ private theorem locality (env : Env) (bank n : Nat)
           have fnPart : InterpretEq a b f := fi depth (start+2) f head (by
             intro p i lower upper
             exact all p i (by omega) (by omega))
-          cases mode : localIndex depth arg with
+          cases mode : localPath depth arg with
           | some i =>
-            have samePack : call f input output [] [(i,.param input)] = pack := by
+            have samePack : call f input output [] [(i,FieldDemand.pull arg (.param input))] = pack := by
               simpa [emit,skip,room,head,mode,input,output] using actual
             subst pack
             refine boundCall a b f input output _ _ fnPart inputEq outputEq (by simp) ?_
             intro need about
             have only := List.mem_singleton.mp about
             subst need
-            exact inputEq
+            simp only [FieldDemand.pull_subst,Ty.subst,inputEq]
           | none =>
             cases tail : emit env.locals bank n depth (start+2+slots bank fn) arg with
             | none => simp [emit,skip,room,head,mode,tail] at actual

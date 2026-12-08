@@ -9,23 +9,42 @@ namespace Yulang.Goal.ApplyPrincipal
 private def AtCallBoundary : Expr → Prop
   | .var _ | .lit _ | .lam _ | .app _ _ | .ctor _ _ | .record _ => True
   | .field source _ => AtCallBoundary source
+  | .letE (.lit _) body => AtCallBoundary body
   | _ => False
 
-private def NegativeAtRoot (env : Env) (scope : List Binding) (expr : Expr) :
+private def RootBinding : Binding → Prop
+  | .parameter _ => False
+  | .poly (.lit _) _ => True
+  | .poly _ _ => False
+  | _ => True
+
+private def RootScope (scope : List Binding) : Prop :=
+  ∀ (i : Nat) (b : Binding), scope[i]? = some b → RootBinding b
+
+private theorem rootCons {ctx : List Binding} {b : Binding} (safe : RootScope ctx)
+    (allowed : RootBinding b) : RootScope (b::ctx) := by
+  intro i target got
+  cases i with
+  | zero =>
+    simp at got
+    subst target
+    exact allowed
+  | succ j => exact safe j target got
+
+private def NegativeAtRoot (enums : List EnumDecl) (scope : List Binding) (expr : Expr) :
     {p : Polarity} → Ty Empty p → Prop
   | .producer, _ => True
   | .demand, demand =>
-    scope = env.locals.map Binding.signature → AtCallBoundary expr →
-      ∃ base : MonoTy, LocalTyping env.enums scope expr base ∧ Accepts CastTable.empty base demand
+    RootScope scope → AtCallBoundary expr →
+      ∃ base : MonoTy, LocalTyping enums scope expr base ∧ Accepts CastTable.empty base demand
 
-/-- Under the actual root context, a demand derivation for the supported
-outer constructors factors through a producer followed by an empty-table
-check. A general local parameter does not satisfy this inversion. -/
-private theorem negativeAtRoot (env : Env) {ctx : List Binding} {expr : Expr}
-    {p : Polarity} {type : Ty Empty p} (typed : LocalTyping env.enums ctx expr type) :
-    NegativeAtRoot env ctx expr type := by
+/-- At the root and inside literal let scopes a negative check still factors
+through a producer; lambda parameters are deliberately not admitted here. -/
+private theorem negativeAtScope {enums : List EnumDecl} {ctx : List Binding} {expr : Expr}
+    {p : Polarity} {type : Ty Empty p} (typed : LocalTyping enums ctx expr type) :
+    NegativeAtRoot enums ctx expr type := by
   apply LocalTyping.rec
-    (motive_1 := fun scope term {_} ty _ => NegativeAtRoot env scope term ty)
+    (motive_1 := fun scope term {_} ty _ => NegativeAtRoot enums scope term ty)
     (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ _ => True) (t := typed)
   all_goals try (intros; exact True.intro)
@@ -35,19 +54,38 @@ private theorem negativeAtRoot (env : Env) {ctx : List Binding} {expr : Expr}
     | producer => exact True.intro
     | demand =>
       intro root _
-      rw [root, List.getElem?_map] at lookup
-      cases h : env.locals[i]? with
-      | none => simp [h] at lookup
-      | some s =>
-        simp [h] at lookup
-        subst binding
-        cases result
+      have allow := root i binding lookup
+      cases result with
+      | parameter promised => exact False.elim allow
+      | poly h =>
+        rename_i unused captured rhs
+        cases rhs with
+        | lit v =>
+          exact ⟨LiteralLet.prim v,LocalTyping.var lookup
+            (BindingTyping.poly (LiteralLet.literalTyped _ _ _)),LiteralLet.readLiteral h⟩
+        | _ => exact False.elim allow
   case letValue =>
-    intro mode scope rhs type body output _ _ _ _ _
-    cases mode <;> first | exact True.intro | exact fun _ impossible => False.elim impossible
+    intro mode scope rhs type body output isVal rhsTyped bodyTyped _ ih
+    cases mode with
+    | producer => exact True.intro
+    | demand =>
+      intro root allowed
+      cases rhs with
+      | lit value =>
+        obtain ⟨base,found,fits⟩ := ih (rootCons root True.intro) allowed
+        exact ⟨base,LocalTyping.letValue isVal rhsTyped found,fits⟩
+      | _ => exact False.elim allowed
   case letMono =>
-    intro mode scope rhs type body output _ _ _ _
-    cases mode <;> first | exact True.intro | exact fun _ impossible => False.elim impossible
+    intro mode scope rhs type body output rhsTyped bodyTyped _ ih
+    cases mode with
+    | producer => exact True.intro
+    | demand =>
+      intro root allowed
+      cases rhs with
+      | lit value =>
+        obtain ⟨base,found,fits⟩ := ih (rootCons root True.intro) allowed
+        exact ⟨base,LocalTyping.letMono rhsTyped found,fits⟩
+      | _ => exact False.elim allowed
   case field =>
     intro mode scope source label type _ ih
     cases mode with
@@ -60,6 +98,20 @@ private theorem negativeAtRoot (env : Env) {ctx : List Binding} {expr : Expr}
   case check =>
     intro scope expr source demand actual fit _ _ _
     exact ⟨source,actual,fit⟩
+
+private theorem negativeAtRoot (env : Env) {ctx : List Binding} {expr : Expr}
+    {demand : Demand} (typed : LocalTyping env.enums ctx expr demand)
+    (root : ctx = env.locals.map Binding.signature) (allowed : AtCallBoundary expr) :
+    ∃ base : MonoTy, LocalTyping env.enums ctx expr base ∧ Accepts CastTable.empty base demand := by
+  apply negativeAtScope typed ?_ allowed
+  intro i b found
+  rw [root,List.getElem?_map] at found
+  cases h : env.locals[i]? with
+  | none => simp [h] at found
+  | some sig =>
+    simp [h] at found
+    subst b
+    exact True.intro
 
 private def ExposedCall (enums : List EnumDecl) (scope : List Binding) (expr : Expr) :
     {p : Polarity} → Ty Empty p → Prop
@@ -186,9 +238,23 @@ private theorem recoveredCoverage (env : Env) (ef ea : Expr) (f a packet : Schem
     subst packet
     exact applyCoverage env ef ea f a first fast allowed fCover aCover t typed
   | none =>
-    simp [fast] at pHit
-    obtain ⟨sin,sout,shape,rfl,_⟩ := Impl.guided_shape _ _ _ pHit
-    exact applyPacketCoverage env ef ea f a sin sout shape allowed fCover aCover t typed
+    cases guided : Impl.guidedApplication f a with
+    | some result =>
+      simp [fast,guided] at pHit
+      subst packet
+      obtain ⟨sin,sout,shape,rfl,_⟩ := Impl.guided_shape _ _ _ guided
+      exact applyPacketCoverage env ef ea f a sin sout shape allowed fCover aCover t typed
+    | none =>
+      by_cases ok : LexicalWitness.hasWitness (BoundedCall.packet f a) = true
+      · simp [fast,guided,ok] at pHit
+        subst packet
+        obtain ⟨d,r,headTyped,argChecked,lower⟩ := exposedCall typed
+        obtain ⟨arg,argTyped,fits⟩ := negativeAtRoot env argChecked rfl allowed
+        obtain ⟨head,headModel,callView⟩ := fCover _ headTyped
+        obtain ⟨arg',argModel,argBelow⟩ := aCover _ argTyped
+        exact ⟨r,BoundedCall.pack f a head arg' d r headModel argModel callView
+          (argBelow CastTable.empty d fits),lower⟩
+      · simp [fast,guided,ok] at pHit
 
 private theorem reuseIntro (env : Env) (e : Expr) (scheme : Scheme)
     (form : IntroPrincipal.IntroForm e) (real : Impl.inferFast env e = .ok scheme)
@@ -341,24 +407,30 @@ private theorem extendCovered (env : Env) (label : Nat) (e : Expr) (tail : List 
 
 private theorem actualBoundary (env : Env) (expr : Expr) :
     ∀ scheme, Impl.infer env expr = .ok scheme → AtCallBoundary expr := by
+  revert env
   apply Expr.rec (motive_1 := fun e =>
-    ∀ scheme, Impl.infer env e = .ok scheme → AtCallBoundary e)
+    ∀ env scheme, Impl.infer env e = .ok scheme → AtCallBoundary e)
     (motive_2 := fun _ => True) (motive_3 := fun _ => True)
     (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
   all_goals try (intros; exact True.intro)
   case field =>
-    intro inner label ih scheme actual
+    intro inner label ih env scheme actual
     rw [Impl.infer_field_eq] at actual
     cases source : Impl.infer env inner with
     | error why => simp [source,Impl.select] at actual
-    | ok ready => exact ih ready source
+    | ok ready => exact ih env ready source
   case letE =>
-    intro rhs body _ _ scheme actual
-    rw [Impl.outsideExtension_eq _ _ rfl] at actual
-    simp [Impl.inferBase,Impl.inferFast,Impl.inferIntro,Intro.compile,Intro.emit,
-      LexicalWitness.run,Lexical.generate,Lexical.deferredRoot,Lexical.emit] at actual
+    intro rhs body _ bodyIH env scheme actual
+    cases rhs with
+    | lit value =>
+      rw [Impl.infer_literal_let] at actual
+      exact bodyIH (LiteralLet.extend env value) scheme actual
+    | _ =>
+      rw [Impl.outsideExtension_eq _ _ rfl] at actual
+      simp [Impl.inferBase,Impl.inferFast,Impl.inferIntro,Intro.compile,Intro.emit,
+        LexicalWitness.run,Lexical.generate,Lexical.deferredRoot,Lexical.emit] at actual
   case caseE =>
-    intro source arms _ _ scheme actual
+    intro source arms _ _ env scheme actual
     rw [Impl.outsideExtension_eq _ _ rfl] at actual
     simp [Impl.inferBase,Impl.inferFast,Impl.inferIntro,Intro.compile,Intro.emit,
       LexicalWitness.run,Lexical.generate,Lexical.deferredRoot,Lexical.emit] at actual
@@ -366,18 +438,28 @@ private theorem actualBoundary (env : Env) (expr : Expr) :
 /-- The actual result covers every declarative producer type, including
 recursive record literals and first-visible-field selections. -/
 theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
-  apply Expr.rec (motive_1 := Covered env) (motive_2 := CoveredFields env)
-    (motive_3 := fun _ => True) (motive_4 := fun arg => Covered env arg.2)
+  revert env
+  apply Expr.rec (motive_1 := fun e => ∀ env, Covered env e)
+    (motive_2 := fun fields => ∀ env, CoveredFields env fields)
+    (motive_3 := fun _ => True) (motive_4 := fun arg => ∀ env, Covered env arg.2)
     (motive_5 := fun _ => True) (t := expr)
   all_goals try (intros; exact True.intro)
-  case var => intro i; exact ordinaryCovered env (.var i) rfl
-  case lit => intro v; exact ordinaryCovered env (.lit v) rfl
-  case lam => intro body _; exact ordinaryCovered env (.lam body) rfl
-  case letE => intro rhs body _ _; exact ordinaryCovered env (.letE rhs body) rfl
-  case ctor => intro f t; exact ordinaryCovered env (.ctor f t) rfl
-  case caseE => intro source arms _ _; exact ordinaryCovered env (.caseE source arms) rfl
+  case var => intro i env; exact ordinaryCovered env (.var i) rfl
+  case lit => intro v env; exact ordinaryCovered env (.lit v) rfl
+  case lam => intro body _ env; exact ordinaryCovered env (.lam body) rfl
+  case letE =>
+    intro rhs body _ bodyIH env
+    cases rhs with
+    | lit value =>
+      intro out got target typed
+      rw [Impl.infer_literal_let] at got
+      exact bodyIH (LiteralLet.extend env value) out got target
+        ((LiteralLet.typing_iff env value body target).mp typed)
+    | _ => exact ordinaryCovered env _ rfl
+  case ctor => intro f t env; exact ordinaryCovered env (.ctor f t) rfl
+  case caseE => intro source arms _ _ env; exact ordinaryCovered env (.caseE source arms) rfl
   case record =>
-    intro fields allFields out got target typed
+    intro fields allFields env out got target typed
     cases fast : Impl.inferBase env (.record fields) with
     | ok prior =>
       simp [Impl.infer.eq_1,fast] at got
@@ -390,10 +472,10 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
         simp [Impl.infer.eq_1,fast,Impl.wrapFields,constructed] at got
         subst out
         obtain ⟨declared,fieldTyping,resultBelow⟩ := recordLower env typed
-        obtain ⟨row,model,pairs⟩ := allFields result constructed declared fieldTyping
+        obtain ⟨row,model,pairs⟩ := allFields env result constructed declared fieldTyping
         exact ⟨.record row,model,Order.subtype_trans (RecordOrder.covariant pairs) resultBelow⟩
   case field =>
-    intro e label ih out got target typed
+    intro e label ih env out got target typed
     rw [Impl.infer.eq_1] at got
     cases previous : Impl.inferBase env (.field e label) with
     | ok prior =>
@@ -405,16 +487,23 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
       | error e => simp [previous,record,Impl.select] at got
       | ok packet =>
         cases selected : Records.project packet label with
-        | none => simp [previous,record,Impl.select,selected] at got
+        | none =>
+          by_cases valid : LexicalWitness.hasWitness (Records.bounded packet label) = true
+          · simp [previous,record,Impl.select,selected,valid] at got
+            subst out
+            obtain ⟨field,sourceTyped,below⟩ := recordLower env typed
+            obtain ⟨raw,inst,bound⟩ := ih env packet record _ sourceTyped
+            exact ⟨field,Records.bounded_pack packet label raw field inst bound,below⟩
+          · simp [previous,record,Impl.select,selected,valid] at got
         | some result =>
           simp [previous,record,Impl.select,selected] at got
           subst out
           obtain ⟨field,sourceTyped,below⟩ := recordLower env typed
           obtain ⟨visible,inst,less⟩ := Records.project_covers packet result label field selected
-            (ih packet record _ sourceTyped)
+            (ih env packet record _ sourceTyped)
           exact ⟨visible,inst,Order.subtype_trans less below⟩
   case app =>
-    intro fn arg fIH aIH scheme actual t typed
+    intro fn arg fIH aIH env scheme actual t typed
     cases base : Impl.inferBase env (.app fn arg) with
     | ok result =>
       rw [Impl.keepBase env _ result base] at actual
@@ -434,18 +523,18 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
             simp [Impl.applyRecovered,fHit,aHit,solved] at actual
             subst scheme
             exact recoveredCoverage env fn arg fs ascheme result solved
-              (actualBoundary env arg ascheme aHit) (fIH fs fHit) (aIH ascheme aHit) t typed
+              (actualBoundary env arg ascheme aHit) (fIH env fs fHit) (aIH env ascheme aHit) t typed
   case nil =>
-    intro packet got target typed
+    intro env packet got target typed
     simp [Impl.inferFields] at got
     subst packet
     cases typed
     exact ⟨.nil,Records.empty_has_model,fun label need selected => by
       simp [CastExtension.fieldAt] at selected⟩
   case cons =>
-    intro pair tail one many
+    intro pair tail one many env
     rcases pair with ⟨label,e⟩
-    exact extendCovered env label e tail one many
+    exact extendCovered env label e tail (one env) (many env)
   case mk => intro l e one; exact one
 
 /-- Completion of the frozen main now reduces to completeness of the current

@@ -211,6 +211,74 @@ theorem project_covers (source out : Scheme) (label : Nat) (target : MonoTy)
     rw [field_after_subst,visible]; rfl
   exact ⟨first.subst a,⟨a,ok,fun b h => by cases b <;> exact all _ h,rfl⟩,subtype_of_field reads below⟩
 
+/-- Keep the entire source packet and add a fresh producer for the field.
+This covers fields of results whose syntactic head is a parameter, union,
+or bottom. No source-bound solver decision is encoded in the packet. -/
+abbrev bounded (source : Scheme) (label : Nat) : Scheme :=
+  let dst := Apply.rightIndex source.parameters (0 : Fin 1)
+  ⟨source.parameters+1,
+    .subtype (source.body.subst (fun _ i => .param (Apply.leftIndex 1 i)))
+      (.record (.cons label (.param dst) .nil)) ::
+      source.bounds.map (Apply.mapBound (Apply.leftIndex 1)),
+    .param dst⟩
+
+theorem bounded_unpack (source : Scheme) (label : Nat) (out : MonoTy)
+    (used : (bounded source label).Instance out) :
+    ∃ t, source.Instance t ∧ Subtype t (.record (.cons label out .nil)) := by
+  obtain ⟨a,coherent,all,rfl⟩ := used
+  let low : (p : Polarity) → Fin source.parameters → Ty Empty p :=
+    fun p i => a p (Apply.leftIndex 1 i)
+  refine ⟨source.body.subst low,⟨low,fun i => coherent (Apply.leftIndex 1 i),?_,rfl⟩,?_⟩
+  · intro c hc
+    have rest : Apply.Holds a (Apply.mapBound (Apply.leftIndex 1) c) := by
+      have picked : Apply.mapBound (Apply.leftIndex 1) c ∈ (bounded source label).bounds :=
+        List.mem_cons_of_mem _ (List.mem_map_of_mem hc)
+      cases c <;> exact all _ picked
+    have inherited := (Apply.holds_mapBound (Apply.leftIndex 1) a c).mp rest
+    cases c <;> exact inherited
+  · let dst := Apply.rightIndex source.parameters (0 : Fin 1)
+    have fresh : Subtype ((source.body.subst (fun _ i => .param (Apply.leftIndex 1 i))).subst a)
+        (.record (.cons label (a .producer dst) .nil)) :=
+      all _ List.mem_cons_self
+    rw [Apply.subst_rename] at fresh
+    exact fresh
+
+theorem bounded_pack (source : Scheme) (label : Nat) (t out : MonoTy)
+    (instanceIn : source.Instance t) (below : Subtype t (.record (.cons label out .nil))) :
+    (bounded source label).Instance out := by
+  obtain ⟨a,coherent,all,rfl⟩ := instanceIn
+  let extra : (p : Polarity) → Fin 1 → Ty Empty p := fun p _ =>
+    match p with | .demand => .never | .producer => out
+  let joined := Apply.joinAssignment a extra
+  have old := Apply.join_left a extra
+  have last : joined .producer (Apply.rightIndex source.parameters (0 : Fin 1)) = out := congrFun (congrFun (Apply.join_right a extra) .producer) (0 : Fin 1)
+  refine ⟨joined,?_,?_,last⟩
+  · intro i casts k q test
+    by_cases lo : i.val < source.parameters
+    · simp [joined,Apply.joinAssignment,lo] at test ⊢
+      exact coherent _ casts k q test
+    · simp [joined,Apply.joinAssignment,lo,extra]
+      exact FunctionOrder.neverProbe casts k q
+  · intro b used
+    have property : Apply.Holds joined b := by
+      rcases List.mem_cons.mp used with special | inherited
+      · subst b
+        change Subtype ((source.body.subst (fun _ i => .param (Apply.leftIndex 1 i))).subst joined)
+          (.record (.cons label (joined .producer (Apply.rightIndex source.parameters (0 : Fin 1))) .nil))
+        rw [Apply.subst_rename,old,last]
+        exact below
+      · obtain ⟨origin,mem,rfl⟩ := List.mem_map.mp inherited
+        apply (Apply.holds_mapBound (Apply.leftIndex 1) joined origin).mpr
+        rw [old]
+        cases origin <;> exact all _ mem
+    cases b <;> exact property
+
+theorem bounded_sound (env : Env) (e : Expr) (source : Scheme) (label : Nat) (t : MonoTy)
+    (sound : ∀ v, source.Instance v → Typing env e v)
+    (good : (bounded source label).Instance t) : Typing env (.field e label) t := by
+  obtain ⟨actual,inst,bound⟩ := bounded_unpack source label t good
+  exact LocalTyping.field (LocalTyping.subsume (sound actual inst) bound)
+
 theorem packet_shape (p : Packet) (t : MonoTy) (actual : p.scheme.Instance t) :
     ∃ fields, t = .record fields := by
   obtain ⟨a,_,_,eq⟩ := actual
