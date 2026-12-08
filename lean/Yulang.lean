@@ -11858,3 +11858,5 @@ import Yulang.I146OrdinaryMaskSpecializationC703
 import Yulang.I146FixedMaskSpecializationC703
 import Yulang.I146FusedPortReadbackC703
 import Yulang.I146FusedPublicHandoffC703
+
+import Yulang.I146FusedAnnotatedScopeC703

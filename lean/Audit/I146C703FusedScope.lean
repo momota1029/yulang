@@ -1,0 +1,6 @@
+import Yulang.I146FusedAnnotatedScopeC703
+
+#print axioms Yulang.I146.C703.FusedReader.singleton_is_removed_only_by_its_resolved_identity_at_all_zero_weights
+#print axioms Yulang.I146.C703.FusedReader.the_actual_returned_annotated_scheme_exactly_distinguishes_identities_and_weights
+#print axioms Yulang.I146.C703.FusedReader.removing_the_written_permission_does_not_pass_the_real_reader
+#print axioms Yulang.I146.C703.FusedReader.the_permission_mutation_is_untypable_independently_of_any_reader
