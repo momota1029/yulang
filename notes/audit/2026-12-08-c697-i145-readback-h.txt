@@ -1,0 +1,11 @@
+'Yulang.I145.C697.GroundChecks.echo_public' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.GroundChecks.echo_actual_single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.GroundChecks.strip_public' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.GroundChecks.strip2_public' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Heads.left_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Heads.partition_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Heads.actual_closeRows_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Emitter.FiniteAdapter.classifier_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.FiniteAdapter.run_retains_visited_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
