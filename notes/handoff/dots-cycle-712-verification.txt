@@ -1,0 +1,13 @@
+# Cycle 712 verification index
+Source pin: c7d564815e345974f103e3a59eed85c6e879d4a1
+Goal-only clean build (no old tree, Rust or hosted CI). All source hashes checked before and after.
+Result: {"ok":true,"blobs":182,"direct":179,"jobs":180,"queries":450,"unique":216,"guards":415,"executableGates":9,"proofGates":10,"bytes":87203}
+Raw logs in original order; concatenate parts without extra separator:
+dots-cycle-712-verification-1.txt
+dots-cycle-712-verification-2.txt
+dots-cycle-712-verification-3.txt
+dots-cycle-712-verification-4.txt
+dots-cycle-712-verification-5.txt
+
+Inputs alongside this index: dots-cycle-712-blobs.txt, dots-cycle-712-replay.sh.txt, dots-cycle-712-public-audit.lean.txt, dots-cycle-712-previous-oracles.lean.txt, dots-cycle-712-oracle.lean.txt.
+To replay on another machine, use Lean from goal/lean-toolchain, place the input files using the names in replay.sh, and replace the PATH override with the installed Lean bin directory; use a fresh goal directory at the pinned commit.
