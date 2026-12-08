@@ -135,14 +135,17 @@ theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
   intro b mem
   cases b <;> exact holds _ mem
 
-theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
-    (returned : run env rhs body = some out)
+/-- Fresh per-use semantic models of a value RHS combine in the emitted
+body packet before the solver is called. -/
+theorem emitted_value_has_model (env : Env) (rhsExpr body : Expr) (rhs : Scheme)
+    (packet : Packet (size env rhs body))
+    (built : emitWith env (bank env rhs) (reader rhs) 0 0 body = some packet)
     (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
     (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
       ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
     (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
-    ∃ u, out.Instance u ∧ Subtype u target := by
-  obtain ⟨packet,built,rfl,_,empty⟩ := run_shape env rhs body out returned
+    ∃ u, packet.needs = [] ∧
+      (⟨size env rhs body,packet.bounds,packet.body⟩ : Scheme).Instance u ∧ Subtype u target := by
   let a : Assignment (size env rhs body) := fun _ _ => .any
   have agreements : ReadingAgreement (bank env rhs) 0 a (reader rhs) :=
     fun left right _ _ => snapshot_agreement rhs _ (Nat.le_max_right _ _) left right
@@ -168,9 +171,25 @@ theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
   have covered := coversWith (bank env rhs) (size env rhs body) 0 a Intro.anyCompatible (reader rhs)
     (binding env rhsExpr) cap agreements coversSlot typed
   obtain ⟨model,ready,lower⟩ := covered [] rfl 0 packet (Nat.le_refl _) built True.intro
-  refine ⟨packet.body.subst model,⟨model,ready.compatible,?_,rfl⟩,lower⟩
+  have closed : packet.needs = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro need used
+    obtain ⟨_,impossible,_⟩ := ready.needs need used
+    simp at impossible
+  refine ⟨packet.body.subst model,closed,⟨model,ready.compatible,?_,rfl⟩,lower⟩
   intro b mem
   cases b <;> exact ready.bounds _ mem
+
+theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : run env rhs body = some out)
+    (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
+    ∃ u, out.Instance u ∧ Subtype u target := by
+  obtain ⟨packet,built,rfl,_,_⟩ := run_shape env rhs body out returned
+  obtain ⟨ty,_,model,below⟩ := emitted_value_has_model env rhsExpr body rhs packet built rhsPos rhsNeg target typed
+  exact ⟨ty,model,below⟩
 
 end Yulang.Goal.BoundedValueLet
 

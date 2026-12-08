@@ -192,6 +192,10 @@ theorem shared_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
   exact rawShared_covers env rhs target result checked host out val
     ((inMono env host body target changed out).mp typed)
 
+theorem bounded_succeeds_of_direct (env : Env) (rhs : Scheme) (body : Expr) (chosen : Scheme)
+    (found : BoundedValueLet.run env rhs body = some chosen) :
+    bounded env rhs body = some chosen := by simp [bounded,retry,found]
+
 theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : bounded env rhs body = some out)
     (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t)

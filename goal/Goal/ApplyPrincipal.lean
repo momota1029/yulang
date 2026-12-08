@@ -376,6 +376,11 @@ private theorem recordLower (env : Env) {ctx : List Binding} {e : Expr}
     · obtain ⟨field,model,smaller⟩ := ih
       exact ⟨field,model,Order.subtype_trans smaller step⟩
 
+theorem root_demand_factors (env : Env) (term : Expr) (d : Demand)
+    (typed : LocalTyping env.enums (env.locals.map Binding.signature) term d) :
+    ∃ t : MonoTy, Typing env term t ∧ Accepts CastTable.empty t d :=
+  negativeAtRoot env typed rfl
+
 theorem application_children_typed (env : Env) (f x : Expr) (type : MonoTy)
     (typed : Typing env (.app f x) type) :
     ∃ fn arg : MonoTy, Typing env f fn ∧ Typing env x arg := by
