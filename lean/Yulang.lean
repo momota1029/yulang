@@ -11891,3 +11891,5 @@ import Yulang.I147FrozenBoundaryRegressionsC704
 import Yulang.I147LexicalNonEnumerationC704
 
 import Yulang.I147ThunkNonEnumerationC704
+
+import Yulang.I147ActualCheckProvenanceC704

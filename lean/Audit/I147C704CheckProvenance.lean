@@ -1,0 +1,11 @@
+import Yulang.I147ActualCheckProvenanceC704
+open Yulang.I147.C704.Provenance
+#print axioms a_candidate_return_has_an_actual_check
+#print axioms prior_has_actual_check
+#print axioms thunk_has_actual_check
+#print axioms scalar_has_actual_check
+#print axioms value_let_has_actual_check
+#print axioms family_has_actual_check
+#print axioms every_selected_choice_packages_a_checked_public_readback
+#print axioms every_actual_fixed_return_packages_a_checked_public_readback
+#print axioms a_live_input_really_transitions_to_one_checked_scheme_without_losing_a_model
