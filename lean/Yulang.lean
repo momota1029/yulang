@@ -11685,3 +11685,6 @@ import Yulang.I146ActualResidualCompositionC700
 
 import Yulang.I146CenteredSchemeBridgeC700
 import Yulang.I146RootSelfDemandC700
+
+import Yulang.I146EncodedSelfClosureC700
+import Yulang.I146SelfClosureRepresentableC700

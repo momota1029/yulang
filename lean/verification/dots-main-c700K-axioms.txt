@@ -1,0 +1,46 @@
+'Yulang.I146.C700.BoolLedger.record_choice_is_now_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.handler_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.walk_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.actual_relay_arm_bool_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.BoolLedger.actual_computed_alias_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.ProductCapture.product_capture_checked_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Wide.historic_union_now_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Wide.erroneous_domain_has_no_type' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Profile.layout_gives_walk' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Profile.actual_data_first_total_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.NoType.invalid_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.evaluate_tuple_stream' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.materialized_exact_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Batch.six_actual_checked_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Relocation.joint_relocation_even_for_negative_inputs' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.snapshot_keeps_previous_ledger' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.checked_relocation_on_actual_nested_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Certified.combine_every_model' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Certified.assembly_rejection_safe_anywhere' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Certified.task_support_makes_single_checked_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Certified.actual_unsupported_union_packet_retained' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Certified.actual_annotated_family_has_centered_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Conformance.callback_real_resume_still_matches' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Conformance.eight_examples_currently_through_common_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.SelfDemand.root_self_source_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.SelfDemand.retained_self_is_a_typed_open_coverage_boundary' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.SelfDemand.sealed_root_matches' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.SelfDemand.explicit_self_plan_checked_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
