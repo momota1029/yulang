@@ -1,5 +1,6 @@
 import Goal.SynthesizeShared
 import Goal.ProjectionGraph
+import Goal.CloseWrittenType
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -81,6 +82,29 @@ def fieldsHint (s : Scheme) (slot : Nat) : Option (Ty (Fin slot) .producer) :=
   | [] => none
   | fs => some (.record (fs.foldr (fun (label,t) rest => .cons label t rest) .nil))
 
+private def namedDemand {n : Nat} (written : List (Bound (Fin n))) (key : Fin n) :
+    Option (Ty (Fin n) .demand) :=
+  written.findSome? fun e =>
+    match e with
+    | .subtype (.arrow d _) (.arrow (.param name) _) =>
+      if key.val=name.val then some d else none
+    | _ => none
+
+/-- A projection can produce the input to an annotated call. If the
+call writes a closed requirement, try that producer view at the
+argument's own slot. An intersection need not have a faithful producer
+view, so this candidate still must pass all original ground checks. -/
+def closedArgumentHint {n : Nat} (written : List (Bound (Fin n))) (slot : Nat) :
+    Bound (Fin n) → Option (Ty (Fin slot) .producer)
+  | .accepts (.param i) d => do
+    if i.val != slot then none else
+      let known ← match d with
+        | .param key => namedDemand written key
+        | _ => some d
+      let solid ← CloseWrittenType.close known
+      some ((PolarView.producerView solid).subst (fun _ x => x.elim))
+  | _ => none
+
 /-- A proposed code uses only definitions earlier in the chosen order.
 When no producer information is fixed, keep the producer top and use
 the written argument requirement, rather than forcing the demand bottom. -/
@@ -89,7 +113,8 @@ def propose (s : Scheme) : (count : Nat) → Table count
   | slot+1 =>
     let known := ((s.bounds.findSome? (producerHint slot)).orElse
       (fun _ => (fieldsHint s slot).orElse
-        (fun _ => s.bounds.findSome? (SynthesizeShared.definitionHint slot)))).getD .any
+        (fun _ => (s.bounds.findSome? (SynthesizeShared.definitionHint slot)).orElse
+          (fun _ => s.bounds.findSome? (closedArgumentHint s.bounds slot))))).getD .any
     let need := if known = .any then (s.bounds.findSome? (demandHint slot)).getD .any else .never
     .extend (propose s slot) (fun
       | .producer => known

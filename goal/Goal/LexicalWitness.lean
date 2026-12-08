@@ -738,11 +738,13 @@ private def hasWrittenCall {n : Nat} : Bound (Fin n) → Bool
 
 def checksSharedCall (scheme : Scheme) : Bool :=
   scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
-    scheme.bounds.any hasWrittenCall && SharedInferenceWitness.either scheme
+    scheme.bounds.any hasWrittenCall &&
+    (SharedInferenceWitness.either scheme || SharedInferenceWitness.ordered scheme)
 
 theorem sharedCall_instance (scheme : Scheme)
     (ok : checksSharedCall scheme = true) : ∃ t, scheme.Instance t :=
-  SharedInferenceWitness.witnessed _ (Bool.and_eq_true_iff.mp ok).2
+  (Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).elim
+    (SharedInferenceWitness.witnessed _) (SharedInferenceWitness.ordered_sound _)
 
 /-- Take an exact finite-graph verdict before enumerating palettes.
 An unsupported shape or work budget never becomes a negative verdict. -/
