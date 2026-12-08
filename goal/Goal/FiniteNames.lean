@@ -29,43 +29,64 @@ theorem exchange_twice (left right x : Nat) : exchange left right (exchange left
 def Perm.swap (left right : Nat) : Perm :=
   ⟨exchange left right,exchange left right,exchange_twice left right,exchange_twice left right⟩
 
-/-- A finite list can be packed into a bounded interval by a permutation
-fixing an arbitrarily chosen initial segment. Prefix images never move at
-later steps; repetitions need not be eliminated for this size bound. -/
-theorem compress (cut : Nat) (names : List Nat) :
-    ∃ perm : Perm, (∀ k<cut, perm.forward k=k) ∧
-      ∀ k ∈ names, perm.forward k<cut+names.length := by
-  induction names with
-  | nil => exact ⟨Perm.id,fun _ _ => rfl,by simp⟩
-  | cons x tail ih =>
-    obtain ⟨p,keep,bounded⟩ := ih
+def packNames (cut : Nat) : List Nat → Perm
+  | [] => Perm.id
+  | x::tail =>
+    let p := packNames cut tail
     let next := cut+tail.length
+    if p.forward x < next+1 then p else p.then (Perm.swap (p.forward x) next)
+
+/-- The packing computes an explicit permutation. It fixes the requested
+prefix, moves each source name into that prefix plus a bounded fresh
+interval, and never uses choice to produce a renaming. -/
+theorem pack_names_correct (cut : Nat) (names : List Nat) :
+    (∀ k<cut, (packNames cut names).forward k=k) ∧
+      ∀ k ∈ names, (packNames cut names).forward k<cut+names.length := by
+  induction names with
+  | nil => exact ⟨fun _ _ => rfl,by simp⟩
+  | cons x tail ih =>
+    obtain ⟨keep,bounded⟩ := ih
+    let p := packNames cut tail
+    let next := cut+tail.length
+    change (∀ k<cut,
+      (if p.forward x < next+1 then p else p.then (Perm.swap (p.forward x) next)).forward k=k) ∧
+        ∀ k ∈ x::tail,
+          (if p.forward x < next+1 then p else p.then (Perm.swap (p.forward x) next)).forward k <
+            cut+(x::tail).length
     by_cases inside : p.forward x < next+1
-    · refine ⟨p,keep,?_⟩
+    · simp only [ite_eq_left inside]
+      refine ⟨keep,?_⟩
       intro y member
       rcases List.mem_cons.mp member with rfl | prior
       · simpa [next,Nat.add_assoc] using inside
-      · have old := bounded y prior
+      · have old : p.forward y < cut+tail.length := bounded y prior
         simp only [List.length_cons]
         omega
-    · let q := p.then (Perm.swap (p.forward x) next)
-      refine ⟨q,?_,?_⟩
+    · simp only [ite_eq_right inside]
+      let q := p.then (Perm.swap (p.forward x) next)
+      refine ⟨?_,?_⟩
       · intro y preserved
         have small : y<next := by dsimp [next]; omega
         have neq : y ≠ p.forward x := by omega
         have neq' : y ≠ next := by omega
-        simp [q,Perm.then,Perm.swap,Function.comp_def,keep y preserved,exchange,neq,neq']
+        simp [p,Perm.then,Perm.swap,Function.comp_def,keep y preserved,exchange,neq,neq']
       · intro y member
         rcases List.mem_cons.mp member with rfl | prior
-        · simp [q,Perm.then,Perm.swap,exchange,Function.comp_def,next]
+        · simp [Perm.then,Perm.swap,exchange,Function.comp_def,next]
         · have small : p.forward y < next := bounded y prior
           have neq : p.forward y ≠ p.forward x := by omega
           have neq' : p.forward y ≠ next := by omega
           have same : q.forward y = p.forward y := by
             simp [q,Perm.then,Perm.swap,exchange,Function.comp_def,neq,neq']
+          change q.forward y<cut+(x::tail).length
           rw [same,List.length_cons]
           dsimp [next] at small
           omega
+
+theorem compress (cut : Nat) (names : List Nat) :
+    ∃ perm : Perm, (∀ k<cut, perm.forward k=k) ∧
+      ∀ k ∈ names, perm.forward k<cut+names.length :=
+  ⟨packNames cut names,pack_names_correct cut names⟩
 
 def diagonal (p : Perm) : Relabel := ⟨p,p⟩
 

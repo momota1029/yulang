@@ -526,6 +526,70 @@ theorem checksNested_instance (s : Scheme) (hit : checksNested s = true) :
     exact ⟨_,checked_instance s a (nestedProjection_compatible _ _ plan)
       (by simpa [checksNested,plan] using hit)⟩
 
+private def identityRecord {n : Nat} (a : Assignment n) :
+    Bound (Fin n) → Option (Fin n × Fin n × RecordTy Empty .producer)
+  | .subtype (.arrow (.param first) (.param last)) (.arrow (.param input) (.param output)) =>
+    if first = last then
+      match a .producer input with
+      | .record row => some (first,output,row)
+      | _ => none
+    else none
+  | _ => none
+
+private def replayIdentityRecord {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
+  match identityRecord a b with
+  | none => feedArrow a b
+  | some (key,out,row) =>
+    let ty : MonoTy := .record row
+    install (install a key (PolarView.demandView ty) ty) out (PolarView.demandView ty) ty
+
+private theorem replayIdentity_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (good : Intro.Compatible a) : Intro.Compatible (replayIdentityRecord a b) := by
+  unfold replayIdentityRecord
+  split
+  · exact feedArrow_ok _ _ good
+  · exact install_ok _ _ _ _ (install_ok _ _ _ _ good (PolarView.demandView_guarantees _))
+      (PolarView.demandView_guarantees _)
+
+/-- When an identity-shaped actual constraint has concrete record input,
+keep the entire input record on the two shared polar endpoints, and read
+the real first-visible fields in dependency order. This is a proposal:
+even this exact syntactic pattern still has all its constraints checked. -/
+def replayRecordProposal (s : Scheme) : Option (Assignment s.parameters) :=
+  let evidence := s.bounds.reverse.foldl feedEvidence anyModel
+  if s.bounds.any (fun b => (identityRecord evidence b).isSome) then
+    let passed := s.bounds.reverse.foldl replayIdentityRecord evidence
+    some (s.bounds.foldl feedArgument passed)
+  else none
+
+theorem replayRecord_compatible (s : Scheme) (a : Assignment s.parameters)
+    (got : replayRecordProposal s = some a) : Intro.Compatible a := by
+  unfold replayRecordProposal at got
+  dsimp only at got
+  split at got
+  · have same := Option.some.inj got
+    rw [← same]
+    exact fold_ok feedArgument feedArgument_ok _ _
+      (fold_ok replayIdentityRecord replayIdentity_ok _ _
+        (fold_ok feedEvidence feedEvidence_ok _ _ Intro.anyCompatible))
+  · contradiction
+
+private def hasRecordInput {n : Nat} : Bound (Fin n) → Bool
+  | .accepts (.record _) (.param _) => true
+  | _ => false
+
+def checksReplayRecord (s : Scheme) : Bool :=
+  s.bounds.any hasRecordInput && (replayRecordProposal s).any (verifies s)
+
+theorem checksReplayRecord_instance (s : Scheme) (checked : checksReplayRecord s = true) :
+    ∃ t, s.Instance t := by
+  have heard := (Bool.and_eq_true_iff.mp checked).2
+  cases planned : replayRecordProposal s with
+  | none => simp [planned] at heard
+  | some a =>
+    exact ⟨_,checked_instance _ _ (replayRecord_compatible s a planned)
+      (by simpa [planned] using heard)⟩
+
 structure View where
   positive : MonoTy
   negative : Demand
@@ -582,34 +646,37 @@ theorem checksMixed_instance (s : Scheme) (hit : checksMixed s = true) :
   exact ⟨_,checked_instance s _ compatible verified⟩
 
 def hasWitness (scheme : Scheme) : Bool :=
-  verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
+  checksReplayRecord scheme || verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
     verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
-    checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) || checksMixed scheme ||
-    checksNested scheme
+    checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) ||
+    checksNested scheme || checksMixed scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
-  by_cases fast : verifies scheme (proposal scheme) = true
-  · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
-  · by_cases guided : verifies scheme (guidedProposal scheme) = true
-    · exact ⟨_,guided_instance scheme guided⟩
-    · by_cases back : verifies scheme (backwardsProposal scheme) = true
-      · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
-      · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
-        · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
-        · by_cases seeded : verifies scheme (seededProposal scheme) = true
-          · exact ⟨_,seeded_instance scheme seeded⟩
-          · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
-            · exact ⟨_,reverseSeeded_instance scheme reversed⟩
-            · by_cases bottom : checksBottom scheme = true
-              · exact checkedBottom_instance scheme bottom
-              · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
-                · exact combinedProjection_instance scheme projections
-                · by_cases mixed : checksMixed scheme = true
-                  · exact checksMixed_instance scheme mixed
-                  · exact checksNested_instance scheme (by
-                      simpa [hasWitness,fast,guided,back,forward,seeded,reversed,bottom,projections,mixed] using ok)
+  by_cases recordReplay : checksReplayRecord scheme = true
+  · exact checksReplayRecord_instance scheme recordReplay
+  · by_cases fast : verifies scheme (proposal scheme) = true
+    · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
+    · by_cases guided : verifies scheme (guidedProposal scheme) = true
+      · exact ⟨_,guided_instance scheme guided⟩
+      · by_cases back : verifies scheme (backwardsProposal scheme) = true
+        · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
+        · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
+          · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
+          · by_cases seeded : verifies scheme (seededProposal scheme) = true
+            · exact ⟨_,seeded_instance scheme seeded⟩
+            · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
+              · exact ⟨_,reverseSeeded_instance scheme reversed⟩
+              · by_cases bottom : checksBottom scheme = true
+                · exact checkedBottom_instance scheme bottom
+                · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
+                  · exact combinedProjection_instance scheme projections
+                  · by_cases nested : checksNested scheme = true
+                    · exact checksNested_instance scheme nested
+                    · exact checksMixed_instance scheme (by
+                        simpa [hasWitness,fast,guided,back,forward,seeded,reversed,bottom,projections,
+                          recordReplay,nested] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
