@@ -6,6 +6,7 @@ import Goal.SharedInferenceWitness
 import Goal.BottomCertificateC711
 import Goal.FiniteGraphPacket
 import Goal.ProducerBranchBounds
+import Goal.JoinCallableProposal
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -867,13 +868,27 @@ private def treeCandidates (scheme : Scheme) : Bool :=
     verifies scheme (combinedProjectionProposal scheme) || checksNested scheme ||
     checksReplayRecord scheme
 
+/-- A finite candidate for a callable received from a written join and
+replayed through a shared formal. Checks refer to the original bounds. -/
+def checksJoinedCallable (scheme : Scheme) : Bool :=
+  JoinCallableProposal.eligible scheme &&
+    verifies scheme (JoinCallableProposal.propose scheme (sourceOrderProposal scheme))
+
+theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable scheme = true) :
+    ∃ type, scheme.Instance type := by
+  let a := JoinCallableProposal.propose scheme (sourceOrderProposal scheme)
+  have good : Intro.Compatible a :=
+    JoinCallableProposal.propose_compatible scheme _
+      (passes_compatible _ _ Intro.anyCompatible)
+  exact ⟨_,checked_instance scheme a good (Bool.and_eq_true_iff.mp yes).2⟩
+
 def previousCandidateOrder (scheme : Scheme) : Bool :=
-  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme ||
+  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme ||
     (treeCandidates scheme || checksSharedCall scheme) ||
     checksFormal scheme || checksSplitProjection scheme || graphOrMixed scheme
 
 def hasWitness (scheme : Scheme) : Bool :=
-  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme ||
+  checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme ||
     (if preferSharedCall scheme then checksSharedCall scheme || treeCandidates scheme
       else treeCandidates scheme || checksSharedCall scheme) ||
     checksFormal scheme || checksSplitProjection scheme || graphOrMixed scheme
@@ -900,37 +915,39 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
   · exact sharedProjection_instance scheme shared
   · by_cases uniform : BottomCertificateC711.allUpper scheme = true
     · exact BottomCertificateC711.witnessed scheme uniform
-    · by_cases oldRecord : legacy_checksReplayRecord scheme = true
-      · exact legacy_checksReplayRecord_instance scheme oldRecord
-      · by_cases fast : verifies scheme (proposal scheme) = true
-        · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
-        · by_cases guided : verifies scheme (guidedProposal scheme) = true
-          · exact ⟨_,guided_instance scheme guided⟩
-          · by_cases back : verifies scheme (backwardsProposal scheme) = true
-            · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
-            · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
-              · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
-              · by_cases seeded : verifies scheme (seededProposal scheme) = true
-                · exact ⟨_,seeded_instance scheme seeded⟩
-                · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
-                  · exact ⟨_,reverseSeeded_instance scheme reversed⟩
-                  · by_cases bottom : checksBottom scheme = true
-                    · exact checkedBottom_instance scheme bottom
-                    · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
-                      · exact combinedProjection_instance scheme projections
-                      · by_cases nested : checksNested scheme = true
-                        · exact checksNested_instance scheme nested
-                        · by_cases recordReplay : checksReplayRecord scheme = true
-                          · exact checksReplayRecord_instance scheme recordReplay
-                          · by_cases shareCall : checksSharedCall scheme = true
-                            · exact sharedCall_instance scheme shareCall
-                            · by_cases formal : checksFormal scheme = true
-                              · exact checked_formal_instance scheme formal
-                              · by_cases joined : checksSplitProjection scheme = true
-                                · exact split_projection_instance scheme joined
-                                · exact graph_or_mixed_instance scheme (by
-                                    simpa [previousCandidateOrder,treeCandidates,shared,uniform,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
-                                      projections,recordReplay,nested,shareCall,formal,joined] using ok)
+    · by_cases commonCallable : checksJoinedCallable scheme = true
+      · exact joined_callable_instance scheme commonCallable
+      · by_cases oldRecord : legacy_checksReplayRecord scheme = true
+        · exact legacy_checksReplayRecord_instance scheme oldRecord
+        · by_cases fast : verifies scheme (proposal scheme) = true
+          · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
+          · by_cases guided : verifies scheme (guidedProposal scheme) = true
+            · exact ⟨_,guided_instance scheme guided⟩
+            · by_cases back : verifies scheme (backwardsProposal scheme) = true
+              · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
+              · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
+                · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
+                · by_cases seeded : verifies scheme (seededProposal scheme) = true
+                  · exact ⟨_,seeded_instance scheme seeded⟩
+                  · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
+                    · exact ⟨_,reverseSeeded_instance scheme reversed⟩
+                    · by_cases bottom : checksBottom scheme = true
+                      · exact checkedBottom_instance scheme bottom
+                      · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
+                        · exact combinedProjection_instance scheme projections
+                        · by_cases nested : checksNested scheme = true
+                          · exact checksNested_instance scheme nested
+                          · by_cases recordReplay : checksReplayRecord scheme = true
+                            · exact checksReplayRecord_instance scheme recordReplay
+                            · by_cases shareCall : checksSharedCall scheme = true
+                              · exact sharedCall_instance scheme shareCall
+                              · by_cases formal : checksFormal scheme = true
+                                · exact checked_formal_instance scheme formal
+                                · by_cases joined : checksSplitProjection scheme = true
+                                  · exact split_projection_instance scheme joined
+                                  · exact graph_or_mixed_instance scheme (by
+                                      simpa [previousCandidateOrder,treeCandidates,shared,uniform,commonCallable,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
+                                        projections,recordReplay,nested,shareCall,formal,joined] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
