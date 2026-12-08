@@ -1,0 +1,15 @@
+import Yulang.I146RetainedCaptureGapC699
+open Yulang.I146.C699.Local.Lexical
+#print axioms typing_respects
+#print axioms adding_unobserved_suffix
+#print axioms unused_binding_can_change
+#print axioms bottom_callee_min
+#print axioms witness_probe_models
+#print axioms actual_closed_witness
+#print axioms unused_closed_let_exact
+#print axioms normalization_preserves_source
+#print axioms normalized_declared_models
+#print axioms independent_self_application_checked_exact
+#print axioms wrong_unused_body_is_not_erased
+#print axioms monomorphic_counterexample_is_not_erased
+#print axioms retained_capture_is_pending

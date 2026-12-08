@@ -11599,3 +11599,9 @@ import Yulang.I146AffineSubstitutionC699
 import Yulang.I146MonomorphicClosureRunnerC699
 import Yulang.I146MonomorphicRepairControlsC699
 import Yulang.I146MonomorphicPendingTypedC699
+
+import Yulang.I146LexicalSourceAgreementC699
+import Yulang.I146ClosedWitnessProbeC699
+import Yulang.I146UnusedValueNormalizationC699
+import Yulang.I146NormalizedGroundReadbackC699
+import Yulang.I146RetainedCaptureGapC699

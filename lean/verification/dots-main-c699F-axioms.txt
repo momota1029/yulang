@@ -1,0 +1,21 @@
+'Yulang.I146.C699.Local.Lexical.typing_respects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.adding_unobserved_suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.unused_binding_can_change' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.bottom_callee_min' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.witness_probe_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.actual_closed_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.unused_closed_let_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.normalization_preserves_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Lexical.normalized_declared_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.Lexical.independent_self_application_checked_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Lexical.wrong_unused_body_is_not_erased' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Lexical.monomorphic_counterexample_is_not_erased' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Lexical.retained_capture_is_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
