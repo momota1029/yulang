@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 694
-status: running
+status: completed
 started: 2026-12-08T03:27:22.999Z
-updated: 2026-12-08T04:07:23.000Z
-elapsed_min: 40.00
-activity: 一つの実代表では足りない F 内の例に、独立に型を付けた。複数の実代表を使う別試作と、その実返却を検証。
+updated: 2026-12-08T04:17:23.382Z
+elapsed_min: 50.01
+activity: 探索・混合ハンドラ・積と矢印の有限代表を公開ソースから厳格再検証。
 workspace: /tmp/yulang-c694-work
 last_local_commit: none
-resume_hint: 公開した追加ソースを取り直して厳格検証。複数代表の内部試作と従来の型推論入口を区別する。
+resume_hint: 固定 F を保持。二つの同じ極値で足りない入れ子の条件と、有限カバーを実際の残余へ結び付ける構造規則を調べる。
+report: notes/handoff/dots-cycle-694.md
