@@ -63,5 +63,19 @@ theorem record_domain_wrong_direction_is_rejected :
 #guard SubtypeWitness.check (.arrow narrowerDemand wide) (.arrow widerDemand small)
 #guard !SubtypeWitness.check (.arrow widerDemand wide) (.arrow narrowerDemand small)
 
+
+theorem union_of_bottoms_is_bottom :
+    RecordDecision.check (.union .never .never) .never = some true := rfl
+
+theorem ordinary_int_is_not_bottom :
+    ¬ Subtype (.union .never .int) .never := by
+  intro typed
+  have pass := (RecordDecision.check_exact _ _ rfl).mpr typed
+  change some false = some true at pass
+  cases pass
+
+#guard SubtypeWitness.check (.union .never .never) .never
+#guard !SubtypeWitness.check (.union .never .int) .never
+
 end Yulang.Goal.DecisionChecksC707
 

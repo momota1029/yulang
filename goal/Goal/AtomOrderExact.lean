@@ -75,5 +75,39 @@ theorem subtype_iff (source : MonoTy) (head : Head) :
     Subtype source (atom .producer head) ↔ Accepts CastTable.empty source (atom .demand head) :=
   ⟨fun low => low CastTable.empty _ (atom_accepts_itself head CastTable.empty),from_empty source head⟩
 
+
+/-- Two incompatible atomic probes decide bottom against arbitrary closed
+producers. Producer unions must satisfy both probes branch by branch. -/
+theorem bottom_from_distinct_atoms (source : MonoTy)
+    (ints : Accepts CastTable.empty source .int)
+    (bools : Accepts CastTable.empty source .bool) : Subtype source .never := by
+  cases source with
+  | param i => exact nomatch i
+  | never => exact Order.subtype_refl _
+  | union l r =>
+    obtain ⟨il,ir⟩ := (Order.accepts_union_iff _ _ _ _).mp ints
+    obtain ⟨bl,br⟩ := (Order.accepts_union_iff _ _ _ _).mp bools
+    exact (Order.union_is_join _ _ _).mpr
+      ⟨bottom_from_distinct_atoms l il bl,bottom_from_distinct_atoms r ir br⟩
+  | int =>
+    have impossible := bools 0 .bool (Or.inl rfl)
+    simp [Probe.holdsAt,Probe.step,CastTable.empty] at impossible
+  | _ =>
+    have impossible := ints 0 .int (Or.inl rfl)
+    simp [Probe.holdsAt,Probe.step,CastTable.empty] at impossible
+termination_by sizeOf source
+decreasing_by
+  all_goals
+    simp_wf
+    rename_i eq
+    cases eq
+    simp +arith
+
+theorem bottom_iff (source : MonoTy) : Subtype source .never ↔
+    Accepts CastTable.empty source .int ∧ Accepts CastTable.empty source .bool := by
+  refine ⟨fun below => ⟨?_,?_⟩,fun h => bottom_from_distinct_atoms source h.1 h.2⟩
+  · exact below CastTable.empty .int (Order.never_accepts_all_demands _ _)
+  · exact below CastTable.empty .bool (Order.never_accepts_all_demands _ _)
+
 end Yulang.Goal.AtomOrderExact
 

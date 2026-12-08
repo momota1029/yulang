@@ -29,13 +29,13 @@ theorem rigid_represents (d : Demand) (p : MonoTy) (selected : rigid d = some p)
     exact AnnotationViews.holds_eq CastTable.empty k tag q
 
 /- A closed fragment of the all-cast *target* type: top, rigid heads,
-records with supported payloads, and arrows with annotation-shaped demands and
+bottom, records with supported payloads, and arrows with annotation-shaped demands and
 supported results. The source can be any pure closed producer. -/
 mutual
   def supported : {p : Polarity} → Ty Empty p → Bool
     | _,.record fields => rowsSupported fields
     | .producer,.arrow d tail => (rigid d).isSome && supported tail
-    | _,.any | _,.int | _,.bool | _,.unit | _,.nominal _ => true
+    | _,.any | _,.never | _,.int | _,.bool | _,.unit | _,.nominal _ => true
     | _,_ => false
   termination_by structural _ t => t
 
@@ -118,6 +118,7 @@ def decideAt : Nat → MonoTy → MonoTy → Bool
   | fuel+1,p,t =>
     match t with
     | .any => true
+    | .never => GroundCheck.accepts p .int && GroundCheck.accepts p .bool
     | .int => GroundCheck.accepts p .int
     | .bool => GroundCheck.accepts p .bool
     | .unit => GroundCheck.accepts p .unit
@@ -153,6 +154,8 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
       have pass := known k p needed
       cases k <;> cases p <;> simp_all [Probe.holdsAt,Probe.step]
       all_goals exact CastExtension.triv _ _ _
+    | never =>
+      simp only [decideAt,Bool.and_eq_true,GroundCheck.accepts_iff,AtomOrderExact.bottom_iff]
     | int =>
       exact (GroundCheck.accepts_iff _ _).trans (AtomOrderExact.subtype_iff source .int).symm
     | bool =>
