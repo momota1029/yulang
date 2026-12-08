@@ -1,6 +1,7 @@
 import Goal.FiniteGraphPacket
 import Goal.GraphStructural
 import Goal.GraphClosedCall
+import Goal.GraphDomainClosure
 import Goal.Lexical
 
 set_option warningAsError true
@@ -216,17 +217,38 @@ theorem saturate_exact (fuel : Nat) (s : Scheme) :
         simpa [saturate,usable,reached] using (ih next).trans pass
     · simpa [saturate,usable,someModel] using GraphFreeDemand.prune_equisatisfiable s
 
+def settle (fuel : Nat) (s : Scheme) : Option Scheme :=
+  if s.bounds.length ≤ 128 && GraphDomainClosure.active s then
+    match view (GraphDomainClosure.prepare s) with
+    | none => none
+    | some next => saturate fuel next
+  else saturate fuel s
+
+theorem settle_exact (fuel : Nat) (s : Scheme) :
+    someModel (settle fuel s) ↔ ∃ t, s.Instance t := by
+  by_cases early : (s.bounds.length ≤ 128 && GraphDomainClosure.active s) = true
+  · have eligible := (Bool.and_eq_true_iff.mp early).2
+    have back := (structural_model (GraphDomainClosure.prepare s)).trans
+      (GraphDomainClosure.prepare_equisatisfiable s eligible)
+    cases seen : view (GraphDomainClosure.prepare s) with
+    | none => simpa [settle,early,seen] using back
+    | some next =>
+      have part : (∃ t, next.Instance t) ↔ ∃ t, s.Instance t := by
+        simpa [seen,someModel] using back
+      simpa [settle,early,seen] using (saturate_exact fuel next).trans part
+  · simpa [settle,early] using saturate_exact fuel s
+
 def working (s : Scheme) : Option Scheme :=
   match view s with
   | none => none
-  | some r => saturate (min 16 (s.parameters+1)) r
+  | some r => settle (min 16 (s.parameters+1)) r
 
 theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
   refine Iff.trans ?_ (structural_model s)
   cases seen : view s with
   | none => simp [working,seen]
   | some residual =>
-    simpa [working,seen,someModel] using saturate_exact (min 16 (s.parameters+1)) residual
+    simpa [working,seen,someModel] using settle_exact (min 16 (s.parameters+1)) residual
 
 def eligible (s : Scheme) : Bool := s.parameters ≤ 64 && s.bounds.length ≤ 128
 
@@ -299,6 +321,7 @@ theorem positive_complete (s : Scheme) (ready : supported s = true)
 #print axioms static_exact
 #print axioms view_exact
 #print axioms saturate_exact
+#print axioms settle_exact
 #print axioms working_exact
 #print axioms yes_has_model
 #print axioms no_has_no_model
