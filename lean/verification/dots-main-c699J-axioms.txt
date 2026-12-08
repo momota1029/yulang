@@ -1,0 +1,26 @@
+'Yulang.I146.C699.Local.Seed.Covariant.owned_only_closing_conserves' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.covariant_closing_conserves' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.default_execution_conserves' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.eager_does_not_discard_an_enclosing_constraint' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.all_eight_automatic_and_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.Seed.Covariant.only_stop_callback_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.ScalarLambda.abstraction_draft_is_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.ScalarLambda.checked_scalar_abstraction_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.ScalarLambda.actual_one_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.ScalarLambda.actual_field_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C699.Local.ScalarLambda.actual_branch_pair_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C699.Local.ScalarLambda.actual_identity_exact' depends on axioms: [propext, Classical.choice, Quot.sound]

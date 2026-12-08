@@ -11620,3 +11620,9 @@ import Yulang.I146CovariantSeedSourceC699
 import Yulang.I146CovariantSeedReadbackC699
 import Yulang.I146CovariantSeedBoundaryC699
 import Yulang.I146CovariantSeedGenericC699
+
+import Yulang.I146CloserPreservationC699
+import Yulang.I146SharedStrategyConservationC699
+import Yulang.I146SectionThreeExactC699
+import Yulang.I146ScalarAbstractionC699
+import Yulang.I146ScalarAbstractionControlsC699
