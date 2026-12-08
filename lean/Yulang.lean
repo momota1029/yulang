@@ -11605,3 +11605,6 @@ import Yulang.I146ClosedWitnessProbeC699
 import Yulang.I146UnusedValueNormalizationC699
 import Yulang.I146NormalizedGroundReadbackC699
 import Yulang.I146RetainedCaptureGapC699
+
+import Yulang.I146NormalizedScalarC699
+import Yulang.I146GuardedLedgerConservationC699
