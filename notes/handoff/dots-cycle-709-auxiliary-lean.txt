@@ -1,0 +1,443 @@
+Run each marked source as its own .lean file in the exact goal package with lake env lean --trust=0 -DwarningAsError=true.
+
+=== independent.lean ===
+import Goal.OpenCaptureCaseC709
+import Goal.RecordUnionChecksC709
+import Goal.SearchChecksC709
+import Goal.RemainingC709
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.IndependentC709
+
+private def heads : List Head := [.int,.bool,.unit,.nominal 7,.nominal 88]
+
+private def fromMask (mask : Nat) : Demand :=
+  (heads.zipIdx.foldr (fun (head,index) rest =>
+    if (mask / (2^index)) % 2 == 0 then rest else .inter (AtomOrderExact.atom .demand head) rest) .any)
+
+private def maskChecks : Bool :=
+  (List.range 32).all (fun s => (List.range 32).all (fun t =>
+    RecordDecision.check (.arrow (fromMask s) .unit) (.arrow (fromMask t) .unit) ==
+      some ((s &&& t) == s)))
+
+#guard maskChecks
+
+private def sharedRows (first hidden other : Head) : MonoTy :=
+  let viewed := AtomOrderExact.atom .producer
+  .union (.record (.cons 7 (viewed first) (.cons 7 (viewed hidden) (.cons 2 .unit .nil))))
+    (.record (.cons 3 .unit (.cons 7 (viewed other) (.cons 7 .never .nil))))
+
+private def rowChecks : Bool :=
+  heads.all (fun l => heads.all (fun hidden => heads.all (fun r => heads.all (fun candidate =>
+    let visible : MonoTy := .record (.cons 7 (AtomOrderExact.atom .producer candidate) .nil)
+    RecordDecision.check visible (sharedRows l hidden r) ==
+       some (AtomDomain.headEq candidate l || AtomDomain.headEq candidate r)))))
+
+#guard rowChecks
+
+private def env : Env := ⟨[],[⟨[[.unit,.bool],[]]⟩]⟩
+private def normal : Expr :=
+  .lam (.caseE (.var 0)
+    [(.ctor 0 0 2,.letE (.lam (.app (.lam (.var 0)) (.var 2))) (.app (.var 0) (.var 1))),
+     (.ctor 0 1 0,.lit .unit)])
+private def invalid : Expr :=
+  .lam (.caseE (.var 0)
+    [(.ctor 0 0 2,.letE (.lam (.var 20)) (.lit .unit)),
+     (.ctor 0 1 0,.lit .unit)])
+private def explicitlyComputed (e : Expr) : Bool :=
+  match Impl.infer env e with
+  | .ok s => LexicalWitness.hasWitness s
+  | _ => false
+
+#guard explicitlyComputed normal
+#guard !explicitlyComputed invalid
+
+#eval ("INDEPENDENT_C709", maskChecks, 1024, rowChecks, 625,
+  explicitlyComputed normal, !(explicitlyComputed invalid))
+
+end Yulang.Goal.IndependentC709
+
+=== small-model-v3.lean ===
+import Goal.RecordOrder
+import Goal.CastExtension
+import Goal.GroundCheck
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.IndependentDepthC709
+
+private def singleton {p : Polarity} (t : Ty Empty p) : Ty Empty p :=
+  .record (.cons 0 t .nil)
+
+private def chain : {p : Polarity} → Nat → Ty Empty p
+  | _,0 => .int
+  | p,n+1 => singleton (chain (p := p) n)
+
+private def terminalProbe : Nat → Probe
+  | 0 => .int
+  | n+1 => .field 0 (terminalProbe n)
+
+private theorem sees_required (n : Nat) :
+    (terminalProbe n).holdsAt CastTable.empty 0 (chain (p := .demand) n) := by
+  induction n with
+  | zero => exact Or.inl rfl
+  | succ n ih =>
+    exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨_,rfl,ih⟩
+
+private theorem producer_accepts_chain (n : Nat) (c : CastTable) :
+    Accepts c (chain (p := .producer) n) (chain (p := .demand) n) := by
+  induction n with
+  | zero =>
+    intro k q held
+    apply FunctionOrder.holds_from_empty c
+    cases k <;> cases q <;> exact held
+  | succ n ih =>
+    intro k q held
+    cases q <;> try (cases k <;> exact held)
+    case field label payload =>
+      obtain ⟨got,e,one⟩ := (CastExtension.holds_field _ _ _ _ _).mp held
+      by_cases same : 0=label
+      · subst label
+        have eq : chain (p := .demand) n = got := by simpa [CastExtension.fieldAt] using e
+        subst got
+        exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨_,rfl,ih k payload one⟩
+      · simp [CastExtension.fieldAt,same] at e
+
+private theorem deeper_probe_misses (m n : Nat) (lt : m<n) :
+    ¬(terminalProbe n).holdsAt CastTable.empty 0 (chain (p := .producer) m) := by
+  induction n generalizing m with
+  | zero => omega
+  | succ n ih =>
+    cases m with
+    | zero => exact fun absent => absent
+    | succ m =>
+      intro has
+      obtain ⟨got,found,holds⟩ := (CastExtension.holds_field _ _ _ _ _).mp has
+      have equal : chain (p := .producer) m = got := by
+        simpa [CastExtension.fieldAt] using found
+      subst got
+      exact ih m (by omega) holds
+
+theorem shallower_canonical_type_fails (m n : Nat) (lt : m<n) :
+    ¬ Subtype (chain m) (chain n) := by
+  intro order
+  have read := order CastTable.empty (chain n) (producer_accepts_chain n _) 0 _
+    (sees_required n)
+  exact deeper_probe_misses m n lt read
+
+private theorem lift_record {l r : MonoTy} (sub : Subtype l r) :
+    Subtype (singleton l) (singleton r) := by
+  apply RecordOrder.covariant
+  intro label type found
+  by_cases same : 0=label
+  · subst label
+    simp [CastExtension.fieldAt] at found
+    subst type
+    exact ⟨l,rfl,sub⟩
+  · simp [CastExtension.fieldAt,same] at found
+
+/-- A synthetic finite system isolates a depth requirement for a palette:
+both subtyping directions on every link force observational equivalence
+to the full chain, regardless of how its finite witnesses were chosen. -/
+theorem constrained_chain_is_equivalent (n : Nat) (T : Nat → MonoTy)
+    (last : Subtype (T n) .int ∧ Subtype .int (T n))
+    (edge : ∀ i<n, Subtype (T i) (singleton (T (i+1))) ∧
+      Subtype (singleton (T (i+1))) (T i)) :
+    Subtype (T 0) (chain n) ∧ Subtype (chain n) (T 0) := by
+  have each (d i : Nat) (endAt : i+d=n) :
+      Subtype (T i) (chain d) ∧ Subtype (chain d) (T i) := by
+    induction d generalizing i with
+    | zero =>
+      have eq : i=n := by omega
+      subst i
+      exact last
+    | succ d ih =>
+      have farther := ih (i+1) (by omega)
+      have linked := edge i (by omega)
+      exact ⟨Order.subtype_trans linked.1 (lift_record farther.1),
+        Order.subtype_trans (lift_record farther.2) linked.2⟩
+  exact each n 0 (by simp)
+
+theorem fixed_canonical_palette_is_insufficient (n : Nat) (T : Nat → MonoTy)
+    (last : Subtype (T n) .int ∧ Subtype .int (T n))
+    (edge : ∀ i<n, Subtype (T i) (singleton (T (i+1))) ∧
+      Subtype (singleton (T (i+1))) (T i)) (m : Nat) (less : m<n) :
+    T 0 ≠ chain m := by
+  have lower := (constrained_chain_is_equivalent n T last edge).1
+  intro equal
+  rw [equal] at lower
+  exact shallower_canonical_type_fails m n less lower
+
+private def boolProbe : Nat → Probe
+  | 0 => .bool
+  | n+1 => .field 0 (boolProbe n)
+
+private def boolDemand : Nat → Demand
+  | 0 => .bool
+  | n+1 => singleton (boolDemand n)
+
+private theorem bool_observes_self (n : Nat) :
+    (boolProbe n).holdsAt CastTable.empty 0 (boolDemand n) := by
+  induction n with
+  | zero => exact Or.inl rfl
+  | succ n ih =>
+    exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨_,rfl,ih⟩
+
+private theorem canonical_does_not_observe_bool (n : Nat) :
+    ¬ (boolProbe n).holdsAt CastTable.empty 0 (chain (p := .producer) n) := by
+  induction n with
+  | zero => simp [boolProbe,chain,Probe.holdsAt,Probe.step,CastTable.empty]
+  | succ n ih =>
+    intro seen
+    obtain ⟨got,pos,held⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+    have eq : chain (p := .producer) n = got := by simpa [CastExtension.fieldAt] using pos
+    exact ih (eq ▸ held)
+
+private theorem lift_accepts (rows : RecordTy Empty .producer) (p : MonoTy) (d : Demand)
+    (lookup : CastExtension.fieldAt rows 0 = some p)
+    (lower : Accepts CastTable.empty p d) :
+    Accepts CastTable.empty (.record rows) (singleton d) := by
+  intro k q known
+  cases q <;> try (cases k <;> exact known)
+  case field label payload =>
+    obtain ⟨got,view,need⟩ := (CastExtension.holds_field _ _ _ _ _).mp known
+    by_cases hit : 0=label
+    · subst label
+      have eq : d=got := by simpa [CastExtension.fieldAt] using view
+      subst got
+      exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨p,lookup,lower k payload need⟩
+    · simp [CastExtension.fieldAt,hit] at view
+
+private theorem field_count_min {p : Polarity} (fields : RecordTy Empty p) :
+    1 ≤ GroundCheck.fieldCount fields := by
+  cases fields <;> simp [GroundCheck.fieldCount] <;> omega
+
+private theorem type_count_min (t : MonoTy) : 1 ≤ GroundCheck.nodeCount t := by
+  cases t <;> simp [GroundCheck.nodeCount] <;> omega
+
+private theorem selected_field_cost {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
+    (value : Ty Empty p) (found : CastExtension.fieldAt fields label = some value) :
+    GroundCheck.nodeCount value + 2 ≤ GroundCheck.fieldCount fields := by
+  revert label value
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ fs => ∀ label value, CastExtension.fieldAt fs label = some value →
+      GroundCheck.nodeCount value + 2 ≤ GroundCheck.fieldCount fs) (t := fields)
+  all_goals try (intros; exact True.intro)
+  case nil => intro _ _ _ found; simp [CastExtension.fieldAt] at found
+  case cons =>
+    intro mode known datum tail _ ih label value found
+    by_cases same : known=label
+    · subst known
+      simp [CastExtension.fieldAt] at found
+      subst value
+      have room := field_count_min tail
+      simp [GroundCheck.fieldCount]
+      omega
+    · have earlier := ih label value (by simpa [CastExtension.fieldAt,same] using found)
+      simp [GroundCheck.fieldCount]
+      omega
+
+private theorem shallow_seeing_int_accepts_bool (t : MonoTy) (n : Nat)
+    (short : GroundCheck.nodeCount t < 1+3*n)
+    (intPath : (terminalProbe n).holdsAt CastTable.empty 0 t) :
+    Accepts CastTable.empty t (boolDemand n) := by
+  cases n with
+  | zero => have minimal := type_count_min t; omega
+  | succ n =>
+    cases t with
+    | param i => exact nomatch i
+    | never => exact Order.never_accepts_all_demands _ _
+    | union a b =>
+      have both : (terminalProbe (n+1)).holdsAt CastTable.empty 0 a ∧
+          (terminalProbe (n+1)).holdsAt CastTable.empty 0 b := intPath
+      apply (Order.accepts_union_iff _ _ _ _).mpr
+      have measure : 1+GroundCheck.nodeCount a+GroundCheck.nodeCount b<1+3*(n+1) := short
+      exact ⟨shallow_seeing_int_accepts_bool a (n+1) (by omega) both.1,
+        shallow_seeing_int_accepts_bool b (n+1) (by omega) both.2⟩
+    | record fields =>
+      obtain ⟨p,found,seen⟩ := (CastExtension.holds_field _ _ _ _ _).mp intPath
+      have small := selected_field_cost fields 0 p found
+      have all : 1+GroundCheck.fieldCount fields<1+3*(n+1) := short
+      exact lift_accepts fields p (boolDemand n) found (shallow_seeing_int_accepts_bool p n (by omega) seen)
+    | _ => simp [terminalProbe,Probe.holdsAt,Probe.step] at intPath
+termination_by GroundCheck.nodeCount t
+decreasing_by
+  all_goals
+    subst_vars
+    simp [GroundCheck.nodeCount] <;> omega
+
+/-- The requirement extends beyond canonical forms. Every finite pure
+type satisfying this synthetic n-link observational constraint has at
+least 1+3n nodes (type and record-spine constructors); a fixed node cap cannot cover these packets. -/
+theorem constrained_chain_forces_growing_size (n : Nat) (T : Nat → MonoTy)
+    (last : Subtype (T n) .int ∧ Subtype .int (T n))
+    (edge : ∀ i<n, Subtype (T i) (singleton (T (i+1))) ∧
+      Subtype (singleton (T (i+1))) (T i)) :
+    1+3*n ≤ GroundCheck.nodeCount (T 0) := by
+  by_cases enough : 1+3*n ≤ GroundCheck.nodeCount (T 0)
+  · exact enough
+  · exfalso
+    have twoWays := constrained_chain_is_equivalent n T last edge
+    have observesInt := twoWays.1 CastTable.empty (chain n) (producer_accepts_chain n _) 0 _ (sees_required n)
+    have observesBool := shallow_seeing_int_accepts_bool (T 0) n (by omega) observesInt
+    exact canonical_does_not_observe_bool n (twoWays.2 CastTable.empty _ observesBool 0 _ (bool_observes_self n))
+
+theorem constrained_chain_has_finite_witness (n : Nat) :
+    ∃ T : Nat → MonoTy, (Subtype (T n) .int ∧ Subtype .int (T n)) ∧
+      ∀ i<n, Subtype (T i) (singleton (T (i+1))) ∧
+        Subtype (singleton (T (i+1))) (T i) := by
+  refine ⟨fun i => chain (n-i), ?_,?_⟩
+  · dsimp only
+    rw [Nat.sub_self]
+    exact ⟨Order.subtype_refl _,Order.subtype_refl _⟩
+  · intro i bound
+    dsimp only
+    have tail : n-i = n-(i+1)+1 := by omega
+    have typed : chain (p := .producer) (n-i) =
+        singleton (chain (p := .producer) (n-(i+1))) := by rw [tail,chain]
+    rw [typed]
+    exact ⟨Order.subtype_refl _,Order.subtype_refl _⟩
+
+theorem canonical_chain_attains_node_lower_bound (n : Nat) :
+    GroundCheck.nodeCount (chain (p := .producer) n) = 1+3*n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [chain,singleton,GroundCheck.nodeCount,GroundCheck.fieldCount]
+    rw [ih]
+    omega
+
+#print axioms shallower_canonical_type_fails
+#print axioms constrained_chain_is_equivalent
+#print axioms fixed_canonical_palette_is_insufficient
+#print axioms constrained_chain_forces_growing_size
+#print axioms constrained_chain_has_finite_witness
+#print axioms canonical_chain_attains_node_lower_bound
+
+end Yulang.Goal.IndependentDepthC709
+
+=== default-proof.lean ===
+import Goal.ClosedCase
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.IndependentDefaultC709
+
+abbrev Arms := List (Pattern × Expr)
+
+/-- Lowering a scrutinee producer merely lowers each default bind's
+monomorphic head. No constructor-family narrowing is needed, because the
+stated domain contains no tagged arm. -/
+theorem default_arms_accept_lower_input {enums : List EnumDecl} {ctx : List Binding}
+    {rest : Arms} {low high out : MonoTy}
+    (allDefault : ∀ a ∈ rest, ClosedCase.defaultArm a.1 = true)
+    (below : Subtype low high) (before : ArmsTyping enums ctx high rest out) :
+    ArmsTyping enums ctx low rest out := by
+  induction rest with
+  | nil => exact ArmsTyping.nil
+  | cons arm tail ih =>
+    rcases arm with ⟨p,e⟩
+    have chosen : ClosedCase.defaultArm p = true := allDefault _ List.mem_cons_self
+    cases before with
+    | cons ready body remaining =>
+      have next := ih (fun a mem => allDefault a (List.mem_cons_of_mem _ mem)) remaining
+      cases p with
+      | ctor f t arity => simp [ClosedCase.defaultArm] at chosen
+      | wildcard =>
+        change _ = [] at ready
+        subst_vars
+        exact ArmsTyping.cons (locals := []) rfl body next
+      | bind =>
+        change _ = [high] at ready
+        subst_vars
+        apply ArmsTyping.cons (pattern := .bind) (locals := [low]) rfl _ next
+        apply LiteralLet.transport body (.cons (.direct ?_) (LiteralLet.sameContext _ _))
+        intro polarity ty scope i found inst
+        cases inst
+        exact LocalTyping.subsume (LocalTyping.var found BindingTyping.mono) below
+
+theorem checked_defaults_have_coverage {enums : List EnumDecl} (input : MonoTy)
+    (arms : Arms) (nonempty : arms ≠ [])
+    (allDefault : ∀ a ∈ arms, ClosedCase.defaultArm a.1 = true) :
+    ClosedCase.CoveredHeader enums input arms := by
+  cases arms with
+  | nil => contradiction
+  | cons a tail =>
+    exact Or.inl ⟨a,List.mem_cons_self,allDefault a List.mem_cons_self⟩
+
+#print axioms default_arms_accept_lower_input
+#print axioms checked_defaults_have_coverage
+end Yulang.Goal.IndependentDefaultC709
+
+=== nested-shared-fast.lean ===
+import Goal.SearchChecksC709
+
+set_option warningAsError true
+set_option autoImplicit false
+set_option maxRecDepth 16384
+set_option maxHeartbeats 4000000
+
+namespace Yulang.Goal.IndependentNestedC709
+
+def env : Env := ⟨[],[]⟩
+def program : Expr := .lam (.letE (.app (.lam (.var 0)) (.var 0))
+  (.record [
+    (0,.field (.field (.var 0) 0) 2),
+    (1,.field (.field (.var 0) 0) 3),
+    (2,.field (.field (.var 0) 1) 4)]))
+
+abbrev scheme : Scheme :=
+  ⟨13,[.subtype (.arrow (.param 2) (.param 2)) (.arrow (.param 0) (.param 1)),
+       .subtype (.param 5) (.record (.cons 2 (.param 4) .nil)),
+       .subtype (.param 1) (.record (.cons 0 (.param 5) .nil)),
+       .subtype (.param 8) (.record (.cons 3 (.param 7) .nil)),
+       .subtype (.param 1) (.record (.cons 0 (.param 8) .nil)),
+       .subtype (.param 11) (.record (.cons 4 (.param 10) .nil)),
+       .subtype (.param 1) (.record (.cons 1 (.param 11) .nil))],
+    .arrow (.param 0) (.record (.cons 0 (.param 4) (.cons 1 (.param 7) (.cons 2 (.param 10) .nil))))⟩
+
+def raw : Lexical.Packet 13 := ⟨scheme.body,scheme.bounds,[]⟩
+
+theorem actual_packet :
+    MixedMono.emit (n := 13) env (MixedMono.bank env program) [] 0 program = some raw := rfl
+
+abbrev subFirst : MonoTy := .record (.cons 2 .unit (.cons 3 .unit .nil))
+abbrev subSecond : MonoTy := .record (.cons 4 .unit .nil)
+abbrev whole : MonoTy := .record (.cons 0 subFirst (.cons 1 subSecond .nil))
+abbrev outputs : MonoTy := .record (.cons 0 .unit (.cons 1 .unit (.cons 2 .unit .nil)))
+abbrev resultType : MonoTy := Ty.arrow (PolarView.demandView whole) outputs
+
+def pieces (i : Fin 13) : MonoTy :=
+  if i.val < 3 then whole
+  else if i.val == 5 || i.val == 8 then subFirst
+  else if i.val == 11 then subSecond
+  else .unit
+
+def witness : Lexical.Assignment 13 := fun
+  | .producer,i => pieces i
+  | .demand,i => PolarView.demandView (pieces i)
+
+theorem finite_model : scheme.Instance resultType :=
+  LexicalWitness.checked_instance scheme witness
+    (fun i => PolarView.demandView_guarantees (pieces i)) rfl
+
+theorem original_type : Typing env program resultType := by
+  obtain ⟨a,coherent,bounds,same⟩ := finite_model
+  have here := MixedMono.emit_sound env (MixedMono.bank env program) a coherent program [] [] _ 0 raw
+    .base actual_packet (fun c h => by cases c <;> exact bounds _ h) (by simp [raw])
+  change raw.body.subst a = resultType at same
+  rw [same] at here
+  exact here
+
+#guard !LexicalWitness.hasWitness scheme
+#guard (match Impl.infer env program with | .error _ => true | _ => false)
+#eval ("NESTED_SHARED_WITNESS", LexicalWitness.hasWitness scheme,
+  match Impl.infer env program with | .error _ => "untypable" | _ => "ok")
+#print axioms actual_packet
+#print axioms finite_model
+#print axioms original_type
+end Yulang.Goal.IndependentNestedC709
