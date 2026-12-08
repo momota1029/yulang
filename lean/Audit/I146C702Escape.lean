@@ -1,0 +1,15 @@
+import Yulang.I146RecordEscapePublicC702
+#print axioms Yulang.I146.C702.Records.Policy.choosing_the_ordinary_close_recovers_every_original_visit
+#print axioms Yulang.I146.C702.Records.Policy.body_grammar_without_lambdas_is_independent_of_close
+#print axioms Yulang.I146.C702.Records.Policy.open_record_rhs_is_actually_saved
+#print axioms Yulang.I146.C702.Records.Policy.one_actual_run_reads_the_value_and_two_distinct_applications
+#print axioms Yulang.I146.C702.Records.Policy.three_real_uses_preserve_distinct_formal_names
+#print axioms Yulang.I146.C702.Records.UseModel.any_actual_use_tree_has_a_model
+#print axioms Yulang.I146.C702.Records.UseModel.let_bound_poly_slot_has_exact_instantiations
+#print axioms Yulang.I146.C702.Records.UseModel.any_ordinary_let_use_tree_has_the_exact_independent_models
+#print axioms Yulang.I146.C702.Records.Policy.every_typing_of_the_bound_record_lambda_has_a_formal_model
+#print axioms Yulang.I146.C702.Records.Policy.ordinary_polymorphic_escape_and_two_calls_have_exact_models
+#print axioms Yulang.I146.C702.Records.Policy.actual_escape_result_represents_the_full_named_model
+#print axioms Yulang.I146.C702.Records.Policy.actual_escape_pair_uses_only_issued_names
+#print axioms Yulang.I146.C702.Records.Policy.escape_public_uses_the_actual_port_assignments
+#print axioms Yulang.I146.C702.Records.Policy.ordinary_escape_and_two_independent_calls_have_one_exact_checked_scheme

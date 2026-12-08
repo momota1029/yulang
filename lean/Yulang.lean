@@ -11797,3 +11797,9 @@ import Yulang.I146OpenRecordSpineC702
 import Yulang.I146OpenRecordClosureReadbackC702
 import Yulang.I146RecordWidthGenericClosureC702
 import Yulang.I146RecordWidthRenamingC702
+
+import Yulang.I146RecordWidthVisitPolicyC702
+import Yulang.I146RecordEscapeVisitC702
+import Yulang.I146PolymorphicRecordUseModelsC702
+import Yulang.I146RecordEscapeSemanticC702
+import Yulang.I146RecordEscapePublicC702
