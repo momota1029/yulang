@@ -526,6 +526,70 @@ theorem checksNested_instance (s : Scheme) (hit : checksNested s = true) :
     exact ⟨_,checked_instance s a (nestedProjection_compatible _ _ plan)
       (by simpa [checksNested,plan] using hit)⟩
 
+private def legacy_identityRecord {n : Nat} (a : Assignment n) :
+    Bound (Fin n) → Option (Fin n × Fin n × RecordTy Empty .producer)
+  | .subtype (.arrow (.param first) (.param last)) (.arrow (.param input) (.param output)) =>
+    if first = last then
+      match a .producer input with
+      | .record row => some (first,output,row)
+      | _ => none
+    else none
+  | _ => none
+
+private def legacy_replayIdentityRecord {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
+  match legacy_identityRecord a b with
+  | none => feedArrow a b
+  | some (key,out,row) =>
+    let ty : MonoTy := .record row
+    install (install a key (PolarView.demandView ty) ty) out (PolarView.demandView ty) ty
+
+private theorem legacy_replayIdentity_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (good : Intro.Compatible a) : Intro.Compatible (legacy_replayIdentityRecord a b) := by
+  unfold legacy_replayIdentityRecord
+  split
+  · exact feedArrow_ok _ _ good
+  · exact install_ok _ _ _ _ (install_ok _ _ _ _ good (PolarView.demandView_guarantees _))
+      (PolarView.demandView_guarantees _)
+
+/-- When an identity-shaped actual constraint has concrete record input,
+keep the entire input record on the two shared polar endpoints, and read
+the real first-visible fields in dependency order. This is a proposal:
+even this exact syntactic pattern still has all its constraints checked. -/
+private def legacy_replayRecordProposal (s : Scheme) : Option (Assignment s.parameters) :=
+  let evidence := s.bounds.reverse.foldl feedEvidence anyModel
+  if s.bounds.any (fun b => (legacy_identityRecord evidence b).isSome) then
+    let passed := s.bounds.reverse.foldl legacy_replayIdentityRecord evidence
+    some (s.bounds.foldl feedArgument passed)
+  else none
+
+private theorem legacy_replayRecord_compatible (s : Scheme) (a : Assignment s.parameters)
+    (got : legacy_replayRecordProposal s = some a) : Intro.Compatible a := by
+  unfold legacy_replayRecordProposal at got
+  dsimp only at got
+  split at got
+  · have same := Option.some.inj got
+    rw [← same]
+    exact fold_ok feedArgument feedArgument_ok _ _
+      (fold_ok legacy_replayIdentityRecord legacy_replayIdentity_ok _ _
+        (fold_ok feedEvidence feedEvidence_ok _ _ Intro.anyCompatible))
+  · contradiction
+
+private def legacy_hasRecordInput {n : Nat} : Bound (Fin n) → Bool
+  | .accepts (.record _) (.param _) => true
+  | _ => false
+
+private def legacy_checksReplayRecord (s : Scheme) : Bool :=
+  s.bounds.any legacy_hasRecordInput && (legacy_replayRecordProposal s).any (verifies s)
+
+private theorem legacy_checksReplayRecord_instance (s : Scheme) (checked : legacy_checksReplayRecord s = true) :
+    ∃ t, s.Instance t := by
+  have heard := (Bool.and_eq_true_iff.mp checked).2
+  cases planned : legacy_replayRecordProposal s with
+  | none => simp [planned] at heard
+  | some a =>
+    exact ⟨_,checked_instance _ _ (legacy_replayRecord_compatible s a planned)
+      (by simpa [planned] using heard)⟩
+
 private def identityRecord {n : Nat} (a : Assignment n) :
     Bound (Fin n) → Option (Fin n × Fin n × MonoTy)
   | .subtype (.arrow (.param first) (.param last)) (.arrow (.param input) (.param output)) =>
@@ -655,16 +719,16 @@ theorem checksMixed_instance (s : Scheme) (hit : checksMixed s = true) :
   exact ⟨_,checked_instance s _ compatible verified⟩
 
 def hasWitness (scheme : Scheme) : Bool :=
-  checksReplayRecord scheme || verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
+  legacy_checksReplayRecord scheme || verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme) ||
     verifies scheme (backwardsProposal scheme) || verifies scheme (sourceOrderProposal scheme) ||
     verifies scheme (seededProposal scheme) || verifies scheme (reverseSeededProposal scheme) ||
     checksBottom scheme || verifies scheme (combinedProjectionProposal scheme) ||
-    checksNested scheme || checksMixed scheme
+    checksNested scheme || checksReplayRecord scheme || checksMixed scheme
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ type, scheme.Instance type := by
-  by_cases recordReplay : checksReplayRecord scheme = true
-  · exact checksReplayRecord_instance scheme recordReplay
+  by_cases oldRecord : legacy_checksReplayRecord scheme = true
+  · exact legacy_checksReplayRecord_instance scheme oldRecord
   · by_cases fast : verifies scheme (proposal scheme) = true
     · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
     · by_cases guided : verifies scheme (guidedProposal scheme) = true
@@ -683,9 +747,11 @@ theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
                   · exact combinedProjection_instance scheme projections
                   · by_cases nested : checksNested scheme = true
                     · exact checksNested_instance scheme nested
-                    · exact checksMixed_instance scheme (by
-                        simpa [hasWitness,fast,guided,back,forward,seeded,reversed,bottom,projections,
-                          recordReplay,nested] using ok)
+                    · by_cases recordReplay : checksReplayRecord scheme = true
+                      · exact checksReplayRecord_instance scheme recordReplay
+                      · exact checksMixed_instance scheme (by
+                          simpa [hasWitness,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
+                            projections,recordReplay,nested] using ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/

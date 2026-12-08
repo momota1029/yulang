@@ -86,21 +86,20 @@ theorem checkAt_sound (fuel : Nat) (source target : MonoTy)
         · contradiction
 
 def normalizedCheck (source target : MonoTy) : Bool :=
-  let l := ArrowUnion.prepare source
-  let r := ArrowUnion.prepare target
-  checkAt (GroundCheck.nodeCount l + GroundCheck.nodeCount r) l r
+  match source,target with
+  | .arrow _ _,.union _ _ => decide (source = ArrowUnion.prepare target)
+  | _,_ => false
 
-/-- The observation-preserving view can expose a syntactic equality even
-when its higher-order domain is outside the restricted exact decision.
-Do not depend on the exact fragment merely to use that equality. -/
+/-- The observation-preserving target view can expose a syntactic equality
+without an additional recursive subtype search on the normalized types. -/
 theorem normalized_check_sound (source target : MonoTy)
     (ok : normalizedCheck source target = true) : Subtype source target := by
-  have between := checkAt_sound _ (ArrowUnion.prepare source) (ArrowUnion.prepare target) ok
+  have same : source = ArrowUnion.prepare target := by
+    cases source <;> cases target <;> simp [normalizedCheck] at ok
+    exact ok
   intro casts demand fits
-  have targetView : Accepts casts (ArrowUnion.prepare target) demand :=
-    fun k q wanted => (ArrowUnion.observations target casts k q).mpr (fits k q wanted)
-  have sourceView := between casts demand targetView
-  exact fun k q wanted => (ArrowUnion.observations source casts k q).mp (sourceView k q wanted)
+  rw [same]
+  exact fun k q wanted => (ArrowUnion.observations target casts k q).mpr (fits k q wanted)
 
 def check (source target : MonoTy) : Bool :=
   checkAt (GroundCheck.nodeCount source + GroundCheck.nodeCount target) source target ||
