@@ -11473,3 +11473,10 @@ import Yulang.I145LedgerPartitionC697
 import Yulang.I145NoBareTailCoverC697
 import Yulang.I145TailActualSourceC697
 import Yulang.I145TailInversionC697
+
+import Yulang.I145RowCodeSymmetryC697
+import Yulang.I145RowGraphRelationC697
+import Yulang.I145RowRegularTransportC697
+import Yulang.I145RowSymmetryFiniteC697
+import Yulang.I145TailCodeObstructionC697
+import Yulang.I145TailReceiptBoundaryC697

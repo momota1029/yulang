@@ -1,0 +1,15 @@
+'Yulang.I145.C697.RowSymmetry.finite_order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.RowSymmetry.block_link' depends on axioms: [propext]
+'Yulang.I145.C697.RowSymmetry.transport_old' depends on axioms: [propext]
+'Yulang.I145.C697.RowSymmetry.transport_state' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.RowSymmetry.subtype_pair' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.RowSymmetry.code_pair' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Tail.Obstruction.every_declared_head_fixed' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Tail.Obstruction.accepted_left' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Tail.Obstruction.denied_right' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Tail.Obstruction.no_exact_family_of_plain_codes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C697.Tail.Obstruction.no_exact_family_of_numbered_receipts' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
