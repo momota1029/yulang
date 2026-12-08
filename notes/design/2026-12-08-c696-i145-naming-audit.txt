@@ -1,0 +1,12 @@
+'Yulang.I145.C696.Readback.code_eval_agrees' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.recover_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.numbered_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.same_slot_number' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.Readback.normal_row_eval' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C696.Readback.orderedCode_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.NamingAudit.record_slot_order' depends on axioms: [propext]
+'Yulang.I145.C696.NamingAudit.escaped_slot_order' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C696.NamingAudit.escaped_reuses_one_type_and_row_slot' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C696.NamingAudit.repeated_atoms_are_ordered_once' depends on axioms: [propext, Quot.sound]

@@ -11448,3 +11448,6 @@ import Yulang.I145ExistingCodeNormalC696
 import Yulang.I145ActualCodeComparisonC696
 import Yulang.I145RefinedResidualGateC696
 import Yulang.I145CapturedBatchCodeC696
+
+import Yulang.I145StableSlotNamingC696
+import Yulang.I145NumberedRowsC696
