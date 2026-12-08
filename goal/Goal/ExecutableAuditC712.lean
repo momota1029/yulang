@@ -14,6 +14,11 @@ run_cmd do
   let chosen := [
     `Yulang.Goal.Impl.infer,
     `Yulang.Goal.LexicalWitness.hasWitness,
+    `Yulang.Goal.FiniteLowerGraph.sparseClose,
+    `Yulang.Goal.FiniteLowerGraph.finish,
+    `Yulang.Goal.MixedMono.plainCheck,
+    `Yulang.Goal.MixedMono.inspectLexical,
+    `Yulang.Goal.AliasRoutes.certifiedLexical,
     `Yulang.Goal.GraphNormalize.decision,
     `Yulang.Goal.GraphDomainClosure.prepare,
     `Yulang.Goal.GraphClosedCall.prepare,
@@ -33,6 +38,11 @@ run_cmd do
 run_cmd do
   let names := [
     `Yulang.Goal.GraphNormalize.working_exact,
+    `Yulang.Goal.FiniteLowerGraph.sparseReached_eq,
+    `Yulang.Goal.FiniteLowerGraph.finish_eq,
+    `Yulang.Goal.GraphDomainClosure.prepare_bound_count,
+    `Yulang.Goal.GraphRuntimeC712.public_rejects_if_exact_negative,
+    `Yulang.Goal.AliasRoutes.certifiedLexical_eq,
     `Yulang.Goal.GraphNormalize.positive_complete,
     `Yulang.Goal.GraphNormalize.no_has_no_model,
     `Yulang.Goal.GraphDomainClosure.prepare_equisatisfiable,

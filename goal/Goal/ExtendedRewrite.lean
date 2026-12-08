@@ -16,6 +16,16 @@ def run (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) : Optio
   | some found => some found
   | none => ExprEquality.runChanged (ScopeRewrite.tryPlan execute arity) source (InlineGuard.under arity source)
 
+def runWithFirst (execute : Expr → Option Scheme) (arity : Nat) (source : Expr)
+    (first : Option Scheme) : Option Scheme :=
+  match ScopeRewrite.tryPlanWithFirst execute arity source first with
+  | some found => some found
+  | none => ExprEquality.runChanged (ScopeRewrite.tryPlan execute arity) source (InlineGuard.under arity source)
+
+theorem runWithFirst_eq (execute : Expr → Option Scheme) (arity : Nat) (source : Expr) :
+    runWithFirst execute arity source (execute source) = run execute arity source := by
+  simp only [runWithFirst,ScopeRewrite.tryPlanWithFirst_eq,run]
+
 theorem retains {execute : Expr → Option Scheme} {arity : Nat} {source : Expr} {result : Scheme}
     (known : execute source = some result) : run execute arity source = some result := by
   simp [run,ScopeRewrite.retains_source_success execute arity source result known]

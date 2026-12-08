@@ -4,6 +4,7 @@ import Goal.AliasBackward
 import Goal.BoundedValueLet
 import Goal.SharedMonoCoverage
 import Goal.LexicalCoverage
+import Goal.MixedForm
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -240,5 +241,65 @@ theorem lexical_covers (env : Env) (source : Expr) (scheme : Scheme) (t : MonoTy
   rcases prefer_shape _ _ _ checked with old | mixed
   · exact LexicalCoverage.lexical_witness_covers env target scheme t old normal
   · exact MixedMono.runLexical_covers env target scheme t mixed normal
+
+/-- An independently certified impossible original lambda needs no
+copied, floated or alias-normalized attempts. A failed candidate still
+runs exactly the old retries, passing the already computed initial result. -/
+def certifiedLexical (env : Env) (source : Expr) : Option Scheme :=
+  match source with
+  | .lam _ =>
+    match LexicalWitness.run env source with
+    | some result => some result
+    | none =>
+      match MixedMono.inspectLexical env source with
+      | .inferred result => some result
+      | .impossible => none
+      | .inconclusive => ExtendedRewrite.runWithFirst (rawLexical env) env.locals.length source none
+  | _ => lexical env source
+
+@[simp] theorem certifiedLexical_eq (env : Env) (source : Expr) :
+    certifiedLexical env source = lexical env source := by
+  cases source <;> try rfl
+  case lam body =>
+    let term := Expr.lam body
+    cases direct : LexicalWitness.run env term with
+    | some result =>
+      have raw : rawLexical env term = some result := by simp [rawLexical,prefer,direct]
+      change (match LexicalWitness.run env term with
+        | some s => some s
+        | none => _) = ExtendedRewrite.run (rawLexical env) env.locals.length term
+      rw [direct]
+      exact (ExtendedRewrite.retains raw).symm
+    | none =>
+      have project := MixedMono.inspectLexical_projection env term
+      cases observed : MixedMono.inspectLexical env term with
+      | inferred result =>
+        have mixed : MixedMono.runLexical env term = some result := by
+          simpa only [observed,MixedMono.SourceVerdict.scheme?] using project.symm
+        have raw : rawLexical env term = some result := by simp [rawLexical,prefer,direct,mixed]
+        have old : lexical env term = some result := ExtendedRewrite.retains raw
+        simpa [certifiedLexical,term,direct,observed] using old.symm
+      | inconclusive =>
+        have mixed : MixedMono.runLexical env term = none := by
+          simpa only [observed,MixedMono.SourceVerdict.scheme?] using project.symm
+        have raw : rawLexical env term = none := by simp [rawLexical,prefer,direct,mixed]
+        have rest := ExtendedRewrite.runWithFirst_eq (rawLexical env) env.locals.length term
+        rw [raw] at rest
+        change _ = lexical env term
+        change _ = ExtendedRewrite.run (rawLexical env) env.locals.length term at rest
+        simpa [certifiedLexical,term,direct,observed,lexical] using rest
+      | impossible =>
+        have untyped := MixedMono.inspectLexical_impossible env term observed
+        have old : lexical env term = none := by
+          cases previous : lexical env term with
+          | none => rfl
+          | some result =>
+            obtain ⟨inhabited,types⟩ := lexical_sound env term result previous
+            obtain ⟨t,member⟩ := inhabited
+            exact False.elim (untyped ⟨t,types t member⟩)
+        simpa [certifiedLexical,term,direct,observed] using old.symm
+
+#print axioms certifiedLexical
+#print axioms certifiedLexical_eq
 
 end Yulang.Goal.AliasRoutes

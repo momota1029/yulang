@@ -174,7 +174,7 @@ def inferBase (env : Env) (expr : Expr) : Except InferError Scheme :=
   match inferFast env expr with
   | .ok result => .ok result
   | .error _ =>
-    match AliasRoutes.lexical env expr with
+    match AliasRoutes.certifiedLexical env expr with
     | some scheme => .ok scheme
     | none => .error .untypable
 

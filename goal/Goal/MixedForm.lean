@@ -55,6 +55,103 @@ mutual
 
 end
 
+/- Executable recognition of the same independent source grammar.
+No model, guessed type or inference result participates. -/
+mutual
+  def plainCheck (env : Env) (flags : List Bool) : Expr → Bool
+    | .var i => decide (i < flags.length + env.locals.length)
+    | .lit _ => true
+    | .lam body => plainCheck env (true::flags) body
+    | .letE rhs body => !rhs.isValue && (plainCheck env flags rhs && plainCheck env (false::flags) body)
+    | .app fn arg => plainCheck env flags fn &&
+        (directInput flags arg || (!tailInput flags arg && plainCheck env flags arg))
+    | .record fields => plainRowsCheck env flags fields
+    | .field e _ => plainCheck env flags e
+    | .ctor family tag => (MonomorphicCtor.code env family tag).isSome
+    | .caseE src [(.wildcard,body)] => plainCheck env flags src && plainCheck env flags body
+    | .caseE src [(.bind,body)] => plainCheck env flags src && plainCheck env (false::flags) body
+    | .caseE src arms => plainCheck env flags src &&
+        (caseHead env arms).any (fun mode => plainArmsCheck env flags mode arms)
+  termination_by structural e => e
+
+  def plainRowsCheck (env : Env) (flags : List Bool) : List (Nat × Expr) → Bool
+    | [] => true
+    | (_,term)::tail => plainCheck env flags term && plainRowsCheck env flags tail
+  termination_by structural fields => fields
+
+  def plainArmsCheck (env : Env) (flags : List Bool) (mode : Option Nat) : List (Pattern × Expr) → Bool
+    | [] => true
+    | (pat,term)::rest =>
+      (armCodes env mode pat).any (fun codes =>
+        plainCheck env (List.replicate codes.length false ++ flags) term &&
+        plainArmsCheck env flags mode rest)
+  termination_by structural arms => arms
+end
+
+theorem plainCheck_exact (env : Env) (source : Expr) (flags : List Bool) :
+    plainCheck env flags source = true ↔ Plain env flags source := by
+  revert flags
+  apply Expr.rec
+    (motive_1 := fun e => ∀ flags, plainCheck env flags e = true ↔ Plain env flags e)
+    (motive_2 := fun fs => ∀ flags, plainRowsCheck env flags fs = true ↔ PlainRows env flags fs)
+    (motive_3 := fun arms =>
+      (∀ e ∈ arms, ∀ flags, plainCheck env flags e.2 = true ↔ Plain env flags e.2) ∧
+      (∀ flags mode, plainArmsCheck env flags mode arms = true ↔ PlainArms env flags mode arms))
+    (motive_4 := fun f => ∀ flags, plainCheck env flags f.2 = true ↔ Plain env flags f.2)
+    (motive_5 := fun a => ∀ flags, plainCheck env flags a.2 = true ↔ Plain env flags a.2)
+    (t := source)
+  case var => intro i flags; simp [plainCheck,Plain]
+  case lit => intro v flags; simp [plainCheck,Plain]
+  case lam => intro e ih flags; exact ih _
+  case letE =>
+    intro rhs body left right flags
+    simp [plainCheck,Plain,left,right]
+  case app =>
+    intro fn arg left right flags
+    simp [plainCheck,Plain,left,right]
+  case record => intro fs ih flags; exact ih flags
+  case field => intro e _ ih flags; exact ih flags
+  case ctor => intro f t flags; rfl
+  case nil => intro flags; simp [plainRowsCheck,PlainRows]
+  case cons =>
+    intro head tail ih more flags
+    rcases head with ⟨label,term⟩
+    simp [plainRowsCheck,PlainRows,ih,more]
+  case mk => intro _ _ ih; exact ih
+  case nil =>
+    exact ⟨fun _ no => by simp at no,fun _ _ => by simp [plainArmsCheck,PlainArms]⟩
+  case cons =>
+    intro head tail ih more
+    constructor
+    · intro e member
+      rcases List.mem_cons.mp member with rfl | later
+      · exact ih
+      · exact more.1 _ later
+    · intro flags mode
+      rcases head with ⟨pat,term⟩
+      cases lookup : armCodes env mode pat <;> simp [plainArmsCheck,PlainArms,lookup,ih,more.2]
+  case mk => intro _ _ ih; exact ih
+  case caseE =>
+    intro src arms ihSrc ihArms flags
+    have generic : (caseHead env arms).any (fun mode => plainArmsCheck env flags mode arms) = true ↔
+      ∃ mode, caseHead env arms = some mode ∧ PlainArms env flags mode arms := by
+      cases caseHead env arms <;> simp [ihArms.2]
+    cases arms with
+    | nil => simp [plainCheck,Plain,ihSrc,generic]
+    | cons front tail =>
+      rcases front with ⟨pat,term⟩
+      cases tail with
+      | cons second rest => simp [plainCheck,Plain,ihSrc,generic]
+      | nil =>
+        cases pat with
+        | ctor family tag arity => simp [plainCheck,Plain,ihSrc,generic]
+        | wildcard =>
+          have child := ihArms.1 (.wildcard,term) List.mem_cons_self flags
+          simp [plainCheck,Plain,ihSrc,child]
+        | bind =>
+          have child := ihArms.1 (.bind,term) List.mem_cons_self (false::flags)
+          simp [plainCheck,Plain,ihSrc,child]
+
 def FrameRoom {n : Nat} (bank : Nat) (frames : List (Frame n)) : Prop :=
   ∀ s, Frame.encoded s ∈ frames → s.parameters≤bank
 
@@ -328,5 +425,71 @@ theorem typed_plain_has_ground_model (env : Env) (source : Expr) (t : MonoTy)
   refine ⟨pack,pack.body.subst model,built,empty,⟨model,valid.compatible,?_,rfl⟩,below⟩
   intro c mem
   cases c <;> exact valid.bounds _ mem
+
+inductive SourceVerdict where
+  | inferred (scheme : Scheme)
+  | impossible
+  | inconclusive
+
+def SourceVerdict.scheme? : SourceVerdict → Option Scheme
+  | .inferred s => some s
+  | .impossible | .inconclusive => none
+
+/-- Compute the original lexical packet once. The independent grammar
+is checked only on exact negative outcomes, never on successful terms. -/
+def inspectLexical (env : Env) (source : Expr) : SourceVerdict :=
+  match emit (n := bodyWidth env source) env (bank env source) [] 0 source with
+  | none => .inconclusive
+  | some p =>
+    if p.needs.isEmpty then
+      let s : Scheme := ⟨bodyWidth env source,p.bounds,p.body⟩
+      match LexicalWitness.inspect s with
+      | .inl true | .inr true => .inferred s
+      | .inl false => if plainCheck env [] source then .impossible else .inconclusive
+      | .inr false => .inconclusive
+    else .inconclusive
+
+theorem inspectLexical_projection (env : Env) (source : Expr) :
+    (inspectLexical env source).scheme? = runLexical env source := by
+  cases computed : emit (n := bodyWidth env source) env (bank env source) [] 0 source with
+  | none => simp [inspectLexical,computed,runLexical,SourceVerdict.scheme?]
+  | some packet =>
+    let s : Scheme := ⟨bodyWidth env source,packet.bounds,packet.body⟩
+    cases closed : packet.needs.isEmpty
+    · simp [inspectLexical,computed,runLexical,closed,SourceVerdict.scheme?]
+    · cases verdict : LexicalWitness.inspect s with
+      | inl b =>
+        cases b <;> cases checked : plainCheck env [] source <;>
+          simp [inspectLexical,computed,closed,verdict,s,runLexical,LexicalWitness.hasWitness,checked,SourceVerdict.scheme?]
+      | inr b =>
+        cases b <;> simp [inspectLexical,computed,closed,verdict,s,runLexical,LexicalWitness.hasWitness,SourceVerdict.scheme?]
+
+theorem inspectLexical_impossible (env : Env) (source : Expr)
+    (no : inspectLexical env source = .impossible) :
+    ¬ ∃ t, Typing env source t := by
+  rintro ⟨type,typed⟩
+  cases emitted : emit (n := bodyWidth env source) env (bank env source) [] 0 source with
+  | none => simp [inspectLexical,emitted] at no
+  | some packet =>
+    let s : Scheme := ⟨bodyWidth env source,packet.bounds,packet.body⟩
+    cases closed : packet.needs.isEmpty
+    · simp [inspectLexical,emitted,closed] at no
+    · cases verdict : LexicalWitness.inspect s with
+      | inr answer => cases answer <;> simp [inspectLexical,emitted,closed,verdict,s] at no
+      | inl answer =>
+        cases answer
+        · have checked : plainCheck env [] source = true := by
+            cases claim : plainCheck env [] source <;>
+              simp [inspectLexical,emitted,closed,verdict,s,claim] at no ⊢
+          have form := (plainCheck_exact env source []).mp checked
+          obtain ⟨actual,u,ready,_,model,_⟩ := typed_plain_has_ground_model env source type form typed
+          have same : actual = packet := Option.some.inj (ready.symm.trans emitted)
+          subst actual
+          exact LexicalWitness.inspect_exact_negative s verdict ⟨u,model⟩
+        · simp [inspectLexical,emitted,closed,verdict,s] at no
+
+#print axioms plainCheck
+#print axioms inspectLexical
+#print axioms inspectLexical_impossible
 
 end Yulang.Goal.MixedMono

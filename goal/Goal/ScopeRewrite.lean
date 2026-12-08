@@ -25,6 +25,20 @@ def tryPlan (run : Expr → Option Scheme) (arity : Nat) (source : Expr) : Optio
   | some s => some s
   | none => ExprEquality.runChanged (tryAliases run arity) source (FloatComputedArgument.under arity source)
 
+/-- Reuse the original attempt when the caller has already evaluated
+it. Every later route is the same, in the same order. -/
+def tryPlanWithFirst (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
+    (first : Option Scheme) : Option Scheme :=
+  let withAliases := match first with
+    | some s => some s
+    | none => (normalize arity source).bind (ExprEquality.runChanged run source)
+  match withAliases with
+  | some s => some s
+  | none => ExprEquality.runChanged (tryAliases run arity) source (FloatComputedArgument.under arity source)
+
+theorem tryPlanWithFirst_eq (run : Expr → Option Scheme) (arity : Nat) (source : Expr) :
+    tryPlanWithFirst run arity source (run source) = tryPlan run arity source := rfl
+
 theorem retains_source_success (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
     (scheme : Scheme) (known : run source = some scheme) :
     tryPlan run arity source = some scheme := by

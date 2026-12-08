@@ -116,6 +116,16 @@ set_option maxRecDepth 8192 in
 set_option maxRecDepth 8192 in
 #guard succeeds 160 (.int 7)
 
+def definitiveRejection (n : Nat) (v : Literal) : Bool :=
+  match MixedMono.inspectLexical env (program n v) with
+  | .impossible => true
+  | _ => false
+
+set_option maxRecDepth 8192 in
+#guard definitiveRejection 160 (.bool true)
+set_option maxRecDepth 8192 in
+#guard !succeeds 160 (.bool true)
+
 #print axioms complete_relay_from_shape
 
 #print axioms every_relay_typed

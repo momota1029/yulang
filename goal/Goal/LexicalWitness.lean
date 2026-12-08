@@ -991,45 +991,63 @@ private theorem previous_witnessed (scheme : Scheme) (ok : previousCandidateOrde
     | exact split_projection_instance scheme ok
     | exact graph_or_mixed_instance scheme ok
 
-/-- An exact positive or negative result bypasses the heuristic search.
-Only the undecided branch evaluates any of the older candidates. -/
-def hasWitness (scheme : Scheme) : Bool :=
+/-- Inl is a two-sided, semantically exact verdict. Inr reports
+only whether an older witness candidate succeeded. In particular
+an inr false is not evidence of impossibility. -/
+def inspect (scheme : Scheme) : Sum Bool Bool :=
   match exactGraph scheme with
-  | some v => v
+  | some v => .inl v
   | none =>
     match GraphNormalize.decision scheme with
-    | some v => v
-    | none => heuristicOrder scheme
+    | some v => .inl v
+    | none => .inr (heuristicOrder scheme)
+
+def hasWitness (scheme : Scheme) : Bool :=
+  match inspect scheme with
+  | .inl result | .inr result => result
+
+theorem inspect_exact_negative (scheme : Scheme) (no : inspect scheme = .inl false) :
+    ¬ ∃ t, scheme.Instance t := by
+  cases direct : exactGraph scheme with
+  | some verdict =>
+    have value : verdict = false := by simpa [inspect,direct] using no
+    exact exact_graph_negative scheme (value ▸ direct)
+  | none =>
+    cases normalized : GraphNormalize.decision scheme with
+    | none => simp [inspect,direct,normalized] at no
+    | some verdict =>
+      have value : verdict = false := by simpa [inspect,direct,normalized] using no
+      exact GraphNormalize.no_has_no_model scheme (value ▸ normalized)
 
 theorem priority_preserves_result (scheme : Scheme) :
     hasWitness scheme = previousCandidateOrder scheme := by
   cases first : exactGraph scheme with
   | none =>
     cases second : GraphNormalize.decision scheme with
-    | none => simpa [hasWitness,first,second] using heuristic_order_eq scheme first second
+    | none => simpa [hasWitness,inspect,first,second] using heuristic_order_eq scheme first second
     | some verdict =>
       cases verdict
       · have no : previousCandidateOrder scheme = false :=
           Bool.eq_false_iff.mpr (fun yes =>
             GraphNormalize.no_has_no_model scheme second (previous_witnessed scheme yes))
-        simp [hasWitness,first,second,no]
-      · simp [hasWitness,previousCandidateOrder,graphOrMixed,first,second]
+        simp [hasWitness,inspect,first,second,no]
+      · simp [hasWitness,inspect,previousCandidateOrder,graphOrMixed,first,second]
   | some verdict =>
     cases verdict
     · have no : previousCandidateOrder scheme = false :=
         Bool.eq_false_iff.mpr (fun yes =>
           exact_graph_negative scheme first (previous_witnessed scheme yes))
-      simp [hasWitness,first,no]
-    · simp [hasWitness,previousCandidateOrder,graphOrMixed,first]
+      simp [hasWitness,inspect,first,no]
+    · simp [hasWitness,inspect,previousCandidateOrder,graphOrMixed,first]
 
 theorem decided_original (scheme : Scheme) (answer : Bool)
     (known : exactGraph scheme = some answer) : hasWitness scheme = answer := by
-  simp [hasWitness,known]
+  simp [hasWitness,inspect,known]
 
 theorem decided_normalized (scheme : Scheme) (answer : Bool)
     (none : exactGraph scheme = Option.none) (known : GraphNormalize.decision scheme = some answer) :
     hasWitness scheme = answer := by
-  simp [hasWitness,none,known]
+  simp [hasWitness,inspect,none,known]
 
 theorem first_proposal_accepts (scheme : Scheme) (ready : verifies scheme (proposal scheme) = true) :
     hasWitness scheme = true := by
