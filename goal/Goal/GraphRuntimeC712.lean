@@ -21,6 +21,33 @@ theorem normalized_search_exact (s : Scheme) (ready : GraphNormalize.supported s
     LexicalWitness.hasWitness s = true ↔ ∃ t, s.Instance t :=
   ⟨LexicalWitness.witnessed s,normalized_search_complete s ready⟩
 
+/-- An exact negative on the original generated packet rules out
+typing of the source, not just this candidate. The independent Plain
+judgment supplies the only coverage premise. In particular, rewriting
+the input or retrying a second inference route cannot rescue it. -/
+theorem untypable_if_exact_negative (env : Env) (source : Expr)
+    (form : Plain env [] source) (pack : Packet (bodyWidth env source))
+    (built : emit env (bank env source) [] 0 source = some pack)
+    (no : GraphNormalize.decision ⟨bodyWidth env source,pack.bounds,pack.body⟩ = some false) :
+    ¬ ∃ t, Typing env source t := by
+  rintro ⟨t,typed⟩
+  obtain ⟨actual,u,emission,_,model,_⟩ := typed_plain_has_ground_model env source t form typed
+  have same : actual = pack := Option.some.inj (emission.symm.trans built)
+  subst actual
+  exact GraphNormalize.no_has_no_model _ no ⟨u,model⟩
+
+theorem public_rejects_if_exact_negative (env : Env) (source : Expr)
+    (form : Plain env [] source) (pack : Packet (bodyWidth env source))
+    (built : emit env (bank env source) [] 0 source = some pack)
+    (no : GraphNormalize.decision ⟨bodyWidth env source,pack.bounds,pack.body⟩ = some false) :
+    Impl.infer env source = .error .untypable := by
+  cases result : Impl.infer env source with
+  | error why => cases why; rfl
+  | ok returned =>
+    have ⟨inhabited,all⟩ := Impl.implemented_returns_are_sound env source returned result
+    obtain ⟨type,inst⟩ := inhabited
+    exact False.elim (untypable_if_exact_negative env source form pack built no ⟨type,all type inst⟩)
+
 /-- Grammar of the normalized actual packet replaces a search-success
 premise. The chosen witness is never added to the source inputs. -/
 theorem complete_normalized_lambda (env : Env) (body : Expr) (t : MonoTy)
@@ -90,6 +117,8 @@ def publicSuccess (other : Expr) : Bool :=
 #guard !publicSuccess (.record [])
 
 #print axioms normalized_search_exact
+#print axioms untypable_if_exact_negative
+#print axioms public_rejects_if_exact_negative
 #print axioms complete_normalized_lambda
 #print axioms complete_normalized_prepared_lambda
 #print axioms nested_tagged_term_typed

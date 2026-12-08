@@ -41,12 +41,18 @@ def demandsGraph {n : Nat} (program : List (Clause n)) : Problem n :=
   ⟨program.filterMap aliasEdge,[],[],[]⟩
 
 def inherited {n : Nat} (program : List (Clause n)) (i : Fin n) : List Demand :=
-  ((program.filterMap lowerDomain).filter (fun e => reached (demandsGraph program) n e.1 i)).map Prod.snd
+  valuesAt (sparseRows (demandsGraph program) (program.filterMap lowerDomain)) i
+
+theorem inherited_eq {n : Nat} (program : List (Clause n)) (i : Fin n) :
+    inherited program i =
+      ((program.filterMap lowerDomain).filter (fun e => reached (demandsGraph program) n e.1 i)).map Prod.snd :=
+  valuesAt_eq _ _ _
 
 theorem demand_inheritance_edge {n : Nat} (program : List (Clause n))
     (i j : Fin n) (left right : Ty (Fin n) .producer)
     (seen : Clause.call j (.param i) left right ∈ program)
     (d : Demand) (prior : d ∈ inherited program i) : d ∈ inherited program j := by
+  rw [inherited_eq] at prior ⊢
   obtain ⟨seed,proven,rfl⟩ := List.mem_map.mp prior
   obtain ⟨ground,path⟩ := List.mem_filter.mp proven
   let graph := demandsGraph program
@@ -59,6 +65,7 @@ theorem demand_inheritance_seed {n : Nat} (program : List (Clause n))
     (seen : Clause.call i t l r ∈ program) (solid : close t = some d) : d ∈ inherited program i := by
   have seed : (i,d) ∈ program.filterMap lowerDomain :=
     List.mem_filterMap.mpr ⟨_,seen,by simp [lowerDomain,solid]⟩
+  rw [inherited_eq]
   exact List.mem_map.mpr ⟨_,List.mem_filter.mpr ⟨seed,reaches_self _ _ _⟩,rfl⟩
 
 private theorem edge_from_call {n : Nat} (program : List (Clause n))
@@ -119,6 +126,7 @@ theorem needs_inherited {n : Nat} (program : List (Clause n)) (a : Assignment n)
     (accepted : Accepts CastTable.empty p (a .demand i)) :
     ∀ d ∈ inherited program i, Accepts CastTable.empty p d := by
   intro d h
+  rw [inherited_eq] at h
   obtain ⟨row,known,rfl⟩ := List.mem_map.mp h
   obtain ⟨source,path⟩ := List.mem_filter.mp known
   obtain ⟨symbol,l,r,written,closed⟩ := seed_from_call program row source
@@ -127,29 +135,28 @@ theorem needs_inherited {n : Nat} (program : List (Clause n)) (a : Assignment n)
     FunctionOrder.sub_arrow_accepts_argument (valid _ written) acceptsRow
   simpa only [closed_subst symbol row.2 closed a] using exactSeed
 
-def reduce {n : Nat} (program : List (Clause n)) : Clause n → List (Bound (Fin n))
-  | .call _ _ l r => [.subtype l r]
-  | .accept i p => (inherited program i).map (fun d => .accepts p (MonomorphicCtor.liftClosed d))
-  | .raw b => [b]
+/-- One row per written constraint. Even an acceptance with many
+inherited requirements is represented once, by their closed meet. -/
+def reduceWith {n : Nat} (lookup : Fin n → List Demand) : Clause n → Bound (Fin n)
+  | .call _ _ l r => .subtype l r
+  | .accept i p => .accepts p (MonomorphicCtor.liftClosed (demandMeet (lookup i)))
+  | .raw b => b
+
+def reduce {n : Nat} (program : List (Clause n)) : Clause n → Bound (Fin n) :=
+  reduceWith (inherited program)
 
 theorem restrict_model {n : Nat} (program : List (Clause n)) (a : Assignment n)
-    (valid : ClauseTruth program a) : BoundTruth (program.flatMap (reduce program)) a := by
+    (valid : ClauseTruth program a) : BoundTruth (program.map (reduce program)) a := by
   intro b used
-  obtain ⟨c,seen,projected⟩ := List.mem_flatMap.mp used
+  obtain ⟨c,seen,rfl⟩ := List.mem_map.mp used
   have row := valid c seen
   cases c with
-  | raw r =>
-    have equal : b=r := List.mem_singleton.mp projected
-    subst b
-    exact row
-  | call i d l r =>
-    have equal : b=.subtype l r := List.mem_singleton.mp projected
-    subst b
-    exact FunctionOrder.sub_arrow_result row
+  | raw r => exact row
+  | call i d l r => exact FunctionOrder.sub_arrow_result row
   | accept i p =>
-    obtain ⟨d,needed,rfl⟩ := List.mem_map.mp projected
-    have clean := needs_inherited program a valid (p.subst a) i row d needed
-    simpa only [Apply.Holds,MonomorphicCtor.subst_lift_closed] using clean
+    have clean := (meet_acceptance (p.subst a) (inherited program i)).mpr
+      (needs_inherited program a valid (p.subst a) i row)
+    simpa only [reduce,reduceWith,Apply.Holds,MonomorphicCtor.subst_lift_closed] using clean
 
 def complete {n : Nat} (program : List (Clause n)) (a : Assignment n) : Assignment n :=
   fun p i => if (pins program).contains i.val then a p i else
@@ -213,15 +220,15 @@ private theorem meet_inclusion (old new : List Demand)
 
 theorem reconstruct {n : Nat} (program : List (Clause n)) (a : Assignment n)
     (supported : safe program = true)
-    (good : BoundTruth (program.flatMap (reduce program)) a) :
+    (good : BoundTruth (program.map (reduce program)) a) :
     ClauseTruth program (complete program a) := by
   intro c authored
   have shape : admissible (pins program) c = true := List.all_eq_true.mp supported c authored
-  have inheritedRow : ∀ row ∈ reduce program c, Apply.Holds a row :=
-    fun b there => good b (List.mem_flatMap.mpr ⟨c,authored,there⟩)
+  have inheritedRow : Apply.Holds a (reduce program c) :=
+    good _ (List.mem_map.mpr ⟨c,authored,rfl⟩)
   cases c with
   | raw b =>
-    have yes : Apply.Holds a b := inheritedRow b List.mem_cons_self
+    have yes : Apply.Holds a b := inheritedRow
     cases b with
     | subtype p q =>
       have l := unchanged program a _ authored p (fun _ h => List.mem_append_left _ h)
@@ -238,7 +245,7 @@ theorem reconstruct {n : Nat} (program : List (Clause n)) (a : Assignment n)
     have right := unchanged program a _ authored r (fun _ h => by
       cases d <;> first | exact List.mem_append_right _ h |
         exact List.mem_append_right _ (List.mem_append_right _ h))
-    have outputs : Subtype (l.subst a) (r.subst a) := inheritedRow (.subtype l r) List.mem_cons_self
+    have outputs : Subtype (l.subst a) (r.subst a) := inheritedRow
     obtain ⟨fresh,source⟩ := call_eligible _ i d l r shape
     change Subtype (.arrow (d.subst (complete program a)) (l.subst (complete program a)))
       (.arrow (complete program a .demand i) (r.subst (complete program a)))
@@ -261,16 +268,16 @@ theorem reconstruct {n : Nat} (program : List (Clause n)) (a : Assignment n)
     have fresh : i.val ∉ pins program := by simpa [admissible] using shape
     have source := unchanged program a _ authored p (fun _ h => h)
     change Accepts CastTable.empty (p.subst (complete program a)) (complete program a .demand i)
-    rw [source,demand_for program a i fresh,meet_acceptance]
-    intro d seen
-    have generated : Bound.accepts p (MonomorphicCtor.liftClosed d) ∈ reduce program (.accept i p) :=
-      List.mem_map.mpr ⟨d,seen,rfl⟩
-    have fits := inheritedRow _ generated
-    simpa only [Apply.Holds,MonomorphicCtor.subst_lift_closed] using fits
+    rw [source,demand_for program a i fresh]
+    simpa only [reduce,reduceWith,Apply.Holds,MonomorphicCtor.subst_lift_closed] using inheritedRow
 
 def prepare (s : Scheme) : Scheme :=
   let program := s.bounds.map GraphClosedCall.read
-  ⟨s.parameters,program.flatMap (reduce program),s.body⟩
+  let cached := sparseRows (demandsGraph program) (program.filterMap lowerDomain)
+  ⟨s.parameters,program.map (reduceWith (valuesAt cached)),s.body⟩
+
+theorem prepare_bound_count (s : Scheme) :
+    (prepare s).bounds.length = s.bounds.length := by simp [prepare]
 
 /-- Exact for the demand-only graph grammar, including cycles. The
 closed arguments and bounds are still checked by subsequent ordinary
@@ -284,7 +291,7 @@ theorem prepare_equisatisfiable (s : Scheme) (front : active s = true) :
     let built := complete program a
     refine ⟨s.body.subst built,built,compatible program a good,?_,rfl⟩
     intro b seen
-    have checked : BoundTruth (program.flatMap (reduce program)) a := by
+    have checked : BoundTruth (program.map (reduce program)) a := by
       intro c written
       cases c <;> exact holds _ written
     have full := reconstruct program a safeProgram checked
@@ -300,6 +307,7 @@ theorem prepare_equisatisfiable (s : Scheme) (front : active s = true) :
     have residual := restrict_model program a each c used
     cases c <;> exact residual
 
+#print axioms prepare_bound_count
 #print axioms prepare_equisatisfiable
 #print axioms demand_inheritance_edge
 

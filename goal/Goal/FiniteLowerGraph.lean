@@ -174,6 +174,165 @@ theorem closes_at_slots {n : Nat} (p : Problem n) : closed p n = true := by
     simp [before,old]
   · cases flag : reached p n i e.1 <;> simp_all
 
+/-- Compare raw natural slot IDs; the bundled Fin order instance brings
+classical proofs into terms even when used only for its Boolean equality. -/
+def slotContains {n : Nat} (seen : List (Fin n)) (i : Fin n) : Bool :=
+  seen.any (fun k => k.val == i.val)
+
+private theorem slotContains_iff {n : Nat} {seen : List (Fin n)} {i : Fin n} :
+    slotContains seen i = true ↔ i ∈ seen := by
+  unfold slotContains
+  constructor
+  · intro hit
+    obtain ⟨k,there,same⟩ := List.any_eq_true.mp hit
+    exact Fin.ext (beq_iff_eq.mp same) ▸ there
+  · intro there
+    exact List.any_eq_true.mpr ⟨i,there,by simp⟩
+
+/-- Close a row without enumerating the ambient slot space. Each
+productive pass takes all edges from reached sources out of pending,
+so the number of written edges, not the largest slot ID, bounds fuel. -/
+def sparseClose {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
+    (seen : List (Fin n)) : List (Fin n) :=
+  match fuel with
+  | 0 => seen
+  | fuel' + 1 =>
+    let active := pending.filter (fun e => slotContains seen e.1)
+    if active.isEmpty then seen
+    else sparseClose fuel' (pending.filter (fun e => !slotContains seen e.1))
+      (seen ++ active.map Prod.snd)
+termination_by structural fuel
+
+private theorem sparse_keeps {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
+    (seen : List (Fin n)) : seen ⊆ sparseClose fuel pending seen := by
+  induction fuel generalizing pending seen with
+  | zero => exact fun _ m => m
+  | succ fuel ih =>
+    intro i prior
+    simp only [sparseClose]
+    split
+    · exact prior
+    · apply ih _ _
+      exact List.mem_append_left _ prior
+
+private theorem filter_drops_one {α : Type} (xs : List α) (p : α → Bool)
+    (hit : ∃ x ∈ xs, p x = true) : (xs.filter fun x => !p x).length < xs.length := by
+  have atMost := List.length_filter_le (p := fun x => !p x) (l := xs)
+  obtain ⟨x,used,on⟩ := hit
+  have different : (xs.filter fun x => !p x).length ≠ xs.length := by
+    intro equal
+    have stays := List.length_filter_eq_length_iff.mp equal x used
+    simp [on] at stays
+  omega
+
+private theorem sparse_sealed {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
+    (seen : List (Fin n)) (room : pending.length ≤ fuel) :
+    ∀ e ∈ pending, e.1 ∈ sparseClose fuel pending seen → e.2 ∈ sparseClose fuel pending seen := by
+  induction fuel generalizing pending seen with
+  | zero =>
+    have empty : pending = [] := List.length_eq_zero_iff.mp (by omega)
+    simp [empty]
+  | succ fuel ih =>
+    let active := pending.filter (fun e => slotContains seen e.1)
+    by_cases quiet : active.isEmpty = true
+    · intro e used source
+      have old : e.1 ∈ seen := by
+        change e.1 ∈ (if active.isEmpty then seen else _) at source
+        simpa only [quiet,ite_true] using source
+      have fired : e ∈ active := List.mem_filter.mpr ⟨used,slotContains_iff.mpr old⟩
+      have none : active = [] := List.isEmpty_iff.mp quiet
+      simp [none] at fired
+    · have existsActive : ∃ e ∈ pending, slotContains seen e.1 = true := by
+        cases h : active with
+        | nil => simp [h] at quiet
+        | cons e rest =>
+          have item : e ∈ active := h ▸ List.mem_cons_self
+          obtain ⟨on,ready⟩ := List.mem_filter.mp item
+          exact ⟨e,on,ready⟩
+      let left := pending.filter (fun e => !slotContains seen e.1)
+      let now := seen ++ active.map Prod.snd
+      have fit : left.length ≤ fuel := by
+        have strict := filter_drops_one pending (fun e => slotContains seen e.1) existsActive
+        change left.length < pending.length at strict
+        omega
+      have step : sparseClose (fuel+1) pending seen = sparseClose fuel left now := by
+        change (if active.isEmpty then seen else sparseClose fuel left now) = _
+        split
+        · contradiction
+        · rfl
+      intro e used source
+      rw [step] at source ⊢
+      by_cases before : slotContains seen e.1 = true
+      · have took : e ∈ active := List.mem_filter.mpr ⟨used,before⟩
+        apply sparse_keeps fuel left now
+        exact List.mem_append_right _ (List.mem_map.mpr ⟨e,took,rfl⟩)
+      · have blocked : !slotContains seen e.1 = true := by
+          cases matchBool : slotContains seen e.1 with
+          | false => rfl
+          | true => exact False.elim (before matchBool)
+        have later : e ∈ left := List.mem_filter.mpr ⟨used,blocked⟩
+        exact ih left now fit e later source
+
+private theorem sparse_sound {n : Nat} (p : Problem n) (i : Fin n) (fuel : Nat)
+    (pending : List (Fin n × Fin n)) (seen : List (Fin n))
+    (subset : pending ⊆ p.links) (justified : ∀ j ∈ seen, reached p n i j = true) :
+    ∀ j ∈ sparseClose fuel pending seen, reached p n i j = true := by
+  induction fuel generalizing pending seen with
+  | zero => exact justified
+  | succ fuel ih =>
+    simp only [sparseClose]
+    intro j found
+    split at found
+    · exact justified j found
+    · refine ih _ _ ?_ ?_ j found
+      · intro e later
+        exact subset (List.mem_filter.mp later).1
+      · intro j fresh
+        rcases List.mem_append.mp fresh with earlier | added
+        · exact justified j earlier
+        · obtain ⟨e,picked,rfl⟩ := List.mem_map.mp added
+          obtain ⟨fromPending,fromSeen⟩ := List.mem_filter.mp picked
+          exact reaches_after_edge p n (closes_at_slots p) i e (subset fromPending)
+            (justified _ (slotContains_iff.mp fromSeen))
+
+private theorem dense_in_sealed {n : Nat} (p : Problem n) (i : Fin n)
+    (row : List (Fin n)) (origin : i ∈ row)
+    (sealed : ∀ e ∈ p.links, e.1 ∈ row → e.2 ∈ row) (k : Nat) (j : Fin n)
+    (reach : reached p k i j = true) : j ∈ row := by
+  induction k generalizing j with
+  | zero =>
+    have equal : i.val = j.val := by simpa [reached,reachVector] using reach
+    exact (Fin.ext equal) ▸ origin
+  | succ k ih =>
+    simp only [reached,reachVector,propagate,Vector.getElem_ofFn] at reach
+    rcases Bool.or_eq_true_iff.mp reach with old | new
+    · exact ih _ old
+    · obtain ⟨e,used,test⟩ := List.any_eq_true.mp new
+      obtain ⟨which,prior⟩ := Bool.and_eq_true_iff.mp test
+      exact (Fin.ext (beq_iff_eq.mp which)) ▸ sealed e used (ih _ prior)
+
+/-- Extensional match to the previously verified dense closure, for
+every finite graph, including duplicates, isolated slots and cycles. -/
+def sparseRow {n : Nat} (p : Problem n) (i : Fin n) : List (Fin n) :=
+  sparseClose p.links.length p.links [i]
+
+def sparseReached {n : Nat} (p : Problem n) (i j : Fin n) : Bool :=
+  slotContains (sparseRow p i) j
+
+theorem sparseReached_eq {n : Nat} (p : Problem n) (i j : Fin n) :
+    sparseReached p i j = reached p n i j := by
+  apply Bool.eq_iff_iff.mpr
+  rw [sparseReached,sparseRow,slotContains_iff]
+  constructor
+  · apply sparse_sound p i _ _ _ (fun _ mem => mem)
+    intro slot mem
+    have same := List.mem_singleton.mp mem
+    subst slot
+    exact reaches_self p n i
+  · exact dense_in_sealed p i _
+      (sparse_keeps _ _ _ List.mem_cons_self)
+      (sparse_sealed _ _ _ (Nat.le_refl _)) n j
+
 def join : List MonoTy → MonoTy
   | [] => .never
   | x::xs => .union x (join xs)
@@ -225,9 +384,35 @@ theorem below_model {n : Nat} (p : Problem n) (steps : Nat) (a : Fin n → MonoT
   exact Order.subtype_trans (valid.seed seed original)
     (reach_preserves p steps a valid.link seed.1 j arrived)
 
+def checksWith {n : Nat} (p : Problem n) (assignment : Fin n → MonoTy) : Bool :=
+  p.upper.all (fun e => SubtypeWitness.check (assignment e.1) e.2) &&
+    p.demands.all (fun e => GroundCheck.accepts (assignment e.1) e.2)
+
 def checks {n : Nat} (p : Problem n) (steps : Nat) : Bool :=
-  p.upper.all (fun e => SubtypeWitness.check (least p steps e.1) e.2) &&
-    p.demands.all (fun e => GroundCheck.accepts (least p steps e.1) e.2)
+  checksWith p (least p steps)
+
+/-- Compute each written seed row once for all checking sites. -/
+def sparseRows {n : Nat} {A : Type} (p : Problem n) (seeds : List (Fin n × A)) :
+    List (List (Fin n) × A) :=
+  seeds.map (fun e => (sparseRow p e.1,e.2))
+
+def valuesAt {n : Nat} {A : Type} (cached : List (List (Fin n) × A)) (j : Fin n) : List A :=
+  (cached.filter (fun e => slotContains e.1 j)).map Prod.snd
+
+theorem valuesAt_eq {n : Nat} {A : Type} (p : Problem n)
+    (seeds : List (Fin n × A)) (j : Fin n) :
+    valuesAt (sparseRows p seeds) j = (seeds.filter (fun e => reached p n e.1 j)).map Prod.snd := by
+  have route (i : Fin n) : slotContains (sparseRow p i) j = reached p n i j :=
+    sparseReached_eq p i j
+  simp [valuesAt,sparseRows,List.filter_map,List.map_map,Function.comp_def,route]
+
+def sparseLeast {n : Nat} (p : Problem n) : Fin n → MonoTy :=
+  let cached := sparseRows p p.lower
+  fun j => join (valuesAt cached j)
+
+theorem sparseLeast_eq {n : Nat} (p : Problem n) (j : Fin n) :
+    sparseLeast p j = least p n j := by
+  simp [sparseLeast,least,seedTypes,valuesAt_eq]
 
 def upperDecidable {n : Nat} (p : Problem n) : Bool :=
   p.upper.all (fun e => RecordDecision.supported e.2)
@@ -284,13 +469,18 @@ theorem exact_at_slots {n : Nat} (p : Problem n) (supported : upperDecidable p =
     decide p n = some true ↔ ∃ a, Model p a :=
   exact_when_ready p n (closes_at_slots p) supported
 
-/-- The time-limited diagnostic above checks closure explicitly. The
-production bound is already proved, so it need not check its own clock. -/
+/-- Production starts only at written lower seeds and scans written
+edges. The dense solver remains an independent specification. -/
 def finish {n : Nat} (p : Problem n) : Option Bool :=
-  if upperDecidable p then some (checks p n) else none
+  if upperDecidable p then
+    let cached := sparseRows p p.lower
+    some (checksWith p (fun j => join (valuesAt cached j)))
+  else none
 
 theorem finish_eq {n : Nat} (p : Problem n) : finish p = decide p n := by
-  simp [finish,decide,closes_at_slots p]
+  have same : sparseLeast p = least p n := funext (sparseLeast_eq p)
+  change (if upperDecidable p then some (checksWith p (sparseLeast p)) else none) = _
+  simp [decide,closes_at_slots p,checks,same]
 
 theorem join_size (types : List MonoTy) :
     GroundCheck.nodeCount (join types) =
@@ -326,6 +516,10 @@ theorem finite_witness_size {n : Nat} (p : Problem n) (supported : upperDecidabl
 
 #print axioms below_model
 #print axioms closes_at_slots
+#print axioms sparseClose
+#print axioms sparseReached_eq
+#print axioms finish
+#print axioms finish_eq
 #print axioms finite_witness_size
 #print axioms exact_when_ready
 #print axioms rejection_is_semantic

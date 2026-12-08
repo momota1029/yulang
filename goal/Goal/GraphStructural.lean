@@ -167,12 +167,24 @@ private def width {n : Nat} : Bound (Fin n) → Nat
   | .subtype p q => GroundCheck.nodeCount p + GroundCheck.nodeCount q + 1
   | .accepts p q => GroundCheck.nodeCount p + GroundCheck.nodeCount q + 1
 
+/-- Closed intersections can already be checked as one written
+acceptance, on either a closed producer or a single slot. Preserve the
+packed form instead of expanding it and repeating the same producer. -/
+def keepPacked {n : Nat} : Bound (Fin n) → Bool
+  | .accepts p d@(.inter _ _) =>
+    (CloseWrittenType.close d).isSome &&
+      ((CloseWrittenType.close p).isSome || (CloseWrittenType.paramName p).isSome)
+  | _ => false
+
 def expand {n : Nat} (b : Bound (Fin n)) : List (Bound (Fin n)) :=
-  peel (width b) b
+  if keepPacked b then [b] else peel (width b) b
 
 theorem expand_exact {n : Nat} (a : Lexical.Assignment n) (b : Bound (Fin n)) :
-    Apply.Holds a b ↔ ∀ c ∈ expand b, Apply.Holds a c :=
-  peel_exact a _ b
+    Apply.Holds a b ↔ ∀ c ∈ expand b, Apply.Holds a c := by
+  unfold expand
+  split
+  · simp
+  · exact peel_exact a _ b
 
 def view (s : Scheme) : Scheme :=
   ⟨s.parameters,s.bounds.flatMap expand,s.body⟩

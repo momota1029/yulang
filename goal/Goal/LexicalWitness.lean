@@ -953,13 +953,15 @@ private def heuristicOrder (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme || checksJoinedRecord scheme ||
     (if preferSharedCall scheme then checksSharedCall scheme || treeCandidates scheme
       else treeCandidates scheme || checksSharedCall scheme) ||
-    checksFormal scheme || checksSplitProjection scheme || graphOrMixed scheme
+    checksFormal scheme || checksSplitProjection scheme || checksMixed scheme
 
 /-- Changing priority does not add/remove any witness or adjust the
 meaning of rejection. The Boolean result is identical on every scheme. -/
-private theorem heuristic_order_eq (scheme : Scheme) :
+private theorem heuristic_order_eq (scheme : Scheme)
+    (direct : exactGraph scheme = none) (normalized : GraphNormalize.decision scheme = none) :
     heuristicOrder scheme = previousCandidateOrder scheme := by
   unfold heuristicOrder previousCandidateOrder
+  simp only [graphOrMixed,direct,normalized,Option.getD_none]
   by_cases early : preferSharedCall scheme = true
   · simp only [early,ite_true]
     rw [Bool.or_comm (checksSharedCall scheme) (treeCandidates scheme)]
@@ -967,45 +969,27 @@ private theorem heuristic_order_eq (scheme : Scheme) :
 
 private theorem previous_witnessed (scheme : Scheme) (ok : previousCandidateOrder scheme = true) :
     ∃ type, scheme.Instance type := by
-  by_cases shared : checksSharedProjection scheme = true
-  · exact sharedProjection_instance scheme shared
-  · by_cases uniform : BottomCertificateC711.allUpper scheme = true
-    · exact BottomCertificateC711.witnessed scheme uniform
-    · by_cases commonCallable : checksJoinedCallable scheme = true
-      · exact joined_callable_instance scheme commonCallable
-      · by_cases commonRecord : checksJoinedRecord scheme = true
-        · exact joined_record_instance scheme commonRecord
-        · by_cases oldRecord : legacy_checksReplayRecord scheme = true
-          · exact legacy_checksReplayRecord_instance scheme oldRecord
-          · by_cases fast : verifies scheme (proposal scheme) = true
-            · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
-            · by_cases guided : verifies scheme (guidedProposal scheme) = true
-              · exact ⟨_,guided_instance scheme guided⟩
-              · by_cases back : verifies scheme (backwardsProposal scheme) = true
-                · exact ⟨_,checked_instance scheme _ (backwards_ok scheme) back⟩
-                · by_cases forward : verifies scheme (sourceOrderProposal scheme) = true
-                  · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) forward⟩
-                  · by_cases seeded : verifies scheme (seededProposal scheme) = true
-                    · exact ⟨_,seeded_instance scheme seeded⟩
-                    · by_cases reversed : verifies scheme (reverseSeededProposal scheme) = true
-                      · exact ⟨_,reverseSeeded_instance scheme reversed⟩
-                      · by_cases bottom : checksBottom scheme = true
-                        · exact checkedBottom_instance scheme bottom
-                        · by_cases projections : verifies scheme (combinedProjectionProposal scheme) = true
-                          · exact combinedProjection_instance scheme projections
-                          · by_cases nested : checksNested scheme = true
-                            · exact checksNested_instance scheme nested
-                            · by_cases recordReplay : checksReplayRecord scheme = true
-                              · exact checksReplayRecord_instance scheme recordReplay
-                              · by_cases shareCall : checksSharedCall scheme = true
-                                · exact sharedCall_instance scheme shareCall
-                                · by_cases formal : checksFormal scheme = true
-                                  · exact checked_formal_instance scheme formal
-                                  · by_cases joined : checksSplitProjection scheme = true
-                                    · exact split_projection_instance scheme joined
-                                    · exact graph_or_mixed_instance scheme (by
-                                        simpa [previousCandidateOrder,treeCandidates,shared,uniform,commonCallable,commonRecord,oldRecord,fast,guided,back,forward,seeded,reversed,bottom,
-                                          projections,recordReplay,nested,shareCall,formal,joined] using ok)
+  simp only [previousCandidateOrder,treeCandidates,Bool.or_eq_true] at ok
+  repeat' rcases ok with ok | ok
+  all_goals first
+    | exact sharedProjection_instance scheme ok
+    | exact BottomCertificateC711.witnessed scheme ok
+    | exact joined_callable_instance scheme ok
+    | exact joined_record_instance scheme ok
+    | exact legacy_checksReplayRecord_instance scheme ok
+    | exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) ok⟩
+    | exact ⟨_,guided_instance scheme ok⟩
+    | exact ⟨_,checked_instance scheme _ (backwards_ok scheme) ok⟩
+    | exact ⟨_,seeded_instance scheme ok⟩
+    | exact ⟨_,reverseSeeded_instance scheme ok⟩
+    | exact checkedBottom_instance scheme ok
+    | exact combinedProjection_instance scheme ok
+    | exact checksNested_instance scheme ok
+    | exact checksReplayRecord_instance scheme ok
+    | exact sharedCall_instance scheme ok
+    | exact checked_formal_instance scheme ok
+    | exact split_projection_instance scheme ok
+    | exact graph_or_mixed_instance scheme ok
 
 /-- An exact positive or negative result bypasses the heuristic search.
 Only the undecided branch evaluates any of the older candidates. -/
@@ -1022,7 +1006,7 @@ theorem priority_preserves_result (scheme : Scheme) :
   cases first : exactGraph scheme with
   | none =>
     cases second : GraphNormalize.decision scheme with
-    | none => simpa [hasWitness,first,second] using heuristic_order_eq scheme
+    | none => simpa [hasWitness,first,second] using heuristic_order_eq scheme first second
     | some verdict =>
       cases verdict
       · have no : previousCandidateOrder scheme = false :=

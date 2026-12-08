@@ -41,7 +41,7 @@ theorem mismatched_cycle_has_no_model : ¬ ∃ t, (cycle .bool).Instance t :=
 #guard succeeds 20 (.int 10)
 #guard !succeeds 20 (.bool false)
 #guard (raw 21 (.int 10)).any (fun s =>
-  s.parameters > 64 && (GraphNormalize.decision s).isNone)
+  s.parameters > 64 && GraphNormalize.decision s == some true)
 
 #print axioms cycle_has_finite_model
 #print axioms mismatched_cycle_has_no_model

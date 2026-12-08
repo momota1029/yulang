@@ -218,7 +218,7 @@ theorem saturate_exact (fuel : Nat) (s : Scheme) :
     · simpa [saturate,usable,someModel] using GraphFreeDemand.prune_equisatisfiable s
 
 def settle (fuel : Nat) (s : Scheme) : Option Scheme :=
-  if s.bounds.length ≤ 128 && GraphDomainClosure.active s then
+  if GraphDomainClosure.active s then
     match view (GraphDomainClosure.prepare s) with
     | none => none
     | some next => saturate fuel next
@@ -226,10 +226,9 @@ def settle (fuel : Nat) (s : Scheme) : Option Scheme :=
 
 theorem settle_exact (fuel : Nat) (s : Scheme) :
     someModel (settle fuel s) ↔ ∃ t, s.Instance t := by
-  by_cases early : (s.bounds.length ≤ 128 && GraphDomainClosure.active s) = true
-  · have eligible := (Bool.and_eq_true_iff.mp early).2
-    have back := (structural_model (GraphDomainClosure.prepare s)).trans
-      (GraphDomainClosure.prepare_equisatisfiable s eligible)
+  by_cases early : GraphDomainClosure.active s = true
+  · have back := (structural_model (GraphDomainClosure.prepare s)).trans
+      (GraphDomainClosure.prepare_equisatisfiable s early)
     cases seen : view (GraphDomainClosure.prepare s) with
     | none => simpa [settle,early,seen] using back
     | some next =>
@@ -250,64 +249,46 @@ theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance
   | some residual =>
     simpa [working,seen,someModel] using settle_exact (min 16 (s.parameters+1)) residual
 
-def eligible (s : Scheme) : Bool := s.parameters ≤ 64 && s.bounds.length ≤ 128
-
 def supported (s : Scheme) : Bool :=
-  eligible s && match working s with
+  match working s with
   | none => true
-  | some residual => residual.bounds.length ≤ 128 && FiniteGraphPacket.supported residual
+  | some residual => FiniteGraphPacket.supported residual
 
-/-- A second exact finite-graph decision after observation-preserving
-conjunct splitting and evaluation of static constraints. Exceeding either
-cap or encountering an unsupported residual returns `none`. -/
+/-- The exact sparse graph is limited by the written constraints, not
+an arbitrary cutoff on slot IDs or row count. The independent symbolic
+rewrite loop is still bounded; a residual outside the finite graph
+grammar remains undecided. -/
 def decision (s : Scheme) : Option Bool :=
-  if eligible s then
-    match working s with
-    | none => some false
-    | some residual =>
-      if residual.bounds.length ≤ 128 then FiniteGraphPacket.check residual else none
-  else none
+  match working s with
+  | none => some false
+  | some residual => FiniteGraphPacket.check residual
 
 theorem supported_is_decided (s : Scheme) : (decision s).isSome = supported s := by
-  unfold decision supported
-  by_cases room : eligible s = true
-  · simp only [room,Bool.true_and,ite_true]
-    cases h : working s with
-    | none => rfl
-    | some residual =>
-      by_cases fit : residual.bounds.length ≤ 128
-      · simp [fit,FiniteGraphPacket.supported_is_decision]
-      · simp [fit]
-  · have h : eligible s = false := Bool.eq_false_iff.mpr room
-    simp [h]
+  cases shape : working s with
+  | none => simp only [decision,supported,shape]; rfl
+  | some residual =>
+    simpa only [decision,supported,shape] using FiniteGraphPacket.supported_is_decision residual
 
 theorem yes_has_model (s : Scheme) (hit : decision s = some true) : ∃ t, s.Instance t := by
-  by_cases room : eligible s = true
-  · cases shaped : working s with
-    | none => simp [decision,room,shaped] at hit
-    | some residual =>
-      by_cases fit : residual.bounds.length ≤ 128
-      · have ran : FiniteGraphPacket.check residual = some true := by
-          simpa [decision,room,shaped,fit] using hit
-        apply (working_exact s).mp
-        simpa only [shaped,someModel] using FiniteGraphPacket.positive_model residual ran
-      · simp [decision,room,shaped,fit] at hit
-  · simp [decision,room] at hit
+  cases shape : working s with
+  | none => simp [decision,shape] at hit
+  | some residual =>
+    have passed : FiniteGraphPacket.check residual = some true := by
+      simpa only [decision,shape] using hit
+    apply (working_exact s).mp
+    rw [shape]
+    exact FiniteGraphPacket.positive_model residual passed
 
 theorem no_has_no_model (s : Scheme) (hit : decision s = some false) : ¬ ∃ t, s.Instance t := by
-  intro member
-  have valid := (working_exact s).mpr member
-  by_cases room : eligible s = true
-  · cases shaped : working s with
-    | none => simp only [shaped,someModel] at valid
-    | some residual =>
-      by_cases fit : residual.bounds.length ≤ 128
-      · have ran : FiniteGraphPacket.check residual = some false := by
-          simpa [decision,room,shaped,fit] using hit
-        exact FiniteGraphPacket.negative_impossibility residual ran
-          (by simpa only [shaped,someModel] using valid)
-      · simp [decision,room,shaped,fit] at hit
-  · simp [decision,room] at hit
+  intro model
+  have valid := (working_exact s).mpr model
+  cases shape : working s with
+  | none => rw [shape] at valid; exact valid
+  | some residual =>
+    have failed : FiniteGraphPacket.check residual = some false := by
+      simpa only [decision,shape] using hit
+    rw [shape] at valid
+    exact FiniteGraphPacket.negative_impossibility residual failed valid
 
 theorem positive_complete (s : Scheme) (ready : supported s = true)
     (real : ∃ t, s.Instance t) : decision s = some true := by

@@ -64,6 +64,60 @@ def succeeds (n : Nat) (v : Literal) : Bool :=
     (s.parameters,s.bounds.length,(GraphNormalize.working s).map (·.bounds.length),
       GraphNormalize.decision s))))
 
+/- The family theorem uses the same independent Plain judgment and
+solver completeness as production, not a guessed witness at each index. -/
+theorem relay_plain (k i : Nat) (flags : List Bool)
+    (visible : i < flags.length + env.locals.length) :
+    MixedMono.Plain env flags (relay k i) := by
+  induction k generalizing i flags with
+  | zero => exact visible
+  | succ k ih =>
+    change MixedMono.Plain env (true::flags) (relay k (i+1)) ∧ _
+    refine ⟨ih _ _ (by simp; omega), .inl rfl⟩
+
+theorem program_plain (k : Nat) (v : Literal) :
+    MixedMono.Plain env [] (program k v) := by
+  change MixedMono.Plain env [true] (.app (relay k 1) (casesArg v))
+  refine ⟨relay_plain k 1 [true] (by decide), .inr ⟨rfl,?_⟩⟩
+  change True ∧ ∃ mode, MixedMono.caseHead env
+    [(.wildcard,.lit (.int 7)),(.wildcard,.lit v)] = some mode ∧ _
+  exact ⟨True.intro,none,rfl,[],rfl,True.intro,[],rfl,True.intro,True.intro⟩
+
+theorem complete_relay_from_shape (k : Nat) (v : Int)
+    (shape : (raw k (.int v)).any GraphNormalize.supported = true) :
+    ∃ result, Impl.infer env (program k (.int v)) = .ok result := by
+  change (SharedSourceChecksC711.raw env
+    (.lam (.app (relay k 1) (casesArg (.int v))))).any GraphNormalize.supported = true at shape
+  apply GraphRuntimeC712.complete_normalized_lambda env (.app (relay k 1) (casesArg (.int v)))
+    (.arrow .any .bool) (program_plain k (.int v)) (every_relay_program_typed k v)
+  intro packet emitted
+  obtain ⟨actual,t,actualEq,noNeeds,_,_⟩ :=
+    MixedMono.typed_plain_has_ground_model env (.lam (.app (relay k 1) (casesArg (.int v))))
+      (.arrow .any .bool) (program_plain k (.int v)) (every_relay_program_typed k v)
+  have same : actual = packet := Option.some.inj (actualEq.symm.trans emitted)
+  subst actual
+  unfold SharedSourceChecksC711.raw at shape
+  rw [emitted] at shape
+  simp [noNeeds] at shape
+  exact shape
+
+#guard rawAnswer 21 (.int 7) true
+#guard rawAnswer 21 (.bool true) false
+#guard rawAnswer 64 (.int 7) true
+#guard rawAnswer 64 (.bool true) false
+#guard succeeds 21 (.int 7)
+#guard succeeds 64 (.int 7)
+
+-- This family exceeds both former raw caps without entering witness search.
+set_option maxRecDepth 8192 in
+#guard rawAnswer 160 (.int 7) true
+set_option maxRecDepth 8192 in
+#guard rawAnswer 160 (.bool true) false
+set_option maxRecDepth 8192 in
+#guard succeeds 160 (.int 7)
+
+#print axioms complete_relay_from_shape
+
 #print axioms every_relay_typed
 #print axioms every_relay_program_typed
 #print axioms GraphNormalize.saturate_exact
