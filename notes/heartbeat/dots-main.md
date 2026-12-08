@@ -3,9 +3,9 @@
 cycle: 695
 status: running
 started: 2026-12-08T04:34:07.068Z
-updated: 2026-12-08T04:54:07.069Z
-elapsed_min: 20.00
-activity: 実残余に合う具体的な型を積・矢印の正例で構成。入れ子について、任意の固定有限サンプルが失敗する反例を Lean で確認。
+updated: 2026-12-08T05:04:07.069Z
+elapsed_min: 30.00
+activity: 固定有限代表の限界を読み戻し済み。実際の残余を厳密な全称条件として読み替える試作の公開準備。
 workspace: /tmp/yulang-c695-work
 last_local_commit: none
-resume_hint: 固定 F と旧結果を変えない。失敗した有限カバーの代わりに、同じ残余の全称条件を明示して保存する。
+resume_hint: C695 stage2 の再現を保持。stage3 の保留説明を独立照合し、固定した family の残余受け渡しを検証する。
