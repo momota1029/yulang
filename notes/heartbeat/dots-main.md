@@ -3,10 +3,10 @@
 cycle: 711
 status: running
 started: 2026-12-08T21:31:51.180Z
-updated: 2026-12-08T21:32:15.457Z
-elapsed_min: 0.40
-activity: Reproduce the exact C710 executable axiom audit; remove the unintended Classical.choice dependency before higher-order completeness work.
+updated: 2026-12-08T21:41:51.182Z
+elapsed_min: 10.00
+activity: Restored the executable axiom gate and checked higher-order intersection comparisons. Proving a compact exact checker for demand bounds on acyclic shared types.
 workspace: goal/
 last_local_commit: none
-last_verified_code_commit: 294a054e3db5544e93576b7c4dc70c72efc51250
-resume_hint: Check I-148 item 5 against the exact C710 audit; frozen Main is unchanged and the implementation needs a constructive transitive dependency audit.
+last_verified_code_commit: 390e5e3f338089ee20b20a7d7756f55111048841
+resume_hint: C711 verified code includes the constructive Fin comparator. Compare the symbolic demand checker against GroundCheck on the expanded meaning, not by expanding at runtime.
