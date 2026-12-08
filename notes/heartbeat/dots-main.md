@@ -3,9 +3,9 @@
 cycle: 697
 status: running
 started: 2026-12-08T06:29:43Z
-updated: 2026-12-08T06:39:13.555Z
-elapsed_min: 9.51
-activity: send・多相 id・捕捉 record の三例を同じ構文走査で読戻し、実残余の全モデルと照合。
+updated: 2026-12-08T06:49:38.642Z
+elapsed_min: 19.93
+activity: 三つの実返却を照合済み。自由な行を差し引く別の AST では、現行の読戻しでは型を表せないことを Lean で証明。
 workspace: /tmp/yulang-c697-work
 last_local_commit: none
-resume_hint: 一般保証に向けて局所規則と変形対照を検証。外側の入口は未固定。
+resume_hint: 公開済みの反例を境に、必要な対照を残す構文上の作用域チェックと再検証を進める。
