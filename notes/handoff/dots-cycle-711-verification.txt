@@ -1,0 +1,4 @@
+C711 verification, concatenate in this order:
+dots-cycle-711-verification-1.txt
+dots-cycle-711-verification-2.txt
+dots-cycle-711-verification-3.txt
