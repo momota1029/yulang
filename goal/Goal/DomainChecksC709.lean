@@ -41,4 +41,23 @@ theorem singleton_ground_assignment_is_found :
   (.record (.cons 7 (.arrow .int .bool) .nil))
   (.record (.cons 7 (.arrow (.inter .int .bool) .bool) .nil)) == some true
 
+def selfDemand : Demand := .inter .int (.arrow .int .bool)
+
+theorem mixed_shape_self_domain_is_checked :
+    RecordDecision.check (.arrow .unit .bool) (.arrow selfDemand .bool) = some true ∧
+      Subtype (.arrow .unit .bool) (.arrow selfDemand .bool) := by
+  exact ⟨rfl,RecordDecision.check_sound _ _ rfl⟩
+
+theorem mixed_shape_has_observational_bottom_arguments (c : CastTable) (k : Nat)
+    (producer : MonoTy) (accepts : Accepts c producer selfDemand) (q : Probe) :
+    q.holdsAt c k producer :=
+  DisjointDomain.universal_from_disjoint selfDemand rfl c k producer (accepts k) q
+
+#guard RecordDecision.check (.arrow .unit .int)
+  (.arrow (.inter (.record .nil) (.arrow .int .bool)) .int) == some true
+#guard RecordDecision.check (.arrow .unit .int)
+  (.arrow (.inter (.record .nil) (.arrow .int .bool)) .bool) == some false
+#guard RecordDecision.check (.arrow .unit .bool)
+  (.arrow (.inter .int .bool) .bool) == some false
+
 end Yulang.Goal.DomainChecksC709

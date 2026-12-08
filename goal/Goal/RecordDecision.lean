@@ -4,7 +4,7 @@ import Goal.ArrowOrderExact
 import Goal.GroundCheck
 import Goal.ExactRecord
 import Goal.AtomUnionOrder
-import Goal.AtomDomain
+import Goal.DisjointDomain
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -32,16 +32,20 @@ theorem rigid_represents (d : Demand) (p : MonoTy) (selected : rigid d = some p)
 inductive DomainPlan where
   | represented (argument : MonoTy)
   | atomic (requirements : AtomDomain.Tree)
+  | impossible
 
 def domainPlan (d : Demand) : Option DomainPlan :=
   match rigid d with
   | some t => some (.represented t)
-  | none => (AtomDomain.read d).map .atomic
+  | none =>
+    if DisjointDomain.disjoint d then some .impossible
+    else (AtomDomain.read d).map .atomic
 
 def DomainPlan.check (plan : DomainPlan) (actual : Demand) : Bool :=
   match plan with
   | .represented t => GroundCheck.accepts t actual
   | .atomic tree => AtomDomain.within tree.heads actual
+  | .impossible => true
 
 theorem chosen_domain_exact (input target : Demand) (output desired : MonoTy)
     (plan : DomainPlan) (chosen : domainPlan target = some plan) :
@@ -55,14 +59,19 @@ theorem chosen_domain_exact (input target : Demand) (output desired : MonoTy)
     exact (ArrowOrderExact.rigid_domain_iff input target output desired arg
       (rigid_represents target arg r)).trans (and_congr (GroundCheck.accepts_iff _ _).symm Iff.rfl)
   | none =>
-    cases dec : AtomDomain.read target with
-    | none => simp [r,dec] at chosen
-    | some tree =>
-      simp [r,dec] at chosen
+    by_cases disjoint : DisjointDomain.disjoint target = true
+    · simp [r,disjoint] at chosen
       subst plan
-      rw [AtomDomain.read_type target tree dec]
-      exact (ArrowOrderExact.subtype_iff input tree.demand output desired).trans
-        (and_congr (AtomDomain.exact input tree) Iff.rfl)
+      exact (ArrowOrderExact.subtype_iff input target output desired).trans
+        (and_congr ⟨fun _ => rfl,fun _ => DisjointDomain.exact input target disjoint⟩ Iff.rfl)
+    · cases dec : AtomDomain.read target with
+      | none => simp [r,dec,disjoint] at chosen
+      | some tree =>
+        simp [r,dec,disjoint] at chosen
+        subst plan
+        rw [AtomDomain.read_type target tree dec]
+        exact (ArrowOrderExact.subtype_iff input tree.demand output desired).trans
+          (and_congr (AtomDomain.exact input tree) Iff.rfl)
 
 /- A closed fragment of the all-cast *target* type: top, rigid heads,
 bottom, records with supported payloads, and arrows with represented or atomic-conjunction demands and
