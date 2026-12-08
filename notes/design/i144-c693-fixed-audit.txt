@@ -1,0 +1,27 @@
+'Yulang.I144.C693.Structural.variant' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.computed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.branch' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.safe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.resume_returns_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.resume_returns_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.absent_keeps_real_residual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.actual_variant_indexed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.variant_indexed_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.actual_variant_inhabited' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.Controls.bad_inside' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.Controls.bad_actual_rejection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.Controls.bad_never_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.Controls.outside' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.Controls.outside_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.Controls.actual_original_residual' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.Structural.Controls.outside_exact_residual' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.RecordGap.typed_at_all_centers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.RecordGap.gap_inside' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C693.Structural.RecordGap.actual_unmodified_residual' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C693.Structural.RecordGap.refute_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C693.Structural.RecordGap.refute_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
