@@ -1,0 +1,11 @@
+import Yulang.I146UnifiedProgramReaderConformanceC703
+
+#print axioms Yulang.I146.C703.ProgramReader.no_extra_ground_case_is_enabled
+#print axioms Yulang.I146.C703.ProgramReader.there_is_one_checked_family_route
+#print axioms Yulang.I146.C703.ProgramReader.compare_with_any_genuine_incoming_residual
+#print axioms Yulang.I146.C703.ProgramReader.approved_trace_has_the_literal_annotation
+#print axioms Yulang.I146.C703.ProgramReader.all_eight_required_resolved_controls_use_the_single_reader
+#print axioms Yulang.I146.C703.ProgramReader.actual_extended_capture_program_is_not_a_registered_control
+#print axioms Yulang.I146.C703.ProgramReader.authentic_resume_and_the_reader_have_the_same_typed_models
+#print axioms Yulang.I146.C703.ProgramReader.any_same_mask_callback_trace_compares_to_the_real_resumed_packet
+#print axioms Yulang.I146.C703.ProgramReader.annotated_callback_retains_the_actual_all_arity_comparison
