@@ -36,12 +36,15 @@ def step {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
     setFunction a name (.arrow (input.subst a) (output.subst a))
   | .subtype (.param name) (.record (.cons label payload .nil)) =>
     setFunction a name (.record (.cons label (payload.subst a) .nil))
+  | .subtype (.param name) (.nominal family) =>
+    setFunction a name (.nominal family)
   | _ => a
 
 private theorem step_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (good : Intro.Compatible a) : Intro.Compatible (step a b) := by
   unfold step
   split
+  · exact setFunction_compatible _ _ _ good
   · exact setFunction_compatible _ _ _ good
   · exact setFunction_compatible _ _ _ good
   · exact good

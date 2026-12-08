@@ -199,11 +199,11 @@ theorem consArm {env : Env} {input out : MonoTy} {pat : Pattern} {e : Expr} {cod
     ArmsTyping env.enums (env.locals.map Binding.signature) input ((pat,e)::arms) out := by
   exact ArmsTyping.cons (locals := types codes) fits ((scope_iff _ _ _ _).mpr head) tail
 
-theorem typingOfArms (env : Env) (src : Expr) (family : Nat) (arms : List (Pattern × Expr))
+theorem localTypingOfArms (env : Env) (ctx : List Binding) (src : Expr) (family : Nat) (arms : List (Pattern × Expr))
     (out : MonoTy) (okay : header env family arms = true)
-    (initial : Typing env src (.nominal family))
-    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) arms out) :
-    Typing env (.caseE src arms) out := by
+    (initial : LocalTyping env.enums ctx src (Ty.nominal family : MonoTy))
+    (typed : ArmsTyping env.enums ctx (.nominal family) arms out) :
+    LocalTyping env.enums ctx (.caseE src arms) out := by
   obtain ⟨nonempty,cover⟩ := header_details env family arms okay
   refine LocalTyping.caseE initial nonempty ?_ typed
   rcases cover with ⟨⟨pat,body⟩,inside,seen⟩ | ⟨nominal,decl,source,seen,found⟩
@@ -214,6 +214,13 @@ theorem typingOfArms (env : Env) (src : Expr) (family : Nat) (arms : List (Patte
     obtain ⟨⟨pat,body⟩,inside,valid⟩ := found t lt
     refine ⟨(pat,body),inside,?_⟩
     cases pat <;> exact valid
+
+theorem typingOfArms (env : Env) (src : Expr) (family : Nat) (arms : List (Pattern × Expr))
+    (out : MonoTy) (okay : header env family arms = true)
+    (initial : Typing env src (.nominal family))
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) arms out) :
+    Typing env (.caseE src arms) out :=
+  localTypingOfArms env _ src family arms out okay initial typed
 
 private theorem arm_at {enums : List EnumDecl} {ctx : List Binding} {input out : MonoTy}
     {arms : List (Pattern × Expr)} (typed : ArmsTyping enums ctx input arms out)
@@ -242,6 +249,16 @@ theorem input_family {env : Env} {ctx : List Binding} {input out : MonoTy}
     have same : f=family := by simpa [tagged] using seen
     subst f
     exact matching.1
+
+theorem scoped_arm {env : Env} {ctx : List Binding} {family : Nat} {out : MonoTy} {arms : List (Pattern × Expr)}
+    (actual : ArmsTyping env.enums ctx (.nominal family) arms out)
+    (pat : Pattern) (body : Expr) (inside : (pat,body) ∈ arms) (codes : TypeRow)
+    (built : plan env family pat = some codes) :
+    LocalTyping env.enums ((types codes).map Binding.mono ++ ctx) body out := by
+  obtain ⟨vals,rel,bodyProof⟩ := arm_at actual (pat,body) inside
+  have eq := matches_unique env family pat vals (types codes) rel (plan_matches env family pat codes built)
+  subst vals
+  exact bodyProof
 
 theorem covered_arm {env : Env} {family : Nat} {out : MonoTy} {arms : List (Pattern × Expr)}
     (actual : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) arms out)

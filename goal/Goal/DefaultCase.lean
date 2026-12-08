@@ -38,4 +38,13 @@ theorem bind_body {enums : List EnumDecl} {ctx : List Binding} {b : Expr} {input
     subst_vars
     exact check
 
+theorem arms_subsume {enums : List EnumDecl} {ctx : List Binding} {input lower target : MonoTy}
+    {arms : List (Pattern × Expr)} (typed : ArmsTyping enums ctx input arms lower)
+    (below : Subtype lower target) : ArmsTyping enums ctx input arms target := by
+  induction arms with
+  | nil => exact ArmsTyping.nil
+  | cons hd tl ih =>
+    cases typed with
+    | cons ready head tail => exact ArmsTyping.cons ready (LocalTyping.subsume head below) (ih tail)
+
 end Yulang.Goal.DefaultCase

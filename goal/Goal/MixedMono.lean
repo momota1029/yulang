@@ -3,6 +3,7 @@ import Goal.ClosedValues
 import Goal.CapturedConstant
 import Goal.MonomorphicCtor
 import Goal.DefaultCase
+import Goal.ClosedCase
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -149,7 +150,7 @@ mutual
       max (if ClosedValues.closedIntro 0 rhs then Intro.binderCount rhs else 0)
         (max (valueBudget rhs) (valueBudget body))
     | .record rows => rowBudget rows
-    | .caseE lhs [(_,body)] => max (valueBudget lhs) (valueBudget body)
+    | .caseE lhs arms => max (valueBudget lhs) (armBudget arms)
     | _ => 0
   termination_by structural e => e
 
@@ -157,6 +158,11 @@ mutual
     | [] => 0
     | (_,head)::rest => max (valueBudget head) (rowBudget rest)
   termination_by structural rows => rows
+  def armBudget : List (Pattern × Expr) → Nat
+    | [] => 0
+    | (_,head)::rest => max (valueBudget head) (armBudget rest)
+  termination_by structural arms => arms
+
 end
 
 mutual
@@ -167,7 +173,7 @@ mutual
     | .letE rhs body => width bank rhs + width bank body
     | .record fields => widths bank fields
     | .field recv _ => 1+width bank recv
-    | .caseE lhs [(_,body)] => width bank lhs+width bank body
+    | .caseE lhs arms => width bank lhs + armWidths bank arms
     | _ => 0
   termination_by structural e => e
 
@@ -175,10 +181,45 @@ mutual
     | [] => 0
     | (_,head)::tail => width bank head+widths bank tail
   termination_by structural xs => xs
+  def armWidths (bank : Nat) : List (Pattern × Expr) → Nat
+    | [] => 0
+    | (_,head)::tail => width bank head + armWidths bank tail
+  termination_by structural xs => xs
+
 end
 
 def joinLet {n : Nat} (lhs rhs : Packet n) : Packet n :=
   ⟨rhs.body,lhs.bounds++rhs.bounds,lhs.needs++rhs.needs⟩
+
+def firstFamily : List (Pattern × Expr) → Option Nat
+  | [] => none
+  | (.ctor f _ _,_)::_ => some f
+  | _::tail => firstFamily tail
+
+def enumHead (env : Env) (arms : List (Pattern × Expr)) : Option Nat := do
+  let family ← firstFamily arms
+  if ClosedCase.header env family arms then some family else none
+
+theorem enumHead_checked (env : Env) (arms : List (Pattern × Expr)) (family : Nat)
+    (actual : enumHead env arms = some family) : ClosedCase.header env family arms = true := by
+  unfold enumHead at actual
+  cases found : firstFamily arms with
+  | none => simp [found] at actual
+  | some was =>
+    by_cases ready : ClosedCase.header env was arms = true
+    · simp [found,ready] at actual
+      subst was
+      exact ready
+    · simp [found,ready] at actual
+
+def closedFrames (n : Nat) (vals : List MonoTy) : List (Frame n) :=
+  vals.map (fun t => .mono (MonomorphicCtor.liftClosed t))
+
+def unionArms {n : Nat} (head tail : Packet n) : Packet n :=
+  ⟨.union head.body tail.body,head.bounds++tail.bounds,head.needs++tail.needs⟩
+
+def enumPacket {n : Nat} (family : Nat) (source arms : Packet n) : Packet n :=
+  ⟨arms.body,.subtype source.body (.nominal family)::(source.bounds++arms.bounds),source.needs++arms.needs⟩
 
 mutual
   def emit {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (start : Nat) : Expr → Option (Packet n)
@@ -249,7 +290,11 @@ mutual
       | none => none
       | some input =>
         (emit env bank (.mono input.body::frames) (start+width bank lhs) body).map (joinLet input)
-    | .caseE _ _ => none
+    | .caseE lhs arms => do
+      let family ← enumHead env arms
+      let source ← emit env bank frames start lhs
+      let packets ← emitArms env bank frames family (start+width bank lhs) arms
+      some (enumPacket family source packets)
   termination_by structural e => e
 
   def emitRows {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))
@@ -261,6 +306,16 @@ mutual
       | some piece =>
         (emitRows env bank frames (start+width bank e) tail).map (rowCons label piece)
   termination_by structural xs => xs
+  def emitArms {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (family start : Nat) :
+      List (Pattern × Expr) → Option (Packet n)
+    | [] => some ⟨.never,[],[]⟩
+    | (pattern,term)::rest => do
+      let codes ← ClosedCase.plan env family pattern
+      let head ← emit env bank (closedFrames n (ClosedCase.types codes) ++ frames) start term
+      let tail ← emitArms env bank frames family (start+width bank term) rest
+      some (unionArms head tail)
+  termination_by structural xs => xs
+
 end
 
 /-- The frame list has one element per source binder, whereas the demand
@@ -290,6 +345,18 @@ theorem Scope.shifted {n : Nat} {env : Env} {a : Assignment n} {demands : List D
   | computed scope ih => exact .computed ih
   | encoded proof scope ih => exact .encoded proof ih
   | captured pos term read found scope ih => exact .captured pos term read found ih
+
+theorem Scope.closed {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a demands frames ctx)
+    (types : List MonoTy) :
+    Scope env a demands (closedFrames n types++frames) (types.map Binding.mono++ctx) := by
+  induction types with
+  | nil => exact scope
+  | cons ty rest ih =>
+    have eq := MonomorphicCtor.subst_lift_closed ty a
+    change Scope env a demands (.mono (MonomorphicCtor.liftClosed ty)::(closedFrames n rest++frames))
+      (.mono ty::(rest.map Binding.mono++ctx))
+    simpa only [eq] using (Scope.computed (code := MonomorphicCtor.liftClosed ty) ih)
 
 theorem Scope.lambda {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
     {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
