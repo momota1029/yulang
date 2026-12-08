@@ -1,0 +1,13 @@
+import Yulang.I146RecordWidthGenericClosureC702
+#print axioms Yulang.I146.C702.Records.every_dropped_width_check_holds
+#print axioms Yulang.I146.C702.Records.discharge_changes_no_model_of_the_body
+#print axioms Yulang.I146.C702.Records.discharge_preserves_independent_source_meaning
+#print axioms Yulang.I146.C702.Records.afterWidth_reconstructs_exactly_the_unrestricted_formal
+#print axioms Yulang.I146.C702.Records.Open.actual_formal_record_visit
+#print axioms Yulang.I146.C702.Records.Open.old_collector_fails_on_the_real_bound_tail
+#print axioms Yulang.I146.C702.Records.Open.exact_repaired_draft_is_obtained_from_the_actual_ordinary_body
+#print axioms Yulang.I146.C702.Records.Open.repaired_record_lambda_has_its_independent_typing_models
+#print axioms Yulang.I146.C702.Records.Open.assigned_record_public_code_keeps_each_symbolic_origin
+#print axioms Yulang.I146.C702.Records.Open.actual_checked_lambda_can_return_any_formal_record_spine
+#print axioms Yulang.I146.C702.Records.Open.generic_repair_readback_is_the_actual_named_close
+#print axioms Yulang.I146.C702.Records.Open.exact_on_any_successful_one_formal_repair

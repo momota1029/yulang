@@ -11791,3 +11791,9 @@ import Yulang.I146GuardCheckedResidualComparisonC702
 import Yulang.I146FamilyRecordSpineC702
 import Yulang.I146FamilyRecordLedgerC702
 import Yulang.I146FamilyRecordPublicC702
+
+import Yulang.I146RecordWidthBeforeCloseC702
+import Yulang.I146OpenRecordSpineC702
+import Yulang.I146OpenRecordClosureReadbackC702
+import Yulang.I146RecordWidthGenericClosureC702
+import Yulang.I146RecordWidthRenamingC702

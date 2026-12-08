@@ -1,0 +1,6 @@
+import Yulang.I146RecordWidthRenamingC702
+#print axioms Yulang.I146.C702.Records.discharge_test_is_invariant_under_all_name_renamings
+#print axioms Yulang.I146.C702.Records.record_width_discharge_commutes_with_slot_renaming
+#print axioms Yulang.I146.C702.Records.moving_a_saved_poly_value_commutes_with_record_width_discharge
+#print axioms Yulang.I146.C702.Records.earlier_formal_is_not_renamed
+#print axioms Yulang.I146.C702.Records.two_successive_poly_uses_make_distinct_formal_names
