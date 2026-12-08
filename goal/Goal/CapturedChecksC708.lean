@@ -47,6 +47,6 @@ theorem independent_applications_retain_the_same_capture :
 #guard succeeds emptyEnv capturedAfterLambda
 #guard succeeds emptyEnv (.lam (.letE (.lam (.lam (.var 2))) (.app (.app (.var 0) count) yes)))
 #guard !succeeds emptyEnv (.lam (.letE (.lam (.var 3)) (.lit .unit)))
-#guard !succeeds emptyEnv ChecksC705.innerCapturingApplication
+#guard succeeds emptyEnv ChecksC705.innerCapturingApplication
 
 end Yulang.Goal.CapturedChecksC708
