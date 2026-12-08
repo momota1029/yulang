@@ -1,4 +1,4 @@
-import Yulang.Goal.Core
+import Yulang.Goal.Spec
 import Yulang.CommonSignedResidual
 
 /-!

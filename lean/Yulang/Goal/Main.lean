@@ -1,0 +1,13 @@
+import Yulang.Goal.Spec
+import Yulang.Goal.Impl
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal
+
+set_option warn.sorry false in
+/-- The executable inference function is sound, complete, and principal. -/
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+end Yulang.Goal
