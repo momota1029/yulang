@@ -11453,3 +11453,16 @@ import Yulang.I145StableSlotNamingC696
 import Yulang.I145NumberedRowsC696
 
 import Yulang.I145EscapingFreshnessC696
+
+import Yulang.I145EmitterAlgebraC697
+import Yulang.I145EmitterC697
+import Yulang.I145EmitterControlsC697
+import Yulang.I145EmitterDataC697
+import Yulang.I145EmitterReceiptC697
+import Yulang.I145LexicalReadbackC697
+import Yulang.I145NamedRowReadbackC697
+import Yulang.I145ParametricApplyC697
+import Yulang.I145ReadbackArrowC697
+import Yulang.I145ReadbackRowsC697
+import Yulang.I145SurfaceCheckC697
+import Yulang.I145ValueClampC697
