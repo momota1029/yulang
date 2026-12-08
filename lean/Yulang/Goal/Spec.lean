@@ -1,5 +1,3 @@
-import Yulang.CommonNominalFullDemand
-
 /-!
 # Statement-first pure core
 
@@ -51,90 +49,205 @@ mutual
     | (_, value) :: rest => value.isValue && fieldsAreValues rest
 end
 
-/-- Finite pure type syntax. The parameter carrier is empty for monotypes
-and finite for schemes. Enum heads are monomorphic and nominal. -/
-inductive Ty (α : Type) where
+/-- Producer types describe outputs. Demand types describe requirements. -/
+inductive Polarity where
+  | producer
+  | demand
+
+/-- Reverse an occurrence's polarity when entering a function domain. -/
+def Polarity.flip : Polarity → Polarity
+  | .producer => .demand
+  | .demand => .producer
+
+mutual
+  /-- Finite pure types indexed by occurrence polarity. Arrows reverse polarity
+  in their domain. Record fields have the polarity of the record. -/
+  inductive Ty (α : Type) : Polarity → Type where
+    | param {p} (name : α) : Ty α p
+    | int {p} : Ty α p
+    | bool {p} : Ty α p
+    | unit {p} : Ty α p
+    | never {p} : Ty α p
+    | any {p} : Ty α p
+    | arrow {p} (domain : Ty α p.flip) (codomain : Ty α p) : Ty α p
+    | union (left right : Ty α .producer) : Ty α .producer
+    | inter (left right : Ty α .demand) : Ty α .demand
+    | record {p} (fields : RecordTy α p) : Ty α p
+    | nominal {p} (family : Nat) : Ty α p
+
+  /-- A spine of required record fields, in source order. -/
+  inductive RecordTy (α : Type) : Polarity → Type where
+    | nil {p} : RecordTy α p
+    | cons {p} (label : Nat) (field : Ty α p) (rest : RecordTy α p) : RecordTy α p
+end
+
+/-- Closed producer types assigned to expressions. -/
+abbrev MonoTy := Ty Empty .producer
+
+/-- Closed requirements on values, including function domains. -/
+abbrev Demand := Ty Empty .demand
+
+mutual
+  /-- Substitute parameters simultaneously, preserving each occurrence's polarity. -/
+  def Ty.subst {α β : Type} (assign : (p : Polarity) → α → Ty β p) {p : Polarity} :
+      Ty α p → Ty β p
+    | .param name => assign p name
+    | .int => .int
+    | .bool => .bool
+    | .unit => .unit
+    | .never => .never
+    | .any => .any
+    | .arrow domain codomain => .arrow (domain.subst assign) (codomain.subst assign)
+    | .union left right => .union (left.subst assign) (right.subst assign)
+    | .inter left right => .inter (left.subst assign) (right.subst assign)
+    | .record fields => .record (fields.subst assign)
+    | .nominal family => .nominal family
+
+  /-- Substitute parameters in every field of a record spine. -/
+  def RecordTy.subst {α β : Type} {p : Polarity}
+      (assign : (p : Polarity) → α → Ty β p) : RecordTy α p → RecordTy β p
+    | .nil => .nil
+    | .cons label field rest => .cons label (field.subst assign) (rest.subst assign)
+end
+
+/-- Observable pure requirements. A call tests the result at its given
+argument. Field observations follow the first occurrence of a label. -/
+inductive Probe where
+  | trivial
+  | int
+  | bool
+  | unit
+  | records
+  | field (label : Nat) (payload : Probe)
+  | nominal (family : Nat)
+  | call (argument : MonoTy) (result : Probe)
+
+mutual
+  /-- Interpret a pure observation using the supplied comparison for call arguments. -/
+  def Probe.step (argumentFits : {p : Polarity} → MonoTy → Ty Empty p → Prop)
+      {p : Polarity} : Ty Empty p → Probe → Prop
+    | _, .trivial => True
+    | .param name, _ => nomatch name
+    | .never, _ => True
+    | .union left right, probe => Probe.step argumentFits left probe ∧ Probe.step argumentFits right probe
+    | .inter left right, probe => Probe.step argumentFits left probe ∨ Probe.step argumentFits right probe
+    | .int, .int | .bool, .bool | .unit, .unit => True
+    | .record _, .records => True
+    | .record fields, .field label payload => probeFields argumentFits fields label payload
+    | .nominal actual, .nominal expected => actual = expected
+    | .arrow domain codomain, .call argument result =>
+        argumentFits argument domain ∧ Probe.step argumentFits codomain result
+    | _, _ => False
+
+  private def probeFields (argumentFits : {p : Polarity} → MonoTy → Ty Empty p → Prop)
+      {p : Polarity} : RecordTy Empty p → Nat → Probe → Prop
+    | .nil, _, _ => False
+    | .cons label field rest, required, payload =>
+        if label = required then Probe.step argumentFits field payload
+        else probeFields argumentFits rest required payload
+end
+
+/-- Interpret one pure observation at a given argument-comparison depth.
+Each argument comparison tests inclusion at the preceding depth. -/
+def Probe.holdsAt : Nat → {p : Polarity} → Ty Empty p → Probe → Prop
+  | 0, _, type, probe => Probe.step (fun _ _ => True) type probe
+  | depth + 1, _, type, probe => Probe.step (fun argument domain =>
+      ∀ test, holdsAt depth domain test → holdsAt depth argument test) type probe
+
+/-- Every pure observation guaranteed by a type is also guaranteed by the
+available type. Used internally to read assumptions and correlate instantiations. -/
+private def Guarantees {p q : Polarity} (available : Ty Empty p) (required : Ty Empty q) : Prop :=
+  ∀ depth probe, Probe.holdsAt depth required probe → Probe.holdsAt depth available probe
+
+/-- A producer satisfies all observations required by a pure demand. -/
+def Accepts (producer : MonoTy) (demand : Demand) : Prop :=
+  Guarantees producer demand
+
+/-- Producer order, defined by inclusion of the pure demands a producer accepts. -/
+def Subtype (source target : MonoTy) : Prop :=
+  ∀ demand : Demand, Accepts target demand → Accepts source demand
+
+/-- A finite constraint on a producer against either a producer or a demand. -/
+inductive Bound (α : Type) where
+  | subtype (source target : Ty α .producer)
+  | accepts (source : Ty α .producer) (demand : Ty α .demand)
+
+/-- A rank-one result scheme with finitely many parameters and polar bounds.
+Parameters that occur only in the bounds are hidden from the result type. -/
+structure Scheme where
+  parameters : Nat
+  bounds : List (Bound (Fin parameters))
+  body : Ty (Fin parameters) .producer
+
+/-- An instance uses one polarity-preserving assignment for the body and all
+bounds. A parameter's demand view guarantees its producer view. -/
+def Scheme.Instance (scheme : Scheme) (type : MonoTy) : Prop :=
+  ∃ assign : (p : Polarity) → Fin scheme.parameters → Ty Empty p,
+    (∀ name, Guarantees (assign .demand name) (assign .producer name)) ∧
+    (∀ bound ∈ scheme.bounds, match bound with
+      | .subtype source target => Subtype (source.subst assign) (target.subst assign)
+      | .accepts source demand => Accepts (source.subst assign) (demand.subst assign)) ∧
+    scheme.body.subst assign = type
+
+/-- Annotation syntax in the pure core, with finite records and monomorphic
+nominal heads. Each constructor can be used in either polarity. -/
+inductive AnnotationTy (α : Type) where
   | param (name : α)
   | int
   | bool
   | unit
   | never
   | any
-  | arrow (domain codomain : Ty α)
-  | union (left right : Ty α)
-  | inter (left right : Ty α)
-  | emptyRecord
-  | record (label : Nat) (field tail : Ty α)
+  | arrow (domain codomain : AnnotationTy α)
+  | record (fields : List (Nat × AnnotationTy α))
   | nominal (family : Nat)
 
-/-- Closed types used by the declarative judgment. -/
-abbrev MonoTy := Ty Empty
+mutual
+  /-- Embed an annotation at the requested polarity. -/
+  def AnnotationTy.toTy {α : Type} (p : Polarity) : AnnotationTy α → Ty α p
+    | .param name => .param name
+    | .int => .int
+    | .bool => .bool
+    | .unit => .unit
+    | .never => .never
+    | .any => .any
+    | .arrow domain codomain => .arrow (domain.toTy p.flip) (codomain.toTy p)
+    | .record fields => .record (annotationFields p fields)
+    | .nominal family => .nominal family
 
-/-- Replace a type's parameter leaves simultaneously. -/
-def Ty.subst {α β : Type} (assign : α → Ty β) : Ty α → Ty β
-  | .param name => assign name
-  | .int => .int
-  | .bool => .bool
-  | .unit => .unit
-  | .never => .never
-  | .any => .any
-  | .arrow domain codomain => .arrow (domain.subst assign) (codomain.subst assign)
-  | .union left right => .union (left.subst assign) (right.subst assign)
-  | .inter left right => .inter (left.subst assign) (right.subst assign)
-  | .emptyRecord => .emptyRecord
-  | .record label field tail => .record label (field.subst assign) (tail.subst assign)
-  | .nominal family => .nominal family
+  private def annotationFields {α : Type} (p : Polarity) :
+      List (Nat × AnnotationTy α) → RecordTy α p
+    | [] => .nil
+    | (label, field) :: rest => .cons label (field.toTy p) (annotationFields p rest)
+end
 
-private def toCommon : MonoTy → CommonNominalFinite.Ty Unit
-  | .param name => nomatch name
-  | .int => .base .int
-  | .bool => .base .bool
-  | .unit => .base .unit
-  | .never => .bottom
-  | .any => .top
-  | .arrow domain codomain => .arrow (toCommon domain) () (toCommon codomain) ()
-  | .union left right => .union (toCommon left) (toCommon right)
-  | .inter left right => .inter (toCommon left) (toCommon right)
-  | .emptyRecord => .emptyRecord
-  | .record label field tail => .record label (toCommon field) (toCommon tail)
-  | .nominal family => .nominal family []
-
-/-- Demand-based subtyping of closed pure types. The single row has trivial
-inclusion. The imported relation quantifies every demand and rank. -/
-def Subtype (source target : MonoTy) : Prop :=
-  CommonNominalFullDemand.ProducerLe (fun _ _ => True) (toCommon source) (toCommon target)
-
-/-- A rank-one scheme with finitely many type parameters and subtype bounds.
-Parameters that occur only in the bounds are hidden from the result type. -/
-structure Scheme where
+/-- An input signature quantifies finitely many annotation variables. -/
+structure Signature where
   parameters : Nat
-  bounds : List (Ty (Fin parameters) × Ty (Fin parameters))
-  body : Ty (Fin parameters)
+  body : AnnotationTy (Fin parameters)
 
-/-- An instance substitutes the same assignment throughout the body and bounds.
-Subsumption is applied separately. -/
-def Scheme.Instance (scheme : Scheme) (type : MonoTy) : Prop :=
-  ∃ assign : Fin scheme.parameters → MonoTy,
-    (∀ bound ∈ scheme.bounds,
-      Subtype (bound.1.subst assign) (bound.2.subst assign)) ∧
-    scheme.body.subst assign = type
+/-- Instantiate an input signature with the same parameter discipline as a
+result scheme and an empty list of bounds. -/
+def Signature.Instance (signature : Signature) (type : MonoTy) : Prop :=
+  Scheme.Instance ⟨signature.parameters, [], signature.body.toTy .producer⟩ type
 
-/-- Constructor payload types for a nominal enum, ordered by tag index.
-Each constructor's arguments are ordered as written. -/
+/-- Closed constructor payload annotations for a nominal enum, ordered by tag
+index. Each constructor's arguments are ordered as written. -/
 structure EnumDecl where
-  constructors : List (List MonoTy)
+  constructors : List (List (AnnotationTy Empty))
 
 /-- The finite input environment of an already resolved expression.
 The head of `locals` is index zero. Enum declarations are indexed by family. -/
 structure Env where
-  locals : List Scheme
+  locals : List Signature
   enums : List EnumDecl
 
-/-- A local variable has a single type, an input signature, or a value
-right-hand side together with its captured binding context. -/
+/-- A local variable has a produced type, a parameter's input demand, an input
+signature, or a value right-hand side with its captured binding context. -/
 inductive Binding where
   | mono (type : MonoTy)
-  | signature (scheme : Scheme)
+  | parameter (input : Demand)
+  | signature (scheme : Signature)
   | poly (rhs : Expr) (captured : List Binding)
 
 private def Pattern.binds (enums : List EnumDecl) (type : MonoTy) :
@@ -143,8 +256,8 @@ private def Pattern.binds (enums : List EnumDecl) (type : MonoTy) :
   | .bind, types => types = [type]
   | .ctor family tag arity, types =>
       type = .nominal family ∧
-        ∃ decl, enums[family]? = some decl ∧ decl.constructors[tag]? = some types ∧
-          types.length = arity
+        ∃ decl args, enums[family]? = some decl ∧ decl.constructors[tag]? = some args ∧
+          types = args.map (AnnotationTy.toTy .producer) ∧ args.length = arity
 
 private def Pattern.isDefault : Pattern → Bool
   | .wildcard | .bind => true
@@ -168,47 +281,54 @@ private def Literal.type : Literal → MonoTy
 
 mutual
   /-- Independent declarative typing under fixed enum declarations and local
-  bindings. A value let reopens its right-hand side in its captured context at
-  each use. A computed let shares a single type. -/
-  inductive LocalTyping (enums : List EnumDecl) : List Binding → Expr → MonoTy → Prop where
-    | var {ctx index binding type} : ctx[index]? = some binding → BindingTyping enums binding type →
+  bindings. A producer judgment assigns a type and a demand judgment checks a
+  requirement. A value let reopens its right-hand side in its captured context
+  at each use. A computed let shares a single type. -/
+  inductive LocalTyping (enums : List EnumDecl) :
+      List Binding → Expr → {p : Polarity} → Ty Empty p → Prop where
+    | var {p ctx index binding} {type : Ty Empty p} : ctx[index]? = some binding → BindingTyping enums binding type →
         LocalTyping enums ctx (.var index) type
     | lit {ctx value} : LocalTyping enums ctx (.lit value) (Literal.type value)
-    | lam {ctx input output body} : LocalTyping enums (.mono input :: ctx) body output →
-        LocalTyping enums ctx (.lam body) (.arrow input output)
-    | app {ctx fn arg input output} : LocalTyping enums ctx fn (.arrow input output) → LocalTyping enums ctx arg input →
+    | lam {ctx input output body} : LocalTyping enums (.parameter input :: ctx) body output →
+        LocalTyping enums ctx (.lam body) (Ty.arrow (p := .producer) input output)
+    | app {ctx fn arg} {input : Demand} {output : MonoTy} : LocalTyping enums ctx fn (Ty.arrow (p := .producer) input output) → LocalTyping enums ctx arg input →
         LocalTyping enums ctx (.app fn arg) output
-    | letValue {ctx rhs type body output} : rhs.isValue = true → LocalTyping enums ctx rhs type →
+    | letValue {p ctx rhs} {type : MonoTy} {body} {output : Ty Empty p} : rhs.isValue = true → LocalTyping enums ctx rhs type →
         LocalTyping enums (.poly rhs ctx :: ctx) body output →
         LocalTyping enums ctx (.letE rhs body) output
-    | letMono {ctx rhs type body output} : LocalTyping enums ctx rhs type →
+    | letMono {p ctx rhs type body} {output : Ty Empty p} : LocalTyping enums ctx rhs type →
         LocalTyping enums (.mono type :: ctx) body output →
         LocalTyping enums ctx (.letE rhs body) output
     | record {ctx fields type} : FieldsTyping enums ctx fields type →
-        LocalTyping enums ctx (.record fields) type
-    | field {ctx source label type} : LocalTyping enums ctx source (.record label type .emptyRecord) →
+        LocalTyping enums ctx (.record fields) (.record type)
+    | field {ctx source label type} : LocalTyping enums ctx source (.record (.cons label type .nil)) →
         LocalTyping enums ctx (.field source label) type
     | ctor {ctx family tag decl args} : enums[family]? = some decl → decl.constructors[tag]? = some args →
-        LocalTyping enums ctx (.ctor family tag) (args.foldr .arrow (.nominal family))
+        LocalTyping enums ctx (.ctor family tag) (args.foldr (fun arg result => Ty.arrow (p := .producer) (arg.toTy .demand) result) (.nominal family))
     | caseE {ctx scrutinee input arms output} : LocalTyping enums ctx scrutinee input → arms ≠ [] →
         covered enums input arms → ArmsTyping enums ctx input arms output →
         LocalTyping enums ctx (.caseE scrutinee arms) output
     | subsume {ctx expr type target} : LocalTyping enums ctx expr type → Subtype type target →
         LocalTyping enums ctx expr target
+    | check {ctx expr source demand} : LocalTyping enums ctx expr source → Accepts source demand →
+        LocalTyping enums ctx expr demand
 
-  /-- A binding can be used at its stored type, at a signature instance, or at
-  any type derived for the value in its original context. -/
-  inductive BindingTyping (enums : List EnumDecl) : Binding → MonoTy → Prop where
+  /-- Read the type of a binding, use observations guaranteed by a parameter,
+  instantiate a signature, or recheck a value in its original context. -/
+  inductive BindingTyping (enums : List EnumDecl) :
+      Binding → {p : Polarity} → Ty Empty p → Prop where
     | mono {type} : BindingTyping enums (.mono type) type
-    | signature {scheme type} : Scheme.Instance scheme type → BindingTyping enums (.signature scheme) type
-    | poly {captured rhs type} : LocalTyping enums captured rhs type → BindingTyping enums (.poly rhs captured) type
+    | parameter {p input} {type : Ty Empty p} : Guarantees input type →
+        BindingTyping enums (.parameter input) type
+    | signature {scheme type} : Signature.Instance scheme type → BindingTyping enums (.signature scheme) type
+    | poly {p captured rhs} {type : Ty Empty p} : LocalTyping enums captured rhs type → BindingTyping enums (.poly rhs captured) type
 
-  /-- Record fields assemble a required-field spine in written order. -/
+  /-- Record fields assemble their producer types in written order. -/
   inductive FieldsTyping (enums : List EnumDecl) :
-      List Binding → List (Nat × Expr) → MonoTy → Prop where
-    | nil {ctx} : FieldsTyping enums ctx [] .emptyRecord
+      List Binding → List (Nat × Expr) → RecordTy Empty .producer → Prop where
+    | nil {ctx} : FieldsTyping enums ctx [] .nil
     | cons {ctx expr type fields target label} : LocalTyping enums ctx expr type → FieldsTyping enums ctx fields target →
-        FieldsTyping enums ctx ((label, expr) :: fields) (.record label type target)
+        FieldsTyping enums ctx ((label, expr) :: fields) (.cons label type target)
 
   /-- Every arm is checked against the same scrutinee and result type.
   Positional bindings are prepended in written order. -/

@@ -6,7 +6,7 @@
 
 ### 1. 健全性
 
-推論が成功したら、返った型のひな形には少なくとも一つ具体例があり、そのひな形から作れる型はどれも、同じ環境で型付けの規則から導ける。たとえば次の式には `int -> int` も `bool -> bool` も使える。
+推論が成功したら、返った型のひな形から具体的な型を一つ以上作れる。作れる型はすべて、同じ環境で型付けの規則から導ける。たとえばこの関数には `int -> int` と `bool -> bool` が付く。
 
 ```yulang
 \x -> x
@@ -14,7 +14,7 @@
 
 ### 2. 完全性
 
-型付けの規則で型を一つでも付けられる式なら、推論は同じ環境で成功する。たとえば次の式では、`id` の型を使うたびに選び直せるので、二つの field が違う型でも成功する。
+同じ環境で型を一つでも付けられる式なら、推論は成功する。下の `id` は使うたびに型を選べるので、二つの field には別々の型が付く。
 
 ```yulang
 my id = \x -> x
@@ -23,19 +23,18 @@ my id = \x -> x
 
 ### 3. 部分型付けまで含めた主型性
 
-規則で付けられる型はすべて、推論が実際に返したひな形から型を一つ作り、それを部分型付けで広げて得られる。たとえば下の関数には `{x: int} -> int` を作ってから、余分な field を持つ引数に限定した `{x: int, y: bool} -> int` も付けられる。
+規則で付けられる型はすべて、推論が返したひな形を具体化し、部分型付けで広げて得られる。下の関数なら、たとえば `{x: int} -> int` を具体化し、`{x: int, y: bool} -> int` に広げられる。
 
 ```yulang
 \r -> r.x
 ```
 
-完全性があるので、いつも失敗を返す実装は `1` で条件を破る。健全性と主型性を合わせると、どの式にも同じひな形を返す実装も通らない。たとえば `1` と `true` に共通して付けられる広い型 `any` だけでは、主型性が求める `int` と `bool` をそれぞれ取り戻せない。型を一つも表さないひな形での成功も健全性に反する。
 
 ## (b) 今回の範囲
 
 - 名前解決を済ませた式を受け取る。変数、ラムダ、関数適用、非再帰の `my`、整数・真偽値・unit、必須 field の record と field access が入る。`my` は構文上の値のときに一般化できる。外から捕まえた単相の型は各使用箇所で共有する。
 - 通常の `enum` は型引数なしに限る。constructor は値として取り出せて、引数が複数なら一つずつ渡せる。`case` は一つの enum の constructor を、引数位置の名前や `_` と合わせて照合できる。裸の名前や `_` で残りも受けられる。すべての腕を検査し、一つの結果型に広げる。腕の順序は構文に残す。
-- 型には `never`、`any`、関数、union、intersection、record、名前付きの enum が入る。型の木は有限とする。型引数付きの enum・list、再帰型、再帰する `my`、record の spread・省略可能な field、入れ子の pattern・guard・literal pattern、polymorphic variant、注釈の処理、role、method、cast、effect・operation・handler は今回の対象外。
+- 型は有限木とする。`never`、`any`、関数、必須 field の record、型引数なしの enum を扱う。union は正の位置、intersection は負の位置に置く。tuple、型引数付きの enum・list、再帰型、再帰する `my`、record の spread・省略可能な field、入れ子の pattern・guard・literal pattern、polymorphic variant、式の注釈の処理、role、method、cast、effect・operation・handler は今回の対象外。
 - 次の `case` は二つの constructor を覆い、結果は `int` になる。型を決める時点では、`answer::some 1` にも enum 全体の型 `answer` を使う。[仕様 §4.5](../../../spec/04-types.md#L160-L210)・[§3.7](../../../spec/03-expressions.md#L227-L268)・[§3b.4](../../../spec/03b-patterns.md#L98-L125)
 
 ```yulang
@@ -49,7 +48,7 @@ case answer::some 1:
 
 型付けは Simple-sub の宣言的規則を出発点とする。関数の引数を一つの型として扱い、適用で引数を関数の要求に合わせ、部分型付けで結果を広げる。推論の入口は Simple-sub の `typeTerm` と同様に環境と式だけを受け取り、上下の型の境界を扱って型のひな形か型エラーを返す。MLsub と Simple-sub の主型性はそれぞれの体系についての結果であり、この草案では yulang の規則も合わせて証明する必要がある。[Parreaux, ICFP 2020, §§3, 5.2–5.3](https://doi.org/10.1145/3409006)・[Dolan と Mycroft, POPL 2017, §§3–5](https://doi.org/10.1145/3009837.3009882)
 
-- **そのまま使う定義。** 値型を [`CommonNominalFinite.Ty`](../../../lean/Yulang/CommonNominalFinite.lean) に移し、[`CommonNominalFullDemand.ProducerLe`](../../../lean/Yulang/CommonNominalFullDemand.lean#L176-L193) で比較する。入力・出力の effect 行は `Unit` に固定する。比較の意味と仕様との差は (e) に記す。
+- **純粋な型の比較。** `Ty` の添字で正負を分ける。関数の入力だけ極性を反転し、record の field は外側の極性を保つ。型付け側は要求を添字付きの型で受け取れるので、各規則で整形式性を証明する前提を足す必要がない。関数適用では引数が要求を満たすことを検査し、ラムダの本体では引数の要求が保証する型を使える。[仕様 §4.7b](../../../spec/04-types.md#L286-L307)
 - **既存の規則を移した箇所。** [`Core.Expr`](../../../lean/Yulang/CoreExpr.lean) の、束縛位置を番号で参照する方法と腕の順序を引き継ぐ。元の構文には effect、cast、guard、default も入るので、今回の式・literal・pattern は別の小さな型にした。型付けの let は [`Inference.Typing`](../../../lean/Yulang/Inference.lean) に倣い、値の右辺はその定義時の環境で参照ごとに型付けし直す。計算する右辺は一つの型を全参照で共有する。未使用の右辺も型付けが要る。[`Core.Case.Typing`](../../../lean/Yulang/CoreCase.lean) からは型付けと網羅性をそれぞれ前提にする形を取り、今回の constructor の範囲に絞った。[仕様 §4.7](../../../spec/04-types.md#L251-L284)・[§10.5.1](../../../spec/10-inference-core.md#L148-L166)・[§3.7](../../../spec/03-expressions.md#L227-L268)
 - **新しく書いた定義。** 式と型の範囲、有限の環境と enum 宣言表、独立な `Typing`、型のひな形 `Scheme` と具体化を定義した。ひな形には型変数、型の上下関係を表す有限個の条件、結果の型を持たせる。これは Simple-sub が内部で追跡する境界を型のひな形として残す案で、条件付きの型という点では HM(X) に沿う。返却時点で型が一つ以上作れることを保証し、残す条件は具体化の意味に含める。型の条件が同じ型の集合を表せばよく、内部表現の一致は求めない。[Odersky・Sulzmann・Wehr, HM(X), 1999](https://graphsearch.epfl.ch/en/publication/5d9b1378-f5c5-43f5-9e76-b356c94e635a)・[仕様 §10.26.5](../../../spec/10-inference-core.md#L921-L979)
 - `Impl.infer : Env → Expr → Except InferError Scheme` は、Lean が終了を検査する計算可能な関数とする。呼び出し側は候補・制約・探索上限を渡さない。入口が最後の求解まで受け持ち、成功は具体化を少なくとも一つ持つ scheme に限る。未解決の義務を持ち越す場合は内部で明示して再開する。今回の公開結果は、具体化に部分型付けを適用して得られる型の範囲を表す。[仕様 §10.26.5 決定 1・5](../../../spec/10-inference-core.md#L921-L979)
@@ -70,25 +69,27 @@ case answer::some 1:
 - **Q6 値制限と捕捉。** 構文上の値の `my` だけを一般化できる。値の右辺は使用ごとに具体化し直せるが、外から捕捉した単相型は共有する。計算する右辺は一つの型を共有し、どちらの右辺も未使用であっても型検査する。決定 4 が effect 付き let の捕捉行と新鮮な行について定める共有と求解の境界は、この核では捕捉型と局所の型変数の区別に対応する。入口が scheme を返すこと自体は、計算する右辺の一般化を許可しない。[仕様 §4.7](../../../spec/04-types.md#L251-L259)・[§10.5.1](../../../spec/10-inference-core.md#L148-L166)・[§10.26.5 決定 4](../../../spec/10-inference-core.md#L963-L971)
 - **Q7 入力環境と重複 field。** 名前解決後の束縛位置、有限の署名表、enum 宣言表を受け取る。通常の record literal でも同名 field は書ける。先に書いた field が見え、隠れる側の式も型検査され、実行時には書いた順で評価される。現在のパーサは各項目を順に構文木へ残す。保存タグ `archive/proof-sprint-2026-11-04` の `crates/yu-hir/src/module/local_source.rs` にある旧 resolver は、`record_fields` と brace の lower で全項目を順序どおり保持し、回帰例 `{ width: outer, width: {} }` でも両方を保持する。現ブランチにはその Rust resolver はない。[仕様 §4.3](../../../spec/04-types.md#L76-L109)・[§10.26.5](../../../spec/10-inference-core.md#L921-L925)・[パーサの brace 項目](../../../crates/yu-syntax/src/statement.rs#L1450-L1538)
 - **Q8 不変区間と引き算。** 型引数なしの核で始めるため不変区間は保留し、行の引き算は effect のスケッチに置く。effect の段階では決定 3 に従い、未確定の family 型引数を一般化し、同じ中心を参照する型と行で量化変数を共有する。[仕様 §10.3.1–10.3.3](../../../spec/10-inference-core.md#L42-L87)・[§10.26.5 決定 3](../../../spec/10-inference-core.md#L951-L961)
+- **極性と順序。** union は正の位置、intersection は負の位置に置く。作る側の順序は、純粋核の要求をどこまで満たすかで決まる。[仕様 §4.7b](../../../spec/04-types.md#L286-L307)
+- **入力の署名。** 入力環境の署名は、この核で注釈に書ける形の本体と量化する型変数だけを持つ。境界は推論結果のひな形にだけ現れる。constructor の payload も閉じた注釈の形で宣言する。[仕様 §4.1](../../../spec/04-types.md#L14-L24)・[§4.8](../../../spec/04-types.md#L309-L313)
 
 ### 利用者に聞くこと
 
-今回の範囲ではなし。
+今回の範囲ではなし。有限の型で求解を終える手続きとその証明は (e) の課題として残る。
 
 ## (e) 証明と実装のリスク
 
-- **部分型付けの意味と仕様との差。** `S ≤ T` は、任意の観測深さと要求環境について、`T` が通る検査を `S` もすべて通ることをいう。検査は、たとえば「この field が読める」「この引数を受け取れる」「この結果の検査に通る」である。`never` はすべての検査を通り、`any` は自明な検査だけを通る。関数の入力は反変、出力は共変。同じ enum かは宣言 ID で比べる。record は要求された field を持てばよく、同名は先頭だけを観測する。tail の意味的同値は保たれ、`{} | never` と `{}` は置換できる。これらは仕様の要求ベースの順序・関数の変性・record 幅と整合する。差は、`Ty` に極性検査がなく、負位置の union や rigid でない要求側の record tail、record 以外の tail まで値として組み立てられること。また、比較は純粋核に構文のない role・optional field・マスクの観測も含む。仕様の純粋な比較との双方向の対応は未証明である。[仕様 §4.1](../../../spec/04-types.md#L14-L27)・[§4.3](../../../spec/04-types.md#L91-L109)・[§4.7b](../../../spec/04-types.md#L286-L307)・[§10.2](../../../spec/10-inference-core.md#L23-L40)・[観測の定義](../../../lean/Yulang/CommonNominalFullDemand.lean#L52-L190)・[record の合同性](../../../lean/Yulang/CommonNominalFullFiniteConstructors.lean#L185-L189)
-- **Q3 有限型での充足可能性。** この `Subtype` に対する任意の有限個の制約について、有限の閉じた型の代入が存在するかを決定する手続きは、今回の調査では確認できていない。閉じた型同士を比較できても、代入先の型の深さに上限がない。実際、与えられた境界をそのまま持ち、本体が `unit` の署名を環境の先頭に置くと、`.var 0` が型付けできることと、その境界が充足可能であることは同値になる。したがって外部署名を含む完全性には、推論器が生成する形だけを解く手続きでは足りない。MLsub の biunification と Simple-sub の境界伝播は出発点になるが、それぞれの型順序を使い、再帰型を認める。たとえば `a ≤ unit -> a` と `unit -> a ≤ a` には展開可能な再帰型 `μa. unit -> a` がある。今の順序で有限型がこの相互部分型を満たすなら、任意回数だけ関数の返り値をたどった存在検査には通り、その先を `int` と見なす検査には通らないはずである。有限木では十分深い二つの検査は同じ答えになるので、そのような有限型はない。有限解の存在を保存する求解と終了の証明が要る。[仕様 §10.26.5](../../../spec/10-inference-core.md#L921-L937)・[MLsub §§2・5](https://doi.org/10.1145/3009837.3009882)・[Simple-sub §§3.2–3.4・5.1](https://doi.org/10.1145/3409006)
-- **再帰型と自己適用。** Simple-sub は必要に応じて再帰型を推論する。一方、`\x -> x x` 自体はこの有限型の核でも成功しなければならない。`x : int & (int -> bool)` を置けば、一方の出現を `int -> bool`、もう一方を `int` として使え、全体に `(int & (int -> bool)) -> bool` が付く。自己適用や循環する境界を一律に拒否すると、この例で完全性を破る。また、この具体例一つを返すだけでは、主型性に必要な他の型を覆えない。たとえば `a ≤ a -> b` を保った `a -> b` は、有限の代入でこの型付けを表せる。再帰型でしか得られない型付けは、この有限型に関する完全性・主型性の量化の外にある。[Simple-sub §§2.3.2–2.3.3・3.4](https://doi.org/10.1145/3409006)
-- **分配束と主型性。** `ProducerLe` の相互部分型で同一視すると分配束になる。各検査について union は両方が通る場合、intersection は少なくとも一方が通る場合に通る。比較は各検査についての逆向きの包含なので、それぞれ最小上界・最大下界になり、論理の `∧` と `∨` の分配則が成り立つ。ただし MLsub の関数の等式までは保存されない。たとえば `(int -> unit) & (bool -> unit)` は `(int | bool) -> unit` の部分型にならない。要求に `int | bool` 全体を引数として渡せるか問うと、右辺は通るが左辺のどちらの関数も通らない。さらに負位置の union と正位置の intersection を許すため、MLsub の極性を使う制約分解をそのまま適用できない。[束の比較則](../../../lean/Yulang/CommonNominalFullFiniteConstructors.lean#L131-L163)・[引数の観測](../../../lean/Yulang/CommonNominalFullDemand.lean#L108-L131)・[MLsub 図 3・§§3.3・5.3](https://doi.org/10.1145/3009837.3009882)
-- **主型を得るための残りの証明。** 極性を課さないことだけで、境界付き scheme による主型性が失われるとはいえない。各部分式の型を変数にして型付け規則を包含制約へ写し、値の let の右辺を捕捉環境のまま使用ごとに展開すれば、型付けの全結果を一つの scheme に表せる見込みがある。値の単相 let の導出は、各参照で同じ右辺型を選ぶ一般化経路に含められる。平らな `case` では constructor arm があれば入力の enum ID が決まり、網羅性は arm と宣言表で調べられる。意図した生成器と型付けの双方向の対応、有限充足可能性の判定は未証明であり、分配性だけで固定した主型性が成立するとはいえない。[仕様 §10.5.1](../../../spec/10-inference-core.md#L148-L166)・[§10.26.5 決定 5](../../../spec/10-inference-core.md#L973-L979)
+- **要求が作る順序。** `S ≤ T` は、純粋核で `T` が満たす要求を `S` もすべて満たすことをいう。要求が表す観測は、基本型、enum の宣言 ID、record とその必須 field、指定した引数で呼んだときの結果に限る。これが §4.7b の定義を純粋核に限った順序であり、集合論的な部分型付けは加えていない。旧 `ProducerLe` は `int` と `bool` の両方を含む role を観測できるので、`int | bool` を `any` から区別できる。純粋核では両者に共通する要求は自明なものだけで、Lean の例で `any ≤ int | bool` を検査している。旧定義の、role などを含まない optional field の単独観測は、この核の普通の record では、自明な payload なら record 自体の確認に、それ以外なら必須 field の確認に帰着する。他の型を含む旧定義との包含関係全体は証明していない。[仕様 §4.3](../../../spec/04-types.md#L91-L109)・[§4.7b](../../../spec/04-types.md#L286-L307)・[旧観測](../../../lean/Yulang/CommonNominalFullDemand.lean#L52-L122)
+- **Q3 有限型での充足可能性。** 入力の `Signature` は境界を持たないため、境界を詰め込んだ署名を変数一つで参照して任意の充足可能性問題を渡す経路はなくなった。`infer` が引き受けるのは式から生じる義務である。型の合わない適用のように、生成される制約にも解がない場合がある。MLsub は極性つき制約を biunification で処理し、成功時は正負別の代入で制約を解き、失敗時は矛盾を報告する。Simple-sub も上下の境界を伝播して不整合を検出する。両者は再帰型も認めるため、それらの結果からこの核の有限の具体化が常に作れるとはいえない。生成される義務に有限解があるかを判定するか、同じことを保証する構成的な求解を示す必要がある。終了と、成功時の有限な具体化は未証明。[仕様 §10.26.5](../../../spec/10-inference-core.md#L921-L937)・[MLsub §§4.3–4.5](https://doi.org/10.1145/3009837.3009882)・[Simple-sub §§3.2–3.4・5.1](https://doi.org/10.1145/3409006)
+- **自己適用。** `\x -> x x` には `(int & (int -> bool)) -> bool` が付く。外側の関数の入力が負の位置なので intersection を置ける。同じ引数の一方の使用は `int -> bool` として読み、他方は `int` の要求を満たす。Lean の例はこの導出を検査している。循環する境界を一律に拒否する求解では完全性を失い得る。再帰型でしか得られない型付けは固定した定理の量化の外にある。[Simple-sub §§2.3.2–2.3.3・3.4](https://doi.org/10.1145/3409006)
+- **関数の等式。** 旧草案の `(int -> unit) & (bool -> unit)` と `(int | bool) -> unit` を作る側の型として比較する反例は組み立てられなくなった。前者は正の位置に intersection を置き、後者は負の位置に union を置くためである。後者を要求として読む場合、その引数は正の位置になるので union を置ける。この修正だけで MLsub の型等式や制約分解の正しさ全体が移るわけではない。[仕様 §4.7b](../../../spec/04-types.md#L286-L307)・[MLsub 図 3・§4.3](https://doi.org/10.1145/3009837.3009882)
+- **主型を得るための残りの証明。** 各部分式の型を変数にして型付け規則を極性つきの制約へ写すのが出発点となる。値の `my` は右辺を捕捉環境のまま使用ごとに展開し、捕捉した単相型を共有する。平らな `case` の constructor arm では入力の enum ID が決まり、網羅性は arm と宣言表で調べられる。生成した義務と宣言的な導出を双方向に対応させ、返った一つのひな形がすべての導出を覆うことを示す必要がある。[仕様 §10.5.1](../../../spec/10-inference-core.md#L148-L166)・[§10.26.5 決定 5](../../../spec/10-inference-core.md#L973-L979)
 
 ## (f) 固定ファイルの監査と反証の扱い
 
 所有者は承認コミットと固定ファイル二つの SHA-256 を記録する。この草案の `sha256sum` は次のとおり。
 
 ```text
-aaaba976fa315f66a75b72d7baffa157c306a93c61232145cb3f69e72b5a2328  lean/Yulang/Goal/Spec.lean
+c5c7f583c31db714acb057f6de0747cdc4b089fa012af14db7fdbc9e9123efaf  lean/Yulang/Goal/Spec.lean
 eb8e3bf31a780115617bdd1aa6bf2dbcd3a961a232dcf9481aebed70a83da64d  lean/Yulang/Goal/Main.lean
 ```
 
@@ -96,13 +97,13 @@ eb8e3bf31a780115617bdd1aa6bf2dbcd3a961a232dcf9481aebed70a83da64d  lean/Yulang/Go
 2. `#print axioms Yulang.Goal.Impl.infer` に `Classical.choice` と `sorryAx` が出ないことを確認する。型付け可能性を判定する計算経路に `Classical.choice` または `Classical.propDecidable` を使う実装は退ける。`Impl.infer` が `noncomputable` として登録されていないことは `Lean.isNoncomputable` で確認し、呼び出す計算も Lean の通常の終了検査を通ることを確認する。定理の証明には古典論理を使ってよい。
 3. `lean/` で `lake build Yulang.Goal.Spec Yulang.Goal.Impl Yulang.Goal.Main Yulang.Goal.Smoke` を実行する。`Smoke.lean` の `#eval` が実際に推論を実行できることを確認する。現段階の仮実装はどの入力も `untypable` を返す。定理を証明した後は `#print axioms Yulang.Goal.main` で `sorryAx` が消えていることも確認する。
 
-Lean 4.35.0 では上の四つの対象をビルドし、各ソースを `lake env lean --trust=0 -DwarningAsError=true` でも検査した。`Main.lean` では仮の証明項に対する `sorry` の警告だけを抑えている。公理の監査結果は以下のとおり。
+Lean 4.35.0 で上の四つの対象をビルドし、`Smoke.lean` で自己適用の導出と極性違反の拒否を検査した。`lake env lean --stdin --trust=0 -DwarningAsError=true` で行った公理の監査結果を以下に示す。`Main.lean` は仮の証明項の `sorry` を一つ含む。
 
 | 宣言 | `#print axioms` |
 | --- | --- |
-| `Subtype`、`Typing`、`Sound`、`Complete`、`Principal` | `propext`、`Quot.sound` |
+| `Accepts`、`Subtype`、`Signature.Instance`、`Typing`、`Sound`、`Complete`、`Principal` | `propext` |
 | `Impl.infer` | なし。`Lean.isNoncomputable` は `false` |
-| `main` | `propext`、`sorryAx`、`Quot.sound` |
+| `main` | `propext`、`sorryAx` |
 
 固定した定理が偽だと考えた場合の約束は以下のとおり。
 
