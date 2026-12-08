@@ -1,4 +1,4 @@
-import Goal.RecordDecision
+import Goal.DemandContainment
 import Goal.GroundCheck
 import Goal.PolarView
 import Goal.RecordOrder
@@ -8,7 +8,6 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.SubtypeWitness
 
-deriving instance DecidableEq for Ty, RecordTy
 
 private theorem any_is_top (source : MonoTy) : Subtype source .any := by
   intro casts demand accepts k q seen
@@ -101,21 +100,49 @@ theorem normalized_check_sound (source target : MonoTy)
   rw [same]
   exact fun k q wanted => (ArrowUnion.observations target casts k q).mpr (fits k q wanted)
 
+/-- Only use the higher-order test after the earlier decision really
+returns `none`. For an exact negative result there is nothing to try. -/
+def higherOrderCheck (source target : MonoTy) : Bool :=
+  match source,target with
+  | .arrow input output,.arrow requestedInput requestedOutput =>
+    DemandContainment.preparedCheck input requestedInput &&
+      (checkAt (GroundCheck.nodeCount output + GroundCheck.nodeCount requestedOutput)
+        output requestedOutput || DemandContainment.check requestedOutput output)
+  | _,_ => false
+
+theorem higher_order_check_sound (source target : MonoTy)
+    (yes : higherOrderCheck source target = true) : Subtype source target := by
+  cases source <;> cases target <;> try contradiction
+  rename_i input output requestedInput requestedOutput
+  unfold higherOrderCheck at yes
+  obtain ⟨domain,out⟩ := Bool.and_eq_true_iff.mp yes
+  have outSound : Subtype output requestedOutput :=
+    (Bool.or_eq_true_iff.mp out).elim (checkAt_sound _ _ _) (fun hit =>
+      FunctionOrder.subtype_of_probes (DemandContainment.sound hit))
+  have inc := DemandContainment.prepared_sound domain
+  exact Order.subtype_trans (FunctionOrder.arrow_domain output (inc CastTable.empty))
+    (FunctionOrder.arrow_result outSound requestedInput)
+
 def check (source target : MonoTy) : Bool :=
   checkAt (GroundCheck.nodeCount source + GroundCheck.nodeCount target) source target ||
-    (RecordDecision.check source target).getD false || normalizedCheck source target
+    match RecordDecision.check source target with
+    | some verdict => verdict
+    | none => normalizedCheck source target || higherOrderCheck source target
 
 theorem check_sound (source target : MonoTy) (ok : check source target = true) :
     Subtype source target := by
   unfold check at ok
-  rcases Bool.or_eq_true_iff.mp ok with partly | normalized
-  · rcases Bool.or_eq_true_iff.mp partly with earlier | exactCheck
-    · exact checkAt_sound _ source target earlier
-    · apply RecordDecision.check_sound source target
-      cases found : RecordDecision.check source target with
-      | none => simp [found] at exactCheck
-      | some b => simpa [found] using exactCheck
-  · exact normalized_check_sound _ _ normalized
+  rcases Bool.or_eq_true_iff.mp ok with quick | rest
+  · exact checkAt_sound _ source target quick
+  · cases got : RecordDecision.check source target with
+    | some verdict =>
+      have yes : verdict = true := by simpa [got] using rest
+      exact RecordDecision.check_sound _ _ (by simpa [yes] using got)
+    | none =>
+      have alternate : normalizedCheck source target || higherOrderCheck source target = true := by
+        simpa [got] using rest
+      exact (Bool.or_eq_true_iff.mp alternate).elim
+        (normalized_check_sound source target) (higher_order_check_sound source target)
 
 theorem check_exact_on_fragment (source target : MonoTy)
     (supported : RecordDecision.supported target = true) :
