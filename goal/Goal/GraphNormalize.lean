@@ -1,5 +1,5 @@
 import Goal.FiniteGraphPacket
-import Goal.ProducerBranchBounds
+import Goal.GraphStructural
 import Goal.Lexical
 
 set_option warningAsError true
@@ -119,7 +119,7 @@ theorem retain_exact {n : Nat} (a : Lexical.Assignment n) (bounds : List (Bound 
         exact ⟨fun seen => ⟨(static_exact _ _ h a).mp rfl,ih.mp seen⟩,fun t => ih.mpr t.2⟩
 
 def view (s : Scheme) : Option Scheme :=
-  (retain (s.bounds.flatMap ProducerBranchBounds.divide)).map
+  (retain (s.bounds.flatMap GraphStructural.expand)).map
     (fun residual => ⟨s.parameters,residual,s.body⟩)
 
 private theorem instance_written {s : Scheme} {t : MonoTy} :
@@ -150,8 +150,8 @@ theorem view_exact (s : Scheme) (t : MonoTy) :
     (match view s with
       | none => False
       | some normalized => normalized.Instance t) ↔ s.Instance t := by
-  rw [← ProducerBranchBounds.same_instances s t]
-  cases h : retain (s.bounds.flatMap ProducerBranchBounds.divide) with
+  rw [← GraphStructural.same_instances s t]
+  cases h : retain (s.bounds.flatMap GraphStructural.expand) with
   | none =>
     simp only [view,h,Option.map_none]
     refine ⟨False.elim,?_⟩
