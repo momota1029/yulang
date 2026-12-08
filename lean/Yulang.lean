@@ -11646,3 +11646,7 @@ import Yulang.I146BooleanHandlerModelsC700
 import Yulang.I146BooleanWalkExactC700
 import Yulang.I146BooleanFullClosureC700
 import Yulang.I146BooleanWalkReadbackC700
+
+import Yulang.I146ProductCaptureC700
+import Yulang.I146ProductCaptureSourceC700
+import Yulang.I146ProductCaptureReadbackC700

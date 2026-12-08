@@ -1,0 +1,19 @@
+'Yulang.I146.C700.ProductCapture.product_policy_conserves' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ProductCapture.product_lexical_close_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ProductCapture.keeps_previous_display' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.ProductCapture.pair_arg_minimum' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ProductCapture.pair_arg_covariant' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ProductCapture.product_source_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ProductCapture.old_closure_keeps_product_pending' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.ProductCapture.actual_clipped_seed_draft' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.ProductCapture.product_capture_checked_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.ProductCapture.arbitrary_nested_argument_is_not_promoted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.ProductCapture.protected_monomorphic_case_unchanged' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

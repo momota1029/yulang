@@ -1,0 +1,13 @@
+import Yulang.I146ProductCaptureReadbackC700
+open Yulang.I146.C700.ProductCapture
+#print axioms product_policy_conserves
+#print axioms product_lexical_close_exact
+#print axioms keeps_previous_display
+#print axioms pair_arg_minimum
+#print axioms pair_arg_covariant
+#print axioms product_source_exact
+#print axioms old_closure_keeps_product_pending
+#print axioms actual_clipped_seed_draft
+#print axioms product_capture_checked_exact
+#print axioms arbitrary_nested_argument_is_not_promoted
+#print axioms protected_monomorphic_case_unchanged
