@@ -11,38 +11,39 @@ open Lexical LexicalLocality SharedMono
 /-- One child may change its own interval of slots while the full symbolic
 type of the shared binder remains fixed. The result and all source-generated
 bound interpretations then depend only on this interval and the binder. -/
-theorem locality (env : Env) (bank n : Nat)
+def ReadAgreement {n : Nat} (bank : Nat) (reader : Nat → Option (Packet n))
+    (a b : Assignment n) : Prop :=
+  ∀ start packet, reader start = some packet → Agree a b start (max 1 bank) → InterpretEq a b packet
+
+theorem localityWith (env : Env) (bank n : Nat)
     (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank)
-    (fixed : Ty (Fin n) .producer) (a b : Assignment n)
-    (sameAnchor : fixed.subst a = fixed.subst b) (expr : Expr) :
-    ∀ start pack, SharedMono.emit env bank fixed start expr = some pack →
+    (reader : Nat → Option (Packet n)) (a b : Assignment n)
+    (sameRead : ReadAgreement bank reader a b) (expr : Expr) :
+    ∀ start pack, SharedMono.emitWith env bank reader start expr = some pack →
       Agree a b start (slots bank expr) → InterpretEq a b pack := by
   apply Expr.rec
     (motive_1 := fun e =>
-      ∀ start pack, SharedMono.emit env bank fixed start e = some pack →
+      ∀ start pack, SharedMono.emitWith env bank reader start e = some pack →
         Agree a b start (slots bank e) → InterpretEq a b pack)
     (motive_2 := fun fs =>
-      ∀ start rows, SharedMono.emitRow env bank fixed start fs = some rows →
+      ∀ start rows, SharedMono.emitRowsWith env bank reader start fs = some rows →
         Agree a b start (slotsRow bank fs) → InterpretEq a b rows.asValue)
     (motive_3 := fun _ => True)
     (motive_4 := fun pair =>
-      ∀ start pack, SharedMono.emit env bank fixed start pair.2 = some pack →
+      ∀ start pack, SharedMono.emitWith env bank reader start pair.2 = some pack →
         Agree a b start (slots bank pair.2) → InterpretEq a b pack)
     (motive_5 := fun _ => True) (t := expr)
   all_goals try (intros; exact True.intro)
   case var =>
     intro i start pack got close
     cases i with
-    | zero =>
-      simp [SharedMono.emit] at got
-      subst pack
-      exact ⟨sameAnchor,by simp,by simp⟩
+    | zero => exact sameRead start pack got close
     | succ i =>
       cases found : env.locals[i]? with
-      | none => simp [SharedMono.emit,found] at got
+      | none => simp [SharedMono.emitWith,found] at got
       | some sig =>
         by_cases room : start+sig.parameters≤n
-        · simp [SharedMono.emit,found,room] at got
+        · simp [SharedMono.emitWith,found,room] at got
           subst pack
           refine ⟨?_,by simp,by simp⟩
           have cap := bankEnough sig (List.mem_of_getElem? found)
@@ -60,10 +61,10 @@ theorem locality (env : Env) (bank n : Nat)
             have more : bank ≤ max 1 bank := Nat.le_max_right _ _
             change start+i.val < start+max 1 bank
             omega
-        · simp [SharedMono.emit,found,room] at got
+        · simp [SharedMono.emitWith,found,room] at got
   case lit =>
     intro v start pack got close
-    simp [SharedMono.emit] at got
+    simp [SharedMono.emitWith] at got
     subst pack
     exact ⟨by cases v <;> rfl,by simp,by simp⟩
   case field =>
@@ -71,10 +72,10 @@ theorem locality (env : Env) (bank n : Nat)
     have ready : Agree a b start (1+slots bank source) := close
     by_cases room : start<n
     · let key : Fin n := ⟨start,room⟩
-      cases inner : SharedMono.emit env bank fixed (start+1) source with
-      | none => simp [SharedMono.emit,room,inner] at got
+      cases inner : SharedMono.emitWith env bank reader (start+1) source with
+      | none => simp [SharedMono.emitWith,room,inner] at got
       | some prior =>
-        simp [SharedMono.emit,room,inner] at got
+        simp [SharedMono.emitWith,room,inner] at got
         subst pack
         have old : InterpretEq a b prior := ih (start+1) prior inner (by
           intro p i low high
@@ -88,21 +89,21 @@ theorem locality (env : Env) (bank n : Nat)
             Subtype (prior.body.subst b) (.record (.cons label (b .producer key) .nil))
           rw [returned,old.result]
         · exact old.constraints _ later
-    · simp [SharedMono.emit,room] at got
+    · simp [SharedMono.emitWith,room] at got
   case app =>
     intro f arg fIH aIH start pack got close
     have all : Agree a b start (2+slots bank f+slots bank arg) := close
     by_cases fresh : start+1<n
     · let input : Fin n := ⟨start,by omega⟩
       let output : Fin n := ⟨start+1,fresh⟩
-      cases left : SharedMono.emit env bank fixed (start+2) f with
-      | none => simp [SharedMono.emit,fresh,left] at got
+      cases left : SharedMono.emitWith env bank reader (start+2) f with
+      | none => simp [SharedMono.emitWith,fresh,left] at got
       | some fn =>
-        cases right : SharedMono.emit env bank fixed (start+2+slots bank f) arg with
-        | none => simp [SharedMono.emit,fresh,left,right] at got
+        cases right : SharedMono.emitWith env bank reader (start+2+slots bank f) arg with
+        | none => simp [SharedMono.emitWith,fresh,left,right] at got
         | some ap =>
           have formed : call fn input output (.accepts ap.body (.param input)::ap.bounds) [] = pack :=
-            by simpa [SharedMono.emit,fresh,left,right,input,output] using got
+            by simpa [SharedMono.emitWith,fresh,left,right,input,output] using got
           subst pack
           have fEq := fIH (start+2) fn left (by
             intro p i l r; exact all p i (by omega) (by omega))
@@ -118,31 +119,31 @@ theorem locality (env : Env) (bank n : Nat)
               Accepts CastTable.empty (ap.body.subst b) (b .demand input)
             rw [aEq.result,inputEq]
           · exact aEq.constraints _ older
-    · simp [SharedMono.emit,fresh] at got
+    · simp [SharedMono.emitWith,fresh] at got
   case record =>
     intro fs ih start pack got close
-    cases read : SharedMono.emitRow env bank fixed start fs with
-    | none => simp [SharedMono.emit,read] at got
+    cases read : SharedMono.emitRowsWith env bank reader start fs with
+    | none => simp [SharedMono.emitWith,read] at got
     | some row =>
-      simp [SharedMono.emit,read] at got
+      simp [SharedMono.emitWith,read] at got
       subst pack
       exact ih start row read close
   case nil =>
     intro start row got close
-    simp [SharedMono.emitRow] at got
+    simp [SharedMono.emitRowsWith] at got
     subst row
     exact ⟨rfl,by simp [RowPacket.asValue,rowNil],by simp [RowPacket.asValue,rowNil]⟩
   case cons =>
     intro pair tail headIH tailIH start row got close
     rcases pair with ⟨label,e⟩
     have all : Agree a b start (slots bank e+slotsRow bank tail) := close
-    cases front : SharedMono.emit env bank fixed start e with
-    | none => simp [SharedMono.emitRow,front] at got
+    cases front : SharedMono.emitWith env bank reader start e with
+    | none => simp [SharedMono.emitRowsWith,front] at got
     | some head =>
-      cases back : SharedMono.emitRow env bank fixed (start+slots bank e) tail with
-      | none => simp [SharedMono.emitRow,front,back] at got
+      cases back : SharedMono.emitRowsWith env bank reader (start+slots bank e) tail with
+      | none => simp [SharedMono.emitRowsWith,front,back] at got
       | some rest =>
-        simp [SharedMono.emitRow,front,back] at got
+        simp [SharedMono.emitRowsWith,front,back] at got
         subst row
         have fEq := headIH start head front (by
           intro p i l r
@@ -153,7 +154,35 @@ theorem locality (env : Env) (bank n : Nat)
         exact LexicalLocality.extendLocality a b label head rest fEq rEq
   case mk =>
     intro label e ih; exact ih
-  all_goals intros; simp [SharedMono.emit] at *
+  all_goals intros; simp [SharedMono.emitWith] at *
+
+theorem rowLocalityWith (env : Env) (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank)
+    (reader : Nat → Option (Packet n)) (a b : Assignment n)
+    (sameRead : ReadAgreement bank reader a b)
+    (fields : List (Nat × Expr)) (start : Nat) (row : RowPacket n)
+    (built : SharedMono.emitRowsWith env bank reader start fields = some row)
+    (same : Agree a b start (slotsRow bank fields)) : InterpretEq a b row.asValue := by
+  have lift : SharedMono.emitWith env bank reader start (.record fields) = some row.asValue := by
+    simp [SharedMono.emitWith,built]
+  exact localityWith env bank n bankEnough reader a b sameRead (.record fields) start row.asValue lift same
+
+theorem monoAgreement {n : Nat} (bank : Nat) (fixed : Ty (Fin n) .producer)
+    (a b : Assignment n) (same : fixed.subst a = fixed.subst b) :
+    ReadAgreement bank (monoRead fixed) a b := by
+  intro start pack read _
+  simp [monoRead] at read
+  subst pack
+  exact ⟨same,by simp,by simp⟩
+
+theorem locality (env : Env) (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank)
+    (fixed : Ty (Fin n) .producer) (a b : Assignment n)
+    (sameAnchor : fixed.subst a = fixed.subst b) (expr : Expr) :
+    ∀ start pack, SharedMono.emit env bank fixed start expr = some pack →
+      Agree a b start (slots bank expr) → InterpretEq a b pack :=
+  localityWith env bank n bankEnough (monoRead fixed) a b
+    (monoAgreement bank fixed a b sameAnchor) expr
 
 theorem row_locality (env : Env) (bank n : Nat)
     (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank)
@@ -161,10 +190,8 @@ theorem row_locality (env : Env) (bank n : Nat)
     (sameAnchor : fixed.subst a = fixed.subst b)
     (fields : List (Nat × Expr)) (start : Nat) (row : RowPacket n)
     (built : SharedMono.emitRow env bank fixed start fields = some row)
-    (same : Agree a b start (slotsRow bank fields)) : InterpretEq a b row.asValue := by
-  have lift : SharedMono.emit env bank fixed start (.record fields) = some row.asValue := by
-    simp [SharedMono.emit,built]
-  exact locality env bank n bankEnough fixed a b sameAnchor (.record fields) start row.asValue lift same
+    (same : Agree a b start (slotsRow bank fields)) : InterpretEq a b row.asValue :=
+  rowLocalityWith env bank n bankEnough (monoRead fixed) a b
+    (monoAgreement bank fixed a b sameAnchor) fields start row built same
 
 end Yulang.Goal.SharedMonoLocality
-

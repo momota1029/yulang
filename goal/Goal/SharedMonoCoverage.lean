@@ -46,13 +46,13 @@ private theorem anyFor (d : Demand) (c : CastTable) (k : Nat) (q : Probe)
     (seen : q.holdsAt c k (.any : MonoTy)) : q.holdsAt c k d := by
   cases k <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
 
-private def insertRead {n m : Nat} (base : Assignment n) (a : Assignment m)
+def insertRead {n m : Nat} (base : Assignment n) (a : Assignment m)
     (start : Nat) : Assignment n :=
   fun p i => if fits : start≤i.val ∧ i.val<start+m then
     a p ⟨i.val-start,by omega⟩
   else base p i
 
-private theorem insert_ok {n m : Nat} (base : Assignment n) (a : Assignment m) (start : Nat)
+theorem insert_ok {n m : Nat} (base : Assignment n) (a : Assignment m) (start : Nat)
     (hbase : Intro.Compatible base) (ha : Intro.Compatible a) :
     Intro.Compatible (insertRead base a start) := by
   intro key c k q seen
@@ -60,7 +60,7 @@ private theorem insert_ok {n m : Nat} (base : Assignment n) (a : Assignment m) (
   · simpa [insertRead,fits] using ha ⟨key.val-start,by omega⟩ c k q (by simpa [insertRead,fits] using seen)
   · simpa [insertRead,fits] using hbase key c k q (by simpa [insertRead,fits] using seen)
 
-private theorem insert_kept {n m : Nat} (base : Assignment n) (a : Assignment m) (start limit : Nat)
+theorem insert_kept {n m : Nat} (base : Assignment n) (a : Assignment m) (start limit : Nat)
     (later : limit≤start) : Kept base (insertRead base a start) limit := by
   intro p i hi
   have no : ¬ start≤i.val ∧ i.val<start+m := by omega
@@ -85,31 +85,41 @@ private theorem transfer {n : Nat} {base a b : Assignment n} {limit : Nat} {pack
     (eq : InterpretEq a b pack) : Model base b limit pack :=
   ⟨ok,fun c mem => (eq.constraints c mem).mp (before.bounds c mem),saved⟩
 
-private def Result {n : Nat} (a : Assignment n) (pack : Packet n) :
+def Result {n : Nat} (a : Assignment n) (pack : Packet n) :
     {p : Polarity} → Ty Empty p → Prop
   | .producer, value => Subtype (pack.body.subst a) value
   | .demand, need => Accepts CastTable.empty (pack.body.subst a) need
 
 private def Covered (env : Env) (bank n limit : Nat) (base : Assignment n)
-    (fixed : Ty (Fin n) .producer) (ctx : List Binding) (expr : Expr) :
+    (reader : Nat → Option (Packet n)) (binding : Binding) (ctx : List Binding) (expr : Expr) :
     {p : Polarity} → Ty Empty p → Prop
   | _, target =>
-    ctx = scope env (fixed.subst base) →
-      ∀ start pack, limit≤start → SharedMono.emit env bank fixed start expr = some pack →
+    ctx = scopeWith env binding →
+      ∀ start pack, limit≤start → SharedMono.emitWith env bank reader start expr = some pack →
       ∃ a, Model base a limit pack ∧ Result a pack target
 
 private def CoveredRow (env : Env) (bank n limit : Nat) (base : Assignment n)
-    (fixed : Ty (Fin n) .producer) (ctx : List Binding) (fields : List (Nat × Expr))
+    (reader : Nat → Option (Packet n)) (binding : Binding) (ctx : List Binding) (fields : List (Nat × Expr))
     (target : RecordTy Empty .producer) : Prop :=
-  ctx = scope env (fixed.subst base) →
-    ∀ start row, limit≤start → SharedMono.emitRow env bank fixed start fields = some row →
+  ctx = scopeWith env binding →
+    ∀ start row, limit≤start → SharedMono.emitRowsWith env bank reader start fields = some row →
     ∃ a, Model base a limit row.asValue ∧ RecordOrder.Pairs (row.shape.subst a) target
 
+def ReadingAgreement {n : Nat} (bank limit : Nat) (base : Assignment n)
+    (reader : Nat → Option (Packet n)) : Prop :=
+  ∀ a b, Kept base a limit → Kept base b limit → ReadAgreement bank reader a b
+
+def ReadingCoverage {n : Nat} (enums : List EnumDecl) (limit : Nat)
+    (base : Assignment n) (reader : Nat → Option (Packet n)) (binding : Binding) : Prop :=
+  ∀ {p : Polarity} {type : Ty Empty p}, BindingTyping enums binding type →
+    ∀ start packet, limit≤start → reader start = some packet →
+      ∃ model, Model base model limit packet ∧ Result model packet type
+
 private theorem projectModel (env : Env) (bank n limit : Nat) (base a : Assignment n)
-    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank) (fixed : Ty (Fin n) .producer)
-    (stable : ∀ b, Kept base b limit → fixed.subst b = fixed.subst base)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank) (reader : Nat → Option (Packet n))
+    (stable : ReadingAgreement bank limit base reader)
     (source : Expr) (start label : Nat) (widthOk : limit≤start) (room : start<n)
-    (prior : Packet n) (found : SharedMono.emit env bank fixed (start+1) source = some prior)
+    (prior : Packet n) (found : SharedMono.emitWith env bank reader (start+1) source = some prior)
     (old : Model base a limit prior) (field : MonoTy)
     (lower : Subtype (prior.body.subst a) (.record (.cons label field .nil))) :
     ∃ b, Model base b limit (projection label ⟨start,room⟩ prior) ∧
@@ -118,8 +128,8 @@ private theorem projectModel (env : Env) (bank n limit : Nat) (base a : Assignme
   let b := setView a key .never field
   have ok := set_ok a key .never field old.compatible (fun c k q _ => FunctionOrder.neverProbe c k q)
   have saved := set_kept key .never field widthOk old.kept
-  have same : InterpretEq a b prior := locality env bank n bankEnough fixed a b
-    ((stable a old.kept).trans (stable b saved).symm) source (start+1) prior found (by
+  have same : InterpretEq a b prior := localityWith env bank n bankEnough reader a b
+    (stable a b old.kept saved) source (start+1) prior found (by
       intro p i low high
       have diff : i≠key := fun eq => by rw [eq] at low; change start+1≤start at low; omega
       simp [b,setView,diff])
@@ -134,12 +144,12 @@ private theorem projectModel (env : Env) (bank n limit : Nat) (base a : Assignme
   · exact now.bounds _ carried
 
 private theorem applicationModel (env : Env) (bank n limit : Nat) (base left right : Assignment n)
-    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank) (fixed : Ty (Fin n) .producer)
-    (stable : ∀ a, Kept base a limit → fixed.subst a = fixed.subst base)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank) (reader : Nat → Option (Packet n))
+    (stable : ReadingAgreement bank limit base reader)
     (fn arg : Expr) (start : Nat) (widthOk : limit≤start) (space : start+1<n)
     (fp ap : Packet n)
-    (emittedF : SharedMono.emit env bank fixed (start+2) fn = some fp)
-    (emittedA : SharedMono.emit env bank fixed (start+2+slots bank fn) arg = some ap)
+    (emittedF : SharedMono.emitWith env bank reader (start+2) fn = some fp)
+    (emittedA : SharedMono.emitWith env bank reader (start+2+slots bank fn) arg = some ap)
     (oldF : Model base left limit fp) (oldA : Model base right limit ap)
     (d : Demand) (out : MonoTy)
     (headLow : Subtype (fp.body.subst left) (.arrow d out))
@@ -164,14 +174,14 @@ private theorem applicationModel (env : Env) (bank n limit : Nat) (base left rig
     have f : i≠input := fun eq => by rw [eq] at later; change start+2≤start at later; omega
     have g : i≠output := fun eq => by rw [eq] at later; change start+2≤start+1 at later; omega
     simp [final,step,setView,f,g]
-  have leftSame : InterpretEq left final fp := locality env bank n bankEnough fixed _ _
-    ((stable _ oldF.kept).trans (stable _ finalSafe).symm) fn _ fp emittedF (by
+  have leftSame : InterpretEq left final fp := localityWith env bank n bankEnough reader _ _
+    (stable left final oldF.kept finalSafe) fn _ fp emittedF (by
       intro p i low high
       change left p i = final p i
       rw [read_eq p i low]
       simp [joined,splice,cut,high])
-  have rightSame : InterpretEq right final ap := locality env bank n bankEnough fixed _ _
-    ((stable _ oldA.kept).trans (stable _ finalSafe).symm) arg _ ap emittedA (by
+  have rightSame : InterpretEq right final ap := localityWith env bank n bankEnough reader _ _
+    (stable right final oldA.kept finalSafe) arg _ ap emittedA (by
       intro p i low high
       change right p i = final p i
       rw [read_eq p i (by omega)]
@@ -199,40 +209,38 @@ private theorem applicationModel (env : Env) (bank n limit : Nat) (base left rig
         exact argFits
       · exact (rightSame.constraints _ older).mp (oldA.bounds _ older)
 
-private theorem covers {env : Env} (bank n limit : Nat) (base : Assignment n)
-    (baseOk : Intro.Compatible base) (fixed : Ty (Fin n) .producer)
+theorem coversWith {env : Env} (bank n limit : Nat) (base : Assignment n)
+    (baseOk : Intro.Compatible base) (reader : Nat → Option (Packet n)) (binding : Binding)
     (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
-    (stable : ∀ a, Kept base a limit → fixed.subst a = fixed.subst base)
+    (stable : ReadingAgreement bank limit base reader)
+    (readCovers : ReadingCoverage env.enums limit base reader binding)
     {ctx : List Binding} {expr : Expr} {p : Polarity} {type : Ty Empty p}
-    (typed : LocalTyping env.enums ctx expr type) : Covered env bank n limit base fixed ctx expr type := by
+    (typed : LocalTyping env.enums ctx expr type) : Covered env bank n limit base reader binding ctx expr type := by
   apply LocalTyping.rec
-    (motive_1 := fun scope e {_} t _ => Covered env bank n limit base fixed scope e t)
+    (motive_1 := fun scope e {_} t _ => Covered env bank n limit base reader binding scope e t)
     (motive_2 := fun _ {_} _ _ => True)
-    (motive_3 := fun scope fs row _ => CoveredRow env bank n limit base fixed scope fs row)
+    (motive_3 := fun scope fs row _ => CoveredRow env bank n limit base reader binding scope fs row)
     (motive_4 := fun _ _ _ _ _ => True) (t := typed)
   all_goals try (intros; exact True.intro)
   case var =>
-    intro mode ctx i binding ty look reads _ aligned start pack widthOk built
+    intro mode ctx i sourceBinding ty look reads _ aligned start pack widthOk built
     rw [aligned] at look
     cases i with
     | zero =>
-      simp [SharedMono.emit] at built
-      subst pack
-      have loc : binding = Binding.mono (fixed.subst base) := (Option.some.inj look).symm
-      subst binding
-      cases reads
-      exact ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl⟩,Order.subtype_refl _⟩
+      have loc := (Option.some.inj look).symm
+      subst sourceBinding
+      exact readCovers reads start pack widthOk built
     | succ index =>
       cases known : env.locals[index]? with
-      | none => simp [scope,known] at look
+      | none => simp [scopeWith,known] at look
       | some sig =>
-        have same : binding = .signature sig :=
-          (Option.some.inj (look.symm.trans (lookupAmbient env _ known)))
-        subst binding
+        have same : sourceBinding = .signature sig :=
+          (Option.some.inj (look.symm.trans (lookupAmbientWith env binding known)))
+        subst sourceBinding
         cases reads with
         | signature instanceAt =>
           by_cases room : start+sig.parameters≤n
-          · simp [SharedMono.emit,known,room] at built
+          · simp [SharedMono.emitWith,known,room] at built
             subst pack
             obtain ⟨original,ok,_,rfl⟩ := instanceAt
             let chosen := insertRead base original start
@@ -241,28 +249,28 @@ private theorem covers {env : Env} (bank n limit : Nat) (base : Assignment n)
             change Subtype ((renamedSignature sig start room).subst chosen) _
             rw [insert_read sig base original start room]
             exact Order.subtype_refl _
-          · simp [SharedMono.emit,known,room] at built
+          · simp [SharedMono.emitWith,known,room] at built
   case lit =>
     intro ctx value aligned start pack widthOk built
-    simp [SharedMono.emit] at built
+    simp [SharedMono.emitWith] at built
     subst pack
     refine ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl⟩,?_⟩
     cases value <;> exact Order.subtype_refl _
   case lam =>
     intro ctx input out body _ _ aligned start pack widthOk hit
-    simp [SharedMono.emit] at hit
+    simp [SharedMono.emitWith] at hit
   case letValue =>
     intro mode ctx rhs r body out _ _ _ _ _
-    cases mode <;> intro aligned start pack widthOk hit <;> simp [SharedMono.emit] at hit
+    cases mode <;> intro aligned start pack widthOk hit <;> simp [SharedMono.emitWith] at hit
   case letMono =>
     intro mode ctx rhs r body out _ _ _ _
-    cases mode <;> intro aligned start pack widthOk hit <;> simp [SharedMono.emit] at hit
+    cases mode <;> intro aligned start pack widthOk hit <;> simp [SharedMono.emitWith] at hit
   case ctor =>
     intro ctx family tag decl args _ _ aligned start pack widthOk hit
-    simp [SharedMono.emit] at hit
+    simp [SharedMono.emitWith] at hit
   case caseE =>
     intro ctx x input cases out _ _ _ _ _ _ aligned start pack widthOk hit
-    simp [SharedMono.emit] at hit
+    simp [SharedMono.emitWith] at hit
   case check =>
     intro ctx e src need _ fits ih aligned start pack widthOk hit
     obtain ⟨a,ready,below⟩ := ih aligned start pack widthOk hit
@@ -276,73 +284,73 @@ private theorem covers {env : Env} (bank n limit : Nat) (base : Assignment n)
     by_cases room : start+1<n
     · let ik : Fin n := ⟨start,by omega⟩
       let ok : Fin n := ⟨start+1,room⟩
-      cases foundF : SharedMono.emit env bank fixed (start+2) fn with
-      | none => simp [SharedMono.emit,room,foundF] at hit
+      cases foundF : SharedMono.emitWith env bank reader (start+2) fn with
+      | none => simp [SharedMono.emitWith,room,foundF] at hit
       | some fp =>
-        cases foundA : SharedMono.emit env bank fixed (start+2+slots bank fn) arg with
-        | none => simp [SharedMono.emit,room,foundF,foundA] at hit
+        cases foundA : SharedMono.emitWith env bank reader (start+2+slots bank fn) arg with
+        | none => simp [SharedMono.emitWith,room,foundF,foundA] at hit
         | some ap =>
           have shape : call fp ik ok (.accepts ap.body (.param ik)::ap.bounds) [] = pack :=
-            by simpa [SharedMono.emit,room,foundF,foundA,ik,ok] using hit
+            by simpa [SharedMono.emitWith,room,foundF,foundA,ik,ok] using hit
           subst pack
           obtain ⟨a,fmodel,flow⟩ := fIH aligned (start+2) fp (by omega) foundF
           obtain ⟨b,amodel,aguard⟩ := aIH aligned (start+2+slots bank fn) ap (by omega) foundA
           obtain ⟨result,ready,resultEq⟩ := applicationModel env bank n limit base a b bankEnough
-            fixed stable fn arg start widthOk room fp ap foundF foundA fmodel amodel d out flow aguard
+            reader stable fn arg start widthOk room fp ap foundF foundA fmodel amodel d out flow aguard
           refine ⟨result,ready,?_⟩
           change Subtype ((call fp ik ok (.accepts ap.body (.param ik)::ap.bounds) []).body.subst result) out
           rw [resultEq]
           exact Order.subtype_refl _
-    · simp [SharedMono.emit,room] at hit
+    · simp [SharedMono.emitWith,room] at hit
   case field =>
     intro mode ctx source label ty _ ih
     cases mode <;> intro aligned start pack widthOk got
     all_goals
       by_cases room : start<n
-      · cases found : SharedMono.emit env bank fixed (start+1) source with
-        | none => simp [SharedMono.emit,room,found] at got
+      · cases found : SharedMono.emitWith env bank reader (start+1) source with
+        | none => simp [SharedMono.emitWith,room,found] at got
         | some prior =>
-          simp [SharedMono.emit,room,found] at got
+          simp [SharedMono.emitWith,room,found] at got
           subst pack
           obtain ⟨a,old,low⟩ := ih aligned (start+1) prior (by omega) found
           first
-          | obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough fixed stable
+          | obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough reader stable
               source start label widthOk room prior found old ty low
             refine ⟨b,ready,?_⟩
             change Subtype ((projection label ⟨start,room⟩ prior).body.subst b) ty
             rw [eq]
             exact Order.subtype_refl _
           | obtain ⟨field,sub,fits⟩ := Records.reveal_demanded_field (prior.body.subst a) label ty low
-            obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough fixed stable
+            obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough reader stable
               source start label widthOk room prior found old field sub
             refine ⟨b,ready,?_⟩
             change Accepts CastTable.empty ((projection label ⟨start,room⟩ prior).body.subst b) ty
             rwa [eq]
-      · simp [SharedMono.emit,room] at got
+      · simp [SharedMono.emitWith,room] at got
   case record =>
     intro ctx fields ty _ ih aligned start pack widthOk got
-    cases read : SharedMono.emitRow env bank fixed start fields with
-    | none => simp [SharedMono.emit,read] at got
+    cases read : SharedMono.emitRowsWith env bank reader start fields with
+    | none => simp [SharedMono.emitWith,read] at got
     | some row =>
-      simp [SharedMono.emit,read] at got
+      simp [SharedMono.emitWith,read] at got
       subst pack
       obtain ⟨a,good,covered⟩ := ih aligned start row widthOk read
       exact ⟨a,good,RecordOrder.covariant covered⟩
   case nil =>
     intro ctx aligned start row widthOk got
-    simp [SharedMono.emitRow] at got
+    simp [SharedMono.emitRowsWith] at got
     subst row
     exact ⟨base,⟨baseOk,by simp [rowNil,RowPacket.asValue,BoundModel],fun _ _ _ => rfl⟩,
       by simp [rowNil,RecordOrder.Pairs,CastExtension.fieldAt]⟩
   case cons =>
     intro ctx value type fields target label _ _ first rest aligned start row widthOk got
-    cases head : SharedMono.emit env bank fixed start value with
-    | none => simp [SharedMono.emitRow,head] at got
+    cases head : SharedMono.emitWith env bank reader start value with
+    | none => simp [SharedMono.emitRowsWith,head] at got
     | some piece =>
-      cases tail : SharedMono.emitRow env bank fixed (start+slots bank value) fields with
-      | none => simp [SharedMono.emitRow,head,tail] at got
+      cases tail : SharedMono.emitRowsWith env bank reader (start+slots bank value) fields with
+      | none => simp [SharedMono.emitRowsWith,head,tail] at got
       | some remainder =>
-        simp [SharedMono.emitRow,head,tail] at got
+        simp [SharedMono.emitRowsWith,head,tail] at got
         subst row
         obtain ⟨a,oldHead,headSub⟩ := first aligned start piece widthOk head
         obtain ⟨b,oldTail,tailPairs⟩ := rest aligned (start+slots bank value) remainder (by omega) tail
@@ -350,10 +358,10 @@ private theorem covers {env : Env} (bank n limit : Nat) (base : Assignment n)
         have ok := splice_compatible a b (start+slots bank value) oldHead.compatible oldTail.compatible
         have saved := keptSplice (start+slots bank value) oldHead.kept oldTail.kept
         have slotsEq := splice_adjacent a b start (slots bank value) (slotsRow bank fields)
-        have firstEq := locality env bank n bankEnough fixed a joined
-          ((stable a oldHead.kept).trans (stable joined saved).symm) value start piece head slotsEq.1
-        have tailEq := row_locality env bank n bankEnough fixed b joined
-          ((stable b oldTail.kept).trans (stable joined saved).symm) fields _ remainder tail slotsEq.2
+        have firstEq := localityWith env bank n bankEnough reader a joined
+          (stable a joined oldHead.kept saved) value start piece head slotsEq.1
+        have tailEq := rowLocalityWith env bank n bankEnough reader b joined
+          (stable b joined oldTail.kept saved) fields _ remainder tail slotsEq.2
         have keepHead := transfer oldHead ok saved firstEq
         have keepTail := transfer oldTail ok saved tailEq
         have rowEq : remainder.shape.subst b = remainder.shape.subst joined := by
@@ -409,8 +417,20 @@ theorem run_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     congr 1
     funext p i
     exact k p (l i) i.isLt
-  have derived := covers (Intro.signatureCapacity env.locals) _ rhs.parameters base baseOk _
-    Intro.le_signatureCapacity stable typed
+  have reads : ReadingAgreement (Intro.signatureCapacity env.locals) rhs.parameters base
+      (monoRead (anchor env rhs body)) := by
+    intro a b ha hb
+    exact monoAgreement _ _ a b ((stable a ha).trans (stable b hb).symm)
+  have atBinder : ReadingCoverage env.enums rhs.parameters base (monoRead (anchor env rhs body))
+      (.mono ((anchor env rhs body).subst base)) := by
+    intro mode target source start packet later got
+    simp [monoRead] at got
+    subst packet
+    cases source
+    exact ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl⟩,Order.subtype_refl _⟩
+  have derived := coversWith (Intro.signatureCapacity env.locals) _ rhs.parameters base baseOk
+    (monoRead (anchor env rhs body)) (.mono ((anchor env rhs body).subst base))
+    Intro.le_signatureCapacity reads atBinder typed
   obtain ⟨b,ready,low⟩ := derived (by rw [anchorBase]) rhs.parameters packet (Nat.le_refl _) emitted
   refine ⟨packet.body.subst b,⟨b,ready.compatible,?_,rfl⟩,low⟩
   have readback : (fun p i => b p (l i)) = a := by

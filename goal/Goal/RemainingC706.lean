@@ -10,22 +10,9 @@ open ChecksC706
 def valueWithBounds : Expr := .letE LexicalWitness.selfApplication (.var 0)
 def finiteSelfType : MonoTy := .arrow (.inter .int (.arrow .int .bool)) .bool
 
-/-- Reopening a value with genuinely nonempty bounds is still missing from
-the current entry. This witness is about this implementation, not the
-existence of a total correct implementation of the frozen specification. -/
-theorem value_with_bounds_gap :
-    Typing emptyEnv valueWithBounds finiteSelfType ∧
-      Impl.infer emptyEnv valueWithBounds = .error .untypable := by
-  have returned : Impl.infer emptyEnv LexicalWitness.selfApplication = .ok LexicalWitness.selfScheme :=
-    ChecksC705.self_application_at_entry.1
-  have source := (Impl.implemented_returns_are_sound _ _ _ returned).2 _
-    LexicalWitness.self_application_has_finite_instance
-  constructor
-  · exact LocalTyping.letValue rfl source
-      (LocalTyping.var rfl (BindingTyping.poly source))
-  · unfold valueWithBounds
-    rw [Impl.infer_value_let _ _ _ rfl,returned]
-    rfl
+/-- The old path through a plain signature cannot encode this source.
+C707 preserves and freshens the boundary list at each use instead. -/
+theorem value_with_bounds_gap : BoundlessLet.fromScheme LexicalWitness.selfScheme = none := rfl
 
 def oneTag : EnumDecl := ⟨[[]]⟩
 def enumEnv : Env := ⟨[],[oneTag]⟩

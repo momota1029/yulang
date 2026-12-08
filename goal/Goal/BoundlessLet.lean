@@ -171,5 +171,20 @@ theorem rebind_covers (env : Env) (rhs body : Expr) (sig : Signature) (out : Mon
         exact LocalTyping.check (LocalTyping.var found (BindingTyping.signature inst))
           (below CastTable.empty _ fits)
 
+/-- A value may be typed via either frozen let rule. The poly scope can
+also honor a monomorphic read by reusing the same derivation for that one
+type; it makes no assertion that the two scopes are interchangeable for
+a nonvalue RHS. -/
+theorem body_in_value_scope (env : Env) (rhs body : Expr) (target : MonoTy)
+    (typed : Typing env (.letE rhs body) target) :
+    LocalTyping env.enums (.poly rhs (env.locals.map Binding.signature)::env.locals.map Binding.signature)
+      body target := by
+  rcases expose typed with ⟨_,typedRhs,typedBody⟩ | same
+  · refine LiteralLet.transport typedBody (.cons (.direct ?_) (LiteralLet.sameContext _ _))
+    intro p type ctx i found old
+    cases old
+    exact LocalTyping.var found (BindingTyping.poly typedRhs)
+  · exact same
+
 end Yulang.Goal.BoundlessLet
 

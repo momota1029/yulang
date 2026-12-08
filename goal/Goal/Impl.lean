@@ -1,3 +1,4 @@
+import Goal.BoundedValueLet
 import Goal.SharedMono
 import Goal.SingleCase
 import Goal.BoundlessLet
@@ -288,6 +289,11 @@ def finishShared (env : Env) (result : Scheme) (body : Expr) : Except InferError
   | none => .error .untypable
   | some scheme => .ok scheme
 
+def finishBoundedValue (env : Env) (result : Scheme) (body : Expr) : Except InferError Scheme :=
+  match BoundedValueLet.run env result body with
+  | none => .error .untypable
+  | some chosen => .ok chosen
+
 mutual
   /-- The public entry extends the old verified fragment with recursive record
   construction and first-visible-field selection. Unhandled syntax still
@@ -306,7 +312,7 @@ mutual
         | .ok result =>
           if rhs.isValue then
             match BoundlessLet.fromScheme result with
-            | none => .error .untypable
+            | none => finishBoundedValue env result body
             | some sig => infer (BoundlessLet.extend env sig) body
           else
             match ComputedLet.read result.body with
@@ -395,7 +401,7 @@ theorem infer_value_let (env : Env) (rhs body : Expr) (value : rhs.isValue = tru
       | .error why => .error why
       | .ok result =>
         match BoundlessLet.fromScheme result with
-        | none => .error .untypable
+        | none => finishBoundedValue env result body
         | some sig => infer (BoundlessLet.extend env sig) body := by
   rw [infer.eq_1, show inferBase env (.letE rhs body) = .error .untypable from rfl]
   cases src : infer env rhs <;> simp [src,value]
@@ -563,7 +569,16 @@ theorem implemented_returns_are_sound : Sound infer := by
       | error why => simp [entered] at hit
       | ok result =>
         cases resolved : BoundlessLet.fromScheme result with
-        | none => simp [entered,resolved] at hit
+        | none =>
+          cases checked : BoundedValueLet.run env result body with
+          | none => simp [entered,resolved,finishBoundedValue,checked] at hit
+          | some picked =>
+            simp [entered,resolved,finishBoundedValue,checked] at hit
+            subst out
+            have rhsGood := rhsIH env result entered
+            obtain ⟨u,realU⟩ := rhsGood.1
+            have part := BoundedValueLet.run_sound env rhs body result picked checked rhsGood.2
+            exact ⟨part.1,fun t inst => LocalTyping.letValue value (rhsGood.2 u realU) (part.2 t inst)⟩
         | some sig =>
           simp [entered,resolved] at hit
           have good := ih (BoundlessLet.extend env sig) out hit

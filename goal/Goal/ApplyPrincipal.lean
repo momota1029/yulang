@@ -453,7 +453,21 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
       | error why => simp [src] at got
       | ok scheme =>
         cases read : BoundlessLet.fromScheme scheme with
-        | none => simp [src,read] at got
+        | none =>
+          cases checked : BoundedValueLet.run env scheme body with
+          | none => simp [src,read,Impl.finishBoundedValue,checked] at got
+          | some chosen =>
+            simp [src,read,Impl.finishBoundedValue,checked] at got
+            subst out
+            have bodyTyped := BoundlessLet.body_in_value_scope env rhs body target typed
+            have negative (need : Demand) (source : LocalTyping env.enums
+                (env.locals.map Binding.signature) rhs need) :
+                ∃ u, scheme.Instance u ∧ Accepts CastTable.empty u need := by
+              obtain ⟨t,context,fits⟩ := negativeAtRoot env source rfl
+              obtain ⟨u,inst,small⟩ := rhsIH env scheme src t context
+              exact ⟨u,inst,small CastTable.empty need fits⟩
+            exact BoundedValueLet.run_covers env rhs body scheme chosen checked
+              (rhsIH env scheme src) negative target bodyTyped
         | some sig =>
           simp [src,read] at got
           have cover (t : MonoTy) (actual : Typing env rhs t) :

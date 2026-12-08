@@ -1,0 +1,174 @@
+import Goal.SharedMonoCoverage
+import Goal.BoundlessLet
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.BoundedValueLet
+
+open Lexical LexicalLocality SharedMono SharedMonoLocality SharedMonoCoverage
+
+def bank (env : Env) (rhs : Scheme) := max (Intro.signatureCapacity env.locals) rhs.parameters
+
+abbrev size (env : Env) (rhs : Scheme) (e : Expr) := slots (bank env rhs) e
+
+def shift {n m : Nat} (start : Nat) (room : start+m≤n) (i : Fin m) : Fin n :=
+  ⟨start+i.val,by have h := i.isLt; omega⟩
+
+def snapshot {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n) : Packet n :=
+  let move := shift start room
+  ⟨rhs.body.subst (fun _ i => .param (move i)),rhs.bounds.map (Apply.mapBound move),[]⟩
+
+/-- Every use gets a fresh image of the whole scheme, including every
+boundary. No assignment is shared between separate value uses. -/
+def reader {n : Nat} (rhs : Scheme) (start : Nat) : Option (Packet n) :=
+  if room : start+rhs.parameters≤n then some (snapshot rhs start room) else none
+
+theorem reader_shape {n : Nat} (rhs : Scheme) (start : Nat) (pack : Packet n)
+    (read : reader rhs start = some pack) :
+    ∃ room : start+rhs.parameters≤n, pack = snapshot rhs start room := by
+  unfold reader at read
+  split at read
+  · exact ⟨_,(Option.some.inj read).symm⟩
+  · contradiction
+
+private theorem snapshot_agreement {n : Nat} (rhs : Scheme) (capacity : Nat)
+    (enough : rhs.parameters≤capacity) (a b : Assignment n) :
+    ReadAgreement capacity (reader rhs) a b := by
+  intro start' pack read agreement
+  obtain ⟨room,rfl⟩ := reader_shape rhs start' pack read
+  let move := shift start' room
+  have same : (fun p i => a p (move i)) = fun p i => b p (move i) := by
+    funext p i
+    have small := i.isLt
+    have wider : capacity≤max 1 capacity := Nat.le_max_right _ _
+    apply agreement p (move i)
+    · change start'≤start'+i.val
+      omega
+    · change start'+i.val<start'+max 1 capacity
+      omega
+  refine ⟨?_,?_,by simp [snapshot]⟩
+  · change ((rhs.body.subst (fun _ i => .param (move i))).subst a) =
+      ((rhs.body.subst (fun _ i => .param (move i))).subst b)
+    rw [Apply.subst_rename,Apply.subst_rename,same]
+  · intro x member
+    obtain ⟨c,member,rfl⟩ := List.mem_map.mp member
+    rw [Apply.holds_mapBound,Apply.holds_mapBound,same]
+
+private theorem read_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : Packet n)
+    (a : Assignment n) (ok : Intro.Compatible a)
+    (read : reader rhs start = some pack) (hold : BoundModel a pack.bounds) :
+    rhs.Instance (pack.body.subst a) := by
+  obtain ⟨room,rfl⟩ := reader_shape rhs start pack read
+  let move := shift start room
+  change rhs.Instance ((rhs.body.subst (fun _ i => .param (move i))).subst a)
+  rw [Apply.subst_rename]
+  refine ⟨fun p i => a p (move i),fun i => ok (move i),?_,rfl⟩
+  intro b mem
+  have h := (Apply.holds_mapBound move a b).mp (hold _ (List.mem_map_of_mem mem))
+  cases b <;> exact h
+
+private theorem install_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : Packet n)
+    (seed : Assignment n) (ok : Intro.Compatible seed)
+    (read : reader rhs start = some pack) (t : MonoTy) (inst : rhs.Instance t) :
+    ∃ a, Model seed a 0 pack ∧ pack.body.subst a = t := by
+  obtain ⟨room,rfl⟩ := reader_shape rhs start pack read
+  obtain ⟨right,valid,held,rfl⟩ := inst
+  let a := insertRead seed right start
+  let move := shift start room
+  have aligned : (fun p i => a p (move i)) = right := by
+    funext p i
+    have small := i.isLt
+    have yes : start≤(move i).val ∧ (move i).val<start+rhs.parameters := by
+      change start≤start+i.val ∧ start+i.val<start+rhs.parameters
+      omega
+    simp [a,insertRead,move,shift]
+  refine ⟨a,⟨insert_ok seed right start ok valid,?_,insert_kept seed right start 0 (Nat.zero_le _)⟩,?_⟩
+  · intro b used
+    obtain ⟨origin,mem,rfl⟩ := List.mem_map.mp used
+    apply (Apply.holds_mapBound move a origin).mpr
+    rw [aligned]
+    cases origin <;> exact held _ mem
+  · change ((rhs.body.subst (fun _ i => .param (move i))).subst a) = _
+    rw [Apply.subst_rename,aligned]
+
+def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  match emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 body with
+  | none => none
+  | some pack =>
+    let result : Scheme := ⟨size env rhs body,pack.bounds,pack.body⟩
+    if LexicalWitness.hasWitness result then some result else none
+
+private theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme)
+    (returned : run env rhs body = some out) :
+    ∃ pack : Packet (size env rhs body),
+      emitWith env (bank env rhs) (reader rhs) 0 body = some pack ∧
+        out = ⟨size env rhs body,pack.bounds,pack.body⟩ ∧ LexicalWitness.hasWitness out = true := by
+  unfold run at returned
+  cases built : emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 body with
+  | none => simp [built] at returned
+  | some pack =>
+    by_cases witness : LexicalWitness.hasWitness ⟨size env rhs body,pack.bounds,pack.body⟩ = true
+    · simp [built,witness] at returned
+      subst out
+      exact ⟨pack,rfl,rfl,witness⟩
+    · simp [built,witness] at returned
+
+abbrev binding (env : Env) (rhs : Expr) : Binding := .poly rhs (env.locals.map Binding.signature)
+
+theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : run env rhs body = some out)
+    (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t) :
+    (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
+      LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t := by
+  obtain ⟨pack,built,rfl,witness⟩ := run_shape env rhs body out returned
+  refine ⟨LexicalWitness.witnessed _ witness,?_⟩
+  intro t h
+  obtain ⟨a,compatible,holds,rfl⟩ := h
+  have typedSlot (start : Nat) (part : Packet (size env rhs body))
+      (found : reader rhs start = some part) (bounds : BoundModel a part.bounds) :
+      LocalTyping env.enums (scopeWith env (binding env rhsExpr)) (.var 0) (part.body.subst a) := by
+    exact LocalTyping.var rfl (BindingTyping.poly (rhsSound _ (read_instance rhs start part a compatible found bounds)))
+  apply emitWith_sound env _ _ _ a compatible typedSlot body 0 pack built
+  intro b mem
+  cases b <;> exact holds _ mem
+
+theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : run env rhs body = some out)
+    (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
+    ∃ u, out.Instance u ∧ Subtype u target := by
+  obtain ⟨packet,built,rfl,_⟩ := run_shape env rhs body out returned
+  let a : Assignment (size env rhs body) := fun _ _ => .any
+  have agreements : ReadingAgreement (bank env rhs) 0 a (reader rhs) :=
+    fun left right _ _ => snapshot_agreement rhs _ (Nat.le_max_right _ _) left right
+  have coversSlot : ReadingCoverage env.enums 0 a (reader rhs) (binding env rhsExpr) := by
+    intro p typ h atIndex pack before found
+    cases h with
+    | poly source =>
+      cases p with
+      | producer =>
+        obtain ⟨u,inst,below⟩ := rhsPos _ source
+        obtain ⟨model,ready,eq⟩ := install_instance rhs atIndex pack a Intro.anyCompatible found u inst
+        refine ⟨model,ready,?_⟩
+        change Subtype (pack.body.subst model) typ
+        rwa [eq]
+      | demand =>
+        obtain ⟨u,inst,fits⟩ := rhsNeg _ source
+        obtain ⟨model,ready,eq⟩ := install_instance rhs atIndex pack a Intro.anyCompatible found u inst
+        refine ⟨model,ready,?_⟩
+        change Accepts CastTable.empty (pack.body.subst model) typ
+        rwa [eq]
+  have cap : ∀ s ∈ env.locals, s.parameters≤bank env rhs := fun s h =>
+    Nat.le_trans (Intro.le_signatureCapacity s h) (Nat.le_max_left _ _)
+  have covered := coversWith (bank env rhs) (size env rhs body) 0 a Intro.anyCompatible (reader rhs)
+    (binding env rhsExpr) cap agreements coversSlot typed
+  obtain ⟨model,ready,lower⟩ := covered rfl 0 packet (Nat.le_refl _) built
+  refine ⟨packet.body.subst model,⟨model,ready.compatible,?_,rfl⟩,lower⟩
+  intro b mem
+  cases b <;> exact ready.bounds _ mem
+
+end Yulang.Goal.BoundedValueLet
+

@@ -348,7 +348,7 @@ def polyPair : Records.Packet :=
 #guard succeeds emptyEnv (.field reopensIdentity 2)
 #guard succeeds emptyEnv (.field reopensIdentity 3)
 #guard succeeds emptyEnv (.letE (.lam (.var 0)) (.app (.var 0) (.var 0)))
-#guard !succeeds emptyEnv (.letE LexicalWitness.selfApplication (.var 0))
+#guard succeeds emptyEnv (.letE LexicalWitness.selfApplication (.var 0))
 
 theorem poly_let_at_entry :
     Impl.infer emptyEnv reopensIdentity = .ok polyPair.scheme := by

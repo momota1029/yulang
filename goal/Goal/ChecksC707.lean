@@ -58,5 +58,62 @@ theorem old_result_has_unit : unitResult.Instance .unit := by
     subst b
     exact (GroundCheck.accepts_iff _ _).mp rfl
 
-end Yulang.Goal.ChecksC707
 
+def useBoundValue : Expr := .letE LexicalWitness.selfApplication (.var 0)
+def useBoundTwice : Expr :=
+  .letE LexicalWitness.selfApplication (.record [(4,.var 0),(5,.var 0)])
+
+abbrev polyPair : Records.Packet :=
+  Records.extend 4 LexicalWitness.selfScheme (Records.extend 5 LexicalWitness.selfScheme Records.empty)
+
+#guard succeeds emptyEnv useBoundValue
+#guard succeeds emptyEnv useBoundTwice
+#guard succeeds emptyEnv (.field useBoundTwice 5)
+#guard !succeeds emptyEnv (.letE (.lam (.var 1)) (.var 0))
+#guard !succeeds emptyEnv (.letE LexicalWitness.selfApplication (.var 1))
+
+theorem guarded_value_now_returns :
+    Impl.infer emptyEnv useBoundValue = .ok LexicalWitness.selfScheme := by
+  unfold useBoundValue
+  rw [Impl.infer_value_let _ _ _ rfl,Impl.keepBase emptyEnv LexicalWitness.selfApplication LexicalWitness.selfScheme rfl]
+  rfl
+
+theorem bounded_poly_pair_at_entry :
+    Impl.infer emptyEnv useBoundTwice = .ok polyPair.scheme := by
+  unfold useBoundTwice
+  rw [Impl.infer_value_let _ _ _ rfl,Impl.keepBase emptyEnv LexicalWitness.selfApplication LexicalWitness.selfScheme rfl]
+  rfl
+
+private def secondAssignment (p : Polarity) (i : Fin 4) : Ty Empty p :=
+  if i.val=0 then .bool else
+  if i.val=1 then .unit else
+  if i.val=2 then .arrow .bool .unit else .any
+
+private theorem secondWitness :
+    LexicalWitness.selfScheme.Instance (.arrow (.inter .bool (.arrow .bool .unit)) .unit) := by
+  refine ⟨secondAssignment,?_,?_,rfl⟩
+  · intro i casts n q ready
+    by_cases a : i.val=0
+    · simp [secondAssignment,a] at ready ⊢
+      exact PolarView.demandView_guarantees (.bool : MonoTy) casts n q ready
+    · by_cases b : i.val=1
+      · simp [secondAssignment,b] at ready ⊢
+        exact PolarView.demandView_guarantees (.unit : MonoTy) casts n q ready
+      · by_cases c : i.val=2
+        · simp [secondAssignment,c] at ready ⊢
+          exact PolarView.demandView_guarantees (.arrow .bool .unit : MonoTy) casts n q ready
+        · simp [secondAssignment,a,b,c] at ready ⊢
+          exact Intro.anyCompatible i casts n q ready
+  · intro b used
+    change b ∈ [Bound.subtype (.param (2 : Fin 4)) (.arrow (.param 0) (.param 1))] at used
+    have exactBound := List.mem_singleton.mp used
+    subst b
+    exact Order.subtype_refl (.arrow .bool .unit)
+
+theorem separately_instantiated_bounded_reads :
+    polyPair.scheme.Instance (.record (.cons 4 (.arrow (.inter .int (.arrow .int .bool)) .bool)
+      (.cons 5 (.arrow (.inter .bool (.arrow .bool .unit)) .unit) .nil))) :=
+  Records.extend_pack 4 LexicalWitness.selfScheme _ _ _ LexicalWitness.self_application_has_finite_instance
+    (Records.extend_pack 5 LexicalWitness.selfScheme Records.empty _ .nil secondWitness Records.empty_has_model)
+
+end Yulang.Goal.ChecksC707
