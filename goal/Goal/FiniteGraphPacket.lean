@@ -189,6 +189,34 @@ theorem negative_impossibility (s : Scheme) (no : check s = some false) : ¬ ∃
     intro b mem
     cases b <;> exact written _ mem
 
+/-- Only syntax and a checker's stated fragment are tested here. In
+particular this does not assume that an emitted packet has a model. -/
+def supported (s : Scheme) : Bool :=
+  (decodeList s.bounds).any (fun clauses => upperDecidable (compile clauses))
+
+theorem supported_is_decision (s : Scheme) : (check s).isSome = supported s := by
+  cases shape : decodeList s.bounds with
+  | none => simp [check,supported,shape]
+  | some clauses =>
+    by_cases ready : upperDecidable (compile clauses) = true
+    · simp [check,supported,shape,finish,ready]
+    · simp [check,supported,shape,finish,ready]
+
+theorem supported_check_complete (s : Scheme) (shape : supported s = true)
+    (real : ∃ t, s.Instance t) : check s = some true := by
+  cases answer : check s with
+  | none =>
+    have yes := supported_is_decision s
+    simp [answer,shape] at yes
+  | some result =>
+    cases result
+    · exact False.elim (negative_impossibility s answer real)
+    · rfl
+
+theorem supported_check_exact (s : Scheme) (shape : supported s = true) :
+    check s = some true ↔ ∃ t, s.Instance t :=
+  ⟨positive_model s,supported_check_complete s shape⟩
+
 #print axioms decoded_iff
 #print axioms positive_model
 #print axioms negative_impossibility
