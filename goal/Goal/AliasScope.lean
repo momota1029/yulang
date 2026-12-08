@@ -40,7 +40,8 @@ mutual
         if rhs.isValue = r.isValue then some (.letE r b) else none
     | .record fields => (eraseFields positions fields).map Expr.record
     | .field source label => (erase positions source).map (fun e => .field e label)
-    | _ => none
+    | .ctor family tag => some (.ctor family tag)
+    | .caseE _ _ => none
   termination_by structural e => e
 
   def eraseFields (positions : List Nat) : List (Nat × Expr) → Option (List (Nat × Expr))

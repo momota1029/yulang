@@ -270,6 +270,16 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
           (ih _ _ _ p framesEq (fun mode i lo hi => agree mode i (by omega) (by omega)))
           (agree .producer ⟨start,room⟩ (Nat.le_refl _) (by change start < _; omega))
     · simp [emit,room] at hit
+  case ctor =>
+    intro family tag frames start pack built _ _
+    cases found : MonomorphicCtor.code env family tag with
+    | none => simp [emit,found] at built
+    | some ty =>
+      simp [emit,found] at built
+      subst pack
+      refine ⟨?_,by simp,by simp⟩
+      change (MonomorphicCtor.liftClosed ty).subst a = (MonomorphicCtor.liftClosed ty).subst b
+      rw [MonomorphicCtor.subst_lift_closed,MonomorphicCtor.subst_lift_closed]
   case nil =>
     intro frames start pack hit _ _
     simp [emitRows] at hit

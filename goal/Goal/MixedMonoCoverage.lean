@@ -269,8 +269,15 @@ private theorem coverStep {env : Env} (bank n : Nat)
             ⟨bodyModel.compatible,bodyModel.bounds,kept,bodyModel.needs⟩
           exact ⟨finish,concatenate intact carried,lower⟩
   case ctor =>
-    intro ctx family tag decl args _ _ big frames locals base limit start pack scope widthOk baseOk stable hit _
-    simp [MixedMono.emit] at hit
+    intro ctx family tag decl args found selected big frames locals base limit start pack scope widthOk baseOk stable hit _
+    have closed : MonomorphicCtor.code env family tag = some (MonomorphicCtor.closedType family args) := by
+      simp [MonomorphicCtor.code,found,selected]
+    simp [MixedMono.emit,closed] at hit
+    subst pack
+    refine ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl,by simp⟩,?_⟩
+    change Subtype ((MonomorphicCtor.liftClosed (MonomorphicCtor.closedType family args)).subst base) _
+    rw [MonomorphicCtor.subst_lift_closed]
+    exact Order.subtype_refl _
   case caseE =>
     intro ctx x input arms out _ _ _ _ _ _ big frames locals base limit start pack scope widthOk baseOk stable hit _
     simp [MixedMono.emit] at hit

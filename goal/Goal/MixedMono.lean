@@ -1,6 +1,7 @@
 import Goal.SharedMonoCoverage
 import Goal.ClosedValues
 import Goal.CapturedConstant
+import Goal.MonomorphicCtor
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -233,7 +234,9 @@ mutual
       if room : start<n then
         (emit env bank frames (start+1) recv).map (projection label ⟨start,room⟩)
       else none
-    | _ => none
+    | .ctor family tag => (MonomorphicCtor.code env family tag).map
+        (fun ty => ⟨MonomorphicCtor.liftClosed ty,[],[]⟩)
+    | .caseE _ _ => none
   termination_by structural e => e
 
   def emitRows {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n))

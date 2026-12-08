@@ -202,6 +202,16 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
                 Lexical.otherBounds hs _ List.mem_cons_self
               exact LocalTyping.app fTyped (LocalTyping.check aTyped fits)
     · simp [emit,room] at got
+  case ctor =>
+    intro family tag frames locals ctx start pack scope built _ _
+    cases found : MonomorphicCtor.code env family tag with
+    | none => simp [emit,found] at built
+    | some ty =>
+      simp [emit,found] at built
+      subst pack
+      change LocalTyping env.enums ctx (.ctor family tag) ((MonomorphicCtor.liftClosed ty).subst a)
+      rw [MonomorphicCtor.subst_lift_closed]
+      exact MonomorphicCtor.code_typed env family tag ty found ctx
   case nil =>
     intro frames locals ctx start row scope got _ _
     simp [emitRows] at got

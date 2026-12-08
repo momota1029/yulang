@@ -65,4 +65,27 @@ theorem map {enums : List EnumDecl} {src : List Binding} {e : Expr} {p : Polarit
   case subsume => intro ctx e u v _ below ih dst target f; exact LocalTyping.subsume (ih dst target f) below
   case check => intro ctx e u d _ fits ih dst target f; exact LocalTyping.check (ih dst target f) fits
 
+private def CtorContext (enums : List EnumDecl) (e : Expr) {p : Polarity} (t : Ty Empty p) : Prop :=
+  match e with
+  | .ctor family tag => ∀ ctx, LocalTyping enums ctx (.ctor family tag) t
+  | _ => True
+
+theorem ctor_context {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (d : LocalTyping enums ctx e t) : CtorContext enums e t := by
+  apply LocalTyping.rec (motive_1 := fun _ e {_} t _ => CtorContext enums e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := d)
+  all_goals try (intros; exact True.intro)
+  case ctor => intro _ _ _ _ _ decl payload new; exact LocalTyping.ctor decl payload
+  case subsume =>
+    intro _ e _ _ _ below ih
+    cases e <;> try exact True.intro
+    intro new
+    exact LocalTyping.subsume (ih new) below
+  case check =>
+    intro _ e _ _ _ held ih
+    cases e <;> try exact True.intro
+    intro new
+    exact LocalTyping.check (ih new) held
+
 end Yulang.Goal.TypingLayer

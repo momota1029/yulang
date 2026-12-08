@@ -13,7 +13,7 @@ def closedType (family : Nat) (payload : List (AnnotationTy Empty)) : MonoTy :=
 def schemeOf (family : Nat) (payload : List (AnnotationTy Empty)) : Scheme :=
   ⟨0,[],(closedType family payload).subst (fun _ x => nomatch x)⟩
 
-private theorem closed_subst {p : Polarity} (ty : Ty Empty p)
+theorem closed_subst {p : Polarity} (ty : Ty Empty p)
     (a : (p : Polarity) → Empty → Ty Empty p) : ty.subst a = ty := by
   apply Ty.rec (motive_1 := fun _ t => t.subst a = t)
     (motive_2 := fun _ t => t.subst a = t) (t := ty)
@@ -35,6 +35,41 @@ theorem instance_iff (family : Nat) (args : List (AnnotationTy Empty)) (t : Mono
     refine ⟨a,fun i => i.elim0,by intro b h; change b ∈ [] at h; simp at h,?_⟩
     change ((closedType family args).subst (fun _ x => nomatch x)).subst a = closedType family args
     rw [Intro.subst_comp, closed_subst]
+
+/-- Numeric enum tags are fixed resolved declaration indices. A constructor
+packet carries the authored monomorphic producer and allocates no new slot. -/
+def code (env : Env) (family tag : Nat) : Option MonoTy := do
+  let declaration ← env.enums[family]?
+  let payload ← declaration.constructors[tag]?
+  pure (closedType family payload)
+
+theorem code_shape (env : Env) (family tag : Nat) (ty : MonoTy)
+    (got : code env family tag = some ty) :
+    ∃ declaration payload, env.enums[family]? = some declaration ∧
+      declaration.constructors[tag]? = some payload ∧ ty = closedType family payload := by
+  unfold code at got
+  cases d : env.enums[family]? with
+  | none => simp [d] at got
+  | some decl =>
+    cases r : decl.constructors[tag]? with
+    | none => simp [d,r] at got
+    | some payload =>
+      simp [d,r] at got
+      exact ⟨decl,payload,rfl,r,got.symm⟩
+
+theorem code_typed (env : Env) (family tag : Nat) (ty : MonoTy)
+    (found : code env family tag = some ty) (ctx : List Binding) :
+    LocalTyping env.enums ctx (.ctor family tag) ty := by
+  obtain ⟨d,r,seen,selected,rfl⟩ := code_shape env family tag ty found
+  exact LocalTyping.ctor seen selected
+
+def liftClosed {α : Type} {p : Polarity} (ty : Ty Empty p) : Ty α p :=
+  ty.subst (fun _ x => Empty.elim x)
+
+theorem subst_lift_closed {α : Type} {p : Polarity} (ty : Ty Empty p)
+    (a : (q : Polarity) → α → Ty Empty q) :
+    (liftClosed ty).subst a = ty := by
+  rw [liftClosed,Intro.subst_comp,closed_subst]
 
 def emit (env : Env) (family tag : Nat) : Option Scheme := do
   let declaration ← env.enums[family]?

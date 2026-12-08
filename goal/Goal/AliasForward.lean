@@ -129,7 +129,11 @@ theorem forward (source : Expr) : ForwardGoal source := by
       cases raw with
       | fieldE h => exact LocalTyping.field (ih enums _ _ _ _ read mapped h)
       | other impossible _ => exact False.elim impossible
-  case ctor => intro family tag enums src dst pos target done; simp [erase] at done
+  case ctor =>
+    intro family tag enums src dst pos target done mapped p ty typed
+    simp [erase] at done
+    subst target
+    exact TypingLayer.ctor_context typed dst
   case caseE => intro src arms _ _ enums old new pos target done; simp [erase] at done
   case nil =>
     intro enums src dst positions target done mapped row typed

@@ -34,7 +34,8 @@ mutual
       if rhs.isValue = r.isValue then some (.letE r b) else none
     | .record rows => (spliceRows arity slot replacement rows).map Expr.record
     | .field source label => (splice arity slot replacement source).map (fun x => .field x label)
-    | _ => none
+    | .ctor family tag => some (.ctor family tag)
+    | .caseE _ _ => none
   termination_by structural e => e
 
   def spliceRows (arity slot : Nat) (replacement : Expr) :
@@ -284,7 +285,12 @@ theorem transfer (source : Expr) : GoalAt source := by
       cases raw with
       | fieldE r => exact LocalTyping.field (inner.2 moved _ _ r)
       | other impossible _ => exact False.elim impossible
-  case ctor => intro _ _ _ _ _ _ _ _ _ finished; simp [splice] at finished
+  case ctor =>
+    intro family tag enums src dst slot replacement target live done
+    simp [splice] at done
+    subst target
+    exact ⟨fun _ _ _ typed => TypingLayer.ctor_context typed dst,
+      fun _ _ _ typed => TypingLayer.ctor_context typed src⟩
   case caseE => intro _ _ _ _ _ _ _ _ _ _ _ finished; simp [splice] at finished
   case nil =>
     intro enums src dst slot replacement target live compiled
