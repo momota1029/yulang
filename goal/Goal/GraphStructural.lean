@@ -1,4 +1,5 @@
 import Goal.ProducerBranchBounds
+import Goal.GraphDemandStructure
 import Goal.SharedFields
 import Goal.ExactRecord
 import Goal.Lexical
@@ -107,7 +108,7 @@ def step {n : Nat} : Bound (Fin n) → Option (List (Bound (Fin n)))
     if looseDomain l r then some [.subtype p q] else none
   | edge@(.subtype (.union _ _) _) | edge@(.accepts (.union _ _) _) =>
     some (ProducerBranchBounds.divide edge)
-  | _ => none
+  | b => GraphDemandStructure.step b
 
 theorem step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
     (expanded : step b = some rows) (a : Lexical.Assignment n) :
@@ -125,7 +126,7 @@ theorem step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
     exact ProducerBranchBounds.equivalent_bound _ _
   · cases expanded
     exact ProducerBranchBounds.equivalent_bound _ _
-  · contradiction
+  · exact GraphDemandStructure.step_exact _ _ expanded a
 
 /-- Recursion is structurally bounded by the size of the written bound.
 Stopping early is exact too: the undecoded row is retained, not accepted. -/
