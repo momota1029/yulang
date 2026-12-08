@@ -1,0 +1,5 @@
+import Yulang.I146C702CrossChecks
+#print axioms Yulang.I146.C702.Cross.compound_guard_preserves_every_successful_atomic_guard
+#print axioms Yulang.I146.C702.Cross.nested_capture_crosses_the_actual_saved_formal_and_width_checks
+#print axioms Yulang.I146.C702.Cross.nested_captured_identity_reaches_the_shared_checker
+#print axioms Yulang.I146.C702.Cross.both_values_escape_but_own_separate_formals
