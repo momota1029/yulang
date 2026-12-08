@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 697
-status: completed
-started: 2026-12-08T06:29:43Z
-updated: 2026-12-08T07:19:43.829Z
-elapsed_min: 50.01
-activity: 実保留からの3例、both・echo の既存型、行の表現不能反例と狭めた候補を公開し検証。入口未固定。
-workspace: /tmp/yulang-c697-work
+cycle: 698
+status: running
+started: 2026-12-08T07:27:21Z
+updated: 2026-12-08T07:27:33.687Z
+elapsed_min: 0
+activity: I-145 を再読。実残余から構文に沿う読戻しの一般接続を検証。
+workspace: /tmp/yulang-c698-work
 last_local_commit: none
-resume_hint: I-145。狭めた作用域候補で、実 packet と構文走査の全 ledger を一般に結ぶ。固定時計は未開始。
-report: notes/handoff/dots-cycle-697.md
+resume_hint: C697 の作用域候補と実構文 ledger を続ける。凍結未開始。
