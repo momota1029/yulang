@@ -1,3 +1,4 @@
+import Goal.AliasRoutes
 import Goal.ClosedCaseAttach
 import Goal.ClosedCaseJoin
 import Goal.BoundedValueLet
@@ -173,7 +174,7 @@ def inferBase (env : Env) (expr : Expr) : Except InferError Scheme :=
   match inferFast env expr with
   | .ok result => .ok result
   | .error _ =>
-    match LexicalWitness.run env expr with
+    match AliasRoutes.lexical env expr with
     | some scheme => .ok scheme
     | none => .error .untypable
 
@@ -186,12 +187,12 @@ theorem base_returns_are_sound : Sound inferBase := by
     subst scheme
     exact fast_returns_are_sound env expr result fast
   | error why =>
-    cases lex : LexicalWitness.run env expr with
+    cases lex : AliasRoutes.lexical env expr with
     | none => simp [fast,lex] at actual
     | some result =>
       simp [fast,lex] at actual
       subst scheme
-      exact LexicalWitness.run_sound env expr result lex
+      exact AliasRoutes.lexical_sound env expr result lex
 
 theorem base_complete_on_constructor (env : Env) (family tag : Nat) (out : MonoTy)
     (typed : Typing env (.ctor family tag) out) :
@@ -287,12 +288,12 @@ theorem recoveredApplication_sound (env : Env) (ef ea : Expr) (fn arg packet : S
       · simp [fast,guided,valid] at actual
 
 def finishShared (env : Env) (result : Scheme) (body : Expr) : Except InferError Scheme :=
-  match SharedMono.run env result body with
+  match AliasRoutes.shared env result body with
   | none => .error .untypable
   | some scheme => .ok scheme
 
 def finishBoundedValue (env : Env) (result : Scheme) (body : Expr) : Except InferError Scheme :=
-  match BoundedValueLet.run env result body with
+  match AliasRoutes.bounded env result body with
   | none => .error .untypable
   | some chosen => .ok chosen
 
@@ -700,12 +701,12 @@ theorem implemented_returns_are_sound : Sound infer := by
       | ok result =>
         cases resolved : ComputedLet.read result.body with
         | none =>
-          cases ready : SharedMono.run env result body with
+          cases ready : AliasRoutes.shared env result body with
           | none => simp [entered,resolved,finishShared,ready] at hit
           | some picked =>
             simp [entered,resolved,finishShared,ready] at hit
             subst out
-            have both := SharedMono.run_sound env result body picked ready
+            have both := AliasRoutes.shared_sound env result body picked ready
             exact ⟨both.1,fun t inst => by
               obtain ⟨u,source,typed⟩ := both.2 t inst
               exact LocalTyping.letMono ((rhsIH env result entered).2 u source) typed⟩
@@ -728,14 +729,14 @@ theorem implemented_returns_are_sound : Sound infer := by
       | ok result =>
         cases resolved : BoundlessLet.fromScheme result with
         | none =>
-          cases checked : BoundedValueLet.run env result body with
+          cases checked : AliasRoutes.bounded env result body with
           | none => simp [entered,resolved,finishBoundedValue,checked] at hit
           | some picked =>
             simp [entered,resolved,finishBoundedValue,checked] at hit
             subst out
             have rhsGood := rhsIH env result entered
             obtain ⟨u,realU⟩ := rhsGood.1
-            have part := BoundedValueLet.run_sound env rhs body result picked checked rhsGood.2
+            have part := AliasRoutes.bounded_sound env rhs body result picked checked rhsGood.2 ⟨u,rhsGood.2 u realU⟩
             exact ⟨part.1,fun t inst => LocalTyping.letValue value (rhsGood.2 u realU) (part.2 t inst)⟩
         | some sig =>
           simp [entered,resolved] at hit
@@ -793,12 +794,12 @@ theorem implemented_returns_are_sound : Sound infer := by
           | ok result =>
             cases read : ComputedLet.read result.body with
             | none =>
-              cases okay : SharedMono.run env result body with
+              cases okay : AliasRoutes.shared env result body with
               | none => simp [entered,read,finishShared,okay] at got
               | some picked =>
                 simp [entered,read,finishShared,okay] at got
                 subst scheme
-                have both := SharedMono.run_sound env result body picked okay
+                have both := AliasRoutes.shared_sound env result body picked okay
                 exact ⟨both.1,fun t inst => by
                   obtain ⟨u,sourceInst,typed⟩ := both.2 t inst
                   exact SingleCase.bind_sound env source body u t

@@ -193,10 +193,12 @@ theorem computed_let_gap :
     ComputedLet.read (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)).body = none :=
   rfl
 
-/-- Still a gap until the shared compiler also handles a nested let. -/
+/-- The old shared emitter alone misses this valid alias. The actual entry
+now uses the verified scope rewrite before retrying that same emitter. -/
 theorem computed_nested_scope_gap :
     Typing empty (.letE computedRhs (.lam (.letE (.var 1) (.var 0)))) (.arrow .any .unit) ∧
-      Impl.infer empty (.letE computedRhs (.lam (.letE (.var 1) (.var 0)))) = .error .untypable := by
+      SharedMono.run empty (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0))
+        (.lam (.letE (.var 1) (.var 0))) = none := by
   constructor
   · apply LocalTyping.letMono (type := .unit) ?_
       (LocalTyping.lam (LocalTyping.letMono (type := .unit)
@@ -205,15 +207,38 @@ theorem computed_nested_scope_gap :
     · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
         (PolarView.demandView_guarantees (.unit : MonoTy))))
     · exact LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl)
-  · rw [Impl.infer_computed_let _ _ _ rfl,
+  · rfl
+
+private theorem apply_unit_identity {enums : List EnumDecl} {ctx : List Binding} {rhs : Expr}
+    (haveUnit : LocalTyping enums ctx rhs (.unit : MonoTy)) :
+    LocalTyping enums ctx (.app (.lam (.var 0)) rhs) (.unit : MonoTy) :=
+  LocalTyping.app (input := .unit)
+    (LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
+      (PolarView.demandView_guarantees (.unit : MonoTy)))))
+    (LocalTyping.check haveUnit ((GroundCheck.accepts_iff _ _).mp rfl))
+
+abbrev doubleComputed : Expr :=
+  .letE computedRhs (.lam (.letE (.app (.lam (.var 0)) (.var 1)) (.var 0)))
+
+/-- Until general mixed scopes are compiled, an inner computed RHS
+still exceeds the verified variable-alias path. -/
+theorem double_computed_gap :
+    Typing empty doubleComputed (.arrow .any .unit) ∧
+      Impl.infer empty doubleComputed = .error .untypable := by
+  constructor
+  · exact LocalTyping.letMono (apply_unit_identity (LocalTyping.lit (value := .unit)))
+      (LocalTyping.lam (LocalTyping.letMono (apply_unit_identity (LocalTyping.var rfl BindingTyping.mono))
+        (LocalTyping.var rfl BindingTyping.mono)))
+  · unfold doubleComputed
+    rw [Impl.infer_computed_let _ _ _ rfl,
       Impl.keepBase empty computedRhs
         (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)) rfl]
     rfl
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty _ _ computed_nested_scope_gap.1
-  rw [computed_nested_scope_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty _ _ double_computed_gap.1
+  rw [double_computed_gap.2] at hit
   cases hit
 
 end Yulang.Goal.ChecksC705

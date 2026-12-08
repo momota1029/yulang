@@ -330,12 +330,12 @@ theorem returnedBase_is_principal (env : Env) (expr : Expr) (scheme : Scheme)
     subst scheme
     exact returnedFast_is_principal env expr result fast target typed
   | error why =>
-    cases lex : LexicalWitness.run env expr with
+    cases lex : AliasRoutes.lexical env expr with
     | none => simp [fast,lex] at actual
     | some result =>
       simp [fast,lex] at actual
       subst scheme
-      exact LexicalCoverage.lexical_witness_covers env expr result target lex typed
+      exact AliasRoutes.lexical_covers env expr result target lex typed
 
 
 private def RecordLower (env : Env) (ctx : List Binding) (expr : Expr) :
@@ -505,14 +505,14 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
       | ok scheme =>
         cases read : ComputedLet.read scheme.body with
         | none =>
-          cases ready : SharedMono.run env scheme body with
+          cases ready : AliasRoutes.shared env scheme body with
           | none => simp [src,read,Impl.finishShared,ready] at got
           | some picked =>
             simp [src,read,Impl.finishShared,ready] at got
             subst out
             obtain ⟨t,typedRhs,typedBody⟩ := ComputedLet.exposeMono typed computed
             obtain ⟨u,inst,below⟩ := rhsIH env scheme src t typedRhs
-            exact SharedMonoCoverage.run_covers env scheme body picked ready u target inst
+            exact AliasRoutes.shared_covers env scheme body picked ready u target inst
               (SharedMonoCoverage.lower_scope env body u t target below typedBody)
         | some tag =>
           simp [src,read] at got
@@ -528,7 +528,7 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
       | ok scheme =>
         cases read : BoundlessLet.fromScheme scheme with
         | none =>
-          cases checked : BoundedValueLet.run env scheme body with
+          cases checked : AliasRoutes.bounded env scheme body with
           | none => simp [src,read,Impl.finishBoundedValue,checked] at got
           | some chosen =>
             simp [src,read,Impl.finishBoundedValue,checked] at got
@@ -540,8 +540,11 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
               obtain ⟨t,context,fits⟩ := negativeAtRoot env source rfl
               obtain ⟨u,inst,small⟩ := rhsIH env scheme src t context
               exact ⟨u,inst,small CastTable.empty need fits⟩
-            exact BoundedValueLet.run_covers env rhs body scheme chosen checked
-              (rhsIH env scheme src) negative target bodyTyped
+            exact AliasRoutes.bounded_covers env rhs body scheme chosen checked
+              (rhsIH env scheme src) negative
+              (let proof := Impl.implemented_returns_are_sound env rhs scheme src
+               let ⟨t,inst⟩ := proof.1
+               ⟨t,proof.2 t inst⟩) target bodyTyped
         | some sig =>
           simp [src,read] at got
           have cover (t : MonoTy) (actual : Typing env rhs t) :
@@ -585,14 +588,14 @@ theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
           | ok lhs =>
             cases key : ComputedLet.read lhs.body with
             | none =>
-              cases ready : SharedMono.run env lhs body with
+              cases ready : AliasRoutes.shared env lhs body with
               | none => simp [entered,key,Impl.finishShared,ready] at got
               | some picked =>
                 simp [entered,key,Impl.finishShared,ready] at got
                 subst scheme
                 obtain ⟨t,typedSrc,typedBody⟩ := SingleCase.bind_covers env src body target typed
                 obtain ⟨u,inside,below⟩ := srcIH env lhs entered t typedSrc
-                exact SharedMonoCoverage.run_covers env lhs body picked ready u target inside
+                exact AliasRoutes.shared_covers env lhs body picked ready u target inside
                   (SharedMonoCoverage.lower_scope env body u t target below typedBody)
             | some tag =>
               simp [entered,key] at got

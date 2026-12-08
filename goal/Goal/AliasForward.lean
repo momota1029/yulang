@@ -1,0 +1,129 @@
+import Goal.AliasScope
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.AliasScope
+
+open AliasVariables TypingLayer
+
+private def ForwardGoal (source : Expr) : Prop :=
+  ∀ (enums : List EnumDecl) (src dst : List Binding) (positions : List Nat) (target : Expr),
+    erase positions source = some target → Forwards enums src dst positions →
+    ∀ {p : Polarity} {t : Ty Empty p},
+      LocalTyping enums src source t → LocalTyping enums dst target t
+
+private def FieldsForwardGoal (source : List (Nat × Expr)) : Prop :=
+  ∀ (enums : List EnumDecl) (src dst : List Binding) (positions : List Nat) (target : List (Nat × Expr)),
+    eraseFields positions source = some target → Forwards enums src dst positions →
+    ∀ {r : RecordTy Empty .producer},
+      FieldsTyping enums src source r → FieldsTyping enums dst target r
+
+/-- Every declarative type of a successfully rewritten source remains a
+type after rewriting. The monomorphic let rule is included, not discarded. -/
+theorem forward (source : Expr) : ForwardGoal source := by
+  apply Expr.rec (motive_1 := ForwardGoal) (motive_2 := FieldsForwardGoal)
+    (motive_3 := fun _ => True)
+    (motive_4 := fun p => ForwardGoal p.2)
+    (motive_5 := fun _ => True) (t := source)
+  all_goals try (intros; exact True.intro)
+  case var =>
+    intro i enums src dst positions target done mapped p ty typed
+    cases head : positions[i]? with
+    | none => simp [erase, head] at done
+    | some point =>
+      simp [erase,head] at done
+      subst target
+      exact mapped i point p ty head typed
+  case lit =>
+    intro v enums src dst positions target done mapped p ty typed
+    simp [erase] at done
+    subst target
+    apply TypingLayer.map typed dst (.lit v)
+    intro p u raw
+    cases raw with
+    | literal v => exact LiteralLet.literalTyped enums dst v
+    | other impossible _ => exact False.elim impossible
+  case lam =>
+    intro body ih enums src dst positions target done mapped p ty typed
+    cases read : erase (underLambda positions) body with
+    | none => simp [erase,read] at done
+    | some next =>
+      simp [erase,read] at done
+      subst target
+      apply TypingLayer.map typed dst (.lam next)
+      intro p u raw
+      cases raw with
+      | lambda previous =>
+        exact LocalTyping.lam (ih enums _ _ _ _ read (pushForwards mapped _) previous)
+      | other impossible _ => exact False.elim impossible
+  case app =>
+    intro fn arg hfn harg enums src dst positions target done mapped p ty typed
+    cases f : erase positions fn <;> cases a : erase positions arg <;> simp [erase,f,a] at done
+    rename_i fn' arg'
+    subst target
+    apply TypingLayer.map typed dst (.app fn' arg')
+    intro p u raw
+    cases raw with
+    | applyE known need => exact LocalTyping.app (hfn enums _ _ _ _ f mapped known) (harg enums _ _ _ _ a mapped need)
+    | other impossible _ => exact False.elim impossible
+  case letE =>
+    intro rhs body _ bodyIH enums src dst positions target done mapped p ty typed
+    cases rhs <;> try (simp [erase] at done; done)
+    case var i _ =>
+      cases head : positions[i]? with
+      | none => simp [erase,head] at done
+      | some point =>
+        have next : erase (point::positions) body = some target := by simpa [erase,head] using done
+        apply TypingLayer.map typed dst target
+        intro p u raw
+        cases raw with
+        | valueLet _ _ old =>
+          exact bodyIH enums _ _ _ _ next (aliasForwards mapped head) old
+        | monoLet orig old =>
+          exact bodyIH enums _ _ _ _ next (monoForwards mapped head orig) old
+        | other impossible _ => exact False.elim impossible
+  case record =>
+    intro fs ih enums src dst positions target done mapped p ty typed
+    cases read : eraseFields positions fs with
+    | none => simp [erase,read] at done
+    | some next =>
+      simp [erase,read] at done
+      subst target
+      apply TypingLayer.map typed dst (.record next)
+      intro p u raw
+      cases raw with
+      | recordE rows => exact LocalTyping.record (ih enums _ _ _ _ read mapped rows)
+      | other impossible _ => exact False.elim impossible
+  case field =>
+    intro base label ih enums src dst positions target done mapped p ty typed
+    cases read : erase positions base with
+    | none => simp [erase,read] at done
+    | some next =>
+      simp [erase,read] at done
+      subst target
+      apply TypingLayer.map typed dst (.field next label)
+      intro p u raw
+      cases raw with
+      | fieldE h => exact LocalTyping.field (ih enums _ _ _ _ read mapped h)
+      | other impossible _ => exact False.elim impossible
+  case ctor => intro family tag enums src dst pos target done; simp [erase] at done
+  case caseE => intro src arms _ _ enums old new pos target done; simp [erase] at done
+  case nil =>
+    intro enums src dst positions target done mapped row typed
+    simp [eraseFields] at done
+    subst target
+    cases typed
+    exact FieldsTyping.nil
+  case cons =>
+    intro head tail headIH tailIH enums src dst positions target done mapped row typed
+    rcases head with ⟨label,e⟩
+    cases h : erase positions e <;> cases t : eraseFields positions tail <;> simp [eraseFields,h,t] at done
+    rename_i next rest
+    subst target
+    cases typed with
+    | cons before later =>
+      exact FieldsTyping.cons (headIH enums _ _ _ _ h mapped before) (tailIH enums _ _ _ _ t mapped later)
+  case mk => intro _ e ih; exact ih
+
+end Yulang.Goal.AliasScope

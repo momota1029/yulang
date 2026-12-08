@@ -1,0 +1,136 @@
+import Goal.AliasBackward
+import Goal.BoundedValueLet
+import Goal.SharedMonoCoverage
+import Goal.LexicalCoverage
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.AliasRoutes
+
+open AliasScope AliasVariables
+
+def retry (run : Expr → Option Scheme) (arity : Nat) (source : Expr) : Option Scheme :=
+  match run source with
+  | some existing => some existing
+  | none => (normalize arity source).bind run
+
+theorem retry_shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr) (scheme : Scheme)
+    (found : retry run arity source = some scheme) :
+    run source = some scheme ∨
+      ∃ target, normalize arity source = some target ∧ run target = some scheme := by
+  unfold retry at found
+  cases got : run source with
+  | some old => simp_all
+  | none =>
+    cases norm : normalize arity source with
+    | none => simp [got,norm] at found
+    | some target => exact .inr ⟨target,rfl,by simpa [got,norm] using found⟩
+
+abbrev arity (env : Env) : Nat := env.locals.length+1
+
+def shared (env : Env) (rhs : Scheme) := retry (SharedMono.run env rhs) (arity env)
+
+def bounded (env : Env) (rhs : Scheme) := retry (BoundedValueLet.run env rhs) (arity env)
+
+/-- Also process lexical lambdas independently of an outer let. Keeping the
+existing scope of the top-level retry avoids changing the let value test. -/
+def lexical (env : Env) (source : Expr) : Option Scheme :=
+  match source with
+  | .lam _ => retry (LexicalWitness.run env) env.locals.length source
+  | _ => LexicalWitness.run env source
+
+private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
+    (found : lexical env source = some scheme) :
+    LexicalWitness.run env source = some scheme ∨
+      ∃ target, normalize env.locals.length source = some target ∧
+        LexicalWitness.run env target = some scheme := by
+  cases source <;> try exact .inl found
+  exact retry_shape _ _ _ _ found
+
+private theorem inMono (env : Env) (u : MonoTy) (source target : Expr)
+    (changed : normalize (arity env) source = some target) {p : Polarity} (t : Ty Empty p) :
+    LocalTyping env.enums (SharedMono.scope env u) source t ↔
+      LocalTyping env.enums (SharedMono.scope env u) target t := by
+  have sized : normalize (SharedMono.scope env u).length source = some target := by
+    simpa [SharedMono.scope,SharedMono.scopeWith] using changed
+  exact typing_iff _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.mono⟩) _ _ sized t
+
+private theorem inBounded (env : Env) (rhs : Expr) (source target : Expr)
+    (inhabited : ∃ u, Typing env rhs u)
+    (changed : normalize (arity env) source = some target) {p : Polarity} (t : Ty Empty p) :
+    LocalTyping env.enums (SharedMono.scopeWith env (BoundedValueLet.binding env rhs)) source t ↔
+      LocalTyping env.enums (SharedMono.scopeWith env (BoundedValueLet.binding env rhs)) target t := by
+  have sized : normalize (SharedMono.scopeWith env (BoundedValueLet.binding env rhs)).length source =
+      some target := by simpa [SharedMono.scopeWith] using changed
+  obtain ⟨u,typed⟩ := inhabited
+  exact typing_iff _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.poly typed⟩) _ _ sized t
+
+private theorem inLexical (env : Env) (source target : Expr)
+    (changed : normalize env.locals.length source = some target) (t : MonoTy) :
+    Typing env source t ↔ Typing env target t :=
+  typing_iff _ _ (signaturesLive _ _) _ _ (by simpa using changed) t
+
+theorem shared_sound (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
+    (found : shared env rhs body = some result) :
+    (∃ t, result.Instance t) ∧ ∀ t, result.Instance t →
+      ∃ u, rhs.Instance u ∧ LocalTyping env.enums (SharedMono.scope env u) body t := by
+  rcases retry_shape _ _ _ _ found with before | ⟨target,changed,checked⟩
+  · exact SharedMono.run_sound env rhs body result before
+  · obtain ⟨inhabited,proof⟩ := SharedMono.run_sound env rhs target result checked
+    refine ⟨inhabited,?_⟩
+    intro t chosen
+    obtain ⟨u,rhsIn,typed⟩ := proof t chosen
+    exact ⟨u,rhsIn,(inMono env u body target changed t).mpr typed⟩
+
+theorem shared_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
+    (found : shared env rhs body = some result) (host out : MonoTy)
+    (val : rhs.Instance host) (typed : LocalTyping env.enums (SharedMono.scope env host) body out) :
+    ∃ t, result.Instance t ∧ Subtype t out := by
+  rcases retry_shape _ _ _ _ found with before | ⟨target,changed,checked⟩
+  · exact SharedMonoCoverage.run_covers env rhs body result before host out val typed
+  · exact SharedMonoCoverage.run_covers env rhs target result checked host out val
+      ((inMono env host body target changed out).mp typed)
+
+theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : bounded env rhs body = some out)
+    (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t)
+    (inSource : ∃ u, Typing env rhsExpr u) :
+    (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
+      LocalTyping env.enums (SharedMono.scopeWith env (BoundedValueLet.binding env rhsExpr)) body t := by
+  rcases retry_shape _ _ _ _ returned with before | ⟨target,changed,checked⟩
+  · exact BoundedValueLet.run_sound env rhsExpr body rhs out before rhsSound
+  · obtain ⟨existsType,proof⟩ := BoundedValueLet.run_sound env rhsExpr target rhs out checked rhsSound
+    exact ⟨existsType,fun t member => (inBounded env rhsExpr body target inSource changed t).mpr (proof t member)⟩
+
+theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
+    (returned : bounded env rhs body = some out)
+    (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (inSource : ∃ u, Typing env rhsExpr u)
+    (target : MonoTy) (typed : LocalTyping env.enums (SharedMono.scopeWith env
+      (BoundedValueLet.binding env rhsExpr)) body target) :
+    ∃ u, out.Instance u ∧ Subtype u target := by
+  rcases retry_shape _ _ _ _ returned with before | ⟨next,changed,checked⟩
+  · exact BoundedValueLet.run_covers env rhsExpr body rhs out before rhsPos rhsNeg target typed
+  · exact BoundedValueLet.run_covers env rhsExpr next rhs out checked rhsPos rhsNeg target
+      ((inBounded env rhsExpr body next inSource changed target).mp typed)
+
+theorem lexical_sound (env : Env) (source : Expr) (scheme : Scheme)
+    (found : lexical env source = some scheme) :
+    (∃ type, scheme.Instance type) ∧ ∀ type, scheme.Instance type → Typing env source type := by
+  rcases lexical_shape env source scheme found with before | ⟨target,changed,checked⟩
+  · exact LexicalWitness.run_sound env source scheme before
+  · obtain ⟨inhabited,proof⟩ := LexicalWitness.run_sound env target scheme checked
+    exact ⟨inhabited,fun t member => (inLexical env source target changed t).mpr (proof t member)⟩
+
+theorem lexical_covers (env : Env) (source : Expr) (scheme : Scheme) (t : MonoTy)
+    (found : lexical env source = some scheme) (typed : Typing env source t) :
+    ∃ u, scheme.Instance u ∧ Subtype u t := by
+  rcases lexical_shape env source scheme found with before | ⟨target,changed,checked⟩
+  · exact LexicalCoverage.lexical_witness_covers env source scheme t before typed
+  · exact LexicalCoverage.lexical_witness_covers env target scheme t checked
+      ((inLexical env source target changed t).mp typed)
+
+end Yulang.Goal.AliasRoutes
