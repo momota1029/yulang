@@ -1,0 +1,20 @@
+'Yulang.I146.C700.Relocation.row_identity_on_used' does not depend on any axioms
+'Yulang.I146.C700.Relocation.code_identity_on_used' depends on axioms: [propext]
+'Yulang.I146.C700.Relocation.absent_call_unchanged' depends on axioms: [propext]
+'Yulang.I146.C700.Relocation.older_calls_unchanged' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.snapshot_keeps_previous_ledger' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.snapshot_keeps_result_sites' depends on axioms: [propext]
+'Yulang.I146.C700.Relocation.Nested.application_of_family' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.thunk_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.captured_lambda_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.nested_actual_source_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.produced_from_actual_nested_term' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.generated_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Relocation.Nested.checked_relocation_on_actual_nested_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Relocation.trial_keeps_guarded_monomorphism' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

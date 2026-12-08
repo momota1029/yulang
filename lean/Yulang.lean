@@ -11668,3 +11668,8 @@ import Yulang.I146BatchOneUseC700
 import Yulang.I146BatchStreamC700
 import Yulang.I146NegativeCertificateC700
 import Yulang.I146OutwardRelocationC700
+
+import Yulang.I146OutwardRelocationPrefixC700
+import Yulang.I146OutwardRelocationTrialC700
+import Yulang.I146NestedRelocationSourceC700
+import Yulang.I146NestedRelocationReadbackC700
