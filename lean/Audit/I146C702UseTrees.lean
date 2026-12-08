@@ -1,0 +1,15 @@
+import Yulang.I146RecordEscapeTreePublicC702
+import Yulang.I146WidthCloseConservativeC702
+#print axioms Yulang.I146.C702.Records.Policy.Trees.actual_use_tree_restores_each_local_at_its_own_slot
+#print axioms Yulang.I146.C702.Records.Policy.Trees.actual_let_uses_exactly_one_saved_family_and_its_local_intervals
+#print axioms Yulang.I146.C702.Records.Policy.Trees.interpreted_tree_is_the_independent_model_for_its_arguments
+#print axioms Yulang.I146.C702.Records.Policy.Trees.actual_arguments_only_read_the_tree_interval
+#print axioms Yulang.I146.C702.Records.Policy.Trees.every_independent_tree_instantiation_is_represented
+#print axioms Yulang.I146.C702.Records.Policy.Trees.actual_family_let_use_tree_is_exact_over_all_named_assignments
+#print axioms Yulang.I146.C702.Records.Policy.Trees.sound_numeric_cutoff_for_any_tree
+#print axioms Yulang.I146.C702.Records.Policy.Trees.ordinary_scope_and_empty_ledger_admit_the_tree_draft
+#print axioms Yulang.I146.C702.Records.Policy.Trees.printed_tree_has_the_actual_named_semantics
+#print axioms Yulang.I146.C702.Records.Policy.Trees.every_finite_symbolic_record_use_tree_has_one_exact_checked_return
+#print axioms Yulang.I146.C702.Records.one_previously_successful_collect_is_conservative
+#print axioms Yulang.I146.C702.Records.filter_then_collect_keeps_prior_bounds_and_the_filtered_pass_list
+#print axioms Yulang.I146.C702.Records.preclose_width_discharge_preserves_every_old_success

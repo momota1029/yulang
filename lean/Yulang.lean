@@ -11803,3 +11803,7 @@ import Yulang.I146RecordEscapeVisitC702
 import Yulang.I146PolymorphicRecordUseModelsC702
 import Yulang.I146RecordEscapeSemanticC702
 import Yulang.I146RecordEscapePublicC702
+
+import Yulang.I146RecordEscapeTreeC702
+import Yulang.I146RecordEscapeTreePublicC702
+import Yulang.I146WidthCloseConservativeC702
