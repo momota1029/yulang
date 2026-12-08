@@ -1,0 +1,16 @@
+'Yulang.I144.C695.Shadow.obligation_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C695.ShadowPolicy.chooseWith_covered' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.ShadowPolicy.coversWith' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.prepare_covered' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.bundle' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C695.Shadow.annotation_same_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.explain_same_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.pending_receipt_kept' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.clarify_supported' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.kept_ground_residual_authentic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.authentic_pending_refinement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.not_an_answer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Shadow.Controls.nested_structurally_supported' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C695.Shadow.Controls.actual_nested_refinable' depends on axioms: [propext, Classical.choice, Quot.sound]
