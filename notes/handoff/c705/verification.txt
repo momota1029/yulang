@@ -1,0 +1,141 @@
+Fixed integration: e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Verified code: c6bb06cac157464537c6146a399f9f4535b33770
+Independent checkout and strict replay, exit 0.
+
+26 exact Git source and configuration blobs
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+✔ [2/23] Built Goal.Spec (1.0s)
+✔ [3/23] Built Goal.Intro (1.2s)
+✔ [4/23] Built Goal.Order (3.8s)
+✔ [5/23] Built Goal.MonomorphicCtor (788ms)
+✔ [6/23] Built Goal.FunctionOrder (1.2s)
+✔ [7/23] Built Goal.CastExtension (19s)
+✔ [8/23] Built Goal.RecordOrder (1.7s)
+✔ [9/23] Built Goal.PolarView (3.0s)
+✔ [10/23] Built Goal.GroundCheck (7.5s)
+✔ [11/23] Built Goal.Apply (1.7s)
+✔ [12/23] Built Goal.SubtypeWitness (2.2s)
+✔ [13/23] Built Goal.Lexical (1.4s)
+✔ [14/23] Built Goal.LexicalWitness (1.1s)
+✔ [15/23] Built Goal.Impl (618ms)
+✔ [16/23] Built Goal.LexicalScope (677ms)
+✔ [17/23] Built Goal.Main (353ms)
+✔ [18/23] Built Goal.IntroPrincipal (699ms)
+✔ [19/23] Built Goal.LexicalLocality (670ms)
+✔ [20/23] Built Goal.LexicalCoverage (677ms)
+ℹ [21/23] Built Goal.Smoke (1.8s)
+info: Goal/Smoke.lean:79:0: "ok"
+info: Goal/Smoke.lean:80:0: "ok"
+info: Goal/Smoke.lean:81:0: "ok"
+info: Goal/Smoke.lean:84:0: "untypable"
+✔ [22/23] Built Goal.ApplyPrincipal (628ms)
+✔ [23/23] Built Goal.ChecksC705 (2.4s)
+Build completed successfully (23 jobs).
+
+STRICT Goal/Spec.lean
+
+STRICT Goal/Main.lean
+
+STRICT Goal/Intro.lean
+
+STRICT Goal/Apply.lean
+
+STRICT Goal/Impl.lean
+
+STRICT Goal/FunctionOrder.lean
+
+STRICT Goal/IntroPrincipal.lean
+
+STRICT Goal/ApplyPrincipal.lean
+
+STRICT Goal/CastExtension.lean
+
+STRICT Goal/Smoke.lean
+"ok"
+"ok"
+"ok"
+"untypable"
+
+STRICT Goal/Effects.lean
+
+STRICT Goal/ChecksC705.lean
+
+STRICT Goal/GroundCheck.lean
+
+STRICT Goal/PolarView.lean
+
+STRICT Goal/SubtypeWitness.lean
+
+STRICT Goal/MonomorphicCtor.lean
+
+STRICT Goal/RecordOrder.lean
+
+STRICT Goal/Lexical.lean
+
+STRICT Goal/LexicalWitness.lean
+
+STRICT Goal/LexicalScope.lean
+
+STRICT Goal/LexicalLocality.lean
+
+STRICT Goal/LexicalCoverage.lean
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.IntroPrincipal.infer_principal_on_intro' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Apply.checked_packet' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Apply.combine_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.principal_if_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FunctionOrder.sub_arrow_accepts_argument' depends on axioms: [propext]
+'Yulang.Goal.FunctionOrder.sub_arrow_result' depends on axioms: [propext]
+'Yulang.Goal.CastExtension.empty_accepts_iff_all_same_probes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CastExtension.parameter_check_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.identity_application_returns_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Lexical.generate' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Lexical.generated_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.run' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.run_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.self_application_returns' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.self_application_has_finite_instance' depends on axioms: [propext]
+'Yulang.Goal.ChecksC705.self_application_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.record_gap' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalScope.generate_of_scoped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.current_entry_is_not_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalLocality.emit_locality' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalCoverage.lexical_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.lexical_witness_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GroundCheck.accepts' depends on axioms: [propext]
+'Yulang.Goal.GroundCheck.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.PolarView.demandView_guarantees' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SubtypeWitness.check_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MonomorphicCtor.emit_complete' depends on axioms: [propext]
+'Yulang.Goal.MonomorphicCtor.emitted_principal' depends on axioms: [propext]
+'Yulang.Goal.Impl.complete_on_constructor' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.higher_application_returns_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ChecksC705.enum_payload_constructor' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.bottom_callee_returns' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.apply_an_inferred_result' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.nested_application_has_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RecordOrder.covariant' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.RecordOrder.project_typed_record' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+infer noncomputable = false
+Spec closure = 653 official toolchain modules
+
+COMPUTATION GUARDS
+27
+
+PLACEHOLDER SCAN
+Goal/Main.lean:9:set_option warn.sorry false in
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+Additional strict consumer checks:
+- Conditional assembly using Complete and the two proved obligations; actual self-application principal use; present implementation noncompletion.
+- First visible duplicate field: Bool projection succeeds; Int projection via the hidden later field is excluded.
+Published-overlay consumer exit status: 0 (strict Order + 3 Lean example checks).
+Published-overlay record consumer exit status: 0 (2 Lean example checks).
