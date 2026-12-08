@@ -11863,3 +11863,6 @@ import Yulang.I146FusedAnnotatedScopeC703
 
 import Yulang.I146ActualFusedResumePilotC703
 import Yulang.I146ActualFusedResumeControlsC703
+
+import Yulang.I147CertifiedScalarBoundaryC704
+import Yulang.I147CapturedThunkScopeC704

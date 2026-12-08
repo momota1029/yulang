@@ -1,0 +1,10 @@
+import Yulang.I147CapturedThunkScopeC704
+
+#print axioms Yulang.I147.C704.Public.scheme_exact
+#print axioms Yulang.I147.C704.priorRead_total
+#print axioms Yulang.I147.C704.scalar_handler_controls_returned_by_the_actual_checker
+#print axioms Yulang.I147.C704.ThunkScope.a_unit_declaration_has_the_exact_authored_signature
+#print axioms Yulang.I147.C704.ThunkScope.reading_the_spine_preserves_the_whole_client_word
+#print axioms Yulang.I147.C704.ThunkScope.reading_any_nonempty_protocol_preserves_its_whole_source
+#print axioms Yulang.I147.C704.ThunkScope.the_independent_word_certificate_has_a_real_public_scheme
+#print axioms Yulang.I147.C704.ThunkScope.the_real_both_is_in_the_source_scope
