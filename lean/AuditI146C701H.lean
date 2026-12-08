@@ -1,0 +1,14 @@
+import Yulang.I146FamilySendActualResidualC701
+open Yulang.I146.C701.Send
+#print axioms independent_send_minimum
+#print axioms actual_linear_send_visit
+#print axioms actual_visited_send_closes
+#print axioms public_send_evaluation
+#print axioms written_send_is_above_minimum
+#print axioms one_assignment_recovers_the_minimum
+#print axioms all_source_sends_are_checked
+#print axioms aligned_test_has_exact_checked_readback
+#print axioms declared_indices_are_not_artificially_identified
+#print axioms distinct_numeric_sites_have_actual_readback
+#print axioms actual_named_send_uses_the_shared_certificate
+#print axioms composed_actual_send_gives_one_scheme
