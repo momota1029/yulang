@@ -11512,3 +11512,11 @@ import Yulang.I145CloseCheckedLedgerC697
 import Yulang.I145PublicLedgerNamesC697
 
 import Yulang.I145OperationIdentityControlC697
+
+import Yulang.I145NameBoundsC698
+import Yulang.I145LexicalBoundsC698
+import Yulang.I145ConstructorBoundsC698
+import Yulang.I145VisitBoundsC698
+import Yulang.I145NoStrayC698
+import Yulang.I145ConstructorRelationC698
+import Yulang.I145ExactCallsC698
