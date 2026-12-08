@@ -7,6 +7,7 @@ import Goal.BottomCertificateC711
 import Goal.FiniteGraphPacket
 import Goal.ProducerBranchBounds
 import Goal.JoinCallableProposal
+import Goal.GraphNormalize
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -802,12 +803,19 @@ def exactGraph (scheme : Scheme) : Option Bool :=
   else none
 
 def graphOrMixed (scheme : Scheme) : Bool :=
-  (exactGraph scheme).getD (checksMixed scheme)
+  match exactGraph scheme with
+  | some verdict => verdict
+  | none => (GraphNormalize.decision scheme).getD (checksMixed scheme)
 
 theorem graph_or_mixed_instance (scheme : Scheme)
     (yes : graphOrMixed scheme = true) : ∃ t, scheme.Instance t := by
   cases result : exactGraph scheme with
-  | none => exact checksMixed_instance scheme (by simpa [graphOrMixed,result] using yes)
+  | none =>
+    cases next : GraphNormalize.decision scheme with
+    | none => exact checksMixed_instance scheme (by simpa [graphOrMixed,result,next] using yes)
+    | some verdict =>
+      have hit : verdict = true := by simpa [graphOrMixed,result,next] using yes
+      exact GraphNormalize.yes_has_model scheme (by simpa [hit] using next)
   | some verdict =>
     have good : verdict = true := by simpa [graphOrMixed,result] using yes
     have decoded : FiniteGraphPacket.check scheme = some true := by

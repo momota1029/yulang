@@ -1,0 +1,244 @@
+import Goal.FiniteGraphPacket
+import Goal.ProducerBranchBounds
+import Goal.Lexical
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.GraphNormalize
+
+open CloseWrittenType
+
+/-- Evaluate just the closed part of a constraint. Unsupported closed
+subtyping remains undecided, not false. Bottom is valid even when the
+target refers to a slot. -/
+def static {n : Nat} : Bound (Fin n) → Option Bool
+  | .subtype .never _ | .accepts .never _ => some true
+  | .subtype source target => do
+    let p ← close source
+    let q ← close target
+    RecordDecision.check p q
+  | .accepts source demand => do
+    let p ← close source
+    let d ← close demand
+    some (GroundCheck.accepts p d)
+
+theorem static_exact {n : Nat} (b : Bound (Fin n)) (v : Bool)
+    (decided : static b = some v) (a : Lexical.Assignment n) :
+    v = true ↔ Apply.Holds a b := by
+  cases b with
+  | subtype p q =>
+    by_cases bottom : p = .never
+    · subst p
+      have equal : v = true := (Option.some.inj decided).symm
+      exact ⟨fun _ => Order.never_is_bottom _,fun _ => equal⟩
+    · have reduction : static (.subtype p q) =
+          (do let p' ← close p; let q' ← close q; RecordDecision.check p' q') := by
+        cases p <;> simp_all [static]
+      rw [reduction] at decided
+      cases ep : close p with
+      | none => simp [ep] at decided
+      | some u =>
+        cases eq : close q with
+        | none => simp [ep,eq] at decided
+        | some w =>
+          have hit : RecordDecision.check u w = some v := by simpa [ep,eq] using decided
+          have shape : RecordDecision.supported w = true := by
+            by_cases inside : RecordDecision.rawSupported (ArrowUnion.prepare w) = true
+            · exact inside
+            · simp [RecordDecision.check,inside] at hit
+          have exactCheck := RecordDecision.check_exact u w shape
+          simpa only [hit,Option.some.injEq,Apply.Holds,
+            closed_subst p u ep a,closed_subst q w eq a] using exactCheck
+  | accepts p d =>
+    by_cases bottom : p = .never
+    · subst p
+      have equal : v = true := (Option.some.inj decided).symm
+      exact ⟨fun _ k obs _ => FunctionOrder.neverProbe _ k obs,fun _ => equal⟩
+    · have reduction : static (.accepts p d) =
+          (do let p' ← close p; let d' ← close d; some (GroundCheck.accepts p' d')) := by
+        cases p <;> simp_all [static]
+      rw [reduction] at decided
+      cases ep : close p with
+      | none => simp [ep] at decided
+      | some u =>
+        cases ed : close d with
+        | none => simp [ep,ed] at decided
+        | some w =>
+          have hit : GroundCheck.accepts u w = v := by simpa [ep,ed] using decided
+          simpa only [hit,Apply.Holds,closed_subst p u ep a,closed_subst d w ed a]
+            using GroundCheck.accepts_iff u w
+
+/-- Read the remaining clauses. `none` means a statically impossible
+closed conjunct, not that a dynamic shape was unrecognized. -/
+def retain {n : Nat} : List (Bound (Fin n)) → Option (List (Bound (Fin n)))
+  | [] => some []
+  | b::tail =>
+    match static b with
+    | some false => none
+    | some true => retain tail
+    | none => (retain tail).map (List.cons b)
+
+def allHolds {n : Nat} (a : Lexical.Assignment n) (bounds : List (Bound (Fin n))) : Prop :=
+  ∀ b ∈ bounds, Apply.Holds a b
+
+private theorem consHolds {n : Nat} (a : Lexical.Assignment n)
+    (b : Bound (Fin n)) (tail : List (Bound (Fin n))) :
+    allHolds a (b::tail) ↔ Apply.Holds a b ∧ allHolds a tail := by
+  unfold allHolds
+  constructor
+  · intro h
+    exact ⟨h _ List.mem_cons_self,fun _ hmem => h _ (List.mem_cons_of_mem _ hmem)⟩
+  · rintro ⟨head,rest⟩ x used
+    exact (List.mem_cons.mp used).elim (fun same => same ▸ head) (rest x)
+
+theorem retain_exact {n : Nat} (a : Lexical.Assignment n) (bounds : List (Bound (Fin n))) :
+    (match retain bounds with
+      | none => False
+      | some checked => allHolds a checked) ↔ allHolds a bounds := by
+  induction bounds with
+  | nil => exact Iff.rfl
+  | cons b tail ih =>
+    rw [consHolds]
+    cases h : static b with
+    | none =>
+      cases rest : retain tail with
+      | none =>
+        simp only [rest] at ih
+        simp only [retain,h,rest,Option.map_none]
+        exact ⟨False.elim,fun t => ih.mpr t.2⟩
+      | some reduced =>
+        simp only [rest] at ih
+        simp only [retain,h,rest,Option.map_some]
+        exact (consHolds _ _ _).trans (and_congr Iff.rfl ih)
+    | some verdict =>
+      cases verdict
+      · simp only [retain,h]
+        exact ⟨False.elim,fun t => Bool.noConfusion ((static_exact _ _ h a).mpr t.1)⟩
+      · simp only [retain,h]
+        exact ⟨fun seen => ⟨(static_exact _ _ h a).mp rfl,ih.mp seen⟩,fun t => ih.mpr t.2⟩
+
+def view (s : Scheme) : Option Scheme :=
+  (retain (s.bounds.flatMap ProducerBranchBounds.divide)).map
+    (fun residual => ⟨s.parameters,residual,s.body⟩)
+
+private theorem instance_written {s : Scheme} {t : MonoTy} :
+    s.Instance t ↔ ∃ a : Lexical.Assignment s.parameters,
+      Intro.Compatible a ∧ allHolds a s.bounds ∧ s.body.subst a = t := by
+  constructor
+  · rintro ⟨a,good,all,seen⟩
+    refine ⟨a,good,?_,seen⟩
+    intro b mem
+    cases b <;> exact all _ mem
+  · rintro ⟨a,good,all,seen⟩
+    refine ⟨a,good,?_,seen⟩
+    intro b mem
+    cases b <;> exact all _ mem
+
+private def remainingHolds {n : Nat} (a : Lexical.Assignment n) :
+    Option (List (Bound (Fin n))) → Prop
+  | none => False
+  | some rest => allHolds a rest
+
+private theorem transformed_exact {n : Nat} (a : Lexical.Assignment n)
+    {bounds : List (Bound (Fin n))} {out : Option (List (Bound (Fin n)))}
+    (h : retain bounds = out) : remainingHolds a out ↔ allHolds a bounds := by
+  rw [← h]
+  exact retain_exact a bounds
+
+theorem view_exact (s : Scheme) (t : MonoTy) :
+    (match view s with
+      | none => False
+      | some normalized => normalized.Instance t) ↔ s.Instance t := by
+  rw [← ProducerBranchBounds.same_instances s t]
+  cases h : retain (s.bounds.flatMap ProducerBranchBounds.divide) with
+  | none =>
+    simp only [view,h,Option.map_none]
+    refine ⟨False.elim,?_⟩
+    intro saved
+    obtain ⟨a,_,seen,_⟩ := instance_written.mp saved
+    exact (transformed_exact (n := s.parameters) a h).mpr seen
+  | some bounds =>
+    simp only [view,h,Option.map_some]
+    rw [instance_written,instance_written]
+    constructor
+    · rintro ⟨a,compatible,holds,body⟩
+      exact ⟨a,compatible,(transformed_exact (n := s.parameters) a h).mp holds,body⟩
+    · rintro ⟨a,compatible,holds,body⟩
+      exact ⟨a,compatible,(transformed_exact (n := s.parameters) a h).mpr holds,body⟩
+
+def eligible (s : Scheme) : Bool := s.parameters ≤ 64 && s.bounds.length ≤ 128
+
+def supported (s : Scheme) : Bool :=
+  eligible s && match view s with
+  | none => true
+  | some residual => residual.bounds.length ≤ 128 && FiniteGraphPacket.supported residual
+
+/-- A second exact finite-graph decision after observation-preserving
+conjunct splitting and evaluation of static constraints. Exceeding either
+cap or encountering an unsupported residual returns `none`. -/
+def decision (s : Scheme) : Option Bool :=
+  if eligible s then
+    match view s with
+    | none => some false
+    | some residual =>
+      if residual.bounds.length ≤ 128 then FiniteGraphPacket.check residual else none
+  else none
+
+theorem supported_is_decided (s : Scheme) : (decision s).isSome = supported s := by
+  unfold decision supported
+  by_cases room : eligible s = true
+  · simp only [room,Bool.true_and,ite_true]
+    cases h : view s with
+    | none => rfl
+    | some residual =>
+      by_cases fit : residual.bounds.length ≤ 128
+      · simp [fit,FiniteGraphPacket.supported_is_decision]
+      · simp [fit]
+  · have h : eligible s = false := Bool.eq_false_iff.mpr room
+    simp [h]
+
+theorem yes_has_model (s : Scheme) (hit : decision s = some true) : ∃ t, s.Instance t := by
+  by_cases room : eligible s = true
+  · cases shaped : view s with
+    | none => simp [decision,room,shaped] at hit
+    | some residual =>
+      by_cases fit : residual.bounds.length ≤ 128
+      · have ran : FiniteGraphPacket.check residual = some true := by
+          simpa [decision,room,shaped,fit] using hit
+        obtain ⟨t,valid⟩ := FiniteGraphPacket.positive_model residual ran
+        have forward := (view_exact s t).mp
+        exact ⟨t,forward (by simpa only [shaped] using valid)⟩
+      · simp [decision,room,shaped,fit] at hit
+  · simp [decision,room] at hit
+
+theorem no_has_no_model (s : Scheme) (hit : decision s = some false) : ¬ ∃ t, s.Instance t := by
+  rintro ⟨t,member⟩
+  have valid := (view_exact s t).mpr member
+  by_cases room : eligible s = true
+  · cases shaped : view s with
+    | none => simp only [shaped] at valid
+    | some residual =>
+      by_cases fit : residual.bounds.length ≤ 128
+      · have ran : FiniteGraphPacket.check residual = some false := by
+          simpa [decision,room,shaped,fit] using hit
+        exact FiniteGraphPacket.negative_impossibility residual ran
+          ⟨t,by simpa only [shaped] using valid⟩
+      · simp [decision,room,shaped,fit] at hit
+  · simp [decision,room] at hit
+
+theorem positive_complete (s : Scheme) (ready : supported s = true)
+    (real : ∃ t, s.Instance t) : decision s = some true := by
+  cases h : decision s with
+  | none => simpa [h,ready] using supported_is_decided s
+  | some answer =>
+    cases answer
+    · exact False.elim (no_has_no_model s h real)
+    · rfl
+
+#print axioms static_exact
+#print axioms view_exact
+#print axioms yes_has_model
+#print axioms no_has_no_model
+
+end Yulang.Goal.GraphNormalize

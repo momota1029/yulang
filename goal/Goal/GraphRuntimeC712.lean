@@ -1,0 +1,97 @@
+import Goal.GraphCompletenessC711
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open Lexical MixedMono
+
+theorem normalized_search_complete (s : Scheme) (ready : GraphNormalize.supported s = true)
+    (model : ∃ t, s.Instance t) : LexicalWitness.hasWitness s = true := by
+  have joined := GraphNormalize.positive_complete s ready model
+  cases early : LexicalWitness.exactGraph s with
+  | none => simp [LexicalWitness.hasWitness,LexicalWitness.graphOrMixed,early,joined]
+  | some v =>
+    cases v
+    · exact False.elim (LexicalWitness.exact_graph_negative s early model)
+    · simp [LexicalWitness.hasWitness,LexicalWitness.graphOrMixed,early]
+
+theorem normalized_search_exact (s : Scheme) (ready : GraphNormalize.supported s = true) :
+    LexicalWitness.hasWitness s = true ↔ ∃ t, s.Instance t :=
+  ⟨LexicalWitness.witnessed s,normalized_search_complete s ready⟩
+
+/-- Grammar of the normalized actual packet replaces a search-success
+premise. The chosen witness is never added to the source inputs. -/
+theorem complete_normalized_lambda (env : Env) (body : Expr) (t : MonoTy)
+    (form : Plain env [] (.lam body)) (typed : Typing env (.lam body) t)
+    (graph : ∀ pack : Packet (bodyWidth env (.lam body)),
+      emit env (bank env (.lam body)) [] 0 (.lam body) = some pack →
+      GraphNormalize.supported ⟨bodyWidth env (.lam body),pack.bounds,pack.body⟩ = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  apply complete_plain_lambda_of_search env body t form typed
+  intro pack emitted _ real
+  exact normalized_search_complete _ (graph pack emitted) real
+
+theorem complete_normalized_prepared_lambda (env : Env) (body : Expr) (t : MonoTy)
+    (form : Plain env [] (InlineGuard.under env.locals.length (.lam body)))
+    (typed : Typing env (.lam body) t)
+    (graph : ∀ pack : Packet (bodyWidth env (InlineGuard.under env.locals.length (.lam body))),
+      emit env (bank env (InlineGuard.under env.locals.length (.lam body))) [] 0
+        (InlineGuard.under env.locals.length (.lam body)) = some pack →
+      GraphNormalize.supported
+        ⟨bodyWidth env (InlineGuard.under env.locals.length (.lam body)),pack.bounds,pack.body⟩ = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  apply complete_prepared_lambda_of_search env body t form typed
+  intro pack emitted _ real
+  exact normalized_search_complete _ (graph pack emitted) real
+
+abbrev env := TaggedCaseChecksC709.env
+abbrev bothTags := TaggedCaseChecksC709.bothTags
+abbrev dataType := TaggedCaseChecksC709.dataType
+abbrev resTy := TaggedCaseChecksC709.desiredOutput
+def inner (other : Expr) : Expr :=
+  .caseE (.lit .unit) [(.wildcard,.var 0),(.wildcard,other)]
+def term (other : Expr) : Expr := .lam (.caseE (inner other) bothTags)
+
+private theorem shared_inner_typed :
+    LocalTyping env.enums [.parameter (.nominal 0)] (inner (.var 0)) (.nominal 0 : MonoTy) := by
+  have member : BindingTyping env.enums (.parameter (.nominal 0)) (Ty.nominal 0 : MonoTy) :=
+    BindingTyping.parameter (PolarView.demandView_guarantees (Ty.nominal 0 : MonoTy))
+  have read : LocalTyping env.enums [.parameter (.nominal 0)] (.var 0) (.nominal 0 : MonoTy) :=
+    LocalTyping.var rfl member
+  exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+    (.inl ⟨(.wildcard,.var 0),List.mem_cons_self,rfl⟩)
+    (ArmsTyping.cons (locals := []) rfl read (ArmsTyping.cons (locals := []) rfl read ArmsTyping.nil))
+
+theorem nested_tagged_term_typed :
+    Typing env (term (.var 0)) (.arrow (.nominal 0) resTy) := by
+  apply LocalTyping.lam
+  apply ClosedCase.localTypingOfArms env _ (inner (.var 0)) 0 bothTags resTy rfl shared_inner_typed
+  refine ArmsTyping.cons (locals := [.unit]) ⟨rfl,dataType,[.unit],rfl,rfl,rfl,rfl⟩ ?_ ?_
+  · exact LocalTyping.subsume (LocalTyping.var rfl BindingTyping.mono)
+      (fun c d test => ((Order.accepts_union_iff c .unit .bool d).mp test).1)
+  · refine ArmsTyping.cons (locals := [.bool]) ⟨rfl,dataType,[.bool],rfl,rfl,rfl,rfl⟩ ?_ ArmsTyping.nil
+    exact LocalTyping.subsume (LocalTyping.var rfl BindingTyping.mono)
+      (fun c d test => ((Order.accepts_union_iff c .unit .bool d).mp test).2)
+
+def actual (other : Expr) : Option Scheme := SharedSourceChecksC711.raw env (term other)
+def publicSuccess (other : Expr) : Bool :=
+  match Impl.infer env (term other) with | .ok _ => true | .error _ => false
+
+#guard (actual (.var 0)).any (fun s => (LexicalWitness.exactGraph s).isNone &&
+  GraphNormalize.decision s == some true)
+#guard publicSuccess (.var 0)
+
+-- A closed record in the second written branch cannot inhabit a nominal
+-- scrutinee. It stays a checked contradiction, even after splitting.
+#guard (actual (.record [])).any (fun s => (LexicalWitness.exactGraph s).isNone &&
+  GraphNormalize.decision s == some false)
+#guard !publicSuccess (.record [])
+
+#print axioms normalized_search_exact
+#print axioms complete_normalized_lambda
+#print axioms complete_normalized_prepared_lambda
+#print axioms nested_tagged_term_typed
+
+end Yulang.Goal.GraphRuntimeC712
