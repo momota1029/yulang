@@ -1,0 +1,452 @@
+C706 independent verification / full output
+
+Frozen integration commit: e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Audited implementation checkpoint: 77c96727f509a7e6b37c0531a678316e3da795d6
+Final source checkpoint: 9cf4eaab73be14dbb81f245e01810fad86d406ce
+Final goal overlay tree: dd427d3400f5ad8bb568215ea60a5b3efa949873
+Fixed source tree: 27def58028de34b194f143f5d1f5b27099b06c0a
+EXACT BLOB MATCH 37 mismatch: []
+Implementation checkpoint 36 blobs all byte-identical at final source checkpoint; exactly one new diagnostic module.
+Axiom sets checked by script: 104 declarations; expected main exception only.
+Branch paths compared with C705: 23 paths, no unexpected or missing.
+
+=== Cold reconstruction: command and exit 0 ===
+timeout 450s bash check-exact.sh <fresh-goal> Goal.GroundCheck Goal.PolarView Goal.SubtypeWitness Goal.MonomorphicCtor Goal.RecordOrder Goal.Lexical Goal.LexicalWitness Goal.LexicalScope Goal.LexicalLocality Goal.LexicalCoverage Goal.BoundedCall Goal.LiteralLet Goal.ComputedLet Goal.BoundlessLet Goal.SingleCase Goal.RemainingC706 Goal.ExactRecord
+
+=== Cold reconstruction: full output ===
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+info: goal: no previous manifest, creating one from scratch
+info: toolchain not updated; already up-to-date
+✔ [2/33] Built Goal.Spec (3.0s)
+✔ [3/33] Built Goal.Intro (1.6s)
+✔ [4/33] Built Goal.Order (4.2s)
+✔ [5/33] Built Goal.MonomorphicCtor (1.5s)
+✔ [6/33] Built Goal.FunctionOrder (1.8s)
+✔ [7/33] Built Goal.LiteralLet (1.3s)
+✔ [8/33] Built Goal.BoundlessLet (2.4s)
+✔ [9/33] Built Goal.CastExtension (21s)
+✔ [10/33] Built Goal.RecordOrder (2.2s)
+✔ [11/33] Built Goal.PolarView (3.9s)
+✔ [12/33] Built Goal.GroundCheck (7.5s)
+✔ [13/33] Built Goal.Apply (1.7s)
+✔ [14/33] Built Goal.BoundedCall (733ms)
+✔ [15/33] Built Goal.SubtypeWitness (2.4s)
+✔ [16/33] Built Goal.Records (983ms)
+✔ [17/33] Built Goal.FieldDemand (395ms)
+✔ [18/33] Built Goal.ExactRecord (401ms)
+✔ [19/33] Built Goal.ComputedLet (2.4s)
+✔ [20/33] Built Goal.Lexical (1.5s)
+✔ [21/33] Built Goal.SingleCase (1.2s)
+✔ [22/33] Built Goal.LexicalWitness (1.4s)
+✔ [23/33] Built Goal.LexicalScope (758ms)
+✔ [24/33] Built Goal.Impl (1.3s)
+✔ [25/33] Built Goal.Main (359ms)
+✔ [26/33] Built Goal.LexicalLocality (1.0s)
+✔ [27/33] Built Goal.IntroPrincipal (786ms)
+✔ [28/33] Built Goal.LexicalCoverage (1.0s)
+ℹ [29/33] Built Goal.Smoke (2.2s)
+info: Goal/Smoke.lean:79:0: "ok"
+info: Goal/Smoke.lean:80:0: "ok"
+info: Goal/Smoke.lean:81:0: "ok"
+info: Goal/Smoke.lean:84:0: "untypable"
+✔ [30/33] Built Goal.ApplyPrincipal (1.5s)
+✔ [31/33] Built Goal.ChecksC705 (2.6s)
+✔ [32/33] Built Goal.ChecksC706 (2.1s)
+✔ [33/33] Built Goal.RemainingC706 (1.3s)
+Build completed successfully (33 jobs).
+
+STRICT Goal/Spec.lean
+
+STRICT Goal/Main.lean
+
+STRICT Goal/Intro.lean
+
+STRICT Goal/Apply.lean
+
+STRICT Goal/Impl.lean
+
+STRICT Goal/FunctionOrder.lean
+
+STRICT Goal/IntroPrincipal.lean
+
+STRICT Goal/ApplyPrincipal.lean
+
+STRICT Goal/CastExtension.lean
+
+STRICT Goal/Smoke.lean
+"ok"
+"ok"
+"ok"
+"untypable"
+
+STRICT Goal/Effects.lean
+
+STRICT Goal/ChecksC705.lean
+
+STRICT Goal/Records.lean
+
+STRICT Goal/FieldDemand.lean
+
+STRICT Goal/ChecksC706.lean
+
+STRICT Goal/GroundCheck.lean
+
+STRICT Goal/PolarView.lean
+
+STRICT Goal/SubtypeWitness.lean
+
+STRICT Goal/MonomorphicCtor.lean
+
+STRICT Goal/RecordOrder.lean
+
+STRICT Goal/Lexical.lean
+
+STRICT Goal/LexicalWitness.lean
+
+STRICT Goal/LexicalScope.lean
+
+STRICT Goal/LexicalLocality.lean
+
+STRICT Goal/LexicalCoverage.lean
+
+STRICT Goal/BoundedCall.lean
+
+STRICT Goal/LiteralLet.lean
+
+STRICT Goal/ComputedLet.lean
+
+STRICT Goal/BoundlessLet.lean
+
+STRICT Goal/SingleCase.lean
+
+STRICT Goal/RemainingC706.lean
+
+STRICT Goal/ExactRecord.lean
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.IntroPrincipal.infer_principal_on_intro' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Apply.checked_packet' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Apply.combine_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.principal_if_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FunctionOrder.sub_arrow_accepts_argument' depends on axioms: [propext]
+'Yulang.Goal.FunctionOrder.sub_arrow_result' depends on axioms: [propext]
+'Yulang.Goal.CastExtension.empty_accepts_iff_all_same_probes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CastExtension.parameter_check_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.identity_application_returns_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Lexical.generate' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Lexical.generated_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.run' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.run_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.self_application_returns' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.self_application_has_finite_instance' depends on axioms: [propext]
+'Yulang.Goal.ChecksC705.self_application_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.record_gap' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalScope.generate_of_scoped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.current_entry_is_not_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalLocality.emit_locality' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalCoverage.lexical_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.lexical_witness_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GroundCheck.accepts' depends on axioms: [propext]
+'Yulang.Goal.GroundCheck.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.PolarView.demandView_guarantees' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SubtypeWitness.check_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MonomorphicCtor.emit_complete' depends on axioms: [propext]
+'Yulang.Goal.MonomorphicCtor.emitted_principal' depends on axioms: [propext]
+'Yulang.Goal.Impl.complete_on_constructor' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.higher_application_returns_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ChecksC705.enum_payload_constructor' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.bottom_callee_returns' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.apply_an_inferred_result' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.nested_application_has_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RecordOrder.covariant' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.RecordOrder.project_typed_record' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferFields' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_record_accepts_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.extend_pack' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.extend_unpack' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.project_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.project_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.reveal_demanded_field' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.empty_record_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.duplicate_first_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.rejects_hidden_invalid' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.record_argument_returned' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.record_argument_result_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ChecksC705.let_gap' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.recoveredApplication_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FieldDemand.field_demand_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FieldDemand.check_root_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FieldDemand.check_projection_of_parameter_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.reader_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.reader_integer_instance' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalLocality.emitRow_locality' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.pack_parameter_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.pack_parameter_bool' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.call_projection_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.call_projection_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Records.bounded_unpack' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.bounded_pack' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Records.bounded_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.projection_of_result_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.bottom_projection_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.BoundedCall.unpack' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.BoundedCall.pack' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.BoundedCall.sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.bottom_call_uses_bounded_packet' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.bottom_call_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LiteralLet.transport' depends on axioms: [propext]
+'Yulang.Goal.LiteralLet.typing_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_literal_let' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.literal_let_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC705.computed_let_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ComputedLet.read_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ComputedLet.scheme_result' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ComputedLet.exposeMono' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_computed_let' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.computed_closed_let_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.computed_closed_let_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.BoundlessLet.same_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.BoundlessLet.rebind_sound' depends on axioms: [propext]
+'Yulang.Goal.BoundlessLet.rebind_covers' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_value_let' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.poly_let_at_entry' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.polymorphic_uses_keep_distinct_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SingleCase.wildcard_sound' depends on axioms: [propext]
+'Yulang.Goal.SingleCase.bind_sound' depends on axioms: [propext]
+'Yulang.Goal.SingleCase.wildcard_covers' depends on axioms: [propext]
+'Yulang.Goal.SingleCase.bind_covers' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_wildcard_case' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_bind_case' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ChecksC706.singleton_bind_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RemainingC706.value_with_bounds_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RemainingC706.exhaustive_tag_case_gap' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ExactRecord.subtype_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ExactRecord.subtype_to_record_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+infer noncomputable = false
+Spec closure = 653 official toolchain modules
+
+COMPUTATION GUARDS
+Goal/ChecksC705.lean:27
+Goal/ChecksC706.lean:72
+
+PLACEHOLDER SCAN
+Goal/Main.lean:9:set_option warn.sorry false in
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+=== Final exact extra blob: commands (exit 0) ===
+lake build Goal.ArrowDemandCounterexample
+lake env lean --trust=0 -DwarningAsError=true Goal/ArrowDemandCounterexample.lean
+lake env lean --trust=0 -DwarningAsError=true --stdin [two #print axioms queries]
+
+=== Final exact extra blob: full output ===
+✔ [5/5] Built Goal.ArrowDemandCounterexample (1.2s)
+Build completed successfully (5 jobs).
+'Yulang.Goal.ArrowDemandCounterexample.every_empty_argument' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ArrowDemandCounterexample.empty_argument_order_not_enough' depends on axioms: [propext]
+
+FINAL PLACEHOLDER SCAN
+Goal/Main.lean:9:set_option warn.sorry false in
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+=== Additional closure/capture guards: original source (not a tracked goal module) ===
+import Goal.ChecksC706
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.SealChecksC706
+
+open ChecksC706
+
+def hasBoolHead (env : Env) (e : Expr) : Bool :=
+  match Impl.infer env e with
+  | .ok s => match s.body with | .bool => true | _ => false
+  | .error _ => false
+
+def capturedThroughShadow : Expr :=
+  .letE yes (.letE (.lam (.var 1)) (.letE count (.app (.var 1) (.lit .unit))))
+
+def capturedUnderNewParameter : Expr :=
+  .letE yes (.letE (.lam (.var 1)) (.letE count
+    (.caseE (.app (.var 1) (.lit .unit)) [(.bind,.var 0)])))
+
+def captureAcrossRecord : Expr :=
+  .letE yes (.letE (.lam (.var 1)) (.letE count
+    (.field (.record [(8,.app (.var 1) (.lit .unit)),(8,count)]) 8)))
+
+#guard hasBoolHead emptyEnv capturedThroughShadow
+#guard hasBoolHead emptyEnv capturedUnderNewParameter
+#guard hasBoolHead emptyEnv captureAcrossRecord
+#guard !succeeds emptyEnv (.letE yes (.letE (.lam (.var 2)) (.app (.var 0) (.lit .unit))))
+
+#guard succeeds projectionCallEnv (.app (.var 0) capturedUnderNewParameter)
+#guard !succeeds ⟨[takesRecord],[]⟩ (.app (.var 0) capturedThroughShadow)
+
+end Yulang.Goal.SealChecksC706
+
+
+Command: lake env lean --trust=0 -DwarningAsError=true ../ExtraChecks.lean
+Exit 0; no stdout/stderr (all six guards passed).
+
+=== Cold reconstruction script ===
+#!/bin/bash
+set -euo pipefail
+export PATH=/workspace/scratch/1d0b4aaa3394/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin:$PATH
+cd "$1"
+shift
+lean --version
+sha256sum Goal/Spec.lean Goal/Main.lean lakefile.toml lean-toolchain
+grep -n 'theorem main' Goal/Main.lean
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.CastExtension Goal.ChecksC705 Goal.ChecksC706 Goal.Records Goal.FieldDemand "$@"
+for module in Spec Main Intro Apply Impl FunctionOrder IntroPrincipal ApplyPrincipal CastExtension Smoke Effects ChecksC705 Records FieldDemand ChecksC706 "$@"; do
+  module="${module#Goal.}"
+  printf '\nSTRICT Goal/%s.lean\n' "$module"
+  lake env lean --trust=0 -DwarningAsError=true "Goal/$module.lean"
+done
+lake env lean --stdin --trust=0 -DwarningAsError=true <<'LEAN'
+import Lean
+import Goal.Main
+import Goal.ChecksC706
+import Goal.CastExtension
+import Goal.LexicalWitness
+import Goal.LexicalScope
+import Goal.GroundCheck
+import Goal.PolarView
+import Goal.SubtypeWitness
+import Goal.MonomorphicCtor
+import Goal.RecordOrder
+import Goal.FieldDemand
+import Goal.BoundedCall
+import Goal.LiteralLet
+import Goal.ComputedLet
+import Goal.BoundlessLet
+import Goal.SingleCase
+import Goal.RemainingC706
+import Goal.ExactRecord
+
+#print axioms Yulang.Goal.Impl.infer
+#print axioms Yulang.Goal.Impl.implemented_returns_are_sound
+#print axioms Yulang.Goal.IntroPrincipal.infer_principal_on_intro
+#print axioms Yulang.Goal.Apply.checked_packet
+#print axioms Yulang.Goal.Apply.combine_instances
+#print axioms Yulang.Goal.ApplyPrincipal.returned_is_principal
+#print axioms Yulang.Goal.ApplyPrincipal.principal_if_complete
+#print axioms Yulang.Goal.FunctionOrder.sub_arrow_accepts_argument
+#print axioms Yulang.Goal.FunctionOrder.sub_arrow_result
+#print axioms Yulang.Goal.CastExtension.empty_accepts_iff_all_same_probes
+#print axioms Yulang.Goal.CastExtension.parameter_check_iff
+#print axioms Yulang.Goal.ChecksC705.identity_application_returns_int
+#print axioms Yulang.Goal.Lexical.generate
+#print axioms Yulang.Goal.Lexical.generated_sound
+#print axioms Yulang.Goal.LexicalWitness.run
+#print axioms Yulang.Goal.LexicalWitness.run_sound
+#print axioms Yulang.Goal.LexicalWitness.self_application_returns
+#print axioms Yulang.Goal.LexicalWitness.self_application_has_finite_instance
+#print axioms Yulang.Goal.ChecksC705.self_application_at_entry
+#print axioms Yulang.Goal.ChecksC705.record_gap
+#print axioms Yulang.Goal.LexicalScope.generate_of_scoped
+#print axioms Yulang.Goal.ChecksC705.current_entry_is_not_complete
+#print axioms Yulang.Goal.LexicalLocality.emit_locality
+#print axioms Yulang.Goal.LexicalCoverage.lexical_packet_covers
+#print axioms Yulang.Goal.LexicalCoverage.lexical_witness_covers
+#print axioms Yulang.Goal.GroundCheck.accepts
+#print axioms Yulang.Goal.GroundCheck.accepts_iff
+#print axioms Yulang.Goal.PolarView.demandView_guarantees
+#print axioms Yulang.Goal.SubtypeWitness.check_sound
+#print axioms Yulang.Goal.MonomorphicCtor.emit_complete
+#print axioms Yulang.Goal.MonomorphicCtor.emitted_principal
+#print axioms Yulang.Goal.Impl.complete_on_constructor
+#print axioms Yulang.Goal.ChecksC705.higher_application_returns_bool
+#print axioms Yulang.Goal.ChecksC705.enum_payload_constructor
+#print axioms Yulang.Goal.ChecksC705.bottom_callee_returns
+#print axioms Yulang.Goal.ChecksC705.apply_an_inferred_result
+#print axioms Yulang.Goal.ChecksC705.nested_application_has_int
+#print axioms Yulang.Goal.RecordOrder.covariant
+#print axioms Yulang.Goal.RecordOrder.project_typed_record
+#print axioms Yulang.Goal.Impl.inferFields
+#print axioms Yulang.Goal.Impl.infer_record_accepts_iff
+#print axioms Yulang.Goal.Records.extend_pack
+#print axioms Yulang.Goal.Records.extend_unpack
+#print axioms Yulang.Goal.Records.project_sound
+#print axioms Yulang.Goal.Records.project_covers
+#print axioms Yulang.Goal.Records.reveal_demanded_field
+#print axioms Yulang.Goal.ChecksC706.empty_record_at_entry
+#print axioms Yulang.Goal.ChecksC706.duplicate_first_at_entry
+#print axioms Yulang.Goal.ChecksC706.rejects_hidden_invalid
+#print axioms Yulang.Goal.ChecksC706.record_argument_returned
+#print axioms Yulang.Goal.ChecksC706.record_argument_result_int
+#print axioms Yulang.Goal.ChecksC705.let_gap
+#print axioms Yulang.Goal.Impl.recoveredApplication_sound
+#print axioms Yulang.Goal.FieldDemand.field_demand_iff
+#print axioms Yulang.Goal.FieldDemand.check_root_iff
+#print axioms Yulang.Goal.FieldDemand.check_projection_of_parameter_iff
+#print axioms Yulang.Goal.ChecksC706.reader_at_entry
+#print axioms Yulang.Goal.ChecksC706.reader_integer_instance
+#print axioms Yulang.Goal.LexicalLocality.emitRow_locality
+#print axioms Yulang.Goal.ChecksC706.pack_parameter_at_entry
+#print axioms Yulang.Goal.ChecksC706.pack_parameter_bool
+#print axioms Yulang.Goal.ChecksC706.call_projection_at_entry
+#print axioms Yulang.Goal.ChecksC706.call_projection_instance
+#print axioms Yulang.Goal.Records.bounded_unpack
+#print axioms Yulang.Goal.Records.bounded_pack
+#print axioms Yulang.Goal.Records.bounded_sound
+#print axioms Yulang.Goal.ChecksC706.projection_of_result_at_entry
+#print axioms Yulang.Goal.ChecksC706.bottom_projection_covers
+#print axioms Yulang.Goal.BoundedCall.unpack
+#print axioms Yulang.Goal.BoundedCall.pack
+#print axioms Yulang.Goal.BoundedCall.sound
+#print axioms Yulang.Goal.ChecksC706.bottom_call_uses_bounded_packet
+#print axioms Yulang.Goal.ChecksC706.bottom_call_covers
+#print axioms Yulang.Goal.LiteralLet.transport
+#print axioms Yulang.Goal.LiteralLet.typing_iff
+#print axioms Yulang.Goal.Impl.infer_literal_let
+#print axioms Yulang.Goal.ChecksC706.literal_let_at_entry
+#print axioms Yulang.Goal.ChecksC705.computed_let_gap
+#print axioms Yulang.Goal.ComputedLet.read_exact
+#print axioms Yulang.Goal.ComputedLet.scheme_result
+#print axioms Yulang.Goal.ComputedLet.exposeMono
+#print axioms Yulang.Goal.Impl.infer_computed_let
+#print axioms Yulang.Goal.ChecksC706.computed_closed_let_at_entry
+#print axioms Yulang.Goal.ChecksC706.computed_closed_let_bool
+#print axioms Yulang.Goal.BoundlessLet.same_instances
+#print axioms Yulang.Goal.BoundlessLet.rebind_sound
+#print axioms Yulang.Goal.BoundlessLet.rebind_covers
+#print axioms Yulang.Goal.Impl.infer_value_let
+#print axioms Yulang.Goal.ChecksC706.poly_let_at_entry
+#print axioms Yulang.Goal.ChecksC706.polymorphic_uses_keep_distinct_types
+#print axioms Yulang.Goal.SingleCase.wildcard_sound
+#print axioms Yulang.Goal.SingleCase.bind_sound
+#print axioms Yulang.Goal.SingleCase.wildcard_covers
+#print axioms Yulang.Goal.SingleCase.bind_covers
+#print axioms Yulang.Goal.Impl.infer_wildcard_case
+#print axioms Yulang.Goal.Impl.infer_bind_case
+#print axioms Yulang.Goal.ChecksC706.singleton_bind_int
+#print axioms Yulang.Goal.RemainingC706.value_with_bounds_gap
+#print axioms Yulang.Goal.RemainingC706.exhaustive_tag_case_gap
+#print axioms Yulang.Goal.ExactRecord.subtype_iff
+#print axioms Yulang.Goal.ExactRecord.subtype_to_record_iff
+#print axioms Yulang.Goal.main
+run_cmd do
+  let bad := Lean.isNoncomputable (← Lean.getEnv) `Yulang.Goal.Impl.infer
+  if bad then throwError "infer is noncomputable"
+  Lean.logInfo m!"infer noncomputable = {bad}"
+run_cmd do
+  let env ← Lean.importModules #[{ module := `Goal.Spec }] {} 0
+  let deps := env.allImportedModuleNames.filter (· != `Goal.Spec)
+  let libDir ← IO.FS.realPath (← Lean.getLibDir (← Lean.findSysroot))
+  for name in deps do
+    let path ← IO.FS.realPath (← Lean.findOLean name)
+    unless [`Init, `Lean, `Std].contains name.getRoot &&
+        (libDir.toString ++ "/").isPrefixOf path.toString do
+      throwError "unexpected frozen Spec dependency {name}"
+  Lean.logInfo m!"Spec closure = {deps.size} official toolchain modules"
+LEAN
+printf '\nCOMPUTATION GUARDS\n'; grep -c '^#guard ' Goal/ChecksC705.lean Goal/ChecksC706.lean
+printf '\nPLACEHOLDER SCAN\n'; grep -nRE --include='*.lean' '\b(sorry|admit|native_decide)\b' Goal

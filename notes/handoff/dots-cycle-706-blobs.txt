@@ -1,0 +1,43 @@
+Final source checkpoint 9cf4eaab73be14dbb81f245e01810fad86d406ce
+Fixed integration e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Goal overlay tree dd427d3400f5ad8bb568215ea60a5b3efa949873
+Fixed integration goal tree 27def58028de34b194f143f5d1f5b27099b06c0a
+[37 exact paths; 22 C706 source deltas]
+
+9b7a15c7fe1c4975dd25c852f9d923b40fb5aed4  C706  goal/Goal/Apply.lean
+aeef37369b425ecf175f547a86110c57a9ede4b9  C706  goal/Goal/ApplyPrincipal.lean
+eeda90a7ce300694cd77ca8cfab462fb16d07a61  C706  goal/Goal/ArrowDemandCounterexample.lean
+92f96f5fb8a733db41aa420a18544926e6559c93  C706  goal/Goal/BoundedCall.lean
+223d2639b91a37024efa86b93fac5a7fabec1c6e  C706  goal/Goal/BoundlessLet.lean
+a8b148372dd0384cec0872b3c5a526b13b5590e7  prior  goal/Goal/CastExtension.lean
+5415b79b20b13d7c0cc109f1cb372217e42e45fb  C706  goal/Goal/ChecksC705.lean
+781581a3c68030d2a3dbba07aee201896fc9baee  C706  goal/Goal/ChecksC706.lean
+5e497382ebc2f398f48642af0a43bd262f08aafd  C706  goal/Goal/ComputedLet.lean
+b98bb311465dfb18b56849199e8d96d53decffdc  fixed  goal/Goal/Effects.lean
+a5084e911fc7bd061dfbf07dfe389adf659ae64b  C706  goal/Goal/ExactRecord.lean
+eee9dec9161429f28fc550b8c6df6df7f86be47d  C706  goal/Goal/FieldDemand.lean
+dcb5f107f800b7925460eb862cdb3c288f345e89  prior  goal/Goal/FunctionOrder.lean
+0e7f0488db5fbfb8ca957aba2ad280066925134a  prior  goal/Goal/GroundCheck.lean
+4ed1f3f73efa298fe0a05b42b24b3d856233d9a1  C706  goal/Goal/Impl.lean
+0d6d9ce614291db358bce8eaba56b3ec6ec26781  prior  goal/Goal/Intro.lean
+fc186c94ccd29d934b8e36b229a20c323dcd4017  C706  goal/Goal/IntroPrincipal.lean
+487118469a1f70cb0abcdcce12e78642acb2c387  C706  goal/Goal/Lexical.lean
+b365b45d4f46d9820fcea2eb749ea10539377241  C706  goal/Goal/LexicalCoverage.lean
+7c60b547b1be3b91db80dde2d59972880fe3887c  C706  goal/Goal/LexicalLocality.lean
+202df9ad1124002b53e06dd590316d2d042f93de  C706  goal/Goal/LexicalScope.lean
+2bc908c9df6333b90b3cd23bec26a18351d2b535  C706  goal/Goal/LexicalWitness.lean
+075c7384e21460e16aefa4975ad984ec17a36d3d  C706  goal/Goal/LiteralLet.lean
+4dc693fe5875af8545fe245d0baf835de8231d66  fixed  goal/Goal/Main.lean
+b09e88170aa0ba7841b550d1666eb2aa3f10f940  prior  goal/Goal/MonomorphicCtor.lean
+b6b5efc911d36d68b214fcf19a2a11bbbe1bad74  prior  goal/Goal/Order.lean
+63b4371d1d402ef1e1ea8448c4a5dda3cc96c46e  prior  goal/Goal/PolarView.lean
+e6c765341af46965734181c39fe7eddc93254da9  prior  goal/Goal/RecordOrder.lean
+addc3dad7482ea9980af86a40296751cc8f20f92  C706  goal/Goal/Records.lean
+b8963dea9b5953100747c3151a9f19e39cbad6c8  C706  goal/Goal/RemainingC706.lean
+1dbd1d35c0f6f0280cb2172c01b3e97bd1ecfbbe  C706  goal/Goal/SingleCase.lean
+80bd9e461bec5e89ef2226d2300397452ec98f6b  fixed  goal/Goal/Smoke.lean
+83471d37599e5e02f12cc04810ac52a3f8c525ed  fixed  goal/Goal/Spec.lean
+473d8d6fb105be1f17566b4e6ac7588895f638d9  C706  goal/Goal/SubtypeWitness.lean
+a1b91cac5591e659743cf9102d611ed59d57a6b2  fixed  goal/README.md
+5bb22c2b5f5861fc91ce4d1cb9c2515d8074e9de  fixed  goal/lakefile.toml
+a6aff065db2882c535684f8c5bcd4f16e9a23915  fixed  goal/lean-toolchain
