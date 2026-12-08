@@ -90,9 +90,10 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
     (cap : ∀ s ∈ env.locals, s.parameters ≤ bank) (a b : Assignment n) (source : Expr) :
     LocalityAt env bank a b source := by
   apply Expr.rec (motive_1 := LocalityAt env bank a b)
-    (motive_2 := RowsLocalityAt env bank a b) (motive_3 := fun _ => True)
+    (motive_2 := RowsLocalityAt env bank a b)
+    (motive_3 := fun arms => ∀ item, item ∈ arms → LocalityAt env bank a b item.2)
     (motive_4 := fun pair => LocalityAt env bank a b pair.2)
-    (motive_5 := fun _ => True) (t := source)
+    (motive_5 := fun pair => LocalityAt env bank a b pair.2) (t := source)
   all_goals try (intros; exact True.intro)
   case lit =>
     intro v frames start packet hit _ _
@@ -270,6 +271,46 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
           (ih _ _ _ p framesEq (fun mode i lo hi => agree mode i (by omega) (by omega)))
           (agree .producer ⟨start,room⟩ (Nat.le_refl _) (by change start < _; omega))
     · simp [emit,room] at hit
+  case caseE =>
+    intro source arms sourceIH armsIH frames start pack hit same agrees
+    cases arms with
+    | nil => simp [emit] at hit
+    | cons head tail =>
+      cases tail with
+      | cons more rest => simp [emit] at hit
+      | nil =>
+        rcases head with ⟨pat,body⟩
+        have armIH : LocalityAt env bank a b body := armsIH (pat,body) List.mem_cons_self
+        have full : Agree a b start (width bank source+width bank body) := agrees
+        have left : Agree a b start (width bank source) :=
+          fun p i lo hi => full p i lo (by omega)
+        have right : Agree a b (start+width bank source) (width bank body) :=
+          fun p i lo hi => full p i (by omega) (by omega)
+        cases pat with
+        | ctor f t k => simp [emit] at hit
+        | wildcard =>
+          cases lhs : emit env bank frames start source with
+          | none => simp [emit,lhs] at hit
+          | some input =>
+            cases rhs : emit env bank frames (start+width bank source) body with
+            | none => simp [emit,lhs,rhs] at hit
+            | some arm =>
+              simp [emit,lhs,rhs] at hit
+              subst pack
+              exact letLocality a b input arm
+                (sourceIH _ _ _ lhs same left) (armIH _ _ _ rhs same right)
+        | bind =>
+          cases lhs : emit env bank frames start source with
+          | none => simp [emit,lhs] at hit
+          | some input =>
+            cases rhs : emit env bank (.mono input.body::frames) (start+width bank source) body with
+            | none => simp [emit,lhs,rhs] at hit
+            | some arm =>
+              simp [emit,lhs,rhs] at hit
+              subst pack
+              have ready := sourceIH _ _ _ lhs same left
+              exact letLocality a b input arm ready
+                (armIH _ _ _ rhs (sameFrames_extend same ready.result) right)
   case ctor =>
     intro family tag frames start pack built _ _
     cases found : MonomorphicCtor.code env family tag with
@@ -300,6 +341,13 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
         exact extendLocality a b label value rest
           (ihHead _ _ _ front framesEq (fun p i lo hi => agree p i lo (by change i.val<start+width bank term at hi; omega)))
           (ihTail _ _ _ rear framesEq (fun p i lo hi => agree p i (by omega) (by omega)))
+  case mk => intro _ _ ih; exact ih
+  case nil => intro item unavailable; simp at unavailable
+  case cons =>
+    intro head tail atHead atTail item member
+    rcases List.mem_cons.mp member with rfl | later
+    · exact atHead
+    · exact atTail item later
   case mk => intro _ _ ih; exact ih
   all_goals simp [LocalityAt,emit]
 

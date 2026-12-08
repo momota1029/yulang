@@ -2,6 +2,7 @@ import Goal.SharedMonoCoverage
 import Goal.ClosedValues
 import Goal.CapturedConstant
 import Goal.MonomorphicCtor
+import Goal.DefaultCase
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -148,6 +149,7 @@ mutual
       max (if ClosedValues.closedIntro 0 rhs then Intro.binderCount rhs else 0)
         (max (valueBudget rhs) (valueBudget body))
     | .record rows => rowBudget rows
+    | .caseE lhs [(_,body)] => max (valueBudget lhs) (valueBudget body)
     | _ => 0
   termination_by structural e => e
 
@@ -165,6 +167,7 @@ mutual
     | .letE rhs body => width bank rhs + width bank body
     | .record fields => widths bank fields
     | .field recv _ => 1+width bank recv
+    | .caseE lhs [(_,body)] => width bank lhs+width bank body
     | _ => 0
   termination_by structural e => e
 
@@ -236,6 +239,16 @@ mutual
       else none
     | .ctor family tag => (MonomorphicCtor.code env family tag).map
         (fun ty => ⟨MonomorphicCtor.liftClosed ty,[],[]⟩)
+    | .caseE lhs [(.wildcard,body)] =>
+      match emit env bank frames start lhs with
+      | none => none
+      | some input =>
+        (emit env bank frames (start+width bank lhs) body).map (joinLet input)
+    | .caseE lhs [(.bind,body)] =>
+      match emit env bank frames start lhs with
+      | none => none
+      | some input =>
+        (emit env bank (.mono input.body::frames) (start+width bank lhs) body).map (joinLet input)
     | .caseE _ _ => none
   termination_by structural e => e
 

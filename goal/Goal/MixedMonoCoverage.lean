@@ -279,8 +279,65 @@ private theorem coverStep {env : Env} (bank n : Nat)
     rw [MonomorphicCtor.subst_lift_closed]
     exact Order.subtype_refl _
   case caseE =>
-    intro ctx x input arms out _ _ _ _ _ _ big frames locals base limit start pack scope widthOk baseOk stable hit _
-    simp [MixedMono.emit] at hit
+    intro ctx source input arms out sTyped nonempty exhaustive armTyped sIH _ big
+      frames locals base limit start pack scope ready good stable hit _
+    cases arms with
+    | nil => simp [MixedMono.emit] at hit
+    | cons headed tail =>
+      cases tail with
+      | cons extra later => simp [MixedMono.emit] at hit
+      | nil =>
+        rcases headed with ⟨pattern,body⟩
+        have smallS : sizeOf source ≤ bound := by simp at big; omega
+        have smallB : sizeOf body < bound := by simp at big; omega
+        cases pattern with
+        | ctor f t k => simp [MixedMono.emit] at hit
+        | wildcard =>
+          cases foundS : MixedMono.emit env bank frames start source with
+          | none => simp [MixedMono.emit,foundS] at hit
+          | some src =>
+            let cut := start+width bank source
+            cases foundB : MixedMono.emit env bank frames cut body with
+            | none => simp [MixedMono.emit,foundS,cut,foundB] at hit
+            | some bran =>
+              simp [MixedMono.emit,cut,foundS,foundB] at hit
+              subst pack
+              obtain ⟨mid,mSrc,_⟩ := sIH smallS frames locals base limit start src scope ready good stable foundS True.intro
+              have sameScope := scope.interpret_eq (stable base mid (fun _ _ _ => rfl) mSrc.kept)
+              have limitStep : limit≤cut := by dsimp [cut]; omega
+              have nextStable : FrameStability frames mid cut := by
+                intro d e keepD keepE t owned
+                exact stable d e (kept_trans mSrc.kept keepD limitStep) (kept_trans mSrc.kept keepE limitStep) t owned
+              obtain ⟨final,branch,low⟩ := smaller (sizeOf body) smallB _ body (Nat.le_refl _)
+                (DefaultCase.wildcard_body armTyped) frames locals mid cut cut bran sameScope
+                (Nat.le_refl _) mSrc.compatible nextStable foundB True.intro
+              have kept := kept_trans mSrc.kept branch.kept limitStep
+              have unaltered := locality env bank bankEnough mid final source frames start src foundS
+                (stable mid final mSrc.kept kept) (fun p i lo hi => (branch.kept p i hi).symm)
+              exact ⟨final,concatenate (transfer mSrc branch.compatible kept unaltered)
+                ⟨branch.compatible,branch.bounds,kept,branch.needs⟩,low⟩
+        | bind =>
+          cases foundS : MixedMono.emit env bank frames start source with
+          | none => simp [MixedMono.emit,foundS] at hit
+          | some src =>
+            let cut := start+width bank source
+            cases foundB : MixedMono.emit env bank (.mono src.body::frames) cut body with
+            | none => simp [MixedMono.emit,foundS,cut,foundB] at hit
+            | some bran =>
+              simp [MixedMono.emit,cut,foundS,foundB] at hit
+              subst pack
+              obtain ⟨mid,mSrc,lowSrc⟩ := sIH smallS frames locals base limit start src scope ready good stable foundS True.intro
+              have sameScope := scope.interpret_eq (stable base mid (fun _ _ _ => rfl) mSrc.kept)
+              have moved := lowerHead lowSrc (DefaultCase.bind_body armTyped)
+              have ext := stable.afterRhs env bank bankEnough mSrc.kept ready source src foundS
+              obtain ⟨final,branch,low⟩ := smaller (sizeOf body) smallB _ body (Nat.le_refl _)
+                moved (.mono src.body::frames) locals mid cut cut bran (.computed sameScope)
+                (Nat.le_refl _) mSrc.compatible ext foundB True.intro
+              have kept := kept_trans mSrc.kept branch.kept (by dsimp [cut]; omega)
+              have unaltered := locality env bank bankEnough mid final source frames start src foundS
+                (stable mid final mSrc.kept kept) (fun p i lo hi => (branch.kept p i hi).symm)
+              exact ⟨final,concatenate (transfer mSrc branch.compatible kept unaltered)
+                ⟨branch.compatible,branch.bounds,kept,branch.needs⟩,low⟩
   case check =>
     intro ctx e src need _ fits ih big frames locals base limit start pack scope widthOk baseOk stable hit _
     obtain ⟨a,ready,below⟩ := ih big frames locals base limit start pack scope widthOk baseOk stable hit True.intro

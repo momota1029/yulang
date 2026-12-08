@@ -33,8 +33,9 @@ let retains the typing of its RHS even when the result is unused. -/
 theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
     (ok : Intro.Compatible a) (expr : Expr) : SoundAt env Bank a expr := by
   apply Expr.rec (motive_1 := SoundAt env Bank a) (motive_2 := RowSoundAt env Bank a)
-    (motive_3 := fun _ => True) (motive_4 := fun p => SoundAt env Bank a p.2)
-    (motive_5 := fun _ => True) (t := expr)
+    (motive_3 := fun arms => ∀ item, item ∈ arms → SoundAt env Bank a item.2)
+    (motive_4 := fun p => SoundAt env Bank a p.2)
+    (motive_5 := fun p => SoundAt env Bank a p.2) (t := expr)
   all_goals try (intros; exact True.intro)
   case lit =>
     intro v frames locals ctx start pack _ found _ _
@@ -202,6 +203,51 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
                 Lexical.otherBounds hs _ List.mem_cons_self
               exact LocalTyping.app fTyped (LocalTyping.check aTyped fits)
     · simp [emit,room] at got
+  case caseE =>
+    intro source arms scrutineeIH armsIH frames locals ctx start pack scope got hs needs
+    cases arms with
+    | nil => simp [emit] at got
+    | cons head tail =>
+      cases tail with
+      | cons more rest => simp [emit] at got
+      | nil =>
+        rcases head with ⟨pat,body⟩
+        have bodyIH : SoundAt env Bank a body := armsIH (pat,body) List.mem_cons_self
+        cases pat with
+        | ctor f t k => simp [emit] at got
+        | wildcard =>
+          cases lhs : emit env Bank frames start source with
+          | none => simp [emit,lhs] at got
+          | some right =>
+            cases rhs : emit env Bank frames (start+width Bank source) body with
+            | none => simp [emit,lhs,rhs] at got
+            | some arm =>
+              simp [emit,lhs,rhs] at got
+              subst pack
+              exact DefaultCase.wildcard
+                (scrutineeIH frames locals ctx start right scope lhs
+                  (fun b h => hs b (List.mem_append_left _ h))
+                  (fun d h => needs d (List.mem_append_left _ h)))
+                (bodyIH frames locals ctx _ arm scope rhs
+                  (fun b h => hs b (List.mem_append_right _ h))
+                  (fun d h => needs d (List.mem_append_right _ h)))
+        | bind =>
+          cases lhs : emit env Bank frames start source with
+          | none => simp [emit,lhs] at got
+          | some right =>
+            cases rhs : emit env Bank (.mono right.body::frames) (start+width Bank source) body with
+            | none => simp [emit,lhs,rhs] at got
+            | some arm =>
+              simp [emit,lhs,rhs] at got
+              subst pack
+              exact DefaultCase.bind
+                (scrutineeIH frames locals ctx start right scope lhs
+                  (fun b h => hs b (List.mem_append_left _ h))
+                  (fun d h => needs d (List.mem_append_left _ h)))
+                (bodyIH (.mono right.body::frames) locals (.mono (right.body.subst a)::ctx)
+                  _ arm (.computed scope) rhs
+                  (fun b h => hs b (List.mem_append_right _ h))
+                  (fun d h => needs d (List.mem_append_right _ h)))
   case ctor =>
     intro family tag frames locals ctx start pack scope built _ _
     cases found : MonomorphicCtor.code env family tag with
@@ -233,6 +279,13 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
             (fun b hb => hs b (List.mem_append_left _ hb)) (fun need used => needs need (List.mem_append_left _ used)))
           (tailIH frames locals ctx (start+width Bank e) rest scope back
             (fun b hb => hs b (List.mem_append_right _ hb)) (fun need used => needs need (List.mem_append_right _ used)))
+  case mk => intro _ _ ih; exact ih
+  case nil => intro item unavailable; simp at unavailable
+  case cons =>
+    intro head tail atHead atTail item member
+    rcases List.mem_cons.mp member with rfl | later
+    · exact atHead
+    · exact atTail item later
   case mk => intro _ _ ih; exact ih
   all_goals simp [SoundAt,emit]
 
