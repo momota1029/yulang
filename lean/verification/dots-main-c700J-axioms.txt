@@ -1,0 +1,16 @@
+'Yulang.I146.C700.Certified.centers_restored' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Certified.family_scheme_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.Certified.family_generic_bridge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Certified.explicit_callback_centers_can_be_restored' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.Certified.actual_annotated_family_has_centered_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C700.SelfDemand.admitted_root_moves_back' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.SelfDemand.closed_root_fits_itself' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.SelfDemand.close_root_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.SelfDemand.root_self_source_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.SelfDemand.retained_self_is_a_typed_open_coverage_boundary' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
