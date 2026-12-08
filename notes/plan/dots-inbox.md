@@ -1834,3 +1834,31 @@ C675 は `Yulang.I141.C675.ResolvedRecursiveCoreSoundnessI141C675` を固定し�
 6. **信頼境界・独立性・検証を引き継ぐ。** パーサーと名前解決器を信頼し、参照先の宣言の同一性を持つ AST を入力とする。候補、解、生成済み制約、solver の成功を入力や前提に加えない。`Typing` は制約生成器・solver・推論器から独立に定義する。固定済みの命題には手を入れない。Lean 4.35.0 の focused ビルドを `-j 1 --trust=0 -DwarningAsError=true` で通し、`#print axioms` で新しい主要定理を監査する。許容する公理は `propext`・`Classical.choice`・`Quot.sound` のみ。`sorry`・`admit`・`native_decide` は使わない。停止性は再開に fuel が必要な場合に限って扱う。その場合は fuel と再開の関係を固定命題に明示し、型付け可能な入力を fuel の仮定で除かない。[I-141 §1・§5–7](dots-inbox.md#L1777-L1783) · [I-143 §5–6](dots-inbox.md#L1810-L1812) · [常設指示](dots-standing-orders.md#L58-L76)
 
 7. **期限は固定から 3 周目。** 固定周を 1 周目とし、3 周目までに (a)・(b)・(c) の証明の成否、AST 対照、厳格ビルド、公理監査を報告する。閉じていなければ、最初に残った義務を名前と具体的な証拠（偽なら反例）つきで示す。(a)・(c) の組と (b) は別々の周に固定してよい。その場合はそれぞれの固定周を 1 周目として、それぞれの 3 周目を期限とする。[I-143 §6](dots-inbox.md#L1812)
+
+## I-145（2026-12-08）断片 `F′` を狭く定め、一つの入口で完全性・主型性と拒否の健全性を固定する
+
+**I-145 は直ちに発効する。2026-12-08 の owner 決定 A のもとで I-144 を具体化する。構文で判定できる断片を閉じ、断片外は明示的に保留し、型言語は拡張しない。この指示に新たな owner 判断は要らない。** [I-144](dots-inbox.md#L1814-L1836) · [C694 独立監査の方向の提案](../design/supervisor-audit-2026-12-08-c694/README.md#L132-L142)
+
+C694 の独立監査では、現行の型言語で主 scheme への読み戻しが課題として残る形が `F` に入っていた。操作局所変数が正負に現れる積 `(α, α → Unit)` を返す handler では一つの極値代入が足りず、入れ子の handler では Top と Bottom の二端点が通っても別の代入で比較が崩れる。ground 側では形状別の段が増え続け、C694 までに入口 19 件・認識 15 段に達した。C690〜C695 で I-144 の (a)–(c) を固定した 5 回は、いずれも (a)・(b) が反証され、その多くは固定と同じ周だった。 [C694 の反例](../design/supervisor-audit-2026-12-08-c694/README.md#L79-L85) · [固定と反証](../design/supervisor-audit-2026-12-08-c694/README.md#L31-L43) · [入口・認識の集計](../design/supervisor-audit-2026-12-08-c694/README.md#L86-L99)
+
+C695 では `KernelBoundary.joined_entry_not_full` が (a)・(b) を反証した。入れ子の操作 arm の局所型 `A(A((Variant₀ X, A(X))))`（`A(X) = X → Unit`）については、`no_finite_common_target_cover` と `no_static_finite_cover` により、どの静的な有限カバーでも足りないことを示した。(c) の `FamilyHandoff.joined_safe` と、`F` 上の family 側を覆う `joined_family_exact`・`joined_family_principal` は成果として保存する。出典は `work/dots-main` の `notes/handoff/dots-cycle-695.md`（監督側では `refs/fuzukue/watch/work/dots-main`）。
+
+1. **合成的な構文規則で断片を絞る。** 既存の `F` は編集せず、現行の型言語で主型を表現できない形を除いた判定可能な述語 `F′` を新しい名前で定義する。所属は名前解決済み AST と宣言の構造から判定し、推論入口・solver・残余は調べない。操作局所の型変数がペイロード、再開引数または継続の位置で正負両方に現れ、一つの極値代入では足りなくなる形と、その入れ子を出発点とする。署名の極性と arm の binder の使用をどう合成するかは dot が設計する。各規則に根拠となる仕様節と、除外する反例を対応づける。C685 の閉じた handler の最小型、C686 の二行の非交差、C683/C686 の record の必須・任意観測、C694 監査の積・入れ子の handler、C695 の `no_static_finite_cover` を扱う。 [spec §10.5.1–2](../../spec/10-inference-core.md#L148-L230) · [§10.26.5](../../spec/10-inference-core.md#L921-L979) · [C685・C686・C683/C686 の表現上の境界](../design/supervisor-audit-2026-12-08-c687/README.md#L90-L133) · [C694 の積・入れ子の対照](../design/supervisor-audit-2026-12-08-c694/README.md#L79-L82)
+
+   - `echo` の `x, k -> k x`、記号的な family 引数を持つ `send`、`strip` と `strip2`、`both`、`one` を含める。 [spec §10.26.5 の決定 1–5](../../spec/10-inference-core.md#L921-L979)
+   - 通常の record の field アクセス、組の射影の対照 `if true: (1, true).0 else: ((), 2).1`、同じ let 多相の `id` を `int` と `bool` で使う例を含める。 [C676 の field 対照](../design/supervisor-audit-2026-12-07-c676/Probes.lean#L39-L40) · [C687 の AST 対照](../design/supervisor-audit-2026-12-08-c687/README.md#L64-L80) · [C694 の対照表](../design/supervisor-audit-2026-12-08-c694/README.md#L60-L75)
+   - C692 の多相の局所関数を値として組に入れて持ち出す例、C693 の record を構築する捕捉ラムダ `g = \x -> { x: f x }`、継続を呼ぶ操作 arm を持つ通常の第一階のプログラムを含める。 [C692・C693 の固定対照](../design/supervisor-audit-2026-12-08-c694/README.md#L31-L43) · [I-144 §2](dots-inbox.md#L1820)
+   - 必須対照を残すことと境界の形を除外することが両立しない場合は、固定に進まず、Yulang の例・選択肢・推奨を `notes/questions/` の質問ノートに書いて owner の回答を待つ。 [常設指示](dots-standing-orders.md#L68-L76)
+
+2. **一つの入口を一度だけ固定する。** 外側の入口一つと次の三つの `Prop` を、新しい名前で同じ周に固定する。入口が実際に返した保留と残余を明示的な再開に渡し、残余の同値はモデル集合の一致で述べる。検査を通して現行の公開 scheme に読み戻した実返却を対象とする。入口・受け渡し・返却の意味・全量化子と前提を固定周の報告に載せる。 [I-144 §3](dots-inbox.md#L1822-L1826) · [spec §10.26.5](../../spec/10-inference-core.md#L921-L979)
+   - **(a) `F′` 上の完全性と正確さ。** 任意の許容入力 `i ∈ F′` と任意の値型・effect 行について、独立な宣言的型付けが成立することと、実際に返した代替の具体化に subsumption（部分型付け・行の弱化）を適用してその結果が得られることを同値とする。
+   - **(b) `F′` 上の主型性。** 型付け可能な各許容入力 `i ∈ F′` について、実際に返した一つの scheme の具体化と subsumption で、すべての宣言的結果を覆う。
+   - **(c) 全許容入力での拒否の健全性。** `F′` への所属を仮定せず、実際に拒否を返した入力には宣言的な型付け結果が一つもないことを示す。
+
+   C693/C695 の family の定理と C695 の (c) は積極的に再利用してよい。固定した入口と命題は 3 周目の期限報告までそのまま保つ。期限前に反証が出たら、その命題を最初に残った義務として名前とカーネルで確認した反例つきで報告し、期限報告まで再固定しない。 [C693 の family 定理](../design/supervisor-audit-2026-12-08-c694/README.md#L51-L58) · [C694 独立監査の方向の提案](../design/supervisor-audit-2026-12-08-c694/README.md#L132-L142)
+
+3. **形状別の認識器を増やさない。** ground handler は `F′` 上の一般の合成規則で扱う。断片内の形のために有限カバーや形状別の段を新設しない。断片外の形の回復は今回の対象から外す。 [I-144 §1](dots-inbox.md#L1818) · [C694 の入口・認識の集計](../design/supervisor-audit-2026-12-08-c694/README.md#L86-L99)
+
+4. **I-141〜I-144 の信頼境界・独立性・検証を引き継ぐ。** パーサーと名前解決器を信頼し、参照先の宣言の同一性を持つ AST を入力とする。候補・勝者・生成済み制約・求解済みの割当て・solver の成功や、それらを実質的に与える欄や仮定を持ち込まない。各型付け規則に仕様節を付け、`Typing` は制約生成器・solver・推論器から独立に定義する。固定済みの命題には手を入れない。Lean 4.35.0 の focused ビルドを `-j 1 --trust=0 -DwarningAsError=true` で通し、主要定理を `#print axioms` で監査する。許容する公理は `propext`・`Classical.choice`・`Quot.sound` のみ。`sorry`・`admit`・`native_decide` は使わない。`F′` 外でも型付け可能な入力は、残余を明示して `.deferred` を返し、拒否しない。表面の型言語と公開する scheme の構文は変えない。 [I-141〜I-143](dots-inbox.md#L1773-L1812) · [I-144 §5–6](dots-inbox.md#L1832-L1834) · [常設指示](dots-standing-orders.md#L58-L76)
+
+5. **期限は固定から 3 周目。** 固定周を 1 周目とし、3 周目の周報告を期限とする。固定周の報告には `F′` の全規則、§1 の対照一つひとつの内外と理由、正負の AST 対照を載せる。断片内で型付け可能な例の検査済み実返却、型付け不能な例の実拒否、断片外で型付け可能な例の残余つきの実保留を確認する。対照の改変は AST に加える。期限の報告には (a)–(c) の成否、厳格ビルド、公理監査を載せ、閉じていなければ最初に残った義務を名前と具体的な証拠つきで示す。 [I-144 §3・§7](dots-inbox.md#L1822-L1836) · [常設指示の報告項目](dots-standing-orders.md#L64-L66)
