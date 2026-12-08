@@ -11466,3 +11466,10 @@ import Yulang.I145ReadbackArrowC697
 import Yulang.I145ReadbackRowsC697
 import Yulang.I145SurfaceCheckC697
 import Yulang.I145ValueClampC697
+
+import Yulang.I145ExactCallGoalC697
+import Yulang.I145LedgerEliminateC697
+import Yulang.I145LedgerPartitionC697
+import Yulang.I145NoBareTailCoverC697
+import Yulang.I145TailActualSourceC697
+import Yulang.I145TailInversionC697
