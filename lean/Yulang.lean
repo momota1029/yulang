@@ -11650,3 +11650,10 @@ import Yulang.I146BooleanWalkReadbackC700
 import Yulang.I146ProductCaptureC700
 import Yulang.I146ProductCaptureSourceC700
 import Yulang.I146ProductCaptureReadbackC700
+
+import Yulang.I146StructuralSubtypeC700
+import Yulang.I146WideScalarC700
+import Yulang.I146WideScalarScopeC700
+import Yulang.I146WideScalarExactC700
+import Yulang.I146WideScalarReadbackC700
+import Yulang.I146WideBoundaryControlsC700
