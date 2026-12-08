@@ -11638,3 +11638,11 @@ import Yulang.I146BooleanBranchModelsC699
 import Yulang.I146BooleanObligationsC700
 import Yulang.I146BooleanClosureC700
 import Yulang.I146BooleanReadbackC700
+
+import Yulang.I146BooleanScalarWalkC700
+import Yulang.I146BooleanWalkScopeC700
+import Yulang.I146BooleanComposedModelsC700
+import Yulang.I146BooleanHandlerModelsC700
+import Yulang.I146BooleanWalkExactC700
+import Yulang.I146BooleanFullClosureC700
+import Yulang.I146BooleanWalkReadbackC700
