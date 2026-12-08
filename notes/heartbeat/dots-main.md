@@ -3,9 +3,9 @@
 cycle: 699
 status: running
 started: 2026-12-08T08:27:36.585Z
-updated: 2026-12-08T08:27:41.499Z
-elapsed_min: 0.02
-activity: I-146 と C698 の実返却・未使用閉包の残余を確認。局所 callee の検査を進める。
+updated: 2026-12-08T08:37:38.343Z
+elapsed_min: 10.03
+activity: Published local-callee resolution and correlated escaping closure models; proving readback invariants.
 workspace: /tmp/yulang-c699-work
 last_local_commit: none
-resume_hint: 新しい外側入口は未固定。旧証明と必須8対照を維持し、局所呼出し制約と保存義務を接続する。
+resume_hint: C698 の未使用ラムダは解消。捕捉制約を保存し、ground の一般的な handler の検証へ。
