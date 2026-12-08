@@ -11866,3 +11866,9 @@ import Yulang.I146ActualFusedResumeControlsC703
 
 import Yulang.I147CertifiedScalarBoundaryC704
 import Yulang.I147CapturedThunkScopeC704
+
+import Yulang.I147FamilyCaptureModelsC704
+import Yulang.I147FamilyCapturePublicC704
+import Yulang.I147LexicalSourceCertificatesC704
+import Yulang.I147ValueLetScopeC704
+import Yulang.I147SourceScopedChoiceC704

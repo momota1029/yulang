@@ -1,0 +1,16 @@
+import Yulang.I147SourceScopedChoiceC704
+
+#print axioms Yulang.I147.C704.FamilyBoundary.aligned_send_at_an_actual_outer_slot
+#print axioms Yulang.I147.C704.FamilyBoundary.independent_let_body_models
+#print axioms Yulang.I147.C704.FamilyBoundary.entire_source_lambda_has_an_independent_public_model
+#print axioms Yulang.I147.C704.FamilyBoundary.tree_model_is_pure_and_has_the_fresh_use_value
+#print axioms Yulang.I147.C704.FamilyBoundary.real_draft_reads_the_independent_models
+#print axioms Yulang.I147.C704.FamilyBoundary.the_readback_is_checked_without_inventing_capture_permissions
+#print axioms Yulang.I147.C704.FamilyBoundary.actual_readback_exact
+#print axioms Yulang.I147.C704.Source.read_plans_only_from_actual_binders_and_sites
+#print axioms Yulang.I147.C704.Source.a_source_family_plan_always_gets_checked
+#print axioms Yulang.I147.C704.Source.both_family_lexical_controls_have_source_certificates
+#print axioms Yulang.I147.C704.Source.value_let_has_the_independent_client_model
+#print axioms Yulang.I147.C704.Source.value_let_actual_code
+#print axioms Yulang.I147.C704.Source.the_actual_value_let_control_is_in_this_scope
+#print axioms Yulang.I147.C704.actual_chosen_scheme_has_no_extra_or_missing_models
