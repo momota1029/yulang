@@ -14,7 +14,7 @@ mutual
       .letE (if rhs.isValue then rhs else under arity rhs) (under (arity+1) body)
     | .app fn arg => commute arity (under arity fn) (under arity arg)
     | .record fields => .record (underFields arity fields)
-    | .field source label => .field (under arity source) label
+    | .field source label => commuteField label (under arity source)
     | .caseE src arms => .caseE (under arity src) (underArms arity arms)
     | rest => rest
   termination_by structural term => term
@@ -37,6 +37,9 @@ private theorem commute_is_computed (arity : Nat) (fn arg : Expr) :
   simp only [commute]
   split <;> rfl
 
+private theorem commute_field_is_computed (label : Nat) (source : Expr) :
+    (commuteField label source).isValue = false := by cases source <;> rfl
+
 /-- Floating does not turn an application or its surrounding computed let
 into a syntactic value. The recursive RHS step checks this exact boundary. -/
 theorem under_value_class (arity : Nat) (term : Expr) :
@@ -50,6 +53,7 @@ theorem under_value_class (arity : Nat) (term : Expr) :
   all_goals try (intros; rfl)
   all_goals try (intros; exact True.intro)
   case app => intro f a _ _; exact commute_is_computed arity _ _
+  case field => intro source label _; exact commute_field_is_computed label (under arity source)
   case record => intro fields ih; exact ih
   case cons =>
     intro head tail h t
@@ -182,6 +186,9 @@ theorem under_iff (source : Expr) : InScope source := by
       | other impossible _ => exact False.elim impossible
   case field =>
     intro source label ih enums ctx live p type
+    change LocalTyping enums ctx (.field source label) type ↔
+      LocalTyping enums ctx (commuteField label (under ctx.length source)) type
+    refine Iff.trans ?_ (commute_field_iff enums ctx _ label type)
     constructor
     · intro original
       apply TypingLayer.map original ctx _

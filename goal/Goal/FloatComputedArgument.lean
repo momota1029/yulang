@@ -179,4 +179,52 @@ theorem commute_iff (enums : List EnumDecl) (ctx : List Binding) (live : AllLive
           | other impossible _ => exact False.elim impossible
 termination_by structural arg
 
+/-- A field of a leading let retains the same binder and the same label.
+Putting the let first exposes a later application demand rooted in an
+outer lambda, rather than forcing a producer-only read of that argument. -/
+def commuteField (label : Nat) : Expr → Expr
+  | .letE rhs body => .letE rhs (commuteField label body)
+  | source => .field source label
+termination_by structural src => src
+
+theorem commute_field_iff (enums : List EnumDecl) (ctx : List Binding)
+    (source : Expr) (label : Nat) {p : Polarity} (type : Ty Empty p) :
+    LocalTyping enums ctx (.field source label) type ↔
+      LocalTyping enums ctx (commuteField label source) type := by
+  cases source <;> try exact Iff.rfl
+  case letE rhs body =>
+    change LocalTyping enums ctx (.field (.letE rhs body) label) type ↔
+      LocalTyping enums ctx (.letE rhs (commuteField label body)) type
+    constructor
+    · intro before
+      apply TypingLayer.map before ctx _
+      intro q t raw
+      cases raw with
+      | fieldE recv =>
+        cases let_parts recv with
+        | mono rhsTyping receiver =>
+          exact LocalTyping.letMono rhsTyping
+            ((commute_field_iff enums _ body label _).mp (LocalTyping.field receiver))
+        | poly fixed rhsTyping receiver =>
+          exact LocalTyping.letValue fixed rhsTyping
+            ((commute_field_iff enums _ body label _).mp (LocalTyping.field receiver))
+      | other impossible _ => exact False.elim impossible
+    · intro after
+      cases let_parts after with
+      | mono rhsTyping rest =>
+        have before := (commute_field_iff enums _ body label type).mpr rest
+        apply TypingLayer.map before ctx _
+        intro q t raw
+        cases raw with
+        | fieldE receiver => exact LocalTyping.field (LocalTyping.letMono rhsTyping receiver)
+        | other impossible _ => exact False.elim impossible
+      | poly fixed rhsTyping rest =>
+        have before := (commute_field_iff enums _ body label type).mpr rest
+        apply TypingLayer.map before ctx _
+        intro q t raw
+        cases raw with
+        | fieldE receiver => exact LocalTyping.field (LocalTyping.letValue fixed rhsTyping receiver)
+        | other impossible _ => exact False.elim impossible
+termination_by structural source
+
 end Yulang.Goal.FloatComputedArgument
