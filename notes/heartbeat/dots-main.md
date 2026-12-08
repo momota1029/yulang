@@ -3,9 +3,9 @@
 cycle: 701
 status: running
 started: 2026-12-08T10:27:26.421Z
-updated: 2026-12-08T10:57:26.710Z
-elapsed_min: 30.00
-activity: Verified scope and unchanged earlier prefixes for the relocation trial; exact positive compound root arguments now read back.
+updated: 2026-12-08T11:07:26.731Z
+elapsed_min: 40.01
+activity: The shared closure and call policies give exact checked readback for the outward-capture control. Preparing the computed guard boundary and final scope audit.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c701-work
 last_local_commit: none
-resume_hint: Continue the remaining higher-order coverage question; distinct-mask and higher-order residuals are not source rejections.
+resume_hint: A root call used as a Boolean guard still needs its result-site constraint; keep the genuine residual while extending the ordinary constructor path.
