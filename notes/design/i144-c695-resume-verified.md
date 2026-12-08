@@ -1,0 +1,7 @@
+# C695: actual early residual and checked reinterpretation
+
+The frozen C695 ground bridge starts from the C690 initial return, before the existing final closure. Its entry computes the prior status itself. Only an actual deferral can trigger a new representation; the receipt carries the same residual and an equality of model sets between that residual and the returned indexed plan. Existing successful initial returns and prior refusals are inherited without replacement. The existing certified literal-callee check can reject a genuinely ill-typed input; unsupported compilation is not such a check.
+
+The two positive AST controls are the invariant product and invariant arrow. Each actually moves from initial deferral to one indexed plan. The previously supported raw-payload example already returns at the initial stage and the new bridge leaves it alone. A typed shared-variable control that really defers and is outside the extended support keeps the actual same residual. The nonfunction AST actually starts deferred and is independently rejected. These checks are about the early outcome, not a claim about the final old closure.
+
+The exact and principal statements quantify arbitrary source scopes, declarations, F inputs, actual legacy deferrals, supported inputs, and semantic outputs. Principality only assumes inhabitation (not a witness as program input); refusal soundness has no F or admissibility premise. Residuals are indexed by the complete source input, not interchangeable solver blobs. No claim about an untrusted serialization or foreign source key.
