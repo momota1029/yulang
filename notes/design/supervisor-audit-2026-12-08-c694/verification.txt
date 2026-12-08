@@ -1,0 +1,81 @@
+Replay in the pinned dot worktree at 44e7ac7b3c043f155067af32fe118e7be0986bbe
+bash replay.sh /home/momota1029/yulang-c694-audit-2026-12-08-dots
+Exit 0
+
+The three-column tuples are (F, Plus supported, Mixed supported).
+The five-column tuples append (Mixed plans.length, Mixed rejects).
+
+Build completed successfully (838 jobs).
+Lake version 5.0.0-src+eb6cafb (Lean version 4.35.0)
+Frozen Lean and design paths intact d01c91e15 (8)
+Frozen Lean and design paths intact 811eaf101 (5)
+Frozen Lean and design paths intact 7c51cc2a4 (10)
+Frozen Lean and design paths intact 247cfbd5f (2)
+Frozen Lean and design paths intact 6469d5bbb (1)
+Checked 225 added Lean sources for forbidden proof forms
+PASS Audit/I144C690Composition.lean (32 axiom queries)
+PASS Audit/I144C690Freeze.lean (6 axiom queries)
+PASS Audit/I144C690Proofs.lean (37 axiom queries)
+PASS Audit/I144C691Conservative.lean (151 axiom queries)
+PASS Audit/I144C691Freeze.lean (3 axiom queries)
+PASS Audit/I144C691Indexed.lean (93 axiom queries)
+PASS Audit/I144C692Closure.lean (101 axiom queries)
+PASS Audit/I144C692Least.lean (2 axiom queries)
+PASS Audit/I144C692Middle.lean (68 axiom queries)
+PASS Audit/I144C692Outer.lean (36 axiom queries)
+PASS Audit/I144C692Preview.lean (14 axiom queries)
+PASS Audit/I144C693Family.lean (40 axiom queries)
+PASS Audit/I144C693Fixed.lean (23 axiom queries)
+PASS Audit/I144C693Private.lean (41 axiom queries)
+PASS Audit/I144C694Arrow.lean (11 axiom queries)
+PASS Audit/I144C694Finite.lean (43 axiom queries)
+PASS Audit/I144C694Mixed.lean (35 axiom queries)
+PASS Audit/I144C694Positive.lean (25 axiom queries)
+PASS Audit/I144C694Search.lean (28 axiom queries)
+'Yulang.SupervisorAuditC694.frozen_rejects_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.SupervisorAuditC694.impossible_family_returns_plan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.SupervisorAuditC694.semantic_row_check' does not depend on any axioms
+'Yulang.SupervisorAuditC694.record_choice_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.SupervisorAuditC694.record_choice_has_plan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.SupervisorAuditC694.both_plan_covers_captures' depends on axioms: [propext, Classical.choice, Quot.sound]
+let id: (true, true, true)
+let id: (true, true, true, 1, false)
+field: (true, true, true)
+field: (true, true, true, 1, false)
+record choice: (true, true, true)
+record choice: (true, true, true, 1, false)
+variant: (true, true, true)
+variant: (true, true, true, 1, false)
+echo: (true, true, true)
+echo: (true, true, true, 1, false)
+echo, unit callee: (true, true, true)
+echo, unit callee: (true, true, true, 0, true)
+send grounded to bool | int: (false, true, true)
+send grounded to bool | int: (false, true, true, 0, false)
+send grounded to bool: (true, true, true)
+send grounded to bool: (true, true, true, 1, false)
+both: (true, true, true)
+one: (true, true, true)
+one: (true, true, true, 1, false)
+strip: (true, true, true)
+strip: (true, true, true, 1, false)
+strip2: (true, true, true)
+strip2: (true, true, true, 1, false)
+branch projections: (true, true, true)
+branch projections: (true, true, true, 1, false)
+raw payload and resumption: (true, false, true)
+raw payload and resumption: (true, false, true, 1, false)
+invariant pair handler: (true, false, false)
+duplicate record label: (false, true, true)
+duplicate record label: (false, true, true, 0, false)
+'Yulang.I144.C694.NestedProbe.two_global_extrema_not_enough_for_nested_arrows' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.NestedProbe.endpoint_checks_not_universal' depends on axioms: [propext, Quot.sound]
+'Yulang.SupervisorAuditC694.Nested.program_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.SupervisorAuditC694.Nested.endpoint_target_not_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Additional isolated interpreter evaluations, run from the dot worktree's lean/ directory:
+  --run Probes.lean both                   timeout 45s, exit 124
+  --run Probes.lean 'invariant pair handler' timeout 35s, exit 124
+An earlier batched #eval exited 134 with "deep recursion was detected at 'interpreter'".
+The trace included CommonEffectClauseSplit.prepare and C690.GroundClosure.packet.
+These observations leave the runtime result for the two isolated controls unmeasured.
