@@ -3,10 +3,10 @@
 cycle: 706
 status: running
 started: 2026-12-08T16:34:54.912Z
-updated: 2026-12-08T17:15:02.938Z
-elapsed_min: 40.13
-activity: Published verified value/computed lets, the two singleton default-case forms, exact closed record subtyping, and explicit residual witnesses. Cold replay running from both exact trees.
+updated: 2026-12-08T17:19:56.704Z
+elapsed_min: 45.03
+activity: Sealed 22 source deltas. Cold replay, direct strict checks, 104 axiom checks and six extra shadowing regressions passed; preparing verification evidence.
 workspace: /tmp/yulang-goal-c706
 last_local_commit: none
-last_verified_code_commit: 77c96727f509a7e6b37c0531a678316e3da795d6
-resume_hint: 36 blob identities match. Check /tmp/yulang-goal-c706-replay/logs/published-strict.txt; stage10 plus isolated ExactRecord and RemainingC706 strict checks already passed.
+last_verified_code_commit: 9cf4eaab73be14dbb81f245e01810fad86d406ce
+resume_hint: Published goal overlay and fixed integration sources match all 37 blob identities; 23 changed paths since C705 are exactly 22 source deltas plus heartbeat. No merge or changes to the frozen target.
