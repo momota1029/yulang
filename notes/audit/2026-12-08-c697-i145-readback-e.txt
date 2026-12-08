@@ -1,0 +1,17 @@
+'Yulang.I145.C697.Emitter.Fresh.actual_use_val' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Emitter.Fresh.ledger_use_independent' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.fieldRead_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.discharge_valid' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.project_first' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.project_second' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.one_model' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.branch_model' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.field_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.polymorphic_id_emits' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.poly_model' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.changed_tag_has_no_type' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I145.C697.Emitter.Data.Controls.bad_callee_not_inferred' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

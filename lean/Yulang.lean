@@ -11484,3 +11484,9 @@ import Yulang.I145TailReceiptBoundaryC697
 import Yulang.I145ActionScopeGateC697
 import Yulang.I145ActionTighteningC697
 import Yulang.I145RestrictedHandlerRowsC697
+
+import Yulang.I145DataControlsC697
+import Yulang.I145DataReadbackC697
+import Yulang.I145FreshLedgerC697
+import Yulang.I145FreshReadbackC697
+import Yulang.I145PurePolyControlsC697
