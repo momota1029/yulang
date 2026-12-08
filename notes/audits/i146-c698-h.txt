@@ -1,0 +1,16 @@
+'Yulang.I146.C698.Shared.Assembly.original_closure_drop_was_unsound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.audited_keeps_bad_closure_unselected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.audited_both_unchanged' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.audited_both_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.discarded_good_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.discarded_good_emits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.unused_open_call_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.broad_candidate_still_not_total' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.audited_replays_families' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C698.Shared.Assembly.audited_scalar_ground' depends on axioms: [propext, Classical.choice, Quot.sound]
