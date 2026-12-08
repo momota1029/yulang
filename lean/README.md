@@ -5062,3 +5062,21 @@ Frozen exactness and principality are refuted by the open-record control; reject
 The positive shortcut preserves the entire previous View. Its finite backtracking budget measures attempted candidates and stabilizes without making rejection claims. A mixed handler may refine the raw payload while a linked continuation retains its exact computation. The separate finite-cover preview uses several actual representatives at a common target for product readouts; it covers the invariant payload control without changing the older entry. Whole-F, whole-build, Rust, and unrestricted type-decision claims are excluded.
 
 The additional ArrowPilot policy recognizes a directly observed arrow with separately certifiable domain and result directions in the pure-local annotation carrier. Two representatives suffice for this policy, including the invariant arrow control. The dual intersection rule is false; the previous product preview is unchanged.
+
+### I-144 C695
+
+The C695 ground pilot resumes only an actual initial deferral and retains its
+exact pre-resume models. Supported product and arrow arms receive one exact
+scheme. A separate positive proof search can exhibit concrete witnesses
+without deciding a residual. The padded invariant handler defeats every
+fixed finite collection of private valuations on unrestricted targets, yet
+a polarity-aligned target has an exact two-world rule on the supported frame.
+An unavailable comparison certificate is not a type error.
+
+The family addendum reuses the C690 initial family residual and the C693
+family compiler, and verifies completeness/principality on unchanged F for
+all family inputs. The joined observer conserves the models of every actual
+initial deferral, but the residual disjunct is not a returned scheme. The
+actual typed ground obstruction refutes full-F exactness and principality for
+this observer. Rejection is sound without F. Scope-limited Lean build/audit
+only; no whole package, CI, Rust, or parser claims.
