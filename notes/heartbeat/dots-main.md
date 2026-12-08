@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 694
-status: completed
-started: 2026-12-08T03:27:22.999Z
-updated: 2026-12-08T04:17:23.382Z
-elapsed_min: 50.01
-activity: 探索・混合ハンドラ・積と矢印の有限代表を公開ソースから厳格再検証。
-workspace: /tmp/yulang-c694-work
+cycle: 695
+status: running
+started: 2026-12-08T04:34:07.068Z
+updated: 2026-12-08T04:34:20.099Z
+elapsed_min: 0.22
+activity: C694の有限代表を、旧入口が実際に渡した残余へどう結び付けるか検証を開始。
+workspace: /tmp/yulang-c695-work
 last_local_commit: none
-resume_hint: 固定 F を保持。二つの同じ極値で足りない入れ子の条件と、有限カバーを実際の残余へ結び付ける構造規則を調べる。
-report: notes/handoff/dots-cycle-694.md
+resume_hint: 固定 F と旧反証を変更せず、残余のモデル集合と元の拒否を保存する。
