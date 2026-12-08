@@ -1,0 +1,42 @@
+'Yulang.I144.C695.KernelBoundary.initial_none' depends on axioms: [propext]
+'Yulang.I144.C695.KernelBoundary.prepared_none' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.resumed_none' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.initial_infer_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.actual_resume_pending' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.actual_begin' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.actual_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.actual_pending_no_output' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.actual_models_nonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.actual_counterexample' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.ground_entry_not_full' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.joined_entry_not_full' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.shadow_pending_receipt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.KernelBoundary.first_ground_obligation_fails' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C695.KernelBoundary.deadline_assessment' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.has_residual_no_scheme' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.ground_listed_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.ground_principal_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.all_listed_in_F_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.all_principal_in_F_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.inherited_listed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.inherited_principal_of_minimum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.inherited_actual_of_checked_positive' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.checked_original_relay' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.CoverageCriterion.checked_relay_is_actual_and_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C695.Outside.ground_retains' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Outside.union_contra_retained_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.Outside.protect_retained_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.AlignedRecord.finite_split' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C695.AlignedRecord.split_hidden' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C695.AlignedRecord.tail_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C695.AlignedRecord.record_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.AlignedRecord.exact_visible_fields_only' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C695.AlignedRecord.naive_tail_replacement_fails' depends on axioms: [propext, Classical.choice, Quot.sound]
