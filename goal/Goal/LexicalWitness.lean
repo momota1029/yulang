@@ -327,18 +327,37 @@ private def differsAmong : List Head → Bool
   | [] => false
   | head::rest => rest.any (fun other => !sameHead head other)
 
+private def sees {n : Nat} (seen : List (Fin n)) (key : Fin n) : Bool :=
+  seen.any (fun known => known.val == key.val)
+
 private def addFresh {n : Nat} (seen : List (Fin n)) (key : Fin n) : List (Fin n) :=
-  if seen.contains key then seen else key::seen
+  if sees seen key then seen else key::seen
+
+private def parameterKey {n : Nat} {p : Polarity} : Ty (Fin n) p → Option (Fin n)
+  | .param i => some i
+  | _ => none
+
+private def arrowKeys {n : Nat} : Ty (Fin n) .producer → Option (Fin n × Fin n)
+  | .arrow d r => do
+    let left ← parameterKey d
+    let right ← parameterKey r
+    some (left,right)
+  | _ => none
 
 /-- A bottom tentative assignment can flow back through an actual shared
-variable edge or an identity-arrow packet. This finds candidates only;
-every polar constraint is still checked on the result. -/
+variable edge or an identity-arrow packet. Each shape test is separately
+computable; every polar constraint is still checked on the result. -/
 private def relayBottom {n : Nat} (seen : List (Fin n)) : Bound (Fin n) → List (Fin n)
-  | .accepts (.param source) (.param destination) =>
-    if seen.contains destination then addFresh seen source else seen
-  | .subtype (.arrow (.param d) (.param r)) (.arrow (.param input) (.param output)) =>
-    if d = r ∧ seen.contains output then addFresh (addFresh seen d) input else seen
-  | _ => seen
+  | .accepts p d =>
+    match parameterKey p,parameterKey d with
+    | some source,some destination =>
+      if sees seen destination then addFresh seen source else seen
+    | _,_ => seen
+  | .subtype p q =>
+    match arrowKeys p,arrowKeys q with
+    | some (d,r),some (input,output) =>
+      if d.val == r.val && sees seen output then addFresh (addFresh seen d) input else seen
+    | _,_ => seen
 
 private def propagateBottom {n : Nat} (bounds : List (Bound (Fin n))) :
     Nat → List (Fin n) → List (Fin n)

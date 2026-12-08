@@ -3,7 +3,7 @@ import Goal.BoundlessLet
 import Goal.ArrowOrderExact
 import Goal.GroundCheck
 import Goal.ExactRecord
-import Goal.AtomOrderExact
+import Goal.AtomUnionOrder
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -35,6 +35,7 @@ mutual
   def supported : {p : Polarity} → Ty Empty p → Bool
     | _,.record fields => rowsSupported fields
     | .producer,.arrow d tail => (rigid d).isSome && supported tail
+    | .producer,.union left right => (AtomUnionOrder.read (.union left right)).isSome
     | _,.any | _,.never | _,.int | _,.bool | _,.unit | _,.nominal _ => true
     | _,_ => false
   termination_by structural _ t => t
@@ -123,6 +124,10 @@ def decideAt : Nat → MonoTy → MonoTy → Bool
     | .bool => GroundCheck.accepts p .bool
     | .unit => GroundCheck.accepts p .unit
     | .nominal f => GroundCheck.accepts p (.nominal f)
+    | .union left right =>
+      match AtomUnionOrder.read (.union left right) with
+      | none => false
+      | some tree => AtomUnionOrder.check p tree.heads
     | .arrow input out =>
       match rigid input with
       | none => false
@@ -164,6 +169,16 @@ theorem exactAt (fuel : Nat) (source target : MonoTy)
       exact (GroundCheck.accepts_iff _ _).trans (AtomOrderExact.subtype_iff source .unit).symm
     | nominal f =>
       exact (GroundCheck.accepts_iff _ _).trans (AtomOrderExact.subtype_iff source (.nominal f)).symm
+    | union left right =>
+      cases decoded : AtomUnionOrder.read (.union left right) with
+      | none => simp [supported,decoded] at fits
+      | some tree =>
+        have known := AtomUnionOrder.read_exact (.union left right) tree decoded
+        change (match AtomUnionOrder.read (.union left right) with
+          | none => false
+          | some tree => AtomUnionOrder.check source tree.heads) = true ↔ Subtype source (.union left right)
+        rw [decoded,known]
+        exact AtomUnionOrder.check_exact source tree
     | arrow input output =>
       cases choice : rigid input with
       | none => simp [supported,choice] at fits
