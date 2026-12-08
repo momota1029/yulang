@@ -1,0 +1,169 @@
+--- IndependentAuditC710.lean ---
+import Goal.CallableReplayChecksC710
+import Goal.ProjectionReplayChecksC710
+import Goal.FloatFieldChecksC710
+import Goal.SynthesizeShared
+import Goal.CompactRecordChecksC710
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.IndependentAuditC710
+
+def heads : List (AnnotationTy (Fin 0)) :=
+  [.int,.bool,.unit,.nominal 12]
+
+def want (left right : AnnotationTy (Fin 0)) (wrongResult : Bool) : Env :=
+  ⟨[⟨0,.arrow (.arrow left .bool) .unit⟩,
+    ⟨0,.arrow (.arrow right (if wrongResult then .int else .bool)) .int⟩],[]⟩
+
+def runAt (env : Env) (e : Expr) : Bool :=
+  match Impl.infer env e with | .ok _ => true | .error _ => false
+
+def callableGrid : List (Bool × Bool × Bool × Bool) :=
+  heads.flatMap fun left => heads.map fun right =>
+    (runAt (want left right false) CallableReplayChecksC710.bare,
+     runAt (want left right false) CallableReplayChecksC710.wrapped,
+     runAt (want left right true) CallableReplayChecksC710.bare,
+     runAt (want left right true) CallableReplayChecksC710.wrapped)
+
+#guard callableGrid.length == 16
+#guard callableGrid.all (fun (bare,wrapped,badBare,badWrapped) =>
+  bare && wrapped && !badBare && !badWrapped)
+
+def tableGrid : List Bool :=
+  [0,1,3,8,20,45,72].map fun n =>
+    (SynthesizeShared.solve (DuplicationBudget.binaryScheme n) 1).isSome &&
+    (SynthesizeShared.solve (SharedRecordCertificate.widthExample n) 2).isSome
+
+#guard tableGrid.all id
+
+#eval ("CALLABLE_GRID_POS_AND_NEG", callableGrid.length*4)
+#eval ("SYNTHESIZED_DAG_CERTIFICATES", tableGrid.length*2)
+end Yulang.Goal.IndependentAuditC710
+
+--- RemainingAuditsC710.lean ---
+import Goal.NormalizedArrowChecksC710
+import Goal.SynthesizeShared
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.RemainingAuditsC710
+
+abbrev d1 : Demand := .arrow .int .unit
+abbrev d2 : Demand := .arrow .bool .unit
+abbrev src : MonoTy := .arrow d1 .unit
+abbrev dst : MonoTy := .arrow (.inter d1 d2) .unit
+
+/-- This closed comparison is an actual remaining hole, distinct from
+returning false for a source term or proving the frozen theorem false. -/
+theorem intersection_branch_is_semantically_enough : Subtype src dst := by
+  apply FunctionOrder.arrow_domain
+  intro depth q h
+  exact (Order.demand_inter_probes CastTable.empty d1 d2 depth q).mpr (.inl h)
+
+theorem closed_comparison_is_still_missed : SubtypeWitness.check src dst = false := rfl
+
+def forwardRef : Scheme :=
+  ⟨1,[.subtype (.param 0) (.record (.cons 0 (.param 0) .nil))],.param 0⟩
+
+theorem one_cycle_has_a_finite_bottom_model : forwardRef.Instance .never := by
+  refine ⟨fun _ _ => .never,fun _ c k q _ => FunctionOrder.neverProbe c k q,?_,rfl⟩
+  intro b member
+  rcases List.mem_cons.mp member with rfl | absent
+  · exact Order.never_is_bottom _
+  · contradiction
+
+-- The DAG builder's safe pruning is only an unsuccessful choice.
+#guard (SynthesizeShared.solve forwardRef 6).isNone
+
+#print axioms intersection_branch_is_semantically_enough
+#print axioms closed_comparison_is_still_missed
+#print axioms one_cycle_has_a_finite_bottom_model
+end Yulang.Goal.RemainingAuditsC710
+
+--- ProposedDemandContainmentC710.lean ---
+import Goal.SubtypeWitness
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.ProposedDemandContainmentC710
+
+open CastExtension
+
+def leaves : {p : Polarity} → Ty Empty p → List Demand
+  | _,.inter l r => leaves l ++ leaves r
+  | .demand,p => [p]
+  | .producer,_ => []
+termination_by structural _ t => t
+
+theorem observed_leaves (d : Demand) (c : CastTable) (k : Nat) (p : Probe) :
+    p.holdsAt c k d ↔ ∃ t ∈ leaves d, p.holdsAt c k t := by
+  cases d with
+  | param i => exact nomatch i
+  | inter l r =>
+    rw [Order.demand_inter_probes,observed_leaves l c k p,observed_leaves r c k p,leaves]
+    simp only [List.mem_append]
+    constructor
+    · rintro (⟨t,found,held⟩ | ⟨t,found,held⟩)
+      · exact ⟨t,.inl found,held⟩
+      · exact ⟨t,.inr found,held⟩
+    · rintro ⟨t,left | right,held⟩
+      · exact .inl ⟨t,left,held⟩
+      · exact .inr ⟨t,right,held⟩
+  | _ => simp [leaves]
+termination_by sizeOf d
+decreasing_by all_goals subst_vars; simp_wf; simp +arith
+
+def covering (weak strong : Demand) : Bool :=
+  (leaves strong).any (fun q => decide (q = .never)) ||
+    (leaves weak).all (fun w => decide (w = .any) ||
+      (leaves strong).any (fun q => decide (w = q)))
+
+theorem covering_sound (weak strong : Demand) (yes : covering weak strong = true) :
+    ∀ (c : CastTable) (k : Nat) (p : Probe), p.holdsAt c k weak → p.holdsAt c k strong := by
+  intro c k p seen
+  apply (observed_leaves strong c k p).mpr
+  rcases Bool.or_eq_true_iff.mp yes with trivialCover | exactCover
+  · obtain ⟨rest,inside,_⟩ := List.any_eq_true.mp trivialCover
+    have head := List.any_eq_true.mp trivialCover
+    obtain ⟨which,there,flag⟩ := head
+    have e : which = .never := of_decide_eq_true flag
+    exact ⟨which,there,by rw [e]; exact FunctionOrder.neverProbe c k p⟩
+  · obtain ⟨w,used,probe⟩ := (observed_leaves weak c k p).mp seen
+    have entails := List.all_eq_true.mp exactCover w used
+    rcases Bool.or_eq_true_iff.mp entails with trivWeak | exactWeak
+    · have type : w = .any := of_decide_eq_true trivWeak
+      have existsSome : ∃ t, t ∈ leaves strong := by
+        have yesRoot := (observed_leaves strong c k .trivial).mp (triv _ _ _)
+        obtain ⟨t,mem,_⟩ := yesRoot
+        exact ⟨t,mem⟩
+      obtain ⟨t,mem⟩ := existsSome
+      refine ⟨t,mem,?_⟩
+      subst w
+      cases p <;> first | exact triv _ _ _ | (cases k <;> contradiction)
+    · obtain ⟨t,mem,agree⟩ := List.any_eq_true.mp exactWeak
+      have equal : w=t := of_decide_eq_true agree
+      exact ⟨t,mem,equal ▸ probe⟩
+
+theorem arrow_covered (weak strong : Demand) (output : MonoTy) (yes : covering weak strong = true) :
+    Subtype (.arrow weak output) (.arrow strong output) :=
+  FunctionOrder.arrow_domain output (covering_sound weak strong yes CastTable.empty)
+
+theorem closes_the_known_miss :
+    Subtype (.arrow (.arrow .int .unit) .unit)
+      (.arrow (.inter (.arrow .int .unit) (.arrow .bool .unit)) .unit) :=
+  arrow_covered _ _ _ rfl
+
+/-- Width can imply containment without any syntactically matching leaf.
+The candidate above is a sound addition, not an exact domain solver. -/
+theorem still_not_exhaustive :
+    covering (.record (.cons 0 .unit .nil))
+      (.record (.cons 0 .unit (.cons 1 .bool .nil))) = false := rfl
+
+#print axioms covering_sound
+#print axioms arrow_covered
+#print axioms closes_the_known_miss
+end Yulang.Goal.ProposedDemandContainmentC710

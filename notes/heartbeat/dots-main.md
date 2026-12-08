@@ -1,12 +1,13 @@
 # dots-main heartbeat
 
 cycle: 710
-status: running
+status: completed
 started: 2026-12-08T20:34:53.851Z
-updated: 2026-12-08T21:24:53.852Z
-elapsed_min: 50.00
-activity: Exact 130-job cold Goal build passed. Checking all 129 modules directly with the strict kernel and replaying independent source controls.
-workspace: /tmp/yulang-goal-c710
+updated: 2026-12-08T21:27:07.061Z
+elapsed_min: 52.22
+activity: All 130 Goal jobs, 129 direct kernel checks and independent controls passed on the pinned C710 sources.
+workspace: goal/
 last_local_commit: none
 last_verified_code_commit: 294a054e3db5544e93576b7c4dc70c72efc51250
-resume_hint: Read the cycle 710 terminal report once present. Frozen Main stays unchanged; the remaining comparison and constructive search are distinct obligations.
+report: notes/handoff/dots-cycle-710.md
+resume_hint: See C710 report; implement and independently audit the local higher-order demand-containment repair, then resume shared finite search. Preserve the fixed pure-core Main and do not infer completeness from a failed candidate.
