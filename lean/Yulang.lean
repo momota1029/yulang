@@ -11732,3 +11732,10 @@ import Yulang.I146RelocationWalkScopeC701
 import Yulang.I146FamilySendSourceC701
 import Yulang.I146FamilySendPublicC701
 import Yulang.I146FamilySendActualResidualC701
+
+import Yulang.I146RootPolarityC701
+import Yulang.I146PositiveRootTrialC701
+import Yulang.I146CompoundRootDataModelsC701
+import Yulang.I146CompoundRootDataEmitterC701
+import Yulang.I146CompoundRootDataReadbackC701
+import Yulang.I146CompoundRootBoundaryC701

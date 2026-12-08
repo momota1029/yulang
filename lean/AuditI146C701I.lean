@@ -1,0 +1,22 @@
+import Yulang.I146CompoundRootBoundaryC701
+open Yulang.I146.C701.Covariant
+open Yulang.I146.C701.Covariant.Data
+#print axioms fixed_code_ignores_root
+#print axioms root_rows_monotone
+#print axioms positive_type_sound
+#print axioms arrow_in_negative_root_position_not_approved
+#print axioms positive_demands_are_read_exactly
+#print axioms positive_seal_exactly_matches_clamp
+#print axioms argument_has_a_minimum
+#print axioms profiled_source_results
+#print axioms model_matches_argument_code
+#print axioms recursive_argument_uses_no_new_site
+#print axioms actual_compound_call_draft
+#print axioms actual_readback_has_declared_models
+#print axioms positive_call_trial_checked_exact
+#print axioms old_compound_counterexample_is_actually_recovered
+#print axioms negative_capture_has_a_declared_result
+#print axioms negative_argument_stays_outside_the_trial
+#print axioms negative_argument_is_not_a_source_rejection
+#print axioms positive_call_conserves
+#print axioms positive_call_scoped
