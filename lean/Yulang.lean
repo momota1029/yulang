@@ -11787,3 +11787,7 @@ import Yulang.I146GuardRealResidualC702
 import Yulang.I146GuardCapturedModelC702
 import Yulang.I146GuardCapturedReadbackC702
 import Yulang.I146GuardCheckedResidualComparisonC702
+
+import Yulang.I146FamilyRecordSpineC702
+import Yulang.I146FamilyRecordLedgerC702
+import Yulang.I146FamilyRecordPublicC702

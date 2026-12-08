@@ -1,0 +1,13 @@
+import Yulang.I146FamilyRecordPublicC702
+#print axioms Yulang.I146.C702.Records.visits_exactly_the_ordinary_record_constructor
+#print axioms Yulang.I146.C702.Records.field_selection_is_the_existing_lookup
+#print axioms Yulang.I146.C702.Records.visits_requested_field_with_the_entire_record_row
+#print axioms Yulang.I146.C702.Records.width_of_the_tail_is_a_real_check
+#print axioms Yulang.I146.C702.Records.the_real_cutoff_zero_ledger
+#print axioms Yulang.I146.C702.Records.constructed_data_uses_the_actual_existing_public_draft
+#print axioms Yulang.I146.C702.Records.same_resolved_declared_signatures
+#print axioms Yulang.I146.C702.Records.named_visited_record_has_independent_source_meaning
+#print axioms Yulang.I146.C702.Records.declared_centers_are_preserved_by_the_record_readback
+#print axioms Yulang.I146.C702.Records.actual_record_stage_is_exact
+#print axioms Yulang.I146.C702.Records.every_symbolic_record_spine_returns_one_actual_checked_scheme
+#print axioms Yulang.I146.C702.Records.any_existing_symbolic_field_returns_one_checked_scheme
