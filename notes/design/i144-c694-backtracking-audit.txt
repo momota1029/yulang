@@ -1,0 +1,32 @@
+'Yulang.I144.C694.record_field_head' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.record_field_tail' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.findField' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.fieldOne' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.fstOne' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.sndOne' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.verifySearch' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.actual_search_entire_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.search_credit_decreases' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.search_refuses_to_classify' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.Search.traverse_stable' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.Search.assignments_stable' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.verify_search_stable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.success_does_not_depend_on_extra_credit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.explored_failure_stable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.Search.traverse_settles' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.Search.assignments_settle' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.Search.final_tail' does not depend on any axioms
+'Yulang.I144.C694.verify_search_finite' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.search_stabilizes_at_finite_credit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.searched_failure_persists_for_all_credit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.Chain.is_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.Chain.input_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.I144.C694.inspect_miss_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.miss_means_no_more_in_catalogue' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.SearchControls.solved_extremal_one_scheme' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I144.C694.SearchControls.shared_variable_is_typed_but_retains_prior' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.I144.C694.SearchControls.empty_budget_cannot_change_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
