@@ -5052,3 +5052,7 @@ and the [fixed source manifest](../notes/design/i144-c692-source-manifest.txt).
 The separately checked [heterogeneous-closure preview](../notes/design/c692-heterogeneous-preview.md)
 uses slot-indexed distinct saved descriptors, preserves all prior frozen results,
 and demonstrates a newly handled pair body and a still-pending open variant.
+
+### I-144 C693
+
+Frozen exactness and principality are refuted by the open-record control; rejection is proved. The separate guarded family entry is exact on the frozen family grammar at each semantic valuation. The Plus ground entry adds certified private-handler cases, including compatible extremal assignments and tied record-width relays. Unsupported handlers retain the prior result; this is not a whole-F, Rust, or whole-package verification claim.
