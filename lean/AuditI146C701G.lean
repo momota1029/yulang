@@ -1,0 +1,16 @@
+import Yulang.I146RelocationWalkScopeC701
+open Yulang.I146.C701.Fresh
+#print axioms bound_mono
+#print axioms call_bound_avoids_fresh
+#print axioms old_names_exclude_the_new_formal
+#print axioms opening_preserves_ledger
+#print axioms substitution_bound
+#print axioms correlated_close_is_bounded
+#print axioms retained_call_scope
+#print axioms formal_closing_scoped
+#print axioms walk_has_no_future_names
+#print axioms rewrite_both_prefixes
+#print axioms rewrite_at_one_open_close_is_scoped
+#print axioms relocation_closer_is_bounded
+#print axioms guarded_walk_preserves_names_and_prefix
+#print axioms actual_relocation_mode_preserves_the_prior_ledger

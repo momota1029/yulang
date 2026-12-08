@@ -11721,3 +11721,10 @@ import Yulang.I146BatchEagerEquationC701
 import Yulang.I146BatchActualEntryC701
 import Yulang.I146BatchActualReadbackC701
 import Yulang.I146BatchCommonReadbackC701
+
+import Yulang.I146FreshLedgerBasicsC701
+import Yulang.I146FreshCallTransitionsC701
+import Yulang.I146FreshWalkScopeC701
+import Yulang.I146RelocationFreshPrefixC701
+import Yulang.I146RelocatingCloseScopeC701
+import Yulang.I146RelocationWalkScopeC701
