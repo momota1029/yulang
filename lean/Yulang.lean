@@ -11490,3 +11490,8 @@ import Yulang.I145DataReadbackC697
 import Yulang.I145FreshLedgerC697
 import Yulang.I145FreshReadbackC697
 import Yulang.I145PurePolyControlsC697
+
+import Yulang.I145BatchCallC697
+import Yulang.I145BatchPrincipalC697
+import Yulang.I145BatchPublicCodeC697
+import Yulang.I145BatchSitesC697
