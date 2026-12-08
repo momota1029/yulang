@@ -11758,3 +11758,6 @@ import Yulang.I146JointLexicalWalkC701
 import Yulang.I146JointLexicalInvariantsC701
 import Yulang.I146JointOutwardReadbackC701
 import Yulang.I146GuardedRootNextBoundaryC701
+
+import Yulang.I146ComputedGuardModelC701
+import Yulang.I146ComputedGuardPlanC701
