@@ -197,7 +197,10 @@ theorem computed_let_gap :
     · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
         (PolarView.demandView_guarantees (.unit : MonoTy))))
     · exact LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl)
-  · rw [Impl.outsideExtension_eq _ _ rfl]
+  · unfold computedLet
+    rw [Impl.infer_computed_let _ _ _ rfl,
+      Impl.keepBase empty computedRhs
+        (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)) rfl]
     rfl
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by

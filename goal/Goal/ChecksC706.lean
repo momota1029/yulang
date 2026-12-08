@@ -304,4 +304,114 @@ theorem literal_let_is_unit :
     (Impl.literalScheme .unit).Instance .unit :=
   (Impl.literal_instance_iff .unit .unit).mpr rfl
 
+def unitToBool : Signature := ⟨0,.arrow .unit .bool⟩
+def groundCallEnv : Env := ⟨[unitToBool],[]⟩
+def groundCall : Expr := .app (.var 0) (.lit .unit)
+def computedLet : Expr := .letE groundCall (.var 0)
+def groundCallScheme : Scheme :=
+  Apply.packet ⟨0,[],.arrow .unit .bool⟩ (Impl.literalScheme .unit) .unit .bool
+
+#guard succeeds groundCallEnv computedLet
+#guard succeeds groundCallEnv (.letE groundCall (.record [(1,.var 0),(2,.var 0)]))
+#guard succeeds ⟨[takesBool,unitToBool],[]⟩
+  (.app (.var 0) (.letE (.app (.var 1) (.lit .unit)) (.var 0)))
+#guard !succeeds ⟨[takesRecord,unitToBool],[]⟩
+  (.app (.var 0) (.letE (.app (.var 1) (.lit .unit)) (.var 0)))
+
+def unitToRecord : Signature := ⟨0,.arrow .unit (.record [(7,.bool),(7,.int)])⟩
+def unitToFunction : Signature := ⟨0,.arrow .unit (.arrow .bool .int)⟩
+
+#guard succeeds ⟨[unitToRecord],[]⟩ (.letE groundCall (.field (.var 0) 7))
+#guard !succeeds ⟨[unitToRecord],[]⟩ (.letE groundCall (.field (.var 0) 6))
+#guard succeeds ⟨[unitToFunction],[]⟩ (.letE groundCall (.app (.var 0) yes))
+#guard !succeeds ⟨[unitToFunction],[]⟩ (.letE groundCall (.app (.var 0) count))
+
+theorem computed_closed_let_at_entry :
+    Impl.infer groundCallEnv computedLet = .ok (Impl.literalScheme (.bool false)) := by
+  unfold computedLet
+  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase groundCallEnv groundCall groundCallScheme rfl]
+  exact Impl.keepBase _ _ _ rfl
+
+theorem computed_closed_let_bool :
+    Typing groundCallEnv computedLet .bool :=
+  (Impl.implemented_returns_are_sound _ _ _ computed_closed_let_at_entry).2 _
+    ((Impl.literal_instance_iff _ _).mpr rfl)
+
+def reopensIdentity : Expr := .letE (.lam (.var 0)) distinctInstances
+abbrev sharedIdScheme : Scheme := ⟨1,[],.arrow (.param 0) (.param 0)⟩
+abbrev calledIdInt : Scheme := Apply.packet sharedIdScheme intPacket (.param 0) (.param 0)
+abbrev calledIdBool : Scheme := Apply.packet sharedIdScheme boolPacket (.param 0) (.param 0)
+def polyPair : Records.Packet :=
+  Records.extend 2 calledIdInt (Records.extend 3 calledIdBool Records.empty)
+
+#guard succeeds emptyEnv reopensIdentity
+#guard succeeds emptyEnv (.field reopensIdentity 2)
+#guard succeeds emptyEnv (.field reopensIdentity 3)
+#guard succeeds emptyEnv (.letE (.lam (.var 0)) (.app (.var 0) (.var 0)))
+#guard !succeeds emptyEnv (.letE LexicalWitness.selfApplication (.var 0))
+
+theorem poly_let_at_entry :
+    Impl.infer emptyEnv reopensIdentity = .ok polyPair.scheme := by
+  unfold reopensIdentity
+  rw [Impl.infer_value_let _ _ _ rfl, Impl.keepBase emptyEnv (.lam (.var 0)) sharedIdScheme rfl]
+  change Impl.infer rankEnvironment distinctInstances = .ok polyPair.scheme
+  unfold distinctInstances
+  rw [Impl.infer_record_eq,Impl.inferFields,
+    Impl.keepBase rankEnvironment (.app (.var 0) count) calledIdInt rfl,Impl.inferFields,
+    Impl.keepBase rankEnvironment (.app (.var 0) yes) calledIdBool rfl,Impl.inferFields]
+  rfl
+
+private theorem intUse : calledIdInt.Instance .int := by
+  refine ⟨fun _ _ => .int,?_,?_,rfl⟩
+  · intro i casts k q h
+    exact PolarView.demandView_guarantees (.int : MonoTy) casts k q h
+  · intro b used
+    change b ∈ [Bound.accepts .int (.param 0)] at used
+    have only := List.mem_singleton.mp used
+    subst b
+    exact (GroundCheck.accepts_iff _ _).mp rfl
+
+private theorem boolUse : calledIdBool.Instance .bool := by
+  refine ⟨fun _ _ => .bool,?_,?_,rfl⟩
+  · intro i casts k q h
+    exact PolarView.demandView_guarantees (.bool : MonoTy) casts k q h
+  · intro b used
+    change b ∈ [Bound.accepts .bool (.param 0)] at used
+    have only := List.mem_singleton.mp used
+    subst b
+    exact (GroundCheck.accepts_iff _ _).mp rfl
+
+theorem polymorphic_uses_keep_distinct_types :
+    polyPair.scheme.Instance (.record (.cons 2 .int (.cons 3 .bool .nil))) :=
+  Records.extend_pack 2 calledIdInt _ .int _ intUse
+    (Records.extend_pack 3 calledIdBool Records.empty .bool .nil boolUse Records.empty_has_model)
+
+
+def oneWildcard : Expr := .caseE count [(.wildcard,yes)]
+def oneBind : Expr := .caseE count [(.bind,.var 0)]
+
+#guard succeeds emptyEnv oneWildcard
+#guard succeeds emptyEnv oneBind
+#guard succeeds projectionCallEnv (.app (.var 0) (.caseE yes [(.bind,.var 0)]))
+#guard !succeeds emptyEnv (.caseE invalid [(.wildcard,yes)])
+#guard !succeeds emptyEnv (.caseE count [(.bind,.var 1)])
+#guard !succeeds emptyEnv (.caseE count [])
+
+theorem singleton_wildcard_at_entry :
+    Impl.infer emptyEnv oneWildcard = .ok boolPacket := by
+  unfold oneWildcard
+  rw [Impl.infer_wildcard_case,Impl.keepBase emptyEnv count intPacket rfl]
+  exact Impl.keepBase _ _ _ rfl
+
+theorem singleton_bind_at_entry :
+    Impl.infer emptyEnv oneBind = .ok intPacket := by
+  unfold oneBind
+  rw [Impl.infer_bind_case,Impl.keepBase emptyEnv count intPacket rfl]
+  exact Impl.keepBase _ _ _ rfl
+
+theorem singleton_bind_int : Typing emptyEnv oneBind .int :=
+  (Impl.implemented_returns_are_sound _ _ _ singleton_bind_at_entry).2 _
+    ((Impl.literal_instance_iff _ _).mpr rfl)
+
+
 end Yulang.Goal.ChecksC706

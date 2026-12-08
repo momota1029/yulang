@@ -1,3 +1,6 @@
+import Goal.SingleCase
+import Goal.BoundlessLet
+import Goal.ComputedLet
 import Goal.LiteralLet
 import Goal.BoundedCall
 import Goal.Order
@@ -291,7 +294,29 @@ mutual
       | .record fields => wrapFields (inferFields env fields)
       | .field source label => select label (infer env source)
       | .app fn arg => applyRecovered (infer env fn) (infer env arg)
-      | .letE (.lit v) body => infer (LiteralLet.extend env v) body
+      | .letE rhs body =>
+        match infer env rhs with
+        | .error why => .error why
+        | .ok result =>
+          if rhs.isValue then
+            match BoundlessLet.fromScheme result with
+            | none => .error .untypable
+            | some sig => infer (BoundlessLet.extend env sig) body
+          else
+            match ComputedLet.read result.body with
+            | none => .error .untypable
+            | some tag => infer (ComputedLet.extend env tag) body
+      | .caseE source [(.wildcard,body)] =>
+        match infer env source with
+        | .ok _ => infer env body
+        | .error why => .error why
+      | .caseE source [(.bind,body)] =>
+        match infer env source with
+        | .error why => .error why
+        | .ok result =>
+          match ComputedLet.read result.body with
+          | none => .error .untypable
+          | some tag => infer (ComputedLet.extend env tag) body
       | _ => .error e
   termination_by sizeOf expr
   decreasing_by all_goals simp_wf <;> omega
@@ -337,7 +362,7 @@ private theorem assembles {env : Env} {label : Nat} {expr : Expr} {tail : List (
         exact FieldsTyping.cons (valueOK.2 head h) (restOK.2 tailType t)
 
 def extensionBoundary : Expr → Bool
-  | .record _ | .field _ _ | .app _ _ | .letE (.lit _) _ => true
+  | .record _ | .field _ _ | .app _ _ | .letE _ _ | .caseE _ _ => true
   | _ => false
 
 theorem outsideExtension_eq (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
@@ -345,14 +370,52 @@ theorem outsideExtension_eq (env : Env) (e : Expr) (ordinary : extensionBoundary
   rw [infer.eq_1]
   cases found : inferBase env e with
   | ok result => rfl
-  | error why =>
-    cases e with
-    | letE rhs body => cases rhs <;> simp_all [extensionBoundary]
-    | _ => simp_all [extensionBoundary]
+  | error why => cases e <;> simp_all [extensionBoundary]
+
+theorem infer_computed_let (env : Env) (rhs body : Expr) (computed : rhs.isValue = false) :
+    infer env (.letE rhs body) =
+      match infer env rhs with
+      | .error why => .error why
+      | .ok result =>
+        match ComputedLet.read result.body with
+        | none => .error .untypable
+        | some tag => infer (ComputedLet.extend env tag) body := by
+  rw [infer.eq_1, show inferBase env (.letE rhs body) = .error .untypable from rfl]
+  cases src : infer env rhs <;> simp [src,computed]
+
+theorem infer_value_let (env : Env) (rhs body : Expr) (value : rhs.isValue = true) :
+    infer env (.letE rhs body) =
+      match infer env rhs with
+      | .error why => .error why
+      | .ok result =>
+        match BoundlessLet.fromScheme result with
+        | none => .error .untypable
+        | some sig => infer (BoundlessLet.extend env sig) body := by
+  rw [infer.eq_1, show inferBase env (.letE rhs body) = .error .untypable from rfl]
+  cases src : infer env rhs <;> simp [src,value]
 
 theorem infer_literal_let (env : Env) (value : Literal) (body : Expr) :
     infer env (.letE (.lit value) body) = infer (LiteralLet.extend env value) body := by
-  rw [infer.eq_1, show inferBase env (.letE (.lit value) body) = .error .untypable from rfl]
+  have typed : infer env (.lit value) = .ok (literalScheme value) := by rw [infer.eq_1]; rfl
+  rw [infer_value_let _ _ _ rfl,typed]
+  cases value <;> rfl
+
+theorem infer_wildcard_case (env : Env) (source body : Expr) :
+    infer env (.caseE source [(.wildcard,body)]) =
+      match infer env source with
+      | .ok _ => infer env body
+      | .error why => .error why := by
+  rw [infer.eq_1,show inferBase env (.caseE source [(.wildcard,body)]) = .error .untypable from rfl]
+
+theorem infer_bind_case (env : Env) (source body : Expr) :
+    infer env (.caseE source [(.bind,body)]) =
+      match infer env source with
+      | .error why => .error why
+      | .ok result =>
+        match ComputedLet.read result.body with
+        | none => .error .untypable
+        | some tag => infer (ComputedLet.extend env tag) body := by
+  rw [infer.eq_1,show inferBase env (.caseE source [(.bind,body)]) = .error .untypable from rfl]
 
 private theorem ordinarySound (env : Env) (e : Expr) (ordinary : extensionBoundary e = false) :
     GoodResult env e := by
@@ -366,9 +429,9 @@ theorem implemented_returns_are_sound : Sound infer := by
   apply Expr.rec
     (motive_1 := fun term => ∀ env, GoodResult env term)
     (motive_2 := fun fields => ∀ env, GoodRecord env fields)
-    (motive_3 := fun _ => True)
+    (motive_3 := fun arms => ∀ arm ∈ arms, ∀ env, GoodResult env arm.2)
     (motive_4 := fun pair => ∀ env, GoodResult env pair.2)
-    (motive_5 := fun _ => True)
+    (motive_5 := fun arm => ∀ env, GoodResult env arm.2)
     (t := expr)
   all_goals try (intros; exact True.intro)
   case record =>
@@ -458,16 +521,104 @@ theorem implemented_returns_are_sound : Sound infer := by
   case lit => intro value env; exact ordinarySound env (.lit value) rfl
   case lam => intro body _ env; exact ordinarySound env (.lam body) rfl
   case letE =>
-    intro rhs body _ ih env
-    cases rhs with
-    | lit value =>
+    intro rhs body rhsIH ih env
+    by_cases computed : rhs.isValue = false
+    · intro out hit
+      rw [infer_computed_let env rhs body computed] at hit
+      cases entered : infer env rhs with
+      | error why => simp [entered] at hit
+      | ok result =>
+        cases resolved : ComputedLet.read result.body with
+        | none => simp [entered,resolved] at hit
+        | some tag =>
+          simp [entered,resolved] at hit
+          have good := ih (ComputedLet.extend env tag) out hit
+          have src := rhsIH env result entered
+          obtain ⟨t,inst⟩ := src.1
+          have same := ComputedLet.scheme_result resolved inst
+          refine ⟨good.1,?_⟩
+          intro target output
+          have typed := src.2 t inst
+          rw [same] at typed
+          exact LocalTyping.letMono typed (ComputedLet.reopenScope (good.2 target output))
+    · have value : rhs.isValue = true := by cases h : rhs.isValue <;> simp_all
       intro out hit
-      rw [infer_literal_let] at hit
-      have good := ih (LiteralLet.extend env value) out hit
-      exact ⟨good.1,fun t inst => LiteralLet.letBackward (good.2 t inst)⟩
-    | _ => exact ordinarySound env _ rfl
+      rw [infer_value_let _ _ _ value] at hit
+      cases entered : infer env rhs with
+      | error why => simp [entered] at hit
+      | ok result =>
+        cases resolved : BoundlessLet.fromScheme result with
+        | none => simp [entered,resolved] at hit
+        | some sig =>
+          simp [entered,resolved] at hit
+          have good := ih (BoundlessLet.extend env sig) out hit
+          have src := rhsIH env result entered
+          refine ⟨good.1,?_⟩
+          intro target inst
+          exact BoundlessLet.rebind_sound env rhs body sig target value
+            (let ⟨t,model⟩ := src.1; ⟨t,src.2 t model⟩)
+            (fun t model => src.2 t ((BoundlessLet.same_instances result sig resolved t).mp model))
+            (good.2 target inst)
   case ctor => intro f t env; exact ordinarySound env (.ctor f t) rfl
-  case caseE => intro value arms _ _ env; exact ordinarySound env (.caseE value arms) rfl
+  case nil =>
+    simp
+  case cons =>
+    intro arm rest armIH restIH current mem env
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact armIH env
+    · exact restIH current later env
+  case mk =>
+    intro pat body ih; exact ih
+  case caseE =>
+    intro source arms sourceIH armsIH env scheme got
+    cases arms with
+    | nil =>
+      rw [infer.eq_1] at got
+      change Except.error InferError.untypable = Except.ok scheme at got
+      cases got
+    | cons arm rest =>
+      rcases arm with ⟨pat,body⟩
+      cases rest with
+      | cons next tail =>
+        rcases next with ⟨nextPat,nextBody⟩
+        cases pat <;> (rw [infer.eq_1] at got
+                       change Except.error InferError.untypable = Except.ok scheme at got
+                       cases got)
+      | nil =>
+        cases pat with
+        | ctor family tag arity =>
+          rw [infer.eq_1] at got
+          change Except.error InferError.untypable = Except.ok scheme at got
+          cases got
+        | wildcard =>
+          rw [infer_wildcard_case] at got
+          cases entered : infer env source with
+          | error why => simp [entered] at got
+          | ok result =>
+            simp [entered] at got
+            have ready := armsIH (.wildcard,body) List.mem_cons_self env scheme got
+            have lhs := sourceIH env result entered
+            obtain ⟨ty,choice⟩ := lhs.1
+            exact ⟨ready.1,fun out inst => SingleCase.wildcard_sound env source body ty out
+              (lhs.2 ty choice) (ready.2 out inst)⟩
+        | bind =>
+          rw [infer_bind_case] at got
+          cases entered : infer env source with
+          | error why => simp [entered] at got
+          | ok result =>
+            cases read : ComputedLet.read result.body with
+            | none => simp [entered,read] at got
+            | some tag =>
+              simp [entered,read] at got
+              have ready := armsIH (.bind,body) List.mem_cons_self
+                (ComputedLet.extend env tag) scheme got
+              have lhs := sourceIH env result entered
+              obtain ⟨ty,selected⟩ := lhs.1
+              have scrTyped := lhs.2 ty selected
+              rw [ComputedLet.scheme_result read selected] at scrTyped
+              exact ⟨ready.1,fun out valid =>
+                SingleCase.bind_sound env source body _ out scrTyped
+                  (ComputedLet.reopenScope (ready.2 out valid))⟩
 
 /-- Previous successful source phrases keep their actual schemes. -/
 theorem keepBase (env : Env) (expr : Expr) (scheme : Scheme)
