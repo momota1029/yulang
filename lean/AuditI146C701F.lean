@@ -1,0 +1,14 @@
+import Yulang.I146BatchCommonReadbackC701
+open Yulang.I146.C701.Eager
+#print axioms lexical_eager_composes
+#print axioms lexical_eager_reruns_with_the_actual_binding
+#print axioms eager_probe_rolls_back
+#print axioms let_entry_exact
+#print axioms full_finite_stream
+#print axioms fixed_budget_suffices
+#print axioms draft_observes_full_finite_batch
+#print axioms actual_checked_finite_batch
+#print axioms normalization_preserves_each_captured_use
+#print axioms normalized_draft_is_complete_for_batches
+#print axioms common_draft_is_complete_for_batches
+#print axioms chosen_batch_scheme_preserves_every_typed_result

@@ -11716,3 +11716,8 @@ import Yulang.I146SharedCallbackReadbackC701
 import Yulang.I146SharedCallbackMembershipC701
 import Yulang.I146CertifiedFamilyAdapterC701
 import Yulang.I146SharedCallbackActualResidualC701
+
+import Yulang.I146BatchEagerEquationC701
+import Yulang.I146BatchActualEntryC701
+import Yulang.I146BatchActualReadbackC701
+import Yulang.I146BatchCommonReadbackC701
