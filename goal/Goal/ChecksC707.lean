@@ -116,4 +116,31 @@ theorem separately_instantiated_bounded_reads :
   Records.extend_pack 4 LexicalWitness.selfScheme _ _ _ LexicalWitness.self_application_has_finite_instance
     (Records.extend_pack 5 LexicalWitness.selfScheme Records.empty _ .nil secondWitness Records.empty_has_model)
 
+def capturedResult : Expr := .letE (knownId .unit) (.lam (.var 1))
+def doubleScopedResult : Expr := .letE (knownId .unit) (.lam (.lam (.var 2)))
+def capturedPoly : Expr := .letE LexicalWitness.selfApplication (.lam (.var 1))
+
+abbrev capturedScheme : Scheme := ⟨2,[.accepts .unit (.param 0)],.arrow .any (.param 0)⟩
+
+#guard succeeds emptyEnv capturedResult
+#guard succeeds emptyEnv doubleScopedResult
+#guard succeeds emptyEnv capturedPoly
+#guard !succeeds emptyEnv (.letE (knownId .unit) (.lam (.var 2)))
+
+theorem symbolic_value_crosses_lambda :
+    Impl.infer emptyEnv capturedResult = .ok capturedScheme := by
+  unfold capturedResult
+  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase emptyEnv (knownId .unit) (idApplied .unit) rfl]
+  rfl
+
+theorem capture_has_unit_codomain : capturedScheme.Instance (.arrow .any .unit) := by
+  refine ⟨fun _ _ => .unit,?_,?_,rfl⟩
+  · intro i casts n q seen
+    exact PolarView.demandView_guarantees (.unit : MonoTy) casts n q seen
+  · intro bound used
+    change bound ∈ [Bound.accepts .unit (.param 0)] at used
+    have eq := List.mem_singleton.mp used
+    subst bound
+    exact (GroundCheck.accepts_iff _ _).mp rfl
+
 end Yulang.Goal.ChecksC707

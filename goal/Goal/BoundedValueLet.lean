@@ -93,7 +93,7 @@ private theorem install_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : 
     rw [Apply.subst_rename,aligned]
 
 def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
-  match emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 body with
+  match emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
   | none => none
   | some pack =>
     let result : Scheme := ⟨size env rhs body,pack.bounds,pack.body⟩
@@ -102,10 +102,10 @@ def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
 private theorem run_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme)
     (returned : run env rhs body = some out) :
     ∃ pack : Packet (size env rhs body),
-      emitWith env (bank env rhs) (reader rhs) 0 body = some pack ∧
+      emitWith env (bank env rhs) (reader rhs) 0 0 body = some pack ∧
         out = ⟨size env rhs body,pack.bounds,pack.body⟩ ∧ LexicalWitness.hasWitness out = true := by
   unfold run at returned
-  cases built : emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 body with
+  cases built : emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
   | none => simp [built] at returned
   | some pack =>
     by_cases witness : LexicalWitness.hasWitness ⟨size env rhs body,pack.bounds,pack.body⟩ = true
@@ -127,9 +127,9 @@ theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
   obtain ⟨a,compatible,holds,rfl⟩ := h
   have typedSlot (start : Nat) (part : Packet (size env rhs body))
       (found : reader rhs start = some part) (bounds : BoundModel a part.bounds) :
-      LocalTyping env.enums (scopeWith env (binding env rhsExpr)) (.var 0) (part.body.subst a) := by
-    exact LocalTyping.var rfl (BindingTyping.poly (rhsSound _ (read_instance rhs start part a compatible found bounds)))
-  apply emitWith_sound env _ _ _ a compatible typedSlot body 0 pack built
+      BindingTyping env.enums (binding env rhsExpr) (part.body.subst a) :=
+    BindingTyping.poly (rhsSound _ (read_instance rhs start part a compatible found bounds))
+  apply emitWith_sound env _ _ _ a compatible typedSlot body [] 0 pack built
   intro b mem
   cases b <;> exact holds _ mem
 
@@ -165,7 +165,7 @@ theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     Nat.le_trans (Intro.le_signatureCapacity s h) (Nat.le_max_left _ _)
   have covered := coversWith (bank env rhs) (size env rhs body) 0 a Intro.anyCompatible (reader rhs)
     (binding env rhsExpr) cap agreements coversSlot typed
-  obtain ⟨model,ready,lower⟩ := covered rfl 0 packet (Nat.le_refl _) built
+  obtain ⟨model,ready,lower⟩ := covered [] rfl 0 packet (Nat.le_refl _) built
   refine ⟨packet.body.subst model,⟨model,ready.compatible,?_,rfl⟩,lower⟩
   intro b mem
   cases b <;> exact ready.bounds _ mem

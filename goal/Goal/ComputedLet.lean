@@ -93,11 +93,11 @@ theorem scheme_result {s : Scheme} {ann : AnnotationTy (Fin 0)} (found : read s.
   obtain ⟨a,_,_,rfl⟩ := inst
   exact read_exact s.body a ann found
 
-private theorem signature_instance (a : AnnotationTy (Fin 0)) : (signature a).Instance (closed a .producer) :=
+theorem signature_instance (a : AnnotationTy (Fin 0)) : (signature a).Instance (closed a .producer) :=
   ⟨fun _ i => i.elim0,fun i => i.elim0,
     (fun b hb => False.elim ((List.not_mem_nil : b ∉ []) hb)),rfl⟩
 
-private theorem signature_only (a : AnnotationTy (Fin 0)) {t : MonoTy} (read : (signature a).Instance t) :
+theorem signature_only (a : AnnotationTy (Fin 0)) {t : MonoTy} (read : (signature a).Instance t) :
     t = closed a .producer := by
   obtain ⟨v,_,_,rfl⟩ := read
   have empty : v = fun _ i => i.elim0 := by funext p i; exact i.elim0

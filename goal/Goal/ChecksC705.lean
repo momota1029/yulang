@@ -193,13 +193,14 @@ theorem computed_let_gap :
     ComputedLet.read (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)).body = none :=
   rfl
 
-/-- Still a gap until the shared compiler can cross a nested binder. -/
-theorem computed_capture_gap :
-    Typing empty (.letE computedRhs (.lam (.var 1))) (.arrow .any .unit) ∧
-      Impl.infer empty (.letE computedRhs (.lam (.var 1))) = .error .untypable := by
+/-- Still a gap until the shared compiler also handles a nested let. -/
+theorem computed_nested_scope_gap :
+    Typing empty (.letE computedRhs (.lam (.letE (.var 1) (.var 0)))) (.arrow .any .unit) ∧
+      Impl.infer empty (.letE computedRhs (.lam (.letE (.var 1) (.var 0)))) = .error .untypable := by
   constructor
   · apply LocalTyping.letMono (type := .unit) ?_
-      (LocalTyping.lam (LocalTyping.var rfl BindingTyping.mono))
+      (LocalTyping.lam (LocalTyping.letMono (type := .unit)
+        (LocalTyping.var rfl BindingTyping.mono) (LocalTyping.var rfl BindingTyping.mono)))
     apply LocalTyping.app (input := .unit)
     · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
         (PolarView.demandView_guarantees (.unit : MonoTy))))
@@ -211,8 +212,8 @@ theorem computed_capture_gap :
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty _ _ computed_capture_gap.1
-  rw [computed_capture_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty _ _ computed_nested_scope_gap.1
+  rw [computed_nested_scope_gap.2] at hit
   cases hit
 
 end Yulang.Goal.ChecksC705
