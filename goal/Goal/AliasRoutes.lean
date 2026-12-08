@@ -112,6 +112,17 @@ theorem lexical_succeeds_of_planned_lambda (env : Env) (body target : Expr) (sch
     | some result => exact ⟨result,by simp [rawLexical,prefer,earlier]⟩
   exact ExtendedRewrite.success_of_plan plan got
 
+theorem shared_succeeds_of_planned_mono (env : Env) (rhs : Scheme)
+    (source target : Expr) (scheme : Scheme)
+    (plan : ExtendedRewrite.Plan (arity env) source target)
+    (succeeds : MixedMono.run env rhs target = some scheme) :
+    ∃ out, shared env rhs source = some out := by
+  obtain ⟨out,got⟩ : ∃ candidate, rawShared env rhs target = some candidate := by
+    cases earlier : SharedMono.run env rhs target with
+    | none => exact ⟨scheme,by simp [rawShared,prefer,earlier,succeeds]⟩
+    | some result => exact ⟨result,by simp [rawShared,prefer,earlier]⟩
+  exact ExtendedRewrite.success_of_plan plan got
+
 private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     ∃ target, ExtendedRewrite.Plan env.locals.length source target ∧ rawLexical env target = some scheme := by
