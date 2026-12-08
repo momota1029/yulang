@@ -1,0 +1,8 @@
+'Yulang.I145.C697.Emitter.FrameSemantics.actual_applyFrame_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Interval.interval_models' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Polar.lower_endpoint_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Polar.upper_endpoint_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.I145.C697.Rows.discharge_mixed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Heads.trackedRows_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Heads.actual_solved_models' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I145.C697.Heads.rejected_only_row_models' depends on axioms: [propext, Classical.choice, Quot.sound]

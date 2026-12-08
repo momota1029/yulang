@@ -11495,3 +11495,10 @@ import Yulang.I145BatchCallC697
 import Yulang.I145BatchPrincipalC697
 import Yulang.I145BatchPublicCodeC697
 import Yulang.I145BatchSitesC697
+
+import Yulang.I145FrameApplicationC697
+import Yulang.I145IntervalReadbackC697
+import Yulang.I145NamedFlowCodeC697
+import Yulang.I145NamedFlowMixedC697
+import Yulang.I145PolarReadbackC697
+import Yulang.I145RowMixedLedgerC697
