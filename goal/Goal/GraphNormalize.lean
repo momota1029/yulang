@@ -1,6 +1,6 @@
 import Goal.FiniteGraphPacket
 import Goal.GraphStructural
-import Goal.GraphFreeDemand
+import Goal.GraphClosedCall
 import Goal.Lexical
 
 set_option warningAsError true
@@ -168,31 +168,46 @@ theorem view_exact (s : Scheme) (t : MonoTy) :
     · rintro ⟨a,compatible,holds,body⟩
       exact ⟨a,compatible,(transformed_exact (n := s.parameters) a h).mpr holds,body⟩
 
-/-- Use the exact structural view first; then erase only free bare
-demand slots for the existence check. The result of inference never
-uses this reduced scheme as its public return. -/
-def working (s : Scheme) : Option Scheme := (view s).map GraphFreeDemand.prune
-
 private def someModel : Option Scheme → Prop
   | none => False
   | some s => ∃ t, s.Instance t
 
-theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
+private theorem structural_model (s : Scheme) : someModel (view s) ↔ ∃ t, s.Instance t := by
   cases seen : view s with
   | none =>
-    simp only [working,seen,Option.map_none,someModel]
+    simp only [someModel]
     refine ⟨False.elim,?_⟩
     rintro ⟨t,fits⟩
     have valid := (view_exact s t).mpr fits
     simp only [seen] at valid
   | some r =>
-    simp only [working,seen,Option.map_some,someModel]
-    rw [GraphFreeDemand.prune_equisatisfiable]
+    simp only [someModel]
     constructor
     · rintro ⟨t,fit⟩
       exact ⟨t,(view_exact s t).mp (by simpa only [seen] using fit)⟩
     · rintro ⟨t,fit⟩
       exact ⟨t,by simpa only [seen] using (view_exact s t).mpr fit⟩
+
+/-- Use structural/static normalization before and after closed call
+elimination. When no closed call is present, only free-demand pruning
+is needed. Both passes are witness-only; the return stays original. -/
+def working (s : Scheme) : Option Scheme :=
+  match view s with
+  | none => none
+  | some r => if GraphClosedCall.applicable r then view (GraphClosedCall.prepare r)
+    else some (GraphFreeDemand.prune r)
+
+theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
+  refine Iff.trans ?_ (structural_model s)
+  cases seen : view s with
+  | none => simp [working,seen]
+  | some residual =>
+    by_cases relay : GraphClosedCall.applicable residual = true
+    · simpa [working,seen,relay,someModel] using
+        (structural_model (GraphClosedCall.prepare residual)).trans
+          (GraphClosedCall.prepare_equisatisfiable residual)
+    · simpa [working,seen,relay,someModel] using
+        GraphFreeDemand.prune_equisatisfiable residual
 
 def eligible (s : Scheme) : Bool := s.parameters ≤ 64 && s.bounds.length ≤ 128
 
