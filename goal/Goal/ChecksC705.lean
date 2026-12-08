@@ -220,25 +220,34 @@ private theorem apply_unit_identity {enums : List EnumDecl} {ctx : List Binding}
 abbrev doubleComputed : Expr :=
   .letE computedRhs (.lam (.letE (.app (.lam (.var 0)) (.var 1)) (.var 0)))
 
-/-- Until general mixed scopes are compiled, an inner computed RHS
-still exceeds the verified variable-alias path. -/
+/-- The computed RHS under a lambda was outside variable-alias erasure;
+the mixed emitter can now check the original expression without erasing it. -/
 theorem double_computed_gap :
     Typing empty doubleComputed (.arrow .any .unit) ∧
-      Impl.infer empty doubleComputed = .error .untypable := by
-  constructor
-  · exact LocalTyping.letMono (apply_unit_identity (LocalTyping.lit (value := .unit)))
-      (LocalTyping.lam (LocalTyping.letMono (apply_unit_identity (LocalTyping.var rfl BindingTyping.mono))
-        (LocalTyping.var rfl BindingTyping.mono)))
-  · unfold doubleComputed
-    rw [Impl.infer_computed_let _ _ _ rfl,
-      Impl.keepBase empty computedRhs
-        (Apply.packet idScheme (Impl.literalScheme .unit) (.param 0) (.param 0)) rfl]
-    rfl
+      AliasScope.normalize 1 (.lam (.letE (.app (.lam (.var 0)) (.var 1)) (.var 0))) = none := by
+  refine ⟨?_,rfl⟩
+  exact LocalTyping.letMono (apply_unit_identity (LocalTyping.lit (value := .unit)))
+    (LocalTyping.lam (LocalTyping.letMono (apply_unit_identity (LocalTyping.var rfl BindingTyping.mono))
+      (LocalTyping.var rfl BindingTyping.mono)))
+
+abbrev innerValue : Expr := .lam (.letE (.lam (.var 0)) (.app (.var 0) (.lit .unit)))
+
+/-- A non-alias value under a lambda still needs a new scope rule after the
+mixed computed-let route. -/
+theorem lexical_value_gap :
+    Typing empty innerValue (.arrow .any .unit) ∧ Impl.infer empty innerValue = .error .untypable := by
+  refine ⟨?_,by rw [Impl.infer.eq_1]; rfl⟩
+  apply LocalTyping.lam
+  apply LocalTyping.letMono (type := .arrow .unit .unit)
+  · exact LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter
+      (PolarView.demandView_guarantees (.unit : MonoTy))))
+  · exact LocalTyping.app (input := .unit) (LocalTyping.var rfl BindingTyping.mono)
+      (LocalTyping.check (LocalTyping.lit (value := .unit)) ((GroundCheck.accepts_iff _ _).mp rfl))
 
 theorem current_entry_is_not_complete : ¬ Complete Impl.infer := by
   intro complete
-  obtain ⟨scheme, hit⟩ := complete empty _ _ double_computed_gap.1
-  rw [double_computed_gap.2] at hit
+  obtain ⟨scheme, hit⟩ := complete empty _ _ lexical_value_gap.1
+  rw [lexical_value_gap.2] at hit
   cases hit
 
 end Yulang.Goal.ChecksC705

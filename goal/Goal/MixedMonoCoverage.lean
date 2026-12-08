@@ -1,0 +1,339 @@
+import Goal.MixedMonoModels
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.MixedMono
+
+open Lexical LexicalLocality SharedMono SharedMonoCoverage
+
+theorem Scope.input_present {n : Nat} {env : Env} {a : Assignment n} {locals : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a locals frames ctx)
+    (i j : Nat) (seen : frames[i]? = some (.input j)) :
+    ∃ input, locals[j]? = some input ∧ ctx[i]? = some (.parameter input) := by
+  induction scope generalizing i with
+  | base => simp at seen
+  | argument found scope ih =>
+    cases i with
+    | zero =>
+      simp at seen
+      subst j
+      exact ⟨_,found,rfl⟩
+    | succ i => exact ih i seen
+  | computed scope ih =>
+    cases i with
+    | zero => simp at seen
+    | succ i => exact ih i seen
+
+private def Admissible {n : Nat} (frames : List (Frame n)) (source : Expr) : Polarity → Prop
+  | .producer => True
+  | .demand => tailInput (frames.map Frame.isInput) source = false
+
+private def Covered (env : Env) (bank n : Nat) (ctx : List Binding) (expr : Expr) :
+    {p : Polarity} → Ty Empty p → Prop
+  | p, target =>
+    ∀ (frames : List (Frame n)) (locals : List Demand) (base : Assignment n)
+      (limit start : Nat) (pack : Packet n),
+      Scope env base locals frames ctx → limit≤start → Intro.Compatible base →
+      FrameStability frames base limit → MixedMono.emit env bank frames start expr = some pack →
+      Admissible frames expr p → ∃ a, Model base a limit pack locals ∧ Result a pack target
+
+private def CoveredRows (env : Env) (bank n : Nat) (ctx : List Binding)
+    (expr : List (Nat × Expr)) (target : RecordTy Empty .producer) : Prop :=
+  ∀ (frames : List (Frame n)) (locals : List Demand) (base : Assignment n)
+    (limit start : Nat) (pack : RowPacket n),
+    Scope env base locals frames ctx → limit≤start → Intro.Compatible base →
+    FrameStability frames base limit → MixedMono.emitRows env bank frames start expr = some pack →
+    ∃ a, Model base a limit pack.asValue locals ∧ RecordOrder.Pairs (pack.shape.subst a) target
+
+private theorem lowerHead {enums : List EnumDecl} {ctx : List Binding} {term : Expr}
+    {lo hi : MonoTy} {p : Polarity} {type : Ty Empty p}
+    (below : Subtype lo hi) (before : LocalTyping enums (.mono hi::ctx) term type) :
+    LocalTyping enums (.mono lo::ctx) term type := by
+  apply LiteralLet.transport before (.cons (.direct ?_) (LiteralLet.sameContext _ _))
+  intro p t scope ix found inst
+  cases inst
+  exact LocalTyping.subsume (LocalTyping.var found BindingTyping.mono) below
+
+private def CoveredUpTo (env : Env) (bank n bound : Nat) : Prop :=
+  ∀ (ctx : List Binding) (expr : Expr) {p : Polarity} {type : Ty Empty p},
+    sizeOf expr ≤ bound →
+    LocalTyping env.enums ctx expr type → Covered env bank n ctx expr type
+
+private theorem coverStep {env : Env} (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
+    (bound : Nat) (smaller : ∀ k<bound, CoveredUpTo env bank n k) : CoveredUpTo env bank n bound := by
+  intro ctx expr p type big typed
+  revert big
+  apply LocalTyping.rec
+    (motive_1 := fun scope e {_} t _ => sizeOf e ≤ bound → Covered env bank n scope e t)
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun scope fs row _ => sizeOf fs ≤ bound → CoveredRows env bank n scope fs row)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case var =>
+    intro mode ctx i binding ty looked raw _ big frames locals base limit start pack scope widthOk baseOk stable hit admiss
+    cases f : frames[i]? with
+    | some frame =>
+      cases frame with
+      | mono code =>
+        have hbind := Option.some.inj (looked.symm.trans (scope.mono_read i code f))
+        subst binding
+        cases raw
+        simp [MixedMono.emit,f] at hit
+        subst pack
+        exact ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl,by simp⟩,Order.subtype_refl _⟩
+      | input j =>
+        cases mode with
+        | demand =>
+          simp [Admissible,tailInput,List.getElem?_map,f,Frame.isInput] at admiss
+        | producer =>
+          obtain ⟨input,found,atCtx⟩ := scope.input_present i j f
+          have hbind := Option.some.inj (looked.symm.trans atCtx)
+          subst binding
+          cases raw with
+          | parameter promised =>
+            by_cases room : start<n
+            · simp [MixedMono.emit,f,room] at hit
+              subst pack
+              let key : Fin n := ⟨start,room⟩
+              let answer := setView base key input ty
+              have well := set_ok base key input ty baseOk (fun c k q h => promised c k q h)
+              refine ⟨answer,⟨well,by simp [BoundModel],set_kept key _ _ widthOk
+                (fun _ _ _ => rfl),?_⟩,?_⟩
+              · intro used proof
+                obtain rfl := List.mem_singleton.mp proof
+                refine ⟨input,found,?_⟩
+                intro c k q ready
+                change q.holdsAt c k (answer .demand key) at ready
+                simpa [answer,setView] using ready
+              · change Subtype (answer .producer key) ty
+                simpa [answer,setView] using Order.subtype_refl ty
+            · simp [MixedMono.emit,f,room] at hit
+    | none =>
+      have eq := scope.ambient_read i f
+      cases chosen : env.locals[i-frames.length]? with
+      | none => simp [chosen,looked] at eq
+      | some sig =>
+        have fromSignature : ctx[i]? = some (.signature sig) := by simpa [chosen] using eq
+        have bindingEq := Option.some.inj (looked.symm.trans fromSignature)
+        subst binding
+        cases raw with
+        | signature instanceAt =>
+          by_cases room : start+sig.parameters≤n
+          · simp [MixedMono.emit,f,chosen,room] at hit
+            subst pack
+            obtain ⟨original,ok,_,rfl⟩ := instanceAt
+            let answer := insertRead base original start
+            refine ⟨answer,⟨insert_ok base original start baseOk ok,by simp [BoundModel],
+              insert_kept base original start limit widthOk,by simp⟩,?_⟩
+            change Subtype ((renamedSignature sig start room).subst answer) _
+            rw [insert_read sig base original start room]
+            exact Order.subtype_refl _
+          · simp [MixedMono.emit,f,chosen,room] at hit
+  case lit =>
+    intro ctx value big frames locals base limit start pack scope widthOk baseOk stable hit _
+    simp [MixedMono.emit] at hit
+    subst pack
+    refine ⟨base,⟨baseOk,by simp [BoundModel],fun _ _ _ => rfl,by simp⟩,?_⟩
+    cases value <;> exact Order.subtype_refl _
+  case lam =>
+    intro ctx input out body _ ih big frames locals base limit start pack scope widthOk baseOk stable hit _
+    cases built : MixedMono.emit env bank (pushInput frames) start body with
+    | none => simp [MixedMono.emit,built] at hit
+    | some before =>
+      simp [MixedMono.emit,built] at hit
+      subst pack
+      obtain ⟨a,saved,lower⟩ := ih (by simp only [Expr.lam.sizeOf_spec] at big; omega) (pushInput frames) (input::locals) base limit start before
+        (scope.lambda input) widthOk baseOk stable.shift built True.intro
+      have old : LexicalCoverage.Model a (input::locals) before := ⟨saved.compatible,saved.bounds,saved.needs⟩
+      have left := LexicalCoverage.leaveInput old
+      exact ⟨a,⟨left.coherent,left.bounds,saved.kept,left.needs⟩,
+        Order.subtype_trans (FunctionOrder.arrow_domain _ (LexicalCoverage.savedMeet old))
+          (FunctionOrder.arrow_result lower input)⟩
+  case letValue =>
+    intro mode ctx rhs r body out value hR hB rIH bIH big frames locals base limit start pack scope later well stable got _
+    simp [MixedMono.emit,value] at got
+  case letMono =>
+    intro mode ctx rhs r body out hR hB rIH bIH big frames locals base limit start pack scope later well stable got admiss
+    by_cases value : rhs.isValue = true
+    · simp [MixedMono.emit,value] at got
+    · cases builtR : MixedMono.emit env bank frames start rhs with
+      | none => simp [MixedMono.emit,value,builtR] at got
+      | some lhs =>
+        let cut := start+width bank rhs
+        cases builtB : MixedMono.emit env bank (.mono lhs.body::frames) cut body with
+        | none => simp [MixedMono.emit,value,builtR,cut,builtB] at got
+        | some part =>
+          simp [MixedMono.emit,value,builtR,cut,builtB] at got
+          subst pack
+          obtain ⟨middle,lhsModel,small⟩ := rIH (by simp only [Expr.letE.sizeOf_spec] at big; omega) frames locals base limit start lhs scope later well stable builtR True.intro
+          have context := scope.interpret_eq (stable base middle (fun _ _ _ => rfl) lhsModel.kept)
+          have newScope := Scope.computed (code := lhs.body) context
+          have nextStable := stable.afterRhs env bank bankEnough lhsModel.kept later rhs lhs builtR
+          have safe : Admissible (.mono lhs.body::frames) body mode := by
+            cases mode with
+            | producer => exact True.intro
+            | demand => exact admiss
+          have possible := lowerHead small hB
+          have bodySmall : sizeOf body < bound := by simp only [Expr.letE.sizeOf_spec] at big; omega
+          obtain ⟨finish,bodyModel,lower⟩ := smaller (sizeOf body) bodySmall _ body (Nat.le_refl _)
+            possible _ locals middle cut cut part newScope (Nat.le_refl _) lhsModel.compatible nextStable builtB safe
+          have kept := kept_trans lhsModel.kept bodyModel.kept (by dsimp [cut]; omega)
+          have same := locality env bank bankEnough middle finish rhs frames start lhs builtR
+            (stable middle finish lhsModel.kept kept) (fun p i low hi => (bodyModel.kept p i hi).symm)
+          have intact := transfer lhsModel bodyModel.compatible kept same
+          have carried : Model base finish limit part locals :=
+            ⟨bodyModel.compatible,bodyModel.bounds,kept,bodyModel.needs⟩
+          exact ⟨finish,concatenate intact carried,lower⟩
+  case ctor =>
+    intro ctx family tag decl args _ _ big frames locals base limit start pack scope widthOk baseOk stable hit _
+    simp [MixedMono.emit] at hit
+  case caseE =>
+    intro ctx x input arms out _ _ _ _ _ _ big frames locals base limit start pack scope widthOk baseOk stable hit _
+    simp [MixedMono.emit] at hit
+  case check =>
+    intro ctx e src need _ fits ih big frames locals base limit start pack scope widthOk baseOk stable hit _
+    obtain ⟨a,ready,below⟩ := ih big frames locals base limit start pack scope widthOk baseOk stable hit True.intro
+    exact ⟨a,ready,below CastTable.empty need fits⟩
+  case subsume =>
+    intro ctx e src out _ low ih big frames locals base limit start pack scope widthOk baseOk stable hit _
+    obtain ⟨a,ready,below⟩ := ih big frames locals base limit start pack scope widthOk baseOk stable hit True.intro
+    exact ⟨a,ready,Order.subtype_trans below low⟩
+  case app =>
+    intro ctx fn arg d out _ argTyped fIH aIH big frames locals base limit start pack scope widthOk baseOk stable hit _
+    by_cases room : start+1<n
+    · let ik : Fin n := ⟨start,by omega⟩
+      let pk : Fin n := ⟨start+1,room⟩
+      cases foundF : MixedMono.emit env bank frames (start+2) fn with
+      | none => simp [MixedMono.emit,room,foundF] at hit
+      | some fp =>
+        obtain ⟨a,fmodel,flow⟩ := fIH (by simp only [Expr.app.sizeOf_spec] at big; omega) frames locals base limit (start+2) fp scope (by omega)
+          baseOk stable foundF True.intro
+        cases mode : demandRoot frames arg with
+        | some pair =>
+          rcases pair with ⟨i,j⟩
+          have shape : call fp ik pk [] [(j,FieldDemand.pull arg (.param ik))] = pack :=
+            by simpa [MixedMono.emit,room,foundF,mode,ik,pk] using hit
+          subst pack
+          obtain ⟨origin,atBinding⟩ := demandRoot_shape mode
+          obtain ⟨owner,picked,atCtx⟩ := scope.input_present i j atBinding
+          have atRoot := (FieldDemand.check_root_iff env.enums ctx arg d).mp argTyped
+          rw [origin] at atRoot
+          have seen := (CastExtension.parameter_check_iff env.enums ctx i owner
+            (FieldDemand.pull arg d) atCtx).mp atRoot
+          obtain ⟨r,verified,eq⟩ := localApplicationModel env bank n limit base a frames bankEnough
+            stable fn arg locals start j widthOk room fp foundF fmodel d owner out flow picked seen
+          refine ⟨r,verified,?_⟩
+          change Subtype ((call fp ik pk [] [(j,FieldDemand.pull arg (.param ik))]).body.subst r) out
+          rw [eq]
+          exact Order.subtype_refl _
+        | none =>
+          cases safe : tailInput (frames.map Frame.isInput) arg
+          · cases foundA : MixedMono.emit env bank frames (start+2+width bank fn) arg with
+            | none => simp [MixedMono.emit,room,foundF,mode,safe,foundA] at hit
+            | some ap =>
+              have shape : call fp ik pk (.accepts ap.body (.param ik)::ap.bounds) ap.needs = pack :=
+                by simpa [MixedMono.emit,room,foundF,mode,safe,foundA,ik,pk] using hit
+              subst pack
+              obtain ⟨b,amodel,aguard⟩ := aIH (by simp only [Expr.app.sizeOf_spec] at big; omega) frames locals base limit (start+2+width bank fn) ap scope
+                (by omega) baseOk stable foundA safe
+              obtain ⟨result,ready,resultEq⟩ := applicationModel env bank n limit base a b bankEnough
+                frames stable fn arg locals start widthOk room fp ap foundF foundA fmodel amodel d out flow aguard
+              refine ⟨result,ready,?_⟩
+              change Subtype ((call fp ik pk (.accepts ap.body (.param ik)::ap.bounds) ap.needs).body.subst result) out
+              rw [resultEq]
+              exact Order.subtype_refl _
+          · simp [MixedMono.emit,room,foundF,mode,safe] at hit
+    · simp [MixedMono.emit,room] at hit
+  case field =>
+    intro mode ctx source label ty _ ih
+    cases mode <;> intro big frames locals base limit start pack scope widthOk baseOk stable got admissible
+    all_goals
+      by_cases room : start<n
+      · cases found : MixedMono.emit env bank frames (start+1) source with
+        | none => simp [MixedMono.emit,room,found] at got
+        | some prior =>
+          simp [MixedMono.emit,room,found] at got
+          subst pack
+          obtain ⟨a,old,low⟩ := ih (by simp only [Expr.field.sizeOf_spec] at big; omega) frames locals base limit (start+1) prior scope (by omega) baseOk stable found admissible
+          first
+          | obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough frames stable
+              source locals start label widthOk room prior found old ty low
+            refine ⟨b,ready,?_⟩
+            change Subtype ((projection label ⟨start,room⟩ prior).body.subst b) ty
+            rw [eq]
+            exact Order.subtype_refl _
+          | obtain ⟨field,sub,fits⟩ := Records.reveal_demanded_field (prior.body.subst a) label ty low
+            obtain ⟨b,ready,eq⟩ := projectModel env bank n limit base a bankEnough frames stable
+              source locals start label widthOk room prior found old field sub
+            refine ⟨b,ready,?_⟩
+            change Accepts CastTable.empty ((projection label ⟨start,room⟩ prior).body.subst b) ty
+            rwa [eq]
+      · simp [MixedMono.emit,room] at got
+  case record =>
+    intro ctx fields ty _ ih big frames locals base limit start pack scope widthOk baseOk stable got _
+    cases read : MixedMono.emitRows env bank frames start fields with
+    | none => simp [MixedMono.emit,read] at got
+    | some row =>
+      simp [MixedMono.emit,read] at got
+      subst pack
+      obtain ⟨a,good,covered⟩ := ih (by simp only [Expr.record.sizeOf_spec] at big; omega) frames locals base limit start row scope widthOk baseOk stable read
+      exact ⟨a,good,RecordOrder.covariant covered⟩
+  case nil =>
+    intro ctx big frames locals base limit start row scope widthOk baseOk stable got
+    simp [MixedMono.emitRows] at got
+    subst row
+    exact ⟨base,⟨baseOk,by simp [rowNil,RowPacket.asValue,BoundModel],fun _ _ _ => rfl,by simp [rowNil,RowPacket.asValue]⟩,
+      by simp [rowNil,RecordOrder.Pairs,CastExtension.fieldAt]⟩
+  case cons =>
+    intro ctx value type fields target label _ _ first rest big frames locals base limit start row scope widthOk baseOk stable got
+    cases head : MixedMono.emit env bank frames start value with
+    | none => simp [MixedMono.emitRows,head] at got
+    | some piece =>
+      cases tail : MixedMono.emitRows env bank frames (start+width bank value) fields with
+      | none => simp [MixedMono.emitRows,head,tail] at got
+      | some remainder =>
+        simp [MixedMono.emitRows,head,tail] at got
+        subst row
+        obtain ⟨a,oldHead,headSub⟩ := first (by simp only [List.cons.sizeOf_spec,Prod.mk.sizeOf_spec] at big; omega) frames locals base limit start piece scope widthOk baseOk stable head True.intro
+        obtain ⟨b,oldTail,tailPairs⟩ := rest (by simp only [List.cons.sizeOf_spec,Prod.mk.sizeOf_spec] at big; omega) frames locals base limit (start+width bank value) remainder
+          scope (by omega) baseOk stable tail
+        let joined := splice a b (start+width bank value)
+        have ok := splice_compatible a b (start+width bank value) oldHead.compatible oldTail.compatible
+        have saved := keptSplice (start+width bank value) oldHead.kept oldTail.kept
+        have slotsEq := splice_adjacent a b start (width bank value) (widths bank fields)
+        have firstEq := locality env bank bankEnough a joined value frames start piece head
+          (stable a joined oldHead.kept saved) slotsEq.1
+        have tailEq := rowLocality env bank bankEnough b joined fields frames _ remainder tail
+          (stable b joined oldTail.kept saved) slotsEq.2
+        have keepHead := transfer oldHead ok saved firstEq
+        have keepTail := transfer oldTail ok saved tailEq
+        have rowEq : remainder.shape.subst b = remainder.shape.subst joined := by
+          have eq := tailEq.result
+          change Ty.record (remainder.shape.subst b) = Ty.record (remainder.shape.subst joined) at eq
+          injection eq
+        refine ⟨joined,⟨ok,?_,saved,?_⟩,?_⟩
+        · intro bound mem
+          rcases List.mem_append.mp mem with h | t
+          · exact keepHead.bounds _ h
+          · exact keepTail.bounds _ t
+        · intro need mem
+          rcases List.mem_append.mp mem with h | t
+          · exact keepHead.needs _ h
+          · exact keepTail.needs _ t
+        · change RecordOrder.Pairs (.cons label (piece.body.subst joined) (remainder.shape.subst joined))
+            (.cons label type target)
+          rw [← firstEq.result,← rowEq]
+          exact RecordOrder.consCovariant label headSub tailPairs
+
+/-- Model construction for every successful emission in the stated scope,
+including a computed RHS followed by a body in a narrowed mono frame. -/
+theorem covers {env : Env} (bank n : Nat) (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
+    {ctx : List Binding} {expr : Expr} {p : Polarity} {type : Ty Empty p}
+    (typed : LocalTyping env.enums ctx expr type) : Covered env bank n ctx expr type := by
+  have fixed (bound : Nat) : CoveredUpTo env bank n bound :=
+    Nat.strongRecOn bound (fun b smaller => coverStep bank n bankEnough b smaller)
+  exact fixed (sizeOf expr) ctx expr (Nat.le_refl _) typed
+
+end Yulang.Goal.MixedMono

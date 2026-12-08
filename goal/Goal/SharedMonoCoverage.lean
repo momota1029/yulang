@@ -18,19 +18,19 @@ structure Model {n : Nat} (base a : Assignment n) (limit : Nat) (packet : Packet
   kept : Kept base a limit
   needs : ∀ need ∈ packet.needs, Meets a locals need
 
-private theorem keptSplice {n : Nat} {base a b : Assignment n} {limit : Nat} (cut : Nat)
+theorem keptSplice {n : Nat} {base a b : Assignment n} {limit : Nat} (cut : Nat)
     (h1 : Kept base a limit) (h2 : Kept base b limit) : Kept base (splice a b cut) limit := by
   intro p i inside
   by_cases lower : i.val < cut
   · simpa [splice,lower] using h1 p i inside
   · simpa [splice,lower] using h2 p i inside
 
-private def setView {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (v : MonoTy) : Assignment n :=
+def setView {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (v : MonoTy) : Assignment n :=
   fun p i => if i = key then
     match p with | .producer => v | .demand => d
   else a p i
 
-private theorem set_ok {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (v : MonoTy)
+theorem set_ok {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (v : MonoTy)
     (ok : Intro.Compatible a)
     (fit : ∀ (c : CastTable) (k : Nat) (q : Probe), q.holdsAt c k v → q.holdsAt c k d) : Intro.Compatible (setView a key d v) := by
   intro i c k q h
@@ -38,14 +38,14 @@ private theorem set_ok {n : Nat} (a : Assignment n) (key : Fin n) (d : Demand) (
   · simpa [setView,same] using fit c k q (by simpa [setView,same] using h)
   · simpa [setView,same] using ok i c k q (by simpa [setView,same] using h)
 
-private theorem set_kept {n : Nat} {base a : Assignment n} {limit : Nat} (key : Fin n)
+theorem set_kept {n : Nat} {base a : Assignment n} {limit : Nat} (key : Fin n)
     (d : Demand) (v : MonoTy) (large : limit≤key.val) (saved : Kept base a limit) :
     Kept base (setView a key d v) limit := by
   intro p i low
   have diff : i ≠ key := fun eq => by rw [eq] at low; omega
   simpa [setView,diff] using saved p i low
 
-private theorem anyFor (d : Demand) (c : CastTable) (k : Nat) (q : Probe)
+theorem anyFor (d : Demand) (c : CastTable) (k : Nat) (q : Probe)
     (seen : q.holdsAt c k (.any : MonoTy)) : q.holdsAt c k d := by
   cases k <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
 
@@ -69,7 +69,7 @@ theorem insert_kept {n m : Nat} (base : Assignment n) (a : Assignment m) (start 
   have no : ¬ start≤i.val ∧ i.val<start+m := by omega
   simp [insertRead,no]
 
-private theorem insert_read {n : Nat} (sig : Signature) (base : Assignment n)
+theorem insert_read {n : Nat} (sig : Signature) (base : Assignment n)
     (a : Assignment sig.parameters) (start : Nat) (room : start+sig.parameters≤n) :
     (renamedSignature sig start room).subst (insertRead base a start) = (sig.body.toTy .producer).subst a := by
   let shift : Fin sig.parameters → Fin n := fun i => ⟨start+i.val,by have h := i.isLt; omega⟩
@@ -83,7 +83,7 @@ private theorem insert_read {n : Nat} (sig : Signature) (base : Assignment n)
     omega
   simp [insertRead,block,shift]
 
-private theorem transfer {n : Nat} {base a b : Assignment n} {limit : Nat} {pack : Packet n}
+theorem transfer {n : Nat} {base a b : Assignment n} {limit : Nat} {pack : Packet n}
     {locals : List Demand}
     (before : Model base a limit pack locals) (ok : Intro.Compatible b) (saved : Kept base b limit)
     (eq : InterpretEq a b pack) : Model base b limit pack locals := by
@@ -95,7 +95,7 @@ private theorem transfer {n : Nat} {base a b : Assignment n} {limit : Nat} {pack
   rw [← same]
   exact old
 
-private theorem root_model {n : Nat} {base a : Assignment n} {limit : Nat} {pack : Packet n}
+theorem root_model {n : Nat} {base a : Assignment n} {limit : Nat} {pack : Packet n}
     (before : Model base a limit pack) (locals : List Demand) :
     Model base a limit pack locals := by
   refine ⟨before.compatible,before.bounds,before.kept,?_⟩

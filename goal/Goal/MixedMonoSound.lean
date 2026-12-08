@@ -1,0 +1,194 @@
+import Goal.MixedMono
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.MixedMono
+
+open Lexical SharedMono
+
+private theorem signature_instance {n : Nat} (a : Assignment n) (ok : Intro.Compatible a)
+    (sig : Signature) (start : Nat) (room : start+sig.parameters≤n) :
+    sig.Instance ((renamedSignature sig start room).subst a) := by
+  let key : Fin sig.parameters → Fin n := fun i => ⟨start+i.val,by have h := i.isLt; omega⟩
+  refine ⟨fun p i => a p (key i),fun i => ok (key i),by simp,?_⟩
+  exact (Apply.subst_rename key a (sig.body.toTy .producer)).symm
+
+private def SoundAt {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
+    (e : Expr) : Prop :=
+  ∀ (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding) (start : Nat) (pack : Packet n),
+    Scope env a locals frames ctx → emit env Bank frames start e = some pack →
+    BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) →
+    LocalTyping env.enums ctx e (pack.body.subst a)
+
+private def RowSoundAt {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
+    (e : List (Nat × Expr)) : Prop :=
+  ∀ (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding) (start : Nat) (pack : RowPacket n),
+    Scope env a locals frames ctx → emitRows env Bank frames start e = some pack →
+    BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) →
+    FieldsTyping env.enums ctx e (pack.shape.subst a)
+
+/-- Original bodies are typed in the exact mixed binding stack. A computed
+let retains the typing of its RHS even when the result is unused. -/
+theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
+    (ok : Intro.Compatible a) (expr : Expr) : SoundAt env Bank a expr := by
+  apply Expr.rec (motive_1 := SoundAt env Bank a) (motive_2 := RowSoundAt env Bank a)
+    (motive_3 := fun _ => True) (motive_4 := fun p => SoundAt env Bank a p.2)
+    (motive_5 := fun _ => True) (t := expr)
+  all_goals try (intros; exact True.intro)
+  case lit =>
+    intro v frames locals ctx start pack _ found _ _
+    simp [emit] at found
+    subst pack
+    cases v <;> exact LocalTyping.lit
+  case var =>
+    intro i frames locals ctx start pack scope returned _ needs
+    cases selected : frames[i]? with
+    | some frame =>
+      cases frame with
+      | mono t =>
+        simp [emit,selected] at returned
+        subst pack
+        exact LocalTyping.var (scope.mono_read i t selected) BindingTyping.mono
+      | input j =>
+        by_cases room : start<n
+        · simp [emit,selected,room] at returned
+          subst pack
+          let key : Fin n := ⟨start,room⟩
+          obtain ⟨input,found,satisfies⟩ := needs (j,.param key) List.mem_cons_self
+          exact LocalTyping.var (scope.input_read i j input selected found) (BindingTyping.parameter
+            (fun c k q seen => satisfies c k q (ok key c k q seen)))
+        · simp [emit,selected,room] at returned
+    | none =>
+      have atEnv := scope.ambient_read i selected
+      cases found : env.locals[i-frames.length]? with
+      | none => simp [emit,selected,found] at returned
+      | some signature =>
+        by_cases room : start+signature.parameters≤n
+        · simp [emit,selected,found,room] at returned
+          subst pack
+          have bind : ctx[i]? = some (.signature signature) := by simpa [found] using atEnv
+          exact LocalTyping.var bind (BindingTyping.signature (signature_instance a ok signature start room))
+        · simp [emit,selected,found,room] at returned
+  case lam =>
+    intro body ih frames locals ctx start pack scope found hs needs
+    cases compiled : emit env Bank (pushInput frames) start body with
+    | none => simp [emit,compiled] at found
+    | some inner =>
+      simp [emit,compiled] at found
+      subst pack
+      exact LocalTyping.lam (ih (pushInput frames) ((meet (here inner.needs)).subst a::locals) _ start inner
+        (scope.lambda _) compiled hs (Lexical.enterBinder a locals inner.needs needs))
+  case letE =>
+    intro rhs body lhsIH bodyIH frames locals ctx start pack scope read hs needs
+    by_cases val : rhs.isValue = true
+    · simp [emit,val] at read
+    · cases first : emit env Bank frames start rhs with
+      | none => simp [emit,val,first] at read
+      | some source =>
+        cases second : emit env Bank (.mono source.body::frames) (start+width Bank rhs) body with
+        | none => simp [emit,val,first,second] at read
+        | some result =>
+          simp [emit,val,first,second] at read
+          subst pack
+          exact LocalTyping.letMono
+            (lhsIH frames locals ctx start source scope first
+              (fun c mem => hs c (List.mem_append_left _ mem))
+              (fun need mem => needs need (List.mem_append_left _ mem)))
+            (bodyIH _ locals _ _ result (.computed scope) second
+              (fun c mem => hs c (List.mem_append_right _ mem))
+              (fun need mem => needs need (List.mem_append_right _ mem)))
+  case record =>
+    intro fields ih frames locals ctx start pack scope read hs needs
+    cases built : emitRows env Bank frames start fields with
+    | none => simp [emit,built] at read
+    | some row =>
+      simp [emit,built] at read
+      subst pack
+      exact LocalTyping.record (ih frames locals ctx start row scope built hs needs)
+  case field =>
+    intro source label ih frames locals ctx start pack scope read hs needs
+    by_cases room : start<n
+    · cases found : emit env Bank frames (start+1) source with
+      | none => simp [emit,room,found] at read
+      | some prior =>
+        simp [emit,room,found] at read
+        subst pack
+        have smaller : Subtype (prior.body.subst a) (.record (.cons label (a .producer ⟨start,room⟩) .nil)) :=
+          hs _ List.mem_cons_self
+        exact LocalTyping.field (LocalTyping.subsume
+          (ih frames locals ctx (start+1) prior scope found (fun b hb => hs b (List.mem_cons_of_mem _ hb)) needs) smaller)
+    · simp [emit,room] at read
+  case app =>
+    intro f e fIH eIH frames locals ctx start pack scope got hs needs
+    by_cases room : start+1<n
+    · let ik : Fin n := ⟨start,by omega⟩
+      let pk : Fin n := ⟨start+1,room⟩
+      cases left : emit env Bank frames (start+2) f with
+      | none => simp [emit,room,left] at got
+      | some head =>
+        cases mode : demandRoot frames e with
+        | some pair =>
+          rcases pair with ⟨i,j⟩
+          have eq : call head ik pk [] [(j,FieldDemand.pull e (.param ik))] = pack := by
+            simpa [emit,room,left,mode,ik,pk] using got
+          subst pack
+          obtain ⟨input,found,demanded⟩ := needs (j,FieldDemand.pull e (.param ik)) List.mem_cons_self
+          have fTyped := LocalTyping.subsume
+            (fIH frames locals ctx (start+2) head scope left (Lexical.fnBounds hs)
+              (fun pair h => needs pair (List.mem_append_right _ h)))
+            (Lexical.headSubtype a head ik pk _ _ hs)
+          apply LocalTyping.app fTyped
+          apply (FieldDemand.check_root_iff _ _ _ _).mpr
+          obtain ⟨root,which⟩ := demandRoot_shape mode
+          rw [root]
+          apply LocalTyping.var (scope.input_read i j input which found)
+          apply BindingTyping.parameter
+          intro c k q h
+          apply demanded c k q
+          simpa only [FieldDemand.pull_subst,Ty.subst] using h
+        | none =>
+          by_cases safe : tailInput (frames.map Frame.isInput) e = true
+          · simp [emit,room,left,mode,safe] at got
+          · cases right : emit env Bank frames (start+2+width Bank f) e with
+            | none => simp [emit,room,left,mode,safe,right] at got
+            | some arg =>
+              have eq : call head ik pk (.accepts arg.body (.param ik)::arg.bounds) arg.needs = pack := by
+                simpa [emit,room,left,mode,safe,right,ik,pk] using got
+              subst pack
+              have fTyped := LocalTyping.subsume
+                (fIH frames locals ctx (start+2) head scope left (Lexical.fnBounds hs)
+                  (fun pair h => needs pair (List.mem_append_right _ h)))
+                (Lexical.headSubtype a head ik pk _ _ hs)
+              have aTyped := eIH frames locals ctx (start+2+width Bank f) arg scope right
+                (fun b mem => Lexical.otherBounds hs b (List.mem_cons_of_mem _ mem))
+                (fun pair h => needs pair (List.mem_append_left _ h))
+              have fits : Accepts CastTable.empty (arg.body.subst a) (a .demand ik) :=
+                Lexical.otherBounds hs _ List.mem_cons_self
+              exact LocalTyping.app fTyped (LocalTyping.check aTyped fits)
+    · simp [emit,room] at got
+  case nil =>
+    intro frames locals ctx start row scope got _ _
+    simp [emitRows] at got
+    subst row
+    exact FieldsTyping.nil
+  case cons =>
+    intro pair tail headIH tailIH frames locals ctx start row scope got hs needs
+    rcases pair with ⟨label,e⟩
+    cases front : emit env Bank frames start e with
+    | none => simp [emitRows,front] at got
+    | some head =>
+      cases back : emitRows env Bank frames (start+width Bank e) tail with
+      | none => simp [emitRows,front,back] at got
+      | some rest =>
+        simp [emitRows,front,back] at got
+        subst row
+        exact FieldsTyping.cons
+          (headIH frames locals ctx start head scope front
+            (fun b hb => hs b (List.mem_append_left _ hb)) (fun need used => needs need (List.mem_append_left _ used)))
+          (tailIH frames locals ctx (start+width Bank e) rest scope back
+            (fun b hb => hs b (List.mem_append_right _ hb)) (fun need used => needs need (List.mem_append_right _ used)))
+  case mk => intro _ _ ih; exact ih
+  all_goals simp [SoundAt,emit]
+
+end Yulang.Goal.MixedMono

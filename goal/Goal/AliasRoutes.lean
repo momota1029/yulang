@@ -1,3 +1,4 @@
+import Goal.MixedMonoRoutes
 import Goal.AliasBackward
 import Goal.BoundedValueLet
 import Goal.SharedMonoCoverage
@@ -27,9 +28,20 @@ theorem retry_shape (run : Expr → Option Scheme) (arity : Nat) (source : Expr)
     | none => simp [got,norm] at found
     | some target => exact .inr ⟨target,rfl,by simpa [got,norm] using found⟩
 
+private def prefer (first : Option Scheme) (again : Unit → Option Scheme) : Option Scheme :=
+  match first with
+  | some s => some s
+  | none => again ()
+
+private theorem prefer_shape (first : Option Scheme) (again : Unit → Option Scheme) (out : Scheme)
+    (found : prefer first again = some out) : first = some out ∨ again () = some out := by
+  cases first <;> simp_all [prefer]
+
 abbrev arity (env : Env) : Nat := env.locals.length+1
 
-def shared (env : Env) (rhs : Scheme) := retry (SharedMono.run env rhs) (arity env)
+def shared (env : Env) (rhs : Scheme) (source : Expr) :=
+  prefer (retry (SharedMono.run env rhs) (arity env) source)
+    (fun _ => MixedMono.run env rhs source)
 
 def bounded (env : Env) (rhs : Scheme) := retry (BoundedValueLet.run env rhs) (arity env)
 
@@ -37,16 +49,22 @@ def bounded (env : Env) (rhs : Scheme) := retry (BoundedValueLet.run env rhs) (a
 existing scope of the top-level retry avoids changing the let value test. -/
 def lexical (env : Env) (source : Expr) : Option Scheme :=
   match source with
-  | .lam _ => retry (LexicalWitness.run env) env.locals.length source
+  | .lam _ => prefer (retry (LexicalWitness.run env) env.locals.length source)
+      (fun _ => MixedMono.runLexical env source)
   | _ => LexicalWitness.run env source
 
 private theorem lexical_shape (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     LexicalWitness.run env source = some scheme ∨
-      ∃ target, normalize env.locals.length source = some target ∧
-        LexicalWitness.run env target = some scheme := by
+      (∃ target, normalize env.locals.length source = some target ∧
+        LexicalWitness.run env target = some scheme) ∨ MixedMono.runLexical env source = some scheme := by
   cases source <;> try exact .inl found
-  exact retry_shape _ _ _ _ found
+  unfold lexical at found
+  rcases prefer_shape _ _ _ found with early | later
+  · rcases retry_shape _ _ _ _ early with old | normalized
+    · exact .inl old
+    · exact .inr (.inl normalized)
+  · exact .inr (.inr later)
 
 private theorem inMono (env : Env) (u : MonoTy) (source target : Expr)
     (changed : normalize (arity env) source = some target) {p : Polarity} (t : Ty Empty p) :
@@ -75,22 +93,26 @@ theorem shared_sound (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : shared env rhs body = some result) :
     (∃ t, result.Instance t) ∧ ∀ t, result.Instance t →
       ∃ u, rhs.Instance u ∧ LocalTyping env.enums (SharedMono.scope env u) body t := by
-  rcases retry_shape _ _ _ _ found with before | ⟨target,changed,checked⟩
-  · exact SharedMono.run_sound env rhs body result before
-  · obtain ⟨inhabited,proof⟩ := SharedMono.run_sound env rhs target result checked
-    refine ⟨inhabited,?_⟩
-    intro t chosen
-    obtain ⟨u,rhsIn,typed⟩ := proof t chosen
-    exact ⟨u,rhsIn,(inMono env u body target changed t).mpr typed⟩
+  rcases prefer_shape _ _ _ found with early | later
+  · rcases retry_shape _ _ _ _ early with before | ⟨target,changed,checked⟩
+    · exact SharedMono.run_sound env rhs body result before
+    · obtain ⟨inhabited,proof⟩ := SharedMono.run_sound env rhs target result checked
+      refine ⟨inhabited,?_⟩
+      intro t chosen
+      obtain ⟨u,rhsIn,typed⟩ := proof t chosen
+      exact ⟨u,rhsIn,(inMono env u body target changed t).mpr typed⟩
+  · exact MixedMono.run_sound env rhs body result later
 
 theorem shared_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
     (found : shared env rhs body = some result) (host out : MonoTy)
     (val : rhs.Instance host) (typed : LocalTyping env.enums (SharedMono.scope env host) body out) :
     ∃ t, result.Instance t ∧ Subtype t out := by
-  rcases retry_shape _ _ _ _ found with before | ⟨target,changed,checked⟩
-  · exact SharedMonoCoverage.run_covers env rhs body result before host out val typed
-  · exact SharedMonoCoverage.run_covers env rhs target result checked host out val
-      ((inMono env host body target changed out).mp typed)
+  rcases prefer_shape _ _ _ found with early | later
+  · rcases retry_shape _ _ _ _ early with before | ⟨target,changed,checked⟩
+    · exact SharedMonoCoverage.run_covers env rhs body result before host out val typed
+    · exact SharedMonoCoverage.run_covers env rhs target result checked host out val
+        ((inMono env host body target changed out).mp typed)
+  · exact MixedMono.run_covers env rhs body result later host out val typed
 
 theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : bounded env rhs body = some out)
@@ -120,17 +142,19 @@ theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
 theorem lexical_sound (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :
     (∃ type, scheme.Instance type) ∧ ∀ type, scheme.Instance type → Typing env source type := by
-  rcases lexical_shape env source scheme found with before | ⟨target,changed,checked⟩
+  rcases lexical_shape env source scheme found with before | ⟨target,changed,checked⟩ | later
   · exact LexicalWitness.run_sound env source scheme before
   · obtain ⟨inhabited,proof⟩ := LexicalWitness.run_sound env target scheme checked
     exact ⟨inhabited,fun t member => (inLexical env source target changed t).mpr (proof t member)⟩
+  · exact MixedMono.runLexical_sound env source scheme later
 
 theorem lexical_covers (env : Env) (source : Expr) (scheme : Scheme) (t : MonoTy)
     (found : lexical env source = some scheme) (typed : Typing env source t) :
     ∃ u, scheme.Instance u ∧ Subtype u t := by
-  rcases lexical_shape env source scheme found with before | ⟨target,changed,checked⟩
+  rcases lexical_shape env source scheme found with before | ⟨target,changed,checked⟩ | later
   · exact LexicalCoverage.lexical_witness_covers env source scheme t before typed
   · exact LexicalCoverage.lexical_witness_covers env target scheme t checked
       ((inLexical env source target changed t).mp typed)
+  · exact MixedMono.runLexical_covers env source scheme t later typed
 
 end Yulang.Goal.AliasRoutes
