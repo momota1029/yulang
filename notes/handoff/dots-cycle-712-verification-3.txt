@@ -1,0 +1,282 @@
+info: Goal/ExecutableAuditC712.lean:13:0: C712 executable gate PASS: Yulang.Goal.GraphDomainClosure.prepare [propext, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:13:0: C712 executable gate PASS: Yulang.Goal.GraphClosedCall.prepare [propext]
+info: Goal/ExecutableAuditC712.lean:13:0: C712 executable gate PASS: Yulang.Goal.GraphStructural.expand [propext, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:13:0: C712 executable gate PASS: Yulang.Goal.GraphArrowDomain.requirements [propext]
+info: Goal/ExecutableAuditC712.lean:13:0: C712 executable gate PASS: Yulang.Goal.JoinCallableProposal.proposeCommon [propext, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:13:0: C712 executable gate PASS: Yulang.Goal.JoinCallableProposal.proposeRecord [propext, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphNormalize.working_exact [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphNormalize.positive_complete [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphNormalize.no_has_no_model [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphDomainClosure.prepare_equisatisfiable [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_lambda [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphSharedRuntimeC712.complete_computed_let [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphSharedRuntimeC712.complete_bound_case [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphValueRuntimeC712.complete_bounded_value [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphCompositionC712.complete_compositions [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:33:0: C712 proof gate PASS: Yulang.Goal.GraphCompositionC712.principal_compositions [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:53:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+info: Goal/ExecutableAuditC712.lean:54:0: 'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+ℹ [173/180] Built Goal.RigidJoinChecksC712 (1.3s)
+info: Goal/RigidJoinChecksC712.lean:79:0: 'Yulang.Goal.RigidJoinChecksC712.typed_two_rigid_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/RigidJoinChecksC712.lean:80:0: 'Yulang.Goal.LexicalWitness.joined_callable_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [174/180] Built Goal.GraphSharedChecksC712 (914ms)
+info: Goal/GraphSharedChecksC712.lean:62:0: 'Yulang.Goal.GraphSharedChecksC712.original_emits_exact_shared_packet' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphSharedChecksC712.lean:63:0: 'Yulang.Goal.GraphSharedChecksC712.let_typed' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphSharedChecksC712.lean:64:0: 'Yulang.Goal.GraphSharedChecksC712.bind_typed' depends on axioms: [propext, Quot.sound]
+ℹ [175/180] Built Goal.JoinedRecordChecksC712 (980ms)
+info: Goal/JoinedRecordChecksC712.lean:52:0: 'Yulang.Goal.JoinedRecordChecksC712.actual_source_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/JoinedRecordChecksC712.lean:53:0: 'Yulang.Goal.LexicalWitness.joined_record_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [176/180] Built Goal.GraphArrowDomainChecksC712 (1.1s)
+info: Goal/GraphArrowDomainChecksC712.lean:40:0: 'Yulang.Goal.GraphArrowDomainChecksC712.symbolic_record_domain_has_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphArrowDomainChecksC712.lean:41:0: 'Yulang.Goal.GraphArrowDomainChecksC712.rigid_mismatch_has_no_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+✔ [177/180] Built Goal.BottomRepairChecksC708 (12s)
+✔ [178/180] Built Goal.UnionChecksC708 (314ms)
+ℹ [179/180] Built Goal.ProjectedFormalChecksC712 (5.7s)
+info: Goal/ProjectedFormalChecksC712.lean:68:0: 'Yulang.Goal.ProjectedFormalChecksC712.independently_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ProjectedFormalChecksC712.lean:69:0: 'Yulang.Goal.LexicalWitness.joined_record_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [180/180] Built Goal.NestedCaseChecksC710 (18s)
+info: Goal/NestedCaseChecksC710.lean:98:0: 'Yulang.Goal.NestedCaseChecksC710.actual_packet' depends on axioms: [propext, Quot.sound]
+info: Goal/NestedCaseChecksC710.lean:99:0: 'Yulang.Goal.NestedCaseChecksC710.finite_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/NestedCaseChecksC710.lean:100:0: 'Yulang.Goal.NestedCaseChecksC710.original_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/NestedCaseChecksC710.lean:101:0: 'Yulang.Goal.NestedCaseChecksC710.actual_nested_result_covers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Build completed successfully (180 jobs).
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AliasBackward.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AliasChecksC708.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AliasForward.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AliasRoutes.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AliasScope.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AliasVariables.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AnnotationViews.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/Apply.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ApplyPrincipal.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ArrowDemandCounterexample.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ArrowOrderExact.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ArrowUnion.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ArrowUnionChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AtomDomain.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AtomOrderExact.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AtomUnionOrder.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AtomicBoundedChecksC710.lean
+'Yulang.Goal.AtomicBoundedChecksC710.exact_for_accepts_packets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.AtomicBoundedChecksC710.verified_yes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.AtomicBoundedChecksC710.verified_no' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.AtomicBoundedChecksC710.apparently_trivial_union_is_not_coherent' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/AtomicCoherence.lean
+'Yulang.Goal.AtomicCoherence.atomic_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.AtomicCoherence.verify_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.AtomicCoherence.verify_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/BottomCertificateC711.lean
+'Yulang.Goal.BottomCertificateC711.has_instance' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.BottomCertificateC711.forced_cycle_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/BottomRepairChecksC708.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/BoundedCall.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/BoundedValueLet.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/BoundlessLet.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CallableReplayChecksC710.lean
+'Yulang.Goal.CallableReplayChecksC710.bare_is_well_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.CallableReplayChecksC710.wrapped_is_well_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.CallableReplayChecksC710.wrapped_returns_its_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CallableReplayChecksC710.source_fast_path_keeps_the_call_argument_bound' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.CallableReplayChecksC710.bare_returns_its_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CapturedChecksC708.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CapturedConstant.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CapturedRecordPriorityC711.lean
+'Yulang.Goal.CapturedRecordPriorityC711.source_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.priority_preserves_result' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CaseArgumentChecksC711.lean
+'Yulang.Goal.CaseArgumentChecksC711.original_call_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.CaseArgumentChecksC711.emitted_call_has_shared_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CastExtension.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ChecksC705.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ChecksC706.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ChecksC707.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CloseWrittenType.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ClosedBounds.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ClosedCase.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ClosedCaseAttach.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ClosedCaseJoin.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ClosedValueChecksC708.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ClosedValues.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CompactModelSearch.lean
+'Yulang.Goal.CompactModelSearch.compact_cut' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CompactModelSearch.alphabet_bound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CompactModelSearch.model_equiv' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CompactModelSearch.compact_search_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CompactModelSearch.sparse_name_is_not_a_huge_search_alphabet' depends on axioms: [propext]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/CompactRecordChecksC710.lean
+'Yulang.Goal.CompactRecordChecksC710.exact_for_accepts_packets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CompactRecordChecksC710.empty_record_has_size_two_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ComputedLet.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ConstructorChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DecisionChecksC707.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DefaultCase.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DefaultCaseChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DemandContainment.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DemandContainmentChecksC711.lean
+'Yulang.Goal.DemandContainmentChecksC711.nested_call_is_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DemandContainmentChecksC711.reverse_order_is_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DemandContainmentChecksC711.packet_has_an_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DisjointDomain.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DomainChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/DuplicationBudget.lean
+'Yulang.Goal.DuplicationBudget.score_le_nodes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.DuplicationBudget.exponential_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.DuplicationBudget.binary_bound_count' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.DuplicationBudget.every_binary_assignment_large' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.DuplicationBudget.binary_scheme_has_model' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/Effects.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ExactRecord.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ExecutableAuditC711.lean
+executable audit: Yulang.Goal.Impl.infer clean; axioms [propext, Quot.sound]
+executable audit: Yulang.Goal.ProjectionGraph.propose clean; axioms [propext]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ExecutableAuditC712.lean
+C712 executable gate PASS: Yulang.Goal.Impl.infer [propext, Quot.sound]
+C712 executable gate PASS: Yulang.Goal.LexicalWitness.hasWitness [propext, Quot.sound]
+C712 executable gate PASS: Yulang.Goal.GraphNormalize.decision [propext, Quot.sound]
+C712 executable gate PASS: Yulang.Goal.GraphDomainClosure.prepare [propext, Quot.sound]
+C712 executable gate PASS: Yulang.Goal.GraphClosedCall.prepare [propext]
+C712 executable gate PASS: Yulang.Goal.GraphStructural.expand [propext, Quot.sound]
+C712 executable gate PASS: Yulang.Goal.GraphArrowDomain.requirements [propext]
+C712 executable gate PASS: Yulang.Goal.JoinCallableProposal.proposeCommon [propext, Quot.sound]
+C712 executable gate PASS: Yulang.Goal.JoinCallableProposal.proposeRecord [propext, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphNormalize.working_exact [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphNormalize.positive_complete [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphNormalize.no_has_no_model [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphDomainClosure.prepare_equisatisfiable [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_lambda [propext,
+ Classical.choice,
+ Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphSharedRuntimeC712.complete_computed_let [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphSharedRuntimeC712.complete_bound_case [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphValueRuntimeC712.complete_bounded_value [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphCompositionC712.complete_compositions [propext, Classical.choice, Quot.sound]
+C712 proof gate PASS: Yulang.Goal.GraphCompositionC712.principal_compositions [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ExprEquality.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ExtendedRewrite.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FieldDemand.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FiniteGraphChecksC711.lean
+'Yulang.Goal.FiniteGraphChecksC711.chooses_join_through_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteGraphChecksC711.atom_ceiling_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteGraphChecksC711.demand_has_no_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FiniteGraphPacket.lean
+'Yulang.Goal.FiniteGraphPacket.decoded_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.positive_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.negative_impossibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FiniteLowerGraph.lean
+'Yulang.Goal.FiniteLowerGraph.below_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteLowerGraph.closes_at_slots' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteLowerGraph.finite_witness_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteLowerGraph.exact_when_ready' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteLowerGraph.rejection_is_semantic' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FiniteModelSearch.lean
+'Yulang.Goal.FiniteModelSearch.view_membership' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteModelSearch.search_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteModelSearch.bounded_model_iff' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FiniteNames.lean
+'Yulang.Goal.TypeRelabel.compress' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TypeRelabel.names_le_nodes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TypeRelabel.scheme_fixed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TypeRelabel.compress_models' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TypeRelabel.bounded_names_model' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/FiniteTypeSyntax.lean
