@@ -1,4 +1,5 @@
 import Goal.Lexical
+import Goal.SubtypeWitness
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -6,9 +7,6 @@ set_option autoImplicit false
 namespace Yulang.Goal.LexicalWitness
 
 open Lexical
-
--- The frozen type definitions do not need to change to compare closed types.
-deriving instance DecidableEq for Ty, RecordTy
 
 private def anyModel {n : Nat} : Assignment n := fun _ _ => .any
 
@@ -57,31 +55,171 @@ def proposal (scheme : Scheme) : Assignment scheme.parameters :=
   scheme.bounds.reverse.foldl step anyModel
 
 def checks {n : Nat} (a : Assignment n) : Bound (Fin n) → Bool
-  | .subtype p q => decide (p.subst a = q.subst a)
+  | .subtype p q => SubtypeWitness.check (p.subst a) (q.subst a)
   | .accepts p d => Apply.checkDemand (p.subst a) (d.subst a)
 
 theorem checks_sound {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (ok : checks a b = true) : Apply.Holds a b := by
   cases b with
-  | subtype p q =>
-    have eq : p.subst a = q.subst a := of_decide_eq_true ok
-    rw [Apply.Holds, eq]
-    exact Order.subtype_refl _
+  | subtype p q => exact SubtypeWitness.check_sound _ _ ok
   | accepts p d => exact Apply.checkDemand_sound _ _ ok
 
-def hasWitness (scheme : Scheme) : Bool := scheme.bounds.all (checks (proposal scheme))
 
-theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
-    ∃ type, scheme.Instance type := by
-  let a := proposal scheme
-  refine ⟨scheme.body.subst a, a, passes_compatible _ _ Intro.anyCompatible, ?_, rfl⟩
+private def install {n : Nat} (a : Assignment n) (key : Fin n)
+    (input : Demand) (output : MonoTy) : Assignment n :=
+  fun p i => if i = key then
+    match p with
+    | .producer => output
+    | .demand => input
+  else a p i
+
+private theorem install_ok {n : Nat} (a : Assignment n) (key : Fin n)
+    (input : Demand) (output : MonoTy) (coherent : Intro.Compatible a)
+    (correct : ∀ (casts : CastTable) (depth : Nat) (q : Probe),
+      q.holdsAt casts depth output → q.holdsAt casts depth input) :
+    Intro.Compatible (install a key input output) := by
+  intro i casts k q h
+  by_cases same : i = key
+  · simp [install,same] at h ⊢
+    exact correct casts k q h
+  · simp [install,same] at h ⊢
+    exact coherent i casts k q h
+
+private theorem coversAny (input : Demand) (casts : CastTable) (depth : Nat) (q : Probe)
+    (h : q.holdsAt casts depth (.any : MonoTy)) : q.holdsAt casts depth input := by
+  cases depth <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private def retainCallable {n : Nat} (a : Assignment n) (shape : Ty (Fin n) .producer)
+    (callable : MonoTy) : Assignment n :=
+  match shape with
+  | .param i => install a i (PolarView.demandView callable) callable
+  | _ => a
+
+private theorem retainCallable_ok {n : Nat} (a : Assignment n) (shape : Ty (Fin n) .producer)
+    (callable : MonoTy) (coherent : Intro.Compatible a) :
+    Intro.Compatible (retainCallable a shape callable) := by
+  unfold retainCallable
+  split
+  · exact install_ok _ _ _ _ coherent (PolarView.demandView_guarantees _)
+  · exact coherent
+
+/-- Copy the input and output of an already instantiated callable into the
+fresh call slots. The later constraint check, not this heuristic, licenses the result. -/
+def feedArrow {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
+  | .subtype f (.arrow (.param ik) (.param ok)) =>
+    match f.subst a with
+    | .arrow actual out =>
+      let keep := retainCallable a f (.arrow actual out)
+      install (install keep ik actual .any) ok (PolarView.demandView out) out
+    | _ => a
+  | _ => a
+
+private theorem feedArrow_ok {n : Nat} (a : Assignment n) (bound : Bound (Fin n))
+    (coherent : Intro.Compatible a) : Intro.Compatible (feedArrow a bound) := by
+  unfold feedArrow
+  split
+  · split
+    · exact install_ok _ _ _ _ (install_ok _ _ _ _
+        (retainCallable_ok _ _ _ coherent) (coversAny _))
+        (PolarView.demandView_guarantees _)
+    · exact coherent
+  · exact coherent
+
+/-- Propagate a concrete output demand through an input producer template.
+Some intersections or scope correlations can require a different solution:
+the proposal must pass the complete closed demand check on its final values. -/
+private def pushDemandFor {n : Nat} :
+    Nat → Assignment n → Ty (Fin n) .producer → Demand → Assignment n
+  | 0, a, _, _ => a
+  | fuel+1, a, p, d =>
+    match p,d with
+    | .param i, demand =>
+      let value := PolarView.producerView demand
+      install a i (PolarView.demandView value) value
+    | .arrow _ result, .arrow _ demanded => pushDemandFor fuel a result demanded
+    | .union left right, target =>
+      pushDemandFor fuel (pushDemandFor fuel a left target) right target
+    | _, _ => a
+
+def pushDemand {n : Nat} (a : Assignment n)
+    (p : Ty (Fin n) .producer) (d : Demand) : Assignment n :=
+  pushDemandFor (GroundCheck.nodeCount p) a p d
+
+private theorem pushDemandFor_ok {n : Nat} (fuel : Nat) (a : Assignment n)
+    (p : Ty (Fin n) .producer) (d : Demand) (coherent : Intro.Compatible a) :
+    Intro.Compatible (pushDemandFor fuel a p d) := by
+  induction fuel generalizing a p d with
+  | zero => exact coherent
+  | succ fuel ih =>
+    unfold pushDemandFor
+    split <;> first
+    | exact coherent
+    | exact install_ok _ _ _ _ coherent (PolarView.demandView_guarantees _)
+    | exact ih _ _ _ coherent
+    | exact ih _ _ _ (ih _ _ _ coherent)
+
+private theorem pushDemand_ok {n : Nat} (a : Assignment n)
+    (p : Ty (Fin n) .producer) (d : Demand) (coherent : Intro.Compatible a) :
+    Intro.Compatible (pushDemand a p d) :=
+  pushDemandFor_ok _ _ _ _ coherent
+
+def feedArgument {n : Nat} (a : Assignment n) : Bound (Fin n) → Assignment n
+  | .accepts p d => pushDemand a p (d.subst a)
+  | _ => a
+
+private theorem feedArgument_ok {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (coherent : Intro.Compatible a) : Intro.Compatible (feedArgument a b) := by
+  cases b with
+  | subtype => exact coherent
+  | accepts p d => exact pushDemand_ok a p (d.subst a) coherent
+
+private theorem fold_ok {n : Nat} (update : Assignment n → Bound (Fin n) → Assignment n)
+    (safe : ∀ a b, Intro.Compatible a → Intro.Compatible (update a b))
+    (todo : List (Bound (Fin n))) (a : Assignment n) (good : Intro.Compatible a) :
+    Intro.Compatible (todo.foldl update a) := by
+  induction todo generalizing a with
+  | nil => exact good
+  | cons b bs ih => exact ih _ (safe _ _ good)
+
+/-- A second finite witness proposal, propagating actual callable domains
+before specializing argument views. It never replaces an already valid first
+witness, and it supplies no extra premise to the returned instance relation. -/
+def guidedProposal (scheme : Scheme) : Assignment scheme.parameters :=
+  let heads := scheme.bounds.reverse.foldl feedArrow (proposal scheme)
+  scheme.bounds.foldl feedArgument heads
+
+private theorem guided_ok (scheme : Scheme) : Intro.Compatible (guidedProposal scheme) :=
+  fold_ok feedArgument feedArgument_ok _ _
+    (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible))
+
+def verifies (scheme : Scheme) (a : Assignment scheme.parameters) : Bool :=
+  scheme.bounds.all (checks a)
+
+theorem checked_instance (scheme : Scheme) (a : Assignment scheme.parameters)
+    (good : Intro.Compatible a) (ok : verifies scheme a = true) :
+    scheme.Instance (scheme.body.subst a) := by
+  refine ⟨a,good,?_,rfl⟩
   intro b mem
   have satisfied := checks_sound a b (List.all_eq_true.mp ok b mem)
   cases b <;> exact satisfied
 
-/-- Standalone experimental entry for the lexical packet. The fixed Impl.infer
-does not use it until coverage of its returned schemes is proved. A failed
-witness proposal here does not prove the source is untypable. -/
+theorem guided_instance (scheme : Scheme) (ok : verifies scheme (guidedProposal scheme) = true) :
+    scheme.Instance (scheme.body.subst (guidedProposal scheme)) :=
+  checked_instance scheme _ (guided_ok scheme) ok
+
+def hasWitness (scheme : Scheme) : Bool :=
+  verifies scheme (proposal scheme) || verifies scheme (guidedProposal scheme)
+
+theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
+    ∃ type, scheme.Instance type := by
+  by_cases fast : verifies scheme (proposal scheme) = true
+  · exact ⟨_,checked_instance scheme _ (passes_compatible _ _ Intro.anyCompatible) fast⟩
+  · have guided : verifies scheme (guidedProposal scheme) = true := by
+      simpa [hasWitness,fast] using ok
+    exact ⟨_,guided_instance scheme guided⟩
+
+/-- The lexical path used at the fixed entry. A failed witness proposal
+is not a proof that the source is untypable. -/
 def run (env : Env) (e : Expr) : Option Scheme :=
   match generate env e with
   | some scheme => if hasWitness scheme then some scheme else none

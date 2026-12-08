@@ -5,12 +5,12 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.CastExtension
 
-private def fieldAt {p : Polarity} : RecordTy Empty p → Nat → Option (Ty Empty p)
+def fieldAt {p : Polarity} : RecordTy Empty p → Nat → Option (Ty Empty p)
   | .nil, _ => none
   | .cons label type tail, q =>
     if label = q then some type else fieldAt tail q
 
-private theorem fieldAt_size {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
+theorem fieldAt_size {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
     (type : Ty Empty p) (found : fieldAt fields label = some type) :
     sizeOf type < sizeOf fields := by
   revert label type
@@ -53,7 +53,7 @@ private theorem step_field {p : Polarity} (casts : CastTable)
     · simp [same,fieldAt]
     · simpa [same,fieldAt] using ih
 
-private theorem holds_field {p : Polarity} (casts : CastTable) (n : Nat)
+theorem holds_field {p : Polarity} (casts : CastTable) (n : Nat)
     (fields : RecordTy Empty p) (label : Nat) (q : Probe) :
     Probe.holdsAt casts n (.record fields) (.field label q) ↔
       ∃ type, fieldAt fields label = some type ∧ Probe.holdsAt casts n type q := by
@@ -65,11 +65,11 @@ private theorem producer_union {p q : MonoTy} (casts : CastTable) (n : Nat) (pro
   cases n <;> cases probe <;> try exact True.intro
   all_goals exact ⟨left,right⟩
 
-private theorem triv {p : Polarity} (casts : CastTable) (k : Nat) (t : Ty Empty p) :
+theorem triv {p : Polarity} (casts : CastTable) (k : Nat) (t : Ty Empty p) :
     Probe.holdsAt casts k t .trivial := by
   cases t <;> cases k <;> exact True.intro
 
-private theorem erase_depth_result (source : Demand) (target : MonoTy) (required : MonoTy)
+theorem erase_depth_result (source : Demand) (target : MonoTy) (required : MonoTy)
     (wanted : Demand)
     (h : Accepts CastTable.empty (.arrow source target) (.arrow required wanted)) :
     Accepts CastTable.empty required source := by

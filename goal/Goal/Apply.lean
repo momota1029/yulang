@@ -1,5 +1,6 @@
 import Goal.Intro
 import Goal.Order
+import Goal.GroundCheck
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -156,46 +157,12 @@ theorem combine_instances (fn arg : Scheme)
   · change (output.subst (fun _ i => .param (leftIndex arg.parameters i))).subst a = codom
     rw [subst_rename (leftIndex arg.parameters) a output, leftRead, outputEq]
 
-/-- This fast witness checker recognizes only immediately verifiable closed
-demands. Failure here is NOT a decision that the scheme is uninhabited. -/
-def checkDemand (p : MonoTy) (d : Demand) : Bool :=
-  match p, d with
-  | .never, _ => true
-  | _, .any => true
-  | .int, .int | .bool, .bool | .unit, .unit => true
-  | .nominal i, .nominal j => i == j
-  | _, _ => false
-
-private theorem demandAny (p : MonoTy) : Accepts CastTable.empty p .any := by
-  intro k q h
-  cases k <;> cases q <;> simp_all [Probe.holdsAt, Probe.step]
-
-private theorem equalHeadInt : Accepts CastTable.empty .int .int := by
-  intro k q h
-  cases k <;> cases q <;> exact h
-
-private theorem equalHeadBool : Accepts CastTable.empty .bool .bool := by
-  intro k q h
-  cases k <;> cases q <;> exact h
-
-private theorem equalHeadUnit : Accepts CastTable.empty .unit .unit := by
-  intro k q h
-  cases k <;> cases q <;> exact h
-
-private theorem equalHeadNominal (i : Nat) : Accepts CastTable.empty (.nominal i) (.nominal i) := by
-  intro k q h
-  cases k <;> cases q <;> exact h
+/-- Exact ground checking for the core's empty cast table. -/
+abbrev checkDemand := GroundCheck.accepts
 
 theorem checkDemand_sound (p : MonoTy) (d : Demand)
-    (checked : checkDemand p d = true) : Accepts CastTable.empty p d := by
-  cases p <;> cases d <;> simp [checkDemand] at checked
-  all_goals first
-    | exact Order.never_accepts_all_demands _ _
-    | exact demandAny _
-    | exact equalHeadInt
-    | exact equalHeadBool
-    | exact equalHeadUnit
-    | subst_vars; exact equalHeadNominal _
+    (checked : checkDemand p d = true) : Accepts CastTable.empty p d :=
+  (GroundCheck.accepts_iff p d).mp checked
 
 private def defaultView {n : Nat} : (p : Polarity) → Fin n → Ty Empty p :=
   fun _ _ => .any

@@ -59,6 +59,69 @@ theorem self_application_at_entry :
       LexicalWitness.selfScheme.Instance (.arrow (.inter .int (.arrow .int .bool)) .bool) :=
   ⟨rfl,LexicalWitness.self_application_has_finite_instance⟩
 
+private def expectsFunction : Signature := ⟨0,.arrow (.arrow .int .int) .bool⟩
+private def fixedFunction : Signature := ⟨0,.arrow .int .int⟩
+private def higherEnvironment : Env := ⟨[expectsFunction,fixedFunction], []⟩
+private def higherSource : Expr := .app (.var 0) (.lam (.var 0))
+
+#guard succeeds higherEnvironment (.app (.var 0) (.var 1))
+#guard succeeds higherEnvironment higherSource
+#guard !succeeds higherEnvironment (.app (.var 0) litBool)
+#guard !succeeds empty (.app LexicalWitness.selfApplication litInt)
+
+#guard GroundCheck.accepts (Ty.arrow .int .int) (Ty.arrow .int .int)
+#guard GroundCheck.accepts
+  (Ty.record (.cons 5 .int (.cons 5 .bool .nil)))
+  (Ty.record (.cons 5 .int .nil))
+#guard !GroundCheck.accepts
+  (Ty.record (.cons 5 .int (.cons 5 .bool .nil)))
+  (Ty.record (.cons 5 .bool .nil))
+#guard !GroundCheck.accepts (Ty.union .int .bool) .bool
+
+private def higherScheme : Scheme :=
+  ⟨4, [.subtype (.arrow (.arrow .int .int) .bool) (.arrow (.param 0) (.param 1)),
+       .accepts (.arrow (.param 3) (.param 3)) (.param 0)], .param 1⟩
+
+/-- Passing the inferred identity to a function with a fixed higher-order
+demand succeeds at the real entry and retains a Boolean result instance. -/
+theorem higher_application_returns_bool :
+    Impl.infer higherEnvironment higherSource = .ok higherScheme ∧
+      higherScheme.Instance .bool := by
+  constructor
+  · rfl
+  · have concrete : higherScheme.body.subst (LexicalWitness.guidedProposal higherScheme) = .bool := rfl
+    simpa only [concrete] using LexicalWitness.guided_instance higherScheme rfl
+
+private def separatesInstances : Signature :=
+  ⟨0,.arrow (.arrow .int .int) (.arrow (.arrow .bool .bool) .unit)⟩
+private def twoUseEnvironment : Env := ⟨[separatesInstances,rankOne],[]⟩
+#guard succeeds twoUseEnvironment (.app (.app (.var 0) (.var 1)) (.var 1))
+#guard succeeds empty (.lam (.lam (.app (.var 1) (.app (.var 1) (.var 0)))))
+#guard succeeds empty (.app LexicalWitness.selfApplication identity)
+
+private def ordinaryEnum : Env := ⟨[],[⟨[[],[.int,.bool]]⟩]⟩
+#guard succeeds ordinaryEnum (.ctor 0 0)
+#guard succeeds ordinaryEnum (.ctor 0 1)
+#guard succeeds ordinaryEnum (.app (.app (.ctor 0 1) litInt) litBool)
+#guard !succeeds ordinaryEnum (.app (.ctor 0 1) litBool)
+#guard !succeeds ordinaryEnum (.ctor 0 2)
+#guard !succeeds ordinaryEnum (.ctor 1 0)
+
+theorem enum_payload_constructor :
+    Impl.infer ordinaryEnum (.ctor 0 1) = .ok (MonomorphicCtor.schemeOf 0 [.int,.bool]) ∧
+      (MonomorphicCtor.schemeOf 0 [.int,.bool]).Instance
+        (.arrow .int (.arrow .bool (.nominal 0))) :=
+  ⟨rfl,(MonomorphicCtor.instance_iff _ _ _).mpr rfl⟩
+
+private def bottomEnv : Env := ⟨[⟨0,.never⟩],[]⟩
+
+theorem bottom_callee_returns :
+    ∃ scheme, Impl.infer bottomEnv (.app (.var 0) litInt) = .ok scheme := by
+  -- The literal contributes no slot, so the source-computed budget is three.
+  refine ⟨⟨3,[.subtype .never (.arrow (.param 0) (.param 1)),.accepts .int (.param 0)],
+    .param 1⟩,?_⟩
+  rfl
+
 /-- Existing declarative record typing is still outside the implemented
 entry. The following is an obstruction only for this partial implementation. -/
 theorem record_gap :

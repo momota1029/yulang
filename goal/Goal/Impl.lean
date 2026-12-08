@@ -2,6 +2,7 @@ import Goal.Order
 import Goal.Intro
 import Goal.Apply
 import Goal.LexicalWitness
+import Goal.MonomorphicCtor
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -32,12 +33,18 @@ def applyInferred : Except InferError Scheme → Except InferError Scheme →
     | none => .error .untypable
   | _, _ => .error .untypable
 
+def inferCtor (env : Env) (family tag : Nat) : Except InferError Scheme :=
+  match MonomorphicCtor.emit env family tag with
+  | some scheme => .ok scheme
+  | none => .error .untypable
+
 /-- Executable inference under construction. Literals, variable lookup and
 lambda introduction return schemes; application constructs an argument bound
 for an available arrow and checks that its resulting scheme has an instance. -/
 def inferFast (env : Env) : Expr → Except InferError Scheme
   | .lit value => .ok (literalScheme value)
   | .app fn arg => applyInferred (inferFast env fn) (inferFast env arg)
+  | .ctor family tag => inferCtor env family tag
   | expr => inferIntro env expr
 
 /-- A closed literal scheme has exactly the authored base instance. -/
@@ -126,6 +133,14 @@ theorem fast_returns_are_sound : Sound inferFast := by
     change Except.ok (literalScheme v) = Except.ok scheme at actual
     cases actual
     exact (literal_return_is_checked env v).2
+  case ctor =>
+    intro family tag scheme actual
+    cases found : MonomorphicCtor.emit env family tag with
+    | none => simp [inferFast,inferCtor,found] at actual
+    | some ctorScheme =>
+      simp [inferFast,inferCtor,found] at actual
+      subst scheme
+      exact MonomorphicCtor.emit_sound env family tag ctorScheme found
   case app =>
     intro ef ea ifn iarg scheme actual
     cases hf : inferFast env ef with
@@ -167,5 +182,11 @@ theorem implemented_returns_are_sound : Sound infer := by
       simp [fast,lex] at actual
       subst scheme
       exact LexicalWitness.run_sound env expr result lex
+
+theorem complete_on_constructor (env : Env) (family tag : Nat) (out : MonoTy)
+    (typed : Typing env (.ctor family tag) out) :
+    ∃ scheme, infer env (.ctor family tag) = .ok scheme := by
+  obtain ⟨s,declared⟩ := MonomorphicCtor.emit_complete env family tag out typed
+  exact ⟨s,by simp [infer,inferFast,inferCtor,declared]⟩
 
 end Yulang.Goal.Impl

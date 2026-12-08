@@ -7,7 +7,7 @@ set_option autoImplicit false
 namespace Yulang.Goal.ApplyPrincipal
 
 private def AtCallBoundary : Expr → Prop
-  | .var _ | .lit _ | .lam _ | .app _ _ => True
+  | .var _ | .lit _ | .lam _ | .app _ _ | .ctor _ _ => True
   | _ => False
 
 private def NegativeAtRoot (env : Env) (scope : List Binding) (expr : Expr) :
@@ -169,6 +169,14 @@ theorem returnedFast_is_principal (env : Env) (expr : Expr) :
   case lam =>
     intro body _ s actual t typed
     exact reuseIntro env _ s (fitIntroOfHit env _ s actual) actual t typed
+  case ctor =>
+    intro family tag scheme actual out typed
+    cases found : MonomorphicCtor.emit env family tag with
+    | none => simp [Impl.inferFast,Impl.inferCtor,found] at actual
+    | some result =>
+      simp [Impl.inferFast,Impl.inferCtor,found] at actual
+      subst scheme
+      exact MonomorphicCtor.emitted_principal env family tag result found out typed
   case app =>
     intro ef ea fnSmall argSmall s actual t typed
     cases fHit : Impl.inferFast env ef with
