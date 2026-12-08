@@ -1,0 +1,11 @@
+'Yulang.Goal.NextFreeProducerC712.prune_equisatisfiable' depends on axioms: [propext, Quot.sound]
+[some (7, 3, none, 2, some true), some (7, 3, some false, 2, some false)]
+'Yulang.Goal.NextFreeProducerC712.sweep_equisatisfiable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.NextFreeProducerC712.sweep_stabilizes' depends on axioms: [propext, Quot.sound]
+[some (some true), some (some false), some none]
+'Yulang.Goal.NextFreeProducerC712.tryAfterUnknown' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.NextFreeProducerC712.exact_yes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.NextFreeProducerC712.exact_no' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.NextFreeProducerC712.complete_if_swept_supported' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
