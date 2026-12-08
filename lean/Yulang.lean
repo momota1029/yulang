@@ -11657,3 +11657,9 @@ import Yulang.I146WideScalarScopeC700
 import Yulang.I146WideScalarExactC700
 import Yulang.I146WideScalarReadbackC700
 import Yulang.I146WideBoundaryControlsC700
+
+import Yulang.I146CheckedReadbackTotalC700
+import Yulang.I146OrdinarySyntaxNamesC700
+import Yulang.I146SourceOnlyScalarProfileC700
+import Yulang.I146ScalarProfileCoverageC700
+import Yulang.I146ScalarProfileReadbackC700

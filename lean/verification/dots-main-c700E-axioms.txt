@@ -1,0 +1,15 @@
+'Yulang.I146.C700.ReadbackTotal.clean_code_slots' depends on axioms: [propext]
+'Yulang.I146.C700.ReadbackTotal.no_gate_loss_from_numbering' depends on axioms: [propext]
+'Yulang.I146.C700.ReadbackTotal.checked_total_given_surface' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ReadbackTotal.existing_subst' does not depend on any axioms
+'Yulang.I146.C700.ReadbackTotal.code_clear_subst' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ReadbackTotal.abstract_plan_clear' depends on axioms: [propext, Quot.sound]
+'Yulang.I146.C700.ReadbackTotal.abstract_plan_existing' does not depend on any axioms
+'Yulang.I146.C700.Profile.width_matches' depends on axioms: [propext]
+'Yulang.I146.C700.Profile.field_matches' depends on axioms: [propext]
+'Yulang.I146.C700.Profile.layout_gives_walk' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Profile.source_profile_compiles' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Profile.data_slice_total_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Profile.actual_data_first_total_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.I146.C700.Profile.original_scalar_positive_controls_have_source_membership' depends on axioms: [propext]
+'Yulang.I146.C700.Profile.wider_success_is_not_used_as_membership' depends on axioms: [propext]
