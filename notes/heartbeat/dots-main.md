@@ -3,10 +3,10 @@
 cycle: 710
 status: running
 started: 2026-12-08T20:34:53.851Z
-updated: 2026-12-08T20:34:53.851Z
-elapsed_min: 0.00
-activity: Refreshed I-148 and C709 completion; replaying the exact source and working on default case arms and finite model search.
+updated: 2026-12-08T20:44:53.852Z
+elapsed_min: 10.00
+activity: Published and read back 19 checked files for default arms, scoped floating, and recursive projection sharing. Working on finite-name equivariance.
 workspace: /tmp/yulang-goal-c710
 last_local_commit: none
-last_verified_code_commit: 6123879d3111bf5a558aade6994d96bcb03647e3
-resume_hint: Verify the retained C709 source manifest and preserve the four fixed files. Connect checked multi-default arms to the actual solver.
+last_verified_code_commit: fa61eb1bdfe4461d93cae02213e155458cdc78a0
+resume_hint: C710 stage 1 passed all 109 focused jobs. Preserve this checkpoint; continue label/family renaming proof before cold readback.
