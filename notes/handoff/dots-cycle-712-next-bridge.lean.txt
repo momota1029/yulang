@@ -348,4 +348,20 @@ def trialsM (limit : Nat) : Nat × Nat × Nat × Nat :=
 #eval trialsM 16
 #guard (trialsM 16).2.2.2 == 0
 
+
+def capsM (n : Nat) (a b : Bool) :=
+  let s := family n a b true 0
+  (s.parameters,s.bounds.length,(sweep s.bounds.length s).bounds.length,tryAfterUnknown s)
+
+#eval [capsM 63 true true,capsM 63 true false,capsM 64 true true]
+#guard capsM 63 true true == (64,65,2,some true)
+#guard capsM 63 true false == (64,65,2,some false)
+#guard capsM 64 true true == (65,66,2,none)
+
+def cappedEdges : Scheme :=
+  ⟨1, List.replicate 129 (.accepts (.param 0) .int),.param 0⟩
+
+#guard (sweep cappedEdges.bounds.length cappedEdges).bounds.isEmpty
+#guard tryAfterUnknown cappedEdges == none
+
 end Yulang.Goal.NextFreeProducerC712
