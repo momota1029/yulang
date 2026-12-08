@@ -1,0 +1,219 @@
+'Yulang.Goal.RecordMeetChecksC710.packet_is_accepted_exactly' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RecordOrder.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RecordUnion.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RecordUnionChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/Records.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RelayDiagnosticC707.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RemainingC706.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RemainingC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/RigidJoinChecksC712.lean
+'Yulang.Goal.RigidJoinChecksC712.typed_two_rigid_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.joined_callable_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SchemeRelabel.lean
+'Yulang.Goal.TypeRelabel.holds_iff' depends on axioms: [propext]
+'Yulang.Goal.TypeRelabel.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.TypeRelabel.subtype_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TypeRelabel.coherence_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TypeRelabel.relabel_nodeCount' depends on axioms: [propext]
+'Yulang.Goal.TypeRelabel.instance_iff' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ScopeEquiv.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/ScopeRewrite.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SearchChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedAlias.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedCertificate.lean
+'Yulang.Goal.SharedCertificate.definition_expands' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedCertificate.certificate_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedCertificate.tower_verified' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedDemandCertificate.lean
+'Yulang.Goal.SharedDemandCertificate.matches_expansion' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedDemandCertificate.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedDemandChecksC711.lean
+'Yulang.Goal.SharedDemandChecksC711.tower_budget' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedDemandChecksC711.tower_positive_probe_semantic' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedFields.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedGroundModel.lean
+'Yulang.Goal.SharedGroundModel.tower_table_size' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedGroundModel.tower_table_expansion' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedGroundModel.tower_table_is_model' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedHeight.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedInferenceWitness.lean
+'Yulang.Goal.SharedInferenceWitness.checks' depends on axioms: [propext]
+'Yulang.Goal.SharedInferenceWitness.witnessed' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedMono.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedMonoCoverage.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedMonoLocality.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedRecordCertificate.lean
+'Yulang.Goal.SharedRecordCertificate.compare_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_certificate_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SharedSourceChecksC711.lean
+'Yulang.Goal.SharedSourceChecksC711.checked_emission_reaches_public_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedSourceChecksC711.checked_source_return_covers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedSourceChecksC711.every_double_read_is_typed' depends on axioms: [propext, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SingleCase.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/Smoke.lean
+"ok"
+"ok"
+"ok"
+"untypable"
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SourceModelDepth.lean
+'Yulang.Goal.SourceModelDepth.path_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SourceModelDepth.projection_readback' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SourceModelDepth.source_packet_needs_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SourceModelDepth.program_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SourceModelDepth.program_packet_has_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SourceModelDepth.exact_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/Spec.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SubtypeWitness.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/SynthesizeShared.lean
+'Yulang.Goal.SynthesizeShared.returns_verified' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SynthesizeShared.inhabited_if_solved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SynthesizeShared.binary_solver_returns_shared_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SynthesizeShared.has_no_forward_shortcut' depends on axioms: [propext]
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/TaggedCaseChecksC709.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/TypeRelabel.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/TypingLayer.lean
+
+STRICT lake env lean --trust=0 -DwarningAsError=true Goal/UnionChecksC708.lean
+
+DIRECT PUBLIC AXIOM AUDIT
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RemainingC709.fixed_goal_iff_completeness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MixedMono.emit_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.locality' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MixedMono.typed_plain_has_ground_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ProjectionGraph.propose' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.bucketSaturate' depends on axioms: [propext]
+'Yulang.Goal.DemandContainment.soundAt' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.DemandContainment.demand_arrow_iff' depends on axioms: [propext]
+'Yulang.Goal.DemandContainment.prepared_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SubtypeWitness.higher_order_check_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SubtypeWitness.check_exact_on_fragment' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.DemandContainmentChecksC711.nested_call_is_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DemandContainmentChecksC711.reverse_order_is_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DemandContainmentChecksC711.packet_has_an_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GroundDepth.eval_exact_at_depth' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedAlias.alias_decreases' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedAlias.root_is_head' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedHeight.expansion_height' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedDemandCertificate.matches_expansion' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedDemandCertificate.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_certificate_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SynthesizeShared.binary_solver_returns_shared_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedDemandChecksC711.tower_budget' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedDemandChecksC711.tower_positive_probe_semantic' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.instance_readback' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.reversed_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.coalesces_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedSourceChecksC711.every_double_read_is_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedSourceChecksC711.checked_source_return_covers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.BottomCertificateC711.has_instance' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.BottomCertificateC711.forced_cycle_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteLowerGraph.closes_at_slots' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteLowerGraph.finite_witness_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.decoded_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.positive_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.negative_impossibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.supported_check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.exact_graph_negative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphCompletenessC711.graph_fragment_search_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphCompletenessC711.complete_graph_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphCompletenessC711.complete_prepared_graph_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CaseArgumentChecksC711.original_call_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FormalRelayChecksC711.original_source_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FormalRelayChecksC711.identity_source_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.checked_formal_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SourceModelDepth.exact_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.priority_preserves_result' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.CapturedRecordPriorityC711.source_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+I-148 §5 gate PASS: [propext, Quot.sound]
+Spec closure = 653 official toolchain modules
+'Yulang.Goal.ProducerBranchBounds.same_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.JoinedProjectionChecksC711.typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.split_projection_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+INDEPENDENT PREVIOUS NUMERIC AND SHARED-TYPE DIFFERENTIALS
+("GRAPH_FINITE_BITSET_ORACLE", 1024)
+("SYMBOLIC_VS_EXPANDED_DEMAND_ORACLE", 576)
+true
+some (12, 6, 8, true)
+'Yulang.Goal.JoinedCallableProbeC711.independent_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+true
+some (16, 8, 12, false)
+'Yulang.Goal.JoinedCallableSharedProbeC711.independent_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+INDEPENDENT DEMAND CLOSURE / FLOYD ORACLE
+[(204, 308, 0), (210, 302, 0), (191, 321, 0), (182, 330, 0)]
+[some (63, 22, some true, true), some (63, 22, some false, false)]
+
+COMPUTATIONAL GUARDS
+415
+
+PLACEHOLDER SCAN
+Goal/Main.lean:9:set_option warn.sorry false in
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+All immutable Git blob IDs verified after strict checks.
