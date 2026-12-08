@@ -1,0 +1,14 @@
+import Yulang.I146C700Conformance
+open Yulang.I146.C700.Certified
+open Yulang.I146.C700.Conformance
+#print axioms data_scheme_exact
+#print axioms combine_every_model
+#print axioms assembly_one_scheme
+#print axioms assembly_exact_on_test
+#print axioms assembly_rejection_safe_anywhere
+#print axioms unknown_typed_is_real_residual
+#print axioms data_assembly_actual_branch
+#print axioms data_assembly_rejects_nonboolean
+#print axioms data_assembly_keeps_historical_union_residual
+#print axioms callback_real_resume_still_matches
+#print axioms eight_examples_currently_through_common_check
