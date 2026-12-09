@@ -906,8 +906,9 @@ private theorem grounded_exact (s : Scheme) (answer : Bool)
         ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first initial))
 
 def residualDecision (s : Scheme) : Option Bool :=
-  (FiniteRecordNetwork.checkFixedOutputs s).orElse
-    (fun _ => (oldResidualDecision s).orElse (fun _ => groundedDecision s))
+  (FiniteRecordNetwork.checkFixedOutputs s).orElse (fun _ =>
+    (OpenOutputTrace.decision s).orElse (fun _ =>
+      (oldResidualDecision s).orElse (fun _ => groundedDecision s)))
 
 private theorem residual_exact (s : Scheme) (answer : Bool)
     (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
@@ -917,12 +918,18 @@ private theorem residual_exact (s : Scheme) (answer : Bool)
     subst v
     exact FiniteRecordNetwork.check_fixed_outputs_exact _ _ fixed
   | none =>
-    cases h : oldResidualDecision s with
-    | none => exact grounded_exact s answer (by simpa [residualDecision,fixed,h] using got)
+    cases openCall : OpenOutputTrace.decision s with
     | some v =>
-      have equal : v = answer := by simpa [residualDecision,fixed,h] using got
+      have eq : v = answer := by simpa [residualDecision,fixed,openCall] using got
       subst v
-      exact old_residual_exact s answer h
+      exact OpenOutputTrace.decision_exact _ _ openCall
+    | none =>
+      cases h : oldResidualDecision s with
+      | none => exact grounded_exact s answer (by simpa [residualDecision,fixed,openCall,h] using got)
+      | some v =>
+        have equal : v = answer := by simpa [residualDecision,fixed,openCall,h] using got
+        subst v
+        exact old_residual_exact s answer h
 
 theorem residual_from_grounded (s : Scheme) (v : Bool)
     (hit : groundedDecision s = some v) : residualDecision s = some v := by
@@ -932,19 +939,23 @@ theorem residual_from_grounded (s : Scheme) (v : Bool)
     cases direct : FiniteRecordNetwork.checkFixedOutputs s with
     | some w => simp [residualDecision,direct] at checked
     | none =>
-      cases earlier : oldResidualDecision s with
-      | some w => simp [residualDecision,direct,earlier] at checked
-      | none => simp [residualDecision,direct,earlier,hit] at checked
+      cases openCall : OpenOutputTrace.decision s with
+      | some w => simp [residualDecision,direct,openCall] at checked
+      | none =>
+        cases earlier : oldResidualDecision s with
+        | some w => simp [residualDecision,direct,openCall,earlier] at checked
+        | none => simp [residualDecision,direct,openCall,earlier,hit] at checked
   | some w =>
     have agrees := (residual_exact s w checked).trans trueIff.symm
     have eq : w = v := by cases v <;> cases w <;> simp_all
     rw [eq]
 
 /-- The actual post-normalization residual can be classified without
-running a satisfiability test. A bounded normalization pass only
-changes which closed call domains the grammar can see. -/
+running a satisfiability test. The closed-domain and open-slot
+grammars are read directly; bounded grounding remains a separate route. -/
 def exactOutputGrammar (s : Scheme) : Bool :=
   if FiniteRecordNetwork.fixedOutputGrammar s then true
+  else if OpenOutputTrace.recognized s then true
   else if s.bounds.length > 128 then false
   else (GroundedPort.groundAny s).any (fun first =>
     FiniteRecordNetwork.fixedOutputGrammar (GroundedPort.groundPorts (min 16 s.parameters) first))
@@ -953,22 +964,29 @@ theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGramma
     (model : ∃ t, s.Instance t) : residualDecision s = some true := by
   by_cases direct : FiniteRecordNetwork.fixedOutputGrammar s = true
   · simp only [residualDecision,FiniteRecordNetwork.fixed_output_passes_of_model s direct model,Option.orElse_some]
-  · by_cases beyond : s.bounds.length > 128
-    · simp [exactOutputGrammar,direct,beyond] at belongs
-    · cases h : GroundedPort.groundAny s with
-      | none => simp [exactOutputGrammar,direct,beyond,h] at belongs
-      | some first =>
-        let rewritten := GroundedPort.groundPorts (min 16 s.parameters) first
-        have grammar : FiniteRecordNetwork.fixedOutputGrammar rewritten = true := by
-          simpa [exactOutputGrammar,direct,beyond,h,rewritten] using belongs
-        have existsModel : ∃ t, rewritten.Instance t :=
-          ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first h)).mpr model
-        have passes := FiniteRecordNetwork.fixed_output_passes_of_model rewritten grammar existsModel
-        apply residual_from_grounded
-        have turned : afterGrounding rewritten = some true := by
-          simp only [afterGrounding,passes,Option.orElse_some]
-        simpa [groundedDecision,beyond,h,rewritten] using turned
-
+  · by_cases openCall : OpenOutputTrace.recognized s = true
+    · have accepted := OpenOutputTrace.recognized_model_accepted s openCall model
+      cases earlier : FiniteRecordNetwork.checkFixedOutputs s with
+      | none => simp only [residualDecision,earlier,accepted,Option.orElse_none,Option.orElse_some]
+      | some v =>
+        have eq := (FiniteRecordNetwork.check_fixed_outputs_exact _ _ earlier).mpr model
+        subst v
+        simp only [residualDecision,earlier,Option.orElse_some]
+    · by_cases beyond : s.bounds.length > 128
+      · simp [exactOutputGrammar,direct,openCall,beyond] at belongs
+      · cases h : GroundedPort.groundAny s with
+        | none => simp [exactOutputGrammar,direct,openCall,beyond,h] at belongs
+        | some first =>
+          let rewritten := GroundedPort.groundPorts (min 16 s.parameters) first
+          have grammar : FiniteRecordNetwork.fixedOutputGrammar rewritten = true := by
+            simpa [exactOutputGrammar,direct,openCall,beyond,h,rewritten] using belongs
+          have existsModel : ∃ t, rewritten.Instance t :=
+            ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first h)).mpr model
+          have passes := FiniteRecordNetwork.fixed_output_passes_of_model rewritten grammar existsModel
+          apply residual_from_grounded
+          have turned : afterGrounding rewritten = some true := by
+            simp only [afterGrounding,passes,Option.orElse_some]
+          simpa [groundedDecision,beyond,h,rewritten] using turned
 
 /-- Direct record networks can be decided before expanding any
 structural proposals. Other packets still use their exact residual. -/

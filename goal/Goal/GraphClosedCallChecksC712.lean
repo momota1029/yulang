@@ -1206,4 +1206,19 @@ private abbrev callbackPairTerm : Expr :=
 #guard (Impl.infer (callbackPairEnv .never) callbackPairTerm).isOk
 #guard !(Impl.infer (callbackPairEnv .int) callbackPairTerm).isOk
 
+/-- The same inferred parameter is a call argument and its result,
+so closing only isolated arguments cannot decide this source. -/
+private abbrev ownStateContract : Signature :=
+  ⟨1,.arrow (.record [(0,.param 0),(1,.arrow (.param 0) (.param 0)),
+    (2,.arrow (.param 0) (.arrow (.param 0) (.param 0)))]) .unit⟩
+
+private abbrev ownStateEnv (d r : AnnotationTy (Fin 0)) : Env :=
+  ⟨[ownStateContract,⟨0,.record [(9,.never),(10,.arrow d r)]⟩],[]⟩
+private abbrev ownStateTerm : Expr :=
+  .lam (.app choose (.record [(0,.var 2),(1,callback),(2,reader)]))
+
+#guard (Impl.infer (ownStateEnv (.record []) .never) ownStateTerm).isOk
+#guard !(Impl.infer (ownStateEnv (.record []) .int) ownStateTerm).isOk
+#guard !(Impl.infer (ownStateEnv (.record [(11,.bool)]) .never) ownStateTerm).isOk
+
 end Yulang.Goal.OpenArrowCycle
