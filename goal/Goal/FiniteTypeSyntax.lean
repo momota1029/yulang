@@ -15578,18 +15578,31 @@ structure Pair where
   producer : MonoTy
   demand : Demand
 
-private def pad : Nat → MonoTy → MonoTy
+private def pad {α : Type} : Nat → Ty α .producer → Ty α .producer
   | 0,t => t
   | k+1,t => .arrow .any (pad k t)
 
 private def offered (q : Pair) (amount : Nat) : MonoTy :=
   .arrow q.demand (pad amount q.producer)
 
-def Realizes {n : Nat} (g : Cluster n) (a : Fin n → Pair) : Prop :=
+private def paddedReturn {n : Nat} (g : Cluster n) (i : Fin n) (q : Pair) : MonoTy :=
+  pad (g.padding i) q.producer
+
+private def relayOffer {n : Nat} (returns : Fin n → Pair → MonoTy) (i : Fin n) (q : Pair) : MonoTy :=
+  .arrow q.demand (returns i q)
+
+/-- Only the formal parameter is constrained to be the node's own demand.
+The offered result can be any finite producer expression in that node's
+pair. A caller may close over a fixed exterior in the returns function. -/
+def RealizesWith {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy)
+    (a : Fin n → Pair) : Prop :=
   (∀ i, ObsCoherent (a i).demand (a i).producer) ∧
-  (∀ i j, Accepts CastTable.empty (offered (a i) (g.padding i)) (a j).demand) ∧
+  (∀ i j, Accepts CastTable.empty (relayOffer returns i (a i)) (a j).demand) ∧
   (∀ i j, j ∈ g.requests i →
-    Accepts CastTable.empty (a i).producer (.arrow (offered (a j) (g.padding j)) .any))
+    Accepts CastTable.empty (a i).producer (.arrow (relayOffer returns j (a j)) .any))
+
+def Realizes {n : Nat} (g : Cluster n) (a : Fin n → Pair) : Prop :=
+  RealizesWith g (paddedReturn g) a
 
 private def fromRequests : List MonoTy → Pair
   | [] => ⟨.any,.any⟩
@@ -15597,20 +15610,20 @@ private def fromRequests : List MonoTy → Pair
 
 /-- Build from strictly earlier demands only; the rank is a certificate
 of structural dependency, not a search depth or type size budget. -/
-def construct {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+private def constructWith {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy) (rank : Fin n → Nat)
     (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) (i : Fin n) : Pair :=
   fromRequests ((g.requests i).attach.map fun j =>
-    offered (construct g rank strict j.val) (g.padding j.val))
+    relayOffer returns j.val (constructWith g returns rank strict j.val))
 termination_by rank i
 decreasing_by exact strict i j.val j.property
 
-private theorem constructor_eq {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+private theorem constructor_eq {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy) (rank : Fin n → Nat)
     (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) (i : Fin n) :
-    construct g rank strict i =
-      fromRequests ((g.requests i).map (fun j => offered (construct g rank strict j) (g.padding j))) := by
-  rw [construct]
+    constructWith g returns rank strict i =
+      fromRequests ((g.requests i).map (fun j => relayOffer returns j (constructWith g returns rank strict j))) := by
+  rw [constructWith]
   congr 1
-  exact List.attach_map_val (l := g.requests i) (f := fun j => offered (construct g rank strict j) (g.padding j))
+  exact List.attach_map_val (l := g.requests i) (f := fun j => relayOffer returns j (constructWith g returns rank strict j))
 
 private theorem request_pairs_are_paired (xs : List MonoTy) :
     ObsCoherent (fromRequests xs).demand (fromRequests xs).producer := by
@@ -15639,38 +15652,47 @@ private theorem request_source_can_call (qs : List MonoTy) (p : MonoTy) (here : 
     · exact ((join_lower_exact _ _).mp (canonical_greatest _).1) p here
     · exact FunctionOrder.acceptsAny _ _
 
-private theorem all_cluster_edges {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+private theorem all_cluster_edges {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy) (rank : Fin n → Nat)
     (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) (i j : Fin n) :
-    Accepts CastTable.empty (offered (construct g rank strict i) (g.padding i))
-      (construct g rank strict j).demand := by
-  rw [constructor_eq g rank strict j]
+    Accepts CastTable.empty (relayOffer returns i (constructWith g returns rank strict i))
+      (constructWith g returns rank strict j).demand := by
+  rw [constructor_eq g returns rank strict j]
   cases found : g.requests j with
   | nil => exact FunctionOrder.acceptsAny _ _
   | cons q qs =>
-    let offers := (q::qs).map fun k => offered (construct g rank strict k) (g.padding k)
-    change Accepts CastTable.empty (.arrow (construct g rank strict i).demand
-      (pad (g.padding i) (construct g rank strict i).producer)) (.arrow (signedCutBridge offers) .any)
+    let offers := (q::qs).map fun k => relayOffer returns k (constructWith g returns rank strict k)
+    change Accepts CastTable.empty (.arrow (constructWith g returns rank strict i).demand
+      (returns i (constructWith g returns rank strict i))) (.arrow (signedCutBridge offers) .any)
     apply FunctionOrder.arrow_accepts_intro
     · refine (signed_cut_bridge_accepts _ _).mpr ?_
       intro source member
       obtain ⟨k,here,rfl⟩ := List.mem_map.mp member
       have enc : k ∈ g.requests j := found ▸ here
       have dec := strict j k enc
-      exact all_cluster_edges g rank strict k i
+      exact all_cluster_edges g returns rank strict k i
     · exact FunctionOrder.acceptsAny _ _
 termination_by rank i + rank j
 decreasing_by omega
 
-theorem ranked_cluster_has_constructed_model {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
-    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) :
-    Realizes g (construct g rank strict) := by
-  refine ⟨?_,all_cluster_edges g rank strict,?_⟩
+private theorem ranked_with_model {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy)
+    (rank : Fin n → Nat) (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) :
+    RealizesWith g returns (constructWith g returns rank strict) := by
+  refine ⟨?_,all_cluster_edges g returns rank strict,?_⟩
   · intro i
-    rw [constructor_eq g rank strict i]
+    rw [constructor_eq g returns rank strict i]
     exact request_pairs_are_paired _
   · intro i j here
-    rw [constructor_eq g rank strict i]
+    rw [constructor_eq g returns rank strict i]
     exact request_source_can_call _ _ (List.mem_map_of_mem here)
+
+def construct {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) : Fin n → Pair :=
+  constructWith g (paddedReturn g) rank strict
+
+theorem ranked_cluster_has_constructed_model {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) :
+    Realizes g (construct g rank strict) :=
+  ranked_with_model g (paddedReturn g) rank strict
 
 private def liveHas {n : Nat} (live : List (Fin n)) (j : Fin n) : Bool :=
   live.any (fun i => Nat.beq i.val j.val)
@@ -15817,53 +15839,67 @@ private theorem check_rank_exact {n : Nat} (g : Cluster n) (r : Fin n → Nat) :
     checkRank g r = true ↔ ∀ i j, j ∈ g.requests i → r j < r i := by
   simp [checkRank,List.all_eq_true]
 
-/-- Run the graph decision and construct the coherent assignment without
-checking candidate types. Structural graph failure is not a budget exit. -/
-def solveCluster {n : Nat} (g : Cluster n) : Option (Fin n → Pair) := do
+private theorem full_rank_sound {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (found : peelRank g (List.finRange n) = some rank) :
+    ∀ i j, j ∈ g.requests i → rank j < rank i :=
+  fun i j ↦ rank_sound g _ rank found i (List.mem_finRange i) j (List.mem_finRange j)
+
+/-- Reuse the same finite graph procedure for all node-local return
+expressions; rank measures graph dependency, not candidate type size. -/
+def solveWith {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy) :
+    Option (Fin n → Pair) := do
   let rank ← peelRank g (List.finRange n)
-  if right : checkRank g rank = true then some (construct g rank ((check_rank_exact g rank).mp right))
+  if right : checkRank g rank = true then
+    some (constructWith g returns rank ((check_rank_exact g rank).mp right))
   else none
 
-theorem solve_cluster_sound {n : Nat} (g : Cluster n) (a : Fin n → Pair)
-    (res : solveCluster g = some a) : Realizes g a := by
+theorem solve_with_sound {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy)
+    (a : Fin n → Pair) (res : solveWith g returns = some a) : RealizesWith g returns a := by
   cases scan : peelRank g (List.finRange n) with
-  | none => simp [solveCluster,scan] at res
+  | none => simp [solveWith,scan] at res
   | some rank =>
-    have right : checkRank g rank = true := (check_rank_exact g rank).mpr
-      (fun i j h => rank_sound g _ rank scan i (List.mem_finRange i) j (List.mem_finRange j) h)
-    have same : construct g rank ((check_rank_exact g rank).mp right) = a := by
-      simpa [solveCluster,scan,right] using res
+    have right : checkRank g rank = true := (check_rank_exact g rank).mpr (full_rank_sound g rank scan)
+    have same : constructWith g returns rank ((check_rank_exact g rank).mp right) = a := by
+      simpa [solveWith,scan,right] using res
     rw [← same]
-    exact ranked_cluster_has_constructed_model _ _ _
+    exact ranked_with_model _ _ _ _
 
-/-- Any vertex with a nonzero return delay is terminal, but may be the
-target of arbitrarily many calls. The fragment is decided exactly. -/
-theorem solve_cluster_exact {n : Nat} (g : Cluster n)
-    (paddingOnlyAtTips : ∀ i j, j ∈ g.requests i → g.padding i = 0) :
-    (solveCluster g).isSome = true ↔ ∃ a, Realizes g a := by
+/-- Complete crossed acceptance and genuine request edges give exactness
+even when cyclic vertices have structured, nontrivial offer bodies. -/
+theorem solve_with_exact {n : Nat} (g : Cluster n) (returns : Fin n → Pair → MonoTy) :
+    (solveWith g returns).isSome = true ↔ ∃ a, RealizesWith g returns a := by
   constructor
   · intro h
     obtain ⟨a,found⟩ := Option.isSome_iff_exists.mp h
-    exact ⟨a,solve_cluster_sound g a found⟩
+    exact ⟨a,solve_with_sound _ _ _ found⟩
   · rintro ⟨a,model⟩
     cases scan : peelRank g (List.finRange n) with
     | some r =>
-      have right : checkRank g r = true := (check_rank_exact g r).mpr
-        (fun i j h => rank_sound g _ r scan i (List.mem_finRange i) j (List.mem_finRange j) h)
-      simp [solveCluster,scan,right]
+      have right : checkRank g r = true := (check_rank_exact g r).mpr (full_rank_sound g r scan)
+      simp [solveWith,scan,right]
     | none =>
       obtain ⟨p,_,along⟩ := failure_supplies_infinite_path g _ scan
-      have zero k := paddingOnlyAtTips (p k) (p (k+1)) (along k)
-      exact False.elim (ProjectionGraph.SignedPaths.no_finite_identity_request_chain
-        (fun k => (a (p k)).producer) (fun k => (a (p k)).demand)
+      exact False.elim (ProjectionGraph.SignedPaths.no_finite_relay_request_chain
+        (fun k => (a (p k)).producer) (fun k => returns (p k) (a (p k)))
+        (fun k => (a (p k)).demand)
         (fun k => model.1 (p k) CastTable.empty)
-        (fun i j => by simpa [offered,pad,zero i] using model.2.1 (p i) (p j))
-        (fun k => by
-          have edge := model.2.2 (p k) (p (k+1)) (along k)
-          rw [offered,zero (k+1),pad] at edge
-          exact edge))
+        (fun i j => model.2.1 (p i) (p j))
+        (fun k => model.2.2 (p k) (p (k+1)) (along k)))
+
+def solveCluster {n : Nat} (g : Cluster n) : Option (Fin n → Pair) :=
+  solveWith g (paddedReturn g)
+
+theorem solve_cluster_sound {n : Nat} (g : Cluster n) (a : Fin n → Pair)
+    (res : solveCluster g = some a) : Realizes g a :=
+  solve_with_sound g (paddedReturn g) a res
+
+theorem solve_cluster_exact {n : Nat} (g : Cluster n) :
+    (solveCluster g).isSome = true ↔ ∃ a, Realizes g a :=
+  solve_with_exact g (paddedReturn g)
 
 #print axioms construct
+#print axioms solveWith
+#print axioms solve_with_exact
 #print axioms solveCluster
 #print axioms solve_cluster_exact
 
@@ -15946,12 +15982,12 @@ theorem factor_exact {m n : Nat} (e : Placement m n) (base : Assignment n)
     (ext : OutsideCoherent (selected e) base) (inside outside : List (Bound (Fin n)))
     (guarded : ∀ b ∈ outside, exterior (selected e) b = true)
     (factorMeaning : Assignment m → Prop)
-    (meaning : ∀ a : Assignment n, (∀ b ∈ inside, Apply.Holds a b) ↔ factorMeaning (restrict e a)) :
+    (meaning : ∀ a : Assignment n, keepsOutside (selected e) base a → ((∀ b ∈ inside, Apply.Holds a b) ↔ factorMeaning (restrict e a))) :
     HasModel (selected e) base (inside ++ outside) ↔
       (∀ b ∈ outside, Apply.Holds base b) ∧ ∃ q : Assignment m, Intro.Compatible q ∧ factorMeaning q := by
   constructor
   · rintro ⟨a,fixed,coherent,holds⟩
-    refine ⟨?_,restrict e a,restrict_compatible e a coherent,(meaning a).mp ?_⟩
+    refine ⟨?_,restrict e a,restrict_compatible e a coherent,(meaning a fixed).mp ?_⟩
     · intro b mem
       exact (exterior_holds_exact _ base a fixed b (guarded b mem)).mp
         (holds b (List.mem_append_right _ mem))
@@ -15960,7 +15996,7 @@ theorem factor_exact {m n : Nat} (e : Placement m n) (base : Assignment n)
     let a := extend e base q
     have fixed : keepsOutside (selected e) base a := extend_keeps_outside e base q
     have inner : ∀ b ∈ inside, Apply.Holds a b :=
-      (meaning a).mpr (by rw [show restrict e a = q from restrict_extend e base q]; exact valid)
+      (meaning a fixed).mpr (by rw [show restrict e a = q from restrict_extend e base q]; exact valid)
     refine ⟨a,fixed,extend_compatible e base ext q coherent,?_⟩
     intro b mem
     rcases List.mem_append.mp mem with inLeft | inRight
@@ -15969,81 +16005,96 @@ theorem factor_exact {m n : Nat} (e : Placement m n) (base : Assignment n)
 
 end Yulang.Goal.ConstraintLanguage.ResidualFibre
 
+
 namespace Yulang.Goal.ConstraintLanguage.RelayCluster
 
 open ResidualFibre
 
-private def padWritten {α : Type} : Nat → Ty α .producer → Ty α .producer
-  | 0,t => t
-  | k+1,t => .arrow .any (padWritten k t)
+/-- An offer body may use its own signed slot and any fixed exterior
+slot, but cannot introduce a dependency on a different live node. -/
+abbrev TailVar {m n : Nat} (e : Placement m n) :=
+  Sum Unit {j : Fin n // selected e j = false}
 
-private def writtenOffer {n : Nat} (site : Fin n) (k : Nat) : Ty (Fin n) .producer :=
-  .arrow (.param site) (padWritten k (.param site))
-
-private theorem pad_written_subst {n : Nat} (a : Assignment n) (t : Ty (Fin n) .producer) (k : Nat) :
-    (padWritten k t).subst a = pad k (t.subst a) := by
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    rw [padWritten,Ty.subst,
-      pad,ih]
-    rfl
+abbrev Tail {m n : Nat} (e : Placement m n) := Ty (TailVar e) .producer
 
 private def assignmentPairs {m : Nat} (a : Assignment m) (j : Fin m) : Pair :=
   ⟨a .producer j,a .demand j⟩
 
-private def pairAssignment {m : Nat} (a : Fin m → Pair) : Assignment m
-  | .producer,j => (a j).producer
-  | .demand,j => (a j).demand
+private def pickSide (q : Pair) : (p : Polarity) → Ty Empty p
+  | .producer => q.producer
+  | .demand => q.demand
 
-private theorem written_offer_subst {m n : Nat} (e : Placement m n) (a : Assignment n)
-    (j : Fin m) (k : Nat) :
-    (writtenOffer (e.address j) k).subst a =
-       offered
-          (assignmentPairs (restrict e a) j) k := by
-  simp only [writtenOffer,Ty.subst,pad_written_subst]
-  rfl
+private def pairAssignment {m : Nat} (a : Fin m → Pair) : Assignment m :=
+  fun p j => pickSide (a j) p
 
-private def crossedRow {m n : Nat} (g : Cluster m) (e : Placement m n)
+private def openTail {m n : Nat} (e : Placement m n) (i : Fin m) :
+    (p : Polarity) → TailVar e → Ty (Fin n) p
+  | _, .inl _ => .param (e.address i)
+  | _, .inr j => .param j.val
+
+private def closeTail {m n : Nat} (e : Placement m n) (base : Assignment n) (q : Pair) :
+    (p : Polarity) → TailVar e → Ty Empty p
+  | p, .inl _ => pickSide q p
+  | p, .inr j => base p j.val
+
+def tailValue {m n : Nat} {e : Placement m n} (base : Assignment n) (t : Tail e)
+    (q : Pair) : MonoTy :=
+  t.subst (closeTail e base q)
+
+private def writtenOfferWith {m n : Nat} (e : Placement m n) (i : Fin m) (t : Tail e) :
+    Ty (Fin n) .producer :=
+  .arrow (.param (e.address i)) (t.subst (openTail e i))
+
+private theorem written_offer_with_subst {m n : Nat} (e : Placement m n)
+    (base a : Assignment n) (fixed : keepsOutside (selected e) base a)
+    (i : Fin m) (tails : Fin m → Tail e) :
+    (writtenOfferWith e i (tails i)).subst a =
+      relayOffer (fun j => tailValue base (tails j)) i (assignmentPairs (restrict e a) i) := by
+  simp only [writtenOfferWith,Ty.subst,relayOffer,tailValue,assignmentPairs,restrict]
+  rw [Intro.subst_comp]
+  congr 1
+  apply congrArg (fun d : (p : Polarity) → TailVar e → Ty Empty p => (tails i).subst d)
+  funext p x
+  cases x with
+  | inl u => cases p <;> rfl
+  | inr j => exact fixed p j.val j.property
+
+private def crossedWith {m n : Nat} (e : Placement m n) (tails : Fin m → Tail e)
     (i j : Fin m) : Bound (Fin n) :=
-  .accepts (writtenOffer (e.address i) (g.padding i)) (.param (e.address j))
+  .accepts (writtenOfferWith e i (tails i)) (.param (e.address j))
 
-private def requestRow {m n : Nat} (g : Cluster m) (e : Placement m n)
+private def requestWith {m n : Nat} (e : Placement m n) (tails : Fin m → Tail e)
     (i j : Fin m) : Bound (Fin n) :=
-  .accepts (.param (e.address i)) (.arrow (writtenOffer (e.address j) (g.padding j)) .any)
+  .accepts (.param (e.address i)) (.arrow (writtenOfferWith e j (tails j)) .any)
 
-/-- The relay language is embedded into the ordinary bound list. The
-producer and demand endpoints are different signed occurrences. -/
-def writtenRows {m n : Nat} (g : Cluster m) (e : Placement m n) : List (Bound (Fin n)) :=
-  ((List.finRange m).flatMap fun i => (List.finRange m).map (crossedRow g e i)) ++
-    (List.finRange m).flatMap fun i => (g.requests i).map (requestRow g e i)
+/-- Full crossed acceptance and the request arcs, written in the existing
+signed-row language. The unrelated exterior rows are not generated here. -/
+def writtenRowsWith {m n : Nat} (g : Cluster m) (e : Placement m n) (tails : Fin m → Tail e) :
+    List (Bound (Fin n)) :=
+  ((List.finRange m).flatMap fun i => (List.finRange m).map (crossedWith e tails i)) ++
+    (List.finRange m).flatMap fun i => (g.requests i).map (requestWith e tails i)
 
-private def RelayRelations {m : Nat} (g : Cluster m) (q : Assignment m) : Prop :=
-  (∀ i j,
-    Accepts CastTable.empty
-      (offered
-        (assignmentPairs q i) (g.padding i)) (q .demand j)) ∧
+private def RelayRelations {m : Nat} (g : Cluster m) (returns : Fin m → Pair → MonoTy)
+    (q : Assignment m) : Prop :=
+  (∀ i j, Accepts CastTable.empty (relayOffer returns i (assignmentPairs q i)) (q .demand j)) ∧
   (∀ i j, j ∈ g.requests i →
-    Accepts CastTable.empty (q .producer i) (.arrow
-      (offered
-        (assignmentPairs q j) (g.padding j)) .any))
+    Accepts CastTable.empty (q .producer i) (.arrow (relayOffer returns j (assignmentPairs q j)) .any))
 
-private theorem written_rows_meaning {m n : Nat} (g : Cluster m) (e : Placement m n)
-    (a : Assignment n) :
-    (∀ b ∈ writtenRows g e, Apply.Holds a b) ↔ RelayRelations g (restrict e a) := by
-  have cross i j : Apply.Holds a (crossedRow g e i j) ↔
-      Accepts CastTable.empty
-        (offered
-          (assignmentPairs (restrict e a) i) (g.padding i)) (restrict e a .demand j) := by
-    simp only [crossedRow,Apply.Holds,written_offer_subst,Ty.subst,restrict]
-  have call i j : Apply.Holds a (requestRow g e i j) ↔
+private theorem written_rows_with_meaning {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (tails : Fin m → Tail e) (base a : Assignment n) (fixed : keepsOutside (selected e) base a) :
+    (∀ b ∈ writtenRowsWith g e tails, Apply.Holds a b) ↔
+      RelayRelations g (fun j => tailValue base (tails j)) (restrict e a) := by
+  let returns : Fin m → Pair → MonoTy := fun j => tailValue base (tails j)
+  have cross i j : Apply.Holds a (crossedWith e tails i j) ↔
+      Accepts CastTable.empty (relayOffer returns i (assignmentPairs (restrict e a) i))
+        (restrict e a .demand j) := by
+    simp only [crossedWith,Apply.Holds,written_offer_with_subst e base a fixed,Ty.subst,restrict,returns]
+  have call i j : Apply.Holds a (requestWith e tails i j) ↔
       Accepts CastTable.empty (restrict e a .producer i) (.arrow
-        (offered
-          (assignmentPairs (restrict e a) j) (g.padding j)) .any) := by
-    simp only [requestRow,Apply.Holds]
+        (relayOffer returns j (assignmentPairs (restrict e a) j)) .any) := by
     change Accepts CastTable.empty (a .producer (e.address i))
-      (.arrow ((writtenOffer (e.address j) (g.padding j)).subst a) .any) ↔ _
-    rw [written_offer_subst]
+      (.arrow ((writtenOfferWith e j (tails j)).subst a) .any) ↔ _
+    rw [written_offer_with_subst e base a fixed]
     rfl
   constructor
   · intro allRows
@@ -16065,41 +16116,103 @@ private theorem written_rows_meaning {m n : Nat} (g : Cluster m) (e : Placement 
       obtain ⟨j,link,rfl⟩ := List.mem_map.mp written
       exact (call i j).mpr (allCalls i j link)
 
-private theorem relay_assignment_meaning {m : Nat} (g : Cluster m) (a : Assignment m) :
-    Realizes g (assignmentPairs a) ↔ Intro.Compatible a ∧ RelayRelations g a :=
+private theorem relay_assignment_meaning {m : Nat} (g : Cluster m)
+    (returns : Fin m → Pair → MonoTy) (a : Assignment m) :
+    RealizesWith g returns (assignmentPairs a) ↔ Intro.Compatible a ∧ RelayRelations g returns a :=
   Iff.rfl
 
 private theorem assignment_pairs_roundtrip {m : Nat} (q : Fin m → Pair) :
     assignmentPairs (pairAssignment q) = q := by
   funext j
-  simp [assignmentPairs,pairAssignment]
+  simp [assignmentPairs,pairAssignment,pickSide]
 
-/-- The graph decision is exact on a separated residual block, in every
-coherent exterior fibre. A negative is sound only with the complete
-crossed-row encoding and not merely with a stricter guessed component. -/
-theorem written_relay_fibre_exact {m n : Nat} (g : Cluster m) (e : Placement m n)
-    (base : Assignment n) (ext : OutsideCoherent (selected e) base)
-    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true)
-    (tips : ∀ i j, j ∈ g.requests i → g.padding i = 0) :
-    HasModel (selected e) base (writtenRows g e ++ out) ↔
-      (∀ b ∈ out, Apply.Holds base b) ∧ (solveCluster g).isSome = true := by
-  rw [factor_exact e base ext (writtenRows g e) out free (RelayRelations g) (written_rows_meaning g e)]
-  rw [solve_cluster_exact g tips]
+/-- One solver decides every specified separated complete relay factor.
+The exterior is held fixed, including the exterior in its offer bodies
+and the fully cast-quantified residual subtype rows. -/
+theorem written_with_fibre_exact {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (tails : Fin m → Tail e) (base : Assignment n) (ext : OutsideCoherent (selected e) base)
+    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true) :
+    HasModel (selected e) base (writtenRowsWith g e tails ++ out) ↔
+      (∀ b ∈ out, Apply.Holds base b) ∧
+        (solveWith g (fun j => tailValue base (tails j))).isSome = true := by
+  let returns : Fin m → Pair → MonoTy := fun j => tailValue base (tails j)
+  rw [factor_exact e base ext (writtenRowsWith g e tails) out free
+    (RelayRelations g returns) (written_rows_with_meaning g e tails base)]
+  rw [solve_with_exact g returns]
   apply and_congr_right
   intro _
   constructor
   · rintro ⟨q,coherent,valid⟩
-    exact ⟨assignmentPairs q,(relay_assignment_meaning g q).mpr ⟨coherent,valid⟩⟩
+    exact ⟨assignmentPairs q,(relay_assignment_meaning g returns q).mpr ⟨coherent,valid⟩⟩
   · rintro ⟨q,valid⟩
-    refine ⟨pairAssignment q,(relay_assignment_meaning g (pairAssignment q)).mp ?_⟩
+    refine ⟨pairAssignment q,(relay_assignment_meaning g returns (pairAssignment q)).mp ?_⟩
     simpa only [assignment_pairs_roundtrip] using valid
 
-/-- Return the concrete extension of the fixed exterior produced by the
-structural ranked solver. This computes the model rather than testing
-candidate types or selecting an inhabitant of an existential. -/
+/-- Synthesize the actual closed assignment of the fibre; the separate
+exterior rows depend only on the given, unmodified exterior. -/
+def solveWrittenWith {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (tails : Fin m → Tail e) (base : Assignment n) : Option (Assignment n) :=
+  (solveWith g (fun j => tailValue base (tails j))).map fun q => extend e base (pairAssignment q)
+
+theorem solve_written_with_sound {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (tails : Fin m → Tail e) (base : Assignment n) (ext : OutsideCoherent (selected e) base)
+    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true)
+    (outer : ∀ b ∈ out, Apply.Holds base b) (a : Assignment n)
+    (found : solveWrittenWith g e tails base = some a) :
+    keepsOutside (selected e) base a ∧ Intro.Compatible a ∧
+      ∀ b ∈ writtenRowsWith g e tails ++ out, Apply.Holds a b := by
+  let returns : Fin m → Pair → MonoTy := fun j => tailValue base (tails j)
+  cases chosen : solveWith g returns with
+  | none => simp [solveWrittenWith,returns,chosen] at found
+  | some q =>
+    have result : extend e base (pairAssignment q) = a := by
+      simpa [solveWrittenWith,returns,chosen] using found
+    subst a
+    have coherentAndInner : Intro.Compatible (pairAssignment q) ∧
+        RelayRelations g returns (pairAssignment q) :=
+      (relay_assignment_meaning g returns (pairAssignment q)).mp (by
+        rw [assignment_pairs_roundtrip]
+        exact solve_with_sound g returns q chosen)
+    have fixed := extend_keeps_outside e base (pairAssignment q)
+    refine ⟨fixed,extend_compatible e base ext _ coherentAndInner.1,?_⟩
+    have inner := (written_rows_with_meaning g e tails base (extend e base (pairAssignment q)) fixed).mpr
+      (by rw [restrict_extend]; exact coherentAndInner.2)
+    intro b mem
+    rcases List.mem_append.mp mem with left | right
+    · exact inner b left
+    · exact (exterior_holds_exact _ base _ fixed b (free b right)).mpr (outer b right)
+
+private theorem pad_subst {α β : Type} (a : (p : Polarity) → α → Ty β p)
+    (t : Ty α .producer) (k : Nat) :
+    (pad k t).subst a = pad k (t.subst a) := by
+  induction k with
+  | zero => rfl
+  | succ k ih => rw [pad,Ty.subst,pad,ih]; rfl
+
+private def paddedTails {m n : Nat} (g : Cluster m) (e : Placement m n) (i : Fin m) : Tail e :=
+  pad (g.padding i) (.param (.inl ()))
+
+private theorem evaluate_padded_tails {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (base : Assignment n) : (fun j q => tailValue base (paddedTails g e j) q) = paddedReturn g := by
+  funext j q
+  simp only [tailValue,paddedTails,pad_subst,Ty.subst,closeTail,pickSide,paddedReturn]
+
+def writtenRows {m n : Nat} (g : Cluster m) (e : Placement m n) : List (Bound (Fin n)) :=
+  writtenRowsWith g e (paddedTails g e)
+
+theorem written_relay_fibre_exact {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (base : Assignment n) (ext : OutsideCoherent (selected e) base)
+    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true) :
+    HasModel (selected e) base (writtenRows g e ++ out) ↔
+      (∀ b ∈ out, Apply.Holds base b) ∧ (solveCluster g).isSome = true := by
+  change HasModel (selected e) base (writtenRowsWith g e (paddedTails g e) ++ out) ↔
+    (∀ b ∈ out, Apply.Holds base b) ∧ (solveWith g (paddedReturn g)).isSome = true
+  rw [← evaluate_padded_tails g e base]
+  exact written_with_fibre_exact g e _ base ext out free
+
 def solveWrittenRelay {m n : Nat} (g : Cluster m) (e : Placement m n)
     (base : Assignment n) : Option (Assignment n) :=
-  (solveCluster g).map fun q => extend e base (pairAssignment q)
+  solveWrittenWith g e (paddedTails g e) base
 
 theorem solve_written_relay_sound {m n : Nat} (g : Cluster m) (e : Placement m n)
     (base : Assignment n) (ext : OutsideCoherent (selected e) base)
@@ -16107,29 +16220,132 @@ theorem solve_written_relay_sound {m n : Nat} (g : Cluster m) (e : Placement m n
     (outer : ∀ b ∈ out, Apply.Holds base b) (a : Assignment n)
     (found : solveWrittenRelay g e base = some a) :
     keepsOutside (selected e) base a ∧ Intro.Compatible a ∧
-      ∀ b ∈ writtenRows g e ++ out, Apply.Holds a b := by
-  cases chosen : solveCluster g with
-  | none => simp [solveWrittenRelay,chosen] at found
-  | some q =>
-    have result : extend e base (pairAssignment q) = a := by simpa [solveWrittenRelay,chosen] using found
-    subst a
-    have coherentAndInner : Intro.Compatible (pairAssignment q) ∧ RelayRelations g (pairAssignment q) :=
-      (relay_assignment_meaning g (pairAssignment q)).mp (by
-        rw [assignment_pairs_roundtrip]
-        exact solve_cluster_sound g q chosen)
-    have fixed := extend_keeps_outside e base (pairAssignment q)
-    refine ⟨fixed,extend_compatible e base ext _ coherentAndInner.1,?_⟩
-    have inner := (written_rows_meaning g e (extend e base (pairAssignment q))).mpr
-      (by rw [restrict_extend]; exact coherentAndInner.2)
-    intro b mem
-    rcases List.mem_append.mp mem with left | right
-    · exact inner b left
-    · exact (exterior_holds_exact _ base _ fixed b (free b right)).mpr (outer b right)
+      ∀ b ∈ writtenRows g e ++ out, Apply.Holds a b :=
+  solve_written_with_sound g e (paddedTails g e) base ext out free outer a found
 
-#print axioms ResidualFibre.factor_exact
+#print axioms writtenRowsWith
+#print axioms written_with_fibre_exact
+#print axioms solveWrittenWith
+#print axioms solve_written_with_sound
 #print axioms written_relay_fibre_exact
 #print axioms solveWrittenRelay
-#print axioms solve_written_relay_sound
+
+end Yulang.Goal.ConstraintLanguage.RelayCluster
+
+
+
+namespace Yulang.Goal.ConstraintLanguage.ResidualFibre
+
+/-- Entailment depends only on the signed row semantics; the theory here
+does not trust either a guessed model or an expression shape. -/
+def Entails {n : Nat} (left right : List (Bound (Fin n))) : Prop :=
+  ∀ a : Assignment n, (∀ b ∈ left, Apply.Holds a b) → ∀ b ∈ right, Apply.Holds a b
+
+theorem model_congr {n : Nat} (inBlock : Fin n → Bool) (base : Assignment n)
+    (left right : List (Bound (Fin n))) (forward : Entails left right) (backward : Entails right left) :
+    HasModel inBlock base left ↔ HasModel inBlock base right := by
+  constructor
+  · rintro ⟨a,fixed,coherent,holds⟩
+    exact ⟨a,fixed,coherent,forward a holds⟩
+  · rintro ⟨a,fixed,coherent,holds⟩
+    exact ⟨a,fixed,coherent,backward a holds⟩
+
+/-- An entailment derivation can re-use any retained row, omit a genuinely
+universal bottom row, or retain only callability from an actual call.
+The latter is not universal: an atom need not be callable. -/
+inductive Consequence {n : Nat} (kept : List (Bound (Fin n))) : Bound (Fin n) → Prop where
+  | present {b : Bound (Fin n)} : b ∈ kept → Consequence kept b
+  | bottomAccept (d : Ty (Fin n) .demand) : Consequence kept (.accepts .never d)
+  | bottomSubtype (q : Ty (Fin n) .producer) : Consequence kept (.subtype .never q)
+  | callable {p : Ty (Fin n) .producer} {arg : Ty (Fin n) .producer}
+      {result : Ty (Fin n) .demand} :
+      Consequence kept (.accepts p (.arrow arg result)) →
+      Consequence kept (.accepts p (.arrow .never .any))
+
+theorem consequence_sound {n : Nat} (kept : List (Bound (Fin n))) (a : Assignment n)
+    (holds : ∀ b ∈ kept, Apply.Holds a b) (b : Bound (Fin n))
+    (derived : Consequence kept b) : Apply.Holds a b := by
+  induction derived with
+  | present mem => exact holds _ mem
+  | bottomAccept d => exact Order.never_accepts_all_demands CastTable.empty (d.subst a)
+  | bottomSubtype q =>
+    change Subtype .never (q.subst a)
+    intro casts demand _
+    exact Order.never_accepts_all_demands casts demand
+  | @callable p arg result _ hit =>
+    change Accepts CastTable.empty (p.subst a) (.arrow (arg.subst a) (result.subst a)) at hit
+    change Accepts CastTable.empty (p.subst a) (.arrow .never .any)
+    obtain ⟨view,found,_,_⟩ := (call_profile_accepts_empty _ _ _).mp hit
+    exact (call_profile_accepts_empty _ _ _).mpr
+      ⟨view,found,Order.never_accepts_all_demands _ _,FunctionOrder.acceptsAny _ _⟩
+
+theorem consequence_entails {n : Nat} (kept original : List (Bound (Fin n)))
+    (derivations : ∀ b ∈ original, Consequence kept b) : Entails kept original :=
+  fun a fit b mem => consequence_sound kept a fit b (derivations b mem)
+
+/-- The actual residual may reorder or duplicate rows and retain neutral
+or weaker rows. The exact fibre is insensitive to such changes provided
+every required row is retained and every deletion has a derivation. -/
+theorem thinning_exact {n : Nat} (inBlock : Fin n → Bool) (base : Assignment n)
+    (original kept : List (Bound (Fin n)))
+    (subset : ∀ b ∈ kept, b ∈ original)
+    (derivations : ∀ b ∈ original, Consequence kept b) :
+    HasModel inBlock base original ↔ HasModel inBlock base kept :=
+  model_congr inBlock base original kept
+    (fun _ accepted b inKept => accepted b (subset b inKept)) (consequence_entails kept original derivations)
+
+end Yulang.Goal.ConstraintLanguage.ResidualFibre
+
+
+
+namespace Yulang.Goal.ConstraintLanguage.RelayCluster
+
+open ResidualFibre
+
+/-- Use a relay factor on the ordinary residual only when every required
+row is actually retained and every omitted row is logically derived.
+This is a proof interface, not a new classifier on expressions. -/
+theorem certified_relay_fibre_exact {m n : Nat} (raw : List (Bound (Fin n)))
+    (g : Cluster m) (e : Placement m n) (tails : Fin m → Tail e)
+    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true)
+    (retained : ∀ b ∈ writtenRowsWith g e tails ++ out, b ∈ raw)
+    (derived : ∀ b ∈ raw, Consequence (writtenRowsWith g e tails ++ out) b)
+    (base : Assignment n) (coherent : OutsideCoherent (selected e) base) :
+    HasModel (selected e) base raw ↔
+      (∀ b ∈ out, Apply.Holds base b) ∧
+      (solveWith g (fun j => tailValue base (tails j))).isSome = true :=
+  (thinning_exact (selected e) base raw _ retained derived).trans
+    (written_with_fibre_exact g e tails base coherent out free)
+
+/-- Tie the proof interface back to the common normalized packet and
+hence to the original scheme, whose body and returned form are untouched.
+This does not promise a solver for arbitrary unfixed exterior constraints. -/
+theorem prepared_relay_instance_exact {m : Nat} (s : Scheme) (g : Cluster m)
+    (e : Placement m (prepareOutputDecision s).parameters) (tails : Fin m → Tail e)
+    (out : List (Bound (Fin (prepareOutputDecision s).parameters)))
+    (free : ∀ b ∈ out, exterior (selected e) b = true)
+    (retained : ∀ b ∈ writtenRowsWith g e tails ++ out, b ∈ (prepareOutputDecision s).bounds)
+    (derived : ∀ b ∈ (prepareOutputDecision s).bounds,
+      Consequence (writtenRowsWith g e tails ++ out) b) :
+    (∃ t, s.Instance t) ↔
+      ∃ base : Assignment (prepareOutputDecision s).parameters,
+        OutsideCoherent (selected e) base ∧
+        (∀ b ∈ out, Apply.Holds base b) ∧
+        (solveWith g (fun j => tailValue base (tails j))).isSome = true := by
+  rw [← prepare_output_decision_exact s, ← SignedCut.rows_satisfiable_exact (prepareOutputDecision s)]
+  constructor
+  · rintro ⟨a,coherent,model⟩
+    have ext : OutsideCoherent (selected e) a := fun i _ => coherent i
+    have fibre : HasModel (selected e) a (prepareOutputDecision s).bounds :=
+      ⟨a,fun _ _ _ => rfl,coherent,model⟩
+    exact ⟨a,ext,(certified_relay_fibre_exact _ g e tails out free retained derived a ext).mp fibre⟩
+  · rintro ⟨base,ext,outer,solved⟩
+    obtain ⟨a,_,coherent,model⟩ :=
+      (certified_relay_fibre_exact _ g e tails out free retained derived base ext).mpr ⟨outer,solved⟩
+    exact ⟨a,coherent,model⟩
+
+#print axioms certified_relay_fibre_exact
+#print axioms prepared_relay_instance_exact
 
 end Yulang.Goal.ConstraintLanguage.RelayCluster
 

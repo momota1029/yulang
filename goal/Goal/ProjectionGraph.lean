@@ -1770,30 +1770,31 @@ theorem no_finite_self_formal_cycle (p returned : MonoTy) (d : Demand)
 #print axioms no_finite_self_formal_cycle
 
 /-- Descent can follow a sequence of different mutually admitting
-identity slots. The sequence need not have a self-loop at any vertex. -/
-theorem no_finite_identity_request_chain
-    (value : Nat → MonoTy) (need : Nat → Demand)
+slots. Their offered arrows can return arbitrary types, unrelated to
+the producer of the calling capability. -/
+theorem no_finite_relay_request_chain
+    (value returns : Nat → MonoTy) (need : Nat → Demand)
     (coherent : ∀ k depth (q : Probe), q.holdsAt CastTable.empty depth (value k) →
       q.holdsAt CastTable.empty depth (need k))
-    (allRelays : ∀ i j, Accepts CastTable.empty (.arrow (need i) (value i)) (need j))
-    (calls : ∀ k, Accepts CastTable.empty (value k) (.arrow (.arrow (need (k+1)) (value (k+1))) .any)) :
+    (allRelays : ∀ i j, Accepts CastTable.empty (.arrow (need i) (returns i)) (need j))
+    (calls : ∀ k, Accepts CastTable.empty (value k) (.arrow (.arrow (need (k+1)) (returns (k+1))) .any)) :
     False := by
   let P : Nat → EndpointShape := fun k => normalizeDomain (value k)
   let D : Nat → EndpointShape := fun k => normalizeDomain (need k)
-  let X : Nat → EndpointShape := fun k => .arrow (D k) (P k)
+  let X : Nat → EndpointShape := fun k => .arrow (D k) (normalizeDomain (returns k))
   have dBelowP (k : Nat) : EndpointBelow (D k) (P k) := by
     intro depth q seen
     have transfer : CoversAt depth ((D k).ty .producer) (need k) :=
       (normalizes_all_domain_types (need k) depth ((D k).ty .producer)).mpr (fun _ yes => yes)
     exact transfer q (coherent k depth q ((normalizes_all_domain_types (value k) depth q).mpr seen))
   have xBelowD (i j : Nat) : EndpointBelow (X i) (D j) := by
-    let source : MonoTy := .arrow (need i) (value i)
+    let source : MonoTy := .arrow (need i) (returns i)
     intro depth q seen
     have transfer : CoversAt depth source ((D j).ty .producer) :=
       (normalizes_all_domain_types (need j) depth source).mp (allRelays i j depth)
     exact (normalizes_all_domain_types source depth q).mp (transfer q seen)
   have pCallable (k : Nat) : EndpointBelow (P k) (.arrow (X (k+1)) .any) := by
-    let target : Demand := .arrow (.arrow (need (k+1)) (value (k+1))) .any
+    let target : Demand := .arrow (.arrow (need (k+1)) (returns (k+1))) .any
     intro depth q seen
     have transfer : CoversAt depth (value k) ((normalizeDomain target).ty .producer) :=
       (normalizes_all_domain_types target depth (value k)).mp (calls k depth)
@@ -1857,6 +1858,18 @@ theorem no_finite_identity_request_chain
         endpoint_below_trans (endpoint_below_arrow_arg lower) (hBelowNextD i)
       exact ih m j (i+1) (by simp at small; omega) toLower toUpper
   exact impossible (sizeOf (F 0)+1) (F 0) 0 0 (Nat.lt_succ_self _) (fun _ _ h => h) (fBelowD 0 0)
+
+#print axioms no_finite_relay_request_chain
+
+/-- Identity-return offers are a specialization of the general arrow-input descent. -/
+theorem no_finite_identity_request_chain
+    (value : Nat → MonoTy) (need : Nat → Demand)
+    (coherent : ∀ k depth (q : Probe), q.holdsAt CastTable.empty depth (value k) →
+      q.holdsAt CastTable.empty depth (need k))
+    (allRelays : ∀ i j, Accepts CastTable.empty (.arrow (need i) (value i)) (need j))
+    (calls : ∀ k, Accepts CastTable.empty (value k) (.arrow (.arrow (need (k+1)) (value (k+1))) .any)) :
+    False :=
+  no_finite_relay_request_chain value value need coherent allRelays calls
 
 #print axioms no_finite_identity_request_chain
 
