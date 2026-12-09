@@ -1,0 +1,120 @@
+Yulang pure-core verification record
+Occurrence: 2026-12-09 04:30 UTC (13:30 JST)
+Recorded start: 2026-12-09T04:30:16.139Z
+Terminal time: 2026-12-09T05:20:51.368Z; elapsed 50.59 minutes
+Work branch only: work/dots-main
+Saved integration input: e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing orders blob: 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox blob: f4a477b10ff91f859983c15db13acfa77b224896 (I-148 active)
+
+Read back the previous successful terminal and reused its exact inputs.
+No previous-cycle crash. No Rust or Yulang2 runtime comparison, hosted CI
+verification, or build of the old separate lean/ project is asserted.
+Usage quota not observable.
+
+Pinned exact production code
+  271f636e60c4db8e862c37c863db6f18b9044ac2
+  goal tree 5653f01ee815d9bb081c3d07351b2ec8437442f7
+  goal/Goal/ProjectionGraph.lean = 0fde3f25c88bff76a7e824e747a7a98b01103250
+  goal/Goal/FiniteGraphPacket.lean = d149786d1aa544feb073d5a3888b1ba86b74d602
+  goal/Goal/GraphNormalize.lean = 9c9a2d2bd94b5ea604987885b024f23aa6d68caf
+  goal/Goal/GraphClosedCallChecksC712.lean = 02c698b3402ad99442191e328ffc18e112f
+  Exact Git hashes matched 175 work-branch goal inputs and 8 unchanged
+  integration-only inputs (183 inputs, 179 Lean modules, none new).
+  Comparison against the previous terminal: exactly four existing Lean
+  files changed, listed above; the heartbeat also changed.
+  The eight integration-only inputs are .gitignore, README.md,
+  lakefile.toml, lean-toolchain and Goal/{Spec,Main,Smoke,Effects}.lean.
+  All changed blobs were re-read; ref updates used expected heads, no force.
+
+Intermediate closed-domain code pins
+  d73820c7095bbd671a5cd1db3c312445330327e4
+  f67cfcba298b4fbc08d802413e09043f2de22967 (node bound optimization)
+  Cold goal default at f67cfcba: exit 0, 181 jobs.
+
+Frozen SHA-256 values, measured
+  Goal/Spec.lean
+    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean
+    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  lakefile.toml
+    f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain
+    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+  Goal/Effects.lean unchanged.
+
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+  The fixed statement and placeholder are byte-identical; the only old
+  hole is Goal/Main.lean:11. No new sorry, admit, native_decide, or axiom.
+  #print axioms Yulang.Goal.Impl.infer : [propext, Quot.sound]
+  #print axioms Yulang.Goal.main : [propext, sorryAx, Quot.sound]
+  The main theorem is not established.
+
+Final build and replay, Lean 4.35.0
+  lake -Kjobs=1 build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+    Goal.GraphRuntimeC712 Goal.ExecutableAuditC711
+      PASS, exit 0, 113 jobs.
+  lake -Kjobs=1 build Goal.GraphClosedCallChecksC712 Goal.ExecutableAuditC711
+      PASS, exit 0, 116 jobs.
+  Fresh reconstructed exact-code goal package: lake -Kjobs=1 build
+      PASS, exit 0, 181 jobs.
+  lean --trust=0 -DwarningAsError=true
+      Direct ProjectionGraph, FiniteGraphPacket, GraphNormalize check:
+      PASS on the final code bytes for each.
+      Separate nested record/higher-order typing and executable controls:
+      PASS. Independent signed-additive packet/refutation audit: PASS.
+      Independent real shared-state source proof and two negative controls:
+      PASS. Exact-code cold direct consumer replay: PASS (OpenPublicActual, AdditivePacketAudit, HigherOrderTyped, OpenStressSmall; each exit 0)
+
+Selected exact proof audits
+  ClosedCallDomain.normalize_observations, common_exact,
+  normalize_nodes_le, common_nodes_le:
+      [propext, Classical.choice, Quot.sound].
+  FiniteRecordNetwork.check_fixed_outputs_exact:
+      [propext, Classical.choice, Quot.sound].
+  OpenOutputTrace.finite_trace_exact: [propext, Quot.sound].
+  OpenOutputTrace.decideOpenPacket / decision: [propext].
+  OpenOutputTrace.decide_open_packet_exact / decision_exact:
+      [propext, Classical.choice, Quot.sound].
+  Independent self_state_source_returns_sound_principal,
+  self_state_wrong_input_untypable, self_state_wrong_result_untypable,
+  second_arrival_rules_out_original_expression:
+      [propext, Classical.choice, Quot.sound].
+
+Controls and limits
+  Closed-domain tests: 1,516 generated pointwise packet verdicts on the
+  final closed-domain code (774 positive, 742 negative), with nested rows,
+  nested arrows, unions/intersections, duplicate labels and cycles.
+  Open-call tests: 900 generated Lean packet verdicts (320 positive,
+  580 negative); all 36 normal groups exit 0, with public residual
+  integration checks. Programmatic alias-loop checks at 8, 16, 33 slots
+  passed for both verdicts and ordinary/signed links. Both separate
+  65-slot signed-chain checks passed (about 35 s and 41 s wall time
+  respectively, including Lean startup and checking). The 120-slot
+  isolated checks timed out at 110 s each; no verdict is reported for them.
+  A separate six-depth real-source batch through depth 19 also timed
+  out. The focused three arrival controls and its strict negative source
+  proof both passed. This worklist proof is an exact termination result,
+  not an execution-time bound.
+  A separate slow kernel proof that tried to decide the whole 29-slot
+  higher-order source at once timed out. Its executable public controls
+  and independently written declarative typing passed. The smaller real
+  shared-state source's entire returned-scheme theorem passed.
+  The finite trace algorithm is exact for its written residual grammar.
+  The two exact graphs preserve the original returned scheme. They do
+  not yet provide an integrated exact route on arbitrary mixed open/closed
+  packets, arbitrary bounds, or constructors with type arguments,
+  type intervals, effects, and whole fixed-main completeness.
+
+Unshipped next-case check
+  One typed mixed closed/open source has 11 slots and 17 residual rows;
+  the current integrated exact-grammar tests do not recognize it.
+  A separate strict prototype proves that using a fresh internal lower
+  slot for each written closed argument preserves every original scheme
+  instance. Its count proof consumes all such closed calls within the
+  original bound count. The actual mixed residual and its wrong-result
+  contrast gave the expected prototype verdicts. A separate strict
+  source proof also ruled out typing the mixed wrong-result expression.
+  All 480 independent mixed packet checks passed. None of this prototype is wired into the
+  published inference entry or counted as published mixed completeness.
