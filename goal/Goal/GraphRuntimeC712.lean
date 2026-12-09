@@ -822,3 +822,171 @@ theorem canonical_output_instance_need_not_cover_every_instance :
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
 
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+/-- Soundness of the actual raw emitter, without assuming that the
+old witness gate ran or selected a certificate. -/
+theorem raw_instance_is_typed (e : Env) (term : Expr) (s : Scheme)
+    (emitted : SharedSourceChecksC711.raw e term = some s)
+    (T : MonoTy) (member : s.Instance T) :
+    Typing e term T := by
+  unfold SharedSourceChecksC711.raw at emitted
+  cases seen : MixedMono.emit (n := MixedMono.bodyWidth e term) e (MixedMono.bank e term) [] 0 term with
+  | none => simp [seen] at emitted
+  | some pack =>
+    have exactPacket : pack.needs = [] ∧
+        (⟨MixedMono.bodyWidth e term,pack.bounds,pack.body⟩ : Scheme) = s := by
+      simpa [seen] using emitted
+    rcases exactPacket with ⟨empty,rfl⟩
+    obtain ⟨a,compatible,rows,rfl⟩ := member
+    exact MixedMono.emit_sound e _ a compatible term [] [] _ 0 pack .base seen
+      (fun b hb => by cases b <;> exact rows _ hb) (by simp [empty])
+
+/-- For a packet actually emitted from the source, general guarded
+saturation decides typability whenever that packet is read. It does
+not change the public entry point or replace the symbolic scheme. -/
+theorem guarded_actual_typability (e : Env) (term : Expr) (s : Scheme)
+    (emitted : SharedSourceChecksC711.raw e term = some s)
+    (g : OutputNetwork s.parameters) (read : readOutputNetwork s = some g) :
+    checkWrittenOutputGraph s = some true ↔ ∃ T, Typing e term T := by
+  have verdict : checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
+    simp [checkWrittenOutputGraph,read]
+  rw [verdict,Option.some.injEq,check_written_output_graph_exact s _ verdict]
+  refine ⟨fun ⟨t,proof⟩ => ⟨t,raw_instance_is_typed e term s emitted t proof⟩,?_⟩
+  intro ⟨T,typed⟩
+  obtain ⟨a,checked,_⟩ := raw_model_from_derivation e term s emitted T typed
+  exact ⟨s.body.subst a,(saturate_instance_exact s _).mpr ⟨a,checked,rfl⟩⟩
+
+/-- Keep all instances, not a selected satisfying assignment: this
+coverage is the step needed for the principal scheme statement. -/
+theorem original_raw_scheme_covers_exactly (e : Env) (term : Expr) (s : Scheme)
+    (emitted : SharedSourceChecksC711.raw e term = some s) (T : MonoTy) :
+    Typing e term T ↔ ∃ U, s.Instance U ∧ Subtype U T := by
+  constructor
+  · intro typed
+    obtain ⟨a,checked,lower⟩ := raw_model_from_derivation e term s emitted T typed
+    exact ⟨s.body.subst a,(saturate_instance_exact s _).mpr ⟨a,checked,rfl⟩,lower⟩
+  · rintro ⟨U,member,lower⟩
+    exact LocalTyping.subsume (raw_instance_is_typed e term s emitted U member) lower
+
+#print axioms raw_instance_is_typed
+#print axioms guarded_actual_typability
+#print axioms original_raw_scheme_covers_exactly
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def doubleGuard (slot : AnnotationTy (Fin 2)) : AnnotationTy (Fin 2) :=
+  .arrow (.arrow slot .bool) .int
+
+private def covariantGuardScheme (acceptance : Bool) (seed : Ty (Fin 2) .producer) : Scheme :=
+  let given := .arrow ((doubleGuard .int).toTy .demand) .never
+  let head : Bound (Fin 2) :=
+    if acceptance then .accepts (.param 0) (.arrow ((doubleGuard (.param 1)).toTy .producer) (.param 0))
+    else .subtype (.param 0) (.arrow ((doubleGuard (.param 1)).toTy .demand) (.param 0))
+  ⟨2,[.accepts given (.param 0),.subtype seed (.param 1),head],.param 0⟩
+
+/-- The argument slot is under two domain crossings. The generic signed
+variance test, not a bespoke callback pattern, accepts this written
+higher-order guard. Changing its positive Bool seed changes the answer. -/
+theorem two_domain_crossings_use_the_same_solver :
+    checkWrittenOutputGraph (covariantGuardScheme false .bool) = some true ∧
+    checkWrittenOutputGraph (covariantGuardScheme true .bool) = some false ∧
+    checkWrittenOutputGraph (covariantGuardScheme true .int) = some true := by decide +kernel
+
+private def negativeGuardScheme : Scheme :=
+  ⟨2,[.accepts (.arrow (.arrow .int .bool) .never) (.param 0),
+    .accepts (.param 0) (.arrow (.arrow (.param 1) .bool) (.param 0))],.param 0⟩
+
+/-- One open contravariant occurrence is not silently treated as two
+crossings. Unsupported polarity returns no decision, not rejection. -/
+theorem one_negative_crossing_remains_open :
+    checkWrittenOutputGraph negativeGuardScheme = none := by decide +kernel
+
+#print axioms two_domain_crossings_use_the_same_solver
+#print axioms one_negative_crossing_remains_open
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def composedCalls : Expr :=
+  .lam (.lam (.lam (.app (.var 2) (.app (.var 1) (.var 0)))))
+private def projectedCall : Expr :=
+  .lam (.lam (.app (.field (.var 1) 11) (.var 0)))
+private def impossibleCall : Expr :=
+  .lam (.app (.lit (.int 1)) (.var 0))
+
+theorem actual_open_calls_reach_the_shared_decision :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ composedCalls).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ projectedCall).bind checkWrittenOutputGraph) = some true :=
+  by decide +kernel
+
+theorem raw_output_conflict_excludes_typing (e : Env) (term : Expr) (s : Scheme)
+    (emitted : SharedSourceChecksC711.raw e term = some s)
+    (hit : detectsOutputConflict s = true) (t : MonoTy) : ¬ Typing e term t := by
+  intro typed
+  obtain ⟨a,model,_⟩ := raw_model_from_derivation e term s emitted t typed
+  exact detects_output_conflict_sound _ hit _ ((saturate_instance_exact s _).mpr ⟨a,model,rfl⟩)
+
+theorem actual_closed_nonfunction_is_rejected_by_output_observation (t : MonoTy) :
+    ¬ Typing ⟨[],[]⟩ impossibleCall t := by
+  have recognized : ((SharedSourceChecksC711.raw ⟨[],[]⟩ impossibleCall).map detectsOutputConflict) = some true :=
+    by decide +kernel
+  cases h : SharedSourceChecksC711.raw ⟨[],[]⟩ impossibleCall with
+  | none => simp [h] at recognized
+  | some s =>
+    exact raw_output_conflict_excludes_typing _ _ _ h (by simpa [h] using recognized) t
+
+#print axioms actual_open_calls_reach_the_shared_decision
+#print axioms raw_output_conflict_excludes_typing
+#print axioms actual_closed_nonfunction_is_rejected_by_output_observation
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def openCalleeOnly (i : Fin 2) : Bool := i.val == 0
+private def fixedArgument (isInt : Bool) : Assignment 2 :=
+  fun _ _ => if isInt then .int else .bool
+
+private theorem fixed_argument_coherent (isInt : Bool) :
+    OutsideCoherent openCalleeOnly (fixedArgument isInt) := by
+  intro i outside c k q observed
+  cases isInt <;> cases k <;> cases q <;> exact observed
+
+/-- The unsupported open negative occurrence can be dealt with in an
+exterior fibre; this computes the two original fibres, not the global
+existence statement with the argument still varying. -/
+theorem fixed_negative_input_fibres_are_different :
+    checkWrittenOutputFibre negativeGuardScheme openCalleeOnly (fixedArgument true) = some true ∧
+    checkWrittenOutputFibre negativeGuardScheme openCalleeOnly (fixedArgument false) = some false := by
+  decide +kernel
+
+theorem fixed_negative_input_fibres_original :
+    (∃ a, keepsOutside openCalleeOnly (fixedArgument true) a ∧ Model (facts negativeGuardScheme) a) ∧
+      ¬ (∃ a, keepsOutside openCalleeOnly (fixedArgument false) a ∧ Model (facts negativeGuardScheme) a) := by
+  refine ⟨(check_written_output_fibre_exact _ _ _ (fixed_argument_coherent true) _
+    fixed_negative_input_fibres_are_different.1).mp rfl,?_⟩
+  intro wouldFit
+  exact Bool.false_ne_true ((check_written_output_fibre_exact _ _ _ (fixed_argument_coherent false) _
+    fixed_negative_input_fibres_are_different.2).mpr wouldFit)
+
+#print axioms fixed_negative_input_fibres_are_different
+#print axioms fixed_negative_input_fibres_original
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+

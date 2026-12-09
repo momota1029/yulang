@@ -9305,6 +9305,162 @@ end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
 
+private def EmptyIncludes {p : Polarity} (x y : Ty Empty p) : Prop :=
+  ∀ k q, Probe.holdsAt CastTable.empty k x q → Probe.holdsAt CastTable.empty k y q
+
+private def OrderedEmpty {n : Nat} (a b : Assignment n) {p : Polarity} (t : Ty (Fin n) p) : Prop :=
+  match p with
+  | .producer => EmptyIncludes (t.subst a) (t.subst b)
+  | .demand => EmptyIncludes (t.subst b) (t.subst a)
+
+private theorem empty_arrow_variance {p : Polarity}
+    {x y : Ty Empty p.flip} {u v : Ty Empty p}
+    (domain : EmptyIncludes y x) (result : EmptyIncludes u v) :
+    EmptyIncludes (.arrow x u) (.arrow y v) := by
+  intro k q h
+  cases q <;> try (cases k <;> exact h)
+  case call arg obs =>
+    cases k with
+    | zero => exact ⟨h.1,result 0 obs h.2⟩
+    | succ k => exact ⟨fun test ready => h.1 test (domain k test ready),result (k+1) obs h.2⟩
+
+private theorem empty_cons_variance {p : Polarity} (l : Nat) {u v : Ty Empty p}
+    {xs ys : RecordTy Empty p} (here : EmptyIncludes u v)
+    (tail : EmptyIncludes (.record xs) (.record ys)) :
+    EmptyIncludes (.record (.cons l u xs)) (.record (.cons l v ys)) := by
+  intro k q shown
+  cases q with
+  | field tag obs =>
+    obtain ⟨x,located,got⟩ := (CastExtension.holds_field _ _ _ _ _).mp shown
+    by_cases same : l=tag
+    · have eq : u=x := by simpa [CastExtension.fieldAt,same] using located
+      subst x
+      exact (CastExtension.holds_field _ _ _ _ _).mpr
+        ⟨v,by simp [CastExtension.fieldAt,same],here _ _ got⟩
+    · have read : CastExtension.fieldAt xs tag = some x := by simpa [CastExtension.fieldAt,same] using located
+      obtain ⟨y,known,pass⟩ := (CastExtension.holds_field _ _ _ _ _).mp
+        (tail _ _ ((CastExtension.holds_field _ _ _ _ _).mpr ⟨x,read,got⟩))
+      exact (CastExtension.holds_field _ _ _ _ _).mpr
+        ⟨y,by simp [CastExtension.fieldAt,same,known],pass⟩
+  | _ => cases k <;> exact shown
+
+private theorem signed_substitution_empty {n : Nat} (a b : Assignment n)
+    (positive : ∀ i, EmptyIncludes (a .producer i) (b .producer i))
+    (negative : ∀ i, EmptyIncludes (b .demand i) (a .demand i))
+    {p : Polarity} (t : Ty (Fin n) p) : OrderedEmpty a b t := by
+  apply Ty.rec
+    (motive_1 := fun _ ty => OrderedEmpty a b ty)
+    (motive_2 := fun _ fs => OrderedEmpty a b (.record fs)) (t := t)
+  case param => intro p i; cases p; exact positive i; exact negative i
+  case int | bool | unit | never | any =>
+    intro p; cases p <;> exact fun _ _ seen => seen
+  case nominal =>
+    intro p family; cases p <;> exact fun _ _ seen => seen
+  case arrow =>
+    intro p d r domain result
+    cases p <;> exact empty_arrow_variance domain result
+  case union =>
+    intro x y lx ry k q seen
+    obtain ⟨sx,sy⟩ := (DemandContainment.union_probe _ _ _ _ _).mp seen
+    exact (DemandContainment.union_probe _ _ _ _ _).mpr ⟨lx k q sx,ry k q sy⟩
+  case inter =>
+    intro x y lx ry k q seen
+    rcases (Order.demand_inter_probes _ _ _ _ _).mp seen with sx | sy
+    · exact (Order.demand_inter_probes _ _ _ _ _).mpr (.inl (lx k q sx))
+    · exact (Order.demand_inter_probes _ _ _ _ _).mpr (.inr (ry k q sy))
+  case record => intro _ _ ih; exact ih
+  case nil => intro p; cases p <;> exact fun _ _ seen => seen
+  case cons =>
+    intro p label x tail ihx iht
+    cases p <;> exact empty_cons_variance label ihx iht
+
+private theorem covariant_producer_empty {n : Nat} (a b : Assignment n) (t : Ty (Fin n) .producer)
+    (safe : withoutViews (onlyNegative (fun _ => true)) t = true)
+    (maximum : ∀ i, EmptyIncludes (a .producer i) (b .producer i)) :
+    EmptyIncludes (t.subst a) (t.subst b) := by
+  have blend : t.subst (blendViews b a) = t.subst b := by
+    apply subst_agrees_away _ _ _ _ _ safe
+    intro p i pass
+    cases p with
+    | producer => rfl
+    | demand => cases pass
+  rw [← blend]
+  exact signed_substitution_empty a (blendViews b a) maximum (fun _ _ _ h => h) t
+
+private theorem covariant_demand_empty {n : Nat} (a b : Assignment n) (t : Ty (Fin n) .demand)
+    (safe : withoutViews (onlyPositive (fun _ => true)) t = true)
+    (maximum : ∀ i, EmptyIncludes (a .demand i) (b .demand i)) :
+    EmptyIncludes (t.subst a) (t.subst b) := by
+  have blend : t.subst (blendViews b a) = t.subst a := by
+    apply subst_agrees_away _ _ _ _ _ safe
+    intro p i pass
+    cases p with
+    | producer => cases pass
+    | demand => rfl
+  rw [← blend]
+  exact signed_substitution_empty b (blendViews b a) (fun _ _ _ h => h) maximum t
+
+private def PairedAssign {n : Nat} (a : Assignment n) : Prop :=
+  ∀ i c k q, Probe.holdsAt c k (a .producer i) q ↔ Probe.holdsAt c k (a .demand i) q
+
+mutual
+private theorem paired_annotation {n : Nat} (a : Assignment n) (pair : PairedAssign a)
+    (ann : AnnotationTy (Fin n)) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k ((ann.toTy .producer).subst a) q ↔
+      Probe.holdsAt c k ((ann.toTy .demand).subst a) q := by
+  cases ann with
+  | param i => exact pair i c k q
+  | arrow d r =>
+    cases q <;> try (cases k <;> rfl)
+    case call arg obs =>
+      cases k with
+      | zero => exact and_congr Iff.rfl (paired_annotation a pair r c 0 obs)
+      | succ k =>
+        apply and_congr _ (paired_annotation a pair r c (k+1) obs)
+        constructor
+        · intro lhs test needed
+          exact lhs test ((paired_annotation a pair d _ k test).mp needed)
+        · intro rhs test needed
+          exact rhs test ((paired_annotation a pair d _ k test).mpr needed)
+  | record fs =>
+    cases q <;> try (cases k <;> rfl)
+    case field l obs => exact paired_annotation_fields a pair fs c k l obs
+  | _ => cases k <;> cases q <;> rfl
+termination_by sizeOf ann
+
+private theorem paired_annotation_fields {n : Nat} (a : Assignment n) (pair : PairedAssign a)
+    (fs : List (Nat × AnnotationTy (Fin n))) (c : CastTable) (k l : Nat) (q : Probe) :
+    Probe.holdsAt c k (((AnnotationTy.record fs).toTy .producer).subst a) (.field l q) ↔
+      Probe.holdsAt c k (((AnnotationTy.record fs).toTy .demand).subst a) (.field l q) := by
+  cases fs with
+  | nil => cases k <;> rfl
+  | cons first rest =>
+    obtain ⟨key,value⟩ := first
+    cases k with
+    | zero =>
+      change (if key=l then Probe.holdsAt c 0 ((value.toTy .producer).subst a) q
+        else Probe.holdsAt c 0 (((AnnotationTy.record rest).toTy .producer).subst a) (.field l q)) ↔
+        (if key=l then Probe.holdsAt c 0 ((value.toTy .demand).subst a) q
+        else Probe.holdsAt c 0 (((AnnotationTy.record rest).toTy .demand).subst a) (.field l q))
+      by_cases same : key=l
+      · simpa [same] using paired_annotation a pair value c 0 q
+      · simpa [same] using paired_annotation_fields a pair rest c 0 l q
+    | succ k =>
+      change (if key=l then Probe.holdsAt c (k+1) ((value.toTy .producer).subst a) q
+        else Probe.holdsAt c (k+1) (((AnnotationTy.record rest).toTy .producer).subst a) (.field l q)) ↔
+        (if key=l then Probe.holdsAt c (k+1) ((value.toTy .demand).subst a) q
+        else Probe.holdsAt c (k+1) (((AnnotationTy.record rest).toTy .demand).subst a) (.field l q))
+      by_cases same : key=l
+      · simpa [same] using paired_annotation a pair value c (k+1) q
+      · simpa [same] using paired_annotation_fields a pair rest c (k+1) l q
+termination_by sizeOf fs
+end
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
 open ProjectionGraph.SignedPaths (ClosedCallDomain)
 
 /-- A call input can be the bottom test, a fixed paired closed type, or
@@ -9314,6 +9470,9 @@ inductive OutputFormal (n : Nat) where
   | bottom
   | fixed (type : ClosedCallDomain)
   | slot (index : Fin n)
+  | template (term : AnnotationTy (Fin n))
+      (positive : withoutViews (onlyNegative (fun _ => true)) (term.toTy .producer) = true)
+      (negative : withoutViews (onlyPositive (fun _ => true)) (term.toTy .demand) = true)
 
 inductive GuardedStep (n : Nat) where
   | field (label : Nat)
@@ -9328,12 +9487,14 @@ def OutputFormal.value {n : Nat} (a : Assignment n) (p : Polarity) :
   | .bottom => .never
   | .fixed t => t.ty p
   | .slot i => a p i
+  | .template term _ _ => (term.toTy p).subst a
 
 private def OutputFormal.written {n : Nat} (p : Polarity) :
     OutputFormal n → Ty (Fin n) p
   | .bottom => .never
   | .fixed t => MonomorphicCtor.liftClosed (t.ty p)
   | .slot i => .param i
+  | .template term _ _ => term.toTy p
 
 @[simp] private theorem formal_subst {n : Nat} (a : Assignment n) (p : Polarity) (arg : OutputFormal n) :
     (arg.written p).subst a = arg.value a p := by
@@ -9458,36 +9619,6 @@ private theorem guarded_below_projects {n : Nat} (a : Assignment n) (p target : 
       · cases first
         exact domain z fit
       · exact domains f d next z fit
-
-private theorem guarded_demand_monotone {n : Nat} (a : Assignment n) (path : List (GuardedStep n))
-    {d e : Demand}
-    (sub : ∀ k q, Probe.holdsAt CastTable.empty k d q → Probe.holdsAt CastTable.empty k e q) :
-    ∀ k q, Probe.holdsAt CastTable.empty k (buildGuarded a .demand path d) q →
-      Probe.holdsAt CastTable.empty k (buildGuarded a .demand path e) q := by
-  induction path with
-  | nil => exact sub
-  | cons step rest ih =>
-    cases step with
-    | field l =>
-      intro k q h
-      cases q with
-      | field label payload =>
-        apply (CastExtension.holds_field _ _ _ _ _).mpr
-        obtain ⟨x,located,test⟩ := (CastExtension.holds_field _ _ _ _ _).mp h
-        by_cases same : l = label
-        · have eq : buildGuarded a .demand rest d = x := by simpa [CastExtension.fieldAt,same] using located
-          subst x
-          exact ⟨_,by simp [CastExtension.fieldAt,same],ih k payload test⟩
-        · simp [CastExtension.fieldAt,same] at located
-      | _ => cases k <;> exact h
-    | call formal =>
-      intro k q h
-      cases q with
-      | call arg payload =>
-        cases k with
-        | zero => exact ⟨h.1,ih 0 payload h.2⟩
-        | succ k => exact ⟨h.1,ih (k+1) payload h.2⟩
-      | _ => cases k <;> exact h
 
 private def chosenGuarded {n : Nat} (a : OutputFormal n → MonoTy) :
     List (GuardedStep n) → Demand → Demand
@@ -9646,8 +9777,11 @@ private def OutputNetwork.sources {n : Nat} (g : OutputNetwork n) :=
 private def OutputNetwork.inventory {n : Nat} (g : OutputNetwork n) :=
   capInventory g.graph g.sources
 
-private def incomingAt {n : Nat} (g : OutputNetwork n) (i : Fin (2*n)) : List MonoTy :=
-  g.inventory.filterMap fun (k,p) => if k.val=i.val then some p else none
+private def inventoryAtPort {n : Nat} (stock : List (Fin (2*n) × MonoTy)) (i : Fin (2*n)) : List MonoTy :=
+  stock.filterMap fun (k,p) => if k.val=i.val then some p else none
+
+private abbrev incomingAt {n : Nat} (g : OutputNetwork n) (i : Fin (2*n)) : List MonoTy :=
+  inventoryAtPort g.inventory i
 
 private theorem incoming_at_exact {n : Nat} (g : OutputNetwork n) (i : Fin (2*n)) (p : MonoTy) :
     p ∈ incomingAt g i ↔ (i,p) ∈ g.inventory := by
@@ -9687,10 +9821,15 @@ private theorem paired_lowers_accepts (sources : List MonoTy) (d : Demand) :
 private def atPort {n : Nat} (g : OutputNetwork n) (i : Fin n) (mode : Bool) : ClosedCallDomain :=
   pairedLowers (incomingAt g (port i mode))
 
+private def selectedPort {n : Nat} (stock : List (Fin (2*n) × MonoTy)) (i : Fin n) (mode : Bool) :
+    ClosedCallDomain :=
+  pairedLowers (inventoryAtPort stock (port i mode))
+
 def solveOutputNetwork {n : Nat} (g : OutputNetwork n) : Assignment n :=
+  let stock := g.inventory
   fun p i => match p with
-    | .producer => (atPort g i false).ty .producer
-    | .demand => (atPort g i true).ty .demand
+    | .producer => (selectedPort stock i false).ty .producer
+    | .demand => (selectedPort stock i true).ty .demand
 
 private theorem source_admits_port {n : Nat} (g : OutputNetwork n) (i : Fin n) (which : Bool) (p : MonoTy)
     (known : producerHeads p = some [] ∨ (port i which,p) ∈ g.inventory) :
@@ -9828,27 +9967,74 @@ end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
 
-private def pickFormal {n : Nat} (g : OutputNetwork n) (mode : Bool) :
+open ProjectionGraph.SignedPaths (ClosedCallDomain)
+
+/-- Every closed producer has an exact finite mirror for its **empty**
+observations. Thus empty observation inclusion is a consequence of
+the frozen all-cast subtype order, not a replacement for it. -/
+theorem subtype_keeps_empty_observations {p q : MonoTy} (h : Subtype p q)
+    (k : Nat) (obs : Probe) (found : Probe.holdsAt CastTable.empty k q obs) :
+    Probe.holdsAt CastTable.empty k p obs := by
+  let view := ClosedCallDomain.normalize q
+  have same (k : Nat) (obs : Probe) : Probe.holdsAt CastTable.empty k q obs ↔
+      Probe.holdsAt CastTable.empty k (view.ty .demand) obs :=
+    (ClosedCallDomain.normalize_observations _ k obs).trans (view.paired _ k obs)
+  exact h CastTable.empty _ (fun k obs seen => (same k obs).mpr seen) k obs
+    ((same k obs).mp found)
+
+/-- The reconstructed pair is maximal in empty observations, separately
+at both ports, among all assignments satisfying the original rows.
+It is not a claim about all-cast maximality or a principal instance. -/
+theorem output_network_observation_maximum {n : Nat} (g : OutputNetwork n)
+    (a : Assignment n) (coherent : Intro.Compatible a)
+    (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
+    (p : Polarity) (i : Fin n) (k : Nat) (obs : Probe)
+    (seen : Probe.holdsAt CastTable.empty k (a p i) obs) :
+    Probe.holdsAt CastTable.empty k (solveOutputNetwork g p i) obs := by
+  cases p with
+  | producer =>
+    apply (paired_lowers_observations _ _ _).mpr
+    intro p arrives
+    exact subtype_keeps_empty_observations
+      ((arrives_producer _ _ _).mp (every_arrival_in_model g coherent valid arrives)) k obs seen
+  | demand =>
+    apply ((atPort g i true).paired _ _ _).mp
+    apply (paired_lowers_observations _ _ _).mpr
+    intro p arrives
+    exact (arrives_demand _ _ _).mp (every_arrival_in_model g coherent valid arrives) k obs seen
+
+#print axioms subtype_keeps_empty_observations
+#print axioms output_network_observation_maximum
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+private def portAssignment {n : Nat} (g : OutputNetwork n) (mode : Bool) : Assignment n :=
+  fun p i => (atPort g i mode).ty p
+
+private theorem port_assignment_paired {n : Nat} (g : OutputNetwork n) (mode : Bool) :
+    PairedAssign (portAssignment g mode) :=
+  fun i c k q => (atPort g i mode).paired c k q
+
+private def pickFormalFrom {n : Nat} (stock : List (Fin (2*n) × MonoTy)) (mode : Bool) :
     OutputFormal n → MonoTy
   | .bottom => .never
   | .fixed t => t.ty .producer
-  | .slot i => (atPort g i (!mode)).ty .producer
+  | .slot i => (selectedPort stock i (!mode)).ty .producer
+  | .template term _ _ => (term.toTy .producer).subst (fun p i => (selectedPort stock i (!mode)).ty p)
+
+private abbrev pickFormal {n : Nat} (g : OutputNetwork n) (mode : Bool) :=
+  pickFormalFrom g.inventory mode
 
 private def checkFormal {n : Nat} (g : OutputNetwork n) (mode : Bool)
-    (d : Demand) : OutputFormal n → Bool
-  | .bottom => true
-  | .fixed t => GroundCheck.accepts (t.ty .producer) d
-  | .slot i => (incomingAt g (port i (!mode))).all fun a => GroundCheck.accepts a d
+    (d : Demand) (arg : OutputFormal n) : Bool := GroundCheck.accepts (pickFormal g mode arg) d
 
 private theorem check_formal_exact {n : Nat} (g : OutputNetwork n) (mode : Bool)
     (arg : OutputFormal n) (d : Demand) :
-    checkFormal g mode d arg = true ↔ Accepts CastTable.empty (pickFormal g mode arg) d := by
-  cases arg with
-  | bottom => exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
-  | fixed t => exact GroundCheck.accepts_iff _ _
-  | slot i =>
-    exact (List.all_eq_true.trans (forall_congr' (fun a => forall_congr' (fun _ => GroundCheck.accepts_iff _ _)))).trans
-      (paired_lowers_accepts _ _).symm
+    checkFormal g mode d arg = true ↔ Accepts CastTable.empty (pickFormal g mode arg) d :=
+  GroundCheck.accepts_iff _ _
 
 private theorem model_passes_formal {n : Nat} (g : OutputNetwork n) {a : Assignment n}
     (coherent : Intro.Compatible a) (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
@@ -9856,38 +10042,59 @@ private theorem model_passes_formal {n : Nat} (g : OutputNetwork n) {a : Assignm
     (requires : if mode then GuardChecks a cs else GuardUpper a cs)
     (f : OutputFormal n) (d : Demand) (used : (f,d) ∈ cs) :
     checkFormal g mode d f = true := by
+  apply (check_formal_exact g mode f d).mpr
   cases f with
-  | bottom => rfl
+  | bottom => exact Order.never_accepts_all_demands _ _
   | fixed t =>
-    apply (GroundCheck.accepts_iff _ _).mpr
     cases mode with
     | false =>
       exact requires (.fixed t) d used (t.ty .producer)
         (fun k q h => (t.paired CastTable.empty k q).mpr h)
-    | true =>
-      exact requires (.fixed t) d used
+    | true => exact requires (.fixed t) d used
   | slot i =>
-    apply List.all_eq_true.mpr
+    apply (paired_lowers_accepts _ _).mpr
     intro p scope
-    apply (GroundCheck.accepts_iff _ _).mpr
     have incoming := every_arrival_in_model g coherent valid scope
     cases mode with
     | false => exact requires (.slot i) d used p ((arrives_demand _ _ _).mp incoming)
     | true =>
       exact (arrives_producer _ _ _).mp incoming CastTable.empty d
         (requires (.slot i) d used)
+  | template term pos neg =>
+    cases mode with
+    | false =>
+      let b := portAssignment g true
+      have fits : Accepts CastTable.empty ((term.toTy .producer).subst b) ((term.toTy .demand).subst a) := by
+        intro k q given
+        exact (paired_annotation b (port_assignment_paired g true) term _ _ _).mpr
+          (covariant_demand_empty a b (term.toTy .demand) neg
+            (fun i k q obs => output_network_observation_maximum g a coherent valid .demand i k q obs) k q given)
+      exact requires (.template term pos neg) d used _ fits
+    | true =>
+      let b := portAssignment g false
+      have fits : Accepts CastTable.empty ((term.toTy .producer).subst a) d :=
+        requires (.template term pos neg) d used
+      intro k q requested
+      exact covariant_producer_empty a b (term.toTy .producer) pos
+        (fun i k q obs => output_network_observation_maximum g a coherent valid .producer i k q obs)
+          k q (fits k q requested)
 
-private def guardedCheck {n : Nat} (g : OutputNetwork n)
+private def guardedCheckFrom {n : Nat} (stock : List (Fin (2*n) × MonoTy))
     (arc : GuardedOutputArc n) (mode : Bool) (p : MonoTy) : Bool :=
   match readGuards p arc.steps with
   | none => false
-  | some (cs,_) => cs.all fun (f,d) => checkFormal g mode d f
+  | some (cs,_) => cs.all fun (f,d) => GroundCheck.accepts (pickFormalFrom stock mode f) d
+
+private abbrev guardedCheck {n : Nat} (g : OutputNetwork n) :=
+  guardedCheckFrom g.inventory
 
 /-- Deterministic finite saturation, followed by local shape and guard
 tests. No candidate assignment is tried or used to detect failure. -/
 def checkOutputNetwork {n : Nat} (g : OutputNetwork n) : Bool :=
-  (g.arcs.all fun (arc,mode) => (incomingAt g (port arc.origin false)).all (guardedCheck g arc mode)) &&
-  (g.hard.all fun (i,d) => (incomingAt g (port i false)).all fun p => GroundCheck.accepts p d)
+  let stock := g.inventory
+  (g.arcs.all fun (arc,mode) =>
+    (inventoryAtPort stock (port arc.origin false)).all (guardedCheckFrom stock arc mode)) &&
+  (g.hard.all fun (i,d) => (inventoryAtPort stock (port i false)).all fun p => GroundCheck.accepts p d)
 
 /-- Every model forces the actual signed pressure at each reached port.
 An acceptance call inspects incoming *producer* values of its argument;
@@ -9906,7 +10113,8 @@ theorem output_network_check_necessary {n : Nat} (g : OutputNetwork n) (a : Assi
       exact .inl (.inr (List.mem_map.mpr ⟨(arc,mode),written,rfl⟩))
     obtain ⟨cs,out,read,tests,_⟩ := read_written_arc a arc mode p
       (every_arrival_in_model g coherent valid isCap) (valid _ bound)
-    unfold guardedCheck
+    change guardedCheck g arc mode p = true
+    unfold guardedCheck guardedCheckFrom
     rw [read]
     apply List.all_eq_true.mpr
     rintro ⟨f,d⟩ used
@@ -9932,14 +10140,16 @@ private theorem arc_canonical_accepts {n : Nat} (g : OutputNetwork n)
   have pressure := List.all_eq_true.mp
     (List.all_eq_true.mp (Bool.and_eq_true_iff.mp yes).1 (arc,mode) used) p inside
   cases read : readGuards p arc.steps with
-  | none => simp [guardedCheck,read] at pressure
+  | none => simp [guardedCheckFrom,read] at pressure
   | some tuple =>
     obtain ⟨cs,child⟩ := tuple
     apply (chosen_guarded_exact _ _ _ _).mpr
     refine ⟨cs,child,read,?_,?_⟩
     · intro f d requested
       have all : (cs.all fun (f,d) => checkFormal g mode d f) = true := by
-        simpa [guardedCheck,read] using pressure
+        unfold guardedCheckFrom at pressure
+        rw [read] at pressure
+        exact pressure
       exact (check_formal_exact g mode f d).mp (List.all_eq_true.mp all (f,d) requested)
     · apply source_admits_port
       by_cases bottom : producerHeads child = some []
@@ -9954,7 +10164,15 @@ private theorem arc_canonical_accepts {n : Nat} (g : OutputNetwork n)
         exact cap_inventory_closed _ _ edge ((incoming_at_exact _ _ _).mp inside) found bottom
 
 private theorem positive_guard_choice {n : Nat} (g : OutputNetwork n) (f : OutputFormal n) :
-    pickFormal g true f = f.value (solveOutputNetwork g) .producer := by cases f <;> rfl
+    pickFormal g true f = f.value (solveOutputNetwork g) .producer := by
+  cases f with
+  | bottom | fixed | slot => rfl
+  | template term pos _ =>
+    apply subst_agrees_away _ _ _ _ _ pos
+    intro p i used
+    cases p with
+    | producer => rfl
+    | demand => cases used
 
 private theorem negative_guard_choice {n : Nat} (g : OutputNetwork n) (f : OutputFormal n)
     (c : CastTable) (k : Nat) (q : Probe) :
@@ -9964,6 +10182,16 @@ private theorem negative_guard_choice {n : Nat} (g : OutputNetwork n) (f : Outpu
   | bottom => exact ⟨fun _ => FunctionOrder.neverProbe _ _ _,fun _ => FunctionOrder.neverProbe _ _ _⟩
   | fixed t => exact t.paired _ _ _
   | slot i => exact (atPort g i true).paired _ _ _
+  | template term _ neg =>
+    have eq : (term.toTy .demand).subst (portAssignment g true) =
+        (term.toTy .demand).subst (solveOutputNetwork g) := by
+      apply subst_agrees_away _ _ _ _ _ neg
+      intro p i used
+      cases p with
+      | producer => cases used
+      | demand => rfl
+    exact (paired_annotation (portAssignment g true) (port_assignment_paired g true) term c k q).trans
+      (by rw [eq]; rfl)
 
 theorem solve_output_network_realizes {n : Nat} (g : OutputNetwork n)
     (yes : checkOutputNetwork g = true) :
@@ -10048,7 +10276,16 @@ private def readFixedFormal {n : Nat} : {p : Polarity} → Ty (Fin n) p → Opti
 private def readFormal {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Option (OutputFormal n) :=
   match slotName t with
   | some i => some (.slot i)
-  | none => (readFixedFormal t).map OutputFormal.fixed
+  | none =>
+    match readFixedFormal t with
+    | some closed => some (.fixed closed)
+    | none => do
+      let term ← BoundlessLet.read t
+      if hp : withoutViews (onlyNegative (fun _ => true)) (term.toTy .producer) = true then
+        if hn : withoutViews (onlyPositive (fun _ => true)) (term.toTy .demand) = true then
+          some (.template term hp hn)
+        else none
+      else none
 
 private theorem read_fixed_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
     (t : Ty (Fin n) p) (d : ClosedCallDomain) (h : readFixedFormal t = some d)
@@ -10091,7 +10328,16 @@ private theorem read_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
     rfl
   | none =>
     cases read : readFixedFormal t with
-    | none => simp [readFormal,param,read] at h
+    | none =>
+      cases annRead : BoundlessLet.read t with
+      | none => simp [readFormal,param,read,annRead] at h
+      | some term =>
+        by_cases hp : withoutViews (onlyNegative (fun _ => true)) (term.toTy .producer) = true <;>
+          by_cases hn : withoutViews (onlyPositive (fun _ => true)) (term.toTy .demand) = true <;>
+          simp [readFormal,param,read,annRead,hp,hn] at h
+        subst out
+        change _ ↔ Probe.holdsAt CastTable.empty k ((term.toTy p).subst a) q
+        rw [BoundlessLet.reads_exact t term annRead]
     | some d =>
       have same : OutputFormal.fixed d = out := by simpa [readFormal,param,read] using h
       subst out
@@ -10397,44 +10643,260 @@ end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
 
-open ProjectionGraph.SignedPaths (ClosedCallDomain)
+/- A cap can be a synthesized union after projecting several producer
+branches. Its individual branches still come from the original closed
+input. This is the finite support needed for a worklist that also
+introduces input derivatives. -/
+mutual
+  def writtenOutputs : {p : Polarity} → Ty Empty p → List MonoTy
+    | .producer,.union l r => writtenOutputs l ++ writtenOutputs r
+    | .producer,t@(.arrow _ out) => t :: writtenOutputs out
+    | .producer,t@(.record row) => t :: writtenOutputFields row
+    | .producer,t => [t]
+    | .demand,_ => []
+  termination_by structural _ t => t
 
-/-- Every closed producer has an exact finite mirror for its **empty**
-observations. Thus empty observation inclusion is a consequence of
-the frozen all-cast subtype order, not a replacement for it. -/
-theorem subtype_keeps_empty_observations {p q : MonoTy} (h : Subtype p q)
-    (k : Nat) (obs : Probe) (found : Probe.holdsAt CastTable.empty k q obs) :
-    Probe.holdsAt CastTable.empty k p obs := by
-  let view := ClosedCallDomain.normalize q
-  have same (k : Nat) (obs : Probe) : Probe.holdsAt CastTable.empty k q obs ↔
-      Probe.holdsAt CastTable.empty k (view.ty .demand) obs :=
-    (ClosedCallDomain.normalize_observations _ k obs).trans (view.paired _ k obs)
-  exact h CastTable.empty _ (fun k obs seen => (same k obs).mpr seen) k obs
-    ((same k obs).mp found)
+  private def writtenOutputFields : {p : Polarity} → RecordTy Empty p → List MonoTy
+    | .producer,.cons _ t rest => writtenOutputs t ++ writtenOutputFields rest
+    | _,_ => []
+  termination_by structural _ row => row
+end
 
-/-- The reconstructed pair is maximal in empty observations, separately
-at both ports, among all assignments satisfying the original rows.
-It is not a claim about all-cast maximality or a principal instance. -/
-theorem output_network_observation_maximum {n : Nat} (g : OutputNetwork n)
-    (a : Assignment n) (coherent : Intro.Compatible a)
-    (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
-    (p : Polarity) (i : Fin n) (k : Nat) (obs : Probe)
-    (seen : Probe.holdsAt CastTable.empty k (a p i) obs) :
-    Probe.holdsAt CastTable.empty k (solveOutputNetwork g p i) obs := by
+private theorem written_field_outputs (row : RecordTy Empty .producer) (label : Nat)
+    (payload : MonoTy) (found : CastExtension.fieldAt row label = some payload) :
+    writtenOutputs payload ⊆ writtenOutputFields row := by
+  revert payload found
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun p fs => match p with
+      | .demand => True
+      | .producer => ∀ (value : MonoTy), CastExtension.fieldAt fs label = some value →
+          writtenOutputs value ⊆ writtenOutputFields fs) (t := row)
+  all_goals try (intros; exact True.intro)
+  case nil =>
+    intro p; cases p
+    · intro payload found; simp [CastExtension.fieldAt] at found
+    · trivial
+  case cons =>
+    intro p key value rest _ ih
+    cases p with
+    | demand => trivial
+    | producer =>
+      intro payload found piece member
+      by_cases same : key=label
+      · have eq : value=payload := by simpa [CastExtension.fieldAt,same] using found
+        subst payload
+        exact List.mem_append_left _ member
+      · have after : CastExtension.fieldAt rest label = some payload := by
+          simpa [CastExtension.fieldAt,same] using found
+        exact List.mem_append_right _ (ih payload after member)
+
+private theorem field_output_support (p child : MonoTy) (label : Nat)
+    (found : producerField p label = some child) :
+    writtenOutputs child ⊆ writtenOutputs p := by
   cases p with
-  | producer =>
-    apply (paired_lowers_observations _ _ _).mpr
-    intro p arrives
-    exact subtype_keeps_empty_observations
-      ((arrives_producer _ _ _).mp (every_arrival_in_model g coherent valid arrives)) k obs seen
-  | demand =>
-    apply ((atPort g i true).paired _ _ _).mp
-    apply (paired_lowers_observations _ _ _).mpr
-    intro p arrives
-    exact (arrives_demand _ _ _).mp (every_arrival_in_model g coherent valid arrives) k obs seen
+  | param i => exact nomatch i
+  | never =>
+    cases found
+    exact fun _ h => h
+  | record row =>
+    exact fun _ h => List.mem_cons_of_mem _ (written_field_outputs row label child found h)
+  | union l r =>
+    cases left : producerField l label <;> cases right : producerField r label <;>
+      simp [producerField,andProducer,left,right] at found
+    subst child
+    intro piece has
+    rcases List.mem_append.mp has with x | y
+    · exact List.mem_append_left _ (field_output_support l _ _ left x)
+    · exact List.mem_append_right _ (field_output_support r _ _ right y)
+  | _ => simp [producerField] at found
+termination_by sizeOf p
 
-#print axioms subtype_keeps_empty_observations
-#print axioms output_network_observation_maximum
+private theorem call_output_support (p : MonoTy) (shape : CallProfile)
+    (found : callProfile p = some shape) :
+    writtenOutputs shape.output ⊆ writtenOutputs p := by
+  cases p with
+  | param i => exact nomatch i
+  | never =>
+    cases found
+    exact fun _ h => h
+  | arrow dom out =>
+    cases found
+    exact fun _ h => List.mem_cons_of_mem _ h
+  | union l r =>
+    cases left : callProfile l <;> cases right : callProfile r <;> simp [callProfile,left,right] at found
+    cases found
+    intro piece has
+    rcases List.mem_append.mp has with a | b
+    · exact List.mem_append_left _ (call_output_support l _ left a)
+    · exact List.mem_append_right _ (call_output_support r _ right b)
+  | _ => simp [callProfile] at found
+termination_by sizeOf p
+
+private theorem step_output_support (p q : MonoTy) (s : OutputStep)
+    (known : projectOutput p s = some q) :
+    writtenOutputs q ⊆ writtenOutputs p := by
+  cases s with
+  | field l => exact field_output_support p q l known
+  | result =>
+    cases h : callProfile p with
+    | none => simp [projectOutput,h] at known
+    | some shape =>
+      have eq : shape.output=q := by simpa [projectOutput,h] using known
+      subst q
+      exact call_output_support p shape h
+
+theorem walk_output_support (p q : MonoTy) (path : OutputPath)
+    (known : walkOutput p path = some q) :
+    writtenOutputs q ⊆ writtenOutputs p := by
+  induction path generalizing p with
+  | nil =>
+    have eq : p=q := Option.some.inj known
+    subst q
+    exact fun _ member => member
+  | cons step rest ih =>
+    cases found : projectOutput p step with
+    | none => simp [walkOutput,found] at known
+    | some child =>
+      have after : walkOutput child rest = some q := by simpa [walkOutput,found] using known
+      exact fun _ member => step_output_support p child step found (ih child after member)
+
+theorem cap_inventory_written_support {n : Nat} (arcs : List (OutputArc n)) (seeds : List (Fin n × MonoTy))
+    (i : Fin n) (child : MonoTy) (arrived : (i,child) ∈ capInventory arcs seeds) :
+    ∃ j root, (j,root) ∈ seeds ∧ writtenOutputs child ⊆ writtenOutputs root := by
+  obtain ⟨_,j,p,path,root,_,known⟩ := (cap_inventory_exact _ _ _ _).mp arrived
+  exact ⟨j,p,root,walk_output_support p child path known⟩
+
+#print axioms walk_output_support
+#print axioms cap_inventory_written_support
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+private def outputLeavesAux : {p : Polarity} → Ty Empty p → List MonoTy
+  | .producer,.union l r => outputLeavesAux l ++ outputLeavesAux r
+  | .producer,t => [t]
+  | .demand,_ => []
+termination_by structural _ t => t
+
+abbrev outputLeaves (p : MonoTy) : List MonoTy := outputLeavesAux p
+
+theorem output_leaves_observations (p : MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k p q ↔ ∀ branch ∈ outputLeaves p, Probe.holdsAt c k branch q := by
+  cases p with
+  | union l r =>
+    rw [DemandContainment.union_probe,output_leaves_observations l,output_leaves_observations r]
+    simp only [outputLeaves,outputLeavesAux,List.forall_mem_append]
+  | _ => simp [outputLeaves,outputLeavesAux]
+termination_by sizeOf p
+
+theorem output_leaves_written (p : MonoTy) : outputLeaves p ⊆ writtenOutputs p := by
+  cases p with
+  | union l r =>
+    intro q isLeaf
+    rcases List.mem_append.mp isLeaf with left | right
+    · exact List.mem_append_left _ (output_leaves_written l left)
+    · exact List.mem_append_right _ (output_leaves_written r right)
+  | param i => exact nomatch i
+  | _ =>
+    intro q isLeaf
+    simp [outputLeaves,outputLeavesAux] at isLeaf
+    subst q
+    simp [writtenOutputs]
+termination_by sizeOf p
+
+private theorem join_lower_observations (ls : List MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (joinLower ls) q ↔ ∀ p ∈ ls, Probe.holdsAt c k p q := by
+  induction ls with
+  | nil => exact ⟨fun _ _ absent => False.elim (List.not_mem_nil absent),
+      fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | cons head rest ih =>
+    rw [joinLower,DemandContainment.union_probe,ih]
+    simp only [List.forall_mem_cons]
+
+/-- Represent the leaf set in the order of one fixed finite pool. Projection
+can synthesize unions, but their canonical representatives are determined
+by subsets of the written pool, not by fresh finite types of arbitrary size. -/
+def outputCapFromPool (pool : List MonoTy) (p : MonoTy) : MonoTy :=
+  joinLower (pool.filter fun t => (outputLeaves p).contains t)
+
+theorem output_cap_pool_exact (pool : List MonoTy) (p : MonoTy)
+    (support : outputLeaves p ⊆ pool) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (outputCapFromPool pool p) q ↔ Probe.holdsAt c k p q := by
+  rw [outputCapFromPool,join_lower_observations,output_leaves_observations]
+  constructor
+  · intro all branch seen
+    exact all branch (List.mem_filter.mpr ⟨support seen,List.contains_iff_mem.mpr seen⟩)
+  · intro all branch seen
+    exact all branch (List.contains_iff_mem.mp (List.mem_filter.mp seen).2)
+
+theorem inventory_cap_common_pool {n : Nat} (arcs : List (OutputArc n)) (seeds : List (Fin n × MonoTy))
+    (i : Fin n) (child : MonoTy) (arrived : (i,child) ∈ capInventory arcs seeds) :
+    ∀ c k q, Probe.holdsAt c k (outputCapFromPool (seeds.flatMap (fun p => writtenOutputs p.2)) child) q ↔
+      Probe.holdsAt c k child q := by
+  obtain ⟨j,root,used,sub⟩ := cap_inventory_written_support arcs seeds i child arrived
+  exact output_cap_pool_exact _ child
+    (fun leaf belongs => List.mem_flatMap.mpr ⟨(j,root),used,sub (output_leaves_written child belongs)⟩)
+
+#print axioms outputCapFromPool
+#print axioms output_cap_pool_exact
+#print axioms inventory_cap_common_pool
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+/-- Replacing a cap by an observationally equal, ordered pool representative
+does not change a future derivative: it finds the same path and its result
+again has equal observations in every cast table. -/
+theorem walk_output_respects_observations (p p' q : MonoTy) (path : OutputPath)
+    (same : ∀ c k obs, Probe.holdsAt c k p obs ↔ Probe.holdsAt c k p' obs)
+    (read : walkOutput p path = some q) :
+    ∃ q', walkOutput p' path = some q' ∧
+      ∀ c k obs, Probe.holdsAt c k q obs ↔ Probe.holdsAt c k q' obs := by
+  have looks : Probe.holdsAt CastTable.empty 0 p (outputProbe path .trivial) :=
+    (walk_output_exact _ _ _ _ _).mpr ⟨q,read,CastExtension.triv _ _ _⟩
+  obtain ⟨q',read',_⟩ := (walk_output_exact _ _ _ _ _).mp ((same _ _ _).mp looks)
+  refine ⟨q',read',fun c k obs => ?_⟩
+  constructor
+  · intro held
+    have lift := (walk_output_exact c k p path obs).mpr ⟨q,read,held⟩
+    obtain ⟨other,found,result⟩ := (walk_output_exact c k p' path obs).mp ((same _ _ _).mp lift)
+    have equal := Option.some.inj (read'.symm.trans found)
+    exact equal.symm ▸ result
+  · intro held
+    have lift := (walk_output_exact c k p' path obs).mpr ⟨q',read',held⟩
+    obtain ⟨other,found,result⟩ := (walk_output_exact c k p path obs).mp ((same _ _ _).mpr lift)
+    have equal := Option.some.inj (read.symm.trans found)
+    exact equal.symm ▸ result
+
+private theorem guarded_check_is_acceptance {n : Nat} (g : OutputNetwork n) (arc : GuardedOutputArc n)
+    (mode : Bool) (p : MonoTy) :
+    guardedCheck g arc mode p = true ↔
+      Accepts CastTable.empty p (chosenGuarded (pickFormal g mode) arc.steps .any) := by
+  rw [chosen_guarded_exact]
+  cases read : readGuards p arc.steps with
+  | none => simp [guardedCheck,guardedCheckFrom,read]
+  | some pair =>
+    obtain ⟨checks,child⟩ := pair
+    simp [guardedCheck,guardedCheckFrom,read,GroundCheck.accepts_iff,FunctionOrder.acceptsAny]
+
+/-- The actual formal checks also depend only on the cap's observations:
+pool normalization can be used as sharing, not as a change to the original
+all-cast subtype relation. -/
+theorem guarded_pressure_respects_observations {n : Nat} (g : OutputNetwork n)
+    (arc : GuardedOutputArc n) (mode : Bool) (p p' : MonoTy)
+    (same : ∀ c k obs, Probe.holdsAt c k p obs ↔ Probe.holdsAt c k p' obs) :
+    guardedCheck g arc mode p = guardedCheck g arc mode p' := by
+  apply Bool.eq_iff_iff.mpr
+  rw [guarded_check_is_acceptance,guarded_check_is_acceptance]
+  exact ⟨fun h k q need => (same _ _ _).mp (h k q need),
+    fun h k q need => (same _ _ _).mpr (h k q need)⟩
+
+#print axioms walk_output_respects_observations
+#print axioms guarded_pressure_respects_observations
 
 end Yulang.Goal.ConstraintLanguage
 
