@@ -530,6 +530,8 @@ inductive Fact (n : Nat) where
   | observes (available : Ty (Fin n) .demand) (required : Ty (Fin n) .producer)
   | domain (source target : Ty (Fin n) .demand)
   | emptyDomain (source target : Ty (Fin n) .demand)
+  | callArgument (callee argument : Ty (Fin n) .producer)
+  | callOutput (callee observation : Ty (Fin n) .producer)
   deriving DecidableEq
 
 abbrev Assignment (n : Nat) := (p : Polarity) → Fin n → Ty Empty p
@@ -545,6 +547,10 @@ def Fact.holds {n : Nat} (a : Assignment n) : Fact n → Prop
   | .domain s t => ArrowOrderExact.DomainOrder (s.subst a) (t.subst a)
   | .emptyDomain s t => ∀ arg,
     Accepts CastTable.empty arg (t.subst a) → Accepts CastTable.empty arg (s.subst a)
+
+  | .callArgument s x => Accepts CastTable.empty (s.subst a) (.arrow (x.subst a) .any)
+  | .callOutput s t => ∀ k (q : Probe), q.holdsAt CastTable.empty k (t.subst a) →
+    Probe.holdsAt CastTable.empty k (s.subst a) (.call .never q)
 
 /-- Translate every possible asynchronous or compositional emission, including
 un-normalized, open structural endpoints. No classifier can fail here. -/
@@ -852,15 +858,15 @@ theorem part_stable {n : Nat} (a : Part n) : Stable a.subterms := by
   cases a <;> exact subterms_stable _
 
 def Fact.left {n : Nat} : Fact n → Part n
-  | .below x _ | .emptyBelow x _ | .atomicFrom x _ | .accepts x _ => .pos x
+  | .below x _ | .emptyBelow x _ | .atomicFrom x _ | .accepts x _ | .callArgument x _ | .callOutput x _ => .pos x
   | .domain x _ | .emptyDomain x _ | .observes x _ => .neg x
 
 def Fact.right {n : Nat} : Fact n → Part n
-  | .below _ y | .emptyBelow _ y | .atomicFrom _ y | .observes _ y => .pos y
+  | .below _ y | .emptyBelow _ y | .atomicFrom _ y | .observes _ y | .callArgument _ y | .callOutput _ y => .pos y
   | .domain _ y | .emptyDomain _ y | .accepts _ y => .neg y
 
 def comparisons {n : Nat} : Part n → Part n → List (Fact n)
-  | .pos x, .pos y => [.below x y,.emptyBelow x y,.atomicFrom x y]
+  | .pos x, .pos y => [.below x y,.emptyBelow x y,.atomicFrom x y,.callArgument x y,.callOutput x y]
   | .pos x, .neg y => [.accepts x y]
   | .neg x, .pos y => [.observes x y]
   | .neg x, .neg y => [.domain x y,.emptyDomain x y]
@@ -1276,29 +1282,113 @@ theorem restrict_support {n : Nat} {xs : List (Part n)} {f k : Fact n}
     exact input
   · cases mem
 
+
+/-- An empty-table producer comparison entails pointwise inclusion, by
+reading the exact rigid mirror of its right side. -/
+private theorem empty_order_observations {x y : MonoTy}
+    (h : ∀ d, Accepts CastTable.empty y d → Accepts CastTable.empty x d)
+    (k : Nat) (q : Probe) (seen : q.holdsAt CastTable.empty k y) :
+    q.holdsAt CastTable.empty k x := by
+  let mirror := ProjectionGraph.SignedPaths.ClosedCallDomain.normalize y
+  have exactView (j : Nat) (o : Probe) :
+      o.holdsAt CastTable.empty j y ↔ o.holdsAt CastTable.empty j (mirror.ty .demand) :=
+    (ProjectionGraph.SignedPaths.ClosedCallDomain.normalize_observations y j o).trans
+      (mirror.paired CastTable.empty j o)
+  exact h _ (fun j o observed => (exactView j o).mpr observed) k q ((exactView k q).mp seen)
+
+private theorem empty_never_call (formal : Demand) (output : MonoTy) (k : Nat) (q : Probe) :
+    q.holdsAt CastTable.empty k output →
+      Probe.holdsAt CastTable.empty k (.arrow formal output : MonoTy) (.call .never q) := by
+  cases k with
+  | zero => exact fun seen => ⟨True.intro,seen⟩
+  | succ k => exact fun seen => ⟨fun probe _ => FunctionOrder.neverProbe _ _ probe,seen⟩
+
+private theorem pure_any_observation {p : Polarity} (x : Ty Empty p) (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k (.any : Demand) q →
+      Probe.holdsAt CastTable.empty k x q := by
+  cases k <;> cases q <;> intro h <;> first | exact CastExtension.triv _ _ _ | cases h
+
+private theorem accepts_call_arg_only (p x : MonoTy) (d : Demand)
+    (h : Accepts CastTable.empty p (.arrow x d)) :
+    Accepts CastTable.empty p (.arrow x .any) := by
+  intro k q seen
+  apply h k q
+  cases k with
+  | zero =>
+    cases q with
+    | call arg out => exact ⟨seen.1,pure_any_observation d 0 out seen.2⟩
+    | _ => exact seen
+  | succ k =>
+    cases q with
+    | call arg out => exact ⟨seen.1,pure_any_observation d (k+1) out seen.2⟩
+    | _ => exact seen
+
+/-- Propagate facts about the argument and result positions of every
+written arrow, regardless of the source construct generating the row. -/
+private def callableStructural {n : Nat} : Fact n → List (Fact n)
+  | .emptyBelow s (.arrow _ out) => [.callOutput s out]
+  | .accepts s (.arrow x _) => [.callArgument s x]
+  | .callArgument (.arrow formal _) x => [.accepts x formal]
+  | .callOutput (.arrow _ out) t => [.emptyBelow out t]
+  | _ => []
+
+private theorem callable_structural_sound {n : Nat} (a : Assignment n) {f : Fact n}
+    (ok : f.holds a) : Model (callableStructural f) a := by
+  intro derived mem
+  unfold callableStructural at mem
+  split at mem
+  all_goals try (exact False.elim (List.not_mem_nil mem))
+  all_goals simp only [List.mem_singleton] at mem
+  all_goals subst derived
+  · exact fun k q seen => empty_order_observations ok k _ (empty_never_call _ _ k q seen)
+  · exact accepts_call_arg_only _ _ _ ok
+  · exact (GraphDemandStructure.arrow_acceptance _ _ _ _).mp ok |>.1
+  · intro demand fits k q required
+    have seen := ok k q (fits k q required)
+    cases k <;> exact seen.2
+
+private theorem callable_structural_support {n : Nat} (xs : List (Part n)) (closed : Stable xs)
+    {f derived : Fact n} (original : Supported xs f)
+    (mem : derived ∈ callableStructural f) : Supported xs derived := by
+  have left := closed _ original.1
+  have right := closed _ original.2
+  unfold callableStructural at mem
+  split at mem
+  all_goals try (exact False.elim (List.not_mem_nil mem))
+  all_goals simp only [List.mem_singleton] at mem
+  all_goals subst derived
+  · exact ⟨original.1,right (by simp [Fact.right,Part.children,direct,pack])⟩
+  · exact ⟨original.1,right (by simp [Fact.right,Part.children,direct,pack,Polarity.flip])⟩
+  · exact ⟨original.2,left (by simp [Fact.left,Fact.right,Part.children,direct,pack,Polarity.flip])⟩
+  · exact ⟨left (by simp [Fact.left,Part.children,direct,pack]),original.2⟩
+
 def structural {n : Nat} (f : Fact n) : List (Fact n) :=
-  (split f).getD [] ++ projection f ++ restrictToEmpty f
+  (split f).getD [] ++ projection f ++ restrictToEmpty f ++ callableStructural f
 
 theorem structural_sound {n : Nat} (a : Assignment n) {f : Fact n} (h : f.holds a) :
     Model (structural f) a := by
   intro k mem
-  rcases List.mem_append.mp mem with harder | restricted
-  · rcases List.mem_append.mp harder with expanded | projected
-    · cases result : split f with
-      | none => simp [result] at expanded
-      | some rows => exact (split_exact a result).mp h _ (by simpa [result] using expanded)
-    · exact projection_sound a h k projected
-  · exact restrict_sound a h k restricted
+  rcases List.mem_append.mp mem with up | callable
+  · rcases List.mem_append.mp up with harder | restricted
+    · rcases List.mem_append.mp harder with expanded | projected
+      · cases result : split f with
+        | none => simp [result] at expanded
+        | some rows => exact (split_exact a result).mp h _ (by simpa [result] using expanded)
+      · exact projection_sound a h k projected
+    · exact restrict_sound a h k restricted
+  · exact callable_structural_sound a h k callable
 
 theorem structural_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
     {f k : Fact n} (input : Supported xs f) (mem : k ∈ structural f) : Supported xs k := by
-  rcases List.mem_append.mp mem with harder | restricted
-  · rcases List.mem_append.mp harder with expanded | projected
-    · cases result : split f with
-      | none => simp [result] at expanded
-      | some rows => exact split_support xs stable input result (by simpa [result] using expanded)
-    · exact projection_support xs stable input projected
-  · exact restrict_support input restricted
+  rcases List.mem_append.mp mem with up | callable
+  · rcases List.mem_append.mp up with harder | restricted
+    · rcases List.mem_append.mp harder with expanded | projected
+      · cases result : split f with
+        | none => simp [result] at expanded
+        | some rows => exact split_support xs stable input result (by simpa [result] using expanded)
+      · exact projection_support xs stable input projected
+    · exact restrict_support input restricted
+  · exact callable_structural_support xs stable input callable
 
 /-- Compose matching ends. Domain implication runs backwards when used to
 check a supplied argument, but composes forwards with another domain order. -/
@@ -1352,6 +1442,63 @@ theorem compose_support {n : Nat} {xs : List (Part n)} {f g k : Fact n}
       first | (rcases mem with rfl | rfl) | subst k
       all_goals first | exact ⟨l.1,r.2⟩ | exact ⟨r.1,l.1⟩
     next _ => cases mem
+
+
+private def composeCallable {n : Nat} : Fact n → Fact n → List (Fact n)
+  | .emptyBelow s (.arrow i _), .accepts x d =>
+    if (show Ty (Fin n) .demand from i) = d then [.callArgument s x] else []
+  | .emptyBelow s t, .callArgument u x =>
+    if t = u then [.callArgument s x] else []
+  | .emptyBelow s t, .callOutput u out =>
+    if t = u then [.callOutput s out] else []
+  | .callOutput s t, .emptyBelow u out =>
+    if t = u then [.callOutput s out] else []
+  | _,_ => []
+
+private theorem compose_callable_sound {n : Nat} (a : Assignment n) {f g derived : Fact n}
+    (left : f.holds a) (right : g.holds a) (found : derived ∈ composeCallable f g) :
+    derived.holds a := by
+  unfold composeCallable at found
+  split at found
+  all_goals try (exact False.elim (List.not_mem_nil found))
+  all_goals
+    split at found
+    next eq =>
+      simp only [List.mem_singleton] at found
+      subst derived
+      subst_vars
+      first
+        | exact left _ (FunctionOrder.arrow_accepts_intro _ _ _ _ _ right (FunctionOrder.acceptsAny _ _))
+        | exact left _ right
+        | exact fun k q h => empty_order_observations left k _ (right k q h)
+        | exact fun k q h => left k q (empty_order_observations right k q h)
+    next bad => cases found
+
+private theorem compose_callable_support {n : Nat} {xs : List (Part n)} {f g derived : Fact n}
+    (left : Supported xs f) (right : Supported xs g) (found : derived ∈ composeCallable f g) :
+    Supported xs derived := by
+  unfold composeCallable at found
+  split at found
+  all_goals try (exact False.elim (List.not_mem_nil found))
+  all_goals
+    split at found
+    next eq =>
+      simp only [List.mem_singleton] at found
+      subst derived
+      subst_vars
+      first | exact ⟨left.1,right.2⟩ | exact ⟨left.1,right.1⟩
+    next bad => cases found
+
+private def composeWritten {n : Nat} (f g : Fact n) : List (Fact n) :=
+  compose f g ++ composeCallable f g
+
+private theorem compose_written_sound {n : Nat} (a : Assignment n) {f g k : Fact n}
+    (left : f.holds a) (right : g.holds a) (mem : k ∈ composeWritten f g) : k.holds a :=
+  (List.mem_append.mp mem).elim (compose_sound a left right) (compose_callable_sound a left right)
+
+private theorem compose_written_support {n : Nat} {xs : List (Part n)} {f g k : Fact n}
+    (left : Supported xs f) (right : Supported xs g) (mem : k ∈ composeWritten f g) : Supported xs k :=
+  (List.mem_append.mp mem).elim (compose_support left right) (compose_callable_support left right)
 
 /-- The same exact decomposition is usable in both directions.
 Missing record fields are diagnosed separately and are never reassembled. -/
@@ -1409,11 +1556,11 @@ private theorem reassemble_iff {n : Nat} (xs : List (Part n)) (rows : List (Fact
 /-- All exact reductions may be run backwards on facts whose endpoints
 are already written. The reverse is never applied to a one-way rule. -/
 def propagation {n : Nat} (xs : List (Part n)) (rows : List (Fact n)) : List (Fact n) :=
-  (rows.flatMap fun x => structural x ++ rows.flatMap (compose x)) ++ reassemble xs rows
+  (rows.flatMap fun x => structural x ++ rows.flatMap (composeWritten x)) ++ reassemble xs rows
 
 private theorem propagation_cases {n : Nat} {xs : List (Part n)} {rows : List (Fact n)} {k : Fact n}
     (mem : k ∈ propagation xs rows) :
-    (∃ f ∈ rows, k ∈ structural f) ∨ (∃ f ∈ rows, ∃ g ∈ rows, k ∈ compose f g) ∨
+    (∃ f ∈ rows, k ∈ structural f) ∨ (∃ f ∈ rows, ∃ g ∈ rows, k ∈ composeWritten f g) ∨
       (k ∈ catalog xs ∧ ∃ pieces, equivalence k = some pieces ∧ ∀ f ∈ pieces, f ∈ rows) := by
   rcases List.mem_append.mp mem with derived | rebuilt
   · obtain ⟨f,member,implied⟩ := List.mem_flatMap.mp derived
@@ -1428,7 +1575,7 @@ theorem propagation_sound {n : Nat} (a : Assignment n) (xs : List (Part n)) (row
   intro k mem
   rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨_,parts,read,found⟩
   · exact structural_sound a (valid _ here) _ fromSplit
-  · exact compose_sound a (valid _ here) (valid _ there) derived
+  · exact compose_written_sound a (valid _ here) (valid _ there) derived
   · exact (equivalence_exact a read).mpr (fun f part => valid f (found f part))
 
 theorem propagation_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
@@ -1437,7 +1584,7 @@ theorem propagation_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
   intro k mem
   rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨written,_⟩
   · exact structural_support xs stable (set _ here) fromSplit
-  · exact compose_support (set _ here) (set _ there) derived
+  · exact compose_written_support (set _ here) (set _ there) derived
   · exact (catalog_exact _ _).mp written
 
 /-- Saturation implements the current general necessary rules. Its
@@ -10533,13 +10680,6 @@ theorem subtype_keeps_empty_observations {p q : MonoTy} (h : Subtype p q)
     ((same k obs).mp found)
 
 
-private theorem empty_never_call (formal : Demand) (output : MonoTy) (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k output →
-      Probe.holdsAt CastTable.empty k (.arrow formal output : MonoTy) (.call .never q) := by
-  cases k with
-  | zero => exact fun seen => ⟨True.intro,seen⟩
-  | succ k => exact fun seen => ⟨fun probe _ => FunctionOrder.neverProbe _ _ probe,seen⟩
-
 private theorem empty_observed_callable_output (src target : MonoTy) (f : Demand)
     (c : CallProfile) (read : callProfile src = some c)
     (seen : ∀ k (q : Probe), q.holdsAt CastTable.empty k (.arrow f target : MonoTy) →
@@ -14612,18 +14752,106 @@ theorem prepare_output_decision_exact (s : Scheme) :
         ((SignedCut.prepare_exists_exact _).trans
           ((exists_congr (GraphStructural.same_instances _)).trans (exists_congr (prepare_written_output_exact s))))
 
-/-- Read the residual into the common signed graph and use its one
-constructive decision. Cut normalization is not an inference branch. -/
+
+private def formalCycleLink {n : Nat} (rows : List (Fact n)) (formal : Ty (Fin n) .demand)
+    (returned : Ty (Fin n) .producer) : Fact n → Bool
+  | .observes d p =>
+    if d = formal then rows.contains (.callArgument p (.arrow formal returned)) else false
+  | _ => false
+
+private def formalCycleCandidate {n : Nat} (rows : List (Fact n)) : Fact n → Bool
+  | .accepts (.arrow formal returned) d =>
+    if d = (show Ty (Fin n) .demand from formal) then rows.any (formalCycleLink rows formal returned) else false
+  | _ => false
+
+/-- A contradiction in the existing written-constraint worklist. A
+self-admitted arrow cannot be a valid argument of a producer cohering
+with that same formal; the finite endpoint interval proves why. -/
+def detectsSaturatedFormalCycle (s : Scheme) : Bool :=
+  if s.parameters = 0 then false
+  else
+    let closed := saturate s
+    closed.any (formalCycleCandidate closed)
+
+private theorem formal_cycle_candidate_impossible {n : Nat} (rows : List (Fact n))
+    (a : Assignment n) (valid : Model rows a) (seed : Fact n) (seedMem : seed ∈ rows)
+    (found : formalCycleCandidate rows seed = true) : False := by
+  cases seed with
+  | accepts offer d =>
+    cases offer
+    case arrow formal returned =>
+      change (if d = (show Ty (Fin n) .demand from formal) then
+        rows.any (formalCycleLink rows formal returned) else false) = true at found
+      split at found
+      next same =>
+        obtain ⟨link,inRows,linked⟩ := List.any_eq_true.mp found
+        cases link with
+        | observes guard value =>
+          change (if guard = (show Ty (Fin n) .demand from formal) then rows.contains (.callArgument value (.arrow formal returned))
+            else false) = true at linked
+          split at linked
+          next equal =>
+            have sent : Fact.callArgument value (.arrow formal returned) ∈ rows :=
+              List.contains_iff_mem.mp linked
+            have coh := valid (.observes guard value) inRows
+            rw [equal] at coh
+            have accepted := valid (.accepts (.arrow formal returned) d) seedMem
+            rw [same] at accepted
+            exact ProjectionGraph.SignedPaths.no_finite_self_formal_cycle
+              (value.subst a) (returned.subst a) (formal.subst a) (coh CastTable.empty) accepted
+              (valid _ sent)
+          next notEqual => contradiction
+        | _ => simp [formalCycleLink] at linked
+      next notSame => contradiction
+    all_goals simp [formalCycleCandidate] at found
+  | _ => simp [formalCycleCandidate] at found
+
+
+theorem detects_saturated_formal_cycle_sound (s : Scheme)
+    (found : detectsSaturatedFormalCycle s = true) : ¬ ∃ t, s.Instance t := by
+  rintro ⟨t,model⟩
+  obtain ⟨a,clear,_⟩ := (saturate_instance_exact s t).mp model
+  unfold detectsSaturatedFormalCycle at found
+  split at found
+  · contradiction
+  · obtain ⟨f,there,hit⟩ := List.any_eq_true.mp found
+    exact formal_cycle_candidate_impossible (saturate s) a clear f there hit
+
+#print axioms detectsSaturatedFormalCycle
+#print axioms detects_saturated_formal_cycle_sound
+
+private def resolveWrittenOutput {n : Nat} (s : Scheme) : Option (OutputNetwork n) → Option Bool
+  | some g => some (checkOutputNetwork g)
+  | none => if detectsSaturatedFormalCycle s then some false else none
+
+/-- Read the residual into the common signed graph and use its
+constructive decision. On unread output, retain only a certified
+negative from the existing finite saturation. -/
 def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
-  (readOutputNetwork (prepareOutputDecision s)).map checkOutputNetwork
+  resolveWrittenOutput s (readOutputNetwork (prepareOutputDecision s))
+
+theorem check_written_output_graph_on_readable (s : Scheme)
+    (g : OutputNetwork (prepareWrittenOutput s).parameters)
+    (h : readOutputNetwork (prepareWrittenOutput s) = some g) :
+    checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
+  have ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true := by rw [h]; rfl
+  unfold checkWrittenOutputGraph
+  rw [prepare_output_decision_keeps_readable s ready,h]
+  rfl
 
 theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     (read : checkWrittenOutputGraph s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
   cases h : readOutputNetwork (prepareOutputDecision s) with
-  | none => simp [checkWrittenOutputGraph,h] at read
+  | none =>
+    by_cases clash : detectsSaturatedFormalCycle s = true
+    · have eq : answer = false := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,clash] using read.symm
+      subst answer
+      exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
+        fun model => False.elim (detects_saturated_formal_cycle_sound s clash model)⟩
+    · simp [checkWrittenOutputGraph,resolveWrittenOutput,h,clash] at read
   | some g =>
-    have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,h] using read
+    have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h] using read
     rw [← eq,check_output_network_exact g (prepareOutputDecision s).body]
     exact (exists_congr (read_output_network_instances _ g h)).trans (prepare_output_decision_exact s)
 

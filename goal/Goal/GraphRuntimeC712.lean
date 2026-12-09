@@ -879,11 +879,7 @@ theorem guarded_actual_typability (e : Env) (term : Expr) (s : Scheme)
     (g : OutputNetwork (prepareWrittenOutput s).parameters)
     (read : readOutputNetwork (prepareWrittenOutput s) = some g) :
     checkWrittenOutputGraph s = some true ↔ ∃ T, Typing e term T := by
-  have verdict : checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
-    unfold checkWrittenOutputGraph
-    have ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true := by rw [read]; rfl
-    rw [prepare_output_decision_keeps_readable s ready,read]
-    rfl
+  have verdict := check_written_output_graph_on_readable s g read
   rw [verdict,Option.some.injEq,check_written_output_graph_exact s _ verdict]
   refine ⟨fun ⟨t,proof⟩ => ⟨t,raw_instance_is_typed e term s emitted t proof⟩,?_⟩
   intro ⟨T,typed⟩
@@ -1671,6 +1667,11 @@ theorem repeated_identity_is_rejected : Impl.infer env repeated = .error .untypa
   | ok s =>
     obtain ⟨⟨t,mem⟩,sound⟩ := Impl.implemented_returns_are_sound env repeated s ran
     exact False.elim (repeated_identity_has_no_type ⟨t,sound t mem⟩)
+
+-- Keep the constraint-level decision regression separate from the proof above:
+-- a runtime change must not silently turn the certified negative into unknown.
+#guard ((Lexical.generate env repeated).bind checkWrittenOutputGraph) == some false
+#guard !(Impl.infer env repeated).isOk
 
 #print axioms repeated_identity_has_no_type
 #print axioms repeated_identity_is_rejected
