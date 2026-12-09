@@ -850,7 +850,8 @@ saturation decides typability whenever that packet is read. It does
 not change the public entry point or replace the symbolic scheme. -/
 theorem guarded_actual_typability (e : Env) (term : Expr) (s : Scheme)
     (emitted : SharedSourceChecksC711.raw e term = some s)
-    (g : OutputNetwork s.parameters) (read : readOutputNetwork s = some g) :
+    (g : OutputNetwork (prepareWrittenOutput s).parameters)
+    (read : readOutputNetwork (prepareWrittenOutput s) = some g) :
     checkWrittenOutputGraph s = some true ↔ ∃ T, Typing e term T := by
   have verdict : checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
     simp [checkWrittenOutputGraph,read]
@@ -1032,3 +1033,61 @@ theorem nested_input_derivative_cascade_witness :
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
 
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def higherOrderIdentityArgument : Expr :=
+  .lam (.app (.var 0) (.lam (.var 0)))
+
+private def untypedClosedApplication : Expr :=
+  .app (.lit (.int 1)) (.lam (.var 0))
+
+private def closedArgumentEnv : Env :=
+  ⟨[⟨0,.arrow (.arrow .int .bool) .int⟩],[]⟩
+
+private def higherOrderClosedConsumer (retBool : Bool) : Expr :=
+  .app (.var 0) (.lam (if retBool then .lit (.bool true) else .lit (.int 0)))
+
+/-- Changing only an anonymous function's result switches typability at
+a fixed input signature. The signature and both operands are emitted by
+the original source emitter. The same checker handles the variable
+callee with an open identity argument and a nonfunction negative control. -/
+theorem real_higher_order_calls_use_one_decision :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ higherOrderIdentityArgument).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw closedArgumentEnv (higherOrderClosedConsumer true)).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw closedArgumentEnv (higherOrderClosedConsumer false)).bind checkWrittenOutputGraph) = some false ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ untypedClosedApplication).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem actual_raw_decision_exact (e : Env) (term : Expr) (answer : Bool)
+    (decision : (SharedSourceChecksC711.raw e term).bind checkWrittenOutputGraph = some answer) :
+    answer = true ↔ ∃ T, Typing e term T := by
+  cases h : SharedSourceChecksC711.raw e term with
+  | none => simp [h] at decision
+  | some s =>
+    have seen : checkWrittenOutputGraph s = some answer := by simpa [h] using decision
+    rw [check_written_output_graph_exact s _ seen]
+    constructor
+    · rintro ⟨t,member⟩
+      exact ⟨t,raw_instance_is_typed e term s h t member⟩
+    · rintro ⟨T,typed⟩
+      obtain ⟨t,member,_⟩ := (original_raw_scheme_covers_exactly e term s h T).mp typed
+      exact ⟨t,member⟩
+
+theorem real_higher_order_call_typability :
+    (∃ T, Typing ⟨[],[]⟩ higherOrderIdentityArgument T) ∧
+    (∃ T, Typing closedArgumentEnv (higherOrderClosedConsumer true) T) ∧
+    (¬ ∃ T, Typing closedArgumentEnv (higherOrderClosedConsumer false) T) ∧
+    (¬ ∃ T, Typing ⟨[],[]⟩ untypedClosedApplication T) := by
+  obtain ⟨a,b,c,d⟩ := real_higher_order_calls_use_one_decision
+  refine ⟨(actual_raw_decision_exact _ _ _ a).mp rfl,(actual_raw_decision_exact _ _ _ b).mp rfl,?_,?_⟩
+  · exact fun impossible => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ c).mpr impossible)
+  · exact fun impossible => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ d).mpr impossible)
+
+#print axioms real_higher_order_calls_use_one_decision
+#print axioms actual_raw_decision_exact
+#print axioms real_higher_order_call_typability
+
+end Yulang.Goal.TwoSymbolicHopsFrontier

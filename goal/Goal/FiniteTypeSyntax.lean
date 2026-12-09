@@ -11191,6 +11191,558 @@ private theorem read_output_rows_exact {n : Nat} (a : Assignment n)
 def readOutputNetwork (s : Scheme) : Option (OutputNetwork s.parameters) :=
   readOutputRows s.bounds
 
+
+private def directClosedOrigin {n : Nat} : Bound (Fin n) → Option MonoTy
+  | .accepts p q => if (slotName q).isSome then none else CloseWrittenType.close p
+  | .subtype p q => if (slotName q).isSome then none else CloseWrittenType.close p
+
+private def oldOrigin {n m : Nat} (i : Fin n) : Fin (n+m) :=
+  Fin.castLE (Nat.le_add_right n m) i
+
+private def newOrigin {n m : Nat} (i : Fin m) : Fin (n+m) :=
+  ⟨n+i.val,by have := i.isLt; omega⟩
+
+private def raiseOrigin {n m : Nat} {p : Polarity} (t : Ty (Fin n) p) : Ty (Fin (n+m)) p :=
+  t.subst (fun _ i => .param (oldOrigin i))
+
+private def restrictOrigins {n m : Nat} (a : Assignment (n+m)) : Assignment n :=
+  fun p i => a p (oldOrigin i)
+
+private theorem raised_origin_subst {n m : Nat} (a : Assignment (n+m))
+    {p : Polarity} (t : Ty (Fin n) p) :
+    (raiseOrigin t).subst a = t.subst (restrictOrigins a) :=
+  Intro.subst_comp _ _ _
+
+private def relinkOrigin {n m : Nat} (row : Bound (Fin n)) (p : Ty (Fin (n+m)) .producer) :
+    Bound (Fin (n+m)) :=
+  match row with
+  | .accepts _ q => .accepts p (raiseOrigin q)
+  | .subtype _ q => .subtype p (raiseOrigin q)
+
+private def boundOrigin {n : Nat} : Bound (Fin n) → Ty (Fin n) .producer
+  | .accepts p _ | .subtype p _ => p
+
+private theorem origin_closed_subst {n : Nat} (r : Bound (Fin n)) (a : Assignment n) (p : MonoTy)
+    (h : directClosedOrigin r = some p) : (boundOrigin r).subst a = p := by
+  have eq : CloseWrittenType.close (boundOrigin r) = some p := by
+    cases r with
+    | accepts l t =>
+      by_cases named : (slotName t).isSome <;> simp_all [directClosedOrigin,boundOrigin]
+    | subtype l t =>
+      by_cases named : (slotName t).isSome <;> simp_all [directClosedOrigin,boundOrigin]
+  exact CloseWrittenType.closed_subst _ _ eq a
+
+private theorem relink_original_origin {n m : Nat} (a : Assignment (n+m)) (row : Bound (Fin n)) :
+    Apply.Holds a (relinkOrigin row (raiseOrigin (boundOrigin row))) ↔
+      Apply.Holds (restrictOrigins a) row := by
+  cases row <;> simp [relinkOrigin,boundOrigin,Apply.Holds,raised_origin_subst]
+
+private theorem relink_fixed_origin {n m : Nat} (a : Assignment (n+m))
+    (row : Bound (Fin n)) (p : Ty (Fin (n+m)) .producer)
+    (equal : p.subst a = (boundOrigin row).subst (restrictOrigins a)) :
+    Apply.Holds a (relinkOrigin row p) ↔ Apply.Holds (restrictOrigins a) row := by
+  cases row <;>
+    simp only [relinkOrigin,boundOrigin] at equal ⊢ <;>
+    simp [Apply.Holds,raised_origin_subst,equal]
+
+private theorem relink_lower_origin {n m : Nat} (a : Assignment (n+m))
+    (row : Bound (Fin n)) (p : Ty (Fin (n+m)) .producer)
+    (lower : Subtype ((boundOrigin row).subst (restrictOrigins a)) (p.subst a))
+    (constraint : Apply.Holds a (relinkOrigin row p)) :
+    Apply.Holds (restrictOrigins a) row := by
+  cases row with
+  | accepts origin required =>
+    have needs : Accepts CastTable.empty (p.subst a) (required.subst (restrictOrigins a)) := by
+      simpa [relinkOrigin,Apply.Holds,raised_origin_subst] using constraint
+    exact lower CastTable.empty _ needs
+  | subtype origin demand =>
+    have needs : Subtype (p.subst a) (demand.subst (restrictOrigins a)) := by
+      simpa [relinkOrigin,Apply.Holds,raised_origin_subst] using constraint
+    exact Order.subtype_trans lower needs
+
+private def factorOrigin {n : Nat} (rows : List (Bound (Fin n))) (i : Fin rows.length) :
+    List (Bound (Fin (n+rows.length))) :=
+  let row := rows[i.val]
+  match directClosedOrigin row with
+  | none => [relinkOrigin row (raiseOrigin (boundOrigin row))]
+  | some p =>
+    let x : Ty (Fin (n+rows.length)) .producer := .param (newOrigin i)
+    [.subtype (MonomorphicCtor.liftClosed p) x,relinkOrigin row x]
+
+private def factorOriginsAlways (s : Scheme) : Scheme :=
+  ⟨s.parameters+s.bounds.length,
+   (List.finRange s.bounds.length).flatMap (factorOrigin s.bounds),
+   raiseOrigin s.body⟩
+
+private def fillNewOrigins {n : Nat} (rows : List (Bound (Fin n)))
+    (a : Assignment n) (p : Polarity) (i : Fin (n+rows.length)) : Ty Empty p :=
+  if h : i.val < n then a p ⟨i.val,h⟩
+  else match p with
+    | .demand => .never
+    | .producer => (rows[i.val - n]?.bind directClosedOrigin).getD .any
+
+private theorem filled_old_origins {n : Nat} (rows : List (Bound (Fin n))) (a : Assignment n) :
+    restrictOrigins (fillNewOrigins rows a) = a := by
+  funext p i
+  simp [restrictOrigins,fillNewOrigins,oldOrigin,i.isLt]
+
+private theorem filled_new_origin {n : Nat} (rows : List (Bound (Fin n)))
+    (a : Assignment n) (i : Fin rows.length) (p : MonoTy)
+    (source : directClosedOrigin rows[i.val] = some p) :
+    fillNewOrigins rows a .producer (newOrigin i) = p := by
+  have bound : ¬ n+i.val<n := by omega
+  simp [fillNewOrigins,newOrigin,bound,i.isLt,source]
+
+private theorem fill_origins_coherent {n : Nat} (rows : List (Bound (Fin n)))
+    (a : Assignment n) (well : Intro.Compatible a) :
+    Intro.Compatible (fillNewOrigins rows a) := by
+  intro i casts depth obs got
+  by_cases old : i.val<n
+  · simpa [fillNewOrigins,old] using well ⟨i.val,old⟩ casts depth obs
+      (by simpa [fillNewOrigins,old] using got)
+  · simpa [fillNewOrigins,old] using (FunctionOrder.neverProbe (p:=.demand) casts depth obs)
+
+private theorem factor_origins_always_exact (s : Scheme) (t : MonoTy) :
+    (factorOriginsAlways s).Instance t ↔ s.Instance t := by
+  constructor
+  · rintro ⟨a,coherent,all,result⟩
+    refine ⟨restrictOrigins a,fun i => coherent (oldOrigin i),?_,?_⟩
+    · intro old used
+      obtain ⟨j,lt,read⟩ := List.mem_iff_getElem.mp used
+      let i : Fin s.bounds.length := ⟨j,lt⟩
+      have endpoint : s.bounds[i.val] = old := read
+      have get (row : Bound (Fin (s.parameters+s.bounds.length))) (seen : row ∈ factorOrigin s.bounds i) :
+          Apply.Holds a row := by
+        have visible : row ∈ (factorOriginsAlways s).bounds :=
+          List.mem_flatMap.mpr ⟨i,by simp,seen⟩
+        cases row <;> exact all _ visible
+      cases h : directClosedOrigin old with
+      | none =>
+        have after := get (relinkOrigin old (raiseOrigin (boundOrigin old))) (by simp [factorOrigin,endpoint,h])
+        have used := (relink_original_origin a old).mp after
+        cases old <;> exact used
+      | some p =>
+        let q : Ty (Fin (s.parameters+s.bounds.length)) .producer := .param (newOrigin i)
+        have seed : Apply.Holds a (.subtype (MonomorphicCtor.liftClosed p) q) :=
+          get _ (by simp only [factorOrigin,endpoint,h,q]; exact List.mem_cons_self)
+        have next : Apply.Holds a (relinkOrigin old q) :=
+          get _ (by simp [factorOrigin,endpoint,h,q])
+        have lower : Subtype ((boundOrigin old).subst (restrictOrigins a)) (q.subst a) := by
+          rw [origin_closed_subst old _ p h]
+          simpa [Apply.Holds,MonomorphicCtor.subst_lift_closed] using seed
+        have used := relink_lower_origin a old q lower next
+        cases old <;> exact used
+    · change (raiseOrigin s.body).subst a = t at result
+      exact (raised_origin_subst a s.body).symm.trans result
+  · rintro ⟨a,coherent,all,result⟩
+    let b := fillNewOrigins s.bounds a
+    have orig : restrictOrigins b = a := filled_old_origins _ _
+    refine ⟨b,fill_origins_coherent _ _ coherent,?_,?_⟩
+    · intro new used
+      obtain ⟨i,_,mem⟩ := List.mem_flatMap.mp used
+      let old := s.bounds[i.val]
+      have premises (row : Bound (Fin s.parameters)) (found : row ∈ s.bounds) : Apply.Holds a row := by
+        cases row <;> exact all _ found
+      have valid : Apply.Holds a old := premises old (List.getElem_mem (n:=i.val) i.isLt)
+      have transported : Apply.Holds (restrictOrigins b) old := by simpa only [orig] using valid
+      have final : Apply.Holds b new := by
+        cases h : directClosedOrigin old with
+        | none =>
+          have eq : new = relinkOrigin old (raiseOrigin (boundOrigin old)) := by
+            apply List.mem_singleton.mp
+            change new ∈ factorOrigin s.bounds i at mem
+            unfold factorOrigin at mem
+            change new ∈ (match directClosedOrigin old with | none => _ | some _ => _) at mem
+            rw [h] at mem
+            exact mem
+          subst new
+          exact (relink_original_origin b old).mpr transported
+        | some p =>
+          let slot : Ty (Fin (s.parameters+s.bounds.length)) .producer := .param (newOrigin i)
+          have found : slot.subst b = p := filled_new_origin _ _ _ _ h
+          have variants : new = .subtype (MonomorphicCtor.liftClosed p) slot ∨ new = relinkOrigin old slot := by
+            change new ∈ factorOrigin s.bounds i at mem
+            unfold factorOrigin at mem
+            change new ∈ (match directClosedOrigin old with | none => _ | some _ => _) at mem
+            rw [h] at mem
+            rcases List.mem_cons.mp mem with left | right
+            · exact Or.inl left
+            · exact Or.inr (List.mem_singleton.mp right)
+          rcases variants with rfl | rfl
+          · change Subtype ((MonomorphicCtor.liftClosed p).subst b) (slot.subst b)
+            rw [MonomorphicCtor.subst_lift_closed,found]
+            exact Order.subtype_refl _
+          · have same : slot.subst b = (boundOrigin old).subst (restrictOrigins b) :=
+              found.trans (origin_closed_subst old _ p h).symm
+            exact (relink_fixed_origin b old slot same).mpr transported
+      cases new <;> exact final
+    · simpa [factorOriginsAlways,raised_origin_subst,orig] using result
+
+/-- Factor closed left sides through private fresh producer slots.  The
+unconditional test only avoids widening a packet with no selected rows. -/
+def factorClosedOrigins (s : Scheme) : Scheme :=
+  if s.bounds.any (fun r => (directClosedOrigin r).isSome) then factorOriginsAlways s else s
+
+theorem factor_closed_origins_exact (s : Scheme) (t : MonoTy) :
+    (factorClosedOrigins s).Instance t ↔ s.Instance t := by
+  unfold factorClosedOrigins
+  split
+  · exact factor_origins_always_exact s t
+  · rfl
+
+#print axioms factorClosedOrigins
+#print axioms factor_closed_origins_exact
+
+
+private theorem profile_below_arrow (p : MonoTy) (view : CallProfile)
+    (read : callProfile p = some view) :
+    Subtype p (.arrow view.formal view.output) := by
+  apply FunctionOrder.subtype_of_probes
+  intro casts depth test observed
+  cases test with
+  | trivial => exact CastExtension.triv _ _ _
+  | call arg response =>
+    apply (call_profile_exact _ _ _ _ _).mpr
+    refine ⟨view,read,?_,?_⟩
+    · cases depth <;> exact observed.1
+    · cases depth <;> exact observed.2
+  | _ => cases depth <;> cases observed
+
+private theorem live_call_output_below (p r : MonoTy) (test : Subtype p (.arrow .never r)) :
+    ∃ view, callProfile p = some view ∧ Subtype view.output r := by
+  let a : Assignment 0 := fun _ i => Fin.elim0 i
+  have structurally : Subtype p (buildGuarded a .producer [.call .bottom] r) := test
+  obtain ⟨checks,child,found,_,out⟩ := guarded_below_projects a p r [.call .bottom] structurally
+  cases h : callProfile p with
+  | none => simp [readGuards,h] at found
+  | some view =>
+    have next : view.output = child := by
+      have both : ([((OutputFormal.bottom : OutputFormal 0), view.formal)],view.output) = (checks,child) := by
+        simpa [readGuards,h] using found
+      exact congrArg Prod.snd both
+    exact ⟨view,rfl,next.symm ▸ out⟩
+
+/-- Existential elimination of a hidden call-argument demand shared by
+arbitrarily many supplied producers and all-cast call edges.  The return
+constraints are not replaced by empty-table acceptance. -/
+theorem hidden_call_demand_exact (args : List MonoTy) (calls : List (MonoTy × MonoTy)) :
+    (∃ d : Demand, (∀ a ∈ args, Accepts CastTable.empty a d) ∧
+      ∀ call ∈ calls, Subtype call.1 (.arrow d call.2)) ↔
+    ∀ call ∈ calls, Subtype call.1 (.arrow .never call.2) ∧
+      ∀ a ∈ args, Accepts CastTable.empty call.1 (.arrow a .any) := by
+  constructor
+  · rintro ⟨d,allowed,callsValid⟩ call written
+    refine ⟨Order.subtype_trans (callsValid call written)
+      (FunctionOrder.arrow_domain call.2 (fun k q _ => FunctionOrder.neverProbe _ _ _)),?_⟩
+    intro a used
+    exact callsValid call written CastTable.empty _
+      (FunctionOrder.arrow_accepts_intro _ _ _ _ _ (allowed a used) (FunctionOrder.acceptsAny _ _))
+  · intro checks
+    let d := canonicalGreat (joinLower args)
+    have greatest : GreatestDemand (joinLower args) d := canonical_greatest (joinLower args)
+    refine ⟨d,(join_lower_exact _ _).mp greatest.1,?_⟩
+    intro call present
+    obtain ⟨outputTests,argTests⟩ := checks call present
+    obtain ⟨view,read,results⟩ := live_call_output_below call.1 call.2 outputTests
+    have everyArg : ∀ a ∈ args, Accepts CastTable.empty a view.formal := by
+      intro a written
+      obtain ⟨found,same,ok,_⟩ := (call_profile_accepts_empty _ _ _).mp (argTests a written)
+      rw [read] at same
+      cases same
+      exact ok
+    have covered : DemandContainment.Includes view.formal d :=
+      greatest.2 view.formal ((join_lower_exact _ _).mpr everyArg)
+    exact Order.subtype_trans (profile_below_arrow call.1 view read)
+      (Order.subtype_trans (FunctionOrder.arrow_domain view.output (covered CastTable.empty))
+        (FunctionOrder.arrow_result results d))
+
+#print axioms hidden_call_demand_exact
+
+
+private abbrev WrittenCall (n : Nat) := Ty (Fin n) .producer × Ty (Fin n) .producer
+
+private def directHiddenCall {n : Nat} (i : Fin n) : Bound (Fin n) → Option (WrittenCall n)
+  | .subtype f (.arrow (.param j) r) => if j=i then some (f,r) else none
+  | _ => none
+
+private theorem direct_hidden_call_exact {n : Nat} {i : Fin n} {row : Bound (Fin n)} {call : WrittenCall n}
+    (h : directHiddenCall i row = some call) :
+    row = .subtype call.1 (.arrow (.param i) call.2) := by
+  cases row with
+  | accepts p q => contradiction
+  | subtype p q =>
+    cases q <;> simp [directHiddenCall] at h
+    rename_i input output
+    cases input <;> simp at h
+    obtain ⟨rfl,rfl⟩ := h
+    rfl
+
+private def skipsSlot {n : Nat} (i : Fin n) {p : Polarity} (t : Ty (Fin n) p) : Bool :=
+  withoutViews (fun _ j => decide (j=i)) t
+
+private def skipsBoundSlot {n : Nat} (i : Fin n) : Bound (Fin n) → Bool
+  | .accepts p q => skipsSlot i p && skipsSlot i q
+  | .subtype p q => skipsSlot i p && skipsSlot i q
+
+private def cleanHiddenRow {n : Nat} (i : Fin n) (row : Bound (Fin n)) : Bool :=
+  match directDemandInput i row, directHiddenCall i row with
+  | some v,_ => skipsSlot i v
+  | none,some (p,r) => skipsSlot i p && skipsSlot i r
+  | none,none => skipsBoundSlot i row
+
+private def hardHiddenRest {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :=
+  rows.filter fun b => (directDemandInput i b).isNone && (directHiddenCall i b).isNone
+
+private def writtenHiddenArgs {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :=
+  rows.filterMap (directDemandInput i)
+
+private def writtenHiddenCalls {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :=
+  rows.filterMap (directHiddenCall i)
+
+private def hiddenSplitRows {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
+  hardHiddenRest i rows ++ (writtenHiddenCalls i rows).flatMap (fun (p,r) =>
+    .subtype p (.arrow .never r) ::
+      (writtenHiddenArgs i rows).map (fun v => .accepts p (.arrow v (.param i))))
+
+private def assignHiddenSlot {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    (p : Polarity) (j : Fin n) : Ty Empty p :=
+  if j=i then match p with | .producer => .any | .demand => d
+  else a p j
+
+private theorem hidden_slot_subst {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    {p : Polarity} (t : Ty (Fin n) p) (safe : skipsSlot i t = true) :
+    t.subst (assignHiddenSlot a i d) = t.subst a := by
+  apply subst_agrees_away _ _ _ _ _ safe
+  intro p j unused
+  have ne : j ≠ i := of_decide_eq_false unused
+  simp [assignHiddenSlot,ne]
+
+private theorem hidden_bound_subst {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    (b : Bound (Fin n)) (safe : skipsBoundSlot i b = true) :
+    Apply.Holds (assignHiddenSlot a i d) b ↔ Apply.Holds a b := by
+  cases b with
+  | accepts p q =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp safe
+    simp [Apply.Holds,hidden_slot_subst a i d p l,hidden_slot_subst a i d q r]
+  | subtype p q =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp safe
+    simp [Apply.Holds,hidden_slot_subst a i d p l,hidden_slot_subst a i d q r]
+
+private theorem hidden_coherent {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    (coherent : Intro.Compatible a) : Intro.Compatible (assignHiddenSlot a i d) := by
+  intro j casts depth obs held
+  by_cases same : j=i
+  · subst j
+    have fromAny : Probe.holdsAt casts depth (.any : MonoTy) obs := by
+      simpa [assignHiddenSlot] using held
+    have desired : Probe.holdsAt casts depth d obs := by
+      cases depth <;> cases obs <;> first | exact CastExtension.triv _ _ _ | cases fromAny
+    simpa [assignHiddenSlot] using desired
+  · have valid : Probe.holdsAt casts depth (a .producer j) obs := by
+      simpa [assignHiddenSlot,same] using held
+    simpa [assignHiddenSlot,same] using coherent j casts depth obs valid
+
+private theorem untouched_hidden_safe {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (safe : ∀ row ∈ rows, cleanHiddenRow i row = true)
+    (b : Bound (Fin n)) (mem : b ∈ hardHiddenRest i rows) : skipsBoundSlot i b = true := by
+  obtain ⟨member,skipped⟩ := List.mem_filter.mp mem
+  have input : directDemandInput i b = none := by
+    cases q : directDemandInput i b <;> simp [q] at skipped ⊢
+  have target : directHiddenCall i b = none := by
+    cases q : directHiddenCall i b <;> simp [q] at skipped ⊢
+  simpa [cleanHiddenRow,input,target] using safe b member
+
+private theorem hidden_arg_safe {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (safe : ∀ row ∈ rows, cleanHiddenRow i row = true)
+    (a : Ty (Fin n) .producer) (mem : a ∈ writtenHiddenArgs i rows) :
+    skipsSlot i a = true := by
+  obtain ⟨b,member,seen⟩ := List.mem_filterMap.mp mem
+  simpa [cleanHiddenRow,seen] using safe b member
+
+private theorem hidden_call_safe {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (safe : ∀ row ∈ rows, cleanHiddenRow i row = true)
+    (call : WrittenCall n) (mem : call ∈ writtenHiddenCalls i rows) :
+    skipsSlot i call.1 = true ∧ skipsSlot i call.2 = true := by
+  obtain ⟨row,member,seen⟩ := List.mem_filterMap.mp mem
+  have guarded := safe row member
+  have noInput : directDemandInput i row = none := by
+    rw [direct_hidden_call_exact seen]
+    rfl
+  simpa [cleanHiddenRow,noInput,seen] using guarded
+
+private theorem original_hidden_rows {n : Nat} (a : Assignment n) (i : Fin n)
+    (rows : List (Bound (Fin n))) :
+    (∀ b ∈ rows, Apply.Holds a b) ↔
+      (∀ b ∈ hardHiddenRest i rows, Apply.Holds a b) ∧
+      (∀ v ∈ writtenHiddenArgs i rows, Accepts CastTable.empty (v.subst a) (a .demand i)) ∧
+      ∀ call ∈ writtenHiddenCalls i rows,
+        Subtype (call.1.subst a) (.arrow (a .demand i) (call.2.subst a)) := by
+  constructor
+  · intro valid
+    refine ⟨fun b seen => valid b (List.mem_filter.mp seen).1,?_,?_⟩
+    · intro v seen
+      obtain ⟨b,member,got⟩ := List.mem_filterMap.mp seen
+      have proof := valid b member
+      rw [direct_input_exact got] at proof
+      exact proof
+    · intro call seen
+      obtain ⟨b,member,got⟩ := List.mem_filterMap.mp seen
+      have proof := valid b member
+      rw [direct_hidden_call_exact got] at proof
+      exact proof
+  · rintro ⟨untouched,inputs,calls⟩ b mem
+    cases inp : directDemandInput i b with
+    | some v =>
+      have useful := inputs v (List.mem_filterMap.mpr ⟨b,mem,inp⟩)
+      rw [direct_input_exact inp]
+      exact useful
+    | none =>
+      cases c : directHiddenCall i b with
+      | some call =>
+        have useful := calls call (List.mem_filterMap.mpr ⟨b,mem,c⟩)
+        rw [direct_hidden_call_exact c]
+        exact useful
+      | none =>
+        exact untouched b (List.mem_filter.mpr ⟨mem,by simp [inp,c]⟩)
+
+private theorem split_hidden_rows {n : Nat} (a : Assignment n) (i : Fin n)
+    (rows : List (Bound (Fin n))) :
+    (∀ b ∈ hiddenSplitRows i rows, Apply.Holds a b) ↔
+      (∀ b ∈ hardHiddenRest i rows, Apply.Holds a b) ∧
+      ∀ call ∈ writtenHiddenCalls i rows,
+        Subtype (call.1.subst a) (.arrow .never (call.2.subst a)) ∧
+        ∀ v ∈ writtenHiddenArgs i rows,
+          Accepts CastTable.empty (call.1.subst a) (.arrow (v.subst a) (a .demand i)) := by
+  constructor
+  · intro valid
+    refine ⟨fun b h => valid b (List.mem_append_left _ h),?_⟩
+    rintro ⟨p,r⟩ seen
+    refine ⟨?_,?_⟩
+    · exact valid _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(p,r),seen,List.mem_cons_self⟩))
+    · intro v used
+      exact valid _ (List.mem_append_right _ (List.mem_flatMap.mpr
+        ⟨(p,r),seen,List.mem_cons_of_mem _ (List.mem_map.mpr ⟨v,used,rfl⟩)⟩))
+  · rintro ⟨untouched,split⟩ b mem
+    rcases List.mem_append.mp mem with rest | fact
+    · exact untouched b rest
+    · obtain ⟨⟨p,r⟩,shown,what⟩ := List.mem_flatMap.mp fact
+      rcases List.mem_cons.mp what with rfl | arg
+      · exact (split (p,r) shown).1
+      · obtain ⟨v,used,rfl⟩ := List.mem_map.mp arg
+        exact (split (p,r) shown).2 v used
+
+
+private theorem hidden_call_at_assignment_exact {n : Nat} (a : Assignment n)
+    (args : List (Ty (Fin n) .producer)) (calls : List (WrittenCall n)) :
+    (∃ d : Demand, (∀ v ∈ args, Accepts CastTable.empty (v.subst a) d) ∧
+      ∀ call ∈ calls, Subtype (call.1.subst a) (.arrow d (call.2.subst a))) ↔
+    ∀ call ∈ calls, Subtype (call.1.subst a) (.arrow .never (call.2.subst a)) ∧
+      ∀ v ∈ args, Accepts CastTable.empty (call.1.subst a) (.arrow (v.subst a) .any) := by
+  simpa only [List.forall_mem_map] using hidden_call_demand_exact (args.map (Ty.subst a))
+    (calls.map (fun c => (c.1.subst a,c.2.subst a)))
+
+private theorem accepts_forget_return (p arg : MonoTy) (d : Demand)
+    (h : Accepts CastTable.empty p (.arrow arg d)) :
+    Accepts CastTable.empty p (.arrow arg .any) := by
+  obtain ⟨view,read,accepted,_⟩ := (call_profile_accepts_empty _ _ _).mp h
+  exact (call_profile_accepts_empty _ _ _).mpr
+    ⟨view,read,accepted,FunctionOrder.acceptsAny _ _⟩
+
+private def RowsModel {n : Nat} (rows : List (Bound (Fin n))) (body : Ty (Fin n) .producer)
+    (t : MonoTy) : Prop :=
+  ∃ a : Assignment n, Intro.Compatible a ∧ (∀ b ∈ rows, Apply.Holds a b) ∧ body.subst a = t
+
+private theorem scheme_rows_model (s : Scheme) (t : MonoTy) :
+    s.Instance t ↔ RowsModel s.bounds s.body t := by
+  constructor <;> rintro ⟨a,coh,bounds,result⟩ <;>
+    exact ⟨a,coh,fun b mem => by cases b <;> exact bounds _ mem,result⟩
+
+private theorem hidden_split_exact {n : Nat} (i : Fin n)
+    (rows : List (Bound (Fin n))) (body : Ty (Fin n) .producer)
+    (safeBody : skipsSlot i body = true)
+    (safe : ∀ b ∈ rows, cleanHiddenRow i b = true) (t : MonoTy) :
+    RowsModel (hiddenSplitRows i rows) body t ↔ RowsModel rows body t := by
+  constructor
+  · rintro ⟨a,coherent,valid,result⟩
+    obtain ⟨unmoved,branches⟩ := (split_hidden_rows a i rows).mp valid
+    have normalized : ∀ call ∈ writtenHiddenCalls i rows,
+        Subtype (call.1.subst a) (.arrow .never (call.2.subst a)) ∧
+        ∀ v ∈ writtenHiddenArgs i rows, Accepts CastTable.empty (call.1.subst a) (.arrow (v.subst a) .any) := by
+      intro call used
+      obtain ⟨out,fits⟩ := branches call used
+      exact ⟨out,fun v mem => accepts_forget_return _ _ _ (fits v mem)⟩
+    obtain ⟨d,supplies,calls⟩ := (hidden_call_at_assignment_exact a _ _).mpr normalized
+    let b := assignHiddenSlot a i d
+    refine ⟨b,hidden_coherent a i d coherent,(original_hidden_rows b i rows).mpr ⟨?_,?_,?_⟩,
+      (hidden_slot_subst a i d body safeBody).trans result⟩
+    · intro old used
+      exact (hidden_bound_subst a i d old (untouched_hidden_safe _ _ safe _ used)).mpr
+        (unmoved old used)
+    · intro v used
+      simpa only [b,hidden_slot_subst a i d v (hidden_arg_safe _ _ safe _ used),
+        assignHiddenSlot, ite_true, eq_self] using supplies v used
+    · intro call used
+      have h := hidden_call_safe i rows safe call used
+      simpa only [b,hidden_slot_subst a i d call.1 h.1,hidden_slot_subst a i d call.2 h.2,
+        assignHiddenSlot, ite_true, eq_self] using calls call used
+  · rintro ⟨a,coherent,valid,result⟩
+    obtain ⟨unmoved,inputs,calls⟩ := (original_hidden_rows a i rows).mp valid
+    have normalized := (hidden_call_at_assignment_exact a _ _).mp ⟨a .demand i,inputs,calls⟩
+    let b := assignHiddenSlot a i .any
+    refine ⟨b,hidden_coherent a i .any coherent,(split_hidden_rows b i rows).mpr ⟨?_,?_⟩,
+      (hidden_slot_subst a i .any body safeBody).trans result⟩
+    · intro old used
+      exact (hidden_bound_subst a i .any old (untouched_hidden_safe _ _ safe _ used)).mpr
+        (unmoved old used)
+    · intro call used
+      have h := hidden_call_safe i rows safe call used
+      have allowed := normalized call used
+      refine ⟨?_,?_⟩
+      · simpa only [b,hidden_slot_subst a i .any call.1 h.1,hidden_slot_subst a i .any call.2 h.2] using allowed.1
+      · intro v usedV
+        simpa only [b,hidden_slot_subst a i .any call.1 h.1,
+          hidden_slot_subst a i .any v (hidden_arg_safe _ _ safe _ usedV),assignHiddenSlot, ite_true, eq_self] using
+          allowed.2 v usedV
+
+private def factorOneArgument {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (i : Fin n) : List (Bound (Fin n)) :=
+  if skipsSlot i body && rows.all (cleanHiddenRow i) &&
+      !(writtenHiddenArgs i rows).isEmpty && !(writtenHiddenCalls i rows).isEmpty then
+    hiddenSplitRows i rows
+  else rows
+
+private theorem factor_one_argument_exact {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (i : Fin n) (t : MonoTy) :
+    RowsModel (factorOneArgument body rows i) body t ↔ RowsModel rows body t := by
+  unfold factorOneArgument
+  split
+  · rename_i allowed
+    have binds := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp allowed).1).1
+    exact hidden_split_exact i rows body binds.1 (List.all_eq_true.mp binds.2) t
+  · rfl
+
+private theorem factor_arguments_fold_exact {n : Nat} (body : Ty (Fin n) .producer)
+    (order : List (Fin n)) (rows : List (Bound (Fin n))) (t : MonoTy) :
+    RowsModel (order.foldl (factorOneArgument body) rows) body t ↔ RowsModel rows body t := by
+  induction order generalizing rows with
+  | nil => rfl
+  | cons i rest ih =>
+    exact (ih (factorOneArgument body rows i)).trans (factor_one_argument_exact body rows i t)
+
+/-- Eliminate only a checked, isolated call formal. The original slot
+can be reused as an existential return sink because neither view
+survives in an outside row or the result type. -/
+def factorHiddenArguments (s : Scheme) : Scheme :=
+  ⟨s.parameters,(List.finRange s.parameters).foldl (factorOneArgument s.body) s.bounds,s.body⟩
+
+theorem factor_hidden_arguments_exact (s : Scheme) (t : MonoTy) :
+    (factorHiddenArguments s).Instance t ↔ s.Instance t :=
+  (scheme_rows_model _ _).trans ((factor_arguments_fold_exact _ _ _ _).trans (scheme_rows_model _ _).symm)
+
+#print axioms factorHiddenArguments
+#print axioms factor_hidden_arguments_exact
+
+
 /-- The reader does not select acceptable models: for every assignment,
 it preserves every written row, and leaves the public body untouched. -/
 theorem read_output_network_instances (s : Scheme) (g : OutputNetwork s.parameters)
@@ -11204,18 +11756,31 @@ theorem read_output_network_instances (s : Scheme) (g : OutputNetwork s.paramete
     have exactRows := (read_output_rows_exact a _ _ read).mpr (fun r mem => by cases r <;> exact rows _ mem)
     exact ⟨a,coherent,fun r mem => by cases r <;> exact exactRows _ mem,body⟩
 
+/-- The two rewrites preserve the original closed instances before
+the common signed reader; they do not pick one candidate instance. -/
+def prepareWrittenOutput (s : Scheme) : Scheme :=
+  factorClosedOrigins (factorHiddenArguments s)
+
+theorem prepare_written_output_exact (s : Scheme) (t : MonoTy) :
+    (prepareWrittenOutput s).Instance t ↔ s.Instance t :=
+  (factor_closed_origins_exact _ t).trans (factor_hidden_arguments_exact s t)
+
+/-- Read the raw bounds after exact existential elimination, and
+decide their common signed graph without changing the returned scheme. -/
 def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
-  (readOutputNetwork s).map checkOutputNetwork
+  (readOutputNetwork (prepareWrittenOutput s)).map checkOutputNetwork
 
 theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     (read : checkWrittenOutputGraph s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
-  cases h : readOutputNetwork s with
+  cases h : readOutputNetwork (prepareWrittenOutput s) with
   | none => simp [checkWrittenOutputGraph,h] at read
   | some g =>
     have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,h] using read
-    rw [← eq,check_output_network_exact g s.body]
-    exact exists_congr (read_output_network_instances s g h)
+    rw [← eq,check_output_network_exact g (prepareWrittenOutput s).body]
+    exact exists_congr (fun t => (read_output_network_instances _ g h t).trans (prepare_written_output_exact s t))
+
+#print axioms prepare_written_output_exact
 
 def checkWrittenOutputFibre (s : Scheme) (sel : Fin s.parameters → Bool)
     (base : Assignment s.parameters) : Option Bool :=
