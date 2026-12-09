@@ -8153,4 +8153,367 @@ theorem mixed_upper_has_no_demand_minimum_even_with_free_producer :
 
 #print axioms mixed_upper_has_no_demand_minimum_even_with_free_producer
 
+
+/-- A read of a raw constraint row into the shared directed graph. Each
+finite payload is exact after substitution, not a guessed witness. -/
+private inductive ReadClosedRow (n : Nat) where
+  | incoming (i : Fin n) (p : MonoTy)
+  | required (i : Fin n) (d : Demand)
+  | atomUpper (i : Fin n) (tree : AtomUnionOrder.AtomTree)
+  | acceptsEdge (i j : Fin n)
+  | orderEdge (i j : Fin n)
+  | closedCheck (answer : Bool)
+
+private def ReadClosedRow.holds {n : Nat} (a : Assignment n) : ReadClosedRow n → Prop
+  | .incoming i p => Accepts CastTable.empty p (a .demand i)
+  | .required i d => Accepts CastTable.empty (a .producer i) d
+  | .atomUpper i t => Subtype (a .producer i) t.ty
+  | .acceptsEdge i j => Accepts CastTable.empty (a .producer i) (a .demand j)
+  | .orderEdge i j => Subtype (a .producer i) (a .producer j)
+  | .closedCheck answer => answer = true
+
+private def slotName {n : Nat} {p : Polarity} : Ty (Fin n) p → Option (Fin n)
+  | .param i => some i
+  | _ => none
+
+private theorem slot_name_exact {n : Nat} {p : Polarity} {t : Ty (Fin n) p} {i : Fin n}
+    (read : slotName t = some i) : t = .param i := by
+  cases t <;> cases read <;> rfl
+
+private def closedUpper {n : Nat} (i : Fin n) (target : MonoTy) : Option (ReadClosedRow n) :=
+  match AtomUnionOrder.read target with
+  | some tree => some (.atomUpper i tree)
+  | none => (BoundlessLet.read target).map (fun ann => .required i (ann.toTy .demand))
+
+private theorem read_closed_upper_exact {n : Nat} (a : Assignment n) (i : Fin n)
+    (target : MonoTy) (row : ReadClosedRow n) (seen : closedUpper i target = some row) :
+    row.holds a ↔ Subtype (a .producer i) target := by
+  cases read : AtomUnionOrder.read target with
+  | some tree =>
+    have h : ReadClosedRow.atomUpper i tree = row := by simpa [closedUpper,read] using seen
+    subst row
+    rw [AtomUnionOrder.read_exact target tree read]
+    rfl
+  | none =>
+    cases recognized : BoundlessLet.read target with
+    | none => simp [closedUpper,read,recognized] at seen
+    | some ann =>
+      have h : ReadClosedRow.required i (ann.toTy .demand) = row := by
+        simpa [closedUpper,read,recognized] using seen
+      subst row
+      rw [← BoundlessLet.reads_exact target ann recognized]
+      exact (subtype_to_rigid_iff _ _).symm
+
+private def readClosedRow {n : Nat} : Bound (Fin n) → Option (ReadClosedRow n)
+  | .accepts p d =>
+    match slotName p,slotName d with
+    | some i,some j => some (.acceptsEdge i j)
+    | some i,none => (CloseWrittenType.close d).map (ReadClosedRow.required i)
+    | none,some i => (CloseWrittenType.close p).map (ReadClosedRow.incoming i)
+    | none,none => do
+      let sourceClosed ← CloseWrittenType.close p
+      let targetClosed ← CloseWrittenType.close d
+      some (.closedCheck (GroundCheck.accepts sourceClosed targetClosed))
+  | .subtype p q =>
+    match slotName p,slotName q with
+    | some i,some j => some (.orderEdge i j)
+    | some i,none => (CloseWrittenType.close q).bind (closedUpper i)
+    | none,_ => do
+      let sourceClosed ← CloseWrittenType.close p
+      let targetClosed ← CloseWrittenType.close q
+      (RecordDecision.check sourceClosed targetClosed).map ReadClosedRow.closedCheck
+
+private theorem read_closed_row_exact {n : Nat} (a : Assignment n) (original : Bound (Fin n))
+    (row : ReadClosedRow n) (read : readClosedRow original = some row) :
+    row.holds a ↔ Apply.Holds a original := by
+  cases original with
+  | accepts p d =>
+    cases left : slotName p <;> cases right : slotName d
+    · cases cP : CloseWrittenType.close p <;> cases cD : CloseWrittenType.close d <;>
+        simp [readClosedRow,left,right,cP,cD] at read
+      subst row
+      change GroundCheck.accepts _ _ = true ↔ Accepts CastTable.empty (p.subst a) (d.subst a)
+      rw [CloseWrittenType.closed_subst _ _ cP a,CloseWrittenType.closed_subst _ _ cD a]
+      exact GroundCheck.accepts_iff _ _
+    · rename_i i
+      cases got : CloseWrittenType.close p <;> simp [readClosedRow,left,right,got] at read
+      subst row
+      rw [slot_name_exact right]
+      change Accepts CastTable.empty _ (a .demand i) ↔ Accepts CastTable.empty (p.subst a) (a .demand i)
+      rw [CloseWrittenType.closed_subst _ _ got a]
+    · rename_i i
+      cases got : CloseWrittenType.close d <;> simp [readClosedRow,left,right,got] at read
+      subst row
+      rw [slot_name_exact left]
+      change Accepts CastTable.empty (a .producer i) _ ↔ Accepts CastTable.empty (a .producer i) (d.subst a)
+      rw [CloseWrittenType.closed_subst _ _ got a]
+    · simp [readClosedRow,left,right] at read
+      subst row
+      rw [slot_name_exact left,slot_name_exact right]
+      rfl
+  | subtype p q =>
+    cases left : slotName p
+    · cases cp : CloseWrittenType.close p <;> cases cq : CloseWrittenType.close q <;>
+        simp [readClosedRow,left,cp,cq] at read
+      rename_i sourceClosed targetClosed
+      cases check : RecordDecision.check sourceClosed targetClosed with
+      | none => simp [check] at read
+      | some value =>
+        have picked : ReadClosedRow.closedCheck value = row := by
+          cases value <;> simp_all
+        subst row
+        have seen : checkClosedRow a (.subtype p q) = some value := by
+          change RecordDecision.check (p.subst a) (q.subst a) = some value
+          rw [CloseWrittenType.closed_subst _ _ cp a,CloseWrittenType.closed_subst _ _ cq a]
+          exact check
+        exact checked_closed_row_exact a _ _ seen
+    · rename_i i
+      cases right : slotName q
+      · cases found : CloseWrittenType.close q <;> simp [readClosedRow,left,right,found] at read
+        rw [slot_name_exact left]
+        change row.holds a ↔ Subtype (a .producer i) (q.subst a)
+        rw [CloseWrittenType.closed_subst _ _ found a]
+        exact read_closed_upper_exact _ _ _ _ read
+      · simp [readClosedRow,left,right] at read
+        subst row
+        rw [slot_name_exact left,slot_name_exact right]
+        rfl
+
+#print axioms readClosedRow
+#print axioms read_closed_row_exact
+
+
+private def readAll {n : Nat} : List (Bound (Fin n)) → Option (List (ReadClosedRow n))
+  | [] => some []
+  | r::rest => do
+    let here ← readClosedRow r
+    let other ← readAll rest
+    some (here::other)
+
+private theorem read_all_iff {n : Nat} (a : Assignment n) (rows : List (Bound (Fin n)))
+    (codes : List (ReadClosedRow n)) (read : readAll rows = some codes) :
+    (∀ c ∈ codes, c.holds a) ↔ ∀ r ∈ rows, Apply.Holds a r := by
+  induction rows generalizing codes with
+  | nil =>
+    have empty : [] = codes := Option.some.inj read
+    subst codes
+    simp
+  | cons r tail ih =>
+    cases one : readClosedRow r <;> cases rest : readAll tail <;> simp [readAll,one,rest] at read
+    subst codes
+    simp only [List.mem_cons,or_imp,forall_and,forall_eq]
+    exact and_congr (read_closed_row_exact a _ _ one) (ih _ rest)
+
+private def column {α : Type} {n : Nat} (codes : List (ReadClosedRow n))
+    (view : ReadClosedRow n → Option (Fin n × α)) (j : Fin n) : List α :=
+  codes.filterMap fun r => (view r).bind fun (i,x) => if i.val=j.val then some x else none
+
+private theorem column_iff {α : Type} {n : Nat} (codes : List (ReadClosedRow n))
+    (view : ReadClosedRow n → Option (Fin n × α)) (j : Fin n) (x : α) :
+    x ∈ column codes view j ↔ ∃ r ∈ codes, view r = some (j,x) := by
+  constructor
+  · intro seen
+    obtain ⟨r,inRows,compiled⟩ := List.mem_filterMap.mp seen
+    cases found : view r with
+    | none => simp [found] at compiled
+    | some output =>
+      rcases output with ⟨i,v⟩
+      by_cases matched : i.val=j.val
+      · have index : i=j := Fin.ext matched
+        subst i
+        have eq : v=x := by simpa [found] using compiled
+        subst v
+        exact ⟨r,inRows,found⟩
+      · simp [found,matched] at compiled
+  · rintro ⟨r,used,which⟩
+    exact List.mem_filterMap.mpr ⟨r,used,by simp [which]⟩
+
+private def fromIncoming {n : Nat} : ReadClosedRow n → Option (Fin n × MonoTy)
+  | .incoming i p => some (i,p)
+  | _ => none
+
+private def fromRequired {n : Nat} : ReadClosedRow n → Option (Fin n × Demand)
+  | .required i d => some (i,d)
+  | _ => none
+
+private def fromAtomicUpper {n : Nat} : ReadClosedRow n → Option (Fin n × AtomUnionOrder.AtomTree)
+  | .atomUpper i t => some (i,t)
+  | _ => none
+
+private def fromAcceptEdge {n : Nat} : ReadClosedRow n → Option (Fin n × Fin n)
+  | .acceptsEdge i j => some (i,j)
+  | _ => none
+
+private def fromOrderEdge {n : Nat} : ReadClosedRow n → Option (Fin n × Fin n)
+  | .orderEdge i j => some (i,j)
+  | _ => none
+
+private def fromCode {n : Nat} (rows : List (ReadClosedRow n)) : TypedClosedNetwork n :=
+  ⟨⟨⟨rows.filterMap fromAcceptEdge,column rows fromIncoming,column rows fromAtomicUpper⟩,
+    rows.filterMap fromOrderEdge⟩,column rows fromRequired⟩
+
+private def checksOkay {n : Nat} (rows : List (ReadClosedRow n)) : Bool :=
+  rows.all fun r => match r with | .closedCheck b => b | _ => true
+
+private theorem decoded_constraints_exact {n : Nat} (rows : List (ReadClosedRow n)) (a : Assignment n) :
+    (Intro.Compatible a ∧ ∀ r ∈ rows, r.holds a) ↔ checksOkay rows = true ∧ TypedClosedSolution (fromCode rows) a := by
+  constructor
+  · rintro ⟨coh,takes⟩
+    have constants : checksOkay rows = true := by
+      apply List.all_eq_true.mpr
+      intro r present
+      cases r <;> first | rfl | exact takes _ present
+    refine ⟨constants,⟨⟨⟨coh,?_,?_,?_⟩,?_⟩,?_⟩⟩
+    · intro i p used
+      obtain ⟨r,row,read⟩ := (column_iff _ _ _ _).mp used
+      cases r <;> simp [fromIncoming] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact takes _ row
+    · intro i t used
+      obtain ⟨r,row,read⟩ := (column_iff _ _ _ _).mp used
+      cases r <;> simp [fromAtomicUpper] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact takes _ row
+    · intro i j used
+      obtain ⟨r,row,read⟩ := List.mem_filterMap.mp used
+      cases r <;> simp [fromAcceptEdge] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact takes _ row
+    · intro i j used
+      obtain ⟨r,row,read⟩ := List.mem_filterMap.mp used
+      cases r <;> simp [fromOrderEdge] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact takes _ row
+    · intro i d used
+      obtain ⟨r,row,read⟩ := (column_iff _ _ _ _).mp used
+      cases r <;> simp [fromRequired] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact takes _ row
+  · rintro ⟨okay,solved⟩
+    refine ⟨solved.links.old.coherent,?_⟩
+    intro r used
+    cases r with
+    | incoming i p => exact solved.links.old.lower i p ((column_iff _ _ _ _).mpr ⟨_,used,rfl⟩)
+    | required i d => exact solved.hard i d ((column_iff _ _ _ _).mpr ⟨_,used,rfl⟩)
+    | atomUpper i t => exact solved.links.old.upper i t ((column_iff _ _ _ _).mpr ⟨_,used,rfl⟩)
+    | acceptsEdge i j => exact solved.links.old.edges i j (List.mem_filterMap.mpr ⟨_,used,rfl⟩)
+    | orderEdge i j => exact solved.links.ordered i j (List.mem_filterMap.mpr ⟨_,used,rfl⟩)
+    | closedCheck b => exact List.all_eq_true.mp okay _ used
+
+/-- Same finite solver on a raw Scheme rather than manually specified graph
+data. A result is returned only when all original row meanings are read. -/
+def checkWrittenClosedGraph (s : Scheme) : Option Bool :=
+  (readAll s.bounds).map (fun rows => checksOkay rows && checkTypedClosed (fromCode rows))
+
+theorem check_written_closed_graph_exact (s : Scheme) (answer : Bool)
+    (computed : checkWrittenClosedGraph s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  cases parsing : readAll s.bounds with
+  | none => simp [checkWrittenClosedGraph,parsing] at computed
+  | some rows =>
+    have eq : (checksOkay rows && checkTypedClosed (fromCode rows)) = answer := by
+      simpa [checkWrittenClosedGraph,parsing] using computed
+    subst answer
+    constructor
+    · intro outcome
+      obtain ⟨valid,passed⟩ := Bool.and_eq_true_iff.mp outcome
+      obtain ⟨a,model⟩ := (check_typed_closed_exact _).mp passed
+      have checked := (decoded_constraints_exact rows a).mpr ⟨valid,model⟩
+      have full := (model_exact s a).mpr ⟨checked.1,(read_all_iff a _ _ parsing).mp checked.2⟩
+      exact ⟨s.body.subst a,(instance_exact _ _).mpr ⟨a,full,rfl⟩⟩
+    · rintro ⟨t,existing⟩
+      obtain ⟨a,holds,_⟩ := (instance_exact _ _).mp existing
+      obtain ⟨coh,checks⟩ := (model_exact s a).mp holds
+      obtain ⟨closed,solves⟩ := (decoded_constraints_exact rows a).mp
+        ⟨coh,(read_all_iff a _ _ parsing).mpr checks⟩
+      exact Bool.and_eq_true_iff.mpr ⟨closed,(check_typed_closed_exact _).mpr ⟨a,solves⟩⟩
+
+#print axioms checkWrittenClosedGraph
+#print axioms check_written_closed_graph_exact
+
+
+private def freezeOpenViews {n : Nat} (sel : Fin n → Bool) (base : Assignment n) :
+    (p : Polarity) → Fin n → Ty (Fin n) p :=
+  fun p i => if sel i then .param i else MonomorphicCtor.liftClosed (base p i)
+
+private def mergeOutside {n : Nat} (sel : Fin n → Bool) (base inner : Assignment n) : Assignment n :=
+  fun p i => if sel i then inner p i else base p i
+
+private theorem substitute_frozen_exact {n : Nat} (sel : Fin n → Bool) (base inner : Assignment n)
+    {p : Polarity} (t : Ty (Fin n) p) :
+    (t.subst (freezeOpenViews sel base)).subst inner = t.subst (mergeOutside sel base inner) := by
+  rw [Intro.subst_comp]
+  apply congrArg (fun assign => t.subst assign)
+  funext p i
+  cases h : sel i <;> simp [freezeOpenViews,mergeOutside,h,Ty.subst,MonomorphicCtor.subst_lift_closed]
+
+private def freezeWholeRow {n : Nat} (sel : Fin n → Bool) (base : Assignment n) :
+    Bound (Fin n) → Bound (Fin n)
+  | .accepts p d => .accepts (p.subst (freezeOpenViews sel base)) (d.subst (freezeOpenViews sel base))
+  | .subtype p q => .subtype (p.subst (freezeOpenViews sel base)) (q.subst (freezeOpenViews sel base))
+
+private theorem freeze_whole_row_exact {n : Nat} (sel : Fin n → Bool) (base inner : Assignment n)
+    (row : Bound (Fin n)) :
+    Apply.Holds inner (freezeWholeRow sel base row) ↔ Apply.Holds (mergeOutside sel base inner) row := by
+  cases row <;> simp [freezeWholeRow,Apply.Holds,substitute_frozen_exact]
+
+/-- Fix exterior views by substitution, without changing the remaining
+order/acceptance relations or taking a minimum for a non-rigid upper. -/
+abbrev externallyFixed (s : Scheme) (sel : Fin s.parameters → Bool) (base : Assignment s.parameters) :
+    Scheme :=
+  ⟨s.parameters,s.bounds.map (freezeWholeRow sel base),s.body.subst (freezeOpenViews sel base)⟩
+
+theorem externally_fixed_instance_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) (outside : OutsideCoherent sel base) (t : MonoTy) :
+    (externallyFixed s sel base).Instance t ↔ ∃ a : Assignment s.parameters,
+      keepsOutside sel base a ∧ Model (facts s) a ∧ s.body.subst a = t := by
+  constructor
+  · intro solved
+    obtain ⟨a,checked,result⟩ := (instance_exact _ _).mp solved
+    obtain ⟨cohere,all⟩ := (model_exact (externallyFixed s sel base) a).mp checked
+    let restored := mergeOutside sel base a
+    refine ⟨restored,?_,(model_exact s restored).mpr ⟨?_,?_⟩,?_⟩
+    · intro p i notChosen
+      simp [restored,mergeOutside,notChosen]
+    · intro i c k q shown
+      cases h : sel i
+      · simpa [restored,mergeOutside,h] using (outside i h c k q (by simpa [restored,mergeOutside,h] using shown))
+      · simpa [restored,mergeOutside,h] using (cohere i c k q (by simpa [restored,mergeOutside,h] using shown))
+    · intro r used
+      exact (freeze_whole_row_exact sel base a r).mp
+        (all _ (List.mem_map.mpr ⟨r,used,rfl⟩))
+    · exact (substitute_frozen_exact sel base a s.body).symm.trans result
+  · rintro ⟨a,kept,valid,body⟩
+    have same : mergeOutside sel base a = a := by
+      funext p i
+      cases h : sel i
+      · simpa [mergeOutside,h] using (kept p i h).symm
+      · simp [mergeOutside,h]
+    obtain ⟨cohere,all⟩ := (model_exact s a).mp valid
+    apply (instance_exact _ _).mpr
+    refine ⟨a,(model_exact (externallyFixed s sel base) a).mpr ⟨cohere,?_⟩,?_⟩
+    · intro compiled found
+      obtain ⟨r,used,rfl⟩ := List.mem_map.mp found
+      exact (freeze_whole_row_exact sel base a r).mpr (same.symm ▸ all r used)
+    · exact (substitute_frozen_exact sel base a s.body).trans (same.symm ▸ body)
+
+def checkWrittenFibre (s : Scheme) (sel : Fin s.parameters → Bool) (base : Assignment s.parameters) : Option Bool :=
+  checkWrittenClosedGraph (externallyFixed s sel base)
+
+theorem check_written_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) (outside : OutsideCoherent sel base)
+    (answer : Bool) (found : checkWrittenFibre s sel base = some answer) :
+    answer = true ↔ ∃ a : Assignment s.parameters, keepsOutside sel base a ∧ Model (facts s) a := by
+  rw [check_written_closed_graph_exact (externallyFixed s sel base) answer found]
+  constructor
+  · rintro ⟨t,solved⟩
+    obtain ⟨a,kept,model,_⟩ := (externally_fixed_instance_exact s sel base outside t).mp solved
+    exact ⟨a,kept,model⟩
+  · rintro ⟨a,kept,model⟩
+    exact ⟨_,(externally_fixed_instance_exact s sel base outside (s.body.subst a)).mpr ⟨a,kept,model,rfl⟩⟩
+
+#print axioms externally_fixed_instance_exact
+#print axioms checkWrittenFibre
+#print axioms check_written_fibre_exact
+
 end Yulang.Goal.ConstraintLanguage
