@@ -4,9 +4,346 @@ import Goal.GraphClosedCall
 import Goal.GraphDomainClosure
 import Goal.Lexical
 import Goal.ProjectionGraph
+import Goal.DemandContainment
 
 set_option warningAsError true
 set_option autoImplicit false
+
+namespace Yulang.Goal.OpenArrowGrounding
+
+open Lexical
+
+/-- A compatible variable has observable domain requirements no stronger
+than any closed value known to enter it. No equality of the two original
+views is used. -/
+theorem seed_keeps_domain_observations {n : Nat} (a : Assignment n) (i : Fin n)
+    (agrees : Intro.Compatible a) (seed : MonoTy)
+    (enter : Accepts CastTable.empty seed (a .demand i)) :
+    ∀ (k : Nat) (q : Probe), q.holdsAt CastTable.empty k (a .producer i) → q.holdsAt CastTable.empty k seed := by
+  intro k q seen
+  exact enter k q (agrees i CastTable.empty k q seen)
+
+/-- A demand for a function callable at an open domain necessarily
+supports calls using each actual closed lower input. The result may
+still be open: this lemma does not commit to its value. -/
+theorem grounded_domain_is_necessary {n : Nat} (a : Assignment n) (i : Fin n)
+    (agrees : Intro.Compatible a) (source seed : MonoTy) (out : Demand)
+    (enter : Accepts CastTable.empty seed (a .demand i))
+    (upper : Accepts CastTable.empty source (.arrow (a .producer i) out)) :
+    Accepts CastTable.empty source (.arrow seed out) := by
+  have inclusion := (DemandContainment.demand_arrow_iff seed (a .producer i) out out).mpr
+    ⟨seed_keeps_domain_observations a i agrees seed enter,fun _ _ _ seen => seen⟩
+  exact fun k q seen => upper k q (inclusion CastTable.empty k q seen)
+
+end Yulang.Goal.OpenArrowGrounding
+
+namespace Yulang.Goal.GroundedPort
+open Lexical GraphFreeDemand
+
+abbrev Ports (n : Nat) := List (Fin n × Ty (Fin n) .demand)
+
+def boundKeys {n : Nat} : Bound (Fin n) → List Nat
+  | .subtype p q => keys p ++ keys q
+  | .accepts p q => keys p ++ keys q
+
+private def withSeed {n : Nat} (i : Fin n) (p : MonoTy) (d : Demand)
+    (a : Assignment n) : Assignment n
+  | .producer,j => if j = i then p else a .producer j
+  | .demand,j => if j = i then d else a .demand j
+
+private theorem keepsWritten {n : Nat} {p : Polarity} (t : Ty (Fin n) p) (i : Fin n)
+    (source : MonoTy) (mirror : Demand) (a : Assignment n)
+    (free : i.val ∉ keys t) :
+    t.subst (withSeed i source mirror a) = t.subst a := by
+  apply subs_agree
+  intro j appears pol
+  have notSame : j ≠ i := fun same => free (same ▸ appears)
+  cases pol <;> simp [withSeed,notSame]
+
+private theorem keepsBound {n : Nat} (b : Bound (Fin n)) (i : Fin n)
+    (source : MonoTy) (mirror : Demand) (a : Assignment n)
+    (free : i.val ∉ boundKeys b) :
+    Apply.Holds (withSeed i source mirror a) b ↔ Apply.Holds a b := by
+  cases b with
+  | subtype p q =>
+    have ⟨lp,rp⟩ : i.val ∉ keys p ∧ i.val ∉ keys q := by simpa [boundKeys] using free
+    simp only [Apply.Holds,keepsWritten p i source mirror a lp,keepsWritten q i source mirror a rp]
+  | accepts p q =>
+    have ⟨lp,rp⟩ : i.val ∉ keys p ∧ i.val ∉ keys q := by simpa [boundKeys] using free
+    simp only [Apply.Holds,keepsWritten p i source mirror a lp,keepsWritten q i source mirror a rp]
+
+/-- When a variable occurs only as the input in written calls, a closed
+signed lower boundary can be substituted into the calls. The reverse
+direction constructs the eliminated variable in both polarities. -/
+theorem eliminate_signed_lower_domain {n : Nat} (i : Fin n) (source : MonoTy) (mirror : Demand)
+    (coherentSeed : ∀ c k q, Probe.holdsAt c k source q → Probe.holdsAt c k mirror q)
+    (intoSeed : Accepts CastTable.empty source mirror)
+    (base : List (Bound (Fin n))) (ports : Ports n)
+    (other : ∀ r ∈ base, i.val ∉ boundKeys r)
+    (separate : ∀ p ∈ ports, p.1 ≠ i ∧ i.val ∉ keys p.2) :
+    (∃ a : Assignment n, Intro.Compatible a ∧ (∀ r ∈ base, Apply.Holds a r) ∧
+      Accepts CastTable.empty source (a .demand i) ∧
+      ∀ p ∈ ports, Accepts CastTable.empty (a .producer p.1) (.arrow (a .producer i) (p.2.subst a))) ↔
+    (∃ a : Assignment n, Intro.Compatible a ∧ (∀ r ∈ base, Apply.Holds a r) ∧
+      ∀ p ∈ ports, Accepts CastTable.empty (a .producer p.1) (.arrow source (p.2.subst a))) := by
+  constructor
+  · rintro ⟨a,compatible,rows,seed,opened⟩
+    refine ⟨a,compatible,rows,fun p mem => ?_⟩
+    exact OpenArrowGrounding.grounded_domain_is_necessary a i compatible _ source _
+      seed (opened p mem)
+  · rintro ⟨a,compatible,rows,calls⟩
+    let extended := withSeed i source mirror a
+    have okay : Intro.Compatible extended := by
+      intro j c k q seen
+      by_cases atSlot : j = i
+      · have obs : q.holdsAt c k source := by simpa [extended,withSeed,atSlot] using seen
+        simpa [extended,withSeed,atSlot] using coherentSeed c k q obs
+      · have obs : q.holdsAt c k (a .producer j) := by simpa [extended,withSeed,atSlot] using seen
+        simpa [extended,withSeed,atSlot] using compatible j c k q obs
+    refine ⟨extended,okay,?_,?_,?_⟩
+    · intro r used
+      exact (keepsBound r i source mirror a (other r used)).mpr (rows r used)
+    · simpa [extended,withSeed] using intoSeed
+    · intro port written
+      obtain ⟨away,free⟩ := separate port written
+      simpa only [extended,withSeed,away,ite_false,ite_true,keepsWritten _ i source mirror a free] using
+        calls port written
+
+#print axioms eliminate_signed_lower_domain
+
+def sourceRows {n : Nat} (i : Fin n) (seed : MonoTy) (base : List (Bound (Fin n)))
+    (ports : Ports n) : List (Bound (Fin n)) :=
+  .accepts (MonomorphicCtor.liftClosed seed) (.param i) ::
+    (base ++ ports.map (fun p => .accepts (.param p.1) (.arrow (.param i) p.2)))
+
+def groundedRows {n : Nat} (seed : MonoTy) (base : List (Bound (Fin n)))
+    (ports : Ports n) : List (Bound (Fin n)) :=
+  base ++ ports.map (fun p => .accepts (.param p.1) (.arrow (MonomorphicCtor.liftClosed seed) p.2))
+
+private def HoldsEvery {n : Nat} (rows : List (Bound (Fin n))) (a : Assignment n) : Prop :=
+  ∀ b ∈ rows, Apply.Holds a b
+
+private theorem instance_iff {n : Nat} (rows : List (Bound (Fin n))) (body : Ty (Fin n) .producer) :
+    (∃ t, (⟨n,rows,body⟩ : Scheme).Instance t) ↔
+    ∃ a : Assignment n, Intro.Compatible a ∧ HoldsEvery rows a := by
+  constructor
+  · rintro ⟨_,a,compatible,all,_⟩
+    refine ⟨a,compatible,?_⟩
+    intro bound inRows
+    cases bound <;> exact all _ inRows
+  · rintro ⟨a,compatible,all⟩
+    refine ⟨body.subst a,a,compatible,?_,rfl⟩
+    intro bound inRows
+    have hit := all bound inRows
+    cases bound <;> exact hit
+
+/-- Fixing an isolated input slot changes neither the existence of an
+instance nor any original constraint outside the authorized port rows.
+It makes no assertion that the returned scheme should be replaced. -/
+theorem rewrite_ports_exact {n : Nat} (i : Fin n) (seed : MonoTy) (mirror : Demand)
+    (sameSeed : ∀ c k q, Probe.holdsAt c k seed q → Probe.holdsAt c k mirror q)
+    (fits : Accepts CastTable.empty seed mirror)
+    (base : List (Bound (Fin n))) (ports : Ports n)
+    (side : ∀ b ∈ base, i.val ∉ boundKeys b) (isolated : ∀ p ∈ ports, p.1 ≠ i ∧ i.val ∉ keys p.2)
+    (body : Ty (Fin n) .producer) :
+    (∃ t, (⟨n,sourceRows i seed base ports,body⟩ : Scheme).Instance t) ↔
+      ∃ t, (⟨n,groundedRows seed base ports,body⟩ : Scheme).Instance t := by
+  rw [instance_iff,instance_iff]
+  simp only [HoldsEvery,sourceRows,groundedRows,List.forall_mem_cons,List.forall_mem_append,
+    List.forall_mem_map,Apply.Holds,Ty.subst,MonomorphicCtor.subst_lift_closed]
+  simpa only [and_assoc,and_left_comm,Apply.Holds,Polarity.flip,MonomorphicCtor.subst_lift_closed] using
+    eliminate_signed_lower_domain i seed mirror sameSeed fits base ports side isolated
+
+#print axioms rewrite_ports_exact
+
+private def portBound {n : Nat} (i : Fin n) (p : Fin n × Ty (Fin n) .demand) : Bound (Fin n) :=
+  .accepts (.param p.1) (.arrow (.param i) p.2)
+
+private def readPort {n : Nat} (i : Fin n) : Bound (Fin n) → Option (Fin n × Ty (Fin n) .demand)
+  | .accepts (.param caller) (.arrow (.param domain) result) =>
+    if domain = i ∧ caller ≠ i ∧ i.val ∉ keys result then some (caller,result) else none
+  | _ => none
+
+private theorem read_exact {n : Nat} (i : Fin n) (b : Bound (Fin n))
+    (entry : Fin n × Ty (Fin n) .demand) (seen : readPort i b = some entry) :
+    b = portBound i entry ∧ entry.1 ≠ i ∧ i.val ∉ keys entry.2 := by
+  unfold readPort at seen
+  split at seen
+  · rename_i caller domain result
+    split at seen
+    · rename_i accepted
+      have eq : (caller,result) = entry := Option.some.inj seen
+      subst entry
+      obtain ⟨equal,callerAway,resultAway⟩ := accepted
+      subst domain
+      exact ⟨rfl,callerAway,resultAway⟩
+    · contradiction
+  · contradiction
+
+private def partition {n : Nat} (i : Fin n) :
+    List (Bound (Fin n)) → Option (List (Bound (Fin n)) × Ports n)
+  | [] => some ([],[])
+  | b::bs => do
+    let (base,ports) ← partition i bs
+    match readPort i b with
+    | some p => some (base,p::ports)
+    | none => if i.val ∉ boundKeys b then some (b::base,ports) else none
+
+private theorem partition_exact {n : Nat} (i : Fin n) (rows base : List (Bound (Fin n)))
+    (ports : Ports n) (read : partition i rows = some (base,ports)) :
+    (∀ b ∈ base, i.val ∉ boundKeys b) ∧ (∀ p ∈ ports, p.1 ≠ i ∧ i.val ∉ keys p.2) ∧
+    rows.Perm (base ++ ports.map (portBound i)) := by
+  induction rows generalizing base ports with
+  | nil =>
+    have eq : ([],[]) = (base,ports) := Option.some.inj read
+    cases eq
+    exact ⟨by simp,by simp,List.Perm.nil⟩
+  | cons top rem ih =>
+    cases middle : partition i rem with
+    | none => simp [partition,middle] at read
+    | some pair =>
+      obtain ⟨lower,prior⟩ := pair
+      obtain ⟨valid,away,order⟩ := ih _ _ middle
+      cases head : readPort i top with
+      | some p =>
+        have eq : (lower,p::prior) = (base,ports) := by simpa [partition,middle,head] using read
+        cases eq
+        obtain ⟨rfl,portAway,outAway⟩ := read_exact i top p head
+        refine ⟨valid,?_,?_⟩
+        · intro x mem
+          rcases List.mem_cons.mp mem with rfl | next
+          · exact ⟨portAway,outAway⟩
+          · exact away x next
+        · exact (List.Perm.cons _ order).trans (List.perm_middle.symm)
+      | none =>
+        by_cases harmless : i.val ∉ boundKeys top
+        · have eq : (top::lower,prior) = (base,ports) := by
+            simpa [partition,middle,head,harmless] using read
+          cases eq
+          refine ⟨?_,away,List.Perm.cons _ order⟩
+          intro line kept
+          rcases List.mem_cons.mp kept with rfl | prior
+          · exact harmless
+          · exact valid line prior
+        · simp [partition,middle,head,harmless] at read
+
+private theorem permutes_models {n : Nat} (left right : List (Bound (Fin n)))
+    (p : left.Perm right) (body : Ty (Fin n) .producer) :
+    (∃ t, (⟨n,left,body⟩ : Scheme).Instance t) ↔
+      ∃ t, (⟨n,right,body⟩ : Scheme).Instance t := by
+  rw [instance_iff,instance_iff]
+  simp only [HoldsEvery,p.mem_iff]
+
+/-- A verified first-row reader. It does not guess the domain from
+the requested arrow or from the solver's solution. -/
+def groundFirst (s : Scheme) : Option Scheme := do
+  match s.bounds with
+  | .accepts t (.param i)::rest =>
+    let seed ← CloseWrittenType.close t
+    let _ ← ProjectionGraph.SignedPaths.closedCeilingDemand seed
+    let (base,ports) ← partition i rest
+    if ports.isEmpty then none else some ⟨s.parameters,groundedRows seed base ports,s.body⟩
+  | _ => none
+
+theorem ground_first_exact (s output : Scheme) (found : groundFirst s = some output) :
+    (∃ t, output.Instance t) ↔ ∃ t, s.Instance t := by
+  cases s with
+  | mk n bs body =>
+    cases bs with
+    | nil => simp [groundFirst] at found
+    | cons first rest =>
+      cases first with
+      | subtype _ _ => simp [groundFirst] at found
+      | accepts t right =>
+        cases right <;> try (simp [groundFirst] at found)
+        case param i =>
+          cases looked : CloseWrittenType.close t with
+          | none => simp [looked] at found
+          | some seed =>
+            cases neutral : ProjectionGraph.SignedPaths.closedCeilingDemand seed with
+            | none => simp [looked,neutral] at found
+            | some mirror =>
+              cases cut : partition i rest with
+              | none => simp [looked,cut] at found
+              | some pair =>
+                obtain ⟨base,ports⟩ := pair
+                obtain ⟨outside,isolated,perm⟩ := partition_exact i rest base ports cut
+                have equal : (⟨n,groundedRows seed base ports,body⟩ : Scheme) = output := by
+                  exact (show ports ≠ [] ∧ _ from by simpa [looked,neutral,cut] using found).2
+                subst output
+                have paired (c : CastTable) (k : Nat) (q : Probe) :
+                    q.holdsAt c k seed ↔ q.holdsAt c k mirror :=
+                  ProjectionGraph.SignedPaths.closed_ceiling_observations seed mirror neutral c k q
+                have allowed : Accepts CastTable.empty seed mirror := fun k q obs => (paired _ _ _).mpr obs
+                have replaces (a : Assignment n) :
+                    Apply.Holds a (.accepts t (.param i)) ↔
+                      Apply.Holds a (.accepts (MonomorphicCtor.liftClosed seed) (.param i)) := by
+                  simp only [Apply.Holds,Ty.subst,CloseWrittenType.closed_subst _ _ looked,
+                    MonomorphicCtor.subst_lift_closed]
+                have relation : rest.Perm
+                    (base ++ ports.map (fun p => .accepts (.param p.1) (.arrow (.param i) p.2))) :=
+                  perm
+                have permutes :
+                    (∃ v, (⟨n,sourceRows i seed base ports,body⟩ : Scheme).Instance v) ↔
+                    ∃ v, (⟨n,.accepts t (.param i)::rest,body⟩ : Scheme).Instance v := by
+                  rw [instance_iff,instance_iff]
+                  simp only [HoldsEvery,sourceRows,List.forall_mem_cons,replaces,relation.mem_iff]
+                exact (rewrite_ports_exact i seed mirror (fun c k q => (paired c k q).mp) allowed
+                  base ports outside isolated body).symm.trans permutes
+
+#print axioms ground_first_exact
+
+private def choices {α : Type} : List α → List (α × List α)
+  | [] => []
+  | b::rest => (b,rest) :: (choices rest).map (fun (c,tail) => (c,b::tail))
+
+private theorem choice_perm {α : Type} (xs : List α) (x : α) (rest : List α)
+    (got : (x,rest) ∈ choices xs) : xs.Perm (x::rest) := by
+  induction xs generalizing x rest with
+  | nil => contradiction
+  | cons head tail ih =>
+    simp only [choices,List.mem_cons,List.mem_map] at got
+    rcases got with eq | ⟨⟨chosen,later⟩,used,eq⟩
+    · injection eq with a b
+      cases a; cases b
+      exact List.Perm.refl _
+    · injection eq with a b
+      cases a; cases b
+      exact (List.Perm.cons head (ih _ _ used)).trans (List.Perm.swap _ _ _)
+
+/-- Try written signed seeds in order. The choice only reorders the
+finite packet before the separately verified first-row compiler. -/
+def groundAny (s : Scheme) : Option Scheme :=
+  (choices s.bounds).findSome? (fun (b,rest) => groundFirst ⟨s.parameters,b::rest,s.body⟩)
+
+theorem ground_any_exact (s output : Scheme) (read : groundAny s = some output) :
+    (∃ t, output.Instance t) ↔ ∃ t, s.Instance t := by
+  obtain ⟨⟨b,rest⟩,seen,decision⟩ := List.exists_of_findSome?_eq_some read
+  have equivalent := permutes_models s.bounds (b::rest) (choice_perm s.bounds b rest seen) s.body
+  have right : (∃ t, (⟨s.parameters,s.bounds,s.body⟩ : Scheme).Instance t) ↔ ∃ t, s.Instance t := by
+    cases s; rfl
+  exact (ground_first_exact _ _ decision).trans (equivalent.symm.trans right)
+
+/-- Repeat the same proved transformation on written isolated domains.
+When the search is exhausted the remaining packet is retained. -/
+def groundPorts : Nat → Scheme → Scheme
+  | 0,s => s
+  | fuel+1,s =>
+    match groundAny s with
+    | none => s
+    | some next => groundPorts fuel next
+
+theorem ground_ports_exact (fuel : Nat) (s : Scheme) :
+    (∃ t, (groundPorts fuel s).Instance t) ↔ ∃ t, s.Instance t := by
+  induction fuel generalizing s with
+  | zero => rfl
+  | succ fuel ih =>
+    cases h : groundAny s with
+    | none => simp [groundPorts,h]
+    | some next =>
+      simpa [groundPorts,h] using (ih next).trans (ground_any_exact s next h)
+
+end Yulang.Goal.GroundedPort
 
 namespace Yulang.Goal.GraphNormalize
 
@@ -341,26 +678,96 @@ theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance
       simpa [working,seen,refined,someModel] using
         (finish_structure_exact remaining).trans prior
 
-private def residualDecision (s : Scheme) : Option Bool :=
+private def oldResidualDecision (s : Scheme) : Option Bool :=
   (FiniteGraphPacket.check s).orElse (fun _ =>
     (FiniteRecordNetwork.check s).orElse (fun _ => FiniteRecordNetwork.checkMixed s))
 
-private theorem residual_exact (s : Scheme) (answer : Bool)
-    (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+private theorem old_residual_exact (s : Scheme) (answer : Bool)
+    (got : oldResidualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
   cases tried : FiniteGraphPacket.check s with
   | none =>
     cases records : FiniteRecordNetwork.check s with
     | none =>
-      exact FiniteRecordNetwork.check_mixed_exact s answer (by simpa [residualDecision,tried,records] using got)
+      exact FiniteRecordNetwork.check_mixed_exact s answer
+        (by simpa [oldResidualDecision,tried,records] using got)
     | some verdict =>
-      exact FiniteRecordNetwork.check_exact s answer (by simpa [residualDecision,tried,records] using got)
+      exact FiniteRecordNetwork.check_exact s answer (by simpa [oldResidualDecision,tried,records] using got)
   | some written =>
-    have equal : written = answer := by simpa [residualDecision,tried] using got
+    have equal : written = answer := by simpa [oldResidualDecision,tried] using got
     subst written
     cases answer with
     | false => exact ⟨fun h => by contradiction,
         fun model => False.elim (FiniteGraphPacket.negative_impossibility _ tried model)⟩
     | true => exact ⟨fun _ => FiniteGraphPacket.positive_model _ tried, fun _ => rfl⟩
+
+private def groundedPacketDecision (grounded : Scheme) : Option Bool :=
+  if !FiniteRecordNetwork.hasGroundCallArc grounded then none
+  else if !FiniteRecordNetwork.groundCallScan grounded then some false
+  else if ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness grounded)
+    then some true else none
+
+private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
+    (got : groundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  unfold groundedPacketDecision at got
+  split at got
+  · contradiction
+  · split at got
+    · rename_i failed
+      have no : FiniteRecordNetwork.groundCallScan s = false := by
+        simpa only [Bool.not_eq_true'] using failed
+      have same : false = answer := Option.some.inj got
+      subst answer
+      exact ⟨fun h => by contradiction,fun model =>
+        False.elim (FiniteRecordNetwork.ground_call_scan_refutes _ no model)⟩
+    · split at got
+      · rename_i pass
+        have same : true = answer := Option.some.inj got
+        subst answer
+        refine ⟨fun _ => ?_,fun _ => rfl⟩
+        obtain ⟨fuel,_,witness⟩ := List.any_eq_true.mp pass
+        exact FiniteRecordNetwork.ground_call_witness_sound _ fuel witness
+      · contradiction
+
+private def afterGrounding (grounded : Scheme) : Option Bool :=
+  (oldResidualDecision grounded).orElse (fun _ => groundedPacketDecision grounded)
+
+private theorem after_grounding_exact (s : Scheme) (answer : Bool)
+    (got : afterGrounding s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  cases h : oldResidualDecision s with
+  | none => exact grounded_packet_exact s answer (by simpa [afterGrounding,h] using got)
+  | some v =>
+    have equal : v = answer := by simpa [afterGrounding,h] using got
+    subst v
+    exact old_residual_exact s answer h
+
+private def groundedDecision (s : Scheme) : Option Bool :=
+  if s.bounds.length > 128 then none else
+  match GroundedPort.groundAny s with
+  | none => groundedPacketDecision s
+  | some first => afterGrounding (GroundedPort.groundPorts (min 16 s.parameters) first)
+
+private theorem grounded_exact (s : Scheme) (answer : Bool)
+    (got : groundedDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  unfold groundedDecision at got
+  split at got
+  · contradiction
+  · cases initial : GroundedPort.groundAny s with
+    | none => exact grounded_packet_exact s answer (by simpa only [initial] using got)
+    | some first =>
+      exact (after_grounding_exact _ answer (by simpa only [initial] using got)).trans
+        ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first initial))
+
+private def residualDecision (s : Scheme) : Option Bool :=
+  (oldResidualDecision s).orElse (fun _ => groundedDecision s)
+
+private theorem residual_exact (s : Scheme) (answer : Bool)
+    (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  cases h : oldResidualDecision s with
+  | none => exact grounded_exact s answer (by simpa [residualDecision,h] using got)
+  | some v =>
+    have equal : v = answer := by simpa [residualDecision,h] using got
+    subst v
+    exact old_residual_exact s answer h
 
 /-- Direct record networks can be decided before expanding any
 structural proposals. Other packets still use their exact residual. -/

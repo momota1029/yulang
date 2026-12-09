@@ -1357,6 +1357,348 @@ private theorem original_instance (s : Scheme) (a : Assignment s.parameters)
   | accepts p q => exact (GroundCheck.accepts_iff _ _).mp yes
 
 
+private abbrev OutputArc (n : Nat) := (Nat ⊕ MonoTy) × Fin n
+
+private def readCallArc {n : Nat} : Bound (Fin n) → Option (Fin n × MonoTy × Fin n)
+  | .accepts (.param i) (.arrow input (.param into)) =>
+    (CloseWrittenType.close input).map (fun domain => (i,domain,into))
+  | _ => none
+
+private theorem read_call_exact {n : Nat} (b : Bound (Fin n)) (i : Fin n) (arg : MonoTy)
+    (j : Fin n) (read : readCallArc b = some (i,arg,j)) (a : Assignment n) :
+    Apply.Holds a b ↔ Accepts CastTable.empty (a .producer i) (.arrow arg (a .demand j)) := by
+  unfold readCallArc at read
+  split at read
+  · rename_i here input into
+    cases seen : CloseWrittenType.close input with
+    | none => rw [seen] at read; contradiction
+    | some domain =>
+      have same : (here,domain,into) = (i,arg,j) := by rw [seen] at read; exact Option.some.inj read
+      cases same
+      simp only [Apply.Holds,Ty.subst,CloseWrittenType.closed_subst _ _ seen]
+  · contradiction
+
+def hasGroundCallArc (s : Scheme) : Bool := s.bounds.any (fun b => (readCallArc b).isSome)
+
+private def mixedOutputEdges {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
+    (i : Fin n) : List (OutputArc n) :=
+  let reaches := FiniteLowerGraph.sparseRow (aliases rows) i
+  (outgoing rows i).map (fun (l,j) => (.inl l,j)) ++
+    calls.filterMap (fun (j,input,k) =>
+      if FiniteLowerGraph.slotContains reaches j then some (.inr input,k) else none)
+
+private def extendOutput (step : Nat ⊕ MonoTy) (rest : Demand) : Demand :=
+  match step with
+  | .inl l => .record (.cons l rest .nil)
+  | .inr input => .arrow input rest
+
+private theorem output_edge_necessary {n : Nat} (rows : List (Clause n))
+    (calls : List (Fin n × MonoTy × Fin n)) (a : Assignment n) (agree : Intro.Compatible a)
+    (all : ∀ c ∈ rows, c.Holds a)
+    (onCall : ∀ e ∈ calls, Accepts CastTable.empty (a .producer e.1) (.arrow e.2.1 (a .demand e.2.2)))
+    (i j : Fin n) (label : Nat ⊕ MonoTy) (edge : (label,j) ∈ mixedOutputEdges rows calls i)
+    (rest : Demand) (suffix : Accepts CastTable.empty (a .producer j) rest) :
+    Accepts CastTable.empty (a .producer i) (extendOutput label rest) := by
+  have jump := alias_step rows a agree all
+  rcases List.mem_append.mp edge with field | call
+  · obtain ⟨⟨l,k⟩,written,read⟩ := List.mem_map.mp field
+    change (Sum.inl l,k) = (label,j) at read
+    cases read
+    obtain ⟨owner,reach,authored⟩ := (outgoing_iff rows i j l).mp written
+    exact jump i owner reach _ (all (.edge owner l j) authored CastTable.empty _ (wrap l _ _ suffix))
+  · obtain ⟨⟨owner,input,into⟩,authored,found⟩ := List.mem_filterMap.mp call
+    change (if FiniteLowerGraph.sparseReached (aliases rows) i owner then
+      some (Sum.inr input,into) else none) = some (label,j) at found
+    cases h : FiniteLowerGraph.sparseReached (aliases rows) i owner with
+    | false => simp [h] at found
+    | true =>
+      have eq : (Sum.inr input,into) = (label,j) := Option.some.inj (by simpa [h] using found)
+      cases eq
+      apply jump i owner (by simpa only [FiniteLowerGraph.sparseReached_eq] using h)
+      intro depth probe observed
+      apply onCall (owner,input,j) authored depth probe
+      cases depth <;> cases probe <;> try exact observed
+      case zero.call argument result =>
+        exact ⟨observed.1,agree j CastTable.empty 0 result (suffix 0 result observed.2)⟩
+      case succ.call depth argument result =>
+        exact ⟨observed.1,agree j CastTable.empty (depth+1) result (suffix (depth+1) result observed.2)⟩
+
+private abbrev DecisionTable (n : Nat) := Vector Bool n
+
+private def scanOutputLeaves {n : Nat} (leaf : Fin n → List Demand) (t : MonoTy) (i : Fin n) : Bool :=
+  (leaf i).all (GroundCheck.accepts t)
+
+private def lookupTable {n : Nat} (label : Nat) :
+    List (Nat × DecisionTable n) → Option (DecisionTable n)
+  | [] => none
+  | (l,v)::rest => if l = label then some v else lookupTable label rest
+
+mutual
+  /-- Evaluate the graph on the original finite producer. Reusing one
+  table per payload avoids expanding cyclic constraint paths. -/
+  private def outputTable {n : Nat} (edge : Fin n → List (OutputArc n)) (leaf : Fin n → List Demand) :
+      {p : Polarity} → Ty Empty p → DecisionTable n
+    | .producer,.never => Vector.replicate n true
+    | .producer,.union left right =>
+      let ls := outputTable edge leaf left
+      let rs := outputTable edge leaf right
+      Vector.ofFn (fun i => ls[i.val] && rs[i.val])
+    | .producer,.record fs =>
+      let tables := outputFieldTables edge leaf fs
+      Vector.ofFn (fun i => scanOutputLeaves leaf (.record fs) i &&
+        (edge i).all (fun (label,j) =>
+          match label with
+          | .inl l => ((lookupTable l tables).map (fun v => v[j.val])).getD false
+          | .inr _ => false))
+    | .producer,.arrow domain result =>
+      let table := outputTable edge leaf result
+      Vector.ofFn (fun i => scanOutputLeaves leaf (.arrow domain result) i &&
+        (edge i).all (fun (label,j) =>
+          match label with
+          | .inl _ => false
+          | .inr arg => GroundCheck.accepts arg domain && table[j.val]))
+    | .producer,t => Vector.ofFn (fun i => scanOutputLeaves leaf t i && (edge i).isEmpty)
+    | .demand,_ => Vector.replicate n false
+  termination_by structural _ t => t
+
+  private def outputFieldTables {n : Nat} (edge : Fin n → List (OutputArc n)) (leaf : Fin n → List Demand) :
+      {p : Polarity} → RecordTy Empty p → List (Nat × DecisionTable n)
+    | _,.nil => []
+    | _,.cons l v rest => (l,outputTable edge leaf v)::outputFieldTables edge leaf rest
+  termination_by structural _ fs => fs
+end
+
+private theorem lookup_table_exact {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) {p : Polarity} (fs : RecordTy Empty p) (l : Nat) :
+    lookupTable l (outputFieldTables edge leaf fs) = (fieldAt fs l).map (outputTable edge leaf) := by
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ row =>
+      lookupTable l (outputFieldTables edge leaf row) = (fieldAt row l).map (outputTable edge leaf))
+    (t := fs)
+  case nil => intro _; rfl
+  case cons =>
+    intro _ f v tail _ ih
+    by_cases h : f = l
+    · simp [outputFieldTables,lookupTable,fieldAt,h]
+    · simp [outputFieldTables,lookupTable,fieldAt,h,ih]
+  all_goals intros; trivial
+
+private theorem has_field {fs : RecordTy Empty .producer} {l : Nat} {d : Demand}
+    (given : Accepts CastTable.empty (.record fs) (.record (.cons l d .nil))) :
+    ∃ v, fieldAt fs l = some v ∧ Accepts CastTable.empty v d :=
+  (RecordOrder.record_acceptance _ _ _).mp given l d (by simp [fieldAt])
+
+private def Pulls {n : Nat} (a : Assignment n) (source : MonoTy) (i : Fin n) : Prop :=
+  ∀ d, Accepts CastTable.empty (a .producer i) d → Accepts CastTable.empty source d
+
+private def SourceScanProof {n : Nat} (a : Assignment n) (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) {p : Polarity} (ty : Ty Empty p) : Prop :=
+  match p with
+  | .producer => ∀ i, Pulls a ty i → (outputTable edge leaf ty)[i.val] = true
+  | .demand => True
+
+private def FieldScanProof {n : Nat} (a : Assignment n) (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) {p : Polarity} (fs : RecordTy Empty p) : Prop :=
+  match p with
+  | .producer => ∀ l t, fieldAt fs l = some t → SourceScanProof a edge leaf t
+  | .demand => True
+
+private theorem scan_leaves_ok {n : Nat} (a : Assignment n) (leaf : Fin n → List Demand)
+    (leaves : ∀ i d, d ∈ leaf i → Accepts CastTable.empty (a .producer i) d)
+    (t : MonoTy) (i : Fin n) (pull : Pulls a t i) : scanOutputLeaves leaf t i = true := by
+  rw [scanOutputLeaves,List.all_eq_true]
+  exact fun d occurs => (GroundCheck.accepts_iff _ _).mpr (pull d (leaves i d occurs))
+
+private theorem ordinary_wrong_head {t : MonoTy} (l : Nat) (known : Accepts CastTable.empty t (extendOutput (.inl l) (.any : Demand))) :
+    Probe.records.holdsAt CastTable.empty 0 t :=
+  known 0 .records True.intro
+
+private theorem call_head_required {t input : MonoTy} (known :
+    Accepts CastTable.empty t (extendOutput (.inr input) .any)) :
+    (Probe.call .never .trivial).holdsAt CastTable.empty 0 t :=
+  known 0 (.call .never .trivial) ⟨True.intro,True.intro⟩
+
+private theorem source_scan_sound {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (a : Assignment n)
+    (edges : ∀ i label j, (label,j) ∈ edge i → ∀ d,
+      Accepts CastTable.empty (a .producer j) d →
+      Accepts CastTable.empty (a .producer i) (extendOutput label d))
+    (leaves : ∀ i d, d ∈ leaf i → Accepts CastTable.empty (a .producer i) d)
+    (source : MonoTy) (slot : Fin n) (carry : Pulls a source slot) :
+    (outputTable edge leaf source)[slot.val] = true := by
+  apply (show SourceScanProof a edge leaf source from ?_) slot carry
+  apply Ty.rec (motive_1 := fun _ t => SourceScanProof a edge leaf t)
+    (motive_2 := fun _ fs => FieldScanProof a edge leaf fs) (t := source)
+  case param => intro _ impossible; exact nomatch impossible
+  case never =>
+    intro p
+    cases p
+    · intro i _
+      simp [outputTable]
+    · trivial
+  case union =>
+    intro l r left right i pull
+    simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true]
+    exact ⟨left i (fun d accept => ((Order.accepts_union_iff _ _ _ _).mp (pull d accept)).1),
+      right i (fun d accept => ((Order.accepts_union_iff _ _ _ _).mp (pull d accept)).2)⟩
+  case inter => intros; trivial
+  case nil =>
+    intro p
+    cases p
+    · intro l t has
+      simp [fieldAt] at has
+    · trivial
+  case cons =>
+    intro p l t tail one later
+    cases p
+    · intro f u found
+      by_cases same : l = f
+      · have eq : t = u := by simpa [fieldAt,same] using found
+        subst u; exact one
+      · exact later f u (by simpa [fieldAt,same] using found)
+    · trivial
+  case record =>
+    intro p fs children
+    cases p
+    · intro i pull
+      simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true,List.all_eq_true]
+      refine ⟨scan_leaves_ok a leaf leaves _ i pull,?_⟩
+      rintro ⟨label,j⟩ seen
+      have test (d : Demand) (h : Accepts CastTable.empty (a .producer j) d) :=
+        pull _ (edges i label j seen d h)
+      cases label with
+      | inl l =>
+        change ((lookupTable l (outputFieldTables edge leaf fs)).map (fun v => v[j.val])).getD false = true
+        obtain ⟨v,atField,_⟩ := has_field (test .any (FunctionOrder.acceptsAny _ _))
+        rw [lookup_table_exact,atField]
+        change (outputTable edge leaf v)[j.val] = true
+        apply children l v atField j
+        intro d holds
+        obtain ⟨u,read,accepted⟩ := has_field (test d holds)
+        have eq : v = u := Option.some.inj (atField.symm.trans read)
+        subst u; exact accepted
+      | inr arg =>
+        exact False.elim (call_head_required (test .any (FunctionOrder.acceptsAny _ _)))
+    · trivial
+  case arrow =>
+    intro p domain result _ ih
+    cases p
+    · intro i pull
+      simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true,List.all_eq_true]
+      refine ⟨scan_leaves_ok a leaf leaves _ i pull,?_⟩
+      rintro ⟨label,j⟩ seen
+      have test (d : Demand) (h : Accepts CastTable.empty (a .producer j) d) :=
+        pull _ (edges i label j seen d h)
+      cases label with
+      | inl l =>
+        exact False.elim (ordinary_wrong_head l (test .any (FunctionOrder.acceptsAny _ _)))
+      | inr arg =>
+        change (GroundCheck.accepts arg domain && (outputTable edge leaf result)[j.val]) = true
+        rw [Bool.and_eq_true]
+        refine ⟨(GroundCheck.accepts_iff _ _).mpr
+          ((GraphDemandStructure.arrow_acceptance _ _ _ _).mp
+            (test .any (FunctionOrder.acceptsAny _ _))).1,?_⟩
+        exact ih j (fun d seen => ((GraphDemandStructure.arrow_acceptance _ _ _ _).mp (test d seen)).2)
+    · trivial
+  all_goals
+    first | (intro p key; cases p) | (intro p; cases p)
+  all_goals try trivial
+  all_goals
+    intro i pull
+    simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true]
+    refine ⟨scan_leaves_ok a leaf leaves _ i pull,?_⟩
+    apply List.isEmpty_iff.mpr
+    cases written : edge i with
+    | nil => rfl
+    | cons e tail =>
+      obtain ⟨label,j⟩ := e
+      have taken : (label,j) ∈ edge i := written.symm ▸ List.mem_cons_self
+      have test := pull _ (edges i label j taken _ (FunctionOrder.acceptsAny _ _))
+      cases label with
+      | inl l => exact False.elim (ordinary_wrong_head l test)
+      | inr arg => exact False.elim (call_head_required test)
+
+def groundCallScan (s : Scheme) : Bool :=
+  let rows := s.bounds.filterMap decode
+  let calls := s.bounds.filterMap readCallArc
+  let edges := Vector.ofFn (mixedOutputEdges rows calls)
+  let leaves := Vector.ofFn (closedNeeds rows (s.bounds.filterMap terminal))
+  (ingress rows).all (fun (i,source) =>
+    (outputTable (fun j => edges[j.val]) (fun j => leaves[j.val]) source)[i.val])
+
+/-- Failure of a written field/call path rules out every model;
+no inference variable is guessed and unrecognized bounds are harmless here. -/
+theorem ground_call_scan_refutes (s : Scheme) (failed : groundCallScan s = false) :
+    ¬ ∃ t, s.Instance t := by
+  rintro ⟨_,a,agree,all,_⟩
+  have authored (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds) : Apply.Holds a b := by
+    cases b <;> exact all _ mem
+  let rows := s.bounds.filterMap decode
+  have modeled (row : Clause s.parameters) (mem : row ∈ rows) : row.Holds a := by
+    obtain ⟨b,seen,parsed⟩ := List.mem_filterMap.mp mem
+    exact (decode_exact b row parsed a).mp (authored b seen)
+  have passed : groundCallScan s = true := by
+    simp only [groundCallScan,Vector.getElem_ofFn,List.all_eq_true]
+    rintro ⟨i,source⟩ seeded
+    refine source_scan_sound _ _ a ?_ ?_ source i ?_
+    · intro src label into present d rest
+      apply output_edge_necessary _ _ a agree modeled _ src into label present d rest
+      rintro ⟨caller,input,result⟩ member
+      obtain ⟨b,used,read⟩ := List.mem_filterMap.mp member
+      exact (read_call_exact b caller input result read a).mp (authored b used)
+    · intro atSlot d present
+      obtain ⟨owner,member,reach⟩ := (closed_needs_iff _ _ _ _).mp present
+      obtain ⟨b,used,parsed⟩ := List.mem_filterMap.mp member
+      exact alias_step rows a agree modeled _ _ reach _ ((terminal_exact b owner d parsed a).mp (authored b used))
+    · intro d suffix
+      rcases (ingress_iff rows i source).mp seeded with lower | signed
+      · exact modeled _ lower CastTable.empty d suffix
+      · exact fun k q seen => modeled _ signed k q (agree i CastTable.empty k q (suffix k q seen))
+  exact Bool.false_ne_true (failed.symm.trans passed)
+
+private def closedProofTree {n : Nat} (edge : Fin n → List ((Nat ⊕ MonoTy) × Fin n)) :
+    (Fin n → List Demand) → Nat → List (Fin n) → MonoTy
+  | _,0,_ => .never
+  | leaf,k+1,scope =>
+    let steps := scope.flatMap edge
+    let fields := (steps.filterMap (fun (edge,_) => edge.getLeft?)).eraseDups
+    let calls := steps.filterMap (fun (edge,i) => edge.getRight?.map (fun input => (input,i)))
+    let leaves := scope.flatMap leaf
+    let shape := if calls.isEmpty then
+      if fields.isEmpty then .any else
+        .record (fields.foldr (fun l tail =>
+          let next := steps.filterMap (fun (f,i) => if f = .inl l then some i else none)
+          .cons l (closedProofTree edge leaf k next) tail) .nil)
+    else if !fields.isEmpty then .never
+    else
+      match calls with
+      | [] => .any
+      | (arg,_)::_ =>
+        if calls.all (fun (input,_) => decide (input = arg)) then
+          .arrow (PolarView.demandView arg) (closedProofTree edge leaf k (calls.map Prod.snd))
+        else .never
+    if leaves.isEmpty then shape
+    else if steps.isEmpty then buildNeutral k.succ leaves
+    else buildNeutral (2*k+4) (PolarView.demandView shape :: leaves)
+
+private def tryPairedGroundModel (s : Scheme) (cap : Nat) : Lexical.Assignment s.parameters :=
+  let graph := Vector.ofFn (mixedOutputEdges (s.bounds.filterMap decode) (s.bounds.filterMap readCallArc))
+  let leaf := Vector.ofFn (closedNeeds (s.bounds.filterMap decode) (s.bounds.filterMap terminal))
+  let values := Vector.ofFn (fun i => closedProofTree (fun j => graph[j.val]) (fun j => leaf[j.val]) cap [i])
+  fun p i => match p with
+  | .producer => values[i.val]
+  | .demand => PolarView.demandView values[i.val]
+
+/-- Check a candidate built from the actual mixed record/output edges.
+A failed candidate makes no claim; all authored bounds are checked. -/
+def groundCallWitness (s : Scheme) (cap : Nat) : Bool :=
+  verifiesOriginal s (tryPairedGroundModel s cap)
+
+theorem ground_call_witness_sound (s : Scheme) (cap : Nat) (check : groundCallWitness s cap = true) :
+    ∃ t, s.Instance t :=
+  original_instance s _ (fun _ => PolarView.demandView_guarantees _) check
+
+
 private def Dominates {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
     (covers used : Scope n) : Prop :=
   (∀ edge ∈ Expanded next used, edge ∈ Expanded next covers) ∧
