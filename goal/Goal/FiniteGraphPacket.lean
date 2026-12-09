@@ -4989,11 +4989,71 @@ private theorem fin_ordered_values_inj {n : Nat} (left right : List (Fin n))
       have headEq : q = r := Fin.eq_of_val_eq heads
       rw [headEq,ih rest tails]
 
+
+/- Enumerate the paths written in a finite product of variable leaves.
+This enumeration is for shape recognition, not evidence of visibility. -/
+mutual
+private def productLeaves {n : Nat} (t : Ty (Fin n) .producer) :
+    List (List Nat × Fin n) :=
+  match t with
+  | .param q => [([],q)]
+  | .record row => productRowLeaves row
+  | _ => []
+termination_by sizeOf t
+decreasing_by simp_wf <;> omega
+
+private def productRowLeaves {n : Nat} (row : RecordTy (Fin n) .producer) :
+    List (List Nat × Fin n) :=
+  match row with
+  | .nil => []
+  | .cons label value tail =>
+    (productLeaves value).map (fun (path,q) => (label::path,q)) ++ productRowLeaves tail
+termination_by sizeOf row
+decreasing_by all_goals simp_wf; omega
+end
+
+private def writtenField {α : Type} {p : Polarity} (label : Nat) : RecordTy α p →
+    Option (Ty α p)
+  | .nil => none
+  | .cons found value tail =>
+    if found = label then some value else writtenField label tail
+
+private theorem written_field_subst {n : Nat} (a : Assignment n) {p : Polarity}
+    (label : Nat) (row : RecordTy (Fin n) p) (v : Ty (Fin n) p)
+    (selected : writtenField label row = some v) :
+    CastExtension.fieldAt (row.subst a) label = some (v.subst a) := by
+  revert v
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun mode row => ∀ v : Ty (Fin n) mode,
+      writtenField label row = some v →
+      CastExtension.fieldAt (row.subst a) label = some (v.subst a)) (t := row)
+  all_goals try (intros; exact True.intro)
+  case nil => intro mode v selected; simp [writtenField] at selected
+  case cons =>
+    intro mode key value tail _ ih v selected
+    by_cases equal : key = label
+    · have e : value = v := by simpa [writtenField,equal] using selected
+      subst v
+      simp [RecordTy.subst,CastExtension.fieldAt,equal]
+    · have hit : writtenField label tail = some v := by
+        simpa [writtenField,equal] using selected
+      simpa [RecordTy.subst,CastExtension.fieldAt,equal] using ih v hit
+
+private def productLeafAt {n : Nat} (t : Ty (Fin n) .producer) :
+    List Nat → Option (Fin n)
+  | [] => match t with
+    | .param q => some q
+    | _ => none
+  | k::rest => match t with
+    | .record row => (writtenField k row).bind (fun inside => productLeafAt inside rest)
+    | _ => none
+
 /-- Templates witnessed by the emitted pure graph. Each leaf retains its
 own written binder; the two case reads are not identified by name. -/
 private inductive CopyShape (n : Nat) where
   | single (binder : Fin n) (path : List Nat)
   | branches (first : Fin n) (rest : List (Fin n)) (mode : List Nat)
+  | product (first : Fin n) (rest : List (Fin n)) (output : Ty (Fin n) .producer)
 
 private structure CopyOrigin (n : Nat) where
   home : Fin n
@@ -5002,11 +5062,7 @@ private structure CopyOrigin (n : Nat) where
 private def copyBinders {n : Nat} (seed : CopyOrigin n) : List (Fin n) :=
   match seed.shape with
   | .single q _ => [q]
-  | .branches first rest _ => first::rest
-
-private def copyMode {n : Nat} (seed : CopyOrigin n) : List Nat :=
-  match seed.shape with
-  | .single _ path | .branches _ _ path => path
+  | .branches first rest _ | .product first rest _ => first::rest
 
 private def readSimpleCopy {n : Nat} : Bound (Fin n) → Option (CopyOrigin n)
   | .accepts (.arrow (.param d) result) (.param home) => do
@@ -5023,8 +5079,16 @@ private def readCaseCopy {n : Nat} : Bound (Fin n) → Option (CopyOrigin n)
     else none
   | _ => none
 
+private def readProductCopy {n : Nat} : Bound (Fin n) → Option (CopyOrigin n)
+  | .accepts (.arrow input (.record row)) (.param home) => do
+    let (first,rest) ← readCaseInput input
+    let output := Ty.record row
+    if (first::rest).map Fin.val == (productLeaves output).map (fun x => x.2.val)
+    then some ⟨home,.product first rest output⟩ else none
+  | _ => none
+
 private def copySeed {n : Nat} (b : Bound (Fin n)) : Option (CopyOrigin n) :=
-  (readSimpleCopy b).orElse (fun _ => readCaseCopy b)
+  (readSimpleCopy b).orElse (fun _ => (readCaseCopy b).orElse (fun _ => readProductCopy b))
 
 private def partialPinGraph {n : Nat} :
     List (Bound (Fin n)) → Option (List (Edge n) × List (CopyOrigin n))
@@ -5057,10 +5121,23 @@ private def copyTargets {n : Nat} (es : List (Edge n)) (out : Fin n) :
   | [] => [out]
   | label::rest => (singleFieldTargets es out label).flatMap (fun middle => copyTargets es middle rest)
 
+private def copyReturnLanes {n : Nat} (seed : CopyOrigin n) : List (List Nat × Fin n) :=
+  match seed.shape with
+  | .single q path => [(path,q)]
+  | .branches first rest path => (first::rest).map (fun q => (path,q))
+  | .product _ _ raw =>
+    ((productLeaves raw).map Prod.fst).eraseDups.filterMap (fun path =>
+      (productLeafAt raw path).map (fun q => (path,q)))
+
+private def duplicateFieldControl : CopyOrigin 3 :=
+  ⟨2,.product 0 [1] (.record (.cons 7 (.param 0) (.cons 7 (.param 1) .nil)))⟩
+
+#guard (copyReturnLanes duplicateFieldControl).map (fun (path,slot) => (path,slot.val)) == [([7],0)]
+
 private def copyReturns {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) (out : Fin n) :
     List (Port n × Port n) :=
-  (copyBinders seed).flatMap (fun q =>
-    (copyTargets es out (copyMode seed)).map (fun dst => (pos q,pos dst)))
+  (copyReturnLanes seed).flatMap (fun (path,q) =>
+    (copyTargets es out path).map (fun dst => (pos q,pos dst)))
 
 private def copyInputs {n : Nat} (seed : CopyOrigin n) (input : Fin n) :
     List (Port n × Port n) :=
@@ -5084,13 +5161,15 @@ private def copyPressure {n : Nat} (es : List (Edge n)) (copySeeds : List (CopyO
 private def copyInput {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : Demand :=
   match seed.shape with
   | .single q _ => a .demand q
-  | .branches first rest _ => demandChain (a .demand first) (rest.map (a .demand))
+  | .branches first rest _ | .product first rest _ =>
+    demandChain (a .demand first) (rest.map (a .demand))
 
 private def copyOutput {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : MonoTy :=
   match seed.shape with
   | .single q path => wrapCopyOutput path (a .producer q)
   | .branches first rest mode =>
     producerChain ((first::rest).map (fun q => wrapCopyOutput mode (a .producer q)))
+  | .product _ _ raw => raw.subst a
 
 private def copyValue {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : MonoTy :=
   .arrow (copyInput a seed) (copyOutput a seed)
@@ -5184,12 +5263,49 @@ private theorem case_copy_seed_valid {n : Nat} (a : Assignment n) (b : Bound (Fi
             exact arrowEq ▸ original
   · contradiction
 
+private theorem product_copy_seed_valid {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (seed : CopyOrigin n) (read : readProductCopy b = some seed) (valid : Apply.Holds a b) :
+    Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
+  unfold readProductCopy at read
+  split at read
+  · rename_i input row home
+    cases ri : readCaseInput input with
+    | none => simp [ri] at read
+    | some data =>
+      obtain ⟨first,rest⟩ := data
+      simp only [ri] at read
+      change (if (first::rest).map Fin.val ==
+        (productLeaves (Ty.record row)).map (fun x => x.2.val)
+        then some (⟨home,.product first rest (Ty.record row)⟩ : CopyOrigin n)
+        else none) = some seed at read
+      split at read
+      · have eq := Option.some.inj read
+        subst seed
+        let template : CopyOrigin n := ⟨home,.product first rest (Ty.record row)⟩
+        have domain : input.subst a = copyInput a template :=
+          read_case_input_subst a input first rest ri
+        have arrowEq : Ty.arrow (p := .producer) (input.subst a) ((Ty.record row).subst a) =
+            copyValue a template :=
+          congrArg (fun d => Ty.arrow (p := .producer) d ((Ty.record row).subst a)) domain
+        have original : Accepts CastTable.empty
+            (Ty.arrow (p := .producer) (input.subst a) ((Ty.record row).subst a))
+            (a .demand home) := valid
+        exact arrowEq ▸ original
+      · contradiction
+  · contradiction
+
 private theorem copy_seed_valid {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (seed : CopyOrigin n) (read : copySeed b = some seed) (valid : Apply.Holds a b) :
     Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
   cases simple : readSimpleCopy b with
   | none =>
-    exact case_copy_seed_valid a b seed (by simpa only [copySeed,simple,Option.orElse_none] using read) valid
+    cases branch : readCaseCopy b with
+    | none =>
+      exact product_copy_seed_valid a b seed
+        (by simpa only [copySeed,simple,branch,Option.orElse_none] using read) valid
+    | some prior =>
+      exact case_copy_seed_valid a b seed
+        (by simpa only [copySeed,simple,branch,Option.orElse_none,Option.orElse_some] using read) valid
   | some prior =>
     exact simple_copy_seed_valid a b seed (by simpa only [copySeed,simple,Option.orElse_some] using read) valid
 
@@ -5276,17 +5392,17 @@ private theorem relay_cone_valid {n : Nat} (es : List (Edge n)) (a : Assignment 
     exact first
   · exact relay_only_sound es a good all lower
 
-/-- Cancellation of a written singleton field uses arbitrary cast
-tables, not an empty-cast-only comparison. -/
-private theorem singleton_field_cancel (label : Nat) (x y : MonoTy)
-    (fit : Subtype (.record (.cons label x .nil)) (.record (.cons label y .nil))) :
-    Subtype x y := by
+/-- Cancellation reads the first visible field of the full authored row.
+The comparison is at every cast table. -/
+private theorem written_field_cancel (row : RecordTy Empty .producer) (label : Nat)
+    (x y : MonoTy) (selected : CastExtension.fieldAt row label = some x)
+    (fit : Subtype (.record row) (.record (.cons label y .nil))) : Subtype x y := by
   intro c d needed
   have result := fit c _ (wrap_demand c label y d needed)
   obtain ⟨value,found,holds⟩ := (RecordOrder.record_acceptance _ _ _).mp result
     label d (by simp [CastExtension.fieldAt])
-  have same : x = value := by simpa [CastExtension.fieldAt] using found
-  subst value
+  rw [selected] at found
+  cases found
   exact holds
 
 private theorem copy_input_arc_valid {n : Nat} (a : Assignment n)
@@ -5300,7 +5416,7 @@ private theorem copy_input_arc_valid {n : Nat} (a : Assignment n)
     subst binder
     change Accepts CastTable.empty t (a .demand q)
     simpa [copyInput,shape] using check
-  | branches first rest mode =>
+  | branches first rest mode | product first rest mode =>
     have chosen : binder ∈ first :: rest := by simpa [copyBinders,shape] using belongs
     have demanded : a .demand binder ∈ (first::rest).map (a .demand) :=
       List.mem_map.mpr ⟨binder,chosen,rfl⟩
@@ -5308,10 +5424,11 @@ private theorem copy_input_arc_valid {n : Nat} (a : Assignment n)
       by simpa [copyInput,shape] using check
     exact (accepts_demand_chain _ _ _ _).mp checked _ demanded
 
-private theorem single_target_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
+private theorem written_target_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
     (good : Intro.Compatible a) (all : ∀ e ∈ es, Apply.Holds a e.bound)
-    (label : Nat) (out next : Fin n) (value : MonoTy)
-    (lower : Subtype (.record (.cons label value .nil)) (a .producer out))
+    (label : Nat) (out next : Fin n) (row : RecordTy Empty .producer) (value : MonoTy)
+    (visible : CastExtension.fieldAt row label = some value)
+    (lower : Subtype (.record row) (a .producer out))
     (written : next ∈ singleFieldTargets es out label) : Subtype value (a .producer next) := by
   obtain ⟨row,authored,hit⟩ := List.mem_filterMap.mp written
   cases row <;> try contradiction
@@ -5322,12 +5439,12 @@ private theorem single_target_valid {n : Nat} (es : List (Edge n)) (a : Assignme
         (closePending (relayOnly es).length (relayOnly es) [pos out]) (pos atSlot) = true
     · have eq : dst = next := by simpa [reached] using hit
       subst dst
-      have moves : Subtype (.record (.cons label value .nil)) (a .producer atSlot) :=
+      have moves : Subtype (.record row) (a .producer atSlot) :=
         relay_cone_valid es a good all _ (pos out) (pos atSlot) lower
           ((containsPoint_iff _ _).mp reached)
       have projection : Subtype (a .producer atSlot)
           (.record (.cons label (a .producer next) .nil)) := all _ authored
-      exact singleton_field_cancel label _ _ (fun c d h => moves c d (projection c d h))
+      exact written_field_cancel row label _ _ visible (fun c d h => moves c d (projection c d h))
     · simp [reached] at hit
   · simp [sameLabel] at hit
 
@@ -5343,9 +5460,39 @@ private theorem copy_target_valid {n : Nat} (es : List (Edge n)) (a : Assignment
     exact lower
   | cons label rest ih =>
     obtain ⟨middle,known,later⟩ := List.mem_flatMap.mp written
-    have firstStep := single_target_valid es a good all label out middle
-      (wrapCopyOutput rest value) lower known
+    have firstStep := written_target_valid es a good all label out middle
+      (.cons label (wrapCopyOutput rest value) .nil) (wrapCopyOutput rest value)
+      (by simp [CastExtension.fieldAt]) lower known
     exact ih middle firstStep later
+
+private theorem product_target_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
+    (good : Intro.Compatible a) (all : ∀ e ∈ es, Apply.Holds a e.bound)
+    (mode : List Nat) (raw : Ty (Fin n) .producer) (out next q : Fin n)
+    (lower : Subtype (raw.subst a) (a .producer out))
+    (selected : productLeafAt raw mode = some q)
+    (written : next ∈ copyTargets es out mode) : Subtype (a .producer q) (a .producer next) := by
+  induction mode generalizing raw out with
+  | nil =>
+    have equal : next = out := List.mem_singleton.mp written
+    subst next
+    cases raw with
+    | param found =>
+      have same : found = q := by simpa [productLeafAt] using selected
+      subst found
+      exact lower
+    | _ => simp [productLeafAt] at selected
+  | cons label rest ih =>
+    obtain ⟨mid,reached,thenReached⟩ := List.mem_flatMap.mp written
+    cases raw with
+    | record row =>
+      cases step : writtenField label row with
+      | none => simp [productLeafAt,step] at selected
+      | some value =>
+        have visible := written_field_subst a label row value step
+        have nextLower := written_target_valid es a good all label out mid (row.subst a)
+          (value.subst a) visible lower reached
+        exact ih value mid nextLower (by simpa [productLeafAt,step] using selected) thenReached
+    | _ => simp [productLeafAt] at selected
 
 private theorem copy_return_arc_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
     (good : Intro.Compatible a) (all : ∀ e ∈ es, Apply.Holds a e.bound)
@@ -5353,26 +5500,41 @@ private theorem copy_return_arc_valid {n : Nat} (es : List (Edge n)) (a : Assign
     (lower : Subtype (copyOutput a seed) (a .producer out))
     (arc : Port n × Port n) (found : arc ∈ copyReturns es seed out)
     (t : MonoTy) : Arrives a arc.1 t → Arrives a arc.2 t := by
-  obtain ⟨q,written,sinks⟩ := List.mem_flatMap.mp found
+  obtain ⟨⟨path,q⟩,written,sinks⟩ := List.mem_flatMap.mp found
   obtain ⟨dst,reachable,rfl⟩ := List.mem_map.mp sinks
-  have branch : Subtype (wrapCopyOutput (copyMode seed) (a .producer q)) (a .producer out) := by
+  have moves : Subtype (a .producer q) (a .producer dst) := by
     cases shape : seed.shape with
-    | single first path =>
-      have equal : q = first := by simpa [copyBinders,shape] using written
-      subst q
-      simpa [copyMode,copyOutput,shape] using lower
+    | single first mode =>
+      have eq : (path,q) = (mode,first) := by simpa [copyReturnLanes,shape] using written
+      cases eq
+      exact copy_target_valid es a good all path out dst (a .producer q)
+        (by simpa [copyOutput,shape] using lower) reachable
     | branches first rest mode =>
-      have chosen : q ∈ first::rest := by simpa [copyBinders,shape] using written
-      have member : wrapCopyOutput mode (a .producer q) ∈
-          (first::rest).map (fun k => wrapCopyOutput mode (a .producer k)) :=
-        List.mem_map.mpr ⟨q,chosen,rfl⟩
+      have listed : (path,q) ∈ (first::rest).map (fun i => (mode,i)) := by
+        simpa only [copyReturnLanes,shape] using written
+      obtain ⟨chosen,member,identical⟩ := List.mem_map.mp listed
+      cases identical
+      have term : wrapCopyOutput path (a .producer q) ∈
+          (first::rest).map (fun k => wrapCopyOutput path (a .producer k)) :=
+        List.mem_map.mpr ⟨q,member,rfl⟩
       have allOut : Subtype (producerChain ((first::rest).map
-          (fun k => wrapCopyOutput mode (a .producer k)))) (a .producer out) :=
+          (fun k => wrapCopyOutput path (a .producer k)))) (a .producer out) :=
         by simpa [copyOutput,shape] using lower
-      intro c d seen
-      simpa [copyMode,shape] using
-        (accepts_producer_chain _ _ _).mp (allOut c d seen) _ member
-  have moves := copy_target_valid es a good all (copyMode seed) out dst (a .producer q) branch reachable
+      have branch : Subtype (wrapCopyOutput path (a .producer q)) (a .producer out) :=
+        fun c d seen => (accepts_producer_chain _ _ _).mp (allOut c d seen) _ term
+      exact copy_target_valid es a good all path out dst (a .producer q) branch reachable
+    | product first rest raw =>
+      have found : (path,q) ∈ ((productLeaves raw).map Prod.fst).eraseDups.filterMap (fun p =>
+          (productLeafAt raw p).map (fun slot => (p,slot))) := by
+        simpa only [copyReturnLanes,shape] using written
+      obtain ⟨p,_,chosen⟩ := List.mem_filterMap.mp found
+      cases now : productLeafAt raw p with
+      | none => simp [now] at chosen
+      | some slot =>
+        have identity : (p,slot) = (path,q) := by simpa [now] using chosen
+        cases identity
+        exact product_target_valid es a good all path raw out dst q
+          (by simpa [copyOutput,shape] using lower) now reachable
   exact fun h c d seen => h c d (moves c d seen)
 
 /-- Every generated pressure arc is necessary in every original model.
@@ -5407,7 +5569,8 @@ private theorem copy_pressure_valid {n : Nat} (es : List (Edge n)) (cs : List (C
     · exact copy_return_arc_valid es a good all seed j (FunctionOrder.sub_arrow_result composed) arc out t
   · simp [inCone] at passes
 
-#print axioms singleton_field_cancel
+#print axioms written_field_cancel
+#print axioms product_target_valid
 #print axioms copy_pressure_valid
 
 private def hintedTransitions {n : Nat} (es : List (Edge n)) (copies : List (CopyOrigin n)) : List (Change n) :=
