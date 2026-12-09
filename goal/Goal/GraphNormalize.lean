@@ -238,28 +238,50 @@ theorem settle_exact (fuel : Nat) (s : Scheme) :
       simpa [settle,early,seen] using (saturate_exact fuel next).trans part
   · simpa [settle,early] using saturate_exact fuel s
 
-/-- Connect one isolated open record seed to its consumers before
-the ordinary graph decision. This is a verified rewrite of the same
-constraints, not a guessed record or a second solver invocation. -/
-def finishRecordBridge (s : Scheme) : Option Scheme :=
+private def structuralBridge (s : Scheme) : Option Scheme :=
   match GraphFreeDemand.bridge s with
+  | some r => some r
+  | none =>
+    if FiniteGraphPacket.supported s then none else GraphFreeDemand.arrowBridge s
+
+private theorem structural_bridge_exact (s out : Scheme) (ready : structuralBridge s = some out) :
+    (∃ t, out.Instance t) ↔ ∃ t, s.Instance t := by
+  cases recordBridge : GraphFreeDemand.bridge s with
+  | some r =>
+    have eq : r = out := by simpa [structuralBridge,recordBridge] using ready
+    subst out
+    exact GraphFreeDemand.bridge_equisatisfiable s r recordBridge
+  | none =>
+    by_cases straight : FiniteGraphPacket.supported s = true
+    · simp [structuralBridge,recordBridge,straight] at ready
+    · exact GraphFreeDemand.arrow_bridge_equisatisfiable s out
+        (by simpa [structuralBridge,recordBridge,straight] using ready)
+
+/-- Expose one isolated structural seed to its consumers. For a callable
+result, all lower seeds (including repeats from a case) are joined before
+substitution. The newly exposed call then goes through the same exact
+normalizer, not a guessed type or a second heuristic search. -/
+def finishRecordBridge (s : Scheme) : Option Scheme :=
+  match structuralBridge s with
   | none => some s
-  | some bridged => (view bridged).map GraphFreeDemand.shrink
+  | some bridged =>
+    match view bridged with
+    | none => none
+    | some r => settle (min 16 (r.parameters+1)) r
 
 theorem finish_record_bridge_exact (s : Scheme) :
     someModel (finishRecordBridge s) ↔ ∃ t, s.Instance t := by
-  cases changed : GraphFreeDemand.bridge s with
+  cases changed : structuralBridge s with
   | none => simp [finishRecordBridge,changed,someModel]
   | some flat =>
-    have targets := (structural_model flat).trans (GraphFreeDemand.bridge_equisatisfiable s flat changed)
+    have targets := (structural_model flat).trans (structural_bridge_exact s flat changed)
     cases step : view flat with
     | none => simpa [finishRecordBridge,changed,step,someModel] using targets
     | some residual =>
-      have old : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
+      have valid : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
         simpa [step,someModel] using targets
-      simpa [finishRecordBridge,changed,step,someModel] using
-        (GraphFreeDemand.shrink_equisatisfiable residual).trans old
-
+      simpa only [finishRecordBridge,changed,step] using
+        (settle_exact (min 16 (residual.parameters+1)) residual).trans valid
 
 /-- A positive record path can pin the producer view of a polymorphic
 argument variable, even while its demand view is read at a call site.

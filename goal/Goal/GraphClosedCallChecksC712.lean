@@ -356,3 +356,290 @@ theorem bool_payload_is_rejected :
 #print axioms bool_payload_is_rejected
 
 end Yulang.Goal.IdentityProjection
+open Yulang.Goal
+open IdentityProjection (idSig chooseId case_identity_typed_in)
+namespace Yulang.Goal.SignedClash
+
+abbrev intFn : Signature := ⟨0,.arrow .int .unit⟩
+abbrev boolFn : Signature := ⟨0,.arrow .bool .unit⟩
+abbrev env : Env := ⟨[idSig,intFn,boolFn],[]⟩
+abbrev scope : List Binding := [.parameter .never,.signature idSig,.signature intFn,.signature boolFn]
+abbrev fieldNever : MonoTy := .record (.cons 0 .never .nil)
+abbrev returnTy : MonoTy := .record (.cons 0 .unit (.cons 1 .unit .nil))
+abbrev value (x : Expr) : Expr := .record [(0,x)]
+abbrev rhs (x : Expr) : Expr := .app chooseId (value x)
+abbrev body : Expr := .record [(0,.app (.var 3) (.field (.var 0) 0)),
+    (1,.app (.var 4) (.field (.var 0) 0))]
+abbrev term (x : Expr) : Expr := .lam (.letE (rhs x) body)
+
+theorem clash_typed : Typing env (term (.var 0)) (.arrow .never returnTy) := by
+  have bottom : LocalTyping [] scope (.var 0) (.never : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.never : MonoTy)))
+  have recordTyped : LocalTyping [] scope (value (.var 0)) fieldNever :=
+    LocalTyping.record (FieldsTyping.cons bottom FieldsTyping.nil)
+  have input := LocalTyping.check recordTyped
+    ((GroundCheck.accepts_iff fieldNever (PolarView.demandView fieldNever)).mp rfl)
+  have computed : LocalTyping [] scope (rhs (.var 0)) fieldNever :=
+    LocalTyping.app (case_identity_typed_in scope rfl fieldNever) input
+  let localCtx := .mono fieldNever :: scope
+  have picked : LocalTyping [] localCtx (.field (.var 0) 0) (.never : MonoTy) :=
+    LocalTyping.field (LocalTyping.var rfl BindingTyping.mono)
+  have f : LocalTyping [] localCtx (.var 3) (.arrow .int .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have g : LocalTyping [] localCtx (.var 4) (.arrow .bool .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  exact LocalTyping.lam (LocalTyping.letMono computed (LocalTyping.record (FieldsTyping.cons
+    (LocalTyping.app f (LocalTyping.check picked (Order.never_accepts_all_demands _ _)))
+    (FieldsTyping.cons (LocalTyping.app g (LocalTyping.check picked (Order.never_accepts_all_demands _ _)))
+      FieldsTyping.nil))))
+
+def accepted (t : Expr) : Bool :=
+  match Impl.infer env t with | .ok _ => true | .error _ => false
+
+theorem signed_clash_returns_principal :
+    ∃ s, Impl.infer env (term (.var 0)) = .ok s ∧
+      ∀ t, Typing env (term (.var 0)) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : accepted (term (.var 0)) = true := by cbv
+  cases ret : Impl.infer env (term (.var 0)) with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error why => simp [accepted,ret] at ok
+
+theorem signed_clash_closed_int_has_no_type :
+    ¬ ∃ t, Typing env (term (.lit (.int 9))) t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+theorem signed_clash_closed_int_rejects :
+    Impl.infer env (term (.lit (.int 9))) = .error .untypable := by
+  cases ret : Impl.infer env (term (.lit (.int 9))) with
+  | error why => cases why; rfl
+  | ok s =>
+    obtain ⟨nonempty,all⟩ := Impl.implemented_returns_are_sound env _ s ret
+    obtain ⟨t,existsType⟩ := nonempty
+    exact False.elim (signed_clash_closed_int_has_no_type ⟨t,all t existsType⟩)
+
+#guard (SharedSourceChecksC711.raw env (term (.var 0))).any
+  (fun s => GraphNormalize.decision s == some true)
+#guard (SharedSourceChecksC711.raw env (term (.lit (.int 9)))).any
+  (fun s => GraphNormalize.decision s == some false)
+
+#print axioms clash_typed
+#print axioms signed_clash_returns_principal
+#print axioms signed_clash_closed_int_has_no_type
+#print axioms signed_clash_closed_int_rejects
+
+end Yulang.Goal.SignedClash
+namespace Yulang.Goal.ArrowEndpoint
+abbrev idSig : Signature := ⟨1,.arrow (.param 0) (.param 0)⟩
+abbrev endResult : AnnotationTy (Fin 0) := .unit
+abbrev expected : AnnotationTy (Fin 0) := .arrow .int .bool
+abbrev broad : AnnotationTy (Fin 0) := .arrow .any .bool
+abbrev outerSig (reversed : Bool) : Signature :=
+  ⟨0,.arrow (if reversed then broad else expected) endResult⟩
+abbrev argSig (reversed : Bool) : Signature :=
+  ⟨0,if reversed then expected else broad⟩
+abbrev env (reversed : Bool) : Env :=
+  ⟨[outerSig reversed, idSig,argSig reversed],[]⟩
+abbrev pick : Expr := .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+abbrev arg : Expr := .app (.var 2) (.var 3)
+abbrev term : Expr := .lam (.app pick arg)
+def accepted (variant : Bool) : Bool :=
+  match Impl.infer (env variant) term with | .ok _ => true | .error _ => false
+
+abbrev scope : List Binding := .parameter .any :: (env false).locals.map Binding.signature
+abbrev requested : MonoTy := .arrow .int .bool
+abbrev available : MonoTy := .arrow .any .bool
+abbrev goalType : MonoTy := .arrow .any .unit
+
+theorem arrow_endpoint_typed : Typing (env false) term goalType := by
+  let a : (p : Polarity) → Fin 1 → Ty Empty p := fun mode _ =>
+    match mode with
+    | .producer => requested
+    | .demand => PolarView.demandView requested
+  have instanceAt : Signature.Instance idSig (.arrow (PolarView.demandView requested) requested) :=
+    ⟨a,fun _ => PolarView.demandView_guarantees requested,by simp [idSig],rfl⟩
+  have id : LocalTyping [] scope (.var 2)
+      (.arrow (PolarView.demandView requested) requested : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature instanceAt)
+  have g : LocalTyping [] scope (.var 3) available :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have argNow : LocalTyping [] scope arg requested :=
+    LocalTyping.app id (LocalTyping.check g ((GroundCheck.accepts_iff _ _).mp rfl))
+  have one : LocalTyping [] scope (.var 1)
+      (.arrow (PolarView.demandView requested) .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have called : LocalTyping [] scope pick (.arrow (PolarView.demandView requested) .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl one (ArmsTyping.cons (locals := []) rfl one ArmsTyping.nil))
+  exact LocalTyping.lam (LocalTyping.app called
+    (LocalTyping.check argNow ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+theorem arrow_endpoint_returns_principal :
+    ∃ s, Impl.infer (env false) term = .ok s ∧
+      ∀ t, Typing (env false) term t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : accepted false = true := by cbv
+  cases ret : Impl.infer (env false) term with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error err => simp [accepted,ret] at ok
+
+theorem reverse_arrow_endpoint_untypable :
+    ¬ ∃ t, Typing (env true) term t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+theorem reverse_arrow_endpoint_rejected :
+    Impl.infer (env true) term = .error .untypable := by
+  cases ret : Impl.infer (env true) term with
+  | error why => cases why; rfl
+  | ok s =>
+    obtain ⟨nonempty,all⟩ := Impl.implemented_returns_are_sound (env true) _ s ret
+    obtain ⟨t,atType⟩ := nonempty
+    exact False.elim (reverse_arrow_endpoint_untypable ⟨t,all t atType⟩)
+
+#guard (SharedSourceChecksC711.raw (env false) term).any (fun s => GraphNormalize.decision s == some true)
+#guard (SharedSourceChecksC711.raw (env true) term).any (fun s => GraphNormalize.decision s == some false)
+
+#print axioms arrow_endpoint_typed
+#print axioms arrow_endpoint_returns_principal
+#print axioms reverse_arrow_endpoint_untypable
+#print axioms reverse_arrow_endpoint_rejected
+
+end Yulang.Goal.ArrowEndpoint
+namespace Yulang.Goal.NominalApply
+
+abbrev decl : EnumDecl := ⟨[[.int],[.bool,.nominal 0]]⟩
+abbrev nominee : Signature := ⟨0,.nominal 0⟩
+abbrev function : Signature := ⟨0,.arrow .bool .unit⟩
+abbrev env : Env := ⟨[nominee,function],[decl]⟩
+abbrev context := env.locals.map Binding.signature
+abbrev make : Expr := .app (.ctor 0 0) (.lit (.int 3))
+abbrev calls : List (Pattern × Expr) :=
+  [(.ctor 0 0 1,.var 3),(.bind,.lam (.lit .unit))]
+abbrev args : List (Pattern × Expr) :=
+  [(.ctor 0 0 1,.var 1),(.ctor 0 1 2,.var 2),(.bind,.var 0)]
+abbrev source : Expr := .app (.lam (.caseE (.var 0) calls)) (.caseE make args)
+abbrev chosenType : MonoTy := .arrow .bool .unit
+
+theorem nominal_application_typed : Typing env source chosenType := by
+  have ctor : LocalTyping env.enums context (.ctor 0 0) (.arrow .int (.nominal 0) : MonoTy) :=
+    LocalTyping.ctor (decl := decl) (args := [.int]) rfl rfl
+  have value : LocalTyping env.enums context make (.nominal 0 : MonoTy) :=
+    LocalTyping.app ctor (LocalTyping.check (LocalTyping.lit (value := .int 3))
+      ((GroundCheck.accepts_iff _ _).mp rfl))
+  have headA : LocalTyping env.enums (.mono .int :: context) (.var 1) (.nominal 0 : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have headB : LocalTyping env.enums (.mono .bool :: .mono (.nominal 0) :: context) (.var 2)
+      (.nominal 0 : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have headDefault : LocalTyping env.enums (.mono (.nominal 0) :: context) (.var 0) (.nominal 0 : MonoTy) :=
+    LocalTyping.var rfl BindingTyping.mono
+  have incoming : LocalTyping env.enums context (.caseE make args) (.nominal 0 : MonoTy) := by
+    apply ClosedCase.localTypingOfArms env context make 0 args _ rfl value
+    exact ArmsTyping.cons (locals := [.int]) ⟨rfl,decl,[.int],rfl,rfl,rfl,rfl⟩ headA
+      (ArmsTyping.cons (locals := [.bool,.nominal 0])
+        ⟨rfl,decl,[.bool,.nominal 0],rfl,rfl,rfl,rfl⟩ headB
+        (ArmsTyping.cons (locals := [.nominal 0]) rfl headDefault ArmsTyping.nil))
+  let bodyCtx := .parameter (.nominal 0) :: context
+  have observed : LocalTyping env.enums bodyCtx (.var 0) (.nominal 0 : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.nominal 0 : MonoTy)))
+  have selected : LocalTyping env.enums (.mono .int :: bodyCtx) (.var 3) chosenType :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have defaultFn : LocalTyping env.enums (.mono (.nominal 0) :: bodyCtx)
+      (.lam (.lit .unit)) chosenType := LocalTyping.lam (LocalTyping.lit (value := .unit))
+  have body : LocalTyping env.enums bodyCtx (.caseE (.var 0) calls) chosenType := by
+    apply ClosedCase.localTypingOfArms env bodyCtx (.var 0) 0 calls _ rfl observed
+    exact ArmsTyping.cons (locals := [.int]) ⟨rfl,decl,[.int],rfl,rfl,rfl,rfl⟩ selected
+      (ArmsTyping.cons (locals := [.nominal 0]) rfl defaultFn ArmsTyping.nil)
+  exact LocalTyping.app (LocalTyping.lam body)
+    (LocalTyping.check incoming ((GroundCheck.accepts_iff _ _).mp rfl))
+
+def accepted : Bool := match Impl.infer env source with | .ok _ => true | .error _ => false
+
+theorem nominal_application_returns_principal :
+    ∃ s, Impl.infer env source = .ok s ∧
+      ∀ t, Typing env source t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have yes : accepted = true := by cbv
+  cases returned : Impl.infer env source with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ returned⟩
+  | error why => simp [accepted,returned] at yes
+
+#guard (SharedSourceChecksC711.raw env source).any (fun s => GraphNormalize.decision s == some true)
+#print axioms nominal_application_returns_principal
+#print axioms nominal_application_typed
+
+end Yulang.Goal.NominalApply
+namespace Yulang.Goal.CalledResult
+
+abbrev nominalArrow : MonoTy := .arrow (.nominal 0) (.nominal 0)
+abbrev factory : Signature := ⟨0,.arrow .unit (.arrow (.nominal 0) (.nominal 0))⟩
+abbrev enums : List EnumDecl := [⟨[[.int]]⟩]
+abbrev env : Env := ⟨[factory],enums⟩
+abbrev ctx : List Binding := [.parameter .any,.signature factory]
+abbrev build : Expr := .app (.ctor 0 0) (.lit (.int 3))
+abbrev pick : Expr := .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+abbrev term (last : Expr) : Expr := .lam (.app (.app pick (.lit .unit)) last)
+
+theorem called_result_typed : Typing env (term build) (.arrow .any (.nominal 0)) := by
+  have read : LocalTyping enums ctx (.var 1) (.arrow .unit nominalArrow : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have branch : LocalTyping enums ctx pick (.arrow .unit nominalArrow : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl read (ArmsTyping.cons (locals := []) rfl read ArmsTyping.nil))
+  have first : LocalTyping enums ctx (.app pick (.lit .unit)) nominalArrow :=
+    LocalTyping.app branch (LocalTyping.check (LocalTyping.lit (value := .unit))
+      ((GroundCheck.accepts_iff _ _).mp rfl))
+  have creator : LocalTyping enums ctx (.ctor 0 0) (.arrow .int (.nominal 0) : MonoTy) :=
+    LocalTyping.ctor (decl := ⟨[[.int]]⟩) (args := [.int]) rfl rfl
+  have last : LocalTyping enums ctx build (.nominal 0 : MonoTy) :=
+    LocalTyping.app creator (LocalTyping.check (LocalTyping.lit (value := .int 3))
+      ((GroundCheck.accepts_iff _ _).mp rfl))
+  exact LocalTyping.lam (LocalTyping.app first
+    (LocalTyping.check last ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+def accepted (e : Expr) : Bool :=
+  match Impl.infer env e with | .ok _ => true | .error _ => false
+
+theorem called_result_returns_principal :
+    ∃ s, Impl.infer env (term build) = .ok s ∧
+      ∀ t, Typing env (term build) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : accepted (term build) = true := by cbv
+  cases ret : Impl.infer env (term build) with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error why => simp [accepted,ret] at ok
+
+theorem bad_argument_to_result_untypable :
+    ¬ ∃ t, Typing env (term (.lit (.bool true))) t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+#guard (SharedSourceChecksC711.raw env (term build)).any (fun s => GraphNormalize.decision s == some true)
+#guard (SharedSourceChecksC711.raw env (term (.lit (.bool true)))).any (fun s => GraphNormalize.decision s == some false)
+
+theorem bad_argument_to_result_rejected :
+    Impl.infer env (term (.lit (.bool true))) = .error .untypable := by
+  cases ret : Impl.infer env (term (.lit (.bool true))) with
+  | error why => cases why; rfl
+  | ok s =>
+    obtain ⟨nonempty,all⟩ := Impl.implemented_returns_are_sound env _ s ret
+    obtain ⟨t,seen⟩ := nonempty
+    exact False.elim (bad_argument_to_result_untypable ⟨t,all t seen⟩)
+
+-- Different (not just repeated) output seeds must both constrain the
+-- unchanged scheme. An argument must satisfy both incoming callables.
+def differentSeeds (domain : Demand) : Scheme :=
+  ⟨3,[.subtype (.arrow (.nominal 0) (.nominal 0)) (.param 0),
+      .subtype (.arrow (MonomorphicCtor.liftClosed domain) .int) (.param 0),
+      .subtype (.param 0) (.arrow (.param 1) (.param 2)),
+      .accepts (.nominal 0) (.param 1)],.param 2⟩
+
+#guard GraphNormalize.decision (differentSeeds (.nominal 0)) == some true
+#guard GraphNormalize.decision (differentSeeds .bool) == some false
+
+#print axioms called_result_typed
+#print axioms called_result_returns_principal
+#print axioms bad_argument_to_result_untypable
+#print axioms bad_argument_to_result_rejected
+
+end Yulang.Goal.CalledResult

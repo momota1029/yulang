@@ -35,7 +35,7 @@ abbrev coupled : Scheme :=
   ⟨1,[.subtype (.param 0) .int,.accepts .bool (.param 0)],.param 0⟩
 
 #guard (GraphFreeDemand.prune coupled).bounds.length = 2
-#guard (GraphNormalize.decision coupled).isNone
+#guard GraphNormalize.decision coupled == some false
 
 theorem coupled_uninhabited : ¬ ∃ t, coupled.Instance t := by
   rintro ⟨_,a,coherent,written,_⟩

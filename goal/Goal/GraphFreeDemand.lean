@@ -596,4 +596,149 @@ theorem bridge_equisatisfiable (s out : Scheme) (available : bridge s = some out
 #print axioms bridge
 #print axioms bridge_equisatisfiable
 
+
+private def relaySeed {n : Nat} (i : Fin n) : Bound (Fin n) → Option (Ty (Fin n) .producer)
+  | .subtype t (.param j) =>
+    if i.val == j.val && offSlot i t then some t else none
+  | _ => none
+
+private theorem relay_seed_view {n : Nat} (i : Fin n) (b : Bound (Fin n))
+    (t : Ty (Fin n) .producer) (seen : relaySeed i b = some t) :
+    b = .subtype t (.param i) ∧ offSlot i t = true := by
+  cases b with
+  | accepts _ _ => contradiction
+  | subtype l r =>
+    cases r <;> try contradiction
+    rename_i j
+    by_cases good : (i.val == j.val && offSlot i l) = true
+    · have eq : l = t := by simpa [relaySeed,good] using seen
+      subst l
+      obtain ⟨same,away⟩ := Bool.and_eq_true_iff.mp good
+      have jEq : i = j := Fin.ext (beq_iff_eq.mp same)
+      subst j
+      exact ⟨rfl,away⟩
+    · simp [relaySeed,good] at seen
+
+private def seedsUnion {n : Nat} : List (Ty (Fin n) .producer) → Ty (Fin n) .producer
+  | [] => .never
+  | first::rest => .union first (seedsUnion rest)
+
+private theorem seeds_union_le {n : Nat} (seeds : List (Ty (Fin n) .producer)) (a : Assignment n)
+    (ceiling : MonoTy) :
+    Subtype ((seedsUnion seeds).subst a) ceiling ↔
+      ∀ t ∈ seeds, Subtype (t.subst a) ceiling := by
+  induction seeds with
+  | nil => exact ⟨by simp,fun _ => Order.never_is_bottom _⟩
+  | cons seed rest ih =>
+    rw [seedsUnion,Ty.subst,Order.union_is_join,ih]
+    constructor
+    · rintro ⟨head,tail⟩ t h
+      rcases List.mem_cons.mp h with rfl | mo
+      · exact head
+      · exact tail _ mo
+    · intro all
+      exact ⟨all _ List.mem_cons_self,fun t h => all t (List.mem_cons_of_mem _ h)⟩
+
+private theorem seed_into_union {n : Nat} (seeds : List (Ty (Fin n) .producer)) (a : Assignment n)
+    (t : Ty (Fin n) .producer) (listed : t ∈ seeds) :
+    Subtype (t.subst a) ((seedsUnion seeds).subst a) :=
+  (seeds_union_le seeds a _).mp (Order.subtype_refl _) t listed
+
+private def gather {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    List (Ty (Fin n) .producer) :=
+  rows.filterMap (relaySeed i)
+
+private def consumers {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    List (Bound (Fin n)) :=
+  rows.filter (fun b => (relaySeed i b).isNone)
+
+private def eliminateSeeds {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  let consumers := consumers i rows
+  if consumers.all (consumes i) then
+    some (consumers.map (plugBound i (seedsUnion (gather i rows))))
+  else none
+
+/-- All distinct or repeated producer seeds for one intermediate slot
+contribute to its least union. A poll of the solver never replaces the
+source scheme by this working packet. -/
+private theorem eliminate_seeds_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
+    (h : eliminateSeeds i rows = some out) : rowModels out ↔ rowModels rows := by
+  let seeds := gather i rows
+  let united := seedsUnion seeds
+  dsimp only [eliminateSeeds] at h
+  split at h
+  · rename_i quiet
+    have same : (consumers i rows).map (plugBound i united) = out := Option.some.inj h
+    subst out
+    constructor
+    · rintro ⟨a,compatible,newRows⟩
+      refine ⟨restoreRelay i united a,relay_compatible i united a compatible,?_⟩
+      intro b old
+      cases seedRead : relaySeed i b with
+      | none =>
+        have selected : b ∈ consumers i rows :=
+          List.mem_filter.mpr ⟨old,by simp [seedRead]⟩
+        exact relay_back_bound i united a b (List.all_eq_true.mp quiet b selected)
+          (newRows _ (List.mem_map_of_mem selected))
+      | some seed =>
+        obtain ⟨form,away⟩ := relay_seed_view i b seed seedRead
+        rw [form]
+        have chosen : seed ∈ seeds := List.mem_filterMap.mpr ⟨b,old,seedRead⟩
+        simp only [Apply.Holds,Ty.subst,relay_unchanged i united a seed away,restoreRelay,ite_true]
+        exact seed_into_union seeds a seed chosen
+    · rintro ⟨a,compatible,oldRows⟩
+      have lower : Subtype (united.subst a) (a .producer i) := by
+        apply (seeds_union_le seeds a _).mpr
+        intro seed seen
+        obtain ⟨b,authored,row⟩ := List.mem_filterMap.mp seen
+        have formed := (relay_seed_view i b seed row).1
+        have old := oldRows b authored
+        simpa only [formed,Apply.Holds,Ty.subst] using old
+      refine ⟨a,compatible,?_⟩
+      intro b readback
+      obtain ⟨old,member,rfl⟩ := List.mem_map.mp readback
+      exact relay_forward_bound i united a lower old (oldRows old (List.mem_filter.mp member).1)
+  · contradiction
+
+private def arrowSeedSlot {n : Nat} : Bound (Fin n) → Option (Fin n)
+  | .subtype (.arrow _ _) (.param i) => some i
+  | _ => none
+
+private def arrowScan {n : Nat} (rows : List (Bound (Fin n))) :
+    List (Bound (Fin n)) → Option (List (Bound (Fin n)))
+  | [] => none
+  | b::rest =>
+    match (arrowSeedSlot b).bind (fun i => eliminateSeeds i rows) with
+    | some out => some out
+    | none => arrowScan rows rest
+
+private theorem arrow_scan_exact {n : Nat} (rows scan out : List (Bound (Fin n)))
+    (available : arrowScan rows scan = some out) : rowModels out ↔ rowModels rows := by
+  induction scan with
+  | nil => simp [arrowScan] at available
+  | cons b tail ih =>
+    cases tried : (arrowSeedSlot b).bind (fun i => eliminateSeeds i rows) with
+    | none => exact ih (by simpa [arrowScan,tried] using available)
+    | some reduced =>
+      have same : reduced = out := by simpa [arrowScan,tried] using available
+      subst out
+      cases slot : arrowSeedSlot b with
+      | none => simp [slot] at tried
+      | some i => exact eliminate_seeds_exact i rows reduced (by simpa [slot] using tried)
+
+def arrowBridge (s : Scheme) : Option Scheme :=
+  (arrowScan s.bounds s.bounds).map (fun rows => ⟨s.parameters,rows,s.body⟩)
+
+theorem arrow_bridge_equisatisfiable (s out : Scheme) (available : arrowBridge s = some out) :
+    (∃ t, out.Instance t) ↔ ∃ t, s.Instance t := by
+  cases built : arrowScan s.bounds s.bounds with
+  | none => simp [arrowBridge,built] at available
+  | some rows =>
+    have same : (⟨s.parameters,rows,s.body⟩ : Scheme) = out := by
+      simpa [arrowBridge,built] using available
+    subst out
+    exact (models_scheme _).symm.trans ((arrow_scan_exact _ _ _ built).trans (models_scheme _))
+
+
 end Yulang.Goal.GraphFreeDemand
