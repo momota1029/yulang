@@ -4935,4 +4935,291 @@ theorem peel_preserves_result (s : Scheme) (i : Fin s.parameters)
 #print axioms peel_demand_exact
 #print axioms peel_preserves_result
 
+
+private theorem read_atomic {p : Polarity} (h : Head) :
+    (BoundlessLet.read (headType p h)).isSome = true := by cases h <;> rfl
+
+private theorem read_atom_envelope (t : AtomDomain.Tree) :
+    (BoundlessLet.read (atomEnvelope t)).isSome = true := by
+  cases list : t.heads with
+  | nil => simp [atomEnvelope,list]; rfl
+  | cons h rest =>
+    by_cases all : rest.all (fun a => decide (a=h)) = true
+    · simpa [atomEnvelope,list,all] using read_atomic (p := .producer) h
+    · simp [atomEnvelope,list,all]; rfl
+
+private theorem read_atom_great (p : MonoTy) :
+    (BoundlessLet.read (atomGreat p)).isSome = true := by
+  cases found : producerHeads p with
+  | none => simp [atomGreat,found]; rfl
+  | some xs =>
+    cases xs with
+    | nil => simp [atomGreat,found]; rfl
+    | cons h rest =>
+      by_cases all : rest.all (fun a => decide (a=h)) = true
+      · simpa [atomGreat,found,all] using read_atomic (p := .demand) h
+      · simp [atomGreat,found,all]; rfl
+
+private theorem read_print_row {p : Polarity} (get : Nat → Option (Ty Empty p))
+    (ok : ∀ l field, get l = some field → (BoundlessLet.read field).isSome = true)
+    (labels : List Nat) : (BoundlessLet.readRow (printRow get labels)).isSome = true := by
+  induction labels with
+  | nil => rfl
+  | cons l ls ih =>
+    cases read : get l with
+    | none => simpa [printRow,read] using ih
+    | some field =>
+      have hf := ok l _ read
+      cases a : BoundlessLet.read field <;> cases b : BoundlessLet.readRow (printRow get ls) <;>
+        simp_all [printRow,BoundlessLet.readRow]
+
+private theorem canonical_outputs_read (n : Nat) :
+    (∀ p, (BoundlessLet.read (greatestWithin n p)).isSome = true) ∧
+    (∀ d, (BoundlessLet.read (leastWithin n d)).isSome = true) := by
+  induction n with
+  | zero => exact ⟨fun _ => rfl,fun _ => rfl⟩
+  | succ n ih =>
+    constructor
+    · intro p
+      by_cases bottom : producerHeads p = some []
+      · simp [greatestWithin,bottom]; rfl
+      cases form : recordsProfile p with
+      | true =>
+        have row := read_print_row (fun l => (producerField p l).map (greatestWithin n))
+          (fun l d h => by
+            cases located : producerField p l <;> simp [located] at h
+            subst d
+            exact ih.1 _) (writtenLabels p)
+        cases read : BoundlessLet.readRow (printRow
+          (fun l => (producerField p l).map (greatestWithin n)) (writtenLabels p))
+        · simp [read] at row
+        · simp [greatestWithin,bottom,form,BoundlessLet.read,read]
+      | false =>
+        cases read : callProfile p with
+        | none => simpa [greatestWithin,bottom,form,read] using read_atom_great p
+        | some profile =>
+          have l := ih.2 profile.formal
+          have r := ih.1 profile.output
+          cases hd : BoundlessLet.read (leastWithin n profile.formal)
+          · simp [hd] at l
+          · cases hr : BoundlessLet.read (greatestWithin n profile.output)
+            · simp [hr] at r
+            · simp only [greatestWithin,bottom,form,read,Bool.false_eq_true,ite_false]
+              change ((BoundlessLet.read (leastWithin n profile.formal)).bind fun a =>
+                (BoundlessLet.read (greatestWithin n profile.output)).map (AnnotationTy.arrow a)).isSome = true
+              rw [hd,hr]
+              rfl
+    · intro d
+      cases clash : DisjointDomain.disjoint d with
+      | true => simp [leastWithin,clash]; rfl
+      | false =>
+        cases found : AtomDomain.read d with
+        | some t => simpa [leastWithin,clash,found] using read_atom_envelope t
+        | none =>
+          cases picked : requiredCalls d with
+          | none =>
+            have row := read_print_row (fun l => (demandField d l).map (leastWithin n))
+              (fun l p h => by
+                cases located : demandField d l <;> simp [located] at h
+                subst p
+                exact ih.2 _) (requestedLabels d)
+            cases read : BoundlessLet.readRow (printRow
+              (fun l => (demandField d l).map (leastWithin n)) (requestedLabels d))
+            · simp [read] at row
+            · simp [leastWithin,clash,found,picked,BoundlessLet.read,read]
+          | some profile =>
+            have l := ih.1 profile.arguments
+            have r := ih.2 profile.returns
+            cases hd : BoundlessLet.read (greatestWithin n profile.arguments)
+            · simp [hd] at l
+            · cases hr : BoundlessLet.read (leastWithin n profile.returns)
+              · simp [hr] at r
+              · simp only [leastWithin,clash,found,picked,Bool.false_eq_true,ite_false]
+                change ((BoundlessLet.read (greatestWithin n profile.arguments)).bind fun a =>
+                  (BoundlessLet.read (leastWithin n profile.returns)).map (AnnotationTy.arrow a)).isSome = true
+                rw [hd,hr]
+                rfl
+
+/-- The canonical output is readable without a join or meet constructor;
+the default is unreachable on a canonical least producer. -/
+def mirrorLeast (d : Demand) : Demand :=
+  ((BoundlessLet.read (canonicalLeast d)).map (AnnotationTy.toTy .demand)).getD .any
+
+theorem least_has_exact_mirror (d : Demand) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (canonicalLeast d) q ↔ Probe.holdsAt c k (mirrorLeast d) q := by
+  have accepted := (canonical_outputs_read (canonicalHeight d + 1)).2 d
+  change (BoundlessLet.read (canonicalLeast d)).isSome = true at accepted
+  cases read : BoundlessLet.read (canonicalLeast d) with
+  | none => simp [read] at accepted
+  | some ann =>
+    have picked : mirrorLeast d = ann.toTy .demand := by simp [mirrorLeast,read]
+    rw [picked,← BoundlessLet.reads_exact _ _ read]
+    exact (AnnotationViews.holds_eq c k ann q).symm
+
+inductive DirectReaches {n : Nat} (edge : Fin n → Fin n → Prop) : Fin n → Fin n → Prop
+  | reflexive (i) : DirectReaches edge i i
+  | step {i j k} : edge i j → DirectReaches edge j k → DirectReaches edge i k
+
+/-- The direct-variable cycle theorem needs only the finite propagated lists,
+with membership specified by ordinary directed reachability. The equivalence
+does not unroll a cyclic type, and never identifies the original two views. -/
+theorem direct_graph_exact {n : Nat} (edge : Fin n → Fin n → Prop)
+    (low : Fin n → List MonoTy) (hard reached : Fin n → List Demand)
+    (complete : ∀ i d, d ∈ reached i ↔ ∃ j, DirectReaches edge i j ∧ d ∈ hard j) :
+    (∃ a : Assignment n, Intro.Compatible a ∧
+      (∀ i p, p ∈ low i → Accepts CastTable.empty p (a .demand i)) ∧
+      (∀ i d, d ∈ hard i → Accepts CastTable.empty (a .producer i) d) ∧
+      (∀ i j, edge i j → Accepts CastTable.empty (a .producer i) (a .demand j))) ↔
+    ∀ i p, p ∈ low i → ∀ k q, Probe.holdsAt CastTable.empty k (canonicalLeast (together (reached i))) q →
+      Probe.holdsAt CastTable.empty k p q := by
+  let chosen := fun i => canonicalLeast (together (reached i))
+  have extremal : ∀ i, LeastProducer (together (reached i)) (chosen i) :=
+    fun i => canonical_least (together (reached i))
+  constructor
+  · rintro ⟨a,cohere,bottom,hardFit,edges⟩ i p used k q obs
+    have carries : ∀ {i j : Fin n}, DirectReaches edge i j →
+        ∀ d ∈ hard j, Accepts CastTable.empty (a .producer i) d := by
+      intro i j journey
+      induction journey with
+      | reflexive i => exact hardFit i
+      | step link _ ih =>
+        intro d inList k test need
+        exact edges _ _ link k test (cohere _ CastTable.empty k test (ih d inList k test need))
+    have holdsAll : Accepts CastTable.empty (a .producer i) (together (reached i)) := by
+      apply together_accepts
+      intro D got
+      obtain ⟨j,journey,necessary⟩ := (complete i D).mp got
+      exact carries journey D necessary
+    exact bottom i p used k q (cohere i CastTable.empty k q ((extremal i).2 _ holdsAll CastTable.empty k q obs))
+  · intro closed
+    let req := fun i => mirrorLeast (together (reached i))
+    have same : ∀ i c k q, Probe.holdsAt c k (chosen i) q ↔ Probe.holdsAt c k (req i) q :=
+      fun i c k q => least_has_exact_mirror _ c k q
+    let a : Assignment n := fun p i => match p with | .producer => chosen i | .demand => req i
+    refine ⟨a,fun i c k q h => (same i c k q).mp h,?_,?_,?_⟩
+    · intro i p member k q tested
+      exact closed i p member k q ((same i CastTable.empty k q).mpr tested)
+    · intro i d inList k q need
+      have member := (complete i d).mpr ⟨i,.reflexive i,inList⟩
+      exact (extremal i).1 k q (together_observes member need)
+    · intro i j link k q verified
+      have subset : Accepts CastTable.empty (chosen i) (together (reached j)) := by
+        apply together_accepts
+        intro d used depth test need
+        obtain ⟨endAt,journey,needed⟩ := (complete j d).mp used
+        have prolonged := (complete i d).mpr ⟨endAt,.step link journey,needed⟩
+        exact (extremal i).1 depth test (together_observes prolonged need)
+      exact (extremal j).2 _ subset CastTable.empty k q ((same j CastTable.empty k q).mpr verified)
+
+#print axioms least_has_exact_mirror
+#print axioms direct_graph_exact
+
+
+private def tagged {n : Nat} (hard : Fin n → List Demand) : List (Fin n × Demand) :=
+  (List.finRange n).flatMap fun i => (hard i).map (Prod.mk i)
+
+private theorem tagged_iff {n : Nat} (hard : Fin n → List Demand) (i : Fin n) (d : Demand) :
+    (i,d) ∈ tagged hard ↔ d ∈ hard i := by simp [tagged]
+
+private def sendDirect {n : Nat} (edges : List (Fin n × Fin n)) (seen : List (Fin n × Demand)) :
+    List (Fin n × Demand) :=
+  edges.flatMap fun (i,j) => (seen.filterMap fun (v,d) => if v=j then some (i,d) else none)
+
+private theorem send_direct_iff {n : Nat} (edges : List (Fin n × Fin n))
+    (seen : List (Fin n × Demand)) (i : Fin n) (d : Demand) :
+    (i,d) ∈ sendDirect edges seen ↔ ∃ j, (i,j) ∈ edges ∧ (j,d) ∈ seen := by
+  constructor
+  · intro member
+    obtain ⟨⟨src,dst⟩,allowed,produced⟩ := List.mem_flatMap.mp member
+    obtain ⟨⟨slot,req⟩,prior,eq⟩ := List.mem_filterMap.mp produced
+    by_cases matched : slot = dst
+    · simp [matched] at eq
+      obtain ⟨rfl,rfl⟩ := eq
+      exact ⟨dst,allowed,matched ▸ prior⟩
+    · simp [matched] at eq
+  · rintro ⟨j,edge,prior⟩
+    exact List.mem_flatMap.mpr ⟨(i,j),edge,
+      List.mem_filterMap.mpr ⟨(j,d),prior,by simp⟩⟩
+
+private def directUniverse {n : Nat} (hard : Fin n → List Demand) : List (Fin n × Demand) :=
+  (List.finRange n).flatMap fun i => ((List.finRange n).flatMap hard).map (Prod.mk i)
+
+private def directClosure {n : Nat} (edges : List (Fin n × Fin n)) (hard : Fin n → List Demand) :
+    List (Fin n × Demand) :=
+  ConstraintWorklist.close (sendDirect edges) (directUniverse hard) (tagged hard)
+
+def directNeeds {n : Nat} (edges : List (Fin n × Fin n)) (hard : Fin n → List Demand) (i : Fin n) : List Demand :=
+  (directClosure edges hard).filterMap fun (v,d) => if v=i then some d else none
+
+theorem direct_needs_exact {n : Nat} (edges : List (Fin n × Fin n)) (hard : Fin n → List Demand)
+    (i : Fin n) (d : Demand) :
+    d ∈ directNeeds edges hard i ↔
+      ∃ j, DirectReaches (fun x y => (x,y) ∈ edges) i j ∧ d ∈ hard j := by
+  have select_iff : d ∈ directNeeds edges hard i ↔ (i,d) ∈ directClosure edges hard := by
+    constructor
+    · intro member
+      obtain ⟨⟨v,x⟩,inside,read⟩ := List.mem_filterMap.mp member
+      by_cases same : v=i
+      · subst v
+        simp at read
+        subst x
+        exact inside
+      · simp [same] at read
+    · intro member
+      exact List.mem_filterMap.mpr ⟨(i,d),member,by simp⟩
+  rw [select_iff]
+  constructor
+  · intro known
+    let inv : Fin n × Demand → Prop := fun (v,q) =>
+      ∃ u, DirectReaches (fun x y => (x,y) ∈ edges) v u ∧ q ∈ hard u
+    apply ConstraintWorklist.preserves (sendDirect edges) (directUniverse hard) (tagged hard) inv _ _ _ known
+    · rintro ⟨v,q⟩ used
+      exact ⟨v,.reflexive v,(tagged_iff hard _ _).mp used⟩
+    · intro state ih
+      rintro ⟨v,q⟩ new
+      obtain ⟨w,link,here⟩ := (send_direct_iff edges state v q).mp new
+      obtain ⟨u,path,emitted⟩ := ih _ here
+      exact ⟨u,.step link path,emitted⟩
+  · rintro ⟨j,path,member⟩
+    clear select_iff
+    have finiteClosure := ConstraintWorklist.closed (sendDirect edges) (directUniverse hard) (tagged hard)
+    induction path with
+    | reflexive v => exact finiteClosure.1 ((tagged_iff hard _ _).mpr member)
+    | @step src via last link _ ih =>
+      apply finiteClosure.2.2
+      · exact (send_direct_iff edges (directClosure edges hard) _ _).mpr ⟨via,link,ih member⟩
+      · exact List.mem_append_right _ (by
+          exact List.mem_flatMap.mpr ⟨src,List.mem_finRange src,List.mem_map.mpr ⟨d,
+            List.mem_flatMap.mpr ⟨last,List.mem_finRange last,member⟩,rfl⟩⟩)
+
+def directCheck {n : Nat} (edges : List (Fin n × Fin n)) (low : Fin n → List MonoTy)
+    (hard : Fin n → List Demand) : Bool :=
+  (List.finRange n).all fun i => (low i).all fun p =>
+    GroundCheck.accepts p (mirrorLeast (together (directNeeds edges hard i)))
+
+theorem direct_check_exact {n : Nat} (edges : List (Fin n × Fin n)) (low : Fin n → List MonoTy)
+    (hard : Fin n → List Demand) :
+    directCheck edges low hard = true ↔
+    ∃ a : Assignment n, Intro.Compatible a ∧
+      (∀ i p, p ∈ low i → Accepts CastTable.empty p (a .demand i)) ∧
+      (∀ i d, d ∈ hard i → Accepts CastTable.empty (a .producer i) d) ∧
+      (∀ i j, (i,j) ∈ edges → Accepts CastTable.empty (a .producer i) (a .demand j)) := by
+  rw [direct_graph_exact _ _ _ _ (direct_needs_exact edges hard)]
+  constructor
+  · intro ok i p member k q seen
+    have first := List.all_eq_true.mp ok i (List.mem_finRange i)
+    have second := List.all_eq_true.mp first p member
+    exact (GroundCheck.accepts_iff _ _).mp second k q ((least_has_exact_mirror _ _ _ _).mp seen)
+  · intro good
+    apply List.all_eq_true.mpr
+    intro i _
+    apply List.all_eq_true.mpr
+    intro p member
+    exact (GroundCheck.accepts_iff _ _).mpr (fun k q seen =>
+      good i p member k q ((least_has_exact_mirror _ _ _ _).mpr seen))
+
+#print axioms directCheck
+#print axioms direct_needs_exact
+#print axioms direct_check_exact
+
 end Yulang.Goal.ConstraintLanguage
