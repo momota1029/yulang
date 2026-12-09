@@ -1,0 +1,614 @@
+# C713 verification and before/after replay
+Code overlay: dc2e446be6cb42275e36910a92df61aac657d9e4
+Fixed base: e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Exact Goal files: 175 overlay blobs and 7 pinned base blobs.
+Final aggregate and all direct checks exit 0: {"pin":"dc2e446be6cb42275e36910a92df61aac657d9e4","blobs":182,"strict":179,"jobs":180,"guards":436,"queries":512,"proofGate":21,"executableGate":17,"oldKernelCases":2,"sparseGraphs":2048,"recordCases":2048}
+Lean 4.35.0; no old lean/ build, Rust, or hosted CI. Executable infer: propext, Quot.sound. Fixed Goal.main only: existing sorryAx.
+Full replay raw log SHA-256 and byte count: 487bd8f2fe3fd0c5d94c23709c22aec249fa61b68bcf20aae3b606be74320927 / 90947
+
+Build: cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke <all Goal.* source module names>
+Then on each Goal/*.lean: lake env lean --trust=0 -DwarningAsError=true <module source path>
+Use the source manifest below before and after. Select the exact blob's own reference for every file.
+
+Executive gates:
+Yulang.Goal.Impl.infer
+Yulang.Goal.LexicalWitness.hasWitness
+Yulang.Goal.FiniteLowerGraph.sparseClose
+Yulang.Goal.FiniteLowerGraph.finish
+Yulang.Goal.MixedMono.plainCheck
+Yulang.Goal.MixedMono.inspectLexical
+Yulang.Goal.AliasRoutes.certifiedLexical
+Yulang.Goal.DefaultCase.runTree
+Yulang.Goal.GraphNormalize.decision
+Yulang.Goal.GraphFreeDemand.shrink
+Yulang.Goal.GraphFreeDemand.bridge
+Yulang.Goal.GraphDomainClosure.prepare
+Yulang.Goal.GraphClosedCall.prepare
+Yulang.Goal.GraphStructural.expand
+Yulang.Goal.GraphArrowDomain.requirements
+Yulang.Goal.JoinCallableProposal.proposeCommon
+Yulang.Goal.JoinCallableProposal.proposeRecord
+Proof gates:
+Yulang.Goal.GraphNormalize.working_exact
+Yulang.Goal.GraphFreeDemand.shrink_equisatisfiable
+Yulang.Goal.GraphFreeDemand.shrink_fixed
+Yulang.Goal.GraphFreeDemand.bridge_equisatisfiable
+Yulang.Goal.FiniteLowerGraph.sparseReached_eq
+Yulang.Goal.FiniteLowerGraph.finish_eq
+Yulang.Goal.GraphDomainClosure.prepare_bound_count
+Yulang.Goal.GraphRuntimeC712.public_rejects_if_exact_negative
+Yulang.Goal.AliasRoutes.certifiedLexical_eq
+Yulang.Goal.ApplyPrincipal.complete_wildcard_case
+Yulang.Goal.DefaultCase.runTree_case_complete
+Yulang.Goal.GraphNormalize.positive_complete
+Yulang.Goal.GraphNormalize.no_has_no_model
+Yulang.Goal.GraphDomainClosure.prepare_equisatisfiable
+Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_lambda
+Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_defaults
+Yulang.Goal.GraphSharedRuntimeC712.complete_computed_let
+Yulang.Goal.GraphSharedRuntimeC712.complete_bound_case
+Yulang.Goal.GraphValueRuntimeC712.complete_bounded_value
+Yulang.Goal.GraphCompositionC712.complete_compositions
+Yulang.Goal.GraphCompositionC712.principal_compositions
+Selected independent outputs and frozen hash report:
+Verified 182 composite Git blobs before clean build.
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+Build completed successfully (180 jobs).
+[(204, 308, 0), (210, 302, 0), (191, 321, 0), (182, 330, 0)]
+[(512, 18176, 0, 0), (512, 18176, 0, 0), (512, 18176, 0, 0), (512, 18176, 0, 0)]
+[(21, some (66, 23, some true), some (some false), true, false, true),
+  (64, some (195, 66, some true), some (some false), true, false, true),
+  (160, some (483, 162, some true), some (some false), true, false, true),
+  (256, some (771, 258, some true), some (some false), true, false, true)]
+[(15, 497, 0), (17, 495, 0), (15, 497, 0), (20, 492, 0)]
+IN-TREE GUARDS: 436
+UNFINISHED PROOFS: Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Exact composite source reverified after strict checks.
+
+===== DefaultBaselineProof.lean =====
+Against the exact Stage B overlay 92975b5ac7d51244bdd5d9c22697c9475f9111cd plus the fixed base. This compatibility test intentionally asserts OLD rejection.
+import Goal.RemainingC709
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+namespace OldDefaultDiscriminator
+
+def intSig : Signature := ⟨0,.int⟩
+def env : Env := ⟨[intSig],[]⟩
+def usedAlias : Expr := .letE (.var 0) (.var 0)
+def arms : List (Pattern × Expr) := [(.wildcard,usedAlias),(.wildcard,.lit (.int 7))]
+def whole : Expr := .caseE (.lit .unit) arms
+
+theorem independent_typed : Typing env whole .int := by
+  let ctx : List Binding := env.locals.map Binding.signature
+  have outer : LocalTyping [] ctx (.var 0) (.int : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance (.int : AnnotationTy (Fin 0))))
+  have term : LocalTyping [] ctx usedAlias (.int : MonoTy) :=
+    LocalTyping.letMono outer (LocalTyping.var rfl BindingTyping.mono)
+  apply ClosedCase.localTypingWithCover env _ (.lit .unit) .unit .int arms (by simp [arms])
+  · exact Or.inl ⟨(.wildcard,usedAlias),List.mem_cons_self,rfl⟩
+  · exact LocalTyping.lit
+  · exact ArmsTyping.cons (locals := []) rfl term
+      (ArmsTyping.cons (locals := []) rfl (LocalTyping.lit (value := .int 7)) ArmsTyping.nil)
+
+theorem actual_old_rejects : Impl.infer env whole = .error .untypable := by
+  unfold whole arms
+  rw [Impl.infer.eq_1]
+  have base : Impl.inferBase env (.caseE (.lit .unit) [(.wildcard,usedAlias),(.wildcard,.lit (.int 7))]) =
+      .error .untypable := rfl
+  rw [base]
+  change Impl.enumRoute env arms (Impl.infer env (.lit .unit))
+    (fun family => Impl.inferEnumArms env family arms) = .error .untypable
+  rw [Impl.keepBase env (.lit .unit) (Impl.literalScheme .unit) rfl]
+  rfl
+
+#print axioms independent_typed
+#print axioms actual_old_rejects
+end OldDefaultDiscriminator
+
+
+===== default-baseline-proof.log =====
+Strict old typed+reject proof, exit 0.
+'OldDefaultDiscriminator.independent_typed' depends on axioms: [propext]
+'OldDefaultDiscriminator.actual_old_rejects' depends on axioms: [propext, Quot.sound]
+
+
+===== ValueCaseBaseline.lean =====
+Against exact Stage D overlay 98f255540403a8dbcb2aba5ee79c4ea2968ee595 plus fixed base. Intentionally proves OLD rejection.
+import Goal.GraphValueChecksC712
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+open Yulang.Goal.GraphValueChecksC712
+namespace OldValueCase
+def constantBody (v : Literal) : Expr := .lam (.lit v)
+def caseValueUse (v : Literal) : Expr := .app (.var 0) (constantBody v)
+def valueCaseArms : List (Pattern × Expr) :=
+  [(.wildcard,caseValueUse .unit),(.wildcard,caseValueUse (.bool true))]
+def valueCaseBody : Expr := .caseE (.lit .unit) valueCaseArms
+def valueCase : Expr := .letE rhs valueCaseBody
+
+theorem valueCase_typed : Typing env valueCase .any := by
+  let ctx : List Binding := [.poly rhs []]
+  have useUnit : LocalTyping [] ctx (caseValueUse .unit) (.unit : MonoTy) :=
+    LocalTyping.app (LocalTyping.var rfl (BindingTyping.poly (self_typed .any .unit)))
+      (LocalTyping.check (LocalTyping.lam (LocalTyping.lit (value := .unit)))
+        ((GroundCheck.accepts_iff (.arrow .any .unit) (selfDomain .any .unit)).mp rfl))
+  have useBool : LocalTyping [] ctx (caseValueUse (.bool true)) (.bool : MonoTy) :=
+    LocalTyping.app (LocalTyping.var rfl (BindingTyping.poly (self_typed .any .bool)))
+      (LocalTyping.check (LocalTyping.lam (LocalTyping.lit (value := .bool true)))
+        ((GroundCheck.accepts_iff (.arrow .any .bool) (selfDomain .any .bool)).mp rfl))
+  have joined : LocalTyping [] ctx valueCaseBody (.any : MonoTy) := by
+    apply LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp [valueCaseArms])
+    · exact Or.inl ⟨(.wildcard,caseValueUse .unit),List.mem_cons_self,rfl⟩
+    · exact ArmsTyping.cons (locals := []) rfl (LocalTyping.subsume useUnit (SubtypeWitness.check_sound _ _ rfl))
+        (ArmsTyping.cons (locals := []) rfl (LocalTyping.subsume useBool (SubtypeWitness.check_sound _ _ rfl))
+          ArmsTyping.nil)
+  exact LocalTyping.letValue rfl (self_typed .any .unit) joined
+
+theorem old_value_case_rejects : Impl.infer env valueCase = .error .untypable := by
+  unfold valueCase
+  rw [Impl.infer_value_let _ _ _ rfl,actual_rhs]
+  rfl
+
+#print axioms valueCase_typed
+#print axioms old_value_case_rejects
+end OldValueCase
+
+
+===== value-case-baseline.log =====
+Strict old typed+reject proof, exit 0.
+'OldValueCase.valueCase_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OldValueCase.old_value_case_rejects' depends on axioms: [propext, Quot.sound]
+
+
+===== RecordRuntime.lean =====
+Against Stage F ef403c35fb4da555a3d110ef7d559fc6aa859be4. Old acceptance Boolean false and old exact search abstains; independent Typing theorem checked. No old rejection kernel theorem claimed.
+import Goal.GraphClosedCallChecksC712
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+open Yulang.Goal.GraphClosedCallChecksC712 (env)
+namespace OldDelayedRecord
+def duplicatedCallback : Expr :=
+  .caseE (.lit .unit) [(.wildcard,.var 2),(.wildcard,.var 2)]
+def callbackRecord : Expr := .record [(0,.app duplicatedCallback (.var 1))]
+def delayedRecord : Expr := .lam (.app (.lam callbackRecord) (.lit .unit))
+def expectedRecord : MonoTy := .record (.cons 0 .bool .nil)
+
+theorem delayedRecord_typed : Typing env delayedRecord (.arrow .int expectedRecord) := by
+  apply LocalTyping.lam
+  let ctx : List Binding := .parameter (.any : Demand):: .parameter (.int : Demand)::env.locals.map Binding.signature
+  have readF : LocalTyping [] ctx (.var 2) (.arrow .int .bool : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have readX : LocalTyping [] ctx (.var 1) (.int : Demand) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+  have branch : LocalTyping [] ctx duplicatedCallback (.arrow .int .bool : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 2),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl readF (ArmsTyping.cons (locals := []) rfl readF ArmsTyping.nil))
+  have body : LocalTyping [] ctx callbackRecord expectedRecord :=
+    LocalTyping.record (.cons (LocalTyping.app branch readX) .nil)
+  exact LocalTyping.app (LocalTyping.lam body)
+    (LocalTyping.check (LocalTyping.lit (value := .unit)) (FunctionOrder.acceptsAny _ _))
+#eval match Impl.infer env delayedRecord with | .ok _ => true | .error _ => false
+#eval (SharedSourceChecksC711.raw env delayedRecord).map fun s => (s.parameters,s.bounds.length,GraphNormalize.decision s)
+end OldDelayedRecord
+
+
+===== nested-shape.log =====
+Stage F small symbolic-record diagnostic, finite source observations only.
+[(true, false), (true, false), (true, false), (true, false)]
+some
+  ("($2 -> $1)",
+    ["(Any -> {0:$3;1:Unit;}) ≤ ($0 -> $1)", "((Int -> Bool) | ((Int -> Bool) | Never)) ≤ ($2 -> $3)",
+      "(Unit -> (Int -> Bool)) ⇾ $0"],
+    some
+      ["{0:$3;1:Unit;} ≤ $1", "(Int -> Bool) ≤ ($2 -> $3)", "(Int -> Bool) ≤ ($2 -> $3)",
+        "(Unit -> (Int -> Bool)) ⇾ $0"],
+    some ["{0:$3;1:Unit;} ≤ $1", "Bool ≤ $3", "Bool ≤ $3"], none)
+some
+  ("($2 -> $1)",
+    ["(Any -> {0:$3;1:$7;}) ≤ ($0 -> $1)", "((Int -> Bool) | ((Int -> Bool) | Never)) ≤ ($2 -> $3)",
+      "{0:(Any -> Unit);1:Int;} ≤ {0:$7;}", "(Unit -> (Int -> Bool)) ⇾ $0"],
+    some ["{0:$3;1:$7;} ≤ $1", "Bool ≤ $3", "Bool ≤ $3", "(Any -> Unit) ≤ $7"], none)
+
+
+===== record-bridge-kernel.log =====
+Exact final typed and actual-return theorems for a symbolic record and a consumed symbolic record, checked in the existing module.
+[some (3, 2, some 3, some 0, some true), some (3, 2, some 3, none, some false)]
+'Yulang.Goal.GraphClosedCallChecksC712.delayedRecord_typed' depends on axioms: [propext]
+'Yulang.Goal.GraphClosedCallChecksC712.consumedRecord_typed' depends on axioms: [propext]
+'Yulang.Goal.GraphClosedCallChecksC712.delayedRecord_returns' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphClosedCallChecksC712.consumedRecord_returns' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphClosedCallChecksC712.closed_call_source_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+
+===== ConsumedRecordProbe.lean =====
+Before the bridge addition, run this source probe at exact Stage G overlay fd40583a8f4625ff3b0e94612fd282fdfb10537d and the fixed base. This is a runtime observation, not a proof of rejection.
+import Goal.GraphClosedCallChecksC712
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+open Yulang.Goal.GraphClosedCallChecksC712
+
+def source : Expr := .app (.lam callbackRecord) (.lit .unit)
+def plainField : Expr := .lam (.field source 0)
+def usedTwice : Expr := .lam (.letE source (.record [(0,.field (.var 0) 0),(1,.field (.var 0) 0)]))
+def inPair : Expr := .lam (.record [(0,.field source 0),(1,.lit (.int 7))])
+
+def check (e : Expr) :=
+  let outcome := match Impl.infer env e with | .ok _ => true | .error _ => false
+  (outcome,(SharedSourceChecksC711.raw env e).map (fun s => (s.parameters,s.bounds.length,GraphNormalize.decision s)))
+
+#eval [plainField,usedTwice,inPair].map check
+
+
+===== consumed-record.log =====
+Against Stage G fd40583a8f4625ff3b0e94612fd282fdfb10537d: consumption examples return false and exact decision is absent; these old booleans are not rejection theorems.
+[(false, some (8, 4, none)), (false, some (11, 5, none)), (false, some (8, 4, none))]
+
+
+===== CouplingControl.lean =====
+Strict against the final H code: unpinned pair satisfiable, a shared physical producer/demand with an extra record requirement has no model. Never expose the rewritten packet.
+import Goal.GraphClosedCallChecksC712
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.C713CouplingControl
+
+def source : Bound (Fin 2) :=
+  .subtype (.record (.cons 0 (.param 0) .nil)) (.param 1)
+def readback : Bound (Fin 2) := .accepts .int (.param 1)
+
+def unpinned : Scheme := ⟨2,[source,readback],.param 1⟩
+abbrev pinned : Scheme := ⟨2,[source,.subtype (.param 1) (.record .nil),readback],.param 1⟩
+
+theorem unpinned_has_model : ∃ t, unpinned.Instance t :=
+  GraphNormalize.yes_has_model unpinned rfl
+
+/-- A physical result ID used by both views is not freely replaceable.
+The fixed coherence law transfers the record observation to the
+demand; an Int cannot discharge that observation. -/
+theorem pinned_has_no_model : ¬ ∃ t, pinned.Instance t := by
+  rintro ⟨_,a,compatible,checked,_⟩
+  have cap : Subtype (a .producer 1) (.record .nil) :=
+    checked (.subtype (.param 1) (.record .nil)) (by simp [pinned])
+  have reflex : Accepts CastTable.empty (.record .nil) (.record .nil) :=
+    (GroundCheck.accepts_iff _ _).mp rfl
+  have visible : Probe.holdsAt CastTable.empty 0 (a .producer 1) .records :=
+    cap CastTable.empty _ reflex 0 .records True.intro
+  have needed := compatible 1 CastTable.empty 0 .records visible
+  have call : Accepts CastTable.empty .int (a .demand 1) := checked readback (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  exact call 0 .records needed
+
+#guard (GraphFreeDemand.bridge pinned).isNone
+#guard (GraphFreeDemand.shrink pinned).bounds.length == 3
+#guard (GraphNormalize.decision unpinned) == some true
+#guard GraphNormalize.decision pinned != some true
+#print axioms unpinned_has_model
+#print axioms pinned_has_no_model
+
+end Yulang.Goal.C713CouplingControl
+
+
+===== coupling-control.log =====
+Strict coupled negative control, exit 0.
+'Yulang.Goal.C713CouplingControl.unpinned_has_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C713CouplingControl.pinned_has_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+
+===== SparseReplay.lean =====
+External strict sampler and actual public positive/negative relays.
+import Goal.GraphRelayChecksC712
+
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+namespace Yulang.Goal.C713Independent
+
+open FiniteLowerGraph
+
+def rng (x : UInt64) : UInt64 :=
+  let u := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9
+  let v := (u ^^^ (u >>> 27)) * 0x94d049bb133111eb
+  v ^^^ (v >>> 31)
+
+def authored (n k : Nat) : List (Fin n × Fin n) :=
+  let pairs := (List.finRange n).flatMap fun i => (List.finRange n).map fun j => (i,j)
+  let xs := pairs.filter fun (i,j) =>
+    (rng (UInt64.ofNat (19 + 4099*k + 131*i.val + 233*j.val))).toNat % 29 < k % 21
+  if k % 3 == 0 then xs ++ xs.take 3 else xs
+
+def reference (n : Nat) (es : List (Fin n × Fin n)) : Array Bool :=
+  let ids := List.finRange n
+  let pairs := ids.flatMap fun i => ids.map fun j => (i,j)
+  let initial := (pairs.map fun (i,j) =>
+    i.val == j.val || es.any (fun (r,s) => r.val == i.val && s.val == j.val)).toArray
+  ids.foldl (fun prior k =>
+    (pairs.map fun (i,j) =>
+      prior.getD (i.val*n+j.val) false ||
+      (prior.getD (i.val*n+k.val) false && prior.getD (k.val*n+j.val) false)).toArray)
+    initial
+
+def replay (lo width : Nat) : Nat × Nat × Nat × Nat :=
+  (List.range width).foldl (fun (seen,assertions,missing,tooBig) k =>
+    let seed := lo+k
+    let n := 2+seed%8
+    let es := authored n seed
+    let baseline := reference n es
+    let ids := List.finRange n
+    let p : Problem n := ⟨es,[],[],[]⟩
+    let differs := ids.flatMap (fun i => ids.map fun j =>
+      sparseReached p i j != baseline.getD (i.val*n+j.val) false)
+    let bounds := ids.filter (fun i => (sparseRow p i).length > es.length+1)
+    (seen+1,assertions+differs.length,missing+(differs.countP id),tooBig+bounds.length)) (0,0,0,0)
+
+#eval [0,512,1024,1536].map (fun lo => replay lo 512)
+#guard [0,512,1024,1536].all (fun lo =>
+  (replay lo 512).2.2.1 == 0 && (replay lo 512).2.2.2 == 0)
+
+def wide : Scheme :=
+  ⟨1000000,[.subtype .int (.param 999997),.subtype (.param 999997) (.param 999998),
+    .accepts (.param 999998) .int],.param 999998⟩
+def wideBad : Scheme :=
+  ⟨1000000,[.subtype .int (.param 999997),.subtype (.param 999997) (.param 999998),
+    .accepts (.param 999998) .bool],.param 999998⟩
+
+#eval [GraphNormalize.decision wide,GraphNormalize.decision wideBad]
+#guard GraphNormalize.decision wide == some true
+#guard GraphNormalize.decision wideBad == some false
+
+open GraphRelayChecksC712 in
+#eval [21,64,160,256].map (fun n =>
+  (n,(raw n (.int 7)).map (fun s => (s.parameters,s.bounds.length,GraphNormalize.decision s)),
+  (raw n (.bool true)).map GraphNormalize.decision,
+  succeeds n (.int 7),succeeds n (.bool true),definitiveRejection n (.bool true)))
+
+end Yulang.Goal.C713Independent
+
+
+===== RecordConsumerReplay.lean =====
+External strict first-visible-field oracle for two consumer constraints.
+import Goal.GraphClosedCallChecksC712
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 5000000
+
+namespace Yulang.Goal.C713ConsumerOracle
+
+def atom {n : Nat} {p : Polarity} (n' : Nat) : Ty (Fin n) p :=
+  match n' % 3 with | 0 => .int | 1 => .bool | _ => .unit
+
+structure TwoFields where
+  l0 : Nat
+  l1 : Nat
+  a0 : Nat
+  a1 : Nat
+
+structure Requirement where
+  label : Nat
+  kind : Nat
+  demand : Bool
+
+def truth (x : TwoFields) (r : Requirement) : Bool :=
+  if r.label == x.l0 then (r.kind%3)==(x.a0%3)
+  else if r.label == x.l1 then (r.kind%3)==(x.a1%3) else false
+
+def compile (x : TwoFields) (q : List Requirement) : Scheme :=
+  ⟨3,[.subtype (atom x.a0) (.param 0),.subtype (atom x.a1) (.param 1),
+    .subtype (.record (.cons x.l0 (.param 0) (.cons x.l1 (.param 1) .nil))) (.param 2)] ++
+    q.map (fun r => if r.demand then .accepts (.param 2) (.record (.cons r.label (atom r.kind) .nil))
+      else .subtype (.param 2) (.record (.cons r.label (atom r.kind) .nil))), .param 2⟩
+
+def req (i : Nat) : Requirement := ⟨i%3,(i/3)%3,i/9%2==1⟩
+def data (i : Nat) : TwoFields := ⟨i%2,i/2%2,i/4%3,i/12%3⟩
+
+def casesAt (first count : Nat) : Nat × Nat × Nat :=
+  (List.range count).foldl (fun (yes,no,wrong) i =>
+    let seed := first+i
+    let x := data seed
+    let tests := [req (seed/36), req ((seed*251+77)/11)]
+    let model := tests.all (truth x)
+    let result := GraphNormalize.decision (compile x tests)
+    (yes+(if model then 1 else 0),no+(if model then 0 else 1),
+      wrong+(if result == some model then 0 else 1))) (0,0,0)
+
+#eval [0,512,1024,1536].map (fun start => casesAt start 512)
+#guard [0,512,1024,1536].all (fun start => (casesAt start 512).2.2 == 0)
+
+end Yulang.Goal.C713ConsumerOracle
+
+
+===== Exact composite blob manifest (Git blob, path relative to goal/, source pin) =====
+49d8409279a8c3abca1130d1519b5c5770635b7d Goal/AliasBackward.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+794dca9969ecf923927ad6cf09949e694b403410 Goal/AliasChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a3db7484854a510b07aafbb9a6031d2f1b21bcd5 Goal/AliasForward.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+1b31783d31318fd73ac4d68541f9e891c4078026 Goal/AliasRoutes.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+bd0d4e7db6ce47015e7d99940613f5bc99ca50a1 Goal/AliasScope.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+ee5e0d8ff87fc0d78a7a8bf904759cc48f52d287 Goal/AliasVariables.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+acd4c5d350554d6c1a41dce4c99ddcf8d653ec3f Goal/AnnotationViews.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+9b7a15c7fe1c4975dd25c852f9d923b40fb5aed4 Goal/Apply.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+6835240e5e365cd4c07061316440bcbc44ef36f6 Goal/ApplyPrincipal.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+eeda90a7ce300694cd77ca8cfab462fb16d07a61 Goal/ArrowDemandCounterexample.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+913f84e94bc77a44f38b9cc8f6a81acf50ea1859 Goal/ArrowOrderExact.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b4f0e53410fb54226e9f1ec7be23a4f818f737a4 Goal/ArrowUnion.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+2803fd5ed1b1de9c65a716decbca8b8b9817a544 Goal/ArrowUnionChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f26a67315fc20d5255613020beaa52e121afaa46 Goal/AtomDomain.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a261807ba2dd18c6b05c9a65cf222e5d9e090e8a Goal/AtomOrderExact.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5c19c28999f1b26c561a713060167866aca04835 Goal/AtomUnionOrder.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+6c59b37d9bb1986c70ddab3c796f8410c0e30e7f Goal/AtomicBoundedChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+10c82219677bd9bd572fb8de8421074d066d0234 Goal/AtomicCoherence.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+6f1333b2cc68ccd4635672dc93eb5f4f103a268f Goal/BottomCertificateC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+9348d1b33a5b0240bdcb0876bb3966b1dfd5673c Goal/BottomRepairChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+92f96f5fb8a733db41aa420a18544926e6559c93 Goal/BoundedCall.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8b9782615a20ee669b0608d5c24064f85ca17953 Goal/BoundedValueLet.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+c378cbe195c696f2c4a0b9e53cbd1f5f7f5bff2d Goal/BoundlessLet.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+fc50425b5949aac5465b803191d4e58d7595e4b6 Goal/CallableReplayChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0180388a13c2887a80b70f14a9b9b645ff2b5a5e Goal/CapturedChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b3da58c3df80451773eb3f691a9d1fbc3b8f93bc Goal/CapturedConstant.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+441e0c4395b88106356e95831aa895af90f3949b Goal/CapturedRecordPriorityC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f6c8e76e7424d188d5b72b8cecb9e0b290dd98e3 Goal/CaseArgumentChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a8b148372dd0384cec0872b3c5a526b13b5590e7 Goal/CastExtension.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+07eea465bb5d6edb07963d28809dd233e6339b5e Goal/ChecksC705.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+68218a7e7c50240728671989f58296f38f3ccc07 Goal/ChecksC706.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a0424188ac33ab9d0bbe4a3d579fbdcbf6b9d58f Goal/ChecksC707.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+ede6b474321dfa163355d3ee2fba708bbf8dc423 Goal/CloseWrittenType.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f243676dcf3d1e5e10dfaffddab14f22fb2c0ae5 Goal/ClosedBounds.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+88d280ff62314eb38c42c46ae4c897295d073190 Goal/ClosedCase.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+011e401035f0f3331d0aa542d7da56c81d6b6f15 Goal/ClosedCaseAttach.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+d5fa8a1d31c83a462d81d8541f20366e7701d90c Goal/ClosedCaseJoin.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a89d81ea55c092227851168cef71e2db78327705 Goal/ClosedValueChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+59d7aa550ba36fff668bd0cd7e6a81aedb178f48 Goal/ClosedValues.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+7838fc30c00aacc6d8fb59554eedfd6e2ab0810f Goal/CompactModelSearch.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0c195777dcdc97a6df45e2b9b9d29c1678b5bd5e Goal/CompactRecordChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e4a34a05a79fea93a264c3ca7a4559d70f5eac2a Goal/ComputedLet.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+92f03269db418844e79457ae8a0e1cc15429a35b Goal/ConstructorChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5a24314d0157c67a9b22cfdf2573f75d0d7ebc7c Goal/DecisionChecksC707.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+01ca73c9d3c735f3de66b89ac0b6cdbe17c92c77 Goal/DefaultCase.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+3c445d6a1626adddc8d07c22c17c1a0077b6930c Goal/DefaultCaseChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+6453798c7000fc9109233174755fa3cc29d5a5a7 Goal/DemandContainment.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+19818c8b9ed6dc20bedc08969e8ab809e01dd00a Goal/DemandContainmentChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e2cd4a1a76fadc2de4e417e8da7b8f58171227d6 Goal/DisjointDomain.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+2fcc91f4d91cd63285a6cdc5b5f51e6b99530a35 Goal/DomainChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+181526dae3382beee0ed485b5e896164062b68f3 Goal/DuplicationBudget.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b98bb311465dfb18b56849199e8d96d53decffdc Goal/Effects.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+a5084e911fc7bd061dfbf07dfe389adf659ae64b Goal/ExactRecord.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+ce7ced26f3415fb066ef7dc26db9e9884b10411f Goal/ExecutableAuditC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+4eec01541af5441d1addeb8ea9fcb661fd1fe662 Goal/ExecutableAuditC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5300c8f6752e83346e7d645c57c22cb464034cd5 Goal/ExprEquality.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a803724fc21ebb2dcd82ee235d8e7209bdf9b354 Goal/ExtendedRewrite.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+eee9dec9161429f28fc550b8c6df6df7f86be47d Goal/FieldDemand.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+112c37dd96210cb786b1294ee1fe74d846cefd0d Goal/FiniteGraphChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+c54cb89e79378cdb3a6b3dc2de43b0dd51dd3664 Goal/FiniteGraphPacket.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+6a197f6fe70b104f2ed47a11571da5c82d736d59 Goal/FiniteLowerGraph.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+84045b69d88ce1d5a4cd06c3d0632144bcfbaccc Goal/FiniteModelSearch.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5acebd77998b41cd8fe1e71fb64f84a20d32d4cd Goal/FiniteNames.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+9aaf1e34a2c9fd3cb7993fcd334c3dd10f1cc288 Goal/FiniteTypeSyntax.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+60a631f5333a0310d3378a407930d66732cbab5c Goal/FloatCaseChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+07390c69d3440a58faf5957369300d1dc1bd2d82 Goal/FloatChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+7b88406aa8729c609b0232c934cddec73339e353 Goal/FloatComputedArgument.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+31b58cc88874c31c682ada77e284ebd9882a5955 Goal/FloatComputedScopes.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+dca5558cba7c17b72c80e6bd74f20d9f792ff341 Goal/FloatFieldChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+859e5d8c463339f6b14e7286080b5fcffc81bb40 Goal/FormalRelayChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+dcb5f107f800b7925460eb862cdb3c288f345e89 Goal/FunctionOrder.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0d6ab122372fd25a59b76d32c514fb24c9116323 Goal/GraphArrowDomain.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+871faf34a3636e6b990437a5d4843621fea14632 Goal/GraphArrowDomainChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+1116856a57e352be297c1196e38d00081d87efd7 Goal/GraphClosedCall.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+d6a8b44a25b62eaec15ece92a85e986bbd4063dd Goal/GraphClosedCallChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+fb472f8d158ce79d00920dc73f9be884d5f8251a Goal/GraphCompletenessC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e43be72b78a2989538bd8129db9e2945e98f405c Goal/GraphCompositionC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+57f8c181ae388f746071ce33b10bce5171c57a92 Goal/GraphCompositionChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+992691b906f14f42608746490a154bb4b3951bd9 Goal/GraphDemandStructure.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+136e70ffca9c2ca3a5e526045ed5ec90632a758b Goal/GraphDomainClosure.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+db42b743a23a7fe521b7c3716e91934d77a3e88b Goal/GraphDomainClosureChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5f63b3d4fad8ff802656013e491d5491a341965b Goal/GraphFreeDemand.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+313a942f6452420795797c5af18405402aadd048 Goal/GraphFreeDemandChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+75873d7f130edbd65a208258d43bb044d3d67608 Goal/GraphNormalize.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+1539fd5b845090b7c4f9f0f8f25ec6431edd609d Goal/GraphPlannedRuntimeC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0426dfd99490b546da3849954ca206a2e100e59b Goal/GraphRelayChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+60ecabac418335041b0722840d4a854ba260d69f Goal/GraphRuntimeC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f3396c3b388e55e55b38ed57844ad40cc1d217d4 Goal/GraphSharedChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+efd25d21dbec1c163099aaadc0d1463e6e71a97a Goal/GraphSharedRuntimeC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+c6bb70e41e30a06942245640452147c420bb2556 Goal/GraphStructural.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+ad84a0ba336ae26151c722c003f56eae0788119a Goal/GraphStructuralChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f45249af6fa9679782af5549efb8fdf618b3b9b6 Goal/GraphValueChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0824668b56a5b05a3ed40777fc54da747b3816b1 Goal/GraphValueRuntimeC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+99e7f181ff62ad38217a2565bf6c122dae20bdc7 Goal/GroundCheck.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+df2e205d6744e315f417b486cffd4c240fa5e49b Goal/GroundDepth.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+97c3f8181686fccb8560e996f2e19278054199c0 Goal/HigherDemandChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0fd3a4964cb8716545bed66a812545df5d86380c Goal/Impl.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8ffdc518d47d15f7b1e60be4f8da560799f841b3 Goal/InlineChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+6094e93c4832a4afc587913bd6748bf8bec5443d Goal/InlineCopy.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+742692a82fd7ac45b16a86f3fdbca4794cd21d2f Goal/InlineGuard.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e9eb9f8995d3e82e14cef836b3357690b6f964a6 Goal/InlineScopes.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0d6d9ce614291db358bce8eaba56b3ec6ec26781 Goal/Intro.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+1fa9707264406743783018a0b05383c0a2fd8bc2 Goal/IntroCorePrincipal.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+20785aeedf5d344535df5730e4b8e4717e4001f5 Goal/IntroPrincipal.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a97e3afc7c29c7b3669532d68db6b558f5d05e77 Goal/JoinCallableProposal.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8bcd7d421d02ed8a3412c3da75fff85899b77823 Goal/JoinShape.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+43afd53aae9a23ad0e0f6fe3217a53b489b3d99d Goal/JoinedCallableChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+55c5bd7dac6af9814b77e1149a005d599dd41485 Goal/JoinedProjectionChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5c630143aec1d9d39433dd79ea39172a5ea7fe47 Goal/JoinedRecordChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e58c66588b4189b0ba7b4f8e2970c27e94b835f0 Goal/Lexical.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e4bdd4b12f495e95ed2375aff92a7c0fd9231e07 Goal/LexicalCoverage.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f779d3a96e6c1061343eb58d84c4cc3f3c40c6c5 Goal/LexicalLocality.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+202df9ad1124002b53e06dd590316d2d042f93de Goal/LexicalScope.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+855bbdb69524f8b544ec96c70f9e9ce52fe73a2f Goal/LexicalWitness.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+075c7384e21460e16aefa4975ad984ec17a36d3d Goal/LiteralLet.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+4dc693fe5875af8545fe245d0baf835de8231d66 Goal/Main.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+a7922255fc8ab34654e8297ec8e1e7e7fe9f9dc8 Goal/MissedWitnessC707.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+4939d1fbe887a3e3b490f2cebebb00d41137a6ff Goal/MixedAliasChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+fd984c74e42fd391bf09aad39c1812ff86e79428 Goal/MixedChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+06eb25b044183e4a9ae1dafcb5f2cd8fcbb88c2e Goal/MixedForm.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b632e95d1a6722fc25e6b9c62dd467f11ddca1c3 Goal/MixedFormRuntime.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+fb3800622157a76cd1066c086609a10dcd182da5 Goal/MixedMono.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+d7084a832cd375fc5bd17396ad55ebf3c4aae9da Goal/MixedMonoCoverage.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+fd6cdd90688df04be8015a47571b4f602c357a66 Goal/MixedMonoLocality.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+027eb74ebea4b3b705f0c7e52bd3776e691640ea Goal/MixedMonoModels.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5f37c76c660cff3d2a0d2726bf38f6c9cd9574a0 Goal/MixedMonoRoutes.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8b1c3a9496b1935d77de06cc826f9e4e8c1cd9b8 Goal/MixedMonoSound.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a42845113f13ddb021faefba0d96a1db43422b14 Goal/MonomorphicCtor.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+1da9e318ac15cadcd1d025d83a4bacc46d553157 Goal/MultiDefaultChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8a20dd92d5f556e7bcc29e9279a8094778d67bf5 Goal/NestedCaseChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+5751f74f230936d97eeeaf66581ac5c071fc06b6 Goal/NormalizedArrowChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+2e0a1a810ff9abfcf226b63524e640a69902a149 Goal/OpenCaptureCaseC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b6b5efc911d36d68b214fcf19a2a11bbbe1bad74 Goal/Order.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+0b3d38b7823526f6bfab37e4ba1faaeb25b832a0 Goal/PaletteWalk.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+63b4371d1d402ef1e1ea8448c4a5dda3cc96c46e Goal/PolarView.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8f8e55c2499bbbabae87a2fadf6110aab5f7d40e Goal/ProducerBranchBounds.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+dc3c9bbacc56dc4eed8fd15cce8bb3127cef6991 Goal/ProjectedFormalChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8253693f76b705537b92f725c0eedb552e505518 Goal/ProjectionGraph.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+2bd4fe23a1e9a18178544ac0b320b8bd12a565d7 Goal/ProjectionReplayChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b0d5a8777950b1f168058b448f9461d8a20b82da Goal/RecordCoherence.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+d4040a4d431a172325ea7a352e7aa6c30de8b906 Goal/RecordCoherenceChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+4f7008ee508870b279e41597e333799c8df130e3 Goal/RecordDecision.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+748d62a238fe97b4ff3c6e1db5b1f01553c37998 Goal/RecordMeet.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+26349ba5eb99db678e531f66511b114258ef4d4a Goal/RecordMeetChecksC710.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e6c765341af46965734181c39fe7eddc93254da9 Goal/RecordOrder.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+21e71cb2d017e5d81ea5f3c32c5fd9e432f6062a Goal/RecordUnion.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+7bc8ad67620bb71ce06f994653dd9759eb867d85 Goal/RecordUnionChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+addc3dad7482ea9980af86a40296751cc8f20f92 Goal/Records.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+be0a81463b1dc6f0386a84624d03ff045aa41106 Goal/RelayDiagnosticC707.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+df451ddc928e83381af5f03db84c7fafaab4ad7e Goal/RemainingC706.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e8ef038b80c324a9597fff4ede6478805e468bd4 Goal/RemainingC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a22bb94c214e01cfdefa0baaab57db0ad977f467 Goal/RigidJoinChecksC712.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+59f695ae62848f3084fb3f929f7709151a3a2399 Goal/SchemeRelabel.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+d0780e74f2a58afbaa717f6bb81fa98543f36990 Goal/ScopeEquiv.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+69a075e7aa58a3286f7b932f9adc36c7305f7e6a Goal/ScopeRewrite.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e6bdb48ef24d7b1437849786a27fefcf7a57fc98 Goal/SearchChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+534fa888f7d9e81789bb40e0aafc04e1b83e0aad Goal/SharedAlias.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f236294b544f3a9191b89fe04bf4022f7a39199c Goal/SharedCertificate.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+de9fc602e97df5678d1940e041d3806bdea9ca67 Goal/SharedDemandCertificate.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+bcb773749436caa6f4edfb37e8f4cdcfbef78634 Goal/SharedDemandChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+1ad40175904c3732c9d05c3cee76358bed0ac20d Goal/SharedFields.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+70c9bb799fb3a3a56771828a8ad169dc85880291 Goal/SharedGroundModel.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+b177f971713f9c8fe5b84e2ea605f513b70cb40e Goal/SharedHeight.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+bf7f13c16c5d9e16472d887030345cd498f8e080 Goal/SharedInferenceWitness.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+4249ddb8b418a078103936514be155813e0b5cfc Goal/SharedMono.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+2bdf162347acb732922de673ff9c3635b7acb9b1 Goal/SharedMonoCoverage.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f1561bc37bb40534c0a97c029aaa3d9311918741 Goal/SharedMonoLocality.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+ba85bd97861cf8004d8fbca20ee4d6b5d4b382a9 Goal/SharedRecordCertificate.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+45592f8dcf7f6af739b0d2b9408b789ec2c1a80b Goal/SharedSourceChecksC711.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+e5f0588609f35b019eb290c89f4b778e89a584ce Goal/SingleCase.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+80bd9e461bec5e89ef2226d2300397452ec98f6b Goal/Smoke.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+07df428f9271e8edddee8d319b61422827ecd2f9 Goal/SourceModelDepth.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+83471d37599e5e02f12cc04810ac52a3f8c525ed Goal/Spec.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+e09232288394a9687ef0c94f70d2dfa6d2daa308 Goal/SubtypeWitness.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f529e2c1a4d631661070817effec18550dd3e129 Goal/SynthesizeShared.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+40c43ebda2fd1388830efaaa6bbb6af21b9d6268 Goal/TaggedCaseChecksC709.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+db9fdd423d28e3cd5f31cd1007f6aea0ff83c9dc Goal/TypeRelabel.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+f3e05db0e7bb9859ca412c06b877f19ecae9d513 Goal/TypingLayer.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+8692c4d850f502c92e2f465965ad0449d0da0dab Goal/UnionChecksC708.lean dc2e446be6cb42275e36910a92df61aac657d9e4
+a1b91cac5591e659743cf9102d611ed59d57a6b2 README.md e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+5bb22c2b5f5861fc91ce4d1cb9c2515d8074e9de lakefile.toml e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+a6aff065db2882c535684f8c5bcd4f16e9a23915 lean-toolchain e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+
