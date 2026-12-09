@@ -3454,4 +3454,1088 @@ theorem two_atomic_formals_have_no_rep (x y z : Head)
 #print axioms bridge_rank_stable
 #print axioms two_atomic_formals_have_no_rep
 
+/-- Both extrema refer to full same-table observation inclusion. Only
+admissibility of an argument or demand is checked at the empty table. -/
+def GreatestDemand (p : MonoTy) (d : Demand) : Prop :=
+  Accepts CastTable.empty p d ∧
+    ∀ other, Accepts CastTable.empty p other → DemandContainment.Includes other d
+
+def LeastProducer (d : Demand) (p : MonoTy) : Prop :=
+  Accepts CastTable.empty p d ∧
+    ∀ other, Accepts CastTable.empty other d → DemandContainment.Includes p other
+
+/-- Once the greatest admissible demand is known, the existential
+observation bridge reduces to comparing the upper against that demand. -/
+theorem greatest_demand_decouples {source : MonoTy} {greatest : Demand}
+    (optimal : GreatestDemand source greatest) (target : MonoTy) :
+    FullBridge source target ↔ ObsCoherent greatest target := by
+  constructor
+  · rintro ⟨d,fits,covers⟩ c k q goal
+    exact optimal.2 d fits c k q (covers c k q goal)
+  · exact fun h => ⟨greatest,optimal.1,h⟩
+
+private def nonCallProbe : Probe → Prop
+  | .trivial | .call .. => False
+  | _ => True
+
+private theorem callable_nonBottom_has_no_other (t : MonoTy) (p : CallProfile)
+    (known : callProfile t = some p) (live : producerHeads t ≠ some [])
+    (table : CastTable) (depth : Nat) (q : Probe) (other : nonCallProbe q) :
+    ¬ Probe.holdsAt table depth t q := by
+  cases t with
+  | param x => exact nomatch x
+  | never => exact False.elim (live rfl)
+  | arrow i o =>
+    cases depth <;> cases q <;> simp_all [nonCallProbe,Probe.holdsAt,Probe.step]
+  | union l r =>
+    cases left : callProfile l <;> cases right : callProfile r <;>
+      simp [callProfile,left,right] at known
+    intro both
+    have hits := (DemandContainment.union_probe _ _ _ _ _).mp both
+    by_cases bottomL : producerHeads l = some []
+    · have activeR : producerHeads r ≠ some [] := by
+        intro bottomR
+        exact live (by simp [producerHeads,bottomL,bottomR])
+      exact callable_nonBottom_has_no_other r _ right activeR table depth q other hits.2
+    · exact callable_nonBottom_has_no_other l _ left bottomL table depth q other hits.1
+  | _ => simp [callProfile] at known
+termination_by sizeOf t
+
+private theorem any_included {p : Polarity} (t : Ty Empty p) :
+    DemandContainment.Includes .any t := by
+  intro c k q h
+  cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | cases h
+
+private theorem callable_greatest_covers (t : MonoTy) (p : CallProfile)
+    (known : callProfile t = some p) (live : producerHeads t ≠ some [])
+    (argument : MonoTy) (result : Demand)
+    (least : LeastProducer p.formal argument) (greatest : GreatestDemand p.output result)
+    (d : Demand) (accepted : Accepts CastTable.empty t d) :
+    DemandContainment.Includes d (.arrow argument result) := by
+  cases d with
+  | param x => exact nomatch x
+  | any => exact any_included _
+  | never =>
+    exact False.elim (callable_nonBottom_has_no_other t p known live CastTable.empty 0 .int True.intro
+      (accepted 0 .int True.intro))
+  | int =>
+    exact False.elim (callable_nonBottom_has_no_other t p known live CastTable.empty 0 .int True.intro
+      (accepted 0 .int (Or.inl rfl)))
+  | bool =>
+    exact False.elim (callable_nonBottom_has_no_other t p known live CastTable.empty 0 .bool True.intro
+      (accepted 0 .bool (Or.inl rfl)))
+  | unit =>
+    exact False.elim (callable_nonBottom_has_no_other t p known live CastTable.empty 0 .unit True.intro
+      (accepted 0 .unit (Or.inl rfl)))
+  | nominal family =>
+    exact False.elim (callable_nonBottom_has_no_other t p known live CastTable.empty 0 (.nominal family) True.intro
+      (accepted 0 (.nominal family) (Or.inl rfl)))
+  | record fields =>
+    exact False.elim (callable_nonBottom_has_no_other t p known live CastTable.empty 0 .records True.intro
+      (accepted 0 .records True.intro))
+  | inter l r =>
+    obtain ⟨left,right⟩ := (Order.accepts_inter_iff _ _ _ _).mp accepted
+    intro c k q h
+    rcases (Order.demand_inter_probes _ _ _ _ _).mp h with lhs | rhs
+    · exact callable_greatest_covers t p known live argument result least greatest l left c k q lhs
+    · exact callable_greatest_covers t p known live argument result least greatest r right c k q rhs
+  | arrow input output =>
+    obtain ⟨shape,read,formals,outputs⟩ := (call_profile_accepts_empty t input output).mp accepted
+    rw [known] at read
+    cases read
+    exact (DemandContainment.demand_arrow_iff input argument output result).mpr
+      ⟨least.2 input formals CastTable.empty,greatest.2 output outputs⟩
+termination_by sizeOf d
+
+/-- Greatest demand for any non-bottom producer with a call profile.
+The formal needs only its least producer envelope, not an exact producer
+representation. In particular this applies to intersected formals. -/
+theorem greatest_demand_for_calls (t : MonoTy) (p : CallProfile) (known : callProfile t = some p)
+    (live : producerHeads t ≠ some []) (argument : MonoTy) (result : Demand)
+    (least : LeastProducer p.formal argument) (greatest : GreatestDemand p.output result) :
+    GreatestDemand t (.arrow argument result) := by
+  refine ⟨(call_profile_accepts_empty _ _ _).mpr ⟨p,known,least.1,greatest.1⟩,?_⟩
+  exact fun d h => callable_greatest_covers t p known live argument result least greatest d h
+
+structure RequiredCallProfile where
+  arguments : MonoTy
+  returns : Demand
+
+/-- A demand surface consisting only of top, arrows and their
+intersections. The exact result here is acceptance, not an
+observation-equivalent collapse of a union of call relations. -/
+def ArrowSurface {p : Polarity} (t : Ty Empty p) : Prop :=
+  match t with
+  | .any | .arrow _ _ => True
+  | .inter l r => ArrowSurface l ∧ ArrowSurface r
+  | _ => False
+termination_by structural t
+
+def requiredCalls {p : Polarity} (t : Ty Empty p) : Option RequiredCallProfile :=
+  match t with
+  | .arrow a r =>
+    match p with
+    | .producer => none
+    | .demand => some ⟨a,r⟩
+  | .inter l r =>
+    match requiredCalls l,requiredCalls r with
+    | none,r => r
+    | l,none => l
+    | some l,some r => some ⟨.union l.arguments r.arguments,.inter l.returns r.returns⟩
+  | _ => none
+termination_by structural t
+
+private def doesCalls (p : MonoTy) (q : Option RequiredCallProfile) : Prop :=
+  match q with
+  | none => True
+  | some q => ∃ pf, callProfile p = some pf ∧
+      Accepts CastTable.empty q.arguments pf.formal ∧ Accepts CastTable.empty pf.output q.returns
+
+theorem required_calls_acceptance (p : MonoTy) (target : Demand) (shape : ArrowSurface target) :
+    Accepts CastTable.empty p target ↔ doesCalls p (requiredCalls target) := by
+  cases target with
+  | param x => exact nomatch x
+  | any => exact ⟨fun _ => True.intro,fun _ => FunctionOrder.acceptsAny _ _⟩
+  | arrow input ret => exact call_profile_accepts_empty _ _ _
+  | inter l r =>
+    obtain ⟨leftShape,rightShape⟩ := shape
+    rw [Order.accepts_inter_iff,required_calls_acceptance p l leftShape,required_calls_acceptance p r rightShape]
+    cases left : requiredCalls l <;> cases right : requiredCalls r <;>
+      simp [requiredCalls,doesCalls,left,right]
+    constructor
+    · rintro ⟨⟨a,readA,entA,outA⟩,⟨b,readB,entB,outB⟩⟩
+      rw [readA] at readB
+      cases readB
+      exact ⟨a,readA,(Order.accepts_union_iff _ _ _ _).mpr ⟨entA,entB⟩,
+        (Order.accepts_inter_iff _ _ _ _).mpr ⟨outA,outB⟩⟩
+    · rintro ⟨a,read,enter,output⟩
+      obtain ⟨eA,eB⟩ := (Order.accepts_union_iff _ _ _ _).mp enter
+      obtain ⟨oA,oB⟩ := (Order.accepts_inter_iff _ _ _ _).mp output
+      exact ⟨⟨a,read,eA,oA⟩,⟨a,read,eB,oB⟩⟩
+  | _ => cases shape
+termination_by sizeOf target
+
+/-- Least producer for any intersection of arrows, once the two smaller
+extremal problems are solved. Call domains meet via the greatest
+admissible demand of their argument join; outputs use the least
+producer of their demand intersection. -/
+theorem least_producer_for_call_requirements (d : Demand) (shape : ArrowSurface d)
+    (profile : RequiredCallProfile) (read : requiredCalls d = some profile)
+    (input : Demand) (output : MonoTy)
+    (greatest : GreatestDemand profile.arguments input)
+    (least : LeastProducer profile.returns output) :
+    LeastProducer d (.arrow input output) := by
+  constructor
+  · apply (required_calls_acceptance _ _ shape).mpr
+    rw [read]
+    exact ⟨⟨input,output⟩,rfl,greatest.1,least.1⟩
+  · intro other accepted
+    have condition := (required_calls_acceptance other _ shape).mp accepted
+    rw [read] at condition
+    obtain ⟨lhs,lhsRead,canEnter,observed⟩ := condition
+    have domain := greatest.2 lhs.formal canEnter
+    have codomain := least.2 lhs.output observed
+    intro c k q h
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case call a obs =>
+      apply (call_profile_exact _ _ _ _ _).mpr
+      refine ⟨lhs,lhsRead,?_,?_⟩
+      · cases k with
+        | zero => exact True.intro
+        | succ k => exact fun test needed => h.1 test (domain CastTable.empty k test needed)
+      · cases k with
+        | zero => exact codomain c 0 obs h.2
+        | succ k => exact codomain c (k+1) obs h.2
+    all_goals cases k <;> cases h
+
+theorem at_least_two_atomic_demands_is_bottom (p : MonoTy) (x y : Head) (different : x ≠ y)
+    (seenX : Probe.holdsAt CastTable.empty 0 p (headProbe x))
+    (seenY : Probe.holdsAt CastTable.empty 0 p (headProbe y)) : producerHeads p = some [] := by
+  obtain ⟨basis,both,left⟩ := (producer_heads_exact _ _ _ _).mp seenX
+  obtain ⟨second,eq,right⟩ := (producer_heads_exact _ _ _ _).mp seenY
+  rw [both] at eq
+  cases eq
+  cases basis with
+  | nil => exact both
+  | cons head tail =>
+    exact False.elim (different
+      (((left head List.mem_cons_self).resolve_right id).symm.trans
+        ((right head List.mem_cons_self).resolve_right id)))
+
+theorem least_producer_of_incompatible_heads (x y : Head) (different : x ≠ y) :
+    LeastProducer (.inter (headType .demand x) (headType .demand y)) .never := by
+  refine ⟨Order.never_accepts_all_demands _ _,?_⟩
+  intro p accepted c k q h
+  obtain ⟨left,right⟩ := (Order.accepts_inter_iff _ _ _ _).mp accepted
+  have seenX := (atomic_acceptance_iff _ 0 _ x).mp left
+  have seenY := (atomic_acceptance_iff _ 0 _ y).mp right
+  exact bottom_profile_observes p (at_least_two_atomic_demands_is_bottom p x y different seenX seenY) c k q
+
+#print axioms greatest_demand_decouples
+#print axioms greatest_demand_for_calls
+#print axioms required_calls_acceptance
+#print axioms least_producer_for_call_requirements
+#print axioms least_producer_of_incompatible_heads
+
+private theorem head_cast_lifts (p : MonoTy) (c : CastTable) (k : Nat) (a b : Head)
+    (available : Probe.holdsAt CastTable.empty k p (headProbe a)) (new : a = b ∨ c a b) :
+    Probe.holdsAt c k p (headProbe b) := by
+  obtain ⟨heads,computed,each⟩ := (producer_heads_exact CastTable.empty k p a).mp available
+  refine (producer_heads_exact c k p b).mpr ⟨heads,computed,?_⟩
+  intro h used
+  have isA := (each h used).resolve_right id
+  subst h
+  exact new
+
+private theorem least_atomic (h : Head) : LeastProducer (headType .demand h) (headType .producer h) := by
+  constructor
+  · exact (atomic_acceptance_iff _ 0 _ _).mpr ((atom_probe_exact _ 0 .producer h h).mpr (.inl rfl))
+  · intro other passes c k q seen
+    have initial := (atomic_acceptance_iff _ k _ _).mp passes
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case int => exact head_cast_lifts other c k h .int initial ((atom_probe_exact _ _ _ _ _).mp seen)
+    case bool => exact head_cast_lifts other c k h .bool initial ((atom_probe_exact _ _ _ _ _).mp seen)
+    case unit => exact head_cast_lifts other c k h .unit initial ((atom_probe_exact _ _ _ _ _).mp seen)
+    case nominal f => exact head_cast_lifts other c k h (.nominal f) initial ((atom_probe_exact _ _ _ _ _).mp seen)
+    all_goals cases k <;> cases h <;> cases seen
+
+private def atomEnvelope (t : AtomDomain.Tree) : MonoTy :=
+  match t.heads with
+  | [] => .any
+  | h::rest => if rest.all (fun a => decide (a=h)) then headType .producer h else .never
+
+theorem atom_envelope_least (t : AtomDomain.Tree) : LeastProducer t.demand (atomEnvelope t) := by
+  cases hs : t.heads with
+  | nil =>
+    refine ⟨?_,?_⟩
+    · intro k q needed
+      have h := (AtomDomain.holds_iff t k q).mp needed
+      rw [hs] at h
+      rcases h with rfl | ⟨_,impossible,_⟩
+      · exact CastExtension.triv _ _ _
+      · cases impossible
+    · intro other _
+      simp only [atomEnvelope,hs]
+      exact any_included other
+  | cons first rest =>
+    by_cases same : rest.all (fun a => decide (a=first)) = true
+    · simp only [atomEnvelope,hs,same]
+      have member_eq : ∀ h ∈ t.heads, h = first := by
+        rw [hs]
+        intro h member
+        rcases List.mem_cons.mp member with rfl | inside
+        · rfl
+        · exact of_decide_eq_true (List.all_eq_true.mp same _ inside)
+      refine ⟨?_,?_⟩
+      · intro k q observed
+        rcases (AtomDomain.holds_iff t k q).mp observed with rfl | ⟨h,mem,rfl⟩
+        · exact CastExtension.triv _ _ _
+        · have eq := member_eq _ mem
+          subst h
+          exact (atom_probe_exact _ _ _ _ _).mpr (.inl rfl)
+      · intro other accepted
+        apply (least_atomic first).2 other
+        apply (atomic_acceptance_iff _ 0 _ _).mpr
+        exact accepted 0 _ ((AtomDomain.holds_iff t 0 _).mpr
+          (.inr ⟨first,hs ▸ List.mem_cons_self,rfl⟩))
+    · simp only [atomEnvelope,hs,same]
+      refine ⟨Order.never_accepts_all_demands _ _,?_⟩
+      intro other accepted c k q _
+      have unequal : ∃ x ∈ rest, x ≠ first := by
+        by_cases bad : ∃ x ∈ rest, x ≠ first
+        · exact bad
+        · have yes : rest.all (fun a => decide (a=first)) = true :=
+            List.all_eq_true.mpr (by
+              intro x mem
+              by_cases eq : x = first
+              · simp [eq]
+              · exact False.elim (bad ⟨x,mem,eq⟩))
+          exact False.elim (same yes)
+      obtain ⟨x,mem,unequal⟩ := unequal
+      have hx : Probe.holdsAt CastTable.empty 0 other (headProbe x) :=
+        accepted 0 _ ((AtomDomain.holds_iff t 0 _).mpr
+          (.inr ⟨x,hs ▸ List.mem_cons_of_mem _ mem,rfl⟩))
+      have hf : Probe.holdsAt CastTable.empty 0 other (headProbe first) :=
+        accepted 0 _ ((AtomDomain.holds_iff t 0 _).mpr
+          (.inr ⟨first,hs ▸ List.mem_cons_self,rfl⟩))
+      exact bottom_profile_observes other (at_least_two_atomic_demands_is_bottom other _ _ unequal hx hf) c k q
+
+def RecordSurface {p : Polarity} (t : Ty Empty p) : Prop :=
+  match t with
+  | .any | .record _ => True
+  | .inter l r => RecordSurface l ∧ RecordSurface r
+  | _ => False
+termination_by structural t
+
+private theorem atomic_read_or_tag (d : Demand) :
+    (∃ t, AtomDomain.read d = some t) ∨
+      DisjointDomain.Tag.call ∈ DisjointDomain.tags d ∨ DisjointDomain.Tag.record ∈ DisjointDomain.tags d := by
+  cases d with
+  | param x => exact nomatch x
+  | any => exact .inl ⟨.any,rfl⟩
+  | int => exact .inl ⟨.head .int,rfl⟩
+  | bool => exact .inl ⟨.head .bool,rfl⟩
+  | unit => exact .inl ⟨.head .unit,rfl⟩
+  | nominal k => exact .inl ⟨.head (.nominal k),rfl⟩
+  | never => exact .inr (.inl (by simp [DisjointDomain.tags]))
+  | arrow i o => exact .inr (.inl List.mem_cons_self)
+  | record rows => exact .inr (.inr List.mem_cons_self)
+  | inter l r =>
+    rcases atomic_read_or_tag l with ⟨a,f⟩ | leftCall | leftRecord
+    · rcases atomic_read_or_tag r with ⟨b,g⟩ | call | record
+      · exact .inl ⟨.both a b,by simp [AtomDomain.read,f,g]⟩
+      · exact .inr (.inl (List.mem_append_right _ call))
+      · exact .inr (.inr (List.mem_append_right _ record))
+    · exact .inr (.inl (List.mem_append_left _ leftCall))
+    · exact .inr (.inr (List.mem_append_left _ leftRecord))
+termination_by sizeOf d
+
+private theorem disjoint_false_keeps {d : Demand} (nonDisjoint : DisjointDomain.disjoint d = false)
+    {a b : DisjointDomain.Tag} (x : a ∈ DisjointDomain.tags d) (y : b ∈ DisjointDomain.tags d) :
+    DisjointDomain.clash a b = false := by
+  by_cases bad : DisjointDomain.clash a b = true
+  · have clash : DisjointDomain.disjoint d = true :=
+      List.any_eq_true.mpr ⟨a,x,List.any_eq_true.mpr ⟨b,y,bad⟩⟩
+    simp [nonDisjoint] at clash
+  · exact Bool.eq_false_iff.mpr bad
+
+private theorem call_tags_surface (d : Demand)
+    (all : ∀ a ∈ DisjointDomain.tags d, a = .call) : ArrowSurface d := by
+  cases d with
+  | param x => exact nomatch x
+  | any | arrow => exact True.intro
+  | inter l r =>
+    exact ⟨call_tags_surface l (fun tag h => all tag (List.mem_append_left _ h)),
+      call_tags_surface r (fun tag h => all tag (List.mem_append_right _ h))⟩
+  | never | record => cases all .record List.mem_cons_self
+  | int => cases all (.head .int) List.mem_cons_self
+  | bool => cases all (.head .bool) List.mem_cons_self
+  | unit => cases all (.head .unit) List.mem_cons_self
+  | nominal k => cases all (.head (.nominal k)) List.mem_cons_self
+termination_by sizeOf d
+
+private theorem record_tags_surface (d : Demand)
+    (all : ∀ a ∈ DisjointDomain.tags d, a = .record) : RecordSurface d := by
+  cases d with
+  | param x => exact nomatch x
+  | any | record => exact True.intro
+  | inter l r =>
+    exact ⟨record_tags_surface l (fun tag h => all tag (List.mem_append_left _ h)),
+      record_tags_surface r (fun tag h => all tag (List.mem_append_right _ h))⟩
+  | arrow => cases all .call List.mem_cons_self
+  | never => cases all .call (by simp [DisjointDomain.tags])
+  | int => cases all (.head .int) List.mem_cons_self
+  | bool => cases all (.head .bool) List.mem_cons_self
+  | unit => cases all (.head .unit) List.mem_cons_self
+  | nominal k => cases all (.head (.nominal k)) List.mem_cons_self
+termination_by sizeOf d
+
+private theorem call_mark_ensures_profile (d : Demand) (needed : .call ∈ DisjointDomain.tags d)
+    (shape : ArrowSurface d) : ∃ profile, requiredCalls d = some profile := by
+  cases d with
+  | param x => exact nomatch x
+  | any => cases needed
+  | arrow i o => exact ⟨⟨i,o⟩,rfl⟩
+  | inter l r =>
+    rcases List.mem_append.mp needed with early | late
+    · obtain ⟨lhs,left⟩ := call_mark_ensures_profile l early shape.1
+      cases right : requiredCalls r <;> simp [requiredCalls,left,right]
+    · obtain ⟨rhs,right⟩ := call_mark_ensures_profile r late shape.2
+      cases left : requiredCalls l <;> simp [requiredCalls,left,right]
+  | _ => cases shape
+termination_by sizeOf d
+
+private theorem records_mark_implies_observation (d : Demand) (shape : RecordSurface d)
+    (mem : .record ∈ DisjointDomain.tags d) (c : CastTable) (k : Nat) :
+    Probe.holdsAt c k d .records := by
+  cases d with
+  | param x => exact nomatch x
+  | any => cases mem
+  | record => cases k <;> exact True.intro
+  | inter l r =>
+    apply (Order.demand_inter_probes _ _ _ _ _).mpr
+    rcases List.mem_append.mp mem with early | late
+    · exact .inl (records_mark_implies_observation l shape.1 early c k)
+    · exact .inr (records_mark_implies_observation r shape.2 late c k)
+  | _ => cases shape
+termination_by sizeOf d
+
+private theorem least_for_disjoint (d : Demand) (bad : DisjointDomain.disjoint d = true) :
+    LeastProducer d .never := by
+  refine ⟨Order.never_accepts_all_demands _ _,?_⟩
+  intro p accepts c k probe _
+  exact DisjointDomain.universal_from_disjoint d bad c k p
+    (fun q h => FunctionOrder.holds_from_empty c k p q (accepts k q h)) probe
+
+#print axioms atom_envelope_least
+#print axioms least_for_disjoint
+
+private def atomGreat (p : MonoTy) : Demand :=
+  match producerHeads p with
+  | none => .any
+  | some [] => .never
+  | some (first::rest) =>
+    if rest.all (fun a => decide (a=first)) then headType .demand first else .any
+
+private theorem atom_great_accepts (p : MonoTy) : Accepts CastTable.empty p (atomGreat p) := by
+  cases found : producerHeads p with
+  | none => simpa [atomGreat,found] using FunctionOrder.acceptsAny CastTable.empty p
+  | some xs =>
+    cases xs with
+    | nil =>
+      exact fun k q _ => bottom_profile_observes p found CastTable.empty k q
+    | cons head rest =>
+      by_cases same : rest.all (fun a => decide (a=head)) = true
+      · simp only [atomGreat,found,same,↓reduceIte]
+        apply (atomic_acceptance_iff _ 0 _ _).mpr
+        refine (producer_heads_exact _ _ _ _).mpr ⟨head::rest,found,?_⟩
+        intro a read
+        rcases List.mem_cons.mp read with rfl | old
+        · exact .inl rfl
+        · exact .inl (of_decide_eq_true (List.all_eq_true.mp same _ old))
+      · simp [atomGreat,found,same,FunctionOrder.acceptsAny]
+
+private theorem atom_great_covers_atom (p : MonoTy) (h : Head)
+    (accepted : Accepts CastTable.empty p (headType .demand h)) :
+    DemandContainment.Includes (headType .demand h) (atomGreat p) := by
+  obtain ⟨heads,found,all⟩ := (producer_heads_exact CastTable.empty 0 p h).mp
+    ((atomic_acceptance_iff _ 0 _ _).mp accepted)
+  cases heads with
+  | nil =>
+    intro c k q _
+    simpa [atomGreat,found] using (FunctionOrder.neverProbe (p := .demand) c k q)
+  | cons first rest =>
+    have fp : first = h := (all first List.mem_cons_self).resolve_right id
+    subst first
+    have many : rest.all (fun a => decide (a=h)) = true := List.all_eq_true.mpr (fun a used =>
+      decide_eq_true ((all a (List.mem_cons_of_mem _ used)).resolve_right id))
+    simp only [atomGreat,found,many,↓reduceIte]
+    exact fun _ _ _ x => x
+
+private theorem atom_great_covers_terminal (p : MonoTy)
+    (recAbsent : recordsProfile p = false) (callAbsent : callProfile p = none)
+    (d : Demand) (accepted : Accepts CastTable.empty p d) :
+    DemandContainment.Includes d (atomGreat p) := by
+  cases d with
+  | param x => exact nomatch x
+  | never =>
+    have seeInt := accepted 0 .int True.intro
+    have seeBool := accepted 0 .bool True.intro
+    have bottom := at_least_two_atomic_demands_is_bottom p .int .bool (by decide) seeInt seeBool
+    intro c k q _
+    simpa [atomGreat,bottom] using (FunctionOrder.neverProbe (p := .demand) c k q)
+  | any => exact any_included _
+  | int => exact atom_great_covers_atom p .int accepted
+  | bool => exact atom_great_covers_atom p .bool accepted
+  | unit => exact atom_great_covers_atom p .unit accepted
+  | nominal f => exact atom_great_covers_atom p (.nominal f) accepted
+  | record _ =>
+    have bad := (records_profile_exact p CastTable.empty 0).mp (accepted 0 .records True.intro)
+    simp [recAbsent] at bad
+  | arrow i o =>
+    obtain ⟨_,bad,_,_⟩ := (call_profile_accepts_empty p i o).mp accepted
+    simp [callAbsent] at bad
+  | inter l r =>
+    obtain ⟨hl,hr⟩ := (Order.accepts_inter_iff _ _ _ _).mp accepted
+    intro c k q obs
+    rcases (Order.demand_inter_probes _ _ _ _ _).mp obs with left | right
+    · exact atom_great_covers_terminal p recAbsent callAbsent l hl c k q left
+    · exact atom_great_covers_terminal p recAbsent callAbsent r hr c k q right
+termination_by sizeOf d
+
+theorem greatest_demand_without_structural_observations (p : MonoTy)
+    (recAbsent : recordsProfile p = false) (callAbsent : callProfile p = none) :
+    GreatestDemand p (atomGreat p) :=
+  ⟨atom_great_accepts p,fun _ accepted => atom_great_covers_terminal p recAbsent callAbsent _ accepted⟩
+
+private theorem greatest_bottom (p : MonoTy) (bottom : producerHeads p = some []) :
+    GreatestDemand p .never :=
+  ⟨fun k q _ => bottom_profile_observes p bottom _ k q,
+    fun _ _ c k q _ => FunctionOrder.neverProbe c k q⟩
+
+#print axioms greatest_demand_without_structural_observations
+
+private def printRow {p : Polarity} (atLabel : Nat → Option (Ty Empty p)) :
+    List Nat → RecordTy Empty p
+  | [] => .nil
+  | label::rest =>
+    match atLabel label with
+    | none => printRow atLabel rest
+    | some value => .cons label value (printRow atLabel rest)
+
+private theorem print_row_select {p : Polarity} (atLabel : Nat → Option (Ty Empty p))
+    (labels : List Nat) (label : Nat) :
+    CastExtension.fieldAt (printRow atLabel labels) label =
+      if label ∈ labels then atLabel label else none := by
+  induction labels with
+  | nil => simp [printRow,CastExtension.fieldAt]
+  | cons key rest ih =>
+    by_cases same : key = label
+    · subst key
+      cases chosen : atLabel label <;> simp [printRow,chosen,CastExtension.fieldAt,ih]
+    · have backwards : label ≠ key := fun eq => same eq.symm
+      cases chosen : atLabel key <;>
+        simp [printRow,chosen,CastExtension.fieldAt,ih,same,backwards]
+
+private theorem row_read_member {p : Polarity} {atLabel : Nat → Option (Ty Empty p)}
+    {labels : List Nat} {l : Nat} {q : Ty Empty p}
+    (read : CastExtension.fieldAt (printRow atLabel labels) l = some q) :
+    atLabel l = some q := by
+  rw [print_row_select] at read
+  split at read
+  · exact read
+  · contradiction
+
+private theorem record_conflict (p : MonoTy) (record : recordsProfile p = true)
+    (bottom : producerHeads p ≠ some []) (d : Demand)
+    (clashes : DisjointDomain.disjoint (.inter (.record .nil) d) = true)
+    (admitted : Accepts CastTable.empty p d) : False := by
+  have each := (Order.accepts_inter_iff _ _ _ _).mpr
+    ⟨(records_acceptance_exact p).mpr record,admitted⟩
+  have intSeen := DisjointDomain.universal_from_disjoint _ clashes CastTable.empty 0 p (each 0) .int
+  have boolSeen := DisjointDomain.universal_from_disjoint _ clashes CastTable.empty 0 p (each 0) .bool
+  exact bottom (at_least_two_atomic_demands_is_bottom p .int .bool (by decide) intSeen boolSeen)
+
+private def ProducerFieldExtrema (p : MonoTy) (atLabel : Nat → Option Demand) : Prop :=
+  ∀ label,
+    match producerField p label with
+    | none => atLabel label = none
+    | some payload => ∃ d, atLabel label = some d ∧ GreatestDemand payload d
+
+private theorem record_greatest_covers (p : MonoTy)
+    (record : recordsProfile p = true) (bottom : producerHeads p ≠ some [])
+    (atLabel : Nat → Option Demand) (extrema : ProducerFieldExtrema p atLabel)
+    (d : Demand) (admitted : Accepts CastTable.empty p d) :
+    DemandContainment.Includes d (.record (printRow atLabel (writtenLabels p))) := by
+  cases d with
+  | param x => exact nomatch x
+  | any => exact any_included _
+  | never => exact False.elim (record_conflict p record bottom .never rfl admitted)
+  | int => exact False.elim (record_conflict p record bottom .int rfl admitted)
+  | bool => exact False.elim (record_conflict p record bottom .bool rfl admitted)
+  | unit => exact False.elim (record_conflict p record bottom .unit rfl admitted)
+  | nominal f => exact False.elim (record_conflict p record bottom (.nominal f) rfl admitted)
+  | arrow i o => exact False.elim (record_conflict p record bottom (.arrow i o) rfl admitted)
+  | inter l r =>
+    obtain ⟨left,right⟩ := (Order.accepts_inter_iff _ _ _ _).mp admitted
+    intro c k obs provided
+    rcases (Order.demand_inter_probes _ _ _ _ _).mp provided with hl | hr
+    · exact record_greatest_covers p record bottom atLabel extrema l left c k obs hl
+    · exact record_greatest_covers p record bottom atLabel extrema r right c k obs hr
+  | record fields =>
+    intro c k q observedAt
+    cases q
+    case field label child =>
+      obtain ⟨needed,visible,hold⟩ := (CastExtension.holds_field _ _ _ _ _).mp observedAt
+      have select (obs : Probe) (depth : Nat) (seen : Probe.holdsAt CastTable.empty depth needed obs) :
+          Probe.holdsAt CastTable.empty depth p (.field label obs) :=
+        admitted depth _ ((CastExtension.holds_field _ _ _ _ _).mpr ⟨needed,visible,seen⟩)
+      have first := (producer_field_exact CastTable.empty 0 p label .trivial).mp (select _ _ (CastExtension.triv _ _ _))
+      cases located : producerField p label with
+      | none => simp [located,observed] at first
+      | some payload =>
+        obtain ⟨w,mapRead,largest⟩ := (show ∃ d, atLabel label = some d ∧ GreatestDemand payload d by
+          simpa [located] using extrema label)
+        have upper : Accepts CastTable.empty payload needed := by
+          intro depth test seen
+          have entered := (producer_field_exact CastTable.empty depth p label test).mp (select _ _ seen)
+          simpa [located,observed] using entered
+        have written := (field_occurs_or_bottom p label payload located).resolve_left bottom
+        have printed : CastExtension.fieldAt (printRow atLabel (writtenLabels p)) label = some w := by
+          simp [print_row_select,written,mapRead]
+        exact (CastExtension.holds_field _ _ _ _ _).mpr
+          ⟨w,printed,largest.2 needed upper c k child hold⟩
+    all_goals cases k <;> exact observedAt
+termination_by sizeOf d
+
+/-- A maximal demand for a non-bottom producer record is obtained by
+constructing the maximal demand in each common visible field. -/
+theorem greatest_demand_for_record (p : MonoTy) (record : recordsProfile p = true)
+    (bottom : producerHeads p ≠ some []) (atLabel : Nat → Option Demand)
+    (extrema : ProducerFieldExtrema p atLabel) :
+    GreatestDemand p (.record (printRow atLabel (writtenLabels p))) := by
+  refine ⟨?_,fun d accepted => record_greatest_covers p record bottom atLabel extrema d accepted⟩
+  intro k obs required
+  cases obs
+  case trivial => exact CastExtension.triv _ _ _
+  case records => exact (records_profile_exact p CastTable.empty k).mpr record
+  case field label child =>
+    obtain ⟨need,printed,hold⟩ := (CastExtension.holds_field _ _ _ _ _).mp required
+    have known := row_read_member printed
+    cases found : producerField p label with
+    | none => have impossible := extrema label; simp [found,known] at impossible
+    | some payload =>
+      obtain ⟨constructed,agree,greatest⟩ := (show ∃ d, atLabel label = some d ∧ GreatestDemand payload d by
+        simpa [found] using extrema label)
+      rw [known] at agree
+      cases agree
+      apply (producer_field_exact CastTable.empty k p label child).mpr
+      simpa [found,observed] using greatest.1 k child hold
+  all_goals cases k <;> cases required
+
+def requestedLabels {p : Polarity} (t : Ty Empty p) : List Nat :=
+  match t with
+  | .record fields => RecordDecision.labels fields
+  | .inter l r => requestedLabels l ++ requestedLabels r
+  | _ => []
+termination_by structural t
+
+private theorem demand_field_written (d : Demand) (shape : RecordSurface d)
+    (label : Nat) (payload : Demand) (read : demandField d label = some payload) :
+    label ∈ requestedLabels d := by
+  cases d with
+  | param x => exact nomatch x
+  | any => cases read
+  | record fs => exact RecordDecision.labels_complete fs label payload read
+  | inter l r =>
+    obtain ⟨sL,sR⟩ := shape
+    cases left : demandField l label with
+    | none =>
+      cases right : demandField r label with
+      | none => simp [demandField,orDemand,left,right] at read
+      | some p => exact List.mem_append_right _ (demand_field_written r sR label p right)
+    | some p => exact List.mem_append_left _ (demand_field_written l sL label p left)
+  | _ => cases shape
+termination_by sizeOf d
+
+private def recordOnlyProbe : Probe → Prop
+  | .trivial | .records | .field .. => False
+  | _ => True
+
+private theorem record_demand_does_not_see_other (d : Demand) (shape : RecordSurface d)
+    (c : CastTable) (k : Nat) (probe : Probe) (other : recordOnlyProbe probe) :
+    ¬ Probe.holdsAt c k d probe := by
+  cases d with
+  | param x => exact nomatch x
+  | record | any => cases k <;> cases probe <;> simp_all [recordOnlyProbe,Probe.holdsAt,Probe.step]
+  | inter l r =>
+    intro h
+    obtain ⟨sL,sR⟩ := shape
+    rcases (Order.demand_inter_probes _ _ _ _ _).mp h with left | right
+    · exact record_demand_does_not_see_other l sL c k probe other left
+    · exact record_demand_does_not_see_other r sR c k probe other right
+  | _ => cases shape
+termination_by sizeOf d
+
+private def DemandFieldExtrema (p : Demand) (atLabel : Nat → Option MonoTy) : Prop :=
+  ∀ label,
+    match demandField p label with
+    | none => atLabel label = none
+    | some payload => ∃ t, atLabel label = some t ∧ LeastProducer payload t
+
+/-- A record requirement is met by a producer containing every requested
+field, using a least observable producer in each merged field. -/
+theorem least_producer_for_record_requirements (d : Demand) (shape : RecordSurface d)
+    (mark : DisjointDomain.Tag.record ∈ DisjointDomain.tags d) (atLabel : Nat → Option MonoTy)
+    (extrema : DemandFieldExtrema d atLabel) :
+    LeastProducer d (.record (printRow atLabel (requestedLabels d))) := by
+  constructor
+  · intro k q observedAt
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case records => cases k <;> exact True.intro
+    case field label child =>
+      have fromD := (demand_field_exact CastTable.empty k d label child).mp observedAt
+      cases demandRead : demandField d label with
+      | none => simp [demandRead,observed] at fromD
+      | some req =>
+        obtain ⟨made,selected,least⟩ := (show ∃ t, atLabel label = some t ∧ LeastProducer req t by
+          simpa [demandRead] using extrema label)
+        have written := demand_field_written d shape label req demandRead
+        exact (CastExtension.holds_field _ _ _ _ _).mpr
+          ⟨made,by simp [print_row_select,written,selected],least.1 k child (by simpa [demandRead,observed] using fromD)⟩
+    case int => exact False.elim (record_demand_does_not_see_other d shape _ k .int True.intro observedAt)
+    case bool => exact False.elim (record_demand_does_not_see_other d shape _ k .bool True.intro observedAt)
+    case unit => exact False.elim (record_demand_does_not_see_other d shape _ k .unit True.intro observedAt)
+    case nominal f => exact False.elim (record_demand_does_not_see_other d shape _ k (.nominal f) True.intro observedAt)
+    case call arg probe => exact False.elim (record_demand_does_not_see_other d shape _ k (.call arg probe) True.intro observedAt)
+  · intro other granted c k q observedAt
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case records =>
+      have probe := records_mark_implies_observation d shape mark CastTable.empty 0
+      exact (records_profile_exact other c k).mpr
+        ((records_profile_exact other CastTable.empty 0).mp (granted 0 .records probe))
+    case field label obs =>
+      obtain ⟨output,seen,ready⟩ := (CastExtension.holds_field _ _ _ _ _).mp observedAt
+      have outputRead := row_read_member seen
+      cases leading : demandField d label with
+      | none => have clash := extrema label; simp [leading,outputRead] at clash
+      | some req =>
+        obtain ⟨made,selected,least⟩ := (show ∃ t, atLabel label = some t ∧ LeastProducer req t by
+          simpa [leading] using extrema label)
+        rw [outputRead] at selected
+        cases selected
+        have get (depth : Nat) (probe : Probe) (given : Probe.holdsAt CastTable.empty depth req probe) :
+            Probe.holdsAt CastTable.empty depth other (.field label probe) :=
+          granted depth _ ((demand_field_exact _ _ _ _ _).mpr
+            (by simpa [leading,observed] using given))
+        have hit := (producer_field_exact CastTable.empty 0 other label .trivial).mp
+          (get 0 _ (CastExtension.triv _ _ _))
+        cases choose : producerField other label with
+        | none => simp [choose,observed] at hit
+        | some got =>
+          have accepted : Accepts CastTable.empty got req := by
+            intro i probe shown
+            have yes := (producer_field_exact CastTable.empty i other label probe).mp (get i probe shown)
+            simpa [choose,observed] using yes
+          apply (producer_field_exact c k other label obs).mpr
+          simpa [choose,observed] using least.2 got accepted c k obs ready
+    all_goals cases k <;> cases observedAt
+
+#print axioms greatest_demand_for_record
+#print axioms least_producer_for_record_requirements
+
+mutual
+  def canonicalHeight {p : Polarity} (t : Ty Empty p) : Nat :=
+    match t with
+    | .record fields => canonicalRowHeight fields + 1
+    | .arrow input output => max (canonicalHeight input) (canonicalHeight output) + 1
+    | .union l r => max (canonicalHeight l) (canonicalHeight r)
+    | .inter l r => max (canonicalHeight l) (canonicalHeight r)
+    | _ => 0
+  termination_by structural t
+
+  def canonicalRowHeight {p : Polarity} (fields : RecordTy Empty p) : Nat :=
+    match fields with
+    | .nil => 0
+    | .cons _ value rest => max (canonicalHeight value) (canonicalRowHeight rest)
+  termination_by structural fields
+end
+
+private theorem canon_visible_height {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
+    (value : Ty Empty p) (found : CastExtension.fieldAt fields label = some value) :
+    canonicalHeight value ≤ canonicalRowHeight fields := by
+  revert value found
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun p fs => ∀ (t : Ty Empty p),
+      CastExtension.fieldAt fs label = some t → canonicalHeight t ≤ canonicalRowHeight fs)
+    (t := fields)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p t found; simp [CastExtension.fieldAt] at found
+  case cons =>
+    intro p key t tail _ ih wanted found
+    by_cases same : key = label
+    · have eq : t = wanted := by simpa [CastExtension.fieldAt,same] using found
+      subst wanted
+      exact Nat.le_max_left _ _
+    · have locate : CastExtension.fieldAt tail label = some wanted := by
+        simpa [CastExtension.fieldAt,same] using found
+      exact Nat.le_trans (ih _ locate) (Nat.le_max_right _ _)
+
+theorem canonical_field_progress (t : MonoTy) (label : Nat) (q : MonoTy)
+    (found : producerField t label = some q) :
+    canonicalHeight q < canonicalHeight t ∨ producerHeads t = some [] ∧ canonicalHeight q = 0 := by
+  cases t with
+  | param x => exact nomatch x
+  | never =>
+    cases found
+    exact .inr ⟨rfl,rfl⟩
+  | record fields =>
+    exact .inl (Nat.lt_succ_of_le (canon_visible_height fields label q found))
+  | union l r =>
+    cases first : producerField l label <;> cases last : producerField r label <;>
+      simp [producerField,andProducer,first,last] at found
+    subst q
+    have merged := merge_progress (canonical_field_progress l _ _ first) (canonical_field_progress r _ _ last)
+    rcases merged with progress | ⟨⟨bl,br⟩,zero⟩
+    · exact .inl progress
+    · exact .inr ⟨by simp [producerHeads,bl,br],zero⟩
+  | _ => simp [producerField] at found
+termination_by sizeOf t
+
+theorem canonical_call_progress (t : MonoTy) (q : CallProfile) (found : callProfile t = some q) :
+    (canonicalHeight q.formal < canonicalHeight t ∨ producerHeads t = some [] ∧ canonicalHeight q.formal = 0) ∧
+    (canonicalHeight q.output < canonicalHeight t ∨ producerHeads t = some [] ∧ canonicalHeight q.output = 0) := by
+  cases t with
+  | param x => exact nomatch x
+  | never =>
+    cases found
+    exact ⟨.inr ⟨rfl,rfl⟩,.inr ⟨rfl,rfl⟩⟩
+  | arrow i o =>
+    cases found
+    exact ⟨.inl (Nat.lt_succ_of_le (Nat.le_max_left _ _)),
+      .inl (Nat.lt_succ_of_le (Nat.le_max_right _ _))⟩
+  | union l r =>
+    cases first : callProfile l <;> cases last : callProfile r <;>
+      simp [callProfile,first,last] at found
+    subst q
+    obtain ⟨fL,oL⟩ := canonical_call_progress l _ first
+    obtain ⟨fR,oR⟩ := canonical_call_progress r _ last
+    constructor
+    · rcases merge_progress fL fR with h | ⟨⟨bL,bR⟩,z⟩
+      · exact .inl h
+      · exact .inr ⟨by simp [producerHeads,bL,bR],z⟩
+    · rcases merge_progress oL oR with h | ⟨⟨bL,bR⟩,z⟩
+      · exact .inl h
+      · exact .inr ⟨by simp [producerHeads,bL,bR],z⟩
+  | _ => simp [callProfile] at found
+termination_by sizeOf t
+
+theorem canonical_required_call_progress (d : Demand) (q : RequiredCallProfile) (found : requiredCalls d = some q) :
+    canonicalHeight q.arguments < canonicalHeight d ∧ canonicalHeight q.returns < canonicalHeight d := by
+  cases d with
+  | param x => exact nomatch x
+  | arrow input result =>
+    cases found
+    exact ⟨Nat.lt_succ_of_le (Nat.le_max_left _ _),Nat.lt_succ_of_le (Nat.le_max_right _ _)⟩
+  | inter l r =>
+    cases first : requiredCalls l <;> cases last : requiredCalls r <;>
+      simp [requiredCalls,first,last] at found
+    · subst q
+      obtain ⟨a,b⟩ := canonical_required_call_progress r _ last
+      exact ⟨Nat.lt_of_lt_of_le a (Nat.le_max_right _ _),Nat.lt_of_lt_of_le b (Nat.le_max_right _ _)⟩
+    · subst q
+      obtain ⟨a,b⟩ := canonical_required_call_progress l _ first
+      exact ⟨Nat.lt_of_lt_of_le a (Nat.le_max_left _ _),Nat.lt_of_lt_of_le b (Nat.le_max_left _ _)⟩
+    · subst q
+      obtain ⟨argL,outL⟩ := canonical_required_call_progress l _ first
+      obtain ⟨argR,outR⟩ := canonical_required_call_progress r _ last
+      exact ⟨Nat.max_lt.mpr ⟨Nat.lt_of_lt_of_le argL (Nat.le_max_left _ _),
+        Nat.lt_of_lt_of_le argR (Nat.le_max_right _ _)⟩,
+        Nat.max_lt.mpr ⟨Nat.lt_of_lt_of_le outL (Nat.le_max_left _ _),
+          Nat.lt_of_lt_of_le outR (Nat.le_max_right _ _)⟩⟩
+  | _ => simp [requiredCalls] at found
+termination_by sizeOf d
+
+theorem canonical_demand_field_progress (d : Demand) (shape : RecordSurface d)
+    (label : Nat) (q : Demand) (found : demandField d label = some q) :
+    canonicalHeight q < canonicalHeight d := by
+  cases d with
+  | param x => exact nomatch x
+  | any => cases found
+  | record fields =>
+    exact Nat.lt_succ_of_le (canon_visible_height fields label q found)
+  | inter l r =>
+    obtain ⟨sL,sR⟩ := shape
+    cases first : demandField l label <;> cases last : demandField r label <;>
+      simp [demandField,orDemand,first,last] at found
+    · subst q
+      exact Nat.lt_of_lt_of_le (canonical_demand_field_progress r sR _ _ last) (Nat.le_max_right _ _)
+    · subst q
+      exact Nat.lt_of_lt_of_le (canonical_demand_field_progress l sL _ _ first) (Nat.le_max_left _ _)
+    · subst q
+      exact Nat.max_lt.mpr
+        ⟨Nat.lt_of_lt_of_le (canonical_demand_field_progress l sL _ _ first) (Nat.le_max_left _ _),
+          Nat.lt_of_lt_of_le (canonical_demand_field_progress r sR _ _ last) (Nat.le_max_right _ _)⟩
+  | _ => cases shape
+termination_by sizeOf d
+
+private theorem required_profile_has_call_mark (d : Demand) (p : RequiredCallProfile)
+    (read : requiredCalls d = some p) : DisjointDomain.Tag.call ∈ DisjointDomain.tags d := by
+  cases d with
+  | param x => exact nomatch x
+  | arrow i o => exact List.mem_cons_self
+  | inter l r =>
+    cases first : requiredCalls l <;> cases last : requiredCalls r <;>
+      simp [requiredCalls,first,last] at read
+    · exact List.mem_append_right _ (required_profile_has_call_mark r _ last)
+    · exact List.mem_append_left _ (required_profile_has_call_mark l _ first)
+    · exact List.mem_append_left _ (required_profile_has_call_mark l _ first)
+  | _ => simp [requiredCalls] at read
+termination_by sizeOf d
+
+private theorem surface_for_required_calls (d : Demand)
+    (notClash : DisjointDomain.disjoint d = false) (p : RequiredCallProfile)
+    (read : requiredCalls d = some p) : ArrowSurface d := by
+  apply call_tags_surface
+  intro tag h
+  have no := disjoint_false_keeps notClash (required_profile_has_call_mark d p read) h
+  cases tag <;> simp_all [DisjointDomain.clash]
+
+private theorem leftover_records (d : Demand) (notClash : DisjointDomain.disjoint d = false)
+    (notAtomic : AtomDomain.read d = none) (notCall : requiredCalls d = none) :
+    RecordSurface d ∧ DisjointDomain.Tag.record ∈ DisjointDomain.tags d := by
+  have rmem : DisjointDomain.Tag.record ∈ DisjointDomain.tags d := by
+    rcases atomic_read_or_tag d with ⟨tree,actual⟩ | call | record
+    · simp [notAtomic] at actual
+    · have only := call_tags_surface d (fun tag seen => by
+        have no := disjoint_false_keeps notClash call seen
+        cases tag <;> simp_all [DisjointDomain.clash])
+      obtain ⟨_,yes⟩ := call_mark_ensures_profile d call only
+      simp [notCall] at yes
+    · exact record
+  refine ⟨record_tags_surface _ ?_,rmem⟩
+  intro tag seen
+  have no := disjoint_false_keeps notClash rmem seen
+  cases tag <;> simp_all [DisjointDomain.clash]
+
+#print axioms canonical_call_progress
+#print axioms canonical_demand_field_progress
+
+
+mutual
+  private def greatestWithin : Nat → MonoTy → Demand
+    | 0,_ => .any
+    | n+1,p =>
+      if producerHeads p = some [] then .never
+      else if recordsProfile p then
+        .record (printRow (fun label => (producerField p label).map (greatestWithin n)) (writtenLabels p))
+      else
+        match callProfile p with
+        | some profile => .arrow (leastWithin n profile.formal) (greatestWithin n profile.output)
+        | none => atomGreat p
+  private def leastWithin : Nat → Demand → MonoTy
+    | 0,_ => .never
+    | n+1,d =>
+      if DisjointDomain.disjoint d then .never
+      else
+        match AtomDomain.read d with
+        | some tree => atomEnvelope tree
+        | none =>
+          match requiredCalls d with
+          | some profile => .arrow (greatestWithin n profile.arguments) (leastWithin n profile.returns)
+          | none =>
+            .record (printRow (fun label => (demandField d label).map (leastWithin n)) (requestedLabels d))
+end
+
+private theorem extrema_within (n : Nat) :
+    (∀ p : MonoTy, canonicalHeight p < n → GreatestDemand p (greatestWithin n p)) ∧
+    (∀ d : Demand, canonicalHeight d < n → LeastProducer d (leastWithin n d)) := by
+  induction n with
+  | zero => exact ⟨fun _ h => False.elim (Nat.not_lt_zero _ h),fun _ h => False.elim (Nat.not_lt_zero _ h)⟩
+  | succ n ih =>
+    obtain ⟨great,least⟩ := ih
+    constructor
+    · intro p size
+      by_cases bottom : producerHeads p = some []
+      · simpa [greatestWithin,bottom] using greatest_bottom p bottom
+      cases record : recordsProfile p with
+      | true =>
+        rw [greatestWithin,ite_eq_right bottom,ite_eq_left record]
+        apply greatest_demand_for_record p record bottom
+        intro label
+        cases located : producerField p label with
+        | none => simp [located]
+        | some payload =>
+          have down := (canonical_field_progress p label payload located).resolve_right (fun h => bottom h.1)
+          exact ⟨greatestWithin n payload,by simp [located],
+            great payload (Nat.lt_of_lt_of_le down (Nat.lt_succ_iff.mp size))⟩
+      | false =>
+        cases read : callProfile p with
+        | none =>
+          simpa [greatestWithin,bottom,record,read] using greatest_demand_without_structural_observations p record read
+        | some profile =>
+          obtain ⟨inputOr,outputOr⟩ := canonical_call_progress p profile read
+          have input := inputOr.resolve_right (fun h => bottom h.1)
+          have output := outputOr.resolve_right (fun h => bottom h.1)
+          have upper := Nat.lt_succ_iff.mp size
+          simpa [greatestWithin,bottom,record,read] using
+            greatest_demand_for_calls p profile read bottom _ _
+              (least profile.formal (Nat.lt_of_lt_of_le input upper))
+              (great profile.output (Nat.lt_of_lt_of_le output upper))
+    · intro d size
+      cases clash : DisjointDomain.disjoint d with
+      | true => simpa [leastWithin,clash] using least_for_disjoint d clash
+      | false =>
+        cases atom : AtomDomain.read d with
+        | some tree =>
+          have exactTree := AtomDomain.read_type d tree atom
+          simpa [leastWithin,clash,atom] using (by rw [exactTree]; exact atom_envelope_least tree : LeastProducer d (atomEnvelope tree))
+        | none =>
+          cases read : requiredCalls d with
+          | some profile =>
+            obtain ⟨input,output⟩ := canonical_required_call_progress d profile read
+            have upper := Nat.lt_succ_iff.mp size
+            simpa [leastWithin,clash,atom,read] using
+              least_producer_for_call_requirements d (surface_for_required_calls d clash profile read) profile read _ _
+                (great profile.arguments (Nat.lt_of_lt_of_le input upper))
+                (least profile.returns (Nat.lt_of_lt_of_le output upper))
+          | none =>
+            obtain ⟨shape,mark⟩ := leftover_records d clash atom read
+            simp only [leastWithin,clash,Bool.false_eq_true,ite_false,atom,read]
+            apply least_producer_for_record_requirements d shape mark
+            intro label
+            cases located : demandField d label with
+            | none => simp [located]
+            | some payload =>
+              have down := canonical_demand_field_progress d shape label payload located
+              exact ⟨leastWithin n payload,by simp [located],
+                least payload (Nat.lt_of_lt_of_le down (Nat.lt_succ_iff.mp size))⟩
+
+/-- Closed demand of greatest observation inclusion among demands admitted by `p`
+at the empty cast table. Recursive depth is derived from the input type. -/
+def canonicalGreat (p : MonoTy) : Demand :=
+  greatestWithin (canonicalHeight p + 1) p
+
+/-- Closed producer of least observation inclusion among producers admitted by `d`
+at the empty cast table. Recursive depth is derived from the input type. -/
+def canonicalLeast (d : Demand) : MonoTy :=
+  leastWithin (canonicalHeight d + 1) d
+
+theorem canonical_greatest (p : MonoTy) : GreatestDemand p (canonicalGreat p) :=
+  (extrema_within _).1 p (Nat.lt_succ_self _)
+
+theorem canonical_least (d : Demand) : LeastProducer d (canonicalLeast d) :=
+  (extrema_within _).2 d (Nat.lt_succ_self _)
+
+#print axioms canonicalGreat
+#print axioms canonicalLeast
+#print axioms canonical_greatest
+#print axioms canonical_least
+
+
+/-- For any finite collection of closed lower and upper producers, one
+admissible demand covers every upper exactly when the canonical greatest
+demand of the joined lowers covers every upper. The remaining comparison
+retains its full cast-table and observation-depth quantifiers. -/
+theorem closed_boundary_iff (lower upper : List MonoTy) :
+    (∃ d : Demand, (∀ p ∈ lower, Accepts CastTable.empty p d) ∧
+      (∀ q ∈ upper, ObsCoherent d q)) ↔
+    ∀ q ∈ upper, ObsCoherent (canonicalGreat (joinLower lower)) q := by
+  have best := canonical_greatest (joinLower lower)
+  constructor
+  · rintro ⟨d,fits,covers⟩ q member c k obs hit
+    exact best.2 d ((join_lower_exact _ _).mpr fits) c k obs (covers q member c k obs hit)
+  · exact fun needs => ⟨canonicalGreat (joinLower lower),(join_lower_exact _ _).mp best.1,needs⟩
+
+theorem canonical_bridge_iff (source target : MonoTy) :
+    FullBridge source target ↔ ObsCoherent (canonicalGreat source) target :=
+  greatest_demand_decouples (canonical_greatest source) target
+
+#print axioms closed_boundary_iff
+#print axioms canonical_bridge_iff
+
+
+/-- A uniform saturated-slot refutation.  A subtype row cannot be read
+as arbitrary probe inclusion.  The chosen probe must be realized by one
+closed demand that the upper producer accepts in the very same cast
+table.  This premise is enough to carry the probe across that row. -/
+theorem saturated_slot_refutes_via_demand (s : Scheme) (i : Fin s.parameters)
+    (target : MonoTy) (found : target ∈ (saturate s).filterMap (fromProducerSlot i))
+    (table : CastTable) (test : Demand) (depth : Nat) (probe : Probe)
+    (realizes : Probe.holdsAt CastTable.empty depth test probe)
+    (targetAccepts : Accepts table target test)
+    (missing : ¬ Probe.holdsAt table depth
+      (canonicalGreat (joinLower ((saturate s).filterMap (toDemandSlot i)))) probe) :
+    ¬ ∃ t, s.Instance t := by
+  rintro ⟨t,typed⟩
+  obtain ⟨a,model,_⟩ := (saturate_instance_exact s t).mp typed
+  have coherent := ((model_exact s a).mp ((saturate_model_exact s a).mp model)).1
+  let lower := (saturate s).filterMap (toDemandSlot i)
+  have each : ∀ p ∈ lower, Accepts CastTable.empty p (a .demand i) := by
+    intro p member
+    obtain ⟨row,used,read⟩ := List.mem_filterMap.mp member
+    exact to_slot_sound a i read (model row used)
+  obtain ⟨row,used,read⟩ := List.mem_filterMap.mp found
+  have above : Accepts table (a .producer i) test := by
+    unfold fromProducerSlot at read
+    split at read
+    · rename_i slot body
+      split at read
+      · rename_i eq
+        cases read
+        subst slot
+        have good := model _ used
+        exact good table test (fun k q h => least_view a body table k q (targetAccepts k q h))
+      · contradiction
+    · contradiction
+  have admitted := (join_lower_exact lower _).mpr each
+  have largest := canonical_greatest (joinLower lower)
+  exact missing (largest.2 _ admitted table depth probe (coherent i table depth probe (above depth probe realizes)))
+
+#print axioms saturated_slot_refutes_via_demand
+
 end Yulang.Goal.ConstraintLanguage
