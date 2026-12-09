@@ -739,6 +739,69 @@ theorem principal_if_complete (h : Complete Impl.infer) : Principal Impl.infer :
   obtain ⟨inst, hInst, lower⟩ := returned_is_principal env expr out actual type typed
   exact ⟨out,inst,actual,hInst,lower⟩
 
+
+/-- Construction needs no model search after the children have returned.
+Every written field, including a later duplicate label, has its own
+typing premise in the unchanged declarative judgment. -/
+theorem complete_record (env : Env) (fields : List (Nat × Expr)) (t : MonoTy)
+    (typed : Typing env (.record fields) t)
+    (children : ∀ entry ∈ fields, ∀ u, Typing env entry.2 u →
+      ∃ s, Impl.infer env entry.2 = .ok s) :
+    ∃ s, Impl.infer env (.record fields) = .ok s := by
+  have each (fs : List (Nat × Expr)) (row : RecordTy Empty .producer)
+      (parts : FieldsTyping env.enums (env.locals.map Binding.signature) fs row) :
+      ∀ entry ∈ fs, ∃ u, Typing env entry.2 u := by
+    induction fs generalizing row with
+    | nil => simp
+    | cons entry tail ih =>
+      rcases entry with ⟨label,term⟩
+      cases parts with
+      | cons head rest =>
+        intro q member
+        rcases List.mem_cons.mp member with rfl | later
+        · exact ⟨_,head⟩
+        · exact ih _ rest q later
+  obtain ⟨row,parts⟩ := record_fields_typed env fields t typed
+  apply (Impl.infer_record_accepts_iff env fields).mpr
+  intro entry member
+  obtain ⟨u,derivable⟩ := each fields row parts entry member
+  exact children entry member u derivable
+
+/-- If the actual receiver scheme is principal, a declarative projection
+provides a finite model of the exact projection constraints. The fresh
+output slot is not assumed to be inhabited before using that derivation. -/
+theorem projection_packet_has_model (env : Env) (source : Expr) (label : Nat) (s : Scheme)
+    (receiver : Impl.infer env source = .ok s) (t : MonoTy)
+    (typed : Typing env (.field source label) t) :
+    ∃ u, (Records.bounded s label).Instance u ∧ Subtype u t := by
+  obtain ⟨u,asRecord,lower⟩ := field_source_typed env source label t typed
+  obtain ⟨value,fromSource,bound⟩ :=
+    returned_is_principal env source s receiver (.record (.cons label u .nil)) asRecord
+  exact ⟨u,Records.bounded_pack s label value u fromSource bound,lower⟩
+
+/-- The field step as used by the public entry: after receiver completeness,
+only support of its actual bounded packet is needed. No witness or solver
+success is an input to this induction step. -/
+theorem complete_normalized_field (env : Env) (source : Expr) (label : Nat) (s : Scheme)
+    (receiver : Impl.infer env source = .ok s)
+    (supported : GraphNormalize.supported (Records.bounded s label) = true)
+    (t : MonoTy) (typed : Typing env (.field source label) t) :
+    ∃ out, Impl.infer env (.field source label) = .ok out := by
+  obtain ⟨u,inst,_⟩ := projection_packet_has_model env source label s receiver t typed
+  let packet := Records.bounded s label
+  have ready := GraphNormalize.positive_complete packet supported ⟨u,inst⟩
+  have witness : LexicalWitness.hasWitness packet = true := by
+    cases early : LexicalWitness.exactGraph packet with
+    | none => exact LexicalWitness.decided_normalized _ true early ready
+    | some v =>
+      cases v
+      · exact False.elim (LexicalWitness.exact_graph_negative packet early ⟨u,inst⟩)
+      · exact LexicalWitness.decided_original _ true early
+  rw [Impl.infer_field_eq,receiver]
+  cases direct : Records.project s label with
+  | none => exact ⟨packet,by simp [Impl.select,direct,witness,packet]⟩
+  | some p => exact ⟨p,by simp [Impl.select,direct]⟩
+
 /-- A genuine completeness step at the application entry: when both
 children returned, the function packet has an arrow head and the combined
 packet is closed with supported closed bounds, a declarative application

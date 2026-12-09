@@ -3,6 +3,7 @@ import Goal.GraphStructural
 import Goal.GraphClosedCall
 import Goal.GraphDomainClosure
 import Goal.Lexical
+import Goal.ProjectionGraph
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -259,10 +260,50 @@ theorem finish_record_bridge_exact (s : Scheme) :
       simpa [finishRecordBridge,changed,step,someModel] using
         (GraphFreeDemand.shrink_equisatisfiable residual).trans old
 
+
+/-- A positive record path can pin the producer view of a polymorphic
+argument variable, even while its demand view is read at a call site.
+Reduce both together before asking the final finite graph. -/
+def finishSignedProjection (s : Scheme) : Option Scheme :=
+  if FiniteGraphPacket.supported s then some s else
+    match ProjectionGraph.SignedPaths.prepare s with
+    | none => some s
+    | some prepared => (view prepared).map GraphFreeDemand.shrink
+
+theorem finish_signed_projection_exact (s : Scheme) :
+    someModel (finishSignedProjection s) ↔ ∃ t, s.Instance t := by
+  by_cases direct : FiniteGraphPacket.supported s = true
+  · simp [finishSignedProjection,direct,someModel]
+  · cases tried : ProjectionGraph.SignedPaths.prepare s with
+    | none => simp [finishSignedProjection,direct,tried,someModel]
+    | some prepared =>
+      have transfer := (structural_model prepared).trans
+        (ProjectionGraph.SignedPaths.prepare_equisatisfiable s prepared tried)
+      cases flat : view prepared with
+      | none => simpa [finishSignedProjection,direct,tried,flat,someModel] using transfer
+      | some residual =>
+        have valid : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
+          simpa [flat,someModel] using transfer
+        simpa [finishSignedProjection,direct,tried,flat,someModel] using
+          (GraphFreeDemand.shrink_equisatisfiable residual).trans valid
+
+def finishStructure (s : Scheme) : Option Scheme :=
+  (finishRecordBridge s).bind finishSignedProjection
+
+theorem finish_structure_exact (s : Scheme) :
+    someModel (finishStructure s) ↔ ∃ t, s.Instance t := by
+  have bridge := finish_record_bridge_exact s
+  cases produced : finishRecordBridge s with
+  | none => simpa [finishStructure,produced,someModel] using bridge
+  | some residual =>
+    have bridgeModel : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
+      simpa [produced,someModel] using bridge
+    simpa [finishStructure,produced] using (finish_signed_projection_exact residual).trans bridgeModel
+
 def working (s : Scheme) : Option Scheme :=
   match view s with
   | none => none
-  | some r => (settle (min 16 (s.parameters+1)) r).bind finishRecordBridge
+  | some r => (settle (min 16 (s.parameters+1)) r).bind finishStructure
 
 theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
   refine Iff.trans ?_ (structural_model s)
@@ -276,7 +317,7 @@ theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance
       have prior : (∃ t, remaining.Instance t) ↔ ∃ t, residual.Instance t := by
         simpa [refined,someModel] using valid
       simpa [working,seen,refined,someModel] using
-        (finish_record_bridge_exact remaining).trans prior
+        (finish_structure_exact remaining).trans prior
 
 def supported (s : Scheme) : Bool :=
   match working s with

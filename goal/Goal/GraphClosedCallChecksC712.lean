@@ -1,3 +1,4 @@
+import Goal.ApplyPrincipal
 import Goal.GraphFreeDemandChecksC712
 import Goal.CaseArgumentChecksC711
 
@@ -161,3 +162,197 @@ abbrev usedRecordCeiling : Scheme :=
 #print axioms closed_call_source_typed
 
 end Yulang.Goal.GraphClosedCallChecksC712
+
+namespace Yulang.Goal.IdentityProjection
+abbrev idSig : Signature := ⟨1,.arrow (.param 0) (.param 0)⟩
+abbrev env : Env := ⟨[idSig],[]⟩
+abbrev ctx : List Binding := [.parameter .int,.signature idSig]
+abbrev recordInt (label : Nat) : MonoTy := .record (.cons label .int .nil)
+abbrev nestedInt : MonoTy := .record (.cons 0 (recordInt 1) .nil)
+abbrev shallowValue : Expr := .record [(0,.var 0)]
+abbrev nestedValue : Expr := .record [(0,.record [(1,.var 0)])]
+abbrev chooseId : Expr := .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+abbrev shallow : Expr := .lam (.field (.app chooseId shallowValue) 0)
+abbrev nested : Expr := .lam (.field (.field (.app chooseId nestedValue) 0) 1)
+
+theorem case_identity_typed_in (γ : List Binding) (inScope : γ[1]? = some (.signature idSig))
+    (ty : MonoTy) :
+    LocalTyping [] γ chooseId (.arrow (PolarView.demandView ty) ty : MonoTy) := by
+  let a : (p : Polarity) → Fin 1 → Ty Empty p := fun p _ =>
+    match p with | .producer => ty | .demand => PolarView.demandView ty
+  have instantiated : Signature.Instance idSig (.arrow (PolarView.demandView ty) ty) := by
+    exact ⟨a,fun _ => PolarView.demandView_guarantees ty,by simp [idSig],rfl⟩
+  have child : LocalTyping [] γ (.var 1) (.arrow (PolarView.demandView ty) ty : MonoTy) :=
+    LocalTyping.var inScope (BindingTyping.signature instantiated)
+  exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+    (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+    (ArmsTyping.cons (locals := []) rfl child (ArmsTyping.cons (locals := []) rfl child ArmsTyping.nil))
+
+theorem case_identity_typed (ty : MonoTy) :
+    LocalTyping [] ctx chooseId (.arrow (PolarView.demandView ty) ty : MonoTy) :=
+  case_identity_typed_in ctx rfl ty
+
+theorem captured_int : LocalTyping [] ctx (.var 0) (.int : MonoTy) :=
+  LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.int : MonoTy)))
+
+theorem shallow_typed : Typing env shallow (.arrow .int .int) := by
+  have recordTyped : LocalTyping [] ctx shallowValue (recordInt 0) :=
+    LocalTyping.record (FieldsTyping.cons captured_int FieldsTyping.nil)
+  have arg : LocalTyping [] ctx shallowValue (PolarView.demandView (recordInt 0)) :=
+    LocalTyping.check recordTyped ((GroundCheck.accepts_iff _ _).mp rfl)
+  exact LocalTyping.lam (LocalTyping.field (LocalTyping.app (case_identity_typed (recordInt 0)) arg))
+
+theorem nested_typed : Typing env nested (.arrow .int .int) := by
+  have recordTyped : LocalTyping [] ctx nestedValue nestedInt :=
+    LocalTyping.record (FieldsTyping.cons
+      (LocalTyping.record (FieldsTyping.cons captured_int FieldsTyping.nil)) FieldsTyping.nil)
+  have arg : LocalTyping [] ctx nestedValue (PolarView.demandView nestedInt) :=
+    LocalTyping.check recordTyped ((GroundCheck.accepts_iff _ _).mp rfl)
+  exact LocalTyping.lam (LocalTyping.field
+    (LocalTyping.field (LocalTyping.app (case_identity_typed nestedInt) arg)))
+
+def accepted (e : Expr) : Bool :=
+  match Impl.infer env e with | .ok _ => true | .error _ => false
+
+/-- The original linked packet is now accepted. The shape preparation
+does not replace the scheme that callers instantiate. -/
+theorem shallow_returns_principal :
+    ∃ s, Impl.infer env shallow = .ok s ∧
+      ∀ t, Typing env shallow t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : accepted shallow = true := by cbv
+  cases ret : Impl.infer env shallow with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error why => simp [accepted,ret] at ok
+
+theorem nested_returns_principal :
+    ∃ s, Impl.infer env nested = .ok s ∧
+      ∀ t, Typing env nested t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : accepted nested = true := by cbv
+  cases ret : Impl.infer env nested with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error why => simp [accepted,ret] at ok
+
+def wrongLabel : Expr := .lam (.field (.app chooseId shallowValue) 1)
+
+#guard (SharedSourceChecksC711.raw env shallow).any (fun p => GraphNormalize.decision p == some true)
+#guard (SharedSourceChecksC711.raw env nested).any (fun p => GraphNormalize.decision p == some true)
+#guard (SharedSourceChecksC711.raw env wrongLabel).any (fun p =>
+  GraphNormalize.decision p == some false)
+#guard !accepted wrongLabel
+
+abbrev labelledCycle : Scheme :=
+  ⟨1,[.subtype (.param 0) (.record (.cons 0 (.param 0) .nil))],.param 0⟩
+
+abbrev coupledProjection : Scheme :=
+  ⟨2,[.accepts (.record (.cons 0 (.param 0) .nil)) (.param 0),
+      .subtype (.param 0) (.record (.cons 0 (.param 1) .nil))],.param 1⟩
+
+#guard (ProjectionGraph.SignedPaths.prepare labelledCycle).isNone
+#guard (ProjectionGraph.SignedPaths.prepare coupledProjection).isNone
+
+#print axioms shallow_returns_principal
+#print axioms nested_returns_principal
+#print axioms ProjectionGraph.SignedPaths.prepare_equisatisfiable
+#print axioms shallow_typed
+#print axioms nested_typed
+
+
+abbrev pairTy : MonoTy := .record (.cons 0 .int (.cons 1 .bool .nil))
+abbrev pairRhs : Expr := .app chooseId (.record [(0,.var 0),(1,.lit (.bool true))])
+abbrev bothFields : Expr :=
+  .record [(0,.field (.var 0) 0),(1,.field (.var 0) 1)]
+abbrev forked : Expr := .lam (.letE pairRhs bothFields)
+
+theorem forked_typed : Typing env forked (.arrow .int pairTy) := by
+  have valueTyped : LocalTyping [] ctx
+      (.record [(0,.var 0),(1,.lit (.bool true))]) pairTy :=
+    LocalTyping.record (FieldsTyping.cons captured_int
+      (FieldsTyping.cons (LocalTyping.lit (value := .bool true)) FieldsTyping.nil))
+  have input := LocalTyping.check valueTyped
+    ((GroundCheck.accepts_iff pairTy (PolarView.demandView pairTy)).mp rfl)
+  have lhs : LocalTyping [] ctx pairRhs pairTy :=
+    LocalTyping.app (case_identity_typed pairTy) input
+  let localCtx := .mono pairTy :: ctx
+  have full : LocalTyping [] localCtx (.var 0) pairTy :=
+    LocalTyping.var rfl BindingTyping.mono
+  have first : Subtype pairTy (recordInt 0) :=
+    RecordOrder.singletonProjection _ 0 .int rfl
+  have second : Subtype pairTy (.record (.cons 1 .bool .nil)) :=
+    RecordOrder.singletonProjection _ 1 .bool rfl
+  have left := LocalTyping.field (LocalTyping.subsume full first)
+  have right := LocalTyping.field (LocalTyping.subsume full second)
+  exact LocalTyping.lam (LocalTyping.letMono lhs (LocalTyping.record
+    (FieldsTyping.cons left (FieldsTyping.cons right FieldsTyping.nil))))
+
+theorem forked_returns_principal :
+    ∃ s, Impl.infer env forked = .ok s ∧
+      ∀ t, Typing env forked t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : accepted forked = true := by cbv
+  cases ret : Impl.infer env forked with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error why => simp [accepted,ret] at ok
+
+#guard (SharedSourceChecksC711.raw env forked).any (fun p => GraphNormalize.decision p == some true)
+#print axioms forked_returns_principal
+#print axioms forked_typed
+
+
+abbrev intToBool : Signature := ⟨0,.arrow .int .bool⟩
+abbrev callEnv : Env := ⟨[idSig,intToBool],[]⟩
+abbrev callScope : List Binding := [.parameter .int,.signature idSig,.signature intToBool]
+
+abbrev useHead (argument : Expr) : Expr :=
+  .lam (.app (.var 2) (.field (.app chooseId (.record [(0,argument)])) 0))
+
+theorem headed_projection_typed :
+    Typing callEnv (useHead (.var 0)) (.arrow .int .bool) := by
+  have x : LocalTyping [] callScope (.var 0) (.int : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.int : MonoTy)))
+  have extended : LocalTyping [] callScope (.record [(0,.var 0)]) (recordInt 0) :=
+    LocalTyping.record (FieldsTyping.cons x FieldsTyping.nil)
+  have arg := LocalTyping.check extended
+    ((GroundCheck.accepts_iff (recordInt 0) (PolarView.demandView (recordInt 0))).mp rfl)
+  have picked := LocalTyping.app (case_identity_typed_in callScope rfl (recordInt 0)) arg
+  have visible : LocalTyping [] callScope (.field (.app chooseId (.record [(0,.var 0)])) 0)
+      (.int : MonoTy) := LocalTyping.field picked
+  have readF : LocalTyping [] callScope (.var 2) (.arrow .int .bool : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  exact LocalTyping.lam
+    (LocalTyping.app readF (LocalTyping.check visible ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+def headedAccepted : Bool :=
+  match Impl.infer callEnv (useHead (.var 0)) with | .ok _ => true | .error _ => false
+
+theorem headed_projection_returns_principal :
+    ∃ s, Impl.infer callEnv (useHead (.var 0)) = .ok s ∧
+      ∀ t, Typing callEnv (useHead (.var 0)) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : headedAccepted = true := by cbv
+  cases ret : Impl.infer callEnv (useHead (.var 0)) with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ ret⟩
+  | error why => simp [headedAccepted,ret] at ok
+
+theorem bool_payload_has_no_type :
+    ¬ ∃ t, Typing callEnv (useHead (.lit (.bool true))) t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+theorem bool_payload_is_rejected :
+    Impl.infer callEnv (useHead (.lit (.bool true))) = .error .untypable := by
+  cases ret : Impl.infer callEnv (useHead (.lit (.bool true))) with
+  | error why => cases why; rfl
+  | ok s =>
+    obtain ⟨has,typed⟩ := Impl.implemented_returns_are_sound callEnv _ s ret
+    obtain ⟨t,inst⟩ := has
+    exact False.elim (bool_payload_has_no_type ⟨t,typed t inst⟩)
+
+#guard (SharedSourceChecksC711.raw callEnv (useHead (.var 0))).any
+  (fun s => GraphNormalize.decision s == some true)
+#guard (SharedSourceChecksC711.raw callEnv (useHead (.lit (.bool true)))).any
+  (fun s => GraphNormalize.decision s == some false)
+
+#print axioms headed_projection_typed
+#print axioms headed_projection_returns_principal
+#print axioms bool_payload_has_no_type
+#print axioms bool_payload_is_rejected
+
+end Yulang.Goal.IdentityProjection
