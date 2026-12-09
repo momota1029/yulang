@@ -579,3 +579,69 @@ theorem actual_packets_share_active_direct_demand_slots :
 #print axioms actual_packets_share_active_direct_demand_slots
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def relays {n : Nat} (i : Fin n) : Bool :=
+  i.val == 2 || i.val == 3 || i.val == 14
+
+private def actualWorking (label : Nat) : Option Scheme :=
+  (SharedSourceChecksC711.raw env (variant label)).bind GraphNormalize.working
+
+private def relaySupported (label : Nat) : Option Bool :=
+  (actualWorking label).map fun s =>
+    s.bounds.all (blockRowGuard relays) && withoutViews (fun _ => relays) s.body
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 16000000 in
+theorem relay_block_is_supported_by_actual_emission :
+    relaySupported 7 = some true ∧ relaySupported 8 = some true := by
+  constructor <;> cbv
+
+/-- This applies to the actual normalized packet, not just an induced
+accepts-only subgraph with the other rows removed. -/
+theorem normalized_callback_relay_elimination (label : Nat) (which : label = 7 ∨ label = 8)
+    (s : Scheme) (read : actualWorking label = some s) (t : MonoTy) :
+    s.Instance t ↔ ∃ base : Assignment s.parameters,
+      Model (facts s) (canonicalBlock s.bounds relays base) ∧ s.body.subst base = t := by
+  have cert : relaySupported label = some true := by
+    rcases which with rfl | rfl
+    · exact relay_block_is_supported_by_actual_emission.1
+    · exact relay_block_is_supported_by_actual_emission.2
+  unfold relaySupported at cert
+  rw [read] at cert
+  simp only [Option.map_some,Option.some.injEq,Bool.and_eq_true] at cert
+  exact canonical_block_preserves_instances s relays
+    (fun row inBounds => List.all_eq_true.mp cert.1 row inBounds) cert.2 t
+
+#print axioms relay_block_is_supported_by_actual_emission
+#print axioms normalized_callback_relay_elimination
+
+
+/-- Connect the elimination to the real pre-normalization packet.
+Normalization is used only at the strength of model existence. -/
+theorem actual_callback_raw_elimination (label : Nat) (which : label = 7 ∨ label = 8)
+    (raw normalized : Scheme)
+    (made : SharedSourceChecksC711.raw env (variant label) = some raw)
+    (normal : actualWorking label = some normalized) :
+    (∃ t, raw.Instance t) ↔ ∃ base : Assignment normalized.parameters,
+      Model (facts normalized) (canonicalBlock normalized.bounds relays base) := by
+  have normalRaw : GraphNormalize.working raw = some normalized := by
+    simpa [actualWorking,made] using normal
+  have transfer := GraphNormalize.working_exact raw
+  rw [normalRaw] at transfer
+  change (∃ t, normalized.Instance t) ↔ ∃ t, raw.Instance t at transfer
+  constructor
+  · intro has
+    obtain ⟨t,model⟩ := transfer.mpr has
+    obtain ⟨a,keep,_⟩ := (normalized_callback_relay_elimination label which normalized normal t).mp model
+    exact ⟨a,keep⟩
+  · rintro ⟨a,model⟩
+    exact transfer.mp ⟨normalized.body.subst a,
+      (normalized_callback_relay_elimination label which normalized normal _).mpr ⟨a,model,rfl⟩⟩
+
+#print axioms actual_callback_raw_elimination
+
+end Yulang.Goal.TwoSymbolicHopsFrontier

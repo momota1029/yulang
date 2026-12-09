@@ -5222,4 +5222,400 @@ theorem direct_check_exact {n : Nat} (edges : List (Fin n × Fin n)) (low : Fin 
 #print axioms direct_needs_exact
 #print axioms direct_check_exact
 
+
+mutual
+  /-- A variance guard can forbid chosen signed variable occurrences.
+  The domain of an arrow flips occurrence polarity. -/
+  def withoutViews {n : Nat} (forbid : Polarity → Fin n → Bool)
+      {p : Polarity} (t : Ty (Fin n) p) : Bool :=
+    match t with
+    | .param i => !forbid p i
+    | .arrow a b => withoutViews forbid a && withoutViews forbid b
+    | .union a b | .inter a b => withoutViews forbid a && withoutViews forbid b
+    | .record fields => withoutRowViews forbid fields
+    | _ => true
+  termination_by structural t
+  def withoutRowViews {n : Nat} (forbid : Polarity → Fin n → Bool)
+      {p : Polarity} (row : RecordTy (Fin n) p) : Bool :=
+    match row with
+    | .nil => true
+    | .cons _ t rest => withoutViews forbid t && withoutRowViews forbid rest
+  termination_by structural row
+end
+
+theorem subst_agrees_away {n : Nat} (forbid : Polarity → Fin n → Bool)
+    (a b : Assignment n) (same : ∀ p i, forbid p i = false → a p i = b p i)
+    {p : Polarity} (t : Ty (Fin n) p) (guard : withoutViews forbid t = true) :
+    t.subst a = t.subst b := by
+  revert guard
+  apply Ty.rec (motive_1 := fun _ ty => withoutViews forbid ty = true → ty.subst a = ty.subst b)
+    (motive_2 := fun _ fs => withoutRowViews forbid fs = true → fs.subst a = fs.subst b) (t := t)
+  case param =>
+    intro p i safe
+    have outside : forbid p i = false := by
+      cases f : forbid p i <;> simp_all [withoutViews]
+    exact same p i outside
+  case arrow =>
+    intro _ t u left right ok
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    simp [Ty.subst,left l,right r]
+  case union =>
+    intro t u left right ok
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    simp [Ty.subst,left l,right r]
+  case inter =>
+    intro t u left right ok
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    simp [Ty.subst,left l,right r]
+  case record =>
+    intro _ fs ih ok
+    simp [Ty.subst,ih ok]
+  case cons =>
+    intro _ l t fs left right ok
+    obtain ⟨x,y⟩ := Bool.and_eq_true_iff.mp ok
+    simp [RecordTy.subst,left x,right y]
+  all_goals intro; intros; rfl
+
+private def onlyPositive {n : Nat} (sel : Fin n → Bool) : Polarity → Fin n → Bool
+  | .producer => sel
+  | .demand => fun _ => false
+
+private def onlyNegative {n : Nat} (sel : Fin n → Bool) : Polarity → Fin n → Bool
+  | .producer => fun _ => false
+  | .demand => sel
+
+def keepsOutside {n : Nat} (sel : Fin n → Bool) (original other : Assignment n) : Prop :=
+  ∀ p i, sel i = false → other p i = original p i
+
+private def blendViews {n : Nat} (pos neg : Assignment n) : Assignment n
+  | .producer,i => pos .producer i
+  | .demand,i => neg .demand i
+
+private theorem keep_pos_only {n : Nat} (sel : Fin n → Bool) {old new : Assignment n}
+    (same : keepsOutside sel old new) {p : Polarity} (t : Ty (Fin n) p)
+    (ok : withoutViews (onlyPositive sel) t = true) :
+    t.subst new = t.subst (blendViews old new) := by
+  apply subst_agrees_away _ _ _ _ _ ok
+  intro p i used
+  cases p
+  · exact same .producer i used
+  · rfl
+
+private theorem keep_neg_only {n : Nat} (sel : Fin n → Bool) {old new : Assignment n}
+    (same : keepsOutside sel old new) {p : Polarity} (t : Ty (Fin n) p)
+    (ok : withoutViews (onlyNegative sel) t = true) :
+    t.subst new = t.subst (blendViews new old) := by
+  apply subst_agrees_away _ _ _ _ _ ok
+  intro p i used
+  cases p
+  · rfl
+  · exact same .demand i used
+
+private def residualGuard {n : Nat} (sel : Fin n → Bool) : Bound (Fin n) → Bool
+  | .accepts p d => withoutViews (onlyPositive sel) p && withoutViews (onlyPositive sel) d
+  | .subtype p q => withoutViews (onlyPositive sel) p && withoutViews (onlyNegative sel) q
+
+/-- Shrinking the paired views preserves each remaining structurally
+covariant row. Arrows are handled by the existing signed substitution
+theorem, not by a new rule for any source form. -/
+theorem block_shrink_preserves_residual {n : Nat} (sel : Fin n → Bool)
+    (a b : Assignment n) (same : keepsOutside sel a b)
+    (smaller : ∀ p i, DemandContainment.Includes (b p i) (a p i))
+    (r : Bound (Fin n)) (guard : residualGuard sel r = true) (known : Apply.Holds a r) :
+    Apply.Holds b r := by
+  have posGuard {p : Polarity} (t : Ty (Fin n) p) : OrderedView a (blendViews a b) t :=
+    signed_substitution a (blendViews a b) (fun _ _ _ _ h => h) (fun i => smaller .demand i) t
+  have negGuard {p : Polarity} (t : Ty (Fin n) p) : OrderedView (blendViews b a) a t :=
+    signed_substitution (blendViews b a) a (fun i => smaller .producer i) (fun _ _ _ _ h => h) t
+  cases r with
+  | accepts p d =>
+    obtain ⟨lhs,rhs⟩ := Bool.and_eq_true_iff.mp guard
+    have incP : DemandContainment.Includes (p.subst a) (p.subst b) := by
+      rw [keep_pos_only sel same p lhs]
+      exact posGuard p
+    have incD : DemandContainment.Includes (d.subst b) (d.subst a) := by
+      rw [keep_pos_only sel same d rhs]
+      exact posGuard d
+    intro k q needed
+    exact incP _ k q (known k q (incD _ k q needed))
+  | subtype p q =>
+    obtain ⟨lhs,rhs⟩ := Bool.and_eq_true_iff.mp guard
+    have incP : DemandContainment.Includes (p.subst a) (p.subst b) := by
+      rw [keep_pos_only sel same p lhs]
+      exact posGuard p
+    have incQ : DemandContainment.Includes (q.subst b) (q.subst a) := by
+      rw [keep_neg_only sel same q rhs]
+      exact negGuard q
+    intro c d haveQ k q needed
+    exact incP c k q (known c d (fun k q test => incQ c k q (haveQ k q test)) k q needed)
+
+#print axioms subst_agrees_away
+#print axioms block_shrink_preserves_residual
+
+
+private def asBlockEdge {n : Nat} (sel : Fin n → Bool) : Bound (Fin n) → Option (Fin n × Fin n)
+  | .accepts (.param i) (.param j) => if sel i && sel j then some (i,j) else none
+  | _ => none
+
+private def asBlockNeed {n : Nat} (sel : Fin n → Bool) :
+    Bound (Fin n) → Option (Fin n × Ty (Fin n) .demand)
+  | .accepts (.param i) d => if sel i && withoutViews (fun _ => sel) d then some (i,d) else none
+  | _ => none
+
+def blockRowGuard {n : Nat} (sel : Fin n → Bool) (r : Bound (Fin n)) : Bool :=
+  (asBlockEdge sel r).isSome || (asBlockNeed sel r).isSome || residualGuard sel r
+
+private theorem edge_shape {n : Nat} {sel : Fin n → Bool} {r : Bound (Fin n)} {i j : Fin n}
+    (read : asBlockEdge sel r = some (i,j)) :
+    r = .accepts (.param i) (.param j) ∧ sel i = true ∧ sel j = true := by
+  cases r with
+  | subtype p q => cases read
+  | accepts p d =>
+    cases p <;> try cases read
+    rename_i v
+    cases d <;> try cases read
+    rename_i w
+    by_cases ok : (sel v && sel w) = true
+    · simp [asBlockEdge,ok] at read
+      rcases read with ⟨rfl,rfl⟩
+      exact ⟨rfl,(Bool.and_eq_true_iff.mp ok).1,(Bool.and_eq_true_iff.mp ok).2⟩
+    · simp [asBlockEdge,ok] at read
+
+private theorem need_shape {n : Nat} {sel : Fin n → Bool} {r : Bound (Fin n)} {i : Fin n}
+    {d : Ty (Fin n) .demand} (read : asBlockNeed sel r = some (i,d)) :
+    r = .accepts (.param i) d ∧ sel i = true ∧ withoutViews (fun _ => sel) d = true := by
+  cases r with
+  | subtype p q => cases read
+  | accepts p q =>
+    cases p <;> try cases read
+    rename_i v
+    by_cases ok : (sel v && withoutViews (fun _ => sel) q) = true
+    · simp [asBlockNeed,ok] at read
+      rcases read with ⟨rfl,rfl⟩
+      exact ⟨rfl,(Bool.and_eq_true_iff.mp ok).1,(Bool.and_eq_true_iff.mp ok).2⟩
+    · simp [asBlockNeed,ok] at read
+
+private def blockEdges {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool) :=
+  rows.filterMap (asBlockEdge sel)
+
+private def blockHard {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool)
+    (base : Assignment n) (i : Fin n) : List Demand :=
+  rows.filterMap fun r =>
+    (asBlockNeed sel r).bind fun (j,d) => if j=i then some (d.subst base) else none
+
+private theorem edge_member {n : Nat} {rows : List (Bound (Fin n))} {sel : Fin n → Bool}
+    {i j : Fin n} (used : (i,j) ∈ blockEdges rows sel) :
+    .accepts (.param i) (.param j) ∈ rows ∧ sel i = true ∧ sel j = true := by
+  obtain ⟨r,listed,read⟩ := List.mem_filterMap.mp used
+  obtain ⟨rfl,hi,hj⟩ := edge_shape read
+  exact ⟨listed,hi,hj⟩
+
+private theorem hard_member {n : Nat} {rows : List (Bound (Fin n))} {sel : Fin n → Bool}
+    {base : Assignment n} {i : Fin n} {d : Demand} (used : d ∈ blockHard rows sel base i) :
+    ∃ q : Ty (Fin n) .demand, .accepts (.param i) q ∈ rows ∧ sel i = true ∧
+      withoutViews (fun _ => sel) q = true ∧ q.subst base = d := by
+  obtain ⟨r,listed,read⟩ := List.mem_filterMap.mp used
+  cases h : asBlockNeed sel r with
+  | none => simp [h] at read
+  | some v =>
+    rcases v with ⟨j,q⟩
+    by_cases same : j=i
+    · subst j
+      have equal : q.subst base = d := by simpa [h] using read
+      obtain ⟨rfl,hi,hq⟩ := need_shape h
+      exact ⟨q,listed,hi,hq,equal⟩
+    · simp [h,same] at read
+
+private theorem need_is_hard {n : Nat} {rows : List (Bound (Fin n))} {sel : Fin n → Bool}
+    (a : Assignment n) {r : Bound (Fin n)} {i : Fin n} {d : Ty (Fin n) .demand}
+    (used : r ∈ rows) (read : asBlockNeed sel r = some (i,d)) :
+    d.subst a ∈ blockHard rows sel a i :=
+  List.mem_filterMap.mpr ⟨r,used,by simp [read]⟩
+
+private def gathered {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool)
+    (base : Assignment n) (i : Fin n) : Demand :=
+  together (directNeeds (blockEdges rows sel) (blockHard rows sel base) i)
+
+/-- Only the outside assignment is read. The selected views are rebuilt
+from the pointed finite worklist of written hard clauses. -/
+def canonicalBlock {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool)
+    (base : Assignment n) : Assignment n :=
+  fun p i => if sel i then
+    match p with
+    | .producer => canonicalLeast (gathered rows sel base i)
+    | .demand => mirrorLeast (gathered rows sel base i)
+  else base p i
+
+theorem canonical_block_outside {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool)
+    (base : Assignment n) : keepsOutside sel base (canonicalBlock rows sel base) := by
+  intro p i outside
+  simp [canonicalBlock,outside]
+
+private theorem used_need_holds {n : Nat} {rows : List (Bound (Fin n))}
+    {sel : Fin n → Bool} {base : Assignment n} {i : Fin n} {d : Demand}
+    (found : d ∈ blockHard rows sel base i) :
+    Accepts CastTable.empty (canonicalLeast (gathered rows sel base i)) d := by
+  have here := (direct_needs_exact (blockEdges rows sel) (blockHard rows sel base) i d).mpr
+    ⟨i,.reflexive i,found⟩
+  exact fun k q needed => (canonical_least (gathered rows sel base i)).1 k q
+    (together_observes here needed)
+
+private theorem used_edge_holds {n : Nat} {rows : List (Bound (Fin n))}
+    {sel : Fin n → Bool} (base : Assignment n) {i j : Fin n} (edge : (i,j) ∈ blockEdges rows sel) :
+    Accepts CastTable.empty (canonicalLeast (gathered rows sel base i)) (mirrorLeast (gathered rows sel base j)) := by
+  have above : Accepts CastTable.empty (canonicalLeast (gathered rows sel base i)) (gathered rows sel base j) := by
+    apply together_accepts
+    intro d got k q needed
+    obtain ⟨v,path,fromHard⟩ := (direct_needs_exact (blockEdges rows sel) (blockHard rows sel base) j d).mp got
+    have seen := (direct_needs_exact (blockEdges rows sel) (blockHard rows sel base) i d).mpr
+      ⟨v,.step edge path,fromHard⟩
+    exact (canonical_least (gathered rows sel base i)).1 k q (together_observes seen needed)
+  intro k q needed
+  exact (canonical_least (gathered rows sel base j)).2 _ above CastTable.empty k q
+    ((least_has_exact_mirror _ _ _ _).mpr needed)
+
+private theorem original_accepts_gathered {n : Nat} {rows : List (Bound (Fin n))}
+    {sel : Fin n → Bool} {base a : Assignment n} (same : keepsOutside sel base a)
+    (oldCoh : Intro.Compatible a) (oldRows : ∀ r ∈ rows, Apply.Holds a r) (i : Fin n) :
+    Accepts CastTable.empty (a .producer i) (gathered rows sel base i) := by
+  have extendsHard : ∀ {u v : Fin n}, DirectReaches (fun x y => (x,y) ∈ blockEdges rows sel) u v →
+      ∀ d ∈ blockHard rows sel base v, Accepts CastTable.empty (a .producer u) d := by
+    intro u v path
+    induction path with
+    | reflexive u =>
+      intro d usage
+      obtain ⟨q,listed,_,safe,rfl⟩ := hard_member usage
+      have eq := subst_agrees_away (fun _ => sel) a base (fun p i notSel => same p i notSel) q safe
+      intro k probe needed
+      have passed := oldRows (.accepts (.param u) q) listed
+      exact passed k probe (by rw [eq]; exact needed)
+    | step edge _ ih =>
+      intro d used k probe needed
+      obtain ⟨line,_,_⟩ := edge_member edge
+      have linked := oldRows _ line
+      exact linked k probe (oldCoh _ CastTable.empty k probe (ih d used k probe needed))
+  apply together_accepts
+  intro d got
+  obtain ⟨v,follow,used⟩ := (direct_needs_exact (blockEdges rows sel) (blockHard rows sel base) i d).mp got
+  exact extendsHard follow d used
+
+#print axioms canonicalBlock
+#print axioms original_accepts_gathered
+
+
+/-- The canonical block is smaller than every original solution in
+both observation orders, even when the rest of the assignment is open. -/
+theorem canonical_block_minimal {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool)
+    (base a : Assignment n) (same : keepsOutside sel base a) (oldCoh : Intro.Compatible a)
+    (oldRows : ∀ row ∈ rows, Apply.Holds a row) :
+    ∀ p i, DemandContainment.Includes (canonicalBlock rows sel base p i) (a p i) := by
+  intro p i c k q got
+  cases h : sel i with
+  | false =>
+    rw [canonical_block_outside rows sel base p i h,← same p i h] at got
+    exact got
+  | true =>
+    have reach := original_accepts_gathered same oldCoh oldRows i
+    have least := (canonical_least (gathered rows sel base i)).2 _ reach c k q
+    cases p with
+    | producer => exact least (by simpa [canonicalBlock,h] using got)
+    | demand =>
+      exact oldCoh i c k q (least ((least_has_exact_mirror _ _ _ _).mpr
+        (by simpa [canonicalBlock,h] using got)))
+
+/-- Model existence at the fixed outside assignment reduces to checking
+one canonical reconstruction of the selected paired views. Unlike an
+isolated direct-graph test, the other rows may contain open nested
+arrows and records whenever their signed variance preserves validity. -/
+theorem canonical_block_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters)
+    (guard : ∀ r ∈ s.bounds, blockRowGuard sel r = true) :
+    (∃ a, keepsOutside sel base a ∧ Model (facts s) a) ↔ Model (facts s) (canonicalBlock s.bounds sel base) := by
+  constructor
+  · rintro ⟨a,same,model⟩
+    obtain ⟨cohere,rows⟩ := (model_exact s a).mp model
+    have smaller := canonical_block_minimal s.bounds sel base a same cohere rows
+    have unchanged : keepsOutside sel a (canonicalBlock s.bounds sel base) :=
+      fun p i h => (canonical_block_outside s.bounds sel base p i h).trans (same p i h).symm
+    apply (model_exact s _).mpr
+    constructor
+    · intro i c k q known
+      cases h : sel i with
+      | false =>
+        rw [unchanged .demand i h]
+        exact cohere i c k q ((unchanged .producer i h) ▸ known)
+      | true =>
+        simpa [canonicalBlock,h] using
+          (least_has_exact_mirror (gathered s.bounds sel base i) c k q).mp
+            (by simpa [canonicalBlock,h] using known)
+    · intro row seen
+      have safe := guard row seen
+      cases ed : asBlockEdge sel row with
+      | some pair =>
+        rcases pair with ⟨i,j⟩
+        have inGraph : (i,j) ∈ blockEdges s.bounds sel := List.mem_filterMap.mpr ⟨row,seen,ed⟩
+        obtain ⟨rfl,hi,hj⟩ := edge_shape ed
+        simpa [Apply.Holds,Ty.subst,canonicalBlock,hi,hj] using used_edge_holds base inGraph
+      | none =>
+        cases need : asBlockNeed sel row with
+        | some pair =>
+          rcases pair with ⟨i,d⟩
+          have hard := need_is_hard base seen need
+          obtain ⟨rfl,hi,hfree⟩ := need_shape need
+          have eq := subst_agrees_away (fun _ => sel) (canonicalBlock s.bounds sel base) base
+            (canonical_block_outside s.bounds sel base) d hfree
+          change Accepts CastTable.empty (canonicalBlock s.bounds sel base .producer i)
+            (d.subst (canonicalBlock s.bounds sel base))
+          rw [eq]
+          simpa [canonicalBlock,hi] using used_need_holds hard
+        | none =>
+          have ready : residualGuard sel row = true := by simpa [blockRowGuard,ed,need] using safe
+          exact block_shrink_preserves_residual sel a _ unchanged smaller row ready (rows row seen)
+  · exact fun model => ⟨_,canonical_block_outside s.bounds sel base,model⟩
+
+theorem canonical_block_preserves_instances (s : Scheme) (sel : Fin s.parameters → Bool)
+    (guard : ∀ r ∈ s.bounds, blockRowGuard sel r = true)
+    (bodyGuard : withoutViews (fun _ => sel) s.body = true) (t : MonoTy) :
+    s.Instance t ↔ ∃ base : Assignment s.parameters,
+      Model (facts s) (canonicalBlock s.bounds sel base) ∧ s.body.subst base = t := by
+  constructor
+  · rintro ⟨base,coh,rows,output⟩
+    have model := (model_exact s base).mpr ⟨coh,fun r used => by cases r <;> exact rows _ used⟩
+    exact ⟨base,(canonical_block_exact s sel base guard).mp ⟨base,fun _ _ _ => rfl,model⟩,output⟩
+  · rintro ⟨base,model,output⟩
+    obtain ⟨coh,rows⟩ := (model_exact s _).mp model
+    have eq := subst_agrees_away (fun _ => sel) (canonicalBlock s.bounds sel base) base
+      (canonical_block_outside s.bounds sel base) s.body bodyGuard
+    exact ⟨canonicalBlock s.bounds sel base,coh,(fun r used => by cases r <;> exact rows _ used),eq.trans output⟩
+
+#print axioms canonical_block_minimal
+#print axioms canonical_block_exact
+#print axioms canonical_block_preserves_instances
+
+
+/-- The original body may mention selected demand views contravariantly.
+If it does not mention their positive views, the constructed instance is below the
+original one, even when exact equality of result types is not preserved. -/
+theorem canonical_block_covers_instances (s : Scheme) (sel : Fin s.parameters → Bool)
+    (guard : ∀ r ∈ s.bounds, blockRowGuard sel r = true)
+    (outputGuard : withoutViews (onlyPositive sel) s.body = true) (t : MonoTy)
+    (input : s.Instance t) :
+    ∃ base : Assignment s.parameters,
+      Model (facts s) (canonicalBlock s.bounds sel base) ∧
+      Subtype (s.body.subst (canonicalBlock s.bounds sel base)) t := by
+  obtain ⟨base,coh,all,rfl⟩ := input
+  have rows : ∀ r ∈ s.bounds, Apply.Holds base r := fun r used => by cases r <;> exact all _ used
+  have model := (model_exact s base).mpr ⟨coh,rows⟩
+  let b := canonicalBlock s.bounds sel base
+  have same := canonical_block_outside s.bounds sel base
+  have keep := (canonical_block_exact s sel base guard).mp ⟨base,fun _ _ _ => rfl,model⟩
+  have less := canonical_block_minimal s.bounds sel base base (fun _ _ _ => rfl) coh rows
+  have bodyGreater : DemandContainment.Includes (s.body.subst base) (s.body.subst b) := by
+    rw [keep_pos_only sel same s.body outputGuard]
+    exact signed_substitution base (blendViews base b) (fun _ _ _ _ seen => seen)
+      (fun i => less .demand i) s.body
+  exact ⟨base,keep,FunctionOrder.subtype_of_probes bodyGreater⟩
+
+#print axioms canonical_block_covers_instances
+
 end Yulang.Goal.ConstraintLanguage
