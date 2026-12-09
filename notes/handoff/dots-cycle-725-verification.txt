@@ -1,0 +1,129 @@
+Yulang | I-148 statement-first pure core | verification
+Start UTC 2026-12-09T11:30:40.451Z
+Record UTC 2026-12-09T12:20:52.301Z
+Fresh integration e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox f4a477b10ff91f859983c15db13acfa77b224896
+Previous terminal 2a408a5b258ec0bd2c4814263f9cfe11f922d279
+Verified release 064ba9a2129d08035dcf4c3da0cb060180be8ca8
+Goal tree f238e23c0eb62eb89351f016a3feb4c0fd8e3f5f
+Matched 183 exact input files (175 work files and 8 integration-only).
+Read-back changed blobs:
+  goal/Goal/FiniteGraphPacket.lean 69482c09473a961897f0147c3f03a3c52cf886a5 (301550 bytes)
+  goal/Goal/DefaultCaseChecksC709.lean cd257a06cd08befe215a17e4168452501b26f3c8 (11019 bytes)
+  goal/Goal/FormalRelayChecksC711.lean d878ebfc1a786cb334c9703642e5e7077e2157bb (11813 bytes)
+  notes/heartbeat/dots-main.md 78165f26d92a8340a38f3c9233c720dabdbdaec4 (551 bytes)
+
+Official pinned Lean 4.35.0. Scope: targeted goal package, not the old lean/ suite.
+Build: lake build -Kjobs=1 Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.DefaultCaseChecksC709 Goal.FormalRelayChecksC711.
+Direct checks: lake env lean -j1 --trust=0 -DwarningAsError=true.
+  compact-focus: PASS, exit 0; 116 jobs
+  compact-probe: PASS, exit 0
+  compact-guard-actual: PASS, exit 0
+  compact-prior: PASS, exit 0
+  compact-corpora/run: PASS, exit 0
+  compact-replay-Spec: PASS, exit 0
+  compact-replay-Impl: PASS, exit 0
+  compact-replay-Main: PASS, exit 0
+  compact-replay-Smoke: PASS, exit 0
+  compact-replay-FiniteGraphPacket: PASS, exit 0
+  compact-replay-audit: PASS, exit 0
+
+Exact-source observations:
+(some
+    (22, 22,
+      ["((v8 & v10) -> (v6 -> v5)) |> v2", "(Any -> (Any -> Int)) |> v2", "v2 |> v12", "v12 |> v2", "v2 |> v17",
+        "v14 |> Int", "((v8 & v10) -> (v6 -> v5)) |> v3", "(Any -> (Any -> Int)) |> v3", "v3 |> v12", "v12 |> v3",
+        "v3 |> v17", "v14 |> Int", "v6 <= (v4 -> v5)", "(v9 -> {7:v8;8:v9;}) |> v4", "(v11 -> {7:v10;8:v11;}) |> v4",
+        "v16 <= (v13 -> v14)", "v17 <= (v15 -> v16)", "Int |> v15", "(v21 -> v18) |> v13", "v20 <= {7:v18;}",
+        "v21 <= (v19 -> v20)", "Bool |> v19"]),
+  some true)
+(some
+    (23, 22,
+      ["((v4 & v6) -> (v10 -> v9)) |> v2", "(Any -> (Any -> Int)) |> v2", "v2 |> v13", "v13 |> v2", "v2 |> v18",
+        "v15 |> Int", "((v4 & v6) -> (v10 -> v9)) |> v3", "(Any -> (Any -> Int)) |> v3", "v3 |> v13", "v13 |> v3",
+        "v3 |> v18", "v15 |> Int", "v10 <= (v8 -> v9)", "(v5 -> {7:v4;8:v5;}) |> v8", "(v7 -> {7:v6;8:v7;}) |> v8",
+        "v17 <= (v14 -> v15)", "v18 <= (v16 -> v17)", "Int |> v16", "(v22 -> v19) |> v14", "v21 <= {7:v19;}",
+        "v22 <= (v20 -> v21)", "Bool |> v20"]),
+  some true)
+(some
+    (24, 24,
+      ["((v10 & v12) -> (v6 -> v5)) |> v2", "(Any -> (Any -> Int)) |> v2", "v2 |> v14", "v14 |> v2", "v2 |> v19",
+        "v16 |> Int", "((v10 & v12) -> (v6 -> v5)) |> v3", "(Any -> (Any -> Int)) |> v3", "v3 |> v14", "v14 |> v3",
+        "v3 |> v19", "v16 |> Int", "v6 <= (v4 -> v5)", "v7 |> v4", "v9 <= {9:v7;}",
+        "{9:(v11 -> {7:v10;8:v11;});} <= v9", "{9:(v13 -> {7:v12;8:v13;});} <= v9", "v18 <= (v15 -> v16)",
+        "v19 <= (v17 -> v18)", "Int |> v17", "(v23 -> v20) |> v15", "v22 <= {7:v20;}", "v23 <= (v21 -> v22)",
+        "Bool |> v21"]),
+  some true)
+some false
+
+Previous actual-source regressions:
+MultiActual: exit 0
+FieldCaseActual: exit 0
+CallsActual: exit 0
+FullWalkActual: exit 0
+ArgumentRecordActual: exit 0
+
+Previously verified finite controls (791 + 790 + 480 + 400 + 362):
+0 c720/brute
+0 c720/brute-general
+0 c719/generated-mixed
+0 c719/generated-record
+0 c719/generated-higher
+
+Imported axiom audit:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.principal_if_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenCallbackProofC725.projected_callback_argument_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenCallbackProofC725.unannotated_callback_returns_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenCallbackProofC725.unannotated_callback_cannot_offer_bool_as_the_required_int' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DirectOpenCallbackProof.projected_callback_argument_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DirectOpenCallbackProof.unannotated_callback_returns_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.DirectOpenCallbackProof.unannotated_callback_cannot_offer_bool_as_the_required_int' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+The first candidate's executable audit rejected a transitive Classical.choice from Fin ordering. The release uses Nat comparisons and strict executable audit passed.
+The exact 24-slot / 24-row real alias-and-projection packet with an unannotated callback returns a principal scheme.
+The closed-callback projected case and its negative control were separately replayed under these same source bytes.
+Replacing the unannotated callback's Int-returning field 7 by Bool-returning field 8 is an exact source rejection.
+The extra trace preserves arbitrary-model lower bounds along both symbolic sides of the application.
+
+Unresolved actual source, two successive unannotated handoffs:
+'Yulang.Goal.TwoSymbolicHopsFrontier.projected_callback_argument_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some (31, 29)
+none
+The earlier combined replay had a killed compiler process (exit 137) and a timed-out focus; its redundant retry was stopped. The final scoped build, actual source fixtures, earlier controlled inputs and strict axiom audit refer to the compact version, not that attempt.
+The execution probe uses only the shared-state contract in its environment, with no unused closed callback signature. Its three yes answers and the negative are observations; the compiled fixture theorems make the exact claims in their displayed environments.
+The final focused compilation rebuilt the changed core and both actual-source check modules under the exact compact sources. The second exact-source view directly rechecks the core and audits the compiled fixture outputs; no claim of a wholly cold build.
+The direct 22-slot / 22-row unannotated callback source also has a sound principal returned scheme.
+Its exact Bool-for-Int source is rejected. The saved 23-slot source was observed accepted; no separate Lean conclusion for that form is stated.
+
+Frozen SHA-256:
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb  Goal/Effects.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Exactly the original admission in Goal/Main.lean:11 remains. Fixed statement and file are byte-identical.
+No added Lean source file, no new admission, and no native_decide.
+No claim about effects, role or constructor extension, full old package, Rust, hosted CI, or full completeness.
+Usage allowance unavailable.
