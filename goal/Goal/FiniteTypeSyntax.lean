@@ -14303,6 +14303,476 @@ private theorem combined_demands_exact {n : Nat} (a : Assignment n)
     change Accepts CastTable.empty p (.inter (d.subst a) ((combineDemands ds).subst a)) ↔ _
     rw [Order.accepts_inter_iff,ih,List.forall_mem_cons]
 
+private def rigidOutputGuard {n : Nat} : GuardedStep n → Bool
+  | .field _ | .call .bottom | .call (.fixed _) => true
+  | _ => false
+
+private theorem output_guard_paired {n : Nat} (a : Assignment n) (f : OutputFormal n)
+    (rigid : rigidOutputGuard (.call f) = true) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (f.value a .producer) q ↔ Probe.holdsAt c k (f.value a .demand) q := by
+  cases f with
+  | bottom => cases k <;> cases q <;> rfl
+  | fixed t => exact t.paired c k q
+  | _ => contradiction
+
+/-- The existing output context has only covariant leaves. In particular,
+the input of an ancestor arrow is held fixed. -/
+private theorem guarded_tail_includes {n : Nat} (a : Assignment n) (p : Polarity)
+    (path : List (GuardedStep n)) {small large : Ty Empty p}
+    (less : DemandContainment.Includes small large) :
+    DemandContainment.Includes (buildGuarded a p path small) (buildGuarded a p path large) := by
+  induction path with
+  | nil => exact less
+  | cons head rest ih =>
+    intro c n q yes
+    cases head with
+    | field l =>
+      cases q with
+      | field label obs =>
+        simp only [buildGuarded,CastExtension.holds_field,CastExtension.fieldAt] at yes ⊢
+        by_cases key : l = label
+        · simp [key] at yes ⊢
+          exact ih c n obs yes
+        · simp [key] at yes
+      | _ => cases n <;> exact yes
+    | call f =>
+      cases q with
+      | call arg obs =>
+        cases n with
+        | zero => exact ⟨yes.1,ih c 0 obs yes.2⟩
+        | succ k => exact ⟨yes.1,ih c (k+1) obs yes.2⟩
+      | _ => cases n <;> exact yes
+
+private theorem rigid_guarded_pair {n : Nat} (a : Assignment n)
+    (path : List (GuardedStep n)) (safe : path.all rigidOutputGuard = true)
+    {p : MonoTy} {d : Demand}
+    (paired : ∀ c k q, Probe.holdsAt c k p q ↔ Probe.holdsAt c k d q) :
+    ∀ c k q, Probe.holdsAt c k (buildGuarded a .producer path p) q ↔
+      Probe.holdsAt c k (buildGuarded a .demand path d) q := by
+  induction path with
+  | nil => exact paired
+  | cons head rest ih =>
+    obtain ⟨allowed,tailSafe⟩ := Bool.and_eq_true_iff.mp safe
+    have tail := ih tailSafe
+    intro c k q
+    cases head with
+    | field key =>
+      cases q with
+      | field l test =>
+        simp only [buildGuarded,CastExtension.holds_field,CastExtension.fieldAt]
+        by_cases eq : key = l <;> simp [eq,tail]
+      | _ => cases k <;> rfl
+    | call f =>
+      cases q with
+      | call arg test =>
+        cases k with
+        | zero => exact and_congr Iff.rfl (tail c 0 test)
+        | succ k =>
+          apply and_congr _ (tail c (k+1) test)
+          constructor
+          · intro next test h
+            exact next test ((output_guard_paired a f allowed _ _ _).mp h)
+          · intro next test h
+            exact next test ((output_guard_paired a f allowed _ _ _).mpr h)
+      | _ => cases k <;> rfl
+
+private theorem guarded_mirror_accepts {n : Nat} (a : Assignment n) (p : MonoTy)
+    (path : List (GuardedStep n)) (d : Demand) :
+    Accepts CastTable.empty p (buildGuarded a .demand path (mirrorLeast d)) ↔
+      Accepts CastTable.empty p (buildGuarded a .demand path d) := by
+  rw [guarded_accepts_exact,guarded_accepts_exact]
+  simp only [accepts_least_mirror]
+
+private theorem guarded_canonical_subtype {n : Nat} (a : Assignment n) (p : MonoTy)
+    (path : List (GuardedStep n)) (safe : path.all rigidOutputGuard = true) (d : Demand) :
+    Subtype p (buildGuarded a .producer path (canonicalLeast d)) ↔
+      Accepts CastTable.empty p (buildGuarded a .demand path d) := by
+  have pair := rigid_guarded_pair a path safe (least_has_exact_mirror d)
+  rw [← guarded_mirror_accepts]
+  constructor
+  · intro sub
+    exact sub CastTable.empty _ (fun k q seen => (pair CastTable.empty k q).mpr seen)
+  · exact paired_accepts_implies_subtype _ _ _ pair
+
+#print axioms guarded_canonical_subtype
+
+private theorem guarded_tail_scope {n : Nat} (i : Fin n) (p : Polarity)
+    (path : List (GuardedStep n)) (d : Ty (Fin n) p)
+    (guard : skipsSlot i (writeGuarded p path .any) = true)
+    (leaf : skipsSlot i d = true) : skipsSlot i (writeGuarded p path d) = true := by
+  induction path with
+  | nil => exact leaf
+  | cons head rest ih =>
+    cases head with
+    | field l =>
+      have child : skipsSlot i (writeGuarded p rest .any) = true := by
+        simpa [writeGuarded,skipsSlot,withoutViews,withoutRowViews] using guard
+      simpa [writeGuarded,skipsSlot,withoutViews,withoutRowViews] using ih child
+    | call f =>
+      change (skipsSlot i _ && skipsSlot i (writeGuarded p rest .any)) = true at guard
+      exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp guard).1,ih (Bool.and_eq_true_iff.mp guard).2⟩
+
+private def guardedTailHolds {n : Nat} (i : Fin n) (a : Assignment n) (mode : Bool)
+    (src : Ty (Fin n) .producer) (path : List (GuardedStep n)) : Prop :=
+  if mode then Accepts CastTable.empty (src.subst a) (buildGuarded a .demand path (a .demand i))
+  else Subtype (src.subst a) (buildGuarded a .producer path (a .producer i))
+
+private inductive OutputTailPiece {n : Nat} (i : Fin n) (b : Bound (Fin n)) where
+  | untouched (away : skipsBoundSlot i b = true)
+  | pressure (d : Ty (Fin n) .demand) (away : skipsSlot i d = true)
+      (row : b = .accepts (.param i) d)
+  | incoming (src : Ty (Fin n) .producer) (path : List (GuardedStep n)) (mode : Bool)
+      (sourceAway : skipsSlot i src = true)
+      (guardAway : skipsSlot i (writeGuarded .demand path .any) = true)
+      (guardRigid : mode = false → path.all rigidOutputGuard = true)
+      (meaning : ∀ a, Apply.Holds a b ↔ guardedTailHolds i a mode src path)
+
+private inductive OutputTailPlan {n : Nat} (i : Fin n) : List (Bound (Fin n)) → Type where
+  | nil : OutputTailPlan i []
+  | cons {b bs} : OutputTailPiece i b → OutputTailPlan i bs → OutputTailPlan i (b::bs)
+
+private def OutputTailPlan.needs {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))} :
+    OutputTailPlan i rows → List (Ty (Fin n) .demand)
+  | .nil => []
+  | .cons (.pressure d _ _) tail => d :: tail.needs
+  | .cons _ tail => tail.needs
+
+private def OutputTailPlan.hasIncoming {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))} :
+    OutputTailPlan i rows → Bool
+  | .nil => false
+  | .cons (.incoming ..) _ => true
+  | .cons _ tail => tail.hasIncoming
+
+private def OutputTailPlan.project {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))} :
+    OutputTailPlan i rows → Ty (Fin n) .demand → List (Bound (Fin n))
+  | .nil,_ => []
+  | .cons (.pressure ..) tail,req => tail.project req
+  | .cons (b := b) (.untouched _) tail,req => b :: tail.project req
+  | .cons (.incoming src path ..) tail,req =>
+    .accepts src (writeGuarded .demand path req) :: tail.project req
+
+private theorem output_tail_needs_away {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) : ∀ d ∈ plan.needs, skipsSlot i d = true := by
+  induction plan with
+  | nil => simp [OutputTailPlan.needs]
+  | cons part tail ih =>
+    cases part with
+    | pressure d clean _ =>
+      intro target mem
+      change target ∈ d :: tail.needs at mem
+      rcases List.mem_cons.mp mem with rfl | there
+      · exact clean
+      · exact ih _ there
+    | _ => exact ih
+
+private theorem output_tail_needs_hold {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) (a : Assignment n)
+    (valid : ∀ r ∈ rows, Apply.Holds a r) :
+    ∀ d ∈ plan.needs, Accepts CastTable.empty (a .producer i) (d.subst a) := by
+  induction plan with
+  | nil => simp [OutputTailPlan.needs]
+  | @cons row rest part tail ih =>
+    have back := ih (fun r used => valid r (List.mem_cons_of_mem _ used))
+    cases part with
+    | pressure d _ same =>
+      intro target mem
+      change target ∈ d :: tail.needs at mem
+      rcases List.mem_cons.mp mem with rfl | there
+      · have before := valid row List.mem_cons_self
+        rw [same] at before
+        exact before
+      · exact back _ there
+    | _ => exact back
+
+
+private theorem project_guarded_tail {n : Nat} (i : Fin n) (a : Assignment n) (mode : Bool)
+    (src : Ty (Fin n) .producer) (path : List (GuardedStep n)) (d : Demand)
+    (glued : ObsCoherent (a .demand i) (a .producer i))
+    (needed : Accepts CastTable.empty (a .producer i) d)
+    (fixed : mode = false → path.all rigidOutputGuard = true)
+    (attached : guardedTailHolds i a mode src path) :
+    Accepts CastTable.empty (src.subst a) (buildGuarded a .demand path d) := by
+  have pLess := (canonical_least d).2 _ needed
+  cases mode with
+  | false =>
+    have newToOld : Subtype (buildGuarded a .producer path (a .producer i))
+        (buildGuarded a .producer path (canonicalLeast d)) :=
+      FunctionOrder.subtype_of_probes (guarded_tail_includes a .producer path pLess)
+    exact (guarded_canonical_subtype a _ path (fixed rfl) d).mp (Order.subtype_trans attached newToOld)
+  | true =>
+    have dLess : DemandContainment.Includes (mirrorLeast d) (a .demand i) :=
+      fun c k q h => glued c k q (pLess c k q ((least_has_exact_mirror d c k q).mpr h))
+    have weak := guarded_tail_includes a .demand path dLess
+    exact (guarded_mirror_accepts a _ path d).mp (fun k q obs => attached k q (weak CastTable.empty k q obs))
+
+private theorem output_tail_project_holds {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) (a : Assignment n) (req : Ty (Fin n) .demand)
+    (glued : ObsCoherent (a .demand i) (a .producer i))
+    (needed : Accepts CastTable.empty (a .producer i) (req.subst a))
+    (valid : ∀ r ∈ rows, Apply.Holds a r) :
+    ∀ r ∈ plan.project req, Apply.Holds a r := by
+  induction plan with
+  | nil => simp [OutputTailPlan.project]
+  | @cons row rest part tail ih =>
+    have known := valid row List.mem_cons_self
+    have later := ih (fun r used => valid r (List.mem_cons_of_mem _ used))
+    cases part with
+    | pressure d away same => exact later
+    | untouched safe =>
+      intro r used
+      change r ∈ row :: tail.project req at used
+      rcases List.mem_cons.mp used with rfl | inside
+      · exact known
+      · exact later r inside
+    | incoming src path mode sourceAway guardAway fixed exactRow =>
+      intro r used
+      change r ∈ .accepts src (writeGuarded .demand path req) :: tail.project req at used
+      rcases List.mem_cons.mp used with rfl | inside
+      · change Accepts CastTable.empty (src.subst a) ((writeGuarded .demand path req).subst a)
+        rw [subst_guarded]
+        exact project_guarded_tail i a mode src path _ glued needed fixed ((exactRow a).mp known)
+      · exact later r inside
+
+private theorem output_tail_reconstruct_holds {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) (a : Assignment n) (req : Ty (Fin n) .demand)
+    (reqAway : skipsSlot i req = true)
+    (needs : ∀ d ∈ plan.needs,
+      Accepts CastTable.empty (canonicalLeast (req.subst a)) (d.subst a))
+    (valid : ∀ r ∈ plan.project req, Apply.Holds a r) :
+    ∀ r ∈ rows, Apply.Holds (fitSlot a i (canonicalLeast (req.subst a)) (mirrorLeast (req.subst a))) r := by
+  let p := canonicalLeast (req.subst a)
+  let d := mirrorLeast (req.subst a)
+  let new := fitSlot a i p d
+  have reqSame := fit_slot_away a i p d req reqAway
+  induction plan with
+  | nil => simp
+  | @cons row rest part tail ih =>
+    intro r used
+    rcases List.mem_cons.mp used with rfl | there
+    · cases part with
+      | pressure upper clean same =>
+        rw [same]
+        change Accepts CastTable.empty (new .producer i) (upper.subst new)
+        rw [fit_slot_away a i p d upper clean]
+        have good := needs upper (by exact List.mem_cons_self)
+        simpa [new,fitSlot,p] using good
+      | untouched safe =>
+        exact (fit_slot_bound_away a i p d _ safe).mpr (valid _ List.mem_cons_self)
+      | incoming src path mode sourceAway guardAway fixed exactRow =>
+        apply (exactRow new).mpr
+        let projected := Bound.accepts src (writeGuarded .demand path req)
+        have away : skipsBoundSlot i projected = true :=
+          Bool.and_eq_true_iff.mpr ⟨sourceAway,guarded_tail_scope i .demand path req guardAway reqAway⟩
+        have holds := (fit_slot_bound_away a i p d projected away).mpr (valid projected List.mem_cons_self)
+        change Accepts CastTable.empty (src.subst new) ((writeGuarded .demand path req).subst new) at holds
+        rw [subst_guarded,reqSame] at holds
+        cases mode with
+        | false =>
+          have strong := (guarded_canonical_subtype new _ path (fixed rfl) (req.subst a)).mpr holds
+          simpa [guardedTailHolds,new,fitSlot,p] using strong
+        | true =>
+          have strong := (guarded_mirror_accepts new _ path (req.subst a)).mpr holds
+          simpa [guardedTailHolds,new,fitSlot,d] using strong
+    · cases part with
+      | pressure upper clean same =>
+        exact ih (fun d found => needs d (List.mem_cons_of_mem _ found)) valid r there
+      | untouched safe =>
+        exact ih needs (fun b found => valid b (List.mem_cons_of_mem _ found)) r there
+      | incoming src path mode a b c exactRow =>
+        exact ih needs (fun b found => valid b (List.mem_cons_of_mem _ found)) r there
+
+private theorem open_tail_elimination {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) :
+    RowsSatisfiable (plan.project (combineDemands plan.needs)) ↔ RowsSatisfiable rows := by
+  let req := combineDemands plan.needs
+  constructor
+  · rintro ⟨a,glued,model⟩
+    have (C : CastTable) (k : Nat) (q : Probe) :
+        Probe.holdsAt C k (canonicalLeast (req.subst a)) q →
+          Probe.holdsAt C k (mirrorLeast (req.subst a)) q :=
+      (least_has_exact_mirror _ _ _ _).mp
+    refine ⟨fitSlot a i (canonicalLeast (req.subst a)) (mirrorLeast (req.subst a)),fit_slot_good _ i _ _ glued this,?_⟩
+    exact output_tail_reconstruct_holds plan a req
+      (combine_demands_scoped i _ (output_tail_needs_away plan))
+      ((combined_demands_exact a plan.needs _).mp (canonical_least _).1) model
+  · rintro ⟨a,glued,model⟩
+    refine ⟨a,glued,?_⟩
+    exact output_tail_project_holds plan a req (glued i)
+      ((combined_demands_exact a plan.needs _).mpr (output_tail_needs_hold plan a model)) model
+
+/-- Runtime description of an incident row; quantified correctness
+arguments are deliberately kept out of the executable. -/
+private inductive WrittenTailPiece (n : Nat) where
+  | untouched (row : Bound (Fin n))
+  | pressure (need : Ty (Fin n) .demand)
+  | incoming (source : Ty (Fin n) .producer) (path : List (GuardedStep n))
+
+private def OutputTailPiece.erase {n : Nat} {i : Fin n} {row : Bound (Fin n)} :
+    OutputTailPiece i row → WrittenTailPiece n
+  | .untouched _ => .untouched row
+  | .pressure d _ _ => .pressure d
+  | .incoming src path .. => .incoming src path
+
+private def readWrittenIncidentTail {n : Nat} (i : Fin n) : Bound (Fin n) → Option (WrittenTailPiece n)
+  | .accepts p d => do
+    if slotName p = some i ∧ skipsSlot i d = true then return .pressure d
+    else
+      let (path,j) ← readGuardedEnd d
+      if j = i ∧ skipsSlot i p = true ∧
+          skipsSlot i (writeGuarded .demand path .any) = true then
+        some (.incoming p path)
+      else none
+  | .subtype p q => do
+    let (path,j) ← readGuardedEnd q
+    if j = i ∧ skipsSlot i p = true ∧ skipsSlot i (writeGuarded .demand path .any) = true ∧
+        path.all rigidOutputGuard = true then some (.incoming p path)
+    else none
+
+private def readWrittenTail {n : Nat} (i : Fin n) (row : Bound (Fin n)) : Option (WrittenTailPiece n) :=
+  if skipsBoundSlot i row then some (.untouched row) else readWrittenIncidentTail i row
+
+private theorem decode_written_tail {n : Nat} (i : Fin n) (row : Bound (Fin n))
+    (piece : WrittenTailPiece n) (read : readWrittenTail i row = some piece) :
+    ∃ cert : OutputTailPiece i row, cert.erase = piece := by
+  unfold readWrittenTail at read
+  by_cases spare : skipsBoundSlot i row = true
+  · simp [spare] at read
+    subst piece
+    exact ⟨.untouched spare,rfl⟩
+  · rw [ite_eq_right spare] at read
+    cases row with
+    | accepts p d =>
+      by_cases source : slotName p = some i ∧ skipsSlot i d = true
+      · simp [readWrittenIncidentTail,source] at read
+        subst piece
+        exact ⟨.pressure d source.2 (by rw [slot_name_exact source.1]),rfl⟩
+      · cases seen : readGuardedEnd d with
+        | none => simp [readWrittenIncidentTail,source,seen] at read
+        | some slot =>
+          obtain ⟨path,j⟩ := slot
+          by_cases usable : j = i ∧ skipsSlot i p = true ∧
+              skipsSlot i (writeGuarded .demand path .any) = true
+          · have eq : WrittenTailPiece.incoming p path = piece := by
+              simpa [readWrittenIncidentTail,source,seen,usable] using read
+            subst piece
+            obtain ⟨rfl,away,guard⟩ := usable
+            refine ⟨.incoming p path true away guard (by intro h; cases h) ?_,rfl⟩
+            intro a
+            change Accepts CastTable.empty (p.subst a) (d.subst a) ↔
+              Accepts CastTable.empty (p.subst a) (buildGuarded a .demand path (a .demand j))
+            exact forall_congr' fun depth => forall_congr' fun q =>
+              imp_congr (read_guarded_end_exact a d path j seen _ _ _) Iff.rfl
+          · simp [readWrittenIncidentTail,source,seen,usable] at read
+    | subtype p q =>
+      cases seen : readGuardedEnd q with
+      | none => simp [readWrittenIncidentTail,seen] at read
+      | some slot =>
+        obtain ⟨path,j⟩ := slot
+        have transition : (if j = i ∧ skipsSlot i p = true ∧
+            skipsSlot i (writeGuarded .demand path .any) = true ∧ path.all rigidOutputGuard = true then
+              some (WrittenTailPiece.incoming p path) else none) = some piece := by
+          rw [readWrittenIncidentTail,seen] at read
+          exact read
+        by_cases usable : j = i ∧ skipsSlot i p = true ∧
+            skipsSlot i (writeGuarded .demand path .any) = true ∧ path.all rigidOutputGuard = true
+        · rw [ite_eq_left usable] at transition
+          have eq := Option.some.inj transition
+          subst piece
+          obtain ⟨rfl,away,guard,rigid⟩ := usable
+          refine ⟨.incoming p path false away guard (fun _ => rigid) ?_,rfl⟩
+          intro a
+          change Subtype (p.subst a) (q.subst a) ↔
+            Subtype (p.subst a) (buildGuarded a .producer path (a .producer j))
+          have same := read_guarded_end_exact a q path j seen
+          constructor
+          · intro sub c d holds
+            exact sub c d (fun k obs need => (same c k obs).mpr (holds k obs need))
+          · intro sub c d holds
+            exact sub c d (fun k obs need => (same c k obs).mp (holds k obs need))
+        · rw [ite_eq_right usable] at transition
+          contradiction
+
+private def OutputTailPlan.erase {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))} :
+    OutputTailPlan i rows → List (WrittenTailPiece n)
+  | .nil => []
+  | .cons head tail => head.erase :: tail.erase
+
+private theorem decode_tail_plan {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (found : List (WrittenTailPiece n)) (read : rows.mapM (readWrittenTail i) = some found) :
+    ∃ plan : OutputTailPlan i rows, plan.erase = found := by
+  induction rows generalizing found with
+  | nil =>
+    have eq : ([] : List (WrittenTailPiece n)) = found := Option.some.inj read
+    subst found
+    exact ⟨.nil,rfl⟩
+  | cons row rest ih =>
+    rw [List.mapM_cons] at read
+    cases piece : readWrittenTail i row with
+    | none => simp [piece] at read
+    | some one =>
+      cases others : rest.mapM (readWrittenTail i) with
+      | none => simp [piece,others] at read
+      | some tail =>
+        have same : one :: tail = found := by simpa [piece,others] using read
+        subst found
+        obtain ⟨head,headEq⟩ := decode_written_tail i row one piece
+        obtain ⟨tailPlan,tailEq⟩ := ih tail others
+        exact ⟨.cons head tailPlan,by simp [OutputTailPlan.erase,headEq,tailEq]⟩
+
+private def codedTailNeeds {n : Nat} (pieces : List (WrittenTailPiece n)) : List (Ty (Fin n) .demand) :=
+  pieces.filterMap fun k => match k with | .pressure d => some d | _ => none
+
+private def codedTailHasIncoming {n : Nat} (pieces : List (WrittenTailPiece n)) : Bool :=
+  pieces.any fun k => match k with | .incoming .. => true | _ => false
+
+private def codedTailProject {n : Nat} (pieces : List (WrittenTailPiece n))
+    (req : Ty (Fin n) .demand) : List (Bound (Fin n)) :=
+  pieces.filterMap fun k => match k with
+  | .untouched row => some row
+  | .incoming p path => some (.accepts p (writeGuarded .demand path req))
+  | .pressure _ => none
+
+private theorem erased_tail_operations {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) (req : Ty (Fin n) .demand) :
+    codedTailNeeds plan.erase = plan.needs ∧ codedTailHasIncoming plan.erase = plan.hasIncoming ∧
+      codedTailProject plan.erase req = plan.project req := by
+  induction plan with
+  | nil => exact ⟨rfl,rfl,rfl⟩
+  | cons piece tail ih =>
+    cases piece <;> simp only [OutputTailPlan.erase,OutputTailPiece.erase,codedTailNeeds,codedTailHasIncoming,
+      codedTailProject,OutputTailPlan.needs,OutputTailPlan.hasIncoming,OutputTailPlan.project,
+      List.filterMap_cons,List.any_cons,Bool.false_or,Bool.true_or] at *
+    all_goals simp [ih.1,ih.2.1,ih.2.2]
+
+/-- Move all open output pressures through existing guarded use sites,
+forgetting just the selected coherent pair. No search over assignments
+or source shape is used. -/
+def eliminateOpenOutputPort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) := do
+  let plan ← rows.mapM (readWrittenTail i)
+  if codedTailHasIncoming plan then
+    some (codedTailProject plan (combineDemands (codedTailNeeds plan)))
+  else none
+
+theorem eliminate_open_output_port_exact {n : Nat} (i : Fin n)
+    (rows next : List (Bound (Fin n))) (read : eliminateOpenOutputPort i rows = some next) :
+    RowsSatisfiable next ↔ RowsSatisfiable rows := by
+  cases scan : rows.mapM (readWrittenTail i) with
+  | none => simp [eliminateOpenOutputPort,scan] at read
+  | some raw =>
+    obtain ⟨plan,same⟩ := decode_tail_plan i rows raw scan
+    have e := erased_tail_operations plan (combineDemands plan.needs)
+    by_cases incident : plan.hasIncoming = true
+    · have equal : plan.project (combineDemands plan.needs) = next := by
+        simpa [eliminateOpenOutputPort,scan,← same,e.1,e.2.1,e.2.2,incident] using read
+      rw [← equal]
+      exact open_tail_elimination plan
+    · simp [eliminateOpenOutputPort,scan,← same,e.2.1,incident] at read
+
+#print axioms eliminateOpenOutputPort
+#print axioms eliminate_open_output_port_exact
+
+
 private def relayPressureRows {n : Nat} (f : Frontier n) : List (Bound (Fin n)) :=
   let root := combineDemands f.d
   f.rest ++ (f.b ++ returnPressureInputs root).map (fun p => .accepts p (returnPressureClosure root))
@@ -14626,9 +15096,34 @@ private def takeAmong {n : Nat} (rows : List (Bound (Fin n))) (active : List (Fi
     | some (spent,next) => some (active.eraseP (sameSlot spent),reshape next)
     | none => takeAmong rows active rest
 
+private def takeOpenTailAmong {n : Nat} (rows : List (Bound (Fin n))) :
+    List (Fin n) → Option (Fin n × List (Bound (Fin n)))
+  | [] => none
+  | i::rest =>
+    match eliminateOpenOutputPort i rows with
+    | some next => some (i,next)
+    | none => takeOpenTailAmong rows rest
+
+private theorem taken_open_tail_among {n : Nat} (rows : List (Bound (Fin n)))
+    (choices : List (Fin n)) (i : Fin n) (next : List (Bound (Fin n)))
+    (hit : takeOpenTailAmong rows choices = some (i,next)) :
+    i ∈ choices ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) := by
+  induction choices with
+  | nil => simp [takeOpenTailAmong] at hit
+  | cons j rest ih =>
+    cases read : eliminateOpenOutputPort j rows with
+    | none =>
+      obtain ⟨active,exactRead⟩ := ih (by simpa [takeOpenTailAmong,read] using hit)
+      exact ⟨List.mem_cons_of_mem _ active,exactRead⟩
+    | some out =>
+      have eq : (j,out) = (i,next) := by simpa [takeOpenTailAmong,read] using hit
+      cases eq
+      exact ⟨List.mem_cons_self,eliminate_open_output_port_exact _ _ _ read⟩
+
 private def takeCut {n : Nat} (rows : List (Bound (Fin n))) (choices : List (Fin n)) :
     Option (List (Fin n) × List (Bound (Fin n))) :=
-  takeAmong rows choices choices
+  (takeAmong rows choices choices).orElse (fun _ =>
+    (takeOpenTailAmong rows choices).map fun (i,next) => (choices.eraseP (sameSlot i),reshape next))
 
 private theorem taken_among {n : Nat} (rows : List (Bound (Fin n))) (active choices left : List (Fin n))
     (next : List (Bound (Fin n))) (seen : takeAmong rows active choices = some (left,next)) :
@@ -14654,8 +15149,25 @@ private theorem taken_among {n : Nat} (rows : List (Bound (Fin n))) (active choi
 private theorem taken_cut {n : Nat} (rows : List (Bound (Fin n)))
     (choices left : List (Fin n)) (next : List (Bound (Fin n)))
     (seen : takeCut rows choices = some (left,next)) :
-    left.length < choices.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) :=
-  taken_among rows choices choices left next seen
+    left.length < choices.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) := by
+  cases earlier : takeAmong rows choices choices with
+  | some worked =>
+    exact taken_among rows choices choices left next (by simpa [takeCut,earlier] using seen)
+  | none =>
+    cases fallback : takeOpenTailAmong rows choices with
+    | none => simp [takeCut,earlier,fallback] at seen
+    | some step =>
+      obtain ⟨spent,remaining⟩ := step
+      have eq : (choices.eraseP (sameSlot spent),reshape remaining) = (left,next) :=
+        Option.some.inj (by simpa [takeCut,earlier,fallback] using seen)
+      cases eq
+      obtain ⟨mem,exactResult⟩ := taken_open_tail_among rows choices spent remaining fallback
+      have len := List.length_eraseP_of_mem mem ((same_slot_exact spent spent).mpr rfl)
+      have pos : 0 < choices.length := by
+        cases choices with
+        | nil => cases mem
+        | cons => simp
+      exact ⟨by omega,(reshape_exact _).trans exactResult⟩
 
 
 /-- This pass changes only the problem sent to the common finite solver.

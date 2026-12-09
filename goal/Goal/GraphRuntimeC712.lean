@@ -1830,6 +1830,11 @@ theorem two_binder_packet_has_model (b : Body) :
 
 open ConstraintLanguage in
 #guard ((Lexical.generate env (testTerm .unit)).bind checkWrittenOutputGraph) == some true
+
+-- The shared type variable of the inner binder is open in this call.
+open ConstraintLanguage in
+#guard ((Lexical.generate env (testTerm .inner)).bind checkWrittenOutputGraph) == some true
+#guard (Impl.infer env (testTerm .inner)).isOk
 #print axioms two_binders_have_a_type
 #print axioms two_binder_packet_has_model
 end Yulang.Goal.TwoBinderModelBoundary
