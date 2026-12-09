@@ -1,0 +1,33 @@
+Yulang / C733 検証記録
+
+検証したコード: momota1029/yulang work/dots-main
+5df2ff939306cd4bed584cfd2ea8d98110b99692
+goal の Git tree: 715cfc5d782a3795af0021f0df7fcb9008c53c86
+固定の integration/m1-final: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+work/dots-main の goal 175 blob と、上記 integration だけにある 8 blob を重ねた 183 ファイルを Git のハッシュで照合。公開された 9 ファイルは固定コミットから取得して別の作業領域に書き戻し、バイトを照合して再実行した。Lean 4.35.0。
+
+対象ビルド: lake build Goal.Main Goal.Smoke Goal.GraphRuntimeC712 Goal.ExecutableAuditC711
+作業領域と固定 Git バイトの別領域で exit 0（各114 jobs、キャッシュを利用）。
+各対象の直接検査と独立した利用側を lake env lean --trust=0 -DwarningAsError=true で実行。
+固定 Git からの Spec・Main・Impl・設定とツールチェーンは変更なし。公開した新しい Lean ファイルはなし。
+
+実行部の推移公理監査
+Impl.infer / LexicalWitness.inspect / checkWrittenOutputGraph / SignedCut.prepare:
+  [propext, Quot.sound]。Classical.choice / sorryAx なし。
+common_generated_typing_iff / common_public_decision_exact /
+common_public_returns_original_packet / public_correct_iff_complete /
+implemented_returns_are_sound / returned_is_principal:
+  Lean の標準公理のみ、sorryAx なし。
+既存 Main 自体には未証明箇所が一つ残る。whole-program completeness は未確認。
+
+独立した利用側
+((fun x => x x) (fun y => y)) (fun z => z) が元の字句スキームを返すこと、
+各インスタンスの型付けと任意の宣言的な型への主型被覆を Lean で確認。
+この結果を Int に適用する対照例は、型付け不能で実際にも拒否されることを確認。
+Int を値束縛し関数として呼ぶ混合ラムダは、旧 plainCheck が偽でも確定した否定で型付け不能。
+前後280式の回帰比較で反転なし（各135件受理。この比較とは別に上の高階例が新規に受理）。
+既存の共有値からの二重レコード射影は深さ1、33、65、129で共通判定・公開入口とも受理。
+
+未確認の範囲
+この対象ビルドはパッケージ全体のビルドではない。広い回帰ビルドには公開推論全体の展開を含む既存の検査があり、今回の時間内には完走していない。
+もう一段の自己適用後の再適用を試験したところ、開いた戻り先を移しても、共有する引数の正・負の制約に相互循環が残る。共通判定の none は型付け不能の証明ではない。
