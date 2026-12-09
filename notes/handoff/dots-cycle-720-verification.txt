@@ -1,0 +1,119 @@
+Yulang pure goal | verification
+Start (UTC) 2026-12-09T06:34:12.000Z
+Terminal recording (UTC) 2026-12-09T07:24:14.269Z
+Integration read e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing order 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox f4a477b10ff91f859983c15db13acfa77b224896 (I-148)
+Intermediate two-port release 2de14ac3d0bcb5227c51178838a36cdd29e0bb25
+Code commit 264d4e21bd9b31d51c518ad5802068b118a68e9e
+Git goal tree 46ef3d6237a770f9e43020642143baeda50246c5; 175 work-tree inputs + 8 integration-only inputs
+All 183 tracked inputs compared with live Git object identities; the two modified blobs were also reread byte for byte.
+The replay checkout had no prior build outputs and contained the same pinned sources.
+Changed existing Lean files:
+  Goal/FiniteGraphPacket.lean 8fd3e5467fae094ce4499e7e17c77a89e8bb1acd
+  Goal/GraphClosedCallChecksC712.lean 62f3a90bcb1c5d735a62c72885e1f7781f4b3800
+No new Lean files; no changes to the fixed statement, its existing proof hole, effects, or toolchain.
+
+Lean 4.35.0 (pinned official toolchain)
+Within goal:
+  lake build: exit 0; Build completed successfully (181 jobs).
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.GraphClosedCallChecksC712:
+    exit 0; Build completed successfully (117 jobs).
+  lake env lean -j 1 --trust=0 -DwarningAsError=true FILE:
+    Goal/Spec.lean, Goal/Impl.lean, Goal/Main.lean, Goal/Smoke.lean: exit 0
+    Goal/FiniteGraphPacket.lean and Goal/GraphClosedCallChecksC712.lean: exit 0
+    Actual compound source and pre-existing wrapped/bare fixtures: exit 0
+    Executable: compatible source accepted; three wrong-domain/arrival/result controls rejected.
+real	0m2.371s
+user	0m1.590s
+sys	0m0.727s
+  Pinned clean replay:
+    lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.GraphRuntimeC712:
+      exit 0; Build completed successfully (113 jobs).
+    CompoundNegative-independent.lean and independent signed counterexample:
+    both strict direct checks exit 0. Neither is an extra registered Lean module.
+
+Independent finite tests:
+  791 nested argument comparisons and 790 mixed-polarity comparisons, each
+  checked against an independent enumeration over up to 4096 candidate assignments.
+  Existing 480 mixed, 400 record and 362 higher-order controls: all pass.
+  These finite tests do not replace the general Lean proof or establish completeness
+  outside the stated graph grammar.
+
+Frozen SHA-256:
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+  44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb  Goal/Effects.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Fixed signature:
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Remaining proof hole: only the original by sorry at Goal/Main.lean:11.
+Main explicitly suppresses the warning for that original proof hole.
+The old lean/ tree, Rust and hosted CI were not tested.
+
+Strict independent import and axiom audit:
+'Yulang.Goal.OpenOutputTrace.decideEdges' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.finite_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.checked_trace_realizes_original' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.exact_of_derivative_closure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decide_edges_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.read_preserves_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.exact_output_residual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RemainingC709.fixed_goal_iff_completeness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MixedArrowCycle.TwoPort.both_open_ports_return_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.TwoPort.seeded_unit_cannot_satisfy_the_bool_result_requirement' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.TwoPort.same_slot_cannot_receive_int_and_supply_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.nested_record_function_argument_independently_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.record_with_open_arrow_returns_sound_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.record_with_open_arrow_bad_result_has_no_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.record_field_cannot_send_bool_into_a_separate_int_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.ClosedDomainOpenResult.closed_domain_open_result_returns_sound_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.ClosedDomainOpenResult.fixed_int_domain_cannot_receive_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.compound_negative_function_argument_independently_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.compound_negative_function_argument_returns_sound_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.compound_negative_bad_result_has_no_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.twice_reversed_flow_meets_the_same_bool_use' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+PASS: all 27 requested declarations; only fixed Main has sorryAx; infer no classical choice
+
+Next boundary: independently typed 9-slot/14-row source with symbolic open
+arrow lower sources and a producer-to-producer subtype arrow is outside the
+present graph reader. An independently checked concrete model inhabits the
+actual residual at Any→Unit; executing the actual public entry on this one
+source returned an error. This particular witness does not need different pole views; the two-row
+split-model control has a model but no model forcing both views to carry the
+same observations (both Lean checks use only propext). Local signed
+subtype gates are also verified; they are not a new production solver.
