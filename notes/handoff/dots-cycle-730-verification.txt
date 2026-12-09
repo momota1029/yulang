@@ -1,0 +1,232 @@
+# C730 focused verification (Lean 4.35.0)
+Source: 27689317f07297408734f46ff2725cb9a7c47709
+Published goal tree: 15736d27b33a9edb2f761424c4c2a46a36047dee
+Integration pin reread at start: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b (I-148/I-149 active).
+Standing instructions 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb; inbox f3af9aac873e9064033bcc14a0bd636a14332454.
+goal/Goal/FiniteGraphPacket.lean: Git blob d396a20e140af50febeb8b3e8c81bdb91d1d1152; 301901 bytes.
+goal/Goal/FiniteTypeSyntax.lean: Git blob dd096d7c4d602356a130688dfd8565068018530d; 581855 bytes.
+goal/Goal/GraphRuntimeC712.lean: Git blob d932088a854bba315606ed6cfd7abc82401aa124; 59980 bytes.
+GitHub readback installed exact file bytes in a separate replay checkout. Unchanged package inputs use the preceding verified checkout; the three changed modules were rebuilt.
+Every goal source path agreed with the published Git tree plus the unchanged integration-only inputs (183 paths total).
+
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+Commands run separately in stage and in GitHub-byte replay:
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.FiniteGraphPacket Goal.FiniteTypeSyntax Goal.GraphRuntimeC712
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean  (each of those seven modules)
+lake env lean -j 1 --trust=0 -DwarningAsError=true <client>.lean  (AuditArrows, ActualArrows)
+
+Stage: 2026-12-09T17:03:47.270Z to 2026-12-09T17:13:42.402Z; Build completed successfully (114 jobs).
+Replay: 2026-12-09T17:11:05.742Z to 2026-12-09T17:20:06.520Z; Build completed successfully (114 jobs).
+Exit code 0 on every command. Direct check output (seven modules) and both consumer outputs were byte-identical.
+Axiom queries: 69. Only the unchanged main statement contains sorryAx. The audited executable functions and Impl.infer use neither Classical.choice nor sorryAx.
+
+SHA-256 (stage and replay):
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+25080c5202701ca35d7abd219379c29d1aed81b2543259ddbc8d1fc891adebfb  Goal/FiniteGraphPacket.lean
+76185585e6513b3d7748af593520f3a85808e5c15babb586a2af6a300bbff1e6  Goal/FiniteTypeSyntax.lean
+7fdac433d5891ee403961bd00149165c60e1e59f7e5f22a1711753f86dd0df10  Goal/GraphRuntimeC712.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Remaining proof hole and frozen statement:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+Public theorem audit:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.output_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_output_walks_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detectsOutputConflict' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.capInventory' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_closed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkOutputNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solveOutputNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solve_output_network_coherent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_output_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.subtype_keeps_empty_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.output_network_observation_maximum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.readOutputNetwork' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.read_output_network_instances' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.walk_output_support' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_written_support' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.outputCapFromPool' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.inventory_cap_common_pool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_output_modes_differ' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_subtype_cycle_has_finite_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_application_guard_is_impossible' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.reconstructed_input_keeps_signed_views' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_application_cycle_with_matching_guard_has_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.replacing_the_bottom_tail_closes_no_finite_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.original_self_application_scheme_uses_guarded_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.written_nested_output_modes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.output_only_check_misses_the_open_argument_guard' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.canonical_output_instance_need_not_cover_every_instance' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_instance_is_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.guarded_actual_typability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.original_raw_scheme_covers_exactly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.two_domain_crossings_use_the_same_solver' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.one_negative_crossing_now_derives_input' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_calls_reach_the_shared_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_output_conflict_excludes_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_closed_nonfunction_is_rejected_by_output_observation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.fixed_negative_input_fibres_are_different' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.fixed_negative_input_fibres_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.walk_output_respects_observations' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.guarded_pressure_respects_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.general_compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.general_compile_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_input_derivative_cascade_decides' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_input_derivative_cascade_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_input_derivative_cascade_witness' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factorClosedOrigins' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factor_closed_origins_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.hidden_call_demand_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factorHiddenArguments' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.factor_hidden_arguments_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepareWrittenOutput' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepare_written_output_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.real_higher_order_calls_use_one_decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.real_higher_order_call_typability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_raw_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.generalCompileDemand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.general_compile_demand_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factorClosedComparisons' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factor_closed_comparisons_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.structured_one_sided_comparisons_use_same_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callees_use_one_decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callees_typed_exactly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Independent real-emitter consumer:
+[("id-one", some (3, 2), some (3, 4), some true),
+ ("id-id outside grammar", some (4, 2), some (4, 4), none),
+ ("higher-order", some (4, 2), some (4, 2), some true),
+ ("good rigid", some (3, 2), some (3, 2), some true),
+ ("bad rigid", some (3, 2), some (6, 4), some false),
+ ("closed nonfunction", some (3, 2), some (5, 4), some false),
+ ("lambda nonfunction", some (3, 1), some (4, 2), some false),
+ ("higher-order two record call", some (7, 4), some (7, 4), some true)]
+
+Cloud workspace free space at record: 134 MiB.
+Scope: focused goal package only. No whole-repository verification or hosted CI was run. The original fixed main is not proved. No Yulang2 execution was required for this unchanged pure-core language semantics. Usage quota: unknown.
+
+Independent bounded runtime comparison (diagnostic evaluation, not a general proof):
+C730 H20 source dccb6458e72cc2222b3efb663d6f9eec5db2fa67 versus final C730 source.
+280 source ASTs, emitter returned raw schemes for 274 in both builds. The independent final GitHub replay printed exactly the same verdicts as the final local source.
+Prior true -> true: 28. Prior no verdict -> true: 33; -> false: 101; -> no verdict: 118 (including six not emitted). No prior Boolean verdict changed.
+The raw AST generator and the exact commands are separate from general kernel theorems. #eval diagnostic below; no native_decide:
+Output sha256: 642a066500c8bba49b498df61fd7ef7d12293dc08eb1cf4ea294de9fa28d9446
+import Goal.SharedSourceChecksC711
+import Goal.FiniteTypeSyntax
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+def env : Env := ⟨[],[]⟩
+def basic : List Expr :=
+  [.lit (.int 1),.lit (.bool true),.lit .unit,
+    .lam (.var 0),.lam (.lit (.bool false)),.lam (.lam (.var 1)),.lam (.lam (.var 0)),
+    .lam (.app (.var 0) (.var 0)),.lam (.app (.var 0) (.lit (.int 1))),
+    .lam (.field (.var 0) 7),.record [(7,.lit (.bool false))],
+    .record [(7,.lam (.var 0)),(8,.lit .unit)],.record [],
+    .caseE (.lit .unit) [(.wildcard,.lam (.var 0)),(.wildcard,.lam (.var 0))]]
+def tests : List Expr :=
+  basic ++
+  (basic.flatMap fun p => basic.map (fun q => .app p q)) ++
+  (basic.map fun p => .lam (.app (.var 0) p)) ++
+  (basic.map fun p => .lam (.app p (.var 0))) ++
+  (basic.flatMap fun p => [7,8].map (fun k => .field p k)) ++
+  (basic.map fun p => .letE p (.var 0))
+def verdict (x : Option Bool) : String :=
+  match x with | none => "-" | some true => "T" | some false => "F"
+#eval tests.toArray.map (fun expr =>
+  let raw := SharedSourceChecksC711.raw env expr
+  ((raw.isSome),verdict (raw.bind checkWrittenOutputGraph)))
+
+
+Independent completeness boundary check (strict, byte-identical in local and readback checkouts):
+lake env lean -j 1 --trust=0 -DwarningAsError=true IdIdProof.lean
+'id_id_original_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+'id_id_not_decided_by_current_common_reader' depends on axioms: [propext, Quot.sound]
+import Goal.SharedSourceChecksC711
+import Goal.FiniteTypeSyntax
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+
+private def emptyEnv : Env := ⟨[],[]⟩
+
+private theorem typed_id (u : MonoTy) :
+    Typing emptyEnv (.lam (.var 0)) (.arrow (PolarView.demandView u) u) :=
+  LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees u)))
+
+theorem id_id_original_type :
+    Typing emptyEnv (.app (.lam (.var 0)) (.lam (.var 0))) (.arrow .any .any) := by
+  let t : MonoTy := .arrow .any .any
+  have left : Typing emptyEnv (.lam (.var 0)) (.arrow (PolarView.demandView t) t) := typed_id t
+  have right : Typing emptyEnv (.lam (.var 0)) t := typed_id .any
+  exact LocalTyping.app left (LocalTyping.check right ((GroundCheck.accepts_iff t (PolarView.demandView t)).mp rfl))
+
+theorem id_id_not_decided_by_current_common_reader :
+    (SharedSourceChecksC711.raw emptyEnv (.app (.lam (.var 0)) (.lam (.var 0)))).bind checkWrittenOutputGraph = none := by
+  decide +kernel
+
+#print axioms id_id_original_type
+#print axioms id_id_not_decided_by_current_common_reader
+
