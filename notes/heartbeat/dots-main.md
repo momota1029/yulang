@@ -3,10 +3,10 @@
 cycle: 732
 status: running
 started: 2026-12-09T18:30:00.000Z
-updated: 2026-12-09T19:16:29.069Z
-elapsed_min: 46.48
-activity: published strictly verified least-pair grounding; the real subsequent integer application has no declarative type
+updated: 2026-12-09T19:20:03.796Z
+elapsed_min: 50.06
+activity: focused rebuild passed on exact GitHub bytes; finishing strict direct replay, axiom audit and proof publication
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: e5e907fca7f3e0a14da05ac895401c4ca1c09ff0
-resume_hint: Run focused audit and kernel rebuild on the exact GitHub code, distinguishing the whole-stage verification and narrower replay.
+last_verified_code_commit: 36488ecbed8f581ea0cb2b32132b5c78b07bc4fd
+resume_hint: Publish the continuous proof with the separate verification. Keep the original public inference and frozen theorem. Next reuse the proven alias readback and the rigid return-spine adjoint.
