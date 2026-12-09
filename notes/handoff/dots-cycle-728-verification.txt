@@ -1,0 +1,168 @@
+Yulang C728 検証記録。証明本文は dots-cycle-728.md に分離。
+開始（UTC）：2026-12-09T14:30:00.000Z。固定の55分枠。
+開始時 integration/m1-final：b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b。前周終端：ee77787c876311992bbbc5990db6d261c553a529。
+読み直した指示書の Git blob：standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb、inbox f3af9aac873e9064033bcc14a0bd636a14332454。現行 I-148/I-149。
+40分までの心拍と中間公開（すべて期待する親確認・non-force・正確な読み戻し）：
+48396df8f61c01c42057f51a322230d08014cc6f / 0682cf43ac30f7c2d6891ce1224799393c1d001f / 26530b1201b02ee99a4cf598ac3df49d4efeccf2 / 6d20973b7b15f38728b6802d8bd97d1e9db7b4a5 / c3c03da098ebacb2ac6e4b88472aa158f662fd27
+40分のコード：c3c03da098ebacb2ac6e4b88472aa158f662fd27。goal tree 65514d3bf33a73cc3166fe773c9dc04db5a636bd。
+GitHub から再取得した二つの変更ソース：
+  goal/Goal/FiniteTypeSyntax.lean：Git blob ef633c21ebb589ced7a94ac401486c5d1492a375、SHA-256 5c6df09d2d7456a3fd451e45be77d43445aba40e8f3636d726ba89a6e340f921、395829 bytes。
+  goal/Goal/GraphRuntimeC712.lean：Git blob 9f11d5ab76624989f92a8f8ae48f9c723e7f111f、SHA-256 bcb8eb3f685bba3232ac2daf64d41482c795396fb539756b54ca17b791cbd454、38133 bytes。
+git ソース照合：公開175パスと不変の integration のみ8パス。再取得ビューの goal 入力183ファイルすべて Git blob 一致。生成された .lake と lake-manifest.json を除く。新規Leanファイルなし。既存の二モジュールだけを変更。
+
+固定ファイルの SHA-256：
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  goal/Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  goal/Goal/Main.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  goal/Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  goal/lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal/lean-toolchain
+固定した文：theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+元の sorry は goal/Goal/Main.lean:11 の1件。新しい sorry、新しい公理、native_decide は使用なし。Lean 4.35.0。旧 lean/、Rust、構文解析、型引数付きコンストラクタ・区間・エフェクトは対象外。
+
+I-149：前周までの行の言語・モデル同値を保つ飽和を維持。項4の有限モデル構成を、閉じた条件を持つ直接辺のグラフ一式、および周囲を残した符号条件つきブロック消去に進めた。一般に開いた構造行が循環する場合の十分性は未証明。項5の公開入口変更は0件; 追加した構文別経路も0件。旧 LexicalWitness.exactGraph、GraphNormalize.decision の2つの Option ゲートと LexicalWitness.inspect の .inr false は変更していない。従来の64スロット／128行、128行と min 16 grounding、その他探索深さと作業予算も不変。
+次の義務：元の開いた矢印・欄に含まれる変数同士の依存を、直接グラフに正しく落とすか、別の有限構成で解く。全キャスト表の任意の非剛性構造上限、自分を含む仮引数の一般の場合、主定理への接続は残る。質問ノートを新規追加していない。全体のCIと tools/verify-lean.sh は実行しない（常設指示の focused 検証を使用）。使用量上限は不明。
+
+40分時点の実装ビューと独立再取得ビュー：
+  lake build -Kjobs=1 Goal.FiniteTypeSyntax Goal.GraphRuntimeC712 Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.FiniteModelSearch Goal.CompactModelSearch
+  → 実装、独立再取得とも exit 0（116 jobs）。独立ビューの変更した2モジュールは再コンパイル。不変の .olean 依存は再利用。
+  lake env lean --trust=0 -DwarningAsError=true Goal/{FiniteTypeSyntax,GraphRuntimeC712,Spec,Impl,Main,Smoke}.lean
+  → 独立ビューで6件とも exit 0。
+  CoreAudit / AtomicControls / UnifiedControls / TypedControls を同じ --trust=0 設定で実行し exit 0。対照3本のログは実装と再取得でバイト一致。
+
+確認した範囲：
+  欄7と欄8の実際の正規化行（31スロット、29行）の同じ3変数の両符号は、外側の任意の割当てを固定したまま消去可能。結果型に出現しない条件も実際の式でカーネル確認。元の発行との接続は解の存在のみ。
+  両実例に同じ明示的な外側を与えると、8変数の両符号を構成して、欄7は some true、欄8は some false。外側の選択まで無制限に決定したという意味ではない。以前から成り立つ欄8の宣言的型の不存在・実入口の拒否と、この fixed-fibre の検査は別。欄7の実入口での成功は主張しない。
+  自動選択は包含極大で、最大個数とは限らない。大きな実例への自動選択込みの試行は設定した時間内に完了せず。8変数は明示した集合で検証。
+  原子和が含まれる受理の循環で、同じ代表を許す正例、互いに異なる代表を強制する負例、辺を外すと解が戻る対照、名目名 1000000007 を用いる有限入力をカーネルで確認。値側の部分型の循環では両方の原子を持ちながら異なる要求側を保つ正例、受理の辺に取り違えた場合の負例を確認。
+  原子上限・レコード要求が別々に到達する同一グラフの正例、同じ底でない入力まで両義務が届く負例、底の入力に変えると解がある対照を確認。packed Scheme の開いた結果型を保ったままで、元のインスタンスの有無と同値。
+  全表の原子和上限を満たす値側を自由に動かしても、その要求側には全モデル共通の最小元がないこともカーネル検証。これは固定した main の反証ではなく、単純に最小ペアを差し替える一般化への反証。
+
+独立 CoreAudit（40分コード、全文）：
+'Yulang.Goal.ConstraintLanguage.block_shrink_preserves_residual' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonicalBlock' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_block_minimal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_block_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_block_preserves_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_block_covers_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.rigid_target_observations' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.subtype_to_rigid_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.freeze_upper_preserves_row' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_frozen_block_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkBlockFibre' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_block_fibre_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.chooseFrozenBlock' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.choose_frozen_valid' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.choose_frozen_inclusion_maximal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkAtomicNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solveAtomicNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_atomic_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.mixed_atomic_upper_has_no_least_demand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkClosedDirect' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_closed_direct_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkSubtypeNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_subtype_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.networkReach' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkAtomLinkSystem' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solveAtomLinkSystem' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_atom_link_system_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkTypedClosed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solveTypedClosed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_typed_closed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_typed_closed_packet_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.mixed_upper_has_no_demand_minimum_even_with_free_producer' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.relay_block_is_supported_by_actual_emission' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.normalized_callback_relay_elimination' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_callback_raw_elimination' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_fixed_outside_fibre_verdicts' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_7_fixed_outside_has_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_8_fixed_outside_is_impossible' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+独立対照（公理照会）：
+'Yulang.Goal.C728AtomicControls.shared_origin_positive_and_conflicting_negative' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.C728AtomicControls.deleting_the_link_breaks_the_conflict' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728AtomicControls.written_large_nominal_is_not_bounded_out' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728AtomicControls.nonrigid_cycle_is_a_real_finite_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728AtomicControls.conflict_is_not_only_in_one_guessed_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.mixed_atomic_upper_has_no_least_demand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728UnifiedControls.combined_closed_requirements' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728UnifiedControls.value_order_and_acceptance_propagate_closed_requirements' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.C728UnifiedControls.mixed_upper_allows_a_subtype_link_but_not_acceptance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728TypedControls.subtyping_transports_bases_without_equalizing_origins' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.C728TypedControls.arbitrary_closed_structures_and_atom_unions_share_one_graph' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.C728TypedControls.original_scheme_with_open_body_has_an_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728TypedControls.original_mixed_root_scheme_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+最終コードの検証：
+最終コード commit：519ae6f778156a304bc7aa13f3811014c8643678（2026-12-09T15:16:32.542Z UTC）。goal tree：d20e2743250901afa37a3f6550aa2ff2a2abb465。
+  goal/Goal/FiniteTypeSyntax.lean：Git blob 5e436dc213c1518b976d59cb9dd1520b97a2e28b、SHA-256 0c2a601f6236c764b67811c83e4c8140a3a0266b6a5b77605273fa899cce27d7、413191 bytes。
+  goal/Goal/GraphRuntimeC712.lean：Git blob 9f11d5ab76624989f92a8f8ae48f9c723e7f111f、SHA-256 bcb8eb3f685bba3232ac2daf64d41482c795396fb539756b54ca17b791cbd454、38133 bytes。
+最終コードを GitHub から再取得した goal 入力183パス（公開175＋不変の integration のみ8）は、最終ツリーの blob と全件一致。
+  生の Scheme の読み取りは各行の意味を任意の割当てで保存する。型注釈のある閉じた剛性上限、実際に複数の原子を持つ上限、変数同士の受理／部分型関係、定数行を含む正負対照をカーネル確認。行の読み取りが未定義なら none のまま。
+  実際の生の AST ラムダ λx.x が出した packet は some true で、元の packet がインスタンスを持つことを検証。入れ子の二段呼び出しはこの読み取りでは none。生および旧正規化後の診断値を見たが、型の不存在の根拠にはしていない。
+  外側に非剛性の Int∨Bool を固定した正負対照をカーネル確認。外側の整合性を前提とした代入の同値を用い、各相手の result body を変更せず照合。
+  最終ツリーを再取得後、両変更モジュールを再コンパイル。実装と再取得の focused Lake build はどちらも exit 0（116 jobs）。固定依存の生成済み成果を再利用した再取得であり、完全な冷間パッケージビルドではない。
+  --trust=0 -DwarningAsError=true の再取得ビュー直接検査（2変更モジュール、Spec、Impl、Main、Smoke）は6ファイルとも exit 0。
+  CoreAudit / CoreFinal / AtomicControls / UnifiedControls / TypedControls / ReadControls / FibreControls は両ビューで exit 0、ログはバイト一致。許可済みの標準公理のみ。main の1件の sorryAx と、実行する各 checker および Impl.infer の公理は区別した。
+  旧入口への新設ルートは0件。原子の有限集合の共通部分を調べるが、型木の候補数・深さへの作業量の上限を置かない。対照の Lean カーネル実行上限はアルゴリズムの上限ではない。
+
+最終追加の公理確認と対照：
+'Yulang.Goal.ConstraintLanguage.checkWrittenClosedGraph' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_closed_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.externally_fixed_instance_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkWrittenFibre' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_fibre_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C728ReadControls.reads_clauses_without_replacing_the_result' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728ReadControls.original_positive_packet_has_an_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728ReadControls.original_negative_packet_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728ReadControls.unsolved_nested_open_endpoint_not_a_negative_verdict' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.C728ReadControls.actual_identity_read_and_open_nested_frontier' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728ReadControls.raw_identity_has_instance_without_replacing_packet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728FibreControls.outside_union_is_not_forced_into_one_rigid_type' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C728FibreControls.nonrigid_outside_has_an_actual_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C728FibreControls.nonrigid_outside_negative_is_not_candidate_failure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+取りまとめ時刻（UTC）：2026-12-09T15:19:43.192Z。
+
+50分心拍：b874525da633a0ca7be55aae17f13f914efe178e（検証済みコード差分なし）。
