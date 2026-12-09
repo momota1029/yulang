@@ -5447,15 +5447,12 @@ private def necessaryPressure {n : Nat} (points : List (Point n)) : Edge n → B
   | .subCall i k _ => (arrivalsAt points (pos i)).all (checkSubtypeInputs (arrivalsAt points (neg k)))
   | _ => true
 
-private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters))
-    (cs : List (CopyOrigin s.parameters))
-    (read : partialPinGraph s.bounds = some (es,cs)) (model : ∃ t, s.Instance t) :
+private theorem assignment_passes_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
+    (cs : List (CopyOrigin n)) (good : Intro.Compatible a)
+    (valid : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home)) :
     es.all (necessaryPressure (hintedPoints es cs)) = true := by
-  obtain ⟨_,a,good,kept,_⟩ := model
-  have raw (b : Bound (Fin s.parameters)) (written : b ∈ s.bounds) : Apply.Holds a b := by
-    cases b <;> exact kept _ written
-  obtain ⟨valid,copies⟩ := partial_graph_valid s.bounds a raw es cs read
-  have arrivals (i : Port s.parameters) (t : MonoTy)
+  have arrivals (i : Port n) (t : MonoTy)
       (seen : t ∈ arrivalsAt (hintedPoints es cs) i) : Arrives a i t :=
     hinted_points_valid es cs a good valid copies (i,t) (point_of_trace _ _ _ seen)
   apply List.all_eq_true.mpr
@@ -5477,6 +5474,16 @@ private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters
       (fun c d approved => arrivals (pos i) t inList c d (required c d approved))
       (fun x used => arrivals (neg k) x used)
   | _ => rfl
+
+private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters))
+    (cs : List (CopyOrigin s.parameters))
+    (read : partialPinGraph s.bounds = some (es,cs)) (model : ∃ t, s.Instance t) :
+    es.all (necessaryPressure (hintedPoints es cs)) = true := by
+  obtain ⟨_,a,good,kept,_⟩ := model
+  have raw (b : Bound (Fin s.parameters)) (written : b ∈ s.bounds) : Apply.Holds a b := by
+    cases b <;> exact kept _ written
+  obtain ⟨valid,copies⟩ := partial_graph_valid s.bounds a raw es cs read
+  exact assignment_passes_pressure a es cs good valid copies
 
 #print axioms model_passes_pressure
 
@@ -5501,16 +5508,13 @@ private def callbackPressure {n : Nat} (es : List (Edge n)) (cs : List (CopyOrig
 
 /-- A closed callback's written demands on a symbolic argument may
 refute a model only when a concrete necessary lower violates them. -/
-private theorem model_passes_callback_pressure (s : Scheme) (es : List (Edge s.parameters))
-    (cs : List (CopyOrigin s.parameters))
-    (parsed : partialPinGraph s.bounds = some (es,cs)) (model : ∃ t, s.Instance t) :
+private theorem assignment_passes_callback_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
+    (cs : List (CopyOrigin n)) (good : Intro.Compatible a)
+    (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home)) :
     callbackPressure es cs (hintedPoints es cs) = true := by
-  obtain ⟨_,a,good,kept,_⟩ := model
-  have raw (b : Bound (Fin s.parameters)) (written : b ∈ s.bounds) : Apply.Holds a b := by
-    cases b <;> exact kept _ written
-  obtain ⟨typed,copies⟩ := partial_graph_valid s.bounds a raw es cs parsed
   let points := hintedPoints es cs
-  have arriving (i : Port s.parameters) (t : MonoTy)
+  have arriving (i : Port n) (t : MonoTy)
       (seen : t ∈ arrivalsAt points i) : Arrives a i t :=
     hinted_points_valid es cs a good typed copies (i,t) (point_of_trace _ _ _ seen)
   unfold callbackPressure
@@ -5541,6 +5545,16 @@ private theorem model_passes_callback_pressure (s : Scheme) (es : List (Edge s.p
         intro t found
         exact (GroundCheck.accepts_iff _ _).mpr (arriving (pos i) t found CastTable.empty d holds)
   | _ => rfl
+
+private theorem model_passes_callback_pressure (s : Scheme) (es : List (Edge s.parameters))
+    (cs : List (CopyOrigin s.parameters))
+    (parsed : partialPinGraph s.bounds = some (es,cs)) (model : ∃ t, s.Instance t) :
+    callbackPressure es cs (hintedPoints es cs) = true := by
+  obtain ⟨_,a,good,kept,_⟩ := model
+  have raw (b : Bound (Fin s.parameters)) (written : b ∈ s.bounds) : Apply.Holds a b := by
+    cases b <;> exact kept _ written
+  obtain ⟨typed,copies⟩ := partial_graph_valid s.bounds a raw es cs parsed
+  exact assignment_passes_callback_pressure a es cs good typed copies
 
 private def allCopyPressures {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
     (points : List (Point n)) : Bool :=
@@ -5714,6 +5728,178 @@ private theorem copy_decision_exact (s : Scheme) (answer : Bool)
 #print axioms pinned_instance_lifts
 #print axioms copy_decision_exact
 
+/-- The lower bound is on the producer port, never on its other, demand port. -/
+private structure RecordOrigin (n : Nat) where
+  home : Fin n
+  row : RecordTy (Fin n) .producer
+
+private def recordOrigin {n : Nat} : Bound (Fin n) → Option (RecordOrigin n)
+  | .subtype (.record row) (.param i) =>
+    if copyCandidate (.record row) then some ⟨i,row⟩ else none
+  | _ => none
+
+private theorem record_origin_valid {n : Nat} (a : Assignment n) (bounds : List (Bound (Fin n)))
+    (all : ∀ b ∈ bounds, Apply.Holds a b) (o : RecordOrigin n)
+    (seen : o ∈ bounds.filterMap recordOrigin) :
+    Subtype (.record (o.row.subst a)) (a .producer o.home) := by
+  obtain ⟨row,found,parsed⟩ := List.mem_filterMap.mp seen
+  have holds := all _ found
+  unfold recordOrigin at parsed
+  split at parsed
+  · split at parsed
+    · obtain rfl := Option.some.inj parsed
+      exact holds
+    · contradiction
+  · contradiction
+
+private structure FieldPass (n : Nat) where
+  root : RecordOrigin n
+  selected : Ty (Fin n) .producer
+  atField : Fin n
+  argument : Fin n
+
+private def FieldPass.asCopy {n : Nat} (x : FieldPass n) : CopyOrigin n :=
+  ⟨x.argument,x.selected⟩
+
+private def usedArgument {n : Nat} (es : List (Edge n)) (slot : Fin n) : Bool :=
+  es.any (fun e => match e with | .subCall _ k _ => k.val == slot.val | _ => false)
+
+private def writtenPasses {n : Nat} (es : List (Edge n)) (o : RecordOrigin n) : List (FieldPass n) :=
+  (visibleFields o.row).flatMap (fun (label,selected) =>
+    match selected with
+    | .arrow .. =>
+      (singleFieldTargets es (pos o.home) label).flatMap (fun dest =>
+        es.filterMap (fun e => match e with
+          | .relay inputSlot into true =>
+            if inputSlot.val == dest.val && usedArgument es into then some ⟨o,selected,dest,into⟩ else none
+          | _ => none))
+    | _ => [])
+
+private theorem written_pass_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
+    (good : Intro.Compatible a) (original : ∀ e ∈ es, Apply.Holds a e.bound)
+    (o : RecordOrigin n) (arrived : Subtype (.record (o.row.subst a)) (a .producer o.home))
+    (p : FieldPass n) (seen : p ∈ writtenPasses es o) :
+    Accepts CastTable.empty (copyValue a p.asCopy) (a .demand p.argument) := by
+  obtain ⟨⟨label,selected⟩,visible,paths⟩ := List.mem_flatMap.mp seen
+  cases selected <;> try contradiction
+  rename_i input output
+  obtain ⟨dest,projected,relays⟩ := List.mem_flatMap.mp paths
+  obtain ⟨edge,used,selected⟩ := List.mem_filterMap.mp relays
+  cases edge <;> try contradiction
+  rename_i inputSlot into polarity
+  cases polarity <;> try contradiction
+  by_cases yes : (inputSlot.val == dest.val && usedArgument es into) = true
+  · have eq : (⟨o,.arrow input output,dest,into⟩ : FieldPass n) = p := by
+      simpa only [yes,ite_true,Option.some.injEq] using selected
+    subst p
+    have same : inputSlot = dest := Fin.ext (beq_iff_eq.mp (Bool.and_eq_true_iff.mp yes).1)
+    subst inputSlot
+    have labelUsed := written_field_subst a label o.row _ (visible_field_lookup o.row label _ visible)
+    have there := written_target_valid es a good original label (pos o.home) dest
+      (o.row.subst a) ((Ty.arrow input output).subst a) labelUsed arrived projected
+    exact there CastTable.empty _ (original _ used)
+  · simp only [yes] at selected
+    contradiction
+
+private def projectedPins {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (paths : List (FieldPass n)) (points : List (Point n)) : Fin n → Option ClosedCallDomain :=
+  let ordinary := choosePins es cs points
+  let base := basePins es cs points
+  fun i =>
+    match ordinary i with
+    | some result => some result
+    | none =>
+      let forms := paths.filterMap (fun p =>
+        if p.root.home.val == i.val then CloseWrittenType.close ((Ty.record p.root.row).subst (pinType base))
+        else if p.atField.val == i.val then CloseWrittenType.close (p.selected.subst (pinType base))
+        else none)
+      match forms with
+      | [] => none
+      | available =>
+        some (chosen ((available ++ arrivalsAt points (neg i) ++ arrivalsAt points (pos i)).eraseDups))
+
+private def projectedDecision (s : Scheme) : Option Bool := do
+  let origins := s.bounds.filterMap recordOrigin
+  if origins.isEmpty then none else
+    let (es,old) ← partialPinGraph (s.bounds.filter (fun b => (recordOrigin b).isNone))
+    let paths := origins.flatMap (writtenPasses es)
+    if paths.isEmpty then none else
+      let cs := old ++ paths.map FieldPass.asCopy
+      let points := hintedPoints es cs
+      if !(allCopyPressures es cs points) then some false
+      else if decideOpenPacket (withoutCertifiedClosedRows (pinScheme s (projectedPins es cs paths points))) == some true
+        then some true else none
+
+private theorem projected_decision_exact (s : Scheme) (answer : Bool)
+    (verified : projectedDecision s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  let origins := s.bounds.filterMap recordOrigin
+  let rows := s.bounds.filter (fun b => (recordOrigin b).isNone)
+  change (if origins.isEmpty then none else do
+    let (es,old) ← partialPinGraph rows
+    let paths := origins.flatMap (writtenPasses es)
+    if paths.isEmpty then none else
+      let cs := old ++ paths.map FieldPass.asCopy
+      let points := hintedPoints es cs
+      if !(allCopyPressures es cs points) then some false
+      else if decideOpenPacket (withoutCertifiedClosedRows (pinScheme s (projectedPins es cs paths points))) == some true
+        then some true else none) = some answer at verified
+  by_cases present : origins.isEmpty = true
+  · simp [present] at verified
+  rw [ite_eq_right present] at verified
+  cases parse : partialPinGraph rows with
+  | none => simp [parse] at verified
+  | some graph =>
+    obtain ⟨es,old⟩ := graph
+    let paths := origins.flatMap (writtenPasses es)
+    let cs := old ++ paths.map FieldPass.asCopy
+    let points := hintedPoints es cs
+    let pin := projectedPins es cs paths points
+    rw [parse] at verified
+    change (if paths.isEmpty then none else
+      if !(allCopyPressures es cs points) then some false
+      else if decideOpenPacket (withoutCertifiedClosedRows (pinScheme s pin)) == some true
+        then some true else none) = some answer at verified
+    by_cases pathsExist : paths.isEmpty = true
+    · simp [pathsExist] at verified
+    rw [ite_eq_right pathsExist] at verified
+    have run := verified
+    by_cases pressure : allCopyPressures es cs points = true
+    · simp only [pressure,Bool.not_true,Bool.false_eq_true,ite_false] at run
+      by_cases candidate : decideOpenPacket (withoutCertifiedClosedRows (pinScheme s pin)) = some true
+      · have same : true = answer := by simpa [candidate] using run
+        subst answer
+        obtain ⟨t,witness⟩ := (decide_open_packet_exact _ true candidate).mp rfl
+        exact ⟨fun _ => ⟨t,pinned_instance_lifts s pin t (put_certified_rows_back _ _ witness)⟩,fun _ => rfl⟩
+      · simp [candidate] at run
+    · have fails : allCopyPressures es cs points = false := by
+        cases h : allCopyPressures es cs points
+        · rfl
+        · exact False.elim (pressure h)
+      have same : false = answer := by simpa [fails] using run
+      subst answer
+      refine ⟨fun impossible => by contradiction,?_⟩
+      intro model
+      obtain ⟨_,a,good,kept,_⟩ := model
+      have all (b : Bound (Fin s.parameters)) (used : b ∈ s.bounds) : Apply.Holds a b := by
+        cases b <;> exact kept _ used
+      obtain ⟨typed,retained⟩ := partial_graph_valid rows a
+        (fun b used => all b (List.mem_filter.mp used).1) es old parse
+      have copies (seed : CopyOrigin s.parameters) (used : seed ∈ cs) :
+          Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
+        rcases List.mem_append.mp used with prior | found
+        · exact retained _ prior
+        obtain ⟨p,there,rfl⟩ := List.mem_map.mp found
+        obtain ⟨o,known,passed⟩ := List.mem_flatMap.mp there
+        exact written_pass_valid es a good typed o (record_origin_valid a s.bounds all o known) p passed
+      have holds : allCopyPressures es cs points = true :=
+        Bool.and_eq_true_iff.mpr ⟨assignment_passes_pressure a es cs good typed copies,
+          assignment_passes_callback_pressure a es cs good typed copies⟩
+      exact False.elim (pressure holds)
+
+#print axioms written_pass_valid
+#print axioms projected_decision_exact
+
 private def isOpenCall {n : Nat} : Edge n → Bool
   | .call _ input _ => input.isOpen
   | .subCall .. => true
@@ -5730,12 +5916,16 @@ can have a symbolic copy seed, so do not rescan an already read graph. -/
 def decision (s : Scheme) : Option Bool :=
   match readPacket s with
   | some es => if es.any isOpenCall then some (decideEdges es) else none
-  | none => copyDecision s
+  | none => (copyDecision s).orElse (fun _ => projectedDecision s)
 
 theorem decision_exact (s : Scheme) (v : Bool) (decided : decision s = some v) :
     v = true ↔ ∃ t, s.Instance t := by
   cases h : readPacket s with
-  | none => exact copy_decision_exact s v (by simpa only [decision,h] using decided)
+  | none =>
+    cases prior : copyDecision s with
+    | some x => exact copy_decision_exact s v (by simpa only [decision,h,prior,Option.orElse_some] using decided)
+    | none =>
+      exact projected_decision_exact s v (by simpa only [decision,h,prior,Option.orElse_none] using decided)
   | some es =>
     by_cases eligible : es.any isOpenCall = true
     · have same : decideEdges es = v := by simpa [decision,h,eligible] using decided
