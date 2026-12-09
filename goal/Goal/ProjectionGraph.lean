@@ -933,6 +933,101 @@ private theorem mergeEndpoint_acceptance (a b out : EndpointShape)
   obtain ⟨yesA,yesB,join⟩ := mergeEndpoints_exact a b out wrote
   exact ⟨fun h => ⟨refines_pass yesA h,refines_pass yesB h⟩,fun ⟨l,r⟩ => join src l r⟩
 
+
+private def mergeShapeList : EndpointShape → List EndpointShape → Option EndpointShape
+  | acc,[] => some acc
+  | acc,x::xs => (mergeEndpoints acc x).bind (fun joined => mergeShapeList joined xs)
+
+private theorem merge_shape_list_exact (initial : EndpointShape) (rest : List EndpointShape)
+    (out : EndpointShape) (found : mergeShapeList initial rest = some out) (source : MonoTy) :
+    Accepts CastTable.empty source (out.ty .demand) ↔
+    Accepts CastTable.empty source (initial.ty .demand) ∧
+      ∀ v ∈ rest, Accepts CastTable.empty source (v.ty .demand) := by
+  induction rest generalizing initial with
+  | nil =>
+    have same := Option.some.inj found
+    subst out
+    simp
+  | cons x xs ih =>
+    cases atHead : mergeEndpoints initial x with
+    | none => simp [mergeShapeList,atHead] at found
+    | some joined =>
+      have after : mergeShapeList joined xs = some out := by simpa [mergeShapeList,atHead] using found
+      rw [ih joined after,mergeEndpoint_acceptance initial x joined atHead source,List.forall_mem_cons]
+      exact and_assoc
+
+private def arrowShape (d : Demand) : Option EndpointShape :=
+  match d with
+  | .arrow .. => EndpointShape.read d
+  | _ => none
+
+/-- Reuse exactly the same contravariant/covariant merge within a cyclic
+record path. Non-arrow requirements are handled by the record shape builder. -/
+def closedArrowMeet (first : Demand) (rest : List Demand) : Option MonoTy := do
+  let init ← arrowShape first
+  let ends ← rest.mapM arrowShape
+  let result ← mergeShapeList init ends
+  some (result.ty .producer)
+
+
+private theorem arrow_shape_exact (d : Demand) (shape : EndpointShape)
+    (seen : arrowShape d = some shape) : d = shape.ty .demand := by
+  cases d <;> try contradiction
+  rename_i input output
+  exact (endpoint_read_same (.arrow input output) shape seen).symm
+
+private theorem arrow_shapes_exact (ds : List Demand) (shapes : List EndpointShape)
+    (seen : ds.mapM arrowShape = some shapes) (source : MonoTy) :
+    (∀ shape ∈ shapes, Accepts CastTable.empty source (shape.ty .demand)) ↔
+      ∀ d ∈ ds, Accepts CastTable.empty source d := by
+  induction ds generalizing shapes with
+  | nil =>
+    have eq : [] = shapes := Option.some.inj seen
+    subst shapes
+    simp
+  | cons d ds ih =>
+    cases head : arrowShape d with
+    | none => simp [List.mapM_cons,head] at seen
+    | some s =>
+      cases next : ds.mapM arrowShape with
+      | none => simp [List.mapM_cons,head,next] at seen
+      | some ss =>
+        have eq : s::ss = shapes := by simpa [List.mapM_cons,head,next] using seen
+        subst shapes
+        exact (List.forall_mem_cons).trans
+          ((and_congr (by rw [arrow_shape_exact d s head]) (ih ss next)).trans List.forall_mem_cons.symm)
+
+theorem closed_arrow_meet_exact (first : Demand) (rest : List Demand) (out : MonoTy)
+    (checked : closedArrowMeet first rest = some out) (source : MonoTy) :
+    Subtype source out ↔ Accepts CastTable.empty source first ∧
+      ∀ d ∈ rest, Accepts CastTable.empty source d := by
+  unfold closedArrowMeet at checked
+  cases initial : arrowShape first with
+  | none => simp [initial] at checked
+  | some init =>
+    cases entries : rest.mapM arrowShape with
+    | none => simp [initial,entries] at checked
+    | some ds =>
+      cases joined : mergeShapeList init ds with
+      | none => simp [initial,entries,joined] at checked
+      | some candidate =>
+        have eq : candidate.ty .producer = out := by simpa [initial,entries,joined] using checked
+        subst out
+        have read : Subtype source (candidate.ty .producer) ↔
+            Accepts CastTable.empty source (candidate.ty .demand) := by
+          constructor
+          · intro upper
+            exact upper CastTable.empty _ (fun k q h => (endpoint_probes _ .demand .producer _ k q).mp h)
+          · intro accepts
+            apply FunctionOrder.subtype_of_probes
+            intro c k q seen
+            exact CastExtension.empty_accepts_extends _ _ accepts c k q
+              ((endpoint_probes _ .producer .demand c k q).mp seen)
+        rw [read,merge_shape_list_exact init ds candidate joined source,← arrow_shape_exact first init initial]
+        exact and_congr Iff.rfl (arrow_shapes_exact rest ds entries source)
+
+#print axioms closed_arrow_meet_exact
+
 private theorem accepts_path_merge (a b out : EndpointShape)
     (merged : mergeEndpoints a b = some out) (fuel : Nat) (p : MonoTy) (labels : List Nat)
     (size : GroundCheck.nodeCount p < fuel)
@@ -1293,6 +1388,18 @@ private theorem path_propagates {n : Nat} (e : Link n) (a : Assignment n) (path 
 observations. In particular this does not flip an arbitrary producer union. -/
 def closedCeilingDemand {α : Type} (t : Ty α .producer) : Option Demand :=
   (EndpointShape.read t).map (fun shape => shape.ty .demand)
+
+theorem closed_ceiling_observations (t : MonoTy) (d : Demand)
+    (read : closedCeilingDemand t = some d) (c : CastTable) (k : Nat) (q : Probe) :
+    q.holdsAt c k t ↔ q.holdsAt c k d := by
+  unfold closedCeilingDemand at read
+  cases seen : EndpointShape.read t with
+  | none => simp [seen] at read
+  | some shape =>
+    have same : shape.ty .demand = d := by simpa only [seen,Option.map_some,Option.some.injEq] using read
+    subst d
+    rw [← endpoint_read_same t shape seen]
+    exact endpoint_probes _ _ _ _ _ _
 
 theorem closed_ceiling_exact {n : Nat} (t : Ty (Fin n) .producer) (d : Demand)
     (read : closedCeilingDemand t = some d) (a : Assignment n) (source : MonoTy) :

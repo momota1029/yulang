@@ -976,9 +976,10 @@ private abbrev contract : Signature :=
 private abbrev input (inner outer : AnnotationTy (Fin 0)) : Signature :=
   ⟨0,.record [(9,inner),(10,outer)]⟩
 private abbrev env (inner outer : AnnotationTy (Fin 0)) : Env := ⟨[contract,input inner outer],[]⟩
-private abbrev call (branch : Bool) : Expr :=
-  .lam (.app (if branch then .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)] else .var 1)
-    (.record [(0,.var 2),(1,.lam (.field (.var 0) 9)),(2,.lam (.field (.var 0) 10))]))
+private abbrev callBody (branch : Bool) : Expr :=
+  .app (if branch then .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)] else .var 1)
+    (.record [(0,.var 2),(1,.lam (.field (.var 0) 9)),(2,.lam (.field (.var 0) 10))])
+private abbrev call (branch : Bool) : Expr := .lam (callBody branch)
 private abbrev node (terminal : AnnotationTy (Fin 0)) : AnnotationTy (Fin 0) :=
   .record [(9,.never),(10,terminal)]
 
@@ -989,39 +990,16 @@ theorem closed_leaf_cycle_returns_principal (branch : Bool) :
       (∃ u, s.Instance u) ∧
       (∀ u, s.Instance u → Typing (env .never .int) (call branch) u) ∧
       ∀ t, Typing (env .never .int) (call branch) t → ∃ u, s.Instance u ∧ Subtype u t := by
-  have checked : (Impl.infer (env .never .int) (call branch)).isOk = true := by cases branch <;> cbv
-  cases got : Impl.infer (env .never .int) (call branch) with
-  | error _ => rw [got] at checked; contradiction
-  | ok s =>
-    obtain ⟨inhabited,all⟩ := Impl.implemented_returns_are_sound _ _ _ got
-    exact ⟨s,rfl,inhabited,all,ApplyPrincipal.returned_is_principal _ _ _ got⟩
-
-private theorem actual_negative (inner outer : AnnotationTy (Fin 0)) (branch : Bool)
-    (parsed : MixedMono.Plain (env inner outer) [] (call branch))
-    (read : (SharedSourceChecksC711.raw (env inner outer) (call branch)).map GraphNormalize.decision =
-      some (some false)) :
-    ¬ ∃ t, Typing (env inner outer) (call branch) t := by
-  rintro ⟨t,typed⟩
-  let e := env inner outer
-  let x := call branch
-  obtain ⟨pack,u,built,needs,has,_⟩ := MixedMono.typed_plain_has_ground_model e x t parsed typed
-  let raw : Scheme := ⟨MixedMono.bodyWidth e x,pack.bounds,pack.body⟩
-  have emitted : SharedSourceChecksC711.raw e x = some raw := by
-    unfold SharedSourceChecksC711.raw
-    rw [built]
-    simp [needs,raw]
-  have denied : GraphNormalize.decision raw = some false :=
-    by
-      change (SharedSourceChecksC711.raw e x).map GraphNormalize.decision = _ at read
-      rw [emitted] at read
-      exact Option.some.inj read
-  exact GraphNormalize.no_has_no_model _ denied ⟨u,has⟩
+  obtain ⟨s,got⟩ := GraphRuntimeC712.accepted_raw_reaches_infer (env .never .int) (callBody branch)
+    (by cases branch <;> cbv)
+  obtain ⟨inhabited,all⟩ := Impl.implemented_returns_are_sound _ _ _ got
+  exact ⟨s,got,inhabited,all,ApplyPrincipal.returned_is_principal _ _ _ got⟩
 
 /-- The outer data field has the right head. Only after following next
 and the signed alias back around the cycle does the Bool cause failure. -/
 theorem nested_bad_leaf_has_no_type (branch : Bool) :
     ¬ ∃ t, Typing (env (node .bool) .int) (call branch) t := by
-  apply actual_negative
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
   · apply (MixedMono.plainCheck_exact _ _ _).mp
     cases branch <;> cbv
   · cases branch <;> cbv
@@ -1035,5 +1013,41 @@ theorem nested_bad_leaf_has_no_type (branch : Bool) :
 
 #print axioms closed_leaf_cycle_returns_principal
 #print axioms nested_bad_leaf_has_no_type
+
+
+private abbrev pairedContract : Signature :=
+  ⟨1,.arrow (.record [(0,.param 0),(1,.arrow (.param 0) (.param 0)),
+    (2,.arrow (.param 0) (.arrow .bool .int)), (3,.arrow (.param 0) (.arrow .unit .bool))]) .unit⟩
+
+private abbrev pairedEnv (result : AnnotationTy (Fin 0)) : Env :=
+  ⟨[pairedContract,input .never (.arrow .any result)],[]⟩
+
+private abbrev pairedBody : Expr :=
+  .app (.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)])
+    (.record [(0,.var 2),(1,.lam (.field (.var 0) 9)),
+      (2,.lam (.field (.var 0) 10)),(3,.lam (.field (.var 0) 10))])
+private abbrev pairedCall : Expr := .lam pairedBody
+
+set_option maxHeartbeats 1000000 in
+/-- The same field must serve both higher-order terminals reachable in
+the cycle. The solution has a bottom result, not a bottom function. -/
+theorem arrow_leaf_cycle_returns_principal :
+    ∃ s, Impl.infer (pairedEnv .never) pairedCall = .ok s ∧
+      ∀ t, Typing (pairedEnv .never) pairedCall t → ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨s,got⟩ := GraphRuntimeC712.accepted_raw_reaches_infer (pairedEnv .never) pairedBody (by cbv)
+  exact ⟨s,got,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+theorem arrow_leaf_cycle_bad_result_has_no_type :
+    ¬ ∃ t, Typing (pairedEnv .int) pairedCall t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · cbv
+
+#guard (SharedSourceChecksC711.raw (pairedEnv .never) pairedCall).bind GraphNormalize.decision == some true
+#guard (SharedSourceChecksC711.raw (pairedEnv .int) pairedCall).bind GraphNormalize.decision == some false
+#guard !(Impl.infer (pairedEnv .int) pairedCall).isOk
+
+#print axioms arrow_leaf_cycle_returns_principal
+#print axioms arrow_leaf_cycle_bad_result_has_no_type
 
 end Yulang.Goal.CallbackRecordTerminal

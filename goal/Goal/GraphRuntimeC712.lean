@@ -21,6 +21,47 @@ theorem normalized_search_exact (s : Scheme) (ready : GraphNormalize.supported s
     LexicalWitness.hasWitness s = true ↔ ∃ t, s.Instance t :=
   ⟨LexicalWitness.witnessed s,normalized_search_complete s ready⟩
 
+
+/-- A decision about the packet emitted from this very lambda can be
+lifted to the real inference entry. The public entry may keep a prior
+sound inference, so the theorem does not preselect its returned scheme. -/
+theorem accepted_raw_reaches_infer (env : Env) (body : Expr)
+    (accepted : (SharedSourceChecksC711.raw env (.lam body)).bind GraphNormalize.decision = some true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  cases emitted : emit (n := bodyWidth env (.lam body)) env (bank env (.lam body)) [] 0 (.lam body) with
+  | none => simp [SharedSourceChecksC711.raw,emitted] at accepted
+  | some pack =>
+    let scheme : Scheme := ⟨bodyWidth env (.lam body),pack.bounds,pack.body⟩
+    by_cases closed : pack.needs = []
+    · have passed : GraphNormalize.decision scheme = some true := by
+        simpa [SharedSourceChecksC711.raw,emitted,closed,scheme] using accepted
+      have shape : GraphNormalize.supported scheme = true := by simp [GraphNormalize.supported,passed]
+      have search := normalized_search_complete scheme shape (GraphNormalize.yes_has_model _ passed)
+      have mixed : runLexical env (.lam body) = some scheme := by
+        unfold runLexical
+        rw [emitted]
+        change (if pack.needs.isEmpty && LexicalWitness.hasWitness scheme then some scheme else none) = some scheme
+        simp [closed,search]
+      obtain ⟨out,kept⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda env body scheme mixed
+      cases fast : Impl.inferFast env (.lam body) with
+      | ok prior => exact ⟨prior,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+      | error why => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast,kept])⟩
+    · simp [SharedSourceChecksC711.raw,emitted,closed] at accepted
+
+theorem rejected_raw_has_no_typing (env : Env) (source : Expr)
+    (form : Plain env [] source)
+    (rejected : (SharedSourceChecksC711.raw env source).bind GraphNormalize.decision = some false) :
+    ¬ ∃ t, Typing env source t := by
+  rintro ⟨t,typed⟩
+  obtain ⟨pack,u,built,closed,model,_⟩ := typed_plain_has_ground_model env source t form typed
+  let scheme : Scheme := ⟨bodyWidth env source,pack.bounds,pack.body⟩
+  have no : GraphNormalize.decision scheme = some false := by
+    simpa [SharedSourceChecksC711.raw,built,closed,scheme] using rejected
+  exact GraphNormalize.no_has_no_model _ no ⟨u,model⟩
+
+#print axioms accepted_raw_reaches_infer
+#print axioms rejected_raw_has_no_typing
+
 /-- An exact negative on the original generated packet rules out
 typing of the source, not just this candidate. The independent Plain
 judgment supplies the only coverage premise. In particular, rewriting
