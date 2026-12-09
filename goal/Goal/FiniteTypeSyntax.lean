@@ -6229,4 +6229,522 @@ theorem automatic_frozen_fibre_exact (s : Scheme) (base : Assignment s.parameter
 #print axioms choose_frozen_inclusion_maximal
 #print axioms automatic_frozen_fibre_exact
 
+
+/-- Direct acceptance edges with arbitrary closed lower producers and
+possibly non-rigid upper unions of atomic producers. -/
+structure AtomicNetwork (n : Nat) where
+  link : List (Fin n × Fin n)
+  lower : Fin n → List MonoTy
+  upper : Fin n → List AtomUnionOrder.AtomTree
+
+structure AtomicSolution {n : Nat} (s : AtomicNetwork n) (a : Assignment n) : Prop where
+  coherent : Intro.Compatible a
+  lower : ∀ i p, p ∈ s.lower i → Accepts CastTable.empty p (a .demand i)
+  upper : ∀ i t, t ∈ s.upper i → Subtype (a .producer i) t.ty
+  edges : ∀ i j, (i,j) ∈ s.link → Accepts CastTable.empty (a .producer i) (a .demand j)
+
+private def seesHead (p : MonoTy) (h : Head) : Prop :=
+  Probe.holdsAt CastTable.empty 0 p (headProbe h)
+
+private def demandHead (d : Demand) (h : Head) : Prop :=
+  Probe.holdsAt CastTable.empty 0 d (headProbe h)
+
+private def liveProducer (p : MonoTy) : Bool :=
+  match producerHeads p with | some [] => false | _ => true
+
+private theorem live_producer_iff (p : MonoTy) :
+    liveProducer p = true ↔ producerHeads p ≠ some [] := by
+  cases view : producerHeads p with
+  | none => simp [liveProducer,view]
+  | some list => cases list <;> simp [liveProducer,view]
+
+private def marker {n : Nat} (i j : Fin n) : List Demand :=
+  if i.val = j.val then [.any] else []
+
+private theorem marker_exact {n : Nat} (i j : Fin n) :
+    (.any : Demand) ∈ marker i j ↔ i=j := by
+  unfold marker
+  by_cases equal : i=j
+  · subst j
+    simp
+  · have distinct : i.val ≠ j.val := fun hits => equal (Fin.ext hits)
+    simp [distinct,equal]
+
+def networkReach {n : Nat} (edges : List (Fin n × Fin n)) (i j : Fin n) : Bool :=
+  (directNeeds edges (fun v => marker v j) i).contains .any
+
+theorem network_reach_exact {n : Nat} (edges : List (Fin n × Fin n)) (i j : Fin n) :
+    networkReach edges i j = true ↔ DirectReaches (fun x y => (x,y) ∈ edges) i j := by
+  rw [networkReach,List.contains_iff_mem,direct_needs_exact]
+  constructor
+  · rintro ⟨v,journey,last⟩
+    obtain rfl := (marker_exact v j).mp last
+    exact journey
+  · exact fun journey => ⟨j,journey,(marker_exact j j).mpr rfl⟩
+
+private theorem reach_append {n : Nat} {edge : Fin n → Fin n → Prop} {i j k : Fin n}
+    (first : DirectReaches edge i j) (last : DirectReaches edge j k) : DirectReaches edge i k := by
+  induction first with
+  | reflexive _ => exact last
+  | step here _ ih => exact .step here (ih last)
+
+private def fromLower {n : Nat} (s : AtomicNetwork n) (i : Fin n) : Bool :=
+  (List.finRange n).any fun j => networkReach s.link j i && (s.lower j).any liveProducer
+
+private def towardUpper {n : Nat} (s : AtomicNetwork n) (i : Fin n) : Bool :=
+  (List.finRange n).any fun j => networkReach s.link i j && !(s.upper j).isEmpty
+
+private theorem from_lower_exact {n : Nat} (s : AtomicNetwork n) (i : Fin n) :
+    fromLower s i = true ↔ ∃ j, DirectReaches (fun x y => (x,y) ∈ s.link) j i ∧
+      ∃ p ∈ s.lower j, producerHeads p ≠ some [] := by
+  simp only [fromLower,List.any_eq_true,List.mem_finRange,true_and,Bool.and_eq_true,
+    network_reach_exact,live_producer_iff]
+
+private theorem toward_upper_exact {n : Nat} (s : AtomicNetwork n) (i : Fin n) :
+    towardUpper s i = true ↔ ∃ j, DirectReaches (fun x y => (x,y) ∈ s.link) i j ∧
+      ∃ h, h ∈ s.upper j := by
+  simp only [towardUpper,List.any_eq_true,List.mem_finRange,true_and,Bool.and_eq_true,network_reach_exact]
+  apply exists_congr
+  intro j
+  apply and_congr_right
+  intro _
+  cases s.upper j <;> simp
+
+private theorem lower_flows_forward {n : Nat} (s : AtomicNetwork n) {i j : Fin n}
+    (here : (i,j) ∈ s.link) (live : fromLower s i = true) : fromLower s j = true := by
+  obtain ⟨source,path,found⟩ := (from_lower_exact s i).mp live
+  exact (from_lower_exact s j).mpr ⟨source,reach_append path (.step here (.reflexive j)),found⟩
+
+private theorem upper_flows_backward {n : Nat} (s : AtomicNetwork n) {i j : Fin n}
+    (here : (i,j) ∈ s.link) (asked : towardUpper s j = true) : towardUpper s i = true := by
+  obtain ⟨target,path,found⟩ := (toward_upper_exact s j).mp asked
+  exact (toward_upper_exact s i).mpr ⟨target,.step here path,found⟩
+
+private theorem tree_producer_heads (t : AtomUnionOrder.AtomTree) :
+    producerHeads t.ty = some t.heads := by
+  induction t with
+  | bottom => rfl
+  | atom h => cases h <;> rfl
+  | fork l r lh rh => simp [AtomUnionOrder.AtomTree.ty,AtomUnionOrder.AtomTree.heads,producerHeads,lh,rh]
+
+private theorem along_demand_head {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ s.link) i j) (h : Head)
+    (seen : demandHead (a .demand j) h) : demandHead (a .demand i) h := by
+  induction path with
+  | reflexive _ => exact seen
+  | step link _ later =>
+    exact model.coherent _ CastTable.empty 0 _ (model.edges _ _ link 0 _ (later seen))
+
+private theorem live_demand_unique {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i : Fin n} (live : fromLower s i = true)
+    {x y : Head} (seenX : demandHead (a .demand i) x) (seenY : demandHead (a .demand i) y) : x=y := by
+  by_cases neq : x=y
+  · exact neq
+  exfalso
+  obtain ⟨v,path,p,seed,notBottom⟩ := (from_lower_exact s i).mp live
+  have seenL := model.lower v p seed 0 (headProbe x) (along_demand_head model path x seenX)
+  have seenR := model.lower v p seed 0 (headProbe y) (along_demand_head model path y seenY)
+  exact notBottom (at_least_two_atomic_demands_is_bottom _ _ _ neq seenL seenR)
+
+private theorem asked_demand_nontrivial {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i : Fin n} (active : towardUpper s i = true) :
+    ∃ h, demandHead (a .demand i) h := by
+  obtain ⟨j,path,tree,upper⟩ := (toward_upper_exact s i).mp active
+  let c : CastTable := fun _ _ => True
+  have signal : Probe.holdsAt c 0 tree.ty (headProbe .int) :=
+    (producer_heads_exact _ _ _ _).mpr ⟨tree.heads,tree_producer_heads tree,fun _ _ => .inr True.intro⟩
+  have seen := subtype_keeps_head (model.upper j tree upper) c 0 .int signal
+  obtain ⟨h,recorded,_⟩ := (demand_atomic_basis c 0 _ .int).mp (model.coherent j c 0 _ seen)
+  exact ⟨h,along_demand_head model path h recorded⟩
+
+private theorem seen_head_meets_upper {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i : Fin n} (live : fromLower s i = true)
+    (h : Head) (read : demandHead (a .demand i) h)
+    (tree : AtomUnionOrder.AtomTree) (ofSlot : tree ∈ s.upper i) : h ∈ tree.heads := by
+  let c : CastTable := fun x y => x ∈ tree.heads ∧ y = different h
+  have projected : Probe.holdsAt c 0 tree.ty (headProbe (different h)) :=
+    (producer_heads_exact _ _ _ _).mpr ⟨tree.heads,tree_producer_heads tree,fun _ used => .inr ⟨used,rfl⟩⟩
+  have observed := subtype_keeps_head (model.upper i tree ofSlot) c 0 _ projected
+  obtain ⟨base,needed,casts⟩ :=
+    (demand_atomic_basis c 0 (a .demand i) (different h)).mp (model.coherent i c 0 _ observed)
+  have same := live_demand_unique model live read needed
+  subst base
+  exact (casts.resolve_left (different_ne h)).1
+
+#print axioms networkReach
+#print axioms network_reach_exact
+#print axioms live_demand_unique
+#print axioms seen_head_meets_upper
+
+
+private def participates {n : Nat} (s : AtomicNetwork n) (i : Fin n) : Bool :=
+  fromLower s i && towardUpper s i
+
+private def liveLinks {n : Nat} (s : AtomicNetwork n) : List (Fin n × Fin n) :=
+  s.link.filter fun (i,j) => participates s i && participates s j
+
+private def componentLinks {n : Nat} (s : AtomicNetwork n) : List (Fin n × Fin n) :=
+  liveLinks s ++ (liveLinks s).map Prod.swap
+
+private theorem live_link_iff {n : Nat} {s : AtomicNetwork n} {i j : Fin n} :
+    (i,j) ∈ liveLinks s ↔ (i,j) ∈ s.link ∧ participates s i = true ∧ participates s j = true := by
+  simp [liveLinks,Bool.and_eq_true]
+
+private theorem undirected_iff {n : Nat} {s : AtomicNetwork n} {i j : Fin n} :
+    (i,j) ∈ componentLinks s ↔ (i,j) ∈ liveLinks s ∨ (j,i) ∈ liveLinks s := by
+  unfold componentLinks
+  rw [List.mem_append]
+  apply or_congr_right
+  constructor
+  · intro found
+    obtain ⟨⟨x,y⟩,member,eq⟩ := List.mem_map.mp found
+    cases eq
+    exact member
+  · exact fun got => List.mem_map.mpr ⟨(j,i),got,rfl⟩
+
+private theorem undirected_swap {n : Nat} {s : AtomicNetwork n} {i j : Fin n}
+    (here : (i,j) ∈ componentLinks s) : (j,i) ∈ componentLinks s :=
+  undirected_iff.mpr (Or.symm (undirected_iff.mp here))
+
+private theorem reverse_component_path {n : Nat} {s : AtomicNetwork n} {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ componentLinks s) i j) :
+    DirectReaches (fun x y => (x,y) ∈ componentLinks s) j i := by
+  induction path with
+  | reflexive _ => exact .reflexive _
+  | step h _ pathBack =>
+    exact reach_append pathBack (.step (undirected_swap h) (.reflexive _))
+
+private theorem same_component_reach {n : Nat} {s : AtomicNetwork n} {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ componentLinks s) i j) (k : Fin n) :
+    networkReach (componentLinks s) i k = networkReach (componentLinks s) j k := by
+  have reverse := reverse_component_path path
+  have iq : networkReach (componentLinks s) i k = true → networkReach (componentLinks s) j k = true :=
+    fun y => (network_reach_exact _ _ _).mpr (reach_append reverse ((network_reach_exact _ _ _).mp y))
+  have jq : networkReach (componentLinks s) j k = true → networkReach (componentLinks s) i k = true :=
+    fun y => (network_reach_exact _ _ _).mpr (reach_append path ((network_reach_exact _ _ _).mp y))
+  cases x : networkReach (componentLinks s) i k <;> cases y : networkReach (componentLinks s) j k <;>
+    simp_all
+
+private theorem atomic_head_crosses_component {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ componentLinks s) i j) (h : Head)
+    (origin : demandHead (a .demand i) h) : demandHead (a .demand j) h := by
+  induction path with
+  | reflexive _ => exact origin
+  | step joined _ next =>
+    apply next
+    rcases undirected_iff.mp joined with forward | backward
+    · obtain ⟨link,live,both⟩ := live_link_iff.mp forward
+      have leftActive := Bool.and_eq_true_iff.mp live
+      have rightActive := Bool.and_eq_true_iff.mp both
+      obtain ⟨g,asked⟩ := asked_demand_nontrivial model rightActive.2
+      have earlier := model.coherent _ CastTable.empty 0 _ (model.edges _ _ link 0 _ asked)
+      have same := live_demand_unique model leftActive.1 origin earlier
+      exact same.symm ▸ asked
+    · obtain ⟨link,_,_⟩ := live_link_iff.mp backward
+      exact model.coherent _ CastTable.empty 0 _ (model.edges _ _ link 0 _ origin)
+
+private def mentionedHeads {n : Nat} (s : AtomicNetwork n) : List Head :=
+  (List.finRange n).flatMap fun i => (s.upper i).flatMap AtomUnionOrder.AtomTree.heads
+
+private theorem chosen_head_is_written {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i : Fin n} (here : participates s i = true)
+    (h : Head) (supported : demandHead (a .demand i) h) : h ∈ mentionedHeads s := by
+  obtain ⟨retrieved,reachesNeed⟩ := Bool.and_eq_true_iff.mp here
+  obtain ⟨j,path,tree,present⟩ := (toward_upper_exact s i).mp reachesNeed
+  have forward : fromLower s j = true := by
+    obtain ⟨u,walk,source⟩ := (from_lower_exact s i).mp retrieved
+    exact (from_lower_exact s j).mpr ⟨u,reach_append walk path,source⟩
+  have asked := (toward_upper_exact s j).mpr ⟨j,.reflexive j,tree,present⟩
+  obtain ⟨k,there⟩ := asked_demand_nontrivial model asked
+  have same := live_demand_unique model retrieved supported (along_demand_head model path k there)
+  subst k
+  exact List.mem_flatMap.mpr ⟨j,List.mem_finRange j,List.mem_flatMap.mpr
+    ⟨tree,present,seen_head_meets_upper model forward h there tree present⟩⟩
+
+private def atVertex {n : Nat} (s : AtomicNetwork n) (i : Fin n) (head : Head) : Bool :=
+  (s.lower i).all (fun p => GroundCheck.accepts p (headType .demand head)) &&
+    (s.upper i).all (fun t => AtomDomain.includes t.heads head)
+
+private theorem at_vertex_exact {n : Nat} (s : AtomicNetwork n) (i : Fin n) (h : Head) :
+    atVertex s i h = true ↔
+      (∀ p ∈ s.lower i, Accepts CastTable.empty p (headType .demand h)) ∧
+      (∀ t ∈ s.upper i, h ∈ t.heads) := by
+  simp only [atVertex,Bool.and_eq_true,List.all_eq_true,GroundCheck.accepts_iff,AtomDomain.includes_iff]
+
+private def componentAllows {n : Nat} (s : AtomicNetwork n) (i : Fin n) (h : Head) : Bool :=
+  (List.finRange n).all fun j => !networkReach (componentLinks s) i j || atVertex s j h
+
+private theorem component_allows_exact {n : Nat} (s : AtomicNetwork n) (i : Fin n) (h : Head) :
+    componentAllows s i h = true ↔ ∀ j,
+      DirectReaches (fun x y => (x,y) ∈ componentLinks s) i j → atVertex s j h = true := by
+  simp only [componentAllows,List.all_eq_true,List.mem_finRange,true_implies,Bool.or_eq_true]
+  constructor
+  · intro got j path
+    have reached := (network_reach_exact _ _ _).mpr path
+    simpa [reached] using got j
+  · intro fits j
+    cases reached : networkReach (componentLinks s) i j
+    · exact .inl rfl
+    · exact .inr (fits j ((network_reach_exact _ _ _).mp reached))
+
+private theorem model_head_allowed {n : Nat} {s : AtomicNetwork n} {a : Assignment n}
+    (model : AtomicSolution s a) {i : Fin n} (start : participates s i = true)
+    (h : Head) (support : demandHead (a .demand i) h) : componentAllows s i h = true := by
+  apply (component_allows_exact s i h).mpr
+  intro j reach
+  have atEnd {v w : Fin n} (path : DirectReaches (fun x y => (x,y) ∈ componentLinks s) v w)
+      (initial : participates s v = true) : participates s w = true := by
+    induction path with
+    | reflexive _ => exact initial
+    | step edge _ ih =>
+      apply ih
+      rcases undirected_iff.mp edge with forward | backward
+      · exact (live_link_iff.mp forward).2.2
+      · exact (live_link_iff.mp backward).2.1
+  have live := (Bool.and_eq_true_iff.mp (atEnd reach start)).1
+  have demanded := atomic_head_crosses_component model reach h support
+  apply (at_vertex_exact s j h).mpr
+  refine ⟨?_,fun t bound => seen_head_meets_upper model live h demanded t bound⟩
+  intro p inList
+  exact (atomic_acceptance_iff _ 0 _ _).mpr (model.lower j p inList 0 _ demanded)
+
+#print axioms same_component_reach
+#print axioms model_head_allowed
+
+
+private def selectedHead {n : Nat} (s : AtomicNetwork n) (i : Fin n) : Option Head :=
+  (mentionedHeads s).find? (componentAllows s i)
+
+private theorem selected_head_agrees {n : Nat} (s : AtomicNetwork n) {i j : Fin n}
+    (walk : DirectReaches (fun x y => (x,y) ∈ componentLinks s) i j) :
+    selectedHead s i = selectedHead s j := by
+  have eq : componentAllows s i = componentAllows s j := by
+    funext h
+    unfold componentAllows
+    have pred : (fun k => !networkReach (componentLinks s) i k || atVertex s k h) =
+        (fun k => !networkReach (componentLinks s) j k || atVertex s k h) := by
+      funext k
+      rw [same_component_reach walk k]
+    rw [pred]
+  unfold selectedHead
+  rw [eq]
+
+private theorem candidate_at_self {n : Nat} (s : AtomicNetwork n) {i : Fin n} {h : Head}
+    (read : selectedHead s i = some h) :
+    (∀ p ∈ s.lower i, Accepts CastTable.empty p (headType .demand h)) ∧
+      (∀ t ∈ s.upper i, h ∈ t.heads) := by
+  have test : componentAllows s i h = true := List.find?_some read
+  exact (at_vertex_exact s i h).mp ((component_allows_exact s i h).mp test i (.reflexive i))
+
+def checkAtomicNetwork {n : Nat} (s : AtomicNetwork n) : Bool :=
+  (List.finRange n).all fun i => !participates s i || (selectedHead s i).isSome
+
+/-- At unforced vertices choose bottom. At live vertices without a
+backward-propagated atomic obligation choose Any. Else use exactly the
+head chosen for that linked component, in both signed views. -/
+def solveAtomicNetwork {n : Nat} (s : AtomicNetwork n) : Assignment n :=
+  fun p i => if fromLower s i then
+    if towardUpper s i then ((selectedHead s i).map (headType p)).getD .any else .any
+  else .never
+
+private theorem positive_has_head {n : Nat} (s : AtomicNetwork n)
+    (okay : checkAtomicNetwork s = true) (i : Fin n)
+    (live : fromLower s i = true) (asked : towardUpper s i = true) :
+    ∃ h, selectedHead s i = some h := by
+  have proof := List.all_eq_true.mp okay i (List.mem_finRange i)
+  cases slot : selectedHead s i with
+  | none => simp [participates,live,asked,slot] at proof
+  | some h => exact ⟨h,rfl⟩
+
+private theorem head_polar_exact (h : Head) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (headType .producer h) q ↔ Probe.holdsAt c k (headType .demand h) q := by
+  cases h <;> cases k <;> cases q <;> rfl
+
+private theorem solver_shape_atomic {n : Nat} (s : AtomicNetwork n) (i : Fin n)
+    (live : fromLower s i = true) (asked : towardUpper s i = true) {h : Head}
+    (pick : selectedHead s i = some h) (p : Polarity) :
+    solveAtomicNetwork s p i = headType p h := by simp [solveAtomicNetwork,live,asked,pick]
+
+/-- Soundness of the constructive choice, independent of a prior model.
+Failure means the head intersection on one forced component is empty. -/
+theorem solve_atomic_network_sound {n : Nat} (s : AtomicNetwork n)
+    (check : checkAtomicNetwork s = true) : AtomicSolution s (solveAtomicNetwork s) := by
+  constructor
+  · intro i c k q obs
+    cases live : fromLower s i
+    · simp only [solveAtomicNetwork,live,Bool.false_eq_true,ite_false] at obs ⊢
+      exact FunctionOrder.neverProbe _ _ _
+    cases asked : towardUpper s i
+    · simp only [solveAtomicNetwork,live,ite_true,asked,Bool.false_eq_true,ite_false] at obs ⊢
+      cases k <;> cases q <;> exact obs
+    · obtain ⟨h,chosen⟩ := positive_has_head s check i live asked
+      rw [solver_shape_atomic s i live asked chosen .producer] at obs
+      rw [solver_shape_atomic s i live asked chosen .demand]
+      exact (head_polar_exact h c k q).mp obs
+  · intro i p member
+    cases live : fromLower s i
+    · have bottom : producerHeads p = some [] := by
+        cases marked : liveProducer p with
+        | false =>
+          by_cases neq : producerHeads p = some []
+          · exact neq
+          · rw [(live_producer_iff p).mpr neq] at marked
+            cases marked
+        | true =>
+          have now := (from_lower_exact s i).mpr ⟨i,.reflexive i,p,member,(live_producer_iff p).mp marked⟩
+          rw [live] at now
+          cases now
+      exact empty_head_list_accepts _ bottom _ _
+    cases asked : towardUpper s i
+    · simpa [solveAtomicNetwork,live,asked] using FunctionOrder.acceptsAny CastTable.empty p
+    · obtain ⟨h,chosen⟩ := positive_has_head s check i live asked
+      simpa [solver_shape_atomic s i live asked chosen .demand] using (candidate_at_self s chosen).1 p member
+  · intro i t upper
+    cases live : fromLower s i
+    · simpa [solveAtomicNetwork,live] using Order.never_is_bottom t.ty
+    · have asked := (toward_upper_exact s i).mpr ⟨i,.reflexive i,t,upper⟩
+      obtain ⟨h,chosen⟩ := positive_has_head s check i live asked
+      have inHeads := (candidate_at_self s chosen).2 t upper
+      rw [solver_shape_atomic s i live asked chosen .producer]
+      cases h <;> exact AtomUnionOrder.atom_member_subtype t _ inHeads
+  · intro i j link
+    cases live : fromLower s i
+    · rw [show solveAtomicNetwork s .producer i = .never by simp [solveAtomicNetwork,live]]
+      exact Order.never_accepts_all_demands _ _
+    · have nextLive := lower_flows_forward s link live
+      cases asked : towardUpper s j
+      · rw [show solveAtomicNetwork s .demand j = .any by simp [solveAtomicNetwork,nextLive,asked]]
+        exact FunctionOrder.acceptsAny _ _
+      · have earlierAsked := upper_flows_backward s link asked
+        obtain ⟨h,chosen⟩ := positive_has_head s check i live earlierAsked
+        have kept : (i,j) ∈ liveLinks s :=
+          live_link_iff.mpr ⟨link,Bool.and_eq_true_iff.mpr ⟨live,earlierAsked⟩,
+            Bool.and_eq_true_iff.mpr ⟨nextLive,asked⟩⟩
+        have joined : (i,j) ∈ componentLinks s := undirected_iff.mpr (.inl kept)
+        have later : selectedHead s j = some h :=
+          (selected_head_agrees s (.step joined (.reflexive j))).symm.trans chosen
+        rw [solver_shape_atomic s i live earlierAsked chosen .producer,
+          solver_shape_atomic s j nextLive asked later .demand]
+        exact (least_atomic h).1
+
+theorem check_atomic_network_exact {n : Nat} (s : AtomicNetwork n) :
+    checkAtomicNetwork s = true ↔ ∃ a : Assignment n, AtomicSolution s a := by
+  constructor
+  · intro check
+    exact ⟨solveAtomicNetwork s,solve_atomic_network_sound s check⟩
+  · rintro ⟨a,model⟩
+    apply List.all_eq_true.mpr
+    intro i _
+    cases active : participates s i with
+    | false => simp
+    | true =>
+      obtain ⟨h,seen⟩ := asked_demand_nontrivial model (Bool.and_eq_true_iff.mp active).2
+      have written := chosen_head_is_written model active h seen
+      have good := model_head_allowed model active h seen
+      cases pick : selectedHead s i with
+      | none =>
+        exact False.elim ((List.find?_eq_none.mp pick h written) good)
+      | some _ => simp
+
+#print axioms checkAtomicNetwork
+#print axioms solveAtomicNetwork
+#print axioms solve_atomic_network_sound
+#print axioms check_atomic_network_exact
+
+
+/-- Embed the direct atom-upper graph back into the common constraint
+language. The result body is not replaced by the constructed model. -/
+def atomicPacket {n : Nat} (scene : AtomicNetwork n) (body : Ty (Fin n) .producer) : Scheme :=
+  ⟨n, (List.finRange n).flatMap (fun i =>
+        (scene.lower i).map (fun p => .accepts (MonomorphicCtor.liftClosed p) (.param i)) ++
+        (scene.upper i).map (fun t => .subtype (.param i) (MonomorphicCtor.liftClosed t.ty))) ++
+      scene.link.map (fun (i,j) => .accepts (.param i) (.param j)),body⟩
+
+theorem atomic_packet_model_exact {n : Nat} (scene : AtomicNetwork n)
+    (body : Ty (Fin n) .producer) (a : Assignment n) :
+    Model (facts (atomicPacket scene body)) a ↔ AtomicSolution scene a := by
+  have read := model_exact (atomicPacket scene body) a
+  constructor
+  · intro source
+    obtain ⟨coherent,rows⟩ := read.mp source
+    constructor
+    · exact coherent
+    · intro i p used
+      have fixed := rows (.accepts (MonomorphicCtor.liftClosed p) (.param i)) (by
+        apply List.mem_append_left
+        exact List.mem_flatMap.mpr ⟨i,List.mem_finRange i,List.mem_append_left _
+          (List.mem_map.mpr ⟨p,used,rfl⟩)⟩)
+      change Accepts CastTable.empty ((MonomorphicCtor.liftClosed p).subst a) (a .demand i) at fixed
+      rw [MonomorphicCtor.subst_lift_closed] at fixed
+      exact fixed
+    · intro i t used
+      have fixed := rows (.subtype (.param i) (MonomorphicCtor.liftClosed t.ty)) (by
+        apply List.mem_append_left
+        exact List.mem_flatMap.mpr ⟨i,List.mem_finRange i,List.mem_append_right _
+          (List.mem_map.mpr ⟨t,used,rfl⟩)⟩)
+      change Subtype (a .producer i) ((MonomorphicCtor.liftClosed t.ty).subst a) at fixed
+      rw [MonomorphicCtor.subst_lift_closed] at fixed
+      exact fixed
+    · intro i j used
+      exact rows (.accepts (.param i) (.param j))
+        (List.mem_append_right _ (List.mem_map.mpr ⟨(i,j),used,rfl⟩))
+  · intro model
+    apply read.mpr
+    refine ⟨model.coherent,?_⟩
+    intro r used
+    rcases List.mem_append.mp used with premises | links
+    · obtain ⟨i,_,constraints⟩ := List.mem_flatMap.mp premises
+      rcases List.mem_append.mp constraints with lowers | uppers
+      · obtain ⟨p,member,rfl⟩ := List.mem_map.mp lowers
+        change Accepts CastTable.empty ((MonomorphicCtor.liftClosed p).subst a) (a .demand i)
+        rw [MonomorphicCtor.subst_lift_closed]
+        exact model.lower i p member
+      · obtain ⟨t,member,rfl⟩ := List.mem_map.mp uppers
+        change Subtype (a .producer i) ((MonomorphicCtor.liftClosed t.ty).subst a)
+        rw [MonomorphicCtor.subst_lift_closed]
+        exact model.upper i t member
+    · obtain ⟨⟨i,j⟩,member,rfl⟩ := List.mem_map.mp links
+      exact model.edges i j member
+
+theorem check_atomic_packet_exact {n : Nat} (scene : AtomicNetwork n) (body : Ty (Fin n) .producer) :
+    checkAtomicNetwork scene = true ↔ ∃ t, (atomicPacket scene body).Instance t := by
+  constructor
+  · intro check
+    have model := (atomic_packet_model_exact scene body _).mpr (solve_atomic_network_sound scene check)
+    exact ⟨_,(instance_exact _ _).mpr ⟨solveAtomicNetwork scene,model,rfl⟩⟩
+  · rintro ⟨_,instanceFound⟩
+    obtain ⟨a,model,_⟩ := (instance_exact _ _).mp instanceFound
+    exact (check_atomic_network_exact scene).mpr ⟨a,(atomic_packet_model_exact scene body a).mp model⟩
+
+/-- Even for the two-head union, no demand provides the claimed least
+all-cast cover. The component solver chooses an origin only after
+intersecting constraints, not a least demand for each upper in isolation. -/
+theorem mixed_atomic_upper_has_no_least_demand :
+    ¬ ∃ d : Demand, ObsCoherent d (.union .int .bool) ∧
+      ∀ e : Demand, ObsCoherent e (.union .int .bool) → DemandContainment.Includes d e := by
+  rintro ⟨d,covers,small⟩
+  have obsInt : ObsCoherent .int (.union .int .bool) := by
+    intro c k q found
+    have left := (DemandContainment.union_probe c k q _ _).mp found |>.1
+    cases k <;> cases q <;> exact left
+  have obsBool : ObsCoherent .bool (.union .int .bool) := by
+    intro c k q found
+    have right := (DemandContainment.union_probe c k q _ _).mp found |>.2
+    cases k <;> cases q <;> exact right
+  have mixedSeen : Probe.holdsAt onlyIntToBool 0 (.union .int .bool : MonoTy) .bool :=
+    (DemandContainment.union_probe _ _ _ _ _).mpr
+      ⟨Or.inr ⟨rfl,rfl⟩,Or.inl rfl⟩
+  obtain ⟨h,inside,_⟩ := (demand_atomic_basis onlyIntToBool 0 d .bool).mp
+    (covers onlyIntToBool 0 .bool mixedSeen)
+  have asInt := small .int obsInt CastTable.empty 0 _ inside
+  have asBool := small .bool obsBool CastTable.empty 0 _ inside
+  have x := ((atom_probe_exact CastTable.empty 0 .demand .int h).mp asInt).resolve_right id
+  have y := ((atom_probe_exact CastTable.empty 0 .demand .bool h).mp asBool).resolve_right id
+  cases x.trans y.symm
+
+#print axioms check_atomic_packet_exact
+#print axioms mixed_atomic_upper_has_no_least_demand
+
 end Yulang.Goal.ConstraintLanguage
