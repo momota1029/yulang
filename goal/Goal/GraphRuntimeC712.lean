@@ -1422,3 +1422,32 @@ theorem cyclic_result_bad_observations_not_typable :
 #print axioms cyclic_result_bad_observations_not_typable
 
 end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open ConstraintLanguage
+
+private def higherSelfCall : Expr := .app sharedSelfCall openIdentity
+
+/-- The second identity is open in the original packet. It is not
+replaced by a selected ground argument before the decision. -/
+theorem open_higher_self_raw_decided :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ higherSelfCall).bind checkWrittenOutputGraph) = some true := by
+  decide +kernel
+
+theorem open_higher_self_raw_support :
+    ∃ s, SharedSourceChecksC711.raw ⟨[],[]⟩ higherSelfCall = some s ∧
+      (∃ T, s.Instance T) ∧
+      (∀ T, Typing ⟨[],[]⟩ higherSelfCall T ↔ ∃ U, s.Instance U ∧ Subtype U T) := by
+  have yes := open_higher_self_raw_decided
+  cases raw : SharedSourceChecksC711.raw ⟨[],[]⟩ higherSelfCall with
+  | none => simp [raw] at yes
+  | some s =>
+    have read : checkWrittenOutputGraph s = some true := by simpa [raw] using yes
+    exact ⟨s,rfl,(check_written_output_graph_exact _ _ read).mp rfl,
+      TwoSymbolicHopsFrontier.original_raw_scheme_covers_exactly _ _ _ raw⟩
+
+#print axioms open_higher_self_raw_decided
+#print axioms open_higher_self_raw_support
+
+end Yulang.Goal.GraphRuntimeC712

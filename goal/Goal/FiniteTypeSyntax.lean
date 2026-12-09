@@ -12099,7 +12099,7 @@ private theorem empty_signed_cut_bridge : signedCutBridge [] = .never := rfl
 
 /-- Close a requirement under retaining a call's output at the same
 value slot. Only demand subexpressions at written output positions occur. -/
-def returnPressureClosure {p : Polarity} : Ty Empty p → Ty Empty p
+def returnPressureClosure {α : Type} {p : Polarity} : Ty α p → Ty α p
   | .param name => .param name
   | .int => .int
   | .bool => .bool
@@ -12308,6 +12308,135 @@ theorem recursive_callable_closed_minimum (need : Demand) (formal : MonoTy → D
 
 #print axioms returnPressureClosure
 #print axioms recursive_callable_closed_minimum
+
+
+private def returnPressureSurface {α : Type} {p : Polarity} : Ty α p → Bool
+  | .any => true
+  | .arrow _ out =>
+    match p with
+    | .demand => returnPressureSurface out
+    | .producer => false
+  | .inter l r => returnPressureSurface l && returnPressureSurface r
+  | _ => false
+termination_by structural x => x
+
+private def returnPressureInputs {α : Type} {p : Polarity} : Ty α p → List (Ty α .producer)
+  | .arrow input output =>
+    match p with
+    | .demand => input :: returnPressureInputs output
+    | .producer => []
+  | .inter l r => returnPressureInputs l ++ returnPressureInputs r
+  | _ => []
+termination_by structural x => x
+
+private theorem open_pressure_subst {n : Nat} (a : Assignment n) (pressure : Ty (Fin n) .demand)
+    (seen : returnPressureSurface pressure = true) :
+    returnPressureSurface (pressure.subst a) = true ∧
+      (returnPressureClosure pressure).subst a = returnPressureClosure (pressure.subst a) ∧
+      (returnPressureInputs pressure).map (fun p => p.subst a) = returnPressureInputs (pressure.subst a) := by
+  cases pressure with
+  | any => exact ⟨rfl,rfl,rfl⟩
+  | arrow i o =>
+    obtain ⟨hs,hc,hi⟩ := open_pressure_subst a o seen
+    exact ⟨hs,congrArg (Ty.inter (.arrow (i.subst a) (o.subst a))) hc,
+      congrArg (List.cons (i.subst a)) hi⟩
+  | inter l r =>
+    obtain ⟨hs,ht⟩ := Bool.and_eq_true_iff.mp seen
+    obtain ⟨hl,cl,il⟩ := open_pressure_subst a l hs
+    obtain ⟨hr,cr,ir⟩ := open_pressure_subst a r ht
+    constructor
+    · exact Bool.and_eq_true_iff.mpr ⟨hl,hr⟩
+    · constructor
+      · change Ty.inter ((returnPressureClosure l).subst a) ((returnPressureClosure r).subst a) =
+          Ty.inter (returnPressureClosure (l.subst a)) (returnPressureClosure (r.subst a))
+        rw [cl,cr]
+      · change ((returnPressureInputs l ++ returnPressureInputs r).map (fun p => p.subst a)) =
+          returnPressureInputs (l.subst a) ++ returnPressureInputs (r.subst a)
+        rw [List.map_append,il,ir]
+  | _ => simp [returnPressureSurface] at seen
+termination_by sizeOf pressure
+
+private theorem recursive_pressure_forces_arguments (R D : Demand) (P : MonoTy)
+    (known : Accepts CastTable.empty (.arrow D P) (returnPressureClosure R)) :
+    ∀ x ∈ returnPressureInputs R, Accepts CastTable.empty x D := by
+  cases R with
+  | arrow i o =>
+    obtain ⟨lhs,rhs⟩ : Accepts CastTable.empty (.arrow D P) (.arrow i o) ∧
+        Accepts CastTable.empty (.arrow D P) (returnPressureClosure o) :=
+      (Order.accepts_inter_iff _ _ _ _).mp known
+    obtain ⟨v,shape,domain,_⟩ := (call_profile_accepts_empty _ _ _).mp lhs
+    have eq : (⟨D,P⟩ : CallProfile) = v := Option.some.inj shape
+    subst v
+    intro x seen
+    have h : x = i ∨ x ∈ returnPressureInputs o := List.mem_cons.mp seen
+    exact h.elim (fun same => same.symm ▸ domain)
+      (fun below => recursive_pressure_forces_arguments o D P rhs x below)
+  | inter l r =>
+    obtain ⟨hl,hr⟩ := (Order.accepts_inter_iff _ _ _ _).mp known
+    intro x seen
+    exact (List.mem_append.mp seen).elim
+      (recursive_pressure_forces_arguments l D P hl x)
+      (recursive_pressure_forces_arguments r D P hr x)
+  | _ => intro x none; exact False.elim (List.not_mem_nil none)
+termination_by sizeOf R
+
+private theorem recursive_pressure_builds_return (R D : Demand) (P : MonoTy)
+    (surface : returnPressureSurface R = true)
+    (p : Accepts CastTable.empty P (returnPressureClosure R))
+    (arguments : ∀ x ∈ returnPressureInputs R, Accepts CastTable.empty x D) :
+    Accepts CastTable.empty (.arrow D P) (returnPressureClosure R) := by
+  cases R with
+  | any => exact FunctionOrder.acceptsAny _ _
+  | arrow i o =>
+    obtain ⟨_,keep⟩ : Accepts CastTable.empty P (.arrow i o) ∧
+        Accepts CastTable.empty P (returnPressureClosure o) :=
+      (Order.accepts_inter_iff _ _ _ _).mp p
+    refine (Order.accepts_inter_iff _ _ _ _).mpr ⟨?_,?_⟩
+    · exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+        (arguments i List.mem_cons_self) (closure_keeps_need o P keep)
+    · exact recursive_pressure_builds_return o D P surface keep
+        (fun x hx => arguments x (List.mem_cons_of_mem _ hx))
+  | inter l r =>
+    obtain ⟨sl,sr⟩ := Bool.and_eq_true_iff.mp surface
+    obtain ⟨hl,hr⟩ := (Order.accepts_inter_iff _ _ _ _).mp p
+    exact (Order.accepts_inter_iff _ _ _ _).mpr
+      ⟨recursive_pressure_builds_return l D P sl hl (fun x h => arguments x (List.mem_append_left _ h)),
+       recursive_pressure_builds_return r D P sr hr (fun x h => arguments x (List.mem_append_right _ h))⟩
+  | _ => simp [returnPressureSurface] at surface
+termination_by sizeOf R
+
+/-- An uninstantiated list of pressures can be handled positionwise without
+forming a symbolic canonical type. All callers, including the ordinary
+suppliers, must accept the very same finite returned-pressure closure. -/
+theorem open_recursive_argument_cut (R : Demand) (sources : List MonoTy)
+    (surface : returnPressureSurface R = true) :
+    (∃ P : MonoTy, ∃ D : Demand, ObsCoherent D P ∧
+      Accepts CastTable.empty P R ∧ Accepts CastTable.empty (.arrow D P) D ∧
+      ∀ x ∈ sources, Accepts CastTable.empty x D) ↔
+      ∀ x ∈ sources ++ returnPressureInputs R, Accepts CastTable.empty x (returnPressureClosure R) := by
+  constructor
+  · rintro ⟨p,d,coherent,requires,cycle,source⟩
+    have relay (r : Demand) (need : Accepts CastTable.empty p r) :
+        Accepts CastTable.empty (.arrow d p) r :=
+      fun k q h => cycle k q (coherent CastTable.empty k q (need k q h))
+    have own := shared_output_closes R p d relay requires
+    have args := recursive_pressure_forces_arguments R d p (relay _ own)
+    intro x used k q need
+    have accepts := (List.mem_append.mp used).elim (source x) (args x)
+    exact accepts k q (coherent CastTable.empty k q (own k q need))
+  · intro all
+    let C := returnPressureClosure R
+    let p := canonicalLeast C
+    let d := mirrorLeast C
+    have exactD (x : MonoTy) (f : Accepts CastTable.empty x C) : Accepts CastTable.empty x d :=
+      (accepts_least_mirror x C).mpr f
+    have own := (canonical_least C).1
+    refine ⟨p,d,fun c k q => (least_has_exact_mirror _ _ _ _).mp,closure_keeps_need _ _ own,?_,?_⟩
+    · exact exactD _ (recursive_pressure_builds_return R d p surface own
+        (fun x used => exactD _ (all x (List.mem_append_right _ used))))
+    · exact fun x used => exactD _ (all x (List.mem_append_left _ used))
+
+#print axioms open_recursive_argument_cut
 
 
 namespace SignedCut
@@ -13922,6 +14051,147 @@ theorem eliminate_recursive_port_exact {n : Nat} (i : Fin n) (old out : List (Bo
 #print axioms eliminate_recursive_port_exact
 
 
+private def isIdentityRelay {n : Nat} (i : Fin n) (r : Bound (Fin n)) : Bool :=
+  (recursiveFormal i r).any (fun p => slotName p.val == some i)
+
+private theorem identity_relay_written {n : Nat} (i : Fin n) (r : Bound (Fin n))
+    (hit : isIdentityRelay i r = true) :
+    r = .accepts (.arrow (.param i) (.param i)) (.param i) := by
+  cases read : recursiveFormal i r with
+  | none => simp [isIdentityRelay,read] at hit
+  | some q =>
+    have same : slotName q.val = some i := by simpa [isIdentityRelay,read] using hit
+    rw [q.property.1,slot_name_exact same]
+    rfl
+
+private def otherRelayRows {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :=
+  rows.filter (fun r => !isIdentityRelay i r)
+
+private def combineDemands {n : Nat} : List (Ty (Fin n) .demand) → Ty (Fin n) .demand
+  | [] => .any
+  | d::ds => .inter d (combineDemands ds)
+
+private theorem combine_demands_scoped {n : Nat} (i : Fin n) (ds : List (Ty (Fin n) .demand))
+    (safe : ∀ d ∈ ds, skipsSlot i d = true) : skipsSlot i (combineDemands ds) = true := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih =>
+    change (skipsSlot i d && skipsSlot i (combineDemands ds)) = true
+    exact Bool.and_eq_true_iff.mpr ⟨safe _ List.mem_cons_self,
+      ih (fun q used => safe q (List.mem_cons_of_mem _ used))⟩
+
+private theorem combined_demands_exact {n : Nat} (a : Assignment n)
+    (ds : List (Ty (Fin n) .demand)) (p : MonoTy) :
+    Accepts CastTable.empty p ((combineDemands ds).subst a) ↔
+      ∀ d ∈ ds, Accepts CastTable.empty p (d.subst a) := by
+  induction ds with
+  | nil => simp [combineDemands,Ty.subst,FunctionOrder.acceptsAny]
+  | cons d ds ih =>
+    change Accepts CastTable.empty p (.inter (d.subst a) ((combineDemands ds).subst a)) ↔ _
+    rw [Order.accepts_inter_iff,ih,List.forall_mem_cons]
+
+private def relayPressureRows {n : Nat} (f : Frontier n) : List (Bound (Fin n)) :=
+  let root := combineDemands f.d
+  f.rest ++ (f.b ++ returnPressureInputs root).map (fun p => .accepts p (returnPressureClosure root))
+
+private theorem relay_pressure_holds {n : Nat} (f : Frontier n)
+    (surface : returnPressureSurface (combineDemands f.d) = true) (a : Assignment n) :
+    (∀ row ∈ relayPressureRows f, Apply.Holds a row) ↔
+      (∀ row ∈ f.rest, Apply.Holds a row) ∧
+      ∀ p ∈ (f.b.map (fun t => t.subst a)) ++ returnPressureInputs ((combineDemands f.d).subst a),
+        Accepts CastTable.empty p (returnPressureClosure ((combineDemands f.d).subst a)) := by
+  obtain ⟨_,cl,args⟩ := open_pressure_subst a (combineDemands f.d) surface
+  unfold relayPressureRows
+  rw [List.forall_mem_append,forall_mapped,← args,← List.map_append,forall_mapped]
+  simp only [Apply.Holds,cl]
+
+private theorem open_return_cut_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (pieces : List (Piece n)) (got : allCutPieces i (otherRelayRows i rows) = some pieces)
+    (someRelay : ∃ r ∈ rows, isIdentityRelay i r = true)
+    (noLower : (summarize pieces).a = []) (noUpper : (summarize pieces).q = [])
+    (surface : returnPressureSurface (combineDemands (summarize pieces).d) = true) :
+    RowsSatisfiable (relayPressureRows (summarize pieces)) ↔ RowsSatisfiable rows := by
+  let f := summarize pieces
+  let ns := combineDemands f.d
+  have scope : f.scoped i := summarize_scoped _ _ (cut_pieces_exact _ _ _ got).2
+  have nsScope : skipsSlot i ns = true := combine_demands_scoped _ _ scope.2.2.2.2
+  unfold RowsSatisfiable
+  constructor
+  · rintro ⟨a,coherent,residue⟩
+    obtain ⟨keep,data⟩ := (relay_pressure_holds f surface a).mp residue
+    have surfaceA := (open_pressure_subst a ns surface).1
+    obtain ⟨p,d,pair,needs,cycle,args⟩ :=
+      (open_recursive_argument_cut (ns.subst a) (f.b.map (fun t => t.subst a)) surfaceA).mpr data
+    let fit := fitSlot a i p d
+    have residualHolds : f.localValid i fit := by
+      refine ⟨?_,?_,?_,?_,?_⟩
+      · intro row used
+        exact (fit_slot_bound_away _ _ _ _ _ (scope.1 row used)).mpr (keep row used)
+      · intro x used
+        exact False.elim (List.not_mem_nil (noLower ▸ used))
+      · intro x used
+        have proved := (forall_mapped _ _ _).mp args x used
+        simpa [fit,fitSlot,fit_slot_away a i p d x (scope.2.2.1 x used)] using proved
+      · intro x used
+        exact False.elim (List.not_mem_nil (noUpper ▸ used))
+      · intro x used
+        have proved := (combined_demands_exact a f.d p).mp needs x used
+        simpa [fit,fitSlot,fit_slot_away a i p d x (scope.2.2.2.2 x used)] using proved
+    have regular := (cut_read_holds i (otherRelayRows i rows) pieces got fit).mpr residualHolds
+    refine ⟨fit,fit_slot_good _ _ _ _ coherent pair,?_⟩
+    intro r hr
+    by_cases yes : isIdentityRelay i r = true
+    · rw [identity_relay_written _ _ yes]
+      apply (cyclic_offer_valid a i (.param i) p d).mpr
+      have dAt : ((.param i : Ty (Fin n) .demand).subst fit) = d := by simp [fit,Ty.subst,fitSlot]
+      rw [dAt]
+      exact cycle
+    · exact regular r (List.mem_filter.mpr ⟨hr,by simp [yes]⟩)
+  · rintro ⟨a,coherent,old⟩
+    obtain ⟨r,hr,yes⟩ := someRelay
+    have cycle := old r hr
+    rw [identity_relay_written _ _ yes] at cycle
+    have base := (cut_read_holds i (otherRelayRows i rows) pieces got a).mp
+      (fun row used => old row (List.mem_filter.mp used).1)
+    have need := (combined_demands_exact a f.d (a .producer i)).mpr base.2.2.2.2
+    have surfaceA := (open_pressure_subst a ns surface).1
+    have after :=
+      (open_recursive_argument_cut (ns.subst a) (f.b.map (fun t => t.subst a)) surfaceA).mp
+        ⟨a .producer i,a .demand i,coherent i,need,cycle,(forall_mapped _ _ _).mpr base.2.2.1⟩
+    exact ⟨a,coherent,(relay_pressure_holds f surface a).mpr ⟨base.1,after⟩⟩
+
+private def certifiedOpenReturn {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows} := do
+  if seen : rows.any (isIdentityRelay i) = true then
+    let known ← (allCutPieces i (otherRelayRows i rows)).attach
+    let f := summarize known.val
+    if shape : f.a.isEmpty = true ∧ f.q.isEmpty = true ∧
+        returnPressureSurface (combineDemands f.d) = true then
+      return ⟨relayPressureRows f,open_return_cut_exact i rows known.val known.property
+        (List.any_eq_true.mp seen) (List.isEmpty_iff.mp shape.1) (List.isEmpty_iff.mp shape.2.1) shape.2.2⟩
+    else none
+  else none
+
+/-- Remove a relay slot carrying the same input/output pair, even if the
+required call arguments themselves are still open. The residual records
+the joint symbolic acceptances on the same written argument expressions. -/
+def eliminateOpenRecursivePort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  (certifiedOpenReturn i rows).map _root_.Subtype.val
+
+theorem eliminate_open_recursive_port_exact {n : Nat} (i : Fin n) (old out : List (Bound (Fin n)))
+    (read : eliminateOpenRecursivePort i old = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable old := by
+  cases found : certifiedOpenReturn i old with
+  | none => simp [eliminateOpenRecursivePort,found] at read
+  | some proof =>
+    have eq : proof.val = out := by simpa [eliminateOpenRecursivePort,found] using read
+    exact eq ▸ proof.property
+
+#print axioms eliminateOpenRecursivePort
+#print axioms eliminate_open_recursive_port_exact
+
+
 private abbrev ProvenResidual {n : Nat} (rows : List (Bound (Fin n))) :=
   {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows}
 
@@ -13946,10 +14216,11 @@ private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
           some (⟨cut.val.1,formal⟩,⟨cut.val.2,cut.property⟩)
         else none
       paired.orElse (fun _ =>
+        ((certifiedOpenReturn i rows).map (fun q => (⟨i,h⟩,q))).orElse (fun _ =>
         ((eliminateRecursivePort i rows).attach.map
           (fun q => (⟨i,h⟩,⟨q.val,eliminate_recursive_port_exact _ _ _ q.property⟩))).orElse
         (fun _ => (eliminateUnpressuredPort i rows).attach.map
-          (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩))))
+          (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩)))))
   else none
 
 
