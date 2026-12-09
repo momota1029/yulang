@@ -133,7 +133,7 @@ private def returnedCallableScheme : Scheme := ⟨6,
 does not establish this, but result-to-callee propagation supplies a model. -/
 theorem apply_an_inferred_result :
     Impl.infer empty returnedCallable = .ok returnedCallableScheme :=
-  Impl.keepBase _ _ _ rfl
+  Impl.keepBase _ _ _ (by cbv)
 
 #guard succeeds empty returnedCallable
 

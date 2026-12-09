@@ -1523,7 +1523,7 @@ theorem higher_order_incompatible_shared_argument_has_no_type :
     ¬ ∃ t, Typing (env true (.arrow .bool .unit) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
@@ -1531,7 +1531,7 @@ theorem higher_order_bad_fixed_result_has_no_type :
     ¬ ∃ t, Typing (env false (.arrow .any .never) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms higher_order_state_independently_typed
 #print axioms higher_order_source_returns_sound_principal
@@ -1633,7 +1633,7 @@ theorem seeded_unit_cannot_satisfy_the_bool_result_requirement :
     ¬ ∃ t, Typing (env (.arrow .int .bool) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms open_result_higher_order_independently_typed
 #print axioms both_open_ports_return_a_sound_principal_scheme
@@ -1753,7 +1753,7 @@ theorem record_with_open_arrow_bad_result_has_no_typing :
     ¬ ∃ t, Typing (env (.record [(42,.arrow .int .bool)]) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms nested_record_function_argument_independently_typed
 #print axioms record_with_open_arrow_returns_sound_principal
@@ -1766,7 +1766,7 @@ theorem record_field_cannot_send_bool_into_a_separate_int_call :
     ¬ ∃ t, Typing (env (.record [(42,.arrow .bool .unit)]) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms record_field_cannot_send_bool_into_a_separate_int_call
 
@@ -1864,7 +1864,7 @@ theorem closed_domain_open_result_bad_result_has_no_typing :
     ¬ ∃ t, Typing (env (.arrow .int .bool) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms closed_domain_open_result_independently_typed
 #print axioms closed_domain_open_result_returns_sound_principal
@@ -1877,7 +1877,7 @@ theorem fixed_int_domain_cannot_receive_bool :
     ¬ ∃ t, Typing (env (.arrow .bool .unit) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms fixed_int_domain_cannot_receive_bool
 
@@ -1975,7 +1975,7 @@ theorem compound_negative_bad_result_has_no_typing :
     ¬ ∃ t, Typing (env (.arrow (.arrow .int .bool) .bool) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms compound_negative_function_argument_independently_typed
 #print axioms compound_negative_function_argument_returns_sound_principal
@@ -1988,10 +1988,161 @@ theorem twice_reversed_flow_meets_the_same_bool_use :
     ¬ ∃ t, Typing (env (.arrow (.arrow .int .int) .unit) .never) term t := by
   apply GraphRuntimeC712.rejected_raw_has_no_typing
   · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
-  · exact lifts_trace_residual _ _ false (by cbv)
+  · exact lifts_trace_residual _ _ false (by set_option cbv.maxSteps 1000000 in cbv)
 
 #print axioms twice_reversed_flow_meets_the_same_bool_use
 
 end CompoundNegativeArgument
 
 end Yulang.Goal.MixedArrowCycle
+
+namespace Yulang.Goal.SignedCallChecksC712
+
+private def front : List (Bound (Fin 3)) :=
+  [.subtype .bool (.param 0),
+   .subtype (.arrow .int .unit) (.param 2),
+   .subtype (.param 2) (.arrow (.param 0) (.param 1))]
+
+private def exampleScheme (extra : List (Bound (Fin 3))) : Scheme :=
+  ⟨3,front ++ extra,.param 1⟩
+
+/-- Bool is a lower only of the producer view of slot 0. It is not
+an argument that must be supplied to the Int-input function. -/
+theorem producer_only_bool_does_not_force_a_call :
+    ∃ t, (exampleScheme []).Instance t :=
+  (OpenOutputTrace.decision_exact _ true (by cbv)).mp rfl
+
+theorem int_can_enter_the_demand_port_despite_a_bool_producer_lower :
+    ∃ t, (exampleScheme [.accepts .int (.param 0)]).Instance t :=
+  (OpenOutputTrace.decision_exact _ true (by cbv)).mp rfl
+
+theorem bool_in_the_actual_demand_port_is_rejected :
+    ¬ ∃ t, (exampleScheme [.accepts .bool (.param 0)]).Instance t := by
+  intro model
+  have wrong := (OpenOutputTrace.decision_exact (exampleScheme _) false (by cbv)).mpr model
+  contradiction
+
+theorem subtype_call_return_is_checked_at_the_producer_port :
+    ¬ ∃ t, (exampleScheme [.accepts (.param 1) .int]).Instance t := by
+  intro model
+  have wrong := (OpenOutputTrace.decision_exact (exampleScheme _) false (by cbv)).mpr model
+  contradiction
+
+#guard OpenOutputTrace.decision (exampleScheme [.accepts (.param 1) .unit]) == some true
+
+private def signedExample : List (OpenOutputTrace.Edge 3) :=
+  [.seed 0 .bool false,.seed 0 .int true,.seed 2 (.arrow .int .unit) false,.subCall 2 0 1]
+#guard (OpenOutputTrace.finiteTrace signedExample (OpenOutputTrace.pos 0)).contains .bool
+#guard !(OpenOutputTrace.finiteTrace signedExample (OpenOutputTrace.neg 0)).contains .bool
+#guard (OpenOutputTrace.finiteTrace signedExample (OpenOutputTrace.neg 0)).contains .int
+#guard (OpenOutputTrace.finiteTrace signedExample (OpenOutputTrace.pos 0)).contains .int
+#guard (OpenOutputTrace.finiteTrace signedExample (OpenOutputTrace.pos 1)).contains .unit
+#guard !(OpenOutputTrace.finiteTrace signedExample (OpenOutputTrace.neg 1)).contains .unit
+
+#print axioms producer_only_bool_does_not_force_a_call
+#print axioms int_can_enter_the_demand_port_despite_a_bool_producer_lower
+#print axioms bool_in_the_actual_demand_port_is_rejected
+#print axioms subtype_call_return_is_checked_at_the_producer_port
+
+end Yulang.Goal.SignedCallChecksC712
+
+namespace Yulang.Goal.SymbolicCopyActualC712
+private abbrev contract : Signature := ⟨1,.arrow (.record [
+  (0,.param 0),(1,.param 0),(2,.arrow (.param 0) (.param 0)),(3,.arrow (.param 0) .int)]) .unit⟩
+private abbrev env : Env := ⟨[contract],[]⟩
+private abbrev select := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev idExpr := Expr.lam (.var 0)
+private abbrev constInt := Expr.lam (.lit (.int 1))
+private abbrev observe := Expr.lam (.app (.var 0) (.lit (.int 0)))
+private abbrev payload := Expr.record [(0,idExpr),(1,constInt),(2,idExpr),(3,observe)]
+private abbrev source := Expr.lam (.app select payload)
+private abbrev sigma : MonoTy := .arrow .int .int
+private abbrev delta : Demand := .arrow .int .int
+private abbrev requested : Demand := .record (.cons 0 delta (.cons 1 delta
+  (.cons 2 (.arrow sigma delta) (.cons 3 (.arrow sigma .int) .nil))))
+private abbrev actual : MonoTy := .record (.cons 0 sigma (.cons 1 sigma
+  (.cons 2 (.arrow delta sigma) (.cons 3 (.arrow delta .int) .nil))))
+
+theorem both_open_arrow_seeds_are_independently_typable :
+    Typing env source (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: env.locals.map Binding.signature
+  have inst : Signature.Instance contract (.arrow requested .unit) := by
+    let a (p : Polarity) (_ : Fin 1) : Ty Empty p :=
+      match p with | .producer => sigma | .demand => delta
+    refine ⟨a,fun _ => PolarView.demandView_guarantees sigma,?_,rfl⟩
+    intro b empty
+    exact False.elim (List.not_mem_nil empty)
+  have f : LocalTyping [] ctx (.var 1) (.arrow requested .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature inst)
+  have chosen : LocalTyping [] ctx select (.arrow requested .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have i : LocalTyping [] ctx idExpr sigma :=
+    LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.int : MonoTy))))
+  have c : LocalTyping [] ctx constInt sigma := LocalTyping.lam LocalTyping.lit
+  have step : LocalTyping [] ctx idExpr (.arrow delta sigma : MonoTy) :=
+    LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees sigma)))
+  have target : LocalTyping [] (.parameter delta::ctx) (.var 0) sigma :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees sigma))
+  have obs : LocalTyping [] ctx observe (.arrow delta .int : MonoTy) :=
+    LocalTyping.lam (LocalTyping.app target (LocalTyping.check LocalTyping.lit
+      ((GroundCheck.accepts_iff _ _).mp rfl)))
+  have arg : LocalTyping [] ctx payload actual :=
+    LocalTyping.record (FieldsTyping.cons i (FieldsTyping.cons c (FieldsTyping.cons step (FieldsTyping.cons obs FieldsTyping.nil))))
+  exact LocalTyping.lam (LocalTyping.app chosen (LocalTyping.check arg ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+private def residual : Option Scheme := (SharedSourceChecksC711.raw env source).bind GraphNormalize.working
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem unannotated_consumer_returns_original_principal_scheme :
+    ∃ s, Impl.infer env source = .ok s ∧ (∃ u,s.Instance u) ∧
+      (∀ u,s.Instance u → Typing env source u) ∧
+      ∀ t, Typing env source t → ∃ u,s.Instance u ∧ Subtype u t := by
+  have passed : residual.bind GraphNormalize.residualDecision = some true := by cbv
+  cases r : residual with
+  | none => simp [r] at passed
+  | some packet =>
+    have ok : GraphNormalize.residualDecision packet = some true := by simpa [r] using passed
+    obtain ⟨s,got⟩ := GraphRuntimeC712.accepted_working_raw_reaches_infer env (.app select payload)
+      packet r ok
+    obtain ⟨has,valid⟩ := Impl.implemented_returns_are_sound _ _ _ got
+    exact ⟨s,got,has,valid,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard residual.bind OpenOutputTrace.decision == some true
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard (Impl.infer env source).isOk
+#print axioms both_open_arrow_seeds_are_independently_typable
+#print axioms unannotated_consumer_returns_original_principal_scheme
+
+private abbrev boolContract : Signature := ⟨1,.arrow (.record [
+  (0,.param 0),(1,.param 0),(2,.arrow (.param 0) (.param 0)),(3,.arrow (.param 0) .bool)]) .unit⟩
+private abbrev badEnv : Env := ⟨[boolContract],[]⟩
+private abbrev constBool := Expr.lam (.lit (.bool true))
+private abbrev badPayload := Expr.record [(0,idExpr),(1,constBool),(2,idExpr),(3,observe)]
+private abbrev badSource := Expr.lam (.app select badPayload)
+private def badResidual : Option Scheme :=
+  (SharedSourceChecksC711.raw badEnv badSource).bind GraphNormalize.working
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem observed_copy_result_cannot_turn_int_into_bool : ¬ ∃ t, Typing badEnv badSource t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · cbv
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard badResidual.bind OpenOutputTrace.decision == some false
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+#guard !(Impl.infer badEnv badSource).isOk
+
+#print axioms observed_copy_result_cannot_turn_int_into_bool
+
+end Yulang.Goal.SymbolicCopyActualC712
+
