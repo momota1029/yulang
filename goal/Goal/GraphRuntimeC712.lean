@@ -1677,3 +1677,78 @@ theorem repeated_identity_is_rejected : Impl.infer env repeated = .error .untypa
 #print axioms repeated_identity_is_rejected
 
 end Yulang.Goal.CyclicArgumentChecks
+
+
+namespace Yulang.Goal.TwoBinderModelBoundary
+open ConstraintLanguage
+
+private def env : Env := ⟨[],[]⟩
+private def identity : Expr := .lam (.var 0)
+private def selfCall : Expr := .lam (.app (.var 0) (.var 0))
+
+inductive Body where
+  | unit
+  | inner
+  | outer
+
+def withTwoBinders : Body → Expr
+  | .unit => .lam (.lam (.lit .unit))
+  | .inner => .lam (.lam (.var 0))
+  | .outer => .lam (.lam (.var 1))
+
+def testTerm (body : Body) : Expr :=
+  .app (.app (.app selfCall identity) identity) (withTwoBinders body)
+
+private def finalAtom : Body → AnnotationTy Empty
+  | .unit => .unit
+  | .inner | .outer => .any
+
+private def cShape (b : Body) : AnnotationTy Empty :=
+  .arrow .any (.arrow .any (finalAtom b))
+private def zShape (b : Body) : AnnotationTy Empty := .arrow (cShape b) .any
+private def bShape (b : Body) : AnnotationTy Empty := .arrow (zShape b) (zShape b)
+private def pShape (b : Body) : AnnotationTy Empty := .arrow (bShape b) (zShape b)
+private def aShape (b : Body) : AnnotationTy Empty := .arrow (pShape b) (pShape b)
+
+private def packet (b : Body) : Scheme := (Lexical.generate env (testTerm b)).getD ⟨0,[],.never⟩
+
+private theorem emitted (b : Body) : Lexical.generate env (testTerm b) = some (packet b) := by
+  cases b <;> rfl
+
+private def shapeFor (b : Body) (i : Nat) : AnnotationTy Empty :=
+  match i with
+  | 0 => cShape b
+  | 2 => bShape b
+  | 3 => zShape b
+  | 5 | 6 | 7 | 10 => pShape b
+  | 8 => aShape b
+  | 11 => zShape b
+  | _ => .any
+
+private def assignment (b : Body) : Assignment (packet b).parameters :=
+  fun p i => if i.val = 4 then
+      match p with
+      | .producer => .any
+      | .demand => .inter ((pShape b).toTy .demand) ((aShape b).toTy .demand)
+    else (shapeFor b i.val).toTy p
+
+private theorem coherent (b : Body) : Intro.Compatible (assignment b) := by
+  intro i casts depth probe seen
+  by_cases meet : i.val = 4
+  · simp only [assignment,meet,ite_true] at seen ⊢
+    cases depth <;> cases probe <;> simp_all [Probe.holdsAt,Probe.step]
+  · simp only [assignment,meet,ite_false] at seen ⊢
+    exact (AnnotationViews.holds_eq casts depth (shapeFor b i.val) probe).mpr seen
+
+/-- Unlike another identity, two lambda binders with a constant or either
+binder as body admit a concrete finite solution to the actual packet.
+This is independent of the common reader and the public fallback. -/
+theorem two_binders_have_a_type (b : Body) : ∃ t, Typing env (testTerm b) t := by
+  have valid : LexicalWitness.verifies (packet b) (assignment b) = true := by
+    cases b <;> decide +kernel
+  exact ⟨_,Lexical.generated_sound env (testTerm b) (packet b) (emitted b) _
+    (LexicalWitness.checked_instance (packet b) (assignment b) (coherent b) valid)⟩
+
+#guard ((Lexical.generate env (testTerm .unit)).bind checkWrittenOutputGraph) == some true
+#print axioms two_binders_have_a_type
+end Yulang.Goal.TwoBinderModelBoundary
