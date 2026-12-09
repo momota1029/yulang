@@ -1,0 +1,123 @@
+Yulang C727 検証記録（証明本文とは別）
+Lean 4.35.0。固定ツールチェーンと固定依存。GitHub再取得ビューでは不変の依存 .olean を再利用し、両変更モジュールは再コンパイルした。パッケージ全体の冷間ビルドや公開CIの合格は主張しない。
+
+開始（UTC）：2026-12-09T13:30:00.001Z
+開始時の integration/m1-final：b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+前周の work/dots-main 終端：50645c372ca5f31bbc8500aafdccaef3603b944e
+再取得した指示書の Git blobs：standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb；inbox f3af9aac873e9064033bcc14a0bd636a14332454（I-148/I-149）。
+開始から30分までの心拍・途中成果：7e727840b395601b6d6ab0accc1ed42a91e12a70 / 32d6046c932503e6debdd7f4284265ae72060092 / d36965a2103e5f5320e2715b749ece9aafaba5ad / c31bf113cc33c3799d902fa3ebcf1dd5179be377。
+
+固定ファイル SHA-256（GitHub再取得ビュー）：
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  goal/Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  goal/Goal/Main.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  goal/Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  goal/lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal/lean-toolchain
+
+固定定理：theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+元の sorry は Goal/Main.lean:11 の1件。新しい sorry・公理・native_decide はなし。Leanソースの新規ファイルなし。旧 lean/・Rust・パーサー・全 CI は対象外。
+
+範囲：一般の閉じた型に対する G/L の構成は実行可能で、深さは書かれた型から算出する。構成後に残る全キャスト表の比較のうち、原子的な交差を仮引数に持つ呼び出しは引数側を有限判定し、戻り値に問題を縮約する。これを一般の比較全体の判定とはしていない。開いた場合の消去は指定の符号付き出現条件が成り立つスロットの要求側だけ。既存の Impl.infer のレキシカル経路、GraphNormalize と既存の探索上限は変更なし。型引数付きコンストラクタ、型区間、エフェクトはこの範囲外。
+
+I-149 との対応：制約言語とモデル保存の飽和（項2・3）は前周から維持。項4は、閉じた上下限の共有要求の構成、符号付き出現条件を満たす開いた要求側の消去、直接の受理行だけの循環まで。一般の開いた上下限の十分性は未証明。項5の入口置換は0件。新しい構文別の通過経路は0件。
+旧入口の共通の未判定経路：LexicalWitness.exactGraph と GraphNormalize.decision の2つの Option ゲートから、LexicalWitness.inspect の未判定扱い（.inr false）へ到達しうる。exactGraph の64スロット／128行、GraphNormalize の128行および min 16 の grounding、旧有限候補深さ・試行予算は不変。共通ゲートの数であり、発行器や旧内部候補探索の全分岐を決定したという意味ではない。
+次の義務：値側の有限構成を要求側の消去と組み合わせ、消去後も相互参照が残る制約を、自己適用を一律拒否せず扱う。原子交差でない仮引数の同表比較も未解決。使用量上限は不明。
+
+40分時点の非 force コミット（独立照合済み）：44dbc96cc7c0121afccd0f52ab0b086e7a3fe29e、goal tree 2c025786093b0a8d7b410bffaf31e5a1fdadf314。
+公開後に GitHub から改めて取得した差分ソース：
+  goal/Goal/FiniteTypeSyntax.lean：Git blob 55d3a99fc5bb30d4de656b25899002cc49a254f1；SHA-256 a17f9485b191325083d39ed6e8100d51deb5eb172bd3755ae5ca4b571155c8ab；232114 bytes。
+  goal/Goal/GraphRuntimeC712.lean：Git blob 937b342b1c54a40d58aabd3436ca18ba980d95df；SHA-256 b13adb5d93999d5430f44f5102eda01bd8c3065f5befbd3677b26ab3c6384dcd；32309 bytes。
+照合：公開枝175ファイル、integration 側にのみある不変の8ファイルを含め、goal 入力183パスの Git blob がすべて一致。生成された .lake と lake-manifest.json はソース照合に含めない。
+
+検証コマンド（実装ビュー / GitHub 再取得ビュー）：
+  lake build -Kjobs=1 Goal.FiniteTypeSyntax Goal.GraphRuntimeC712 Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.FiniteModelSearch Goal.CompactModelSearch
+  両ビューとも exit 0（116 jobs）。
+  lake env lean --trust=0 -DwarningAsError=true Goal/{FiniteTypeSyntax,GraphRuntimeC712,Spec,Impl,Main,Smoke}.lean
+  両ビューの6ファイルがすべて exit 0。
+  同じ厳格設定で補助 consumer（CoreAudit、AtomicControls、PeelControls、BodyControls）を両ビューから実行。4件とも exit 0、結果ログは二つのビューでバイト一致。
+
+確認した対照：
+  上限の Int∧Bool 仮引数には全く同じ空表観測の値型が存在しなくても、Int→Bool の下限なら共有要求は存在し、Unit→Bool の下限では存在しない。Int∧Bool→Bool の下限では最大要求の引数が Never になり、非底引数を含む比較には通らない。
+  ネストした要求側の出現を無視すると、元はモデルがある Scheme でも canonicalGreat を入れることでモデルをすべて失いうる。guard がこの行を拒むこともカーネルで確認。
+  実際の欄7/8の正規化された行はそれぞれ31スロット・29行。直接の下限を持ち、両方の出現条件（制約と結果型）を通るスロットは2, 3, 14, 19。型の値側を固定した消去であり、四つの型パラメータ全部を消したという意味ではない。
+  実際の欄8には宣言的な型がなく、既存サウンドネスから実入口の .error .untypable が従う。欄7は独立に宣言的な型付けと飽和モデルを確認し、実入口の成功は未主張。
+  追加の実行観測（#eval、判定自体のカーネル証明とは別）：正規化した欄7の既存飽和は293事実で矛盾検査 false、欄8は295事実で true。新しい構文経路を足して得た結果ではない。
+
+公理確認（GitHub再取得ビュー、CoreAudit の全文）：
+'Yulang.Goal.ConstraintLanguage.canonicalGreat' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.canonicalLeast' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.canonical_greatest' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_least' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.canonical_bridge_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.closed_boundary_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.saturated_slot_refutes_via_demand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.atomic_formal_bridge_reduces' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.call_coherence_atomic_formal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.atom_input_check_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.atomInputCheck' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.avoidsDemand' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.chooseDemand' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.peel_demand_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.peel_preserves_result' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.construct_bridge_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.constructBridge' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.bridge_rank_stable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.representable_rank_stable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.two_atomic_formals_have_no_rep' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_normalized_rows_8' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.normalized_8_has_no_assignment' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_8_has_no_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_8_infer_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_7_is_typable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callback_has_saturated_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+消去出現条件の境界例（公理照会）：
+'Yulang.Goal.C727PeelControls.outside_has_a_model' depends on axioms: [propext]
+'Yulang.Goal.C727PeelControls.unguarded_maximum_destroys_all_models' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_packets_share_active_direct_demand_slots' depends on axioms: [propext,
+ Quot.sound]
+
+原子交差仮引数の正負対照（公理照会）：
+'Yulang.Goal.C727Controls.neither_exact_rep_nor_old_decider' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C727Controls.arbitrary_nonbottom_arguments_distinguish_int_and_unit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C727Controls.intersected_source_cannot_force_bottom_arguments' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+実際の二つの結果型の出現条件（公理照会）：
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_7_body_safe' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_8_body_safe' depends on axioms: [propext, Quot.sound]
+
+直接受理グラフの追加検証：
+  発行行を「閉値→変数要求」「変数値→閉要求」「変数値→変数要求」に限った場合、書かれた要求の有限伝播と canonicalLeast の構成で解の有無を決める。判定は到達済み要求を頂点と書かれた要求の有限カタログの上で閉じるため、探索打ち切り上限を取らない。
+  Lean の direct_needs_exact が伝播と道の存在の同値、direct_check_exact が Bool の返り値と符号付き割当ての存在の同値を証明。構成で得る値側と要求側は同一の型に同定しておらず、和・交差を含まない構成結果だけを取り出して両極性に読み直し、全表観測の一致を証明した。
+  循環した2頂点＋上流頂点の対照、上流の辺を外せば解が戻る対照、閉じた矢印型を循環に伝播させた正負対照を decide +kernel で検証。これは直接行部分の決定で、任意の開いた構造行や実入口全体への適用ではない。
+  質問ノートの新規追加なし。本体ソース2ファイルは既存モジュールの追記、公開する証明本文・検証記録・心拍は従来どおり分離。
+
+50分時点の最終ソース commit：f98b7a66a694ea07df991ed0403f6cfceb1549d0、goal tree a042face7595c9fa7270872c0179813f4c3b7827。40分時点からの追加は既存 FiniteTypeSyntax.lean 内のみ。
+GitHub の最終ソース照合（再取得して実測）：
+  goal/Goal/FiniteTypeSyntax.lean 4bef1c53f7644ba28ab58d47c5328215940be0fc (Git blob)；064f6f8098eb672b6486b63fc9de9a7025cf8de7c6310fb75acd00d1e58b3819 (SHA-256)；246383 bytes。
+  goal/Goal/GraphRuntimeC712.lean 937b342b1c54a40d58aabd3436ca18ba980d95df (Git blob)；b13adb5d93999d5430f44f5102eda01bd8c3065f5befbd3677b26ab3c6384dcd (SHA-256)；32309 bytes。
+最終 goal 入力183パス（公開175＋不変の integration のみ8）はすべて一致。
+最終ソースでも同じ focused Lake build を再実行し、実装ビューと GitHub 再取得ビューの両方で exit 0（116 jobs）。変更した FiniteTypeSyntax.lean の直接厳格検査も両方 exit 0。以前の厳格 direct 6ファイルのうち残り5ファイルはソースが不変。再取得した最終ソースでの CoreAudit / AtomicControls / PeelControls / DirectControls はすべて exit 0、両ビューでログがバイト一致。
+最終追加の厳格公理監査：
+'Yulang.Goal.ConstraintLanguage.mirrorLeast' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.least_has_exact_mirror' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.directCheck' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.direct_needs_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.direct_check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C727DirectControls.cyclic_finite_model' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C727DirectControls.cyclic_incompatible_sources_detected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C727DirectControls.cyclic_nested_types_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.direct_check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+最終検証を取りまとめた時刻（UTC）：2026-12-09T14:21:56.564Z。
