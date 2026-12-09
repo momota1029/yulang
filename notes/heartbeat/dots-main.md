@@ -3,10 +3,10 @@
 cycle: 718
 status: running
 started: 2026-12-09T04:30:16.139Z
-updated: 2026-12-09T04:50:02.929Z
-elapsed_min: 19.78
-activity: Exact output-cycle checks for all closed pure call domains, including arrows, unions and intersections, were verified and published. Final work is checking a no-growth normalization bound.
+updated: 2026-12-09T05:00:20.307Z
+elapsed_min: 30.07
+activity: The size bound for closed-domain normalization is verified and published. A strict open-call trace certificate now decides the actual normalized self-state packet; source integration is rebuilding.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/goal
 last_local_commit: none
-last_verified_code_commit: d73820c7095bbd671a5cd1db3c312445330327e4
-resume_hint: Pinned intermediate code and exact bytes are public. Cross-check the optimized first-visible row remainder, and keep open self-input calls separate from the closed-domain theorem.
+last_verified_code_commit: f67cfcba298b4fbc08d802413e09043f2de22967
+resume_hint: Use the published closed-domain pin and the exact 183-input manifest. OpenOutputTrace is still local until the public source, strict package and remote readback pass.
