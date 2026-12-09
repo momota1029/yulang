@@ -14772,6 +14772,120 @@ theorem eliminate_open_output_port_exact {n : Nat} (i : Fin n)
 #print axioms eliminateOpenOutputPort
 #print axioms eliminate_open_output_port_exact
 
+private theorem output_tail_project_scoped {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) (req : Ty (Fin n) .demand) (reqAway : skipsSlot i req = true) :
+    ∀ r ∈ plan.project req, skipsBoundSlot i r = true := by
+  induction plan with
+  | nil => simp [OutputTailPlan.project]
+  | @cons row rest part tail ih =>
+    cases part with
+    | pressure d clean equal => exact ih
+    | untouched safe =>
+      intro r used
+      change r ∈ row :: tail.project req at used
+      rcases List.mem_cons.mp used with rfl | there
+      · exact safe
+      · exact ih _ there
+    | incoming src path mode sourceAway guardAway fixed law =>
+      intro r used
+      change r ∈ .accepts src (writeGuarded .demand path req) :: tail.project req at used
+      rcases List.mem_cons.mp used with rfl | there
+      · exact Bool.and_eq_true_iff.mpr ⟨sourceAway,guarded_tail_scope i .demand path req guardAway reqAway⟩
+      · exact ih _ there
+
+private theorem open_tail_fibre_exact {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    (plan : OutputTailPlan i rows) (a : Assignment n) (compatible : Intro.Compatible a) :
+    (∀ r ∈ plan.project (combineDemands plan.needs), Apply.Holds a r) ↔
+      ∃ b : Assignment n, Intro.Compatible b ∧ (∀ (v : Polarity) (j : Fin n), j ≠ i → b v j = a v j) ∧
+        ∀ r ∈ rows, Apply.Holds b r := by
+  let req := combineDemands plan.needs
+  have scopeOK : skipsSlot i req = true := combine_demands_scoped i _ (output_tail_needs_away plan)
+  constructor
+  · intro residual
+    let p := canonicalLeast (req.subst a)
+    let d := mirrorLeast (req.subst a)
+    have co : ObsCoherent d p := fun c k q => (least_has_exact_mirror _ c k q).mp
+    refine ⟨fitSlot a i p d,fit_slot_good _ _ _ _ compatible co,?_,?_⟩
+    · intro v j other
+      simp [fitSlot,other]
+    · exact output_tail_reconstruct_holds plan a req scopeOK
+        ((combined_demands_exact a _ _).mp (canonical_least _).1) residual
+  · rintro ⟨b,good,agree,model⟩ r used
+    have h := output_tail_project_holds plan b req (good i)
+      ((combined_demands_exact b _ _).mpr (output_tail_needs_hold plan b model)) model r used
+    have eq : fitSlot a i (b .producer i) (b .demand i) = b := by
+      funext v j
+      by_cases isLocal : j = i
+      · subst j
+        cases v <;> simp [fitSlot]
+      · simp [fitSlot,isLocal,agree v j isLocal]
+    rw [← eq] at h
+    exact (fit_slot_bound_away _ _ _ _ _ (output_tail_project_scoped plan req scopeOK r used)).mp h
+
+/-- Exact on each fixed exterior model, not just on the existence of some
+whole-packet model. The original producer and demand remain separate. -/
+theorem eliminate_open_output_port_preserves_fibre {n : Nat} (i : Fin n)
+    (rows next : List (Bound (Fin n))) (read : eliminateOpenOutputPort i rows = some next)
+    (a : Assignment n) (compatible : Intro.Compatible a) :
+    (∀ r ∈ next, Apply.Holds a r) ↔
+      ∃ b : Assignment n, Intro.Compatible b ∧ (∀ (v : Polarity) (j : Fin n), j ≠ i → b v j = a v j) ∧
+        ∀ r ∈ rows, Apply.Holds b r := by
+  cases scan : rows.mapM (readWrittenTail i) with
+  | none => simp [eliminateOpenOutputPort,scan] at read
+  | some raw =>
+    obtain ⟨plan,same⟩ := decode_tail_plan i rows raw scan
+    have e := erased_tail_operations plan (combineDemands plan.needs)
+    by_cases incident : plan.hasIncoming = true
+    · have equal : plan.project (combineDemands plan.needs) = next := by
+        simpa [eliminateOpenOutputPort,scan,← same,e.1,e.2.1,e.2.2,incident] using read
+      rw [← equal]
+      exact open_tail_fibre_exact plan a compatible
+    · simp [eliminateOpenOutputPort,scan,← same,e.2.1,incident] at read
+
+#print axioms eliminate_open_output_port_preserves_fibre
+
+/-- Reconstruct the eliminated pair from any model of the cofactor. Only
+the selected component is written, and no witness is searched for. -/
+def recoverOpenOutputModel {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (a : Assignment n) : Option (Assignment n) := do
+  let plan ← rows.mapM (readWrittenTail i)
+  if codedTailHasIncoming plan then
+    let req := (combineDemands (codedTailNeeds plan)).subst a
+    some (fitSlot a i (canonicalLeast req) (mirrorLeast req))
+  else none
+
+theorem recover_open_output_model_exact {n : Nat} (i : Fin n) {rows next : List (Bound (Fin n))}
+    (cut : eliminateOpenOutputPort i rows = some next)
+    (a : Assignment n) (good : Intro.Compatible a) (residual : ∀ r ∈ next, Apply.Holds a r) :
+    ∃ b, recoverOpenOutputModel i rows a = some b ∧ Intro.Compatible b ∧
+      (∀ (v : Polarity) (j : Fin n), j ≠ i → b v j = a v j) ∧
+      ∀ r ∈ rows, Apply.Holds b r := by
+  cases scan : rows.mapM (readWrittenTail i) with
+  | none => simp [eliminateOpenOutputPort,scan] at cut
+  | some raw =>
+    obtain ⟨plan,same⟩ := decode_tail_plan i rows raw scan
+    have e := erased_tail_operations plan (combineDemands plan.needs)
+    by_cases incident : plan.hasIncoming = true
+    · have equal : plan.project (combineDemands plan.needs) = next := by
+        simpa [eliminateOpenOutputPort,scan,← same,e.1,e.2.1,e.2.2,incident] using cut
+      let req := combineDemands plan.needs
+      let d := req.subst a
+      have co : ObsCoherent (mirrorLeast d) (canonicalLeast d) :=
+        fun c k q => (least_has_exact_mirror _ c k q).mp
+      refine ⟨fitSlot a i (canonicalLeast d) (mirrorLeast d),?_,fit_slot_good _ _ _ _ good co,?_,?_⟩
+      · simp [recoverOpenOutputModel,scan,← same,e.1,e.2.1,incident,d,req]
+      · intro v j other
+        simp [fitSlot,other]
+      · exact output_tail_reconstruct_holds plan a req
+          (combine_demands_scoped i _ (output_tail_needs_away plan))
+          ((combined_demands_exact a _ _).mp (canonical_least _).1)
+          (equal.symm ▸ residual)
+    · simp [eliminateOpenOutputPort,scan,← same,e.2.1,incident] at cut
+
+#print axioms recoverOpenOutputModel
+#print axioms recover_open_output_model_exact
+
+
 
 private def relayPressureRows {n : Nat} (f : Frontier n) : List (Bound (Fin n)) :=
   let root := combineDemands f.d

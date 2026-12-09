@@ -1831,10 +1831,34 @@ theorem two_binder_packet_has_model (b : Body) :
 open ConstraintLanguage in
 #guard ((Lexical.generate env (testTerm .unit)).bind checkWrittenOutputGraph) == some true
 
--- The shared type variable of the inner binder is open in this call.
-open ConstraintLanguage in
+open ConstraintLanguage
+
+private def innerPacket : Scheme := (Lexical.generate env (testTerm .inner)).getD ⟨0,[],.never⟩
+
+private theorem inner_emits : Lexical.generate env (testTerm .inner) = some innerPacket := rfl
+
+-- This finite decision is reduced in the kernel, not just observed at runtime.
+set_option maxRecDepth 16384 in
+set_option maxHeartbeats 3600000 in
+theorem inner_common_decides :
+    checkWrittenOutputGraph innerPacket = some true := by decide +kernel
+
+theorem inner_returns_original_packet :
+    ∃ s, Lexical.generate env (testTerm .inner) = some s ∧ Impl.infer env (testTerm .inner) = .ok s :=
+  ⟨innerPacket,inner_emits,
+    GraphRuntimeC712.common_public_returns_original_packet _ _ _ rfl inner_emits inner_common_decides⟩
+
+theorem inner_result_principal (t : MonoTy) (typed : Typing env (testTerm .inner) t) :
+    ∃ s u, Impl.infer env (testTerm .inner) = .ok s ∧ s.Instance u ∧ Subtype u t := by
+  obtain ⟨s,_,returned⟩ := inner_returns_original_packet
+  obtain ⟨u,member,below⟩ := ApplyPrincipal.returned_is_principal _ _ _ returned _ typed
+  exact ⟨s,u,returned,member,below⟩
+
 #guard ((Lexical.generate env (testTerm .inner)).bind checkWrittenOutputGraph) == some true
 #guard (Impl.infer env (testTerm .inner)).isOk
+#print axioms inner_common_decides
+#print axioms inner_returns_original_packet
+#print axioms inner_result_principal
 #print axioms two_binders_have_a_type
 #print axioms two_binder_packet_has_model
 end Yulang.Goal.TwoBinderModelBoundary
