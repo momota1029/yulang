@@ -968,3 +968,72 @@ theorem callback_record_cycle_int_not_typable : ¬ ∃ t, Typing (env false) (te
 #print axioms callback_record_cycle_int_not_typable
 
 end Yulang.Goal.CallbackRecordCycle
+
+namespace Yulang.Goal.CallbackRecordTerminal
+
+private abbrev contract : Signature :=
+  ⟨1,.arrow (.record [(0,.param 0),(1,.arrow (.param 0) (.param 0)),(2,.arrow (.param 0) .int)]) .unit⟩
+private abbrev input (inner outer : AnnotationTy (Fin 0)) : Signature :=
+  ⟨0,.record [(9,inner),(10,outer)]⟩
+private abbrev env (inner outer : AnnotationTy (Fin 0)) : Env := ⟨[contract,input inner outer],[]⟩
+private abbrev call (branch : Bool) : Expr :=
+  .lam (.app (if branch then .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)] else .var 1)
+    (.record [(0,.var 2),(1,.lam (.field (.var 0) 9)),(2,.lam (.field (.var 0) 10))]))
+private abbrev node (terminal : AnnotationTy (Fin 0)) : AnnotationTy (Fin 0) :=
+  .record [(9,.never),(10,terminal)]
+
+/-- The returned scheme is sound and principal for the actual computed
+program, not just for an independently supplied constraint packet. -/
+theorem closed_leaf_cycle_returns_principal (branch : Bool) :
+    ∃ s, Impl.infer (env .never .int) (call branch) = .ok s ∧
+      (∃ u, s.Instance u) ∧
+      (∀ u, s.Instance u → Typing (env .never .int) (call branch) u) ∧
+      ∀ t, Typing (env .never .int) (call branch) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have checked : (Impl.infer (env .never .int) (call branch)).isOk = true := by cases branch <;> cbv
+  cases got : Impl.infer (env .never .int) (call branch) with
+  | error _ => rw [got] at checked; contradiction
+  | ok s =>
+    obtain ⟨inhabited,all⟩ := Impl.implemented_returns_are_sound _ _ _ got
+    exact ⟨s,rfl,inhabited,all,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+private theorem actual_negative (inner outer : AnnotationTy (Fin 0)) (branch : Bool)
+    (parsed : MixedMono.Plain (env inner outer) [] (call branch))
+    (read : (SharedSourceChecksC711.raw (env inner outer) (call branch)).map GraphNormalize.decision =
+      some (some false)) :
+    ¬ ∃ t, Typing (env inner outer) (call branch) t := by
+  rintro ⟨t,typed⟩
+  let e := env inner outer
+  let x := call branch
+  obtain ⟨pack,u,built,needs,has,_⟩ := MixedMono.typed_plain_has_ground_model e x t parsed typed
+  let raw : Scheme := ⟨MixedMono.bodyWidth e x,pack.bounds,pack.body⟩
+  have emitted : SharedSourceChecksC711.raw e x = some raw := by
+    unfold SharedSourceChecksC711.raw
+    rw [built]
+    simp [needs,raw]
+  have denied : GraphNormalize.decision raw = some false :=
+    by
+      change (SharedSourceChecksC711.raw e x).map GraphNormalize.decision = _ at read
+      rw [emitted] at read
+      exact Option.some.inj read
+  exact GraphNormalize.no_has_no_model _ denied ⟨u,has⟩
+
+/-- The outer data field has the right head. Only after following next
+and the signed alias back around the cycle does the Bool cause failure. -/
+theorem nested_bad_leaf_has_no_type (branch : Bool) :
+    ¬ ∃ t, Typing (env (node .bool) .int) (call branch) t := by
+  apply actual_negative
+  · apply (MixedMono.plainCheck_exact _ _ _).mp
+    cases branch <;> cbv
+  · cases branch <;> cbv
+
+#guard (SharedSourceChecksC711.raw (env .never .int) (call true)).bind GraphNormalize.decision == some true
+#guard (SharedSourceChecksC711.raw (env (node .int) .int) (call true)).bind GraphNormalize.decision == some true
+#guard (SharedSourceChecksC711.raw (env .never .bool) (call true)).bind GraphNormalize.decision == some false
+#guard (SharedSourceChecksC711.raw (env (node .bool) .int) (call true)).bind GraphNormalize.decision == some false
+#guard !(Impl.infer (env (node .bool) .int) (call true)).isOk
+#guard (Impl.infer (env (node .int) .int) (call true)).isOk
+
+#print axioms closed_leaf_cycle_returns_principal
+#print axioms nested_bad_leaf_has_no_type
+
+end Yulang.Goal.CallbackRecordTerminal

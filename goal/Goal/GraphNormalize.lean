@@ -342,13 +342,18 @@ theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance
         (finish_structure_exact remaining).trans prior
 
 private def residualDecision (s : Scheme) : Option Bool :=
-  (FiniteGraphPacket.check s).orElse (fun _ => FiniteRecordNetwork.check s)
+  (FiniteGraphPacket.check s).orElse (fun _ =>
+    (FiniteRecordNetwork.check s).orElse (fun _ => FiniteRecordNetwork.checkMixed s))
 
 private theorem residual_exact (s : Scheme) (answer : Bool)
     (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
   cases tried : FiniteGraphPacket.check s with
   | none =>
-    exact FiniteRecordNetwork.check_exact s answer (by simpa [residualDecision,tried] using got)
+    cases records : FiniteRecordNetwork.check s with
+    | none =>
+      exact FiniteRecordNetwork.check_mixed_exact s answer (by simpa [residualDecision,tried,records] using got)
+    | some verdict =>
+      exact FiniteRecordNetwork.check_exact s answer (by simpa [residualDecision,tried,records] using got)
   | some written =>
     have equal : written = answer := by simpa [residualDecision,tried] using got
     subst written

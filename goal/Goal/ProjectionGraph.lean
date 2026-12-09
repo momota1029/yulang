@@ -1289,6 +1289,30 @@ private theorem path_propagates {n : Nat} (e : Link n) (a : Assignment n) (path 
     | none => exact row CastTable.empty _ need
     | some f => exact row CastTable.empty _ (wrap_accepts f need)
 
+/-- A closed ceiling is read only where the two polarities have the same
+observations. In particular this does not flip an arbitrary producer union. -/
+def closedCeilingDemand {α : Type} (t : Ty α .producer) : Option Demand :=
+  (EndpointShape.read t).map (fun shape => shape.ty .demand)
+
+theorem closed_ceiling_exact {n : Nat} (t : Ty (Fin n) .producer) (d : Demand)
+    (read : closedCeilingDemand t = some d) (a : Assignment n) (source : MonoTy) :
+    Subtype source (t.subst a) ↔ Accepts CastTable.empty source d := by
+  unfold closedCeilingDemand at read
+  cases seen : EndpointShape.read t with
+  | none => simp [seen] at read
+  | some shape =>
+    have same : shape.ty .demand = d := by simpa only [seen,Option.map_some,Option.some.injEq] using read
+    subst d
+    rw [← endpoint_read_same t shape seen,endpoint_subst]
+    constructor
+    · intro given
+      exact given CastTable.empty _ (fun k q h => (endpoint_probes _ .demand .producer _ k q).mp h)
+    · intro given
+      apply FunctionOrder.subtype_of_probes
+      intro casts k q prior
+      exact CastExtension.empty_accepts_extends _ _ given casts k q
+        ((endpoint_probes _ .producer .demand casts k q).mp prior)
+
 /-- The original obligation is kept, and remains the final check. An
 erased proof connects it to its closed demand and compiled paths. -/
 private structure Terminal (n : Nat) where
@@ -1309,18 +1333,9 @@ private def Terminal.ofDemand {n : Nat} (i : Fin n) (d : Ty (Fin n) .demand)
 private def Terminal.ofCeiling {n : Nat} (i : Fin n) (t : Ty (Fin n) .producer)
     (shape : EndpointShape) (read : EndpointShape.read t = some shape) : Terminal n :=
   ⟨i,.subtype (.param i) t,shape.ty .demand,shape.paths,
-    by
-      intro a
-      rw [← endpoint_read_same t shape read]
-      simp only [Apply.Holds,Ty.subst,endpoint_subst]
-      constructor
-      · intro given
-        exact given CastTable.empty _ (fun k q h => (endpoint_probes _ .demand .producer _ k q).mp h)
-      · intro given
-        apply FunctionOrder.subtype_of_probes
-        intro casts k q prior
-        exact CastExtension.empty_accepts_extends _ _ given casts k q
-          ((endpoint_probes _ .producer .demand casts k q).mp prior),
+    fun a => by
+      change Subtype (a .producer i) (t.subst a) ↔ _
+      exact closed_ceiling_exact t _ (by simp only [closedCeilingDemand,read,Option.map_some]) a _,
     (endpoint_path_observations shape).1 .demand⟩
 
 private abbrev PathSet := List Ask

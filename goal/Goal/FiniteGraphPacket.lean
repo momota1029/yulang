@@ -2,6 +2,9 @@ import Goal.Lexical
 import Goal.RecordOrder
 import Goal.CloseWrittenType
 import Goal.FiniteLowerGraph
+import Goal.PolarView
+import Goal.SubtypeWitness
+import Goal.ProjectionGraph
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -479,12 +482,54 @@ private theorem wrap (label : Nat) (source : MonoTy) (d : Demand)
     exact ⟨source,by simp [fieldAt],fits⟩
   · simp [fieldAt,eq] at seen
 
-/-- Every nontrivial observed path has a written source vertex and a
-single demand that witnesses it there. This argument does not use an
-order-reflection lemma for arbitrary producer views. -/
-private theorem demand_has_provenance {n : Nat} (next : Network n) (a : Fin n → MonoTy)
-    (edges : WeakEdges next a) (fuel : Nat) (scope : Scope n) (k : Nat) (q : Probe)
-    (seen : q.holdsAt CastTable.empty k (required next fuel scope)) :
+private def addNeeds : List Demand → Demand → Demand
+  | [], rest => rest
+  | d::ds, rest => .inter d (addNeeds ds rest)
+
+private theorem addNeeds_probe (ds : List Demand) (rest : Demand) (c : CastTable) (k : Nat) (q : Probe) :
+    q.holdsAt c k (addNeeds ds rest) ↔ q.holdsAt c k rest ∨ ∃ d ∈ ds, q.holdsAt c k d := by
+  induction ds with
+  | nil => simp [addNeeds]
+  | cons d ds ih =>
+    rw [addNeeds,Order.demand_inter_probes,ih]
+    simp only [List.mem_cons]
+    constructor
+    · rintro (here | (last | ⟨e,whereIt,seen⟩))
+      · exact .inr ⟨d,.inl rfl,here⟩
+      · exact .inl last
+      · exact .inr ⟨e,.inr whereIt,seen⟩
+    · rintro (last | ⟨e,(rfl | there),seen⟩)
+      · exact .inr (.inl last)
+      · exact .inl seen
+      · exact .inr (.inr ⟨e,there,seen⟩)
+
+private theorem accepts_addNeeds (source : MonoTy) (ds : List Demand) (rest : Demand) :
+    Accepts CastTable.empty source (addNeeds ds rest) ↔
+      (∀ d ∈ ds, Accepts CastTable.empty source d) ∧ Accepts CastTable.empty source rest := by
+  constructor
+  · intro all
+    exact ⟨fun d mem k q read => all k q
+      ((addNeeds_probe _ _ _ _ _).mpr (.inr ⟨d,mem,read⟩)),
+      fun k q read => all k q ((addNeeds_probe _ _ _ _ _).mpr (.inl read))⟩
+  · rintro ⟨leaves,structureNeed⟩ k q seen
+    rcases (addNeeds_probe _ _ _ _ _).mp seen with read | ⟨d,mem,read⟩
+    · exact structureNeed k q read
+    · exact leaves d mem k q read
+
+def mixedNeed {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
+    (cut : Demand) : Nat → Scope n → Demand
+  | 0,_ => cut
+  | fuel+1,s =>
+    let structureNeed := match keys next s with
+      | [] => (.any : Demand)
+      | ks@(_::_) => .record (fields (fun l => mixedNeed next leaf cut fuel (targets next s l)) ks)
+    addNeeds (s.flatMap leaf) structureNeed
+
+private theorem mixed_provenance {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
+    (a : Fin n → MonoTy) (edges : WeakEdges next a)
+    (terminals : ∀ i d, d ∈ leaf i → Accepts CastTable.empty (a i) d)
+    (fuel : Nat) (scope : Scope n) (k : Nat) (q : Probe)
+    (seen : q.holdsAt CastTable.empty k (mixedNeed next leaf .any fuel scope)) :
     q = .trivial ∨ ∃ i ∈ scope, ∃ d : Demand,
       q.holdsAt CastTable.empty k d ∧ Accepts CastTable.empty (a i) d := by
   induction fuel generalizing scope q with
@@ -492,51 +537,69 @@ private theorem demand_has_provenance {n : Nat} (next : Network n) (a : Fin n �
     left
     cases k <;> cases q <;> first | rfl | exact False.elim seen
   | succ fuel ih =>
-    cases names : keys next scope with
-    | nil =>
-      left
-      have empty : q.holdsAt CastTable.empty k (.any : Demand) := by simpa [build,names] using seen
-      cases k <;> cases q <;> first | rfl | exact False.elim empty
-    | cons f fs =>
-      simp only [build,names] at seen
-      cases q with
-      | trivial => exact .inl rfl
-      | records =>
-        have present : f ∈ keys next scope := by simp [names]
-        obtain ⟨dest,used⟩ := (key_iff next scope f).mp present
-        obtain ⟨root,inside,edge⟩ := List.mem_flatMap.mp used
-        refine .inr ⟨root,inside,.record .nil,by cases k <;> exact True.intro,?_⟩
-        apply edges root f dest edge
-        apply (RecordOrder.record_acceptance _ _ _).mpr
-        intro l ty atEmpty
-        simp [fieldAt] at atEmpty
-      | field label q =>
-        obtain ⟨child,found,nested⟩ := (holds_field _ _ _ _ _).mp seen
-        rw [fields_read] at found
-        by_cases present : label ∈ f::fs
-        · have same : required next fuel (targets next scope label) = child := by simpa [present] using found
-          subst child
-          have witness : ∃ dest ∈ targets next scope label, ∃ d : Demand,
-              q.holdsAt CastTable.empty k d ∧ Accepts CastTable.empty (a dest) d := by
-            rcases ih _ _ nested with rfl | lifted
-            · have member : label ∈ keys next scope := names.symm ▸ present
-              obtain ⟨dest,found⟩ := (key_iff next scope label).mp member
-              exact ⟨dest,(target_iff next scope label dest).mpr found,.any,
-                triv _ _ _,FunctionOrder.acceptsAny _ _⟩
-            · exact lifted
-          obtain ⟨dest,inTargets,need,qSeen,supplied⟩ := witness
-          obtain ⟨root,inside,edge⟩ := List.mem_flatMap.mp ((target_iff next scope label dest).mp inTargets)
-          exact .inr ⟨root,inside,.record (.cons label need .nil),
-            (holds_field _ _ _ _ _).mpr ⟨need,by simp [fieldAt],qSeen⟩,
-            edges root label dest edge _ (wrap label _ need supplied)⟩
-        · simp [present] at found
-      | _ => cases k <;> contradiction
+    simp only [mixedNeed,addNeeds_probe] at seen
+    rcases seen with structural | ⟨t,present,read⟩
+    · cases names : keys next scope with
+      | nil =>
+        left
+        rw [names] at structural
+        cases k <;> cases q <;> first | rfl | exact False.elim structural
+      | cons f fs =>
+        rw [names] at structural
+        cases q with
+        | trivial => exact .inl rfl
+        | records =>
+          have present : f ∈ keys next scope := by simp [names]
+          obtain ⟨dest,used⟩ := (key_iff next scope f).mp present
+          obtain ⟨root,inside,edge⟩ := List.mem_flatMap.mp used
+          refine .inr ⟨root,inside,.record .nil,by cases k <;> exact True.intro,?_⟩
+          apply edges root f dest edge
+          apply (RecordOrder.record_acceptance _ _ _).mpr
+          intro l ty atEmpty
+          simp [fieldAt] at atEmpty
+        | field label q =>
+          obtain ⟨child,found,nested⟩ := (holds_field _ _ _ _ _).mp structural
+          rw [fields_read] at found
+          by_cases present : label ∈ f::fs
+          · have same : mixedNeed next leaf .any fuel (targets next scope label) = child := by
+              simpa [present] using found
+            subst child
+            have witness : ∃ dest ∈ targets next scope label, ∃ d : Demand,
+                q.holdsAt CastTable.empty k d ∧ Accepts CastTable.empty (a dest) d := by
+              rcases ih _ _ nested with rfl | lifted
+              · have member : label ∈ keys next scope := names.symm ▸ present
+                obtain ⟨dest,found⟩ := (key_iff next scope label).mp member
+                exact ⟨dest,(target_iff next scope label dest).mpr found,.any,
+                  triv _ _ _,FunctionOrder.acceptsAny _ _⟩
+              · exact lifted
+            obtain ⟨dest,inTargets,need,qSeen,supplied⟩ := witness
+            obtain ⟨root,inside,edge⟩ := List.mem_flatMap.mp ((target_iff next scope label dest).mp inTargets)
+            exact .inr ⟨root,inside,.record (.cons label need .nil),
+              (holds_field _ _ _ _ _).mpr ⟨need,by simp [fieldAt],qSeen⟩,
+              edges root label dest edge _ (wrap label _ need supplied)⟩
+          · simp [present] at found
+        | _ => cases k <;> contradiction
+    · obtain ⟨j,inside,written⟩ := List.mem_flatMap.mp present
+      exact .inr ⟨j,inside,t,read,terminals j t written⟩
+
+private theorem without_terminals {n : Nat} (next : Network n) (fuel : Nat) (s : Scope n) :
+    mixedNeed next (fun _ => []) .any fuel s = required next fuel s := by
+  induction fuel generalizing s with
+  | zero => rfl
+  | succ fuel ih =>
+    have leaves : s.flatMap (fun _ => ([] : List Demand)) = [] := by simp
+    simp only [mixedNeed, leaves, addNeeds, build]
+    cases keys next s with
+    | nil => rfl
+    | cons l ls => simp only [ih]
 
 private theorem needs_for_model {n : Nat} (next : Network n) (assign : Fin n → MonoTy)
     (edges : WeakEdges next assign) (cap : Nat) (i : Fin n) :
     Accepts CastTable.empty (assign i) (required next cap [i]) := by
   intro k q seen
-  rcases demand_has_provenance next assign edges cap [i] k q seen with rfl | prov
+  rw [← without_terminals next cap [i]] at seen
+  rcases mixed_provenance next (fun _ => []) assign edges
+    (fun _ _ absent => False.elim (List.not_mem_nil absent)) cap [i] k q seen with rfl | prov
   · exact triv _ _ _
   · obtain ⟨j,inScope,d,tested,supplied⟩ := prov
     have eq : j = i := List.mem_singleton.mp inScope
@@ -742,6 +805,22 @@ private theorem ingress_below_cutoff {n : Nat} (seeds : List (Fin n × MonoTy)) 
       · exact .inr (Nat.le_trans prev (Nat.le_max_left _ _))
   exact Nat.lt_succ_of_le (accumulating seeds 0 (.inl mem))
 
+private theorem alias_step {n : Nat} (rows : List (Clause n)) (a : Assignment n)
+    (coherent : Intro.Compatible a) (all : ∀ c ∈ rows, c.Holds a) :
+    ∀ i j, FiniteLowerGraph.reached (aliases rows) n i j = true →
+      ∀ d, Accepts CastTable.empty (a .producer j) d → Accepts CastTable.empty (a .producer i) d := by
+  apply FiniteLowerGraph.reach_relation _ n
+    (fun i j => ∀ d, Accepts CastTable.empty (a .producer j) d →
+      Accepts CastTable.empty (a .producer i) d)
+  · exact fun _ _ h => h
+  · exact fun left right d h => left d (right d h)
+  · rintro ⟨i,j⟩ listed
+    obtain ⟨sign,written⟩ := (aliases_iff rows i j).mp listed
+    have valid := all (.alias i j sign) written
+    cases sign with
+    | false => exact valid CastTable.empty
+    | true => exact fun d h k q test => valid k q (coherent j CastTable.empty k q (h k q test))
+
 private theorem compiled_exact {n : Nat} (rows : List (Clause n)) :
     (∃ a : Assignment n, Intro.Compatible a ∧ ∀ c ∈ rows, c.Holds a) ↔
       ∀ s ∈ ingress rows,
@@ -751,22 +830,7 @@ private theorem compiled_exact {n : Nat} (rows : List (Clause n)) :
   let limit := cutoff seeds
   constructor
   · rintro ⟨a,agree,all⟩ ⟨i,p⟩ mem
-    have jump :
-        ∀ i j, FiniteLowerGraph.reached (aliases rows) n i j = true →
-          ∀ d, Accepts CastTable.empty (a .producer j) d → Accepts CastTable.empty (a .producer i) d := by
-      apply FiniteLowerGraph.reach_relation _ n
-        (fun i j => ∀ d, Accepts CastTable.empty (a .producer j) d →
-          Accepts CastTable.empty (a .producer i) d)
-      · exact fun _ _ h => h
-      · exact fun left right d h => left d (right d h)
-      · rintro ⟨i,j⟩ listed
-        obtain ⟨sign,seen⟩ := (aliases_iff rows i j).mp listed
-        have valid := all (.alias i j sign) seen
-        cases sign with
-        | false => exact valid CastTable.empty
-        | true =>
-          intro d h k q tested
-          exact valid k q (agree j CastTable.empty k q (h k q tested))
+    have jump := alias_step rows a agree all
     have edges : WeakEdges next (a .producer) := by
       intro x l y link
       obtain ⟨owner,seen,written⟩ := (outgoing_iff rows x y l).mp link
@@ -801,50 +865,65 @@ private theorem compiled_exact {n : Nat} (rows : List (Clause n)) :
       exact seedBelow i p ((ingress_iff rows i p).mpr (.inr inRows)) CastTable.empty _
         (fun k q observed => (value_same next limit [i] CastTable.empty k q).mpr observed)
 
-/- Test the same unfolding on the actual finite source tree without
-constructing the potentially exponential tree of required labels. -/
+/- Test the unfolding on the source tree itself. At a record only its
+first-visible fields are visited, and each closed demand is checked when
+the corresponding network states become visible. -/
+private def scanHere {n : Nat} (leaf : Fin n → List Demand) (source : MonoTy) (i : Scope n) : Bool :=
+  (i.flatMap leaf).all (GroundCheck.accepts source)
+
+private theorem scan_here_exact {n : Nat} (leaf : Fin n → List Demand) (source : MonoTy) (i : Scope n) :
+    scanHere leaf source i = true ↔ ∀ d ∈ i.flatMap leaf, Accepts CastTable.empty source d := by
+  rw [scanHere,List.all_eq_true]
+  exact ⟨fun tested d mem => (GroundCheck.accepts_iff _ _).mp (tested d mem),
+    fun holds d mem => (GroundCheck.accepts_iff _ _).mpr (holds d mem)⟩
+
 mutual
-  private def seedCheck {n : Nat} (next : Network n) :
+  private def seedCheck {n : Nat} (next : Network n) (leaf : Fin n → List Demand) (cut : Demand) :
       {p : Polarity} → Ty Empty p → Nat → Scope n → Bool
-    | _,_,0,_ => true
+    | .producer,t,0,_ => GroundCheck.accepts t cut
+    | .demand,_,0,_ => true
     | .producer,.never,_+1,_ => true
     | .producer,.union left right,k+1,i =>
-      seedCheck next left (k+1) i && seedCheck next right (k+1) i
+      seedCheck next leaf cut left (k+1) i && seedCheck next leaf cut right (k+1) i
     | .producer,.record written,k+1,i =>
-      (keys next i).all (fun label => fieldCheck next written k label (targets next i label))
-    | _,_,_+1,i => (keys next i).isEmpty
+      scanHere leaf (.record written) i &&
+        (keys next i).all (fun label => fieldCheck next leaf cut written k label (targets next i label))
+    | .producer,t,_+1,i => scanHere leaf t i && (keys next i).isEmpty
+    | .demand,_,_+1,i => (keys next i).isEmpty
   termination_by structural _ t _ _ => t
 
-  private def fieldCheck {n : Nat} (next : Network n) :
+  private def fieldCheck {n : Nat} (next : Network n) (leaf : Fin n → List Demand) (cut : Demand) :
       {p : Polarity} → RecordTy Empty p → Nat → Nat → Scope n → Bool
     | _,.nil,_,_,_ => false
     | _,.cons key value rest,k,label,j =>
-      if key = label then seedCheck next value k j
-      else fieldCheck next rest k label j
+      if key = label then seedCheck next leaf cut value k j
+      else fieldCheck next leaf cut rest k label j
   termination_by structural _ row _ _ _ => row
 end
 
-private def SeedCheckExact {n : Nat} (next : Network n) {p : Polarity} (source : Ty Empty p) : Prop :=
+private def SeedCheckExact {n : Nat} (next : Network n) (leaf : Fin n → List Demand) (cut : Demand)
+    {p : Polarity} (source : Ty Empty p) : Prop :=
   match p with
   | .demand => True
-  | .producer => ∀ k i, seedCheck next source k i = true ↔
-    Accepts CastTable.empty source (required next k i)
+  | .producer => ∀ k i, seedCheck next leaf cut source k i = true ↔
+    Accepts CastTable.empty source (mixedNeed next leaf cut k i)
 
-private def FieldCheckExact {n : Nat} (next : Network n) {p : Polarity} (rs : RecordTy Empty p) : Prop :=
+private def FieldCheckExact {n : Nat} (next : Network n) (leaf : Fin n → List Demand) (cut : Demand)
+    {p : Polarity} (rs : RecordTy Empty p) : Prop :=
   match p with
   | .demand => True
-  | .producer => ∀ k l i, fieldCheck next rs k l i = true ↔
-    ∃ child, fieldAt rs l = some child ∧ Accepts CastTable.empty child (required next k i)
+  | .producer => ∀ k l i, fieldCheck next leaf cut rs k l i = true ↔
+    ∃ child, fieldAt rs l = some child ∧ Accepts CastTable.empty child (mixedNeed next leaf cut k i)
 
-private theorem seed_check_exact {n : Nat} (next : Network n) (source : MonoTy) : SeedCheckExact next source := by
-  have emptyRoot (s : MonoTy) (i : Scope n) (k : Nat) (q : Probe)
-      (has : Accepts CastTable.empty s (required next (k+1) i))
-      {e : Nat} {rest : List Nat} (seen : keys next i = e::rest)
-      (isRecords : q = .records) : q.holdsAt CastTable.empty 0 s := by
-    subst q
-    exact has 0 .records (by simp [build,seen,Probe.holdsAt,Probe.step])
-  apply Ty.rec (motive_1 := fun _ t => SeedCheckExact next t)
-    (motive_2 := fun _ row => FieldCheckExact next row) (t := source)
+private theorem seed_check_exact {n : Nat} (next : Network n) (leaf : Fin n → List Demand) (cut : Demand)
+    (source : MonoTy) : SeedCheckExact next leaf cut source := by
+  have emptyRoot (s : MonoTy) (i : Scope n) (k : Nat) {e : Nat} {rest : List Nat}
+      (has : Accepts CastTable.empty s
+        (.record (fields (fun l => mixedNeed next leaf cut k (targets next i l)) (e::rest)))) :
+      Probe.holdsAt CastTable.empty 0 s .records :=
+    has 0 .records (by simp [Probe.holdsAt,Probe.step])
+  apply Ty.rec (motive_1 := fun _ t => SeedCheckExact next leaf cut t)
+    (motive_2 := fun _ row => FieldCheckExact next leaf cut row) (t := source)
   case param => intro _ x; exact nomatch x
   case never =>
     intro p
@@ -852,44 +931,43 @@ private theorem seed_check_exact {n : Nat} (next : Network n) (source : MonoTy) 
     | demand => trivial
     | producer =>
       intro k i
-      cases k <;> exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
+      cases k with
+      | zero => exact GroundCheck.accepts_iff _ _
+      | succ _ => exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
   case union =>
     intro l r left right k i
     cases k with
-    | zero => exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => rfl⟩
+    | zero => exact GroundCheck.accepts_iff _ _
     | succ k =>
       simp only [seedCheck,Bool.and_eq_true_iff]
       exact (and_congr (left (k+1) i) (right (k+1) i)).trans (Order.accepts_union_iff _ _ _ _).symm
   case inter => intros; exact True.intro
   case record =>
-    intro p fs fields
+    intro p fs forFields
     cases p with
     | demand => trivial
     | producer =>
       intro k i
       cases k with
-      | zero => exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => rfl⟩
+      | zero => exact GroundCheck.accepts_iff _ _
       | succ k =>
+        simp only [seedCheck,Bool.and_eq_true_iff,mixedNeed,accepts_addNeeds]
+        apply and_congr (scan_here_exact _ _ _) ?_
         cases row : keys next i with
-        | nil =>
-          rw [show seedCheck next (.record fs) (k+1) i = true by simp [seedCheck,row]]
-          exact ⟨fun _ => by simpa [build,row] using FunctionOrder.acceptsAny CastTable.empty (.record fs),
-            fun _ => rfl⟩
+        | nil => exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => rfl⟩
         | cons top rest =>
-          change (keys next i).all _ = true ↔ _
-          rw [List.all_eq_true]
-          simp only [build,row]
-          rw [RecordOrder.record_acceptance]
+          rw [List.all_eq_true,RecordOrder.record_acceptance]
           constructor
           · intro all label need read
             rw [fields_read] at read
             by_cases selected : label ∈ top::rest
-            · have eq : required next k (targets next i label) = need := by simpa [selected] using read
+            · have eq : mixedNeed next leaf cut k (targets next i label) = need := by
+                simpa [selected] using read
               subst need
-              exact (fields k label (targets next i label)).mp (all label selected)
+              exact (forFields k label (targets next i label)).mp (all label selected)
             · simp [selected] at read
           · intro all l member
-            apply (fields k l (targets next i l)).mpr
+            apply (forFields k l (targets next i l)).mpr
             exact all l _ (by simp [fields_read,member])
   case nil =>
     intro p
@@ -914,33 +992,116 @@ private theorem seed_check_exact {n : Nat} (next : Network n) (source : MonoTy) 
       repeat intro
       rename_i k i
       cases k with
-      | zero => exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => rfl⟩
+      | zero => exact GroundCheck.accepts_iff _ _
       | succ fuel =>
+        simp only [seedCheck,Bool.and_eq_true_iff,mixedNeed,accepts_addNeeds]
+        apply and_congr (scan_here_exact _ _ _) ?_
         cases seen : keys next i with
         | nil =>
-          constructor
-          · intro _
-            rw [show required next (fuel+1) i = .any by simp [build,seen]]
-            exact FunctionOrder.acceptsAny _ _
-          · intro _
-            simp [seedCheck,seen]
+          exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => rfl⟩
         | cons entry rest =>
           constructor
-          · simp [seedCheck,seen]
+          · simp
           · intro yes
-            have impossible := emptyRoot _ i fuel .records yes seen rfl
+            have impossible := emptyRoot _ i fuel yes
             simp [Probe.holdsAt,Probe.step] at impossible
+
+
+private def SeedStable {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ (a b : Demand) (l r : Nat) (i : Scope n),
+      GroundCheck.nodeCount t < l → GroundCheck.nodeCount t < r →
+        seedCheck next leaf a t l i = seedCheck next leaf b t r i
+
+private def FieldStable {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
+    {p : Polarity} (fs : RecordTy Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ (a b : Demand) (l r : Nat) (label : Nat) (i : Scope n),
+      GroundCheck.fieldCount fs < l → GroundCheck.fieldCount fs < r →
+        fieldCheck next leaf a fs l label i = fieldCheck next leaf b fs r label i
+
+private theorem seed_stable {n : Nat} (next : Network n) (leaf : Fin n → List Demand) (t : MonoTy) :
+    SeedStable next leaf t := by
+  apply Ty.rec (motive_1 := fun _ t => SeedStable next leaf t)
+    (motive_2 := fun _ fs => FieldStable next leaf fs) (t := t)
+  case param => intro _ name; exact nomatch name
+  case inter => intros; trivial
+  case union =>
+    intro u v left right a b l r i hl hr
+    cases l <;> cases r <;> try omega
+    rename_i l r
+    simp only [GroundCheck.nodeCount] at hl hr
+    simp only [seedCheck]
+    rw [left a b (l+1) (r+1) i (by omega) (by omega),right a b (l+1) (r+1) i (by omega) (by omega)]
+  case record =>
+    intro p fs follows
+    cases p
+    · intro a b l r i hl hr
+      cases l <;> cases r <;> try omega
+      simp only [GroundCheck.nodeCount] at hl hr
+      simp only [seedCheck]
+      congr 2
+      funext label
+      apply follows a b _ _ label _ (by omega) (by omega)
+    · trivial
+  case nil =>
+    intro p
+    cases p <;> simp [FieldStable,fieldCheck]
+  case cons =>
+    intro p l value rest hv hr
+    cases p
+    · intro a b f g label i hf hg
+      simp only [GroundCheck.fieldCount] at hf hg
+      simp only [fieldCheck]
+      split
+      · exact hv a b f g i (by omega) (by omega)
+      · exact hr a b f g label i (by omega) (by omega)
+    · trivial
+  case int | bool | unit | any | never =>
+    intro p
+    cases p
+    · intro a b l r i hl hr
+      cases l <;> cases r <;> (first | rfl | omega)
+    · trivial
+  case nominal =>
+    intro p id
+    cases p
+    · intro a b l r i hl hr
+      cases l <;> cases r <;> (first | rfl | omega)
+    · trivial
+  case arrow =>
+    intro p input output onInput onOutput
+    cases p
+    · intro a b l r i hl hr
+      cases l <;> cases r <;> (first | rfl | omega)
+    · trivial
+
+/-- Once the graph unfolding is deeper than the finite ingress type, its
+result on that ingress is independent of both the depth and the cutoff
+demand. Terminal tests are not truncated; only graph edges consume depth. -/
+theorem finite_source_cut_independent {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
+    (t : MonoTy) (i : Scope n) (l r : Nat) (a b : Demand)
+    (left : GroundCheck.nodeCount t < l) (right : GroundCheck.nodeCount t < r) :
+    Accepts CastTable.empty t (mixedNeed next leaf a l i) ↔
+      Accepts CastTable.empty t (mixedNeed next leaf b r i) := by
+  rw [← seed_check_exact next leaf a t l i, ← seed_check_exact next leaf b t r i]
+  rw [seed_stable next leaf t a b l r i left right]
+
+#print axioms finite_source_cut_independent
 
 private def scanSeeds {n : Nat} (rows : List (Clause n)) : Bool :=
   let graph := Vector.ofFn (outgoing rows)
   let next : Network n := fun i => graph[i.val]
   let seeds := ingress rows
   let cap := cutoff seeds
-  seeds.all (fun (i,p) => seedCheck next p cap [i])
+  seeds.all (fun (i,p) => seedCheck next (fun _ => []) .any p cap [i])
 
 private theorem scanSeeds_unfold {n : Nat} (rows : List (Clause n)) :
     scanSeeds rows = (ingress rows).all (fun (i,p) =>
-      seedCheck (outgoing rows) p (cutoff (ingress rows)) [i]) := by
+      seedCheck (outgoing rows) (fun _ => []) .any p (cutoff (ingress rows)) [i]) := by
   simp [scanSeeds,Vector.getElem_ofFn]
 
 /-- Exact on the closed-seeded labelled grammar, including converging
@@ -956,18 +1117,18 @@ theorem check_exact (s : Scheme) (v : Bool) (found : check s = some v) :
   | none => simp [check,named] at found
   | some rows =>
     have eq : (ingress rows).all (fun (i,p) =>
-          seedCheck (outgoing rows) p (cutoff (ingress rows)) [i]) = v := by
+          seedCheck (outgoing rows) (fun _ => []) .any p (cutoff (ingress rows)) [i]) = v := by
       simpa [check,named,scanSeeds_unfold] using found
     rw [← eq,List.all_eq_true]
     have tests :
-        (∀ p ∈ ingress rows, seedCheck (outgoing rows) p.2 (cutoff (ingress rows)) [p.1] = true) ↔
+        (∀ p ∈ ingress rows, seedCheck (outgoing rows) (fun _ => []) .any p.2 (cutoff (ingress rows)) [p.1] = true) ↔
         (∃ a : Assignment s.parameters, Intro.Compatible a ∧ ∀ c ∈ rows, c.Holds a) := by
       rw [compiled_exact rows]
       constructor
       · intro all p used
-        exact (seed_check_exact _ p.2 _ _).mp (all p used)
+        exact without_terminals _ _ _ ▸ (seed_check_exact _ _ .any p.2 _ _).mp (all p used)
       · intro all p used
-        exact (seed_check_exact _ p.2 _ _).mpr (all p used)
+        exact (seed_check_exact _ _ .any p.2 _ _).mpr (without_terminals _ _ _ ▸ all p used)
     apply tests.trans
     constructor
     · rintro ⟨a,ok,clauses⟩
@@ -981,5 +1142,211 @@ theorem check_exact (s : Scheme) (v : Bool) (found : check s = some v) :
       cases b <;> exact found _ written
 
 #print axioms check_exact
+
+
+/- A mixed graph retains the authored terminal demands at every alias-reachable
+vertex. Structural edges only add labelled observations. This construction is
+also usable as a refutation certificate when other bounds are not recognized. -/
+private def terminal {n : Nat} : Bound (Fin n) → Option (Fin n × Demand)
+  | .accepts (.param i) req => (CloseWrittenType.close req).map (i, ·)
+  | .subtype (.param i) req => (ProjectionGraph.SignedPaths.closedCeilingDemand req).map (i, ·)
+  | _ => none
+
+private theorem terminal_sound {n : Nat} (b : Bound (Fin n)) (i : Fin n)
+    (d : Demand) (read : terminal b = some (i,d)) (a : Assignment n)
+    (held : Apply.Holds a b) : Accepts CastTable.empty (a .producer i) d := by
+  unfold terminal at read
+  split at read
+  · rename_i j req
+    cases h : CloseWrittenType.close req with
+    | none => simp [h] at read
+    | some value =>
+      have eq : (j,value) = (i,d) := Option.some.inj (by simpa only [h,Option.map_some] using read)
+      cases eq
+      simpa only [Apply.Holds,Ty.subst,CloseWrittenType.closed_subst _ _ h] using held
+  · rename_i j req
+    cases h : ProjectionGraph.SignedPaths.closedCeilingDemand req with
+    | none => simp [h] at read
+    | some value =>
+      have eq : (j,value) = (i,d) := Option.some.inj (by simpa only [h,Option.map_some] using read)
+      cases eq
+      exact (ProjectionGraph.SignedPaths.closed_ceiling_exact req _ h a (a .producer i)).mp held
+  · contradiction
+
+private def closedNeeds {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (i : Fin n) : List Demand :=
+  ts.filterMap (fun (j,d) => if FiniteLowerGraph.sparseReached (aliases rows) i j then some d else none)
+
+private theorem closed_needs_iff {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (i : Fin n) (d : Demand) : d ∈ closedNeeds rows ts i ↔
+      ∃ j, (j,d) ∈ ts ∧ FiniteLowerGraph.reached (aliases rows) n i j = true := by
+  rw [closedNeeds,List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨j,e⟩,there,proof⟩
+    simp only [FiniteLowerGraph.sparseReached_eq] at proof
+    split at proof
+    · rename_i yes
+      cases proof
+      exact ⟨j,there,yes⟩
+    · contradiction
+  · rintro ⟨j,there,yes⟩
+    exact ⟨(j,d),there,by simp [FiniteLowerGraph.sparseReached_eq,yes]⟩
+
+private theorem mixed_necessary {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (a : Assignment n) (coherent : Intro.Compatible a)
+    (all : ∀ c ∈ rows, c.Holds a)
+    (terms : ∀ v ∈ ts, Accepts CastTable.empty (a .producer v.1) v.2)
+    (fuel : Nat) (s : Fin n × MonoTy) (mem : s ∈ ingress rows) :
+    Accepts CastTable.empty s.2 (mixedNeed (outgoing rows) (closedNeeds rows ts) .any fuel [s.1]) := by
+  have jump := alias_step rows a coherent all
+  have edges : WeakEdges (outgoing rows) (a .producer) := by
+    intro i l j link
+    obtain ⟨owner,reach,authored⟩ := (outgoing_iff rows i j l).mp link
+    exact fun d h => jump i owner reach d (all (.edge owner l j) authored CastTable.empty d h)
+  have leaves : ∀ i d, d ∈ closedNeeds rows ts i → Accepts CastTable.empty (a .producer i) d := by
+    intro i d belongs
+    obtain ⟨owner,authored,reach⟩ := (closed_needs_iff rows ts i d).mp belongs
+    exact jump i owner reach d (terms (owner,d) authored)
+  intro k q seen
+  rcases mixed_provenance _ _ _ edges leaves fuel [s.1] k q seen with rfl | prov
+  · exact triv _ _ _
+  · obtain ⟨j,inScope,d,read,held⟩ := prov
+    have same : j = s.1 := List.mem_singleton.mp inScope
+    subst j
+    rcases (ingress_iff rows s.1 s.2).mp mem with lower | signed
+    · exact all (.lower s.1 s.2) lower CastTable.empty d held k q read
+    · exact all (.signed s.1 s.2) signed k q (coherent s.1 CastTable.empty k q (held k q read))
+
+private def mixedScan {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand)) (fuel : Nat) : Bool :=
+  let next := Vector.ofFn (outgoing rows)
+  let leaf := Vector.ofFn (closedNeeds rows ts)
+  (ingress rows).all (fun (i,p) =>
+    seedCheck (fun j => next[j.val]) (fun j => leaf[j.val]) .any p fuel [i])
+
+/-- A failed test refutes the original bounds, not just a proposed type.
+Unrecognized constraints are discarded only in this direction. -/
+theorem mixed_rejects (s : Scheme) (fuel : Nat)
+    (fail : mixedScan (s.bounds.filterMap decode) (s.bounds.filterMap terminal) fuel = false) :
+    ¬ ∃ t, s.Instance t := by
+  rintro ⟨_,a,coherent,all,_⟩
+  have held (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds) : Apply.Holds a b := by
+    cases b <;> exact all _ mem
+  have yes : mixedScan (s.bounds.filterMap decode) (s.bounds.filterMap terminal) fuel = true := by
+    simp only [mixedScan,Vector.getElem_ofFn,List.all_eq_true]
+    intro seed mem
+    apply (seed_check_exact _ _ .any seed.2 _ _).mpr
+    apply mixed_necessary _ _ a coherent _ _ fuel seed mem
+    · intro row used
+      obtain ⟨b,written,read⟩ := List.mem_filterMap.mp used
+      exact (decode_exact b row read a).mp (held b written)
+    · rintro ⟨i,d⟩ used
+      obtain ⟨b,written,read⟩ := List.mem_filterMap.mp used
+      exact terminal_sound b i d read a (held b written)
+  exact Bool.false_ne_true (fail.symm.trans yes)
+
+#print axioms mixed_rejects
+
+
+/-- Turn a finite demand unfolding into one finite producer proposal.
+All authored bounds will be checked, including unrecognized ones. -/
+private def flattenNeeds : Demand → List Demand
+  | .inter l r => flattenNeeds l ++ flattenNeeds r
+  | .any => []
+  | v => [v]
+
+private def recordFields : Demand → List Nat
+  | .record r => GroundCheck.labels r
+  | _ => []
+
+private def fieldNeeds (label : Nat) : Demand → Option Demand
+  | .record r => fieldAt r label
+  | _ => none
+
+private def allRecords (ds : List Demand) : Bool :=
+  ds.all (fun d => match d with | .record _ => true | _ => false)
+
+private def buildNeutral : Nat → List Demand → MonoTy
+  | 0,_ => .never
+  | fuel+1, ds =>
+    match ds.flatMap flattenNeeds with
+    | [] => .any
+    | head::rest =>
+      let active := head::rest
+      if allRecords active then
+        let labels := (active.flatMap recordFields).eraseDups
+        .record (fields (fun label => buildNeutral fuel (active.filterMap (fieldNeeds label))) labels)
+      else if rest.all (fun d => decide (d = head)) then PolarView.producerView head else .never
+
+private def mixedAssignment {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (limit : Nat) : Assignment n :=
+  let next := Vector.ofFn (outgoing rows)
+  let leaf := Vector.ofFn (closedNeeds rows ts)
+  let witness := Vector.ofFn (fun i =>
+    let d := mixedNeed (fun j => next[j.val]) (fun j => leaf[j.val]) .never limit [i]
+    buildNeutral (GroundCheck.nodeCount d + 1) [d])
+  fun p i =>
+    match p with
+    | .producer => witness[i.val]
+    | .demand => PolarView.demandView witness[i.val]
+
+private def verifiesOriginal (s : Scheme) (a : Assignment s.parameters) : Bool :=
+  s.bounds.all (fun b => match b with
+    | .subtype p q => SubtypeWitness.check (p.subst a) (q.subst a)
+    | .accepts p q => GroundCheck.accepts (p.subst a) (q.subst a))
+
+private theorem original_instance (s : Scheme) (a : Assignment s.parameters)
+    (compatible : Intro.Compatible a) (checked : verifiesOriginal s a = true) :
+    ∃ t, s.Instance t := by
+  refine ⟨s.body.subst a,a,compatible,?_,rfl⟩
+  intro b authored
+  have yes := List.all_eq_true.mp checked b authored
+  cases b with
+  | subtype p q => exact SubtypeWitness.check_sound _ _ yes
+  | accepts p q => exact (GroundCheck.accepts_iff _ _).mp yes
+
+/-- A mixed terminal and its surrounding labelled network are checked
+together. An inconclusive certificate leaves all existing routes available. -/
+private def hasStructuralCycle {n : Nat} (rows : List (Clause n)) : Bool :=
+  let links := rows.filterMap (fun c => match c with
+    | .edge i _ j | .alias i j _ => some (i,j)
+    | _ => none)
+  let graph : FiniteLowerGraph.Problem n := ⟨links,[],[],[]⟩
+  rows.any (fun c => match c with
+    | .edge i _ j => FiniteLowerGraph.sparseReached graph j i
+    | _ => false)
+
+def checkMixed (s : Scheme) : Option Bool :=
+  let rows := s.bounds.filterMap decode
+  let terms := s.bounds.filterMap terminal
+  if terms.isEmpty || ! hasStructuralCycle rows then none else
+    let cap := cutoff (ingress rows)
+    if ! mixedScan rows terms cap then some false else
+      let labels := (rows.filterMap (fun c =>
+        match c with | .edge _ label _ => some label | _ => none)).eraseDups
+      if cap > 24 || decide (labels.length ^ cap > 4096) then none else
+        let proposal := mixedAssignment rows terms cap
+        if verifiesOriginal s proposal then some true else none
+
+theorem check_mixed_exact (s : Scheme) (v : Bool) (result : checkMixed s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  unfold checkMixed at result
+  dsimp only at result
+  split at result
+  · contradiction
+  · split at result
+    · rename_i fail
+      cases result
+      exact ⟨fun impossible => False.elim (Bool.false_ne_true impossible),fun inst =>
+        False.elim (mixed_rejects s _ (by simpa only [Bool.not_eq_true'] using fail) inst)⟩
+    · split at result
+      · contradiction
+      · split at result
+        · rename_i yes
+          cases result
+          exact ⟨fun _ => original_instance s _ (fun _ => PolarView.demandView_guarantees _) yes,
+            fun _ => rfl⟩
+        · contradiction
+
+#print axioms check_mixed_exact
 
 end Yulang.Goal.FiniteRecordNetwork
