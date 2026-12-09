@@ -5618,4 +5618,615 @@ theorem canonical_block_covers_instances (s : Scheme) (sel : Fin s.parameters �
 
 #print axioms canonical_block_covers_instances
 
+
+private def annotationAt (rows : List (Nat × AnnotationTy Empty)) (label : Nat) : Option (AnnotationTy Empty) :=
+  match rows with
+  | [] => none
+  | (key,a)::rest => if key=label then some a else annotationAt rest label
+
+private def annotationRow (p : Polarity) (rows : List (Nat × AnnotationTy Empty)) : RecordTy Empty p :=
+  match (AnnotationTy.record rows).toTy p with
+  | .record r => r
+  | _ => .nil
+
+private theorem annotation_at_exact (p : Polarity) (rows : List (Nat × AnnotationTy Empty)) (l : Nat) :
+    CastExtension.fieldAt (annotationRow p rows) l = (annotationAt rows l).map (AnnotationTy.toTy p) := by
+  induction rows with
+  | nil => rfl
+  | cons hd tail ih =>
+    rcases hd with ⟨i,e⟩
+    change (if i=l then some (e.toTy p) else CastExtension.fieldAt (annotationRow p tail) l) =
+      (if i=l then some e else annotationAt tail l).map (AnnotationTy.toTy p)
+    by_cases same : i=l <;> simp [same,ih]
+
+private theorem annotation_child_smaller (rows : List (Nat × AnnotationTy Empty)) (l : Nat)
+    (a : AnnotationTy Empty) (located : annotationAt rows l = some a) : sizeOf a < sizeOf rows := by
+  induction rows with
+  | nil => cases located
+  | cons hd rs ih =>
+    rcases hd with ⟨i,p⟩
+    by_cases atFirst : i=l
+    · simp [annotationAt,atFirst] at located
+      subst p
+      simp +arith
+    · have below : sizeOf a < sizeOf rs := ih (by simpa [annotationAt,atFirst] using located)
+      simp +arith
+      omega
+
+private theorem accepts_visible_annotation (p : MonoTy) (rows : List (Nat × AnnotationTy Empty))
+    (checked : Accepts CastTable.empty p ((AnnotationTy.record rows).toTy .demand))
+    (l : Nat) (child : AnnotationTy Empty) (found : annotationAt rows l = some child) :
+    ∃ value, producerField p l = some value ∧ Accepts CastTable.empty value (child.toTy .demand) := by
+  have fieldAt : CastExtension.fieldAt (annotationRow .demand rows) l = some (child.toTy .demand) := by
+    rw [annotation_at_exact,found]
+    rfl
+  have one : Accepts CastTable.empty p (.record (.cons l (child.toTy .demand) .nil)) := by
+    intro k probe required
+    apply checked
+    change Probe.holdsAt CastTable.empty k (.record (annotationRow .demand rows)) probe
+    cases probe
+    case trivial => exact CastExtension.triv _ _ _
+    case records => cases k <;> exact True.intro
+    case field sought sub =>
+      obtain ⟨payload,used,seen⟩ := (CastExtension.holds_field _ _ _ _ _).mp required
+      by_cases eq : l=sought
+      · subst sought
+        simp [CastExtension.fieldAt] at used
+        subst payload
+        exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨_,fieldAt,seen⟩
+      · simp [CastExtension.fieldAt,eq] at used
+    all_goals cases k <;> cases required
+  have fits := (producer_field_acceptance _ _ _ _).mp one
+  cases row : producerField p l with
+  | none => rw [row] at fits; exact False.elim fits
+  | some x => exact ⟨x,rfl,by simpa [row,fitsProjected] using fits⟩
+
+/-- For a closed rigid target, its opposite annotation view tests precisely
+the all-cast producer obligation. The result does not assume that a
+general union/intersection target has such an exact test. -/
+theorem rigid_target_observations (spec : AnnotationTy Empty) (source : MonoTy)
+    (fits : Accepts CastTable.empty source (spec.toTy .demand)) :
+    DemandContainment.Includes (spec.toTy .producer) source := by
+  cases spec with
+  | param i => exact nomatch i
+  | any => exact any_included _
+  | never =>
+    intro c k q _
+    exact FunctionOrder.holds_from_empty c k _ _ (fits k q (FunctionOrder.neverProbe _ _ _))
+  | int => exact (least_atomic .int).2 _ fits
+  | bool => exact (least_atomic .bool).2 _ fits
+  | unit => exact (least_atomic .unit).2 _ fits
+  | nominal i => exact (least_atomic (.nominal i)).2 _ fits
+  | arrow domain output =>
+    obtain ⟨prof,read,argument,returns⟩ :=
+      (call_profile_accepts_empty source (domain.toTy .producer) (output.toTy .demand)).mp fits
+    have includesResult := rigid_target_observations output prof.output returns
+    intro c k q seen
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case call actual test =>
+      apply (call_profile_exact _ _ _ _ _).mpr
+      refine ⟨prof,read,?_,?_⟩
+      · cases k with
+        | zero => exact True.intro
+        | succ depth =>
+          intro atom required
+          exact seen.1 atom ((AnnotationViews.holds_eq CastTable.empty depth domain atom).mpr
+            (argument depth atom required))
+      · cases k with
+        | zero => exact includesResult c 0 test seen.2
+        | succ k => exact includesResult c (k+1) test seen.2
+    all_goals cases k <;> cases seen
+  | record rows =>
+    intro c k q seen
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case records =>
+      have atEmpty : Probe.holdsAt CastTable.empty 0 source .records := fits 0 .records True.intro
+      exact (records_profile_exact _ _ _).mpr ((records_profile_exact _ _ _).mp atEmpty)
+    case field l test =>
+      change Probe.holdsAt c k (.record (annotationRow .producer rows)) (.field l test) at seen
+      obtain ⟨v,chosen,has⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+      rw [annotation_at_exact] at chosen
+      cases get : annotationAt rows l with
+      | none => simp [get] at chosen
+      | some aim =>
+        simp [get] at chosen
+        subst v
+        obtain ⟨p,field,admitted⟩ := accepts_visible_annotation source rows fits l aim get
+        have measure : sizeOf aim < sizeOf rows := annotation_child_smaller rows l aim get
+        apply (producer_field_exact _ _ _ _ _).mpr
+        rw [field]
+        exact rigid_target_observations aim p admitted c k test has
+    all_goals cases k <;> cases seen
+termination_by sizeOf spec
+decreasing_by
+  all_goals simp_wf; subst spec; simp +arith <;> omega
+
+/-- No comparison over arbitrary tables remains for a rigid upper type.
+This is a semantic equivalence, not a change in the cast-table policy. -/
+theorem subtype_to_rigid_iff (source : MonoTy) (spec : AnnotationTy Empty) :
+    Subtype source (spec.toTy .producer) ↔ Accepts CastTable.empty source (spec.toTy .demand) := by
+  constructor
+  · intro sub
+    exact sub CastTable.empty _ (fun k q seen => (AnnotationViews.holds_eq _ k spec q).mp seen)
+  · intro fit
+    exact FunctionOrder.subtype_of_probes (rigid_target_observations spec source fit)
+
+#print axioms rigid_target_observations
+#print axioms subtype_to_rigid_iff
+
+
+theorem lifted_closed_has_no_views {n : Nat} (forbid : Polarity → Fin n → Bool)
+    {p : Polarity} (t : Ty Empty p) :
+    withoutViews forbid (MonomorphicCtor.liftClosed t) = true := by
+  apply Ty.rec (motive_1 := fun _ ty => withoutViews forbid (MonomorphicCtor.liftClosed ty) = true)
+    (motive_2 := fun _ row => withoutRowViews forbid (row.subst (fun _ x => Empty.elim x)) = true) (t := t)
+  case param => intro _ name; exact nomatch name
+  all_goals intros; simp_all [MonomorphicCtor.liftClosed,Ty.subst,RecordTy.subst,withoutViews,withoutRowViews]
+
+/-- Specialize only types known from the outside of the block, and
+turn a rigid upper check into its exact empty-table obligation. -/
+def freezeUpper {n : Nat} (sel : Fin n → Bool) (base : Assignment n)
+    (r : Bound (Fin n)) : Bound (Fin n) :=
+  match r with
+  | .subtype p q =>
+    if withoutViews (fun _ => sel) q then
+      match BoundlessLet.read (q.subst base) with
+      | some ann => .accepts p (MonomorphicCtor.liftClosed (ann.toTy .demand))
+      | none => r
+    else r
+  | .accepts .. => r
+
+theorem freeze_upper_preserves_row {n : Nat} (sel : Fin n → Bool)
+    (base a : Assignment n) (same : keepsOutside sel base a) (r : Bound (Fin n)) :
+    Apply.Holds a (freezeUpper sel base r) ↔ Apply.Holds a r := by
+  cases r with
+  | accepts p d => rfl
+  | subtype p q =>
+    cases closed : withoutViews (fun _ => sel) q with
+    | false => simp [freezeUpper,closed]
+    | true =>
+      cases read : BoundlessLet.read (q.subst base) with
+      | none => simp [freezeUpper,closed,read]
+      | some ann =>
+        have eq := subst_agrees_away (fun _ => sel) a base (fun p i outside => same p i outside) q closed
+        have describes := BoundlessLet.reads_exact (q.subst base) ann read
+        simp only [freezeUpper,closed,ite_true,read,Apply.Holds,MonomorphicCtor.subst_lift_closed]
+        rw [eq,← describes]
+        exact (subtype_to_rigid_iff _ _).symm
+
+abbrev frozenPacket (s : Scheme) (sel : Fin s.parameters → Bool) (base : Assignment s.parameters) : Scheme :=
+  ⟨s.parameters,s.bounds.map (freezeUpper sel base),s.body⟩
+
+theorem freeze_upper_preserves_model (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base a : Assignment s.parameters) (same : keepsOutside sel base a) :
+    Model (facts (frozenPacket s sel base)) a ↔ Model (facts s) a := by
+  rw [model_exact,model_exact]
+  apply and_congr_right
+  intro _
+  constructor
+  · intro checked row member
+    exact (freeze_upper_preserves_row sel base a same row).mp
+      (checked (freezeUpper sel base row) (List.mem_map.mpr ⟨row,member,rfl⟩))
+  · intro checked r member
+    obtain ⟨row,used,rfl⟩ := List.mem_map.mp member
+    exact (freeze_upper_preserves_row sel base a same row).mpr (checked row used)
+
+theorem canonical_frozen_block_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters)
+    (guard : ∀ row ∈ (frozenPacket s sel base).bounds, blockRowGuard sel row = true) :
+    (∃ a, keepsOutside sel base a ∧ Model (facts s) a) ↔
+    Model (facts s) (canonicalBlock (frozenPacket s sel base).bounds sel base) := by
+  let frozen := frozenPacket s sel base
+  have reconstructed := canonical_block_outside frozen.bounds sel base
+  constructor
+  · rintro ⟨a,same,model⟩
+    have after := (freeze_upper_preserves_model s sel base a same).mpr model
+    have solved := (canonical_block_exact frozen sel base guard).mp ⟨a,same,after⟩
+    exact (freeze_upper_preserves_model s sel base _ reconstructed).mp solved
+  · intro good
+    exact ⟨_,reconstructed,good⟩
+
+#print axioms lifted_closed_has_no_views
+#print axioms freeze_upper_preserves_row
+#print axioms canonical_frozen_block_exact
+
+
+private def checkClosedRow {n : Nat} (a : Assignment n) : Bound (Fin n) → Option Bool
+  | .accepts p d => some (GroundCheck.accepts (p.subst a) (d.subst a))
+  | .subtype p q => RecordDecision.check (p.subst a) (q.subst a)
+
+private theorem checked_closed_row_exact {n : Nat} (a : Assignment n)
+    (row : Bound (Fin n)) (answer : Bool) (checked : checkClosedRow a row = some answer) :
+    answer = true ↔ Apply.Holds a row := by
+  cases row with
+  | accepts p d =>
+    obtain rfl : GroundCheck.accepts (p.subst a) (d.subst a) = answer := Option.some.inj checked
+    exact GroundCheck.accepts_iff _ _
+  | subtype p q =>
+    have support : RecordDecision.supported (q.subst a) = true := by
+      unfold RecordDecision.supported
+      cases h : RecordDecision.rawSupported (ArrowUnion.prepare (q.subst a))
+      · simp [checkClosedRow,RecordDecision.check,h] at checked
+      · rfl
+    change RecordDecision.check (p.subst a) (q.subst a) = some answer at checked
+    have eq : RecordDecision.check (p.subst a) (q.subst a) = some true ↔ answer = true :=
+      ⟨fun yes => Option.some.inj (checked.symm.trans yes),fun yes => yes ▸ checked⟩
+    exact eq.symm.trans (RecordDecision.check_exact _ _ support)
+
+private def checkClosedRows {n : Nat} (a : Assignment n) : List (Bound (Fin n)) → Option Bool
+  | [] => some true
+  | row::rest => do
+    let first ← checkClosedRow a row
+    let later ← checkClosedRows a rest
+    some (first && later)
+
+private theorem checked_rows_exact {n : Nat} (a : Assignment n) (rows : List (Bound (Fin n)))
+    (answer : Bool) (checked : checkClosedRows a rows = some answer) :
+    answer = true ↔ ∀ row ∈ rows, Apply.Holds a row := by
+  induction rows generalizing answer with
+  | nil =>
+    have h : true = answer := Option.some.inj checked
+    subst answer
+    simp
+  | cons row rest ih =>
+    cases just : checkClosedRow a row <;> cases remaining : checkClosedRows a rest <;>
+      simp [checkClosedRows,just,remaining] at checked
+    subst answer
+    rw [Bool.and_eq_true,checked_closed_row_exact a row _ just,ih _ remaining]
+    constructor
+    · rintro ⟨first,all⟩ r usage
+      rcases List.mem_cons.mp usage with rfl | tail
+      · exact first
+      · exact all r tail
+    · intro every
+      exact ⟨every row List.mem_cons_self,fun r found => every r (List.mem_cons_of_mem _ found)⟩
+
+def OutsideCoherent {n : Nat} (sel : Fin n → Bool) (base : Assignment n) : Prop :=
+  ∀ i, sel i = false → ObsCoherent (base .demand i) (base .producer i)
+
+theorem canonical_block_coherent {n : Nat} (rows : List (Bound (Fin n))) (sel : Fin n → Bool)
+    (base : Assignment n) (known : OutsideCoherent sel base) :
+    Intro.Compatible (canonicalBlock rows sel base) := by
+  intro i c k q obs
+  cases h : sel i with
+  | false =>
+    exact (by simpa [canonicalBlock,h] using known i h c k q (by simpa [canonicalBlock,h] using obs))
+  | true =>
+    simpa [canonicalBlock,h] using (least_has_exact_mirror (gathered rows sel base i) c k q).mp
+      (by simpa [canonicalBlock,h] using obs)
+
+/-- Decision within one fibre of the outside assignment. Every completed
+Boolean answer is exact; unsupported residual comparisons stay explicit. -/
+def checkBlockFibre (s : Scheme) (sel : Fin s.parameters → Bool) (base : Assignment s.parameters) : Option Bool :=
+  let rewritten := frozenPacket s sel base
+  if rewritten.bounds.all (blockRowGuard sel) then
+    checkClosedRows (canonicalBlock rewritten.bounds sel base) rewritten.bounds
+  else none
+
+theorem check_block_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) (outside : OutsideCoherent sel base)
+    (answer : Bool) (returned : checkBlockFibre s sel base = some answer) :
+    answer = true ↔ ∃ a, keepsOutside sel base a ∧ Model (facts s) a := by
+  let rewritten := frozenPacket s sel base
+  let chosen := canonicalBlock rewritten.bounds sel base
+  by_cases permitted : rewritten.bounds.all (blockRowGuard sel) = true
+  · have result : checkClosedRows chosen rewritten.bounds = some answer :=
+      by simpa [checkBlockFibre,rewritten,chosen,permitted] using returned
+    have every := checked_rows_exact chosen rewritten.bounds answer result
+    have same := canonical_block_outside rewritten.bounds sel base
+    have coh := canonical_block_coherent rewritten.bounds sel base outside
+    have transport : Model (facts rewritten) chosen ↔ Model (facts s) chosen :=
+      freeze_upper_preserves_model s sel base chosen same
+    have remove := canonical_frozen_block_exact s sel base
+      (fun row used => List.all_eq_true.mp permitted row used)
+    refine every.trans (Iff.trans ?_ (transport.trans remove.symm))
+    exact ⟨fun rows => (model_exact _ _).mpr ⟨coh,rows⟩,fun known => ((model_exact _ _).mp known).2⟩
+  · have no : (frozenPacket s sel base).bounds.all (blockRowGuard sel) ≠ true := permitted
+    simp [checkBlockFibre,no] at returned
+
+#print axioms canonical_block_coherent
+#print axioms checkBlockFibre
+#print axioms check_block_fibre_exact
+
+
+def MaskLE {n : Nat} (a b : Fin n → Bool) : Prop :=
+  ∀ i, a i = true → b i = true
+
+theorem without_views_narrows {n : Nat} (a b : Polarity → Fin n → Bool)
+    (subset : ∀ p i, a p i = true → b p i = true)
+    {p : Polarity} (t : Ty (Fin n) p) (guard : withoutViews b t = true) :
+    withoutViews a t = true := by
+  revert guard
+  apply Ty.rec (motive_1 := fun _ ty => withoutViews b ty = true → withoutViews a ty = true)
+    (motive_2 := fun _ row => withoutRowViews b row = true → withoutRowViews a row = true) (t := t)
+  case param =>
+    intro p i ok
+    cases next : a p i
+    · simp [withoutViews,next]
+    · simp [withoutViews,subset p i next] at ok
+  case arrow =>
+    intro _ t u left right ok
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    exact Bool.and_eq_true_iff.mpr ⟨left l,right r⟩
+  case union | inter =>
+    intro t u left right ok
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    exact Bool.and_eq_true_iff.mpr ⟨left l,right r⟩
+  case record => intro _ row ih ok; exact ih ok
+  case cons =>
+    intro _ _ _ _ left right ok
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    exact Bool.and_eq_true_iff.mpr ⟨left l,right r⟩
+  all_goals intros; rfl
+
+private theorem positive_subset {n : Nat} {a b : Fin n → Bool} (subset : MaskLE a b) :
+    ∀ p i, onlyPositive a p i = true → onlyPositive b p i = true := by
+  intro p i ok
+  cases p
+  · exact subset i ok
+  · cases ok
+
+private theorem negative_subset {n : Nat} {a b : Fin n → Bool} (subset : MaskLE a b) :
+    ∀ p i, onlyNegative a p i = true → onlyNegative b p i = true := by
+  intro p i ok
+  cases p
+  · cases ok
+  · exact subset i ok
+
+private theorem residual_guard_narrows {n : Nat} {a b : Fin n → Bool} (sub : MaskLE a b)
+    (r : Bound (Fin n)) (ok : residualGuard b r = true) : residualGuard a r = true := by
+  cases r with
+  | accepts p q =>
+    obtain ⟨lhs,rhs⟩ := Bool.and_eq_true_iff.mp ok
+    exact Bool.and_eq_true_iff.mpr ⟨without_views_narrows _ _ (positive_subset sub) _ lhs,
+      without_views_narrows _ _ (positive_subset sub) _ rhs⟩
+  | subtype p q =>
+    obtain ⟨lhs,rhs⟩ := Bool.and_eq_true_iff.mp ok
+    exact Bool.and_eq_true_iff.mpr ⟨without_views_narrows _ _ (positive_subset sub) _ lhs,
+      without_views_narrows _ _ (negative_subset sub) _ rhs⟩
+
+private theorem closed_no_positive {n : Nat} (sel : Fin n → Bool) {p : Polarity} (t : Ty (Fin n) p)
+    (free : withoutViews (fun _ => sel) t = true) : withoutViews (onlyPositive sel) t = true := by
+  apply without_views_narrows _ _ _ _ free
+  intro p i chosen
+  cases p
+  · exact chosen
+  · cases chosen
+
+theorem block_row_guard_narrows {n : Nat} {a b : Fin n → Bool} (sub : MaskLE a b)
+    (row : Bound (Fin n)) (ok : blockRowGuard b row = true) :
+    blockRowGuard a row = true := by
+  cases edge : asBlockEdge b row with
+  | some ij =>
+    rcases ij with ⟨i,j⟩
+    obtain ⟨rfl,_,_⟩ := edge_shape edge
+    cases ai : a i <;> cases aj : a j <;>
+      simp [blockRowGuard,asBlockEdge,asBlockNeed,residualGuard,withoutViews,onlyPositive,ai,aj]
+  | none =>
+    cases need : asBlockNeed b row with
+    | some id =>
+      rcases id with ⟨i,d⟩
+      obtain ⟨rfl,_,free⟩ := need_shape need
+      have noA := without_views_narrows (fun _ => a) (fun _ => b) (fun _ i h => sub i h) d free
+      have forward := closed_no_positive a d noA
+      cases h : a i <;>
+        simp [blockRowGuard,asBlockNeed,residualGuard,withoutViews,onlyPositive,h,noA,forward]
+    | none =>
+      have previous : residualGuard b row = true := by simpa [blockRowGuard,edge,need] using ok
+      simp [blockRowGuard,residual_guard_narrows sub row previous]
+
+def extendMask {n : Nat} (a : Fin n → Bool) (i : Fin n) : Fin n → Bool :=
+  fun j => (j.val==i.val) || a j
+
+private theorem extend_mask_other {n : Nat} (a : Fin n → Bool) (i j : Fin n) (h : j ≠ i) :
+    extendMask a i j = a j := by
+  have distinct : j.val ≠ i.val := fun e => h (Fin.ext e)
+  simp [extendMask,distinct]
+
+private theorem extends_self {n : Nat} (a : Fin n → Bool) (i : Fin n) : MaskLE a (extendMask a i) :=
+  fun j was => by simp [extendMask,was]
+
+private theorem extends_down {n : Nat} {a b : Fin n → Bool} (sub : MaskLE a b) (i : Fin n) :
+    MaskLE (extendMask a i) (extendMask b i) := by
+  intro j mark
+  by_cases same : j=i
+  · simp [extendMask,same]
+  · have was : a j = true := by simpa only [extend_mask_other _ _ _ same] using mark
+    simp [extendMask,sub j was]
+
+private def greedyMask {n : Nat} (legal : (Fin n → Bool) → Bool) :
+    (Fin n → Bool) → List (Fin n) → (Fin n → Bool)
+  | a,[] => a
+  | a,i::rest => greedyMask legal (if legal (extendMask a i) then extendMask a i else a) rest
+termination_by structural _ xs => xs
+
+private theorem greedy_valid {n : Nat} (legal : (Fin n → Bool) → Bool)
+    (xs : List (Fin n)) (a : Fin n → Bool) (valid : legal a = true) :
+    legal (greedyMask legal a xs) = true := by
+  induction xs generalizing a with
+  | nil => exact valid
+  | cons i rest ih =>
+    cases read : legal (extendMask a i)
+    · simpa [greedyMask,read] using ih a valid
+    · simpa [greedyMask,read] using ih (extendMask a i) read
+
+private theorem greedy_grows {n : Nat} (legal : (Fin n → Bool) → Bool) (xs : List (Fin n))
+    (a : Fin n → Bool) : MaskLE a (greedyMask legal a xs) := by
+  induction xs generalizing a with
+  | nil => exact fun _ h => h
+  | cons i rest ih =>
+    cases read : legal (extendMask a i)
+    · simpa [greedyMask,read] using ih a
+    · intro j old
+      simpa [greedyMask,read] using ih (extendMask a i) j (extends_self a i j old)
+
+private theorem greedy_locally_maximal {n : Nat} (legal : (Fin n → Bool) → Bool)
+    (hereditary : ∀ x y, MaskLE x y → legal y = true → legal x = true)
+    (xs : List (Fin n)) (a : Fin n → Bool) :
+    ∀ i ∈ xs, greedyMask legal a xs i = false → legal (extendMask (greedyMask legal a xs) i) = false := by
+  induction xs generalizing a with
+  | nil => intro i h; cases h
+  | cons v tail ih =>
+    intro i mem absent
+    cases allowed : legal (extendMask a v) with
+    | false =>
+      have skipped : greedyMask legal a (v::tail) = greedyMask legal a tail := by simp [greedyMask,allowed]
+      rw [skipped] at absent ⊢
+      rcases List.mem_cons.mp mem with rfl | later
+      · cases next : legal (extendMask (greedyMask legal a tail) i)
+        · rfl
+        · have proof := hereditary _ _ (extends_down (greedy_grows legal tail a) i) next
+          rw [allowed] at proof
+          cases proof
+      · exact ih a i later absent
+    | true =>
+      have taken : greedyMask legal a (v::tail) = greedyMask legal (extendMask a v) tail := by simp [greedyMask,allowed]
+      rw [taken] at absent ⊢
+      rcases List.mem_cons.mp mem with rfl | later
+      · have contains := greedy_grows legal tail (extendMask a i) i (by simp [extendMask])
+        rw [absent] at contains
+        cases contains
+      · exact ih (extendMask a v) i later absent
+
+def chooseBlock {n : Nat} (rows : List (Bound (Fin n))) : Fin n → Bool :=
+  greedyMask (fun sel => rows.all (blockRowGuard sel)) (fun _ => false) (List.finRange n)
+
+private theorem all_outside_is_valid {n : Nat} (rows : List (Bound (Fin n))) :
+    rows.all (blockRowGuard (fun _ => false)) = true := by
+  have noForbidden {p : Polarity} (t : Ty (Fin n) p) (forbid : Polarity → Fin n → Bool)
+      (empty : ∀ q i, forbid q i = false) : withoutViews forbid t = true := by
+    apply Ty.rec (motive_1 := fun _ ty => withoutViews forbid ty = true)
+      (motive_2 := fun _ r => withoutRowViews forbid r = true) (t := t)
+    all_goals intros; simp_all [withoutViews,withoutRowViews]
+  apply List.all_eq_true.mpr
+  intro r _
+  cases r with
+  | accepts p q =>
+    have lhs := noForbidden p (onlyPositive (fun _ => false)) (by intro q _; cases q <;> rfl)
+    have rhs := noForbidden q (onlyPositive (fun _ => false)) (by intro q _; cases q <;> rfl)
+    simp [blockRowGuard,residualGuard,lhs,rhs]
+  | subtype p q =>
+    have lhs := noForbidden p (onlyPositive (fun _ => false)) (by intro q _; cases q <;> rfl)
+    have rhs := noForbidden q (onlyNegative (fun _ => false)) (by intro q _; cases q <;> rfl)
+    simp [blockRowGuard,residualGuard,lhs,rhs]
+
+theorem choose_block_valid {n : Nat} (rows : List (Bound (Fin n))) :
+    rows.all (blockRowGuard (chooseBlock rows)) = true := by
+  unfold chooseBlock
+  exact greedy_valid (fun sel => rows.all (blockRowGuard sel)) (List.finRange n) (fun _ => false)
+    (all_outside_is_valid rows)
+
+theorem choose_block_inclusion_maximal {n : Nat} (rows : List (Bound (Fin n))) (larger : Fin n → Bool)
+    (above : MaskLE (chooseBlock rows) larger) (valid : rows.all (blockRowGuard larger) = true) :
+    MaskLE larger (chooseBlock rows) := by
+  have hereditary (a b : Fin n → Bool) (sub : MaskLE a b) (yes : rows.all (blockRowGuard b) = true) :
+      rows.all (blockRowGuard a) = true := List.all_eq_true.mpr (fun r mem =>
+    block_row_guard_narrows sub r (List.all_eq_true.mp yes r mem))
+  intro i member
+  cases h : chooseBlock rows i
+  · have rejected := greedy_locally_maximal _ hereditary (List.finRange n) (fun _ => false) i
+      (List.mem_finRange i) h
+    have subset : MaskLE (extendMask (chooseBlock rows) i) larger := by
+      intro j marked
+      by_cases same : j=i
+      · simpa [same] using member
+      · exact above j (by simpa only [extend_mask_other _ _ _ same] using marked)
+    have admissible := hereditary _ _ subset valid
+    change rows.all (blockRowGuard (extendMask (chooseBlock rows) i)) = false at rejected
+    rw [admissible] at rejected
+    cases rejected
+  · rfl
+
+#print axioms greedyMask
+#print axioms extendMask
+#print axioms blockRowGuard
+#print axioms chooseBlock
+#print axioms choose_block_valid
+#print axioms choose_block_inclusion_maximal
+
+
+private theorem frozen_guard_narrows {n : Nat} {a b : Fin n → Bool} (sub : MaskLE a b)
+    (base : Assignment n) (r : Bound (Fin n)) (ok : blockRowGuard b (freezeUpper b base r) = true) :
+    blockRowGuard a (freezeUpper a base r) = true := by
+  cases r with
+  | accepts p d => exact block_row_guard_narrows sub _ ok
+  | subtype p q =>
+    cases freezeB : withoutViews (fun _ => b) q with
+    | true =>
+      have freezeA := without_views_narrows (fun _ => a) (fun _ => b) (fun _ i h => sub i h) q freezeB
+      have same : freezeUpper a base (.subtype p q) = freezeUpper b base (.subtype p q) := by
+        simp [freezeUpper,freezeA,freezeB]
+      rw [same]
+      exact block_row_guard_narrows sub _ ok
+    | false =>
+      have old : blockRowGuard b (.subtype p q) = true := by simpa [freezeUpper,freezeB] using ok
+      have plain := block_row_guard_narrows sub _ old
+      cases freezeA : withoutViews (fun _ => a) q with
+      | false => simpa [freezeUpper,freezeA] using plain
+      | true =>
+        cases read : BoundlessLet.read (q.subst base) with
+        | none => simpa [freezeUpper,freezeA,read] using plain
+        | some ann =>
+          have oldSafe : residualGuard b (.subtype p q) = true := by
+            simpa [blockRowGuard,asBlockEdge,asBlockNeed] using old
+          have left := without_views_narrows _ _ (positive_subset sub) p
+            (Bool.and_eq_true_iff.mp oldSafe).1
+          have right := lifted_closed_has_no_views (onlyPositive a) (ann.toTy .demand)
+          simp [freezeUpper,freezeA,read,blockRowGuard,residualGuard,left,right]
+
+def frozenLegal (s : Scheme) (base : Assignment s.parameters) (sel : Fin s.parameters → Bool) : Bool :=
+  (frozenPacket s sel base).bounds.all (blockRowGuard sel)
+
+theorem frozen_legal_narrows (s : Scheme) (base : Assignment s.parameters)
+    {a b : Fin s.parameters → Bool} (sub : MaskLE a b) (ok : frozenLegal s base b = true) :
+    frozenLegal s base a = true := by
+  apply List.all_eq_true.mpr
+  intro row member
+  obtain ⟨raw,used,rfl⟩ := List.mem_map.mp member
+  exact frozen_guard_narrows sub base raw (List.all_eq_true.mp ok _
+    (List.mem_map.mpr ⟨raw,used,rfl⟩))
+
+/-- Greedy order is used only to choose a simultaneous elimination block,
+not to enumerate candidate types. Inclusion maximality is relative to
+the signed structural guard, not to all possible exact reductions. -/
+def chooseFrozenBlock (s : Scheme) (base : Assignment s.parameters) : Fin s.parameters → Bool :=
+  greedyMask (frozenLegal s base) (fun _ => false) (List.finRange s.parameters)
+
+theorem choose_frozen_valid (s : Scheme) (base : Assignment s.parameters) :
+    frozenLegal s base (chooseFrozenBlock s base) = true := by
+  apply greedy_valid
+  exact all_outside_is_valid (frozenPacket s (fun _ => false) base).bounds
+
+theorem choose_frozen_inclusion_maximal (s : Scheme) (base : Assignment s.parameters)
+    (larger : Fin s.parameters → Bool) (above : MaskLE (chooseFrozenBlock s base) larger)
+    (legal : frozenLegal s base larger = true) : MaskLE larger (chooseFrozenBlock s base) := by
+  intro i member
+  cases h : chooseFrozenBlock s base i
+  · have rejected := greedy_locally_maximal (frozenLegal s base)
+      (fun _ _ sub ok => frozen_legal_narrows s base sub ok) (List.finRange _) (fun _ => false)
+      i (List.mem_finRange i) h
+    have subset : MaskLE (extendMask (chooseFrozenBlock s base) i) larger := by
+      intro j marked
+      by_cases same : j=i
+      · simpa [same] using member
+      · exact above j (by simpa only [extend_mask_other _ _ _ same] using marked)
+    have allowed := frozen_legal_narrows s base subset legal
+    change frozenLegal s base (extendMask (chooseFrozenBlock s base) i) = false at rejected
+    rw [allowed] at rejected
+    cases rejected
+  · rfl
+
+theorem automatic_frozen_fibre_exact (s : Scheme) (base : Assignment s.parameters)
+    (outside : OutsideCoherent (chooseFrozenBlock s base) base) (answer : Bool)
+    (seen : checkBlockFibre s (chooseFrozenBlock s base) base = some answer) :
+    answer = true ↔ ∃ a, keepsOutside (chooseFrozenBlock s base) base a ∧ Model (facts s) a :=
+  check_block_fibre_exact _ _ _ outside answer seen
+
+#print axioms chooseFrozenBlock
+#print axioms choose_frozen_valid
+#print axioms choose_frozen_inclusion_maximal
+#print axioms automatic_frozen_fibre_exact
+
 end Yulang.Goal.ConstraintLanguage

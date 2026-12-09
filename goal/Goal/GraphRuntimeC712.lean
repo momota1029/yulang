@@ -645,3 +645,71 @@ theorem actual_callback_raw_elimination (label : Nat) (which : label = 7 ∨ lab
 #print axioms actual_callback_raw_elimination
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def widerRelays {n : Nat} (i : Fin n) : Bool :=
+  [2,3,6,14,16,19,25,29].contains i.val
+
+private abbrev resultShape : AnnotationTy Empty := .record [(7,.int),(8,.bool)]
+private abbrev closureShape : AnnotationTy Empty := .arrow .bool resultShape
+private abbrev receiverShape : AnnotationTy Empty := .arrow closureShape .int
+
+private def outsideFixture {n : Nat} (p : Polarity) (i : Fin n) : Ty Empty p :=
+  let chosen : AnnotationTy Empty :=
+    match i.val with
+    | 4 | 7 | 20 => closureShape
+    | 9 => .record [(9,closureShape)]
+    | 11 | 13 | 23 | 27 => .bool
+    | 15 => receiverShape
+    | 18 => .arrow receiverShape .int
+    | 24 | 28 => resultShape
+    | 5 | 10 | 12 | 17 | 21 | 22 | 26 => .int
+    | _ => .any
+  chosen.toTy p
+
+private theorem fixture_coherent {n : Nat} :
+    OutsideCoherent (widerRelays (n := n)) (outsideFixture (n := n)) := by
+  intro i _ c k q seen
+  unfold outsideFixture at *
+  exact (AnnotationViews.holds_eq _ _ _ _).mpr seen
+
+private def evaluatedFibre (label : Nat) : Option Bool :=
+  (checkedRows label).bind fun ⟨n,rows⟩ =>
+    checkBlockFibre ⟨n,rows,.any⟩ widerRelays outsideFixture
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 16000000 in
+theorem actual_fixed_outside_fibre_verdicts :
+    evaluatedFibre 7 = some true ∧ evaluatedFibre 8 = some false := by
+  unfold evaluatedFibre
+  rw [actual_normalized_rows_7,actual_normalized_rows_8]
+  decide +kernel
+
+private theorem actual_fibre_reads (label : Nat) (s : Scheme) (found : actualWorking label = some s) :
+    evaluatedFibre label = checkBlockFibre s widerRelays outsideFixture := by
+  unfold evaluatedFibre checkedRows actualWorking at *
+  rw [found]
+  rcases s with ⟨n,rows,body⟩
+  rfl
+
+theorem actual_7_fixed_outside_has_model (s : Scheme) (found : actualWorking 7 = some s) :
+    ∃ a : Assignment s.parameters, keepsOutside widerRelays outsideFixture a ∧ Model (facts s) a := by
+  have result := actual_fibre_reads 7 s found
+  rw [actual_fixed_outside_fibre_verdicts.1] at result
+  exact (check_block_fibre_exact s widerRelays outsideFixture fixture_coherent true result.symm).mp rfl
+
+theorem actual_8_fixed_outside_is_impossible (s : Scheme) (found : actualWorking 8 = some s) :
+    ¬ ∃ a : Assignment s.parameters, keepsOutside widerRelays outsideFixture a ∧ Model (facts s) a := by
+  have result := actual_fibre_reads 8 s found
+  rw [actual_fixed_outside_fibre_verdicts.2] at result
+  exact fun yes => Bool.noConfusion
+    ((check_block_fibre_exact s widerRelays outsideFixture fixture_coherent false result.symm).mpr yes)
+
+#print axioms actual_fixed_outside_fibre_verdicts
+#print axioms actual_7_fixed_outside_has_model
+#print axioms actual_8_fixed_outside_is_impossible
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
