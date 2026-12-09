@@ -1585,3 +1585,94 @@ theorem public_correct_iff_complete :
 #print axioms public_correct_iff_complete
 
 end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.CyclicArgumentChecks
+
+set_option maxRecDepth 16384
+set_option maxHeartbeats 1800000
+open ConstraintLanguage
+
+private def env : Env := ⟨[],[]⟩
+private def identity : Expr := .lam (.var 0)
+private def selfCall : Expr := .lam (.app (.var 0) (.var 0))
+private def repeated : Expr := .app (.app (.app selfCall identity) identity) identity
+
+private abbrev P (i : Fin 13) : Ty (Fin 13) .producer := .param i
+private abbrev D (i : Fin 13) : Ty (Fin 13) .demand := .param i
+private abbrev I (i : Fin 13) : Ty (Fin 13) .producer := .arrow (D i) (P i)
+
+private def written : Scheme :=
+  ⟨13,[
+    .subtype (P 3) (.arrow (D 0) (P 1)),
+    .subtype (P 5) (.arrow (D 2) (P 3)),
+    .subtype (.arrow (.inter (D 6) (D 8)) (P 7)) (.arrow (D 4) (P 5)),
+    .subtype (P 8) (.arrow (D 6) (P 7)),
+    .accepts (I 10) (D 4),
+    .accepts (I 11) (D 2),
+    .accepts (I 12) (D 0)], P 1⟩
+
+private theorem exactly_written : Lexical.generate env repeated = some written := rfl
+
+private abbrev pv (a : Assignment 13) (i : Fin 13) : MonoTy := a .producer i
+private abbrev dv (a : Assignment 13) (i : Fin 13) : Demand := a .demand i
+private abbrev av (a : Assignment 13) (i : Fin 13) : MonoTy := .arrow (dv a i) (pv a i)
+
+/-- No finite assignment to the *actual* emitted piece can satisfy the
+two returned callable requirements. This is independent of witness search. -/
+private theorem no_written_instance (t : MonoTy) : ¬ written.Instance t := by
+  rintro ⟨a,coherent,rows,_⟩
+  have co : Intro.Compatible (a : Assignment 13) := coherent
+  have h (r : Bound (Fin 13)) (mem : r ∈ written.bounds) : Apply.Holds a r := by
+    cases r <;> exact rows _ mem
+  have b₀ : Subtype (pv a 3) (.arrow (dv a 0) (pv a 1)) :=
+    h (.subtype (P 3) (.arrow (D 0) (P 1))) (List.mem_cons_self)
+  have b₁ : Subtype (pv a 5) (.arrow (dv a 2) (pv a 3)) :=
+    h (.subtype (P 5) (.arrow (D 2) (P 3))) (List.mem_cons_of_mem _ (List.mem_cons_self))
+  have b₂ : Subtype (.arrow (.inter (dv a 6) (dv a 8)) (pv a 7)) (.arrow (dv a 4) (pv a 5)) :=
+    h (.subtype (.arrow (.inter (D 6) (D 8)) (P 7)) (.arrow (D 4) (P 5))) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self)))
+  have b₃ : Subtype (pv a 8) (.arrow (dv a 6) (pv a 7)) :=
+    h (.subtype (P 8) (.arrow (D 6) (P 7))) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self))))
+  have i₁ : Accepts CastTable.empty (av a 10) (dv a 4) :=
+    h (.accepts (I 10) (D 4)) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self)))))
+  have i₂ : Accepts CastTable.empty (av a 11) (dv a 2) :=
+    h (.accepts (I 11) (D 2)) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self))))))
+  have i₃ : Accepts CastTable.empty (av a 12) (dv a 0) :=
+    h (.accepts (I 12) (D 0)) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self)))))))
+  have ⟨admitted₆,admitted₈⟩ := (Order.accepts_inter_iff _ _ _ _).mp
+    (FunctionOrder.sub_arrow_accepts_argument b₂ i₁)
+  have follows₈ k (q : Probe)
+      (seen : q.holdsAt CastTable.empty k (.arrow (dv a 6) (pv a 7) : MonoTy)) :
+      q.holdsAt CastTable.empty k (av a 10) :=
+    admitted₈ k q (co (8 : Fin 13) CastTable.empty k q (subtype_keeps_empty_observations b₃ k q seen))
+  have ⟨cyclic₁,from7⟩ := self_offer_through_upper_arrow (pv a 10) (pv a 7) (dv a 10) (dv a 6)
+    follows₈ admitted₆
+  let last : Demand := .arrow (av a 12) .any
+  let nested : Demand := .arrow (av a 11) last
+  have for3 : Accepts CastTable.empty (pv a 3) last :=
+    b₀ CastTable.empty _ (FunctionOrder.arrow_accepts_intro _ _ _ _ _ i₃ (FunctionOrder.acceptsAny _ _))
+  have at5 : Accepts CastTable.empty (pv a 5) (.arrow (av a 11) .any) :=
+    b₁ CastTable.empty _ (FunctionOrder.arrow_accepts_intro _ _ _ _ _ i₂ (FunctionOrder.acceptsAny _ _))
+  have for5 : Accepts CastTable.empty (pv a 5) nested :=
+    call_along_subtyped_result _ _ _ _ _ _ b₁ at5 for3
+  have lower7 := FunctionOrder.sub_arrow_result b₂
+  have for10 : Accepts CastTable.empty (pv a 10) nested := fun k q obs =>
+    from7 k q (subtype_keeps_empty_observations lower7 k q (for5 k q obs))
+  exact recursive_return_argument_conflict (pv a 10) (pv a 12) (av a 11) (dv a 10) (dv a 12)
+    (co (10 : Fin 13)) (co (12 : Fin 13)) cyclic₁ for10
+
+theorem repeated_identity_has_no_type : ¬ ∃ t, Typing env repeated t := by
+  rintro ⟨t,typed⟩
+  obtain ⟨u,model,_⟩ := LexicalCoverage.lexical_packet_covers env repeated written t exactly_written typed
+  exact no_written_instance u model
+
+theorem repeated_identity_is_rejected : Impl.infer env repeated = .error .untypable := by
+  cases ran : Impl.infer env repeated with
+  | error why => cases why; rfl
+  | ok s =>
+    obtain ⟨⟨t,mem⟩,sound⟩ := Impl.implemented_returns_are_sound env repeated s ran
+    exact False.elim (repeated_identity_has_no_type ⟨t,sound t mem⟩)
+
+#print axioms repeated_identity_has_no_type
+#print axioms repeated_identity_is_rejected
+
+end Yulang.Goal.CyclicArgumentChecks

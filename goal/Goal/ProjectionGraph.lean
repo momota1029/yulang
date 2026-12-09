@@ -1658,6 +1658,117 @@ private theorem normalizes_all_domain_types {p : Polarity} (domain : Ty Empty p)
 
 #print axioms normalizes_all_domain_types
 
+/-- Empty-table observation order on rigid finite endpoints. The argument of
+a callable endpoint is contravariant for this order. -/
+private def EndpointBelow (p q : EndpointShape) : Prop :=
+  ∀ k, CoversAt k (p.ty .producer) (q.ty .producer)
+
+private theorem endpoint_below_trans {p q r : EndpointShape}
+    (h : EndpointBelow p q) (j : EndpointBelow q r) : EndpointBelow p r :=
+  fun k test seen => h k test (j k test seen)
+
+private theorem endpoint_below_arrow_arg {a b d r : EndpointShape}
+    (below : EndpointBelow (.arrow a b) (.arrow d r)) : EndpointBelow d a := by
+  intro k obs seen
+  have test : Probe.holdsAt CastTable.empty (k+1) ((EndpointShape.arrow d r).ty .producer)
+      (.call (d.ty .producer) .trivial) :=
+    ⟨fun q need => (endpoint_probes d .demand .producer CastTable.empty k q).mp need,
+      CastExtension.triv CastTable.empty (k+1) _⟩
+  exact (below (k+1) _ test).1 obs
+    ((endpoint_probes a .producer .demand CastTable.empty k obs).mp seen)
+
+private theorem endpoint_between_arrows {a b d r middle : EndpointShape}
+    (lo : EndpointBelow (.arrow a b) middle)
+    (hi : EndpointBelow middle (.arrow d r)) :
+    ∃ f s, middle = .arrow f s := by
+  have called : Probe.holdsAt CastTable.empty 0 (middle.ty .producer) (.call .never .trivial) :=
+    hi 0 _ ⟨True.intro,CastExtension.triv CastTable.empty 0 _⟩
+  cases middle
+  case arrow f s => exact ⟨f,s,rfl⟩
+  case never =>
+    exfalso
+    exact lo 0 .int (FunctionOrder.neverProbe _ _ _)
+  all_goals simp [EndpointShape.ty,Probe.holdsAt,Probe.step] at called
+
+/-- A nonempty interval bounded by two arrows cannot be closed under
+descending into the formal argument. No bound on type size is assumed. -/
+private theorem no_invariant_formal_interval (a b d r : EndpointShape)
+    (lowUpper : EndpointBelow a (.arrow d r))
+    (highLower : EndpointBelow (.arrow a b) d)
+    (ordered : EndpointBelow (.arrow a b) (.arrow d r)) : False := by
+  let lo : EndpointShape := .arrow a b
+  let hi : EndpointShape := .arrow d r
+  have descend : ∀ limit (mid : EndpointShape), sizeOf mid < limit →
+      EndpointBelow lo mid → EndpointBelow mid hi → False := by
+    intro limit
+    induction limit with
+    | zero => intro mid impossible; omega
+    | succ n ih =>
+      intro mid fin lower upper
+      obtain ⟨f,s,rfl⟩ := endpoint_between_arrows lower upper
+      have belowA : EndpointBelow f a := endpoint_below_arrow_arg lower
+      have aboveD : EndpointBelow d f := endpoint_below_arrow_arg upper
+      exact ih f (by simp at fin; omega)
+        (endpoint_below_trans highLower aboveD) (endpoint_below_trans belowA lowUpper)
+  exact descend (sizeOf lo+1) lo (Nat.lt_succ_self _) (fun _ _ h => h) ordered
+
+/-- A coherent callable result cannot have its own identity arrow as an
+admissible argument if that arrow must itself meet the result demand.
+The proof contracts arbitrary closed unions/intersections only at the
+empty observation table, then uses finite descent on an interval. -/
+theorem no_finite_self_formal_cycle (p returned : MonoTy) (d : Demand)
+    (coherent : ∀ k (q : Probe), q.holdsAt CastTable.empty k p → q.holdsAt CastTable.empty k d)
+    (self : Accepts CastTable.empty (.arrow d returned) d)
+    (called : Accepts CastTable.empty p (.arrow (.arrow d returned) .any)) : False := by
+  let P := normalizeDomain p
+  let D := normalizeDomain d
+  let Ret := normalizeDomain returned
+  let A : EndpointShape := .arrow D Ret
+  have d_le_p : EndpointBelow D P := by
+    intro k q seen
+    have transfer : CoversAt k (D.ty .producer) d :=
+      (normalizes_all_domain_types d k (D.ty .producer)).mpr (fun _ yes => yes)
+    exact transfer q (coherent k q ((normalizes_all_domain_types p k q).mpr seen))
+  have a_le_d : EndpointBelow A D := by
+    intro k q seen
+    have transfer : CoversAt k (.arrow d returned : MonoTy) (D.ty .producer) :=
+      (normalizes_all_domain_types d k (.arrow d returned)).mp (self k)
+    exact (normalizes_all_domain_types (.arrow d returned : MonoTy) k q).mp (transfer q seen)
+  have p_called : EndpointBelow P (.arrow A .any) := by
+    intro k q seen
+    let R : Demand := .arrow (.arrow d returned) .any
+    have transfer : CoversAt k p ((normalizeDomain R).ty .producer) :=
+      (normalizes_all_domain_types R k p).mp (called k)
+    exact (normalizes_all_domain_types p k q).mp (transfer q seen)
+  obtain ⟨F,O,reprP⟩ := endpoint_between_arrows (endpoint_below_trans a_le_d d_le_p) p_called
+  obtain ⟨G,R,reprD⟩ : ∃ g r, D = .arrow g r := by
+    rw [reprP] at d_le_p
+    exact endpoint_between_arrows a_le_d d_le_p
+  have a_le_f : EndpointBelow A F := by
+    rw [reprP] at p_called
+    exact endpoint_below_arrow_arg p_called
+  have f_le_g : EndpointBelow F G := by
+    rw [reprP,reprD] at d_le_p
+    exact endpoint_below_arrow_arg d_le_p
+  have g_le_d : EndpointBelow G D := by
+    change EndpointBelow (.arrow D Ret) D at a_le_d
+    have h : EndpointBelow (.arrow D Ret) (.arrow G R) := by rwa [← reprD]
+    exact endpoint_below_arrow_arg h
+  have f_le_d := endpoint_below_trans f_le_g g_le_d
+  obtain ⟨H,Q,reprF⟩ : ∃ f r, F = .arrow f r := by
+    rw [reprD] at f_le_d
+    exact endpoint_between_arrows a_le_f f_le_d
+  have h_le_d : EndpointBelow H D := by
+    change EndpointBelow (.arrow D Ret) F at a_le_f
+    rw [reprF] at a_le_f
+    exact endpoint_below_arrow_arg a_le_f
+  exact no_invariant_formal_interval H Q G R
+    (by simpa only [← reprD] using h_le_d)
+    (by simpa only [← reprF] using f_le_g)
+    (by simpa only [← reprF,← reprD] using f_le_d)
+
+#print axioms no_finite_self_formal_cycle
+
 /-- Count the internal shape nodes, including the first-visible row
 spine. Labels themselves do not contribute to this count. -/
 private def EndpointShape.nodes : EndpointShape → Nat

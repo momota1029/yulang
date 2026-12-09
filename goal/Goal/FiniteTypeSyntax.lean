@@ -10532,6 +10532,87 @@ theorem subtype_keeps_empty_observations {p q : MonoTy} (h : Subtype p q)
   exact h CastTable.empty _ (fun k obs seen => (same k obs).mpr seen) k obs
     ((same k obs).mp found)
 
+
+private theorem empty_never_call (formal : Demand) (output : MonoTy) (k : Nat) (q : Probe) :
+    q.holdsAt CastTable.empty k output →
+      Probe.holdsAt CastTable.empty k (.arrow formal output : MonoTy) (.call .never q) := by
+  cases k with
+  | zero => exact fun seen => ⟨True.intro,seen⟩
+  | succ k => exact fun seen => ⟨fun probe _ => FunctionOrder.neverProbe _ _ probe,seen⟩
+
+private theorem empty_observed_callable_output (src target : MonoTy) (f : Demand)
+    (c : CallProfile) (read : callProfile src = some c)
+    (seen : ∀ k (q : Probe), q.holdsAt CastTable.empty k (.arrow f target : MonoTy) →
+      q.holdsAt CastTable.empty k src) :
+    ∀ k (q : Probe), q.holdsAt CastTable.empty k target → q.holdsAt CastTable.empty k c.output := by
+  intro k q reached
+  obtain ⟨actual,yes,_,result⟩ := (call_profile_exact _ _ _ _ _).mp (seen _ _ (empty_never_call f target k q reached))
+  have eq : actual = c := Option.some.inj (yes.symm.trans read)
+  exact eq ▸ result
+
+/-- Covariant output information can be retained when a separate argument
+acceptance gives the callable profile. Neither use replaces full subtyping
+by empty-table comparison on the original constraint. -/
+theorem call_along_subtyped_result (src inherited input : MonoTy) (formal : Demand) (need rest : Demand)
+    (upper : Subtype src (.arrow formal inherited))
+    (called : Accepts CastTable.empty src (.arrow input rest))
+    (inheritedFits : Accepts CastTable.empty inherited need) :
+    Accepts CastTable.empty src (.arrow input need) := by
+  obtain ⟨prof,read,fits,_⟩ := (call_profile_accepts_empty _ _ _).mp called
+  have result := empty_observed_callable_output src inherited formal prof read
+    (fun k q seen => subtype_keeps_empty_observations upper k q seen)
+  exact (call_profile_accepts_empty _ _ _).mpr ⟨prof,read,fits,fun k q h => result k q (inheritedFits k q h)⟩
+
+/-- An offer that enters the formal of an arrow it implements must also
+enter its own formal. All the written upper result's observations survive
+in the offer's result. -/
+theorem self_offer_through_upper_arrow (p upper : MonoTy) (d formal : Demand)
+    (observed : ∀ k (q : Probe), q.holdsAt CastTable.empty k (.arrow formal upper : MonoTy) →
+      q.holdsAt CastTable.empty k (.arrow d p : MonoTy))
+    (fits : Accepts CastTable.empty (.arrow d p) formal) :
+    Accepts CastTable.empty (.arrow d p) d ∧
+      ∀ k (q : Probe), q.holdsAt CastTable.empty k upper → q.holdsAt CastTable.empty k p := by
+  have target : Accepts CastTable.empty (.arrow formal upper) (.arrow (.arrow d p) .any) :=
+    FunctionOrder.arrow_accepts_intro _ _ _ _ _ fits (FunctionOrder.acceptsAny _ _)
+  have returned : Accepts CastTable.empty (.arrow d p) (.arrow (.arrow d p) .any) :=
+    fun k q h => observed k q (target k q h)
+  obtain ⟨v,read,admits,_⟩ := (call_profile_accepts_empty _ _ _).mp returned
+  have same : (⟨d,p⟩ : CallProfile) = v := Option.some.inj read
+  subst v
+  exact ⟨admits,empty_observed_callable_output _ _ _ ⟨d,p⟩ rfl observed⟩
+
+/-- When a recursive identity offer gives back the same callable producer,
+a second identity offer cannot occur as the argument of an accepted
+returned call. The producer and demand variables on the two offers need
+not agree, and the first argument is arbitrary. -/
+theorem recursive_return_argument_conflict (p q first : MonoTy) (d e : Demand)
+    (coherent : ObsCoherent d p) (other : ObsCoherent e q)
+    (cycle : Accepts CastTable.empty (.arrow d p) d)
+    (pressure : Accepts CastTable.empty p (.arrow first (.arrow (.arrow e q) .any))) :
+    False := by
+  let a := (Ty.arrow d p : MonoTy)
+  let b := (Ty.arrow e q : MonoTy)
+  let last := (Ty.arrow b .any : Demand)
+  have lift (x : MonoTy) (fits : Accepts CastTable.empty x d) (req : Demand)
+      (has : Accepts CastTable.empty p req) : Accepts CastTable.empty x req :=
+    fun k probe seen => fits k probe (coherent CastTable.empty k probe (has k probe seen))
+  have aNested : Accepts CastTable.empty a (.arrow first last) := lift a cycle _ pressure
+  have lastAtP : Accepts CastTable.empty p last := FunctionOrder.arrow_output _ _ _ _ _ aNested
+  have aLast : Accepts CastTable.empty a last := lift a cycle _ lastAtP
+  obtain ⟨v,read,joins,_⟩ := (call_profile_accepts_empty _ _ _).mp aLast
+  have same : (⟨d,p⟩ : CallProfile) = v := Option.some.inj read
+  subst v
+  have bNested := lift b joins (.arrow first last) pressure
+  have lastAtQ : Accepts CastTable.empty q last := FunctionOrder.arrow_output _ _ _ _ _ bNested
+  have bLast := lift b joins last lastAtP
+  obtain ⟨v,read, own,_⟩ := (call_profile_accepts_empty _ _ _).mp bLast
+  have same : (⟨e,q⟩ : CallProfile) = v := Option.some.inj read
+  subst v
+  exact ProjectionGraph.SignedPaths.no_finite_self_formal_cycle q q e (other CastTable.empty) own lastAtQ
+
+#print axioms recursive_return_argument_conflict
+
+
 /-- The reconstructed pair is maximal in empty observations, separately
 at both ports, among all assignments satisfying the original rows.
 It is not a claim about all-cast maximality or a principal instance. -/
