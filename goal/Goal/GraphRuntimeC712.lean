@@ -713,3 +713,56 @@ theorem actual_8_fixed_outside_is_impossible (s : Scheme) (found : actualWorking
 #print axioms actual_8_fixed_outside_is_impossible
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def nestedOutput (acceptance : Bool) (tail : MonoTy) (left : MonoTy) : OutputNetwork 3 :=
+  ⟨[((0,.record (.cons 7 (.arrow .int (.record (.cons 9 (.arrow .bool tail) .nil))) .nil)),true),
+      ((1,left),false),((2,.bool),true)],
+    [(⟨0,[.field 7,.call (.slot 1),.field 9,.call (.slot 2)],0⟩,acceptance)],
+    []⟩
+
+private def nestedOutputScheme (acceptance : Bool) (tail : MonoTy) (left : MonoTy) : Scheme :=
+  ⟨3,(nestedOutput acceptance tail left).bounds,.param 0⟩
+
+/-- The same nested cycle is satisfiable as a subtype obligation but not
+as an application when the argument's positive value is Bool. In the
+first case its negative view can remain bottom. -/
+theorem nested_output_modes_differ :
+    checkOutputNetwork (nestedOutput false .never .bool) = true ∧
+      checkOutputNetwork (nestedOutput true .never .bool) = false := by decide +kernel
+
+theorem nested_subtype_cycle_has_finite_model :
+    ∃ t, (nestedOutputScheme false .never .bool).Instance t :=
+  (check_output_network_exact _ _).mp nested_output_modes_differ.1
+
+theorem nested_application_guard_is_impossible :
+    ¬ ∃ t, (nestedOutputScheme true .never .bool).Instance t := by
+  intro has
+  exact Bool.false_ne_true (nested_output_modes_differ.2 ▸ (check_output_network_exact _ _).mpr has)
+
+theorem reconstructed_input_keeps_signed_views :
+    solveOutputNetwork (nestedOutput false .never .bool) .producer 1 = .bool ∧
+      solveOutputNetwork (nestedOutput false .never .bool) .demand 1 = .never := by decide +kernel
+
+theorem nested_application_cycle_with_matching_guard_has_model :
+    ∃ t, (nestedOutputScheme true .never .int).Instance t :=
+  (check_output_network_exact _ _).mp (by decide +kernel)
+
+theorem replacing_the_bottom_tail_closes_no_finite_cycle :
+    ¬ ∃ t, (nestedOutputScheme false .any .bool).Instance t := by
+  intro has
+  have error : checkOutputNetwork (nestedOutput false .any .bool) = false := by decide +kernel
+  exact Bool.false_ne_true (error ▸ (check_output_network_exact _ _).mpr has)
+
+#print axioms nested_output_modes_differ
+#print axioms nested_subtype_cycle_has_finite_model
+#print axioms nested_application_guard_is_impossible
+#print axioms reconstructed_input_keeps_signed_views
+#print axioms nested_application_cycle_with_matching_guard_has_model
+#print axioms replacing_the_bottom_tail_closes_no_finite_cycle
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
