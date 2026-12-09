@@ -3,10 +3,10 @@
 cycle: 732
 status: running
 started: 2026-12-09T18:30:00.000Z
-updated: 2026-12-09T19:07:45.487Z
-elapsed_min: 37.76
-activity: published open return-pressure elimination; actual higher self-application and original raw-scheme coverage checked by the kernel
+updated: 2026-12-09T19:10:04.333Z
+elapsed_min: 40.07
+activity: the open higher-order source and principal emitted scheme passed strict checking; replaying GitHub bytes and checking grounded return pressure
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: 1039260a9e8d42044e823ee390ebde146a3072d6
-resume_hint: Run independent GitHub-byte replay. Existing public Impl is unchanged; the read-only cyclic audit remains a fallback.
+last_verified_code_commit: e5e907fca7f3e0a14da05ac895401c4ca1c09ff0
+resume_hint: Only replace the current pinned open source if the grounded-pressure seed and its original source negative both pass, with time left for strict exact replay.
