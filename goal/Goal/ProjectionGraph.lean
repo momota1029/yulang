@@ -1,3 +1,5 @@
+import Goal.GraphDemandStructure
+import Goal.CloseWrittenType
 import Goal.GroundCheck
 import Goal.GraphFreeDemand
 
@@ -159,48 +161,71 @@ namespace SignedPaths
 open Lexical GraphFreeDemand
 
 
-/-- A closed endpoint without additive polarity changes. Both readings
-of the same finite arrow-and-head tree have the same observations. -/
+/-- Closed, additive-free endpoints. A record is a spine here, so the
+same recursion preserves the written order in both polarities. -/
 private inductive EndpointShape where
   | any | never | int | bool | unit | nominal (family : Nat)
   | arrow (argument result : EndpointShape)
+  | emptyRecord
+  | recordField (label : Nat) (value rest : EndpointShape)
   deriving BEq, ReflBEq, LawfulBEq
 
-private def EndpointShape.ty {α : Type} (p : Polarity) : EndpointShape → Ty α p
-  | .any => .any
-  | .never => .never
-  | .int => .int
-  | .bool => .bool
-  | .unit => .unit
-  | .nominal family => .nominal family
-  | .arrow arg result =>
-    match p with
-    | .producer => .arrow (arg.ty .demand) (result.ty .producer)
-    | .demand => .arrow (arg.ty .producer) (result.ty .demand)
-termination_by structural a => a
+mutual
+  private def EndpointShape.ty {α : Type} (p : Polarity) : EndpointShape → Ty α p
+    | .any => .any
+    | .never => .never
+    | .int => .int
+    | .bool => .bool
+    | .unit => .unit
+    | .nominal family => .nominal family
+    | .arrow arg result =>
+      match p with
+      | .producer => .arrow (arg.ty .demand) (result.ty .producer)
+      | .demand => .arrow (arg.ty .producer) (result.ty .demand)
+    | .emptyRecord => .record .nil
+    | .recordField l v rs => .record (.cons l (v.ty p) (rs.row p))
+  termination_by structural a => a
 
-private def EndpointShape.read {α : Type} : {p : Polarity} → Ty α p → Option EndpointShape
-  | _, .any => some .any
-  | _, .never => some .never
-  | _, .int => some .int
-  | _, .bool => some .bool
-  | _, .unit => some .unit
-  | _, .nominal family => some (.nominal family)
-  | _, .arrow input output => do
-    let d ← read input
-    let r ← read output
-    some (.arrow d r)
-  | _, _ => none
-termination_by structural _ t => t
+  private def EndpointShape.row {α : Type} (p : Polarity) : EndpointShape → RecordTy α p
+    | .recordField l v rs => .cons l (v.ty p) (rs.row p)
+    | _ => .nil
+  termination_by structural a => a
+end
 
+mutual
+  private def EndpointShape.read {α : Type} : {p : Polarity} → Ty α p → Option EndpointShape
+    | _, .any => some .any
+    | _, .never => some .never
+    | _, .int => some .int
+    | _, .bool => some .bool
+    | _, .unit => some .unit
+    | _, .nominal family => some (.nominal family)
+    | _, .arrow input output => do
+      let d ← read input
+      let r ← read output
+      some (.arrow d r)
+    | _, .record fs => readRow fs
+    | _, _ => none
+  termination_by structural _ t => t
+
+  private def EndpointShape.readRow {α : Type} : {p : Polarity} → RecordTy α p → Option EndpointShape
+    | _, .nil => some .emptyRecord
+    | _, .cons l v rs => do
+      let h ← read v
+      let tail ← readRow rs
+      some (.recordField l h tail)
+  termination_by structural _ fs => fs
+end
 
 private theorem endpoint_read_same {α : Type} {p : Polarity} (t : Ty α p) :
     ∀ shape : EndpointShape, EndpointShape.read t = some shape → shape.ty p = t := by
   apply Ty.rec (motive_1 := fun mode ty =>
-    ∀ shape : EndpointShape, EndpointShape.read ty = some shape → shape.ty mode = ty)
-    (motive_2 := fun _ _ => True) (t := t)
-  all_goals try (intros; exact True.intro)
-  all_goals try (intros; contradiction)
+      ∀ shape : EndpointShape, EndpointShape.read ty = some shape → shape.ty mode = ty)
+    (motive_2 := fun mode fs =>
+      ∀ shape : EndpointShape, EndpointShape.readRow fs = some shape →
+        shape.row mode = fs ∧ shape.ty mode = .record fs) (t := t)
+  case param => intros; contradiction
+  case union | inter => intros; contradiction
   case int | bool | unit | any | never =>
     intro mode shape found
     simp [EndpointShape.read] at found
@@ -222,29 +247,63 @@ private theorem endpoint_read_same {α : Type} {p : Polarity} (t : Ty α p) :
     have raised := ihOut _ o
     cases p <;> simp only [Polarity.flip] at lowered
     all_goals simp only [EndpointShape.ty,lowered,raised]
+  case record =>
+    intro p fields ih shape found
+    exact (ih shape found).2
+  case nil =>
+    intro p shape found
+    have isEmpty : EndpointShape.emptyRecord = shape := Option.some.inj found
+    subst shape
+    exact ⟨rfl,rfl⟩
+  case cons =>
+    intro p l v rest onValue onRest shape found
+    cases d : EndpointShape.read v <;> cases o : EndpointShape.readRow rest
+    all_goals try (simp [EndpointShape.readRow,d,o] at found; done)
+    rename_i vh rh
+    have eq : EndpointShape.recordField l vh rh = shape := by
+      simpa [EndpointShape.readRow,d,o] using found
+    subst shape
+    exact ⟨by simp [EndpointShape.row,onValue _ d,(onRest _ o).1],
+      by simp [EndpointShape.ty,onValue _ d,(onRest _ o).1]⟩
 
-private theorem endpoint_subst {n : Nat} {p : Polarity} (a : Assignment n) (head : EndpointShape) :
-    (head.ty (α := Fin n) p).subst a = head.ty p := by
-  induction head generalizing p with
+private theorem endpoint_subst_with_row {n : Nat} (a : Assignment n) (head : EndpointShape) :
+    (∀ p, (head.ty (α := Fin n) p).subst a = head.ty p) ∧
+    (∀ p, (head.row (α := Fin n) p).subst a = head.row p) := by
+  induction head with
   | arrow arg out aIH oIH =>
+    refine ⟨?_,fun _ => rfl⟩
+    intro p
     cases p with
     | producer =>
       change Ty.arrow ((arg.ty (α := Fin n) .demand).subst a)
         ((out.ty (α := Fin n) .producer).subst a) =
         Ty.arrow (arg.ty .demand) (out.ty .producer)
-      rw [aIH (p := .demand),oIH (p := .producer)]
+      rw [aIH.1 .demand,oIH.1 .producer]
     | demand =>
       change Ty.arrow ((arg.ty (α := Fin n) .producer).subst a)
         ((out.ty (α := Fin n) .demand).subst a) =
         Ty.arrow (arg.ty .producer) (out.ty .demand)
-      rw [aIH (p := .producer),oIH (p := .demand)]
-  | _ => rfl
+      rw [aIH.1 .producer,oIH.1 .demand]
+  | recordField label val rest vIH rIH =>
+    exact ⟨fun p => by simp [EndpointShape.ty,Ty.subst,RecordTy.subst,vIH.1 p,rIH.2 p],
+      fun p => by simp [EndpointShape.row,RecordTy.subst,vIH.1 p,rIH.2 p]⟩
+  | _ => exact ⟨fun _ => rfl,fun _ => rfl⟩
 
-private theorem endpoint_probes (head : EndpointShape) (p q : Polarity) (c : CastTable)
-    (k : Nat) (test : Probe) :
-    test.holdsAt c k (head.ty p) ↔ test.holdsAt c k (head.ty q) := by
-  induction head generalizing p q c k test with
-  | arrow arg ret domain codomain =>
+private theorem endpoint_subst {n : Nat} {p : Polarity} (a : Assignment n) (head : EndpointShape) :
+    (head.ty (α := Fin n) p).subst a = head.ty p := (endpoint_subst_with_row a head).1 p
+
+private theorem endpoint_probes_with_row (head : EndpointShape) :
+    (∀ (p q : Polarity) (c : CastTable) (k : Nat) (test : Probe),
+      test.holdsAt c k (head.ty p) ↔ test.holdsAt c k (head.ty q)) ∧
+    (∀ (p q : Polarity) (c : CastTable) (k label : Nat) (test : Probe),
+      (Probe.field label test).holdsAt c k (.record (head.row p)) ↔
+        (Probe.field label test).holdsAt c k (.record (head.row q))) := by
+  induction head with
+  | arrow arg ret aIH bIH =>
+    refine ⟨?_, fun p q c k label test => by cases k <;> rfl⟩
+    intro p q c k test
+    have domain := aIH.1
+    have codomain := bIH.1
     cases p <;> cases q <;> try rfl
     case producer.demand =>
       cases k <;> cases test <;> try rfl
@@ -273,7 +332,33 @@ private theorem endpoint_probes (head : EndpointShape) (p q : Polarity) (c : Cas
         · intro h
           exact ⟨fun z hz => h.1 z ((domain .producer .demand CastTable.empty k z).mpr hz),
             res.mpr h.2⟩
-  | _ => cases k <;> cases test <;> rfl
+  | recordField label value rest vIH rIH =>
+    have rowAgrees (p q : Polarity) (c : CastTable) (k f : Nat) (test : Probe) :
+        (Probe.field f test).holdsAt c k (.record ((EndpointShape.recordField label value rest).row p)) ↔
+          (Probe.field f test).holdsAt c k (.record ((EndpointShape.recordField label value rest).row q)) := by
+      rw [CastExtension.holds_field,CastExtension.holds_field]
+      by_cases same : label = f
+      · subst f
+        simpa [EndpointShape.row,CastExtension.fieldAt] using vIH.1 p q c k test
+      · have inherited := rIH.2 p q c k f test
+        rw [CastExtension.holds_field,CastExtension.holds_field] at inherited
+        simpa [EndpointShape.row,CastExtension.fieldAt,same] using inherited
+    refine ⟨?_,rowAgrees⟩
+    intro p q c k test
+    cases test <;> try (cases k <;> rfl)
+    case field f test => exact rowAgrees p q c k f test
+  | _ =>
+    refine ⟨?_,?_⟩
+    · intro p q c k test
+      cases k <;> cases test <;> rfl
+    · intro p q c k label test
+      cases k <;> rfl
+
+private theorem endpoint_probes (head : EndpointShape) (p q : Polarity) (c : CastTable)
+    (k : Nat) (test : Probe) :
+    test.holdsAt c k (head.ty p) ↔ test.holdsAt c k (head.ty q) :=
+  (endpoint_probes_with_row head).1 p q c k test
+
 
 /-- A required terminal head, reached by a possibly empty chain of written
 first-visible record labels. Any contributes no terminal constraint. -/
@@ -287,34 +372,324 @@ private def shape {α : Type} (p : Polarity) (last : EndpointShape) : List Nat �
   | l::tail => .record (.cons l (shape p last tail) .nil)
 
 
-private def EndpointShape.rigid : EndpointShape → Bool
-  | .int | .bool | .unit | .nominal _ => true
-  | .any | .never | .arrow .. => false
+/-- Retain the record-head test, expose each visible field, and discard
+later occurrences of that field. Arrow types are left intact, including
+any closed record they contain contravariantly. -/
+private def Ask.under (label : Nat) (ask : Ask) : Ask :=
+  ⟨label::ask.labels,ask.head⟩
 
-private def EndpointShape.probe : EndpointShape → Probe
+private def fieldsUnder (label : Nat) (first rest : List Ask) : List Ask :=
+  first.map (Ask.under label) ++ rest.filter (fun a => a.labels.head? != some label)
+
+private def recordMark : Ask := ⟨[], .emptyRecord⟩
+
+mutual
+  private def EndpointShape.paths : EndpointShape → List Ask
+    | .recordField label value rest =>
+      recordMark :: fieldsUnder label value.paths rest.fieldPaths
+    | a => [⟨[],a⟩]
+  termination_by structural a => a
+
+  private def EndpointShape.fieldPaths : EndpointShape → List Ask
+    | .recordField label value rest => fieldsUnder label value.paths rest.fieldPaths
+    | _ => []
+  termination_by structural a => a
+end
+
+private theorem ask_under {p : Polarity} (casts : CastTable) (k : Nat) (f g : Nat) (q : Probe)
+    (a : Ask) :
+    (Probe.field g q).holdsAt casts k (shape p (a.under f).head (a.under f).labels) ↔
+      f = g ∧ q.holdsAt casts k (shape p a.head a.labels) := by
+  change (Probe.field g q).holdsAt casts k (.record (.cons f (shape p a.head a.labels) .nil)) ↔ _
+  rw [CastExtension.holds_field]
+  by_cases same : f = g <;> simp [CastExtension.fieldAt,same]
+
+private def Labelled (ps : List Ask) : Prop :=
+  ∀ a ∈ ps, ∃ f rest, a.labels = f::rest
+
+private theorem fieldsUnder_labelled (label : Nat) (first rest : List Ask)
+    (tail : Labelled rest) : Labelled (fieldsUnder label first rest) := by
+  intro a found
+  rcases List.mem_append.mp found with own | prior
+  · obtain ⟨x,_,rfl⟩ := List.mem_map.mp own
+    exact ⟨label,x.labels,rfl⟩
+  · exact tail a (List.mem_filter.mp prior).1
+
+private def Observes {p : Polarity} (type : Ty Empty p) (paths : List Ask) : Prop :=
+  ∀ (c : CastTable) (k : Nat) (q : Probe),
+    q.holdsAt c k type ↔ ∃ a ∈ paths, q.holdsAt c k (shape p a.head a.labels)
+
+private def FieldObserves {p : Polarity} (row : RecordTy Empty p) (paths : List Ask) : Prop :=
+  ∀ (c : CastTable) (k label : Nat) (q : Probe),
+    (Probe.field label q).holdsAt c k (.record row) ↔
+      ∃ a ∈ paths, (Probe.field label q).holdsAt c k (shape p a.head a.labels)
+
+
+private theorem cons_field_observations {p : Polarity} (label : Nat)
+    {value : Ty Empty p} {rest : RecordTy Empty p} {xs ys : List Ask}
+    (head : Observes value xs) (tail : FieldObserves rest ys) (labelled : Labelled ys) :
+    FieldObserves (.cons label value rest) (fieldsUnder label xs ys) := by
+  intro c k f q
+  by_cases first : label = f
+  · subst f
+    rw [CastExtension.holds_field]
+    simp only [CastExtension.fieldAt,ite_true,Option.some.injEq,
+      exists_eq_left']
+    rw [head c k q]
+    constructor
+    · rintro ⟨a,found,obs⟩
+      exact ⟨a.under label,List.mem_append_left _ (List.mem_map.mpr ⟨a,found,rfl⟩),
+        (ask_under c k _ _ q a).mpr ⟨rfl,obs⟩⟩
+    · rintro ⟨a,found,obs⟩
+      rcases List.mem_append.mp found with own | prior
+      · obtain ⟨v,used,rfl⟩ := List.mem_map.mp own
+        exact ⟨v,used,((ask_under c k _ _ q v).mp obs).2⟩
+      · have notFirst := (List.mem_filter.mp prior).2
+        obtain ⟨f,ls,eq⟩ := labelled a (List.mem_filter.mp prior).1
+        have same : f = label := by
+          by_cases h : f = label
+          · exact h
+          · rw [eq] at obs
+            obtain ⟨_,bad,_⟩ := (CastExtension.holds_field _ _ _ _ _).mp obs
+            simp [CastExtension.fieldAt,h] at bad
+        simp [eq,same] at notFirst
+  · have selector :
+        (Probe.field f q).holdsAt c k
+          (.record (.cons label value rest)) ↔
+          (Probe.field f q).holdsAt c k (.record rest) := by
+      rw [CastExtension.holds_field,CastExtension.holds_field]
+      simp [CastExtension.fieldAt,first]
+    rw [selector,tail c k f q]
+    constructor
+    · rintro ⟨a,found,obs⟩
+      refine ⟨a,List.mem_append_right _
+        (List.mem_filter.mpr ⟨found,?_⟩),obs⟩
+      obtain ⟨slot,ls,eq⟩ := labelled a found
+      have same : slot = f := by
+        by_cases h : slot = f
+        · exact h
+        · rw [eq] at obs
+          obtain ⟨_,bad,_⟩ := (CastExtension.holds_field _ _ _ _ _).mp obs
+          simp [CastExtension.fieldAt,h] at bad
+      simp [eq,same,Ne.symm first]
+    · rintro ⟨a,found,obs⟩
+      rcases List.mem_append.mp found with own | prior
+      · obtain ⟨v,_,rfl⟩ := List.mem_map.mp own
+        exact False.elim (first ((ask_under c k _ _ q v).mp obs).1)
+      · exact ⟨a,(List.mem_filter.mp prior).1,obs⟩
+
+/-- A record is observed by its head and exactly the paths below its
+first-visible fields. The empty row therefore still has a real test. -/
+private theorem record_observations {p : Polarity} {row : RecordTy Empty p} {ps : List Ask}
+    (fields : FieldObserves row ps) (labelled : Labelled ps) :
+    Observes (.record row) (recordMark::ps) := by
+  intro c k q
+  have headMark : recordMark ∈ recordMark :: ps := List.mem_cons_self
+  constructor
+  · intro obs
+    cases q with
+    | trivial => exact ⟨_,headMark,CastExtension.triv _ _ _⟩
+    | records => exact ⟨_,headMark,by cases k <;> exact True.intro⟩
+    | field f q =>
+      obtain ⟨a,found,tested⟩ := (fields c k f q).mp obs
+      exact ⟨a,List.mem_cons_of_mem _ found,tested⟩
+    | _ => cases k <;> contradiction
+  · rintro ⟨a,found,seen⟩
+    rcases List.mem_cons.mp found with rfl | child
+    · cases q with
+      | field f q =>
+        obtain ⟨_,bad,_⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+        simp [CastExtension.fieldAt] at bad
+      | _ => cases k <;> exact seen
+    · obtain ⟨f,ls,eq⟩ := labelled a child
+      cases q with
+      | field l q => exact (fields c k l q).mpr ⟨a,child,seen⟩
+      | _ => rw [eq] at seen; cases k <;> exact seen
+
+private theorem nil_field_observations {p : Polarity} :
+    FieldObserves (.nil : RecordTy Empty p) [] := by
+  intro c k label q
+  rw [CastExtension.holds_field]
+  simp [CastExtension.fieldAt]
+
+private theorem nil_labelled : Labelled [] := by intro _ found; contradiction
+
+/-- Exact decomposition of all observations of an additive-free endpoint,
+before bounded graph propagation. -/
+private theorem endpoint_path_observations (head : EndpointShape) :
+    (∀ p, Observes (head.ty p) head.paths) ∧
+    (∀ p, FieldObserves (head.row p) head.fieldPaths) ∧ Labelled head.fieldPaths := by
+  induction head with
+  | recordField label value rest valueIH restIH =>
+    have fields (p : Polarity) :
+        FieldObserves ((EndpointShape.recordField label value rest).row p)
+          (EndpointShape.recordField label value rest).fieldPaths :=
+      cons_field_observations label (valueIH.1 p) (restIH.2.1 p) restIH.2.2
+    have labelled : Labelled (EndpointShape.recordField label value rest).fieldPaths :=
+      fieldsUnder_labelled label _ _ restIH.2.2
+    exact ⟨fun p => record_observations (fields p) labelled,fields,labelled⟩
+  | _ =>
+    refine ⟨?_,fun _ => nil_field_observations,nil_labelled⟩
+    intro p c k q
+    simp [EndpointShape.paths,shape]
+
+/- Intersections in observed positions distribute into separate obligations.
+An intersection in the negative direction of an arrow is not treated as
+a pair of whole-arrow demands. -/
+mutual
+  private def readDemandPaths : {p : Polarity} → Ty Empty p → Option (List Ask)
+    | .demand,.inter left right => do
+      let a ← readDemandPaths left
+      let b ← readDemandPaths right
+      some (a ++ b)
+    | .demand,.record r => (readDemandFields r).map (List.cons recordMark)
+    | _,t => (EndpointShape.read t).map EndpointShape.paths
+  termination_by structural _ t => t
+
+  private def readDemandFields : {p : Polarity} → RecordTy Empty p → Option (List Ask)
+    | .demand,.nil => some []
+    | .demand,.cons label v rest => do
+      let heads ← readDemandPaths v
+      let tail ← readDemandFields rest
+      some (fieldsUnder label heads tail)
+    | .producer,_ => none
+  termination_by structural _ r => r
+end
+
+private theorem readDemandPaths_exact {p : Polarity} (t : Ty Empty p) (paths : List Ask)
+    (found : readDemandPaths t = some paths) : Observes t paths := by
+  let TypeGoal := fun (mode : Polarity) (body : Ty Empty mode) =>
+    ∀ paths, readDemandPaths body = some paths → Observes body paths
+  let RowGoal := fun (mode : Polarity) (row : RecordTy Empty mode) =>
+    ∀ paths, readDemandFields row = some paths → FieldObserves row paths ∧ Labelled paths
+  have ofShape {p : Polarity} {t : Ty Empty p} {paths : List Ask}
+      (h : (EndpointShape.read t).map EndpointShape.paths = some paths) : Observes t paths := by
+    cases written : EndpointShape.read t with
+    | none => simp [written] at h
+    | some sh =>
+      have sameTy := endpoint_read_same t sh written
+      have eq : sh.paths = paths := by simpa [written] using h
+      simpa only [sameTy,eq] using (endpoint_path_observations sh).1 p
+  revert paths found
+  show TypeGoal p t
+  apply Ty.rec (motive_1 := TypeGoal) (motive_2 := RowGoal) (t := t)
+  case param => intro _ param; exact nomatch param
+  case int | bool | unit | never | any =>
+    intro mode paths written
+    cases mode <;> exact ofShape written
+  case nominal =>
+    intro mode label paths written
+    cases mode <;> exact ofShape written
+  case arrow =>
+    intro mode dom ret _ _ paths written
+    cases mode <;> exact ofShape written
+  case union =>
+    intro left right _ _ paths written
+    exact ofShape written
+  case inter =>
+    intro a b ah bh paths found
+    cases sa : readDemandPaths a <;> cases sb : readDemandPaths b
+    all_goals try (simp [readDemandPaths,sa,sb] at found; done)
+    rename_i xa xb
+    have exactList : xa ++ xb = paths := by simpa [readDemandPaths,sa,sb] using found
+    subst paths
+    intro c k q
+    rw [Order.demand_inter_probes,ah xa sa c k q,bh xb sb c k q]
+    constructor
+    · rintro (⟨ask,mem,seen⟩ | ⟨ask,mem,seen⟩)
+      · exact ⟨ask,List.mem_append_left _ mem,seen⟩
+      · exact ⟨ask,List.mem_append_right _ mem,seen⟩
+    · rintro ⟨ask,mem,seen⟩
+      exact (List.mem_append.mp mem).elim (fun h => .inl ⟨ask,h,seen⟩)
+        (fun h => .inr ⟨ask,h,seen⟩)
+  case record =>
+    intro mode fs forRow paths found
+    cases mode with
+    | producer => exact ofShape found
+    | demand =>
+      cases seen : readDemandFields fs with
+      | none => simp [readDemandPaths,seen] at found
+      | some xs =>
+        have eq : recordMark::xs = paths := by simpa [readDemandPaths,seen] using found
+        subst paths
+        obtain ⟨rows,labels⟩ := forRow xs seen
+        exact record_observations rows labels
+  case nil =>
+    intro mode paths found
+    cases mode with
+    | producer => contradiction
+    | demand =>
+      have eq : [] = paths := Option.some.inj found
+      subst paths
+      exact ⟨nil_field_observations,nil_labelled⟩
+  case cons =>
+    intro mode label v rest hv hr paths found
+    cases mode with
+    | producer => contradiction
+    | demand =>
+      cases front : readDemandPaths v <;> cases tail : readDemandFields rest
+      all_goals try (simp [readDemandFields,front,tail] at found; done)
+      rename_i xs ys
+      have eq : fieldsUnder label xs ys = paths := by
+        simpa [readDemandFields,front,tail] using found
+      subst paths
+      obtain ⟨rows,labels⟩ := hr ys tail
+      exact ⟨cons_field_observations label (hv xs front) rows labels,
+        fieldsUnder_labelled label xs ys labels⟩
+
+private theorem observations_required (source : MonoTy) (demand : Demand) (asks : List Ask)
+    (exact : Observes demand asks) :
+    Accepts CastTable.empty source demand ↔
+      ∀ a ∈ asks, Accepts CastTable.empty source (shape .demand a.head a.labels) := by
+  constructor
+  · intro has a found k q seen
+    exact has k q (exact CastTable.empty k q |>.mpr
+      ⟨a,found,seen⟩)
+  · intro all k q seen
+    obtain ⟨a,found,pass⟩ := exact CastTable.empty k q |>.mp seen
+    exact all a found k q pass
+
+private inductive RigidHead where
+  | int | bool | unit | nominal (family : Nat) | record | function
+  deriving BEq, ReflBEq, LawfulBEq
+
+private def EndpointShape.kind : EndpointShape → Option RigidHead
+  | .int => some .int
+  | .bool => some .bool
+  | .unit => some .unit
+  | .nominal f => some (.nominal f)
+  | .emptyRecord | .recordField .. => some .record
+  | .arrow .. => some .function
+  | _ => none
+
+private def RigidHead.probe : RigidHead → Probe
   | .int => .int
   | .bool => .bool
   | .unit => .unit
   | .nominal f => .nominal f
-  | _ => .trivial
+  | .record => .records
+  | .function => .call .never .trivial
 
-private theorem sees_head (a : EndpointShape) (rigid : a.rigid = true) :
-    a.probe.holdsAt CastTable.empty 0 (a.ty .demand) := by
-  cases a <;> simp_all [EndpointShape.probe,EndpointShape.ty,EndpointShape.rigid,Probe.holdsAt,Probe.step,CastTable.empty]
+private theorem sees_head (a : EndpointShape) (k : RigidHead) (classified : a.kind = some k) :
+    k.probe.holdsAt CastTable.empty 0 (a.ty .demand) := by
+  cases a <;> simp only [EndpointShape.kind,Option.some.injEq] at classified
+  all_goals (first | contradiction | subst k)
+  all_goals simp [RigidHead.probe,EndpointShape.ty,Probe.holdsAt,Probe.step,CastTable.empty]
 
-/-- Two different real heads cannot coexist on one non-bottom producer
-in the empty cast table. Producer unions must provide both observations
-in every alternative, not by taking one observation from each side. -/
-private theorem rigid_collision (a b : EndpointShape) (ar : a.rigid = true) (br : b.rigid = true)
-    (distinct : a ≠ b) (fuel : Nat) (p : MonoTy) (size : GroundCheck.nodeCount p < fuel)
+/-- Distinct rigid *kinds* need bottom: different arrows do not clash
+just because they have different domain types. The call on bottom is
+safe at the test depth and distinguishes a function from a record. -/
+private theorem rigid_collision (a b : EndpointShape) (ak bk : RigidHead)
+    (ar : a.kind = some ak) (br : b.kind = some bk)
+    (distinct : ak ≠ bk) (fuel : Nat) (p : MonoTy) (size : GroundCheck.nodeCount p < fuel)
     (ha : Accepts CastTable.empty p (a.ty .demand))
     (hb : Accepts CastTable.empty p (b.ty .demand)) :
     Accepts CastTable.empty p .never := by
   induction fuel generalizing p with
   | zero => omega
   | succ fuel ih =>
-    have left := ha 0 a.probe (sees_head a ar)
-    have right := hb 0 b.probe (sees_head b br)
+    have left := ha 0 ak.probe (sees_head a ak ar)
+    have right := hb 0 bk.probe (sees_head b bk br)
     cases p with
     | never => exact Order.never_accepts_all_demands _ _
     | union p q =>
@@ -325,20 +700,250 @@ private theorem rigid_collision (a b : EndpointShape) (ar : a.rigid = true) (br 
         ⟨ih p (by omega) ha'.1 hb'.1,ih q (by omega) ha'.2 hb'.2⟩
     | param name => exact nomatch name
     | _ =>
-      cases a <;> cases b <;> simp_all
-        [EndpointShape.probe,EndpointShape.rigid,Probe.holdsAt,Probe.step,CastTable.empty]
+      cases ak <;> cases bk <;> simp_all
+        [RigidHead.probe,Probe.holdsAt,Probe.step,CastTable.empty]
 
-private theorem accepts_path_collision (a b : EndpointShape) (ar : a.rigid = true) (br : b.rigid = true)
-    (distinct : a ≠ b) (fuel : Nat) (p : MonoTy) (labels : List Nat)
+private def probeKind : Probe → Option RigidHead
+  | .trivial => none
+  | .int => some .int
+  | .bool => some .bool
+  | .unit => some .unit
+  | .nominal f => some (.nominal f)
+  | .records | .field .. => some .record
+  | .call .. => some .function
+
+/-- At the empty cast table, a nontrivial observation has one head
+kind. Call arguments may be arbitrarily deep: only the head is used. -/
+private theorem probe_kind_matches (a : EndpointShape) (head : RigidHead) (read : a.kind = some head)
+    (k : Nat) (q : Probe) (nontrivial : q ≠ .trivial)
+    (seen : q.holdsAt CastTable.empty k (a.ty .producer)) : probeKind q = some head := by
+  cases a <;> simp only [EndpointShape.kind,Option.some.injEq] at read
+  all_goals first | contradiction | subst head
+  all_goals cases k <;> cases q <;>
+    simp_all [probeKind,EndpointShape.ty,Probe.holdsAt,Probe.step,CastTable.empty]
+
+private def distinctKinds (a b : EndpointShape) : Bool :=
+  match a.kind,b.kind with
+  | some x,some y => x != y
+  | _,_ => false
+
+private theorem distinct_kinds {a b : EndpointShape} (distinct : distinctKinds a b = true) :
+    ∃ x y, a.kind = some x ∧ b.kind = some y ∧ x ≠ y := by
+  cases l : a.kind <;> cases r : b.kind
+  all_goals try (simp [distinctKinds,l,r] at distinct; done)
+  rename_i x y
+  exact ⟨x,y,rfl,rfl,fun h => by simp [distinctKinds,l,r,h] at distinct⟩
+
+/-- A common arrow domain has no extra observations: either one
+already implies the other, or the rigid kinds meet only at trivial. -/
+private def commonDomain (a b : EndpointShape) : Option EndpointShape :=
+  if GroundCheck.accepts (b.ty .producer) (a.ty .demand) then some a
+  else if GroundCheck.accepts (a.ty .producer) (b.ty .demand) then some b
+  else if distinctKinds a b then some .any
+  else none
+
+private def Refines (a b : EndpointShape) : Prop :=
+  Accepts CastTable.empty (a.ty .producer) (b.ty .demand)
+
+private theorem refines_refl (a : EndpointShape) : Refines a a :=
+  fun k q accepted => (endpoint_probes a .demand .producer CastTable.empty k q).mp accepted
+
+private theorem refines_check {a b : EndpointShape}
+    (h : GroundCheck.accepts (a.ty .producer) (b.ty .demand) = true) : Refines a b :=
+  (GroundCheck.accepts_iff _ _).mp h
+
+private theorem refines_pass {a b : EndpointShape} (h : Refines a b) {source : MonoTy}
+    (passes : Accepts CastTable.empty source (a.ty .demand)) :
+    Accepts CastTable.empty source (b.ty .demand) :=
+  fun k q need => passes k q ((endpoint_probes a .producer .demand _ k q).mp (h k q need))
+
+private theorem common_domain_refined (a b choice : EndpointShape)
+    (pick : commonDomain a b = some choice) : Refines a choice ∧ Refines b choice := by
+  unfold commonDomain at pick
+  split at pick
+  · rename_i one
+    cases pick
+    exact ⟨refines_refl _,refines_check one⟩
+  · split at pick
+    · rename_i one
+      cases pick
+      exact ⟨refines_check one,refines_refl _⟩
+    · split at pick
+      · cases pick
+        exact ⟨FunctionOrder.acceptsAny _ _,FunctionOrder.acceptsAny _ _⟩
+      · contradiction
+
+private theorem common_domain_sound (a b choice : EndpointShape)
+    (pick : commonDomain a b = some choice) (need : Demand)
+    (fitsA : Accepts CastTable.empty (a.ty .producer) need)
+    (fitsB : Accepts CastTable.empty (b.ty .producer) need) :
+    Accepts CastTable.empty (choice.ty .producer) need := by
+  unfold commonDomain at pick
+  split at pick
+  · cases pick; exact fitsA
+  · split at pick
+    · cases pick; exact fitsB
+    · split at pick
+      · rename_i kinds
+        cases pick
+        obtain ⟨x,y,isX,isY,distinct⟩ := distinct_kinds kinds
+        intro k q observed
+        have yes : q = .trivial := by
+          by_cases keep : q = .trivial
+          · exact keep
+          · have hx := probe_kind_matches a x isX k q keep (fitsA k q observed)
+            have hy := probe_kind_matches b y isY k q keep (fitsB k q observed)
+            exact False.elim (distinct (Option.some.inj (hx.symm.trans hy)))
+        subst q
+        exact CastExtension.triv _ _ _
+      · contradiction
+
+private theorem shared_arrow (a b r s d out : EndpointShape)
+    (domain : commonDomain a b = some d)
+    (result : ∀ source,
+      Accepts CastTable.empty source (r.ty .demand) →
+      Accepts CastTable.empty source (s.ty .demand) →
+      Accepts CastTable.empty source (out.ty .demand))
+    (fuel : Nat) (source : MonoTy) (small : GroundCheck.nodeCount source < fuel)
+    (left : Accepts CastTable.empty source ((EndpointShape.arrow a r).ty .demand))
+    (right : Accepts CastTable.empty source ((EndpointShape.arrow b s).ty .demand)) :
+    Accepts CastTable.empty source ((EndpointShape.arrow d out).ty .demand) := by
+  induction fuel generalizing source with
+  | zero => omega
+  | succ fuel ih =>
+    have hasOutput := CastExtension.triv CastTable.empty 0 (r.ty .demand)
+    have callable := left 0 (.call .never .trivial) ⟨True.intro,hasOutput⟩
+    cases source with
+    | never => exact Order.never_accepts_all_demands _ _
+    | param name => exact nomatch name
+    | union l r =>
+      have bound : 1 + GroundCheck.nodeCount l + GroundCheck.nodeCount r < fuel+1 := small
+      have h := (Order.accepts_union_iff _ _ _ _).mp left
+      have g := (Order.accepts_union_iff _ _ _ _).mp right
+      exact (Order.accepts_union_iff _ _ _ _).mpr
+        ⟨ih l (by omega) h.1 g.1, ih r (by omega) h.2 g.2⟩
+    | arrow input output =>
+      obtain ⟨first,gotR⟩ := (GraphDemandStructure.arrow_acceptance input output
+        (a.ty .producer) (r.ty .demand)).mp left
+      obtain ⟨second,gotS⟩ := (GraphDemandStructure.arrow_acceptance input output
+        (b.ty .producer) (s.ty .demand)).mp right
+      exact (GraphDemandStructure.arrow_acceptance input output
+        (d.ty .producer) (out.ty .demand)).mpr
+        ⟨common_domain_sound a b d domain input first second,result output gotR gotS⟩
+    | _ => simp [Probe.holdsAt,Probe.step] at callable
+
+/-- Prefer an actual written constraint when it already implies the
+other. The caller can fall back to recursively merging open choices. -/
+private def dominant (a b : EndpointShape) : Option EndpointShape :=
+  if GroundCheck.accepts (a.ty .producer) (b.ty .demand) then some a
+  else if GroundCheck.accepts (b.ty .producer) (a.ty .demand) then some b
+  else none
+
+/-- For arrows do not interchange variance: choose the common domain
+first, then merge covariant results. Different rigid outputs force
+bottom in the result, not in the function. -/
+private def mergeEndpoints : EndpointShape → EndpointShape → Option EndpointShape
+  | a,b =>
+    if distinctKinds a b then some .never
+    else match a,b with
+    | .arrow aArg aOut,.arrow bArg bOut => do
+      let d ← commonDomain aArg bArg
+      let out ← (dominant aOut bOut).orElse (fun _ => mergeEndpoints aOut bOut)
+      some (.arrow d out)
+    | _,_ => none
+termination_by structural a _ => a
+
+private theorem merge_clashing (a b : EndpointShape) (mixed : distinctKinds a b = true) :
+    mergeEndpoints a b = some .never := by
+  cases a <;> cases b <;> simp [mergeEndpoints,mixed]
+
+private def ExactMerge (a b out : EndpointShape) : Prop :=
+  Refines out a ∧ Refines out b ∧ ∀ source : MonoTy,
+    Accepts CastTable.empty source (a.ty .demand) →
+    Accepts CastTable.empty source (b.ty .demand) →
+    Accepts CastTable.empty source (out.ty .demand)
+
+private theorem dominant_exact (a b out : EndpointShape) (read : dominant a b = some out) :
+    ExactMerge a b out := by
+  unfold dominant at read
+  split at read
+  · rename_i h
+    cases read
+    exact ⟨refines_refl _,refines_check h,fun _ ha _ => ha⟩
+  · split at read
+    · rename_i h
+      cases read
+      exact ⟨refines_check h,refines_refl _,fun _ _ hb => hb⟩
+    · contradiction
+
+private theorem shared_arrow_exact (a b r s d out : EndpointShape)
+    (domain : commonDomain a b = some d) (result : ExactMerge r s out) :
+    ExactMerge (.arrow a r) (.arrow b s) (.arrow d out) := by
+  have fits := common_domain_refined a b d domain
+  refine ⟨?_,?_,fun source => shared_arrow a b r s d out domain result.2.2
+    (GroundCheck.nodeCount source+1) source (by omega)⟩
+  · exact (GraphDemandStructure.arrow_acceptance _ _ _ _).mpr ⟨fits.1,result.1⟩
+  · exact (GraphDemandStructure.arrow_acceptance _ _ _ _).mpr ⟨fits.2,result.2.1⟩
+
+/-- The combined arrow is not a guess at a helpful search witness: it
+expresses exactly both endpoint obligations whenever the merge succeeds. -/
+private theorem mergeEndpoints_exact (a b out : EndpointShape)
+    (merged : mergeEndpoints a b = some out) : ExactMerge a b out := by
+  have clashing (a b out : EndpointShape) (splitKinds : distinctKinds a b = true)
+      (valid : mergeEndpoints a b = some out) : ExactMerge a b out := by
+    have eq : EndpointShape.never = out := Option.some.inj ((merge_clashing _ _ splitKinds).symm.trans valid)
+    subst out
+    obtain ⟨x,y,isX,isY,distinct⟩ := distinct_kinds splitKinds
+    exact ⟨Order.never_accepts_all_demands _ _,Order.never_accepts_all_demands _ _,
+      fun p one two => rigid_collision _ _ x y isX isY distinct
+        (GroundCheck.nodeCount p+1) p (by omega) one two⟩
+  by_cases splitKinds : distinctKinds a b = true
+  · exact clashing a b out splitKinds merged
+  induction a generalizing b out with
+  | arrow aArg ar _ mergeResult =>
+    cases b <;> try (simp [mergeEndpoints,splitKinds] at merged; done)
+    rename_i bArg br
+    cases found : commonDomain aArg bArg with
+    | none => simp [mergeEndpoints,splitKinds,found] at merged
+    | some d =>
+      have h : ((dominant ar br).orElse (fun _ => mergeEndpoints ar br)).bind (fun h => some (.arrow d h)) =
+          some out := by simpa [mergeEndpoints,splitKinds,found] using merged
+      cases old : dominant ar br with
+      | none =>
+        cases read : mergeEndpoints ar br with
+        | none => simp [old,read] at h
+        | some chosen =>
+          have eq : EndpointShape.arrow d chosen = out := by simpa [old,read] using h
+          subst out
+          apply shared_arrow_exact aArg bArg ar br d chosen found
+          by_cases clash : distinctKinds ar br = true
+          · exact clashing ar br chosen clash read
+          · exact mergeResult br chosen read clash
+      | some chosen =>
+        have eq : EndpointShape.arrow d chosen = out := by simpa [old] using h
+        subst out
+        exact shared_arrow_exact aArg bArg ar br d chosen found (dominant_exact ar br chosen old)
+  | _ => cases b <;> simp [mergeEndpoints,splitKinds] at merged
+
+private theorem mergeEndpoint_acceptance (a b out : EndpointShape)
+    (wrote : mergeEndpoints a b = some out) (src : MonoTy) :
+    Accepts CastTable.empty src (out.ty .demand) ↔
+      Accepts CastTable.empty src (a.ty .demand) ∧
+      Accepts CastTable.empty src (b.ty .demand) := by
+  obtain ⟨yesA,yesB,join⟩ := mergeEndpoints_exact a b out wrote
+  exact ⟨fun h => ⟨refines_pass yesA h,refines_pass yesB h⟩,fun ⟨l,r⟩ => join src l r⟩
+
+private theorem accepts_path_merge (a b out : EndpointShape)
+    (merged : mergeEndpoints a b = some out) (fuel : Nat) (p : MonoTy) (labels : List Nat)
     (size : GroundCheck.nodeCount p < fuel)
     (ha : Accepts CastTable.empty p (shape .demand a labels))
     (hb : Accepts CastTable.empty p (shape .demand b labels)) :
-    Accepts CastTable.empty p (shape .demand .never labels) := by
+    Accepts CastTable.empty p (shape .demand out labels) := by
   induction fuel generalizing p labels with
   | zero => omega
   | succ fuel ih =>
     cases labels with
-    | nil => exact rigid_collision a b ar br distinct (fuel+1) p size ha hb
+    | nil => exact (mergeEndpoint_acceptance a b out merged p).mpr ⟨ha,hb⟩
     | cons f tail =>
       have root : (Probe.field f .trivial).holdsAt CastTable.empty 0 (shape .demand a (f::tail)) :=
         (CastExtension.holds_field _ _ _ _ _).mpr
@@ -364,46 +969,51 @@ private theorem accepts_path_collision (a b : EndpointShape) (ar : a.rigid = tru
         have written : 1 + GroundCheck.fieldCount fields < fuel+1 := size
         have this := ih child tail (by omega) childA childB
         change Accepts CastTable.empty (.record fields)
-          (.record (.cons f (shape .demand .never tail) .nil))
+          (.record (.cons f (shape .demand out tail) .nil))
         apply (RecordOrder.record_acceptance _ _ _).mpr
         intro label need binding
         by_cases eq : f = label
         · subst label
-          have same : shape .demand .never tail = need := by simpa [CastExtension.fieldAt] using binding
+          have same : shape .demand out tail = need := by simpa [CastExtension.fieldAt] using binding
           subst need
           exact ⟨child,read,this⟩
         · simp [CastExtension.fieldAt,eq] at binding
       | _ => simp [Probe.holdsAt,Probe.step] at impossibleHead
 
-private def conflicts (left right : Ask) : Bool :=
-  left.labels == right.labels && !(left.head == right.head)
+private def combineAsk (left right : Ask) : Option Ask := do
+  if (left.labels == right.labels) && (left.head != right.head) then
+    let terminal ← mergeEndpoints left.head right.head
+    some ⟨left.labels,terminal⟩
+  else none
 
-private def withBottom (paths : List Ask) : List Ask :=
-  let rigid := paths.filter (fun a => a.head.rigid)
-  paths ++ rigid.filterMap (fun a =>
-    if rigid.any (conflicts a) then some ⟨a.labels,.never⟩ else none)
+private def withDerived (paths : List Ask) : List Ask :=
+  let rigid := paths.filter (fun a => a.head.kind.isSome)
+  paths ++ rigid.filterMap (fun a => rigid.findSome? (combineAsk a))
 
-private theorem derived_bottom_needed (paths : List Ask) (p : MonoTy)
+private theorem derived_needed (paths : List Ask) (p : MonoTy)
     (old : ∀ a ∈ paths, Accepts CastTable.empty p (shape .demand a.head a.labels)) :
-    ∀ a ∈ withBottom paths, Accepts CastTable.empty p (shape .demand a.head a.labels) := by
+    ∀ a ∈ withDerived paths, Accepts CastTable.empty p (shape .demand a.head a.labels) := by
   intro a found
   rcases List.mem_append.mp found with prior | derived
   · exact old a prior
   · obtain ⟨left,one,added⟩ := List.mem_filterMap.mp derived
-    cases clash : (paths.filter fun a => a.head.rigid).any (conflicts left) with
-    | false => simp [clash] at added
-    | true =>
-      have aShape : (⟨left.labels, .never⟩ : Ask) = a := by simpa [clash] using added
-      subst a
-      obtain ⟨right,two,tested⟩ := List.any_eq_true.mp clash
-      obtain ⟨same,other⟩ := Bool.and_eq_true_iff.mp tested
-      have align : left.labels = right.labels := beq_iff_eq.mp same
-      have different : left.head ≠ right.head := fun h => by simp [h] at other
-      obtain ⟨leftThere,leftRigid⟩ := List.mem_filter.mp one
-      obtain ⟨rightThere,rightRigid⟩ := List.mem_filter.mp two
-      exact accepts_path_collision left.head right.head leftRigid rightRigid different
-        (GroundCheck.nodeCount p+1) p left.labels (by omega) (old _ leftThere)
-        (align.symm ▸ old _ rightThere)
+    obtain ⟨right,two,merged⟩ := List.exists_of_findSome?_eq_some added
+    have leftThere := (List.mem_filter.mp one).1
+    have rightThere := (List.mem_filter.mp two).1
+    unfold combineAsk at merged
+    split at merged
+    · rename_i read
+      have align : left.labels = right.labels := beq_iff_eq.mp (Bool.and_eq_true_iff.mp read).1
+      cases rule : mergeEndpoints left.head right.head with
+      | none => simp [rule] at merged
+      | some out =>
+        rw [rule] at merged
+        have eq : (⟨left.labels,out⟩ : Ask) = a := Option.some.inj merged
+        subst a
+        exact accepts_path_merge left.head right.head out rule
+          (GroundCheck.nodeCount p+1) p left.labels (by omega) (old _ leftThere)
+          (by simpa only [align] using old _ rightThere)
+    · contradiction
 
 private def children (paths : List Ask) : List Nat :=
   (paths.filterMap (fun a => a.labels.head?)).eraseDups
@@ -446,10 +1056,17 @@ private theorem after_iff {paths : List Ask} {l : Nat} {rest : List Nat} {head :
   · intro used
     exact ⟨_,used,by simp⟩
 
+/-- When a later written terminal is at least as demanding, use it as
+the candidate. Incomparable terminals are still checked in the original
+rows; choosing among them cannot justify a verdict on its own. -/
 private def chooseHead : List Ask → Option EndpointShape
   | [] => none
   | ⟨[],.any⟩ :: tail => chooseHead tail
-  | ⟨[],head⟩ :: _ => some head
+  | ⟨[],head⟩ :: tail =>
+    match chooseHead tail with
+    | none => some head
+    | some next =>
+      if GroundCheck.accepts (next.ty .producer) (head.ty .demand) then some next else some head
   | _ :: tail => chooseHead tail
 
 private theorem head_chosen (paths : List Ask) (head : EndpointShape) (chosen : chooseHead paths = some head) :
@@ -460,12 +1077,19 @@ private theorem head_chosen (paths : List Ask) (head : EndpointShape) (chosen : 
     rcases req with ⟨labels,other⟩
     cases labels with
     | nil =>
-      cases other with
-      | any => exact List.mem_cons_of_mem _ (ih chosen)
-      | _ =>
-        simp only [chooseHead, Option.some.injEq] at chosen
-        subst head
-        exact List.mem_cons_self
+      cases other
+      case any => exact List.mem_cons_of_mem _ (ih chosen)
+      all_goals
+        simp only [chooseHead] at chosen
+        split at chosen
+        · cases chosen
+          exact List.mem_cons_self
+        · rename_i next seen
+          split at chosen
+          · cases chosen
+            exact List.mem_cons_of_mem _ (ih seen)
+          · cases chosen
+            exact List.mem_cons_self
     | cons l ls => exact List.mem_cons_of_mem _ (ih chosen)
 
 private def pathFields {α : Type} {p : Polarity} (value : Nat → Ty α p) :
@@ -614,7 +1238,7 @@ private theorem forest_polarity (fuel : Nat) (ps : List Ask) (p q : Polarity)
           · simp [present]
 
 private def treeShape {α : Type} (p : Polarity) (paths : List Ask) : Ty α p :=
-  forest p (depthOf (withBottom paths)) (withBottom paths)
+  forest p (depthOf (withDerived paths)) (withDerived paths)
 
 private theorem treeShape_subst {n : Nat} {p : Polarity} (a : Assignment n) (paths : List Ask) :
     (treeShape (α := Fin n) p paths).subst a = treeShape p paths :=
@@ -665,36 +1289,39 @@ private theorem path_propagates {n : Nat} (e : Link n) (a : Assignment n) (path 
     | none => exact row CastTable.empty _ need
     | some f => exact row CastTable.empty _ (wrap_accepts f need)
 
-/-- A terminal can be a producer ceiling or a demand check. The
-closed endpoint reader admits only shapes with identical observations
-in the two polarities (including the domain polarity of arrows). -/
+/-- The original obligation is kept, and remains the final check. An
+erased proof connects it to its closed demand and compiled paths. -/
 private structure Terminal (n : Nat) where
   slot : Fin n
-  head : EndpointShape
-  producerCeiling : Bool
+  bound : Bound (Fin n)
+  demand : Demand
+  paths : List Ask
+  exact : ∀ a : Assignment n, Apply.Holds a bound ↔ Accepts CastTable.empty (a .producer slot) demand
+  observes : Observes demand paths
 
-private def Terminal.bound {n : Nat} (c : Terminal n) : Bound (Fin n) :=
-  if c.producerCeiling then .subtype (.param c.slot) (c.head.ty .producer)
-  else .accepts (.param c.slot) (c.head.ty .demand)
+private def Terminal.ofDemand {n : Nat} (i : Fin n) (d : Ty (Fin n) .demand)
+    (closed : Demand) (read : CloseWrittenType.close d = some closed)
+    (paths : List Ask) (found : readDemandPaths closed = some paths) : Terminal n :=
+  ⟨i,.accepts (.param i) d,closed,paths,
+    fun a => by simp only [Apply.Holds,Ty.subst,CloseWrittenType.closed_subst d closed read a],
+    readDemandPaths_exact closed paths found⟩
 
-private theorem terminal_required {n : Nat} (a : Assignment n) (c : Terminal n)
-    (given : Apply.Holds a c.bound) :
-    Accepts CastTable.empty (a .producer c.slot) (c.head.ty .demand) := by
-  by_cases ceiling : c.producerCeiling = true
-  · simp only [Terminal.bound,ceiling,ite_true,Apply.Holds,Ty.subst,endpoint_subst] at given
-    exact given CastTable.empty _ (fun k q h => (endpoint_probes _ .demand .producer _ k q).mp h)
-  · simpa [Terminal.bound,ceiling,Apply.Holds,Ty.subst,endpoint_subst] using given
-
-private theorem terminal_supplied {n : Nat} (a : Assignment n) (c : Terminal n)
-    (given : Accepts CastTable.empty (a .producer c.slot) (c.head.ty .demand)) :
-    Apply.Holds a c.bound := by
-  by_cases ceiling : c.producerCeiling = true
-  · simp only [Terminal.bound,ceiling,ite_true,Apply.Holds,Ty.subst,endpoint_subst]
-    apply FunctionOrder.subtype_of_probes
-    intro casts k q prior
-    exact CastExtension.empty_accepts_extends _ _ given casts k q
-      ((endpoint_probes _ .producer .demand casts k q).mp prior)
-  · simpa [Terminal.bound,ceiling,Apply.Holds,Ty.subst,endpoint_subst] using given
+private def Terminal.ofCeiling {n : Nat} (i : Fin n) (t : Ty (Fin n) .producer)
+    (shape : EndpointShape) (read : EndpointShape.read t = some shape) : Terminal n :=
+  ⟨i,.subtype (.param i) t,shape.ty .demand,shape.paths,
+    by
+      intro a
+      rw [← endpoint_read_same t shape read]
+      simp only [Apply.Holds,Ty.subst,endpoint_subst]
+      constructor
+      · intro given
+        exact given CastTable.empty _ (fun k q h => (endpoint_probes _ .demand .producer _ k q).mp h)
+      · intro given
+        apply FunctionOrder.subtype_of_probes
+        intro casts k q prior
+        exact CastExtension.empty_accepts_extends _ _ given casts k q
+          ((endpoint_probes _ .producer .demand casts k q).mp prior),
+    (endpoint_path_observations shape).1 .demand⟩
 
 private abbrev PathSet := List Ask
 abbrev Paths (n : Nat) := List (Fin n × PathSet)
@@ -736,7 +1363,7 @@ private def improve {n : Nat} (previous : Paths n) (memo : Paths n) (e : Link n)
   write e.start candidates memo
 
 private def seed {n : Nat} (memo : Paths n) (c : Terminal n) : Paths n :=
-  write c.slot (⟨[],c.head⟩ :: find memo c.slot) memo
+  write c.slot (c.paths ++ find memo c.slot) memo
 
 private def sweep {n : Nat} (links : List (Link n)) (previous : Paths n) : Paths n :=
   links.foldl (improve previous) previous
@@ -799,8 +1426,8 @@ private theorem seed_preserves {n : Nat} (a : Assignment n) (memo : Paths n)
   · have same : i = c.slot := Fin.ext eq
     subst i
     simp only [ite_true] at seen
-    rcases List.mem_cons.mp seen with rfl | prior
-    · exact terminal_required a c holds
+    rcases List.mem_append.mp seen with required | prior
+    · exact (observations_required _ _ _ c.observes).mp ((c.exact a).mp holds) _ required
     · exact current _ _ prior
   · exact current _ _ (by simpa [eq] using seen)
 
@@ -858,7 +1485,7 @@ private theorem edge_probes {n : Nat} (memo : Paths n) (e : Link n) (c : CastTab
 private def checked {n : Nat} (links : List (Link n)) (terminals : List (Terminal n))
     (memo : Paths n) : Bool :=
   links.all (fun e => GroundCheck.accepts (producerAt memo e.start) (edgeType e (demandAt memo e.into))) &&
-  terminals.all (fun t => GroundCheck.accepts (producerAt memo t.slot) (t.head.ty .demand))
+  terminals.all (fun t => GroundCheck.accepts (producerAt memo t.slot) t.demand)
 
 private theorem plan_necessary {n : Nat} (links : List (Link n)) (terminals : List (Terminal n))
     (a : Assignment n) (valid : ∀ e ∈ links, Apply.Holds a e.bound)
@@ -870,7 +1497,7 @@ private theorem plan_necessary {n : Nat} (links : List (Link n)) (terminals : Li
   · have roots : Necessary a (terminals.foldl seed []) :=
       seed_fold_preserves a [] (by intro _ _ none; contradiction) terminals seeded
     have necessity := close_paths_necessary links a valid _ roots links.length i
-    exact derived_bottom_needed _ _ necessity path seen k q probe
+    exact derived_needed _ _ necessity path seen k q probe
 
 private theorem checked_supplies_edges {n : Nat} (links : List (Link n)) (terminals : List (Terminal n))
     (memo : Paths n) (valid : checked links terminals memo = true) (e : Link n) (inLinks : e ∈ links) :
@@ -887,9 +1514,8 @@ private theorem checked_supplies_edges {n : Nat} (links : List (Link n)) (termin
 private theorem checked_supplies_terminals {n : Nat} (links : List (Link n)) (terminals : List (Terminal n))
     (memo : Paths n) (valid : checked links terminals memo = true)
     (t : Terminal n) (authored : t ∈ terminals) :
-    Apply.Holds (fun p i => treeShape p (find memo i)) t.bound :=
-  terminal_supplied _ t ((GroundCheck.accepts_iff _ _).mp
-    (List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2 t authored))
+    Accepts CastTable.empty (producerAt memo t.slot) t.demand :=
+  (GroundCheck.accepts_iff _ _).mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2 t authored)
 
 private inductive Use (n : Nat) where
   | edge (written : Link n)
@@ -902,12 +1528,15 @@ private def Use.read {n : Nat} : Bound (Fin n) → Use n
   | .subtype (.param i) (.record (.cons f (.param j) .nil)) => .edge ⟨i,j,some f⟩
   | .accepts producer (.param i) => .accepts producer i
   | b@(.accepts (.param i) d) =>
-    match EndpointShape.read d with
-    | some head => .terminal ⟨i,head,false⟩
+    match read : CloseWrittenType.close d with
     | none => .other b
+    | some closed =>
+      match compiled : readDemandPaths closed with
+      | some paths => .terminal (Terminal.ofDemand i d closed read paths compiled)
+      | none => .other b
   | b@(.subtype (.param i) t) =>
-    match EndpointShape.read t with
-    | some head => .terminal ⟨i,head,true⟩
+    match read : EndpointShape.read t with
+    | some head => .terminal (Terminal.ofCeiling i t head read)
     | none => .other b
   | b => .other b
 
@@ -922,27 +1551,27 @@ private theorem original_read {n : Nat} (b : Bound (Fin n)) : (Use.read b).origi
   cases b with
   | subtype l r =>
     cases l <;> try rfl
-    rename_i i
     cases r <;> try rfl
     case arrow input output =>
-      cases seen : EndpointShape.read (Ty.arrow (p := .producer) input output) with
-      | none => simp [Use.read,seen,Use.original]
-      | some head =>
-        have actual := endpoint_read_same _ head seen
-        simp [Use.read,seen,Use.original,Terminal.bound,actual]
+      simp only [Use.read]
+      split <;> rfl
     case record fields =>
-      cases fields <;> try rfl
-      rename_i label value tail
-      cases value <;> try rfl
-      cases tail <;> rfl
+      cases fields with
+      | nil => rfl
+      | cons label value tail =>
+        cases value
+        case param j =>
+          cases tail <;> rfl
+        all_goals
+          simp only [Use.read]
+          split <;> rfl
   | accepts l r =>
     cases l <;> cases r <;> try rfl
-    rename_i i input output
-    cases seen : EndpointShape.read (Ty.arrow (p := .demand) input output) with
-    | none => simp [Use.read,seen,Use.original]
-    | some head =>
-      have actual := endpoint_read_same _ head seen
-      simp [Use.read,seen,Use.original,Terminal.bound,actual]
+    all_goals
+      simp only [Use.read]
+      split
+      · rfl
+      · split <;> rfl
 
 private def Use.link {n : Nat} : Use n → Option (Link n)
   | .edge e => some e
@@ -1108,10 +1737,8 @@ private theorem reconstruct {n : Nat} (rows : List (Use n)) (table : Paths n)
     have holds := checked_supplies_terminals _ _ table checkedRows _ inTerms
     have apart : t.slot.val ∉ pinsOf rows := by
       simpa [Use.freeOf,List.contains_iff_mem] using eligible
-    cases t with
-    | mk i h side =>
-      cases side <;> simpa [Use.original,Terminal.bound,Apply.Holds,Ty.subst,endpoint_subst,
-        fill,apart] using holds
+    apply (t.exact (fill (pinsOf rows) table a)).mpr
+    simpa [fill,apart,producerAt] using holds
   | accepts producer i =>
     have apart : i.val ∉ pinsOf rows := by
       simpa [Use.freeOf,List.contains_iff_mem] using eligible

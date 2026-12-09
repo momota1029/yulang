@@ -643,3 +643,256 @@ def differentSeeds (domain : Demand) : Scheme :=
 #print axioms bad_argument_to_result_rejected
 
 end Yulang.Goal.CalledResult
+namespace Yulang.Goal.ClosedRecordBoundary
+abbrev idSig : Signature := ⟨1,.arrow (.param 0) (.param 0)⟩
+abbrev pairArg : AnnotationTy (Fin 0) := .record [(0,.int),(1,.arrow .bool .int)]
+abbrev pairF : Signature := ⟨0,.arrow pairArg .unit⟩
+abbrev env : Env := ⟨[pairF,idSig],[]⟩
+abbrev pick : Expr := .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+abbrev r : Expr := .record [(0,.lit (.int 1)),(1,.lam (.lit (.int 7)))]
+abbrev term : Expr := .lam (.app pick (.app (.var 2) r))
+def accepted (e:Expr) : Bool := match Impl.infer env e with | .ok _ => true | .error _ => false
+
+theorem record_endpoint_typed : Typing env term (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any::env.locals.map Binding.signature
+  let row : MonoTy := .record (.cons 0 .int (.cons 1 (.arrow .bool .int) .nil))
+  let picked : MonoTy := .arrow (PolarView.demandView row) .unit
+  let a : (p : Polarity) → Fin 1 → Ty Empty p := fun p _ =>
+    match p with | .producer => row | .demand => PolarView.demandView row
+  have idInst : Signature.Instance idSig (.arrow (PolarView.demandView row) row) :=
+    ⟨a,fun _ => PolarView.demandView_guarantees row,by simp [idSig],rfl⟩
+  have f : LocalTyping [] ctx (.var 1) picked :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have many : LocalTyping [] ctx pick picked :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have identity : LocalTyping [] ctx (.var 2) (.arrow (PolarView.demandView row) row : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature idInst)
+  have inner : LocalTyping [] ctx r row :=
+    LocalTyping.record (FieldsTyping.cons (LocalTyping.lit (value := .int 1))
+      (FieldsTyping.cons (LocalTyping.lam (LocalTyping.lit (value := .int 7))) FieldsTyping.nil))
+  have used := LocalTyping.app identity (LocalTyping.check inner
+    ((GroundCheck.accepts_iff row (PolarView.demandView row)).mp rfl))
+  exact LocalTyping.lam (LocalTyping.app many (LocalTyping.check used
+    ((GroundCheck.accepts_iff row (PolarView.demandView row)).mp rfl)))
+
+
+/-- The executable entry returns a principal scheme through the same source
+whose independent proof above uses a record with a function field. -/
+theorem record_endpoint_returns_principal :
+    ∃ s, Impl.infer env term = .ok s ∧
+      ∀ t, Typing env term t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have yes : accepted term = true := by cbv
+  cases result : Impl.infer env term with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ result⟩
+  | error why => simp [accepted,result] at yes
+
+theorem record_endpoint_decided_on_actual_packet :
+    (SharedSourceChecksC711.raw env term).map GraphNormalize.decision = some (some true) := by cbv
+
+private abbrev bad : Expr := .lam (.app pick (.app (.var 2) (.record [(0,.lit (.int 1)),
+  (1,.lam (.lit (.bool true)))])))
+
+/-- A wrong result type in a visible function field is a negative in the
+actual packet, not just a failed witness proposal. -/
+theorem record_endpoint_wrong_field_not_typable : ¬ ∃ t, Typing env bad t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+theorem record_endpoint_wrong_field_rejected : Impl.infer env bad = .error .untypable := by
+  cases result : Impl.infer env bad with
+  | error why => cases why; rfl
+  | ok s =>
+    obtain ⟨nonempty,typed⟩ := Impl.implemented_returns_are_sound env bad s result
+    obtain ⟨t,instanceAt⟩ := nonempty
+    exact False.elim (record_endpoint_wrong_field_not_typable ⟨t,typed t instanceAt⟩)
+
+/-- A ground negative can still cross a signed alias. Retain the actual
+written terminal, so a collapsed empty record is not the type Any. -/
+private def signed (source : Ty (Fin 2) .producer) (demand : Ty (Fin 2) .demand) : Scheme :=
+  ⟨2,[.accepts (.param 0) demand,.subtype (.param 1) (.param 0),.accepts source (.param 1)],.unit⟩
+
+private abbrev nilRow : Ty (Fin 2) .demand := .record .nil
+private abbrev duplicate : Ty (Fin 2) .demand :=
+  .record (.cons 4 (.record .nil) (.cons 4 .bool (.cons 6 .any .nil)))
+private abbrev additive : Ty (Fin 2) .demand :=
+  .record (.cons 4 (.inter .int .bool) .nil)
+
+#guard GraphNormalize.decision (signed (.record .nil) nilRow) == some true
+#guard GraphNormalize.decision (signed .unit nilRow) == some false
+#guard GraphNormalize.decision
+  (signed (.record (.cons 4 (.record .nil) (.cons 6 .unit .nil))) duplicate) == some true
+#guard GraphNormalize.decision
+  (signed (.record (.cons 4 .bool (.cons 4 (.record .nil) (.cons 6 .unit .nil)))) duplicate) == some false
+#guard GraphNormalize.decision (signed (.record (.cons 4 .never .nil)) additive) == some true
+#guard GraphNormalize.decision (signed (.record (.cons 4 .int .nil)) additive) == some false
+
+#print axioms record_endpoint_typed
+#print axioms record_endpoint_returns_principal
+#print axioms record_endpoint_decided_on_actual_packet
+#print axioms record_endpoint_wrong_field_not_typable
+#print axioms record_endpoint_wrong_field_rejected
+
+end Yulang.Goal.ClosedRecordBoundary
+
+namespace Yulang.Goal.ClosedRecordBranches
+
+private abbrev strongArg (disjoint : Bool) : AnnotationTy (Fin 0) :=
+  .record [(0,.int),(1,.arrow (if disjoint then .unit else .any) .int)]
+private abbrev weakArg : AnnotationTy (Fin 0) :=
+  .record [(1,.arrow .bool .int)]
+private abbrev stronger (disjoint : Bool) : Signature := ⟨0,.arrow (strongArg disjoint) .unit⟩
+private abbrev weaker : Signature := ⟨0,.arrow weakArg .unit⟩
+private abbrev env (disjoint : Bool) : Env := ⟨[weaker,stronger disjoint,ClosedRecordBoundary.idSig],[]⟩
+private abbrev strong : MonoTy := .record (.cons 0 .int (.cons 1 (.arrow .any .int) .nil))
+private abbrev weak : Demand := .record (.cons 1 (.arrow .bool .int) .nil)
+private abbrev chosen : MonoTy := .arrow (PolarView.demandView strong) .unit
+private abbrev recordValue : Expr :=
+  .record [(0,.lit (.int 1)),(1,.lam (.lit (.int 7)))]
+private abbrev pick (reverse : Bool) : Expr :=
+  if reverse then .caseE (.lit .unit) [(.wildcard,.var 2),(.wildcard,.var 1)]
+  else .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 2)]
+private abbrev term (reverse : Bool) : Expr :=
+  .lam (.app (pick reverse) (.app (.var 3) recordValue))
+
+/-- The branches may demand different fields and different strengths at
+the same field. Swapping the branches must not affect typability. -/
+theorem different_closed_records_type (disjoint reverse : Bool) :
+    Typing (env disjoint) (term reverse) (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: (env disjoint).locals.map Binding.signature
+  have weakBranch : LocalTyping [] ctx (.var 1) (.arrow weak .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have strongBranch : LocalTyping [] ctx (.var 2) chosen := by
+    cases disjoint
+    · exact LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+    · let wanted : Demand := .record (.cons 0 .int (.cons 1 (.arrow .unit .int) .nil))
+      have raw : LocalTyping [] ctx (.var 2) (.arrow wanted .unit : MonoTy) :=
+        LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+      exact LocalTyping.subsume raw (FunctionOrder.arrow_domain .unit
+        (fun k q seen => PolarView.demandView_guarantees strong CastTable.empty k q
+          ((GroundCheck.accepts_iff strong wanted).mp rfl k q seen)))
+  have weakBranch' : LocalTyping [] ctx (.var 1) chosen :=
+    LocalTyping.subsume weakBranch (FunctionOrder.arrow_domain .unit
+      (fun k q seen => PolarView.demandView_guarantees strong CastTable.empty k q
+        ((GroundCheck.accepts_iff strong weak).mp rfl k q seen)))
+  have selected : LocalTyping [] ctx (pick reverse) chosen := by
+    cases reverse
+    · exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+        (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+        (ArmsTyping.cons (locals := []) rfl weakBranch'
+          (ArmsTyping.cons (locals := []) rfl strongBranch ArmsTyping.nil))
+    · exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+        (.inl ⟨(.wildcard,.var 2),List.mem_cons_self,rfl⟩)
+        (ArmsTyping.cons (locals := []) rfl strongBranch
+          (ArmsTyping.cons (locals := []) rfl weakBranch' ArmsTyping.nil))
+  let substId : (p : Polarity) → Fin 1 → Ty Empty p := fun p _ =>
+    match p with | .producer => strong | .demand => PolarView.demandView strong
+  have useId : Signature.Instance ClosedRecordBoundary.idSig (.arrow (PolarView.demandView strong) strong) :=
+    ⟨substId,fun _ => PolarView.demandView_guarantees strong,by simp [ClosedRecordBoundary.idSig],rfl⟩
+  have ident : LocalTyping [] ctx (.var 3) (.arrow (PolarView.demandView strong) strong : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature useId)
+  have recTyped : LocalTyping [] ctx recordValue strong :=
+    LocalTyping.record (FieldsTyping.cons (LocalTyping.lit (value := .int 1))
+      (FieldsTyping.cons (LocalTyping.lam (LocalTyping.lit (value := .int 7))) FieldsTyping.nil))
+  have fits := (GroundCheck.accepts_iff strong (PolarView.demandView strong)).mp rfl
+  exact LocalTyping.lam (LocalTyping.app selected
+    (LocalTyping.check (LocalTyping.app ident (LocalTyping.check recTyped fits)) fits))
+
+private def decision (disjoint reverse : Bool) : Bool :=
+  (SharedSourceChecksC711.raw (env disjoint) (term reverse)).any (fun s => GraphNormalize.decision s == some true)
+
+theorem different_closed_records_decided (disjoint reverse : Bool) :
+    decision disjoint reverse = true := by cases disjoint <;> cases reverse <;> cbv
+
+theorem different_closed_records_return_principal (disjoint reverse : Bool) :
+    ∃ s, Impl.infer (env disjoint) (term reverse) = .ok s ∧
+      ∀ t, Typing (env disjoint) (term reverse) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have returned : (match Impl.infer (env disjoint) (term reverse) with
+      | .ok _ => true | .error _ => false) = true := by
+    cases disjoint <;> cases reverse <;> cbv
+  cases actual : Impl.infer (env disjoint) (term reverse) with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ actual⟩
+  | error _ => rw [actual] at returned; contradiction
+
+#print axioms different_closed_records_type
+#print axioms different_closed_records_decided
+#print axioms different_closed_records_return_principal
+
+end Yulang.Goal.ClosedRecordBranches
+
+namespace Yulang.Goal.ClosedCallbackOutputs
+
+private abbrev fieldArg (a b : AnnotationTy (Fin 0)) : AnnotationTy (Fin 0) :=
+  .record [(1,.arrow a b)]
+private abbrev env (last : AnnotationTy (Fin 0)) : Env :=
+  ⟨[⟨0,.arrow (fieldArg .bool .int) .unit⟩,
+    ⟨0,.arrow (fieldArg .unit .bool) .unit⟩,
+    ClosedRecordBoundary.idSig,⟨0,.arrow .any last⟩],[]⟩
+private abbrev pick : Expr :=
+  .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 2)]
+private abbrev argument : Expr := .app (.var 3) (.record [(1,.var 4)])
+private abbrev term : Expr := .lam (.app pick argument)
+private abbrev common : MonoTy := .record (.cons 1 (.arrow .any .never) .nil)
+
+/-- Neither branch's original callback suffices as the shared callback.
+The source carries a callable, not an uninhabited record. Only its
+result is bottom. This derivation does not use the solver. -/
+theorem differing_callback_results_typed : Typing (env .never) term (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: (env .never).locals.map Binding.signature
+  let first : Demand := .record (.cons 1 (.arrow .bool .int) .nil)
+  let second : Demand := .record (.cons 1 (.arrow .unit .bool) .nil)
+  let out : MonoTy := .arrow (PolarView.demandView common) .unit
+  have branch {n : Nat} {need : Demand}
+      (read : LocalTyping [] ctx (.var n) (.arrow need .unit : MonoTy))
+      (fits : Accepts CastTable.empty common need) :
+      LocalTyping [] ctx (.var n) out :=
+    LocalTyping.subsume read (FunctionOrder.arrow_domain .unit
+      (fun k q seen => PolarView.demandView_guarantees common CastTable.empty k q (fits k q seen)))
+  have F : LocalTyping [] ctx (.var 1) (.arrow first .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have G : LocalTyping [] ctx (.var 2) (.arrow second .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have choose : LocalTyping [] ctx pick out :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl (branch F ((GroundCheck.accepts_iff _ _).mp rfl))
+        (ArmsTyping.cons (locals := []) rfl (branch G ((GroundCheck.accepts_iff _ _).mp rfl)) ArmsTyping.nil))
+  let a : (p : Polarity) → Fin 1 → Ty Empty p := fun p _ =>
+    match p with | .producer => common | .demand => PolarView.demandView common
+  have idAt : Signature.Instance ClosedRecordBoundary.idSig (.arrow (PolarView.demandView common) common) :=
+    ⟨a,fun _ => PolarView.demandView_guarantees common,by simp [ClosedRecordBoundary.idSig],rfl⟩
+  have ident : LocalTyping [] ctx (.var 3)
+      (.arrow (PolarView.demandView common) common : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature idAt)
+  have callback : LocalTyping [] ctx (.var 4) (.arrow .any .never : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have field : LocalTyping [] ctx (.record [(1,.var 4)]) common :=
+    LocalTyping.record (FieldsTyping.cons callback FieldsTyping.nil)
+  have ok := (GroundCheck.accepts_iff common (PolarView.demandView common)).mp rfl
+  exact LocalTyping.lam (LocalTyping.app choose
+    (LocalTyping.check (LocalTyping.app ident (LocalTyping.check field ok)) ok))
+
+theorem differing_callback_results_return_principal :
+    ∃ s, Impl.infer (env .never) term = .ok s ∧
+      ∀ t, Typing (env .never) term t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have yes : (Impl.infer (env .never) term).isOk = true := by cbv
+  cases got : Impl.infer (env .never) term with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+  | error _ => rw [got] at yes; contradiction
+
+theorem differing_callback_control_not_typable : ¬ ∃ t, Typing (env .int) term t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+#guard (SharedSourceChecksC711.raw (env .never) term).any
+  (fun s => GraphNormalize.decision s == some true)
+#guard (SharedSourceChecksC711.raw (env .int) term).any
+  (fun s => GraphNormalize.decision s == some false)
+#guard !(Impl.infer (env .int) term).isOk
+
+#print axioms differing_callback_results_typed
+#print axioms differing_callback_results_return_principal
+#print axioms differing_callback_control_not_typable
+
+end Yulang.Goal.ClosedCallbackOutputs
