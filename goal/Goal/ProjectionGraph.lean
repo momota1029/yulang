@@ -1,3 +1,4 @@
+import Goal.ArrowOrderExact
 import Goal.GraphDemandStructure
 import Goal.CloseWrittenType
 import Goal.GroundCheck
@@ -2033,6 +2034,882 @@ theorem ClosedCallDomain.normalize_observations (t : MonoTy) (k : Nat) (q : Prob
     q.holdsAt CastTable.empty k t ↔
       q.holdsAt CastTable.empty k ((ClosedCallDomain.normalize t).ty .producer) :=
   normalizes_all_domain_types t k q
+
+/-- With the depth held fixed, an additive-free reference type has an exact
+cast transport: covering its empty-table observations is enough to cover
+its observations in any table. In an arrow, only the result is transported
+recursively. The formal is compared in the empty table at the preceding
+depth, where the reference formal itself can be used as the test argument. -/
+private theorem rigid_transport_at (s : MonoTy) (shape : EndpointShape) (k : Nat)
+    (fit : CoversAt k s (shape.ty .producer)) (c : CastTable) (q : Probe)
+    (seen : q.holdsAt c k (shape.ty .producer)) : q.holdsAt c k s := by
+  cases s with
+  | param i => exact nomatch i
+  | never => exact FunctionOrder.neverProbe _ _ _
+  | union l r =>
+    obtain ⟨hasL,hasR⟩ := (covers_at_union k l r (shape.ty .producer)).mp fit
+    have hl := rigid_transport_at l shape k hasL c q seen
+    have hr := rigid_transport_at r shape k hasR c q seen
+    cases k <;> cases q <;> first | exact True.intro | exact ⟨hl,hr⟩
+  | _ =>
+    cases shape
+    case any =>
+      have eq : q = .trivial := by cases k <;> cases q <;> first | rfl | contradiction
+      subst q
+      exact CastExtension.triv _ _ _
+    case never =>
+      first
+      | have no := fit .records (FunctionOrder.neverProbe _ _ _); cases k <;> contradiction
+      | have no := fit .int (FunctionOrder.neverProbe _ _ _); cases k <;> contradiction
+    case arrow si so =>
+      first
+      | rename_i sourceIn sourceOut
+        change CoversAt k (.arrow sourceIn sourceOut : MonoTy) ((EndpointShape.arrow si so).ty .producer) at fit
+        cases q <;> try solve | (cases k <;> first | exact True.intro | cases seen)
+        case call argument obs =>
+          cases k with
+          | zero =>
+            exact ⟨True.intro,rigid_transport_at sourceOut so 0
+              ((covers_at_arrow_zero _ _ _ _).mp fit) c obs seen.2⟩
+          | succ j =>
+            obtain ⟨form,result⟩ := (covers_at_arrow_succ j _ _ _ _).mp fit
+            exact ⟨fun z required => seen.1 z
+              ((endpoint_probes si .producer .demand CastTable.empty j z).mp (form z required)),
+              rigid_transport_at sourceOut so (j+1) result c obs seen.2⟩
+      | have no := fit (.call .never .trivial) (sees_head_at (.arrow si so) .function rfl k)
+        cases k <;> contradiction
+    case emptyRecord =>
+      have got := fit .records (sees_head_at .emptyRecord .record rfl k)
+      cases k <;> cases q <;> first | exact True.intro | exact got | cases seen
+    case recordField key field rest =>
+      first
+      | rename_i source
+        change CoversAt k (.record source : MonoTy)
+          (.record ((EndpointShape.recordField key field rest).row .producer)) at fit
+        change q.holdsAt c k
+          (.record ((EndpointShape.recordField key field rest).row .producer)) at seen
+        cases q <;> try solve | (cases k <;> first | exact True.intro | cases seen)
+        case field label payload =>
+          let shape := EndpointShape.recordField key field rest
+          obtain ⟨d,read,holds⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+          obtain ⟨u,loc,hyp⟩ := (covers_at_record k _ _).mp fit label d read
+          have readShape : (shape.lookup label).map (EndpointShape.ty .producer) = some d := by
+            rw [← lookup_row]; exact read
+          cases take : shape.lookup label with
+          | none => simp [take] at readShape
+          | some sub =>
+            simp [take] at readShape
+            subst d
+            have decreases := GroundCheck.fieldNodeCount _ _ _ loc
+            exact (CastExtension.holds_field _ _ _ _ _).mpr
+              ⟨u,loc,rigid_transport_at u sub k hyp c payload holds⟩
+      | have no := fit .records (sees_head_at (.recordField key field rest) .record rfl k)
+        cases k <;> contradiction
+    all_goals
+      first
+      | solve
+        | have h := fit .int (sees_head_at .int .int rfl k)
+          cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty] at h <;> exact seen
+      | solve
+        | have h := fit .bool (sees_head_at .bool .bool rfl k)
+          cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty] at h <;> exact seen
+      | solve
+        | have h := fit .unit (sees_head_at .unit .unit rfl k)
+          cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty] at h <;> exact seen
+      | solve
+        | rename_i family
+          have h := fit (.nominal family) (sees_head_at (.nominal family) (.nominal family) rfl k)
+          cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty] at h <;> subst_vars <;> exact seen
+termination_by GroundCheck.nodeCount s
+decreasing_by
+  all_goals simp_wf; subst_vars; try simp only [GroundCheck.nodeCount]; omega
+
+/-- Normalize a written argument only on the empty-table side of a call.
+The transport conclusion concerns the normalized reference, not the original
+type with a nonempty cast table. -/
+theorem ClosedCallDomain.transport_at (t s : MonoTy) (k : Nat)
+    (fit : ∀ q : Probe, q.holdsAt CastTable.empty k t → q.holdsAt CastTable.empty k s)
+    (c : CastTable) (q : Probe) :
+    q.holdsAt c k ((ClosedCallDomain.normalize t).ty .producer) → q.holdsAt c k s :=
+  rigid_transport_at s (ClosedCallDomain.normalize t) k
+    (fun q holds => fit q ((ClosedCallDomain.normalize_observations t k q).mpr holds)) c q
+
+/-- A genuine fixed-table arrow comparison, retaining casts recursively
+in both the normalized argument and the result. -/
+theorem accepts_cast_arrow_iff (c : CastTable) (pIn : Demand) (pOut : MonoTy)
+    (dIn : MonoTy) (dOut : Demand) :
+    Accepts c (.arrow pIn pOut) (.arrow dIn dOut) ↔
+      Accepts c ((ClosedCallDomain.normalize dIn).ty .producer) pIn ∧ Accepts c pOut dOut := by
+  constructor
+  · intro all
+    refine ⟨?_,FunctionOrder.arrow_output _ _ _ _ _ all⟩
+    intro k q seen
+    have trivialResult := CastExtension.triv CastTable.empty (k+1) dOut
+    exact (all (k+1) (.call ((ClosedCallDomain.normalize dIn).ty .producer) .trivial)
+      ⟨fun obs has => (ClosedCallDomain.normalize_observations dIn k obs).mp has,
+        trivialResult⟩).1 q seen
+  · rintro ⟨fits,out⟩ k q seen
+    cases q <;> try solve | (cases k <;> exact seen)
+    case call arg obs =>
+      cases k with
+      | zero => exact ⟨True.intro,out 0 obs seen.2⟩
+      | succ k =>
+        exact ⟨fun z need => ClosedCallDomain.transport_at dIn arg k seen.1 c z (fits k z need),
+          out (k+1) obs seen.2⟩
+
+namespace ClosedCastPlan
+
+/-- A fixed closed comparison either has a structural obstruction or
+requires a finite conjunction of directed atomic casts. `none` means
+impossible in every table, not that the comparison timed out. -/
+abbrev Plan := Option (List (Head × Head))
+
+def Holds (c : CastTable) : Plan → Prop
+  | none => False
+  | some pairs => ∀ pair ∈ pairs, c pair.1 pair.2
+
+private def both : Plan → Plan → Plan
+  | some one,some two => some (one ++ two)
+  | _,_ => none
+
+@[simp] theorem holds_both (c : CastTable) (a b : Plan) :
+    Holds c (both a b) ↔ Holds c a ∧ Holds c b := by
+  cases a <;> cases b <;> try solve | simp [both,Holds]
+  case some.some a b =>
+    change (∀ p ∈ a++b, c p.1 p.2) ↔ (∀ p ∈ a, c p.1 p.2) ∧ ∀ p ∈ b, c p.1 p.2
+    exact List.forall_mem_append
+
+private def noCast : Plan := some []
+
+private theorem holds_noCast (c : CastTable) : Holds c noCast := by simp [Holds,noCast]
+
+private def sameHead : Head → Head → Bool
+  | .int,.int | .bool,.bool | .unit,.unit => true
+  | .nominal i,.nominal j => i == j
+  | _,_ => false
+
+private theorem same_head_exact (i j : Head) : sameHead i j = true ↔ i=j := by
+  cases i <;> cases j <;> simp [sameHead]
+
+private def edge (source target : Head) : Plan :=
+  if sameHead source target then noCast else some [(source,target)]
+
+private theorem holds_edge (c : CastTable) (source target : Head) :
+    Holds c (edge source target) ↔ source=target ∨ c source target := by
+  by_cases eq : source=target
+  · have yes := (same_head_exact source target).mpr eq
+    rw [edge,ite_eq_left yes]
+    exact ⟨fun _ => .inl eq,fun _ => holds_noCast _⟩
+  · have no : sameHead source target = false := by
+      cases h : sameHead source target with
+      | false => rfl
+      | true => exact False.elim (eq ((same_head_exact source target).mp h))
+    simp [edge,no,Holds,eq]
+
+private def atomic {p : Polarity} : Ty Empty p → Option Head
+  | .int => some .int
+  | .bool => some .bool
+  | .unit => some .unit
+  | .nominal f => some (.nominal f)
+  | _ => none
+
+private def headTy (p : Polarity) : Head → Ty Empty p
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .nominal f => .nominal f
+
+private def headProbe : Head → Probe
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .nominal f => .nominal f
+
+private theorem sees_atom (c : CastTable) (p : Polarity) (s d : Head) (k : Nat) :
+    (headProbe d).holdsAt c k (headTy p s) ↔ s=d ∨ c s d := by
+  cases s <;> cases d <;> cases k <;> simp [headProbe,headTy,Probe.holdsAt,Probe.step]
+
+private theorem wants_atom (p : Polarity) (d : Head) (k : Nat) (q : Probe) :
+    q.holdsAt CastTable.empty k (headTy p d) ↔ q=.trivial ∨ q=headProbe d := by
+  cases d <;> cases k <;> cases q <;> simp [headProbe,headTy,Probe.holdsAt,Probe.step,CastTable.empty,eq_comm]
+
+private theorem atomic_accepts (c : CastTable) (s d : Head) :
+    Accepts c (headTy .producer s) (headTy .demand d) ↔ s=d ∨ c s d := by
+  refine ⟨fun h => (sees_atom c .producer s d 0).mp
+    (h 0 (headProbe d) ((wants_atom .demand d 0 _).mpr (.inr rfl))),?_⟩
+  intro fit k q seen
+  rcases (wants_atom .demand d k q).mp seen with stub | actual
+  · subst q
+    exact CastExtension.triv _ _ _
+  · subst q
+    exact (sees_atom c .producer s d k).mpr fit
+
+mutual
+  /-- Record rows count their own wrapper. The comparison measure
+  strictly decreases after exposing a field or a call. -/
+  private def mass {p : Polarity} : Ty Empty p → Nat
+    | .arrow a b => 1+mass a+mass b
+    | .union a b => 1+mass a+mass b
+    | .inter a b => 1+mass a+mass b
+    | .record r => rowMass r
+    | _ => 1
+  private def rowMass {p : Polarity} : RecordTy Empty p → Nat
+    | .nil => 1
+    | .cons _ field rest => 1+mass field+rowMass rest
+end
+
+private theorem endpoint_mass (s : EndpointShape) :
+    (∀ p, mass (s.ty p) ≤ s.nodes) ∧
+      (∀ p, rowMass (s.row p) ≤ s.nodes) := by
+  induction s with
+  | arrow a b ha hb =>
+    refine ⟨fun p => ?_,fun p => ?_⟩
+    · cases p with
+      | producer =>
+        have da := ha.1 .demand
+        have db := hb.1 .producer
+        change 1 + mass (a.ty .demand) + mass (b.ty .producer) ≤ 1 + a.nodes + b.nodes
+        omega
+      | demand =>
+        have da := ha.1 .producer
+        have db := hb.1 .demand
+        change 1 + mass (a.ty .producer) + mass (b.ty .demand) ≤ 1 + a.nodes + b.nodes
+        omega
+    · simp only [EndpointShape.row,rowMass,EndpointShape.nodes]; omega
+  | recordField f t r ht hr =>
+    constructor <;> intro p
+    · have x := ht.1 p
+      have y := hr.2 p
+      simp only [EndpointShape.ty,mass,rowMass,EndpointShape.nodes]; omega
+    · have x := ht.1 p
+      have y := hr.2 p
+      simp only [EndpointShape.row,rowMass,EndpointShape.nodes]; omega
+  | _ => exact ⟨fun _ => Nat.le_refl _,fun _ => Nat.le_refl _⟩
+
+private theorem normalized_mass {p : Polarity} (t : Ty Empty p) :
+    (normalizeDomain t).nodes ≤ mass t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => (normalizeDomain t).nodes ≤ mass t)
+    (motive_2 := fun _ r => (normalizeDomainRow r).nodes ≤ rowMass r)
+    (t := t)
+  case param => intro _ impossible; exact nomatch impossible
+  case union =>
+    intro l r hl hr
+    have pair := (combined_nodes_le (normalizeDomain l) (normalizeDomain r)).1
+    simp only [normalizeDomain,mass]
+    omega
+  case inter =>
+    intro l r hl hr
+    have pair := (combined_nodes_le (normalizeDomain l) (normalizeDomain r)).2.1
+    simp only [normalizeDomain,mass]
+    omega
+  case arrow =>
+    intro _ d r hd hr
+    simp only [normalizeDomain,EndpointShape.nodes,mass]
+    omega
+  case record =>
+    intro _ r hr
+    exact hr
+  case cons =>
+    intro _ _ v r hv hr
+    simp only [normalizeDomainRow,EndpointShape.nodes,rowMass]
+    omega
+  all_goals intros; exact Nat.le_refl _
+
+private theorem normalize_comparison_mass (t : MonoTy) :
+    mass ((ClosedCallDomain.normalize t).ty .producer) ≤ mass t :=
+  Nat.le_trans ((endpoint_mass (normalizeDomain t)).1 .producer) (normalized_mass t)
+
+private theorem field_mass {p : Polarity} (fields : RecordTy Empty p)
+    (label : Nat) (t : Ty Empty p) (found : CastExtension.fieldAt fields label = some t) :
+    mass t < rowMass fields := by
+  revert label t
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ r => ∀ label t, CastExtension.fieldAt r label = some t → mass t < rowMass r)
+    (t := fields)
+  all_goals try (intros; exact True.intro)
+  case nil => intro _ _ _ bad; simp [CastExtension.fieldAt] at bad
+  case cons =>
+    intro mode key val tail _ ih label t found
+    by_cases same : key=label
+    · simp [CastExtension.fieldAt,same] at found
+      subst t
+      simp only [rowMass]; omega
+    · have smaller := ih label t (by simpa [CastExtension.fieldAt,same] using found)
+      simp only [rowMass]; omega
+
+private def collect (get : Nat → Plan) : List Nat → Plan
+  | [] => noCast
+  | l::rest => both (get l) (collect get rest)
+
+private theorem holds_collect (c : CastTable) (get : Nat → Plan) (ls : List Nat) :
+    Holds c (collect get ls) ↔ ∀ l ∈ ls, Holds c (get l) := by
+  induction ls with
+  | nil => simp [collect,holds_noCast]
+  | cons l ls ih => simp [collect,ih]
+
+private def fieldPlan (recurse : MonoTy → Demand → Plan)
+    (actual : RecordTy Empty .producer) (required : RecordTy Empty .demand) (label : Nat) :
+    Plan :=
+  match CastExtension.fieldAt required label with
+  | none => noCast
+  | some d =>
+    match CastExtension.fieldAt actual label with
+    | none => none
+    | some p => recurse p d
+
+/-- The counter is a strictly decreasing size of the two written
+types, including normalized call formals, not a solver resource cap. -/
+private def compileAt : Nat → MonoTy → Demand → Plan
+  | 0,_,_ => none
+  | fuel+1,s,d =>
+    match s,d with
+    | .never,_ => noCast
+    | .union a b,_ => both (compileAt fuel a d) (compileAt fuel b d)
+    | _,.any => noCast
+    | _,.inter a b => both (compileAt fuel s a) (compileAt fuel s b)
+    | .arrow ip op,.arrow id od =>
+      both (compileAt fuel ((ClosedCallDomain.normalize id).ty .producer) ip)
+        (compileAt fuel op od)
+    | .record fs,.record gs =>
+      collect (fieldPlan (compileAt fuel) fs gs) (GroundCheck.labels gs)
+    | _,_ =>
+      match atomic s,atomic d with
+      | some a,some b => edge a b
+      | _,_ => none
+
+private def FieldChecks (c : CastTable) (s : RecordTy Empty .producer)
+    (d : RecordTy Empty .demand) : Prop :=
+  ∀ label needed, CastExtension.fieldAt d label = some needed →
+    ∃ got, CastExtension.fieldAt s label = some got ∧ Accepts c got needed
+
+private theorem cast_record_iff (c : CastTable) (s : RecordTy Empty .producer)
+    (d : RecordTy Empty .demand) :
+    Accepts c (.record s) (.record d) ↔ FieldChecks c s d := by
+  constructor
+  · intro whole f needed appears
+    have someProbe := whole 0 (.field f .trivial)
+      ((CastExtension.holds_field _ _ _ _ _).mpr ⟨needed,appears,CastExtension.triv _ _ _⟩)
+    obtain ⟨got,read,_⟩ := (CastExtension.holds_field _ _ _ _ _).mp someProbe
+    refine ⟨got,read,?_⟩
+    intro k q seen
+    obtain ⟨again,located,seenWithCast⟩ := (CastExtension.holds_field _ _ _ _ _).mp
+      (whole k (.field f q) ((CastExtension.holds_field _ _ _ _ _).mpr ⟨needed,appears,seen⟩))
+    rw [read] at located
+    cases located
+    exact seenWithCast
+  · intro field k q seen
+    cases q <;> try (cases k <;> exact seen)
+    case field name test =>
+      obtain ⟨needed,listed,pass⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+      obtain ⟨got,read,works⟩ := field name needed listed
+      exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨got,read,works k test pass⟩
+
+private theorem record_compiles (c : CastTable) (fuel : Nat) (s : RecordTy Empty .producer)
+    (d : RecordTy Empty .demand)
+    (ih : ∀ a b, mass a+mass b < fuel → (Holds c (compileAt fuel a b) ↔ Accepts c a b))
+    (room : rowMass s+rowMass d < fuel+1) :
+    Holds c (collect (fieldPlan (compileAt fuel) s d) (GroundCheck.labels d)) ↔
+      FieldChecks c s d := by
+  rw [holds_collect]
+  constructor
+  · intro all label needed read
+    have h := all label (GroundCheck.foundLabel d label needed read)
+    cases got : CastExtension.fieldAt s label with
+    | none => simp [fieldPlan,read,got,Holds] at h
+    | some a =>
+      have x := field_mass s label a got
+      have y := field_mass d label needed read
+      exact ⟨a,rfl,(ih a needed (by omega)).mp (by simpa only [fieldPlan,read,got] using h)⟩
+  · intro all label _
+    cases read : CastExtension.fieldAt d label with
+    | none => simpa only [fieldPlan,read] using holds_noCast c
+    | some needed =>
+      obtain ⟨a,got,h⟩ := all label needed read
+      have x := field_mass s label a got
+      have y := field_mass d label needed read
+      simpa only [fieldPlan,read,got] using (ih a needed (by omega)).mpr h
+
+private theorem reject_probe (c : CastTable) {s : MonoTy} {d : Demand} (q : Probe)
+    (asked : q.holdsAt CastTable.empty 0 d) (absent : ¬ q.holdsAt c 0 s) : ¬ Accepts c s d :=
+  fun yes => absent (yes 0 q asked)
+
+set_option linter.unusedSimpArgs false in
+private theorem compile_depth_exact (c : CastTable) (fuel : Nat) (s : MonoTy) (d : Demand)
+    (room : mass s+mass d < fuel) :
+    Holds c (compileAt fuel s d) ↔ Accepts c s d := by
+  induction fuel generalizing s d with
+  | zero => omega
+  | succ fuel ih =>
+    cases s
+    case never =>
+      exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => holds_noCast _⟩
+    case param empty => exact nomatch empty
+    case union a b =>
+      simp only [mass] at room
+      rw [compileAt,holds_both,ih a d (by omega),ih b d (by omega),Order.accepts_union_iff]
+    all_goals cases d
+    all_goals try (rename_i impossible; exact Empty.elim impossible)
+    all_goals try solve
+      | exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => holds_noCast _⟩
+    all_goals try solve
+      | have split (s : MonoTy) (a b : Demand)
+          (eq : compileAt (fuel+1) s (.inter a b) = both (compileAt fuel s a) (compileAt fuel s b))
+          (room : mass s + mass (.inter a b) < fuel+1) :
+          Holds c (compileAt (fuel+1) s (.inter a b)) ↔ Accepts c s (.inter a b) := by
+           simp only [mass] at room
+           rw [eq,holds_both,ih s a (by omega),ih s b (by omega),Order.accepts_inter_iff]
+        apply split
+        · rfl
+        · assumption
+    case arrow.arrow a b x y =>
+      change Demand at a
+      change MonoTy at x
+      have shrink := normalize_comparison_mass x
+      change (1 + @mass .demand a + @mass .producer b) +
+        (1 + @mass .producer x + @mass .demand y) < fuel+1 at room
+      have left := ih ((ClosedCallDomain.normalize x).ty .producer) a (by omega)
+      have right := ih b y (by omega)
+      exact (holds_both c _ _).trans ((and_congr left right).trans (accepts_cast_arrow_iff _ _ _ _ _).symm)
+    case record.record fs gs =>
+      simp only [compileAt,cast_record_iff]
+      exact record_compiles _ _ _ _ ih (by exact room)
+    all_goals first
+      | exact (holds_edge _ _ _).trans (atomic_accepts _ _ _).symm
+      | change False ↔ Accepts c _ _
+        refine ⟨False.elim,?_⟩
+        first
+        | solve
+          | apply reject_probe c .records <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply reject_probe c .int <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply reject_probe c .bool <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply reject_probe c .unit <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply reject_probe c (.call .never .trivial)
+            · exact ⟨True.intro,CastExtension.triv CastTable.empty 0 _⟩
+            · simp [Probe.holdsAt,Probe.step]
+        | solve
+          | rename_i i
+            apply reject_probe c (.nominal i) <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+
+/-- Compile every closed producer/demand pair, including nested additive
+formals. The plan does not read a cast table or enumerate candidates. -/
+def compile (s : MonoTy) (d : Demand) : Plan :=
+  compileAt (mass s+mass d+1) s d
+
+theorem exact_in_table (c : CastTable) (s : MonoTy) (d : Demand) :
+    Holds c (compile s d) ↔ Accepts c s d :=
+  compile_depth_exact _ _ _ _ (Nat.lt_succ_self _)
+
+/-- Returning none is an actual universal obstruction; otherwise the
+listed relation is itself a witnessing and least cast table. -/
+theorem no_plan_iff (s : MonoTy) (d : Demand) :
+    compile s d = none ↔ ∀ c : CastTable, ¬ Accepts c s d := by
+  constructor
+  · intro shape c fits
+    have h := (exact_in_table c s d).mpr fits
+    rw [shape] at h
+    exact h
+  · intro fails
+    cases list : compile s d with
+    | none => rfl
+    | some edges =>
+      exact False.elim (fails (fun a b => (a,b) ∈ edges)
+        ((exact_in_table _ _ _).mp (by
+          rw [list]; rintro ⟨a,b⟩ m; exact m)))
+
+private def sameEdge (a b : Head × Head) : Bool :=
+  sameHead a.1 b.1 && sameHead a.2 b.2
+
+private theorem same_edge_exact (a b : Head × Head) :
+    sameEdge a b = true ↔ a=b := by
+  rcases a with ⟨a₁,a₂⟩
+  rcases b with ⟨b₁,b₂⟩
+  simp [sameEdge,same_head_exact]
+
+private theorem member_test (edges : List (Head × Head)) (e : Head × Head) :
+    edges.any (sameEdge e) = true ↔ e ∈ edges := by
+  simp only [List.any_eq_true,same_edge_exact]
+  constructor
+  · rintro ⟨_,seen,rfl⟩
+    exact seen
+  · intro seen
+    exact ⟨_,seen,rfl⟩
+
+/-- A single finite membership comparison tests implication across *all*
+tables. If the premise has a plan, its own edge relation is the smallest
+table making it true. The direction of the arguments is logical implication. -/
+def implies : Plan → Plan → Bool
+  | none,_ => true
+  | some _,none => false
+  | some premise,some conclusion =>
+    conclusion.all (fun e => premise.any (sameEdge e))
+
+theorem implies_exact (premise conclusion : Plan) :
+    implies premise conclusion = true ↔
+      ∀ c : CastTable, Holds c premise → Holds c conclusion := by
+  cases premise with
+  | none =>
+    simp [implies,Holds]
+  | some p =>
+    cases conclusion with
+    | none =>
+      refine ⟨fun no => False.elim (Bool.false_ne_true no),fun h => ?_⟩
+      exact False.elim (h (fun a b => (a,b) ∈ p) (fun ⟨_,_⟩ found => found))
+    | some q =>
+      simp only [implies,List.all_eq_true,member_test]
+      constructor
+      · intro included table seen e listed
+        exact seen e (included e listed)
+      · intro transfer e listed
+        exact transfer (fun a b => (a,b) ∈ p) (fun ⟨_,_⟩ present => present) e listed
+
+theorem subtype_via_plans (source target : MonoTy) :
+    Subtype source target ↔
+      ∀ d : Demand, implies (compile target d) (compile source d) = true := by
+  constructor
+  · intro sub d
+    apply (implies_exact _ _).mpr
+    intro c plan
+    exact (exact_in_table _ _ _).mpr (sub c d ((exact_in_table _ _ _).mp plan))
+  · intro all c d haveTarget
+    exact (exact_in_table _ _ _).mp
+      ((implies_exact _ _).mp (all d) c ((exact_in_table _ _ _).mpr haveTarget))
+
+/-- Applying the call-argument normalization to a rigid type changes
+neither of its cast observations. This says nothing corresponding about
+an arbitrary producer whose original form contains additions. -/
+theorem rigid_normalize_cast (r : ClosedCallDomain) (c : CastTable) (k : Nat) (q : Probe) :
+    q.holdsAt c k ((ClosedCallDomain.normalize (r.ty .producer)).ty .producer) ↔
+      q.holdsAt c k (r.ty .producer) := by
+  constructor
+  · exact ClosedCallDomain.transport_at (r.ty .producer) (r.ty .producer) k (fun _ h => h) c q
+  · exact rigid_transport_at _ r k (fun obs h => (ClosedCallDomain.normalize_observations _ k obs).mp h) c q
+
+private def Satisfies (c : CastTable) (p : MonoTy) (pieces : List EndpointShape) : Prop :=
+  ∀ r ∈ pieces, Accepts c p (r.ty .demand)
+
+private theorem satisfies_union (c : CastTable) (l r : MonoTy) (pieces : List EndpointShape) :
+    Satisfies c (.union l r) pieces ↔ Satisfies c l pieces ∧ Satisfies c r pieces := by
+  simp [Satisfies,Order.accepts_union_iff,forall_and]
+
+private def arrowPieces (arg : EndpointShape) (pieces : List EndpointShape) : List EndpointShape :=
+  .arrow arg .any :: pieces.map (EndpointShape.arrow arg)
+
+private theorem arrow_retention (c : CastTable) (a : Demand) (b : MonoTy)
+    (arg out : EndpointShape) :
+    Accepts c (.arrow a b) ((EndpointShape.arrow arg out).ty .demand) ↔
+      Accepts c (arg.ty .producer) a ∧ Accepts c b (out.ty .demand) := by
+  change Accepts c (.arrow a b) (.arrow (arg.ty .producer) (out.ty .demand)) ↔ _
+  rw [accepts_cast_arrow_iff]
+  constructor
+  · rintro ⟨input,result⟩
+    exact ⟨fun k q asked => (rigid_normalize_cast arg c k q).mp (input k q asked),result⟩
+  · rintro ⟨input,result⟩
+    exact ⟨fun k q asked => (rigid_normalize_cast arg c k q).mpr (input k q asked),result⟩
+
+private theorem factor_arrow (c : CastTable) (s arg : MonoTy) (out : Demand)
+    (pieces : List EndpointShape)
+    (output : ∀ p, Accepts c p out ↔ Satisfies c p pieces) :
+    Accepts c s (.arrow arg out) ↔ Satisfies c s (arrowPieces (normalizeDomain arg) pieces) := by
+  have compare : ∀ fuel (s : MonoTy), GroundCheck.nodeCount s < fuel →
+      (Accepts c s (.arrow arg out) ↔ Satisfies c s (arrowPieces (normalizeDomain arg) pieces)) := by
+    intro fuel
+    induction fuel with
+    | zero => intro s impossible; omega
+    | succ fuel ih =>
+      intro s small
+      cases s with
+      | param name => exact nomatch name
+      | never => exact ⟨fun _ _ _ => Order.never_accepts_all_demands _ _,fun _ => Order.never_accepts_all_demands _ _⟩
+      | union l r =>
+        simp only [GroundCheck.nodeCount] at small
+        rw [Order.accepts_union_iff,satisfies_union,ih l (by omega),ih r (by omega)]
+      | arrow a b =>
+        apply Iff.trans (accepts_cast_arrow_iff c a b arg out)
+        rw [output b]
+        constructor
+        · rintro ⟨input,result⟩ r mem
+          rcases List.mem_cons.mp mem with hit | tail
+          · subst r
+            exact (arrow_retention _ _ _ _ _).mpr ⟨input,FunctionOrder.acceptsAny _ _⟩
+          · obtain ⟨d,used,rfl⟩ := List.mem_map.mp tail
+            exact (arrow_retention _ _ _ _ _).mpr ⟨input,result d used⟩
+        · intro all
+          refine ⟨((arrow_retention _ _ _ _ _).mp (all _ List.mem_cons_self)).1,?_⟩
+          intro r used
+          exact ((arrow_retention _ _ _ _ _).mp
+            (all _ (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨r,used,rfl⟩)))).2
+      | _ =>
+        constructor
+        · intro h
+          have impossible := h 0 (.call .never .trivial)
+            ⟨True.intro,CastExtension.triv CastTable.empty 0 out⟩
+          cases impossible
+        · intro h
+          have impossible := h _ List.mem_cons_self 0 (.call .never .trivial) ⟨True.intro,True.intro⟩
+          cases impossible
+  exact compare (GroundCheck.nodeCount s+1) s (Nat.lt_succ_self _)
+
+private def oneField (l : Nat) (r : EndpointShape) : EndpointShape := .recordField l r .emptyRecord
+
+private def atLabel (recur : Demand → List EndpointShape) (d : RecordTy Empty .demand) (l : Nat) :
+    List EndpointShape :=
+  match CastExtension.fieldAt d l with
+  | none => []
+  | some v => (recur v).map (oneField l)
+
+private def recordPieces (recur : Demand → List EndpointShape) (d : RecordTy Empty .demand) :
+    List EndpointShape :=
+  .emptyRecord :: (GroundCheck.labels d).flatMap (atLabel recur d)
+
+private theorem one_field_iff (c : CastTable) (s : RecordTy Empty .producer) (l : Nat) (r : EndpointShape) :
+    Accepts c (.record s) ((oneField l r).ty .demand) ↔
+      ∃ p, CastExtension.fieldAt s l = some p ∧ Accepts c p (r.ty .demand) := by
+  change Accepts c (.record s) (.record (.cons l (r.ty .demand) .nil)) ↔ _
+  rw [cast_record_iff]
+  constructor
+  · intro h
+    exact h l _ (by simp [CastExtension.fieldAt])
+  · rintro ⟨p,located,seen⟩ f need read
+    by_cases actual : l=f
+    · subst f
+      simp [CastExtension.fieldAt] at read
+      subst need
+      exact ⟨p,located,seen⟩
+    · simp [CastExtension.fieldAt,actual] at read
+
+private theorem factor_record (c : CastTable) (s : MonoTy) (d : RecordTy Empty .demand)
+    (recur : Demand → List EndpointShape)
+    (parts : ∀ l v, CastExtension.fieldAt d l = some v →
+      (∃ piece, piece ∈ recur v) ∧
+        ∀ p, Accepts c p v ↔ Satisfies c p (recur v)) :
+    Accepts c s (.record d) ↔ Satisfies c s (recordPieces recur d) := by
+  have compare : ∀ fuel (s : MonoTy), GroundCheck.nodeCount s < fuel →
+      (Accepts c s (.record d) ↔ Satisfies c s (recordPieces recur d)) := by
+    intro fuel
+    induction fuel with
+    | zero => intro s impossible; omega
+    | succ fuel ih =>
+      intro s small
+      cases s with
+      | param name => exact nomatch name
+      | never => exact ⟨fun _ _ _ => Order.never_accepts_all_demands _ _,fun _ => Order.never_accepts_all_demands _ _⟩
+      | union l r =>
+        simp only [GroundCheck.nodeCount] at small
+        rw [Order.accepts_union_iff,satisfies_union,ih l (by omega),ih r (by omega)]
+      | record fs =>
+        rw [cast_record_iff]
+        constructor
+        · intro all sh member
+          rcases List.mem_cons.mp member with early | late
+          · subst sh
+            apply (cast_record_iff _ _ .nil).mpr
+            intro f need impossible
+            simp [CastExtension.fieldAt] at impossible
+          · obtain ⟨l,_,listed⟩ := List.mem_flatMap.mp late
+            cases get : CastExtension.fieldAt d l with
+            | none => simp [atLabel,get] at listed
+            | some v =>
+              rw [atLabel,get] at listed
+              obtain ⟨r,part,rfl⟩ := List.mem_map.mp listed
+              obtain ⟨a,loc,valid⟩ := all l v get
+              exact (one_field_iff _ _ _ _).mpr ⟨a,loc,((parts l v get).2 a).mp valid r part⟩
+        · intro all l v found
+          obtain ⟨⟨w,written⟩,exactParts⟩ := parts l v found
+          have test (r : EndpointShape) (hit : r ∈ recur v) :
+              ∃ p, CastExtension.fieldAt fs l = some p ∧ Accepts c p (r.ty .demand) := by
+            apply (one_field_iff _ _ _ _).mp
+            apply all
+            apply List.mem_cons_of_mem
+            apply List.mem_flatMap.mpr
+            refine ⟨l,GroundCheck.foundLabel d l v found,?_⟩
+            rw [atLabel,found]
+            exact List.mem_map.mpr ⟨r,hit,rfl⟩
+          obtain ⟨p,read,_⟩ := test w written
+          refine ⟨p,read,(exactParts p).mpr ?_⟩
+          intro r hit
+          obtain ⟨again,loc,valid⟩ := test r hit
+          rw [read] at loc
+          cases loc
+          exact valid
+      | _ =>
+        constructor
+        · intro h
+          have no := h 0 .records True.intro
+          cases no
+        · intro h
+          have no := h _ List.mem_cons_self 0 .records True.intro
+          cases no
+  exact compare (GroundCheck.nodeCount s+1) s (Nat.lt_succ_self _)
+
+/-- Every written demand is equivalent, for every cast table and
+source producer, to a finite nonempty conjunction of rigid demand
+tests. A record marker is retained even when the row has no fields. -/
+private def piecesAt : Nat → Demand → List EndpointShape
+  | 0,_ => [.never]
+  | k+1,d =>
+    match d with
+    | .param i => nomatch i
+    | .any => [.any]
+    | .never => [.never]
+    | .int => [.int]
+    | .bool => [.bool]
+    | .unit => [.unit]
+    | .nominal f => [.nominal f]
+    | .inter a b => piecesAt k a ++ piecesAt k b
+    | .record fields => recordPieces (piecesAt k) fields
+    | .arrow d r => arrowPieces (normalizeDomain d) (piecesAt k r)
+
+private theorem pieces_nonempty (k : Nat) (d : Demand) :
+    ∃ piece, piece ∈ piecesAt k d := by
+  induction k generalizing d with
+  | zero => exact ⟨.never,List.mem_cons_self⟩
+  | succ k ih =>
+    cases d with
+    | param i => exact nomatch i
+    | inter a b =>
+      obtain ⟨p,got⟩ := ih a
+      exact ⟨p,List.mem_append_left _ got⟩
+    | _ => exact ⟨_,List.mem_cons_self⟩
+
+private theorem satisfies_single (c : CastTable) (p : MonoTy) (r : EndpointShape) :
+    Satisfies c p [r] ↔ Accepts c p (r.ty .demand) := by
+  simp [Satisfies]
+
+private theorem basis_depth_exact (c : CastTable) (k : Nat) (d : Demand)
+    (small : GroundCheck.nodeCount d < k) (p : MonoTy) :
+    Accepts c p d ↔ Satisfies c p (piecesAt k d) := by
+  induction k generalizing d p with
+  | zero => omega
+  | succ k ih =>
+    cases d with
+    | param i => exact nomatch i
+    | inter a b =>
+      simp only [GroundCheck.nodeCount] at small
+      simp only [Order.accepts_inter_iff,piecesAt,Satisfies,List.forall_mem_append]
+      exact and_congr (ih a (by omega) p) (ih b (by omega) p)
+    | arrow a b =>
+      simp only [GroundCheck.nodeCount] at small
+      exact factor_arrow c p a b (piecesAt k b) (fun want => ih b (by omega) want)
+    | record row =>
+      apply factor_record
+      intro l v found
+      have below := GroundCheck.fieldNodeCount row l v found
+      simp only [GroundCheck.nodeCount] at small
+      exact ⟨pieces_nonempty k v,fun p => ih v (by omega) p⟩
+    | int => exact (satisfies_single c p .int).symm
+    | bool => exact (satisfies_single c p .bool).symm
+    | unit => exact (satisfies_single c p .unit).symm
+    | any => exact (satisfies_single c p .any).symm
+    | never => exact (satisfies_single c p .never).symm
+    | nominal f => exact (satisfies_single c p (.nominal f)).symm
+
+def basis (d : Demand) : List ClosedCallDomain :=
+  piecesAt (GroundCheck.nodeCount d+1) d
+
+theorem basis_exact (c : CastTable) (p : MonoTy) (d : Demand) :
+    Accepts c p d ↔ ∀ r ∈ basis d, Accepts c p (r.ty .demand) :=
+  basis_depth_exact c _ d (Nat.lt_succ_self _) p
+
+/-- A counterexample to the frozen subtyping relation needs only one
+additive-free demand and the finite minimal table compiled for the target.
+This characterization still quantifies over arbitrary rigid demands. -/
+theorem subtype_via_rigid_plans (source target : MonoTy) :
+    Subtype source target ↔ ∀ d : ClosedCallDomain,
+      implies (compile target (d.ty .demand)) (compile source (d.ty .demand)) = true := by
+  constructor
+  · intro sub d
+    exact (subtype_via_plans source target).mp sub (d.ty .demand)
+  · intro test c d all
+    apply (basis_exact c source d).mpr
+    intro r selected
+    have passed := (basis_exact c target d).mp all r selected
+    apply (exact_in_table c source (r.ty .demand)).mp
+    apply (implies_exact _ _).mp (test r) c
+    exact (exact_in_table c target (r.ty .demand)).mpr passed
+
+/-- The only cast tests needed by an implication between finite plans:
+either permit every direct conversion, or allExcept one directed pair. -/
+def allExcept (hole : Option (Head × Head)) : CastTable :=
+  match hole with
+  | none => fun _ _ => True
+  | some e => fun a b => (a,b) ≠ e
+
+theorem implies_one_hole_iff (p q : Plan) :
+    implies p q = true ↔ ∀ hole, Holds (allExcept hole) p → Holds (allExcept hole) q := by
+  constructor
+  · intro ordered hole
+    exact (implies_exact p q).mp ordered (allExcept hole)
+  · intro entails
+    cases p with
+    | none => rfl
+    | some prem =>
+      cases q with
+      | none =>
+        exact False.elim (entails none (fun _ _ => True.intro))
+      | some out =>
+        apply List.all_eq_true.mpr
+        rintro ⟨a,b⟩ used
+        let e := (a,b)
+        apply (member_test prem e).mpr
+        cases seen : prem.any (sameEdge e) with
+        | true => exact (member_test prem e).mp seen
+        | false =>
+          exfalso
+          have missing : e ∉ prem := fun h => Bool.false_ne_true
+            (seen ▸ (member_test prem e).mpr h)
+          have pass : Holds (allExcept (some e)) (some prem) := by
+            rintro ⟨s,t⟩ member same
+            exact missing (same ▸ member)
+          have fail := entails (some e) pass e used
+          exact fail rfl
+
+theorem subtype_rigid_one_hole (source target : MonoTy) :
+    Subtype source target ↔ ∀ (d : ClosedCallDomain) (hole : Option (Head × Head)),
+      Accepts (allExcept hole) target (d.ty .demand) → Accepts (allExcept hole) source (d.ty .demand) := by
+  rw [subtype_via_rigid_plans]
+  constructor
+  · intro sub d hole accepted
+    exact (exact_in_table _ _ _).mp
+      ((implies_one_hole_iff _ _).mp (sub d) hole ((exact_in_table _ _ _).mpr accepted))
+  · intro passes d
+    apply (implies_one_hole_iff _ _).mpr
+    intro hole accepted
+    exact (exact_in_table _ _ _).mpr (passes d hole ((exact_in_table _ _ _).mp accepted))
+
+/-- Remove arbitrary types from the *written* argument of a domain
+comparison: each rigid argument uses two finite plans, with no cast table
+enumeration. The quantifier over rigid arguments is still essential here. -/
+theorem domain_via_rigid_plans (source target : Demand) :
+    ArrowOrderExact.DomainOrder source target ↔ ∀ a : ClosedCallDomain,
+      implies (compile (a.ty .producer) target) (compile (a.ty .producer) source) = true := by
+  constructor
+  · intro order a
+    apply (implies_exact _ _).mpr
+    intro c accepted
+    have input : Accepts c (a.ty .producer) target := (exact_in_table _ _ _).mp accepted
+    have targetArrow : Accepts c (.arrow target .unit) (.arrow (a.ty .producer) .any) :=
+      (arrow_retention c target .unit a .any).mpr ⟨input,FunctionOrder.acceptsAny _ _⟩
+    have sourceArrow := order c (a.ty .producer) targetArrow
+    exact (exact_in_table _ _ _).mpr ((arrow_retention c source .unit a .any).mp sourceArrow).1
+  · intro order c argument targetArrow
+    have input := ((accepts_cast_arrow_iff c target .unit argument .any).mp targetArrow).1
+    let a := ClosedCallDomain.normalize argument
+    have plans := (implies_exact _ _).mp (order a) c ((exact_in_table c _ _).mpr input)
+    exact (accepts_cast_arrow_iff _ _ _ _ _).mpr
+      ⟨(exact_in_table c _ _).mp plans,FunctionOrder.acceptsAny _ _⟩
+
+end ClosedCastPlan
+
+#print axioms ClosedCallDomain.transport_at
+#print axioms accepts_cast_arrow_iff
+#print axioms ClosedCastPlan.compile
+#print axioms ClosedCastPlan.exact_in_table
+#print axioms ClosedCastPlan.no_plan_iff
 
 theorem ClosedCallDomain.paired (d : ClosedCallDomain) (c : CastTable) (k : Nat) (q : Probe) :
     q.holdsAt c k (d.ty .producer) ↔ q.holdsAt c k (d.ty .demand) :=
