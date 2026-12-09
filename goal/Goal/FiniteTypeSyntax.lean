@@ -12837,6 +12837,181 @@ private theorem list_call_bridge_exact {n : Nat} (a : Assignment n)
     exact (bridge_call_output_exact u profile shape live r).trans eq
 
 
+/-- For a live callable, rigidifying both sides of an open call is exact.
+The negative boundary returns to ordinary empty-table acceptance; the
+positive boundary is still a subtype check in every cast table. -/
+theorem rigidified_callable_with_rigidified_formal (src arg target : MonoTy)
+    (profile : CallProfile) (head : callProfile src = some profile)
+    (live : producerHeads src ≠ some []) :
+    Subtype (greatestProducerView src) (.arrow (canonicalGreat arg) target) ↔
+      Accepts CastTable.empty arg profile.formal ∧
+      Subtype (greatestProducerView profile.output) target := by
+  have maxOriginal := canonical_greatest src
+  have maxArrow := greatest_demand_for_calls src profile head live _ _
+    (canonical_least profile.formal) (canonical_greatest profile.output)
+  let callable : MonoTy := .arrow (mirrorLeast profile.formal) (greatestProducerView profile.output)
+  have same (c : CastTable) (depth : Nat) (q : Probe) :
+      Probe.holdsAt c depth (greatestProducerView src) q ↔ Probe.holdsAt c depth callable q :=
+    (greatest_producer_view_exact src c depth q).trans
+      (Iff.trans ⟨maxArrow.2 _ maxOriginal.1 c depth q,maxOriginal.2 _ maxArrow.1 c depth q⟩
+        (mirror_call_observations _ _ _ _ _).symm)
+  have into : Subtype (greatestProducerView src) callable :=
+    FunctionOrder.subtype_of_probes (fun c k q => (same c k q).mpr)
+  have out : Subtype callable (greatestProducerView src) :=
+    FunctionOrder.subtype_of_probes (fun c k q => (same c k q).mp)
+  have acceptsMirror (p : MonoTy) :
+      Accepts CastTable.empty p (mirrorLeast profile.formal) ↔
+      Accepts CastTable.empty p profile.formal := by
+    have best := canonical_least profile.formal
+    constructor
+    · intro claim k q goal
+      exact claim k q ((least_has_exact_mirror _ _ _ _).mp (best.1 k q goal))
+    · intro claim k q goal
+      exact best.2 p claim CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr goal)
+  have mirrorOriginal (d : Demand) :
+      Accepts CastTable.empty (greatestProducerView arg) d ↔ Accepts CastTable.empty arg d := by
+    have best := canonical_greatest arg
+    constructor
+    · intro lower k q need
+      exact best.1 k q ((greatest_producer_view_exact arg CastTable.empty k q).mp (lower k q need))
+    · intro lower k q need
+      exact (greatest_producer_view_exact arg CastTable.empty k q).mpr (best.2 d lower CastTable.empty k q need)
+  constructor
+  · intro cmp
+    have collapse := Order.subtype_trans out cmp
+    have actual : Accepts CastTable.empty (greatestProducerView arg) (canonicalGreat arg) :=
+      fun k q => (greatest_producer_view_exact arg CastTable.empty k q).mpr
+    exact ⟨(acceptsMirror arg).mp ((mirrorOriginal _).mp
+      (FunctionOrder.sub_arrow_accepts_argument collapse actual)),FunctionOrder.sub_arrow_result collapse⟩
+  · rintro ⟨test,ret⟩
+    have mirrored := (mirrorOriginal _).mpr ((acceptsMirror arg).mpr test)
+    have contains : ∀ k q, Probe.holdsAt CastTable.empty k (mirrorLeast profile.formal) q →
+        Probe.holdsAt CastTable.empty k (canonicalGreat arg) q :=
+      fun k q need => (greatest_producer_view_exact arg CastTable.empty k q).mp (mirrored k q need)
+    exact Order.subtype_trans into
+      (Order.subtype_trans (FunctionOrder.arrow_domain _ contains) (FunctionOrder.arrow_result ret _))
+
+private def callFormals {n : Nat} {p : Polarity} :
+    Ty (Fin n) p → Option (Ty (Fin n) .demand)
+  | .never => some .any
+  | .arrow d _ =>
+    match p with
+    | .producer => some d
+    | .demand => none
+  | .union x y => do
+    let l ← callFormals x
+    let r ← callFormals y
+    return .inter l r
+  | _ => none
+termination_by structural s => s
+
+private theorem call_formals_exact {n : Nat} (a : Assignment n)
+    (source : Ty (Fin n) .producer) (formal : Ty (Fin n) .demand) (profile : CallProfile)
+    (read : callFormals source = some formal) (sub : callProfile (source.subst a) = some profile) :
+    profile.formal = formal.subst a := by
+  cases source with
+  | never =>
+    simp [callFormals] at read
+    simp [Ty.subst,callProfile] at sub
+    cases read
+    subst profile
+    rfl
+  | arrow d p =>
+    simp [callFormals] at read
+    simp [Ty.subst,callProfile] at sub
+    cases read
+    subst profile
+    rfl
+  | union l r =>
+    cases lhs : callFormals l with
+    | none => simp [callFormals,lhs] at read
+    | some ld =>
+      cases rhs : callFormals r with
+      | none => simp [callFormals,lhs,rhs] at read
+      | some rd =>
+        have eq : Ty.inter ld rd = formal := by simpa [callFormals,lhs,rhs] using read
+        subst formal
+        cases lp : callProfile (l.subst a) with
+        | none => simp [Ty.subst,callProfile,lp] at sub
+        | some lv =>
+          cases rp : callProfile (r.subst a) with
+          | none => simp [Ty.subst,callProfile,lp,rp] at sub
+          | some rv =>
+            have val : (⟨.inter lv.formal rv.formal,.union lv.output rv.output⟩ : CallProfile) = profile :=
+              by simpa [Ty.subst,callProfile,lp,rp] using sub
+            subst profile
+            change Ty.inter lv.formal rv.formal = Ty.inter (ld.subst a) (rd.subst a)
+            rw [call_formals_exact a l ld lv lhs lp,call_formals_exact a r rd rv rhs rp]
+  | param | any | bool | int | unit | nominal | record => simp [callFormals] at read
+termination_by sizeOf source
+
+private theorem call_formals_empty {n : Nat} {source : Ty (Fin n) .producer}
+    {formal : Ty (Fin n) .demand} (no : callOutputs source = some [])
+    (f : callFormals source = some formal) (a : Assignment n) (p : MonoTy) :
+    Accepts CastTable.empty p (formal.subst a) := by
+  cases source with
+  | never =>
+    have same : (Ty.any : Ty (Fin n) .demand) = formal := by simpa [callFormals] using f
+    subst formal
+    exact FunctionOrder.acceptsAny _ _
+  | union l r =>
+    cases hl : callOutputs l with
+    | none => simp [callOutputs,hl] at no
+    | some ls =>
+      cases hr : callOutputs r with
+      | none => simp [callOutputs,hl,hr] at no
+      | some rs =>
+        have hlr : ls = [] ∧ rs = [] := by simpa [callOutputs,hl,hr] using no
+        cases fl : callFormals l with
+        | none => simp [callFormals,fl] at f
+        | some ld =>
+          cases fr : callFormals r with
+          | none => simp [callFormals,fl,fr] at f
+          | some rd =>
+            have eq : Ty.inter ld rd = formal := by simpa [callFormals,fl,fr] using f
+            subst formal
+            exact (Order.accepts_inter_iff _ _ _ _).mpr
+              ⟨call_formals_empty (hlr.1 ▸ hl) fl a p,call_formals_empty (hlr.2 ▸ hr) fr a p⟩
+  | param | arrow | any | bool | int | unit | nominal | record => simp [callOutputs] at no
+termination_by sizeOf source
+
+private theorem list_call_argument_exact {n : Nat} (a : Assignment n)
+    (inputs outputs : List (Ty (Fin n) .producer)) (formal : Ty (Fin n) .demand)
+    (seen : callOutputs (joinedWritten inputs) = some outputs)
+    (check : callFormals (joinedWritten inputs) = some formal) (arg r : MonoTy) :
+    Subtype (signedCutBridge (inputs.map (fun t => t.subst a))) (.arrow (canonicalGreat arg) r) ↔
+      Accepts CastTable.empty arg (formal.subst a) ∧
+      Subtype (signedCutBridge (outputs.map (fun t => t.subst a))) r := by
+  obtain ⟨profile,shape,heads,receives⟩ := call_outputs_exact a (joinedWritten inputs) outputs seen
+  have fexact := call_formals_exact a _ formal profile check shape
+  rw [joined_written_value] at shape heads
+  let u := joinLower (inputs.map (fun t => t.subst a))
+  let v := joinLower (outputs.map (fun t => t.subst a))
+  by_cases noOut : outputs.isEmpty = true
+  · have empty : outputs = [] := List.isEmpty_iff.mp noOut
+    subst outputs
+    have anyProbe (c : CastTable) (k : Nat) (q : Probe) : Probe.holdsAt c k (greatestProducerView u) q := by
+      apply (greatest_producer_view_exact u c k q).mpr
+      exact (canonical_greatest u).2 _ (greatest_bottom u heads).1 _ _ _ (FunctionOrder.neverProbe _ _ _)
+    exact ⟨fun _ => ⟨call_formals_empty seen check a arg,empty_signed_cut_bridge ▸ Order.never_is_bottom _⟩,
+      fun _ => FunctionOrder.subtype_of_probes (fun c k q _ => anyProbe c k q)⟩
+  · have live : producerHeads u ≠ some [] := by
+      change producerHeads u = (if outputs.isEmpty then some [] else none) at heads
+      rw [heads]
+      simp [noOut]
+    have obs := greatest_views_agree (show ∀ d, Accepts CastTable.empty profile.output d ↔ Accepts CastTable.empty v d from
+      fun d => (receives d).trans (Iff.trans (forall_mapped outputs (fun t => t.subst a) (fun t => Accepts CastTable.empty t d)).symm (join_lower_exact _ _).symm))
+    have eq : Subtype (greatestProducerView profile.output) r ↔ Subtype (greatestProducerView v) r := by
+      constructor
+      · exact Order.subtype_trans (FunctionOrder.subtype_of_probes (fun c k q => (obs c k q).mp))
+      · exact Order.subtype_trans (FunctionOrder.subtype_of_probes (fun c k q => (obs c k q).mpr))
+    exact (rigidified_callable_with_rigidified_formal u arg r profile shape live).trans
+      (and_congr (fexact ▸ Iff.rfl) eq)
+
+#print axioms rigidified_callable_with_rigidified_formal
+#print axioms list_call_argument_exact
+
+
 private theorem joined_written_away {n : Nat} (i : Fin n) (xs : List (Ty (Fin n) .producer))
     (safe : ∀ t ∈ xs, skipsSlot i t = true) : skipsSlot i (joinedWritten xs) = true := by
   induction xs with
@@ -13014,68 +13189,432 @@ theorem eliminate_call_output_port_exact {n : Nat} (i : Fin n)
 #print axioms eliminateCallOutputPort
 #print axioms eliminate_call_output_port_exact
 
-private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
-    Option (List (Bound (Fin n))) :=
-  (eliminatePort i rows).orElse (fun _ =>
-    (eliminateCovariantPort i rows).orElse (fun _ => eliminateCallOutputPort i rows))
+private def rebuildPort {n : Nat} (j : Fin n) (g : Frontier n) (a : Assignment n) : Assignment n :=
+  fitSlot a j
+    (.union (joinLower (g.a.map (fun t => t.subst a)))
+      (signedCutBridge (g.b.map (fun t => t.subst a))))
+    (signedCutDemand (g.b.map (fun t => t.subst a)))
 
-private theorem elimination_step_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
-    (read : eliminationStep i rows = some out) :
-    RowsSatisfiable out ↔ RowsSatisfiable rows := by
-  cases direct : eliminatePort i rows with
-  | none =>
-    cases variance : eliminateCovariantPort i rows with
-    | none => exact eliminate_call_output_port_exact _ _ _ (by simpa [eliminationStep,direct,variance] using read)
-    | some result =>
-      have same : result = out := by simpa [eliminationStep,direct,variance] using read
-      subst out
-      exact eliminate_covariant_port_exact _ _ _ variance
-  | some reduced =>
-    have same : reduced = out := by simpa [eliminationStep,direct] using read
-    subst out
-    exact eliminate_port_exact _ _ _ direct
+private theorem rebuild_port_valid {n : Nat} (j : Fin n) (g : Frontier n) (a : Assignment n)
+    (scope : g.scoped j) (compatible : Intro.Compatible a) (outside : g.exposed a) :
+    Intro.Compatible (rebuildPort j g a) ∧ g.localValid j (rebuildPort j g a) := by
+  let la := g.a.map (fun t => t.subst a)
+  let lb := g.b.map (fun t => t.subst a)
+  let p := Ty.union (joinLower la) (signedCutBridge lb)
+  let d := signedCutDemand lb
+  change Intro.Compatible (fitSlot a j p d) ∧ g.localValid j (fitSlot a j p d)
+  obtain ⟨rest,edge⟩ := outside
+  have inside : CutInterior la lb p d := (signed_cut_least la lb).1
+  refine ⟨fit_slot_good _ _ _ _ compatible inside.1,?_,?_,?_,?_,?_⟩
+  · intro row used
+    exact (fit_slot_bound_away _ _ _ _ _ (scope.1 row used)).mpr (rest row used)
+  · intro x used
+    simpa [fitSlot,fit_slot_away a j p d x (scope.2.1 x used)] using
+      (forall_mapped _ _ _).mp inside.2.1 x used
+  · intro x used
+    simpa [fitSlot,fit_slot_away a j p d x (scope.2.2.1 x used)] using
+      (forall_mapped _ _ _).mp inside.2.2 x used
+  · intro x used
+    have h := edge.1 (x.subst a) (List.mem_map_of_mem used)
+    have yes : Subtype p (x.subst a) :=
+      (Order.union_is_join _ _ _).mpr ⟨(join_subtype_exact _ _).mpr h.1,h.2⟩
+    simpa [fitSlot,fit_slot_away a j p d x (scope.2.2.2.1 x used)] using yes
+  · intro x used
+    have h := edge.2 (x.subst a) (List.mem_map_of_mem used)
+    have yes : Accepts CastTable.empty p (x.subst a) := (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨(join_lower_exact _ _).mpr h.1,(signed_cut_bridge_accepts _ _).mpr h.2⟩
+    simpa [fitSlot,fit_slot_away a j p d x (scope.2.2.2.2 x used)] using yes
+
+private theorem rebuild_port_away {n : Nat} (j : Fin n) (g : Frontier n) (a : Assignment n)
+    {v : Polarity} (t : Ty (Fin n) v) (safe : skipsSlot j t = true) :
+    t.subst (rebuildPort j g a) = t.subst a :=
+  fit_slot_away _ _ _ _ _ safe
+
+private theorem local_exposes {n : Nat} (i : Fin n) (f : Frontier n) (a : Assignment n)
+    (compatible : Intro.Compatible a) (localModel : f.localValid i a) : f.exposed a := by
+  obtain ⟨rest,low,args,upper,needs⟩ := localModel
+  exact ⟨rest,(signed_cut_exact _ _ _ _).mp
+    ⟨a .producer i,a .demand i,⟨compatible i,(forall_mapped _ _ _).mpr low,
+      (forall_mapped _ _ _).mpr args⟩,(forall_mapped _ _ _).mpr upper,(forall_mapped _ _ _).mpr needs⟩⟩
+
+private def sharedFormal {n : Nat} :
+    Ty (Fin n) .producer → Option (Fin n)
+  | .arrow (.param j) _ => some j
+  | _ => none
+
+private def sharedCallTargets {n : Nat} (j : Fin n) :
+    (qs : List (Ty (Fin n) .producer)) →
+      Option {xs : List (Ty (Fin n) .producer) // xs.map (Ty.arrow (.param j)) = qs}
+  | [] => some ⟨[],rfl⟩
+  | .arrow (.param k) out :: rest =>
+    if h : k = j then do
+      let tail ← sharedCallTargets j rest
+      return ⟨out :: tail.val,by rw [List.map_cons,tail.property,h]⟩
+    else none
+  | _::_ => none
+
+private def oneCallFrontier {n : Nat} (g : Frontier n) (decomposed : List (Bound (Fin n)))
+    (d : Ty (Fin n) .demand) (bs qs : List (Ty (Fin n) .producer)) : Frontier n :=
+  ⟨decomposed ++ g.b.map (fun b => .accepts b d),[],bs,qs,[]⟩
+
+private def Frontier.scopesBool {n : Nat} (i : Fin n) (f : Frontier n) : Bool :=
+  f.rest.all (skipsBoundSlot i) && f.a.all (skipsSlot i) && f.b.all (skipsSlot i) &&
+    f.q.all (skipsSlot i) && f.d.all (skipsSlot i)
+
+private theorem scope_from_bool {n : Nat} (i : Fin n) (f : Frontier n) :
+    f.scopesBool i = true → f.scoped i := by
+  simp [Frontier.scopesBool,Frontier.scoped,Bool.and_eq_true,List.all_eq_true,and_assoc]
+
+private def Frontier.rowsAt {n : Nat} (i : Fin n) (t : Frontier n) : List (Bound (Fin n)) :=
+  t.rest ++ t.a.map (fun p => .subtype p (.param i)) ++
+    t.b.map (fun p => .accepts p (.param i)) ++ t.q.map (fun q => .subtype (.param i) q) ++
+      t.d.map (fun d => .accepts (.param i) d)
+
+private theorem frontier_rowsAt {n : Nat} (i : Fin n) (t : Frontier n) (a : Assignment n) :
+    (∀ r ∈ t.rowsAt i, Apply.Holds a r) ↔ t.localValid i a := by
+  simp only [Frontier.rowsAt,List.forall_mem_append,forall_mapped,Frontier.localValid,
+    Apply.Holds,Ty.subst,and_assoc]
+
+private theorem one_call_frontier_exposed {n : Nat} (g : Frontier n)
+    (decomposed : List (Bound (Fin n))) (written : g.project = some decomposed)
+    (d : Ty (Fin n) .demand) (bs qs : List (Ty (Fin n) .producer)) (a : Assignment n) :
+    (oneCallFrontier g decomposed d bs qs).exposed a ↔
+      g.exposed a ∧ (∀ p ∈ g.b, Accepts CastTable.empty (p.subst a) (d.subst a)) ∧
+        ∀ t ∈ qs, Subtype (signedCutBridge (bs.map (fun x => x.subst a))) (t.subst a) := by
+  rw [exposed_iff]
+  have eq : (oneCallFrontier g decomposed d bs qs).projectBase =
+      decomposed ++ g.b.map (fun b => .accepts b d) := by
+    simp [Frontier.projectBase,oneCallFrontier,grid]
+  rw [eq,List.forall_mem_append,forall_mapped,project_holds _ _ written]
+  simp only [Apply.Holds,oneCallFrontier,and_assoc]
+
+/-- A paired full-cast cut keeps exactly the empty-cast use of the
+formal suppliers and the full-cast subtype on the caller's returns.
+Both ports can have arbitrary finite collections of supplies. -/
+private theorem one_call_frontier_exact {n : Nat} (j : Fin n) (f g : Frontier n)
+    (pieces : List (Piece n)) (read : allCutPieces j f.projectBase = some pieces)
+    (gsame : summarize pieces = g)
+    (decomposed : List (Bound (Fin n))) (written : g.project = some decomposed)
+    (d : Ty (Fin n) .demand) (bs qs : List (Ty (Fin n) .producer))
+    (formals : callFormals (joinedWritten f.b) = some d)
+    (outputs : callOutputs (joinedWritten f.b) = some bs)
+    (shape : qs.map (Ty.arrow (.param j)) = f.q)
+    (nonempty : qs ≠ [])
+    (safeD : skipsSlot j d = true) (safeB : ∀ x ∈ bs, skipsSlot j x = true)
+    (safeQ : ∀ x ∈ qs, skipsSlot j x = true) :
+    (∃ z, Intro.Compatible z ∧ (oneCallFrontier g decomposed d bs qs).exposed z) ↔
+      ∃ z, Intro.Compatible z ∧ f.exposed z := by
+  subst g
+  let g := summarize pieces
+  have gScope : g.scoped j := summarize_scoped _ _ (cut_pieces_exact _ _ _ read).2
+  have gBase (a : Assignment n) :
+      (∀ b ∈ f.projectBase, Apply.Holds a b) ↔ g.localValid j a := cut_read_holds _ _ _ read a
+  obtain ⟨one,used⟩ : ∃ r, r ∈ qs := by
+    cases qs with
+    | nil => contradiction
+    | cons r rs => exact ⟨r,List.mem_cons_self⟩
+  constructor
+  · rintro ⟨a,coherent,finish⟩
+    obtain ⟨outside,inputs,returns⟩ := (one_call_frontier_exposed _ _ written _ _ _ _).mp finish
+    let fit := rebuildPort j g a
+    have valid := rebuild_port_valid j g a gScope coherent outside
+    refine ⟨fit,valid.1,(exposed_iff f fit).mpr ⟨(gBase fit).mpr valid.2,?_⟩⟩
+    rw [← shape,forall_mapped]
+    intro out seen
+    have fixedInputs : g.b.map (fun x => x.subst fit) = g.b.map (fun x => x.subst a) :=
+      List.map_congr_left (fun x yes => rebuild_port_away _ _ _ _ (gScope.2.2.1 x yes))
+    have fixedOutputs : bs.map (fun x => x.subst fit) = bs.map (fun x => x.subst a) :=
+      List.map_congr_left (fun x yes => rebuild_port_away _ _ _ _ (safeB x yes))
+    have arg : Accepts CastTable.empty (joinLower (g.b.map (fun x => x.subst fit))) (d.subst fit) := by
+      rw [fixedInputs,rebuild_port_away j g a d safeD,join_lower_exact,forall_mapped]
+      exact inputs
+    have ret : Subtype (signedCutBridge (bs.map (fun x => x.subst fit))) (out.subst fit) := by
+      rw [fixedOutputs,rebuild_port_away j g a out (safeQ out seen)]
+      exact returns out seen
+    have bridge := (list_call_argument_exact fit f.b bs d outputs formals
+      (joinLower (g.b.map (fun x => x.subst fit))) (out.subst fit)).mpr ⟨arg,ret⟩
+    change Subtype (signedCutBridge (f.b.map (fun x => x.subst fit)))
+      (.arrow (fit .demand j) (out.subst fit))
+    have yes : fit .demand j = canonicalGreat (joinLower (g.b.map (fun x => x.subst fit))) := by
+      rw [fixedInputs]
+      simp [fit,rebuildPort,fitSlot,signedCutDemand]
+    rw [yes]
+    exact bridge
+  · rintro ⟨a,coherent,finish⟩
+    obtain ⟨keep,calls⟩ := (exposed_iff f a).mp finish
+    have inner := (gBase a).mp keep
+    have all (target : Ty (Fin n) .producer) (needed : target ∈ qs) :
+        Accepts CastTable.empty (joinLower (g.b.map (fun x => x.subst a))) (d.subst a) ∧
+          Subtype (signedCutBridge (bs.map (fun x => x.subst a))) (target.subst a) := by
+      have call : Subtype (signedCutBridge (f.b.map (fun x => x.subst a)))
+          (.arrow (a .demand j) (target.subst a)) :=
+        calls (Ty.arrow (.param j) target) (shape ▸ List.mem_map_of_mem needed)
+      let u := joinLower (g.b.map (fun x => x.subst a))
+      have picked : Accepts CastTable.empty u (a .demand j) :=
+        (join_lower_exact _ _).mpr ((forall_mapped _ _ _).mpr inner.2.2.1)
+      have relax : Subtype (.arrow (a .demand j) (target.subst a)) (.arrow (canonicalGreat u) (target.subst a)) :=
+        FunctionOrder.arrow_domain _ ((canonical_greatest u).2 _ picked CastTable.empty)
+      exact (list_call_argument_exact a f.b bs d outputs formals u (target.subst a)).mp
+        (Order.subtype_trans call relax)
+    refine ⟨a,coherent,(one_call_frontier_exposed _ _ written _ _ _ _).mpr
+      ⟨local_exposes _ _ _ coherent inner,?_,fun t ht => (all t ht).2⟩⟩
+    exact (forall_mapped _ _ _).mp ((join_lower_exact _ _).mp (all one used).1)
+
+private def certifiedSharedCallCut {n : Nat} (i : Fin n) (old : List (Bound (Fin n))) :
+    Option {out : Fin n × List (Bound (Fin n)) // RowsSatisfiable out.2 ↔ RowsSatisfiable old} := do
+  let original ← (allCutPieces i old).attach
+  let f := summarize original.val
+  let first ← f.q.head?
+  let j ← sharedFormal first
+  let returns ← sharedCallTargets j f.q
+  if nonempty : returns.val ≠ [] ∧ j ≠ i then
+    let args ← (allCutPieces j f.projectBase).attach
+    let g := summarize args.val
+    let base ← g.project.attach
+    let d ← (callFormals (joinedWritten f.b)).attach
+    let bs ← (callOutputs (joinedWritten f.b)).attach
+    let t := oneCallFrontier g base.val d.val bs.val returns.val
+    if safe : t.scopesBool i = true ∧ skipsSlot j d.val = true ∧
+        bs.val.all (skipsSlot j) = true ∧ returns.val.all (skipsSlot j) = true then
+      return ⟨(j,t.rowsAt i),by
+        have scope := summarize_scoped i original.val (cut_pieces_exact i old original.val original.property).2
+        unfold RowsSatisfiable
+        calc
+          (∃ a : Assignment n, Intro.Compatible a ∧ ∀ r ∈ t.rowsAt i, Apply.Holds a r) ↔
+              ∃ a, Intro.Compatible a ∧ t.localValid i a :=
+            exists_congr (fun a => and_congr_right (fun _ => frontier_rowsAt _ _ _))
+          _ ↔ ∃ a, Intro.Compatible a ∧ t.exposed a :=
+            frontier_exact _ _ (scope_from_bool _ _ safe.1)
+          _ ↔ ∃ a, Intro.Compatible a ∧ f.exposed a :=
+            one_call_frontier_exact _ _ _ args.val args.property rfl _ base.property _ _ _
+              d.property bs.property returns.property nonempty.1 safe.2.1
+              (List.all_eq_true.mp safe.2.2.1) (List.all_eq_true.mp safe.2.2.2)
+          _ ↔ ∃ a, Intro.Compatible a ∧ f.localValid i a :=
+            (frontier_exact _ _ scope).symm
+          _ ↔ ∃ a, Intro.Compatible a ∧ ∀ r ∈ old, Apply.Holds a r :=
+            exists_congr (fun a => and_congr_right (fun _ => (cut_read_holds _ _ _ original.property a).symm))⟩
+    else none
+  else none
+
+/-- Eliminate the shared argument of a finite frontier of full-cast
+calls, then relay all return constraints through the same signed graph.
+An unrelated occurrence of either port is not erased. -/
+def eliminateSharedCallPort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  (certifiedSharedCallCut i rows).map (fun p => p.val.2)
+
+theorem eliminate_shared_call_port_exact {n : Nat} (i : Fin n)
+    (old out : List (Bound (Fin n))) (read : eliminateSharedCallPort i old = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable old := by
+  cases got : certifiedSharedCallCut i old with
+  | none => simp [eliminateSharedCallPort,got] at read
+  | some proof =>
+    have eq : proof.val.2 = out := by simpa [eliminateSharedCallPort,got] using read
+    exact eq ▸ proof.property
+
+#print axioms eliminateSharedCallPort
+#print axioms eliminate_shared_call_port_exact
+
+
+private def antitoneBound {n : Nat} (i : Fin n) : Bound (Fin n) → Bool
+  | .subtype p q => keepsDemand i p && keepsProducer i q
+  | .accepts p d => keepsDemand i p && keepsDemand i d
+
+private theorem fit_slot_restore {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand) :
+    fitSlot (fitSlot a i p d) i (a .producer i) (a .demand i) = a := by
+  funext v j
+  by_cases same : j=i
+  · subst j
+    cases v <;> simp [fitSlot]
+  · simp [fitSlot,same]
+
+private theorem retreat_antitone_bound {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (pos : DemandContainment.Includes p (a .producer i)) (neg : DemandContainment.Includes d (a .demand i))
+    (row : Bound (Fin n)) (admitted : antitoneBound i row = true) (prior : Apply.Holds a row) :
+    Apply.Holds (fitSlot a i p d) row := by
+  let next := fitSlot a i p d
+  have ownP : DemandContainment.Includes (next .producer i) (a .producer i) := by simpa [next,fitSlot] using pos
+  have ownD : DemandContainment.Includes (next .demand i) (a .demand i) := by simpa [next,fitSlot] using neg
+  have back : fitSlot next i (a .producer i) (a .demand i) = a := fit_slot_restore _ _ _ _
+  cases row with
+  | subtype q t =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp admitted
+    have grows := only_demand_pressure next i (a .producer i) (a .demand i) ownD q l
+    have less := only_producer_pressure next i (a .producer i) (a .demand i) ownP t r
+    rw [back] at grows less
+    intro c demand right k obs test
+    exact grows c k obs (prior c demand (fun j u h => less c j u (right j u h)) k obs test)
+  | accepts q t =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp admitted
+    have grows := only_demand_pressure next i (a .producer i) (a .demand i) ownD q l
+    have less := only_demand_pressure next i (a .producer i) (a .demand i) ownD t r
+    rw [back] at grows less
+    intro k obs test
+    exact grows CastTable.empty k obs (prior k obs (less CastTable.empty k obs test))
+
+/-- Demands on a local slot do not restrict its least-observing choice when
+all its other occurrences are antitone. A source may itself mention the
+slot: it still accepts top. No source syntactic form is recognized. -/
+def eliminateUnpressuredPort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  let rest := demandRemainder i rows
+  if rows.any (fun r => !skipsBoundSlot i r) && rest.all (antitoneBound i) then
+    some (rest.map (fixedBound i .any .any))
+  else none
+
+private theorem unpressured_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (safe : ∀ row ∈ demandRemainder i rows, antitoneBound i row = true) :
+    RowsSatisfiable ((demandRemainder i rows).map (fixedBound i .any .any)) ↔ RowsSatisfiable rows := by
+  constructor
+  · rintro ⟨a,compatible,valid⟩
+    let next := fitSlot a i .any .any
+    have both : ObsCoherent .any .any :=
+      fun c k q h => (AnnotationViews.holds_eq c k .any q).mpr h
+    refine ⟨next,fit_slot_good _ _ _ _ compatible both,?_⟩
+    intro row mem
+    cases demand : directDemandInput i row with
+    | none =>
+      have still : row ∈ demandRemainder i rows := List.mem_filter.mpr ⟨mem,by simp [demand]⟩
+      exact (fixed_bound_holds _ _ _ _ _).mp (valid _ (List.mem_map_of_mem still))
+    | some src =>
+      rw [direct_input_exact demand]
+      change Accepts CastTable.empty (src.subst next) (next .demand i)
+      simpa [next,fitSlot] using (FunctionOrder.acceptsAny CastTable.empty (src.subst next))
+  · rintro ⟨a,compatible,valid⟩
+    refine ⟨a,compatible,?_⟩
+    intro row used
+    obtain ⟨r,rest,rfl⟩ := List.mem_map.mp used
+    exact (fixed_bound_holds _ _ _ _ _).mpr (retreat_antitone_bound _ _ _ _
+      (any_included _) (any_included _) _ (safe r rest) (valid _ (List.mem_filter.mp rest).1))
+
+theorem eliminate_unpressured_port_exact {n : Nat} (i : Fin n) (old out : List (Bound (Fin n)))
+    (seen : eliminateUnpressuredPort i old = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable old := by
+  unfold eliminateUnpressuredPort at seen
+  dsimp only at seen
+  split at seen
+  · rename_i allowed
+    cases seen
+    exact unpressured_exact _ _ (List.all_eq_true.mp (Bool.and_eq_true_iff.mp allowed).2)
+  · contradiction
+
+#print axioms eliminateUnpressuredPort
+#print axioms eliminate_unpressured_port_exact
+
+
+private abbrev ProvenResidual {n : Nat} (rows : List (Bound (Fin n))) :=
+  {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows}
+
+private def plainCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (ProvenResidual rows) :=
+  ((eliminatePort i rows).attach.map (fun p => ⟨p.val,eliminate_port_exact _ _ _ p.property⟩)).orElse
+    (fun _ => ((eliminateCovariantPort i rows).attach.map (fun p =>
+      ⟨p.val,eliminate_covariant_port_exact _ _ _ p.property⟩)).orElse
+      (fun _ => (eliminateCallOutputPort i rows).attach.map (fun p =>
+        ⟨p.val,eliminate_call_output_port_exact _ _ _ p.property⟩)))
+
+private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (active : List (Fin n)) :
+    Option ({j : Fin n // j ∈ active} × ProvenResidual rows) := do
+  if h : i ∈ active then
+    match plainCut i rows with
+    | some proof => some (⟨i,h⟩,proof)
+    | none =>
+      let paired : Option ({j : Fin n // j ∈ active} × ProvenResidual rows) := do
+        let cut ← certifiedSharedCallCut i rows
+        if formal : cut.val.1 ∈ active then
+          some (⟨cut.val.1,formal⟩,⟨cut.val.2,cut.property⟩)
+        else none
+      paired.orElse (fun _ => (eliminateUnpressuredPort i rows).attach.map
+        (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩)))
+  else none
+
+
+private def tautology {n : Nat} : Bound (Fin n) → Bool
+  | .accepts _ .any | .subtype _ .any => true
+  | _ => false
+
+private theorem tautology_holds {n : Nat} (a : Assignment n) (r : Bound (Fin n))
+    (sure : tautology r = true) : Apply.Holds a r := by
+  cases r with
+  | accepts p d =>
+    cases d <;> simp [tautology] at sure
+    exact FunctionOrder.acceptsAny _ _
+  | subtype p q =>
+    cases q <;> simp [tautology] at sure
+    exact FunctionOrder.subtype_of_probes (any_included _)
+
+private def pruneTrivial {n : Nat} (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
+  rows.filter (fun r => !tautology r)
+
+private theorem prune_trivial_exact {n : Nat} (rows : List (Bound (Fin n))) :
+    RowsSatisfiable (pruneTrivial rows) ↔ RowsSatisfiable rows := by
+  unfold RowsSatisfiable
+  apply exists_congr
+  intro a
+  apply and_congr_right
+  intro _
+  constructor
+  · intro found r mem
+    by_cases yes : tautology r = true
+    · exact tautology_holds _ _ yes
+    · exact found _ (List.mem_filter.mpr ⟨mem,by simp [yes]⟩)
+  · intro before r mem
+    exact before _ (List.mem_filter.mp mem).1
 
 private def reshape {n : Nat} (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
-  (factorClosedComparisons (GraphStructural.view ⟨n,rows,.unit⟩)).bounds
+  pruneTrivial (factorClosedComparisons (GraphStructural.view ⟨n,rows,.unit⟩)).bounds
 
 private theorem reshape_exact {n : Nat} (rows : List (Bound (Fin n))) :
     RowsSatisfiable (reshape rows) ↔ RowsSatisfiable rows := by
   let initial : Scheme := ⟨n,rows,.unit⟩
   let openRows := GraphStructural.view initial
-  exact (rows_satisfiable_exact (factorClosedComparisons openRows)).trans
-    ((exists_congr (factor_closed_comparisons_exact openRows)).trans
-      ((exists_congr (GraphStructural.same_instances initial)).trans
-        (rows_satisfiable_exact initial).symm))
+  exact (prune_trivial_exact _).trans
+    ((rows_satisfiable_exact (factorClosedComparisons openRows)).trans
+      ((exists_congr (factor_closed_comparisons_exact openRows)).trans
+        ((exists_congr (GraphStructural.same_instances initial)).trans
+          (rows_satisfiable_exact initial).symm)))
 
-private def takeCut {n : Nat} (rows : List (Bound (Fin n))) :
+
+private def takeAmong {n : Nat} (rows : List (Bound (Fin n))) (active : List (Fin n)) :
     List (Fin n) → Option (List (Fin n) × List (Bound (Fin n)))
   | [] => none
   | i::rest =>
-    match eliminationStep i rows with
-    | some out => some (rest,reshape out)
-    | none => (takeCut rows rest).map (fun (left,next) => (i::left,next))
+    match eliminationStep i rows active with
+    | some (spent,proof) => some (active.erase spent.val,reshape proof.val)
+    | none => takeAmong rows active rest
+
+private def takeCut {n : Nat} (rows : List (Bound (Fin n))) (choices : List (Fin n)) :
+    Option (List (Fin n) × List (Bound (Fin n))) :=
+  takeAmong rows choices choices
+
+private theorem taken_among {n : Nat} (rows : List (Bound (Fin n))) (active choices left : List (Fin n))
+    (next : List (Bound (Fin n))) (seen : takeAmong rows active choices = some (left,next)) :
+    left.length < active.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) := by
+  induction choices with
+  | nil => simp [takeAmong] at seen
+  | cons i rest ih =>
+    cases picked : eliminationStep i rows active with
+    | none => exact ih (by simpa [takeAmong,picked] using seen)
+    | some hit =>
+      obtain ⟨spent,result⟩ := hit
+      have eq : (active.erase spent.val,reshape result.val) = (left,next) :=
+        by simpa [takeAmong,picked] using seen
+      cases eq
+      have mem := spent.property
+      have len := List.length_erase_of_mem mem
+      have pos : 0 < active.length := by
+        cases active with
+        | nil => simp at mem
+        | cons x xs => simp
+      exact ⟨by omega,(reshape_exact _).trans result.property⟩
 
 private theorem taken_cut {n : Nat} (rows : List (Bound (Fin n)))
     (choices left : List (Fin n)) (next : List (Bound (Fin n)))
     (seen : takeCut rows choices = some (left,next)) :
-    left.length < choices.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) := by
-  induction choices generalizing left next with
-  | nil => simp [takeCut] at seen
-  | cons i rest ih =>
-    cases fixed : eliminationStep i rows with
-    | some out =>
-      have eq : (rest,reshape out) = (left,next) := by simpa [takeCut,fixed] using seen
-      cases eq
-      exact ⟨Nat.lt_succ_self _,(reshape_exact _).trans (elimination_step_exact _ _ _ fixed)⟩
-    | none =>
-      cases later : takeCut rows rest with
-      | none => simp [takeCut,fixed,later] at seen
-      | some candidate =>
-        obtain ⟨tail,out⟩ := candidate
-        have eq : (i::tail,out) = (left,next) := by simpa [takeCut,fixed,later] using seen
-        obtain ⟨small,exactly⟩ := ih tail out later
-        cases eq
-        exact ⟨Nat.succ_lt_succ small,exactly⟩
+    left.length < choices.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) :=
+  taken_among rows choices choices left next seen
+
 
 /-- This pass changes only the problem sent to the common finite solver.
 Its structural counter is the number of remaining slots; the terminal

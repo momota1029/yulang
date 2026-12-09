@@ -1338,3 +1338,56 @@ theorem exact_open_return_keeps_both_consumers :
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
 
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open ConstraintLanguage
+
+private def openIdentity : Expr := .lam (.var 0)
+private def selfCaller : Expr := .lam (.app (.var 0) (.var 0))
+private def sharedSelfCall : Expr := .app selfCaller openIdentity
+private def invalidSelfSource : Expr := .app selfCaller (.lit (.int 1))
+
+/-- Both examples start with the actual source generator, not a handwritten
+approximation. The ordinary identity supplies the two views of the call. -/
+theorem shared_self_call_decided :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ sharedSelfCall).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ (.letE sharedSelfCall (.lit .unit))).bind
+      checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ invalidSelfSource).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem shared_self_call_typability :
+    (∃ t, Typing ⟨[],[]⟩ sharedSelfCall t) ∧
+    (∃ t, Typing ⟨[],[]⟩ (.letE sharedSelfCall (.lit .unit)) t) ∧
+    (¬ ∃ t, Typing ⟨[],[]⟩ invalidSelfSource t) := by
+  obtain ⟨really,unused,bad⟩ := shared_self_call_decided
+  exact ⟨(TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _ really).mp rfl,(TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _ unused).mp rfl,
+    fun typed => Bool.false_ne_true ((TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _ bad).mpr typed)⟩
+
+/-- Two independent return users, two supplies at the caller, and two
+supplies at the common formal. Changing either pressure is observable. -/
+private def openJointPressure (badInput badReturn : Bool) : Scheme :=
+  ⟨5,
+    [ .accepts (.arrow .int (.param 2)) (.param 0)
+    , .accepts (.arrow .int .bool) (.param 0)
+    , .accepts (if badInput then .bool else .int) (.param 1)
+    , .accepts .never (.param 1)
+    , .subtype .bool (.param 2)
+    , .subtype (.param 0) (.arrow (.param 1) (.param 3))
+    , .subtype (.param 0) (.arrow (.param 1) (.param 4))
+    , .accepts (.param 3) .bool
+    , .accepts (.param 4) (if badReturn then .int else .bool)
+    ],.unit⟩
+
+theorem shared_open_call_transmits_both_pressures :
+    checkWrittenOutputGraph (openJointPressure false false) = some true ∧
+    checkWrittenOutputGraph (openJointPressure true false) = some false ∧
+    checkWrittenOutputGraph (openJointPressure false true) = some false := by
+  decide +kernel
+
+#print axioms shared_self_call_decided
+#print axioms shared_self_call_typability
+#print axioms shared_open_call_transmits_both_pressures
+
+end Yulang.Goal.GraphRuntimeC712
