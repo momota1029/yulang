@@ -1,0 +1,168 @@
+Yulang | I-148 statement-first pure kernel | C723 verification
+Start UTC 2026-12-09T09:32:40.502Z
+Record UTC 2026-12-09T10:24:40.653Z
+Fresh integration e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox f4a477b10ff91f859983c15db13acfa77b224896
+Previous terminal 7eb5fd6076b595f8f870429e639853cea4cef9d0
+Interim product code b6e4ef0be964c7f709df724b5dfb142052c2b07f
+Verified release 4baf25f017c8890973c635464e40312ac6a4428c
+Goal tree d57deae95974b1a038950fb22d12f2bb2a461adc
+Matched 183 exact source/config inputs (175 work files + 8 integration-only).
+Read back exact changed blobs:
+  goal/Goal/FiniteGraphPacket.lean 77dd2e040247078771b7c03ae09e63a772c79089 (263796 bytes)
+  goal/Goal/MultiDefaultChecksC710.lean 45fd98c050b84591e4c4111dd6203110754972dc (14339 bytes)
+  goal/Goal/CallableReplayChecksC710.lean bd819800183f0d802e193f788ade05dd527e360f (19714 bytes)
+  goal/Goal/ProjectionReplayChecksC710.lean 5a123cb184cef86f5103372d239786f5dca56315 (8554 bytes)
+  notes/heartbeat/dots-main.md c61ccaa9f3765fd599a1a74d8ea0a4380bcc8fba (549 bytes)
+
+Official pinned Lean 4.35.0.
+Scoped build: lake build -Kjobs=1 (or 2 per evidence log) Goal.Spec Goal.Impl Goal.Main Goal.Smoke plus the changed check modules.
+Strict direct checks: lake env lean -j1 --trust=0 -DwarningAsError=true.
+Phase projected
+  focus1: PASS, exit 0; 113 jobs
+  core3: PASS, exit 0
+  multi-actual1: PASS, exit 0
+  runtime1: PASS, exit 0
+  product-focus: PASS, exit 0; 115 jobs
+  product-audit: PASS, exit 0
+  product-cold-focus: PASS, exit 0; 115 jobs
+  product-cold-Spec: PASS, exit 0
+  product-cold-Impl: PASS, exit 0
+  product-cold-Main: PASS, exit 0
+  product-cold-Smoke: PASS, exit 0
+  product-cold-FiniteGraphPacket: PASS, exit 0
+  projected-direct4: PASS, exit 0
+  projected-pruned-focus: PASS, exit 0; 113 jobs
+  projected-pruned-source: PASS, exit 0
+  projected-pruned-leaf-focus: PASS, exit 0; 115 jobs
+  projected-pruned-audit: PASS, exit 0
+  projected-prior-case: PASS, exit 0
+  projected-regression-MultiActual: PASS, exit 0
+  projected-regression-FieldCaseActual: PASS, exit 0
+  projected-regression-CallsActual: PASS, exit 0
+  projected-regression-FullWalkActual: PASS, exit 0
+  projected-replay-focus: PASS, exit 0; 115 jobs
+  projected-replay-Spec: PASS, exit 0
+  projected-replay-Impl: PASS, exit 0
+  projected-replay-Main: PASS, exit 0
+  projected-replay-Smoke: PASS, exit 0
+  projected-replay-FiniteGraphPacket: PASS, exit 0
+  projected-replay-audit: PASS, exit 0
+
+Independent generated finite regression corpus (791+790+480+400+362 controls):
+  product
+0 c720/brute
+0 c720/brute-general
+0 c719/generated-mixed
+0 c719/generated-record
+0 c719/generated-higher
+  projected
+0 c720/brute
+0 c720/brute-general
+0 c719/generated-mixed
+0 c719/generated-record
+0 c719/generated-higher
+
+Axioms (imported direct audit):
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ArgumentRecordSourceC723.different_fields_of_the_record_argument_have_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ArgumentRecordSourceC723.selected_input_field_reaches_its_own_output_principally' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ArgumentRecordSourceC723.the_selected_bool_argument_field_cannot_be_retyped' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Frozen SHA-256:
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb  Goal/Effects.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Exactly the original admission in goal/Goal/Main.lean:11 remains. Source and statement byte-identical.
+No new Lean file or trusted constant, no native_decide, no changes to frozen files or Effects.
+Focused pure-goal verification only: no full old lean/ build, Rust, hosted CI, or all-syntax completeness claim.
+
+Observed real record residual (variables, rows, symbolic decision, residual decision, actual acceptance):
+[some (11, 15, some true, some true, true), some (11, 15, some false, some false, false),
+  some (11, 15, some true, some true, true), some (13, 16, some true, some true, true),
+  some (13, 16, some false, some false, false)]
+
+Original structured codomain rows for fixed sibling, nonuniform alternatives, nested field case:
+some
+  (10, 15,
+    ["(v4 -> {7:Bool;8:v4;}) |> v2", "(Any -> {7:Bool;8:Int;}) |> v2", "v2 |> v5", "v5 |> v2", "v2 |> v9", "v6 |> Int",
+      "(v4 -> {7:Bool;8:v4;}) |> v3", "(Any -> {7:Bool;8:Int;}) |> v3", "v3 |> v5", "v5 |> v3", "v3 |> v9", "v6 |> Int",
+      "v8 <= {8:v6;}", "v9 <= (v7 -> v8)", "Int |> v7"])
+some
+  (12, 15,
+    ["((v4 & (v5 & v6)) -> ({8:v4;} | ({7:v5;8:v6;} | Never))) |> v2", "(Any -> {8:Int;}) |> v2", "v2 |> v7",
+      "v7 |> v2", "v2 |> v11", "v8 |> Int", "((v4 & (v5 & v6)) -> ({8:v4;} | ({7:v5;8:v6;} | Never))) |> v3",
+      "(Any -> {8:Int;}) |> v3", "v3 |> v7", "v7 |> v3", "v3 |> v11", "v8 |> Int", "v10 <= {8:v8;}",
+      "v11 <= (v9 -> v10)", "Int |> v9"])
+some
+  (12, 15,
+    ["((v4 & (v5 & v6)) -> ({8:v4;} | ({7:v5;8:v6;} | Never))) |> v2", "(Any -> {8:Bool;}) |> v2", "v2 |> v7",
+      "v7 |> v2", "v2 |> v11", "v8 |> Bool", "((v4 & (v5 & v6)) -> ({8:v4;} | ({7:v5;8:v6;} | Never))) |> v3",
+      "(Any -> {8:Bool;}) |> v3", "v3 |> v7", "v7 |> v3", "v3 |> v11", "v8 |> Bool", "v10 <= {8:v8;}",
+      "v11 <= (v9 -> v10)", "Int |> v9"])
+some
+  (12, 15,
+    ["((v4 & (v5 & v6)) -> {7:(v4 | (v5 | Never));8:v6;}) |> v2", "(Any -> {7:Int;8:Int;}) |> v2", "v2 |> v7",
+      "v7 |> v2", "v2 |> v11", "v8 |> Int", "((v4 & (v5 & v6)) -> {7:(v4 | (v5 | Never));8:v6;}) |> v3",
+      "(Any -> {7:Int;8:Int;}) |> v3", "v3 |> v7", "v7 |> v3", "v3 |> v11", "v8 |> Int", "v10 <= {7:v8;}",
+      "v11 <= (v9 -> v10)", "Int |> v9"])
+some
+  (12, 15,
+    ["((v4 & (v5 & v6)) -> {7:(v4 | (v5 | Never));8:v6;}) |> v2", "(Any -> {7:Bool;8:Int;}) |> v2", "v2 |> v7",
+      "v7 |> v2", "v2 |> v11", "v8 |> Bool", "((v4 & (v5 & v6)) -> {7:(v4 | (v5 | Never));8:v6;}) |> v3",
+      "(Any -> {7:Bool;8:Int;}) |> v3", "v3 |> v7", "v7 |> v3", "v3 |> v11", "v8 |> Bool", "v10 <= {7:v8;}",
+      "v11 <= (v9 -> v10)", "Int |> v9"])
+
+Independent exact-input source packet readbacks for successive calls and function-valued fields:
+some
+  (13, 17,
+    ["(v4 -> (v5 -> {7:v4;8:v5;})) |> v2", "(Any -> (Any -> {7:Int;8:Bool;})) |> v2", "v2 |> v6", "v6 |> v2",
+      "v2 |> v12", "v7 |> Bool", "(v4 -> (v5 -> {7:v4;8:v5;})) |> v3", "(Any -> (Any -> {7:Int;8:Bool;})) |> v3",
+      "v3 |> v6", "v6 |> v3", "v3 |> v12", "v7 |> Bool", "v9 <= {8:v7;}", "v11 <= (v8 -> v9)", "v12 <= (v10 -> v11)",
+      "Int |> v10", "Bool |> v8"])
+'Yulang.Goal.ReturnedFunctionFrontierC723.a_second_call_does_not_reuse_the_first_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some
+  (14, 18,
+    ["(v4 -> {7:(v5 -> {4:v4;9:v5;});}) |> v2", "(Any -> {7:(Any -> {4:Int;9:Bool;});}) |> v2", "v2 |> v6", "v6 |> v2",
+      "v2 |> v13", "v7 |> Bool", "(v4 -> {7:(v5 -> {4:v4;9:v5;});}) |> v3",
+      "(Any -> {7:(Any -> {4:Int;9:Bool;});}) |> v3", "v3 |> v6", "v6 |> v3", "v3 |> v13", "v7 |> Bool",
+      "v9 <= {9:v7;}", "v10 <= (v8 -> v9)", "v12 <= {7:v10;}", "v13 <= (v11 -> v12)", "Int |> v11", "Bool |> v8"])
+'Yulang.Goal.FunctionFieldFrontierC723.function_field_application_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some
+  (15, 18,
+    ["((v4 & v6) -> {7:(v5 -> {4:v4;9:v5;});8:v6;}) |> v2", "(Any -> {7:(Any -> {4:Int;9:Bool;});8:Int;}) |> v2",
+      "v2 |> v7", "v7 |> v2", "v2 |> v14", "v8 |> Bool", "((v4 & v6) -> {7:(v5 -> {4:v4;9:v5;});8:v6;}) |> v3",
+      "(Any -> {7:(Any -> {4:Int;9:Bool;});8:Int;}) |> v3", "v3 |> v7", "v7 |> v3", "v3 |> v14", "v8 |> Bool",
+      "v10 <= {9:v8;}", "v11 <= (v9 -> v10)", "v13 <= {7:v11;}", "v14 <= (v12 -> v13)", "Int |> v12", "Bool |> v9"])
+
+Projected replay reused the strictly verified baseline dependency cache and rebuilt the changed module and dependent scope over exact source inputs; not a wholly cold package build.
+Independent exact-input packet for projections from a mixed incoming record:
+some
+  (13, 17,
+    ["((v5 & v7) -> {7:v4;8:v6;}) |> v2", "(Any -> {7:Int;8:Bool;}) |> v2", "v2 |> v8", "v8 |> v2", "v2 |> v12",
+      "v9 |> Bool", "((v5 & v7) -> {7:v4;8:v6;}) |> v3", "(Any -> {7:Int;8:Bool;}) |> v3", "v3 |> v8", "v8 |> v3",
+      "v3 |> v12", "v9 |> Bool", "v5 <= {4:v4;}", "v7 <= {9:v6;}", "v11 <= {8:v9;}", "v12 <= (v10 -> v11)",
+      "{4:Int;9:Bool;} |> v10"])
+'Yulang.Goal.ArgumentRecordFrontierC724.different_fields_of_the_record_argument_have_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Usage allowance unavailable. No run requiring owner choice or specification change.

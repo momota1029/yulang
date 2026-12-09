@@ -1,12 +1,14 @@
 # dots-main heartbeat
 
 cycle: 723
-status: running
+status: completed
 started: 2026-12-09T09:32:40.502Z
-updated: 2026-12-09T10:22:45.078Z
-elapsed_min: 50.08
-activity: Published record-argument projection evidence and the all-cast checked closed-width cleanup.
+updated: 2026-12-09T10:24:41.061Z
+elapsed_min: 52.01
+activity: Verified scoped Lean proof and actual returned principal schemes; proof and verification read back.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/evidence/c723/stage/goal
 last_local_commit: none
-last_verified_code_commit: 4e72450edd4e87610ee5ea841c8dc951eece99e4
-resume_hint: Both original Bool/Int outcomes and exact-input separate replay passed. Final proof and trust-scope receipt next.
+last_verified_code_commit: 4baf25f017c8890973c635464e40312ac6a4428c
+report: notes/handoff/dots-cycle-723.md
+verification: notes/handoff/dots-cycle-723-verification.txt
+resume_hint: Keep I-148 fixed. Find a new actual completeness gap beyond the now verified incoming-record copy, and continue the residual-solver proof; a failed candidate is not impossibility.
