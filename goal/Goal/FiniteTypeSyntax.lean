@@ -169,15 +169,365 @@ end Yulang.Goal.FiniteTypeSyntax
 
 namespace Yulang.Goal.ConstraintLanguage
 
+/-- Atomic probes share their syntax across both signed views. -/
+def headProbe : Head → Probe
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .nominal k => .nominal k
+
+def headType (p : Polarity) : Head → Ty Empty p
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .nominal k => .nominal k
+
+theorem atom_probe_exact (c : CastTable) (k : Nat) (p : Polarity) (x y : Head) :
+    Probe.holdsAt c k (headType p x) (headProbe y) ↔ x = y ∨ c x y := by
+  cases k <;> cases x <;> cases y <;> simp [Probe.holdsAt,Probe.step,headType,headProbe]
+
+private theorem demand_atom_basis (c : CastTable) (k : Nat) (x h : Head) :
+    Probe.holdsAt c k (headType .demand x) (headProbe h) ↔
+    ∃ base, Probe.holdsAt CastTable.empty k (headType .demand x) (headProbe base) ∧
+      (base = h ∨ c base h) := by
+  rw [atom_probe_exact]
+  constructor
+  · intro e
+    exact ⟨x,(atom_probe_exact _ _ _ _ _).mpr (.inl rfl),e⟩
+  · rintro ⟨base,got,allows⟩
+    have same := ((atom_probe_exact _ _ _ _ _).mp got).resolve_right (fun impossible => impossible)
+    subst base
+    exact allows
+
+/-- Exact atomic footprint of every finite demand, regardless of how
+deeply it contains records, arrows or intersections. A cast can move a
+single supported source head; it cannot manufacture a common empty-table
+head for a producer union. -/
+theorem demand_atomic_basis (c : CastTable) (k : Nat) (d : Demand) (h : Head) :
+    Probe.holdsAt c k d (headProbe h) ↔
+      ∃ base, Probe.holdsAt CastTable.empty k d (headProbe base) ∧ (base = h ∨ c base h) := by
+  cases d with
+  | param i => exact nomatch i
+  | int => exact demand_atom_basis c k .int h
+  | bool => exact demand_atom_basis c k .bool h
+  | unit => exact demand_atom_basis c k .unit h
+  | nominal family => exact demand_atom_basis c k (.nominal family) h
+  | never =>
+    exact ⟨fun _ => ⟨h,FunctionOrder.neverProbe _ _ _,.inl rfl⟩,
+      fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | inter l r =>
+    rw [Order.demand_inter_probes,demand_atomic_basis c k l h,demand_atomic_basis c k r h]
+    constructor
+    · rintro (⟨base,has,rel⟩ | ⟨base,has,rel⟩)
+      · exact ⟨base,(Order.demand_inter_probes _ _ _ _ _).mpr (.inl has),rel⟩
+      · exact ⟨base,(Order.demand_inter_probes _ _ _ _ _).mpr (.inr has),rel⟩
+    · rintro ⟨base,both,rel⟩
+      rcases (Order.demand_inter_probes _ _ _ _ _).mp both with inLeft | inRight
+      · exact .inl ⟨base,inLeft,rel⟩
+      · exact .inr ⟨base,inRight,rel⟩
+  | _ =>
+    constructor
+    · intro falseProbe
+      cases k <;> cases h <;> cases falseProbe
+    · rintro ⟨base,absurdProbe,_⟩
+      cases k <;> cases base <;> cases absurdProbe
+termination_by sizeOf d
+
+/-- Combining empty-table acceptance with all-cast coherence preserves
+a witnessed originating head, even though it need not preserve the
+target head in the empty table. -/
+theorem coherent_atomic_lift {source available : MonoTy} {requirement : Demand}
+    (given : Accepts CastTable.empty source requirement)
+    (cohere : ∀ c k probe, Probe.holdsAt c k available probe → Probe.holdsAt c k requirement probe)
+    (c : CastTable) (k : Nat) (head : Head) (shown : Probe.holdsAt c k available (headProbe head)) :
+    ∃ origin, Probe.holdsAt CastTable.empty k source (headProbe origin) ∧ (origin = head ∨ c origin head) := by
+  obtain ⟨origin,atom,related⟩ := (demand_atomic_basis c k requirement head).mp (cohere c k _ shown)
+  exact ⟨origin,given k _ atom,related⟩
+
+deriving instance DecidableEq for Head
+
+/-- Producer unions require every written head. An empty list imposes no
+condition; none means that one branch gives no atomic observation at all. -/
+def producerHeads {p : Polarity} (t : Ty Empty p) : Option (List Head) :=
+  match t with
+  | .param n => nomatch n
+  | .int => some [.int]
+  | .bool => some [.bool]
+  | .unit => some [.unit]
+  | .nominal f => some [.nominal f]
+  | .never => some []
+  | .union l r => do
+    let x ← producerHeads l
+    let y ← producerHeads r
+    some (x++y)
+  | _ => none
+termination_by structural t
+
+theorem producer_heads_exact (c : CastTable) (k : Nat) (t : MonoTy) (head : Head) :
+    Probe.holdsAt c k t (headProbe head) ↔ ∃ hints, producerHeads t = some hints ∧
+      ∀ a ∈ hints, a = head ∨ c a head := by
+  cases t with
+  | param x => exact nomatch x
+  | int =>
+    simpa [producerHeads,headType] using (atom_probe_exact c k .producer .int head)
+  | bool =>
+    simpa [producerHeads,headType] using (atom_probe_exact c k .producer .bool head)
+  | unit =>
+    simpa [producerHeads,headType] using (atom_probe_exact c k .producer .unit head)
+  | nominal f =>
+    simpa [producerHeads,headType] using (atom_probe_exact c k .producer (.nominal f) head)
+  | never =>
+    exact ⟨fun _ => ⟨[],rfl,fun _ bad => False.elim (List.not_mem_nil bad)⟩,
+      fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | union l r =>
+    rw [DemandContainment.union_probe,producer_heads_exact c k l head,producer_heads_exact c k r head]
+    constructor
+    · rintro ⟨⟨ls,atL,hl⟩,⟨rs,atR,hr⟩⟩
+      exact ⟨ls++rs,by simp [producerHeads,atL,atR],
+        fun h used => (List.mem_append.mp used).elim (hl h) (hr h)⟩
+    · rintro ⟨both,found,rules⟩
+      cases p : producerHeads l <;> cases q : producerHeads r <;> simp [producerHeads,p,q] at found
+      subst both
+      exact ⟨⟨_,rfl,fun h used => rules h (List.mem_append_left _ used)⟩,
+        ⟨_,rfl,fun h used => rules h (List.mem_append_right _ used)⟩⟩
+  | _ =>
+    cases k <;> cases head <;> simp [producerHeads,headProbe,Probe.holdsAt,Probe.step]
+termination_by sizeOf t
+
+private theorem empty_head_list_accepts (t : MonoTy) (basis : producerHeads t = some [])
+    (c : CastTable) (d : Demand) : Accepts c t d := by
+  cases t with
+  | param x => exact nomatch x
+  | never => exact Order.never_accepts_all_demands _ _
+  | union l r =>
+    cases left : producerHeads l <;> cases right : producerHeads r <;>
+      simp [producerHeads,left,right,List.append_eq_nil_iff] at basis
+    obtain ⟨rfl,rfl⟩ := basis
+    exact (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨empty_head_list_accepts l left c d,empty_head_list_accepts r right c d⟩
+  | _ => simp [producerHeads] at basis
+termination_by sizeOf t
+
+private theorem atom_demand_observes (k : Nat) (h : Head) (test : Probe)
+    (seen : Probe.holdsAt CastTable.empty k (headType .demand h) test) :
+    test = .trivial ∨ test = headProbe h := by
+  cases k <;> cases h <;> cases test <;>
+    simp_all [headType,headProbe,Probe.holdsAt,Probe.step,CastTable.empty]
+
+theorem atomic_acceptance_iff (c : CastTable) (k : Nat) (t : MonoTy) (h : Head) :
+    Accepts c t (headType .demand h) ↔ Probe.holdsAt c k t (headProbe h) := by
+  constructor
+  · intro accept
+    exact accept k _ ((atom_probe_exact _ _ _ _ _).mpr (.inl rfl))
+  · intro has j test seen
+    rcases atom_demand_observes j h test seen with rfl | rfl
+    · exact CastExtension.triv _ _ _
+    · exact (producer_heads_exact c j t h).mpr ((producer_heads_exact c k t h).mp has)
+
+theorem subtype_keeps_head {small large : MonoTy} (below : Subtype small large)
+    (c : CastTable) (k : Nat) (h : Head) (target : Probe.holdsAt c k large (headProbe h)) :
+    Probe.holdsAt c k small (headProbe h) :=
+  (atomic_acceptance_iff c k small h).mp (below c _ ((atomic_acceptance_iff c k large h).mpr target))
+
+def AtomCoherent (d : Demand) (producer : MonoTy) : Prop :=
+  ∀ c k h, Probe.holdsAt c k producer (headProbe h) → Probe.holdsAt c k d (headProbe h)
+
+/-- Construct a demand witnessing the atomic projection of a bridge.
+The empty-head producer can pass any requirement. Otherwise the only
+available empty-table head must occur among the target conjuncts. -/
+def atomicDemand (input target : MonoTy) : Option Demand :=
+  match producerHeads target with
+  | none => some .any
+  | some required =>
+    match producerHeads input with
+    | none => none
+    | some [] => some .never
+    | some (chosen::tail) =>
+      if tail.all (fun h => decide (h = chosen)) && required.contains chosen
+      then some (headType .demand chosen) else none
+
+theorem atomic_demand_constructs {input target : MonoTy} {result : Demand}
+    (computed : atomicDemand input target = some result) :
+    Accepts CastTable.empty input result ∧ AtomCoherent result target := by
+  cases wants : producerHeads target with
+  | none =>
+    simp [atomicDemand,wants] at computed
+    subst result
+    refine ⟨FunctionOrder.acceptsAny _ _,?_⟩
+    intro c k h present
+    obtain ⟨xs,found,_⟩ := (producer_heads_exact c k target h).mp present
+    rw [wants] at found
+    contradiction
+  | some required =>
+    cases offers : producerHeads input with
+    | none => simp [atomicDemand,wants,offers] at computed
+    | some actual =>
+      cases actual with
+      | nil =>
+        simp [atomicDemand,wants,offers] at computed
+        subst result
+        exact ⟨empty_head_list_accepts _ offers _ _,fun c k h _ => FunctionOrder.neverProbe c k _⟩
+      | cons first tail =>
+        simp only [atomicDemand,wants,offers] at computed
+        split at computed
+        · rename_i ok
+          cases computed
+          obtain ⟨same,inside⟩ := Bool.and_eq_true_iff.mp ok
+          refine ⟨(atomic_acceptance_iff CastTable.empty 0 input first).mpr ?_,?_⟩
+          · apply (producer_heads_exact _ _ _ _).mpr
+            refine ⟨first::tail,offers,?_⟩
+            intro h used
+            rcases List.mem_cons.mp used with rfl | old
+            · exact Or.inl rfl
+            · exact Or.inl (of_decide_eq_true ((List.all_eq_true.mp same) h old))
+          · intro c k h observed
+            obtain ⟨basis,read,relation⟩ := (producer_heads_exact c k target h).mp observed
+            rw [wants] at read
+            cases read
+            exact (atom_probe_exact c k .demand first h).mpr
+              (relation first (List.contains_iff_mem.mp inside))
+        · contradiction
+
+private def different : Head → Head
+  | .int => .bool
+  | _ => .int
+
+private theorem different_ne (h : Head) : h ≠ different h := by cases h <;> simp [different]
+
+/-- Every atomic bridge allowed by the original semantics yields the
+constructive recipe, even if its original demand has arbitrary structure. -/
+theorem atomic_demand_complete {input target : MonoTy}
+    (witness : ∃ d, Accepts CastTable.empty input d ∧ AtomCoherent d target) :
+    (atomicDemand input target).isSome = true := by
+  rcases witness with ⟨d,accepts,cohere⟩
+  cases wanted : producerHeads target with
+  | none => simp [atomicDemand,wanted]
+  | some required =>
+    have trace (test : Head) : ∃ base,
+        Probe.holdsAt CastTable.empty 0 input (headProbe base) ∧ (base = test ∨ base ∈ required) := by
+      let c : CastTable := fun x h => x ∈ required ∧ h = test
+      have possible : Probe.holdsAt c 0 target (headProbe test) :=
+        (producer_heads_exact _ _ _ _).mpr ⟨required,wanted,fun x h => .inr ⟨h,rfl⟩⟩
+      have observation := cohere c 0 test possible
+      obtain ⟨base,src,w⟩ := (demand_atomic_basis c 0 d test).mp observation
+      exact ⟨base,accepts 0 _ src,w.elim Or.inl (fun edge => .inr edge.1)⟩
+    cases given : producerHeads input with
+    | none =>
+      obtain ⟨base,observed,_⟩ := trace .int
+      obtain ⟨basis,impossible,_⟩ := (producer_heads_exact _ _ _ _).mp observed
+      rw [given] at impossible
+      contradiction
+    | some offered =>
+      cases offered with
+      | nil => simp [atomicDemand,wanted,given]
+      | cons first rest =>
+        obtain ⟨base,visible,ok⟩ := trace (different first)
+        obtain ⟨basis,selected,each⟩ := (producer_heads_exact _ _ _ _).mp visible
+        rw [given] at selected
+        cases selected
+        have firstIsBase : first = base := (each first List.mem_cons_self).resolve_right id
+        subst base
+        have within : first ∈ required := ok.resolve_left (different_ne first)
+        have every : rest.all (fun h => decide (h = first)) = true :=
+          List.all_eq_true.mpr fun h old =>
+            decide_eq_true ((each h (List.mem_cons_of_mem _ old)).resolve_right id)
+        simp [atomicDemand,wanted,given,every,within]
+
+theorem atomic_demand_exact (input target : MonoTy) :
+    (atomicDemand input target).isSome = true ↔
+      ∃ d, Accepts CastTable.empty input d ∧ AtomCoherent d target := by
+  constructor
+  · intro has
+    cases decision : atomicDemand input target with
+    | none => simp [decision] at has
+    | some found => exact ⟨found,atomic_demand_constructs decision⟩
+  · exact atomic_demand_complete
+
+
+private def joinLower : List MonoTy → MonoTy
+  | [] => .never
+  | f::rs => .union f (joinLower rs)
+
+private theorem join_lower_exact (xs : List MonoTy) (required : Demand) :
+    Accepts CastTable.empty (joinLower xs) required ↔
+      ∀ p ∈ xs, Accepts CastTable.empty p required := by
+  induction xs with
+  | nil =>
+    exact ⟨fun _ _ clash => False.elim (List.not_mem_nil clash),
+      fun _ => Order.never_accepts_all_demands _ _⟩
+  | cons f rs ih =>
+    change Accepts CastTable.empty (.union f (joinLower rs)) required ↔ _
+    rw [Order.accepts_union_iff,ih]
+    simp [or_imp,forall_and]
+
+private def meetAtomic (input : MonoTy) : List MonoTy → Option Demand
+  | [] => some .any
+  | h::tail => do
+    let first ← atomicDemand input h
+    let rest ← meetAtomic input tail
+    some (.inter first rest)
+
+private theorem meet_atomic_sound (input : MonoTy) (upper : List MonoTy) {d : Demand}
+    (got : meetAtomic input upper = some d) :
+    Accepts CastTable.empty input d ∧ ∀ t ∈ upper, AtomCoherent d t := by
+  induction upper generalizing d with
+  | nil =>
+    cases got
+    exact ⟨FunctionOrder.acceptsAny _ _,fun _ clash => False.elim (List.not_mem_nil clash)⟩
+  | cons t rest ih =>
+    cases first : atomicDemand input t <;> cases remaining : meetAtomic input rest <;>
+      simp [meetAtomic,first,remaining] at got
+    subst d
+    obtain ⟨accepts,visible⟩ := atomic_demand_constructs first
+    obtain ⟨other,all⟩ := ih remaining
+    refine ⟨(Order.accepts_inter_iff _ _ _ _).mpr ⟨accepts,other⟩,?_⟩
+    intro x used c k head seen
+    apply (Order.demand_inter_probes _ _ _ _ _).mpr
+    rcases List.mem_cons.mp used with rfl | earlier
+    · exact .inl (visible c k head seen)
+    · exact .inr (all x earlier c k head seen)
+
+private theorem meet_atomic_complete (input : MonoTy) (upper : List MonoTy) (d : Demand)
+    (supply : Accepts CastTable.empty input d) (demanded : ∀ t ∈ upper, AtomCoherent d t) :
+    (meetAtomic input upper).isSome = true := by
+  induction upper with
+  | nil => rfl
+  | cons t rest ih =>
+    have head := atomic_demand_complete ⟨d,supply,demanded t List.mem_cons_self⟩
+    have tail := ih (fun q used => demanded q (List.mem_cons_of_mem _ used))
+    cases found : atomicDemand input t <;> cases also : meetAtomic input rest <;>
+      simp_all [meetAtomic]
+
+/-- A single finite demand for all lower inputs and all atomic
+observations of all upper producers. This constructs the common demand,
+rather than checking the boundaries pair by pair. -/
+def atomicBounds (lower upper : List MonoTy) : Option Demand :=
+  meetAtomic (joinLower lower) upper
+
+theorem atomic_bounds_exact (lower upper : List MonoTy) :
+    (atomicBounds lower upper).isSome = true ↔
+      ∃ d, (∀ p ∈ lower, Accepts CastTable.empty p d) ∧ (∀ t ∈ upper, AtomCoherent d t) := by
+  constructor
+  · intro yes
+    cases got : atomicBounds lower upper with
+    | none => simp [got] at yes
+    | some d =>
+      obtain ⟨checked,covers⟩ := meet_atomic_sound (joinLower lower) upper got
+      exact ⟨d,(join_lower_exact _ _).mp checked,covers⟩
+  · rintro ⟨d,present,needed⟩
+    exact meet_atomic_complete (joinLower lower) upper d ((join_lower_exact _ _).mpr present) needed
+
 /-- An emitted comparison is not always pointwise inclusion of probes.
 Keep the all-cast producer order, empty acceptance, cross-polarity
 coherence and arrow-domain order as distinct obligations. -/
 inductive Fact (n : Nat) where
   | below (source target : Ty (Fin n) .producer)
   | emptyBelow (source target : Ty (Fin n) .producer)
+  | atomicFrom (source target : Ty (Fin n) .producer)
   | accepts (source : Ty (Fin n) .producer) (target : Ty (Fin n) .demand)
   | observes (available : Ty (Fin n) .demand) (required : Ty (Fin n) .producer)
   | domain (source target : Ty (Fin n) .demand)
+  | emptyDomain (source target : Ty (Fin n) .demand)
   deriving DecidableEq
 
 abbrev Assignment (n : Nat) := (p : Polarity) → Fin n → Ty Empty p
@@ -185,11 +535,14 @@ abbrev Assignment (n : Nat) := (p : Polarity) → Fin n → Ty Empty p
 def Fact.holds {n : Nat} (a : Assignment n) : Fact n → Prop
   | .below s t => Subtype (s.subst a) (t.subst a)
   | .emptyBelow s t => ∀ d, Accepts CastTable.empty (t.subst a) d → Accepts CastTable.empty (s.subst a) d
+  | .atomicFrom s t => ∃ d, Accepts CastTable.empty (s.subst a) d ∧ AtomCoherent d (t.subst a)
   | .accepts s t => Accepts CastTable.empty (s.subst a) (t.subst a)
   | .observes d p =>
     ∀ casts depth test, Probe.holdsAt casts depth (p.subst a) test →
       Probe.holdsAt casts depth (d.subst a) test
   | .domain s t => ArrowOrderExact.DomainOrder (s.subst a) (t.subst a)
+  | .emptyDomain s t => ∀ arg,
+    Accepts CastTable.empty arg (t.subst a) → Accepts CastTable.empty arg (s.subst a)
 
 /-- Translate every possible asynchronous or compositional emission, including
 un-normalized, open structural endpoints. No classifier can fail here. -/
@@ -497,18 +850,18 @@ theorem part_stable {n : Nat} (a : Part n) : Stable a.subterms := by
   cases a <;> exact subterms_stable _
 
 def Fact.left {n : Nat} : Fact n → Part n
-  | .below x _ | .emptyBelow x _ | .accepts x _ => .pos x
-  | .domain x _ | .observes x _ => .neg x
+  | .below x _ | .emptyBelow x _ | .atomicFrom x _ | .accepts x _ => .pos x
+  | .domain x _ | .emptyDomain x _ | .observes x _ => .neg x
 
 def Fact.right {n : Nat} : Fact n → Part n
-  | .below _ y | .emptyBelow _ y | .observes _ y => .pos y
-  | .domain _ y | .accepts _ y => .neg y
+  | .below _ y | .emptyBelow _ y | .atomicFrom _ y | .observes _ y => .pos y
+  | .domain _ y | .emptyDomain _ y | .accepts _ y => .neg y
 
 def comparisons {n : Nat} : Part n → Part n → List (Fact n)
-  | .pos x, .pos y => [.below x y,.emptyBelow x y]
+  | .pos x, .pos y => [.below x y,.emptyBelow x y,.atomicFrom x y]
   | .pos x, .neg y => [.accepts x y]
   | .neg x, .pos y => [.observes x y]
-  | .neg x, .neg y => [.domain x y]
+  | .neg x, .neg y => [.domain x y,.emptyDomain x y]
 
 theorem comparisons_exact {n : Nat} (x y : Part n) (f : Fact n) :
     f ∈ comparisons x y ↔ f.left = x ∧ f.right = y := by
@@ -548,12 +901,57 @@ theorem every_fact_written (s : Scheme) {f : Fact s.parameters} (h : f ∈ facts
 end Yulang.Goal.ConstraintLanguage
 namespace Yulang.Goal.ConstraintLanguage
 
+private theorem empty_arrow_acceptance {i j : Demand} {u v : MonoTy}
+    (domain : ∀ arg, Accepts CastTable.empty arg j → Accepts CastTable.empty arg i)
+    (result : ∀ d, Accepts CastTable.empty v d → Accepts CastTable.empty u d)
+    (test : Demand) (seen : Accepts CastTable.empty (.arrow j v) test) :
+    Accepts CastTable.empty (.arrow i u) test := by
+  cases test with
+  | param x => exact nomatch x
+  | any => exact FunctionOrder.acceptsAny _ _
+  | never => exact False.elim (seen 0 .int True.intro)
+  | int => exact False.elim (seen 0 .int (Or.inl rfl))
+  | bool => exact False.elim (seen 0 .bool (Or.inl rfl))
+  | unit => exact False.elim (seen 0 .unit (Or.inl rfl))
+  | nominal family => exact False.elim (seen 0 (.nominal family) (Or.inl rfl))
+  | record row => exact False.elim (seen 0 .records True.intro)
+  | inter l r =>
+    obtain ⟨a,b⟩ := (Order.accepts_inter_iff _ _ _ _).mp seen
+    exact (Order.accepts_inter_iff _ _ _ _).mpr
+      ⟨empty_arrow_acceptance domain result l a,empty_arrow_acceptance domain result r b⟩
+  | arrow input output =>
+    obtain ⟨fit,returns⟩ := (GraphDemandStructure.arrow_acceptance _ _ _ _).mp seen
+    exact (GraphDemandStructure.arrow_acceptance _ _ _ _).mpr ⟨domain _ fit,result _ returns⟩
+termination_by sizeOf test
+
+/-- The exact fixed-table decomposition: checking producer
+arrows at the empty table yields the fixed-empty implication on all
+arguments, not the all-cast domain order. -/
+theorem empty_arrow_order_iff (i j : Demand) (u v : MonoTy) :
+    (∀ d, Accepts CastTable.empty (.arrow j v) d → Accepts CastTable.empty (.arrow i u) d) ↔
+      (∀ arg, Accepts CastTable.empty arg j → Accepts CastTable.empty arg i) ∧
+      (∀ d, Accepts CastTable.empty v d → Accepts CastTable.empty u d) := by
+  constructor
+  · intro comparison
+    constructor
+    · intro arg fit
+      have someCall : Accepts CastTable.empty (.arrow j v) (.arrow arg .any) :=
+        FunctionOrder.arrow_accepts_intro _ _ _ _ _ fit (FunctionOrder.acceptsAny _ _)
+      exact ((GraphDemandStructure.arrow_acceptance _ _ _ _).mp (comparison _ someCall)).1
+    · intro d exposed
+      have callable : Accepts CastTable.empty (.arrow j v) (.arrow .never d) :=
+        FunctionOrder.arrow_accepts_intro _ _ _ _ _ (Order.never_accepts_all_demands _ _) exposed
+      exact FunctionOrder.arrow_output _ _ _ _ _ (comparison _ callable)
+  · rintro ⟨domain,result⟩
+    exact empty_arrow_acceptance domain result
+
 /-- Uniform structural decomposition of a comparison, regardless of which
 source construct produced it. An opaque obligation remains in the state. -/
 def split {n : Nat} : Fact n → Option (List (Fact n))
   | .below (.union l r) t => some [.below l t, .below r t]
   | .emptyBelow (.union l r) t => some [.emptyBelow l t, .emptyBelow r t]
   | .below (.arrow i o) (.arrow j v) => some [.domain i j,.below o v]
+  | .emptyBelow (.arrow i o) (.arrow j v) => some [.emptyDomain i j,.emptyBelow o v]
   | .accepts (.union l r) d => some [.accepts l d,.accepts r d]
   | .accepts p (.inter l r) => some [.accepts p l,.accepts p r]
   | .accepts (.arrow i o) (.arrow j v) => some [.accepts j i,.accepts o v]
@@ -575,6 +973,8 @@ theorem split_exact {n : Nat} (a : Assignment n) {f : Fact n} {out : List (Fact 
       fun ⟨l,r⟩ d need => (Order.accepts_union_iff _ _ _ _).mpr ⟨l d need,r d need⟩⟩
   · rw [model_pair]
     exact below_arrow a _ _ _ _
+  · rw [model_pair]
+    exact empty_arrow_order_iff _ _ _ _
   · rw [model_pair]
     exact Order.accepts_union_iff _ _ _ _
   · rw [model_pair]
@@ -754,10 +1154,19 @@ theorem projection_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
     obtain ⟨l,one,two⟩ := (fieldPairs_mem _ _ s t).mp seen
     exact ⟨left (field_supported _ l _ one),right (field_supported _ l _ two)⟩
 
+theorem domain_into_accepted (arg : MonoTy) {i j : Demand}
+    (edge : ArrowOrderExact.DomainOrder i j) (fits : Accepts CastTable.empty arg j) :
+    Accepts CastTable.empty arg i := by
+  have check := edge CastTable.empty arg
+    (FunctionOrder.arrow_accepts_intro _ _ _ _ _ fits (FunctionOrder.acceptsAny _ _))
+  intro k q need
+  exact (check (k+1) (.call arg .trivial) ⟨fun _ h => h,True.intro⟩).1 q need
+
 /-- All-cast subtyping implies the empty-table version, but the converse
 is not used. In particular the coherence bridge yields only empty order. -/
 def restrictToEmpty {n : Nat} : Fact n → List (Fact n)
   | .below x y => [.emptyBelow x y]
+  | .domain x y => [.emptyDomain x y]
   | _ => []
 
 theorem restrict_sound {n : Nat} (a : Assignment n) {f : Fact n} (valid : f.holds a) :
@@ -768,12 +1177,18 @@ theorem restrict_sound {n : Nat} (a : Assignment n) {f : Fact n} (valid : f.hold
   · simp only [List.mem_singleton] at mem
     subst k
     exact valid CastTable.empty
+  · simp only [List.mem_singleton] at mem
+    subst k
+    exact fun arg h => domain_into_accepted arg valid h
   · cases mem
 
 theorem restrict_support {n : Nat} {xs : List (Part n)} {f k : Fact n}
     (input : Supported xs f) (mem : k ∈ restrictToEmpty f) : Supported xs k := by
   unfold restrictToEmpty at mem
   split at mem
+  · simp only [List.mem_singleton] at mem
+    subst k
+    exact input
   · simp only [List.mem_singleton] at mem
     subst k
     exact input
@@ -803,23 +1218,18 @@ theorem structural_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
     · exact projection_support xs stable input projected
   · exact restrict_support input restricted
 
-theorem domain_into_accepted (arg : MonoTy) {i j : Demand}
-    (edge : ArrowOrderExact.DomainOrder i j) (fits : Accepts CastTable.empty arg j) :
-    Accepts CastTable.empty arg i := by
-  have check := edge CastTable.empty arg
-    (FunctionOrder.arrow_accepts_intro _ _ _ _ _ fits (FunctionOrder.acceptsAny _ _))
-  intro k q need
-  exact (check (k+1) (.call arg .trivial) ⟨fun _ h => h,True.intro⟩).1 q need
-
 /-- Compose matching ends. Domain implication runs backwards when used to
 check a supplied argument, but composes forwards with another domain order. -/
 def compose {n : Nat} : Fact n → Fact n → List (Fact n)
   | .below p q,.below r t => if q = r then [.below p t] else []
   | .emptyBelow p q,.emptyBelow r t => if q = r then [.emptyBelow p t] else []
   | .emptyBelow p q,.accepts r t => if q = r then [.accepts p t] else []
-  | .accepts p d,.observes e q => if d = e then [.emptyBelow p q] else []
+  | .accepts p d,.observes e q => if d = e then [.emptyBelow p q,.atomicFrom p q] else []
+  | .atomicFrom p q,.below r t => if q = r then [.atomicFrom p t] else []
+  | .below p q,.atomicFrom r t => if q = r then [.atomicFrom p t] else []
   | .domain p q,.domain r t => if q = r then [.domain p t] else []
-  | .domain i j,.accepts p d => if j = d then [.accepts p i] else []
+  | .emptyDomain p q,.emptyDomain r t => if q = r then [.emptyDomain p t] else []
+  | .emptyDomain i j,.accepts p d => if j = d then [.accepts p i] else []
   | _,_ => []
 
 theorem compose_sound {n : Nat} (a : Assignment n) {f g k : Fact n}
@@ -830,16 +1240,22 @@ theorem compose_sound {n : Nat} (a : Assignment n) {f g k : Fact n}
   all_goals
     split at mem
     next same =>
-      simp only [List.mem_singleton] at mem
-      subst k
-      subst_vars
-      first
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      first | (rcases mem with rfl | rfl) | subst k
+      all_goals subst_vars
+      all_goals first
       | exact Order.subtype_trans left right
       | exact fun d strong => left d (right d strong)
       | exact left _ right
       | exact fun d wanted k probe obs => left k probe (right CastTable.empty k probe (wanted k probe obs))
+      | exact ⟨_,left,fun c depth head got => right c depth (headProbe head) got⟩
+      | (obtain ⟨d,accepts,coherent⟩ := left
+         exact ⟨d,accepts,fun c k h test => coherent c k h (subtype_keeps_head right c k h test)⟩)
+      | (obtain ⟨d,accepts,coherent⟩ := right
+         exact ⟨d,left CastTable.empty d accepts,coherent⟩)
       | exact fun c arg accepts => left c arg (right c arg accepts)
-      | exact domain_into_accepted _ left right
+      | exact fun arg accepts => left arg (right arg accepts)
+      | exact left _ right
     next no => cases mem
 
 theorem compose_support {n : Nat} {xs : List (Part n)} {f g k : Fact n}
@@ -850,58 +1266,107 @@ theorem compose_support {n : Nat} {xs : List (Part n)} {f g k : Fact n}
   all_goals
     split at mem
     next _ =>
-      simp only [List.mem_singleton] at mem
-      subst k
-      first | exact ⟨l.1,r.2⟩ | exact ⟨r.1,l.1⟩
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      first | (rcases mem with rfl | rfl) | subst k
+      all_goals first | exact ⟨l.1,r.2⟩ | exact ⟨r.1,l.1⟩
     next _ => cases mem
 
-def propagation {n : Nat} (rows : List (Fact n)) : List (Fact n) :=
-  rows.flatMap fun x => structural x ++ rows.flatMap (compose x)
+/-- The same exact decomposition is usable in both directions.
+Missing record fields are diagnosed separately and are never reassembled. -/
+def equivalence {n : Nat} : Fact n → Option (List (Fact n))
+  | f@(.below (.record x) (.record y)) =>
+    if missingVisible x y then none else some (projection f)
+  | f@(.accepts (.record x) (.record y)) =>
+    if missingVisible x y then none else some (projection f)
+  | f => split f
 
-private theorem propagation_cases {n : Nat} {rows : List (Fact n)} {k : Fact n}
-    (mem : k ∈ propagation rows) :
-    (∃ f ∈ rows, k ∈ structural f) ∨ (∃ f ∈ rows, ∃ g ∈ rows, k ∈ compose f g) := by
-  obtain ⟨f,member,implied⟩ := List.mem_flatMap.mp mem
-  rcases List.mem_append.mp implied with one | many
-  · exact Or.inl ⟨f,member,one⟩
-  · obtain ⟨g,inRows,implied⟩ := List.mem_flatMap.mp many
-    exact Or.inr ⟨f,member,g,inRows,implied⟩
+theorem equivalence_exact {n : Nat} (a : Assignment n) {f : Fact n} {rows : List (Fact n)}
+    (read : equivalence f = some rows) : f.holds a ↔ Model rows a := by
+  unfold equivalence at read
+  split at read
+  · split at read
+    · contradiction
+    · rename_i available
+      cases read
+      have ready : missingVisible _ _ = false := Bool.eq_false_iff.mpr available
+      rw [record_below_exact a _ _,ready]
+      simp
+  · split at read
+    · contradiction
+    · rename_i available
+      cases read
+      have ready : missingVisible _ _ = false := Bool.eq_false_iff.mpr available
+      rw [record_accepts_exact a _ _,ready]
+      simp
+  · exact split_exact a read
 
-theorem propagation_sound {n : Nat} (a : Assignment n) (rows : List (Fact n))
-    (valid : Model rows a) : Model (propagation rows) a := by
+private def reassemble {n : Nat} (xs : List (Part n)) (rows : List (Fact n)) : List (Fact n) :=
+  (catalog xs).filter fun f =>
+    match equivalence f with
+    | some pieces => pieces.all rows.contains
+    | none => false
+
+private theorem reassemble_iff {n : Nat} (xs : List (Part n)) (rows : List (Fact n)) (f : Fact n) :
+    f ∈ reassemble xs rows ↔ f ∈ catalog xs ∧
+      ∃ pieces, equivalence f = some pieces ∧ ∀ k ∈ pieces, k ∈ rows := by
+  unfold reassemble
+  rw [List.mem_filter]
+  cases equivalence f
+  · simp
+  · simp [List.all_eq_true]
+
+/-- All exact reductions may be run backwards on facts whose endpoints
+are already written. The reverse is never applied to a one-way rule. -/
+def propagation {n : Nat} (xs : List (Part n)) (rows : List (Fact n)) : List (Fact n) :=
+  (rows.flatMap fun x => structural x ++ rows.flatMap (compose x)) ++ reassemble xs rows
+
+private theorem propagation_cases {n : Nat} {xs : List (Part n)} {rows : List (Fact n)} {k : Fact n}
+    (mem : k ∈ propagation xs rows) :
+    (∃ f ∈ rows, k ∈ structural f) ∨ (∃ f ∈ rows, ∃ g ∈ rows, k ∈ compose f g) ∨
+      (k ∈ catalog xs ∧ ∃ pieces, equivalence k = some pieces ∧ ∀ f ∈ pieces, f ∈ rows) := by
+  rcases List.mem_append.mp mem with derived | rebuilt
+  · obtain ⟨f,member,implied⟩ := List.mem_flatMap.mp derived
+    rcases List.mem_append.mp implied with one | many
+    · exact Or.inl ⟨f,member,one⟩
+    · obtain ⟨g,inRows,implied⟩ := List.mem_flatMap.mp many
+      exact Or.inr (Or.inl ⟨f,member,g,inRows,implied⟩)
+  · exact Or.inr (Or.inr ((reassemble_iff _ _ _).mp rebuilt))
+
+theorem propagation_sound {n : Nat} (a : Assignment n) (xs : List (Part n)) (rows : List (Fact n))
+    (valid : Model rows a) : Model (propagation xs rows) a := by
   intro k mem
-  rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | rest
+  rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨_,parts,read,found⟩
   · exact structural_sound a (valid _ here) _ fromSplit
-  · obtain ⟨f,here,g,there,derived⟩ := rest
-    exact compose_sound a (valid _ here) (valid _ there) derived
+  · exact compose_sound a (valid _ here) (valid _ there) derived
+  · exact (equivalence_exact a read).mpr (fun f part => valid f (found f part))
 
 theorem propagation_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
     (rows : List (Fact n)) (set : ∀ f ∈ rows, Supported xs f) :
-    ∀ k ∈ propagation rows, Supported xs k := by
+    ∀ k ∈ propagation xs rows, Supported xs k := by
   intro k mem
-  rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | rest
+  rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨written,_⟩
   · exact structural_support xs stable (set _ here) fromSplit
-  · obtain ⟨f,here,g,there,derived⟩ := rest
-    exact compose_support (set _ here) (set _ there) derived
+  · exact compose_support (set _ here) (set _ there) derived
+  · exact (catalog_exact _ _).mp written
 
 /-- Saturation implements the current general necessary rules. Its
 result is not yet a satisfiability decision. -/
 def saturate (s : Scheme) : List (Fact s.parameters) :=
-  ConstraintWorklist.close propagation (catalog (alphabet s)) (facts s)
+  ConstraintWorklist.close (propagation (alphabet s)) (catalog (alphabet s)) (facts s)
 
 theorem saturate_model_exact (s : Scheme) (a : Assignment s.parameters) :
     Model (saturate s) a ↔ Model (facts s) a := by
   constructor
   · intro closed f mem
-    exact closed _ ((ConstraintWorklist.closed propagation _ _).1 mem)
+    exact closed _ ((ConstraintWorklist.closed (propagation (alphabet s)) _ _).1 mem)
   · intro original
-    exact ConstraintWorklist.preserves propagation (catalog (alphabet s)) (facts s)
-      (fun f => f.holds a) original (propagation_sound a)
+    exact ConstraintWorklist.preserves (propagation (alphabet s)) (catalog (alphabet s)) (facts s)
+      (fun f => f.holds a) original (propagation_sound a _)
 
 theorem saturate_is_closed (s : Scheme) :
-    ∀ f ∈ propagation (saturate s), f ∈ saturate s := by
+    ∀ f ∈ propagation (alphabet s) (saturate s), f ∈ saturate s := by
   intro f derived
-  have h := ConstraintWorklist.closed propagation (catalog (alphabet s)) (facts s)
+  have h := ConstraintWorklist.closed (propagation (alphabet s)) (catalog (alphabet s)) (facts s)
   have inputSupported : ∀ g ∈ saturate s, Supported (alphabet s) g := by
     intro g mem
     apply (catalog_exact _ _).mp
@@ -1031,6 +1496,25 @@ theorem extreme_empty_below {n : Nat} (a : Assignment n) (p q : Ty (Fin n) .prod
   have passed := held d (fun i probe required => least_view a q CastTable.empty i probe (known i probe required))
   exact most_view a p CastTable.empty k probe (passed k probe observed)
 
+theorem extreme_empty_domain {n : Nat} (a : Assignment n) (p q : Ty (Fin n) .demand)
+    (held : (Fact.emptyDomain p q).holds a) (arg : MonoTy)
+    (known : Accepts CastTable.empty arg (q.subst leastProducer)) :
+    Accepts CastTable.empty arg (p.subst mostProducer) := by
+  intro k probe obs
+  have source := held arg (fun i r required => known i r (least_view a q CastTable.empty i r required))
+  exact source k probe (most_view a p CastTable.empty k probe obs)
+
+theorem extreme_atomic_from {n : Nat} (a : Assignment n) (p q : Ty (Fin n) .producer)
+    (okay : (Fact.atomicFrom p q).holds a) :
+    (atomicDemand (p.subst mostProducer) (q.subst leastProducer)).isSome = true := by
+  obtain ⟨req,accepts,agree⟩ := okay
+  apply atomic_demand_complete
+  refine ⟨req,?_,?_⟩
+  · intro k probe h
+    exact most_view a p CastTable.empty k probe (accepts k probe h)
+  · intro c k h seen
+    exact agree c k h (least_view a q c k _ seen)
+
 end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
@@ -1063,6 +1547,11 @@ def blocks {n : Nat} : Fact n → Bool
     let target := y.subst leastProducer
     let witness := PolarView.demandView target
     GroundCheck.accepts target witness && !GroundCheck.accepts (x.subst mostProducer) witness
+  | .emptyDomain x y =>
+    let target := y.subst leastProducer
+    let witness := PolarView.producerView target
+    GroundCheck.accepts witness target && !GroundCheck.accepts witness (x.subst mostProducer)
+  | .atomicFrom x y => !(atomicDemand (x.subst mostProducer) (y.subst leastProducer)).isSome
   | _ => false
 
 private theorem missing_subtype {n : Nat} (a : Assignment n)
@@ -1107,39 +1596,113 @@ theorem blocks_sound {n : Nat} (a : Assignment n) {f : Fact n} (hit : blocks f =
     have yes := (GroundCheck.accepts_iff _ _).mpr
       (extreme_empty_below a x y h _ ((GroundCheck.accepts_iff _ _).mp target))
     simp [yes] at source
+  · rename_i x y
+    obtain ⟨target,source⟩ := Bool.and_eq_true_iff.mp hit
+    intro h
+    have yes := (GroundCheck.accepts_iff _ _).mpr
+      (extreme_empty_domain a x y h _ ((GroundCheck.accepts_iff _ _).mp target))
+    simp [yes] at source
+  · rename_i x y
+    intro model
+    simp [extreme_atomic_from a x y model] at hit
   · contradiction
 
+private def toDemandSlot {n : Nat} (i : Fin n) : Fact n → Option MonoTy
+  | .accepts p (.param j) => if i = j then some (p.subst mostProducer) else none
+  | _ => none
+
+private def fromProducerSlot {n : Nat} (i : Fin n) : Fact n → Option MonoTy
+  | .below (.param j) q => if i = j then some (q.subst leastProducer) else none
+  | _ => none
+
+private theorem to_slot_sound {n : Nat} (a : Assignment n) (i : Fin n)
+    {f : Fact n} {p : MonoTy} (bef : toDemandSlot i f = some p) (good : f.holds a) :
+    Accepts CastTable.empty p (a .demand i) := by
+  unfold toDemandSlot at bef
+  split at bef
+  · rename_i supplied j
+    split at bef
+    · rename_i eq
+      cases bef
+      subst_vars
+      intro k probe h
+      exact most_view a supplied CastTable.empty k probe (good k probe h)
+    · contradiction
+  · contradiction
+
+private theorem from_slot_sound {n : Nat} (a : Assignment n) (i : Fin n)
+    {f : Fact n} {q : MonoTy} (aft : fromProducerSlot i f = some q) (good : f.holds a)
+    (compatible : Intro.Compatible a) :
+    AtomCoherent (a .demand i) q := by
+  unfold fromProducerSlot at aft
+  split at aft
+  · rename_i j q'
+    split at aft
+    · rename_i eq
+      cases aft
+      subst_vars
+      intro c k h seen
+      exact compatible _ c k _ (subtype_keeps_head good c k h (least_view a q' c k _ seen))
+    · contradiction
+  · contradiction
+
+private def slotAtomicBounds {n : Nat} (rows : List (Fact n)) (i : Fin n) : Option Demand :=
+  atomicBounds (rows.filterMap (toDemandSlot i)) (rows.filterMap (fromProducerSlot i))
+
+private theorem slot_atomic_possible {n : Nat} (a : Assignment n) (rows : List (Fact n))
+    (valid : Model rows a) (compatible : Intro.Compatible a) (i : Fin n) :
+    (slotAtomicBounds rows i).isSome = true := by
+  apply (atomic_bounds_exact _ _).mpr
+  refine ⟨a .demand i,?_,?_⟩
+  · intro ty h
+    obtain ⟨f,seen,read⟩ := List.mem_filterMap.mp h
+    exact to_slot_sound a i read (valid f seen)
+  · intro ty h
+    obtain ⟨f,seen,read⟩ := List.mem_filterMap.mp h
+    exact from_slot_sound a i read (valid f seen) compatible
+
 def detectsConflict (s : Scheme) : Bool :=
-  (saturate s).any blocks
+  let state := saturate s
+  state.any blocks || (List.finRange s.parameters).any fun i => !(slotAtomicBounds state i).isSome
 
 theorem detectsConflict_sound (s : Scheme) (hit : detectsConflict s = true) :
     ¬ ∃ t, s.Instance t := by
   rintro ⟨t,inhabits⟩
   obtain ⟨a,model,_⟩ := (saturate_instance_exact s t).mp inhabits
-  obtain ⟨f,found,no⟩ := List.any_eq_true.mp hit
-  exact blocks_sound a no (model f found)
+  rcases Bool.or_eq_true_iff.mp hit with localConflict | combined
+  · obtain ⟨f,found,no⟩ := List.any_eq_true.mp localConflict
+    exact blocks_sound a no (model f found)
+  · obtain ⟨i,_inRange,no⟩ := List.any_eq_true.mp combined
+    have compatible := ((model_exact s a).mp ((saturate_model_exact s a).mp model)).1
+    have yes := slot_atomic_possible a (saturate s) model compatible i
+    simp [yes] at no
 
 end Yulang.Goal.ConstraintLanguage
 namespace Yulang.Goal.ConstraintLanguage
 
-theorem propagation_monotone {n : Nat} {xs ys : List (Fact n)}
-    (sub : ∀ f ∈ xs, f ∈ ys) : ∀ f ∈ propagation xs, f ∈ propagation ys := by
+theorem propagation_monotone {n : Nat} (alphabet : List (Part n)) {xs ys : List (Fact n)}
+    (sub : ∀ f ∈ xs, f ∈ ys) : ∀ f ∈ propagation alphabet xs, f ∈ propagation alphabet ys := by
   intro f mem
-  obtain ⟨x,inXs,why⟩ := List.mem_flatMap.mp mem
-  apply List.mem_flatMap.mpr
-  refine ⟨x,sub x inXs,?_⟩
-  rcases List.mem_append.mp why with unary | binary
-  · exact List.mem_append_left _ unary
-  · obtain ⟨y,also,combined⟩ := List.mem_flatMap.mp binary
-    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨y,sub y also,combined⟩)
+  rcases List.mem_append.mp mem with derived | rebuilt
+  · apply List.mem_append_left
+    obtain ⟨x,inXs,why⟩ := List.mem_flatMap.mp derived
+    apply List.mem_flatMap.mpr
+    refine ⟨x,sub x inXs,?_⟩
+    rcases List.mem_append.mp why with unary | binary
+    · exact List.mem_append_left _ unary
+    · obtain ⟨y,also,combined⟩ := List.mem_flatMap.mp binary
+      exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨y,sub y also,combined⟩)
+  · apply List.mem_append_right
+    obtain ⟨written,pieces,eq,has⟩ := (reassemble_iff _ _ _).mp rebuilt
+    exact (reassemble_iff _ _ _).mpr ⟨written,pieces,eq,fun f h => sub f (has f h)⟩
 
 /-- A finite least closed set for these rules, not a least assignment. -/
 theorem least_closed_set (s : Scheme) (other : List (Fact s.parameters))
     (seeds : ∀ f ∈ facts s, f ∈ other)
-    (closed : ∀ f ∈ propagation other, f ∈ other) :
+    (closed : ∀ f ∈ propagation (alphabet s) other, f ∈ other) :
     ∀ f ∈ saturate s, f ∈ other :=
-  ConstraintWorklist.preserves propagation (catalog (alphabet s)) (facts s)
-    (fun f => f ∈ other) seeds (fun _ subset f derived => closed f (propagation_monotone subset f derived))
+  ConstraintWorklist.preserves (propagation (alphabet s)) (catalog (alphabet s)) (facts s)
+    (fun f => f ∈ other) seeds (fun _ subset f derived => closed f (propagation_monotone _ subset f derived))
 
 def Part.closed {n : Nat} : Part n → Bool
   | .pos p => (CloseWrittenType.close p).isSome
@@ -1178,64 +1741,17 @@ theorem boundary_holds (s : Scheme) (a : Assignment s.parameters) (p : Part s.pa
     fun f used => verified f ((toClosed_exact _ _ _).mp used).1⟩
 
 end Yulang.Goal.ConstraintLanguage
-namespace Yulang.Goal.ConstraintLanguage
 
-private theorem empty_arrow_acceptance {i j : Demand} {u v : MonoTy}
-    (domain : ∀ arg, Accepts CastTable.empty arg j → Accepts CastTable.empty arg i)
-    (result : ∀ d, Accepts CastTable.empty v d → Accepts CastTable.empty u d)
-    (test : Demand) (seen : Accepts CastTable.empty (.arrow j v) test) :
-    Accepts CastTable.empty (.arrow i u) test := by
-  cases test with
-  | param x => exact nomatch x
-  | any => exact FunctionOrder.acceptsAny _ _
-  | never => exact False.elim (seen 0 .int True.intro)
-  | int => exact False.elim (seen 0 .int (Or.inl rfl))
-  | bool => exact False.elim (seen 0 .bool (Or.inl rfl))
-  | unit => exact False.elim (seen 0 .unit (Or.inl rfl))
-  | nominal family => exact False.elim (seen 0 (.nominal family) (Or.inl rfl))
-  | record row => exact False.elim (seen 0 .records True.intro)
-  | inter l r =>
-    obtain ⟨a,b⟩ := (Order.accepts_inter_iff _ _ _ _).mp seen
-    exact (Order.accepts_inter_iff _ _ _ _).mpr
-      ⟨empty_arrow_acceptance domain result l a,empty_arrow_acceptance domain result r b⟩
-  | arrow input output =>
-    obtain ⟨fit,returns⟩ := (GraphDemandStructure.arrow_acceptance _ _ _ _).mp seen
-    exact (GraphDemandStructure.arrow_acceptance _ _ _ _).mpr ⟨domain _ fit,result _ returns⟩
-termination_by sizeOf test
-
-/-- The exact decomposition still owed by saturation: checking producer
-arrows at the empty table yields the fixed-empty implication on all
-arguments, not the all-cast domain order. -/
-theorem empty_arrow_order_iff (i j : Demand) (u v : MonoTy) :
-    (∀ d, Accepts CastTable.empty (.arrow j v) d → Accepts CastTable.empty (.arrow i u) d) ↔
-      (∀ arg, Accepts CastTable.empty arg j → Accepts CastTable.empty arg i) ∧
-      (∀ d, Accepts CastTable.empty v d → Accepts CastTable.empty u d) := by
-  constructor
-  · intro comparison
-    constructor
-    · intro arg fit
-      have someCall : Accepts CastTable.empty (.arrow j v) (.arrow arg .any) :=
-        FunctionOrder.arrow_accepts_intro _ _ _ _ _ fit (FunctionOrder.acceptsAny _ _)
-      exact ((GraphDemandStructure.arrow_acceptance _ _ _ _).mp (comparison _ someCall)).1
-    · intro d exposed
-      have callable : Accepts CastTable.empty (.arrow j v) (.arrow .never d) :=
-        FunctionOrder.arrow_accepts_intro _ _ _ _ _ (Order.never_accepts_all_demands _ _) exposed
-      exact FunctionOrder.arrow_output _ _ _ _ _ (comparison _ callable)
-  · rintro ⟨domain,result⟩
-    exact empty_arrow_acceptance domain result
-
-end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
 
-/-- A kernel-reduced regression for the boundary between a closed rule
-set and a constructive satisfiability decision. -/
+/-- A formerly missed fixed-table arrow-domain contradiction. -/
 abbrev openDomainGap : Scheme :=
   ⟨2,[.accepts (.arrow .int .bool) (.param 0),
       .subtype (.param 0) (.arrow (.param 1) .bool),
       .accepts .bool (.param 1)],.unit⟩
 
-theorem open_domain_gap_is_not_detected : detectsConflict openDomainGap = false := by decide +kernel
+theorem open_domain_gap_now_detected : detectsConflict openDomainGap = true := by decide +kernel
 
 theorem open_domain_gap_has_no_model : ¬ ∃ t, openDomainGap.Instance t := by
   rintro ⟨_t,assign,compatible,allRows,_⟩
@@ -1257,5 +1773,210 @@ theorem open_domain_gap_has_no_model : ¬ ∃ t, openDomainGap.Instance t := by
   have nope : Probe.holdsAt CastTable.empty 0 (.bool : MonoTy) .int :=
     asArgument .int (Or.inl rfl)
   exact nope.elim (fun neq => by cases neq) False.elim
+
+/-- Reassembly supplies a consequence that forward-only splitting loses. -/
+abbrev joinedTargetGap : Scheme :=
+  ⟨2,[.subtype (.param 0) .bool,
+      .subtype (.param 1) .bool,
+      .subtype .int (.union (.param 0) (.param 1))],.unit⟩
+
+theorem joined_target_is_detected : detectsConflict joinedTargetGap = true :=
+  by decide +kernel
+
+theorem joined_target_gap_has_no_model : ¬ ∃ t, joinedTargetGap.Instance t := by
+  rintro ⟨_t,a,_compatible,rows,_⟩
+  have x : Subtype (a .producer 0) .bool :=
+    rows (.subtype (.param 0) .bool) (by simp [joinedTargetGap])
+  have y : Subtype (a .producer 1) .bool :=
+    rows (.subtype (.param 1) .bool) (by simp [joinedTargetGap])
+  have top : Subtype .int (.union (a .producer 0) (a .producer 1)) :=
+    rows (.subtype .int (.union (.param 0) (.param 1))) (by simp [joinedTargetGap])
+  have joined : Subtype (.union (a .producer 0) (a .producer 1)) .bool :=
+    (Order.union_is_join _ _ _).mpr ⟨x,y⟩
+  have actual := Order.subtype_trans top joined CastTable.empty .bool
+    ((GroundCheck.accepts_iff .bool .bool).mp rfl)
+  have clash : Probe.holdsAt CastTable.empty 0 (.int : MonoTy) .bool :=
+    actual 0 .bool (Or.inl rfl)
+  exact clash.elim (fun neq => by cases neq) False.elim
+
+end Yulang.Goal.ConstraintLanguage
+namespace Yulang.Goal.ConstraintLanguage
+
+/-- Even the two-way structural closure does not propagate a shared
+observation that only appears in a nonempty cast table. -/
+abbrev castBridgeGap : Scheme :=
+  ⟨1,[.accepts .unit (.param 0),
+      .subtype (.param 0) (.union .int .bool)],.unit⟩
+
+def onlyIntToBool : CastTable := fun x y => x = .int ∧ y = .bool
+
+private theorem int_casts_to_bool : Accepts onlyIntToBool .int .bool := by
+  intro k test seen
+  cases k <;> cases test <;> simp_all [Probe.holdsAt,Probe.step,onlyIntToBool,CastTable.empty]
+
+private theorem bool_still_visible : Accepts onlyIntToBool .bool .bool := by
+  intro k test seen
+  have same : Probe.holdsAt CastTable.empty k (.bool : MonoTy) test := by
+    cases k <;> cases test <;> exact seen
+  exact FunctionOrder.holds_from_empty _ k _ test same
+
+theorem cast_bridge_gap_now_detected : detectsConflict castBridgeGap = true :=
+  by decide +kernel
+
+theorem cast_bridge_gap_has_no_model : ¬ ∃ t, castBridgeGap.Instance t := by
+  rintro ⟨_t,a,coherent,rows,_⟩
+  have input : Accepts CastTable.empty .unit (a .demand 0) :=
+    rows (.accepts .unit (.param 0)) (by simp [castBridgeGap])
+  have between : Subtype (a .producer 0) (.union .int .bool) :=
+    rows (.subtype (.param 0) (.union .int .bool)) (by simp [castBridgeGap])
+  have common : Accepts onlyIntToBool (.union .int .bool) .bool :=
+    (Order.accepts_union_iff _ _ _ _).mpr ⟨int_casts_to_bool,bool_still_visible⟩
+  have pos := between onlyIntToBool .bool common 0 .bool (Or.inl rfl)
+  obtain ⟨origin,seen,canMove⟩ := coherent_atomic_lift input (coherent 0) onlyIntToBool 0 .bool pos
+  have onlyUnit := ((atom_probe_exact CastTable.empty 0 .producer .unit origin).mp seen).resolve_right id
+  subst origin
+  simp [onlyIntToBool] at canMove
+
+end Yulang.Goal.ConstraintLanguage
+
+namespace Yulang.Goal.ConstraintLanguage
+
+private def orDemand : Option Demand → Option Demand → Option Demand
+  | none,r => r
+  | l,none => l
+  | some a,some b => some (.inter a b)
+
+/-- Project the observations of a demand to its first-visible field.
+If two conjuncts expose the same label, their observations are combined. -/
+def demandField {p : Polarity} (t : Ty Empty p) (label : Nat) : Option Demand :=
+  match t with
+  | .never => some .never
+  | .record fs =>
+    match p with
+    | .demand => CastExtension.fieldAt fs label
+    | .producer => none
+  | .inter l r => orDemand (demandField l label) (demandField r label)
+  | _ => none
+termination_by structural t
+
+private def observed {p : Polarity} (casts : CastTable) (k : Nat) (test : Probe) :
+    Option (Ty Empty p) → Prop
+  | none => False
+  | some x => Probe.holdsAt casts k x test
+
+theorem demand_field_exact (casts : CastTable) (k : Nat) (d : Demand) (label : Nat) (test : Probe) :
+    Probe.holdsAt casts k d (.field label test) ↔ observed casts k test (demandField d label) := by
+  cases d with
+  | param x => exact nomatch x
+  | never =>
+    exact ⟨fun _ => FunctionOrder.neverProbe _ _ _,fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | record r =>
+    rw [CastExtension.holds_field]
+    change (∃ x, CastExtension.fieldAt r label = some x ∧ Probe.holdsAt casts k x test) ↔
+      observed casts k test (CastExtension.fieldAt r label)
+    cases CastExtension.fieldAt r label <;> simp [observed]
+  | inter l r =>
+    rw [Order.demand_inter_probes,demand_field_exact casts k l label test,demand_field_exact casts k r label test]
+    change _ ↔ observed _ _ _ (orDemand (demandField l label) (demandField r label))
+    cases demandField l label <;> cases demandField r label <;>
+      simp [orDemand,observed,Order.demand_inter_probes]
+  | _ => cases k <;> rfl
+termination_by sizeOf d
+
+def fieldProbe : List Nat → Probe → Probe
+  | [],test => test
+  | label::rest,test => .field label (fieldProbe rest test)
+
+def demandPath : List Nat → Demand → Option Demand
+  | [],d => some d
+  | label::rest,d => (demandField d label).bind (demandPath rest)
+
+theorem demand_path_exact (casts : CastTable) (k : Nat) (path : List Nat) (d : Demand) (test : Probe) :
+    Probe.holdsAt casts k d (fieldProbe path test) ↔ observed casts k test (demandPath path d) := by
+  induction path generalizing d with
+  | nil => rfl
+  | cons l rest ih =>
+    change Probe.holdsAt casts k d (.field l (fieldProbe rest test)) ↔ _
+    rw [demand_field_exact]
+    cases found : demandField d l with
+    | none => simp [demandPath,found,observed]
+    | some t => simpa [demandPath,found,observed] using ih t
+
+/-- Atomic provenance commutes with projection through any finite path
+of written record fields, not just one field. -/
+theorem demand_path_atomic_basis (c : CastTable) (k : Nat) (d : Demand)
+    (path : List Nat) (h : Head) :
+    Probe.holdsAt c k d (fieldProbe path (headProbe h)) ↔
+      ∃ base, Probe.holdsAt CastTable.empty k d (fieldProbe path (headProbe base)) ∧
+        (base = h ∨ c base h) := by
+  cases found : demandPath path d with
+  | none =>
+    constructor
+    · intro cast
+      have no := (demand_path_exact c k path d _).mp cast
+      simp [found,observed] at no
+    · rintro ⟨head,read,_⟩
+      have no := (demand_path_exact CastTable.empty k path d _).mp read
+      simp [found,observed] at no
+  | some atPath =>
+    constructor
+    · intro cast
+      have seen : Probe.holdsAt c k atPath (headProbe h) := by
+        simpa [found,observed] using (demand_path_exact c k path d _).mp cast
+      obtain ⟨origin,read,rel⟩ := (demand_atomic_basis c k atPath h).mp seen
+      exact ⟨origin,(demand_path_exact CastTable.empty k path d _).mpr
+        (by simpa [found,observed] using read),rel⟩
+    · rintro ⟨head,origin,rel⟩
+      have seen : Probe.holdsAt CastTable.empty k atPath (headProbe head) := by
+        simpa [found,observed] using (demand_path_exact CastTable.empty k path d _).mp origin
+      have cast := (demand_atomic_basis c k atPath h).mpr ⟨head,seen,rel⟩
+      exact (demand_path_exact c k path d _).mpr (by simpa [found,observed] using cast)
+
+
+/-- A remaining all-cast obstruction occurs below a written field, not
+in the atomic head of the enclosing record. -/
+abbrev fieldBridgeGap : Scheme :=
+  ⟨1,[.accepts (.record (.cons 4 .unit .nil)) (.param 0),
+      .subtype (.param 0) (.union (.record (.cons 4 .int .nil)) (.record (.cons 4 .bool .nil)))],.unit⟩
+
+private theorem single_field_check (c : CastTable) (l : Nat) (p : MonoTy) (d : Demand)
+    (h : Accepts c p d) :
+    Accepts c (.record (.cons l p .nil)) (.record (.cons l d .nil)) := by
+  apply (RecordOrder.record_acceptance _ _ _).mpr
+  intro wanted ty present
+  by_cases same : l = wanted
+  · subst wanted
+    have equal : d = ty := by simpa [CastExtension.fieldAt] using present
+    subst ty
+    exact ⟨p,by simp [CastExtension.fieldAt],h⟩
+  · simp [CastExtension.fieldAt,same] at present
+
+theorem field_bridge_gap_is_not_detected : detectsConflict fieldBridgeGap = false := by decide +kernel
+
+theorem field_bridge_gap_has_no_model : ¬ ∃ t, fieldBridgeGap.Instance t := by
+  rintro ⟨_t,a,cohere,rows,_⟩
+  have bound : Apply.Holds a (.subtype (.param 0)
+      (.union (.record (.cons 4 .int .nil)) (.record (.cons 4 .bool .nil)))) :=
+    rows (.subtype (.param 0) (.union (.record (.cons 4 .int .nil)) (.record (.cons 4 .bool .nil))))
+      (by simp [fieldBridgeGap])
+  have seed : Apply.Holds a (.accepts (.record (.cons 4 .unit .nil)) (.param 0)) :=
+    rows (.accepts (.record (.cons 4 .unit .nil)) (.param 0)) (by simp [fieldBridgeGap])
+  let test : Demand := .record (.cons 4 .bool .nil)
+  have both : Accepts onlyIntToBool
+      (.union (.record (.cons 4 .int .nil)) (.record (.cons 4 .bool .nil))) test :=
+    (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨single_field_check _ _ _ _ int_casts_to_bool,single_field_check _ _ _ _ bool_still_visible⟩
+  have checked := bound onlyIntToBool test both
+  have want : Probe.holdsAt CastTable.empty 0 test (.field 4 .bool) :=
+    (CastExtension.holds_field _ _ _ _ _).mpr ⟨.bool,by simp [CastExtension.fieldAt],Or.inl rfl⟩
+  have heard := cohere 0 onlyIntToBool 0 (.field 4 .bool) (checked 0 _ want)
+  obtain ⟨origin,read,relation⟩ := (demand_path_atomic_basis onlyIntToBool 0 (a .demand 0) [4] .bool).mp heard
+  have before := seed 0 (.field 4 (headProbe origin)) read
+  obtain ⟨t,present,available⟩ := (CastExtension.holds_field _ _ _ _ _).mp before
+  have same : (.unit : MonoTy) = t := by simpa [CastExtension.fieldAt,RecordTy.subst,Ty.subst] using present
+  subst t
+  have onlyUnit := ((atom_probe_exact CastTable.empty 0 .producer .unit origin).mp available).resolve_right id
+  subst origin
+  simp [onlyIntToBool] at relation
 
 end Yulang.Goal.ConstraintLanguage
