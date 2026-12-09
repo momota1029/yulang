@@ -6747,4 +6747,1410 @@ theorem mixed_atomic_upper_has_no_least_demand :
 #print axioms check_atomic_packet_exact
 #print axioms mixed_atomic_upper_has_no_least_demand
 
+
+/-- A closed structural requirement. Its nested field values and call
+arguments/results can be arbitrary finite pure types. -/
+inductive ClosedStructure where
+  | record (r : RecordTy Empty .demand)
+  | function (a : MonoTy) (r : Demand)
+
+def ClosedStructure.ty : ClosedStructure → Demand
+  | .record r => .record r
+  | .function a r => .arrow a r
+
+private def rootStructureProbe (isFunction : Bool) : Probe :=
+  if isFunction then .call .never .trivial else .records
+
+private theorem structure_has_root (s : ClosedStructure) :
+    ∃ kind, Probe.holdsAt CastTable.empty 0 s.ty (rootStructureProbe kind) := by
+  cases s with
+  | record r => exact ⟨false,True.intro⟩
+  | function a r =>
+    refine ⟨true,?_⟩
+    change True ∧ Probe.holdsAt CastTable.empty 0 r .trivial
+    exact ⟨True.intro,CastExtension.triv CastTable.empty 0 r⟩
+
+private theorem atom_and_structure_is_bottom (p : MonoTy) (basis : List Head)
+    (known : producerHeads p = some basis) (root : Bool)
+    (hasShape : Probe.holdsAt CastTable.empty 0 p (rootStructureProbe root)) : basis = [] := by
+  cases p with
+  | param i => exact nomatch i
+  | never => exact (Option.some.inj known).symm
+  | union l r =>
+    cases lv : producerHeads l <;> cases rv : producerHeads r <;>
+      simp [producerHeads,lv,rv] at known
+    subst basis
+    have both := (DemandContainment.union_probe _ _ _ _ _).mp hasShape
+    rw [atom_and_structure_is_bottom l _ lv root both.1,
+      atom_and_structure_is_bottom r _ rv root both.2]
+    rfl
+  | int | bool | unit | nominal =>
+    cases root <;> cases hasShape
+  | _ => cases known
+termination_by sizeOf p
+
+structure MixedDirectNetwork (n : Nat) where
+  atoms : AtomicNetwork n
+  structural : Fin n → List ClosedStructure
+
+structure MixedDirectSolution {n : Nat} (s : MixedDirectNetwork n) (a : Assignment n) : Prop where
+  atomic : AtomicSolution s.atoms a
+  hard : ∀ i d, d ∈ s.structural i → Accepts CastTable.empty (a .producer i) d.ty
+
+private def hardStructure {n : Nat} (s : MixedDirectNetwork n) (i : Fin n) : List Demand :=
+  (s.structural i).map ClosedStructure.ty
+
+private def towardStructure {n : Nat} (s : MixedDirectNetwork n) (i : Fin n) : Bool :=
+  (List.finRange n).any fun j => networkReach s.atoms.link i j && !(s.structural j).isEmpty
+
+private theorem toward_structure_exact {n : Nat} (s : MixedDirectNetwork n) (i : Fin n) :
+    towardStructure s i = true ↔ ∃ j, DirectReaches (fun x y => (x,y) ∈ s.atoms.link) i j ∧
+      ∃ d, d ∈ s.structural j := by
+  simp only [towardStructure,List.any_eq_true,List.mem_finRange,true_and,Bool.and_eq_true,network_reach_exact]
+  apply exists_congr
+  intro j
+  apply and_congr_right
+  intro _
+  cases s.structural j <;> simp
+
+private def chosenStructuralNeeds {n : Nat} (s : MixedDirectNetwork n) (i : Fin n) : Demand :=
+  together (directNeeds s.atoms.link (hardStructure s) i)
+
+private def structuralSolution {n : Nat} (s : MixedDirectNetwork n) : Assignment n :=
+  fun p i => match p with
+  | .producer => canonicalLeast (chosenStructuralNeeds s i)
+  | .demand => mirrorLeast (chosenStructuralNeeds s i)
+
+private theorem structural_solution_sound {n : Nat} (s : MixedDirectNetwork n)
+    (checked : directCheck s.atoms.link s.atoms.lower (hardStructure s) = true) :
+    Intro.Compatible (structuralSolution s) ∧
+      (∀ i p, p ∈ s.atoms.lower i → Accepts CastTable.empty p (structuralSolution s .demand i)) ∧
+      (∀ i d, d ∈ s.structural i → Accepts CastTable.empty (structuralSolution s .producer i) d.ty) ∧
+      (∀ i j, (i,j) ∈ s.atoms.link → Accepts CastTable.empty
+        (structuralSolution s .producer i) (structuralSolution s .demand j)) := by
+  refine ⟨?_,?_,?_,?_⟩
+  · intro i c k q has
+    exact (least_has_exact_mirror (chosenStructuralNeeds s i) c k q).mp has
+  · intro i p used
+    have needs := List.all_eq_true.mp checked i (List.mem_finRange i)
+    exact (GroundCheck.accepts_iff _ _).mp (List.all_eq_true.mp needs p used)
+  · intro i d member
+    have here : d.ty ∈ hardStructure s i := List.mem_map.mpr ⟨d,member,rfl⟩
+    have reached := (direct_needs_exact s.atoms.link (hardStructure s) i _).mpr ⟨i,.reflexive i,here⟩
+    exact fun k q must => (canonical_least (chosenStructuralNeeds s i)).1 k q
+      (together_observes reached must)
+  · intro i j edge
+    have larger : Accepts CastTable.empty (structuralSolution s .producer i) (chosenStructuralNeeds s j) := by
+      apply together_accepts
+      intro d required k q must
+      obtain ⟨v,path,written⟩ := (direct_needs_exact s.atoms.link (hardStructure s) j d).mp required
+      have earlier := (direct_needs_exact s.atoms.link (hardStructure s) i d).mpr ⟨v,.step edge path,written⟩
+      exact (canonical_least (chosenStructuralNeeds s i)).1 k q (together_observes earlier must)
+    exact fun k q seen => (canonical_least (chosenStructuralNeeds s j)).2 _ larger CastTable.empty k q
+      ((least_has_exact_mirror _ _ _ _).mpr seen)
+
+private theorem no_structural_requirements {n : Nat} (s : MixedDirectNetwork n) (i : Fin n)
+    (notNeeded : towardStructure s i = false) (p : Polarity) :
+    structuralSolution s p i = .any := by
+  have empty : directNeeds s.atoms.link (hardStructure s) i = [] := by
+    cases result : directNeeds s.atoms.link (hardStructure s) i with
+    | nil => rfl
+    | cons hd tl =>
+      have yes : hd ∈ directNeeds s.atoms.link (hardStructure s) i := result ▸ List.mem_cons_self
+      obtain ⟨j,path,mem⟩ := (direct_needs_exact _ _ _ _).mp yes
+      obtain ⟨d,present,_⟩ := List.mem_map.mp mem
+      have contradiction := (toward_structure_exact s i).mpr ⟨j,path,d,present⟩
+      rw [notNeeded] at contradiction
+      cases contradiction
+  cases p <;> simp [structuralSolution,chosenStructuralNeeds,empty,together] <;> rfl
+
+#print axioms structural_solution_sound
+
+
+private theorem structural_flows_backward {n : Nat} (s : MixedDirectNetwork n) {i j : Fin n}
+    (link : (i,j) ∈ s.atoms.link) (needed : towardStructure s j = true) : towardStructure s i = true := by
+  obtain ⟨v,path,need⟩ := (toward_structure_exact s j).mp needed
+  exact (toward_structure_exact s i).mpr ⟨v,.step link path,need⟩
+
+private def structurallySeparated {n : Nat} (s : MixedDirectNetwork n) : Bool :=
+  (List.finRange n).all fun i => !(fromLower s.atoms i && towardUpper s.atoms i && towardStructure s i)
+
+private theorem atomic_live_has_no_structure {n : Nat} (s : MixedDirectNetwork n)
+    (separate : structurallySeparated s = true) (i : Fin n)
+    (live : fromLower s.atoms i = true) (atoms : towardUpper s.atoms i = true) :
+    towardStructure s i = false := by
+  have one := List.all_eq_true.mp separate i (List.mem_finRange i)
+  cases q : towardStructure s i
+  · rfl
+  · simp [live,atoms,q] at one
+
+/-- Since the same written lower producers feed both projections, two
+positive independent checks already rule out a live mixed root. -/
+theorem mixed_checks_force_separation {n : Nat} (s : MixedDirectNetwork n)
+    (atomPass : checkAtomicNetwork s.atoms = true)
+    (structPass : directCheck s.atoms.link s.atoms.lower (hardStructure s) = true) :
+    structurallySeparated s = true := by
+  have a := solve_atomic_network_sound s.atoms atomPass
+  obtain ⟨consistent,below,structural,links⟩ := structural_solution_sound s structPass
+  apply List.all_eq_true.mpr
+  intro i _
+  cases attended : fromLower s.atoms i <;> cases rootAtom : towardUpper s.atoms i <;>
+    cases rootStruct : towardStructure s i <;> simp
+  obtain ⟨source,fromSource,p,lowerAt,notBottom⟩ := (from_lower_exact s.atoms i).mp attended
+  obtain ⟨atomTarget,atomPath,t,atomicAt⟩ := (toward_upper_exact s.atoms i).mp rootAtom
+  have sourceAsked := (toward_upper_exact s.atoms source).mpr
+    ⟨atomTarget,reach_append fromSource atomPath,t,atomicAt⟩
+  obtain ⟨h,expected⟩ := asked_demand_nontrivial a sourceAsked
+  have sourceAtom := a.lower source p lowerAt 0 _ expected
+  obtain ⟨basis,read,_⟩ := (producer_heads_exact CastTable.empty 0 p h).mp sourceAtom
+  obtain ⟨shapeTarget,shapePath,d,shapeAt⟩ := (toward_structure_exact s i).mp rootStruct
+  obtain ⟨kind,need⟩ := structure_has_root d
+  have carry {u v : Fin n} (path : DirectReaches (fun x y => (x,y) ∈ s.atoms.link) u v)
+      (passed : Probe.holdsAt CastTable.empty 0 (structuralSolution s .producer v) (rootStructureProbe kind)) :
+      Probe.holdsAt CastTable.empty 0 (structuralSolution s .producer u) (rootStructureProbe kind) := by
+    induction path with
+    | reflexive _ => exact passed
+    | step edge _ ih =>
+      exact links _ _ edge 0 _ (consistent _ CastTable.empty 0 _ (ih passed))
+  have onSource := carry (reach_append fromSource shapePath) (structural shapeTarget d shapeAt 0 _ need)
+  have actualRoot := below source p lowerAt 0 _ (consistent source CastTable.empty 0 _ onSource)
+  have empty := atom_and_structure_is_bottom p basis read kind actualRoot
+  exact notBottom (empty ▸ read)
+
+def checkMixedDirect {n : Nat} (s : MixedDirectNetwork n) : Bool :=
+  checkAtomicNetwork s.atoms && directCheck s.atoms.link s.atoms.lower (hardStructure s)
+
+def solveMixedDirect {n : Nat} (s : MixedDirectNetwork n) : Assignment n :=
+  fun p i => if !fromLower s.atoms i || towardUpper s.atoms i then solveAtomicNetwork s.atoms p i
+    else structuralSolution s p i
+
+theorem solve_mixed_direct_sound {n : Nat} (s : MixedDirectNetwork n)
+    (checks : checkMixedDirect s = true) : MixedDirectSolution s (solveMixedDirect s) := by
+  obtain ⟨atomicOK,structuralOK⟩ := Bool.and_eq_true_iff.mp checks
+  have apart := mixed_checks_force_separation s atomicOK structuralOK
+  have A := solve_atomic_network_sound s.atoms atomicOK
+  obtain ⟨cohere,lowers,hard,edges⟩ := structural_solution_sound s structuralOK
+  constructor
+  · constructor
+    · intro i c k q
+      unfold solveMixedDirect
+      split
+      · exact A.coherent i c k q
+      · exact cohere i c k q
+    · intro i p included
+      unfold solveMixedDirect
+      split
+      · exact A.lower i p included
+      · exact lowers i p included
+    · intro i t included
+      have appears := (toward_upper_exact s.atoms i).mpr ⟨i,.reflexive i,t,included⟩
+      simpa [solveMixedDirect,appears] using A.upper i t included
+    · intro i j link
+      cases live : fromLower s.atoms i
+      · have bottom : solveMixedDirect s .producer i = .never := by
+          simp [solveMixedDirect,solveAtomicNetwork,live]
+        rw [bottom]
+        exact Order.never_accepts_all_demands _ _
+      · have liveJ := lower_flows_forward s.atoms link live
+        cases right : towardUpper s.atoms j
+        · cases left : towardUpper s.atoms i
+          · simpa [solveMixedDirect,live,liveJ,left,right] using edges i j link
+          · have atI := atomic_live_has_no_structure s apart i live left
+            have atJ : towardStructure s j = false := by
+              cases test : towardStructure s j
+              · rfl
+              · have arrived := structural_flows_backward s link test
+                rw [atI] at arrived
+                cases arrived
+            have anyAtJ : solveMixedDirect s .demand j = .any := by
+              simp [solveMixedDirect,liveJ,right,no_structural_requirements s j atJ]
+            rw [anyAtJ]
+            exact FunctionOrder.acceptsAny _ _
+        · have left := upper_flows_backward s.atoms link right
+          simpa [solveMixedDirect,left,right] using A.edges i j link
+  · intro i d occurred
+    cases live : fromLower s.atoms i
+    · simpa [solveMixedDirect,solveAtomicNetwork,live] using Order.never_accepts_all_demands CastTable.empty d.ty
+    · have demanded := (toward_structure_exact s i).mpr ⟨i,.reflexive i,d,occurred⟩
+      cases atom : towardUpper s.atoms i
+      · simpa [solveMixedDirect,live,atom] using hard i d occurred
+      · have refused := atomic_live_has_no_structure s apart i live atom
+        rw [demanded] at refused
+        cases refused
+
+theorem check_mixed_direct_exact {n : Nat} (s : MixedDirectNetwork n) :
+    checkMixedDirect s = true ↔ ∃ a : Assignment n, MixedDirectSolution s a := by
+  constructor
+  · intro check
+    exact ⟨solveMixedDirect s,solve_mixed_direct_sound s check⟩
+  · rintro ⟨a,model⟩
+    have atom := (check_atomic_network_exact s.atoms).mpr ⟨a,model.atomic⟩
+    have hard : ∀ i d, d ∈ hardStructure s i → Accepts CastTable.empty (a .producer i) d := by
+      intro i d inList
+      obtain ⟨closed,member,rfl⟩ := List.mem_map.mp inList
+      exact model.hard i closed member
+    have structures := (direct_check_exact s.atoms.link s.atoms.lower (hardStructure s)).mpr
+      ⟨a,model.atomic.coherent,model.atomic.lower,hard,model.atomic.edges⟩
+    exact Bool.and_eq_true_iff.mpr ⟨atom,structures⟩
+
+#print axioms mixed_checks_force_separation
+#print axioms checkMixedDirect
+#print axioms solveMixedDirect
+#print axioms solve_mixed_direct_sound
+#print axioms check_mixed_direct_exact
+
+
+private abbrev DemandPieces := List AtomUnionOrder.AtomTree × List ClosedStructure
+
+private def appendPieces (x y : DemandPieces) : DemandPieces := (x.1++y.1,x.2++y.2)
+
+private def splitClosedNeed : Demand → DemandPieces
+  | .param i => nomatch i
+  | .any => ([],[])
+  | .never => ([.bottom],[])
+  | .int => ([.atom .int],[])
+  | .bool => ([.atom .bool],[])
+  | .unit => ([.atom .unit],[])
+  | .nominal i => ([.atom (.nominal i)],[])
+  | .record r => ([],[.record r])
+  | .arrow a r => ([],[.function a r])
+  | .inter l r => appendPieces (splitClosedNeed l) (splitClosedNeed r)
+termination_by d => sizeOf d
+
+private def acceptsPieces (source : MonoTy) (need : DemandPieces) : Prop :=
+  (∀ a ∈ need.1, Subtype source a.ty) ∧ (∀ d ∈ need.2, Accepts CastTable.empty source d.ty)
+
+private theorem accepts_append_pieces (source : MonoTy) (x y : DemandPieces) :
+    acceptsPieces source (appendPieces x y) ↔ acceptsPieces source x ∧ acceptsPieces source y := by
+  simp only [acceptsPieces,appendPieces,List.mem_append,or_imp,forall_and]
+  exact ⟨fun ⟨⟨xa,ya⟩,⟨xs,ys⟩⟩ => ⟨⟨xa,xs⟩,⟨ya,ys⟩⟩,
+    fun ⟨⟨xa,xs⟩,⟨ya,ys⟩⟩ => ⟨⟨xa,ya⟩,⟨xs,ys⟩⟩⟩
+
+private theorem split_closed_need_exact (source : MonoTy) (d : Demand) :
+    Accepts CastTable.empty source d ↔ acceptsPieces source (splitClosedNeed d) := by
+  cases d with
+  | param i => exact nomatch i
+  | any => simp [splitClosedNeed,acceptsPieces,FunctionOrder.acceptsAny]
+  | never =>
+    simp only [splitClosedNeed,acceptsPieces,List.mem_singleton,forall_eq,List.not_mem_nil,false_implies,
+      implies_true,and_true]
+    exact (subtype_to_rigid_iff source .never).symm
+  | int =>
+    simp only [splitClosedNeed,acceptsPieces,List.mem_singleton,forall_eq,List.not_mem_nil,false_implies,
+      implies_true,and_true]
+    exact (subtype_to_rigid_iff source .int).symm
+  | bool =>
+    simp only [splitClosedNeed,acceptsPieces,List.mem_singleton,forall_eq,List.not_mem_nil,false_implies,
+      implies_true,and_true]
+    exact (subtype_to_rigid_iff source .bool).symm
+  | unit =>
+    simp only [splitClosedNeed,acceptsPieces,List.mem_singleton,forall_eq,List.not_mem_nil,false_implies,
+      implies_true,and_true]
+    exact (subtype_to_rigid_iff source .unit).symm
+  | nominal i =>
+    simp only [splitClosedNeed,acceptsPieces,List.mem_singleton,forall_eq,List.not_mem_nil,false_implies,
+      implies_true,and_true]
+    exact (subtype_to_rigid_iff source (.nominal i)).symm
+  | record r => simp [splitClosedNeed,acceptsPieces,ClosedStructure.ty]
+  | arrow a r => simp [splitClosedNeed,acceptsPieces,ClosedStructure.ty]
+  | inter l r =>
+    rw [Order.accepts_inter_iff,splitClosedNeed,accepts_append_pieces,split_closed_need_exact source l,
+      split_closed_need_exact source r]
+termination_by sizeOf d
+
+structure ClosedDirectNetwork (n : Nat) where
+  atomPart : AtomicNetwork n
+  hard : Fin n → List Demand
+
+structure ClosedDirectSolution {n : Nat} (s : ClosedDirectNetwork n) (a : Assignment n) : Prop where
+  atoms : AtomicSolution s.atomPart a
+  hard : ∀ i d, d ∈ s.hard i → Accepts CastTable.empty (a .producer i) d
+
+private def expandedDirect {n : Nat} (s : ClosedDirectNetwork n) : MixedDirectNetwork n :=
+  ⟨{ s.atomPart with upper := fun i => s.atomPart.upper i ++ (s.hard i).flatMap (fun d => (splitClosedNeed d).1) },
+    fun i => (s.hard i).flatMap (fun d => (splitClosedNeed d).2)⟩
+
+private theorem expansion_models {n : Nat} (s : ClosedDirectNetwork n) (a : Assignment n) :
+    MixedDirectSolution (expandedDirect s) a ↔ ClosedDirectSolution s a := by
+  constructor
+  · intro checked
+    refine ⟨⟨checked.atomic.coherent,checked.atomic.lower,?_,checked.atomic.edges⟩,?_⟩
+    · intro i t originally
+      exact checked.atomic.upper i t (List.mem_append_left _ originally)
+    · intro i d used
+      apply (split_closed_need_exact _ d).mpr
+      constructor
+      · intro tree supplied
+        exact checked.atomic.upper i tree (List.mem_append_right _
+          (List.mem_flatMap.mpr ⟨d,used,supplied⟩))
+      · intro need supplied
+        exact checked.hard i need (List.mem_flatMap.mpr ⟨d,used,supplied⟩)
+  · intro model
+    refine ⟨⟨model.atoms.coherent,model.atoms.lower,?_,model.atoms.edges⟩,?_⟩
+    · intro i tree supplied
+      rcases List.mem_append.mp supplied with old | fresh
+      · exact model.atoms.upper i tree old
+      · obtain ⟨d,used,need⟩ := List.mem_flatMap.mp fresh
+        exact ((split_closed_need_exact _ d).mp (model.hard i d used)).1 tree need
+    · intro i demand comes
+      obtain ⟨d,used,need⟩ := List.mem_flatMap.mp comes
+      exact ((split_closed_need_exact _ d).mp (model.hard i d used)).2 demand need
+
+/-- Exact finite solver for direct acceptance, arbitrary closed demands,
+arbitrary closed lower producers, and all-cast atomic-union uppers. -/
+def checkClosedDirect {n : Nat} (s : ClosedDirectNetwork n) : Bool :=
+  checkMixedDirect (expandedDirect s)
+
+def solveClosedDirect {n : Nat} (s : ClosedDirectNetwork n) : Assignment n :=
+  solveMixedDirect (expandedDirect s)
+
+theorem solve_closed_direct_sound {n : Nat} (s : ClosedDirectNetwork n)
+    (checks : checkClosedDirect s = true) : ClosedDirectSolution s (solveClosedDirect s) :=
+  (expansion_models s _).mp (solve_mixed_direct_sound _ checks)
+
+theorem check_closed_direct_exact {n : Nat} (s : ClosedDirectNetwork n) :
+    checkClosedDirect s = true ↔ ∃ a : Assignment n, ClosedDirectSolution s a := by
+  constructor
+  · intro check
+    exact ⟨solveClosedDirect s,solve_closed_direct_sound s check⟩
+  · rintro ⟨a,model⟩
+    exact (check_mixed_direct_exact (expandedDirect s)).mpr ⟨a,(expansion_models s a).mpr model⟩
+
+#print axioms checkClosedDirect
+#print axioms solveClosedDirect
+#print axioms solve_closed_direct_sound
+#print axioms check_closed_direct_exact
+
+
+/-- Two kinds of arcs, preserved as different semantic obligations.
+The hard requirements are arbitrary *closed* demands. -/
+structure SubtypeNetwork (n : Nat) where
+  accepting : List (Fin n × Fin n)
+  subtyping : List (Fin n × Fin n)
+  lower : Fin n → List MonoTy
+  hard : Fin n → List Demand
+
+structure SubtypeNetworkSolution {n : Nat} (s : SubtypeNetwork n) (a : Assignment n) : Prop where
+  coherence : Intro.Compatible a
+  lower : ∀ i p, p ∈ s.lower i → Accepts CastTable.empty p (a .demand i)
+  hard : ∀ i d, d ∈ s.hard i → Accepts CastTable.empty (a .producer i) d
+  accepting : ∀ i j, (i,j) ∈ s.accepting → Accepts CastTable.empty (a .producer i) (a .demand j)
+  subtyping : ∀ i j, (i,j) ∈ s.subtyping → Subtype (a .producer i) (a .producer j)
+
+private def bothLinks {n : Nat} (s : SubtypeNetwork n) : List (Fin n × Fin n) :=
+  s.accepting ++ s.subtyping
+
+private def subtypeNeeds {n : Nat} (s : SubtypeNetwork n) (i : Fin n) : Demand :=
+  together (directNeeds (bothLinks s) s.hard i)
+
+def checkSubtypeNetwork {n : Nat} (s : SubtypeNetwork n) : Bool :=
+  directCheck (bothLinks s) s.lower s.hard
+
+def solveSubtypeNetwork {n : Nat} (s : SubtypeNetwork n) : Assignment n :=
+  fun p i => match p with
+  | .producer => canonicalLeast (subtypeNeeds s i)
+  | .demand => mirrorLeast (subtypeNeeds s i)
+
+private theorem subtype_network_accepts_through {n : Nat} (s : SubtypeNetwork n) {i j : Fin n}
+    (edge : (i,j) ∈ bothLinks s) :
+    Accepts CastTable.empty (solveSubtypeNetwork s .producer i) (solveSubtypeNetwork s .demand j) := by
+  have covers : Accepts CastTable.empty (solveSubtypeNetwork s .producer i) (subtypeNeeds s j) := by
+    apply together_accepts
+    intro d found k q needed
+    obtain ⟨target,remaining,actual⟩ := (direct_needs_exact _ _ _ _).mp found
+    have read := (direct_needs_exact (bothLinks s) s.hard i d).mpr ⟨target,.step edge remaining,actual⟩
+    exact (canonical_least (subtypeNeeds s i)).1 k q (together_observes read needed)
+  intro k q needed
+  exact (canonical_least (subtypeNeeds s j)).2 _ covers CastTable.empty k q
+    ((least_has_exact_mirror _ _ _ _).mpr needed)
+
+private theorem canonical_target_exact (p : MonoTy) (d : Demand) :
+    Subtype p (canonicalLeast d) ↔ Accepts CastTable.empty p (mirrorLeast d) := by
+  have ready : (BoundlessLet.read (canonicalLeast d)).isSome = true :=
+    (canonical_outputs_read (canonicalHeight d+1)).2 d
+  cases read : BoundlessLet.read (canonicalLeast d) with
+  | none => simp [read] at ready
+  | some ann =>
+    have producer := BoundlessLet.reads_exact (canonicalLeast d) ann read
+    rw [← producer]
+    simpa [mirrorLeast,read] using subtype_to_rigid_iff p ann
+
+theorem solve_subtype_network_sound {n : Nat} (s : SubtypeNetwork n)
+    (ok : checkSubtypeNetwork s = true) : SubtypeNetworkSolution s (solveSubtypeNetwork s) := by
+  constructor
+  · intro i c k q need
+    exact (least_has_exact_mirror (subtypeNeeds s i) c k q).mp need
+  · intro i p fromBelow
+    have read := List.all_eq_true.mp ok i (List.mem_finRange i)
+    exact (GroundCheck.accepts_iff _ _).mp (List.all_eq_true.mp read p fromBelow)
+  · intro i d needed k q seen
+    have here := (direct_needs_exact (bothLinks s) s.hard i d).mpr ⟨i,.reflexive i,needed⟩
+    exact (canonical_least (subtypeNeeds s i)).1 k q (together_observes here seen)
+  · intro i j listed
+    exact subtype_network_accepts_through s (List.mem_append_left _ listed)
+  · intro i j listed
+    exact (canonical_target_exact _ _).mpr
+      (subtype_network_accepts_through s (List.mem_append_right _ listed))
+
+/-- Combining the edge lists is valid for propagation of closed needs;
+it does *not* assert equality of subtyping and acceptance in the old
+assignments. The new assignment is constructed with rigid targets. -/
+theorem check_subtype_network_exact {n : Nat} (s : SubtypeNetwork n) :
+    checkSubtypeNetwork s = true ↔ ∃ a : Assignment n, SubtypeNetworkSolution s a := by
+  constructor
+  · intro checked
+    exact ⟨_,solve_subtype_network_sound s checked⟩
+  · rintro ⟨a,original⟩
+    have reachesHard : ∀ {i j : Fin n}, DirectReaches (fun x y => (x,y) ∈ bothLinks s) i j →
+        ∀ d ∈ s.hard j, Accepts CastTable.empty (a .producer i) d := by
+      intro i j path
+      induction path with
+      | reflexive i => exact original.hard i
+      | step arc _ next =>
+        intro d member
+        rcases List.mem_append.mp arc with acceptance | subtype
+        · intro k q seen
+          exact original.accepting _ _ acceptance k q (original.coherence _ CastTable.empty k q (next d member k q seen))
+        · exact original.subtyping _ _ subtype CastTable.empty d (next d member)
+    apply List.all_eq_true.mpr
+    intro i _
+    apply List.all_eq_true.mpr
+    intro p low
+    have accepted : Accepts CastTable.empty (a .producer i) (subtypeNeeds s i) := by
+      apply together_accepts
+      intro d member
+      obtain ⟨j,path,written⟩ := (direct_needs_exact (bothLinks s) s.hard i d).mp member
+      exact reachesHard path d written
+    apply (GroundCheck.accepts_iff _ _).mpr
+    intro k q observation
+    exact original.lower i p low k q
+      (original.coherence i CastTable.empty k q ((canonical_least (subtypeNeeds s i)).2 _ accepted CastTable.empty k q
+        ((least_has_exact_mirror _ _ _ _).mpr observation)))
+
+#print axioms checkSubtypeNetwork
+#print axioms solveSubtypeNetwork
+#print axioms check_subtype_network_exact
+
+
+/-- The value-to-value order arcs are not demand-to-value acceptance
+arcs. Non-rigid heads may be represented by different signed views. -/
+structure AtomLinkSystem (n : Nat) where
+  atomic : AtomicNetwork n
+  ordered : List (Fin n × Fin n)
+
+structure AtomLinkSolution {n : Nat} (s : AtomLinkSystem n) (a : Assignment n) : Prop where
+  old : AtomicSolution s.atomic a
+  ordered : ∀ i j, (i,j) ∈ s.ordered → Subtype (a .producer i) (a .producer j)
+
+private def atomFlow {n : Nat} (s : AtomLinkSystem n) : AtomicNetwork n :=
+  { s.atomic with link := s.atomic.link ++ s.ordered }
+
+private def signedBasis {n : Nat} (a : Assignment n) (i : Fin n) :=
+  (producerHeads (a .producer i)).getD []
+
+private theorem at_target_bottom {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ (atomFlow s).link) i j)
+    (terminal : producerHeads (a .producer j) = some []) :
+    producerHeads (a .producer i) = some [] := by
+  induction path with
+  | reflexive _ => exact terminal
+  | step arc _ ih =>
+    have force := ih terminal
+    have sees : ∀ h : Head, seesHead (a .producer _) h := fun h =>
+      bottom_profile_observes _ force _ _ _
+    rcases List.mem_append.mp arc with acceptance | rank
+    · have lift (h : Head) : seesHead (a .producer _) h :=
+        m.old.edges _ _ acceptance 0 _ (m.old.coherent _ CastTable.empty 0 _ (sees h))
+      exact at_least_two_atomic_demands_is_bottom _ .int .bool (by decide) (lift .int) (lift .bool)
+    · exact at_least_two_atomic_demands_is_bottom _ .int .bool (by decide)
+        (subtype_keeps_head (m.ordered _ _ rank) CastTable.empty 0 .int (sees .int))
+        (subtype_keeps_head (m.ordered _ _ rank) CastTable.empty 0 .bool (sees .bool))
+
+private theorem flow_live_not_bottom {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i : Fin n} (live : fromLower (atomFlow s) i = true) :
+    producerHeads (a .producer i) ≠ some [] := by
+  intro empty
+  obtain ⟨u,path,p,listed,nonBottom⟩ := (from_lower_exact (atomFlow s) i).mp live
+  have root := at_target_bottom m path empty
+  have atom (h : Head) : seesHead p h := m.old.lower u p listed 0 _
+    (m.old.coherent u CastTable.empty 0 _ (bottom_profile_observes _ root _ _ _))
+  exact nonBottom (at_least_two_atomic_demands_is_bottom _ .int .bool (by decide) (atom .int) (atom .bool))
+
+private theorem atom_signal_back {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ (atomFlow s).link) i j)
+    (signal : ∃ c : CastTable, ∃ h, Probe.holdsAt c 0 (a .producer j) (headProbe h)) :
+    ∃ c : CastTable, ∃ h, Probe.holdsAt c 0 (a .producer i) (headProbe h) := by
+  induction path with
+  | reflexive _ => exact signal
+  | step arc _ ih =>
+    obtain ⟨c,h,observed⟩ := ih signal
+    rcases List.mem_append.mp arc with acceptance | rank
+    · obtain ⟨first,has,_⟩ := (demand_atomic_basis c 0 _ h).mp (m.old.coherent _ c 0 _ observed)
+      exact ⟨CastTable.empty,first,m.old.edges _ _ acceptance 0 _ has⟩
+    · exact ⟨c,h,subtype_keeps_head (m.ordered _ _ rank) c 0 h observed⟩
+
+private theorem flow_bases_exist {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i : Fin n} (enabled : participates (atomFlow s) i = true) :
+    producerHeads (a .producer i) = some (signedBasis a i) ∧ signedBasis a i ≠ [] := by
+  obtain ⟨live,asked⟩ := Bool.and_eq_true_iff.mp enabled
+  obtain ⟨j,path,t,listed⟩ := (toward_upper_exact (atomFlow s) i).mp asked
+  let c : CastTable := fun _ _ => True
+  have observed : Probe.holdsAt c 0 t.ty (headProbe .int) :=
+    (producer_heads_exact _ _ _ _).mpr ⟨t.heads,tree_producer_heads t,fun _ _ => .inr True.intro⟩
+  obtain ⟨atThis,h,signal⟩ := atom_signal_back m path
+    ⟨c,.int,subtype_keeps_head (m.old.upper j t listed) c 0 .int observed⟩
+  obtain ⟨xs,selected,_⟩ := (producer_heads_exact atThis 0 _ h).mp signal
+  refine ⟨by simp [signedBasis,selected],?_⟩
+  have liveBasis := flow_live_not_bottom m live
+  intro no
+  simp [signedBasis,selected] at no
+  exact liveBasis (no ▸ selected)
+
+private def BasisGives {n : Nat} (a : Assignment n) (i : Fin n) (h : Head) : Prop :=
+  h ∈ signedBasis a i ∧ demandHead (a .demand i) h
+
+private theorem selectable_origin {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i : Fin n} (enabled : participates (atomFlow s) i = true) :
+    ∃ h, BasisGives a i h := by
+  obtain ⟨basis,notEmpty⟩ := flow_bases_exist m enabled
+  have member : ∃ target, target ∈ signedBasis a i := by
+    cases eq : signedBasis a i with
+    | nil => exact False.elim (notEmpty eq)
+    | cons h tail => exact ⟨h,List.mem_cons_self⟩
+  obtain ⟨target,known⟩ := member
+  let c : CastTable := fun origin t => origin ∈ signedBasis a i ∧ t = target
+  have observes : Probe.holdsAt c 0 (a .producer i) (headProbe target) :=
+    (producer_heads_exact _ _ _ _).mpr ⟨_,basis,fun _ listed => .inr ⟨listed,rfl⟩⟩
+  obtain ⟨origin,proved,move⟩ := (demand_atomic_basis c 0 _ target).mp (m.old.coherent i c 0 _ observes)
+  exact ⟨origin,move.elim (fun same => same.symm ▸ known) And.left,proved⟩
+
+private theorem subtype_respects_basis {p q : MonoTy} {xs ys : List Head}
+    (source : producerHeads p = some xs) (target : producerHeads q = some ys)
+    (sub : Subtype p q) : xs ⊆ ys := by
+  intro h used
+  let c : CastTable := fun x y => x ∈ ys ∧ y = different h
+  have sees : Probe.holdsAt c 0 q (headProbe (different h)) :=
+    (producer_heads_exact _ _ _ _).mpr ⟨ys,target,fun _ listed => .inr ⟨listed,rfl⟩⟩
+  obtain ⟨seen,eq,all⟩ := (producer_heads_exact c 0 p (different h)).mp
+    (subtype_keeps_head sub c 0 _ sees)
+  rw [source] at eq
+  cases eq
+  exact ((all h used).resolve_left (different_ne h)).1
+
+private theorem accepting_forces_head {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i j : Fin n} (active : participates (atomFlow s) i = true)
+    (edge : (i,j) ∈ s.atomic.link) {h : Head} (need : demandHead (a .demand j) h) :
+    ∀ k ∈ signedBasis a i, k = h := by
+  obtain ⟨list,read,handles⟩ := (producer_heads_exact CastTable.empty 0 _ h).mp
+    (m.old.edges i j edge 0 _ need)
+  rw [(flow_bases_exist m active).1] at read
+  cases read
+  exact fun k seen => (handles k seen).resolve_right id
+
+#print axioms flow_bases_exist
+#print axioms selectable_origin
+#print axioms subtype_respects_basis
+
+
+private def liveAtomLinks {n : Nat} (s : AtomLinkSystem n) (i : Fin n) : Bool :=
+  participates (atomFlow s) i
+
+private theorem flow_asked_back {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ (atomFlow s).link) i j)
+    (there : towardUpper (atomFlow s) j = true) : towardUpper (atomFlow s) i = true := by
+  obtain ⟨v,last,obligation⟩ := (toward_upper_exact (atomFlow s) j).mp there
+  exact (toward_upper_exact (atomFlow s) i).mpr ⟨v,reach_append path last,obligation⟩
+
+private theorem flow_live_forward {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ (atomFlow s).link) i j)
+    (here : fromLower (atomFlow s) i = true) : fromLower (atomFlow s) j = true := by
+  obtain ⟨v,earlier,seed⟩ := (from_lower_exact (atomFlow s) i).mp here
+  exact (from_lower_exact (atomFlow s) j).mpr ⟨v,reach_append earlier path,seed⟩
+
+private theorem subtype_path_is_subtype {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ s.ordered) i j) :
+    Subtype (a .producer i) (a .producer j) := by
+  induction path with
+  | reflexive _ => exact Order.subtype_refl _
+  | step arc _ ih => exact Order.subtype_trans (m.ordered _ _ arc) ih
+
+private theorem ordered_path_is_flow {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ s.ordered) i j) :
+    DirectReaches (fun x y => (x,y) ∈ (atomFlow s).link) i j := by
+  induction path with
+  | reflexive _ => exact .reflexive _
+  | step arc _ ih => exact .step (List.mem_append_right _ arc) ih
+
+private def needsSingleton {n : Nat} (s : AtomLinkSystem n) (i : Fin n) : Bool :=
+  (List.finRange n).any fun j => networkReach s.ordered i j &&
+    s.atomic.link.any (fun (v,k) => (v.val == j.val) && liveAtomLinks s k)
+
+private theorem singleton_exact {n : Nat} (s : AtomLinkSystem n) (i : Fin n) :
+    needsSingleton s i = true ↔
+      ∃ j, DirectReaches (fun x y => (x,y) ∈ s.ordered) i j ∧
+        ∃ k, (j,k) ∈ s.atomic.link ∧ liveAtomLinks s k = true := by
+  simp only [needsSingleton,List.any_eq_true,List.mem_finRange,true_and,Bool.and_eq_true,network_reach_exact]
+  apply exists_congr
+  intro j
+  apply and_congr_right
+  intro _
+  constructor
+  · rintro ⟨⟨v,k⟩,edge,eq,active⟩
+    have same : v=j := Fin.ext (by simpa using eq)
+    subst v
+    exact ⟨k,edge,active⟩
+  · rintro ⟨k,edge,active⟩
+    exact ⟨(j,k),edge,by simp,active⟩
+
+private theorem singleton_goes_back {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ s.ordered) i j) (atJ : needsSingleton s j = true) :
+    needsSingleton s i = true := by
+  obtain ⟨v,rest,edge⟩ := (singleton_exact s j).mp atJ
+  exact (singleton_exact s i).mpr ⟨v,reach_append path rest,edge⟩
+
+private theorem forced_basis_is_one {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i : Fin n} (active : liveAtomLinks s i = true)
+    (force : needsSingleton s i = true) {h : Head} (mine : BasisGives a i h) :
+    ∀ h' ∈ signedBasis a i, h'=h := by
+  obtain ⟨j,path,k,edge,right⟩ := (singleton_exact s i).mp force
+  have awakeJ := flow_live_forward s (ordered_path_is_flow s path) (Bool.and_eq_true_iff.mp active).1
+  have needsJ := upper_flows_backward (atomFlow s) (List.mem_append_left _ edge) (Bool.and_eq_true_iff.mp right).2
+  have selectedJ : liveAtomLinks s j = true := Bool.and_eq_true_iff.mpr ⟨awakeJ,needsJ⟩
+  obtain ⟨selected,present⟩ := selectable_origin m right
+  have succ : signedBasis a i ⊆ signedBasis a j :=
+    subtype_respects_basis (flow_bases_exist m active).1 (flow_bases_exist m selectedJ).1
+      (subtype_path_is_subtype m path)
+  have step := accepting_forces_head m selectedJ edge present.2
+  intro sample heard
+  exact (step sample (succ heard)).trans (step h (succ mine.1)).symm
+
+private def localEqualLinks {n : Nat} (s : AtomLinkSystem n) : List (Fin n × Fin n) :=
+  s.atomic.link.filter (fun (i,j) => liveAtomLinks s i && liveAtomLinks s j) ++
+  s.ordered.filter (fun (i,j) => liveAtomLinks s i && liveAtomLinks s j && needsSingleton s j)
+
+private theorem local_equal_exact {n : Nat} (s : AtomLinkSystem n) (i j : Fin n) :
+    (i,j) ∈ localEqualLinks s ↔
+      liveAtomLinks s i = true ∧ liveAtomLinks s j = true ∧
+        ((i,j) ∈ s.atomic.link ∨ (i,j) ∈ s.ordered ∧ needsSingleton s j = true) := by
+  simp only [localEqualLinks,List.mem_append,List.mem_filter,Bool.and_eq_true]
+  constructor
+  · rintro (⟨edge,li,lj⟩ | ⟨edge,⟨li,lj⟩,forced⟩)
+    · exact ⟨li,lj,.inl edge⟩
+    · exact ⟨li,lj,.inr ⟨edge,forced⟩⟩
+  · rintro ⟨li,lj,edge | ⟨edge,forced⟩⟩
+    · exact .inl ⟨edge,li,lj⟩
+    · exact .inr ⟨edge,⟨li,lj⟩,forced⟩
+
+private def eqOriginLinks {n : Nat} (s : AtomLinkSystem n) : List (Fin n × Fin n) :=
+  localEqualLinks s ++ (localEqualLinks s).map Prod.swap
+
+private theorem eq_origin_link_iff {n : Nat} (s : AtomLinkSystem n) (i j : Fin n) :
+    (i,j) ∈ eqOriginLinks s ↔ (i,j) ∈ localEqualLinks s ∨ (j,i) ∈ localEqualLinks s := by
+  unfold eqOriginLinks
+  rw [List.mem_append]
+  apply or_congr_right
+  constructor
+  · intro seen
+    obtain ⟨⟨u,v⟩,linked,agree⟩ := List.mem_map.mp seen
+    cases agree
+    exact linked
+  · exact fun seen => List.mem_map.mpr ⟨(j,i),seen,rfl⟩
+
+private theorem origin_equal_on_arc {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) (origin : Fin n → Head)
+    (correct : ∀ i, liveAtomLinks s i = true → BasisGives a i (origin i))
+    {i j : Fin n} (edge : (i,j) ∈ localEqualLinks s) : origin i = origin j := by
+  obtain ⟨left,right,via | ⟨rank,force⟩⟩ := (local_equal_exact s i j).mp edge
+  · exact accepting_forces_head m left via (correct j right).2 _ (correct i left).1
+  · have fits : origin i ∈ signedBasis a j :=
+      subtype_respects_basis (flow_bases_exist m left).1 (flow_bases_exist m right).1
+        (m.ordered i j rank) (correct i left).1
+    exact forced_basis_is_one m right force (correct j right) _ fits
+
+private theorem origin_equal_on_path {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) (origin : Fin n → Head)
+    (correct : ∀ i, liveAtomLinks s i = true → BasisGives a i (origin i)) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ eqOriginLinks s) i j) : origin i = origin j := by
+  induction path with
+  | reflexive _ => rfl
+  | step edge _ thenEq =>
+    rcases (eq_origin_link_iff s _ _).mp edge with forward | reverse
+    · exact (origin_equal_on_arc m origin correct forward).trans thenEq
+    · exact (origin_equal_on_arc m origin correct reverse).symm.trans thenEq
+
+#print axioms singleton_exact
+#print axioms forced_basis_is_one
+#print axioms origin_equal_on_path
+
+
+private theorem flow_basis_flows_forward {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ (atomFlow s).link) i j)
+    (awake : fromLower (atomFlow s) i = true) (asked : towardUpper (atomFlow s) j = true) :
+    signedBasis a i ⊆ signedBasis a j := by
+  induction path with
+  | reflexive _ => exact fun _ h => h
+  | step arc rest ih =>
+    have nextLive := lower_flows_forward (atomFlow s) arc awake
+    have nextAsked := flow_asked_back s rest asked
+    have earlier := upper_flows_backward (atomFlow s) arc nextAsked
+    have atI : liveAtomLinks s _ = true := Bool.and_eq_true_iff.mpr ⟨awake,earlier⟩
+    have atV : liveAtomLinks s _ = true := Bool.and_eq_true_iff.mpr ⟨nextLive,nextAsked⟩
+    intro head used
+    apply ih nextLive asked
+    rcases List.mem_append.mp arc with accepts | rank
+    · obtain ⟨given,actual⟩ := selectable_origin m atV
+      have eq := accepting_forces_head m atI accepts actual.2 _ used
+      exact eq.symm ▸ actual.1
+    · exact subtype_respects_basis (flow_bases_exist m atI).1 (flow_bases_exist m atV).1
+        (m.ordered _ _ rank) used
+
+private theorem literal_head_is_available {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) {i : Fin n} (active : liveAtomLinks s i = true)
+    {h : Head} (own : h ∈ signedBasis a i) : h ∈ mentionedHeads s.atomic := by
+  obtain ⟨live,asked⟩ := Bool.and_eq_true_iff.mp active
+  obtain ⟨j,path,t,imposed⟩ := (toward_upper_exact (atomFlow s) i).mp asked
+  have awakeJ := flow_live_forward s path live
+  have askedJ := (toward_upper_exact (atomFlow s) j).mpr ⟨j,.reflexive j,t,imposed⟩
+  have activeJ : liveAtomLinks s j = true := Bool.and_eq_true_iff.mpr ⟨awakeJ,askedJ⟩
+  have atTarget := flow_basis_flows_forward m path live askedJ own
+  have typed := subtype_respects_basis (flow_bases_exist m activeJ).1 (tree_producer_heads t)
+    (m.old.upper j t imposed) atTarget
+  exact List.mem_flatMap.mpr ⟨j,List.mem_finRange j,List.mem_flatMap.mpr ⟨t,imposed,typed⟩⟩
+
+private def allowedOrigin {n : Nat} (s : AtomLinkSystem n) (i : Fin n) (h : Head) : Bool :=
+  (s.atomic.lower i).all (fun p => GroundCheck.accepts p (headType .demand h)) &&
+  (List.finRange n).all (fun j => !networkReach s.ordered i j ||
+    (s.atomic.upper j).all (fun t => AtomDomain.includes t.heads h))
+
+private theorem allowed_origin_exact {n : Nat} (s : AtomLinkSystem n) (i : Fin n) (h : Head) :
+    allowedOrigin s i h = true ↔
+    (∀ p ∈ s.atomic.lower i, Accepts CastTable.empty p (headType .demand h)) ∧
+    (∀ j, DirectReaches (fun x y => (x,y) ∈ s.ordered) i j → ∀ t ∈ s.atomic.upper j, h ∈ t.heads) := by
+  rw [allowedOrigin,Bool.and_eq_true]
+  apply and_congr
+  · simp only [List.all_eq_true,GroundCheck.accepts_iff]
+  · simp only [List.all_eq_true,List.mem_finRange,true_implies,Bool.or_eq_true,AtomDomain.includes_iff]
+    constructor
+    · intro claims j path
+      have yes := (network_reach_exact _ _ _).mpr path
+      simpa [yes] using claims j
+    · intro conditional j
+      cases found : networkReach s.ordered i j
+      · exact .inl rfl
+      · exact .inr (conditional j ((network_reach_exact _ _ _).mp found))
+
+private def typedComponentAllows {n : Nat} (s : AtomLinkSystem n) (i : Fin n) (h : Head) : Bool :=
+  (List.finRange n).all fun j => !networkReach (eqOriginLinks s) i j || allowedOrigin s j h
+
+private theorem typed_component_exact {n : Nat} (s : AtomLinkSystem n) (i : Fin n) (h : Head) :
+    typedComponentAllows s i h = true ↔ ∀ j,
+      DirectReaches (fun x y => (x,y) ∈ eqOriginLinks s) i j → allowedOrigin s j h = true := by
+  simp only [typedComponentAllows,List.all_eq_true,List.mem_finRange,true_implies,Bool.or_eq_true]
+  constructor
+  · intro all j path
+    have here := (network_reach_exact _ _ _).mpr path
+    simpa [here] using all j
+  · intro all j
+    cases found : networkReach (eqOriginLinks s) i j
+    · exact .inl rfl
+    · exact .inr (all j ((network_reach_exact _ _ _).mp found))
+
+private theorem eq_path_keeps_live {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ eqOriginLinks s) i j)
+    (active : liveAtomLinks s i = true) : liveAtomLinks s j = true := by
+  induction path with
+  | reflexive _ => exact active
+  | step e _ ih =>
+    apply ih
+    rcases (eq_origin_link_iff s _ _).mp e with left | right
+    · exact ((local_equal_exact s _ _).mp left).2.1
+    · exact ((local_equal_exact s _ _).mp right).1
+
+private theorem necessary_origins {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) (chosen : Fin n → Head)
+    (origin : ∀ i, liveAtomLinks s i = true → BasisGives a i (chosen i))
+    {i : Fin n} (active : liveAtomLinks s i = true) :
+    typedComponentAllows s i (chosen i) = true := by
+  apply (typed_component_exact s i (chosen i)).mpr
+  intro j path
+  have next := eq_path_keeps_live s path active
+  rw [origin_equal_on_path m chosen origin path]
+  have givens := origin j next
+  apply (allowed_origin_exact s j _).mpr
+  constructor
+  · exact fun p member => (atomic_acceptance_iff _ 0 _ _).mpr (m.old.lower j p member 0 _ givens.2)
+  · intro v subtypePath target needed
+    have toV := ordered_path_is_flow s subtypePath
+    have liveV := flow_live_forward s toV (Bool.and_eq_true_iff.mp next).1
+    have asksV := (toward_upper_exact (atomFlow s) v).mpr ⟨v,.reflexive v,target,needed⟩
+    have marked : liveAtomLinks s v = true := Bool.and_eq_true_iff.mpr ⟨liveV,asksV⟩
+    have came := subtype_respects_basis (flow_bases_exist m next).1 (flow_bases_exist m marked).1
+      (subtype_path_is_subtype m subtypePath) givens.1
+    exact subtype_respects_basis (flow_bases_exist m marked).1 (tree_producer_heads target)
+      (m.old.upper v target needed) came
+
+private def pickedTypedHead {n : Nat} (s : AtomLinkSystem n) (i : Fin n) : Option Head :=
+  (mentionedHeads s.atomic).find? (typedComponentAllows s i)
+
+def checkAtomLinkSystem {n : Nat} (s : AtomLinkSystem n) : Bool :=
+  (List.finRange n).all fun i => !liveAtomLinks s i || (pickedTypedHead s i).isSome
+
+theorem models_pass_typed_head_check {n : Nat} {s : AtomLinkSystem n} {a : Assignment n}
+    (m : AtomLinkSolution s a) : checkAtomLinkSystem s = true := by
+  let choose (i : Fin n) : Head :=
+    if active : liveAtomLinks s i = true then Classical.choose (selectable_origin m active) else .int
+  have okay (i : Fin n) (h : liveAtomLinks s i = true) : BasisGives a i (choose i) := by
+    simpa [choose,h] using Classical.choose_spec (selectable_origin m h)
+  apply List.all_eq_true.mpr
+  intro i _
+  cases active : liveAtomLinks s i
+  · simp
+  · have someInPalette := literal_head_is_available m active (okay i active).1
+    have wanted := necessary_origins m choose okay active
+    cases found : pickedTypedHead s i with
+    | none => exact False.elim ((List.find?_eq_none.mp found _ someInPalette) wanted)
+    | some _ => simp
+
+#print axioms checkAtomLinkSystem
+#print axioms models_pass_typed_head_check
+
+
+private theorem reverse_origin_path {n : Nat} {s : AtomLinkSystem n} {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ eqOriginLinks s) i j) :
+    DirectReaches (fun x y => (x,y) ∈ eqOriginLinks s) j i := by
+  induction path with
+  | reflexive _ => exact .reflexive _
+  | step edge _ ih =>
+    have backwards : (_,_) ∈ eqOriginLinks s := (eq_origin_link_iff s _ _).mpr
+      (Or.symm ((eq_origin_link_iff s _ _).mp edge))
+    exact reach_append ih (.step backwards (.reflexive _))
+
+private theorem picks_agree_on_eq {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ eqOriginLinks s) i j) :
+    pickedTypedHead s i = pickedTypedHead s j := by
+  have back := reverse_origin_path path
+  have depends : typedComponentAllows s i = typedComponentAllows s j := by
+    funext h
+    unfold typedComponentAllows
+    have equal : (fun k => !networkReach (eqOriginLinks s) i k || allowedOrigin s k h) =
+        (fun k => !networkReach (eqOriginLinks s) j k || allowedOrigin s k h) := by
+      funext k
+      have left : networkReach (eqOriginLinks s) i k = true →
+          networkReach (eqOriginLinks s) j k = true :=
+        fun v => (network_reach_exact _ _ _).mpr (reach_append back ((network_reach_exact _ _ _).mp v))
+      have right : networkReach (eqOriginLinks s) j k = true →
+          networkReach (eqOriginLinks s) i k = true :=
+        fun v => (network_reach_exact _ _ _).mpr (reach_append path ((network_reach_exact _ _ _).mp v))
+      cases ai : networkReach (eqOriginLinks s) i k <;>
+        cases bi : networkReach (eqOriginLinks s) j k <;> simp_all
+    rw [equal]
+  unfold pickedTypedHead
+  rw [depends]
+
+private theorem pick_on_forced_subpath {n : Nat} (s : AtomLinkSystem n) {i j : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ s.ordered) i j)
+    (markI : liveAtomLinks s i = true) (markJ : liveAtomLinks s j = true)
+    (singletonJ : needsSingleton s j = true) : pickedTypedHead s i = pickedTypedHead s j := by
+  induction path with
+  | reflexive _ => rfl
+  | step edge rest ih =>
+    have forward : (_,_) ∈ (atomFlow s).link := List.mem_append_right _ edge
+    have currentLive := lower_flows_forward (atomFlow s) forward (Bool.and_eq_true_iff.mp markI).1
+    have currentAsked := flow_asked_back s (ordered_path_is_flow s rest) (Bool.and_eq_true_iff.mp markJ).2
+    have both : liveAtomLinks s _ = true := Bool.and_eq_true_iff.mpr ⟨currentLive,currentAsked⟩
+    have forced := singleton_goes_back s rest singletonJ
+    have localArc := (local_equal_exact s _ _).mpr ⟨markI,both,.inr ⟨edge,forced⟩⟩
+    exact (picks_agree_on_eq s (.step ((eq_origin_link_iff s _ _).mpr (.inl localArc)) (.reflexive _))).trans (ih both markJ singletonJ)
+
+private def pooledHeads {n : Nat} (s : AtomLinkSystem n) (i : Fin n) : List Head :=
+  (List.finRange n).filterMap fun j =>
+    if liveAtomLinks s j && networkReach s.ordered j i then pickedTypedHead s j else none
+
+private theorem pooled_head_exact {n : Nat} (s : AtomLinkSystem n) (i : Fin n) (h : Head) :
+    h ∈ pooledHeads s i ↔ ∃ j, liveAtomLinks s j = true ∧
+      DirectReaches (fun x y => (x,y) ∈ s.ordered) j i ∧ pickedTypedHead s j = some h := by
+  constructor
+  · intro known
+    obtain ⟨j,_,read⟩ := List.mem_filterMap.mp known
+    by_cases chosen : (liveAtomLinks s j && networkReach s.ordered j i) = true
+    · have r := Bool.and_eq_true_iff.mp chosen
+      exact ⟨j,r.1,(network_reach_exact _ _ _).mp r.2,by simpa [chosen] using read⟩
+    · simp [chosen] at read
+  · rintro ⟨j,live,path,read⟩
+    have chosen := Bool.and_eq_true_iff.mpr ⟨live,(network_reach_exact _ _ _).mpr path⟩
+    exact List.mem_filterMap.mpr ⟨j,List.mem_finRange j,by simp [chosen,read]⟩
+
+private def headForest : List Head → AtomUnionOrder.AtomTree
+  | [] => .bottom
+  | h::rest => .fork (.atom h) (headForest rest)
+
+private theorem head_forest_exact (list : List Head) : (headForest list).heads = list := by
+  induction list with
+  | nil => rfl
+  | cons h rest ih => simp [headForest,AtomUnionOrder.AtomTree.heads,ih]
+
+private theorem whole_forest_subtype (left right : AtomUnionOrder.AtomTree)
+    (each : left.heads ⊆ right.heads) : Subtype left.ty right.ty := by
+  induction left with
+  | bottom => exact Order.never_is_bottom _
+  | atom h => exact AtomUnionOrder.atom_member_subtype right h (each List.mem_cons_self)
+  | fork l r lh rh =>
+    apply (Order.union_is_join _ _ _).mpr
+    exact ⟨lh (fun h used => each (List.mem_append_left _ used)),rh (fun h used => each (List.mem_append_right _ used))⟩
+
+private theorem forest_coherent_on_member (t : AtomUnionOrder.AtomTree) (h : Head)
+    (kept : h ∈ t.heads) : ObsCoherent (headType .demand h) t.ty := by
+  induction t with
+  | bottom => cases kept
+  | atom g =>
+    have same : h=g := List.mem_singleton.mp kept
+    subst g
+    intro c k q seen
+    cases h <;> exact (head_polar_exact _ c k q).mp seen
+  | fork l r lh rh =>
+    intro c k q seen
+    have b := (DemandContainment.union_probe c k q l.ty r.ty).mp seen
+    rcases List.mem_append.mp kept with used | used
+    · exact lh used c k q b.1
+    · exact rh used c k q b.2
+
+private theorem typed_head_exists {n : Nat} (s : AtomLinkSystem n) (ok : checkAtomLinkSystem s = true)
+    (i : Fin n) (used : liveAtomLinks s i = true) :
+    ∃ h, pickedTypedHead s i = some h := by
+  have report := List.all_eq_true.mp ok i (List.mem_finRange i)
+  cases pick : pickedTypedHead s i
+  · simp [used,pick] at report
+  · exact ⟨_,rfl⟩
+
+private theorem typed_head_passes {n : Nat} (s : AtomLinkSystem n) {i : Fin n} {h : Head}
+    (chosen : pickedTypedHead s i = some h) :
+    (∀ p ∈ s.atomic.lower i, Accepts CastTable.empty p (headType .demand h)) ∧
+    (∀ j, DirectReaches (fun x y => (x,y) ∈ s.ordered) i j → ∀ t ∈ s.atomic.upper j, h ∈ t.heads) :=
+  (allowed_origin_exact s i h).mp ((typed_component_exact s i h).mp (List.find?_some chosen) i (.reflexive i))
+
+def solveAtomLinkSystem {n : Nat} (s : AtomLinkSystem n) : Assignment n :=
+  fun p i => if fromLower (atomFlow s) i then
+    if towardUpper (atomFlow s) i then
+      match p with
+      | .producer => (headForest (pooledHeads s i)).ty
+      | .demand => ((pickedTypedHead s i).map (headType .demand)).getD .any
+    else .any
+  else .never
+
+private theorem typed_live_producer {n : Nat} (s : AtomLinkSystem n) (i : Fin n)
+    (live : liveAtomLinks s i = true) :
+    solveAtomLinkSystem s .producer i = (headForest (pooledHeads s i)).ty := by
+  obtain ⟨l,u⟩ := Bool.and_eq_true_iff.mp live
+  simp [solveAtomLinkSystem,l,u]
+
+private theorem typed_live_demand {n : Nat} (s : AtomLinkSystem n) (i : Fin n)
+    (live : liveAtomLinks s i = true) {h : Head} (haveHead : pickedTypedHead s i = some h) :
+    solveAtomLinkSystem s .demand i = headType .demand h := by
+  obtain ⟨l,u⟩ := Bool.and_eq_true_iff.mp live
+  simp [solveAtomLinkSystem,l,u,haveHead]
+
+private theorem every_allowed_upper {n : Nat} (s : AtomLinkSystem n) (i : Fin n)
+    (t : AtomUnionOrder.AtomTree) (member : t ∈ s.atomic.upper i) :
+    pooledHeads s i ⊆ t.heads := by
+  intro h got
+  obtain ⟨j,_,path,pick⟩ := (pooled_head_exact s i h).mp got
+  exact (typed_head_passes s pick).2 i path t member
+
+private theorem whole_pool_accepts_head {n : Nat} (s : AtomLinkSystem n) (i : Fin n)
+    (mark : liveAtomLinks s i = true) (forced : needsSingleton s i = true) {h : Head}
+    (pick : pickedTypedHead s i = some h) :
+    Accepts CastTable.empty ((headForest (pooledHeads s i)).ty) (headType .demand h) := by
+  apply (atomic_acceptance_iff _ 0 _ _).mpr
+  apply (producer_heads_exact _ _ _ _).mpr
+  refine ⟨pooledHeads s i,by rw [tree_producer_heads,head_forest_exact],?_⟩
+  intro k member
+  obtain ⟨j,live,path,recorded⟩ := (pooled_head_exact s i k).mp member
+  have alignment := pick_on_forced_subpath s path live mark forced
+  rw [pick,recorded] at alignment
+  exact .inl (Option.some.inj alignment)
+
+theorem solve_atomic_links_sound {n : Nat} (s : AtomLinkSystem n)
+    (ok : checkAtomLinkSystem s = true) : AtomLinkSolution s (solveAtomLinkSystem s) := by
+  constructor
+  · constructor
+    · intro i c k q seen
+      cases alive : fromLower (atomFlow s) i
+      · simp only [solveAtomLinkSystem,alive,Bool.false_eq_true,ite_false]
+        exact FunctionOrder.neverProbe _ _ _
+      · cases asked : towardUpper (atomFlow s) i
+        · simp only [solveAtomLinkSystem,alive,asked,ite_true,Bool.false_eq_true,ite_false] at seen ⊢
+          cases k <;> cases q <;> exact seen
+        · have marked : liveAtomLinks s i = true := Bool.and_eq_true_iff.mpr ⟨alive,asked⟩
+          obtain ⟨h,pick⟩ := typed_head_exists s ok i marked
+          have own := (pooled_head_exact s i h).mpr ⟨i,marked,.reflexive i,pick⟩
+          rw [typed_live_producer s i marked] at seen
+          rw [typed_live_demand s i marked pick]
+          exact forest_coherent_on_member _ h (by simpa [head_forest_exact] using own) _ _ _ seen
+    · intro i p included
+      cases alive : fromLower (atomFlow s) i
+      · have bottom : producerHeads p = some [] := by
+          by_cases test : producerHeads p = some []
+          · exact test
+          · have contrary := (from_lower_exact (atomFlow s) i).mpr ⟨i,.reflexive i,p,included,test⟩
+            rw [alive] at contrary
+            cases contrary
+        exact empty_head_list_accepts _ bottom _ _
+      · cases asked : towardUpper (atomFlow s) i
+        · simpa [solveAtomLinkSystem,alive,asked] using FunctionOrder.acceptsAny CastTable.empty p
+        · have mark : liveAtomLinks s i = true := Bool.and_eq_true_iff.mpr ⟨alive,asked⟩
+          obtain ⟨h,pick⟩ := typed_head_exists s ok i mark
+          rw [typed_live_demand s i mark pick]
+          exact (typed_head_passes s pick).1 p included
+    · intro i t included
+      cases alive : fromLower (atomFlow s) i
+      · simpa [solveAtomLinkSystem,alive] using Order.never_is_bottom t.ty
+      · have asked := (toward_upper_exact (atomFlow s) i).mpr ⟨i,.reflexive i,t,included⟩
+        rw [typed_live_producer s i (Bool.and_eq_true_iff.mpr ⟨alive,asked⟩)]
+        apply whole_forest_subtype
+        rw [head_forest_exact]
+        exact every_allowed_upper s i t included
+    · intro i j edge
+      cases alive : fromLower (atomFlow s) i
+      · rw [show solveAtomLinkSystem s .producer i = .never by simp [solveAtomLinkSystem,alive]]
+        exact Order.never_accepts_all_demands _ _
+      · have arc : (i,j) ∈ (atomFlow s).link := List.mem_append_left _ edge
+        have liveJ := lower_flows_forward (atomFlow s) arc alive
+        cases asked : towardUpper (atomFlow s) j
+        · rw [show solveAtomLinkSystem s .demand j = .any by simp [solveAtomLinkSystem,liveJ,asked]]
+          exact FunctionOrder.acceptsAny _ _
+        · have markJ : liveAtomLinks s j = true := Bool.and_eq_true_iff.mpr ⟨liveJ,asked⟩
+          have markI : liveAtomLinks s i = true :=
+            Bool.and_eq_true_iff.mpr ⟨alive,upper_flows_backward (atomFlow s) arc asked⟩
+          obtain ⟨h,pick⟩ := typed_head_exists s ok j markJ
+          have equal : (i,j) ∈ eqOriginLinks s :=
+            (eq_origin_link_iff s _ _).mpr (.inl ((local_equal_exact s _ _).mpr ⟨markI,markJ,.inl edge⟩))
+          have pickI := (picks_agree_on_eq s (.step equal (.reflexive j))).trans pick
+          have single := (singleton_exact s i).mpr ⟨i,.reflexive i,j,edge,markJ⟩
+          rw [typed_live_producer s i markI,typed_live_demand s j markJ pick]
+          exact whole_pool_accepts_head s i markI single pickI
+  · intro i j edge
+    cases alive : fromLower (atomFlow s) i
+    · rw [show solveAtomLinkSystem s .producer i = .never by simp [solveAtomLinkSystem,alive]]
+      exact Order.never_is_bottom _
+    · have arc : (i,j) ∈ (atomFlow s).link := List.mem_append_right _ edge
+      have liveJ := lower_flows_forward (atomFlow s) arc alive
+      cases asked : towardUpper (atomFlow s) j
+      · rw [show solveAtomLinkSystem s .producer j = .any by simp [solveAtomLinkSystem,liveJ,asked]]
+        exact FunctionOrder.subtype_of_probes (any_included _)
+      · have needI := upper_flows_backward (atomFlow s) arc asked
+        rw [typed_live_producer s i (Bool.and_eq_true_iff.mpr ⟨alive,needI⟩),
+          typed_live_producer s j (Bool.and_eq_true_iff.mpr ⟨liveJ,asked⟩)]
+        apply whole_forest_subtype
+        rw [head_forest_exact,head_forest_exact]
+        intro h located
+        obtain ⟨k,there,path,pick⟩ := (pooled_head_exact s i h).mp located
+        exact (pooled_head_exact s j h).mpr ⟨k,there,reach_append path (.step edge (.reflexive j)),pick⟩
+
+theorem check_atom_link_system_exact {n : Nat} (s : AtomLinkSystem n) :
+    checkAtomLinkSystem s = true ↔ ∃ a : Assignment n, AtomLinkSolution s a := by
+  exact ⟨fun ok => ⟨solveAtomLinkSystem s,solve_atomic_links_sound s ok⟩,fun ⟨_,m⟩ => models_pass_typed_head_check m⟩
+
+#print axioms solveAtomLinkSystem
+#print axioms solve_atomic_links_sound
+#print axioms check_atom_link_system_exact
+
+
+structure TypedClosedNetwork (n : Nat) where
+  links : AtomLinkSystem n
+  hard : Fin n → List Demand
+
+structure TypedClosedSolution {n : Nat} (s : TypedClosedNetwork n) (a : Assignment n) : Prop where
+  links : AtomLinkSolution s.links a
+  hard : ∀ i d, d ∈ s.hard i → Accepts CastTable.empty (a .producer i) d
+
+private def enhancedAtoms {n : Nat} (s : TypedClosedNetwork n) : AtomLinkSystem n :=
+  ⟨⟨s.links.atomic.link,s.links.atomic.lower,
+    fun i => s.links.atomic.upper i ++ (s.hard i).flatMap (fun d => (splitClosedNeed d).1)⟩,
+    s.links.ordered⟩
+
+private def hasStructural {n : Nat} (s : TypedClosedNetwork n) (i : Fin n) : List ClosedStructure :=
+  (s.hard i).flatMap fun d => (splitClosedNeed d).2
+
+private def enhancedShapes {n : Nat} (s : TypedClosedNetwork n) : SubtypeNetwork n :=
+  ⟨s.links.atomic.link,s.links.ordered,s.links.atomic.lower,fun i => (hasStructural s i).map ClosedStructure.ty⟩
+
+private def structuralTip {n : Nat} (s : TypedClosedNetwork n) (i : Fin n) : Bool :=
+  (List.finRange n).any fun j => networkReach (atomFlow (enhancedAtoms s)).link i j &&
+    !(hasStructural s j).isEmpty
+
+private theorem structural_tip_exact {n : Nat} (s : TypedClosedNetwork n) (i : Fin n) :
+    structuralTip s i = true ↔ ∃ j,
+      DirectReaches (fun x y => (x,y) ∈ (atomFlow (enhancedAtoms s)).link) i j ∧
+      ∃ d, d ∈ hasStructural s j := by
+  simp only [structuralTip,List.any_eq_true,List.mem_finRange,true_and,Bool.and_eq_true,network_reach_exact]
+  apply exists_congr
+  intro j
+  apply and_congr_right
+  intro _
+  cases hasStructural s j <;> simp
+
+private theorem structures_carry_back {n : Nat} {s : TypedClosedNetwork n} {a : Assignment n}
+    (m : SubtypeNetworkSolution (enhancedShapes s) a) {i j : Fin n} (d : ClosedStructure)
+    (written : d ∈ hasStructural s j)
+    (path : DirectReaches (fun x y => (x,y) ∈ (atomFlow (enhancedAtoms s)).link) i j) :
+    Accepts CastTable.empty (a .producer i) d.ty := by
+  induction path with
+  | reflexive _ =>
+    exact m.hard _ _ (List.mem_map.mpr ⟨d,written,rfl⟩)
+  | step arc _ ih =>
+    rcases List.mem_append.mp arc with test | rank
+    · intro k q need
+      exact m.accepting _ _ test k q (m.coherence _ CastTable.empty k q (ih written k q need))
+    · exact m.subtyping _ _ rank CastTable.empty d.ty (ih written)
+
+private theorem shapes_without_reachable_hard {n : Nat} (s : TypedClosedNetwork n) (i : Fin n)
+    (none : structuralTip s i = false) (p : Polarity) :
+    solveSubtypeNetwork (enhancedShapes s) p i = .any := by
+  have emptyList : directNeeds (bothLinks (enhancedShapes s)) (enhancedShapes s).hard i = [] := by
+    cases read : directNeeds (bothLinks (enhancedShapes s)) (enhancedShapes s).hard i with
+    | nil => rfl
+    | cons hd tail =>
+      have here : hd ∈ directNeeds (bothLinks (enhancedShapes s)) (enhancedShapes s).hard i :=
+        read ▸ List.mem_cons_self
+      obtain ⟨j,path,seen⟩ := (direct_needs_exact _ _ _ _).mp here
+      obtain ⟨d,marked,_⟩ := List.mem_map.mp seen
+      have present := (structural_tip_exact s i).mpr ⟨j,path,d,marked⟩
+      rw [none] at present
+      cases present
+  cases p <;> simp [solveSubtypeNetwork,subtypeNeeds,emptyList,together] <;> rfl
+
+private theorem typed_checks_separate {n : Nat} (s : TypedClosedNetwork n)
+    (atomOK : checkAtomLinkSystem (enhancedAtoms s) = true)
+    (shapeOK : checkSubtypeNetwork (enhancedShapes s) = true) {i : Fin n}
+    (awake : fromLower (atomFlow (enhancedAtoms s)) i = true)
+    (asked : towardUpper (atomFlow (enhancedAtoms s)) i = true) : structuralTip s i = false := by
+  cases found : structuralTip s i
+  · rfl
+  have atomic := solve_atomic_links_sound (enhancedAtoms s) atomOK
+  have shaped := solve_subtype_network_sound (enhancedShapes s) shapeOK
+  obtain ⟨seed,walk,lower,written,nonbottom⟩ := (from_lower_exact (atomFlow (enhancedAtoms s)) i).mp awake
+  have seedLive := (from_lower_exact (atomFlow (enhancedAtoms s)) seed).mpr
+    ⟨seed,.reflexive seed,lower,written,nonbottom⟩
+  have seedAsked := flow_asked_back (enhancedAtoms s) walk asked
+  obtain ⟨h,requested⟩ := selectable_origin atomic (Bool.and_eq_true_iff.mpr ⟨seedLive,seedAsked⟩)
+  have seenAtomic := atomic.old.lower seed lower written 0 _ requested.2
+  obtain ⟨basis,read,_⟩ := (producer_heads_exact CastTable.empty 0 lower h).mp seenAtomic
+  obtain ⟨tip,toTip,d,needed⟩ := (structural_tip_exact s i).mp found
+  obtain ⟨kind,claim⟩ := structure_has_root d
+  have atSeed := structures_carry_back shaped d needed (reach_append walk toTip) 0 _ claim
+  have seenStructure := shaped.lower seed lower written 0 _ (shaped.coherence seed CastTable.empty 0 _ atSeed)
+  have contradicted := atom_and_structure_is_bottom lower basis read kind seenStructure
+  exact False.elim (nonbottom (contradicted ▸ read))
+
+/-- The exact finite decision for directed acceptance/order graphs
+with arbitrary closed lower producers/requirements and atomic union
+upper producers. Neither part uses a solver guess from the other. -/
+def checkTypedClosed {n : Nat} (s : TypedClosedNetwork n) : Bool :=
+  checkAtomLinkSystem (enhancedAtoms s) && checkSubtypeNetwork (enhancedShapes s)
+
+def solveTypedClosed {n : Nat} (s : TypedClosedNetwork n) : Assignment n :=
+  fun p i =>
+    if !fromLower (atomFlow (enhancedAtoms s)) i || towardUpper (atomFlow (enhancedAtoms s)) i then
+      solveAtomLinkSystem (enhancedAtoms s) p i
+    else solveSubtypeNetwork (enhancedShapes s) p i
+
+private theorem typed_closed_preserves_arc {n : Nat} (s : TypedClosedNetwork n)
+    (A : checkAtomLinkSystem (enhancedAtoms s) = true) (B : checkSubtypeNetwork (enhancedShapes s) = true)
+    (i j : Fin n) (linked : (i,j) ∈ (atomFlow (enhancedAtoms s)).link)
+    (p : Polarity) (rel : MonoTy → Ty Empty p → Prop)
+    (fromBottom : ∀ d, rel .never d) (towardTop : ∀ u, rel u .any)
+    (first : rel (solveAtomLinkSystem (enhancedAtoms s) .producer i) (solveAtomLinkSystem (enhancedAtoms s) p j))
+    (second : rel (solveSubtypeNetwork (enhancedShapes s) .producer i) (solveSubtypeNetwork (enhancedShapes s) p j)) :
+    rel (solveTypedClosed s .producer i) (solveTypedClosed s p j) := by
+  cases awake : fromLower (atomFlow (enhancedAtoms s)) i
+  · have low : solveTypedClosed s .producer i = .never := by
+      simp [solveTypedClosed,solveAtomLinkSystem,awake]
+    rw [low]
+    exact fromBottom _
+  · have next := lower_flows_forward (atomFlow (enhancedAtoms s)) linked awake
+    cases askedJ : towardUpper (atomFlow (enhancedAtoms s)) j
+    · cases askedI : towardUpper (atomFlow (enhancedAtoms s)) i
+      · simpa [solveTypedClosed,awake,next,askedI,askedJ] using second
+      · have noLeft := typed_checks_separate s A B awake askedI
+        have noRight : structuralTip s j = false := by
+          cases status : structuralTip s j
+          · rfl
+          · obtain ⟨t,path,existsLeaf⟩ := (structural_tip_exact s j).mp status
+            have prev := (structural_tip_exact s i).mpr ⟨t,.step linked path,existsLeaf⟩
+            rw [noLeft] at prev
+            cases prev
+        rw [show solveTypedClosed s p j = .any by
+          simp [solveTypedClosed,next,askedJ,shapes_without_reachable_hard s j noRight]]
+        exact towardTop _
+    · have askedI := upper_flows_backward (atomFlow (enhancedAtoms s)) linked askedJ
+      simpa [solveTypedClosed,askedI,askedJ] using first
+
+theorem solve_typed_closed_sound {n : Nat} (s : TypedClosedNetwork n)
+    (ok : checkTypedClosed s = true) : TypedClosedSolution s (solveTypedClosed s) := by
+  obtain ⟨yesA,yesB⟩ := Bool.and_eq_true_iff.mp ok
+  have m := solve_atomic_links_sound (enhancedAtoms s) yesA
+  have structural := solve_subtype_network_sound (enhancedShapes s) yesB
+  let solved := solveTypedClosed s
+  have coherent : Intro.Compatible solved := by
+    intro i c k q
+    unfold solved solveTypedClosed
+    split
+    · exact m.old.coherent i c k q
+    · exact structural.coherence i c k q
+  have lower : ∀ i p, p ∈ s.links.atomic.lower i → Accepts CastTable.empty p (solved .demand i) := by
+    intro i p read
+    unfold solved solveTypedClosed
+    split
+    · exact m.old.lower i p read
+    · exact structural.lower i p read
+  have upper : ∀ i t, t ∈ (enhancedAtoms s).atomic.upper i → Subtype (solved .producer i) t.ty := by
+    intro i t read
+    have asked := (toward_upper_exact (atomFlow (enhancedAtoms s)) i).mpr ⟨i,.reflexive i,t,read⟩
+    simpa [solved,solveTypedClosed,asked] using m.old.upper i t read
+  have shape : ∀ i d, d ∈ hasStructural s i → Accepts CastTable.empty (solved .producer i) d.ty := by
+    intro i d read
+    cases awake : fromLower (atomFlow (enhancedAtoms s)) i
+    · simpa [solved,solveTypedClosed,solveAtomLinkSystem,awake] using Order.never_accepts_all_demands CastTable.empty d.ty
+    · have existsShape := (structural_tip_exact s i).mpr ⟨i,.reflexive i,d,read⟩
+      cases asked : towardUpper (atomFlow (enhancedAtoms s)) i
+      · have ok := structural.hard i d.ty (List.mem_map.mpr ⟨d,read,rfl⟩)
+        simpa [solved,solveTypedClosed,awake,asked] using ok
+      · have impossible := typed_checks_separate s yesA yesB awake asked
+        rw [impossible] at existsShape
+        cases existsShape
+  refine ⟨⟨⟨coherent,lower,?_,?_⟩,?_⟩,?_⟩
+  · exact fun i t read => upper i t (List.mem_append_left _ read)
+  · intro i j edge
+    exact typed_closed_preserves_arc s yesA yesB i j (List.mem_append_left _ edge) .demand
+      (Accepts CastTable.empty) (Order.never_accepts_all_demands _) (FunctionOrder.acceptsAny _)
+      (m.old.edges i j edge) (structural.accepting i j edge)
+  · intro i j edge
+    exact typed_closed_preserves_arc s yesA yesB i j (List.mem_append_right _ edge) .producer
+      Subtype Order.never_is_bottom (fun p => FunctionOrder.subtype_of_probes (any_included p))
+      (m.ordered i j edge) (structural.subtyping i j edge)
+  · intro i d included
+    apply (split_closed_need_exact _ _).mpr
+    refine ⟨?_,?_⟩
+    · exact fun t used => upper i t (List.mem_append_right _ (List.mem_flatMap.mpr ⟨d,included,used⟩))
+    · exact fun t used => shape i t (List.mem_flatMap.mpr ⟨d,included,used⟩)
+
+theorem check_typed_closed_exact {n : Nat} (s : TypedClosedNetwork n) :
+    checkTypedClosed s = true ↔ ∃ a : Assignment n, TypedClosedSolution s a := by
+  constructor
+  · exact fun h => ⟨_,solve_typed_closed_sound s h⟩
+  · rintro ⟨a,model⟩
+    have atomic : AtomLinkSolution (enhancedAtoms s) a := by
+      refine ⟨⟨model.links.old.coherent,model.links.old.lower,?_,model.links.old.edges⟩,model.links.ordered⟩
+      intro i t used
+      rcases List.mem_append.mp used with annotated | fromHard
+      · exact model.links.old.upper i t annotated
+      · obtain ⟨d,issued,localNeed⟩ := List.mem_flatMap.mp fromHard
+        exact ((split_closed_need_exact _ _).mp (model.hard i d issued)).1 t localNeed
+    have shapes : SubtypeNetworkSolution (enhancedShapes s) a := by
+      refine ⟨model.links.old.coherent,model.links.old.lower,?_,model.links.old.edges,model.links.ordered⟩
+      intro i need used
+      obtain ⟨shape,fromSet,rfl⟩ := List.mem_map.mp used
+      obtain ⟨d,issued,found⟩ := List.mem_flatMap.mp fromSet
+      exact ((split_closed_need_exact _ _).mp (model.hard i d issued)).2 shape found
+    exact Bool.and_eq_true_iff.mpr ⟨(check_atom_link_system_exact _).mpr ⟨a,atomic⟩,
+      (check_subtype_network_exact _).mpr ⟨a,shapes⟩⟩
+
+#print axioms checkTypedClosed
+#print axioms solveTypedClosed
+#print axioms typed_checks_separate
+#print axioms check_typed_closed_exact
+
+
+/-- Encode all original rows without replacing the emitted result body.
+The solver returns feasibility for this presentation, not a restricted
+candidate scheme. -/
+def typedClosedPacket {n : Nat} (s : TypedClosedNetwork n) (body : Ty (Fin n) .producer) : Scheme :=
+  ⟨n,((atomicPacket s.links.atomic body).bounds ++
+    (s.links.ordered.map (fun (i,j) => .subtype (.param i) (.param j)))) ++
+    (List.finRange n).flatMap (fun i => (s.hard i).map
+      (fun d => .accepts (.param i) (MonomorphicCtor.liftClosed d))),body⟩
+
+theorem typed_closed_packet_models {n : Nat} (s : TypedClosedNetwork n)
+    (body : Ty (Fin n) .producer) (a : Assignment n) :
+    Model (facts (typedClosedPacket s body)) a ↔ TypedClosedSolution s a := by
+  constructor
+  · intro given
+    obtain ⟨coherent,rows⟩ := (model_exact (typedClosedPacket s body) a).mp given
+    have atom := (atomic_packet_model_exact s.links.atomic body a).mp
+      ((model_exact (atomicPacket s.links.atomic body) a).mpr
+      ⟨coherent,fun r used => rows r (List.mem_append_left _ (List.mem_append_left _ used))⟩)
+    refine ⟨⟨atom,?_⟩,?_⟩
+    · intro i j edge
+      exact rows (.subtype (.param i) (.param j)) (List.mem_append_left _ (List.mem_append_right _
+        (List.mem_map.mpr ⟨(i,j),edge,rfl⟩)))
+    · intro i d found
+      have content := rows (.accepts (.param i) (MonomorphicCtor.liftClosed d))
+        (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i,List.mem_finRange i,List.mem_map.mpr ⟨d,found,rfl⟩⟩))
+      change Accepts CastTable.empty (a .producer i) ((MonomorphicCtor.liftClosed d).subst a) at content
+      rw [MonomorphicCtor.subst_lift_closed] at content
+      exact content
+  · intro answer
+    have core := ((model_exact (atomicPacket s.links.atomic body) a).mp
+      ((atomic_packet_model_exact s.links.atomic body a).mpr answer.links.old)).2
+    apply (model_exact (typedClosedPacket s body) a).mpr
+    refine ⟨answer.links.old.coherent,?_⟩
+    intro r used
+    rcases List.mem_append.mp used with previous | new
+    · rcases List.mem_append.mp previous with old | rank
+      · exact core r old
+      · obtain ⟨⟨i,j⟩,edge,rfl⟩ := List.mem_map.mp rank
+        exact answer.links.ordered i j edge
+    · obtain ⟨i,_,family⟩ := List.mem_flatMap.mp new
+      obtain ⟨d,required,rfl⟩ := List.mem_map.mp family
+      change Accepts CastTable.empty (a .producer i) ((MonomorphicCtor.liftClosed d).subst a)
+      rw [MonomorphicCtor.subst_lift_closed]
+      exact answer.hard i d required
+
+theorem check_typed_closed_packet_exact {n : Nat} (s : TypedClosedNetwork n) (body : Ty (Fin n) .producer) :
+    checkTypedClosed s = true ↔ ∃ t, (typedClosedPacket s body).Instance t := by
+  constructor
+  · intro okay
+    have model := (typed_closed_packet_models s body _).mpr (solve_typed_closed_sound s okay)
+    exact ⟨_,(instance_exact _ _).mpr ⟨solveTypedClosed s,model,rfl⟩⟩
+  · rintro ⟨_,certificate⟩
+    obtain ⟨a,checked,_⟩ := (instance_exact _ _).mp certificate
+    exact (check_typed_closed_exact s).mpr ⟨a,(typed_closed_packet_models s body a).mp checked⟩
+
+#print axioms typed_closed_packet_models
+#print axioms check_typed_closed_packet_exact
+
+
+/-- Allowing the producer to vary does not supply a least coherent
+pair for an atomic-union upper. This rules out extending the earlier
+two-sided shrink reconstruction just by choosing a cleverer producer. -/
+theorem mixed_upper_has_no_demand_minimum_even_with_free_producer :
+    ¬ ∃ (p : MonoTy) (d : Demand),
+      Subtype p (.union .int .bool) ∧ ObsCoherent d p ∧
+      ∀ (q : MonoTy) (e : Demand), Subtype q (.union .int .bool) →
+        ObsCoherent e q → DemandContainment.Includes d e := by
+  rintro ⟨p,d,typed,coherent,small⟩
+  let upper : AtomUnionOrder.AtomTree := .fork (.atom .int) (.atom .bool)
+  have intAllowed : Subtype (.int : MonoTy) (.union .int .bool) :=
+    AtomUnionOrder.atom_member_subtype upper .int (by decide)
+  have boolAllowed : Subtype (.bool : MonoTy) (.union .int .bool) :=
+    AtomUnionOrder.atom_member_subtype upper .bool (by decide)
+  have castWitness : Probe.holdsAt onlyIntToBool 0 (.union .int .bool : MonoTy) .bool :=
+    (DemandContainment.union_probe _ _ _ _ _).mpr ⟨Or.inr ⟨rfl,rfl⟩,Or.inl rfl⟩
+  have covers := subtype_keeps_head typed onlyIntToBool 0 .bool castWitness
+  obtain ⟨h,reported,_⟩ := (demand_atomic_basis onlyIntToBool 0 d .bool).mp
+    (coherent onlyIntToBool 0 .bool covers)
+  have one := small .int .int intAllowed
+    (fun c k q showInt => (head_polar_exact .int c k q).mp showInt) CastTable.empty 0 _ reported
+  have two := small .bool .bool boolAllowed
+    (fun c k q showBool => (head_polar_exact .bool c k q).mp showBool) CastTable.empty 0 _ reported
+  have x := ((atom_probe_exact CastTable.empty 0 .demand .int h).mp one).resolve_right id
+  have y := ((atom_probe_exact CastTable.empty 0 .demand .bool h).mp two).resolve_right id
+  cases x.trans y.symm
+
+#print axioms mixed_upper_has_no_demand_minimum_even_with_free_producer
+
 end Yulang.Goal.ConstraintLanguage

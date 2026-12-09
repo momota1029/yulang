@@ -3,10 +3,10 @@
 cycle: 728
 status: running
 started: 2026-12-09T14:30:00.000Z
-updated: 2026-12-09T15:00:00.524Z
-elapsed_min: 30.01
-activity: exact finite solution of cyclic atomic-upper networks, including genuinely nonrigid unions; kernel positive/conflict pair
+updated: 2026-12-09T15:10:02.284Z
+elapsed_min: 40.04
+activity: exact unified directed graph for distinct subtype/acceptance arcs, arbitrary closed demands and nonrigid atomic uppers, with executable witnesses and kernel contrasts
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/evidence/c728/stage/goal
 last_local_commit: none
-last_verified_code_commit: 26530b1201b02ee99a4cf598ac3df49d4efeccf2
-resume_hint: Atomic head origins must be chosen jointly by linked component. Combine arbitrary closed structural ends without turning Subtype edges into acceptance in arbitrary models. Main and public entry unchanged.
+last_verified_code_commit: 6d20973b7b15f38728b6802d8bd97d1e9db7b4a5
+resume_hint: Keep accept/input and subtype/basis edges semantically distinct. Use pinned readback and strict replay of final source before the Japanese proof. Raw inference and nested open recursions are unchanged.
