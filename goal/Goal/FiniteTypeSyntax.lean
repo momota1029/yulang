@@ -4538,4 +4538,401 @@ theorem saturated_slot_refutes_via_demand (s : Scheme) (i : Fin s.parameters)
 
 #print axioms saturated_slot_refutes_via_demand
 
+
+private theorem same_heads (t : AtomDomain.Tree) (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k t.demand q ↔
+      q = .trivial ∨ ∃ h ∈ t.heads, q = headProbe h := by
+  simpa only [show AtomOrderExact.observes = headProbe by
+    funext h; cases h <;> rfl] using AtomDomain.holds_iff t k q
+
+private def testsWithin (expected : MonoTy) (tree : AtomDomain.Tree) : Prop :=
+  ∀ k q, Probe.holdsAt CastTable.empty k expected q →
+    Probe.holdsAt CastTable.empty k tree.demand q
+
+private theorem atomic_call_inputs (arg : MonoTy) (table : CastTable) (depth : Nat) (tree : AtomDomain.Tree) :
+    FitsAt table (depth+1) arg tree.demand ↔
+      ∀ h ∈ tree.heads, Probe.holdsAt table depth arg (headProbe h) := by
+  constructor
+  · intro fits h used
+    exact fits _ ((same_heads tree depth _).mpr (.inr ⟨h,used,rfl⟩))
+  · intro all q required
+    rcases (same_heads tree depth q).mp required with rfl | ⟨h,used,rfl⟩
+    · exact CastExtension.triv _ _ _
+    · exact all h used
+
+private def colors (n : Nat) (heads : List Head) : CastTable :=
+  fun src dst => src = .nominal n ∧ dst ∈ heads
+
+private theorem coloring_recovers (n : Nat) (heads : List Head) (k : Nat) (q : Probe)
+    (fresh : q ≠ .nominal n)
+    (seen : Probe.holdsAt (colors n heads) k (.nominal n : MonoTy) q) :
+    q = .trivial ∨ ∃ h ∈ heads, q = headProbe h := by
+  cases q
+  case trivial => exact .inl rfl
+  case int => exact .inr ⟨.int,((atom_probe_exact _ k .producer (.nominal n) .int).mp seen).elim (fun impossible => nomatch impossible) And.right,rfl⟩
+  case bool => exact .inr ⟨.bool,((atom_probe_exact _ k .producer (.nominal n) .bool).mp seen).elim (fun impossible => nomatch impossible) And.right,rfl⟩
+  case unit => exact .inr ⟨.unit,((atom_probe_exact _ k .producer (.nominal n) .unit).mp seen).elim (fun impossible => nomatch impossible) And.right,rfl⟩
+  case nominal label =>
+    have unequal : n ≠ label := fun eq => fresh (by simp [eq])
+    exact .inr ⟨.nominal label,((atom_probe_exact _ k .producer (.nominal n) (.nominal label)).mp seen).elim
+      (fun eq => False.elim (unequal (Head.nominal.inj eq))) And.right,rfl⟩
+  all_goals cases k <;> cases seen
+
+/-- No exact positive representation of the formal is needed.  A
+fresh nominal with precisely its listed casts separates any proposed
+extra empty-table probe of the arrow's written argument. -/
+theorem call_coherence_atomic_formal (target expected : MonoTy) (out : Demand)
+    (profile : CallProfile) (known : callProfile target = some profile)
+    (tree : AtomDomain.Tree) (typedFormal : profile.formal = tree.demand) :
+    CallCoherent (.arrow expected out) target ↔
+      testsWithin expected tree ∧ ObsCoherent out profile.output := by
+  constructor
+  · intro contains
+    constructor
+    · intro k q required
+      let label : Nat := match q with | .nominal l => l+1 | _ => 0
+      have fresh : q ≠ .nominal label := by cases q <;> simp [label]
+      let table := colors label tree.heads
+      have fits : FitsAt table (k+1) (.nominal label) profile.formal := by
+        rw [typedFormal,atomic_call_inputs]
+        intro h used
+        exact (atom_probe_exact table k .producer (.nominal label) h).mpr (.inr ⟨rfl,used⟩)
+      have knownCall := (call_profile_exact table (k+1) target (.nominal label) .trivial).mpr
+        ⟨profile,known,fits,CastExtension.triv _ _ _⟩
+      have reaches := contains table (k+1) (.nominal label) .trivial knownCall
+      exact (same_heads tree k q).mpr (coloring_recovers label tree.heads k q fresh (reaches.1 q required))
+    · intro c k q supplied
+      have seen := (call_profile_exact c k target .never q).mpr ⟨profile,known,fits_never _ _ _,supplied⟩
+      cases k with
+      | zero => exact (contains c 0 .never q seen).2
+      | succ k => exact (contains c (k+1) .never q seen).2
+  · rintro ⟨domains,codomain⟩ c k arg q seen
+    obtain ⟨found,read,works,output⟩ := (call_profile_exact c k target arg q).mp seen
+    rw [known] at read
+    cases read
+    cases k with
+    | zero => exact ⟨True.intro,codomain c 0 q output⟩
+    | succ k =>
+      exact ⟨fun t appears => works t (typedFormal ▸ domains k t appears),codomain c (k+1) q output⟩
+
+#print axioms call_coherence_atomic_formal
+
+
+private theorem field_implies_records (t : MonoTy) (label : Nat) (p : MonoTy)
+    (found : producerField t label = some p) : recordsProfile t = true := by
+  cases t with
+  | param x => exact nomatch x
+  | record f => rfl
+  | never => rfl
+  | union l r =>
+    cases first : producerField l label <;> cases second : producerField r label <;>
+      simp [producerField,andProducer,first,second] at found
+    simp [recordsProfile,field_implies_records l _ _ first,field_implies_records r _ _ second]
+  | _ => simp [producerField] at found
+termination_by sizeOf t
+
+def atomInputCheck (p : MonoTy) (tree : AtomDomain.Tree) : Bool :=
+  !recordsProfile p && (callProfile p).isNone &&
+    match producerHeads p with
+    | none => true
+    | some [] => false
+    | some (h::rest) => !(rest.all fun a => decide (a=h)) || AtomDomain.includes tree.heads h
+
+private theorem tree_lacks_records (tree : AtomDomain.Tree) (k : Nat) :
+    ¬ Probe.holdsAt CastTable.empty k tree.demand .records := by
+  intro seen
+  rcases (same_heads tree k .records).mp seen with h | ⟨b,_,h⟩
+  · cases h
+  · cases b <;> cases h
+
+private theorem tree_lacks_call (tree : AtomDomain.Tree) (k : Nat) (a : MonoTy) (q : Probe) :
+    ¬ Probe.holdsAt CastTable.empty k tree.demand (.call a q) := by
+  intro seen
+  rcases (same_heads tree k (.call a q)).mp seen with h | ⟨b,_,h⟩
+  · cases h
+  · cases b <;> cases h
+
+private theorem tree_lacks_field (tree : AtomDomain.Tree) (k label : Nat) (q : Probe) :
+    ¬ Probe.holdsAt CastTable.empty k tree.demand (.field label q) := by
+  intro seen
+  rcases (same_heads tree k (.field label q)).mp seen with h | ⟨b,_,h⟩
+  · cases h
+  · cases b <;> cases h
+
+private theorem headProbe_unique {h j : Head} (same : headProbe h = headProbe j) : h=j := by
+  cases h <;> cases j <;> simp_all [headProbe]
+
+theorem atom_input_check_exact (p : MonoTy) (tree : AtomDomain.Tree) :
+    atomInputCheck p tree = true ↔ testsWithin p tree := by
+  constructor
+  · intro checked
+    obtain ⟨⟨noRecord,noCall⟩,heads⟩ := (Bool.and_eq_true_iff.mp checked).imp_left Bool.and_eq_true_iff.mp
+    have nr : recordsProfile p = false := by cases mark : recordsProfile p <;> simp_all
+    have nc : callProfile p = none := by cases h : callProfile p <;> simp_all
+    have atoms : ∀ k h, Probe.holdsAt CastTable.empty k p (headProbe h) →
+        Probe.holdsAt CastTable.empty k tree.demand (headProbe h) := by
+      intro k h seen
+      obtain ⟨basis,found,all⟩ := (producer_heads_exact _ _ _ _).mp seen
+      cases basis with
+      | nil => simp [found] at heads
+      | cons first rest =>
+        have same : first = h := (all first List.mem_cons_self).resolve_right id
+        subst first
+        have allEqual : rest.all (fun a => decide (a=h)) = true :=
+          List.all_eq_true.mpr (fun a used => decide_eq_true ((all a (List.mem_cons_of_mem _ used)).resolve_right id))
+        have fits : AtomDomain.includes tree.heads h = true := by simpa [found,allEqual] using heads
+        exact (same_heads tree k _).mpr (.inr ⟨h,(AtomDomain.includes_iff _ _).mp fits,rfl⟩)
+    intro k q observed
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case int => exact atoms k .int observed
+    case bool => exact atoms k .bool observed
+    case unit => exact atoms k .unit observed
+    case nominal n => exact atoms k (.nominal n) observed
+    case records => exact False.elim (Bool.noConfusion (nr.symm.trans ((records_profile_exact _ _ _).mp observed)))
+    case field label q =>
+      have projected := (producer_field_exact _ _ _ _ _).mp observed
+      cases found : producerField p label with
+      | none => rw [found] at projected; exact False.elim projected
+      | some t => exact False.elim (Bool.noConfusion (nr.symm.trans (field_implies_records _ _ _ found)))
+    case call arg q =>
+      obtain ⟨pr,found,_,_⟩ := (call_profile_exact _ _ _ _ _).mp observed
+      rw [nc] at found
+      cases found
+  · intro included
+    have noRec : recordsProfile p = false := by
+      cases mark : recordsProfile p
+      · rfl
+      · exact False.elim (tree_lacks_records tree 0 (included 0 .records ((records_profile_exact _ _ _).mpr mark)))
+    have noCall : callProfile p = none := by
+      cases view : callProfile p
+      · rfl
+      · exact False.elim (tree_lacks_call tree 0 .never .trivial (included 0 (.call .never .trivial)
+          ((call_profile_exact _ _ _ _ _).mpr ⟨_,view,True.intro,CastExtension.triv _ _ _⟩)))
+    cases found : producerHeads p with
+    | none => simp [atomInputCheck,noRec,noCall,found]
+    | some basis =>
+      cases basis with
+      | nil =>
+        exact False.elim (tree_lacks_records tree 0 (included 0 .records
+          (bottom_profile_observes _ found _ _ _)))
+      | cons h rest =>
+        by_cases same : rest.all (fun a => decide (a=h)) = true
+        · have observed : Probe.holdsAt CastTable.empty 0 p (headProbe h) :=
+            (producer_heads_exact _ _ _ _).mpr ⟨h::rest,found,fun a used => .inl (by
+              rcases List.mem_cons.mp used with rfl | restHit
+              · rfl
+              · exact of_decide_eq_true (List.all_eq_true.mp same _ restHit))⟩
+          have must := (same_heads tree 0 _).mp (included 0 _ observed)
+          obtain ⟨j,there,eq⟩ := must.resolve_left (by cases h <;> simp [headProbe])
+          have fits := (AtomDomain.includes_iff _ _).mpr ((headProbe_unique eq).symm ▸ there)
+          simpa [atomInputCheck,noRec,noCall,found,same] using fits
+        · simp [atomInputCheck,noRec,noCall,found,same]
+
+theorem arrow_coherence_atomic_formal (target expected : MonoTy) (out : Demand)
+    (profile : CallProfile) (known : callProfile target = some profile)
+    (live : producerHeads target ≠ some []) (tree : AtomDomain.Tree)
+    (typedFormal : profile.formal = tree.demand) :
+    ObsCoherent (.arrow expected out) target ↔
+      atomInputCheck expected tree = true ∧ ObsCoherent out profile.output := by
+  rw [atom_input_check_exact,← call_coherence_atomic_formal target expected out profile known tree typedFormal]
+  constructor
+  · exact fun all c k a q h => all c k (.call a q) h
+  · intro calls c k q has
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case call a q => exact calls c k a q has
+    all_goals exact False.elim (callable_nonBottom_has_no_other target profile known live c k _ (by trivial) has)
+
+#print axioms atomInputCheck
+#print axioms atom_input_check_exact
+#print axioms arrow_coherence_atomic_formal
+
+
+/-- Exact bridge reduction, including a target formal with no exact
+positive representative. The rest of the bridge concerns the strictly
+smaller returned producers. -/
+theorem atomic_formal_bridge_reduces (source target : MonoTy)
+    (left right : CallProfile)
+    (onLeft : callProfile source = some left) (onRight : callProfile target = some right)
+    (sourceLive : producerHeads source ≠ some []) (targetLive : producerHeads target ≠ some [])
+    (tree : AtomDomain.Tree) (known : right.formal = tree.demand) :
+    FullBridge source target ↔
+      atomInputCheck (canonicalLeast left.formal) tree = true ∧ FullBridge left.output right.output := by
+  have maxDemand := greatest_demand_for_calls source left onLeft sourceLive
+    (canonicalLeast left.formal) (canonicalGreat left.output)
+    (canonical_least left.formal) (canonical_greatest left.output)
+  rw [greatest_demand_decouples maxDemand,
+    arrow_coherence_atomic_formal _ _ _ right onRight targetLive tree known,
+    ← canonical_bridge_iff]
+
+#print axioms atomic_formal_bridge_reduces
+
+
+mutual
+  /-- Signed syntactic guard. A positive occurrence of the same parameter
+  is allowed and is not rewritten. An arrow flips polarity only in its input. -/
+  def avoidsDemand {n : Nat} (i : Fin n) {p : Polarity} (t : Ty (Fin n) p) : Bool :=
+    match t with
+    | .param j => match p with | .producer => true | .demand => decide (j ≠ i)
+    | .arrow domain out => avoidsDemand i domain && avoidsDemand i out
+    | .union l r | .inter l r => avoidsDemand i l && avoidsDemand i r
+    | .record fields => avoidsDemandRow i fields
+    | _ => true
+  termination_by structural t
+  def avoidsDemandRow {n : Nat} (i : Fin n) {p : Polarity} (row : RecordTy (Fin n) p) : Bool :=
+    match row with
+    | .nil => true
+    | .cons _ t tail => avoidsDemand i t && avoidsDemandRow i tail
+  termination_by structural row
+end
+
+def replaceDemand {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand) : Assignment n :=
+  fun p j => match p with
+  | .producer => a .producer j
+  | .demand => if j=i then d else a .demand j
+
+theorem avoided_subst_unchanged {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    {p : Polarity} (t : Ty (Fin n) p) (safe : avoidsDemand i t = true) :
+    t.subst (replaceDemand a i d) = t.subst a := by
+  revert safe
+  apply Ty.rec (motive_1 := fun _ ty =>
+      avoidsDemand i ty = true → ty.subst (replaceDemand a i d) = ty.subst a)
+    (motive_2 := fun _ row =>
+      avoidsDemandRow i row = true → row.subst (replaceDemand a i d) = row.subst a) (t := t)
+  case param =>
+    intro p j safe
+    cases p <;> simp_all [avoidsDemand,replaceDemand,Ty.subst]
+  case arrow =>
+    intro _ domain out left right safe
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp safe
+    simp [Ty.subst,left l,right r]
+  case union =>
+    intro l r left right safe
+    obtain ⟨hl,hr⟩ := Bool.and_eq_true_iff.mp safe
+    simp [Ty.subst,left hl,right hr]
+  case inter =>
+    intro l r left right safe
+    obtain ⟨hl,hr⟩ := Bool.and_eq_true_iff.mp safe
+    simp [Ty.subst,left hl,right hr]
+  case record =>
+    intro _ fs ih safe
+    simp [Ty.subst,ih safe]
+  case cons =>
+    intro _ label field tail left right safe
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp safe
+    simp [RecordTy.subst,left l,right r]
+  all_goals intro; intros; rfl
+
+private def directDemandInput {n : Nat} (i : Fin n) : Bound (Fin n) → Option (Ty (Fin n) .producer)
+  | .accepts q (.param j) => if j=i then some q else none
+  | _ => none
+
+private def avoidsDemandBound {n : Nat} (i : Fin n) : Bound (Fin n) → Bool
+  | .accepts p d => avoidsDemand i p && avoidsDemand i d
+  | .subtype p q => avoidsDemand i p && avoidsDemand i q
+
+def peelableDemandBound {n : Nat} (i : Fin n) (row : Bound (Fin n)) : Bool :=
+  match directDemandInput i row with
+  | some source => avoidsDemand i source
+  | none => avoidsDemandBound i row
+
+private theorem direct_input_exact {n : Nat} {i : Fin n} {row : Bound (Fin n)}
+    {p : Ty (Fin n) .producer} (found : directDemandInput i row = some p) :
+    row = .accepts p (.param i) := by
+  cases row with
+  | subtype l r => cases found
+  | accepts l r =>
+    cases r <;> simp [directDemandInput] at found
+    obtain ⟨rfl,rfl⟩ := found
+    rfl
+
+private theorem avoided_bound_unchanged {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    (row : Bound (Fin n)) (ok : avoidsDemandBound i row = true) :
+    Apply.Holds (replaceDemand a i d) row ↔ Apply.Holds a row := by
+  cases row with
+  | subtype p q =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    change Subtype (p.subst (replaceDemand a i d)) (q.subst (replaceDemand a i d)) ↔ _
+    rw [avoided_subst_unchanged a i d _ l,avoided_subst_unchanged a i d _ r]
+  | accepts p q =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp ok
+    change Accepts CastTable.empty (p.subst (replaceDemand a i d)) (q.subst (replaceDemand a i d)) ↔ _
+    rw [avoided_subst_unchanged a i d _ l,avoided_subst_unchanged a i d _ r]
+
+private theorem direct_bound_exact {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand)
+    {row : Bound (Fin n)} {p : Ty (Fin n) .producer} (found : directDemandInput i row = some p)
+    (ok : peelableDemandBound i row = true) :
+    Apply.Holds (replaceDemand a i d) row ↔ Accepts CastTable.empty (p.subst a) d := by
+  have safe : avoidsDemand i p = true := by simpa [peelableDemandBound,found] using ok
+  rw [direct_input_exact found]
+  change Accepts CastTable.empty (p.subst (replaceDemand a i d)) ((Ty.param i).subst (replaceDemand a i d)) ↔ _
+  simp [avoided_subst_unchanged _ _ _ _ safe,Ty.subst,replaceDemand]
+
+private def openLowers (s : Scheme) (a : Assignment s.parameters) (i : Fin s.parameters) : List MonoTy :=
+  ((s.bounds.filterMap (directDemandInput i)).map (Ty.subst a))
+
+def chooseDemand (s : Scheme) (a : Assignment s.parameters) (i : Fin s.parameters) : Demand :=
+  canonicalGreat (joinLower (openLowers s a i))
+
+/-- Once the other signed views are fixed, a slot used on the demand side
+only by direct lower rows can be eliminated. Its occurrences on the
+producer side remain untouched. This theorem changes neither the set of
+admissible choices of those other views nor any independent result body. -/
+theorem peel_demand_exact (s : Scheme) (a : Assignment s.parameters) (i : Fin s.parameters)
+    (guard : ∀ row ∈ s.bounds, peelableDemandBound i row = true) :
+    (∃ d : Demand, Model (facts s) (replaceDemand a i d)) ↔
+      Model (facts s) (replaceDemand a i (chooseDemand s a i)) := by
+  constructor
+  · rintro ⟨old,model⟩
+    obtain ⟨compat,valid⟩ := (model_exact s _).mp model
+    have accepted : ∀ t ∈ openLowers s a i, Accepts CastTable.empty t old := by
+      intro t member
+      obtain ⟨p,hp,rfl⟩ := List.mem_map.mp member
+      obtain ⟨row,used,read⟩ := List.mem_filterMap.mp hp
+      exact (direct_bound_exact a i old read (guard row used)).mp (valid row used)
+    have best := canonical_greatest (joinLower (openLowers s a i))
+    have covers := best.2 old ((join_lower_exact _ _).mpr accepted)
+    have fits := (join_lower_exact _ _).mp best.1
+    apply (model_exact s _).mpr
+    constructor
+    · intro j c k q seen
+      by_cases same : j = i
+      · subst j
+        simpa [chooseDemand,replaceDemand] using (covers c k q (by simpa [replaceDemand] using compat i c k q seen))
+      · simpa [replaceDemand,same] using compat j c k q seen
+    · intro row used
+      cases read : directDemandInput i row with
+      | none =>
+        have avoid : avoidsDemandBound i row = true := by simpa [peelableDemandBound,read] using guard row used
+        exact (avoided_bound_unchanged _ _ _ row avoid).mpr
+          ((avoided_bound_unchanged _ _ _ row avoid).mp (valid row used))
+      | some p =>
+        exact (direct_bound_exact a i _ read (guard row used)).mpr
+          (fits _ (List.mem_map.mpr ⟨p,List.mem_filterMap.mpr ⟨row,used,read⟩,rfl⟩))
+  · exact fun model => ⟨chooseDemand s a i,model⟩
+
+theorem peel_preserves_result (s : Scheme) (i : Fin s.parameters)
+    (guard : ∀ row ∈ s.bounds, peelableDemandBound i row = true)
+    (bodyGuard : avoidsDemand i s.body = true) (t : MonoTy) :
+    s.Instance t ↔ ∃ base : Assignment s.parameters,
+      Model (facts s) (replaceDemand base i (chooseDemand s base i)) ∧ s.body.subst base = t := by
+  constructor
+  · rintro ⟨a,compat,valid,result⟩
+    have original := (model_exact s a).mpr ⟨compat,fun row used => by cases row <;> exact valid _ used⟩
+    have same : replaceDemand a i (a .demand i) = a := by
+      funext p j
+      cases p with
+      | producer => rfl
+      | demand => by_cases eq : j=i <;> simp_all [replaceDemand]
+    exact ⟨a,(peel_demand_exact s a i guard).mp ⟨a .demand i,same.symm ▸ original⟩,result⟩
+  · rintro ⟨a,model,result⟩
+    obtain ⟨compat,valid⟩ := (model_exact s _).mp model
+    exact ⟨replaceDemand a i (chooseDemand s a i),compat,(fun row used => by cases row <;> exact valid _ used),(avoided_subst_unchanged a i _ s.body bodyGuard).trans result⟩
+
+#print axioms avoidsDemand
+#print axioms chooseDemand
+#print axioms peel_demand_exact
+#print axioms peel_preserves_result
+
 end Yulang.Goal.ConstraintLanguage

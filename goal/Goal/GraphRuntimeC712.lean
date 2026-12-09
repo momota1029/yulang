@@ -550,3 +550,32 @@ theorem actual_7_is_typable : Typing env (variant 7) (.arrow .any .unit) :=
 #print axioms actual_8_infer_rejects
 #print axioms actual_7_is_typable
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def directlyReceives {n : Nat} (i : Fin n) : Bound (Fin n) → Bool
+  | .accepts _ (.param j) => decide (j=i)
+  | _ => false
+
+private def activePeelsFor (label : Nat) : Option (List Nat) :=
+  (checkedRows label).map fun ⟨n,rows⟩ =>
+    ((List.finRange n).filter fun i =>
+      rows.any (directlyReceives i) && rows.all (peelableDemandBound i)).map Fin.val
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 16000000 in
+theorem actual_normalized_rows_7 :
+    checkedRows 7 = some ⟨31,rhsRows 7⟩ := by cbv
+
+theorem actual_packets_share_active_direct_demand_slots :
+    activePeelsFor 7 = some [2,3,14,19] ∧ activePeelsFor 8 = some [2,3,14,19] := by
+  unfold activePeelsFor
+  rw [actual_normalized_rows_7,actual_normalized_rows_8]
+  decide +kernel
+
+#print axioms actual_normalized_rows_7
+#print axioms actual_packets_share_active_direct_demand_slots
+
+end Yulang.Goal.TwoSymbolicHopsFrontier

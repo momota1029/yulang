@@ -3,10 +3,10 @@
 cycle: 727
 status: running
 started: 2026-12-09T13:30:00.001Z
-updated: 2026-12-09T14:00:00.530Z
-elapsed_min: 30.01
-activity: closed canonical greatest/least demand-producer envelopes and uniform saturated-slot refutation with a same-table demand certificate
+updated: 2026-12-09T14:10:00.185Z
+elapsed_min: 40.00
+activity: verified exact one-view elimination on guarded open schemes and finite comparison for atomic-conjunction formals; four eligible slots in both actual emitted packets
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/evidence/c727/stage/goal
 last_local_commit: none
-last_verified_code_commit: d36965a2103e5f5320e2715b749ece9aafaba5ad
-resume_hint: No exact positive formal representation is required to synthesize the closed extrema. Prove and test atomic-conjunction call comparison and a nonrepresentable cast separator. No change to public inference or Main. Full open assignment remains unresolved.
+last_verified_code_commit: c31bf113cc33c3799d902fa3ebcf1dd5179be377
+resume_hint: Replay the two source blobs independently at this non-force commit, check the untouched main statement and old entry, and publish the prose proof and separate verification. Full open assignment and general nested-domain comparison are not implied.
