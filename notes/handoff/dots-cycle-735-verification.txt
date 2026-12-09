@@ -1,0 +1,87 @@
+Yulang：開いた返値の消去と実際に発行された制約の検証
+
+検証した固定コード: 973d1b7efb5888cc8792a720bbc54d1cf38d4227
+固定 goal ツリー: 7160d11b94978f39c1668cd63cf73f426fc8c645
+固定 Git 再検証: ソース・設定 183 blob がバイト一致（作業枝 175、統合枝だけにあるもの 8）。
+統合枝の固定点: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+再検証完了: 2026-12-09T21:56:41Z
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+対象に絞ったビルド
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.GraphRuntimeC712 Goal.ExecutableAuditC711
+  Build completed successfully (114 jobs).
+厳格な直接検証（すべて exit 0）
+  lake env lean -j 1 --trust=0 -DwarningAsError=true <file>
+  対象 Goal モジュール: Spec Impl Main Smoke ProjectionGraph FiniteTypeSyntax LexicalWitness GraphRuntimeC712 ExecutableAuditC711
+  独立利用側: Actual735（発行した元のスキーム、公開 infer の返値、健全性と主型性）
+  別個の公理監査: AuditStrength735
+
+変更範囲と凍結箇所
+  変更した既存ソース: Goal/FiniteTypeSyntax.lean, Goal/GraphRuntimeC712.lean
+  新しい Lean ソースファイルなし。
+  凍結したソース・設定と infer のソースはバイト一致:
+    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+    f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+    7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+  未証明なのは従来からのこの定理: Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+  sorry/admit/native_decide の追加なし。元の主定理が閉じたとは主張しない。
+  公開 infer と新しい判定を含む実行部分の依存は propext と Quot.sound まで。Classical.choice と sorryAx への依存なし。
+  追加した証明の依存は標準の propext、Classical.choice、Quot.sound まで。
+  公理監査の抜粋（既存の未証明箇所を明示するため main も併記）:
+    executable Yulang.Goal.Impl.infer: [propext, Quot.sound]
+    executable Yulang.Goal.LexicalWitness.inspect: [propext, Quot.sound]
+    executable Yulang.Goal.ConstraintLanguage.saturate: [propext, Quot.sound]
+    executable Yulang.Goal.ConstraintLanguage.SignedCut.eliminateOpenOutputPort: [propext]
+    executable Yulang.Goal.ConstraintLanguage.SignedCut.recoverOpenOutputModel: [propext]
+    executable Yulang.Goal.ConstraintLanguage.detectsSaturatedFormalCycle: [propext, Quot.sound]
+    executable Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph: [propext, Quot.sound]
+    proof Yulang.Goal.ProjectionGraph.SignedPaths.no_finite_self_formal_cycle: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.ConstraintLanguage.recursive_return_argument_conflict: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_open_output_port_exact: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_open_output_port_preserves_fibre: [propext,
+     Classical.choice,
+     Quot.sound]
+    proof Yulang.Goal.ConstraintLanguage.SignedCut.recover_open_output_model_exact: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.TwoBinderModelBoundary.inner_returns_original_packet: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.TwoBinderModelBoundary.inner_result_principal: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.ConstraintLanguage.detects_saturated_formal_cycle_sound: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.CyclicArgumentChecks.repeated_identity_has_no_type: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.TwoBinderModelBoundary.any_rank_two_argument: [propext]
+    proof Yulang.Goal.TwoBinderModelBoundary.two_binders_have_a_type: [propext]
+    proof Yulang.Goal.TwoBinderModelBoundary.two_binder_packet_has_model: [propext, Classical.choice, Quot.sound]
+    proof Yulang.Goal.CyclicArgumentChecks.repeated_identity_is_rejected: [propext, Classical.choice, Quot.sound]
+    'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+独立した動作再検証（所要時間は一つの環境での参考値）
+inner common=some true, 6ms
+inner public=true, 3ms
+constant common=some true, 4ms
+constant public=true, 2ms
+outer common=none, 487ms
+third identity common=some false, 445ms
+third identity public=false, 823ms
+- 内側の変数を返す例では Lean カーネルでの還元と主型性の証明も通過。所要時間は正しさの根拠に使っていない。
+- 280 源式で、公開入口 135 件成功・145 件不成功、共通判定 true 92・false 102・未判定 86 の従来の結果を維持。
+- 複数の経路と固定した全キャスト用の引数を含む、開いた条件の解の復元を検証。自分に依存する消去候補は適用判定を通らない。
+- 外側の変数を返す別検査では、一箇所を Any に替えると、その解で成立していた呼出しが壊れることを確認。
+
+対象は文を固定した純粋核のみ。一般の完全性、エフェクト、型コンストラクタ、型区間、全体ビルドは対象外。
+
+
+依存成分の追加証明の検証
+  追加の固定コード: c0b0aefc11c205ec506f4c92ed451382690399cd
+  追加の固定 goal ツリー: b1349491ac483d5648dcf5a353e40d8b3fb9e518
+  作業枝に反映して読み戻したファイルは、厳格な直接検証を通った作業元とバイト一致。
+  追加コードの固定参照から 183 blob の一致を検査した。固定参照からの対象ビルドも exit 0。独立検証全体の完了はまだ確認していない。
+  作業元では対象ビルド 114 jobs、厳格直接検証、公理監査がすべて exit 0。
+  独立したグラフの順序列挙と GroundCheck: checked 1024: 50 constructed models, 974 exact negatives
+  非零の返値の追加段を持つ頂点は終端に限る。
+  二頂点の解を拡張すると、実際の外側の変数を返す式の発行制約を満たす。
+  この別の構成は、公開 infer がこの式を受理することや、残余から自動でグラフを抽出することの証明ではない。
+  追加した Lean ファイルはない。変更した既存の三ファイル:
+    0c4d8f072c387e6407b75cde8205bf2bf7efe47b  goal/Goal/ProjectionGraph.lean
+    0c12439102cd482a381e356b76af7481defdf0bf  goal/Goal/FiniteTypeSyntax.lean
+    d0cb96f29689b5ccd9a304630adbed11384011a0  goal/Goal/GraphRuntimeC712.lean
