@@ -2968,11 +2968,12 @@ private theorem authored_field_accepted (l : Nat) (next : List MonoTy) (s : Mono
       | _ => contradiction
   exact loop (GroundCheck.nodeCount s+1) s (by omega) follow
 
-private theorem authored_call_accepted (inputs next : List MonoTy) (s : MonoTy)
+private theorem authored_call_accepted (inputs next : List MonoTy) (arg s : MonoTy)
+    (argument : ∀ d, (∀ x ∈ inputs, Accepts CastTable.empty x d) → Accepts CastTable.empty arg d)
     (follow : followsCall inputs next s) :
-    Accepts CastTable.empty s (.arrow ((chosen inputs).ty .producer) ((chosen next).ty .demand)) := by
+    Accepts CastTable.empty s (.arrow arg ((chosen next).ty .demand)) := by
   have loop : ∀ cap (x : MonoTy), GroundCheck.nodeCount x < cap → followsCall inputs next x →
-      Accepts CastTable.empty x (.arrow ((chosen inputs).ty .producer) ((chosen next).ty .demand)) := by
+      Accepts CastTable.empty x (.arrow arg ((chosen next).ty .demand)) := by
     intro cap
     induction cap with
     | zero => intro _ empty; omega
@@ -2985,15 +2986,231 @@ private theorem authored_call_accepted (inputs next : List MonoTy) (s : MonoTy)
         exact (Order.accepts_union_iff _ _ _ _).mpr ⟨step a (by omega) ok.1,step b (by omega) ok.2⟩
       | arrow input out =>
         exact (GraphDemandStructure.arrow_acceptance input out _ _).mpr
-          ⟨(chosen_accepts inputs input).mpr ok.1,lower_into_mirror out next ok.2⟩
+          ⟨argument input ok.1,lower_into_mirror out next ok.2⟩
       | _ => contradiction
   exact loop (GroundCheck.nodeCount s+1) s (by omega) follow
+
+mutual
+  inductive CallArgument (n : Nat) where
+    | fixed (type : MonoTy)
+    | slot (i : Fin n)
+    | record (fields : CallArgumentRows n)
+  inductive CallArgumentRows (n : Nat) where
+    | nil
+    | cons (label : Nat) (field : CallArgument n) (rest : CallArgumentRows n)
+end
+
+mutual
+  def CallArgument.written {n : Nat} : CallArgument n → Ty (Fin n) .producer
+    | .fixed t => MonomorphicCtor.liftClosed t
+    | .slot i => .param i
+    | .record fields => .record fields.written
+  def CallArgumentRows.written {n : Nat} : CallArgumentRows n → RecordTy (Fin n) .producer
+    | .nil => .nil
+    | .cons label field rest => .cons label field.written rest.written
+end
+
+mutual
+  def CallArgument.value {n : Nat} (a : Assignment n) : CallArgument n → MonoTy
+    | .fixed t => t
+    | .slot i => a .producer i
+    | .record fields => .record (fields.value a)
+  def CallArgumentRows.value {n : Nat} (a : Assignment n) : CallArgumentRows n → RecordTy Empty .producer
+    | .nil => .nil
+    | .cons label field rest => .cons label (field.value a) (rest.value a)
+end
+
+mutual
+  private theorem CallArgument.subst_written {n : Nat} (a : Assignment n) (arg : CallArgument n) :
+      arg.written.subst a = arg.value a := by
+    cases arg with
+    | fixed t => exact MonomorphicCtor.subst_lift_closed t a
+    | slot i => rfl
+    | record fs => exact congrArg Ty.record (fs.subst_written a)
+  private theorem CallArgumentRows.subst_written {n : Nat} (a : Assignment n) (fs : CallArgumentRows n) :
+      fs.written.subst a = fs.value a := by
+    cases fs with
+    | nil => rfl
+    | cons label field rest =>
+      simp only [CallArgumentRows.written,RecordTy.subst,CallArgumentRows.value,
+        field.subst_written a,rest.subst_written a]
+end
+
+private def CallArgumentRows.anchor {n : Nat} : CallArgumentRows n → RecordTy Empty .producer
+  | .nil => .nil
+  | .cons label _ rest => .cons label .never rest.anchor
+
+-- Instead of a Cartesian product, vary one field at a time from the record of bottoms.
+mutual
+  private def CallArgument.tests {n : Nat} (trace : Fin n → List MonoTy) : CallArgument n → List MonoTy
+    | .fixed t => [t]
+    | .slot i => trace i
+    | .record fs => .record fs.anchor :: (fs.tests trace).map Ty.record
+  private def CallArgumentRows.tests {n : Nat} (trace : Fin n → List MonoTy) :
+      CallArgumentRows n → List (RecordTy Empty .producer)
+    | .nil => []
+    | .cons label field rest =>
+      (field.tests trace).map (fun t => .cons label t rest.anchor) ++
+        (rest.tests trace).map (.cons label .never)
+end
+
+mutual
+  def CallArgument.isOpen {n : Nat} : CallArgument n → Bool
+    | .fixed _ => false
+    | .slot _ => true
+    | .record fs => fs.isOpen
+  def CallArgumentRows.isOpen {n : Nat} : CallArgumentRows n → Bool
+    | .nil => false
+    | .cons _ t fs => t.isOpen || fs.isOpen
+end
+
+private abbrev modelAt {n : Nat} (trace : Fin n → List MonoTy) : Assignment n :=
+  fun p i => (chosen (trace i)).ty p
+
+private abbrev fieldProbe (fs : RecordTy Empty .producer) (l : Nat) (k : Nat) (q : Probe) : Prop :=
+  (Probe.field l q).holdsAt CastTable.empty k (.record fs : MonoTy)
+
+private theorem field_current (label : Nat) (v : MonoTy) (fs : RecordTy Empty .producer) (k : Nat) (q : Probe) :
+    fieldProbe (.cons label v fs) label k q ↔ q.holdsAt CastTable.empty k v := by
+  exact (CastExtension.holds_field _ _ _ _ _).trans (by simp [CastExtension.fieldAt])
+
+private theorem field_after (name label : Nat) (h : name ≠ label) (v : MonoTy)
+    (fs : RecordTy Empty .producer) (k : Nat) (q : Probe) :
+    fieldProbe (.cons name v fs) label k q ↔ fieldProbe fs label k q := by
+  rw [show fieldProbe (.cons name v fs) label k q ↔
+      ∃ t, CastExtension.fieldAt (.cons name v fs) label = some t ∧ q.holdsAt CastTable.empty k t
+        from CastExtension.holds_field _ _ _ _ _]
+  rw [show fieldProbe fs label k q ↔
+      ∃ t, CastExtension.fieldAt fs label = some t ∧ q.holdsAt CastTable.empty k t
+        from CastExtension.holds_field _ _ _ _ _]
+  simp only [CastExtension.fieldAt,h,ite_false]
+
+mutual
+  private theorem CallArgument.observations {n : Nat} (trace : Fin n → List MonoTy)
+      (arg : CallArgument n) (k : Nat) (q : Probe) :
+      q.holdsAt CastTable.empty k (arg.value (modelAt trace)) ↔
+        ∀ t ∈ arg.tests trace, q.holdsAt CastTable.empty k t := by
+    cases arg with
+    | fixed t => simp [CallArgument.value,CallArgument.tests]
+    | slot i => exact chosen_probes _ _ _
+    | record fs =>
+      cases q with
+      | field l q =>
+        change fieldProbe (fs.value (modelAt trace)) l k q ↔ _
+        simpa only [CallArgument.tests,List.forall_mem_cons,List.forall_mem_map] using
+          fs.observations trace l k q
+      | _ =>
+        cases k <;> simp [CallArgument.value,CallArgument.tests,Probe.holdsAt,Probe.step]
+  private theorem CallArgumentRows.observations {n : Nat} (trace : Fin n → List MonoTy)
+      (fs : CallArgumentRows n) (l : Nat) (k : Nat) (q : Probe) :
+      fieldProbe (fs.value (modelAt trace)) l k q ↔
+        fieldProbe fs.anchor l k q ∧ ∀ r ∈ fs.tests trace, fieldProbe r l k q := by
+    cases fs with
+    | nil => simp [CallArgumentRows.value,CallArgumentRows.anchor,CallArgumentRows.tests]
+    | cons label arg tail =>
+      simp only [CallArgumentRows.value,CallArgumentRows.anchor,CallArgumentRows.tests,
+        List.forall_mem_append,List.forall_mem_map]
+      by_cases here : label = l
+      · subst l
+        simp only [field_current,FunctionOrder.neverProbe,true_and]
+        exact (arg.observations trace k q).trans
+          ⟨fun x => ⟨x,fun _ _ => True.intro⟩,fun x => x.1⟩
+      · simp only [field_after label l here]
+        rw [tail.observations trace l k q]
+        exact ⟨fun ⟨x,y⟩ => ⟨x,fun _ _ => x,y⟩,fun ⟨x,_,y⟩ => ⟨x,y⟩⟩
+end
+
+private def PullsType (lower upper : MonoTy) : Prop :=
+  ∀ d, Accepts CastTable.empty upper d → Accepts CastTable.empty lower d
+
+private def PullsFields (lower upper : RecordTy Empty .producer) : Prop :=
+  ∀ label ty, CastExtension.fieldAt upper label = some ty →
+    ∃ given, CastExtension.fieldAt lower label = some given ∧ PullsType given ty
+
+private theorem lower_cons {v w : MonoTy} {lower upper : RecordTy Empty .producer} (label : Nat)
+    (head : PullsType v w) (tail : PullsFields lower upper) :
+    PullsFields (.cons label v lower) (.cons label w upper) := by
+  intro key needed found
+  by_cases same : label = key
+  · subst key
+    simp [CastExtension.fieldAt] at found
+    subst needed
+    exact ⟨v,by simp [CastExtension.fieldAt],head⟩
+  · have there : CastExtension.fieldAt upper key = some needed := by simpa [CastExtension.fieldAt,same] using found
+    obtain ⟨ty,hit,below⟩ := tail key needed there
+    exact ⟨ty,by simpa [CastExtension.fieldAt,same] using hit,below⟩
+
+private theorem lower_record (x y : RecordTy Empty .producer) (transfer : PullsFields x y)
+    (d : Demand) (held : Accepts CastTable.empty (.record y) d) :
+    Accepts CastTable.empty (.record x) d := by
+  cases d with
+  | param name => exact nomatch name
+  | int => exact False.elim (held 0 .int (Or.inl rfl))
+  | bool => exact False.elim (held 0 .bool (Or.inl rfl))
+  | unit => exact False.elim (held 0 .unit (Or.inl rfl))
+  | never => exact False.elim (held 0 .int True.intro)
+  | any => exact FunctionOrder.acceptsAny _ _
+  | nominal fam => exact False.elim (held 0 (.nominal fam) (Or.inl rfl))
+  | arrow a r =>
+    exact False.elim (held 0 (.call .never .trivial) ⟨True.intro,CastExtension.triv CastTable.empty 0 r⟩)
+  | inter a b =>
+    obtain ⟨ha,hb⟩ := (Order.accepts_inter_iff _ _ _ _).mp held
+    exact (Order.accepts_inter_iff _ _ _ _).mpr ⟨lower_record x y transfer a ha,lower_record x y transfer b hb⟩
+  | record fields =>
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro key need known
+    obtain ⟨value,atKey,accepts⟩ := (RecordOrder.record_acceptance _ _ _).mp held key need known
+    obtain ⟨actual,here,below⟩ := transfer key value atKey
+    exact ⟨actual,here,below need accepts⟩
+termination_by sizeOf d
+
+private theorem CallArgumentRows.anchor_lower {n : Nat} (a : Assignment n) (fs : CallArgumentRows n) :
+    PullsFields fs.anchor (fs.value a) := by
+  cases fs with
+  | nil =>
+    intro label t h
+    contradiction
+  | cons label arg rest =>
+    exact lower_cons label (fun d _ => Order.never_accepts_all_demands _ d) (rest.anchor_lower a)
+termination_by structural fs
+
+mutual
+  private theorem CallArgument.tests_lower {n : Nat} (trace : Fin n → List MonoTy)
+      (a : Assignment n) (arrivals : ∀ i t, t ∈ trace i → PullsType t (a .producer i))
+      (arg : CallArgument n) (d : Demand) (good : Accepts CastTable.empty (arg.value a) d)
+      (test : MonoTy) (inTests : test ∈ arg.tests trace) : Accepts CastTable.empty test d := by
+    cases arg with
+    | fixed t =>
+      have same : test = t := by simpa [CallArgument.tests] using inTests
+      simpa only [same,CallArgument.value] using good
+    | slot i => exact arrivals i test inTests d good
+    | record fs =>
+      rcases List.mem_cons.mp inTests with anchored | source
+      · subst test
+        exact lower_record _ _ (fs.anchor_lower a) d good
+      · obtain ⟨rs,seen,rfl⟩ := List.mem_map.mp source
+        exact lower_record _ _ (fs.tests_lower trace a arrivals rs seen) d good
+  private theorem CallArgumentRows.tests_lower {n : Nat} (trace : Fin n → List MonoTy)
+      (a : Assignment n) (arrivals : ∀ i t, t ∈ trace i → PullsType t (a .producer i))
+      (fs : CallArgumentRows n) (test : RecordTy Empty .producer)
+      (inTests : test ∈ fs.tests trace) : PullsFields test (fs.value a) := by
+    cases fs with
+    | nil => contradiction
+    | cons label head tail =>
+      rcases List.mem_append.mp inTests with first | remaining
+      · obtain ⟨value,seen,rfl⟩ := List.mem_map.mp first
+        exact lower_cons label (fun d ok => head.tests_lower trace a arrivals d ok value seen)
+          (tail.anchor_lower a)
+      · obtain ⟨rest,seen,rfl⟩ := List.mem_map.mp remaining
+        exact lower_cons label (fun d _ => Order.never_accepts_all_demands _ d)
+          (tail.tests_lower trace a arrivals rest seen)
+end
 
 inductive Edge (n : Nat) where
   | seed (i : Fin n) (ty : MonoTy) (sign : Bool)
   | relay (i j : Fin n) (sign : Bool)
   | field (i : Fin n) (name : Nat) (j : Fin n)
-  | openCall (i input output : Fin n)
+  | call (i : Fin n) (input : CallArgument n) (output : Fin n)
 
 def Edge.bound {n : Nat} : Edge n → Bound (Fin n)
   | .seed i t true => .accepts (MonomorphicCtor.liftClosed t) (.param i)
@@ -3001,13 +3218,13 @@ def Edge.bound {n : Nat} : Edge n → Bound (Fin n)
   | .relay i j true => .accepts (.param i) (.param j)
   | .relay i j false => .subtype (.param i) (.param j)
   | .field i label j => .subtype (.param i) (.record (.cons label (.param j) .nil))
-  | .openCall i input output => .accepts (.param i) (.arrow (.param input) (.param output))
+  | .call i input output => .accepts (.param i) (.arrow input.written (.param output))
 
 def Edge.Checked {n : Nat} (trace : Fin n → List MonoTy) : Edge n → Prop
   | .seed i t _ => t ∈ trace i
   | .relay i j _ => ∀ t ∈ trace i, t ∈ trace j
   | .field i label j => ∀ t ∈ trace i, followsField label (trace j) t
-  | .openCall i input output => ∀ t ∈ trace i, followsCall (trace input) (trace output) t
+  | .call i input output => ∀ t ∈ trace i, followsCall (input.tests trace) (trace output) t
 
 private def model {n : Nat} (trace : Fin n → List MonoTy) : Assignment n :=
   fun p i => (chosen (trace i)).ty p
@@ -3034,15 +3251,17 @@ private theorem trace_check_holds {n : Nat} (trace : Fin n → List MonoTy)
       (.record (.cons label ((chosen (trace j)).ty .producer) .nil))
     exact subtype_from_paired _ _ _ (field_pair label _) ((chosen_accepts _ _).mpr
       (fun type belongs => authored_field_accepted label (trace j) type (checked type belongs)))
-  | openCall i input output =>
+  | call i input output =>
     change Accepts CastTable.empty ((chosen (trace i)).ty .producer)
-      (.arrow ((chosen (trace input)).ty .producer) ((chosen (trace output)).ty .demand))
+      (.arrow (input.written.subst (model trace)) ((chosen (trace output)).ty .demand))
+    rw [input.subst_written]
     exact (chosen_accepts _ _).mpr
-      (fun type belongs => authored_call_accepted (trace input) (trace output) type (checked type belongs))
+      (fun type belongs => authored_call_accepted (input.tests trace) (trace output) _ type
+        (fun d need k q obs => (input.observations trace k q).mpr (fun x has => need x has k q obs))
+        (checked type belongs))
 
 /-- A finite closed trace satisfying structural propagation realizes
-the original packet, including calls whose argument is a shared
-parameter. No assignment or type inference oracle is passed in. -/
+the original packet, including calls whose argument is closed or a shared parameter. No assignment or type inference oracle is passed in. -/
 theorem checked_trace_realizes_original {n : Nat} (edges : List (Edge n))
     (trace : Fin n → List MonoTy) (checked : ∀ e ∈ edges, e.Checked trace)
     (body : Ty (Fin n) .producer) :
@@ -3072,7 +3291,7 @@ inductive Reached {n : Nat} (edges : List (Edge n)) : Fin n → MonoTy → Prop 
     Edge.field i label j ∈ edges → Reached edges i (.record row) →
     CastExtension.fieldAt row label = some out → Reached edges j out
   | result {i input output d r} :
-    Edge.openCall i input output ∈ edges → Reached edges i (.arrow d r) → Reached edges output r
+    Edge.call i input output ∈ edges → Reached edges i (.arrow d r) → Reached edges output r
 
 private def Pulls {n : Nat} (a : Assignment n) (s : MonoTy) (i : Fin n) : Prop :=
   ∀ d, Accepts CastTable.empty (a .producer i) d → Accepts CastTable.empty s d
@@ -3090,10 +3309,10 @@ private theorem wrap_demand (l : Nat) (x : MonoTy) (need : Demand)
   · simp [CastExtension.fieldAt,same] at known
 
 private theorem redirect_result {n : Nat} (a : Assignment n) (good : Intro.Compatible a)
-    (i x j : Fin n) (target : Demand)
-    (passed : Accepts CastTable.empty (a .producer i) (.arrow (a .producer x) (a .demand j)))
+    (i j : Fin n) (arg : MonoTy) (target : Demand)
+    (passed : Accepts CastTable.empty (a .producer i) (.arrow arg (a .demand j)))
     (returns : Accepts CastTable.empty (a .producer j) target) :
-    Accepts CastTable.empty (a .producer i) (.arrow (a .producer x) target) := by
+    Accepts CastTable.empty (a .producer i) (.arrow arg target) := by
   intro depth probe observes
   apply passed depth probe
   cases depth <;> cases probe <;> try exact observes
@@ -3138,11 +3357,14 @@ private theorem reach_pulls {n : Nat} (edges : List (Edge n)) (a : Assignment n)
     rw [read] at seen
     cases seen
     exact goodOut
-  | result h _ step =>
+  | @result i input j dom r h _ step =>
     intro d observed
-    have lower := redirect_result a good _ _ _ d (all _ h) observed
-    have passes := step _ lower
-    exact ((GraphDemandStructure.arrow_acceptance _ _ _ _).mp passes).2
+    have authored := all _ h
+    change Accepts CastTable.empty (a .producer i)
+      (.arrow (input.written.subst a) (a .demand j)) at authored
+    rw [input.subst_written] at authored
+    have lower := redirect_result a good _ _ _ d authored observed
+    exact ((GraphDemandStructure.arrow_acceptance dom r _ _).mp (step _ lower)).2
 
 private theorem trace_field_necessary {n : Nat} (edges : List (Edge n)) (a : Assignment n)
     (good : Intro.Compatible a) (all : ∀ e ∈ edges, Apply.Holds a e.bound)
@@ -3177,19 +3399,20 @@ private theorem trace_field_necessary {n : Nat} (edges : List (Edge n)) (a : Ass
 
 private theorem trace_call_necessary {n : Nat} (edges : List (Edge n)) (a : Assignment n)
     (good : Intro.Compatible a) (all : ∀ e ∈ edges, Apply.Holds a e.bound)
-    (i x j : Fin n) (authored : Edge.openCall i x j ∈ edges)
-    (trace : Fin n → List MonoTy) (closed : ∀ f t, Reached edges f t ↔ t ∈ trace f)
-    (s : MonoTy) (reaches : Reached edges i s) :
-    followsCall (trace x) (trace j) s := by
+    (i j : Fin n) (arg : MonoTy) (inputs next : List MonoTy)
+    (authored : Accepts CastTable.empty (a .producer i) (.arrow arg (a .demand j)))
+    (inputsLower : ∀ d, Accepts CastTable.empty arg d → ∀ v ∈ inputs, Accepts CastTable.empty v d)
+    (results : ∀ d r, Reached edges i (.arrow d r) → r ∈ next)
+    (s : MonoTy) (reaches : Reached edges i s) : followsCall inputs next s := by
   have loop : ∀ cap (t : MonoTy), GroundCheck.nodeCount t < cap → Reached edges i t →
-      followsCall (trace x) (trace j) t := by
+      followsCall inputs next t := by
     intro cap
     induction cap with
     | zero => intro _ bad; omega
     | succ cap step =>
       intro t size has
       have pull := reach_pulls edges a good all i t has
-      have demands := pull (.arrow (a .producer x) (a .demand j)) (all _ authored)
+      have demands := pull (.arrow arg (a .demand j)) authored
       cases t with
       | never => exact True.intro
       | union l r =>
@@ -3197,8 +3420,7 @@ private theorem trace_call_necessary {n : Nat} (edges : List (Edge n)) (a : Assi
         exact ⟨step l (by omega) (.left has),step r (by omega) (.right has)⟩
       | arrow d r =>
         have input := ((GraphDemandStructure.arrow_acceptance d r _ _).mp demands).1
-        exact ⟨fun v vSeen => reach_pulls edges a good all x v ((closed x v).mpr vSeen) d input,
-          (closed j r).mp (.result authored has)⟩
+        exact ⟨inputsLower d input, results d r has⟩
       | param name => exact nomatch name
       | _ =>
         have bad := demands 0 (.call .never .trivial)
@@ -3208,7 +3430,7 @@ private theorem trace_call_necessary {n : Nat} (edges : List (Edge n)) (a : Assi
 
 /-- If the recorded sources are precisely the derivative closure,
 local structural checks are equivalent to a model of the original
-open-call packet. The tests are on the original finite closed sources;
+call packet. The tests are on the original finite closed sources;
 call-positive output and open-input requirements are not conflated. -/
 theorem exact_of_derivative_closure {n : Nat} (edges : List (Edge n))
     (trace : Fin n → List MonoTy) (closed : ∀ f t, Reached edges f t ↔ t ∈ trace f)
@@ -3229,8 +3451,16 @@ theorem exact_of_derivative_closure {n : Nat} (edges : List (Edge n))
   | field i label j =>
     exact fun src has => trace_field_necessary edges a good typed i j label authored trace
       (fun f t => (closed f t).mp) src ((closed i src).mpr has)
-  | openCall i x j =>
-    exact fun src has => trace_call_necessary edges a good typed i x j authored trace closed src ((closed i src).mpr has)
+  | call i input j =>
+    have bound := typed _ authored
+    change Accepts CastTable.empty (a .producer i)
+      (.arrow (input.written.subst a) (a .demand j)) at bound
+    rw [input.subst_written] at bound
+    exact fun src has => trace_call_necessary edges a good typed i j (input.value a) (input.tests trace) (trace j) bound
+      (fun d yes v seen => input.tests_lower trace a
+        (fun slot t here => reach_pulls edges a good typed slot t ((closed slot t).mpr here))
+        d yes v seen)
+      (fun _ r goes => (closed j r).mp (.result authored goes)) src ((closed i src).mpr has)
 
 #print axioms exact_of_derivative_closure
 
@@ -3507,7 +3737,7 @@ private def writtenTransitions {n : Nat} (source : MonoTy) : Edge n → List (Ch
       | some v => [((i,source),(j,v))]
       | none => []
     | _ => []
-  | .openCall i _ j =>
+  | .call i _ j =>
     match source with
     | .arrow _ r => [((i,source),(j,r))]
     | _ => []
@@ -3540,7 +3770,7 @@ private theorem written_transition_sound {n : Nat} (edges : List (Edge n)) (e : 
       have eq : pair = ((i,.record row),(j,value)) := by simpa [writtenTransitions,get] using found
       subst pair
       exact fun h => Reached.field written h get
-  | openCall i arg j =>
+  | call i arg j =>
     cases source <;> try contradiction
     rename_i d o
     have eq : pair = ((i,.arrow d o),(j,o)) := List.mem_singleton.mp found
@@ -3609,13 +3839,16 @@ private theorem saturated_points_iff {n : Nat} (edges : List (Edge n)) (i : Fin 
     | result e previous ih =>
       exact writtenMove _ _ e (_,_) (reached_type_in_pool _ _ _ previous) List.mem_cons_self ih
 
+private def arrivalsAt {n : Nat} (points : List (Point n)) (i : Fin n) : List MonoTy :=
+  points.filterMap (fun (slot,t) => if slot = i then some t else none)
+
 def finiteTrace {n : Nat} (edges : List (Edge n)) (i : Fin n) : List MonoTy :=
-  (saturatedPoints edges).filterMap (fun (slot,t) => if slot = i then some t else none)
+  arrivalsAt (saturatedPoints edges) i
 
 theorem finite_trace_exact {n : Nat} (edges : List (Edge n)) (i : Fin n) (s : MonoTy) :
     Reached edges i s ↔ s ∈ finiteTrace edges i := by
   rw [← saturated_points_iff]
-  simp only [finiteTrace,List.mem_filterMap]
+  simp only [finiteTrace,arrivalsAt,List.mem_filterMap]
   constructor
   · intro h
     exact ⟨(i,s),h,by simp⟩
@@ -3692,14 +3925,16 @@ private def Edge.check {n : Nat} (trace : Fin n → List MonoTy) : Edge n → Bo
   | .seed i t _ => containsPoint (trace i) t
   | .relay i j _ => (trace i).all (containsPoint (trace j))
   | .field i l j => (trace i).all (checkField l (trace j))
-  | .openCall i x j => (trace i).all (checkCall (trace x) (trace j))
+  | .call i arg j => (trace i).all (checkCall (arg.tests trace) (trace j))
 
 private theorem edge_check_exact {n : Nat} (trace : Fin n → List MonoTy) (e : Edge n) :
     e.check trace = true ↔ e.Checked trace := by
   cases e <;> simp [Edge.check,Edge.Checked,List.all_eq_true,containsPoint_iff,check_field_exact,check_call_exact]
 
+/-- Share a single saturated set between all input and output checks. -/
 def decideEdges {n : Nat} (es : List (Edge n)) : Bool :=
-  es.all (Edge.check (finiteTrace es))
+  let points := saturatedPoints es
+  es.all (Edge.check (arrivalsAt points))
 
 theorem decide_edges_exact {n : Nat} (es : List (Edge n)) (body : Ty (Fin n) .producer) :
     decideEdges es = true ↔ ∃ t, (⟨n,es.map Edge.bound,body⟩ : Scheme).Instance t := by
@@ -3709,11 +3944,68 @@ theorem decide_edges_exact {n : Nat} (es : List (Edge n)) (body : Ty (Fin n) .pr
 #print axioms decideEdges
 #print axioms decide_edges_exact
 
+mutual
+  private def readArgument {n : Nat} (t : Ty (Fin n) .producer) : Option (CallArgument n) :=
+    match t with
+    | .param i => some (.slot i)
+    | .record fields => (readArgumentRows fields).map .record
+    | other => (CloseWrittenType.close other).map .fixed
+  private def readArgumentRows {n : Nat} (fs : RecordTy (Fin n) .producer) : Option (CallArgumentRows n) :=
+    match fs with
+    | .nil => some .nil
+    | .cons label field rest => do
+      let head ← readArgument field
+      let tail ← readArgumentRows rest
+      some (.cons label head tail)
+end
+
+mutual
+  private theorem read_argument_subst {n : Nat} (term : Ty (Fin n) .producer)
+      (arg : CallArgument n) (parsed : readArgument term = some arg) (a : Assignment n) :
+      term.subst a = arg.value a := by
+    unfold readArgument at parsed
+    split at parsed
+    · cases (Option.some.inj parsed)
+      rfl
+    · rename_i fs
+      cases h : readArgumentRows fs with
+      | none => simp [h] at parsed
+      | some inner =>
+        have eq : CallArgument.record inner = arg := by simpa [h] using parsed
+        subst arg
+        exact congrArg Ty.record (read_argument_rows_subst fs inner h a)
+    · cases h : CloseWrittenType.close term with
+      | none => simp [h] at parsed
+      | some typ =>
+        have eq : CallArgument.fixed typ = arg := by simpa [h] using parsed
+        subst arg
+        exact CloseWrittenType.closed_subst term typ h a
+  private theorem read_argument_rows_subst {n : Nat} (fs : RecordTy (Fin n) .producer)
+      (result : CallArgumentRows n) (parsed : readArgumentRows fs = some result) (a : Assignment n) :
+      fs.subst a = result.value a := by
+    cases fs with
+    | nil =>
+      have eq : (CallArgumentRows.nil : CallArgumentRows n) = result := by simpa [readArgumentRows] using parsed
+      subst result
+      rfl
+    | cons label field rest =>
+      cases left : readArgument field with
+      | none => simp [readArgumentRows,left] at parsed
+      | some head =>
+        cases right : readArgumentRows rest with
+        | none => simp [readArgumentRows,left,right] at parsed
+        | some tail =>
+          have eq : CallArgumentRows.cons label head tail = result := by simpa [readArgumentRows,left,right] using parsed
+          subst result
+          simp only [RecordTy.subst,CallArgumentRows.value,read_argument_subst field head left a,
+            read_argument_rows_subst rest tail right a]
+end
+
 private def parseEdge {n : Nat} : Bound (Fin n) → Option (Edge n)
   | .subtype (.param i) (.param j) => some (.relay i j false)
   | .accepts (.param i) (.param j) => some (.relay i j true)
   | .subtype (.param i) (.record (.cons label (.param j) .nil)) => some (.field i label j)
-  | .accepts (.param i) (.arrow (.param input) (.param j)) => some (.openCall i input j)
+  | .accepts (.param i) (.arrow arg (.param j)) => (readArgument arg).map (fun t => .call i t j)
   | .subtype source (.param i) => (CloseWrittenType.close source).map (fun t => .seed i t false)
   | .accepts source (.param i) => (CloseWrittenType.close source).map (fun t => .seed i t true)
   | _ => none
@@ -3726,7 +4018,20 @@ private theorem parse_edge_exact {n : Nat} (b : Bound (Fin n)) (e : Edge n)
   · cases (Option.some.inj read); rfl
   · cases (Option.some.inj read); rfl
   · cases (Option.some.inj read); rfl
-  · cases (Option.some.inj read); rfl
+  · rename_i i arg j
+    change (readArgument arg).map (fun t => Edge.call i t j) = some e at read
+    cases h : readArgument arg with
+    | none => rw [h] at read; contradiction
+    | some t =>
+      rw [h] at read
+      have eq : Edge.call i t j = e := Option.some.inj read
+      subst e
+      simp only [Apply.Holds,Edge.bound,Ty.subst,Polarity.flip]
+      rw [t.subst_written]
+      have sameTy : (show Ty (Fin n) .producer from arg).subst a = t.value a :=
+        read_argument_subst arg t h a
+      exact Iff.of_eq (congrArg (fun u : MonoTy =>
+        Accepts CastTable.empty (a .producer i) (.arrow u (a .demand j))) sameTy.symm)
   · rename_i p i _
     cases h : CloseWrittenType.close p with
     | none => simp [h] at read
@@ -3762,69 +4067,90 @@ private theorem identified_rows {n : Nat} (original : List (Bound (Fin n))) (es 
         subst es
         simp only [List.forall_mem_cons,parse_edge_exact front e h a,ih es' later]
 
+/-- The residual is read without guessing or introducing any slot. -/
+def readPacket (s : Scheme) : Option (List (Edge s.parameters)) :=
+  s.bounds.mapM parseEdge
+
+/-- Reading the mixed graph preserves each particular result type,
+in both directions with the original assignment. -/
+theorem read_preserves_instances (s : Scheme) (es : List (Edge s.parameters))
+    (read : readPacket s = some es) (t : MonoTy) :
+    (⟨s.parameters,es.map Edge.bound,s.body⟩ : Scheme).Instance t ↔ s.Instance t := by
+  have same (a : Assignment s.parameters) := identified_rows s.bounds es read a
+  constructor
+  · rintro ⟨a,coherent,kept,out⟩
+    have validated : ∀ e ∈ es, Apply.Holds a e.bound := by
+      intro e present
+      have h := kept e.bound (List.mem_map.mpr ⟨e,present,rfl⟩)
+      cases e with
+      | seed _ _ sign | relay _ _ sign => cases sign <;> exact h
+      | _ => exact h
+    refine ⟨a,coherent,?_,out⟩
+    intro b occurs
+    have v := (same a).mp validated b occurs
+    cases b <;> exact v
+  · rintro ⟨a,coherent,kept,out⟩
+    have original : ∀ b ∈ s.bounds, Apply.Holds a b := by
+      intro b occurs
+      cases b <;> exact kept _ occurs
+    refine ⟨a,coherent,?_,out⟩
+    intro b authored
+    obtain ⟨e,belongs,rfl⟩ := List.mem_map.mp authored
+    have valid := (same a).mpr original e belongs
+    cases e with
+    | seed _ _ sign | relay _ _ sign => cases sign <;> exact valid
+    | _ => exact valid
+
 def decideOpenPacket (s : Scheme) : Option Bool :=
-  (s.bounds.mapM parseEdge).map decideEdges
+  (readPacket s).map decideEdges
 
 theorem decide_open_packet_exact (s : Scheme) (yes : Bool) (read : decideOpenPacket s = some yes) :
     yes = true ↔ ∃ t, s.Instance t := by
-  unfold decideOpenPacket at read
-  cases h : s.bounds.mapM parseEdge with
-  | none => simp [h] at read
+  cases h : readPacket s with
+  | none => simp [decideOpenPacket,h] at read
   | some es =>
-    have value : decideEdges es = yes := by simpa [h] using read
+    have value : decideEdges es = yes := by simpa [decideOpenPacket,h] using read
     subst yes
     rw [decide_edges_exact es s.body]
-    have same (a : Assignment s.parameters) := identified_rows s.bounds es h a
-    constructor
-    · rintro ⟨t,a,coherent,kept,out⟩
-      have validated : ∀ e ∈ es, Apply.Holds a e.bound := by
-        intro e present
-        have h := kept e.bound (List.mem_map.mpr ⟨e,present,rfl⟩)
-        cases e with
-        | seed _ _ sign | relay _ _ sign => cases sign <;> exact h
-        | _ => exact h
-      refine ⟨t,a,coherent,?_,out⟩
-      intro b occurs
-      have v := (same a).mp validated b occurs
-      cases b <;> exact v
-    · rintro ⟨t,a,coherent,kept,out⟩
-      have original : ∀ b ∈ s.bounds, Apply.Holds a b := by
-        intro b occurs
-        cases b <;> exact kept _ occurs
-      refine ⟨t,a,coherent,?_,out⟩
-      intro b authored
-      obtain ⟨e,belongs,rfl⟩ := List.mem_map.mp authored
-      have valid := (same a).mpr original e belongs
-      cases e with
-      | seed _ _ sign | relay _ _ sign => cases sign <;> exact valid
-      | _ => exact valid
+    exact ⟨fun ⟨t,p⟩ => ⟨t,(read_preserves_instances _ _ h _).mp p⟩,
+      fun ⟨t,p⟩ => ⟨t,(read_preserves_instances _ _ h _).mpr p⟩⟩
 
+#print axioms read_preserves_instances
 #print axioms decideOpenPacket
 #print axioms decide_open_packet_exact
 
 private def isOpenCall {n : Nat} : Edge n → Bool
-  | .openCall .. => true
+  | .call _ input _ => input.isOpen
   | _ => false
 
+/-- The derivative route still handles only packets with an open input;
+other packets keep the preceding closed-domain route. Fixed arguments
+may occur alongside open calls, including shared slots inside finite records,
+without adding graph vertices. -/
 def recognized (s : Scheme) : Bool :=
-  (s.bounds.mapM parseEdge).any (fun es => es.any isOpenCall)
+  (readPacket s).any (fun es => es.any isOpenCall)
 
 def decision (s : Scheme) : Option Bool :=
-  if recognized s then decideOpenPacket s else none
+  (readPacket s).bind (fun es => if es.any isOpenCall then some (decideEdges es) else none)
+
+private theorem decision_eq (s : Scheme) :
+    decision s = if recognized s then decideOpenPacket s else none := by
+  cases parsed : readPacket s <;>
+    simp [decision,recognized,decideOpenPacket,parsed]
 
 theorem decision_exact (s : Scheme) (v : Bool) (decided : decision s = some v) :
     v = true ↔ ∃ t, s.Instance t := by
-  unfold decision at decided
+  rw [decision_eq] at decided
   split at decided
   · exact decide_open_packet_exact s v decided
   · contradiction
 
 theorem recognized_has_decision (s : Scheme) (seen : recognized s = true) :
     ∃ v, decision s = some v := by
-  cases h : s.bounds.mapM parseEdge with
+  cases h : readPacket s with
   | none => simp [recognized,h] at seen
   | some es =>
-    exact ⟨decideEdges es,by simp [decision,seen,decideOpenPacket,h]⟩
+    exact ⟨decideEdges es,by simp [decision_eq,seen,decideOpenPacket,h]⟩
 
 theorem recognized_model_accepted (s : Scheme) (seen : recognized s = true)
     (actual : ∃ t, s.Instance t) : decision s = some true := by

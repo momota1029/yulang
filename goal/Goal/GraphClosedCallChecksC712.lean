@@ -1222,3 +1222,200 @@ private abbrev ownStateTerm : Expr :=
 #guard !(Impl.infer (ownStateEnv (.record [(11,.bool)]) .never) ownStateTerm).isOk
 
 end Yulang.Goal.OpenArrowCycle
+
+
+namespace Yulang.Goal.MixedArrowCycle
+private inductive ArgumentShape where
+  | bare | boxed | paired
+
+private abbrev decorate {α : Type} (shape : ArgumentShape) (t : AnnotationTy α) : AnnotationTy α :=
+  match shape with
+  | .bare => t
+  | .boxed => .record [(42,t)]
+  | .paired => .record [(42,t),(43,t)]
+
+private abbrev decorateType {p : Polarity} (shape : ArgumentShape) (t : Ty Empty p) : Ty Empty p :=
+  match shape with
+  | .bare => t
+  | .boxed => .record (.cons 42 t .nil)
+  | .paired => .record (.cons 42 t (.cons 43 t .nil))
+
+private abbrev contract (wrapped : ArgumentShape) : Signature := ⟨1,.arrow (.record [(0,.param 0),
+  (1,.arrow (.param 0) (.param 0)),(2,.arrow (.param 0) (.arrow (decorate wrapped (.param 0)) (.param 0))),
+  (3,.arrow (.param 0) (.arrow .bool (.param 0)))]) .unit⟩
+private abbrev env (wrapped : ArgumentShape) (d r : AnnotationTy (Fin 0)) : Env :=
+  ⟨[contract wrapped,⟨0,.record [(9,.never),(10,.arrow d r),(11,.arrow .bool .never)]⟩],[]⟩
+private abbrev map := Expr.lam (.field (.var 0) 9)
+private abbrev reader := Expr.lam (.field (.var 0) 10)
+private abbrev extra := Expr.lam (.field (.var 0) 11)
+private abbrev choose := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev argument := Expr.record [(0,.var 2),(1,map),(2,reader),(3,extra)]
+private abbrev body : Expr := .app choose argument
+private abbrev term : Expr := .lam body
+
+private abbrev domain (wrapped : ArgumentShape) : AnnotationTy (Fin 0) :=
+  decorate wrapped (.record [])
+private abbrev writtenDomain (wrapped : ArgumentShape) : Demand :=
+  decorateType wrapped (.record .nil)
+private abbrev seedType (wrapped : ArgumentShape) : MonoTy :=
+  .record (.cons 9 .never (.cons 10 (.arrow (writtenDomain wrapped) .never)
+    (.cons 11 (.arrow .bool .never) .nil)))
+
+theorem mixed_self_state_independently_typed (wrapped : ArgumentShape) :
+    Typing (env wrapped (domain wrapped) .never) term (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: (env wrapped (domain wrapped) .never).locals.map Binding.signature
+  let p := seedType wrapped
+  let d := PolarView.demandView p
+  let parameter : MonoTy := decorateType wrapped p
+  let bound : Demand := .record (.cons 0 d (.cons 1 (.arrow p d) (.cons 2 (.arrow p (.arrow parameter d)) (.cons 3 (.arrow p (.arrow .bool d)) .nil))))
+  let actual : MonoTy := .record (.cons 0 p (.cons 1 (.arrow d p)
+    (.cons 2 (.arrow d (.arrow (writtenDomain wrapped) .never)) (.cons 3 (.arrow d (.arrow .bool .never)) .nil))))
+  let assignment : (q : Polarity) → Fin 1 → Ty Empty q := fun q _ => match q with
+    | .producer => p | .demand => d
+  have use : Signature.Instance (contract wrapped) (.arrow bound .unit) := by
+    refine ⟨assignment,fun _ => PolarView.demandView_guarantees p,?_,?_⟩
+    · intro z hz; exact False.elim (List.not_mem_nil hz)
+    · cases wrapped <;> rfl
+  have f : LocalTyping [] ctx (.var 1) (.arrow bound .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature use)
+  have selected : LocalTyping [] ctx choose (.arrow bound .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have initial : LocalTyping [] ctx (.var 2) p := by
+    cases wrapped with
+    | bare => exact LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance
+        (.record [(9,.never),(10,.arrow (domain .bare) .never),(11,.arrow .bool .never)])))
+    | boxed => exact LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance
+        (.record [(9,.never),(10,.arrow (domain .boxed) .never),(11,.arrow .bool .never)])))
+    | paired => exact LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance
+        (.record [(9,.never),(10,.arrow (domain .paired) .never),(11,.arrow .bool .never)])))
+  have x : LocalTyping [] (.parameter d::ctx) (.var 0) p :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees p))
+  have stepped : LocalTyping [] ctx map (.arrow d p : MonoTy) :=
+    LocalTyping.lam (LocalTyping.subsume
+      (LocalTyping.field (LocalTyping.subsume x (RecordOrder.singletonProjection _ 9 .never rfl)))
+      (Order.never_is_bottom _))
+  have opened : LocalTyping [] ctx reader (.arrow d (.arrow (writtenDomain wrapped) .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field
+      (LocalTyping.subsume x (RecordOrder.singletonProjection _ 10 _ rfl)))
+  have separate : LocalTyping [] ctx extra (.arrow d (.arrow .bool .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field
+      (LocalTyping.subsume x (RecordOrder.singletonProjection _ 11 _ rfl)))
+  have constructed : LocalTyping [] ctx argument actual :=
+    LocalTyping.record (FieldsTyping.cons initial
+      (FieldsTyping.cons stepped (FieldsTyping.cons opened (FieldsTyping.cons separate FieldsTyping.nil))))
+  exact LocalTyping.lam (LocalTyping.app selected (LocalTyping.check constructed
+    ((GroundCheck.accepts_iff _ _).mp (by cases wrapped <;> rfl))))
+
+private def residualFor (wrapped : ArgumentShape) (d r : AnnotationTy (Fin 0)) : Option Scheme :=
+  (SharedSourceChecksC711.raw (env wrapped d r) term).bind GraphNormalize.working
+
+private def frontier (wrapped : ArgumentShape) : Option (Nat × Nat × Nat × Bool × Bool × Bool) := do
+  let residual ← residualFor wrapped (domain wrapped) .never
+  let edges ← OpenOutputTrace.readPacket residual
+  let fixed := edges.any (fun e => match e with | .call _ (.fixed _) _ => true | _ => false)
+  let box := edges.any (fun e => match e with | .call _ a@(.record ..) _ => a.isOpen | _ => false)
+  return (residual.parameters,residual.bounds.length,edges.length,fixed,box,
+    GraphNormalize.exactOutputGrammar residual)
+
+#guard frontier .bare == some (11,17,17,true,false,true)
+#guard frontier .boxed == some (11,17,17,true,true,true)
+#guard frontier .paired == some (11,17,17,true,true,true)
+#guard (residualFor .bare (domain .bare) .never).bind FiniteRecordNetwork.checkFixedOutputs == none
+#guard (residualFor .boxed (domain .boxed) .never).bind FiniteRecordNetwork.checkFixedOutputs == none
+#guard (residualFor .paired (domain .paired) .never).bind FiniteRecordNetwork.checkFixedOutputs == none
+
+set_option maxRecDepth 8192 in
+/-- The real inference entry returns an inhabited, sound, principal
+scheme for a direct self-state call, a record-wrapped state, and
+a record carrying the state in two places. All programs also have a
+separately closed call. -/
+theorem mixed_state_source_returns_sound_principal (wrapped : ArgumentShape) :
+    ∃ s, Impl.infer (env wrapped (domain wrapped) .never) term = .ok s ∧ (∃ u, s.Instance u) ∧
+      (∀ u, s.Instance u → Typing (env wrapped (domain wrapped) .never) term u) ∧
+      ∀ t, Typing (env wrapped (domain wrapped) .never) term t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have shape : (residualFor wrapped (domain wrapped) .never).any GraphNormalize.exactOutputGrammar = true := by
+    cases wrapped <;> cbv
+  have plain : MixedMono.Plain (env wrapped (domain wrapped) .never) [] term :=
+    (MixedMono.plainCheck_exact _ _ _).mp (by cases wrapped <;> cbv)
+  refine OpenArrowCycle.exact_output_lambda_returns_principal
+    (env wrapped (domain wrapped) .never) body _ plain (mixed_self_state_independently_typed wrapped) ?_
+  intro residual seen
+  have h : residualFor wrapped (domain wrapped) .never = some residual := seen
+  simpa [h,Option.any] using shape
+
+private theorem lifts_trace_residual (e : Env) (source : Expr) (v : Bool)
+    (res : ((SharedSourceChecksC711.raw e source).bind GraphNormalize.working).bind
+      OpenOutputTrace.decision = some v) :
+    (SharedSourceChecksC711.raw e source).bind GraphNormalize.decision = some v := by
+  cases h : SharedSourceChecksC711.raw e source with
+  | none => simp [h] at res
+  | some packet =>
+    cases h' : GraphNormalize.working packet with
+    | none => simp [h,h'] at res
+    | some residual =>
+      have verdict : OpenOutputTrace.decision residual = some v := by
+        simpa only [h,h',Option.bind_some] using res
+      have full : GraphNormalize.residualDecision residual = some v := by
+        cases earlier : FiniteRecordNetwork.checkFixedOutputs residual with
+        | none => simp only [GraphNormalize.residualDecision,earlier,verdict,Option.orElse_none,Option.orElse_some]
+        | some w =>
+          have agrees := (FiniteRecordNetwork.check_fixed_outputs_exact _ _ earlier).trans
+            (OpenOutputTrace.decision_exact _ _ verdict).symm
+          have equal : w = v := by cases w <;> cases v <;> simp_all
+          simp only [GraphNormalize.residualDecision,earlier,equal,Option.orElse_some]
+      simp only [Option.bind_some,GraphNormalize.decision_from_working packet residual v h' full]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
+theorem mixed_state_wrong_result_has_no_type (wrapped : ArgumentShape) :
+    ¬ ∃ t, Typing (env wrapped (domain wrapped) .int) term t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cases wrapped <;> cbv)
+  · exact lifts_trace_residual _ _ false (by cases wrapped <;> cbv)
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
+theorem boxed_state_wrong_field_type_has_no_type :
+    ¬ ∃ t, Typing (env .boxed (.record [(42,.int)]) .never) term t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · exact lifts_trace_residual _ _ false (by cbv)
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
+theorem paired_state_wrong_second_field_has_no_type :
+    ¬ ∃ t, Typing (env .paired (.record [(42,.record []),(43,.int)]) .never) term t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · exact lifts_trace_residual _ _ false (by cbv)
+
+#print axioms mixed_self_state_independently_typed
+#print axioms mixed_state_source_returns_sound_principal
+#print axioms mixed_state_wrong_result_has_no_type
+#print axioms boxed_state_wrong_field_type_has_no_type
+#print axioms paired_state_wrong_second_field_has_no_type
+
+private def blankStateCall (required : Demand) : Scheme :=
+  ⟨3,[.subtype (MonomorphicCtor.liftClosed (.arrow required .never : MonoTy)) (.param 0),
+    .accepts (.param 0) (.arrow (.record (.cons 42 (.param 1) .nil)) (.param 2))],.unit⟩
+
+/-- No value reaches slot 1, but passing {box : Never} to an Int
+function is still invalid. An empty input test with no anchor would
+incorrectly accept this graph. -/
+theorem empty_state_does_not_erase_record_head :
+    ¬ ∃ t, (blankStateCall .int).Instance t := by
+  have verdict : OpenOutputTrace.decision (blankStateCall .int) = some false := by cbv
+  exact fun yes => Bool.false_ne_true ((OpenOutputTrace.decision_exact _ _ verdict).mpr yes)
+
+theorem empty_state_can_fill_a_required_record_field :
+    ∃ t, (blankStateCall (.record (.cons 42 .int .nil))).Instance t := by
+  have verdict : OpenOutputTrace.decision (blankStateCall (.record (.cons 42 .int .nil))) =
+      some true := by cbv
+  exact (OpenOutputTrace.decision_exact _ _ verdict).mp rfl
+
+#print axioms empty_state_does_not_erase_record_head
+#print axioms empty_state_can_fill_a_required_record_field
+
+end Yulang.Goal.MixedArrowCycle
