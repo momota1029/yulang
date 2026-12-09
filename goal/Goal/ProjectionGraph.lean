@@ -1769,6 +1769,97 @@ theorem no_finite_self_formal_cycle (p returned : MonoTy) (d : Demand)
 
 #print axioms no_finite_self_formal_cycle
 
+/-- Descent can follow a sequence of different mutually admitting
+identity slots. The sequence need not have a self-loop at any vertex. -/
+theorem no_finite_identity_request_chain
+    (value : Nat → MonoTy) (need : Nat → Demand)
+    (coherent : ∀ k depth (q : Probe), q.holdsAt CastTable.empty depth (value k) →
+      q.holdsAt CastTable.empty depth (need k))
+    (allRelays : ∀ i j, Accepts CastTable.empty (.arrow (need i) (value i)) (need j))
+    (calls : ∀ k, Accepts CastTable.empty (value k) (.arrow (.arrow (need (k+1)) (value (k+1))) .any)) :
+    False := by
+  let P : Nat → EndpointShape := fun k => normalizeDomain (value k)
+  let D : Nat → EndpointShape := fun k => normalizeDomain (need k)
+  let X : Nat → EndpointShape := fun k => .arrow (D k) (P k)
+  have dBelowP (k : Nat) : EndpointBelow (D k) (P k) := by
+    intro depth q seen
+    have transfer : CoversAt depth ((D k).ty .producer) (need k) :=
+      (normalizes_all_domain_types (need k) depth ((D k).ty .producer)).mpr (fun _ yes => yes)
+    exact transfer q (coherent k depth q ((normalizes_all_domain_types (value k) depth q).mpr seen))
+  have xBelowD (i j : Nat) : EndpointBelow (X i) (D j) := by
+    let source : MonoTy := .arrow (need i) (value i)
+    intro depth q seen
+    have transfer : CoversAt depth source ((D j).ty .producer) :=
+      (normalizes_all_domain_types (need j) depth source).mp (allRelays i j depth)
+    exact (normalizes_all_domain_types source depth q).mp (transfer q seen)
+  have pCallable (k : Nat) : EndpointBelow (P k) (.arrow (X (k+1)) .any) := by
+    let target : Demand := .arrow (.arrow (need (k+1)) (value (k+1))) .any
+    intro depth q seen
+    have transfer : CoversAt depth (value k) ((normalizeDomain target).ty .producer) :=
+      (normalizes_all_domain_types target depth (value k)).mp (calls k depth)
+    exact (normalizes_all_domain_types (value k) depth q).mp (transfer q seen)
+  have ps (k : Nat) : ∃ f r, P k = EndpointShape.arrow f r :=
+    endpoint_between_arrows (endpoint_below_trans (xBelowD k k) (dBelowP k)) (pCallable k)
+  have ds (k : Nat) : ∃ f r, D k = EndpointShape.arrow f r := by
+    obtain ⟨f,r,e⟩ := ps k
+    have upper := dBelowP k
+    rw [e] at upper
+    exact endpoint_between_arrows (xBelowD k k) upper
+  let F : Nat → EndpointShape := fun k => Classical.choose (ps k)
+  let G : Nat → EndpointShape := fun k => Classical.choose (ds k)
+  have pArrow (k : Nat) : ∃ r, P k = EndpointShape.arrow (F k) r := Classical.choose_spec (ps k)
+  have dArrow (k : Nat) : ∃ r, D k = EndpointShape.arrow (G k) r := Classical.choose_spec (ds k)
+  have fBelowG (k : Nat) : EndpointBelow (F k) (G k) := by
+    obtain ⟨o,p⟩ := pArrow k
+    obtain ⟨r,d⟩ := dArrow k
+    have both := dBelowP k
+    rw [p,d] at both
+    exact endpoint_below_arrow_arg both
+  have gBelowD (i j : Nat) : EndpointBelow (G i) (D j) := by
+    obtain ⟨r,d⟩ := dArrow i
+    have bound := xBelowD j i
+    rw [d] at bound
+    exact endpoint_below_arrow_arg bound
+  have fBelowD (i j : Nat) : EndpointBelow (F i) (D j) :=
+    endpoint_below_trans (fBelowG i) (gBelowD i j)
+  have xBelowF (k : Nat) : EndpointBelow (X (k+1)) (F k) := by
+    obtain ⟨o,p⟩ := pArrow k
+    have bound := pCallable k
+    rw [p] at bound
+    exact endpoint_below_arrow_arg bound
+  have fs (k : Nat) : ∃ f r, F k = EndpointShape.arrow f r := by
+    obtain ⟨r,d⟩ := dArrow k
+    have upper := fBelowD k k
+    rw [d] at upper
+    exact endpoint_between_arrows (xBelowF k) upper
+  let H : Nat → EndpointShape := fun k => Classical.choose (fs k)
+  have fArrow (k : Nat) : ∃ r, F k = EndpointShape.arrow (H k) r := Classical.choose_spec (fs k)
+  have hBelowNextD (i : Nat) : EndpointBelow (H i) (D (i+1)) := by
+    obtain ⟨r,f⟩ := fArrow i
+    have bound := xBelowF i
+    rw [f] at bound
+    exact endpoint_below_arrow_arg bound
+  have impossible : ∀ fuel (t : EndpointShape) (i j : Nat), sizeOf t < fuel →
+      EndpointBelow (F i) t → EndpointBelow t (D j) → False := by
+    intro fuel
+    induction fuel with
+    | zero => intro t i j small; omega
+    | succ fuel ih =>
+      intro t i j small lower upper
+      obtain ⟨x,reprL⟩ := fArrow i
+      obtain ⟨y,reprR⟩ := dArrow j
+      rw [reprL] at lower
+      rw [reprR] at upper
+      obtain ⟨m,r,rfl⟩ := endpoint_between_arrows lower upper
+      have toLower : EndpointBelow (F j) m :=
+        endpoint_below_trans (fBelowG j) (endpoint_below_arrow_arg upper)
+      have toUpper : EndpointBelow m (D (i+1)) :=
+        endpoint_below_trans (endpoint_below_arrow_arg lower) (hBelowNextD i)
+      exact ih m j (i+1) (by simp at small; omega) toLower toUpper
+  exact impossible (sizeOf (F 0)+1) (F 0) 0 0 (Nat.lt_succ_self _) (fun _ _ h => h) (fBelowD 0 0)
+
+#print axioms no_finite_identity_request_chain
+
 /-- Count the internal shape nodes, including the first-visible row
 spine. Labels themselves do not contribute to this count. -/
 private def EndpointShape.nodes : EndpointShape → Nat

@@ -15563,3 +15563,308 @@ theorem guarded_pressure_respects_observations {n : Nat} (g : OutputNetwork n)
 
 end Yulang.Goal.ConstraintLanguage
 
+
+
+namespace Yulang.Goal.ConstraintLanguage.RelayCluster
+
+/-- A complete accepting cluster can still have an asymmetric finite
+graph of requests to call other offers. Padding is the number of
+unrestricted returns before the value of that slot is observed. -/
+structure Cluster (n : Nat) where
+  requests : Fin n → List (Fin n)
+  padding : Fin n → Nat
+
+structure Pair where
+  producer : MonoTy
+  demand : Demand
+
+private def pad : Nat → MonoTy → MonoTy
+  | 0,t => t
+  | k+1,t => .arrow .any (pad k t)
+
+private def offered (q : Pair) (amount : Nat) : MonoTy :=
+  .arrow q.demand (pad amount q.producer)
+
+def Realizes {n : Nat} (g : Cluster n) (a : Fin n → Pair) : Prop :=
+  (∀ i, ObsCoherent (a i).demand (a i).producer) ∧
+  (∀ i j, Accepts CastTable.empty (offered (a i) (g.padding i)) (a j).demand) ∧
+  (∀ i j, j ∈ g.requests i →
+    Accepts CastTable.empty (a i).producer (.arrow (offered (a j) (g.padding j)) .any))
+
+private def fromRequests : List MonoTy → Pair
+  | [] => ⟨.any,.any⟩
+  | q::qs => ⟨.arrow (signedCutDemand (q::qs)) .any, .arrow (signedCutBridge (q::qs)) .any⟩
+
+/-- Build from strictly earlier demands only; the rank is a certificate
+of structural dependency, not a search depth or type size budget. -/
+def construct {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) (i : Fin n) : Pair :=
+  fromRequests ((g.requests i).attach.map fun j =>
+    offered (construct g rank strict j.val) (g.padding j.val))
+termination_by rank i
+decreasing_by exact strict i j.val j.property
+
+private theorem constructor_eq {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) (i : Fin n) :
+    construct g rank strict i =
+      fromRequests ((g.requests i).map (fun j => offered (construct g rank strict j) (g.padding j))) := by
+  rw [construct]
+  congr 1
+  exact List.attach_map_val (l := g.requests i) (f := fun j => offered (construct g rank strict j) (g.padding j))
+
+private theorem request_pairs_are_paired (xs : List MonoTy) :
+    ObsCoherent (fromRequests xs).demand (fromRequests xs).producer := by
+  cases xs with
+  | nil => exact fun c k q => (AnnotationViews.holds_eq c k .any q).mpr
+  | cons p ps =>
+    intro c k q obs
+    cases k with
+    | zero =>
+      cases q with
+      | call arg next => exact ⟨obs.1,(AnnotationViews.holds_eq c 0 .any next).mpr obs.2⟩
+      | _ => exact obs
+    | succ k =>
+      cases q with
+      | call arg next =>
+        exact ⟨fun test seen =>
+          obs.1 test ((signed_cut_bridge_is_paired _ _ _ _).mp seen),(AnnotationViews.holds_eq c (k+1) .any next).mpr obs.2⟩
+      | _ => exact obs
+
+private theorem request_source_can_call (qs : List MonoTy) (p : MonoTy) (here : p ∈ qs) :
+    Accepts CastTable.empty (fromRequests qs).producer (.arrow p .any) := by
+  cases qs with
+  | nil => exact False.elim (List.not_mem_nil here)
+  | cons q qs =>
+    apply FunctionOrder.arrow_accepts_intro
+    · exact ((join_lower_exact _ _).mp (canonical_greatest _).1) p here
+    · exact FunctionOrder.acceptsAny _ _
+
+private theorem all_cluster_edges {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) (i j : Fin n) :
+    Accepts CastTable.empty (offered (construct g rank strict i) (g.padding i))
+      (construct g rank strict j).demand := by
+  rw [constructor_eq g rank strict j]
+  cases found : g.requests j with
+  | nil => exact FunctionOrder.acceptsAny _ _
+  | cons q qs =>
+    let offers := (q::qs).map fun k => offered (construct g rank strict k) (g.padding k)
+    change Accepts CastTable.empty (.arrow (construct g rank strict i).demand
+      (pad (g.padding i) (construct g rank strict i).producer)) (.arrow (signedCutBridge offers) .any)
+    apply FunctionOrder.arrow_accepts_intro
+    · refine (signed_cut_bridge_accepts _ _).mpr ?_
+      intro source member
+      obtain ⟨k,here,rfl⟩ := List.mem_map.mp member
+      have enc : k ∈ g.requests j := found ▸ here
+      have dec := strict j k enc
+      exact all_cluster_edges g rank strict k i
+    · exact FunctionOrder.acceptsAny _ _
+termination_by rank i + rank j
+decreasing_by omega
+
+theorem ranked_cluster_has_constructed_model {n : Nat} (g : Cluster n) (rank : Fin n → Nat)
+    (strict : ∀ i j, j ∈ g.requests i → rank j < rank i) :
+    Realizes g (construct g rank strict) := by
+  refine ⟨?_,all_cluster_edges g rank strict,?_⟩
+  · intro i
+    rw [constructor_eq g rank strict i]
+    exact request_pairs_are_paired _
+  · intro i j here
+    rw [constructor_eq g rank strict i]
+    exact request_source_can_call _ _ (List.mem_map_of_mem here)
+
+private def liveHas {n : Nat} (live : List (Fin n)) (j : Fin n) : Bool :=
+  live.any (fun i => Nat.beq i.val j.val)
+
+private theorem live_has_exact {n : Nat} (live : List (Fin n)) (j : Fin n) :
+    liveHas live j = true ↔ j ∈ live := by
+  unfold liveHas
+  rw [List.any_eq_true]
+  constructor
+  · rintro ⟨i,used,same⟩
+    have eq : i = j := Fin.ext (by simpa using same)
+    exact eq ▸ used
+  · intro used
+    exact ⟨j,used,by simp⟩
+
+private def sink {n : Nat} (g : Cluster n) (live : List (Fin n)) (i : Fin n) : Bool :=
+  !(g.requests i).any (fun j => liveHas live j)
+
+private def withoutVertex {n : Nat} (live : List (Fin n)) (x : Fin n) : List (Fin n) :=
+  live.filter fun j => decide (j ≠ x)
+
+private theorem without_vertex_exact {n : Nat} (live : List (Fin n)) (j x : Fin n) :
+    j ∈ withoutVertex live x ↔ j ∈ live ∧ j ≠ x := by simp [withoutVertex]
+
+private theorem erase_vertex_shorter {n : Nat} (live : List (Fin n)) (x : Fin n)
+    (present : x ∈ live) : (withoutVertex live x).length < live.length := by
+  apply List.length_filter_lt_length_iff_exists.mpr
+  exact ⟨x,present,by simp⟩
+
+/-- Deterministic sink removal. The only recursion measure is the number
+of remaining vertices; its output is an actual dependency ranking. -/
+private def peelRank {n : Nat} (g : Cluster n) (live : List (Fin n)) :
+    Option (Fin n → Nat) :=
+  match live with
+  | [] => some (fun _ => 0)
+  | head::tail =>
+    match pick : (head::tail).find? (sink g (head::tail)) with
+    | none => none
+    | some mark => do
+      let rank ← peelRank g (withoutVertex (head::tail) mark)
+      return fun i => if i = mark then 0 else rank i + 1
+termination_by live.length
+decreasing_by exact erase_vertex_shorter _ _ (List.mem_of_find?_eq_some pick)
+
+private theorem peel_none_branch {n : Nat} (g : Cluster n) (head : Fin n) (tail : List (Fin n))
+    (missing : (head::tail).find? (sink g (head::tail)) = none) :
+    peelRank g (head::tail) = none := by
+  rw [peelRank]
+  split
+  · rfl
+  · rename_i k selected
+    rw [missing] at selected
+    contradiction
+
+private theorem peel_some_branch {n : Nat} (g : Cluster n) (head : Fin n)
+    (tail : List (Fin n)) (mark : Fin n)
+    (picked : (head::tail).find? (sink g (head::tail)) = some mark) :
+    peelRank g (head::tail) = (peelRank g (withoutVertex (head::tail) mark)).map
+      (fun f i => if i = mark then 0 else f i + 1) := by
+  rw [peelRank]
+  split
+  · rename_i missing
+    rw [picked] at missing
+    contradiction
+  · rename_i k selected
+    have eq : k = mark := Option.some.inj (selected.symm.trans picked)
+    subst k
+    cases peelRank g (withoutVertex (head::tail) mark) <;> rfl
+
+private theorem rank_sound {n : Nat} (g : Cluster n) :
+    ∀ (live : List (Fin n)) (r : Fin n → Nat), peelRank g live = some r →
+      ∀ i ∈ live, ∀ j ∈ live, j ∈ g.requests i → r j < r i
+  | [],_,_ => by simp
+  | head::tail,r,read => by
+    let all := head::tail
+    cases selected : all.find? (sink g all) with
+    | none => have : peelRank g all = none := peel_none_branch g head tail selected
+              cases this.symm.trans read
+    | some mark =>
+      have unfoldOne : peelRank g all = (peelRank g (withoutVertex all mark)).map
+          (fun f i => if i = mark then 0 else f i + 1) := peel_some_branch g head tail mark selected
+      rw [unfoldOne] at read
+      cases smaller : peelRank g (withoutVertex all mark) with
+      | none => simp [smaller] at read
+      | some previous =>
+        have out : (fun i => if i = mark then 0 else previous i + 1) = r := by simpa [smaller] using read
+        subst r
+        have internal := List.find?_some selected
+        have oldRank := rank_sound g (withoutVertex all mark) previous smaller
+        intro i hi j hj request
+        have nonSink : i ≠ mark := by
+          intro eq
+          subst i
+          have impossible : (g.requests mark).any (fun j => liveHas all j) = true :=
+            List.any_eq_true.mpr ⟨j,request,(live_has_exact all j).mpr hj⟩
+          unfold sink at internal
+          rw [impossible] at internal
+          contradiction
+        by_cases target : j = mark
+        · simp [target,nonSink]
+        · have edges := oldRank i ((without_vertex_exact _ _ _).mpr ⟨hi,nonSink⟩)
+            j ((without_vertex_exact _ _ _).mpr ⟨hj,target⟩) request
+          simp [target,nonSink,edges]
+termination_by live => live.length
+decreasing_by exact erase_vertex_shorter _ _ (List.mem_of_find?_eq_some selected)
+
+private theorem no_sink_supplies_path {n : Nat} (g : Cluster n)
+    (live : List (Fin n)) (head : Fin n) (inside : head ∈ live)
+    (notFound : live.find? (sink g live) = none) :
+    ∃ p : Nat → Fin n, (∀ k, p k ∈ live) ∧ ∀ k, p (k+1) ∈ g.requests (p k) := by
+  have next (p : {i // i ∈ live}) : ∃ q : {j // j ∈ live}, q.val ∈ g.requests p.val := by
+    have really := (List.find?_eq_none.mp notFound) p.val p.property
+    have has : (g.requests p.val).any (fun j => liveHas live j) = true := by
+      simpa [sink] using really
+    obtain ⟨j,request,still⟩ := List.any_eq_true.mp has
+    exact ⟨⟨j,(live_has_exact live j).mp still⟩,request⟩
+  let loop : Nat → {i // i ∈ live} :=
+    fun k => Nat.rec ⟨head,inside⟩ (fun _ i => Classical.choose (next i)) k
+  exact ⟨fun k => (loop k).val,fun k => (loop k).property,fun k => Classical.choose_spec (next (loop k))⟩
+
+private theorem failure_supplies_infinite_path {n : Nat} (g : Cluster n) :
+    ∀ (live : List (Fin n)), peelRank g live = none →
+      ∃ p : Nat → Fin n, (∀ k, p k ∈ live) ∧ ∀ k, p (k+1) ∈ g.requests (p k)
+  | [],stop => by simp [peelRank] at stop
+  | head::tail,stop => by
+    let all := head::tail
+    cases selected : all.find? (sink g all) with
+    | none => exact no_sink_supplies_path g all head List.mem_cons_self selected
+    | some mark =>
+      have pre : peelRank g all = (peelRank g (withoutVertex all mark)).map
+          (fun f i => if i = mark then 0 else f i + 1) := peel_some_branch g head tail mark selected
+      rw [pre] at stop
+      have failed : peelRank g (withoutVertex all mark) = none := by
+        cases read : peelRank g (withoutVertex all mark) <;> simp_all
+      obtain ⟨p,inside,walk⟩ := failure_supplies_infinite_path g (withoutVertex all mark) failed
+      exact ⟨p,fun k => ((without_vertex_exact _ _ _).mp (inside k)).1,walk⟩
+termination_by live => live.length
+decreasing_by exact erase_vertex_shorter _ _ (List.mem_of_find?_eq_some selected)
+
+private def checkRank {n : Nat} (g : Cluster n) (r : Fin n → Nat) : Bool :=
+  (List.finRange n).all (fun i => (g.requests i).all (fun j => decide (r j < r i)))
+
+private theorem check_rank_exact {n : Nat} (g : Cluster n) (r : Fin n → Nat) :
+    checkRank g r = true ↔ ∀ i j, j ∈ g.requests i → r j < r i := by
+  simp [checkRank,List.all_eq_true]
+
+/-- Run the graph decision and construct the coherent assignment without
+checking candidate types. Structural graph failure is not a budget exit. -/
+def solveCluster {n : Nat} (g : Cluster n) : Option (Fin n → Pair) := do
+  let rank ← peelRank g (List.finRange n)
+  if right : checkRank g rank = true then some (construct g rank ((check_rank_exact g rank).mp right))
+  else none
+
+theorem solve_cluster_sound {n : Nat} (g : Cluster n) (a : Fin n → Pair)
+    (res : solveCluster g = some a) : Realizes g a := by
+  cases scan : peelRank g (List.finRange n) with
+  | none => simp [solveCluster,scan] at res
+  | some rank =>
+    have right : checkRank g rank = true := (check_rank_exact g rank).mpr
+      (fun i j h => rank_sound g _ rank scan i (List.mem_finRange i) j (List.mem_finRange j) h)
+    have same : construct g rank ((check_rank_exact g rank).mp right) = a := by
+      simpa [solveCluster,scan,right] using res
+    rw [← same]
+    exact ranked_cluster_has_constructed_model _ _ _
+
+/-- Any vertex with a nonzero return delay is terminal, but may be the
+target of arbitrarily many calls. The fragment is decided exactly. -/
+theorem solve_cluster_exact {n : Nat} (g : Cluster n)
+    (paddingOnlyAtTips : ∀ i j, j ∈ g.requests i → g.padding i = 0) :
+    (solveCluster g).isSome = true ↔ ∃ a, Realizes g a := by
+  constructor
+  · intro h
+    obtain ⟨a,found⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨a,solve_cluster_sound g a found⟩
+  · rintro ⟨a,model⟩
+    cases scan : peelRank g (List.finRange n) with
+    | some r =>
+      have right : checkRank g r = true := (check_rank_exact g r).mpr
+        (fun i j h => rank_sound g _ r scan i (List.mem_finRange i) j (List.mem_finRange j) h)
+      simp [solveCluster,scan,right]
+    | none =>
+      obtain ⟨p,_,along⟩ := failure_supplies_infinite_path g _ scan
+      have zero k := paddingOnlyAtTips (p k) (p (k+1)) (along k)
+      exact False.elim (ProjectionGraph.SignedPaths.no_finite_identity_request_chain
+        (fun k => (a (p k)).producer) (fun k => (a (p k)).demand)
+        (fun k => model.1 (p k) CastTable.empty)
+        (fun i j => by simpa [offered,pad,zero i] using model.2.1 (p i) (p j))
+        (fun k => by
+          have edge := model.2.2 (p k) (p (k+1)) (along k)
+          rw [offered,zero (k+1),pad] at edge
+          exact edge))
+
+#print axioms construct
+#print axioms solveCluster
+#print axioms solve_cluster_exact
+
+end Yulang.Goal.ConstraintLanguage.RelayCluster

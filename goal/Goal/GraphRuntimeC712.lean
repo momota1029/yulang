@@ -1862,3 +1862,96 @@ theorem inner_result_principal (t : MonoTy) (typed : Typing env (testTerm .inner
 #print axioms two_binders_have_a_type
 #print axioms two_binder_packet_has_model
 end Yulang.Goal.TwoBinderModelBoundary
+
+
+namespace Yulang.Goal.RelayBoundaryControls
+
+open ConstraintLanguage ConstraintLanguage.RelayCluster SubtypeWitness
+
+set_option maxRecDepth 16384
+set_option maxHeartbeats 3600000
+
+private def graphExample : Cluster 2 :=
+  ⟨fun i => if i.val = 0 then [1] else [],
+   fun i => if i.val = 1 then 1 else 0⟩
+
+theorem outer_graph_is_decided_directly : (solveCluster graphExample).isSome = true := by
+  decide +kernel
+
+private def selected : Fin 2 → Pair := (solveCluster graphExample).getD (fun _ => ⟨.any,.any⟩)
+private def C : AnnotationTy Empty := .arrow .any (.arrow .any .any)
+private def Z : AnnotationTy Empty := .arrow C .any
+private def B : AnnotationTy Empty := .arrow Z Z
+private def P : AnnotationTy Empty := .arrow B Z
+private def A : AnnotationTy Empty := .arrow P P
+
+private def env : Env := ⟨[],[]⟩
+private def term : Expr := TwoBinderModelBoundary.testTerm .outer
+private def written : Scheme := (Lexical.generate env term).getD ⟨0,[],.never⟩
+private theorem actually_emits : Lexical.generate env term = some written := rfl
+
+private def chooseStatic (i : Nat) : AnnotationTy Empty :=
+  match i with
+  | 0 => C
+  | 2 => B
+  | 3 | 11 => Z
+  | 5 | 6 | 7 | 10 => P
+  | 8 => A
+  | _ => .any
+
+private def selectTy (p : Polarity) (i : Fin 2) : Ty Empty p :=
+  match p with | .producer => (selected i).producer | .demand => (selected i).demand
+
+private theorem select_first :
+    ∀ p, selectTy p 0 = Z.toTy p := by
+  intro p
+  cases p <;> decide +kernel
+
+private theorem select_second :
+    ∀ p, selectTy p 1 = (.any : AnnotationTy Empty).toTy p := by
+  intro p
+  cases p <;> decide +kernel
+
+private def whole (p : Polarity) (i : Fin written.parameters) : Ty Empty p :=
+  if i.val = 4 then
+    match p with
+    | .producer => .any
+    | .demand => .inter (P.toTy .demand) (A.toTy .demand)
+  else if i.val = 11 then selectTy p 0
+    else if i.val = 12 then selectTy p 1
+      else (chooseStatic i.val).toTy p
+
+private theorem whole_non_special (p : Polarity) (i : Fin written.parameters) (different : i.val ≠ 4) :
+    whole p i = (chooseStatic i.val).toTy p := by
+  rw [whole.eq_def,ite_eq_right different]
+  by_cases first : i.val = 11
+  · simp [first,select_first,chooseStatic]
+  · by_cases second : i.val = 12
+    · simp [second,select_second,chooseStatic]
+    · simp [first,second]
+
+private theorem whole_coherent : Intro.Compatible whole := by
+  intro i c k q want
+  by_cases bound : i.val = 4
+  · simp only [whole,bound,ite_true] at want ⊢
+    cases k <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+  · rw [whole_non_special _ _ bound] at want ⊢
+    exact (AnnotationViews.holds_eq c k (chooseStatic i.val) q).mpr want
+
+/-- The relay decision has been extended to a concrete witness of the
+original emitted rows, not only a positive Boolean on an abstract graph.
+The public inference pipeline is not altered by this independent test. -/
+theorem graph_solution_extends_to_the_actual_source_packet :
+    ∃ t, written.Instance t := by
+  have okay : LexicalWitness.verifies written whole = true := by decide +kernel
+  exact ⟨_,LexicalWitness.checked_instance written whole whole_coherent okay⟩
+
+theorem graph_constructs_a_model_for_the_emitted_outer_projection :
+    ∃ s t, Lexical.generate env term = some s ∧ s.Instance t := by
+  obtain ⟨t,model⟩ := graph_solution_extends_to_the_actual_source_packet
+  exact ⟨written,t,actually_emits,model⟩
+
+#print axioms outer_graph_is_decided_directly
+#print axioms graph_constructs_a_model_for_the_emitted_outer_projection
+
+end Yulang.Goal.RelayBoundaryControls
