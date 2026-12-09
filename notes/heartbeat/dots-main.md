@@ -1,15 +1,12 @@
 # dots-main heartbeat
 
-cycle: 718
-status: completed
-started: 2026-12-09T04:30:16.139Z
-updated: 2026-12-09T05:20:51.368Z
-elapsed_min: 50.59
-activity: Published the readable proof and verification record. Closed, additive, higher-order domains and the actual open self-state case passed exact checks, including principal typing and negative controls.
+cycle: 719
+status: running
+started: 2026-12-09T05:30:00.759Z
+updated: 2026-12-09T05:30:00.759Z
+elapsed_min: 0.00
+activity: Integrate and verify mixed closed/open call constraints on the actual pure inference entry. C718 completed; current I-148 reread.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/goal
 last_local_commit: none
 last_verified_code_commit: 271f636e60c4db8e862c37c863db6f18b9044ac2
-report: notes/handoff/dots-cycle-718.md
-verification: notes/handoff/dots-cycle-718-verification.txt
-resume_hint: Exact code default and strict replay passed. The genuine mixed closed/open residual has a separately strictly checked fresh-slot prototype; it is not yet wired into public inference. Keep the original Main statement fixed.
-
+resume_hint: Start from the exact verified C718 tree; prove the mixed-call fresh-slot transformation preserves original instances and connect it without changing Main.
