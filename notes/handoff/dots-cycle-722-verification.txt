@@ -1,0 +1,130 @@
+Yulang statement-first pure goal | C722 verification
+Start (UTC) 2026-12-09T08:30:00.199Z
+Terminal record (UTC) 2026-12-09T09:22:00.147Z
+Integration e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing order 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox f4a477b10ff91f859983c15db13acfa77b224896 (I-148)
+Intermediate verified record code e4a39fa853705fcd84fca0bf3faa513866159dc6
+Final verified code ed7bac3f7039af2d9a919ccec5aadcf914992555
+Goal tree ecd3365ece2d958280fb6a69c624867f7d120b51
+All 183 source/config inputs match live Git objects (175 work-branch files; 8 integration-only files).
+Changed Lean blobs were read back byte for byte:
+  goal/Goal/FiniteGraphPacket.lean 2d7822566ba68bb693c3cf60f58b41c7eb414ae0 (267373 bytes)
+  goal/Goal/NestedCaseChecksC710.lean f9c1635815bcdbb76c327db139711781c1d2839e (27266 bytes)
+No new Lean file. No change to Main, Spec, Effects, lakefile or toolchain; no Rust, old lean/ build, or hosted CI claim.
+
+Official pinned Lean 4.35.0.
+Strict direct commands use lake env lean -j 1 --trust=0 -DwarningAsError=true.
+Record-stage default goal-only Lake build: PASS, exit 0; 181 jobs
+Record-stage focused Spec Impl Main Smoke GraphRuntimeC712: PASS, exit 0; 113 jobs
+Record-stage direct FiniteGraphPacket: PASS, exit 0
+Record-stage independent actual source and mixed tests: PASS, exit 0
+Record-stage independent imported axiom audit: PASS, exit 0
+
+Large monolithic historical regression runs were terminated with exit 137 during overlapping verification.
+Do not count these runs as a pass: composed default exit 1 (not a pass); combined path-targeted exit 1 (not a pass).
+The extra case and path checks were moved to existing NestedCaseChecksC710.lean.
+The original registered record checks are byte-for-byte the verified intermediate version.
+Final path scoped Lake build Spec Impl Main Smoke NestedCaseChecksC710: PASS, exit 0; 115 jobs
+Final path independent imported axiom audit: PASS, exit 0
+Final path strict core candidate, exact same byte hash: PASS, exit 0
+Final path separate strict actual nested source: PASS, exit 0
+Final path separate strict actual bare and wrapped cases: PASS, exit 0; PASS, exit 0
+Final path separate strict original record cases: PASS, exit 0
+Final path fresh exact-input scoped Lake replay: PASS, exit 0; 115 jobs
+  Fresh strict Spec: PASS, exit 0
+  Fresh strict Impl: PASS, exit 0
+  Fresh strict Main: PASS, exit 0
+  Fresh strict Smoke: PASS, exit 0
+  Fresh strict FiniteGraphPacket: PASS, exit 0
+  Fresh strict NestedCaseChecksC710: not completed at handoff
+  Fresh strict RecordSignedActual: not completed at handoff
+
+Prior finite controls rerun (not a theorem outside the proved graph):
+  791 nested and 790 mixed-polarity: PASS, exit 0; PASS, exit 0
+  480 mixed, 400 record, 362 higher-order: PASS, exit 0; PASS, exit 0; PASS, exit 0
+
+Observed record residual tuples:
+(slots, rows, native grammar, earlier fixed verdict, new conditional verdict, final verdict)
+  [some (10, 15, false, none, some true, some true), some (10, 15, false, none, some false, some false)]
+  Actual entry: [true, false].
+
+Frozen SHA-256:
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb  Goal/Effects.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+One original by sorry remains in goal/Goal/Main.lean:11. Statement and proof stub are byte-identical to the baseline.
+
+Axiom audit:
+'Yulang.Goal.OpenOutputTrace.finite_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.read_preserves_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.recognized_has_decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.CaseCopyFanSourceC722.case_returning_its_argument_is_independently_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CaseCopyFanSourceC722.case_copy_reaches_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CaseCopyFanSourceC722.case_copy_cannot_turn_int_into_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CaseCopyBranchCoverageC722.both_case_branches_can_share_the_written_input' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.CaseCopyBranchCoverageC722.a_second_branch_cannot_be_dropped' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.WrappedCaseCopySourceC722.wrapped_case_return_is_independently_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.WrappedCaseCopySourceC722.wrapped_case_reaches_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.WrappedCaseCopySourceC722.wrapped_case_cannot_change_the_field_to_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.WrappedCaseBranchCoverageC722.the_second_wrapped_branch_also_reaches_the_selected_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.NestedPathCopySourceC722.nested_record_copy_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.NestedPathCopySourceC722.nested_copy_reaches_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.NestedPathCopySourceC722.impossible_bool_after_two_fields_really_has_no_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Three-branch runtime controls on composed code: (slots, rows, symbolic verdict, residual verdict)
+[some (11, 14, some true, some true), some (11, 14, some false, some false)]
+[true, false]
+[some (12, 15, some true, some true), some (12, 15, some false, some false)]
+[true, false]
+
+Two-step field-path runtime controls on the final code:
+[some (11, 16, some true, some true), some (11, 16, some false, some false)]
+[true, false]
+
+Independent nested wrapped-case widths 2 and 3: PASS, exit 0
+'Yulang.Goal.NestedWrappedCaseCopyC722.wrapped_case_return_is_independently_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.NestedWrappedCaseCopyC722.wrapped_case_reaches_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.NestedWrappedCaseCopyC722.wrapped_case_cannot_change_the_field_to_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+[some (12, 16, some true), some (13, 16, some true)]
+
+Every audited new proof uses only standard axioms. The executable infer does not depend on Classical.choice or sorryAx.
+The original admitted Main is the only audited declaration with sorryAx.
+No test of arbitrary pure syntax, effects, type arguments or type intervals is asserted.
