@@ -1,0 +1,62 @@
+Yulang 検証記録
+
+固定コード: momota1029/yulang work/dots-main
+75856169c57d0fcdd6c712f40cb791d693a76449
+goal tree: 6b1d3b14eddd23ef6aef62a0218446a4f43f582f
+固定の integration/m1-final: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+175 個の公開 goal blob と、integration にだけある 8 個の blob を重ねた 183 個を照合した。
+前回の固定コードから変更は Goal/ProjectionGraph.lean、Goal/FiniteTypeSyntax.lean、
+Goal/GraphRuntimeC712.lean の既存 3 ファイル。新規 Lean ファイルなし。
+Spec.lean、Main.lean、Impl.lean、lakefile、lean-toolchain の Git バイトは不変。
+ツールチェーン: Lean 4.35.0。
+
+対象ビルド
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.GraphRuntimeC712 Goal.ExecutableAuditC711
+作業領域と固定 Git バイトから組み直した別領域で exit 0（各 114 jobs、キャッシュを利用）。
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<対象>.lean
+固定バイトから Spec, Impl, Main, Smoke, ProjectionGraph, FiniteTypeSyntax, LexicalWitness,
+GraphRuntimeC712, ExecutableAuditC711 および独立した利用側を対象に直接検査した。
+対象外を含む全体ビルドは実施していない。
+
+公理監査
+Impl.infer, LexicalWitness.inspect, saturate, detectsSaturatedFormalCycle,
+checkWrittenOutputGraph: [propext, Quot.sound]。Classical.choice / sorryAx なし。
+no_finite_self_formal_cycle, recursive_return_argument_conflict,
+detects_saturated_formal_cycle_sound, check_written_output_graph_exact,
+repeated_identity_has_no_type, repeated_identity_is_rejected,
+two_binder_packet_has_model: [propext, Classical.choice, Quot.sound] の範囲。sorryAx なし。
+any_rank_two_argument, two_binders_have_a_type: [propext] のみ。
+既存の主定理 Main.lean:11 に未証明箇所が一つ残る。新しい未証明箇所や公理、
+native_decide は導入していない。新しい飽和に任意の反復上限はない。
+
+実際の入力での確認
+S=(fun x => x x) と I=(fun y => y) に対し、(S I) I の共通判定は some true、
+公開入口は受理。((S I) I) I の共通判定は some false、公開入口は拒否。
+後者に型がないことは、実行結果からでなく、生成された 13 スロット・7 行の
+制約の矛盾から独立に証明した。追加の実行では四度・五度の I でも否定、
+三度の後に Int を与えても否定。三度に至る途中に未使用 let をはさんだ例は
+字句の共通判定へ入らず、公開入口の既存経路で拒否した。
+一つのスロットで同じ要求に自分を渡すと解なし。一方、呼出しを一つ外した模型と、
+別スロットの要求をつないだだけの模型には明示的な有限解があり、誤って拒否しない。
+同じ 280 式の前後比較では公開入口の反転なし（135 受理、145 拒否）。
+この 280 式内の共通判定は 92 肯定、102 否定、86 未判定で前後一致。
+今回の新しい否定と正の対照例は、この定型比較とは別に実行した。
+
+正の境界と未確認の範囲
+最後に (fun u => fun v => ()) を渡す場合は共通判定 some true、公開入口も受理。
+内側または外側の変数を返す (fun u => fun v => v/u) については、
+宣言的型付けと発行制約の有限解を Lean で確認したが、共通判定は none。
+公開入口の時間制限付き試験では両方とも 55 秒で未回答。内側変数の例を
+固定バイトから 165 秒まで試しても未回答なので、どちらも拒否とは判定しない。
+内側変数を返す例では旧 exactGraph と旧 GraphNormalize.decision も none。
+経路を個別に実行すると、checksFormal 単体で約 51 秒かかって候補検査に失敗した。
+閉じた値型 Any → R を最後の引数に固定した 7 行の模型の必要十分条件と、
+R の引数が Int に固定された否定対照は、固定コードを import する独立検査でも確認した。
+これは本文に記した検査用模型で、公開ソルバの新しい構文別経路ではない。
+書かれた一つの矢印中の共有変数を一律に Any へ置くと解を失う小例も独立検査した。
+共通判定の none から LexicalWitness.legacyInspect に入る分岐が一つ残る。
+その中の旧 exactGraph は slots ≤ 64、bounds ≤ 128 でのみ動き、外れた場合や
+未対応形は旧正規化・候補検査が扱う。発行そのものが失敗する形も残る。
+型コンストラクタ、型区間、エフェクト、一般の完全性には範囲を広げていない。
+
+実行枠: 2026-12-09 20:30 UTC から約 50 分。利用枠の消費量は未計測。
