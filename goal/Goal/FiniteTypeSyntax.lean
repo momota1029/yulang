@@ -16349,3 +16349,348 @@ theorem prepared_relay_instance_exact {m : Nat} (s : Scheme) (g : Cluster m)
 
 end Yulang.Goal.ConstraintLanguage.RelayCluster
 
+
+namespace Yulang.Goal.ConstraintLanguage.ResidualComponents
+
+open ResidualFibre
+
+mutual
+  def variables {n : Nat} {p : Polarity} : Ty (Fin n) p → List (Fin n)
+    | .param i => [i]
+    | .arrow a b => variables a ++ variables b
+    | .union a b | .inter a b => variables a ++ variables b
+    | .record r => rowVariables r
+    | _ => []
+  termination_by structural t => t
+
+  def rowVariables {n : Nat} {p : Polarity} : RecordTy (Fin n) p → List (Fin n)
+    | .nil => []
+    | .cons _ a as => variables a ++ rowVariables as
+  termination_by structural r => r
+end
+
+private theorem vars_agree {n : Nat} (mask : Fin n → Bool) {p : Polarity} (t : Ty (Fin n) p) :
+    withoutViews (fun _ => mask) t = (variables t).all (fun i => !mask i) := by
+  apply Ty.rec
+    (motive_1 := fun _ t => withoutViews (fun _ => mask) t = (variables t).all (fun i => !mask i))
+    (motive_2 := fun _ r => withoutRowViews (fun _ => mask) r = (rowVariables r).all (fun i => !mask i))
+    (t := t)
+  all_goals intros <;> simp_all [withoutViews,withoutRowViews,variables,rowVariables,List.all_append]
+
+def support {n : Nat} : Bound (Fin n) → List (Fin n)
+  | .subtype p q => variables p ++ variables q
+  | .accepts p q => variables p ++ variables q
+
+theorem exterior_iff_support {n : Nat} (mask : Fin n → Bool) (b : Bound (Fin n)) :
+    exterior mask b = true ↔ ∀ i ∈ support b, mask i = false := by
+  have result : exterior mask b = (support b).all (fun i => !mask i) := by
+    cases b <;> simp [exterior,support,vars_agree,List.all_append]
+  rw [result,List.all_eq_true]
+  simp only [Bool.not_eq_true']
+
+private def hasIndex {n : Nat} (i : Fin n) : List (Fin n) → Bool
+  | [] => false
+  | j::js => (i.val == j.val) || hasIndex i js
+
+private theorem has_index_exact {n : Nat} (i : Fin n) (xs : List (Fin n)) :
+    hasIndex i xs = true ↔ i ∈ xs := by
+  induction xs with
+  | nil => simp [hasIndex]
+  | cons j rest ih =>
+    have e : (i.val == j.val) = true ↔ i = j := by
+      constructor
+      · intro same; exact Fin.ext (by simpa using same)
+      · rintro rfl; simp
+    simp only [hasIndex,Bool.or_eq_true,e,ih,List.mem_cons]
+
+def affectedBy {n : Nat} (i : Fin n) : List (Bound (Fin n)) → List (Fin n)
+  | [] => []
+  | b::bs => if hasIndex i (support b) then support b ++ affectedBy i bs else affectedBy i bs
+
+private theorem affected_iff {n : Nat} (rows : List (Bound (Fin n))) (i j : Fin n) :
+    j ∈ affectedBy i rows ↔ ∃ b ∈ rows, i ∈ support b ∧ j ∈ support b := by
+  induction rows with
+  | nil => simp [affectedBy]
+  | cons b bs ih =>
+    by_cases has : i ∈ support b
+    · have yes := (has_index_exact i (support b)).mpr has
+      rw [affectedBy,ite_eq_left yes,List.mem_append,ih]
+      constructor
+      · rintro (used | ⟨r,there,source,destination⟩)
+        · exact ⟨b,List.mem_cons_self,has,used⟩
+        · exact ⟨r,List.mem_cons_of_mem _ there,source,destination⟩
+      · rintro ⟨r,mem,source,destination⟩
+        rcases List.mem_cons.mp mem with rfl | rest
+        · exact Or.inl destination
+        · exact Or.inr ⟨r,rest,source,destination⟩
+    · have no : hasIndex i (support b) = false := by
+        cases bit : hasIndex i (support b) with
+        | false => rfl
+        | true => exact False.elim (has ((has_index_exact _ _).mp bit))
+      simp only [affectedBy,no,Bool.false_eq_true,ite_false,ih]
+      constructor
+      · rintro ⟨r,there,source,destination⟩
+        exact ⟨r,List.mem_cons_of_mem _ there,source,destination⟩
+      · rintro ⟨r,mem,source,destination⟩
+        rcases List.mem_cons.mp mem with rfl | rest
+        · exact False.elim (has source)
+        · exact ⟨r,rest,source,destination⟩
+
+private def derive {n : Nat} (rows : List (Bound (Fin n))) : List (Fin n) → List (Fin n)
+  | [] => []
+  | i::seen => affectedBy i rows ++ derive rows seen
+
+private theorem mem_derive {n : Nat} (rows : List (Bound (Fin n))) (seen : List (Fin n)) (j : Fin n) :
+    j ∈ derive rows seen ↔ ∃ i ∈ seen, j ∈ affectedBy i rows := by
+  induction seen with
+  | nil => simp [derive]
+  | cons i rest ih =>
+    simp only [derive,List.mem_append,ih]
+    constructor
+    · rintro (first | ⟨v,mem,found⟩)
+      · exact ⟨i,List.mem_cons_self,first⟩
+      · exact ⟨v,List.mem_cons_of_mem _ mem,found⟩
+    · rintro ⟨v,mem,found⟩
+      rcases List.mem_cons.mp mem with rfl | rest
+      · exact Or.inl found
+      · exact Or.inr ⟨v,rest,found⟩
+
+def component {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) : List (Fin n) :=
+  ConstraintWorklist.close (derive rows) (List.finRange n) [seed]
+
+theorem component_has_seed {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) :
+    seed ∈ component rows seed :=
+  (ConstraintWorklist.closed (derive rows) (List.finRange n) [seed]).1
+    (by simp)
+
+theorem component_is_closed {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (b : Bound (Fin n)) (used : b ∈ rows) (i j : Fin n)
+    (inComponent : i ∈ component rows seed) (fromI : i ∈ support b) (toJ : j ∈ support b) :
+    j ∈ component rows seed := by
+  apply (ConstraintWorklist.closed (derive rows)
+    (List.finRange n) [seed]).2.2
+  · exact (mem_derive rows _ _).mpr ⟨i,inComponent,(affected_iff rows i j).mpr ⟨b,used,fromI,toJ⟩⟩
+  · exact List.mem_append_right _ (List.mem_finRange j)
+
+theorem component_is_least {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (P : Fin n → Prop) (start : P seed)
+    (closed : ∀ b ∈ rows, ∀ i ∈ support b, P i → ∀ j ∈ support b, P j) :
+    ∀ j ∈ component rows seed, P j := by
+  apply ConstraintWorklist.preserves (derive rows)
+    (List.finRange n) [seed] P
+  · intro i same
+    have eq : i = seed := by simpa using same
+    exact eq ▸ start
+  · intro seen good j reachable
+    obtain ⟨i,inside,new⟩ := (mem_derive rows _ _).mp reachable
+    obtain ⟨b,used,fromI,toJ⟩ := (affected_iff rows i j).mp new
+    exact closed b used i fromI (good i inside) j toJ
+
+def maskOf {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) : Fin n → Bool :=
+  fun i => hasIndex i (component rows seed)
+
+def insideRows {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) :
+    List (Bound (Fin n)) := rows.filter fun b => !exterior (maskOf rows seed) b
+
+def outsideRows {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) :
+    List (Bound (Fin n)) := rows.filter (exterior (maskOf rows seed))
+
+theorem inside_rows_do_not_use_the_exterior {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (b : Bound (Fin n)) (inner : b ∈ insideRows rows seed) :
+    exterior (fun i => !(maskOf rows seed i)) b = true := by
+  classical
+  obtain ⟨written,notOutside⟩ := List.mem_filter.mp inner
+  have bad := (Bool.not_eq_true' _).mp notOutside
+  have someUsed : ∃ i ∈ support b, maskOf rows seed i = true := by
+    by_cases existsHit : ∃ i ∈ support b, maskOf rows seed i = true
+    · exact existsHit
+    · have allOutside : ∀ i ∈ support b, maskOf rows seed i = false := by
+        intro i member
+        cases h : maskOf rows seed i with
+        | false => rfl
+        | true => exact False.elim (existsHit ⟨i,member,h⟩)
+      have good := (exterior_iff_support _ _).mpr allOutside
+      rw [good] at bad
+      contradiction
+  obtain ⟨i,fromI,placed⟩ := someUsed
+  apply (exterior_iff_support _ _).mpr
+  intro j toJ
+  have inComp : i ∈ component rows seed :=
+    (has_index_exact _ _).mp placed
+  have outComp := component_is_closed rows seed b written i j inComp fromI toJ
+  simp [maskOf,(has_index_exact _ _).mpr outComp]
+
+def splice {n : Nat} (mask : Fin n → Bool) (base inside : Assignment n) : Assignment n :=
+  fun p i => if mask i then inside p i else base p i
+
+private theorem splice_exterior {n : Nat} (mask : Fin n → Bool) (base inside : Assignment n) :
+    keepsOutside mask base (splice mask base inside) := by
+  intro p i h
+  simp [splice,h]
+
+private theorem splice_interior {n : Nat} (mask : Fin n → Bool) (base inside : Assignment n) :
+    keepsOutside (fun i => !mask i) inside (splice mask base inside) := by
+  intro p i h
+  have yes : mask i = true := by cases c : mask i <;> simp_all
+  simp [splice,yes]
+
+private theorem splice_coherent {n : Nat} (mask : Fin n → Bool) (base inside : Assignment n)
+    (outside : OutsideCoherent mask base) (localModel : Intro.Compatible inside) :
+    Intro.Compatible (splice mask base inside) := by
+  intro i c k q fit
+  cases h : mask i with
+  | false =>
+    have avail : Probe.holdsAt c k (base .producer i) q := by simpa [splice,h] using fit
+    have kept := outside i h c k q avail
+    simpa [splice,h] using kept
+  | true =>
+    have avail : Probe.holdsAt c k (inside .producer i) q := by simpa [splice,h] using fit
+    have kept := localModel i c k q avail
+    simpa [splice,h] using kept
+
+/-- Every ordinary signed row joins all slots that occur in it, including
+contravariant and nested record occurrences. Connected components therefore
+split the constraint problem without any type-specific recognizer. -/
+theorem automatic_component_fibre_exact {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (base : Assignment n) (ext : OutsideCoherent (maskOf rows seed) base) :
+    HasModel (maskOf rows seed) base rows ↔
+      (∀ b ∈ outsideRows rows seed, Apply.Holds base b) ∧
+      SignedCut.RowsSatisfiable (insideRows rows seed) := by
+  constructor
+  · rintro ⟨a,fixed,coherent,holds⟩
+    refine ⟨?_,a,coherent,?_⟩
+    · intro b outer
+      obtain ⟨written,safe⟩ := List.mem_filter.mp outer
+      exact (exterior_holds_exact _ base a fixed b safe).mp (holds b written)
+    · intro b inner
+      exact holds b (List.mem_filter.mp inner).1
+  · rintro ⟨outside,inside,coherent,holds⟩
+    let a := splice (maskOf rows seed) base inside
+    have kept := splice_exterior (maskOf rows seed) base inside
+    refine ⟨a,kept,splice_coherent _ _ _ ext coherent,?_⟩
+    intro b written
+    cases side : exterior (maskOf rows seed) b with
+    | true =>
+      exact (exterior_holds_exact _ base a kept b side).mpr
+        (outside b (List.mem_filter.mpr ⟨written,side⟩))
+    | false =>
+      have used : b ∈ insideRows rows seed := List.mem_filter.mpr ⟨written,by simp [side]⟩
+      have safe := inside_rows_do_not_use_the_exterior rows seed b used
+      exact (exterior_holds_exact _ inside a (splice_interior _ _ _) b safe).mpr (holds b used)
+
+/-- Without prescribing the exterior, the very same automatic partition
+factors existence of a finite model into the two independent problems. -/
+theorem automatic_component_exact {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) :
+    SignedCut.RowsSatisfiable rows ↔
+      SignedCut.RowsSatisfiable (outsideRows rows seed) ∧
+      SignedCut.RowsSatisfiable (insideRows rows seed) := by
+  constructor
+  · rintro ⟨a,coherent,holds⟩
+    exact ⟨⟨a,coherent,fun b mem => holds b (List.mem_filter.mp mem).1⟩,
+           ⟨a,coherent,fun b mem => holds b (List.mem_filter.mp mem).1⟩⟩
+  · rintro ⟨⟨base,coherent,outer⟩,inner⟩
+    have ext : OutsideCoherent (maskOf rows seed) base := fun i _ => coherent i
+    obtain ⟨a,_,good,solves⟩ := (automatic_component_fibre_exact rows seed base ext).mpr ⟨outer,inner⟩
+    exact ⟨a,good,solves⟩
+
+
+
+structure Partition (n : Nat) where
+  factors : List (List (Bound (Fin n)))
+  closed : List (Bound (Fin n))
+
+private def remaining {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (later : List (Fin n)) : List (Fin n) :=
+  later.filter fun v => !maskOf rows seed v
+
+/-- Traverse every component, removing the seed and all its connected
+variables in each nonempty round. The bound is the original slot count. -/
+private def factorAllFrom {n : Nat} : Nat → List (Fin n) → List (Bound (Fin n)) → Partition n
+  | 0,_,rows | _,[],rows => ⟨[],rows⟩
+  | k+1,seed::later,rows =>
+    let rest := factorAllFrom k (remaining rows seed later) (outsideRows rows seed)
+    ⟨insideRows rows seed :: rest.factors,rest.closed⟩
+
+def factorAll {n : Nat} (rows : List (Bound (Fin n))) : Partition n :=
+  factorAllFrom n (List.finRange n) rows
+
+private theorem factor_all_from_exact {n : Nat} (k : Nat) (active : List (Fin n))
+    (rows : List (Bound (Fin n))) :
+    let result := factorAllFrom k active rows
+    SignedCut.RowsSatisfiable rows ↔ SignedCut.RowsSatisfiable result.closed ∧
+      ∀ r ∈ result.factors, SignedCut.RowsSatisfiable r := by
+  induction k generalizing active rows with
+  | zero => simp [factorAllFrom]
+  | succ k ih =>
+    cases active with
+    | nil => simp [factorAllFrom]
+    | cons i later =>
+      let rest := factorAllFrom k (remaining rows i later) (outsideRows rows i)
+      change SignedCut.RowsSatisfiable rows ↔ SignedCut.RowsSatisfiable rest.closed ∧
+        ∀ r ∈ (insideRows rows i :: rest.factors), SignedCut.RowsSatisfiable r
+      rw [automatic_component_exact rows i]
+      have eqn := ih (remaining rows i later) (outsideRows rows i)
+      change SignedCut.RowsSatisfiable (outsideRows rows i) ↔
+        SignedCut.RowsSatisfiable rest.closed ∧
+        ∀ r ∈ rest.factors, SignedCut.RowsSatisfiable r at eqn
+      rw [eqn]
+      simp only [List.forall_mem_cons]
+      constructor
+      · rintro ⟨⟨closer,recursed⟩,inner⟩
+        exact ⟨closer,inner,recursed⟩
+      · rintro ⟨closer,inner,recursed⟩
+        exact ⟨⟨closer,recursed⟩,inner⟩
+
+theorem factor_all_exact {n : Nat} (rows : List (Bound (Fin n))) :
+    SignedCut.RowsSatisfiable rows ↔ SignedCut.RowsSatisfiable (factorAll rows).closed ∧
+      ∀ r ∈ (factorAll rows).factors, SignedCut.RowsSatisfiable r :=
+  factor_all_from_exact n (List.finRange n) rows
+
+private theorem factor_all_leaves_closed {n : Nat} (k : Nat) (active : List (Fin n))
+    (rows : List (Bound (Fin n))) (enough : active.length ≤ k)
+    (covers : ∀ b ∈ rows, support b ⊆ active) :
+    ∀ b ∈ (factorAllFrom k active rows).closed, exterior (fun _ => true) b = true := by
+  induction k generalizing active rows with
+  | zero =>
+    have empty : active = [] := List.length_eq_zero_iff.mp (by omega)
+    subst active
+    intro b written
+    apply (exterior_iff_support _ _).mpr
+    intro j occurrence
+    exact False.elim (List.not_mem_nil (covers b written occurrence))
+  | succ k ih =>
+    cases active with
+    | nil =>
+      intro b written
+      apply (exterior_iff_support _ _).mpr
+      intro j occurrence
+      exact False.elim (List.not_mem_nil (covers b written occurrence))
+    | cons i later =>
+      have length : (remaining rows i later).length ≤ k :=
+        Nat.le_trans (List.length_filter_le _ _) (by simpa using enough)
+      have sub : ∀ b ∈ outsideRows rows i, support b ⊆ remaining rows i later := by
+        intro b mem j used
+        obtain ⟨written,untouched⟩ := List.mem_filter.mp mem
+        have outside : maskOf rows i j = false := (exterior_iff_support _ _).mp untouched j used
+        have inside : maskOf rows i i = true := (has_index_exact _ _).mpr (component_has_seed rows i)
+        apply List.mem_filter.mpr
+        refine ⟨?_,by simp [outside]⟩
+        rcases List.mem_cons.mp (covers b written used) with rfl|tail
+        · rw [inside] at outside
+          contradiction
+        · exact tail
+      exact ih (remaining rows i later) (outsideRows rows i) length sub
+
+theorem factor_all_closed_residue {n : Nat} (rows : List (Bound (Fin n))) :
+    ∀ b ∈ (factorAll rows).closed, exterior (fun _ => true) b = true :=
+  factor_all_leaves_closed n (List.finRange n) rows (by simp) (fun _ _ _ _ => List.mem_finRange _)
+
+#print axioms factorAll
+#print axioms factor_all_exact
+#print axioms factor_all_closed_residue
+
+
+#print axioms component
+#print axioms automatic_component_fibre_exact
+
+end Yulang.Goal.ConstraintLanguage.ResidualComponents
