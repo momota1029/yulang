@@ -1540,4 +1540,125 @@ theorem higher_order_bad_fixed_result_has_no_type :
 
 end HigherOrder
 
+namespace TwoPort
+private abbrev contract : Signature := ⟨3,.arrow (.record [(0,.param 0),
+  (1,.arrow (.param 0) (.param 0)),(2,.arrow (.param 0) (.arrow (.arrow (.param 1) (.param 2)) (.param 0))),
+  (3,.arrow (.param 0) (.arrow (.param 1) (.param 0))),(4,.param 2)]) .unit⟩
+private abbrev env (d r : AnnotationTy (Fin 0)) : Env :=
+  ⟨[contract,⟨0,.record [(9,.never),(10,.arrow d r),(11,.arrow .int .never)]⟩],[]⟩
+private abbrev map := Expr.lam (.field (.var 0) 9)
+private abbrev reader := Expr.lam (.field (.var 0) 10)
+private abbrev extra := Expr.lam (.field (.var 0) 11)
+private abbrev choose := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev argument := Expr.record [(0,.var 2),(1,map),(2,reader),(3,extra),(4,.lit .unit)]
+private abbrev lambdaBody : Expr := .app choose argument
+private abbrev term : Expr := .lam lambdaBody
+
+private abbrev domain : AnnotationTy (Fin 0) := .arrow .int .unit
+private abbrev innerDemand : Demand := .arrow .int .unit
+private abbrev seedType : MonoTy := .record (.cons 9 .never (.cons 10 (.arrow innerDemand .never) (.cons 11 (.arrow .int .never) .nil)))
+
+theorem open_result_higher_order_independently_typed :
+    Typing (env domain .never) term (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: (env domain .never).locals.map Binding.signature
+  let p := seedType
+  let d := PolarView.demandView p
+  let bound : Demand := .record (.cons 0 d (.cons 1 (.arrow p d) (.cons 2 (.arrow p (.arrow (.arrow .int .unit) d)) (.cons 3 (.arrow p (.arrow .int d)) (.cons 4 .unit .nil)))))
+  let actual : MonoTy := .record (.cons 0 p (.cons 1 (.arrow d p)
+    (.cons 2 (.arrow d (.arrow innerDemand .never)) (.cons 3 (.arrow d (.arrow .int .never)) (.cons 4 .unit .nil)))))
+  let a (i : Fin 3) : MonoTy := if i.val = 0 then p else if i.val = 1 then .int else .unit
+  let assignment : (q : Polarity) → Fin 3 → Ty Empty q := fun q i => match q with
+    | .producer => a i | .demand => PolarView.demandView (a i)
+  have use : Signature.Instance contract (.arrow bound .unit) := by
+    refine ⟨assignment,fun i => PolarView.demandView_guarantees (a i),?_,rfl⟩
+    intro z hz; exact False.elim (List.not_mem_nil hz)
+  have f : LocalTyping [] ctx (.var 1) (.arrow bound .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature use)
+  have selected : LocalTyping [] ctx choose (.arrow bound .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have initial : LocalTyping [] ctx (.var 2) p :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance
+      (.record [(9,.never),(10,.arrow domain .never),(11,.arrow .int .never)])))
+  have x : LocalTyping [] (.parameter d::ctx) (.var 0) p :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees p))
+  have stepped : LocalTyping [] ctx map (.arrow d p : MonoTy) :=
+    LocalTyping.lam (LocalTyping.subsume
+      (LocalTyping.field (LocalTyping.subsume x (RecordOrder.singletonProjection _ 9 .never rfl)))
+      (Order.never_is_bottom _))
+  have opened : LocalTyping [] ctx reader (.arrow d (.arrow innerDemand .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field
+      (LocalTyping.subsume x (RecordOrder.singletonProjection _ 10 _ rfl)))
+  have separate : LocalTyping [] ctx extra (.arrow d (.arrow .int .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field
+      (LocalTyping.subsume x (RecordOrder.singletonProjection _ 11 _ rfl)))
+  have constructed : LocalTyping [] ctx argument actual :=
+    LocalTyping.record (FieldsTyping.cons initial
+      (FieldsTyping.cons stepped (FieldsTyping.cons opened (FieldsTyping.cons separate (FieldsTyping.cons (LocalTyping.lit (value := .unit)) FieldsTyping.nil)))))
+  exact LocalTyping.lam (LocalTyping.app selected (LocalTyping.check constructed
+    ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+
+
+private def residualFor (d r : AnnotationTy (Fin 0)) : Option Scheme :=
+  (SharedSourceChecksC711.raw (env d r) term).bind GraphNormalize.working
+
+#guard (residualFor domain .never).any GraphNormalize.exactOutputGrammar
+#guard (residualFor domain .never).bind OpenOutputTrace.decision == some true
+#guard (residualFor (.arrow .int .bool) .never).bind OpenOutputTrace.decision == some false
+#guard (Impl.infer (env domain .never) term).isOk
+
+set_option maxRecDepth 8192 in
+theorem both_open_ports_return_a_sound_principal_scheme :
+    ∃ s, Impl.infer (env domain .never) term = .ok s ∧ (∃ u,s.Instance u) ∧
+      (∀ u,s.Instance u → Typing (env domain .never) term u) ∧
+      ∀ t, Typing (env domain .never) term t → ∃ u,s.Instance u ∧ Subtype u t := by
+  have shape : (residualFor domain .never).any GraphNormalize.exactOutputGrammar = true := by cbv
+  have plain : MixedMono.Plain (env domain .never) [] term :=
+    (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  have cond : ∀ r, (SharedSourceChecksC711.raw (env domain .never) term).bind GraphNormalize.working = some r →
+      GraphNormalize.exactOutputGrammar r = true := by
+    intro r seen
+    have joined : residualFor domain .never = some r := seen
+    simpa [joined,Option.any] using shape
+  obtain ⟨s,got⟩ := GraphRuntimeC712.complete_output_graph_lambda (env domain .never)
+    lambdaBody _ plain open_result_higher_order_independently_typed cond
+  obtain ⟨has,good⟩ := Impl.implemented_returns_are_sound _ _ _ got
+  exact ⟨s,got,has,good,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+theorem seeded_unit_cannot_satisfy_the_bool_result_requirement :
+    ¬ ∃ t, Typing (env (.arrow .int .bool) .never) term t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · exact lifts_trace_residual _ _ false (by cbv)
+
+#print axioms open_result_higher_order_independently_typed
+#print axioms both_open_ports_return_a_sound_principal_scheme
+#print axioms seeded_unit_cannot_satisfy_the_bool_result_requirement
+
+private def sameVariable (mustReturn : Demand) : Scheme :=
+  ⟨3,[
+    .accepts (MonomorphicCtor.liftClosed (.arrow (.arrow .int mustReturn) .never : MonoTy)) (.param 0),
+    .accepts (.param 0) (.arrow (.arrow (.param 1) (.param 1)) (.param 2))],
+    .param 1⟩
+
+/-- The input pressure comes from the caller, not a preselected
+argument type; the accepted packet still exports its original slot. -/
+theorem coupled_port_check_is_positive : ∃ t, (sameVariable .int).Instance t := by
+  have decided : OpenOutputTrace.decision (sameVariable .int) = some true := by cbv
+  exact (OpenOutputTrace.decision_exact _ _ decided).mp rfl
+
+theorem same_slot_cannot_receive_int_and_supply_bool :
+    ¬ ∃ t, (sameVariable .bool).Instance t := by
+  have decided : OpenOutputTrace.decision (sameVariable .bool) = some false := by cbv
+  exact fun h => Bool.false_ne_true ((OpenOutputTrace.decision_exact _ _ decided).mpr h)
+
+#print axioms coupled_port_check_is_positive
+#print axioms same_slot_cannot_receive_int_and_supply_bool
+
+end TwoPort
+
 end Yulang.Goal.MixedArrowCycle
