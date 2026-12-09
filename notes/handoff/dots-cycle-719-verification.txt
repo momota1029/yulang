@@ -1,0 +1,74 @@
+C719 Yulang / I-148 verification
+Code pin: 4a2a990315779d8e7a0b2a894528645df5b72e3b; goal tree: 1a1b05e8402e9766c9aa843fa85b490e3f72226c.
+Publication: momota1029/yulang, work/dots-main only. Expected-head, non-force change; branch, Git tree and exact blobs read back.
+Integration pin: e7a8e9689b2114dafbedaffed2b3592f4dc215f0; standing blob 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb, active I-148 inbox blob f4a477b10ff91f859983c15db13acfa77b224896.
+Fresh exact Goal source: 175 work-branch plus 8 integration-only files, 183 byte hashes checked.
+Composite manifest SHA-256: 0a9a5a7b895f23dcc6aa307b54a383620ad8fcdbd17e20833327220405e12da3
+Changed existing Goal files only:
+  FiniteGraphPacket.lean: ca79122bd7bbaf41daa39fc72f792e9372a63a02 (209757 bytes).
+  GraphClosedCallChecksC712.lean: 96e3dd4e96c8081f0efb76e5a1df6157106a93c9 (85160 bytes).
+No Lean modules added. The old lean/ tree and effects were not edited or rebuilt. No hosted CI claim.
+
+Lean 4.35.0; strict imports and tests
+  cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.GraphClosedCallChecksC712
+    Exact staging PASS, exit 0, 117 jobs
+    Git byte replay PASS, exit 0, 117 jobs
+  cd goal && lake build (fresh reconstructed pin): PASS, exit 0, 181 jobs
+  lake env lean --trust=0 -DwarningAsError=true [exact FiniteGraphPacket source]: PASS, exit 0
+  lake env lean --trust=0 -DwarningAsError=true Goal/GraphClosedCallChecksC712.lean: PASS, exit 0
+  Independent public audit (same options, exact staging): PASS, exit 0
+  Independent public audit (same options, Git byte replay): PASS, exit 0
+  Executable positive actual higher-order sources (fixed sibling and same-slot sibling): PASS, exit 0
+  Executable negative actual higher-order sources (conflicting shared input or fixed result): PASS, exit 0
+  Goal.Smoke retains the declarative (Int & (Int → Bool)) → Bool self-application, its actual acceptance, and the unbound negative.
+
+Guard checks (exact source staging; execution checks, not substitutes for the proofs):
+  mixed: 480 guard checks, exit 0
+  record: 400 guard checks, exit 0
+  open: 1019 guard checks, exit 0
+  additive: 1516 guard checks, exit 0
+  higher mixed: 362 independent generated packets, 108 predicted accepting, 21 batches, PASS, exit 0
+  Reversed-call cascades: at depths 3, 7, 13, 24 and 40; positive, late Bool, and remove-one-edge controls PASS, exit 0
+  Earlier actual arrivals controls including six-depth 1/2/4/8/12/19 packet batch: PASS, exit 0
+  Separate unpublished prototype (neither production behavior nor fixed-pin gate):
+    local two-port semantics PASS, exit 0; exact candidate core PASS, exit 0; runtime focus PASS, exit 0, 112 jobs
+    both-live-port actual sound/principal and untypable controls PASS, exit 0; same physical slot PASS, exit 0
+    362 earlier higher-order cases rerun on the unpublished candidate PASS, exit 0
+    400 record cases rerun on the unpublished candidate PASS, exit 0; integrated focused package PASS, exit 0, 117 jobs
+
+Frozen SHA-256
+  Goal/Spec.lean: f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean: 34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  Goal/Effects.lean: 44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb
+  lakefile.toml: f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain: ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+  Exactly one source proof hole, Goal/Main.lean:11, pre-existing. No sorry/admit/native_decide/new axiom in the changed modules.
+  Full completeness is not proved. Existing complete→principal reduction and unconditional success soundness remain intact.
+
+Independent declaration audit (staging or Git byte replay as available):
+  Yulang.Goal.MixedArrowCycle.mixed_state_source_returns_sound_principal: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.mixed_self_state_independently_typed: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.mixed_state_wrong_result_has_no_type: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.boxed_state_wrong_field_type_has_no_type: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.paired_state_wrong_second_field_has_no_type: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.empty_state_does_not_erase_record_head: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.empty_state_can_fill_a_required_record_field: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.OpenOutputTrace.read_preserves_instances: [propext, Quot.sound]
+  Yulang.Goal.OpenOutputTrace.exact_of_derivative_closure: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.OpenOutputTrace.decision: [propext, Quot.sound]
+  Yulang.Goal.OpenOutputTrace.decision_exact: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.GraphRuntimeC712.complete_output_graph_lambda: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.Impl.implemented_returns_are_sound: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.ApplyPrincipal.returned_is_principal: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.RemainingC709.fixed_goal_iff_completeness: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.Impl.infer: [propext, Quot.sound]
+  Yulang.Goal.main: [propext, sorryAx, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.HigherOrder.higher_order_state_independently_typed: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.HigherOrder.higher_order_source_returns_sound_principal: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.HigherOrder.higher_order_incompatible_shared_argument_has_no_type: [propext, Classical.choice, Quot.sound]
+  Yulang.Goal.MixedArrowCycle.HigherOrder.higher_order_bad_fixed_result_has_no_type: [propext, Classical.choice, Quot.sound]
+
+Usage quota remaining: unknown.
+
+Actual cycle UTC start 2026-12-09T05:30:00.759Z, terminal preparation 2026-12-09T06:20:01.899Z, elapsed 50.02 min.
