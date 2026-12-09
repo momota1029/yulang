@@ -5374,6 +5374,22 @@ private theorem standard_arc_valid {n : Nat} (es : List (Edge n)) (a : Assignmen
   exact reach_valid _ a good preserves _ _
     (graph_transition_sound _ _ included (.seed List.mem_cons_self))
 
+private theorem hinted_arc_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (a : Assignment n) (good : Intro.Compatible a)
+    (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (arc : Change n) (written : arc ∈ hintedTransitions es cs) :
+    Arrives a arc.1.1 arc.1.2 → Arrives a arc.2.1 arc.2.2 := by
+  intro yes
+  rcases List.mem_append.mp written with prior | viaCallback
+  · rcases List.mem_append.mp prior with ordinary | additional
+    · exact standard_arc_valid es a good typed arc ordinary yes
+    · obtain ⟨v,_,source⟩ := List.mem_flatMap.mp additional
+      obtain ⟨⟨i,j⟩,moved,rfl⟩ := List.mem_map.mp source
+      exact copy_pressure_valid es cs a good typed copies (i,j) moved v yes
+  · exact callback_transition_valid es cs a good typed copies arc viaCallback yes
+
+
 private theorem hinted_points_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
     (a : Assignment n) (good : Intro.Compatible a)
     (typed : ∀ e ∈ es, Apply.Holds a e.bound)
@@ -5383,14 +5399,7 @@ private theorem hinted_points_valid {n : Nat} (es : List (Edge n)) (cs : List (C
   apply pending_sound _ _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ inTrace
   · rintro ⟨⟨i,sign⟩,t⟩ written
     exact reach_valid es a good typed _ _ (.seed ((seed_points_iff es i sign t).mp written))
-  · intro arc written yes
-    rcases List.mem_append.mp written with prior | viaCallback
-    · rcases List.mem_append.mp prior with ordinary | additional
-      · exact standard_arc_valid es a good typed arc ordinary yes
-      · obtain ⟨v,_,source⟩ := List.mem_flatMap.mp additional
-        obtain ⟨⟨i,j⟩,moved,rfl⟩ := List.mem_map.mp source
-        exact copy_pressure_valid es cs a good typed copies (i,j) moved v yes
-    · exact callback_transition_valid es cs a good typed copies arc viaCallback yes
+  · exact hinted_arc_valid es cs a good typed copies
 
 private theorem point_of_trace {n : Nat} (points : List (Point n)) (i : Port n) (t : MonoTy)
     (seen : t ∈ arrivalsAt points i) : (i,t) ∈ points := by
@@ -5447,14 +5456,10 @@ private def necessaryPressure {n : Nat} (points : List (Point n)) : Edge n → B
   | .subCall i k _ => (arrivalsAt points (pos i)).all (checkSubtypeInputs (arrivalsAt points (neg k)))
   | _ => true
 
-private theorem assignment_passes_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
-    (cs : List (CopyOrigin n)) (good : Intro.Compatible a)
-    (valid : ∀ e ∈ es, Apply.Holds a e.bound)
-    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home)) :
-    es.all (necessaryPressure (hintedPoints es cs)) = true := by
-  have arrivals (i : Port n) (t : MonoTy)
-      (seen : t ∈ arrivalsAt (hintedPoints es cs) i) : Arrives a i t :=
-    hinted_points_valid es cs a good valid copies (i,t) (point_of_trace _ _ _ seen)
+private theorem verified_trace_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
+    (points : List (Point n)) (valid : ∀ e ∈ es, Apply.Holds a e.bound)
+    (arrivals : ∀ i t, t ∈ arrivalsAt points i → Arrives a i t) :
+    es.all (necessaryPressure points) = true := by
   apply List.all_eq_true.mpr
   intro edge present
   cases edge with
@@ -5474,6 +5479,16 @@ private theorem assignment_passes_pressure {n : Nat} (a : Assignment n) (es : Li
       (fun c d approved => arrivals (pos i) t inList c d (required c d approved))
       (fun x used => arrivals (neg k) x used)
   | _ => rfl
+
+private theorem assignment_passes_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
+    (cs : List (CopyOrigin n)) (good : Intro.Compatible a)
+    (valid : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home)) :
+    es.all (necessaryPressure (hintedPoints es cs)) = true := by
+  have arrivals (i : Port n) (t : MonoTy)
+      (seen : t ∈ arrivalsAt (hintedPoints es cs) i) : Arrives a i t :=
+    hinted_points_valid es cs a good valid copies (i,t) (point_of_trace _ _ _ seen)
+  exact verified_trace_pressure a es (hintedPoints es cs) valid arrivals
 
 private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters))
     (cs : List (CopyOrigin s.parameters))
@@ -5508,15 +5523,12 @@ private def callbackPressure {n : Nat} (es : List (Edge n)) (cs : List (CopyOrig
 
 /-- A closed callback's written demands on a symbolic argument may
 refute a model only when a concrete necessary lower violates them. -/
-private theorem assignment_passes_callback_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
-    (cs : List (CopyOrigin n)) (good : Intro.Compatible a)
+private theorem verified_trace_callback {n : Nat} (a : Assignment n) (es : List (Edge n))
+    (cs : List (CopyOrigin n)) (points : List (Point n)) (good : Intro.Compatible a)
     (typed : ∀ e ∈ es, Apply.Holds a e.bound)
-    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home)) :
-    callbackPressure es cs (hintedPoints es cs) = true := by
-  let points := hintedPoints es cs
-  have arriving (i : Port n) (t : MonoTy)
-      (seen : t ∈ arrivalsAt points i) : Arrives a i t :=
-    hinted_points_valid es cs a good typed copies (i,t) (point_of_trace _ _ _ seen)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (arriving : ∀ i t, t ∈ arrivalsAt points i → Arrives a i t) :
+    callbackPressure es cs points = true := by
   unfold callbackPressure
   apply List.all_eq_true.mpr
   intro seed present
@@ -5545,6 +5557,17 @@ private theorem assignment_passes_callback_pressure {n : Nat} (a : Assignment n)
         intro t found
         exact (GroundCheck.accepts_iff _ _).mpr (arriving (pos i) t found CastTable.empty d holds)
   | _ => rfl
+
+private theorem assignment_passes_callback_pressure {n : Nat} (a : Assignment n) (es : List (Edge n))
+    (cs : List (CopyOrigin n)) (good : Intro.Compatible a)
+    (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home)) :
+    callbackPressure es cs (hintedPoints es cs) = true := by
+  let points := hintedPoints es cs
+  have arriving (i : Port n) (t : MonoTy)
+      (seen : t ∈ arrivalsAt points i) : Arrives a i t :=
+    hinted_points_valid es cs a good typed copies (i,t) (point_of_trace _ _ _ seen)
+  exact verified_trace_callback a es cs points good typed copies arriving
 
 private theorem model_passes_callback_pressure (s : Scheme) (es : List (Edge s.parameters))
     (cs : List (CopyOrigin s.parameters))
@@ -5900,6 +5923,335 @@ private theorem projected_decision_exact (s : Scheme) (answer : Bool)
 #print axioms written_pass_valid
 #print axioms projected_decision_exact
 
+/-- A single actual call supplies an authored symbolic value to the formal
+slot of another authored function. Neither endpoint is independently guessed. -/
+private structure OpenPass (n : Nat) where
+  value : CopyOrigin n
+  callee : CopyOrigin n
+  receiver : Fin n
+  argument : Fin n
+  result : Fin n
+  formal : Fin n
+  returned : Fin n
+
+private def OpenPass.asCopy {n : Nat} (p : OpenPass n) : CopyOrigin n :=
+  ⟨p.formal,p.value.producer⟩
+
+private def bindingFlow {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) :
+    List (Port n × Port n) :=
+  relayOnly es ++ copyPressure es cs
+
+private def reachedFrom {n : Nat} (edges : List (Port n × Port n)) (c : CopyOrigin n)
+    (target : Port n) : Bool :=
+  containsPoint (closePending edges.length edges [neg c.home]) target
+
+private def symbolicPasses {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) :
+    List (OpenPass n) :=
+  let flow := bindingFlow es cs
+  cs.flatMap (fun callee =>
+    match callee.producer with
+    | .arrow (.param formal) (.param returned) =>
+      es.flatMap (fun e => match e with
+        | .subCall fn arg out =>
+          if reachedFrom flow callee (pos fn) then
+            cs.filterMap (fun cargo => match cargo.producer with
+              | .arrow .. => if reachedFrom flow cargo (neg arg) then
+                  some ⟨cargo,callee,fn,arg,out,formal,returned⟩
+                else none
+              | _ => none)
+          else []
+        | _ => [])
+    | _ => [])
+
+private theorem reached_from_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (a : Assignment n) (good : Intro.Compatible a)
+    (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (seed : CopyOrigin n) (written : seed ∈ cs) (spot : Port n)
+    (moves : reachedFrom (bindingFlow es cs) seed spot = true) :
+    Carries a (copyValue a seed) spot := by
+  have inTrace := (containsPoint_iff _ _).mp moves
+  apply pending_sound _ _ _ (Carries a (copyValue a seed)) _ _ _ inTrace
+  · intro origin there
+    obtain rfl := List.mem_singleton.mp there
+    exact copies seed written
+  · intro edge belongs arrives
+    rcases List.mem_append.mp belongs with relay | copied
+    · exact relay_only_sound es a good typed (copyValue a seed) edge relay arrives
+    · exact copy_pressure_valid es cs a good typed copies edge copied (copyValue a seed) arrives
+
+private theorem symbolic_pass_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (a : Assignment n) (good : Intro.Compatible a)
+    (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (p : OpenPass n) (seen : p ∈ symbolicPasses es cs) :
+    Accepts CastTable.empty (copyValue a p.asCopy) (a .demand p.formal) ∧
+      Subtype (a .producer p.returned) (a .producer p.result) := by
+  obtain ⟨callee,written,calls⟩ := List.mem_flatMap.mp seen
+  generalize shape : callee.producer = ty at calls
+  cases ty <;> try contradiction
+  rename_i domain result
+  cases domain <;> try contradiction
+  rename_i formal
+  cases result <;> try contradiction
+  rename_i returned
+  obtain ⟨e,callUsed,values⟩ := List.mem_flatMap.mp calls
+  cases e <;> try contradiction
+  rename_i fn arg out
+  by_cases carrier : reachedFrom (bindingFlow es cs) callee (pos fn) = true
+  · simp only [carrier,ite_true] at values
+    obtain ⟨cargo,present,chosen⟩ := List.mem_filterMap.mp values
+    generalize cargoShape : cargo.producer = valueTy at chosen
+    cases valueTy <;> try contradiction
+    by_cases delivered : reachedFrom (bindingFlow es cs) cargo (neg arg) = true
+    · have exact : (⟨cargo,callee,fn,arg,out,formal,returned⟩ : OpenPass n) = p := by
+        simpa only [delivered,ite_true,Option.some.injEq] using chosen
+      subst p
+      have fnHas := reached_from_valid es cs a good typed copies callee written (pos fn) carrier
+      change Subtype (callee.producer.subst a) (a .producer fn) at fnHas
+      rw [shape] at fnHas
+      have actual : Subtype (a .producer fn) (.arrow (a .demand arg) (a .producer out)) := typed _ callUsed
+      have combined : Subtype (.arrow (a .demand formal) (a .producer returned))
+          (.arrow (a .demand arg) (a .producer out)) :=
+        fun c d pass => fnHas c d (actual c d pass)
+      exact ⟨FunctionOrder.sub_arrow_accepts_argument combined
+        (reached_from_valid es cs a good typed copies cargo present (neg arg) delivered),
+        FunctionOrder.sub_arrow_result combined⟩
+    · simp only [delivered] at chosen
+      contradiction
+  · simp only [carrier] at values
+    contradiction
+
+private def symbolicArcs {n : Nat} (es : List (Edge n)) (installed : List (OpenPass n)) :
+    List (Port n × Port n) :=
+  installed.flatMap (fun p =>
+    (pos p.returned,pos p.result) ::
+      copyFollow es (copyHeight p.value.producer) p.value.producer (neg p.formal))
+
+private def symbolPoints {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) (ps : List (OpenPass n)) :
+    List (Point n) :=
+  let ordinary := hintedTransitions es cs
+  let added := symbolicArcs es ps
+  let arrivals := (sourceCodes es).flatMap (fun t => added.map (fun (i,j) => ((i,t),(j,t))))
+  let arcs := ordinary ++ arrivals
+  closePending arcs.length arcs (seedPoints es)
+
+private theorem extended_symbolic_copies {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (ps : List (OpenPass n)) (links : ∀ p ∈ ps, p ∈ symbolicPasses es cs)
+    (a : Assignment n) (good : Intro.Compatible a) (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (x : CopyOrigin n) (inExt : x ∈ cs ++ ps.map OpenPass.asCopy) :
+    Accepts CastTable.empty (copyValue a x) (a .demand x.home) := by
+  rcases List.mem_append.mp inExt with old | new
+  · exact copies x old
+  · obtain ⟨p,found,rfl⟩ := List.mem_map.mp new
+    exact (symbolic_pass_valid es cs a good typed copies p (links p found)).1
+
+private theorem symbolic_arc_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (ps : List (OpenPass n)) (links : ∀ p ∈ ps, p ∈ symbolicPasses es cs)
+    (a : Assignment n) (good : Intro.Compatible a) (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (arc : Port n × Port n) (used : arc ∈ symbolicArcs es ps) (t : MonoTy) :
+    Arrives a arc.1 t → Arrives a arc.2 t := by
+  obtain ⟨p,there,within⟩ := List.mem_flatMap.mp used
+  have witnessed := symbolic_pass_valid es cs a good typed copies p (links p there)
+  rcases List.mem_cons.mp within with rfl | forward
+  · exact fun small c demand accepted => small c demand (witnessed.2 c demand accepted)
+  · exact copy_follow_valid es a good typed (copyHeight p.value.producer) p.value.producer
+      (neg p.formal) witnessed.1 arc forward t
+
+private theorem symbol_points_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (ps : List (OpenPass n)) (links : ∀ p ∈ ps, p ∈ symbolicPasses es cs)
+    (a : Assignment n) (good : Intro.Compatible a) (typed : ∀ e ∈ es, Apply.Holds a e.bound)
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
+    (point : Point n) (seen : point ∈ symbolPoints es (cs ++ ps.map OpenPass.asCopy) ps) :
+    Arrives a point.1 point.2 := by
+  apply pending_sound _ _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ seen
+  · rintro ⟨⟨i,sign⟩,t⟩ inSeeds
+    exact reach_valid es a good typed _ _ (.seed ((seed_points_iff es i sign t).mp inSeeds))
+  · intro arc included first
+    rcases List.mem_append.mp included with usual | symbolic
+    · exact hinted_arc_valid es (cs ++ ps.map OpenPass.asCopy) a good typed
+        (extended_symbolic_copies es cs ps links a good typed copies) arc usual first
+    · obtain ⟨t,_,inTable⟩ := List.mem_flatMap.mp symbolic
+      obtain ⟨⟨i,j⟩,written,rfl⟩ := List.mem_map.mp inTable
+      exact symbolic_arc_valid es cs ps links a good typed copies (i,j) written t first
+
+private def formsAt {n : Nat} (points : List (Point n)) (i : Fin n) (types : List MonoTy) :
+    Option ClosedCallDomain :=
+  match types with
+  | [] => none
+  | _ => some (chosen ((types ++ arrivalsAt points (neg i) ++ arrivalsAt points (pos i)).eraseDups))
+
+private def symbolicPins {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
+    (paths : List (FieldPass n)) (links : List (OpenPass n)) (points : List (Point n)) :
+    Fin n → Option ClosedCallDomain :=
+  let base := basePins es cs points
+  let inputBase := projectedPins es cs paths points
+  let sites := links.flatMap (fun p =>
+    match p.value.producer with
+    | .arrow _ out => (copyCallSites es (neg p.formal)).map (fun (arg,dest) => (arg,dest,out))
+    | _ => [])
+  let innerResult : Fin n → List MonoTy := fun i => sites.filterMap (fun (_,dest,out) =>
+    if dest.val == i.val then CloseWrittenType.close (out.subst (pinType base)) else none)
+  let isInnerInput : Fin n → Bool := fun i => sites.any (fun (arg,_,_) => arg.val == i.val)
+  let leaf : Fin n → Option ClosedCallDomain := fun i =>
+    (formsAt points i (innerResult i)).orElse (fun _ =>
+      if links.any (fun p => p.returned.val == i.val || p.result.val == i.val) || isInnerInput i then
+        formsAt points i (arrivalsAt points (pos i) ++ arrivalsAt points (neg i))
+      else base i)
+  let formal : Fin n → Option ClosedCallDomain := fun i =>
+    let types := links.filterMap (fun p => if p.formal.val == i.val then
+      CloseWrittenType.close (p.value.producer.subst (pinType leaf)) else none)
+    (formsAt points i types).orElse (fun _ => leaf i)
+  fun i =>
+    let types := links.filterMap (fun p => if p.receiver.val == i.val then
+      CloseWrittenType.close (p.callee.producer.subst (pinType formal)) else none)
+    (formsAt points i types).orElse (fun _ =>
+      if links.any (fun p => p.formal.val == i.val || p.returned.val == i.val || p.result.val == i.val)
+        || isInnerInput i || !(innerResult i).isEmpty then
+        (formal i).orElse (fun _ => inputBase i)
+      else inputBase i)
+
+private structure SymbolicSearch (n : Nat) where
+  es : List (Edge n)
+  old : List (CopyOrigin n)
+  paths : List (FieldPass n)
+  links : List (OpenPass n)
+
+private def SymbolicSearch.initial {n : Nat} (g : SymbolicSearch n) : List (CopyOrigin n) :=
+  g.old ++ g.paths.map FieldPass.asCopy
+
+private def SymbolicSearch.extended {n : Nat} (g : SymbolicSearch n) : List (CopyOrigin n) :=
+  g.initial ++ g.links.map OpenPass.asCopy
+
+/-- Cheap authored gate for the direct version: a symbolic formal/result
+arrow arrives, and a record-returning closure is written at a real call's
+argument position. Exact binding links are checked only after this gate. -/
+private def directOpenMarker {n : Nat} (bounds : List (Bound (Fin n))) : Bool :=
+  (bounds.any (fun b => match b with
+    | .accepts (.arrow (.param _) (.param _)) (.param _) => true
+    | _ => false)) &&
+  bounds.any (fun b => match b with
+    | .accepts (.arrow _ (.record _)) (.param arg) =>
+      bounds.any (fun e => match e with
+        | .subtype (.param _) (.arrow (.param atInput) (.param _)) => arg.val == atInput.val
+        | _ => false)
+    | _ => false)
+
+private def readSymbolic (s : Scheme) : Option (SymbolicSearch s.parameters) := do
+  let origins := s.bounds.filterMap recordOrigin
+  if origins.isEmpty && !directOpenMarker s.bounds then none else
+    let (es,old) ← partialPinGraph (s.bounds.filter (fun b => (recordOrigin b).isNone))
+    let paths := origins.flatMap (writtenPasses es)
+    let links := symbolicPasses es (old ++ paths.map FieldPass.asCopy)
+    if links.isEmpty then none else some ⟨es,old,paths,links⟩
+
+private theorem read_symbolic_valid (s : Scheme) (g : SymbolicSearch s.parameters)
+    (read : readSymbolic s = some g) (a : Assignment s.parameters)
+    (good : Intro.Compatible a) (all : ∀ b ∈ s.bounds, Apply.Holds a b) :
+    (∀ e ∈ g.es, Apply.Holds a e.bound) ∧
+      (∀ p ∈ g.links, p ∈ symbolicPasses g.es g.initial) ∧
+      ∀ seed ∈ g.initial, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
+  let origins := s.bounds.filterMap recordOrigin
+  let base := s.bounds.filter (fun b => (recordOrigin b).isNone)
+  change (if origins.isEmpty && !directOpenMarker s.bounds then none else do
+    let (es,old) ← partialPinGraph base
+    let paths := origins.flatMap (writtenPasses es)
+    let links := symbolicPasses es (old ++ paths.map FieldPass.asCopy)
+    if links.isEmpty then none else some ⟨es,old,paths,links⟩) = some g at read
+  by_cases available : (origins.isEmpty && !directOpenMarker s.bounds) = true
+  · simp [available] at read
+  rw [ite_eq_right available] at read
+  cases parsed : partialPinGraph base with
+  | none => simp [parsed] at read
+  | some ordinary =>
+    obtain ⟨es,old⟩ := ordinary
+    let paths := origins.flatMap (writtenPasses es)
+    let links := symbolicPasses es (old ++ paths.map FieldPass.asCopy)
+    rw [parsed] at read
+    change (if links.isEmpty then none else some ⟨es,old,paths,links⟩) = some g at read
+    by_cases haveLinks : links.isEmpty = true
+    · simp [haveLinks] at read
+    rw [ite_eq_right haveLinks] at read
+    have eq : (⟨es,old,paths,links⟩ : SymbolicSearch s.parameters) = g := Option.some.inj read
+    subst g
+    obtain ⟨typed,retained⟩ := partial_graph_valid base a
+      (fun b used => all b (List.mem_filter.mp used).1) es old parsed
+    refine ⟨typed,fun _ p => p,?_⟩
+    intro seed included
+    rcases List.mem_append.mp included with before | new
+    · exact retained seed before
+    · obtain ⟨p,whereAt,rfl⟩ := List.mem_map.mp new
+      obtain ⟨o,found,present⟩ := List.mem_flatMap.mp whereAt
+      exact written_pass_valid es a good typed o (record_origin_valid a s.bounds all o found) p present
+
+private def SymbolicSearch.points {n : Nat} (g : SymbolicSearch n) : List (Point n) :=
+  symbolPoints g.es g.extended g.links
+
+private def SymbolicSearch.pin {n : Nat} (g : SymbolicSearch n) : Fin n → Option ClosedCallDomain :=
+  symbolicPins g.es g.extended g.paths g.links g.points
+
+private def symbolicCandidate (s : Scheme) : Option Bool := do
+  let g ← readSymbolic s
+  if !(allCopyPressures g.es g.extended g.points) then some false
+  else if decideOpenPacket (withoutCertifiedClosedRows (pinScheme s g.pin)) == some true then
+    some true
+  else none
+
+private theorem symbolic_candidate_exact (s : Scheme) (v : Bool) (got : symbolicCandidate s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  cases actual : readSymbolic s with
+  | none => simp [symbolicCandidate,actual] at got
+  | some g =>
+    by_cases necessary : allCopyPressures g.es g.extended g.points = true
+    · by_cases passes : decideOpenPacket (withoutCertifiedClosedRows (pinScheme s g.pin)) = some true
+      · have same : true = v := by simpa [symbolicCandidate,actual,necessary,passes] using got
+        subst v
+        obtain ⟨t,witness⟩ := (decide_open_packet_exact _ true passes).mp rfl
+        exact ⟨fun _ => ⟨t,pinned_instance_lifts s g.pin t (put_certified_rows_back _ _ witness)⟩,fun _ => rfl⟩
+      · simp [symbolicCandidate,actual,necessary,passes] at got
+    · have fails : allCopyPressures g.es g.extended g.points = false := by
+        cases h : allCopyPressures g.es g.extended g.points
+        · rfl
+        · exact False.elim (necessary h)
+      have same : false = v := by simpa [symbolicCandidate,actual,fails] using got
+      subst v
+      refine ⟨fun impossible => by contradiction,?_⟩
+      rintro ⟨_,a,good,kept,_⟩
+      have authored (b : Bound (Fin s.parameters)) (present : b ∈ s.bounds) : Apply.Holds a b := by
+        cases b <;> exact kept _ present
+      obtain ⟨typed,links,copies⟩ := read_symbolic_valid s g actual a good authored
+      have extended := extended_symbolic_copies g.es g.initial g.links links a good typed copies
+      have arriving (p : Port s.parameters) (t : MonoTy) (seen : t ∈ arrivalsAt g.points p) :
+          Arrives a p t :=
+        symbol_points_valid g.es g.initial g.links links a good typed copies (p,t) (point_of_trace _ _ _ seen)
+      have each : allCopyPressures g.es g.extended g.points = true :=
+        Bool.and_eq_true_iff.mpr ⟨verified_trace_pressure a g.es g.points typed arriving,
+          verified_trace_callback a g.es g.extended g.points good typed extended arriving⟩
+      exact False.elim (necessary each)
+
+
+/-- Do not make a residual candidate explore this fallback unless a
+symbolic formal/result arrow was actually authored. -/
+private def hasOpenCallee {n : Nat} (bounds : List (Bound (Fin n))) : Bool :=
+  bounds.any (fun b => match b with
+    | .accepts (.arrow (.param _) (.param _)) (.param _) => true
+    | _ => false)
+
+private def symbolicDecision (s : Scheme) : Option Bool :=
+  if hasOpenCallee s.bounds then symbolicCandidate s else none
+
+private theorem symbolic_decision_exact (s : Scheme) (v : Bool) (got : symbolicDecision s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  by_cases eligible : hasOpenCallee s.bounds = true
+  · exact symbolic_candidate_exact s v (by simpa [symbolicDecision,eligible] using got)
+  · simp [symbolicDecision,eligible] at got
+
+#print axioms symbol_points_valid
+#print axioms symbolic_pass_valid
+#print axioms symbolic_decision_exact
+
 private def isOpenCall {n : Nat} : Edge n → Bool
   | .call _ input _ => input.isOpen
   | .subCall .. => true
@@ -5916,7 +6268,7 @@ can have a symbolic copy seed, so do not rescan an already read graph. -/
 def decision (s : Scheme) : Option Bool :=
   match readPacket s with
   | some es => if es.any isOpenCall then some (decideEdges es) else none
-  | none => (copyDecision s).orElse (fun _ => projectedDecision s)
+  | none => (copyDecision s).orElse (fun _ => (projectedDecision s).orElse (fun _ => symbolicDecision s))
 
 theorem decision_exact (s : Scheme) (v : Bool) (decided : decision s = some v) :
     v = true ↔ ∃ t, s.Instance t := by
@@ -5925,7 +6277,11 @@ theorem decision_exact (s : Scheme) (v : Bool) (decided : decision s = some v) :
     cases prior : copyDecision s with
     | some x => exact copy_decision_exact s v (by simpa only [decision,h,prior,Option.orElse_some] using decided)
     | none =>
-      exact projected_decision_exact s v (by simpa only [decision,h,prior,Option.orElse_none] using decided)
+      cases projected : projectedDecision s with
+      | none =>
+        exact symbolic_decision_exact s v (by simpa only [decision,h,prior,projected,Option.orElse_none] using decided)
+      | some answer =>
+        exact projected_decision_exact s v (by simpa only [decision,h,prior,projected,Option.orElse_none,Option.orElse_some] using decided)
   | some es =>
     by_cases eligible : es.any isOpenCall = true
     · have same : decideEdges es = v := by simpa [decision,h,eligible] using decided
