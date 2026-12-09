@@ -1,4 +1,6 @@
 import Goal.GraphCompletenessC711
+import Goal.FiniteTypeSyntax
+import Goal.SharedSourceChecksC711
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -201,3 +203,350 @@ def publicSuccess (other : Expr) : Bool :=
 #print axioms nested_tagged_term_typed
 
 end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+private abbrev contract : Signature := ⟨1,.arrow (.record [
+  (0,.param 0),(1,.param 0),(2,.arrow (.param 0) (.param 0)),(3,.arrow (.param 0) .int)]) .unit⟩
+private abbrev env : Env := ⟨[contract],[]⟩
+private abbrev select := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev identity := Expr.lam (.var 0)
+private abbrev closure := Expr.lam (.record [(7,.var 3),(8,.var 0)])
+private abbrev maker := Expr.lam (.record [(9,closure)])
+private abbrev makerChoice := Expr.caseE (.lit .unit) [(.wildcard,maker),(.wildcard,maker)]
+private abbrev produced := Expr.app makerChoice (.lit .unit)
+private abbrev initializer := Expr.lam (.lam (.app (.var 0) (.field produced 9)))
+private abbrev peer := Expr.lam (.lam (.lit (.int 1)))
+private abbrev inner := Expr.lam (.field (.app (.var 0) (.lit (.bool true))) 7)
+private abbrev either := Expr.caseE (.lit .unit) [(.wildcard,inner),(.wildcard,inner)]
+private abbrev invokingCallback := Expr.lam (.app either (.var 0))
+private abbrev observe := Expr.lam (.app (.app (.var 0) (.lit (.int 1))) invokingCallback)
+private abbrev payload := Expr.record [(0,initializer),(1,peer),(2,identity),(3,observe)]
+private abbrev program := Expr.lam (.app select payload)
+
+private abbrev inputView : Demand := .arrow .bool (.record (.cons 7 .int (.cons 8 .bool .nil)))
+private abbrev inputType : MonoTy := .arrow .bool (.record (.cons 7 .int (.cons 8 .bool .nil)))
+private abbrev fType : MonoTy := .arrow inputView .int
+private abbrev fDemand : Demand := .arrow inputType .int
+private abbrev state : MonoTy := .arrow .int (.arrow fDemand .int)
+private abbrev stateDemand : Demand := .arrow .int (.arrow fType .int)
+
+private abbrev requested : Demand := .record (.cons 0 stateDemand (.cons 1 stateDemand
+  (.cons 2 (.arrow state stateDemand) (.cons 3 (.arrow state .int) .nil))))
+private abbrev actual : MonoTy := .record (.cons 0 state (.cons 1 state
+  (.cons 2 (.arrow stateDemand state) (.cons 3 (.arrow stateDemand .int) .nil))))
+
+theorem projected_callback_argument_has_independent_typing :
+    Typing env program (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: env.locals.map Binding.signature
+  have inst : Signature.Instance contract (.arrow requested .unit) := by
+    let a (p : Polarity) (_ : Fin 1) : Ty Empty p :=
+      match p with | .producer => state | .demand => stateDemand
+    refine ⟨a,fun _ => PolarView.demandView_guarantees state,?_,rfl⟩
+    intro b empty
+    exact False.elim (List.not_mem_nil empty)
+  have f : LocalTyping [] ctx (.var 1) (.arrow requested .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature inst)
+  have chosen : LocalTyping [] ctx select (.arrow requested .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  let captured := .parameter fDemand :: .parameter .int :: ctx
+  let underMaker : List Binding := .parameter .unit :: captured
+  have first : LocalTyping [] (.parameter .bool :: underMaker) (.var 3) (.int : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.int : MonoTy)))
+  have second : LocalTyping [] (.parameter .bool :: underMaker) (.var 0) (.bool : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.bool : MonoTy)))
+  have capturedClosure : LocalTyping [] underMaker closure inputType :=
+    LocalTyping.lam (LocalTyping.record
+      (FieldsTyping.cons first (FieldsTyping.cons second FieldsTyping.nil)))
+  let wrapper : MonoTy := .record (.cons 9 inputType .nil)
+  have make : LocalTyping [] captured maker (.arrow .unit wrapper : MonoTy) :=
+    LocalTyping.lam (LocalTyping.record (FieldsTyping.cons capturedClosure FieldsTyping.nil))
+  have selectMaker : LocalTyping [] captured makerChoice (.arrow .unit wrapper : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,maker),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl make (ArmsTyping.cons (locals := []) rfl make ArmsTyping.nil))
+  have built : LocalTyping [] captured produced wrapper :=
+    LocalTyping.app selectMaker
+      (LocalTyping.check LocalTyping.lit ((GroundCheck.accepts_iff .unit .unit).mp rfl))
+  have closedShape : LocalTyping [] captured (.field produced 9) inputType :=
+    LocalTyping.field built
+  have proc : LocalTyping [] captured (.var 0) fType :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees fType))
+  have initialized : LocalTyping [] ctx initializer state :=
+    LocalTyping.lam (LocalTyping.lam (LocalTyping.app proc
+      (LocalTyping.check closedShape ((GroundCheck.accepts_iff _ _).mp rfl))))
+  have constant : LocalTyping [] ctx peer state :=
+    LocalTyping.lam (LocalTyping.lam LocalTyping.lit)
+  have step : LocalTyping [] ctx identity (.arrow stateDemand state : MonoTy) :=
+    LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees state)))
+  have observerState : LocalTyping [] (.parameter stateDemand::ctx) (.var 0) state :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees state))
+  let nested := .parameter inputView :: .parameter stateDemand :: ctx
+  let underInner := .parameter inputView :: nested
+  have k : LocalTyping [] underInner (.var 0) inputType :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees inputType))
+  have result : LocalTyping [] underInner (.app (.var 0) (.lit (.bool true)))
+      (.record (.cons 7 .int (.cons 8 .bool .nil)) : MonoTy) :=
+    LocalTyping.app k (LocalTyping.check LocalTyping.lit ((GroundCheck.accepts_iff .bool .bool).mp rfl))
+  have field : LocalTyping [] underInner (.app (.var 0) (.lit (.bool true)))
+      (.record (.cons 7 .int .nil) : MonoTy) :=
+    LocalTyping.subsume result (RecordOrder.singletonProjection _ _ _ rfl)
+  have innerTyped : LocalTyping [] nested inner fType :=
+    LocalTyping.lam (LocalTyping.field field)
+  have eitherTyped : LocalTyping [] nested either fType :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,inner),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl innerTyped
+        (ArmsTyping.cons (locals := []) rfl innerTyped ArmsTyping.nil))
+  have outerK : LocalTyping [] nested (.var 0) inputType :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees inputType))
+  have supplied : LocalTyping [] (.parameter stateDemand::ctx) invokingCallback fType :=
+    LocalTyping.lam (LocalTyping.app eitherTyped
+      (LocalTyping.check outerK ((GroundCheck.accepts_iff _ _).mp rfl)))
+  have firstCall : LocalTyping [] (.parameter stateDemand::ctx)
+      (.app (.var 0) (.lit (.int 1))) (.arrow fDemand .int : MonoTy) :=
+    LocalTyping.app observerState (LocalTyping.check LocalTyping.lit ((GroundCheck.accepts_iff .int .int).mp rfl))
+  have observed : LocalTyping [] ctx observe (.arrow stateDemand .int : MonoTy) :=
+    LocalTyping.lam (LocalTyping.app firstCall
+      (LocalTyping.check supplied ((GroundCheck.accepts_iff _ _).mp rfl)))
+  have arg : LocalTyping [] ctx payload actual :=
+    LocalTyping.record (FieldsTyping.cons initialized
+      (FieldsTyping.cons constant (FieldsTyping.cons step (FieldsTyping.cons observed FieldsTyping.nil))))
+  exact LocalTyping.lam (LocalTyping.app chosen (LocalTyping.check arg ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+
+
+#print axioms projected_callback_argument_has_independent_typing
+private def exactPacket := (SharedSourceChecksC711.raw env program).bind GraphNormalize.working
+open ConstraintLanguage
+private def summary (s : Scheme) :=
+  (s.parameters,s.bounds.length,(alphabet s).eraseDups.length,(saturate s).length,detectsConflict s)
+
+theorem every_actual_emitted_row (s : Scheme)
+    (_used : SharedSourceChecksC711.raw env program = some s) (type : MonoTy) :
+    s.Instance type ↔ ∃ a : Assignment s.parameters,
+      Model (saturate s) a ∧ s.body.subst a = type :=
+  saturate_instance_exact s type
+
+#print axioms every_actual_emitted_row
+theorem raw_model_from_derivation (e : Env) (term : Expr) (s : Scheme)
+    (hraw : SharedSourceChecksC711.raw e term = some s) (T : MonoTy)
+    (typed : Typing e term T) :
+    ∃ a : Assignment s.parameters, Model (saturate s) a ∧ Subtype (s.body.subst a) T := by
+  unfold SharedSourceChecksC711.raw at hraw
+  cases found : MixedMono.emit (n := MixedMono.bodyWidth e term) e (MixedMono.bank e term) [] 0 term with
+  | none => simp [found] at hraw
+  | some pack =>
+    have shap : pack.needs = [] ∧ (⟨MixedMono.bodyWidth e term,pack.bounds,pack.body⟩ : Scheme) = s := by
+      simpa [found] using hraw
+    rcases shap with ⟨_empty,rfl⟩
+    exact mixed_emission_has_saturated_model e term (MixedMono.bank e term)
+      (MixedMono.bodyWidth e term) (MixedMono.bankEnough e term) pack found T typed
+
+theorem actual_open_callback_has_saturated_model (s : Scheme)
+    (hraw : SharedSourceChecksC711.raw env program = some s) :
+    ∃ a : Assignment s.parameters, Model (saturate s) a :=
+  let ⟨a,model,_⟩ := raw_model_from_derivation env program s hraw _
+    projected_callback_argument_has_independent_typing
+  ⟨a,model⟩
+
+#print axioms raw_model_from_derivation
+#print axioms actual_open_callback_has_saturated_model
+
+private def variant (label : Nat) : Expr :=
+  let receiver := Expr.lam (.field (.app (.var 0) (.lit (.bool true))) label)
+  let choice := Expr.caseE (.lit .unit) [(.wildcard,receiver),(.wildcard,receiver)]
+  let callback := Expr.lam (.app choice (.var 0))
+  let newObserve := Expr.lam (.app (.app (.var 0) (.lit (.int 1))) callback)
+  Expr.lam (.app select (.record [(0,initializer),(1,peer),(2,identity),(3,newObserve)]))
+
+open ConstraintLanguage
+
+private abbrev P := Ty (Fin 31) .producer
+private abbrev D := Ty (Fin 31) .demand
+private abbrev pos (i : Fin 31) : P := .param i
+private abbrev neg (i : Fin 31) : D := .param i
+
+private abbrev rhsRows (label : Nat) : List (Bound (Fin 31)) :=
+  [.accepts (.arrow (.inter (neg 10) (neg 12)) (.arrow (neg 6) (pos 5))) (neg 2),
+   .accepts (.arrow .any (.arrow .any .int)) (neg 2),
+   .accepts (pos 2) (neg 14), .accepts (pos 14) (neg 2),
+   .accepts (pos 2) (neg 19), .accepts (pos 16) .int,
+   .accepts (.arrow (.inter (neg 10) (neg 12)) (.arrow (neg 6) (pos 5))) (neg 3),
+   .accepts (.arrow .any (.arrow .any .int)) (neg 3),
+   .accepts (pos 3) (neg 14), .accepts (pos 14) (neg 3),
+   .accepts (pos 3) (neg 19), .accepts (pos 16) .int,
+   .subtype (pos 6) (.arrow (neg 4) (pos 5)),
+   .accepts (pos 7) (neg 4),
+   .subtype (pos 9) (.record (.cons 9 (pos 7) .nil)),
+   .subtype (.record (.cons 9 (.arrow (neg 11)
+     (.record (.cons 7 (pos 10) (.cons 8 (pos 11) .nil)))) .nil)) (pos 9),
+   .subtype (.record (.cons 9 (.arrow (neg 13)
+     (.record (.cons 7 (pos 12) (.cons 8 (pos 13) .nil)))) .nil)) (pos 9),
+   .subtype (pos 18) (.arrow (neg 15) (pos 16)),
+   .subtype (pos 19) (.arrow (neg 17) (pos 18)),
+   .accepts .int (neg 17),
+   .accepts (.arrow (neg 20) (pos 21)) (neg 15),
+   .subtype (.arrow (neg 25) (pos 22)) (.arrow (neg 20) (pos 21)),
+   .subtype (.arrow (neg 29) (pos 26)) (.arrow (neg 20) (pos 21)),
+   .subtype (pos 24) (.record (.cons label (pos 22) .nil)),
+   .subtype (pos 25) (.arrow (neg 23) (pos 24)),
+   .accepts .bool (neg 23),
+   .subtype (pos 28) (.record (.cons label (pos 26) .nil)),
+   .subtype (pos 29) (.arrow (neg 27) (pos 28)),
+   .accepts .bool (neg 27)]
+
+private def extractRows (s : Scheme) : (n : Nat) × List (Bound (Fin n)) :=
+  ⟨s.parameters,s.bounds⟩
+
+private def checkedRows (label : Nat) : Option ((n : Nat) × List (Bound (Fin n))) :=
+  ((SharedSourceChecksC711.raw env (variant label)).bind GraphNormalize.working).map extractRows
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 16000000 in
+theorem actual_normalized_rows_8 :
+    checkedRows 8 = some ⟨31,rhsRows 8⟩ := by cbv
+
+#print axioms actual_normalized_rows_8
+
+private abbrev EmptyLe (p q : MonoTy) : Prop :=
+  ∀ d, Accepts CastTable.empty q d → Accepts CastTable.empty p d
+
+private theorem allToEmpty {p q : MonoTy} (h : Subtype p q) : EmptyLe p q :=
+  h CastTable.empty
+
+private theorem throughSlot {a : Assignment 31} (coherence : Intro.Compatible a)
+    {i : Fin 31} {p : MonoTy} (h : Accepts CastTable.empty p (a .demand i)) :
+    EmptyLe p (a .producer i) :=
+  fun _d fits k obs needed => h k obs (coherence i CastTable.empty k obs (fits k obs needed))
+
+private theorem empty_trans {p q r : MonoTy} (h : EmptyLe p q) (j : EmptyLe q r) :
+    EmptyLe p r := fun d test => h d (j d test)
+
+-- A bounded proof slice through one of the actual two branches. All
+-- irrelevancies can remain in the normalized packet untouched.
+theorem normalized_8_has_no_assignment (a : Assignment 31) (coherent : Intro.Compatible a)
+    (valid : ∀ row ∈ rhsRows 8, Apply.Holds a row) : False := by
+  let p (i : Fin 31) := a .producer i
+  let d (i : Fin 31) := a .demand i
+  let init : MonoTy := .arrow (.inter (d 10) (d 12)) (.arrow (d 6) (p 5))
+  let inner : MonoTy := .arrow (d 20) (p 21)
+  let recShape : MonoTy := .record (.cons 7 (p 10) (.cons 8 (p 11) .nil))
+  let capture : MonoTy := .arrow (d 11) recShape
+  have init2 : Accepts CastTable.empty init (d 2) :=
+    valid (.accepts (.arrow (.inter (neg 10) (neg 12)) (.arrow (neg 6) (pos 5))) (neg 2))
+      (by simp [rhsRows])
+  have outerDoor : Accepts CastTable.empty (p 2) (d 19) :=
+    valid (.accepts (pos 2) (neg 19)) (by simp [rhsRows])
+  have callOuter : Subtype (p 19) (.arrow (d 17) (p 18)) :=
+    valid (.subtype (pos 19) (.arrow (neg 17) (pos 18))) (by simp [rhsRows])
+  have initCallable : EmptyLe init (.arrow (d 17) (p 18)) :=
+    empty_trans (throughSlot coherent init2)
+      (empty_trans (throughSlot coherent outerDoor) (allToEmpty callOuter))
+  have initResult : EmptyLe (.arrow (d 6) (p 5)) (p 18) :=
+    ((empty_arrow_order_iff _ _ _ _).mp initCallable).2
+  have callInner : Subtype (p 18) (.arrow (d 15) (p 16)) :=
+    valid (.subtype (pos 18) (.arrow (neg 15) (pos 16))) (by simp [rhsRows])
+  have initResultCall := (empty_arrow_order_iff (d 6) (d 15) (p 5) (p 16)).mp
+    (empty_trans initResult (allToEmpty callInner))
+  have innerDoor : Accepts CastTable.empty inner (d 15) :=
+    valid (.accepts (.arrow (neg 20) (pos 21)) (neg 15)) (by simp [rhsRows])
+  have inner6 : Accepts CastTable.empty inner (d 6) := initResultCall.1 inner innerDoor
+  have captureCall : Subtype (p 6) (.arrow (d 4) (p 5)) :=
+    valid (.subtype (pos 6) (.arrow (neg 4) (pos 5))) (by simp [rhsRows])
+  have sameCallback := (empty_arrow_order_iff (d 20) (d 4) (p 21) (p 5)).mp
+    (empty_trans (throughSlot coherent inner6) (allToEmpty captureCall))
+  have observedInt : Accepts CastTable.empty (p 16) .int :=
+    valid (.accepts (pos 16) .int) (by simp [rhsRows])
+  have result21 : Accepts CastTable.empty (p 21) .int :=
+    sameCallback.2 _ (initResultCall.2 _ observedInt)
+
+  have build9 : Subtype (.record (.cons 9 capture .nil)) (p 9) :=
+    valid (.subtype (.record (.cons 9 (.arrow (neg 11)
+      (.record (.cons 7 (pos 10) (.cons 8 (pos 11) .nil)))) .nil)) (pos 9)) (by simp [rhsRows])
+  have select9 : Subtype (p 9) (.record (.cons 9 (p 7) .nil)) :=
+    valid (.subtype (pos 9) (.record (.cons 9 (pos 7) .nil))) (by simp [rhsRows])
+  have capture7 : Subtype capture (p 7) :=
+    Records.subtype_of_field (by simp [CastExtension.fieldAt]) (Order.subtype_trans build9 select9)
+  have input4 : Accepts CastTable.empty (p 7) (d 4) :=
+    valid (.accepts (pos 7) (neg 4)) (by simp [rhsRows])
+  have capture20 : Accepts CastTable.empty capture (d 20) :=
+    sameCallback.1 _ (capture7 CastTable.empty _ input4)
+  have chosen : Subtype (.arrow (d 25) (p 22)) inner :=
+    valid (.subtype (.arrow (neg 25) (pos 22)) (.arrow (neg 20) (pos 21))) (by simp [rhsRows])
+  have chosenFields := (empty_arrow_order_iff (d 25) (d 20) (p 22) (p 21)).mp (allToEmpty chosen)
+  have capture25 : Accepts CastTable.empty capture (d 25) := chosenFields.1 _ capture20
+  have result22 : Accepts CastTable.empty (p 22) .int := chosenFields.2 _ result21
+  have localCall : Subtype (p 25) (.arrow (d 23) (p 24)) :=
+    valid (.subtype (pos 25) (.arrow (neg 23) (pos 24))) (by simp [rhsRows])
+  have chosenCall := (empty_arrow_order_iff (d 11) (d 23) recShape (p 24)).mp
+    (empty_trans (throughSlot coherent capture25) (allToEmpty localCall))
+  have bool23 : Accepts CastTable.empty .bool (d 23) :=
+    valid (.accepts .bool (neg 23)) (by simp [rhsRows])
+  have bool11 : Accepts CastTable.empty .bool (d 11) := chosenCall.1 _ bool23
+  have proj8 : Subtype (p 24) (.record (.cons 8 (p 22) .nil)) :=
+    valid (.subtype (pos 24) (.record (.cons 8 (pos 22) .nil))) (by simp [rhsRows])
+  have rec8 : EmptyLe recShape (.record (.cons 8 (p 22) .nil)) :=
+    empty_trans chosenCall.2 (allToEmpty proj8)
+  have projected := (empty_record_iff
+      (.cons 7 (p 10) (.cons 8 (p 11) .nil)) (.cons 8 (p 22) .nil)).mp rec8
+  obtain ⟨stored,read,exact8⟩ := projected 8 (p 22) (by simp [CastExtension.fieldAt])
+  have same : p 11 = stored := by simpa [CastExtension.fieldAt] using read
+  subst stored
+  have int11 : Accepts CastTable.empty (p 11) .int := exact8 _ result22
+  have clash : Accepts CastTable.empty .bool .int := throughSlot coherent bool11 _ int11
+  simpa [Probe.holdsAt,Probe.step,CastTable.empty] using clash 0 .int (Or.inl rfl)
+
+theorem actual_8_untypable_generated_packet (s : Scheme)
+    (generated : SharedSourceChecksC711.raw env (variant 8) = some s) :
+    ¬ ∃ t, s.Instance t := by
+  have fixed := actual_normalized_rows_8
+  simp [checkedRows,generated] at fixed
+  cases found : GraphNormalize.working s with
+  | none => simp [found] at fixed
+  | some t =>
+    have same : extractRows t = ⟨31,rhsRows 8⟩ := by simpa [found] using fixed
+    rintro original
+    have normalized := (GraphNormalize.working_exact s).mpr original
+    rw [found] at normalized
+    rcases t with ⟨m,rows,body⟩
+    have count : m = 31 := congrArg Sigma.fst same
+    subst m
+    have identical : rows = rhsRows 8 := by cases same; rfl
+    subst rows
+    obtain ⟨_,a,coherent,valid,_⟩ := normalized
+    exact normalized_8_has_no_assignment a coherent (fun b used => by cases b <;> exact valid _ used)
+
+#print axioms normalized_8_has_no_assignment
+#print axioms actual_8_untypable_generated_packet
+
+theorem actual_8_has_no_type (t : MonoTy) : ¬ Typing env (variant 8) t := by
+  intro typed
+  cases generated : SharedSourceChecksC711.raw env (variant 8) with
+  | none =>
+    have rows := actual_normalized_rows_8
+    simp [checkedRows,generated] at rows
+  | some packet =>
+    obtain ⟨a,model,_⟩ := raw_model_from_derivation env (variant 8) packet generated t typed
+    have instanceExists : packet.Instance (packet.body.subst a) :=
+      (saturate_instance_exact packet _).mpr ⟨a,model,rfl⟩
+    exact actual_8_untypable_generated_packet packet generated ⟨_,instanceExists⟩
+
+-- This is about the actual returned value, obtained from the already
+-- verified soundness of the unchanged entry, not from executing it.
+theorem actual_8_infer_rejects : Impl.infer env (variant 8) = .error .untypable := by
+  cases actual : Impl.infer env (variant 8) with
+  | error error => cases error; rfl
+  | ok result =>
+    obtain ⟨⟨ty,member⟩,sound⟩ := Impl.implemented_returns_are_sound _ _ _ actual
+    exact False.elim (actual_8_has_no_type ty (sound ty member))
+
+theorem actual_7_is_typable : Typing env (variant 7) (.arrow .any .unit) :=
+  projected_callback_argument_has_independent_typing
+
+#print axioms actual_8_has_no_type
+#print axioms actual_8_infer_rejects
+#print axioms actual_7_is_typable
+end Yulang.Goal.TwoSymbolicHopsFrontier

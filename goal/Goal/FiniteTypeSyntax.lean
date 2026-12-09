@@ -1108,8 +1108,75 @@ private theorem field_semantics {n : Nat} {q : Polarity} (a : Assignment n)
         exact ⟨ss.subst a,by rw [read_walks_with_subst,sourceField]; rfl,
           relations (ss,tt) ((fieldPairs_mem source target ss tt).mpr ⟨l,sourceField,targetField⟩)⟩
 
+open CastExtension
+
+private def EmptyOrder (p q : MonoTy) := ∀ d, Accepts CastTable.empty q d →
+  Accepts CastTable.empty p d
+
+private def EmptyPairs (p q : RecordTy Empty .producer) :=
+  ∀ label target, fieldAt q label = some target →
+    ∃ source, fieldAt p label = some source ∧ EmptyOrder source target
+
+private theorem accepts_singleton_if_field {record : RecordTy Empty .producer} {l : Nat}
+    {p : MonoTy} {d : Demand} (visible : fieldAt record l = some p)
+    (data : Accepts CastTable.empty p d) :
+    Accepts CastTable.empty (.record record) (.record (.cons l d .nil)) := by
+  apply (RecordOrder.record_acceptance _ _ _).mpr
+  intro label ty found
+  by_cases eq : l = label
+  · subst label
+    have same : d = ty := by simpa [fieldAt] using found
+    subst ty
+    exact ⟨p,visible,data⟩
+  · simp [fieldAt,eq] at found
+
+private theorem empty_pairs_accepts {p q : RecordTy Empty .producer} (cmp : EmptyPairs p q)
+    (d : Demand) (target : Accepts CastTable.empty (.record q) d) :
+    Accepts CastTable.empty (.record p) d := by
+  cases d with
+  | param x => exact nomatch x
+  | any => exact FunctionOrder.acceptsAny _ _
+  | never => exact False.elim (target 0 .int True.intro)
+  | int => exact False.elim (target 0 .int (Or.inl rfl))
+  | bool => exact False.elim (target 0 .bool (Or.inl rfl))
+  | unit => exact False.elim (target 0 .unit (Or.inl rfl))
+  | nominal f => exact False.elim (target 0 (.nominal f) (Or.inl rfl))
+  | arrow input output =>
+    exact False.elim (target 0 (.call .never .trivial) ⟨True.intro,triv CastTable.empty 0 output⟩)
+  | inter l r =>
+    obtain ⟨a,b⟩ := (Order.accepts_inter_iff _ _ _ _).mp target
+    exact (Order.accepts_inter_iff _ _ _ _).mpr
+      ⟨empty_pairs_accepts cmp l a,empty_pairs_accepts cmp r b⟩
+  | record demand =>
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro label need visible
+    obtain ⟨ready,read,ok⟩ := (RecordOrder.record_acceptance _ _ _).mp target label need visible
+    obtain ⟨source,found,included⟩ := cmp label ready read
+    exact ⟨source,found,included need ok⟩
+termination_by sizeOf d
+
+/-- Empty-table producer order decomposes exactly on first-visible
+record fields, without promoting consequence to the all-cast order. -/
+theorem empty_record_iff (p q : RecordTy Empty .producer) :
+    EmptyOrder (.record p) (.record q) ↔ EmptyPairs p q := by
+  refine ⟨?_,fun fields => empty_pairs_accepts fields⟩
+  intro cmp l payload atQ
+  have existsSource := cmp (.record (.cons l .any .nil))
+    (accepts_singleton_if_field atQ (FunctionOrder.acceptsAny _ _))
+  obtain ⟨x,atP,_⟩ := (RecordOrder.record_acceptance _ _ _).mp existsSource
+    l .any (by simp [fieldAt])
+  refine ⟨x,atP,?_⟩
+  intro d accepted
+  have whole := cmp (.record (.cons l d .nil)) (accepts_singleton_if_field atQ accepted)
+  obtain ⟨y,here,ok⟩ := (RecordOrder.record_acceptance _ _ _).mp whole l d (by simp [fieldAt])
+  rw [atP] at here
+  cases here
+  exact ok
+
+
 def projection {n : Nat} : Fact n → List (Fact n)
   | .below (.record x) (.record y) => (fieldPairs x y).map (fun (s,t) => .below s t)
+  | .emptyBelow (.record x) (.record y) => (fieldPairs x y).map (fun (s,t) => .emptyBelow s t)
   | .accepts (.record x) (.record y) => (fieldPairs x y).map (fun (s,t) => .accepts s t)
   | _ => []
 
@@ -1134,11 +1201,24 @@ theorem record_accepts_exact {n : Nat} (a : Assignment n)
   simp only [projection, Model, List.forall_mem_map]
   rfl
 
+theorem record_empty_below_exact {n : Nat} (a : Assignment n)
+    (source target : RecordTy (Fin n) .producer) :
+    (Fact.emptyBelow (.record source) (.record target)).holds a ↔
+      missingVisible source target = false ∧ Model (projection (.emptyBelow (.record source) (.record target))) a := by
+  change EmptyOrder (.record (source.subst a)) (.record (target.subst a)) ↔ _
+  rw [empty_record_iff]
+  change (∀ l t, CastExtension.fieldAt (target.subst a) l = some t →
+    ∃ s, CastExtension.fieldAt (source.subst a) l = some s ∧ EmptyOrder s t) ↔ _
+  rw [field_semantics a source target EmptyOrder]
+  simp only [projection,Model,List.forall_mem_map]
+  rfl
+
 theorem projection_sound {n : Nat} (a : Assignment n) {f : Fact n} (valid : f.holds a) :
     Model (projection f) a := by
   unfold projection
   split
   · exact (record_below_exact a _ _).mp valid |>.2
+  · exact (record_empty_below_exact a _ _).mp valid |>.2
   · exact (record_accepts_exact a _ _).mp valid |>.2
   · intro _ absent; cases absent
 
@@ -1276,6 +1356,8 @@ Missing record fields are diagnosed separately and are never reassembled. -/
 def equivalence {n : Nat} : Fact n → Option (List (Fact n))
   | f@(.below (.record x) (.record y)) =>
     if missingVisible x y then none else some (projection f)
+  | f@(.emptyBelow (.record x) (.record y)) =>
+    if missingVisible x y then none else some (projection f)
   | f@(.accepts (.record x) (.record y)) =>
     if missingVisible x y then none else some (projection f)
   | f => split f
@@ -1290,6 +1372,13 @@ theorem equivalence_exact {n : Nat} (a : Assignment n) {f : Fact n} {rows : List
       cases read
       have ready : missingVisible _ _ = false := Bool.eq_false_iff.mpr available
       rw [record_below_exact a _ _,ready]
+      simp
+  · split at read
+    · contradiction
+    · rename_i available
+      cases read
+      have ready : missingVisible _ _ = false := Bool.eq_false_iff.mpr available
+      rw [record_empty_below_exact a _ _,ready]
       simp
   · split at read
     · contradiction
