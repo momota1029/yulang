@@ -3,10 +3,10 @@
 cycle: 718
 status: running
 started: 2026-12-09T04:30:16.139Z
-updated: 2026-12-09T05:00:20.307Z
-elapsed_min: 30.07
-activity: The size bound for closed-domain normalization is verified and published. A strict open-call trace certificate now decides the actual normalized self-state packet; source integration is rebuilding.
+updated: 2026-12-09T05:10:13.945Z
+elapsed_min: 39.96
+activity: Recursive calls with a shared open input and result now pass the real inference entry; the exact source principal-typing and both negative proofs passed and the code was read back from GitHub.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/goal
 last_local_commit: none
-last_verified_code_commit: f67cfcba298b4fbc08d802413e09043f2de22967
-resume_hint: Use the published closed-domain pin and the exact 183-input manifest. OpenOutputTrace is still local until the public source, strict package and remote readback pass.
+last_verified_code_commit: 271f636e60c4db8e862c37c863db6f18b9044ac2
+resume_hint: Finish the cold exact-pin default build and verification appendix. Mixed closed/open constraints remain a separate scratch bridge, not part of the current release.
