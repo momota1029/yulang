@@ -12500,6 +12500,210 @@ theorem eliminate_port_exact {n : Nat} (i : Fin n) (old new : List (Bound (Fin n
       _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ∀ r ∈ old, Apply.Holds a r :=
         exists_congr (fun a => and_congr_right (fun _ => (cut_read_holds i old parts read a).symm))
 
+
+private def cutHere {n : Nat} (i : Fin n) (j : Fin n) : Bool := decide (j=i)
+
+private def keepsProducer {n : Nat} (i : Fin n) {v : Polarity} (t : Ty (Fin n) v) : Bool :=
+  withoutViews (onlyNegative (cutHere i)) t
+
+private def keepsDemand {n : Nat} (i : Fin n) {v : Polarity} (t : Ty (Fin n) v) : Bool :=
+  withoutViews (onlyPositive (cutHere i)) t
+
+private theorem only_producer_pressure {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (increases : DemandContainment.Includes (a .producer i) p)
+    {v : Polarity} (t : Ty (Fin n) v) (guard : keepsProducer i t = true) :
+    OrderedView a (fitSlot a i p d) t := by
+  let mid := fitSlot a i p (a .demand i)
+  have pos : ∀ j, DemandContainment.Includes (a .producer j) (mid .producer j) := by
+    intro j c k obs seen
+    by_cases same : j=i
+    · subst j
+      simpa [mid,fitSlot] using increases c k obs seen
+    · simpa [mid,fitSlot,same] using seen
+  have neg : ∀ j, DemandContainment.Includes (mid .demand j) (a .demand j) := by
+    intro j c k obs seen
+    by_cases same : j=i
+    · subst j; simpa [mid,fitSlot] using seen
+    · simpa [mid,fitSlot,same] using seen
+  have pressure := signed_substitution a mid pos neg t
+  have same : t.subst mid = t.subst (fitSlot a i p d) := by
+    apply subst_agrees_away _ _ _ _ _ guard
+    intro view j permitted
+    cases view with
+    | producer => by_cases eq : j=i <;> simp [mid,fitSlot,eq]
+    | demand =>
+      have ne : j ≠ i := of_decide_eq_false permitted
+      simp [mid,fitSlot,ne]
+  cases v <;> simpa only [OrderedView,same] using pressure
+
+private theorem only_demand_pressure {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (increases : DemandContainment.Includes (a .demand i) d)
+    {v : Polarity} (t : Ty (Fin n) v) (guard : keepsDemand i t = true) :
+    OrderedView (fitSlot a i p d) a t := by
+  let mid := fitSlot a i (a .producer i) d
+  have pos : ∀ j, DemandContainment.Includes (mid .producer j) (a .producer j) := by
+    intro j c k obs seen
+    by_cases same : j=i
+    · subst j; simpa [mid,fitSlot] using seen
+    · simpa [mid,fitSlot,same] using seen
+  have neg : ∀ j, DemandContainment.Includes (a .demand j) (mid .demand j) := by
+    intro j c k obs seen
+    by_cases same : j=i
+    · subst j; simpa [mid,fitSlot] using increases c k obs seen
+    · simpa [mid,fitSlot,same] using seen
+  have pressure := signed_substitution mid a pos neg t
+  have same : t.subst mid = t.subst (fitSlot a i p d) := by
+    apply subst_agrees_away _ _ _ _ _ guard
+    intro view j permitted
+    cases view with
+    | demand => by_cases eq : j=i <;> simp [mid,fitSlot,eq]
+    | producer =>
+      have ne : j ≠ i := of_decide_eq_false permitted
+      simp [mid,fitSlot,ne]
+  cases v <;> simpa only [OrderedView,same] using pressure
+
+private def covariantBound {n : Nat} (i : Fin n) : Bound (Fin n) → Bool
+  | .subtype p q => keepsProducer i p && keepsDemand i q
+  | .accepts p d => keepsProducer i p && keepsProducer i d
+
+private theorem advance_covariant_bound {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (pos : DemandContainment.Includes (a .producer i) p) (neg : DemandContainment.Includes (a .demand i) d)
+    (row : Bound (Fin n)) (admitted : covariantBound i row = true) (prior : Apply.Holds a row) :
+    Apply.Holds (fitSlot a i p d) row := by
+  cases row with
+  | subtype q t =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp admitted
+    have grows := only_producer_pressure a i p d pos q l
+    have less := only_demand_pressure a i p d neg t r
+    intro c demand right k obs test
+    exact grows c k obs (prior c demand (fun j u h => less c j u (right j u h)) k obs test)
+  | accepts q t =>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp admitted
+    have grows := only_producer_pressure a i p d pos q l
+    have less := only_producer_pressure a i p d pos t r
+    intro k obs test
+    exact grows CastTable.empty k obs (prior k obs (less CastTable.empty k obs test))
+
+private def fixedSlotWritten {n : Nat} (i : Fin n) (p : MonoTy) (d : Demand)
+    (v : Polarity) (j : Fin n) : Ty (Fin n) v :=
+  if j=i then
+    match v with
+    | .producer => MonomorphicCtor.liftClosed p
+    | .demand => MonomorphicCtor.liftClosed d
+  else .param j
+
+private def fixedBound {n : Nat} (i : Fin n) (p : MonoTy) (d : Demand) : Bound (Fin n) → Bound (Fin n)
+  | .subtype x y => .subtype (x.subst (fixedSlotWritten i p d)) (y.subst (fixedSlotWritten i p d))
+  | .accepts x y => .accepts (x.subst (fixedSlotWritten i p d)) (y.subst (fixedSlotWritten i p d))
+
+private theorem fixed_written_value {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    {v : Polarity} (t : Ty (Fin n) v) :
+    (t.subst (fixedSlotWritten i p d)).subst a = t.subst (fitSlot a i p d) := by
+  rw [Intro.subst_comp]
+  congr 1
+  funext v j
+  by_cases eq : j=i
+  · subst j
+    cases v <;> simp [fixedSlotWritten,fitSlot,MonomorphicCtor.subst_lift_closed]
+  · simp [fixedSlotWritten,fitSlot,eq,Ty.subst]
+
+private theorem fixed_bound_holds {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (row : Bound (Fin n)) :
+    Apply.Holds a (fixedBound i p d row) ↔ Apply.Holds (fitSlot a i p d) row := by
+  cases row <;> simp [fixedBound,Apply.Holds,fixed_written_value]
+
+private def demandRemainder {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :=
+  rows.filter fun row => (directDemandInput i row).isNone
+
+private theorem closed_raise_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (bs : List MonoTy) (frozen : freezeSources (writtenHiddenArgs i rows) = some bs)
+    (safe : ∀ row ∈ demandRemainder i rows, covariantBound i row = true) :
+    RowsSatisfiable ((demandRemainder i rows).map (fixedBound i (signedCutBridge bs) (signedCutDemand bs))) ↔
+    RowsSatisfiable rows := by
+  constructor
+  · rintro ⟨a,coherent,valid⟩
+    let p := signedCutBridge bs
+    let d := signedCutDemand bs
+    let new := fitSlot a i p d
+    have fits : ∀ b ∈ bs, Accepts CastTable.empty b d :=
+      (join_lower_exact _ _).mp (canonical_greatest (joinLower bs)).1
+    refine ⟨new,fit_slot_good _ _ _ _ coherent (fun c k q => (signed_cut_bridge_is_paired _ c k q).mp),?_⟩
+    intro row inOriginal
+    cases isInput : directDemandInput i row with
+    | none =>
+      have used : row ∈ demandRemainder i rows := List.mem_filter.mpr ⟨inOriginal,by simp [isInput]⟩
+      exact (fixed_bound_holds a i p d row).mp (valid _ (List.mem_map_of_mem used))
+    | some t =>
+      have one : t ∈ writtenHiddenArgs i rows := List.mem_filterMap.mpr ⟨row,inOriginal,isInput⟩
+      have closed : t.subst new ∈ bs := by rw [← freeze_sources_exact _ _ frozen new]; exact List.mem_map_of_mem one
+      rw [direct_input_exact isInput]
+      change Accepts CastTable.empty (t.subst new) (fitSlot a i p d .demand i)
+      simpa [fitSlot] using fits _ closed
+  · rintro ⟨a,coherent,valid⟩
+    let p := signedCutBridge bs
+    let d := signedCutDemand bs
+    have supplied : ∀ v ∈ bs, Accepts CastTable.empty v (a .demand i) := by
+      intro v used
+      rw [← freeze_sources_exact _ _ frozen a] at used
+      obtain ⟨t,inside,rfl⟩ := List.mem_map.mp used
+      obtain ⟨row,bound,matchRow⟩ := List.mem_filterMap.mp inside
+      have before := valid row bound
+      rw [direct_input_exact matchRow] at before
+      exact before
+    have maxd := (canonical_greatest (joinLower bs)).2 (a .demand i) ((join_lower_exact _ _).mpr supplied)
+    have maxp : DemandContainment.Includes (a .producer i) p :=
+      fun c k q h => (signed_cut_bridge_is_paired bs c k q).mpr (maxd c k q (coherent i c k q h))
+    refine ⟨a,coherent,?_⟩
+    intro out found
+    obtain ⟨row,spare,rfl⟩ := List.mem_map.mp found
+    exact (fixed_bound_holds _ _ _ _ _).mpr
+      (advance_covariant_bound a i p d maxp maxd row (safe row spare) (valid row (List.mem_filter.mp spare).1))
+
+/-- A closed accepting frontier can also be eliminated when the slot is
+nested, as long as growing its usable observations only helps each
+remaining comparison. This is one variance rule, not a shape test. -/
+def eliminateCovariantPort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  let rest := demandRemainder i rows
+  if rows.any (fun r => !skipsBoundSlot i r) && rest.all (covariantBound i) then do
+    let closed ← freezeSources (writtenHiddenArgs i rows)
+    return rest.map (fixedBound i (signedCutBridge closed) (signedCutDemand closed))
+  else none
+
+theorem eliminate_covariant_port_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
+    (known : eliminateCovariantPort i rows = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable rows := by
+  unfold eliminateCovariantPort at known
+  dsimp only at known
+  split at known
+  · rename_i allowed
+    have guard := (Bool.and_eq_true_iff.mp allowed).2
+    cases closed : freezeSources (writtenHiddenArgs i rows) with
+    | none => simp [closed] at known
+    | some bs =>
+      simp [closed] at known
+      subst out
+      exact closed_raise_exact i rows bs closed (List.all_eq_true.mp guard)
+  · contradiction
+
+#print axioms eliminateCovariantPort
+#print axioms eliminate_covariant_port_exact
+
+
+private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  (eliminatePort i rows).orElse (fun _ => eliminateCovariantPort i rows)
+
+private theorem elimination_step_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
+    (read : eliminationStep i rows = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable rows := by
+  cases direct : eliminatePort i rows with
+  | none => exact eliminate_covariant_port_exact _ _ _ (by simpa [eliminationStep,direct] using read)
+  | some reduced =>
+    have same : reduced = out := by simpa [eliminationStep,direct] using read
+    subst out
+    exact eliminate_port_exact _ _ _ direct
+
 private def reshape {n : Nat} (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
   (factorClosedComparisons ⟨n,rows,.unit⟩).bounds
 
@@ -12513,7 +12717,7 @@ private def takeCut {n : Nat} (rows : List (Bound (Fin n))) :
     List (Fin n) → Option (List (Fin n) × List (Bound (Fin n)))
   | [] => none
   | i::rest =>
-    match eliminatePort i rows with
+    match eliminationStep i rows with
     | some out => some (rest,reshape out)
     | none => (takeCut rows rest).map (fun (left,next) => (i::left,next))
 
@@ -12524,11 +12728,11 @@ private theorem taken_cut {n : Nat} (rows : List (Bound (Fin n)))
   induction choices generalizing left next with
   | nil => simp [takeCut] at seen
   | cons i rest ih =>
-    cases fixed : eliminatePort i rows with
+    cases fixed : eliminationStep i rows with
     | some out =>
       have eq : (rest,reshape out) = (left,next) := by simpa [takeCut,fixed] using seen
       cases eq
-      exact ⟨Nat.lt_succ_self _,(reshape_exact _).trans (eliminate_port_exact _ _ _ fixed)⟩
+      exact ⟨Nat.lt_succ_self _,(reshape_exact _).trans (elimination_step_exact _ _ _ fixed)⟩
     | none =>
       cases later : takeCut rows rest with
       | none => simp [takeCut,fixed,later] at seen

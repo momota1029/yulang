@@ -1245,3 +1245,50 @@ theorem raw_open_application_typability_exact_controls :
 #print axioms raw_open_application_typability_exact_controls
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def observeOpenRecord (label : Nat) : Expr :=
+  .field (.app (.lam (.record [(7,.var 0)])) (.lit (.bool true))) label
+
+private def openRecordConsumer (hasBool : Bool) : Env :=
+  ⟨[⟨0,.arrow (if hasBool then .bool else .int) .unit⟩],[]⟩
+
+theorem open_record_field_and_demand_share_the_cut :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ (observeOpenRecord 7)).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ (observeOpenRecord 8)).bind checkWrittenOutputGraph) = some false ∧
+    ((SharedSourceChecksC711.raw (openRecordConsumer true) (.app (.var 0) (observeOpenRecord 7))).bind
+      checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw (openRecordConsumer false) (.app (.var 0) (observeOpenRecord 7))).bind
+      checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem open_record_field_typability_exact_controls :
+    (∃ t, Typing ⟨[],[]⟩ (observeOpenRecord 7) t) ∧
+    (¬ ∃ t, Typing ⟨[],[]⟩ (observeOpenRecord 8) t) ∧
+    (∃ t, Typing (openRecordConsumer true) (.app (.var 0) (observeOpenRecord 7)) t) ∧
+    (¬ ∃ t, Typing (openRecordConsumer false) (.app (.var 0) (observeOpenRecord 7)) t) := by
+  obtain ⟨a,b,c,d⟩ := open_record_field_and_demand_share_the_cut
+  exact ⟨(actual_raw_decision_exact _ _ _ a).mp rfl,
+    fun h => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ b).mpr h),
+    (actual_raw_decision_exact _ _ _ c).mp rfl,
+    fun h => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ d).mpr h)⟩
+
+/-- An arbitrary replacement by the greatest demand is not valid through
+the contravariant input on the producer's left. This is why the cut
+checks relative signed occurrence, not just an open-name list. -/
+theorem naked_observation_growth_does_not_allow_wrong_variance :
+    (Accepts CastTable.empty .int .any) ∧
+    (Subtype (.arrow .any .bool) (.arrow .any .bool)) ∧
+    ¬ Subtype (.arrow .int .bool) (.arrow .any .bool) := by
+  refine ⟨FunctionOrder.acceptsAny _ _,Order.subtype_refl _,fun h => ?_⟩
+  have bad := FunctionOrder.sub_arrow_accepts_argument (arg:=.bool) h (FunctionOrder.acceptsAny _ _)
+  exact Bool.false_ne_true ((GroundCheck.accepts_iff .bool .int).mpr bad)
+
+#print axioms open_record_field_and_demand_share_the_cut
+#print axioms open_record_field_typability_exact_controls
+#print axioms naked_observation_growth_does_not_allow_wrong_variance
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
