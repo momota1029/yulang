@@ -2437,3 +2437,1021 @@ theorem mixed_emission_has_saturated_model (env : Env) (term : Expr) (bank n : N
   exact ⟨a,(saturate_model_exact _ _).mpr ((model_exact _ _).mpr ⟨found.compatible,found.bounds⟩),below⟩
 
 end Yulang.Goal.ConstraintLanguage
+
+namespace Yulang.Goal.ConstraintLanguage
+
+/-- A call profile summarizes all call observations of a written producer,
+not its non-call observations. In a producer union, all branches must
+accept the argument, and all their returned values must pass the test. -/
+structure CallProfile where
+  formal : Demand
+  output : MonoTy
+
+def callProfile {p : Polarity} (t : Ty Empty p) : Option CallProfile :=
+  match t with
+  | .never => some ⟨.any,.never⟩
+  | .arrow i o =>
+    match p with
+    | .producer => some ⟨i,o⟩
+    | .demand => none
+  | .union x y => do
+    let l ← callProfile x
+    let r ← callProfile y
+    some ⟨.inter l.formal r.formal,.union l.output r.output⟩
+  | _ => none
+termination_by structural t
+
+private def FitsAt (c : CastTable) : Nat → MonoTy → Demand → Prop
+  | 0,_,_ => True
+  | k+1,arg,d => ∀ q, Probe.holdsAt CastTable.empty k d q → Probe.holdsAt c k arg q
+
+private theorem fits_never (c : CastTable) (k : Nat) (d : Demand) :
+    FitsAt c k .never d := by
+  cases k with
+  | zero => exact True.intro
+  | succ k => exact fun q _ => FunctionOrder.neverProbe c k q
+
+private theorem fits_any (c : CastTable) (k : Nat) (arg : MonoTy) :
+    FitsAt c k arg .any := by
+  cases k with
+  | zero => exact True.intro
+  | succ k =>
+    intro q given
+    cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | cases given
+
+private theorem fits_inter (c : CastTable) (k : Nat) (arg : MonoTy) (a b : Demand) :
+    FitsAt c k arg (.inter a b) ↔ FitsAt c k arg a ∧ FitsAt c k arg b := by
+  cases k with
+  | zero => simp [FitsAt]
+  | succ k =>
+    change (∀ q, Probe.holdsAt CastTable.empty k (.inter a b) q → _) ↔ _
+    simp only [FitsAt,Order.demand_inter_probes,or_imp,forall_and]
+
+theorem call_profile_exact (c : CastTable) (k : Nat) (t arg : MonoTy) (obs : Probe) :
+    Probe.holdsAt c k t (.call arg obs) ↔
+      ∃ profile, callProfile t = some profile ∧
+        FitsAt c k arg profile.formal ∧ Probe.holdsAt c k profile.output obs := by
+  cases t with
+  | param impossible => exact nomatch impossible
+  | never =>
+    exact ⟨fun _ => ⟨⟨.any,.never⟩,rfl,fits_any _ _ _,FunctionOrder.neverProbe _ _ _⟩,
+      fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | arrow i o =>
+    cases k with
+    | zero =>
+      constructor
+      · intro h
+        exact ⟨⟨i,o⟩,rfl,h.1,h.2⟩
+      · rintro ⟨profile,found,yes,out⟩
+        cases found
+        exact ⟨yes,out⟩
+    | succ k =>
+      constructor
+      · intro h
+        exact ⟨⟨i,o⟩,rfl,h.1,h.2⟩
+      · rintro ⟨profile,found,yes,out⟩
+        cases found
+        exact ⟨yes,out⟩
+  | union l r =>
+    rw [DemandContainment.union_probe,call_profile_exact c k l arg obs,call_profile_exact c k r arg obs]
+    constructor
+    · rintro ⟨⟨left,whereLeft,allowLeft,returnLeft⟩,⟨right,whereRight,allowRight,returnRight⟩⟩
+      refine ⟨⟨.inter left.formal right.formal,.union left.output right.output⟩,?_,?_,?_⟩
+      · simp [callProfile,whereLeft,whereRight]
+      · exact (fits_inter _ _ _ _ _).mpr ⟨allowLeft,allowRight⟩
+      · exact (DemandContainment.union_probe _ _ _ _ _).mpr ⟨returnLeft,returnRight⟩
+    · rintro ⟨profile,chosen,entry,output⟩
+      cases whereLeft : callProfile l <;> cases whereRight : callProfile r <;>
+        simp [callProfile,whereLeft,whereRight] at chosen
+      cases chosen
+      obtain ⟨enterL,enterR⟩ := (fits_inter _ _ _ _ _).mp entry
+      obtain ⟨outL,outR⟩ := (DemandContainment.union_probe _ _ _ _ _).mp output
+      exact ⟨⟨_,rfl,enterL,outL⟩,⟨_,rfl,enterR,outR⟩⟩
+  | _ => cases k <;> simp [callProfile,Probe.holdsAt,Probe.step]
+termination_by sizeOf t
+
+/-- When the written producer has a call profile, the original empty
+acceptance relation factors into argument acceptance and output acceptance.
+The same profile separately describes observations in every cast table. -/
+theorem call_profile_accepts_empty (t arg : MonoTy) (out : Demand) :
+    Accepts CastTable.empty t (.arrow arg out) ↔
+      ∃ profile, callProfile t = some profile ∧
+        Accepts CastTable.empty arg profile.formal ∧ Accepts CastTable.empty profile.output out := by
+  constructor
+  · intro passed
+    have trivial := passed 0 (.call .never .trivial)
+      ⟨True.intro,CastExtension.triv CastTable.empty 0 out⟩
+    obtain ⟨profile,read,_,_⟩ := (call_profile_exact _ _ _ _ _).mp trivial
+    refine ⟨profile,read,?_,?_⟩
+    · intro k q checked
+      have call := passed (k+1) (.call arg .trivial)
+        ⟨fun _ available => available,CastExtension.triv CastTable.empty (k+1) out⟩
+      obtain ⟨chosen,matchType,entered,_⟩ := (call_profile_exact _ _ _ _ _).mp call
+      rw [read] at matchType
+      cases matchType
+      exact entered q checked
+    · intro k q checked
+      have call : Probe.holdsAt CastTable.empty k (.arrow arg out : Demand) (.call .never q) := by
+        cases k with
+        | zero => exact ⟨True.intro,checked⟩
+        | succ j => exact ⟨fun test _ => FunctionOrder.neverProbe _ _ test,checked⟩
+      obtain ⟨chosen,matchType,_,result⟩ := (call_profile_exact _ _ _ _ _).mp (passed k _ call)
+      rw [read] at matchType
+      cases matchType
+      exact result
+  · rintro ⟨profile,read,argument,returned⟩ k q required
+    cases q
+    case trivial => exact CastExtension.triv _ _ _
+    case call supplied result =>
+      refine (call_profile_exact _ _ _ _ _).mpr ⟨profile,read,?_,?_⟩
+      · cases k with
+        | zero => exact True.intro
+        | succ k => exact fun test want => required.1 test (argument k test want)
+      · cases k with
+        | zero => exact returned 0 result required.2
+        | succ k => exact returned (k+1) result required.2
+    all_goals cases k <;> cases required
+
+def DemandBottom {p : Polarity} (t : Ty Empty p) : Option Demand :=
+  match t with
+  | .never => some .never
+  | .arrow _ output =>
+    match p with
+    | .producer => none
+    | .demand => some output
+  | .inter l r =>
+    match DemandBottom l,DemandBottom r with
+    | some a,some b => some (.inter a b)
+    | some a,none => some a
+    | none,r => r
+  | _ => none
+termination_by structural t
+
+/-- At the bottom test argument the formals do not restrict the probe.
+Even intersected demand arrows therefore have a definite projected
+result for these calls. -/
+theorem demand_bottom_exact (c : CastTable) (k : Nat) (d : Demand) (obs : Probe) :
+    Probe.holdsAt c k d (.call .never obs) ↔
+      ∃ output, DemandBottom d = some output ∧ Probe.holdsAt c k output obs := by
+  cases d with
+  | param impossible => exact nomatch impossible
+  | never => exact ⟨fun _ => ⟨.never,rfl,FunctionOrder.neverProbe _ _ _⟩,
+      fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | arrow i o =>
+    constructor
+    · intro h
+      refine ⟨o,rfl,?_⟩
+      cases k <;> exact h.2
+    · rintro ⟨output,read,seen⟩
+      cases read
+      cases k with
+      | zero => exact ⟨True.intro,seen⟩
+      | succ j => exact ⟨fun q _ => FunctionOrder.neverProbe _ _ q,seen⟩
+  | inter l r =>
+    rw [Order.demand_inter_probes,demand_bottom_exact c k l obs,demand_bottom_exact c k r obs]
+    cases left : DemandBottom l <;> cases right : DemandBottom r <;>
+      simp [DemandBottom,left,right,Order.demand_inter_probes]
+  | _ => cases k <;> simp [DemandBottom,Probe.holdsAt,Probe.step]
+termination_by sizeOf d
+
+#print axioms call_profile_exact
+#print axioms call_profile_accepts_empty
+#print axioms demand_bottom_exact
+
+/-- The representation is exact for every empty-table depth and probe;
+it is not an all-cast equality of the positive and negative type. -/
+def EmptyRep (arg : MonoTy) (formal : Demand) : Prop :=
+  ∀ k probe, Probe.holdsAt CastTable.empty k arg probe ↔
+    Probe.holdsAt CastTable.empty k formal probe
+
+def ObsCoherent (demand : Demand) (producer : MonoTy) : Prop :=
+  ∀ c k probe, Probe.holdsAt c k producer probe → Probe.holdsAt c k demand probe
+
+def CallCoherent (demand : Demand) (producer : MonoTy) : Prop :=
+  ∀ c k arg obs, Probe.holdsAt c k producer (.call arg obs) →
+    Probe.holdsAt c k demand (.call arg obs)
+
+/-- For all calls, not just bottom-argument calls: given an exact
+producer representative for the target formal, a single demand making
+the whole call bridge exists exactly when the representative can enter
+the source formal and the remaining output bridge has a solution. -/
+theorem represented_call_bridge_iff (source target : MonoTy) (repr : MonoTy) (rhs : CallProfile)
+    (targetRead : callProfile target = some rhs) (represents : EmptyRep repr rhs.formal) :
+    (∃ d, Accepts CastTable.empty source d ∧ CallCoherent d target) ↔
+      ∃ lhs, callProfile source = some lhs ∧ Accepts CastTable.empty repr lhs.formal ∧
+        ∃ d, Accepts CastTable.empty lhs.output d ∧ ObsCoherent d rhs.output := by
+  constructor
+  · rintro ⟨d,accepts,shares⟩
+    have targetCalls : Accepts CastTable.empty target (.arrow repr .any) :=
+      (call_profile_accepts_empty _ _ _).mpr
+        ⟨rhs,targetRead,fun k q h => (represents k q).mpr h,FunctionOrder.acceptsAny _ _⟩
+    have sourceCalls : Accepts CastTable.empty source (.arrow repr .any) := by
+      intro k q h
+      cases q
+      case trivial => exact CastExtension.triv _ _ _
+      case call supplied output =>
+        exact accepts k _ (shares CastTable.empty k supplied output (targetCalls k _ h))
+      all_goals cases k <;> cases h
+    obtain ⟨lhs,sourceRead,sourceArg,_⟩ := (call_profile_accepts_empty _ _ _).mp sourceCalls
+    have sample : Probe.holdsAt CastTable.empty 0 target (.call .never .trivial) :=
+      (call_profile_exact _ _ _ _ _).mpr
+        ⟨rhs,targetRead,True.intro,CastExtension.triv _ _ _⟩
+    obtain ⟨projected,bottomRead,_⟩ := (demand_bottom_exact _ _ _ _).mp
+      (shares CastTable.empty 0 .never .trivial sample)
+    refine ⟨lhs,sourceRead,sourceArg,projected,?_,?_⟩
+    · intro k q h
+      have dCall := (demand_bottom_exact CastTable.empty k d q).mpr ⟨projected,bottomRead,h⟩
+      obtain ⟨seen,exactRead,_,seenOut⟩ := (call_profile_exact _ _ _ _ _).mp (accepts k _ dCall)
+      rw [sourceRead] at exactRead
+      cases exactRead
+      exact seenOut
+    · intro c k obs h
+      have emit := (call_profile_exact c k target .never obs).mpr
+        ⟨rhs,targetRead,fits_never _ _ _,h⟩
+      obtain ⟨seen,exactRead,seenOut⟩ := (demand_bottom_exact _ _ _ _).mp
+        (shares c k .never obs emit)
+      rw [bottomRead] at exactRead
+      cases exactRead
+      exact seenOut
+  · rintro ⟨lhs,sourceRead,argOK,output,outputOK,outputCaptured⟩
+    refine ⟨.arrow repr output,(call_profile_accepts_empty _ _ _).mpr
+      ⟨lhs,sourceRead,argOK,outputOK⟩,?_⟩
+    intro c k arg q actual
+    obtain ⟨candidate,read,domain,result⟩ := (call_profile_exact c k target arg q).mp actual
+    rw [targetRead] at read
+    cases read
+    cases k with
+    | zero => exact ⟨True.intro,outputCaptured c 0 q result⟩
+    | succ k =>
+      exact ⟨fun test given => domain test ((represents k test).mp given),
+        outputCaptured c (k+1) q result⟩
+
+#print axioms represented_call_bridge_iff
+
+def FullBridge (source target : MonoTy) : Prop :=
+  ∃ demand, Accepts CastTable.empty source demand ∧ ObsCoherent demand target
+
+/-- The finite producer head summary `some []` is exactly the branch
+consisting of bottom (possibly repeated by joins). It sees every probe. -/
+theorem bottom_profile_observes (t : MonoTy) (bottom : producerHeads t = some [])
+    (c : CastTable) (k : Nat) (q : Probe) : Probe.holdsAt c k t q := by
+  cases t with
+  | param impossible => exact nomatch impossible
+  | never => exact FunctionOrder.neverProbe c k q
+  | union a b =>
+    cases left : producerHeads a <;> cases right : producerHeads b <;>
+      simp [producerHeads,left,right,List.append_eq_nil_iff] at bottom
+    obtain ⟨rfl,rfl⟩ := bottom
+    exact (DemandContainment.union_probe _ _ _ _ _).mpr
+      ⟨bottom_profile_observes a left c k q,bottom_profile_observes b right c k q⟩
+  | _ => simp [producerHeads] at bottom
+termination_by sizeOf t
+
+theorem bottom_bridge_iff (source target : MonoTy) (bottom : producerHeads target = some []) :
+    FullBridge source target ↔ Accepts CastTable.empty source .never := by
+  constructor
+  · rintro ⟨d,enter,coheres⟩ k probe _
+    exact enter k probe (coheres CastTable.empty k probe (bottom_profile_observes target bottom _ _ _))
+  · intro fits
+    exact ⟨.never,fits,fun c k q _ => FunctionOrder.neverProbe c k q⟩
+
+def recordsProfile {p : Polarity} (t : Ty Empty p) : Bool :=
+  match t with
+  | .never | .record _ => true
+  | .union l r => recordsProfile l && recordsProfile r
+  | _ => false
+termination_by structural t
+
+theorem records_profile_exact (t : MonoTy) (c : CastTable) (k : Nat) :
+    Probe.holdsAt c k t .records ↔ recordsProfile t = true := by
+  cases t with
+  | param impossible => exact nomatch impossible
+  | union l r =>
+    rw [DemandContainment.union_probe,records_profile_exact l,records_profile_exact r]
+    simp [recordsProfile]
+  | _ => cases k <;> simp [recordsProfile,Probe.holdsAt,Probe.step]
+termination_by sizeOf t
+
+theorem records_acceptance_exact (t : MonoTy) :
+    Accepts CastTable.empty t (.record .nil) ↔ recordsProfile t = true := by
+  refine ⟨fun fits => (records_profile_exact _ CastTable.empty 0).mp (fits 0 .records True.intro),?_⟩
+  intro seen k q needed
+  cases q
+  case trivial => exact CastExtension.triv _ _ _
+  case records => exact (records_profile_exact _ _ _).mpr seen
+  all_goals cases k <;> cases needed
+
+def FieldCoherent (demand : Demand) (target : MonoTy) (label : Nat) : Prop :=
+  ∀ c k obs, Probe.holdsAt c k target (.field label obs) →
+    Probe.holdsAt c k demand (.field label obs)
+
+/-- The all-cast field bridge is exactly the full bridge between the two
+first-visible payloads. Existence of the payloads follows from the trivial
+field observation; their comparison appears at the original table and depth. -/
+theorem field_bridge_iff (source target : MonoTy) (label : Nat) (rhs : MonoTy)
+    (targetRead : producerField target label = some rhs) :
+    (∃ d, Accepts CastTable.empty source d ∧ FieldCoherent d target label) ↔
+      ∃ lhs, producerField source label = some lhs ∧ FullBridge lhs rhs := by
+  constructor
+  · rintro ⟨d,accepts,shares⟩
+    have hasField (c : CastTable) (k : Nat) (q : Probe)
+        (obs : Probe.holdsAt c k rhs q) : Probe.holdsAt c k target (.field label q) :=
+      (producer_field_exact c k target label q).mpr (by simpa [targetRead,observed] using obs)
+    have one := shares CastTable.empty 0 .trivial (hasField CastTable.empty 0 _
+      (CastExtension.triv _ _ _))
+    have first := (demand_field_exact CastTable.empty 0 d label .trivial).mp one
+    cases dRead : demandField d label with
+    | none => simp [dRead,observed] at first
+    | some payload =>
+      have second := (producer_field_exact CastTable.empty 0 source label .trivial).mp (accepts 0 _ one)
+      cases sourceRead : producerField source label with
+      | none => simp [sourceRead,observed] at second
+      | some lhs =>
+        refine ⟨lhs,rfl,payload,?_,?_⟩
+        · intro k q h
+          have visible := (demand_field_exact CastTable.empty k d label q).mpr
+            (by simpa [dRead,observed] using h)
+          have fromSource := (producer_field_exact CastTable.empty k source label q).mp
+            (accepts k _ visible)
+          simpa [sourceRead,observed] using fromSource
+        · intro c k q h
+          have visible := (demand_field_exact c k d label q).mp
+            (shares c k q (hasField c k q h))
+          simpa [dRead,observed] using visible
+  · rintro ⟨lhs,sourceRead,d,accepts,coheres⟩
+    refine ⟨.record (.cons label d .nil),?_,?_⟩
+    · apply (producer_field_acceptance CastTable.empty source label d).mpr
+      simpa [sourceRead,fitsProjected] using accepts
+    · intro c k q h
+      have field := (producer_field_exact c k target label q).mp h
+      have upper : Probe.holdsAt c k rhs q := by simpa [targetRead,observed] using field
+      exact (CastExtension.holds_field _ _ _ _ _).mpr
+        ⟨d,by simp [CastExtension.fieldAt],coheres c k q upper⟩
+
+/-- Candidate labels written anywhere in the current record surface.
+Extra labels are harmless; actual presence is rechecked by producerField. -/
+def writtenLabels {p : Polarity} (t : Ty Empty p) : List Nat :=
+  match t with
+  | .record fields => RecordDecision.labels fields
+  | .union l r => writtenLabels l ++ writtenLabels r
+  | _ => []
+termination_by structural t
+
+theorem field_occurs_or_bottom (t : MonoTy) (label : Nat) (field : MonoTy)
+    (located : producerField t label = some field) :
+    producerHeads t = some [] ∨ label ∈ writtenLabels t := by
+  cases t with
+  | param x => exact nomatch x
+  | never => exact .inl rfl
+  | record fields =>
+    exact .inr (RecordDecision.labels_complete fields label field located)
+  | union l r =>
+    cases left : producerField l label <;> cases right : producerField r label <;>
+      simp [producerField,andProducer,left,right] at located
+    rcases field_occurs_or_bottom l label _ left with bottomL | writtenL
+    · rcases field_occurs_or_bottom r label _ right with bottomR | writtenR
+      · exact .inl (by simp [producerHeads,bottomL,bottomR])
+      · exact .inr (List.mem_append_right _ writtenR)
+    · exact .inr (List.mem_append_left _ writtenL)
+  | _ => simp [producerField] at located
+termination_by sizeOf t
+
+#print axioms bottom_bridge_iff
+#print axioms records_profile_exact
+#print axioms field_bridge_iff
+#print axioms field_occurs_or_bottom
+
+/- True data/return depth: joins add no depth and arrow inputs are not
+recursive descendants of an output-observation bridge. -/
+mutual
+  def observerHeight {p : Polarity} (t : Ty Empty p) : Nat :=
+    match t with
+    | .record fields => observerRowHeight fields + 1
+    | .arrow _ output => observerHeight output + 1
+    | .union l r => max (observerHeight l) (observerHeight r)
+    | .inter l r => max (observerHeight l) (observerHeight r)
+    | _ => 0
+  termination_by structural t
+
+  def observerRowHeight {p : Polarity} (fields : RecordTy Empty p) : Nat :=
+    match fields with
+    | .nil => 0
+    | .cons _ value rest => max (observerHeight value) (observerRowHeight rest)
+  termination_by structural fields
+end
+
+private theorem visible_height {p : Polarity} (fields : RecordTy Empty p) (label : Nat)
+    (value : Ty Empty p) (found : CastExtension.fieldAt fields label = some value) :
+    observerHeight value ≤ observerRowHeight fields := by
+  revert value found
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun p fs => ∀ (t : Ty Empty p),
+      CastExtension.fieldAt fs label = some t → observerHeight t ≤ observerRowHeight fs)
+    (t := fields)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p t found; simp [CastExtension.fieldAt] at found
+  case cons =>
+    intro p key t tail _ ih wanted found
+    by_cases same : key = label
+    · have eq : t = wanted := by simpa [CastExtension.fieldAt,same] using found
+      subst wanted
+      exact Nat.le_max_left _ _
+    · have locate : CastExtension.fieldAt tail label = some wanted := by
+        simpa [CastExtension.fieldAt,same] using found
+      exact Nat.le_trans (ih _ locate) (Nat.le_max_right _ _)
+
+private theorem merge_progress {x y left right : Nat} {bottomL bottomR : Prop}
+    (l : x < left ∨ bottomL ∧ x = 0) (r : y < right ∨ bottomR ∧ y = 0) :
+    max x y < max left right ∨ (bottomL ∧ bottomR) ∧ max x y = 0 := by
+  rcases l with l | ⟨hL,rfl⟩ <;> rcases r with r | ⟨hR,rfl⟩
+  · exact .inl (Nat.max_lt.mpr
+      ⟨Nat.lt_of_lt_of_le l (Nat.le_max_left _ _),Nat.lt_of_lt_of_le r (Nat.le_max_right _ _)⟩)
+  · exact .inl (Nat.max_lt.mpr
+      ⟨Nat.lt_of_lt_of_le l (Nat.le_max_left _ _),
+        Nat.lt_of_lt_of_le (Nat.zero_lt_of_lt l) (Nat.le_max_left _ _)⟩)
+  · exact .inl (Nat.max_lt.mpr
+      ⟨Nat.lt_of_lt_of_le (Nat.zero_lt_of_lt r) (Nat.le_max_right _ _),
+        Nat.lt_of_lt_of_le r (Nat.le_max_right _ _)⟩)
+  · exact .inr ⟨⟨hL,hR⟩,rfl⟩
+
+theorem field_height_progress (t : MonoTy) (label : Nat) (q : MonoTy)
+    (found : producerField t label = some q) :
+    observerHeight q < observerHeight t ∨ producerHeads t = some [] ∧ observerHeight q = 0 := by
+  cases t with
+  | param x => exact nomatch x
+  | never =>
+    cases found
+    exact .inr ⟨rfl,rfl⟩
+  | record fields =>
+    exact .inl (Nat.lt_succ_of_le (visible_height fields label q found))
+  | union l r =>
+    cases first : producerField l label <;> cases last : producerField r label <;>
+      simp [producerField,andProducer,first,last] at found
+    subst q
+    have merged := merge_progress (field_height_progress l _ _ first) (field_height_progress r _ _ last)
+    rcases merged with progress | ⟨⟨bl,br⟩,zero⟩
+    · exact .inl progress
+    · exact .inr ⟨by simp [producerHeads,bl,br],zero⟩
+  | _ => simp [producerField] at found
+termination_by sizeOf t
+
+theorem call_height_progress (t : MonoTy) (q : CallProfile) (found : callProfile t = some q) :
+    observerHeight q.output < observerHeight t ∨ producerHeads t = some [] ∧ observerHeight q.output = 0 := by
+  cases t with
+  | param x => exact nomatch x
+  | never =>
+    cases found
+    exact .inr ⟨rfl,rfl⟩
+  | arrow i o =>
+    cases found
+    exact .inl (Nat.lt_succ_self _)
+  | union l r =>
+    cases first : callProfile l <;> cases last : callProfile r <;>
+      simp [callProfile,first,last] at found
+    subst q
+    have merged := merge_progress (call_height_progress l _ first) (call_height_progress r _ last)
+    rcases merged with progress | ⟨⟨bl,br⟩,zero⟩
+    · exact .inl progress
+    · exact .inr ⟨by simp [producerHeads,bl,br],zero⟩
+  | _ => simp [callProfile] at found
+termination_by sizeOf t
+
+def representFormal (d : Demand) : Option MonoTy := RecordDecision.rigid (RecordMeet.prepare d)
+
+theorem represent_formal_exact {d : Demand} {p : MonoTy} (found : representFormal d = some p) :
+    EmptyRep p d := by
+  intro k q
+  exact ((RecordDecision.rigid_represents _ _ found) k q).symm.trans
+    (RecordMeet.prepare_obs d CastTable.empty k q)
+
+#print axioms observerHeight
+#print axioms field_height_progress
+#print axioms call_height_progress
+#print axioms represent_formal_exact
+
+private def together : List Demand → Demand
+  | [] => .any
+  | d::ds => .inter d (together ds)
+
+private theorem together_accepts (p : MonoTy) (xs : List Demand)
+    (h : ∀ d ∈ xs, Accepts CastTable.empty p d) :
+    Accepts CastTable.empty p (together xs) := by
+  induction xs with
+  | nil => exact FunctionOrder.acceptsAny _ _
+  | cons d rest ih =>
+    exact (Order.accepts_inter_iff _ _ _ _).mpr
+      ⟨h d List.mem_cons_self,ih (fun q used => h q (List.mem_cons_of_mem _ used))⟩
+
+private theorem together_observes {c : CastTable} {k : Nat} {test : Probe}
+    {xs : List Demand} {d : Demand} (used : d ∈ xs) (seen : Probe.holdsAt c k d test) :
+    Probe.holdsAt c k (together xs) test := by
+  induction xs with
+  | nil => cases used
+  | cons h rest ih =>
+    apply (Order.demand_inter_probes _ _ _ _ _).mpr
+    rcases List.mem_cons.mp used with rfl | later
+    · exact .inl seen
+    · exact .inr (ih later)
+
+private def collectDemands (selector : Nat → Option Demand) : List Nat → Option (List Demand)
+  | [] => some []
+  | l::rest => do
+    let a ← selector l
+    let b ← collectDemands selector rest
+    some (a::b)
+
+private theorem collect_members {selector : Nat → Option Demand} {labels : List Nat} {ds : List Demand}
+    (done : collectDemands selector labels = some ds) (d : Demand) :
+    d ∈ ds ↔ ∃ l ∈ labels, selector l = some d := by
+  induction labels generalizing ds with
+  | nil =>
+    cases done
+    simp
+  | cons l rest ih =>
+    cases first : selector l <;> cases restRead : collectDemands selector rest <;>
+      simp [collectDemands,first,restRead] at done
+    subst ds
+    rw [List.mem_cons,ih restRead]
+    constructor
+    · rintro (rfl | ⟨n,restHit,read⟩)
+      · exact ⟨l,List.mem_cons_self,first⟩
+      · exact ⟨n,List.mem_cons_of_mem _ restHit,read⟩
+    · rintro ⟨n,nSeen,read⟩
+      rcases List.mem_cons.mp nSeen with left | right
+      · subst n
+        rw [first] at read
+        exact .inl (Option.some.inj read).symm
+      · exact .inr ⟨n,right,read⟩
+
+private theorem collect_at {selector : Nat → Option Demand} {xs : List Nat} {ds : List Demand}
+    (read : collectDemands selector xs = some ds) {label : Nat} (inList : label ∈ xs) :
+    ∃ goal, selector label = some goal := by
+  induction xs generalizing ds with
+  | nil => cases inList
+  | cons l rest ih =>
+    cases first : selector l <;> cases tail : collectDemands selector rest <;>
+      simp [collectDemands,first,tail] at read
+    rcases List.mem_cons.mp inList with rfl | later
+    · exact ⟨_,first⟩
+    · exact ih tail later
+
+private theorem collect_complete {selector : Nat → Option Demand} {labels : List Nat}
+    (all : ∀ l ∈ labels, (selector l).isSome = true) :
+    (collectDemands selector labels).isSome = true := by
+  induction labels with
+  | nil => rfl
+  | cons l rest ih =>
+    have a := all l List.mem_cons_self
+    have b := ih (fun n h => all n (List.mem_cons_of_mem _ h))
+    cases x : selector l <;> cases y : collectDemands selector rest <;>
+      simp_all [collectDemands]
+
+private def markerDemand (source target : MonoTy) : Option Demand :=
+  if recordsProfile target then
+    if recordsProfile source then some (.record .nil) else none
+  else some .any
+
+private def fieldPart (sub : MonoTy → MonoTy → Option Demand)
+    (source target : MonoTy) (label : Nat) : Option Demand :=
+  match producerField target label with
+  | none => some .any
+  | some q => do
+    let p ← producerField source label
+    let d ← sub p q
+    some (.record (.cons label d .nil))
+
+private def callPart (sub : MonoTy → MonoTy → Option Demand)
+    (source target : MonoTy) : Option Demand :=
+  match callProfile target with
+  | none => some .any
+  | some q => do
+    let repr ← representFormal q.formal
+    let p ← callProfile source
+    if GroundCheck.accepts repr p.formal then
+      let d ← sub p.output q.output
+      some (.arrow repr d)
+    else none
+
+private theorem marker_part_sound {p q : MonoTy} {d : Demand}
+    (done : markerDemand p q = some d) :
+    Accepts CastTable.empty p d ∧
+      ∀ c k, Probe.holdsAt c k q .records → Probe.holdsAt c k d .records := by
+  cases right : recordsProfile q with
+  | false =>
+    simp [markerDemand,right] at done
+    subst d
+    refine ⟨FunctionOrder.acceptsAny _ _,fun c k h => ?_⟩
+    have absurd := (records_profile_exact q c k).mp h
+    simp [right] at absurd
+  | true =>
+    cases left : recordsProfile p with
+    | false => simp [markerDemand,right,left] at done
+    | true =>
+      simp [markerDemand,right,left] at done
+      subst d
+      exact ⟨(records_acceptance_exact p).mpr left,fun c k _ => by cases k <;> exact True.intro⟩
+
+private theorem field_part_sound {sub : MonoTy → MonoTy → Option Demand} {p q : MonoTy}
+    {label : Nat} {d : Demand}
+    (ih : ∀ p q d, sub p q = some d → Accepts CastTable.empty p d ∧ ObsCoherent d q)
+    (done : fieldPart sub p q label = some d) :
+    Accepts CastTable.empty p d ∧ FieldCoherent d q label := by
+  cases right : producerField q label with
+  | none =>
+    simp [fieldPart,right] at done
+    subst d
+    refine ⟨FunctionOrder.acceptsAny _ _,fun c k obs h => ?_⟩
+    have no := (producer_field_exact c k q label obs).mp h
+    simp [right,observed] at no
+  | some rhs =>
+    cases left : producerField p label with
+    | none => simp [fieldPart,right,left] at done
+    | some lhs =>
+      cases picked : sub lhs rhs with
+      | none => simp [fieldPart,right,left,picked] at done
+      | some d' =>
+        simp [fieldPart,right,left,picked] at done
+        subst d
+        have proved := ih _ _ _ picked
+        refine ⟨(producer_field_acceptance CastTable.empty p label d').mpr
+          (by simpa [left,fitsProjected] using proved.1),?_⟩
+        intro c k obs h
+        have shows := (producer_field_exact c k q label obs).mp h
+        exact (CastExtension.holds_field _ _ _ _ _).mpr
+          ⟨d',by simp [CastExtension.fieldAt],proved.2 c k obs (by simpa [right,observed] using shows)⟩
+
+private theorem call_part_sound {sub : MonoTy → MonoTy → Option Demand} {p q : MonoTy}
+    {d : Demand} (ih : ∀ p q d, sub p q = some d → Accepts CastTable.empty p d ∧ ObsCoherent d q)
+    (done : callPart sub p q = some d) :
+    Accepts CastTable.empty p d ∧ CallCoherent d q := by
+  cases right : callProfile q with
+  | none =>
+    simp [callPart,right] at done
+    subst d
+    refine ⟨FunctionOrder.acceptsAny _ _,fun c k supplied obs hit => ?_⟩
+    obtain ⟨_,no,_,_⟩ := (call_profile_exact c k q supplied obs).mp hit
+    simp [right] at no
+  | some rhs =>
+    cases anchor : representFormal rhs.formal with
+    | none => simp [callPart,right,anchor] at done
+    | some repr =>
+      cases left : callProfile p with
+      | none => simp [callPart,right,anchor,left] at done
+      | some lhs =>
+        by_cases fits : GroundCheck.accepts repr lhs.formal = true
+        · cases step : sub lhs.output rhs.output with
+          | none => simp [callPart,right,anchor,left,step] at done
+          | some output =>
+            simp [callPart,right,anchor,left,fits,step] at done
+            subst d
+            have pProof := ih _ _ _ step
+            refine ⟨(call_profile_accepts_empty p repr output).mpr
+              ⟨lhs,left,(GroundCheck.accepts_iff _ _).mp fits,pProof.1⟩,?_⟩
+            have rep := represent_formal_exact anchor
+            intro c k ar obs hit
+            obtain ⟨_,found,domain,ret⟩ := (call_profile_exact c k q ar obs).mp hit
+            rw [right] at found
+            cases found
+            cases k with
+            | zero => exact ⟨True.intro,pProof.2 c 0 obs ret⟩
+            | succ k => exact ⟨fun test seen => domain test ((rep k test).mp seen),pProof.2 c (k+1) obs ret⟩
+        · simp [callPart,right,anchor,left,fits] at done
+
+private def bridgeStep (sub : MonoTy → MonoTy → Option Demand) (source target : MonoTy) :
+    Option Demand := do
+  let root ← atomicDemand source target
+  let shape ← markerDemand source target
+  let call ← callPart sub source target
+  let fields ← collectDemands (fieldPart sub source target) (writtenLabels target)
+  some (together (root::shape::call::fields))
+
+theorem bridge_step_correct {sub : MonoTy → MonoTy → Option Demand} {p q : MonoTy}
+    {d : Demand} (notBottom : producerHeads q ≠ some [])
+    (ih : ∀ p q d, sub p q = some d → Accepts CastTable.empty p d ∧ ObsCoherent d q)
+    (done : bridgeStep sub p q = some d) :
+    Accepts CastTable.empty p d ∧ ObsCoherent d q := by
+  cases rooted : atomicDemand p q <;> cases marked : markerDemand p q <;>
+    cases called : callPart sub p q <;> cases fields : collectDemands (fieldPart sub p q) (writtenLabels q) <;>
+    simp [bridgeStep,rooted,marked,called,fields] at done
+  subst d
+  rename_i root marker calls others
+  have a := atomic_demand_constructs rooted
+  have r := marker_part_sound marked
+  have c := call_part_sound ih called
+  refine ⟨together_accepts _ _ ?_,?_⟩
+  · intro d used
+    simp only [List.mem_cons] at used
+    rcases used with rfl | rfl | rfl | later
+    · exact a.1
+    · exact r.1
+    · exact c.1
+    · obtain ⟨label,_,read⟩ := (collect_members fields _).mp later
+      exact (field_part_sound ih read).1
+  · intro table k qprobe h
+    have fromAtom (head : Head) (seen : Probe.holdsAt table k q (headProbe head)) :=
+      together_observes (xs := root::marker::calls::others)
+        (d := root) List.mem_cons_self (a.2 table k head seen)
+    cases qprobe
+    case trivial => exact CastExtension.triv _ _ _
+    case int => exact fromAtom .int h
+    case bool => exact fromAtom .bool h
+    case unit => exact fromAtom .unit h
+    case nominal family => exact fromAtom (.nominal family) h
+    case records =>
+      exact together_observes (List.mem_cons_of_mem _ List.mem_cons_self) (r.2 table k h)
+    case call arg out =>
+      exact together_observes (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+        (c.2 table k arg out h)
+    case field label out =>
+      have visible := (producer_field_exact table k q label out).mp h
+      cases read : producerField q label with
+      | none => simp [read,observed] at visible
+      | some rhs =>
+        have known := (field_occurs_or_bottom q label rhs read).resolve_left notBottom
+        obtain ⟨goal,passed⟩ := collect_at fields known
+        have member := (collect_members fields _).mpr ⟨label,known,passed⟩
+        exact together_observes
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ member)))
+          ((field_part_sound ih passed).2 table k out h)
+
+theorem bridge_step_complete (sub : MonoTy → MonoTy → Option Demand) (source target : MonoTy)
+    (fieldDone : ∀ label ∈ writtenLabels target, ∀ p q,
+      producerField target label = some q → FullBridge p q → (sub p q).isSome = true)
+    (callDone : ∀ rhs, callProfile target = some rhs →
+      (representFormal rhs.formal).isSome = true ∧
+        ∀ p, FullBridge p rhs.output → (sub p rhs.output).isSome = true)
+    (witness : FullBridge source target) : (bridgeStep sub source target).isSome = true := by
+  rcases witness with ⟨d,gives,keeps⟩
+  have atomic : (atomicDemand source target).isSome = true :=
+    atomic_demand_complete ⟨d,gives,fun c k h => keeps c k (headProbe h)⟩
+  have marker : (markerDemand source target).isSome = true := by
+    cases recordRight : recordsProfile target with
+    | false => simp [markerDemand,recordRight]
+    | true =>
+      have hit := (records_profile_exact _ CastTable.empty 0).mpr recordRight
+      have recordLeft := (records_profile_exact _ CastTable.empty 0).mp
+        (gives 0 .records (keeps _ _ .records hit))
+      simp [markerDemand,recordRight,recordLeft]
+  have fields : (collectDemands (fieldPart sub source target) (writtenLabels target)).isSome = true := by
+    apply collect_complete
+    intro label mem
+    cases right : producerField target label with
+    | none => simp [fieldPart,right]
+    | some rhs =>
+      have model : ∃ d', Accepts CastTable.empty source d' ∧ FieldCoherent d' target label :=
+        ⟨d,gives,fun c k test => keeps c k (.field label test)⟩
+      obtain ⟨lhs,left,bridge⟩ := (field_bridge_iff source target label rhs right).mp model
+      have yes := fieldDone label mem lhs rhs right bridge
+      cases chosen : sub lhs rhs <;> simp_all [fieldPart]
+  have calls : (callPart sub source target).isSome = true := by
+    cases right : callProfile target with
+    | none => simp [callPart,right]
+    | some rhs =>
+      obtain ⟨has,subDone⟩ := callDone rhs right
+      cases representation : representFormal rhs.formal with
+      | none => simp [representation] at has
+      | some repr =>
+        obtain ⟨lhs,left,argOK,output⟩ := (represented_call_bridge_iff source target repr rhs right
+          (represent_formal_exact representation)).mp ⟨d,gives,fun c k arg obs => keeps c k (.call arg obs)⟩
+        have needed := (GroundCheck.accepts_iff _ _).mpr argOK
+        have yes := subDone _ output
+        cases chosen : sub lhs.output rhs.output <;> simp_all [callPart]
+  cases a : atomicDemand source target <;> cases r : markerDemand source target <;>
+    cases f : collectDemands (fieldPart sub source target) (writtenLabels target) <;>
+    cases c : callPart sub source target <;>
+    simp_all [bridgeStep]
+
+/-- A checked representation condition for the recursive bridge. The depth
+argument is derived from the written output shape by the public wrapper. -/
+def representableWithin : Nat → MonoTy → Bool
+  | 0,_ => false
+  | n+1,t =>
+    if producerHeads t = some [] then true
+    else (writtenLabels t).all (fun label =>
+      match producerField t label with
+      | none => true
+      | some output => representableWithin n output) &&
+      match callProfile t with
+      | none => true
+      | some p => (representFormal p.formal).isSome && representableWithin n p.output
+
+private def demandWithin : Nat → MonoTy → MonoTy → Option Demand
+  | 0,_,_ => none
+  | n+1,source,target =>
+    if producerHeads target = some [] then
+      if GroundCheck.accepts source .never then some .never else none
+    else bridgeStep (demandWithin n) source target
+
+theorem demand_within_sound (n : Nat) {source target : MonoTy} {demand : Demand}
+    (done : demandWithin n source target = some demand) :
+    Accepts CastTable.empty source demand ∧ ObsCoherent demand target := by
+  induction n generalizing source target demand with
+  | zero => simp [demandWithin] at done
+  | succ n ih =>
+    by_cases bottom : producerHeads target = some []
+    · by_cases fits : GroundCheck.accepts source .never = true
+      · simp [demandWithin,bottom,fits] at done
+        subst demand
+        exact ⟨(GroundCheck.accepts_iff _ _).mp fits,fun c k p _ => FunctionOrder.neverProbe c k p⟩
+      · simp [demandWithin,bottom,fits] at done
+    · exact bridge_step_correct bottom (fun _ _ _ got => ih got)
+        (by simpa [demandWithin,bottom] using done)
+
+theorem demand_within_complete (n : Nat) {source target : MonoTy}
+    (permitted : representableWithin n target = true) (witness : FullBridge source target) :
+    (demandWithin n source target).isSome = true := by
+  induction n generalizing source target with
+  | zero => simp [representableWithin] at permitted
+  | succ n ih =>
+    by_cases bottom : producerHeads target = some []
+    · have h := (GroundCheck.accepts_iff source .never).mpr ((bottom_bridge_iff source target bottom).mp witness)
+      simp [demandWithin,bottom,h]
+    · have pieces := Bool.and_eq_true_iff.mp
+        (show ((writtenLabels target).all (fun label =>
+          match producerField target label with
+          | none => true
+          | some output => representableWithin n output) &&
+          match callProfile target with
+          | none => true
+          | some p => (representFormal p.formal).isSome && representableWithin n p.output) = true by
+            simpa [representableWithin,bottom] using permitted)
+      have step : (bridgeStep (demandWithin n) source target).isSome = true := by
+        apply bridge_step_complete _ _ _ _ _ witness
+        · intro label written lhs rhs located solved
+          have check := List.all_eq_true.mp pieces.1 label written
+          rw [located] at check
+          exact ih check solved
+        · intro rhs located
+          have check := pieces.2
+          rw [located] at check
+          rcases Bool.and_eq_true_iff.mp check with ⟨rep,child⟩
+          exact ⟨rep,fun _ solve => ih child solve⟩
+      simpa [demandWithin,bottom] using step
+
+/-- The executable construction applies the structural bound; no caller
+chooses an exploration budget. Outside the proved coverage, none is
+inconclusive and is not a negative verdict. -/
+def constructBridge (source target : MonoTy) : Option Demand :=
+  demandWithin (observerHeight target + 1) source target
+
+def canConstructBridge (target : MonoTy) : Bool :=
+  representableWithin (observerHeight target + 1) target
+
+theorem construct_bridge_returns {source target : MonoTy} {d : Demand}
+    (done : constructBridge source target = some d) :
+    Accepts CastTable.empty source d ∧ ObsCoherent d target :=
+  demand_within_sound _ done
+
+theorem construct_bridge_exact (source target : MonoTy) (covered : canConstructBridge target = true) :
+    (constructBridge source target).isSome = true ↔ FullBridge source target := by
+  constructor
+  · intro yes
+    cases hit : constructBridge source target with
+    | none => simp [hit] at yes
+    | some d => exact ⟨d,construct_bridge_returns hit⟩
+  · exact demand_within_complete _ covered
+
+#print axioms constructBridge
+#print axioms construct_bridge_returns
+#print axioms construct_bridge_exact
+
+private theorem bridge_step_congr (subA subB : MonoTy → MonoTy → Option Demand)
+    (source target : MonoTy)
+    (fields : ∀ l p q, producerField source l = some p → producerField target l = some q →
+      subA p q = subB p q)
+    (calls : ∀ p q, callProfile source = some p → callProfile target = some q →
+      subA p.output q.output = subB p.output q.output) :
+    bridgeStep subA source target = bridgeStep subB source target := by
+  have fieldEq : fieldPart subA source target = fieldPart subB source target := by
+    funext label
+    cases right : producerField target label with
+    | none => simp [fieldPart,right]
+    | some q =>
+      cases left : producerField source label with
+      | none => simp [fieldPart,right,left]
+      | some p => simp [fieldPart,right,left,fields label p q left right]
+  have callEq : callPart subA source target = callPart subB source target := by
+    cases right : callProfile target with
+    | none => simp [callPart,right]
+    | some q =>
+      cases left : callProfile source with
+      | none => simp [callPart,right,left]
+      | some p =>
+        simp [callPart,right,left,calls p q left right]
+  simp [bridgeStep,fieldEq,callEq]
+
+/-- Increasing the supplied structural rank above the written producer
+height changes neither represented coverage nor the returned finite model. -/
+theorem representable_rank_stable (target : MonoTy) (a b : Nat)
+    (roomA : observerHeight target < a) (roomB : observerHeight target < b) :
+    representableWithin a target = representableWithin b target := by
+  cases a with
+  | zero => omega
+  | succ a =>
+    cases b with
+    | zero => omega
+    | succ b =>
+      by_cases bottom : producerHeads target = some []
+      · simp [representableWithin,bottom]
+      · have fieldEq :
+          (fun label => match producerField target label with
+             | none => true
+             | some q => representableWithin a q) =
+          (fun label => match producerField target label with
+             | none => true
+             | some q => representableWithin b q) := by
+          funext l
+          cases found : producerField target l with
+          | none => rfl
+          | some rhs =>
+            have smaller := (field_height_progress target l rhs found).resolve_right (fun h => bottom h.1)
+            have canA : observerHeight rhs < a :=
+              Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomA)
+            have canB : observerHeight rhs < b :=
+              Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomB)
+            exact representable_rank_stable rhs a b canA canB
+        have callEq :
+          (match callProfile target with
+           | none => true
+           | some q => (representFormal q.formal).isSome && representableWithin a q.output) =
+          (match callProfile target with
+           | none => true
+           | some q => (representFormal q.formal).isSome && representableWithin b q.output) := by
+          cases found : callProfile target with
+          | none => rfl
+          | some rhs =>
+            have smaller := (call_height_progress target rhs found).resolve_right (fun h => bottom h.1)
+            have canA : observerHeight rhs.output < a :=
+              Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomA)
+            have canB : observerHeight rhs.output < b :=
+              Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomB)
+            exact congrArg (fun x => (representFormal rhs.formal).isSome && x)
+              (representable_rank_stable rhs.output a b canA canB)
+        simp [representableWithin,bottom,fieldEq,callEq]
+termination_by observerHeight target
+decreasing_by all_goals assumption
+
+theorem bridge_rank_stable (source target : MonoTy) (a b : Nat)
+    (roomA : observerHeight target < a) (roomB : observerHeight target < b) :
+    demandWithin a source target = demandWithin b source target := by
+  cases a with
+  | zero => omega
+  | succ a =>
+    cases b with
+    | zero => omega
+    | succ b =>
+      by_cases bottom : producerHeads target = some []
+      · simp [demandWithin,bottom]
+      · simp only [demandWithin,bottom,↓reduceIte]
+        apply bridge_step_congr
+        · intro label lhs rhs _ read
+          have smaller := (field_height_progress target label rhs read).resolve_right (fun h => bottom h.1)
+          have canA : observerHeight rhs < a :=
+            Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomA)
+          have canB : observerHeight rhs < b :=
+            Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomB)
+          exact bridge_rank_stable lhs rhs a b canA canB
+        · intro lhs rhs _ read
+          have smaller := (call_height_progress target rhs read).resolve_right (fun h => bottom h.1)
+          have canA : observerHeight rhs.output < a :=
+            Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomA)
+          have canB : observerHeight rhs.output < b :=
+            Nat.lt_of_lt_of_le smaller (Nat.lt_succ_iff.mp roomB)
+          exact bridge_rank_stable lhs.output rhs.output a b canA canB
+termination_by observerHeight target
+decreasing_by all_goals assumption
+
+/-- Distinct atomic demands can require a simultaneous observation that
+no finite producer represents exactly. A producer observing both atoms
+at the empty table is bottom and therefore observes a third atom too. -/
+theorem two_atomic_formals_have_no_rep (x y z : Head)
+    (xy : x ≠ y) (xz : x ≠ z) (yz : y ≠ z) (p : MonoTy) :
+    ¬ EmptyRep p (.inter (headType .demand x) (headType .demand y)) := by
+  intro rep
+  let c := CastTable.empty
+  have obsX : Probe.holdsAt c 0 p (headProbe x) :=
+    (rep 0 _).mpr ((Order.demand_inter_probes _ _ _ _ _).mpr
+      (.inl ((atom_probe_exact c 0 .demand x x).mpr (.inl rfl))))
+  have obsY : Probe.holdsAt c 0 p (headProbe y) :=
+    (rep 0 _).mpr ((Order.demand_inter_probes _ _ _ _ _).mpr
+      (.inr ((atom_probe_exact c 0 .demand y y).mpr (.inl rfl))))
+  obtain ⟨basis,headCount,readX⟩ := (producer_heads_exact c 0 p x).mp obsX
+  obtain ⟨other,headAgain,readY⟩ := (producer_heads_exact c 0 p y).mp obsY
+  rw [headCount] at headAgain
+  cases headAgain
+  cases basis with
+  | cons first rest =>
+    have l := (readX first List.mem_cons_self).resolve_right id
+    have r := (readY first List.mem_cons_self).resolve_right id
+    exact xy (l.symm.trans r)
+  | nil =>
+    have obsZ := bottom_profile_observes p headCount c 0 (headProbe z)
+    rcases (Order.demand_inter_probes _ _ _ _ _).mp ((rep 0 _).mp obsZ) with seesX | seesY
+    · exact xz (((atom_probe_exact c 0 .demand x z).mp seesX).resolve_right id)
+    · exact yz (((atom_probe_exact c 0 .demand y z).mp seesY).resolve_right id)
+
+#print axioms representable_rank_stable
+#print axioms bridge_rank_stable
+#print axioms two_atomic_formals_have_no_rep
+
+end Yulang.Goal.ConstraintLanguage
