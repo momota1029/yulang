@@ -360,6 +360,44 @@ theorem sparseReached_eq {n : Nat} (p : Problem n) (i j : Fin n) :
       (sparse_keeps _ _ _ List.mem_cons_self)
       (sparse_sealed _ _ _ (Nat.le_refl _)) n j
 
+
+/-- Propagation works for any reflexive transitive relation. In
+particular an empty-cast signed alias is not assumed to be an
+all-cast subtype. -/
+theorem reach_relation {n : Nat} (p : Problem n) (steps : Nat)
+    (R : Fin n → Fin n → Prop) (refl : ∀ i, R i i)
+    (trans : ∀ {i j k}, R i j → R j k → R i k)
+    (edges : ∀ e ∈ p.links, R e.1 e.2)
+    (i j : Fin n) (found : reached p steps i j = true) : R i j := by
+  induction steps generalizing j with
+  | zero =>
+    have equal : i.val = j.val := by simpa [reached,reachVector] using found
+    rw [Fin.ext equal]
+    exact refl _
+  | succ k ih =>
+    simp only [reached,reachVector,propagate,Vector.getElem_ofFn] at found
+    rcases Bool.or_eq_true_iff.mp found with prior | step
+    · exact ih j prior
+    · obtain ⟨edge,written,yes⟩ := List.any_eq_true.mp step
+      obtain ⟨head,left⟩ := Bool.and_eq_true_iff.mp yes
+      have same : edge.2 = j := Fin.ext (beq_iff_eq.mp head)
+      exact trans (ih edge.1 left) (same ▸ edges edge written)
+
+theorem reached_contains_tail {n : Nat} (p : Problem n) (i j : Fin n)
+    (first : reached p n i j = true) (steps : Nat) (k : Fin n)
+    (remaining : reached p steps j k = true) : reached p n i k = true := by
+  induction steps generalizing k with
+  | zero =>
+    have equal : j.val = k.val := by simpa [reached,reachVector] using remaining
+    exact Fin.ext equal ▸ first
+  | succ depth ih =>
+    simp only [reached,reachVector,propagate,Vector.getElem_ofFn] at remaining
+    rcases Bool.or_eq_true_iff.mp remaining with before | after
+    · exact ih _ before
+    · obtain ⟨e,used,passes⟩ := List.any_eq_true.mp after
+      obtain ⟨there,past⟩ := Bool.and_eq_true_iff.mp passes
+      have dst : e.2 = k := Fin.ext (beq_iff_eq.mp there)
+      exact dst ▸ reaches_after_edge p n (closes_at_slots p) i e used (ih _ past)
 def join : List MonoTy → MonoTy
   | [] => .never
   | x::xs => .union x (join xs)

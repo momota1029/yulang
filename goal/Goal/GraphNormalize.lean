@@ -341,46 +341,66 @@ theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance
       simpa [working,seen,refined,someModel] using
         (finish_structure_exact remaining).trans prior
 
-def supported (s : Scheme) : Bool :=
-  match working s with
-  | none => true
-  | some residual => FiniteGraphPacket.supported residual
+private def residualDecision (s : Scheme) : Option Bool :=
+  (FiniteGraphPacket.check s).orElse (fun _ => FiniteRecordNetwork.check s)
 
-/-- The exact sparse graph is limited by the written constraints, not
-an arbitrary cutoff on slot IDs or row count. The independent symbolic
-rewrite loop is still bounded; a residual outside the finite graph
-grammar remains undecided. -/
+private theorem residual_exact (s : Scheme) (answer : Bool)
+    (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  cases tried : FiniteGraphPacket.check s with
+  | none =>
+    exact FiniteRecordNetwork.check_exact s answer (by simpa [residualDecision,tried] using got)
+  | some written =>
+    have equal : written = answer := by simpa [residualDecision,tried] using got
+    subst written
+    cases answer with
+    | false => exact ⟨fun h => by contradiction,
+        fun model => False.elim (FiniteGraphPacket.negative_impossibility _ tried model)⟩
+    | true => exact ⟨fun _ => FiniteGraphPacket.positive_model _ tried, fun _ => rfl⟩
+
+/-- Direct record networks can be decided before expanding any
+structural proposals. Other packets still use their exact residual. -/
 def decision (s : Scheme) : Option Bool :=
-  match working s with
-  | none => some false
-  | some residual => FiniteGraphPacket.check residual
+  match FiniteRecordNetwork.check s with
+  | some answer => some answer
+  | none =>
+    match working s with
+    | none => some false
+    | some residual => residualDecision residual
 
-theorem supported_is_decided (s : Scheme) : (decision s).isSome = supported s := by
-  cases shape : working s with
-  | none => simp only [decision,supported,shape]; rfl
-  | some residual =>
-    simpa only [decision,supported,shape] using FiniteGraphPacket.supported_is_decision residual
+def supported (s : Scheme) : Bool := (decision s).isSome
+
+theorem supported_is_decided (s : Scheme) : (decision s).isSome = supported s := rfl
 
 theorem yes_has_model (s : Scheme) (hit : decision s = some true) : ∃ t, s.Instance t := by
-  cases shape : working s with
-  | none => simp [decision,shape] at hit
-  | some residual =>
-    have passed : FiniteGraphPacket.check residual = some true := by
-      simpa only [decision,shape] using hit
-    apply (working_exact s).mp
-    rw [shape]
-    exact FiniteGraphPacket.positive_model residual passed
+  cases direct : FiniteRecordNetwork.check s with
+  | some v =>
+    have right : v = true := by simpa [decision,direct] using hit
+    exact (FiniteRecordNetwork.check_exact s v direct).mp right
+  | none =>
+    cases shape : working s with
+    | none => simp [decision,direct,shape] at hit
+    | some residual =>
+      have passed : residualDecision residual = some true := by
+        simpa only [decision,direct,shape] using hit
+      apply (working_exact s).mp
+      rw [shape]
+      exact (residual_exact residual true passed).mp rfl
 
 theorem no_has_no_model (s : Scheme) (hit : decision s = some false) : ¬ ∃ t, s.Instance t := by
   intro model
-  have valid := (working_exact s).mpr model
-  cases shape : working s with
-  | none => rw [shape] at valid; exact valid
-  | some residual =>
-    have failed : FiniteGraphPacket.check residual = some false := by
-      simpa only [decision,shape] using hit
-    rw [shape] at valid
-    exact FiniteGraphPacket.negative_impossibility residual failed valid
+  cases direct : FiniteRecordNetwork.check s with
+  | some v =>
+    have h : v = false := by simpa [decision,direct] using hit
+    exact Bool.false_ne_true (h ▸ (FiniteRecordNetwork.check_exact s v direct).mpr model)
+  | none =>
+    have valid := (working_exact s).mpr model
+    cases shape : working s with
+    | none => rw [shape] at valid; exact valid
+    | some residual =>
+      have failed : residualDecision residual = some false := by
+        simpa only [decision,direct,shape] using hit
+      rw [shape] at valid
+      exact Bool.false_ne_true ((residual_exact residual false failed).mpr valid)
 
 theorem positive_complete (s : Scheme) (ready : supported s = true)
     (real : ∃ t, s.Instance t) : decision s = some true := by

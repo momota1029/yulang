@@ -896,3 +896,75 @@ theorem differing_callback_control_not_typable : ¬ ∃ t, Typing (env .int) ter
 #print axioms differing_callback_control_not_typable
 
 end Yulang.Goal.ClosedCallbackOutputs
+
+namespace Yulang.Goal.CallbackRecordCycle
+
+private abbrev contract : Signature :=
+  ⟨1,.arrow (.record [(0,.param 0),(1,.arrow (.param 0) (.param 0))]) .unit⟩
+private abbrev seed (allows : Bool) : Signature :=
+  ⟨0,.record [(9,if allows then .never else .int)]⟩
+private abbrev env (allows : Bool) : Env := ⟨[contract,seed allows],[]⟩
+private abbrev callback : Expr := .lam (.field (.var 0) 9)
+private abbrev argument : Expr := .record [(0,.var 2),(1,callback)]
+private abbrev chooser : Expr := .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev body (branch : Bool) : Expr := .app (if branch then chooser else .var 1) argument
+private abbrev term (branch : Bool) : Expr := .lam (body branch)
+private abbrev seedType : MonoTy := .record (.cons 9 .never .nil)
+
+/-- To type the callback at α→α, projecting its field must return below
+α. The real seed with a bottom field does that without a recursive
+type: instantiate α by that finite record. -/
+theorem callback_record_cycle_typed (branch : Bool) :
+    Typing (env true) (term branch) (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: (env true).locals.map Binding.signature
+  let produced := seedType
+  let needed := PolarView.demandView produced
+  let row : MonoTy := .record (.cons 0 produced (.cons 1 (.arrow needed produced) .nil))
+  let request : Demand := .record (.cons 0 needed (.cons 1 (.arrow produced needed) .nil))
+  let a : (p : Polarity) → Fin 1 → Ty Empty p := fun p _ =>
+    match p with | .producer => produced | .demand => needed
+  have use : Signature.Instance contract (.arrow request .unit) :=
+    ⟨a,fun _ => PolarView.demandView_guarantees produced,by simp [contract],rfl⟩
+  have f : LocalTyping [] ctx (.var 1) (.arrow request .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature use)
+  have chosen : LocalTyping [] ctx (if branch then chooser else .var 1) (.arrow request .unit : MonoTy) := by
+    cases branch
+    · exact f
+    · exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+        (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+        (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have low : LocalTyping [] ctx (.var 2) produced :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have x : LocalTyping [] (.parameter needed::ctx) (.var 0) produced :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees produced))
+  have read : LocalTyping [] (.parameter needed::ctx) (.field (.var 0) 9) (Ty.never : MonoTy) :=
+    LocalTyping.field x
+  have chooseField : LocalTyping [] ctx callback (.arrow needed produced : MonoTy) :=
+    LocalTyping.lam (LocalTyping.subsume read (Order.never_is_bottom produced))
+  have pack : LocalTyping [] ctx argument row :=
+    LocalTyping.record (FieldsTyping.cons low (FieldsTyping.cons chooseField FieldsTyping.nil))
+  exact LocalTyping.lam (LocalTyping.app chosen
+    (LocalTyping.check pack ((GroundCheck.accepts_iff row request).mp rfl)))
+
+theorem callback_record_cycle_returns_principal :
+    ∃ s, Impl.infer (env true) (term true) = .ok s ∧
+      ∀ t, Typing (env true) (term true) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have ok : (Impl.infer (env true) (term true)).isOk = true := by cbv
+  cases read : Impl.infer (env true) (term true) with
+  | ok s => exact ⟨s,rfl,ApplyPrincipal.returned_is_principal _ _ _ read⟩
+  | error _ => rw [read] at ok; contradiction
+
+theorem callback_record_cycle_int_not_typable : ¬ ∃ t, Typing (env false) (term true) t := by
+  apply MixedMono.inspectLexical_impossible
+  cbv
+
+#guard (SharedSourceChecksC711.raw (env true) (term true)).any
+  (fun s => GraphNormalize.decision s == some true)
+#guard (SharedSourceChecksC711.raw (env false) (term true)).any
+  (fun s => GraphNormalize.decision s == some false)
+
+#print axioms callback_record_cycle_typed
+#print axioms callback_record_cycle_returns_principal
+#print axioms callback_record_cycle_int_not_typable
+
+end Yulang.Goal.CallbackRecordCycle

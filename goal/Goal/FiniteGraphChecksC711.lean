@@ -51,3 +51,58 @@ open SharedSourceChecksC711 in
 #print axioms demand_has_no_instance
 
 end Yulang.Goal.FiniteGraphChecksC711
+
+namespace Yulang.Goal.ClosedRecordCycles
+
+private abbrev leftNode (a : Ty (Fin 3) .producer) : Ty (Fin 3) .producer :=
+  .record (.cons 0 (.record (.cons 1 a .nil)) (.cons 2 .int .nil))
+private def cycle (leaf : Ty (Fin 3) .producer) : Scheme :=
+  ⟨3,[.subtype (.param 0) (.record (.cons 0 (.param 1) .nil)),
+      .subtype (.param 1) (.record (.cons 1 (.param 0) .nil)),
+      .subtype (.param 0) (.record (.cons 2 (.param 2) .nil)),
+      .accepts (leftNode leaf) (.param 0),
+      .subtype (.record (.cons 1 .never .nil)) (.param 1),
+      .subtype .int (.param 2)],.param 0⟩
+
+/-- An actual two-node cycle with a branch to a sink. Both sorts of
+incoming bound are present, and the first source need not be bottom. -/
+theorem branching_cycle_has_model : ∃ t, (cycle .never).Instance t :=
+  (FiniteRecordNetwork.check_exact _ _ (by cbv)).mp rfl
+
+/-- The identical written cycle fails with a nonbottom observed leaf.
+This is a finite obstruction, not a rejection of recursive constraints. -/
+theorem branching_cycle_finite_obstruction : ¬ ∃ t, (cycle .int).Instance t :=
+  fun witness => Bool.false_ne_true ((FiniteRecordNetwork.check_exact _ _ (by cbv)).mpr witness)
+
+theorem branching_cycle_normalized_decision :
+    GraphNormalize.decision (cycle .never) = some true ∧
+    GraphNormalize.decision (cycle .int) = some false :=
+  ⟨by cbv,by cbv⟩
+
+private def sameLabelFork (includeRight : Bool) : Scheme :=
+  let source : Ty (Fin 4) .producer :=
+    .record (.cons 0 (.record (.cons 1 .never
+      (if includeRight then .cons 2 .never .nil else .nil))) .nil)
+  ⟨4,[.subtype (.param 0) (.record (.cons 0 (.param 1) .nil)),
+      .subtype (.param 0) (.record (.cons 0 (.param 2) .nil)),
+      .subtype (.param 1) (.record (.cons 1 (.param 3) .nil)),
+      .subtype (.param 2) (.record (.cons 2 (.param 3) .nil)),
+      .accepts (.param 3) (.param 0),
+      .accepts source (.param 0)],.param 0⟩
+
+/-- Both targets of the same field impose requirements on its one
+visible payload. The cycle after that fork is genuinely written. -/
+theorem coincident_labels_do_not_split_payload :
+    GraphNormalize.decision (sameLabelFork true) = some true ∧
+    ¬ ∃ t, (sameLabelFork false).Instance t := by
+  refine ⟨by cbv,?_⟩
+  exact GraphNormalize.no_has_no_model _ (by cbv)
+
+#guard GraphNormalize.decision (sameLabelFork false) == some false
+
+#print axioms branching_cycle_has_model
+#print axioms branching_cycle_finite_obstruction
+#print axioms branching_cycle_normalized_decision
+#print axioms coincident_labels_do_not_split_payload
+
+end Yulang.Goal.ClosedRecordCycles
