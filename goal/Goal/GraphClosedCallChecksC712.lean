@@ -79,8 +79,9 @@ def callbackRecord : Expr := .record [(0,.app duplicatedCallback (.var 1))]
 def delayedRecord : Expr := .lam (.app (.lam callbackRecord) (.lit .unit))
 def expectedRecord : MonoTy := .record (.cons 0 .bool .nil)
 
-theorem delayedRecord_typed : Typing env delayedRecord (.arrow .int expectedRecord) := by
-  apply LocalTyping.lam
+theorem delayedRecord_body_typed :
+    LocalTyping [] (.parameter (.int : Demand)::env.locals.map Binding.signature)
+      (.app (.lam callbackRecord) (.lit .unit)) expectedRecord := by
   let ctx : List Binding := .parameter (.any : Demand):: .parameter (.int : Demand)::env.locals.map Binding.signature
   have readF : LocalTyping [] ctx (.var 2) (.arrow .int .bool : MonoTy) :=
     LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
@@ -95,6 +96,23 @@ theorem delayedRecord_typed : Typing env delayedRecord (.arrow .int expectedReco
   exact LocalTyping.app (LocalTyping.lam body)
     (LocalTyping.check (LocalTyping.lit (value := .unit)) (FunctionOrder.acceptsAny _ _))
 
+theorem delayedRecord_typed : Typing env delayedRecord (.arrow .int expectedRecord) :=
+  LocalTyping.lam delayedRecord_body_typed
+
+def consumedRecord : Expr :=
+  .lam (.field (.app (.lam callbackRecord) (.lit .unit)) 0)
+
+theorem consumedRecord_typed : Typing env consumedRecord (.arrow .int .bool) :=
+  LocalTyping.lam (LocalTyping.field delayedRecord_body_typed)
+
+def consumedRecordAccepted : Bool :=
+  match Impl.infer env consumedRecord with | .ok _ => true | .error _ => false
+
+#guard (SharedSourceChecksC711.raw env consumedRecord).any
+  (fun packet => packet.parameters == 8 && packet.bounds.length == 4 &&
+    GraphNormalize.decision packet == some true)
+#guard consumedRecordAccepted
+
 def delayedRecordAccepted : Bool :=
   match Impl.infer env delayedRecord with | .ok _ => true | .error _ => false
 
@@ -103,6 +121,32 @@ def delayedRecordAccepted : Bool :=
     GraphNormalize.decision packet == some true)
 #guard delayedRecordAccepted
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 6000000 in
+theorem consumedRecord_returns :
+    ∃ result, Impl.infer env consumedRecord = .ok result := by
+  have yes : consumedRecordAccepted = true := by cbv
+  unfold consumedRecordAccepted at yes
+  cases result : Impl.infer env consumedRecord with
+  | ok s => exact ⟨s,rfl⟩
+  | error why => simp [result] at yes
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 6000000 in
+theorem delayedRecord_returns :
+    ∃ result, Impl.infer env delayedRecord = .ok result := by
+  have yes : delayedRecordAccepted = true := by cbv
+  unfold delayedRecordAccepted at yes
+  cases result : Impl.infer env delayedRecord with
+  | ok s => exact ⟨s,rfl⟩
+  | error why => simp [result] at yes
+
+abbrev nestedCeilingUse : Scheme :=
+  ⟨2,[.subtype (.record (.cons 0 (.param 0) .nil)) (.param 1),
+    .accepts .bool (.record (.cons 0 (.param 1) .nil))],.param 1⟩
+
+#guard (GraphFreeDemand.bridge nestedCeilingUse).isNone
+
 -- A result slot constrained later is not a free ceiling.
 abbrev usedRecordCeiling : Scheme :=
   ⟨2,[.subtype (.record (.cons 0 (.param 0) .nil)) (.param 1),
@@ -110,6 +154,9 @@ abbrev usedRecordCeiling : Scheme :=
 #guard (GraphFreeDemand.shrink usedRecordCeiling).bounds.length == 2
 
 #print axioms delayedRecord_typed
+#print axioms consumedRecord_typed
+#print axioms delayedRecord_returns
+#print axioms consumedRecord_returns
 
 #print axioms closed_call_source_typed
 

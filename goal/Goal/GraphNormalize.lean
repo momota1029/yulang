@@ -237,17 +237,46 @@ theorem settle_exact (fuel : Nat) (s : Scheme) :
       simpa [settle,early,seen] using (saturate_exact fuel next).trans part
   · simpa [settle,early] using saturate_exact fuel s
 
+/-- Connect one isolated open record seed to its consumers before
+the ordinary graph decision. This is a verified rewrite of the same
+constraints, not a guessed record or a second solver invocation. -/
+def finishRecordBridge (s : Scheme) : Option Scheme :=
+  match GraphFreeDemand.bridge s with
+  | none => some s
+  | some bridged => (view bridged).map GraphFreeDemand.shrink
+
+theorem finish_record_bridge_exact (s : Scheme) :
+    someModel (finishRecordBridge s) ↔ ∃ t, s.Instance t := by
+  cases changed : GraphFreeDemand.bridge s with
+  | none => simp [finishRecordBridge,changed,someModel]
+  | some flat =>
+    have targets := (structural_model flat).trans (GraphFreeDemand.bridge_equisatisfiable s flat changed)
+    cases step : view flat with
+    | none => simpa [finishRecordBridge,changed,step,someModel] using targets
+    | some residual =>
+      have old : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
+        simpa [step,someModel] using targets
+      simpa [finishRecordBridge,changed,step,someModel] using
+        (GraphFreeDemand.shrink_equisatisfiable residual).trans old
+
 def working (s : Scheme) : Option Scheme :=
   match view s with
   | none => none
-  | some r => settle (min 16 (s.parameters+1)) r
+  | some r => (settle (min 16 (s.parameters+1)) r).bind finishRecordBridge
 
 theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
   refine Iff.trans ?_ (structural_model s)
   cases seen : view s with
-  | none => simp [working,seen]
+  | none => simp [working,seen,someModel]
   | some residual =>
-    simpa [working,seen,someModel] using settle_exact (min 16 (s.parameters+1)) residual
+    have valid := settle_exact (min 16 (s.parameters+1)) residual
+    cases refined : settle (min 16 (s.parameters+1)) residual with
+    | none => simpa [working,seen,refined,someModel] using valid
+    | some remaining =>
+      have prior : (∃ t, remaining.Instance t) ↔ ∃ t, residual.Instance t := by
+        simpa [refined,someModel] using valid
+      simpa [working,seen,refined,someModel] using
+        (finish_record_bridge_exact remaining).trans prior
 
 def supported (s : Scheme) : Bool :=
   match working s with
@@ -303,6 +332,7 @@ theorem positive_complete (s : Scheme) (ready : supported s = true)
 #print axioms view_exact
 #print axioms saturate_exact
 #print axioms settle_exact
+#print axioms finish_record_bridge_exact
 #print axioms working_exact
 #print axioms yes_has_model
 #print axioms no_has_no_model

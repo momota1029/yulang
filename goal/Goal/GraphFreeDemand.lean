@@ -372,10 +372,228 @@ theorem shrink_equisatisfiable (s : Scheme) :
 theorem shrink_fixed (s : Scheme) : pruneEnds (shrink s) = shrink s :=
   squeeze_fixed _ _ (Nat.le_refl _)
 
+/-- A structural lower seed may transmit to whole-source consumers
+of its isolated result number. Neither a nested occurrence nor a
+demand occurrence of that physical number is permitted. -/
+def directSlot {n : Nat} (i : Fin n) : Ty (Fin n) .producer → Bool
+  | .param j => j.val == i.val
+  | _ => false
+
+private theorem direct_slot_eq {n : Nat} (i : Fin n) (x : Ty (Fin n) .producer)
+    (hit : directSlot i x = true) : x = .param i := by
+  cases x <;> simp [directSlot] at hit
+  case param j => exact congrArg Ty.param (Fin.ext hit)
+
+def offSlot {n : Nat} {p : Polarity} (i : Fin n) (t : Ty (Fin n) p) : Bool :=
+  !(keys t).contains i.val
+
+private theorem off_slot_iff {n : Nat} {p : Polarity} (i : Fin n) (t : Ty (Fin n) p) :
+    offSlot i t = true ↔ i.val ∉ keys t := by simp [offSlot]
+
+def consumes {n : Nat} (i : Fin n) : Bound (Fin n) → Bool
+  | .subtype p q => (directSlot i p || offSlot i p) && offSlot i q
+  | .accepts p q => (directSlot i p || offSlot i p) && offSlot i q
+
+def plugSource {n : Nat} (i : Fin n) (source term : Ty (Fin n) .producer) : Ty (Fin n) .producer :=
+  if directSlot i term then source else term
+
+def plugBound {n : Nat} (i : Fin n) (source : Ty (Fin n) .producer) : Bound (Fin n) → Bound (Fin n)
+  | .subtype p q => .subtype (plugSource i source p) q
+  | .accepts p q => .accepts (plugSource i source p) q
+
+private theorem relay_forward_bound {n : Nat} (i : Fin n) (source : Ty (Fin n) .producer)
+    (a : Assignment n) (lower : Subtype (source.subst a) (a .producer i))
+    (b : Bound (Fin n)) (old : Apply.Holds a b) :
+    Apply.Holds a (plugBound i source b) := by
+  cases b with
+  | subtype p q =>
+    by_cases hit : directSlot i p = true
+    · have named := direct_slot_eq i p hit
+      have kept : Subtype (a .producer i) (q.subst a) := by
+        simpa only [Apply.Holds,named,Ty.subst] using old
+      simpa [plugBound,plugSource,hit,Apply.Holds] using Order.subtype_trans lower kept
+    · simpa [plugBound,plugSource,hit] using old
+  | accepts p q =>
+    by_cases hit : directSlot i p = true
+    · have named := direct_slot_eq i p hit
+      have kept : Accepts CastTable.empty (a .producer i) (q.subst a) := by
+        simpa only [Apply.Holds,named,Ty.subst] using old
+      simpa [plugBound,plugSource,hit,Apply.Holds] using lower CastTable.empty _ kept
+    · simpa [plugBound,plugSource,hit] using old
+
+def restoreRelay {n : Nat} (i : Fin n) (source : Ty (Fin n) .producer)
+    (a : Assignment n) : Assignment n :=
+  fun view j =>
+    if j.val = i.val then
+      match view with
+      | .producer => source.subst a
+      | .demand => .never
+    else a view j
+
+private theorem relay_compatible {n : Nat} (i : Fin n) (source : Ty (Fin n) .producer)
+    (a : Assignment n) (before : Intro.Compatible a) :
+    Intro.Compatible (restoreRelay i source a) := by
+  intro j c depth obs seen
+  by_cases same : j.val = i.val
+  · simpa [restoreRelay,same] using FunctionOrder.neverProbe c depth obs
+  · simpa [restoreRelay,same] using before j c depth obs (by simpa [restoreRelay,same] using seen)
+
+private theorem relay_unchanged {n : Nat} {p : Polarity} (i : Fin n)
+    (source : Ty (Fin n) .producer) (a : Assignment n) (t : Ty (Fin n) p)
+    (safe : offSlot i t = true) : t.subst (restoreRelay i source a) = t.subst a := by
+  apply subs_agree
+  intro j occurs view
+  have diff : j.val ≠ i.val := by
+    intro same
+    exact (off_slot_iff i t).mp safe (same ▸ occurs)
+  simp [restoreRelay,diff]
+
+private theorem relay_source_value {n : Nat} (i : Fin n) (source term : Ty (Fin n) .producer)
+    (a : Assignment n) (safe : (directSlot i term || offSlot i term) = true) :
+    term.subst (restoreRelay i source a) = (plugSource i source term).subst a := by
+  by_cases hit : directSlot i term = true
+  · have named := direct_slot_eq i term hit
+    simp [plugSource,directSlot,named,Ty.subst,restoreRelay]
+  · have quiet : offSlot i term = true := by simpa [hit] using safe
+    simpa [plugSource,hit] using relay_unchanged i source a term quiet
+
+private theorem relay_back_bound {n : Nat} (i : Fin n) (source : Ty (Fin n) .producer)
+    (a : Assignment n) (b : Bound (Fin n)) (safe : consumes i b = true)
+    (hold : Apply.Holds a (plugBound i source b)) :
+    Apply.Holds (restoreRelay i source a) b := by
+  cases b with
+  | subtype p q =>
+    obtain ⟨left,right⟩ := Bool.and_eq_true_iff.mp safe
+    simpa only [Apply.Holds,plugBound,relay_source_value i source p a left,
+      relay_unchanged i source a q right] using hold
+  | accepts p q =>
+    obtain ⟨left,right⟩ := Bool.and_eq_true_iff.mp safe
+    simpa only [Apply.Holds,plugBound,relay_source_value i source p a left,
+      relay_unchanged i source a q right] using hold
+
+private def rowModels {n : Nat} (rows : List (Bound (Fin n))) : Prop :=
+  ∃ a : Assignment n, Intro.Compatible a ∧ ∀ b ∈ rows, Apply.Holds a b
+
+private theorem models_scheme (s : Scheme) :
+    rowModels s.bounds ↔ ∃ t, s.Instance t := by
+  constructor
+  · rintro ⟨a,okay,written⟩
+    refine ⟨s.body.subst a,a,okay,?_,rfl⟩
+    intro b member
+    have h := written b member
+    cases b <;> exact h
+  · rintro ⟨_,a,okay,written,_⟩
+    refine ⟨a,okay,?_⟩
+    intro b member
+    cases b <;> exact written _ member
+
+private theorem bridge_rows_exact {n : Nat} (i : Fin n) (source : Ty (Fin n) .producer)
+    (front rest : List (Bound (Fin n))) (rootFree : offSlot i source = true)
+    (others : (front ++ rest).all (consumes i) = true) :
+    rowModels ((front ++ rest).map (plugBound i source)) ↔
+      rowModels (front ++ (.subtype source (.param i))::rest) := by
+  constructor
+  · rintro ⟨a,valid,checked⟩
+    refine ⟨restoreRelay i source a,relay_compatible i source a valid,?_⟩
+    have lift (b : Bound (Fin n)) (present : b ∈ front ++ rest) :
+        Apply.Holds (restoreRelay i source a) b :=
+      relay_back_bound i source a b (List.all_eq_true.mp others b present)
+        (checked _ (List.mem_map_of_mem present))
+    intro b came
+    rcases List.mem_append.mp came with left | right
+    · exact lift b (List.mem_append_left _ left)
+    · rcases List.mem_cons.mp right with rfl | tail
+      · simp only [Apply.Holds,Ty.subst,relay_unchanged i source a source rootFree,restoreRelay,ite_true]
+        exact Order.subtype_refl _
+      · exact lift b (List.mem_append_right _ tail)
+  · rintro ⟨a,valid,checked⟩
+    refine ⟨a,valid,?_⟩
+    have lower : Subtype (source.subst a) (a .producer i) :=
+      checked _ (List.mem_append_right _ List.mem_cons_self)
+    intro b picked
+    obtain ⟨x,present,rfl⟩ := List.mem_map.mp picked
+    have kept : x ∈ front ++ (.subtype source (.param i))::rest := by
+      rcases List.mem_append.mp present with left | right
+      · exact List.mem_append_left _ left
+      · exact List.mem_append_right _ (List.mem_cons_of_mem _ right)
+    exact relay_forward_bound i source a lower x (checked x kept)
+
+def bridgeHere {n : Nat} (b : Bound (Fin n)) (rest : Unit → List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  match b with
+  | .subtype source@(.record _) (.param i) =>
+    if (keys source).isEmpty then none else
+      let others := rest ()
+      if offSlot i source && others.all (consumes i) then
+        some (others.map (plugBound i source))
+      else none
+  | _ => none
+
+private theorem bridge_here_exact {n : Nat} (front rest : List (Bound (Fin n)))
+    (b : Bound (Fin n)) (out : List (Bound (Fin n)))
+    (found : bridgeHere b (fun _ => front ++ rest) = some out) :
+    rowModels out ↔ rowModels (front ++ b::rest) := by
+  unfold bridgeHere at found
+  split at found
+  · rename_i fields i
+    split at found
+    · contradiction
+    · dsimp only at found
+      split at found
+      · rename_i checked
+        have ⟨which,others⟩ := Bool.and_eq_true_iff.mp checked
+        cases found
+        exact bridge_rows_exact i (.record fields) front rest which others
+      · contradiction
+  · contradiction
+
+/-- Delay materializing the other rows until an open structural seed
+has actually been seen. The non-candidate scan is one linear walk. -/
+def bridgeRows {n : Nat} (reverseFront : List (Bound (Fin n))) :
+    List (Bound (Fin n)) → Option (List (Bound (Fin n)))
+  | [] => none
+  | b::rest =>
+    match bridgeHere b (fun _ => reverseFront.reverse ++ rest) with
+    | some out => some out
+    | none => bridgeRows (b::reverseFront) rest
+termination_by structural pending => pending
+
+private theorem bridge_rows_result {n : Nat} (front rest out : List (Bound (Fin n)))
+    (found : bridgeRows front rest = some out) :
+    rowModels out ↔ rowModels (front.reverse ++ rest) := by
+  induction rest generalizing front with
+  | nil => simp [bridgeRows] at found
+  | cons b tail ih =>
+    cases here : bridgeHere b (fun _ => front.reverse ++ tail) with
+    | some resolved =>
+      have eq : resolved = out := by simpa [bridgeRows,here] using found
+      subst resolved
+      exact bridge_here_exact front.reverse tail b _ here
+    | none =>
+      have ran : bridgeRows (b::front) tail = some out := by simpa [bridgeRows,here] using found
+      simpa only [List.reverse_cons,List.append_assoc,List.singleton_append] using ih (b::front) ran
+
+def bridge (s : Scheme) : Option Scheme :=
+  (bridgeRows [] s.bounds).map (fun rows => ⟨s.parameters,rows,s.body⟩)
+
+theorem bridge_equisatisfiable (s out : Scheme) (available : bridge s = some out) :
+    (∃ t, out.Instance t) ↔ ∃ t, s.Instance t := by
+  cases rows : bridgeRows [] s.bounds with
+  | none => simp [bridge,rows] at available
+  | some bounds =>
+    have outShape : (⟨s.parameters,bounds,s.body⟩ : Scheme) = out := by
+      simpa [bridge,rows] using available
+    subst out
+    exact (models_scheme _).symm.trans
+      ((by simpa only [List.reverse_nil,List.nil_append] using bridge_rows_result [] s.bounds bounds rows :
+        rowModels bounds ↔ rowModels s.bounds).trans (models_scheme s))
+
 #print axioms subs_agree
 #print axioms prune_equisatisfiable
 #print axioms shrink
 #print axioms shrink_equisatisfiable
 #print axioms shrink_fixed
+#print axioms bridge
+#print axioms bridge_equisatisfiable
 
 end Yulang.Goal.GraphFreeDemand
