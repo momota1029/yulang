@@ -16693,4 +16693,77 @@ theorem factor_all_closed_residue {n : Nat} (rows : List (Bound (Fin n))) :
 #print axioms component
 #print axioms automatic_component_fibre_exact
 
+open ProjectionGraph.SignedPaths.ClosedCastPlan in
+/-- Total reference test for a closed subtype row. The finite universe
+contains separating demand *tests*, not candidates for unknown slots.
+The old certified check is a fast path, not an assumption of support. -/
+def checkClosedSubtype (s t : MonoTy) : Bool :=
+  match RecordDecision.check s t with
+  | some answer => answer
+  | none =>
+    (FiniteTypeSyntax.boundedTypes (demandNameBound s t) (demandSizeBound s t) .demand).all
+      (fun d => implies (compile t d) (compile s d))
+
+open ProjectionGraph.SignedPaths.ClosedCastPlan in
+theorem check_closed_subtype_exact (s t : MonoTy) :
+    checkClosedSubtype s t = true ↔ Subtype s t := by
+  unfold checkClosedSubtype
+  cases result : RecordDecision.check s t with
+  | none =>
+    rw [List.all_eq_true,subtype_via_bounded_demands]
+    constructor
+    · intro all d size names
+      exact all d ((FiniteTypeSyntax.bounded_types_exact _ _ d).mpr ⟨size,names⟩)
+    · intro all d mem
+      obtain ⟨size,names⟩ := (FiniteTypeSyntax.bounded_types_exact _ _ d).mp mem
+      exact all d size names
+  | some yes =>
+    have inOld : RecordDecision.supported t = true := by
+      change RecordDecision.rawSupported (ArrowUnion.prepare t) = true
+      by_cases inside : RecordDecision.rawSupported (ArrowUnion.prepare t) = true
+      · exact inside
+      · simp [RecordDecision.check,inside] at result
+    simp only [← RecordDecision.check_exact s t inOld,result,Option.some.injEq]
+
+private def groundAssignment {n : Nat} : Assignment n := fun _ _ => .any
+
+private def checkGroundBound {n : Nat} (a : Assignment n) : Bound (Fin n) → Bool
+  | .accepts p d => GroundCheck.accepts (p.subst a) (d.subst a)
+  | .subtype p q => checkClosedSubtype (p.subst a) (q.subst a)
+
+theorem check_ground_bound_exact {n : Nat} (a : Assignment n) (row : Bound (Fin n)) :
+    checkGroundBound a row = true ↔ Apply.Holds a row := by
+  cases row with
+  | accepts p d => exact GroundCheck.accepts_iff _ _
+  | subtype p q => exact check_closed_subtype_exact _ _
+
+/-- For a residue known to have no slot occurrences, the assignment
+is irrelevant. Substitution by Any is not a guess for an unknown type. -/
+def checkClosedRemainder {n : Nat} (rows : List (Bound (Fin n))) : Bool :=
+  ((factorAll rows).closed).all (checkGroundBound groundAssignment)
+
+theorem check_closed_remainder_exact {n : Nat} (rows : List (Bound (Fin n))) :
+    checkClosedRemainder rows = true ↔ SignedCut.RowsSatisfiable (factorAll rows).closed := by
+  rw [checkClosedRemainder,List.all_eq_true]
+  constructor
+  · intro all
+    exact ⟨groundAssignment,Intro.anyCompatible,
+      fun row mem => (check_ground_bound_exact _ row).mp (all row mem)⟩
+  · rintro ⟨a,_,valid⟩ b mem
+    apply (check_ground_bound_exact _ b).mpr
+    have same : keepsOutside (fun _ => true) groundAssignment a := by
+      intro _ _ impossible
+      cases impossible
+    exact (exterior_holds_exact _ groundAssignment a same b (factor_all_closed_residue _ _ mem)).mp (valid b mem)
+
+theorem factor_all_with_closed_decision {n : Nat} (rows : List (Bound (Fin n))) :
+    SignedCut.RowsSatisfiable rows ↔ checkClosedRemainder rows = true ∧
+      ∀ r ∈ (factorAll rows).factors, SignedCut.RowsSatisfiable r :=
+  (factor_all_exact rows).trans (and_congr (check_closed_remainder_exact rows).symm Iff.rfl)
+
+#print axioms checkClosedSubtype
+#print axioms checkClosedRemainder
+#print axioms check_closed_subtype_exact
+#print axioms factor_all_with_closed_decision
+
 end Yulang.Goal.ConstraintLanguage.ResidualComponents

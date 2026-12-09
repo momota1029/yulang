@@ -1,3 +1,4 @@
+import Goal.FiniteNames
 import Goal.ArrowOrderExact
 import Goal.GraphDemandStructure
 import Goal.CloseWrittenType
@@ -2902,6 +2903,691 @@ theorem domain_via_rigid_plans (source target : Demand) :
     have plans := (implies_exact _ _).mp (order a) c ((exact_in_table c _ _).mpr input)
     exact (accepts_cast_arrow_iff _ _ _ _ _).mpr
       ⟨(exact_in_table c _ _).mp plans,FunctionOrder.acceptsAny _ _⟩
+
+private theorem lookup_row_all (p : Polarity) (r : EndpointShape) (l : Nat) :
+    CastExtension.fieldAt (r.row p) l = (r.lookup l).map (EndpointShape.ty p) := by
+  induction r with
+  | recordField l' v rest hV hR =>
+    simp only [EndpointShape.row,CastExtension.fieldAt,EndpointShape.lookup]
+    split <;> simp_all
+  | _ => rfl
+
+private theorem accepts_neither (c : CastTable) {p q : MonoTy} {d e : Demand} (t : Probe)
+    (wantD : t.holdsAt CastTable.empty 0 d) (wantE : t.holdsAt CastTable.empty 0 e)
+    (missP : ¬ t.holdsAt c 0 p) (missQ : ¬ t.holdsAt c 0 q) :
+    Accepts c p d ↔ Accepts c q e :=
+  ⟨fun h => False.elim (missP (h 0 t wantD)), fun h => False.elim (missQ (h 0 t wantE))⟩
+
+private theorem mass_positive {p : Polarity} (t : Ty Empty p) : 0 < mass t := by
+  cases t
+  case record r => cases r <;> simp only [mass,rowMass] <;> omega
+  all_goals simp only [mass] <;> omega
+
+def comparisonDepth (p q : MonoTy) : Nat := max (mass p) (mass q)
+
+private def Below (cut : Nat) (names : List Nat) : Prop :=
+  ∀ name ∈ names, name < cut
+
+@[simp] private theorem below_append (cut : Nat) (a b : List Nat) :
+    Below cut (a++b) ↔ Below cut a ∧ Below cut b := by
+  unfold Below
+  rw [List.forall_mem_append]
+
+@[simp] private theorem below_cons (cut head : Nat) (b : List Nat) :
+    Below cut (head::b) ↔ head<cut ∧ Below cut b := by simp [Below]
+
+private def Within (cut : Nat) : EndpointShape → Prop
+  | .nominal l => l < cut
+  | .arrow a b => Within cut a ∧ Within cut b
+  | .recordField l v r => l < cut ∧ Within cut v ∧ Within cut r
+  | _ => True
+
+private theorem within_read {cut : Nat} (r : EndpointShape) (l : Nat) (u : EndpointShape)
+    (safe : Within cut r) (found : r.lookup l = some u) : l < cut ∧ Within cut u := by
+  induction r with
+  | recordField key value rest _ ih =>
+    by_cases here : key=l
+    · subst l
+      have equal : value = u := by simpa [EndpointShape.lookup] using found
+      subst u
+      exact ⟨safe.1,safe.2.1⟩
+    · exact ih safe.2.2 (by simpa [EndpointShape.lookup,here] using found)
+  | _ => cases found
+
+private theorem within_erase {cut : Nat} (r : EndpointShape) (label : Nat)
+    (safe : Within cut r) : Within cut (r.eraseField label) := by
+  induction r with
+  | recordField l v r _ tail =>
+    by_cases same : l=label
+    · simpa only [EndpointShape.eraseField,ite_eq_left same] using tail safe.2.2
+    · rw [EndpointShape.eraseField,ite_eq_right same]
+      exact ⟨safe.1,safe.2.1,tail safe.2.2⟩
+  | _ => exact safe
+
+set_option maxHeartbeats 900000 in
+private theorem within_combined (cut : Nat) (a : EndpointShape) :
+    ∀ b, Within cut a → Within cut b →
+      Within cut (a.intersect b) ∧ Within cut (a.conjoin b) ∧
+      Within cut (a.intersectRow b) ∧ Within cut (a.conjoinRow b) := by
+  induction a with
+  | recordField key value rest valueIH restIH =>
+    intro b hA hB
+    obtain ⟨label,height,tail⟩ := hA
+    have keepTail := restIH (b.eraseField key) tail (within_erase b key hB)
+    have bothRows : Within cut ((EndpointShape.recordField key value rest).intersectRow b) ∧
+        Within cut ((EndpointShape.recordField key value rest).conjoinRow b) := by
+      cases found : b.lookup key with
+      | none =>
+        exact ⟨by simpa only [EndpointShape.intersectRow,found,Option.map_none,addCommon] using keepTail.2.2.1,
+          by simpa only [EndpointShape.conjoinRow,found,Option.map_none,Option.getD_none] using
+            (show Within cut (.recordField key value (rest.conjoinRow (b.eraseField key))) from
+              ⟨label,height,keepTail.2.2.2⟩)⟩
+      | some other =>
+        have merged := valueIH other height (within_read b key other hB found).2
+        constructor
+        · simp only [EndpointShape.intersectRow,found,Option.map_some,addCommon]
+          exact ⟨label,merged.1,keepTail.2.2.1⟩
+        · simp only [EndpointShape.conjoinRow,found,Option.map_some,Option.getD_some]
+          exact ⟨label,merged.2.1,keepTail.2.2.2⟩
+    by_cases rows : b.recordHead = true
+    · rw [intersect_rows _ _ rfl rows,conjoin_rows _ _ rfl rows]
+      exact ⟨bothRows.1,bothRows.2,bothRows⟩
+    · exact ⟨by cases b <;> simp_all [EndpointShape.intersect,EndpointShape.recordHead,Within],
+        by cases b <;> simp_all [EndpointShape.conjoin,EndpointShape.recordHead,Within],bothRows⟩
+  | arrow a b ia ib =>
+    intro x left right
+    cases x with
+    | arrow c d =>
+      have one := ia c left.1 right.1
+      have two := ib d left.2 right.2
+      exact ⟨⟨one.2.1,two.1⟩,⟨one.1,two.2.1⟩,True.intro,right⟩
+    | _ =>
+      clear ia ib
+      cases a <;> simp_all [Within,EndpointShape.intersect,EndpointShape.conjoin,
+        EndpointShape.intersectRow,EndpointShape.conjoinRow]
+  | _ =>
+    intro b left right
+    cases b <;> simp_all [Within,EndpointShape.intersect,EndpointShape.conjoin,EndpointShape.intersectRow,
+      EndpointShape.conjoinRow,EndpointShape.recordHead,beq_iff_eq] <;>
+      try (split <;> simp_all [Within])
+
+private theorem normalize_within (cut : Nat) {p : Polarity} (t : Ty Empty p)
+    (bound : Below cut (TypeRelabel.names t)) : Within cut (normalizeDomain t) := by
+  revert bound
+  apply Ty.rec
+    (motive_1 := fun _ t => Below cut (TypeRelabel.names t) → Within cut (normalizeDomain t))
+    (motive_2 := fun _ r => Below cut (TypeRelabel.rowNames r) → Within cut (normalizeDomainRow r)) (t := t)
+  case param => intro _ i; exact nomatch i
+  case nominal =>
+    intro p f safe
+    exact safe f List.mem_cons_self
+  case arrow =>
+    intro p a b ha hb safe
+    obtain ⟨one,two⟩ := (below_append _ _ _).mp safe
+    exact ⟨ha one,hb two⟩
+  case union =>
+    intro a b ha hb safe
+    obtain ⟨one,two⟩ := (below_append _ _ _).mp safe
+    exact (within_combined cut _ _ (ha one) (hb two)).1
+  case inter =>
+    intro a b ha hb safe
+    obtain ⟨one,two⟩ := (below_append _ _ _).mp safe
+    exact (within_combined cut _ _ (ha one) (hb two)).2.1
+  case record =>
+    intro p r ih h
+    exact ih h
+  case cons =>
+    intro p label v r iv ir bounded
+    have safe : label < cut ∧ Below cut (TypeRelabel.names v) ∧ Below cut (TypeRelabel.rowNames r) := by
+      simpa only [TypeRelabel.rowNames,below_cons,below_append] using bounded
+    exact ⟨safe.1,iv safe.2.1,ir safe.2.2⟩
+  all_goals intros; exact True.intro
+
+private theorem read_names_within (cut : Nat) (r : EndpointShape) (safe : Within cut r) :
+    (∀ p, Below cut (TypeRelabel.names (r.ty (α := Empty) p))) ∧
+    (∀ p, Below cut (TypeRelabel.rowNames (r.row (α := Empty) p))) := by
+  induction r with
+  | nominal f =>
+    exact ⟨fun p => (below_cons _ _ _).mpr ⟨safe,by simp [Below]⟩,by intro p; simp [Below,EndpointShape.row,TypeRelabel.rowNames]⟩
+  | arrow a b ha hb =>
+    refine ⟨?_,?_⟩
+    · intro p
+      cases p
+      · exact (below_append _ _ _).mpr ⟨(ha safe.1).1 .demand,(hb safe.2).1 .producer⟩
+      · exact (below_append _ _ _).mpr ⟨(ha safe.1).1 .producer,(hb safe.2).1 .demand⟩
+    · intro p
+      simp [Below,EndpointShape.row,TypeRelabel.rowNames]
+  | recordField name val tail iv ir =>
+    have bound (p : Polarity) : Below cut (name::(TypeRelabel.names (val.ty (α:=Empty) p)++
+        TypeRelabel.rowNames (tail.row (α:=Empty) p))) :=
+      (below_cons _ _ _).mpr ⟨safe.1,(below_append _ _ _).mpr ⟨(iv safe.2.1).1 p,(ir safe.2.2).2 p⟩⟩
+    exact ⟨fun p => bound p,fun p => bound p⟩
+  | _ => exact ⟨by intro p; simp [Below,EndpointShape.ty,TypeRelabel.names,TypeRelabel.rowNames],
+      by intro p; simp [Below,EndpointShape.row,TypeRelabel.rowNames]⟩
+
+private theorem normalize_names_below (cut : Nat) (p : MonoTy)
+    (before : Below cut (TypeRelabel.names p)) :
+    Below cut (TypeRelabel.names ((ClosedCallDomain.normalize p).ty .producer)) :=
+  (read_names_within cut _ (normalize_within cut p before)).1 .producer
+
+private theorem field_names_below {cut : Nat} {p : Polarity} (r : RecordTy Empty p)
+    (safe : Below cut (TypeRelabel.rowNames r)) {l : Nat} {v : Ty Empty p}
+    (read : CastExtension.fieldAt r l = some v) : l<cut ∧ Below cut (TypeRelabel.names v) := by
+  revert safe l v
+  apply RecordTy.rec
+    (motive_1 := fun _ _ => True)
+    (motive_2 := fun p r => Below cut (TypeRelabel.rowNames r) →
+      ∀ l (v : Ty Empty p), CastExtension.fieldAt r l = some v → l<cut ∧ Below cut (TypeRelabel.names v))
+    (t := r)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p _ _ _ absurd; cases absurd
+  case cons =>
+    intro p key val rest _ ih safe l v located
+    have bound : key<cut ∧ Below cut (TypeRelabel.names val) ∧ Below cut (TypeRelabel.rowNames rest) := by
+      simpa only [TypeRelabel.rowNames,below_cons,below_append] using safe
+    by_cases same : key=l
+    · subst l
+      have equal : val=v := by simpa [CastExtension.fieldAt] using located
+      subst v
+      exact ⟨bound.1,bound.2.1⟩
+    · exact ih bound.2.2 l v (by simpa [CastExtension.fieldAt,same] using located)
+
+private def outside (cut : Nat) : EndpointShape → Bool
+  | .recordField l _ r => decide (cut ≤ l) || outside cut r
+  | _ => false
+
+private theorem outside_exact (cut : Nat) (r : EndpointShape) :
+    outside cut r = true ↔ ∃ l u, cut ≤ l ∧ r.lookup l = some u := by
+  induction r with
+  | recordField k v rs _ ih =>
+    constructor
+    · intro flag
+      rcases Bool.or_eq_true_iff.mp flag with here | there
+      · exact ⟨k,v,of_decide_eq_true here,by simp [EndpointShape.lookup]⟩
+      · obtain ⟨label,u,larger,read⟩ := ih.mp there
+        by_cases same : k=label
+        · exact ⟨label,v,larger,by simp [EndpointShape.lookup,same]⟩
+        · exact ⟨label,u,larger,by simp [EndpointShape.lookup,same,read]⟩
+    · rintro ⟨label,u,big,read⟩
+      apply Bool.or_eq_true_iff.mpr
+      by_cases same : k=label
+      · subst label
+        exact .inl (decide_eq_true big)
+      · exact .inr (ih.mpr ⟨label,u,big,by simpa [EndpointShape.lookup,same] using read⟩)
+  | _ => simp [outside,EndpointShape.lookup]
+
+private def frameRow (get : Nat → Option EndpointShape) : List Nat → EndpointShape
+  | [] => .emptyRecord
+  | key::rest => addCommon key (get key) (frameRow get rest)
+
+private theorem frame_row (get : Nat → Option EndpointShape) (keys : List Nat) :
+    (frameRow get keys).recordHead = true := by
+  induction keys with
+  | nil => rfl
+  | cons key rest ih =>
+    cases found : get key with
+    | none => exact (by simpa only [frameRow,found,addCommon] using ih)
+    | some v => simp [frameRow,found,addCommon,EndpointShape.recordHead]
+
+private theorem frame_lookup (get : Nat → Option EndpointShape) (keys : List Nat) (label : Nat) :
+    (frameRow get keys).lookup label = if label ∈ keys then get label else none := by
+  induction keys with
+  | nil => rfl
+  | cons key rest ih =>
+    by_cases same : key=label
+    · subst key
+      cases found : get label with
+      | none => simp [frameRow,addCommon,found,ih]
+      | some v => simp [frameRow,addCommon,found,EndpointShape.lookup]
+    · cases value : get key <;>
+        simp [frameRow,addCommon,EndpointShape.lookup,same,Ne.symm same,value,ih]
+
+private def frameChoice (cut : Nat) (f : EndpointShape → EndpointShape) (r : EndpointShape) (label : Nat) :
+    Option EndpointShape :=
+  if label < cut then (r.lookup label).map f
+  else if (label == cut) && outside cut r then some .any else none
+
+private def reframe (cut : Nat) (f : EndpointShape → EndpointShape) (r : EndpointShape) : EndpointShape :=
+  frameRow (frameChoice cut f r) (List.range (cut+1))
+
+private theorem reframe_small (cut : Nat) (f : EndpointShape → EndpointShape) (r : EndpointShape)
+    {l : Nat} (h : l < cut) :
+    (reframe cut f r).lookup l = (r.lookup l).map f := by
+  have top : l < cut+1 := by omega
+  simp [reframe,frame_lookup,frameChoice,h,top]
+
+private theorem reframe_marker (cut : Nat) (f : EndpointShape → EndpointShape) (r : EndpointShape) :
+    (reframe cut f r).lookup cut = if outside cut r then some .any else none := by
+  simp [reframe,frame_lookup,frameChoice]
+
+private theorem reframe_no_outside (cut : Nat) (f : EndpointShape → EndpointShape) (r : EndpointShape)
+    (no : outside cut r = false) {l : Nat} {v : EndpointShape}
+    (found : (reframe cut f r).lookup l = some v) : l < cut := by
+  by_cases bigger : l < cut
+  · exact bigger
+  have absent : (reframe cut f r).lookup l = none := by
+    simp [reframe,frame_lookup,frameChoice,bigger,no]
+  rw [absent] at found
+  cases found
+
+private theorem no_outside_found (cut : Nat) (r : EndpointShape) (no : outside cut r = false)
+    {l : Nat} {v : EndpointShape} (found : r.lookup l = some v) : l<cut := by
+  by_cases big : l < cut
+  · exact big
+  have actual : outside cut r = true := (outside_exact cut r).mpr ⟨l,v,by omega,found⟩
+  rw [no] at actual
+  cases actual
+
+private theorem reframe_is_record (cut : Nat) (f : EndpointShape → EndpointShape) (r : EndpointShape) :
+    (reframe cut f r).recordHead = true := frame_row _ _
+
+private theorem all_record_shape_eq (r : EndpointShape) (p : Polarity) (seen : r.recordHead = true) :
+    r.ty (α:=Empty) p = .record (r.row p) := by
+  cases r <;> first | rfl | contradiction
+
+@[simp] private theorem reframed_ty (cut : Nat) (f : EndpointShape → EndpointShape)
+    (r : EndpointShape) (p : Polarity) :
+    (reframe cut f r).ty (α:=Empty) p = .record ((reframe cut f r).row p) :=
+  all_record_shape_eq _ _ (reframe_is_record cut f r)
+
+private theorem field_small_reframe (cut : Nat) (f : EndpointShape → EndpointShape)
+    (r : EndpointShape) (p : Polarity) {l : Nat} (inside : l < cut) :
+    CastExtension.fieldAt ((reframe cut f r).row p) l =
+      (r.lookup l).map (fun v => (f v).ty p) := by
+  rw [lookup_row_all,reframe_small _ _ _ inside,Option.map_map]
+  rfl
+
+private def pruneShape (cut : Nat) : Nat → EndpointShape → EndpointShape
+  | 0,_ => .any
+  | k+1,r =>
+    match r with
+    | .arrow a b => .arrow (pruneShape cut k a) (pruneShape cut k b)
+    | .recordField l value rest => reframe cut (pruneShape cut k) (.recordField l value rest)
+    | _ => r
+
+private theorem reframe_left (c : CastTable) (cut : Nat) (map : EndpointShape → EndpointShape)
+    (r : EndpointShape) (seen : r.recordHead = true)
+    (d : RecordTy Empty .demand)
+    (known : Below cut (TypeRelabel.rowNames d))
+    (recurse : ∀ l v, CastExtension.fieldAt d l = some v → ∀ u : EndpointShape,
+      (Accepts c ((map u).ty .producer) v ↔ Accepts c (u.ty .producer) v)) :
+    Accepts c ((reframe cut map r).ty .producer) (.record d) ↔ Accepts c (r.ty .producer) (.record d) := by
+  rw [all_record_shape_eq _ _ (reframe_is_record cut map r),all_record_shape_eq _ _ seen,
+    cast_record_iff,cast_record_iff]
+  unfold FieldChecks
+  constructor <;> intro table l v read
+  · have inside := (field_names_below d known read).1
+    obtain ⟨x,loc,pass⟩ := table l v read
+    rw [field_small_reframe cut map r .producer inside] at loc
+    cases got : r.lookup l with
+    | none => simp [got] at loc
+    | some u =>
+      simp [got] at loc
+      subst x
+      exact ⟨u.ty .producer,by rw [lookup_row_all,got]; rfl,(recurse l v read u).mp pass⟩
+  · have inside := (field_names_below d known read).1
+    obtain ⟨x,loc,pass⟩ := table l v read
+    rw [lookup_row_all] at loc
+    cases got : r.lookup l with
+    | none => simp [got] at loc
+    | some u =>
+      simp [got] at loc
+      subst x
+      exact ⟨(map u).ty .producer,by rw [field_small_reframe cut map r .producer inside,got]; rfl,
+        (recurse l v read u).mpr pass⟩
+
+private theorem reframe_right (c : CastTable) (cut : Nat) (map : EndpointShape → EndpointShape)
+    (r : EndpointShape) (seen : r.recordHead = true)
+    (s : RecordTy Empty .producer)
+    (known : Below cut (TypeRelabel.rowNames s))
+    (recurse : ∀ l v, CastExtension.fieldAt s l = some v → ∀ u : EndpointShape,
+      (Accepts c v ((map u).ty .demand) ↔ Accepts c v (u.ty .demand))) :
+    Accepts c (.record s) ((reframe cut map r).ty .demand) ↔ Accepts c (.record s) (r.ty .demand) := by
+  rw [all_record_shape_eq _ _ (reframe_is_record cut map r),all_record_shape_eq _ _ seen,
+    cast_record_iff,cast_record_iff]
+  cases h : outside cut r with
+  | true =>
+    obtain ⟨key,u,large,old⟩ := (outside_exact cut r).mp h
+    have new : CastExtension.fieldAt ((reframe cut map r).row .demand) cut = some .any := by
+      rw [lookup_row_all,reframe_marker,h]
+      rfl
+    have prior : CastExtension.fieldAt (r.row .demand) key = some (u.ty .demand) := by
+      rw [lookup_row_all,old]
+      rfl
+    constructor
+    · intro accepted
+      obtain ⟨got,visible,_⟩ := accepted cut _ new
+      have contra := (field_names_below s known visible).1
+      exact False.elim (Nat.lt_irrefl _ contra)
+    · intro accepted
+      obtain ⟨got,visible,_⟩ := accepted key _ prior
+      have contra := (field_names_below s known visible).1
+      omega
+  | false =>
+    constructor <;> intro accepted label wanted lookup
+    · rw [lookup_row_all] at lookup
+      cases old : r.lookup label with
+      | none => simp [old] at lookup
+      | some u =>
+        simp [old] at lookup
+        subst wanted
+        have inside := no_outside_found cut r h old
+        obtain ⟨got,read,pass⟩ := accepted label ((map u).ty .demand) (by
+          rw [field_small_reframe cut map r .demand inside,old]; rfl)
+        exact ⟨got,read,(recurse label got read u).mp pass⟩
+    · rw [lookup_row_all] at lookup
+      cases new : (reframe cut map r).lookup label with
+      | none => simp [new] at lookup
+      | some z =>
+        simp [new] at lookup
+        subst wanted
+        have inside := reframe_no_outside cut map r h new
+        rw [reframe_small cut map r inside] at new
+        cases prior : r.lookup label with
+        | none => simp [prior] at new
+        | some u =>
+          simp [prior] at new
+          subst z
+          obtain ⟨got,read,pass⟩ := accepted label (u.ty .demand) (by rw [lookup_row_all,prior]; rfl)
+          exact ⟨got,read,(recurse label got read u).mpr pass⟩
+
+set_option linter.unusedSimpArgs false in
+/-- Closure under finite record apertures and finite comparison depth,
+simultaneously in both directions of a contravariant boundary. -/
+private theorem prune_in_comparisons (c : CastTable) (cut n : Nat) :
+    (∀ d : Demand, mass d ≤ n → Below cut (TypeRelabel.names d) → ∀ r : EndpointShape,
+      (Accepts c ((pruneShape cut n r).ty .producer) d ↔ Accepts c (r.ty .producer) d)) ∧
+    (∀ s : MonoTy, mass s ≤ n → Below cut (TypeRelabel.names s) → ∀ r : EndpointShape,
+      (Accepts c s ((pruneShape cut n r).ty .demand) ↔ Accepts c s (r.ty .demand))) := by
+  induction n with
+  | zero =>
+    exact ⟨fun d small => False.elim (Nat.not_lt_zero _ (Nat.lt_of_lt_of_le (mass_positive d) small)),
+      fun s small => False.elim (Nat.not_lt_zero _ (Nat.lt_of_lt_of_le (mass_positive s) small))⟩
+  | succ n previous =>
+    obtain ⟨prevL,prevR⟩ := previous
+    constructor
+    · have loop : ∀ fuel (d : Demand), mass d < fuel → mass d ≤ n+1 → Below cut (TypeRelabel.names d) → ∀ r,
+        (Accepts c ((pruneShape cut (n+1) r).ty .producer) d ↔ Accepts c (r.ty .producer) d) := by
+        intro fuel
+        induction fuel with
+        | zero => intro d impossible; omega
+        | succ fuel ih =>
+          intro d width small known r
+          cases d with
+          | param name => exact nomatch name
+          | any => exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => FunctionOrder.acceptsAny _ _⟩
+          | nominal f =>
+            cases r <;> try rfl
+            all_goals apply accepts_neither c (.nominal f) <;>
+              simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+          | inter a b =>
+            simp only [mass] at small width
+            obtain ⟨na,nb⟩ := (below_append _ _ _).mp known
+            rw [Order.accepts_inter_iff,Order.accepts_inter_iff,
+              ih a (by omega) (by omega) na,ih b (by omega) (by omega) nb]
+          | _ =>
+            cases r <;> try rfl
+            all_goals try solve
+              | rename_i ri ro ai ao
+                change Accepts c (.arrow ((pruneShape cut n ai).ty .demand) ((pruneShape cut n ao).ty .producer)) (.arrow ri ro) ↔
+                  Accepts c (.arrow (ai.ty .demand) (ao.ty .producer)) (.arrow ri ro)
+                change MonoTy at ri
+                change 1 + @mass .producer ri + @mass .demand ro ≤ n+1 at small
+                simp only [accepts_cast_arrow_iff]
+                have normalSize := normalize_comparison_mass ri
+                obtain ⟨inputNames,outputNames⟩ := (below_append _ _ _).mp known
+                exact and_congr (prevR _ (by omega) (normalize_names_below cut ri inputNames) ai)
+                  (prevL ro (by omega) outputNames ao)
+            all_goals try solve
+              | apply reframe_left c cut _ _ rfl _ known
+                intro key dst has u
+                have byField := field_mass _ key dst has
+                have byName := (field_names_below _ known has).2
+                simp only [mass] at small
+                exact prevL dst (by omega) byName u
+            all_goals
+              first
+              | solve
+                | apply accepts_neither c .records <;> simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+              | solve
+                | apply accepts_neither c .int <;> simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+              | solve
+                | apply accepts_neither c .bool <;> simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+              | solve
+                | apply accepts_neither c .unit <;> simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+              | solve
+                | apply accepts_neither c (.call .never .trivial)
+                  all_goals first | exact ⟨True.intro,CastExtension.triv CastTable.empty 0 _⟩ |
+                    simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+      exact fun d small => loop (mass d+1) d (Nat.lt_succ_self _) small
+    · have loop : ∀ fuel (s : MonoTy), mass s < fuel → mass s ≤ n+1 → Below cut (TypeRelabel.names s) → ∀ r,
+        (Accepts c s ((pruneShape cut (n+1) r).ty .demand) ↔ Accepts c s (r.ty .demand)) := by
+        intro fuel
+        induction fuel with
+        | zero => intro s impossible; omega
+        | succ fuel ih =>
+          intro s width small known r
+          cases s with
+          | param name => exact nomatch name
+          | never => exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => Order.never_accepts_all_demands _ _⟩
+          | union a b =>
+            simp only [mass] at small width
+            obtain ⟨na,nb⟩ := (below_append _ _ _).mp known
+            rw [Order.accepts_union_iff,Order.accepts_union_iff,
+              ih a (by omega) (by omega) na,ih b (by omega) (by omega) nb]
+          | _ =>
+            cases r <;> try rfl
+            all_goals try solve
+              | rename_i form out left right
+                change Demand at form
+                change 1 + @mass .demand form + @mass .producer out ≤ n+1 at small
+                obtain ⟨inputNames,outputNames⟩ := (below_append _ _ _).mp known
+                exact (arrow_retention c form out (pruneShape cut n left) (pruneShape cut n right)).trans
+                  ((and_congr (prevL form (by omega) inputNames left)
+                    (prevR out (by omega) outputNames right)).trans
+                    (arrow_retention c form out left right).symm)
+            all_goals try solve
+              | apply reframe_right c cut _ _ rfl _ known
+                intro key src has u
+                have byField := field_mass _ key src has
+                have byName := (field_names_below _ known has).2
+                simp only [mass] at small
+                exact prevR src (by omega) byName u
+            all_goals
+              first
+              | solve
+                | apply accepts_neither c .records <;> simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+              | solve
+                | apply accepts_neither c (.call .never .trivial)
+                  all_goals first | exact ⟨True.intro,CastExtension.triv CastTable.empty 0 _⟩ |
+                    simp [pruneShape,EndpointShape.ty,EndpointShape.row,Probe.holdsAt,Probe.step]
+      exact fun s small => loop (mass s+1) s (Nat.lt_succ_self _) small
+private theorem bounded_frame_nodes (get : Nat → Option EndpointShape) (keys : List Nat) (B : Nat)
+    (size : ∀ l ∈ keys, ∀ v : EndpointShape, get l = some v → v.nodes ≤ B) :
+    (frameRow get keys).nodes ≤ 1 + keys.length * (1+B) := by
+  induction keys with
+  | nil => simp [frameRow,EndpointShape.nodes]
+  | cons l ls ih =>
+    have tail := ih (fun k used v has => size k (List.mem_cons_of_mem _ used) v has)
+    cases found : get l with
+    | none =>
+      simp only [frameRow,found,addCommon,List.length_cons,Nat.add_mul]
+      omega
+    | some v =>
+      have here := size l List.mem_cons_self v found
+      simp only [frameRow,found,addCommon,EndpointShape.nodes,List.length_cons,Nat.add_mul]
+      omega
+
+private def treeBound (cut : Nat) : Nat → Nat
+  | 0 => 1
+  | k+1 =>
+    let earlier := treeBound cut k
+    max (1+2*earlier) (1+(cut+1)*(1+earlier))
+
+private theorem tree_bound_pos (cut n : Nat) : 1 ≤ treeBound cut n := by
+  cases n with
+  | zero => exact Nat.le_refl _
+  | succ k =>
+    exact Nat.le_trans (by omega : 1 ≤ 1+2*treeBound cut k) (Nat.le_max_left _ _)
+
+private theorem prune_size (cut n : Nat) (r : EndpointShape) :
+    (pruneShape cut n r).nodes ≤ treeBound cut n := by
+  induction n generalizing r with
+  | zero => exact Nat.le_refl _
+  | succ k ih =>
+    cases r with
+    | arrow l r =>
+      have boundL := ih l
+      have boundR := ih r
+      have both : (pruneShape cut (k+1) (.arrow l r)).nodes ≤ 1+2*treeBound cut k := by
+        simp only [pruneShape,EndpointShape.nodes]
+        omega
+      exact Nat.le_trans both (Nat.le_max_left _ _)
+    | recordField l v rest =>
+      change (reframe cut (pruneShape cut k) (.recordField l v rest)).nodes ≤ _
+      have frame := bounded_frame_nodes (frameChoice cut (pruneShape cut k) (.recordField l v rest))
+        (List.range (cut+1)) (treeBound cut k) (by
+          intro label _ payload found
+          unfold frameChoice at found
+          split at found
+          · cases h : (EndpointShape.recordField l v rest).lookup label with
+            | none => simp [h] at found
+            | some old =>
+              simp [h] at found
+              subst payload
+              exact ih old
+          · split at found
+            · cases found
+              exact tree_bound_pos cut k
+            · cases found)
+      simp only [List.length_range] at frame
+      exact Nat.le_trans frame (Nat.le_max_right _ _)
+    | _ => exact tree_bound_pos cut (k+1)
+
+private theorem node_count_rigid (r : EndpointShape) :
+    (∀ p, GroundCheck.nodeCount (r.ty (α:=Empty) p) ≤ 2*r.nodes) ∧
+      (∀ p, GroundCheck.fieldCount (r.row (α:=Empty) p) ≤ 2*r.nodes) := by
+  induction r with
+  | arrow a b ia ib =>
+    refine ⟨?_,?_⟩
+    · intro p
+      cases p
+      · have l := ia.1 .demand
+        have r := ib.1 .producer
+        change 1+GroundCheck.nodeCount (a.ty .demand : Demand)+GroundCheck.nodeCount (b.ty .producer : MonoTy)
+          ≤ 2*(1+a.nodes+b.nodes)
+        omega
+      · have l := ia.1 .producer
+        have r := ib.1 .demand
+        change 1+GroundCheck.nodeCount (a.ty .producer : MonoTy)+GroundCheck.nodeCount (b.ty .demand : Demand)
+          ≤ 2*(1+a.nodes+b.nodes)
+        omega
+    · intro p
+      simp only [EndpointShape.row,GroundCheck.fieldCount,EndpointShape.nodes]
+      omega
+  | recordField key val rest iv ir =>
+    constructor <;> intro p
+    · have left := iv.1 p
+      have right := ir.2 p
+      change 1+(1+GroundCheck.nodeCount (val.ty (α:=Empty) p)+GroundCheck.fieldCount (rest.row (α:=Empty) p))
+        ≤ 2*(1+val.nodes+rest.nodes)
+      omega
+    · have left := iv.1 p
+      have right := ir.2 p
+      change 1+GroundCheck.nodeCount (val.ty (α:=Empty) p)+GroundCheck.fieldCount (rest.row (α:=Empty) p)
+        ≤ 2*(1+val.nodes+rest.nodes)
+      omega
+  | _ =>
+    constructor <;> intro p <;> cases p <;>
+      simp only [EndpointShape.ty,EndpointShape.row,GroundCheck.nodeCount,GroundCheck.fieldCount,EndpointShape.nodes] <;>
+      omega
+
+private def ceilNames : List Nat → Nat
+  | [] => 0
+  | h::ts => max (h+1) (ceilNames ts)
+
+private theorem names_below_ceil (ns : List Nat) : Below (ceilNames ns) ns := by
+  induction ns with
+  | nil => simp [Below]
+  | cons x ns ih =>
+    intro j member
+    rcases List.mem_cons.mp member with rfl | remainder
+    · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_left _ _)
+    · exact Nat.lt_of_lt_of_le (ih j remainder) (Nat.le_max_right _ _)
+
+private def sharedNames (s t : MonoTy) : Nat := ceilNames (TypeRelabel.names s++TypeRelabel.names t)
+
+def demandSizeBound (s t : MonoTy) : Nat :=
+  2*treeBound (sharedNames s t) (comparisonDepth s t)
+
+def demandNameBound (s t : MonoTy) : Nat :=
+  sharedNames s t + demandSizeBound s t
+
+/-- A finite upper bound on *distinguishing tests*, not a guessed cap on
+types assigned to inference variables. Reframe every test to the labels
+available in the two compared types, keep one missing-label marker,
+then pack its finite remaining nominal names by a proved permutation. -/
+theorem subtype_via_bounded_demands (s t : MonoTy) :
+    Subtype s t ↔ ∀ d : Demand,
+      GroundCheck.nodeCount d ≤ demandSizeBound s t →
+      (∀ l ∈ TypeRelabel.names d, l < demandNameBound s t) →
+      implies (compile t d) (compile s d) = true := by
+  constructor
+  · intro sub d _ _
+    exact (subtype_via_plans s t).mp sub d
+  · intro tests
+    apply (subtype_via_rigid_plans s t).mpr
+    intro r
+    apply (implies_exact _ _).mpr
+    intro c yes
+    let cut := sharedNames s t
+    let dep := comparisonDepth s t
+    have sourceMass : mass s ≤ dep := Nat.le_max_left _ _
+    have targetMass : mass t ≤ dep := Nat.le_max_right _ _
+    have words : Below cut (TypeRelabel.names s++TypeRelabel.names t) := names_below_ceil _
+    obtain ⟨presS,presT⟩ := (below_append _ _ _).mp words
+    let d : Demand := (pruneShape cut dep r).ty .demand
+    have keepSource : Accepts c s d ↔ Accepts c s (r.ty .demand) :=
+      (prune_in_comparisons c cut dep).2 s sourceMass presS r
+    have keepTarget : Accepts c t d ↔ Accepts c t (r.ty .demand) :=
+      (prune_in_comparisons c cut dep).2 t targetMass presT r
+    have fits := keepTarget.mpr ((exact_in_table _ _ _).mp yes)
+    have small : GroundCheck.nodeCount d ≤ demandSizeBound s t :=
+      Nat.le_trans ((node_count_rigid _).1 .demand) (Nat.mul_le_mul_left 2 (prune_size cut dep r))
+    obtain ⟨perm,stable,compressed⟩ := TypeRelabel.compress cut (TypeRelabel.names d)
+    let R := TypeRelabel.diagonal perm
+    let fresh := TypeRelabel.relabelTy R d
+    let table := R.inverse.pull c
+    have casts : R.pull table = c := TypeRelabel.Relabel.pull_surjective R c
+    have noChangeS : TypeRelabel.relabelTy R s = s :=
+      TypeRelabel.ty_fixed s perm (fun k used => stable k (presS k used))
+    have noChangeT : TypeRelabel.relabelTy R t = t :=
+      TypeRelabel.ty_fixed t perm (fun k used => stable k (presT k used))
+    have smallFresh : GroundCheck.nodeCount fresh ≤ demandSizeBound s t := by
+      change GroundCheck.nodeCount (TypeRelabel.relabelTy R d) ≤ _
+      rw [TypeRelabel.relabel_nodeCount]
+      exact small
+    have freshNames : ∀ q ∈ TypeRelabel.names fresh, q < demandNameBound s t := by
+      intro q member
+      change q ∈ TypeRelabel.names (TypeRelabel.relabelTy R d) at member
+      rw [TypeRelabel.names_relabel] at member
+      obtain ⟨old,used,rfl⟩ := List.mem_map.mp member
+      have boundCount := TypeRelabel.names_le_nodes d
+      have limit := compressed old used
+      change perm.forward old < cut+demandSizeBound s t
+      omega
+    have upperFresh : Accepts table t fresh := by
+      rw [← noChangeT]
+      apply (TypeRelabel.accepts_iff R table t d).mpr
+      rw [casts]
+      exact fits
+    have lowerFresh : Accepts table s fresh :=
+      (exact_in_table _ _ _).mp ((implies_exact _ _).mp (tests fresh smallFresh freshNames) table
+        ((exact_in_table _ _ _).mpr upperFresh))
+    have backs : Accepts (R.pull table) s d :=
+      (TypeRelabel.accepts_iff R table s d).mp (by rw [noChangeS]; exact lowerFresh)
+    rw [casts] at backs
+    exact (exact_in_table _ _ _).mpr (keepSource.mp backs)
 
 end ClosedCastPlan
 
