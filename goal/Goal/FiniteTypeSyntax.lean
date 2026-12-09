@@ -11756,14 +11756,226 @@ theorem read_output_network_instances (s : Scheme) (g : OutputNetwork s.paramete
     have exactRows := (read_output_rows_exact a _ _ read).mpr (fun r mem => by cases r <;> exact rows _ mem)
     exact ⟨a,coherent,fun r mem => by cases r <;> exact exactRows _ mem,body⟩
 
-/-- The two rewrites preserve the original closed instances before
+
+
+private theorem closed_arrow_domains_exact (d e : Demand) (p q : MonoTy) (r : MonoTy)
+    (pair : EmptyRep r e) :
+    Subtype (.arrow d p) (.arrow e q) ↔
+      Accepts CastTable.empty r d ∧ Subtype p q := by
+  constructor
+  · intro h
+    exact ⟨FunctionOrder.sub_arrow_accepts_argument h (fun k obs => (pair k obs).mpr),
+      FunctionOrder.sub_arrow_result h⟩
+  · rintro ⟨accept,output⟩
+    have compare : ∀ k obs, Probe.holdsAt CastTable.empty k d obs →
+        Probe.holdsAt CastTable.empty k e obs := fun k obs needed => (pair k obs).mp (accept k obs needed)
+    exact Order.subtype_trans (FunctionOrder.arrow_domain p compare) (FunctionOrder.arrow_result output e)
+
+private def oneArrowExpansion {n : Nat} : Bound (Fin n) → Option (List (Bound (Fin n)))
+  | .accepts (.arrow d p) (.arrow a out) => some [.accepts a d,.accepts p out]
+  | .subtype (.arrow d p) (.arrow e q) => do
+    let closed ← CloseWrittenType.close e
+    let representative ← representFormal closed
+    some [.accepts (MonomorphicCtor.liftClosed representative) d,.subtype p q]
+  | _ => none
+
+set_option linter.unusedSimpArgs false in
+private theorem one_arrow_expansion_exact {n : Nat} (a : Assignment n)
+    {b : Bound (Fin n)} {rows : List (Bound (Fin n))} (seen : oneArrowExpansion b = some rows) :
+    (∀ r ∈ rows, Apply.Holds a r) ↔ Apply.Holds a b := by
+  cases b with
+  | accepts p q =>
+    cases p <;> simp [oneArrowExpansion] at seen
+    rename_i arg value
+    cases q <;> simp [oneArrowExpansion] at seen
+    rename_i call result
+    subst rows
+    simp only [List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq,Apply.Holds,Ty.subst]
+    exact (GraphDemandStructure.arrow_acceptance _ _ _ _).symm
+  | subtype p q =>
+    cases p <;> simp [oneArrowExpansion] at seen
+    rename_i arg value
+    cases q <;> simp [oneArrowExpansion] at seen
+    rename_i call result
+    cases closed : CloseWrittenType.close call with
+    | none => simp [closed,Option.bind] at seen
+    | some d =>
+      cases represented : representFormal d with
+      | none => simp [closed,represented,Option.bind] at seen
+      | some r =>
+        simp [closed,represented,Option.bind] at seen
+        subst rows
+        simp only [List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq,Apply.Holds,Ty.subst]
+        rw [MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed a]
+        exact (closed_arrow_domains_exact _ _ _ _ r (represent_formal_exact represented)).symm
+
+private def unwrapArrowRows {n : Nat} : Nat → Bound (Fin n) → List (Bound (Fin n))
+  | 0,row => [row]
+  | k+1,row => match oneArrowExpansion row with
+    | none => [row]
+    | some xs => xs.flatMap (unwrapArrowRows k)
+
+private theorem unwrap_arrow_rows_exact {n : Nat} (a : Assignment n) (fuel : Nat) (b : Bound (Fin n)) :
+    (∀ r ∈ unwrapArrowRows fuel b, Apply.Holds a r) ↔ Apply.Holds a b := by
+  induction fuel generalizing b with
+  | zero => simp [unwrapArrowRows]
+  | succ fuel ih =>
+    simp only [unwrapArrowRows]
+    cases seen : oneArrowExpansion b with
+    | none => simp
+    | some xs =>
+      refine Iff.trans ?_ (one_arrow_expansion_exact a seen)
+      constructor
+      · intro expanded row used
+        exact (ih row).mp (fun r via => expanded r (List.mem_flatMap.mpr ⟨row,used,via⟩))
+      · intro plain r used
+        obtain ⟨row,via,last⟩ := List.mem_flatMap.mp used
+        exact (ih row).mpr (plain row via) r last
+
+private def rowNodes {n : Nat} : Bound (Fin n) → Nat
+  | .subtype p q => GroundCheck.nodeCount p + GroundCheck.nodeCount q
+  | .accepts p q => GroundCheck.nodeCount p + GroundCheck.nodeCount q
+
+private def exposeKnownArrows {n : Nat} (b : Bound (Fin n)) : List (Bound (Fin n)) :=
+  unwrapArrowRows (rowNodes b + 1) b
+
+private theorem expose_known_arrows_exact {n : Nat} (a : Assignment n) (b : Bound (Fin n)) :
+    (∀ r ∈ exposeKnownArrows b, Apply.Holds a r) ↔ Apply.Holds a b :=
+  unwrap_arrow_rows_exact a _ b
+
+private def impossibleComparisonRow {n : Nat} : Bound (Fin n) := .accepts .int .bool
+
+private theorem impossible_comparison_row {n : Nat} (a : Assignment n) :
+    ¬ Apply.Holds a (impossibleComparisonRow (n:=n)) := by
+  intro h
+  have no : GroundCheck.accepts .int .bool = false := rfl
+  exact Bool.false_ne_true (no ▸ (GroundCheck.accepts_iff .int .bool).mpr h)
+
+private def comparisonRows {n : Nat} : OpenOutputTrace.ArgCheck n → List (Bound (Fin n))
+  | .ground p q => if GroundCheck.accepts p q then [] else [impossibleComparisonRow]
+  | .upper i q => [.accepts (.param i) (MonomorphicCtor.liftClosed q)]
+  | .lower i p => [.accepts (MonomorphicCtor.liftClosed p) (.param i)]
+
+private theorem comparison_rows_exact {n : Nat} (a : Assignment n) (clause : OpenOutputTrace.ArgCheck n) :
+    (∀ r ∈ comparisonRows clause, Apply.Holds a r) ↔ clause.Holds a := by
+  cases clause with
+  | ground p q =>
+    by_cases valid : GroundCheck.accepts p q = true
+    · simp [comparisonRows,valid,OpenOutputTrace.ArgCheck.Holds,(GroundCheck.accepts_iff _ _).mp valid]
+    · have bad := fun success => valid ((GroundCheck.accepts_iff p q).mpr success)
+      simp [comparisonRows,valid,OpenOutputTrace.ArgCheck.Holds,impossible_comparison_row a]
+      exact bad
+  | upper i q =>
+    simp [comparisonRows,OpenOutputTrace.ArgCheck.Holds,Apply.Holds,Ty.subst,
+      MonomorphicCtor.subst_lift_closed]
+  | lower i p =>
+    simp [comparisonRows,OpenOutputTrace.ArgCheck.Holds,Apply.Holds,Ty.subst,
+      MonomorphicCtor.subst_lift_closed]
+
+private def dispatchPlan {n : Nat} : OpenOutputTrace.ComparisonPlan n → List (Bound (Fin n))
+  | none => [impossibleComparisonRow]
+  | some xs => xs.flatMap comparisonRows
+
+private theorem dispatch_plan_exact {n : Nat} (a : Assignment n) (plan : OpenOutputTrace.ComparisonPlan n) :
+    (∀ r ∈ dispatchPlan plan, Apply.Holds a r) ↔ OpenOutputTrace.PlanOK a plan := by
+  cases plan with
+  | none =>
+    simp [dispatchPlan,OpenOutputTrace.PlanOK,impossible_comparison_row a]
+  | some clauses =>
+    change (∀ r ∈ clauses.flatMap comparisonRows, Apply.Holds a r) ↔
+      ∃ xs, some clauses = some xs ∧ ∀ cl ∈ xs, OpenOutputTrace.ArgCheck.Holds a cl
+    constructor
+    · intro h
+      exact ⟨clauses,rfl,fun cl here => (comparison_rows_exact a cl).mp
+        (fun r used => h r (List.mem_flatMap.mpr ⟨cl,here,used⟩))⟩
+    · rintro ⟨xs,same,valid⟩ r seen
+      cases same
+      obtain ⟨cl,here,via⟩ := List.mem_flatMap.mp seen
+      exact (comparison_rows_exact a cl).mpr (valid cl here) r via
+
+private def factorOneClosedComparison {n : Nat} (row : Bound (Fin n)) : List (Bound (Fin n)) :=
+  match row with
+  | .accepts p d =>
+    match CloseWrittenType.close d with
+    | some rhs => dispatchPlan (OpenOutputTrace.generalCompile p rhs)
+    | none =>
+      match CloseWrittenType.close p with
+      | some lhs => dispatchPlan (OpenOutputTrace.generalCompileDemand lhs d)
+      | none => [row]
+  | .subtype p t =>
+    match (CloseWrittenType.close t).bind BoundlessLet.read with
+    | some ann => dispatchPlan (OpenOutputTrace.generalCompile p (ann.toTy .demand))
+    | none => [row]
+
+private theorem factor_one_closed_comparison_exact {n : Nat} (a : Assignment n) (row : Bound (Fin n)) :
+    (∀ r ∈ factorOneClosedComparison row, Apply.Holds a r) ↔ Apply.Holds a row := by
+  cases row with
+  | accepts p d =>
+    cases rhs : CloseWrittenType.close d with
+    | some q =>
+      simp only [factorOneClosedComparison,rhs,dispatch_plan_exact,Apply.Holds]
+      rw [CloseWrittenType.closed_subst _ _ rhs a]
+      exact OpenOutputTrace.general_compile_exact a p q
+    | none =>
+      cases lhs : CloseWrittenType.close p with
+      | none => simp [factorOneClosedComparison,rhs,lhs]
+      | some v =>
+        simp only [factorOneClosedComparison,rhs,lhs,dispatch_plan_exact,Apply.Holds]
+        rw [CloseWrittenType.closed_subst _ _ lhs a]
+        exact OpenOutputTrace.general_compile_demand_exact a v d
+  | subtype p t =>
+    cases rhs : CloseWrittenType.close t with
+    | none => simp [factorOneClosedComparison,rhs]
+    | some q =>
+      cases read : BoundlessLet.read q with
+      | none => simp [factorOneClosedComparison,rhs,read]
+      | some ann =>
+        simp only [factorOneClosedComparison,rhs,Option.bind,read,dispatch_plan_exact,Apply.Holds]
+        rw [CloseWrittenType.closed_subst _ _ rhs a,← BoundlessLet.reads_exact q ann read]
+        exact (OpenOutputTrace.general_compile_exact a p (ann.toTy .demand)).trans
+          (subtype_to_rigid_iff _ _).symm
+
+/-- One closed side is enough to reduce a comparison to ordinary signed
+bounds. For subtype, a closed target must have the rigid annotation shape,
+so an empty cast-table comparison alone is never taken for full subtyping. -/
+def factorClosedComparisons (s : Scheme) : Scheme :=
+  ⟨s.parameters,(s.bounds.flatMap exposeKnownArrows).flatMap factorOneClosedComparison,s.body⟩
+
+theorem factor_closed_comparisons_exact (s : Scheme) (t : MonoTy) :
+    (factorClosedComparisons s).Instance t ↔ s.Instance t := by
+  rw [scheme_rows_model,scheme_rows_model]
+  have calls (a : Assignment s.parameters) :
+      (∀ r ∈ s.bounds.flatMap exposeKnownArrows, Apply.Holds a r) ↔
+        ∀ row ∈ s.bounds, Apply.Holds a row := by
+    constructor
+    · intro xs b used
+      exact (expose_known_arrows_exact a b).mp (fun r via =>
+        xs r (List.mem_flatMap.mpr ⟨b,used,via⟩))
+    · intro base r used
+      obtain ⟨b,via,last⟩ := List.mem_flatMap.mp used
+      exact (expose_known_arrows_exact a b).mpr (base b via) r last
+  constructor
+  · rintro ⟨a,coherent,valid,body⟩
+    exact ⟨a,coherent,(calls a).mp (fun r used => (factor_one_closed_comparison_exact a r).mp
+      (fun b via => valid b (List.mem_flatMap.mpr ⟨r,used,via⟩))),body⟩
+  · rintro ⟨a,coherent,valid,body⟩
+    refine ⟨a,coherent,?_,body⟩
+    intro b used
+    obtain ⟨r,orig,via⟩ := List.mem_flatMap.mp used
+    exact (factor_one_closed_comparison_exact a r).mpr ((calls a).mpr valid r orig) b via
+
+#print axioms factorClosedComparisons
+#print axioms factor_closed_comparisons_exact
+
+/-- The rewrites preserve the original closed instances before
 the common signed reader; they do not pick one candidate instance. -/
 def prepareWrittenOutput (s : Scheme) : Scheme :=
-  factorClosedOrigins (factorHiddenArguments s)
+  factorClosedOrigins (factorClosedComparisons (factorHiddenArguments s))
 
 theorem prepare_written_output_exact (s : Scheme) (t : MonoTy) :
     (prepareWrittenOutput s).Instance t ↔ s.Instance t :=
-  (factor_closed_origins_exact _ t).trans (factor_hidden_arguments_exact s t)
+  (factor_closed_origins_exact _ t).trans
+    ((factor_closed_comparisons_exact _ t).trans (factor_hidden_arguments_exact s t))
 
 /-- Read the raw bounds after exact existential elimination, and
 decide their common signed graph without changing the returned scheme. -/

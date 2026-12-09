@@ -3057,6 +3057,9 @@ def generalCompile {n : Nat} (s : Ty (Fin n) .producer) (d : Demand) : Compariso
   comparePos (GroundCheck.nodeCount s + GroundCheck.nodeCount d + 1) s d
 
 
+def generalCompileDemand {n : Nat} (s : MonoTy) (d : Ty (Fin n) .demand) : ComparisonPlan n :=
+  compareNeg (GroundCheck.nodeCount s + GroundCheck.nodeCount d + 1) s d
+
 def ArgCheck.Holds {n : Nat} (a : Lexical.Assignment n) : ArgCheck n → Prop
   | .ground x d => Accepts CastTable.empty x d
   | .upper i d => Accepts CastTable.empty (a .producer i) d
@@ -3419,6 +3422,13 @@ theorem general_compile_exact {n : Nat} (a : Lexical.Assignment n)
     (s : Ty (Fin n) .producer) (d : Demand) :
     PlanOK a (generalCompile s d) ↔ Accepts CastTable.empty (s.subst a) d :=
   positive_exact a _ _ _ (Nat.lt_succ_self _)
+
+theorem general_compile_demand_exact {n : Nat} (a : Lexical.Assignment n)
+    (s : MonoTy) (d : Ty (Fin n) .demand) :
+    PlanOK a (generalCompileDemand s d) ↔ Accepts CastTable.empty s (d.subst a) :=
+  negative_exact a _ _ _ (Nat.lt_succ_self _)
+
+#print axioms general_compile_demand_exact
 
 #print axioms general_compile_exact
 mutual

@@ -1091,3 +1091,73 @@ theorem real_higher_order_call_typability :
 #print axioms real_higher_order_call_typability
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def suppliedFieldComparison (allCasts good : Bool) : Scheme :=
+  let source : Ty (Fin 1) .producer := .record (.cons 4 (.param 0) .nil)
+  let seed : Ty (Fin 1) .producer := if good then .int else .bool
+  ⟨1, [.subtype seed (.param 0),
+    if allCasts then .subtype source (.record (.cons 4 .int .nil))
+    else .accepts source (.record (.cons 4 .int .nil))],source⟩
+
+private def demandedFieldComparison (good : Bool) : Scheme :=
+  ⟨2, [.accepts (.record (.cons 4 .int (.cons 5 .bool .nil)))
+      (.inter (.record (.cons 4 (.param 0) .nil)) (.record (.cons 5 (.param 1) .nil))),
+    .accepts (.param 0) .int,
+    .accepts (.param 1) (if good then .bool else .int)],
+    .record (.cons 4 (.param 0) (.cons 5 (.param 1) .nil))⟩
+
+/-- Neither direction needs open structured values to be guessed. A
+closed requirement forces facts about an open source; a closed source
+forces facts about an open intersection of demands. In each direction,
+a different closed atom obstructs the original comparison. -/
+theorem structured_one_sided_comparisons_use_same_decision :
+    checkWrittenOutputGraph (suppliedFieldComparison false true) = some true ∧
+    checkWrittenOutputGraph (suppliedFieldComparison false false) = some false ∧
+    checkWrittenOutputGraph (suppliedFieldComparison true true) = some true ∧
+    checkWrittenOutputGraph (suppliedFieldComparison true false) = some false ∧
+    checkWrittenOutputGraph (demandedFieldComparison true) = some true ∧
+    checkWrittenOutputGraph (demandedFieldComparison false) = some false := by
+  decide +kernel
+
+#print axioms structured_one_sided_comparisons_use_same_decision
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def openCalleeIdentity : Expr :=
+  .app (.lam (.var 0)) (.lit (.int 1))
+
+private def frozenBoolFunction : Env := ⟨[⟨0,.arrow .bool .int⟩],[]⟩
+
+private def openCalleeWithRigidRequirement (isBool : Bool) : Expr :=
+  .app (.lam (.app (.var 1) (.var 0)))
+    (.lit (if isBool then .bool true else .int 1))
+
+/-- The callee may itself be a written open lambda. The same decision
+reads the original emitter packet both with and without a closed input
+matching the callee's internally derived demand. -/
+theorem actual_open_callees_use_one_decision :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ openCalleeIdentity).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw frozenBoolFunction (openCalleeWithRigidRequirement true)).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw frozenBoolFunction (openCalleeWithRigidRequirement false)).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem actual_open_callees_typed_exactly :
+    (∃ T, Typing ⟨[],[]⟩ openCalleeIdentity T) ∧
+    (∃ T, Typing frozenBoolFunction (openCalleeWithRigidRequirement true) T) ∧
+    ¬ (∃ T, Typing frozenBoolFunction (openCalleeWithRigidRequirement false) T) := by
+  obtain ⟨a,b,c⟩ := actual_open_callees_use_one_decision
+  refine ⟨(actual_raw_decision_exact _ _ _ a).mp rfl,(actual_raw_decision_exact _ _ _ b).mp rfl,?_⟩
+  exact fun impossible => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ c).mpr impossible)
+
+#print axioms actual_open_callees_use_one_decision
+#print axioms actual_open_callees_typed_exactly
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
