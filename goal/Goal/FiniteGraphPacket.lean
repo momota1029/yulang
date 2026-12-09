@@ -1699,6 +1699,679 @@ theorem ground_call_witness_sound (s : Scheme) (cap : Nat) (check : groundCallWi
   original_instance s _ (fun _ => PolarView.demandView_guarantees _) check
 
 
+private structure FixedGraph (n : Nat) where
+  row : Network n
+  call : Fin n → Scope n
+  input : MonoTy
+  mirror : Demand
+
+private def FixedGraph.arcs {n : Nat} (g : FixedGraph n) (i : Fin n) : List (OutputArc n) :=
+  (g.row i).map (fun (l,j) => (.inl l,j)) ++ (g.call i).map (fun j => (.inr g.input,j))
+
+private def callScope {n : Nat} (g : FixedGraph n) (s : Scope n) : Scope n := s.flatMap g.call
+
+private def FixedGraph.domain {n : Nat} (g : FixedGraph n) : (p : Polarity) → Ty Empty p.flip
+  | .producer => g.mirror
+  | .demand => g.input
+
+/-- Only a proof uses the witness; the inference result remains the
+original finite scheme and does not allocate this unfolded tree. -/
+private def fixedCut {n : Nat} (g : FixedGraph n) {p : Polarity} :
+    Nat → Scope n → Ty Empty p
+  | 0,_ => .never
+  | k+1,s =>
+    let ls := keys g.row s
+    let out := callScope g s
+    match ls,out with
+    | [],[] => .any
+    | [],_::_ => .arrow (g.domain p) (fixedCut g k out)
+    | _::_,[] => .record (fields (fun l => fixedCut g k (targets g.row s l)) ls)
+    | _::_,_::_ => .never
+
+private theorem fixed_cut_views {n : Nat} (g : FixedGraph n) (depth : Nat) (s : Scope n)
+    (paired : ∀ c k (q : Probe), q.holdsAt c k g.input ↔ q.holdsAt c k g.mirror)
+    (c : CastTable) (k : Nat) (q : Probe) :
+    q.holdsAt c k (fixedCut g depth s : MonoTy) ↔ q.holdsAt c k (fixedCut g depth s : Demand) := by
+  induction depth generalizing s q with
+  | zero => cases k <;> cases q <;> rfl
+  | succ depth ih =>
+    cases names : keys g.row s with
+    | nil =>
+      cases out : callScope g s with
+      | nil => simp only [fixedCut,names,out]; cases k <;> cases q <;> rfl
+      | cons j rest =>
+        simp only [fixedCut,names,out]
+        cases k <;> cases q <;> try rfl
+        case zero.call argument result =>
+          change (True ∧ result.holdsAt c 0 (fixedCut g depth (j::rest) : MonoTy)) ↔
+            (True ∧ result.holdsAt c 0 (fixedCut g depth (j::rest) : Demand))
+          exact and_congr_right (fun _ => ih _ result)
+        case succ.call k argument result =>
+          change ((∀ q : Probe, q.holdsAt CastTable.empty k g.mirror → q.holdsAt c k argument) ∧
+            result.holdsAt c (k+1) (fixedCut g depth (j::rest) : MonoTy)) ↔
+            ((∀ q : Probe, q.holdsAt CastTable.empty k g.input → q.holdsAt c k argument) ∧
+              result.holdsAt c (k+1) (fixedCut g depth (j::rest) : Demand))
+          exact and_congr
+            ⟨fun holds q seen => holds q ((paired _ _ _).mp seen),
+             fun holds q seen => holds q ((paired _ _ _).mpr seen)⟩ (ih _ _)
+    | cons l ls =>
+      cases out : callScope g s with
+      | cons j rest => simp only [fixedCut,names,out]; cases k <;> cases q <;> rfl
+      | nil =>
+        simp only [fixedCut,names,out]
+        cases q <;> try (cases k <;> rfl)
+        case field label result =>
+          rw [holds_field,holds_field,fields_read,fields_read]
+          by_cases written : label ∈ l::ls
+          · simp [written,ih]
+          · simp [written]
+
+private def Cover {n : Nat} (g : FixedGraph n) (more less : Scope n) : Prop :=
+  (∀ e ∈ Expanded g.row less, e ∈ Expanded g.row more) ∧
+  (∀ j ∈ callScope g less, j ∈ callScope g more)
+
+private theorem fixed_cover_of_subset {n : Nat} (g : FixedGraph n) {more less : Scope n}
+    (h : ∀ j ∈ less, j ∈ more) : Cover g more less := by
+  constructor
+  · intro edge mem
+    obtain ⟨i,there,found⟩ := List.mem_flatMap.mp mem
+    exact List.mem_flatMap.mpr ⟨i,h i there,found⟩
+  · intro edge mem
+    obtain ⟨i,there,found⟩ := List.mem_flatMap.mp mem
+    exact List.mem_flatMap.mpr ⟨i,h i there,found⟩
+
+private theorem fixed_keys_more {n : Nat} (g : FixedGraph n) (s t : Scope n)
+    (more : Cover g s t) (l : Nat) (there : l ∈ keys g.row t) :
+    l ∈ keys g.row s := by
+  obtain ⟨j,w⟩ := (key_iff g.row t l).mp there
+  exact (key_iff g.row s l).mpr ⟨j,more.1 _ w⟩
+
+private theorem fixed_targets_more {n : Nat} (g : FixedGraph n) {s t : Scope n}
+    (more : Cover g s t) (l : Nat) :
+    Cover g (targets g.row s l) (targets g.row t l) := by
+  apply fixed_cover_of_subset
+  intro j there
+  exact (target_iff g.row s l j).mpr (more.1 _ ((target_iff g.row t l j).mp there))
+
+-- Stronger than subtyping: keep every exposed probe in every cast table.
+private abbrev OutputIncludes (source target : MonoTy) : Prop :=
+  ∀ c k (q : Probe), q.holdsAt c k target → q.holdsAt c k source
+
+private theorem fixed_cut_monotone {n : Nat} (g : FixedGraph n) (short long : Nat)
+    (depths : short ≤ long) (s t : Scope n) (more : Cover g s t) :
+    OutputIncludes (fixedCut g short s) (fixedCut g long t) := by
+  induction short generalizing long s t with
+  | zero => exact fun c k q _ => FunctionOrder.neverProbe c k q
+  | succ short ih =>
+    cases long with
+    | zero => omega
+    | succ long =>
+      have length : short ≤ long := Nat.le_of_succ_le_succ depths
+      have keyContains : ∀ l ∈ keys g.row t, l ∈ keys g.row s := fixed_keys_more g s t more
+      have callContains := more.2
+      cases ks : keys g.row s with
+      | nil =>
+        cases kt : keys g.row t with
+        | cons l ls =>
+          have h := keyContains l (kt.symm ▸ List.mem_cons_self)
+          simp [ks] at h
+        | nil =>
+          cases cs : callScope g s with
+          | nil =>
+            cases ct : callScope g t with
+            | nil => simp only [fixedCut,ks,kt,cs,ct]; exact fun _ _ _ h => h
+            | cons j js =>
+              have h := callContains j (ct.symm ▸ List.mem_cons_self)
+              simp [cs] at h
+          | cons j js =>
+            cases ct : callScope g t with
+            | nil =>
+              simp only [fixedCut,kt,ct]
+              intro c k q h
+              cases k <;> cases q <;> (first | exact triv _ _ _ | contradiction)
+            | cons a as =>
+              simp only [fixedCut,ks,kt,cs,ct]
+              have outMonotone : OutputIncludes (fixedCut g short (j::js)) (fixedCut g long (a::as)) := by
+                apply ih _ length _ _ (fixed_cover_of_subset _ ?_)
+                intro x occurs
+                exact cs ▸ callContains x (ct.symm ▸ occurs)
+              intro c k q h
+              cases k <;> cases q <;> try exact h
+              case zero.call argument result =>
+                exact ⟨h.1,outMonotone c 0 result h.2⟩
+              case succ.call k argument result =>
+                exact ⟨h.1,outMonotone c (k+1) result h.2⟩
+      | cons l ls =>
+        cases cs : callScope g s with
+        | cons j js =>
+          simp only [fixedCut,ks,cs]
+          exact fun c k q _ => FunctionOrder.neverProbe c k q
+        | nil =>
+          have ct : callScope g t = [] := by
+            cases out : callScope g t with
+            | nil => rfl
+            | cons a as =>
+              have h := callContains a (out.symm ▸ List.mem_cons_self)
+              simp [cs] at h
+          cases kt : keys g.row t with
+          | nil =>
+            simp only [fixedCut,kt,ct]
+            intro c k q h
+            cases k <;> cases q <;> (first | exact triv _ _ _ | contradiction)
+          | cons a as =>
+            simp only [fixedCut,ks,kt,cs,ct]
+            intro c k q h
+            cases q <;> try solve | (cases k <;> exact h)
+            case field f result =>
+              rw [holds_field,fields_read] at h ⊢
+              by_cases present : f ∈ a::as
+              · have larger : f ∈ l::ls := ks ▸ keyContains f (kt.symm ▸ present)
+                simp only [present,larger,ite_true,Option.some.injEq] at h ⊢
+                obtain ⟨_,rfl,observed⟩ := h
+                exact ⟨_,rfl,ih long length _ _ (fixed_targets_more g more f) c k result observed⟩
+              · simp [present] at h
+
+#print axioms fixed_cut_views
+#print axioms fixed_cut_monotone
+
+
+
+
+mutual
+  private def outputHeight {p : Polarity} : Ty Empty p → Nat
+    | .arrow _ result => 1 + outputHeight result
+    | .record fs => 1 + outputRowHeight fs
+    | .union l r => max (outputHeight l) (outputHeight r)
+    | .inter l r => max (outputHeight l) (outputHeight r)
+    | _ => 0
+  termination_by structural t => t
+  private def outputRowHeight {p : Polarity} : RecordTy Empty p → Nat
+    | .nil => 0
+    | .cons _ value rest => max (outputHeight value) (outputRowHeight rest)
+  termination_by structural fs => fs
+end
+
+private abbrev FullOutputScan {n : Nat} (g : FixedGraph n) (t : MonoTy) (i : Fin n) : Prop :=
+  (outputTable g.arcs (fun _ => []) t)[i.val] = true
+
+private def TreeSupply {n : Nat} (g : FixedGraph n) {p : Polarity} (ty : Ty Empty p) : Prop :=
+  match p with
+  | .producer => ∀ depth scope, outputHeight ty < depth →
+    (∀ i ∈ scope, FullOutputScan g ty i) → OutputIncludes ty (fixedCut g depth scope)
+  | .demand => True
+
+private def FieldSupply {n : Nat} (g : FixedGraph n) {p : Polarity} (fs : RecordTy Empty p) : Prop :=
+  match p with
+  | .producer => ∀ l t, fieldAt fs l = some t →
+    outputHeight t ≤ outputRowHeight fs ∧ TreeSupply g t
+  | .demand => True
+
+private theorem includes_any (source : MonoTy) : OutputIncludes source .any := by
+  intro c k q h
+  cases k <;> cases q <;> (first | exact triv _ _ _ | contradiction)
+
+private theorem expanded_row {n : Nat} (g : FixedGraph n) (s : Scope n) (l : Nat) (j : Fin n)
+    (found : (l,j) ∈ Expanded g.row s) :
+    ∃ i ∈ s, ((.inl l : Nat ⊕ MonoTy),j) ∈ g.arcs i := by
+  obtain ⟨i,there,read⟩ := List.mem_flatMap.mp found
+  exact ⟨i,there,List.mem_append_left _ (List.mem_map.mpr ⟨_,read,rfl⟩)⟩
+
+private theorem expanded_call {n : Nat} (g : FixedGraph n) (s : Scope n) (j : Fin n)
+    (found : j ∈ callScope g s) :
+    ∃ i ∈ s, ((.inr g.input : Nat ⊕ MonoTy),j) ∈ g.arcs i := by
+  obtain ⟨i,there,read⟩ := List.mem_flatMap.mp found
+  exact ⟨i,there,List.mem_append_right _ (List.mem_map.mpr ⟨_,read,rfl⟩)⟩
+
+private theorem passed_record_edge {n : Nat} (g : FixedGraph n)
+    (fs : RecordTy Empty .producer) (i j : Fin n) (label : Nat ⊕ MonoTy)
+    (accept : FullOutputScan g (.record fs) i) (here : (label,j) ∈ g.arcs i) :
+    match label with
+    | .inl l => ∃ t, fieldAt fs l = some t ∧ FullOutputScan g t j
+    | .inr _ => False := by
+  simp only [FullOutputScan,outputTable,Vector.getElem_ofFn,Bool.and_eq_true,List.all_eq_true] at accept
+  have test := accept.2 (label,j) here
+  cases label with
+  | inr _ => contradiction
+  | inl l =>
+    change ((lookupTable l (outputFieldTables g.arcs (fun _ => []) fs)).map
+      (fun v => v[j.val])).getD false = true at test
+    rw [lookup_table_exact] at test
+    cases field : fieldAt fs l with
+    | none => rw [field] at test; contradiction
+    | some v => rw [field] at test; exact ⟨v,field,test⟩
+
+private theorem passed_call_edge {n : Nat} (g : FixedGraph n)
+    (d : Demand) (out : MonoTy) (i j : Fin n) (label : Nat ⊕ MonoTy)
+    (accept : FullOutputScan g (.arrow d out) i) (here : (label,j) ∈ g.arcs i) :
+    match label with
+    | .inl _ => False
+    | .inr arg => Accepts CastTable.empty arg d ∧ FullOutputScan g out j := by
+  simp only [FullOutputScan,outputTable,Vector.getElem_ofFn,Bool.and_eq_true,List.all_eq_true] at accept
+  have test := accept.2 (label,j) here
+  cases label with
+  | inl _ => contradiction
+  | inr arg =>
+    have joint := (Bool.and_eq_true _ _).mp test
+    exact ⟨(GroundCheck.accepts_iff _ _).mp joint.1,joint.2⟩
+
+private theorem fixed_supply_of_scan {n : Nat} (g : FixedGraph n)
+    (paired : ∀ c k (q : Probe), q.holdsAt c k g.input ↔ q.holdsAt c k g.mirror)
+    (t : MonoTy) (depth : Nat) (scope : Scope n) (high : outputHeight t < depth)
+    (passed : ∀ i ∈ scope, FullOutputScan g t i) :
+    OutputIncludes t (fixedCut g depth scope) := by
+  apply (show TreeSupply g t from ?_) depth scope high passed
+  apply Ty.rec (motive_1 := fun _ t => TreeSupply g t)
+    (motive_2 := fun _ fs => FieldSupply g fs) (t := t)
+  case param => intro _ impossible; exact nomatch impossible
+  case inter => intros; trivial
+  case never =>
+    intro p
+    cases p
+    · exact fun _ _ _ _ c k q _ => FunctionOrder.neverProbe c k q
+    · trivial
+  case union =>
+    intro left right leftIH rightIH cap s depthOK okay c k q seen
+    have fits (i : Fin n) (mem : i ∈ s) : FullOutputScan g left i ∧ FullOutputScan g right i := by
+      simpa only [FullOutputScan,outputTable,Vector.getElem_ofFn,Bool.and_eq_true] using okay i mem
+    have smaller : outputHeight left < cap ∧ outputHeight right < cap := by
+      simp only [outputHeight] at depthOK; omega
+    exact (show q.holdsAt c k (.union left right : MonoTy) from by
+      have hl := leftIH cap s smaller.1 (fun i mem => (fits i mem).1) c k q seen
+      have hr := rightIH cap s smaller.2 (fun i mem => (fits i mem).2) c k q seen
+      cases k <;> cases q <;> first | exact True.intro | exact ⟨hl,hr⟩)
+  case nil =>
+    intro p; cases p
+    · intro l t h; contradiction
+    · trivial
+  case cons =>
+    intro p a field rest hfield hrest
+    cases p
+    · intro l t h
+      by_cases eq : a = l
+      · have same : field = t := by simpa [fieldAt,eq] using h
+        subst t
+        exact ⟨by simp only [outputRowHeight]; omega,hfield⟩
+      · obtain ⟨smaller,step⟩ := hrest l t (by simpa [fieldAt,eq] using h)
+        exact ⟨by simp only [outputRowHeight]; omega,step⟩
+    · trivial
+  case record =>
+    intro p fs child
+    cases p
+    · intro cap s depthOK okay
+      cases cap with
+      | zero => omega
+      | succ cap =>
+        have callsEmpty : callScope g s = [] := by
+          cases cs : callScope g s with
+          | nil => rfl
+          | cons j js =>
+            obtain ⟨i,inScope,edge⟩ := expanded_call g s j (cs.symm ▸ List.mem_cons_self)
+            exact False.elim (passed_record_edge g fs i j (.inr g.input) (okay i inScope) edge)
+        cases ks : keys g.row s with
+        | nil => simpa only [fixedCut,ks,callsEmpty] using includes_any (.record fs)
+        | cons label labels =>
+          simp only [fixedCut,ks,callsEmpty]
+          intro c k q test
+          cases q <;> try solve | (cases k <;> exact test)
+          case field f result =>
+            rw [holds_field,fields_read] at test
+            rw [holds_field]
+            by_cases there : f ∈ label::labels
+            · obtain ⟨j,extra⟩ := (key_iff g.row s f).mp (ks.symm ▸ there)
+              obtain ⟨owner,member,edge⟩ := expanded_row g s f j extra
+              obtain ⟨field,stored,_⟩ := passed_record_edge g fs owner j (.inl f) (okay owner member) edge
+              rw [stored]
+              simp only [Option.some.injEq]
+              simp only [there,ite_true,Option.some.injEq] at test
+              obtain ⟨below,recur⟩ := child f field stored
+              have small : outputHeight field < cap := by simp only [outputHeight] at depthOK; omega
+              have all : ∀ j ∈ targets g.row s f, FullOutputScan g field j := by
+                intro j desired
+                obtain ⟨i,inScope,arc⟩ := expanded_row g s f j ((target_iff g.row s f j).mp desired)
+                obtain ⟨u,h,passes⟩ := passed_record_edge g fs i j (.inl f) (okay i inScope) arc
+                rw [stored] at h
+                exact (Option.some.inj h).symm ▸ passes
+              obtain ⟨_,rfl,observed⟩ := test
+              exact ⟨_,rfl,recur cap _ small all c k result observed⟩
+            · simp [there] at test
+    · trivial
+  case arrow =>
+    intro p domain result _ recur
+    cases p
+    · intro cap s depthOK okay
+      cases cap with
+      | zero => omega
+      | succ cap =>
+        have fieldsEmpty : keys g.row s = [] := by
+          cases ks : keys g.row s with
+          | nil => rfl
+          | cons f fs =>
+            obtain ⟨j,found⟩ := (key_iff g.row s f).mp (ks.symm ▸ List.mem_cons_self)
+            obtain ⟨i,member,arc⟩ := expanded_row g s f j found
+            exact False.elim (passed_call_edge g domain result i j (.inl f) (okay i member) arc)
+        cases calls : callScope g s with
+        | nil => simpa only [fixedCut,fieldsEmpty,calls] using includes_any (.arrow domain result)
+        | cons j js =>
+          have small : outputHeight result < cap := by simp only [outputHeight] at depthOK; omega
+          have out (x : Fin n) (mem : x ∈ j::js) :
+              Accepts CastTable.empty g.input domain ∧ FullOutputScan g result x := by
+            obtain ⟨i,member,arc⟩ := expanded_call g s x (calls.symm ▸ mem)
+            exact passed_call_edge g domain result i x (.inr g.input) (okay i member) arc
+          have fits := (out j List.mem_cons_self).1
+          have includes := recur cap (j::js) small (fun i mem => (out i mem).2)
+          simp only [fixedCut,fieldsEmpty,calls]
+          intro c k q seen
+          cases k <;> cases q <;> try exact seen
+          case zero.call argument probe =>
+            exact ⟨seen.1,includes c 0 probe seen.2⟩
+          case succ.call k argument probe =>
+            exact ⟨fun q want => seen.1 q ((paired _ _ _).mp (fits k q want)),
+              includes c (k+1) probe seen.2⟩
+    · trivial
+  all_goals
+    first | (intro p key; cases p) | (intro p; cases p)
+  all_goals try trivial
+  all_goals
+    intro cap s heightOK passes
+    cases cap with
+    | zero => omega
+    | succ cap =>
+      have noneAt (i : Fin n) (mem : i ∈ s) : g.arcs i = [] := by
+        have pass := passes i mem
+        simp only [FullOutputScan,outputTable,Vector.getElem_ofFn,Bool.and_eq_true] at pass
+        exact List.isEmpty_iff.mp pass.2
+      have fk : keys g.row s = [] := by
+        cases named : keys g.row s with
+        | nil => rfl
+        | cons f fs =>
+          obtain ⟨j,found⟩ := (key_iff g.row s f).mp (named.symm ▸ List.mem_cons_self)
+          obtain ⟨i,mem,arc⟩ := expanded_row g s f j found
+          rw [noneAt i mem] at arc
+          exact False.elim (List.not_mem_nil arc)
+      have ck : callScope g s = [] := by
+        cases found : callScope g s with
+        | nil => rfl
+        | cons j js =>
+          obtain ⟨i,mem,arc⟩ := expanded_call g s j (found.symm ▸ List.mem_cons_self)
+          rw [noneAt i mem] at arc
+          exact False.elim (List.not_mem_nil arc)
+      simpa only [fixedCut,fk,ck] using includes_any _
+
+#print axioms fixed_supply_of_scan
+
+
+
+
+private theorem fixed_cut_record {n : Nat} (g : FixedGraph n) (limit : Nat) (i j : Fin n) (l : Nat)
+    (edge : (l,j) ∈ g.row i) :
+    OutputIncludes (fixedCut g limit [i]) (.record (.cons l (fixedCut g limit [j]) .nil)) := by
+  cases limit with
+  | zero => exact fun c k q _ => FunctionOrder.neverProbe c k q
+  | succ cap =>
+    have here : (l,j) ∈ Expanded g.row [i] := List.mem_flatMap.mpr ⟨i,List.mem_cons_self,edge⟩
+    have named := (key_iff g.row [i] l).mpr ⟨j,here⟩
+    cases ls : keys g.row [i] with
+    | nil => simp [ls] at named
+    | cons f fs =>
+      cases out : callScope g [i] with
+      | cons j js =>
+        simp only [fixedCut,ls,out]
+        exact fun c k q _ => FunctionOrder.neverProbe c k q
+      | nil =>
+        have fits : OutputIncludes (fixedCut g cap (targets g.row [i] l)) (fixedCut g (cap+1) [j]) :=
+          fixed_cut_monotone g cap (cap+1) (by omega) _ _ (fixed_cover_of_subset _ (by
+            intro x mem
+            have eq : x = j := List.mem_singleton.mp mem
+            subst x
+            exact (target_iff g.row [i] l j).mpr here))
+        rw [show (fixedCut g (cap+1) [i] : MonoTy) =
+            .record (fields (fun x => fixedCut g cap (targets g.row [i] x)) (f::fs)) by simp [fixedCut,ls,out]]
+        intro c k q seen
+        cases q <;> try solve | (cases k <;> exact seen)
+        case field label test =>
+          rw [holds_field] at seen
+          rw [holds_field,fields_read]
+          by_cases equal : l = label
+          · subst label
+            simp only [fieldAt,ite_true,Option.some.injEq] at seen
+            simp only [show l ∈ f::fs from ls ▸ named,ite_true]
+            obtain ⟨_,rfl,obs⟩ := seen
+            exact ⟨_,rfl,fits c k test obs⟩
+          · simp [fieldAt,equal] at seen
+
+private theorem fixed_cut_call {n : Nat} (g : FixedGraph n) (limit : Nat) (i j : Fin n)
+    (paired : ∀ c k (q : Probe), q.holdsAt c k g.input ↔ q.holdsAt c k g.mirror)
+    (edge : j ∈ g.call i) :
+    Accepts CastTable.empty (fixedCut g limit [i]) (.arrow g.input (fixedCut g limit [j])) := by
+  cases limit with
+  | zero => exact Order.never_accepts_all_demands _ _
+  | succ cap =>
+    have here : j ∈ callScope g [i] := List.mem_flatMap.mpr ⟨i,List.mem_cons_self,edge⟩
+    cases out : callScope g [i] with
+    | nil => simp [out] at here
+    | cons v vs =>
+      cases ls : keys g.row [i] with
+      | cons f fs =>
+        rw [show (fixedCut g (cap+1) [i] : MonoTy) = .never by simp [fixedCut,ls,out]]
+        exact Order.never_accepts_all_demands _ _
+      | nil =>
+        have fits : OutputIncludes (fixedCut g cap (v::vs)) (fixedCut g (cap+1) [j]) :=
+          fixed_cut_monotone g cap (cap+1) (by omega) _ _ (fixed_cover_of_subset _ (by
+            intro x mem
+            have eq : x = j := List.mem_singleton.mp mem
+            subst x
+            exact out ▸ here))
+        rw [show (fixedCut g (cap+1) [i] : MonoTy) = .arrow g.mirror (fixedCut g cap (v::vs)) by
+          simp [fixedCut,ls,out,FixedGraph.domain]]
+        apply FunctionOrder.arrow_accepts_intro
+        · exact fun k q h => (paired _ _ _).mpr h
+        · exact fun k q h => fits _ _ _ ((fixed_cut_views g (cap+1) [j] paired _ _ _).mpr h)
+
+#print axioms fixed_cut_record
+#print axioms fixed_cut_call
+
+
+/-- Keep only call-result edges with this closed input, following either
+kind of alias before consuming the call. -/
+private def fixedCallTargets {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
+    (arg : MonoTy) (i : Fin n) : Scope n :=
+  let reach := FiniteLowerGraph.sparseRow (aliases rows) i
+  (calls.filterMap (fun (owner,input,target) =>
+    if FiniteLowerGraph.slotContains reach owner && decide (input = arg)
+    then some target else none)).eraseDups
+
+private theorem fixed_call_targets_iff {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
+    (arg : MonoTy) (i j : Fin n) :
+    j ∈ fixedCallTargets rows calls arg i ↔ ∃ owner, (owner,arg,j) ∈ calls ∧
+      FiniteLowerGraph.reached (aliases rows) n i owner = true := by
+  simp only [fixedCallTargets,List.mem_eraseDups,List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨owner,input,result⟩,haveIt,read⟩
+    change (if FiniteLowerGraph.sparseReached (aliases rows) i owner && decide (input = arg)
+      then some result else none) = some j at read
+    split at read
+    · rename_i seen
+      obtain ⟨reaches,equal⟩ := (Bool.and_eq_true _ _).mp seen
+      have same : input = arg := of_decide_eq_true equal
+      have output : result = j := Option.some.inj read
+      subst input; subst result
+      exact ⟨owner,haveIt,by simpa only [FiniteLowerGraph.sparseReached_eq] using reaches⟩
+    · contradiction
+  · rintro ⟨owner,haveIt,reaches⟩
+    refine ⟨(owner,arg,j),haveIt,?_⟩
+    change (if FiniteLowerGraph.sparseReached (aliases rows) i owner && decide (arg = arg)
+      then some j else none) = some j
+    simp [FiniteLowerGraph.sparseReached_eq,reaches]
+
+private def makeFixedGraph {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
+    (input : MonoTy) (mirror : Demand) : FixedGraph n :=
+  ⟨outgoing rows,fixedCallTargets rows calls input,input,mirror⟩
+
+private theorem fixed_graph_is_authored {n : Nat} (rows : List (Clause n))
+    (calls : List (Fin n × MonoTy × Fin n)) (arg : MonoTy) (mirror : Demand)
+    (i j : Fin n) (label : Nat ⊕ MonoTy)
+    (read : (label,j) ∈ (makeFixedGraph rows calls arg mirror).arcs i) :
+    (label,j) ∈ mixedOutputEdges rows calls i := by
+  rcases List.mem_append.mp read with field | call
+  · exact List.mem_append_left _ field
+  · obtain ⟨dest,written,eq⟩ := List.mem_map.mp call
+    change (Sum.inr arg,dest) = (label,j) at eq
+    cases eq
+    obtain ⟨owner,parsed,reachable⟩ := (fixed_call_targets_iff rows calls arg i j).mp written
+    apply List.mem_append_right
+    refine List.mem_filterMap.mpr ⟨(owner,arg,j),parsed,?_⟩
+    change (if FiniteLowerGraph.sparseReached (aliases rows) i owner then
+      some (Sum.inr arg,j) else none) = some (Sum.inr arg,j)
+    simp [FiniteLowerGraph.sparseReached_eq,reachable]
+
+private theorem fixed_alias_cover {n : Nat} (rows : List (Clause n))
+    (calls : List (Fin n × MonoTy × Fin n)) (arg : MonoTy) (mirror : Demand)
+    (i j : Fin n) (sign : Bool) (written : Clause.alias i j sign ∈ rows) :
+    Cover (makeFixedGraph rows calls arg mirror) [i] [j] := by
+  constructor
+  · intro e read
+    simpa only [Expanded,List.flatMap_cons,List.flatMap_nil,List.append_nil,makeFixedGraph] using
+      alias_contains_outgoing rows i j sign written e (by
+        simpa only [Expanded,List.flatMap_cons,List.flatMap_nil,List.append_nil,makeFixedGraph] using read)
+  · intro target relay
+    simp only [callScope,List.flatMap_cons,List.flatMap_nil,List.append_nil,makeFixedGraph] at relay ⊢
+    obtain ⟨owner,authored,found⟩ := (fixed_call_targets_iff _ _ _ _ _).mp relay
+    have first := FiniteLowerGraph.reaches_after_edge (aliases rows) n
+      (FiniteLowerGraph.closes_at_slots _) i (i,j) ((aliases_iff rows i j).mpr ⟨sign,written⟩)
+      (FiniteLowerGraph.reaches_self _ n i)
+    exact (fixed_call_targets_iff _ _ _ _ _).mpr
+      ⟨owner,authored,FiniteLowerGraph.reached_contains_tail _ _ _ first n _ found⟩
+
+private def fixedScan {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
+    (arg : MonoTy) (mirror : Demand) : Bool :=
+  let edges := Vector.ofFn (makeFixedGraph rows calls arg mirror).arcs
+  (ingress rows).all (fun (i,src) => (outputTable (fun j => edges[j.val]) (fun _ => []) src)[i.val])
+
+private abbrev HoldsWrittenCall {n : Nat} (a : Assignment n) (e : Fin n × MonoTy × Fin n) : Prop :=
+  Accepts CastTable.empty (a .producer e.1) (.arrow e.2.1 (a .demand e.2.2))
+
+private theorem fixed_scan_exact {n : Nat} (rows : List (Clause n))
+    (calls : List (Fin n × MonoTy × Fin n)) (arg : MonoTy) (mirror : Demand)
+    (paired : ∀ c k (q : Probe), q.holdsAt c k arg ↔ q.holdsAt c k mirror)
+    (shared : ∀ e ∈ calls, e.2.1 = arg) :
+    fixedScan rows calls arg mirror = true ↔ ∃ a : Assignment n,
+      Intro.Compatible a ∧ (∀ row ∈ rows, row.Holds a) ∧ (∀ call ∈ calls, HoldsWrittenCall a call) := by
+  let g := makeFixedGraph rows calls arg mirror
+  have scan :
+      fixedScan rows calls arg mirror = true ↔ ∀ e ∈ ingress rows, FullOutputScan g e.2 e.1 := by
+    simp only [fixedScan,Vector.getElem_ofFn,List.all_eq_true,FullOutputScan,g]
+  rw [scan]
+  constructor
+  · intro positive
+    let limit := clearance (fun (r : Fin n × MonoTy) => outputHeight r.2) (ingress rows)
+    let a : Assignment n := fun p i => fixedCut g (p := p) limit [i]
+    have same (i : Fin n) (c : CastTable) (k : Nat) (q : Probe) :
+        q.holdsAt c k (a .producer i) ↔ q.holdsAt c k (a .demand i) :=
+      fixed_cut_views _ _ _ paired c k q
+    have liftSub (p q : MonoTy) (more : OutputIncludes p q) : Subtype p q :=
+      fun c d accepts k probe h => more c k probe (accepts k probe h)
+    have lower (i : Fin n) (src : MonoTy) (seed : (i,src) ∈ ingress rows) :
+        OutputIncludes src (a .producer i) :=
+      fixed_supply_of_scan g paired src limit [i]
+        (below_clearance (fun (r : Fin n × MonoTy) => outputHeight r.2) _ _ seed)
+        (fun v hv => List.mem_singleton.mp hv ▸ positive (i,src) seed)
+    refine ⟨a,fun i c k q => (same i c k q).mp,?_,?_⟩
+    · intro row written
+      cases row with
+      | edge i label j =>
+        have arc := (outgoing_iff rows i j label).mpr ⟨i,FiniteLowerGraph.reaches_self _ n i,written⟩
+        exact liftSub _ _ (fixed_cut_record g limit i j label arc)
+      | alias i j sign =>
+        have preserves : OutputIncludes (a .producer i) (a .producer j) :=
+          fixed_cut_monotone g limit limit (Nat.le_refl _) _ _
+            (fixed_alias_cover rows calls arg mirror i j sign written)
+        cases sign with
+        | false => exact liftSub _ _ preserves
+        | true => exact fun k q h => preserves _ _ _ ((same j _ _ _).mpr h)
+      | lower i src =>
+        exact liftSub _ _ (lower i src ((ingress_iff rows i src).mpr (.inl written)))
+      | signed i src =>
+        exact fun k q h => lower i src ((ingress_iff rows i src).mpr (.inr written)) _ _ _ ((same i _ _ _).mpr h)
+    · rintro ⟨i,dom,j⟩ written
+      have eq : dom = arg := shared (i,dom,j) written
+      subst dom
+      exact fixed_cut_call g limit i j paired ((fixed_call_targets_iff _ _ _ _ _).mpr
+        ⟨i,written,FiniteLowerGraph.reaches_self _ n i⟩)
+  · rintro ⟨a,agree,modeled,authored⟩ ⟨i,src⟩ seed
+    refine source_scan_sound g.arcs (fun _ => []) a ?_ ?_ src i ?_
+    · intro j step target occurs d h
+      exact output_edge_necessary rows calls a agree modeled authored j target step
+        (fixed_graph_is_authored _ _ _ _ _ _ _ occurs) d h
+    · intro _ _ impossible
+      exact False.elim (List.not_mem_nil impossible)
+    · intro d h
+      rcases (ingress_iff rows i src).mp seed with lower | signed
+      · exact modeled _ lower CastTable.empty d h
+      · exact fun k q test => modeled _ signed k q (agree i CastTable.empty k q (h k q test))
+
+/-- All rows must be recognized on the positive branch. A packet with
+other constraints is delegated to validation against the original rows. -/
+def checkFixedOutputs (s : Scheme) : Option Bool :=
+  let calls := s.bounds.filterMap readCallArc
+  match calls.head? with
+  | none => none
+  | some first =>
+    match ProjectionGraph.SignedPaths.closedCeilingDemand first.2.1 with
+    | none => none
+    | some mirror =>
+      if s.bounds.all (fun b => (decode b).isSome || (readCallArc b).isSome) &&
+          calls.all (fun call => decide (call.2.1 = first.2.1)) then
+        some (fixedScan (s.bounds.filterMap decode) calls first.2.1 mirror)
+      else none
+
+theorem check_fixed_outputs_exact (s : Scheme) (v : Bool) (returned : checkFixedOutputs s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  unfold checkFixedOutputs at returned
+  dsimp only at returned
+  cases h : (s.bounds.filterMap readCallArc).head? with
+  | none => simp [h] at returned
+  | some first =>
+    simp only [h] at returned
+    cases paired : ProjectionGraph.SignedPaths.closedCeilingDemand first.2.1 with
+    | none => simp [paired] at returned
+    | some mirror =>
+      simp only [paired] at returned
+      split at returned
+      · rename_i recognized
+        obtain ⟨forms,inputs⟩ := (Bool.and_eq_true _ _).mp recognized
+        have both := ProjectionGraph.SignedPaths.closed_ceiling_observations _ _ paired
+        have shared : ∀ c ∈ s.bounds.filterMap readCallArc, c.2.1 = first.2.1 :=
+          fun c mem => of_decide_eq_true (List.all_eq_true.mp inputs c mem)
+        rw [← Option.some.inj returned, fixed_scan_exact _ _ _ _ both shared]
+        constructor
+        · rintro ⟨a,agree,rows,calls⟩
+          refine ⟨s.body.subst a,a,agree,?_,rfl⟩
+          intro b mem
+          have test := List.all_eq_true.mp forms b mem
+          have written : Apply.Holds a b := by
+            cases read : decode b with
+            | some row =>
+              exact (decode_exact b row read a).mpr (rows row (List.mem_filterMap.mpr ⟨b,mem,read⟩))
+            | none =>
+              cases receives : readCallArc b with
+              | none => simp [read,receives] at test
+              | some call =>
+                exact (read_call_exact b _ _ _ receives a).mpr (calls call (List.mem_filterMap.mpr ⟨b,mem,receives⟩))
+          cases b <;> exact written
+        · rintro ⟨_,a,agree,rows,_⟩
+          have written (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds) : Apply.Holds a b := by
+            cases b <;> exact rows _ mem
+          refine ⟨a,agree,?_,?_⟩
+          · intro r mem
+            obtain ⟨b,hb,hr⟩ := List.mem_filterMap.mp mem
+            exact (decode_exact b r hr a).mp (written b hb)
+          · rintro ⟨i,arg,j⟩ mem
+            obtain ⟨b,hb,hr⟩ := List.mem_filterMap.mp mem
+            exact (read_call_exact b i arg j hr a).mp (written b hb)
+      · contradiction
+
+#print axioms check_fixed_outputs_exact
+
 private def Dominates {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
     (covers used : Scope n) : Prop :=
   (∀ edge ∈ Expanded next used, edge ∈ Expanded next covers) ∧

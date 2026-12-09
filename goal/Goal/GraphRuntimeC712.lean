@@ -48,6 +48,18 @@ theorem accepted_raw_reaches_infer (env : Env) (body : Expr)
       | error why => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast,kept])⟩
     · simp [SharedSourceChecksC711.raw,emitted,closed] at accepted
 
+theorem accepted_working_raw_reaches_infer (env : Env) (body : Expr) (residual : Scheme)
+    (seen : (SharedSourceChecksC711.raw env (.lam body)).bind GraphNormalize.working = some residual)
+    (passed : GraphNormalize.residualDecision residual = some true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  apply accepted_raw_reaches_infer
+  cases h : SharedSourceChecksC711.raw env (.lam body) with
+  | none => simp [h] at seen
+  | some packet =>
+    have normalized : GraphNormalize.working packet = some residual := by simpa [h] using seen
+    simpa only [h,Option.bind_some] using
+      GraphNormalize.decision_from_working packet residual true normalized passed
+
 theorem rejected_raw_has_no_typing (env : Env) (source : Expr)
     (form : Plain env [] source)
     (rejected : (SharedSourceChecksC711.raw env source).bind GraphNormalize.decision = some false) :

@@ -798,6 +798,65 @@ private theorem common_domain_sound (a b choice : EndpointShape)
         exact CastExtension.triv _ _ _
       · contradiction
 
+/-- This replacement is only for an argument comparison. It never
+asserts observation equivalence at a nonempty cast table. -/
+def closedDomainCommon (p q : MonoTy) : Option (MonoTy × Demand) := do
+  let a ← EndpointShape.read p
+  let b ← EndpointShape.read q
+  let c ← commonDomain a b
+  some (c.ty .producer,c.ty .demand)
+
+private theorem common_domain_observations (a b choice : EndpointShape)
+    (read : commonDomain a b = some choice) (k : Nat) (test : Probe) :
+    test.holdsAt CastTable.empty k (choice.ty .producer) ↔
+      test.holdsAt CastTable.empty k (a.ty .producer) ∧
+      test.holdsAt CastTable.empty k (b.ty .producer) := by
+  obtain ⟨inA,inB⟩ := common_domain_refined a b choice read
+  constructor
+  · intro has
+    have usingDemand := (endpoint_probes choice .producer .demand _ k test).mp has
+    exact ⟨inA k test usingDemand,inB k test usingDemand⟩
+  · rintro ⟨left,right⟩
+    unfold commonDomain at read
+    split at read
+    · cases read; exact left
+    · split at read
+      · cases read; exact right
+      · split at read
+        · rename_i distinct
+          cases read
+          obtain ⟨x,y,hx,hy,hxy⟩ := distinct_kinds distinct
+          by_cases trivial : test = .trivial
+          · subst test; exact CastExtension.triv _ _ _
+          · exact False.elim (hxy (Option.some.inj
+              ((probe_kind_matches a x hx k test trivial left).symm.trans
+                (probe_kind_matches b y hy k test trivial right))))
+        · contradiction
+
+theorem closed_domain_common_exact (p q value : MonoTy) (mirror : Demand)
+    (read : closedDomainCommon p q = some (value,mirror)) :
+    (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
+      ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
+        test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
+  unfold closedDomainCommon at read
+  cases left : EndpointShape.read p with
+  | none => simp [left] at read
+  | some a =>
+    cases right : EndpointShape.read q with
+    | none => simp [left,right] at read
+    | some b =>
+      cases found : commonDomain a b with
+      | none => simp [left,right,found] at read
+      | some c =>
+        have eq : (c.ty .producer,c.ty .demand) = (value,mirror) := by
+          simpa [left,right,found] using read
+        cases eq
+        refine ⟨endpoint_probes c .producer .demand,fun k test => ?_⟩
+        rw [← endpoint_read_same p a left,← endpoint_read_same q b right]
+        exact common_domain_observations a b c found k test
+
+#print axioms closed_domain_common_exact
+
 private theorem shared_arrow (a b r s d out : EndpointShape)
     (domain : commonDomain a b = some d)
     (result : ∀ source,

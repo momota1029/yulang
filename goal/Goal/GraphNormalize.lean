@@ -75,8 +75,9 @@ private theorem keepsBound {n : Nat} (b : Bound (Fin n)) (i : Fin n)
 /-- When a variable occurs only as the input in written calls, a closed
 signed lower boundary can be substituted into the calls. The reverse
 direction constructs the eliminated variable in both polarities. -/
-theorem eliminate_signed_lower_domain {n : Nat} (i : Fin n) (source : MonoTy) (mirror : Demand)
-    (coherentSeed : ∀ c k q, Probe.holdsAt c k source q → Probe.holdsAt c k mirror q)
+theorem eliminate_signed_lower_domain {n : Nat} (i : Fin n) (source selected : MonoTy) (mirror : Demand)
+    (sameInput : ∀ k (q : Probe), q.holdsAt CastTable.empty k source ↔ q.holdsAt CastTable.empty k selected)
+    (coherentSeed : ∀ c k q, Probe.holdsAt c k selected q → Probe.holdsAt c k mirror q)
     (intoSeed : Accepts CastTable.empty source mirror)
     (base : List (Bound (Fin n))) (ports : Ports n)
     (other : ∀ r ∈ base, i.val ∉ boundKeys r)
@@ -85,28 +86,31 @@ theorem eliminate_signed_lower_domain {n : Nat} (i : Fin n) (source : MonoTy) (m
       Accepts CastTable.empty source (a .demand i) ∧
       ∀ p ∈ ports, Accepts CastTable.empty (a .producer p.1) (.arrow (a .producer i) (p.2.subst a))) ↔
     (∃ a : Assignment n, Intro.Compatible a ∧ (∀ r ∈ base, Apply.Holds a r) ∧
-      ∀ p ∈ ports, Accepts CastTable.empty (a .producer p.1) (.arrow source (p.2.subst a))) := by
+      ∀ p ∈ ports, Accepts CastTable.empty (a .producer p.1) (.arrow selected (p.2.subst a))) := by
   constructor
   · rintro ⟨a,compatible,rows,seed,opened⟩
     refine ⟨a,compatible,rows,fun p mem => ?_⟩
-    exact OpenArrowGrounding.grounded_domain_is_necessary a i compatible _ source _
+    have required := OpenArrowGrounding.grounded_domain_is_necessary a i compatible _ source _
       seed (opened p mem)
+    have compares := (DemandContainment.demand_arrow_iff selected source (p.2.subst a) (p.2.subst a)).mpr
+      ⟨fun k q obs => (sameInput k q).mp obs,fun _ _ _ obs => obs⟩
+    exact fun k q need => required k q (compares _ k q need)
   · rintro ⟨a,compatible,rows,calls⟩
-    let extended := withSeed i source mirror a
+    let extended := withSeed i selected mirror a
     have okay : Intro.Compatible extended := by
       intro j c k q seen
       by_cases atSlot : j = i
-      · have obs : q.holdsAt c k source := by simpa [extended,withSeed,atSlot] using seen
+      · have obs : q.holdsAt c k selected := by simpa [extended,withSeed,atSlot] using seen
         simpa [extended,withSeed,atSlot] using coherentSeed c k q obs
       · have obs : q.holdsAt c k (a .producer j) := by simpa [extended,withSeed,atSlot] using seen
         simpa [extended,withSeed,atSlot] using compatible j c k q obs
     refine ⟨extended,okay,?_,?_,?_⟩
     · intro r used
-      exact (keepsBound r i source mirror a (other r used)).mpr (rows r used)
+      exact (keepsBound r i selected mirror a (other r used)).mpr (rows r used)
     · simpa [extended,withSeed] using intoSeed
     · intro port written
       obtain ⟨away,free⟩ := separate port written
-      simpa only [extended,withSeed,away,ite_false,ite_true,keepsWritten _ i source mirror a free] using
+      simpa only [extended,withSeed,away,ite_false,ite_true,keepsWritten _ i selected mirror a free] using
         calls port written
 
 #print axioms eliminate_signed_lower_domain
@@ -140,19 +144,20 @@ private theorem instance_iff {n : Nat} (rows : List (Bound (Fin n))) (body : Ty 
 /-- Fixing an isolated input slot changes neither the existence of an
 instance nor any original constraint outside the authorized port rows.
 It makes no assertion that the returned scheme should be replaced. -/
-theorem rewrite_ports_exact {n : Nat} (i : Fin n) (seed : MonoTy) (mirror : Demand)
-    (sameSeed : ∀ c k q, Probe.holdsAt c k seed q → Probe.holdsAt c k mirror q)
+theorem rewrite_ports_exact {n : Nat} (i : Fin n) (seed selected : MonoTy) (mirror : Demand)
+    (sameInput : ∀ k (q : Probe), q.holdsAt CastTable.empty k seed ↔ q.holdsAt CastTable.empty k selected)
+    (sameSeed : ∀ c k q, Probe.holdsAt c k selected q → Probe.holdsAt c k mirror q)
     (fits : Accepts CastTable.empty seed mirror)
     (base : List (Bound (Fin n))) (ports : Ports n)
     (side : ∀ b ∈ base, i.val ∉ boundKeys b) (isolated : ∀ p ∈ ports, p.1 ≠ i ∧ i.val ∉ keys p.2)
     (body : Ty (Fin n) .producer) :
     (∃ t, (⟨n,sourceRows i seed base ports,body⟩ : Scheme).Instance t) ↔
-      ∃ t, (⟨n,groundedRows seed base ports,body⟩ : Scheme).Instance t := by
+      ∃ t, (⟨n,groundedRows selected base ports,body⟩ : Scheme).Instance t := by
   rw [instance_iff,instance_iff]
   simp only [HoldsEvery,sourceRows,groundedRows,List.forall_mem_cons,List.forall_mem_append,
     List.forall_mem_map,Apply.Holds,Ty.subst,MonomorphicCtor.subst_lift_closed]
   simpa only [and_assoc,and_left_comm,Apply.Holds,Polarity.flip,MonomorphicCtor.subst_lift_closed] using
-    eliminate_signed_lower_domain i seed mirror sameSeed fits base ports side isolated
+    eliminate_signed_lower_domain i seed selected mirror sameInput sameSeed fits base ports side isolated
 
 #print axioms rewrite_ports_exact
 
@@ -234,15 +239,147 @@ private theorem permutes_models {n : Nat} (left right : List (Bound (Fin n)))
   rw [instance_iff,instance_iff]
   simp only [HoldsEvery,p.mem_iff]
 
+/-- Normalize the intersection of lower-domain observations at the
+empty table. The chosen pair still agrees at every cast table, but
+the original union is only replaced at the empty argument boundary. -/
+private def seedChoice : {p : Polarity} → Ty Empty p → Option (MonoTy × Demand)
+  | .producer,.union left right => do
+    let l ← seedChoice left
+    let r ← seedChoice right
+    ProjectionGraph.SignedPaths.closedDomainCommon l.1 r.1
+  | .producer,t => (ProjectionGraph.SignedPaths.closedCeilingDemand t).map (fun d => (t,d))
+  | .demand,_ => none
+termination_by structural _ t => t
+
+private def SeedChoiceCorrect (before selected : MonoTy) (mirror : Demand) : Prop :=
+  (∀ c k (q : Probe), q.holdsAt c k selected ↔ q.holdsAt c k mirror) ∧
+    (∀ k (q : Probe), q.holdsAt CastTable.empty k before ↔ q.holdsAt CastTable.empty k selected)
+
+private theorem leaf_choice_exact (before selected : MonoTy) (mirror : Demand)
+    (read : (ProjectionGraph.SignedPaths.closedCeilingDemand before).map (fun d => (before,d)) = some (selected,mirror)) :
+    SeedChoiceCorrect before selected mirror := by
+  cases seen : ProjectionGraph.SignedPaths.closedCeilingDemand before with
+  | none => simp [seen] at read
+  | some d =>
+    have pair : (before,d) = (selected,mirror) := by simpa [seen] using read
+    cases pair
+    exact ⟨ProjectionGraph.SignedPaths.closed_ceiling_observations _ _ seen,fun _ _ => Iff.rfl⟩
+
+private def SeedSelection {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .producer => ∀ selected mirror, seedChoice t = some (selected,mirror) →
+      SeedChoiceCorrect t selected mirror
+  | .demand => True
+
+private theorem seed_choice_exact (before selected : MonoTy) (mirror : Demand)
+    (read : seedChoice before = some (selected,mirror)) :
+    SeedChoiceCorrect before selected mirror := by
+  apply (show SeedSelection before from ?_) selected mirror read
+  apply Ty.rec (motive_1 := fun _ t => SeedSelection t) (motive_2 := fun _ _ => True)
+    (t := before)
+  case param => intro _ empty; exact nomatch empty
+  case inter => intros; trivial
+  case nil => intros; trivial
+  case cons => intros; trivial
+  case union =>
+    intro l r leftIH rightIH selected mirror read
+    cases kl : seedChoice l with
+    | none => simp [seedChoice,kl] at read
+    | some left =>
+      cases kr : seedChoice r with
+      | none => simp [seedChoice,kl,kr] at read
+      | some right =>
+        have both : ProjectionGraph.SignedPaths.closedDomainCommon left.1 right.1 = some (selected,mirror) :=
+          by simpa [seedChoice,kl,kr] using read
+        have fromL := (leftIH left.1 left.2 kl).2
+        have fromR := (rightIH right.1 right.2 kr).2
+        obtain ⟨agree,unfolded⟩ := ProjectionGraph.SignedPaths.closed_domain_common_exact _ _ _ _ both
+        refine ⟨agree,fun k q => ?_⟩
+        have union : q.holdsAt CastTable.empty k (.union l r : MonoTy) ↔
+            q.holdsAt CastTable.empty k l ∧ q.holdsAt CastTable.empty k r := by
+          cases k <;> cases q <;> simp [Probe.holdsAt,Probe.step]
+        exact union.trans ((and_congr (fromL k q) (fromR k q)).trans (unfolded k q).symm)
+  all_goals
+    intro p
+    cases p
+  all_goals try solve | (intros; trivial)
+  all_goals
+    intros
+    unfold SeedSelection
+    intro value dual got
+    exact leaf_choice_exact _ value dual got
+
+private def writtenIngress {n : Nat} (i : Fin n) : Bound (Fin n) → Option (Ty (Fin n) .producer)
+  | .accepts value (.param j) => if i = j then some value else none
+  | _ => none
+
+private theorem written_ingress_exact {n : Nat} (i : Fin n) (b : Bound (Fin n))
+    (t : Ty (Fin n) .producer) (seen : writtenIngress i b = some t) :
+    b = .accepts t (.param i) := by
+  unfold writtenIngress at seen
+  split at seen
+  · rename_i value j
+    split at seen
+    · rename_i eq
+      have same : value = t := Option.some.inj seen
+      subst value; subst j; rfl
+    · contradiction
+  · contradiction
+
+/-- Several closed signed lower arrivals into one input are one
+producer union. Non-ingress clauses stay in their original order. -/
+private def joinIngress {n : Nat} (i : Fin n) (value : Ty (Fin n) .producer) :
+    List (Bound (Fin n)) → Ty (Fin n) .producer × List (Bound (Fin n))
+  | [] => (value,[])
+  | row::tail =>
+    match writtenIngress i row with
+    | some t => joinIngress i (.union value t) tail
+    | none =>
+      let result := joinIngress i value tail
+      (result.1,row::result.2)
+
+private theorem join_ingress_holds {n : Nat} (i : Fin n) (seed : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (a : Assignment n) :
+    HoldsEvery (.accepts seed (.param i)::rows) a ↔
+      HoldsEvery (.accepts (joinIngress i seed rows).1 (.param i) :: (joinIngress i seed rows).2) a := by
+  induction rows generalizing seed with
+  | nil => rfl
+  | cons row tail ih =>
+    cases found : writtenIngress i row with
+    | some more =>
+      obtain rfl := written_ingress_exact i row more found
+      simp only [joinIngress,found]
+      refine Iff.trans ?_ (ih (.union seed more))
+      simp only [HoldsEvery,List.forall_mem_cons,Apply.Holds,Ty.subst,Order.accepts_union_iff,and_assoc]
+    | none =>
+      simp only [joinIngress,found]
+      have rest := ih seed
+      simp only [HoldsEvery,List.forall_mem_cons] at rest ⊢
+      constructor
+      · rintro ⟨h,g,t⟩
+        have ⟨packed,rem⟩ := rest.mp ⟨h,t⟩
+        exact ⟨packed,g,rem⟩
+      · rintro ⟨packed,g,rem⟩
+        have ⟨h,t⟩ := rest.mpr ⟨packed,rem⟩
+        exact ⟨h,g,t⟩
+
+private theorem join_ingress_model {n : Nat} (i : Fin n) (seed : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (body : Ty (Fin n) .producer) :
+    (∃ t, (⟨n,.accepts seed (.param i)::rows,body⟩ : Scheme).Instance t) ↔
+      ∃ t, (⟨n,.accepts (joinIngress i seed rows).1 (.param i)::(joinIngress i seed rows).2,body⟩ : Scheme).Instance t := by
+  rw [instance_iff,instance_iff]
+  exact exists_congr (fun a => and_congr Iff.rfl (join_ingress_holds i seed rows a))
+
 /-- A verified first-row reader. It does not guess the domain from
 the requested arrow or from the solver's solution. -/
 def groundFirst (s : Scheme) : Option Scheme := do
   match s.bounds with
   | .accepts t (.param i)::rest =>
-    let seed ← CloseWrittenType.close t
-    let _ ← ProjectionGraph.SignedPaths.closedCeilingDemand seed
-    let (base,ports) ← partition i rest
-    if ports.isEmpty then none else some ⟨s.parameters,groundedRows seed base ports,s.body⟩
+    let (joined,untouched) := joinIngress i t rest
+    let seed ← CloseWrittenType.close joined
+    let (selected,_) ← seedChoice seed
+    let (base,ports) ← partition i untouched
+    if ports.isEmpty then none else some ⟨s.parameters,groundedRows selected base ports,s.body⟩
   | _ => none
 
 theorem ground_first_exact (s output : Scheme) (found : groundFirst s = some output) :
@@ -257,39 +394,43 @@ theorem ground_first_exact (s output : Scheme) (found : groundFirst s = some out
       | accepts t right =>
         cases right <;> try (simp [groundFirst] at found)
         case param i =>
-          cases looked : CloseWrittenType.close t with
-          | none => simp [looked] at found
-          | some seed =>
-            cases neutral : ProjectionGraph.SignedPaths.closedCeilingDemand seed with
-            | none => simp [looked,neutral] at found
-            | some mirror =>
-              cases cut : partition i rest with
-              | none => simp [looked,cut] at found
+          cases pack : joinIngress i t rest with
+          | mk joined untouched =>
+            cases looked : CloseWrittenType.close joined with
+            | none => simp [pack,looked] at found
+            | some seed =>
+              cases neutral : seedChoice seed with
+              | none => simp [pack,looked,neutral] at found
               | some pair =>
-                obtain ⟨base,ports⟩ := pair
-                obtain ⟨outside,isolated,perm⟩ := partition_exact i rest base ports cut
-                have equal : (⟨n,groundedRows seed base ports,body⟩ : Scheme) = output := by
-                  exact (show ports ≠ [] ∧ _ from by simpa [looked,neutral,cut] using found).2
-                subst output
-                have paired (c : CastTable) (k : Nat) (q : Probe) :
-                    q.holdsAt c k seed ↔ q.holdsAt c k mirror :=
-                  ProjectionGraph.SignedPaths.closed_ceiling_observations seed mirror neutral c k q
-                have allowed : Accepts CastTable.empty seed mirror := fun k q obs => (paired _ _ _).mpr obs
-                have replaces (a : Assignment n) :
-                    Apply.Holds a (.accepts t (.param i)) ↔
-                      Apply.Holds a (.accepts (MonomorphicCtor.liftClosed seed) (.param i)) := by
-                  simp only [Apply.Holds,Ty.subst,CloseWrittenType.closed_subst _ _ looked,
-                    MonomorphicCtor.subst_lift_closed]
-                have relation : rest.Perm
-                    (base ++ ports.map (fun p => .accepts (.param p.1) (.arrow (.param i) p.2))) :=
-                  perm
-                have permutes :
-                    (∃ v, (⟨n,sourceRows i seed base ports,body⟩ : Scheme).Instance v) ↔
-                    ∃ v, (⟨n,.accepts t (.param i)::rest,body⟩ : Scheme).Instance v := by
-                  rw [instance_iff,instance_iff]
-                  simp only [HoldsEvery,sourceRows,List.forall_mem_cons,replaces,relation.mem_iff]
-                exact (rewrite_ports_exact i seed mirror (fun c k q => (paired c k q).mp) allowed
-                  base ports outside isolated body).symm.trans permutes
+                obtain ⟨selected,mirror⟩ := pair
+                cases cut : partition i untouched with
+                | none => simp [pack,looked,cut] at found
+                | some pair =>
+                  obtain ⟨base,ports⟩ := pair
+                  obtain ⟨outside,isolated,perm⟩ := partition_exact i untouched base ports cut
+                  have equal : (⟨n,groundedRows selected base ports,body⟩ : Scheme) = output := by
+                    exact (show ports ≠ [] ∧ _ from by simpa [pack,looked,neutral,cut] using found).2
+                  subst output
+                  obtain ⟨paired,observed⟩ := seed_choice_exact seed selected mirror neutral
+                  have allowed : Accepts CastTable.empty seed mirror :=
+                    fun k q obs => (observed k q).mpr ((paired _ _ _).mpr obs)
+                  have replaces (a : Assignment n) :
+                      Apply.Holds a (.accepts joined (.param i)) ↔
+                        Apply.Holds a (.accepts (MonomorphicCtor.liftClosed seed) (.param i)) := by
+                    simp only [Apply.Holds,Ty.subst,CloseWrittenType.closed_subst _ _ looked,
+                      MonomorphicCtor.subst_lift_closed]
+                  have relation : untouched.Perm
+                      (base ++ ports.map (fun p => .accepts (.param p.1) (.arrow (.param i) p.2))) := perm
+                  have permutes :
+                      (∃ v, (⟨n,sourceRows i seed base ports,body⟩ : Scheme).Instance v) ↔
+                      ∃ v, (⟨n,.accepts joined (.param i)::untouched,body⟩ : Scheme).Instance v := by
+                    rw [instance_iff,instance_iff]
+                    simp only [HoldsEvery,sourceRows,List.forall_mem_cons,replaces,relation.mem_iff]
+                  have squashed := join_ingress_model i t rest body
+                  rw [pack] at squashed
+                  exact (rewrite_ports_exact i seed selected mirror observed
+                    (fun c k q => (paired c k q).mp) allowed base ports outside isolated body).symm.trans
+                      (permutes.trans squashed.symm)
 
 #print axioms ground_first_exact
 
@@ -729,16 +870,23 @@ private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
       · contradiction
 
 private def afterGrounding (grounded : Scheme) : Option Bool :=
-  (oldResidualDecision grounded).orElse (fun _ => groundedPacketDecision grounded)
+  (FiniteRecordNetwork.checkFixedOutputs grounded).orElse (fun _ =>
+    (oldResidualDecision grounded).orElse (fun _ => groundedPacketDecision grounded))
 
 private theorem after_grounding_exact (s : Scheme) (answer : Bool)
     (got : afterGrounding s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
-  cases h : oldResidualDecision s with
-  | none => exact grounded_packet_exact s answer (by simpa [afterGrounding,h] using got)
+  cases fixed : FiniteRecordNetwork.checkFixedOutputs s with
   | some v =>
-    have equal : v = answer := by simpa [afterGrounding,h] using got
+    have eq : v = answer := by simpa [afterGrounding,fixed] using got
     subst v
-    exact old_residual_exact s answer h
+    exact FiniteRecordNetwork.check_fixed_outputs_exact _ _ fixed
+  | none =>
+    cases h : oldResidualDecision s with
+    | none => exact grounded_packet_exact s answer (by simpa [afterGrounding,fixed,h] using got)
+    | some v =>
+      have equal : v = answer := by simpa [afterGrounding,fixed,h] using got
+      subst v
+      exact old_residual_exact s answer h
 
 private def groundedDecision (s : Scheme) : Option Bool :=
   if s.bounds.length > 128 then none else
@@ -757,17 +905,24 @@ private theorem grounded_exact (s : Scheme) (answer : Bool)
       exact (after_grounding_exact _ answer (by simpa only [initial] using got)).trans
         ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first initial))
 
-private def residualDecision (s : Scheme) : Option Bool :=
-  (oldResidualDecision s).orElse (fun _ => groundedDecision s)
+def residualDecision (s : Scheme) : Option Bool :=
+  (FiniteRecordNetwork.checkFixedOutputs s).orElse
+    (fun _ => (oldResidualDecision s).orElse (fun _ => groundedDecision s))
 
 private theorem residual_exact (s : Scheme) (answer : Bool)
     (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
-  cases h : oldResidualDecision s with
-  | none => exact grounded_exact s answer (by simpa [residualDecision,h] using got)
+  cases fixed : FiniteRecordNetwork.checkFixedOutputs s with
   | some v =>
-    have equal : v = answer := by simpa [residualDecision,h] using got
+    have eq : v = answer := by simpa [residualDecision,fixed] using got
     subst v
-    exact old_residual_exact s answer h
+    exact FiniteRecordNetwork.check_fixed_outputs_exact _ _ fixed
+  | none =>
+    cases h : oldResidualDecision s with
+    | none => exact grounded_exact s answer (by simpa [residualDecision,fixed,h] using got)
+    | some v =>
+      have equal : v = answer := by simpa [residualDecision,fixed,h] using got
+      subst v
+      exact old_residual_exact s answer h
 
 /-- Direct record networks can be decided before expanding any
 structural proposals. Other packets still use their exact residual. -/
@@ -778,6 +933,22 @@ def decision (s : Scheme) : Option Bool :=
     match working s with
     | none => some false
     | some residual => residualDecision residual
+
+/-- Once the actual preprocessing has finished, a certified result
+can be lifted without replaying a direct solver inside the proof. -/
+theorem decision_from_working (s residual : Scheme) (v : Bool)
+    (seen : working s = some residual) (certified : residualDecision residual = some v) :
+    decision s = some v := by
+  cases direct : FiniteRecordNetwork.check s with
+  | none => simp only [decision,direct,seen,certified]
+  | some first =>
+    have agree : first = true ↔ v = true := by
+      have equivalence : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
+        simpa only [seen,someModel] using working_exact s
+      exact (FiniteRecordNetwork.check_exact s first direct).trans
+        (equivalence.symm.trans (residual_exact residual v certified).symm)
+    have eq : first = v := by cases first <;> cases v <;> simp_all
+    simp only [decision,direct,eq]
 
 def supported (s : Scheme) : Bool := (decision s).isSome
 
