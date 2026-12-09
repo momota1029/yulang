@@ -60,6 +60,30 @@ theorem accepted_working_raw_reaches_infer (env : Env) (body : Expr) (residual :
     simpa only [h,Option.bind_some] using
       GraphNormalize.decision_from_working packet residual true normalized passed
 
+/-- Completeness for the real output-graph grammar on a lambda.
+Membership asks only what was written after normalization, not
+whether some proposed witness happened to work. -/
+theorem complete_output_graph_lambda (env : Env) (body : Expr) (type : MonoTy)
+    (plain : Plain env [] (.lam body)) (typed : Typing env (.lam body) type)
+    (belongs : ∀ residual, (SharedSourceChecksC711.raw env (.lam body)).bind GraphNormalize.working = some residual →
+      GraphNormalize.exactOutputGrammar residual = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  obtain ⟨pack,t,emitted,closed,fits,_⟩ := typed_plain_has_ground_model env (.lam body) type plain typed
+  let scheme : Scheme := ⟨bodyWidth env (.lam body),pack.bounds,pack.body⟩
+  have written : SharedSourceChecksC711.raw env (.lam body) = some scheme := by
+    simp [SharedSourceChecksC711.raw,emitted,closed,scheme]
+  have models := (GraphNormalize.working_exact scheme).mpr ⟨t,fits⟩
+  cases prepared : GraphNormalize.working scheme with
+  | none => rw [prepared] at models; exact False.elim models
+  | some residual =>
+    have seen : (SharedSourceChecksC711.raw env (.lam body)).bind GraphNormalize.working = some residual := by
+      simp only [written,Option.bind_some,prepared]
+    rw [prepared] at models
+    exact accepted_working_raw_reaches_infer env body residual seen
+      (GraphNormalize.exact_output_residual_complete residual (belongs residual seen) models)
+
+#print axioms complete_output_graph_lambda
+
 theorem rejected_raw_has_no_typing (env : Env) (source : Expr)
     (form : Plain env [] source)
     (rejected : (SharedSourceChecksC711.raw env source).bind GraphNormalize.decision = some false) :

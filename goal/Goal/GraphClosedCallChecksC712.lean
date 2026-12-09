@@ -1051,3 +1051,139 @@ theorem arrow_leaf_cycle_bad_result_has_no_type :
 #print axioms arrow_leaf_cycle_bad_result_has_no_type
 
 end Yulang.Goal.CallbackRecordTerminal
+
+namespace Yulang.Goal.OpenArrowCycle
+/-- Close the source-level obligation for this exact graph grammar:
+recognition covers success of the real inference and principal
+coverage by the unchanged scheme that it returns. -/
+theorem exact_output_lambda_returns_principal (env : Env) (body : Expr) (type : MonoTy)
+    (plain : MixedMono.Plain env [] (.lam body)) (typed : Typing env (.lam body) type)
+    (belongs : ∀ residual, (SharedSourceChecksC711.raw env (.lam body)).bind GraphNormalize.working = some residual →
+      GraphNormalize.exactOutputGrammar residual = true) :
+    ∃ s, Impl.infer env (.lam body) = .ok s ∧ (∃ u, s.Instance u) ∧
+      (∀ u, s.Instance u → Typing env (.lam body) u) ∧
+      ∀ t, Typing env (.lam body) t → ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨s,returned⟩ := GraphRuntimeC712.complete_output_graph_lambda env body type plain typed belongs
+  obtain ⟨has,good⟩ := Impl.implemented_returns_are_sound _ _ _ returned
+  exact ⟨s,returned,has,good,ApplyPrincipal.returned_is_principal _ _ _ returned⟩
+
+#print axioms exact_output_lambda_returns_principal
+
+private abbrev contract (recResult : Bool) : Signature :=
+  ⟨2,.arrow (.record [(0,.param 0),(1,.arrow (.param 0) (.param 0)),
+    (2,.arrow (.param 0) (.arrow (.param 1) (if recResult then .param 0 else .int))),
+    (3,.param 1)]) .unit⟩
+
+private abbrev initial (allows : Bool) : Signature :=
+  ⟨0,.record [(9,.never),(10,.arrow (if allows then .any else .int) .never)]⟩
+
+private abbrev env (recResult allows : Bool) : Env := ⟨[contract recResult,initial allows],[]⟩
+
+private abbrev callback : Expr := .lam (.field (.var 0) 9)
+private abbrev reader : Expr := .lam (.field (.var 0) 10)
+private abbrev argument : Expr := .record [(0,.var 2),(1,callback),(2,reader),(3,.lit (.bool true))]
+private abbrev choose : Expr := .caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev callBody (branch : Bool) : Expr := .app (if branch then choose else .var 1) argument
+private abbrev term (branch : Bool) : Expr := .lam (callBody branch)
+
+private abbrev seedType : MonoTy :=
+  .record (.cons 9 .never (.cons 10 (.arrow .any .never) .nil))
+
+/-- Explicit independent typing of the real positive source, not a
+source-inference or successful-search assumption. -/
+theorem typed_open_arrow (branch recur : Bool) :
+    Typing (env recur true) (term branch) (.arrow .any .unit) := by
+  let e := env recur true
+  let ctx : List Binding := .parameter .any :: e.locals.map Binding.signature
+  let p := seedType
+  let d := PolarView.demandView p
+  let want : Demand := if recur then d else .int
+  let bounds : Demand := .record (.cons 0 d (.cons 1 (.arrow p d)
+    (.cons 2 (.arrow p (.arrow .bool want)) (.cons 3 .bool .nil))))
+  let actual : MonoTy := .record (.cons 0 p (.cons 1 (.arrow d p)
+    (.cons 2 (.arrow d (.arrow .any .never)) (.cons 3 .bool .nil))))
+  let assign : (q : Polarity) → Fin 2 → Ty Empty q := fun q i => match q with
+    | .producer => if i.val = 0 then p else .bool
+    | .demand => if i.val = 0 then d else .bool
+  have coherent : Intro.Compatible assign := by
+    intro i c k q read
+    by_cases h : i=0
+    · have hp : q.holdsAt c k p := by simpa [assign,h] using read
+      simpa [assign,h,d] using PolarView.demandView_guarantees p c k q hp
+    · cases k <;> cases q <;> simp [assign,h,Probe.holdsAt,Probe.step] at read ⊢ <;> exact read
+  have use : Signature.Instance (contract recur) (.arrow bounds .unit) := by
+    refine ⟨assign,coherent,?_,?_⟩
+    · intro b mem; exact False.elim (List.not_mem_nil mem)
+    · cases recur <;> rfl
+  have f : LocalTyping [] ctx (.var 1) (.arrow bounds .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature use)
+  have chosen : LocalTyping [] ctx (if branch then choose else .var 1) (.arrow bounds .unit : MonoTy) := by
+    cases branch
+    · exact f
+    · exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+        (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+        (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have v : LocalTyping [] ctx (.var 2) p :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  have x : LocalTyping [] (.parameter d::ctx) (.var 0) p :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees p))
+  have readNext : LocalTyping [] (.parameter d::ctx) (.field (.var 0) 9) (.never : MonoTy) :=
+    LocalTyping.field (LocalTyping.subsume x (RecordOrder.singletonProjection _ 9 .never rfl))
+  have map : LocalTyping [] ctx callback (.arrow d p : MonoTy) :=
+    LocalTyping.lam (LocalTyping.subsume readNext (Order.never_is_bottom _))
+  have readData : LocalTyping [] ctx reader (.arrow d (.arrow .any .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field (LocalTyping.subsume x (RecordOrder.singletonProjection _ 10 _ rfl)))
+  have built : LocalTyping [] ctx argument actual :=
+    LocalTyping.record (FieldsTyping.cons v (FieldsTyping.cons map
+      (FieldsTyping.cons readData (FieldsTyping.cons LocalTyping.lit FieldsTyping.nil))))
+  have checked : GroundCheck.accepts actual bounds = true := by cases recur <;> rfl
+  exact LocalTyping.lam (LocalTyping.app chosen (LocalTyping.check built ((GroundCheck.accepts_iff _ _).mp checked)))
+
+#print axioms typed_open_arrow
+
+
+private abbrev wrongResultEnv : Env :=
+  ⟨[contract true,⟨0,.record [(9,.never),(10,.arrow .any .int)]⟩],[]⟩
+
+#guard (Impl.infer (env true true) (term true)).isOk
+#guard (Impl.infer (env false true) (term true)).isOk
+#guard (Impl.infer (env false true) (term false)).isOk
+#guard (Impl.infer (env true true) (term false)).isOk
+#guard !(Impl.infer (env true false) (term true)).isOk
+#guard !(Impl.infer wrongResultEnv (term true)).isOk
+
+
+private abbrev splitArgument := Expr.caseE (.lit .unit)
+  [(.wildcard,.lit (.bool true)),(.wildcard,.lit (.int 2))]
+private abbrev splitTerm : Expr :=
+  .lam (.app choose (.record [(0,.var 2),(1,callback),(2,reader),(3,splitArgument)]))
+private abbrev splitEnv (domain result : AnnotationTy (Fin 0)) : Env :=
+  ⟨[contract true,⟨0,.record [(9,.never),(10,.arrow domain result)]⟩],[]⟩
+
+#guard (Impl.infer (splitEnv .any .never) splitTerm).isOk
+#guard (SharedSourceChecksC711.raw (splitEnv .bool .never) splitTerm).bind GraphNormalize.decision == some false
+#guard (SharedSourceChecksC711.raw (splitEnv .int .never) splitTerm).bind GraphNormalize.decision == some false
+
+private abbrev doubleContract : Signature :=
+  ⟨3,.arrow (.record [(0,.param 0),(1,.arrow (.param 0) (.param 0)),
+    (2,.arrow (.param 0) (.arrow (.param 1) (.param 0))),(3,.param 1),
+    (4,.arrow (.param 0) (.arrow (.param 2) (.param 0))),(5,.param 2)]) .unit⟩
+private abbrev doubleTerm : Expr :=
+  .lam (.app choose (.record [(0,.var 2),(1,callback),(2,reader),(3,.lit (.bool true)),
+    (4,reader),(5,.lit (.int 2))]))
+private abbrev doubleEnv (domain result : AnnotationTy (Fin 0)) : Env :=
+  ⟨[doubleContract,⟨0,.record [(9,.never),(10,.arrow domain result)]⟩],[]⟩
+
+private def doubleDecision (domain result : AnnotationTy (Fin 0)) : Option Bool := do
+  let raw ← SharedSourceChecksC711.raw (doubleEnv domain result) doubleTerm
+  let normal ← GraphNormalize.working raw
+  FiniteRecordNetwork.checkFixedOutputs (GroundedPort.groundPorts normal.parameters normal)
+
+#guard doubleDecision .any .never == some true
+#guard doubleDecision .int .never == some false
+#guard doubleDecision .bool .never == some false
+#guard doubleDecision .any .int == some false
+#guard (Impl.infer (doubleEnv .any .never) doubleTerm).isOk
+#guard !(Impl.infer (doubleEnv .any .int) doubleTerm).isOk
+
+end Yulang.Goal.OpenArrowCycle
