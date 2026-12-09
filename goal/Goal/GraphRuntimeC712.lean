@@ -1680,11 +1680,113 @@ end Yulang.Goal.CyclicArgumentChecks
 
 
 namespace Yulang.Goal.TwoBinderModelBoundary
-open ConstraintLanguage
+abbrev Ann := AnnotationTy Empty
+def fits (x y : Ann) : Prop := Accepts CastTable.empty (x.toTy .producer) (y.toTy .demand)
+theorem self (x : Ann) : fits x x := by
+  intro depth probe h
+  exact (AnnotationViews.holds_eq CastTable.empty depth x probe).mp h
+theorem top (x : Ann) : fits x .any := FunctionOrder.acceptsAny _ _
+theorem arrow {x₁ x₂ y₁ y₂ : Ann} (contra : fits y₁ x₁) (co : fits x₂ y₂) :
+    fits (.arrow x₁ x₂) (.arrow y₁ y₂) :=
+  FunctionOrder.arrow_accepts_intro _ _ _ _ _ contra co
+
+structure LoopModel (c : Ann) where
+  z : Ann
+  b : Ann
+  p : Ann
+  a : Ann
+  zExact : z = .arrow c .any
+  bExact : b = .arrow z z
+  pExact : p = .arrow b z
+  aExact : a = .arrow p p
+  aFits : fits a p
+
+theorem solve_from_two_comparisons
+    (c : Ann)
+    (fitsZ : fits c (.arrow c .any))
+    (fitsB : fits c (.arrow (.arrow c .any) (.arrow c .any))) :
+    Nonempty (LoopModel c) := by
+  let z : Ann := .arrow c .any
+  let b : Ann := .arrow z z
+  let p : Ann := .arrow b z
+  let a : Ann := .arrow p p
+  have bz : fits b z := arrow fitsZ (top z)
+  have pz : fits p z := arrow fitsB (top z)
+  have bp : fits b p := arrow bz (self z)
+  exact ⟨⟨z,b,p,a,rfl,rfl,rfl,rfl,arrow bp pz⟩⟩
+
+theorem two_unrestricted_binders_solve (r : Ann) : Nonempty (LoopModel (.arrow .any (.arrow .any r))) := by
+  let c : Ann := .arrow .any (.arrow .any r)
+  let z : Ann := .arrow c .any
+  have cz : fits c z := arrow (top c) (top _)
+  have cb : fits c (.arrow z z) := arrow (top z) (arrow (top c) (top r))
+  exact solve_from_two_comparisons c cz cb
+
+#print axioms solve_from_two_comparisons
+#print axioms two_unrestricted_binders_solve
+
+def idTerm : Expr := .lam (.var 0)
+def selfTerm : Expr := .lam (.app (.var 0) (.var 0))
+def threeCalls (arg : Expr) : Expr := .app (.app (.app selfTerm idTerm) idTerm) arg
+
+private theorem id_typed (env : Env) (x : Ann) :
+    Typing env idTerm ((AnnotationTy.arrow x x).toTy .producer) := by
+  apply LocalTyping.lam
+  refine LocalTyping.var rfl (BindingTyping.parameter ?_)
+  intro casts depth probe h
+  exact (AnnotationViews.holds_eq casts depth x probe).mpr h
+
+theorem good_final_argument (env : Env) (e : Expr) (c : Ann)
+    (m : LoopModel c) (typed : Typing env e (c.toTy .producer)) :
+    Typing env (threeCalls e) .any := by
+  let shared : Demand := .inter (m.p.toTy .demand) (m.a.toTy .demand)
+  let ctx := env.locals.map Binding.signature
+  have seeFn : LocalTyping env.enums (.parameter shared :: ctx) (.var 0) (m.a.toTy .producer) := by
+    refine LocalTyping.var rfl (BindingTyping.parameter ?_)
+    intro casts depth probe h
+    exact (Order.demand_inter_probes casts _ _ depth probe).mpr
+      (Or.inr ((AnnotationViews.holds_eq casts depth m.a probe).mpr h))
+  have seeArg : LocalTyping env.enums (.parameter shared :: ctx) (.var 0) (m.p.toTy .demand) := by
+    refine LocalTyping.var rfl (BindingTyping.parameter ?_)
+    intro casts depth probe h
+    exact (Order.demand_inter_probes casts _ _ depth probe).mpr (Or.inl h)
+  have asFn : LocalTyping env.enums (.parameter shared :: ctx) (.var 0)
+      (Ty.arrow (p := .producer) (m.p.toTy .demand) (m.p.toTy .producer)) := by
+    change LocalTyping env.enums (.parameter shared :: ctx) (.var 0) ((AnnotationTy.arrow m.p m.p).toTy .producer)
+    rw [← m.aExact]
+    exact seeFn
+  have source : Typing env selfTerm (.arrow shared (m.p.toTy .producer)) :=
+    LocalTyping.lam (LocalTyping.app asFn seeArg)
+  have firstId : Typing env idTerm (m.a.toTy .producer) := by rw [m.aExact]; exact id_typed env m.p
+  have secondId : Typing env idTerm (m.b.toTy .producer) := by rw [m.bExact]; exact id_typed env m.z
+  have both : Accepts CastTable.empty (m.a.toTy .producer) shared :=
+    (Order.accepts_inter_iff _ _ _ _).mpr ⟨m.aFits,self m.a⟩
+  have first : Typing env (.app selfTerm idTerm) (m.p.toTy .producer) :=
+    LocalTyping.app source (LocalTyping.check firstId both)
+  have firstCall : Typing env (.app selfTerm idTerm) (.arrow (m.b.toTy .demand) (m.z.toTy .producer)) := by
+    change Typing env (.app selfTerm idTerm) ((AnnotationTy.arrow m.b m.z).toTy .producer)
+    rw [← m.pExact]
+    exact first
+  have second : Typing env (.app (.app selfTerm idTerm) idTerm) (m.z.toTy .producer) :=
+    LocalTyping.app firstCall (LocalTyping.check secondId (self m.b))
+  have secondCall : Typing env (.app (.app selfTerm idTerm) idTerm) (.arrow (c.toTy .demand) .any) := by
+    change Typing env (.app (.app selfTerm idTerm) idTerm) ((AnnotationTy.arrow c .any).toTy .producer)
+    rw [← m.zExact]
+    exact second
+  exact LocalTyping.app secondCall (LocalTyping.check typed (self c))
+
+/-- An arbitrary term with two unrestricted inputs, not only a lambda
+with a particular syntax, can be the last argument. -/
+theorem any_rank_two_argument (env : Env) (e : Expr) (r : Ann)
+    (typed : Typing env e ((AnnotationTy.arrow .any (.arrow .any r)).toTy .producer)) :
+    Typing env (threeCalls e) .any := by
+  obtain ⟨m⟩ := two_unrestricted_binders_solve r
+  exact good_final_argument _ _ _ m typed
+
+#print axioms good_final_argument
+#print axioms any_rank_two_argument
 
 private def env : Env := ⟨[],[]⟩
-private def identity : Expr := .lam (.var 0)
-private def selfCall : Expr := .lam (.app (.var 0) (.var 0))
 
 inductive Body where
   | unit
@@ -1696,59 +1798,38 @@ def withTwoBinders : Body → Expr
   | .inner => .lam (.lam (.var 0))
   | .outer => .lam (.lam (.var 1))
 
-def testTerm (body : Body) : Expr :=
-  .app (.app (.app selfCall identity) identity) (withTwoBinders body)
+def testTerm (body : Body) : Expr := threeCalls (withTwoBinders body)
 
-private def finalAtom : Body → AnnotationTy Empty
+private def tailShape : Body → Ann
   | .unit => .unit
   | .inner | .outer => .any
 
-private def cShape (b : Body) : AnnotationTy Empty :=
-  .arrow .any (.arrow .any (finalAtom b))
-private def zShape (b : Body) : AnnotationTy Empty := .arrow (cShape b) .any
-private def bShape (b : Body) : AnnotationTy Empty := .arrow (zShape b) (zShape b)
-private def pShape (b : Body) : AnnotationTy Empty := .arrow (bShape b) (zShape b)
-private def aShape (b : Body) : AnnotationTy Empty := .arrow (pShape b) (pShape b)
+private theorem two_binder_value_typed (b : Body) :
+    Typing env (withTwoBinders b) ((AnnotationTy.arrow .any (.arrow .any (tailShape b))).toTy .producer) := by
+  have anyParam := fun c k p => (AnnotationViews.holds_eq c k .any p).mpr
+  cases b
+  · exact LocalTyping.lam (LocalTyping.lam LocalTyping.lit)
+  · exact LocalTyping.lam (LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter anyParam)))
+  · exact LocalTyping.lam (LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter anyParam)))
 
-private def packet (b : Body) : Scheme := (Lexical.generate env (testTerm b)).getD ⟨0,[],.never⟩
+/-- The positive source controls remain positive independently of the
+reader and of proof-by-evaluation over possible assignments. -/
+theorem two_binders_have_a_type (b : Body) : ∃ t, Typing env (testTerm b) t :=
+  ⟨.any,any_rank_two_argument _ _ _ (two_binder_value_typed b)⟩
 
-private theorem emitted (b : Body) : Lexical.generate env (testTerm b) = some (packet b) := by
-  cases b <;> rfl
+/-- Each actual generator packet for the positive controls has a
+finite model as a consequence of declarative typing, without asking
+the executable reader whether it recognizes the open argument. -/
+theorem two_binder_packet_has_model (b : Body) :
+    ∃ s t, Lexical.generate env (testTerm b) = some s ∧ s.Instance t := by
+  let s : Scheme := (Lexical.generate env (testTerm b)).getD ⟨0,[],.never⟩
+  have actual : Lexical.generate env (testTerm b) = some s := by cases b <;> rfl
+  obtain ⟨t,typed⟩ := two_binders_have_a_type b
+  obtain ⟨u,model,_⟩ := LexicalCoverage.lexical_packet_covers env (testTerm b) s t actual typed
+  exact ⟨s,u,actual,model⟩
 
-private def shapeFor (b : Body) (i : Nat) : AnnotationTy Empty :=
-  match i with
-  | 0 => cShape b
-  | 2 => bShape b
-  | 3 => zShape b
-  | 5 | 6 | 7 | 10 => pShape b
-  | 8 => aShape b
-  | 11 => zShape b
-  | _ => .any
-
-private def assignment (b : Body) : Assignment (packet b).parameters :=
-  fun p i => if i.val = 4 then
-      match p with
-      | .producer => .any
-      | .demand => .inter ((pShape b).toTy .demand) ((aShape b).toTy .demand)
-    else (shapeFor b i.val).toTy p
-
-private theorem coherent (b : Body) : Intro.Compatible (assignment b) := by
-  intro i casts depth probe seen
-  by_cases meet : i.val = 4
-  · simp only [assignment,meet,ite_true] at seen ⊢
-    cases depth <;> cases probe <;> simp_all [Probe.holdsAt,Probe.step]
-  · simp only [assignment,meet,ite_false] at seen ⊢
-    exact (AnnotationViews.holds_eq casts depth (shapeFor b i.val) probe).mpr seen
-
-/-- Unlike another identity, two lambda binders with a constant or either
-binder as body admit a concrete finite solution to the actual packet.
-This is independent of the common reader and the public fallback. -/
-theorem two_binders_have_a_type (b : Body) : ∃ t, Typing env (testTerm b) t := by
-  have valid : LexicalWitness.verifies (packet b) (assignment b) = true := by
-    cases b <;> decide +kernel
-  exact ⟨_,Lexical.generated_sound env (testTerm b) (packet b) (emitted b) _
-    (LexicalWitness.checked_instance (packet b) (assignment b) (coherent b) valid)⟩
-
+open ConstraintLanguage in
 #guard ((Lexical.generate env (testTerm .unit)).bind checkWrittenOutputGraph) == some true
 #print axioms two_binders_have_a_type
+#print axioms two_binder_packet_has_model
 end Yulang.Goal.TwoBinderModelBoundary
