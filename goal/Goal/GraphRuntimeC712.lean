@@ -1451,3 +1451,25 @@ theorem open_higher_self_raw_support :
 #print axioms open_higher_self_raw_support
 
 end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open ConstraintLanguage
+
+private def intAfterHigherSelf : Expr := .app higherSelfCall (.lit (.int 1))
+
+/-- A subsequent integer use cannot satisfy the recursive return
+pressure reached through the rigid bottom-formal comparison. -/
+theorem open_higher_self_then_int_decided :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ intAfterHigherSelf).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem open_higher_self_then_int_untypable : ¬ ∃ t, Typing ⟨[],[]⟩ intAfterHigherSelf t := by
+  intro would
+  exact Bool.false_ne_true ((TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _
+    open_higher_self_then_int_decided).mpr would)
+
+#print axioms open_higher_self_then_int_decided
+#print axioms open_higher_self_then_int_untypable
+
+end Yulang.Goal.GraphRuntimeC712

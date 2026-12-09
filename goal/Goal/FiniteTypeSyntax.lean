@@ -14192,6 +14192,70 @@ theorem eliminate_open_recursive_port_exact {n : Nat} (i : Fin n) (old out : Lis
 #print axioms eliminate_open_recursive_port_exact
 
 
+private theorem antitone_pressure_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (safe : ∀ row ∈ remainingPressures i rows, antitoneBound i row = true) :
+    let req := together (closedPressures i rows)
+    RowsSatisfiable ((remainingPressures i rows).map (fixedBound i (canonicalLeast req) (mirrorLeast req))) ↔
+      RowsSatisfiable rows := by
+  dsimp only
+  let req := together (closedPressures i rows)
+  let p := canonicalLeast req
+  let d := mirrorLeast req
+  have optimal := canonical_least req
+  constructor
+  · rintro ⟨a,coherent,valid⟩
+    let fixed := fitSlot a i p d
+    have pair : ObsCoherent d p := fun c k q => (least_has_exact_mirror _ _ _ _).mp
+    refine ⟨fixed,fit_slot_good _ _ _ _ coherent pair,?_⟩
+    intro row used
+    cases pick : closedPressure i row with
+    | none =>
+      have retained : row ∈ remainingPressures i rows := List.mem_filter.mpr ⟨used,by simp [pick]⟩
+      exact (fixed_bound_holds _ _ _ _ _).mp (valid _ (List.mem_map_of_mem retained))
+    | some task =>
+      have listed : task.val ∈ closedPressures i rows :=
+        (member_pressure _ _ _).mpr ⟨row,used,task,pick,rfl⟩
+      have holds := accepts_each_pressure p _ optimal.1 _ listed
+      exact (task.property fixed).mpr (by simpa [fixed,fitSlot] using holds)
+  · rintro ⟨a,coherent,valid⟩
+    have less := optimal.2 _ (pressures_forced i rows a valid)
+    have demandLess : DemandContainment.Includes d (a .demand i) :=
+      fun c k q h => coherent i c k q (less c k q ((least_has_exact_mirror _ _ _ _).mpr h))
+    refine ⟨a,coherent,?_⟩
+    intro residual seen
+    obtain ⟨row,eligible,rfl⟩ := List.mem_map.mp seen
+    exact (fixed_bound_holds _ _ _ _ _).mpr
+      (retreat_antitone_bound a i p d less demandLess row (safe row eligible)
+        (valid row (List.mem_filter.mp eligible).1))
+
+/-- Closed lower observation pressures pin a coherent pair whenever all
+other constraints get easier as both views lose observations. In
+particular this can ground an open codomain inside a full-cast target
+without changing that target's cast policy. -/
+def eliminateClosedPressurePort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  let rest := remainingPressures i rows
+  let needs := closedPressures i rows
+  if !needs.isEmpty && rest.all (antitoneBound i) then
+    let req := together needs
+    some (rest.map (fixedBound i (canonicalLeast req) (mirrorLeast req)))
+  else none
+
+theorem eliminate_closed_pressure_port_exact {n : Nat} (i : Fin n) (old out : List (Bound (Fin n)))
+    (read : eliminateClosedPressurePort i old = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable old := by
+  unfold eliminateClosedPressurePort at read
+  dsimp only at read
+  split at read
+  · rename_i h
+    cases read
+    exact antitone_pressure_exact _ _ (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2)
+  · contradiction
+
+#print axioms eliminateClosedPressurePort
+#print axioms eliminate_closed_pressure_port_exact
+
+
 private abbrev ProvenResidual {n : Nat} (rows : List (Bound (Fin n))) :=
   {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows}
 
@@ -14219,8 +14283,10 @@ private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
         ((certifiedOpenReturn i rows).map (fun q => (⟨i,h⟩,q))).orElse (fun _ =>
         ((eliminateRecursivePort i rows).attach.map
           (fun q => (⟨i,h⟩,⟨q.val,eliminate_recursive_port_exact _ _ _ q.property⟩))).orElse
+        (fun _ => ((eliminateClosedPressurePort i rows).attach.map
+          (fun q => (⟨i,h⟩,⟨q.val,eliminate_closed_pressure_port_exact _ _ _ q.property⟩))).orElse
         (fun _ => (eliminateUnpressuredPort i rows).attach.map
-          (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩)))))
+          (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩))))))
   else none
 
 
