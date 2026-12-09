@@ -1,0 +1,450 @@
+# C731 focused verification (Lean 4.35.0)
+Source: 65e677d9967a1f8274109455372f845f37c6fb60
+Published goal tree: 2922421fd5ed9e56709b784ec4cc6bc2be413513
+Integration pin reread at start: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b (I-148/I-149 active).
+Standing instructions 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb; inbox f3af9aac873e9064033bcc14a0bd636a14332454.
+goal/Goal/FiniteGraphPacket.lean: Git blob d396a20e140af50febeb8b3e8c81bdb91d1d1152; 301901 bytes.
+goal/Goal/FiniteTypeSyntax.lean: Git blob 502232db54e4fc22fb387d2d08e0ef112fbf82b4; 639655 bytes.
+goal/Goal/GraphRuntimeC712.lean: Git blob 99d4524579c7b9f5f9f008f0785aee75ca2c3319; 68685 bytes.
+GitHub readback installed exact file bytes in a separate replay checkout. Unchanged package inputs use the preceding verified checkout; the two changed modules were rebuilt.
+Every goal source path agreed with the published Git tree plus the unchanged integration-only inputs (183 paths total).
+
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+Commands run separately in stage and in GitHub-byte replay:
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.FiniteGraphPacket Goal.FiniteTypeSyntax Goal.GraphRuntimeC712
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean  (each of those seven modules)
+lake env lean -j 1 --trust=0 -DwarningAsError=true <client>.lean  (AuditStructuralReady, ActualStructuralReady)
+
+Stage: 2026-12-09T18:03:51.377Z to 2026-12-09T18:08:08.411Z; Build completed successfully (114 jobs).
+Replay: 2026-12-09T18:10:57.513Z to 2026-12-09T18:16:36.642Z; Build completed successfully (114 jobs).
+Exit code 0 on every command. Direct check output (seven modules) and both consumer outputs were byte-identical.
+Axiom queries: 98. Only the unchanged main statement contains sorryAx. The audited executable functions and Impl.infer use neither Classical.choice nor sorryAx.
+
+SHA-256 (stage and replay):
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+25080c5202701ca35d7abd219379c29d1aed81b2543259ddbc8d1fc891adebfb  Goal/FiniteGraphPacket.lean
+275b8ff95b017be528df9f1043a70d258260db1087ef79b71d3b68a447c1821a  Goal/FiniteTypeSyntax.lean
+24bb406a14775c1e9aa35b51dd3ad598e74e8593062317365aeccfbe72e07698  Goal/GraphRuntimeC712.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Remaining proof hole and frozen statement:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+Public theorem audit:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.output_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_output_walks_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detectsOutputConflict' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.capInventory' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_closed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkOutputNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solveOutputNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solve_output_network_coherent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_output_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.subtype_keeps_empty_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.output_network_observation_maximum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.readOutputNetwork' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.read_output_network_instances' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.walk_output_support' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_written_support' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.outputCapFromPool' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.inventory_cap_common_pool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_output_modes_differ' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_subtype_cycle_has_finite_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_application_guard_is_impossible' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.reconstructed_input_keeps_signed_views' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_application_cycle_with_matching_guard_has_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.replacing_the_bottom_tail_closes_no_finite_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.original_self_application_scheme_uses_guarded_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.written_nested_output_modes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.output_only_check_misses_the_open_argument_guard' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.canonical_output_instance_need_not_cover_every_instance' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_instance_is_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.guarded_actual_typability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.original_raw_scheme_covers_exactly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.two_domain_crossings_use_the_same_solver' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.one_negative_crossing_now_derives_input' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_calls_reach_the_shared_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_output_conflict_excludes_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_closed_nonfunction_is_rejected_by_output_observation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.fixed_negative_input_fibres_are_different' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.fixed_negative_input_fibres_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.walk_output_respects_observations' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.guarded_pressure_respects_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.general_compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.general_compile_finite' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_input_derivative_cascade_decides' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_input_derivative_cascade_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_input_derivative_cascade_witness' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factorClosedOrigins' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factor_closed_origins_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.hidden_call_demand_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factorHiddenArguments' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.factor_hidden_arguments_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepareWrittenOutput' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepare_written_output_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.real_higher_order_calls_use_one_decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.real_higher_order_call_typability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_raw_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.generalCompileDemand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.general_compile_demand_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factorClosedComparisons' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.factor_closed_comparisons_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.structured_one_sided_comparisons_use_same_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callees_use_one_decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callees_typed_exactly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.greatestProducerView' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.greatest_producer_view_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.signed_cut_least' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.signed_cut_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminatePort' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_port_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.prepare' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.prepare_exists_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.prepare_reaches_cut_normal_form' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepareOutputDecision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepare_output_decision_keeps_readable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepare_output_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.mixed_open_cut_decides_original' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.mixed_open_cut_models_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.mixed_cut_needs_all_cast_bridge' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_returned_identity_uses_common_cut' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.returned_identity_is_checked_against_the_original_signature' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_open_application_typability_exact_controls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateCovariantPort' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_covariant_port_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.open_record_field_and_demand_share_the_cut' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.open_record_field_typability_exact_controls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.naked_observation_growth_does_not_allow_wrong_variance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateCallOutputPort' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_return_goes_back_into_the_common_solver' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_return_typability_exact_controls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.exact_open_return_keeps_both_consumers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphStructural.same_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Independent real-emitter consumer:
+[("open nested record", some (5, 2), some true),
+ ("open missing record", some (5, 2), some false),
+ ("first duplicate Bool", some (7, 5), some true),
+ ("first duplicate Int", some (7, 5), some false),
+ ("called case", some (4, 2), some true),
+ ("case returns identity", some (5, 2), none),
+ ("case result called twice", some (6, 4), some false),
+ ("self applied to identity", some (7, 3), none),
+ ("case in open lambda", some (5, 1), some true)]
+[(true, some (6, 4), some true), (false, some (6, 4), some false)]
+
+Cloud workspace free space at record: 115 MiB.
+Scope: focused goal package only. No whole-repository verification or hosted CI was run. The original fixed main is not proved. No Yulang2 execution was required for this unchanged pure-core language semantics. Usage quota: unknown.
+
+Independent bounded runtime comparison (diagnostic evaluation, not a completeness proof):
+C730 verified source 27689317f07297408734f46ff2725cb9a7c47709 versus C731 verified source.
+280 source ASTs; 274 were emitted in both builds. Identical C731 local and fixed GitHub replay verdicts.
+T=true, F=false, -=undecided (also not emitted): -->- 61, -->F 3, -->T 54, F->F 101, T->T 61
+Output SHA-256: 1c41507cb288dd8720c1fa0685f06a89726b5fa6c8505afaa9632f5152c3c7ac
+Command: lake env lean -j 1 --trust=0 -DwarningAsError=true SourceCorpus.lean. Program:
+import Goal.SharedSourceChecksC711
+import Goal.FiniteTypeSyntax
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+def env : Env := ⟨[],[]⟩
+def basic : List Expr :=
+  [.lit (.int 1),.lit (.bool true),.lit .unit,
+    .lam (.var 0),.lam (.lit (.bool false)),.lam (.lam (.var 1)),.lam (.lam (.var 0)),
+    .lam (.app (.var 0) (.var 0)),.lam (.app (.var 0) (.lit (.int 1))),
+    .lam (.field (.var 0) 7),.record [(7,.lit (.bool false))],
+    .record [(7,.lam (.var 0)),(8,.lit .unit)],.record [],
+    .caseE (.lit .unit) [(.wildcard,.lam (.var 0)),(.wildcard,.lam (.var 0))]]
+def tests : List Expr :=
+  basic ++
+  (basic.flatMap fun p => basic.map (fun q => .app p q)) ++
+  (basic.map fun p => .lam (.app (.var 0) p)) ++
+  (basic.map fun p => .lam (.app p (.var 0))) ++
+  (basic.flatMap fun p => [7,8].map (fun k => .field p k)) ++
+  (basic.map fun p => .letE p (.var 0))
+def verdict (x : Option Bool) : String :=
+  match x with | none => "-" | some true => "T" | some false => "F"
+#eval tests.toArray.map (fun expr =>
+  let raw := SharedSourceChecksC711.raw env expr
+  ((raw.isSome),verdict (raw.bind checkWrittenOutputGraph)))
+
+
+Independent checked next-obligation lemmas (not a new implementation path):
+
+Command: lake env lean -j 1 --trust=0 -DwarningAsError=true SelfIdentityProof.lean
+'self_applied_to_identity_has_fixed_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'self_applied_to_identity_remains_open_in_the_common_checker' depends on axioms: [propext, Quot.sound]
+import Goal.SharedSourceChecksC711
+import Goal.FiniteTypeSyntax
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+set_option warningAsError true
+set_option autoImplicit false
+
+private def e : Env := ⟨[],[]⟩
+private abbrev idT : MonoTy := .arrow .any .any
+private abbrev idD : Demand := .arrow .any .any
+private abbrev outer : Expr := .lam (.app (.var 0) (.var 0))
+private abbrev idd : Expr := .lam (.var 0)
+private abbrev selfOfId : Expr := .app outer idd
+
+theorem self_applied_to_identity_has_fixed_typing : Typing e selfOfId .any := by
+  have x : LocalTyping [] [.parameter idD] (.var 0) idT :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees idT))
+  have call : LocalTyping [] [.parameter idD] (.app (.var 0) (.var 0)) (.any : MonoTy) :=
+    LocalTyping.app x (LocalTyping.check x (FunctionOrder.acceptsAny _ _))
+  have fn : Typing e outer (.arrow idD .any) := LocalTyping.lam call
+  have idVal : LocalTyping [] [.parameter .any] (.var 0) (.any : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.any : MonoTy)))
+  have idTyped : Typing e idd idT := LocalTyping.lam idVal
+  exact LocalTyping.app fn (LocalTyping.check idTyped ((GroundCheck.accepts_iff idT idD).mp rfl))
+
+theorem self_applied_to_identity_remains_open_in_the_common_checker :
+    (SharedSourceChecksC711.raw e selfOfId).bind checkWrittenOutputGraph = none := by
+  decide +kernel
+
+#print axioms self_applied_to_identity_has_fixed_typing
+#print axioms self_applied_to_identity_remains_open_in_the_common_checker
+
+
+Command: lake env lean -j 1 --trust=0 -DwarningAsError=true PairedFormalNext.lean
+'Yulang.Goal.ConstraintLanguage.duplicated_supply_self_boundary' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.rigidified_callable_with_rigidified_formal' depends on axioms: [propext, Quot.sound]
+import Goal.FiniteTypeSyntax
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.ConstraintLanguage
+
+private theorem rigid_callback_pair (d : Demand) (p : MonoTy)
+    (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.arrow (mirrorLeast d) (greatestProducerView p) : MonoTy) q ↔
+    Probe.holdsAt c k (.arrow (canonicalLeast d) (canonicalGreat p) : Demand) q := by
+  cases k with
+  | zero =>
+    cases q <;> try rfl
+    case call arg out =>
+      exact and_congr Iff.rfl (greatest_producer_view_exact p c 0 out)
+  | succ k =>
+    cases q <;> try rfl
+    case call arg out =>
+      change ((∀ test, Probe.holdsAt CastTable.empty k (mirrorLeast d) test →
+          Probe.holdsAt c k arg test) ∧ Probe.holdsAt c (k+1) (greatestProducerView p) out) ↔
+        ((∀ test, Probe.holdsAt CastTable.empty k (canonicalLeast d) test →
+          Probe.holdsAt c k arg test) ∧ Probe.holdsAt c (k+1) (canonicalGreat p) out)
+      exact and_congr
+        (forall_congr' fun test => imp_congr_left (least_has_exact_mirror d CastTable.empty k test).symm)
+        (greatest_producer_view_exact p c (k+1) out)
+
+private theorem mirror_accepts_original (s : MonoTy) (d : Demand) :
+    Accepts CastTable.empty (greatestProducerView s) d ↔ Accepts CastTable.empty s d := by
+  have best := canonical_greatest s
+  constructor
+  · intro lower k q need
+    exact best.1 k q ((greatest_producer_view_exact s CastTable.empty k q).mp (lower k q need))
+  · intro lower k q need
+    exact (greatest_producer_view_exact s CastTable.empty k q).mpr (best.2 d lower CastTable.empty k q need)
+
+/-- Unlike the bottom-formal case, both original arguments can still be
+symbolic suppliers. At their ground assignment the two exact residual
+relations keep the empty-table input and all-table output apart. -/
+theorem rigidified_callable_with_rigidified_formal (src arg target : MonoTy)
+    (profile : CallProfile) (head : callProfile src = some profile)
+    (live : producerHeads src ≠ some []) :
+    Subtype (greatestProducerView src) (.arrow (canonicalGreat arg) target) ↔
+      Accepts CastTable.empty arg (mirrorLeast profile.formal) ∧
+      Subtype (greatestProducerView profile.output) target := by
+  have maxOriginal := canonical_greatest src
+  have maxArrow := greatest_demand_for_calls src profile head live _ _
+    (canonical_least profile.formal) (canonical_greatest profile.output)
+  let callable : MonoTy := .arrow (mirrorLeast profile.formal) (greatestProducerView profile.output)
+  have same (c : CastTable) (depth : Nat) (q : Probe) :
+      Probe.holdsAt c depth (greatestProducerView src) q ↔ Probe.holdsAt c depth callable q :=
+    (greatest_producer_view_exact src c depth q).trans
+      (Iff.trans ⟨maxArrow.2 _ maxOriginal.1 c depth q,maxOriginal.2 _ maxArrow.1 c depth q⟩
+        (rigid_callback_pair _ _ _ _ _).symm)
+  have into : Subtype (greatestProducerView src) callable :=
+    FunctionOrder.subtype_of_probes (fun c k q => (same c k q).mpr)
+  have out : Subtype callable (greatestProducerView src) :=
+    FunctionOrder.subtype_of_probes (fun c k q => (same c k q).mp)
+  constructor
+  · intro cmp
+    have collapse := Order.subtype_trans out cmp
+    have actual : Accepts CastTable.empty (greatestProducerView arg) (canonicalGreat arg) :=
+      fun k q => (greatest_producer_view_exact arg CastTable.empty k q).mpr
+    exact ⟨(mirror_accepts_original _ _).mp (FunctionOrder.sub_arrow_accepts_argument collapse actual),
+      FunctionOrder.sub_arrow_result collapse⟩
+  · rintro ⟨test,ret⟩
+    have mirrored := (mirror_accepts_original _ _).mpr test
+    have contains : ∀ k q, Probe.holdsAt CastTable.empty k (mirrorLeast profile.formal) q →
+        Probe.holdsAt CastTable.empty k (canonicalGreat arg) q :=
+      fun k q need => (greatest_producer_view_exact arg CastTable.empty k q).mp (mirrored k q need)
+    exact Order.subtype_trans into
+      (Order.subtype_trans (FunctionOrder.arrow_domain _ contains) (FunctionOrder.arrow_result ret _))
+
+/-- One open written supply can feed the requirements on the caller and
+on its argument simultaneously. At every fixed valuation of the external
+types, their joint existential elimination uses a single rigid pair. -/
+theorem duplicated_supply_self_boundary (s r : MonoTy) :
+    (∃ caller : MonoTy, ∃ formal required : Demand,
+      Accepts CastTable.empty s formal ∧ Accepts CastTable.empty s required ∧
+      ObsCoherent required caller ∧ Subtype caller (.arrow formal r)) ↔
+    Subtype (greatestProducerView s) (.arrow (canonicalGreat s) r) := by
+  have greatest := canonical_greatest s
+  constructor
+  · rintro ⟨caller,formal,required,argBound,callBound,coherent,last⟩
+    have toCaller : Subtype (greatestProducerView s) caller :=
+      FunctionOrder.subtype_of_probes (fun c k q h =>
+        (greatest_producer_view_exact s c k q).mpr (greatest.2 required callBound c k q (coherent c k q h)))
+    have relax : Subtype (.arrow formal r) (.arrow (canonicalGreat s) r) :=
+      FunctionOrder.arrow_domain r (fun k q h => greatest.2 formal argBound CastTable.empty k q h)
+    exact Order.subtype_trans toCaller (Order.subtype_trans last relax)
+  · intro h
+    exact ⟨greatestProducerView s,canonicalGreat s,canonicalGreat s,greatest.1,greatest.1,
+      fun c k q => (greatest_producer_view_exact s c k q).mp,h⟩
+
+#print axioms duplicated_supply_self_boundary
+
+#print axioms rigidified_callable_with_rigidified_formal
+end Yulang.Goal.ConstraintLanguage
+
+
+Command: lake env lean -j 1 --trust=0 -DwarningAsError=true RawSchemeKept.lean
+'identity_packet_is_original_raw' depends on axioms: [propext, Quot.sound]
+'original_identity_packet_excludes_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'cut_residual_is_not_a_return_scheme' depends on axioms: [propext, Quot.sound]
+import Goal.SharedSourceChecksC711
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+set_option warningAsError true
+set_option autoImplicit false
+
+private def e : Env := ⟨[],[]⟩
+private def term : Expr := .app (.lam (.var 0)) (.lam (.var 0))
+private abbrev actualPacket : Scheme :=
+  ⟨4,[
+    .subtype (.arrow (.param 2) (.param 2)) (.arrow (.param 0) (.param 1)),
+    .accepts (.arrow (.param 3) (.param 3)) (.param 0)
+  ],.param 1⟩
+
+theorem identity_packet_is_original_raw :
+    SharedSourceChecksC711.raw e term = some actualPacket := by
+  rfl
+
+theorem original_identity_packet_excludes_int : ¬ actualPacket.Instance .int := by
+  rintro ⟨a,coherent,valid,body⟩
+  have call : Subtype (.arrow (a .demand 2) (a .producer 2))
+      (.arrow (a .demand 0) (a .producer 1)) :=
+    valid _ List.mem_cons_self
+  have supply : Accepts CastTable.empty (.arrow (a .demand 3) (a .producer 3)) (a .demand 0) :=
+    valid _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  have result : Subtype (a .producer 2) .int := by
+    have atBody : a .producer 1 = .int := body
+    exact atBody ▸ FunctionOrder.sub_arrow_result call
+  have seesInt := result CastTable.empty .int ((GroundCheck.accepts_iff .int .int).mp rfl)
+    0 .int (Or.inl rfl)
+  have requiresInt := coherent 2 CastTable.empty 0 .int seesInt
+  have check := FunctionOrder.sub_arrow_accepts_argument call supply
+  exact check 0 .int requiresInt
+
+theorem cut_residual_is_not_a_return_scheme :
+    (prepareOutputDecision actualPacket).Instance .int := by
+  let s := prepareOutputDecision actualPacket
+  let a : Assignment s.parameters := fun _ _ => .int
+  have empty : s.bounds = [] := by decide +kernel
+  refine ⟨a,?_,?_,?_⟩
+  · intro j c k q seen
+    cases k <;> cases q <;> exact seen
+  · intro b use
+    rw [empty] at use
+    exact False.elim (List.not_mem_nil use)
+  · rfl
+
+#print axioms identity_packet_is_original_raw
+#print axioms original_identity_packet_excludes_int
+#print axioms cut_residual_is_not_a_return_scheme
+
