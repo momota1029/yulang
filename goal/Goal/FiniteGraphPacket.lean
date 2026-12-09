@@ -4919,9 +4919,12 @@ private def copyShapeAligned {n : Nat} (raw : Ty (Fin n) .producer) : Bool :=
   !slots.isEmpty && ((slots == leaves) ||
     (visitsNestedArrow && (slots.mergeSort Nat.ble == leaves.mergeSort Nat.ble)))
 
+private def copyCandidate {n : Nat} (raw : Ty (Fin n) .producer) : Bool :=
+  !(authoredSlots true raw).isEmpty && !(authoredSlots false raw).isEmpty
+
 private def copySeed {n : Nat} : Bound (Fin n) → Option (CopyOrigin n)
   | .accepts (.arrow input output) (.param home) =>
-    if copyShapeAligned (.arrow input output) then some ⟨home,input,output⟩ else none
+    if copyCandidate (.arrow input output) then some ⟨home,input,output⟩ else none
   | _ => none
 
 private def leftAssociatedControl : Bound (Fin 4) :=
@@ -4994,11 +4997,25 @@ private def copyFollow {n : Nat} (es : List (Edge n)) :
   | _+1, .param q, (out,false) => [(pos q,pos out)]
   | _+1, _, _ => []
 
+/-- A nonidentical output slot is eligible only if a real source
+projection takes it from an argument slot of this authored producer. -/
+private def projectedCopySlot {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) (out : Fin n) : Bool :=
+  es.any (fun e => match e with
+    | .field inlet _ target =>
+      target.val == out.val && (copyBinders seed).any (fun i => i.val == inlet.val)
+    | _ => false)
+
+private def eligibleCopy {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) : Bool :=
+  let raw := Ty.arrow (p := .producer) seed.input seed.output
+  let leaves := authoredSlots false raw
+  copyShapeAligned raw || ((leaves.any (projectedCopySlot es seed)) &&
+    leaves.all (fun q => (copyBinders seed).any (fun i => i.val == q.val) || projectedCopySlot es seed q))
+
 private def copyPressure {n : Nat} (es : List (Edge n)) (copySeeds : List (CopyOrigin n)) :
     List (Port n × Port n) :=
   copySeeds.flatMap (fun seed =>
     let raw := Ty.arrow (p := .producer) seed.input seed.output
-    copyFollow es (copyHeight raw) raw (neg seed.home))
+    if eligibleCopy es seed then copyFollow es (copyHeight raw) raw (neg seed.home) else [])
 
 private def copyInput {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : Demand :=
   seed.input.subst a
@@ -5227,8 +5244,11 @@ private theorem copy_pressure_valid {n : Nat} (es : List (Edge n)) (cs : List (C
     (arc : Port n × Port n) (arrived : arc ∈ copyPressure es cs)
     (t : MonoTy) : Arrives a arc.1 t → Arrives a arc.2 t := by
   obtain ⟨seed,present,steps⟩ := List.mem_flatMap.mp arrived
-  exact copy_follow_valid es a good all (copyHeight (.arrow seed.input seed.output))
-    (.arrow seed.input seed.output) (neg seed.home) (copies _ present) arc steps t
+  by_cases eligible : eligibleCopy es seed = true
+  · exact copy_follow_valid es a good all (copyHeight (.arrow seed.input seed.output))
+      (.arrow seed.input seed.output) (neg seed.home) (copies _ present) arc
+      (by simpa [eligible] using steps) t
+  · simp [eligible] at steps
 
 #print axioms written_field_cancel
 #print axioms demand_slot_necessary
@@ -5388,16 +5408,89 @@ private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters
 
 #print axioms model_passes_pressure
 
-private def choosePins {n : Nat} (cs : List (CopyOrigin n)) (points : List (Point n)) :
-  Fin n → Option ClosedCallDomain :=
-    fun i => if cs.any (fun seed => (copyBinders seed).any (fun binder => binder.val == i.val)) then some (chosen (arrivalsAt points (neg i))) else none
+private def choosePins {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) (points : List (Point n)) :
+    Fin n → Option ClosedCallDomain :=
+  fun i =>
+    if cs.any (fun seed =>
+      let raw := Ty.arrow (p := .producer) seed.input seed.output
+      !copyShapeAligned raw && eligibleCopy es seed && projectedCopySlot es seed i &&
+        (authoredSlots false raw).any (fun q => q.val == i.val)) then
+      some (chosen (arrivalsAt points (neg i) ++ arrivalsAt points (pos i)))
+    else if cs.any (fun seed => (copyBinders seed).any (fun binder => binder.val == i.val)) then
+      some (chosen (arrivalsAt points (neg i)))
+    else none
+
+
+/-- Substitution can turn an actual projection into an entirely closed
+width comparison. Erase it only after checking the first written field. -/
+private def checkedWidthPair : MonoTy → MonoTy → Bool
+  | .record fields, .record (.cons label value .nil) =>
+    decide (CastExtension.fieldAt fields label = some value)
+  | _,_ => false
+
+private theorem checked_width_pair_subtype (source target : MonoTy)
+    (checked : checkedWidthPair source target = true) : Subtype source target := by
+  cases source with
+  | record fields =>
+    cases target with
+    | record row =>
+      cases row with
+      | nil => simp [checkedWidthPair] at checked
+      | cons label value tail =>
+        cases tail with
+        | nil =>
+          exact RecordOrder.singletonProjection fields label value (of_decide_eq_true checked)
+        | cons => simp [checkedWidthPair] at checked
+    | _ => simp [checkedWidthPair] at checked
+  | _ => simp [checkedWidthPair] at checked
+
+private def checkedClosedWidth {n : Nat} : Bound (Fin n) → Bool
+  | .subtype source target =>
+    match CloseWrittenType.close source, CloseWrittenType.close target with
+    | some left, some right => checkedWidthPair left right
+    | _,_ => false
+  | _ => false
+
+private theorem checked_closed_width_holds {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (checked : checkedClosedWidth b = true) : Apply.Holds a b := by
+  cases b with
+  | accepts source demand => simp [checkedClosedWidth] at checked
+  | subtype source target =>
+    cases src : CloseWrittenType.close source with
+    | none => simp [checkedClosedWidth,src] at checked
+    | some left =>
+      cases dst : CloseWrittenType.close target with
+      | none => simp [checkedClosedWidth,src,dst] at checked
+      | some right =>
+        change Subtype (source.subst a) (target.subst a)
+        rw [CloseWrittenType.closed_subst source left src a,CloseWrittenType.closed_subst target right dst a]
+        exact checked_width_pair_subtype left right
+          (by simpa only [checkedClosedWidth,src,dst] using checked)
+
+private def withoutClosedWidth (s : Scheme) : Scheme :=
+  ⟨s.parameters,s.bounds.filter (fun b => !checkedClosedWidth b),s.body⟩
+
+private theorem put_width_rows_back (s : Scheme) (t : MonoTy)
+    (model : (withoutClosedWidth s).Instance t) : s.Instance t := by
+  obtain ⟨a,compatible,kept,output⟩ := model
+  change Assignment s.parameters at a
+  refine ⟨a,compatible,?_,output⟩
+  intro b authored
+  by_cases checked : checkedClosedWidth b = true
+  · cases b <;> exact checked_closed_width_holds a _ checked
+  · have stays : b ∈ (withoutClosedWidth s).bounds := by
+      apply List.mem_filter.mpr
+      exact ⟨authored,by simp [checked]⟩
+    cases b <;> exact kept _ stays
+
+#print axioms put_width_rows_back
 
 private def copyDecision (s : Scheme) : Option Bool := do
   let (es,cs) ← partialPinGraph s.bounds
   if (copyPressure es cs).isEmpty then none else
     let points := hintedPoints es cs
     if !(es.all (necessaryPressure points)) then some false
-    else if decideOpenPacket (pinScheme s (choosePins cs points)) == some true then some true else none
+    else if decideOpenPacket (withoutClosedWidth (pinScheme s (choosePins es cs points))) == some true then some true else none
 
 private theorem copy_decision_exact (s : Scheme) (answer : Bool)
     (verified : copyDecision s = some answer) :
@@ -5409,7 +5502,7 @@ private theorem copy_decision_exact (s : Scheme) (answer : Bool)
     have run : (if (copyPressure es cs).isEmpty then none else
         let points := hintedPoints es cs
         if !(es.all (necessaryPressure points)) then some false
-        else if decideOpenPacket (pinScheme s (choosePins cs points)) == some true then some true else none)
+        else if decideOpenPacket (withoutClosedWidth (pinScheme s (choosePins es cs points))) == some true then some true else none)
         = some answer := by
       unfold copyDecision at verified
       rw [prepared] at verified
@@ -5422,11 +5515,11 @@ private theorem copy_decision_exact (s : Scheme) (answer : Bool)
       by_cases observed : es.all (necessaryPressure (hintedPoints es cs)) = true
       · rw [observed] at run
         simp only [Bool.not_true, Bool.false_eq_true, ite_false] at run
-        by_cases exactCheck : decideOpenPacket (pinScheme s (choosePins cs (hintedPoints es cs))) = some true
+        by_cases exactCheck : decideOpenPacket (withoutClosedWidth (pinScheme s (choosePins es cs (hintedPoints es cs)))) = some true
         · have same : true = answer := by simpa [exactCheck] using run
           subst answer
           obtain ⟨t,model⟩ := (decide_open_packet_exact _ true exactCheck).mp rfl
-          exact ⟨fun _ => ⟨t,pinned_instance_lifts s _ t model⟩,fun _ => rfl⟩
+          exact ⟨fun _ => ⟨t,pinned_instance_lifts s _ t (put_width_rows_back _ _ model)⟩,fun _ => rfl⟩
         · rw [ite_eq_right (by simpa only [beq_iff_eq] using exactCheck)] at run
           contradiction
       · have fails : es.all (necessaryPressure (hintedPoints es cs)) = false := by
