@@ -1,0 +1,779 @@
+Yulang pure-core verification appendix (C714)
+Verified production Goal: momota1029/yulang work/dots-main 79d6db5f6af8f457474c82f8ef0874f557582026
+Frozen integration overlay: integration/m1-final e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing orders Git blob: 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+I-148 inbox Git blob: f4a477b10ff91f859983c15db13acfa77b224896
+Baseline executable observations: work/dots-main dc2e446be6cb42275e36910a92df61aac657d9e4 with the same frozen overlay.
+All 182 blob hashes below were verified against the commit trees remotely and in a fresh local workspace before and after replay.
+
+Replay (Lean 4.35.0)
+---------------------
+The manifest paths are relative to goal/. Use exact blob bytes from the indicated commit per row.
+Check: git hash-object PATH equals the first column for every path.
+cd goal
+mods=()
+for f in Goal/*.lean; do
+  name=${f#Goal/}
+  mods+=("Goal.${name%.lean}")
+done
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke "${mods[@]}"
+for f in Goal/*.lean; do lake env lean --trust=0 -DwarningAsError=true "$f"; done
+lake env lean --trust=0 -DwarningAsError=true ProofGate.lean
+
+All commands covering the new pure Goal scope exited 0 (180 build jobs; all 179 direct checks); no whole old lean/ build, Rust replay, or hosted CI claim. The single existing hole is Goal/Main.lean:11. Spec/Main and build inputs stayed byte-identical. No added Lean file. Code publication was read back, and the whole 182-blob effective input closure was independently compared to the remote trees.
+
+Frozen SHA-256
+---------------
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Proof and executable axiom gates
+-------------------------------
+SIGNED executable PASS Yulang.Goal.Impl.infer: [propext, Quot.sound]
+SIGNED executable PASS Yulang.Goal.ProjectionGraph.SignedPaths.prepare: [propext]
+SIGNED executable PASS Yulang.Goal.GraphNormalize.finishSignedProjection: [propext, Quot.sound]
+SIGNED executable PASS Yulang.Goal.GraphNormalize.decision: [propext, Quot.sound]
+SIGNED executable PASS Yulang.Goal.LexicalWitness.hasWitness: [propext, Quot.sound]
+SIGNED executable PASS Yulang.Goal.MixedMono.inspectLexical: [propext, Quot.sound]
+SIGNED executable PASS Yulang.Goal.GraphFreeDemand.arrowBridge: [propext]
+SIGNED proof PASS Yulang.Goal.ProjectionGraph.SignedPaths.prepare_equisatisfiable: [propext,
+ Classical.choice,
+ Quot.sound]
+SIGNED proof PASS Yulang.Goal.GraphNormalize.finish_signed_projection_exact: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.GraphNormalize.working_exact: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.ApplyPrincipal.complete_record: [propext, Quot.sound]
+SIGNED proof PASS Yulang.Goal.ApplyPrincipal.projection_packet_has_model: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.ApplyPrincipal.complete_normalized_field: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.IdentityProjection.shallow_returns_principal: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.IdentityProjection.nested_returns_principal: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.IdentityProjection.forked_returns_principal: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.IdentityProjection.headed_projection_returns_principal: [propext,
+ Classical.choice,
+ Quot.sound]
+SIGNED proof PASS Yulang.Goal.IdentityProjection.bool_payload_has_no_type: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.IdentityProjection.bool_payload_is_rejected: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.SignedClash.clash_typed: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.SignedClash.signed_clash_returns_principal: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.SignedClash.signed_clash_closed_int_has_no_type: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.SignedClash.signed_clash_closed_int_rejects: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.NominalApply.nominal_application_typed: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.NominalApply.nominal_application_returns_principal: [propext,
+ Classical.choice,
+ Quot.sound]
+SIGNED proof PASS Yulang.Goal.ArrowEndpoint.arrow_endpoint_typed: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.ArrowEndpoint.arrow_endpoint_returns_principal: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.ArrowEndpoint.reverse_arrow_endpoint_untypable: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.ArrowEndpoint.reverse_arrow_endpoint_rejected: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.GraphFreeDemand.arrow_bridge_equisatisfiable: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.CalledResult.called_result_typed: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.CalledResult.called_result_returns_principal: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.CalledResult.bad_argument_to_result_untypable: [propext, Classical.choice, Quot.sound]
+SIGNED proof PASS Yulang.Goal.CalledResult.bad_argument_to_result_rejected: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+
+Independent comparisons after the exact cold build (all commands exit 0)
+------------------------------------------------------------------------
+oracle: 1536 comparisons, 1128 accepted, 408 rejected, 16/16 batches.
+terminal-oracle: 1152 comparisons, 768 accepted, 384 rejected, 16/16 batches.
+collision: 768 comparisons, 384 accepted, 384 rejected, 16/16 batches.
+arrow-oracle: 1536 comparisons, 790 accepted, 746 rejected, 16/16 batches.
+direct checks were recorded for every source module.
+
+Baseline actual evaluation (four typed record expressions, not four kernel rejection theorems)
+-------------------------------------------------------------------------------------------
+[false, false, false]
+false
+'Yulang.Goal.IdentityProjection.shallow_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.IdentityProjection.nested_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.IdentityProjection.forked_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.IdentityProjection.headed_projection_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Exact remote/source manifest: Git blob, relative path, commit
+------------------------------------------------------------
+49d8409279a8c3abca1130d1519b5c5770635b7d Goal/AliasBackward.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+794dca9969ecf923927ad6cf09949e694b403410 Goal/AliasChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a3db7484854a510b07aafbb9a6031d2f1b21bcd5 Goal/AliasForward.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+1b31783d31318fd73ac4d68541f9e891c4078026 Goal/AliasRoutes.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+bd0d4e7db6ce47015e7d99940613f5bc99ca50a1 Goal/AliasScope.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+ee5e0d8ff87fc0d78a7a8bf904759cc48f52d287 Goal/AliasVariables.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+acd4c5d350554d6c1a41dce4c99ddcf8d653ec3f Goal/AnnotationViews.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+9b7a15c7fe1c4975dd25c852f9d923b40fb5aed4 Goal/Apply.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+59b24bd2b82f3f14cf4743fb870ea134407418ea Goal/ApplyPrincipal.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+eeda90a7ce300694cd77ca8cfab462fb16d07a61 Goal/ArrowDemandCounterexample.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+913f84e94bc77a44f38b9cc8f6a81acf50ea1859 Goal/ArrowOrderExact.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b4f0e53410fb54226e9f1ec7be23a4f818f737a4 Goal/ArrowUnion.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+2803fd5ed1b1de9c65a716decbca8b8b9817a544 Goal/ArrowUnionChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f26a67315fc20d5255613020beaa52e121afaa46 Goal/AtomDomain.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a261807ba2dd18c6b05c9a65cf222e5d9e090e8a Goal/AtomOrderExact.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5c19c28999f1b26c561a713060167866aca04835 Goal/AtomUnionOrder.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+6c59b37d9bb1986c70ddab3c796f8410c0e30e7f Goal/AtomicBoundedChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+10c82219677bd9bd572fb8de8421074d066d0234 Goal/AtomicCoherence.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+6f1333b2cc68ccd4635672dc93eb5f4f103a268f Goal/BottomCertificateC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+9348d1b33a5b0240bdcb0876bb3966b1dfd5673c Goal/BottomRepairChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+92f96f5fb8a733db41aa420a18544926e6559c93 Goal/BoundedCall.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8b9782615a20ee669b0608d5c24064f85ca17953 Goal/BoundedValueLet.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+c378cbe195c696f2c4a0b9e53cbd1f5f7f5bff2d Goal/BoundlessLet.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+fc50425b5949aac5465b803191d4e58d7595e4b6 Goal/CallableReplayChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0180388a13c2887a80b70f14a9b9b645ff2b5a5e Goal/CapturedChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b3da58c3df80451773eb3f691a9d1fbc3b8f93bc Goal/CapturedConstant.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+441e0c4395b88106356e95831aa895af90f3949b Goal/CapturedRecordPriorityC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f6c8e76e7424d188d5b72b8cecb9e0b290dd98e3 Goal/CaseArgumentChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a8b148372dd0384cec0872b3c5a526b13b5590e7 Goal/CastExtension.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+07eea465bb5d6edb07963d28809dd233e6339b5e Goal/ChecksC705.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+68218a7e7c50240728671989f58296f38f3ccc07 Goal/ChecksC706.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a0424188ac33ab9d0bbe4a3d579fbdcbf6b9d58f Goal/ChecksC707.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+ede6b474321dfa163355d3ee2fba708bbf8dc423 Goal/CloseWrittenType.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f243676dcf3d1e5e10dfaffddab14f22fb2c0ae5 Goal/ClosedBounds.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+88d280ff62314eb38c42c46ae4c897295d073190 Goal/ClosedCase.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+011e401035f0f3331d0aa542d7da56c81d6b6f15 Goal/ClosedCaseAttach.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+d5fa8a1d31c83a462d81d8541f20366e7701d90c Goal/ClosedCaseJoin.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a89d81ea55c092227851168cef71e2db78327705 Goal/ClosedValueChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+59d7aa550ba36fff668bd0cd7e6a81aedb178f48 Goal/ClosedValues.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+7838fc30c00aacc6d8fb59554eedfd6e2ab0810f Goal/CompactModelSearch.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0c195777dcdc97a6df45e2b9b9d29c1678b5bd5e Goal/CompactRecordChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e4a34a05a79fea93a264c3ca7a4559d70f5eac2a Goal/ComputedLet.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+92f03269db418844e79457ae8a0e1cc15429a35b Goal/ConstructorChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5a24314d0157c67a9b22cfdf2573f75d0d7ebc7c Goal/DecisionChecksC707.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+01ca73c9d3c735f3de66b89ac0b6cdbe17c92c77 Goal/DefaultCase.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+3c445d6a1626adddc8d07c22c17c1a0077b6930c Goal/DefaultCaseChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+6453798c7000fc9109233174755fa3cc29d5a5a7 Goal/DemandContainment.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+19818c8b9ed6dc20bedc08969e8ab809e01dd00a Goal/DemandContainmentChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e2cd4a1a76fadc2de4e417e8da7b8f58171227d6 Goal/DisjointDomain.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+2fcc91f4d91cd63285a6cdc5b5f51e6b99530a35 Goal/DomainChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+181526dae3382beee0ed485b5e896164062b68f3 Goal/DuplicationBudget.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b98bb311465dfb18b56849199e8d96d53decffdc Goal/Effects.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+a5084e911fc7bd061dfbf07dfe389adf659ae64b Goal/ExactRecord.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+ce7ced26f3415fb066ef7dc26db9e9884b10411f Goal/ExecutableAuditC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+4eec01541af5441d1addeb8ea9fcb661fd1fe662 Goal/ExecutableAuditC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5300c8f6752e83346e7d645c57c22cb464034cd5 Goal/ExprEquality.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a803724fc21ebb2dcd82ee235d8e7209bdf9b354 Goal/ExtendedRewrite.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+eee9dec9161429f28fc550b8c6df6df7f86be47d Goal/FieldDemand.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+112c37dd96210cb786b1294ee1fe74d846cefd0d Goal/FiniteGraphChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+c54cb89e79378cdb3a6b3dc2de43b0dd51dd3664 Goal/FiniteGraphPacket.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+6a197f6fe70b104f2ed47a11571da5c82d736d59 Goal/FiniteLowerGraph.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+84045b69d88ce1d5a4cd06c3d0632144bcfbaccc Goal/FiniteModelSearch.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5acebd77998b41cd8fe1e71fb64f84a20d32d4cd Goal/FiniteNames.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+9aaf1e34a2c9fd3cb7993fcd334c3dd10f1cc288 Goal/FiniteTypeSyntax.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+60a631f5333a0310d3378a407930d66732cbab5c Goal/FloatCaseChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+07390c69d3440a58faf5957369300d1dc1bd2d82 Goal/FloatChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+7b88406aa8729c609b0232c934cddec73339e353 Goal/FloatComputedArgument.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+31b58cc88874c31c682ada77e284ebd9882a5955 Goal/FloatComputedScopes.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+dca5558cba7c17b72c80e6bd74f20d9f792ff341 Goal/FloatFieldChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+859e5d8c463339f6b14e7286080b5fcffc81bb40 Goal/FormalRelayChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+dcb5f107f800b7925460eb862cdb3c288f345e89 Goal/FunctionOrder.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0d6ab122372fd25a59b76d32c514fb24c9116323 Goal/GraphArrowDomain.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+871faf34a3636e6b990437a5d4843621fea14632 Goal/GraphArrowDomainChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+1116856a57e352be297c1196e38d00081d87efd7 Goal/GraphClosedCall.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+ab6bbd87f0a9cb0e71263be1f34453f748c23a66 Goal/GraphClosedCallChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+fb472f8d158ce79d00920dc73f9be884d5f8251a Goal/GraphCompletenessC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e43be72b78a2989538bd8129db9e2945e98f405c Goal/GraphCompositionC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+57f8c181ae388f746071ce33b10bce5171c57a92 Goal/GraphCompositionChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+992691b906f14f42608746490a154bb4b3951bd9 Goal/GraphDemandStructure.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+136e70ffca9c2ca3a5e526045ed5ec90632a758b Goal/GraphDomainClosure.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+db42b743a23a7fe521b7c3716e91934d77a3e88b Goal/GraphDomainClosureChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+648f07dfd8a9c71c67ac5fc2b330e026101b88b8 Goal/GraphFreeDemand.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a1d480bcfb107650c3782eb5af4cd597a126ced8 Goal/GraphFreeDemandChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8ea026568a7d55096eb3cfccf79593dd91288ddb Goal/GraphNormalize.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+1539fd5b845090b7c4f9f0f8f25ec6431edd609d Goal/GraphPlannedRuntimeC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0426dfd99490b546da3849954ca206a2e100e59b Goal/GraphRelayChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+60ecabac418335041b0722840d4a854ba260d69f Goal/GraphRuntimeC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f3396c3b388e55e55b38ed57844ad40cc1d217d4 Goal/GraphSharedChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+efd25d21dbec1c163099aaadc0d1463e6e71a97a Goal/GraphSharedRuntimeC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+c6bb70e41e30a06942245640452147c420bb2556 Goal/GraphStructural.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+ad84a0ba336ae26151c722c003f56eae0788119a Goal/GraphStructuralChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f45249af6fa9679782af5549efb8fdf618b3b9b6 Goal/GraphValueChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0824668b56a5b05a3ed40777fc54da747b3816b1 Goal/GraphValueRuntimeC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+99e7f181ff62ad38217a2565bf6c122dae20bdc7 Goal/GroundCheck.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+df2e205d6744e315f417b486cffd4c240fa5e49b Goal/GroundDepth.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+97c3f8181686fccb8560e996f2e19278054199c0 Goal/HigherDemandChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0fd3a4964cb8716545bed66a812545df5d86380c Goal/Impl.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8ffdc518d47d15f7b1e60be4f8da560799f841b3 Goal/InlineChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+6094e93c4832a4afc587913bd6748bf8bec5443d Goal/InlineCopy.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+742692a82fd7ac45b16a86f3fdbca4794cd21d2f Goal/InlineGuard.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e9eb9f8995d3e82e14cef836b3357690b6f964a6 Goal/InlineScopes.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0d6d9ce614291db358bce8eaba56b3ec6ec26781 Goal/Intro.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+1fa9707264406743783018a0b05383c0a2fd8bc2 Goal/IntroCorePrincipal.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+20785aeedf5d344535df5730e4b8e4717e4001f5 Goal/IntroPrincipal.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a97e3afc7c29c7b3669532d68db6b558f5d05e77 Goal/JoinCallableProposal.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8bcd7d421d02ed8a3412c3da75fff85899b77823 Goal/JoinShape.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+43afd53aae9a23ad0e0f6fe3217a53b489b3d99d Goal/JoinedCallableChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+55c5bd7dac6af9814b77e1149a005d599dd41485 Goal/JoinedProjectionChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5c630143aec1d9d39433dd79ea39172a5ea7fe47 Goal/JoinedRecordChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e58c66588b4189b0ba7b4f8e2970c27e94b835f0 Goal/Lexical.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e4bdd4b12f495e95ed2375aff92a7c0fd9231e07 Goal/LexicalCoverage.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f779d3a96e6c1061343eb58d84c4cc3f3c40c6c5 Goal/LexicalLocality.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+202df9ad1124002b53e06dd590316d2d042f93de Goal/LexicalScope.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+855bbdb69524f8b544ec96c70f9e9ce52fe73a2f Goal/LexicalWitness.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+075c7384e21460e16aefa4975ad984ec17a36d3d Goal/LiteralLet.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+4dc693fe5875af8545fe245d0baf835de8231d66 Goal/Main.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+a7922255fc8ab34654e8297ec8e1e7e7fe9f9dc8 Goal/MissedWitnessC707.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+4939d1fbe887a3e3b490f2cebebb00d41137a6ff Goal/MixedAliasChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+fd984c74e42fd391bf09aad39c1812ff86e79428 Goal/MixedChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+06eb25b044183e4a9ae1dafcb5f2cd8fcbb88c2e Goal/MixedForm.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b632e95d1a6722fc25e6b9c62dd467f11ddca1c3 Goal/MixedFormRuntime.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+fb3800622157a76cd1066c086609a10dcd182da5 Goal/MixedMono.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+d7084a832cd375fc5bd17396ad55ebf3c4aae9da Goal/MixedMonoCoverage.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+fd6cdd90688df04be8015a47571b4f602c357a66 Goal/MixedMonoLocality.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+027eb74ebea4b3b705f0c7e52bd3776e691640ea Goal/MixedMonoModels.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5f37c76c660cff3d2a0d2726bf38f6c9cd9574a0 Goal/MixedMonoRoutes.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8b1c3a9496b1935d77de06cc826f9e4e8c1cd9b8 Goal/MixedMonoSound.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a42845113f13ddb021faefba0d96a1db43422b14 Goal/MonomorphicCtor.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+1da9e318ac15cadcd1d025d83a4bacc46d553157 Goal/MultiDefaultChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8a20dd92d5f556e7bcc29e9279a8094778d67bf5 Goal/NestedCaseChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+5751f74f230936d97eeeaf66581ac5c071fc06b6 Goal/NormalizedArrowChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+2e0a1a810ff9abfcf226b63524e640a69902a149 Goal/OpenCaptureCaseC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b6b5efc911d36d68b214fcf19a2a11bbbe1bad74 Goal/Order.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+0b3d38b7823526f6bfab37e4ba1faaeb25b832a0 Goal/PaletteWalk.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+63b4371d1d402ef1e1ea8448c4a5dda3cc96c46e Goal/PolarView.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8f8e55c2499bbbabae87a2fadf6110aab5f7d40e Goal/ProducerBranchBounds.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+dc3c9bbacc56dc4eed8fd15cce8bb3127cef6991 Goal/ProjectedFormalChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+6cf300801b3c36c0bc4dcaaf56fc486051735f5f Goal/ProjectionGraph.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+2bd4fe23a1e9a18178544ac0b320b8bd12a565d7 Goal/ProjectionReplayChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b0d5a8777950b1f168058b448f9461d8a20b82da Goal/RecordCoherence.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+d4040a4d431a172325ea7a352e7aa6c30de8b906 Goal/RecordCoherenceChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+4f7008ee508870b279e41597e333799c8df130e3 Goal/RecordDecision.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+748d62a238fe97b4ff3c6e1db5b1f01553c37998 Goal/RecordMeet.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+26349ba5eb99db678e531f66511b114258ef4d4a Goal/RecordMeetChecksC710.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e6c765341af46965734181c39fe7eddc93254da9 Goal/RecordOrder.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+21e71cb2d017e5d81ea5f3c32c5fd9e432f6062a Goal/RecordUnion.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+7bc8ad67620bb71ce06f994653dd9759eb867d85 Goal/RecordUnionChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+addc3dad7482ea9980af86a40296751cc8f20f92 Goal/Records.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+be0a81463b1dc6f0386a84624d03ff045aa41106 Goal/RelayDiagnosticC707.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+df451ddc928e83381af5f03db84c7fafaab4ad7e Goal/RemainingC706.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e8ef038b80c324a9597fff4ede6478805e468bd4 Goal/RemainingC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a22bb94c214e01cfdefa0baaab57db0ad977f467 Goal/RigidJoinChecksC712.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+59f695ae62848f3084fb3f929f7709151a3a2399 Goal/SchemeRelabel.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+d0780e74f2a58afbaa717f6bb81fa98543f36990 Goal/ScopeEquiv.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+69a075e7aa58a3286f7b932f9adc36c7305f7e6a Goal/ScopeRewrite.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e6bdb48ef24d7b1437849786a27fefcf7a57fc98 Goal/SearchChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+534fa888f7d9e81789bb40e0aafc04e1b83e0aad Goal/SharedAlias.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f236294b544f3a9191b89fe04bf4022f7a39199c Goal/SharedCertificate.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+de9fc602e97df5678d1940e041d3806bdea9ca67 Goal/SharedDemandCertificate.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+bcb773749436caa6f4edfb37e8f4cdcfbef78634 Goal/SharedDemandChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+1ad40175904c3732c9d05c3cee76358bed0ac20d Goal/SharedFields.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+70c9bb799fb3a3a56771828a8ad169dc85880291 Goal/SharedGroundModel.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+b177f971713f9c8fe5b84e2ea605f513b70cb40e Goal/SharedHeight.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+bf7f13c16c5d9e16472d887030345cd498f8e080 Goal/SharedInferenceWitness.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+4249ddb8b418a078103936514be155813e0b5cfc Goal/SharedMono.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+2bdf162347acb732922de673ff9c3635b7acb9b1 Goal/SharedMonoCoverage.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f1561bc37bb40534c0a97c029aaa3d9311918741 Goal/SharedMonoLocality.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+ba85bd97861cf8004d8fbca20ee4d6b5d4b382a9 Goal/SharedRecordCertificate.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+45592f8dcf7f6af739b0d2b9408b789ec2c1a80b Goal/SharedSourceChecksC711.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+e5f0588609f35b019eb290c89f4b778e89a584ce Goal/SingleCase.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+80bd9e461bec5e89ef2226d2300397452ec98f6b Goal/Smoke.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+07df428f9271e8edddee8d319b61422827ecd2f9 Goal/SourceModelDepth.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+83471d37599e5e02f12cc04810ac52a3f8c525ed Goal/Spec.lean e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+e09232288394a9687ef0c94f70d2dfa6d2daa308 Goal/SubtypeWitness.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f529e2c1a4d631661070817effec18550dd3e129 Goal/SynthesizeShared.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+40c43ebda2fd1388830efaaa6bbb6af21b9d6268 Goal/TaggedCaseChecksC709.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+db9fdd423d28e3cd5f31cd1007f6aea0ff83c9dc Goal/TypeRelabel.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+f3e05db0e7bb9859ca412c06b877f19ecae9d513 Goal/TypingLayer.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+8692c4d850f502c92e2f465965ad0449d0da0dab Goal/UnionChecksC708.lean 79d6db5f6af8f457474c82f8ef0874f557582026
+a1b91cac5591e659743cf9102d611ed59d57a6b2 README.md e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+5bb22c2b5f5861fc91ce4d1cb9c2515d8074e9de lakefile.toml e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+a6aff065db2882c535684f8c5bcd4f16e9a23915 lean-toolchain e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+
+Public-entrance axiom consumer (same command as above)
+------------------------------------------------------
+import Lean
+import Goal.GraphClosedCallChecksC712
+import Goal.ExecutableAuditC712
+
+set_option warningAsError true
+set_option autoImplicit false
+
+open Lean
+
+run_cmd do
+  let definitions := [
+    `Yulang.Goal.Impl.infer,
+    `Yulang.Goal.ProjectionGraph.SignedPaths.prepare,
+    `Yulang.Goal.GraphNormalize.finishSignedProjection,
+    `Yulang.Goal.GraphNormalize.decision,
+    `Yulang.Goal.LexicalWitness.hasWitness,
+    `Yulang.Goal.MixedMono.inspectLexical,
+    `Yulang.Goal.GraphFreeDemand.arrowBridge]
+  for n in definitions do
+    unless !(Lean.isNoncomputable (← getEnv) n) do throwError "noncomputable entry: {n}"
+    let ax ← collectAxioms n
+    unless (ax.filter (fun m => m != `propext && m != `Quot.sound)).isEmpty do
+      throwError "executable axioms: {n}: {ax}"
+    logInfo m!"SIGNED executable PASS {n}: {ax}"
+
+run_cmd do
+  let theorems := [
+    `Yulang.Goal.ProjectionGraph.SignedPaths.prepare_equisatisfiable,
+    `Yulang.Goal.GraphNormalize.finish_signed_projection_exact,
+    `Yulang.Goal.GraphNormalize.working_exact,
+    `Yulang.Goal.ApplyPrincipal.complete_record,
+    `Yulang.Goal.ApplyPrincipal.projection_packet_has_model,
+    `Yulang.Goal.ApplyPrincipal.complete_normalized_field,
+    `Yulang.Goal.IdentityProjection.shallow_returns_principal,
+    `Yulang.Goal.IdentityProjection.nested_returns_principal,
+    `Yulang.Goal.IdentityProjection.forked_returns_principal,
+    `Yulang.Goal.IdentityProjection.headed_projection_returns_principal,
+    `Yulang.Goal.IdentityProjection.bool_payload_has_no_type,
+    `Yulang.Goal.IdentityProjection.bool_payload_is_rejected,
+    `Yulang.Goal.SignedClash.clash_typed,
+    `Yulang.Goal.SignedClash.signed_clash_returns_principal,
+    `Yulang.Goal.SignedClash.signed_clash_closed_int_has_no_type,
+    `Yulang.Goal.SignedClash.signed_clash_closed_int_rejects,
+    `Yulang.Goal.NominalApply.nominal_application_typed,
+    `Yulang.Goal.NominalApply.nominal_application_returns_principal,
+    `Yulang.Goal.ArrowEndpoint.arrow_endpoint_typed,
+    `Yulang.Goal.ArrowEndpoint.arrow_endpoint_returns_principal,
+    `Yulang.Goal.ArrowEndpoint.reverse_arrow_endpoint_untypable,
+    `Yulang.Goal.ArrowEndpoint.reverse_arrow_endpoint_rejected,
+    `Yulang.Goal.GraphFreeDemand.arrow_bridge_equisatisfiable,
+    `Yulang.Goal.CalledResult.called_result_typed,
+    `Yulang.Goal.CalledResult.called_result_returns_principal,
+    `Yulang.Goal.CalledResult.bad_argument_to_result_untypable,
+    `Yulang.Goal.CalledResult.bad_argument_to_result_rejected]
+  for n in theorems do
+    let ax ← collectAxioms n
+    unless (ax.filter (fun m => m != `propext && m != `Classical.choice && m != `Quot.sound)).isEmpty do
+      throwError "proof axioms: {n}: {ax}"
+    logInfo m!"SIGNED proof PASS {n}: {ax}"
+
+#print axioms Yulang.Goal.main
+
+Independent deterministic generator: projection_oracle.py
+-----------------------------------------------------------------
+from pathlib import Path
+import random,json
+out=Path('verification/oracle');out.mkdir(exist_ok=True)
+rng=random.Random(7140730)
+families=[]
+def ty(t):
+ if isinstance(t,str): return '.'+t
+ row='.nil'
+ for f,child in reversed(list(t.items())): row=f'(.cons {f} {ty(child)} {row})'
+ return f'(.record {row})'
+for test in range(512):
+ n=rng.randrange(3,9)
+ edges=[]
+ for i in range(n-1):
+  for j in range(i+1,n):
+   if rng.randrange(4)!=0:continue
+   edges.append((i,j,rng.choice([None,0,1,2,3])))
+ if not any(l is not None for _,_,l in edges):
+  edges.append((0,n-1,0))
+ i = rng.choice([i for i,j,l in edges if l is not None]) if test%3 else rng.randrange(n)
+ # Independent DFS, not the Lean iteration or forest compiler.
+ def language(k):
+  result=set()
+  for s,d,l in edges:
+   if s!=k:continue
+   downstream=language(d)
+   if l is not None: result.add((l,))
+   result.update((l,)+tail if l is not None else tail for tail in downstream)
+  return result
+ paths=language(i)
+ def make(required):
+  group={}
+  for path in required:
+   if path:group.setdefault(path[0],[]).append(path[1:])
+  return {f:make(rest) if any(rest) else 'int' for f,rest in sorted(group.items())}
+ full=make(paths)
+ if test%5==0: full[7]='bool'
+ bad=make(paths)
+ if paths:
+  chosen=max(paths,key=lambda p:(len(p),p))
+  at=bad
+  for k in chosen[:-1]:at=at[k]
+  del at[chosen[-1]]
+ else:
+  bad='int'
+ def holds(source, path):
+  cur=source
+  for label in path:
+   if cur=='never':return True
+   if not isinstance(cur,dict) or label not in cur:return False
+   cur=cur[label]
+  return True
+ for shape in [full,bad,'never' if test%7==0 else full]:
+  expected=all(holds(shape,path) for path in paths)
+  bounds=[(f'Bound.subtype (.param {f}) (.param {t})' if l is None else
+           f'Bound.subtype (.param {f}) (.record (.cons {l} (.param {t}) .nil))') for f,t,l in edges]
+  bounds.append(f'Bound.accepts {ty(shape)} (.param {i})')
+  families.append(dict(n=n,edges=edges,query=i,source=shape,expected=expected,
+                       written=f'⟨{n},['+', '.join(bounds)+'], .param 0⟩'))
+for i in range(0,len(families),96):
+ s='import Goal.GraphNormalize\nset_option maxRecDepth 8192\nset_option maxHeartbeats 8000000\nopen Yulang.Goal\n'
+ s+=f'def tests : List (Scheme × Bool) := [\n'
+ s+=',\n'.join(f"({row['written']},{str(row['expected']).lower()})" for row in families[i:i+96])
+ s+=']\n#eval tests.length\n#guard tests.all (fun (s,want) => GraphNormalize.decision s == some want)\n'
+ (out/f'Oracle{i//96:02}.lean').write_text(s)
+summary=dict(cases=len(families),positive=sum(a['expected'] for a in families),
+             negative=sum(not a['expected'] for a in families),dags=len(families)//3)
+(out/'summary.json').write_text(json.dumps(summary))
+print(summary)
+
+Independent deterministic generator: terminal_oracle.py
+-----------------------------------------------------------------
+from pathlib import Path
+import random,json
+out=Path('verification/terminal-oracle');out.mkdir(exist_ok=True)
+rng=random.Random(7141212)
+trials=[]
+def syntax(x):
+ if isinstance(x,str):return x
+ fs='.nil'
+ for k,v in reversed(list(x.items())):fs=f'(.cons {k} {syntax(v)} {fs})'
+ return f'(.record {fs})'
+for test in range(384):
+ depth=rng.randint(1,4)
+ layers=[]; n=0
+ for k in range(depth+1):
+  m=rng.randint(1,3)
+  layers.append(list(range(n,n+m)));n+=m
+ edges=[]
+ for di,layer in enumerate(layers):
+  for off,i in enumerate(layer):
+   for j in layer[off+1:]:
+    if rng.randrange(4)==0:edges.append((i,j,None))
+   if di<depth:
+    following=layers[di+1]
+    selected=[j for j in following if rng.randrange(3)==0] or [rng.choice(following)]
+    edges += [(i,j,rng.randrange(3)) for j in selected]
+ # All actual atomic endpoints are on the terminal layer. This keeps
+ # synthesized trees homogeneous in kind at each field depth.
+ head=rng.choice(['.int','.bool','.unit','(.nominal 2)'])
+ roots=set(rng.sample(layers[-1],rng.randint(1,len(layers[-1]))))
+ def queries(i):
+  result={((),head)} if i in roots else set()
+  for s,d,l in edges:
+   if s!=i: continue
+   if l is not None:result.add(((l,),'.any'))
+   result.update((path if l is None else (l,)+path,kind) for path,kind in queries(d))
+  return result
+ query=rng.choice(layers[0])
+ req=queries(query)
+ def shape(reqs):
+  keys={}
+  terminal='.any'
+  for trail,kind in sorted(reqs):
+   if trail: keys.setdefault(trail[0],set()).add((trail[1:],kind))
+   elif kind!='.any':terminal=kind
+  return {k:shape(q) for k,q in keys.items()} if keys else terminal
+ source=shape(req)
+ def observe(s,path,last):
+  for l in path:
+   if s=='.never':return True
+   if not isinstance(s,dict) or l not in s:return False
+   s=s[l]
+  return last=='.any' or s==last or s=='.never'
+ deep=[p for p,h in req if h!='.any']
+ control=shape(req)
+ if deep:
+  chosen=max(deep); at=control
+  for k in chosen[:-1]:at=at[k]
+  at[chosen[-1]]='.bool' if head!='.bool' else '.int'
+ else:
+  chosen=max(p for p,h in req);at=control
+  for k in chosen[:-1]:at=at[k]
+  del at[chosen[-1]]
+ for s in [source,control,'.never']:
+  expected=all(observe(s,p,h) for p,h in req)
+  bounds=[(f'Bound.subtype (.param {i}) (.param {j})' if l is None else
+            f'Bound.subtype (.param {i}) (.record (.cons {l} (.param {j}) .nil))')
+          for i,j,l in edges]
+  bounds.extend((f'Bound.accepts (.param {j}) {head}' if (j+test)%2 else
+         f'Bound.subtype (.param {j}) {head}') for j in sorted(roots))
+  bounds.append(f'Bound.accepts {syntax(s)} (.param {query})')
+  trials.append(('⟨'+str(n)+', ['+', '.join(bounds)+'], .param 0⟩',expected))
+for i in range(0,len(trials),72):
+ s='import Goal.GraphNormalize\nset_option maxRecDepth 8192\nset_option maxHeartbeats 8000000\nopen Yulang.Goal\ndef tests : List (Scheme × Bool) := [\n'
+ s+=',\n'.join(f"({row},{str(positive).lower()})" for row,positive in trials[i:i+72])
+ s+=']\n#eval tests.length\n#guard tests.all (fun (s,want) => GraphNormalize.decision s == some want)\n'
+ (out/f'Terminal{i//72:02}.lean').write_text(s)
+summary=dict(cases=len(trials),positive=sum(v for _,v in trials),negative=sum(not v for _,v in trials),dags=len(trials)//3)
+(out/'summary.json').write_text(json.dumps(summary)); print(summary)
+
+Independent deterministic generator: collision_oracle.py
+-----------------------------------------------------------------
+from pathlib import Path
+import random,json
+rng=random.Random(7140085)
+out=Path('verification/collision');out.mkdir(exist_ok=True)
+cases=[]
+heads=['.int','.bool','.unit','(.nominal 0)','(.nominal 1)']
+def rr(label,ty):return f'(.record (.cons {label} {ty} .nil))'
+def narrow(labels,tail):
+ for l in reversed(labels):tail=rr(l,tail)
+ return tail
+for i in range(128):
+ labels=[rng.randrange(0,5) for _ in range(rng.randrange(1,5))]
+ a,b=rng.sample(heads,2)
+ k=len(labels)-1
+ edges=[f'Bound.subtype (.param {x}) {rr(l,f"(.param {x+1})")}' for x,l in enumerate(labels[:-1])]
+ edges += [f'Bound.subtype (.param {k}) {rr(labels[-1],f"(.param {k+1})")}',
+           f'Bound.subtype (.param {k}) {rr(labels[-1],f"(.param {k+2})")}',
+           f'Bound.accepts (.param {k+1}) {a}',f'Bound.subtype (.param {k+2}) {b}']
+ for tail,expected in [('.never',True),('(.union .never .never)',True),(a,False),(b,False),(f'(.union {a} {b})',False)]:
+  cases.append((f'⟨{k+3},['+', '.join(edges+[f'Bound.accepts {narrow(labels,tail)} (.param 0)'])+'], .param 0⟩',expected))
+ # Changing the terminal label disconnects the atom clash.
+ other=labels[-1]+5
+ diff=edges[:k]+[f'Bound.subtype (.param {k}) {rr(labels[-1],f"(.param {k+1})")}',
+     f'Bound.subtype (.param {k}) {rr(other,f"(.param {k+2})")}']+edges[-2:]
+ ready=f'(.record (.cons {labels[-1]} {a} (.cons {other} {b} .nil)))'
+ cases.append((f'⟨{k+3},['+', '.join(diff+[f'Bound.accepts {narrow(labels[:-1],ready)} (.param 0)'])+'], .param 0⟩',True))
+for n in range(0,len(cases),48):
+ s='import Goal.GraphNormalize\nset_option maxRecDepth 8192\nset_option maxHeartbeats 8000000\nopen Yulang.Goal\ndef tests : List (Scheme × Bool) := [\n'
+ s+=',\n'.join(f"({row},{str(want).lower()})" for row,want in cases[n:n+48])
+ s+=']\n#eval tests.length\n#guard tests.all (fun (s,want) => GraphNormalize.decision s == some want)\n'
+ (out/f'Clash{n//48:02}.lean').write_text(s)
+summary=dict(cases=len(cases),positive=sum(v for _,v in cases),negative=sum(not v for _,v in cases),graphs=len(cases)//6)
+(out/'summary.json').write_text(json.dumps(summary)); print(summary)
+
+Independent deterministic generator: arrow_oracle.py
+-----------------------------------------------------------------
+from pathlib import Path
+import random,json
+rng=random.Random(7140719)
+out=Path('verification/arrow-oracle');out.mkdir(exist_ok=True)
+base=['.never','.any','.int','.bool','.unit','(.nominal 0)','(.nominal 1)']
+arr=lambda d,c: (d,c)
+def rand(depth):
+ if depth==0 or rng.randrange(5)<2:return rng.choice(base)
+ return (rand(depth-1),rand(depth-1))
+def draw(t):
+ return '(.arrow '+draw(t[0])+' '+draw(t[1])+')' if isinstance(t,tuple) else t
+def le(s,t):
+ if s=='.never' or t=='.any':return True
+ if not isinstance(s,tuple) or not isinstance(t,tuple):return s==t
+ return le(t[0],s[0]) and le(s[1],t[1])
+cases=[]
+for i in range(384):
+ q=(rand(2),rand(2))
+ variants=[q, ('.any',q[1]), ('.never',q[1]), (rand(2),rand(2))]
+ for s in variants:
+  expected=le(s,q)
+  l=i%3
+  a=draw(s); b=draw(q)
+  bounds=[f'Bound.subtype (.param 0) (.record (.cons {l} (.param 1) .nil))',
+      (f'Bound.accepts (.param 1) {b}' if i%2 else f'Bound.subtype (.param 1) {b}'),
+      f'Bound.accepts (.record (.cons {l} {a} .nil)) (.param 0)']
+  cases.append((f'⟨{2},['+', '.join(bounds)+'],.param 0⟩',expected))
+for j in range(0,len(cases),96):
+ s='import Goal.GraphNormalize\nset_option maxRecDepth 8192\nset_option maxHeartbeats 10000000\nopen Yulang.Goal\ndef tests : List (Scheme × Bool) := [\n'
+ s+=',\n'.join(f"({row},{str(want).lower()})" for row,want in cases[j:j+96])
+ s+=']\n#eval tests.length\n#guard tests.all (fun (s,want) => GraphNormalize.decision s == some want)\n'
+ (out/f'Arrow{j//96:02}.lean').write_text(s)
+summary=dict(cases=len(cases),positive=sum(v for _,v in cases),negative=sum(not v for _,v in cases),
+   independent_grammar='Any/Never/atoms and nested arrows, recursive contra/co-variance comparator')
+(out/'summary.json').write_text(json.dumps(summary)); print(summary)
+
+Cold replay output (gzip then base64; local paths normalized)
+------------------------------------------------------------
+Decode the lines between BEGIN and END with base64 -d, then gzip -dc.
+BEGIN COLD REPLAY BASE64
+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
+END COLD REPLAY BASE64
