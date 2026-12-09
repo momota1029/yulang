@@ -1292,3 +1292,49 @@ theorem naked_observation_growth_does_not_allow_wrong_variance :
 #print axioms naked_observation_growth_does_not_allow_wrong_variance
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def appliedReturnedIdentity : Expr :=
+  .app returnedIdentity (.lit (.int 1))
+private def calledIntegerResult : Expr :=
+  .app appliedReturnedIdentity (.lit (.bool true))
+
+theorem actual_open_return_goes_back_into_the_common_solver :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ appliedReturnedIdentity).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ calledIntegerResult).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem actual_open_return_typability_exact_controls :
+    (∃ t, Typing ⟨[],[]⟩ appliedReturnedIdentity t) ∧
+    ¬ (∃ t, Typing ⟨[],[]⟩ calledIntegerResult t) := by
+  obtain ⟨can,cannot⟩ := actual_open_return_goes_back_into_the_common_solver
+  exact ⟨(actual_raw_decision_exact _ _ _ can).mp rfl,
+    fun impossible => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ cannot).mpr impossible)⟩
+
+private def twoReturnConsumers (matching : Bool) : Scheme :=
+  ⟨4, [
+    .accepts (.arrow .any (.param 1)) (.param 0),
+    .accepts (.arrow .any .int) (.param 0),
+    .subtype (.param 0) (.arrow .never (.param 2)),
+    .subtype (.param 0) (.arrow .never (.param 3)),
+    .subtype .int (.param 1),
+    .accepts (.param 2) .int,
+    .accepts (.param 3) (if matching then .int else .bool)
+   ],.record (.cons 2 (.param 2) (.cons 3 (.param 3) .nil))⟩
+
+/-- Both full-cast return bounds of one mixed frontier must survive the
+projection into one linked return port, even if only one consumer fails. -/
+theorem exact_open_return_keeps_both_consumers :
+    checkWrittenOutputGraph (twoReturnConsumers true) = some true ∧
+    checkWrittenOutputGraph (twoReturnConsumers false) = some false := by
+  decide +kernel
+
+#print axioms actual_open_return_goes_back_into_the_common_solver
+#print axioms actual_open_return_typability_exact_controls
+#print axioms exact_open_return_keeps_both_consumers
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+

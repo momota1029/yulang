@@ -5,6 +5,7 @@ import Goal.DemandContainment
 import Goal.ExactRecord
 import Goal.SharedFields
 import Goal.GraphDemandStructure
+import Goal.GraphStructural
 import Goal.CloseWrittenType
 import Goal.PolarView
 import Goal.MixedMonoCoverage
@@ -12690,28 +12691,361 @@ theorem eliminate_covariant_port_exact {n : Nat} (i : Fin n) (rows out : List (B
 #print axioms eliminate_covariant_port_exact
 
 
+
+private theorem mirror_call_observations (d : Demand) (p : MonoTy)
+    (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.arrow (mirrorLeast d) (greatestProducerView p) : MonoTy) q ↔
+    Probe.holdsAt c k (.arrow (canonicalLeast d) (canonicalGreat p) : Demand) q := by
+  cases k with
+  | zero =>
+    cases q <;> try rfl
+    case call arg out =>
+      exact and_congr Iff.rfl (greatest_producer_view_exact p c 0 out)
+  | succ k =>
+    cases q <;> try rfl
+    case call arg out =>
+      change ((∀ test, Probe.holdsAt CastTable.empty k (mirrorLeast d) test →
+          Probe.holdsAt c k arg test) ∧ Probe.holdsAt c (k+1) (greatestProducerView p) out) ↔
+        ((∀ test, Probe.holdsAt CastTable.empty k (canonicalLeast d) test →
+          Probe.holdsAt c k arg test) ∧ Probe.holdsAt c (k+1) (canonicalGreat p) out)
+      exact and_congr
+        (forall_congr' fun test => imp_congr_left (least_has_exact_mirror d CastTable.empty k test).symm)
+        (greatest_producer_view_exact p c (k+1) out)
+
+private theorem bridge_call_output_exact (s : MonoTy) (call : CallProfile)
+    (head : callProfile s = some call) (live : producerHeads s ≠ some [])
+    (target : MonoTy) :
+    Subtype (greatestProducerView s) (.arrow .never target) ↔
+    Subtype (greatestProducerView call.output) target := by
+  have best := canonical_greatest s
+  have shape := greatest_demand_for_calls s call head live _ _
+    (canonical_least call.formal) (canonical_greatest call.output)
+  let callable : MonoTy := .arrow (mirrorLeast call.formal) (greatestProducerView call.output)
+  have exactObs (c : CastTable) (k : Nat) (q : Probe) :
+      Probe.holdsAt c k (greatestProducerView s) q ↔ Probe.holdsAt c k callable q :=
+    (greatest_producer_view_exact s c k q).trans
+      (Iff.trans ⟨shape.2 _ best.1 c k q,best.2 _ shape.1 c k q⟩
+        (mirror_call_observations _ _ _ _ _).symm)
+  have into : Subtype (greatestProducerView s) callable :=
+    FunctionOrder.subtype_of_probes (fun c k q => (exactObs c k q).mpr)
+  have out : Subtype callable (greatestProducerView s) :=
+    FunctionOrder.subtype_of_probes (fun c k q => (exactObs c k q).mp)
+  constructor
+  · intro cmp
+    exact FunctionOrder.sub_arrow_result (Order.subtype_trans out cmp)
+  · intro cmp
+    exact Order.subtype_trans into (Order.subtype_trans
+      (FunctionOrder.arrow_domain _ (fun k q _ => FunctionOrder.neverProbe _ k q))
+      (FunctionOrder.arrow_result cmp .never))
+
+private def joinedWritten {n : Nat} : List (Ty (Fin n) .producer) → Ty (Fin n) .producer
+  | [] => .never
+  | x::xs => .union x (joinedWritten xs)
+
+private theorem joined_written_value {n : Nat} (a : Assignment n) (xs : List (Ty (Fin n) .producer)) :
+    (joinedWritten xs).subst a = joinLower (xs.map (fun p => p.subst a)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [joinedWritten,joinLower,Ty.subst,ih]
+
+private def callOutputs {n : Nat} {p : Polarity} :
+    Ty (Fin n) p → Option (List (Ty (Fin n) .producer))
+  | .never => some []
+  | .arrow _ r =>
+    match p with
+    | .producer => some [r]
+    | .demand => none
+  | .union x y => do
+    let l ← callOutputs x
+    let r ← callOutputs y
+    return l ++ r
+  | _ => none
+termination_by structural s => s
+
+private theorem call_outputs_exact {n : Nat} (a : Assignment n) (source : Ty (Fin n) .producer)
+    (out : List (Ty (Fin n) .producer)) (read : callOutputs source = some out) :
+    ∃ v, callProfile (source.subst a) = some v ∧
+      producerHeads (source.subst a) = (if out.isEmpty then some [] else none) ∧
+      ∀ d, Accepts CastTable.empty v.output d ↔ ∀ x ∈ out, Accepts CastTable.empty (x.subst a) d := by
+  cases source with
+  | never =>
+    have eq : out = [] := by simpa [callOutputs,Eq.comm] using read
+    subst out
+    exact ⟨⟨.any,.never⟩,rfl,rfl,fun d => by simp [Order.never_accepts_all_demands]⟩
+  | arrow d p =>
+    have eq : out = [p] := by simpa [callOutputs,Eq.comm] using read
+    subst out
+    exact ⟨⟨d.subst a,p.subst a⟩,rfl,rfl,fun d => by simp⟩
+  | union l r =>
+    cases lhs : callOutputs l with
+    | none => simp [callOutputs,lhs] at read
+    | some ls =>
+      cases rhs : callOutputs r with
+      | none => simp [callOutputs,lhs,rhs] at read
+      | some rs =>
+        have eq : ls ++ rs = out := by simpa [callOutputs,lhs,rhs] using read
+        subst out
+        obtain ⟨vl,vhl,hl,acl⟩ := call_outputs_exact a l ls lhs
+        obtain ⟨vr,vhr,hr,acr⟩ := call_outputs_exact a r rs rhs
+        refine ⟨⟨.inter vl.formal vr.formal,.union vl.output vr.output⟩,?_,?_,?_⟩
+        · simp [Ty.subst,callProfile,vhl,vhr]
+        · rw [Ty.subst,producerHeads,hl,hr]
+          cases ls <;> cases rs <;> rfl
+        · intro d
+          rw [Order.accepts_union_iff,acl,acr,List.forall_mem_append]
+  | param | any | bool | int | unit | nominal | record => simp [callOutputs] at read
+termination_by sizeOf source
+
+private theorem greatest_views_agree {p q : MonoTy}
+    (same : ∀ d, Accepts CastTable.empty p d ↔ Accepts CastTable.empty q d)
+    (c : CastTable) (k : Nat) (probe : Probe) :
+    Probe.holdsAt c k (greatestProducerView p) probe ↔
+    Probe.holdsAt c k (greatestProducerView q) probe := by
+  have left := canonical_greatest p
+  have right := canonical_greatest q
+  exact (greatest_producer_view_exact _ _ _ _).trans
+    (Iff.trans ⟨right.2 _ ((same _).mp left.1) c k probe,left.2 _ ((same _).mpr right.1) c k probe⟩
+      (greatest_producer_view_exact _ _ _ _).symm)
+
+private theorem list_call_bridge_exact {n : Nat} (a : Assignment n)
+    (inputs outputs : List (Ty (Fin n) .producer)) (seen : callOutputs (joinedWritten inputs) = some outputs)
+    (r : MonoTy) :
+    Subtype (signedCutBridge (inputs.map (fun t => t.subst a))) (.arrow .never r) ↔
+      Subtype (signedCutBridge (outputs.map (fun t => t.subst a))) r := by
+  obtain ⟨profile,shape,heads,receives⟩ := call_outputs_exact a (joinedWritten inputs) outputs seen
+  rw [joined_written_value] at shape heads
+  let u := joinLower (inputs.map (fun t => t.subst a))
+  let v := joinLower (outputs.map (fun t => t.subst a))
+  by_cases noOut : outputs.isEmpty = true
+  · have empty : outputs = [] := List.isEmpty_iff.mp noOut
+    subst outputs
+    have anyProbe (c : CastTable) (k : Nat) (q : Probe) : Probe.holdsAt c k (greatestProducerView u) q := by
+      apply (greatest_producer_view_exact u c k q).mpr
+      exact (canonical_greatest u).2 _ (greatest_bottom u heads).1 _ _ _ (FunctionOrder.neverProbe _ _ _)
+    exact ⟨fun _ => empty_signed_cut_bridge ▸ Order.never_is_bottom _,
+      fun _ => FunctionOrder.subtype_of_probes (fun c k q _ => anyProbe c k q)⟩
+  · have live : producerHeads u ≠ some [] := by
+      change producerHeads u = (if outputs.isEmpty then some [] else none) at heads
+      rw [heads]
+      simp [noOut]
+    have obs := greatest_views_agree (show ∀ d, Accepts CastTable.empty profile.output d ↔ Accepts CastTable.empty v d from
+      fun d => (receives d).trans (Iff.trans (forall_mapped outputs (fun t => t.subst a) (fun t => Accepts CastTable.empty t d)).symm (join_lower_exact _ _).symm))
+    have eq : Subtype (greatestProducerView profile.output) r ↔ Subtype (greatestProducerView v) r := by
+      constructor
+      · exact Order.subtype_trans (FunctionOrder.subtype_of_probes (fun c k q => (obs c k q).mp))
+      · exact Order.subtype_trans (FunctionOrder.subtype_of_probes (fun c k q => (obs c k q).mpr))
+    exact (bridge_call_output_exact u profile shape live r).trans eq
+
+
+private theorem joined_written_away {n : Nat} (i : Fin n) (xs : List (Ty (Fin n) .producer))
+    (safe : ∀ t ∈ xs, skipsSlot i t = true) : skipsSlot i (joinedWritten xs) = true := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    change (skipsSlot i x && skipsSlot i (joinedWritten xs)) = true
+    exact Bool.and_eq_true_iff.mpr ⟨safe x List.mem_cons_self,
+      ih (fun t mem => safe t (List.mem_cons_of_mem _ mem))⟩
+
+private theorem call_outputs_away {n : Nat} (i : Fin n) (s : Ty (Fin n) .producer)
+    (out : List (Ty (Fin n) .producer)) (read : callOutputs s = some out) (safe : skipsSlot i s = true) :
+    ∀ t ∈ out, skipsSlot i t = true := by
+  cases s with
+  | never =>
+    have eq : out = [] := by simpa [callOutputs,Eq.comm] using read
+    subst out
+    exact fun _ no => False.elim (List.not_mem_nil no)
+  | arrow d p =>
+    have eq : out = [p] := by simpa [callOutputs,Eq.comm] using read
+    subst out
+    intro t used
+    have eq := List.mem_singleton.mp used
+    subst t
+    change (skipsSlot i d && skipsSlot i p) = true at safe
+    exact (Bool.and_eq_true_iff.mp safe).2
+  | union l r =>
+    cases lhs : callOutputs l with
+    | none => simp [callOutputs,lhs] at read
+    | some ls =>
+      cases rhs : callOutputs r with
+      | none => simp [callOutputs,lhs,rhs] at read
+      | some rs =>
+        have eq : ls ++ rs = out := by simpa [callOutputs,lhs,rhs] using read
+        subst out
+        change (skipsSlot i l && skipsSlot i r) = true at safe
+        obtain ⟨a,b⟩ := Bool.and_eq_true_iff.mp safe
+        intro t used
+        rcases List.mem_append.mp used with h | h
+        · exact call_outputs_away i l ls lhs a t h
+        · exact call_outputs_away i r rs rhs b t h
+  | param | any | bool | int | unit | nominal | record => simp [callOutputs] at read
+termination_by sizeOf s
+
+private def bottomCallTargets {n : Nat} : List (Ty (Fin n) .producer) → Option (List (Ty (Fin n) .producer))
+  | [] => some []
+  | .arrow .never output :: rest => (bottomCallTargets rest).map (List.cons output)
+  | _::_ => none
+
+private theorem bottom_call_targets_written {n : Nat} (qs ts : List (Ty (Fin n) .producer))
+    (read : bottomCallTargets qs = some ts) :
+    ts.map (fun t => Ty.arrow .never t) = qs := by
+  induction qs generalizing ts with
+  | nil =>
+    have eq : ts = [] := by simpa [bottomCallTargets,Eq.comm] using read
+    subst ts
+    rfl
+  | cons q qs ih =>
+    cases q <;> (try simp [bottomCallTargets] at read)
+    rename_i d p
+    cases d <;> simp [bottomCallTargets] at read
+    obtain ⟨tail,more,rfl⟩ := read
+    simp [ih tail more]
+
+private theorem grid_scoped {n : Nat} {α β : Type} (i : Fin n) (write : α → β → Bound (Fin n))
+    (xs : List α) (ys : List β)
+    (safe : ∀ x ∈ xs, ∀ y ∈ ys, skipsBoundSlot i (write x y) = true) :
+    ∀ r ∈ grid write xs ys, skipsBoundSlot i r = true := by
+  intro r used
+  obtain ⟨x,h,tail⟩ := List.mem_flatMap.mp used
+  obtain ⟨y,j,rfl⟩ := List.mem_map.mp tail
+  exact safe x h y j
+
+private theorem project_base_scoped {n : Nat} (i : Fin n) (f : Frontier n)
+    (scopedOk : f.scoped i) :
+    ∀ r ∈ f.projectBase, skipsBoundSlot i r = true := by
+  simp only [Frontier.projectBase,List.forall_mem_append]
+  exact ⟨⟨⟨scopedOk.1,grid_scoped _ _ _ _
+        (fun p hp q hq => Bool.and_eq_true_iff.mpr ⟨scopedOk.2.1 p hp,scopedOk.2.2.2.1 q hq⟩)⟩,
+      grid_scoped _ _ _ _
+        (fun p hp d hd => Bool.and_eq_true_iff.mpr ⟨scopedOk.2.1 p hp,scopedOk.2.2.2.2 d hd⟩)⟩,
+      grid_scoped _ _ _ _
+        (fun p hp d hd => Bool.and_eq_true_iff.mpr ⟨scopedOk.2.2.1 p hp,scopedOk.2.2.2.2 d hd⟩)⟩
+
+private def returnedFrontier {n : Nat} (f : Frontier n)
+    (bs qs : List (Ty (Fin n) .producer)) : Frontier n :=
+  ⟨f.projectBase,[],bs,qs,[]⟩
+
+private theorem returned_frontier_scoped {n : Nat} (i : Fin n) (f : Frontier n)
+    (valid : f.scoped i) (bs qs : List (Ty (Fin n) .producer))
+    (arg : callOutputs (joinedWritten f.b) = some bs) (out : bottomCallTargets f.q = some qs) :
+    (returnedFrontier f bs qs).scoped i := by
+  refine ⟨project_base_scoped i f valid,fun _ h => False.elim (List.not_mem_nil h),?_,?_,
+    fun _ h => False.elim (List.not_mem_nil h)⟩
+  · exact call_outputs_away i _ bs arg (joined_written_away i f.b valid.2.2.1)
+  · intro t used
+    have before : Ty.arrow .never t ∈ f.q :=
+      (bottom_call_targets_written f.q qs out) ▸ List.mem_map_of_mem used
+    have yes := valid.2.2.2.1 _ before
+    change (true && skipsSlot i t) = true at yes
+    exact (Bool.and_eq_true_iff.mp yes).2
+
+private theorem returned_frontier_exact {n : Nat} (f : Frontier n)
+    (bs qs : List (Ty (Fin n) .producer))
+    (arg : callOutputs (joinedWritten f.b) = some bs) (out : bottomCallTargets f.q = some qs)
+    (a : Assignment n) :
+    (returnedFrontier f bs qs).exposed a ↔ f.exposed a := by
+  rw [exposed_iff,exposed_iff]
+  have keep : (returnedFrontier f bs qs).projectBase = f.projectBase := by
+    simp [Frontier.projectBase,returnedFrontier,grid]
+  rw [keep,← bottom_call_targets_written f.q qs out,forall_mapped]
+  exact and_congr_right (fun _ => forall_congr' (fun t => forall_congr' (fun _ =>
+    (list_call_bridge_exact a f.b bs arg (t.subst a)).symm)))
+
+private def returnedRows {n : Nat} (i : Fin n) (f : Frontier n)
+    (bs qs : List (Ty (Fin n) .producer)) : List (Bound (Fin n)) :=
+  f.projectBase ++ bs.map (fun p => Bound.accepts p (.param i)) ++ qs.map (fun q => Bound.subtype (.param i) q)
+
+private theorem returned_rows_hold {n : Nat} (i : Fin n) (f : Frontier n)
+    (bs qs : List (Ty (Fin n) .producer)) (a : Assignment n) :
+    (∀ r ∈ returnedRows i f bs qs, Apply.Holds a r) ↔ (returnedFrontier f bs qs).localValid i a := by
+  simp only [returnedRows,List.forall_mem_append,Frontier.localValid,returnedFrontier,
+    forall_mapped,Apply.Holds,Ty.subst,and_assoc,List.not_mem_nil,false_implies,implies_true,true_and,and_true]
+
+/-- Transport the strongest full-cast accepting bridge through the entire
+common call-output frontier. Multiple callers and requested return types
+share one return boundary; arguments are bottom in these subtype rows. -/
+def eliminateCallOutputPort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) := do
+  let parts ← allCutPieces i rows
+  let f := summarize parts
+  if f.q.isEmpty then none
+  else do
+    let bs ← callOutputs (joinedWritten f.b)
+    let qs ← bottomCallTargets f.q
+    return returnedRows i f bs qs
+
+theorem eliminate_call_output_port_exact {n : Nat} (i : Fin n)
+    (rows result : List (Bound (Fin n))) (read : eliminateCallOutputPort i rows = some result) :
+    RowsSatisfiable result ↔ RowsSatisfiable rows := by
+  cases got : allCutPieces i rows with
+  | none => simp [eliminateCallOutputPort,got] at read
+  | some parts =>
+    let f := summarize parts
+    have scopedOk := summarize_scoped i parts (cut_pieces_exact i rows parts got).2
+    simp only [eliminateCallOutputPort,got] at read
+    change (if f.q.isEmpty = true then none else
+      (callOutputs (joinedWritten f.b)).bind (fun bs =>
+        (bottomCallTargets f.q).bind (fun qs => some (returnedRows i f bs qs)))) = some result at read
+    by_cases noTargets : f.q.isEmpty = true
+    · rw [ite_eq_left noTargets] at read
+      contradiction
+    · rw [ite_eq_right noTargets] at read
+      cases bRead : callOutputs (joinedWritten f.b) with
+      | none => simp [bRead] at read
+      | some bs =>
+        cases qRead : bottomCallTargets f.q with
+        | none => simp [bRead,qRead] at read
+        | some qs =>
+          have equals : returnedRows i f bs qs = result := by simpa [bRead,qRead] using read
+          subst result
+          unfold RowsSatisfiable
+          calc
+            (∃ a : Assignment n, Intro.Compatible a ∧ ∀ row ∈ returnedRows i f bs qs, Apply.Holds a row) ↔
+                ∃ a : Assignment n, Intro.Compatible a ∧ (returnedFrontier f bs qs).localValid i a :=
+              exists_congr (fun a => and_congr_right (fun _ => returned_rows_hold i f bs qs a))
+            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ (returnedFrontier f bs qs).exposed a :=
+              frontier_exact i _ (returned_frontier_scoped i f scopedOk bs qs bRead qRead)
+            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ f.exposed a :=
+              exists_congr (fun a => and_congr_right (fun _ => returned_frontier_exact f bs qs bRead qRead a))
+            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ f.localValid i a :=
+              (frontier_exact i f scopedOk).symm
+            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ∀ row ∈ rows, Apply.Holds a row :=
+              exists_congr (fun a => and_congr_right (fun _ => (cut_read_holds i rows parts got a).symm))
+
+#print axioms eliminateCallOutputPort
+#print axioms eliminate_call_output_port_exact
+
 private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
     Option (List (Bound (Fin n))) :=
-  (eliminatePort i rows).orElse (fun _ => eliminateCovariantPort i rows)
+  (eliminatePort i rows).orElse (fun _ =>
+    (eliminateCovariantPort i rows).orElse (fun _ => eliminateCallOutputPort i rows))
 
 private theorem elimination_step_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
     (read : eliminationStep i rows = some out) :
     RowsSatisfiable out ↔ RowsSatisfiable rows := by
   cases direct : eliminatePort i rows with
-  | none => exact eliminate_covariant_port_exact _ _ _ (by simpa [eliminationStep,direct] using read)
+  | none =>
+    cases variance : eliminateCovariantPort i rows with
+    | none => exact eliminate_call_output_port_exact _ _ _ (by simpa [eliminationStep,direct,variance] using read)
+    | some result =>
+      have same : result = out := by simpa [eliminationStep,direct,variance] using read
+      subst out
+      exact eliminate_covariant_port_exact _ _ _ variance
   | some reduced =>
     have same : reduced = out := by simpa [eliminationStep,direct] using read
     subst out
     exact eliminate_port_exact _ _ _ direct
 
 private def reshape {n : Nat} (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
-  (factorClosedComparisons ⟨n,rows,.unit⟩).bounds
+  (factorClosedComparisons (GraphStructural.view ⟨n,rows,.unit⟩)).bounds
 
 private theorem reshape_exact {n : Nat} (rows : List (Bound (Fin n))) :
-    RowsSatisfiable (reshape rows) ↔ RowsSatisfiable rows :=
-  (rows_satisfiable_exact (factorClosedComparisons ⟨n,rows,.unit⟩)).trans
-    ((exists_congr (factor_closed_comparisons_exact ⟨n,rows,.unit⟩)).trans
-      (rows_satisfiable_exact ⟨n,rows,.unit⟩).symm)
+    RowsSatisfiable (reshape rows) ↔ RowsSatisfiable rows := by
+  let initial : Scheme := ⟨n,rows,.unit⟩
+  let openRows := GraphStructural.view initial
+  exact (rows_satisfiable_exact (factorClosedComparisons openRows)).trans
+    ((exists_congr (factor_closed_comparisons_exact openRows)).trans
+      ((exists_congr (GraphStructural.same_instances initial)).trans
+        (rows_satisfiable_exact initial).symm))
 
 private def takeCut {n : Nat} (rows : List (Bound (Fin n))) :
     List (Fin n) → Option (List (Fin n) × List (Bound (Fin n)))
@@ -12820,7 +13154,7 @@ The inference certificate and principal result still use the original scheme. -/
 def prepareOutputDecision (s : Scheme) : Scheme :=
   let base := prepareWrittenOutput s
   if (readOutputNetwork base).isSome then base
-  else factorClosedOrigins (SignedCut.prepare base)
+  else factorClosedOrigins (SignedCut.prepare (GraphStructural.view base))
 
 theorem prepare_output_decision_keeps_readable (s : Scheme)
     (ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true) :
@@ -12833,8 +13167,9 @@ theorem prepare_output_decision_exact (s : Scheme) :
   · simpa only [prepareOutputDecision,ready,ite_true] using
       exists_congr (prepare_written_output_exact s)
   · simpa only [prepareOutputDecision,ready,Bool.false_eq_true,ite_false] using
-      (exists_congr (factor_closed_origins_exact (SignedCut.prepare (prepareWrittenOutput s)))).trans
-        ((SignedCut.prepare_exists_exact _).trans (exists_congr (prepare_written_output_exact s)))
+      (exists_congr (factor_closed_origins_exact (SignedCut.prepare (GraphStructural.view (prepareWrittenOutput s))))).trans
+        ((SignedCut.prepare_exists_exact _).trans
+          ((exists_congr (GraphStructural.same_instances _)).trans (exists_congr (prepare_written_output_exact s))))
 
 /-- Read the residual into the common signed graph and use its one
 constructive decision. Cut normalization is not an inference branch. -/
