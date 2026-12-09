@@ -435,8 +435,9 @@ def SourceVerdict.scheme? : SourceVerdict → Option Scheme
   | .inferred s => some s
   | .impossible | .inconclusive => none
 
-/-- Compute the original lexical packet once. The independent grammar
-is checked only on exact negative outcomes, never on successful terms. -/
+/-- Both outcome signs are exact for a completed mixed packet. Use no
+second source recognizer before accepting a negative decision. A failed
+witness candidate remains inconclusive. -/
 def inspectLexical (env : Env) (source : Expr) : SourceVerdict :=
   match emit (n := bodyWidth env source) env (bank env source) [] 0 source with
   | none => .inconclusive
@@ -445,7 +446,7 @@ def inspectLexical (env : Env) (source : Expr) : SourceVerdict :=
       let s : Scheme := ⟨bodyWidth env source,p.bounds,p.body⟩
       match LexicalWitness.inspect s with
       | .inl true | .inr true => .inferred s
-      | .inl false => if plainCheck env [] source then .impossible else .inconclusive
+      | .inl false => .impossible
       | .inr false => .inconclusive
     else .inconclusive
 
@@ -459,8 +460,7 @@ theorem inspectLexical_projection (env : Env) (source : Expr) :
     · simp [inspectLexical,computed,runLexical,closed,SourceVerdict.scheme?]
     · cases verdict : LexicalWitness.inspect s with
       | inl b =>
-        cases b <;> cases checked : plainCheck env [] source <;>
-          simp [inspectLexical,computed,closed,verdict,s,runLexical,LexicalWitness.hasWitness,checked,SourceVerdict.scheme?]
+        cases b <;> simp [inspectLexical,computed,closed,verdict,s,runLexical,LexicalWitness.hasWitness,SourceVerdict.scheme?]
       | inr b =>
         cases b <;> simp [inspectLexical,computed,closed,verdict,s,runLexical,LexicalWitness.hasWitness,SourceVerdict.scheme?]
 
@@ -478,13 +478,7 @@ theorem inspectLexical_impossible (env : Env) (source : Expr)
       | inr answer => cases answer <;> simp [inspectLexical,emitted,closed,verdict,s] at no
       | inl answer =>
         cases answer
-        · have checked : plainCheck env [] source = true := by
-            cases claim : plainCheck env [] source <;>
-              simp [inspectLexical,emitted,closed,verdict,s,claim] at no ⊢
-          have form := (plainCheck_exact env source []).mp checked
-          obtain ⟨actual,u,ready,_,model,_⟩ := typed_plain_has_ground_model env source type form typed
-          have same : actual = packet := Option.some.inj (ready.symm.trans emitted)
-          subst actual
+        · obtain ⟨u,model,_⟩ := emittedLexical_covers env source packet emitted type typed
           exact LexicalWitness.inspect_exact_negative s verdict ⟨u,model⟩
         · simp [inspectLexical,emitted,closed,verdict,s] at no
 

@@ -83,7 +83,10 @@ theorem checked_emission_reaches_public_lambda (env : Env) (body : Expr) (s : Sc
       have good : packet.needs = [] ∧
           (⟨MixedMono.bodyWidth env (.lam body),packet.bounds,packet.body⟩ : Scheme) = s := by
         simpa [raw,got] using emitted
-      simp [MixedMono.runLexical,got,good.1,good.2,LexicalWitness.priority_preserves_result,LexicalWitness.previousCandidateOrder,guard]
+      have yes : LexicalWitness.hasWitness s = true := by
+        apply LexicalWitness.legacy_acceptance_preserved
+        simp [LexicalWitness.previousCandidateOrder,guard]
+      simp [MixedMono.runLexical,got,good.1,good.2,yes]
   obtain ⟨out,checked⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda _ _ _ mixed
   cases init : Impl.inferFast env (.lam body) with
   | ok previous => exact ⟨previous,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init])⟩

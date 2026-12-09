@@ -52,8 +52,10 @@ theorem actual_local_tagged_result :
     ∃ scheme, Impl.infer env localMatch = .ok scheme ∧
       ∀ t, Typing env localMatch t → ∃ u, scheme.Instance u ∧ Subtype u t := by
   have yes : ∃ scheme, Impl.infer env localMatch = .ok scheme := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
+    have ran : succeeds localMatch = true := by decide +kernel
+    cases actual : Impl.infer env localMatch with
+    | error why => simp [succeeds,actual] at ran
+    | ok result => exact ⟨result,rfl⟩
   obtain ⟨s,returned⟩ := yes
   exact ⟨s,returned,ApplyPrincipal.returned_is_principal env _ s returned⟩
 

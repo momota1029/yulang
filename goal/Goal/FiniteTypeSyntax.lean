@@ -8,7 +8,8 @@ import Goal.GraphDemandStructure
 import Goal.GraphStructural
 import Goal.CloseWrittenType
 import Goal.PolarView
-import Goal.MixedMonoCoverage
+import Goal.FiniteGraphPacket
+import Goal.ProjectionGraph
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -2420,24 +2421,7 @@ theorem call_bridge_gap_has_no_model : ¬ ∃ t, callBridgeGap.Instance t := by
 
 end Yulang.Goal.ConstraintLanguage
 
-namespace Yulang.Goal.ConstraintLanguage
 
-/-- Connect the unchanged front end to the general saturation statement
-without first asking the old heuristic witness checker for approval.
-Coverage is conditional only on raw emission, not a successful solve. -/
-theorem mixed_emission_has_saturated_model (env : Env) (term : Expr) (bank n : Nat)
-    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank)
-    (packet : Lexical.Packet n) (emitted : MixedMono.emit env bank [] 0 term = some packet)
-    (target : MonoTy) (typed : Typing env term target) :
-    let raw : Scheme := ⟨n,packet.bounds,packet.body⟩
-    ∃ a : Assignment n, Model (saturate raw) a ∧ Subtype (raw.body.subst a) target := by
-  let base : Assignment n := fun _ _ => .any
-  have stable : MixedMono.FrameStability [] base 0 := by intro _ _ _ _ _ before; simp at before
-  obtain ⟨a,found,below⟩ := MixedMono.covers bank n bankEnough typed [] [] base 0 0 packet
-    .base (Nat.le_refl _) Intro.anyCompatible stable emitted True.intro
-  exact ⟨a,(saturate_model_exact _ _).mpr ((model_exact _ _).mpr ⟨found.compatible,found.bounds⟩),below⟩
-
-end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
 
@@ -14052,7 +14036,10 @@ theorem eliminate_recursive_port_exact {n : Nat} (i : Fin n) (old out : List (Bo
 
 
 private def isIdentityRelay {n : Nat} (i : Fin n) (r : Bound (Fin n)) : Bool :=
-  (recursiveFormal i r).any (fun p => slotName p.val == some i)
+  (recursiveFormal i r).any (fun p =>
+    match slotName p.val with
+    | some j => Nat.beq j.val i.val
+    | none => false)
 
 private theorem identity_relay_written {n : Nat} (i : Fin n) (r : Bound (Fin n))
     (hit : isIdentityRelay i r = true) :
@@ -14060,7 +14047,12 @@ private theorem identity_relay_written {n : Nat} (i : Fin n) (r : Bound (Fin n))
   cases read : recursiveFormal i r with
   | none => simp [isIdentityRelay,read] at hit
   | some q =>
-    have same : slotName q.val = some i := by simpa [isIdentityRelay,read] using hit
+    have same : slotName q.val = some i := by
+      cases named : slotName q.val with
+      | none => simp [isIdentityRelay,read,named] at hit
+      | some j =>
+        have equal : j.val = i.val := by simpa [isIdentityRelay,read,named] using hit
+        rw [Fin.ext equal]
     rw [q.property.1,slot_name_exact same]
     rfl
 
@@ -14160,33 +14152,39 @@ private theorem open_return_cut_exact {n : Nat} (i : Fin n) (rows : List (Bound 
         ⟨a .producer i,a .demand i,coherent i,need,cycle,(forall_mapped _ _ _).mpr base.2.2.1⟩
     exact ⟨a,coherent,(relay_pressure_holds f surface a).mpr ⟨base.1,after⟩⟩
 
-private def certifiedOpenReturn {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
-    Option {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows} := do
-  if seen : rows.any (isIdentityRelay i) = true then
-    let known ← (allCutPieces i (otherRelayRows i rows)).attach
-    let f := summarize known.val
-    if shape : f.a.isEmpty = true ∧ f.q.isEmpty = true ∧
-        returnPressureSurface (combineDemands f.d) = true then
-      return ⟨relayPressureRows f,open_return_cut_exact i rows known.val known.property
-        (List.any_eq_true.mp seen) (List.isEmpty_iff.mp shape.1) (List.isEmpty_iff.mp shape.2.1) shape.2.2⟩
+
+/-- Eliminate an open recursive return port by its written finite test.
+The executable result contains no proof of satisfiability. -/
+def eliminateOpenRecursivePort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) := do
+  if rows.any (isIdentityRelay i) then
+    let parts ← allCutPieces i (otherRelayRows i rows)
+    let f := summarize parts
+    if f.a.isEmpty && f.q.isEmpty && returnPressureSurface (combineDemands f.d) then
+      some (relayPressureRows f)
     else none
   else none
-
-/-- Remove a relay slot carrying the same input/output pair, even if the
-required call arguments themselves are still open. The residual records
-the joint symbolic acceptances on the same written argument expressions. -/
-def eliminateOpenRecursivePort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
-    Option (List (Bound (Fin n))) :=
-  (certifiedOpenReturn i rows).map _root_.Subtype.val
 
 theorem eliminate_open_recursive_port_exact {n : Nat} (i : Fin n) (old out : List (Bound (Fin n)))
     (read : eliminateOpenRecursivePort i old = some out) :
     RowsSatisfiable out ↔ RowsSatisfiable old := by
-  cases found : certifiedOpenReturn i old with
-  | none => simp [eliminateOpenRecursivePort,found] at read
-  | some proof =>
-    have eq : proof.val = out := by simpa [eliminateOpenRecursivePort,found] using read
-    exact eq ▸ proof.property
+  cases has : old.any (isIdentityRelay i) with
+  | false => simp [eliminateOpenRecursivePort,has] at read
+  | true =>
+    cases found : allCutPieces i (otherRelayRows i old) with
+    | none => simp [eliminateOpenRecursivePort,has,found] at read
+    | some parts =>
+      simp only [eliminateOpenRecursivePort,has,ite_true,found] at read
+      dsimp at read
+      split at read
+      · rename_i shape
+        have eq := Option.some.inj read
+        subst out
+        obtain ⟨both,surface⟩ := Bool.and_eq_true_iff.mp shape
+        obtain ⟨a,q⟩ := Bool.and_eq_true_iff.mp both
+        exact open_return_cut_exact i old parts found (List.any_eq_true.mp has)
+          (List.isEmpty_iff.mp a) (List.isEmpty_iff.mp q) surface
+      · contradiction
 
 #print axioms eliminateOpenRecursivePort
 #print axioms eliminate_open_recursive_port_exact
@@ -14256,39 +14254,102 @@ theorem eliminate_closed_pressure_port_exact {n : Nat} (i : Fin n) (old out : Li
 #print axioms eliminate_closed_pressure_port_exact
 
 
-private abbrev ProvenResidual {n : Nat} (rows : List (Bound (Fin n))) :=
-  {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows}
 
 private def plainCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
-    Option (ProvenResidual rows) :=
-  ((eliminatePort i rows).attach.map (fun p => ⟨p.val,eliminate_port_exact _ _ _ p.property⟩)).orElse
-    (fun _ => ((eliminateCovariantPort i rows).attach.map (fun p =>
-      ⟨p.val,eliminate_covariant_port_exact _ _ _ p.property⟩)).orElse
-      (fun _ => (eliminateCallOutputPort i rows).attach.map (fun p =>
-        ⟨p.val,eliminate_call_output_port_exact _ _ _ p.property⟩)))
+    Option (List (Bound (Fin n))) :=
+  (eliminatePort i rows).orElse (fun _ =>
+    (eliminateCovariantPort i rows).orElse (fun _ => eliminateCallOutputPort i rows))
 
+private def laterCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  (eliminateOpenRecursivePort i rows).orElse (fun _ =>
+    (eliminateRecursivePort i rows).orElse (fun _ =>
+    (eliminateClosedPressurePort i rows).orElse (fun _ => eliminateUnpressuredPort i rows)))
+
+private theorem either_exact {n : Nat} (rows : List (Bound (Fin n)))
+    (first : Option (List (Bound (Fin n)))) (other : Unit → Option (List (Bound (Fin n))))
+    (fexact : ∀ q, first = some q → (RowsSatisfiable q ↔ RowsSatisfiable rows))
+    (oexact : ∀ q, other () = some q → (RowsSatisfiable q ↔ RowsSatisfiable rows))
+    (out : List (Bound (Fin n))) (seen : first.orElse other = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable rows := by
+  cases first with
+  | none => exact oexact out seen
+  | some q => exact fexact out seen
+
+private theorem plain_cut_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
+    (hit : plainCut i rows = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable rows :=
+  either_exact _ _ _ (eliminate_port_exact i rows)
+    (either_exact _ _ _ (eliminate_covariant_port_exact i rows)
+      (eliminate_call_output_port_exact i rows)) _ hit
+
+private theorem later_cut_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
+    (hit : laterCut i rows = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable rows :=
+  either_exact _ _ _ (eliminate_open_recursive_port_exact i rows)
+    (either_exact _ _ _ (eliminate_recursive_port_exact i rows)
+      (either_exact _ _ _ (eliminate_closed_pressure_port_exact i rows)
+        (eliminate_unpressured_port_exact i rows))) _ hit
+
+private def sameSlot {n : Nat} (i j : Fin n) : Bool := Nat.beq i.val j.val
+
+private theorem same_slot_exact {n : Nat} (i j : Fin n) :
+    sameSlot i j = true ↔ i = j := by
+  constructor
+  · intro h
+    exact Fin.ext (by simpa [sameSlot] using h)
+  · rintro rfl
+    simp [sameSlot]
+
+private def slotActive {n : Nat} (i : Fin n) (active : List (Fin n)) : Bool :=
+  active.any (sameSlot i)
+
+private theorem slot_active_exact {n : Nat} (i : Fin n) (active : List (Fin n)) :
+    slotActive i active = true ↔ i ∈ active := by
+  simp only [slotActive,List.any_eq_true,same_slot_exact]
+  exact ⟨fun ⟨j,mem,eq⟩ => eq.symm ▸ mem, fun mem => ⟨i,mem,rfl⟩⟩
+
+private def pairedCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (active : List (Fin n)) : Option (Fin n × List (Bound (Fin n))) := do
+  let cut ← certifiedSharedCallCut i rows
+  if slotActive cut.val.1 active then some cut.val else none
+
+/-- Return only the consumed slot and residual rows. Correctness,
+including existence of coherent models, is a separate theorem below. -/
 private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
-    (active : List (Fin n)) :
-    Option ({j : Fin n // j ∈ active} × ProvenResidual rows) := do
-  if h : i ∈ active then
-    match plainCut i rows with
-    | some proof => some (⟨i,h⟩,proof)
-    | none =>
-      let paired : Option ({j : Fin n // j ∈ active} × ProvenResidual rows) := do
-        let cut ← certifiedSharedCallCut i rows
-        if formal : cut.val.1 ∈ active then
-          some (⟨cut.val.1,formal⟩,⟨cut.val.2,cut.property⟩)
-        else none
-      paired.orElse (fun _ =>
-        ((certifiedOpenReturn i rows).map (fun q => (⟨i,h⟩,q))).orElse (fun _ =>
-        ((eliminateRecursivePort i rows).attach.map
-          (fun q => (⟨i,h⟩,⟨q.val,eliminate_recursive_port_exact _ _ _ q.property⟩))).orElse
-        (fun _ => ((eliminateClosedPressurePort i rows).attach.map
-          (fun q => (⟨i,h⟩,⟨q.val,eliminate_closed_pressure_port_exact _ _ _ q.property⟩))).orElse
-        (fun _ => (eliminateUnpressuredPort i rows).attach.map
-          (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩))))))
+    (active : List (Fin n)) : Option (Fin n × List (Bound (Fin n))) :=
+  if slotActive i active then
+    ((plainCut i rows).map (fun next => (i,next))).orElse (fun _ =>
+      (pairedCut i rows active).orElse (fun _ => (laterCut i rows).map (fun next => (i,next))))
   else none
 
+private theorem elimination_step_exact {n : Nat} (i j : Fin n) (old new : List (Bound (Fin n)))
+    (active : List (Fin n)) (hit : eliminationStep i old active = some (j,new)) :
+    j ∈ active ∧ (RowsSatisfiable new ↔ RowsSatisfiable old) := by
+  by_cases h : slotActive i active = true
+  · have present := (slot_active_exact i active).mp h
+    cases f : plainCut i old with
+    | some q =>
+      have same : i = j ∧ q = new := by simpa [eliminationStep,h,f] using hit
+      exact ⟨same.1 ▸ present,same.2 ▸ plain_cut_exact i old q f⟩
+    | none =>
+      cases p : certifiedSharedCallCut i old with
+      | none =>
+        cases l : laterCut i old with
+        | none => simp [eliminationStep,h,f,pairedCut,p,l] at hit
+        | some q =>
+          have same : i = j ∧ q = new := by simpa [eliminationStep,h,f,pairedCut,p,l] using hit
+          exact ⟨same.1 ▸ present,same.2 ▸ later_cut_exact i old q l⟩
+      | some pcut =>
+        by_cases inList : slotActive pcut.val.1 active = true
+        · have same : pcut.val = (j,new) := by simpa [eliminationStep,h,f,pairedCut,p,inList] using hit
+          exact ⟨by simpa [same] using (slot_active_exact _ _).mp inList,by simpa [same] using pcut.property⟩
+        · cases l : laterCut i old with
+          | none => simp [eliminationStep,h,f,pairedCut,p,inList,l] at hit
+          | some q =>
+            have same : i = j ∧ q = new := by simpa [eliminationStep,h,f,pairedCut,p,inList,l] using hit
+            exact ⟨same.1 ▸ present,same.2 ▸ later_cut_exact i old q l⟩
+  · simp [eliminationStep,h] at hit
 
 private def tautology {n : Nat} : Bound (Fin n) → Bool
   | .accepts _ .any | .subtype _ .any => true
@@ -14341,7 +14402,7 @@ private def takeAmong {n : Nat} (rows : List (Bound (Fin n))) (active : List (Fi
   | [] => none
   | i::rest =>
     match eliminationStep i rows active with
-    | some (spent,proof) => some (active.erase spent.val,reshape proof.val)
+    | some (spent,next) => some (active.eraseP (sameSlot spent),reshape next)
     | none => takeAmong rows active rest
 
 private def takeCut {n : Nat} (rows : List (Bound (Fin n))) (choices : List (Fin n)) :
@@ -14358,16 +14419,16 @@ private theorem taken_among {n : Nat} (rows : List (Bound (Fin n))) (active choi
     | none => exact ih (by simpa [takeAmong,picked] using seen)
     | some hit =>
       obtain ⟨spent,result⟩ := hit
-      have eq : (active.erase spent.val,reshape result.val) = (left,next) :=
+      have eq : (active.eraseP (sameSlot spent),reshape result) = (left,next) :=
         by simpa [takeAmong,picked] using seen
       cases eq
-      have mem := spent.property
-      have len := List.length_erase_of_mem mem
+      obtain ⟨mem,exactResult⟩ := elimination_step_exact _ _ _ _ _ picked
+      have len := List.length_eraseP_of_mem mem ((same_slot_exact spent spent).mpr rfl)
       have pos : 0 < active.length := by
         cases active with
         | nil => simp at mem
         | cons x xs => simp
-      exact ⟨by omega,(reshape_exact _).trans result.property⟩
+      exact ⟨by omega,(reshape_exact _).trans exactResult⟩
 
 private theorem taken_cut {n : Nat} (rows : List (Bound (Fin n)))
     (choices left : List (Fin n)) (next : List (Bound (Fin n)))

@@ -158,14 +158,24 @@ theorem runLexical_sound (env : Env) (term : Expr) (result : Scheme)
   exact emit_sound env (bank env term) a well term [] [] _ 0 pack .base built
     (fun b hb => by cases b <;> exact bounds _ hb) (by simp [empty])
 
-theorem runLexical_covers (env : Env) (term : Expr) (result : Scheme) (t : MonoTy)
-    (found : runLexical env term = some result) (typed : Typing env term t) :
+/-- Coverage follows from emission alone. It does not need a solver
+success, a source-shape classifier, or a proposed witness. -/
+theorem emittedLexical_covers (env : Env) (term : Expr)
+    (pack : Packet (bodyWidth env term))
+    (built : emit env (bank env term) [] 0 term = some pack)
+    (t : MonoTy) (typed : Typing env term t) :
+    let result : Scheme := ⟨bodyWidth env term,pack.bounds,pack.body⟩
     ∃ u, result.Instance u ∧ Subtype u t := by
-  obtain ⟨pack,built,rfl,_,_⟩ := runLexical_shape env term result found
   let base : Assignment (bodyWidth env term) := fun _ _ => .any
   have stable : FrameStability [] base 0 := by intro _ _ _ _ _ absent; simp at absent
   obtain ⟨a,model,low⟩ := covers (bank env term) (bodyWidth env term) (bankEnough env term) typed
     [] [] base 0 0 pack .base (Nat.le_refl _) Intro.anyCompatible stable built True.intro
   exact ⟨pack.body.subst a,⟨a,model.compatible,fun b mem => by cases b <;> exact model.bounds _ mem,rfl⟩,low⟩
+
+theorem runLexical_covers (env : Env) (term : Expr) (result : Scheme) (t : MonoTy)
+    (found : runLexical env term = some result) (typed : Typing env term t) :
+    ∃ u, result.Instance u ∧ Subtype u t := by
+  obtain ⟨pack,built,rfl,_,_⟩ := runLexical_shape env term result found
+  exact emittedLexical_covers env term pack built t typed
 
 end Yulang.Goal.MixedMono

@@ -5,6 +5,25 @@ import Goal.SharedSourceChecksC711
 set_option warningAsError true
 set_option autoImplicit false
 
+namespace Yulang.Goal.ConstraintLanguage
+
+/-- Connect the unchanged front end to the general saturation statement
+without first asking the old heuristic witness checker for approval.
+Coverage is conditional only on raw emission, not a successful solve. -/
+theorem mixed_emission_has_saturated_model (env : Env) (term : Expr) (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank)
+    (packet : Lexical.Packet n) (emitted : MixedMono.emit env bank [] 0 term = some packet)
+    (target : MonoTy) (typed : Typing env term target) :
+    let raw : Scheme := ⟨n,packet.bounds,packet.body⟩
+    ∃ a : Assignment n, Model (saturate raw) a ∧ Subtype (raw.body.subst a) target := by
+  let base : Assignment n := fun _ _ => .any
+  have stable : MixedMono.FrameStability [] base 0 := by intro _ _ _ _ _ before; simp at before
+  obtain ⟨a,found,below⟩ := MixedMono.covers bank n bankEnough typed [] [] base 0 0 packet
+    .base (Nat.le_refl _) Intro.anyCompatible stable emitted True.intro
+  exact ⟨a,(saturate_model_exact _ _).mpr ((model_exact _ _).mpr ⟨found.compatible,found.bounds⟩),below⟩
+
+end Yulang.Goal.ConstraintLanguage
+
 namespace Yulang.Goal.GraphRuntimeC712
 
 open Lexical MixedMono
@@ -777,7 +796,14 @@ theorem original_self_application_scheme_uses_guarded_decision :
     Impl.infer ⟨[],[]⟩ LexicalWitness.selfApplication = .ok LexicalWitness.selfScheme ∧
     checkWrittenOutputGraph LexicalWitness.selfScheme = some true ∧
     LexicalWitness.selfScheme.Instance (.arrow (.inter .int (.arrow .int .bool)) .bool) :=
-  ⟨Impl.keepBase _ _ _ rfl,by decide +kernel,LexicalWitness.self_application_has_finite_instance⟩
+  ⟨by
+    have lexical := AliasRoutes.certifiedLexical_retains_original _ _ _
+      LexicalWitness.self_application_returns
+    change AliasRoutes.certifiedLexical ⟨[],[]⟩ LexicalWitness.selfApplication =
+      some LexicalWitness.selfScheme at lexical
+    have fast : Impl.inferFast ⟨[],[]⟩ LexicalWitness.selfApplication = .error .untypable := rfl
+    exact Impl.keepBase _ _ _ (by simp only [Impl.inferBase,fast,lexical]),
+    by decide +kernel,LexicalWitness.self_application_has_finite_instance⟩
 
 theorem written_nested_output_modes :
     checkWrittenOutputGraph (nestedOutputScheme false .never .bool) = some true ∧
@@ -1471,5 +1497,91 @@ theorem open_higher_self_then_int_untypable : ¬ ∃ t, Typing ⟨[],[]⟩ intAf
 
 #print axioms open_higher_self_then_int_decided
 #print axioms open_higher_self_then_int_untypable
+
+end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open ConstraintLanguage
+
+/-- The producer packet itself, not an extracted model, is returned by the
+actual lexical route when the common solver has a positive answer. -/
+theorem common_returns_original_lexical_packet (env : Env) (e : Expr) (s : Scheme)
+    (generated : Lexical.generate env e = some s)
+    (found : checkWrittenOutputGraph s = some true) :
+    LexicalWitness.run env e = some s := by
+  have accepted := (LexicalWitness.decided_common s true found).2
+  simp [LexicalWitness.run,generated,accepted]
+
+/-- On an emitted, decidable packet, completeness is a consequence of
+generation coverage, not an assumption of a successful witness. -/
+theorem common_generated_typing_iff (env : Env) (e : Expr) (s : Scheme) (answer : Bool)
+    (generated : Lexical.generate env e = some s)
+    (found : checkWrittenOutputGraph s = some answer) :
+    answer = true ↔ ∃ t, Typing env e t := by
+  rw [check_written_output_graph_exact s answer found]
+  exact ⟨fun ⟨t,h⟩ => ⟨t,Lexical.generated_sound env e s generated t h⟩, fun ⟨t,h⟩ => by
+    obtain ⟨u,member,_⟩ := LexicalCoverage.lexical_packet_covers env e s t generated h
+    exact ⟨u,member⟩⟩
+
+/-- If the fast path misses, a positive decision retains the original
+emitted scheme. A fallback never sees the normalized decision packet. -/
+theorem common_public_returns_original_packet (env : Env) (e : Expr) (s : Scheme)
+    (fastMiss : Impl.inferFast env e = .error .untypable)
+    (generated : Lexical.generate env e = some s)
+    (found : checkWrittenOutputGraph s = some true) :
+    Impl.infer env e = .ok s := by
+  have lexical := common_returns_original_lexical_packet env e s generated found
+  have chosen := AliasRoutes.certifiedLexical_retains_original env e s lexical
+  exact Impl.keepBase _ _ _ (by simp only [Impl.inferBase,fastMiss,chosen])
+
+/-- For every source with an emitted packet and a definitive common
+decision, actual public inference succeeds exactly when the source
+is declaratively typable. The preexisting fast path may return first. -/
+theorem common_public_decision_exact (env : Env) (e : Expr) (s : Scheme) (answer : Bool)
+    (generated : Lexical.generate env e = some s)
+    (found : checkWrittenOutputGraph s = some answer) :
+    (∃ actual, Impl.infer env e = .ok actual) ↔ ∃ t, Typing env e t := by
+  constructor
+  · rintro ⟨actual,returned⟩
+    obtain ⟨⟨t,member⟩,all⟩ := Impl.implemented_returns_are_sound env e actual returned
+    exact ⟨t,all t member⟩
+  · intro typed
+    have yes := (common_generated_typing_iff env e s answer generated found).mpr typed
+    subst answer
+    cases before : Impl.inferFast env e with
+    | ok previous => exact ⟨previous,Impl.keepBase _ _ _ (by simp only [Impl.inferBase,before])⟩
+    | error why =>
+      cases why
+      exact ⟨s,common_public_returns_original_packet env e s before generated found⟩
+
+#print axioms LexicalWitness.decided_common
+#print axioms LexicalWitness.legacy_acceptance_preserved
+#print axioms common_generated_typing_iff
+#print axioms common_public_returns_original_packet
+#print axioms common_public_decision_exact
+
+end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open ConstraintLanguage
+
+/-- Soundness is already unconditional. The remaining obligation of the
+fixed main theorem is existence of a result for every declarative typing:
+once a result exists, its principal coverage is already proved. This
+lemma is independent of the proof hole in `Main.lean`. -/
+theorem public_correct_iff_complete :
+    (Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer) ↔ Complete Impl.infer := by
+  constructor
+  · exact fun complete => complete.2.1
+  · intro complete
+    refine ⟨Impl.implemented_returns_are_sound,complete,?_⟩
+    intro env e t typed
+    obtain ⟨s,returned⟩ := complete env e t typed
+    obtain ⟨u,member,below⟩ := ApplyPrincipal.returned_is_principal env e s returned t typed
+    exact ⟨s,u,returned,member,below⟩
+
+#print axioms public_correct_iff_complete
 
 end Yulang.Goal.GraphRuntimeC712

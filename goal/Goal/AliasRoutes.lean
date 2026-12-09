@@ -316,6 +316,21 @@ def certifiedLexical (env : Env) (source : Expr) : Option Scheme :=
             exact False.elim (untyped ⟨t,types t member⟩)
         simpa [certifiedLexical,term,direct,observed] using old.symm
 
+/-- An inhabited lexical certificate for the source itself has priority
+over every normalization or fallback producer. -/
+theorem certifiedLexical_retains_original (env : Env) (source : Expr) (s : Scheme)
+    (original : LexicalWitness.run env source = some s) :
+    certifiedLexical env source = some s := by
+  rw [certifiedLexical_eq]
+  have raw : rawLexical env source = some s := by simp [rawLexical,prefer,original]
+  cases source
+  case lam body => exact ExtendedRewrite.retains raw
+  all_goals
+    simp only [lexical]
+    split
+    · exact ExtendedRewrite.retains raw
+    · exact original
+
 #print axioms certifiedLexical
 #print axioms certifiedLexical_eq
 

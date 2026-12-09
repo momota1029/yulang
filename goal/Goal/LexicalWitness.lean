@@ -8,6 +8,7 @@ import Goal.FiniteGraphPacket
 import Goal.ProducerBranchBounds
 import Goal.JoinCallableProposal
 import Goal.GraphNormalize
+import Goal.FiniteTypeSyntax
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -994,7 +995,7 @@ private theorem previous_witnessed (scheme : Scheme) (ok : previousCandidateOrde
 /-- Inl is a two-sided, semantically exact verdict. Inr reports
 only whether an older witness candidate succeeded. In particular
 an inr false is not evidence of impossibility. -/
-def inspect (scheme : Scheme) : Sum Bool Bool :=
+private def legacyInspect (scheme : Scheme) : Sum Bool Bool :=
   match exactGraph scheme with
   | some v => .inl v
   | none =>
@@ -1002,61 +1003,141 @@ def inspect (scheme : Scheme) : Sum Bool Bool :=
     | some v => .inl v
     | none => .inr (heuristicOrder scheme)
 
-def hasWitness (scheme : Scheme) : Bool :=
-  match inspect scheme with
+private def legacyHasWitness (scheme : Scheme) : Bool :=
+  match legacyInspect scheme with
   | .inl result | .inr result => result
 
-theorem inspect_exact_negative (scheme : Scheme) (no : inspect scheme = .inl false) :
+private theorem legacy_inspect_exact_negative (scheme : Scheme) (no : legacyInspect scheme = .inl false) :
     ¬ ∃ t, scheme.Instance t := by
   cases direct : exactGraph scheme with
   | some verdict =>
-    have value : verdict = false := by simpa [inspect,direct] using no
+    have value : verdict = false := by simpa [legacyInspect,direct] using no
     exact exact_graph_negative scheme (value ▸ direct)
   | none =>
     cases normalized : GraphNormalize.decision scheme with
-    | none => simp [inspect,direct,normalized] at no
+    | none => simp [legacyInspect,direct,normalized] at no
     | some verdict =>
-      have value : verdict = false := by simpa [inspect,direct,normalized] using no
+      have value : verdict = false := by simpa [legacyInspect,direct,normalized] using no
       exact GraphNormalize.no_has_no_model scheme (value ▸ normalized)
 
-theorem priority_preserves_result (scheme : Scheme) :
-    hasWitness scheme = previousCandidateOrder scheme := by
+private theorem legacy_priority_preserves_result (scheme : Scheme) :
+    legacyHasWitness scheme = previousCandidateOrder scheme := by
   cases first : exactGraph scheme with
   | none =>
     cases second : GraphNormalize.decision scheme with
-    | none => simpa [hasWitness,inspect,first,second] using heuristic_order_eq scheme first second
+    | none => simpa [legacyHasWitness,legacyInspect,first,second] using heuristic_order_eq scheme first second
     | some verdict =>
       cases verdict
       · have no : previousCandidateOrder scheme = false :=
           Bool.eq_false_iff.mpr (fun yes =>
             GraphNormalize.no_has_no_model scheme second (previous_witnessed scheme yes))
-        simp [hasWitness,inspect,first,second,no]
-      · simp [hasWitness,inspect,previousCandidateOrder,graphOrMixed,first,second]
+        simp [legacyHasWitness,legacyInspect,first,second,no]
+      · simp [legacyHasWitness,legacyInspect,previousCandidateOrder,graphOrMixed,first,second]
   | some verdict =>
     cases verdict
     · have no : previousCandidateOrder scheme = false :=
         Bool.eq_false_iff.mpr (fun yes =>
           exact_graph_negative scheme first (previous_witnessed scheme yes))
-      simp [hasWitness,inspect,first,no]
-    · simp [hasWitness,inspect,previousCandidateOrder,graphOrMixed,first]
+      simp [legacyHasWitness,legacyInspect,first,no]
+    · simp [legacyHasWitness,legacyInspect,previousCandidateOrder,graphOrMixed,first]
+
+private theorem legacy_decided_original (scheme : Scheme) (answer : Bool)
+    (known : exactGraph scheme = some answer) : legacyHasWitness scheme = answer := by
+  simp [legacyHasWitness,legacyInspect,known]
+
+private theorem legacy_decided_normalized (scheme : Scheme) (answer : Bool)
+    (none : exactGraph scheme = Option.none) (known : GraphNormalize.decision scheme = some answer) :
+    legacyHasWitness scheme = answer := by
+  simp [legacyHasWitness,legacyInspect,none,known]
+
+
+/-- A definitive result of the common unbudgeted solver is final. A packet
+it cannot read keeps the previous behavior, including the distinction
+between an exact negative certificate and an unsuccessful witness search. -/
+def inspect (scheme : Scheme) : Sum Bool Bool :=
+  match ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | some answer => .inl answer
+  | none => legacyInspect scheme
+
+def hasWitness (scheme : Scheme) : Bool :=
+  match inspect scheme with
+  | .inl result | .inr result => result
+
+theorem decided_common (scheme : Scheme) (answer : Bool)
+    (found : ConstraintLanguage.checkWrittenOutputGraph scheme = some answer) :
+    inspect scheme = .inl answer ∧ hasWitness scheme = answer := by
+  simp [inspect,hasWitness,found]
+
+theorem inspect_exact_negative (scheme : Scheme) (no : inspect scheme = .inl false) :
+    ¬ ∃ t, scheme.Instance t := by
+  cases h : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | none => exact legacy_inspect_exact_negative scheme (by simpa [inspect,h] using no)
+  | some answer =>
+    have falseAnswer : answer = false := by simpa [inspect,h] using no
+    subst answer
+    exact fun model => Bool.false_ne_true
+      ((ConstraintLanguage.check_written_output_graph_exact scheme false h).mpr model)
+
+theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
+    ∃ t, scheme.Instance t := by
+  cases h : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | none =>
+    have old : legacyHasWitness scheme = true := by simpa [hasWitness,legacyHasWitness,inspect,h] using ok
+    exact previous_witnessed scheme ((legacy_priority_preserves_result scheme).symm ▸ old)
+  | some answer =>
+    exact (ConstraintLanguage.check_written_output_graph_exact scheme answer h).mp
+      ((decided_common scheme answer h).2.symm.trans ok)
+
+theorem priority_preserves_result (scheme : Scheme)
+    (unknown : ConstraintLanguage.checkWrittenOutputGraph scheme = none) :
+    hasWitness scheme = previousCandidateOrder scheme := by
+  simpa [legacyHasWitness,hasWitness,inspect,unknown] using legacy_priority_preserves_result scheme
+
+/-- The common exact solver may establish additional inhabited schemes,
+but it cannot lose any of the old, independently certified positives. -/
+theorem legacy_acceptance_preserved (scheme : Scheme)
+    (old : previousCandidateOrder scheme = true) : hasWitness scheme = true := by
+  cases h : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | none => exact (priority_preserves_result scheme h).trans old
+  | some a =>
+    exact (decided_common scheme a h).2.trans
+      ((ConstraintLanguage.check_written_output_graph_exact scheme a h).mpr (previous_witnessed scheme old))
+
+private theorem accept_exact (scheme : Scheme) (answer : Bool)
+    (exactAnswer : answer = true ↔ ∃ t, scheme.Instance t)
+    (legacy : legacyHasWitness scheme = answer) :
+    hasWitness scheme = answer := by
+  cases seen : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | none => simpa [hasWitness,inspect,legacyHasWitness,seen] using legacy
+  | some actual =>
+    have agree : actual = true ↔ answer = true :=
+      (ConstraintLanguage.check_written_output_graph_exact scheme actual seen).trans exactAnswer.symm
+    exact (decided_common scheme actual seen).2.trans (Bool.eq_iff_iff.mpr agree)
 
 theorem decided_original (scheme : Scheme) (answer : Bool)
     (known : exactGraph scheme = some answer) : hasWitness scheme = answer := by
-  simp [hasWitness,inspect,known]
+  apply accept_exact scheme answer _ (legacy_decided_original scheme answer known)
+  cases answer with
+  | true =>
+    refine ⟨fun _ => graph_or_mixed_instance scheme (by simp [graphOrMixed,known]), fun _ => rfl⟩
+  | false =>
+    exact ⟨fun no => False.elim (Bool.false_ne_true no),
+      fun model => False.elim (exact_graph_negative scheme known model)⟩
 
 theorem decided_normalized (scheme : Scheme) (answer : Bool)
     (none : exactGraph scheme = Option.none) (known : GraphNormalize.decision scheme = some answer) :
     hasWitness scheme = answer := by
-  simp [hasWitness,inspect,none,known]
+  apply accept_exact scheme answer _ (legacy_decided_normalized scheme answer none known)
+  cases answer with
+  | true => exact ⟨fun _ => GraphNormalize.yes_has_model scheme known,fun _ => rfl⟩
+  | false =>
+    exact ⟨fun no => False.elim (Bool.false_ne_true no),
+      fun model => False.elim (GraphNormalize.no_has_no_model scheme known model)⟩
 
 theorem first_proposal_accepts (scheme : Scheme) (ready : verifies scheme (proposal scheme) = true) :
     hasWitness scheme = true := by
-  rw [priority_preserves_result]
+  apply legacy_acceptance_preserved
   simp [previousCandidateOrder,treeCandidates,ready]
-
-theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
-    ∃ type, scheme.Instance type :=
-  previous_witnessed scheme ((priority_preserves_result scheme).symm ▸ ok)
 
 /-- The lexical path used at the fixed entry. A failed witness proposal
 is not a proof that the source is untypable. -/
@@ -1089,7 +1170,10 @@ def selfScheme : Scheme := ⟨4,
 /-- The AST goes through the same variable, lambda and call generator and
 witness checker as all other accepted expressions. -/
 theorem self_application_returns :
-    run emptyEnv selfApplication = some selfScheme := rfl
+    run emptyEnv selfApplication = some selfScheme := by
+  have yes := legacy_acceptance_preserved selfScheme rfl
+  have generated : generate emptyEnv selfApplication = some selfScheme := rfl
+  simp [run,generated,yes]
 
 private def selfModel (p : Polarity) (i : Fin 4) : Ty Empty p :=
   if i.val = 0 then .int

@@ -40,7 +40,7 @@ theorem complete_bounded_value (env : Env) (source body : Expr) (rhs : Scheme)
     p emitted positive negative out (BoundlessLet.body_in_value_scope env source body out typed)
   have witness : LexicalWitness.hasWitness (bodyScheme env rhs body p) = true := by
     rcases shape with ordinary | graph
-    · rw [LexicalWitness.priority_preserves_result]
+    · apply LexicalWitness.legacy_acceptance_preserved
       simp [LexicalWitness.previousCandidateOrder,ordinary]
     · exact GraphRuntimeC712.normalized_search_complete _ graph ⟨u,receipt⟩
   have bodyFound : BoundedValueLet.run env rhs body = some (bodyScheme env rhs body p) := by
