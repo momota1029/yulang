@@ -800,7 +800,7 @@ private theorem common_domain_sound (a b choice : EndpointShape)
 
 /-- This replacement is only for an argument comparison. It never
 asserts observation equivalence at a nonempty cast table. -/
-def closedDomainCommon (p q : MonoTy) : Option (MonoTy × Demand) := do
+private def closedDomainHeadCommon (p q : MonoTy) : Option (MonoTy × Demand) := do
   let a ← EndpointShape.read p
   let b ← EndpointShape.read q
   let c ← commonDomain a b
@@ -833,12 +833,12 @@ private theorem common_domain_observations (a b choice : EndpointShape)
                 (probe_kind_matches b y hy k test trivial right))))
         · contradiction
 
-theorem closed_domain_common_exact (p q value : MonoTy) (mirror : Demand)
-    (read : closedDomainCommon p q = some (value,mirror)) :
+private theorem closed_domain_head_common_exact (p q value : MonoTy) (mirror : Demand)
+    (read : closedDomainHeadCommon p q = some (value,mirror)) :
     (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
       ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
         test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
-  unfold closedDomainCommon at read
+  unfold closedDomainHeadCommon at read
   cases left : EndpointShape.read p with
   | none => simp [left] at read
   | some a =>
@@ -854,6 +854,149 @@ theorem closed_domain_common_exact (p q value : MonoTy) (mirror : Demand)
         refine ⟨endpoint_probes c .producer .demand,fun k test => ?_⟩
         rw [← endpoint_read_same p a left,← endpoint_read_same q b right]
         exact common_domain_observations a b c found k test
+
+private def observedField (value : Option MonoTy) (k : Nat) (q : Probe) : Prop :=
+  ∃ ty, value = some ty ∧ q.holdsAt CastTable.empty k ty
+
+private def chooseCommonField : Option MonoTy → Option MonoTy → Option (Option EndpointShape)
+  | some p,some q => do
+    let a ← EndpointShape.read p
+    let b ← EndpointShape.read q
+    let c ← commonDomain a b
+    some (some c)
+  | _,_ => some none
+
+private theorem common_field_correct (p q : Option MonoTy) (selected : Option EndpointShape)
+    (chosen : chooseCommonField p q = some selected) (k : Nat) (test : Probe) :
+    observedField (selected.map (fun t => t.ty .producer)) k test ↔
+      observedField p k test ∧ observedField q k test := by
+  cases p with
+  | none =>
+    cases q <;> have eq : none = selected := Option.some.inj chosen <;> subst selected <;>
+      simp [observedField]
+  | some p =>
+    cases q with
+    | none =>
+      have eq : none = selected := Option.some.inj chosen
+      subst selected; simp [observedField]
+    | some q =>
+      cases a : EndpointShape.read p with
+      | none => simp [chooseCommonField,a] at chosen
+      | some left =>
+        cases b : EndpointShape.read q with
+        | none => simp [chooseCommonField,a,b] at chosen
+        | some right =>
+          cases meet : commonDomain left right with
+          | none => simp [chooseCommonField,a,b,meet] at chosen
+          | some shape =>
+            have h : some shape = selected := by simpa [chooseCommonField,a,b,meet] using chosen
+            subst selected
+            simp only [Option.map_some,observedField,Option.some.injEq,exists_eq_left']
+            rw [← endpoint_read_same p left a,← endpoint_read_same q right b]
+            exact common_domain_observations left right shape meet k test
+
+private def sharedRecordRow (l r : RecordTy Empty .producer) :
+    List Nat → Option EndpointShape
+  | [] => some .emptyRecord
+  | label::tail => do
+    let field ← chooseCommonField (CastExtension.fieldAt l label) (CastExtension.fieldAt r label)
+    let fields ← sharedRecordRow l r tail
+    match field with
+    | none => some fields
+    | some shape => some (.recordField label shape fields)
+
+private theorem shared_row_observations (l r : RecordTy Empty .producer) (labels : List Nat)
+    (out : EndpointShape) (selected : sharedRecordRow l r labels = some out)
+    (name k : Nat) (test : Probe) :
+    observedField (CastExtension.fieldAt (out.row .producer) name) k test ↔
+      name ∈ labels ∧ observedField (CastExtension.fieldAt l name) k test ∧
+        observedField (CastExtension.fieldAt r name) k test := by
+  induction labels generalizing out with
+  | nil =>
+    have eq : EndpointShape.emptyRecord = out := Option.some.inj selected
+    subst out; simp [observedField,EndpointShape.row,CastExtension.fieldAt]
+  | cons label tail ih =>
+    cases field : chooseCommonField (CastExtension.fieldAt l label) (CastExtension.fieldAt r label) with
+    | none => simp [sharedRecordRow,field] at selected
+    | some decision =>
+      cases rest : sharedRecordRow l r tail with
+      | none => simp [sharedRecordRow,field,rest] at selected
+      | some fields =>
+        cases decision with
+        | none =>
+          have eq : fields = out := by simpa [sharedRecordRow,field,rest] using selected
+          subst out
+          rw [ih fields rest]
+          by_cases same : name = label
+          · subst name
+            have absent := common_field_correct _ _ _ field k test
+            simp only [Option.map_none,observedField,reduceCtorEq,false_and,exists_false,false_iff] at absent
+            simp only [List.mem_cons,true_or,true_and]
+            refine ⟨fun ⟨_,a,b⟩ => ⟨a,b⟩,?_⟩
+            intro full
+            exact False.elim (absent full)
+          · simp [same]
+        | some shape =>
+          have eq : EndpointShape.recordField label shape fields = out := by
+            simpa [sharedRecordRow,field,rest] using selected
+          subst out
+          by_cases same : name = label
+          · subst name
+            simpa [EndpointShape.row,CastExtension.fieldAt] using common_field_correct _ _ _ field k test
+          · have different : label ≠ name := Ne.symm same
+            simpa [EndpointShape.row,CastExtension.fieldAt,same,different] using ih fields rest
+
+private def closedRecordDomainCommon : MonoTy → MonoTy → Option (MonoTy × Demand)
+  | .record l,.record r =>
+    (sharedRecordRow l r (GroundCheck.labels l)).map (fun out =>
+      (.record (out.row .producer),.record (out.row .demand)))
+  | _,_ => none
+
+private theorem closed_record_domain_common_exact (p q value : MonoTy) (mirror : Demand)
+    (read : closedRecordDomainCommon p q = some (value,mirror)) :
+    (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
+      ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
+        test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
+  unfold closedRecordDomainCommon at read
+  split at read
+  · rename_i l r
+    cases built : sharedRecordRow l r (GroundCheck.labels l) with
+    | none => simp [built] at read
+    | some shape =>
+      have eq : (.record (shape.row .producer),.record (shape.row .demand)) = (value,mirror) :=
+        by simpa only [built,Option.map_some,Option.some.injEq] using read
+      cases eq
+      constructor
+      · intro c k test
+        cases test <;> try (cases k <;> rfl)
+        case field name test => exact (endpoint_probes_with_row shape).2 _ _ _ _ _ _
+      · intro k test
+        cases test <;> try solve | (cases k <;> simp [Probe.holdsAt,Probe.step])
+        case field name test =>
+          rw [CastExtension.holds_field,CastExtension.holds_field,CastExtension.holds_field]
+          change observedField _ k test ↔ observedField _ k test ∧ observedField _ k test
+          rw [shared_row_observations _ _ _ _ built]
+          refine ⟨And.right,fun ⟨left,right⟩ => ?_⟩
+          obtain ⟨value,comes,seen⟩ := left
+          exact ⟨GroundCheck.foundLabel _ _ _ comes,⟨value,comes,seen⟩,right⟩
+  · contradiction
+
+/-- Intersect observations used in closed argument comparisons. For
+incomparable records, intersect the first-visible field requirements. -/
+def closedDomainCommon (p q : MonoTy) : Option (MonoTy × Demand) :=
+  (closedDomainHeadCommon p q).orElse (fun _ => closedRecordDomainCommon p q)
+
+theorem closed_domain_common_exact (p q value : MonoTy) (mirror : Demand)
+    (read : closedDomainCommon p q = some (value,mirror)) :
+    (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
+      ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
+        test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
+  cases simple : closedDomainHeadCommon p q with
+  | none => exact closed_record_domain_common_exact _ _ _ _ (by simpa [closedDomainCommon,simple] using read)
+  | some pair =>
+    have same : pair = (value,mirror) := by simpa [closedDomainCommon,simple] using read
+    subst pair
+    exact closed_domain_head_common_exact _ _ _ _ simple
 
 #print axioms closed_domain_common_exact
 
