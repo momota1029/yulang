@@ -798,206 +798,895 @@ private theorem common_domain_sound (a b choice : EndpointShape)
         exact CastExtension.triv _ _ _
       · contradiction
 
-/-- This replacement is only for an argument comparison. It never
-asserts observation equivalence at a nonempty cast table. -/
-private def closedDomainHeadCommon (p q : MonoTy) : Option (MonoTy × Demand) := do
-  let a ← EndpointShape.read p
-  let b ← EndpointShape.read q
-  let c ← commonDomain a b
-  some (c.ty .producer,c.ty .demand)
+private def EndpointShape.recordHead : EndpointShape → Bool
+  | .emptyRecord | .recordField .. => true
+  | _ => false
 
-private theorem common_domain_observations (a b choice : EndpointShape)
-    (read : commonDomain a b = some choice) (k : Nat) (test : Probe) :
-    test.holdsAt CastTable.empty k (choice.ty .producer) ↔
-      test.holdsAt CastTable.empty k (a.ty .producer) ∧
-      test.holdsAt CastTable.empty k (b.ty .producer) := by
-  obtain ⟨inA,inB⟩ := common_domain_refined a b choice read
+private def EndpointShape.lookup (label : Nat) : EndpointShape → Option EndpointShape
+  | .recordField key value rest =>
+    if key = label then some value else rest.lookup label
+  | _ => none
+
+private theorem lookup_row (a : EndpointShape) (label : Nat) :
+    CastExtension.fieldAt (a.row .producer) label =
+      (a.lookup label).map (fun t => t.ty .producer) := by
+  induction a with
+  | recordField key value rest _ ih =>
+    by_cases h : key = label <;> simp [EndpointShape.row,EndpointShape.lookup,CastExtension.fieldAt,h,ih]
+  | _ => rfl
+
+private def addCommon (label : Nat) (value : Option EndpointShape) (rest : EndpointShape) : EndpointShape :=
+  match value with
+  | none => rest
+  | some t => .recordField label t rest
+
+private theorem record_shape_eq (a : EndpointShape) (h : a.recordHead = true) :
+    a.ty (α := Empty) .producer = .record (a.row .producer) := by
+  cases a <;> first | contradiction | rfl
+
+/-- Inclusion of observations at a single argument-comparison depth.
+Keeping the depth fixed matters in the contravariant arrow case. -/
+private def CoversAt (k : Nat) {p q : Polarity} (actual : Ty Empty p) (wanted : Ty Empty q) : Prop :=
+  ∀ z : Probe, z.holdsAt CastTable.empty k wanted → z.holdsAt CastTable.empty k actual
+
+private theorem covers_at_any (k : Nat) (t : MonoTy) : CoversAt k t (.any : MonoTy) := by
+  intro q yes
+  cases k <;> cases q <;> first | contradiction | exact CastExtension.triv _ _ _
+
+private theorem covers_at_never (k : Nat) (a : MonoTy) : CoversAt k (.never : MonoTy) a :=
+  fun q _ => FunctionOrder.neverProbe _ _ q
+
+private theorem covers_at_union (k : Nat) (left right : MonoTy) {p : Polarity} (t : Ty Empty p) :
+    CoversAt k (.union left right) t ↔ CoversAt k left t ∧ CoversAt k right t := by
   constructor
-  · intro has
-    have usingDemand := (endpoint_probes choice .producer .demand _ k test).mp has
-    exact ⟨inA k test usingDemand,inB k test usingDemand⟩
-  · rintro ⟨left,right⟩
-    unfold commonDomain at read
-    split at read
-    · cases read; exact left
-    · split at read
-      · cases read; exact right
-      · split at read
-        · rename_i distinct
-          cases read
-          obtain ⟨x,y,hx,hy,hxy⟩ := distinct_kinds distinct
-          by_cases trivial : test = .trivial
-          · subst test; exact CastExtension.triv _ _ _
-          · exact False.elim (hxy (Option.some.inj
-              ((probe_kind_matches a x hx k test trivial left).symm.trans
-                (probe_kind_matches b y hy k test trivial right))))
-        · contradiction
+  · intro h
+    refine ⟨fun q yes => ?_,fun q yes => ?_⟩
+    · by_cases hq : q = .trivial
+      · subst q
+        exact CastExtension.triv _ _ _
+      · cases k <;> cases q <;> first | contradiction | exact (h _ yes).1
+    · by_cases hq : q = .trivial
+      · subst q
+        exact CastExtension.triv _ _ _
+      · cases k <;> cases q <;> first | contradiction | exact (h _ yes).2
+  · rintro ⟨l,r⟩ q yes
+    by_cases hq : q = .trivial
+    · subst q
+      exact CastExtension.triv _ _ _
+    · cases k <;> cases q <;> first | contradiction | exact ⟨l _ yes,r _ yes⟩
 
-private theorem closed_domain_head_common_exact (p q value : MonoTy) (mirror : Demand)
-    (read : closedDomainHeadCommon p q = some (value,mirror)) :
-    (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
-      ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
-        test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
-  unfold closedDomainHeadCommon at read
-  cases left : EndpointShape.read p with
-  | none => simp [left] at read
+private theorem covers_at_arrow_zero (input : Demand) (output : MonoTy) (a b : EndpointShape) :
+    CoversAt 0 (.arrow input output : MonoTy) ((EndpointShape.arrow a b).ty .producer) ↔
+      CoversAt 0 output (b.ty .producer) := by
+  constructor
+  · intro h q yes
+    exact (h (.call .never q) ⟨True.intro,yes⟩).2
+  · intro h q yes
+    cases q <;> try contradiction
+    case trivial => exact True.intro
+    case call argument result => exact ⟨True.intro,h result yes.2⟩
+
+private theorem covers_at_arrow_succ (k : Nat) (input : Demand) (output : MonoTy) (a b : EndpointShape) :
+    CoversAt (k+1) (.arrow input output : MonoTy) ((EndpointShape.arrow a b).ty .producer) ↔
+      CoversAt k (a.ty .producer) input ∧ CoversAt (k+1) output (b.ty .producer) := by
+  constructor
+  · intro h
+    refine ⟨?_,fun q yes => (h (.call .never q) ⟨fun z _ => FunctionOrder.neverProbe _ _ z,yes⟩).2⟩
+    exact (h (.call (a.ty .producer) .trivial)
+      ⟨fun z yes => (endpoint_probes a .demand .producer CastTable.empty k z).mp yes,
+        (CastExtension.triv CastTable.empty (k+1) (b.ty .producer))⟩).1
+  · rintro ⟨i,o⟩ q yes
+    cases q <;> try contradiction
+    case trivial => exact True.intro
+    case call argument result =>
+      exact ⟨fun z hz => yes.1 z ((endpoint_probes a .producer .demand CastTable.empty k z).mp (i z hz)),
+        o result yes.2⟩
+
+private theorem covers_at_record (k : Nat) (s : RecordTy Empty .producer)
+    {p : Polarity} (t : RecordTy Empty p) :
+    CoversAt k (.record s) (.record t) ↔
+      ∀ f ask, CastExtension.fieldAt t f = some ask →
+        ∃ got, CastExtension.fieldAt s f = some got ∧ CoversAt k got ask := by
+  constructor
+  · intro h f ask seen
+    have pres := h (.field f .trivial) ((CastExtension.holds_field _ _ _ _ _).mpr
+      ⟨ask,seen,CastExtension.triv _ _ _⟩)
+    obtain ⟨got,has,_⟩ := (CastExtension.holds_field _ _ _ _ _).mp pres
+    refine ⟨got,has,fun z yes => ?_⟩
+    have check := h (.field f z) ((CastExtension.holds_field _ _ _ _ _).mpr ⟨ask,seen,yes⟩)
+    obtain ⟨also,read,holds⟩ := (CastExtension.holds_field _ _ _ _ _).mp check
+    rw [has] at read
+    cases read
+    exact holds
+  · intro all z yes
+    cases z with
+    | field f test =>
+      obtain ⟨ask,read,obs⟩ := (CastExtension.holds_field _ _ _ _ _).mp yes
+      obtain ⟨got,has,satisfied⟩ := all f ask read
+      exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨got,has,satisfied test obs⟩
+    | _ => cases k <;> exact yes
+
+private theorem sees_head_at (a : EndpointShape) (kind : RigidHead) (known : a.kind = some kind) (k : Nat) :
+    kind.probe.holdsAt CastTable.empty k (a.ty .producer) := by
+  cases a <;> simp only [EndpointShape.kind,Option.some.injEq] at known
+  all_goals first | contradiction | subst kind
+  all_goals cases k <;> simp [RigidHead.probe,EndpointShape.ty,Probe.holdsAt,Probe.step,CastTable.empty]
+  exact fun q _ => FunctionOrder.neverProbe _ _ q
+
+private theorem rigid_at_collision (a b : EndpointShape) (left right : RigidHead)
+    (ha : a.kind = some left) (hb : b.kind = some right) (diff : left ≠ right)
+    (k fuel : Nat) (s : MonoTy) (small : GroundCheck.nodeCount s < fuel)
+    (h₁ : CoversAt k s (a.ty .producer)) (h₂ : CoversAt k s (b.ty .producer)) :
+    CoversAt k s (.never : MonoTy) := by
+  induction fuel generalizing s with
+  | zero => omega
+  | succ fuel step =>
+    have hasL := h₁ left.probe (sees_head_at a left ha k)
+    have hasR := h₂ right.probe (sees_head_at b right hb k)
+    cases s with
+    | never => exact covers_at_never _ _
+    | union x y =>
+      have bound : 1 + GroundCheck.nodeCount x + GroundCheck.nodeCount y < fuel+1 := small
+      obtain ⟨hlx,hly⟩ := (covers_at_union k x y _).mp h₁
+      obtain ⟨hrx,hry⟩ := (covers_at_union k x y _).mp h₂
+      exact (covers_at_union k x y _).mpr ⟨step x (by omega) hlx hrx,step y (by omega) hly hry⟩
+    | param id => exact nomatch id
+    | _ =>
+      cases k <;> cases left <;> cases right <;>
+        simp_all [RigidHead.probe,Probe.holdsAt,Probe.step,CastTable.empty]
+
+
+/- Simultaneous common-observation and joint-requirement constructions.
+Arrows exchange the roles of the constructions on their argument. -/
+mutual
+  private def EndpointShape.intersect (a b : EndpointShape) : EndpointShape :=
+    if a == .never then b else if b == .never then a
+    else match a with
+    | .recordField label value rest =>
+      if b.recordHead then
+        addCommon label ((b.lookup label).map (fun other => value.intersect other))
+          (rest.intersectRow b)
+      else .any
+    | .emptyRecord => if b.recordHead then .emptyRecord else .any
+    | .arrow d r =>
+      match b with
+      | .arrow e s => .arrow (d.conjoin e) (r.intersect s)
+      | _ => .any
+    | _ => if a == b then a else .any
+  termination_by structural a
+
+  private def EndpointShape.conjoin (a b : EndpointShape) : EndpointShape :=
+    if a == .any then b else if b == .any then a
+    else if a == .never || b == .never then .never
+    else match a with
+    | .recordField label value rest =>
+      if b.recordHead then
+        .recordField label (((b.lookup label).map (fun other => value.conjoin other)).getD value)
+          (rest.conjoinRow b)
+      else .never
+    | .emptyRecord => if b.recordHead then b else .never
+    | .arrow d r =>
+      match b with
+      | .arrow e s => .arrow (d.intersect e) (r.conjoin s)
+      | _ => .never
+    | _ => if a == b then a else .never
+  termination_by structural a
+
+  private def EndpointShape.intersectRow (a b : EndpointShape) : EndpointShape :=
+    match a with
+    | .recordField label value rest =>
+      addCommon label ((b.lookup label).map (fun other => value.intersect other))
+        (rest.intersectRow b)
+    | _ => .emptyRecord
+  termination_by structural a
+
+  private def EndpointShape.conjoinRow (a b : EndpointShape) : EndpointShape :=
+    match a with
+    | .recordField label value rest =>
+      .recordField label (((b.lookup label).map (fun other => value.conjoin other)).getD value)
+        (rest.conjoinRow b)
+    | _ => b
+  termination_by structural a
+end
+
+private theorem intersect_row_lookup (a b : EndpointShape) (label : Nat) :
+    (a.intersectRow b).lookup label =
+      (a.lookup label).bind (fun x => (b.lookup label).map (fun y => x.intersect y)) := by
+  induction a with
+  | recordField key value rest _ step =>
+    by_cases same : key = label
+    · subst key
+      cases read : b.lookup label with
+      | none => simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,read,step]
+      | some other => simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,read]
+    · cases read : b.lookup key <;>
+        simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,same,read,step]
+  | _ => rfl
+
+private def conjoinField (x y : Option EndpointShape) : Option EndpointShape :=
+  match x,y with
+  | some a,some b => some (a.conjoin b)
+  | some a,none => some a
+  | none,_ => y
+
+private theorem conjoin_row_lookup (a b : EndpointShape) (label : Nat) :
+    (a.conjoinRow b).lookup label = conjoinField (a.lookup label) (b.lookup label) := by
+  induction a with
+  | recordField key value rest _ step =>
+    by_cases same : key = label
+    · subst key
+      cases read : b.lookup label <;> simp [EndpointShape.conjoinRow,EndpointShape.lookup,conjoinField,read]
+    · simp [EndpointShape.conjoinRow,EndpointShape.lookup,same,step]
+  | _ => rfl
+
+private theorem intersect_rows (a b : EndpointShape) (ha : a.recordHead = true) (hb : b.recordHead = true) :
+    a.intersect b = a.intersectRow b := by
+  have notNever : b ≠ .never := by rintro rfl; contradiction
+  cases a <;>
+    simp_all [EndpointShape.recordHead,EndpointShape.intersect,EndpointShape.intersectRow,beq_iff_eq]
+
+private theorem conjoin_rows (a b : EndpointShape) (ha : a.recordHead = true) (hb : b.recordHead = true) :
+    a.conjoin b = a.conjoinRow b := by
+  have notNever : b ≠ .never := by rintro rfl; contradiction
+  have notAny : b ≠ .any := by rintro rfl; contradiction
+  cases a <;>
+    simp_all [EndpointShape.recordHead,EndpointShape.conjoin,EndpointShape.conjoinRow,beq_iff_eq]
+
+private theorem intersect_row_record (a b : EndpointShape) : (a.intersectRow b).recordHead = true := by
+  induction a with
+  | recordField key value rest _ ih =>
+    cases h : b.lookup key
+    · simpa only [EndpointShape.intersectRow,h,Option.map_none,addCommon] using ih
+    · simp [EndpointShape.intersectRow,addCommon,h,EndpointShape.recordHead]
+  | _ => rfl
+
+private theorem conjoin_row_record (a b : EndpointShape) (hb : b.recordHead = true) :
+    (a.conjoinRow b).recordHead = true := by
+  cases a <;> first | exact hb | rfl
+
+private theorem lookup_size (a : EndpointShape) (label : Nat) (found : EndpointShape)
+    (h : a.lookup label = some found) : sizeOf found < sizeOf a := by
+  induction a with
+  | recordField l value rest _ ih =>
+    by_cases same : l = label
+    · have eq : value = found := by simpa [EndpointShape.lookup,same] using h
+      subst found
+      simp only [EndpointShape.recordField.sizeOf_spec]
+      omega
+    · have smaller := ih (by simpa [EndpointShape.lookup,same] using h)
+      simp only [EndpointShape.recordField.sizeOf_spec]
+      omega
+  | _ => contradiction
+
+private theorem structural_kinds_differ (a b : EndpointShape)
+    (an : a ≠ .never) (bn : b ≠ .never) (atop : a ≠ .any) (btop : b ≠ .any)
+    (distinct : a ≠ b) (apart : ¬ (a.recordHead = true ∧ b.recordHead = true))
+    (noArrows : ¬ (a.kind = some .function ∧ b.kind = some .function)) :
+    distinctKinds a b = true := by
+  cases a <;> cases b <;>
+    simp_all [EndpointShape.recordHead,EndpointShape.kind,distinctKinds]
+
+
+private def CommonObservations (a b : EndpointShape) : Prop :=
+  ∀ k (q : Probe),
+    q.holdsAt CastTable.empty k ((a.intersect b).ty .producer) ↔
+      q.holdsAt CastTable.empty k (a.ty .producer) ∧ q.holdsAt CastTable.empty k (b.ty .producer)
+
+private def JointRequirement (a b : EndpointShape) : Prop :=
+  ∀ k (s : MonoTy), CoversAt k s ((a.conjoin b).ty .producer) ↔
+    CoversAt k s (a.ty .producer) ∧ CoversAt k s (b.ty .producer)
+
+private theorem intersect_record_probes (a b : EndpointShape) (ha : a.recordHead = true)
+    (hb : b.recordHead = true)
+    (parts : ∀ f x y, a.lookup f = some x → b.lookup f = some y → CommonObservations x y) :
+    CommonObservations a b := by
+  intro k q
+  rw [intersect_rows a b ha hb,record_shape_eq _ (intersect_row_record a b),
+    record_shape_eq _ ha,record_shape_eq _ hb]
+  cases q <;> try solve | (cases k <;> simp [Probe.holdsAt,Probe.step])
+  case field f q =>
+    simp only [CastExtension.holds_field,lookup_row,intersect_row_lookup]
+    cases hx : a.lookup f <;> cases hy : b.lookup f <;> simp
+    exact parts f _ _ hx hy k q
+
+private def FieldCovers (k : Nat) (s : RecordTy Empty .producer) (f : Nat) :
+    Option EndpointShape → Prop
+  | none => True
+  | some ask => ∃ got, CastExtension.fieldAt s f = some got ∧ CoversAt k got (ask.ty .producer)
+
+private theorem covers_shape_row (k : Nat) (s : RecordTy Empty .producer) (target : EndpointShape) :
+    CoversAt k (.record s) (.record (target.row .producer)) ↔
+      ∀ f, FieldCovers k s f (target.lookup f) := by
+  rw [covers_at_record]
+  constructor
+  · intro cover f
+    cases h : target.lookup f with
+    | none => exact True.intro
+    | some ask =>
+      apply cover f (ask.ty .producer)
+      simp [lookup_row,h]
+  · intro all f ask seen
+    rw [lookup_row] at seen
+    cases h : target.lookup f with
+    | none => simp [h] at seen
+    | some field =>
+      have same : field.ty .producer = ask := by simpa [h] using seen
+      subst ask
+      simpa only [h,FieldCovers] using all f
+
+private theorem field_conjunction (k : Nat) (s : RecordTy Empty .producer) (f : Nat)
+    (l r : Option EndpointShape) (paired : ∀ x y, l = some x → r = some y → JointRequirement x y) :
+    FieldCovers k s f (conjoinField l r) ↔ FieldCovers k s f l ∧ FieldCovers k s f r := by
+  cases l with
+  | none => cases r <;> simp [conjoinField,FieldCovers]
   | some a =>
-    cases right : EndpointShape.read q with
-    | none => simp [left,right] at read
+    cases r with
+    | none => simp [conjoinField,FieldCovers]
     | some b =>
-      cases found : commonDomain a b with
-      | none => simp [left,right,found] at read
-      | some c =>
-        have eq : (c.ty .producer,c.ty .demand) = (value,mirror) := by
-          simpa [left,right,found] using read
-        cases eq
-        refine ⟨endpoint_probes c .producer .demand,fun k test => ?_⟩
-        rw [← endpoint_read_same p a left,← endpoint_read_same q b right]
-        exact common_domain_observations a b c found k test
-
-private def observedField (value : Option MonoTy) (k : Nat) (q : Probe) : Prop :=
-  ∃ ty, value = some ty ∧ q.holdsAt CastTable.empty k ty
-
-private def chooseCommonField : Option MonoTy → Option MonoTy → Option (Option EndpointShape)
-  | some p,some q => do
-    let a ← EndpointShape.read p
-    let b ← EndpointShape.read q
-    let c ← commonDomain a b
-    some (some c)
-  | _,_ => some none
-
-private theorem common_field_correct (p q : Option MonoTy) (selected : Option EndpointShape)
-    (chosen : chooseCommonField p q = some selected) (k : Nat) (test : Probe) :
-    observedField (selected.map (fun t => t.ty .producer)) k test ↔
-      observedField p k test ∧ observedField q k test := by
-  cases p with
-  | none =>
-    cases q <;> have eq : none = selected := Option.some.inj chosen <;> subst selected <;>
-      simp [observedField]
-  | some p =>
-    cases q with
-    | none =>
-      have eq : none = selected := Option.some.inj chosen
-      subst selected; simp [observedField]
-    | some q =>
-      cases a : EndpointShape.read p with
-      | none => simp [chooseCommonField,a] at chosen
-      | some left =>
-        cases b : EndpointShape.read q with
-        | none => simp [chooseCommonField,a,b] at chosen
-        | some right =>
-          cases meet : commonDomain left right with
-          | none => simp [chooseCommonField,a,b,meet] at chosen
-          | some shape =>
-            have h : some shape = selected := by simpa [chooseCommonField,a,b,meet] using chosen
-            subst selected
-            simp only [Option.map_some,observedField,Option.some.injEq,exists_eq_left']
-            rw [← endpoint_read_same p left a,← endpoint_read_same q right b]
-            exact common_domain_observations left right shape meet k test
-
-private def sharedRecordRow (l r : RecordTy Empty .producer) :
-    List Nat → Option EndpointShape
-  | [] => some .emptyRecord
-  | label::tail => do
-    let field ← chooseCommonField (CastExtension.fieldAt l label) (CastExtension.fieldAt r label)
-    let fields ← sharedRecordRow l r tail
-    match field with
-    | none => some fields
-    | some shape => some (.recordField label shape fields)
-
-private theorem shared_row_observations (l r : RecordTy Empty .producer) (labels : List Nat)
-    (out : EndpointShape) (selected : sharedRecordRow l r labels = some out)
-    (name k : Nat) (test : Probe) :
-    observedField (CastExtension.fieldAt (out.row .producer) name) k test ↔
-      name ∈ labels ∧ observedField (CastExtension.fieldAt l name) k test ∧
-        observedField (CastExtension.fieldAt r name) k test := by
-  induction labels generalizing out with
-  | nil =>
-    have eq : EndpointShape.emptyRecord = out := Option.some.inj selected
-    subst out; simp [observedField,EndpointShape.row,CastExtension.fieldAt]
-  | cons label tail ih =>
-    cases field : chooseCommonField (CastExtension.fieldAt l label) (CastExtension.fieldAt r label) with
-    | none => simp [sharedRecordRow,field] at selected
-    | some decision =>
-      cases rest : sharedRecordRow l r tail with
-      | none => simp [sharedRecordRow,field,rest] at selected
-      | some fields =>
-        cases decision with
-        | none =>
-          have eq : fields = out := by simpa [sharedRecordRow,field,rest] using selected
-          subst out
-          rw [ih fields rest]
-          by_cases same : name = label
-          · subst name
-            have absent := common_field_correct _ _ _ field k test
-            simp only [Option.map_none,observedField,reduceCtorEq,false_and,exists_false,false_iff] at absent
-            simp only [List.mem_cons,true_or,true_and]
-            refine ⟨fun ⟨_,a,b⟩ => ⟨a,b⟩,?_⟩
-            intro full
-            exact False.elim (absent full)
-          · simp [same]
-        | some shape =>
-          have eq : EndpointShape.recordField label shape fields = out := by
-            simpa [sharedRecordRow,field,rest] using selected
-          subst out
-          by_cases same : name = label
-          · subst name
-            simpa [EndpointShape.row,CastExtension.fieldAt] using common_field_correct _ _ _ field k test
-          · have different : label ≠ name := Ne.symm same
-            simpa [EndpointShape.row,CastExtension.fieldAt,same,different] using ih fields rest
-
-private def closedRecordDomainCommon : MonoTy → MonoTy → Option (MonoTy × Demand)
-  | .record l,.record r =>
-    (sharedRecordRow l r (GroundCheck.labels l)).map (fun out =>
-      (.record (out.row .producer),.record (out.row .demand)))
-  | _,_ => none
-
-private theorem closed_record_domain_common_exact (p q value : MonoTy) (mirror : Demand)
-    (read : closedRecordDomainCommon p q = some (value,mirror)) :
-    (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
-      ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
-        test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
-  unfold closedRecordDomainCommon at read
-  split at read
-  · rename_i l r
-    cases built : sharedRecordRow l r (GroundCheck.labels l) with
-    | none => simp [built] at read
-    | some shape =>
-      have eq : (.record (shape.row .producer),.record (shape.row .demand)) = (value,mirror) :=
-        by simpa only [built,Option.map_some,Option.some.injEq] using read
-      cases eq
+      have localJoin := paired a b rfl rfl
+      simp only [FieldCovers,conjoinField]
       constructor
-      · intro c k test
-        cases test <;> try (cases k <;> rfl)
-        case field name test => exact (endpoint_probes_with_row shape).2 _ _ _ _ _ _
-      · intro k test
-        cases test <;> try solve | (cases k <;> simp [Probe.holdsAt,Probe.step])
-        case field name test =>
-          rw [CastExtension.holds_field,CastExtension.holds_field,CastExtension.holds_field]
-          change observedField _ k test ↔ observedField _ k test ∧ observedField _ k test
-          rw [shared_row_observations _ _ _ _ built]
-          refine ⟨And.right,fun ⟨left,right⟩ => ?_⟩
-          obtain ⟨value,comes,seen⟩ := left
-          exact ⟨GroundCheck.foundLabel _ _ _ comes,⟨value,comes,seen⟩,right⟩
-  · contradiction
+      · rintro ⟨got,read,both⟩
+        obtain ⟨one,two⟩ := (localJoin k got).mp both
+        exact ⟨⟨got,read,one⟩,⟨got,read,two⟩⟩
+      · rintro ⟨⟨got,read,one⟩,⟨also,seen,two⟩⟩
+        rw [read] at seen
+        cases seen
+        exact ⟨got,read,(localJoin k got).mpr ⟨one,two⟩⟩
 
-/-- Intersect observations used in closed argument comparisons. For
-incomparable records, intersect the first-visible field requirements. -/
+private theorem conjoin_record_probes (a b : EndpointShape) (ha : a.recordHead = true)
+    (hb : b.recordHead = true)
+    (parts : ∀ f x y, a.lookup f = some x → b.lookup f = some y → JointRequirement x y) :
+    JointRequirement a b := by
+  intro k s
+  rw [conjoin_rows a b ha hb,record_shape_eq _ (conjoin_row_record _ _ hb),
+    record_shape_eq _ ha,record_shape_eq _ hb]
+  have loop : ∀ fuel (source : MonoTy), GroundCheck.nodeCount source < fuel →
+      (CoversAt k source (.record ((a.conjoinRow b).row .producer)) ↔
+        CoversAt k source (.record (a.row .producer)) ∧ CoversAt k source (.record (b.row .producer))) := by
+    intro fuel
+    induction fuel with
+    | zero => intro _ small; omega
+    | succ fuel step =>
+      intro source small
+      cases source with
+      | never =>
+        exact ⟨fun _ => ⟨covers_at_never _ _,covers_at_never _ _⟩,fun _ => covers_at_never _ _⟩
+      | union left right =>
+        have bound : 1 + GroundCheck.nodeCount left + GroundCheck.nodeCount right < fuel+1 := small
+        rw [covers_at_union,covers_at_union,covers_at_union,step left (by omega),step right (by omega)]
+        exact ⟨fun ⟨⟨al,bl⟩,⟨ar,br⟩⟩ => ⟨⟨al,ar⟩,⟨bl,br⟩⟩,
+          fun ⟨⟨al,ar⟩,⟨bl,br⟩⟩ => ⟨⟨al,bl⟩,⟨ar,br⟩⟩⟩
+      | record row =>
+        rw [covers_shape_row,covers_shape_row,covers_shape_row]
+        constructor
+        · intro all
+          exact ⟨fun f => ((field_conjunction k row f _ _ (parts f)).mp
+            (conjoin_row_lookup a b f ▸ all f)).1,fun f =>
+            ((field_conjunction k row f _ _ (parts f)).mp (conjoin_row_lookup a b f ▸ all f)).2⟩
+        · rintro ⟨xs,ys⟩ f
+          rw [conjoin_row_lookup]
+          exact (field_conjunction k row f _ _ (parts f)).mpr ⟨xs f,ys f⟩
+      | param id => exact nomatch id
+      | _ =>
+        constructor
+        · intro h
+          have impossible := h .records (by cases k <;> exact True.intro)
+          cases k <;> contradiction
+        · rintro ⟨h,_⟩
+          have impossible := h .records (by cases k <;> exact True.intro)
+          cases k <;> contradiction
+  exact loop (GroundCheck.nodeCount s+1) s (by omega)
+
+private theorem covers_mirror (k : Nat) (out : MonoTy) (d : EndpointShape) :
+    CoversAt k out (d.ty .demand) ↔ CoversAt k out (d.ty .producer) := by
+  constructor
+  · intro h q yes
+    exact h q ((endpoint_probes d .producer .demand CastTable.empty k q).mp yes)
+  · intro h q yes
+    exact h q ((endpoint_probes d .demand .producer CastTable.empty k q).mp yes)
+
+private theorem intersect_arrow_probes (a r b s : EndpointShape)
+    (dom : JointRequirement a b) (res : CommonObservations r s) :
+    CommonObservations (.arrow a r) (.arrow b s) := by
+  intro k q
+  have built : (EndpointShape.arrow a r).intersect (.arrow b s) = .arrow (a.conjoin b) (r.intersect s) := rfl
+  rw [built]
+  cases q <;> try solve | (cases k <;> simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+  case call arg test =>
+    cases k with
+    | zero =>
+      change (True ∧ test.holdsAt CastTable.empty 0 ((r.intersect s).ty .producer)) ↔
+        (True ∧ test.holdsAt CastTable.empty 0 (r.ty .producer)) ∧
+          (True ∧ test.holdsAt CastTable.empty 0 (s.ty .producer))
+      simpa only [true_and] using res 0 test
+    | succ k =>
+      change (CoversAt k arg ((a.conjoin b).ty .demand) ∧
+        test.holdsAt CastTable.empty (k+1) ((r.intersect s).ty .producer)) ↔
+        (CoversAt k arg (a.ty .demand) ∧ test.holdsAt CastTable.empty (k+1) (r.ty .producer)) ∧
+          (CoversAt k arg (b.ty .demand) ∧ test.holdsAt CastTable.empty (k+1) (s.ty .producer))
+      rw [covers_mirror,covers_mirror,covers_mirror,dom,res]
+      exact ⟨fun ⟨⟨ad,bd⟩,⟨ac,bc⟩⟩ => ⟨⟨ad,ac⟩,⟨bd,bc⟩⟩,
+        fun ⟨⟨ad,ac⟩,⟨bd,bc⟩⟩ => ⟨⟨ad,bd⟩,⟨ac,bc⟩⟩⟩
+
+private theorem common_domain_cover (a b : EndpointShape) (dom : CommonObservations a b)
+    (k : Nat) (target : Demand) :
+    CoversAt k ((a.intersect b).ty .producer) target ↔
+      CoversAt k (a.ty .producer) target ∧ CoversAt k (b.ty .producer) target := by
+  constructor
+  · intro h
+    exact ⟨fun q yes => ((dom k q).mp (h q yes)).1,fun q yes => ((dom k q).mp (h q yes)).2⟩
+  · rintro ⟨l,r⟩ q yes
+    exact (dom k q).mpr ⟨l q yes,r q yes⟩
+
+private theorem conjoin_arrow_probes (a r b s : EndpointShape)
+    (dom : CommonObservations a b) (res : JointRequirement r s) :
+    JointRequirement (.arrow a r) (.arrow b s) := by
+  intro k source
+  have built : (EndpointShape.arrow a r).conjoin (.arrow b s) = .arrow (a.intersect b) (r.conjoin s) := rfl
+  rw [built]
+  have loop : ∀ fuel (p : MonoTy), GroundCheck.nodeCount p < fuel →
+      (CoversAt k p ((EndpointShape.arrow (a.intersect b) (r.conjoin s)).ty .producer) ↔
+        CoversAt k p ((EndpointShape.arrow a r).ty .producer) ∧
+          CoversAt k p ((EndpointShape.arrow b s).ty .producer)) := by
+    intro fuel
+    induction fuel with
+    | zero => intro _ small; omega
+    | succ fuel step =>
+      intro p small
+      cases p with
+      | never =>
+        exact ⟨fun _ => ⟨covers_at_never _ _,covers_at_never _ _⟩,fun _ => covers_at_never _ _⟩
+      | union left right =>
+        have bound : 1 + GroundCheck.nodeCount left + GroundCheck.nodeCount right < fuel+1 := small
+        rw [covers_at_union,covers_at_union,covers_at_union,step left (by omega),step right (by omega)]
+        exact ⟨fun ⟨⟨al,bl⟩,⟨ar,br⟩⟩ => ⟨⟨al,ar⟩,⟨bl,br⟩⟩,
+          fun ⟨⟨al,ar⟩,⟨bl,br⟩⟩ => ⟨⟨al,bl⟩,⟨ar,br⟩⟩⟩
+      | arrow input output =>
+        cases k with
+        | zero =>
+          rw [covers_at_arrow_zero input output (a.intersect b) (r.conjoin s),
+            covers_at_arrow_zero input output a r,covers_at_arrow_zero input output b s]
+          exact res 0 output
+        | succ depth =>
+          rw [covers_at_arrow_succ depth input output (a.intersect b) (r.conjoin s),
+            covers_at_arrow_succ depth input output a r,covers_at_arrow_succ depth input output b s,
+            common_domain_cover a b dom depth input,res (depth+1) output]
+          exact ⟨fun ⟨⟨ad,bd⟩,⟨ac,bc⟩⟩ => ⟨⟨ad,ac⟩,⟨bd,bc⟩⟩,
+            fun ⟨⟨ad,ac⟩,⟨bd,bc⟩⟩ => ⟨⟨ad,bd⟩,⟨ac,bc⟩⟩⟩
+      | param id => exact nomatch id
+      | _ =>
+        constructor
+        · intro h
+          have impossible := h (.call .never .trivial)
+            (sees_head_at (.arrow (a.intersect b) (r.conjoin s)) .function rfl k)
+          cases k <;> contradiction
+        · rintro ⟨h,_⟩
+          have impossible := h (.call .never .trivial)
+            (sees_head_at (.arrow a r) .function rfl k)
+          cases k <;> contradiction
+  exact loop (GroundCheck.nodeCount source+1) source (by omega)
+
+
+private theorem common_only_trivial (k : Nat) (q : Probe)
+    (seen : q.holdsAt CastTable.empty k (.any : MonoTy)) : q = .trivial := by
+  cases k <;> cases q <;> first | rfl | contradiction
+
+private theorem outside_shapes (a b : EndpointShape)
+    (an : a ≠ .never) (bn : b ≠ .never) (atop : a ≠ .any) (btop : b ≠ .any)
+    (diff : a ≠ b) (notRecords : ¬ (a.recordHead = true ∧ b.recordHead = true))
+    (notArrows : ¬ (a.kind = some .function ∧ b.kind = some .function)) :
+    a.intersect b = .any ∧ a.conjoin b = .never := by
+  cases a <;> cases b <;>
+    simp_all [EndpointShape.intersect,EndpointShape.conjoin,EndpointShape.recordHead,
+      EndpointShape.kind,beq_iff_eq]
+
+private theorem common_atomic_shape (a b : EndpointShape)
+    (notRecords : ¬ (a.recordHead = true ∧ b.recordHead = true))
+    (notArrows : ¬ (a.kind = some .function ∧ b.kind = some .function)) :
+    CommonObservations a b ∧ JointRequirement a b := by
+  by_cases an : a = .never
+  · subst a
+    have join : EndpointShape.never.conjoin b = .never := by cases b <;> rfl
+    refine ⟨fun k q => ?_,fun k s => ?_⟩
+    · change (q.holdsAt CastTable.empty k (b.ty .producer) ↔
+        q.holdsAt CastTable.empty k (.never : MonoTy) ∧ q.holdsAt CastTable.empty k (b.ty .producer))
+      exact ⟨fun obs => ⟨FunctionOrder.neverProbe _ _ _,obs⟩,And.right⟩
+    · rw [join]
+      exact ⟨fun h => ⟨h,fun q _ => h q (FunctionOrder.neverProbe _ _ q)⟩,And.left⟩
+  by_cases bn : b = .never
+  · subst b
+    have common : a.intersect .never = a := by cases a <;> rfl
+    have join : a.conjoin .never = .never := by cases a <;> rfl
+    refine ⟨fun k q => ?_,fun k s => ?_⟩
+    · rw [common]
+      exact ⟨fun obs => ⟨obs,FunctionOrder.neverProbe _ _ _⟩,And.left⟩
+    · rw [join]
+      exact ⟨fun h => ⟨fun q _ => h q (FunctionOrder.neverProbe _ _ q),h⟩,And.right⟩
+  by_cases atop : a = .any
+  · subst a
+    have common : EndpointShape.any.intersect b = .any := by cases b <;> rfl
+    refine ⟨fun k q => ?_,fun k s => ?_⟩
+    · rw [common]
+      exact ⟨fun obs => by
+        obtain rfl := common_only_trivial k q obs
+        exact ⟨obs,CastExtension.triv _ _ _⟩,And.left⟩
+    · exact ⟨fun h => ⟨covers_at_any _ _,h⟩,And.right⟩
+  by_cases btop : b = .any
+  · subst b
+    have common : a.intersect .any = .any := by cases a <;> rfl
+    have join : a.conjoin .any = a := by cases a <;> rfl
+    refine ⟨fun k q => ?_,fun k s => ?_⟩
+    · rw [common]
+      exact ⟨fun obs => by
+        obtain rfl := common_only_trivial k q obs
+        exact ⟨CastExtension.triv _ _ _,obs⟩,And.right⟩
+    · rw [join]
+      exact ⟨fun h => ⟨h,covers_at_any _ _⟩,And.left⟩
+  by_cases eq : a = b
+  · subst b
+    have common : a.intersect a = a := by
+      cases a <;> simp_all [EndpointShape.intersect,EndpointShape.recordHead,EndpointShape.kind]
+    have join : a.conjoin a = a := by
+      cases a <;> simp_all [EndpointShape.conjoin,EndpointShape.recordHead,EndpointShape.kind]
+    exact ⟨fun k q => by simp only [common,and_self],fun k s => by simp only [join,and_self]⟩
+  obtain ⟨common,join⟩ := outside_shapes a b an bn atop btop eq notRecords notArrows
+  obtain ⟨l,r,hl,hr,ne⟩ := distinct_kinds (structural_kinds_differ a b an bn atop btop eq notRecords notArrows)
+  constructor
+  · intro k q
+    rw [common]
+    constructor
+    · intro seen
+      obtain rfl := common_only_trivial k q seen
+      exact ⟨CastExtension.triv _ _ _,CastExtension.triv _ _ _⟩
+    · rintro ⟨one,two⟩
+      by_cases trivial : q = .trivial
+      · subst q
+        exact CastExtension.triv _ _ _
+      · exact False.elim (ne (Option.some.inj
+          ((probe_kind_matches a l hl k q trivial one).symm.trans
+            (probe_kind_matches b r hr k q trivial two))))
+  · intro k s
+    rw [join]
+    constructor
+    · intro h
+      exact ⟨fun q _ => h q (FunctionOrder.neverProbe _ _ q),fun q _ => h q (FunctionOrder.neverProbe _ _ q)⟩
+    · rintro ⟨one,two⟩
+      exact rigid_at_collision a b l r hl hr ne k (GroundCheck.nodeCount s+1) s (by omega) one two
+
+private theorem of_function_head (s : EndpointShape) (h : s.kind = some .function) :
+    ∃ d r, s = .arrow d r := by
+  cases s <;> simp [EndpointShape.kind] at h
+  exact ⟨_,_,rfl⟩
+
+/-- Both properties must be proved together: the negative position of
+an arrow uses the other construction at the preceding depth. -/
+private theorem all_closed_shapes (a b : EndpointShape) :
+    CommonObservations a b ∧ JointRequirement a b := by
+  have prove : ∀ n (l : EndpointShape), sizeOf l = n → ∀ r : EndpointShape,
+      CommonObservations l r ∧ JointRequirement l r := by
+    intro n
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
+      intro l size r
+      by_cases recs : l.recordHead = true ∧ r.recordHead = true
+      · have smaller (f : Nat) (x y : EndpointShape) (hx : l.lookup f = some x) :
+          CommonObservations x y ∧ JointRequirement x y := by
+          have proper := lookup_size l f x hx
+          exact ih (sizeOf x) (by omega) x rfl y
+        exact ⟨intersect_record_probes l r recs.1 recs.2 (fun f x y hx _ => (smaller f x y hx).1),
+          conjoin_record_probes l r recs.1 recs.2 (fun f x y hx _ => (smaller f x y hx).2)⟩
+      by_cases arrows : l.kind = some .function ∧ r.kind = some .function
+      · obtain ⟨a,c,rfl⟩ := of_function_head l arrows.1
+        obtain ⟨b,d,rfl⟩ := of_function_head r arrows.2
+        simp only [EndpointShape.arrow.sizeOf_spec] at size
+        have input := ih (sizeOf a) (by omega) a rfl b
+        have result := ih (sizeOf c) (by omega) c rfl d
+        exact ⟨intersect_arrow_probes a c b d input.2 result.1,
+          conjoin_arrow_probes a c b d input.1 result.2⟩
+      exact common_atomic_shape l r recs arrows
+  exact prove (sizeOf a) a rfl b
+
+#print axioms all_closed_shapes
+
+/- Finite normalization for the closed types used as call arguments.
+At positive polarity we preserve observations; at negative polarity
+we preserve exactly the producers that satisfy the requirement. -/
+mutual
+  private def normalizeDomain : {p : Polarity} → Ty Empty p → EndpointShape
+    | _,.param name => nomatch name
+    | _,.never => .never
+    | _,.any => .any
+    | _,.int => .int
+    | _,.bool => .bool
+    | _,.unit => .unit
+    | _,.nominal family => .nominal family
+    | _,.record row => normalizeDomainRow row
+    | _,.arrow input result => .arrow (normalizeDomain input) (normalizeDomain result)
+    | _,.union left right => (normalizeDomain left).intersect (normalizeDomain right)
+    | _,.inter left right => (normalizeDomain left).conjoin (normalizeDomain right)
+  termination_by structural _ domain => domain
+
+  private def normalizeDomainRow : {p : Polarity} → RecordTy Empty p → EndpointShape
+    | _,.nil => .emptyRecord
+    | _,.cons name value tail => .recordField name (normalizeDomain value) (normalizeDomainRow tail)
+  termination_by structural _ row => row
+end
+
+private def NormalizesDomain {p : Polarity} (original : Ty Empty p) (shape : EndpointShape) : Prop :=
+  match p,original with
+  | .producer,old => ∀ k (q : Probe), q.holdsAt CastTable.empty k old ↔
+      q.holdsAt CastTable.empty k (shape.ty .producer)
+  | .demand,old => ∀ k (s : MonoTy), CoversAt k s old ↔ CoversAt k s (shape.ty .producer)
+
+private def NormalizesDomainRow {p : Polarity} (old : RecordTy Empty p) (shape : EndpointShape) : Prop :=
+  ∀ f, match CastExtension.fieldAt old f,shape.lookup f with
+    | none,none => True
+    | some field,some out => NormalizesDomain field out
+    | _,_ => False
+
+private theorem domain_row_is_record {p : Polarity} (row : RecordTy Empty p) :
+    (normalizeDomainRow row).recordHead = true := by
+  cases row <;> rfl
+
+private theorem union_observations (a b : MonoTy) (k : Nat) (q : Probe) :
+    q.holdsAt CastTable.empty k (.union a b) ↔
+      q.holdsAt CastTable.empty k a ∧ q.holdsAt CastTable.empty k b := by
+  cases k <;> cases q <;> first
+    | rfl
+    | exact ⟨fun _ => ⟨CastExtension.triv _ _ _,CastExtension.triv _ _ _⟩,fun _ => CastExtension.triv _ _ _⟩
+
+private theorem intersection_requirements (a b : Demand) (k : Nat) (s : MonoTy) :
+    CoversAt k s (.inter a b) ↔ CoversAt k s a ∧ CoversAt k s b := by
+  constructor
+  · intro h
+    refine ⟨fun q yes => h q ?_,fun q yes => h q ?_⟩
+    · cases k <;> cases q <;> first | exact True.intro | exact Or.inl yes
+    · cases k <;> cases q <;> first | exact True.intro | exact Or.inr yes
+  · rintro ⟨l,r⟩ q yes
+    by_cases hq : q = .trivial
+    · subst q
+      exact CastExtension.triv _ _ _
+    · cases k <;> cases q <;> first | contradiction | exact yes.elim (l _) (r _)
+
+private theorem normalize_prod_record (row : RecordTy Empty .producer) (shape : EndpointShape)
+    (shaped : shape.recordHead = true) (fields : NormalizesDomainRow row shape) :
+    NormalizesDomain (.record row) shape := by
+  intro k q
+  rw [record_shape_eq _ shaped]
+  cases q <;> try solve | (cases k <;> rfl)
+  case field f q =>
+    simp only [CastExtension.holds_field,lookup_row]
+    have h := fields f
+    cases old : CastExtension.fieldAt row f <;> cases written : shape.lookup f <;>
+      simp only [old,written] at h ⊢ <;> try contradiction
+    · simp
+    · simpa using h k q
+
+private theorem normalize_demand_record (row : RecordTy Empty .demand) (shape : EndpointShape)
+    (shaped : shape.recordHead = true) (fields : NormalizesDomainRow row shape) :
+    NormalizesDomain (.record row) shape := by
+  intro k s
+  rw [record_shape_eq _ shaped]
+  have loop : ∀ fuel (source : MonoTy), GroundCheck.nodeCount source < fuel →
+      (CoversAt k source (.record row) ↔ CoversAt k source (.record (shape.row .producer))) := by
+    intro fuel
+    induction fuel with
+    | zero => intro _ bad; omega
+    | succ fuel ih =>
+      intro source small
+      cases source with
+      | never => exact ⟨fun _ => covers_at_never _ _,fun _ q _ => FunctionOrder.neverProbe _ _ q⟩
+      | union left right =>
+        have bound : 1 + GroundCheck.nodeCount left + GroundCheck.nodeCount right < fuel+1 := small
+        rw [covers_at_union,covers_at_union,ih left (by omega),ih right (by omega)]
+      | record actual =>
+        rw [covers_at_record,covers_shape_row]
+        constructor
+        · intro all f
+          have hh := fields f
+          cases a : CastExtension.fieldAt row f <;> cases b : shape.lookup f <;>
+            simp only [a,b] at hh ⊢ <;> try contradiction
+          · exact True.intro
+          · rename_i need formed
+            obtain ⟨got,has,covers⟩ := all f need a
+            exact ⟨got,has,(hh k got).mp covers⟩
+        · intro all f need written
+          have hh := fields f
+          rw [written] at hh
+          cases b : shape.lookup f with
+          | none => rw [b] at hh; contradiction
+          | some formed =>
+            rw [b] at hh
+            have current := all f
+            rw [b] at current
+            obtain ⟨got,has,covers⟩ := current
+            exact ⟨got,has,(hh k got).mpr covers⟩
+      | param name => exact nomatch name
+      | _ =>
+        constructor <;> intro h <;>
+          have impossible := h .records (by cases k <;> exact True.intro) <;>
+          cases k <;> contradiction
+  exact loop (GroundCheck.nodeCount s+1) s (by omega)
+
+private theorem demand_arrow_at_zero (si : Demand) (so arg : MonoTy) (out : Demand) :
+    CoversAt 0 (.arrow si so : MonoTy) (.arrow arg out : Demand) ↔ CoversAt 0 so out := by
+  constructor
+  · intro h q yes
+    exact (h (.call .never q) ⟨True.intro,yes⟩).2
+  · intro h q yes
+    cases q <;> try contradiction
+    case trivial => exact True.intro
+    case call arg payload => exact ⟨True.intro,h payload yes.2⟩
+
+private theorem demand_arrow_at_succ (k : Nat) (si : Demand) (so arg : MonoTy) (out : Demand) :
+    CoversAt (k+1) (.arrow si so : MonoTy) (.arrow arg out : Demand) ↔
+      CoversAt k arg si ∧ CoversAt (k+1) so out := by
+  constructor
+  · intro h
+    refine ⟨?_,fun q yes => (h (.call .never q) ⟨fun z _ => FunctionOrder.neverProbe _ _ z,yes⟩).2⟩
+    exact (h (.call arg .trivial) ⟨fun _ yes => yes,CastExtension.triv CastTable.empty (k+1) out⟩).1
+  · rintro ⟨i,o⟩ q yes
+    cases q <;> try contradiction
+    case trivial => exact True.intro
+    case call seen payload => exact ⟨fun z hz => yes.1 z (i z hz),o payload yes.2⟩
+
+private theorem normalize_prod_arrow (d : Demand) (r : MonoTy) (a b : EndpointShape)
+    (input : NormalizesDomain d a) (output : NormalizesDomain r b) :
+    NormalizesDomain (.arrow d r : MonoTy) (.arrow a b) := by
+  intro k q
+  cases q <;> try solve | (cases k <;> rfl)
+  case call arg obs =>
+    cases k with
+    | zero =>
+      change (True ∧ obs.holdsAt CastTable.empty 0 r) ↔
+        (True ∧ obs.holdsAt CastTable.empty 0 (b.ty .producer))
+      simpa only [true_and] using output 0 obs
+    | succ k =>
+      change (CoversAt k arg d ∧ obs.holdsAt CastTable.empty (k+1) r) ↔
+        (CoversAt k arg (a.ty .demand) ∧ obs.holdsAt CastTable.empty (k+1) (b.ty .producer))
+      exact and_congr ((input k arg).trans (covers_mirror k arg a).symm) (output (k+1) obs)
+
+private theorem normalize_demand_arrow (d : MonoTy) (r : Demand) (a b : EndpointShape)
+    (input : NormalizesDomain d a) (output : NormalizesDomain r b) :
+    NormalizesDomain (.arrow d r : Demand) (.arrow a b) := by
+  intro k s
+  have loop : ∀ fuel (source : MonoTy), GroundCheck.nodeCount source < fuel →
+      (CoversAt k source (.arrow d r : Demand) ↔
+        CoversAt k source ((EndpointShape.arrow a b).ty .producer)) := by
+    intro fuel
+    induction fuel with
+    | zero => intro _ bad; omega
+    | succ fuel ih =>
+      intro source small
+      cases source with
+      | never => exact ⟨fun _ => covers_at_never _ _,fun _ q _ => FunctionOrder.neverProbe _ _ q⟩
+      | union left right =>
+        have bound : 1 + GroundCheck.nodeCount left + GroundCheck.nodeCount right < fuel+1 := small
+        rw [covers_at_union,covers_at_union,ih left (by omega),ih right (by omega)]
+      | arrow inside result =>
+        cases k with
+        | zero =>
+          rw [demand_arrow_at_zero inside result d r,covers_at_arrow_zero inside result a b]
+          exact output 0 result
+        | succ depth =>
+          rw [demand_arrow_at_succ depth inside result d r,covers_at_arrow_succ depth inside result a b]
+          exact and_congr (by
+            exact ⟨fun h q obs => (input depth q).mp (h q obs),
+              fun h q obs => (input depth q).mpr (h q obs)⟩) (output (depth+1) result)
+      | param name => exact nomatch name
+      | _ =>
+        constructor
+        · intro h
+          have bad := h (.call .never .trivial) (by
+            cases k
+            · exact ⟨True.intro,CastExtension.triv CastTable.empty 0 r⟩
+            · rename_i depth
+              exact ⟨fun z _ => FunctionOrder.neverProbe _ _ z,CastExtension.triv CastTable.empty (depth+1) r⟩)
+          cases k <;> contradiction
+        · intro h
+          have bad := h (.call .never .trivial) (sees_head_at (.arrow a b) .function rfl k)
+          cases k <;> contradiction
+  exact loop (GroundCheck.nodeCount s+1) s (by omega)
+
+private theorem normalizes_all_domain_types {p : Polarity} (domain : Ty Empty p) :
+    NormalizesDomain domain (normalizeDomain domain) := by
+  apply Ty.rec
+    (motive_1 := fun _ t => NormalizesDomain t (normalizeDomain t))
+    (motive_2 := fun _ row => NormalizesDomainRow row (normalizeDomainRow row))
+    (t := domain)
+  case param => intro _ impossible; exact nomatch impossible
+  case any | never | int | bool | unit =>
+    intro mode
+    cases mode
+    · exact fun _ _ => Iff.rfl
+    · intro k s
+      constructor <;> intro pass q seen <;> apply pass <;> cases k <;> cases q <;> exact seen
+  case nominal =>
+    intro mode family
+    cases mode
+    · exact fun _ _ => Iff.rfl
+    · exact fun k s => covers_mirror k s (.nominal family)
+  case union =>
+    intro left right lh rh k q
+    exact (union_observations left right k q).trans
+      ((and_congr (lh k q) (rh k q)).trans ((all_closed_shapes _ _).1 k q).symm)
+  case inter =>
+    intro left right lh rh k s
+    exact (intersection_requirements left right k s).trans
+      ((and_congr (lh k s) (rh k s)).trans ((all_closed_shapes _ _).2 k s).symm)
+  case arrow =>
+    intro mode d r dh rh
+    cases mode
+    · exact normalize_prod_arrow d r _ _ dh rh
+    · exact normalize_demand_arrow d r _ _ dh rh
+  case record =>
+    intro mode row ih
+    have shaped := domain_row_is_record row
+    cases mode
+    · exact normalize_prod_record row _ shaped ih
+    · exact normalize_demand_record row _ shaped ih
+  case nil => intro mode f; exact True.intro
+  case cons =>
+    intro mode label v tail hv ht f
+    by_cases h : label = f
+    · subst f
+      simpa only [normalizeDomainRow,EndpointShape.lookup,CastExtension.fieldAt,ite_true] using hv
+    · simpa only [normalizeDomainRow,EndpointShape.lookup,CastExtension.fieldAt,h,ite_false] using ht f
+
+#print axioms normalizes_all_domain_types
+
+/-- A finite, additive-free presentation of the empty-table observations
+of a closed call domain. The original signed type need not be additive-free. -/
+def ClosedCallDomain : Type := EndpointShape
+
+def ClosedCallDomain.normalize (t : MonoTy) : ClosedCallDomain := normalizeDomain t
+
+def ClosedCallDomain.ty (d : ClosedCallDomain) (p : Polarity) : Ty Empty p :=
+  (show EndpointShape from d).ty p
+
+def ClosedCallDomain.bottom : ClosedCallDomain := EndpointShape.never
+
+def ClosedCallDomain.common (a b : ClosedCallDomain) : ClosedCallDomain :=
+  (show EndpointShape from a).intersect b
+
+theorem ClosedCallDomain.normalize_observations (t : MonoTy) (k : Nat) (q : Probe) :
+    q.holdsAt CastTable.empty k t ↔
+      q.holdsAt CastTable.empty k ((ClosedCallDomain.normalize t).ty .producer) :=
+  normalizes_all_domain_types t k q
+
+theorem ClosedCallDomain.paired (d : ClosedCallDomain) (c : CastTable) (k : Nat) (q : Probe) :
+    q.holdsAt c k (d.ty .producer) ↔ q.holdsAt c k (d.ty .demand) :=
+  endpoint_probes d .producer .demand c k q
+
+/-- At the empty cast table, the chosen domain has precisely the
+observations available in both original closed arguments. -/
+theorem ClosedCallDomain.common_exact (a b : ClosedCallDomain) (k : Nat) (q : Probe) :
+    q.holdsAt CastTable.empty k ((a.common b).ty .producer) ↔
+    q.holdsAt CastTable.empty k (a.ty .producer) ∧ q.holdsAt CastTable.empty k (b.ty .producer) :=
+  (all_closed_shapes a b).1 k q
+
+/-- This replacement is only for argument comparisons. It does not
+claim common observations of the inputs at nonempty cast tables. -/
 def closedDomainCommon (p q : MonoTy) : Option (MonoTy × Demand) :=
-  (closedDomainHeadCommon p q).orElse (fun _ => closedRecordDomainCommon p q)
+  let out := (ClosedCallDomain.normalize p).common (ClosedCallDomain.normalize q)
+  some (out.ty .producer,out.ty .demand)
 
 theorem closed_domain_common_exact (p q value : MonoTy) (mirror : Demand)
     (read : closedDomainCommon p q = some (value,mirror)) :
     (∀ c k (test : Probe), test.holdsAt c k value ↔ test.holdsAt c k mirror) ∧
       ∀ k (test : Probe), test.holdsAt CastTable.empty k value ↔
         test.holdsAt CastTable.empty k p ∧ test.holdsAt CastTable.empty k q := by
-  cases simple : closedDomainHeadCommon p q with
-  | none => exact closed_record_domain_common_exact _ _ _ _ (by simpa [closedDomainCommon,simple] using read)
-  | some pair =>
-    have same : pair = (value,mirror) := by simpa [closedDomainCommon,simple] using read
-    subst pair
-    exact closed_domain_head_common_exact _ _ _ _ simple
+  unfold closedDomainCommon at read
+  cases read
+  refine ⟨ClosedCallDomain.paired _,fun k test => ?_⟩
+  exact (ClosedCallDomain.common_exact _ _ k test).trans
+    (and_congr (ClosedCallDomain.normalize_observations p k test).symm
+      (ClosedCallDomain.normalize_observations q k test).symm)
 
+#print axioms ClosedCallDomain.normalize_observations
+#print axioms ClosedCallDomain.paired
+#print axioms ClosedCallDomain.common_exact
 #print axioms closed_domain_common_exact
 
 private theorem shared_arrow (a b r s d out : EndpointShape)

@@ -2212,305 +2212,27 @@ private theorem fixed_cut_call {n : Nat} (g : FixedGraph n) (limit : Nat) (i j :
 #print axioms fixed_cut_record
 #print axioms fixed_cut_call
 
-private inductive PortAtom where
-  | any | never | int | bool | unit | nominal (family : Nat)
-  deriving DecidableEq
+open ProjectionGraph.SignedPaths (ClosedCallDomain)
 
-private def PortAtom.ty (a : PortAtom) (p : Polarity) : Ty Empty p :=
-  match a with
-  | .any => .any
-  | .never => .never
-  | .int => .int
-  | .bool => .bool
-  | .unit => .unit
-  | .nominal f => .nominal f
+private def chooseClosedCallDomain {n : Nat} (arcs : List (MonoTy × Fin n)) : ClosedCallDomain :=
+  (arcs.map (fun edge => ClosedCallDomain.normalize edge.1)).foldr
+    ClosedCallDomain.common ClosedCallDomain.bottom
 
-private def PortAtom.read : MonoTy → Option PortAtom
-  | .any => some .any
-  | .never => some .never
-  | .int => some .int
-  | .bool => some .bool
-  | .unit => some .unit
-  | .nominal f => some (.nominal f)
-  | _ => none
-
-private theorem PortAtom.read_exact (w : MonoTy) (atom : PortAtom) (read : PortAtom.read w = some atom) :
-    atom.ty .producer = w := by
-  cases w <;> simp only [PortAtom.read,Option.some.injEq,reduceCtorEq] at read
-  all_goals first | contradiction | (subst atom; rfl)
-
-private def PortAtom.meet (l r : PortAtom) : PortAtom :=
-  if l = .never then r else if r = .never then l else if l = r then l else .any
-
-private def PortAtom.ofProbe : Probe → Option PortAtom
-  | .int => some .int
-  | .bool => some .bool
-  | .unit => some .unit
-  | .nominal f => some (.nominal f)
-  | _ => none
-
-private theorem PortAtom.observes (input : PortAtom) (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k (input.ty .producer) ↔
-      q = .trivial ∨ input = .never ∨ PortAtom.ofProbe q = some input := by
-  cases input <;> cases k <;> cases q <;>
-    simp [PortAtom.ty,PortAtom.ofProbe,Probe.holdsAt,Probe.step,CastTable.empty,eq_comm]
-
-private theorem PortAtom.agrees (input : PortAtom) (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k (input.ty .producer) ↔
-      q.holdsAt CastTable.empty k (input.ty .demand) := by
-  cases input <;> cases k <;> cases q <;> rfl
-
-private theorem PortAtom.meet_exact (left right : PortAtom) (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k ((left.meet right).ty .producer) ↔
-      q.holdsAt CastTable.empty k (left.ty .producer) ∧
-      q.holdsAt CastTable.empty k (right.ty .producer) := by
-  simp only [PortAtom.observes]
-  by_cases triv : q = .trivial
-  · simp [triv]
-  · have cannotAny : PortAtom.ofProbe q ≠ some .any := by cases q <;> simp [PortAtom.ofProbe]
-    by_cases hl : left = .never
-    · simp [PortAtom.meet,hl]
-    · by_cases hr : right = .never
-      · simp [PortAtom.meet,hl,hr]
-      · by_cases eq : left = right
-        · simp [PortAtom.meet,hr,eq]
-        · simp only [PortAtom.meet,hl,hr,eq,triv,cannotAny,reduceCtorEq,false_or,↓reduceIte]
-          refine ⟨False.elim,?_⟩
-          rintro ⟨a,b⟩
-          exact eq (Option.some.inj (a.symm.trans b))
-
-private abbrev FlatFields := List (Nat × PortAtom)
-
-private def shapedRow {p : Polarity} : FlatFields → RecordTy Empty p
-  | [] => .nil
-  | (key,value)::tail => .cons key (value.ty p) (shapedRow tail)
-
-private def lookupFlat (l : Nat) : FlatFields → Option PortAtom
-  | [] => none
-  | (key,value)::tail => if key = l then some value else lookupFlat l tail
-
-private theorem lookup_flat_ty {p : Polarity} (row : FlatFields) (l : Nat) :
-    fieldAt (shapedRow (p := p) row) l = (lookupFlat l row).map (fun x => x.ty p) := by
-  induction row with
-  | nil => rfl
-  | cons entry tail ih =>
-    obtain ⟨key,value⟩ := entry
-    by_cases same : key = l
-    · simp [shapedRow,lookupFlat,fieldAt,same]
-    · simp [shapedRow,lookupFlat,fieldAt,same,ih]
-
-private def flatRowMeet (l r : FlatFields) : FlatFields :=
-  l.filterMap (fun (key,head) => (lookupFlat key r).map (fun tail => (key,head.meet tail)))
-
-private theorem lookup_flat_meet (l r : FlatFields) (f : Nat) :
-    lookupFlat f (flatRowMeet l r) =
-      (lookupFlat f l).bind (fun a => (lookupFlat f r).map (fun b => a.meet b)) := by
-  induction l with
-  | nil => rfl
-  | cons entry tail ih =>
-    obtain ⟨key,value⟩ := entry
-    by_cases same : key = f
-    · subst key
-      cases seen : lookupFlat f r with
-      | none =>
-        have folded : flatRowMeet ((f,value)::tail) r = flatRowMeet tail r := by
-          simp [flatRowMeet,seen]
-        rw [folded,ih,seen]
-        cases lookupFlat f tail <;> simp [lookupFlat]
-      | some b =>
-        simp [flatRowMeet,lookupFlat,seen]
-    · cases seen : lookupFlat key r with
-      | none =>
-        have folded : flatRowMeet ((key,value)::tail) r = flatRowMeet tail r := by
-          simp [flatRowMeet,seen]
-        rw [folded,ih]
-        simp [lookupFlat,same]
-      | some b =>
-        have folded : flatRowMeet ((key,value)::tail) r = (key,value.meet b)::flatRowMeet tail r := by
-          simp [flatRowMeet,seen]
-        rw [folded]
-        simp [lookupFlat,same,ih]
-
-private theorem flat_probe {p : Polarity} (row : FlatFields) (k l : Nat) (q : Probe) :
-    (Probe.field l q).holdsAt CastTable.empty k (.record (shapedRow (p := p) row)) ↔
-      ∃ a, lookupFlat l row = some a ∧ q.holdsAt CastTable.empty k (a.ty p) := by
-  rw [holds_field,lookup_flat_ty]
-  cases lookupFlat l row <;> simp
-
-private inductive FlatArgument where
-  | atomic (a : PortAtom)
-  | record (row : FlatFields)
-
-private def FlatArgument.ty (a : FlatArgument) (p : Polarity) : Ty Empty p :=
-  match a with
-  | .atomic t => t.ty p
-  | .record row => .record (shapedRow row)
-
-private def FlatArgument.meet : FlatArgument → FlatArgument → FlatArgument
-  | .atomic a,.atomic b => .atomic (a.meet b)
-  | .record a,.record b => .record (flatRowMeet a b)
-  | .atomic a,.record row | .record row,.atomic a =>
-    if a = .never then .record row else .atomic .any
-
-private theorem FlatArgument.paired (a : FlatArgument) (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k (a.ty .producer) ↔ q.holdsAt CastTable.empty k (a.ty .demand) := by
-  cases a with
-  | atomic t => exact PortAtom.agrees t k q
-  | record row =>
-    cases q <;> try (cases k <;> rfl)
-    case field l q => simp only [FlatArgument.ty,flat_probe,PortAtom.agrees]
-
-private theorem no_atomic_probe_of_record (row : FlatFields) (k : Nat) (q : Probe)
-    (saw : q.holdsAt CastTable.empty k (.record (shapedRow row) : MonoTy)) :
-    PortAtom.ofProbe q = none := by
-  cases k <;> cases q <;> simp_all [PortAtom.ofProbe,Probe.holdsAt,Probe.step]
-
-private theorem FlatArgument.meet_exact (a b : FlatArgument) (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k ((a.meet b).ty .producer) ↔
-    q.holdsAt CastTable.empty k (a.ty .producer) ∧ q.holdsAt CastTable.empty k (b.ty .producer) := by
-  have cross (x : PortAtom) (row : FlatFields) :
-      q.holdsAt CastTable.empty k ((if x = .never then .record row else .atomic .any : FlatArgument).ty .producer) ↔
-      q.holdsAt CastTable.empty k (x.ty .producer) ∧ q.holdsAt CastTable.empty k (.record (shapedRow row) : MonoTy) := by
-    by_cases bottom : x = .never
-    · subst x
-      simp only [↓reduceIte,FlatArgument.ty,PortAtom.ty]
-      exact ⟨fun h => ⟨FunctionOrder.neverProbe _ _ _,h⟩,And.right⟩
-    · simp only [bottom,↓reduceIte,FlatArgument.ty,PortAtom.observes,reduceCtorEq,false_or]
-      constructor
-      · rintro (rfl | h)
-        · exact ⟨.inl rfl,triv _ _ _⟩
-        · cases q <;> simp [PortAtom.ofProbe] at h
-      · rintro ⟨(rfl | obs),rec⟩
-        · exact .inl rfl
-        · rw [no_atomic_probe_of_record row k q rec] at obs
-          contradiction
-  cases a with
-  | atomic x =>
-    cases b with
-    | atomic y => exact PortAtom.meet_exact x y k q
-    | record r => exact cross _ _
-  | record l =>
-    cases b with
-    | atomic y => exact (cross _ _).trans and_comm
-    | record r =>
-      simp only [FlatArgument.ty,FlatArgument.meet]
-      cases q <;> try solve | (cases k <;> simp [Probe.holdsAt,Probe.step])
-      case field tag probe =>
-        simp only [flat_probe,lookup_flat_meet]
-        cases lookupFlat tag l <;> cases lookupFlat tag r <;> simp [PortAtom.meet_exact]
-
-#print axioms FlatArgument.paired
-#print axioms FlatArgument.meet_exact
-private def readFlatFields : {p : Polarity} → RecordTy Empty p → Option FlatFields
-  | .producer,.nil => some []
-  | .producer,.cons key value tail => do
-    let a ← PortAtom.read value
-    let out ← readFlatFields tail
-    some ((key,a)::out)
-  | .demand,_ => none
-termination_by structural _ desc => desc
-
-private theorem flat_fields_read_exact {p : Polarity} (row : RecordTy Empty p) :
-    ∀ formed, readFlatFields row = some formed → shapedRow (p := p) formed = row := by
-  apply RecordTy.rec (motive_1 := fun _ _ => True)
-    (motive_2 := fun p row => ∀ out, readFlatFields row = some out → shapedRow (p := p) out = row)
-    (t := row)
-  case nil =>
-    intro p out read
-    cases p
-    · have eq : [] = out := Option.some.inj read
-      subst out; rfl
-    · contradiction
-  case cons =>
-    intro p l v tail _ ih out read
-    cases p
-    · cases found : PortAtom.read v with
-      | none => simp [readFlatFields,found] at read
-      | some a =>
-        cases left : readFlatFields tail with
-        | none => simp [readFlatFields,found,left] at read
-        | some rest =>
-          have eq : (l,a)::rest = out := by simpa [readFlatFields,found,left] using read
-          subst out
-          simp only [shapedRow,PortAtom.read_exact _ _ found,ih rest left]
-    · contradiction
-  all_goals intros; trivial
-
-private def FlatArgument.read : MonoTy → Option FlatArgument
-  | .record row => (readFlatFields row).map .record
-  | t => (PortAtom.read t).map .atomic
-
-private theorem FlatArgument.atom_read_exact (t : MonoTy) (f : FlatArgument)
-    (read : (PortAtom.read t).map FlatArgument.atomic = some f) : f.ty .producer = t := by
-  cases h : PortAtom.read t with
-  | none => simp [h] at read
-  | some atom =>
-    have eq : FlatArgument.atomic atom = f := by simpa [h] using read
-    subst f
-    exact PortAtom.read_exact t atom h
-
-private theorem FlatArgument.read_exact (t : MonoTy) (f : FlatArgument)
-    (read : FlatArgument.read t = some f) : f.ty .producer = t := by
-  cases t with
-  | record row =>
-    cases h : readFlatFields row with
-    | none => simp [FlatArgument.read,h] at read
-    | some list =>
-      have eq : FlatArgument.record list = f := by simpa [FlatArgument.read,h] using read
-      subst f
-      exact congrArg Ty.record (flat_fields_read_exact row list h)
-  | _ => exact FlatArgument.atom_read_exact _ _ read
-
-private def chooseFlatDomains {n : Nat} (arcs : List (MonoTy × Fin n)) : FlatArgument :=
-  (arcs.filterMap (fun edge => FlatArgument.read edge.1)).foldr FlatArgument.meet (.atomic .never)
-
-private theorem chosen_flat_domains_observe {n : Nat} (arcs : List (MonoTy × Fin n))
-    (allAtoms : ∀ e ∈ arcs, (FlatArgument.read e.1).isSome)
+private theorem chosen_closed_domain_observes {n : Nat} (arcs : List (MonoTy × Fin n))
     (k : Nat) (q : Probe) :
-    q.holdsAt CastTable.empty k ((chooseFlatDomains arcs).ty .producer) ↔
+    q.holdsAt CastTable.empty k ((chooseClosedCallDomain arcs).ty .producer) ↔
       ∀ e ∈ arcs, q.holdsAt CastTable.empty k e.1 := by
   induction arcs with
   | nil =>
     exact ⟨fun _ _ w => False.elim (List.not_mem_nil w),fun _ => FunctionOrder.neverProbe _ _ _⟩
   | cons first rest ih =>
-    have step := allAtoms first List.mem_cons_self
-    cases h : FlatArgument.read first.1 with
-    | none => simp [h] at step
-    | some t =>
-      have fromRest := ih (fun e mem => allAtoms e (List.mem_cons_of_mem _ mem))
-      have eq := FlatArgument.read_exact first.1 t h
-      simp only [chooseFlatDomains,List.filterMap_cons,h,List.foldr_cons,FlatArgument.meet_exact,eq,List.forall_mem_cons]
-      exact and_congr_right (fun _ => fromRest)
+    have combined : chooseClosedCallDomain (first::rest) =
+        (ClosedCallDomain.normalize first.1).common (chooseClosedCallDomain rest) := rfl
+    rw [combined,ClosedCallDomain.common_exact,← ClosedCallDomain.normalize_observations,List.forall_mem_cons,ih]
 
-private def flatChoice {n : Nat} (arcs : List (MonoTy × Fin n)) : MonoTy × Demand :=
-  let atom := chooseFlatDomains arcs
-  (atom.ty .producer,atom.ty .demand)
-
-private def uniformChoice {n : Nat} (arg : MonoTy) (mirror : Demand)
-    (arcs : List (MonoTy × Fin n)) : MonoTy × Demand :=
-  if arcs.isEmpty then (.never,.never) else (arg,mirror)
-
-private theorem uniform_choice_correct {n : Nat} (arg : MonoTy) (mirror : Demand)
-    (arcs : List (MonoTy × Fin n))
-    (paired : ∀ k (q : Probe), q.holdsAt CastTable.empty k arg ↔ q.holdsAt CastTable.empty k mirror)
-    (shared : ∀ e ∈ arcs, e.1 = arg) (k : Nat) (q : Probe) :
-    (q.holdsAt CastTable.empty k (uniformChoice arg mirror arcs).1 ↔
-      q.holdsAt CastTable.empty k (uniformChoice arg mirror arcs).2) ∧
-    (q.holdsAt CastTable.empty k (uniformChoice arg mirror arcs).1 ↔
-      ∀ e ∈ arcs, q.holdsAt CastTable.empty k e.1) := by
-  cases arcs with
-  | nil =>
-    refine ⟨?_,⟨fun _ _ w => False.elim (List.not_mem_nil w),
-      fun _ => FunctionOrder.neverProbe _ _ _⟩⟩
-    simp only [uniformChoice,List.isEmpty_nil,ite_true]
-    cases k <;> cases q <;> rfl
-  | cons head rest =>
-    simp only [uniformChoice,List.isEmpty_cons]
-    refine ⟨paired _ _,⟨?_,?_⟩⟩
-    · intro h e mem
-      exact (shared e mem).symm ▸ h
-    · intro all
-      exact shared head List.mem_cons_self ▸ all head List.mem_cons_self
+private def closedDomainChoice {n : Nat} (arcs : List (MonoTy × Fin n)) : MonoTy × Demand :=
+  let domain := chooseClosedCallDomain arcs
+  (domain.ty .producer,domain.ty .demand)
 
 private def reachableCallTargets {n : Nat} (rows : List (Clause n))
     (calls : List (Fin n × MonoTy × Fin n)) (i : Fin n) : List (MonoTy × Fin n) :=
@@ -2538,87 +2260,20 @@ private theorem reachable_call_targets_iff {n : Nat} (rows : List (Clause n))
       then some (arg,j) else none) = some (arg,j)
     simp [FiniteLowerGraph.sparseReached_eq,reaches]
 
-private inductive OutputSelector where
-  | flat
-  | uniform (arg : MonoTy) (mirror : Demand)
-
-private def OutputSelector.pick {n : Nat} (selection : OutputSelector)
-    (arcs : List (MonoTy × Fin n)) : MonoTy × Demand :=
-  match selection with
-  | .flat => flatChoice arcs
-  | .uniform arg mirror => uniformChoice arg mirror arcs
-
-private def OutputSelector.Allows {n : Nat}
-    (selection : OutputSelector) (calls : List (Fin n × MonoTy × Fin n)) : Prop :=
-  match selection with
-  | .flat => ∀ e ∈ calls, (FlatArgument.read e.2.1).isSome
-  | .uniform arg mirror =>
-    (∀ k (q : Probe), q.holdsAt CastTable.empty k arg ↔ q.holdsAt CastTable.empty k mirror) ∧
-    (∀ e ∈ calls, e.2.1 = arg)
-
-private def readOutputSelector {n : Nat} (calls : List (Fin n × MonoTy × Fin n)) : Option OutputSelector :=
-  match calls.head? with
-  | none => none
-  | some first =>
-    if calls.all (fun e => (FlatArgument.read e.2.1).isSome) then some .flat
-    else
-      match ProjectionGraph.SignedPaths.closedCeilingDemand first.2.1 with
-      | none => none
-      | some mirror =>
-        if calls.all (fun e => decide (e.2.1 = first.2.1)) then some (.uniform first.2.1 mirror)
-        else none
-
-private theorem read_output_selector_exact {n : Nat} (calls : List (Fin n × MonoTy × Fin n))
-    (mode : OutputSelector) (seen : readOutputSelector calls = some mode) :
-    mode.Allows calls := by
-  unfold readOutputSelector at seen
-  split at seen
-  · contradiction
-  · rename_i first _
-    split at seen
-    · rename_i flat
-      cases (Option.some.inj seen)
-      exact List.all_eq_true.mp flat
-    · split at seen
-      · contradiction
-      · rename_i mirror coherent
-        split at seen
-        · rename_i same
-          cases (Option.some.inj seen)
-          exact ⟨fun k q => ProjectionGraph.SignedPaths.closed_ceiling_observations _ _ coherent _ k q,
-            fun e mem => of_decide_eq_true (List.all_eq_true.mp same e mem)⟩
-        · contradiction
-
-private def makeFixedGraph {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
-    (mode : OutputSelector) : FixedGraph n :=
+private def makeFixedGraph {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n)) :
+    FixedGraph n :=
   let call := reachableCallTargets rows calls
-  ⟨outgoing rows,call,fun s => mode.pick (s.flatMap call)⟩
+  ⟨outgoing rows,call,fun s => closedDomainChoice (s.flatMap call)⟩
 
 private theorem exact_choice_for_graph {n : Nat} (rows : List (Clause n))
-    (calls : List (Fin n × MonoTy × Fin n)) (mode : OutputSelector)
-    (allows : mode.Allows calls) : ExactChoice (makeFixedGraph rows calls mode) := by
+    (calls : List (Fin n × MonoTy × Fin n)) : ExactChoice (makeFixedGraph rows calls) := by
   intro scope k q
-  have written (arg : MonoTy) (j : Fin n) (mem : (arg,j) ∈ callArcs (makeFixedGraph rows calls mode) scope) :
-      ∃ i, (i,arg,j) ∈ calls := by
-    obtain ⟨slot,_,outside⟩ := List.mem_flatMap.mp mem
-    obtain ⟨i,authored,_⟩ := (reachable_call_targets_iff _ _ _ _ _).mp outside
-    exact ⟨i,authored⟩
-  cases mode with
-  | flat =>
-    exact ⟨FlatArgument.paired _ k q,chosen_flat_domains_observe _ (by
-      rintro ⟨arg,j⟩ mem
-      obtain ⟨i,kept⟩ := written arg j mem
-      exact allows (i,arg,j) kept) k q⟩
-  | uniform arg mirror =>
-    exact uniform_choice_correct arg mirror _ allows.1 (by
-      rintro ⟨input,j⟩ mem
-      obtain ⟨i,kept⟩ := written input j mem
-      exact allows.2 (i,input,j) kept) k q
+  exact ⟨ClosedCallDomain.paired _ CastTable.empty k q,chosen_closed_domain_observes _ k q⟩
 
 private theorem fixed_graph_is_authored {n : Nat} (rows : List (Clause n))
-    (calls : List (Fin n × MonoTy × Fin n)) (mode : OutputSelector)
+    (calls : List (Fin n × MonoTy × Fin n))
     (i j : Fin n) (label : Nat ⊕ MonoTy)
-    (read : (label,j) ∈ (makeFixedGraph rows calls mode).arcs i) :
+    (read : (label,j) ∈ (makeFixedGraph rows calls).arcs i) :
     (label,j) ∈ mixedOutputEdges rows calls i := by
   rcases List.mem_append.mp read with field | call
   · exact List.mem_append_left _ field
@@ -2633,9 +2288,9 @@ private theorem fixed_graph_is_authored {n : Nat} (rows : List (Clause n))
     simp [FiniteLowerGraph.sparseReached_eq,reachable]
 
 private theorem fixed_alias_cover {n : Nat} (rows : List (Clause n))
-    (calls : List (Fin n × MonoTy × Fin n)) (mode : OutputSelector)
+    (calls : List (Fin n × MonoTy × Fin n))
     (i j : Fin n) (sign : Bool) (written : Clause.alias i j sign ∈ rows) :
-    Cover (makeFixedGraph rows calls mode) [i] [j] := by
+    Cover (makeFixedGraph rows calls) [i] [j] := by
   constructor
   · intro e read
     simpa only [Expanded,List.flatMap_cons,List.flatMap_nil,List.append_nil,makeFixedGraph] using
@@ -2651,21 +2306,21 @@ private theorem fixed_alias_cover {n : Nat} (rows : List (Clause n))
       ⟨owner,authored,FiniteLowerGraph.reached_contains_tail _ _ _ first n _ found⟩
 
 private def fixedScan {n : Nat} (rows : List (Clause n)) (calls : List (Fin n × MonoTy × Fin n))
-    (mode : OutputSelector) : Bool :=
-  let edges := Vector.ofFn (makeFixedGraph rows calls mode).arcs
+    : Bool :=
+  let edges := Vector.ofFn (makeFixedGraph rows calls).arcs
   (ingress rows).all (fun (i,src) => (outputTable (fun j => edges[j.val]) (fun _ => []) src)[i.val])
 
 private abbrev HoldsWrittenCall {n : Nat} (a : Assignment n) (e : Fin n × MonoTy × Fin n) : Prop :=
   Accepts CastTable.empty (a .producer e.1) (.arrow e.2.1 (a .demand e.2.2))
 
 private theorem fixed_scan_exact {n : Nat} (rows : List (Clause n))
-    (calls : List (Fin n × MonoTy × Fin n)) (mode : OutputSelector) (valid : mode.Allows calls) :
-    fixedScan rows calls mode = true ↔ ∃ a : Assignment n,
+    (calls : List (Fin n × MonoTy × Fin n)) :
+    fixedScan rows calls = true ↔ ∃ a : Assignment n,
       Intro.Compatible a ∧ (∀ row ∈ rows, row.Holds a) ∧ (∀ call ∈ calls, HoldsWrittenCall a call) := by
-  let g := makeFixedGraph rows calls mode
-  have picked : ExactChoice g := exact_choice_for_graph rows calls mode valid
+  let g := makeFixedGraph rows calls
+  have picked : ExactChoice g := exact_choice_for_graph rows calls
   have scan :
-      fixedScan rows calls mode = true ↔ ∀ e ∈ ingress rows, FullOutputScan g e.2 e.1 := by
+      fixedScan rows calls = true ↔ ∀ e ∈ ingress rows, FullOutputScan g e.2 e.1 := by
     simp only [fixedScan,Vector.getElem_ofFn,List.all_eq_true,FullOutputScan,g]
   rw [scan]
   constructor
@@ -2691,7 +2346,7 @@ private theorem fixed_scan_exact {n : Nat} (rows : List (Clause n))
       | alias i j sign =>
         have preserves : OutputIncludes (a .producer i) (a .producer j) :=
           fixed_cut_monotone g limit limit (Nat.le_refl _) _ _
-            (fixed_alias_cover rows calls mode i j sign written) picked
+            (fixed_alias_cover rows calls i j sign written) picked
         cases sign with
         | false => exact liftSub _ _ preserves
         | true => exact fun k q h => preserves _ _ _ ((same j _ _ _).mpr h)
@@ -2706,7 +2361,7 @@ private theorem fixed_scan_exact {n : Nat} (rows : List (Clause n))
     refine source_scan_sound g.arcs (fun _ => []) a ?_ ?_ src i ?_
     · intro j step target occurs d h
       exact output_edge_necessary rows calls a agree modeled authored j target step
-        (fixed_graph_is_authored _ _ _ _ _ _ occurs) d h
+        (fixed_graph_is_authored _ _ _ _ _ occurs) d h
     · intro _ _ impossible
       exact False.elim (List.not_mem_nil impossible)
     · intro d h
@@ -2714,70 +2369,58 @@ private theorem fixed_scan_exact {n : Nat} (rows : List (Clause n))
       · exact modeled _ lower CastTable.empty d h
       · exact fun k q test => modeled _ signed k q (agree i CastTable.empty k q (h k q test))
 
-/-- All written rows must be recognized. The closed arguments are
-either in the flat record/atom grammar or one uniform paired type.
-Packets outside this grammar still use the original-bounds check. -/
-def checkFixedOutputs (s : Scheme) : Option Bool :=
-  let calls := s.bounds.filterMap readCallArc
-  match readOutputSelector calls with
-  | none => none
-  | some selection =>
-    if s.bounds.all (fun b => (decode b).isSome || (readCallArc b).isSome) then
-      some (fixedScan (s.bounds.filterMap decode) calls selection)
-    else none
-
-/-- Membership in the exact graph fragment depends only on the written
-rows and the closed call domains, not on the seed tests. -/
+/-- Membership uses only the closed domain grammar and the written
+rows. In particular it does not run a seed test. -/
 def fixedOutputGrammar (s : Scheme) : Bool :=
-  (readOutputSelector (s.bounds.filterMap readCallArc)).isSome &&
-    s.bounds.all (fun b => (decode b).isSome || (readCallArc b).isSome)
+  let calls := s.bounds.filterMap readCallArc
+  !calls.isEmpty && s.bounds.all (fun b => (decode b).isSome || (readCallArc b).isSome)
+
+/-- A recognized packet has an exact depth-independent output scan.
+Unrecognized packets still use the original-bounds check. -/
+def checkFixedOutputs (s : Scheme) : Option Bool :=
+  if fixedOutputGrammar s then
+    some (fixedScan (s.bounds.filterMap decode) (s.bounds.filterMap readCallArc))
+  else none
 
 theorem fixed_output_grammar_decides (s : Scheme) :
     (checkFixedOutputs s).isSome = fixedOutputGrammar s := by
-  cases choice : readOutputSelector (s.bounds.filterMap readCallArc) <;>
-    simp [checkFixedOutputs,fixedOutputGrammar,choice]
+  simp only [checkFixedOutputs]
   split <;> simp_all
 
 theorem check_fixed_outputs_exact (s : Scheme) (v : Bool) (returned : checkFixedOutputs s = some v) :
     v = true ↔ ∃ t, s.Instance t := by
   unfold checkFixedOutputs at returned
-  dsimp only at returned
-  cases h : readOutputSelector (s.bounds.filterMap readCallArc) with
-  | none => simp [h] at returned
-  | some selection =>
-    simp only [h] at returned
-    split at returned
-    · rename_i forms
-      have allows := read_output_selector_exact _ _ h
-      rw [← Option.some.inj returned, fixed_scan_exact _ _ _ allows]
-      constructor
-      · rintro ⟨a,agree,rows,calls⟩
-        refine ⟨s.body.subst a,a,agree,?_,rfl⟩
-        intro b mem
-        have test := List.all_eq_true.mp forms b mem
-        have written : Apply.Holds a b := by
-          cases read : decode b with
-          | some row =>
-            exact (decode_exact b row read a).mpr (rows row (List.mem_filterMap.mpr ⟨b,mem,read⟩))
-          | none =>
-            cases receives : readCallArc b with
-            | none => simp [read,receives] at test
-            | some call =>
-              exact (read_call_exact b _ _ _ receives a).mpr (calls call (List.mem_filterMap.mpr ⟨b,mem,receives⟩))
-        cases b <;> exact written
-      · rintro ⟨_,a,agree,rows,_⟩
-        have written (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds) : Apply.Holds a b := by
-          cases b <;> exact rows _ mem
-        refine ⟨a,agree,?_,?_⟩
-        · intro r mem
-          obtain ⟨b,hb,hr⟩ := List.mem_filterMap.mp mem
-          exact (decode_exact b r hr a).mp (written b hb)
-        · rintro ⟨i,arg,j⟩ mem
-          obtain ⟨b,hb,hr⟩ := List.mem_filterMap.mp mem
-          exact (read_call_exact b i arg j hr a).mp (written b hb)
-    · contradiction
-
-#print axioms check_fixed_outputs_exact
+  split at returned
+  · rename_i belongs
+    have forms : (s.bounds.all (fun b => (decode b).isSome || (readCallArc b).isSome)) = true :=
+      (Bool.and_eq_true_iff.mp belongs).2
+    rw [← Option.some.inj returned, fixed_scan_exact]
+    constructor
+    · rintro ⟨a,agree,rows,calls⟩
+      refine ⟨s.body.subst a,a,agree,?_,rfl⟩
+      intro b mem
+      have test := List.all_eq_true.mp forms b mem
+      have written : Apply.Holds a b := by
+        cases read : decode b with
+        | some row =>
+          exact (decode_exact b row read a).mpr (rows row (List.mem_filterMap.mpr ⟨b,mem,read⟩))
+        | none =>
+          cases receives : readCallArc b with
+          | none => simp [read,receives] at test
+          | some call =>
+            exact (read_call_exact b _ _ _ receives a).mpr (calls call (List.mem_filterMap.mpr ⟨b,mem,receives⟩))
+      cases b <;> exact written
+    · rintro ⟨_,a,agree,rows,_⟩
+      have written (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds) : Apply.Holds a b := by
+        cases b <;> exact rows _ mem
+      refine ⟨a,agree,?_,?_⟩
+      · intro r mem
+        obtain ⟨b,hb,hr⟩ := List.mem_filterMap.mp mem
+        exact (decode_exact b r hr a).mp (written b hb)
+      · rintro ⟨i,arg,j⟩ mem
+        obtain ⟨b,hb,hr⟩ := List.mem_filterMap.mp mem
+        exact (read_call_exact b i arg j hr a).mp (written b hb)
+  · contradiction
 
 theorem fixed_output_passes_of_model (s : Scheme) (grammar : fixedOutputGrammar s = true)
     (model : ∃ t, s.Instance t) : checkFixedOutputs s = some true := by

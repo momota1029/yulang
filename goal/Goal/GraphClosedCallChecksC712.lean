@@ -1186,4 +1186,24 @@ private def doubleDecision (domain result : AnnotationTy (Fin 0)) : Option Bool 
 #guard (Impl.infer (doubleEnv .any .never) doubleTerm).isOk
 #guard !(Impl.infer (doubleEnv .any .int) doubleTerm).isOk
 
+/-- Two closed callback types have incomparable inputs and results.
+Their common call observations combine the input fields and retain
+only the common result field. The source still uses both callbacks. -/
+private abbrev callbackLeft : AnnotationTy (Fin 0) :=
+  .arrow (.record [(50,.int)]) (.record [(60,.int),(61,.bool)])
+private abbrev callbackRight : AnnotationTy (Fin 0) :=
+  .arrow (.record [(51,.bool)]) (.record [(60,.int),(62,.unit)])
+private abbrev commonCallback : AnnotationTy (Fin 0) :=
+  .arrow (.record [(50,.int),(51,.bool)]) (.record [(60,.int)])
+
+private abbrev callbackPairEnv (r : AnnotationTy (Fin 0)) : Env :=
+  ⟨[doubleContract,⟨0,.record [(9,.never),(10,.arrow commonCallback r)]⟩,
+    ⟨0,callbackLeft⟩,⟨0,callbackRight⟩],[]⟩
+private abbrev callbackPairTerm : Expr :=
+  .lam (.app choose (.record [(0,.var 2),(1,callback),(2,reader),(3,.var 3),
+    (4,reader),(5,.var 4)]))
+
+#guard (Impl.infer (callbackPairEnv .never) callbackPairTerm).isOk
+#guard !(Impl.infer (callbackPairEnv .int) callbackPairTerm).isOk
+
 end Yulang.Goal.OpenArrowCycle
