@@ -15868,3 +15868,268 @@ theorem solve_cluster_exact {n : Nat} (g : Cluster n)
 #print axioms solve_cluster_exact
 
 end Yulang.Goal.ConstraintLanguage.RelayCluster
+namespace Yulang.Goal.ConstraintLanguage.ResidualFibre
+
+/-- An explicit retraction gives a finite block's coordinates and leaves
+all remaining coordinates in the exterior. No search for an assignment
+is involved, and both polarities of each slot have the same location. -/
+structure Placement (m n : Nat) where
+  address : Fin m → Fin n
+  decode : Fin n → Option (Fin m)
+  recovers : ∀ j, decode (address j) = some j
+
+def selected {m n : Nat} (e : Placement m n) (i : Fin n) : Bool :=
+  (e.decode i).isSome
+
+def restrict {m n : Nat} (e : Placement m n) (a : Assignment n) : Assignment m :=
+  fun p j => a p (e.address j)
+
+def extend {m n : Nat} (e : Placement m n) (base : Assignment n) (a : Assignment m) :
+    Assignment n := fun p i =>
+  match e.decode i with
+  | none => base p i
+  | some j => a p j
+
+theorem restrict_extend {m n : Nat} (e : Placement m n) (base : Assignment n)
+    (a : Assignment m) : restrict e (extend e base a) = a := by
+  funext p j
+  simp [restrict,extend,e.recovers j]
+
+theorem extend_keeps_outside {m n : Nat} (e : Placement m n) (base : Assignment n)
+    (a : Assignment m) : keepsOutside (selected e) base (extend e base a) := by
+  intro p i left
+  cases h : e.decode i with
+  | none => simp [extend,h]
+  | some j => simp [selected,h] at left
+
+theorem restrict_compatible {m n : Nat} (e : Placement m n) (a : Assignment n)
+    (coherent : Intro.Compatible a) : Intro.Compatible (restrict e a) :=
+  fun j => coherent (e.address j)
+
+theorem extend_compatible {m n : Nat} (e : Placement m n) (base : Assignment n)
+    (ext : OutsideCoherent (selected e) base) (a : Assignment m)
+    (coherent : Intro.Compatible a) : Intro.Compatible (extend e base a) := by
+  intro i c k q available
+  cases h : e.decode i with
+  | none =>
+    have outside : selected e i = false := by simp [selected,h]
+    simpa [extend,h] using ext i outside c k q (by simpa [extend,h] using available)
+  | some j =>
+    simpa [extend,h] using coherent j c k q (by simpa [extend,h] using available)
+
+/-- This syntactic guard forbids all of the block's occurrences, including
+the contravariant occurrence in an arrow and every label in a record. -/
+def exterior {n : Nat} (inBlock : Fin n → Bool) : Bound (Fin n) → Bool
+  | .subtype p q => withoutViews (fun _ => inBlock) p && withoutViews (fun _ => inBlock) q
+  | .accepts p d => withoutViews (fun _ => inBlock) p && withoutViews (fun _ => inBlock) d
+
+theorem exterior_holds_exact {n : Nat} (inBlock : Fin n → Bool) (base a : Assignment n)
+    (fixed : keepsOutside inBlock base a) (b : Bound (Fin n))
+    (guarded : exterior inBlock b = true) :
+    Apply.Holds a b ↔ Apply.Holds base b := by
+  cases b <;>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp guarded <;>
+    simp only [Apply.Holds,subst_agrees_away (fun _ => inBlock) a base fixed _ l,
+      subst_agrees_away (fun _ => inBlock) a base fixed _ r]
+
+/-- Semantics on an arbitrary finite signed residual, with both exterior
+views fixed (rather than only asserting unrestricted existence). -/
+def HasModel {n : Nat} (inBlock : Fin n → Bool) (base : Assignment n)
+    (rows : List (Bound (Fin n))) : Prop :=
+  ∃ a : Assignment n, keepsOutside inBlock base a ∧ Intro.Compatible a ∧
+    ∀ b ∈ rows, Apply.Holds a b
+
+/-- A structural factor gives exact local semantics under restriction.
+If the remaining rows do not mention its slots, we can retain their
+actual cast-table semantics while solving the factor in isolation. -/
+theorem factor_exact {m n : Nat} (e : Placement m n) (base : Assignment n)
+    (ext : OutsideCoherent (selected e) base) (inside outside : List (Bound (Fin n)))
+    (guarded : ∀ b ∈ outside, exterior (selected e) b = true)
+    (factorMeaning : Assignment m → Prop)
+    (meaning : ∀ a : Assignment n, (∀ b ∈ inside, Apply.Holds a b) ↔ factorMeaning (restrict e a)) :
+    HasModel (selected e) base (inside ++ outside) ↔
+      (∀ b ∈ outside, Apply.Holds base b) ∧ ∃ q : Assignment m, Intro.Compatible q ∧ factorMeaning q := by
+  constructor
+  · rintro ⟨a,fixed,coherent,holds⟩
+    refine ⟨?_,restrict e a,restrict_compatible e a coherent,(meaning a).mp ?_⟩
+    · intro b mem
+      exact (exterior_holds_exact _ base a fixed b (guarded b mem)).mp
+        (holds b (List.mem_append_right _ mem))
+    · exact fun b mem => holds b (List.mem_append_left _ mem)
+  · rintro ⟨outer,q,coherent,valid⟩
+    let a := extend e base q
+    have fixed : keepsOutside (selected e) base a := extend_keeps_outside e base q
+    have inner : ∀ b ∈ inside, Apply.Holds a b :=
+      (meaning a).mpr (by rw [show restrict e a = q from restrict_extend e base q]; exact valid)
+    refine ⟨a,fixed,extend_compatible e base ext q coherent,?_⟩
+    intro b mem
+    rcases List.mem_append.mp mem with inLeft | inRight
+    · exact inner b inLeft
+    · exact (exterior_holds_exact _ base a fixed b (guarded b inRight)).mpr (outer b inRight)
+
+end Yulang.Goal.ConstraintLanguage.ResidualFibre
+
+namespace Yulang.Goal.ConstraintLanguage.RelayCluster
+
+open ResidualFibre
+
+private def padWritten {α : Type} : Nat → Ty α .producer → Ty α .producer
+  | 0,t => t
+  | k+1,t => .arrow .any (padWritten k t)
+
+private def writtenOffer {n : Nat} (site : Fin n) (k : Nat) : Ty (Fin n) .producer :=
+  .arrow (.param site) (padWritten k (.param site))
+
+private theorem pad_written_subst {n : Nat} (a : Assignment n) (t : Ty (Fin n) .producer) (k : Nat) :
+    (padWritten k t).subst a = pad k (t.subst a) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [padWritten,Ty.subst,
+      pad,ih]
+    rfl
+
+private def assignmentPairs {m : Nat} (a : Assignment m) (j : Fin m) : Pair :=
+  ⟨a .producer j,a .demand j⟩
+
+private def pairAssignment {m : Nat} (a : Fin m → Pair) : Assignment m
+  | .producer,j => (a j).producer
+  | .demand,j => (a j).demand
+
+private theorem written_offer_subst {m n : Nat} (e : Placement m n) (a : Assignment n)
+    (j : Fin m) (k : Nat) :
+    (writtenOffer (e.address j) k).subst a =
+       offered
+          (assignmentPairs (restrict e a) j) k := by
+  simp only [writtenOffer,Ty.subst,pad_written_subst]
+  rfl
+
+private def crossedRow {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (i j : Fin m) : Bound (Fin n) :=
+  .accepts (writtenOffer (e.address i) (g.padding i)) (.param (e.address j))
+
+private def requestRow {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (i j : Fin m) : Bound (Fin n) :=
+  .accepts (.param (e.address i)) (.arrow (writtenOffer (e.address j) (g.padding j)) .any)
+
+/-- The relay language is embedded into the ordinary bound list. The
+producer and demand endpoints are different signed occurrences. -/
+def writtenRows {m n : Nat} (g : Cluster m) (e : Placement m n) : List (Bound (Fin n)) :=
+  ((List.finRange m).flatMap fun i => (List.finRange m).map (crossedRow g e i)) ++
+    (List.finRange m).flatMap fun i => (g.requests i).map (requestRow g e i)
+
+private def RelayRelations {m : Nat} (g : Cluster m) (q : Assignment m) : Prop :=
+  (∀ i j,
+    Accepts CastTable.empty
+      (offered
+        (assignmentPairs q i) (g.padding i)) (q .demand j)) ∧
+  (∀ i j, j ∈ g.requests i →
+    Accepts CastTable.empty (q .producer i) (.arrow
+      (offered
+        (assignmentPairs q j) (g.padding j)) .any))
+
+private theorem written_rows_meaning {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (a : Assignment n) :
+    (∀ b ∈ writtenRows g e, Apply.Holds a b) ↔ RelayRelations g (restrict e a) := by
+  have cross i j : Apply.Holds a (crossedRow g e i j) ↔
+      Accepts CastTable.empty
+        (offered
+          (assignmentPairs (restrict e a) i) (g.padding i)) (restrict e a .demand j) := by
+    simp only [crossedRow,Apply.Holds,written_offer_subst,Ty.subst,restrict]
+  have call i j : Apply.Holds a (requestRow g e i j) ↔
+      Accepts CastTable.empty (restrict e a .producer i) (.arrow
+        (offered
+          (assignmentPairs (restrict e a) j) (g.padding j)) .any) := by
+    simp only [requestRow,Apply.Holds]
+    change Accepts CastTable.empty (a .producer (e.address i))
+      (.arrow ((writtenOffer (e.address j) (g.padding j)).subst a) .any) ↔ _
+    rw [written_offer_subst]
+    rfl
+  constructor
+  · intro allRows
+    constructor
+    · intro i j
+      apply (cross i j).mp
+      exact allRows _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨i,List.mem_finRange i,
+        List.mem_map.mpr ⟨j,List.mem_finRange j,rfl⟩⟩))
+    · intro i j link
+      apply (call i j).mp
+      exact allRows _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i,List.mem_finRange i,
+        List.mem_map.mpr ⟨j,link,rfl⟩⟩))
+  · rintro ⟨allCross,allCalls⟩ b mem
+    rcases List.mem_append.mp mem with left | right
+    · obtain ⟨i,_,written⟩ := List.mem_flatMap.mp left
+      obtain ⟨j,_,rfl⟩ := List.mem_map.mp written
+      exact (cross i j).mpr (allCross i j)
+    · obtain ⟨i,_,written⟩ := List.mem_flatMap.mp right
+      obtain ⟨j,link,rfl⟩ := List.mem_map.mp written
+      exact (call i j).mpr (allCalls i j link)
+
+private theorem relay_assignment_meaning {m : Nat} (g : Cluster m) (a : Assignment m) :
+    Realizes g (assignmentPairs a) ↔ Intro.Compatible a ∧ RelayRelations g a :=
+  Iff.rfl
+
+private theorem assignment_pairs_roundtrip {m : Nat} (q : Fin m → Pair) :
+    assignmentPairs (pairAssignment q) = q := by
+  funext j
+  simp [assignmentPairs,pairAssignment]
+
+/-- The graph decision is exact on a separated residual block, in every
+coherent exterior fibre. A negative is sound only with the complete
+crossed-row encoding and not merely with a stricter guessed component. -/
+theorem written_relay_fibre_exact {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (base : Assignment n) (ext : OutsideCoherent (selected e) base)
+    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true)
+    (tips : ∀ i j, j ∈ g.requests i → g.padding i = 0) :
+    HasModel (selected e) base (writtenRows g e ++ out) ↔
+      (∀ b ∈ out, Apply.Holds base b) ∧ (solveCluster g).isSome = true := by
+  rw [factor_exact e base ext (writtenRows g e) out free (RelayRelations g) (written_rows_meaning g e)]
+  rw [solve_cluster_exact g tips]
+  apply and_congr_right
+  intro _
+  constructor
+  · rintro ⟨q,coherent,valid⟩
+    exact ⟨assignmentPairs q,(relay_assignment_meaning g q).mpr ⟨coherent,valid⟩⟩
+  · rintro ⟨q,valid⟩
+    refine ⟨pairAssignment q,(relay_assignment_meaning g (pairAssignment q)).mp ?_⟩
+    simpa only [assignment_pairs_roundtrip] using valid
+
+/-- Return the concrete extension of the fixed exterior produced by the
+structural ranked solver. This computes the model rather than testing
+candidate types or selecting an inhabitant of an existential. -/
+def solveWrittenRelay {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (base : Assignment n) : Option (Assignment n) :=
+  (solveCluster g).map fun q => extend e base (pairAssignment q)
+
+theorem solve_written_relay_sound {m n : Nat} (g : Cluster m) (e : Placement m n)
+    (base : Assignment n) (ext : OutsideCoherent (selected e) base)
+    (out : List (Bound (Fin n))) (free : ∀ b ∈ out, exterior (selected e) b = true)
+    (outer : ∀ b ∈ out, Apply.Holds base b) (a : Assignment n)
+    (found : solveWrittenRelay g e base = some a) :
+    keepsOutside (selected e) base a ∧ Intro.Compatible a ∧
+      ∀ b ∈ writtenRows g e ++ out, Apply.Holds a b := by
+  cases chosen : solveCluster g with
+  | none => simp [solveWrittenRelay,chosen] at found
+  | some q =>
+    have result : extend e base (pairAssignment q) = a := by simpa [solveWrittenRelay,chosen] using found
+    subst a
+    have coherentAndInner : Intro.Compatible (pairAssignment q) ∧ RelayRelations g (pairAssignment q) :=
+      (relay_assignment_meaning g (pairAssignment q)).mp (by
+        rw [assignment_pairs_roundtrip]
+        exact solve_cluster_sound g q chosen)
+    have fixed := extend_keeps_outside e base (pairAssignment q)
+    refine ⟨fixed,extend_compatible e base ext _ coherentAndInner.1,?_⟩
+    have inner := (written_rows_meaning g e (extend e base (pairAssignment q))).mpr
+      (by rw [restrict_extend]; exact coherentAndInner.2)
+    intro b mem
+    rcases List.mem_append.mp mem with left | right
+    · exact inner b left
+    · exact (exterior_holds_exact _ base _ fixed b (free b right)).mpr (outer b right)
+
+#print axioms ResidualFibre.factor_exact
+#print axioms written_relay_fibre_exact
+#print axioms solveWrittenRelay
+#print axioms solve_written_relay_sound
+
+end Yulang.Goal.ConstraintLanguage.RelayCluster
+
