@@ -1,0 +1,203 @@
+Yulang pure goal | verification
+Start (UTC) 2026-12-09T07:30:00.185Z
+Terminal recording (UTC) 2026-12-09T08:22:08.118Z
+Integration read e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing order 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox f4a477b10ff91f859983c15db13acfa77b224896 (I-148)
+Code commit 618eabf5dd4b2f414217dc6f725225f10b10521c
+Git goal tree 456f92e736ba5e4def5eed3d30d58610a1141b75; 175 work-branch files + 8 integration-only files
+All 183 tracked source/config inputs checked against pinned Git object IDs; changed blobs reread byte for byte.
+The focused clean replay started with no previous .lake/ build outputs.
+Changed existing Lean files:
+  goal/Goal/FiniteGraphPacket.lean 79854dc9fbb930d725b2b575e367b382e86bf1ae (246274 bytes)
+  goal/Goal/GraphClosedCallChecksC712.lean e9f9a54f91db2086f896931f1294aabfe5bc4279 (120913 bytes)
+  goal/Goal/ChecksC705.lean fdc17f564263bc656ea6f7423559eca0cc5237e4 (13225 bytes)
+No new Lean file. Main, Spec, Effects and toolchain are unchanged.
+The statement of the old inferred-result control is unchanged: its proof now uses kernel-checked cbv instead of the costly rfl reduction.
+
+Lean 4.35.0; strict direct check commands use -j 1 --trust=0 -DwarningAsError=true.
+  Release stage default Lake build: PASS (exit 0; 181 jobs)
+  Release stage focused Goal.GraphRuntimeC712 Goal.Main Goal.Smoke: PASS (exit 0; 113 jobs)
+  Release stage frozen package, actual fixture/imported proof: PASS (exit 0)
+  Release stage focused Spec Impl Main Smoke GraphClosedCallChecksC712: PASS (exit 0; 117 jobs)
+  Release stage strict goal/Goal/ChecksC705.lean: PASS (exit 0)
+  Release stage strict direct Goal/GraphClosedCallChecksC712.lean: PASS (exit 0)
+  Release stage aggregate independent import/axiom audit: PASS (exit 0)
+  Fresh exact-byte replay Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.GraphRuntimeC712: PASS (exit 0; 113 jobs)
+  Fresh strict Goal/Spec.lean: PASS (exit 0)
+  Fresh strict Goal/Impl.lean: PASS (exit 0)
+  Fresh strict Goal/Main.lean: PASS (exit 0)
+  Fresh strict Goal/Smoke.lean: PASS (exit 0)
+  Fresh strict Goal/FiniteGraphPacket.lean: PASS (exit 0)
+  Fresh strict actual positive plus exact untypable control: PASS (exit 0)
+  Fresh strict finite solution with certified abstention control: PASS (exit 0)
+  Fresh actual complete inference entry and residual verdict traces: PASS (exit 0)
+
+All prior finite regression corpora rerun on these code bytes:
+  791 nested argument comparisons: PASS (exit 0)
+  790 mixed-polarity comparisons: PASS (exit 0)
+  480 mixed, 400 record, 362 higher-order controls: PASS (exit 0); PASS (exit 0); PASS (exit 0)
+
+Observed actual normalized tuples: (number of slots, number of rows, exact native grammar, previous fixed verdict, new signed/copy verdict, final verdict)
+[some (9, 14, false, none, some true, some true), some (9, 14, false, none, some false, some false)]
+[true, false]
+
+Frozen SHA-256:
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb  Goal/Effects.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Fixed signature: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer.
+Known hole: the original by sorry at Goal/Main.lean:11. The audited new and changed proofs do not depend on it.
+No claim about hosted CI, Rust, effects, constructor type arguments or type intervals.
+
+Direct GraphClosedCallChecksC712 audit: 85 declarations, all using only the standard Lean axioms.
+Aggregate independent audit: 36 declarations; the original fixed main is the only one with sorryAx.
+
+Axiom audits for the core and selected declarations:
+
+clean-FiniteGraphPacket:
+'Yulang.Goal.FiniteGraphPacket.decoded_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.positive_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteGraphPacket.negative_impossibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.finite_seeded_model_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.finite_source_height_cut_independent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.mixed_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_views' depends on axioms: [propext,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_monotone' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_supply_of_scan' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_record' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.check_mixed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.general_compile_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.general_compile_finite' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.finite_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decideEdges' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decide_edges_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.read_preserves_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decideOpenPacket' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decide_open_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copy_pressure_valid' depends on axioms: [propext,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.model_passes_pressure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.pinned_instance_lifts' depends on axioms: [propext,
+ Quot.sound]
+'_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copy_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.recognized_model_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+guard-fast-axioms:
+'Yulang.Goal.OpenOutputTrace.decideEdges' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.finite_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.checked_trace_realizes_original' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.exact_of_derivative_closure' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decide_edges_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.read_preserves_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.exact_output_residual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.RemainingC709.fixed_goal_iff_completeness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MixedArrowCycle.TwoPort.both_open_ports_return_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.TwoPort.seeded_unit_cannot_satisfy_the_bool_result_requirement' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.TwoPort.same_slot_cannot_receive_int_and_supply_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.nested_record_function_argument_independently_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.record_with_open_arrow_returns_sound_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.record_with_open_arrow_bad_result_has_no_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.NestedOpenArrow.record_field_cannot_send_bool_into_a_separate_int_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.ClosedDomainOpenResult.closed_domain_open_result_returns_sound_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.ClosedDomainOpenResult.fixed_int_domain_cannot_receive_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.compound_negative_function_argument_independently_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.compound_negative_function_argument_returns_sound_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.compound_negative_bad_result_has_no_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.MixedArrowCycle.CompoundNegativeArgument.twice_reversed_flow_meets_the_same_bool_use' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decide_open_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.recognized_has_decision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SignedCallChecksC712.producer_only_bool_does_not_force_a_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SignedCallChecksC712.int_can_enter_the_demand_port_despite_a_bool_producer_lower' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SignedCallChecksC712.bool_in_the_actual_demand_port_is_rejected' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SignedCallChecksC712.subtype_call_return_is_checked_at_the_producer_port' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SymbolicCopyActualC712.both_open_arrow_seeds_are_independently_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SymbolicCopyActualC712.unannotated_consumer_returns_original_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SymbolicCopyActualC712.observed_copy_result_cannot_turn_int_into_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+clean-CopyActualBoth:
+'Yulang.Goal.SymbolicCopyActualC712.both_open_arrow_seeds_are_independently_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SymbolicCopyActualC712.unannotated_consumer_returns_original_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SymbolicCopyActualC712.observed_copy_result_cannot_turn_int_into_bool' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+clean-ActiveAbstention:
+'Yulang.Goal.SymbolicAbstentionC721.an_unhelpful_pin_does_not_mean_no_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
