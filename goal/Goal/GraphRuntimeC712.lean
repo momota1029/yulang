@@ -854,7 +854,10 @@ theorem guarded_actual_typability (e : Env) (term : Expr) (s : Scheme)
     (read : readOutputNetwork (prepareWrittenOutput s) = some g) :
     checkWrittenOutputGraph s = some true ↔ ∃ T, Typing e term T := by
   have verdict : checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
-    simp [checkWrittenOutputGraph,read]
+    unfold checkWrittenOutputGraph
+    have ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true := by rw [read]; rfl
+    rw [prepare_output_decision_keeps_readable s ready,read]
+    rfl
   rw [verdict,Option.some.injEq,check_written_output_graph_exact s _ verdict]
   refine ⟨fun ⟨t,proof⟩ => ⟨t,raw_instance_is_typed e term s emitted t proof⟩,?_⟩
   intro ⟨T,typed⟩
@@ -1159,5 +1162,86 @@ theorem actual_open_callees_typed_exactly :
 
 #print axioms actual_open_callees_use_one_decision
 #print axioms actual_open_callees_typed_exactly
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def mixedOpenCut (secondary : Bool) : Scheme :=
+  let positive : Ty (Fin 3) .producer := .record (.cons 7 (.param 1) .nil)
+  let accepting : Ty (Fin 3) .producer := .record (.cons 7 (.param 2) .nil)
+  ⟨3,[
+    .subtype .bool (.param 1),
+    .subtype (if secondary then .bool else .int) (.param 2),
+    .subtype positive (.param 0),
+    .accepts accepting (.param 0),
+    .accepts (.param 0) (.record (.cons 7 .bool .nil))],.param 0⟩
+
+/-- The eliminated slot is shared by two open structured sources with
+different input relations. It is also present in the original result.
+No witness picked by the decision replaces that result scheme. -/
+theorem mixed_open_cut_decides_original :
+    checkWrittenOutputGraph (mixedOpenCut true) = some true ∧
+    checkWrittenOutputGraph (mixedOpenCut false) = some false := by
+  decide +kernel
+
+theorem mixed_open_cut_models_original :
+    (∃ t, (mixedOpenCut true).Instance t) ∧ ¬ ∃ t, (mixedOpenCut false).Instance t := by
+  exact ⟨(check_written_output_graph_exact _ _ mixed_open_cut_decides_original.1).mp rfl,
+    fun impossible => Bool.false_ne_true ((check_written_output_graph_exact _ _ mixed_open_cut_decides_original.2).mpr impossible)⟩
+
+/-- Bare acceptance of a common atom union cannot be promoted to
+all-cast subtyping to that union. Replacing the accepting inputs by
+ordinary subtype inputs would prove a false cut rule. -/
+theorem mixed_cut_needs_all_cast_bridge :
+    (Subtype (.union .int .bool) (.union .int .bool)) ∧
+    ¬ (∃ p d, CutInterior [] [.union .int .bool] p d ∧
+      (∀ q ∈ [(.union .int .bool : MonoTy)], Subtype p q) ∧
+      (∀ e ∈ ([] : List Demand), Accepts CastTable.empty p e)) := by
+  refine ⟨Order.subtype_refl _,fun h => ?_⟩
+  have via := ((signed_cut_exact [] [.union .int .bool] [.union .int .bool] []).mp h).1
+    (.union .int .bool) List.mem_cons_self
+  have rigid : signedCutBridge [.union .int .bool] = .any := by decide +kernel
+  have neverMistake := canonical_output_instance_need_not_cover_every_instance.2.2
+  apply neverMistake
+  rw [canonical_output_instance_need_not_cover_every_instance.1]
+  rw [rigid] at via
+  exact via.2
+
+#print axioms mixed_open_cut_decides_original
+#print axioms mixed_open_cut_models_original
+#print axioms mixed_cut_needs_all_cast_bridge
+
+private def returnedIdentity : Expr := .app (.lam (.var 0)) (.lam (.var 0))
+
+theorem actual_returned_identity_uses_common_cut :
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ returnedIdentity).bind checkWrittenOutputGraph) = some true := by
+  decide +kernel
+
+#print axioms actual_returned_identity_uses_common_cut
+
+
+private def identityConsumer (same : Bool) : Env :=
+  ⟨[⟨0,.arrow (.arrow .bool (if same then .bool else .int)) .unit⟩],[]⟩
+private def consumesReturnedIdentity : Expr := .app (.var 0) returnedIdentity
+
+theorem returned_identity_is_checked_against_the_original_signature :
+    ((SharedSourceChecksC711.raw (identityConsumer true) consumesReturnedIdentity).bind checkWrittenOutputGraph) = some true ∧
+    ((SharedSourceChecksC711.raw (identityConsumer false) consumesReturnedIdentity).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem raw_open_application_typability_exact_controls :
+    (∃ t, Typing ⟨[],[]⟩ returnedIdentity t) ∧
+    (∃ t, Typing (identityConsumer true) consumesReturnedIdentity t) ∧
+    ¬ (∃ t, Typing (identityConsumer false) consumesReturnedIdentity t) := by
+  obtain ⟨a,b⟩ := returned_identity_is_checked_against_the_original_signature
+  exact ⟨(actual_raw_decision_exact _ _ _ actual_returned_identity_uses_common_cut).mp rfl,
+    (actual_raw_decision_exact _ _ _ a).mp rfl,
+    fun h => Bool.false_ne_true ((actual_raw_decision_exact _ _ _ b).mpr h)⟩
+
+#print axioms returned_identity_is_checked_against_the_original_signature
+#print axioms raw_open_application_typability_exact_controls
 
 end Yulang.Goal.TwoSymbolicHopsFrontier

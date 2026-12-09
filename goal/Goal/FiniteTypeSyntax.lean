@@ -11977,22 +11977,678 @@ theorem prepare_written_output_exact (s : Scheme) (t : MonoTy) :
   (factor_closed_origins_exact _ t).trans
     ((factor_closed_comparisons_exact _ t).trans (factor_hidden_arguments_exact s t))
 
-/-- Read the raw bounds after exact existential elimination, and
-decide their common signed graph without changing the returned scheme. -/
+
+/-- The greatest requirement admitted by a producer is written in the
+rigid fragment. Its producer view keeps its observations at every
+cast table, not just at the empty table used for acceptance. -/
+def greatestProducerView (p : MonoTy) : MonoTy :=
+  ((BoundlessLet.read (canonicalGreat p)).map (AnnotationTy.toTy .producer)).getD .any
+
+theorem greatest_producer_view_exact (p : MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (greatestProducerView p) q ↔ Probe.holdsAt c k (canonicalGreat p) q := by
+  have accepted := (canonical_outputs_read (canonicalHeight p + 1)).1 p
+  change (BoundlessLet.read (canonicalGreat p)).isSome = true at accepted
+  cases read : BoundlessLet.read (canonicalGreat p) with
+  | none => simp [read] at accepted
+  | some ann =>
+    have picked : greatestProducerView p = ann.toTy .producer := by simp [greatestProducerView,read]
+    rw [picked,← BoundlessLet.reads_exact _ _ read]
+    exact (AnnotationViews.holds_eq c k ann q).symm
+
+def signedCutDemand (supplied : List MonoTy) : Demand :=
+  canonicalGreat (joinLower supplied)
+
+def signedCutBridge (supplied : List MonoTy) : MonoTy :=
+  greatestProducerView (joinLower supplied)
+
+private theorem signed_cut_bridge_is_paired (supplied : List MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (signedCutBridge supplied) q ↔ Probe.holdsAt c k (signedCutDemand supplied) q :=
+  greatest_producer_view_exact _ _ _ _
+
+private theorem signed_cut_bridge_accepts (supplied : List MonoTy) (d : Demand) :
+    Accepts CastTable.empty (signedCutBridge supplied) d ↔ ∀ b ∈ supplied, Accepts CastTable.empty b d := by
+  have greatest := canonical_greatest (joinLower supplied)
+  rw [← join_lower_exact]
+  constructor
+  · intro bridge k q seen
+    exact greatest.1 k q ((signed_cut_bridge_is_paired supplied CastTable.empty k q).mp (bridge k q seen))
+  · intro all k q seen
+    exact (signed_cut_bridge_is_paired supplied CastTable.empty k q).mpr (greatest.2 d all CastTable.empty k q seen)
+
+private theorem signed_cut_bridge_below (supplied : List MonoTy) (p : MonoTy) (d : Demand)
+    (fit : ∀ b ∈ supplied, Accepts CastTable.empty b d)
+    (coherent : ObsCoherent d p) :
+    Subtype (signedCutBridge supplied) p := by
+  have greatest := canonical_greatest (joinLower supplied)
+  apply FunctionOrder.subtype_of_probes
+  intro c k q seen
+  exact (signed_cut_bridge_is_paired supplied c k q).mpr
+    (greatest.2 d ((join_lower_exact _ _).mpr fit) c k q (coherent c k q seen))
+
+private theorem join_subtype_exact (xs : List MonoTy) (q : MonoTy) :
+    Subtype (joinLower xs) q ↔ ∀ p ∈ xs, Subtype p q := by
+  induction xs with
+  | nil => exact ⟨fun _ _ h => False.elim (List.not_mem_nil h),fun _ => Order.never_is_bottom _⟩
+  | cons p ps ih => rw [joinLower,Order.union_is_join,ih,List.forall_mem_cons]
+
+def CutInterior (a b : List MonoTy) (p : MonoTy) (d : Demand) : Prop :=
+  ObsCoherent d p ∧
+    (∀ x ∈ a, Subtype x p) ∧
+    (∀ x ∈ b, Accepts CastTable.empty x d)
+
+def CutExterior (a b sub : List MonoTy) (acc : List Demand) : Prop :=
+  (∀ t ∈ sub, (∀ x ∈ a, Subtype x t) ∧ Subtype (signedCutBridge b) t) ∧
+  (∀ t ∈ acc, (∀ x ∈ a, Accepts CastTable.empty x t) ∧ (∀ x ∈ b, Accepts CastTable.empty x t))
+
+/-- A boundary with naked inbound/outbound references has a least producer
+view. Incoming all-table subtype bounds and empty-table acceptance bounds
+remain distinct. Every old coherent solution has this new producer below
+it at *all* tables. The bound is attained by a finite coherent pair. -/
+theorem signed_cut_least (a b : List MonoTy) :
+    let p := Ty.union (joinLower a) (signedCutBridge b)
+    CutInterior a b p (signedCutDemand b) ∧
+      ∀ p' d', CutInterior a b p' d' → Subtype p p' := by
+  dsimp only
+  constructor
+  · refine ⟨?_,?_,(join_lower_exact _ _).mp (canonical_greatest (joinLower b)).1⟩
+    · intro c k q seen
+      exact (signed_cut_bridge_is_paired b c k q).mp ((DemandContainment.union_probe _ _ _ _ _).mp seen).2
+    · intro x mem
+      have into : Subtype (joinLower a) (.union (joinLower a) (signedCutBridge b)) :=
+        ((Order.union_is_join _ _ _).mp (Order.subtype_refl _)).1
+      exact Order.subtype_trans ((join_subtype_exact _ _).mp (Order.subtype_refl _) x mem) into
+  · intro p' d' h
+    exact (Order.union_is_join _ _ _).mpr
+      ⟨(join_subtype_exact _ _).mpr h.2.1,signed_cut_bridge_below b p' d' h.2.2 h.1⟩
+
+/-- Existential, full-cast cut elimination for arbitrarily many incoming
+and outgoing bounds at a signed boundary. It does not equate the two views
+of any assignment and does not discard a full-table obligation. -/
+theorem signed_cut_exact (a b sub : List MonoTy) (acc : List Demand) :
+    (∃ p d, CutInterior a b p d ∧
+      (∀ t ∈ sub, Subtype p t) ∧ (∀ t ∈ acc, Accepts CastTable.empty p t)) ↔
+    CutExterior a b sub acc := by
+  constructor
+  · rintro ⟨p,d,inward,upper,requirements⟩
+    have relay := signed_cut_bridge_below b p d inward.2.2 inward.1
+    refine ⟨fun t mem => ⟨fun x used => Order.subtype_trans (inward.2.1 x used) (upper t mem),
+      Order.subtype_trans relay (upper t mem)⟩,?_⟩
+    intro t mem
+    exact ⟨fun x used => inward.2.1 x used CastTable.empty t (requirements t mem),
+      (signed_cut_bridge_accepts b t).mp (relay CastTable.empty t (requirements t mem))⟩
+  · intro checks
+    let p := Ty.union (joinLower a) (signedCutBridge b)
+    refine ⟨p,signedCutDemand b,(signed_cut_least a b).1,?_,?_⟩
+    · intro t mem
+      exact (Order.union_is_join _ _ _).mpr
+        ⟨(join_subtype_exact _ _).mpr (checks.1 t mem).1,(checks.1 t mem).2⟩
+    · intro t mem
+      exact (Order.accepts_union_iff _ _ _ _).mpr
+        ⟨(join_lower_exact _ _).mpr (checks.2 t mem).1,
+         (signed_cut_bridge_accepts b t).mpr (checks.2 t mem).2⟩
+
+private theorem empty_signed_cut_bridge : signedCutBridge [] = .never := rfl
+
+#print axioms greatestProducerView
+#print axioms greatest_producer_view_exact
+#print axioms signed_cut_least
+#print axioms signed_cut_exact
+
+
+
+namespace SignedCut
+
+private inductive Piece (n : Nat) where
+  | rest (row : Bound (Fin n))
+  | intoSub (t : Ty (Fin n) .producer)
+  | intoAcc (t : Ty (Fin n) .producer)
+  | fromSub (t : Ty (Fin n) .producer)
+  | fromAcc (t : Ty (Fin n) .demand)
+
+private def Piece.written {n : Nat} (i : Fin n) : Piece n → Bound (Fin n)
+  | .rest row => row
+  | .intoSub p => .subtype p (.param i)
+  | .intoAcc p => .accepts p (.param i)
+  | .fromSub p => .subtype (.param i) p
+  | .fromAcc p => .accepts (.param i) p
+
+private def Piece.safe {n : Nat} (i : Fin n) : Piece n → Bool
+  | .rest row => skipsBoundSlot i row
+  | .intoSub p | .intoAcc p | .fromSub p => skipsSlot i p
+  | .fromAcc d => skipsSlot i d
+
+private def cutPiece {n : Nat} (i : Fin n) (row : Bound (Fin n)) :
+    Option {p : Piece n // p.written i = row ∧ p.safe i = true} :=
+  if untouched : skipsBoundSlot i row = true then
+    some ⟨.rest row,rfl,untouched⟩
+  else
+    match row with
+    | .subtype p q =>
+      if left : slotName p = some i ∧ skipsSlot i q = true then
+        some ⟨.fromSub q,by rw [slot_name_exact left.1]; rfl,left.2⟩
+      else if right : slotName q = some i ∧ skipsSlot i p = true then
+        some ⟨.intoSub p,by rw [slot_name_exact right.1]; rfl,right.2⟩
+      else none
+    | .accepts p d =>
+      if left : slotName p = some i ∧ skipsSlot i d = true then
+        some ⟨.fromAcc d,by rw [slot_name_exact left.1]; rfl,left.2⟩
+      else if right : slotName d = some i ∧ skipsSlot i p = true then
+        some ⟨.intoAcc p,by rw [slot_name_exact right.1]; rfl,right.2⟩
+      else none
+
+private def allCutPieces {n : Nat} (i : Fin n) : List (Bound (Fin n)) → Option (List (Piece n))
+  | [] => some []
+  | row::rest => do
+    let piece ← cutPiece i row
+    let tail ← allCutPieces i rest
+    return piece.val :: tail
+
+private theorem cut_pieces_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (pieces : List (Piece n)) (read : allCutPieces i rows = some pieces) :
+    pieces.map (Piece.written i) = rows ∧ ∀ p ∈ pieces, p.safe i = true := by
+  induction rows generalizing pieces with
+  | nil =>
+    have eq : pieces = [] := by simpa [allCutPieces,Eq.comm] using read
+    subst pieces
+    simp
+  | cons row rest ih =>
+    cases p : cutPiece i row with
+    | none => simp [allCutPieces,p] at read
+    | some one =>
+      cases q : allCutPieces i rest with
+      | none => simp [allCutPieces,p,q] at read
+      | some tail =>
+        have eq : one.val :: tail = pieces := by simpa [allCutPieces,p,q] using read
+        subst pieces
+        obtain ⟨writes,checks⟩ := ih tail q
+        exact ⟨by simp [one.property.1,writes],
+          fun c used => (List.mem_cons.mp used).elim (fun eq => eq.symm ▸ one.property.2) (checks c)⟩
+
+private def Piece.pickRest {n : Nat} : Piece n → Option (Bound (Fin n))
+  | .rest t => some t
+  | _ => none
+private def Piece.pickInSub {n : Nat} : Piece n → Option (Ty (Fin n) .producer)
+  | .intoSub t => some t
+  | _ => none
+private def Piece.pickInAcc {n : Nat} : Piece n → Option (Ty (Fin n) .producer)
+  | .intoAcc t => some t
+  | _ => none
+private def Piece.pickOutSub {n : Nat} : Piece n → Option (Ty (Fin n) .producer)
+  | .fromSub t => some t
+  | _ => none
+private def Piece.pickOutAcc {n : Nat} : Piece n → Option (Ty (Fin n) .demand)
+  | .fromAcc t => some t
+  | _ => none
+
+private theorem piece_filter_exact {n : Nat} {α : Type} (pick : Piece n → Option α)
+    (wrap : α → Piece n)
+    (canon : ∀ q a, pick q = some a ↔ q = wrap a)
+    (xs : List (Piece n)) (a : α) :
+    a ∈ xs.filterMap pick ↔ wrap a ∈ xs := by
+  constructor
+  · intro h
+    obtain ⟨old,seen,selected⟩ := List.mem_filterMap.mp h
+    rw [(canon _ _).mp selected] at seen
+    exact seen
+  · intro h
+    exact List.mem_filterMap.mpr ⟨wrap a,h,(canon _ _).mpr rfl⟩
+
+structure Frontier (n : Nat) where
+  rest : List (Bound (Fin n))
+  a : List (Ty (Fin n) .producer)
+  b : List (Ty (Fin n) .producer)
+  q : List (Ty (Fin n) .producer)
+  d : List (Ty (Fin n) .demand)
+
+private def summarize {n : Nat} (parts : List (Piece n)) : Frontier n :=
+  ⟨parts.filterMap Piece.pickRest,parts.filterMap Piece.pickInSub,parts.filterMap Piece.pickInAcc,
+   parts.filterMap Piece.pickOutSub,parts.filterMap Piece.pickOutAcc⟩
+
+private def Frontier.scoped {n : Nat} (i : Fin n) (f : Frontier n) : Prop :=
+  (∀ r ∈ f.rest, skipsBoundSlot i r = true) ∧
+  (∀ x ∈ f.a, skipsSlot i x = true) ∧
+  (∀ x ∈ f.b, skipsSlot i x = true) ∧
+  (∀ x ∈ f.q, skipsSlot i x = true) ∧
+  (∀ x ∈ f.d, skipsSlot i x = true)
+
+private def Frontier.localValid {n : Nat} (i : Fin n) (f : Frontier n) (a : Assignment n) : Prop :=
+  (∀ r ∈ f.rest, Apply.Holds a r) ∧
+  (∀ x ∈ f.a, Subtype (x.subst a) (a .producer i)) ∧
+  (∀ x ∈ f.b, Accepts CastTable.empty (x.subst a) (a .demand i)) ∧
+  (∀ x ∈ f.q, Subtype (a .producer i) (x.subst a)) ∧
+  (∀ x ∈ f.d, Accepts CastTable.empty (a .producer i) (x.subst a))
+
+
+private theorem mem_rest {n : Nat} (parts : List (Piece n)) (x : Bound (Fin n)) :
+    x ∈ parts.filterMap Piece.pickRest ↔ Piece.rest x ∈ parts :=
+  piece_filter_exact _ _ (fun v x => by cases v <;> simp [Piece.pickRest]) parts x
+
+private theorem mem_as {n : Nat} (parts : List (Piece n)) (x : Ty (Fin n) .producer) :
+    x ∈ parts.filterMap Piece.pickInSub ↔ Piece.intoSub x ∈ parts :=
+  piece_filter_exact _ _ (fun v x => by cases v <;> simp [Piece.pickInSub]) parts x
+
+private theorem mem_bs {n : Nat} (parts : List (Piece n)) (x : Ty (Fin n) .producer) :
+    x ∈ parts.filterMap Piece.pickInAcc ↔ Piece.intoAcc x ∈ parts :=
+  piece_filter_exact _ _ (fun v x => by cases v <;> simp [Piece.pickInAcc]) parts x
+
+private theorem mem_qs {n : Nat} (parts : List (Piece n)) (x : Ty (Fin n) .producer) :
+    x ∈ parts.filterMap Piece.pickOutSub ↔ Piece.fromSub x ∈ parts :=
+  piece_filter_exact _ _ (fun v x => by cases v <;> simp [Piece.pickOutSub]) parts x
+
+private theorem mem_ds {n : Nat} (parts : List (Piece n)) (x : Ty (Fin n) .demand) :
+    x ∈ parts.filterMap Piece.pickOutAcc ↔ Piece.fromAcc x ∈ parts :=
+  piece_filter_exact _ _ (fun v x => by cases v <;> simp [Piece.pickOutAcc]) parts x
+
+private theorem summarize_scoped {n : Nat} (i : Fin n) (parts : List (Piece n))
+    (safe : ∀ x ∈ parts, Piece.safe i x = true) : Frontier.scoped i (summarize parts) := by
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · intro x seen; exact safe _ ((mem_rest parts x).mp seen)
+  · intro x seen; exact safe _ ((mem_as parts x).mp seen)
+  · intro x seen; exact safe _ ((mem_bs parts x).mp seen)
+  · intro x seen; exact safe _ ((mem_qs parts x).mp seen)
+  · intro x seen; exact safe _ ((mem_ds parts x).mp seen)
+
+private theorem summarize_holds {n : Nat} (i : Fin n) (parts : List (Piece n)) (a : Assignment n) :
+    (∀ x ∈ parts, Apply.Holds a (x.written i)) ↔ (summarize parts).localValid i a := by
+  constructor
+  · intro h
+    refine ⟨?_,?_,?_,?_,?_⟩
+    · intro x seen; exact h _ ((mem_rest parts x).mp seen)
+    · intro x seen; exact h _ ((mem_as parts x).mp seen)
+    · intro x seen; exact h _ ((mem_bs parts x).mp seen)
+    · intro x seen; exact h _ ((mem_qs parts x).mp seen)
+    · intro x seen; exact h _ ((mem_ds parts x).mp seen)
+
+  · rintro ⟨rest,as,bs,qs,ds⟩ x used
+    cases x with
+    | rest x => exact rest x ((mem_rest parts x).mpr used)
+    | intoSub x => exact as x ((mem_as parts x).mpr used)
+    | intoAcc x => exact bs x ((mem_bs parts x).mpr used)
+    | fromSub x => exact qs x ((mem_qs parts x).mpr used)
+    | fromAcc x => exact ds x ((mem_ds parts x).mpr used)
+
+private theorem cut_read_holds {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (parts : List (Piece n)) (read : allCutPieces i rows = some parts) (a : Assignment n) :
+    (∀ b ∈ rows, Apply.Holds a b) ↔ (summarize parts).localValid i a := by
+  rw [← (cut_pieces_exact i rows parts read).1,← summarize_holds]
+  simp only [List.mem_map]
+  exact ⟨fun h p selected => h _ ⟨p,selected,rfl⟩,
+    fun h q ⟨p,selected,eq⟩ => eq ▸ h p selected⟩
+
+
+
+private def freezeSources {n : Nat} : List (Ty (Fin n) .producer) → Option (List MonoTy)
+  | [] => some []
+  | x::xs => do
+    let p ← CloseWrittenType.close x
+    let ps ← freezeSources xs
+    return p::ps
+
+private theorem freeze_sources_exact {n : Nat} (xs : List (Ty (Fin n) .producer))
+    (closed : List MonoTy) (h : freezeSources xs = some closed) (a : Assignment n) :
+    xs.map (fun t => t.subst a) = closed := by
+  induction xs generalizing closed with
+  | nil => simpa [freezeSources] using h
+  | cons x xs ih =>
+    cases p : CloseWrittenType.close x with
+    | none => simp [freezeSources,p] at h
+    | some v =>
+      cases q : freezeSources xs with
+      | none => simp [freezeSources,p,q] at h
+      | some vs =>
+        have eq : v::vs = closed := by simpa [freezeSources,p,q] using h
+        subst closed
+        simp [CloseWrittenType.closed_subst _ _ p a,ih vs q]
+
+private def grid {n : Nat} {α β : Type} (write : α → β → Bound (Fin n))
+    (xs : List α) (ys : List β) : List (Bound (Fin n)) :=
+  xs.flatMap (fun x => ys.map (write x))
+
+private theorem grid_holds {n : Nat} {α β : Type} (a : Assignment n)
+    (write : α → β → Bound (Fin n)) (xs : List α) (ys : List β) :
+    (∀ r ∈ grid write xs ys, Apply.Holds a r) ↔
+      ∀ x ∈ xs, ∀ y ∈ ys, Apply.Holds a (write x y) := by
+  constructor
+  · intro h x within y used
+    exact h _ (List.mem_flatMap.mpr ⟨x,within,List.mem_map_of_mem used⟩)
+  · intro h r used
+    obtain ⟨x,belongs,more⟩ := List.mem_flatMap.mp used
+    obtain ⟨y,seen,rfl⟩ := List.mem_map.mp more
+    exact h x belongs y seen
+
+private theorem forall_mapped {α β : Type} (xs : List α) (f : α → β) (H : β → Prop) :
+    (∀ y ∈ xs.map f, H y) ↔ ∀ x ∈ xs, H (f x) := by
+  exact ⟨fun h x used => h _ (List.mem_map_of_mem used),
+    fun h y hs => by obtain ⟨x,use,rfl⟩ := List.mem_map.mp hs; exact h x use⟩
+
+private def bridges (b : List MonoTy) : List MonoTy :=
+  if b.isEmpty then [] else [signedCutBridge b]
+
+private theorem bridges_exact (b : List MonoTy) (q : MonoTy) :
+    (∀ p ∈ bridges b, Subtype p q) ↔ Subtype (signedCutBridge b) q := by
+  cases b with
+  | nil => simp [bridges,empty_signed_cut_bridge,Order.never_is_bottom]
+  | cons x xs => simp [bridges]
+
+private def Frontier.projectBase {n : Nat} (f : Frontier n) : List (Bound (Fin n)) :=
+  f.rest ++ grid Bound.subtype f.a f.q ++ grid Bound.accepts f.a f.d ++ grid Bound.accepts f.b f.d
+
+private def Frontier.project {n : Nat} (f : Frontier n) : Option (List (Bound (Fin n))) :=
+  if f.q.isEmpty then some f.projectBase
+  else do
+    let closed ← freezeSources f.b
+    return f.projectBase ++ grid Bound.subtype ((bridges closed).map MonomorphicCtor.liftClosed) f.q
+
+private def Frontier.exposed {n : Nat} (f : Frontier n) (a : Assignment n) : Prop :=
+  (∀ r ∈ f.rest, Apply.Holds a r) ∧
+  CutExterior (f.a.map (fun x => x.subst a)) (f.b.map (fun x => x.subst a))
+    (f.q.map (fun x => x.subst a)) (f.d.map (fun x => x.subst a))
+
+private theorem project_base_holds {n : Nat} (f : Frontier n) (a : Assignment n) :
+    (∀ r ∈ f.projectBase, Apply.Holds a r) ↔
+    (∀ r ∈ f.rest, Apply.Holds a r) ∧
+    (∀ q ∈ f.q, ∀ x ∈ f.a, Subtype (x.subst a) (q.subst a)) ∧
+    (∀ d ∈ f.d, ∀ x ∈ f.a, Accepts CastTable.empty (x.subst a) (d.subst a)) ∧
+    (∀ d ∈ f.d, ∀ x ∈ f.b, Accepts CastTable.empty (x.subst a) (d.subst a)) := by
+  simp only [Frontier.projectBase,List.forall_mem_append,grid_holds,Apply.Holds]
+  constructor
+  · rintro ⟨⟨⟨rest,s⟩,a⟩,b⟩
+    exact ⟨rest,fun q mq x mx => s x mx q mq,fun d md x mx => a x mx d md,fun d md x mx => b x mx d md⟩
+  · rintro ⟨rest,s,a,b⟩
+    exact ⟨⟨⟨rest,fun x mx q mq => s q mq x mx⟩,fun x mx d md => a d md x mx⟩,fun x mx d md => b d md x mx⟩
+
+private theorem exposed_iff {n : Nat} (f : Frontier n) (a : Assignment n) :
+    f.exposed a ↔
+      (∀ r ∈ f.projectBase, Apply.Holds a r) ∧
+      ∀ q ∈ f.q, Subtype (signedCutBridge (f.b.map (fun t => t.subst a))) (q.subst a) := by
+  rw [project_base_holds]
+  unfold Frontier.exposed CutExterior
+  simp only [forall_mapped]
+  constructor
+  · rintro ⟨r,s,t⟩
+    exact ⟨⟨r,fun q h => (s q h).1,fun d h => (t d h).1,fun d h => (t d h).2⟩,fun q h => (s q h).2⟩
+  · rintro ⟨⟨r,s,a,b⟩,g⟩
+    exact ⟨r,fun q h => ⟨s q h,g q h⟩,fun d h => ⟨a d h,b d h⟩⟩
+
+private theorem project_holds {n : Nat} (f : Frontier n) (out : List (Bound (Fin n)))
+    (seen : f.project = some out) (a : Assignment n) :
+    (∀ r ∈ out, Apply.Holds a r) ↔ f.exposed a := by
+  rw [exposed_iff]
+  unfold Frontier.project at seen
+  split at seen
+  · rename_i empty
+    have same : f.projectBase = out := Option.some.inj seen
+    subst out
+    have noNeed : ∀ q ∈ f.q, Subtype (signedCutBridge (f.b.map (fun t => t.subst a))) (q.subst a) := by
+      have ε : f.q = [] := List.isEmpty_iff.mp empty
+      simp [ε]
+    exact ⟨fun h => ⟨h,noNeed⟩,And.left⟩
+  · cases frozen : freezeSources f.b with
+    | none => simp [frozen] at seen
+    | some closed =>
+      have same : f.projectBase ++ grid Bound.subtype
+          ((bridges closed).map MonomorphicCtor.liftClosed) f.q = out := by simpa [frozen] using seen
+      subst out
+      rw [freeze_sources_exact f.b closed frozen a]
+      simp only [List.forall_mem_append,grid_holds,forall_mapped,Apply.Holds,MonomorphicCtor.subst_lift_closed]
+      constructor
+      · rintro ⟨base,extra⟩
+        exact ⟨base,fun q h => (bridges_exact closed _).mp (fun b hb => extra b hb q h)⟩
+      · rintro ⟨base,extra⟩
+        exact ⟨base,fun p hp q h => (bridges_exact closed _).mpr (extra q h) p hp⟩
+
+private def fitSlot {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (view : Polarity) (j : Fin n) : Ty Empty view :=
+  if j=i then match view with | .producer => p | .demand => d
+  else a view j
+
+private theorem fit_slot_good {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (coherent : Intro.Compatible a) (compat : ObsCoherent d p) :
+    Intro.Compatible (fitSlot a i p d) := by
+  intro j c depth obs h
+  by_cases eq : j=i
+  · subst j
+    simpa [fitSlot] using compat c depth obs (by simpa [fitSlot] using h)
+  · simpa [fitSlot,eq] using coherent j c depth obs (by simpa [fitSlot,eq] using h)
+
+private theorem fit_slot_away {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    {view : Polarity} (t : Ty (Fin n) view) (safe : skipsSlot i t = true) :
+    t.subst (fitSlot a i p d) = t.subst a := by
+  apply subst_agrees_away _ _ _ _ _ safe
+  intro view j unseen
+  have ne : j ≠ i := of_decide_eq_false unseen
+  simp [fitSlot,ne]
+
+private theorem fit_slot_bound_away {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) (d : Demand)
+    (b : Bound (Fin n)) (safe : skipsBoundSlot i b = true) :
+    Apply.Holds (fitSlot a i p d) b ↔ Apply.Holds a b := by
+  cases b <;>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp safe <;>
+    simp [Apply.Holds,fit_slot_away a i p d _ l,fit_slot_away a i p d _ r]
+
+private theorem frontier_exact {n : Nat} (i : Fin n) (f : Frontier n)
+    (scope : f.scoped i) :
+    (∃ a, Intro.Compatible a ∧ f.localValid i a) ↔ ∃ a, Intro.Compatible a ∧ f.exposed a := by
+  constructor
+  · rintro ⟨a,coherent,rest,low,args,upper,needs⟩
+    refine ⟨a,coherent,rest,(signed_cut_exact _ _ _ _).mp ⟨a .producer i,a .demand i,?_,?_,?_⟩⟩
+    · exact ⟨coherent i,(forall_mapped _ _ _).mpr low,(forall_mapped _ _ _).mpr args⟩
+    · exact (forall_mapped _ _ _).mpr upper
+    · exact (forall_mapped _ _ _).mpr needs
+  · rintro ⟨a,coherent,rest,h⟩
+    obtain ⟨p,d,⟨cohere,aLower,bLower⟩,qUpper,dUpper⟩ := (signed_cut_exact _ _ _ _).mpr h
+    refine ⟨fitSlot a i p d,fit_slot_good a i p d coherent cohere,?_,?_,?_,?_,?_⟩
+    · intro x used
+      exact (fit_slot_bound_away a i p d x (scope.1 x used)).mpr (rest x used)
+    · intro x used
+      simpa [fitSlot,fit_slot_away a i p d x (scope.2.1 x used)] using
+        (forall_mapped _ _ _).mp aLower x used
+    · intro x used
+      simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.1 x used)] using
+        (forall_mapped _ _ _).mp bLower x used
+    · intro x used
+      simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.2.1 x used)] using
+        (forall_mapped _ _ _).mp qUpper x used
+    · intro x used
+      simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.2.2 x used)] using
+        (forall_mapped _ _ _).mp dUpper x used
+
+
+
+def RowsSatisfiable {n : Nat} (rows : List (Bound (Fin n))) : Prop :=
+  ∃ a : Assignment n, Intro.Compatible a ∧ ∀ b ∈ rows, Apply.Holds a b
+
+theorem rows_satisfiable_exact (s : Scheme) :
+    RowsSatisfiable s.bounds ↔ ∃ t, s.Instance t := by
+  constructor
+  · rintro ⟨a,coherent,rows⟩
+    exact ⟨s.body.subst a,(scheme_rows_model _ _).mpr ⟨a,coherent,rows,rfl⟩⟩
+  · rintro ⟨t,h⟩
+    obtain ⟨a,coherent,rows,_⟩ := (scheme_rows_model _ _).mp h
+    exact ⟨a,coherent,rows⟩
+
+private def Frontier.hasIncident {n : Nat} (f : Frontier n) : Bool :=
+  !(f.a ++ f.b ++ f.q).isEmpty || !f.d.isEmpty
+
+/-- Try the same logical cut at any slot, regardless of the shape of its
+open sources. A nonlocal occurrence is not erased. Full-cast outgoing
+edges from an open accepting source are deferred, not weakened. -/
+def eliminatePort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) := do
+  let parts ← allCutPieces i rows
+  let f := summarize parts
+  if f.hasIncident then f.project else none
+
+theorem eliminate_port_exact {n : Nat} (i : Fin n) (old new : List (Bound (Fin n)))
+    (seen : eliminatePort i old = some new) :
+    RowsSatisfiable new ↔ RowsSatisfiable old := by
+  cases read : allCutPieces i old with
+  | none => simp [eliminatePort,read] at seen
+  | some parts =>
+    have scope := summarize_scoped i parts (cut_pieces_exact i old parts read).2
+    have expands : (summarize parts).project = some new := by
+      by_cases used : (summarize parts).hasIncident = true
+      · simpa [eliminatePort,read,used] using seen
+      · simp [eliminatePort,read,used] at seen
+    unfold RowsSatisfiable
+    calc
+      (∃ a : Assignment n, Intro.Compatible a ∧ ∀ r ∈ new, Apply.Holds a r) ↔
+          ∃ a : Assignment n, Intro.Compatible a ∧ (summarize parts).exposed a :=
+        exists_congr (fun a => and_congr_right (fun _ => project_holds _ _ expands a))
+      _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ (summarize parts).localValid i a :=
+        (frontier_exact i _ scope).symm
+      _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ∀ r ∈ old, Apply.Holds a r :=
+        exists_congr (fun a => and_congr_right (fun _ => (cut_read_holds i old parts read a).symm))
+
+private def reshape {n : Nat} (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
+  (factorClosedComparisons ⟨n,rows,.unit⟩).bounds
+
+private theorem reshape_exact {n : Nat} (rows : List (Bound (Fin n))) :
+    RowsSatisfiable (reshape rows) ↔ RowsSatisfiable rows :=
+  (rows_satisfiable_exact (factorClosedComparisons ⟨n,rows,.unit⟩)).trans
+    ((exists_congr (factor_closed_comparisons_exact ⟨n,rows,.unit⟩)).trans
+      (rows_satisfiable_exact ⟨n,rows,.unit⟩).symm)
+
+private def takeCut {n : Nat} (rows : List (Bound (Fin n))) :
+    List (Fin n) → Option (List (Fin n) × List (Bound (Fin n)))
+  | [] => none
+  | i::rest =>
+    match eliminatePort i rows with
+    | some out => some (rest,reshape out)
+    | none => (takeCut rows rest).map (fun (left,next) => (i::left,next))
+
+private theorem taken_cut {n : Nat} (rows : List (Bound (Fin n)))
+    (choices left : List (Fin n)) (next : List (Bound (Fin n)))
+    (seen : takeCut rows choices = some (left,next)) :
+    left.length < choices.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) := by
+  induction choices generalizing left next with
+  | nil => simp [takeCut] at seen
+  | cons i rest ih =>
+    cases fixed : eliminatePort i rows with
+    | some out =>
+      have eq : (rest,reshape out) = (left,next) := by simpa [takeCut,fixed] using seen
+      cases eq
+      exact ⟨Nat.lt_succ_self _,(reshape_exact _).trans (eliminate_port_exact _ _ _ fixed)⟩
+    | none =>
+      cases later : takeCut rows rest with
+      | none => simp [takeCut,fixed,later] at seen
+      | some candidate =>
+        obtain ⟨tail,out⟩ := candidate
+        have eq : (i::tail,out) = (left,next) := by simpa [takeCut,fixed,later] using seen
+        obtain ⟨small,exactly⟩ := ih tail out later
+        cases eq
+        exact ⟨Nat.succ_lt_succ small,exactly⟩
+
+/-- This pass changes only the problem sent to the common finite solver.
+Its structural counter is the number of remaining slots; the terminal
+theorem rules out stopping because an arbitrary work cap was hit. -/
+private def normalize {n : Nat} : Nat → List (Fin n) → List (Bound (Fin n)) →
+    List (Fin n) × List (Bound (Fin n))
+  | 0,choices,rows => (choices,rows)
+  | k+1,choices,rows =>
+    if (readOutputRows rows).isSome then (choices,rows)
+    else
+      match takeCut rows choices with
+      | none => (choices,rows)
+      | some (left,next) => normalize k left next
+
+private theorem normalize_exact {n : Nat} (k : Nat) (choices : List (Fin n))
+    (rows : List (Bound (Fin n))) :
+    RowsSatisfiable (normalize k choices rows).2 ↔ RowsSatisfiable rows := by
+  induction k generalizing choices rows with
+  | zero => rfl
+  | succ k ih =>
+    simp only [normalize]
+    split
+    · rfl
+    · cases seen : takeCut rows choices with
+      | none => rfl
+      | some pack =>
+        obtain ⟨left,next⟩ := pack
+        exact (ih left next).trans (taken_cut rows choices left next seen).2
+
+private theorem normalize_no_premature_stop {n : Nat} (k : Nat) (choices : List (Fin n))
+    (rows : List (Bound (Fin n))) (enough : choices.length ≤ k) :
+    let final := normalize k choices rows
+    (readOutputRows final.2).isSome = true ∨ takeCut final.2 final.1 = none := by
+  induction k generalizing choices rows with
+  | zero =>
+    cases choices with
+    | nil => exact Or.inr rfl
+    | cons i rest => simp at enough
+  | succ k ih =>
+    simp only [normalize]
+    split
+    · rename_i already
+      exact Or.inl already
+    · cases seen : takeCut rows choices with
+      | none => exact Or.inr seen
+      | some pack =>
+        obtain ⟨left,next⟩ := pack
+        have shorter := (taken_cut rows choices left next seen).1
+        exact ih left next (by omega)
+
+def prepare (s : Scheme) : Scheme :=
+  ⟨s.parameters,(normalize s.parameters (List.finRange s.parameters) s.bounds).2,s.body⟩
+
+theorem prepare_exists_exact (s : Scheme) :
+    (∃ t, (prepare s).Instance t) ↔ ∃ t, s.Instance t :=
+  (rows_satisfiable_exact (prepare s)).symm.trans
+    ((normalize_exact _ _ _).trans (rows_satisfiable_exact s))
+
+theorem prepare_reaches_cut_normal_form (s : Scheme) :
+    let final := normalize s.parameters (List.finRange s.parameters) s.bounds
+    (readOutputRows (prepare s).bounds).isSome = true ∨
+      takeCut (prepare s).bounds final.1 = none := by
+  have sz : (List.finRange s.parameters).length ≤ s.parameters := by simp
+  exact @normalize_no_premature_stop s.parameters s.parameters (List.finRange s.parameters) s.bounds sz
+
+#print axioms eliminatePort
+#print axioms eliminate_port_exact
+#print axioms prepare
+#print axioms prepare_exists_exact
+#print axioms prepare_reaches_cut_normal_form
+
+end SignedCut
+
+/-- Analysis may remove local or escaping slots for existence alone.
+The inference certificate and principal result still use the original scheme. -/
+def prepareOutputDecision (s : Scheme) : Scheme :=
+  let base := prepareWrittenOutput s
+  if (readOutputNetwork base).isSome then base
+  else factorClosedOrigins (SignedCut.prepare base)
+
+theorem prepare_output_decision_keeps_readable (s : Scheme)
+    (ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true) :
+    prepareOutputDecision s = prepareWrittenOutput s := by
+  simp only [prepareOutputDecision,ready,ite_true]
+
+theorem prepare_output_decision_exact (s : Scheme) :
+    (∃ t, (prepareOutputDecision s).Instance t) ↔ ∃ t, s.Instance t := by
+  by_cases ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true
+  · simpa only [prepareOutputDecision,ready,ite_true] using
+      exists_congr (prepare_written_output_exact s)
+  · simpa only [prepareOutputDecision,ready,Bool.false_eq_true,ite_false] using
+      (exists_congr (factor_closed_origins_exact (SignedCut.prepare (prepareWrittenOutput s)))).trans
+        ((SignedCut.prepare_exists_exact _).trans (exists_congr (prepare_written_output_exact s)))
+
+/-- Read the residual into the common signed graph and use its one
+constructive decision. Cut normalization is not an inference branch. -/
 def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
-  (readOutputNetwork (prepareWrittenOutput s)).map checkOutputNetwork
+  (readOutputNetwork (prepareOutputDecision s)).map checkOutputNetwork
 
 theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     (read : checkWrittenOutputGraph s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
-  cases h : readOutputNetwork (prepareWrittenOutput s) with
+  cases h : readOutputNetwork (prepareOutputDecision s) with
   | none => simp [checkWrittenOutputGraph,h] at read
   | some g =>
     have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,h] using read
-    rw [← eq,check_output_network_exact g (prepareWrittenOutput s).body]
-    exact exists_congr (fun t => (read_output_network_instances _ g h t).trans (prepare_written_output_exact s t))
+    rw [← eq,check_output_network_exact g (prepareOutputDecision s).body]
+    exact (exists_congr (read_output_network_instances _ g h)).trans (prepare_output_decision_exact s)
 
-#print axioms prepare_written_output_exact
+#print axioms prepareOutputDecision
+#print axioms prepare_output_decision_exact
 
 def checkWrittenOutputFibre (s : Scheme) (sel : Fin s.parameters → Bool)
     (base : Assignment s.parameters) : Option Bool :=
