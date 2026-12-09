@@ -4777,16 +4777,22 @@ private theorem pinned_instance_lifts (s : Scheme)
     rw [Intro.subst_comp] at out
     exact out
 
-/-- Read an isolated-copy candidate from the authors' slot names, not from
-a returned scheme. The signed closure below determines whether the
-copy has a consumer in the grammar. -/
-private def copySeed {n : Nat} : Bound (Fin n) → Option (Fin n × Fin n)
+/-- The two certified templates share their original binder across the
+argument and result. A record copy carries a written singleton label. -/
+private structure CopyOrigin (n : Nat) where
+  binder : Fin n
+  home : Fin n
+  label : Option Nat
+
+private def copySeed {n : Nat} : Bound (Fin n) → Option (CopyOrigin n)
   | .accepts (.arrow (.param d) (.param r)) (.param home) =>
-    if d = r then some (d,home) else none
+    if d = r then some ⟨d,home,none⟩ else none
+  | .accepts (.arrow (.param d) (.record (.cons label (.param r) .nil))) (.param home) =>
+    if d = r then some ⟨d,home,some label⟩ else none
   | _ => none
 
 private def partialPinGraph {n : Nat} :
-    List (Bound (Fin n)) → Option (List (Edge n) × List (Fin n × Fin n))
+    List (Bound (Fin n)) → Option (List (Edge n) × List (CopyOrigin n))
   | [] => some ([],[])
   | b :: bs => do
     let (es,seeds) ← partialPinGraph bs
@@ -4800,46 +4806,70 @@ private def relayOnly {n : Nat} (edges : List (Edge n)) : List (Port n × Port n
       | .relay i j sign => some (pos i,(j,sign))
       | _ => none)
 
-/-- From a copy template's carrier, follow only aliasing and promotion.
-Consumers contribute their demand arrivals to the copy slot, and receive
-its producer arrivals. Every arc is necessary in any original model. -/
-private def copyPressure {n : Nat} (es : List (Edge n)) (copySeeds : List (Fin n × Fin n)) :
+private def copyReturns {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) (out : Fin n) :
+    List (Port n × Port n) :=
+  match seed.label with
+  | none => [(pos seed.binder,pos out)]
+  | some written =>
+    let aliases := relayOnly es
+    let cone := closePending aliases.length aliases [pos out]
+    es.filterMap (fun e => match e with
+      | .field origin label next =>
+        if label = written then
+          if containsPoint cone (pos origin) then some (pos seed.binder,pos next) else none
+        else none
+      | _ => none)
+
+/-- Use authored aliases and promotion for the carrier and result. A
+record producer sends a closed arrival to a matching field, never to the
+whole record port. -/
+private def copyPressure {n : Nat} (es : List (Edge n)) (copySeeds : List (CopyOrigin n)) :
     List (Port n × Port n) :=
   let aliases := relayOnly es
-  copySeeds.flatMap (fun (binder, home) =>
-    let cone := closePending aliases.length aliases [neg home]
+  copySeeds.flatMap (fun seed =>
+    let cone := closePending aliases.length aliases [neg seed.home]
     es.flatMap (fun e => match e with
       | .subCall caller input output =>
         if containsPoint cone (pos caller)
-        then [(neg input,neg binder),(pos binder,pos output)]
+        then (neg input,neg seed.binder) :: copyReturns es seed output
         else []
       | _ => []))
 
-private def copyValue {n : Nat} (a : Assignment n) (q : Fin n) : MonoTy :=
-  .arrow (a .demand q) (a .producer q)
+private def copyOutput {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : MonoTy :=
+  match seed.label with
+  | none => a .producer seed.binder
+  | some label => .record (.cons label (a .producer seed.binder) .nil)
+
+private def copyValue {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : MonoTy :=
+  .arrow (a .demand seed.binder) (copyOutput a seed)
 
 private theorem copy_seed_valid {n : Nat} (a : Assignment n) (b : Bound (Fin n))
-    (seed : Fin n × Fin n) (read : copySeed b = some seed) (valid : Apply.Holds a b) :
-    Accepts CastTable.empty (copyValue a seed.1) (a .demand seed.2) := by
+    (seed : CopyOrigin n) (read : copySeed b = some seed) (valid : Apply.Holds a b) :
+    Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
   unfold copySeed at read
   split at read
   · rename_i d r home
     split at read
-    · rename_i eq
-      cases Option.some.inj read
+    · cases Option.some.inj read
+      subst r
+      exact valid
+    · contradiction
+  · rename_i d label r home
+    split at read
+    · cases Option.some.inj read
       subst r
       exact valid
     · contradiction
   · contradiction
 
 private theorem partial_graph_valid {n : Nat} (rows : List (Bound (Fin n))) (a : Assignment n)
-    (closed : ∀ b ∈ rows, Apply.Holds a b) (es : List (Edge n)) (cs : List (Fin n × Fin n))
+    (closed : ∀ b ∈ rows, Apply.Holds a b) (es : List (Edge n)) (cs : List (CopyOrigin n))
     (prepared : partialPinGraph rows = some (es,cs)) :
     (∀ e ∈ es, Apply.Holds a e.bound) ∧
-    ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed.1) (a .demand seed.2) := by
+    ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
   induction rows generalizing es cs with
   | nil =>
-    have eq : (([],[]) : List (Edge n) × List (Fin n × Fin n)) = (es,cs) := Option.some.inj prepared
+    have eq : (([],[]) : List (Edge n) × List (CopyOrigin n)) = (es,cs) := Option.some.inj prepared
     cases eq
     simp
   | cons b bs ih =>
@@ -4901,59 +4931,111 @@ private theorem relay_only_sound {n : Nat} (es : List (Edge n)) (a : Assignment 
     · intro small
       exact small CastTable.empty _ h
 
-private theorem copy_cone_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
+/-- Transport the same lower along any chain of authored aliases,
+including compatible demand-to-producer promotions. -/
+private theorem relay_cone_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
     (good : Intro.Compatible a) (all : ∀ e ∈ es, Apply.Holds a e.bound) (lower : MonoTy)
-    (home : Fin n) (fit : Accepts CastTable.empty lower (a .demand home)) (i : Port n)
-    (inCone : i ∈ closePending (relayOnly es).length (relayOnly es) [neg home]) :
-    Carries a lower i := by
+    (source target : Port n) (first : Carries a lower source)
+    (inCone : target ∈ closePending (relayOnly es).length (relayOnly es) [source]) :
+    Carries a lower target := by
   apply pending_sound _ _ _ (Carries a lower) _ _ _ inCone
   · intro point started
-    have equal : point = neg home := List.mem_singleton.mp started
+    have equal : point = source := List.mem_singleton.mp started
     subst point
-    exact fit
+    exact first
   · exact relay_only_sound es a good all lower
 
-/-- Both arcs proposed for a reachable symbolic copy are necessary
-under every real model. They do not turn a failed pin into a rejection. -/
-private theorem copy_pressure_valid {n : Nat} (es : List (Edge n)) (cs : List (Fin n × Fin n))
+/-- Cancellation of a written singleton field uses arbitrary cast
+tables, not an empty-cast-only comparison. -/
+private theorem singleton_field_cancel (label : Nat) (x y : MonoTy)
+    (fit : Subtype (.record (.cons label x .nil)) (.record (.cons label y .nil))) :
+    Subtype x y := by
+  intro c d needed
+  have result := fit c _ (wrap_demand c label y d needed)
+  obtain ⟨value,found,holds⟩ := (RecordOrder.record_acceptance _ _ _).mp result
+    label d (by simp [CastExtension.fieldAt])
+  have same : x = value := by simpa [CastExtension.fieldAt] using found
+  subst value
+  exact holds
+
+private theorem copy_return_arc_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
+    (good : Intro.Compatible a) (all : ∀ e ∈ es, Apply.Holds a e.bound)
+    (seed : CopyOrigin n) (out : Fin n)
+    (lower : Subtype (copyOutput a seed) (a .producer out))
+    (arc : Port n × Port n) (found : arc ∈ copyReturns es seed out)
+    (t : MonoTy) : Arrives a arc.1 t → Arrives a arc.2 t := by
+  cases shape : seed.label with
+  | none =>
+    have same : arc = (pos seed.binder,pos out) := by simpa [copyReturns,shape] using found
+    subst arc
+    have direct : Subtype (a .producer seed.binder) (a .producer out) := by
+      simpa [copyOutput,shape] using lower
+    exact fun h c d seen => h c d (direct c d seen)
+  | some label =>
+    have known : Subtype (.record (.cons label (a .producer seed.binder) .nil))
+        (a .producer out) := by simpa [copyOutput,shape] using lower
+    unfold copyReturns at found
+    rw [shape] at found
+    obtain ⟨row,written,hit⟩ := List.mem_filterMap.mp found
+    cases row <;> try contradiction
+    rename_i atSlot field next
+    by_cases sameLabel : field = label
+    · subst field
+      by_cases reached : containsPoint
+          (closePending (relayOnly es).length (relayOnly es) [pos out]) (pos atSlot) = true
+      · have pair : (pos seed.binder,pos next) = arc := by simpa [reached] using hit
+        subst arc
+        have moves : Subtype (.record (.cons label (a .producer seed.binder) .nil))
+            (a .producer atSlot) :=
+          relay_cone_valid es a good all _ (pos out) (pos atSlot) known
+            ((containsPoint_iff _ _).mp reached)
+        have projection : Subtype (a .producer atSlot)
+            (.record (.cons label (a .producer next) .nil)) := all _ written
+        have follows : Subtype (a .producer seed.binder) (a .producer next) :=
+          singleton_field_cancel label _ _ (fun c d h => moves c d (projection c d h))
+        exact fun h c d obs => h c d (follows c d obs)
+      · simp [reached] at hit
+    · simp [sameLabel] at hit
+
+/-- Every generated pressure arc is necessary in every original model.
+In particular, a projection of a symbolic record sends its field value
+rather than spuriously sending it to the whole record slot. -/
+private theorem copy_pressure_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
     (a : Assignment n) (good : Intro.Compatible a)
     (all : ∀ e ∈ es, Apply.Holds a e.bound)
-    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed.1) (a .demand seed.2))
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
     (arc : Port n × Port n) (arrived : arc ∈ copyPressure es cs)
     (t : MonoTy) : Arrives a arc.1 t → Arrives a arc.2 t := by
-  obtain ⟨⟨binder,home⟩,present,sinks⟩ := List.mem_flatMap.mp arrived
+  obtain ⟨seed,present,sinks⟩ := List.mem_flatMap.mp arrived
   obtain ⟨edge,written,passes⟩ := List.mem_flatMap.mp sinks
   cases edge <;> try contradiction
   rename_i i k j
   by_cases inCone : containsPoint
-      (closePending (relayOnly es).length (relayOnly es) [neg home]) (pos i) = true
-  · have carried : Subtype (copyValue a binder) (a .producer i) :=
-      copy_cone_valid es a good all _ home (copies _ present) (pos i) ((containsPoint_iff _ _).mp inCone)
-    have target := all _ written
-    change Subtype (a .producer i) (.arrow (a .demand k) (a .producer j)) at target
-    have composed : Subtype (.arrow (a .demand binder) (a .producer binder))
+      (closePending (relayOnly es).length (relayOnly es) [neg seed.home]) (pos i) = true
+  · have carried : Subtype (copyValue a seed) (a .producer i) :=
+      relay_cone_valid es a good all _ (neg seed.home) (pos i)
+        (copies _ present) ((containsPoint_iff _ _).mp inCone)
+    have target : Subtype (a .producer i) (.arrow (a .demand k) (a .producer j)) := all _ written
+    have composed : Subtype (.arrow (a .demand seed.binder) (copyOutput a seed))
         (.arrow (a .demand k) (a .producer j)) :=
       fun c need obs => carried c need (target c need obs)
-    have listed : arc = (neg k,neg binder) ∨ arc = (pos binder,pos j) := by
+    have listed : arc ∈ (neg k,neg seed.binder) :: copyReturns es seed j := by
       simpa [inCone] using passes
-    cases listed with
-    | inl dir =>
-      subst arc
+    rcases List.mem_cons.mp listed with dir | out
+    · subst arc
       exact FunctionOrder.sub_arrow_accepts_argument composed
-    | inr out =>
-      subst arc
-      intro lower c d wanted
-      exact lower c d (FunctionOrder.sub_arrow_result composed c d wanted)
+    · exact copy_return_arc_valid es a good all seed j (FunctionOrder.sub_arrow_result composed) arc out t
   · simp [inCone] at passes
 
+#print axioms singleton_field_cancel
 #print axioms copy_pressure_valid
 
-private def hintedTransitions {n : Nat} (es : List (Edge n)) (copies : List (Fin n × Fin n)) : List (Change n) :=
+private def hintedTransitions {n : Nat} (es : List (Edge n)) (copies : List (CopyOrigin n)) : List (Change n) :=
   let flow := copyPressure es copies
   let proposals := (sourceCodes es).flatMap (fun t => flow.map (fun (i,j) => ((i,t),(j,t))))
   graphTransitions es ++ proposals
 
-private def hintedPoints {n : Nat} (es : List (Edge n)) (copies : List (Fin n × Fin n)) : List (Point n) :=
+private def hintedPoints {n : Nat} (es : List (Edge n)) (copies : List (CopyOrigin n)) : List (Point n) :=
   let arcs := hintedTransitions es copies
   closePending arcs.length arcs (seedPoints es)
 
@@ -4997,10 +5079,10 @@ private theorem standard_arc_valid {n : Nat} (es : List (Edge n)) (a : Assignmen
   exact reach_valid _ a good preserves _ _
     (graph_transition_sound _ _ included (.seed List.mem_cons_self))
 
-private theorem hinted_points_valid {n : Nat} (es : List (Edge n)) (cs : List (Fin n × Fin n))
+private theorem hinted_points_valid {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
     (a : Assignment n) (good : Intro.Compatible a)
     (typed : ∀ e ∈ es, Apply.Holds a e.bound)
-    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed.1) (a .demand seed.2))
+    (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
     (point : Point n) (inTrace : point ∈ hintedPoints es cs) :
     Arrives a point.1 point.2 := by
   apply pending_sound _ _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ inTrace
@@ -5069,7 +5151,7 @@ private def necessaryPressure {n : Nat} (points : List (Point n)) : Edge n → B
   | _ => true
 
 private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters))
-    (cs : List (Fin s.parameters × Fin s.parameters))
+    (cs : List (CopyOrigin s.parameters))
     (read : partialPinGraph s.bounds = some (es,cs)) (model : ∃ t, s.Instance t) :
     es.all (necessaryPressure (hintedPoints es cs)) = true := by
   obtain ⟨_,a,good,kept,_⟩ := model
@@ -5101,9 +5183,9 @@ private theorem model_passes_pressure (s : Scheme) (es : List (Edge s.parameters
 
 #print axioms model_passes_pressure
 
-private def choosePins {n : Nat} (cs : List (Fin n × Fin n)) (points : List (Point n)) :
+private def choosePins {n : Nat} (cs : List (CopyOrigin n)) (points : List (Point n)) :
   Fin n → Option ClosedCallDomain :=
-    fun i => if cs.any (fun seed => seed.1 = i) then some (chosen (arrivalsAt points (neg i))) else none
+    fun i => if cs.any (fun seed => seed.binder = i) then some (chosen (arrivalsAt points (neg i))) else none
 
 private def copyDecision (s : Scheme) : Option Bool := do
   let (es,cs) ← partialPinGraph s.bounds

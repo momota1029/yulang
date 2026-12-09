@@ -2146,3 +2146,133 @@ set_option maxHeartbeats 4000000 in
 
 end Yulang.Goal.SymbolicCopyActualC712
 
+
+namespace Yulang.Goal.RecordCopySourceC722
+private abbrev contractFor (result : AnnotationTy (Fin 1)) : Signature := ⟨1,.arrow (.record [
+  (0,.param 0),(1,.param 0),(2,.arrow (.param 0) (.param 0)),(3,.arrow (.param 0) result)]) .unit⟩
+private abbrev contract := contractFor .int
+private abbrev env : Env := ⟨[contract],[]⟩
+private abbrev select := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev idExpr := Expr.lam (.var 0)
+private abbrev wrapId := Expr.lam (.record [(7,.var 0)])
+private abbrev constInt := Expr.lam (.record [(7,.lit (.int 1))])
+private abbrev observe := Expr.lam (.field (.app (.var 0) (.lit (.int 0))) 7)
+private abbrev makePayload (peer : Expr) := Expr.record [(0,wrapId),(1,peer),(2,idExpr),(3,observe)]
+private abbrev payload := makePayload constInt
+private abbrev source := Expr.lam (.app select payload)
+private abbrev valueRecord : MonoTy := .record (.cons 7 .int .nil)
+private abbrev requiredRecord : Demand := .record (.cons 7 .int .nil)
+private abbrev sigma : MonoTy := .arrow .int valueRecord
+private abbrev delta : Demand := .arrow .int requiredRecord
+private abbrev requested : Demand := .record (.cons 0 delta (.cons 1 delta
+  (.cons 2 (.arrow sigma delta) (.cons 3 (.arrow sigma .int) .nil))))
+private abbrev actual : MonoTy := .record (.cons 0 sigma (.cons 1 sigma
+  (.cons 2 (.arrow delta sigma) (.cons 3 (.arrow delta .int) .nil))))
+
+theorem record_wrapped_identity_is_independently_typable :
+    Typing env source (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: env.locals.map Binding.signature
+  have inst : Signature.Instance contract (.arrow requested .unit) := by
+    let a (p : Polarity) (_ : Fin 1) : Ty Empty p :=
+      match p with | .producer => sigma | .demand => delta
+    refine ⟨a,fun _ => PolarView.demandView_guarantees sigma,?_,rfl⟩
+    intro b empty
+    exact False.elim (List.not_mem_nil empty)
+  have f : LocalTyping [] ctx (.var 1) (.arrow requested .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature inst)
+  have chosen : LocalTyping [] ctx select (.arrow requested .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have i : LocalTyping [] ctx wrapId sigma :=
+    LocalTyping.lam (LocalTyping.record (FieldsTyping.cons
+      (LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees (.int : MonoTy))))
+      FieldsTyping.nil))
+  have c : LocalTyping [] ctx constInt sigma :=
+    LocalTyping.lam (LocalTyping.record (FieldsTyping.cons LocalTyping.lit FieldsTyping.nil))
+  have step : LocalTyping [] ctx idExpr (.arrow delta sigma : MonoTy) :=
+    LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees sigma)))
+  have target : LocalTyping [] (.parameter delta::ctx) (.var 0) sigma :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees sigma))
+  have obs : LocalTyping [] ctx observe (.arrow delta .int : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field (LocalTyping.app target (LocalTyping.check LocalTyping.lit
+      ((GroundCheck.accepts_iff _ _).mp rfl))))
+  have arg : LocalTyping [] ctx payload actual :=
+    LocalTyping.record (FieldsTyping.cons i (FieldsTyping.cons c (FieldsTyping.cons step (FieldsTyping.cons obs FieldsTyping.nil))))
+  exact LocalTyping.lam (LocalTyping.app chosen (LocalTyping.check arg ((GroundCheck.accepts_iff _ _).mp rfl)))
+
+private def residual : Option Scheme := (SharedSourceChecksC711.raw env source).bind GraphNormalize.working
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem record_wrapped_identity_reaches_principal_inference :
+    ∃ s, Impl.infer env source = .ok s ∧ (∃ u,s.Instance u) ∧
+      (∀ u,s.Instance u → Typing env source u) ∧
+      ∀ t, Typing env source t → ∃ u,s.Instance u ∧ Subtype u t := by
+  have passed : residual.bind GraphNormalize.residualDecision = some true := by
+    set_option cbv.maxSteps 1000000 in cbv
+  cases seen : residual with
+  | none => simp [seen] at passed
+  | some packet =>
+    have ok : GraphNormalize.residualDecision packet = some true := by simpa [seen] using passed
+    obtain ⟨s,got⟩ := GraphRuntimeC712.accepted_working_raw_reaches_infer env (.app select payload)
+      packet seen ok
+    obtain ⟨has,valid⟩ := Impl.implemented_returns_are_sound _ _ _ got
+    exact ⟨s,got,has,valid,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+#guard residual.bind OpenOutputTrace.decision == some true
+#guard (Impl.infer env source).isOk
+#print axioms record_wrapped_identity_is_independently_typable
+#print axioms record_wrapped_identity_reaches_principal_inference
+private abbrev badEnv : Env := ⟨[contractFor .bool],[]⟩
+private abbrev constBool := Expr.lam (.record [(7,.lit (.bool true))])
+private abbrev badSource := Expr.lam (.app select (makePayload constBool))
+private def badResidual := (SharedSourceChecksC711.raw badEnv badSource).bind GraphNormalize.working
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem record_projection_cannot_change_int_to_bool :
+    ¬ ∃ t, Typing badEnv badSource t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · set_option cbv.maxSteps 1000000 in cbv
+
+#guard badResidual.bind OpenOutputTrace.decision == some false
+#guard !(Impl.infer badEnv badSource).isOk
+#print axioms record_projection_cannot_change_int_to_bool
+
+end Yulang.Goal.RecordCopySourceC722
+namespace Yulang.Goal.MixedCopyReturnsC722
+
+/-- The qualifier of the record field is deliberately separated from the
+call output by a signed alias; the same binder also flows through a
+bare copy. Neither branch may be treated as a fresh binder. -/
+private def packet (wanted : Demand) (label : Nat := 7) : Scheme := ⟨8,[
+  .accepts (.arrow (.param 0) (.record (.cons 7 (.param 0) .nil))) (.param 1),
+  .accepts (.arrow (.param 0) (.param 0)) (.param 2),
+  .subtype (.param 1) (.arrow (.param 3) (.param 4)),
+  .subtype (.param 2) (.arrow (.param 3) (.param 5)),
+  .accepts .int (.param 3),
+  .accepts (.param 4) (.param 7),
+  .subtype (.param 7) (.record (.cons label (.param 6) .nil)),
+  .accepts (.param 6) (MonomorphicCtor.liftClosed wanted),
+  .accepts (.param 5) .int], .unit⟩
+
+set_option maxRecDepth 8192 in
+theorem bare_and_wrapped_copies_share_one_model : ∃ t, (packet .int).Instance t :=
+  (OpenOutputTrace.decision_exact _ true (by cbv)).mp rfl
+
+set_option maxRecDepth 8192 in
+theorem one_field_conflict_refutes_the_mixed_packet :
+    ¬ ∃ t, (packet .bool).Instance t := by
+  intro impossible
+  have wrong := (OpenOutputTrace.decision_exact (packet .bool) false (by cbv)).mpr impossible
+  contradiction
+
+-- A projection of a different label is not evidence that the copied
+-- value arrived there. This certificate route must abstain here.
+#guard OpenOutputTrace.decision (packet .bool 23) == none
+
+#print axioms bare_and_wrapped_copies_share_one_model
+#print axioms one_field_conflict_refutes_the_mixed_packet
+end Yulang.Goal.MixedCopyReturnsC722
