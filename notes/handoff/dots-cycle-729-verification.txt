@@ -1,0 +1,137 @@
+# C729 focused verification (Lean 4.35.0)
+Source: f8229499be9e16a05f2d64d06f8d9d60a390d3b7
+Published goal tree: e28d334806ae74b9a661a8894f427bc25c3789ba
+Integration pin reread at start: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b (I-148/I-149 active).
+Standing instructions 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb; inbox f3af9aac873e9064033bcc14a0bd636a14332454.
+FiniteTypeSyntax.lean: Git blob ba54db9ca18bbb0463c75d05bd92bc34f934b275; 523865 bytes.
+GraphRuntimeC712.lean: Git blob bd2367de8cc80ceff5c9658c4085e5fe4cba660f; 51510 bytes.
+GitHub readback installed exact file bytes in a separate replay checkout. The unchanged package inputs reuse the previous verified checkout; the two changed modules were rebuilt.
+Every goal input path agreed with the published Git tree plus the unchanged integration-only inputs (183 paths total). The previous goal sources are byte-identical prefixes of the two edited modules; the old lean/ and spec/ subtrees are unchanged.
+
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+Commands run separately in stage and in GitHub-byte replay:
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.FiniteTypeSyntax Goal.GraphRuntimeC712
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean  (each of those six modules)
+lake env lean -j 1 --trust=0 -DwarningAsError=true <client>.lean  (AuditC729, ActualCases)
+
+Stage: 2026-12-09T16:07:06.936Z to 2026-12-09T16:14:18.366Z; Build completed successfully (114 jobs).
+Replay: 2026-12-09T16:14:54.437Z to 2026-12-09T16:18:45.435Z; Build completed successfully (114 jobs).
+Exit code 0 on every command. Direct check output (six modules) and both consumer outputs were byte-identical.
+Axiom queries: 47; only the intentionally unchanged main statement contains sorryAx. New executable functions and Impl.infer use neither Classical.choice nor sorryAx.
+
+SHA-256 (stage and replay):
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+3d85b5bd4bf6d12a20d939af65ef560defc25d677d941f3417995f64f497086d  Goal/FiniteTypeSyntax.lean
+fbdf1ec7c89c83081a192ad66084d1a678c2afa0fb216726cf5d17e518f0bbe8  Goal/GraphRuntimeC712.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Remaining proof hole and frozen statement:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+Exact public theorem audit:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.output_trace_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_output_walks_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detectsOutputConflict' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.capInventory' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_closed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkOutputNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solveOutputNetwork' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.solve_output_network_coherent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_output_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.subtype_keeps_empty_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.output_network_observation_maximum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.readOutputNetwork' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.read_output_network_instances' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.walk_output_support' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cap_inventory_written_support' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.outputCapFromPool' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.inventory_cap_common_pool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_output_modes_differ' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_subtype_cycle_has_finite_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_application_guard_is_impossible' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.reconstructed_input_keeps_signed_views' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.nested_application_cycle_with_matching_guard_has_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.replacing_the_bottom_tail_closes_no_finite_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.original_self_application_scheme_uses_guarded_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.written_nested_output_modes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.output_only_check_misses_the_open_argument_guard' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.canonical_output_instance_need_not_cover_every_instance' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_instance_is_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.guarded_actual_typability' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.original_raw_scheme_covers_exactly' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.two_domain_crossings_use_the_same_solver' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.one_negative_crossing_remains_open' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_calls_reach_the_shared_decision' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_output_conflict_excludes_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_closed_nonfunction_is_rejected_by_output_observation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.fixed_negative_input_fibres_are_different' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.fixed_negative_input_fibres_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.walk_output_respects_observations' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.guarded_pressure_respects_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Independent real-emitter consumer (source name, raw size, raw decision, normalized decision):
+[("identity", some (1, 0), some true, some true),
+ ("self", some (4, 1), some true, some true),
+ ("apply", some (4, 1), some true, some true),
+ ("field", some (2, 1), some true, some true),
+ ("nested-field", some (3, 2), some true, some true),
+ ("field-call", some (5, 2), some true, some true),
+ ("nested-call", some (7, 3), some true, some true),
+ ("bad-floor", some (3, 1), none, none)]
+
+Cloud workspace free space: 197 MiB at start; 86 MiB at verification record.
+Scope: focused goal package only. No whole-repository verification or hosted CI was run; the original fixed main is not proved. Yulang2 runtime was not used (no language semantics change). Usage quota: unknown.
