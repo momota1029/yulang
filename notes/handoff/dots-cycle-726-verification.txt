@@ -1,0 +1,161 @@
+Yulang C726 検証記録（証明本文とは別）
+Lean 4.35.0。Goal の固定ツールチェーン。未判定の一例を成功と数えていない。独立再取得ビューでの再実行には不変の依存 .olean を再利用。完全な冷間ビルドではない。
+
+開始（UTC）：2026-12-09T12:34:55.000Z；検証記録の最終更新：2026-12-09T13:24:55.172Z
+開始時の integration/m1-final：b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+指示書の Git blobs：standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb；inbox f3af9aac873e9064033bcc14a0bd636a14332454（I-148/I-149）。
+前周の終端：156c58c8ea9dfae1c49f63a1161ea1f2606f0dcd
+中間公開（開始／10分／20分／30分）：f416fcc0f04c16a7147099b52f2b54be7bafe62f / 52b1aa3921442ac7ea99ba6c9ae2349b46aa4ef6 / eccb8da0ffbf655e186c0b5de45ef124ad4aac41 / 60f2f9e96f915bd1c8fa3000096005d6d6943e83
+検証済み本文ソース commit：6209de92274e78b826a6cb7698c2215d60607432；goal tree 9e9f79e9e0995387795b5f882125842555a21276
+GitHubから再取得した一意の変更ソース：goal/Goal/FiniteTypeSyntax.lean。Git blob b5c2568a2dc973a1ea45be70bff14a046e511f23；SHA-256 5e94264c39251bf04993e00958ce70db02712434462dbd1450c29b41555a1035。
+goal 配下の入力 183 ファイル（公開枝 175、integration のみ 8）：全パス・blob 一致。ローカル生成の lake-manifest.json と .lake は入力照合対象外。
+40分心拍：73cc656518fe4d0f4850a91f180cfda9e5ae8cf9。非 force・期待する親 SHA の一致・GitHub からの再取得を確認。
+
+固定ファイル SHA-256（GitHub再取得ビューで実測）：
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  goal/Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  goal/Goal/Main.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  goal/lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal/lean-toolchain
+
+固定した定理文：
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+既存の sorry は goal/Goal/Main.lean:11 の 1 件。新しい sorry・公理・native_decide は追加せず。旧 lean/、Rust、パーサー、CI と tools/verify-lean.sh の全体は対象外。
+
+実行結果：
+  実装ビュー：lake build -Kjobs=1 Goal.FiniteTypeSyntax Goal.FiniteModelSearch Goal.CompactModelSearch Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.DefaultCaseChecksC709 Goal.FormalRelayChecksC711 → exit 0（119 jobs）。
+  再取得ビュー：同対象と Goal.GraphRuntimeC712・Goal.ApplyPrincipal を指定 → exit 0（119 jobs）。
+  再取得ビューの直接検査：lake env lean --trust=0 -DwarningAsError=true Goal/{Spec,Impl,Main,Smoke,FiniteTypeSyntax}.lean → 5件とも exit 0。
+  独立 AuditRelease（--trust=0、警告をエラー扱い）：60の公理照会。出力は2ビューでバイト一致。main だけが許可済みの元の sorryAx を参照。
+  RawRelease（同じ厳格検査）：31スロット・18行の生の制約、既存正規化は31スロット・29行。飽和事実はそれぞれ350、277。両方の矛盾検査は false。元の GraphNormalize.decision は none。
+  RawRelease では独立の宣言的型付けから生の発行と飽和後のモデルの橋を検証。旧 Impl.infer の新しい返却は主張しない。
+  Stress（同検査）：18リンクの矛盾／整合対照、66スロットの疎な矛盾／整合対照、旧 exactGraph の打ち切り、実際の旧入口の2対照を #guard。すべて PASS。
+  欄パスの構成は共有要求型を返す。ある欄の各入力を別々に試すと成功し、共有すると失敗する対照、二つの深さの異なる欄パスを一つの要求型が覆う対照を decide +kernel で確認。
+  RawBoundary（独立の追試、公開ソースは増やさず）：MixedMono.emit の生の右側形が矢印／一欄のレコード／名目型に限られること、和を右側に発行しないこと。exit 0。
+  Nonbottom（独立の追試、公開ソースは増やさず）：全ての底引数観測は一致するが、非底引数を含めると有限解がない例。exit 0。
+
+旧入口に残る未判定と予算（今回の変更数 0）：
+  共通の制約照会では、exactGraph と GraphNormalize.decision の 2 つの Option ゲートから 1 つの不確定な出口（LexicalWitness.inspect の .inr false）に到達する。
+  exactGraph の 64 スロット／128 行上限、GraphNormalize.groundedDecision の 128 行上限と 16 回までの groundPorts、groundedPacketDecision の有限の候補深さは元のまま。
+  文字どおりの前処理ゲートと共通の未判定出口を数えたもの。個別構文の前段の発行失敗や旧候補探索内部の全分岐を、新解法で決定したという意味ではない。
+  今回の新しい構文別の受理経路は 0。新ラウンドに外部の作業量上限なし。新ロジックは元のモデルを保存し、矛盾を否定証明に使うだけで、型推論入口の受理担当には未接続。
+
+厳格公理照会（再取得ビュー、全文）：
+'Yulang.Goal.ConstraintLanguage.Fact.holds' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.emission_covered' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.instance_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintWorklist.close' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintWorklist.closed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintWorklist.preserves' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.alphabet_stable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.catalog_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.below_arrow' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.accepts_arrow' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.empty_arrow_order_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.record_below_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.record_accepts_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.equivalence_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.propagation_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.signed_substitution' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.extreme_below' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.extreme_accepts' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.extreme_empty_below' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.extreme_empty_domain' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.saturate' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.saturate_is_closed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.least_closed_set' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.saturate_instance_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.fromClosed_exact' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.toClosed_exact' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.boundary_holds' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detectsConflict' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detectsConflict_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.demand_atomic_basis' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.coherent_atomic_lift' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.atomic_demand_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.atomic_demand_constructs' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.atomic_bounds_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.demand_path_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.demand_path_atomic_basis' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.producer_path_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.subtype_keeps_field_head' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.path_atomic_possible' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.fieldAtomicModel' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.field_atomic_model_constructs' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.field_atomic_model_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.demand_bottom_call_atomic_basis' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.call_bridge_gap_is_not_detected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.call_bridge_gap_has_no_model' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.mixed_emission_has_saturated_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.field_bridge_gap_now_detected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.field_bridge_gap_has_no_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.open_domain_gap_now_detected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.open_domain_gap_has_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.joined_target_is_detected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.joined_target_gap_has_no_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cast_bridge_gap_now_detected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.cast_bridge_gap_has_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'lower_inputs_need_one_shared_field_demand' depends on axioms: [propext]
+'both_field_paths_have_one_constructed_demand' depends on axioms: [propext]
+'constructed_demands_have_a_declarative_meaning' depends on axioms: [propext, Quot.sound]
+
+実 AST からの厳格なモデルの橋（再取得ビュー、出力）：
+'Yulang.Goal.TwoSymbolicHopsFrontier.projected_callback_argument_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some (31, 29)
+none
+some (31, 18, 112, 350, false)
+some (31, 29, 89, 277, false)
+'Yulang.Goal.TwoSymbolicHopsFrontier.every_actual_emitted_row' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_model_from_derivation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callback_has_saturated_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+残る呼び出し観測と発行像の追加追試（再取得ビュー、出力）：
+'Yulang.Goal.NonbottomCallFrontier.nonbottom_call_packet_has_no_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.NonbottomCallFrontier.every_bottom_call_is_compatible_in_relaxation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.RawBoundaryCheck.every_mixed_upper_is_structural' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.RawBoundaryCheck.no_upper_union_in_raw_mixed_emission' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+欄番号だけを変えた生の発行の差分観察（別途の型付け・拒否証明とは区別）：
+'Yulang.Goal.TwoSymbolicHopsFrontier.projected_callback_argument_has_independent_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some (31, 29)
+none
+some (31, 18, 112, 350, false)
+some (31, 29, 89, 277, false)
+'Yulang.Goal.TwoSymbolicHopsFrontier.every_actual_emitted_row' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.raw_model_from_derivation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.TwoSymbolicHopsFrontier.actual_open_callback_has_saturated_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some (31, 18, 112, 350, false)
+some (31, 18, 112, 350, false)
+
+生の発行に関する追加追試：λx. let r = {4 = x}; r は宣言的に型が付くが MixedMono.emit のこの単独経路は発行しない。既存の公開入口は別経路で返却する。この差は制約判定ではなく発行側の範囲で、固定主定理への反証ではない。
+"returned"
+'Yulang.Goal.GenerationBoundary.captured_record_value_is_typable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GenerationBoundary.single_raw_generator_cannot_emit_this_term' depends on axioms: [propext, Quot.sound]
