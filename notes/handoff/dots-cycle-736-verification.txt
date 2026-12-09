@@ -1,0 +1,118 @@
+Yulang：符号付き残余の分離と実際の外側の式の検証
+
+公開・読み戻し済みコード: 408ad7916c94e265b88918235f08883d268fd8bc
+固定 goal ツリー: aafee129462ba0a2210fe596496bc051a8e6f65c
+統合枝の固定点: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+固定 Git バイト照合: 183 blob 一致（作業枝 175、統合枝だけの参照 8）。
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+要求された対象ビルド
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+  Build completed successfully (103 jobs).
+  追加の GraphRuntimeC712 を含む 114 jobs は、成分分解を加える前の検証済みコード e68825985f40f1d5aafca984baad521b9419a187 で合格。最終版の対象は上記の要求対象。
+  最終版の変更ファイル Goal/FiniteTypeSyntax.lean の厳格な直接検査も exit 0。
+
+厳格な直接検査（いずれも exit 0）
+  lake env lean -j 1 --trust=0 -DwarningAsError=true FILE
+  Goal/{Spec,Main,Impl}.lean、Goal/ProjectionGraph.lean
+  AuditPartition736.lean、PartitionControl736.lean、PartitionControl736.lean
+  実際の外側変数の例では、Lexical の発行、正規化の十切断、正規化結果の等式を段階ごとにカーネルで検査。
+  その残余の行から局所グラフの充足条件を導き、元のスキームを判定する同値と、有限なインスタンスの存在を証明。
+  真の外の矛盾、遅延のある閉路、整合する外と非循環の組合せを分けた。
+  全変数の有限範囲から、当該正規化済み残余で添字 11 と 12 の変数が一成分になることをカーネルで検査。
+  一つ前のコードで、固定外部の矛盾、構造を含む返値、相互受理の一行だけを欠く場合への対照も合格。
+  別の厳格検査 PartitionWhole736.lean では、同じ残余で空でない成分が十行の一つだけで、閉じた残りが空とカーネルで検査した。
+  上の別検査も公開の固定バイトからの独立環境で exit 0。
+
+公開コミットからの独立再検証
+  固定 Git バイトから要求された対象ビルドおよび上記の厳格直接検査を再実行し、すべて exit 0。
+  Build completed successfully (103 jobs).
+  追加の GraphRuntimeC712 を含む試験は公開前の対象ビルドの結果であり、この独立反復には含めていない。
+  接続切り替え前の途中ログは合格に含めず、固定バイトを照合し直して再実行した分を採用。
+
+比較試験: 408ad7916c94e265b88918235f08883d268fd8bc の固定環境で 280 源式を再実行し、C735 の公開・共通判定の出力と完全一致。これは動作対照であり、新しい完全性の証明ではない。
+
+別の厳格検査 ClosedDomainBoundary736.lean（公開コードの変更ではない）
+'Yulang.Goal.ClosedDomainBoundary736.empty_arrow_observations' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ClosedDomainBoundary736.not_subtype_even_with_empty_equivalence' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ClosedDomainBoundary736.no_exact_test_invariant_under_empty_target' depends on axioms: [propext,
+ Quot.sound]
+
+証明が効く範囲
+  factor_exact: 外を固定した制約の解を両方向に運ぶ。
+  solve_written_with_sound / prepared_relay_instance_exact: 既知の成分の求解は健全かつ完全。公開 infer の完全性ではない。
+  actual_outer_relay_iff: 実際に発行した外側の例を、型の手入力なしに有限グラフの判定へつなぐ。
+  factor_all_exact / factor_all_closed_residue: 全符号付き行の有限解を保って分解し、最後の行に変数がないことを保証。
+  返すスキームの一般の主型性はここでは新たに主張しない。
+
+凍結ファイルと公開 infer のソース SHA-256
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+変更した既存の Lean ソース（Git blob）
+  3a874f48cbe194c78978494b667a30c0ce497fa5  goal/Goal/FiniteTypeSyntax.lean
+  79ef684fd69f838c0ed1456ecbcc675fbfa65fb5  goal/Goal/ProjectionGraph.lean
+  新しい Lean ファイルなし。
+  実行部に Classical.choice または sorryAx なし。
+  既存の未証明箇所は一つだけ: Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+公理監査
+executable Yulang.Goal.Impl.infer: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.RelayCluster.solveCluster: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.RelayCluster.solveWrittenRelay: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.RelayCluster.solveWith: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.RelayCluster.solveWrittenWith: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.ResidualFibre.extend: []
+executable Yulang.Goal.ConstraintLanguage.ResidualComponents.component: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.ResidualComponents.factorAll: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.ResidualFibre.exterior: [propext]
+proof Yulang.Goal.ConstraintLanguage.ResidualFibre.factor_exact: [propext, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_closed_residue: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.RelayCluster.written_relay_fibre_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.RelayCluster.written_with_fibre_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.RelayCluster.prepared_relay_instance_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.RelayCluster.solve_with_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.no_finite_relay_request_chain: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualFibre.thinning_exact: [propext, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.RelayCluster.solve_written_relay_sound: [propext, Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_open_output_port_preserves_fibre: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+実際の発行・正規化・構成の公理監査
+'Yulang.Goal.PreparedTrace736.step0' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step1' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step2' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step3' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step4' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step5' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step6' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step7' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step8' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.step9' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.normal_form' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.actual_emits_original' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.actual_prepared_equals_terminal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.PreparedTrace736.actual_outer_relay_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.PreparedTrace736.actual_outer_model_from_relay' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.PreparedTrace736.component_for_actual_residual_is_exactly_the_two_signed_slots' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.PreparedTrace736.active_source_partition_is_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.PreparedTrace736.source_partition_closed_rest' depends on axioms: [propext, Classical.choice, Quot.sound]
+  検査側ソース SHA-256: 5aec33ccb2e4cc8a45bf53e96f78f39444142496e7a812f1c7ef68e66db9dd66
+
+まだ未判定になる箇所
+  共通判定には、正規化後のグラフを読めず循環の負の証明も得られないときに none を返す出口が一つ残る。
+  LexicalWitness.inspect はそこで従来経路に戻る。従来の exactGraph の 64 変数／128 行制限、GraphNormalize.working の最大 16 回、checksFormal の 128 変数／96 行制限は今回変更していない。旧候補が見つからないことは型付け不能の証明ではない。
+
+対象は固定した純粋核。公開 infer で外側の例が新たに受理されたとは主張しない。
+一般の完全性、エフェクト、型コンストラクタ、型区間、全体の検証やホストの CI は対象外。使用量の枠は不明。
