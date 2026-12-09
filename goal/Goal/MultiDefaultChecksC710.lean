@@ -202,3 +202,83 @@ theorem actual_nested_product_cannot_be_bool :
 #print axioms actual_nested_product_is_sound_and_principal
 #print axioms actual_nested_product_cannot_be_bool
 end Yulang.Goal.AuthoredProductSourceC723
+
+namespace Yulang.Goal.ReturnTreeSourceC723
+private abbrev select := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev x := Expr.var 0
+private abbrev i := Expr.lit (.int 1)
+private abbrev b := Expr.lit (.bool true)
+private abbrev choice (left right : Expr) :=
+  Expr.caseE (.lit .unit) [(.wildcard,left),(.wildcard,right)]
+private abbrev constantSibling :=
+  Expr.record [(7,b),(8,x)]
+private abbrev heterogeneous :=
+  choice (.record [(8,x)]) (.record [(7,x),(8,x)])
+private abbrev fieldChoice :=
+  Expr.record [(7,choice x x),(8,x)]
+private abbrev payload (body peer : Expr) (label : Nat) :=
+  Expr.record [(0,.lam body),(1,.lam peer),(2,.lam x),
+    (3,.lam (.field (.app x (.lit (.int 0))) label))]
+private abbrev contract (result : AnnotationTy (Fin 1)) : Signature :=
+  ⟨1,.arrow (.record [(0,.param 0),(1,.param 0),(2,.arrow (.param 0) (.param 0)),
+    (3,.arrow (.param 0) result)]) .unit⟩
+private abbrev env : Env := ⟨[contract .int],[]⟩
+private abbrev badEnv : Env := ⟨[contract .bool],[]⟩
+private abbrev src (body peer : Expr) (label : Nat) := Expr.lam (.app select (payload body peer label))
+private abbrev PrincipalReturn (env : Env) (source : Expr) :=
+  ∃ s, Impl.infer env source = .ok s ∧ (∃ u,s.Instance u) ∧
+    (∀ u,s.Instance u → Typing env source u) ∧
+    ∀ t, Typing env source t → ∃ u,s.Instance u ∧ Subtype u t
+
+private theorem exact_true (e : Env) (body : Expr)
+    (decision : (SharedSourceChecksC711.raw e (.lam body)).bind GraphNormalize.decision = some true) :
+    PrincipalReturn e (.lam body) := by
+  obtain ⟨s,got⟩ := GraphRuntimeC712.accepted_raw_reaches_infer e body decision
+  obtain ⟨has,valid⟩ := Impl.implemented_returns_are_sound _ _ _ got
+  exact ⟨s,got,has,valid,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem constant_sibling_does_not_become_the_copied_field :
+    PrincipalReturn env (src constantSibling (.record [(7,b),(8,i)]) 8) := by
+  apply exact_true
+  set_option cbv.maxSteps 1200000 in cbv
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem heterogeneous_alternatives_return_a_principal_scheme :
+    PrincipalReturn env (src heterogeneous (.record [(8,i)]) 8) := by
+  apply exact_true
+  set_option cbv.maxSteps 1200000 in cbv
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem additional_branch_field_does_not_hide_the_bool_contradiction :
+    ¬ ∃ t, Typing badEnv (src heterogeneous (.record [(8,b)]) 8) t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · set_option cbv.maxSteps 1200000 in cbv
+
+#print axioms constant_sibling_does_not_become_the_copied_field
+#print axioms heterogeneous_alternatives_return_a_principal_scheme
+#print axioms additional_branch_field_does_not_hide_the_bool_contradiction
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem case_inside_a_record_field_returns_a_principal_scheme :
+    PrincipalReturn env (src fieldChoice (.record [(7,i),(8,i)]) 7) := by
+  apply exact_true
+  set_option cbv.maxSteps 1200000 in cbv
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem the_field_case_cannot_turn_int_into_bool :
+    ¬ ∃ t, Typing badEnv (src fieldChoice (.record [(7,b),(8,i)]) 7) t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · set_option cbv.maxSteps 1200000 in cbv
+
+#print axioms case_inside_a_record_field_returns_a_principal_scheme
+#print axioms the_field_case_cannot_turn_int_into_bool
+
+end Yulang.Goal.ReturnTreeSourceC723
