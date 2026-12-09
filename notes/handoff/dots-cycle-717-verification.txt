@@ -1,0 +1,98 @@
+Yulang C717 verification
+
+Final published code: 803ae79c69dabefdedc12230e57a55fd3bd3f5b9
+Final goal tree: 8b90fa0792e7739a0d077b11c1d154f22c411bce
+Published intermediate: a75555d4b99b179c4df11f484699fbc4d7d334aa
+Intermediate goal tree: 0f48cd76e605439fd23d8d957366a969f4f1e863
+Fresh read-only integration/m1-final: e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Lean 4.35.0, official toolchain. Scope is the independent goal/ package.
+
+Frozen SHA-256:
+Goal/Main.lean 34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+Goal/Spec.lean f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+lakefile.toml f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+lean-toolchain ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+
+The only existing proof hole remains Goal/Main.lean:11. The declaration
+and fixed inputs are byte-identical. No new production Lean modules.
+
+Before the reconnect, the shipping source passed the focused public
+Goal.GraphClosedCallChecksC712 build (116 jobs), strict source proof
+checks, 17 executable and 73 theorem axiom gates, and both independent
+enumerative oracle suites: 1,092 uniform-domain packets (520 positive,
+572 negative) and 1,092 heterogeneous atomic-domain packets (489
+positive, 603 negative). The previous 262 real inference fixture
+outcomes were unchanged: 261 accepting and one rejecting.
+
+After reconnect, independently read and checked all 183 Git blobs for
+the composite published code and original integration-only inputs,
+then built from a clean copy. The recovered pinned audit passed 17
+executable and 13 representative proof gates. A new independent
+enumerative oracle replay passed 780 packets (383 positive), including
+field/call chains to 242 output steps. A separate strict consumer
+proved existence and impossibility for matched cyclic packets with
+different argument types and checked the distinction between empty
+and nonempty cast tables. It also ran matched real-source terminal
+controls from one to 42 record-call round trips, and ran the public
+entry on the eight-round positive and negative.
+
+Independent commands in goal/:
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke <every Goal module>
+  lake env lean --trust=0 -DwarningAsError=true <changed module or proof consumer>
+  lake env lean --trust=0 -DwarningAsError=true <axiom gate>
+  lake env lean --trust=0 -DwarningAsError=true <each Goal source for strict replay>
+
+Impl.infer: [propext, Quot.sound].
+New proof gates: at most [propext, Classical.choice, Quot.sound].
+Fixed main: [propext, sorryAx, Quot.sound].
+The ten most relevant declarations are check_fixed_outputs_exact,
+fixed_output_grammar_decides, ground_call_scan_refutes, ground_any_exact,
+ground_ports_exact, closed_domain_common_exact, exact_output_residual_complete,
+complete_output_graph_lambda, exact_output_lambda_returns_principal,
+and typed_open_arrow.
+
+No old lean/ package-wide verification, Rust checkout verification,
+hosted CI, or change to language semantics. Proof conclusions do not
+cover arbitrary heterogeneous nested or functional inputs or the full fixed main.
+
+Final flat-field extension
+--------------------------
+Only Goal/FiniteGraphPacket.lean and Goal/ProjectionGraph.lean change
+relative to the atomic-source replay pin. The two changed blobs were
+read back exactly. The final goal tree reconciled 175 published blobs
+plus the eight integration-only inputs, 183 total. The frozen hashes
+above are unchanged.
+
+With the final source, `lake build Goal.Spec Goal.Impl Goal.Main
+Goal.Smoke Goal.GraphRuntimeC712 Goal.ExecutableAuditC711` passed
+(113 jobs). Strict direct checks of both changed modules and the
+separate real-source proof consumer passed. Ten real-source guards
+passed, including overlapping fields, reversed inputs, disjoint
+fields, differing atomic payloads at a shared field, record versus an
+atom, and failures at the input or the recursive result. The independent
+enumerative oracle passed 780 further packets (395 positive and 385
+negative) against this exact final source. Its folded closure theorem
+was audited with only the standard three proof axioms; Impl.infer
+still has only [propext, Quot.sound].
+
+The final exact grammar admits uniform neutral arguments or a mixture
+of atoms and one-layer records whose payloads are atoms. It proves
+existence of a finite assignment without allocating a witness as part
+of the decision and preserves the original returned scheme. Deeper
+incomparable record payloads are a specific remaining grammar gap.
+
+The final published pin additionally passed the public GraphClosedCallChecksC712
+and ExecutableAuditC712 target build (124 jobs) and the exact-pinned
+axiom gate (17 executable and 13 representative proof declarations).
+The earlier clean atomic-stage full build passed (180 jobs). The
+separate all-file strict replay of that earlier pin reached its
+75th file, GraphClosedCallChecksC712.lean, then timed out (exit 124);
+the previous 74 finished. This is a time limit, not a Lean rejection.
+No complete all-file strict replay is claimed for the final pin.
+
+Final source inventory: 179 production Lean files and 490 in-tree
+evaluation guards. The final 183 composite source identities were
+rechecked after the focused runs. This inventory is not a claim
+that every in-tree guard was separately replayed on the final pin.
