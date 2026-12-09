@@ -1,0 +1,142 @@
+Yulang | I-148 statement-first pure kernel | verification
+Started UTC 2026-12-09T10:32:47.892752Z
+Recorded UTC 2026-12-09T11:22:58.422Z
+Fresh integration e7a8e9689b2114dafbedaffed2b3592f4dc215f0
+Standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox f4a477b10ff91f859983c15db13acfa77b224896
+Previous terminal 7eea45c6c66b7a5db04d16e106203520979ac37f
+Interim verified closure c0c09b61783f565b500e81034378878fa2f81848
+Verified release e1d224affe73711f7892f7fee0897be137409cf9
+Goal tree 630f7299539b6d3d38f51876b2c62410e996062d
+Exact source/config inputs: 183 (175 work files, 8 integration-only).
+Read-back source blobs:
+  goal/Goal/FiniteGraphPacket.lean 9f1d7ca090dc94fdda6f4de8435b4381f13c5946 (272957 bytes)
+  goal/Goal/NormalizedArrowChecksC710.lean fa3742a3f5517be31ffe26ae166085f11e369c22 (10386 bytes)
+  goal/Goal/ProjectionReplayChecksC710.lean 89ab7eed708a9859e34b6ae7e6d9088de29bc7f1 (23768 bytes)
+  notes/heartbeat/dots-main.md 670cd8c0b59c6caad9faf24ad9a33d51fcbb7111 (609 bytes)
+
+Official pinned Lean 4.35.0, targeted Lake build of Spec/Impl/Main/Smoke and modified check modules.
+Fresh tree replay plus direct lean --trust=0 -DwarningAsError=true checks.
+  core3: PASS, exit 0
+  warm-base: PASS, exit 0; 113 jobs
+  closure-actual: PASS, exit 0
+  closure-focus: PASS, exit 0; 114 jobs
+  closure-audit: PASS, exit 0
+  closure-runtime: PASS, exit 0
+  closure-cold-focus: PASS, exit 0; 114 jobs
+  closure-cold-Spec: PASS, exit 0
+  closure-cold-Impl: PASS, exit 0
+  closure-cold-Main: PASS, exit 0
+  closure-cold-Smoke: PASS, exit 0
+  closure-cold-FiniteGraphPacket: PASS, exit 0
+  closure-cold-audit: PASS, exit 0
+  closure-corpora/run: PASS, exit 0
+  closure-prior: PASS, exit 0
+  join-core1: PASS, exit 0
+  join-warm-base: PASS, exit 0; 113 jobs
+  strength-RecordClosureActual: PASS, exit 0
+  join-choice-actual: PASS, exit 0
+  union-callback-actual: PASS, exit 0
+  final-focus: PASS, exit 0; 116 jobs
+  final-audit: PASS, exit 0
+  final-cold-focus: PASS, exit 0; 116 jobs
+  final-cold-Spec: PASS, exit 0
+  final-cold-Impl: PASS, exit 0
+  final-cold-Main: PASS, exit 0
+  final-cold-Smoke: PASS, exit 0
+  final-cold-FiniteGraphPacket: PASS, exit 0
+  final-cold-audit: PASS, exit 0
+  final-corpora/run: PASS, exit 0
+  final-prior: PASS, exit 0
+
+Prior 2,823 finite controls (791+790+480+400+362), plus five prior actual-source parameterizations:
+0 c720/brute
+0 c720/brute-general
+0 c719/generated-mixed
+0 c719/generated-record
+0 c719/generated-higher
+
+First original 16-slot/18-row specimen: independent declarative typing, pre-fix exact decision inconclusive.
+Old runtime timed out at 170 seconds. This is not proof of ill-typedness.
+New actual runtime: symbolic decision, residual decision, actual infer success:
+'Yulang.Goal.ClosureArgumentC724.passes_a_closure_with_a_captured_argument_declaratively' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+some
+  (16, 18,
+    ["(v7 -> (v6 -> v5)) |> v2", "(Any -> (Any -> Int)) |> v2", "v2 |> v9", "v9 |> v2", "v2 |> v14", "v11 |> Int",
+      "(v7 -> (v6 -> v5)) |> v3", "(Any -> (Any -> Int)) |> v3", "v3 |> v9", "v9 |> v3", "v3 |> v14", "v11 |> Int",
+      "v6 <= (v4 -> v5)", "(v8 -> {7:v7;8:v8;}) |> v4", "v13 <= (v10 -> v11)", "v14 <= (v12 -> v13)", "Int |> v12",
+      "((Bool -> {7:Int;8:Bool;}) -> Int) |> v10"])
+(some true, some true)
+true
+
+Two alternative closures: independent declarative typing; pre-join exact decision inconclusive.
+Actual closure payload stored in a record, choice of two closure arguments, and two callback alternatives verified.
+For each tested positive form, a nonempty sound principal scheme at Impl.infer; negative actual form has no declarative type.
+Actual callback-union rows with Bool and Unit requirements:
+some
+  (17, 19,
+    ["(v7 -> (v6 -> v5)) |> v2", "(Any -> (Any -> Int)) |> v2", "v2 |> v9", "v9 |> v2", "v2 |> v14", "v11 |> Int",
+      "(v7 -> (v6 -> v5)) |> v3", "(Any -> (Any -> Int)) |> v3", "v3 |> v9", "v9 |> v3", "v3 |> v14", "v11 |> Int",
+      "v6 <= (v4 -> v5)", "(v8 -> {7:v7;8:v8;}) |> v4", "v13 <= (v10 -> v11)", "v14 <= (v12 -> v13)", "Int |> v12",
+      "((Bool -> {7:Int;}) -> Int) |> v10", "((Unit -> {7:Int;}) -> Int) |> v10"])
+[(some true, some true), (some false, some false)]
+
+Unpublished frontier (not part of the exact verified release):
+The isolated prototype checked an actual returned principal scheme and the contradictory-capture rejection
+for a closure projected from a returned record (original packet: 21 slots / 21 rows).
+The complete scoped replay and prior actual-source checks did not finish within their limits.
+The Git revision cited above contains only the already replayed branch/callback proof, not this prototype.
+
+Imported axiom audit:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.principal_if_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ClosureArgumentC724.passes_a_closure_with_a_captured_argument_declaratively' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ClosureArgumentC724.actual_supplied_closure_has_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ClosureArgumentC724.callback_cannot_reinterpret_the_captured_int_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.UnionCallbackC724.alternative_callbacks_keep_both_input_requirements' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.UnionCallbackC724.one_incompatible_callback_branch_refutes_the_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.RecordClosureArgumentC724.passes_a_closure_with_a_captured_argument_declaratively' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.RecordClosureArgumentC724.actual_supplied_closure_has_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.RecordClosureArgumentC724.callback_cannot_reinterpret_the_captured_int_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ChoiceClosureArgumentC724.passes_a_closure_with_a_captured_argument_declaratively' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ChoiceClosureArgumentC724.actual_supplied_closure_has_a_sound_principal_scheme' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ChoiceClosureArgumentC724.the_inconsistent_branch_is_not_discarded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Frozen SHA-256:
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+44a9bd695009602a7047c3e4f6de0d8ae0d284533c10b4068bc3fb607c96c4fb  Goal/Effects.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Main is byte-identical; exactly the original admission at Main.lean:11 remains.
+No added Lean files, admitted declarations, or native_decide. Effects and frozen spec unchanged.
+Targeted pure-goal verification only: no claim of full old package, Rust, hosted CI, or full declarative completeness.
