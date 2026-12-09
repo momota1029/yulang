@@ -936,6 +936,28 @@ private theorem rigid_at_collision (a b : EndpointShape) (left right : RigidHead
         simp_all [RigidHead.probe,Probe.holdsAt,Probe.step,CastTable.empty]
 
 
+/-- Drop every shadowed occurrence of this field before using the
+right row as a remainder. A shared payload is not retained a second time. -/
+private def EndpointShape.eraseField (label : Nat) : EndpointShape → EndpointShape
+  | .recordField key value rest =>
+    if key = label then rest.eraseField label
+    else .recordField key value (rest.eraseField label)
+  | other => other
+
+private theorem lookup_erased (a : EndpointShape) (key field : Nat) :
+    (a.eraseField key).lookup field = (if key = field then none else a.lookup field) := by
+  induction a with
+  | recordField label value rest _ ih =>
+    by_cases first : label = key
+    · by_cases same : key = field
+      · simpa [EndpointShape.eraseField,first,same] using ih
+      · simp [EndpointShape.eraseField,EndpointShape.lookup,first,same,ih]
+    · by_cases same : key = field
+      · subst field
+        simpa [EndpointShape.eraseField,EndpointShape.lookup,first] using ih
+      · simp [EndpointShape.eraseField,EndpointShape.lookup,first,same,ih]
+  | _ => by_cases h : key = field <;> simp [EndpointShape.eraseField,EndpointShape.lookup,h]
+
 /- Simultaneous common-observation and joint-requirement constructions.
 Arrows exchange the roles of the constructions on their argument. -/
 mutual
@@ -945,7 +967,7 @@ mutual
     | .recordField label value rest =>
       if b.recordHead then
         addCommon label ((b.lookup label).map (fun other => value.intersect other))
-          (rest.intersectRow b)
+          (rest.intersectRow (b.eraseField label))
       else .any
     | .emptyRecord => if b.recordHead then .emptyRecord else .any
     | .arrow d r =>
@@ -962,7 +984,7 @@ mutual
     | .recordField label value rest =>
       if b.recordHead then
         .recordField label (((b.lookup label).map (fun other => value.conjoin other)).getD value)
-          (rest.conjoinRow b)
+          (rest.conjoinRow (b.eraseField label))
       else .never
     | .emptyRecord => if b.recordHead then b else .never
     | .arrow d r =>
@@ -976,7 +998,7 @@ mutual
     match a with
     | .recordField label value rest =>
       addCommon label ((b.lookup label).map (fun other => value.intersect other))
-        (rest.intersectRow b)
+        (rest.intersectRow (b.eraseField label))
     | _ => .emptyRecord
   termination_by structural a
 
@@ -984,7 +1006,7 @@ mutual
     match a with
     | .recordField label value rest =>
       .recordField label (((b.lookup label).map (fun other => value.conjoin other)).getD value)
-        (rest.conjoinRow b)
+        (rest.conjoinRow (b.eraseField label))
     | _ => b
   termination_by structural a
 end
@@ -992,15 +1014,15 @@ end
 private theorem intersect_row_lookup (a b : EndpointShape) (label : Nat) :
     (a.intersectRow b).lookup label =
       (a.lookup label).bind (fun x => (b.lookup label).map (fun y => x.intersect y)) := by
-  induction a with
+  induction a generalizing b with
   | recordField key value rest _ step =>
     by_cases same : key = label
     · subst key
       cases read : b.lookup label with
-      | none => simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,read,step]
+      | none => simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,read,step,lookup_erased]
       | some other => simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,read]
     · cases read : b.lookup key <;>
-        simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,same,read,step]
+        simp [EndpointShape.intersectRow,EndpointShape.lookup,addCommon,same,read,step,lookup_erased]
   | _ => rfl
 
 private def conjoinField (x y : Option EndpointShape) : Option EndpointShape :=
@@ -1011,12 +1033,12 @@ private def conjoinField (x y : Option EndpointShape) : Option EndpointShape :=
 
 private theorem conjoin_row_lookup (a b : EndpointShape) (label : Nat) :
     (a.conjoinRow b).lookup label = conjoinField (a.lookup label) (b.lookup label) := by
-  induction a with
+  induction a generalizing b with
   | recordField key value rest _ step =>
     by_cases same : key = label
     · subst key
       cases read : b.lookup label <;> simp [EndpointShape.conjoinRow,EndpointShape.lookup,conjoinField,read]
-    · simp [EndpointShape.conjoinRow,EndpointShape.lookup,same,step]
+    · simp [EndpointShape.conjoinRow,EndpointShape.lookup,same,step,lookup_erased]
   | _ => rfl
 
 private theorem intersect_rows (a b : EndpointShape) (ha : a.recordHead = true) (hb : b.recordHead = true) :
@@ -1033,10 +1055,10 @@ private theorem conjoin_rows (a b : EndpointShape) (ha : a.recordHead = true) (h
     simp_all [EndpointShape.recordHead,EndpointShape.conjoin,EndpointShape.conjoinRow,beq_iff_eq]
 
 private theorem intersect_row_record (a b : EndpointShape) : (a.intersectRow b).recordHead = true := by
-  induction a with
+  induction a generalizing b with
   | recordField key value rest _ ih =>
     cases h : b.lookup key
-    · simpa only [EndpointShape.intersectRow,h,Option.map_none,addCommon] using ih
+    · simpa only [EndpointShape.intersectRow,h,Option.map_none,addCommon] using ih (b.eraseField key)
     · simp [EndpointShape.intersectRow,addCommon,h,EndpointShape.recordHead]
   | _ => rfl
 
@@ -1636,6 +1658,136 @@ private theorem normalizes_all_domain_types {p : Polarity} (domain : Ty Empty p)
 
 #print axioms normalizes_all_domain_types
 
+/-- Count the internal shape nodes, including the first-visible row
+spine. Labels themselves do not contribute to this count. -/
+private def EndpointShape.nodes : EndpointShape → Nat
+  | .arrow d r => 1+d.nodes+r.nodes
+  | .recordField _ v rest => 1+v.nodes+rest.nodes
+  | _ => 1
+
+private theorem erasing_nodes_le (a : EndpointShape) (f : Nat) :
+    (a.eraseField f).nodes ≤ a.nodes := by
+  induction a with
+  | recordField label value rest _ ih =>
+    by_cases same : label = f
+    · simp only [EndpointShape.eraseField,same,ite_true,EndpointShape.nodes]
+      omega
+    · simp only [EndpointShape.eraseField,same,ite_false,EndpointShape.nodes]
+      omega
+  | _ => exact Nat.le_refl _
+
+private theorem erased_payload_budget (a : EndpointShape) (f : Nat) (x : EndpointShape)
+    (read : a.lookup f = some x) : 1+x.nodes+(a.eraseField f).nodes ≤ a.nodes := by
+  induction a with
+  | recordField key value rest _ ih =>
+    by_cases same : key = f
+    · have eq : value = x := by simpa [EndpointShape.lookup,same] using read
+      subst x
+      simp only [EndpointShape.eraseField,same,ite_true,EndpointShape.nodes]
+      have remove := erasing_nodes_le rest f
+      omega
+    · have smaller := ih (by simpa [EndpointShape.lookup,same] using read)
+      simp only [EndpointShape.eraseField,same,ite_false,EndpointShape.nodes]
+      omega
+  | _ => contradiction
+
+private theorem combined_nodes_le (a : EndpointShape) :
+    ∀ b : EndpointShape,
+      (a.intersect b).nodes ≤ a.nodes+b.nodes ∧
+      (a.conjoin b).nodes ≤ a.nodes+b.nodes ∧
+      (a.intersectRow b).nodes ≤ a.nodes+b.nodes ∧
+      (a.conjoinRow b).nodes ≤ a.nodes+b.nodes := by
+  induction a with
+  | recordField key value rest valueIH restIH =>
+    intro b
+    have small := restIH (b.eraseField key)
+    have erasure := erasing_nodes_le b key
+    have meetRow : ((EndpointShape.recordField key value rest).intersectRow b).nodes ≤
+        (EndpointShape.recordField key value rest).nodes+b.nodes := by
+      have tail := small.2.2.1
+      cases found : b.lookup key with
+      | none =>
+        simp only [EndpointShape.intersectRow,found,Option.map_none,addCommon,EndpointShape.nodes]
+        omega
+      | some right =>
+        have head := (valueIH right).1
+        have saved := erased_payload_budget b key right found
+        simp only [EndpointShape.intersectRow,found,Option.map_some,addCommon,EndpointShape.nodes]
+        omega
+    have joinRow : ((EndpointShape.recordField key value rest).conjoinRow b).nodes ≤
+        (EndpointShape.recordField key value rest).nodes+b.nodes := by
+      have tail := small.2.2.2
+      cases found : b.lookup key with
+      | none =>
+        simp only [EndpointShape.conjoinRow,found,Option.map_none,Option.getD_none,EndpointShape.nodes]
+        omega
+      | some right =>
+        have head := (valueIH right).2.1
+        have saved := erased_payload_budget b key right found
+        simp only [EndpointShape.conjoinRow,found,Option.map_some,Option.getD_some,EndpointShape.nodes]
+        omega
+    by_cases rows : b.recordHead = true
+    · exact ⟨by simpa only [intersect_rows (.recordField key value rest) b rfl rows] using meetRow,
+        by simpa only [conjoin_rows (.recordField key value rest) b rfl rows] using joinRow,meetRow,joinRow⟩
+    · refine ⟨?_,?_,meetRow,joinRow⟩
+      all_goals cases b <;>
+        simp_all [EndpointShape.recordHead,EndpointShape.intersect,EndpointShape.conjoin,EndpointShape.nodes] <;> omega
+  | arrow d r forD forR =>
+    intro b
+    cases b with
+    | arrow e s =>
+      obtain ⟨dm,dj,_,_⟩ := forD e
+      obtain ⟨rm,rj,_,_⟩ := forR s
+      rw [show ((EndpointShape.arrow d r).intersect (.arrow e s)) =
+        .arrow (d.conjoin e) (r.intersect s) from rfl,
+        show ((EndpointShape.arrow d r).conjoin (.arrow e s)) =
+        .arrow (d.intersect e) (r.conjoin s) from rfl]
+      simp only [EndpointShape.nodes,EndpointShape.intersectRow,EndpointShape.conjoinRow]
+      omega
+    | _ =>
+      cases d <;>
+        simp [EndpointShape.intersect,EndpointShape.conjoin,EndpointShape.intersectRow,
+          EndpointShape.conjoinRow,EndpointShape.nodes] <;> omega
+  | _ =>
+    intro b
+    cases b <;>
+      simp [EndpointShape.intersect,EndpointShape.conjoin,EndpointShape.intersectRow,
+        EndpointShape.conjoinRow,EndpointShape.nodes,EndpointShape.recordHead,beq_iff_eq] <;>
+      repeat (first | omega | (split <;> simp [EndpointShape.nodes]))
+
+private theorem normalized_domain_node_bound {p : Polarity} (t : Ty Empty p) :
+    (normalizeDomain t).nodes ≤ GroundCheck.nodeCount t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => (normalizeDomain t).nodes ≤ GroundCheck.nodeCount t)
+    (motive_2 := fun _ r => (normalizeDomainRow r).nodes ≤ GroundCheck.fieldCount r)
+    (t := t)
+  case param => intro _ impossible; exact nomatch impossible
+  case union =>
+    intro l r hl hr
+    have pair := (combined_nodes_le (normalizeDomain l) (normalizeDomain r)).1
+    simp only [normalizeDomain,GroundCheck.nodeCount]
+    omega
+  case inter =>
+    intro l r hl hr
+    have pair := (combined_nodes_le (normalizeDomain l) (normalizeDomain r)).2.1
+    simp only [normalizeDomain,GroundCheck.nodeCount]
+    omega
+  case arrow =>
+    intro _ d r hd hr
+    simp only [normalizeDomain,EndpointShape.nodes,GroundCheck.nodeCount]
+    omega
+  case record =>
+    intro _ r hr
+    simp only [normalizeDomain,GroundCheck.nodeCount]
+    omega
+  case cons =>
+    intro _ _ v r hv hr
+    simp only [normalizeDomainRow,EndpointShape.nodes,GroundCheck.fieldCount]
+    omega
+  all_goals intros; exact Nat.le_refl _
+
+#print axioms normalized_domain_node_bound
+
 /-- A finite, additive-free presentation of the empty-table observations
 of a closed call domain. The original signed type need not be additive-free. -/
 def ClosedCallDomain : Type := EndpointShape
@@ -1649,6 +1801,18 @@ def ClosedCallDomain.bottom : ClosedCallDomain := EndpointShape.never
 
 def ClosedCallDomain.common (a b : ClosedCallDomain) : ClosedCallDomain :=
   (show EndpointShape from a).intersect b
+
+/-- Size of the internal tree, not a time bound for normalization. -/
+def ClosedCallDomain.nodes (d : ClosedCallDomain) : Nat :=
+  (show EndpointShape from d).nodes
+
+theorem ClosedCallDomain.normalize_nodes_le (t : MonoTy) :
+    (ClosedCallDomain.normalize t).nodes ≤ GroundCheck.nodeCount t :=
+  normalized_domain_node_bound t
+
+theorem ClosedCallDomain.common_nodes_le (a b : ClosedCallDomain) :
+    (a.common b).nodes ≤ a.nodes+b.nodes :=
+  (combined_nodes_le a b).1
 
 theorem ClosedCallDomain.normalize_observations (t : MonoTy) (k : Nat) (q : Probe) :
     q.holdsAt CastTable.empty k t ↔
@@ -1685,6 +1849,8 @@ theorem closed_domain_common_exact (p q value : MonoTy) (mirror : Demand)
       (ClosedCallDomain.normalize_observations q k test).symm)
 
 #print axioms ClosedCallDomain.normalize_observations
+#print axioms ClosedCallDomain.normalize_nodes_le
+#print axioms ClosedCallDomain.common_nodes_le
 #print axioms ClosedCallDomain.paired
 #print axioms ClosedCallDomain.common_exact
 #print axioms closed_domain_common_exact
