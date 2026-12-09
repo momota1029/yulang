@@ -3,10 +3,10 @@
 cycle: 716
 status: running
 started: 2026-12-09T02:27:41.603Z
-updated: 2026-12-09T02:37:40.293Z
-elapsed_min: 9.98
-activity: The live mixed cycle now has checked positive and nested negative controls; the source-driven cutoff lemma is proved.
+updated: 2026-12-09T02:48:00.088Z
+elapsed_min: 20.31
+activity: The first public pin passed cold replay. A source-height proof, semantic witness assembly, and fused branching search are checked; 1,008 mixed graph controls agree.
 workspace: /tmp/yulang-c716/goal
 last_local_commit: 2229488
-last_verified_code_commit: c400bdcd9bb3ec44422b0ad7c408752967009d68
-resume_hint: Focused build passed 117 targets. Direct strict checks running; next combine the finite bottom unfolding with an all-cast terminal representation.
+last_verified_code_commit: b855ce9c667a2177599b16de4c2584fec8557092
+resume_hint: Recheck the higher-order public-source proof under scoped kernel reduction, then publish it and replay the exact final bytes.
