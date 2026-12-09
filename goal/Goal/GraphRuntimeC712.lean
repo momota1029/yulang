@@ -1391,3 +1391,34 @@ theorem shared_open_call_transmits_both_pressures :
 #print axioms shared_open_call_transmits_both_pressures
 
 end Yulang.Goal.GraphRuntimeC712
+
+namespace Yulang.Goal.GraphRuntimeC712
+
+open ConstraintLanguage
+
+private def requireBoolCtx : Env := ⟨[⟨0,.arrow .bool .unit⟩],[]⟩
+private def cyclicBoolResult : Expr := .app (.var 0) sharedSelfCall
+private def cyclicIntArgument : Expr := .app sharedSelfCall (.lit (.int 1))
+private def cyclicField : Expr := .field sharedSelfCall 7
+
+/-- Whole emitter controls: a real pressure asking for Int, a Bool
+result, or a record observation cannot pass through this cyclic result. -/
+theorem cyclic_result_bad_observations_decided :
+    ((SharedSourceChecksC711.raw requireBoolCtx cyclicBoolResult).bind checkWrittenOutputGraph) = some false ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ cyclicIntArgument).bind checkWrittenOutputGraph) = some false ∧
+    ((SharedSourceChecksC711.raw ⟨[],[]⟩ cyclicField).bind checkWrittenOutputGraph) = some false := by
+  decide +kernel
+
+theorem cyclic_result_bad_observations_not_typable :
+    (¬ ∃ t, Typing requireBoolCtx cyclicBoolResult t) ∧
+    (¬ ∃ t, Typing ⟨[],[]⟩ cyclicIntArgument t) ∧
+    (¬ ∃ t, Typing ⟨[],[]⟩ cyclicField t) := by
+  obtain ⟨b,app,proj⟩ := cyclic_result_bad_observations_decided
+  exact ⟨fun would => Bool.false_ne_true ((TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _ b).mpr would),
+    fun would => Bool.false_ne_true ((TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _ app).mpr would),
+    fun would => Bool.false_ne_true ((TwoSymbolicHopsFrontier.actual_raw_decision_exact _ _ _ proj).mpr would)⟩
+
+#print axioms cyclic_result_bad_observations_decided
+#print axioms cyclic_result_bad_observations_not_typable
+
+end Yulang.Goal.GraphRuntimeC712

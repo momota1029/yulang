@@ -12097,6 +12097,219 @@ private theorem empty_signed_cut_bridge : signedCutBridge [] = .never := rfl
 
 
 
+/-- Close a requirement under retaining a call's output at the same
+value slot. Only demand subexpressions at written output positions occur. -/
+def returnPressureClosure {p : Polarity} : Ty Empty p → Ty Empty p
+  | .param name => .param name
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .nominal f => .nominal f
+  | .any => .any
+  | .never => .never
+  | .record fs => .record fs
+  | .union l r => .union l r
+  | .inter l r => .inter (returnPressureClosure l) (returnPressureClosure r)
+  | .arrow i r =>
+    match p with
+    | .demand => .inter (.arrow i r) (returnPressureClosure r)
+    | .producer => .arrow i r
+termination_by structural d => d
+
+private theorem closure_keeps_need (d : Demand) (p : MonoTy) :
+    Accepts CastTable.empty p (returnPressureClosure d) → Accepts CastTable.empty p d := by
+  intro h
+  cases d with
+  | arrow i r => exact ((Order.accepts_inter_iff _ _ _ _).mp h).1
+  | inter l r =>
+    obtain ⟨hl,hr⟩ := (Order.accepts_inter_iff _ _ _ _).mp h
+    exact (Order.accepts_inter_iff _ _ _ _).mpr ⟨closure_keeps_need l p hl,closure_keeps_need r p hr⟩
+  | param x => exact nomatch x
+  | _ => simpa only [returnPressureClosure] using h
+termination_by sizeOf d
+
+private theorem shared_output_closes (d : Demand) (p : MonoTy) (input : Demand)
+    (relay : ∀ t, Accepts CastTable.empty p t → Accepts CastTable.empty (.arrow input p) t)
+    (h : Accepts CastTable.empty p d) :
+    Accepts CastTable.empty p (returnPressureClosure d) := by
+  cases d with
+  | inter l r =>
+    obtain ⟨left,right⟩ := (Order.accepts_inter_iff _ _ _ _).mp h
+    exact (Order.accepts_inter_iff _ _ _ _).mpr
+      ⟨shared_output_closes l p input relay left,shared_output_closes r p input relay right⟩
+  | arrow arg ret =>
+    obtain ⟨v,head,arrived,result⟩ := (call_profile_accepts_empty _ _ _).mp (relay _ h)
+    have eq : (⟨input,p⟩ : CallProfile) = v := Option.some.inj head
+    subst v
+    exact (Order.accepts_inter_iff _ _ _ _).mpr ⟨h,shared_output_closes ret p input relay result⟩
+  | param x => exact nomatch x
+  | _ => simpa only [returnPressureClosure] using h
+termination_by sizeOf d
+
+private theorem closed_returns (d : Demand) (p : MonoTy) (v : RequiredCallProfile)
+    (read : requiredCalls (returnPressureClosure d) = some v)
+    (accepted : Accepts CastTable.empty p (returnPressureClosure d)) :
+    Accepts CastTable.empty p v.returns := by
+  cases d with
+  | arrow arg ret =>
+    obtain ⟨_,below⟩ : Accepts CastTable.empty p (.arrow arg ret) ∧
+        Accepts CastTable.empty p (returnPressureClosure ret) :=
+      (Order.accepts_inter_iff _ _ _ _).mp accepted
+    have base := closure_keeps_need ret p below
+    cases h : requiredCalls (returnPressureClosure ret) with
+    | none =>
+      have eq : (⟨arg,ret⟩ : RequiredCallProfile) = v :=
+        by simpa [returnPressureClosure,requiredCalls,h] using read
+      subst v
+      exact base
+    | some more =>
+      have eq : (⟨.union arg more.arguments,.inter ret more.returns⟩ : RequiredCallProfile) = v :=
+        by simpa [returnPressureClosure,requiredCalls,h] using read
+      subst v
+      exact (Order.accepts_inter_iff _ _ _ _).mpr ⟨base,closed_returns ret p more h below⟩
+  | inter l r =>
+    obtain ⟨al,ar⟩ := (Order.accepts_inter_iff _ _ _ _).mp accepted
+    cases left : requiredCalls (returnPressureClosure l) with
+    | none =>
+      cases right : requiredCalls (returnPressureClosure r) with
+      | none => simp [returnPressureClosure,requiredCalls,left,right] at read
+      | some rv =>
+        have eq : rv = v := by simpa [returnPressureClosure,requiredCalls,left,right] using read
+        subst v
+        exact closed_returns r p rv right ar
+    | some lv =>
+      cases right : requiredCalls (returnPressureClosure r) with
+      | none =>
+        have eq : lv = v := by simpa [returnPressureClosure,requiredCalls,left,right] using read
+        subst v
+        exact closed_returns l p lv left al
+      | some rv =>
+        have eq : (⟨.union lv.arguments rv.arguments,.inter lv.returns rv.returns⟩ : RequiredCallProfile) = v :=
+          by simpa [returnPressureClosure,requiredCalls,left,right] using read
+        subst v
+        exact (Order.accepts_inter_iff _ _ _ _).mpr
+          ⟨closed_returns l p lv left al,closed_returns r p rv right ar⟩
+  | param x => exact nomatch x
+  | _ => simp [returnPressureClosure,requiredCalls] at read
+termination_by sizeOf d
+
+private theorem arrow_can_only_accept_surface (d : Demand) (i : Demand) (p : MonoTy)
+    (accepted : Accepts CastTable.empty (.arrow i p) d) : ArrowSurface d := by
+  cases d with
+  | inter l r =>
+    obtain ⟨hl,hr⟩ := (Order.accepts_inter_iff _ _ _ _).mp accepted
+    exact ⟨arrow_can_only_accept_surface l i p hl,arrow_can_only_accept_surface r i p hr⟩
+  | any | arrow => trivial
+  | param x => exact nomatch x
+  | never => exact accepted 0 .int (by trivial)
+  | int => exact accepted 0 .int (by simp [Probe.holdsAt,Probe.step])
+  | bool => exact accepted 0 .bool (by simp [Probe.holdsAt,Probe.step])
+  | unit => exact accepted 0 .unit (by simp [Probe.holdsAt,Probe.step])
+  | nominal x => exact accepted 0 (.nominal x) (by simp [Probe.holdsAt,Probe.step])
+  | record => exact accepted 0 .records (by simp [Probe.holdsAt,Probe.step])
+termination_by sizeOf d
+
+private theorem accepts_least_mirror (p : MonoTy) (d : Demand) :
+    Accepts CastTable.empty p (mirrorLeast d) ↔ Accepts CastTable.empty p d := by
+  have best := canonical_least d
+  constructor
+  · intro claim k q goal
+    exact claim k q ((least_has_exact_mirror _ _ _ _).mp (best.1 k q goal))
+  · intro claim k q goal
+    exact best.2 p claim CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr goal)
+
+private theorem output_closure_arrow_pair (a : MonoTy) (r : Demand)
+    (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.arrow (canonicalGreat a) (canonicalLeast r) : MonoTy) q ↔
+      Probe.holdsAt c k (.arrow (greatestProducerView a) (mirrorLeast r) : Demand) q := by
+  cases k with
+  | zero =>
+    cases q <;> try rfl
+    case call arg out =>
+      exact and_congr Iff.rfl (least_has_exact_mirror r c 0 out)
+  | succ k =>
+    cases q <;> try rfl
+    case call arg out =>
+      change ((∀ t, Probe.holdsAt CastTable.empty k (canonicalGreat a) t →
+          Probe.holdsAt c k arg t) ∧ Probe.holdsAt c (k+1) (canonicalLeast r) out) ↔
+        ((∀ t, Probe.holdsAt CastTable.empty k (greatestProducerView a) t →
+          Probe.holdsAt c k arg t) ∧ Probe.holdsAt c (k+1) (mirrorLeast r) out)
+      exact and_congr (forall_congr' fun t => imp_congr_left
+        (greatest_producer_view_exact a CastTable.empty k t).symm)
+        (least_has_exact_mirror r c (k+1) out)
+
+private theorem any_observation {p : Polarity} (x : Ty Empty p) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.any : Demand) q → Probe.holdsAt c k x q := by
+  cases k <;> cases q <;> intro h <;> first | exact CastExtension.triv _ _ _ | cases h
+
+/-- Exact feasible least pair for a recursive supplier with the same return
+slot. The formal transformer can mention arbitrary outside values. All
+closed pressures are retained and recursively relayed. -/
+theorem recursive_callable_closed_minimum (need : Demand) (formal : MonoTy → Demand → Demand)
+    (monotone :
+      ∀ p₁ p₂ d₁ d₂, DemandContainment.Includes p₁ p₂ →
+        DemandContainment.Includes d₁ d₂ →
+          DemandContainment.Includes (formal p₁ d₁) (formal p₂ d₂)) :
+    let closed := returnPressureClosure need
+    let p₀ := canonicalLeast closed
+    let d₀ := mirrorLeast closed
+    (∃ p : MonoTy, ∃ d : Demand, ObsCoherent d p ∧
+      Accepts CastTable.empty p need ∧ Accepts CastTable.empty (.arrow (formal p d) p) d) ↔
+    Accepts CastTable.empty (.arrow (formal p₀ d₀) p₀) d₀ := by
+  dsimp only
+  let closed := returnPressureClosure need
+  let p₀ := canonicalLeast closed
+  let d₀ := mirrorLeast closed
+  have minimal := canonical_least closed
+  constructor
+  · rintro ⟨p,d,coherent,available,cycle⟩
+    have relay (t : Demand) (need : Accepts CastTable.empty p t) :
+        Accepts CastTable.empty (.arrow (formal p d) p) t :=
+      fun k q seen => cycle k q (coherent CastTable.empty k q (need k q seen))
+    have full : Accepts CastTable.empty p closed := shared_output_closes need p _ relay available
+    have lessP : DemandContainment.Includes p₀ p := minimal.2 p full
+    have lessD : DemandContainment.Includes d₀ d :=
+      fun c k q seen => coherent c k q (lessP c k q ((least_has_exact_mirror _ _ _ _).mpr seen))
+    have shape : ArrowSurface closed := arrow_can_only_accept_surface closed _ p (relay _ full)
+    have original : Accepts CastTable.empty (.arrow (formal p d) p) d₀ :=
+      fun k q seen => cycle k q (lessD CastTable.empty k q seen)
+    change Accepts CastTable.empty (.arrow (formal p₀ d₀) p₀) d₀
+    cases seen : requiredCalls closed with
+    | none =>
+      have bottom : Accepts CastTable.empty (.any : MonoTy) closed := by
+        apply (required_calls_acceptance _ _ shape).mpr
+        rw [seen]
+        trivial
+      intro k q h
+      have step := minimal.2 _ bottom CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr h)
+      exact any_observation _ _ _ _ ((AnnotationViews.holds_eq CastTable.empty k .any q).mpr step)
+    | some profile =>
+      let arrowP : MonoTy := .arrow (canonicalGreat profile.arguments) (canonicalLeast profile.returns)
+      let arrowD : Demand := .arrow (greatestProducerView profile.arguments) (mirrorLeast profile.returns)
+      have better : LeastProducer closed arrowP := least_producer_for_call_requirements _ shape _ seen _ _
+        (canonical_greatest _) (canonical_least _)
+      have equivalent (c : CastTable) (k : Nat) (q : Probe) :
+          Probe.holdsAt c k d₀ q ↔ Probe.holdsAt c k arrowD q :=
+        (least_has_exact_mirror _ _ _ _).symm.trans
+          (Iff.trans ⟨minimal.2 _ better.1 c k q,better.2 _ minimal.1 c k q⟩
+            (output_closure_arrow_pair _ _ _ _ _))
+      have receives : Accepts CastTable.empty (.arrow (formal p d) p) arrowD :=
+        fun k q h => original k q ((equivalent _ _ _).mpr h)
+      obtain ⟨v,known,takes,_⟩ := (call_profile_accepts_empty _ _ _).mp receives
+      have eq : (⟨formal p d,p⟩ : CallProfile) = v := Option.some.inj known
+      subst v
+      have fits : Accepts CastTable.empty (.arrow (formal p₀ d₀) p₀) arrowD :=
+        FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (fun k q h => takes k q (monotone _ _ _ _ lessP lessD CastTable.empty k q h))
+          ((accepts_least_mirror _ _).mpr (closed_returns need p₀ profile seen minimal.1))
+      exact fun k q h => fits k q ((equivalent _ _ _).mp h)
+  · intro h
+    exact ⟨p₀,d₀,fun c k q => (least_has_exact_mirror _ _ _ _).mp,closure_keeps_need _ _ minimal.1,h⟩
+
+#print axioms returnPressureClosure
+#print axioms recursive_callable_closed_minimum
+
+
 namespace SignedCut
 
 private inductive Piece (n : Nat) where
@@ -13502,6 +13715,213 @@ theorem eliminate_unpressured_port_exact {n : Nat} (i : Fin n) (old out : List (
 #print axioms eliminate_unpressured_port_exact
 
 
+/-- Read a ground outgoing observation without weakening full-cast subtype:
+the latter needs a rigid upper bound before reading it as acceptance. -/
+private def closedPressure {n : Nat} (i : Fin n) (r : Bound (Fin n)) :
+    Option {d : Demand // ∀ a : Assignment n,
+      Apply.Holds a r ↔ Accepts CastTable.empty (a .producer i) d} :=
+  match r with
+  | .accepts (.param j) d =>
+    if same : j=i then do
+      let closed ← (CloseWrittenType.close d).attach
+      return ⟨closed.val,by
+        intro a
+        change Accepts CastTable.empty (a .producer j) (d.subst a) ↔ _
+        rw [same,CloseWrittenType.closed_subst d closed.val closed.property a]⟩
+    else none
+  | .subtype (.param j) p =>
+    if same : j=i then do
+      let closed ← (CloseWrittenType.close p).attach
+      let rigid ← (BoundlessLet.read closed.val).attach
+      return ⟨rigid.val.toTy .demand,by
+        intro a
+        change Subtype (a .producer j) (p.subst a) ↔ _
+        have fixed : p.subst a = rigid.val.toTy .producer :=
+          (CloseWrittenType.closed_subst p closed.val closed.property a).trans
+            (BoundlessLet.reads_exact _ _ rigid.property).symm
+        rw [same,fixed]
+        exact subtype_to_rigid_iff _ _⟩
+    else none
+  | _ => none
+
+private def closedPressures {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) : List Demand :=
+  rows.filterMap fun row => (closedPressure i row).map _root_.Subtype.val
+
+private theorem member_pressure {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (d : Demand) :
+    d ∈ closedPressures i rows ↔ ∃ row ∈ rows, ∃ p, closedPressure i row = some p ∧ p.val = d := by
+  unfold closedPressures
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨row,used,h⟩
+    cases read : closedPressure i row with
+    | none => simp [read] at h
+    | some p => exact ⟨row,used,p,read,by simpa [read] using h⟩
+  · rintro ⟨row,used,p,h,eq⟩
+    exact ⟨row,used,by simp [h,eq]⟩
+
+private theorem pressures_forced {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) (a : Assignment n)
+    (valid : ∀ row ∈ rows, Apply.Holds a row) :
+    Accepts CastTable.empty (a .producer i) (together (closedPressures i rows)) := by
+  apply together_accepts
+  intro d used
+  obtain ⟨r,available,p,_,rfl⟩ := (member_pressure i rows d).mp used
+  exact (p.property a).mp (valid r available)
+
+private theorem accepts_each_pressure (p : MonoTy) (ds : List Demand)
+    (h : Accepts CastTable.empty p (together ds)) :
+    ∀ d ∈ ds, Accepts CastTable.empty p d :=
+  fun _d used k q obs => h k q (together_observes used obs)
+
+/-- A return-relay row is not selected from source program shape. It is a
+cyclic edge in the normalized constraint language, with the domain
+dependency checked by the signed variance analysis. -/
+private def recursiveFormal {n : Nat} (i : Fin n) (row : Bound (Fin n)) :
+    Option {t : Ty (Fin n) .demand //
+      row = .accepts (.arrow t (.param i)) (.param i) ∧ keepsDemand i t = true} :=
+  match row with
+  | .accepts (.arrow d (.param j)) (.param k) =>
+    if same : j=i ∧ k=i ∧ keepsDemand i d = true then
+      some ⟨d,by rw [same.1,same.2.1]; exact ⟨rfl,same.2.2⟩⟩
+    else none
+  | _ => none
+
+private def remainingPressures {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :=
+  rows.filter fun row => (closedPressure i row).isNone
+
+private theorem fit_at_override {n : Nat} (a : Assignment n) (i : Fin n)
+    (p p' : MonoTy) (d d' : Demand) :
+    fitSlot (fitSlot a i p d) i p' d' = fitSlot a i p' d' := by
+  funext v j
+  by_cases h : j=i
+  · subst j
+    simp [fitSlot]
+  · simp [fitSlot,h]
+
+private theorem fit_at_identity {n : Nat} (a : Assignment n) (i : Fin n) :
+    fitSlot a i (a .producer i) (a .demand i) = a := by
+  funext v j
+  by_cases h : j=i
+  · subst j
+    cases v <;> simp [fitSlot]
+  · simp [fitSlot,h]
+
+private theorem fixed_formal_monotone {n : Nat} (a : Assignment n) (i : Fin n)
+    (t : Ty (Fin n) .demand) (guard : keepsDemand i t = true)
+    (p1 p2 : MonoTy) (d1 d2 : Demand) (_ : DemandContainment.Includes p1 p2)
+    (less : DemandContainment.Includes d1 d2) :
+    DemandContainment.Includes (t.subst (fitSlot a i p1 d1)) (t.subst (fitSlot a i p2 d2)) := by
+  let low := fitSlot a i p1 d1
+  have exactLow : DemandContainment.Includes (low .demand i) d2 := by simpa [low,fitSlot] using less
+  have move := only_demand_pressure low i p2 d2 exactLow t guard
+  unfold OrderedView at move
+  rwa [fit_at_override] at move
+
+private theorem cyclic_offer_valid {n : Nat} (a : Assignment n) (i : Fin n) (t : Ty (Fin n) .demand)
+    (p : MonoTy) (d : Demand) :
+    Apply.Holds (fitSlot a i p d) (.accepts (.arrow t (.param i)) (.param i)) ↔
+      Accepts CastTable.empty (.arrow (t.subst (fitSlot a i p d)) p) d := by
+  let u := fitSlot a i p d
+  have pAt : u .producer i = p := by simp [u,fitSlot]
+  have dAt : u .demand i = d := by simp [u,fitSlot]
+  change Accepts CastTable.empty (.arrow (t.subst u) (u .producer i)) (u .demand i) ↔ _
+  rw [pAt,dAt]
+
+private theorem recursive_pressure_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (cycle : ∃ row ∈ rows, (recursiveFormal i row).isSome = true)
+    (safe : ∀ row ∈ remainingPressures i rows, (recursiveFormal i row).isSome = true ∨ antitoneBound i row = true) :
+    let ds := closedPressures i rows
+    let pressure := returnPressureClosure (together ds)
+    RowsSatisfiable ((remainingPressures i rows).map (fixedBound i (canonicalLeast pressure) (mirrorLeast pressure))) ↔
+      RowsSatisfiable rows := by
+  dsimp only
+  let original := together (closedPressures i rows)
+  let pressure := returnPressureClosure original
+  let p := canonicalLeast pressure
+  let d := mirrorLeast pressure
+  have smallest := canonical_least pressure
+  constructor
+  · rintro ⟨a,compatible,valid⟩
+    let next := fitSlot a i p d
+    have own : ObsCoherent d p := fun c k q => (least_has_exact_mirror _ _ _ _).mp
+    refine ⟨next,fit_slot_good _ _ _ _ compatible own,?_⟩
+    intro row used
+    cases target : closedPressure i row with
+    | none =>
+      have still : row ∈ remainingPressures i rows := List.mem_filter.mpr ⟨used,by simp [target]⟩
+      exact (fixed_bound_holds _ _ _ _ _).mp (valid _ (List.mem_map_of_mem still))
+    | some q =>
+      have collected : q.val ∈ closedPressures i rows :=
+        (member_pressure _ _ _).mpr ⟨row,used,q,target,rfl⟩
+      have fits := accepts_each_pressure p _ (closure_keeps_need _ _ smallest.1) _ collected
+      exact (q.property next).mpr (by simpa [next,fitSlot] using fits)
+  · rintro ⟨a,compatible,valid⟩
+    have input := pressures_forced i rows a valid
+    obtain ⟨row,present,selected⟩ := cycle
+    obtain ⟨w,known⟩ : ∃ w, recursiveFormal i row = some w := by
+      cases h : recursiveFormal i row with
+      | none => simp [h] at selected
+      | some p => exact ⟨p,rfl⟩
+    have edge : Accepts CastTable.empty (.arrow (w.val.subst a) (a .producer i)) (a .demand i) := by
+      have prev := valid row present
+      rw [w.property.1] at prev
+      exact prev
+    have relay (r : Demand) (accepts : Accepts CastTable.empty (a .producer i) r) :
+        Accepts CastTable.empty (.arrow (w.val.subst a) (a .producer i)) r :=
+      fun k q seen => edge k q (compatible i CastTable.empty k q (accepts k q seen))
+    have full : Accepts CastTable.empty (a .producer i) pressure :=
+      shared_output_closes original _ _ relay input
+    have lessP : DemandContainment.Includes p (a .producer i) := smallest.2 _ full
+    have lessD : DemandContainment.Includes d (a .demand i) :=
+      fun c k q seen => compatible i c k q (lessP c k q ((least_has_exact_mirror _ _ _ _).mpr seen))
+    refine ⟨a,compatible,?_⟩
+    intro out seen
+    obtain ⟨r,stays,rfl⟩ := List.mem_map.mp seen
+    have old := valid r (List.mem_filter.mp stays).1
+    apply (fixed_bound_holds _ _ _ _ _).mpr
+    cases recursive : recursiveFormal i r with
+    | none =>
+      have guard : antitoneBound i r = true := (safe r stays).resolve_left (by simp [recursive])
+      exact retreat_antitone_bound _ _ _ _ lessP lessD _ guard old
+    | some form =>
+      rw [form.property.1] at old ⊢
+      apply (cyclic_offer_valid _ _ _ _ _).mpr
+      let F (x : MonoTy) (y : Demand) := form.val.subst (fitSlot a i x y)
+      have mono := fixed_formal_monotone a i form.val form.property.2
+      apply (recursive_callable_closed_minimum original F mono).mp
+      refine ⟨a .producer i,a .demand i,compatible i,input,?_⟩
+      change Accepts CastTable.empty (.arrow (form.val.subst a) (a .producer i)) (a .demand i) at old
+      simpa only [F,fit_at_identity] using old
+
+/-- Saturate every closed output requirement along a cyclic return and
+substitute its least paired inhabitant. The remaining rows go through the
+same finite solver, not a candidate check for a source fixture. -/
+def eliminateRecursivePort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) :=
+  let rest := remainingPressures i rows
+  if rows.any (fun row => (recursiveFormal i row).isSome) &&
+      rest.all (fun row => (recursiveFormal i row).isSome || antitoneBound i row) then
+    let pressure := returnPressureClosure (together (closedPressures i rows))
+    some (rest.map (fixedBound i (canonicalLeast pressure) (mirrorLeast pressure)))
+  else none
+
+theorem eliminate_recursive_port_exact {n : Nat} (i : Fin n) (old out : List (Bound (Fin n)))
+    (known : eliminateRecursivePort i old = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable old := by
+  unfold eliminateRecursivePort at known
+  dsimp only at known
+  split at known
+  · rename_i h
+    cases known
+    obtain ⟨seen,safe⟩ := Bool.and_eq_true_iff.mp h
+    exact recursive_pressure_exact _ _ (List.any_eq_true.mp seen)
+      (fun r used => Bool.or_eq_true_iff.mp (List.all_eq_true.mp safe r used))
+  · contradiction
+
+#print axioms eliminateRecursivePort
+#print axioms eliminate_recursive_port_exact
+
+
 private abbrev ProvenResidual {n : Nat} (rows : List (Bound (Fin n))) :=
   {out : List (Bound (Fin n)) // RowsSatisfiable out ↔ RowsSatisfiable rows}
 
@@ -13525,8 +13945,11 @@ private def eliminationStep {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
         if formal : cut.val.1 ∈ active then
           some (⟨cut.val.1,formal⟩,⟨cut.val.2,cut.property⟩)
         else none
-      paired.orElse (fun _ => (eliminateUnpressuredPort i rows).attach.map
-        (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩)))
+      paired.orElse (fun _ =>
+        ((eliminateRecursivePort i rows).attach.map
+          (fun q => (⟨i,h⟩,⟨q.val,eliminate_recursive_port_exact _ _ _ q.property⟩))).orElse
+        (fun _ => (eliminateUnpressuredPort i rows).attach.map
+          (fun p => (⟨i,h⟩,⟨p.val,eliminate_unpressured_port_exact _ _ _ p.property⟩))))
   else none
 
 
