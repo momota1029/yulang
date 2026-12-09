@@ -3,10 +3,10 @@
 cycle: 735
 status: running
 started: 2026-12-09T21:30:00Z
-updated: 2026-12-09T21:51:52.459Z
-elapsed_min: 21.87
-activity: Publish exact per-fibre model reconstruction and kernel proofs that the newly decided open projection returns its original principal packet.
+updated: 2026-12-09T22:00:25.521Z
+elapsed_min: 30.43
+activity: The selected program returns its emitted principal packet. An independent acyclicity decision now constructs finite models for mutually accepting relay clusters, without changing the public reader.
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: 09f775048096dbe25c757d365aa35556e83f7c2e
-resume_hint: Replay these two files. The remaining outer projection reduces to a two-node relay graph; verify a general ranked construction separately before considering integration.
+last_verified_code_commit: 973d1b7efb5888cc8792a720bbc54d1cf38d4227
+resume_hint: Keep the public exact cut. Verify the delayed terminal case and its closed graph witness; do not turn the fragment into another AST recognizer.
