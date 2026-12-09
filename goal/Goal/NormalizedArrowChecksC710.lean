@@ -139,3 +139,47 @@ theorem callback_cannot_reinterpret_the_captured_int_field :
 #print axioms actual_supplied_closure_has_a_sound_principal_scheme
 #print axioms callback_cannot_reinterpret_the_captured_int_field
 end Yulang.Goal.ClosureArgumentC724
+
+namespace Yulang.Goal.UnionCallbackC724
+
+private abbrev contract : Signature := ⟨1,.arrow (.record [
+  (0,.param 0),(1,.param 0),(2,.arrow (.param 0) (.param 0)),(3,.arrow (.param 0) .int)]) .unit⟩
+private abbrev callbackLeft : AnnotationTy (Fin 0) := .arrow (.arrow .bool (.record [(7,.int)])) .int
+private abbrev callbackRight (wrong : Bool) : AnnotationTy (Fin 0) :=
+  .arrow (.arrow .unit (.record [(7,if wrong then .bool else .int)])) .int
+private abbrev env (wrong : Bool) : Env := ⟨[contract,⟨0,callbackLeft⟩,⟨0,callbackRight wrong⟩],[]⟩
+private abbrev select := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev identity := Expr.lam (.var 0)
+private abbrev closure := Expr.lam (.record [(7,.var 2),(8,.var 0)])
+private abbrev initializer := Expr.lam (.lam (.app (.var 0) closure))
+private abbrev peer := Expr.lam (.lam (.lit (.int 1)))
+private abbrev chosenArgument :=
+  Expr.caseE (.lit .unit) [(.wildcard,.var 3),(.wildcard,.var 4)]
+private abbrev observe := Expr.lam (.app (.app (.var 0) (.lit (.int 1))) chosenArgument)
+private abbrev payload := Expr.record [(0,initializer),(1,peer),(2,identity),(3,observe)]
+private abbrev program := Expr.lam (.app select payload)
+
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 5000000 in
+theorem alternative_callbacks_keep_both_input_requirements :
+    ∃ s, Impl.infer (env false) program = .ok s ∧ (∃ u,s.Instance u) ∧
+      (∀ u,s.Instance u → Typing (env false) program u) ∧
+      ∀ t, Typing (env false) program t → ∃ u,s.Instance u ∧ Subtype u t := by
+  have yes : (SharedSourceChecksC711.raw (env false) program).bind GraphNormalize.decision = some true := by
+    set_option cbv.maxSteps 2400000 in cbv
+  obtain ⟨s,got⟩ := GraphRuntimeC712.accepted_raw_reaches_infer (env false) (.app select payload) yes
+  obtain ⟨has,valid⟩ := Impl.implemented_returns_are_sound _ _ _ got
+  exact ⟨s,got,has,valid,ApplyPrincipal.returned_is_principal _ _ _ got⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 5000000 in
+theorem one_incompatible_callback_branch_refutes_the_source :
+    ¬ ∃ t, Typing (env true) program t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · set_option cbv.maxSteps 2400000 in cbv
+
+#print axioms alternative_callbacks_keep_both_input_requirements
+#print axioms one_incompatible_callback_branch_refutes_the_source
+end Yulang.Goal.UnionCallbackC724

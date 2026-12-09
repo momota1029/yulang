@@ -4900,15 +4900,14 @@ termination_by sizeOf row
 decreasing_by all_goals simp_wf <;> omega
 end
 
-/-- Store the original arrow, never a replacement annotated with a
-candidate type. The ordered leaf lists are a shape guard only. -/
+/-- Keep the exact symbolic producer. It can be passed unchanged to
+a callback even when the closure is inside a record or a union. -/
 private structure CopyOrigin (n : Nat) where
   home : Fin n
-  input : Ty (Fin n) .demand
-  output : Ty (Fin n) .producer
+  producer : Ty (Fin n) .producer
 
 private def copyBinders {n : Nat} (seed : CopyOrigin n) : List (Fin n) :=
-  authoredSlots true (.arrow seed.input seed.output)
+  authoredSlots true seed.producer
 
 private def copyShapeAligned {n : Nat} (raw : Ty (Fin n) .producer) : Bool :=
   let slots := (authoredSlots true raw).map Fin.val
@@ -4920,11 +4919,11 @@ private def copyShapeAligned {n : Nat} (raw : Ty (Fin n) .producer) : Bool :=
     (visitsNestedArrow && (slots.mergeSort Nat.ble == leaves.mergeSort Nat.ble)))
 
 private def copyCandidate {n : Nat} (raw : Ty (Fin n) .producer) : Bool :=
-  !(authoredSlots true raw).isEmpty && !(authoredSlots false raw).isEmpty
+  !(authoredSlots false raw).isEmpty
 
 private def copySeed {n : Nat} : Bound (Fin n) → Option (CopyOrigin n)
-  | .accepts (.arrow input output) (.param home) =>
-    if copyCandidate (.arrow input output) then some ⟨home,input,output⟩ else none
+  | .accepts producer (.param home) =>
+    if copyCandidate producer then some ⟨home,producer⟩ else none
   | _ => none
 
 private def leftAssociatedControl : Bound (Fin 4) :=
@@ -5018,7 +5017,7 @@ private def materializedSlot {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n
   projectedCopySlot es seed slot || callbackResultSlot es seed slot
 
 private def eligibleCopy {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) : Bool :=
-  let raw := Ty.arrow (p := .producer) seed.input seed.output
+  let raw := seed.producer
   let leaves := authoredSlots false raw
   copyShapeAligned raw || ((leaves.any (materializedSlot es seed)) &&
     leaves.all (fun q => (copyBinders seed).any (fun i => i.val == q.val) || materializedSlot es seed q))
@@ -5026,24 +5025,18 @@ private def eligibleCopy {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) : 
 private def copyPressure {n : Nat} (es : List (Edge n)) (copySeeds : List (CopyOrigin n)) :
     List (Port n × Port n) :=
   copySeeds.flatMap (fun seed =>
-    let raw := Ty.arrow (p := .producer) seed.input seed.output
+    let raw := seed.producer
     if eligibleCopy es seed then copyFollow es (copyHeight raw) raw (neg seed.home) else [])
 
-private def copyInput {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : Demand :=
-  seed.input.subst a
-
-private def copyOutput {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : MonoTy :=
-  seed.output.subst a
-
 private def copyValue {n : Nat} (a : Assignment n) (seed : CopyOrigin n) : MonoTy :=
-  .arrow (copyInput a seed) (copyOutput a seed)
+  seed.producer.subst a
 
 private theorem copy_seed_valid {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (seed : CopyOrigin n) (read : copySeed b = some seed) (valid : Apply.Holds a b) :
     Accepts CastTable.empty (copyValue a seed) (a .demand seed.home) := by
   unfold copySeed at read
   split at read
-  · rename_i input output home
+  · rename_i producer home
     split at read
     · have same := Option.some.inj read
       subst seed
@@ -5257,8 +5250,8 @@ private theorem copy_pressure_valid {n : Nat} (es : List (Edge n)) (cs : List (C
     (t : MonoTy) : Arrives a arc.1 t → Arrives a arc.2 t := by
   obtain ⟨seed,present,steps⟩ := List.mem_flatMap.mp arrived
   by_cases eligible : eligibleCopy es seed = true
-  · exact copy_follow_valid es a good all (copyHeight (.arrow seed.input seed.output))
-      (.arrow seed.input seed.output) (neg seed.home) (copies _ present) arc
+  · exact copy_follow_valid es a good all (copyHeight seed.producer)
+      seed.producer (neg seed.home) (copies _ present) arc
       (by simpa [eligible] using steps) t
   · simp [eligible] at steps
 
@@ -5268,7 +5261,7 @@ private theorem copy_pressure_valid {n : Nat} (es : List (Edge n)) (cs : List (C
 #print axioms copy_pressure_valid
 
 private def callbackArgument {n : Nat} (seed : CopyOrigin n) : CallArgument n :=
-  ⟨.arrow seed.input seed.output⟩
+  ⟨seed.producer⟩
 
 private def admittedArgument {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) (slot : Fin n) : Bool :=
   let aliases := relayOnly es
@@ -5566,7 +5559,7 @@ private def basePins {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) (
     Fin n → Option ClosedCallDomain :=
   fun i =>
     if cs.any (fun seed =>
-      let raw := Ty.arrow (p := .producer) seed.input seed.output
+      let raw := seed.producer
       !copyShapeAligned raw && eligibleCopy es seed && materializedSlot es seed i &&
         (authoredSlots false raw).any (fun q => q.val == i.val)) then
       some (chosen (arrivalsAt points (neg i) ++ arrivalsAt points (pos i)))
@@ -5575,20 +5568,24 @@ private def basePins {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) (
     else none
 
 
-/-- Materialize an argument only when its original directed template
-serves a written call, and only after the other candidate pins close
-the template. Rechecking the instantiated packet remains decisive. -/
+/-- Reify every symbolic lower admitted to this actual argument, not
+only the first. Joining supported forms preserves both sides of a case.
+The independently checked instantiated packet still certifies a witness. -/
 private def choosePins {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) (points : List (Point n)) :
     Fin n → Option ClosedCallDomain :=
   let picked := basePins es cs points
   fun i => match picked i with
     | some ready => some ready
     | none =>
-      (cs.findSome? (fun seed =>
+      let forms := cs.filterMap (fun seed =>
         if seed.home.val == i.val && !(suppliedToCall es seed).isEmpty then
           let raw := (callbackArgument seed).written
-          (CloseWrittenType.close (raw.subst (pinType picked))).map ClosedCallDomain.normalize
-        else none))
+          CloseWrittenType.close (raw.subst (pinType picked))
+        else none)
+      match forms with
+      | [] => none
+      | available =>
+        some (chosen ((available ++ arrivalsAt points (neg i) ++ arrivalsAt points (pos i)).eraseDups))
 
 /-- Substitution can turn an actual projection into an entirely closed
 width comparison. Erase it only after checking the first written field. -/
