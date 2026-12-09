@@ -3,10 +3,10 @@
 cycle: 717
 status: running
 started: 2026-12-09T03:31:50Z
-updated: 2026-12-09T03:51:50.427Z
-elapsed_min: 20.01
-activity: Published the exact same-input decision and multiple signed inputs. Four real positive variants and mixed Bool/Int branches pass; checking the unequal-input frontier and exact cold replay.
+updated: 2026-12-09T04:01:50.350Z
+elapsed_min: 30.01
+activity: Published the exact result for mixed closed atomic inputs and the source-level principal theorem. Independently replaying the exact publication; checked the next record-domain gap.
 workspace: /tmp/yulang-c717/goal
-last_local_commit: f0287fd
-last_verified_code_commit: 030fc2ef51f8a8edab5565bfc6b18eb2f2aeb675
-resume_hint: The exact single-domain result is live. The unequal-domain candidate validates every original bound; independently recheck actual callbacks and keep the main theorem fixed.
+last_local_commit: 4aa97c2d
+last_verified_code_commit: a75555d4b99b179c4df11f484699fbc4d7d334aa
+resume_hint: The core code and actual source tests are live. Continue cold replay, then publish the prose proof and terminal heartbeat at 50–55 minutes.
