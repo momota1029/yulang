@@ -10033,3 +10033,408 @@ theorem check_output_network_exact {n : Nat} (g : OutputNetwork n) (body : Ty (F
 
 end Yulang.Goal.ConstraintLanguage
 
+
+namespace Yulang.Goal.ConstraintLanguage
+
+open ProjectionGraph.SignedPaths (ClosedCallDomain)
+
+private def readFixedFormal {n : Nat} : {p : Polarity} → Ty (Fin n) p → Option ClosedCallDomain
+  | .producer,t => (CloseWrittenType.close t).map ClosedCallDomain.normalize
+  | .demand,t => do
+    let demand ← CloseWrittenType.close t
+    let producer ← representFormal demand
+    some (ClosedCallDomain.normalize producer)
+
+private def readFormal {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Option (OutputFormal n) :=
+  match slotName t with
+  | some i => some (.slot i)
+  | none => (readFixedFormal t).map OutputFormal.fixed
+
+private theorem read_fixed_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
+    (t : Ty (Fin n) p) (d : ClosedCallDomain) (h : readFixedFormal t = some d)
+    (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k (t.subst a) q ↔ Probe.holdsAt CastTable.empty k (d.ty p) q := by
+  cases p with
+  | producer =>
+    cases ready : CloseWrittenType.close t with
+    | none => simp [readFixedFormal,ready] at h
+    | some producer =>
+      have eq : ClosedCallDomain.normalize producer = d := by simpa [readFixedFormal,ready] using h
+      subst d
+      rw [CloseWrittenType.closed_subst _ _ ready a]
+      exact ClosedCallDomain.normalize_observations producer k q
+  | demand =>
+    cases ready : CloseWrittenType.close t with
+    | none => simp [readFixedFormal,ready] at h
+    | some demand =>
+      cases represented : representFormal demand with
+      | none => simp [readFixedFormal,ready,represented] at h
+      | some producer =>
+        have eq : ClosedCallDomain.normalize producer = d := by
+          simpa [readFixedFormal,ready,represented] using h
+        subst d
+        rw [CloseWrittenType.closed_subst _ _ ready a]
+        exact (represent_formal_exact represented k q).symm.trans
+          ((ClosedCallDomain.normalize_observations _ k q).trans
+            ((ClosedCallDomain.normalize producer).paired _ k q))
+
+private theorem read_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
+    (t : Ty (Fin n) p) (out : OutputFormal n) (h : readFormal t = some out)
+    (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k (t.subst a) q ↔
+      Probe.holdsAt CastTable.empty k (out.value a p) q := by
+  cases param : slotName t with
+  | some i =>
+    have same : OutputFormal.slot i = out := by simpa [readFormal,param] using h
+    subst out
+    rw [slot_name_exact param]
+    rfl
+  | none =>
+    cases read : readFixedFormal t with
+    | none => simp [readFormal,param,read] at h
+    | some d =>
+      have same : OutputFormal.fixed d = out := by simpa [readFormal,param,read] using h
+      subst out
+      exact read_fixed_formal_exact a t d read k q
+
+private def readGuardedEnd {n : Nat} {p : Polarity} : Ty (Fin n) p → Option (List (GuardedStep n) × Fin n)
+  | .param i => some ([],i)
+  | .record (.cons label payload .nil) => (readGuardedEnd payload).map fun (steps,i) => (.field label::steps,i)
+  | .arrow domain out => do
+    let formal ← readFormal domain
+    let (steps,i) ← readGuardedEnd out
+    some (.call formal::steps,i)
+  | _ => none
+
+private theorem read_guarded_end_exact {n : Nat} (a : Assignment n) {p : Polarity}
+    (t : Ty (Fin n) p) (steps : List (GuardedStep n)) (i : Fin n)
+    (read : readGuardedEnd t = some (steps,i)) :
+    ∀ c k q, Probe.holdsAt c k (t.subst a) q ↔
+      Probe.holdsAt c k (buildGuarded a p steps (a p i)) q := by
+  have go : ∀ fuel (p : Polarity) (t : Ty (Fin n) p), GroundCheck.nodeCount t < fuel →
+      ∀ steps i, readGuardedEnd t = some (steps,i) →
+      ∀ c k q, Probe.holdsAt c k (t.subst a) q ↔
+        Probe.holdsAt c k (buildGuarded a p steps (a p i)) q := by
+    intro fuel
+    induction fuel with
+    | zero => intro _ _ contradiction; omega
+    | succ fuel ih =>
+      intro p t size steps i read c k q
+      cases t with
+      | param j =>
+        have eq : ([] : List (GuardedStep n)) = steps ∧ j=i := by simpa [readGuardedEnd] using read
+        obtain ⟨rfl,rfl⟩ := eq
+        exact Iff.rfl
+      | arrow domain out =>
+        cases formal : readFormal domain with
+        | none => simp [readGuardedEnd,formal] at read
+        | some arg =>
+          cases below : readGuardedEnd out with
+          | none => simp [readGuardedEnd,formal,below] at read
+          | some plan =>
+            obtain ⟨tail,j⟩ := plan
+            have eq : GuardedStep.call arg :: tail = steps ∧ j=i := by
+              simpa [readGuardedEnd,formal,below] using read
+            obtain ⟨rfl,rfl⟩ := eq
+            have small : GroundCheck.nodeCount out < fuel := by
+              simp only [GroundCheck.nodeCount] at size
+              omega
+            cases q with
+            | call val probe =>
+              cases k with
+              | zero =>
+                change (True ∧ Probe.holdsAt c 0 (out.subst a) probe) ↔
+                  (True ∧ Probe.holdsAt c 0 (buildGuarded a p tail (a p j)) probe)
+                exact and_congr Iff.rfl (ih _ out small _ _ below c 0 probe)
+              | succ k =>
+                change ((∀ test, Probe.holdsAt CastTable.empty k (domain.subst a) test →
+                    Probe.holdsAt c k val test) ∧ Probe.holdsAt c (k+1) (out.subst a) probe) ↔
+                  ((∀ test, Probe.holdsAt CastTable.empty k (arg.value a p.flip) test →
+                    Probe.holdsAt c k val test) ∧
+                    Probe.holdsAt c (k+1) (buildGuarded a p tail (a p j)) probe)
+                apply and_congr _ (ih _ out small _ _ below c (k+1) probe)
+                constructor
+                · intro path test needed
+                  exact path test ((read_formal_exact a domain arg formal k test).mpr needed)
+                · intro path test needed
+                  exact path test ((read_formal_exact a domain arg formal k test).mp needed)
+            | _ => cases k <;> exact Iff.rfl
+      | record fields =>
+        cases fields with
+        | nil => simp [readGuardedEnd] at read
+        | cons label payload rest =>
+          cases rest with
+          | cons => simp [readGuardedEnd] at read
+          | nil =>
+            cases below : readGuardedEnd payload with
+            | none => simp [readGuardedEnd,below] at read
+            | some plan =>
+              obtain ⟨tail,j⟩ := plan
+              have eq : GuardedStep.field label :: tail = steps ∧ j=i := by
+                simpa [readGuardedEnd,below] using read
+              obtain ⟨rfl,rfl⟩ := eq
+              have small : GroundCheck.nodeCount payload < fuel := by
+                simp only [GroundCheck.nodeCount,GroundCheck.fieldCount] at size
+                omega
+              cases q with
+              | field tag probe =>
+                simp only [buildGuarded,Ty.subst,RecordTy.subst,CastExtension.holds_field,CastExtension.fieldAt]
+                by_cases same : label=tag <;> simp [same,ih _ payload small _ _ below _ _ _]
+              | _ => cases k <;> exact Iff.rfl
+      | _ => simp [readGuardedEnd] at read
+  exact go _ p t (Nat.lt_succ_self _) steps i read
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+private inductive WrittenOutputRow (n : Nat) where
+  | cap (i : Fin n) (value : MonoTy) (acceptance : Bool)
+  | edge (value : GuardedOutputArc n) (acceptance : Bool)
+  | hard (i : Fin n) (need : Demand)
+
+private def WrittenOutputRow.bound {n : Nat} : WrittenOutputRow n → Bound (Fin n)
+  | .cap i value mode => capBound (i,value) mode
+  | .edge arc mode => arcBound arc mode
+  | .hard i d => hardBound (i,d)
+
+private def readOutputRow {n : Nat} : Bound (Fin n) → Option (WrittenOutputRow n)
+  | .accepts p d =>
+    match slotName p with
+    | none => do
+      let src ← CloseWrittenType.close p
+      let j ← slotName d
+      some (.cap j src true)
+    | some i =>
+      match CloseWrittenType.close d with
+      | some closed => some (.hard i closed)
+      | none => (readGuardedEnd d).map fun (path,j) => .edge ⟨i,path,j⟩ true
+  | .subtype p q =>
+    match slotName p with
+    | none => do
+      let src ← CloseWrittenType.close p
+      let j ← slotName q
+      some (.cap j src false)
+    | some i =>
+      match readGuardedEnd q with
+      | some (path,j) => some (.edge ⟨i,path,j⟩ false)
+      | none => do
+        let closed ← CloseWrittenType.close q
+        let ann ← BoundlessLet.read closed
+        some (.hard i (ann.toTy .demand))
+
+private theorem read_output_row_exact {n : Nat} (a : Assignment n) (r : Bound (Fin n))
+    (decoded : WrittenOutputRow n) (read : readOutputRow r = some decoded) :
+    Apply.Holds a decoded.bound ↔ Apply.Holds a r := by
+  cases r with
+  | accepts p d =>
+    cases left : slotName p with
+    | none =>
+      cases closed : CloseWrittenType.close p <;> cases right : slotName d <;>
+        simp [readOutputRow,left,closed,right] at read
+      subst decoded
+      rw [slot_name_exact right]
+      simp [WrittenOutputRow.bound,capBound,Apply.Holds,Ty.subst,
+        MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed a]
+    | some i =>
+      cases closed : CloseWrittenType.close d with
+      | some inner =>
+        have eq : WrittenOutputRow.hard i inner = decoded := by simpa [readOutputRow,left,closed] using read
+        subst decoded
+        rw [slot_name_exact left]
+        simp [WrittenOutputRow.bound,hardBound,Apply.Holds,Ty.subst,
+          MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed a]
+      | none =>
+        cases endRead : readGuardedEnd d with
+        | none => simp [readOutputRow,left,closed,endRead] at read
+        | some plan =>
+          obtain ⟨steps,j⟩ := plan
+          have eq : WrittenOutputRow.edge ⟨i,steps,j⟩ true = decoded := by
+            simpa [readOutputRow,left,closed,endRead] using read
+          subst decoded
+          rw [slot_name_exact left]
+          change Accepts CastTable.empty (a .producer i)
+              ((writeGuarded .demand steps (.param j)).subst a) ↔
+            Accepts CastTable.empty (a .producer i) (d.subst a)
+          rw [subst_guarded]
+          exact forall_congr' fun k => forall_congr' fun q =>
+            imp_congr ((read_guarded_end_exact a d steps j endRead _ _ _).symm) Iff.rfl
+  | subtype p q =>
+    cases left : slotName p with
+    | none =>
+      cases closed : CloseWrittenType.close p <;> cases right : slotName q <;>
+        simp [readOutputRow,left,closed,right] at read
+      subst decoded
+      rw [slot_name_exact right]
+      simp [WrittenOutputRow.bound,capBound,Apply.Holds,Ty.subst,
+        MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed a]
+    | some i =>
+      cases endRead : readGuardedEnd q with
+      | some plan =>
+        obtain ⟨steps,j⟩ := plan
+        have eq : WrittenOutputRow.edge ⟨i,steps,j⟩ false = decoded := by
+          simpa [readOutputRow,left,endRead] using read
+        subst decoded
+        rw [slot_name_exact left]
+        change Subtype (a .producer i) ((writeGuarded .producer steps (.param j)).subst a) ↔
+          Subtype (a .producer i) (q.subst a)
+        rw [subst_guarded]
+        have same := read_guarded_end_exact a q steps j endRead
+        constructor
+        · intro sub c d holds
+          exact sub c d (fun k probe need => (same c k probe).mp (holds k probe need))
+        · intro sub c d holds
+          exact sub c d (fun k probe need => (same c k probe).mpr (holds k probe need))
+      | none =>
+        cases closed : CloseWrittenType.close q with
+        | none => simp [readOutputRow,left,endRead,closed] at read
+        | some target =>
+          cases annRead : BoundlessLet.read target with
+          | none => simp [readOutputRow,left,endRead,closed,annRead] at read
+          | some ann =>
+            have same : WrittenOutputRow.hard i (ann.toTy .demand) = decoded := by
+              simpa [readOutputRow,left,endRead,closed,annRead] using read
+            subst decoded
+            rw [slot_name_exact left]
+            change Accepts CastTable.empty (a .producer i) ((MonomorphicCtor.liftClosed _).subst a) ↔
+              Subtype (a .producer i) (q.subst a)
+            rw [MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed a,
+              ← BoundlessLet.reads_exact target ann annRead]
+            exact (subtype_to_rigid_iff _ _).symm
+
+private def OutputNetwork.prepend {n : Nat} (row : WrittenOutputRow n) (g : OutputNetwork n) :
+    OutputNetwork n :=
+  match row with
+  | .cap i p m => {g with seeds := ((i,p),m)::g.seeds}
+  | .edge arc m => {g with arcs := (arc,m)::g.arcs}
+  | .hard i d => {g with hard := (i,d)::g.hard}
+
+private theorem prepend_output_rows {n : Nat} (a : Assignment n) (r : WrittenOutputRow n)
+    (g : OutputNetwork n) :
+    (∀ row ∈ (g.prepend r).bounds, Apply.Holds a row) ↔
+      Apply.Holds a r.bound ∧ ∀ row ∈ g.bounds, Apply.Holds a row := by
+  have member (q : Bound (Fin n)) : q ∈ (g.prepend r).bounds ↔ q = r.bound ∨ q ∈ g.bounds := by
+    cases r <;> simp only [OutputNetwork.prepend,OutputNetwork.bounds,WrittenOutputRow.bound,
+      List.map_cons,List.mem_append,List.mem_cons,or_assoc,or_left_comm,or_comm]
+  simp only [member,or_imp,forall_and,forall_eq]
+
+private def readOutputRows {n : Nat} : List (Bound (Fin n)) → Option (OutputNetwork n)
+  | [] => some ⟨[],[],[]⟩
+  | r::rest => do
+    let code ← readOutputRow r
+    let later ← readOutputRows rest
+    some (later.prepend code)
+
+private theorem read_output_rows_exact {n : Nat} (a : Assignment n)
+    (rows : List (Bound (Fin n))) (g : OutputNetwork n) (read : readOutputRows rows = some g) :
+    (∀ r ∈ g.bounds, Apply.Holds a r) ↔ ∀ r ∈ rows, Apply.Holds a r := by
+  induction rows generalizing g with
+  | nil =>
+    have eq : (⟨[],[],[]⟩ : OutputNetwork n) = g := Option.some.inj read
+    subst g
+    simp [OutputNetwork.bounds]
+  | cons r rest ih =>
+    cases head : readOutputRow r <;> cases tail : readOutputRows rest <;>
+      simp [readOutputRows,head,tail] at read
+    subst g
+    rw [prepend_output_rows,read_output_row_exact a _ _ head,ih _ tail]
+    exact List.forall_mem_cons.symm
+
+def readOutputNetwork (s : Scheme) : Option (OutputNetwork s.parameters) :=
+  readOutputRows s.bounds
+
+/-- The reader does not select acceptable models: for every assignment,
+it preserves every written row, and leaves the public body untouched. -/
+theorem read_output_network_instances (s : Scheme) (g : OutputNetwork s.parameters)
+    (read : readOutputNetwork s = some g) (t : MonoTy) :
+    (⟨s.parameters,g.bounds,s.body⟩ : Scheme).Instance t ↔ s.Instance t := by
+  constructor
+  · rintro ⟨a,coherent,rows,body⟩
+    have exactRows := (read_output_rows_exact a _ _ read).mp (fun r mem => by cases r <;> exact rows _ mem)
+    exact ⟨a,coherent,fun r mem => by cases r <;> exact exactRows _ mem,body⟩
+  · rintro ⟨a,coherent,rows,body⟩
+    have exactRows := (read_output_rows_exact a _ _ read).mpr (fun r mem => by cases r <;> exact rows _ mem)
+    exact ⟨a,coherent,fun r mem => by cases r <;> exact exactRows _ mem,body⟩
+
+def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
+  (readOutputNetwork s).map checkOutputNetwork
+
+theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
+    (read : checkWrittenOutputGraph s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  cases h : readOutputNetwork s with
+  | none => simp [checkWrittenOutputGraph,h] at read
+  | some g =>
+    have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,h] using read
+    rw [← eq,check_output_network_exact g s.body]
+    exact exists_congr (read_output_network_instances s g h)
+
+def checkWrittenOutputFibre (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) : Option Bool :=
+  checkWrittenOutputGraph (externallyFixed s sel base)
+
+theorem check_written_output_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) (outer : OutsideCoherent sel base) (answer : Bool)
+    (read : checkWrittenOutputFibre s sel base = some answer) :
+    answer = true ↔ ∃ a, keepsOutside sel base a ∧ Model (facts s) a := by
+  rw [check_written_output_graph_exact _ _ read]
+  constructor
+  · rintro ⟨t,certified⟩
+    obtain ⟨a,fixed,model,_⟩ := (externally_fixed_instance_exact s sel base outer t).mp certified
+    exact ⟨a,fixed,model⟩
+  · rintro ⟨a,fixed,model⟩
+    exact ⟨_,(externally_fixed_instance_exact s sel base outer _).mpr ⟨a,fixed,model,rfl⟩⟩
+
+#print axioms readOutputNetwork
+#print axioms read_output_network_instances
+#print axioms checkWrittenOutputGraph
+#print axioms check_written_output_graph_exact
+#print axioms check_written_output_fibre_exact
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+open ProjectionGraph.SignedPaths (ClosedCallDomain)
+
+/-- Every closed producer has an exact finite mirror for its **empty**
+observations. Thus empty observation inclusion is a consequence of
+the frozen all-cast subtype order, not a replacement for it. -/
+theorem subtype_keeps_empty_observations {p q : MonoTy} (h : Subtype p q)
+    (k : Nat) (obs : Probe) (found : Probe.holdsAt CastTable.empty k q obs) :
+    Probe.holdsAt CastTable.empty k p obs := by
+  let view := ClosedCallDomain.normalize q
+  have same (k : Nat) (obs : Probe) : Probe.holdsAt CastTable.empty k q obs ↔
+      Probe.holdsAt CastTable.empty k (view.ty .demand) obs :=
+    (ClosedCallDomain.normalize_observations _ k obs).trans (view.paired _ k obs)
+  exact h CastTable.empty _ (fun k obs seen => (same k obs).mpr seen) k obs
+    ((same k obs).mp found)
+
+/-- The reconstructed pair is maximal in empty observations, separately
+at both ports, among all assignments satisfying the original rows.
+It is not a claim about all-cast maximality or a principal instance. -/
+theorem output_network_observation_maximum {n : Nat} (g : OutputNetwork n)
+    (a : Assignment n) (coherent : Intro.Compatible a)
+    (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
+    (p : Polarity) (i : Fin n) (k : Nat) (obs : Probe)
+    (seen : Probe.holdsAt CastTable.empty k (a p i) obs) :
+    Probe.holdsAt CastTable.empty k (solveOutputNetwork g p i) obs := by
+  cases p with
+  | producer =>
+    apply (paired_lowers_observations _ _ _).mpr
+    intro p arrives
+    exact subtype_keeps_empty_observations
+      ((arrives_producer _ _ _).mp (every_arrival_in_model g coherent valid arrives)) k obs seen
+  | demand =>
+    apply ((atPort g i true).paired _ _ _).mp
+    apply (paired_lowers_observations _ _ _).mpr
+    intro p arrives
+    exact (arrives_demand _ _ _).mp (every_arrival_in_model g coherent valid arrives) k obs seen
+
+#print axioms subtype_keeps_empty_observations
+#print axioms output_network_observation_maximum
+
+end Yulang.Goal.ConstraintLanguage
+

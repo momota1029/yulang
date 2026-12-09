@@ -766,3 +766,59 @@ theorem replacing_the_bottom_tail_closes_no_finite_cycle :
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
 
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+/-- Test the literal statement from the original public self-application
+entry, and independently decide that exact returned scheme. -/
+theorem original_self_application_scheme_uses_guarded_decision :
+    Impl.infer ⟨[],[]⟩ LexicalWitness.selfApplication = .ok LexicalWitness.selfScheme ∧
+    checkWrittenOutputGraph LexicalWitness.selfScheme = some true ∧
+    LexicalWitness.selfScheme.Instance (.arrow (.inter .int (.arrow .int .bool)) .bool) :=
+  ⟨Impl.keepBase _ _ _ rfl,by decide +kernel,LexicalWitness.self_application_has_finite_instance⟩
+
+theorem written_nested_output_modes :
+    checkWrittenOutputGraph (nestedOutputScheme false .never .bool) = some true ∧
+    checkWrittenOutputGraph (nestedOutputScheme true .never .bool) = some false ∧
+    checkWrittenOutputGraph (nestedOutputScheme false .any .bool) = some false := by decide +kernel
+
+theorem output_only_check_misses_the_open_argument_guard :
+    detectsOutputConflict (nestedOutputScheme true .never .bool) = false ∧
+    checkWrittenOutputGraph (nestedOutputScheme true .never .bool) = some false := by decide +kernel
+
+private def atomicAlternatives : OutputNetwork 1 :=
+  ⟨[((0,.int),false),((0,.bool),false)],[],[]⟩
+
+/-- The chosen observational maximum is not a valid replacement of the
+scheme's returned type. This failure occurs already with two atoms,
+at a nonempty cast table. -/
+theorem canonical_output_instance_need_not_cover_every_instance :
+    solveOutputNetwork atomicAlternatives .producer 0 = .any ∧
+      (⟨1,atomicAlternatives.bounds,.param 0⟩ : Scheme).Instance (.union .int .bool) ∧
+      ¬ Subtype (solveOutputNetwork atomicAlternatives .producer 0) (.union .int .bool) := by
+  let tree : AtomUnionOrder.AtomTree := .fork (.atom .int) (.atom .bool)
+  have canonical : solveOutputNetwork atomicAlternatives .producer 0 = .any := by decide +kernel
+  refine ⟨canonical,?_,?_⟩
+  · let a : Assignment 1 := fun p _ => match p with
+      | .producer => .union .int .bool
+      | .demand => .never
+    refine ⟨a,fun _ c k q _ => FunctionOrder.neverProbe c k q,?_,rfl⟩
+    intro b used
+    change b ∈ [Bound.subtype .int (.param (0 : Fin 1)),Bound.subtype .bool (.param (0 : Fin 1))] at used
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at used
+    rcases used with rfl | rfl
+    · exact AtomUnionOrder.atom_member_subtype tree .int (by decide)
+    · exact AtomUnionOrder.atom_member_subtype tree .bool (by decide)
+  · rw [canonical]
+    intro bad
+    exact Bool.false_ne_true ((AtomUnionOrder.check_exact .any tree).mpr bad)
+
+#print axioms original_self_application_scheme_uses_guarded_decision
+#print axioms written_nested_output_modes
+#print axioms output_only_check_misses_the_open_argument_guard
+#print axioms canonical_output_instance_need_not_cover_every_instance
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
