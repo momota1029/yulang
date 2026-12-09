@@ -1418,4 +1418,126 @@ theorem empty_state_can_fill_a_required_record_field :
 #print axioms empty_state_does_not_erase_record_head
 #print axioms empty_state_can_fill_a_required_record_field
 
+namespace HigherOrder
+private abbrev contract (shared : Bool) : Signature := ⟨2,.arrow (.record [(0,.param 0),
+  (1,.arrow (.param 0) (.param 0)),(2,.arrow (.param 0) (.arrow (.arrow (.param 1) .unit) (.param 0))),
+  (3,.arrow (.param 0) (.arrow (if shared then .param 1 else .bool) (.param 0)))]) .unit⟩
+private abbrev env (shared : Bool) (d r : AnnotationTy (Fin 0)) : Env :=
+  ⟨[contract shared,⟨0,.record [(9,.never),(10,.arrow d r),(11,.arrow (if shared then .int else .bool) .never)]⟩],[]⟩
+private abbrev map := Expr.lam (.field (.var 0) 9)
+private abbrev reader := Expr.lam (.field (.var 0) 10)
+private abbrev extra := Expr.lam (.field (.var 0) 11)
+private abbrev choose := Expr.caseE (.lit .unit) [(.wildcard,.var 1),(.wildcard,.var 1)]
+private abbrev argument := Expr.record [(0,.var 2),(1,map),(2,reader),(3,extra)]
+private abbrev body : Expr := .app choose argument
+private abbrev term : Expr := .lam body
+
+private abbrev domain (shared : Bool) : AnnotationTy (Fin 0) :=
+  .arrow (if shared then .int else .any) .unit
+private abbrev innerDemand (shared : Bool) : Demand :=
+  .arrow (if shared then .int else .any) .unit
+private abbrev seedType (shared : Bool) : MonoTy := .record (.cons 9 .never (.cons 10 (.arrow (innerDemand shared) .never) (.cons 11 (.arrow (if shared then .int else .bool) .never) .nil)))
+
+theorem higher_order_state_independently_typed (shared : Bool) :
+    Typing (env shared (domain shared) .never) term (.arrow .any .unit) := by
+  let ctx : List Binding := .parameter .any :: (env shared (domain shared) .never).locals.map Binding.signature
+  let p := seedType shared
+  let d := PolarView.demandView p
+  let bound : Demand := .record (.cons 0 d (.cons 1 (.arrow p d) (.cons 2 (.arrow p (.arrow (.arrow (if shared then .int else .any) .unit) d)) (.cons 3 (.arrow p (.arrow (if shared then .int else .bool) d)) .nil))))
+  let actual : MonoTy := .record (.cons 0 p (.cons 1 (.arrow d p)
+    (.cons 2 (.arrow d (.arrow (innerDemand shared) .never)) (.cons 3 (.arrow d (.arrow (if shared then .int else .bool) .never)) .nil))))
+  let a (i : Fin 2) : MonoTy := if i.val = 0 then p else if shared then .int else .any
+  let assignment : (q : Polarity) → Fin 2 → Ty Empty q := fun q i => match q with
+    | .producer => a i | .demand => PolarView.demandView (a i)
+  have use : Signature.Instance (contract shared) (.arrow bound .unit) := by
+    refine ⟨assignment,fun i => PolarView.demandView_guarantees (a i),?_,?_⟩
+    · intro z hz; exact False.elim (List.not_mem_nil hz)
+    · cases shared <;> rfl
+  have f : LocalTyping [] ctx (.var 1) (.arrow bound .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature use)
+  have selected : LocalTyping [] ctx choose (.arrow bound .unit : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,.var 1),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl f (ArmsTyping.cons (locals := []) rfl f ArmsTyping.nil))
+  have initial : LocalTyping [] ctx (.var 2) p := by
+    cases shared with
+    | false => exact LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance
+        (.record [(9,.never),(10,.arrow (domain false) .never),(11,.arrow .bool .never)])))
+    | true => exact LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance
+        (.record [(9,.never),(10,.arrow (domain true) .never),(11,.arrow .int .never)])))
+  have x : LocalTyping [] (.parameter d::ctx) (.var 0) p :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees p))
+  have stepped : LocalTyping [] ctx map (.arrow d p : MonoTy) :=
+    LocalTyping.lam (LocalTyping.subsume
+      (LocalTyping.field (LocalTyping.subsume x (RecordOrder.singletonProjection _ 9 .never rfl)))
+      (Order.never_is_bottom _))
+  have opened : LocalTyping [] ctx reader (.arrow d (.arrow (innerDemand shared) .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field
+      (LocalTyping.subsume x (RecordOrder.singletonProjection _ 10 _ rfl)))
+  have separate : LocalTyping [] ctx extra (.arrow d (.arrow (if shared then .int else .bool) .never) : MonoTy) :=
+    LocalTyping.lam (LocalTyping.field
+      (LocalTyping.subsume x (RecordOrder.singletonProjection _ 11 _ rfl)))
+  have constructed : LocalTyping [] ctx argument actual :=
+    LocalTyping.record (FieldsTyping.cons initial
+      (FieldsTyping.cons stepped (FieldsTyping.cons opened (FieldsTyping.cons separate FieldsTyping.nil))))
+  exact LocalTyping.lam (LocalTyping.app selected (LocalTyping.check constructed
+    ((GroundCheck.accepts_iff _ _).mp (by cases shared <;> rfl))))
+
+
+
+private def residualFor (shared : Bool) (d r : AnnotationTy (Fin 0)) : Option Scheme :=
+  (SharedSourceChecksC711.raw (env shared d r) term).bind GraphNormalize.working
+
+private def frontier (shared : Bool) : Option (Bool × Bool × Bool) := do
+  let residual ← residualFor shared (domain shared) .never
+  let es ← OpenOutputTrace.readPacket residual
+  let backward := es.any (fun e => match e with | .higherCall .. => true | _ => false)
+  let openUse := es.any (fun e => match e with | .call _ (.slot _) _ => true | _ => false)
+  return (backward,openUse,GraphNormalize.exactOutputGrammar residual)
+
+#guard frontier false == some (true,false,true)
+#guard frontier true == some (true,true,true)
+
+set_option maxRecDepth 8192 in
+/-- In the shared case, the parameter of the function argument is
+also passed as an ordinary argument. It is not grounded separately. -/
+theorem higher_order_source_returns_sound_principal (shared : Bool) :
+    ∃ s, Impl.infer (env shared (domain shared) .never) term = .ok s ∧ (∃ u, s.Instance u) ∧
+      (∀ u, s.Instance u → Typing (env shared (domain shared) .never) term u) ∧
+      ∀ t, Typing (env shared (domain shared) .never) term t → ∃ u, s.Instance u ∧ Subtype u t := by
+  have shape : (residualFor shared (domain shared) .never).any GraphNormalize.exactOutputGrammar = true := by
+    cases shared <;> cbv
+  have plain : MixedMono.Plain (env shared (domain shared) .never) [] term :=
+    (MixedMono.plainCheck_exact _ _ _).mp (by cases shared <;> cbv)
+  refine OpenArrowCycle.exact_output_lambda_returns_principal (env shared (domain shared) .never)
+    body _ plain (higher_order_state_independently_typed shared) ?_
+  intro residual seen
+  have h : residualFor shared (domain shared) .never = some residual := seen
+  simpa [h,Option.any] using shape
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
+/-- A Bool arrives from the negative occurrence, but the same slot
+would then also have to serve an Int-only ordinary call. -/
+theorem higher_order_incompatible_shared_argument_has_no_type :
+    ¬ ∃ t, Typing (env true (.arrow .bool .unit) .never) term t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · exact lifts_trace_residual _ _ false (by cbv)
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
+theorem higher_order_bad_fixed_result_has_no_type :
+    ¬ ∃ t, Typing (env false (.arrow .any .never) .never) term t := by
+  apply GraphRuntimeC712.rejected_raw_has_no_typing
+  · exact (MixedMono.plainCheck_exact _ _ _).mp (by cbv)
+  · exact lifts_trace_residual _ _ false (by cbv)
+
+#print axioms higher_order_state_independently_typed
+#print axioms higher_order_source_returns_sound_principal
+#print axioms higher_order_incompatible_shared_argument_has_no_type
+#print axioms higher_order_bad_fixed_result_has_no_type
+
+end HigherOrder
+
 end Yulang.Goal.MixedArrowCycle
