@@ -905,13 +905,14 @@ private def negativeGuardScheme : Scheme :=
   ⟨2,[.accepts (.arrow (.arrow .int .bool) .never) (.param 0),
     .accepts (.param 0) (.arrow (.arrow (.param 1) .bool) (.param 0))],.param 0⟩
 
-/-- One open contravariant occurrence is not silently treated as two
-crossings. Unsupported polarity returns no decision, not rejection. -/
-theorem one_negative_crossing_remains_open :
-    checkWrittenOutputGraph negativeGuardScheme = none := by decide +kernel
+/-- The previously open negative occurrence now adds a closed input
+arrival in the same finite solver. It is no longer necessary to freeze
+that slot just to determine that this packet has a model. -/
+theorem one_negative_crossing_now_derives_input :
+    checkWrittenOutputGraph negativeGuardScheme = some true := by decide +kernel
 
 #print axioms two_domain_crossings_use_the_same_solver
-#print axioms one_negative_crossing_remains_open
+#print axioms one_negative_crossing_now_derives_input
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
 
@@ -987,6 +988,47 @@ theorem fixed_negative_input_fibres_original :
 
 #print axioms fixed_negative_input_fibres_are_different
 #print axioms fixed_negative_input_fibres_original
+
+end Yulang.Goal.TwoSymbolicHopsFrontier
+
+
+namespace Yulang.Goal.TwoSymbolicHopsFrontier
+
+open ConstraintLanguage
+
+private def derivativeCascade (lastDemand : Ty (Fin 4) .demand) : Scheme :=
+  let second : Ty (Fin 4) .producer := .arrow (.arrow .bool .int) .never
+  let first : Ty (Fin 4) .producer :=
+    .record (.cons 7 (.arrow (.arrow second .bool) .never) .nil)
+  ⟨4,[
+    .subtype first (.param 0),
+    .accepts (.param 0) (.record (.cons 7 (.arrow (.arrow (.param 1) .bool) (.param 0)) .nil)),
+    .accepts (.param 1) (.arrow (.arrow (.param 2) .int) (.param 1)),
+    .accepts (.param 2) (.param 3),
+    .accepts (.param 3) lastDemand
+  ],.param 3⟩
+
+/-- The original closed source appears only at the first slot. A negative
+arrival from the first call becomes the producer of the second call; that
+call's input derivative forces Bool in the final signed component. -/
+theorem nested_input_derivative_cascade_decides :
+    checkWrittenOutputGraph (derivativeCascade .bool) = some true ∧
+    checkWrittenOutputGraph (derivativeCascade .int) = some false := by decide +kernel
+
+theorem nested_input_derivative_cascade_original :
+    (∃ t, (derivativeCascade .bool).Instance t) ∧ ¬ ∃ t, (derivativeCascade .int).Instance t := by
+  refine ⟨(check_written_output_graph_exact _ _ nested_input_derivative_cascade_decides.1).mp rfl,?_⟩
+  intro impossible
+  exact Bool.false_ne_true ((check_written_output_graph_exact _ _ nested_input_derivative_cascade_decides.2).mpr impossible)
+
+theorem nested_input_derivative_cascade_witness :
+    ((readOutputNetwork (derivativeCascade .bool)).map
+      (fun net => solveOutputNetwork net .producer (show Fin (derivativeCascade .bool).parameters from (3 : Fin 4)))) = some .bool :=
+  by decide +kernel
+
+#print axioms nested_input_derivative_cascade_decides
+#print axioms nested_input_derivative_cascade_original
+#print axioms nested_input_derivative_cascade_witness
 
 end Yulang.Goal.TwoSymbolicHopsFrontier
 

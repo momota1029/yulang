@@ -2983,12 +2983,12 @@ section
 set_option linter.unusedSimpArgs false
 
 /-- One closed side is an invariant, independent of the polarity. -/
-private inductive ArgCheck (n : Nat) where
+inductive ArgCheck (n : Nat) where
   | ground (source : MonoTy) (need : Demand)
   | upper (i : Fin n) (need : Demand)
   | lower (i : Fin n) (source : MonoTy)
 
-private abbrev ComparisonPlan (n : Nat) := Option (List (ArgCheck n))
+abbrev ComparisonPlan (n : Nat) := Option (List (ArgCheck n))
 
 private def andPlan {n : Nat} (l r : ComparisonPlan n) : ComparisonPlan n := do
   let l ← l
@@ -3053,16 +3053,16 @@ private def compareNegFields {n : Nat} :
 termination_by structural cap => cap
 end
 
-private def generalCompile {n : Nat} (s : Ty (Fin n) .producer) (d : Demand) : ComparisonPlan n :=
+def generalCompile {n : Nat} (s : Ty (Fin n) .producer) (d : Demand) : ComparisonPlan n :=
   comparePos (GroundCheck.nodeCount s + GroundCheck.nodeCount d + 1) s d
 
 
-private def ArgCheck.Holds {n : Nat} (a : Lexical.Assignment n) : ArgCheck n → Prop
+def ArgCheck.Holds {n : Nat} (a : Lexical.Assignment n) : ArgCheck n → Prop
   | .ground x d => Accepts CastTable.empty x d
   | .upper i d => Accepts CastTable.empty (a .producer i) d
   | .lower i x => Accepts CastTable.empty x (a .demand i)
 
-private def PlanOK {n : Nat} (a : Lexical.Assignment n) (p : ComparisonPlan n) : Prop :=
+def PlanOK {n : Nat} (a : Lexical.Assignment n) (p : ComparisonPlan n) : Prop :=
   ∃ xs, p = some xs ∧ ∀ c ∈ xs, c.Holds a
 
 private theorem empty_plan {n : Nat} (a : Lexical.Assignment n) : PlanOK a (some []) := by
@@ -3087,7 +3087,7 @@ private def RowOK {α β : Type} (src : RecordTy α .producer) (target : RecordT
   ∀ l d, readField target l = some d → l ∉ seen →
     ∃ v, readField src l = some v ∧ Accepts CastTable.empty (value v) (need d)
 
-private theorem readField_closed {p : Polarity} (fields : RecordTy Empty p) (label : Nat) :
+theorem readField_closed {p : Polarity} (fields : RecordTy Empty p) (label : Nat) :
     readField fields label = CastExtension.fieldAt fields label := by
   apply RecordTy.rec (motive_1 := fun _ _ => True)
     (motive_2 := fun _ fs => readField fs label = CastExtension.fieldAt fs label)
@@ -3415,14 +3415,14 @@ mutual
   termination_by fuel
 end
 
-private theorem general_compile_exact {n : Nat} (a : Lexical.Assignment n)
+theorem general_compile_exact {n : Nat} (a : Lexical.Assignment n)
     (s : Ty (Fin n) .producer) (d : Demand) :
     PlanOK a (generalCompile s d) ↔ Accepts CastTable.empty (s.subst a) d :=
   positive_exact a _ _ _ (Nat.lt_succ_self _)
 
 #print axioms general_compile_exact
 mutual
-private def sourceSubterms : {p : Polarity} → Ty Empty p → List MonoTy
+def sourceSubterms : {p : Polarity} → Ty Empty p → List MonoTy
   | .producer, t@(.arrow d r) => t :: (sourceSubterms d ++ sourceSubterms r)
   | .producer, t@(.union l r) => t :: (sourceSubterms l ++ sourceSubterms r)
   | .producer, t@(.record fields) => t :: fieldSubterms fields
@@ -3433,16 +3433,16 @@ private def sourceSubterms : {p : Polarity} → Ty Empty p → List MonoTy
   | .demand, _ => []
 termination_by structural _ t => t
 
-private def fieldSubterms : {p : Polarity} → RecordTy Empty p → List MonoTy
+def fieldSubterms : {p : Polarity} → RecordTy Empty p → List MonoTy
   | _, .nil => []
   | _, .cons _ x rest => sourceSubterms x ++ fieldSubterms rest
 termination_by structural _ row => row
 end
 
-private theorem subterm_self (t : MonoTy) : t ∈ sourceSubterms t := by
+theorem subterm_self (t : MonoTy) : t ∈ sourceSubterms t := by
   cases t <;> simp [sourceSubterms]
 
-private theorem adopt_field {p : Polarity} (fs : RecordTy Empty p) (label : Nat)
+theorem adopt_field {p : Polarity} (fs : RecordTy Empty p) (label : Nat)
     (out : Ty Empty p) (h : readField fs label = some out) :
     sourceSubterms out ⊆ fieldSubterms fs := by
   revert label out h
@@ -3461,7 +3461,7 @@ private theorem adopt_field {p : Polarity} (fs : RecordTy Empty p) (label : Nat)
       exact fun _ ok => List.mem_append_right _ (there ok)
   all_goals intros; trivial
 
-private theorem subterms_transitive {p : Polarity} (x : Ty Empty p) :
+theorem subterms_transitive {p : Polarity} (x : Ty Empty p) :
     ∀ y ∈ sourceSubterms x, sourceSubterms y ⊆ sourceSubterms x := by
   apply Ty.rec (motive_1 := fun _ t => ∀ y ∈ sourceSubterms t, sourceSubterms y ⊆ sourceSubterms t)
     (motive_2 := fun _ fs => ∀ y ∈ fieldSubterms fs, sourceSubterms y ⊆ fieldSubterms fs) (t := x)
@@ -3506,7 +3506,7 @@ private theorem subterms_transitive {p : Polarity} (x : Ty Empty p) :
     intro p
     cases p <;> simp [sourceSubterms]
 
-private def LowerOK {n : Nat} (p : ComparisonPlan n) (allowed : List MonoTy) : Prop :=
+def LowerOK {n : Nat} (p : ComparisonPlan n) (allowed : List MonoTy) : Prop :=
   ∀ i t, ArgCheck.lower i t ∈ p.getD [] → t ∈ allowed
 
 private theorem lower_mono {n : Nat} (p : ComparisonPlan n) (small big : List MonoTy)
@@ -3670,7 +3670,7 @@ mutual
   termination_by fuel
 end
 
-private theorem general_compile_finite {n : Nat} (s : Ty (Fin n) .producer) (d : Demand) :
+theorem general_compile_finite {n : Nat} (s : Ty (Fin n) .producer) (d : Demand) :
     LowerOK (generalCompile s d) (sourceSubterms d) := positive_uses _ _ _
 
 #print axioms general_compile_finite

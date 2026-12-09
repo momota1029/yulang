@@ -9461,15 +9461,224 @@ end Yulang.Goal.ConstraintLanguage
 
 namespace Yulang.Goal.ConstraintLanguage
 
+/- A cap can be a synthesized union after projecting several producer
+branches. Its individual branches still come from the original closed
+input. This is the finite support needed for a worklist that also
+introduces input derivatives. -/
+mutual
+  def writtenOutputs : {p : Polarity} → Ty Empty p → List MonoTy
+    | .producer,.union l r => writtenOutputs l ++ writtenOutputs r
+    | .producer,t@(.arrow _ out) => t :: writtenOutputs out
+    | .producer,t@(.record row) => t :: writtenOutputFields row
+    | .producer,t => [t]
+    | .demand,_ => []
+  termination_by structural _ t => t
+
+  private def writtenOutputFields : {p : Polarity} → RecordTy Empty p → List MonoTy
+    | .producer,.cons _ t rest => writtenOutputs t ++ writtenOutputFields rest
+    | _,_ => []
+  termination_by structural _ row => row
+end
+
+private theorem written_field_outputs (row : RecordTy Empty .producer) (label : Nat)
+    (payload : MonoTy) (found : CastExtension.fieldAt row label = some payload) :
+    writtenOutputs payload ⊆ writtenOutputFields row := by
+  revert payload found
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun p fs => match p with
+      | .demand => True
+      | .producer => ∀ (value : MonoTy), CastExtension.fieldAt fs label = some value →
+          writtenOutputs value ⊆ writtenOutputFields fs) (t := row)
+  all_goals try (intros; exact True.intro)
+  case nil =>
+    intro p; cases p
+    · intro payload found; simp [CastExtension.fieldAt] at found
+    · trivial
+  case cons =>
+    intro p key value rest _ ih
+    cases p with
+    | demand => trivial
+    | producer =>
+      intro payload found piece member
+      by_cases same : key=label
+      · have eq : value=payload := by simpa [CastExtension.fieldAt,same] using found
+        subst payload
+        exact List.mem_append_left _ member
+      · have after : CastExtension.fieldAt rest label = some payload := by
+          simpa [CastExtension.fieldAt,same] using found
+        exact List.mem_append_right _ (ih payload after member)
+
+private theorem field_output_support (p child : MonoTy) (label : Nat)
+    (found : producerField p label = some child) :
+    writtenOutputs child ⊆ writtenOutputs p := by
+  cases p with
+  | param i => exact nomatch i
+  | never =>
+    cases found
+    exact fun _ h => h
+  | record row =>
+    exact fun _ h => List.mem_cons_of_mem _ (written_field_outputs row label child found h)
+  | union l r =>
+    cases left : producerField l label <;> cases right : producerField r label <;>
+      simp [producerField,andProducer,left,right] at found
+    subst child
+    intro piece has
+    rcases List.mem_append.mp has with x | y
+    · exact List.mem_append_left _ (field_output_support l _ _ left x)
+    · exact List.mem_append_right _ (field_output_support r _ _ right y)
+  | _ => simp [producerField] at found
+termination_by sizeOf p
+
+private theorem call_output_support (p : MonoTy) (shape : CallProfile)
+    (found : callProfile p = some shape) :
+    writtenOutputs shape.output ⊆ writtenOutputs p := by
+  cases p with
+  | param i => exact nomatch i
+  | never =>
+    cases found
+    exact fun _ h => h
+  | arrow dom out =>
+    cases found
+    exact fun _ h => List.mem_cons_of_mem _ h
+  | union l r =>
+    cases left : callProfile l <;> cases right : callProfile r <;> simp [callProfile,left,right] at found
+    cases found
+    intro piece has
+    rcases List.mem_append.mp has with a | b
+    · exact List.mem_append_left _ (call_output_support l _ left a)
+    · exact List.mem_append_right _ (call_output_support r _ right b)
+  | _ => simp [callProfile] at found
+termination_by sizeOf p
+
+private theorem step_output_support (p q : MonoTy) (s : OutputStep)
+    (known : projectOutput p s = some q) :
+    writtenOutputs q ⊆ writtenOutputs p := by
+  cases s with
+  | field l => exact field_output_support p q l known
+  | result =>
+    cases h : callProfile p with
+    | none => simp [projectOutput,h] at known
+    | some shape =>
+      have eq : shape.output=q := by simpa [projectOutput,h] using known
+      subst q
+      exact call_output_support p shape h
+
+theorem walk_output_support (p q : MonoTy) (path : OutputPath)
+    (known : walkOutput p path = some q) :
+    writtenOutputs q ⊆ writtenOutputs p := by
+  induction path generalizing p with
+  | nil =>
+    have eq : p=q := Option.some.inj known
+    subst q
+    exact fun _ member => member
+  | cons step rest ih =>
+    cases found : projectOutput p step with
+    | none => simp [walkOutput,found] at known
+    | some child =>
+      have after : walkOutput child rest = some q := by simpa [walkOutput,found] using known
+      exact fun _ member => step_output_support p child step found (ih child after member)
+
+theorem cap_inventory_written_support {n : Nat} (arcs : List (OutputArc n)) (seeds : List (Fin n × MonoTy))
+    (i : Fin n) (child : MonoTy) (arrived : (i,child) ∈ capInventory arcs seeds) :
+    ∃ j root, (j,root) ∈ seeds ∧ writtenOutputs child ⊆ writtenOutputs root := by
+  obtain ⟨_,j,p,path,root,_,known⟩ := (cap_inventory_exact _ _ _ _).mp arrived
+  exact ⟨j,p,root,walk_output_support p child path known⟩
+
+#print axioms walk_output_support
+#print axioms cap_inventory_written_support
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+private def outputLeavesAux : {p : Polarity} → Ty Empty p → List MonoTy
+  | .producer,.union l r => outputLeavesAux l ++ outputLeavesAux r
+  | .producer,t => [t]
+  | .demand,_ => []
+termination_by structural _ t => t
+
+abbrev outputLeaves (p : MonoTy) : List MonoTy := outputLeavesAux p
+
+theorem output_leaves_observations (p : MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k p q ↔ ∀ branch ∈ outputLeaves p, Probe.holdsAt c k branch q := by
+  cases p with
+  | union l r =>
+    rw [DemandContainment.union_probe,output_leaves_observations l,output_leaves_observations r]
+    simp only [outputLeaves,outputLeavesAux,List.forall_mem_append]
+  | _ => simp [outputLeaves,outputLeavesAux]
+termination_by sizeOf p
+
+theorem output_leaves_written (p : MonoTy) : outputLeaves p ⊆ writtenOutputs p := by
+  cases p with
+  | union l r =>
+    intro q isLeaf
+    rcases List.mem_append.mp isLeaf with left | right
+    · exact List.mem_append_left _ (output_leaves_written l left)
+    · exact List.mem_append_right _ (output_leaves_written r right)
+  | param i => exact nomatch i
+  | _ =>
+    intro q isLeaf
+    simp [outputLeaves,outputLeavesAux] at isLeaf
+    subst q
+    simp [writtenOutputs]
+termination_by sizeOf p
+
+private theorem join_lower_observations (ls : List MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (joinLower ls) q ↔ ∀ p ∈ ls, Probe.holdsAt c k p q := by
+  induction ls with
+  | nil => exact ⟨fun _ _ absent => False.elim (List.not_mem_nil absent),
+      fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | cons head rest ih =>
+    rw [joinLower,DemandContainment.union_probe,ih]
+    simp only [List.forall_mem_cons]
+
+/-- Represent the leaf set in the order of one fixed finite pool. Projection
+can synthesize unions, but their canonical representatives are determined
+by subsets of the written pool, not by fresh finite types of arbitrary size. -/
+def outputCapFromPool (pool : List MonoTy) (p : MonoTy) : MonoTy :=
+  joinLower (pool.filter fun t => (outputLeaves p).contains t)
+
+theorem output_cap_pool_exact (pool : List MonoTy) (p : MonoTy)
+    (support : outputLeaves p ⊆ pool) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (outputCapFromPool pool p) q ↔ Probe.holdsAt c k p q := by
+  rw [outputCapFromPool,join_lower_observations,output_leaves_observations]
+  constructor
+  · intro all branch seen
+    exact all branch (List.mem_filter.mpr ⟨support seen,List.contains_iff_mem.mpr seen⟩)
+  · intro all branch seen
+    exact all branch (List.contains_iff_mem.mp (List.mem_filter.mp seen).2)
+
+theorem inventory_cap_common_pool {n : Nat} (arcs : List (OutputArc n)) (seeds : List (Fin n × MonoTy))
+    (i : Fin n) (child : MonoTy) (arrived : (i,child) ∈ capInventory arcs seeds) :
+    ∀ c k q, Probe.holdsAt c k (outputCapFromPool (seeds.flatMap (fun p => writtenOutputs p.2)) child) q ↔
+      Probe.holdsAt c k child q := by
+  obtain ⟨j,root,used,sub⟩ := cap_inventory_written_support arcs seeds i child arrived
+  exact output_cap_pool_exact _ child
+    (fun leaf belongs => List.mem_flatMap.mpr ⟨(j,root),used,sub (output_leaves_written child belongs)⟩)
+
+#print axioms outputCapFromPool
+#print axioms output_cap_pool_exact
+#print axioms inventory_cap_common_pool
+
+end Yulang.Goal.ConstraintLanguage
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
 open ProjectionGraph.SignedPaths (ClosedCallDomain)
 
-/-- A call input can be the bottom test, a fixed paired closed type, or
-an unknown slot. A slot's two views are not assumed equal in an existing
-model. They are paired only in the finite assignment we reconstruct. -/
+/-- A call input can be a paired form or an arbitrary written producer.
+Only a paired form is read at an all-cast subtype formal. A slot's
+two views are not assumed equal in an original model; each port
+gets its own observational mirror when we reconstruct an assignment. -/
 inductive OutputFormal (n : Nat) where
   | bottom
   | fixed (type : ClosedCallDomain)
   | slot (index : Fin n)
+  /-- An arbitrary written producer input.  It is read only in a call
+  argument, never as a demand-side subtype formal. -/
+  | mixedInput (term : Ty (Fin n) .producer)
   | template (term : AnnotationTy (Fin n))
       (positive : withoutViews (onlyNegative (fun _ => true)) (term.toTy .producer) = true)
       (negative : withoutViews (onlyPositive (fun _ => true)) (term.toTy .demand) = true)
@@ -9488,6 +9697,9 @@ def OutputFormal.value {n : Nat} (a : Assignment n) (p : Polarity) :
   | .fixed t => t.ty p
   | .slot i => a p i
   | .template term _ _ => (term.toTy p).subst a
+  | .mixedInput term => match p with
+    | .producer => term.subst a
+    | .demand => .any
 
 private def OutputFormal.written {n : Nat} (p : Polarity) :
     OutputFormal n → Ty (Fin n) p
@@ -9495,10 +9707,13 @@ private def OutputFormal.written {n : Nat} (p : Polarity) :
   | .fixed t => MonomorphicCtor.liftClosed (t.ty p)
   | .slot i => .param i
   | .template term _ _ => term.toTy p
+  | .mixedInput term => match p with
+    | .producer => term
+    | .demand => .any
 
 @[simp] private theorem formal_subst {n : Nat} (a : Assignment n) (p : Polarity) (arg : OutputFormal n) :
     (arg.written p).subst a = arg.value a p := by
-  cases arg <;> simp [OutputFormal.written,OutputFormal.value,Ty.subst,MonomorphicCtor.subst_lift_closed]
+  cases p <;> cases arg <;> simp [OutputFormal.written,OutputFormal.value,Ty.subst,MonomorphicCtor.subst_lift_closed]
 
 private def writeGuarded {n : Nat} (p : Polarity) :
     List (GuardedStep n) → Ty (Fin n) p → Ty (Fin n) p
@@ -9559,6 +9774,165 @@ private theorem read_guards_projects {n : Nat} (p : MonoTy) (path : List (Guarde
 
 private def GuardChecks {n : Nat} (a : Assignment n) (checks : List (OutputFormal n × Demand)) : Prop :=
   ∀ f d, (f,d) ∈ checks → Accepts CastTable.empty (f.value a .producer) d
+
+
+private theorem authored_outputs_are_subterms (p : MonoTy) :
+    writtenOutputs p ⊆ OpenOutputTrace.sourceSubterms p := by
+  apply Ty.rec
+    (motive_1 := fun q t => match q with
+      | .producer => writtenOutputs t ⊆ OpenOutputTrace.sourceSubterms t
+      | .demand => True)
+    (motive_2 := fun q fs => match q with
+      | .producer => writtenOutputFields fs ⊆ OpenOutputTrace.fieldSubterms fs
+      | .demand => True) (t := p)
+  case param => intro p name; exact nomatch name
+  case arrow =>
+    intro p d r _ ih
+    cases p
+    · intro z seen
+      rcases List.mem_cons.mp seen with rfl | rest
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (List.mem_append_right _ (ih rest))
+    · trivial
+  case union =>
+    intro l r ihL ihR z seen
+    rcases List.mem_append.mp seen with left | right
+    · exact List.mem_cons_of_mem _ (List.mem_append_left _ (ihL left))
+    · exact List.mem_cons_of_mem _ (List.mem_append_right _ (ihR right))
+  case record =>
+    intro p fs ih
+    cases p
+    · intro z seen
+      rcases List.mem_cons.mp seen with rfl | rest
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih rest)
+    · trivial
+  case inter => intros; trivial
+  case nil => intro p; cases p <;> simp [writtenOutputFields,OpenOutputTrace.fieldSubterms]
+  case cons =>
+    intro p name t rest ihT ihR
+    cases p
+    · intro z seen
+      rcases List.mem_append.mp seen with left | right
+      · exact List.mem_append_left _ (ihT left)
+      · exact List.mem_append_right _ (ihR right)
+    · trivial
+  case int | bool | unit | any | never =>
+    intro p
+    cases p
+    · exact fun _ h => h
+    · trivial
+  case nominal =>
+    intro p family
+    cases p
+    · exact fun _ h => h
+    · trivial
+
+/-- A closed-cap catalogue is downward closed for *both* polarities of
+written subterms, including positive inputs under a negative arrow. -/
+private def CapPoolClosed (pool : List MonoTy) : Prop :=
+  ∀ q ∈ pool, OpenOutputTrace.sourceSubterms q ⊆ pool
+
+private theorem all_output_parts_in_pool (pool : List MonoTy) (closed : CapPoolClosed pool)
+    (p : MonoTy) (leaves : outputLeaves p ⊆ pool) :
+    writtenOutputs p ⊆ pool := by
+  cases p with
+  | param i => exact nomatch i
+  | union l r =>
+    intro q reached
+    rcases List.mem_append.mp reached with left | right
+    · exact all_output_parts_in_pool pool closed l
+        (fun _ seen => leaves (List.mem_append_left _ seen)) left
+    · exact all_output_parts_in_pool pool closed r
+        (fun _ seen => leaves (List.mem_append_right _ seen)) right
+  | _ =>
+    apply List.Subset.trans (authored_outputs_are_subterms _)
+    apply closed
+    apply leaves
+    simp [outputLeaves,outputLeavesAux]
+termination_by sizeOf p
+
+private theorem projected_leaves_in_pool (pool : List MonoTy) (closed : CapPoolClosed pool)
+    (p q : MonoTy) (path : OutputPath) (read : walkOutput p path = some q)
+    (leaves : outputLeaves p ⊆ pool) : outputLeaves q ⊆ pool :=
+  fun _ used => all_output_parts_in_pool pool closed p leaves
+    (walk_output_support p q path read (output_leaves_written q used))
+
+private theorem closed_call_formal_in_pool (pool : List MonoTy) (closed : CapPoolClosed pool)
+    (p : MonoTy) (shape : CallProfile) (read : callProfile p = some shape)
+    (leaves : outputLeaves p ⊆ pool) : OpenOutputTrace.sourceSubterms shape.formal ⊆ pool := by
+  cases p with
+  | param i => exact nomatch i
+  | never =>
+    cases read
+    simp [OpenOutputTrace.sourceSubterms]
+  | arrow formal result =>
+    cases read
+    have root : (.arrow formal result : MonoTy) ∈ pool := leaves List.mem_cons_self
+    exact fun _ seen => closed _ root (List.mem_cons_of_mem _ (List.mem_append_left _ seen))
+  | union l r =>
+    cases hl : callProfile l <;> cases hr : callProfile r <;>
+      simp [callProfile,hl,hr] at read
+    cases read
+    intro q found
+    rcases List.mem_append.mp found with left | right
+    · exact closed_call_formal_in_pool pool closed l _ hl
+        (fun _ seen => leaves (List.mem_append_left _ seen)) left
+    · exact closed_call_formal_in_pool pool closed r _ hr
+        (fun _ seen => leaves (List.mem_append_right _ seen)) right
+  | _ => simp [callProfile] at read
+termination_by sizeOf p
+
+private theorem guards_lie_in_pool {n : Nat} (pool : List MonoTy) (closed : CapPoolClosed pool)
+    (steps : List (GuardedStep n)) (p child : MonoTy) (checks : List (OutputFormal n × Demand))
+    (read : readGuards p steps = some (checks,child)) (leaves : outputLeaves p ⊆ pool) :
+    outputLeaves child ⊆ pool ∧
+      ∀ (check : OutputFormal n × Demand), check ∈ checks → OpenOutputTrace.sourceSubterms check.2 ⊆ pool := by
+  induction steps generalizing p child checks with
+  | nil =>
+    have eq : (([] : List (OutputFormal n × Demand)),p) = (checks,child) := Option.some.inj read
+    cases eq
+    exact ⟨leaves,fun _ none => False.elim (List.not_mem_nil none)⟩
+  | cons step rest ih =>
+    cases step with
+    | field label =>
+      cases next : producerField p label with
+      | none => simp [readGuards,next] at read
+      | some q =>
+        have sub : outputLeaves q ⊆ pool :=
+          projected_leaves_in_pool pool closed p q [.field label] (by simpa [walkOutput,projectOutput] using next) leaves
+        exact ih q child checks (by simpa [readGuards,next] using read) sub
+    | call formal =>
+      cases found : callProfile p with
+      | none => simp [readGuards,found] at read
+      | some view =>
+        have sub : outputLeaves view.output ⊆ pool :=
+          projected_leaves_in_pool pool closed p view.output [.result] (by simp [walkOutput,projectOutput,found]) leaves
+        cases tail : readGuards view.output rest with
+        | none => simp [readGuards,found,tail] at read
+        | some result =>
+          obtain ⟨guards,q⟩ := result
+          have eq : ((formal,view.formal)::guards,q) = (checks,child) := by
+            simpa [readGuards,found,tail] using read
+          obtain ⟨outputs,residual⟩ := ih view.output q guards tail sub
+          cases eq
+          refine ⟨outputs,?_⟩
+          intro here used
+          rcases List.mem_cons.mp used with rfl | inRest
+          · exact closed_call_formal_in_pool pool closed p view found leaves
+          · exact residual _ inRest
+
+theorem compiled_input_lower_belongs_to_written_pool {n : Nat} (pool : List MonoTy) (closed : CapPoolClosed pool)
+    (steps : List (GuardedStep n)) (p child : MonoTy) (checks : List (OutputFormal n × Demand))
+    (read : readGuards p steps = some (checks,child)) (leaves : outputLeaves p ⊆ pool)
+    (f : OutputFormal n) (d : Demand) (written : (f,d) ∈ checks)
+    (i : Fin n) (q : MonoTy)
+    (lower : OpenOutputTrace.ArgCheck.lower i q ∈ (OpenOutputTrace.generalCompile (f.written .producer) d).getD []) :
+    q ∈ pool := by
+  exact (guards_lie_in_pool pool closed steps p child checks read leaves).2 (f,d) written
+    (OpenOutputTrace.general_compile_finite (f.written .producer) d i q lower)
+
+
 
 private def GuardUpper {n : Nat} (a : Assignment n) (checks : List (OutputFormal n × Demand)) : Prop :=
   ∀ f d, (f,d) ∈ checks → ∀ z,
@@ -9774,8 +10148,166 @@ private def OutputNetwork.graph {n : Nat} (g : OutputNetwork n) :=
 private def OutputNetwork.sources {n : Nat} (g : OutputNetwork n) :=
   g.seeds.map (fun ((i,p),mode) => (port i mode,p))
 
+
+private abbrev CapPoint (n : Nat) := Fin (2*n) × MonoTy
+
+private def OutputNetwork.pool {n : Nat} (g : OutputNetwork n) : List MonoTy :=
+  (g.sources.flatMap fun start => OpenOutputTrace.sourceSubterms start.2).eraseDups
+
+private theorem output_pool_closed {n : Nat} (g : OutputNetwork n) : CapPoolClosed g.pool := by
+  intro p there q below
+  have member : p ∈ g.sources.flatMap (fun start => OpenOutputTrace.sourceSubterms start.2) := by
+    simpa [OutputNetwork.pool] using there
+  obtain ⟨source,seed,found⟩ := List.mem_flatMap.mp member
+  have inRoot := OpenOutputTrace.subterms_transitive source.2 p found below
+  have all : q ∈ g.sources.flatMap (fun start => OpenOutputTrace.sourceSubterms start.2) :=
+    List.mem_flatMap.mpr ⟨source,seed,inRoot⟩
+  simpa [OutputNetwork.pool] using all
+
+private theorem source_is_in_pool {n : Nat} (g : OutputNetwork n) {p : CapPoint n}
+    (seen : p ∈ g.sources) : p.2 ∈ g.pool := by
+  simpa [OutputNetwork.pool] using
+    (List.mem_flatMap.mpr ⟨p,seen,OpenOutputTrace.subterm_self p.2⟩ :
+      p.2 ∈ g.sources.flatMap (fun start => OpenOutputTrace.sourceSubterms start.2))
+
+private def formalLowerCaps {n : Nat} (f : OutputFormal n) (d : Demand) : List (CapPoint n) :=
+  ((OpenOutputTrace.generalCompile (f.written .producer) d).getD []).filterMap fun c =>
+    match c with
+    | .lower i q => some (port i true,q)
+    | _ => none
+
+private theorem lower_mem_formal_caps {n : Nat} (f : OutputFormal n) (d : Demand)
+    (i : Fin n) (q : MonoTy)
+    (seen : OpenOutputTrace.ArgCheck.lower i q ∈ (OpenOutputTrace.generalCompile (f.written .producer) d).getD []) :
+    (port i true,q) ∈ formalLowerCaps f d :=
+  List.mem_filterMap.mpr ⟨.lower i q,seen,rfl⟩
+
+private theorem formal_caps_mem_lower {n : Nat} (f : OutputFormal n) (d : Demand)
+    (arrives : CapPoint n) (seen : arrives ∈ formalLowerCaps f d) :
+    ∃ i q, OpenOutputTrace.ArgCheck.lower i q ∈ (OpenOutputTrace.generalCompile (f.written .producer) d).getD [] ∧
+      arrives = (port i true,q) := by
+  obtain ⟨row,offered,matched⟩ := List.mem_filterMap.mp seen
+  cases row with
+  | lower i q => exact ⟨i,q,offered,(Option.some.inj matched).symm⟩
+  | ground | upper => contradiction
+
+private def guardConsequences {n : Nat} (arc : GuardedOutputArc n) (mode : Bool)
+    (p : MonoTy) : List (CapPoint n) :=
+  match readGuards p arc.steps with
+  | none => []
+  | some (checks,child) =>
+    (outputLeaves child).map (fun q => (port arc.next mode,q)) ++
+      if mode then checks.flatMap (fun (f,d) => formalLowerCaps f d) else []
+
+private def promotePoint {n : Nat} (p : CapPoint n) : List (CapPoint n) :=
+  if isDemand p.1 then [(port (portIndex p.1) false,p.2)] else []
+
+private def capConsequences {n : Nat} (g : OutputNetwork n) (p : CapPoint n) : List (CapPoint n) :=
+  promotePoint p ++ g.arcs.flatMap (fun (a,mode) =>
+    if p.1 = port a.origin false then guardConsequences a mode p.2 else [])
+
+private theorem cap_consequence_in_pool {n : Nat} (g : OutputNetwork n)
+    (p next : CapPoint n) (source : p.2 ∈ g.pool) (reached : next ∈ capConsequences g p) :
+    next.2 ∈ g.pool := by
+  rcases List.mem_append.mp reached with promoted | authored
+  · unfold promotePoint at promoted
+    split at promoted
+    · rw [List.mem_singleton] at promoted
+      rw [promoted]
+      exact source
+    · contradiction
+  · obtain ⟨⟨arc,mode⟩,_,appears⟩ := List.mem_flatMap.mp authored
+    by_cases active : p.1 = port arc.origin false
+    · have actual : next ∈ guardConsequences arc mode p.2 := by simpa [active] using appears
+      cases read : readGuards p.2 arc.steps with
+      | none => simp [guardConsequences,read] at actual
+      | some both =>
+        obtain ⟨checks,child⟩ := both
+        have parts := guards_lie_in_pool g.pool (output_pool_closed g) arc.steps p.2 child checks read
+          (fun _ leaf => output_pool_closed g _ source (authored_outputs_are_subterms p.2 (output_leaves_written p.2 leaf)))
+        have h : next ∈ (outputLeaves child).map (fun q => (port arc.next mode,q)) ++
+              (if mode then checks.flatMap (fun (f,d) => formalLowerCaps f d) else []) := by
+          simpa only [guardConsequences,read] using actual
+        rcases List.mem_append.mp h with outgoing | becomesGuard
+        · obtain ⟨q,seen,rfl⟩ := List.mem_map.mp outgoing
+          exact parts.1 seen
+        · cases mode with
+          | false => simp at becomesGuard
+          | true =>
+            obtain ⟨⟨f,d⟩,used,arrives⟩ := List.mem_flatMap.mp becomesGuard
+            obtain ⟨i,q,plan,rfl⟩ := formal_caps_mem_lower f d next arrives
+            exact parts.2 (f,d) used (OpenOutputTrace.general_compile_finite (f.written .producer) d i q plan)
+    · simp [active] at appears
+
+private def OutputNetwork.universe {n : Nat} (g : OutputNetwork n) : List (CapPoint n) :=
+  (List.finRange (2*n)).flatMap fun i => g.pool.map fun p => (i,p)
+
+private theorem universe_caps {n : Nat} (g : OutputNetwork n) (p : CapPoint n) :
+    p ∈ g.universe ↔ p.2 ∈ g.pool := by
+  constructor
+  · intro h
+    obtain ⟨i,_,found⟩ := List.mem_flatMap.mp h
+    obtain ⟨q,source,rfl⟩ := List.mem_map.mp found
+    exact source
+  · intro seen
+    exact List.mem_flatMap.mpr ⟨p.1,by simp,List.mem_map.mpr ⟨p.2,seen,Prod.eta p⟩⟩
+
+/-- One finite closure for both output movement and input derivatives.
+The inventory retires authored catalogue entries, never a fuel budget. -/
 private def OutputNetwork.inventory {n : Nat} (g : OutputNetwork n) :=
-  capInventory g.graph g.sources
+  ConstraintWorklist.close (fun xs => xs.flatMap (capConsequences g)) g.universe g.sources
+
+private theorem inventory_includes_source {n : Nat} (g : OutputNetwork n) {p : CapPoint n}
+    (source : p ∈ g.sources) : p ∈ g.inventory :=
+  (ConstraintWorklist.closed _ _ _).1 source
+
+private theorem inventory_shows_pool {n : Nat} (g : OutputNetwork n) {p : CapPoint n}
+    (seen : p ∈ g.inventory) : p.2 ∈ g.pool := by
+  rcases List.mem_append.mp ((ConstraintWorklist.closed _ _ _).2.1 seen) with source | catalog
+  · exact source_is_in_pool g source
+  · exact (universe_caps g p).mp catalog
+
+private theorem inventory_emits {n : Nat} (g : OutputNetwork n) {p q : CapPoint n}
+    (seen : p ∈ g.inventory) (derived : q ∈ capConsequences g p) : q ∈ g.inventory :=
+  (ConstraintWorklist.closed _ _ _).2.2 q
+    (List.mem_flatMap.mpr ⟨p,seen,derived⟩)
+    (List.mem_append_right _ ((universe_caps g q).mpr
+      (cap_consequence_in_pool g p q (inventory_shows_pool g seen) derived)))
+
+private theorem inventory_arc_emits {n : Nat} (g : OutputNetwork n) {arc : GuardedOutputArc n} {mode : Bool}
+    {p : MonoTy} {q : CapPoint n} (source : (port arc.origin false,p) ∈ g.inventory)
+    (present : (arc,mode) ∈ g.arcs) (derived : q ∈ guardConsequences arc mode p) :
+    q ∈ g.inventory :=
+  inventory_emits g source (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(arc,mode),present,by simpa using derived⟩))
+
+private theorem inventory_promotes {n : Nat} (g : OutputNetwork n) (i : Fin n) (p : MonoTy)
+    (here : (port i true,p) ∈ g.inventory) : (port i false,p) ∈ g.inventory := by
+  apply inventory_emits g here
+  apply List.mem_append_left
+  simp [promotePoint,is_demand_port,port_index]
+
+private theorem inventory_output_leaves {n : Nat} (g : OutputNetwork n) (arc : GuardedOutputArc n)
+    (mode : Bool) (written : (arc,mode) ∈ g.arcs) (p q : MonoTy)
+    (cap : (port arc.origin false,p) ∈ g.inventory) (checks : List (OutputFormal n × Demand))
+    (read : readGuards p arc.steps = some (checks,q)) :
+    ∀ child ∈ outputLeaves q, (port arc.next mode,child) ∈ g.inventory := by
+  intro child seen
+  apply inventory_arc_emits g cap written
+  rw [guardConsequences,read]
+  exact List.mem_append_left _ (List.mem_map.mpr ⟨child,seen,rfl⟩)
+
+private theorem inventory_input_lower {n : Nat} (g : OutputNetwork n) (arc : GuardedOutputArc n)
+    (written : (arc,true) ∈ g.arcs) (p q : MonoTy)
+    (cap : (port arc.origin false,p) ∈ g.inventory) (checks : List (OutputFormal n × Demand))
+    (read : readGuards p arc.steps = some (checks,q))
+    (f : OutputFormal n) (d : Demand) (seen : (f,d) ∈ checks)
+    (i : Fin n) (arg : MonoTy)
+    (after : OpenOutputTrace.ArgCheck.lower i arg ∈ (OpenOutputTrace.generalCompile (f.written .producer) d).getD []) :
+    (port i true,arg) ∈ g.inventory := by
+  apply inventory_arc_emits g cap written
+  rw [guardConsequences,read]
+  exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨(f,d),seen,lower_mem_formal_caps f d i arg after⟩)
+
 
 private def inventoryAtPort {n : Nat} (stock : List (Fin (2*n) × MonoTy)) (i : Fin (2*n)) : List MonoTy :=
   stock.filterMap fun (k,p) => if k.val=i.val then some p else none
@@ -9825,11 +10357,13 @@ private def selectedPort {n : Nat} (stock : List (Fin (2*n) × MonoTy)) (i : Fin
     ClosedCallDomain :=
   pairedLowers (inventoryAtPort stock (port i mode))
 
-def solveOutputNetwork {n : Nat} (g : OutputNetwork n) : Assignment n :=
-  let stock := g.inventory
+private def assignmentFromStock {n : Nat} (stock : List (CapPoint n)) : Assignment n :=
   fun p i => match p with
     | .producer => (selectedPort stock i false).ty .producer
     | .demand => (selectedPort stock i true).ty .demand
+
+def solveOutputNetwork {n : Nat} (g : OutputNetwork n) : Assignment n :=
+  assignmentFromStock g.inventory
 
 private theorem source_admits_port {n : Nat} (g : OutputNetwork n) (i : Fin n) (which : Bool) (p : MonoTy)
     (known : producerHeads p = some [] ∨ (port i which,p) ∈ g.inventory) :
@@ -9847,10 +10381,6 @@ private theorem paired_accepts_implies_subtype (s p : MonoTy) (d : Demand)
   intro c k q need
   exact CastExtension.empty_accepts_extends _ _ fits c k q ((same c k q).mp need)
 
-private theorem inventory_live {n : Nat} (g : OutputNetwork n) (p : Fin (2*n)) (t : MonoTy)
-    (seen : (p,t) ∈ g.inventory) : producerHeads t ≠ some [] :=
-  ((cap_inventory_exact _ _ _ _).mp seen).1
-
 theorem solve_output_network_coherent {n : Nat} (g : OutputNetwork n) :
     Intro.Compatible (solveOutputNetwork g) := by
   intro i casts k q lower
@@ -9858,10 +10388,7 @@ theorem solve_output_network_coherent {n : Nat} (g : OutputNetwork n) :
     apply (paired_lowers_accepts _ _).mpr
     intro t has
     have cap := (incoming_at_exact _ _ _).mp has
-    have edge : promoteWire i ∈ g.graph := List.mem_append_right _
-      (List.mem_map.mpr ⟨i,by simp,rfl⟩)
-    exact source_admits_port g i false t (.inr (cap_inventory_closed _ _ edge cap rfl
-      (inventory_live g _ t cap)))
+    exact source_admits_port g i false t (.inr (inventory_promotes g i t cap))
   exact ((atPort g i true).paired casts k q).mp
     (CastExtension.empty_accepts_extends _ _ accepts casts k q
       (((atPort g i false).paired casts k q).mp lower))
@@ -9900,67 +10427,105 @@ private theorem read_written_arc {n : Nat} (a : Assignment n) (arc : GuardedOutp
       (guarded_accepts_exact _ _ _ _).mp (incoming CastTable.empty _ link)
     exact ⟨checks,child,seen,formals,(arrives_demand _ _ _).mpr leaf⟩
 
-private theorem step_arrival {n : Nat} (g : OutputNetwork n) {a : Assignment n}
+
+private theorem arrival_contains_leaves {n : Nat} (a : Assignment n) (i : Fin (2*n))
+    (p : MonoTy) (inside : Arrival a i p) :
+    ∀ q ∈ outputLeaves p, Arrival a i q := by
+  cases p with
+  | param name => exact nomatch name
+  | union l r =>
+    have parts : Arrival a i l ∧ Arrival a i r := by
+      cases demand : isDemand i with
+      | false =>
+        have sub : Subtype (.union l r) (a .producer (portIndex i)) := by
+          simpa [Arrival,demand] using inside
+        exact ⟨by simpa [Arrival,demand] using (Order.union_is_join _ _ _).mp sub |>.1,
+          by simpa [Arrival,demand] using (Order.union_is_join _ _ _).mp sub |>.2⟩
+      | true =>
+        have acc : Accepts CastTable.empty (.union l r) (a .demand (portIndex i)) := by
+          simpa [Arrival,demand] using inside
+        exact ⟨by simpa [Arrival,demand] using (Order.accepts_union_iff _ _ _ _).mp acc |>.1,
+          by simpa [Arrival,demand] using (Order.accepts_union_iff _ _ _ _).mp acc |>.2⟩
+    intro q seen
+    rcases List.mem_append.mp seen with left | right
+    · exact arrival_contains_leaves a i l parts.1 q left
+    · exact arrival_contains_leaves a i r parts.2 q right
+  | _ =>
+    intro q seen
+    simp [outputLeaves,outputLeavesAux] at seen
+    subst q
+    exact inside
+termination_by sizeOf p
+
+private theorem satisfies_compiled_plan {n : Nat} (a : Assignment n) (f : OutputFormal n) (d : Demand)
+    (fits : Accepts CastTable.empty (f.value a .producer) d) :
+    OpenOutputTrace.PlanOK a (OpenOutputTrace.generalCompile (f.written .producer) d) := by
+  apply (OpenOutputTrace.general_compile_exact a _ _).mpr
+  simpa only [formal_subst] using fits
+
+private theorem derive_cap_arrival {n : Nat} (g : OutputNetwork n) {a : Assignment n}
     (coherent : Intro.Compatible a) (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
-    (arc : OutputArc (2*n)) (edge : arc ∈ g.graph)
-    {s child : MonoTy} (incoming : Arrival a arc.origin s)
-    (projected : walkOutput s arc.path = some child) : Arrival a arc.next child := by
-  rcases List.mem_append.mp edge with authored | promotes
-  · obtain ⟨⟨hop,mode⟩,there,rfl⟩ := List.mem_map.mp authored
-    have bound : arcBound hop mode ∈ g.bounds := by
-      simp only [OutputNetwork.bounds,List.mem_append]
-      exact .inl (.inr (List.mem_map.mpr ⟨(hop,mode),there,rfl⟩))
-    obtain ⟨checks,got,seen,_,its⟩ := read_written_arc a hop mode s incoming (valid _ bound)
-    have same : walkOutput s (hop.steps.map GuardedStep.erase) = some got := by
-      rw [← read_guards_projects,seen]
-      rfl
-    change walkOutput s (hop.steps.map GuardedStep.erase) = some child at projected
-    rw [same] at projected
-    cases projected
-    exact its
-  · obtain ⟨i,_,rfl⟩ := List.mem_map.mp promotes
-    have equal : s=child := Option.some.inj projected
-    subst s
+    (p q : CapPoint n) (inside : Arrival a p.1 p.2) (derived : q ∈ capConsequences g p) :
+    Arrival a q.1 q.2 := by
+  rcases List.mem_append.mp derived with promote | forward
+  · have info : isDemand p.1 = true ∧ q=(port (portIndex p.1) false,p.2) := by
+      cases sign : isDemand p.1 <;> simp [promotePoint,sign] at promote ⊢
+      exact promote
+    obtain ⟨sign,rfl⟩ := info
     apply (arrives_producer _ _ _).mpr
     apply FunctionOrder.subtype_of_probes
-    intro c k q wanted
-    exact CastExtension.empty_accepts_extends _ _ ((arrives_demand _ _ _).mp incoming) c k q
-      (coherent i c k q wanted)
+    intro casts depth obs seen
+    have input : Accepts CastTable.empty p.2 (a .demand (portIndex p.1)) :=
+      by simpa [Arrival,sign] using inside
+    exact CastExtension.empty_accepts_extends _ _ input casts depth obs (coherent _ _ _ _ seen)
+  · obtain ⟨⟨arc,mode⟩,there,seen⟩ := List.mem_flatMap.mp forward
+    by_cases points : p.1 = port arc.origin false
+    · have bound : arcBound arc mode ∈ g.bounds := by
+        simp only [OutputNetwork.bounds,List.mem_append]
+        exact .inl (.inr (List.mem_map.mpr ⟨(arc,mode),there,rfl⟩))
+      have original : Arrival a (port arc.origin false) p.2 := by simpa only [points] using inside
+      obtain ⟨checks,child,read,guards,arrived⟩ := read_written_arc a arc mode p.2 original (valid _ bound)
+      have selected : q ∈ (outputLeaves child).map (fun t => (port arc.next mode,t)) ++
+            (if mode then checks.flatMap (fun (f,d) => formalLowerCaps f d) else []) := by
+        simpa only [points,ite_true,guardConsequences,read] using seen
+      rcases List.mem_append.mp selected with out | input
+      · obtain ⟨t,branch,rfl⟩ := List.mem_map.mp out
+        exact arrival_contains_leaves a _ child arrived t branch
+      · cases mode with
+        | false => simp at input
+        | true =>
+          obtain ⟨⟨formal,d⟩,used,fromPlan⟩ := List.mem_flatMap.mp input
+          obtain ⟨i,t,lower,rfl⟩ := formal_caps_mem_lower formal d q fromPlan
+          obtain ⟨clauses,known,truth⟩ := satisfies_compiled_plan a formal d (guards formal d used)
+          have present : OpenOutputTrace.ArgCheck.lower i t ∈ clauses := by
+            simpa [known] using lower
+          exact (arrives_demand _ _ _).mpr (truth _ present)
+    · simp [points] at seen
 
-private theorem walk_arrival {n : Nat} (g : OutputNetwork n) {a : Assignment n}
-    (coherent : Intro.Compatible a) (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
-    {i j : Fin (2*n)} {path : OutputPath} (trip : OutputWalk g.graph i path j)
-    {s child : MonoTy} (incoming : Arrival a i s) (read : walkOutput s path = some child) :
-    Arrival a j child := by
-  induction trip generalizing s with
-  | done _ =>
-    have eq : s=child := Option.some.inj read
-    subst s
-    exact incoming
-  | @step arc tail j edge _ ih =>
-    cases projected : walkOutput s arc.path with
-    | none => simp [walk_output_append,projected] at read
-    | some value =>
-      exact ih (step_arrival g coherent valid arc edge incoming projected)
-        (by simpa [walk_output_append,projected] using read)
+private theorem seed_arrival {n : Nat} (g : OutputNetwork n) {a : Assignment n}
+    (valid : ∀ row ∈ g.bounds, Apply.Holds a row) (p : CapPoint n) (seed : p ∈ g.sources) :
+    Arrival a p.1 p.2 := by
+  obtain ⟨⟨⟨slot,ty⟩,mode⟩,has,rfl⟩ := List.mem_map.mp seed
+  have bound : capBound (slot,ty) mode ∈ g.bounds := by
+    simp only [OutputNetwork.bounds,List.mem_append]
+    exact .inl (.inl (List.mem_map.mpr ⟨((slot,ty),mode),has,rfl⟩))
+  have init := valid _ bound
+  cases mode <;> simpa [capBound,Apply.Holds,Ty.subst,MonomorphicCtor.subst_lift_closed] using init
 
 private theorem every_arrival_in_model {n : Nat} (g : OutputNetwork n) {a : Assignment n}
     (coherent : Intro.Compatible a) (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
     {i : Fin (2*n)} {p : MonoTy} (inCaps : p ∈ incomingAt g i) :
     Arrival a i p := by
-  obtain ⟨_,start,original,path,seed,trip,located⟩ :=
-    (cap_inventory_exact _ _ _ _).mp ((incoming_at_exact _ _ _).mp inCaps)
-  obtain ⟨⟨⟨slot,ty⟩,mode⟩,has,equal⟩ := List.mem_map.mp seed
-  change (port slot mode,ty) = (start,original) at equal
-  have es := (Prod.mk.inj equal).1
-  have et := (Prod.mk.inj equal).2
-  subst start original
-  have bound : capBound (slot,ty) mode ∈ g.bounds := by
-    simp only [OutputNetwork.bounds,List.mem_append]
-    exact .inl (.inl (List.mem_map.mpr ⟨((slot,ty),mode),has,rfl⟩))
-  have init := valid _ bound
-  refine walk_arrival g coherent valid trip ?_ located
-  cases mode <;> simpa [capBound,Apply.Holds,Ty.subst,MonomorphicCtor.subst_lift_closed] using init
+  have rule : ∀ xs : List (CapPoint n), (∀ f ∈ xs, Arrival a f.1 f.2) →
+      ∀ f ∈ xs.flatMap (capConsequences g), Arrival a f.1 f.2 := by
+    intro xs isValid f derived
+    obtain ⟨source,seen,step⟩ := List.mem_flatMap.mp derived
+    exact derive_cap_arrival g coherent valid source f (isValid _ seen) step
+  exact ConstraintWorklist.preserves _ _ _
+    (fun f : CapPoint n => Arrival a f.1 f.2) (seed_arrival g valid) rule
+      (i,p) ((incoming_at_exact _ _ _).mp inCaps)
+
+
 
 end Yulang.Goal.ConstraintLanguage
 
@@ -10024,6 +10589,7 @@ private def pickFormalFrom {n : Nat} (stock : List (Fin (2*n) × MonoTy)) (mode 
   | .fixed t => t.ty .producer
   | .slot i => (selectedPort stock i (!mode)).ty .producer
   | .template term _ _ => (term.toTy .producer).subst (fun p i => (selectedPort stock i (!mode)).ty p)
+  | .mixedInput term => if mode then term.subst (assignmentFromStock stock) else .any
 
 private abbrev pickFormal {n : Nat} (g : OutputNetwork n) (mode : Bool) :=
   pickFormalFrom g.inventory mode
@@ -10036,33 +10602,67 @@ private theorem check_formal_exact {n : Nat} (g : OutputNetwork n) (mode : Bool)
     checkFormal g mode d arg = true ↔ Accepts CastTable.empty (pickFormal g mode arg) d :=
   GroundCheck.accepts_iff _ _
 
+private theorem positive_guard_choice {n : Nat} (g : OutputNetwork n) (f : OutputFormal n) :
+    pickFormal g true f = f.value (solveOutputNetwork g) .producer := by
+  cases f with
+  | bottom | fixed | slot | mixedInput => rfl
+  | template term pos _ =>
+    apply subst_agrees_away _ _ _ _ _ pos
+    intro p i used
+    cases p with
+    | producer => rfl
+    | demand => cases used
+
+
+private theorem realize_compiled_guard {n : Nat} (g : OutputNetwork n) {a : Assignment n}
+    (coherent : Intro.Compatible a) (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
+    (f : OutputFormal n) (d : Demand)
+    (fits : Accepts CastTable.empty (f.value a .producer) d)
+    (discharged : ∀ i q, OpenOutputTrace.ArgCheck.lower i q ∈
+      (OpenOutputTrace.generalCompile (f.written .producer) d).getD [] →
+      (port i true,q) ∈ g.inventory) :
+    Accepts CastTable.empty (f.value (solveOutputNetwork g) .producer) d := by
+  obtain ⟨clauses,compiled,holds⟩ := satisfies_compiled_plan a f d fits
+  rw [← formal_subst]
+  apply (OpenOutputTrace.general_compile_exact _ _ _).mp
+  refine ⟨clauses,compiled,?_⟩
+  intro c mem
+  have used : OpenOutputTrace.ArgCheck.Holds a c := holds c mem
+  cases c with
+  | ground => exact used
+  | upper i d =>
+    apply (paired_lowers_accepts _ _).mpr
+    intro cap isThere
+    exact (arrives_producer _ _ _).mp (every_arrival_in_model g coherent valid isThere) _ _ used
+  | lower i q =>
+    exact source_admits_port g i true q (.inr (discharged i q (by simpa [compiled] using mem)))
+
 private theorem model_passes_formal {n : Nat} (g : OutputNetwork n) {a : Assignment n}
     (coherent : Intro.Compatible a) (valid : ∀ row ∈ g.bounds, Apply.Holds a row)
     (mode : Bool) (cs : List (OutputFormal n × Demand))
     (requires : if mode then GuardChecks a cs else GuardUpper a cs)
-    (f : OutputFormal n) (d : Demand) (used : (f,d) ∈ cs) :
+    (f : OutputFormal n) (d : Demand) (used : (f,d) ∈ cs)
+    (discharged : mode = true → ∀ i q, OpenOutputTrace.ArgCheck.lower i q ∈
+      (OpenOutputTrace.generalCompile (f.written .producer) d).getD [] →
+      (port i true,q) ∈ g.inventory) :
     checkFormal g mode d f = true := by
   apply (check_formal_exact g mode f d).mpr
-  cases f with
-  | bottom => exact Order.never_accepts_all_demands _ _
-  | fixed t =>
-    cases mode with
-    | false =>
+  cases mode with
+  | true =>
+    rw [positive_guard_choice]
+    exact realize_compiled_guard g coherent valid f d (requires f d used) (discharged rfl)
+  | false =>
+    cases f with
+    | bottom => exact Order.never_accepts_all_demands _ _
+    | fixed t =>
       exact requires (.fixed t) d used (t.ty .producer)
         (fun k q h => (t.paired CastTable.empty k q).mpr h)
-    | true => exact requires (.fixed t) d used
-  | slot i =>
-    apply (paired_lowers_accepts _ _).mpr
-    intro p scope
-    have incoming := every_arrival_in_model g coherent valid scope
-    cases mode with
-    | false => exact requires (.slot i) d used p ((arrives_demand _ _ _).mp incoming)
-    | true =>
-      exact (arrives_producer _ _ _).mp incoming CastTable.empty d
-        (requires (.slot i) d used)
-  | template term pos neg =>
-    cases mode with
-    | false =>
+    | slot i =>
+      apply (paired_lowers_accepts _ _).mpr
+      intro p scope
+      have incoming := every_arrival_in_model g coherent valid scope
+      exact requires (.slot i) d used p ((arrives_demand _ _ _).mp incoming)
+    | template term pos neg =>
       let b := portAssignment g true
       have fits : Accepts CastTable.empty ((term.toTy .producer).subst b) ((term.toTy .demand).subst a) := by
         intro k q given
@@ -10070,14 +10670,9 @@ private theorem model_passes_formal {n : Nat} (g : OutputNetwork n) {a : Assignm
           (covariant_demand_empty a b (term.toTy .demand) neg
             (fun i k q obs => output_network_observation_maximum g a coherent valid .demand i k q obs) k q given)
       exact requires (.template term pos neg) d used _ fits
-    | true =>
-      let b := portAssignment g false
-      have fits : Accepts CastTable.empty ((term.toTy .producer).subst a) d :=
-        requires (.template term pos neg) d used
-      intro k q requested
-      exact covariant_producer_empty a b (term.toTy .producer) pos
-        (fun i k q obs => output_network_observation_maximum g a coherent valid .producer i k q obs)
-          k q (fits k q requested)
+    | mixedInput written => exact requires (.mixedInput written) d used .any (FunctionOrder.acceptsAny _ _)
+
+
 
 private def guardedCheckFrom {n : Nat} (stock : List (Fin (2*n) × MonoTy))
     (arc : GuardedOutputArc n) (mode : Bool) (p : MonoTy) : Bool :=
@@ -10118,7 +10713,10 @@ theorem output_network_check_necessary {n : Nat} (g : OutputNetwork n) (a : Assi
     rw [read]
     apply List.all_eq_true.mpr
     rintro ⟨f,d⟩ used
-    exact model_passes_formal g coherent valid mode cs tests f d used
+    apply model_passes_formal g coherent valid mode cs tests f d used
+    intro accepts i q lower
+    subst mode
+    exact inventory_input_lower g arc written p out ((incoming_at_exact _ _ _).mp isCap) cs read f d used i q lower
   · apply List.all_eq_true.mpr
     rintro ⟨i,d⟩ written
     apply List.all_eq_true.mpr
@@ -10151,28 +10749,12 @@ private theorem arc_canonical_accepts {n : Nat} (g : OutputNetwork n)
         rw [read] at pressure
         exact pressure
       exact (check_formal_exact g mode f d).mp (List.all_eq_true.mp all (f,d) requested)
-    · apply source_admits_port
-      by_cases bottom : producerHeads child = some []
-      · exact .inl bottom
-      · apply Or.inr
-        have edge : wire arc mode ∈ g.graph :=
-          List.mem_append_left _ (List.mem_map.mpr ⟨(arc,mode),used,rfl⟩)
-        have found : walkOutput p (wire arc mode).path = some child := by
-          change walkOutput p (arc.steps.map GuardedStep.erase) = some child
-          rw [← read_guards_projects,read]
-          rfl
-        exact cap_inventory_closed _ _ edge ((incoming_at_exact _ _ _).mp inside) found bottom
-
-private theorem positive_guard_choice {n : Nat} (g : OutputNetwork n) (f : OutputFormal n) :
-    pickFormal g true f = f.value (solveOutputNetwork g) .producer := by
-  cases f with
-  | bottom | fixed | slot => rfl
-  | template term pos _ =>
-    apply subst_agrees_away _ _ _ _ _ pos
-    intro p i used
-    cases p with
-    | producer => rfl
-    | demand => cases used
+    · intro depth probe needed
+      apply (output_leaves_observations child _ _ _).mpr
+      intro value present
+      have came := inventory_output_leaves g arc mode used p child ((incoming_at_exact _ _ _).mp inside)
+        cs read value present
+      exact source_admits_port g arc.next mode value (.inr came) depth probe needed
 
 private theorem negative_guard_choice {n : Nat} (g : OutputNetwork n) (f : OutputFormal n)
     (c : CastTable) (k : Nat) (q : Probe) :
@@ -10182,6 +10764,7 @@ private theorem negative_guard_choice {n : Nat} (g : OutputNetwork n) (f : Outpu
   | bottom => exact ⟨fun _ => FunctionOrder.neverProbe _ _ _,fun _ => FunctionOrder.neverProbe _ _ _⟩
   | fixed t => exact t.paired _ _ _
   | slot i => exact (atPort g i true).paired _ _ _
+  | mixedInput term => cases k <;> cases q <;> exact Iff.rfl
   | template term _ neg =>
     have eq : (term.toTy .demand).subst (portAssignment g true) =
         (term.toTy .demand).subst (solveOutputNetwork g) := by
@@ -10204,12 +10787,8 @@ theorem solve_output_network_realizes {n : Nat} (g : OutputNetwork n)
   · obtain ⟨⟨⟨i,p⟩,mode⟩,used,rfl⟩ := List.mem_map.mp seed
     have source : (port i mode,p) ∈ g.sources :=
       List.mem_map.mpr ⟨((i,p),mode),used,rfl⟩
-    have covers : Accepts CastTable.empty p ((atPort g i mode).ty .demand) := by
-      apply source_admits_port
-      by_cases bottom : producerHeads p = some []
-      · exact .inl bottom
-      · exact .inr ((cap_inventory_exact _ _ _ _).mpr
-          ⟨bottom,port i mode,p,[],source,.done _,rfl⟩)
+    have covers : Accepts CastTable.empty p ((atPort g i mode).ty .demand) :=
+      source_admits_port g i mode p (.inr (inventory_includes_source g source))
     cases mode with
     | false =>
       have exactOrder : Subtype p (a .producer i) :=
@@ -10273,7 +10852,7 @@ private def readFixedFormal {n : Nat} : {p : Polarity} → Ty (Fin n) p → Opti
     let producer ← representFormal demand
     some (ClosedCallDomain.normalize producer)
 
-private def readFormal {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Option (OutputFormal n) :=
+private def readPairedFormal {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Option (OutputFormal n) :=
   match slotName t with
   | some i => some (.slot i)
   | none =>
@@ -10315,14 +10894,14 @@ private theorem read_fixed_formal_exact {n : Nat} (a : Assignment n) {p : Polari
           ((ClosedCallDomain.normalize_observations _ k q).trans
             ((ClosedCallDomain.normalize producer).paired _ k q))
 
-private theorem read_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
-    (t : Ty (Fin n) p) (out : OutputFormal n) (h : readFormal t = some out)
+private theorem read_paired_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
+    (t : Ty (Fin n) p) (out : OutputFormal n) (h : readPairedFormal t = some out)
     (k : Nat) (q : Probe) :
     Probe.holdsAt CastTable.empty k (t.subst a) q ↔
       Probe.holdsAt CastTable.empty k (out.value a p) q := by
   cases param : slotName t with
   | some i =>
-    have same : OutputFormal.slot i = out := by simpa [readFormal,param] using h
+    have same : OutputFormal.slot i = out := by simpa [readPairedFormal,param] using h
     subst out
     rw [slot_name_exact param]
     rfl
@@ -10330,18 +10909,40 @@ private theorem read_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
     cases read : readFixedFormal t with
     | none =>
       cases annRead : BoundlessLet.read t with
-      | none => simp [readFormal,param,read,annRead] at h
+      | none => simp [readPairedFormal,param,read,annRead] at h
       | some term =>
         by_cases hp : withoutViews (onlyNegative (fun _ => true)) (term.toTy .producer) = true <;>
           by_cases hn : withoutViews (onlyPositive (fun _ => true)) (term.toTy .demand) = true <;>
-          simp [readFormal,param,read,annRead,hp,hn] at h
+          simp [readPairedFormal,param,read,annRead,hp,hn] at h
         subst out
         change _ ↔ Probe.holdsAt CastTable.empty k ((term.toTy p).subst a) q
         rw [BoundlessLet.reads_exact t term annRead]
     | some d =>
-      have same : OutputFormal.fixed d = out := by simpa [readFormal,param,read] using h
+      have same : OutputFormal.fixed d = out := by simpa [readPairedFormal,param,read] using h
       subst out
       exact read_fixed_formal_exact a t d read k q
+
+private def readFormal {n : Nat} : {p : Polarity} → Ty (Fin n) p → Option (OutputFormal n)
+  | .producer,t => some ((readPairedFormal t).getD (.mixedInput t))
+  | .demand,t => readPairedFormal t
+
+private theorem read_formal_exact {n : Nat} (a : Assignment n) {p : Polarity}
+    (t : Ty (Fin n) p) (out : OutputFormal n) (h : readFormal t = some out)
+    (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k (t.subst a) q ↔
+      Probe.holdsAt CastTable.empty k (out.value a p) q := by
+  cases p with
+  | demand => exact read_paired_formal_exact a t out h k q
+  | producer =>
+    cases read : readPairedFormal t with
+    | none =>
+      have eq : OutputFormal.mixedInput t = out := by simpa [readFormal,read] using h
+      subst out
+      rfl
+    | some view =>
+      have eq : view = out := by simpa [readFormal,read] using h
+      subst out
+      exact read_paired_formal_exact a t view read k q
 
 private def readGuardedEnd {n : Nat} {p : Polarity} : Ty (Fin n) p → Option (List (GuardedStep n) × Fin n)
   | .param i => some ([],i)
@@ -10637,211 +11238,6 @@ theorem check_written_output_fibre_exact (s : Scheme) (sel : Fin s.parameters �
 #print axioms checkWrittenOutputGraph
 #print axioms check_written_output_graph_exact
 #print axioms check_written_output_fibre_exact
-
-end Yulang.Goal.ConstraintLanguage
-
-
-namespace Yulang.Goal.ConstraintLanguage
-
-/- A cap can be a synthesized union after projecting several producer
-branches. Its individual branches still come from the original closed
-input. This is the finite support needed for a worklist that also
-introduces input derivatives. -/
-mutual
-  def writtenOutputs : {p : Polarity} → Ty Empty p → List MonoTy
-    | .producer,.union l r => writtenOutputs l ++ writtenOutputs r
-    | .producer,t@(.arrow _ out) => t :: writtenOutputs out
-    | .producer,t@(.record row) => t :: writtenOutputFields row
-    | .producer,t => [t]
-    | .demand,_ => []
-  termination_by structural _ t => t
-
-  private def writtenOutputFields : {p : Polarity} → RecordTy Empty p → List MonoTy
-    | .producer,.cons _ t rest => writtenOutputs t ++ writtenOutputFields rest
-    | _,_ => []
-  termination_by structural _ row => row
-end
-
-private theorem written_field_outputs (row : RecordTy Empty .producer) (label : Nat)
-    (payload : MonoTy) (found : CastExtension.fieldAt row label = some payload) :
-    writtenOutputs payload ⊆ writtenOutputFields row := by
-  revert payload found
-  apply RecordTy.rec (motive_1 := fun _ _ => True)
-    (motive_2 := fun p fs => match p with
-      | .demand => True
-      | .producer => ∀ (value : MonoTy), CastExtension.fieldAt fs label = some value →
-          writtenOutputs value ⊆ writtenOutputFields fs) (t := row)
-  all_goals try (intros; exact True.intro)
-  case nil =>
-    intro p; cases p
-    · intro payload found; simp [CastExtension.fieldAt] at found
-    · trivial
-  case cons =>
-    intro p key value rest _ ih
-    cases p with
-    | demand => trivial
-    | producer =>
-      intro payload found piece member
-      by_cases same : key=label
-      · have eq : value=payload := by simpa [CastExtension.fieldAt,same] using found
-        subst payload
-        exact List.mem_append_left _ member
-      · have after : CastExtension.fieldAt rest label = some payload := by
-          simpa [CastExtension.fieldAt,same] using found
-        exact List.mem_append_right _ (ih payload after member)
-
-private theorem field_output_support (p child : MonoTy) (label : Nat)
-    (found : producerField p label = some child) :
-    writtenOutputs child ⊆ writtenOutputs p := by
-  cases p with
-  | param i => exact nomatch i
-  | never =>
-    cases found
-    exact fun _ h => h
-  | record row =>
-    exact fun _ h => List.mem_cons_of_mem _ (written_field_outputs row label child found h)
-  | union l r =>
-    cases left : producerField l label <;> cases right : producerField r label <;>
-      simp [producerField,andProducer,left,right] at found
-    subst child
-    intro piece has
-    rcases List.mem_append.mp has with x | y
-    · exact List.mem_append_left _ (field_output_support l _ _ left x)
-    · exact List.mem_append_right _ (field_output_support r _ _ right y)
-  | _ => simp [producerField] at found
-termination_by sizeOf p
-
-private theorem call_output_support (p : MonoTy) (shape : CallProfile)
-    (found : callProfile p = some shape) :
-    writtenOutputs shape.output ⊆ writtenOutputs p := by
-  cases p with
-  | param i => exact nomatch i
-  | never =>
-    cases found
-    exact fun _ h => h
-  | arrow dom out =>
-    cases found
-    exact fun _ h => List.mem_cons_of_mem _ h
-  | union l r =>
-    cases left : callProfile l <;> cases right : callProfile r <;> simp [callProfile,left,right] at found
-    cases found
-    intro piece has
-    rcases List.mem_append.mp has with a | b
-    · exact List.mem_append_left _ (call_output_support l _ left a)
-    · exact List.mem_append_right _ (call_output_support r _ right b)
-  | _ => simp [callProfile] at found
-termination_by sizeOf p
-
-private theorem step_output_support (p q : MonoTy) (s : OutputStep)
-    (known : projectOutput p s = some q) :
-    writtenOutputs q ⊆ writtenOutputs p := by
-  cases s with
-  | field l => exact field_output_support p q l known
-  | result =>
-    cases h : callProfile p with
-    | none => simp [projectOutput,h] at known
-    | some shape =>
-      have eq : shape.output=q := by simpa [projectOutput,h] using known
-      subst q
-      exact call_output_support p shape h
-
-theorem walk_output_support (p q : MonoTy) (path : OutputPath)
-    (known : walkOutput p path = some q) :
-    writtenOutputs q ⊆ writtenOutputs p := by
-  induction path generalizing p with
-  | nil =>
-    have eq : p=q := Option.some.inj known
-    subst q
-    exact fun _ member => member
-  | cons step rest ih =>
-    cases found : projectOutput p step with
-    | none => simp [walkOutput,found] at known
-    | some child =>
-      have after : walkOutput child rest = some q := by simpa [walkOutput,found] using known
-      exact fun _ member => step_output_support p child step found (ih child after member)
-
-theorem cap_inventory_written_support {n : Nat} (arcs : List (OutputArc n)) (seeds : List (Fin n × MonoTy))
-    (i : Fin n) (child : MonoTy) (arrived : (i,child) ∈ capInventory arcs seeds) :
-    ∃ j root, (j,root) ∈ seeds ∧ writtenOutputs child ⊆ writtenOutputs root := by
-  obtain ⟨_,j,p,path,root,_,known⟩ := (cap_inventory_exact _ _ _ _).mp arrived
-  exact ⟨j,p,root,walk_output_support p child path known⟩
-
-#print axioms walk_output_support
-#print axioms cap_inventory_written_support
-
-end Yulang.Goal.ConstraintLanguage
-
-
-namespace Yulang.Goal.ConstraintLanguage
-
-private def outputLeavesAux : {p : Polarity} → Ty Empty p → List MonoTy
-  | .producer,.union l r => outputLeavesAux l ++ outputLeavesAux r
-  | .producer,t => [t]
-  | .demand,_ => []
-termination_by structural _ t => t
-
-abbrev outputLeaves (p : MonoTy) : List MonoTy := outputLeavesAux p
-
-theorem output_leaves_observations (p : MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
-    Probe.holdsAt c k p q ↔ ∀ branch ∈ outputLeaves p, Probe.holdsAt c k branch q := by
-  cases p with
-  | union l r =>
-    rw [DemandContainment.union_probe,output_leaves_observations l,output_leaves_observations r]
-    simp only [outputLeaves,outputLeavesAux,List.forall_mem_append]
-  | _ => simp [outputLeaves,outputLeavesAux]
-termination_by sizeOf p
-
-theorem output_leaves_written (p : MonoTy) : outputLeaves p ⊆ writtenOutputs p := by
-  cases p with
-  | union l r =>
-    intro q isLeaf
-    rcases List.mem_append.mp isLeaf with left | right
-    · exact List.mem_append_left _ (output_leaves_written l left)
-    · exact List.mem_append_right _ (output_leaves_written r right)
-  | param i => exact nomatch i
-  | _ =>
-    intro q isLeaf
-    simp [outputLeaves,outputLeavesAux] at isLeaf
-    subst q
-    simp [writtenOutputs]
-termination_by sizeOf p
-
-private theorem join_lower_observations (ls : List MonoTy) (c : CastTable) (k : Nat) (q : Probe) :
-    Probe.holdsAt c k (joinLower ls) q ↔ ∀ p ∈ ls, Probe.holdsAt c k p q := by
-  induction ls with
-  | nil => exact ⟨fun _ _ absent => False.elim (List.not_mem_nil absent),
-      fun _ => FunctionOrder.neverProbe _ _ _⟩
-  | cons head rest ih =>
-    rw [joinLower,DemandContainment.union_probe,ih]
-    simp only [List.forall_mem_cons]
-
-/-- Represent the leaf set in the order of one fixed finite pool. Projection
-can synthesize unions, but their canonical representatives are determined
-by subsets of the written pool, not by fresh finite types of arbitrary size. -/
-def outputCapFromPool (pool : List MonoTy) (p : MonoTy) : MonoTy :=
-  joinLower (pool.filter fun t => (outputLeaves p).contains t)
-
-theorem output_cap_pool_exact (pool : List MonoTy) (p : MonoTy)
-    (support : outputLeaves p ⊆ pool) (c : CastTable) (k : Nat) (q : Probe) :
-    Probe.holdsAt c k (outputCapFromPool pool p) q ↔ Probe.holdsAt c k p q := by
-  rw [outputCapFromPool,join_lower_observations,output_leaves_observations]
-  constructor
-  · intro all branch seen
-    exact all branch (List.mem_filter.mpr ⟨support seen,List.contains_iff_mem.mpr seen⟩)
-  · intro all branch seen
-    exact all branch (List.contains_iff_mem.mp (List.mem_filter.mp seen).2)
-
-theorem inventory_cap_common_pool {n : Nat} (arcs : List (OutputArc n)) (seeds : List (Fin n × MonoTy))
-    (i : Fin n) (child : MonoTy) (arrived : (i,child) ∈ capInventory arcs seeds) :
-    ∀ c k q, Probe.holdsAt c k (outputCapFromPool (seeds.flatMap (fun p => writtenOutputs p.2)) child) q ↔
-      Probe.holdsAt c k child q := by
-  obtain ⟨j,root,used,sub⟩ := cap_inventory_written_support arcs seeds i child arrived
-  exact output_cap_pool_exact _ child
-    (fun leaf belongs => List.mem_flatMap.mpr ⟨(j,root),used,sub (output_leaves_written child belongs)⟩)
-
-#print axioms outputCapFromPool
-#print axioms output_cap_pool_exact
-#print axioms inventory_cap_common_pool
 
 end Yulang.Goal.ConstraintLanguage
 
