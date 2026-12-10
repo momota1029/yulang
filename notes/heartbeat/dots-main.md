@@ -3,10 +3,10 @@
 cycle: 744
 status: running
 started: 2026-12-10T06:30:00Z
-updated: 2026-12-10T07:00:34.341Z
-elapsed_min: 30.57
-activity: Exact self-formal projection checked: open record-recursion examples decide, and both ordinary and self cuts share a finite worklist
+updated: 2026-12-10T07:10:00.917Z
+elapsed_min: 40.02
+activity: Self-formal cut published; independent verification and the shared extreme-component cut are in progress
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: 3b08d337ec7b200ed4ca4d37743972f6f12bab0d
-resume_hint: Re-run the focused build and recursive cases from the pinned source; only generalize component erasure if all checks pass.
+last_verified_code_commit: cb957684ebf96a7508f90820677292ee115aac12
+resume_hint: Keep the false and positive recursive controls; send the top-component cut only after strict stage checks.
