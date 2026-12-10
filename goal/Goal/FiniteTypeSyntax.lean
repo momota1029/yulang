@@ -19018,10 +19018,224 @@ private def rowPool {n : Nat} (fs : List (Fact n)) : List (Fact n) :=
 private def shape {n : Nat} (f : Fact n) : Bool :=
   cutReady f || (DomainCut.endpoint f).isSome
 
+private theorem offer_is_acceptance {n : Nat} (net : Network n) (f child : Fact n)
+    (hit : child ∈ offer net f) : DomainCut.IsAcceptance child := by
+  unfold offer at hit
+  split at hit
+  · contradiction
+  · split at hit
+    · contradiction
+    · obtain ⟨first,used,more⟩ := List.mem_flatMap.mp hit
+      obtain ⟨p,_,rfl⟩ := List.mem_map.mp used
+      exact DomainCut.expanded_acceptance _ ⟨_,_,rfl⟩ _ more
+
+theorem exact_written_closure {α : Type} {p : Polarity} (t : Ty α p) :
+    ∀ c, CloseWrittenType.close t = some c → MonomorphicCtor.liftClosed c = t := by
+  apply Ty.rec
+    (motive_1 := fun _ x => ∀ c, CloseWrittenType.close x = some c → MonomorphicCtor.liftClosed c = x)
+    (motive_2 := fun _ xs => ∀ ys, CloseWrittenType.closeRows xs = some ys →
+      ys.subst (fun _ e => Empty.elim e) = xs) (t := t)
+  case arrow =>
+    intro p d x hd hx u got
+    cases a : CloseWrittenType.close d <;> cases b : CloseWrittenType.close x <;>
+      simp_all [CloseWrittenType.close,MonomorphicCtor.liftClosed]
+    subst_vars
+    simp_all only [Ty.subst]
+  case union =>
+    intro l r hl hr c got
+    cases a : CloseWrittenType.close l <;> cases b : CloseWrittenType.close r <;>
+      simp_all [CloseWrittenType.close,MonomorphicCtor.liftClosed]
+    subst_vars
+    simp_all only [Ty.subst]
+  case inter =>
+    intro l r hl hr c got
+    cases a : CloseWrittenType.close l <;> cases b : CloseWrittenType.close r <;>
+      simp_all [CloseWrittenType.close,MonomorphicCtor.liftClosed]
+    subst_vars
+    simp_all only [Ty.subst]
+  case record =>
+    intro p s stable c got
+    cases value : CloseWrittenType.closeRows s <;>
+      simp_all [CloseWrittenType.close,MonomorphicCtor.liftClosed]
+    subst_vars
+    simp_all only [Ty.subst]
+  case cons =>
+    intro p label head tail ihHead ihTail u got
+    cases a : CloseWrittenType.close head <;> cases b : CloseWrittenType.closeRows tail <;>
+      simp_all [CloseWrittenType.closeRows,MonomorphicCtor.liftClosed]
+    subst_vars
+    simp_all only [RecordTy.subst]
+  all_goals
+    intros
+    simp_all [CloseWrittenType.close,CloseWrittenType.closeRows]
+    all_goals subst_vars
+    all_goals rfl
+
+private theorem accepts_read_supply {n : Nat} (p : Ty (Fin n) .producer)
+    (d : Ty (Fin n) .demand) (u : Port n) (source : MonoTy)
+    (read : readLowerFact (.accepts p d) = some (.native (.cap u source))) :
+    CloseWrittenType.close p = some source := by
+  have first : readFact (.accepts p d) = some (.cap u source) := by
+    cases seen : readFact (.accepts p d) with
+    | none => simp [readLowerFact,seen,readClosedSide] at read
+    | some c => simpa [readLowerFact,seen] using read
+  have afterRoot : readWithoutHead (.accepts p d) = some (.cap u source) := by
+    cases take : readWithoutHead (.accepts p d) with
+    | none =>
+      simp [readFact,take,readRootClash] at first
+      all_goals try (split at first <;> cases first)
+    | some c => simpa [readFact,take] using first
+  have compiled : readBound (.accepts p d) = some (.cap u source) := by
+    cases bottom : readBottomFact (.accepts p d) with
+    | some c =>
+      have same : c = .cap u source := by simpa [readWithoutHead,bottom] using afterRoot
+      subst c
+      cases p <;> simp [readBottomFact] at bottom
+    | none =>
+      cases bound : readBound (.accepts p d) with
+      | some c => simpa [readWithoutHead,bottom,readNativeFact,bound] using afterRoot
+      | none =>
+        have clash : readRecordClash (.accepts p d) = some (.cap u source) := by
+          simpa [readWithoutHead,bottom,readNativeFact,bound] using afterRoot
+        unfold readRecordClash at clash
+        split at clash <;> try contradiction
+        split at clash <;> cases clash
+  cases a : slotName p <;> cases b : slotName d
+  · cases p0 : CloseWrittenType.close p <;> cases d0 : CloseWrittenType.close d <;>
+      simp [readBound,readClosedRow,a,b,p0,d0,adaptRead,additionalBound] at compiled
+  · cases p0 : CloseWrittenType.close p <;>
+      simp [readBound,readClosedRow,a,b,p0,adaptRead,additionalBound] at compiled
+    obtain ⟨_,same⟩ := compiled
+    rw [same]
+  · cases d0 : CloseWrittenType.close d <;>
+      simp [readBound,readClosedRow,a,b,d0,adaptRead,additionalBound] at compiled
+  · simp [readBound,readClosedRow,a,b,adaptRead] at compiled
+
+private theorem stable_terms {n : Nat} (fs : List (Fact n)) : Stable (termPool fs) :=
+  stable_append (stable_flatMap fs _
+    (fun f _ => stable_append (part_stable f.left) (part_stable f.right)))
+      (stable_flatMap _ _ (fun _ _ => part_stable _))
+
+private theorem written_supported {n : Nat} (fs : List (Fact n)) (f : Fact n)
+    (inInput : f ∈ fs) : Supported (termPool fs) f := by
+  constructor
+  · exact List.mem_append_left _ (List.mem_flatMap.mpr
+      ⟨f,inInput,List.mem_append_left _ (part_root f.left)⟩)
+  · exact List.mem_append_left _ (List.mem_flatMap.mpr
+      ⟨f,inInput,List.mem_append_right _ (part_root f.right)⟩)
+
+private def InPool {n : Nat} (fs : List (Fact n)) (f : Fact n) : Prop :=
+  f ∈ fs ∨ DomainCut.IsAcceptance f ∧ Supported (termPool fs) f
+
+private theorem support_expanded {n : Nat} (parts : List (Part n)) (stable : Stable parts)
+    (f child : Fact n) (orig : Supported parts f) (seen : child ∈ expand f) :
+    Supported parts child := by
+  rw [expand] at seen
+  split at seen
+  · obtain rfl := List.mem_singleton.mp seen
+    exact orig
+  · rename_i rows normalized
+    obtain ⟨first,_,used⟩ := List.mem_flatMap.mp seen
+    have supporting : Supported parts first.val := by
+      have splitRow := split_unread normalized
+      cases h : split f with
+      | some children =>
+        have same : children = rows := by simpa [structuralSplit,h] using splitRow
+        subst rows
+        exact split_support _ stable orig h first.property
+      | none =>
+        have got : splitRecord f = some rows := by simpa [structuralSplit,h] using splitRow
+        unfold splitRecord at got
+        split at got <;> try contradiction
+        all_goals
+          split at got
+          · contradiction
+          · cases got
+            exact projection_support _ stable orig first.property
+    exact support_expanded parts stable first.val child supporting used
+termination_by factSize f
+decreasing_by exact structural_smaller (split_unread (by assumption)) first.property
+
+private theorem reached_supply_supported {n : Nat} (input seen : List (Fact n))
+    (faithful : ∀ f ∈ seen, InPool input f)
+    (u : Port n) (p : MonoTy) (arrived : p ∈ (graph seen).supply u) :
+    Part.pos (MonomorphicCtor.liftClosed p) ∈ termPool input := by
+  have shape : p ∈ atPort (lowerBase (rowsNative seen)) limiting u := arrived
+  obtain ⟨clause,inBase,selected⟩ := (at_port_exact _ _ _ _).mp shape
+  have eq : clause = .cap u p := by cases clause <;> simp_all [limiting]
+  subst clause
+  obtain ⟨f,inSeen,writer⟩ := List.mem_filterMap.mp ((lower_base_mem _ _).mp inBase)
+  rcases faithful f inSeen with original | ⟨acceptance,support⟩
+  · have inNative : LowerRow.native (.cap u p) ∈ rowsNative input :=
+      List.mem_filterMap.mpr ⟨f,original,writer⟩
+    have belongs : p ∈ (graph input).supply u :=
+      (at_port_exact _ _ _ _).mpr ⟨.cap u p,(lower_base_mem _ _).mpr inNative,rfl⟩
+    refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨p,?_,part_root _⟩)
+    exact List.mem_flatMap.mpr ⟨u,List.mem_finRange _,belongs⟩
+  · obtain ⟨x,y,rfl⟩ := acceptance
+    have closed := accepts_read_supply x y u p writer
+    rw [exact_written_closure x p closed]
+    exact support.1
+
+private theorem raw_supply_supported {n : Nat} (input seen : List (Fact n))
+    (faithful : ∀ f ∈ seen, InPool input f) (i : Fin n) (p : MonoTy)
+    (ready : p ∈ Lower.domainSupplies (graph seen) i) :
+    Part.pos (MonomorphicCtor.liftClosed p) ∈ termPool input := by
+  unfold Lower.domainSupplies Lower.allLower at ready
+  obtain ⟨u,_,atSlot⟩ := List.mem_flatMap.mp ready
+  exact reached_supply_supported input seen faithful u p atSlot
+
+private theorem derived_supported {n : Nat} (input seen : List (Fact n))
+    (faithful : ∀ f ∈ seen, InPool input f) (child : Fact n) (new : child ∈ step seen) :
+    DomainCut.IsAcceptance child ∧ Supported (termPool input) child := by
+  obtain ⟨f,inSeen,derived⟩ := List.mem_flatMap.mp new
+  refine ⟨offer_is_acceptance _ _ _ derived,?_⟩
+  unfold offer at derived
+  split at derived
+  · contradiction
+  · split at derived
+    · contradiction
+    · rename_i i d openRow
+      have initial : f ∈ input := by
+        rcases faithful f inSeen with h | ⟨other,_⟩
+        · exact h
+        · obtain ⟨p,r,rfl⟩ := other
+          contradiction
+      have demandSupported : Part.neg d ∈ termPool input := by
+        have usable := written_supported input f initial
+        rw [DomainCut.endpoint_eq _ _ _ openRow] at usable
+        exact usable.1
+      obtain ⟨middle,stage,leaf⟩ := List.mem_flatMap.mp derived
+      obtain ⟨p,origin,rfl⟩ := List.mem_map.mp stage
+      exact support_expanded _ (stable_terms input) (.accepts (MonomorphicCtor.liftClosed p) d) child ⟨
+        raw_supply_supported input seen faithful i p origin,demandSupported⟩ leaf
+
+private theorem pair_in_pool {n : Nat} (input : List (Fact n)) (p : Ty (Fin n) .producer)
+    (d : Ty (Fin n) .demand) (l : Part.pos p ∈ termPool input) (r : Part.neg d ∈ termPool input) :
+    Fact.accepts p d ∈ rowPool input := by
+  unfold rowPool
+  refine List.mem_flatMap.mpr ⟨p,?_,List.mem_map.mpr ⟨d,?_,rfl⟩⟩
+  · exact List.mem_filterMap.mpr ⟨.pos p,by simpa using l,rfl⟩
+  · exact List.mem_filterMap.mpr ⟨.neg d,by simpa using r,rfl⟩
+
+theorem saturation_pool_closed {n : Nat} (input : List (Fact n)) :
+    let done := ConstraintWorklist.close step (rowPool input) input
+    step done ⊆ done := by
+  let done := ConstraintWorklist.close step (rowPool input) input
+  have faithful : ∀ f ∈ done, InPool input f :=
+    ConstraintWorklist.preserves step (rowPool input) input (InPool input) (fun _ h => Or.inl h)
+      (fun seen support k found => Or.inr (derived_supported input seen support k found))
+  change step done ⊆ done
+  intro f generated
+  obtain ⟨⟨p,d,rfl⟩,support⟩ := derived_supported _ _ faithful _ generated
+  exact (ConstraintWorklist.closed step (rowPool input) input).2.2 _ generated
+    (List.mem_append_right _ (pair_in_pool input p d support.1 support.2))
+
+
 def prepare {n : Nat} (fs : List (Fact n)) : Option (List (Fact n)) :=
   if fs.any (fun f => !cutReady f && (DomainCut.endpoint f).isSome) && fs.all shape then
     let done := ConstraintWorklist.close step (rowPool fs) fs
-    if done.all shape && (step done).all (done.contains ·) then some done else none
+    if done.all shape then some done else none
   else none
 
 private theorem prepared {n : Nat} (fs done : List (Fact n)) (read : prepare fs = some done) :
@@ -19033,8 +19247,7 @@ private theorem prepared {n : Nat} (fs done : List (Fact n)) (read : prepare fs 
   · split at read
     · rename_i finished
       cases read
-      obtain ⟨wellFormed,closed⟩ := Bool.and_eq_true_iff.mp finished
-      refine ⟨?_,List.all_eq_true.mp wellFormed,?_⟩
+      refine ⟨?_,List.all_eq_true.mp finished,saturation_pool_closed fs⟩
       · intro a ok
         constructor
         · intro doing f original
@@ -19042,21 +19255,8 @@ private theorem prepared {n : Nat} (fs done : List (Fact n)) (read : prepare fs 
         · intro original
           exact ConstraintWorklist.preserves step (rowPool fs) fs (fun f => f.holds a)
             original (fun set model => step_sound set a ok model)
-      · intro f got
-        exact List.contains_iff_mem.mp (List.all_eq_true.mp closed f got)
     · contradiction
   · contradiction
-
-private theorem offer_is_acceptance {n : Nat} (net : Network n) (f child : Fact n)
-    (hit : child ∈ offer net f) : DomainCut.IsAcceptance child := by
-  unfold offer at hit
-  split at hit
-  · contradiction
-  · split at hit
-    · contradiction
-    · obtain ⟨first,used,more⟩ := List.mem_flatMap.mp hit
-      obtain ⟨p,_,rfl⟩ := List.mem_map.mp used
-      exact DomainCut.expanded_acceptance _ ⟨_,_,rfl⟩ _ more
 
 private theorem saturated_model {n : Nat} (done : List (Fact n))
     (native : Lower.nativeOnly (graph done) = true)
