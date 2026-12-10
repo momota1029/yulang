@@ -1,0 +1,48 @@
+Published C748 source commit 9bcf62ed2d27af962d84370123192d6907948218
+Pinned goal tree f066d11288819c525fa8b674cf80118440ac350f, verified all 175 Git blobs against the C747 anchor plus these three changes:
+  Goal/MixedMonoRoutes.lean e139762678f951e22da982c43332466bd9fc84b1
+  Goal/ApplyPrincipal.lean 1e9afae84473679e036e6a7f0610d760d324d6cc
+  Goal/FiniteTypeSyntax.lean cf6077059d2fc0b4362f778fb623ac8cc46d5244
+Pinned direct readback compares each changed payload and each reference. Basis C747 49b920542949f7f745aeac8ce2743479646ac414; source base selected from integration/m1-final 34b8c11a59bb6e768b69c0ffdce411bcaccbc2ed standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb inbox a5e4ceebcf35de68ffe9967e191e4c341eca0582, no STOP.
+C748 core verification
+Lean 4.35.0. Original I-148 files checked by exact SHA-256:
+  Goal/Main.lean 34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  Goal/Spec.lean f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  lakefile.toml f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+Unedited entry source: Goal/Impl.lean 7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800.
+Frozen statement:
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+The only remaining Lean proof hole is Goal/Main.lean:11.
+Source integrity initially pinned to C747 49b920542949f7f745aeac8ce2743479646ac414; local source and fixed replay harness checked bytewise.
+Focused Lake command: cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal
+Strict direct and independent import: lean -j 1 --trust=0 -DwarningAsError=true (Lake's paths, same fixed imports); exit 0 checked for each published proof.
+Smoke: ok / ok / ok / untypable. Full old Lean tree, Rust workspace, and whole-repository verify script not built.
+An optional preliminary broader goal-package check hit 600 s (exit 124). ConstructorChecksC709, FloatCaseChecksC710, SearchChecksC709 and ChecksC705 also fail in the unchanged C747 baseline; this is not a default-target success, a regression attributed to this patch, or a whole-repository verification.
+Axiom audit:
+  Impl.infer: [propext, Quot.sound]
+  Impl.implemented_returns_are_sound and ApplyPrincipal.returned_is_principal: [propext, Classical.choice, Quot.sound]
+  MixedMono.readOpen_sound, valueLet_open_parts, mapOpen_read_iff_guard: [propext, Quot.sound]
+  MixedMono.readOpen_covers_result, openGuard_iff_live, layout_exact_source, layoutCompact_exact_source: [propext, Classical.choice, Quot.sound]
+  FiniteSelfCall.omega_untypable, omega_emission_has_no_instance, SelfCallRows.no_instance_of_entails, SelfCallObstruction.no_instance: [propext, Classical.choice, Quot.sound]
+  main: [propext, sorryAx, Quot.sound] (pre-existing).
+Strict fixture: original typed record lambda with one Unit computed capture, one Bool argument capture, two independently typed Int/Bool uses with shifts 0 and 2. Source iff for a shared assignment and compact layout pass; 17+3×3>24, 17+3×2≤24. Three explicit unused checks compact to one at position 20. Kernel also proves that deleting all unused checks is unsound.
+Strict fixture: exact empty-env emitted Ω scheme has 10 slots and 4 rows (rfl). Model impossible by the same generic four-row certificate. Positive λx.x x actual return exists and covers (Int ∩ (Int → Bool)) → Bool.
+Fixed corpus: C280 / C1638 / C900 / original higher-order return / computed and nested open-scope grammar / scope census. All exit 0. Every public return and attribution mask matches C747 exactly. The only change is C280's written-graph verdict, index 119 (zero-based, Ω), '-' (none) to 'F' (some false). C1638, C900, higher-order return, grammar, scope census logs match byte-for-byte.
+Exact emitted Ω (10 slots, four original bounds) verified by kernel rfl and proved unsatisfiable. Independent strict executable check of the new module: 63 saturated facts vs 59 prior; both whole-demand observes rows now present; formal-cycle=true, clash=true, checkWrittenOutputGraph=some false. An extra kernel reduction of the entire executable decision timed out at 150 s; not counted as passing. The model-preservation and exact-decision theorems passed the kernel, distinct from the runtime check on Ω.
+Additional finite saturation axiom checks:
+  propagation_sound and saturate_model_exact: [propext, Classical.choice, Quot.sound]
+  propagation_support and propagation_monotone: [propext, Quot.sound]
+  detects_saturated_formal_cycle_sound and check_written_output_graph_exact: [propext, Classical.choice, Quot.sound]
+Strict additional runtime control: two written depth-two demand intersections, with the coherent slot at opposite branch positions, both gain the observations and the satisfiable packet still returns some true. Removing the new rows backwards is not justified (a strict scratch countermodel was checked). No new fuel, no added subterm alphabet. If P/N are the distinct positive/negative parts and I the written negative-intersection count, the catalog remains 5P²+2PN+2N². An extra one-way catalog scan may test up to two seeds per intersection/producer pair. No overall speedup claim.
+The attribution masks are recomputed from the prior comparison functions on actual generated/returned schemes. They are not full tracing of each internal branch of Impl.infer. 
+Additional selected exact checks: all 192 pre-existing typed scope positives and their 192 wrong-field controls retain original outcomes. A 72-member operational closure/argument-wrapper matrix accepted all forms, both the abstractions and their applications; not an exhaustive typed-core proof. 
+Old syntax stress family typed at every depth in strict scratch. Raw/normalized AST and reserved-width measurements at n=10 = 85/21493/12270. Separate scratch duplicate-check pruning at n=10 = 75/405/229. Timing and integration experiment are private and do not establish production speed or preservation of result bytes. 
+
+| 固定構文対照 | OK / untypable | 拒否：確定 / 未判定 / パケットなし | 受理：signed / 共通 / 直接 / その他 | OKへの変化 / 逆 |
+|---|---:|---:|---:|---:|
+| 280 | 135 / 145 | 136 / 0 / 9 | 1 / 75 / 42 / 17 | 0 / 0 |
+| 1,638 | 693 / 945 | 945 / 0 / 0 | 0 / 601 / 92 / 0 | 0 / 0 |
+| 900 | 510 / 390 | 390 / 0 / 0 | 0 / 418 / 92 / 0 | 0 / 0 |
+
+既存の公開入口には、恣意的な候補数・サイズ上限を持つ呼出し箇所が、確認した範囲で少なくとも 13 箇所残る（今回の増減 0）。内訳は、`LexicalWitness.checksMixed → PaletteWalk.bounded`（64）、`checksSharedProjection`（384/384）、`checksSharedCall`・`checksFormal`（各128/96）、`exactGraph`（64/128）、`checksSplitProjection`（128/96・分解後128行）、`checksJoinedCallable` の第2候補（64/64）、`JoinCallableProposal.eligible`・`eligibleRecord`（64/64、128/96）、`ProjectionGraph.propose`（128変数・48辺）、`GraphNormalize.groundedPacketDecision → groundCallWitness`（2・3・4・1）、`FiniteRecordNetwork.checkMixed` 内の `proposeMixed` と `withinBudget`（各128・32,768）。これらを到達可能な上限として区別した。 `certifyWidth → checkBound` の `s.parameters+4` は入力依存の検査手順上限として別記する。宣言に残る旧 `GraphNormalize.saturate fuel` と、実際の `saturateMeasured`・`groundToQuiescence` を混同しない。全呼出しの網羅を証明した計数ではない。
