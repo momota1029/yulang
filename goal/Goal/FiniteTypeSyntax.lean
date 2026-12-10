@@ -16328,15 +16328,535 @@ theorem saturated_clash_keeps_cycle (s : Scheme) (hit : detectsSaturatedFormalCy
 #print axioms detectsSaturatedClash
 #print axioms detects_saturated_clash_sound
 
-private def resolveWrittenOutput {n : Nat} (s : Scheme) : Option (OutputNetwork n) → Option Bool
-  | some g => some (checkOutputNetwork g)
-  | none => if detectsSaturatedClash s then some false else none
+namespace SignedPressure
 
-/-- Read the residual into the common signed graph and use its
-constructive decision. On unread output, retain only a certified
-negative from the existing finite saturation. -/
+abbrev Port (n : Nat) := Fin (n+n)
+def pos {n : Nat} (i : Fin n) : Port n := i.castAdd n
+def neg {n : Nat} (i : Fin n) : Port n := i.natAdd n
+
+/-- The labels retain the native judgments. Their shared reachability
+direction is used solely for propagation of closed requirements. -/
+inductive Link (n : Nat) where
+  | below (i j : Fin n)
+  | emptyBelow (i j : Fin n)
+  | request (i j : Fin n)
+  | cover (i j : Fin n)
+  | domain (i j : Fin n)
+  | emptyDomain (i j : Fin n)
+
+def Link.fact {n : Nat} : Link n → Fact n
+  | .below i j => .below (.param i) (.param j)
+  | .emptyBelow i j => .emptyBelow (.param i) (.param j)
+  | .request i j => .accepts (.param i) (.param j)
+  | .cover i j => .observes (.param i) (.param j)
+  | .domain i j => .domain (.param i) (.param j)
+  | .emptyDomain i j => .emptyDomain (.param i) (.param j)
+
+def Link.edge {n : Nat} : Link n → Port n × Port n
+  | .below i j | .emptyBelow i j => (pos i,pos j)
+  | .request i j => (pos i,neg j)
+  | .cover i j => (neg i,pos j)
+  | .domain i j | .emptyDomain i j => (neg j,neg i)
+
+/-- At a positive port the value must accept the pressure. At a negative
+port every actual argument fitting the demand must accept the pressure.
+The latter is deliberately not inclusion of arbitrary individual probes. -/
+def HasPressure {n : Nat} (a : Assignment n) (u : Port n) (d : Demand) : Prop :=
+  Fin.addCases (fun i => Accepts CastTable.empty (a .producer i) d)
+    (fun i => ∀ p : MonoTy, Accepts CastTable.empty p (a .demand i) →
+      Accepts CastTable.empty p d) u
+
+@[simp] theorem pos_pressure {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand) :
+    HasPressure a (pos i) d = Accepts CastTable.empty (a .producer i) d := by
+  simp [HasPressure,pos,Fin.addCases_left]
+
+@[simp] theorem neg_pressure {n : Nat} (a : Assignment n) (i : Fin n) (d : Demand) :
+    HasPressure a (neg i) d = (∀ p : MonoTy, Accepts CastTable.empty p (a .demand i) →
+      Accepts CastTable.empty p d) := by
+  unfold HasPressure neg
+  rw [Fin.addCases_right]
+
+theorem link_carries {n : Nat} (a : Assignment n) (e : Link n) (d : Demand)
+    (valid : e.fact.holds a) (there : HasPressure a e.edge.2 d) :
+    HasPressure a e.edge.1 d := by
+  cases e with
+  | below i j =>
+    simp only [Link.edge,pos_pressure] at there ⊢
+    exact valid CastTable.empty d there
+  | emptyBelow i j =>
+    simp only [Link.edge,pos_pressure] at there ⊢
+    exact valid d there
+  | request i j =>
+    simp only [Link.edge,pos_pressure,neg_pressure] at there ⊢
+    exact there _ valid
+  | cover i j =>
+    simp only [Link.edge,pos_pressure,neg_pressure] at there ⊢
+    exact fun p fits k q need => fits k q (valid CastTable.empty k q (there k q need))
+  | domain i j =>
+    simp only [Link.edge,neg_pressure] at there ⊢
+    exact fun p fits => there p (domain_into_accepted p valid fits)
+  | emptyDomain i j =>
+    simp only [Link.edge,neg_pressure] at there ⊢
+    exact fun p fits => there p (valid p fits)
+
+/-- Closed incoming producer caps retain native full-cast subtyping on
+value ports, and native empty-table acceptance on demand ports. -/
+def HasSupply {n : Nat} (a : Assignment n) (u : Port n) (p : MonoTy) : Prop :=
+  Fin.addCases (fun i => Subtype p (a .producer i))
+    (fun i => Accepts CastTable.empty p (a .demand i)) u
+
+@[simp] theorem pos_supply {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) :
+    HasSupply a (pos i) p = Subtype p (a .producer i) := by
+  simp [HasSupply,pos,Fin.addCases_left]
+
+@[simp] theorem neg_supply {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) :
+    HasSupply a (neg i) p = Accepts CastTable.empty p (a .demand i) := by
+  unfold HasSupply neg
+  rw [Fin.addCases_right]
+
+structure Network (n : Nat) where
+  edges : List (Link n)
+  seed : Port n → List Demand
+  supply : Port n → List MonoTy
+
+/-- Compatibility is included as an ordinary cover edge, not an equality
+between the two slot views. -/
+def links {n : Nat} (s : Network n) : List (Link n) :=
+  s.edges ++ (List.finRange n).map (fun i => .cover i i)
+
+def arcs {n : Nat} (s : Network n) : List (Port n × Port n) :=
+  (links s).map Link.edge
+
+structure Model {n : Nat} (s : Network n) (a : Assignment n) : Prop where
+  valid : ∀ e ∈ links s, e.fact.holds a
+  seeds : ∀ u d, d ∈ s.seed u → HasPressure a u d
+  caps : ∀ u p, p ∈ s.supply u → HasSupply a u p
+
+def reached {n : Nat} (s : Network n) (u : Port n) : List Demand :=
+  directNeeds (arcs s) s.seed u
+
+def pressure {n : Nat} (s : Network n) (u : Port n) : Demand :=
+  together (reached s u)
+
+def candidate {n : Nat} (s : Network n) (u : Port n) : MonoTy :=
+  canonicalLeast (pressure s u)
+
+def solve {n : Nat} (s : Network n) : Assignment n
+  | .producer,i => candidate s (pos i)
+  | .demand,i => mirrorLeast (pressure s (neg i))
+
+private theorem candidate_admits {n : Nat} (s : Network n) (u : Port n) (d : Demand)
+    (mem : d ∈ reached s u) : Accepts CastTable.empty (candidate s u) d :=
+  fun k q needed => (canonical_least (pressure s u)).1 k q (together_observes mem needed)
+
+private theorem arc_orders {n : Nat} (s : Network n) {u v : Port n}
+    (arc : (u,v) ∈ arcs s) :
+    DemandContainment.Includes (candidate s v) (candidate s u) := by
+  apply (canonical_least (pressure s v)).2
+  apply together_accepts
+  intro d seen
+  obtain ⟨node,path,hard⟩ := (direct_needs_exact _ _ _ _).mp seen
+  exact candidate_admits s u d ((direct_needs_exact _ _ _ _).mpr ⟨node,.step arc path,hard⟩)
+
+private theorem arc_mem {n : Nat} (s : Network n) (e : Link n) (seen : e ∈ links s) :
+    e.edge ∈ arcs s := List.mem_map.mpr ⟨e,seen,rfl⟩
+
+private theorem solve_satisfies_links {n : Nat} (s : Network n) (e : Link n) (seen : e ∈ links s) :
+    e.fact.holds (solve s) := by
+  have inc := arc_orders s (arc_mem s e seen)
+  cases e with
+  | below i j =>
+    exact FunctionOrder.subtype_of_probes inc
+  | emptyBelow i j =>
+    exact (FunctionOrder.subtype_of_probes inc) CastTable.empty
+  | request i j =>
+    exact fun k q needed => inc CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr needed)
+  | cover i j =>
+    exact fun c k q needed => (least_has_exact_mirror _ _ _ _).mp (inc c k q needed)
+  | domain i j =>
+    have demandOrder (k : Nat) (q : Probe) (h : q.holdsAt CastTable.empty k (solve s .demand i)) :
+        q.holdsAt CastTable.empty k (solve s .demand j) :=
+      (least_has_exact_mirror _ _ _ _).mp
+        (inc CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr h))
+    exact (ArrowOrderExact.subtype_iff _ _ .unit .unit).mp
+      (FunctionOrder.arrow_domain .unit demandOrder) |>.1
+  | emptyDomain i j =>
+    exact fun p fits k q needed => fits k q
+      ((least_has_exact_mirror _ _ _ _).mp (inc CastTable.empty k q
+        ((least_has_exact_mirror _ _ _ _).mpr needed)))
+
+private theorem solve_satisfies_seeds {n : Nat} (s : Network n) (u : Port n) (d : Demand)
+    (present : d ∈ s.seed u) : HasPressure (solve s) u d := by
+  have all := candidate_admits s u d ((direct_needs_exact _ _ _ _).mpr ⟨u,.reflexive u,present⟩)
+  induction u using Fin.addCases with
+  | left i => simpa only [HasPressure,Fin.addCases_left,solve,pos] using all
+  | right i =>
+    simp only [HasPressure,Fin.addCases_right]
+    intro p fits k q seen
+    have covers : Accepts CastTable.empty p (pressure s (neg i)) :=
+      fun a b h => fits a b ((least_has_exact_mirror _ _ _ _).mp
+        ((canonical_least (pressure s (neg i))).1 a b h))
+    exact (canonical_least (pressure s (neg i))).2 p covers CastTable.empty k q (all k q seen)
+
+private theorem supply_covers {n : Nat} (a : Assignment n) (u : Port n) (p : MonoTy) (d : Demand)
+    (supplied : HasSupply a u p) (needed : HasPressure a u d) :
+    Accepts CastTable.empty p d := by
+  induction u using Fin.addCases with
+  | left i =>
+    simp only [HasSupply,HasPressure,Fin.addCases_left] at supplied needed
+    exact supplied CastTable.empty d needed
+  | right i =>
+    simp only [HasSupply,HasPressure,Fin.addCases_right] at supplied needed
+    exact needed p supplied
+
+private theorem existing_forces_pressure {n : Nat} {s : Network n} {a : Assignment n}
+    (m : Model s a) (u : Port n) (d : Demand) (member : d ∈ reached s u) :
+    HasPressure a u d := by
+  have carried : ∀ {v w}, DirectReaches (fun x y => (x,y) ∈ arcs s) v w →
+      ∀ r ∈ s.seed w, HasPressure a v r := by
+    intro v w path
+    induction path with
+    | reflexive i => exact m.seeds i
+    | step edge _ ih =>
+      intro r hard
+      obtain ⟨l,member,same⟩ := List.mem_map.mp edge
+      have yes := link_carries a l r (m.valid l member) (by rw [same]; exact ih r hard)
+      rw [same] at yes
+      exact yes
+  obtain ⟨j,path,origin⟩ := (direct_needs_exact _ _ _ _).mp member
+  exact carried path d origin
+
+/-- One Boolean checks the caps for both polarities of the graph. -/
+def check {n : Nat} (s : Network n) : Bool :=
+  let state := directClosure (arcs s) s.seed
+  (List.finRange (n+n)).all fun u =>
+    let d := together (state.filterMap fun (v,x) => if v=u then some x else none)
+    (s.supply u).all fun p => GroundCheck.accepts p (mirrorLeast d)
+
+theorem check_exact {n : Nat} (s : Network n) :
+    check s = true ↔ ∃ a : Assignment n, Model s a := by
+  change ((List.finRange (n+n)).all fun u => (s.supply u).all fun p =>
+    GroundCheck.accepts p (mirrorLeast (pressure s u))) = true ↔ _
+  simp only [List.all_eq_true,List.mem_finRange,true_implies,GroundCheck.accepts_iff]
+  constructor
+  · intro all
+    refine ⟨solve s,solve_satisfies_links s,solve_satisfies_seeds s,?_⟩
+    intro u p member
+    have passed := all u p member
+    induction u using Fin.addCases with
+    | left i =>
+      simp only [HasSupply,Fin.addCases_left]
+      exact (canonical_target_exact _ _).mpr passed
+    | right i =>
+      simp only [HasSupply,Fin.addCases_right]
+      exact passed
+  · rintro ⟨a,m⟩ u p member
+    have pressureFit : Accepts CastTable.empty p (pressure s u) := by
+      apply together_accepts
+      intro d present
+      exact supply_covers a u p d (m.caps u p member) (existing_forces_pressure m u d present)
+    intro k q h
+    exact (canonical_least (pressure s u)).2 p pressureFit CastTable.empty k q
+      ((least_has_exact_mirror _ _ _ _).mpr h)
+
+#print axioms solve
+#print axioms check
+#print axioms check_exact
+
+end SignedPressure
+
+namespace SignedPressure
+
+private inductive Clause (n : Nat) where
+  | edge (e : Link n)
+  | seed (u : Port n) (d : Demand)
+  | cap (u : Port n) (p : MonoTy)
+  | fixed (answer : Bool)
+
+private def Clause.holds {n : Nat} (a : Assignment n) : Clause n → Prop
+  | .edge e => e.fact.holds a
+  | .seed u d => HasPressure a u d
+  | .cap u p => HasSupply a u p
+  | .fixed b => b = true
+
+private def initial {n : Nat} : Clause n → Option (Port n × Demand)
+  | .seed u d => some (u,d)
+  | _ => none
+
+private def limiting {n : Nat} : Clause n → Option (Port n × MonoTy)
+  | .cap u p => some (u,p)
+  | _ => none
+
+private def linking {n : Nat} : Clause n → Option (Link n)
+  | .edge e => some e
+  | _ => none
+
+private def atPort {n : Nat} {α : Type} (rows : List (Clause n))
+    (f : Clause n → Option (Port n × α)) (u : Port n) : List α :=
+  rows.filterMap fun c => (f c).bind fun (v,x) => if v=u then some x else none
+
+private theorem at_port_exact {n : Nat} {α : Type} (rows : List (Clause n))
+    (f : Clause n → Option (Port n × α)) (u : Port n) (x : α) :
+    x ∈ atPort rows f u ↔ ∃ c ∈ rows, f c = some (u,x) := by
+  constructor
+  · intro member
+    obtain ⟨c,used,compiled⟩ := List.mem_filterMap.mp member
+    cases read : f c with
+    | none => simp [read] at compiled
+    | some pair =>
+      obtain ⟨v,y⟩ := pair
+      by_cases same : v=u
+      · subst v
+        have matchVal : y=x := by simpa [read] using compiled
+        subst y
+        exact ⟨c,used,read⟩
+      · simp [read,same] at compiled
+  · rintro ⟨c,used,read⟩
+    exact List.mem_filterMap.mpr ⟨c,used,by simp [read]⟩
+
+private def network {n : Nat} (rows : List (Clause n)) : Network n :=
+  ⟨rows.filterMap linking,atPort rows initial,atPort rows limiting⟩
+
+private def fixedOkay {n : Nat} (rows : List (Clause n)) : Bool :=
+  rows.all fun | .fixed b => b | _ => true
+
+private theorem typed_network_exact {n : Nat} (rows : List (Clause n)) (a : Assignment n) :
+    (Intro.Compatible a ∧ ∀ g ∈ rows, g.holds a) ↔
+      fixedOkay rows = true ∧ Model (network rows) a := by
+  constructor
+  · rintro ⟨coherent,valid⟩
+    refine ⟨?_,⟨?_,?_,?_⟩⟩
+    · apply List.all_eq_true.mpr
+      intro c seen
+      cases c <;> first | rfl | exact valid _ seen
+    · intro e seen
+      rcases List.mem_append.mp seen with input | automatic
+      · obtain ⟨c,mem,read⟩ := List.mem_filterMap.mp input
+        cases c <;> simp [linking] at read
+        subst e
+        exact valid _ mem
+      · obtain ⟨i,_,rfl⟩ := List.mem_map.mp automatic
+        exact coherent i
+    · intro u d mem
+      obtain ⟨c,seen,read⟩ := (at_port_exact _ _ _ _).mp mem
+      cases c <;> simp [initial] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact valid _ seen
+    · intro u p mem
+      obtain ⟨c,seen,read⟩ := (at_port_exact _ _ _ _).mp mem
+      cases c <;> simp [limiting] at read
+      obtain ⟨rfl,rfl⟩ := read
+      exact valid _ seen
+  · rintro ⟨global,m⟩
+    refine ⟨?_,?_⟩
+    · intro i
+      exact m.valid (.cover i i) (List.mem_append_right _ (List.mem_map.mpr ⟨i,List.mem_finRange _,rfl⟩))
+    · intro c seen
+      cases c with
+      | fixed b => exact List.all_eq_true.mp global _ seen
+      | edge e => exact m.valid e (List.mem_append_left _ (List.mem_filterMap.mpr ⟨_,seen,rfl⟩))
+      | seed u d => exact m.seeds u d ((at_port_exact _ _ _ _).mpr ⟨_,seen,rfl⟩)
+      | cap u p => exact m.caps u p ((at_port_exact _ _ _ _).mpr ⟨_,seen,rfl⟩)
+
+private def adaptRead {n : Nat} : ReadClosedRow n → Option (Clause n)
+  | .incoming i p => some (.cap (neg i) p)
+  | .required i d => some (.seed (pos i) d)
+  | .acceptsEdge i j => some (.edge (.request i j))
+  | .orderEdge i j => some (.edge (.below i j))
+  | .closedCheck b => some (.fixed b)
+  | .atomUpper i t => (BoundlessLet.read t.ty).map (fun a => .seed (pos i) (a.toTy .demand))
+
+private theorem adapt_read_exact {n : Nat} (a : Assignment n) (r : ReadClosedRow n)
+    (c : Clause n) (read : adaptRead r = some c) : c.holds a ↔ r.holds a := by
+  cases r with
+  | incoming i p =>
+    simp [adaptRead] at read
+    subst c
+    exact Iff.of_eq (neg_supply a i p)
+  | required i d =>
+    simp [adaptRead] at read
+    subst c
+    exact Iff.of_eq (pos_pressure a i d)
+  | acceptsEdge i j => cases read; rfl
+  | orderEdge i j => cases read; rfl
+  | closedCheck b => cases read; rfl
+  | atomUpper i t =>
+    cases known : BoundlessLet.read t.ty with
+    | none => simp [adaptRead,known] at read
+    | some ann =>
+      have eq : Clause.seed (pos i) (ann.toTy .demand) = c := by simpa [adaptRead,known] using read
+      subst c
+      change HasPressure a (pos i) (ann.toTy .demand) ↔ Subtype (a .producer i) t.ty
+      rw [pos_pressure,← BoundlessLet.reads_exact _ _ known]
+      exact (subtype_to_rigid_iff _ _).symm
+
+private def additionalBound {n : Nat} : Bound (Fin n) → Option (Clause n)
+  | .subtype p (.param i) => (CloseWrittenType.close p).map (Clause.cap (pos i))
+  | _ => none
+
+private theorem additional_bound_exact {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (c : Clause n) (read : additionalBound b = some c) : c.holds a ↔ Apply.Holds a b := by
+  unfold additionalBound at read
+  split at read
+  · rename_i p i
+    cases closed : CloseWrittenType.close p with
+    | none => simp [closed] at read
+    | some P =>
+      have eq : Clause.cap (pos i) P = c := by simpa [closed] using read
+      subst c
+      change HasSupply a (pos i) P ↔ Subtype (p.subst a) (a .producer i)
+      rw [pos_supply,CloseWrittenType.closed_subst _ _ closed a]
+  · contradiction
+
+private def readBound {n : Nat} (b : Bound (Fin n)) : Option (Clause n) :=
+  match (readClosedRow b).bind adaptRead with
+  | some c => some c
+  | none => additionalBound b
+
+private theorem read_bound_exact {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (c : Clause n) (read : readBound b = some c) : c.holds a ↔ Apply.Holds a b := by
+  unfold readBound at read
+  split at read
+  · rename_i chosen decoded
+    cases read
+    cases found : readClosedRow b with
+    | none => simp [found] at decoded
+    | some row =>
+      exact (adapt_read_exact a row _ (by simpa [found] using decoded)).trans
+        (read_closed_row_exact a b row found)
+  · exact additional_bound_exact a b c read
+
+private def pairLink {n : Nat} {p q : Polarity}
+    (l : Link n → Clause n) (make : Fin n → Fin n → Link n)
+    (a : Ty (Fin n) p) (b : Ty (Fin n) q) : Option (Clause n) := do
+  let i ← slotName a
+  let j ← slotName b
+  some (l (make i j))
+
+private theorem pair_link_exact {n : Nat} {p q : Polarity}
+    (make : Fin n → Fin n → Link n) (a : Ty (Fin n) p) (b : Ty (Fin n) q) (c : Clause n)
+    (read : pairLink Clause.edge make a b = some c) :
+    ∃ i j, a = .param i ∧ b = .param j ∧ c = .edge (make i j) := by
+  cases left : slotName a <;> cases right : slotName b <;> simp [pairLink,left,right] at read
+  exact ⟨_,_,slot_name_exact left,slot_name_exact right,read.symm⟩
+
+private def readFact {n : Nat} : Fact n → Option (Clause n)
+  | .below p q => readBound (.subtype p q)
+  | .accepts p d => readBound (.accepts p d)
+  | .emptyBelow p q => pairLink Clause.edge Link.emptyBelow p q
+  | .observes d p => pairLink Clause.edge Link.cover d p
+  | .domain d e => pairLink Clause.edge Link.domain d e
+  | .emptyDomain d e => pairLink Clause.edge Link.emptyDomain d e
+  | .callArgument p arg => do
+    let i ← slotName p
+    let a ← CloseWrittenType.close arg
+    some (.seed (pos i) (.arrow a .any))
+  | _ => none
+
+private theorem read_fact_exact {n : Nat} (a : Assignment n) (f : Fact n)
+    (c : Clause n) (read : readFact f = some c) : c.holds a ↔ f.holds a := by
+  cases f with
+  | below p q => exact read_bound_exact a (.subtype p q) c read
+  | accepts p d => exact read_bound_exact a (.accepts p d) c read
+  | emptyBelow p q =>
+    obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
+    rfl
+  | observes d p =>
+    obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
+    rfl
+  | domain d e =>
+    obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
+    rfl
+  | emptyDomain d e =>
+    obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
+    rfl
+  | callArgument p arg =>
+    cases source : slotName p <;> cases actual : CloseWrittenType.close arg <;>
+      simp [readFact,source,actual] at read
+    subst c
+    rw [slot_name_exact source]
+    change HasPressure a (pos _) (.arrow _ .any) ↔
+      Accepts CastTable.empty (a .producer _) (.arrow (arg.subst a) .any)
+    rw [pos_pressure,CloseWrittenType.closed_subst _ _ actual a]
+  | _ => cases read
+
+private def readFacts {n : Nat} : List (Fact n) → Option (List (Clause n))
+  | [] => some []
+  | b::bs => do
+    let x ← readFact b
+    let xs ← readFacts bs
+    some (x::xs)
+
+private theorem read_facts_exact {n : Nat} (a : Assignment n) (fs : List (Fact n))
+    (rows : List (Clause n)) (read : readFacts fs = some rows) :
+    (∀ c ∈ rows, c.holds a) ↔ ConstraintLanguage.Model fs a := by
+  induction fs generalizing rows with
+  | nil =>
+    cases read
+    simp [ConstraintLanguage.Model]
+  | cons f fs ih =>
+    cases head : readFact f <;> cases tail : readFacts fs <;>
+      simp [readFacts,head,tail] at read
+    subst rows
+    exact (List.forall_mem_cons).trans
+      ((and_congr (read_fact_exact a f _ head) (ih _ tail)).trans (List.forall_mem_cons).symm)
+
+/-- One signed graph solver consumes a packet of native written facts.
+Unrecognized dynamic endpoints remain undecided, never discarded. -/
+def decideFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
+  (readFacts fs).map (fun rows => fixedOkay rows && check (network rows))
+
+theorem decide_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
+    (read : decideFacts fs = some answer) :
+    answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  cases found : readFacts fs with
+  | none => simp [decideFacts,found] at read
+  | some rows =>
+    have eq : (fixedOkay rows && check (network rows)) = answer := by
+      simpa [decideFacts,found] using read
+    subst answer
+    rw [Bool.and_eq_true_iff,check_exact]
+    constructor
+    · rintro ⟨fixed,a,valid⟩
+      have ⟨cohere,semantic⟩ := (typed_network_exact rows a).mpr ⟨fixed,valid⟩
+      exact ⟨a,cohere,(read_facts_exact a _ _ found).mp semantic⟩
+    · rintro ⟨a,cohere,valid⟩
+      have ⟨ok,solves⟩ := (typed_network_exact rows a).mp
+        ⟨cohere,(read_facts_exact a _ _ found).mpr valid⟩
+      exact ⟨ok,a,solves⟩
+
+def decide (s : Scheme) : Option Bool :=
+  decideFacts (facts s)
+
+theorem decide_exact (s : Scheme) (answer : Bool) (read : decide s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  rw [decide_facts_exact _ _ read]
+  constructor
+  · rintro ⟨a,_,valid⟩
+    exact ⟨s.body.subst a,(instance_exact _ _).mpr ⟨a,valid,rfl⟩⟩
+  · rintro ⟨t,existsInst⟩
+    obtain ⟨a,valid,_⟩ := (instance_exact _ _).mp existsInst
+    exact ⟨a,((model_exact _ _).mp valid).1,valid⟩
+
+#print axioms decide
+#print axioms decide_exact
+#print axioms decide_facts_exact
+
+end SignedPressure
+
+private def resolveWrittenOutput {n : Nat} (s prepared : Scheme) : Option (OutputNetwork n) → Option Bool
+  | some g => some (checkOutputNetwork g)
+  | none =>
+    match SignedPressure.decide prepared with
+    | some verdict => some verdict
+    | none => if detectsSaturatedClash s then some false else none
+
+/-- Read the residual into a constructive common graph. Direct signed
+bounds use the shared pressure closure; any remaining opaque structure
+keeps the sound rejection from the existing finite saturation. -/
 def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
-  resolveWrittenOutput s (readOutputNetwork (prepareOutputDecision s))
+  let prepared := prepareOutputDecision s
+  resolveWrittenOutput s prepared (readOutputNetwork prepared)
 
 theorem check_written_output_graph_on_readable (s : Scheme)
     (g : OutputNetwork (prepareWrittenOutput s).parameters)
@@ -16344,7 +16864,9 @@ theorem check_written_output_graph_on_readable (s : Scheme)
     checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
   have ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true := by rw [h]; rfl
   unfold checkWrittenOutputGraph
-  rw [prepare_output_decision_keeps_readable s ready,h]
+  rw [prepare_output_decision_keeps_readable s ready]
+  change resolveWrittenOutput s (prepareWrittenOutput s) (readOutputNetwork (prepareWrittenOutput s)) = _
+  rw [h]
   rfl
 
 theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
@@ -16352,12 +16874,20 @@ theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     answer = true ↔ ∃ t, s.Instance t := by
   cases h : readOutputNetwork (prepareOutputDecision s) with
   | none =>
-    by_cases clash : detectsSaturatedClash s = true
-    · have eq : answer = false := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,clash] using read.symm
-      subst answer
-      exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
-        fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
-    · simp [checkWrittenOutputGraph,resolveWrittenOutput,h,clash] at read
+    cases signed : SignedPressure.decide (prepareOutputDecision s) with
+    | some v =>
+      have eq : v = answer := by
+        simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,signed] using read
+      rw [← eq]
+      exact (SignedPressure.decide_exact _ _ signed).trans (prepare_output_decision_exact s)
+    | none =>
+      by_cases clash : detectsSaturatedClash s = true
+      · have eq : answer = false := by
+          simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,signed,clash] using read.symm
+        subst answer
+        exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
+          fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
+      · simp [checkWrittenOutputGraph,resolveWrittenOutput,h,signed,clash] at read
   | some g =>
     have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h] using read
     rw [← eq,check_output_network_exact g (prepareOutputDecision s).body]
