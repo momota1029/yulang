@@ -18963,6 +18963,183 @@ theorem project_strictly_decreases {n : Nat} (fs out : List (Fact n)) (localValu
 
 end DomainCut
 
+namespace DomainSaturation
+
+private def rowsNative {n : Nat} (fs : List (Fact n)) : List (LowerRow n) :=
+  fs.filterMap readLowerFact
+
+private def graph {n : Nat} (fs : List (Fact n)) : Network n :=
+  network (lowerBase (rowsNative fs))
+
+private def offer {n : Nat} (net : Network n) (f : Fact n) : List (Fact n) :=
+  if cutReady f then [] else
+  match DomainCut.endpoint f with
+  | none => []
+  | some (i,d) => (DomainCut.demands net i d).flatMap expand
+
+def step {n : Nat} (fs : List (Fact n)) : List (Fact n) :=
+  let net := graph fs
+  fs.flatMap (offer net)
+
+private theorem step_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (ok : Intro.Compatible a) (valid : ConstraintLanguage.Model fs a) :
+    ConstraintLanguage.Model (step fs) a := by
+  have ready := (projected_input_exact _ _).mpr (fun f h _ => valid f h)
+  have native : Model (graph fs) a := (lower_rows_forward (rowsNative fs) a ⟨ok,ready⟩).2.1
+  intro g generated
+  obtain ⟨f,seen,produced⟩ := List.mem_flatMap.mp generated
+  unfold offer at produced
+  split at produced
+  · contradiction
+  · split at produced
+    · contradiction
+    · rename_i i d known
+      have order : ArrowOrderExact.DomainOrder (d.subst a) (a .demand i) := by
+        have original := valid f seen
+        rw [DomainCut.endpoint_eq _ _ _ known] at original
+        exact original
+      have compatible : Subtype (.arrow (d.subst a) .unit) (.arrow (a .demand i) .unit) :=
+        (ArrowOrderExact.subtype_iff _ _ _ _).mpr ⟨order,Order.subtype_refl _⟩
+      exact (expand_rows_exact _ _).mpr ((DomainCut.demands_iff _ _ _ _).mpr
+        (fun p used => FunctionOrder.sub_arrow_accepts_argument compatible
+          (Lower.model_supplies_admitted native i p used))) _ produced
+
+private def termPool {n : Nat} (fs : List (Fact n)) : List (Part n) :=
+  (fs.flatMap fun f => f.left.subterms ++ f.right.subterms) ++
+    ((List.finRange (n+n)).flatMap (graph fs).supply).flatMap fun p =>
+      (Part.pos (MonomorphicCtor.liftClosed p)).subterms
+
+private def rowPool {n : Nat} (fs : List (Fact n)) : List (Fact n) :=
+  let parts := (termPool fs).eraseDups
+  let pos := parts.filterMap fun | .pos t => some t | _ => none
+  let neg := parts.filterMap fun | .neg t => some t | _ => none
+  pos.flatMap fun p => neg.map (.accepts p)
+
+private def shape {n : Nat} (f : Fact n) : Bool :=
+  cutReady f || (DomainCut.endpoint f).isSome
+
+def prepare {n : Nat} (fs : List (Fact n)) : Option (List (Fact n)) :=
+  if fs.any (fun f => !cutReady f && (DomainCut.endpoint f).isSome) && fs.all shape then
+    let done := ConstraintWorklist.close step (rowPool fs) fs
+    if done.all shape && (step done).all (done.contains ·) then some done else none
+  else none
+
+private theorem prepared {n : Nat} (fs done : List (Fact n)) (read : prepare fs = some done) :
+    (∀ a : Assignment n, Intro.Compatible a →
+      (ConstraintLanguage.Model done a ↔ ConstraintLanguage.Model fs a)) ∧
+    (∀ f ∈ done, shape f = true) ∧ (step done ⊆ done) := by
+  simp only [prepare] at read
+  split at read
+  · split at read
+    · rename_i finished
+      cases read
+      obtain ⟨wellFormed,closed⟩ := Bool.and_eq_true_iff.mp finished
+      refine ⟨?_,List.all_eq_true.mp wellFormed,?_⟩
+      · intro a ok
+        constructor
+        · intro doing f original
+          exact doing f ((ConstraintWorklist.closed step (rowPool fs) fs).1 original)
+        · intro original
+          exact ConstraintWorklist.preserves step (rowPool fs) fs (fun f => f.holds a)
+            original (fun set model => step_sound set a ok model)
+      · intro f got
+        exact List.contains_iff_mem.mp (List.all_eq_true.mp closed f got)
+    · contradiction
+  · contradiction
+
+private theorem offer_is_acceptance {n : Nat} (net : Network n) (f child : Fact n)
+    (hit : child ∈ offer net f) : DomainCut.IsAcceptance child := by
+  unfold offer at hit
+  split at hit
+  · contradiction
+  · split at hit
+    · contradiction
+    · obtain ⟨first,used,more⟩ := List.mem_flatMap.mp hit
+      obtain ⟨p,_,rfl⟩ := List.mem_map.mp used
+      exact DomainCut.expanded_acceptance _ ⟨_,_,rfl⟩ _ more
+
+private theorem saturated_model {n : Nat} (done : List (Fact n))
+    (native : Lower.nativeOnly (graph done) = true)
+    (fixed : fixedOkay (lowerBase (rowsNative done)) = true)
+    (side : Lower.check (graph done) ((rowsNative done).filterMap lowerSide) = true)
+    (all : ∀ f ∈ done, shape f = true) (closed : step done ⊆ done) :
+    Intro.Compatible (Lower.construct (graph done)) ∧
+      ConstraintLanguage.Model done (Lower.construct (graph done)) := by
+  let a := Lower.construct (graph done)
+  obtain ⟨ok,fromNative⟩ := lower_constructed_rows (rowsNative done) native fixed side
+  have ready := (projected_input_exact _ _).mp fromNative
+  refine ⟨ok,?_⟩
+  intro f seen
+  cases nativeRow : cutReady f with
+  | true => exact ready f seen nativeRow
+  | false =>
+    have detected : (DomainCut.endpoint f).isSome = true := by simpa [shape,nativeRow] using all f seen
+    obtain ⟨⟨i,d⟩,hit⟩ := Option.isSome_iff_exists.mp detected
+    have constraints : ConstraintLanguage.Model ((DomainCut.demands (graph done) i d).flatMap expand) a := by
+      intro g derived
+      have reached : g ∈ offer (graph done) f := by simpa [offer,nativeRow,hit] using derived
+      have inside : g ∈ done := closed (List.mem_flatMap.mpr ⟨f,seen,reached⟩)
+      obtain ⟨p,q,acceptance⟩ := offer_is_acceptance _ _ _ reached
+      exact ready g inside (by simpa [shape,acceptance,DomainCut.endpoint] using all g inside)
+    have admitted := (DomainCut.demands_iff _ _ _ _).mp ((expand_rows_exact _ _).mp constraints)
+    rw [DomainCut.endpoint_eq _ _ _ hit]
+    exact (Lower.domain_construct_rewrite _ _ _).mpr admitted
+
+/-- A syntactically closed worklist returns one canonical assignment or
+a certified native contradiction. If the finite pool failed to cover a
+derived row, or non-domain residue remains, it is still visibly unknown. -/
+def outcome {n : Nat} (fs : List (Fact n)) : Option (Option (Assignment n)) := do
+  let done ← prepare fs
+  let native := rowsNative done
+  let base := lowerBase native
+  let net := graph done
+  if Lower.nativeOnly net then
+    if fixedOkay base && Lower.check net (native.filterMap lowerSide)
+    then some (some (Lower.construct net)) else some none
+  else none
+
+theorem outcome_spec {n : Nat} (fs : List (Fact n)) (answer : Option (Assignment n))
+    (read : outcome fs = some answer) :
+    match answer with
+    | none => ¬ WrittenSatisfiable fs
+    | some a => Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  cases finish : prepare fs with
+  | none => simp [outcome,finish] at read
+  | some done =>
+    obtain ⟨models,all,closed⟩ := prepared _ _ finish
+    let nativeRows := rowsNative done
+    let net := graph done
+    have arrived : (if Lower.nativeOnly net then
+        if fixedOkay (lowerBase nativeRows) && Lower.check net (nativeRows.filterMap lowerSide)
+        then some (some (Lower.construct net)) else some none
+        else none) = some answer := by
+      unfold outcome at read
+      rw [finish] at read
+      exact read
+    by_cases native : Lower.nativeOnly net = true
+    · rw [ite_eq_left native] at arrived
+      by_cases ok : (fixedOkay (lowerBase nativeRows) && Lower.check net (nativeRows.filterMap lowerSide)) = true
+      · rw [ite_eq_left ok] at arrived
+        have same : some (Lower.construct net) = answer := Option.some.inj arrived
+        subst answer
+        obtain ⟨fixed,side⟩ := Bool.and_eq_true_iff.mp ok
+        obtain ⟨compatible,valid⟩ := saturated_model done native fixed side all closed
+        exact ⟨compatible,(models _ compatible).mp valid⟩
+      · rw [ite_eq_right ok] at arrived
+        have same : none = answer := Option.some.inj arrived
+        subst answer
+        rintro ⟨a,compatible,valid⟩
+        have old := (models a compatible).mpr valid
+        have localRows := (projected_input_exact _ _).mpr (fun f seen _ => old f seen)
+        obtain ⟨fixed,model,conditions⟩ := lower_rows_forward nativeRows a ⟨compatible,localRows⟩
+        exact ok (Bool.and_eq_true_iff.mpr ⟨fixed,(Lower.check_exact net _ native).mpr ⟨a,model,conditions⟩⟩)
+    · rw [ite_eq_right native] at arrived
+      contradiction
+
+end DomainSaturation
+
+
+
 namespace BottomCut
 
 /-- For every native comparison form, recognize only an endpoint whose
@@ -19152,16 +19329,38 @@ theorem solve_domains_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
 termination_by DomainCut.debt rows
 decreasing_by assumption
 
-/-- Decompose constructors and use the two polar open-endpoint cuts, with
-a concrete assignment for a decision of yes. An opaque residual still
-remains visibly undecided. -/
+/-- Keep proven cut results and use finite simultaneous lower saturation
+when opaque endpoints are mutually dependent. -/
+private def decidePreparedDomains {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  (solveDomains rows).orElse fun _ => (DomainSaturation.outcome rows).map Option.isSome
+
+private theorem decide_prepared_domains_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
+    (read : decidePreparedDomains rows = some answer) :
+    answer = true ↔ WrittenSatisfiable rows := by
+  cases prev : solveDomains rows with
+  | some v => exact solve_domains_exact _ _ (by simpa [decidePreparedDomains,prev] using read)
+  | none =>
+    cases result : DomainSaturation.outcome rows with
+    | none => simp [decidePreparedDomains,prev,result] at read
+    | some resultValue =>
+      have known := DomainSaturation.outcome_spec rows resultValue result
+      cases resultValue with
+      | none =>
+        have no : answer = false := by simpa [decidePreparedDomains,prev,result] using read.symm
+        subst answer
+        exact ⟨fun e => False.elim (Bool.false_ne_true e),fun ex => False.elim (known ex)⟩
+      | some model =>
+        have yes : answer = true := by simpa [decidePreparedDomains,prev,result] using read.symm
+        subst answer
+        exact ⟨fun _ => ⟨model,known⟩,fun _ => rfl⟩
+
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  solveDomains (BottomCut.kept (fs.flatMap expand))
+  decidePreparedDomains (BottomCut.kept (fs.flatMap expand))
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
-  (solve_domains_exact _ _ read).trans ((BottomCut.satisfiable_iff _).trans (flatten_satisfiable fs))
+  (decide_prepared_domains_exact _ _ read).trans ((BottomCut.satisfiable_iff _).trans (flatten_satisfiable fs))
 
 private def nativeWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) := do
   let rows ← readLowerRows fs
@@ -19413,28 +19612,57 @@ theorem domain_witness_present {n : Nat} (rows : List (Fact n))
 termination_by DomainCut.debt rows
 decreasing_by assumption
 
+private def preparedWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+  match solveDomains rows with
+  | some _ => domainWitness rows
+  | none => (DomainSaturation.outcome rows).bind id
+
+private theorem prepared_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (read : preparedWitness rows = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  cases prior : solveDomains rows with
+  | some _ => exact domain_witness_sound _ _ (by simpa [preparedWitness,prior] using read)
+  | none =>
+    cases out : DomainSaturation.outcome rows with
+    | none => simp [preparedWitness,prior,out] at read
+    | some model =>
+      have hit : model = some a := by simpa [preparedWitness,prior,out] using read
+      subst model
+      exact DomainSaturation.outcome_spec _ _ out
+
+private theorem prepared_witness_present {n : Nat} (rows : List (Fact n))
+    (yes : decidePreparedDomains rows = some true) : (preparedWitness rows).isSome = true := by
+  cases prior : solveDomains rows with
+  | some _ =>
+    have sound : solveDomains rows = some true := by simpa [decidePreparedDomains,prior] using yes
+    simpa [preparedWitness,prior] using domain_witness_present _ sound
+  | none =>
+    cases out : DomainSaturation.outcome rows with
+    | none => simp [decidePreparedDomains,prior,out] at yes
+    | some model => simpa [preparedWitness,decidePreparedDomains,prior,out] using yes
+
 def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
   let rows := fs.flatMap expand
-  (domainWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
+  (preparedWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
 
 theorem witness_normalized_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
     (read : witnessNormalizedFacts fs = some a) :
     Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
   unfold witnessNormalizedFacts at read
-  cases got : domainWitness (BottomCut.kept (fs.flatMap expand)) with
+  cases got : preparedWitness (BottomCut.kept (fs.flatMap expand)) with
   | none => simp [got] at read
   | some external =>
     have eq : BottomCut.restore (fs.flatMap expand) external = a := by
       simpa [got] using read
     subst a
-    have ⟨compatible,valid⟩ := domain_witness_sound _ _ got
+    have ⟨compatible,valid⟩ := prepared_witness_sound _ _ got
     obtain ⟨here,holds⟩ := BottomCut.restore_model _ _ compatible valid
     exact ⟨here,(expand_rows_exact _ _).mp holds⟩
 
 theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
     (yes : decideNormalizedFacts fs = some true) :
     (witnessNormalizedFacts fs).isSome = true := by
-  have ok := domain_witness_present _ yes
+  have ok := prepared_witness_present _ yes
   simpa [witnessNormalizedFacts,Option.isSome_map] using ok
 
 #print axioms restoreLowerFacts
