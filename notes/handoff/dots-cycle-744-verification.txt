@@ -1,0 +1,319 @@
+C744 focused verification: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal
+Direct checks: lake env lean -j 1 --trust=0 -DwarningAsError=true <source/control>.lean
+Fresh source manifest: {"tree": "6b0ef53f02da599a5e34d50dc68fc566ccd6f625", "published": 175, "base_only": [".gitignore", "Goal/Effects.lean", "Goal/Main.lean", "Goal/Smoke.lean", "Goal/Spec.lean", "README.md", "lakefile.toml", "lean-toolchain"]}
+175 goal blobs from published tree plus 8 unchanged integration-only files, no full repository build.
+
+[strict-core-pinned744]
+Independent manifest: {"code": "3b08d337ec7b200ed4ca4d37743972f6f12bab0d", "tree": "d5e624652c81f6a34fbf8025a5ff5d5a4134cfda", "count": 183, "bad": []}
+version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+started:
+2026-12-10T06:43:29Z
+finished:
+2026-12-10T06:51:54Z
+sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+b27542dd2adf471e89e443e60e49e32ac45aa40175c84a047280ff7f3e72e6c3  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Axiom:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+RootCore:
+(182, 182)
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+'Yulang.Goal.Lexical.generateCore' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalScope.generate_core_of_scoped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Lexical.generated_core_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalCoverage.core_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.decide_generated_core_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.checked_core_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_core_same_upper_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_rejects_on_core_negative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_complete_and_principal_on_common_ready' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+actual.json:
+{"actual_packets": {"T": 510, "F": 390, ".": 738}, "core_projection_roots": {"T": 143, "F": 39}}
+corpus.json:
+{"n": 280, "source_return_diff": [], "common_decision_diff": []}
+extended.json:
+{"n": 1638, "common_decision_diff": [], "source_return_diff": []}
+Build completed successfully (106 jobs).
+strict-core-pinned744.Actual.exit = 0
+strict-core-pinned744.ActualSupport.exit = 0
+strict-core-pinned744.AliasRoutes.exit = 0
+strict-core-pinned744.Anchor.exit = 0
+strict-core-pinned744.ApplyPrincipal.exit = 0
+strict-core-pinned744.Axiom.exit = 0
+strict-core-pinned744.Bottom.exit = 0
+strict-core-pinned744.Corpus.exit = 0
+strict-core-pinned744.Cycle.exit = 0
+strict-core-pinned744.Extended.exit = 0
+strict-core-pinned744.FiniteTypeSyntax.exit = 0
+strict-core-pinned744.Ladder.exit = 0
+strict-core-pinned744.Lexical.exit = 0
+strict-core-pinned744.LexicalCoverage.exit = 0
+strict-core-pinned744.LexicalScope.exit = 0
+strict-core-pinned744.Loop.exit = 0
+strict-core-pinned744.LoopNested.exit = 0
+strict-core-pinned744.LowerCut.exit = 0
+strict-core-pinned744.LowerNative.exit = 0
+strict-core-pinned744.OpaqueSolved.exit = 0
+strict-core-pinned744.Pool.exit = 0
+strict-core-pinned744.Relay.exit = 0
+strict-core-pinned744.Restore.exit = 0
+strict-core-pinned744.RootCore.exit = 0
+strict-core-pinned744.SignedDelta.exit = 0
+strict-core-pinned744.SignedOracle.exit = 0
+strict-core-pinned744.Supplied.exit = 0
+strict-core-pinned744.build.exit = 0
+strict-core-pinned744.build full output SHA-256 6effc9ecbf65f651c9f535f11da4c80a0878705e344e422177048c633d081f7e
+strict-core-pinned744.FiniteTypeSyntax full output SHA-256 905c9b618f7314e11f6c38e4256996b2d1906bfe8619499ac3298621a1150129
+strict-core-pinned744.ApplyPrincipal full output SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-core-pinned744.LexicalCoverage full output SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-core-pinned744.Extended full output SHA-256 95294333f827b11281d4e557966bac130b63433d90f80625331c91eaa3fdef0e
+strict-core-pinned744.SignedDelta full output SHA-256 97fe156fe620d708795653bc69974e3f240e98a72a7f05f8ccd26d52a30bfcd6
+
+[strict-self-pinned744]
+Independent manifest: {"code": "cb957684ebf96a7508f90820677292ee115aac12", "tree": "3b5fcebfccd03b1cb72610e105bccd681a08abd5", "count": 183, "bad": []}
+version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+started:
+2026-12-10T07:01:21Z
+finished:
+2026-12-10T07:07:30Z
+sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+abf0b099886ad05ec474d7d9599a670ade502ba27907540d493f0907295ceb42  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Axiom:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+RootCore:
+(182, 182)
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+'Yulang.Goal.Lexical.generateCore' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalScope.generate_core_of_scoped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Lexical.generated_core_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalCoverage.core_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.decide_generated_core_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.checked_core_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_core_same_upper_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_rejects_on_core_negative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_complete_and_principal_on_common_ready' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+actual.json:
+{"actual_packets": {"T": 510, "F": 390, ".": 738}, "core_projection_roots": {"T": 143, "F": 39}}
+corpus.json:
+{"n": 280, "source_return_diff": [], "common_decision_diff": []}
+extended.json:
+{"n": 1638, "common_decision_diff": [], "source_return_diff": []}
+SelfDomain:
+((some false, false), (some true, true), some true, true)
+(some false, some true)
+'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_rebuild' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.relayReduce' depends on axioms: [propext, Quot.sound]
+'SelfDomainControls744.bad_no_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+self-delta.json:
+{"before": {"T": 13, "F": 18, "-": 14}, "after": {"T": 13, "F": 20, "-": 12}, "changed": [[2176, "-", "F"], [2179, "-", "F"]]}
+Build completed successfully (106 jobs).
+strict-self-pinned744.Actual.exit = 0
+strict-self-pinned744.ActualSupport.exit = 0
+strict-self-pinned744.AliasRoutes.exit = 0
+strict-self-pinned744.Anchor.exit = 0
+strict-self-pinned744.ApplyPrincipal.exit = 0
+strict-self-pinned744.Axiom.exit = 0
+strict-self-pinned744.Bottom.exit = 0
+strict-self-pinned744.Corpus.exit = 0
+strict-self-pinned744.Cycle.exit = 0
+strict-self-pinned744.Extended.exit = 0
+strict-self-pinned744.FiniteTypeSyntax.exit = 0
+strict-self-pinned744.Ladder.exit = 0
+strict-self-pinned744.Lexical.exit = 0
+strict-self-pinned744.LexicalCoverage.exit = 0
+strict-self-pinned744.LexicalScope.exit = 0
+strict-self-pinned744.Loop.exit = 0
+strict-self-pinned744.LoopNested.exit = 0
+strict-self-pinned744.LowerCut.exit = 0
+strict-self-pinned744.LowerNative.exit = 0
+strict-self-pinned744.OpaqueSolved.exit = 0
+strict-self-pinned744.Pool.exit = 0
+strict-self-pinned744.Relay.exit = 0
+strict-self-pinned744.Restore.exit = 0
+strict-self-pinned744.RootCore.exit = 0
+strict-self-pinned744.SelfContexts.exit = 0
+strict-self-pinned744.SelfDomain.exit = 0
+strict-self-pinned744.SignedDelta.exit = 0
+strict-self-pinned744.SignedOracle.exit = 0
+strict-self-pinned744.Supplied.exit = 0
+strict-self-pinned744.build.exit = 0
+strict-self-pinned744.build full output SHA-256 da1881bf3f8873c1399de7b136e37651ee53a4247e65cf388f003f2c08fd26bd
+strict-self-pinned744.FiniteTypeSyntax full output SHA-256 b9dd6300f128f5fa901b032b5c04d483dec583a1c4e8686cb677cdadf4cdd179
+strict-self-pinned744.ApplyPrincipal full output SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-self-pinned744.LexicalCoverage full output SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-self-pinned744.Extended full output SHA-256 95294333f827b11281d4e557966bac130b63433d90f80625331c91eaa3fdef0e
+strict-self-pinned744.SignedDelta full output SHA-256 97fe156fe620d708795653bc69974e3f240e98a72a7f05f8ccd26d52a30bfcd6
+
+[strict-extreme-pinned744]
+Independent manifest: {"code": "2682ae59746353f6e817da3c37606589b7d2c7c0", "tree": "66f2e30058cab4e4376442180a57ec9c56ff6226", "count": 183, "bad": []}
+version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+started:
+2026-12-10T07:13:16Z
+finished:
+2026-12-10T07:20:12Z
+sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+31cd385d624fb24b898d7e92fbfb32ceefe4910b9827199ac1385f6a9526ac9a  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Axiom:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+RootCore:
+(182, 182)
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+'Yulang.Goal.Lexical.generateCore' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalScope.generate_core_of_scoped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Lexical.generated_core_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalCoverage.core_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.decide_generated_core_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalCoverage.checked_core_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_core_same_upper_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_rejects_on_core_negative' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.actual_complete_and_principal_on_common_ready' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+actual.json:
+{"actual_packets": {"T": 510, "F": 390, ".": 738}, "core_projection_roots": {"T": 143, "F": 39}}
+corpus.json:
+{"n": 280, "source_return_diff": [], "common_decision_diff": []}
+extended.json:
+{"n": 1638, "common_decision_diff": [], "source_return_diff": []}
+SelfDomain:
+((some false, false), (some true, true), some true, true)
+(some false, some true)
+'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_rebuild' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.relayReduce' depends on axioms: [propext, Quot.sound]
+'SelfDomainControls744.bad_no_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+self-delta.json:
+{"before": {"T": 13, "F": 18, "-": 14}, "after": {"T": 16, "F": 20, "-": 9}, "changed": [[334, "-", "T"], [2176, "-", "F"], [2179, "-", "F"], [2644, "-", "T"], [3568, "-", "T"]]}
+Extremes:
+(6, 0, some true, true)
+'Yulang.Goal.ConstraintLanguage.SignedPressure.TopCut.restore_model' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.extreme_rows_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.extreme_restore_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+Build completed successfully (106 jobs).
+strict-extreme-pinned744.Actual.exit = 0
+strict-extreme-pinned744.ActualSupport.exit = 0
+strict-extreme-pinned744.AliasRoutes.exit = 0
+strict-extreme-pinned744.Anchor.exit = 0
+strict-extreme-pinned744.ApplyPrincipal.exit = 0
+strict-extreme-pinned744.Axiom.exit = 0
+strict-extreme-pinned744.Bottom.exit = 0
+strict-extreme-pinned744.Corpus.exit = 0
+strict-extreme-pinned744.Cycle.exit = 0
+strict-extreme-pinned744.Extended.exit = 0
+strict-extreme-pinned744.Extremes.exit = 0
+strict-extreme-pinned744.FiniteTypeSyntax.exit = 0
+strict-extreme-pinned744.KernelSelf.exit = 0
+strict-extreme-pinned744.Ladder.exit = 0
+strict-extreme-pinned744.Lexical.exit = 0
+strict-extreme-pinned744.LexicalCoverage.exit = 0
+strict-extreme-pinned744.LexicalScope.exit = 0
+strict-extreme-pinned744.Loop.exit = 0
+strict-extreme-pinned744.LoopNested.exit = 0
+strict-extreme-pinned744.LowerCut.exit = 0
+strict-extreme-pinned744.LowerNative.exit = 0
+strict-extreme-pinned744.OpaqueSolved.exit = 0
+strict-extreme-pinned744.Pool.exit = 0
+strict-extreme-pinned744.Relay.exit = 0
+strict-extreme-pinned744.RemainingTyped.exit = 0
+strict-extreme-pinned744.Restore.exit = 0
+strict-extreme-pinned744.RootCore.exit = 0
+strict-extreme-pinned744.SelfContexts.exit = 0
+strict-extreme-pinned744.SelfDomain.exit = 0
+strict-extreme-pinned744.SignedDelta.exit = 0
+strict-extreme-pinned744.SignedOracle.exit = 0
+strict-extreme-pinned744.Supplied.exit = 0
+strict-extreme-pinned744.build.exit = 0
+strict-extreme-pinned744.build full output SHA-256 b487942af7b6cf16e14dbed8d6a19f4c25dcbe967d46f68a44ac324bfb351de2
+strict-extreme-pinned744.FiniteTypeSyntax full output SHA-256 92c2e129d3e9f4e41f84b96e7cc81c4acc50b059758fc3f2cbd4e65180ccc0f3
+strict-extreme-pinned744.ApplyPrincipal full output SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-extreme-pinned744.LexicalCoverage full output SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-extreme-pinned744.Extended full output SHA-256 95294333f827b11281d4e557966bac130b63433d90f80625331c91eaa3fdef0e
+strict-extreme-pinned744.SignedDelta full output SHA-256 0374fc53897c638cf97d3d3a8699f2cdabf3efd711ff2799c81723d8605f385a
+
+No proof of the whole frozen conjunction; no new sorry or native_decide. No Yulang2/parser replay.
+
+Local continuation/explicit kernel controls (same source, not additional published modules):
+'SelfCounterProof744.exact_negative' depends on axioms: [propext, Quot.sound]
+'SelfCounterProof744.not_typable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SelfCounterProof744.actual_cannot_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+none
+'RemainingHigherOrder744.input_typed' depends on axioms: [propext]
+'RemainingPreparedModel744.prepared_has_finite_model' depends on axioms: [propext]
+'RemainingPreparedModel744.residual_eq' depends on axioms: [propext, Quot.sound]
+'RemainingPreparedModel744.prepared_reduction_has_model' depends on axioms: [propext, Quot.sound]
