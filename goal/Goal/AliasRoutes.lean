@@ -75,7 +75,7 @@ theorem lexical_tagged_none (env : Env) (src : Expr) (arms : List (Pattern × Ex
     cases rest with
     | nil => rfl
     | cons b tail =>
-      simp [lexical,directMixedCase,LexicalWitness.run,Lexical.generate,Lexical.emit]
+      simp [lexical,directMixedCase,LexicalWitness.run,Lexical.generate,Lexical.deferredRoot,Lexical.generateCore,Lexical.emit]
       cases f : MixedMono.firstFamily (a::b::tail) with
       | none => simp [f] at tagged
       | some family => simp

@@ -232,9 +232,9 @@ theorem needs_in_scope (env : Env) (bank n : Nat) (expr : Expr) :
 
 /-- At the source-computed capacity, every in-scope phrase in the lexical
 fragment generates a closed packet. No search-depth premise is required. -/
-theorem generate_of_scoped (env : Env) (expr : Expr)
-    (scope : Scoped env.locals.length 0 expr) (delegated : deferredRoot expr = false) :
-    ∃ scheme, generate env expr = some scheme := by
+theorem generate_core_of_scoped (env : Env) (expr : Expr)
+    (scope : Scoped env.locals.length 0 expr) :
+    ∃ scheme, generateCore env expr = some scheme := by
   let bank := Intro.signatureCapacity env.locals
   let n := slots bank expr
   obtain ⟨pack,done⟩ := emits_when_scoped env bank n Intro.le_signatureCapacity expr 0 0 scope
@@ -246,11 +246,16 @@ theorem generate_of_scoped (env : Env) (expr : Expr)
       have used : head ∈ pack.needs := by simp [same]
       exact False.elim (Nat.not_lt_zero _ (needs_in_scope env bank n expr 0 0 pack done _ used))
   refine ⟨⟨n,pack.bounds,pack.body⟩,?_⟩
-  unfold generate
-  simp only [delegated]
+  unfold generateCore
   change (match emit env.locals bank n 0 0 expr with
       | some out => if out.needs.isEmpty then some (⟨n,out.bounds,out.body⟩ : Scheme) else none
       | none => none) = some ⟨n,pack.bounds,pack.body⟩
   simp [done,empty]
+
+theorem generate_of_scoped (env : Env) (expr : Expr)
+    (scope : Scoped env.locals.length 0 expr) (delegated : deferredRoot expr = false) :
+    ∃ scheme, generate env expr = some scheme := by
+  rw [generate_eq_core _ _ delegated]
+  exact generate_core_of_scoped env expr scope
 
 end Yulang.Goal.LexicalScope

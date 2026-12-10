@@ -180,16 +180,24 @@ def deferredRoot : Expr → Bool
   | .field _ _ | .record _ => true
   | _ => false
 
-/-- Direct record/field roots use the composition entry, while this allocator
-is also available for a projection below a lambda or at a call head. -/
+/-- Allocate one closed packet from the syntax, independently of the
+public policy for dispatching top-level records and projections. -/
+def generateCore (env : Env) (expr : Expr) : Option Scheme :=
+  let bank := Intro.signatureCapacity env.locals
+  let n := slots bank expr
+  match emit env.locals bank n 0 0 expr with
+  | some pack =>
+    if pack.needs.isEmpty then some ⟨n,pack.bounds,pack.body⟩ else none
+  | none => none
+
+/-- Preserve the actual composition entry's choice of returned scheme.
+Both entries now refer to the same underlying constraint generation. -/
 def generate (env : Env) (expr : Expr) : Option Scheme :=
-  if deferredRoot expr then none else
-    let bank := Intro.signatureCapacity env.locals
-    let n := slots bank expr
-    match emit env.locals bank n 0 0 expr with
-    | some pack =>
-      if pack.needs.isEmpty then some ⟨n,pack.bounds,pack.body⟩ else none
-    | none => none
+  if deferredRoot expr then none else generateCore env expr
+
+theorem generate_eq_core (env : Env) (expr : Expr) (usesLexical : deferredRoot expr = false) :
+    generate env expr = generateCore env expr := by
+  simp [generate,usesLexical]
 
 abbrev Assignment (n : Nat) := (p : Polarity) → Fin n → Ty Empty p
 
@@ -446,26 +454,32 @@ theorem emit_sound (env : Env) {bank n : Nat} (a : Assignment n) (coherent : Int
     LocalTyping env.enums (context env locals) expr (pack.body.subst a) :=
   emit_sound_both env a coherent expr locals next pack hit known needs
 
-/-- At the root no lexical requirements may escape. All models of the
-generated scheme are sound, including models using arrow subsumption. -/
+/-- At the root no lexical requirements may escape. The emitter alone
+gives soundness, including records and projections routed elsewhere by
+the public entry. -/
+theorem generated_core_sound (env : Env) (expr : Expr) (scheme : Scheme)
+    (hit : generateCore env expr = some scheme) (t : MonoTy) (model : scheme.Instance t) :
+    Typing env expr t := by
+  unfold generateCore at hit
+  cases stage : emit env.locals (Intro.signatureCapacity env.locals)
+      (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
+  | none => simp [stage] at hit
+  | some pack =>
+    by_cases closed : pack.needs.isEmpty = true
+    · simp [stage,closed] at hit
+      subst scheme
+      obtain ⟨a,good,held,rfl⟩ := model
+      have none : pack.needs = [] := List.isEmpty_iff.mp closed
+      exact emit_sound env a good expr [] 0 pack stage
+        (fun b mem => by cases b <;> exact held _ mem)
+        (fun pair mem => (by simp [none] at mem))
+    · simp [stage,closed] at hit
+
 theorem generated_sound (env : Env) (expr : Expr) (scheme : Scheme)
     (hit : generate env expr = some scheme) (t : MonoTy) (model : scheme.Instance t) :
     Typing env expr t := by
-  by_cases skip : deferredRoot expr = true
-  · simp [generate,skip] at hit
-  · simp only [generate,skip] at hit
-    cases stage : emit env.locals (Intro.signatureCapacity env.locals)
-        (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
-    | none => simp [stage] at hit
-    | some pack =>
-      by_cases closed : pack.needs.isEmpty = true
-      · simp [stage,closed] at hit
-        subst scheme
-        obtain ⟨a,good,held,rfl⟩ := model
-        have none : pack.needs = [] := List.isEmpty_iff.mp closed
-        exact emit_sound env a good expr [] 0 pack stage
-          (fun b mem => by cases b <;> exact held _ mem)
-          (fun pair mem => (by simp [none] at mem))
-      · simp [stage,closed] at hit
-  
+  cases routed : deferredRoot expr with
+  | true => simp [generate,routed] at hit
+  | false => exact generated_core_sound env expr scheme ((generate_eq_core _ _ routed).symm.trans hit) t model
+
 end Yulang.Goal.Lexical

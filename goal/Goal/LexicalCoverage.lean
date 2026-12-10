@@ -223,39 +223,6 @@ private theorem completeCall {n : Nat} {a : Assignment n} {locals : List Demand}
 
 open Yulang.Goal.ConstraintLanguage
 
-private theorem field_subtype (p : MonoTy) (l : Nat) (u : MonoTy) (read : producerField p l = some u)
-    (shape : recordsProfile p = true) :
-    Subtype p (.record (.cons l u .nil)) := by
-  apply FunctionOrder.subtype_of_probes
-  intro c k q seen
-  cases q
-  case trivial => exact CastExtension.triv _ _ _
-  case records => exact (records_profile_exact _ _ _).mpr shape
-  case field label test =>
-    obtain ⟨picked,atLabel,readTest⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
-    by_cases same : l = label
-    · subst label
-      have eq : picked = u := by simpa [CastExtension.fieldAt] using atLabel.symm
-      subst picked
-      apply (producer_field_exact c k p l test).mpr
-      rw [read]
-      exact readTest
-    · simp [CastExtension.fieldAt,same] at atLabel
-  all_goals cases k <;> cases seen
-
-private theorem projectionPayload (p : MonoTy) (label : Nat) (need : Demand)
-    (accepted : Accepts CastTable.empty p (.record (.cons label need .nil))) :
-    ∃ u, Subtype p (.record (.cons label u .nil)) ∧ Accepts CastTable.empty u need := by
-  have carries := (producer_field_acceptance _ _ _ _).mp accepted
-  cases read : producerField p label with
-  | none =>
-    rw [read] at carries
-    exact False.elim carries
-  | some u =>
-    rw [read] at carries
-    have shape := (records_profile_exact p CastTable.empty 0).mp (accepted 0 .records True.intro)
-    exact ⟨u,field_subtype _ _ _ read shape,carries⟩
-
 private def Coverage (env : Env) (bank n : Nat) (bindings : List Binding)
     (expr : Expr) : {p : Polarity} → Ty Empty p → Prop
   | .producer, out =>
@@ -527,7 +494,7 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
           simp [emit,room,produced] at got
           subst pack
           obtain ⟨a,before,enters⟩ := ih locals aligned (start+1) prior produced root
-          obtain ⟨payload,below,observes⟩ := projectionPayload _ label type enters
+          obtain ⟨payload,below,observes⟩ := Records.reveal_demanded_field _ label type enters
           obtain ⟨u,model,here⟩ := projection_model env bank n bankEnough locals start room
             source label payload prior a produced before below
           refine ⟨u,model,?_⟩
@@ -612,26 +579,81 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
     intro scope scrutinee input arms output _ _ _ _ _ _ locals aligned start pack hit
     simp [emit] at hit
 
-theorem lexical_packet_covers (env : Env) (expr : Expr) (scheme : Scheme) (target : MonoTy)
-    (generated : generate env expr = some scheme) (typed : Typing env expr target) :
+/-- Covers every declarative type by an instance below it, even when
+the public dispatcher uses a separate route for this root constructor. -/
+theorem core_packet_covers (env : Env) (expr : Expr) (scheme : Scheme) (target : MonoTy)
+    (generated : generateCore env expr = some scheme) (typed : Typing env expr target) :
     ∃ t, scheme.Instance t ∧ Subtype t target := by
   have live := coverageTyped env (Intro.signatureCapacity env.locals)
     (slots (Intro.signatureCapacity env.locals) expr) Intro.le_signatureCapacity typed
-  by_cases skip : deferredRoot expr = true
-  · simp [generate,skip] at generated
-  · simp only [generate,skip] at generated
-    cases form : emit env.locals (Intro.signatureCapacity env.locals)
-        (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
-    | none => simp [form] at generated
-    | some pack =>
-      by_cases noNeeds : pack.needs.isEmpty = true
-      · simp [form,noNeeds] at generated
-        subst scheme
-        obtain ⟨a,model,lower⟩ := live [] rfl 0 pack form
-        exact ⟨pack.body.subst a,⟨a,model.coherent,fun b hb => by
-          cases b <;> exact model.bounds _ hb,rfl⟩,lower⟩
-      · simp [form,noNeeds] at generated
-  
+  unfold generateCore at generated
+  cases form : emit env.locals (Intro.signatureCapacity env.locals)
+      (slots (Intro.signatureCapacity env.locals) expr) 0 0 expr with
+  | none => simp [form] at generated
+  | some pack =>
+    by_cases noNeeds : pack.needs.isEmpty = true
+    · simp [form,noNeeds] at generated
+      subst scheme
+      obtain ⟨a,model,lower⟩ := live [] rfl 0 pack form
+      exact ⟨pack.body.subst a,⟨a,model.coherent,fun b hb => by
+        cases b <;> exact model.bounds _ hb,rfl⟩,lower⟩
+    · simp [form,noNeeds] at generated
+
+theorem lexical_packet_covers (env : Env) (expr : Expr) (scheme : Scheme) (target : MonoTy)
+    (generated : generate env expr = some scheme) (typed : Typing env expr target) :
+    ∃ t, scheme.Instance t ∧ Subtype t target := by
+  cases routed : deferredRoot expr with
+  | true => simp [generate,routed] at generated
+  | false =>
+    exact core_packet_covers env expr scheme target
+      ((generate_eq_core _ _ routed).symm.trans generated) typed
+
+/-- One emission and the common solver, with no interpretation of an
+unknown result as rejection. This does not change public return schemes. -/
+def decideGeneratedCore (env : Env) (expr : Expr) : Option Bool :=
+  (generateCore env expr).bind ConstraintLanguage.checkWrittenOutputGraph
+
+theorem decide_generated_core_exact (env : Env) (expr : Expr) (answer : Bool)
+    (read : decideGeneratedCore env expr = some answer) :
+    answer = true ↔ ∃ t, Typing env expr t := by
+  unfold decideGeneratedCore at read
+  cases emitted : generateCore env expr with
+  | none => simp [emitted] at read
+  | some scheme =>
+    have tested : ConstraintLanguage.checkWrittenOutputGraph scheme = some answer := by
+      simpa [emitted] using read
+    have pin := ConstraintLanguage.check_written_output_graph_exact scheme answer tested
+    exact pin.trans ⟨fun ⟨t,m⟩ => ⟨t,generated_core_sound env expr scheme emitted t m⟩,
+      fun ⟨t,h⟩ => by
+        obtain ⟨u,m,_⟩ := core_packet_covers env expr scheme t emitted h
+        exact ⟨u,m⟩⟩
+
+/-- At a positive common decision, keep the emission itself, not an
+arbitrarily selected instance or a normalized set of constraints. -/
+def checkedCore (env : Env) (expr : Expr) : Option Scheme := do
+  let scheme ← generateCore env expr
+  if ConstraintLanguage.checkWrittenOutputGraph scheme == some true then some scheme else none
+
+theorem checked_core_spec (env : Env) (expr : Expr) (scheme : Scheme)
+    (returned : checkedCore env expr = some scheme) :
+    (∃ t, scheme.Instance t) ∧
+    (∀ t, scheme.Instance t → Typing env expr t) ∧
+    (∀ t, Typing env expr t → ∃ u, scheme.Instance u ∧ Subtype u t) := by
+  cases emitted : generateCore env expr with
+  | none => simp [checkedCore,emitted] at returned
+  | some packet =>
+    cases yes : ConstraintLanguage.checkWrittenOutputGraph packet with
+    | none => simp [checkedCore,emitted,yes] at returned
+    | some answer =>
+      cases answer with
+      | false => simp [checkedCore,emitted,yes] at returned
+      | true =>
+        have same : packet = scheme := by simpa [checkedCore,emitted,yes] using returned
+        subst packet
+        exact ⟨(ConstraintLanguage.check_written_output_graph_exact _ _ yes).mp rfl,
+          fun t m => generated_core_sound env expr scheme emitted t m,
+          fun t h => core_packet_covers env expr scheme t emitted h⟩
+
 theorem lexical_witness_covers (env : Env) (expr : Expr) (scheme : Scheme) (target : MonoTy)
     (returned : LexicalWitness.run env expr = some scheme) (typed : Typing env expr target) :
     ∃ t, scheme.Instance t ∧ Subtype t target := by

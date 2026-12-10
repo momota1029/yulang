@@ -1007,4 +1007,143 @@ theorem complete_closed_enum_attachment (env : Env) (src : Expr) (arms : List (P
   simp only [Impl.not_default_only_if_tagged env family arms header, Bool.false_eq_true, ite_false]
   cases found : source.body <;> try simpa only [found] using selected
 
+
+/-- Definite support is a property of the actual written packet, not a
+positive judgement supplied by the caller. -/
+def CommonDecides (packet : Scheme) : Prop :=
+  (ConstraintLanguage.checkWrittenOutputGraph packet).isSome = true
+
+theorem common_decides_witness (packet : Scheme) (ready : CommonDecides packet)
+    (inhabited : ∃ u, packet.Instance u) : LexicalWitness.hasWitness packet = true := by
+  cases read : ConstraintLanguage.checkWrittenOutputGraph packet with
+  | none => simp [CommonDecides,read] at ready
+  | some answer =>
+    have yes := (ConstraintLanguage.check_written_output_graph_exact packet answer read).mpr inhabited
+    exact (LexicalWitness.decided_common packet answer read).2.trans yes
+
+/-- The actual public field equation keeps its original scheme preference.
+If it needs the fresh-result packet, any definite graph answer is enough:
+the typed source and its actual principal scheme rule out a negative answer. -/
+theorem complete_common_field (env : Env) (source : Expr) (label : Nat) (s : Scheme)
+    (receiver : Impl.infer env source = .ok s)
+    (ready : (Records.project s label).isSome = true ∨ CommonDecides (Records.bounded s label))
+    (t : MonoTy) (typed : Typing env (.field source label) t) :
+    ∃ out, Impl.infer env (.field source label) = .ok out := by
+  rw [Impl.infer_field_eq,receiver]
+  cases direct : Records.project s label with
+  | some out => exact ⟨out,by simp [Impl.select,direct]⟩
+  | none =>
+    have decision : CommonDecides (Records.bounded s label) := by
+      simpa [direct] using ready
+    obtain ⟨u,inst,_⟩ := projection_packet_has_model env source label s receiver t typed
+    have witness := common_decides_witness _ decision ⟨u,inst⟩
+    exact ⟨Records.bounded s label,by simp [Impl.select,direct,witness]⟩
+
+/-- The open application packet already used by the actual entry needs
+neither syntactic arrow shape nor a closed candidate model. The two
+actual returned schemes yield its model by principality. -/
+theorem complete_common_application (env : Env) (ef ea : Expr) (fn arg : Scheme)
+    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (ready : CommonDecides (BoundedCall.packet fn arg))
+    (out : MonoTy) (typed : Typing env (.app ef ea) out) :
+    ∃ scheme, Impl.infer env (.app ef ea) = .ok scheme :=
+  complete_application_of_finite_search env ef ea fn arg readFn readArg
+    (common_decides_witness _ ready) out typed
+
+/-- Turn definite support of the original lexical packet into
+completeness of the actual entry. The faster existing success keeps
+its precedence; this theorem does not swap the returned scheme. -/
+theorem complete_common_lexical (env : Env) (expr : Expr) (s : Scheme)
+    (emitted : Lexical.generate env expr = some s) (ready : CommonDecides s)
+    (t : MonoTy) (typed : Typing env expr t) :
+    ∃ result, Impl.infer env expr = .ok result := by
+  obtain ⟨u,m,_⟩ := LexicalCoverage.lexical_packet_covers env expr s t emitted typed
+  have witness := common_decides_witness s ready ⟨u,m⟩
+  have leg : LexicalWitness.run env expr = some s := by simp [LexicalWitness.run,emitted,witness]
+  cases fast : Impl.inferFast env expr with
+  | ok out => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+  | error reason =>
+    have kept := AliasRoutes.certifiedLexical_retains_original env expr s leg
+    exact ⟨s,Impl.keepBase _ _ _ (by simp only [Impl.inferBase,fast,kept])⟩
+
+/-- The remaining solver obligation for this structural fragment is
+definiteness on its actual packets. Local lexical stepping, records,
+fields and calls all close at the original public entry, so programs
+can mix these rules without selecting an alternative returned scheme. -/
+inductive CommonReady (env : Env) : Expr → Prop
+  | lexical {e} {packet} : Lexical.generate env e = some packet →
+      CommonDecides packet → CommonReady env e
+  | literal (lit : Literal) : CommonReady env (.lit lit)
+  | constructor (family tag : Nat) : CommonReady env (.ctor family tag)
+  | recordOf (fields : List (Nat × Expr)) :
+      (∀ f ∈ fields, CommonReady env f.2) → CommonReady env (.record fields)
+  | fieldOf (source : Expr) (l : Nat) : CommonReady env source →
+      (∀ s, Impl.infer env source = .ok s →
+        (Records.project s l).isSome = true ∨ CommonDecides (Records.bounded s l)) →
+      CommonReady env (.field source l)
+  | application (f a : Expr) : CommonReady env f → CommonReady env a →
+      (∀ fs as_, Impl.infer env f = .ok fs → Impl.infer env a = .ok as_ →
+        CommonDecides (BoundedCall.packet fs as_)) →
+      CommonReady env (.app f a)
+
+theorem complete_on_common_ready (env : Env) (expr : Expr) (supported : CommonReady env expr)
+    (target : MonoTy) (typed : Typing env expr target) :
+    ∃ s, Impl.infer env expr = .ok s := by
+  induction supported generalizing target with
+  | lexical emitted ready => exact complete_common_lexical _ _ _ emitted ready _ typed
+  | literal lit =>
+    exact ⟨Impl.literalScheme lit,Impl.keepBase _ _ _ rfl⟩
+  | constructor family tag =>
+    exact Impl.complete_on_constructor _ _ _ _ typed
+  | recordOf fields child ih => exact complete_record _ _ _ typed (fun e seen t h => ih e seen t h)
+  | fieldOf source l _ supports ih =>
+    obtain ⟨d,derivation,_⟩ := field_source_typed env source l target typed
+    obtain ⟨s,hit⟩ := ih _ derivation
+    exact complete_common_field _ _ _ _ hit (supports s hit) _ typed
+  | application f a _ _ supports fIH aIH =>
+    obtain ⟨input,output,typedFn,typedArg,_⟩ := exposedCall typed
+    obtain ⟨source,typedArg,_⟩ := negativeAtRoot env typedArg rfl
+    obtain ⟨fs,fnRead⟩ := fIH _ typedFn
+    obtain ⟨as_,argRead⟩ := aIH _ typedArg
+    exact complete_common_application _ _ _ _ _ fnRead argRead (supports _ _ fnRead argRead) _ typed
+
+theorem actual_complete_and_principal_on_common_ready (env : Env) (expr : Expr)
+    (supported : CommonReady env expr) (target : MonoTy) (typed : Typing env expr target) :
+    ∃ scheme u, Impl.infer env expr = .ok scheme ∧ scheme.Instance u ∧ Subtype u target := by
+  obtain ⟨scheme,returned⟩ := complete_on_common_ready env expr supported target typed
+  obtain ⟨u,inst,lower⟩ := returned_is_principal _ _ _ returned _ typed
+  exact ⟨scheme,u,returned,inst,lower⟩
+
+/-- Compare principal families, not a chosen type or the written scheme.
+The original runtime answer remains the one returned by `Impl.infer`. -/
+theorem actual_core_same_upper_types (env : Env) (e : Expr) (actual packet : Scheme)
+    (returned : Impl.infer env e = .ok actual) (emitted : Lexical.generateCore env e = some packet)
+    (target : MonoTy) :
+    (∃ u, actual.Instance u ∧ Subtype u target) ↔
+      (∃ u, packet.Instance u ∧ Subtype u target) := by
+  constructor
+  · rintro ⟨u,member,compare⟩
+    have typed := (Impl.implemented_returns_are_sound env e actual returned).2 u member
+    obtain ⟨v,witness,least⟩ := LexicalCoverage.core_packet_covers env e packet u emitted typed
+    exact ⟨v,witness,Order.subtype_trans least compare⟩
+  · rintro ⟨u,member,compare⟩
+    have typed := Lexical.generated_core_sound env e packet emitted u member
+    obtain ⟨v,witness,least⟩ := returned_is_principal env e actual returned u typed
+    exact ⟨v,witness,Order.subtype_trans least compare⟩
+
+/-- An exact negative answer for the core packet forbids a successful
+answer from the actual public entry, including its composition route. -/
+theorem actual_rejects_on_core_negative (env : Env) (e : Expr)
+    (read : LexicalCoverage.decideGeneratedCore env e = some false) :
+    ∀ s, Impl.infer env e ≠ .ok s := by
+  intro s hit
+  obtain ⟨t,has⟩ := (Impl.implemented_returns_are_sound env e s hit).1
+  have typed := (Impl.implemented_returns_are_sound env e s hit).2 t has
+  exact Bool.false_ne_true
+    ((LexicalCoverage.decide_generated_core_exact env e false read).mpr ⟨t,typed⟩)
+
+theorem fixed_statement_reduces_to_actual_completeness :
+    (Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer) ↔ Complete Impl.infer := by
+  exact ⟨fun h => h.2.1,fun complete => ⟨Impl.implemented_returns_are_sound,complete,principal_if_complete complete⟩⟩
+
 end Yulang.Goal.ApplyPrincipal
