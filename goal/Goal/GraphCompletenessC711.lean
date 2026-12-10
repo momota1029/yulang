@@ -10,17 +10,14 @@ namespace Yulang.Goal.GraphCompletenessC711
 open Lexical MixedMono
 
 /-- A decidable condition on the actually generated packet. It checks
-the budget and the grammar of bounds, not their satisfiability. -/
+the grammar of bounds, not their satisfiability or their number. -/
 def inGraphFragment (s : Scheme) : Bool :=
-  s.parameters ≤ 64 && s.bounds.length ≤ 128 && FiniteGraphPacket.supported s
+  FiniteGraphPacket.supported s
 
 theorem graph_fragment_search_complete (s : Scheme) (ready : inGraphFragment s = true)
     (real : ∃ t, s.Instance t) : LexicalWitness.hasWitness s = true := by
-  obtain ⟨space,shape⟩ := Bool.and_eq_true_iff.mp ready
-  obtain ⟨count,edges⟩ := Bool.and_eq_true_iff.mp space
-  have checked := FiniteGraphPacket.supported_check_complete s shape real
-  have verdict : LexicalWitness.exactGraph s = some true := by
-    simp [LexicalWitness.exactGraph,count,edges,checked]
+  have verdict : LexicalWitness.exactGraph s = some true :=
+    (LexicalWitness.exact_graph_covered s ready).mpr real
   exact LexicalWitness.decided_original _ true verdict
 
 theorem graph_fragment_search_exact (s : Scheme) (ready : inGraphFragment s = true) :

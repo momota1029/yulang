@@ -797,11 +797,20 @@ theorem checked_formal_instance (scheme : Scheme) (yes : checksFormal scheme = t
   · exact ⟨_,checked_instance scheme _
       (formalProposal_compatible scheme _ (passes_compatible _ _ Intro.anyCompatible)) shaped⟩
 
-/-- Take an exact finite-graph verdict before enumerating palettes.
-An unsupported shape or work budget never becomes a negative verdict. -/
+/-- Take the same exact finite-graph verdict at every input size.
+An unsupported grammar never becomes a negative verdict. -/
 def exactGraph (scheme : Scheme) : Option Bool :=
-  if scheme.parameters ≤ 64 && scheme.bounds.length ≤ 128 then FiniteGraphPacket.check scheme
-  else none
+  FiniteGraphPacket.check scheme
+
+/-- The raw finite lower/upper language is decided at the lexical entry,
+not merely at a diagnostic call to the lower-level checker. -/
+theorem exact_graph_covered (scheme : Scheme) (supported : FiniteGraphPacket.supported scheme = true) :
+    exactGraph scheme = some true ↔ ∃ t, scheme.Instance t :=
+  FiniteGraphPacket.supported_check_exact scheme supported
+
+theorem exact_graph_defined (scheme : Scheme) :
+    (exactGraph scheme).isSome = FiniteGraphPacket.supported scheme :=
+  FiniteGraphPacket.supported_is_decision scheme
 
 def graphOrMixed (scheme : Scheme) : Bool :=
   match exactGraph scheme with
@@ -819,19 +828,14 @@ theorem graph_or_mixed_instance (scheme : Scheme)
       exact GraphNormalize.yes_has_model scheme (by simpa [hit] using next)
   | some verdict =>
     have good : verdict = true := by simpa [graphOrMixed,result] using yes
-    have decoded : FiniteGraphPacket.check scheme = some true := by
-      unfold exactGraph at result
-      split at result
-      · simpa [good] using result
-      · contradiction
-    exact FiniteGraphPacket.positive_model scheme decoded
+    exact FiniteGraphPacket.positive_model scheme (good ▸ result)
 
 theorem exact_graph_negative (scheme : Scheme) (no : exactGraph scheme = some false) :
-    ¬ ∃ t, scheme.Instance t := by
-  unfold exactGraph at no
-  split at no
-  · exact FiniteGraphPacket.negative_impossibility scheme no
-  · contradiction
+    ¬ ∃ t, scheme.Instance t :=
+  FiniteGraphPacket.negative_impossibility scheme no
+
+#print axioms exact_graph_covered
+#print axioms exact_graph_defined
 
 private def joinedProjection {n : Nat} : Bound (Fin n) → Bool
   | .subtype (.union _ _) (.record _) => true

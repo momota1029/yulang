@@ -2775,15 +2775,241 @@ private def buildMixedAt {n : Nat} (next : Network n) (leaf : Fin n → List Dem
           some ((label,value)::children,left)) (([] : List (Nat × MonoTy)),budget-start)
         some (.record (assembleFields backwards.reverse),left)
 
-private def proposeMixed {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand)) (cap : Nat) :
-    Option (Fin n → MonoTy) := do
-  if cap > 128 then none else
-    let graph := Vector.ofFn (outgoing rows)
-    let ends := Vector.ofFn (closedNeeds rows ts)
-    let (values,_) ← (List.finRange n).foldlM (fun (values,left) i => do
-      let (value,remaining) ← buildMixedAt (fun j => graph[j.val]) (fun j => ends[j.val]) cap [i] [] left
-      pure (values.push value,remaining)) ((#[] : Array MonoTy),32768)
-    some (fun i => values[i.val]?.getD .never)
+/-- A measured result carries the precise number of units spent by the
+former guarded traversal. The unit count is for the comparison theorem;
+the executable construction below needs no attempted work limit. -/
+private def spendMeasured {α : Type} (m : α × Nat) (budget : Nat) :
+    Option (α × Nat) :=
+  if m.2 ≤ budget then some (m.1,budget-m.2) else none
+
+private def measureStep {α β : Type} (step : α → β → α × Nat)
+    (state : α × Nat) (b : β) : α × Nat :=
+  let next := step state.1 b
+  (next.1,state.2+next.2)
+
+private def measureFold {α β : Type} (step : α → β → α × Nat) (a : α)
+    (xs : List β) : α × Nat :=
+  xs.foldl (measureStep step) (a,0)
+
+private theorem measure_fold_initial {α β : Type} (step : α → β → α × Nat)
+    (xs : List β) (a : α) (used : Nat) :
+    xs.foldl (measureStep step) (a,used) =
+      ((measureFold step a xs).1,used+(measureFold step a xs).2) := by
+  induction xs generalizing a used with
+  | nil => simp [measureFold]
+  | cons x xs ih =>
+    simp only [measureFold,List.foldl_cons,measureStep,Nat.zero_add]
+    rw [ih,ih]
+    simp [Nat.add_assoc]
+
+private theorem measure_fold_cons {α β : Type} (step : α → β → α × Nat)
+    (a : α) (x : β) (xs : List β) :
+    measureFold step a (x::xs) =
+      ((measureFold step (step a x).1 xs).1,(step a x).2+(measureFold step (step a x).1 xs).2) := by
+  unfold measureFold
+  simp only [List.foldl_cons,measureStep,Nat.zero_add]
+  rw [measure_fold_initial]
+  rfl
+
+private theorem measure_fold_spend {α β : Type} (step : α → β → α × Nat) (xs : List β)
+    (a : α) (budget : Nat) :
+    xs.foldlM (fun (state : α × Nat) b => spendMeasured (step state.1 b) state.2) (a,budget) =
+      spendMeasured (measureFold step a xs) budget := by
+  induction xs generalizing a budget with
+  | nil => simp [List.foldlM,measureFold,spendMeasured]
+  | cons x xs ih =>
+    simp only [List.foldlM_cons,measure_fold_cons]
+    cases h : step a x with
+    | mk b used =>
+      by_cases fit : used ≤ budget
+      · rw [show spendMeasured (b,used) budget = some (b,budget-used) by
+          simp [spendMeasured,fit]]
+        change xs.foldlM _ (b,budget-used) = _
+        rw [ih]
+        by_cases fitTail : (measureFold step b xs).2 ≤ budget-used
+        · have allFit : used+(measureFold step b xs).2 ≤ budget := by omega
+          have same : budget-used-(measureFold step b xs).2 =
+              budget-(used+(measureFold step b xs).2) := by omega
+          simp [spendMeasured,fitTail,allFit,same]
+        · have big : ¬ used+(measureFold step b xs).2 ≤ budget := by omega
+          simp [spendMeasured,fitTail,big]
+      · have bad : ¬ used + (measureFold step b xs).2 ≤ budget := by omega
+        simp [spendMeasured,fit,bad]
+
+private def buildMixedMeasured {n : Nat} (next : Network n) (leaf : Fin n → List Demand) :
+    Nat → Scope n → List Demand → MonoTy × Nat
+  | 0,_,_ => (.never,1)
+  | fuel+1,s,carried =>
+    let localNeeds := carried ++ s.flatMap leaf
+    let size := demandSize localNeeds
+    let edges := keys next s
+    let active := localNeeds.flatMap flattenNeeds
+    let names := (edges ++ active.flatMap recordFields).eraseDups
+    let start := size + names.length + 2
+    if edges.isEmpty then (buildNeutral (size+1) localNeeds,start)
+    else if ! allRecords active then (.never,start)
+    else
+      let (backwards,spent) := measureFold (fun children label =>
+        let obligations := active.filterMap (fieldNeeds label)
+        let childScope := targets next s label
+        let (value,cost) :=
+          if childScope.isEmpty then
+            let c := demandSize obligations + 1
+            (buildNeutral c obligations,c)
+          else buildMixedMeasured next leaf fuel childScope obligations
+        ((label,value)::children,cost)) ([] : List (Nat × MonoTy)) names
+      (.record (assembleFields backwards.reverse),start+spent)
+
+set_option linter.unusedSimpArgs false in
+private theorem mixed_measured_spend {n : Nat} (next : Network n) (leaf : Fin n → List Demand)
+    (fuel : Nat) (s : Scope n) (carried : List Demand) (budget : Nat) :
+    buildMixedAt next leaf fuel s carried budget =
+      spendMeasured (buildMixedMeasured next leaf fuel s carried) budget := by
+  induction fuel generalizing s carried budget with
+  | zero => rfl
+  | succ fuel ih =>
+    simp only [buildMixedAt,buildMixedMeasured]
+    let localNeeds := carried ++ s.flatMap leaf
+    let size := demandSize localNeeds
+    let edges := keys next s
+    let active := localNeeds.flatMap flattenNeeds
+    let names := (edges ++ active.flatMap recordFields).eraseDups
+    let start := size + names.length + 2
+    let step : List (Nat × MonoTy) → Nat → List (Nat × MonoTy) × Nat := fun children l =>
+      let obligations := active.filterMap (fieldNeeds l)
+      let childScope := targets next s l
+      let (value,cost) :=
+        if childScope.isEmpty then
+          let c := demandSize obligations+1
+          (buildNeutral c obligations,c)
+        else buildMixedMeasured next leaf fuel childScope obligations
+      ((l,value)::children,cost)
+    have runStep (children : List (Nat × MonoTy)) (left l : Nat) :
+        (do
+          let obligations := active.filterMap (fieldNeeds l)
+          let childScope := targets next s l
+          let (value,remaining) ←
+            if childScope.isEmpty then
+              let cost := demandSize obligations + 1
+              if cost ≤ left then some (buildNeutral cost obligations,left-cost) else none
+            else buildMixedAt next leaf fuel childScope obligations left
+          some ((l,value)::children,remaining)) = spendMeasured (step children l) left := by
+      unfold step
+      by_cases empty : (targets next s l).isEmpty = true
+      · simp [empty,spendMeasured]
+      · simp [empty,ih,spendMeasured]
+        by_cases fits : (buildMixedMeasured next leaf fuel (targets next s l)
+            (List.filterMap (fieldNeeds l) active)).2 ≤ left
+        · simp [fits]
+        · simp [fits] <;> rfl
+    have eq : (fun (state : List (Nat × MonoTy) × Nat) l => do
+        let obligations := active.filterMap (fieldNeeds l)
+        let childScope := targets next s l
+        let (value,remaining) ←
+          if childScope.isEmpty then
+            let cost := demandSize obligations + 1
+            if cost ≤ state.2 then some (buildNeutral cost obligations,state.2-cost) else none
+          else buildMixedAt next leaf fuel childScope obligations state.2
+        some ((l,value)::state.1,remaining)) =
+        (fun state l => spendMeasured (step state.1 l) state.2) := by
+      funext state l
+      exact runStep state.1 state.2 l
+    change (if start > budget then _ else
+      if edges.isEmpty then _ else if ! allRecords active then _ else
+        (do
+          let (backwards,left) ← names.foldlM _ (([] : List (Nat × MonoTy)),budget-start)
+          some (.record (assembleFields backwards.reverse),left))) =
+        spendMeasured (if edges.isEmpty then (buildNeutral (size+1) localNeeds,start)
+          else if ! allRecords active then (.never,start)
+          else let m := measureFold step [] names
+               (.record (assembleFields m.1.reverse),start+m.2)) budget
+    rw [eq, measure_fold_spend]
+    by_cases room : start ≤ budget
+    · have no : ¬ start > budget := by omega
+      simp only [no,ite_false]
+      by_cases noEdges : edges.isEmpty = true
+      · simp only [noEdges,ite_true,spendMeasured,room] <;> rfl
+      · by_cases clash : (! allRecords active) = true
+        · simp only [noEdges,clash,Bool.false_eq_true,ite_true,ite_false,spendMeasured,room] <;> rfl
+        · simp only [noEdges,clash,ite_false]
+          by_cases tailFit : (measureFold step [] names).2 ≤ budget-start
+          · have allFit : start+(measureFold step [] names).2 ≤ budget := by omega
+            have same : budget-start-(measureFold step [] names).2 =
+               budget-(start+(measureFold step [] names).2) := by omega
+            simp [spendMeasured,tailFit,allFit,same]
+          · have noFit : ¬ start+(measureFold step [] names).2 ≤ budget := by omega
+            simp [spendMeasured,tailFit,noFit] <;> rfl
+    · have yes : start > budget := by omega
+      simp only [yes,ite_true]
+      split
+      · simp [spendMeasured,room]
+      · split
+        · simp [spendMeasured,room]
+        · have no : ¬ start + (measureFold step [] names).2 ≤ budget := by omega
+          simp [spendMeasured,no]
+
+/-- The construction height is supplied by the input's closed lower bounds.
+Every branch terminates, including in the presence of a graph cycle. -/
+private def measuredMixedPacket {n : Nat} (rows : List (Clause n))
+    (ts : List (Fin n × Demand)) (depth : Nat) : Array MonoTy × Nat :=
+  let graph := Vector.ofFn (outgoing rows)
+  let ends := Vector.ofFn (closedNeeds rows ts)
+  measureFold (fun values (i : Fin n) =>
+    let m := buildMixedMeasured (fun j => graph[j.val]) (fun j => ends[j.val]) depth [i] []
+    (values.push m.1,m.2)) (#[] : Array MonoTy) (List.finRange n)
+
+private def proposeMixed {n : Nat} (rows : List (Clause n))
+    (ts : List (Fin n × Demand)) (depth : Nat) : Fin n → MonoTy :=
+  let values := (measuredMixedPacket rows ts depth).1
+  fun i => values[i.val]?.getD .never
+
+private def replayWithBudget {n : Nat} (rows : List (Clause n))
+    (ts : List (Fin n × Demand)) (depth budget : Nat) : Option (Array MonoTy × Nat) :=
+  let graph := Vector.ofFn (outgoing rows)
+  let ends := Vector.ofFn (closedNeeds rows ts)
+  (List.finRange n).foldlM (fun (values,left) i => do
+    let (value,remaining) ← buildMixedAt (fun j => graph[j.val]) (fun j => ends[j.val]) depth [i] [] left
+    pure (values.push value,remaining)) ((#[] : Array MonoTy),budget)
+
+/-- The input-specific cost is enough for the whole packet, with the same
+ordered vector as a guarded run. Every smaller allowance fails, and every
+larger allowance returns precisely the unused difference. -/
+private theorem mixed_packet_budget_exact {n : Nat} (rows : List (Clause n))
+    (ts : List (Fin n × Demand)) (depth budget : Nat) :
+    replayWithBudget rows ts depth budget =
+      spendMeasured (measuredMixedPacket rows ts depth) budget := by
+  unfold replayWithBudget measuredMixedPacket
+  let graph := Vector.ofFn (outgoing rows)
+  let ends := Vector.ofFn (closedNeeds rows ts)
+  let step : Array MonoTy → Fin n → Array MonoTy × Nat := fun values i =>
+    let m := buildMixedMeasured (fun j => graph[j.val]) (fun j => ends[j.val]) depth [i] []
+    (values.push m.1,m.2)
+  have eq :
+      (fun (state : Array MonoTy × Nat) (i : Fin n) =>
+        (show Option (Array MonoTy × Nat) from do
+          let (values,budget) := state
+          let (value,left) ← buildMixedAt (fun j => graph[j.val]) (fun j => ends[j.val]) depth [i] [] budget
+          pure (values.push value,left))) =
+        (fun state i => spendMeasured (step state.1 i) state.2) := by
+    funext state i
+    cases state
+    simp only
+    rw [mixed_measured_spend]
+    unfold spendMeasured step
+    split <;> rfl
+  change (List.finRange n).foldlM _ ((#[] : Array MonoTy),budget) =
+    spendMeasured (measureFold step (#[] : Array MonoTy) (List.finRange n)) budget
+  rw [eq,measure_fold_spend]
+
+private theorem mixed_packet_budget_sufficient {n : Nat} (rows : List (Clause n))
+    (ts : List (Fin n × Demand)) (depth : Nat) :
+    replayWithBudget rows ts depth (measuredMixedPacket rows ts depth).2 =
+      some ((measuredMixedPacket rows ts depth).1,0) := by
+  rw [mixed_packet_budget_exact]
+  simp [spendMeasured]
+
+#print axioms mixed_packet_budget_exact
+#print axioms mixed_packet_budget_sufficient
 
 private def hasStructuralCycle {n : Nat} (rows : List (Clause n)) : Bool :=
   let links := rows.filterMap (fun c => match c with
@@ -2795,44 +3021,18 @@ private def hasStructuralCycle {n : Nat} (rows : List (Clause n)) : Bool :=
     | _ => false)
 
 
-private def spendUnfold {n : Nat} (next : Network n) (leaf : Fin n → List Demand) :
-    Nat → Scope n → Nat → Option Nat
-  | 0,_,left => if 1 ≤ left then some (left-1) else none
-  | fuel+1,s,left =>
-    let names := keys next s
-    let termCost := (s.flatMap leaf).foldl (fun acc t => acc+1+GroundCheck.nodeCount t) 0
-    let cost := if names.isEmpty then 1 + termCost else 2 + names.length + termCost
-    if cost ≤ left then
-      names.foldlM (fun remaining label => spendUnfold next leaf fuel (targets next s label) remaining)
-        (left-cost)
-    else none
-
-/-- Budget the actual unfolding, not the number of different field
-names raised to the cutoff. This guard only constrains witness construction. -/
-private def withinBudget {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand))
-    (cap : Nat) : Bool :=
-  decide (cap ≤ 128) && Id.run (do
-    let graph := Vector.ofFn (outgoing rows)
-    let ends := Vector.ofFn (closedNeeds rows ts)
-    return ((List.finRange n).foldlM (fun left i =>
-      spendUnfold (fun j => graph[j.val]) (fun j => ends[j.val]) cap [i] left) 32768).isSome)
-
-/-- A mixed terminal and its surrounding labelled network are checked
-together. In the representable case the global solution is assembled from
-the finite cut; otherwise a positive result checks every original bound.
-An inconclusive certificate leaves all existing routes available. -/
+/-- Check the finite unfolding at the height given by the authored lower
+bounds. When every row is covered, comparing observations suffices;
+otherwise a positive result must still check every original bound. -/
 def checkMixed (s : Scheme) : Option Bool :=
   let rows := s.bounds.filterMap decode
   let terms := s.bounds.filterMap terminal
   if terms.isEmpty || ! hasStructuralCycle rows then none else
-    let cap := terminalCutoff (ingress rows)
-    if mixedScan rows terms cap then
-      match proposeMixed rows terms cap with
-      | none => none
-      | some proposal =>
-        if withinBudget rows terms cap && coversEveryBound s &&
-          realizedKeys (depthNeeded rows terms cap) proposal then some true
-        else if verifiesOriginal s (modelFromProduced proposal) then some true else none
+    let depth := terminalCutoff (ingress rows)
+    if mixedScan rows terms depth then
+      let proposal := proposeMixed rows terms depth
+      if coversEveryBound s && realizedKeys (depthNeeded rows terms depth) proposal then some true
+      else if verifiesOriginal s (modelFromProduced proposal) then some true else none
     else some false
 
 theorem check_mixed_exact (s : Scheme) (v : Bool) (result : checkMixed s = some v) :
@@ -2844,24 +3044,101 @@ theorem check_mixed_exact (s : Scheme) (v : Bool) (result : checkMixed s = some 
   · split at result
     · rename_i scanPassed
       split at result
-      · contradiction
-      · rename_i proposal _
-        split at result
-        · rename_i certified
-          obtain ⟨guarded,occurs⟩ := Bool.and_eq_true_iff.mp certified
-          have allRead := (Bool.and_eq_true_iff.mp guarded).2
+      · rename_i certified
+        obtain ⟨allRead,occurs⟩ := Bool.and_eq_true_iff.mp certified
+        cases result
+        exact ⟨fun _ => complete_certified_packet s _ allRead scanPassed occurs,fun _ => rfl⟩
+      · split at result
+        · rename_i yes
           cases result
-          exact ⟨fun _ => complete_certified_packet s proposal allRead scanPassed occurs,fun _ => rfl⟩
-        · split at result
-          · rename_i yes
-            cases result
-            exact ⟨fun _ => original_instance s _ (fun _ => mirror_compatible _) yes,
-              fun _ => rfl⟩
-          · contradiction
+          exact ⟨fun _ => original_instance s _ (fun _ => mirror_compatible _) yes,
+            fun _ => rfl⟩
+        · contradiction
     · rename_i no
       cases result
       exact ⟨fun impossible => False.elim (Bool.false_ne_true impossible),fun inst =>
         False.elim (mixed_rejects s _ (by simpa using no) inst)⟩
+
+/-- A replay which fit any budget returned the same ordered values. -/
+private theorem mixed_replay_values {n : Nat} (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (depth budget left : Nat) (values : Array MonoTy)
+    (replayed : replayWithBudget rows ts depth budget = some (values,left)) :
+    proposeMixed rows ts depth = (fun i => values[i.val]?.getD .never) := by
+  rw [mixed_packet_budget_exact] at replayed
+  unfold spendMeasured at replayed
+  split at replayed
+  · have equal := congrArg Prod.fst (Option.some.inj replayed)
+    unfold proposeMixed
+    rw [equal]
+  · contradiction
+
+/-- Factored reference for the former checker: a caller could decline to
+make the proposal, limit the traversal, and gate the exact certificate.
+All three controls could only change a definite verdict to no verdict. -/
+private def guardedMixed (s : Scheme) (enabled exactEnabled : Bool) (budget : Nat) : Option Bool :=
+  let rows := s.bounds.filterMap decode
+  let terms := s.bounds.filterMap terminal
+  if terms.isEmpty || !hasStructuralCycle rows then none else
+    let depth := terminalCutoff (ingress rows)
+    if mixedScan rows terms depth then
+      if !enabled then none else
+        match replayWithBudget rows terms depth budget with
+        | none => none
+        | some (values,_) =>
+          let proposal : Fin s.parameters → MonoTy := fun i => values[i.val]?.getD .never
+          if exactEnabled && coversEveryBound s &&
+            realizedKeys (depthNeeded rows terms depth) proposal then some true
+          else if verifiesOriginal s (modelFromProduced proposal) then some true else none
+    else some false
+
+private theorem mixed_guarded_verdict_preserved (s : Scheme) (enabled exactEnabled : Bool)
+    (budget : Nat) (answer : Bool)
+    (old : guardedMixed s enabled exactEnabled budget = some answer) :
+    checkMixed s = some answer := by
+  unfold guardedMixed at old
+  unfold checkMixed
+  dsimp only at old ⊢
+  split at old
+  · contradiction
+  · rename_i applies
+    rw [ite_eq_right applies]
+    split at old
+    · rename_i scan
+      rw [ite_eq_left scan]
+      split at old
+      · contradiction
+      · cases h : replayWithBudget (s.bounds.filterMap decode) (s.bounds.filterMap terminal)
+          (terminalCutoff (ingress (s.bounds.filterMap decode))) budget with
+        | none => simp [h] at old
+        | some result =>
+          obtain ⟨values,left⟩ := result
+          simp only [h] at old
+          rw [mixed_replay_values _ _ _ budget left values h]
+          let accepted :=
+            coversEveryBound s &&
+              realizedKeys (depthNeeded (s.bounds.filterMap decode) (s.bounds.filterMap terminal)
+                (terminalCutoff (ingress (s.bounds.filterMap decode))))
+                (fun i => values[i.val]?.getD .never)
+          let backup :=
+            verifiesOriginal s (modelFromProduced (fun i => values[i.val]?.getD .never))
+          change (if accepted then some true else if backup then some true else none) = _
+          change (if (exactEnabled && coversEveryBound s &&
+              realizedKeys (depthNeeded (s.bounds.filterMap decode) (s.bounds.filterMap terminal)
+                (terminalCutoff (ingress (s.bounds.filterMap decode))))
+                (fun i => values[i.val]?.getD .never)) then
+                  some true else if backup then some true else none) = _ at old
+          have regroup : (exactEnabled && coversEveryBound s &&
+              realizedKeys (depthNeeded (s.bounds.filterMap decode) (s.bounds.filterMap terminal)
+                (terminalCutoff (ingress (s.bounds.filterMap decode))))
+                (fun i => values[i.val]?.getD .never)) = (exactEnabled && accepted) := by
+            exact Bool.and_assoc _ _ _
+          rw [regroup] at old
+          cases ra : accepted <;> cases bo : backup <;> cases exactEnabled <;> simp_all
+    · rename_i failed
+      rw [ite_eq_right failed]
+      exact old
+
+#print axioms mixed_guarded_verdict_preserved
 
 #print axioms check_mixed_exact
 
