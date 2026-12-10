@@ -1,0 +1,155 @@
+Yulang cycle C737 | verification (UTC)
+Window: 2026-12-09 23:30 to 2026-12-10 00:25; No overlapping writes to work/dots-main.
+Integration at start: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b.
+Reread standing orders 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb and inbox f3af9aac873e9064033bcc14a0bd636a14332454; I-148/I-149 active.
+Code pin: c3f18dd8181c111d649c8084ff35ccac9069fd1d. Goal tree: 972ab23629803383cbcc0e04947be9998079ea1f.
+Read back and hashed 183 distinct source/config blobs (work branch plus unchanged integration-only files); no mismatches.
+Frozen declaration: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Frozen files Spec.lean, Main.lean, lakefile.toml, lean-toolchain unchanged; Impl.lean also unchanged.
+No new Lean file; new theorem proofs have no new axiom, sorry or native_decide.
+Scope: Lean 4.35.0 targeted gates, not the whole library, not verify-lean.sh, not hosted CI.
+Yulang2/Rust implementation correspondence not retested in this Lean-only cycle.
+In I-149 this is the closed residue: every closed accept/subtype comparison has an exact finite reference check; the fixed main is not complete.
+No per-expression reader or new public inference path. Type-argument constructors, type intervals and effects remain outside this work.
+I-149 unresolved gate inventory (unchanged; scoped to the lexical solver, not a count of every internal pattern in Impl):
+Three optional exact tiers: FiniteTypeSyntax.checkWrittenOutputGraph / LexicalWitness.exactGraph / GraphNormalize.decision. The last .none enters one witness-only .inr branch (LexicalWitness.legacyInspect); .inr false is not a proof of no finite type.
+AliasRoutes.certifiedLexical has one distinct explicit .inconclusive route in its lambda fallback from MixedMono.inspectLexical to ExtendedRewrite; unchanged.
+Seven explicit caps in LexicalWitness: checksMixed 64 candidate combinations, checksSharedProjection 384/384, checksSharedCall 128/96, checksFormal 128/96, exactGraph 64/128, checksSplitProjection 128/96 plus transformed 128 rows, checksJoinedCallable rigid alternative 64/64.
+Five explicit work gates on the GraphNormalize fallback: row count 128 in saturate and groundedDecision; min 16 at finishRecordBridge, working and groundedDecision. These are not certificates of failure; this cycle removes none from public inference.
+Exact 280-case old corpus: public infer 135 accepts/145 other, prior common gate 92 yes/102 no/86 no combined Lexical.generate >>= graph answer. These are regression counts, not coverage of the fixed theorem.
+Usage allowance: unknown.
+
+Isolated candidate (closed-clean737):
+Started 2026-12-09T23:55:08Z, finished 2026-12-09T23:58:26Z
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke:
+Build completed successfully (103 jobs).
+lake build: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Main: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Spec: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Impl: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true ProjectionGraph: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true CastAudit: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true CastControls: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Regression: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true PriorSource: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true FiniteTypeSyntax: exit 0
+Corpus: compared with the 280-case C736 fixed replay's exact output, no differences.
+Frozen/current SHA-256 values:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+a1ea46f347679f77785d78340c776cd3635e33debbc95b80f4b0c8d7fddbd1b4  Goal/ProjectionGraph.lean
+78feb68ed3fe75c756c0d81ecc6ea0baca7108e6f1b01695cb7e0fecb304dcc0  Goal/FiniteTypeSyntax.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+Inherited open proof:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Audit output:
+executable Yulang.Goal.Impl.infer: [propext, Quot.sound]
+executable Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.compile: [propext]
+executable Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.implies: [propext]
+executable Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.basis: [propext]
+executable Yulang.Goal.ConstraintLanguage.ResidualComponents.checkClosedSubtype: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.ResidualComponents.checkClosedRemainder: [propext, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.transport_at: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.accepts_cast_arrow_iff: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.exact_in_table: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.no_plan_iff: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.basis_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.implies_exact: [propext, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.subtype_via_rigid_plans: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.subtype_rigid_one_hole: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.domain_via_rigid_plans: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.subtype_via_bounded_demands: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.check_closed_subtype_exact: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.check_closed_remainder_exact: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_with_closed_decision: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+Control output:
+'crossed_cast_rectangle' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Independent replay from fixed GitHub bytes (closed-pinned737):
+Started 2026-12-09T23:57:52Z, finished 2026-12-10T00:05:09Z
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke:
+Build completed successfully (103 jobs).
+lake build: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Main: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Spec: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Impl: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true ProjectionGraph: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true CastAudit: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true CastControls: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true Regression: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true PriorSource: exit 0
+lake env lean -j 1 --trust=0 -DwarningAsError=true FiniteTypeSyntax: exit 0
+Corpus: compared with the 280-case C736 fixed replay's exact output, no differences.
+Frozen/current SHA-256 values:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+a1ea46f347679f77785d78340c776cd3635e33debbc95b80f4b0c8d7fddbd1b4  Goal/ProjectionGraph.lean
+78feb68ed3fe75c756c0d81ecc6ea0baca7108e6f1b01695cb7e0fecb304dcc0  Goal/FiniteTypeSyntax.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+Inherited open proof:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Audit output:
+executable Yulang.Goal.Impl.infer: [propext, Quot.sound]
+executable Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.compile: [propext]
+executable Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.implies: [propext]
+executable Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.basis: [propext]
+executable Yulang.Goal.ConstraintLanguage.ResidualComponents.checkClosedSubtype: [propext, Quot.sound]
+executable Yulang.Goal.ConstraintLanguage.ResidualComponents.checkClosedRemainder: [propext, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.transport_at: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.accepts_cast_arrow_iff: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.exact_in_table: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.no_plan_iff: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.basis_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.implies_exact: [propext, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.subtype_via_rigid_plans: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.subtype_rigid_one_hole: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.domain_via_rigid_plans: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_exact: [propext, Classical.choice, Quot.sound]
+proof Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.subtype_via_bounded_demands: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.check_closed_subtype_exact: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.check_closed_remainder_exact: [propext,
+ Classical.choice,
+ Quot.sound]
+proof Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_with_closed_decision: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+Control output:
+'crossed_cast_rectangle' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+The first base-pinned aggregate wrapper had a shell read-offset error after its actual checks because the helper was edited during the run; the compiled source was not edited. A clean wrapper was rerun. The verified final gate above is the only production PASS claimed.
+Earlier tactic/linter failures were development iterations; none are in the verified pin.
