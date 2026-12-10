@@ -3,10 +3,10 @@
 cycle: 745
 status: running
 started: 2026-12-10T07:30:00Z
-updated: 2026-12-10T08:10:00.861Z
-elapsed_min: 40.01
-activity: Corrected source pinned: 183 exact blobs, 106 focused jobs and no choice in actual infer; independent replay and route checks tracked separately.
+updated: 2026-12-10T08:20:00.834Z
+elapsed_min: 50.01
+activity: Focused independent 106-job build, fixed acceptance census, two source counterexamples, and actual infer axioms verified. Finishing documented scope and timings.
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c717-candidate/evidence/c745/stage/goal
 last_local_commit: none
-last_verified_code_commit: 2682ae59746353f6e817da3c37606589b7d2c7c0
-resume_hint: Two typed nested-value cases are rejected before any common solver runs. Next scope repair needs freshly copied locals with fixed captures.
+last_verified_code_commit: d09f06569ac9f4da50b2debb40cd255259db02dc
+resume_hint: Do not try to solve the two typed nested value lets by changing only the solver: the current body emitter returns no packet.
