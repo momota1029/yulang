@@ -12317,19 +12317,37 @@ private theorem relink_lower_origin {n m : Nat} (a : Assignment (n+m))
       simpa [relinkOrigin,Apply.Holds,raised_origin_subst] using constraint
     exact Order.subtype_trans lower needs
 
-private def factorOrigin {n : Nat} (rows : List (Bound (Fin n))) (i : Fin rows.length) :
-    List (Bound (Fin (n+rows.length))) :=
-  let row := rows[i.val]
+private def factorOriginRow {n m : Nat} (row : Bound (Fin n)) (i : Fin m) :
+    List (Bound (Fin (n+m))) :=
   match directClosedOrigin row with
   | none => [relinkOrigin row (raiseOrigin (boundOrigin row))]
   | some p =>
-    let x : Ty (Fin (n+rows.length)) .producer := .param (newOrigin i)
+    let x : Ty (Fin (n+m)) .producer := .param (newOrigin i)
     [.subtype (MonomorphicCtor.liftClosed p) x,relinkOrigin row x]
+
+private abbrev factorOrigin {n : Nat} (rows : List (Bound (Fin n))) (i : Fin rows.length) :
+    List (Bound (Fin (n+rows.length))) :=
+  factorOriginRow rows[i.val] i
 
 private def factorOriginsAlways (s : Scheme) : Scheme :=
   ⟨s.parameters+s.bounds.length,
    (List.finRange s.bounds.length).flatMap (factorOrigin s.bounds),
    raiseOrigin s.body⟩
+
+private def factorOriginsArray (s : Scheme) : Scheme :=
+  let input := s.bounds.toArray
+  ⟨s.parameters+s.bounds.length,
+    (List.finRange s.bounds.length).flatMap (fun (i : Fin s.bounds.length) =>
+      let lt : i.val < input.size := by simp [input]
+      factorOriginRow (getElem input i.val lt) i),
+    raiseOrigin s.body⟩
+
+/-- Index the authored rows once. Position-derived fresh slots are unchanged,
+including for repeated authored rows. -/
+@[csimp] theorem factor_origins_runtime : factorOriginsAlways = factorOriginsArray := by
+  funext s
+  unfold factorOriginsAlways factorOriginsArray
+  simp only [List.getElem_toArray]
 
 private def fillNewOrigins {n : Nat} (rows : List (Bound (Fin n)))
     (a : Assignment n) (p : Polarity) (i : Fin (n+rows.length)) : Ty Empty p :=
@@ -12375,15 +12393,15 @@ private theorem factor_origins_always_exact (s : Scheme) (t : MonoTy) :
         cases row <;> exact all _ visible
       cases h : directClosedOrigin old with
       | none =>
-        have after := get (relinkOrigin old (raiseOrigin (boundOrigin old))) (by simp [factorOrigin,endpoint,h])
+        have after := get (relinkOrigin old (raiseOrigin (boundOrigin old))) (by simp [factorOrigin,factorOriginRow,endpoint,h])
         have used := (relink_original_origin a old).mp after
         cases old <;> exact used
       | some p =>
         let q : Ty (Fin (s.parameters+s.bounds.length)) .producer := .param (newOrigin i)
         have seed : Apply.Holds a (.subtype (MonomorphicCtor.liftClosed p) q) :=
-          get _ (by simp only [factorOrigin,endpoint,h,q]; exact List.mem_cons_self)
+          get _ (by simp only [factorOrigin,factorOriginRow,endpoint,h,q]; exact List.mem_cons_self)
         have next : Apply.Holds a (relinkOrigin old q) :=
-          get _ (by simp [factorOrigin,endpoint,h,q])
+          get _ (by simp [factorOrigin,factorOriginRow,endpoint,h,q])
         have lower : Subtype ((boundOrigin old).subst (restrictOrigins a)) (q.subst a) := by
           rw [origin_closed_subst old _ p h]
           simpa [Apply.Holds,MonomorphicCtor.subst_lift_closed] using seed
@@ -12408,7 +12426,7 @@ private theorem factor_origins_always_exact (s : Scheme) (t : MonoTy) :
           have eq : new = relinkOrigin old (raiseOrigin (boundOrigin old)) := by
             apply List.mem_singleton.mp
             change new ∈ factorOrigin s.bounds i at mem
-            unfold factorOrigin at mem
+            unfold factorOrigin factorOriginRow at mem
             change new ∈ (match directClosedOrigin old with | none => _ | some _ => _) at mem
             rw [h] at mem
             exact mem
@@ -12419,7 +12437,7 @@ private theorem factor_origins_always_exact (s : Scheme) (t : MonoTy) :
           have found : slot.subst b = p := filled_new_origin _ _ _ _ h
           have variants : new = .subtype (MonomorphicCtor.liftClosed p) slot ∨ new = relinkOrigin old slot := by
             change new ∈ factorOrigin s.bounds i at mem
-            unfold factorOrigin at mem
+            unfold factorOrigin factorOriginRow at mem
             change new ∈ (match directClosedOrigin old with | none => _ | some _ => _) at mem
             rw [h] at mem
             rcases List.mem_cons.mp mem with left | right
@@ -12448,6 +12466,7 @@ theorem factor_closed_origins_exact (s : Scheme) (t : MonoTy) :
   · rfl
 
 #print axioms factorClosedOrigins
+#print axioms factor_origins_runtime
 #print axioms factor_closed_origins_exact
 
 
