@@ -1894,3 +1894,42 @@ theorem SelfCallObstruction.no_instance {s : Scheme} (certificate : SelfCallObst
       checked _ certificate.rootFunction,checked _ certificate.rootArgument⟩)
 
 end Yulang.Goal.FiniteSelfCall
+
+namespace Yulang.Goal.ApplyPrincipal
+
+/-- A certified source preparation and a definite common graph on its
+actual authored lexical packet suffice at the original public entry.
+No success of the prepared solver or of the earlier source path is
+assumed; the principal instance is from whichever scheme actually wins. -/
+theorem complete_common_planned_lambda (env : Env) (body prepared : Expr) (packet : Scheme)
+    (plan : ExtendedRewrite.Plan env.locals.length (.lam body) prepared)
+    (emitted : Lexical.generate env prepared = some packet)
+    (ready : CommonDecides packet) (target : MonoTy)
+    (typed : Typing env (.lam body) target) :
+    ∃ result u, Impl.infer env (.lam body) = .ok result ∧
+      result.Instance u ∧ Subtype u target := by
+  have live := AliasVariables.signaturesLive env.enums env.locals
+  have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length (.lam body) prepared := by
+    simpa only [List.length_map] using plan
+  have equivalent := ExtendedRewrite.readback env.enums _ live sized target
+  have moved : Typing env prepared target := equivalent.mp typed
+  obtain ⟨v,model,_⟩ := LexicalCoverage.lexical_packet_covers env prepared packet target emitted moved
+  have certified := common_decides_witness packet ready ⟨v,model⟩
+  have original : LexicalWitness.run env prepared = some packet := by
+    simp [LexicalWitness.run,emitted,certified]
+  let execute : Expr → Option Scheme := fun e =>
+    match LexicalWitness.run env e with
+    | some got => some got
+    | none => MixedMono.runLexical env e
+  have executes : execute prepared = some packet := by simp [execute,original]
+  obtain ⟨chosen,ran⟩ := ExtendedRewrite.success_of_plan plan executes
+  have ranSource : AliasRoutes.lexical env (.lam body) = some chosen := ran
+  have accepted : ∃ result, Impl.infer env (.lam body) = .ok result := by
+    cases fast : Impl.inferFast env (.lam body) with
+    | ok old => exact ⟨old,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error _ => exact ⟨chosen,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast,ranSource])⟩
+  obtain ⟨result,returned⟩ := accepted
+  obtain ⟨u,instanceOf,below⟩ := returned_is_principal env (.lam body) result returned target typed
+  exact ⟨result,u,returned,instanceOf,below⟩
+
+end Yulang.Goal.ApplyPrincipal
