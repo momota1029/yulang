@@ -19496,6 +19496,382 @@ theorem satisfiable_iff {n : Nat} (rows : List (Fact n)) :
 
 end BottomCut
 
+namespace DemandRelay
+
+/-- A relational port can be eliminated when its negative side is only
+an incoming demand and its positive side is not used outside coherence.
+The producers and receiving demands may both be open. -/
+inductive Use (n : Nat) where
+  | outside
+  | lower (p : Ty (Fin n) .producer)
+  | upper (d : Ty (Fin n) .demand)
+  | coherence
+  | blocked
+
+private def available {n : Nat} {p : Polarity} (i : Fin n) (t : Ty (Fin n) p) : Bool :=
+  !(GraphFreeDemand.keys t).contains i.val
+
+private def relevant {n : Nat} (i : Fin n) (f : Fact n) : Bool :=
+  (ProducerCut.writtenKeys f).contains i.val
+
+def classify {n : Nat} (i : Fin n) (f : Fact n) : Use n :=
+  if !relevant i f then .outside else
+  match f with
+  | .accepts p (.param j) =>
+    if j.val == i.val && available i p then .lower p else .blocked
+  | .domain d (.param j) | .emptyDomain d (.param j) =>
+    if j.val == i.val && available i d then .upper d else .blocked
+  | .observes (.param j) (.param k) =>
+    if j.val == i.val && k.val == i.val then .coherence else .blocked
+  | _ => .blocked
+
+private theorem classify_outside {n : Nat} (i : Fin n) (f : Fact n)
+    (got : classify i f = .outside) : i.val ∉ ProducerCut.writtenKeys f := by
+  unfold classify at got
+  split at got
+  · simpa [relevant] using ‹!relevant i f = true›
+  · split at got <;> try contradiction
+    all_goals split at got <;> contradiction
+
+private theorem classify_lower {n : Nat} (i : Fin n) (f : Fact n) (p : Ty (Fin n) .producer)
+    (got : classify i f = .lower p) :
+    f = .accepts p (.param i) ∧ i.val ∉ GraphFreeDemand.keys p := by
+  unfold classify at got
+  split at got
+  · contradiction
+  · split at got <;> try contradiction
+    all_goals split at got <;> try contradiction
+    rename_i x j _ pass
+    cases got
+    have h : j.val = i.val ∧ i.val ∉ GraphFreeDemand.keys p := by
+      simpa [available] using pass
+    exact ⟨by rw [(Fin.ext h.1 : j = i)],h.2⟩
+
+private theorem classify_upper {n : Nat} (i : Fin n) (f : Fact n) (d : Ty (Fin n) .demand)
+    (got : classify i f = .upper d) :
+    (f = .domain d (.param i) ∨ f = .emptyDomain d (.param i)) ∧
+      i.val ∉ GraphFreeDemand.keys d := by
+  unfold classify at got
+  split at got
+  · contradiction
+  · split at got <;> try contradiction
+    all_goals split at got <;> try contradiction
+    all_goals
+      rename_i x j _ pass
+      cases got
+      have h : j.val = i.val ∧ i.val ∉ GraphFreeDemand.keys d := by
+        simpa [available] using pass
+      rw [(Fin.ext h.1 : j = i)]
+      exact ⟨by simp,h.2⟩
+
+private theorem classify_coherence {n : Nat} (i : Fin n) (f : Fact n)
+    (got : classify i f = .coherence) : f = .observes (.param i) (.param i) := by
+  unfold classify at got
+  split at got
+  · contradiction
+  · split at got <;> try contradiction
+    all_goals split at got <;> try contradiction
+    rename_i j k _ pass
+    have h : j.val = i.val ∧ k.val = i.val := by simpa using pass
+    rw [(Fin.ext h.1 : j=i),(Fin.ext h.2 : k=i)]
+
+private def sources {n : Nat} (i : Fin n) (fs : List (Fact n)) : List (Ty (Fin n) .demand) :=
+  fs.filterMap fun f => match classify i f with | .upper d => some d | _ => none
+
+def rewrite {n : Nat} (i : Fin n) (fs : List (Fact n)) : List (Fact n) :=
+  let ups := sources i fs
+  fs.flatMap fun f => match classify i f with
+    | .outside => [f]
+    | .lower p => ups.map (.accepts p)
+    | _ => []
+
+private def admitted {n : Nat} (i : Fin n) (f : Fact n) : Bool :=
+  match classify i f with | .blocked => false | _ => true
+
+private def joint : List Demand → Demand
+  | [] => .any
+  | d :: rest => .inter d (joint rest)
+
+private theorem joint_accepts (ds : List Demand) (p : MonoTy) :
+    Accepts CastTable.empty p (joint ds) ↔ ∀ d ∈ ds, Accepts CastTable.empty p d := by
+  induction ds with
+  | nil => simp [joint,FunctionOrder.acceptsAny]
+  | cons h t ih =>
+    rw [joint,Order.accepts_inter_iff,ih]
+    exact (List.forall_mem_cons).symm
+
+private theorem joint_contains (ds : List Demand) (d : Demand) (c : CastTable) (k : Nat) (q : Probe)
+    (seen : d ∈ ds) (hp : Probe.holdsAt c k d q) : Probe.holdsAt c k (joint ds) q := by
+  induction ds with
+  | nil => contradiction
+  | cons h t ih =>
+    rcases List.mem_cons.mp seen with rfl | there
+    · exact (Order.demand_inter_probes c _ _ k q).mpr (.inl hp)
+    · exact (Order.demand_inter_probes c _ _ k q).mpr (.inr (ih there))
+
+private theorem upper_joint (ds : List Demand) (d : Demand) (seen : d ∈ ds) :
+    ArrowOrderExact.DomainOrder d (joint ds) := by
+  have inc := FunctionOrder.arrow_domain (weak := d) (strong := joint ds) .unit
+    (fun k q h => joint_contains ds d CastTable.empty k q seen h)
+  exact ((ArrowOrderExact.subtype_iff _ _ _ _).mp inc).1
+
+private theorem top_observes (d : Demand) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.any : MonoTy) q → Probe.holdsAt c k d q := by
+  cases k <;> cases q <;> simp [Probe.holdsAt,Probe.step]
+
+private def replacement {n : Nat} (i : Fin n) (d : Demand) (a : Assignment n) : Assignment n :=
+  fun p j => if j.val = i.val then
+    match p with | .producer => .any | .demand => d
+    else a p j
+
+private theorem stable_term {n : Nat} {p : Polarity} (i : Fin n) (t : Ty (Fin n) p)
+    (free : i.val ∉ GraphFreeDemand.keys t) (d : Demand) (a : Assignment n) :
+    t.subst (replacement i d a) = t.subst a := by
+  apply GraphFreeDemand.subs_agree
+  intro j mem q
+  have unequal : j.val ≠ i.val := fun same => free (same ▸ mem)
+  simp [replacement,unequal]
+
+def restore {n : Nat} (i : Fin n) (fs : List (Fact n)) (a : Assignment n) : Assignment n :=
+  replacement i (joint ((sources i fs).map fun d => d.subst a)) a
+
+private theorem upper_mem {n : Nat} (i : Fin n) (fs : List (Fact n)) (f : Fact n)
+    (seen : f ∈ fs) (d : Ty (Fin n) .demand) (found : classify i f = .upper d) :
+    d ∈ sources i fs :=
+  List.mem_filterMap.mpr ⟨f,seen,by simp [found]⟩
+
+private theorem source_witness {n : Nat} (i : Fin n) (fs : List (Fact n)) (d : Ty (Fin n) .demand)
+    (used : d ∈ sources i fs) : ∃ f ∈ fs, classify i f = .upper d := by
+  obtain ⟨f,seen,parsed⟩ := List.mem_filterMap.mp used
+  cases got : classify i f <;> simp [got] at parsed
+  subst d
+  exact ⟨f,seen,got⟩
+
+theorem necessary {n : Nat} (i : Fin n) (fs : List (Fact n)) (a : Assignment n)
+    (valid : ConstraintLanguage.Model fs a) : ConstraintLanguage.Model (rewrite i fs) a := by
+  intro g member
+  obtain ⟨f,inFacts,out⟩ := List.mem_flatMap.mp member
+  cases parsed : classify i f with
+  | outside =>
+    have same : g = f := by simpa [parsed] using out
+    exact same.symm ▸ valid f inFacts
+  | lower p =>
+    have shaped := (classify_lower i f p parsed).1
+    have enter := valid f inFacts
+    rw [shaped] at enter
+    obtain ⟨d,inSources,rfl⟩ := List.mem_map.mp (by simpa [parsed] using out)
+    obtain ⟨first,firstUsed,firstUpper⟩ := source_witness i fs d inSources
+    have order := valid first firstUsed
+    rcases (classify_upper i first d firstUpper).1 with eq | eq
+    · rw [eq] at order
+      exact domain_into_accepted _ order enter
+    · rw [eq] at order
+      exact order _ enter
+  | upper d => simp [parsed] at out
+  | coherence => simp [parsed] at out
+  | blocked => simp [parsed] at out
+
+theorem rebuild {n : Nat} (i : Fin n) (fs : List (Fact n)) (a : Assignment n)
+    (possible : fs.all (admitted i) = true) (ok : Intro.Compatible a)
+    (solved : ConstraintLanguage.Model (rewrite i fs) a) :
+    Intro.Compatible (restore i fs a) ∧ ConstraintLanguage.Model fs (restore i fs a) := by
+  let ds := joint ((sources i fs).map fun d => d.subst a)
+  refine ⟨?_,?_⟩
+  · intro j c k q qh
+    by_cases same : j.val = i.val
+    · have h : Probe.holdsAt c k (.any : MonoTy) q := by simpa [restore,replacement,same] using qh
+      simpa [restore,replacement,same,ds] using top_observes ds c k q h
+    · exact by simpa [restore,replacement,same] using ok j c k q (by simpa [restore,replacement,same] using qh)
+  · intro f inFacts
+    cases got : classify i f with
+    | outside =>
+      have holds := solved f (List.mem_flatMap.mpr ⟨f,inFacts,by simp [got]⟩)
+      apply (ProducerCut.agrees f _ a ?_).mpr holds
+      intro j used p
+      have no : j.val ≠ i.val := fun eq => classify_outside i f got (eq ▸ used)
+      simp [restore,replacement,no]
+    | lower p =>
+      obtain ⟨shape,frozen⟩ := classify_lower i f p got
+      have each : ∀ d ∈ (sources i fs).map (fun d => d.subst a),
+          Accepts CastTable.empty (p.subst a) d := by
+        intro d member
+        obtain ⟨t,known,rfl⟩ := List.mem_map.mp member
+        exact solved (.accepts p t) (List.mem_flatMap.mpr ⟨f,inFacts,by simp [got,known]⟩)
+      have admitted := (joint_accepts _ _).mpr each
+      rw [shape]
+      change Accepts CastTable.empty (p.subst (restore i fs a)) (restore i fs a .demand i)
+      rw [show p.subst (restore i fs a) = p.subst a from stable_term i p frozen ds a]
+      simpa [restore,replacement] using admitted
+    | upper d =>
+      obtain ⟨shape,frozen⟩ := classify_upper i f d got
+      have admitted := upper_mem i fs f inFacts d got
+      have included : d.subst a ∈ (sources i fs).map (fun d => d.subst a) :=
+        List.mem_map.mpr ⟨d,admitted,rfl⟩
+      have preserved : d.subst (restore i fs a) = d.subst a := stable_term i d frozen ds a
+      rcases shape with shape | shape
+      · rw [shape]
+        change ArrowOrderExact.DomainOrder (d.subst (restore i fs a)) (restore i fs a .demand i)
+        rw [preserved]
+        simpa [restore,replacement] using upper_joint _ _ included
+      · rw [shape]
+        change ∀ p, Accepts CastTable.empty p (restore i fs a .demand i) →
+          Accepts CastTable.empty p (d.subst (restore i fs a))
+        rw [preserved]
+        intro p entered
+        have actual : Accepts CastTable.empty p ds := by simpa [restore,replacement,ds] using entered
+        exact (joint_accepts _ _).mp actual _ included
+    | coherence =>
+      rw [classify_coherence i f got]
+      change ∀ c k q, Probe.holdsAt c k (restore i fs a .producer i) q →
+        Probe.holdsAt c k (restore i fs a .demand i) q
+      simpa [restore,replacement,ds] using top_observes ds
+    | blocked =>
+      have bad := List.all_eq_true.mp possible f inFacts
+      simp [admitted,got] at bad
+
+theorem project_exact {n : Nat} (i : Fin n) (fs : List (Fact n)) (possible : fs.all (admitted i) = true) :
+    WrittenSatisfiable (rewrite i fs) ↔ WrittenSatisfiable fs := by
+  constructor
+  · rintro ⟨a,ok,solved⟩
+    exact ⟨restore i fs a,rebuild i fs a possible ok solved⟩
+  · rintro ⟨a,ok,valid⟩
+    exact ⟨a,ok,necessary i fs a valid⟩
+
+private theorem rewrite_keys {n : Nat} (i : Fin n) (fs : List (Fact n)) (g : Fact n)
+    (new : g ∈ rewrite i fs) (j : Nat) (present : j ∈ ProducerCut.writtenKeys g) :
+    j ≠ i.val ∧ ∃ f ∈ fs, j ∈ ProducerCut.writtenKeys f := by
+  obtain ⟨f,old,found⟩ := List.mem_flatMap.mp new
+  cases tag : classify i f with
+  | outside =>
+    have same : g = f := by simpa [tag] using found
+    subst g
+    refine ⟨fun e => classify_outside _ _ tag (e ▸ present),f,old,present⟩
+  | lower p =>
+    obtain ⟨d,above,rfl⟩ := List.mem_map.mp (by simpa [tag] using found)
+    obtain ⟨e,inside,read⟩ := source_witness i fs d above
+    obtain ⟨pf,noP⟩ := classify_lower i f p tag
+    obtain ⟨df,noD⟩ := classify_upper i e d read
+    rcases List.mem_append.mp present with inP | inD
+    · exact ⟨fun eq => noP (eq ▸ inP),f,old,pf.symm ▸ List.mem_append_left _ inP⟩
+    · refine ⟨fun eq => noD (eq ▸ inD),e,inside,?_⟩
+      rcases df with eq | eq <;> rw [eq] <;> exact List.mem_append_left _ inD
+  | upper t => simp [tag] at found
+  | coherence => simp [tag] at found
+  | blocked => simp [tag] at found
+
+private def living {n : Nat} (fs : List (Fact n)) : List (Fin n) :=
+  (List.finRange n).filter fun j => fs.any (relevant j)
+
+private theorem living_iff {n : Nat} (fs : List (Fact n)) (j : Fin n) :
+    j ∈ living fs ↔ ∃ f ∈ fs, j.val ∈ ProducerCut.writtenKeys f := by
+  simp [living,List.any_eq_true,relevant,List.contains_eq_mem]
+
+private def choose {n : Nat} (fs : List (Fact n)) : Option (Fin n) :=
+  (living fs).find? fun i => fs.all (admitted i)
+
+private theorem chosen_ready {n : Nat} (fs : List (Fact n)) (i : Fin n) (read : choose fs = some i) :
+    i ∈ living fs ∧ fs.all (admitted i) = true := by
+  have actual : (living fs).find? (fun j => fs.all (admitted j)) = some i := read
+  have yes := List.find?_some actual
+  exact ⟨List.mem_of_find?_eq_some actual,yes⟩
+
+private theorem rewrite_descends {n : Nat} (fs : List (Fact n)) (i : Fin n)
+    (known : i ∈ living fs) : (living (rewrite i fs)).length < (living fs).length := by
+  let old := (living fs).filter (fun j => j.val != i.val)
+  have subset : living (rewrite i fs) ⊆ old := by
+    intro j atJ
+    obtain ⟨g,used,seen⟩ := (living_iff _ _).mp atJ
+    obtain ⟨different,prior⟩ := rewrite_keys i fs g used j.val seen
+    exact List.mem_filter.mpr ⟨(living_iff _ _).mpr prior,by simpa using different⟩
+  have smaller : old.length < (living fs).length :=
+    List.length_filter_lt_length_iff_exists.mpr ⟨i,known,by simp⟩
+  have unique : (living (rewrite i fs)).Nodup := (List.nodup_finRange n).filter _
+  exact Nat.lt_of_le_of_lt (List.Nodup.length_le_of_subset unique subset) smaller
+
+private def reduceWithin {n : Nat} :
+    Nat → List (Fact n) → List (Fact n) × (Assignment n → Assignment n)
+  | 0,fs => (fs,id)
+  | k+1,fs =>
+    match choose fs with
+    | none => (fs,id)
+    | some i =>
+      let inner := reduceWithin k (rewrite i fs)
+      (inner.1,restore i fs ∘ inner.2)
+
+private theorem reduce_within_rebuild {n : Nat} (k : Nat) (fs : List (Fact n)) (a : Assignment n)
+    (ok : Intro.Compatible a) (solved : ConstraintLanguage.Model (reduceWithin k fs).1 a) :
+    Intro.Compatible ((reduceWithin k fs).2 a) ∧
+      ConstraintLanguage.Model fs ((reduceWithin k fs).2 a) := by
+  induction k generalizing fs with
+  | zero => exact ⟨ok,solved⟩
+  | succ k ih =>
+    cases first : choose fs with
+    | none =>
+      have valid : ConstraintLanguage.Model fs a := by simpa [reduceWithin,first] using solved
+      simpa [reduceWithin,first] using (show Intro.Compatible a ∧ ConstraintLanguage.Model fs a from ⟨ok,valid⟩)
+    | some i =>
+      have inner : ConstraintLanguage.Model (reduceWithin k (rewrite i fs)).1 a := by
+        simpa [reduceWithin,first] using solved
+      obtain ⟨c,v⟩ := ih (rewrite i fs) inner
+      simpa [reduceWithin,first] using rebuild i fs _ (chosen_ready _ _ first).2 c v
+
+private theorem reduce_within_exact {n : Nat} (k : Nat) (fs : List (Fact n)) :
+    WrittenSatisfiable (reduceWithin k fs).1 ↔ WrittenSatisfiable fs := by
+  refine ⟨fun ⟨a,ok,solved⟩ => ⟨(reduceWithin k fs).2 a,reduce_within_rebuild _ _ _ ok solved⟩,?_⟩
+  induction k generalizing fs with
+  | zero => exact id
+  | succ k ih =>
+    intro known
+    cases step : choose fs with
+    | none => simpa [reduceWithin,step] using known
+    | some i =>
+      have possible := chosen_ready _ _ step
+      simpa [reduceWithin,step] using (ih (rewrite i fs) ((project_exact _ _ possible.2).mpr known))
+
+private theorem reduce_within_normal_form {n : Nat} (k : Nat) (fs : List (Fact n))
+    (enough : (living fs).length ≤ k) : choose (reduceWithin k fs).1 = none := by
+  induction k generalizing fs with
+  | zero =>
+    change choose fs = none
+    cases hit : choose fs with
+    | none => rfl
+    | some i =>
+      have here := (chosen_ready _ _ hit).1
+      rw [List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero enough)] at here
+      contradiction
+  | succ k ih =>
+    cases step : choose fs with
+    | none => simp [reduceWithin,step]
+    | some i =>
+      have smaller := rewrite_descends fs i (chosen_ready _ _ step).1
+      simpa [reduceWithin,step] using ih (rewrite i fs) (by omega)
+
+/-- Follow exact cuts to a fixed point. Each successful step removes
+one written coordinate and introduces none. The initial live support
+bounds the number of steps; this is not a heuristic search budget. -/
+def reduce {n : Nat} (fs : List (Fact n)) : List (Fact n) × (Assignment n → Assignment n) :=
+  reduceWithin (living fs).length fs
+
+theorem reduce_rebuild {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (ok : Intro.Compatible a) (solved : ConstraintLanguage.Model (reduce fs).1 a) :
+    Intro.Compatible ((reduce fs).2 a) ∧ ConstraintLanguage.Model fs ((reduce fs).2 a) :=
+  reduce_within_rebuild _ _ _ ok solved
+
+theorem reduce_exact {n : Nat} (fs : List (Fact n)) :
+    WrittenSatisfiable (reduce fs).1 ↔ WrittenSatisfiable fs :=
+  reduce_within_exact _ _
+
+theorem reduce_reaches_normal_form {n : Nat} (fs : List (Fact n)) :
+    choose (reduce fs).1 = none :=
+  reduce_within_normal_form _ _ (Nat.le_refl _)
+
+#print axioms reduce_exact
+#print axioms reduce_rebuild
+#print axioms reduce_reaches_normal_form
+#print axioms reduce
+
+end DemandRelay
+
 /-- Reapply the same signed-domain cut only while the number of
 written domain entrances strictly decreases. Unsupported residuals
 stay unknown rather than being rejected by a fixed search budget. -/
@@ -19554,13 +19930,28 @@ private theorem decide_prepared_domains_exact {n : Nat} (rows : List (Fact n)) (
         subst answer
         exact ⟨fun _ => ⟨model,known⟩,fun _ => rfl⟩
 
+private def decideRelayDomains {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  (decidePreparedDomains rows).orElse fun _ =>
+    decidePreparedDomains ((DemandRelay.reduce rows).1.flatMap expand)
+
+private theorem decide_relay_domains_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
+    (read : decideRelayDomains rows = some answer) :
+    answer = true ↔ WrittenSatisfiable rows := by
+  cases base : decidePreparedDomains rows with
+  | some v => exact decide_prepared_domains_exact _ _ (by simpa [decideRelayDomains,base] using read)
+  | none =>
+    have checked : decidePreparedDomains ((DemandRelay.reduce rows).1.flatMap expand) = some answer := by
+      simpa [decideRelayDomains,base] using read
+    exact (decide_prepared_domains_exact _ _ checked).trans
+      ((flatten_satisfiable _).trans (DemandRelay.reduce_exact _))
+
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  decidePreparedDomains (BottomCut.kept (fs.flatMap expand))
+  decideRelayDomains (BottomCut.kept (fs.flatMap expand))
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
-  (decide_prepared_domains_exact _ _ read).trans ((BottomCut.satisfiable_iff _).trans (flatten_satisfiable fs))
+  (decide_relay_domains_exact _ _ read).trans ((BottomCut.satisfiable_iff _).trans (flatten_satisfiable fs))
 
 private def nativeWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) := do
   let rows ← readLowerRows fs
@@ -19841,28 +20232,61 @@ private theorem prepared_witness_present {n : Nat} (rows : List (Fact n))
     | none => simp [decidePreparedDomains,prior,out] at yes
     | some model => simpa [preparedWitness,decidePreparedDomains,prior,out] using yes
 
+private def relayWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+  match decidePreparedDomains rows with
+  | some _ => preparedWitness rows
+  | none =>
+    let reduction := DemandRelay.reduce rows
+    (preparedWitness (reduction.1.flatMap expand)).map reduction.2
+
+private theorem relay_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (read : relayWitness rows = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  cases first : decidePreparedDomains rows with
+  | some _ => exact prepared_witness_sound _ _ (by simpa [relayWitness,first] using read)
+  | none =>
+    cases reduced : preparedWitness ((DemandRelay.reduce rows).1.flatMap expand) with
+    | none => simp [relayWitness,first,reduced] at read
+    | some inner =>
+      have recovered : (DemandRelay.reduce rows).2 inner = a := by
+        simpa [relayWitness,first,reduced] using read
+      subst a
+      obtain ⟨ok,solved⟩ := prepared_witness_sound _ _ reduced
+      exact DemandRelay.reduce_rebuild _ _ ok ((expand_rows_exact _ _).mp solved)
+
+private theorem relay_witness_present {n : Nat} (rows : List (Fact n))
+    (yes : decideRelayDomains rows = some true) : (relayWitness rows).isSome = true := by
+  cases first : decidePreparedDomains rows with
+  | some v =>
+    have read : decidePreparedDomains rows = some true := by simpa [decideRelayDomains,first] using yes
+    simpa [relayWitness,first] using prepared_witness_present _ read
+  | none =>
+    have read : decidePreparedDomains ((DemandRelay.reduce rows).1.flatMap expand) = some true := by
+      simpa [decideRelayDomains,first] using yes
+    simpa [relayWitness,first,Option.isSome_map] using prepared_witness_present _ read
+
 def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
   let rows := fs.flatMap expand
-  (preparedWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
+  (relayWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
 
 theorem witness_normalized_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
     (read : witnessNormalizedFacts fs = some a) :
     Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
   unfold witnessNormalizedFacts at read
-  cases got : preparedWitness (BottomCut.kept (fs.flatMap expand)) with
+  cases got : relayWitness (BottomCut.kept (fs.flatMap expand)) with
   | none => simp [got] at read
   | some external =>
     have eq : BottomCut.restore (fs.flatMap expand) external = a := by
       simpa [got] using read
     subst a
-    have ⟨compatible,valid⟩ := prepared_witness_sound _ _ got
+    have ⟨compatible,valid⟩ := relay_witness_sound _ _ got
     obtain ⟨here,holds⟩ := BottomCut.restore_model _ _ compatible valid
     exact ⟨here,(expand_rows_exact _ _).mp holds⟩
 
 theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
     (yes : decideNormalizedFacts fs = some true) :
     (witnessNormalizedFacts fs).isSome = true := by
-  have ok := prepared_witness_present _ yes
+  have ok := relay_witness_present _ yes
   simpa [witnessNormalizedFacts,Option.isSome_map] using ok
 
 #print axioms restoreLowerFacts
@@ -19870,10 +20294,10 @@ theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
 #print axioms witness_normalized_sound
 #print axioms witness_normalized_present
 
-def decide (s : Scheme) : Option Bool :=
+def decideDirect (s : Scheme) : Option Bool :=
   decideNormalizedFacts (facts s)
 
-theorem decide_exact (s : Scheme) (answer : Bool) (read : decide s = some answer) :
+theorem decide_direct_exact (s : Scheme) (answer : Bool) (read : decideDirect s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
   rw [decide_normalized_facts_exact _ _ read]
   constructor
@@ -19883,25 +20307,177 @@ theorem decide_exact (s : Scheme) (answer : Bool) (read : decide s = some answer
     obtain ⟨a,valid,_⟩ := (instance_exact _ _).mp existsInst
     exact ⟨a,((model_exact _ _).mp valid).1,valid⟩
 
-#print axioms decide
-#print axioms decide_exact
+#print axioms decideDirect
+#print axioms decide_direct_exact
 #print axioms decide_facts_exact
 
 end SignedPressure
 
+/-- Return to the same checked graph language after elimination. Only
+identical all-cast rows and paired coherence can be read unconditionally.
+No unsupported row is silently dropped or weakened to an empty check. -/
+private def relayWrittenRow {n : Nat} (f : Fact n) :
+    Option {out : List (Bound (Fin n)) // ∀ a : Assignment n, Intro.Compatible a →
+      ((∀ b ∈ out, Apply.Holds a b) ↔ f.holds a)} :=
+  match f with
+  | .below x y => some ⟨[.subtype x y],by intros; simp [Fact.holds,Apply.Holds]⟩
+  | .accepts _ .any => some ⟨[],by
+      intro a _
+      simp only [List.not_mem_nil,false_implies,implies_true,true_iff]
+      exact FunctionOrder.acceptsAny _ _⟩
+  | .accepts x y => some ⟨[.accepts x y],by intros; simp [Fact.holds,Apply.Holds]⟩
+  | .domain x y => some ⟨[.subtype (.arrow x .unit) (.arrow y .unit)],by
+      intro a _
+      rw [List.forall_mem_singleton]
+      exact (below_arrow a x y .unit .unit).trans
+        ⟨And.left,fun h => ⟨h,Order.subtype_refl _⟩⟩⟩
+  | .emptyDomain x y => do
+    let closed ← (CloseWrittenType.close y).attach
+    let repr ← (representFormal closed.val).attach
+    return ⟨[.accepts (MonomorphicCtor.liftClosed repr.val) x],by
+      intro a _
+      simp only [List.forall_mem_singleton,Fact.holds,Apply.Holds,
+        MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed.property a]
+      have same := represent_formal_exact repr.property
+      exact ⟨fun incoming p entered k obs needed =>
+          entered k obs ((same k obs).mp (incoming k obs needed)),
+        fun through => through _ (fun k q hs => (same k q).mpr hs)⟩⟩
+  | .emptyBelow x y => do
+    let closed ← (CloseWrittenType.close y).attach
+    return ⟨[.accepts x (MonomorphicCtor.liftClosed (canonicalGreat closed.val))],by
+      intro a _
+      simp only [List.forall_mem_singleton,Fact.holds,Apply.Holds,
+        MonomorphicCtor.subst_lift_closed,CloseWrittenType.closed_subst _ _ closed.property a]
+      have maximal := canonical_greatest closed.val
+      exact ⟨fun h d need k q hit => h k q (maximal.2 d need _ _ _ hit),fun h => h _ maximal.1⟩⟩
+  | .callArgument x y => some ⟨[.accepts x (.arrow y .any)],by
+      intro a _
+      rw [List.forall_mem_singleton]
+      rfl⟩
+  | .observes (.param i) (.param j) =>
+    if ij : j = i then
+      some ⟨[],by
+        subst j
+        intro a compatible
+        simp only [List.not_mem_nil,false_implies,implies_true,true_iff]
+        exact compatible i⟩
+    else none
+  | _ => none
+
+private def relayWritten {n : Nat} (fs : List (Fact n)) :
+    Option {out : List (Bound (Fin n)) // ∀ a : Assignment n, Intro.Compatible a →
+      ((∀ b ∈ out, Apply.Holds a b) ↔ Model fs a)} :=
+  match fs with
+  | [] => some ⟨[],by intro a _; simp [Model]⟩
+  | f :: rest => do
+    let front ← relayWrittenRow f
+    let tail ← relayWritten rest
+    return ⟨front.val ++ tail.val,by
+      intro a compatible
+      rw [List.forall_mem_append,front.property a compatible,tail.property a compatible]
+      unfold Model
+      exact List.forall_mem_cons.symm⟩
+
+private def preparedRelayRows {n : Nat} (fs : List (Fact n)) : List (Fact n) :=
+  (SignedPressure.DemandRelay.reduce (SignedPressure.BottomCut.kept (fs.flatMap SignedPressure.expand))).1
+
+private theorem prepared_relay_rows_exact {n : Nat} (fs : List (Fact n)) :
+    (∃ a : Assignment n, Intro.Compatible a ∧ Model (preparedRelayRows fs) a) ↔
+      ∃ a : Assignment n, Intro.Compatible a ∧ Model fs a :=
+  (SignedPressure.DemandRelay.reduce_exact _).trans
+    ((SignedPressure.BottomCut.satisfiable_iff _).trans (SignedPressure.flatten_satisfiable _))
+
+/-- Produce an alternate graph for checking *existence* only. The
+inference scheme, its body and its instances are never swapped with this
+existence-only graph. -/
+private def relayExistenceGraph (s : Scheme) : Option Scheme :=
+  (relayWritten (preparedRelayRows (facts s))).map (fun row =>
+    prepareOutputDecision ⟨s.parameters,row.val,.unit⟩)
+
+private theorem relay_existence_graph_exact (s out : Scheme)
+    (result : relayExistenceGraph s = some out) :
+    (∃ t, out.Instance t) ↔ ∃ t, s.Instance t := by
+  cases built : relayWritten (preparedRelayRows (facts s)) with
+  | none => simp [relayExistenceGraph,built] at result
+  | some read =>
+    let reduced : Scheme := ⟨s.parameters,read.val,.unit⟩
+    let ready := prepareOutputDecision reduced
+    have expected : ready = out := by simpa [relayExistenceGraph,built,reduced,ready] using result
+    rw [← expected]
+    calc
+      (∃ t, ready.Instance t) ↔ ∃ t, reduced.Instance t := prepare_output_decision_exact _
+      _ ↔ SignedCut.RowsSatisfiable reduced.bounds := (SignedCut.rows_satisfiable_exact _).symm
+      _ ↔ ∃ a : Assignment s.parameters, Intro.Compatible a ∧ Model (preparedRelayRows (facts s)) a :=
+        exists_congr (fun a => and_congr_right (read.property a))
+      _ ↔ ∃ a : Assignment s.parameters, Intro.Compatible a ∧ Model (facts s) a :=
+        prepared_relay_rows_exact _
+      _ ↔ ∃ t, s.Instance t := by
+        constructor
+        · rintro ⟨a,_,valid⟩
+          exact ⟨s.body.subst a,(instance_exact _ _).mpr ⟨a,valid,rfl⟩⟩
+        · rintro ⟨t,inst⟩
+          obtain ⟨a,valid,_⟩ := (instance_exact _ _).mp inst
+          exact ⟨a,((model_exact _ _).mp valid).1,valid⟩
+
+private def decideRelayExistence (s : Scheme) : Option Bool := do
+  let alternate ← relayExistenceGraph s
+  match readOutputNetwork alternate with
+  | some g => some (checkOutputNetwork g)
+  | none => SignedPressure.decideDirect alternate
+
+private theorem decide_relay_existence_exact (s : Scheme) (answer : Bool)
+    (read : decideRelayExistence s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  cases returned : relayExistenceGraph s with
+  | none => simp [decideRelayExistence,returned] at read
+  | some alternate =>
+    cases network : readOutputNetwork alternate with
+    | none =>
+      exact (SignedPressure.decide_direct_exact _ _ (by simpa [decideRelayExistence,returned,network] using read)).trans
+        (relay_existence_graph_exact _ _ returned)
+    | some g =>
+      have val : checkOutputNetwork g = answer := by simpa [decideRelayExistence,returned,network] using read
+      rw [← val,check_output_network_exact]
+      exact (exists_congr (read_output_network_instances _ g network)).trans (relay_existence_graph_exact _ _ returned)
+
+namespace SignedPressure
+
+/-- Start with the direct signed graph. If its supported saturation
+fragment is insufficient, contract relational ports and pass the exact
+remainder to the same verified graph machinery. The alternative is a
+constraint presentation, not an alternative inference answer. -/
+def decide (s : Scheme) : Option Bool :=
+  (decideDirect s).orElse (fun _ => decideRelayExistence s)
+
+theorem decide_exact (s : Scheme) (answer : Bool) (read : decide s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  cases first : decideDirect s with
+  | some _ => exact decide_direct_exact _ _ (by simpa [decide,first] using read)
+  | none => exact decide_relay_existence_exact _ _ (by simpa [decide,first] using read)
+
+#print axioms decide
+#print axioms decide_exact
+
+end SignedPressure
+
 private def signedOutputDecision (s prepared : Scheme) : Option Bool :=
-  (SignedPressure.decide prepared).orElse (fun _ => SignedPressure.decide s)
+  (SignedPressure.decideDirect prepared).orElse (fun _ => SignedPressure.decide s)
 
 private theorem signed_output_decision_exact (s : Scheme) (answer : Bool)
     (read : signedOutputDecision s (prepareOutputDecision s) = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
-  cases prepared : SignedPressure.decide (prepareOutputDecision s) with
+  cases prepared : SignedPressure.decideDirect (prepareOutputDecision s) with
   | none =>
     exact SignedPressure.decide_exact s answer (by simpa [signedOutputDecision,prepared] using read)
-  | some seen =>
-    have known : SignedPressure.decide (prepareOutputDecision s) = some answer := by
+  | some _ =>
+    have known : SignedPressure.decideDirect (prepareOutputDecision s) = some answer := by
       simpa [signedOutputDecision,prepared] using read
-    exact (SignedPressure.decide_exact _ _ known).trans (prepare_output_decision_exact s)
+    exact (SignedPressure.decide_direct_exact _ _ known).trans (prepare_output_decision_exact s)
+
+#print axioms relayWrittenRow
+#print axioms relayWritten
+#print axioms relayExistenceGraph
+#print axioms decide_relay_existence_exact
 
 private def resolveWrittenOutput {n : Nat} (s prepared : Scheme) : Option (OutputNetwork n) → Option Bool
   | some g => some (checkOutputNetwork g)
