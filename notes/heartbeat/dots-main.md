@@ -3,10 +3,10 @@
 cycle: 744
 status: running
 started: 2026-12-10T06:30:00Z
-updated: 2026-12-10T07:12:34.277Z
-elapsed_min: 42.57
-activity: Exact top-component elimination shares the bottom-cut graph; 5 formerly unknown recursive contexts now decided in stage
+updated: 2026-12-10T07:20:01.228Z
+elapsed_min: 50.02
+activity: Final extreme-component source read back, with focused independent verification and readable proof report
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: cb957684ebf96a7508f90820677292ee115aac12
-resume_hint: Run focused checks and strict direct audits from this exact source tree before the terminal report.
+last_verified_code_commit: 2682ae59746353f6e817da3c37606589b7d2c7c0
+resume_hint: Publish the exact C744 proof and verification only after source audit; preserve the remaining concrete open graph and main statement.
