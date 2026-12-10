@@ -3,10 +3,10 @@
 cycle: 757
 status: running
 started: 2026-12-10T19:30:00Z
-updated: 2026-12-10T19:50:00.002Z
-elapsed_min: 20.00
-activity: C757: レコード結合の 64/64 撤去。元の割当てと同値の疎な表を Lean 検証済み
+updated: 2026-12-10T20:00:00.001Z
+elapsed_min: 30.00
+activity: C757: 183ソース照合、独立113 jobs再ビルドと2,818件固定対照を確認
 workspace: C757 private replay
 last_local_commit: none
-last_verified_code_commit: 2383bb77870149bde746e87ed8aebbdcb79b17a8
-resume_hint: このコミットに焦点ビルド・公理監査を通した二ファイルを同梱。固定 Main は未変更。次は固定コーパスと独立再ビルドを照合。
+last_verified_code_commit: 7d75bca5828c53de4652184d2b83b7768e77db5c
+resume_hint: 確定したコードはT20。中間検証を同梱。残りは候補の実入力適用範囲と次の未決定点の確認。
