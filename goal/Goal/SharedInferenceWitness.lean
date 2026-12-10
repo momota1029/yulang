@@ -227,6 +227,134 @@ theorem projection_order_preserves_candidate (s : Scheme) :
         s.parameters (List.finRange s.parameters) (Array.replicate s.parameters false) [] :=
   (schedule_bound_sufficient _ _ _ _ _ (by simp)).symm
 
+private theorem min_pending_rank {n : Nat} (rank : Fin n → Nat) (first : Fin n)
+    (rest : List (Fin n)) :
+    ∃ i ∈ first::rest, ∀ j ∈ first::rest, rank i ≤ rank j := by
+  induction rest generalizing first with
+  | nil =>
+    refine ⟨first,by simp,?_⟩
+    intro j used
+    have same := List.mem_singleton.mp used
+    subst j
+    exact Nat.le_refl _
+  | cons x xs ih =>
+    obtain ⟨i,used,least⟩ := ih x
+    by_cases keep : rank first ≤ rank i
+    · refine ⟨first,List.mem_cons_self,?_⟩
+      intro j hm
+      rcases List.mem_cons.mp hm with rfl | member
+      · exact Nat.le_refl _
+      · exact Nat.le_trans keep (least j member)
+    · refine ⟨i,List.mem_cons_of_mem _ used,?_⟩
+      intro j hm
+      rcases List.mem_cons.mp hm with rfl | member
+      · exact Nat.le_of_lt (Nat.lt_of_not_ge keep)
+      · exact least j member
+
+private theorem keeps_completed {n : Nat} (done : Array Bool) (size : done.size = n)
+    (selected : Fin n) (pending : List (Fin n))
+    (known : ∀ i, i ∉ pending → done.getD i.val false = true) :
+    ∀ i, i ∉ pending.filter (fun k => k.val != selected.val) →
+      (done.setIfInBounds selected.val true).getD i.val false = true := by
+  intro i noLonger
+  have valid : i.val < done.size := by simp [size]
+  simp only [Array.getD_eq_getD_getElem?,Array.getElem?_setIfInBounds]
+  by_cases same : selected.val = i.val
+  · simp [same,valid]
+  · simp only [same,ite_false]
+    rw [← Array.getD_eq_getD_getElem?]
+    apply known i
+    intro h
+    exact noLonger (List.mem_filter.mpr ⟨h,by
+      have ne : i.val ≠ selected.val := fun e => same e.symm
+      simp [ne]⟩)
+
+private theorem ranked_schedule_succeeds {n : Nat} (deps : Array (List (Fin n)))
+    (rank : Fin n → Nat) (strict : ∀ i j, j ∈ deps.getD i.val [] → rank j < rank i)
+    (pending : List (Fin n)) (done : Array Bool) (built : List (Fin n))
+    (size : done.size = n) (known : ∀ i, i ∉ pending → done.getD i.val false = true) :
+    ∃ order, scheduleStructural deps pending done built = some order := by
+  cases casesPending : pending with
+  | nil => exact ⟨built.reverse,scheduleStructural.eq_1 ..⟩
+  | cons first rest =>
+    have localKnown : ∀ i, i ∉ first::rest → done.getD i.val false = true := by
+      simpa only [casesPending] using known
+    obtain ⟨candidate,member,least⟩ := min_pending_rank rank first rest
+    have readyNow : ready deps done candidate = true := by
+      apply List.all_eq_true.mpr
+      intro j used
+      apply localKnown j
+      intro late
+      exact Nat.not_lt_of_ge (least j late) (strict candidate j used)
+    cases found : (first::rest).find? (ready deps done) with
+    | none =>
+      exact False.elim ((List.find?_eq_none.mp found candidate member) (by simpa using readyNow))
+    | some selected =>
+      obtain ⟨order,hits⟩ := ranked_schedule_succeeds deps rank strict
+        ((first::rest).filter (fun k => k.val != selected.val))
+        (done.setIfInBounds selected.val true) (selected::built)
+        (by simpa [Array.size_setIfInBounds] using size) (keeps_completed done size selected _ localKnown)
+      refine ⟨order,?_⟩
+      rw [scheduleStructural.eq_2]
+      split
+      · rename_i noChoice
+        rw [found] at noChoice
+        contradiction
+      · rename_i other choice
+        have equal := Option.some.inj (found.symm.trans choice)
+        subst other
+        exact hits
+termination_by pending.length
+decreasing_by
+  rw [casesPending]
+  exact drop_ready_decreases deps done (first::rest) selected found
+
+private theorem collect_dependencies_rank {n : Nat} (edges : List (ProjectionGraph.Edge n))
+    (rank : Fin n → Nat) (strict : ∀ e ∈ edges, rank e.payload < rank e.receiver)
+    (ds : Array (List (Fin n))) (size : ds.size = n)
+    (early : ∀ i j, j ∈ ds.getD i.val [] → rank j < rank i) :
+    let out := edges.foldl (fun (items : Array (List (Fin n))) e =>
+      items.setIfInBounds e.receiver.val (e.payload :: items.getD e.receiver.val [])) ds
+    ∀ i j, j ∈ out.getD i.val [] → rank j < rank i := by
+  induction edges generalizing ds with
+  | nil => exact early
+  | cons e es ih =>
+    let next := ds.setIfInBounds e.receiver.val (e.payload :: ds.getD e.receiver.val [])
+    change ∀ i j, j ∈ (es.foldl _ next).getD i.val [] → rank j < rank i
+    apply ih (fun edge used => strict edge (List.mem_cons_of_mem _ used)) next
+    · simpa [next,Array.size_setIfInBounds] using size
+    · intro i j used
+      have valid : e.receiver.val < ds.size := by simp [size]
+      by_cases same : e.receiver = i
+      · subst i
+        have eq : next.getD e.receiver.val [] = e.payload :: ds.getD e.receiver.val [] := by
+          simp [next,Array.getD_eq_getD_getElem?,valid]
+        rw [eq] at used
+        rcases List.mem_cons.mp used with rfl | inside
+        · exact strict e List.mem_cons_self
+        · exact early _ _ inside
+      · have different : e.receiver.val ≠ i.val := fun h => same (Fin.ext h)
+        have eq : next.getD i.val [] = ds.getD i.val [] := by
+          simp [next,Array.getD_eq_getD_getElem?,different]
+        exact early i j (eq ▸ used)
+
+/-- Every strict rank on the written resolved edges guarantees that
+the structural scheduler returns an order. This does not assert those
+orders give a compatible assignment for the full scheme. -/
+theorem projection_order_exists_of_written_rank (s : Scheme) (rank : Fin s.parameters → Nat)
+    (strict : ∀ e ∈ s.bounds.filterMap ProjectionGraph.decode, rank e.payload < rank e.receiver) :
+    ∃ order, projectionOrder s = some order := by
+  let edges := s.bounds.filterMap ProjectionGraph.decode
+  have proof : ∀ i j, j ∈ (dependencies edges).getD i.val [] → rank j < rank i :=
+    collect_dependencies_rank edges rank strict (Array.replicate s.parameters []) (by simp) (by
+      intro i j used
+      have absent : (Array.replicate s.parameters ([] : List (Fin s.parameters))).getD i.val [] = [] := by
+        simp [Array.getD_eq_getD_getElem?]
+      rw [absent] at used
+      exact False.elim (List.not_mem_nil used))
+  exact ranked_schedule_succeeds _ rank proof _ _ _ (by simp)
+    (fun i out => False.elim (out (List.mem_finRange i)))
+
 def orderMap {n : Nat} (order : List (Fin n)) (i : Fin n) : Fin n :=
   let rank := (order.map Fin.val).idxOf i.val
   if valid : rank<n then ⟨rank,valid⟩ else i
