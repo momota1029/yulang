@@ -68,13 +68,11 @@ theorem every_double_read_is_typed (n : Nat) :
 
 #guard shared 65
 
-theorem checked_emission_reaches_public_lambda (env : Env) (body : Expr) (s : Scheme)
+theorem checked_emission_reaches_public_lambda_unbounded (env : Env) (body : Expr) (s : Scheme)
     (emitted : raw env (.lam body) = some s)
-    (passed : SharedInferenceWitness.coalesces s = true)
-    (sizes : s.parameters ≤ 384 ∧ s.bounds.length ≤ 384) :
+    (passed : SharedInferenceWitness.coalesces s = true) :
     ∃ result, Impl.infer env (.lam body) = .ok result := by
-  have guard : LexicalWitness.checksSharedProjection s = true := by
-    simp [LexicalWitness.checksSharedProjection,sizes.1,sizes.2,passed]
+  have guard : LexicalWitness.checksSharedProjection s = true := passed
   have mixed : MixedMono.runLexical env (.lam body) = some s := by
     cases got : MixedMono.emit (n := MixedMono.bodyWidth env (.lam body))
         env (MixedMono.bank env (.lam body)) [] 0 (.lam body) with
@@ -92,6 +90,15 @@ theorem checked_emission_reaches_public_lambda (env : Env) (body : Expr) (s : Sc
   | ok previous => exact ⟨previous,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init])⟩
   | error why => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init,checked])⟩
 
+/-- The historical in-range implication is retained for its callers. -/
+theorem checked_emission_reaches_public_lambda (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : SharedInferenceWitness.coalesces s = true)
+    (_sizes : s.parameters ≤ 384 ∧ s.bounds.length ≤ 384) :
+    ∃ result, Impl.infer env (.lam body) = .ok result :=
+  checked_emission_reaches_public_lambda_unbounded env body s emitted passed
+
+
 def succeeds (e : Expr) : Bool :=
   match Impl.infer empty e with | .ok _ => true | .error _ => false
 
@@ -108,14 +115,24 @@ def missingField : Expr :=
 /-- The parameters and all written bounds are kept. Whenever the
 generated packet gets a certificate, the actual successful scheme
 covers every declarative typing of the original term. -/
+theorem checked_source_return_covers_unbounded (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : SharedInferenceWitness.coalesces s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result ∧
+      ∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty := by
+  obtain ⟨result,success⟩ := checked_emission_reaches_public_lambda_unbounded env body s emitted passed
+  exact ⟨result,success,ApplyPrincipal.returned_is_principal _ _ _ success⟩
+
 theorem checked_source_return_covers (env : Env) (body : Expr) (s : Scheme)
     (emitted : raw env (.lam body) = some s)
     (passed : SharedInferenceWitness.coalesces s = true)
-    (sizes : s.parameters ≤ 384 ∧ s.bounds.length ≤ 384) :
+    (_sizes : s.parameters ≤ 384 ∧ s.bounds.length ≤ 384) :
     ∃ result, Impl.infer env (.lam body) = .ok result ∧
-      ∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty := by
-  obtain ⟨result,success⟩ := checked_emission_reaches_public_lambda env body s emitted passed sizes
-  exact ⟨result,success,ApplyPrincipal.returned_is_principal _ _ _ success⟩
+      ∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty :=
+  checked_source_return_covers_unbounded env body s emitted passed
+
+#print axioms checked_emission_reaches_public_lambda_unbounded
+#print axioms checked_source_return_covers_unbounded
 
 #print axioms checked_emission_reaches_public_lambda
 #print axioms checked_source_return_covers

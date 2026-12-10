@@ -169,10 +169,63 @@ private def schedule {n : Nat} (deps : Array (List (Fin n))) :
       schedule deps budget (pending.filter (fun i => i.val != next.val))
         (done.setIfInBounds next.val true) (next::built)
 
+private theorem drop_ready_decreases {n : Nat} (deps : Array (List (Fin n)))
+    (done : Array Bool) (pending : List (Fin n)) (next : Fin n)
+    (chosen : pending.find? (ready deps done) = some next) :
+    (pending.filter (fun i => i.val != next.val)).length < pending.length := by
+  apply List.length_filter_lt_length_iff_exists.mpr
+  exact ⟨next,List.mem_of_find?_eq_some chosen,by simp⟩
+
+/-- Each successful scheduling step removes the selected pending slot.
+The remaining slot list itself is the termination measure. -/
+private def scheduleStructural {n : Nat} (deps : Array (List (Fin n)))
+    (pending : List (Fin n)) (done : Array Bool) (built : List (Fin n)) :
+    Option (List (Fin n)) :=
+  match pending with
+  | [] => some built.reverse
+  | p::ps =>
+    match _chosen : (p::ps).find? (ready deps done) with
+    | none => none
+    | some next =>
+      scheduleStructural deps ((p::ps).filter (fun i => i.val != next.val))
+        (done.setIfInBounds next.val true) (next::built)
+termination_by pending.length
+decreasing_by exact drop_ready_decreases deps done (p::ps) next _chosen
+
+/-- A ready step consumes one pending slot. The input list length is
+already sufficient for the intrinsic traversal; a larger budget cannot
+make a different order, nor cause a previously stalled graph to finish. -/
+theorem schedule_bound_sufficient {n : Nat} (deps : Array (List (Fin n)))
+    (budget : Nat) (pending : List (Fin n)) (done : Array Bool) (built : List (Fin n))
+    (enough : pending.length ≤ budget) :
+    schedule deps budget pending done built = scheduleStructural deps pending done built := by
+  induction budget generalizing pending done built with
+  | zero =>
+    have empty : pending = [] := List.length_eq_zero_iff.mp (Nat.le_zero.mp enough)
+    subst pending
+    rw [schedule,scheduleStructural]
+  | succ budget ih =>
+    cases pending with
+    | nil => rw [schedule,scheduleStructural]
+    | cons p ps =>
+      rw [schedule,scheduleStructural]
+      cases chosen : (p::ps).find? (ready deps done) with
+      | none => rfl
+      | some next =>
+        apply ih
+        exact Nat.lt_succ_iff.mp (Nat.lt_of_lt_of_le
+          (drop_ready_decreases deps done _ _ chosen) enough)
+
 def projectionOrder (s : Scheme) : Option (List (Fin s.parameters)) :=
   let edges := s.bounds.filterMap ProjectionGraph.decode
-  schedule (dependencies edges) s.parameters (List.finRange s.parameters)
+  scheduleStructural (dependencies edges) (List.finRange s.parameters)
     (Array.replicate s.parameters false) []
+
+theorem projection_order_preserves_candidate (s : Scheme) :
+    projectionOrder s =
+      schedule (dependencies (s.bounds.filterMap ProjectionGraph.decode))
+        s.parameters (List.finRange s.parameters) (Array.replicate s.parameters false) [] :=
+  (schedule_bound_sufficient _ _ _ _ _ (by simp)).symm
 
 def orderMap {n : Nat} (order : List (Fin n)) (i : Fin n) : Fin n :=
   let rank := (order.map Fin.val).idxOf i.val

@@ -859,16 +859,27 @@ theorem checksMixed_instance (s : Scheme) (hit : checksMixed s = true) :
   intro b member
   cases b <;> exact verified _ member
 
-/-- Try a compact closed model for an actual multiply-read projection
-before tree-building guesses. The cap limits this heuristic's work
-and is not used to justify rejection. -/
+/-- Try a compact closed model for an actual multiply-read projection.
+The authored bounds and finite slot list determine the work. The old
+384/384 gate did not make the returned witness any more trustworthy. -/
 def checksSharedProjection (scheme : Scheme) : Bool :=
-  scheme.parameters ≤ 384 && scheme.bounds.length ≤ 384 &&
-    SharedInferenceWitness.coalesces scheme
+  SharedInferenceWitness.coalesces scheme
+
+private def previouslyGatedSharedProjection (s : Scheme) : Bool :=
+  s.parameters ≤ 384 && s.bounds.length ≤ 384 && checksSharedProjection s
+
+theorem shared_projection_preserves_in_range (s : Scheme)
+    (slots : s.parameters ≤ 384) (rows : s.bounds.length ≤ 384) :
+    checksSharedProjection s = previouslyGatedSharedProjection s := by
+  simp [previouslyGatedSharedProjection,slots,rows]
+
+theorem shared_projection_preserves_success (s : Scheme)
+    (prior : previouslyGatedSharedProjection s = true) : checksSharedProjection s = true :=
+  (Bool.and_eq_true_iff.mp prior).2
 
 theorem sharedProjection_instance (scheme : Scheme)
     (ok : checksSharedProjection scheme = true) : ∃ t, scheme.Instance t :=
-  SharedInferenceWitness.coalesces_sound _ (Bool.and_eq_true_iff.mp ok).2
+  SharedInferenceWitness.coalesces_sound scheme ok
 
 private def hasWrittenCall {n : Nat} : Bound (Fin n) → Bool
   | .subtype (.arrow _ _) (.arrow (.param _) (.param _)) => true
