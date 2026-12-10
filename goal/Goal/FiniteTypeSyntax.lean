@@ -16740,12 +16740,68 @@ private theorem pair_link_exact {n : Nat} {p q : Polarity}
   cases left : slotName a <;> cases right : slotName b <;> simp [pairLink,left,right] at read
   exact ⟨_,_,slot_name_exact left,slot_name_exact right,read.symm⟩
 
+private theorem domain_plan_exact {n : Nat} (a : Assignment n) (l r : Ty (Fin n) .demand)
+    (rows : List (Bound (Fin n))) (read : GraphArrowDomain.requirements l r = some rows) :
+    ArrowOrderExact.DomainOrder (l.subst a) (r.subst a) ↔ ∀ b ∈ rows, Apply.Holds a b := by
+  have sub := GraphArrowDomain.split_exact a l r .unit .unit rows read
+  constructor
+  · intro h b used
+    exact sub.mp ((ArrowOrderExact.subtype_iff _ _ _ _).mpr ⟨h,Order.subtype_refl _⟩)
+      b (List.mem_cons_of_mem _ used)
+  · intro all
+    have h : Apply.Holds a (.subtype (.arrow l .unit) (.arrow r .unit)) := by
+      apply sub.mpr
+      intro row hit
+      rcases List.mem_cons.mp hit with rfl | used
+      · exact Order.subtype_refl _
+      · exact all _ used
+    exact ((ArrowOrderExact.subtype_iff _ _ _ _).mp h).1
+
+private def readDomainPlan {n : Nat} (l r : Ty (Fin n) .demand) : Option (Clause n) := do
+  let bounds ← GraphArrowDomain.requirements l r
+  match bounds with
+  | [] => some (.fixed true)
+  | [b] => readBound b
+  | _ => none
+
+private theorem read_domain_plan_exact {n : Nat} (a : Assignment n) (l r : Ty (Fin n) .demand)
+    (c : Clause n) (read : readDomainPlan l r = some c) :
+    c.holds a ↔ ArrowOrderExact.DomainOrder (l.subst a) (r.subst a) := by
+  cases got : GraphArrowDomain.requirements l r with
+  | none => simp [readDomainPlan,got] at read
+  | some rows =>
+    rw [domain_plan_exact a l r rows got]
+    cases rows with
+    | nil =>
+      simp [readDomainPlan,got] at read
+      subst c
+      simp [Clause.holds]
+    | cons b bs =>
+      cases bs with
+      | nil =>
+        have hit : readBound b = some c := by simpa [readDomainPlan,got] using read
+        simpa using read_bound_exact a b c hit
+      | cons e es => simp [readDomainPlan,got] at read
+
+private def readDomain {n : Nat} (l r : Ty (Fin n) .demand) : Option (Clause n) :=
+  (pairLink Clause.edge Link.domain l r).orElse (fun _ => readDomainPlan l r)
+
+private theorem read_domain_exact {n : Nat} (a : Assignment n) (l r : Ty (Fin n) .demand)
+    (c : Clause n) (read : readDomain l r = some c) :
+    c.holds a ↔ (Fact.domain l r).holds a := by
+  cases first : pairLink Clause.edge Link.domain l r with
+  | none => exact read_domain_plan_exact a l r c (by simpa [readDomain,first] using read)
+  | some edge =>
+    have hit : pairLink Clause.edge Link.domain l r = some c := by simpa [readDomain,first] using read
+    obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ hit
+    rfl
+
 private def readFact {n : Nat} : Fact n → Option (Clause n)
   | .below p q => readBound (.subtype p q)
   | .accepts p d => readBound (.accepts p d)
   | .emptyBelow p q => pairLink Clause.edge Link.emptyBelow p q
   | .observes d p => pairLink Clause.edge Link.cover d p
-  | .domain d e => pairLink Clause.edge Link.domain d e
+  | .domain d e => readDomain d e
   | .emptyDomain d e => pairLink Clause.edge Link.emptyDomain d e
   | .callArgument p arg => do
     let i ← slotName p
@@ -16764,9 +16820,7 @@ private theorem read_fact_exact {n : Nat} (a : Assignment n) (f : Fact n)
   | observes d p =>
     obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
     rfl
-  | domain d e =>
-    obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
-    rfl
+  | domain d e => exact read_domain_exact a d e c read
   | emptyDomain d e =>
     obtain ⟨i,j,rfl,rfl,rfl⟩ := pair_link_exact _ _ _ _ read
     rfl
@@ -16779,6 +16833,169 @@ private theorem read_fact_exact {n : Nat} (a : Assignment n) (f : Fact n)
       Accepts CastTable.empty (a .producer _) (.arrow (arg.subst a) .any)
     rw [pos_pressure,CloseWrittenType.closed_subst _ _ actual a]
   | _ => cases read
+
+open SharedRecordCertificate (readField)
+
+mutual
+  private def writtenWeight {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Nat :=
+    match t with
+    | .arrow i o => writtenWeight i + writtenWeight o + 1
+    | .union p q => writtenWeight p + writtenWeight q + 1
+    | .inter p q => writtenWeight p + writtenWeight q + 1
+    | .record fields => writtenFields fields + 1
+    | _ => 1
+  termination_by structural t
+
+  private def writtenFields {n : Nat} {p : Polarity} (r : RecordTy (Fin n) p) : Nat :=
+    match r with
+    | .nil => 0
+    | .cons _ x xs => writtenWeight x + writtenFields xs + 1
+  termination_by structural r
+end
+
+private def factSize {n : Nat} : Fact n → Nat
+  | .below p q | .emptyBelow p q | .atomicFrom p q | .callArgument p q | .callOutput p q =>
+      writtenWeight p + writtenWeight q + 1
+  | .accepts p d => writtenWeight p + writtenWeight d + 1
+  | .observes d p => writtenWeight d + writtenWeight p + 1
+  | .domain d e | .emptyDomain d e => writtenWeight d + writtenWeight e + 1
+
+private theorem split_lt {n : Nat} {f g : Fact n} {children : List (Fact n)}
+    (seen : split f = some children) (used : g ∈ children) : factSize g < factSize f := by
+  unfold split at seen
+  split at seen <;> cases seen
+  all_goals
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at used
+    rcases used with rfl | rfl <;> simp [factSize,writtenWeight,Polarity.flip] <;> omega
+
+private theorem field_smaller {n : Nat} {p : Polarity} (r : RecordTy (Fin n) p)
+    (l : Nat) (x : Ty (Fin n) p) (found : readField r l = some x) :
+    writtenWeight x < writtenFields r := by
+  revert x found
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun k fs => ∀ t : Ty (Fin n) k,
+      readField fs l = some t → writtenWeight t < writtenFields fs) (t := r)
+  all_goals try (intros; exact True.intro)
+  case nil => intro q t bad; simp [readField] at bad
+  case cons =>
+    intro q k t rest _ inductionStep x seen
+    by_cases same : k = l
+    · have eq : t = x := by simpa [readField,same] using seen
+      subst x
+      simp [writtenFields] <;> omega
+    · have step := inductionStep x (by simpa [readField,same] using seen)
+      simp only [writtenFields]
+      omega
+
+
+private def splitRecord {n : Nat} : Fact n → Option (List (Fact n))
+  | .below (.record p) (.record q) =>
+    if missingVisible p q then none else some (projection (.below (.record p) (.record q)))
+  | .emptyBelow (.record p) (.record q) =>
+    if missingVisible p q then none else some (projection (.emptyBelow (.record p) (.record q)))
+  | .accepts (.record p) (.record q) =>
+    if missingVisible p q then none else some (projection (.accepts (.record p) (.record q)))
+  | _ => none
+
+private theorem split_record_exact {n : Nat} (a : Assignment n) (f : Fact n) (rows : List (Fact n))
+    (got : splitRecord f = some rows) : f.holds a ↔ ConstraintLanguage.Model rows a := by
+  unfold splitRecord at got
+  split at got
+  all_goals try contradiction
+  all_goals
+    split at got
+    · contradiction
+    · rename_i clear
+      cases got
+      first
+      | rw [record_below_exact]
+      | rw [record_empty_below_exact]
+      | rw [record_accepts_exact]
+      have no : _ = false := Bool.eq_false_iff.mpr clear
+      simp only [no,true_and]
+
+
+private theorem split_record_smaller {n : Nat} {f g : Fact n} {rows : List (Fact n)}
+    (got : splitRecord f = some rows) (use : g ∈ rows) : factSize g < factSize f := by
+  unfold splitRecord at got
+  split at got
+  all_goals try contradiction
+  all_goals
+    split at got
+    · contradiction
+    · cases got
+      simp only [projection] at use
+      obtain ⟨⟨s,t⟩,used,rfl⟩ := List.mem_map.mp use
+      obtain ⟨l,left,right⟩ := (fieldPairs_mem _ _ s t).mp used
+      have h := field_smaller _ l s left
+      have k := field_smaller _ l t right
+      simp [factSize,writtenWeight]
+      omega
+
+private def structuralSplit {n : Nat} (f : Fact n) : Option (List (Fact n)) :=
+  (split f).orElse (fun _ => splitRecord f)
+
+private theorem structural_smaller {n : Nat} {f g : Fact n} {rows : List (Fact n)}
+    (got : structuralSplit f = some rows) (use : g ∈ rows) : factSize g < factSize f := by
+  cases seen : split f with
+  | some children => exact split_lt (by simpa [structuralSplit,seen] using got) use
+  | none => exact split_record_smaller (by simpa [structuralSplit,seen] using got) use
+
+private theorem structural_exact {n : Nat} (a : Assignment n) {f : Fact n} {rows : List (Fact n)}
+    (got : structuralSplit f = some rows) : f.holds a ↔ ConstraintLanguage.Model rows a := by
+  cases seen : split f with
+  | some children => exact split_exact a (by simpa [structuralSplit,seen] using got)
+  | none => exact split_record_exact a _ _ (by simpa [structuralSplit,seen] using got)
+
+private def splitUnread {n : Nat} (f : Fact n) :=
+  if (readFact f).isSome then none else structuralSplit f
+
+private theorem split_unread {n : Nat} {f : Fact n} {rows : List (Fact n)}
+    (expanded : splitUnread f = some rows) : structuralSplit f = some rows := by
+  unfold splitUnread at expanded
+  split at expanded
+  · contradiction
+  · exact expanded
+
+/-- Normalize native structural comparisons to their exact conjuncts.
+The measure is written term size, not a run-time fuel budget. -/
+def expand {n : Nat} (f : Fact n) : List (Fact n) :=
+  match _h : splitUnread f with
+  | none => [f]
+  | some children => children.attach.flatMap fun g => expand g.val
+termination_by factSize f
+decreasing_by exact structural_smaller (split_unread _h) g.property
+
+theorem expand_exact {n : Nat} (a : Assignment n) (f : Fact n) :
+    ConstraintLanguage.Model (expand f) a ↔ f.holds a := by
+  rw [expand]
+  split
+  · simp [ConstraintLanguage.Model]
+  · rename_i children h
+    rw [structural_exact a (split_unread h)]
+    constructor
+    · intro all child used
+      apply (expand_exact a child).mp
+      intro y fresh
+      exact all y (List.mem_flatMap.mpr ⟨⟨child,used⟩,by simp,fresh⟩)
+    · intro all y mem
+      obtain ⟨g,_,found⟩ := List.mem_flatMap.mp mem
+      exact (expand_exact a g.val).mpr (all _ g.property) y found
+termination_by factSize f
+decreasing_by
+  · apply structural_smaller (split_unread (by assumption)); assumption
+  · exact structural_smaller (split_unread (by assumption)) (Subtype.property _)
+
+theorem expand_rows_exact {n : Nat} (a : Assignment n) (rows : List (Fact n)) :
+    ConstraintLanguage.Model (rows.flatMap expand) a ↔ ConstraintLanguage.Model rows a := by
+  constructor
+  · intro all f used
+    apply (expand_exact a f).mp
+    intro h mem
+    exact all h (List.mem_flatMap.mpr ⟨f,used,mem⟩)
+  · intro all h mem
+    obtain ⟨f,used,derived⟩ := List.mem_flatMap.mp mem
+    exact (expand_exact a f).mpr (all f used) h derived
 
 private def readFacts {n : Nat} : List (Fact n) → Option (List (Clause n))
   | [] => some []
@@ -16825,12 +17042,23 @@ theorem decide_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
         ⟨cohere,(read_facts_exact a _ _ found).mpr valid⟩
       exact ⟨ok,a,solves⟩
 
+/-- Retain a native readable row; otherwise split structural arrows,
+unions, intersections and first-visible record fields into equivalent rows before reading the network. -/
+def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
+  decideFacts (fs.flatMap expand)
+
+theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
+    (read : decideNormalizedFacts fs = some answer) :
+    answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  rw [decide_facts_exact _ _ read]
+  exact exists_congr fun a => and_congr Iff.rfl (expand_rows_exact a fs)
+
 def decide (s : Scheme) : Option Bool :=
-  decideFacts (facts s)
+  decideNormalizedFacts (facts s)
 
 theorem decide_exact (s : Scheme) (answer : Bool) (read : decide s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
-  rw [decide_facts_exact _ _ read]
+  rw [decide_normalized_facts_exact _ _ read]
   constructor
   · rintro ⟨a,_,valid⟩
     exact ⟨s.body.subst a,(instance_exact _ _).mpr ⟨a,valid,rfl⟩⟩
