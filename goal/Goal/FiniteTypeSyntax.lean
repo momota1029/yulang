@@ -5965,55 +5965,28 @@ theorem canonical_frozen_block_exact (s : Scheme) (sel : Fin s.parameters → Bo
 #print axioms canonical_frozen_block_exact
 
 
-private def checkClosedRow {n : Nat} (a : Assignment n) : Bound (Fin n) → Option Bool
-  | .accepts p d => some (GroundCheck.accepts (p.subst a) (d.subst a))
-  | .subtype p q => RecordDecision.check (p.subst a) (q.subst a)
+open ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation (checkFast check_fast_exact)
 
-private theorem checked_closed_row_exact {n : Nat} (a : Assignment n)
-    (row : Bound (Fin n)) (answer : Bool) (checked : checkClosedRow a row = some answer) :
-    answer = true ↔ Apply.Holds a row := by
+/-- Substituting a proposed assignment gives closed types. Checking
+that assignment is total, even when finding one is not. -/
+private def checkClosedRow {n : Nat} (a : Assignment n) : Bound (Fin n) → Bool
+  | .accepts p d => GroundCheck.accepts (p.subst a) (d.subst a)
+  | .subtype p q => checkFast (p.subst a) (q.subst a)
+
+private theorem checked_closed_row_exact {n : Nat} (a : Assignment n) (row : Bound (Fin n)) :
+    checkClosedRow a row = true ↔ Apply.Holds a row := by
   cases row with
-  | accepts p d =>
-    obtain rfl : GroundCheck.accepts (p.subst a) (d.subst a) = answer := Option.some.inj checked
-    exact GroundCheck.accepts_iff _ _
-  | subtype p q =>
-    have support : RecordDecision.supported (q.subst a) = true := by
-      unfold RecordDecision.supported
-      cases h : RecordDecision.rawSupported (ArrowUnion.prepare (q.subst a))
-      · simp [checkClosedRow,RecordDecision.check,h] at checked
-      · rfl
-    change RecordDecision.check (p.subst a) (q.subst a) = some answer at checked
-    have eq : RecordDecision.check (p.subst a) (q.subst a) = some true ↔ answer = true :=
-      ⟨fun yes => Option.some.inj (checked.symm.trans yes),fun yes => yes ▸ checked⟩
-    exact eq.symm.trans (RecordDecision.check_exact _ _ support)
+  | accepts p d => exact GroundCheck.accepts_iff _ _
+  | subtype p q => exact check_fast_exact _ _
 
-private def checkClosedRows {n : Nat} (a : Assignment n) : List (Bound (Fin n)) → Option Bool
-  | [] => some true
-  | row::rest => do
-    let first ← checkClosedRow a row
-    let later ← checkClosedRows a rest
-    some (first && later)
+private def checkClosedRows {n : Nat} (a : Assignment n) (rows : List (Bound (Fin n))) : Bool :=
+  rows.all (checkClosedRow a)
 
-private theorem checked_rows_exact {n : Nat} (a : Assignment n) (rows : List (Bound (Fin n)))
-    (answer : Bool) (checked : checkClosedRows a rows = some answer) :
-    answer = true ↔ ∀ row ∈ rows, Apply.Holds a row := by
-  induction rows generalizing answer with
-  | nil =>
-    have h : true = answer := Option.some.inj checked
-    subst answer
-    simp
-  | cons row rest ih =>
-    cases just : checkClosedRow a row <;> cases remaining : checkClosedRows a rest <;>
-      simp [checkClosedRows,just,remaining] at checked
-    subst answer
-    rw [Bool.and_eq_true,checked_closed_row_exact a row _ just,ih _ remaining]
-    constructor
-    · rintro ⟨first,all⟩ r usage
-      rcases List.mem_cons.mp usage with rfl | tail
-      · exact first
-      · exact all r tail
-    · intro every
-      exact ⟨every row List.mem_cons_self,fun r found => every r (List.mem_cons_of_mem _ found)⟩
+private theorem checked_rows_exact {n : Nat} (a : Assignment n) (rows : List (Bound (Fin n))) :
+    checkClosedRows a rows = true ↔ ∀ row ∈ rows, Apply.Holds a row := by
+  rw [checkClosedRows,List.all_eq_true]
+  exact ⟨fun h r m => (checked_closed_row_exact a r).mp (h r m),
+    fun h r m => (checked_closed_row_exact a r).mpr (h r m)⟩
 
 def OutsideCoherent {n : Nat} (sel : Fin n → Bool) (base : Assignment n) : Prop :=
   ∀ i, sel i = false → ObsCoherent (base .demand i) (base .producer i)
@@ -6030,11 +6003,11 @@ theorem canonical_block_coherent {n : Nat} (rows : List (Bound (Fin n))) (sel : 
       (by simpa [canonicalBlock,h] using obs)
 
 /-- Decision within one fibre of the outside assignment. Every completed
-Boolean answer is exact; unsupported residual comparisons stay explicit. -/
+Boolean answer is exact. The open-fragment guard may still fail. -/
 def checkBlockFibre (s : Scheme) (sel : Fin s.parameters → Bool) (base : Assignment s.parameters) : Option Bool :=
   let rewritten := frozenPacket s sel base
   if rewritten.bounds.all (blockRowGuard sel) then
-    checkClosedRows (canonicalBlock rewritten.bounds sel base) rewritten.bounds
+    some (checkClosedRows (canonicalBlock rewritten.bounds sel base) rewritten.bounds)
   else none
 
 theorem check_block_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
@@ -6044,9 +6017,10 @@ theorem check_block_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
   let rewritten := frozenPacket s sel base
   let chosen := canonicalBlock rewritten.bounds sel base
   by_cases permitted : rewritten.bounds.all (blockRowGuard sel) = true
-  · have result : checkClosedRows chosen rewritten.bounds = some answer :=
+  · have result : checkClosedRows chosen rewritten.bounds = answer :=
       by simpa [checkBlockFibre,rewritten,chosen,permitted] using returned
-    have every := checked_rows_exact chosen rewritten.bounds answer result
+    have every := checked_rows_exact chosen rewritten.bounds
+    rw [result] at every
     have same := canonical_block_outside rewritten.bounds sel base
     have coh := canonical_block_coherent rewritten.bounds sel base outside
     have transport : Model (facts rewritten) chosen ↔ Model (facts s) chosen :=
@@ -8353,7 +8327,7 @@ private def readClosedRow {n : Nat} : Bound (Fin n) → Option (ReadClosedRow n)
     | none,_ => do
       let sourceClosed ← CloseWrittenType.close p
       let targetClosed ← CloseWrittenType.close q
-      (RecordDecision.check sourceClosed targetClosed).map ReadClosedRow.closedCheck
+      some (.closedCheck (checkFast sourceClosed targetClosed))
 
 private theorem read_closed_row_exact {n : Nat} (a : Assignment n) (original : Bound (Fin n))
     (row : ReadClosedRow n) (read : readClosedRow original = some row) :
@@ -8388,17 +8362,10 @@ private theorem read_closed_row_exact {n : Nat} (a : Assignment n) (original : B
     · cases cp : CloseWrittenType.close p <;> cases cq : CloseWrittenType.close q <;>
         simp [readClosedRow,left,cp,cq] at read
       rename_i sourceClosed targetClosed
-      cases check : RecordDecision.check sourceClosed targetClosed with
-      | none => simp [check] at read
-      | some value =>
-        have picked : ReadClosedRow.closedCheck value = row := by
-          cases value <;> simp_all
-        subst row
-        have seen : checkClosedRow a (.subtype p q) = some value := by
-          change RecordDecision.check (p.subst a) (q.subst a) = some value
-          rw [CloseWrittenType.closed_subst _ _ cp a,CloseWrittenType.closed_subst _ _ cq a]
-          exact check
-        exact checked_closed_row_exact a _ _ seen
+      subst row
+      change checkFast sourceClosed targetClosed = true ↔ Subtype (p.subst a) (q.subst a)
+      rw [CloseWrittenType.closed_subst _ _ cp a,CloseWrittenType.closed_subst _ _ cq a]
+      exact check_fast_exact _ _
     · rename_i i
       cases right : slotName q
       · cases found : CloseWrittenType.close q <;> simp [readClosedRow,left,right,found] at read
@@ -16694,36 +16661,14 @@ theorem factor_all_closed_residue {n : Nat} (rows : List (Bound (Fin n))) :
 #print axioms automatic_component_fibre_exact
 
 open ProjectionGraph.SignedPaths.ClosedCastPlan in
-/-- Total reference test for a closed subtype row. The finite universe
-contains separating demand *tests*, not candidates for unknown slots.
-The old certified check is a fast path, not an assumption of support. -/
-def checkClosedSubtype (s t : MonoTy) : Bool :=
-  match RecordDecision.check s t with
-  | some answer => answer
-  | none =>
-    (FiniteTypeSyntax.boundedTypes (demandNameBound s t) (demandSizeBound s t) .demand).all
-      (fun d => implies (compile t d) (compile s d))
+/-- Total structural check for a closed subtype row. The old certified
+check remains a shortcut, not an assumption of support. -/
+def checkClosedSubtype (s t : MonoTy) : Bool := SparseSeparation.checkFast s t
 
 open ProjectionGraph.SignedPaths.ClosedCastPlan in
 theorem check_closed_subtype_exact (s t : MonoTy) :
-    checkClosedSubtype s t = true ↔ Subtype s t := by
-  unfold checkClosedSubtype
-  cases result : RecordDecision.check s t with
-  | none =>
-    rw [List.all_eq_true,subtype_via_bounded_demands]
-    constructor
-    · intro all d size names
-      exact all d ((FiniteTypeSyntax.bounded_types_exact _ _ d).mpr ⟨size,names⟩)
-    · intro all d mem
-      obtain ⟨size,names⟩ := (FiniteTypeSyntax.bounded_types_exact _ _ d).mp mem
-      exact all d size names
-  | some yes =>
-    have inOld : RecordDecision.supported t = true := by
-      change RecordDecision.rawSupported (ArrowUnion.prepare t) = true
-      by_cases inside : RecordDecision.rawSupported (ArrowUnion.prepare t) = true
-      · exact inside
-      · simp [RecordDecision.check,inside] at result
-    simp only [← RecordDecision.check_exact s t inOld,result,Option.some.injEq]
+    checkClosedSubtype s t = true ↔ Subtype s t :=
+  SparseSeparation.check_fast_exact s t
 
 private def groundAssignment {n : Nat} : Assignment n := fun _ _ => .any
 

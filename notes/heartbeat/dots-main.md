@@ -3,10 +3,10 @@
 cycle: 738
 status: running
 started: 2026-12-10T00:30:00Z
-updated: 2026-12-10T00:40:01.152Z
-elapsed_min: 10.02
-activity: The paired one-path comparison and dense name reduction are implemented; strict focused checks of the normalization and concrete-assignment consumers are running.
+updated: 2026-12-10T00:50:01.111Z
+elapsed_min: 20.02
+activity: Strict focused validation passed for structural closed subtyping and the switched closed-row consumers. Replaying the published sources independently.
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: c3f18dd8181c111d649c8084ff35ccac9069fd1d
-resume_hint: Replay the structural equivalence with closed cast controls and the inherited public corpus. Keep the main statement frozen; do not extrapolate the closed decision to open slots.
+last_verified_code_commit: C738 staged PASS; the code delta is in this heartbeat commit
+resume_hint: The one-path separator is total for closed types; independently build the pinned stage. Verify results of closed normalization and concrete assignment, not open component completeness.

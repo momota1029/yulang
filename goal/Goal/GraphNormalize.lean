@@ -489,16 +489,17 @@ end Yulang.Goal.GroundedPort
 namespace Yulang.Goal.GraphNormalize
 
 open CloseWrittenType
+open ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation (checkFast check_fast_exact)
 
-/-- Evaluate just the closed part of a constraint. Unsupported closed
-subtyping remains undecided, not false. Bottom is valid even when the
-target refers to a slot. -/
+/-- Evaluate the closed part of a constraint. Every closed subtype is
+decided; rows referring to slots remain undecided here. Bottom is valid
+even when the target refers to a slot. -/
 def static {n : Nat} : Bound (Fin n) → Option Bool
   | .subtype .never _ | .accepts .never _ => some true
   | .subtype source target => do
     let p ← close source
     let q ← close target
-    RecordDecision.check p q
+    some (checkFast p q)
   | .accepts source demand => do
     let p ← close source
     let d ← close demand
@@ -514,7 +515,7 @@ theorem static_exact {n : Nat} (b : Bound (Fin n)) (v : Bool)
       have equal : v = true := (Option.some.inj decided).symm
       exact ⟨fun _ => Order.never_is_bottom _,fun _ => equal⟩
     · have reduction : static (.subtype p q) =
-          (do let p' ← close p; let q' ← close q; RecordDecision.check p' q') := by
+          (do let p' ← close p; let q' ← close q; some (checkFast p' q')) := by
         cases p <;> simp_all [static]
       rw [reduction] at decided
       cases ep : close p with
@@ -523,14 +524,9 @@ theorem static_exact {n : Nat} (b : Bound (Fin n)) (v : Bool)
         cases eq : close q with
         | none => simp [ep,eq] at decided
         | some w =>
-          have hit : RecordDecision.check u w = some v := by simpa [ep,eq] using decided
-          have shape : RecordDecision.supported w = true := by
-            by_cases inside : RecordDecision.rawSupported (ArrowUnion.prepare w) = true
-            · exact inside
-            · simp [RecordDecision.check,inside] at hit
-          have exactCheck := RecordDecision.check_exact u w shape
-          simpa only [hit,Option.some.injEq,Apply.Holds,
-            closed_subst p u ep a,closed_subst q w eq a] using exactCheck
+          have hit : checkFast u w = v := by simpa [ep,eq] using decided
+          simpa only [hit,Apply.Holds,closed_subst p u ep a,closed_subst q w eq a]
+            using check_fast_exact u w
   | accepts p d =>
     by_cases bottom : p = .never
     · subst p

@@ -3589,6 +3589,1168 @@ theorem subtype_via_bounded_demands (s t : MonoTy) :
     rw [casts] at backs
     exact (exact_in_table _ _ _).mpr (keepSource.mp backs)
 
+namespace SparseSeparation
+
+set_option linter.unusedSimpArgs false
+
+private abbrev Positive (c : CastTable) (cut : Nat) (a b : EndpointShape) :=
+  ∀ d : Demand, Below cut (TypeRelabel.names d) → Accepts c (a.ty .producer) d → Accepts c (b.ty .producer) d
+
+private abbrev Negative (c : CastTable) (cut : Nat) (a b : EndpointShape) :=
+  ∀ s : MonoTy, Below cut (TypeRelabel.names s) → Accepts c s (a.ty .demand) → Accepts c s (b.ty .demand)
+
+private theorem pos_arrow (c : CastTable) (cut : Nat) (a b a' b' : EndpointShape)
+    (input : Negative c cut a a') (output : Positive c cut b b') :
+    Positive c cut (.arrow a b) (.arrow a' b') := by
+  intro d
+  cases d with
+  | param x => exact nomatch x
+  | any => intro _ _; exact FunctionOrder.acceptsAny _ _
+  | inter l r =>
+    intro bound
+    obtain ⟨bl,br⟩ := (below_append _ _ _).mp bound
+    rw [Order.accepts_inter_iff,Order.accepts_inter_iff]
+    exact fun h => ⟨pos_arrow c cut a b a' b' input output l bl h.1,
+      pos_arrow c cut a b a' b' input output r br h.2⟩
+  | arrow di do' =>
+    change MonoTy at di
+    intro bound h
+    obtain ⟨bi,bo⟩ := (below_append _ _ _).mp bound
+    obtain ⟨hi,ho⟩ := (accepts_cast_arrow_iff c (a.ty .demand) (b.ty .producer) di do').mp h
+    exact (accepts_cast_arrow_iff c (a'.ty .demand) (b'.ty .producer) di do').mpr
+      ⟨input _ (normalize_names_below cut di bi) hi,output _ bo ho⟩
+  | int => intro _ h; exact False.elim (h 0 .int (.inl rfl))
+  | bool => intro _ h; exact False.elim (h 0 .bool (.inl rfl))
+  | unit => intro _ h; exact False.elim (h 0 .unit (.inl rfl))
+  | nominal k => intro _ h; exact False.elim (h 0 (.nominal k) (.inl rfl))
+  | record _ => intro _ h; exact False.elim (h 0 .records True.intro)
+  | never => intro _ h; exact False.elim (h 0 .records True.intro)
+termination_by d => mass d
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+private theorem neg_arrow (c : CastTable) (cut : Nat) (a b a' b' : EndpointShape)
+    (input : Positive c cut a a') (output : Negative c cut b b') :
+    Negative c cut (.arrow a b) (.arrow a' b') := by
+  intro s
+  cases s with
+  | param x => exact nomatch x
+  | never => intro _ _; exact Order.never_accepts_all_demands _ _
+  | union l r =>
+    intro bound
+    obtain ⟨bl,br⟩ := (below_append _ _ _).mp bound
+    rw [Order.accepts_union_iff,Order.accepts_union_iff]
+    exact fun h => ⟨neg_arrow c cut a b a' b' input output l bl h.1,
+      neg_arrow c cut a b a' b' input output r br h.2⟩
+  | arrow si so =>
+    change Demand at si
+    intro bound h
+    obtain ⟨bi,bo⟩ := (below_append _ _ _).mp bound
+    obtain ⟨hi,ho⟩ := (arrow_retention c si so a b).mp h
+    exact (arrow_retention c si so a' b').mpr ⟨input _ bi hi,output _ bo ho⟩
+  | _ =>
+    intro _ h
+    exact False.elim ((show False from h 0 (.call .never .trivial)
+      ⟨True.intro,CastExtension.triv CastTable.empty 0 (b.ty .demand)⟩))
+termination_by s => mass s
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+private def fieldwisePos (c : CastTable) (cut : Nat) (a b : EndpointShape) : Prop :=
+  ∀ l < cut, ∀ u : EndpointShape, a.lookup l = some u →
+    ∃ v, b.lookup l = some v ∧ Positive c cut u v
+
+private def fieldwiseNeg (c : CastTable) (cut : Nat) (a b : EndpointShape) : Prop :=
+  ∀ l (v : EndpointShape), b.lookup l = some v →
+    ∃ u, a.lookup l = some u ∧ Negative c cut u v
+
+private theorem pos_record (c : CastTable) (cut : Nat) (a b : EndpointShape)
+    (ha : a.recordHead = true) (hb : b.recordHead = true) (each : fieldwisePos c cut a b) :
+    Positive c cut a b := by
+  intro d
+  cases d with
+  | param x => exact nomatch x
+  | any => intro _ _; exact FunctionOrder.acceptsAny _ _
+  | inter l r =>
+    intro bound
+    obtain ⟨bl,br⟩ := (below_append _ _ _).mp bound
+    rw [Order.accepts_inter_iff,Order.accepts_inter_iff]
+    exact fun h => ⟨pos_record c cut a b ha hb each l bl h.1,
+      pos_record c cut a b ha hb each r br h.2⟩
+  | record d =>
+    intro bound
+    rw [all_record_shape_eq _ _ ha,all_record_shape_eq _ _ hb,cast_record_iff,cast_record_iff]
+    intro passes l v asked
+    have ⟨small,inner⟩ := field_names_below d bound asked
+    obtain ⟨_,loc,passes⟩ := passes l v asked
+    rw [lookup_row_all] at loc
+    cases atA : a.lookup l with
+    | none => simp [atA] at loc
+    | some u =>
+      simp [atA] at loc
+      subst_vars
+      obtain ⟨w,atB,has⟩ := each l small u atA
+      exact ⟨w.ty .producer,by rw [lookup_row_all,atB]; rfl,has v inner passes⟩
+  | int => intro _ h; rw [all_record_shape_eq _ _ ha] at h; exact False.elim (h 0 .int (.inl rfl))
+  | bool => intro _ h; rw [all_record_shape_eq _ _ ha] at h; exact False.elim (h 0 .bool (.inl rfl))
+  | unit => intro _ h; rw [all_record_shape_eq _ _ ha] at h; exact False.elim (h 0 .unit (.inl rfl))
+  | nominal k => intro _ h; rw [all_record_shape_eq _ _ ha] at h; exact False.elim (h 0 (.nominal k) (.inl rfl))
+  | never => intro _ h; rw [all_record_shape_eq _ _ ha] at h; exact False.elim (h 0 .int True.intro)
+  | arrow i o =>
+    intro _ h
+    rw [all_record_shape_eq _ _ ha] at h
+    exact False.elim ((show False from h 0 (.call .never .trivial)
+      ⟨True.intro,CastExtension.triv CastTable.empty 0 o⟩))
+termination_by d => mass d
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+private theorem neg_record (c : CastTable) (cut : Nat) (a b : EndpointShape)
+    (ha : a.recordHead = true) (hb : b.recordHead = true) (each : fieldwiseNeg c cut a b) :
+    Negative c cut a b := by
+  intro s
+  cases s with
+  | param x => exact nomatch x
+  | never => intro _ _; exact Order.never_accepts_all_demands _ _
+  | union l r =>
+    intro bound
+    obtain ⟨bl,br⟩ := (below_append _ _ _).mp bound
+    rw [Order.accepts_union_iff,Order.accepts_union_iff]
+    exact fun h => ⟨neg_record c cut a b ha hb each l bl h.1,
+      neg_record c cut a b ha hb each r br h.2⟩
+  | record s =>
+    intro bound
+    rw [all_record_shape_eq _ _ ha,all_record_shape_eq _ _ hb,cast_record_iff,cast_record_iff]
+    intro passes l v asked
+    rw [lookup_row_all] at asked
+    cases atB : b.lookup l with
+    | none => simp [atB] at asked
+    | some vb =>
+      simp [atB] at asked
+      subst v
+      obtain ⟨va,atA,has⟩ := each l vb atB
+      obtain ⟨payload,loc,seen⟩ := passes l (va.ty .demand) (by
+        rw [lookup_row_all,atA]; rfl)
+      exact ⟨payload,loc,has payload (field_names_below s bound loc).2 seen⟩
+  | _ =>
+    intro _ h
+    rw [all_record_shape_eq _ _ ha] at h
+    exact False.elim ((show False from h 0 .records (by simp [Probe.holdsAt,Probe.step,CastTable.empty])))
+termination_by s => mass s
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+open TypeRelabel in
+section
+
+def relabelPair (p : Relabel) (x : Head × Head) : Head × Head := (p.head x.1,p.head x.2)
+
+theorem same_moved_pair (p : Relabel) (x y : Head × Head) :
+    relabelPair p x = relabelPair p y ↔ x=y := by
+  constructor
+  · intro moved
+    have again := congrArg (relabelPair p.inverse) moved
+    have recover (z : Head × Head) : relabelPair p.inverse (relabelPair p z) = z := by
+      rcases z with ⟨u,v⟩
+      exact Prod.ext (p.head_left u) (p.head_left v)
+    simpa only [recover] using again
+  · rintro rfl
+    rfl
+
+theorem pull_hole (p : Relabel) (hole : Option (Head × Head)) :
+    p.pull (allExcept (hole.map (relabelPair p))) = allExcept hole := by
+  cases hole with
+  | none => rfl
+  | some e =>
+    funext a b
+    apply propext
+    exact not_congr (same_moved_pair p (a,b) e)
+
+def headNames : Head → List Nat
+  | .nominal n => [n]
+  | _ => []
+
+def holeNames : Option (Head × Head) → List Nat
+  | none => []
+  | some (a,b) => headNames a ++ headNames b
+
+def boundedHeads (K : Nat) : List Head :=
+  [.int,.bool,.unit] ++ (List.range K).map Head.nominal
+
+def boundedHoles (K : Nat) : List (Option (Head × Head)) :=
+  none :: (boundedHeads K).flatMap (fun a => (boundedHeads K).map (fun b => some (a,b)))
+
+private theorem moved_head_in (cut K : Nat) (perm : Perm) (h : Head)
+    (better : ∀ n ∈ headNames h, perm.forward n<cut+K) :
+    (diagonal perm).head h ∈ boundedHeads (cut+K) := by
+  cases h with
+  | int | bool | unit => simp [boundedHeads,Relabel.head]
+  | nominal f =>
+    have pos := better f List.mem_cons_self
+    exact List.mem_append_right _ (List.mem_map.mpr ⟨_,List.mem_range.mpr pos,rfl⟩)
+
+private theorem hole_names_length (e : Option (Head × Head)) : (holeNames e).length ≤ 2 := by
+  cases e with
+  | none => decide
+  | some p =>
+    rcases p with ⟨a,b⟩
+    cases a <;> cases b <;> simp [holeNames,headNames]
+
+theorem packed_hole_member (cut : Nat) (e : Option (Head × Head)) :
+    e.map (relabelPair (diagonal (packNames cut (holeNames e)))) ∈ boundedHoles (cut+2) := by
+  cases e with
+  | none => exact List.mem_cons_self
+  | some p =>
+    rcases p with ⟨a,b⟩
+    let perm := packNames cut (holeNames (some (a,b)))
+    have small := hole_names_length (some (a,b))
+    have covered := (pack_names_correct cut (holeNames (some (a,b)))).2
+    have one : (diagonal perm).head a ∈ boundedHeads (cut+2) := by
+      apply moved_head_in
+      intro n found
+      have bound := covered n (List.mem_append_left (headNames b) found)
+      dsimp [perm]
+      omega
+    have two : (diagonal perm).head b ∈ boundedHeads (cut+2) := by
+      apply moved_head_in
+      intro n found
+      have bound := covered n (List.mem_append_right (headNames a) found)
+      dsimp [perm]
+      omega
+    apply List.mem_cons_of_mem
+    exact List.mem_flatMap.mpr ⟨_,one,List.mem_map.mpr ⟨_,two,rfl⟩⟩
+
+/-- Pack only the at-most-two names of the single prohibited cast, not
+the names of an entire counter-demand. The new demand is unrestricted
+in this theorem; a structural separator can handle it afterward. -/
+theorem subtype_bounded_holes (s t : MonoTy) (cut : Nat)
+    (fixed : ∀ k ∈ names s ++ names t, k<cut) :
+    Subtype s t ↔ ∀ hole ∈ boundedHoles (cut+2), ∀ d : Demand,
+      Accepts (allExcept hole) t d → Accepts (allExcept hole) s d := by
+  constructor
+  · intro sub hole _ d good
+    exact sub _ _ good
+  · intro test
+    apply (subtype_via_plans s t).mpr
+    intro d
+    apply (implies_one_hole_iff _ _).mpr
+    intro hole onTarget
+    let q := packNames cut (holeNames hole)
+    let r := diagonal q
+    let moved := hole.map (relabelPair r)
+    let movedCast := allExcept moved
+    let wanted : Demand := relabelTy r d
+    have under : moved ∈ boundedHoles (cut+2) := packed_hole_member cut hole
+    have castEq : r.pull movedCast = allExcept hole := pull_hole r hole
+    have left : relabelTy r s = s := ty_fixed s q (fun k here =>
+      (pack_names_correct _ _).1 k (fixed k (List.mem_append_left _ here)))
+    have right : relabelTy r t = t := ty_fixed t q (fun k here =>
+      (pack_names_correct _ _).1 k (fixed k (List.mem_append_right _ here)))
+    have passT : Accepts movedCast t wanted := by
+      rw [← right]
+      apply (accepts_iff r movedCast t d).mpr
+      rw [castEq]
+      exact (exact_in_table _ _ _).mp onTarget
+    have result := test moved under wanted passT
+    have raw : Accepts (r.pull movedCast) s d :=
+      (accepts_iff r movedCast s d).mp (by rw [left]; exact result)
+    rw [castEq] at raw
+    exact (exact_in_table _ _ _).mpr raw
+
+
+private def headShape : Head → EndpointShape
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .nominal l => .nominal l
+
+private theorem read_head (h : Head) (p : Polarity) :
+    (headShape h).ty (α:=Empty) p = headTy p h := by cases h <;> rfl
+
+private def AtomAt (c : CastTable) (h j : Head) := h=j ∨ c h j
+
+private theorem atom_left (c : CastTable) (cut : Nat) (h j : Head)
+    (equiv : ∀ known : Head, Below cut (headNames known) → (AtomAt c h known ↔ AtomAt c j known)) :
+    ∀ d : Demand, Below cut (TypeRelabel.names d) →
+      (Accepts c ((headShape h).ty .producer) d ↔ Accepts c ((headShape j).ty .producer) d) := by
+  intro d names
+  rw [read_head,read_head]
+  cases d with
+  | param x => exact nomatch x
+  | any => exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun _ => FunctionOrder.acceptsAny _ _⟩
+  | inter l r =>
+    obtain ⟨bl,br⟩ := (below_append _ _ _).mp names
+    rw [Order.accepts_inter_iff,Order.accepts_inter_iff,← read_head h,← read_head j]
+    exact and_congr (atom_left c cut h j equiv l bl) (atom_left c cut h j equiv r br)
+  | int => exact (atomic_accepts c h .int).trans ((equiv .int names).trans (atomic_accepts c j .int).symm)
+  | bool => exact (atomic_accepts c h .bool).trans ((equiv .bool names).trans (atomic_accepts c j .bool).symm)
+  | unit => exact (atomic_accepts c h .unit).trans ((equiv .unit names).trans (atomic_accepts c j .unit).symm)
+  | nominal k =>
+    exact (atomic_accepts c h (.nominal k)).trans
+      ((equiv (.nominal k) names).trans (atomic_accepts c j (.nominal k)).symm)
+  | arrow di do' =>
+    apply accepts_neither c (.call .never .trivial)
+    · exact ⟨True.intro,CastExtension.triv CastTable.empty 0 do'⟩
+    · exact ⟨True.intro,CastExtension.triv CastTable.empty 0 do'⟩
+    · cases h <;> simp [headTy,Probe.holdsAt,Probe.step,CastTable.empty]
+    · cases j <;> simp [headTy,Probe.holdsAt,Probe.step,CastTable.empty]
+  | _ =>
+    apply accepts_neither c .records
+    · simp [Probe.holdsAt,Probe.step,CastTable.empty]
+    · simp [Probe.holdsAt,Probe.step,CastTable.empty]
+    · cases h <;> simp [headTy,Probe.holdsAt,Probe.step,CastTable.empty]
+    · cases j <;> simp [headTy,Probe.holdsAt,Probe.step,CastTable.empty]
+termination_by d => mass d
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+private theorem atom_right (c : CastTable) (cut : Nat) (h j : Head)
+    (equiv : ∀ known : Head, Below cut (headNames known) → (AtomAt c known h ↔ AtomAt c known j)) :
+    ∀ s : MonoTy, Below cut (TypeRelabel.names s) →
+      (Accepts c s ((headShape h).ty .demand) ↔ Accepts c s ((headShape j).ty .demand)) := by
+  intro s names
+  rw [read_head,read_head]
+  cases s with
+  | param x => exact nomatch x
+  | never => exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => Order.never_accepts_all_demands _ _⟩
+  | union l r =>
+    obtain ⟨bl,br⟩ := (below_append _ _ _).mp names
+    rw [Order.accepts_union_iff,Order.accepts_union_iff,← read_head h,← read_head j]
+    exact and_congr (atom_right c cut h j equiv l bl) (atom_right c cut h j equiv r br)
+  | int => exact (atomic_accepts c .int h).trans ((equiv .int names).trans (atomic_accepts c .int j).symm)
+  | bool => exact (atomic_accepts c .bool h).trans ((equiv .bool names).trans (atomic_accepts c .bool j).symm)
+  | unit => exact (atomic_accepts c .unit h).trans ((equiv .unit names).trans (atomic_accepts c .unit j).symm)
+  | nominal k =>
+    exact (atomic_accepts c (.nominal k) h).trans
+      ((equiv (.nominal k) names).trans (atomic_accepts c (.nominal k) j).symm)
+  | _ =>
+    constructor
+    · intro got
+      exfalso
+      have seen := got 0 (headProbe h) ((wants_atom .demand h 0 _).mpr (.inr rfl))
+      cases h <;> exact seen
+    · intro got
+      exfalso
+      have seen := got 0 (headProbe j) ((wants_atom .demand j 0 _).mpr (.inr rfl))
+      cases j <;> exact seen
+termination_by s => mass s
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+private theorem above_hole (hole : Option (Head × Head)) (cap l : Nat)
+    (safe : Below cap (holeNames hole)) (big : cap ≤ l) (h : Head) :
+    allExcept hole (.nominal l) h ∧ allExcept hole h (.nominal l) := by
+  cases hole with
+  | none => exact ⟨True.intro,True.intro⟩
+  | some e =>
+    rcases e with ⟨a,b⟩
+    constructor
+    · intro same
+      have sameHead : Head.nominal l=a := congrArg Prod.fst same
+      subst a
+      have small := safe l (List.mem_append_left _ (by simp [headNames]))
+      omega
+    · intro same
+      have sameHead : Head.nominal l=b := congrArg Prod.snd same
+      subst b
+      have small := safe l (List.mem_append_right _ (by simp [headNames]))
+      omega
+
+private theorem below_head (cap : Nat) (h : Head) (seen : h ∈ boundedHeads cap) :
+    Below cap (headNames h) := by
+  cases h with
+  | nominal n =>
+    simp [boundedHeads] at seen
+    simpa [Below,headNames] using seen
+  | _ => simp [Below,headNames]
+
+private theorem hole_below (cap : Nat) (hole : Option (Head × Head))
+    (seen : hole ∈ boundedHoles cap) : Below cap (holeNames hole) := by
+  cases hole with
+  | none => simp [Below,holeNames]
+  | some e =>
+    rcases e with ⟨a,b⟩
+    have among : some (a,b) ∈ (boundedHeads cap).flatMap (fun i => (boundedHeads cap).map (fun j => some (i,j))) :=
+      (List.mem_cons.mp seen).resolve_left (by nofun)
+    obtain ⟨i,hi,more⟩ := List.mem_flatMap.mp among
+    obtain ⟨j,hj,equal⟩ := List.mem_map.mp more
+    cases equal
+    exact (below_append _ _ _).mpr ⟨below_head _ _ hi,below_head _ _ hj⟩
+
+private theorem atomic_sample (hole : Option (Head × Head)) (cut : Nat)
+    (safe : Below (cut+2) (holeNames hole)) (h : Head) :
+    ∃ j ∈ boundedHeads (cut+3), (∀ d : Demand, Below cut (TypeRelabel.names d) →
+      (Accepts (allExcept hole) ((headShape h).ty .producer) d ↔
+        Accepts (allExcept hole) ((headShape j).ty .producer) d)) ∧
+      (∀ s : MonoTy, Below cut (TypeRelabel.names s) →
+        (Accepts (allExcept hole) s ((headShape h).ty .demand) ↔
+          Accepts (allExcept hole) s ((headShape j).ty .demand))) := by
+  by_cases found : h ∈ boundedHeads (cut+3)
+  · exact ⟨h,found,fun _ _ => Iff.rfl,fun _ _ => Iff.rfl⟩
+  cases h with
+  | nominal n =>
+    have large : cut+2 ≤ n := by
+      have upper : ¬ n<cut+3 := by simpa [boundedHeads] using found
+      omega
+    refine ⟨.nominal (cut+2),by simp [boundedHeads],atom_left _ _ _ _ ?_,atom_right _ _ _ _ ?_⟩
+    · intro known _
+      exact ⟨fun _ => .inr (above_hole hole _ _ safe (Nat.le_refl _) known).1,
+        fun _ => .inr (above_hole hole _ _ safe large known).1⟩
+    · intro known _
+      exact ⟨fun _ => .inr (above_hole hole _ _ safe (Nat.le_refl _) known).2,
+        fun _ => .inr (above_hole hole _ _ safe large known).2⟩
+  | _ => exact False.elim (found (by simp [boundedHeads]))
+
+private def fillPos (cut : Nat) (key : Nat) (value : Option EndpointShape) : EndpointShape :=
+  frameRow (fun l => if key=l then value else some .never) (List.range cut)
+
+private def positiveRecord (cut : Nat) : EndpointShape := fillPos cut cut none
+
+private def lone (label : Nat) (r : EndpointShape) : EndpointShape :=
+  .recordField label r .emptyRecord
+
+private theorem fill_record (cut l : Nat) (v : Option EndpointShape) :
+    (fillPos cut l v).recordHead = true := frame_row _ _
+
+private theorem fill_lookup (cut key : Nat) (v : Option EndpointShape) (l : Nat) (inside : l<cut) :
+    (fillPos cut key v).lookup l = if key=l then v else some .never := by
+  rw [fillPos,frame_lookup,ite_eq_left (List.mem_range.mpr inside)]
+
+private theorem lone_lookup (key l : Nat) (r : EndpointShape) :
+    (lone key r).lookup l = if key=l then some r else none := by
+  simp [lone,EndpointShape.lookup]
+
+private theorem pos_fill (c : CastTable) (cut : Nat) (r : EndpointShape) (rec : r.recordHead = true)
+    (l : Nat) (one : Option EndpointShape)
+    (keep : ∀ old, r.lookup l = some old →
+      ∃ v, one = some v ∧ Positive c cut old v) :
+    Positive c cut r (fillPos cut l one) := by
+  apply pos_record _ _ _ _ rec (fill_record _ _ _)
+  intro key inside payload seen
+  rw [fill_lookup cut l one key inside]
+  by_cases same : l=key
+  · subst key
+    simp only [ite_eq_left rfl]
+    exact keep payload seen
+  · rw [ite_eq_right same]
+    exact ⟨.never,rfl,fun d _ _ => Order.never_accepts_all_demands c d⟩
+
+private theorem neg_lone (c : CastTable) (cut : Nat) (r : EndpointShape) (rec : r.recordHead = true)
+    (label : Nat) (old fresh : EndpointShape) (seen : r.lookup label = some old)
+    (keep : Negative c cut old fresh) : Negative c cut r (lone label fresh) := by
+  apply neg_record _ _ _ _ rec rfl
+  intro key payload occurs
+  rw [lone_lookup] at occurs
+  by_cases e : label=key
+  · subst key
+    have eq : fresh = payload := by simpa using occurs
+    subst payload
+    exact ⟨old,seen,keep⟩
+  · rw [ite_eq_right e] at occurs
+    cases occurs
+
+private theorem negative_outside (c : CastTable) (cut : Nat) (r : EndpointShape)
+    (rec : r.recordHead = true) (label : Nat) (old : EndpointShape)
+    (outside : cut ≤ label) (seen : r.lookup label = some old) :
+    Negative c cut r (lone cut .any) := by
+  intro s bound passed
+  cases s with
+  | param x => exact nomatch x
+  | never => exact Order.never_accepts_all_demands _ _
+  | union l u =>
+    obtain ⟨bl,bu⟩ := (below_append _ _ _).mp bound
+    obtain ⟨hl,hu⟩ := (Order.accepts_union_iff _ _ _ _).mp passed
+    exact (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨negative_outside c cut r rec label old outside seen l bl hl,
+       negative_outside c cut r rec label old outside seen u bu hu⟩
+  | record fields =>
+    rw [all_record_shape_eq _ _ rec,cast_record_iff] at passed
+    obtain ⟨payload,visible,_⟩ := passed label (old.ty .demand) (by rw [lookup_row_all,seen]; rfl)
+    have contra := (field_names_below fields bound visible).1
+    omega
+  | _ =>
+    rw [all_record_shape_eq _ _ rec] at passed
+    exact False.elim ((show False from passed 0 .records True.intro))
+termination_by s => mass s
+decreasing_by all_goals simp_wf; subst_vars; simp [mass]; omega
+
+private theorem record_bad_left (c : CastTable) (r : EndpointShape)
+    (rec : r.recordHead = true) (d : RecordTy Empty .demand)
+    (miss : ¬ Accepts c (r.ty .producer) (.record d)) :
+    ∃ l v, CastExtension.fieldAt d l = some v ∧
+      (r.lookup l = none ∨ ∃ old, r.lookup l = some old ∧ ¬ Accepts c (old.ty .producer) v) := by
+  classical
+  apply Classical.byContradiction
+  intro h
+  apply miss
+  rw [all_record_shape_eq _ _ rec,cast_record_iff]
+  intro l v visible
+  cases looked : r.lookup l with
+  | none => exact False.elim (h ⟨l,v,visible,.inl looked⟩)
+  | some old =>
+    refine ⟨old.ty .producer,by rw [lookup_row_all,looked]; rfl,?_⟩
+    apply Classical.byContradiction
+    intro gap
+    exact h ⟨l,v,visible,.inr ⟨old,looked,gap⟩⟩
+
+private theorem record_bad_right (c : CastTable) (r : EndpointShape)
+    (rec : r.recordHead = true) (s : RecordTy Empty .producer)
+    (miss : ¬ Accepts c (.record s) (r.ty .demand)) :
+    ∃ l v, r.lookup l = some v ∧
+      (CastExtension.fieldAt s l = none ∨ ∃ old, CastExtension.fieldAt s l = some old ∧
+          ¬ Accepts c old (v.ty .demand)) := by
+  classical
+  apply Classical.byContradiction
+  intro h
+  apply miss
+  rw [all_record_shape_eq _ _ rec,cast_record_iff]
+  intro l v visible
+  rw [lookup_row_all] at visible
+  cases there : r.lookup l with
+  | none => simp [there] at visible
+  | some u =>
+    simp [there] at visible
+    subst v
+    cases looked : CastExtension.fieldAt s l with
+    | none => exact False.elim (h ⟨l,u,there,.inl looked⟩)
+    | some old =>
+      refine ⟨old,rfl,?_⟩
+      apply Classical.byContradiction
+      intro gap
+      exact h ⟨l,u,there,.inr ⟨old,looked,gap⟩⟩
+
+private theorem fails_filled (c : CastTable) (cut l : Nat) (inside : l<cut)
+    (r : RecordTy Empty .demand) (v : Demand) (atR : CastExtension.fieldAt r l = some v)
+    (one : Option EndpointShape) (bad : ∀ z, one = some z → ¬ Accepts c (z.ty .producer) v) :
+    ¬ Accepts c ((fillPos cut l one).ty .producer) (.record r) := by
+  intro h
+  rw [all_record_shape_eq _ _ (fill_record _ _ _),cast_record_iff] at h
+  obtain ⟨val,located,accepted⟩ := h l v atR
+  rw [lookup_row_all,fill_lookup _ _ _ _ inside,ite_eq_left rfl] at located
+  cases vis : one with
+  | none => simp [vis] at located
+  | some w =>
+    simp [vis] at located
+    subst val
+    exact bad w vis accepted
+
+private theorem fails_lone (c : CastTable) (key : Nat) (value : EndpointShape)
+    (s : RecordTy Empty .producer)
+    (bad : ∀ v, CastExtension.fieldAt s key = some v → ¬ Accepts c v (value.ty .demand)) :
+    ¬ Accepts c (.record s) ((lone key value).ty .demand) := by
+  intro h
+  rw [all_record_shape_eq _ _ (show (lone key value).recordHead = true from rfl),cast_record_iff] at h
+  obtain ⟨v,read,fit⟩ := h key (value.ty .demand) (by rw [lookup_row_all,lone_lookup,ite_eq_left rfl]; rfl)
+  exact bad v read fit
+
+private def isArrow {p : Polarity} : Ty Empty p → Bool
+  | .arrow _ _ => true
+  | _ => false
+
+private def isRecord {p : Polarity} : Ty Empty p → Bool
+  | .record _ => true
+  | _ => false
+
+private def isAdditive {p : Polarity} : Ty Empty p → Bool
+  | .inter _ _ | .union _ _ => true
+  | _ => false
+
+private theorem pos_arrow_marker (c : CastTable) (cut : Nat) (a b : EndpointShape) :
+    Positive c cut (.arrow a b) (.arrow .any .never) :=
+  pos_arrow c cut a b .any .never (fun s _ _ => FunctionOrder.acceptsAny _ s)
+    (fun d _ _ => Order.never_accepts_all_demands _ d)
+
+private theorem neg_arrow_marker (c : CastTable) (cut : Nat) (a b : EndpointShape) :
+    Negative c cut (.arrow a b) (.arrow .never .any) :=
+  neg_arrow c cut a b .never .any (fun d _ _ => Order.never_accepts_all_demands _ d)
+    (fun s _ _ => FunctionOrder.acceptsAny _ s)
+
+private theorem pos_record_marker (c : CastTable) (cut : Nat) (r : EndpointShape)
+    (head : r.recordHead = true) : Positive c cut r (positiveRecord cut) := by
+  apply pos_record c cut _ _ head (fill_record _ _ _)
+  intro l inside v _
+  have different : cut ≠ l := by omega
+  change ∃ w, (fillPos cut cut none).lookup l = some w ∧ Positive c cut v w
+  rw [fill_lookup _ _ _ _ inside,ite_eq_right different]
+  exact ⟨.never,rfl,fun d _ _ => Order.never_accepts_all_demands _ d⟩
+
+private theorem neg_record_marker (c : CastTable) (cut : Nat) (r : EndpointShape)
+    (head : r.recordHead = true) : Negative c cut r .emptyRecord :=
+  neg_record c cut _ _ head rfl (fun _ _ impossible => nomatch impossible)
+
+private theorem pos_arrow_marker_fails (c : CastTable) (d : Demand) (a b : EndpointShape)
+    (noA : isArrow d = false) (noAdd : isAdditive d = false)
+    (miss : ¬ Accepts c ((EndpointShape.arrow a b).ty .producer) d) :
+    ¬ Accepts c ((EndpointShape.arrow .any .never).ty .producer) d := by
+  cases d
+  case param empty => exact nomatch empty
+  case any => exact False.elim (miss (FunctionOrder.acceptsAny _ _))
+  case arrow => cases noA
+  case inter => cases noAdd
+  case int => exact reject_probe c .int (.inl rfl) (by simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+  case bool => exact reject_probe c .bool (.inl rfl) (by simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+  case unit => exact reject_probe c .unit (.inl rfl) (by simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+  case nominal n => exact reject_probe c (.nominal n) (.inl rfl) (by simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+  case record => exact reject_probe c .records True.intro (by simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+  case never => exact reject_probe c .records True.intro (by simp [EndpointShape.ty,Probe.holdsAt,Probe.step])
+
+private theorem neg_arrow_marker_fails (c : CastTable) (s : MonoTy) (a b : EndpointShape)
+    (noA : isArrow s = false) (noAdd : isAdditive s = false)
+    (miss : ¬ Accepts c s ((EndpointShape.arrow a b).ty .demand)) :
+    ¬ Accepts c s ((EndpointShape.arrow .never .any).ty .demand) := by
+  cases s
+  case param empty => exact nomatch empty
+  case never => exact False.elim (miss (Order.never_accepts_all_demands _ _))
+  case arrow => cases noA
+  case union => cases noAdd
+  all_goals exact reject_probe c (.call .never .trivial) ⟨True.intro,True.intro⟩ (by simp [Probe.holdsAt,Probe.step])
+
+private theorem pos_record_marker_fails (c : CastTable) (cut : Nat) (d : Demand) (r : EndpointShape)
+    (noR : isRecord d = false) (noAdd : isAdditive d = false)
+    (miss : ¬ Accepts c (r.ty .producer) d) :
+    ¬ Accepts c ((positiveRecord cut).ty .producer) d := by
+  change ¬ Accepts c ((fillPos cut cut none).ty .producer) d
+  rw [all_record_shape_eq (fillPos cut cut none) .producer (fill_record cut cut none)]
+  cases d
+  case param empty => exact nomatch empty
+  case any => exact False.elim (miss (FunctionOrder.acceptsAny _ _))
+  case record => cases noR
+  case inter => cases noAdd
+  case int => exact reject_probe c .int (.inl rfl) (by simp [Probe.holdsAt,Probe.step])
+  case bool => exact reject_probe c .bool (.inl rfl) (by simp [Probe.holdsAt,Probe.step])
+  case unit => exact reject_probe c .unit (.inl rfl) (by simp [Probe.holdsAt,Probe.step])
+  case nominal n => exact reject_probe c (.nominal n) (.inl rfl) (by simp [Probe.holdsAt,Probe.step])
+  case never => exact reject_probe c .int True.intro (by simp [Probe.holdsAt,Probe.step])
+  case arrow i o =>
+    exact reject_probe c (.call .never .trivial)
+      ⟨True.intro,CastExtension.triv CastTable.empty 0 o⟩ (by simp [Probe.holdsAt,Probe.step])
+
+private theorem neg_record_marker_fails (c : CastTable) (s : MonoTy) (r : EndpointShape)
+    (noR : isRecord s = false) (noAdd : isAdditive s = false)
+    (miss : ¬ Accepts c s (r.ty .demand)) :
+    ¬ Accepts c s ((.emptyRecord : EndpointShape).ty .demand) := by
+  cases s
+  case param empty => exact nomatch empty
+  case never => exact False.elim (miss (Order.never_accepts_all_demands _ _))
+  case record => cases noR
+  case union => cases noAdd
+  all_goals exact reject_probe c .records True.intro (by simp [Probe.holdsAt,Probe.step])
+
+private def writtenFields {p : Polarity} : RecordTy Empty p → List (Nat × Ty Empty p)
+  | .nil => []
+  | .cons key payload rest => (key,payload)::writtenFields rest
+
+private theorem lookup_written {p : Polarity} (r : RecordTy Empty p) (l : Nat)
+    (v : Ty Empty p) (read : CastExtension.fieldAt r l = some v) :
+    (l,v) ∈ writtenFields r := by
+  revert l v read
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun p row => ∀ l (v : Ty Empty p),
+      CastExtension.fieldAt row l = some v → (l,v) ∈ writtenFields row) (t := r)
+  all_goals try (intros; exact True.intro)
+  case nil => intro _ _ _ read; cases read
+  case cons =>
+    intro p k x tail _ ih l v read
+    by_cases e : k=l
+    · subst k
+      have same : x=v := by simpa [CastExtension.fieldAt] using read
+      subst x
+      exact List.mem_cons_self
+    · apply List.mem_cons_of_mem
+      exact ih l v (by simpa [CastExtension.fieldAt,e] using read)
+
+private def basePos (cut : Nat) : List EndpointShape :=
+  .any :: .never :: .arrow .any .never :: positiveRecord cut :: (boundedHeads (cut+3)).map headShape
+
+private def baseNeg (cut : Nat) : List EndpointShape :=
+  .any :: .never :: .arrow .never .any :: .emptyRecord :: (boundedHeads (cut+3)).map headShape
+
+mutual
+  private def testsPos (cut : Nat) : Nat → Demand → List EndpointShape
+    | 0,_ => []
+    | k+1,d =>
+      basePos cut ++ match d with
+        | .inter l r => testsPos cut k l ++ testsPos cut k r
+        | .arrow i o =>
+          (testsNeg cut k ((ClosedCallDomain.normalize i).ty .producer)).map (fun a => .arrow a .never) ++
+          (testsPos cut k o).map (fun b => .arrow .any b)
+        | .record fields => (writtenFields fields).flatMap (fun (l,d) =>
+          fillPos cut l none :: (testsPos cut k d).map (fun u => fillPos cut l (some u)))
+        | _ => []
+
+  private def testsNeg (cut : Nat) : Nat → MonoTy → List EndpointShape
+    | 0,_ => []
+    | k+1,s =>
+      baseNeg cut ++ match s with
+        | .union l r => testsNeg cut k l ++ testsNeg cut k r
+        | .arrow i o =>
+          (testsPos cut k i).map (fun a => .arrow a .any) ++
+          (testsNeg cut k o).map (fun b => .arrow .never b)
+        | .record fields => (List.range (cut+1)).map (fun l => lone l .any) ++
+          (writtenFields fields).flatMap (fun x => (testsNeg cut k x.2).map (lone x.1))
+        | _ => []
+end
+
+private theorem pos_base (cut k : Nat) (d : Demand) (r : EndpointShape)
+    (inBase : r ∈ basePos cut) : r ∈ testsPos cut (k+1) d :=
+  List.mem_append_left _ inBase
+
+private theorem neg_base (cut k : Nat) (s : MonoTy) (r : EndpointShape)
+    (inBase : r ∈ baseNeg cut) : r ∈ testsNeg cut (k+1) s :=
+  List.mem_append_left _ inBase
+
+private theorem pos_atom_case (hole : Option (Head × Head)) (cut k : Nat) (d : Demand)
+    (safe : Below (cut+2) (holeNames hole)) (bound : Below cut (TypeRelabel.names d)) (h : Head)
+    (miss : ¬ Accepts (allExcept hole) ((headShape h).ty .producer) d) :
+    ∃ test ∈ testsPos cut (k+1) d, Positive (allExcept hole) cut (headShape h) test ∧
+      ¬ Accepts (allExcept hole) (test.ty .producer) d := by
+  obtain ⟨a,selected,equivalent,_⟩ := atomic_sample hole cut safe h
+  have base : headShape a ∈ basePos cut := by
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_map.mpr ⟨a,selected,rfl⟩))))
+  exact ⟨headShape a,pos_base cut k d _ base,fun d b => (equivalent d b).mp,
+    fun h => miss ((equivalent d bound).mpr h)⟩
+
+private theorem neg_atom_case (hole : Option (Head × Head)) (cut k : Nat) (s : MonoTy)
+    (safe : Below (cut+2) (holeNames hole)) (bound : Below cut (TypeRelabel.names s)) (h : Head)
+    (miss : ¬ Accepts (allExcept hole) s ((headShape h).ty .demand)) :
+    ∃ test ∈ testsNeg cut (k+1) s, Negative (allExcept hole) cut (headShape h) test ∧
+      ¬ Accepts (allExcept hole) s (test.ty .demand) := by
+  obtain ⟨a,selected,_,equivalent⟩ := atomic_sample hole cut safe h
+  have base : headShape a ∈ baseNeg cut := by
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_map.mpr ⟨a,selected,rfl⟩))))
+  exact ⟨headShape a,neg_base cut k s _ base,fun s b => (equivalent s b).mp,
+    fun h => miss ((equivalent s bound).mpr h)⟩
+
+private abbrev CompletePos (hole : Option (Head × Head)) (cut k : Nat) :=
+  ∀ d : Demand, mass d < k → Below cut (TypeRelabel.names d) → ∀ r : EndpointShape,
+    ¬ Accepts (allExcept hole) (r.ty .producer) d →
+    ∃ test ∈ testsPos cut k d, Positive (allExcept hole) cut r test ∧
+      ¬ Accepts (allExcept hole) (test.ty .producer) d
+
+private abbrev CompleteNeg (hole : Option (Head × Head)) (cut k : Nat) :=
+  ∀ p : MonoTy, mass p < k → Below cut (TypeRelabel.names p) → ∀ r : EndpointShape,
+    ¬ Accepts (allExcept hole) p (r.ty .demand) →
+    ∃ test ∈ testsNeg cut k p, Negative (allExcept hole) cut r test ∧
+      ¬ Accepts (allExcept hole) p (test.ty .demand)
+
+private theorem record_when_marked {p : Polarity} (t : Ty Empty p) (mark : isRecord t = true) :
+    ∃ fs, t = .record fs := by cases t <;> first | exact ⟨_,rfl⟩ | contradiction
+
+private theorem arrow_when_marked {p : Polarity} (t : Ty Empty p) (mark : isArrow t = true) :
+    ∃ i o, t = .arrow i o := by cases t <;> first | exact ⟨_,_,rfl⟩ | contradiction
+
+private theorem left_arrow_path (hole : Option (Head × Head)) (cut k : Nat)
+    (parent : CompletePos hole cut k) (flipped : CompleteNeg hole cut k)
+    (d : Demand) (width : mass d < k+1) (bound : Below cut (TypeRelabel.names d))
+    (flat : isAdditive d = false) (a b : EndpointShape)
+    (miss : ¬ Accepts (allExcept hole) ((EndpointShape.arrow a b).ty .producer) d) :
+    ∃ test ∈ testsPos cut (k+1) d, Positive (allExcept hole) cut (.arrow a b) test ∧
+      ¬ Accepts (allExcept hole) (test.ty .producer) d := by
+  by_cases shape : isArrow d = true
+  · obtain ⟨i,o,rfl⟩ := arrow_when_marked d shape
+    change MonoTy at i
+    change 1 + mass i + mass o < k+1 at width
+    let c := allExcept hole
+    let n := (ClosedCallDomain.normalize i).ty .producer
+    have equival (x y : EndpointShape) : Accepts c ((EndpointShape.arrow x y).ty .producer) (.arrow i o) ↔
+        Accepts c n (x.ty .demand) ∧ Accepts c (y.ty .producer) o :=
+      accepts_cast_arrow_iff c _ _ i o
+    obtain ⟨boundI,boundO⟩ := (below_append _ _ _).mp bound
+    by_cases form : Accepts c n (a.ty .demand)
+    · have fail : ¬ Accepts c (b.ty .producer) o := fun h => miss ((equival a b).mpr ⟨form,h⟩)
+      obtain ⟨out,mem,stable,bad⟩ := parent o (by (try simp [mass] at width); omega) boundO b fail
+      refine ⟨.arrow .any out,?_ ,pos_arrow _ _ _ _ _ _
+        (fun t _ _ => FunctionOrder.acceptsAny _ t) stable,
+        fun h => bad ((equival .any out).mp h).2⟩
+      exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map.mpr ⟨out,mem,rfl⟩))
+    · have hnorm : mass n ≤ mass i := normalize_comparison_mass i
+      obtain ⟨arg,mem,stable,bad⟩ := flipped n (by (try simp [mass] at width); omega)
+        (normalize_names_below cut i boundI) a form
+      refine ⟨.arrow arg .never,?_,pos_arrow _ _ _ _ _ _ stable
+        (fun t _ _ => Order.never_accepts_all_demands _ t),
+        fun h => bad ((equival arg .never).mp h).1⟩
+      exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map.mpr ⟨arg,mem,rfl⟩))
+  · exact ⟨.arrow .any .never,pos_base _ _ _ _ (by simp [basePos]),
+      pos_arrow_marker _ _ _ _,pos_arrow_marker_fails _ _ _ _ (Bool.eq_false_iff.mpr shape) flat miss⟩
+
+private theorem right_arrow_path (hole : Option (Head × Head)) (cut k : Nat)
+    (parent : CompleteNeg hole cut k) (flipped : CompletePos hole cut k)
+    (s : MonoTy) (width : mass s < k+1) (bound : Below cut (TypeRelabel.names s))
+    (flat : isAdditive s = false) (a b : EndpointShape)
+    (miss : ¬ Accepts (allExcept hole) s ((EndpointShape.arrow a b).ty .demand)) :
+    ∃ test ∈ testsNeg cut (k+1) s, Negative (allExcept hole) cut (.arrow a b) test ∧
+      ¬ Accepts (allExcept hole) s (test.ty .demand) := by
+  by_cases shape : isArrow s = true
+  · obtain ⟨i,o,rfl⟩ := arrow_when_marked s shape
+    change Demand at i
+    change 1 + mass i + mass o < k+1 at width
+    let c := allExcept hole
+    obtain ⟨boundI,boundO⟩ := (below_append _ _ _).mp bound
+    by_cases form : Accepts c (a.ty .producer) i
+    · have fail : ¬ Accepts c o (b.ty .demand) := fun h =>
+        miss ((arrow_retention c i o a b).mpr ⟨form,h⟩)
+      obtain ⟨out,mem,stable,bad⟩ := parent o (by (try simp [mass] at width); omega) boundO b fail
+      refine ⟨.arrow .never out,?_,neg_arrow _ _ _ _ _ _
+        (fun t _ _ => Order.never_accepts_all_demands _ t) stable,
+        fun h => bad ((arrow_retention c i o .never out).mp h).2⟩
+      exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map.mpr ⟨out,mem,rfl⟩))
+    · obtain ⟨arg,mem,stable,bad⟩ := flipped i (by (try simp [mass] at width); omega) boundI a form
+      refine ⟨.arrow arg .any,?_,neg_arrow _ _ _ _ _ _ stable
+        (fun t _ _ => FunctionOrder.acceptsAny _ t),
+        fun h => bad ((arrow_retention c i o arg .any).mp h).1⟩
+      exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map.mpr ⟨arg,mem,rfl⟩))
+  · exact ⟨.arrow .never .any,neg_base _ _ _ _ (by simp [baseNeg]),
+      neg_arrow_marker _ _ _ _,neg_arrow_marker_fails _ _ _ _ (Bool.eq_false_iff.mpr shape) flat miss⟩
+
+private theorem left_record_path (hole : Option (Head × Head)) (cut k : Nat)
+    (parent : CompletePos hole cut k) (d : Demand)
+    (width : mass d < k+1) (bound : Below cut (TypeRelabel.names d))
+    (flat : isAdditive d = false) (r : EndpointShape) (rec : r.recordHead = true)
+    (miss : ¬ Accepts (allExcept hole) (r.ty .producer) d) :
+    ∃ test ∈ testsPos cut (k+1) d, Positive (allExcept hole) cut r test ∧
+      ¬ Accepts (allExcept hole) (test.ty .producer) d := by
+  by_cases shape : isRecord d = true
+  · obtain ⟨fs,rfl⟩ := record_when_marked d shape
+    let c := allExcept hole
+    obtain ⟨l,v,read,missing⟩ := record_bad_left c r rec fs miss
+    have ⟨lBound,vBound⟩ := field_names_below fs bound read
+    have among : (l,v) ∈ writtenFields fs := lookup_written fs l v read
+    rcases missing with absent | ⟨old,seen,fail⟩
+    · refine ⟨fillPos cut l none,?_,pos_fill c cut r rec l none ?_,
+        fails_filled c cut l lBound fs v read none (fun _ impossible => nomatch impossible)⟩
+      · apply List.mem_append_right
+        exact List.mem_flatMap.mpr ⟨(l,v),among,List.mem_cons_self⟩
+      · intro other total
+        rw [absent] at total
+        cases total
+    · have less := field_mass fs l v read
+      obtain ⟨u,mem,stable,bad⟩ := parent v (by (try simp [mass] at width); omega) vBound old fail
+      refine ⟨fillPos cut l (some u),?_,pos_fill c cut r rec l (some u) ?_,
+        fails_filled c cut l lBound fs v read (some u) ?_⟩
+      · apply List.mem_append_right
+        exact List.mem_flatMap.mpr ⟨(l,v),among,List.mem_cons_of_mem _ (List.mem_map.mpr ⟨u,mem,rfl⟩)⟩
+      · intro other total
+        rw [seen,Option.some.injEq] at total
+        subst other
+        exact ⟨u,rfl,stable⟩
+      · intro got eq
+        cases eq
+        exact bad
+  · exact ⟨positiveRecord cut,pos_base _ _ _ _ (by simp [basePos]),
+      pos_record_marker _ _ _ rec,pos_record_marker_fails _ _ _ _ (Bool.eq_false_iff.mpr shape) flat miss⟩
+
+private theorem right_record_path (hole : Option (Head × Head)) (cut k : Nat)
+    (parent : CompleteNeg hole cut k) (s : MonoTy)
+    (width : mass s < k+1) (bound : Below cut (TypeRelabel.names s))
+    (flat : isAdditive s = false) (r : EndpointShape) (rec : r.recordHead = true)
+    (miss : ¬ Accepts (allExcept hole) s (r.ty .demand)) :
+    ∃ test ∈ testsNeg cut (k+1) s, Negative (allExcept hole) cut r test ∧
+      ¬ Accepts (allExcept hole) s (test.ty .demand) := by
+  by_cases shape : isRecord s = true
+  · obtain ⟨fs,rfl⟩ := record_when_marked s shape
+    let c := allExcept hole
+    obtain ⟨l,v,read,missing⟩ := record_bad_right c r rec fs miss
+    by_cases inside : l<cut
+    · rcases missing with absent | ⟨old,seen,fail⟩
+      · refine ⟨lone l .any,?_,neg_lone c cut r rec l v .any read ?_,
+          fails_lone c l .any fs ?_⟩
+        · exact List.mem_append_right _ (List.mem_append_left _
+            (List.mem_map.mpr ⟨l,List.mem_range.mpr (by omega),rfl⟩))
+        · exact fun t _ _ => FunctionOrder.acceptsAny _ t
+        · intro payload total
+          rw [absent] at total
+          cases total
+      · have less := field_mass fs l old seen
+        have oldBound := (field_names_below fs bound seen).2
+        obtain ⟨u,mem,stable,bad⟩ := parent old (by (try simp [mass] at width); omega) oldBound v fail
+        refine ⟨lone l u,?_,neg_lone c cut r rec l v u read stable,fails_lone c l u fs ?_⟩
+        · exact List.mem_append_right _ (List.mem_append_right _
+            (List.mem_flatMap.mpr ⟨(l,old),lookup_written fs l old seen,List.mem_map.mpr ⟨u,mem,rfl⟩⟩))
+        · intro payload total
+          rw [seen,Option.some.injEq] at total
+          subst payload
+          exact bad
+    · refine ⟨lone cut .any,?_,negative_outside c cut r rec l v (by omega) read,
+        fails_lone c cut .any fs ?_⟩
+      · exact List.mem_append_right _ (List.mem_append_left _
+          (List.mem_map.mpr ⟨cut,List.mem_range.mpr (by omega),rfl⟩))
+      · intro payload total
+        exact False.elim (Nat.lt_irrefl _ (field_names_below fs bound total).1)
+  · exact ⟨.emptyRecord,neg_base _ _ _ _ (by simp [baseNeg]),
+      neg_record_marker _ _ _ rec,neg_record_marker_fails _ _ _ (Bool.eq_false_iff.mpr shape) flat miss⟩
+
+private theorem all_positive_roots (hole : Option (Head × Head)) (cut k : Nat)
+    (left : CompletePos hole cut k) (right : CompleteNeg hole cut k)
+    (safe : Below (cut+2) (holeNames hole))
+    (d : Demand) (width : mass d < k+1) (bound : Below cut (TypeRelabel.names d))
+    (flat : isAdditive d = false) (r : EndpointShape)
+    (miss : ¬ Accepts (allExcept hole) (r.ty .producer) d) :
+    ∃ test ∈ testsPos cut (k+1) d, Positive (allExcept hole) cut r test ∧
+      ¬ Accepts (allExcept hole) (test.ty .producer) d := by
+  cases r with
+  | any => exact ⟨.any,pos_base _ _ _ _ (by simp [basePos]),fun _ _ h => h,miss⟩
+  | never => exact False.elim (miss (Order.never_accepts_all_demands _ _))
+  | int => exact pos_atom_case hole cut k d safe bound .int miss
+  | bool => exact pos_atom_case hole cut k d safe bound .bool miss
+  | unit => exact pos_atom_case hole cut k d safe bound .unit miss
+  | nominal n => exact pos_atom_case hole cut k d safe bound (.nominal n) miss
+  | arrow a b => exact left_arrow_path hole cut k left right d width bound flat a b miss
+  | emptyRecord => exact left_record_path hole cut k left d width bound flat .emptyRecord rfl miss
+  | recordField l v t => exact left_record_path hole cut k left d width bound flat (.recordField l v t) rfl miss
+
+private theorem all_negative_roots (hole : Option (Head × Head)) (cut k : Nat)
+    (left : CompletePos hole cut k) (right : CompleteNeg hole cut k)
+    (safe : Below (cut+2) (holeNames hole))
+    (s : MonoTy) (width : mass s < k+1) (bound : Below cut (TypeRelabel.names s))
+    (flat : isAdditive s = false) (r : EndpointShape)
+    (miss : ¬ Accepts (allExcept hole) s (r.ty .demand)) :
+    ∃ test ∈ testsNeg cut (k+1) s, Negative (allExcept hole) cut r test ∧
+      ¬ Accepts (allExcept hole) s (test.ty .demand) := by
+  cases r with
+  | never => exact ⟨.never,neg_base _ _ _ _ (by simp [baseNeg]),fun _ _ h => h,miss⟩
+  | any => exact False.elim (miss (FunctionOrder.acceptsAny _ _))
+  | int => exact neg_atom_case hole cut k s safe bound .int miss
+  | bool => exact neg_atom_case hole cut k s safe bound .bool miss
+  | unit => exact neg_atom_case hole cut k s safe bound .unit miss
+  | nominal n => exact neg_atom_case hole cut k s safe bound (.nominal n) miss
+  | arrow a b => exact right_arrow_path hole cut k right left s width bound flat a b miss
+  | emptyRecord => exact right_record_path hole cut k right s width bound flat .emptyRecord rfl miss
+  | recordField l v t => exact right_record_path hole cut k right s width bound flat (.recordField l v t) rfl miss
+
+private theorem complete_tests (hole : Option (Head × Head)) (cut k : Nat)
+    (safe : Below (cut+2) (holeNames hole)) :
+    CompletePos hole cut k ∧ CompleteNeg hole cut k := by
+  induction k with
+  | zero => exact ⟨fun _ h => False.elim (Nat.not_lt_zero _ h),fun _ h => False.elim (Nat.not_lt_zero _ h)⟩
+  | succ k previous =>
+    obtain ⟨left,right⟩ := previous
+    constructor
+    · intro d width bound r miss
+      cases d with
+      | inter a b =>
+        obtain ⟨ha,hb⟩ := (below_append _ _ _).mp bound
+        let c := allExcept hole
+        by_cases yes : Accepts c (r.ty .producer) a
+        · have no : ¬ Accepts c (r.ty .producer) b := fun h =>
+            miss ((Order.accepts_inter_iff c _ a b).mpr ⟨yes,h⟩)
+          obtain ⟨z,mem,keep,fail⟩ := left b (by (try simp [mass] at width); omega) hb r no
+          exact ⟨z,List.mem_append_right _ (List.mem_append_right _ mem),keep,
+            fun h => fail ((Order.accepts_inter_iff c _ a b).mp h).2⟩
+        · obtain ⟨z,mem,keep,fail⟩ := left a (by (try simp [mass] at width); omega) ha r yes
+          exact ⟨z,List.mem_append_right _ (List.mem_append_left _ mem),keep,
+            fun h => fail ((Order.accepts_inter_iff c _ a b).mp h).1⟩
+      | _ => exact all_positive_roots hole cut k left right safe _ width bound rfl r miss
+    · intro s width bound r miss
+      cases s with
+      | union a b =>
+        obtain ⟨ha,hb⟩ := (below_append _ _ _).mp bound
+        let c := allExcept hole
+        by_cases yes : Accepts c a (r.ty .demand)
+        · have no : ¬ Accepts c b (r.ty .demand) := fun h =>
+            miss ((Order.accepts_union_iff c a b _).mpr ⟨yes,h⟩)
+          obtain ⟨z,mem,keep,fail⟩ := right b (by (try simp [mass] at width); omega) hb r no
+          exact ⟨z,List.mem_append_right _ (List.mem_append_right _ mem),keep,
+            fun h => fail ((Order.accepts_union_iff c a b _).mp h).2⟩
+        · obtain ⟨z,mem,keep,fail⟩ := right a (by (try simp [mass] at width); omega) ha r yes
+          exact ⟨z,List.mem_append_right _ (List.mem_append_left _ mem),keep,
+            fun h => fail ((Order.accepts_union_iff c a b _).mp h).1⟩
+      | _ => exact all_negative_roots hole cut k left right safe _ width bound rfl r miss
+
+private def compareWith (cut : Nat) (s t : MonoTy) : Bool :=
+  (testsNeg cut (mass s+1) s).all (fun r =>
+    implies (compile t (r.ty .demand)) (compile s (r.ty .demand)))
+
+private theorem compare_with_exact (cut : Nat) (s t : MonoTy)
+    (namesS : Below cut (TypeRelabel.names s)) (namesT : Below cut (TypeRelabel.names t)) :
+    compareWith cut s t = true ↔ Subtype s t := by
+  constructor
+  · intro result
+    apply (subtype_bounded_holes s t cut ((below_append _ _ _).mpr ⟨namesS,namesT⟩)).mpr
+    intro hole chosen d target
+    apply (basis_exact (allExcept hole) s d).mpr
+    intro r partOf
+    have pass := (basis_exact (allExcept hole) t d).mp target r partOf
+    apply Classical.byContradiction
+    intro separates
+    obtain ⟨v,listed,keep,miss⟩ := (complete_tests hole cut (mass s+1) (hole_below _ _ chosen)).2
+      s (Nat.lt_succ_self _) namesS r separates
+    have verified := (List.all_eq_true.mp result) v listed
+    have implication := (implies_exact _ _).mp verified (allExcept hole)
+    exact miss ((exact_in_table _ _ _).mp
+      (implication ((exact_in_table _ _ _).mpr (keep t namesT pass))))
+  · intro sub
+    apply List.all_eq_true.mpr
+    intro r _
+    exact (subtype_via_plans s t).mp sub (r.ty .demand)
+
+private def writtenNames (s t : MonoTy) : List Nat :=
+  (TypeRelabel.names s++TypeRelabel.names t).eraseDups
+
+private def packed (s t : MonoTy) : Relabel :=
+  diagonal (packNames 0 (writtenNames s t))
+
+/-- Enumerate only root tests and one failing path through the written
+source. Regular subtrees in all other positions are filled by neutral
+bounds. The algorithm never enumerates a Cartesian product of test
+subtrees or a cast table. The shared prefix depends on the number of
+distinct names, not their original numeric magnitude. -/
+def check (s t : MonoTy) : Bool :=
+  compareWith (writtenNames s t).length (relabelTy (packed s t) s) (relabelTy (packed s t) t)
+
+theorem check_exact (s t : MonoTy) :
+    check s t = true ↔ Subtype s t := by
+  let ns := writtenNames s t
+  let P := packNames 0 ns
+  have safe (x : MonoTy) (side : ∀ n ∈ TypeRelabel.names x, n ∈ ns) :
+      Below ns.length (TypeRelabel.names (relabelTy (diagonal P) x)) := by
+    intro n seen
+    rw [names_relabel] at seen
+    obtain ⟨before,ok,rfl⟩ := List.mem_map.mp seen
+    simpa [P] using (pack_names_correct 0 ns).2 before (side before ok)
+  have hs := safe s (fun n seen => List.mem_eraseDups.mpr (List.mem_append_left _ seen))
+  have ht := safe t (fun n seen => List.mem_eraseDups.mpr (List.mem_append_right _ seen))
+  exact (compare_with_exact _ _ _ hs ht).trans (subtype_iff (packed s t) s t)
+
+/-- Count the finite path tests used by the general checker.
+This is not a bound on the types of open inference variables. -/
+def testCount (s t : MonoTy) : Nat :=
+  (testsNeg (writtenNames s t).length (mass (relabelTy (packed s t) s)+1)
+    (relabelTy (packed s t) s)).length
+
+private theorem fields_count {p : Polarity} (w : Nat)
+    (consume : Nat × Ty Empty p → List EndpointShape)
+    (budget : ∀ l t, (consume (l,t)).length ≤ w + w * mass t) (r : RecordTy Empty p) :
+    w + ((writtenFields r).flatMap consume).length ≤ w * rowMass r := by
+  cases r with
+  | nil => simp [writtenFields,rowMass]
+  | cons l v rest =>
+    have hd := budget l v
+    have tl := fields_count w consume budget rest
+    simp only [writtenFields,List.flatMap_cons,List.length_append,rowMass,Nat.mul_add,Nat.mul_one]
+    omega
+termination_by sizeOf r
+decreasing_by all_goals simp_wf; subst_vars; simp +arith
+
+private def perNode (cut : Nat) : Nat := 2*cut+12
+
+private theorem base_pos_count (cut : Nat) : (basePos cut).length = cut+10 := by
+  simp [basePos,boundedHeads]
+
+private theorem base_neg_count (cut : Nat) : (baseNeg cut).length = cut+10 := by
+  simp [baseNeg,boundedHeads]
+
+private theorem count_tests (cut k : Nat) :
+    (∀ d : Demand, (testsPos cut k d).length ≤ perNode cut * mass d) ∧
+    (∀ s : MonoTy, (testsNeg cut k s).length ≤ perNode cut * mass s) := by
+  induction k with
+  | zero => simp [testsPos,testsNeg]
+  | succ k prev =>
+    obtain ⟨left,right⟩ := prev
+    have pBase := base_pos_count cut
+    have nBase := base_neg_count cut
+    have bound : cut+10 ≤ perNode cut := by simp [perNode]; omega
+    constructor
+    · intro d
+      cases d with
+      | inter l r =>
+        have a := left l
+        have b := left r
+        simp only [testsPos,List.length_append,mass,Nat.mul_add,Nat.mul_one]
+        omega
+      | arrow l r =>
+        change MonoTy at l
+        let n := (ClosedCallDomain.normalize l).ty .producer
+        have a := right n
+        have b := left r
+        have smaller := Nat.mul_le_mul_left (perNode cut) (normalize_comparison_mass l)
+        change perNode cut * mass n ≤ perNode cut * mass l at smaller
+        change _ ≤ perNode cut * (1 + mass l + mass r)
+        simp only [testsPos,List.length_append,List.length_map,Nat.mul_add,Nat.mul_one]
+        change (basePos cut).length + ((testsNeg cut k n).length+(testsPos cut k r).length) ≤ _
+        omega
+      | record fs =>
+        have sum := fields_count (perNode cut)
+          (fun x => fillPos cut x.1 none :: (testsPos cut k x.2).map (fun u => fillPos cut x.1 (some u)))
+          (by
+            intro l d
+            have h := left d
+            have unit : 1 ≤ perNode cut := by simp [perNode]
+            simp only [List.length_cons,List.length_map]
+            omega) fs
+        simp only [testsPos,List.length_append,mass]
+        omega
+      | _ => simpa [testsPos,mass,pBase] using bound
+    · intro s
+      cases s with
+      | union l r =>
+        have a := right l
+        have b := right r
+        simp only [testsNeg,List.length_append,mass,Nat.mul_add,Nat.mul_one]
+        omega
+      | arrow l r =>
+        change Demand at l
+        have a := left l
+        have b := right r
+        change _ ≤ perNode cut * (1 + mass l + mass r)
+        simp only [testsNeg,List.length_append,List.length_map,Nat.mul_add,Nat.mul_one]
+        omega
+      | record fs =>
+        have sum := fields_count (perNode cut)
+          (fun x => (testsNeg cut k x.2).map (lone x.1))
+          (by intro l p; simp only [List.length_map]; exact Nat.le_trans (right p) (Nat.le_add_left _ _)) fs
+        have setup : (baseNeg cut).length + (cut+1) ≤ perNode cut := by
+          simp [perNode,nBase]; omega
+        simp only [testsNeg,List.length_append,List.length_map,List.length_range,mass]
+        omega
+      | _ => simpa [testsNeg,mass,nBase] using bound
+
+private theorem mass_le_node_count {p : Polarity} (x : Ty Empty p) :
+    mass x ≤ GroundCheck.nodeCount x := by
+  apply Ty.rec
+    (motive_1 := fun _ t => mass t ≤ GroundCheck.nodeCount t)
+    (motive_2 := fun _ r => rowMass r ≤ GroundCheck.fieldCount r) (t := x)
+  all_goals intros
+  all_goals simp only [mass,rowMass,GroundCheck.nodeCount,GroundCheck.fieldCount] <;> omega
+
+/-- The number of emitted tests scales with one path through the written
+source, not with all shapes of a given depth. This only bounds the number
+of tests, not a wall-clock implementation cost. -/
+theorem test_count_bound (s t : MonoTy) :
+    testCount s t ≤ (2*(writtenNames s t).length+12) * GroundCheck.nodeCount s := by
+  let q := relabelTy (packed s t) s
+  have length := (count_tests (writtenNames s t).length (mass q+1)).2 q
+  have massBound := mass_le_node_count q
+  change mass q ≤ GroundCheck.nodeCount (relabelTy (packed s t) s) at massBound
+  rw [relabel_nodeCount] at massBound
+  exact Nat.le_trans length (Nat.mul_le_mul_left _ massBound)
+
+#print axioms test_count_bound
+
+/-- Retain the existing certified shortcut wherever it gives an answer.
+The fallback for a closed comparison is now total and structural. -/
+def checkFast (s t : MonoTy) : Bool :=
+  match RecordDecision.check s t with
+  | some answer => answer
+  | none => check s t
+
+theorem check_fast_exact (s t : MonoTy) :
+    checkFast s t = true ↔ Subtype s t := by
+  unfold checkFast
+  cases compared : RecordDecision.check s t with
+  | none => exact check_exact s t
+  | some yes =>
+    have within : RecordDecision.supported t = true := by
+      change RecordDecision.rawSupported (ArrowUnion.prepare t) = true
+      by_cases inside : RecordDecision.rawSupported (ArrowUnion.prepare t) = true
+      · exact inside
+      · simp [RecordDecision.check,inside] at compared
+    simp only [← RecordDecision.check_exact s t within,compared,Option.some.injEq]
+
+#print axioms checkFast
+#print axioms check_fast_exact
+
+#print axioms check
+#print axioms check_exact
+
+end
+end SparseSeparation
+
 end ClosedCastPlan
 
 #print axioms ClosedCallDomain.transport_at
