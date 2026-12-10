@@ -17445,14 +17445,32 @@ private theorem read_record_clash_exact {n : Nat} (a : Assignment n) (f : Fact n
       simp [Clause.holds,absent]
     · contradiction
 
+/-- Closed bottom is vacuous even if the other endpoint of the native
+comparison is still written with open slots. Normalization may expose
+such a row after substituting the join of a closed provider family. -/
+private def readBottomFact {n : Nat} : Fact n → Option (Clause n)
+  | .below .never _ | .emptyBelow .never _ | .accepts .never _ => some (.fixed true)
+  | _ => none
+
+private theorem read_bottom_exact {n : Nat} (a : Assignment n) (f : Fact n)
+    (c : Clause n) (read : readBottomFact f = some c) : c.holds a ↔ f.holds a := by
+  unfold readBottomFact at read
+  split at read <;> cases read
+  · exact ⟨fun _ => Order.never_is_bottom _,fun _ => rfl⟩
+  · exact ⟨fun _ _ _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
+  · exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
+
 private def readFact {n : Nat} (f : Fact n) : Option (Clause n) :=
-  (readNativeFact f).orElse (fun _ => readRecordClash f)
+  (readBottomFact f).orElse (fun _ => (readNativeFact f).orElse (fun _ => readRecordClash f))
 
 private theorem read_fact_exact {n : Nat} (a : Assignment n) (f : Fact n)
     (c : Clause n) (read : readFact f = some c) : c.holds a ↔ f.holds a := by
-  cases found : readNativeFact f with
-  | none => exact read_record_clash_exact a f c (by simpa [readFact,found] using read)
-  | some row => exact read_native_fact_exact a f c (by simpa [readFact,found] using read)
+  cases bottom : readBottomFact f with
+  | some _ => exact read_bottom_exact a f c (by simpa [readFact,bottom] using read)
+  | none =>
+    cases found : readNativeFact f with
+    | none => exact read_record_clash_exact a f c (by simpa [readFact,bottom,found] using read)
+    | some row => exact read_native_fact_exact a f c (by simpa [readFact,bottom,found] using read)
 
 open SharedRecordCertificate (readField)
 
@@ -17830,21 +17848,390 @@ theorem decide_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
         ⟨cohere,(read_facts_exact a _ _ found).mpr valid⟩
       exact ⟨ok,(check_exact _).mpr ⟨a,solves⟩⟩
 
-/-- Retain a native readable row; otherwise split structural arrows,
-unions, intersections and first-visible record fields into equivalent rows before reading the network. -/
+namespace ProducerCut
+
+private def writtenKeys {n : Nat} : Fact n → List Nat
+  | .below l r | .emptyBelow l r | .atomicFrom l r | .callArgument l r | .callOutput l r =>
+    Yulang.Goal.GraphFreeDemand.keys l ++ Yulang.Goal.GraphFreeDemand.keys r
+  | .accepts l r => Yulang.Goal.GraphFreeDemand.keys l ++ Yulang.Goal.GraphFreeDemand.keys r
+  | .observes l r => Yulang.Goal.GraphFreeDemand.keys l ++ Yulang.Goal.GraphFreeDemand.keys r
+  | .domain l r | .emptyDomain l r => Yulang.Goal.GraphFreeDemand.keys l ++ Yulang.Goal.GraphFreeDemand.keys r
+
+private theorem agrees {n : Nat} (f : Fact n) (a b : Assignment n)
+    (same : ∀ i : Fin n, i.val ∈ writtenKeys f → ∀ q, a q i = b q i) :
+    f.holds a ↔ f.holds b := by
+  cases f
+  all_goals
+    rename_i l r
+    have left := Yulang.Goal.GraphFreeDemand.subs_agree l a b (fun i mem => same i (List.mem_append_left _ mem))
+    have right := Yulang.Goal.GraphFreeDemand.subs_agree r a b (fun i mem => same i (List.mem_append_right _ mem))
+    simp only [Fact.holds,left,right]
+
+private def openUpper {n : Nat} : Fact n → Option (Fin n × Ty (Fin n) .producer)
+  | .below (.param i) target => some (i,target)
+  | _ => none
+
+private theorem upper_written {n : Nat} (f : Fact n) (i : Fin n) (target : Ty (Fin n) .producer)
+    (read : openUpper f = some (i,target)) : f = .below (.param i) target := by
+  unfold openUpper at read
+  split at read
+  · cases read
+    rfl
+  · contradiction
+
+private def residualKeys {n : Nat} (f : Fact n) : List Nat :=
+  (openUpper f).elim (writtenKeys f) fun (_,t) => Yulang.Goal.GraphFreeDemand.keys t
+
+private def startsBlocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) (i : Fin n) : Bool :=
+  fs.any fun f => !ready f && (residualKeys f).contains i.val
+
+private def tied {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (i j : Fin n) : Bool :=
+  fs.any fun f => ready f && ((writtenKeys f).contains i.val && (writtenKeys f).contains j.val)
+
+private def blockArcs {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) : List (Fin n × Fin n) :=
+  (List.finRange n).flatMap fun i =>
+    ((List.finRange n).filter (tied ready fs i)).map fun j => (i,j)
+
+private def initialMarks {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (i : Fin n) : List Demand :=
+  if startsBlocked ready fs i then [.int] else []
+
+/-- Vertices connected by a native row share a cut decision, but their
+signed types are never identified. An unresolved row blocks every
+variable it reads except an eligible bare producer on the left of <: . -/
+def blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) : Fin n → Bool :=
+  let table := directClosure (blockArcs ready fs) (initialMarks ready fs)
+  fun i => relayMarkerPresent table i .int
+
+private theorem blocked_exact {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) (i : Fin n) :
+    blocked ready fs i = true ↔
+      ∃ j, DirectReaches (fun u v => (u,v) ∈ blockArcs ready fs) i j ∧ startsBlocked ready fs j = true := by
+  rw [blocked,relay_marker_present_exact]
+  have move : (i,.int) ∈ directClosure (blockArcs ready fs) (initialMarks ready fs) ↔
+      Ty.int ∈ directNeeds (blockArcs ready fs) (initialMarks ready fs) i := by
+    constructor
+    · intro seen
+      exact List.mem_filterMap.mpr ⟨(i,.int),seen,by simp⟩
+    · intro seen
+      obtain ⟨⟨u,v⟩,used,eq⟩ := List.mem_filterMap.mp seen
+      by_cases hit : u=i
+      · subst u
+        simp at eq
+        subst v
+        exact used
+      · simp [hit] at eq
+  rw [move,direct_needs_exact]
+  constructor
+  · rintro ⟨j,walk,mark⟩
+    refine ⟨j,walk,?_⟩
+    by_cases initial : startsBlocked ready fs j = true
+    · exact initial
+    · simp [initialMarks,initial] at mark
+  · rintro ⟨j,walk,initial⟩
+    exact ⟨j,walk,by simp [initialMarks,initial]⟩
+
+private theorem residual_blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (f : Fact n) (seen : f ∈ fs) (unread : ready f = false)
+    (i : Fin n) (key : i.val ∈ residualKeys f) :
+    blocked ready fs i = true := by
+  apply (blocked_exact _ _ _).mpr
+  refine ⟨i,.reflexive i,List.any_eq_true.mpr ⟨f,seen,?_⟩⟩
+  simpa [unread] using key
+
+private theorem tied_blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (f : Fact n) (seen : f ∈ fs) (read : ready f = true)
+    (i j : Fin n) (atI : i.val ∈ writtenKeys f) (atJ : j.val ∈ writtenKeys f)
+    (atBlock : blocked ready fs j = true) :
+    blocked ready fs i = true := by
+  have hit : (i,j) ∈ blockArcs ready fs := by
+    apply List.mem_flatMap.mpr
+    refine ⟨i,List.mem_finRange i,List.mem_map.mpr ⟨j,?_ ,rfl⟩⟩
+    refine List.mem_filter.mpr ⟨List.mem_finRange j,List.any_eq_true.mpr ⟨f,seen,?_⟩⟩
+    simpa [read] using And.intro atI atJ
+  obtain ⟨origin,walk,initial⟩ := (blocked_exact _ _ _).mp atBlock
+  exact (blocked_exact _ _ _).mpr ⟨origin,.step hit walk,initial⟩
+
+def reassign {n : Nat} (mark : Fin n → Bool) (localValue oldValue : Assignment n) : Assignment n :=
+  fun p i => if mark i then oldValue p i else localValue p i
+
+theorem reassign_compatible {n : Nat} (mark : Fin n → Bool) (localValue oldValue : Assignment n)
+    (localOK : Intro.Compatible localValue) (oldOK : Intro.Compatible oldValue) :
+    Intro.Compatible (reassign mark localValue oldValue) := by
+  intro i c k q incoming
+  cases keep : mark i
+  · exact by simpa [reassign,keep] using localOK i c k q (by simpa [reassign,keep] using incoming)
+  · exact by simpa [reassign,keep] using oldOK i c k q (by simpa [reassign,keep] using incoming)
+
+private theorem reassign_native {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (localValue oldValue : Assignment n) (f : Fact n) (seen : f ∈ fs) (read : ready f = true)
+    (old : f.holds oldValue) (inside : f.holds localValue) :
+    f.holds (reassign (blocked ready fs) localValue oldValue) := by
+  by_cases someInside : ∃ i : Fin n, i.val ∈ writtenKeys f ∧ blocked ready fs i = false
+  · obtain ⟨i,key,inValue⟩ := someInside
+    apply (agrees f _ localValue ?_).mpr inside
+    intro j mem q
+    cases state : blocked ready fs j
+    · simp [reassign,state]
+    · have blockI := tied_blocked ready fs f seen read i j key mem state
+      simp [inValue] at blockI
+  · apply (agrees f _ oldValue ?_).mpr old
+    intro j mem q
+    cases state : blocked ready fs j
+    · exact False.elim (someInside ⟨j,mem,state⟩)
+    · simp [reassign,state]
+
+def rewriteRow {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (a : Assignment n) (f : Fact n) : Fact n :=
+  if ready f then f else
+  match openUpper f with
+  | none => f
+  | some (i,target) =>
+    if mark i then f else .below (MonomorphicCtor.liftClosed (a .producer i)) target
+
+private theorem supported_unchanged {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (a : Assignment n) (f : Fact n) (yes : ready f = true) : rewriteRow ready mark a f = f := by
+  simp [rewriteRow,yes]
+
+private theorem weaken_row {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (localValue oldValue : Assignment n) (f : Fact n)
+    (minimum : ∀ i, Subtype (localValue .producer i) (oldValue .producer i))
+    (has : f.holds oldValue) :
+    (rewriteRow ready mark localValue f).holds oldValue := by
+  by_cases read : ready f = true
+  · simpa [rewriteRow,read] using has
+  · cases head : openUpper f with
+    | none => simpa [rewriteRow,read,head] using has
+    | some x =>
+      obtain ⟨i,q⟩ := x
+      by_cases keep : mark i = true
+      · simpa [rewriteRow,read,head,keep] using has
+      · have would : Subtype (oldValue .producer i) (q.subst oldValue) := by
+          rw [upper_written _ _ _ head] at has
+          exact has
+        have out : Subtype (localValue .producer i) (q.subst oldValue) :=
+          Order.subtype_trans (minimum i) would
+        simpa [rewriteRow,read,head,keep,Fact.holds,MonomorphicCtor.subst_lift_closed] using out
+
+private theorem rebuild_row {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (localValue oldValue : Assignment n) (f : Fact n) (seen : f ∈ fs)
+    (localOK : ∀ g ∈ fs, ready g = true → g.holds localValue)
+    (has : (rewriteRow ready (blocked ready fs) localValue f).holds oldValue) :
+    f.holds (reassign (blocked ready fs) localValue oldValue) := by
+  cases read : ready f with
+  | true =>
+    have original : f.holds oldValue := by simpa [rewriteRow,read] using has
+    exact reassign_native _ _ _ _ _ seen read original (localOK f seen read)
+  | false =>
+    cases head : openUpper f with
+    | none =>
+      have original : f.holds oldValue := by simpa [rewriteRow,read,head] using has
+      apply (agrees f _ oldValue ?_).mpr original
+      intro i mem p
+      have mark := residual_blocked ready fs f seen read i (by simpa [residualKeys,head] using mem)
+      simp [reassign,mark]
+    | some x =>
+      obtain ⟨i,target⟩ := x
+      cases kept : blocked ready fs i with
+      | true =>
+        have original : f.holds oldValue := by simpa [rewriteRow,read,head,kept] using has
+        apply (agrees f _ oldValue ?_).mpr original
+        intro j mem p
+        rw [upper_written _ _ _ head] at mem
+        have choices : j.val = i.val ∨ j.val ∈ Yulang.Goal.GraphFreeDemand.keys target := by simpa [writtenKeys,Yulang.Goal.GraphFreeDemand.keys] using mem
+        rcases choices with eq | dep
+        · have same : j = i := Fin.ext eq
+          subst j
+          simp [reassign,kept]
+        · have mark := residual_blocked ready fs f seen read j (by simpa [residualKeys,head] using dep)
+          simp [reassign,mark]
+      | false =>
+        have reduced : Subtype (localValue .producer i) (target.subst oldValue) := by
+          simpa [rewriteRow,read,head,kept,Fact.holds,MonomorphicCtor.subst_lift_closed] using has
+        have fixed : target.subst (reassign (blocked ready fs) localValue oldValue) =
+            target.subst oldValue := by
+          apply Yulang.Goal.GraphFreeDemand.subs_agree
+          intro j dep p
+          have mark := residual_blocked ready fs f seen read j (by simpa [residualKeys,head] using dep)
+          simp [reassign,mark]
+        rw [upper_written _ _ _ head]
+        change Subtype (reassign (blocked ready fs) localValue oldValue .producer i)
+          (target.subst (reassign (blocked ready fs) localValue oldValue))
+        simpa [reassign,kept,fixed] using reduced
+
+/-- Simultaneous cut across all components not read by an opaque row
+except at its producer entrance. The native assignment is constructed,
+not guessed. This statement preserves the actual exterior assignment in
+the reverse direction. -/
+theorem cut_exact {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (localValue : Assignment n) (compatible : Intro.Compatible localValue)
+    (native : ∀ f ∈ fs, ready f = true → f.holds localValue)
+    (minimum : ∀ a : Assignment n, Intro.Compatible a → ConstraintLanguage.Model fs a →
+      ∀ i, Subtype (localValue .producer i) (a .producer i)) :
+    (∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a) ↔
+    (∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model
+      (fs.map (rewriteRow ready (blocked ready fs) localValue)) a) := by
+  constructor
+  · rintro ⟨a,coherent,input⟩
+    refine ⟨a,coherent,?_⟩
+    intro f mem
+    obtain ⟨g,seen,rfl⟩ := List.mem_map.mp mem
+    exact weaken_row _ _ _ _ g (minimum a coherent input) (input g seen)
+  · rintro ⟨a,coherent,input⟩
+    refine ⟨reassign (blocked ready fs) localValue a,
+      reassign_compatible _ _ _ compatible coherent,?_⟩
+    intro f seen
+    exact rebuild_row _ _ _ _ _ seen native (input _ (List.mem_map.mpr ⟨f,seen,rfl⟩))
+
+#print axioms blocked
+#print axioms rewriteRow
+#print axioms cut_exact
+
+end ProducerCut
+
+
+private def cutReady {n : Nat} (f : Fact n) : Bool := (readLowerFact f).isSome
+
+private theorem projected_input_exact {n : Nat} (a : Assignment n) (fs : List (Fact n)) :
+    (∀ row ∈ fs.filterMap readLowerFact, row.holds a) ↔
+      ∀ f ∈ fs, cutReady f = true → f.holds a := by
+  constructor
+  · intro before f seen ready
+    obtain ⟨r,read⟩ := Option.isSome_iff_exists.mp ready
+    exact (read_lower_fact_exact a f _ read).mp
+      (before r (List.mem_filterMap.mpr ⟨f,seen,read⟩))
+  · intro before r seen
+    obtain ⟨f,used,read⟩ := List.mem_filterMap.mp seen
+    exact (read_lower_fact_exact a f _ read).mpr (before f used (by simp [cutReady,read]))
+
+inductive LowerProjection (n : Nat) where
+  | contradiction
+  | projected (facts : List (Fact n))
+
+abbrev WrittenSatisfiable {n : Nat} (fs : List (Fact n)) :=
+  ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a
+
+def LowerProjection.Satisfiable {n : Nat} : LowerProjection n → Prop
+  | .contradiction => False
+  | .projected fs => WrittenSatisfiable fs
+
+def projectLowerFacts {n : Nat} (fs : List (Fact n)) : Option (LowerProjection n) :=
+  let rows := fs.filterMap readLowerFact
+  let base := lowerBase rows
+  let net := network base
+  if Lower.nativeOnly net then
+    if fixedOkay base && Lower.check net (rows.filterMap lowerSide) then
+      let a := Lower.construct net
+      let mark := ProducerCut.blocked cutReady fs
+      some (.projected (fs.map (ProducerCut.rewriteRow cutReady mark a)))
+    else some .contradiction
+  else none
+
+theorem project_lower_facts_exact {n : Nat} (fs : List (Fact n)) (out : LowerProjection n)
+    (read : projectLowerFacts fs = some out) :
+    out.Satisfiable ↔ WrittenSatisfiable fs := by
+  let rows := fs.filterMap readLowerFact
+  let base := lowerBase rows
+  let net := network base
+  let caps := rows.filterMap lowerSide
+  change (if Lower.nativeOnly net then
+    if fixedOkay base && Lower.check net caps then
+      some (.projected (fs.map (ProducerCut.rewriteRow cutReady
+        (ProducerCut.blocked cutReady fs) (Lower.construct net))))
+    else some .contradiction
+    else none) = some out at read
+  by_cases native : Lower.nativeOnly net = true
+  · by_cases works : (fixedOkay base && Lower.check net caps) = true
+    · have same : LowerProjection.projected
+          (fs.map (ProducerCut.rewriteRow cutReady (ProducerCut.blocked cutReady fs)
+            (Lower.construct net))) = out := by
+        simpa only [native,ite_true,works,Option.some.injEq] using read
+      subst out
+      obtain ⟨fixed,checked⟩ := Bool.and_eq_true_iff.mp works
+      obtain ⟨a,model,conditions⟩ := (Lower.check_exact net caps native).mp checked
+      have constructed : Model net (Lower.construct net) :=
+        (Lower.construct_exact net ((Lower.native_only_exact net).mp native)).mpr ⟨a,model⟩
+      have ⟨small,large⟩ := Lower.extremal model
+      have upheld : ∀ f ∈ caps, f.holds (Lower.construct net) :=
+        fun f seen => Lower.side_monotone net a small large f (conditions f seen)
+      have ⟨compatible,holds⟩ := lower_rows_backward rows (Lower.construct net) fixed constructed upheld
+      change WrittenSatisfiable (fs.map _) ↔ WrittenSatisfiable fs
+      apply (ProducerCut.cut_exact cutReady fs (Lower.construct net) compatible
+        ((projected_input_exact _ _).mp holds) ?_).symm
+      intro old coherent valid
+      have readyProof : ∀ r ∈ rows, r.holds old :=
+        (projected_input_exact _ _).mpr (fun f used _ => valid f used)
+      have oldmodel := (lower_rows_forward rows old ⟨coherent,readyProof⟩).2.1
+      exact (Lower.extremal oldmodel).1
+    · have same : LowerProjection.contradiction = out := by
+        simpa [native,works] using read
+      subst out
+      change False ↔ WrittenSatisfiable fs
+      refine ⟨False.elim,?_⟩
+      rintro ⟨a,coherent,valid⟩
+      have readyProof : ∀ r ∈ rows, r.holds a :=
+        (projected_input_exact _ _).mpr (fun f used _ => valid f used)
+      obtain ⟨fixed,model,conditions⟩ := lower_rows_forward rows a ⟨coherent,readyProof⟩
+      exact works (Bool.and_eq_true_iff.mpr ⟨fixed,(Lower.check_exact net caps native).mpr
+        ⟨a,model,conditions⟩⟩)
+  · simp [native] at read
+
+#print axioms projectLowerFacts
+#print axioms project_lower_facts_exact
+
+private def decideFlat {n : Nat} (fs : List (Fact n)) : Option Bool :=
+  (decideLowerFacts fs).orElse (fun _ => decideFacts fs)
+
+private theorem decide_flat_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
+    (read : decideFlat fs = some answer) :
+    answer = true ↔ WrittenSatisfiable fs := by
+  cases first : decideLowerFacts fs with
+  | none => exact decide_facts_exact _ _ (by simpa [decideFlat,first] using read)
+  | some v => exact decide_lower_facts_exact _ _ (by simpa [decideFlat,first] using read)
+
+private theorem flatten_satisfiable {n : Nat} (fs : List (Fact n)) :
+    WrittenSatisfiable (fs.flatMap expand) ↔ WrittenSatisfiable fs :=
+  exists_congr fun a => and_congr Iff.rfl (expand_rows_exact a fs)
+
+private def decideAfterProjection {n : Nat} (fs : List (Fact n)) : Option Bool :=
+  match projectLowerFacts fs with
+  | none => none
+  | some .contradiction => some false
+  | some (.projected rows) => decideFlat (rows.flatMap expand)
+
+private theorem projected_decision_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
+    (read : decideAfterProjection fs = some answer) :
+    answer = true ↔ WrittenSatisfiable fs := by
+  cases project : projectLowerFacts fs with
+  | none => simp [decideAfterProjection,project] at read
+  | some kind =>
+    have exactProject := project_lower_facts_exact fs kind project
+    cases kind with
+    | contradiction =>
+      have fix : answer = false := by simpa [decideAfterProjection,project] using read.symm
+      subst answer
+      exact ⟨fun error => False.elim (Bool.false_ne_true error),
+        fun valid => False.elim (exactProject.mpr valid)⟩
+    | projected rows =>
+      have got : decideFlat (rows.flatMap expand) = some answer :=
+        by simpa [decideAfterProjection,project] using read
+      exact (decide_flat_exact _ _ got).trans ((flatten_satisfiable rows).trans exactProject)
+
+/-- Read the native comparison, or project closed providers through
+all exterior open upper endpoints at once. Reading failure
+is distinct from a mathematical contradiction. -/
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
   let rows := fs.flatMap expand
-  (decideLowerFacts rows).orElse (fun _ => decideFacts rows)
+  (decideFlat rows).orElse (fun _ => decideAfterProjection rows)
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
-  have decision : answer = true ↔
-      ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model (fs.flatMap expand) a := by
-    cases first : decideLowerFacts (fs.flatMap expand) with
-    | none => exact decide_facts_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
-    | some v => exact decide_lower_facts_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
-  exact decision.trans (exists_congr fun a => and_congr Iff.rfl (expand_rows_exact a fs))
+  have decision : answer = true ↔ WrittenSatisfiable (fs.flatMap expand) := by
+    cases first : decideFlat (fs.flatMap expand) with
+    | none => exact projected_decision_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
+    | some v => exact decide_flat_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
+  exact decision.trans (flatten_satisfiable fs)
 
 def decide (s : Scheme) : Option Bool :=
   decideNormalizedFacts (facts s)

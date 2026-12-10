@@ -3,10 +3,10 @@
 cycle: 741
 status: running
 started: 2026-12-10T03:30:00Z
-updated: 2026-12-10T03:50:53.271Z
-elapsed_min: 20.89
-activity: Native closed-provider saturation, arbitrary closed ceilings, and exact opposite-cover controls all verified in Lean.
+updated: 2026-12-10T04:00:05.676Z
+elapsed_min: 30.09
+activity: Verified open-arrow and record projection, including source-generated signed controls.
 workspace: goal/ (isolated staging copy)
 last_local_commit: none
-last_verified_code_commit: 5c1b024dbec127565f4cb6c56d9b92a03f390c92
-resume_hint: Keep lower projection and open arrow/record comparisons exact under an exterior mask. Replay this proof from the fixed bytes.
+last_verified_code_commit: 96803c26ec52c6096a12e9829a232bf6e6f05495
+resume_hint: Independently replay the published code, and ensure strictly shrinking cut repetitions are not confused with a candidate budget.
