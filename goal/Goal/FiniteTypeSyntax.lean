@@ -16258,24 +16258,39 @@ private theorem relay_edge_sound {n : Nat} (rows : List (Fact n)) (ws : List (Wr
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
   exact List.contains_iff_mem.mp (List.mem_filter.mp present).2
 
+private def relayMarkerPresent {n : Nat} (state : List (Fin n × Demand)) (j : Fin n) (key : Demand) : Bool :=
+  state.any fun (v,m) => (decide (v.val = j.val)) && decide (m = key)
+
+private theorem relay_marker_present_exact {n : Nat} (state : List (Fin n × Demand)) (j : Fin n) (key : Demand) :
+    relayMarkerPresent state j key = true ↔ (j,key) ∈ state := by
+  constructor
+  · intro found
+    obtain ⟨⟨v,m⟩,mem,ok⟩ := List.any_eq_true.mp found
+    obtain ⟨left,right⟩ := Bool.and_eq_true_iff.mp ok
+    have hv : v = j := Fin.ext (of_decide_eq_true left)
+    have hm : m = key := of_decide_eq_true right
+    simpa only [hv,hm] using mem
+  · intro mem
+    exact List.any_eq_true.mpr ⟨(j,key),mem,by simp⟩
+
 /-- These are genuine call cycles, not propagation cycles. A vertex
 must have rows proving its coherence and admission of its own offer. -/
 private def relayCycle {n : Nat} (rows : List (Fact n)) : Bool :=
   let ws := writtenRelays rows
   let edges := relayEdges rows ws
   let state := directClosure edges (fun i => [.nominal i.val])
-  edges.any fun (i,j) => state.contains (j,.nominal i.val)
+  edges.any fun (i,j) => relayMarkerPresent state j (.nominal i.val)
 
 private theorem written_relay_cycle_impossible {n : Nat} (rows : List (Fact n))
     (a : Assignment n) (valid : Model rows a) (found : relayCycle rows = true) : False := by
   let ws := writtenRelays rows
   let edges := relayEdges rows ws
   let seeds : Fin ws.length → List Demand := fun i => [.nominal i.val]
-  change (edges.any fun (i,j) => (directClosure edges seeds).contains (j,.nominal i.val)) = true at found
+  change (edges.any fun (i,j) => relayMarkerPresent (directClosure edges seeds) j (.nominal i.val)) = true at found
   obtain ⟨⟨i,j⟩,real,closed⟩ := List.any_eq_true.mp found
   have here : Ty.nominal i.val ∈ directNeeds edges seeds j := by
     apply List.mem_filterMap.mpr
-    exact ⟨(j,.nominal i.val),List.contains_iff_mem.mp closed,by simp⟩
+    exact ⟨(j,.nominal i.val),(relay_marker_present_exact _ _ _).mp closed,by simp⟩
   obtain ⟨root,back,inSeed⟩ := (direct_needs_exact _ _ _ _).mp here
   have rootEq : i = root := Fin.ext (Ty.nominal.inj (List.mem_singleton.mp inSeed))
   subst root
