@@ -1932,4 +1932,52 @@ theorem complete_common_planned_lambda (env : Env) (body prepared : Expr) (packe
   obtain ⟨u,instanceOf,below⟩ := returned_is_principal env (.lam body) result returned target typed
   exact ⟨result,u,returned,instanceOf,below⟩
 
+/-- For the actual cached mixed emitter, a definitive result from the same
+common checker is enough at the original public lambda. Coverage produces
+the finite model of the emitted rows; solver success is not an assumption
+on either the prepared term or the prioritized source path. -/
+theorem complete_common_mixed_planned_lambda (env : Env) (body prepared : Expr)
+    (packet : Lexical.Packet (MixedMono.bodyWidth env prepared))
+    (plan : ExtendedRewrite.Plan env.locals.length (.lam body) prepared)
+    (emitted : (MixedMono.lexicalEmission env prepared).result = some packet)
+    (ready : CommonDecides ⟨MixedMono.bodyWidth env prepared,packet.bounds,packet.body⟩)
+    (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ result u, Impl.infer env (.lam body) = .ok result ∧ result.Instance u ∧ Subtype u target := by
+  let s : Scheme := ⟨MixedMono.bodyWidth env prepared,packet.bounds,packet.body⟩
+  have live := AliasVariables.signaturesLive env.enums env.locals
+  have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length (.lam body) prepared := by
+    simpa only [List.length_map] using plan
+  have moved : Typing env prepared target :=
+    (ExtendedRewrite.readback env.enums _ live sized target).mp typed
+  have old : MixedMono.emit env (MixedMono.bank env prepared) [] 0 prepared = some packet :=
+    (MixedMono.lexicalEmission_original env prepared).symm.trans emitted
+  let base : Lexical.Assignment (MixedMono.bodyWidth env prepared) := fun _ _ => .any
+  have stable : MixedMono.FrameStability [] base 0 := by
+    intro _ _ _ _ _ absent
+    exact False.elim (List.not_mem_nil absent)
+  obtain ⟨a,model,low⟩ := MixedMono.covers (MixedMono.bank env prepared)
+    (MixedMono.bodyWidth env prepared) (MixedMono.bankEnough env prepared) moved
+    [] [] base 0 0 packet (MixedMono.ScopeAt.base) (Nat.le_refl _) Intro.anyCompatible stable old True.intro
+  have closed : packet.needs = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro need used
+    obtain ⟨_,impossible,_⟩ := model.needs need used
+    simp at impossible
+  have present : s.Instance (packet.body.subst a) :=
+    ⟨a,model.compatible,fun b mem => by cases b <;> exact model.bounds _ mem,rfl⟩
+  have definite := common_decides_witness s ready ⟨_,present⟩
+  have ranPrepared : MixedMono.runLexical env prepared = some s := by
+    simp [MixedMono.runLexical,old,closed,s,definite]
+  obtain ⟨chosen,ran⟩ :=
+    AliasRoutes.lexical_succeeds_of_planned_lambda env body prepared s plan ranPrepared
+  have accepted : ∃ result, Impl.infer env (.lam body) = .ok result := by
+    cases fast : Impl.inferFast env (.lam body) with
+    | ok old => exact ⟨old,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error _ => exact ⟨chosen,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast,ran])⟩
+  obtain ⟨result,returned⟩ := accepted
+  obtain ⟨u,instanceOf,below⟩ := returned_is_principal env (.lam body) result returned target typed
+  exact ⟨result,u,returned,instanceOf,below⟩
+
+#print axioms complete_common_mixed_planned_lambda
+
 end Yulang.Goal.ApplyPrincipal

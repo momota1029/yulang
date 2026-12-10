@@ -474,7 +474,7 @@ def SourceVerdict.scheme? : SourceVerdict → Option Scheme
 second source recognizer before accepting a negative decision. A failed
 witness candidate remains inconclusive. -/
 def inspectLexical (env : Env) (source : Expr) : SourceVerdict :=
-  match emit (n := bodyWidth env source) env (bank env source) [] 0 source with
+  match (lexicalEmission env source).result with
   | none => .inconclusive
   | some p =>
     if p.needs.isEmpty then

@@ -1,4 +1,5 @@
 import Goal.MixedMonoCoverage
+import Goal.ExprEquality
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -885,5 +886,961 @@ theorem layoutCompact_exact_source {n : Nat} {env : Env} (root : BoundedRoot)
       start target saved source initial before baseOK currentOK currentKept stable scope compiled _ room).trans
       (compactOpenSites_source env ctx source sites)
 
+
+end Yulang.Goal.MixedMono
+
+
+namespace Yulang.Goal.MixedMono
+
+
+open Lexical
+
+namespace Reemit
+
+abbrev ty {n : Nat} (move : Fin n → Fin n) {p : Polarity} (t : Ty (Fin n) p) :=
+  t.subst (fun _ i => .param (move i))
+abbrev rowTy {n : Nat} (move : Fin n → Fin n) {p : Polarity} (t : RecordTy (Fin n) p) :=
+  t.subst (fun _ i => .param (move i))
+
+def need {n : Nat} (move : Fin n → Fin n) (k : Need n) : Need n := (k.1,ty move k.2)
+def frame {n : Nat} (move : Fin n → Fin n) : Frame n → Frame n
+  | .mono t => .mono (ty move t)
+  | .input k => .input k
+  | .encoded s => .encoded s
+  | .bounded s => .bounded s
+  | .captured k j => .captured k j
+
+def packet {n : Nat} (move : Fin n → Fin n) (p : Packet n) : Packet n :=
+  ⟨ty move p.body,p.bounds.map (Apply.mapBound move),p.needs.map (need move)⟩
+
+def rows {n : Nat} (move : Fin n → Fin n) (p : RowPacket n) : RowPacket n :=
+  ⟨rowTy move p.shape,p.bounds.map (Apply.mapBound move),p.needs.map (need move)⟩
+
+def Window {n : Nat} (move : Fin n → Fin n) (a b w : Nat) : Prop :=
+  ∀ i : Fin n, a ≤ i.val → i.val < a+w → (move i).val+a=i.val+b
+
+theorem subWindow {n : Nat} {move : Fin n → Fin n} {a b w : Nat}
+    (main : Window move a b w) (skip small : Nat) (fits : skip+small≤w) :
+    Window move (a+skip) (b+skip) small := by
+  intro i lo hi
+  have h := main i (by omega) (by omega)
+  omega
+
+theorem firstWindow {n : Nat} {move : Fin n → Fin n} {a b w z : Nat}
+    (main : Window move a b w) (small : z≤w) : Window move a b z :=
+  fun i lo hi => main i lo (by omega)
+
+theorem atSlot {n : Nat} {move : Fin n → Fin n} {a b w : Nat}
+    (main : Window move a b w) (k : Nat) (inWin : k<w) (old : a+k<n) (new : b+k<n) :
+    move ⟨a+k,old⟩ = ⟨b+k,new⟩ := by
+  apply Fin.ext
+  have h := main ⟨a+k,old⟩ (by simp) (by change a+k<a+w; omega)
+  change (move ⟨a+k,old⟩).val=b+k
+  change (move ⟨a+k,old⟩).val+a=(a+k)+b at h
+  omega
+
+theorem packet_mapOpen {n : Nat} (move : Fin n → Fin n) (p : Packet n) :
+    packet move p = mapOpen move 0 p := by
+  cases p
+  simp [packet,mapOpen,need]
+
+@[simp] private theorem frame_shift {n : Nat} (move : Fin n → Fin n) (f : Frame n) :
+    frame move f.shift = (frame move f).shift := by cases f <;> rfl
+
+@[simp] private theorem map_push {n : Nat} (move : Fin n → Fin n) (fs : List (Frame n)) :
+    (pushInput fs).map (frame move) = pushInput (fs.map (frame move)) := by
+  simp only [pushInput,List.map_cons,List.map_map,Function.comp_def,frame_shift] <;> rfl
+
+@[simp] private theorem frame_flag {n : Nat} (move : Fin n → Fin n) (f : Frame n) :
+    (frame move f).isInput = f.isInput := by cases f <;> rfl
+
+@[simp] private theorem demandRoot_map {n : Nat} (move : Fin n → Fin n)
+    (fs : List (Frame n)) (e : Expr) : demandRoot (fs.map (frame move)) e = demandRoot fs e := by
+  unfold demandRoot
+  cases FieldDemand.root e <;> try rfl
+  rename_i i
+  simp only [List.getElem?_map]
+  cases fs[i]? with
+  | none => rfl
+  | some f => cases f <;> rfl
+
+@[simp] private theorem capture_map {n : Nat} (move : Fin n → Fin n)
+    (fs : List (Frame n)) (e : Expr) : captureProbe (fs.map (frame move)) e = captureProbe fs e := by
+  unfold captureProbe
+  cases CapturedConstant.split e with
+  | none => rfl
+  | some use =>
+    obtain ⟨k,i⟩ := use
+    change (if 0<k ∧ k≤i then _ else none) = (if 0<k ∧ k≤i then _ else none)
+    by_cases h : 0<k ∧ k≤i
+    · simp only [ite_eq_left h,List.getElem?_map]
+      cases fs[i-k]? with
+      | none => rfl
+      | some f => cases f <;> rfl
+    · simp [h]
+
+private theorem value_map {n : Nat} (move : Fin n → Fin n) (env : Env)
+    (bank : Nat) (fs : List (Frame n)) (e : Expr) :
+    valueFrame env bank (fs.map (frame move)) e = (valueFrame env bank fs e).map (frame move) := by
+  simp only [valueFrame,capture_map]
+  cases ClosedValues.encode env e with
+  | none => simp [Option.map_map,Function.comp_def,frame]
+  | some sig => by_cases h : sig.parameters≤bank <;> simp [h,frame]
+
+private theorem lit_ty {n : Nat} (move : Fin n → Fin n) (v : Literal) :
+    ty move (Intro.literalBody v : Ty (Fin n) .producer) = Intro.literalBody v := by cases v <;> rfl
+
+private theorem here_map {n : Nat} (move : Fin n → Fin n) (ns : List (Need n)) :
+    here (ns.map (need move)) = (here ns).map (ty move) := by
+  induction ns with
+  | nil => rfl
+  | cons q qs ih =>
+    obtain ⟨k,d⟩ := q
+    cases k <;> simp [here,need] at ih ⊢ <;> simp [ih]
+
+private theorem outer_map {n : Nat} (move : Fin n → Fin n) (ns : List (Need n)) :
+    outer (ns.map (need move)) = (outer ns).map (need move) := by
+  induction ns with
+  | nil => rfl
+  | cons q qs ih =>
+    obtain ⟨k,d⟩ := q
+    cases k <;> simp [outer,need] at ih ⊢ <;> simp [ih]
+
+private theorem meet_map {n : Nat} (move : Fin n → Fin n) (ns : List (Ty (Fin n) .demand)) :
+    meet (ns.map (ty move)) = ty move (meet ns) := by
+  induction ns with
+  | nil => rfl
+  | cons q qs ih =>
+    cases qs with
+    | nil => rfl
+    | cons t ts =>
+      change Ty.inter (ty move q) (meet ((t::ts).map (ty move))) = ty move (.inter q (meet (t::ts)))
+      rw [ih]
+      rfl
+
+private def abs {n : Nat} (p : Packet n) : Packet n :=
+    ⟨.arrow (meet (here p.needs)) p.body,p.bounds,outer p.needs⟩
+
+private theorem abs_map {n : Nat} (move : Fin n → Fin n) (p : Packet n) :
+    abs (packet move p) = packet move (abs p) := by
+  simp only [abs,packet,here_map,outer_map,meet_map]
+  rfl
+
+private theorem pull_map {n : Nat} (move : Fin n → Fin n) (e : Expr) (d : Ty (Fin n) .demand) :
+    ty move (FieldDemand.pull e d) = FieldDemand.pull e (ty move d) := by
+  cases e <;> try rfl
+  case field source label =>
+    exact pull_map move source (.record (.cons label d .nil))
+termination_by sizeOf e
+decreasing_by simp_wf; omega
+
+private theorem call_map {n : Nat} (move : Fin n → Fin n) (fn : Packet n) (i o : Fin n)
+    (bs : List (Bound (Fin n))) (ns : List (Need n)) :
+    call (packet move fn) (move i) (move o) (bs.map (Apply.mapBound move)) (ns.map (need move)) =
+      packet move (call fn i o bs ns) := by
+  simp [call,packet,Apply.mapBound,Ty.subst,List.map_append]
+
+private theorem proj_map {n : Nat} (move : Fin n → Fin n) (label : Nat) (i : Fin n)
+    (p : Packet n) :
+    projection label (move i) (packet move p) = packet move (projection label i p) := by
+  simp [projection,packet,Apply.mapBound,Ty.subst,RecordTy.subst]
+
+private theorem row_cons_map {n : Nat} (move : Fin n → Fin n) (l : Nat) (p : Packet n) (ps : RowPacket n) :
+    rowCons l (packet move p) (rows move ps) = rows move (rowCons l p ps) := by
+  simp [rowCons,rows,packet,RecordTy.subst,List.map_append]
+
+private theorem row_value_map {n : Nat} (move : Fin n → Fin n) (p : RowPacket n) :
+    (rows move p).asValue = packet move p.asValue := rfl
+
+private theorem let_map {n : Nat} (move : Fin n → Fin n) (p q : Packet n) :
+    joinLet (packet move p) (packet move q) = packet move (joinLet p q) := by
+  simp [joinLet,packet,List.map_append]
+
+private theorem renamed_map {n : Nat} (move : Fin n → Fin n) (sig : Signature)
+    (a b w : Nat) (win : Window move a b w) (fits : sig.parameters≤w)
+    (old : a+sig.parameters≤n) (new : b+sig.parameters≤n) :
+    ty move (renamedSignature sig a old) = renamedSignature sig b new := by
+  unfold ty renamedSignature
+  rw [Intro.subst_comp]
+  congr 1
+  funext p i
+  have inside := i.isLt
+  exact congrArg Ty.param (atSlot win i.val (by omega) (by omega) (by omega))
+
+private theorem bound_map {n : Nat} (move : Fin n → Fin n) (rhs : Scheme)
+    (a b w : Nat) (win : Window move a b w) (fits : rhs.parameters≤w)
+    (old : a+rhs.parameters≤n) (new : b+rhs.parameters≤n) :
+    packet move (boundedPacket rhs a old) = boundedPacket rhs b new := by
+  have names : (fun i => move (boundedShift a old i)) = boundedShift b new := by
+    funext i
+    have inside := i.isLt
+    exact atSlot win i.val (by omega) (by omega) (by omega)
+  have comp {p : Polarity} (t : Ty (Fin rhs.parameters) p) :
+      ty move (t.subst (fun _ i => .param (boundedShift a old i))) =
+        t.subst (fun _ i => .param (boundedShift b new i)) := by
+    unfold ty
+    rw [Intro.subst_comp]
+    change t.subst (fun _ i => .param ((fun j => move (boundedShift a old j)) i)) = _
+    rw [names]
+  change Packet.mk _ _ [] = Packet.mk _ _ []
+  congr 1
+  · exact comp rhs.body
+  · simp only [boundedPacket,List.map_map,Function.comp_def]
+    apply List.map_congr_left
+    intro z _
+    cases z <;> simp only [Apply.mapBound,comp]
+
+private theorem constant_ty {n : Nat} (move : Fin n → Fin n) (k : Nat) (t : Ty (Fin n) .producer) :
+    ty move (CapturedConstant.constantType k t) = CapturedConstant.constantType k (ty move t) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    change Ty.arrow .any (ty move (CapturedConstant.constantType k t)) = _
+    exact congrArg (Ty.arrow .any) ih
+
+private theorem variable_emit {n : Nat} (move : Fin n → Fin n) (env : Env) (bank : Nat)
+    (cap : ∀ s ∈ env.locals, s.parameters≤bank) (fs : List (Frame n)) (a b i : Nat)
+    (old : a+max 1 bank≤n) (new : b+max 1 bank≤n)
+    (win : Window move a b (max 1 bank)) :
+    emit env bank (fs.map (frame move)) b (.var i) =
+        (emit env bank fs a (.var i)).map (packet move) := by
+  have ba : a<n := by omega
+  have bb : b<n := by omega
+  have hd : move ⟨a,ba⟩ = ⟨b,bb⟩ := by
+    simpa only [Nat.add_zero] using atSlot win 0 (by omega) (by omega) (by omega)
+  simp only [emit,List.getElem?_map]
+  cases seen : fs[i]? with
+  | none =>
+    simp only [Option.map_none,List.length_map]
+    cases global : env.locals[i-fs.length]? with
+    | none => rfl
+    | some sig =>
+      have strong := cap sig (List.mem_of_getElem? global)
+      have left : a+sig.parameters≤n := by omega
+      have right : b+sig.parameters≤n := by omega
+      simp only [dite_eq_left left,dite_eq_left right,Option.map_some]
+      change (some ⟨renamedSignature sig b right,[],[]⟩ : Option (Packet n)) =
+        some ⟨ty move (renamedSignature sig a left),[],[]⟩
+      rw [renamed_map move sig a b _ win (by omega) left right]
+  | some f =>
+    cases f with
+    | input j =>
+      simp [frame,ba,bb,packet,need,Ty.subst,hd]
+    | captured k j =>
+      simp [frame,ba,bb,packet,need,constant_ty,Ty.subst,hd]
+    | mono t => rfl
+    | encoded sig =>
+      by_cases h : sig.parameters≤bank
+      · have left : a+sig.parameters≤n ∧ sig.parameters≤bank := ⟨by omega,h⟩
+        have right : b+sig.parameters≤n ∧ sig.parameters≤bank := ⟨by omega,h⟩
+        simp only [Option.map_some,frame,dite_eq_left left,dite_eq_left right]
+        change (some ⟨renamedSignature sig b right.1,[],[]⟩ : Option (Packet n)) =
+          some ⟨ty move (renamedSignature sig a left.1),[],[]⟩
+        rw [renamed_map move sig a b _ win (by omega) left.1 right.1]
+      · simp [frame,h]
+    | bounded s =>
+      by_cases h : s.parameters≤bank
+      · have left : a+s.parameters≤n ∧ s.parameters≤bank := ⟨by omega,h⟩
+        have right : b+s.parameters≤n ∧ s.parameters≤bank := ⟨by omega,h⟩
+        simp only [Option.map_some,frame,dite_eq_left left,dite_eq_left right]
+        rw [bound_map move s a b _ win (by omega) left.1 right.1]
+      · simp [frame,h]
+
+private def At {n : Nat} (env : Env) (bank : Nat) (move : Fin n → Fin n) (e : Expr) : Prop :=
+  ∀ (fs : List (Frame n)) (a b : Nat),
+    a+width bank e≤n → b+width bank e≤n →
+    Window move a b (width bank e) →
+    emit env bank (fs.map (frame move)) b e = (emit env bank fs a e).map (packet move)
+
+private def RowsAt {n : Nat} (env : Env) (bank : Nat) (move : Fin n → Fin n)
+    (es : List (Nat × Expr)) : Prop :=
+  ∀ (fs : List (Frame n)) (a b : Nat),
+    a+widths bank es≤n → b+widths bank es≤n →
+    Window move a b (widths bank es) →
+    emitRows env bank (fs.map (frame move)) b es = (emitRows env bank fs a es).map (rows move)
+
+private def ArmsAt {n : Nat} (env : Env) (bank : Nat) (move : Fin n → Fin n)
+    (es : List (Pattern × Expr)) : Prop :=
+  ∀ (fs : List (Frame n)) (mode : Option Nat) (root : Ty (Fin n) .producer) (a b : Nat),
+    a+armWidths bank es≤n → b+armWidths bank es≤n →
+    Window move a b (armWidths bank es) →
+    emitArms env bank (fs.map (frame move)) mode (ty move root) b es =
+      (emitArms env bank fs mode root a es).map (packet move)
+private theorem closed_ty {n : Nat} (move : Fin n → Fin n) (t : MonoTy) :
+    ty move (MonomorphicCtor.liftClosed t) = MonomorphicCtor.liftClosed t := by
+  unfold ty MonomorphicCtor.liftClosed
+  rw [Intro.subst_comp]
+  congr 1
+  funext _ i
+  exact nomatch i
+
+private theorem codes_map {n : Nat} (move : Fin n → Fin n) (code : List (Option MonoTy))
+    (t : Ty (Fin n) .producer) :
+    (codeFrames t code).map (frame move) = codeFrames (ty move t) code := by
+  induction code with
+  | nil => rfl
+  | cons s ss ih =>
+    change frame move (.mono (s.elim t MonomorphicCtor.liftClosed)) ::
+      (codeFrames t ss).map (frame move) =
+      .mono (s.elim (ty move t) MonomorphicCtor.liftClosed) :: codeFrames (ty move t) ss
+    rw [ih]
+    cases s with
+    | none => rfl
+    | some q => simp [frame,closed_ty]
+
+private theorem union_map {n : Nat} (move : Fin n → Fin n) (p q : Packet n) :
+    unionArms (packet move p) (packet move q) = packet move (unionArms p q) := by
+  simp [unionArms,packet,List.map_append,Ty.subst]
+
+private theorem case_map {n : Nat} (move : Fin n → Fin n) (m : Option Nat) (p q : Packet n) :
+    casePacket m (packet move p) (packet move q) = packet move (casePacket m p q) := by
+  cases m with
+  | none => exact let_map move p q
+  | some f => simp [casePacket,enumPacket,packet,List.map_append,Apply.mapBound,Ty.subst]
+
+private theorem general_case {n : Nat} (env : Env) (bank : Nat) (move : Fin n → Fin n)
+    (lhs : Expr) (arms : List (Pattern × Expr)) (left : At env bank move lhs)
+    (right : ArmsAt env bank move arms) (fs : List (Frame n)) (a b : Nat)
+    (old : a+width bank lhs+armWidths bank arms≤n) (new : b+width bank lhs+armWidths bank arms≤n)
+    (win : Window move a b (width bank lhs+armWidths bank arms)) :
+    (do
+      let mode ← caseHead env arms
+      let p ← emit env bank (fs.map (frame move)) b lhs
+      let q ← emitArms env bank (fs.map (frame move)) mode p.body (b+width bank lhs) arms
+      some (casePacket mode p q)) =
+    (do
+      let mode ← caseHead env arms
+      let p ← emit env bank fs a lhs
+      let q ← emitArms env bank fs mode p.body (a+width bank lhs) arms
+      some (casePacket mode p q)).map (packet move) := by
+  have l := left fs a b (by omega) (by omega) (firstWindow win (by omega))
+  cases mode : caseHead env arms with
+  | none => rfl
+  | some m =>
+    rw [l]
+    cases lu : emit env bank fs a lhs with
+    | none => rfl
+    | some lp =>
+      have rr := right fs m lp.body (a+width bank lhs) (b+width bank lhs)
+        old new (subWindow win _ _ (Nat.le_refl _))
+      change (do
+        let q ← emitArms env bank (fs.map (frame move)) m (ty move lp.body) (b+width bank lhs) arms
+        some (casePacket m (packet move lp) q)) = (do
+        let q ← emitArms env bank fs m lp.body (a+width bank lhs) arms
+        some (casePacket m lp q)).map (packet move)
+      rw [rr]
+      cases ru : emitArms env bank fs m lp.body (a+width bank lhs) arms with
+      | none => rfl
+      | some rp => exact congrArg some (case_map move m lp rp)
+
+private theorem app_at {n : Nat} (env : Env) (bank : Nat) (move : Fin n → Fin n)
+    (f arg : Expr) (l : At env bank move f) (r : At env bank move arg) :
+    At env bank move (.app f arg) := by
+  intro fs a b old new win
+  change a+(2+width bank f+width bank arg)≤n at old
+  change b+(2+width bank f+width bank arg)≤n at new
+  change Window move a b (2+width bank f+width bank arg) at win
+  have la : a+1<n := by omega
+  have lb : b+1<n := by omega
+  have aIn : a<n := by omega
+  have bIn : b<n := by omega
+  let i : Fin n := ⟨a,aIn⟩
+  let j : Fin n := ⟨a+1,la⟩
+  have mi : move i = ⟨b,bIn⟩ := by
+    simpa only [i,Nat.add_zero] using atSlot win 0 (by omega) (by omega) (by omega)
+  have mj : move j = ⟨b+1,lb⟩ := atSlot win 1 (by omega) la lb
+  have head := l fs (a+2) (b+2) (by omega) (by omega) (subWindow win 2 _ (by omega))
+  simp only [emit,dite_eq_left la,dite_eq_left lb,demandRoot_map,head]
+  cases rec : emit env bank fs (a+2) f with
+  | none => rfl
+  | some fn =>
+    cases mode : demandRoot fs arg with
+    | some pair =>
+      obtain ⟨idx,d⟩ := pair
+      change some (call (packet move fn) ⟨b,bIn⟩ ⟨b+1,lb⟩ [] [(d,FieldDemand.pull arg (.param ⟨b,bIn⟩))]) =
+        some (packet move (call fn i j [] [(d,FieldDemand.pull arg (.param i))]))
+      apply congrArg some
+      rw [←mi,←mj]
+      have eq := call_map move fn i j [] [(d,FieldDemand.pull arg (.param i))]
+      simpa only [List.map_nil,List.map_cons,need,pull_map,Ty.subst] using eq
+    | none =>
+      have flags : (fs.map (frame move)).map Frame.isInput = fs.map Frame.isInput := by
+        simp only [List.map_map,Function.comp_def,frame_flag]
+      rw [flags]
+      by_cases tail : tailInput (fs.map Frame.isInput) arg = true
+      · simp [tail]
+      · have right := r fs (a+2+width bank f) (b+2+width bank f) (by omega) (by omega)
+          (by simpa only [Nat.add_assoc] using subWindow win (2+width bank f) (width bank arg) (by omega))
+        simp only [tail,Bool.false_eq_true,ite_false,right]
+        cases ar : emit env bank fs (a+2+width bank f) arg with
+        | none => rfl
+        | some q =>
+          change some (call (packet move fn) ⟨b,bIn⟩ ⟨b+1,lb⟩
+            (.accepts (ty move q.body) (.param ⟨b,bIn⟩)::(q.bounds.map (Apply.mapBound move)))
+            (q.needs.map (need move))) =
+            some (packet move (call fn i j (.accepts q.body (.param i)::q.bounds) q.needs))
+          apply congrArg some
+          rw [←mi,←mj]
+          exact call_map move fn i j (.accepts q.body (.param i)::q.bounds) q.needs
+
+/-- A second compilation of the original source changes only the indices of its
+fresh allocation window and the explicitly mapped mono references. Bounds,
+pending binder demands, and fallback (including failure) agree exactly. -/
+theorem emit_map {n : Nat} (env : Env) (bank : Nat) (move : Fin n → Fin n)
+    (cap : ∀ s ∈ env.locals, s.parameters≤bank) (source : Expr) :
+    At env bank move source := by
+  apply Expr.rec (motive_1 := At env bank move)
+    (motive_2 := RowsAt env bank move)
+    (motive_3 := fun arms => (∀ item ∈ arms, At env bank move item.2) ∧ ArmsAt env bank move arms)
+    (motive_4 := fun row => At env bank move row.2)
+    (motive_5 := fun arm => At env bank move arm.2) (t := source)
+  case lit =>
+    intro v fs a b _ _ _
+    cases v <;> rfl
+  case var =>
+    intro i fs a b old new win
+    exact variable_emit move env bank cap fs a b i old new win
+  case lam =>
+    intro body ih fs a b old new win
+    have branch := ih (pushInput fs) a b old new win
+    rw [map_push] at branch
+    simp only [emit,branch]
+    cases h : emit env bank (pushInput fs) a body with
+    | none => rfl
+    | some p => exact congrArg some (abs_map move p)
+  case app => exact app_at env bank move
+  case letE =>
+    intro rhs body rhsIH bodyIH fs a b old new win
+    change a+(width bank rhs+width bank body)≤n at old
+    change b+(width bank rhs+width bank body)≤n at new
+    change Window move a b (width bank rhs+width bank body) at win
+    by_cases yes : rhs.isValue = true
+    · simp only [emit,yes,ite_true,value_map]
+      cases code : valueFrame env bank fs rhs with
+      | none => rfl
+      | some f =>
+        exact bodyIH (f::fs) a b (by omega) (by omega) (firstWindow win (by omega))
+    · have l := rhsIH fs a b (by omega) (by omega) (firstWindow win (by omega))
+      simp only [emit,yes,l]
+      cases p : emit env bank fs a rhs with
+      | none => rfl
+      | some lp =>
+        have r := bodyIH (.mono lp.body::fs) (a+width bank rhs) (b+width bank rhs)
+          (by omega) (by omega) (subWindow win _ _ (Nat.le_refl _))
+        change ((emit env bank (.mono (ty move lp.body)::fs.map (frame move)) (b+width bank rhs) body).map
+          (joinLet (packet move lp))) = ((emit env bank (.mono lp.body::fs) (a+width bank rhs) body).map
+          (joinLet lp)).map (packet move)
+        change (emit env bank (.mono (ty move lp.body)::fs.map (frame move)) (b+width bank rhs) body) = _ at r
+        rw [r]
+        cases q : emit env bank (.mono lp.body::fs) (a+width bank rhs) body with
+        | none => rfl
+        | some rp => exact congrArg some (let_map move lp rp)
+  case record =>
+    intro es ih fs a b old new win
+    simp only [emit,ih fs a b old new win]
+    cases h : emitRows env bank fs a es with
+    | none => rfl
+    | some r => exact congrArg some (row_value_map move r)
+  case field =>
+    intro src lab ih fs a b old new win
+    change a+(1+width bank src)≤n at old
+    change b+(1+width bank src)≤n at new
+    change Window move a b (1+width bank src) at win
+    have ha : a<n := by omega
+    have hb : b<n := by omega
+    have m : move ⟨a,ha⟩ = ⟨b,hb⟩ := by
+      simpa only [Nat.add_zero] using atSlot win 0 (by omega) (by omega) (by omega)
+    have ss := ih fs (a+1) (b+1) (by omega) (by omega) (subWindow win 1 _ (Nat.le_refl _))
+    simp only [emit,dite_eq_left ha,dite_eq_left hb,ss,←m]
+    cases e : emit env bank fs (a+1) src with
+    | none => rfl
+    | some p => exact congrArg some (proj_map move lab ⟨a,ha⟩ p)
+  case ctor =>
+    intro famil tag fs a b _ _ _
+    simp only [emit]
+    cases h : MonomorphicCtor.code env famil tag with
+    | none => rfl
+    | some t =>
+      change (some ⟨MonomorphicCtor.liftClosed t,[],[]⟩ : Option (Packet n)) =
+        some ⟨ty move (MonomorphicCtor.liftClosed t),[],[]⟩
+      rw [closed_ty]
+  case caseE =>
+    intro lhs arms left right fs a b old new win
+    have h1 : a+width bank lhs+armWidths bank arms≤n := by simpa only [width,Nat.add_assoc] using old
+    have h2 : b+width bank lhs+armWidths bank arms≤n := by simpa only [width,Nat.add_assoc] using new
+    have ready : Window move a b (width bank lhs+armWidths bank arms) := win
+    have general := general_case env bank move lhs arms left right.2 fs a b h1 h2 ready
+    cases arms with
+    | nil => exact general
+    | cons head tail =>
+      obtain ⟨pat,body⟩ := head
+      cases tail with
+      | cons more rest => cases pat <;> exact general
+      | nil =>
+        have bodyIH := right.1 (pat,body) List.mem_cons_self
+        have l := left fs a b (by simp [armWidths] at h1; omega) (by simp [armWidths] at h2; omega)
+          (firstWindow ready (by omega))
+        have h1' : a+width bank lhs+width bank body≤n := by simpa [armWidths] using h1
+        have h2' : b+width bank lhs+width bank body≤n := by simpa [armWidths] using h2
+        have parts : Window move (a+width bank lhs) (b+width bank lhs) (width bank body) :=
+          subWindow ready _ _ (by simp [armWidths])
+        cases pat with
+        | ctor fam tag k => exact general
+        | wildcard =>
+          simp only [emit,l]
+          cases lt : emit env bank fs a lhs with
+          | none => rfl
+          | some lp =>
+            simp only [Option.map_some,bodyIH fs _ _ h1' h2' parts]
+            cases rt : emit env bank fs (a+width bank lhs) body with
+            | none => rfl
+            | some rp => exact congrArg some (let_map move lp rp)
+        | bind =>
+          simp only [emit,l]
+          cases lt : emit env bank fs a lhs with
+          | none => rfl
+          | some lp =>
+            simp only [Option.map_some]
+            have r := bodyIH (.mono lp.body::fs) _ _ h1' h2' parts
+            change emit env bank (.mono (ty move lp.body)::fs.map (frame move)) (b+width bank lhs) body = _ at r
+            change ((emit env bank (.mono (ty move lp.body)::fs.map (frame move)) (b+width bank lhs) body).map
+              (joinLet (packet move lp))) = _
+            rw [r]
+            cases rt : emit env bank (.mono lp.body::fs) (a+width bank lhs) body with
+            | none => rfl
+            | some rp => exact congrArg some (let_map move lp rp)
+  case nil => intro fs a b _ _ _; rfl
+  case cons =>
+    intro h rest left right fs a b old new win
+    obtain ⟨lab,term⟩ := h
+    change At env bank move term at left
+    change a+(width bank term+widths bank rest)≤n at old
+    change b+(width bank term+widths bank rest)≤n at new
+    change Window move a b (width bank term+widths bank rest) at win
+    have l := left fs a b (by omega) (by omega) (firstWindow win (by omega))
+    have r := right fs (a+width bank term) (b+width bank term) (by omega) (by omega)
+      (subWindow win _ _ (Nat.le_refl _))
+    simp only [emitRows,l,r]
+    cases p : emit env bank fs a term with
+    | none => rfl
+    | some head =>
+      cases q : emitRows env bank fs (a+width bank term) rest with
+      | none => rfl
+      | some tail => exact congrArg some (row_cons_map move lab head tail)
+  case mk => intro _ _ ih; exact ih
+  case nil =>
+    exact ⟨fun item h => False.elim (List.not_mem_nil h),by intro fs mode root a b _ _ _; rfl⟩
+  case cons =>
+    intro h rest left right
+    constructor
+    · intro item mem
+      rcases List.mem_cons.mp mem with same | later
+      · subst item; exact left
+      · exact right.1 item later
+    · intro fs mode root a b old new win
+      obtain ⟨pat,term⟩ := h
+      change At env bank move term at left
+      change a+(width bank term+armWidths bank rest)≤n at old
+      change b+(width bank term+armWidths bank rest)≤n at new
+      change Window move a b (width bank term+armWidths bank rest) at win
+      have r := right.2 fs mode root (a+width bank term) (b+width bank term)
+        (by omega) (by omega) (subWindow win _ _ (Nat.le_refl _))
+      cases c : armCodes env mode pat with
+      | none => simp [emitArms,c]
+      | some codes =>
+        have l := left (codeFrames root codes++fs) a b (by omega) (by omega) (firstWindow win (by omega))
+        rw [List.map_append,codes_map] at l
+        simp only [emitArms,c,bind,Option.bind,l,r]
+        cases p : emit env bank (codeFrames root codes++fs) a term with
+        | none => rfl
+        | some hd =>
+          cases q : emitArms env bank fs mode root (a+width bank term) rest with
+          | none => rfl
+          | some tl => exact congrArg some (union_map move hd tl)
+  case mk => intro _ _ ih; exact ih
+
+#print axioms emit_map
+
+theorem relocate_window {n : Nat} (a b w : Nat) (new : b+w≤n) :
+    Window (relocateOpen a w b new) a b w := by
+  intro i lo hi
+  have owned : a≤i.val ∧ i.val<a+w := ⟨lo,hi⟩
+  simp only [relocateOpen,dite_eq_left owned]
+  change b+(i.val-a)+a=i.val+b
+  omega
+
+/-- A stored packet may be read at any disjoint fresh position as long as
+its captured mono references are preserved by the relocation. The
+equation also covers overlapping positions (for syntactic readback);
+semantic independence of multiple uses still needs disjoint positions. -/
+theorem read_exact {n : Nat} (env : Env) (bank : Nat)
+    (cap : ∀ s ∈ env.locals, s.parameters≤bank) (fs : List (Frame n))
+    (a b : Nat) (e : Expr) (old : a+width bank e≤n) (new : b+width bank e≤n)
+    (stable : fs.map (frame (relocateOpen a (width bank e) b new)) = fs) :
+    (compileOpen env bank fs a e).bind (fun template => template.read b 0) =
+      emit env bank fs b e := by
+  have eq := emit_map env bank (relocateOpen a (width bank e) b new) cap e
+    fs a b old new (relocate_window a b _ new)
+  rw [stable] at eq
+  rw [eq]
+  unfold compileOpen
+  cases hit : emit env bank fs a e with
+  | none => rfl
+  | some p =>
+    change (if room : b+width bank e≤n then
+      some (mapOpen (relocateOpen a (width bank e) b room) 0 p) else none) =
+      some (packet (relocateOpen a (width bank e) b new) p)
+    rw [dite_eq_left new,packet_mapOpen]
+
+#print axioms read_exact
+
+end Reemit
+
+
+open Lexical
+
+
+open SharedMonoCoverage LexicalLocality
+
+private def stamp {n : Nat} (base : Assignment n) (limit : Nat) (marker : Bool) : Assignment n :=
+  fun p i => if i.val<limit then base p i else if marker then .int else .unit
+
+private theorem stamp_kept {n : Nat} (base : Assignment n) (limit : Nat) (marker : Bool) :
+    Kept base (stamp base limit marker) limit := by
+  intro p i ok
+  simp [stamp,ok]
+
+-- Two closing substitutions that use different rigid constructors above the
+-- protected prefix distinguish every such occurrence in the authored syntax.
+private theorem fixed_from_syntax {n : Nat} (base : Assignment n) (limit : Nat)
+    (move : Fin n → Fin n) (fixed : ∀ i : Fin n, i.val<limit → move i=i)
+    {p : Polarity} (t : Ty (Fin n) p) :
+    t.subst (stamp base limit true) = t.subst (stamp base limit false) → Reemit.ty move t=t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => t.subst (stamp base limit true) = t.subst (stamp base limit false) →
+      Reemit.ty move t=t)
+    (motive_2 := fun _ t => t.subst (stamp base limit true) = t.subst (stamp base limit false) →
+      Reemit.rowTy move t=t)
+    (t := t)
+  all_goals try (intros; rfl)
+  case param =>
+    intro p i h
+    by_cases below : i.val<limit
+    · change Ty.param (move i) = (@Ty.param (Fin n) p i)
+      rw [fixed i below]
+    · simp [Ty.subst,stamp,below] at h
+  case arrow =>
+    intro p d u left right e
+    simp only [Ty.subst,Ty.arrow.injEq] at e
+    change Ty.arrow (Reemit.ty move d) (Reemit.ty move u) = _
+    rw [left e.1,right e.2]
+  case union =>
+    intro a b left right e
+    simp only [Ty.subst,Ty.union.injEq] at e
+    change Ty.union (Reemit.ty move a) (Reemit.ty move b) = _
+    rw [left e.1,right e.2]
+  case inter =>
+    intro a b left right e
+    simp only [Ty.subst,Ty.inter.injEq] at e
+    change Ty.inter (Reemit.ty move a) (Reemit.ty move b) = _
+    rw [left e.1,right e.2]
+  case record =>
+    intro p row ih e
+    simp only [Ty.subst,Ty.record.injEq] at e
+    change Ty.record (Reemit.rowTy move row) = _
+    rw [ih e]
+  case cons =>
+    intro p label t rows ih tail e
+    simp only [RecordTy.subst,RecordTy.cons.injEq,true_and] at e
+    change RecordTy.cons label (Reemit.ty move t) (Reemit.rowTy move rows) = _
+    rw [ih e.1,tail e.2]
+
+/-- Existing semantic frame locality forces exact syntactic invariance under
+freshening only slots outside the protected prefix. No runtime comparison
+of captured types is needed for frames reached by the old emitter. -/
+theorem frame_map_of_stability {n : Nat} {fs : List (Frame n)} {base : Assignment n} {limit : Nat}
+    (h : FrameStability fs base limit) (move : Fin n → Fin n)
+    (fixed : ∀ i : Fin n, i.val<limit → move i=i) :
+    fs.map (Reemit.frame move) = fs := by
+  have seen := h (stamp base limit true) (stamp base limit false)
+    (stamp_kept base limit true) (stamp_kept base limit false)
+  calc
+    fs.map (Reemit.frame move) = fs.map id := by
+      apply List.map_congr_left
+      intro f mem
+      cases f with
+      | mono t =>
+        change Frame.mono (Reemit.ty move t) = .mono t
+        rw [fixed_from_syntax base limit move fixed t (seen t mem)]
+      | input _ | captured _ _ | encoded _ | bounded _ => rfl
+    _ = fs := List.map_id _
+
+theorem stable_mono {n : Nat} {fs : List (Frame n)} {base : Assignment n} {l r : Nat}
+    (h : FrameStability fs base l) (later : l≤r) : FrameStability fs base r := by
+  intro a b ka kb
+  exact h a b (fun p i hi => ka p i (by omega)) (fun p i hi => kb p i (by omega))
+
+theorem fixed_relocate_prefix {n : Nat} {start width target : Nat} (room : target+width≤n) :
+    ∀ i : Fin n, i.val<start → relocateOpen start width target room i=i := by
+  intro i before
+  have no : ¬(start≤i.val ∧ i.val<start+width) := by omega
+  simp [relocateOpen,no]
+
+#print axioms frame_map_of_stability
+namespace Cached
+
+/-- Runtime data plus an erased proof that the actual ordinary emission agrees
+exactly. Reuses counts only reads of already compiled callee packets. -/
+structure Exact {α : Type} (expected : Unit → Option α) where
+  result : Option α
+  reuses : Nat
+  checked : result = expected ()
+
+def direct {α : Type} (o : Unit → Option α) : Exact o := ⟨o (),0,rfl⟩
+
+@[inline] def Exact.map {α β : Type} {o : Unit → Option α} (p : Exact o) (f : α → β) : Exact (fun _ => (o ()).map f) :=
+  ⟨p.result.map f,p.reuses,congrArg (Option.map f) p.checked⟩
+
+@[inline] def Exact.then {α β : Type} {o : Unit → Option α} {f : α → Unit → Option β}
+    (p : Exact o) (next : (a : α) → Exact (f a)) : Exact (fun _ => (o ()).bind (fun a => f a ())) :=
+  match h : p.result with
+  | none => ⟨none,p.reuses,by change none = (o ()).bind _; rw [←p.checked,h]; rfl⟩
+  | some a =>
+    let r := next a
+    ⟨r.result,p.reuses+r.reuses,by change r.result = (o ()).bind _; rw [←p.checked,h]; exact r.checked⟩
+
+@[inline] def Exact.thenChecked {α β : Type} {o : Unit → Option α} {f : α → Unit → Option β}
+    (p : Exact o) (next : (a : α) → o () = some a → Exact (f a)) :
+    Exact (fun _ => (o ()).bind (fun a => f a ())) :=
+  match h : p.result with
+  | none => ⟨none,p.reuses,by change none = (o ()).bind _; rw [←p.checked,h]; rfl⟩
+  | some a =>
+    let r := next a (p.checked.symm.trans h)
+    ⟨r.result,p.reuses+r.reuses,by
+      change r.result = (o ()).bind _
+      rw [←p.checked,h]
+      exact r.checked⟩
+
+abbrev seed (n : Nat) : Assignment n := fun _ _ => .any
+
+/-- An entry is scoped to the exact symbolic frames of its record. The original
+compile position and agreement proof go with the packet. -/
+structure Entry {n : Nat} (env : Env) (bank : Nat) (fs : List (Frame n)) where
+  source : Expr
+  start : Nat
+  room : start + width bank source ≤ n
+  frozen : FrameStability fs (seed n) start
+  packet : Packet n
+  compiled : emit env bank fs start source = some packet
+
+/-- On a miss the suspended fresh compilation is used in the same scope.
+On a hit the owned window is renamed, not shared between uses. -/
+def obtainCallee {n : Nat} (env : Env) (bank : Nat)
+    (cap : ∀ s ∈ env.locals, s.parameters≤bank) (fs : List (Frame n))
+    (source : Expr) (start : Nat) (room : start+width bank source≤n)
+    (previous : Option (Entry env bank fs))
+    (fresh : Unit → Exact (fun _ => emit env bank fs start source)) :
+    Exact (fun _ => emit env bank fs start source) :=
+  match previous with
+  | none => fresh ()
+  | some e =>
+    if same : ExprEquality.same e.source source = true then
+      have equal : e.source=source := (ExprEquality.exact e.source source).mp same
+      have fit : start+width bank e.source≤n := equal ▸ room
+      let move := relocateOpen e.start (width bank e.source) start fit
+      ⟨some (mapOpen move 0 e.packet),1,by
+        have code := Reemit.emit_map env bank move cap e.source
+          fs e.start start e.room fit (Reemit.relocate_window e.start start _ fit)
+        have fixed := frame_map_of_stability e.frozen move (fixed_relocate_prefix fit)
+        rw [fixed,e.compiled] at code
+        rw [←equal,code]
+        exact congrArg some (Reemit.packet_mapOpen move e.packet).symm⟩
+    else fresh ()
+
+private def applyFrom {n : Nat} (env : Env) (bank : Nat) (fs : List (Frame n))
+    (a : Nat) (f arg : Expr)
+    (whole : a+width bank (.app f arg)≤n)
+    (stable : FrameStability fs (seed n) a)
+    (head : Exact (fun _ => emit env bank fs (a+2) f))
+    (tail : Unit → Exact (fun _ => emit env bank fs (a+2+width bank f) arg)) :
+    Exact (fun _ => emit env bank fs a (.app f arg)) × Option (Entry env bank fs) := by
+  have enough : a+1<n := by
+    change a+(2+width bank f+width bank arg)≤n at whole
+    omega
+  have enoughFn : (a+2)+width bank f≤n := by
+    change a+(2+width bank f+width bank arg)≤n at whole
+    omega
+  let i : Fin n := ⟨a,by omega⟩
+  let o : Fin n := ⟨a+1,enough⟩
+  exact match hh : head.result with
+    | none =>
+      (⟨none,head.reuses,by
+        have l := head.checked.symm.trans hh
+        simp [emit,enough,l]⟩,none)
+    | some fp =>
+      let seen := head.checked.symm.trans hh
+      let e : Entry env bank fs := ⟨f,a+2,enoughFn,stable_mono stable (by omega),fp,seen⟩
+      let right := match q : demandRoot fs arg with
+        | some (_,j) => (⟨some (call fp i o [] [(j,FieldDemand.pull arg (.param i))]),0,by
+            simp [emit,enough,seen,q,i,o]⟩ : Exact (fun _ => emit env bank fs a (.app f arg)))
+        | none => if hz : tailInput (fs.map Frame.isInput) arg then
+            ⟨none,0,by simp [emit,enough,seen,q,hz]⟩
+          else
+            let data := tail ()
+            ⟨data.result.map (fun (ap : Packet n) => call fp i o (.accepts ap.body (.param i)::ap.bounds) ap.needs),
+              data.reuses,by rw [data.checked]; simp [emit,enough,seen,q,hz,i,o]⟩
+      (⟨right.result,head.reuses+right.reuses,right.checked⟩,some e)
+
+private def abs {n : Nat} (p : Packet n) : Packet n :=
+  ⟨.arrow (meet (here p.needs)) p.body,p.bounds,outer p.needs⟩
+
+/- Compile a record with a last-callee packet in the same lexical scope.
+The structural recursion leaves case execution to the original compiler.
+An uncached call and the ordinary typed-frame decisions are unchanged. -/
+mutual
+  def emitExact {n : Nat} (env : Env) (bank : Nat) (cap : ∀ s ∈ env.locals, s.parameters≤bank)
+      (fs : List (Frame n)) (a : Nat) (e : Expr) (room : a+width bank e≤n)
+      (stable : FrameStability fs (seed n) a) :
+      Exact (fun _ => emit env bank fs a e) :=
+    match e with
+    | .lam body => (emitExact env bank cap (pushInput fs) a body room stable.shift).map abs
+    | .field src label =>
+      have slot : a<n := by change a+(1+width bank src)≤n at room; omega
+      have rest : a+1+width bank src≤n := by change a+(1+width bank src)≤n at room; omega
+      let next := (emitExact env bank cap fs (a+1) src rest (stable_mono stable (by omega))).map (projection label ⟨a,slot⟩)
+      ⟨next.result,next.reuses,by simpa [emit,slot] using next.checked⟩
+    | .record rs => (rowsExact env bank cap fs a rs room stable none).map RowPacket.asValue
+    | .app f arg =>
+      have roomF : a+2+width bank f≤n := by change a+(2+width bank f+width bank arg)≤n at room; omega
+      have roomA : a+2+width bank f+width bank arg≤n := by
+        change a+(2+width bank f+width bank arg)≤n at room; omega
+      (applyFrom env bank fs a f arg room stable
+        (emitExact env bank cap fs (a+2) f roomF (stable_mono stable (by omega)))
+        (fun _ => emitExact env bank cap fs (a+2+width bank f) arg roomA (stable_mono stable (by omega)))).1
+    | .lit v => direct (fun _ => emit env bank fs a (.lit v))
+    | .var i => direct (fun _ => emit env bank fs a (.var i))
+    | .ctor f t => direct (fun _ => emit env bank fs a (.ctor f t))
+    | .letE rhs body =>
+      have fit : a+width bank rhs+width bank body≤n := by
+        change a+(width bank rhs+width bank body)≤n at room; omega
+      if val : rhs.isValue = true then
+        match encoded : valueFrame env bank fs rhs with
+        | none => ⟨none,0,by simp [emit,val,encoded]⟩
+        | some closure =>
+          have bodyFit : a+width bank body≤n := by omega
+          let out := emitExact env bank cap (closure::fs) a body bodyFit (stable.adjoinValue rhs closure encoded)
+          ⟨out.result,out.reuses,by rw [out.checked]; simp [emit,val,encoded]⟩
+      else
+        have rhsFit : a+width bank rhs≤n := by omega
+        let rhsRun := emitExact env bank cap fs a rhs rhsFit stable
+        let combined := rhsRun.thenChecked (fun q emitted =>
+          let after := FrameStability.afterRhs env bank cap stable (fun _ _ _ => rfl)
+            (Nat.le_refl _) rhs q emitted
+          (emitExact env bank cap (.mono q.body::fs) (a+width bank rhs) body fit after).map (joinLet q))
+        ⟨combined.result,combined.reuses,by
+          rw [combined.checked]
+          simp only [emit,val]
+          cases emit env bank fs a rhs <;> rfl⟩
+    | .caseE lhs arms => direct (fun _ => emit env bank fs a (.caseE lhs arms))
+  termination_by structural e
+
+  def rowsExact {n : Nat} (env : Env) (bank : Nat) (cap : ∀ s ∈ env.locals, s.parameters≤bank)
+      (fs : List (Frame n)) (a : Nat) (rs : List (Nat × Expr)) (room : a+widths bank rs≤n)
+      (stable : FrameStability fs (seed n) a)
+      (memo : Option (Entry env bank fs)) : Exact (fun _ => emitRows env bank fs a rs) :=
+    match rs with
+    | [] => direct (fun _ => emitRows env bank fs a [])
+    | (label,term)::rest =>
+      have whole : a+width bank term+widths bank rest≤n := by
+        change a+(width bank term+widths bank rest)≤n at room; omega
+      have headFit : a+width bank term≤n := by omega
+      let current : Exact (fun _ => emit env bank fs a term) × Option (Entry env bank fs) := match term with
+        | .app f arg =>
+          have roomF : a+2+width bank f≤n := by change a+(2+width bank f+width bank arg)≤n at headFit; omega
+          have roomA : a+2+width bank f+width bank arg≤n := by
+            change a+(2+width bank f+width bank arg)≤n at headFit; omega
+          let head := obtainCallee env bank cap fs f (a+2) roomF memo
+            (fun _ => emitExact env bank cap fs (a+2) f roomF (stable_mono stable (by omega)))
+          applyFrom env bank fs a f arg headFit stable head
+            (fun _ => emitExact env bank cap fs (a+2+width bank f) arg roomA (stable_mono stable (by omega)))
+        | .lit v => (emitExact env bank cap fs a (.lit v) headFit stable,memo)
+        | .var i => (emitExact env bank cap fs a (.var i) headFit stable,memo)
+        | .lam e => (emitExact env bank cap fs a (.lam e) headFit stable,memo)
+        | .letE u v => (emitExact env bank cap fs a (.letE u v) headFit stable,memo)
+        | .record es => (emitExact env bank cap fs a (.record es) headFit stable,memo)
+        | .field e l => (emitExact env bank cap fs a (.field e l) headFit stable,memo)
+        | .ctor f t => (emitExact env bank cap fs a (.ctor f t) headFit stable,memo)
+        | .caseE lhs arms => (emitExact env bank cap fs a (.caseE lhs arms) headFit stable,memo)
+      let combined := current.1.then (fun p =>
+        (rowsExact env bank cap fs (a+width bank term) rest whole (stable_mono stable (by omega)) current.2).map (rowCons label p))
+      ⟨combined.result,combined.reuses,by
+        rw [combined.checked]
+        simp only [emitRows]
+        cases emit env bank fs a term <;> rfl⟩
+  termination_by structural rs
+end
+
+theorem emit_reuses_exactly {n : Nat} (env : Env) (bank : Nat)
+    (cap : ∀ s ∈ env.locals, s.parameters≤bank) (fs : List (Frame n)) (a : Nat) (e : Expr)
+    (room : a+width bank e≤n) (stable : FrameStability fs (seed n) a) :
+    (emitExact env bank cap fs a e room stable).result = emit env bank fs a e :=
+  (emitExact env bank cap fs a e room stable).checked
+
+#print axioms emit_reuses_exactly
+
+end Cached
+/- This test chooses only an optimization, never a source-language
+decision. If no repeated callee is visible in a traversed record,
+use the ordinary compiler directly instead of allocating cache state. -/
+private def calleeOf : Expr → Option Expr
+  | .app f _ => some f
+  | _ => none
+
+mutual
+  private def reuseOpportunity : Expr → Bool
+    | .lam e | .field e _ => reuseOpportunity e
+    | .app f x | .letE f x => reuseOpportunity f || reuseOpportunity x
+    | .record fields => reuseAmong fields none
+    | _ => false
+  termination_by structural e => e
+
+  private def reuseAmong : List (Nat × Expr) → Option Expr → Bool
+    | [],_ => false
+    | (_,term)::rest,previous =>
+      let next := calleeOf term
+      (previous.any fun p => next.any fun f => ExprEquality.same p f) ||
+        reuseAmong rest (next.orElse (fun _ => previous)) || reuseOpportunity term
+  termination_by structural fields => fields
+end
+
+/-- Actual emission at the mixed lexical entrance, with the original
+emitter's exact result and the number of reused source compilations. -/
+def lexicalEmission (env : Env) (term : Expr) :
+    Cached.Exact (fun _ => emit (n := bodyWidth env term) env (bank env term) [] 0 term) :=
+  if reuseOpportunity term then
+    Cached.emitExact env (bank env term) (bankEnough env term) [] 0 term (by simp [bodyWidth])
+      (by intro _ _ _ _ _ absent; exact False.elim (List.not_mem_nil absent))
+  else Cached.direct (fun _ => emit (n := bodyWidth env term) env (bank env term) [] 0 term)
+
+def runLexicalMemoized (env : Env) (term : Expr) : Option Scheme :=
+  match (lexicalEmission env term).result with
+  | none => none
+  | some pack =>
+    let result : Scheme := ⟨bodyWidth env term,pack.bounds,pack.body⟩
+    if pack.needs.isEmpty && LexicalWitness.hasWitness result then some result else none
+
+@[simp] theorem lexicalEmission_original (env : Env) (term : Expr) :
+    (lexicalEmission env term).result =
+      emit (n := bodyWidth env term) env (bank env term) [] 0 term :=
+  (lexicalEmission env term).checked
+
+/-- Both compiled paths use the exact same packet as the original.
+Keep the original logical definition so earlier proofs by unfolding
+remain valid; compiler simplification substitutes the verified executable. -/
+@[csimp] theorem runLexical_compile : runLexical = runLexicalMemoized := by
+  funext env term
+  simp only [runLexical,runLexicalMemoized,lexicalEmission_original]
+
+#print axioms runLexical_compile
 
 end Yulang.Goal.MixedMono
