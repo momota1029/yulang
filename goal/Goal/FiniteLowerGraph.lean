@@ -189,26 +189,129 @@ private theorem slotContains_iff {n : Nat} {seen : List (Fin n)} {i : Fin n} :
   · intro there
     exact List.any_eq_true.mpr ⟨i,there,by simp⟩
 
-/-- Close a row without enumerating the ambient slot space. Each
-productive pass takes all edges from reached sources out of pending,
-so the number of written edges, not the largest slot ID, bounds fuel. -/
-def sparseClose {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
-    (seen : List (Fin n)) : List (Fin n) :=
-  match fuel with
-  | 0 => seen
-  | fuel' + 1 =>
-    let active := pending.filter (fun e => slotContains seen e.1)
-    if active.isEmpty then seen
-    else sparseClose fuel' (pending.filter (fun e => !slotContains seen e.1))
-      (seen ++ active.map Prod.snd)
-termination_by structural fuel
-
 private theorem partition_size {A : Type} (xs : List A) (p : A → Bool) :
     (xs.filter p).length + (xs.filter (fun x => !p x)).length = xs.length := by
   induction xs with
   | nil => rfl
   | cons x tail ih =>
     cases hit : p x <;> simp [List.filter,hit] <;> omega
+
+namespace ExplicitClosure
+
+variable {α : Type} (has : List α → α → Bool)
+
+/-- Transitions are consumed precisely when their source has arrived. This
+strict decrease is independent of whether their target is new. Parallel
+edges, cycles and duplicate points are therefore harmless. -/
+private theorem drops (pending : List (α × α)) (seen : List α)
+    (fires : (pending.filter (fun e => has seen e.1)).isEmpty ≠ true) :
+    (pending.filter (fun e => !has seen e.1)).length < pending.length := by
+  have positive : 0 < (pending.filter (fun e => has seen e.1)).length := by
+    cases h : pending.filter (fun e => has seen e.1) with
+    | nil =>
+      apply False.elim (fires _)
+      rw [h]
+      rfl
+    | cons e rest => exact Nat.zero_lt_succ _
+  have splitLen := partition_size pending (fun e => has seen e.1)
+  omega
+
+private def fired (pending : List (α × α)) (seen : List α) :=
+  pending.filter (fun e => has seen e.1)
+
+private def stayed (pending : List (α × α)) (seen : List α) :=
+  pending.filter (fun e => !has seen e.1)
+
+def run (pending : List (α × α)) (seen : List α) : List α :=
+  if _quiet : (fired has pending seen).isEmpty = true then seen
+  else run (stayed has pending seen) (seen ++ (fired has pending seen).map Prod.snd)
+termination_by pending.length
+decreasing_by exact drops has pending seen _quiet
+
+/-- Reference presentation with a numeric counter. It is not called by the
+executable closure; equality below proves the change preserves even order
+and multiplicity, not just the set of reached points. -/
+def counted (fuel : Nat) (pending : List (α × α)) (seen : List α) : List α :=
+  match fuel with
+  | 0 => seen
+  | k+1 =>
+    if (fired has pending seen).isEmpty then seen
+    else counted k (stayed has pending seen) (seen ++ (fired has pending seen).map Prod.snd)
+termination_by structural fuel
+
+theorem eq_counted (fuel : Nat) (pending : List (α × α)) (seen : List α)
+    (enough : pending.length ≤ fuel) : run has pending seen = counted has fuel pending seen := by
+  induction fuel generalizing pending seen with
+  | zero =>
+    have empty : pending = [] := List.length_eq_zero_iff.mp (by omega)
+    simp [empty,run,counted,fired]
+  | succ f ih =>
+    rw [run,counted]
+    by_cases quiet : (fired has pending seen).isEmpty = true
+    · rw [dite_eq_left quiet,ite_eq_left quiet]
+    · rw [dite_eq_right quiet,ite_eq_right quiet]
+      apply ih
+      have smaller := drops has pending seen quiet
+      change (stayed has pending seen).length < pending.length at smaller
+      omega
+
+theorem keeps (pending : List (α × α)) (seen : List α) : seen ⊆ run has pending seen := by
+  intro i start
+  rw [run]
+  by_cases quiet : (fired has pending seen).isEmpty = true
+  · rw [dite_eq_left quiet]
+    exact start
+  · rw [dite_eq_right quiet]
+    have smaller := drops has pending seen quiet
+    exact keeps _ _ (List.mem_append_left _ start)
+termination_by pending.length
+
+theorem sound (exactHas : ∀ seen x, has seen x = true ↔ x ∈ seen)
+    (pending : List (α × α)) (seen : List α) (fact : α → Prop)
+    (starts : ∀ x ∈ seen, fact x) (moves : ∀ e ∈ pending, fact e.1 → fact e.2) :
+    ∀ x ∈ run has pending seen, fact x := by
+  rw [run]
+  by_cases quiet : (fired has pending seen).isEmpty = true
+  · rw [dite_eq_left quiet]
+    exact starts
+  · rw [dite_eq_right quiet]
+    have smaller := drops has pending seen quiet
+    apply sound exactHas _ _ fact
+    · intro x member
+      rcases List.mem_append.mp member with before | after
+      · exact starts x before
+      · obtain ⟨e,used,rfl⟩ := List.mem_map.mp after
+        obtain ⟨written,fired⟩ := List.mem_filter.mp used
+        exact moves e written (starts e.1 ((exactHas _ _).mp fired))
+    · exact fun e used => moves e (List.mem_filter.mp used).1
+termination_by pending.length
+
+theorem closed (exactHas : ∀ seen x, has seen x = true ↔ x ∈ seen)
+    (pending : List (α × α)) (seen : List α) :
+    ∀ e ∈ pending, e.1 ∈ run has pending seen → e.2 ∈ run has pending seen := by
+  rw [run]
+  by_cases quiet : (fired has pending seen).isEmpty = true
+  · rw [dite_eq_left quiet]
+    intro e authored before
+    have would_take : e ∈ pending.filter (fun e => has seen e.1) :=
+      List.mem_filter.mpr ⟨authored,(exactHas _ _).mpr before⟩
+    change e ∈ fired has pending seen at would_take
+    rw [List.isEmpty_iff.mp quiet] at would_take
+    exact False.elim (List.not_mem_nil would_take)
+  · rw [dite_eq_right quiet]
+    have smaller := drops has pending seen quiet
+    intro e authored before
+    by_cases now : has seen e.1 = true
+    · apply keeps
+      exact List.mem_append_right _
+        (List.mem_map.mpr ⟨e,List.mem_filter.mpr ⟨authored,now⟩,rfl⟩)
+    · exact closed exactHas _ _ e
+        (List.mem_filter.mpr ⟨authored, by simpa using now⟩) before
+termination_by pending.length
+
+end ExplicitClosure
+
+abbrev sparseClose {n : Nat} := ExplicitClosure.counted (@slotContains n)
 
 /-- The complete retained row uses no storage proportional to the
 ambient number of slot IDs. Written parallel edges may give duplicate
@@ -218,109 +321,19 @@ theorem sparseClose_size {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n)
     (sparseClose fuel pending seen).length ≤ seen.length + pending.length := by
   induction fuel generalizing pending seen with
   | zero =>
-    simp only [sparseClose]
+    simp only [sparseClose,ExplicitClosure.counted]
     omega
   | succ k ih =>
-    simp only [sparseClose]
+    simp only [sparseClose,ExplicitClosure.counted]
     split
     · omega
     · have cap := ih (pending.filter (fun e => !slotContains seen e.1))
         (seen ++ (pending.filter (fun e => slotContains seen e.1)).map Prod.snd)
       simp only [List.length_append,List.length_map] at cap
+      change (sparseClose k (pending.filter (fun e => !slotContains seen e.1))
+        (seen ++ (pending.filter (fun e => slotContains seen e.1)).map Prod.snd)).length ≤ _
       have splitLen := partition_size pending (fun e => slotContains seen e.1)
       omega
-
-private theorem sparse_keeps {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
-    (seen : List (Fin n)) : seen ⊆ sparseClose fuel pending seen := by
-  induction fuel generalizing pending seen with
-  | zero => exact fun _ m => m
-  | succ fuel ih =>
-    intro i prior
-    simp only [sparseClose]
-    split
-    · exact prior
-    · apply ih _ _
-      exact List.mem_append_left _ prior
-
-private theorem filter_drops_one {α : Type} (xs : List α) (p : α → Bool)
-    (hit : ∃ x ∈ xs, p x = true) : (xs.filter fun x => !p x).length < xs.length := by
-  have atMost := List.length_filter_le (p := fun x => !p x) (l := xs)
-  obtain ⟨x,used,on⟩ := hit
-  have different : (xs.filter fun x => !p x).length ≠ xs.length := by
-    intro equal
-    have stays := List.length_filter_eq_length_iff.mp equal x used
-    simp [on] at stays
-  omega
-
-private theorem sparse_sealed {n : Nat} (fuel : Nat) (pending : List (Fin n × Fin n))
-    (seen : List (Fin n)) (room : pending.length ≤ fuel) :
-    ∀ e ∈ pending, e.1 ∈ sparseClose fuel pending seen → e.2 ∈ sparseClose fuel pending seen := by
-  induction fuel generalizing pending seen with
-  | zero =>
-    have empty : pending = [] := List.length_eq_zero_iff.mp (by omega)
-    simp [empty]
-  | succ fuel ih =>
-    let active := pending.filter (fun e => slotContains seen e.1)
-    by_cases quiet : active.isEmpty = true
-    · intro e used source
-      have old : e.1 ∈ seen := by
-        change e.1 ∈ (if active.isEmpty then seen else _) at source
-        simpa only [quiet,ite_true] using source
-      have fired : e ∈ active := List.mem_filter.mpr ⟨used,slotContains_iff.mpr old⟩
-      have none : active = [] := List.isEmpty_iff.mp quiet
-      simp [none] at fired
-    · have existsActive : ∃ e ∈ pending, slotContains seen e.1 = true := by
-        cases h : active with
-        | nil => simp [h] at quiet
-        | cons e rest =>
-          have item : e ∈ active := h ▸ List.mem_cons_self
-          obtain ⟨on,ready⟩ := List.mem_filter.mp item
-          exact ⟨e,on,ready⟩
-      let left := pending.filter (fun e => !slotContains seen e.1)
-      let now := seen ++ active.map Prod.snd
-      have fit : left.length ≤ fuel := by
-        have strict := filter_drops_one pending (fun e => slotContains seen e.1) existsActive
-        change left.length < pending.length at strict
-        omega
-      have step : sparseClose (fuel+1) pending seen = sparseClose fuel left now := by
-        change (if active.isEmpty then seen else sparseClose fuel left now) = _
-        split
-        · contradiction
-        · rfl
-      intro e used source
-      rw [step] at source ⊢
-      by_cases before : slotContains seen e.1 = true
-      · have took : e ∈ active := List.mem_filter.mpr ⟨used,before⟩
-        apply sparse_keeps fuel left now
-        exact List.mem_append_right _ (List.mem_map.mpr ⟨e,took,rfl⟩)
-      · have blocked : !slotContains seen e.1 = true := by
-          cases matchBool : slotContains seen e.1 with
-          | false => rfl
-          | true => exact False.elim (before matchBool)
-        have later : e ∈ left := List.mem_filter.mpr ⟨used,blocked⟩
-        exact ih left now fit e later source
-
-private theorem sparse_sound {n : Nat} (p : Problem n) (i : Fin n) (fuel : Nat)
-    (pending : List (Fin n × Fin n)) (seen : List (Fin n))
-    (subset : pending ⊆ p.links) (justified : ∀ j ∈ seen, reached p n i j = true) :
-    ∀ j ∈ sparseClose fuel pending seen, reached p n i j = true := by
-  induction fuel generalizing pending seen with
-  | zero => exact justified
-  | succ fuel ih =>
-    simp only [sparseClose]
-    intro j found
-    split at found
-    · exact justified j found
-    · refine ih _ _ ?_ ?_ j found
-      · intro e later
-        exact subset (List.mem_filter.mp later).1
-      · intro j fresh
-        rcases List.mem_append.mp fresh with earlier | added
-        · exact justified j earlier
-        · obtain ⟨e,picked,rfl⟩ := List.mem_map.mp added
-          obtain ⟨fromPending,fromSeen⟩ := List.mem_filter.mp picked
-          exact reaches_after_edge p n (closes_at_slots p) i e (subset fromPending)
-            (justified _ (slotContains_iff.mp fromSeen))
 
 private theorem dense_in_sealed {n : Nat} (p : Problem n) (i : Fin n)
     (row : List (Fin n)) (origin : i ∈ row)
@@ -341,7 +354,11 @@ private theorem dense_in_sealed {n : Nat} (p : Problem n) (i : Fin n)
 /-- Extensional match to the previously verified dense closure, for
 every finite graph, including duplicates, isolated slots and cycles. -/
 def sparseRow {n : Nat} (p : Problem n) (i : Fin n) : List (Fin n) :=
-  sparseClose p.links.length p.links [i]
+  ExplicitClosure.run slotContains p.links [i]
+
+theorem sparse_row_exact_list {n : Nat} (p : Problem n) (i : Fin n) :
+    sparseRow p i = sparseClose p.links.length p.links [i] :=
+  ExplicitClosure.eq_counted _ _ _ _ (Nat.le_refl _)
 
 def sparseReached {n : Nat} (p : Problem n) (i j : Fin n) : Bool :=
   slotContains (sparseRow p i) j
@@ -351,15 +368,16 @@ theorem sparseReached_eq {n : Nat} (p : Problem n) (i j : Fin n) :
   apply Bool.eq_iff_iff.mpr
   rw [sparseReached,sparseRow,slotContains_iff]
   constructor
-  · apply sparse_sound p i _ _ _ (fun _ mem => mem)
-    intro slot mem
-    have same := List.mem_singleton.mp mem
-    subst slot
-    exact reaches_self p n i
+  · apply ExplicitClosure.sound slotContains (fun _ _ => slotContains_iff)
+      p.links [i] (fun slot => reached p n i slot = true)
+    · intro slot mem
+      have same := List.mem_singleton.mp mem
+      subst slot
+      exact reaches_self p n i
+    · exact fun e used => reaches_after_edge p n (closes_at_slots p) i e used
   · exact dense_in_sealed p i _
-      (sparse_keeps _ _ _ List.mem_cons_self)
-      (sparse_sealed _ _ _ (Nat.le_refl _)) n j
-
+      (ExplicitClosure.keeps slotContains p.links [i] List.mem_cons_self)
+      (ExplicitClosure.closed slotContains (fun _ _ => slotContains_iff) p.links [i]) n j
 
 /-- Propagation works for any reflexive transitive relation. In
 particular an empty-cast signed alias is not assumed to be an
@@ -581,6 +599,10 @@ theorem finite_witness_size {n : Nat} (p : Problem n) (supported : upperDecidabl
 
 #print axioms below_model
 #print axioms closes_at_slots
+#print axioms ExplicitClosure.run
+#print axioms ExplicitClosure.eq_counted
+#print axioms ExplicitClosure.closed
+#print axioms sparse_row_exact_list
 #print axioms sparseClose
 #print axioms sparseClose_size
 #print axioms sparseReached_eq

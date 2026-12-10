@@ -818,7 +818,14 @@ private theorem demand_step_refs {n : Nat} (b : Bound (Fin n)) (rows : List (Bou
   · cases read
     intro j used
     simp only [List.mem_cons,List.not_mem_nil,or_false] at seen
-    rcases seen with rfl | rfl <;> simp only [boundKeys,keys,List.mem_append] at used ⊢ <;> grind
+    rcases seen with rfl | rfl
+    all_goals simp only [boundKeys,keys,List.mem_append] at used ⊢
+    · rcases used with hp | hneed
+      · exact .inl hp
+      · exact .inr (.inl hneed)
+    · rcases used with hp | hneed
+      · exact .inl hp
+      · exact .inr (.inr hneed)
   · cases read
     intro j used
     simp only [List.mem_cons,List.not_mem_nil,or_false] at seen
@@ -894,7 +901,9 @@ private theorem structural_step_refs {n : Nat} (b : Bound (Fin n)) (rs : List (B
       subst u
       intro j used
       simp only [boundKeys,keys,List.mem_append] at used ⊢
-      grind
+      rcases used with hP | hQ
+      · exact .inl (.inr hP)
+      · exact .inr (.inr hQ)
     · cases rq : GraphArrowDomain.requirements l r with
       | none => simp [rq] at h
       | some cs =>
@@ -903,7 +912,9 @@ private theorem structural_step_refs {n : Nat} (b : Bound (Fin n)) (rs : List (B
         rcases List.mem_cons.mp m with rfl | inside
         · intro j used
           simp only [boundKeys,keys,List.mem_append] at used ⊢
-          grind
+          rcases used with hP | hQ
+          · exact .inl (.inr hP)
+          · exact .inr (.inr hQ)
         · intro j used
           exact List.mem_append_left _ (List.mem_append_left _ (requirements_refs l r cs rq _ inside used))
   · cases h
@@ -1076,6 +1087,34 @@ private theorem view_parameters (s t : Scheme) (step : view s = some t) :
   | none => simp [r] at step
   | some rows => simp [r] at step; subst t; rfl
 
+private theorem lengthNatSubset (xs ys : List Nat) (distinct : xs.Nodup) (sub : xs ⊆ ys) :
+    xs.length ≤ ys.length := by
+  induction xs generalizing ys with
+  | nil => exact Nat.zero_le _
+  | cons x rest ih =>
+    have apart := (List.nodup_cons.mp distinct)
+    have hit := sub List.mem_cons_self
+    have inside : rest ⊆ ys.filter (· != x) := by
+      intro z used
+      have ne : z ≠ x := fun e => apart.1 (e ▸ used)
+      exact List.mem_filter.mpr ⟨sub (List.mem_cons_of_mem _ used),by simpa using ne⟩
+    have fewer : (ys.filter (· != x)).length < ys.length :=
+      List.length_filter_lt_length_iff_exists.mpr ⟨x,hit,by simp⟩
+    have cap := ih _ apart.2 inside
+    simp only [List.length_cons]
+    omega
+
+private theorem distinct_range (k : Nat) : (List.range k).Nodup := by
+  induction k with
+  | zero => exact List.Pairwise.nil
+  | succ k ih =>
+    rw [List.range_succ]
+    exact List.pairwise_append.mpr ⟨ih,List.pairwise_singleton _ _
+      , fun a ha b hb => by
+          have same : b = k := List.mem_singleton.mp hb
+          subst b
+          exact Nat.ne_of_lt (List.mem_range.mp ha)⟩
+
 theorem relay_view_decreases (s t : Scheme) (active : GraphClosedCall.applicable s = true)
     (step : view (prepare s) = some t) : refCount t < refCount s := by
   let live := liveRefs s
@@ -1095,7 +1134,7 @@ theorem relay_view_decreases (s t : Scheme) (active : GraphClosedCall.applicable
     exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨range,by simpa using old⟩,by simpa using diff⟩
   have short : (live.filter (· != j)).length < live.length :=
     List.length_filter_lt_length_iff_exists.mpr ⟨j,List.mem_filter.mpr ⟨List.mem_range.mpr inRange,by simpa using inS⟩,by simp⟩
-  exact Nat.lt_of_le_of_lt (List.Nodup.length_le_of_subset (List.nodup_range.filter _) sub) short
+  exact Nat.lt_of_le_of_lt (lengthNatSubset tail (live.filter (· != j)) ((distinct_range _).filter _) sub) short
 
 #print axioms relay_view_decreases
 
@@ -1157,18 +1196,50 @@ theorem relay_within_measure_quiescent (k : Nat) (s t : Scheme)
         have smaller := relay_view_decreases s next active step
         exact ih next t (by omega) (by simpa [relayWithinMeasure,active,step] using seen)
 
+/-- Relay until no closed call can be decomposed. The live-variable count
+occurs only in the termination proof, not in the executable state. -/
+def relayNormalized (s : Scheme) : Option Scheme :=
+  if _active : GraphClosedCall.applicable s = true then
+    match _stepped : view (GraphClosedCall.prepare s) with
+    | none => none
+    | some next => relayNormalized next
+  else some s
+termination_by refCount s
+decreasing_by exact relay_view_decreases s next _active _stepped
+
+theorem relay_normalized_eq (k : Nat) (s : Scheme) (room : refCount s ≤ k) :
+    relayNormalized s = relayWithinMeasure k s := by
+  induction k generalizing s with
+  | zero =>
+    by_cases active : GraphClosedCall.applicable s = true
+    · have positive := active_ref_pos s active
+      omega
+    · rw [relayNormalized,dite_eq_right active]
+      rfl
+  | succ k ih =>
+    rw [relayNormalized,relayWithinMeasure]
+    by_cases active : GraphClosedCall.applicable s = true
+    · rw [dite_eq_left active,ite_eq_left active]
+      cases jumped : view (GraphClosedCall.prepare s) with
+      | none => rfl
+      | some next =>
+        have smaller := relay_view_decreases s next active jumped
+        simpa only [jumped] using ih next (by omega)
+    · rw [dite_eq_right active,ite_eq_right active]
+
 def saturateMeasured (s : Scheme) : Option Scheme :=
-  (relayWithinMeasure (refCount s) s).map GraphFreeDemand.shrink
+  (relayNormalized s).map GraphFreeDemand.shrink
 
 theorem saturate_measured_exact (s : Scheme) :
     someModel (saturateMeasured s) ↔ ∃ t, s.Instance t := by
+  unfold saturateMeasured
+  rw [relay_normalized_eq (refCount s) s (Nat.le_refl _)]
   have raw := relay_within_measure_exact (refCount s) s
   cases h : relayWithinMeasure (refCount s) s with
-  | none => simpa [saturateMeasured,h] using raw
+  | none => simpa [h] using raw
   | some reduced =>
     have rest : (∃ t, reduced.Instance t) ↔ ∃ t, s.Instance t := by simpa [h,someModel] using raw
-    simpa [saturateMeasured,h,someModel] using (GraphFreeDemand.shrink_equisatisfiable reduced).trans rest
-
+    simpa [h,someModel] using (GraphFreeDemand.shrink_equisatisfiable reduced).trans rest
 
 def settleMeasured (s : Scheme) : Option Scheme :=
   if GraphDomainClosure.active s then

@@ -4180,98 +4180,24 @@ private theorem containsPoint_iff {α : Type} [DecidableEq α] (seen : List α) 
     containsPoint seen a = true ↔ a ∈ seen := by
   simp [containsPoint,List.any_eq_true]
 
-private def closePending {α : Type} [DecidableEq α] (fuel : Nat)
-    (pending : List (α × α)) (seen : List α) : List α :=
-  match fuel with
-  | 0 => seen
-  | f+1 =>
-    let active := pending.filter (fun e => containsPoint seen e.1)
-    if active.isEmpty then seen
-    else closePending f (pending.filter (fun e => !containsPoint seen e.1))
-      (seen ++ active.map Prod.snd)
-termination_by structural fuel
+private abbrev closePending {α : Type} [DecidableEq α] :=
+  FiniteLowerGraph.ExplicitClosure.run (@containsPoint α _)
 
-private theorem pending_keeps {α : Type} [DecidableEq α] (fuel : Nat)
-    (pending : List (α × α)) (seen : List α) : seen ⊆ closePending fuel pending seen := by
-  induction fuel generalizing pending seen with
-  | zero => exact fun _ h => h
-  | succ f ih =>
-    intro x h
-    simp only [closePending]
-    split
-    · exact h
-    · apply ih
-      exact List.mem_append_left _ h
+private theorem pending_keeps {α : Type} [DecidableEq α]
+    (pending : List (α × α)) (seen : List α) : seen ⊆ closePending pending seen :=
+  FiniteLowerGraph.ExplicitClosure.keeps _ _ _
 
-private theorem pending_sound {α : Type} [DecidableEq α] (fuel : Nat)
+private theorem pending_sound {α : Type} [DecidableEq α]
     (pending : List (α × α)) (seen : List α) (fact : α → Prop)
     (starts : ∀ x ∈ seen, fact x)
     (moves : ∀ e ∈ pending, fact e.1 → fact e.2) :
-    ∀ x ∈ closePending fuel pending seen, fact x := by
-  induction fuel generalizing pending seen with
-  | zero => exact starts
-  | succ f ih =>
-    intro x found
-    simp only [closePending] at found
-    split at found
-    · exact starts x found
-    · apply ih _ _ _ _ x found
-      · intro p observed
-        rcases List.mem_append.mp observed with old | later
-        · exact starts p old
-        · obtain ⟨edge,h,rfl⟩ := List.mem_map.mp later
-          obtain ⟨authored,witness⟩ := List.mem_filter.mp h
-          exact moves edge authored (starts edge.1 ((containsPoint_iff _ _).mp witness))
-      · exact fun e h => moves e (List.mem_filter.mp h).1
+    ∀ x ∈ closePending pending seen, fact x :=
+  FiniteLowerGraph.ExplicitClosure.sound _ containsPoint_iff _ _ _ starts moves
 
-private theorem pending_closed {α : Type} [DecidableEq α] (fuel : Nat)
-    (pending : List (α × α)) (seen : List α) (enough : pending.length ≤ fuel) :
-    ∀ e ∈ pending, e.1 ∈ closePending fuel pending seen → e.2 ∈ closePending fuel pending seen := by
-  induction fuel generalizing pending seen with
-  | zero =>
-    have empty : pending = [] := List.length_eq_zero_iff.mp (by omega)
-    simp [empty]
-  | succ f ih =>
-    let active := pending.filter (fun e => containsPoint seen e.1)
-    let future := pending.filter (fun e => !containsPoint seen e.1)
-    let now := seen ++ active.map Prod.snd
-    by_cases quiet : active.isEmpty = true
-    · intro e member source
-      have old : e.1 ∈ seen := by
-        change e.1 ∈ (if active.isEmpty then seen else _) at source
-        simpa [quiet] using source
-      have wouldTake : e ∈ active :=
-        List.mem_filter.mpr ⟨member,(containsPoint_iff _ _).mpr old⟩
-      have none : active = [] := List.isEmpty_iff.mp quiet
-      simp [none] at wouldTake
-    · have changes : ∃ e ∈ pending, containsPoint seen e.1 = true := by
-        cases h : active with
-        | nil => simp [h] at quiet
-        | cons e tail =>
-          have known : e ∈ active := h ▸ List.mem_cons_self
-          exact ⟨e,List.mem_filter.mp known⟩
-      have smaller : future.length ≤ f := by
-        have atMost : future.length ≤ pending.length := List.length_filter_le ..
-        have notSame : future.length ≠ pending.length := by
-          intro eq
-          obtain ⟨e,usable,seenIt⟩ := changes
-          have rem := List.length_filter_eq_length_iff.mp eq e usable
-          simp [seenIt] at rem
-        omega
-      have move : closePending (f+1) pending seen = closePending f future now := by
-        change (if active.isEmpty then seen else _) = _
-        split
-        · contradiction
-        · rfl
-      intro e authored source
-      rw [move] at source ⊢
-      by_cases ready : containsPoint seen e.1 = true
-      · apply pending_keeps f future now
-        exact List.mem_append_right _ (List.mem_map.mpr
-          ⟨e,List.mem_filter.mpr ⟨authored,ready⟩,rfl⟩)
-      · have blocked : !containsPoint seen e.1 = true := by
-          cases it : containsPoint seen e.1 <;> simp_all
-        exact ih future now smaller e (List.mem_filter.mpr ⟨authored,blocked⟩) source
+private theorem pending_closed {α : Type} [DecidableEq α]
+    (pending : List (α × α)) (seen : List α) :
+    ∀ e ∈ pending, e.1 ∈ closePending pending seen → e.2 ∈ closePending pending seen :=
+  FiniteLowerGraph.ExplicitClosure.closed _ containsPoint_iff _ _
 
 private theorem lower_point_written {n : Nat} (arg : CallArgument n) (d : Demand)
     (pt : Fin n × MonoTy) (seen : pt ∈ lowerPoints arg d) : pt.2 ∈ sourceSubterms d := by
@@ -4419,13 +4345,13 @@ private theorem graph_transition_sound {n : Nat} (edges : List (Edge n)) (pair :
 
 private def saturatedPoints {n : Nat} (edges : List (Edge n)) : List (Point n) :=
   let arcs := graphTransitions edges
-  closePending arcs.length arcs (seedPoints edges)
+  closePending arcs (seedPoints edges)
 
 private theorem saturated_points_iff {n : Nat} (edges : List (Edge n)) (i : Port n) (t : MonoTy) :
     (i,t) ∈ saturatedPoints edges ↔ Reached edges i t := by
   constructor
   · intro inTrace
-    apply pending_sound _ _ _ (fun pt : Point n => Reached edges pt.1 pt.2) _ _ (i,t) inTrace
+    apply pending_sound _ _ (fun pt : Point n => Reached edges pt.1 pt.2) _ _ (i,t) inTrace
     · rintro ⟨⟨f,sign⟩,source⟩ used
       exact .seed ((seed_points_iff edges f sign source).mp used)
     · exact graph_transition_sound edges
@@ -4433,14 +4359,14 @@ private theorem saturated_points_iff {n : Nat} (edges : List (Edge n)) (i : Port
         (inPool : s ∈ sourceCodes edges) (next : pair ∈ writtenTransitions s e)
         (arrives : pair.1 ∈ saturatedPoints edges) :
         pair.2 ∈ saturatedPoints edges := by
-      apply pending_closed _ _ _ (Nat.le_refl _) pair
+      apply pending_closed _ _ pair
       · exact List.mem_flatMap.mpr ⟨s,inPool,List.mem_append_left _ (List.mem_flatMap.mpr ⟨e,used,next⟩)⟩
       · exact arrives
     have slotMove (s : MonoTy) (slot : Fin n) (pair : Change n)
         (inPool : s ∈ sourceCodes edges) (next : pair ∈ localTransitions slot s)
         (arrives : pair.1 ∈ saturatedPoints edges) :
         pair.2 ∈ saturatedPoints edges := by
-      apply pending_closed _ _ _ (Nat.le_refl _) pair
+      apply pending_closed _ _ pair
       · exact List.mem_flatMap.mpr ⟨s,inPool,List.mem_append_right _
           (List.mem_flatMap.mpr ⟨slot,by simp,next⟩)⟩
       · exact arrives
@@ -4457,7 +4383,7 @@ private theorem saturated_points_iff {n : Nat} (edges : List (Edge n)) (i : Port
     intro reached
     induction reached with
     | seed e =>
-      exact pending_keeps _ _ _ ((seed_points_iff _ _ _ _).mpr e)
+      exact pending_keeps _ _ ((seed_points_iff _ _ _ _).mpr e)
     | promote previous ih =>
       exact slotMove _ _ (_,_) (reached_type_in_pool _ _ _ previous) List.mem_cons_self ih
     | relay e previous ih =>
@@ -4961,7 +4887,7 @@ private def relayOnly {n : Nat} (edges : List (Edge n)) : List (Port n × Port n
 private def singleFieldTargets {n : Nat} (es : List (Edge n)) (origin : Port n) (written : Nat) :
     List (Fin n) :=
   let aliases := relayOnly es
-  let cone := closePending aliases.length aliases [origin]
+  let cone := closePending aliases [origin]
   es.filterMap (fun e => match e with
     | .field origin label next =>
       if label = written then
@@ -4981,7 +4907,7 @@ an arrow layer. Keep its actual argument and actual returned value. -/
 private def copyCallSites {n : Nat} (es : List (Edge n)) (origin : Port n) :
     List (Fin n × Fin n) :=
   let aliases := relayOnly es
-  let cone := closePending aliases.length aliases [origin]
+  let cone := closePending aliases [origin]
   es.filterMap (fun e => match e with
     | .subCall caller input output =>
       if containsPoint cone (pos caller) then some (input,output) else none
@@ -5128,9 +5054,9 @@ including compatible demand-to-producer promotions. -/
 private theorem relay_cone_valid {n : Nat} (es : List (Edge n)) (a : Assignment n)
     (good : Intro.Compatible a) (all : ∀ e ∈ es, Apply.Holds a e.bound) (lower : MonoTy)
     (source target : Port n) (first : Carries a lower source)
-    (inCone : target ∈ closePending (relayOnly es).length (relayOnly es) [source]) :
+    (inCone : target ∈ closePending (relayOnly es) [source]) :
     Carries a lower target := by
-  apply pending_sound _ _ _ (Carries a lower) _ _ _ inCone
+  apply pending_sound _ _ (Carries a lower) _ _ _ inCone
   · intro point started
     have equal : point = source := List.mem_singleton.mp started
     subst point
@@ -5162,7 +5088,7 @@ private theorem written_target_valid {n : Nat} (es : List (Edge n)) (a : Assignm
   by_cases sameLabel : field = label
   · subst field
     by_cases reached : containsPoint
-        (closePending (relayOnly es).length (relayOnly es) [origin]) (pos atSlot) = true
+        (closePending (relayOnly es) [origin]) (pos atSlot) = true
     · have eq : dst = next := by simpa [reached] using hit
       subst dst
       have moves : Subtype (.record row) (a .producer atSlot) :=
@@ -5185,7 +5111,7 @@ private theorem copied_call_subtype {n : Nat} (es : List (Edge n)) (a : Assignme
   cases row <;> try contradiction
   rename_i caller arg out
   by_cases reached : containsPoint
-      (closePending (relayOnly es).length (relayOnly es) [point]) (pos caller) = true
+      (closePending (relayOnly es) [point]) (pos caller) = true
   · have eq : (arg,out) = (input,output) := by simpa [reached] using hit
     cases eq
     have atCaller := relay_cone_valid es a good all (.arrow d r) point (pos caller) lower
@@ -5275,7 +5201,7 @@ private def callbackArgument {n : Nat} (seed : CopyOrigin n) : CallArgument n :=
 
 private def admittedArgument {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) (slot : Fin n) : Bool :=
   let aliases := relayOnly es
-  containsPoint (closePending aliases.length aliases [neg seed.home]) (neg slot)
+  containsPoint (closePending aliases [neg seed.home]) (neg slot)
 
 private def suppliedToCall {n : Nat} (es : List (Edge n)) (seed : CopyOrigin n) : List (Fin n × Fin n) :=
   es.filterMap (fun edge => match edge with
@@ -5305,7 +5231,7 @@ private theorem actual_callback_requirement {n : Nat} (es : List (Edge n)) (a : 
     cases same
     have expected : Subtype (a .producer fn) (.arrow (a .demand arg) (a .producer result)) :=
       typed _ present
-    have reached : neg arg ∈ closePending (relayOnly es).length (relayOnly es) [neg seed.home] :=
+    have reached : neg arg ∈ closePending (relayOnly es) [neg seed.home] :=
       (containsPoint_iff _ _).mp moved
     have known : Accepts CastTable.empty ((callbackArgument seed).value a) (a .demand arg) :=
       relay_cone_valid es a good typed (copyValue a seed) (neg seed.home) (neg arg) original reached
@@ -5342,7 +5268,7 @@ private def hintedTransitions {n : Nat} (es : List (Edge n)) (copies : List (Cop
 
 private def hintedPoints {n : Nat} (es : List (Edge n)) (copies : List (CopyOrigin n)) : List (Point n) :=
   let arcs := hintedTransitions es copies
-  closePending arcs.length arcs (seedPoints es)
+  closePending arcs (seedPoints es)
 
 private theorem source_codes_mono {n : Nat} (es more : List (Edge n)) (le : es ⊆ more) :
     sourceCodes es ⊆ sourceCodes more := by
@@ -5406,7 +5332,7 @@ private theorem hinted_points_valid {n : Nat} (es : List (Edge n)) (cs : List (C
     (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
     (point : Point n) (inTrace : point ∈ hintedPoints es cs) :
     Arrives a point.1 point.2 := by
-  apply pending_sound _ _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ inTrace
+  apply pending_sound _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ inTrace
   · rintro ⟨⟨i,sign⟩,t⟩ written
     exact reach_valid es a good typed _ _ (.seed ((seed_points_iff es i sign t).mp written))
   · exact hinted_arc_valid es cs a good typed copies
@@ -5953,7 +5879,7 @@ private def bindingFlow {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)
 
 private def reachedFrom {n : Nat} (edges : List (Port n × Port n)) (c : CopyOrigin n)
     (target : Port n) : Bool :=
-  containsPoint (closePending edges.length edges [neg c.home]) target
+  containsPoint (closePending edges [neg c.home]) target
 
 private def symbolicPasses {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n)) :
     List (OpenPass n) :=
@@ -5981,7 +5907,7 @@ private theorem reached_from_valid {n : Nat} (es : List (Edge n)) (cs : List (Co
     (moves : reachedFrom (bindingFlow es cs) seed spot = true) :
     Carries a (copyValue a seed) spot := by
   have inTrace := (containsPoint_iff _ _).mp moves
-  apply pending_sound _ _ _ (Carries a (copyValue a seed)) _ _ _ inTrace
+  apply pending_sound _ _ (Carries a (copyValue a seed)) _ _ _ inTrace
   · intro origin there
     obtain rfl := List.mem_singleton.mp there
     exact copies seed written
@@ -6044,7 +5970,7 @@ private def symbolPoints {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n
   let added := symbolicArcs es ps
   let arrivals := (sourceCodes es).flatMap (fun t => added.map (fun (i,j) => ((i,t),(j,t))))
   let arcs := ordinary ++ arrivals
-  closePending arcs.length arcs (seedPoints es)
+  closePending arcs (seedPoints es)
 
 private theorem extended_symbolic_copies {n : Nat} (es : List (Edge n)) (cs : List (CopyOrigin n))
     (ps : List (OpenPass n)) (links : ∀ p ∈ ps, p ∈ symbolicPasses es cs)
@@ -6076,7 +6002,7 @@ private theorem symbol_points_valid {n : Nat} (es : List (Edge n)) (cs : List (C
     (copies : ∀ seed ∈ cs, Accepts CastTable.empty (copyValue a seed) (a .demand seed.home))
     (point : Point n) (seen : point ∈ symbolPoints es (cs ++ ps.map OpenPass.asCopy) ps) :
     Arrives a point.1 point.2 := by
-  apply pending_sound _ _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ seen
+  apply pending_sound _ _ (fun p : Point n => Arrives a p.1 p.2) _ _ _ seen
   · rintro ⟨⟨i,sign⟩,t⟩ inSeeds
     exact reach_valid es a good typed _ _ (.seed ((seed_points_iff es i sign t).mp inSeeds))
   · intro arc included first

@@ -363,14 +363,36 @@ theorem squeeze_fixed (fuel : Nat) (s : Scheme) (room : s.bounds.length ≤ fuel
     · simpa [squeeze,gains] using ih (pruneEnds s) (by omega)
     · simpa [squeeze,gains] using prune_ends_fixed s (by omega)
 
-def shrink (s : Scheme) : Scheme := squeeze s.bounds.length s
+/-- Keep pruning until no written row was removed. Every recursive call
+has strictly fewer bounds than its parent, so no counter reaches runtime. -/
+def shrink (s : Scheme) : Scheme :=
+  let next := pruneEnds s
+  if _smaller : next.bounds.length < s.bounds.length then shrink next else s
+termination_by s.bounds.length
+decreasing_by exact _smaller
+
+theorem shrink_eq_squeeze (fuel : Nat) (s : Scheme) (room : s.bounds.length ≤ fuel) :
+    shrink s = squeeze fuel s := by
+  induction fuel generalizing s with
+  | zero =>
+    have quiet : ¬ (pruneEnds s).bounds.length < s.bounds.length := by omega
+    rw [shrink]
+    simp [squeeze,quiet]
+  | succ k ih =>
+    rw [shrink,squeeze]
+    by_cases smaller : (pruneEnds s).bounds.length < s.bounds.length
+    · rw [dite_eq_left smaller,ite_eq_left smaller]
+      exact ih _ (by omega)
+    · rw [dite_eq_right smaller,ite_eq_right smaller]
 
 theorem shrink_equisatisfiable (s : Scheme) :
-    (∃ t, (shrink s).Instance t) ↔ ∃ t, s.Instance t :=
-  squeeze_equisatisfiable _ _
+    (∃ t, (shrink s).Instance t) ↔ ∃ t, s.Instance t := by
+  rw [shrink_eq_squeeze s.bounds.length s (Nat.le_refl _)]
+  exact squeeze_equisatisfiable _ _
 
-theorem shrink_fixed (s : Scheme) : pruneEnds (shrink s) = shrink s :=
-  squeeze_fixed _ _ (Nat.le_refl _)
+theorem shrink_fixed (s : Scheme) : pruneEnds (shrink s) = shrink s := by
+  rw [shrink_eq_squeeze s.bounds.length s (Nat.le_refl _)]
+  exact squeeze_fixed _ _ (Nat.le_refl _)
 
 /-- A structural lower seed may transmit to whole-source consumers
 of its isolated result number. Neither a nested occurrence nor a
