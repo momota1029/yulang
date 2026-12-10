@@ -1224,3 +1224,673 @@ theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (
 #print axioms complete_planned_bounded_value
 
 end Yulang.Goal.ApplyPrincipal
+
+namespace Yulang.Goal.FiniteSelfCall
+
+/-! A finite obstruction for self-application. This is a declarative proof
+about every finite source model, rather than a recognizer in inference. -/
+
+def self : Expr := .lam (.app (.var 0) (.var 0))
+def term : Expr := .app self self
+
+private def LambdaView (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.lam body =>
+    ∃ d : Demand, ∃ u : MonoTy, LocalTyping enums (.parameter d::ctx) body u ∧ Subtype (.arrow d u) t
+  | _,_ => True
+
+private theorem lambda_view {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx e t) :
+    LambdaView enums ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} type _ => LambdaView enums scope e type)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case lam => intro _ d u e typed _; exact ⟨d,u,typed,Order.subtype_refl _⟩
+  case subsume =>
+    intro scope e t u _ below ih
+    cases e <;> try exact True.intro
+    obtain ⟨d,r,typed,sub⟩ := ih
+    exact ⟨d,r,typed,Order.subtype_trans sub below⟩
+  case var => intro p; cases p <;> intros <;> trivial
+  case letValue => intro p; cases p <;> intros <;> trivial
+  case letMono => intro p; cases p <;> intros <;> trivial
+  case field => intro p; cases p <;> intros <;> trivial
+
+private def ApplicationView (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.app fn arg =>
+    ∃ d : Demand, ∃ u : MonoTy, LocalTyping enums ctx fn (.arrow d u : MonoTy) ∧
+      LocalTyping enums ctx arg d ∧ Subtype u t
+  | _,_ => True
+
+private theorem app_view {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx e t) :
+    ApplicationView enums ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} t _ => ApplicationView enums scope e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case app => intro _ f arg d u fn a _ _; exact ⟨d,u,fn,a,Order.subtype_refl _⟩
+  case subsume =>
+    intro scope e u v _ below ih
+    cases e <;> try exact True.intro
+    obtain ⟨d,r,head,arg,sub⟩ := ih
+    exact ⟨d,r,head,arg,Order.subtype_trans sub below⟩
+  case var => intro p; cases p <;> intros <;> trivial
+  case letValue => intro p; cases p <;> intros <;> trivial
+  case letMono => intro p; cases p <;> intros <;> trivial
+  case field => intro p; cases p <;> intros <;> trivial
+
+private def PreservesChecks (value : MonoTy) : {p : Polarity} → Ty Empty p → Prop
+  | .producer,t => ∀ need, Accepts CastTable.empty t need → Accepts CastTable.empty value need
+  | .demand,d => Accepts CastTable.empty value d
+
+private def VariableView (ctx : List Binding) (e : Expr) {p : Polarity} (t : Ty Empty p) : Prop :=
+  e = .var 0 → ∀ d, ctx[0]? = some (.parameter d) →
+      ∀ v, Accepts CastTable.empty v d → PreservesChecks v t
+
+private theorem variable_view {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx e t) :
+    VariableView ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} t _ => VariableView scope e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case var =>
+    intro p scope i b t found raw _ same d agrees v fit
+    cases same
+    have stored := Option.some.inj (found.symm.trans agrees)
+    subst b
+    cases raw with
+    | parameter promise =>
+      cases p with
+      | producer => exact fun need allow k q hit => fit k q (promise _ k q (allow k q hit))
+      | demand => exact fun k q hit => fit k q (promise _ k q hit)
+  case subsume =>
+    intro scope e u v _ below ih same d agrees arg fits need accepted
+    exact ih same d agrees arg fits need (below _ _ accepted)
+  case check =>
+    intro scope e u need _ below ih same d agrees arg fits
+    exact ih same d agrees arg fits need below
+  all_goals
+    simp [VariableView]
+
+theorem body_makes_any_admissible_argument_self_callable (enums : List EnumDecl) (tail : List Binding)
+    (domain : Demand) (output value : MonoTy)
+    (body : LocalTyping enums (.parameter domain::tail) (.app (.var 0) (.var 0)) output)
+    (argument : Accepts CastTable.empty value domain) :
+    Accepts CastTable.empty value (.arrow value .any) := by
+  obtain ⟨d,u,f,a,_⟩ := app_view body
+  have acceptV : Accepts CastTable.empty value d := variable_view a rfl domain rfl value argument
+  have ordinary := FunctionOrder.arrow_accepts_intro CastTable.empty d u value .any
+    acceptV (FunctionOrder.acceptsAny _ _)
+  exact variable_view f rfl domain rfl value argument (.arrow value .any) ordinary
+
+theorem arrow_accepts_its_test_argument (d : Demand) (r p : MonoTy)
+    (callable : Accepts CastTable.empty (.arrow d r) (.arrow p .any)) :
+    Accepts CastTable.empty p d := by
+  intro k q wants
+  have guaranteed : (.call p .trivial : Probe).holdsAt CastTable.empty (k+1)
+      (.arrow p .any : Demand) := by
+    exact ⟨fun _ test => test,True.intro⟩
+  exact (callable (k+1) (.call p .trivial) guaranteed).1 q wants
+
+/-- The two open instances in a derivation of Ω can be merged to one
+exact self-lambda arrow, but only if that finite producer meets its
+own input requirement. This does not assume recursive types and
+does not decide whether such a finite arrow exists. -/
+theorem omega_typable_iff_finite_self_argument (env : Env) :
+    (∃ r, Typing env term r) ↔
+      ∃ d : Demand, ∃ r : MonoTy, Typing env self (.arrow d r) ∧
+        Accepts CastTable.empty (.arrow d r) d := by
+  constructor
+  · rintro ⟨_,typed⟩
+    obtain ⟨appD,appR,haveFn,haveArg,_⟩ := app_view typed
+    obtain ⟨leftD,leftR,leftBody,leftSub⟩ := lambda_view haveFn
+    obtain ⟨value,typedValue,chosen⟩ :=
+      ApplyPrincipal.root_demand_factors env self appD haveArg
+    have takes := FunctionOrder.sub_arrow_accepts_argument leftSub chosen
+    have loops := body_makes_any_admissible_argument_self_callable env.enums _ leftD leftR value leftBody takes
+    obtain ⟨rightD,rightR,rightBody,rightSub⟩ := lambda_view typedValue
+    have callable := rightSub CastTable.empty (.arrow value .any) loops
+    have incoming := arrow_accepts_its_test_argument rightD rightR value callable
+    exact ⟨rightD,rightR,LocalTyping.lam rightBody,rightSub CastTable.empty rightD incoming⟩
+  · rintro ⟨d,r,typed,fit⟩
+    exact ⟨r,LocalTyping.app typed (LocalTyping.check typed fit)⟩
+
+
+def rootCalls : Demand → List (MonoTy × Demand)
+  | .arrow a result => [(a,result)]
+  | .inter l r => rootCalls l ++ rootCalls r
+  | _ => []
+
+private def EdgeProperty (v a : MonoTy) (r : Demand) {p : Polarity} (s : Ty Empty p) : Prop :=
+  match p,s with
+  | .producer,_ => True
+  | .demand,d => Accepts CastTable.empty v d → (a,r) ∈ rootCalls d →
+      Accepts CastTable.empty v (.arrow a r)
+
+theorem accepts_root_call (d : Demand) (v : MonoTy) (needed : Accepts CastTable.empty v d)
+    (a : MonoTy) (r : Demand) (offered : (a,r) ∈ rootCalls d) :
+    Accepts CastTable.empty v (.arrow a r) := by
+  suffices all : EdgeProperty v a r d by exact all needed offered
+  apply Ty.rec (motive_1 := fun _ t => EdgeProperty v a r t)
+    (motive_2 := fun _ _ => True) (t := d)
+  case arrow =>
+    intro p input result _ _
+    cases p with
+    | producer => exact True.intro
+    | demand =>
+      intro accepted membership
+      rw [rootCalls] at membership
+      have equal : (a,r) = ((input,result) : MonoTy × Demand) :=
+        List.mem_singleton.mp membership
+      cases equal
+      exact accepted
+  case inter =>
+    intro l right atL atR accepted member
+    have h := (Order.accepts_inter_iff _ _ _ _).mp accepted
+    have relevant : (a,r) ∈ rootCalls l ++ rootCalls right := by simpa only [rootCalls] using member
+    rcases List.mem_append.mp relevant with hl | hr
+    · exact atL h.1 hl
+    · exact atR h.2 hr
+  all_goals try (intros; exact True.intro)
+  all_goals (intro p; cases p) <;> simp [EdgeProperty,rootCalls]
+
+theorem self_argument_closes_written_domains (d : Demand) (r : MonoTy)
+    (selfFits : Accepts CastTable.empty (.arrow d r) d)
+    (a : MonoTy) (out : Demand) (written : (a,out) ∈ rootCalls d) :
+    Accepts CastTable.empty a d := by
+  have arrowFits := accepts_root_call d (.arrow d r) selfFits a out written
+  intro k q test
+  have trivial : Probe.holdsAt CastTable.empty (k+1) (.arrow a out : Demand) (.call a .trivial) :=
+    ⟨fun _ obs => obs,CastExtension.triv CastTable.empty (k+1) out⟩
+  exact (arrowFits (k+1) (.call a .trivial) trivial).1 q test
+
+def counterArrow : MonoTy := .arrow .never .never
+
+def CallOnly : Demand → Prop
+  | .any | .arrow _ _ => True
+  | .inter lhs rhs => CallOnly lhs ∧ CallOnly rhs
+  | _ => False
+
+private def ArrowMatch (d : Demand) (r : MonoTy) {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,t with
+  | .producer,_ => True
+  | .demand,target => Accepts CastTable.empty (.arrow d r) target → CallOnly target
+
+theorem only_calls_of_arrow (d : Demand) (r : MonoTy) (target : Demand)
+    (fit : Accepts CastTable.empty (.arrow d r) target) : CallOnly target := by
+  suffices all : ArrowMatch d r target by exact all fit
+  apply Ty.rec (motive_1 := fun _ t => ArrowMatch d r t) (motive_2 := fun _ _ => True) (t := target)
+  case int =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .int (Or.inl rfl)
+  case bool =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .bool (Or.inl rfl)
+  case unit =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .unit (Or.inl rfl)
+  case never =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .int True.intro
+  case nominal =>
+    intro p f
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 (.nominal f) (Or.inl rfl)
+  case record =>
+    intro p f _
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .records True.intro
+  case inter =>
+    intro l r left right h
+    have both := (Order.accepts_inter_iff _ _ _ _).mp h
+    simp only [CallOnly]
+    exact ⟨left both.1,right both.2⟩
+  case any => intro p; cases p <;> simp [ArrowMatch,CallOnly]
+  case arrow => intro p _ _ _ _; cases p <;> simp [ArrowMatch,CallOnly]
+  case param => intro p impossible; exact nomatch impossible
+  all_goals intros <;> exact True.intro
+
+theorem typedSelf_forces (env : Env) (d : Demand) (r : MonoTy)
+    (typed : Typing env self (.arrow d r))
+    (v : MonoTy) (passes : Accepts CastTable.empty v d) :
+    Accepts CastTable.empty v (.arrow v .any) := by
+  obtain ⟨head,bodyTy,body,sub⟩ := lambda_view typed
+  exact body_makes_any_admissible_argument_self_callable env.enums _ head bodyTy v body
+    (FunctionOrder.sub_arrow_accepts_argument sub passes)
+
+
+
+/-- A finite producer that can pass a call-head probe is a union
+of actual arrows and semantic-bottom leaves. -/
+inductive CallableLeaves : MonoTy → Prop
+  | bottom : CallableLeaves .never
+  | arrow (input : Demand) (output : MonoTy) : CallableLeaves (.arrow input output)
+  | union {left right : MonoTy} : CallableLeaves left → CallableLeaves right →
+      CallableLeaves (.union left right)
+
+def leafDomainsAt : {p : Polarity} → Ty Empty p → List Demand
+  | .producer, .arrow d _ => [d]
+  | .producer, .union a b => leafDomainsAt a ++ leafDomainsAt b
+  | _, _ => []
+termination_by structural _ v => v
+
+abbrev leafDomains := @leafDomainsAt .producer
+
+theorem call_only_from_zero (v : MonoTy)
+    (w : (.call .never .trivial : Probe).holdsAt CastTable.empty 0 v) : CallableLeaves v := by
+  cases v with
+  | param impossible => exact nomatch impossible
+  | never => exact .bottom
+  | arrow domain out => exact .arrow domain out
+  | union l r =>
+    have both : (.call .never .trivial : Probe).holdsAt CastTable.empty 0 l ∧
+        (.call .never .trivial : Probe).holdsAt CastTable.empty 0 r := w
+    exact .union (call_only_from_zero l both.1) (call_only_from_zero r both.2)
+  | _ => contradiction
+termination_by sizeOf v
+
+theorem allLeaves (v a : MonoTy) (r : Demand)
+    (pass : Accepts CastTable.empty v (.arrow a r)) : CallableLeaves v :=
+  call_only_from_zero v (pass 0 (.call .never .trivial)
+    ⟨True.intro,CastExtension.triv CastTable.empty 0 r⟩)
+
+theorem domainOfCall {v : MonoTy} (pure : CallableLeaves v)
+    (arg : MonoTy) (out : Demand) (passed : Accepts CastTable.empty v (.arrow arg out)) :
+    ∀ d ∈ leafDomains v, Accepts CastTable.empty arg d := by
+  induction pure with
+  | bottom => simp [leafDomains,leafDomainsAt]
+  | arrow d r =>
+    intro required used
+    change required ∈ [d] at used
+    rw [List.mem_singleton] at used
+    subst required
+    intro k test obs
+    have check : (.call arg .trivial : Probe).holdsAt CastTable.empty (k+1) (.arrow arg out : Demand) :=
+      ⟨fun _ hit => hit,CastExtension.triv CastTable.empty (k+1) out⟩
+    exact (passed (k+1) (.call arg .trivial) check).1 test obs
+  | union left right ihL ihR =>
+    have pair := (Order.accepts_union_iff _ _ _ _).mp passed
+    intro d used
+    rw [leafDomains,leafDomainsAt] at used
+    rcases List.mem_append.mp used with l | r
+    · exact ihL pair.1 d l
+    · exact ihR pair.2 d r
+
+theorem callOfDomains {v : MonoTy} (pure : CallableLeaves v) (arg : MonoTy)
+    (all : ∀ d ∈ leafDomains v, Accepts CastTable.empty arg d) :
+    Accepts CastTable.empty v (.arrow arg .any) := by
+  induction pure with
+  | bottom => exact Order.never_accepts_all_demands _ _
+  | arrow d r =>
+    apply FunctionOrder.arrow_accepts_intro _ d r arg .any
+    · exact all d (by change d ∈ [d]; exact List.mem_cons_self)
+    · exact FunctionOrder.acceptsAny _ _
+  | union left right ihL ihR =>
+    apply (Order.accepts_union_iff _ _ _ _).mpr
+    constructor
+    · exact ihL (fun d m => all d (by rw [leafDomains,leafDomainsAt]; exact List.mem_append_left _ m))
+    · exact ihR (fun d m => all d (by rw [leafDomains,leafDomainsAt]; exact List.mem_append_right _ m))
+
+theorem leafBranch {v : MonoTy} (pure : CallableLeaves v) (target : Demand)
+    (passes : Accepts CastTable.empty v target) :
+    ∀ domain ∈ leafDomains v, ∃ out : MonoTy, Accepts CastTable.empty (.arrow domain out) target := by
+  induction pure with
+  | bottom => simp [leafDomains,leafDomainsAt]
+  | arrow d r =>
+    intro key inside
+    change key ∈ [d] at inside
+    rw [List.mem_singleton] at inside
+    subst key
+    exact ⟨r,passes⟩
+  | union left right ihL ihR =>
+    have pair := (Order.accepts_union_iff _ _ _ _).mp passes
+    intro d found
+    rw [leafDomains,leafDomainsAt] at found
+    rcases List.mem_append.mp found with l | r
+    · exact ihL pair.1 d l
+    · exact ihR pair.2 d r
+
+theorem emptyLeaves {v : MonoTy} (pure : CallableLeaves v) (no : leafDomains v = []) :
+    ∀ d, Accepts CastTable.empty v d := by
+  induction pure with
+  | bottom => exact Order.never_accepts_all_demands _
+  | arrow a r =>
+    change [a] = [] at no
+    contradiction
+  | union _ _ ihL ihR =>
+    intro d
+    rw [leafDomains,leafDomainsAt,List.append_eq_nil_iff] at no
+    exact (Order.accepts_union_iff _ _ _ _).mpr ⟨ihL no.1 d,ihR no.2 d⟩
+
+theorem acceptsAllWritten (v : MonoTy) (d : Demand) (shape : CallOnly d)
+    (all : ∀ a r, (a,r) ∈ rootCalls d → Accepts CastTable.empty v (.arrow a r)) :
+    Accepts CastTable.empty v d := by
+  cases d with
+  | param no => exact nomatch no
+  | any => exact FunctionOrder.acceptsAny _ _
+  | arrow a r => exact all a r (by simp [rootCalls])
+  | inter l r =>
+    have both : CallOnly l ∧ CallOnly r := by simpa only [CallOnly] using shape
+    apply (Order.accepts_inter_iff _ _ _ _).mpr
+    exact ⟨acceptsAllWritten v l both.1 (fun a q m => all a q (by
+      rw [rootCalls]; exact List.mem_append_left _ m)),
+      acceptsAllWritten v r both.2 (fun a q m => all a q (by
+        rw [rootCalls]; exact List.mem_append_right _ m))⟩
+  | _ => simp [CallOnly] at shape
+termination_by sizeOf d
+
+def meetAll : List Demand → Demand
+  | [] => .any
+  | d::ds => .inter d (meetAll ds)
+
+theorem acceptsMeetAll (v : MonoTy) (parts : List Demand) :
+    Accepts CastTable.empty v (meetAll parts) ↔ ∀ d ∈ parts, Accepts CastTable.empty v d := by
+  induction parts with
+  | nil => simp [meetAll,FunctionOrder.acceptsAny]
+  | cons head tail ih =>
+    rw [meetAll,Order.accepts_inter_iff,ih]
+    constructor
+    · rintro ⟨left,right⟩ d found
+      rcases List.mem_cons.mp found with rfl | later
+      · exact left
+      · exact right d later
+    · intro all
+      exact ⟨all head List.mem_cons_self,fun d found => all d (List.mem_cons_of_mem _ found)⟩
+
+theorem meetRoot (parts : List Demand) {p : MonoTy} {r : Demand}
+    (taken : (p,r) ∈ rootCalls (meetAll parts)) :
+    ∃ d ∈ parts, (p,r) ∈ rootCalls d := by
+  induction parts with
+  | nil => simp [meetAll,rootCalls] at taken
+  | cons head tail ih =>
+    rw [meetAll,rootCalls] at taken
+    rcases List.mem_append.mp taken with left | right
+    · exact ⟨head,List.mem_cons_self,left⟩
+    · obtain ⟨d,present,belongs⟩ := ih right
+      exact ⟨d,List.mem_cons_of_mem _ present,belongs⟩
+
+theorem rootSmaller (d : Demand) (a : MonoTy) (r : Demand)
+    (written : (a,r) ∈ rootCalls d) : sizeOf a < sizeOf d := by
+  cases d with
+  | param no => exact nomatch no
+  | arrow x y =>
+    change Ty Empty .producer at x
+    have eq := rootCalls.eq_1 x y
+    have inside : (a,r) ∈ [(x,y)] := Eq.mp
+      (congrArg (fun xs => (a,r) ∈ xs) eq) written
+    have same : a = x := congrArg Prod.fst (List.mem_singleton.mp inside)
+    subst a
+    change sizeOf x < 1 + sizeOf Polarity.demand + sizeOf x + sizeOf y
+    omega
+  | inter l r' =>
+    rw [rootCalls] at written
+    rcases List.mem_append.mp written with left | right
+    · have small := rootSmaller l a r left
+      simp only [Ty.inter.sizeOf_spec]
+      omega
+    · have small := rootSmaller r' a r right
+      simp only [Ty.inter.sizeOf_spec]
+      omega
+  | _ => simp [rootCalls] at written
+termination_by sizeOf d
+
+theorem leafSmaller (v : MonoTy) (d : Demand) (written : d ∈ leafDomains v) :
+    sizeOf d < sizeOf v := by
+  cases v with
+  | param no => exact nomatch no
+  | arrow x y =>
+    change Ty Empty .demand at x
+    change d ∈ [x] at written
+    rw [List.mem_singleton] at written
+    subst d
+    change sizeOf x < 1 + sizeOf Polarity.producer + sizeOf x + sizeOf y
+    omega
+  | union l r =>
+    rw [leafDomains,leafDomainsAt] at written
+    rcases List.mem_append.mp written with left | right
+    · have small := leafSmaller l d left
+      simp only [Ty.union.sizeOf_spec]
+      omega
+    · have small := leafSmaller r d right
+      simp only [Ty.union.sizeOf_spec]
+      omega
+  | _ => simp [leafDomains,leafDomainsAt] at written
+termination_by sizeOf v
+
+
+def writtenDomains (d : Demand) : List Demand :=
+  (rootCalls d).flatMap (fun edge => leafDomains edge.1)
+
+theorem writtenDomain_iff (d leaf : Demand) :
+    leaf ∈ writtenDomains d ↔
+      ∃ a : MonoTy, ∃ r : Demand, (a,r) ∈ rootCalls d ∧ leaf ∈ leafDomains a := by
+  rw [writtenDomains,List.mem_flatMap]
+  constructor
+  · rintro ⟨⟨a,r⟩,head,seen⟩
+    exact ⟨a,r,head,seen⟩
+  · rintro ⟨a,r,head,seen⟩
+    exact ⟨(a,r),head,seen⟩
+
+def necessitatesSelf (d : Demand) : Prop :=
+  ∀ v : MonoTy, Accepts CastTable.empty v d → Accepts CastTable.empty v (.arrow v .any)
+
+def authoredInputsFit (d : Demand) : Prop :=
+  ∀ a : MonoTy, ∀ r : Demand, (a,r) ∈ rootCalls d → Accepts CastTable.empty a d
+
+/-- For a call-only finite domain, three facts cannot hold together:
+all written arguments fit the whole domain, its accepted producers
+must be callable on themselves, and those arguments have bounded size.
+The bound is used only for a strict structural descent, not an enumeration. -/
+theorem no_closed_self_domain (bound : Nat) (d : Demand)
+    (finite : ∀ a r, (a,r) ∈ rootCalls d → sizeOf a < bound)
+    (shape : CallOnly d) (writtenFit : authoredInputsFit d)
+    (selfTest : necessitatesSelf d) : False := by
+  induction bound using Nat.strongRecOn generalizing d with
+  | ind n ih =>
+    have pure (a : MonoTy) (r : Demand) (fromD : (a,r) ∈ rootCalls d) : CallableLeaves a :=
+      allLeaves a a r (accepts_root_call d a (writtenFit a r fromD) a r fromD)
+    by_cases some : ∃ leaf, leaf ∈ writtenDomains d
+    · let e := meetAll (writtenDomains d)
+      have fitsE : ∀ a r, (a,r) ∈ rootCalls d → Accepts CastTable.empty a e := by
+        intro a r atCall
+        apply (acceptsMeetAll _ _).mpr
+        intro leaf inside
+        obtain ⟨b,s,atB,atLeaf⟩ := (writtenDomain_iff d leaf).mp inside
+        exact domainOfCall (pure b s atB) a r (accepts_root_call d b (writtenFit b s atB) a r atCall) leaf atLeaf
+      have impliesD : ∀ p, Accepts CastTable.empty p e → Accepts CastTable.empty p d := by
+        intro p fits
+        apply Classical.byContradiction
+        intro fails
+        let strong : Demand := .inter d (.arrow p .any)
+        let bad : MonoTy := .arrow strong .never
+        have accepts : Accepts CastTable.empty bad d := by
+          apply acceptsAllWritten bad d shape
+          intro a r used
+          apply FunctionOrder.arrow_accepts_intro _ strong .never a r
+          · apply (Order.accepts_inter_iff _ _ _ _).mpr
+            refine ⟨writtenFit a r used,callOfDomains (pure a r used) p ?_⟩
+            intro leaf h
+            exact (acceptsMeetAll _ _).mp fits leaf ((writtenDomain_iff d leaf).mpr ⟨a,r,used,h⟩)
+          · exact Order.never_accepts_all_demands _ _
+        have own := arrow_accepts_its_test_argument strong .never bad (selfTest bad accepts)
+        have test := ((Order.accepts_inter_iff _ _ _ _).mp own).2
+        have impossibleStrong := arrow_accepts_its_test_argument strong .never p test
+        exact fails ((Order.accepts_inter_iff _ _ _ _).mp impossibleStrong).1
+      have eFit : authoredInputsFit e := by
+        intro p result found
+        apply (acceptsMeetAll _ _).mpr
+        intro leaf inside
+        obtain ⟨a,out,atA,atLeaf⟩ := (writtenDomain_iff d leaf).mp inside
+        exact domainOfCall (pure a out atA) p result
+          (accepts_root_call e a (fitsE a out atA) p result found) leaf atLeaf
+      have eSelf : necessitatesSelf e := fun p fits => selfTest p (impliesD p fits)
+      obtain ⟨leaf,onLeaf⟩ := some
+      obtain ⟨a,q,atA,atLeaf⟩ := (writtenDomain_iff d leaf).mp onLeaf
+      obtain ⟨out,atArrow⟩ := leafBranch (pure a q atA) e (fitsE a q atA) leaf atLeaf
+      have eShape := only_calls_of_arrow leaf out e atArrow
+      have smaller (p : MonoTy) (out : Demand) (found : (p,out) ∈ rootCalls e) :
+          sizeOf p < n-1 := by
+        obtain ⟨inside,foundInside,atCall⟩ := meetRoot (writtenDomains d) found
+        obtain ⟨a,r,atA,atLeaf⟩ := (writtenDomain_iff d inside).mp foundInside
+        have hp := rootSmaller inside p out atCall
+        have hd := leafSmaller a inside atLeaf
+        have ha := finite a r atA
+        omega
+      have descend : n-1<n := by have ha := finite a q atA; omega
+      exact ih (n-1) descend e smaller eShape eFit eSelf
+    · have bottomFits : Accepts CastTable.empty counterArrow d := by
+        apply acceptsAllWritten _ _ shape
+        intro a r used
+        apply FunctionOrder.arrow_accepts_intro _ .never .never a r
+        · have none : leafDomains a = [] := by
+            cases domains : leafDomains a with
+            | nil => rfl
+            | cons leaf rest =>
+              exact False.elim (some ⟨leaf,(writtenDomain_iff d leaf).mpr
+                ⟨a,r,used,by rw [domains]; exact List.mem_cons_self⟩⟩)
+          exact emptyLeaves (pure a r used) none .never
+        · exact Order.never_accepts_all_demands _ _
+      have impossible := arrow_accepts_its_test_argument .never .never counterArrow
+        (selfTest counterArrow bottomFits)
+      exact impossible 0 .int True.intro
+
+theorem authoredSmall (d : Demand) : ∀ a r, (a,r) ∈ rootCalls d → sizeOf a < sizeOf d :=
+  rootSmaller d
+
+/-- The already fixed declarative core rejects Ω for every closed output,
+although the function λx.x x itself is typable on suitably restricted inputs. -/
+theorem omega_untypable (env : Env) : ¬ ∃ t : MonoTy, Typing env term t := by
+  intro hasType
+  obtain ⟨d,r,selfTyped,selfFits⟩ := (omega_typable_iff_finite_self_argument env).mp hasType
+  have selfTest : necessitatesSelf d := by
+    intro v fits
+    exact typedSelf_forces env d r selfTyped v fits
+  exact no_closed_self_domain (sizeOf d) d (authoredSmall d)
+    (only_calls_of_arrow d r d selfFits) (self_argument_closes_written_domains d r selfFits) selfTest
+
+/-- No emitted scheme for Ω has an instance, whether or not the partial
+generic residual solver is able to report the negative result. -/
+theorem omega_emission_has_no_instance (env : Env) (s : Scheme)
+    (generated : Lexical.generateCore env term = some s) :
+    ¬ ∃ t : MonoTy, s.Instance t := by
+  rintro ⟨u,model⟩
+  exact omega_untypable env
+    ⟨u,Lexical.generated_core_sound env term s generated u model⟩
+
+end Yulang.Goal.FiniteSelfCall
+
+namespace Yulang.Goal.FiniteSelfCall
+open Lexical SharedMono
+
+/-- In one local self-read both signed observations belong to the same
+binder: the callable producer view of an owned slot, and the local operand
+demand. The issued call row restricts only the producer view of the slot. -/
+structure SelfCallEdge (A : Type) where
+  callable : A
+  input : Ty A .demand
+  output : Ty A .producer
+
+def SelfCallEdge.domain {A : Type} (edge : SelfCallEdge A) : Ty A .demand :=
+  .inter edge.input (.param edge.callable)
+
+def SelfCallEdge.value {A : Type} (edge : SelfCallEdge A) : Ty A .producer :=
+  .arrow edge.domain edge.output
+
+def SelfCallEdge.row {A : Type} (edge : SelfCallEdge A) : Bound A :=
+  .subtype (.param edge.callable) (.arrow edge.input edge.output)
+
+/-- Any coherent signed assignment satisfying the local call row gives
+a semantic self-call domain. This uses the two different interpretations
+of an actual slot, linked by the fixed observation guarantee. -/
+theorem SelfCallEdge.necessary {n : Nat} (edge : SelfCallEdge (Fin n))
+    (a : Assignment n) (compatible : Intro.Compatible a)
+    (ownRow : Apply.Holds a edge.row) :
+    necessitatesSelf (edge.domain.subst a) := by
+  intro v meets
+  have fitted : Accepts CastTable.empty v (edge.input.subst a) ∧
+      Accepts CastTable.empty v (a .demand edge.callable) :=
+    (Order.accepts_inter_iff _ _ _ _).mp meets
+  have forward : Accepts CastTable.empty (.arrow (edge.input.subst a) (edge.output.subst a))
+      (.arrow v .any) :=
+    FunctionOrder.arrow_accepts_intro _ _ _ _ _ fitted.1 (FunctionOrder.acceptsAny _ _)
+  have got : Accepts CastTable.empty (a .producer edge.callable) (.arrow v .any) :=
+    ownRow CastTable.empty (.arrow v .any) forward
+  intro k q seen
+  exact fitted.2 k q (compatible edge.callable CastTable.empty k q (got k q seen))
+
+/-- A pair of local edges connected as a regular function call. Pattern
+fields are arbitrary symbolic expressions; no source- or solver-specific
+syntax, slot freshness, or bounded search is required. -/
+structure SelfCallRows (n : Nat) where
+  left : SelfCallEdge (Fin n)
+  right : SelfCallEdge (Fin n)
+  callInput : Ty (Fin n) .demand
+  callOutput : Ty (Fin n) .producer
+
+def SelfCallRows.Holds {n : Nat} (pattern : SelfCallRows n) (a : Assignment n) : Prop :=
+  Apply.Holds a pattern.left.row ∧ Apply.Holds a pattern.right.row ∧
+  Apply.Holds a (.subtype pattern.left.value (.arrow pattern.callInput pattern.callOutput)) ∧
+  Apply.Holds a (.accepts pattern.right.value pattern.callInput)
+
+/-- Even if the four facts are only derived by saturation, no coherent
+assignment satisfies them. The test uses the demand view of exactly
+the same slot whose producer view is callable. -/
+theorem SelfCallRows.contradiction {n : Nat} (pattern : SelfCallRows n) (a : Assignment n)
+    (well : Intro.Compatible a) (observed : pattern.Holds a) : False := by
+  let l := pattern.left
+  let r := pattern.right
+  have leftCall := l.necessary a well observed.1
+  have rightCall := r.necessary a well observed.2.1
+  have function : Subtype (.arrow (l.domain.subst a) (l.output.subst a))
+      (.arrow (pattern.callInput.subst a) (pattern.callOutput.subst a)) :=
+    observed.2.2.1
+  have argument : Accepts CastTable.empty
+      (.arrow (r.domain.subst a) (r.output.subst a)) (pattern.callInput.subst a) :=
+    observed.2.2.2
+  have acceptsLeft := FunctionOrder.sub_arrow_accepts_argument function argument
+  have rightSelf := arrow_accepts_its_test_argument _ _ _
+    (leftCall (.arrow (r.domain.subst a) (r.output.subst a)) acceptsLeft)
+  exact no_closed_self_domain (sizeOf (r.domain.subst a)) _ (rootSmaller _)
+    (only_calls_of_arrow _ _ _ rightSelf) (self_argument_closes_written_domains _ _ rightSelf) rightCall
+
+/-- This premise is the interface for any model-preserving propagation:
+the four facts can be semantic consequences rather than literal bounds. -/
+theorem SelfCallRows.no_instance_of_entails {s : Scheme}
+    (pattern : SelfCallRows s.parameters)
+    (forced : ∀ a : Assignment s.parameters, Intro.Compatible a → BoundModel a s.bounds → pattern.Holds a) :
+    ¬ ∃ t, s.Instance t := by
+  rintro ⟨t,a,well,holds,_⟩
+  apply pattern.contradiction a well
+  exact forced a well (fun row present => by cases row <;> exact holds _ present)
+
+/-- A direct authored-row certificate is a special case. This data and
+proof do not add a source recognizer or a public solver route. -/
+structure SelfCallObstruction (s : Scheme) extends SelfCallRows s.parameters where
+  leftCall : left.row ∈ s.bounds
+  rightCall : right.row ∈ s.bounds
+  rootFunction : Bound.subtype left.value (.arrow callInput callOutput) ∈ s.bounds
+  rootArgument : Bound.accepts right.value callInput ∈ s.bounds
+
+theorem SelfCallObstruction.no_instance {s : Scheme} (certificate : SelfCallObstruction s) :
+    ¬ ∃ t, s.Instance t :=
+  certificate.toSelfCallRows.no_instance_of_entails (fun _ _ checked =>
+    ⟨checked _ certificate.leftCall,checked _ certificate.rightCall,
+      checked _ certificate.rootFunction,checked _ certificate.rootArgument⟩)
+
+end Yulang.Goal.FiniteSelfCall
