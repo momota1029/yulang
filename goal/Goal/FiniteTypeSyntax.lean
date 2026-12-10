@@ -13709,6 +13709,188 @@ private theorem empty_signed_cut_bridge : signedCutBridge [] = .never := rfl
 
 
 
+private theorem singleton_demand_field (c : CastTable) (k label : Nat) (d : Demand) (q : Probe) :
+    Probe.holdsAt c k (.record (.cons label d .nil) : Demand) (.field label q) ↔
+      Probe.holdsAt c k d q := by
+  rw [CastExtension.holds_field]
+  simp [CastExtension.fieldAt]
+
+/-- The greatest admitted demand commutes, at every cast table, with
+projection of a first-visible field. No canonical per-branch equality
+or syntactic record normalization is assumed. -/
+theorem greatest_demand_field_observations (p v : MonoTy) (label : Nat)
+    (reads : producerField p label = some v) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (canonicalGreat p) (.field label q) ↔
+      Probe.holdsAt c k (canonicalGreat v) q := by
+  have fieldFits (d : Demand) :
+      Accepts CastTable.empty p (.record (.cons label d .nil)) ↔ Accepts CastTable.empty v d := by
+    have signed := producer_field_acceptance CastTable.empty p label d
+    rw [reads] at signed
+    exact signed
+  have bottomFits : Accepts CastTable.empty p (.record (.cons label .any .nil)) :=
+    (fieldFits .any).mpr (FunctionOrder.acceptsAny _ _)
+  have projects : ∃ d, demandField (canonicalGreat p) label = some d := by
+    have seen := (canonical_greatest p).2 _ bottomFits CastTable.empty 0 (.field label .trivial)
+      ((singleton_demand_field CastTable.empty 0 label .any .trivial).mpr
+        (CastExtension.triv _ _ _))
+    have loc := (demand_field_exact CastTable.empty 0 (canonicalGreat p) label .trivial).mp seen
+    cases h : demandField (canonicalGreat p) label with
+    | none =>
+      rw [h] at loc
+      exact False.elim loc
+    | some d => exact ⟨d,rfl⟩
+  obtain ⟨d,loc⟩ := projects
+  have atDemand (c' : CastTable) (j : Nat) (probe : Probe) :
+      Probe.holdsAt c' j (canonicalGreat p) (.field label probe) ↔ Probe.holdsAt c' j d probe := by
+    have exactField := demand_field_exact c' j (canonicalGreat p) label probe
+    rw [loc] at exactField
+    exact exactField
+  have atProducer (c' : CastTable) (j : Nat) (probe : Probe) :
+      Probe.holdsAt c' j p (.field label probe) ↔ Probe.holdsAt c' j v probe := by
+    have exactField := producer_field_exact c' j p label probe
+    rw [reads] at exactField
+    exact exactField
+  have dFits : Accepts CastTable.empty v d := by
+    intro j probe has
+    exact (atProducer _ _ _).mp ((canonical_greatest p).1 j _ ((atDemand _ _ _).mpr has))
+  refine (atDemand c k q).trans ⟨(canonical_greatest v).2 d dFits c k q,?_⟩
+  intro has
+  exact (atDemand c k q).mp ((canonical_greatest p).2 _
+    ((fieldFits _).mpr (canonical_greatest v).1) c k _
+    ((singleton_demand_field c k label (canonicalGreat v) q).mpr has))
+
+/-- Projecting the forced producer bridge across a written field transports
+the canonical bridge of the original first-visible payload, not the
+unrelated raw list of payload subtyping checks. -/
+theorem greatest_producer_field_observations (p v : MonoTy) (label : Nat)
+    (reads : producerField p label = some v) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (greatestProducerView p) (.field label q) ↔
+      Probe.holdsAt c k (greatestProducerView v) q :=
+  (greatest_producer_view_exact p c k _).trans
+    ((greatest_demand_field_observations p v label reads c k q).trans
+      (greatest_producer_view_exact v c k q).symm)
+
+private theorem singleton_producer_field (c : CastTable) (k label : Nat) (t : MonoTy) (q : Probe) :
+    Probe.holdsAt c k (.record (.cons label t .nil) : MonoTy) (.field label q) ↔
+      Probe.holdsAt c k t q := by
+  rw [CastExtension.holds_field]
+  simp [CastExtension.fieldAt]
+
+theorem greatest_producer_subtype_field_exact (p v : MonoTy) (label : Nat)
+    (reads : producerField p label = some v) (upper : MonoTy) :
+    Subtype (greatestProducerView p) (.record (.cons label upper .nil)) ↔
+      Subtype (greatestProducerView v) upper := by
+  constructor
+  · intro below c demand given k q wanted
+    have inRecord : Accepts c (.record (.cons label upper .nil)) (.record (.cons label demand .nil)) := by
+      apply (RecordOrder.record_acceptance _ _ _).mpr
+      intro chosen d used
+      by_cases same : label = chosen
+      · subst chosen
+        have eq : demand = d := by simpa [CastExtension.fieldAt] using used
+        subst d
+        exact ⟨upper,by simp [CastExtension.fieldAt],given⟩
+      · simp [CastExtension.fieldAt,same] at used
+    exact (greatest_producer_field_observations p v label reads c k q).mp
+      (below c _ inRecord k _ ((singleton_demand_field CastTable.empty k label demand q).mpr wanted))
+  · intro below
+    have raw : Accepts CastTable.empty p (.record (.cons label (canonicalGreat v) .nil)) := by
+      apply (producer_field_acceptance CastTable.empty p label _).mpr
+      rw [reads]
+      exact (canonical_greatest v).1
+    have mirror : Accepts CastTable.empty (greatestProducerView p)
+        (.record (.cons label (canonicalGreat v) .nil)) :=
+      fun k q test => (greatest_producer_view_exact p CastTable.empty k q).mpr
+        ((canonical_greatest p).2 _ raw CastTable.empty k q test)
+    have inRecord : Subtype (greatestProducerView p) (.record (.cons label (greatestProducerView v) .nil)) := by
+      apply FunctionOrder.subtype_of_probes
+      intro c k obs has
+      apply CastExtension.empty_accepts_extends _ _ mirror c k obs
+      cases obs <;> try solve | (cases k <;> exact has)
+      case field chosen q =>
+        rw [CastExtension.holds_field] at has ⊢
+        by_cases same : label = chosen
+        · subst chosen
+          simpa [CastExtension.fieldAt,greatest_producer_view_exact] using has
+        · simp [CastExtension.fieldAt,same] at has
+    apply Order.subtype_trans inRecord
+    apply RecordOrder.covariant
+    intro chosen needed used
+    by_cases same : label = chosen
+    · subst chosen
+      have eq : upper = needed := by simpa [CastExtension.fieldAt] using used
+      subst needed
+      exact ⟨_,by simp [CastExtension.fieldAt],below⟩
+    · simp [CastExtension.fieldAt,same] at used
+
+/-- A full-cast ceiling on the selected field reduces to a ceiling on
+the canonical bridge of that payload. If the original producer cannot
+expose the field, no full-cast subtype to that labelled record exists. -/
+theorem greatest_producer_field_ceiling (p : MonoTy) (l : Nat) (upper : MonoTy) :
+    Subtype (greatestProducerView p) (.record (.cons l upper .nil)) ↔
+      match producerField p l with
+      | none => False
+      | some v => Subtype (greatestProducerView v) upper := by
+  cases looks : producerField p l with
+  | some t => exact greatest_producer_subtype_field_exact p t l looks upper
+  | none =>
+    refine ⟨fun below => ?_,False.elim⟩
+    have fits : Accepts CastTable.empty (.record (.cons l upper .nil)) (.record (.cons l .any .nil)) := by
+      apply (RecordOrder.record_acceptance _ _ _).mpr
+      intro label required written
+      by_cases eq : l = label
+      · subst label
+        have same : (.any : Demand) = required := by simpa [CastExtension.fieldAt] using written
+        subst required
+        exact ⟨upper,by simp [CastExtension.fieldAt],FunctionOrder.acceptsAny _ _⟩
+      · simp [CastExtension.fieldAt,eq] at written
+    have new := below CastTable.empty _ fits
+    have old : Accepts CastTable.empty p (.record (.cons l .any .nil)) :=
+      fun k q h => (canonical_greatest p).1 k q ((greatest_producer_view_exact p _ k q).mp (new k q h))
+    have clash := (producer_field_acceptance CastTable.empty p l _).mp old
+    rw [looks] at clash
+    exact clash
+
+/-- Written first-visible projection paths reduce full-cast ceilings
+without ever identifying positive and negative graph variables. -/
+def fieldCeiling : List Nat → MonoTy → MonoTy
+  | [], upper => upper
+  | label::tail, upper => .record (.cons label (fieldCeiling tail upper) .nil)
+
+theorem greatest_producer_path_ceiling (path : List Nat) (p upper : MonoTy) :
+    Subtype (greatestProducerView p) (fieldCeiling path upper) ↔
+      match producerPath path p with
+      | none => False
+      | some v => Subtype (greatestProducerView v) upper := by
+  induction path generalizing p with
+  | nil => rfl
+  | cons label tail ih =>
+    rw [fieldCeiling,greatest_producer_field_ceiling,producerPath]
+    cases found : producerField p label with
+    | none => rfl
+    | some t => exact ih t
+
+/-- A coherent slot receiving signed lowers transmits their *joint* bridge
+along any written projection path. This is the necessary all-cast
+pressure on the last field; independent per-producer checks are weaker. -/
+theorem forced_signed_path_bound (arrivals : List MonoTy) (p : MonoTy) (d : Demand)
+    (supplied : ∀ q ∈ arrivals, Accepts CastTable.empty q d)
+    (coherent : ObsCoherent d p) (path : List Nat) (upper : MonoTy)
+    (cap : Subtype p (fieldCeiling path upper)) :
+    match producerPath path (joinLower arrivals) with
+    | none => False
+    | some v => Subtype (greatestProducerView v) upper :=
+  (greatest_producer_path_ceiling path (joinLower arrivals) upper).mp
+    (Order.subtype_trans (signed_cut_bridge_below arrivals p d supplied coherent) cap)
+
+#print axioms greatest_demand_field_observations
+#print axioms greatest_producer_field_observations
+#print axioms greatest_producer_subtype_field_exact
+#print axioms greatest_producer_field_ceiling
+#print axioms greatest_producer_path_ceiling
+#print axioms forced_signed_path_bound
+
+
 /-- Close a requirement under retaining a call's output at the same
 value slot. Only demand subexpressions at written output positions occur. -/
 def returnPressureClosure {α : Type} {p : Polarity} : Ty α p → Ty α p
@@ -23125,7 +23307,8 @@ theorem component_is_least {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n
     exact closed b used i fromI (good i inside) j toJ
 
 def maskOf {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) : Fin n → Bool :=
-  fun i => hasIndex i (component rows seed)
+  let reached := component rows seed
+  fun i => hasIndex i reached
 
 def insideRows {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n) :
     List (Bound (Fin n)) := rows.filter fun b => !exterior (maskOf rows seed) b
@@ -23246,8 +23429,11 @@ variables in each nonempty round. The bound is the original slot count. -/
 private def factorAllFrom {n : Nat} : Nat → List (Fin n) → List (Bound (Fin n)) → Partition n
   | 0,_,rows | _,[],rows => ⟨[],rows⟩
   | k+1,seed::later,rows =>
-    let rest := factorAllFrom k (remaining rows seed later) (outsideRows rows seed)
-    ⟨insideRows rows seed :: rest.factors,rest.closed⟩
+    let mask := maskOf rows seed
+    let outside := rows.filter (exterior mask)
+    let inside := rows.filter (fun b => !exterior mask b)
+    let rest := factorAllFrom k (later.filter (fun v => !mask v)) outside
+    ⟨inside :: rest.factors,rest.closed⟩
 
 def factorAll {n : Nat} (rows : List (Bound (Fin n))) : Partition n :=
   factorAllFrom n (List.finRange n) rows

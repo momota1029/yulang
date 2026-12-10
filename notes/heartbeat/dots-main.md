@@ -3,10 +3,10 @@
 cycle: 754
 status: running
 started: 2026-12-10T16:30:00Z
-updated: 2026-12-10T16:44:03.337Z
-elapsed_min: 14.06
-activity: C754 checkpoint: uncapped exact palette search, support-checked early pruning and independent component splitting
+updated: 2026-12-10T16:49:55.451Z
+elapsed_min: 19.92
+activity: C754 H20: exact finite palette splitting and full-cast signed bridge transport through arbitrary written projection paths
 workspace: C754 verified checkout (private checkpoint)
 last_local_commit: none
-last_verified_code_commit: previous verified C753 baseline 36894463492b546a0b5fa91fa2578b2d1537f1d3
-resume_hint: 113 focused Lean jobs and local strict checks pass. Verify exact source readback; compare I-150 panels and prove projected signed-bridge law.
+last_verified_code_commit: 9fe7eed6185618d5d6ae3f3e25f95b73ccf38d4c
+resume_hint: Re-fetch fixed C754 code, repeat trust=0 and 175+8 source manifest. I-150 replacement panel unchanged on checkpoint B; final comparison running.
