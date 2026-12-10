@@ -43,7 +43,7 @@ def compare {n : Nat} (t : Table n) : Nat → Ty (Fin n) .producer → Ty (Fin n
       | .arrow input output,.arrow wanted result =>
         domainCheck t input wanted && compare t fuel output result
       | .record here,.record there =>
-        (fieldLabels there).all fun label =>
+        (fieldLabels there).eraseDups.all fun label =>
           match readField there label with
           | none => true
           | some ask =>
@@ -51,6 +51,14 @@ def compare {n : Nat} (t : Table n) : Nat → Ty (Fin n) .producer → Ty (Fin n
             | none => false
             | some offer => compare t fuel offer ask
       | _,_ => false
+
+/-- Both checks of a repeated label inspect the same first-visible
+field. Listing each label once avoids repeated descent, but is exactly
+the conjunction over all written field labels. -/
+theorem all_distinct_labels_eq (labels : List Nat) (check : Nat → Bool) :
+    labels.eraseDups.all check = labels.all check := by
+  apply Bool.eq_iff_iff.mpr
+  simp [List.all_eq_true]
 
 theorem compare_sound {n : Nat} (t : Table n) (fuel : Nat)
     (source target : Ty (Fin n) .producer) (yes : compare t fuel source target = true) :
@@ -91,7 +99,7 @@ theorem compare_sound {n : Nat} (t : Table n) (fuel : Nat)
         | some need =>
           simp [raw] at seen
           subst field
-          have correct := List.all_eq_true.mp yes l (read_label right l need raw)
+          have correct := List.all_eq_true.mp yes l (List.mem_eraseDups.mpr (read_label right l need raw))
           cases picked : readField left l with
           | none => simp [raw,picked] at correct
           | some got =>
