@@ -168,6 +168,168 @@ theorem bounded_types_exact (K cap : Nat) {p : Polarity} (t : Ty Empty p) :
 
 #print axioms syntax_complete
 #print axioms bounded_types_exact
+namespace ClosedPaired
+
+open ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation
+
+private def rootProbes (labels : List Nat) : List Probe :=
+  [.trivial,.int,.bool,.unit,.records] ++ labels.map Probe.nominal
+
+private def enumerate (labels : List Nat) (actuals : List MonoTy) : Nat → List Probe
+  | 0 => rootProbes labels
+  | n+1 =>
+    let children := enumerate labels actuals n
+    rootProbes labels ++
+      labels.flatMap (fun l => children.map (Probe.field l)) ++
+      actuals.flatMap (fun a => children.map (Probe.call a))
+
+private def onMenu (labels : List Nat) (actuals : List MonoTy) : Nat → Probe → Prop
+  | _,.nominal n => n ∈ labels
+  | 0,.field _ _ | 0,.call _ _ => False
+  | n+1,.field l p => l ∈ labels ∧ onMenu labels actuals n p
+  | n+1,.call a p => a ∈ actuals ∧ onMenu labels actuals n p
+  | _,_=> True
+
+private theorem enumerate_exact (labels : List Nat) (actuals : List MonoTy) (n : Nat) (q : Probe) :
+    q ∈ enumerate labels actuals n ↔ onMenu labels actuals n q := by
+  induction n generalizing q with
+  | zero => cases q <;> simp [enumerate,rootProbes,onMenu]
+  | succ n ih =>
+    cases q
+    all_goals simp only [enumerate,onMenu,List.mem_append,List.mem_flatMap,List.mem_map]
+    all_goals simp [rootProbes,ih]
+
+def boundedProbes (names nodes depth : Nat) : List Probe :=
+  enumerate (List.range names) (boundedTypes names nodes .producer) depth
+
+theorem bounded_probes_exact (names nodes depth : Nat) (q : Probe) :
+    q ∈ boundedProbes names nodes depth ↔
+    observationSpine q≤depth ∧
+      (∀ a ∈ probeActuals q, GroundCheck.nodeCount a≤nodes) ∧
+      (∀ l ∈ wholeProbeNames q, l<names) := by
+  rw [boundedProbes,enumerate_exact]
+  induction depth generalizing q with
+  | zero => cases q <;> simp [onMenu,observationSpine,wholeProbeNames,probeActuals]
+  | succ n ih =>
+    cases q with
+    | field l p =>
+      simp only [onMenu,ih,List.mem_range,wholeProbeNames,List.forall_mem_cons,
+        probeActuals,observationSpine]
+      constructor
+      · rintro ⟨lBound,s,actual,allNames⟩
+        exact ⟨by omega,actual,lBound,allNames⟩
+      · rintro ⟨s,actual,lBound,allNames⟩
+        exact ⟨lBound,by omega,actual,allNames⟩
+    | call a p =>
+      rw [onMenu,ih,bounded_types_exact]
+      simp only [wholeProbeNames,List.forall_mem_append,probeActuals,List.forall_mem_cons,observationSpine]
+      constructor
+      · rintro ⟨⟨sizeA,namesA⟩,sizeQ,actualQ,namesQ⟩
+        exact ⟨by omega,⟨sizeA,actualQ⟩,namesA,namesQ⟩
+      · rintro ⟨sizeQ,⟨sizeA,actualQ⟩,namesA,namesQ⟩
+        exact ⟨⟨sizeA,namesA⟩,by omega,actualQ,namesQ⟩
+    | _ => simp [onMenu,observationSpine,wholeProbeNames,probeActuals]
+
+#print axioms boundedProbes
+#print axioms bounded_probes_exact
+private def eraseArgs (q : Probe) : Probe :=
+  replaceActuals (fun _ => .never) q
+
+private theorem eraseArgs_onMenu (names depth : Nat) (q : Probe)
+    (steps : observationSpine q ≤ depth) (nameOK : ∀ l ∈ wholeProbeNames q, l < names) :
+    onMenu (List.range names) [.never] depth (eraseArgs q) := by
+  induction depth generalizing q with
+  | zero =>
+    cases q <;> simp_all [eraseArgs,replaceActuals,onMenu,observationSpine,wholeProbeNames]
+  | succ n ih =>
+    cases q with
+    | field l child =>
+      have tail : observationSpine child ≤ n := by simp [observationSpine] at steps; omega
+      have root : l < names := nameOK _ List.mem_cons_self
+      exact ⟨List.mem_range.mpr root,ih child tail (fun i h => nameOK i (List.mem_cons_of_mem _ h))⟩
+    | call _ child =>
+      have tail : observationSpine child ≤ n := by simp [observationSpine] at steps; omega
+      exact ⟨List.mem_cons_self,ih child tail (fun i h => nameOK i (List.mem_append_right _ h))⟩
+    | _ => simp_all [eraseArgs,replaceActuals,onMenu,wholeProbeNames]
+
+private theorem gateFree_probes_exact (d : Demand) (p : MonoTy) (k names nodes depth : Nat)
+    (room : 1 ≤ nodes) (freeD : argumentFree d = true) (freeP : argumentFree p = true) :
+    (enumerate (List.range names) [.never] depth).all (checkProbePair d p k) = true ↔
+      (boundedProbes names nodes depth).all (checkProbePair d p k) = true := by
+  have allowed : (.never : MonoTy) ∈ boundedTypes names nodes .producer :=
+    (bounded_types_exact _ _ _).mpr ⟨room,by simp [TypeRelabel.names]⟩
+  have subset : ∀ q ∈ enumerate (List.range names) [.never] depth, q ∈ boundedProbes names nodes depth := by
+    intro q h
+    rw [enumerate_exact] at h
+    rw [boundedProbes,enumerate_exact]
+    induction depth generalizing q with
+    | zero => cases q <;> exact h
+    | succ n ih =>
+      cases q with
+      | call a child =>
+        obtain ⟨here,tail⟩ := h
+        simp only [List.mem_singleton] at here
+        subst a
+        exact ⟨allowed,ih child tail⟩
+      | field l child => exact ⟨h.1,ih child h.2⟩
+      | _ => exact h
+  rw [List.all_eq_true,List.all_eq_true]
+  constructor
+  · intro all q present
+    obtain ⟨steps,_,nameOK⟩ := (bounded_probes_exact names nodes depth q).mp present
+    have small : eraseArgs q ∈ enumerate (List.range names) [.never] depth :=
+      (enumerate_exact ..).mpr (eraseArgs_onMenu _ _ _ steps nameOK)
+    have exactSmall := (check_probe_pair_exact _ _ _ _).mp (all _ small)
+    apply (check_probe_pair_exact _ _ _ _).mpr
+    intro c value
+    exact (ignored_actuals c k d freeD _ q).mp
+      (exactSmall c ((ignored_actuals c k p freeP _ q).mpr value))
+  · exact fun all q present => all q (subset q present)
+
+private def checkAt (d : Demand) (p : MonoTy) (names nodes horizon k : Nat) : Bool :=
+  let menu :=
+    if argumentFree d && argumentFree p && decide (1 ≤ nodes) then
+      enumerate (List.range names) [.never] horizon
+    else boundedProbes names nodes horizon
+  menu.all (checkProbePair d p k)
+
+private theorem checkAt_exact (d : Demand) (p : MonoTy) (names nodes horizon k : Nat) :
+    checkAt d p names nodes horizon k = true ↔
+      (boundedProbes names nodes horizon).all (checkProbePair d p k) = true := by
+  by_cases canErase : (argumentFree d && argumentFree p && decide (1 ≤ nodes)) = true
+  · simp only [Bool.and_eq_true,decide_eq_true_eq] at canErase
+    obtain ⟨⟨hd,hp⟩,count⟩ := canErase
+    simpa only [checkAt,hd,hp,decide_eq_true count,Bool.and_self,ite_true] using
+      gateFree_probes_exact d p k names nodes horizon count hd hp
+  · rw [checkAt,ite_eq_right canErase]
+
+/-- Exact finite reference decision; the executable representation is
+independent of the argument about finite inference assignments. -/
+def check (d : Demand) (p : MonoTy) : Bool :=
+  let r := coherencePacking d p
+  let wanted := TypeRelabel.relabelTy r d
+  let value := TypeRelabel.relabelTy r p
+  let horizon := referenceHorizon d p
+  (List.range (horizon + 2)).all fun k =>
+    checkAt wanted value (referenceNamesBound d p) (referenceArgumentBound d p) horizon k
+
+theorem check_exact (d : Demand) (p : MonoTy) :
+    check d p = true ↔ ∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d := by
+  rw [closed_paired_coherence_reference]
+  simp only [check,List.all_eq_true,List.mem_range,checkAt_exact]
+  constructor
+  · intro every k depth q spine used names
+    exact every k (by omega) q ((bounded_probes_exact _ _ _ _).mpr ⟨spine,used,names⟩)
+  · intro test k depth q onMenu
+    exact test k (by omega) q ((bounded_probes_exact _ _ _ _).mp onMenu).1
+      ((bounded_probes_exact _ _ _ _).mp onMenu).2.1
+      ((bounded_probes_exact _ _ _ _).mp onMenu).2.2
+
+#print axioms check
+#print axioms check_exact
+
+end ClosedPaired
+
 end Yulang.Goal.FiniteTypeSyntax
 
 namespace Yulang.Goal.ConstraintLanguage
@@ -2750,6 +2912,171 @@ termination_by sizeOf d
 #print axioms call_profile_accepts_empty
 #print axioms demand_bottom_exact
 
+namespace PairedCallProjection
+
+open ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation
+
+private abbrev Gate (c : CastTable) (depth : Nat) (a : MonoTy) (d : Demand) : Prop :=
+  FitsAt c depth a d
+
+/-- Call rows on the demand side are alternatives, not conjunctive
+constraints on the actual argument. A demand-side formal retains the
+normalization rule for its original polarity. -/
+def rows : Demand → List (Demand × Demand)
+  | .never => [(.any,.never)]
+  | .arrow a out => [(actualFormal a,out)]
+  | .inter x y => rows x ++ rows y
+  | _ => []
+termination_by d => sizeOf d
+
+theorem rows_exact (c : CastTable) (k : Nat) (d : Demand) (a : MonoTy) (q : Probe) :
+    (Probe.call a q).holdsAt c k d ↔
+      ∃ r ∈ rows d, Gate c k a r.1 ∧ q.holdsAt c k r.2 := by
+  cases d with
+  | param x => exact nomatch x
+  | never =>
+    exact ⟨fun _ => ⟨(.any,.never),by rw [rows]; exact List.mem_cons_self,fits_any _ _ _,
+      FunctionOrder.neverProbe _ _ _⟩,fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | arrow i o =>
+    have eq : (Probe.call a q).holdsAt c k (.arrow i o : Demand) ↔
+        Gate c k a (actualFormal i) ∧ q.holdsAt c k o := by
+      cases k with
+      | zero => exact Iff.rfl
+      | succ depth => exact and_congr (arbitrary_formal_normalizes c depth a i).symm Iff.rfl
+    rw [eq,rows]
+    constructor
+    · exact fun h => ⟨(actualFormal i,o),List.mem_cons_self,h⟩
+    · rintro ⟨r,mem,h⟩
+      have same := List.mem_singleton.mp mem
+      subst r
+      exact h
+  | inter x y =>
+    rw [Order.demand_inter_probes,rows_exact c k x a q,rows_exact c k y a q,rows]
+    simp only [List.mem_append]
+    constructor
+    · intro h
+      rcases h with ⟨r,mem,ht⟩ | ⟨r,mem,ht⟩
+      · exact ⟨r,.inl mem,ht⟩
+      · exact ⟨r,.inr mem,ht⟩
+    · rintro ⟨r,mem,h⟩
+      exact mem.elim (fun h₁ => .inl ⟨r,h₁,h⟩) (fun h₂ => .inr ⟨r,h₂,h⟩)
+  | _ => cases k <;> simp [rows,Probe.holdsAt,Probe.step]
+termination_by sizeOf d
+
+/-- Exact elimination of all actual arguments at one call-result step.
+Each remaining return is from a row whose entire formal gate is
+entailed by the producer's formal. This remains exact at every cast
+table and observation depth, including intersections of demand arrows. -/
+theorem project_call_exact (c : CastTable) (k : Nat) (p : MonoTy) (d : Demand) (q : Probe) :
+    (∀ a : MonoTy, (Probe.call a q).holdsAt c k p → (Probe.call a q).holdsAt c k d) ↔
+      ∀ v, callProfile p = some v → q.holdsAt c k v.output →
+        ∃ r ∈ rows d, q.holdsAt c k r.2 ∧ ∀ a : MonoTy,
+          Gate c k a v.formal → Gate c k a r.1 := by
+  classical
+  constructor
+  · intro all v specified tail
+    have takes (a : MonoTy) (ok : Gate c k a v.formal) :
+        ∃ r ∈ rows d, Gate c k a r.1 ∧ q.holdsAt c k r.2 := by
+      have hp := (call_profile_exact c k p a q).mpr ⟨v,specified,ok,tail⟩
+      exact (rows_exact c k d a q).mp (all a hp)
+    cases k with
+    | zero =>
+      obtain ⟨r,h,_,rTail⟩ := takes .never True.intro
+      exact ⟨r,h,rTail,fun _ _ => True.intro⟩
+    | succ k =>
+      let allowed := (rows d).filterMap (fun r =>
+        if q.holdsAt c (k+1) r.2 then some r.1 else none)
+      have use (r : Demand × Demand) :
+          (if q.holdsAt c (k+1) r.2 then some r.1 else none) = some r.1 ↔
+            q.holdsAt c (k+1) r.2 := by
+        by_cases h : q.holdsAt c (k+1) r.2 <;> simp [h]
+      have one := (covering_one_formal c k [v.formal] allowed).mp (by
+        intro a fits
+        obtain ⟨r,mem,ok,observed⟩ := takes a (fits v.formal List.mem_cons_self)
+        exact ⟨r.1,List.mem_filterMap.mpr ⟨r,mem,(use r).mpr observed⟩,ok⟩)
+      obtain ⟨f,m,cover⟩ := one
+      obtain ⟨r,mem,chosen⟩ := List.mem_filterMap.mp m
+      by_cases sw : q.holdsAt c (k+1) r.2
+      · simp only [sw,ite_true,Option.some.injEq] at chosen
+        subst f
+        refine ⟨r,mem,sw,fun a good => cover a ?_⟩
+        intro g known
+        have same := List.mem_singleton.mp known
+        subst g
+        exact good
+      · simp [sw] at chosen
+  · intro all a present
+    obtain ⟨v,loc,good,tail⟩ := (call_profile_exact _ _ _ _ _).mp present
+    obtain ⟨r,member,seen,cover⟩ := all v loc tail
+    exact (rows_exact _ _ _ _ _).mpr ⟨r,member,cover a good,seen⟩
+
+#print axioms rows
+#print axioms rows_exact
+#print axioms project_call_exact
+
+private def uniteReturns : List Demand → Option Demand
+  | [] => none
+  | r::rs => some (match uniteReturns rs with | none => r | some more => .inter r more)
+
+private theorem uniteReturns_exact (c : CastTable) (k : Nat) (q : Probe) (ds : List Demand) :
+    (∃ d, uniteReturns ds = some d ∧ q.holdsAt c k d) ↔
+    ∃ d ∈ ds, q.holdsAt c k d := by
+  induction ds with
+  | nil => simp [uniteReturns]
+  | cons d tail ih =>
+    cases read : uniteReturns tail with
+    | none =>
+      simp only [read,reduceCtorEq,false_and,exists_false] at ih
+      simp only [uniteReturns,read,Option.some.injEq,exists_eq_left']
+      constructor
+      · exact fun seen => ⟨d,List.mem_cons_self,seen⟩
+      · rintro ⟨a,member,seen⟩
+        rcases List.mem_cons.mp member with rfl | later
+        · exact seen
+        · exact False.elim (ih.mpr ⟨a,later,seen⟩)
+    | some more =>
+      simp only [read,Option.some.injEq,exists_eq_left'] at ih
+      simp only [uniteReturns,read,Option.some.injEq,exists_eq_left',Order.demand_inter_probes]
+      rw [ih]
+      constructor
+      · rintro (front | ⟨v,mem,shows⟩)
+        · exact ⟨d,List.mem_cons_self,front⟩
+        · exact ⟨v,List.mem_cons_of_mem _ mem,shows⟩
+      · rintro ⟨a,mem,seen⟩
+        rcases List.mem_cons.mp mem with rfl | later
+        · exact .inl seen
+        · exact .inr ⟨a,later,seen⟩
+
+/-- Given a checker for implication between closed formal gates at the
+chosen table and depth, construct the new demand for the return step.
+The case of no selected branch is distinct from returning `Any`. -/
+def projectedReturn (covers : Demand → Demand → Bool) (sourceFormal : Demand) (d : Demand) : Option Demand :=
+  uniteReturns (((rows d).filter (fun r => covers sourceFormal r.1)).map Prod.snd)
+
+theorem projected_return_exact (c : CastTable) (k : Nat) (covers : Demand → Demand → Bool)
+    (correct : ∀ x y, covers x y = true ↔ ∀ a : MonoTy, Gate c k a x → Gate c k a y)
+    (p : MonoTy) (profile : CallProfile) (ready : callProfile p = some profile)
+    (d : Demand) (q : Probe) :
+    (∀ a : MonoTy, (Probe.call a q).holdsAt c k p → (Probe.call a q).holdsAt c k d) ↔
+    (q.holdsAt c k profile.output →
+      ∃ out, projectedReturn covers profile.formal d = some out ∧ q.holdsAt c k out) := by
+  rw [project_call_exact]
+  simp only [ready,Option.some.injEq,forall_eq',projectedReturn,uniteReturns_exact]
+  apply imp_congr_right
+  intro _
+  constructor
+  · rintro ⟨r,mem,seen,universal⟩
+    exact ⟨r.2,List.mem_map.mpr ⟨r,List.mem_filter.mpr ⟨mem,(correct _ _).mpr universal⟩,rfl⟩,seen⟩
+  · rintro ⟨a,there,seen⟩
+    obtain ⟨r,selected,rfl⟩ := List.mem_map.mp there
+    have found := List.mem_filter.mp selected
+    exact ⟨r,found.1,seen,(correct _ _).mp found.2⟩
+
+#print axioms projectedReturn
+#print axioms projected_return_exact
+
+end PairedCallProjection
+
 /-- The representation is exact for every empty-table depth and probe;
 it is not an all-cast equality of the positive and negative type. -/
 def EmptyRep (arg : MonoTy) (formal : Demand) : Prop :=
@@ -4623,6 +4950,27 @@ theorem closed_boundary_iff (lower upper : List MonoTy) :
     exact best.2 d ((join_lower_exact _ _).mpr fits) c k obs (covers q member c k obs hit)
   · exact fun needs => ⟨canonicalGreat (joinLower lower),(join_lower_exact _ _).mp best.1,needs⟩
 
+/-- Solve a finite family of closed lower/upper obligations for one
+demand. The witness is constructed from the lower bounds, not enumerated.
+This uses the exact reference checker for its remaining closed rows. -/
+def checkClosedBoundary (lower upper : List MonoTy) : Bool :=
+  let d := canonicalGreat (joinLower lower)
+  upper.all (FiniteTypeSyntax.ClosedPaired.check d)
+
+theorem check_closed_boundary_exact (lower upper : List MonoTy) :
+    checkClosedBoundary lower upper = true ↔
+      ∃ d : Demand, (∀ p ∈ lower, Accepts CastTable.empty p d) ∧
+        (∀ q ∈ upper, ObsCoherent d q) := by
+  rw [closed_boundary_iff,checkClosedBoundary,List.all_eq_true]
+  constructor
+  · intro every q hq
+    exact (FiniteTypeSyntax.ClosedPaired.check_exact _ q).mp (every q hq)
+  · intro every q hq
+    exact (FiniteTypeSyntax.ClosedPaired.check_exact _ q).mpr (every q hq)
+
+#print axioms checkClosedBoundary
+#print axioms check_closed_boundary_exact
+
 theorem canonical_bridge_iff (source target : MonoTy) :
     FullBridge source target ↔ ObsCoherent (canonicalGreat source) target :=
   greatest_demand_decouples (canonical_greatest source) target
@@ -6393,6 +6741,168 @@ private theorem reach_append {n : Nat} {edge : Fin n → Fin n → Prop} {i j k 
   induction first with
   | reflexive _ => exact last
   | step here _ ih => exact .step here (ih last)
+
+namespace ClosedSignedInterface
+
+/-- A normalized interface with closed syntax at the boundary. The
+edges are transport of observations, not arbitrary open subtype or
+acceptance rows. Both polarities have their own graph. -/
+structure Graph (n : Nat) where
+  needs : Fin n → List Demand
+  supplies : Fin n → List MonoTy
+  valueFlow : List (Fin n × Fin n)
+  demandFlow : List (Fin n × Fin n)
+  crossFlow : List (Fin n × Fin n)
+
+structure Model {n : Nat} (g : Graph n) (a : Assignment n) : Prop where
+  coherent : Intro.Compatible a
+  needs : ∀ i d, d ∈ g.needs i → Accepts CastTable.empty (a .producer i) d
+  supplies : ∀ i p, p ∈ g.supplies i → Accepts CastTable.empty p (a .demand i)
+  valueFlow : ∀ i j, (i,j) ∈ g.valueFlow →
+    DemandContainment.Includes (a .producer i) (a .producer j)
+  demandFlow : ∀ i j, (i,j) ∈ g.demandFlow →
+    DemandContainment.Includes (a .demand i) (a .demand j)
+  crossFlow : ∀ i j, (i,j) ∈ g.crossFlow → ObsCoherent (a .demand j) (a .producer i)
+
+private def incoming {n : Nat} (edges : List (Fin n × Fin n)) {α : Type}
+    (boundary : Fin n → List α) (i : Fin n) : List α :=
+  (List.finRange n).flatMap fun j =>
+    if networkReach edges j i then boundary j else []
+
+private def outgoing {n : Nat} (edges : List (Fin n × Fin n)) {α : Type}
+    (boundary : Fin n → List α) (i : Fin n) : List α :=
+  (List.finRange n).flatMap fun j =>
+    if networkReach edges i j then boundary j else []
+
+private theorem incoming_exact {n : Nat} {α : Type} (e : List (Fin n × Fin n))
+    (boundary : Fin n → List α) (i : Fin n) (d : α) :
+    d ∈ incoming e boundary i ↔
+      ∃ j, DirectReaches (fun u v => (u,v) ∈ e) j i ∧ d ∈ boundary j := by
+  simp only [incoming,List.mem_flatMap,List.mem_finRange,true_and]
+  apply exists_congr
+  intro j
+  by_cases reaches : networkReach e j i = true
+  · simp [reaches,(network_reach_exact e j i).mp reaches]
+  · have cannot : ¬ DirectReaches (fun u v => (u,v) ∈ e) j i :=
+      fun path => reaches ((network_reach_exact _ _ _).mpr path)
+    simp [reaches,cannot]
+
+private theorem outgoing_exact {n : Nat} {α : Type} (e : List (Fin n × Fin n))
+    (boundary : Fin n → List α) (i : Fin n) (d : α) :
+    d ∈ outgoing e boundary i ↔
+      ∃ j, DirectReaches (fun u v => (u,v) ∈ e) i j ∧ d ∈ boundary j := by
+  simp only [outgoing,List.mem_flatMap,List.mem_finRange,true_and]
+  apply exists_congr
+  intro j
+  by_cases reaches : networkReach e i j = true
+  · simp [reaches,(network_reach_exact e i j).mp reaches]
+  · have cannot : ¬ DirectReaches (fun u v => (u,v) ∈ e) i j :=
+      fun path => reaches ((network_reach_exact _ _ _).mpr path)
+    simp [reaches,cannot]
+
+private def propagatedNeeds {n : Nat} (g : Graph n) (i : Fin n) : Demand :=
+  together (incoming g.valueFlow g.needs i)
+
+private def propagatedSupplies {n : Nat} (g : Graph n) (i : Fin n) : MonoTy :=
+  joinLower (outgoing g.demandFlow g.supplies i)
+
+/-- Build the least allowed value and greatest allowed requirement at
+each slot independently, after propagating the appropriate closed
+pressures. No trial assignment is used. -/
+def canonical {n : Nat} (g : Graph n) : Assignment n :=
+  fun side i => match side with
+  | .producer => canonicalLeast (propagatedNeeds g i)
+  | .demand => canonicalGreat (propagatedSupplies g i)
+
+private theorem along {n : Nat} {p : Polarity} {e : List (Fin n × Fin n)}
+    (v : Fin n → Ty Empty p)
+    (flows : ∀ i j, (i,j) ∈ e → DemandContainment.Includes (v i) (v j))
+    {i j : Fin n} (walk : DirectReaches (fun x y => (x,y) ∈ e) i j) :
+    DemandContainment.Includes (v i) (v j) := by
+  induction walk with
+  | reflexive _ => exact fun _ _ _ h => h
+  | step h _ ih => exact fun c k q seen => ih c k q (flows _ _ h c k q seen)
+
+theorem extremal {n : Nat} (g : Graph n) {a : Assignment n} (existing : Model g a) :
+    (∀ i, DemandContainment.Includes (canonical g .producer i) (a .producer i)) ∧
+    (∀ i, DemandContainment.Includes (a .demand i) (canonical g .demand i)) := by
+  constructor
+  · intro i
+    apply (canonical_least (propagatedNeeds g i)).2
+    apply together_accepts
+    intro d present k q h
+    obtain ⟨j,path,used⟩ := (incoming_exact _ _ _ _).mp present
+    exact along (a .producer) existing.valueFlow path CastTable.empty k q (existing.needs j d used k q h)
+  · intro i
+    apply (canonical_greatest (propagatedSupplies g i)).2
+    apply (join_lower_exact _ _).mpr
+    intro p present k q h
+    obtain ⟨j,path,used⟩ := (outgoing_exact _ _ _ _).mp present
+    exact existing.supplies j p used k q (along (a .demand) existing.demandFlow path CastTable.empty k q h)
+
+private theorem keeps_needs {n : Nat} (g : Graph n) (i : Fin n) :
+    ∀ d ∈ incoming g.valueFlow g.needs i, Accepts CastTable.empty (canonical g .producer i) d :=
+  fun _ used k q read => (canonical_least (propagatedNeeds g i)).1 k q (together_observes used read)
+
+private theorem keeps_supplies {n : Nat} (g : Graph n) (i : Fin n) :
+    ∀ p ∈ outgoing g.demandFlow g.supplies i, Accepts CastTable.empty p (canonical g .demand i) :=
+  (join_lower_exact _ _).mp (canonical_greatest (propagatedSupplies g i)).1
+
+private def edges {n : Nat} (g : Graph n) : List (Fin n × Fin n) :=
+  (List.finRange n).map (fun i => (i,i)) ++ g.crossFlow
+
+def check {n : Nat} (g : Graph n) : Bool :=
+  (edges g).all fun e => FiniteTypeSyntax.ClosedPaired.check
+    (canonical g .demand e.2) (canonical g .producer e.1)
+
+theorem check_exact {n : Nat} (g : Graph n) :
+    check g = true ↔ ∃ a : Assignment n, Model g a := by
+  rw [check,List.all_eq_true]
+  constructor
+  · intro all
+    have crosses (i j : Fin n) (h : (i,j) ∈ edges g) :
+        ObsCoherent (canonical g .demand j) (canonical g .producer i) :=
+      (FiniteTypeSyntax.ClosedPaired.check_exact _ _).mp (all (i,j) h)
+    refine ⟨canonical g,?_⟩
+    constructor
+    · intro i
+      exact crosses i i (List.mem_append_left _ (List.mem_map.mpr ⟨i,List.mem_finRange i,rfl⟩))
+    · intro i d used
+      exact keeps_needs g i d ((incoming_exact _ _ _ _).mpr ⟨i,.reflexive i,used⟩)
+    · intro i p used
+      exact keeps_supplies g i p ((outgoing_exact _ _ _ _).mpr ⟨i,.reflexive i,used⟩)
+    · intro i j h
+      apply (canonical_least (propagatedNeeds g i)).2
+      apply together_accepts
+      intro d seen
+      obtain ⟨v,path,present⟩ := (incoming_exact _ _ _ _).mp seen
+      exact keeps_needs g j d ((incoming_exact _ _ _ _).mpr
+        ⟨v,reach_append path (.step h (.reflexive j)),present⟩)
+    · intro i j h
+      apply (canonical_greatest (propagatedSupplies g j)).2
+      apply (join_lower_exact _ _).mpr
+      intro p seen
+      obtain ⟨v,path,present⟩ := (outgoing_exact _ _ _ _).mp seen
+      exact keeps_supplies g i p ((outgoing_exact _ _ _ _).mpr ⟨v,.step h path,present⟩)
+    · intro i j h
+      exact crosses i j (List.mem_append_right _ h)
+  · rintro ⟨a,solves⟩ ⟨i,j⟩ edge
+    have original : ObsCoherent (a .demand j) (a .producer i) := by
+      rcases List.mem_append.mp edge with diag | cross
+      · obtain ⟨v,_,equal⟩ := List.mem_map.mp diag
+        cases equal
+        exact solves.coherent _
+      · exact solves.crossFlow i j cross
+    have ⟨values,demands⟩ := extremal g solves
+    apply (FiniteTypeSyntax.ClosedPaired.check_exact _ _).mpr
+    exact fun c k q h => demands j c k q (original c k q (values i c k q h))
+
+#print axioms canonical
+#print axioms check
+#print axioms extremal
+#print axioms check_exact
+
+end ClosedSignedInterface
 
 private def fromLower {n : Nat} (s : AtomicNetwork n) (i : Fin n) : Bool :=
   (List.finRange n).any fun j => networkReach s.link j i && (s.lower j).any liveProducer
