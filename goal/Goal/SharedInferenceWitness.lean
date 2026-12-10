@@ -121,11 +121,19 @@ def propose (s : Scheme) : (count : Nat) → Table count
       | .demand => need)
 
 def checks (s : Scheme) : Bool :=
-  certifyWidth s (propose s s.parameters) (s.parameters+4)
+  certifyWidthDepth s (propose s s.parameters)
+
+/-- The shared candidate is unchanged. The size of the parameter list used
+to undercount recursion through a closed target. Saturating the comparison
+at its target depth retains every old positive candidate. -/
+theorem checks_preserve_parameter_budget (s : Scheme)
+    (previous : certifyWidth s (propose s s.parameters) (s.parameters+4) = true) :
+    checks s = true :=
+  width_depth_preserves_acceptance _ _ _ previous
 
 theorem checked (s : Scheme) (ok : checks s = true) : ∃ t, s.Instance t := by
   let table := propose s s.parameters
-  have h := width_certificate_sound s table _ ok
+  have h := width_depth_certificate_sound s table ok
   refine ⟨s.body.subst (expand table),expand table,h.1,?_,rfl⟩
   intro b used
   cases b <;> exact h.2 _ used
