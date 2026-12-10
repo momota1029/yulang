@@ -16249,9 +16249,88 @@ theorem detects_saturated_formal_cycle_sound (s : Scheme)
 #print axioms detectsSaturatedFormalCycle
 #print axioms detects_saturated_formal_cycle_sound
 
+/-- Compare the canonical closed representative at a signed slot
+against its saturated full-cast upper bounds. The closed extraction
+weakens other slots; a passing test is not a joint model. -/
+def saturatedCutClash {n : Nat} (rows : List (Fact n)) (i : Fin n) : Bool :=
+  let p := signedCutBridge (rows.filterMap (toDemandSlot i))
+  (rows.filterMap (fromProducerSlot i)).any
+    (fun q => !ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkFast p q)
+
+private theorem saturated_upper_kept {n : Nat} (a : Assignment n) (i : Fin n)
+    {f : Fact n} {q : MonoTy} (read : fromProducerSlot i f = some q) (seen : f.holds a) :
+    Subtype (a .producer i) q := by
+  unfold fromProducerSlot at read
+  split at read
+  · rename_i j t
+    split at read
+    · rename_i same
+      cases read
+      subst j
+      exact Order.subtype_trans seen (FunctionOrder.subtype_of_probes (least_view a t))
+    · contradiction
+  · contradiction
+
+theorem saturated_cut_clash_refutes {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (model : Model rows a) (consistent : Intro.Compatible a) (i : Fin n)
+    (found : saturatedCutClash rows i = true) : False := by
+  let supply := rows.filterMap (toDemandSlot i)
+  have admits : ∀ p ∈ supply, Accepts CastTable.empty p (a .demand i) := by
+    intro p inSupply
+    obtain ⟨f,seen,read⟩ := List.mem_filterMap.mp inSupply
+    exact to_slot_sound a i read (model f seen)
+  obtain ⟨q,inUpper,fails⟩ := List.any_eq_true.mp found
+  obtain ⟨f,used,read⟩ := List.mem_filterMap.mp inUpper
+  have necessary := Order.subtype_trans (signed_cut_bridge_below supply _ _ admits (consistent i))
+    (saturated_upper_kept a i read (model f used))
+  have yes :=
+    (ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_fast_exact _ _).mpr necessary
+  change !ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkFast
+    (signedCutBridge supply) q = true at fails
+  rw [yes] at fails
+  cases fails
+
+/-- A single finite saturation serves both the cycle and the closed
+cut checks. There is no per-expression rejection case or work budget. -/
+def detectsSaturatedClash (s : Scheme) : Bool :=
+  if s.parameters = 0 then false
+  else
+    let rows := saturate s
+    rows.any (formalCycleCandidate rows) ||
+      (List.finRange s.parameters).any (saturatedCutClash rows)
+
+theorem detects_saturated_clash_sound (s : Scheme) (hit : detectsSaturatedClash s = true) :
+    ¬ ∃ t, s.Instance t := by
+  rintro ⟨t,witness⟩
+  obtain ⟨a,valid,_⟩ := (saturate_instance_exact s t).mp witness
+  have compatible := ((model_exact s a).mp ((saturate_model_exact s a).mp valid)).1
+  unfold detectsSaturatedClash at hit
+  split at hit
+  · contradiction
+  · simp only [Bool.or_eq_true] at hit
+    rcases hit with cycle | bounds
+    · obtain ⟨r,mem,how⟩ := List.any_eq_true.mp cycle
+      exact formal_cycle_candidate_impossible (saturate s) a valid r mem how
+    · obtain ⟨i,_,clashes⟩ := List.any_eq_true.mp bounds
+      exact saturated_cut_clash_refutes _ a valid compatible i clashes
+
+theorem saturated_clash_keeps_cycle (s : Scheme) (hit : detectsSaturatedFormalCycle s = true) :
+    detectsSaturatedClash s = true := by
+  unfold detectsSaturatedFormalCycle at hit
+  unfold detectsSaturatedClash
+  split at hit
+  · contradiction
+  · rename_i active
+    simp [active,hit]
+
+#print axioms saturatedCutClash
+#print axioms saturated_cut_clash_refutes
+#print axioms detectsSaturatedClash
+#print axioms detects_saturated_clash_sound
+
 private def resolveWrittenOutput {n : Nat} (s : Scheme) : Option (OutputNetwork n) → Option Bool
   | some g => some (checkOutputNetwork g)
-  | none => if detectsSaturatedFormalCycle s then some false else none
+  | none => if detectsSaturatedClash s then some false else none
 
 /-- Read the residual into the common signed graph and use its
 constructive decision. On unread output, retain only a certified
@@ -16273,11 +16352,11 @@ theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     answer = true ↔ ∃ t, s.Instance t := by
   cases h : readOutputNetwork (prepareOutputDecision s) with
   | none =>
-    by_cases clash : detectsSaturatedFormalCycle s = true
+    by_cases clash : detectsSaturatedClash s = true
     · have eq : answer = false := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,clash] using read.symm
       subst answer
       exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
-        fun model => False.elim (detects_saturated_formal_cycle_sound s clash model)⟩
+        fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
     · simp [checkWrittenOutputGraph,resolveWrittenOutput,h,clash] at read
   | some g =>
     have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h] using read
