@@ -1,0 +1,284 @@
+Yulang C739 verification
+Final code commit: 628627cd7afb21bc6332631c155a2234d06d853e
+First verified code pin: 38d908094dfb7417affe2ec2f28f585b41258e66
+Nominal run: 2026-12-10 01:30–02:25 UTC. Wake and initial read started around 01:35 UTC.
+Existing goal/Goal/ProjectionGraph.lean and goal/Goal/FiniteTypeSyntax.lean only. No new Lean source files.
+Frozen statement: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Toolchain: Lean 4.35.0
+Focused build: cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+Strict direct checks: lake env lean -j 1 --trust=0 -DwarningAsError=true FILE
+No whole-package build, verify-lean.sh, hosted CI or Rust runtime correspondence claim.
+Usage quota: unknown.
+
+[strict-base-pinned739]
+started:
+2026-12-10T01:55:42Z
+finished:
+2026-12-10T02:06:43Z
+version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+summary:
+Named build and unchanged tests finished before transient execution reattachment; the two unfinished strict module checks were replayed on the same pinned bytes.
+strict-base-pinned739.Controls.exit: 0
+strict-base-pinned739.Corpus.exit: 0
+strict-base-pinned739.FiniteTypeSyntax.exit: 0
+strict-base-pinned739.Impl.exit: 0
+strict-base-pinned739.Main.exit: 0
+strict-base-pinned739.PriorCastLimit.exit: 0
+strict-base-pinned739.PriorConsumer.exit: 0
+strict-base-pinned739.PriorProbe.exit: 0
+strict-base-pinned739.PriorSource.exit: 0
+strict-base-pinned739.ProjectionGraph.exit: 0
+strict-base-pinned739.Spec.exit: 0
+strict-base-pinned739.build.exit: 0
+Build completed successfully (103 jobs).
+sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+44c6459f3e91701885229fc1ee625d1a80885454c13184b3a27beb0609a5f357  Goal/ProjectionGraph.lean
+573d0c8d9b89e857747e22c453033af3db1ff32dbdfd5e39ca27640a191c5eda  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Controls:
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkClosedBoundary' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_closed_boundary_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.canonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.extremal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.project_call_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+[true, false, true, false, true, false, true, false, true, false, true, false]
+PriorProbe:
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.compileAtDepth' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkProbePair' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherencePalette' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_probe_pair_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.demand_probe_alternatives' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_bounded_omissions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_finite_cast_palette' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_three_bounds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.observation_path_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PriorConsumer:
+(some true, some false)
+(some 0, none)
+(some true, some false)
+(true, false)
+Independent fixed-byte manifest:
+{"code": "38d908094dfb7417affe2ec2f28f585b41258e66", "tree": "621b7de8915a4886ec55ff0686898311d79762f7", "count": 183, "bad": []}
+Inherited 280-expression corpus and common lexical gate output: byte-identical.
+Selected axiom reports, ProjectionGraph:
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.covering_one_formal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.bound_actuals_of_probe_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.closed_paired_coherence_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Selected axiom reports, FiniteTypeSyntax:
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.project_call_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.projectedReturn' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.projected_return_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_closed_boundary_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.canonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.extremal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+[strict-struct-pinned739]
+started:
+2026-12-10T02:10:36Z
+finished:
+2026-12-10T02:16:56Z
+version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+summary:
+strict-struct-pinned739.Controls.exit: 0
+strict-struct-pinned739.Corpus.exit: 0
+strict-struct-pinned739.FiniteTypeSyntax.exit: 0
+strict-struct-pinned739.Impl.exit: 0
+strict-struct-pinned739.Main.exit: 0
+strict-struct-pinned739.PriorCastLimit.exit: 0
+strict-struct-pinned739.PriorConsumer.exit: 0
+strict-struct-pinned739.PriorProbe.exit: 0
+strict-struct-pinned739.PriorSource.exit: 0
+strict-struct-pinned739.ProjectionGraph.exit: 0
+strict-struct-pinned739.Spec.exit: 0
+strict-struct-pinned739.Structural.exit: 0
+strict-struct-pinned739.build.exit: 0
+Build completed successfully (103 jobs).
+sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+d9a953bd6a87a99d82a8353c98ab64f6347358178b5d9e85a1409ea8d8f319e5  Goal/ProjectionGraph.lean
+201450b737d1eaae6cf5fd5006c8f1132ba893a114f800bf696a6c921af1ee7e  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Controls:
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkClosedBoundary' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_closed_boundary_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.canonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.extremal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.project_call_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+[true, false, true, false, true, false, true, false, true, false, true, false]
+PriorProbe:
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.compileAtDepth' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkProbePair' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherencePalette' depends on axioms: [propext]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_probe_pair_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.demand_probe_alternatives' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_bounded_omissions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_finite_cast_palette' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_three_bounds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.observation_path_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+PriorConsumer:
+(some true, some false)
+(some 0, none)
+(some true, some false)
+(true, false)
+Structural:
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_pair_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.validate_assigned_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.instance_iff_checked_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+[true, false, true, true, true, false, true, false]
+Independent fixed-byte manifest:
+{"code": "628627cd7afb21bc6332631c155a2234d06d853e", "tree": "7f5ed6de34959c34df7a7d0759ff6bf5031ea80d", "count": 183, "bad": []}
+Inherited 280-expression corpus and common lexical gate output: byte-identical.
+Selected axiom reports, ProjectionGraph:
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.covering_one_formal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.bound_actuals_of_probe_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.closed_paired_coherence_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.gate_entailment_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_bounded_routes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Selected axiom reports, FiniteTypeSyntax:
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.project_call_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.projectedReturn' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.PairedCallProjection.projected_return_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.checkGate' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_gate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.checkPair' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_pair_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_closed_boundary_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.canonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.extremal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.validateAssigned' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.validate_assigned_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.instance_iff_checked_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+C739 separately checked Simple-sub-style worklist refutation and exact individual-cut semantics, not integrated into the code pin:
+'SimpleSubCut739.slot_clear_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SimpleSubCut739.rejects' depends on axioms: [propext, Quot.sound]
+'SimpleSubCut739.rejects_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+[false, true, false]
+Existing common graph decision, written-output decision, formal-cycle detector, old atomic/field detector, new saturated-cut refuter on the same call control:
+'SimpleSubCut739.slot_clear_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SimpleSubCut739.rejects' depends on axioms: [propext, Quot.sound]
+'SimpleSubCut739.rejects_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+[false, true, false]
+(none, none, false, false, true)
+Actual finite-formal-cycle contrast: saturated formal-cycle detector, proposed marginal checker, existing graph decision:
+(true, false, none)
+The inherited main sorry remains the only proof hole.
+I-149 scope: a normalized finite observation-inclusion interface with closed endpoints, not an encoding of every emitted row.
+The paired views of a fixed closed assignment and closed boundaries are decidable; general model existence for open components remains unproved.
+Public source infer behavior and main statement are unchanged. The results do not add syntax support.
+Three top-level optional reads in LexicalWitness.inspect / legacyInspect remain: checkWrittenOutputGraph, exactGraph, and GraphNormalize.decision.
+Known retained explicit caps: exactGraph 64 parameters / 128 rows, PaletteWalk.bounded 64; GraphNormalize settle/groundPorts min16 and residual 128.
+These are verified call sites, not a total count of all nested unknowns.
+The compiled whole Boolean controls use #guard/#eval; theorems and small one-probe controls are kernel-checked.
+Effects, type constructors with type arguments, and type intervals are outside this result.
+
+[Strict frozen-main and executable audit on the structural pin]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.checkPair' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_pair_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.validateAssigned' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.instance_iff_checked_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
