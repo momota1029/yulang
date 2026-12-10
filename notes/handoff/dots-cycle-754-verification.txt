@@ -1,0 +1,906 @@
+C754 replay (Lean 4.35.0)
+Pinned integration: e9a1d398a3a6f5d0d28c6e7c7b3fffae22bdd361
+C753 final code: 36894463492b546a0b5fa91fa2578b2d1537f1d3
+Pinned C754 code: 577c76a4cf029e75d2aa665ea11358088473d704
+Pinned goal tree: e496cc36dacc8f7458b76371b231b481eefab96c, 175 branch blobs; 8 supplemented from pinned integration.
+No whole-package or independent full dependency rebuild.
+
+== Frozen files and original hole ==
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+Goal/Main.lean:9:set_option warn.sorry false in
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+== Complete source manifest comparison ==
+{"count":183,"expected":183,"different":{}}
+
+== Focused and strict pinned verification ==
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+Final: exit 0. Build completed successfully (113 jobs).
+Pinned Goal/PaletteWalk.lean, lake env lean --trust=0 -DwarningAsError=true: exit 0
+Pinned Goal/ClosedBounds.lean, lake env lean --trust=0 -DwarningAsError=true: exit 0
+Pinned Goal/LexicalWitness.lean, lake env lean --trust=0 -DwarningAsError=true: exit 0
+Pinned Goal/FiniteTypeSyntax.lean, lake env lean --trust=0 -DwarningAsError=true: exit 0
+
+== Axiom and retained theorem check ==
+'Yulang.Goal.PaletteWalk.runScoped' does not depend on any axioms
+'Yulang.Goal.PaletteWalk.runActive' does not depend on any axioms
+'Yulang.Goal.PaletteWalk.scoped_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.PaletteWalk.scoped_same_as_product' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.PaletteWalk.active_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_by' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.checksMixed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.checks_mixed_exact_on_palette' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.checks_mixed_preserves_success' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.checksMixed_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ClosedBounds.mixing_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness :
+  Yulang.Goal.Sound Yulang.Goal.Impl.infer ∧
+      Yulang.Goal.Complete Yulang.Goal.Impl.infer ∧ Yulang.Goal.Principal Yulang.Goal.Impl.infer ↔
+    Yulang.Goal.Complete Yulang.Goal.Impl.infer
+Yulang.Goal.Impl.implemented_returns_are_sound : Yulang.Goal.Sound Yulang.Goal.Impl.infer
+Yulang.Goal.ApplyPrincipal.returned_is_principal (env : Yulang.Goal.Env) (expr : Yulang.Goal.Expr) :
+  Yulang.Goal.ApplyPrincipal.Covered✝ env expr
+'Yulang.Goal.ConstraintLanguage.raw_field_ceiling_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.raw_path_ceiling_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.repeated_field_consumers_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.greatest_producer_path_ceiling' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.forced_signed_path_bound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.greatest_producer_rigid_call_ceiling_exact' depends on axioms: [propext,
+ Quot.sound]
+
+== I-150 replacement input comparison ==
+| 280件 | 50/230 → 50/230 | 230 / 0 / 0 / 0 | 0 / 18 / 21 / 0 / 0 / 0 / 11 | 0/0 |
+| 1,638件 | 670/968 → 670/968 | 842 / 0 / 126 / 0 | 0 / 666 / 0 / 0 / 0 / 0 / 4 | 0/0 |
+| 900件 | 374/526 → 374/526 | 454 / 0 / 72 / 0 | 0 / 370 / 0 / 0 / 0 / 0 / 4 | 0/0 |
+baseline SHA256 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+final SHA256 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+All 2,818 trace rows byte-identical; final process exit 0. Frozen replacement generator below. These are not the originally reported I-150 corpus.
+
+== Mathematical and execution controls ==
+
+test-E-PressureControls754
+'SignedPath754.raw_calls_pass' depends on axioms: [propext, Quot.sound]
+'SignedPath754.fixed_int_call_rejects_bridged_ceiling' depends on axioms: [propext, Quot.sound]
+'SignedPath754.fixed_bool_call_rejects_before_ceiling' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SignedPath754.independent_field_uppers_are_not_equal' depends on axioms: [propext, Quot.sound]
+'SignedPath754.reads_wrapped' depends on axioms: [propext]
+'SignedPath754.wrapped_union_projects' depends on axioms: [propext]
+'SignedPath754.bridge_of_children_rejects_for_all_paths' depends on axioms: [propext, Quot.sound]
+'SignedPath754.raw_branches_pass' depends on axioms: [propext, Quot.sound]
+exit 0
+
+test-E-CopiesModel754
+'Scoped754.copies_have_model' depends on axioms: [propext, Quot.sound]
+exit 0
+
+test-E-ClosedMix754
+[(0, 0, 4),
+ (0, 0, 5),
+ (0, 0, 6),
+ (0, 0, 7),
+ (0, 0, 8),
+ (0, 0, 9),
+ (0, 1, 4),
+ (0, 1, 5),
+ (0, 1, 6),
+ (0, 1, 7),
+ (0, 1, 8),
+ (0, 1, 9),
+ (0, 2, 4),
+ (0, 2, 5),
+ (0, 2, 6),
+ (0, 2, 7),
+ (0, 2, 8),
+ (0, 2, 9),
+ (0, 3, 4),
+ (0, 3, 5)]
+(false, true, some true)
+'independently_valid' depends on axioms: [propext]
+exit 0
+
+test-E-PaletteBoundary754
+(false, true)
+'PaletteBoundary754.inhabited_model_for_two_labels' depends on axioms: [propext, Classical.choice, Quot.sound]
+exit 0
+
+palette-oracle-E
+positive 1721; negative 1479; runActive compared 2839; mismatches 0
+exit 0
+
+profile-C
+begin 4
+good count 4 256
+good 4 true
+bad parts 4 [3, 0, 3, 0, 3, 0, 3, 0, 5, 0]
+bad 4 false
+begin 6
+good count 6 4096
+good 6 true
+bad parts 6 [3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 5, 0]
+bad 6 false
+begin 7
+good count 7 16384
+good 7 true
+bad parts 7 [3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 5, 0]
+bad 7 false
+begin 8
+good count 8 65536
+exit 124
+
+profile-positive-E
+begin 8
+good count 8 65536
+good 8 true
+begin 10
+exit 124
+
+mixed-residual-E
+RES,1,0,some true,none,none,Sum.inl true,true,true
+RES,1,1,some true,none,none,Sum.inl true,true,true
+RES,1,2,some true,none,none,Sum.inl true,true,true
+RES,1,3,some true,none,none,Sum.inl true,true,true
+RES,1,4,some true,none,none,Sum.inl true,true,true
+RES,1,5,some true,none,none,Sum.inl true,true,true
+RES,1,6,some true,none,none,Sum.inl true,true,true
+RES,1,7,some true,none,none,Sum.inl true,true,true
+RES,1,8,some true,none,none,Sum.inl true,true,true
+RES,1,9,some true,none,none,Sum.inl true,true,true
+RES,1,10,some true,none,none,Sum.inl true,true,true
+RES,1,11,some true,none,none,Sum.inl true,false,true
+RES,4,0,some true,none,none,Sum.inl true,false,true
+RES,4,1,some true,none,none,Sum.inl true,false,true
+RES,4,2,some true,none,none,Sum.inl true,false,true
+RES,4,3,some true,none,none,Sum.inl true,false,true
+RES,4,4,some true,none,none,Sum.inl true,false,true
+RES,4,5,some true,none,none,Sum.inl true,false,true
+RES,4,6,some true,none,none,Sum.inl true,false,true
+RES,4,7,some true,none,none,Sum.inl true,false,true
+RES,4,8,some true,none,none,Sum.inl true,false,true
+RES,4,9,some true,none,none,Sum.inl true,false,true
+RES,4,10,some true,none,none,Sum.inl true,false,true
+RES,4,11,some true,none,none,Sum.inl true,false,true
+exit 0
+
+The larger exploratory combined traces were stopped at the wall-time limit; no claim for uncompleted cases.
+
+== Historical optional regression ==
+C753 (unchanged baseline), lake env lean --trust=0 -DwarningAsError=true Goal/SearchChecksC709.lean: exit 1
+Goal/SearchChecksC709.lean:22:66: error: Type mismatch
+Goal/SearchChecksC709.lean:35:2: error: Tactic `rfl` failed: The left-hand side
+
+== Replay sources ==
+Write the enclosed files to a scratch directory under the pinned focused project.
+Run Panel754 via lake env lean --trust=0 -DwarningAsError=true --run Panel754.lean.
+For the independent exhaustive check, run python palette-oracle-754.py > cases.jsonl
+then lake env lean --trust=0 -DwarningAsError=true --run PaletteOracle754.lean cases.jsonl.
+The other *.lean files are direct strict checks. Profile754 is optional exploratory runtime output, bounded separately.
+
+----- BEGIN Panel754.lean -----
+import Goal.Impl
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 50000000
+
+namespace Panel753
+
+def values : List Literal := [.int 17, .bool true, .unit]
+def litAt (i : Nat) : Expr := .lit (values[i % 3]?.getD .unit)
+
+def domainAt {α : Type} (i : Nat) : AnnotationTy α :=
+  match i % 6 with
+  | 0 => .int | 1 => .bool | 2 => .unit | 3 => .any
+  | 4 => .never | _ => .record [(0,.int)]
+
+def resultAt {α : Type} (i : Nat) : AnnotationTy α :=
+  match i % 7 with
+  | 0 => .never | 1 => .int | 2 => .bool
+  | 3 => .record [(0,.int),(1,.arrow .int .never)]
+  | 4 => .arrow .int .never | 5 => .arrow .any .bool
+  | _ => .record [(0,.arrow .int .never)]
+
+def clusterEnv (i j k : Nat) : Env := ⟨
+  [⟨0,.arrow (domainAt i) (resultAt j)⟩,
+   ⟨0,.record [(0,.arrow (domainAt j) (resultAt (i+k))),
+              (k+2,.arrow .any .never)]⟩,
+   ⟨0,.never⟩,
+   ⟨0,domainAt k⟩,
+   ⟨1,.arrow (.param 0) (.param 0)⟩],
+   [⟨[[.int],[],[.never]]⟩]⟩
+
+def source (mode i j k : Nat) : Expr :=
+  let a := litAt (j + k/5)
+  let b := litAt (i + 1)
+  let src := .app (.var 0) a
+  let wrapped := .app (.field (.var 1) 0) b
+  let shape := k % 13
+  match mode, shape with
+  | 0,0 => src
+  | 0,1 => .app src b
+  | 0,2 => .field src 0
+  | 0,3 => .app (.field src (j%2)) b
+  | 0,4 => .app (.var 0) (.field (.var 1) 0)
+  | _,0 => .lam (.record [(0,.app (.var 0) a),(k+7,.app (.var 1) b)])
+  | _,1 => .lam (.record [(0,.app (.var 0) (.var 0)),(k+7,.app (.var 1) b)])
+  | _,2 => .lam (.app (.field (.var 0) (j%2)) (.app (.var 1) b))
+  | _,3 => .lam (.app (.field (.var 2) (if i%2=0 then 0 else k+2)) (.var 0))
+  | _,4 => .app (.lam (.field (.app (.var 0) b) (j%2))) (.var (if i%2=0 then 2 else 0))
+  | _,5 => .lam (.app (.app (.var 0) a) (.var (if i%2=0 then 3 else 1)))
+  | _,6 => .app (.lam (.record [(0,.app (.var 0) a),(k+7,.app (.var 0) b)])) (.var (if i%2=0 then 2 else 0))
+  | _,7 => .lam (.letE (.app (.var 1) a) (.app (.var 0) b))
+  | _,8 => .app (.caseE (.lit .unit) [(.wildcard,.var 0),(.wildcard,.field (.var 1) 0)]) a
+  | _,9 => .letE (.record [(0,.lam (.var 0))]) (.app (.field (.var 0) 0) src)
+  | _,10 => .lam (.app (.var 0) (.caseE (.lit .unit) [(.wildcard,a),(.wildcard,b)]))
+  | _,11 => .lam (.app (.field (.app (.var 1) (.var 0)) (j%2)) b)
+  | _,_ => .app (.var 4) (.field wrapped 1)
+
+def choosePacket (env : Env) (term : Expr) : Option Scheme :=
+  (Lexical.generate env term).orElse (fun _ => do
+    let p ← (MixedMono.lexicalEmission env term).result
+    if p.needs.isEmpty then some ⟨MixedMono.bodyWidth env term,p.bounds,p.body⟩ else none)
+
+def truth : Option Bool → String
+  | none => "-"
+  | some true => "T"
+  | some false => "F"
+
+def checkRow (mode i j k : Nat) : String :=
+  let env := clusterEnv i j k
+  let term := source mode i j k
+  let result := Impl.infer env term
+  let ok := match result with | .ok _ => true | .error _ => false
+  let packet := match result with | .ok s => some s | .error _ => choosePacket env term
+  let rootFast := (Impl.inferFast env term).isOk
+  let rootLexical := !rootFast && (AliasRoutes.certifiedLexical env term).isSome
+  let (kind,exact,common,ground,arc,prepared) := match packet with
+  | none => (if ok then "O" else "X","-","-","-",false,"-")
+  | some s =>
+    let exactGraph := LexicalWitness.exactGraph s
+    let common := ConstraintLanguage.checkWrittenOutputGraph s
+    let pre := ConstraintLanguage.prepareOutputDecision s
+    let reads := (ConstraintLanguage.readOutputNetwork pre).isSome
+    let signed := (ConstraintLanguage.SignedPressure.decideDirect pre).orElse
+      (fun _ => ConstraintLanguage.SignedPressure.decide s)
+    let norm := GraphNormalize.working s
+    let rest := norm.map (fun r => (GroundedPort.groundToQuiescence r))
+    let decided := GraphNormalize.decision s
+    let kind := if ok then
+      if rootFast then "D" else if !rootLexical then "O"
+      else if reads then "C" else if signed == some true then "S"
+      else if common == some true then "C" else if exactGraph == some true then "E"
+      else if decided == some true then "G" else "L"
+      else match LexicalWitness.inspect s with | .inl false => "N" | .inr false => "?" | _ => "M"
+    (kind,truth exactGraph,truth common,truth (norm.bind GraphNormalize.groundedDecision),
+      (rest.map FiniteRecordNetwork.hasGroundCallArc).getD false, truth decided)
+  s!"ROW,{mode},{i},{j},{k},{ok},{kind},{exact},{common},{ground},{arc},{prepared}"
+
+def main : IO Unit := do
+  for (mode,ni,nj,nk) in [(0,7,8,5),(1,7,9,26),(2,6,6,25)] do
+    for i in [:ni] do
+      for j in [:nj] do
+        for k in [:nk] do
+          IO.println (checkRow mode i j k)
+
+end Panel753
+
+def main : IO Unit := Panel753.main
+----- END Panel754.lean -----
+
+----- BEGIN palette-oracle-754.py -----
+import itertools,json,random
+r=random.Random(754452)
+for i in range(3200):
+    n = r.randrange(8)
+    pools = [r.sample(range(5), r.randrange(0 if i % 5 == 0 else 1,4)) for _ in range(n)]
+    checks = []
+    for j in range(r.randrange(9)):
+        if n:
+            slots = r.choices(range(n), k=r.randrange(min(n,4)+1))
+        else:
+            slots=[]
+        # Duplicated slots are intentional; each table still concerns the same value.
+        rows = sorted(set(itertools.product(*(pools[s] for s in slots))))
+        allowed = [rr for rr in rows if r.randrange(4)!=0]
+        checks.append(dict(slots=slots,allowed=allowed))
+    expect=any(all(tuple(xs[j] for j in c['slots']) in c['allowed'] for c in checks)
+               for xs in itertools.product(*pools))
+    print(json.dumps(dict(i=i,pools=pools,checks=checks,expected=expect),separators=(',',':')))
+----- END palette-oracle-754.py -----
+
+----- BEGIN PaletteOracle754.lean -----
+import Lean
+import Goal.PaletteWalk
+
+open Lean Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+
+structure TableCheck where
+  slots : List Nat
+  allowed : List (List Nat)
+  deriving FromJson
+
+structure Fixture where
+  i : Nat
+  pools : List (List Nat)
+  checks : List TableCheck
+  expected : Bool
+  deriving FromJson
+
+def buildCheck (n : Nat) (c : TableCheck) : PaletteWalk.ScopedCheck Nat n :=
+  let slots := c.slots.filterMap (fun v => if h : v < n then some ⟨v,h⟩ else none)
+  ⟨slots,fun a => c.allowed.contains (slots.map a)⟩
+
+def run (f : Fixture) : Bool × Bool × Bool :=
+  let pool : PaletteWalk.Pool Nat f.pools.length := fun i => f.pools[i]
+  let seed : PaletteWalk.Assignment Nat f.pools.length := fun i => (pool i).headD 0
+  let checks := f.checks.map (buildCheck f.pools.length)
+  let allNonempty := f.pools.all (fun l => !l.isEmpty)
+  let walked := PaletteWalk.runScoped pool checks seed
+  let maybeActive := !allNonempty || (PaletteWalk.runActive pool checks seed == f.expected)
+  (walked, maybeActive, allNonempty)
+
+def main (args : List String) : IO Unit := do
+  let path ← match args with
+    | [x] => pure (System.FilePath.mk x)
+    | _ => throw (IO.userError "expected fixture path")
+  let input ← IO.FS.readFile path
+  let mut positive := 0
+  let mut negative := 0
+  let mut active := 0
+  for line in input.splitOn "\n" do
+    if !line.isEmpty then
+      let finding := (Json.parse line).bind fromJson?
+      match finding with
+      | .error why => throw (IO.userError why)
+      | .ok (f : Fixture) =>
+        let (got, agreed, enabled) := run f
+        if got != f.expected || !agreed then
+          throw (IO.userError s!"oracle mismatch at {f.i}: scoped={got}, expected={f.expected}, active agreed={agreed}")
+        if got then positive := positive + 1 else negative := negative + 1
+        if enabled then active := active + 1
+  IO.println s!"positive {positive}; negative {negative}; runActive compared {active}; mismatches 0"
+----- END PaletteOracle754.lean -----
+
+----- BEGIN CopiesModel754.lean -----
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16384
+set_option maxHeartbeats 80000000
+
+namespace Scoped754
+
+def join (l r : Scheme) : Scheme :=
+  ⟨l.parameters+r.parameters,
+    l.bounds.map (Apply.mapBound (Apply.leftIndex r.parameters)) ++
+      r.bounds.map (Apply.mapBound (Apply.rightIndex l.parameters)),.unit⟩
+
+abbrev mixedPacket : Scheme :=
+  ⟨3,[.accepts (.record (.cons 0 (.param 2) .nil)) (.param 0),.accepts .unit (.param 0),
+      .subtype (.arrow .int .bool) (.arrow (.param 2) (.param 0))],.param 0⟩
+
+def copies : Nat → Scheme
+  | 0 => ⟨0,[],.unit⟩
+  | k+1 => join mixedPacket (copies k)
+
+def previous (s : Scheme) : Bool :=
+  PaletteWalk.bounded 64 (LexicalWitness.palette s)
+    (fun a => LexicalWitness.verifies s (LexicalWitness.installViews a))
+
+def combinations (s : Scheme) : Nat :=
+  PaletteWalk.factorCount s.parameters (LexicalWitness.palette s)
+
+def badPacket : Scheme :=
+  ⟨3,mixedPacket.bounds ++
+    [.accepts (.param 0) .bool, .accepts (.param 0) .int], .param 0⟩
+
+def summary (s : Scheme) :=
+  (s.parameters,s.bounds.length,combinations s,previous s,LexicalWitness.checksMixed s,
+    true)
+
+
+def ones : Lexical.Assignment 3 := fun p i =>
+  if i.val = 2 then Ty.int (p := p) else Ty.any (p := p)
+
+theorem one_good : Intro.Compatible ones := by
+  intro i c k q has
+  cases p : (i.val == 2) with
+  | false =>
+    have neq : i.val ≠ 2 := by simpa using p
+    have triv := AnnotationViews.holds_eq c k (.any : AnnotationTy Empty) q
+    exact (by simpa [ones,neq,AnnotationTy.toTy] using triv.mpr (by simpa [ones,neq,AnnotationTy.toTy] using has))
+  | true =>
+    have eq : i.val = 2 := by simpa using p
+    have int := AnnotationViews.holds_eq c k (.int : AnnotationTy Empty) q
+    exact (by simpa [ones,eq,AnnotationTy.toTy] using int.mpr (by simpa [ones,eq,AnnotationTy.toTy] using has))
+
+theorem one_satisfies : ∀ b ∈ mixedPacket.bounds, Apply.Holds ones b := by
+  intro b used
+  simp only [mixedPacket,List.mem_cons,List.not_mem_nil,or_false] at used
+  rcases used with rfl | rfl | rfl
+  · exact FunctionOrder.acceptsAny _ _
+  · exact FunctionOrder.acceptsAny _ _
+  · change Subtype (.arrow .int .bool) (.arrow .int .any)
+    apply FunctionOrder.arrow_result _ .int
+    apply FunctionOrder.subtype_of_probes
+    intro c k q got
+    cases k <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+theorem joined_has_model (l r : Scheme)
+    (left : ∃ ty, l.Instance ty) (right : ∃ ty, r.Instance ty) :
+    (join l r).Instance .unit := by
+  obtain ⟨_,la,lg,ll,_⟩ := left
+  obtain ⟨_,ra,rg,rr,_⟩ := right
+  let combined : Lexical.Assignment (l.parameters+r.parameters) := fun p => Fin.addCases (la p) (ra p)
+  refine ⟨combined,?_,?_,rfl⟩
+  · intro i
+    induction i using Fin.addCases with
+    | left v => simpa [combined,Fin.addCases_left] using lg v
+    | right v => simpa [combined,Fin.addCases_right] using rg v
+  · intro b used
+    change b ∈ l.bounds.map (Apply.mapBound (Apply.leftIndex r.parameters)) ++
+      r.bounds.map (Apply.mapBound (Apply.rightIndex l.parameters)) at used
+    rcases List.mem_append.mp used with written | written
+    · obtain ⟨row,has,rfl⟩ := List.mem_map.mp written
+      have valid : Apply.Holds la row := by cases row <;> exact ll _ has
+      have same : (fun p i => combined p (Apply.leftIndex r.parameters i)) = la := by
+        funext p i; simp [combined,Apply.leftIndex,Fin.addCases_left]
+      have solved := (Apply.holds_mapBound _ combined row).mpr (same.symm ▸ valid)
+      cases row <;> exact solved
+    · obtain ⟨row,has,rfl⟩ := List.mem_map.mp written
+      have valid : Apply.Holds ra row := by cases row <;> exact rr _ has
+      have same : (fun p i => combined p (Apply.rightIndex l.parameters i)) = ra := by
+        funext p i; simp [combined,Apply.rightIndex,Fin.addCases_right]
+      have solved := (Apply.holds_mapBound _ combined row).mpr (same.symm ▸ valid)
+      cases row <;> exact solved
+
+theorem copies_have_model (k : Nat) : (copies k).Instance .unit := by
+  induction k with
+  | zero => exact ⟨fun _ _ => .any,Intro.anyCompatible,fun _ empty => False.elim (List.not_mem_nil empty),rfl⟩
+  | succ k ih =>
+    have left : ∃ ty, mixedPacket.Instance ty := by
+      refine ⟨_,ones,one_good,?_,rfl⟩
+      intro b used
+      cases b <;> exact one_satisfies _ used
+    exact joined_has_model mixedPacket (copies k) left ⟨_,ih⟩
+
+#print axioms copies_have_model
+end Scoped754
+----- END CopiesModel754.lean -----
+
+----- BEGIN PressureControls754.lean -----
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal ConstraintLanguage ConstraintLanguage.SignedCut
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace SignedPath754
+def unionCeiling : MonoTy := .union .int .bool
+def castIntoUnit : CastTable := fun src dst => (src = .int ∨ src = .bool) ∧ dst = .unit
+theorem rejectsAny : ¬ Subtype (.any : MonoTy) unionCeiling := by
+  intro sub
+  have unit : Accepts castIntoUnit unionCeiling .unit := by
+    intro k q h
+    cases k <;> cases q <;>
+      simp_all [Probe.holdsAt,Probe.step,CastTable.empty,castIntoUnit,unionCeiling]
+  exact sub castIntoUnit .unit unit 0 .unit (Or.inl rfl)
+
+theorem reads_wrapped (p : MonoTy) (path : List Nat) :
+    producerPath path (fieldCeiling path p) = some p := by
+  induction path with
+  | nil => rfl
+  | cons l ls ih =>
+    rw [fieldCeiling,producerPath]
+    simpa [producerField,CastExtension.fieldAt] using ih
+
+theorem wrapped_union_projects (left right : MonoTy) (path : List Nat) :
+    producerPath path (.union (fieldCeiling path left) (fieldCeiling path right)) =
+      some (.union left right) := by
+  induction path with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [fieldCeiling,producerPath] at *
+    -- both first occurrences match; the result is the join of the visible payloads
+    have atHead : producerField
+        (Ty.union (.record (.cons l (fieldCeiling ls left) .nil))
+          (.record (.cons l (fieldCeiling ls right) .nil))) l =
+          some (.union (fieldCeiling ls left) (fieldCeiling ls right)) := by
+      unfold producerField
+      -- The read returns the union of the two visible fields.
+      simp [producerField,CastExtension.fieldAt]
+      rfl
+    rw [atHead]
+    exact ih
+
+theorem bridge_of_children_rejects_for_all_paths (path : List Nat) :
+    ¬ Subtype
+      (greatestProducerView (.union (fieldCeiling path .int) (fieldCeiling path .bool)))
+      (fieldCeiling path unionCeiling) := by
+  rw [greatest_producer_path_ceiling,wrapped_union_projects]
+  change ¬ Subtype (greatestProducerView (.union .int .bool)) unionCeiling
+  have reduced : greatestProducerView (.union .int .bool) = .any := by cbv
+  rw [reduced]
+  exact rejectsAny
+
+theorem raw_branches_pass (path : List Nat) :
+    Subtype (fieldCeiling path .int) (fieldCeiling path unionCeiling) ∧
+      Subtype (fieldCeiling path .bool) (fieldCeiling path unionCeiling) := by
+  have mono (x y : MonoTy) (h : Subtype x y) : Subtype (fieldCeiling path x) (fieldCeiling path y) := by
+    induction path with
+    | nil => exact h
+    | cons l ls ih =>
+      apply RecordOrder.covariant
+      exact RecordOrder.consCovariant _ ih (fun _ _ h => by cases h)
+  have both := (Order.union_is_join _ _ _).mp (Order.subtype_refl unionCeiling)
+  exact ⟨mono _ _ both.1,mono _ _ both.2⟩
+
+
+def liveCall : MonoTy := .union (.arrow .int .int) (.arrow .int .bool)
+def liveProfile : CallProfile := ⟨.inter .int .int,.union .int .bool⟩
+theorem live_head : callProfile liveCall = some liveProfile := rfl
+theorem live_kind : producerHeads liveCall ≠ some [] := by decide
+
+theorem intView (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k (.int : Demand) q ↔
+      Probe.holdsAt CastTable.empty k (.int : MonoTy) q :=
+  AnnotationViews.holds_eq CastTable.empty k .int q
+
+theorem boolView (k : Nat) (q : Probe) :
+    Probe.holdsAt CastTable.empty k (.bool : Demand) q ↔
+      Probe.holdsAt CastTable.empty k (.bool : MonoTy) q :=
+  AnnotationViews.holds_eq CastTable.empty k .bool q
+
+theorem raw_calls_pass : Subtype liveCall (.arrow .int unionCeiling) := by
+  have both := (Order.union_is_join _ _ _).mp (Order.subtype_refl unionCeiling)
+  exact (Order.union_is_join _ _ _).mpr
+    ⟨FunctionOrder.arrow_result both.1 .int,FunctionOrder.arrow_result both.2 .int⟩
+
+theorem fixed_int_call_rejects_bridged_ceiling :
+    ¬ Subtype (greatestProducerView liveCall) (.arrow .int unionCeiling) := by
+  intro typed
+  have out := ((greatest_producer_rigid_call_ceiling_exact _ _ live_head live_kind
+    .int .int unionCeiling intView).mp typed).2
+  have eq : greatestProducerView liveProfile.output = .any := by cbv
+  rw [eq] at out
+  exact rejectsAny out
+
+theorem fixed_bool_call_rejects_before_ceiling :
+    ¬ Subtype (greatestProducerView liveCall) (.arrow .bool .any) := by
+  intro typed
+  have arg := ((greatest_producer_rigid_call_ceiling_exact _ _ live_head live_kind
+    .bool .bool .any boolView).mp typed).1
+  have no : GroundCheck.accepts (.bool : MonoTy) liveProfile.formal = true :=
+    (GroundCheck.accepts_iff _ _).mpr arg
+  cases no
+
+theorem independent_field_uppers_are_not_equal :
+    Subtype (.record (.cons 0 .never .nil) : MonoTy) (.record (.cons 0 .int .nil)) ∧
+    Subtype (.record (.cons 0 .never .nil) : MonoTy) (.record (.cons 0 .bool .nil)) ∧
+      (.int : MonoTy) ≠ .bool := by
+  have multi := (repeated_field_consumers_exact (.record (.cons 0 .never .nil)) 0 .int [.bool]).mpr
+    ⟨.never,rfl,fun _ _ => Order.never_is_bottom _⟩
+  exact ⟨multi .int (by simp),multi .bool (by simp),by decide⟩
+
+#print axioms raw_calls_pass
+#print axioms fixed_int_call_rejects_bridged_ceiling
+#print axioms fixed_bool_call_rejects_before_ceiling
+#print axioms independent_field_uppers_are_not_equal
+
+#print axioms reads_wrapped
+#print axioms wrapped_union_projects
+#print axioms bridge_of_children_rejects_for_all_paths
+#print axioms raw_branches_pass
+end SignedPath754
+----- END PressureControls754.lean -----
+
+----- BEGIN ClosedMix754.lean -----
+import Goal.Impl
+import Goal.ClosedBounds
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 4096
+
+def atomic : List MonoTy := [.int,.bool,.unit,.nominal 0,
+  .arrow .int .bool,.arrow .any (.record (.cons 0 .unit .nil)),
+  .arrow (.inter .int .bool) .never,
+  .arrow (.record (.cons 1 .int .nil)) .unit,
+  .record (.cons 0 (.arrow .int .bool) (.cons 1 .any .nil)),
+  .record (.cons 1 (.union .bool .unit) .nil)]
+
+def form (a b c : MonoTy) : MonoTy × MonoTy :=
+  (.union (.union a b) c, .union c (.union b a))
+
+def oldFails (i j k : Nat) : Bool :=
+  let (lo,hi) := form (atomic[i]?.getD .never) (atomic[j]?.getD .never) (atomic[k]?.getD .never)
+  !SubtypeWitness.check lo hi
+
+#eval ((List.range 10).flatMap (fun i => (List.range 10).flatMap
+  (fun j => ((List.range 10).filter (oldFails i j)).map (fun k => (i,j,k))))).take 20
+
+def source : MonoTy := (form (atomic[0]?.getD .never) (atomic[1]?.getD .never) (atomic[4]?.getD .never)).1
+def target : MonoTy := (form (atomic[0]?.getD .never) (atomic[1]?.getD .never) (atomic[4]?.getD .never)).2
+
+abbrev packet : Scheme := ⟨0,[.subtype (MonomorphicCtor.liftClosed source)
+  (MonomorphicCtor.liftClosed target)],.unit⟩
+
+#eval (SubtypeWitness.check source target,LexicalWitness.checksMixed packet,
+  ConstraintLanguage.checkWrittenOutputGraph packet)
+
+theorem reassociated (a b c : MonoTy) :
+    Subtype (.union (.union a b) c) (.union c (.union b a)) := by
+  have ⟨head,tail⟩ := (Order.union_is_join _ _ _).mp
+    (Order.subtype_refl (.union c (.union b a)))
+  have ⟨right,left⟩ := (Order.union_is_join _ _ _).mp
+    (Order.subtype_refl (.union b a))
+  exact (Order.union_is_join _ _ _).mpr
+    ⟨(Order.union_is_join _ _ _).mpr ⟨Order.subtype_trans left tail,Order.subtype_trans right tail⟩,head⟩
+
+theorem independently_valid : Subtype source target := reassociated _ _ _
+example : SubtypeWitness.check source target = false := rfl
+example : LexicalWitness.checksMixed packet = true := rfl
+example : ∃ t, packet.Instance t := LexicalWitness.checksMixed_instance _ rfl
+#print axioms independently_valid
+----- END ClosedMix754.lean -----
+
+----- BEGIN PaletteBoundary754.lean -----
+import Goal.Impl
+open Yulang.Goal LexicalWitness
+set_option warningAsError true
+set_option autoImplicit false
+namespace PaletteBoundary754
+abbrev sharedRecordPacket : Scheme :=
+  ⟨8,[.subtype (.arrow (.param 2) (.param 2)) (.arrow (.param 0) (.param 1)),
+      .subtype (.param 1) (.record (.cons 0 (.param 4) .nil)),
+      .subtype (.param 1) (.record (.cons 1 (.param 6) .nil))],
+    .arrow (.param 0) (.record (.cons 0 (.param 4) (.cons 1 (.param 6) .nil)))⟩
+
+def concreteRecord : MonoTy := .record (.cons 0 .unit (.cons 1 .unit .nil))
+
+abbrev concreteInstance : MonoTy :=
+  .arrow (PolarView.demandView concreteRecord) concreteRecord
+
+def groundPiece (i : Fin 8) : MonoTy :=
+  if i.val < 3 then concreteRecord else .unit
+
+def groundModel : Lexical.Assignment 8 := fun
+  | .producer,i => groundPiece i
+  | .demand,i => PolarView.demandView (groundPiece i)
+
+theorem inhabited_model_for_two_labels : sharedRecordPacket.Instance concreteInstance := by
+  have coherent : Intro.Compatible groundModel := fun i => PolarView.demandView_guarantees (groundPiece i)
+  exact checked_instance sharedRecordPacket groundModel coherent rfl
+
+
+#eval (checksMixed sharedRecordPacket,verifies sharedRecordPacket (combinedProjectionProposal sharedRecordPacket))
+example : checksMixed sharedRecordPacket = false := by decide +kernel
+#print axioms inhabited_model_for_two_labels
+end PaletteBoundary754
+----- END PaletteBoundary754.lean -----
+
+----- BEGIN Profile754.lean -----
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16384
+set_option maxHeartbeats 80000000
+
+namespace Scoped754
+
+def join (l r : Scheme) : Scheme :=
+  ⟨l.parameters+r.parameters,
+    l.bounds.map (Apply.mapBound (Apply.leftIndex r.parameters)) ++
+      r.bounds.map (Apply.mapBound (Apply.rightIndex l.parameters)),.unit⟩
+
+abbrev mixedPacket : Scheme :=
+  ⟨3,[.accepts (.record (.cons 0 (.param 2) .nil)) (.param 0),.accepts .unit (.param 0),
+      .subtype (.arrow .int .bool) (.arrow (.param 2) (.param 0))],.param 0⟩
+
+def copies : Nat → Scheme
+  | 0 => ⟨0,[],.unit⟩
+  | k+1 => join mixedPacket (copies k)
+
+def previous (s : Scheme) : Bool :=
+  PaletteWalk.bounded 64 (LexicalWitness.palette s)
+    (fun a => LexicalWitness.verifies s (LexicalWitness.installViews a))
+
+def combinations (s : Scheme) : Nat :=
+  PaletteWalk.factorCount s.parameters (LexicalWitness.palette s)
+
+def badPacket : Scheme :=
+  ⟨3,mixedPacket.bounds ++
+    [.accepts (.param 0) .bool, .accepts (.param 0) .int], .param 0⟩
+
+def summary (s : Scheme) :=
+  (s.parameters,s.bounds.length,combinations s,previous s,LexicalWitness.checksMixed s,
+    true)
+
+def out (x : String) : IO Unit := do
+  let stdout ← IO.getStdout
+  stdout.putStrLn x
+  stdout.flush
+def run : IO Unit := do
+  for n in [4,6,7,8,10,12,16,20,32] do
+    out s!"begin {n}"
+    let good := copies n
+    let bad := join good badPacket
+    out s!"good count {n} {combinations good}"
+    out s!"good {n} {LexicalWitness.checksMixed good}"
+    let parts := ConstraintLanguage.ResidualComponents.factorAll bad.bounds
+    out s!"bad parts {n} {repr (parts.factors.map List.length)}"
+    out s!"bad {n} {LexicalWitness.checksMixed bad}"
+end Scoped754
+def main : IO Unit := Scoped754.run
+----- END Profile754.lean -----
+
+----- BEGIN ProfilePositive754.lean -----
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16384
+set_option maxHeartbeats 80000000
+
+namespace Scoped754
+
+def join (l r : Scheme) : Scheme :=
+  ⟨l.parameters+r.parameters,
+    l.bounds.map (Apply.mapBound (Apply.leftIndex r.parameters)) ++
+      r.bounds.map (Apply.mapBound (Apply.rightIndex l.parameters)),.unit⟩
+
+abbrev mixedPacket : Scheme :=
+  ⟨3,[.accepts (.record (.cons 0 (.param 2) .nil)) (.param 0),.accepts .unit (.param 0),
+      .subtype (.arrow .int .bool) (.arrow (.param 2) (.param 0))],.param 0⟩
+
+def copies : Nat → Scheme
+  | 0 => ⟨0,[],.unit⟩
+  | k+1 => join mixedPacket (copies k)
+
+def previous (s : Scheme) : Bool :=
+  PaletteWalk.bounded 64 (LexicalWitness.palette s)
+    (fun a => LexicalWitness.verifies s (LexicalWitness.installViews a))
+
+def combinations (s : Scheme) : Nat :=
+  PaletteWalk.factorCount s.parameters (LexicalWitness.palette s)
+
+def badPacket : Scheme :=
+  ⟨3,mixedPacket.bounds ++
+    [.accepts (.param 0) .bool, .accepts (.param 0) .int], .param 0⟩
+
+def summary (s : Scheme) :=
+  (s.parameters,s.bounds.length,combinations s,previous s,LexicalWitness.checksMixed s,
+    true)
+
+def out (x : String) : IO Unit := do
+  let stdout ← IO.getStdout
+  stdout.putStrLn x
+  stdout.flush
+def run : IO Unit := do
+  for n in [8,10] do
+    out s!"begin {n}"
+    let good := copies n
+    out s!"good count {n} {combinations good}"
+    out s!"good {n} {LexicalWitness.checksMixed good}"
+end Scoped754
+def main : IO Unit := Scoped754.run
+----- END ProfilePositive754.lean -----
+
+----- BEGIN MixedResidual754.lean -----
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16384
+set_option maxHeartbeats 80000000
+
+namespace Scoped754
+
+def join (l r : Scheme) : Scheme :=
+  ⟨l.parameters+r.parameters,
+    l.bounds.map (Apply.mapBound (Apply.leftIndex r.parameters)) ++
+      r.bounds.map (Apply.mapBound (Apply.rightIndex l.parameters)),.unit⟩
+
+abbrev mixedPacket : Scheme :=
+  ⟨3,[.accepts (.record (.cons 0 (.param 2) .nil)) (.param 0),.accepts .unit (.param 0),
+      .subtype (.arrow .int .bool) (.arrow (.param 2) (.param 0))],.param 0⟩
+
+def copies : Nat → Scheme
+  | 0 => ⟨0,[],.unit⟩
+  | k+1 => join mixedPacket (copies k)
+
+def previous (s : Scheme) : Bool :=
+  PaletteWalk.bounded 64 (LexicalWitness.palette s)
+    (fun a => LexicalWitness.verifies s (LexicalWitness.installViews a))
+
+def combinations (s : Scheme) : Nat :=
+  PaletteWalk.factorCount s.parameters (LexicalWitness.palette s)
+
+def badPacket : Scheme :=
+  ⟨3,mixedPacket.bounds ++
+    [.accepts (.param 0) .bool, .accepts (.param 0) .int], .param 0⟩
+
+def summary (s : Scheme) :=
+  (s.parameters,s.bounds.length,combinations s,previous s,LexicalWitness.checksMixed s,
+    true)
+
+abbrev recAt {p : Polarity} (label : Nat) (v : Ty (Fin 2) p) : Ty (Fin 2) p :=
+  .record (.cons label v .nil)
+def residual (i : Nat) : Scheme := ⟨2,[
+  match i%12 with
+  | 0 => .subtype (.arrow (.param 0) (.param 1)) (.arrow (.inter (.param 0) .int) (.param 1))
+  | 1 => .subtype (.arrow (.param 0) (.param 1)) (.arrow (.param 1) (.param 0))
+  | 2 => .subtype (.arrow (.inter (.param 0) (.param 1)) .unit) (.arrow (.param 1) .unit)
+  | 3 => .subtype (.union (.param 0) (.param 1)) (.union (.param 1) (.param 0))
+  | 4 => .subtype (.record (.cons 0 (.param 0) (.cons 1 (.param 1) .nil))) (recAt 1 (.param 0))
+  | 5 => .accepts (.union (.param 0) (.param 1)) (.inter (.param 0) (.param 1))
+  | 6 => .accepts (recAt 0 (recAt 1 (.param 0))) (recAt 0 (recAt 1 (.param 1)))
+  | 7 => .subtype (recAt 3 (.param 0)) (recAt 3 (.param 1))
+  | 8 => .subtype (.union (recAt 0 (.param 0)) (recAt 0 (.param 1))) (recAt 0 (.param 1))
+  | 9 => .accepts (.arrow (.param 0) (.param 1)) (.arrow (recAt 0 (.param 1)) (.param 0))
+  | 10 => .accepts (.arrow (.inter (.param 0) .int) (.param 1)) (.arrow (.int) (.param 0))
+  | _ => .subtype (.param 0) (.union (.param 0) (.param 1))],.unit⟩
+
+def checks (k i : Nat) : String :=
+  let p := join (copies k) (residual i)
+  let common := ConstraintLanguage.checkWrittenOutputGraph p
+  let raw := LexicalWitness.exactGraph p
+  let norm := GraphNormalize.decision p
+  let check := LexicalWitness.inspect p
+  s!"RES,{k},{i},{repr common},{repr raw},{repr norm},{repr check},{previous p},{LexicalWitness.checksMixed p}"
+
+def go : IO Unit := do
+  let out ← IO.getStdout
+  for k in [1,4] do
+    for i in [:12] do
+      out.putStrLn (checks k i)
+      out.flush
+end Scoped754
+def main : IO Unit := Scoped754.go
+----- END MixedResidual754.lean -----
+
+----- BEGIN Audit754.lean -----
+import Goal.Main
+import Goal.ApplyPrincipal
+import Goal.ExecutableAuditC711
+
+#print axioms Yulang.Goal.PaletteWalk.runScoped
+#print axioms Yulang.Goal.PaletteWalk.runActive
+#print axioms Yulang.Goal.PaletteWalk.scoped_exact
+#print axioms Yulang.Goal.PaletteWalk.scoped_same_as_product
+#print axioms Yulang.Goal.PaletteWalk.active_exact
+#print axioms Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_by
+#print axioms Yulang.Goal.LexicalWitness.checksMixed
+#print axioms Yulang.Goal.LexicalWitness.checks_mixed_exact_on_palette
+#print axioms Yulang.Goal.LexicalWitness.checks_mixed_preserves_success
+#print axioms Yulang.Goal.LexicalWitness.checksMixed_instance
+#print axioms Yulang.Goal.ClosedBounds.mixing_iff
+#print axioms Yulang.Goal.Impl.infer
+#print axioms Yulang.Goal.main
+#check Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness
+#check Yulang.Goal.Impl.implemented_returns_are_sound
+#check Yulang.Goal.ApplyPrincipal.returned_is_principal
+#print axioms Yulang.Goal.ConstraintLanguage.raw_field_ceiling_exact
+#print axioms Yulang.Goal.ConstraintLanguage.raw_path_ceiling_exact
+#print axioms Yulang.Goal.ConstraintLanguage.repeated_field_consumers_exact
+#print axioms Yulang.Goal.ConstraintLanguage.greatest_producer_path_ceiling
+#print axioms Yulang.Goal.ConstraintLanguage.forced_signed_path_bound
+#print axioms Yulang.Goal.ConstraintLanguage.SignedCut.greatest_producer_rigid_call_ceiling_exact
+----- END Audit754.lean -----
