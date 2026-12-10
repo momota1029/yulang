@@ -1,0 +1,50 @@
+# C741 検証記録
+
+開始: 2026-12-10 12:30 JST
+最終コード固定版: abc2e3decab82a293646eed4ed5080e1cca008ad
+goal ツリー: 714fa49589218f61ae977a3ed5b1b6ed82a31517
+goal/Goal/FiniteTypeSyntax.lean: fdedcd0f2d562abab7804002078cab72b56b0174
+反復判定のみの固定版: 1198a31d9dde4730e2eda9a0d330b9d7d68139a9
+開始時の standing/inbox 参照 integration/m1-final: b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+Lean: Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+GitHubの固定版にある goal の183ファイルを全照合し、別の作業コピーで名前付きビルド・変更型モジュールの厳格な直接検査・公理監査・対照を再実行。
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke: PASS (103 jobs)
+変更ファイル: lean --trust=0 -DwarningAsError=true: PASS
+最終固定版の対照検査: Axiom, Corpus, Extended, FiniteTypeSyntax, Loop, LoopNested, LowerCut, LowerNative, OpaqueSolved, Remaining, Restore, SignedOracle, build
+変更されていない ProjectionGraph、Spec、Impl、Main の厳格な検査は、同じソースバイトを含む反復判定の固定版で実行済み。
+既存公開推論280式: 判断結果に変更なし。共通判定は前回に追加して 0 始まりの 171, 173–177, 179 を未判定から偽へ。別の1,638件の式では公開・共通判定とも比較対象と一致。
+2変数512種の有限原子的符号グラフの独立列挙対照は一致 (293個が可解)。
+2回の切り出しを要する実際の生成制約で真/偽、既知の複合領域は未判定のままと確認。真の場合に有限割当てが得られることを実行チェック、復元割当ての妥当性は一般定理で検査。
+当初の高負荷の汎用対照は資源上限で中断。上記の直接カーネル検査と対象を絞った対照の結果から、その試行の成功は主張しない。
+
+Main / Spec / Impl のソースは従来の固定版と同じ。Lean ソースファイルの追加なし。
+監査に現れる Main の sorryAx は既存の証明穴。Impl.infer の公理依存は propext と Quot.sound のみ。
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+有限割当ての監査と実生成対照
+'RestoreControls741.reconstructed_original_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witnessNormalizedFacts' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_normalized_present' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+(true, false)
+
+固定版の対象ファイルの SHA-256
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+ff5006bc91581393f08a908da8e781a204c4871b6825aae2cf8a70089ddcb867  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+一般の完全性・主型性、複合開領域の一般解、エフェクト・型コンストラクタ・型区間、リポジトリ全体のランタイムはこの検証の対象外。
