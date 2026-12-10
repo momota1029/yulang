@@ -103,7 +103,7 @@ theorem arrow_exact {n : Nat} (l r : Ty (Fin n) .demand)
     (FunctionOrder.arrow_domain _ (loose_domain_sound l r loose a))
     (FunctionOrder.arrow_result h _)⟩
 
-def step {n : Nat} : Bound (Fin n) → Option (List (Bound (Fin n)))
+def existingStep {n : Nat} : Bound (Fin n) → Option (List (Bound (Fin n)))
   | .subtype (.record source) (.record target) => some (recordClauses source target)
   | .subtype (.arrow l p) (.arrow r q) =>
     if looseDomain l r then some [.subtype p q]
@@ -112,10 +112,10 @@ def step {n : Nat} : Bound (Fin n) → Option (List (Bound (Fin n)))
     some (ProducerBranchBounds.divide edge)
   | b => GraphDemandStructure.step b
 
-theorem step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
-    (expanded : step b = some rows) (a : Lexical.Assignment n) :
+private theorem existing_step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
+    (expanded : existingStep b = some rows) (a : Lexical.Assignment n) :
     Apply.Holds a b ↔ ∀ c ∈ rows, Apply.Holds a c := by
-  unfold step at expanded
+  unfold existingStep at expanded
   split at expanded
   · cases expanded
     exact record_exact _ _ a
@@ -135,6 +135,83 @@ theorem step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
   · cases expanded
     exact ProducerBranchBounds.equivalent_bound _ _
   · exact GraphDemandStructure.step_exact _ _ expanded a
+
+/-- A written union injection is valid uniformly in the eventual slot
+assignment. No model candidate or cast table is chosen by this test. -/
+private def unionMember {n : Nat} (member : Ty (Fin n) .producer) : Ty (Fin n) .producer → Bool
+  | .union l r => unionMember member l || unionMember member r
+  | t => decide (member = t)
+termination_by t => GroundCheck.nodeCount t
+decreasing_by all_goals (try simp [GroundCheck.nodeCount]); all_goals omega
+
+private theorem union_member_sound {n : Nat} (a : Lexical.Assignment n)
+    (member target : Ty (Fin n) .producer) (found : unionMember member target = true) :
+    Subtype (member.subst a) (target.subst a) := by
+  cases shape : target with
+  | union l r =>
+    rw [shape] at found
+    rcases Bool.or_eq_true_iff.mp (show (unionMember member l || unionMember member r) = true from
+      by simpa only [unionMember] using found) with before | after
+    · exact Order.subtype_trans (union_member_sound a member l before)
+        (fun c d sees => ((Order.accepts_union_iff c _ _ d).mp sees).1)
+    · exact Order.subtype_trans (union_member_sound a member r after)
+        (fun c d sees => ((Order.accepts_union_iff c _ _ d).mp sees).2)
+  | _ =>
+    rw [shape] at found
+    simp [unionMember] at found
+    subst member
+    exact Order.subtype_refl _
+termination_by GroundCheck.nodeCount target
+decreasing_by all_goals simp [shape,GroundCheck.nodeCount] <;> omega
+
+private def writtenInjection {n : Nat} : Bound (Fin n) → Bool
+  | .subtype p q@(.union _ _) => unionMember p q
+  | _ => false
+
+private theorem written_injection_sound {n : Nat} (a : Lexical.Assignment n)
+    (b : Bound (Fin n)) (yes : writtenInjection b = true) : Apply.Holds a b := by
+  cases b with
+  | accepts p d => simp [writtenInjection] at yes
+  | subtype p q =>
+    cases q <;> try (simp [writtenInjection] at yes)
+    case union l r => exact union_member_sound a p (.union l r) yes
+
+-- An already supported decomposition keeps its original priority.
+def step {n : Nat} (b : Bound (Fin n)) : Option (List (Bound (Fin n))) :=
+  match existingStep b with
+  | some rows => some rows
+  | none => if writtenInjection b then some [] else none
+
+/-- The extension emits no rows. Any emitted row comes from the original decomposition. -/
+theorem existing_step_of_member {n : Nat} (b : Bound (Fin n)) (rs : List (Bound (Fin n)))
+    (expanded : step b = some rs) (u : Bound (Fin n)) (inRows : u ∈ rs) :
+    existingStep b = some rs := by
+  cases original : existingStep b with
+  | some before =>
+    have equal : before = rs := by simpa [step,original] using expanded
+    subst rs
+    rfl
+  | none =>
+    by_cases yes : writtenInjection b = true
+    · have equal : [] = rs := by simpa [step,original,yes] using expanded
+      subst rs
+      simp at inRows
+    · simp [step,original,yes] at expanded
+
+theorem step_exact {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
+    (expanded : step b = some rows) (a : Lexical.Assignment n) :
+    Apply.Holds a b ↔ ∀ c ∈ rows, Apply.Holds a c := by
+  cases original : existingStep b with
+  | some before =>
+    have equal : before = rows := by simpa [step,original] using expanded
+    subst rows
+    exact existing_step_exact b before original a
+  | none =>
+    by_cases yes : writtenInjection b = true
+    · have equal : [] = rows := by simpa [step,original,yes] using expanded
+      subst rows
+      exact ⟨by simp,fun _ => written_injection_sound a b yes⟩
+    · simp [step,original,yes] at expanded
 
 /-- Recursion is structurally bounded by the size of the written bound.
 Stopping early is exact too: the undecoded row is retained, not accepted. -/

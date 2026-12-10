@@ -1142,9 +1142,11 @@ private theorem branch_refs {n : Nat} (b u : Bound (Fin n))
       (fun r => List.mem_append_right _ r)
 
 private theorem structural_step_refs {n : Nat} (b : Bound (Fin n)) (rs : List (Bound (Fin n)))
-    (h : GraphStructural.step b = some rs) (u : Bound (Fin n)) (m : u ∈ rs) :
+    (expanded : GraphStructural.step b = some rs) (u : Bound (Fin n)) (m : u ∈ rs) :
     boundKeys u ⊆ boundKeys b := by
-  unfold GraphStructural.step at h
+  have h := GraphStructural.existing_step_of_member b rs expanded u m
+  clear expanded
+  unfold GraphStructural.existingStep at h
   split at h
   · cases h
     obtain ⟨label,_,rfl⟩ := List.mem_map.mp m
