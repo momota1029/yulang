@@ -3,10 +3,10 @@
 cycle: 747
 status: running
 started: 2026-12-10T09:30:00Z
-updated: 2026-12-10T09:39:55.621Z
-elapsed_min: 9.93
-activity: Mixed frame compiler now reads all RHS constraints per use. Initial noncomputed and computed contrasts emit constrained packets; public integration and regression checks underway.
+updated: 2026-12-10T09:49:02.353Z
+elapsed_min: 19.04
+activity: Verified nested computed and lambda-scoped value lets at the real entry. All fixed corpus masks match; publishing the common frame change and measure-decreasing grounding.
 workspace: C747 verified checkout (private checkpoint)
 last_local_commit: none
-last_verified_code_commit: 8d22d6a690c6e8c05bd6a0f77038ed2b6c228ac0
-resume_hint: Verify exact actual returns and principal coverage of nested computed and lambda-scoped examples; check former caps and pinned corpora before code publication.
+last_verified_code_commit: candidate verified locally; use this heartbeat's containing code commit
+resume_hint: Independently replay the exact publication on a clean Lean cache; next study guard contraction and the remaining partial solver.

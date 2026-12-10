@@ -73,7 +73,8 @@ abbrev packet : Scheme :=
   ⟨0,[.subtype (fromInt.subst (fun _ i => Empty.elim i))
                (toBoth.subst (fun _ i => Empty.elim i))],.unit⟩
 
-theorem installed_checker_accepts_the_bounds : LexicalWitness.hasWitness packet = true := rfl
+theorem installed_checker_accepts_the_bounds : LexicalWitness.hasWitness packet = true :=
+  LexicalWitness.first_proposal_accepts _ rfl
 
 theorem packet_has_an_instance : ∃ t, packet.Instance t :=
   LexicalWitness.witnessed _ installed_checker_accepts_the_bounds

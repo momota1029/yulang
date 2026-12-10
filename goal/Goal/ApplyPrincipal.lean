@@ -1146,4 +1146,57 @@ theorem fixed_statement_reduces_to_actual_completeness :
     (Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer) ↔ Complete Impl.infer := by
   exact ⟨fun h => h.2.1,fun complete => ⟨Impl.implemented_returns_are_sound,complete,principal_if_complete complete⟩⟩
 
+/-- When the chosen mixed-scope program belongs to a proved constraint
+language, the actual infer entry succeeds for a declarative type. No
+successful body emission, proposed instance, or solver success is a
+premise. The remaining condition refers to the emitted language. -/
+theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (rhs : Scheme)
+    (isValue : source.isValue = true) (returned : Impl.infer env source = .ok rhs)
+    (notAnnotation : BoundlessLet.fromScheme rhs = none)
+    (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body target)
+    (plain : MixedMono.Plain env [false] target)
+    (graph : ∀ pkt, MixedMono.emitBounded env rhs target = some pkt →
+      ∀ r, GraphNormalize.working ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩ = some r →
+        GraphNormalize.exactOutputGrammar r = true)
+    (t : MonoTy) (typed : Typing env (.letE source body) t) :
+    ∃ actual u, Impl.infer env (.letE source body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u t := by
+  have positive : ∀ u, Typing env source u → ∃ v, rhs.Instance v ∧ Subtype v u :=
+    ApplyPrincipal.returned_is_principal env source rhs returned
+  have negative : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) source d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d := by
+    intro d checked
+    obtain ⟨u,proof,accepted⟩ := ApplyPrincipal.root_demand_factors env source d checked
+    obtain ⟨v,member,below⟩ := positive u proof
+    exact ⟨v,member,below CastTable.empty d accepted⟩
+  obtain ⟨u,alive⟩ := BoundlessLet.rhs_typable env source body t typed
+  have live := AliasVariables.liveCons (AliasVariables.signaturesLive env.enums env.locals)
+    ⟨u,BindingTyping.poly alive⟩
+  have resolved : LocalTyping env.enums (MixedMono.boundedCtx env source) target t :=
+    (ExtendedRewrite.readback env.enums _ live (by simpa only [MixedMono.boundedCtx,SharedMono.scopeWith,
+      AliasRoutes.arity,List.length_cons,List.length_map] using plan) t).mp
+        (BoundlessLet.body_in_value_scope env source body t typed)
+  obtain ⟨packet,witness,emits,closed,valid,_⟩ :=
+    MixedMono.bounded_plain_has_ground_model env rhs source target plain positive negative t resolved
+  let s : Scheme := ⟨MixedMono.boundedWidth env rhs target,packet.bounds,packet.body⟩
+  have proved := GraphNormalize.output_grammar_accepts s (graph packet emits) ⟨witness,valid⟩
+  have inhabited : LexicalWitness.hasWitness s = true := by
+    cases direct : LexicalWitness.exactGraph s with
+    | none => exact LexicalWitness.decided_normalized _ true direct proved
+    | some verdict =>
+      cases verdict
+      · exact False.elim (LexicalWitness.exact_graph_negative s direct ⟨witness,valid⟩)
+      · exact LexicalWitness.decided_original _ true direct
+  have got : MixedMono.runBounded env rhs target = some s := by
+    simp [MixedMono.runBounded,emits,closed,inhabited,s]
+  obtain ⟨chosen,works⟩ := AliasRoutes.bounded_succeeds_of_planned env rhs body target s plan got
+  have final : Impl.infer env (.letE source body) = .ok chosen := by
+    rw [Impl.infer_value_let env source body isValue]
+    simp [returned,notAnnotation,Impl.finishBoundedValue,works]
+  obtain ⟨subordinate,instanceOf,below⟩ :=
+    ApplyPrincipal.returned_is_principal env (.letE source body) chosen final t typed
+  exact ⟨chosen,subordinate,final,instanceOf,below⟩
+
+#print axioms complete_planned_bounded_value
+
 end Yulang.Goal.ApplyPrincipal

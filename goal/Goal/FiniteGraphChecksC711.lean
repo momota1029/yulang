@@ -29,13 +29,13 @@ abbrev unparsed : Scheme :=
 #guard FiniteGraphPacket.check unparsed == none
 
 theorem chooses_join_through_cycle : ∃ t, allowedJoin.Instance t :=
-  FiniteGraphPacket.positive_model _ rfl
+  FiniteGraphPacket.positive_model _ (by decide +kernel)
 
 theorem atom_ceiling_has_no_instance : ¬ ∃ t, badAtom.Instance t :=
-  FiniteGraphPacket.negative_impossibility _ rfl
+  FiniteGraphPacket.negative_impossibility _ (by decide +kernel)
 
 theorem demand_has_no_instance : ¬ ∃ t, badDemand.Instance t :=
-  FiniteGraphPacket.negative_impossibility _ rfl
+  FiniteGraphPacket.negative_impossibility _ (by decide +kernel)
 
 theorem unknown_is_not_untypable : unparsed.Instance .never :=
   BottomCertificateC711.cycle_has_finite_instance

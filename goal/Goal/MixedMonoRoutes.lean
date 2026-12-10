@@ -178,4 +178,104 @@ theorem runLexical_covers (env : Env) (term : Expr) (result : Scheme) (t : MonoT
   obtain ⟨pack,built,rfl,_,_⟩ := runLexical_shape env term result found
   exact emittedLexical_covers env term pack built t typed
 
+/-- Budget here is a space allocation computed from the syntax and the
+whole scheme, not a solver search cap. -/
+abbrev boundedBank (env : Env) (rhs : Scheme) (body : Expr) :=
+  max (bank env body) rhs.parameters
+
+abbrev boundedWidth (env : Env) (rhs : Scheme) (body : Expr) :=
+  width (boundedBank env rhs body) body
+
+def emitBounded (env : Env) (rhs : Scheme) (body : Expr) :
+    Option (Packet (boundedWidth env rhs body)) :=
+  emit env (boundedBank env rhs body) [.bounded rhs] 0 body
+
+def runBounded (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  (emitBounded env rhs body).bind fun pack =>
+    let s : Scheme := ⟨boundedWidth env rhs body,pack.bounds,pack.body⟩
+    if pack.needs.isEmpty && LexicalWitness.hasWitness s then some s else none
+
+theorem runBounded_shape (env : Env) (rhs : Scheme) (body : Expr) (out : Scheme)
+    (hit : runBounded env rhs body = some out) :
+    ∃ pack, emitBounded env rhs body = some pack ∧
+      out = ⟨boundedWidth env rhs body,pack.bounds,pack.body⟩ ∧
+      LexicalWitness.hasWitness out = true ∧ pack.needs = [] := by
+  unfold runBounded at hit
+  cases made : emitBounded env rhs body with
+  | none => simp [made] at hit
+  | some pack =>
+    simp only [made,Option.bind_some] at hit
+    split at hit
+    · rename_i checked
+      injection hit with correct
+      subst out
+      obtain ⟨closed,witness⟩ := Bool.and_eq_true_iff.mp checked
+      exact ⟨pack,rfl,rfl,witness,List.isEmpty_iff.mp closed⟩
+    · contradiction
+
+abbrev boundedCtx (env : Env) (origin : Expr) : List Binding :=
+  SharedMono.scopeWith env (.poly origin (env.locals.map Binding.signature))
+
+theorem runBounded_sound (env : Env) (rhs : Scheme) (source body : Expr) (out : Scheme)
+    (hit : runBounded env rhs body = some out)
+    (rhsSound : ∀ t, rhs.Instance t → Typing env source t) :
+    (∃ t, out.Instance t) ∧ ∀ t, out.Instance t → LocalTyping env.enums (boundedCtx env source) body t := by
+  obtain ⟨pack,made,rfl,inhabited,closed⟩ := runBounded_shape env rhs body out hit
+  refine ⟨LexicalWitness.witnessed _ inhabited,?_⟩
+  intro t member
+  obtain ⟨assignment,valid,holds,rfl⟩ := member
+  have sound : BoundedRoot.Sound (some (source,rhs)) env := by
+    intro expr s authorized
+    cases authorized
+    exact rhsSound
+  apply emit_sound_with env (some (source,rhs)) sound _ assignment valid body [.bounded rhs] [] _ 0 pack
+    (.bounded rfl .base) made
+  · intro b mem
+    cases b <;> exact holds _ mem
+  · simp [closed]
+
+/-- The scope compiler—not its witness filter—preserves all needed
+declarative types, provided the original RHS scheme covers both modes. -/
+theorem emittedBounded_covers (env : Env) (rhs : Scheme) (source body : Expr)
+    (pack : Packet (boundedWidth env rhs body)) (made : emitBounded env rhs body = some pack)
+    (rhsPos : ∀ t, Typing env source t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) source d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (t : MonoTy) (typed : LocalTyping env.enums (boundedCtx env source) body t) :
+    ∃ u, pack.needs = [] ∧ (⟨boundedWidth env rhs body,pack.bounds,pack.body⟩ : Scheme).Instance u ∧ Subtype u t := by
+  have coversSource : BoundedRoot.Covers (some (source,rhs)) env := by
+    intro e s linked
+    cases linked
+    exact ⟨rhsPos,rhsNeg⟩
+  let base : Assignment (boundedWidth env rhs body) := fun _ _ => .any
+  have nonMono : FrameStability [.bounded rhs] base 0 := by
+    intro _ _ _ _ _ impossible
+    simp at impossible
+  have capacity : ∀ s ∈ env.locals, s.parameters≤boundedBank env rhs body :=
+    fun s h => Nat.le_trans (bankEnough env body s h) (Nat.le_max_left _ _)
+  obtain ⟨a,model,sub⟩ := covers_with (some (source,rhs)) coversSource _ _ capacity typed
+    [.bounded rhs] [] base 0 0 pack (.bounded rfl .base) (Nat.le_refl _) Intro.anyCompatible
+      nonMono made True.intro
+  have empty : pack.needs = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro needed used
+    obtain ⟨_,impossible,_⟩ := model.needs needed used
+    simp at impossible
+  exact ⟨pack.body.subst a,empty,⟨a,model.compatible,fun b mem => by cases b <;> exact model.bounds _ mem,rfl⟩,sub⟩
+
+theorem runBounded_covers (env : Env) (rhs : Scheme) (source body : Expr) (out : Scheme)
+    (hit : runBounded env rhs body = some out)
+    (rhsPos : ∀ t, Typing env source t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) source d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (t : MonoTy) (typed : LocalTyping env.enums (boundedCtx env source) body t) :
+    ∃ u, out.Instance u ∧ Subtype u t := by
+  obtain ⟨pack,made,rfl,_,_⟩ := runBounded_shape env rhs body out hit
+  obtain ⟨u,_,model,below⟩ := emittedBounded_covers env rhs source body pack made rhsPos rhsNeg t typed
+  exact ⟨u,model,below⟩
+
+#print axioms emitBounded
+#print axioms runBounded_sound
+#print axioms emittedBounded_covers
+
 end Yulang.Goal.MixedMono

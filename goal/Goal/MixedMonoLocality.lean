@@ -18,7 +18,7 @@ theorem sameFrames_shift {n : Nat} {a b : Assignment n} {frames : List (Frame n)
   · obtain ⟨prev,used,shape⟩ := List.mem_map.mp other
     cases prev with
     | input j => cases shape
-    | encoded sig => cases shape
+    | encoded sig | bounded _ => cases shape
     | captured k j => cases shape
     | mono u =>
       change Frame.mono u = Frame.mono t at shape
@@ -58,9 +58,9 @@ theorem SameFrames.codes {n : Nat} {a b : Assignment n} {frames : List (Frame n)
       exact sameFrames_extend ih
         ((MonomorphicCtor.subst_lift_closed ty a).trans (MonomorphicCtor.subst_lift_closed ty b).symm)
 
-theorem Scope.interpret_eq {n : Nat} {env : Env} {a b : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a demands frames ctx)
-    (eq : SameFrames a b frames) : Scope env b demands frames ctx := by
+theorem ScopeAt.interpret_eq {n : Nat} {env : Env} {origin : BoundedRoot} {a b : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : ScopeAt env origin a demands frames ctx)
+    (eq : SameFrames a b frames) : ScopeAt env origin b demands frames ctx := by
   induction scope with
   | base => exact .base
   | argument found old ih =>
@@ -70,6 +70,8 @@ theorem Scope.interpret_eq {n : Nat} {env : Env} {a b : Assignment n} {demands :
     exact .computed (ih (fun u mem => eq u (List.mem_cons_of_mem _ mem)))
   | encoded proof old ih =>
     exact .encoded proof (ih (fun u mem => eq u (List.mem_cons_of_mem _ mem)))
+  | bounded proof old ih =>
+    exact .bounded proof (ih (fun u mem => eq u (List.mem_cons_of_mem _ mem)))
   | captured pos shape lookup demand old ih =>
     exact .captured pos shape lookup demand (ih (fun u mem => eq u (List.mem_cons_of_mem _ mem)))
 
@@ -205,6 +207,25 @@ theorem locality {n : Nat} (env : Env) (bank : Nat)
           have cap := room.2
           exact agree p (move j) (by change start≤start+j.val; omega)
             (by change start+j.val<start+max 1 bank; omega)
+        · simp [emit,found,room] at hit
+      | bounded rhs =>
+        by_cases room : start+rhs.parameters≤n ∧ rhs.parameters≤bank
+        · simp [emit,found,room] at hit
+          subst packet
+          have same : (fun p i => a p (boundedShift start room.1 i)) =
+              fun p i => b p (boundedShift start room.1 i) := by
+            funext p j
+            have inside := j.isLt
+            have cap := room.2
+            apply agree p (boundedShift start room.1 j)
+            · change start≤start+j.val
+              omega
+            · change start+j.val<start+max 1 bank
+              omega
+          refine ⟨by rw [bounded_body,bounded_body,same],?_,by simp [boundedPacket]⟩
+          intro bound each
+          obtain ⟨old,mem,rfl⟩ := List.mem_map.mp each
+          rw [Apply.holds_mapBound,Apply.holds_mapBound,same]
         · simp [emit,found,room] at hit
       | input j =>
         by_cases room : start<n

@@ -452,13 +452,62 @@ private theorem choice_perm {α : Type} (xs : List α) (x : α) (rest : List α)
       cases a; cases b
       exact (List.Perm.cons head (ih _ _ used)).trans (List.Perm.swap _ _ _)
 
-/-- Try written signed seeds in order. The choice only reorders the
-finite packet before the separately verified first-row compiler. -/
+/-- Enumerate candidates in source order without constructing the list of
+all deletions. A skipped row allocates just one prefix node. -/
+private def scanChoices {α β : Type} (tryRow : List α → α → List α → Option β) :
+    List α → List α → Option β
+  | _,[] => none
+  | before,x::rest =>
+    match tryRow before x rest with
+    | some v => some v
+    | none => scanChoices tryRow (x::before) rest
+termination_by _ rest => rest.length
+
+private theorem scan_choices_eq {α β : Type} (f : α → List α → Option β)
+    (before rows : List α) :
+    scanChoices (fun pre x rest => f x (pre.reverse ++ rest)) before rows =
+      (choices rows).findSome? (fun (x,rest) => f x (before.reverse ++ rest)) := by
+  induction rows generalizing before with
+  | nil => simp [scanChoices,choices]
+  | cons x tail ih =>
+    simp only [scanChoices,choices,List.findSome?_cons,List.findSome?_map,Function.comp_def]
+    cases first : f x (before.reverse ++ tail) with
+    | some v => rfl
+    | none =>
+      simp only [ih,List.reverse_cons,List.append_assoc,List.singleton_append]
+
+private def groundChoice {n : Nat} (body : Ty (Fin n) .producer)
+    (before : List (Bound (Fin n))) (b : Bound (Fin n)) (after : List (Bound (Fin n))) :
+    Option Scheme :=
+  match b with
+  | .accepts _ (.param _) => groundFirst ⟨n,b::(before.reverse ++ after),body⟩
+  | _ => none
+
+private theorem groundChoice_eq {n : Nat} (body : Ty (Fin n) .producer)
+    (before : List (Bound (Fin n))) (b : Bound (Fin n)) (after : List (Bound (Fin n))) :
+    groundChoice body before b after = groundFirst ⟨n,b::(before.reverse ++ after),body⟩ := by
+  cases b with
+  | subtype _ _ => rfl
+  | accepts _ t => cases t <;> rfl
+
+/-- Try signed ingress in order. The compiler sees the very same row
+ordering as before; non-ingress rows need not materialize a deletion. -/
 def groundAny (s : Scheme) : Option Scheme :=
-  (choices s.bounds).findSome? (fun (b,rest) => groundFirst ⟨s.parameters,b::rest,s.body⟩)
+  scanChoices (groundChoice s.body) [] s.bounds
+
+private theorem groundAny_list_eq (s : Scheme) : groundAny s =
+    (choices s.bounds).findSome? (fun (b,rest) => groundFirst ⟨s.parameters,b::rest,s.body⟩) := by
+  have step : groundChoice (n := s.parameters) s.body =
+      fun pre b rest => groundFirst ⟨s.parameters,b::(pre.reverse ++ rest),s.body⟩ := by
+    funext pre b rest
+    exact groundChoice_eq s.body pre b rest
+  rw [groundAny,step]
+  simpa only [List.reverse_nil,List.nil_append] using
+    (scan_choices_eq (fun b rest => groundFirst ⟨s.parameters,b::rest,s.body⟩) [] s.bounds)
 
 theorem ground_any_exact (s output : Scheme) (read : groundAny s = some output) :
     (∃ t, output.Instance t) ↔ ∃ t, s.Instance t := by
+  rw [groundAny_list_eq] at read
   obtain ⟨⟨b,rest⟩,seen,decision⟩ := List.exists_of_findSome?_eq_some read
   have equivalent := permutes_models s.bounds (b::rest) (choice_perm s.bounds b rest seen) s.body
   have right : (∃ t, (⟨s.parameters,s.bounds,s.body⟩ : Scheme).Instance t) ↔ ∃ t, s.Instance t := by
@@ -483,6 +532,149 @@ theorem ground_ports_exact (fuel : Nat) (s : Scheme) :
     | none => simp [groundPorts,h]
     | some next =>
       simpa [groundPorts,h] using (ih next).trans (ground_any_exact s next h)
+
+private theorem ingress_tail_length {n : Nat} (i : Fin n) (seed : Ty (Fin n) .producer)
+    (rest : List (Bound (Fin n))) : (joinIngress i seed rest).2.length ≤ rest.length := by
+  induction rest generalizing seed with
+  | nil => exact Nat.le_refl _
+  | cons b bs ih =>
+    cases h : writtenIngress i b with
+    | none => simpa only [joinIngress,h,List.length_cons,Nat.succ_le_succ_iff] using ih seed
+    | some selected =>
+      have follows := ih (.union seed selected)
+      simp only [joinIngress,h,List.length_cons]
+      omega
+
+private theorem port_partition_length {n : Nat} (i : Fin n) (rows base : List (Bound (Fin n)))
+    (ports : Ports n) (h : partition i rows = some (base,ports)) :
+    base.length+ports.length = rows.length := by
+  induction rows generalizing base ports with
+  | nil =>
+    simp [partition] at h
+    obtain ⟨rfl,rfl⟩ := h
+    rfl
+  | cons b bs ih =>
+    cases tail : partition i bs with
+    | none => simp [partition,tail] at h
+    | some part =>
+      obtain ⟨later,opened⟩ := part
+      have lengthOK := ih later opened tail
+      cases role : readPort i b with
+      | some selected =>
+        simp [partition,tail,role] at h
+        obtain ⟨rfl,rfl⟩ := h
+        simp only [List.length_cons]
+        omega
+      | none =>
+        by_cases apart : i.val ∉ boundKeys b
+        · simp [partition,tail,role,apart] at h
+          obtain ⟨rfl,rfl⟩ := h
+          simp only [List.length_cons]
+          omega
+        · simp [partition,tail,role,apart] at h
+
+theorem grounding_first_decreases (s t : Scheme) (hit : groundFirst s = some t) :
+    t.bounds.length < s.bounds.length := by
+  cases s with
+  | mk n bs body =>
+    cases bs with
+    | nil => simp [groundFirst] at hit
+    | cons row rest =>
+      cases row with
+      | subtype _ _ => simp [groundFirst] at hit
+      | accepts source required =>
+        cases required <;> try (simp [groundFirst] at hit; done)
+        case param i =>
+          cases merged : joinIngress i source rest with
+          | mk value rem =>
+            cases ground : CloseWrittenType.close value with
+            | none => simp [groundFirst,merged,ground] at hit
+            | some seed =>
+              cases choice : seedChoice seed with
+              | none => simp [groundFirst,merged,ground,choice] at hit
+              | some picked =>
+                obtain ⟨selected,mirror⟩ := picked
+                cases cut : partition i rem with
+                | none => simp [groundFirst,merged,ground,cut] at hit
+                | some seen =>
+                  obtain ⟨base,ports⟩ := seen
+                  have eq : (⟨n,groundedRows selected base ports,body⟩ : Scheme) = t := by
+                    exact (show ports ≠ [] ∧ _ from by simpa [groundFirst,merged,ground,choice,cut] using hit).2
+                  subst t
+                  have lost := ingress_tail_length i source rest
+                  rw [merged] at lost
+                  have counted := port_partition_length i rem base ports cut
+                  simp only [groundedRows,List.length_append,List.length_map,List.length_cons]
+                  change rem.length ≤ rest.length at lost
+                  omega
+
+theorem grounding_decreases (s t : Scheme) (hit : groundAny s = some t) :
+    t.bounds.length < s.bounds.length := by
+  rw [groundAny_list_eq] at hit
+  obtain ⟨⟨b,rest⟩,seen,decision⟩ := List.exists_of_findSome?_eq_some hit
+  have shorter := grounding_first_decreases _ _ decision
+  have same := (choice_perm s.bounds b rest seen).length_eq
+  exact (same.symm ▸ shorter)
+
+def groundToQuiescence (s : Scheme) : Scheme :=
+  match _h : groundAny s with
+  | none => s
+  | some next => groundToQuiescence next
+termination_by s.bounds.length
+decreasing_by exact grounding_decreases s next _h
+
+theorem grounding_full_exact (s : Scheme) :
+    (∃ t, (groundToQuiescence s).Instance t) ↔ (∃ t, s.Instance t) := by
+  rw [groundToQuiescence]
+  cases used : groundAny s with
+  | none => simp
+  | some next =>
+    have smaller := grounding_decreases s next used
+    simpa only [used] using (grounding_full_exact next).trans (ground_any_exact s next used)
+termination_by s.bounds.length
+
+theorem groundToQuiescence_stops (s : Scheme) : groundAny (groundToQuiescence s) = none := by
+  rw [groundToQuiescence]
+  cases h : groundAny s with
+  | none => exact h
+  | some next =>
+    have small := grounding_decreases s next h
+    exact groundToQuiescence_stops next
+termination_by s.bounds.length
+
+theorem groundToQuiescence_eq_counted (n : Nat) (s : Scheme) (enough : s.bounds.length ≤ n) :
+    groundToQuiescence s = groundPorts n s := by
+  induction n generalizing s with
+  | zero =>
+    rw [groundToQuiescence]
+    cases h : groundAny s with
+    | none => rfl
+    | some next =>
+      have drop := grounding_decreases s next h
+      omega
+  | succ n ih =>
+    rw [groundToQuiescence,groundPorts]
+    cases h : groundAny s with
+    | none => rfl
+    | some next =>
+      have drop := grounding_decreases s next h
+      exact ih next (by omega)
+
+def manyIsolatedGroundCalls (n : Nat) : Scheme :=
+  ⟨2*n, (List.finRange n).flatMap (fun i =>
+    let input : Fin (2*n) := ⟨i.val,by have h := i.isLt; omega⟩
+    let caller : Fin (2*n) := ⟨n+i.val,by have h := i.isLt; omega⟩
+    [.accepts .int (.param input),.accepts (.param caller) (.arrow (.param input) .any)]),
+    .unit⟩
+
+#eval let s := manyIsolatedGroundCalls 19
+      (s.bounds.length,(groundPorts 17 s).bounds.length,
+       (groundToQuiescence s).bounds.length,(groundAny (groundToQuiescence s)).isNone)
+#print axioms groundToQuiescence_stops
+#print axioms groundToQuiescence_eq_counted
+#print axioms grounding_decreases
+#print axioms groundToQuiescence
+#print axioms grounding_full_exact
 
 end Yulang.Goal.GroundedPort
 
@@ -1423,21 +1615,19 @@ private theorem after_grounding_exact (s : Scheme) (answer : Bool)
       exact old_residual_exact s answer h
 
 def groundedDecision (s : Scheme) : Option Bool :=
-  if s.bounds.length > 128 then none else
   match GroundedPort.groundAny s with
   | none => groundedPacketDecision s
-  | some first => afterGrounding (GroundedPort.groundPorts (min 16 s.parameters) first)
+  | some first => afterGrounding (GroundedPort.groundToQuiescence first)
 
 private theorem grounded_exact (s : Scheme) (answer : Bool)
     (got : groundedDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
   unfold groundedDecision at got
-  split at got
-  · contradiction
-  · cases initial : GroundedPort.groundAny s with
-    | none => exact grounded_packet_exact s answer (by simpa only [initial] using got)
-    | some first =>
-      exact (after_grounding_exact _ answer (by simpa only [initial] using got)).trans
-        ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first initial))
+  cases initial : GroundedPort.groundAny s with
+  | none => exact grounded_packet_exact s answer (by simpa only [initial] using got)
+  | some first =>
+    exact (after_grounding_exact _ answer (by simpa only [initial] using got)).trans
+      ((GroundedPort.grounding_full_exact first).trans (GroundedPort.ground_any_exact s first initial))
+
 
 def residualDecision (s : Scheme) : Option Bool :=
   (FiniteRecordNetwork.checkFixedOutputs s).orElse (fun _ =>
@@ -1486,13 +1676,12 @@ theorem residual_from_grounded (s : Scheme) (v : Bool)
 
 /-- The actual post-normalization residual can be classified without
 running a satisfiability test. The closed-domain and open-slot
-grammars are read directly; bounded grounding remains a separate route. -/
+grammars are read directly; measure-decreasing grounding has no size budget. -/
 def exactOutputGrammar (s : Scheme) : Bool :=
   if FiniteRecordNetwork.fixedOutputGrammar s then true
   else if OpenOutputTrace.recognized s then true
-  else if s.bounds.length > 128 then false
   else (GroundedPort.groundAny s).any (fun first =>
-    FiniteRecordNetwork.fixedOutputGrammar (GroundedPort.groundPorts (min 16 s.parameters) first))
+    FiniteRecordNetwork.fixedOutputGrammar (GroundedPort.groundToQuiescence first))
 
 theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGrammar s = true)
     (model : ∃ t, s.Instance t) : residualDecision s = some true := by
@@ -1506,21 +1695,19 @@ theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGramma
         have eq := (FiniteRecordNetwork.check_fixed_outputs_exact _ _ earlier).mpr model
         subst v
         simp only [residualDecision,earlier,Option.orElse_some]
-    · by_cases beyond : s.bounds.length > 128
-      · simp [exactOutputGrammar,direct,openCall,beyond] at belongs
-      · cases h : GroundedPort.groundAny s with
-        | none => simp [exactOutputGrammar,direct,openCall,beyond,h] at belongs
-        | some first =>
-          let rewritten := GroundedPort.groundPorts (min 16 s.parameters) first
-          have grammar : FiniteRecordNetwork.fixedOutputGrammar rewritten = true := by
-            simpa [exactOutputGrammar,direct,openCall,beyond,h,rewritten] using belongs
-          have existsModel : ∃ t, rewritten.Instance t :=
-            ((GroundedPort.ground_ports_exact _ first).trans (GroundedPort.ground_any_exact s first h)).mpr model
-          have passes := FiniteRecordNetwork.fixed_output_passes_of_model rewritten grammar existsModel
-          apply residual_from_grounded
-          have turned : afterGrounding rewritten = some true := by
-            simp only [afterGrounding,passes,Option.orElse_some]
-          simpa [groundedDecision,beyond,h,rewritten] using turned
+    · cases h : GroundedPort.groundAny s with
+      | none => simp [exactOutputGrammar,direct,openCall,h] at belongs
+      | some first =>
+        let rewritten := GroundedPort.groundToQuiescence first
+        have grammar : FiniteRecordNetwork.fixedOutputGrammar rewritten = true := by
+          simpa [exactOutputGrammar,direct,openCall,h,rewritten] using belongs
+        have existsModel : ∃ t, rewritten.Instance t :=
+          ((GroundedPort.grounding_full_exact first).trans (GroundedPort.ground_any_exact s first h)).mpr model
+        have passes := FiniteRecordNetwork.fixed_output_passes_of_model rewritten grammar existsModel
+        apply residual_from_grounded
+        have turned : afterGrounding rewritten = some true := by
+          simp only [afterGrounding,passes,Option.orElse_some]
+        simpa [groundedDecision,h,rewritten] using turned
 
 /-- Direct record networks can be decided before expanding any
 structural proposals. Other packets still use their exact residual. -/
@@ -1547,6 +1734,23 @@ theorem decision_from_working (s residual : Scheme) (v : Bool)
         (equivalence.symm.trans (residual_exact residual v certified).symm)
     have eq : first = v := by cases first <;> cases v <;> simp_all
     simp only [decision,direct,eq]
+
+/-- With a finite model, exact preprocessing cannot make the packet
+disappear. A syntactic output grammar on its residual therefore
+suffices for a real positive decision, with no witness predicate in the
+grammar hypothesis. -/
+theorem output_grammar_accepts (s : Scheme)
+    (grammar : ∀ r, working s = some r → exactOutputGrammar r = true)
+    (model : ∃ t, s.Instance t) : decision s = some true := by
+  have survived := (working_exact s).mpr model
+  cases ready : working s with
+  | none => simp only [ready,someModel] at survived
+  | some r =>
+    apply decision_from_working s r true ready
+    exact exact_output_residual_complete r (grammar r ready)
+      (by simpa only [ready,someModel] using survived)
+
+#print axioms output_grammar_accepts
 
 def supported (s : Scheme) : Bool := (decision s).isSome
 

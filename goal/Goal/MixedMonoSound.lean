@@ -7,6 +7,23 @@ namespace Yulang.Goal.MixedMono
 
 open Lexical SharedMono
 
+def BoundedRoot.Sound (origin : BoundedRoot) (env : Env) : Prop :=
+  ∀ e s, origin = some (e,s) → ∀ t, s.Instance t → Typing env e t
+
+protected theorem BoundedRoot.Sound.empty (env : Env) : BoundedRoot.Sound none env :=
+  fun _ _ impossible => nomatch impossible
+
+theorem bounded_instance {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n)
+    (a : Assignment n) (ok : Intro.Compatible a)
+    (holds : BoundModel a (boundedPacket rhs start room).bounds) :
+    rhs.Instance ((boundedPacket rhs start room).body.subst a) := by
+  rw [bounded_body]
+  refine ⟨fun p i => a p (boundedShift start room i),fun i => ok (boundedShift start room i),?_,rfl⟩
+  intro b mem
+  have proof := (bounded_rows rhs start room a).mp holds b mem
+  cases b <;> exact proof
+
+
 private theorem signature_instance {n : Nat} (a : Assignment n) (ok : Intro.Compatible a)
     (sig : Signature) (start : Nat) (room : start+sig.parameters≤n) :
     sig.Instance ((renamedSignature sig start room).subst a) := by
@@ -14,34 +31,34 @@ private theorem signature_instance {n : Nat} (a : Assignment n) (ok : Intro.Comp
   refine ⟨fun p i => a p (key i),fun i => ok (key i),by simp,?_⟩
   exact (Apply.subst_rename key a (sig.body.toTy .producer)).symm
 
-private def SoundAt {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
+private def SoundAt {n : Nat} (env : Env) (origin : BoundedRoot) (Bank : Nat) (a : Assignment n)
     (e : Expr) : Prop :=
   ∀ (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding) (start : Nat) (pack : Packet n),
-    Scope env a locals frames ctx → emit env Bank frames start e = some pack →
+    ScopeAt env origin a locals frames ctx → emit env Bank frames start e = some pack →
     BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) →
     LocalTyping env.enums ctx e (pack.body.subst a)
 
-private def RowSoundAt {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
+private def RowSoundAt {n : Nat} (env : Env) (origin : BoundedRoot) (Bank : Nat) (a : Assignment n)
     (e : List (Nat × Expr)) : Prop :=
   ∀ (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding) (start : Nat) (pack : RowPacket n),
-    Scope env a locals frames ctx → emitRows env Bank frames start e = some pack →
+    ScopeAt env origin a locals frames ctx → emitRows env Bank frames start e = some pack →
     BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) →
     FieldsTyping env.enums ctx e (pack.shape.subst a)
 
-private def ArmsSoundAt {n : Nat} (env : Env) (bank : Nat) (a : Assignment n)
+private def ArmsSoundAt {n : Nat} (env : Env) (origin : BoundedRoot) (bank : Nat) (a : Assignment n)
     (arms : List (Pattern × Expr)) : Prop :=
   ∀ (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding)
     (mode : Option Nat) (root : Ty (Fin n) .producer) (start : Nat) (pack : Packet n),
-    Scope env a locals frames ctx →
+    ScopeAt env origin a locals frames ctx →
     emitArms env bank frames mode root start arms = some pack →
     BoundModel a pack.bounds → (∀ needed ∈ pack.needs, Meets a locals needed) →
     ArmsTyping env.enums ctx (caseInput mode (root.subst a)) arms (pack.body.subst a)
 
-private theorem case_sound {n : Nat} (env : Env) (bank : Nat) (a : Assignment n)
+private theorem case_sound {n : Nat} (env : Env) (origin : BoundedRoot) (bank : Nat) (a : Assignment n)
     (source : Expr) (arms : List (Pattern × Expr))
-    (sourceProof : SoundAt env bank a source) (armsProof : ArmsSoundAt env bank a arms)
+    (sourceProof : SoundAt env origin bank a source) (armsProof : ArmsSoundAt env origin bank a arms)
     (frames : List (Frame n)) (locals : List Demand) (ctx : List Binding) (start : Nat) (pack : Packet n)
-    (scope : Scope env a locals frames ctx)
+    (scope : ScopeAt env origin a locals frames ctx)
     (found : (do
       let mode ← caseHead env arms
       let root ← emit env bank frames start source
@@ -89,13 +106,14 @@ private theorem case_sound {n : Nat} (env : Env) (bank : Nat) (a : Assignment n)
 
 /-- Original bodies are typed in the exact mixed binding stack. A computed
 let retains the typing of its RHS even when the result is unused. -/
-theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
-    (ok : Intro.Compatible a) (expr : Expr) : SoundAt env Bank a expr := by
-  apply Expr.rec (motive_1 := SoundAt env Bank a) (motive_2 := RowSoundAt env Bank a)
+theorem emit_sound_with {n : Nat} (env : Env) (origin : BoundedRoot)
+    (declared : origin.Sound env) (Bank : Nat) (a : Assignment n)
+    (ok : Intro.Compatible a) (expr : Expr) : SoundAt env origin Bank a expr := by
+  apply Expr.rec (motive_1 := SoundAt env origin Bank a) (motive_2 := RowSoundAt env origin Bank a)
     (motive_3 := fun arms =>
-      (∀ item, item ∈ arms → SoundAt env Bank a item.2) ∧ ArmsSoundAt env Bank a arms)
-    (motive_4 := fun p => SoundAt env Bank a p.2)
-    (motive_5 := fun p => SoundAt env Bank a p.2) (t := expr)
+      (∀ item, item ∈ arms → SoundAt env origin Bank a item.2) ∧ ArmsSoundAt env origin Bank a arms)
+    (motive_4 := fun p => SoundAt env origin Bank a p.2)
+    (motive_5 := fun p => SoundAt env origin Bank a p.2) (t := expr)
   all_goals try (intros; exact True.intro)
   case lit =>
     intro v frames locals ctx start pack _ found _ _
@@ -103,7 +121,7 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
     subst pack
     cases v <;> exact LocalTyping.lit
   case var =>
-    intro i frames locals ctx start pack scope returned _ needs
+    intro i frames locals ctx start pack scope returned held needs
     cases selected : frames[i]? with
     | some frame =>
       cases frame with
@@ -139,6 +157,14 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
           obtain ⟨rhs,saved,look,enc⟩ := scope.encoded_read i sig selected
           exact LocalTyping.var look (BindingTyping.poly
             (ClosedValues.sound env rhs sig saved enc _ (signature_instance a ok sig start room.1)))
+        · simp [emit,selected,room] at returned
+      | bounded rhsScheme =>
+        by_cases room : start+rhsScheme.parameters≤n ∧ rhsScheme.parameters≤Bank
+        · simp [emit,selected,room] at returned
+          subst pack
+          obtain ⟨rhs,licensed,look⟩ := scope.bounded_read i rhsScheme selected
+          exact LocalTyping.var look (BindingTyping.poly
+            (declared rhs rhsScheme licensed _ (bounded_instance rhsScheme start room.1 a ok held)))
         · simp [emit,selected,room] at returned
       | input j =>
         by_cases room : start<n
@@ -266,18 +292,18 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
   case caseE =>
     intro source arms scrutineeIH armsIH frames locals ctx start pack scope got hs needs
     cases arms with
-    | nil => exact case_sound env Bank a source [] scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
+    | nil => exact case_sound env origin Bank a source [] scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
     | cons head tail =>
       cases tail with
       | cons more rest =>
         rcases head with ⟨pat,body⟩
-        cases pat <;> exact case_sound env Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
+        cases pat <;> exact case_sound env origin Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
       | nil =>
         rcases head with ⟨pat,body⟩
-        have bodyIH : SoundAt env Bank a body := armsIH.1 (pat,body) List.mem_cons_self
+        have bodyIH : SoundAt env origin Bank a body := armsIH.1 (pat,body) List.mem_cons_self
         cases pat with
         | ctor f t k =>
-          exact case_sound env Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
+          exact case_sound env origin Bank a source _ scrutineeIH armsIH.2 frames locals ctx start pack scope got hs needs
         | wildcard =>
           cases lhs : emit env Bank frames start source with
           | none => simp [emit,lhs] at got
@@ -382,5 +408,9 @@ theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
               (LocalTyping.subsume first upL) (DefaultCase.arms_subsume later upR)
   case mk => intro _ _ ih; exact ih
   all_goals simp [SoundAt,emit]
+
+theorem emit_sound {n : Nat} (env : Env) (Bank : Nat) (a : Assignment n)
+    (ok : Intro.Compatible a) (expr : Expr) : SoundAt env none Bank a expr :=
+  emit_sound_with env none (BoundedRoot.Sound.empty env) Bank a ok expr
 
 end Yulang.Goal.MixedMono

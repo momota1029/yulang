@@ -48,7 +48,13 @@ private def rawShared (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :
 
 def shared (env : Env) (rhs : Scheme) := ExtendedRewrite.run (rawShared env rhs) (arity env)
 
-def bounded (env : Env) (rhs : Scheme) := retry (BoundedValueLet.run env rhs) (arity env)
+/-- Reuse the bounded value's whole scheme in the ordinary mixed frame
+compiler. The original packet still takes precedence when it succeeds;
+no new notion of satisfiability is introduced. -/
+def bounded (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  prefer (retry (BoundedValueLet.run env rhs) (arity env) body)
+    (fun _ => ExtendedRewrite.run (MixedMono.runBounded env rhs) (arity env) body)
+
 
 private def rawLexical (env : Env) (term : Expr) : Option Scheme :=
   prefer (LexicalWitness.run env term) (fun _ => MixedMono.runLexical env term)
@@ -170,6 +176,16 @@ private theorem inBounded (env : Env) (rhs : Expr) (source target : Expr)
   obtain ⟨u,typed⟩ := inhabited
   exact typing_iff _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.poly typed⟩) _ _ sized t
 
+private theorem inMixedBounded (env : Env) (rhs : Expr) (source target : Expr)
+    (inhabited : ∃ u, Typing env rhs u)
+    (changed : ExtendedRewrite.Plan (arity env) source target) (t : MonoTy) :
+    LocalTyping env.enums (MixedMono.boundedCtx env rhs) source t ↔
+      LocalTyping env.enums (MixedMono.boundedCtx env rhs) target t := by
+  have sized : ExtendedRewrite.Plan (MixedMono.boundedCtx env rhs).length source target := by
+    simpa [MixedMono.boundedCtx,SharedMono.scopeWith] using changed
+  obtain ⟨u,typed⟩ := inhabited
+  exact ExtendedRewrite.readback _ _ (liveCons (signaturesLive _ _) ⟨u,BindingTyping.poly typed⟩) sized t
+
 private theorem inLexical (env : Env) (source target : Expr)
     (changed : ExtendedRewrite.Plan env.locals.length source target) (t : MonoTy) :
     Typing env source t ↔ Typing env target t :=
@@ -212,7 +228,17 @@ theorem shared_covers (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
 
 theorem bounded_succeeds_of_direct (env : Env) (rhs : Scheme) (body : Expr) (chosen : Scheme)
     (found : BoundedValueLet.run env rhs body = some chosen) :
-    bounded env rhs body = some chosen := by simp [bounded,retry,found]
+    bounded env rhs body = some chosen := by simp [bounded,prefer,retry,found]
+
+theorem bounded_succeeds_of_planned (env : Env) (rhs : Scheme) (body target : Expr) (chosen : Scheme)
+    (plan : ExtendedRewrite.Plan (arity env) body target)
+    (found : MixedMono.runBounded env rhs target = some chosen) :
+    ∃ actual, bounded env rhs body = some actual := by
+  cases old : retry (BoundedValueLet.run env rhs) (arity env) body with
+  | some s => exact ⟨s,by simp [bounded,prefer,old]⟩
+  | none =>
+    obtain ⟨s,ready⟩ := ExtendedRewrite.success_of_plan plan found
+    exact ⟨s,by simp [bounded,prefer,old,ready]⟩
 
 theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : bounded env rhs body = some out)
@@ -220,10 +246,15 @@ theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (inSource : ∃ u, Typing env rhsExpr u) :
     (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
       LocalTyping env.enums (SharedMono.scopeWith env (BoundedValueLet.binding env rhsExpr)) body t := by
-  rcases retry_shape _ _ _ _ returned with before | ⟨target,changed,checked⟩
-  · exact BoundedValueLet.run_sound env rhsExpr body rhs out before rhsSound inSource
-  · obtain ⟨existsType,proof⟩ := BoundedValueLet.run_sound env rhsExpr target rhs out checked rhsSound inSource
-    exact ⟨existsType,fun t member => (inBounded env rhsExpr body target inSource changed t).mpr (proof t member)⟩
+  rcases prefer_shape _ _ _ returned with prior | mixed
+  · rcases retry_shape _ _ _ _ prior with before | ⟨target,changed,checked⟩
+    · exact BoundedValueLet.run_sound env rhsExpr body rhs out before rhsSound inSource
+    · obtain ⟨existsType,proof⟩ := BoundedValueLet.run_sound env rhsExpr target rhs out checked rhsSound inSource
+      exact ⟨existsType,fun t member => (inBounded env rhsExpr body target inSource changed t).mpr (proof t member)⟩
+  · obtain ⟨target,changed,hit⟩ := ExtendedRewrite.shape _ _ _ _ mixed
+    obtain ⟨one,types⟩ := MixedMono.runBounded_sound env rhs rhsExpr target out hit rhsSound
+    exact ⟨one,fun t member => (inMixedBounded env rhsExpr body target inSource changed t).mpr
+      (types t member)⟩
 
 theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : bounded env rhs body = some out)
@@ -234,10 +265,14 @@ theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (target : MonoTy) (typed : LocalTyping env.enums (SharedMono.scopeWith env
       (BoundedValueLet.binding env rhsExpr)) body target) :
     ∃ u, out.Instance u ∧ Subtype u target := by
-  rcases retry_shape _ _ _ _ returned with before | ⟨next,changed,checked⟩
-  · exact BoundedValueLet.run_covers env rhsExpr body rhs out before rhsPos rhsNeg inSource target typed
-  · exact BoundedValueLet.run_covers env rhsExpr next rhs out checked rhsPos rhsNeg inSource target
-      ((inBounded env rhsExpr body next inSource changed target).mp typed)
+  rcases prefer_shape _ _ _ returned with prior | mixed
+  · rcases retry_shape _ _ _ _ prior with before | ⟨next,changed,checked⟩
+    · exact BoundedValueLet.run_covers env rhsExpr body rhs out before rhsPos rhsNeg inSource target typed
+    · exact BoundedValueLet.run_covers env rhsExpr next rhs out checked rhsPos rhsNeg inSource target
+        ((inBounded env rhsExpr body next inSource changed target).mp typed)
+  · obtain ⟨next,changed,hit⟩ := ExtendedRewrite.shape _ _ _ _ mixed
+    exact MixedMono.runBounded_covers env rhs rhsExpr next out hit rhsPos rhsNeg target
+      ((inMixedBounded env rhsExpr body next inSource changed target).mp typed)
 
 theorem lexical_sound (env : Env) (source : Expr) (scheme : Scheme)
     (found : lexical env source = some scheme) :

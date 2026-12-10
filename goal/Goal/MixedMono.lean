@@ -18,12 +18,14 @@ inductive Frame (n : Nat) where
   | input (demand : Nat)
   | mono (producer : Ty (Fin n) .producer)
   | encoded (scheme : Signature)
+  | bounded (scheme : Scheme)
   | captured (lambdas demand : Nat)
 
 def Frame.shift {n : Nat} : Frame n → Frame n
   | .input k => .input (k+1)
   | .mono t => .mono t
   | .encoded sig => .encoded sig
+  | .bounded scheme => .bounded scheme
   | .captured k j => .captured k (j+1)
 
 def pushInput {n : Nat} (frames : List (Frame n)) : List (Frame n) :=
@@ -52,12 +54,12 @@ theorem demandRoot_shape {n : Nat} {frames : List (Frame n)} {e : Expr} {i j : N
       obtain ⟨rfl,rfl⟩ := found
       exact ⟨rfl,picked⟩
     | mono t => simp [root,picked] at found
-    | encoded sig => simp [root,picked] at found
+    | encoded sig | bounded _ => simp [root,picked] at found
     | captured k j => simp [root,picked] at found
 
 def Frame.isInput {n : Nat} : Frame n → Bool
   | .input _ => true
-  | .mono _ | .encoded _ | .captured _ _ => false
+  | .mono _ | .encoded _ | .bounded _ | .captured _ _ => false
 
 /-- Whether a demand at the result can reach an original lambda binder
 without a producer judgement. A let may hide such a path even though the
@@ -104,7 +106,7 @@ theorem captureProbe_shape {n : Nat} (frames : List (Frame n)) (term : Expr) (ca
             congr 2
             change i = k+(i-k)
             omega)
-        | mono _ | encoded _ | captured _ _ => simp [read,guard,selected] at found
+        | mono _ | encoded _ | bounded _ | captured _ _ => simp [read,guard,selected] at found
     · simp [read,guard] at found
 
 def valueFrame {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (rhs : Expr) : Option (Frame n) :=
@@ -309,6 +311,32 @@ def casePacket {n : Nat} (mode : Option Nat) (source arms : Packet n) : Packet n
   | none => joinLet source arms
   | some f => enumPacket f source arms
 
+/-- Read a precompiled constrained value into a fresh allocation window;
+the complete set of source-authored bounds travels with the output. -/
+def boundedShift {n m : Nat} (start : Nat) (room : start+m≤n) (i : Fin m) : Fin n :=
+  ⟨start+i.val,by have h := i.isLt; omega⟩
+
+def boundedPacket {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n) : Packet n :=
+  let move := boundedShift start room
+  ⟨rhs.body.subst (fun _ i => .param (move i)),rhs.bounds.map (Apply.mapBound move),[]⟩
+
+theorem bounded_body {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n)
+    (a : Assignment n) :
+    (boundedPacket rhs start room).body.subst a =
+      rhs.body.subst (fun p i => a p (boundedShift start room i)) :=
+  Apply.subst_rename _ _ _
+
+theorem bounded_rows {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n)
+    (a : Assignment n) :
+    BoundModel a (boundedPacket rhs start room).bounds ↔
+      BoundModel (fun p i => a p (boundedShift start room i)) rhs.bounds := by
+  constructor
+  · intro h b mem
+    exact (Apply.holds_mapBound _ _ _).mp (h _ (List.mem_map_of_mem mem))
+  · intro h b mem
+    obtain ⟨old,seen,rfl⟩ := List.mem_map.mp mem
+    exact (Apply.holds_mapBound _ _ _).mpr (h old seen)
+
 mutual
   def emit {n : Nat} (env : Env) (bank : Nat) (frames : List (Frame n)) (start : Nat) : Expr → Option (Packet n)
     | .lit value => some ⟨Intro.literalBody value,[],[]⟩
@@ -323,6 +351,10 @@ mutual
       | some (.encoded sig) =>
         if room : start+sig.parameters≤n ∧ sig.parameters≤bank then
           some ⟨renamedSignature sig start room.1,[],[]⟩
+        else none
+      | some (.bounded rhs) =>
+        if room : start+rhs.parameters≤n ∧ rhs.parameters≤bank then
+          some (boundedPacket rhs start room.1)
         else none
       | some (.input demand) =>
         if room : start<n then
@@ -410,66 +442,75 @@ end
 /-- The frame list has one element per source binder, whereas the demand
 list has one element per enclosing lambda. Neither list is reconstructed
 from the other's length. -/
-inductive Scope {n : Nat} (env : Env) (a : Assignment n) (demands : List Demand) :
+abbrev BoundedRoot := Option (Expr × Scheme)
+
+inductive ScopeAt {n : Nat} (env : Env) (root : BoundedRoot) (a : Assignment n) (demands : List Demand) :
     List (Frame n) → List Binding → Prop where
-  | base : Scope env a demands [] (env.locals.map Binding.signature)
+  | base : ScopeAt env root a demands [] (env.locals.map Binding.signature)
   | argument {d form rest ctx} : demands[form]? = some d →
-      Scope env a demands rest ctx → Scope env a demands (.input form::rest) (.parameter d::ctx)
+      ScopeAt env root a demands rest ctx → ScopeAt env root a demands (.input form::rest) (.parameter d::ctx)
   | computed {code rest ctx} :
-      Scope env a demands rest ctx → Scope env a demands (.mono code::rest) (.mono (code.subst a)::ctx)
+      ScopeAt env root a demands rest ctx → ScopeAt env root a demands (.mono code::rest) (.mono (code.subst a)::ctx)
   | encoded {rhs sig rest ctx} : ClosedValues.encode env rhs = some sig →
-      Scope env a demands rest ctx → Scope env a demands (.encoded sig::rest) (.poly rhs ctx::ctx)
+      ScopeAt env root a demands rest ctx → ScopeAt env root a demands (.encoded sig::rest) (.poly rhs ctx::ctx)
+  | bounded {rhs scheme rest ctx} :
+      root = some (rhs,scheme) → ScopeAt env root a demands rest ctx →
+      ScopeAt env root a demands (.bounded scheme::rest)
+        (.poly rhs (env.locals.map Binding.signature)::ctx)
   | captured {rhs saved rest ctx k i j owner} :
       0<k → rhs = CapturedConstant.abstraction k (.var (k+i)) →
       saved[i]? = some (.parameter owner) → demands[j]? = some owner →
-      Scope env a demands rest ctx →
-      Scope env a demands (.captured k j::rest) (.poly rhs saved::ctx)
+      ScopeAt env root a demands rest ctx →
+      ScopeAt env root a demands (.captured k j::rest) (.poly rhs saved::ctx)
 
-theorem Scope.shifted {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
-    (input : Demand) : Scope env a (input::demands) (frames.map Frame.shift) ctx := by
+abbrev Scope {n : Nat} (env : Env) := @ScopeAt n env none
+
+theorem ScopeAt.shifted {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
+    (input : Demand) : ScopeAt env root a (input::demands) (frames.map Frame.shift) ctx := by
   induction r with
   | base => exact .base
   | argument found scope ih => exact .argument found ih
   | computed scope ih => exact .computed ih
   | encoded proof scope ih => exact .encoded proof ih
+  | bounded proof scope ih => exact .bounded proof ih
   | captured pos term read found scope ih => exact .captured pos term read found ih
 
-theorem Scope.closed {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a demands frames ctx)
+theorem ScopeAt.closed {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : ScopeAt env root a demands frames ctx)
     (types : List MonoTy) :
-    Scope env a demands (closedFrames n types++frames) (types.map Binding.mono++ctx) := by
+    ScopeAt env root a demands (closedFrames n types++frames) (types.map Binding.mono++ctx) := by
   induction types with
   | nil => exact scope
   | cons ty rest ih =>
     have eq := MonomorphicCtor.subst_lift_closed ty a
-    change Scope env a demands (.mono (MonomorphicCtor.liftClosed ty)::(closedFrames n rest++frames))
+    change ScopeAt env root a demands (.mono (MonomorphicCtor.liftClosed ty)::(closedFrames n rest++frames))
       (.mono ty::(rest.map Binding.mono++ctx))
-    simpa only [eq] using (Scope.computed (code := MonomorphicCtor.liftClosed ty) ih)
+    simpa only [eq] using (ScopeAt.computed (code := MonomorphicCtor.liftClosed ty) ih)
 
-theorem Scope.codes {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a demands frames ctx)
-    (root : Ty (Fin n) .producer) (slots : List (Option MonoTy)) :
-    Scope env a demands (codeFrames root slots ++ frames)
-      ((codeTypes (root.subst a) slots).map Binding.mono ++ ctx) := by
+theorem ScopeAt.codes {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : ScopeAt env root a demands frames ctx)
+    (scrutinee : Ty (Fin n) .producer) (slots : List (Option MonoTy)) :
+    ScopeAt env root a demands (codeFrames scrutinee slots ++ frames)
+      ((codeTypes (scrutinee.subst a) slots).map Binding.mono ++ ctx) := by
   induction slots with
   | nil => exact scope
   | cons t ts ih =>
     cases t with
     | none => exact .computed ih
     | some ty =>
-      change Scope env a demands (.mono (MonomorphicCtor.liftClosed ty)::(codeFrames root ts++frames))
-        (.mono ty::((codeTypes (root.subst a) ts).map Binding.mono++ctx))
+      change ScopeAt env root a demands (.mono (MonomorphicCtor.liftClosed ty)::(codeFrames scrutinee ts++frames))
+        (.mono ty::((codeTypes (scrutinee.subst a) ts).map Binding.mono++ctx))
       simpa only [MonomorphicCtor.subst_lift_closed ty a] using
-        (Scope.computed (code := MonomorphicCtor.liftClosed ty) ih)
+        (ScopeAt.computed (code := MonomorphicCtor.liftClosed ty) ih)
 
-theorem Scope.lambda {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
-    (input : Demand) : Scope env a (input::demands) (pushInput frames) (.parameter input::ctx) :=
+theorem ScopeAt.lambda {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
+    (input : Demand) : ScopeAt env root a (input::demands) (pushInput frames) (.parameter input::ctx) :=
   .argument rfl (r.shifted input)
 
-theorem Scope.input_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+theorem ScopeAt.input_read {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
     (i j : Nat) (input : Demand) (atFrame : frames[i]? = some (.input j))
     (atInput : demands[j]? = some input) : ctx[i]? = some (.parameter input) := by
   induction r generalizing i with
@@ -483,13 +524,13 @@ theorem Scope.input_read {n : Nat} {env : Env} {a : Assignment n} {demands : Lis
       subst input
       rfl
     | succ i => exact ih i atFrame
-  | computed r ih | encoded _ r ih | captured _ _ _ _ r ih =>
+  | computed r ih | encoded _ r ih | bounded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
 
-theorem Scope.mono_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+theorem ScopeAt.mono_read {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
     (i : Nat) (u : Ty (Fin n) .producer) (atFrame : frames[i]? = some (.mono u)) :
     ctx[i]? = some (.mono (u.subst a)) := by
   induction r generalizing i with
@@ -505,19 +546,19 @@ theorem Scope.mono_read {n : Nat} {env : Env} {a : Assignment n} {demands : List
       subst u
       rfl
     | succ i => exact ih i atFrame
-  | encoded _ r ih | captured _ _ _ _ r ih =>
+  | encoded _ r ih | bounded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
 
-theorem Scope.encoded_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+theorem ScopeAt.encoded_read {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
     (i : Nat) (sig : Signature) (atFrame : frames[i]? = some (.encoded sig)) :
     ∃ rhs captured, ctx[i]? = some (.poly rhs captured) ∧
       ClosedValues.encode env rhs = some sig := by
   induction r generalizing i with
   | base => simp at atFrame
-  | argument found r ih | computed r ih | captured _ _ _ _ r ih =>
+  | argument found r ih | computed r ih | bounded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => exact ih i atFrame
@@ -529,15 +570,15 @@ theorem Scope.encoded_read {n : Nat} {env : Env} {a : Assignment n} {demands : L
       exact ⟨_,_,rfl,good⟩
     | succ i => exact ih i atFrame
 
-theorem Scope.captured_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+theorem ScopeAt.captured_read {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
     (ix k j : Nat) (atFrame : frames[ix]? = some (.captured k j)) :
     ∃ rhs captured i owner, ctx[ix]? = some (.poly rhs captured) ∧
       0<k ∧ rhs = CapturedConstant.abstraction k (.var (k+i)) ∧
       captured[i]? = some (.parameter owner) ∧ demands[j]? = some owner := by
   induction r generalizing ix with
   | base => simp at atFrame
-  | argument found r ih | computed r ih | encoded _ r ih =>
+  | argument found r ih | computed r ih | encoded _ r ih | bounded _ r ih =>
     cases ix with
     | zero => simp at atFrame
     | succ ix => exact ih ix atFrame
@@ -549,8 +590,8 @@ theorem Scope.captured_read {n : Nat} {env : Env} {a : Assignment n} {demands : 
       exact ⟨_,_,_,_,rfl,positive,shape,physical,owner⟩
     | succ ix => exact ih ix atFrame
 
-theorem Scope.input_present {n : Nat} {env : Env} {a : Assignment n} {locals : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a locals frames ctx)
+theorem ScopeAt.input_present {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {locals : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : ScopeAt env root a locals frames ctx)
     (i j : Nat) (seen : frames[i]? = some (.input j)) :
     ∃ input, locals[j]? = some input ∧ ctx[i]? = some (.parameter input) := by
   induction scope generalizing i with
@@ -562,15 +603,35 @@ theorem Scope.input_present {n : Nat} {env : Env} {a : Assignment n} {locals : L
       subst j
       exact ⟨_,found,rfl⟩
     | succ i => exact ih i seen
-  | computed scope ih | encoded _ scope ih | captured _ _ _ _ scope ih =>
+  | computed scope ih | encoded _ scope ih | bounded _ scope ih | captured _ _ _ _ scope ih =>
     cases i with
     | zero => simp at seen
     | succ i => exact ih i seen
 
-theorem Scope.adjoinValue {n : Nat} {env : Env} {bank : Nat} {a : Assignment n} {locals : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (scope : Scope env a locals frames ctx)
+theorem ScopeAt.bounded_read {n : Nat} {env : Env} {root : BoundedRoot}
+    {a : Assignment n} {demands : List Demand} {frames : List (Frame n)} {ctx : List Binding}
+    (r : ScopeAt env root a demands frames ctx)
+    (i : Nat) (scheme : Scheme) (atFrame : frames[i]? = some (.bounded scheme)) :
+    ∃ rhs, root = some (rhs,scheme) ∧
+      ctx[i]? = some (.poly rhs (env.locals.map Binding.signature)) := by
+  induction r generalizing i with
+  | base => simp at atFrame
+  | argument _ r ih | computed r ih | encoded _ r ih | captured _ _ _ _ r ih =>
+    cases i with
+    | zero => simp at atFrame
+    | succ i => exact ih i atFrame
+  | bounded origin r ih =>
+    cases i with
+    | zero =>
+      simp at atFrame
+      subst scheme
+      exact ⟨_,origin,rfl⟩
+    | succ i => exact ih i atFrame
+
+theorem ScopeAt.adjoinValue {n : Nat} {env : Env} {root : BoundedRoot} {bank : Nat} {a : Assignment n} {locals : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (scope : ScopeAt env root a locals frames ctx)
     (rhs : Expr) (out : Frame n) (returned : valueFrame env bank frames rhs = some out) :
-    Scope env a locals (out::frames) (.poly rhs ctx::ctx) ∧ ∃ t : MonoTy, LocalTyping env.enums ctx rhs t := by
+    ScopeAt env root a locals (out::frames) (.poly rhs ctx::ctx) ∧ ∃ t : MonoTy, LocalTyping env.enums ctx rhs t := by
   rcases valueFrame_shape env bank frames rhs out returned with ⟨sig,encoded,rfl⟩ | ⟨cap,capture,rfl⟩
   · exact ⟨.encoded encoded scope,ClosedValues.live env rhs sig ctx encoded⟩
   · obtain ⟨positive,shape,selected⟩ := captureProbe_shape frames rhs cap capture
@@ -581,8 +642,8 @@ theorem Scope.adjoinValue {n : Nat} {env : Env} {bank : Nat} {a : Assignment n} 
     rw [shape]
     exact ⟨_,CapturedConstant.raisedVariable env.enums cap.lambdas ctx cap.physical t read⟩
 
-theorem Scope.ambient_read {n : Nat} {env : Env} {a : Assignment n} {demands : List Demand}
-    {frames : List (Frame n)} {ctx : List Binding} (r : Scope env a demands frames ctx)
+theorem ScopeAt.ambient_read {n : Nat} {env : Env} {root : BoundedRoot} {a : Assignment n} {demands : List Demand}
+    {frames : List (Frame n)} {ctx : List Binding} (r : ScopeAt env root a demands frames ctx)
     (i : Nat) (atFrame : frames[i]? = none) :
     ctx[i]? = env.locals[i-frames.length]?.map Binding.signature := by
   induction r generalizing i with
@@ -591,7 +652,7 @@ theorem Scope.ambient_read {n : Nat} {env : Env} {a : Assignment n} {demands : L
     cases i with
     | zero => simp at atFrame
     | succ i => simpa using ih i atFrame
-  | computed r ih | encoded _ r ih | captured _ _ _ _ r ih =>
+  | computed r ih | encoded _ r ih | bounded _ r ih | captured _ _ _ _ r ih =>
     cases i with
     | zero => simp at atFrame
     | succ i => simpa using ih i atFrame

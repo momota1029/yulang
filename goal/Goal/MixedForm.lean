@@ -152,8 +152,13 @@ theorem plainCheck_exact (env : Env) (source : Expr) (flags : List Bool) :
           have child := ihArms.1 (.bind,term) List.mem_cons_self (false::flags)
           simp [plainCheck,Plain,ihSrc,child]
 
+def Frame.reservation {n : Nat} : Frame n → Nat
+  | .encoded s => s.parameters
+  | .bounded s => s.parameters
+  | _ => 0
+
 def FrameRoom {n : Nat} (bank : Nat) (frames : List (Frame n)) : Prop :=
-  ∀ s, Frame.encoded s ∈ frames → s.parameters≤bank
+  ∀ f ∈ frames, f.reservation≤bank
 
 theorem pushFlags {n : Nat} (frames : List (Frame n)) :
     (pushInput frames).map Frame.isInput = true::frames.map Frame.isInput := by
@@ -165,25 +170,19 @@ theorem pushFlags {n : Nat} (frames : List (Frame n)) :
 
 theorem frameRoomInput {n : Nat} {bank : Nat} {frames : List (Frame n)} (good : FrameRoom bank frames) :
     FrameRoom bank (pushInput frames) := by
-  intro sig seen
-  rcases List.mem_cons.mp seen with impossible | tail
-  · cases impossible
-  · obtain ⟨t,h,piece⟩ := List.mem_map.mp tail
-    cases t with
-    | input k => cases piece
-    | mono v => cases piece
-    | captured k j => cases piece
-    | encoded base =>
-      change Frame.encoded base = Frame.encoded sig at piece
-      cases piece
-      exact good sig h
+  intro frame seen
+  rcases List.mem_cons.mp seen with rfl | tail
+  · exact Nat.zero_le _
+  · obtain ⟨t,h,rfl⟩ := List.mem_map.mp tail
+    have old := good t h
+    cases t <;> exact old
 
 theorem frameRoomMono {n : Nat} {bank : Nat} {frames : List (Frame n)} (good : FrameRoom bank frames)
     (ty : Ty (Fin n) .producer) : FrameRoom bank (.mono ty::frames) := by
-  intro sig seen
-  rcases List.mem_cons.mp seen with impossible | tail
-  · cases impossible
-  · exact good sig tail
+  intro frame seen
+  rcases List.mem_cons.mp seen with rfl | tail
+  · exact Nat.zero_le _
+  · exact good frame tail
 
 theorem closedFlags {n : Nat} (types : List MonoTy) (frames : List (Frame n)) :
     (closedFrames n types++frames).map Frame.isInput =
@@ -273,8 +272,12 @@ theorem emit_plain (env : Env) (bank n : Nat) (capacity : ∀ s ∈ env.locals, 
       | input j => exact ⟨_,by simp [emit,selected,slot] <;> rfl⟩
       | captured k j => exact ⟨_,by simp [emit,selected,slot] <;> rfl⟩
       | encoded sig =>
-        have cap := coherent sig (List.mem_of_getElem? selected)
+        have cap : sig.parameters≤bank := coherent (.encoded sig) (List.mem_of_getElem? selected)
         have room : start+sig.parameters≤n ∧ sig.parameters≤bank := ⟨by omega,cap⟩
+        exact ⟨_,by simp [emit,selected,room] <;> rfl⟩
+      | bounded rhs =>
+        have cap : rhs.parameters≤bank := coherent (.bounded rhs) (List.mem_of_getElem? selected)
+        have room : start+rhs.parameters≤n ∧ rhs.parameters≤bank := ⟨by omega,cap⟩
         exact ⟨_,by simp [emit,selected,room] <;> rfl⟩
     | none =>
       have after : frames.length ≤ i := List.getElem?_eq_none_iff.mp selected
@@ -425,6 +428,38 @@ theorem typed_plain_has_ground_model (env : Env) (source : Expr) (t : MonoTy)
   refine ⟨pack,pack.body.subst model,built,empty,⟨model,valid.compatible,?_,rfl⟩,below⟩
   intro c mem
   cases c <;> exact valid.bounds _ mem
+
+/-- Space for closed constrained value reads is structural, just as for
+signature reads. On the ordinary mixed grammar the compiler cannot fail
+for lack of a window, even in arbitrary nested mono lets and cases. -/
+theorem bounded_plain_has_packet (env : Env) (rhs : Scheme) (body : Expr)
+    (form : Plain env [false] body) :
+    ∃ pack, emitBounded env rhs body = some pack := by
+  have capacity : ∀ s ∈ env.locals, s.parameters≤boundedBank env rhs body :=
+    fun s h => Nat.le_trans (bankEnough env body s h) (Nat.le_max_left _ _)
+  have saved : FrameRoom (boundedBank env rhs body) ([.bounded rhs] : List (Frame (boundedWidth env rhs body))) := by
+    intro f used
+    obtain rfl := List.mem_singleton.mp used
+    exact Nat.le_max_right _ _
+  exact emit_plain env (boundedBank env rhs body) _ capacity body [.bounded rhs] 0
+    (by rw [Nat.zero_add]; exact Nat.le_refl _) saved form
+
+/-- This removes the emission-success premise for the whole ordinary
+mixed grammar. Search completeness is a separate obligation. -/
+theorem bounded_plain_has_ground_model (env : Env) (rhs : Scheme) (origin body : Expr)
+    (form : Plain env [false] body)
+    (rhsPos : ∀ t, Typing env origin t → ∃ u, rhs.Instance u ∧ Subtype u t)
+    (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) origin d →
+      ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (t : MonoTy) (typed : LocalTyping env.enums (boundedCtx env origin) body t) :
+    ∃ pack u, emitBounded env rhs body = some pack ∧ pack.needs = [] ∧
+      (⟨boundedWidth env rhs body,pack.bounds,pack.body⟩ : Scheme).Instance u ∧ Subtype u t := by
+  obtain ⟨p,emits⟩ := bounded_plain_has_packet env rhs body form
+  obtain ⟨u,closed,valid,below⟩ := emittedBounded_covers env rhs origin body p emits rhsPos rhsNeg t typed
+  exact ⟨p,u,emits,closed,valid,below⟩
+
+#print axioms bounded_plain_has_packet
+#print axioms bounded_plain_has_ground_model
 
 inductive SourceVerdict where
   | inferred (scheme : Scheme)

@@ -11,20 +11,47 @@ private def Admissible {n : Nat} (frames : List (Frame n)) (source : Expr) : Pol
   | .producer => True
   | .demand => tailInput (frames.map Frame.isInput) source = false
 
-private def Covered (env : Env) (bank n : Nat) (ctx : List Binding) (expr : Expr) :
+def BoundedRoot.Covers (origin : BoundedRoot) (env : Env) : Prop :=
+  ∀ e s, origin = some (e,s) →
+    (∀ t, Typing env e t → ∃ u, s.Instance u ∧ Subtype u t) ∧
+    (∀ d, LocalTyping env.enums (env.locals.map Binding.signature) e d →
+      ∃ u, s.Instance u ∧ Accepts CastTable.empty u d)
+
+protected theorem BoundedRoot.Covers.empty (env : Env) : BoundedRoot.Covers none env :=
+  fun _ _ impossible => nomatch impossible
+
+theorem bounded_install {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n)
+    (base : Assignment n) (ok : Intro.Compatible base) (limit : Nat) (after : limit≤start)
+    (locals : List Demand) (ty : MonoTy) (member : rhs.Instance ty) :
+    ∃ a, Model base a limit (boundedPacket rhs start room) locals ∧
+      (boundedPacket rhs start room).body.subst a = ty := by
+  obtain ⟨assignment,compatible,holds,rfl⟩ := member
+  let a := insertRead base assignment start
+  have exactSlots : (fun p i => a p (boundedShift start room i)) = assignment := by
+    funext p j
+    simp [a,insertRead,boundedShift]
+  refine ⟨a,⟨insert_ok base assignment start ok compatible,?_,
+    insert_kept base assignment start limit after,by simp [boundedPacket]⟩,?_⟩
+  · apply (bounded_rows rhs start room a).mpr
+    rw [exactSlots]
+    intro b mem
+    cases b <;> exact holds _ mem
+  · rw [bounded_body,exactSlots]
+
+private def Covered (env : Env) (origin : BoundedRoot) (bank n : Nat) (ctx : List Binding) (expr : Expr) :
     {p : Polarity} → Ty Empty p → Prop
   | p, target =>
     ∀ (frames : List (Frame n)) (locals : List Demand) (base : Assignment n)
       (limit start : Nat) (pack : Packet n),
-      Scope env base locals frames ctx → limit≤start → Intro.Compatible base →
+      ScopeAt env origin base locals frames ctx → limit≤start → Intro.Compatible base →
       FrameStability frames base limit → MixedMono.emit env bank frames start expr = some pack →
       Admissible frames expr p → ∃ a, Model base a limit pack locals ∧ Result a pack target
 
-private def CoveredRows (env : Env) (bank n : Nat) (ctx : List Binding)
+private def CoveredRows (env : Env) (origin : BoundedRoot) (bank n : Nat) (ctx : List Binding)
     (expr : List (Nat × Expr)) (target : RecordTy Empty .producer) : Prop :=
   ∀ (frames : List (Frame n)) (locals : List Demand) (base : Assignment n)
     (limit start : Nat) (pack : RowPacket n),
-    Scope env base locals frames ctx → limit≤start → Intro.Compatible base →
+    ScopeAt env origin base locals frames ctx → limit≤start → Intro.Compatible base →
     FrameStability frames base limit → MixedMono.emitRows env bank frames start expr = some pack →
     ∃ a, Model base a limit pack.asValue locals ∧ RecordOrder.Pairs (pack.shape.subst a) target
 
@@ -47,10 +74,10 @@ private theorem polyHead {enums : List EnumDecl} {ctx : List Binding} {term rhs 
   cases inst
   exact LocalTyping.var found (BindingTyping.poly produced)
 
-private def CoveredUpTo (env : Env) (bank n bound : Nat) : Prop :=
+private def CoveredUpTo (env : Env) (origin : BoundedRoot) (bank n bound : Nat) : Prop :=
   ∀ (ctx : List Binding) (expr : Expr) {p : Polarity} {type : Ty Empty p},
     sizeOf expr ≤ bound →
-    LocalTyping env.enums ctx expr type → Covered env bank n ctx expr type
+    LocalTyping env.enums ctx expr type → Covered env origin bank n ctx expr type
 
 private theorem codeMatch_unique {enums : List EnumDecl} {pat : Pattern} {left right : List MonoTy}
     (mode : Option Nat) (root : MonoTy)
@@ -92,14 +119,14 @@ private theorem lowerDefaultArms {enums : List EnumDecl} {ctx : List Binding}
         subst_vars
         exact ArmsTyping.cons (pattern := .wildcard) (locals := []) rfl body (ih tailDefault remaining)
 
-private theorem cover_arms (env : Env) (bank n bound : Nat) (mode : Option Nat)
+private theorem cover_arms (env : Env) (origin : BoundedRoot) (bank n bound : Nat) (mode : Option Nat)
     (root : Ty (Fin n) .producer)
     (enough : ∀ s ∈ env.locals, s.parameters≤bank)
-    (smaller : ∀ k<bound, CoveredUpTo env bank n k)
+    (smaller : ∀ k<bound, CoveredUpTo env origin bank n k)
     (arms : List (Pattern × Expr)) (sizes : ∀ e ∈ arms, sizeOf e.2 < bound)
     (ctx : List Binding) (out : MonoTy)
     (frames : List (Frame n)) (locals : List Demand) (base : Assignment n) (limit start : Nat)
-    (packet : Packet n) (scope : Scope env base locals frames ctx) (ok : Intro.Compatible base)
+    (packet : Packet n) (scope : ScopeAt env origin base locals frames ctx) (ok : Intro.Compatible base)
     (stable : FrameStability (.mono root::frames) base limit) (later : limit≤start)
     (typed : ArmsTyping env.enums ctx (caseInput mode (root.subst base)) arms out)
     (built : emitArms env bank frames mode root start arms = some packet) :
@@ -157,15 +184,15 @@ private theorem cover_arms (env : Env) (bank n bound : Nat) (mode : Option Nat)
           change Subtype (.union (left.body.subst final) (right.body.subst final)) out
           exact (Order.union_is_join _ _ _).mpr ⟨by rw [← keptHead.result]; exact lowHead,lowRest⟩
 
-private theorem case_coverage (env : Env) (bank n bound : Nat)
+private theorem case_coverage (env : Env) (origin : BoundedRoot) (bank n bound : Nat)
     (enough : ∀ s ∈ env.locals, s.parameters≤bank)
-    (smaller : ∀ k<bound, CoveredUpTo env bank n k)
+    (smaller : ∀ k<bound, CoveredUpTo env origin bank n k)
     (ctx : List Binding) (source : Expr) (input out : MonoTy) (arms : List (Pattern × Expr))
-    (atSource : Covered env bank n ctx source input)
+    (atSource : Covered env origin bank n ctx source input)
     (typed : ArmsTyping env.enums ctx input arms out)
     (sizes : ∀ e ∈ arms, sizeOf e.2 < bound)
     (frames : List (Frame n)) (locals : List Demand) (base : Assignment n) (limit start : Nat)
-    (pack : Packet n) (scope : Scope env base locals frames ctx) (ready : limit≤start)
+    (pack : Packet n) (scope : ScopeAt env origin base locals frames ctx) (ready : limit≤start)
     (good : Intro.Compatible base) (stable : FrameStability frames base limit)
     (found : (do
       let mode ← caseHead env arms
@@ -201,7 +228,7 @@ private theorem case_coverage (env : Env) (bank n bound : Nat)
             rcases inputChecked with equal | absent
             · subst input; exact typed
             · contradiction
-        obtain ⟨final,armModel,below⟩ := cover_arms env bank n bound mode root.body enough smaller
+        obtain ⟨final,armModel,below⟩ := cover_arms env origin bank n bound mode root.body enough smaller
           arms sizes ctx out frames locals mid cut cut children rootScope rootModel.compatible stableCut
           (Nat.le_refl _) narrowed right
         have kept := kept_trans rootModel.kept armModel.kept limitToCut
@@ -222,15 +249,16 @@ private theorem case_coverage (env : Env) (bank n bound : Nat)
             · contradiction
           · exact combined.bounds edge rest
 
-private theorem coverStep {env : Env} (bank n : Nat)
+private theorem coverStep {env : Env} (origin : BoundedRoot)
+    (sourceCovers : origin.Covers env) (bank n : Nat)
     (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
-    (bound : Nat) (smaller : ∀ k<bound, CoveredUpTo env bank n k) : CoveredUpTo env bank n bound := by
+    (bound : Nat) (smaller : ∀ k<bound, CoveredUpTo env origin bank n k) : CoveredUpTo env origin bank n bound := by
   intro ctx expr p type big typed
   revert big
   apply LocalTyping.rec
-    (motive_1 := fun scope e {_} t _ => sizeOf e ≤ bound → Covered env bank n scope e t)
+    (motive_1 := fun scope e {_} t _ => sizeOf e ≤ bound → Covered env origin bank n scope e t)
     (motive_2 := fun _ {_} _ _ => True)
-    (motive_3 := fun scope fs row _ => sizeOf fs ≤ bound → CoveredRows env bank n scope fs row)
+    (motive_3 := fun scope fs row _ => sizeOf fs ≤ bound → CoveredRows env origin bank n scope fs row)
     (motive_4 := fun _ _ _ _ _ => True) (t := typed)
   all_goals try (intros; exact True.intro)
   case var =>
@@ -308,6 +336,27 @@ private theorem coverStep {env : Env} (bank n : Nat)
             refine ⟨answer,⟨insert_ok base original start baseOk ok,by simp [BoundModel],
               insert_kept base original start limit widthOk,by simp⟩,?_⟩
             cases mode <;> simpa only [Result,physical] using fact
+          · simp [MixedMono.emit,f,room] at hit
+      | bounded rhsScheme =>
+        obtain ⟨rhs,authorized,atCtx⟩ := scope.bounded_read i rhsScheme f
+        have same := Option.some.inj (looked.symm.trans atCtx)
+        subst binding
+        cases raw with
+        | poly source =>
+          by_cases room : start+rhsScheme.parameters≤n ∧ rhsScheme.parameters≤bank
+          · simp [MixedMono.emit,f,room] at hit
+            subst pack
+            have witness : ∃ u, rhsScheme.Instance u ∧
+                (match mode with
+                 | .producer => Subtype u ty | .demand => Accepts CastTable.empty u ty) := by
+              cases mode with
+              | producer => exact (sourceCovers rhs rhsScheme authorized).1 ty source
+              | demand => exact (sourceCovers rhs rhsScheme authorized).2 ty source
+            obtain ⟨u,one,property⟩ := witness
+            obtain ⟨answer,model,typed⟩ :=
+              bounded_install rhsScheme start room.1 base baseOk limit widthOk locals u one
+            refine ⟨answer,model,?_⟩
+            cases mode <;> simpa only [Result,typed] using property
           · simp [MixedMono.emit,f,room] at hit
       | input j =>
         cases mode with
@@ -421,7 +470,7 @@ private theorem coverStep {env : Env} (bank n : Nat)
           subst pack
           obtain ⟨middle,lhsModel,small⟩ := rIH (by simp only [Expr.letE.sizeOf_spec] at big; omega) frames locals base limit start lhs scope later well stable builtR True.intro
           have context := scope.interpret_eq (stable base middle (fun _ _ _ => rfl) lhsModel.kept)
-          have newScope := Scope.computed (code := lhs.body) context
+          have newScope := ScopeAt.computed (code := lhs.body) context
           have nextStable := stable.afterRhs env bank bankEnough lhsModel.kept later rhs lhs builtR
           have safe : Admissible (.mono lhs.body::frames) body mode := by
             cases mode with
@@ -459,20 +508,20 @@ private theorem coverStep {env : Env} (bank n : Nat)
       omega
     cases arms with
     | nil =>
-      exact case_coverage env bank n bound bankEnough smaller ctx source input out _ (sIH smallS)
+      exact case_coverage env origin bank n bound bankEnough smaller ctx source input out _ (sIH smallS)
         armTyped sizes frames locals base limit start pack scope ready good stable hit
     | cons headed tail =>
       cases tail with
       | cons extra later =>
         rcases headed with ⟨pattern,body⟩
-        cases pattern <;> exact case_coverage env bank n bound bankEnough smaller ctx source input out _
+        cases pattern <;> exact case_coverage env origin bank n bound bankEnough smaller ctx source input out _
           (sIH smallS) armTyped sizes frames locals base limit start pack scope ready good stable hit
       | nil =>
         rcases headed with ⟨pattern,body⟩
         have smallB : sizeOf body < bound := by simp at big; omega
         cases pattern with
         | ctor f t k =>
-          exact case_coverage env bank n bound bankEnough smaller ctx source input out _
+          exact case_coverage env origin bank n bound bankEnough smaller ctx source input out _
             (sIH smallS) armTyped sizes frames locals base limit start pack scope ready good stable hit
         | wildcard =>
           cases foundS : MixedMono.emit env bank frames start source with
@@ -657,11 +706,17 @@ private theorem coverStep {env : Env} (bank n : Nat)
 
 /-- Model construction for every successful emission in the stated scope,
 including a computed RHS followed by a body in a narrowed mono frame. -/
+theorem covers_with {env : Env} (origin : BoundedRoot)
+    (sourceCovers : origin.Covers env) (bank n : Nat) (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
+    {ctx : List Binding} {expr : Expr} {p : Polarity} {type : Ty Empty p}
+    (typed : LocalTyping env.enums ctx expr type) : Covered env origin bank n ctx expr type := by
+  have fixed (bound : Nat) : CoveredUpTo env origin bank n bound :=
+    Nat.strongRecOn bound (fun b smaller => coverStep origin sourceCovers bank n bankEnough b smaller)
+  exact fixed (sizeOf expr) ctx expr (Nat.le_refl _) typed
+
 theorem covers {env : Env} (bank n : Nat) (bankEnough : ∀ s ∈ env.locals, s.parameters≤bank)
     {ctx : List Binding} {expr : Expr} {p : Polarity} {type : Ty Empty p}
-    (typed : LocalTyping env.enums ctx expr type) : Covered env bank n ctx expr type := by
-  have fixed (bound : Nat) : CoveredUpTo env bank n bound :=
-    Nat.strongRecOn bound (fun b smaller => coverStep bank n bankEnough b smaller)
-  exact fixed (sizeOf expr) ctx expr (Nat.le_refl _) typed
+    (typed : LocalTyping env.enums ctx expr type) : Covered env none bank n ctx expr type :=
+  covers_with none (BoundedRoot.Covers.empty env) bank n bankEnough typed
 
 end Yulang.Goal.MixedMono

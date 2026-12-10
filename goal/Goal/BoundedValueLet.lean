@@ -2,6 +2,7 @@ import Goal.SharedMonoCoverage
 import Goal.BoundlessLet
 import Goal.DefaultCase
 import Goal.InlineCopy
+import Goal.MixedMonoCoverage
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -14,12 +15,8 @@ def bank (env : Env) (rhs : Scheme) := max (Intro.signatureCapacity env.locals) 
 
 abbrev size (env : Env) (rhs : Scheme) (e : Expr) := slots (bank env rhs) e
 
-def shift {n m : Nat} (start : Nat) (room : start+m≤n) (i : Fin m) : Fin n :=
-  ⟨start+i.val,by have h := i.isLt; omega⟩
-
-def snapshot {n : Nat} (rhs : Scheme) (start : Nat) (room : start+rhs.parameters≤n) : Packet n :=
-  let move := shift start room
-  ⟨rhs.body.subst (fun _ i => .param (move i)),rhs.bounds.map (Apply.mapBound move),[]⟩
+abbrev shift := @MixedMono.boundedShift
+abbrev snapshot := @MixedMono.boundedPacket
 
 /-- Every use gets a fresh image of the whole scheme, including every
 boundary. No assignment is shared between separate value uses. -/
@@ -49,7 +46,7 @@ private theorem snapshot_agreement {n : Nat} (rhs : Scheme) (capacity : Nat)
       omega
     · change start'+i.val<start'+max 1 capacity
       omega
-  refine ⟨?_,?_,by simp [snapshot]⟩
+  refine ⟨?_,?_,by simp [snapshot,MixedMono.boundedPacket]⟩
   · change ((rhs.body.subst (fun _ i => .param (move i))).subst a) =
       ((rhs.body.subst (fun _ i => .param (move i))).subst b)
     rw [Apply.subst_rename,Apply.subst_rename,same]
@@ -62,37 +59,14 @@ private theorem read_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : Pac
     (read : reader rhs start = some pack) (hold : BoundModel a pack.bounds) :
     rhs.Instance (pack.body.subst a) := by
   obtain ⟨room,rfl⟩ := reader_shape rhs start pack read
-  let move := shift start room
-  change rhs.Instance ((rhs.body.subst (fun _ i => .param (move i))).subst a)
-  rw [Apply.subst_rename]
-  refine ⟨fun p i => a p (move i),fun i => ok (move i),?_,rfl⟩
-  intro b mem
-  have h := (Apply.holds_mapBound move a b).mp (hold _ (List.mem_map_of_mem mem))
-  cases b <;> exact h
+  exact MixedMono.bounded_instance rhs start room a ok hold
 
 private theorem install_instance {n : Nat} (rhs : Scheme) (start : Nat) (pack : Packet n)
     (seed : Assignment n) (ok : Intro.Compatible seed)
     (read : reader rhs start = some pack) (t : MonoTy) (inst : rhs.Instance t) :
     ∃ a, Model seed a 0 pack ∧ pack.body.subst a = t := by
   obtain ⟨room,rfl⟩ := reader_shape rhs start pack read
-  obtain ⟨right,valid,held,rfl⟩ := inst
-  let a := insertRead seed right start
-  let move := shift start room
-  have aligned : (fun p i => a p (move i)) = right := by
-    funext p i
-    have small := i.isLt
-    have yes : start≤(move i).val ∧ (move i).val<start+rhs.parameters := by
-      change start≤start+i.val ∧ start+i.val<start+rhs.parameters
-      omega
-    simp [a,insertRead,move,shift]
-  refine ⟨a,⟨insert_ok seed right start ok valid,?_,insert_kept seed right start 0 (Nat.zero_le _),by simp [snapshot]⟩,?_⟩
-  · intro b used
-    obtain ⟨origin,mem,rfl⟩ := List.mem_map.mp used
-    apply (Apply.holds_mapBound move a origin).mpr
-    rw [aligned]
-    cases origin <;> exact held _ mem
-  · change ((rhs.body.subst (fun _ i => .param (move i))).subst a) = _
-    rw [Apply.subst_rename,aligned]
+  exact MixedMono.bounded_install rhs start room seed ok 0 (Nat.zero_le _) [] t inst
 
 def runLeaf (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
   match emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
