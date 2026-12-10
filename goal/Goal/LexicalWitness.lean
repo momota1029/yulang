@@ -713,17 +713,151 @@ theorem palette_coherent (s : Scheme) (i : Fin s.parameters)
   obtain ⟨a,h,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp seen)
   exact proposals_compatible s a h i
 
-/-- Recombine different guesses only between slots: a slot's polar pair
-is kept together. No more than 64 combinations are explored, and every
-candidate still passes the independent bound checker. -/
+private def exactMixedRow {n : Nat} (a : Assignment n) : Bound (Fin n) → Bool
+  | .subtype p q =>
+    let p := p.subst a
+    let q := q.subst a
+    SubtypeWitness.check p q || ConstraintLanguage.ResidualComponents.checkClosedSubtype p q
+  | .accepts p q => GroundCheck.accepts (p.subst a) (q.subst a)
+
+private theorem mixed_row_exact {n : Nat} (a : Assignment n) (b : Bound (Fin n)) :
+    exactMixedRow a b = true ↔ Apply.Holds a b := by
+  cases b with
+  | subtype p q =>
+    change (SubtypeWitness.check (p.subst a) (q.subst a) ||
+      ConstraintLanguage.ResidualComponents.checkClosedSubtype (p.subst a) (q.subst a)) = true ↔
+        Subtype (p.subst a) (q.subst a)
+    rw [Bool.or_eq_true,ConstraintLanguage.ResidualComponents.check_closed_subtype_exact]
+    exact ⟨fun some => some.elim (SubtypeWitness.check_sound _ _) id,Or.inr⟩
+  | accepts p q => exact GroundCheck.accepts_iff _ _
+
+/-- The two views of a variable stay together, even if the occurrence
+is in a function domain or in a nested record. -/
+private def scopedBound {n : Nat} (b : Bound (Fin n)) :
+    PaletteWalk.ScopedCheck View n :=
+  ⟨ConstraintLanguage.ResidualComponents.support b,fun a => exactMixedRow (installViews a) b⟩
+
+private theorem scoped_bound_respects {n : Nat} (b : Bound (Fin n)) :
+    (scopedBound b).Respects := by
+  intro a c agrees
+  change (∀ i ∈ ConstraintLanguage.ResidualComponents.support b, a i = c i) at agrees
+  change exactMixedRow (installViews a) b = exactMixedRow (installViews c) b
+  let mask : Fin n → Bool := fun i =>
+    decide (i ∉ ConstraintLanguage.ResidualComponents.support b)
+  have exterior : ConstraintLanguage.ResidualFibre.exterior mask b = true :=
+    (ConstraintLanguage.ResidualComponents.exterior_iff_support mask b).mpr
+      (fun i used => by simp [mask,used])
+  have same : ∀ p i, mask i = false → installViews a p i = installViews c p i := by
+    intro p i used
+    have here : i ∈ ConstraintLanguage.ResidualComponents.support b := by
+      simpa [mask] using used
+    cases p <;> simp only [installViews,agrees i here]
+  cases b <;>
+    obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp exterior <;>
+    simp only [exactMixedRow,ConstraintLanguage.subst_agrees_away
+      (fun _ => mask) (installViews a) (installViews c) same _ l,
+      ConstraintLanguage.subst_agrees_away
+      (fun _ => mask) (installViews a) (installViews c) same _ r]
+
+private def PaletteModel {n : Nat} (pool : PaletteWalk.Pool View n)
+    (rows : List (Bound (Fin n))) : Prop :=
+  ∃ a, PaletteWalk.permitted pool a ∧ ∀ b ∈ rows, (scopedBound b).test a = true
+
+open ConstraintLanguage.ResidualComponents in
+private theorem split_palette_model {n : Nat} (pool : PaletteWalk.Pool View n)
+    (rows : List (Bound (Fin n))) (seed : Fin n) :
+    PaletteModel pool rows ↔
+      PaletteModel pool (outsideRows rows seed) ∧ PaletteModel pool (insideRows rows seed) := by
+  constructor
+  · rintro ⟨a,chosen,solves⟩
+    exact ⟨⟨a,chosen,fun b h => solves b ((mem_component_split rows seed b).mpr (.inl h))⟩,
+      ⟨a,chosen,fun b h => solves b ((mem_component_split rows seed b).mpr (.inr h))⟩⟩
+  · rintro ⟨⟨a,permittedA,solvesA⟩,⟨b,permittedB,solvesB⟩⟩
+    let mixed : PaletteWalk.Assignment View n := fun i =>
+      if maskOf rows seed i then b i else a i
+    refine ⟨mixed,?_,?_⟩
+    · intro i
+      cases zone : maskOf rows seed i
+      · simpa [mixed,zone] using permittedA i
+      · simpa [mixed,zone] using permittedB i
+    · intro row written
+      rcases (mem_component_split rows seed row).mp written with out | inner
+      · have safe := (exterior_iff_support _ _).mp (outside_rows_avoid_component rows seed row out)
+        exact (scoped_bound_respects row mixed a (fun i member => by
+          change i ∈ support row at member
+          simp [mixed,safe i member])).trans (solvesA row out)
+      · have safe := (exterior_iff_support _ _).mp
+          (inside_rows_do_not_use_the_exterior rows seed row inner)
+        exact (scoped_bound_respects row mixed b (fun i member => by
+          change i ∈ support row at member
+          have found : maskOf rows seed i = true := by simpa using safe i member
+          simp [mixed,found])).trans (solvesB row inner)
+
+private def checksPaletteRows {n : Nat} (pool : PaletteWalk.Pool View n)
+    (seed : PaletteWalk.Assignment View n) (rows : List (Bound (Fin n))) : Bool :=
+  PaletteWalk.runActive pool (rows.map scopedBound) seed
+
+private theorem checks_palette_rows_exact {n : Nat} (pool : PaletteWalk.Pool View n)
+    (seed : PaletteWalk.Assignment View n) (allowed : PaletteWalk.permitted pool seed)
+    (rows : List (Bound (Fin n))) : checksPaletteRows pool seed rows = true ↔ PaletteModel pool rows := by
+  rw [checksPaletteRows,PaletteWalk.active_exact _ _ _ allowed (fun c used => by
+    obtain ⟨b,_,rfl⟩ := List.mem_map.mp used
+    exact scoped_bound_respects b)]
+  simp only [List.forall_mem_map,PaletteModel]
+
+/-- Keep the existing coherent per-slot choices but solve disjoint
+residual components independently. Each original row is checked exactly,
+as soon as all its slots are assigned; there is no numerical budget. -/
 def checksMixed (s : Scheme) : Bool :=
-  PaletteWalk.bounded 64 (palette s) (fun a => verifies s (installViews a))
+  let proposals := proposals s
+  let pool := fun i => (proposals.map (fun a => views a i)).eraseDups
+  let seed := views (proposal s)
+  let parts := ConstraintLanguage.ResidualComponents.factorAll s.bounds
+  parts.closed.all (fun b => (scopedBound b).test seed) &&
+    parts.factors.all (checksPaletteRows pool seed)
+
+theorem checks_mixed_exact_on_palette (s : Scheme) :
+    checksMixed s = true ↔ ∃ a, PaletteWalk.permitted (palette s) a ∧
+      ∀ b ∈ s.bounds, Apply.Holds (installViews a) b := by
+  have allowed : PaletteWalk.permitted (palette s) (views (proposal s)) := by
+    intro i
+    exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨proposal s,by simp [proposals],rfl⟩)
+  let parts := ConstraintLanguage.ResidualComponents.factorAll s.bounds
+  have checkClosed :
+      parts.closed.all (fun b => (scopedBound b).test (views (proposal s))) = true ↔
+        PaletteModel (palette s) parts.closed := by
+    rw [List.all_eq_true]
+    constructor
+    · exact fun yes => ⟨_,allowed,yes⟩
+    · rintro ⟨a,_,valid⟩ b member
+      have exterior := ConstraintLanguage.ResidualComponents.factor_all_closed_residue _ b member
+      have noVars := (ConstraintLanguage.ResidualComponents.exterior_iff_support _ _).mp exterior
+      have eq := scoped_bound_respects b (views (proposal s)) a (fun i used => by
+        change i ∈ ConstraintLanguage.ResidualComponents.support b at used
+        exact False.elim (Bool.noConfusion (noVars i used)))
+      exact eq.trans (valid b member)
+  change (parts.closed.all (fun b => (scopedBound b).test (views (proposal s))) &&
+    parts.factors.all (checksPaletteRows (palette s) (views (proposal s)))) = true ↔ _
+  rw [Bool.and_eq_true_iff,checkClosed,List.all_eq_true]
+  simp only [checks_palette_rows_exact _ _ allowed]
+  rw [← ConstraintLanguage.ResidualComponents.factor_all_by s.bounds _
+    (split_palette_model (palette s))]
+  simp only [PaletteModel,scopedBound,mixed_row_exact]
+
+theorem checks_mixed_preserves_success (s : Scheme)
+    (hit : PaletteWalk.bounded 64 (palette s) (fun a => verifies s (installViews a)) = true) :
+    checksMixed s = true := by
+  obtain ⟨_,a,chosen,verified⟩ := (PaletteWalk.bounded_exact 64 _ _).mp hit
+  exact (checks_mixed_exact_on_palette s).mpr
+    ⟨a,chosen,fun b used => checks_sound _ _ ((List.all_eq_true.mp verified) b used)⟩
 
 theorem checksMixed_instance (s : Scheme) (hit : checksMixed s = true) :
     ∃ u, s.Instance u := by
-  obtain ⟨_,a,chosen,verified⟩ := (PaletteWalk.bounded_exact 64 _ _).mp hit
+  obtain ⟨a,chosen,verified⟩ := (checks_mixed_exact_on_palette s).mp hit
   have compatible := viewsCompatible a (fun i => palette_coherent s i _ (chosen i))
-  exact ⟨_,checked_instance s _ compatible verified⟩
+  refine ⟨_,installViews a,compatible,?_,rfl⟩
+  intro b member
+  cases b <;> exact verified _ member
 
 /-- Try a compact closed model for an actual multiply-read projection
 before tree-building guesses. The cap limits this heuristic's work

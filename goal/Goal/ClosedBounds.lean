@@ -50,23 +50,13 @@ theorem spend_iff (scheme : Scheme) (candidates : List (Assignment scheme.parame
   · rintro ⟨a,has,good⟩
     exact List.any_eq_true.mpr ⟨a,has,(verifies_iff scheme a (shape a has)).mpr good⟩
 
-/-- If all leaf comparisons are within the exact closed fragment, the
-bounded checker is complete on its explicitly generated product palette,
-not on all possible finite types. The bound is on combinations only. -/
-theorem mixing_iff (scheme : Scheme)
-    (shape : ∀ a, PaletteWalk.permitted (LexicalWitness.palette scheme) a →
-      SupportedAt scheme (LexicalWitness.installViews a)) :
+/-- Mixing is exact on its generated finite product, with full closed
+subtype checks. This does not assert the palette contains every model. -/
+theorem mixing_iff (scheme : Scheme) :
     LexicalWitness.checksMixed scheme = true ↔
-      PaletteWalk.factorCount scheme.parameters (LexicalWitness.palette scheme) ≤ 64 ∧
       ∃ a, PaletteWalk.permitted (LexicalWitness.palette scheme) a ∧
-        Satisfies scheme (LexicalWitness.installViews a) := by
-  unfold LexicalWitness.checksMixed
-  rw [PaletteWalk.bounded_exact]
-  constructor
-  · rintro ⟨cp,a,policy,positive⟩
-    exact ⟨cp,a,policy,(verifies_iff _ _ (shape a policy)).mp positive⟩
-  · rintro ⟨cp,a,policy,model⟩
-    exact ⟨cp,a,policy,(verifies_iff _ _ (shape a policy)).mpr model⟩
+        Satisfies scheme (LexicalWitness.installViews a) :=
+  LexicalWitness.checks_mixed_exact_on_palette scheme
 
 theorem closed_scheme_exact (scheme : Scheme) (noParameters : scheme.parameters = 0)
     (fragment : SupportedAt scheme (LexicalWitness.proposal scheme)) :

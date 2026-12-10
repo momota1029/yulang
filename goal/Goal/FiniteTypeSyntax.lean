@@ -23252,11 +23252,12 @@ private def factorAllFrom {n : Nat} : Nat → List (Fin n) → List (Bound (Fin 
 def factorAll {n : Nat} (rows : List (Bound (Fin n))) : Partition n :=
   factorAllFrom n (List.finRange n) rows
 
-private theorem factor_all_from_exact {n : Nat} (k : Nat) (active : List (Fin n))
-    (rows : List (Bound (Fin n))) :
+private theorem factor_all_from_by {n : Nat} (k : Nat) (active : List (Fin n))
+    (rows : List (Bound (Fin n))) (holds : List (Bound (Fin n)) → Prop)
+    (splitRows : ∀ rs seed, holds rs ↔ holds (outsideRows rs seed) ∧ holds (insideRows rs seed)) :
     let result := factorAllFrom k active rows
-    SignedCut.RowsSatisfiable rows ↔ SignedCut.RowsSatisfiable result.closed ∧
-      ∀ r ∈ result.factors, SignedCut.RowsSatisfiable r := by
+    holds rows ↔ holds result.closed ∧
+      ∀ r ∈ result.factors, holds r := by
   induction k generalizing active rows with
   | zero => simp [factorAllFrom]
   | succ k ih =>
@@ -23264,13 +23265,13 @@ private theorem factor_all_from_exact {n : Nat} (k : Nat) (active : List (Fin n)
     | nil => simp [factorAllFrom]
     | cons i later =>
       let rest := factorAllFrom k (remaining rows i later) (outsideRows rows i)
-      change SignedCut.RowsSatisfiable rows ↔ SignedCut.RowsSatisfiable rest.closed ∧
-        ∀ r ∈ (insideRows rows i :: rest.factors), SignedCut.RowsSatisfiable r
-      rw [automatic_component_exact rows i]
+      change holds rows ↔ holds rest.closed ∧
+        ∀ r ∈ (insideRows rows i :: rest.factors), holds r
+      rw [splitRows rows i]
       have eqn := ih (remaining rows i later) (outsideRows rows i)
-      change SignedCut.RowsSatisfiable (outsideRows rows i) ↔
-        SignedCut.RowsSatisfiable rest.closed ∧
-        ∀ r ∈ rest.factors, SignedCut.RowsSatisfiable r at eqn
+      change holds (outsideRows rows i) ↔
+        holds rest.closed ∧
+        ∀ r ∈ rest.factors, holds r at eqn
       rw [eqn]
       simp only [List.forall_mem_cons]
       constructor
@@ -23279,10 +23280,34 @@ private theorem factor_all_from_exact {n : Nat} (k : Nat) (active : List (Fin n)
       · rintro ⟨closer,inner,recursed⟩
         exact ⟨⟨closer,recursed⟩,inner⟩
 
+/-- The same partition also factors any row predicate stable under
+splicing independent solutions. This does not use palette membership or
+make assumptions about the closed checker. -/
+theorem factor_all_by {n : Nat} (rows : List (Bound (Fin n)))
+    (holds : List (Bound (Fin n)) → Prop)
+    (splitRows : ∀ rs seed, holds rs ↔ holds (outsideRows rs seed) ∧ holds (insideRows rs seed)) :
+    holds rows ↔ holds (factorAll rows).closed ∧ ∀ r ∈ (factorAll rows).factors, holds r :=
+  factor_all_from_by n (List.finRange n) rows holds splitRows
+
 theorem factor_all_exact {n : Nat} (rows : List (Bound (Fin n))) :
     SignedCut.RowsSatisfiable rows ↔ SignedCut.RowsSatisfiable (factorAll rows).closed ∧
       ∀ r ∈ (factorAll rows).factors, SignedCut.RowsSatisfiable r :=
-  factor_all_from_exact n (List.finRange n) rows
+  factor_all_by rows SignedCut.RowsSatisfiable automatic_component_exact
+
+theorem outside_rows_avoid_component {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (b : Bound (Fin n)) (isOuter : b ∈ outsideRows rows seed) :
+    exterior (maskOf rows seed) b = true :=
+  (List.mem_filter.mp isOuter).2
+
+theorem mem_component_split {n : Nat} (rows : List (Bound (Fin n))) (seed : Fin n)
+    (b : Bound (Fin n)) :
+    b ∈ rows ↔ b ∈ outsideRows rows seed ∨ b ∈ insideRows rows seed := by
+  constructor
+  · intro used
+    cases h : exterior (maskOf rows seed) b with
+    | true => exact .inl (List.mem_filter.mpr ⟨used,h⟩)
+    | false => exact .inr (List.mem_filter.mpr ⟨used,by simp [h]⟩)
+  · rintro (h | h) <;> exact (List.mem_filter.mp h).1
 
 private theorem factor_all_leaves_closed {n : Nat} (k : Nat) (active : List (Fin n))
     (rows : List (Bound (Fin n))) (enough : active.length ≤ k)
