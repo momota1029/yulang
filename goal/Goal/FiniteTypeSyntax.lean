@@ -12786,17 +12786,554 @@ private theorem factor_arguments_fold_exact {n : Nat} (body : Ty (Fin n) .produc
   | cons i rest ih =>
     exact (ih (factorOneArgument body rows i)).trans (factor_one_argument_exact body rows i t)
 
+namespace ResidualComponents
+
+mutual
+  def variables {n : Nat} {p : Polarity} : Ty (Fin n) p → List (Fin n)
+    | .param i => [i]
+    | .arrow a b => variables a ++ variables b
+    | .union a b | .inter a b => variables a ++ variables b
+    | .record r => rowVariables r
+    | _ => []
+  termination_by structural t => t
+
+  def rowVariables {n : Nat} {p : Polarity} : RecordTy (Fin n) p → List (Fin n)
+    | .nil => []
+    | .cons _ a as => variables a ++ rowVariables as
+  termination_by structural r => r
+end
+
+private theorem vars_agree {n : Nat} (mask : Fin n → Bool) {p : Polarity} (t : Ty (Fin n) p) :
+    withoutViews (fun _ => mask) t = (variables t).all (fun i => !mask i) := by
+  apply Ty.rec
+    (motive_1 := fun _ t => withoutViews (fun _ => mask) t = (variables t).all (fun i => !mask i))
+    (motive_2 := fun _ r => withoutRowViews (fun _ => mask) r = (rowVariables r).all (fun i => !mask i))
+    (t := t)
+  all_goals intros <;> simp_all [withoutViews,withoutRowViews,variables,rowVariables,List.all_append]
+
+mutual
+  private def variablesInto {n : Nat} {p : Polarity}
+      (t : Ty (Fin n) p) (tail : List (Fin n)) : List (Fin n) :=
+    match t with
+    | .param i => i :: tail
+    | .arrow a b => variablesInto a (variablesInto b tail)
+    | .union a b | .inter a b => variablesInto a (variablesInto b tail)
+    | .record row => rowVariablesInto row tail
+    | _ => tail
+  termination_by structural t
+
+  private def rowVariablesInto {n : Nat} {p : Polarity}
+      (r : RecordTy (Fin n) p) (tail : List (Fin n)) : List (Fin n) :=
+    match r with
+    | .nil => tail
+    | .cons _ a rest => variablesInto a (rowVariablesInto rest tail)
+  termination_by structural r
+end
+
+private theorem vars_into_eq {n : Nat} {p : Polarity} (t : Ty (Fin n) p) :
+    ∀ tail, variablesInto t tail = variables t ++ tail := by
+  apply Ty.rec
+    (motive_1 := fun _ t => ∀ tail, variablesInto t tail = variables t ++ tail)
+    (motive_2 := fun _ r => ∀ tail, rowVariablesInto r tail = rowVariables r ++ tail)
+    (t := t)
+  all_goals intros <;> simp_all [variablesInto,rowVariablesInto,variables,rowVariables,List.append_assoc]
+
+private def variablesAcc {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : List (Fin n) :=
+  variablesInto t []
+
+/-- Preserve occurrences and their order without copying append prefixes
+at each pair of type constructors. -/
+@[csimp] theorem variables_runtime : @variables = @variablesAcc := by
+  funext n p t
+  simp [variablesAcc,vars_into_eq]
+
+end ResidualComponents
+
+private def hiddenKey {n : Nat} : Bound (Fin n) → Option (Fin n)
+  | .accepts _ (.param i) | .subtype _ (.arrow (.param i) _) => some i
+  | _ => none
+
+private def hiddenKept {n : Nat} (i : Fin n) (b : Bound (Fin n)) : Bool :=
+  (hiddenKey b != some i)
+
+private def newHiddenRows {n : Nat} (i : Fin n)
+    (args : List (Ty (Fin n) .producer)) (calls : List (WrittenCall n)) : List (Bound (Fin n)) :=
+  calls.flatMap (fun (p,r) => .subtype p (.arrow .never r) ::
+    args.map (fun v => .accepts p (.arrow v (.param i))))
+
+private theorem hidden_kept_eq {n : Nat} (i : Fin n) (b : Bound (Fin n)) :
+    ((directDemandInput i b).isNone && (directHiddenCall i b).isNone) = hiddenKept i b := by
+  cases b with
+  | accepts a q =>
+    cases q <;> simp [directDemandInput,directHiddenCall,hiddenKept,hiddenKey]
+    split <;> simp_all
+  | subtype p q =>
+    cases q <;> simp [directDemandInput,directHiddenCall,hiddenKept,hiddenKey]
+    rename_i a r
+    cases a <;> try rfl
+    case param j =>
+      by_cases e : j = i <;> simp [e]
+
+private theorem hidden_split_as_append {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    hiddenSplitRows i rows = rows.filter (hiddenKept i) ++
+      newHiddenRows i (writtenHiddenArgs i rows) (writtenHiddenCalls i rows) := by
+  unfold hiddenSplitRows hardHiddenRest newHiddenRows
+  simp only [hidden_kept_eq]
+  rfl
+
+private theorem hidden_new_keyless {n : Nat} (i : Fin n)
+    (args : List (Ty (Fin n) .producer)) (calls : List (WrittenCall n))
+    {b : Bound (Fin n)} (mem : b ∈ newHiddenRows i args calls) : hiddenKey b = none := by
+  obtain ⟨⟨f,r⟩,_,inside⟩ := List.mem_flatMap.mp mem
+  rcases List.mem_cons.mp inside with h | h
+  · subst b; rfl
+  · obtain ⟨v,_,rfl⟩ := List.mem_map.mp h
+    rfl
+
+private theorem direct_argument_present {n : Nat} {i : Fin n} {b : Bound (Fin n)}
+    {a : Ty (Fin n) .producer} (h : directDemandInput i b = some a) :
+    b = .accepts a (.param i) := by
+  cases b with
+  | subtype p q => contradiction
+  | accepts p q =>
+    cases q <;> simp [directDemandInput] at h
+    obtain ⟨rfl,rfl⟩ := h
+    rfl
+
+private theorem hidden_arg_key {n : Nat} {i : Fin n} {b : Bound (Fin n)}
+    {a : Ty (Fin n) .producer} (h : directDemandInput i b = some a) : hiddenKey b = some i := by
+  rw [direct_argument_present h]; rfl
+
+private theorem hidden_call_key {n : Nat} {i : Fin n} {b : Bound (Fin n)}
+    {c : WrittenCall n} (h : directHiddenCall i b = some c) : hiddenKey b = some i := by
+  rw [direct_hidden_call_exact h]; rfl
+
+private theorem hidden_direct_other {α : Type} {n : Nat}
+    (pick : Bound (Fin n) → Option α) (i j : Fin n) (hne : j ≠ i)
+    (keyed : ∀ {b v}, pick b = some v → hiddenKey b = some j)
+    (rows : List (Bound (Fin n))) :
+    (hiddenSplitRows i rows).filterMap pick = rows.filterMap pick := by
+  rw [hidden_split_as_append,List.filterMap_append,List.filterMap_filter]
+  have old : (fun b => if hiddenKept i b = true then pick b else none) = pick := by
+    funext b
+    cases h : pick b with
+    | none => simp
+    | some _ => simp [hiddenKept,keyed h,hne]
+  have new : (newHiddenRows i (writtenHiddenArgs i rows) (writtenHiddenCalls i rows)).filterMap pick = [] := by
+    apply List.filterMap_eq_nil_iff.mpr
+    intro b mem
+    cases h : pick b with
+    | none => rfl
+    | some _ =>
+      have bad := keyed h
+      rw [hidden_new_keyless _ _ _ mem] at bad
+      cases bad
+  simp [old,new]
+
+private theorem hidden_clean_arg_other {n : Nat} {i j : Fin n} (h : j ≠ i)
+    (a : Ty (Fin n) .producer) :
+    cleanHiddenRow j (.accepts a (.param i)) = skipsSlot j a := by
+  simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,skipsSlot,
+    withoutViews,Ne.symm h]
+
+private theorem hidden_clean_call_other {n : Nat} {i j : Fin n} (h : j ≠ i)
+    (p r : Ty (Fin n) .producer) :
+    cleanHiddenRow j (.subtype p (.arrow (.param i) r)) = (skipsSlot j p && skipsSlot j r) := by
+  simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,skipsSlot,
+    withoutViews,Ne.symm h]
+
+private theorem hidden_clean_result {n : Nat} (j : Fin n) (p r : Ty (Fin n) .producer) :
+    cleanHiddenRow j (.subtype p (.arrow .never r)) = (skipsSlot j p && skipsSlot j r) := by
+  simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,skipsSlot,withoutViews]
+
+private theorem hidden_clean_cross_other {n : Nat} {i j : Fin n} (h : j ≠ i)
+    (p a : Ty (Fin n) .producer) :
+    cleanHiddenRow j (.accepts p (.arrow a (.param i))) = (skipsSlot j p && skipsSlot j a) := by
+  simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,skipsSlot,
+    withoutViews,Ne.symm h]
+  rfl
+
+private theorem authored_hidden_arg {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    {a : Ty (Fin n) .producer} :
+    a ∈ writtenHiddenArgs i rows ↔ (.accepts a (.param i) : Bound (Fin n)) ∈ rows := by
+  rw [writtenHiddenArgs,List.mem_filterMap]
+  constructor
+  · rintro ⟨b,mem,h⟩
+    simpa only [direct_argument_present h] using mem
+  · intro h
+    exact ⟨_,h,by simp [directDemandInput]⟩
+
+private theorem authored_hidden_call {n : Nat} {i : Fin n} {rows : List (Bound (Fin n))}
+    {c : WrittenCall n} :
+    c ∈ writtenHiddenCalls i rows ↔ (.subtype c.1 (.arrow (.param i) c.2) : Bound (Fin n)) ∈ rows := by
+  rw [writtenHiddenCalls,List.mem_filterMap]
+  constructor
+  · rintro ⟨b,mem,h⟩
+    simpa only [direct_hidden_call_exact h] using mem
+  · intro h
+    exact ⟨_,h,by simp [directHiddenCall]⟩
+
+private theorem hidden_all_other {n : Nat} (i j : Fin n) (hne : j ≠ i)
+    (rows : List (Bound (Fin n)))
+    (hasCalls : ∃ c, c ∈ writtenHiddenCalls i rows) :
+    (hiddenSplitRows i rows).all (cleanHiddenRow j) = rows.all (cleanHiddenRow j) := by
+  rw [hidden_split_as_append,Bool.eq_iff_iff,List.all_eq_true,List.all_eq_true]
+  constructor
+  · intro good b mem
+    cases ha : directDemandInput i b with
+    | some a =>
+      obtain ⟨⟨f,r⟩,hc⟩ := hasCalls
+      have hasA : a ∈ writtenHiddenArgs i rows :=
+        authored_hidden_arg.mpr (by rwa [direct_argument_present ha] at mem)
+      have ok := good (.accepts f (.arrow a (.param i))) (List.mem_append_right _
+        (List.mem_flatMap.mpr ⟨(f,r),hc,List.mem_cons_of_mem _ (List.mem_map.mpr ⟨a,hasA,rfl⟩)⟩))
+      rw [hidden_clean_cross_other hne] at ok
+      rw [direct_argument_present ha,hidden_clean_arg_other hne]
+      exact (Bool.and_eq_true_iff.mp ok).2
+    | none =>
+      cases hc : directHiddenCall i b with
+      | some c =>
+        have hasC : c ∈ writtenHiddenCalls i rows :=
+          authored_hidden_call.mpr (by rwa [direct_hidden_call_exact hc] at mem)
+        have ok := good (.subtype c.1 (.arrow .never c.2)) (List.mem_append_right _
+          (List.mem_flatMap.mpr ⟨c,hasC,List.mem_cons_self⟩))
+        rw [hidden_clean_result] at ok
+        rwa [direct_hidden_call_exact hc,hidden_clean_call_other hne]
+      | none =>
+        exact good b (List.mem_append_left _ (List.mem_filter.mpr ⟨mem,
+          by rw [← hidden_kept_eq,ha,hc]; rfl⟩))
+  · intro good b mem
+    rcases List.mem_append.mp mem with old | new
+    · exact good b (List.mem_filter.mp old).1
+    · obtain ⟨⟨f,r⟩,hc,inside⟩ := List.mem_flatMap.mp new
+      have callGood := good _ (authored_hidden_call (i := i) (c := (f,r)) |>.mp hc)
+      rw [hidden_clean_call_other hne] at callGood
+      rcases List.mem_cons.mp inside with h | h
+      · rw [h,hidden_clean_result]; exact callGood
+      · obtain ⟨a,ha,rfl⟩ := List.mem_map.mp h
+        have argGood : skipsSlot j a = true :=
+          (hidden_clean_arg_other hne a) ▸ good _ (authored_hidden_arg (i := i) |>.mp ha)
+        rw [hidden_clean_cross_other hne f a]
+        exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp callGood).1,argGood⟩
+
+private def hiddenEnabled {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (i : Fin n) : Bool :=
+  skipsSlot i body && rows.all (cleanHiddenRow i) &&
+    !(writtenHiddenArgs i rows).isEmpty && !(writtenHiddenCalls i rows).isEmpty
+
+private abbrev authoredHiddenChunk {n : Nat} (rows : List (Bound (Fin n))) (i : Fin n) :=
+  newHiddenRows i (writtenHiddenArgs i rows) (writtenHiddenCalls i rows)
+
+private theorem hidden_enabled_other {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (i j : Fin n) (hne : j ≠ i)
+    (yes : hiddenEnabled body rows i = true) :
+    hiddenEnabled body (hiddenSplitRows i rows) j = hiddenEnabled body rows j := by
+  have hasCalls : (writtenHiddenCalls i rows).isEmpty = false :=
+    by simpa using (Bool.and_eq_true_iff.mp yes).2
+  simp only [hiddenEnabled,hidden_all_other i j hne rows (List.isEmpty_eq_false_iff_exists_mem.mp hasCalls)]
+  have args := hidden_direct_other (directDemandInput j) i j hne (fun h => hidden_arg_key h) rows
+  have calls := hidden_direct_other (directHiddenCall j) i j hne (fun h => hidden_call_key h) rows
+  simp only [writtenHiddenArgs,writtenHiddenCalls,args,calls]
+
+private theorem hidden_chunk_other {n : Nat} (rows : List (Bound (Fin n)))
+    (i j : Fin n) (hne : j ≠ i) :
+    authoredHiddenChunk (hiddenSplitRows i rows) j = authoredHiddenChunk rows j := by
+  have args := hidden_direct_other (directDemandInput j) i j hne (fun h => hidden_arg_key h) rows
+  have calls := hidden_direct_other (directHiddenCall j) i j hne (fun h => hidden_call_key h) rows
+  simp only [authoredHiddenChunk,writtenHiddenArgs,writtenHiddenCalls,args,calls]
+
+private def retainHidden {n : Nat} (selected : List (Fin n)) (b : Bound (Fin n)) : Bool :=
+  match hiddenKey b with
+  | none => true
+  | some j => !selected.contains j
+
+private theorem retain_hidden_cons {n : Nat} (i : Fin n) (xs : List (Fin n))
+    (b : Bound (Fin n)) : retainHidden (i::xs) b = (retainHidden xs b && hiddenKept i b) := by
+  unfold retainHidden hiddenKept
+  cases hiddenKey b with
+  | none => rfl
+  | some j =>
+    by_cases eq : i = j
+    · subst j; simp
+    · simp [Ne.symm eq]
+
+private theorem hidden_flatMap_congr {α β : Type} (xs : List α) {f g : α → List β}
+    (same : ∀ x ∈ xs, f x = g x) : xs.flatMap f = xs.flatMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [List.flatMap_cons,same x List.mem_cons_self,
+      ih (fun y mem => same y (List.mem_cons_of_mem _ mem))]
+
+private theorem hidden_batch_eq_fold {n : Nat} (body : Ty (Fin n) .producer)
+    (order : List (Fin n)) (noRepeat : order.Nodup) (rows : List (Bound (Fin n))) :
+    let selected := order.filter (hiddenEnabled body rows)
+    order.foldl (factorOneArgument body) rows =
+      rows.filter (retainHidden selected) ++ selected.flatMap (authoredHiddenChunk rows) := by
+  induction order generalizing rows with
+  | nil =>
+    simp only [List.foldl_nil,List.filter_nil,List.flatMap_nil,List.append_nil]
+    symm
+    apply List.filter_eq_self.mpr
+    intro b _
+    unfold retainHidden
+    cases hiddenKey b <;> rfl
+  | cons i rest ih =>
+    have nd := List.nodup_cons.mp noRepeat
+    change rest.foldl (factorOneArgument body) (factorOneArgument body rows i) = _
+    have step : factorOneArgument body rows i =
+        if hiddenEnabled body rows i then hiddenSplitRows i rows else rows := rfl
+    rw [step]
+    cases yes : hiddenEnabled body rows i
+    · simpa [yes] using ih nd.2 rows
+    · simp only [yes,ite_true,List.filter_cons,List.flatMap_cons]
+      rw [ih nd.2 (hiddenSplitRows i rows)]
+      have other : ∀ j ∈ rest, j ≠ i := by
+        intro j h eq; exact nd.1 (eq ▸ h)
+      have masks : rest.filter (hiddenEnabled body (hiddenSplitRows i rows)) =
+          rest.filter (hiddenEnabled body rows) := by
+        apply List.filter_congr
+        intro j mem
+        exact hidden_enabled_other body rows i j (other j mem) yes
+      rw [masks]
+      let selected := rest.filter (hiddenEnabled body rows)
+      have chunks : selected.flatMap (authoredHiddenChunk (hiddenSplitRows i rows)) =
+          selected.flatMap (authoredHiddenChunk rows) := by
+        apply hidden_flatMap_congr
+        intro j mem
+        exact hidden_chunk_other rows i j (other j (List.mem_filter.mp mem).1)
+      rw [chunks,hidden_split_as_append,List.filter_append,List.filter_filter]
+      have keepGenerated : (authoredHiddenChunk rows i).filter (retainHidden selected) =
+          authoredHiddenChunk rows i := by
+        apply List.filter_eq_self.mpr
+        intro b mem
+        simp [retainHidden,hidden_new_keyless _ _ _ mem]
+      rw [keepGenerated,List.append_assoc]
+      change rows.filter (fun b => retainHidden selected b && hiddenKept i b) ++ _ =
+        rows.filter (retainHidden (i::selected)) ++ _
+      rw [show retainHidden (i::selected) = (fun b => retainHidden selected b && hiddenKept i b) from
+        funext (retain_hidden_cons i selected)]
+
+/-- Omit a direct key only in its distinguished position. If it occurs
+again in the same row, that other occurrence still blocks the rewrite. -/
+private def hiddenBad {n : Nat} : Bound (Fin n) → List (Fin n)
+  | .accepts p (.param _) => ResidualComponents.variables p
+  | .subtype p (.arrow (.param _) r) =>
+    ResidualComponents.variables p ++ ResidualComponents.variables r
+  | .accepts p d => ResidualComponents.variables p ++ ResidualComponents.variables d
+  | .subtype p q => ResidualComponents.variables p ++ ResidualComponents.variables q
+
+private theorem slot_skips_iff {n : Nat} (i : Fin n) {p : Polarity}
+    (t : Ty (Fin n) p) :
+    skipsSlot i t = !(ResidualComponents.variables t).contains i := by
+  rw [skipsSlot,ResidualComponents.vars_agree,Bool.eq_iff_iff,List.all_eq_true]
+  simp only [Bool.not_eq_true']
+  rw [Bool.eq_false_iff]
+  simp only [Ne,List.contains_iff_mem]
+  constructor
+  · intro all mem
+    simpa using all i mem
+  · intro absent j mem
+    have ne : j ≠ i := fun same => absent (same ▸ mem)
+    simp [ne]
+
+set_option linter.unusedSimpArgs false in
+private theorem bad_hidden_eq {n : Nat} (i : Fin n) (b : Bound (Fin n)) :
+    cleanHiddenRow i b = !(hiddenBad b).contains i := by
+  cases b with
+  | accepts p d =>
+    cases d <;> try
+      simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,hiddenBad,
+        slot_skips_iff,List.contains_append,Bool.not_or]
+    case param j =>
+      by_cases e : j = i
+      · simp [cleanHiddenRow,directDemandInput,e,hiddenBad,slot_skips_iff]
+      · simp [cleanHiddenRow,directDemandInput,directHiddenCall,e,Ne.symm e,skipsBoundSlot,
+          hiddenBad,slot_skips_iff,ResidualComponents.variables]
+  | subtype p q =>
+    cases q <;> try
+      simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,hiddenBad,
+        slot_skips_iff,List.contains_append,Bool.not_or]
+    case arrow x r =>
+      cases x <;> try
+        simp [cleanHiddenRow,directDemandInput,directHiddenCall,skipsBoundSlot,hiddenBad,
+          slot_skips_iff,List.contains_append,Bool.not_or]
+      case param j =>
+        by_cases e : j = i
+        · simp [cleanHiddenRow,directDemandInput,directHiddenCall,e,hiddenBad,
+            slot_skips_iff,List.contains_append,Bool.not_or]
+        · simp [cleanHiddenRow,directDemandInput,directHiddenCall,e,Ne.symm e,skipsBoundSlot,
+            hiddenBad,slot_skips_iff,ResidualComponents.variables,List.contains_append,Bool.not_or]
+
+private structure HiddenSlot (n : Nat) where
+  blocked : Bool := false
+  args : List (Ty (Fin n) .producer) := []
+  calls : List (WrittenCall n) := []
+
+private def HiddenSlot.active {n : Nat} (s : HiddenSlot n) : Bool :=
+  !s.blocked && !s.args.isEmpty && !s.calls.isEmpty
+
+private def noteHiddenBad {n : Nat} (index : Vector (HiddenSlot n) n) (i : Fin n) :
+    Vector (HiddenSlot n) n :=
+  index.set i.val { index[i.val] with blocked := true } i.isLt
+
+private def recordHiddenBad {n : Nat} (index : Vector (HiddenSlot n) n) (keys : List (Fin n)) :
+    Vector (HiddenSlot n) n :=
+  keys.foldl noteHiddenBad index
+
+private def noteHiddenDirect {n : Nat} (index : Vector (HiddenSlot n) n) :
+    Bound (Fin n) → Vector (HiddenSlot n) n
+  | .accepts p (.param i) =>
+    index.set i.val { index[i.val] with args := p :: index[i.val].args } i.isLt
+  | .subtype p (.arrow (.param i) r) =>
+    index.set i.val { index[i.val] with calls := (p,r) :: index[i.val].calls } i.isLt
+  | _ => index
+
+private def noteHiddenRow {n : Nat} (index : Vector (HiddenSlot n) n) (b : Bound (Fin n)) :
+    Vector (HiddenSlot n) n :=
+  noteHiddenDirect (recordHiddenBad index (hiddenBad b)) b
+
+private def indexHiddenRows {n : Nat} (body : Ty (Fin n) .producer) (rows : List (Bound (Fin n))) :
+    Vector (HiddenSlot n) n :=
+  let init := recordHiddenBad (Vector.replicate n ({} : HiddenSlot n)) (ResidualComponents.variables body)
+  rows.reverse.foldl noteHiddenRow init
+
+private theorem read_hidden_bad {n : Nat} (index : Vector (HiddenSlot n) n)
+    (keys : List (Fin n)) (i : Fin n) :
+    (recordHiddenBad index keys)[i.val] =
+      { index[i.val] with blocked := keys.contains i || index[i.val].blocked } := by
+  unfold recordHiddenBad
+  induction keys generalizing index with
+  | nil =>
+    simp only [List.foldl_nil,List.contains_nil,Bool.false_or]
+  | cons j rest ih =>
+    rw [List.foldl_cons,ih]
+    unfold noteHiddenBad
+    by_cases h : j = i
+    · subst j
+      simp
+    · have hv : j.val ≠ i.val := fun e => h (Fin.ext e)
+      simp [hv,Ne.symm h]
+
+set_option linter.unusedSimpArgs false in
+private theorem read_hidden_direct {n : Nat} (index : Vector (HiddenSlot n) n)
+    (b : Bound (Fin n)) (i : Fin n) :
+    (noteHiddenDirect index b)[i.val] =
+      { index[i.val] with
+        args := (directDemandInput i b).toList ++ index[i.val].args
+        calls := (directHiddenCall i b).toList ++ index[i.val].calls } := by
+  cases b with
+  | accepts p d =>
+    cases d <;> try
+      simp [noteHiddenDirect,directDemandInput,directHiddenCall]
+    case param j =>
+      by_cases h : j = i
+      · subst j; simp [noteHiddenDirect,directDemandInput,directHiddenCall]
+      · have hv : j.val ≠ i.val := fun e => h (Fin.ext e)
+        simp [noteHiddenDirect,directDemandInput,directHiddenCall,hv,h]
+  | subtype p q =>
+    cases q <;> try
+      simp [noteHiddenDirect,directDemandInput,directHiddenCall]
+    case arrow d r =>
+      cases d <;> try
+        simp [noteHiddenDirect,directDemandInput,directHiddenCall]
+      case param j =>
+        by_cases h : j = i
+        · subst j; simp [noteHiddenDirect,directDemandInput,directHiddenCall]
+        · have hv : j.val ≠ i.val := fun e => h (Fin.ext e)
+          simp [noteHiddenDirect,directDemandInput,directHiddenCall,hv,h]
+
+private theorem read_hidden_rows {n : Nat} (rows : List (Bound (Fin n)))
+    (index : Vector (HiddenSlot n) n) (i : Fin n) :
+    (rows.foldr (fun b v => noteHiddenRow v b) index)[i.val] =
+      { blocked := !(rows.all (cleanHiddenRow i)) || index[i.val].blocked
+        args := writtenHiddenArgs i rows ++ index[i.val].args
+        calls := writtenHiddenCalls i rows ++ index[i.val].calls } := by
+  induction rows with
+  | nil =>
+    simp [writtenHiddenArgs,writtenHiddenCalls]
+  | cons b rest ih =>
+    rw [List.foldr_cons,noteHiddenRow,read_hidden_direct,read_hidden_bad,ih]
+    simp [writtenHiddenArgs,writtenHiddenCalls,List.filterMap_cons,bad_hidden_eq,
+      Bool.not_and,Bool.or_assoc]
+    cases directDemandInput i b <;> cases directHiddenCall i b <;> simp
+
+private theorem indexed_hidden_exact {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (i : Fin n) :
+    (indexHiddenRows body rows)[i.val] =
+      { blocked := !(rows.all (cleanHiddenRow i)) || !(skipsSlot i body)
+        args := writtenHiddenArgs i rows
+        calls := writtenHiddenCalls i rows } := by
+  rw [indexHiddenRows,List.foldl_reverse,read_hidden_rows,read_hidden_bad]
+  simp [slot_skips_iff]
+
+private theorem indexed_hidden_active {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (i : Fin n) :
+    (indexHiddenRows body rows)[i.val].active = hiddenEnabled body rows i := by
+  rw [indexed_hidden_exact]
+  simp [HiddenSlot.active,hiddenEnabled,Bool.not_or,Bool.and_comm]
+
+/-- Build all slot summaries in one input pass, then keep original rows in
+place and emit replacements in precisely the old increasing-slot order. -/
+private def hiddenIndexed {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
+  let index := indexHiddenRows body rows
+  let keep := fun (b : Bound (Fin n)) =>
+    match hiddenKey b with
+    | none => true
+    | some i => !index[i.val].active
+  let selected := (List.finRange n).filter (fun i => index[i.val].active)
+  rows.filter keep ++ selected.flatMap fun i =>
+    let s := index[i.val]
+    newHiddenRows i s.args s.calls
+
+private theorem hidden_index_eq_fold {n : Nat} (body : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) :
+    hiddenIndexed body rows = (List.finRange n).foldl (factorOneArgument body) rows := by
+  rw [hidden_batch_eq_fold body _ (List.nodup_finRange n)]
+  unfold hiddenIndexed
+  simp only [indexed_hidden_active]
+  congr 1
+  · apply List.filter_congr
+    intro b _
+    unfold retainHidden
+    cases key : hiddenKey b with
+    | none => rfl
+    | some i =>
+      have same : ((List.finRange n).filter (hiddenEnabled body rows)).contains i =
+          hiddenEnabled body rows i := by
+        rw [Bool.eq_iff_iff,List.contains_iff_mem,List.mem_filter]
+        exact ⟨And.right,fun h => ⟨List.mem_finRange i,h⟩⟩
+      change (!hiddenEnabled body rows i) = !((List.finRange n).filter (hiddenEnabled body rows)).contains i
+      rw [same]
+  · apply hidden_flatMap_congr
+    intro i _
+    rw [indexed_hidden_exact]
+
+
 /-- Eliminate only a checked, isolated call formal. The original slot
 can be reused as an existential return sink because neither view
 survives in an outside row or the result type. -/
 def factorHiddenArguments (s : Scheme) : Scheme :=
-  ⟨s.parameters,(List.finRange s.parameters).foldl (factorOneArgument s.body) s.bounds,s.body⟩
+  ⟨s.parameters,hiddenIndexed s.body s.bounds,s.body⟩
+
+/-- The fast path preserves the entire original ordered list of rows,
+including duplicates, not merely existence or its accepted instances. -/
+theorem factor_hidden_arguments_ordered (s : Scheme) :
+    (factorHiddenArguments s).bounds =
+      (List.finRange s.parameters).foldl (factorOneArgument s.body) s.bounds :=
+  hidden_index_eq_fold s.body s.bounds
 
 theorem factor_hidden_arguments_exact (s : Scheme) (t : MonoTy) :
-    (factorHiddenArguments s).Instance t ↔ s.Instance t :=
-  (scheme_rows_model _ _).trans ((factor_arguments_fold_exact _ _ _ _).trans (scheme_rows_model _ _).symm)
+    (factorHiddenArguments s).Instance t ↔ s.Instance t := by
+  apply (scheme_rows_model _ _).trans
+  change RowsModel (factorHiddenArguments s).bounds s.body t ↔ _
+  rw [factor_hidden_arguments_ordered]
+  exact (factor_arguments_fold_exact _ _ _ _).trans (scheme_rows_model _ _).symm
 
 #print axioms factorHiddenArguments
+#print axioms ResidualComponents.variables_runtime
+#print axioms factor_hidden_arguments_ordered
 #print axioms factor_hidden_arguments_exact
 
 
@@ -22400,29 +22937,6 @@ end Yulang.Goal.ConstraintLanguage.RelayCluster
 namespace Yulang.Goal.ConstraintLanguage.ResidualComponents
 
 open ResidualFibre
-
-mutual
-  def variables {n : Nat} {p : Polarity} : Ty (Fin n) p → List (Fin n)
-    | .param i => [i]
-    | .arrow a b => variables a ++ variables b
-    | .union a b | .inter a b => variables a ++ variables b
-    | .record r => rowVariables r
-    | _ => []
-  termination_by structural t => t
-
-  def rowVariables {n : Nat} {p : Polarity} : RecordTy (Fin n) p → List (Fin n)
-    | .nil => []
-    | .cons _ a as => variables a ++ rowVariables as
-  termination_by structural r => r
-end
-
-private theorem vars_agree {n : Nat} (mask : Fin n → Bool) {p : Polarity} (t : Ty (Fin n) p) :
-    withoutViews (fun _ => mask) t = (variables t).all (fun i => !mask i) := by
-  apply Ty.rec
-    (motive_1 := fun _ t => withoutViews (fun _ => mask) t = (variables t).all (fun i => !mask i))
-    (motive_2 := fun _ r => withoutRowViews (fun _ => mask) r = (rowVariables r).all (fun i => !mask i))
-    (t := t)
-  all_goals intros <;> simp_all [withoutViews,withoutRowViews,variables,rowVariables,List.all_append]
 
 def support {n : Nat} : Bound (Fin n) → List (Fin n)
   | .subtype p q => variables p ++ variables q
