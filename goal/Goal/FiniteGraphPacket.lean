@@ -3142,6 +3142,183 @@ private theorem mixed_guarded_verdict_preserved (s : Scheme) (enabled exactEnabl
 
 #print axioms check_mixed_exact
 
+/-- Realize a closed demand by a producer and its exact polar mirror.
+The original demand and the mirror need not have the same individual
+probes: the equivalence is on the closed producers accepting them. -/
+structure DemandRealization where
+  producer : Demand → MonoTy
+  consumer : Demand → Demand
+  acceptance : ∀ p d, Accepts CastTable.empty p (consumer d) ↔ Accepts CastTable.empty p d
+  mirror : ∀ d c k (q : Probe), q.holdsAt c k (producer d) ↔ q.holdsAt c k (consumer d)
+
+private theorem realization_self (m : DemandRealization) (d : Demand) :
+    Accepts CastTable.empty (m.producer d) d :=
+  (m.acceptance _ _).mp (fun k q h => (m.mirror d _ k q).mpr h)
+
+private theorem realization_least (m : DemandRealization) (t : MonoTy) (d : Demand)
+    (fits : Accepts CastTable.empty t d) : Subtype t (m.producer d) := by
+  apply FunctionOrder.subtype_of_probes
+  intro c k q h
+  exact empty_accepts_extends t (m.consumer d) ((m.acceptance _ _).mpr fits) c k q
+    ((m.mirror d c k q).mp h)
+
+/-- Covariantly lift acceptance equivalence through one written field.
+This uses the actual first field of each lower producer, not the
+unjustified equality of probes on the two requirements. -/
+private theorem map_field_acceptance (l : Nat) (d e : Demand)
+    (map : ∀ t, Accepts CastTable.empty t d → Accepts CastTable.empty t e)
+    (t : MonoTy)
+    (before : Accepts CastTable.empty t (.record (.cons l d .nil))) :
+    Accepts CastTable.empty t (.record (.cons l e .nil)) := by
+  cases ht : t
+  all_goals rw [ht] at before
+  case param a => exact nomatch a
+  case never => exact Order.never_accepts_all_demands _ _
+  case union x y =>
+    obtain ⟨bx,by'⟩ := (Order.accepts_union_iff _ _ _ _).mp before
+    exact (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨map_field_acceptance l d e map x bx,map_field_acceptance l d e map y by'⟩
+  case record fields =>
+    obtain ⟨child,field,haveD⟩ := (RecordOrder.record_acceptance _ _ _).mp before l d (by simp [fieldAt])
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro name ask hit
+    by_cases same : l = name
+    · subst name
+      simp [fieldAt] at hit
+      subst ask
+      exact ⟨child,field,map child haveD⟩
+    · simp [fieldAt,same] at hit
+  all_goals
+    have absurd := before 0 .records True.intro
+    simp [Probe.holdsAt,Probe.step] at absurd
+termination_by sizeOf t
+decreasing_by all_goals rw [ht] <;> simp_wf <;> omega
+
+private theorem realization_field (m : DemandRealization) (l : Nat) (d : Demand) (t : MonoTy)
+    (fits : Accepts CastTable.empty t (.record (.cons l d .nil))) :
+    Subtype t (.record (.cons l (m.producer d) .nil)) := by
+  have mapped := map_field_acceptance l d (m.consumer d) (fun u a => (m.acceptance u d).mpr a) t fits
+  apply FunctionOrder.subtype_of_probes
+  intro c k q observed
+  apply empty_accepts_extends _ _ mapped c k q
+  cases q with
+  | field label test =>
+    obtain ⟨u,field,pass⟩ := (holds_field _ _ _ _ _).mp observed
+    by_cases eq : l = label
+    · subst label
+      have same : m.producer d = u := by simpa [fieldAt] using field
+      subst u
+      exact (holds_field _ _ _ _ _).mpr ⟨m.consumer d,by simp [fieldAt],(m.mirror d c k test).mp pass⟩
+    · simp [fieldAt,eq] at field
+  | _ => cases k <;> exact observed
+
+private theorem canonical_mixed_supply {n : Nat} (m : DemandRealization)
+    (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (pass : mixedScan rows ts (terminalCutoff (ingress rows)) = true) :
+    ∃ a : Assignment n, Intro.Compatible a ∧ (∀ r ∈ rows, r.Holds a) ∧
+      (∀ x ∈ ts, Accepts CastTable.empty (a .producer x.1) x.2) := by
+  let net := outgoing rows
+  let leaves := closedNeeds rows ts
+  let cap := terminalCutoff (ingress rows)
+  let bottom := mixedNeed net leaves .never cap
+  let a : Assignment n := fun p i => match p with
+    | .producer => m.producer (bottom [i])
+    | .demand => m.consumer (bottom [i])
+  have scanSeeds : ∀ x ∈ ingress rows,
+      Accepts CastTable.empty x.2 (mixedNeed net leaves .any cap [x.1]) := by
+    simp only [mixedScan,Vector.getElem_ofFn,List.all_eq_true] at pass
+    intro seed present
+    exact (seed_check_exact _ _ .any seed.2 _ _).mp (pass seed present)
+  have allSeeds (i : Fin n) (source : MonoTy) (used : (i,source) ∈ ingress rows) :
+      Accepts CastTable.empty source (bottom [i]) := by
+    have small : recordHeight source < cap :=
+      below_clearance (fun x => recordHeight x.2) (ingress rows) (i,source) used
+    exact (finite_source_height_cut_independent net leaves source [i] cap cap .any .never small small).mp
+      (scanSeeds _ used)
+  have fromAlias (i j : Fin n) (sign : Bool) (used : Clause.alias i j sign ∈ rows) :
+      Accepts CastTable.empty (m.producer (bottom [i])) (bottom [j]) := by
+    intro k q seen
+    apply realization_self m _ k q
+    apply mixed_bottom_dominates net leaves [i] [j] cap cap (Nat.le_refl _) ?_ _ _ _ seen
+    constructor
+    · intro edge there
+      obtain ⟨owner,here,issued⟩ := List.mem_flatMap.mp there
+      have same : owner = j := List.mem_singleton.mp here
+      subst owner
+      exact List.mem_flatMap.mpr ⟨i,List.mem_cons_self,alias_contains_outgoing rows i j sign used edge issued⟩
+    · simpa [leaves] using closure_alias_leaf rows ts i j sign used
+  refine ⟨a,fun i c k q h => (m.mirror (bottom [i]) c k q).mp h,?_,?_⟩
+  · intro r used
+    cases r with
+    | edge i l j =>
+      apply realization_field m l (bottom [j])
+      intro k q observed
+      have edge : (l,j) ∈ net i := (outgoing_iff rows i j l).mpr
+        ⟨i,FiniteLowerGraph.reaches_self _ n i,used⟩
+      exact realization_self m _ k q (mixed_bottom_edge net leaves i j l cap edge _ _ _ observed)
+    | alias i j sign =>
+      cases sign
+      · exact realization_least m _ _ (fromAlias i j false used)
+      · exact (m.acceptance _ _).mpr (fromAlias i j true used)
+    | lower i t =>
+      exact realization_least m _ _ (allSeeds i t ((ingress_iff rows i t).mpr (.inl used)))
+    | signed i t =>
+      exact (m.acceptance _ _).mpr (allSeeds i t ((ingress_iff rows i t).mpr (.inr used)))
+  · rintro ⟨i,d⟩ there k q test
+    have positive : 0 < cap := by simp [cap,terminalCutoff,clearance]
+    obtain ⟨depth,h⟩ : ∃ depth, cap = depth+1 :=
+      ⟨cap.pred,(Nat.succ_pred_eq_of_pos positive).symm⟩
+    have seen : d ∈ [i].flatMap leaves := List.mem_flatMap.mpr
+      ⟨i,List.mem_cons_self,(closed_needs_iff rows ts i d).mpr
+        ⟨i,there,FiniteLowerGraph.reaches_self _ n i⟩⟩
+    apply realization_self m (bottom [i]) k q
+    change q.holdsAt CastTable.empty k (mixedNeed net leaves .never cap [i])
+    rw [h,mixedNeed,addNeeds_probe]
+    exact .inr ⟨d,seen,test⟩
+
+/-- The mixed record language consists of the same rows the previous
+checked proposal could read. This check has no proposal fallback: the
+closed-producer scan is a complete decision whenever each row is read. -/
+def checkCanonicalMixed (s : Scheme) : Option Bool :=
+  if coversEveryBound s then
+    let rows := s.bounds.filterMap decode
+    let terms := s.bounds.filterMap terminal
+    some (mixedScan rows terms (terminalCutoff (ingress rows)))
+  else none
+
+theorem check_canonical_mixed_exact (m : DemandRealization) (s : Scheme) (b : Bool)
+    (answer : checkCanonicalMixed s = some b) : b = true ↔ ∃ t, s.Instance t := by
+  unfold checkCanonicalMixed at answer
+  split at answer
+  · rename_i covers
+    have value := Option.some.inj answer
+    subst b
+    constructor
+    · intro yes
+      obtain ⟨a,compatible,rows,terminalRows⟩ :=
+        canonical_mixed_supply m (s.bounds.filterMap decode) (s.bounds.filterMap terminal) yes
+      refine ⟨s.body.subst a,a,compatible,?_,rfl⟩
+      intro b mem
+      have read := List.all_eq_true.mp covers b mem
+      have modeled : Apply.Holds a b := by
+        cases parsed : decode b with
+        | some row => exact (decode_exact b row parsed a).mpr (rows row (List.mem_filterMap.mpr ⟨b,mem,parsed⟩))
+        | none =>
+          cases found : terminal b with
+          | none => simp [parsed,found] at read
+          | some pair =>
+            exact (terminal_exact b pair.1 pair.2 found a).mpr
+              (terminalRows pair (List.mem_filterMap.mpr ⟨b,mem,found⟩))
+      cases b <;> exact modeled
+    · intro model
+      by_cases yes : mixedScan (s.bounds.filterMap decode) (s.bounds.filterMap terminal)
+          (terminalCutoff (ingress (s.bounds.filterMap decode))) = true
+      · exact yes
+      · exact False.elim (mixed_rejects s _ (Bool.eq_false_iff.mpr yes) model)
+  · contradiction
+
+#print axioms check_canonical_mixed_exact
+
 end Yulang.Goal.FiniteRecordNetwork
 
 

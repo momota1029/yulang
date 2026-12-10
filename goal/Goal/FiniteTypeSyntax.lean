@@ -22043,46 +22043,98 @@ private def resolveWrittenOutput {n : Nat} (s prepared : Scheme) : Option (Outpu
 /-- Read the residual into a constructive common graph. Direct signed
 bounds use the shared pressure closure; any remaining opaque structure
 keeps the sound rejection from the existing finite saturation. -/
-def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
+private def checkWrittenOutputCore (s : Scheme) : Option Bool :=
   let prepared := prepareOutputDecision s
   resolveWrittenOutput s prepared (readOutputNetwork prepared)
 
-theorem check_written_output_graph_on_readable (s : Scheme)
+private theorem check_written_output_core_on_readable (s : Scheme)
     (g : OutputNetwork (prepareWrittenOutput s).parameters)
     (h : readOutputNetwork (prepareWrittenOutput s) = some g) :
-    checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
+    checkWrittenOutputCore s = some (checkOutputNetwork g) := by
   have ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true := by rw [h]; rfl
-  unfold checkWrittenOutputGraph
+  unfold checkWrittenOutputCore
   rw [prepare_output_decision_keeps_readable s ready]
   change resolveWrittenOutput s (prepareWrittenOutput s) (readOutputNetwork (prepareWrittenOutput s)) = _
   rw [h]
   rfl
 
-theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
-    (read : checkWrittenOutputGraph s = some answer) :
+private theorem check_written_output_core_exact (s : Scheme) (answer : Bool)
+    (read : checkWrittenOutputCore s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
   cases h : readOutputNetwork (prepareOutputDecision s) with
   | none =>
     cases signed : signedOutputDecision s (prepareOutputDecision s) with
     | some v =>
       have eq : v = answer := by
-        simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,signed] using read
+        simpa [checkWrittenOutputCore,resolveWrittenOutput,h,signed] using read
       rw [← eq]
       exact signed_output_decision_exact _ _ signed
     | none =>
       by_cases clash : detectsSaturatedClash s = true
       · have eq : answer = false := by
-          simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,signed,clash] using read.symm
+          simpa [checkWrittenOutputCore,resolveWrittenOutput,h,signed,clash] using read.symm
         subst answer
         exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
           fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
       · have known : SignedPressure.decideMixedDirect (prepareOutputDecision s) = some answer := by
-          simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,signed,clash] using read
+          simpa [checkWrittenOutputCore,resolveWrittenOutput,h,signed,clash] using read
         exact (SignedPressure.decide_mixed_direct_exact _ _ known).trans (prepare_output_decision_exact s)
   | some g =>
-    have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h] using read
+    have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputCore,resolveWrittenOutput,h] using read
     rw [← eq,check_output_network_exact g (prepareOutputDecision s).body]
     exact (exists_congr (read_output_network_instances _ g h)).trans (prepare_output_decision_exact s)
+
+/-- Instantiate the record solver with the canonical closed least
+producer and its exact demand mirror. No type is guessed by the scan. -/
+private def canonicalMixedRealization : FiniteRecordNetwork.DemandRealization where
+  producer := canonicalLeast
+  consumer := mirrorLeast
+  acceptance p d := by
+    have best := canonical_least d
+    constructor
+    · intro h k q seen
+      exact h k q ((least_has_exact_mirror _ _ _ _).mp (best.1 k q seen))
+    · intro h k q seen
+      exact best.2 p h CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr seen)
+  mirror := least_has_exact_mirror
+
+/-- A definitive direct answer is kept. Otherwise a readable mixed
+record packet has one exact seed test, not a separately searched model. -/
+def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
+  let prepared := prepareOutputDecision s
+  (resolveWrittenOutput s prepared (readOutputNetwork prepared)).orElse
+    (fun _ => FiniteRecordNetwork.checkCanonicalMixed s)
+
+theorem check_written_output_graph_on_readable (s : Scheme)
+    (g : OutputNetwork (prepareWrittenOutput s).parameters)
+    (h : readOutputNetwork (prepareWrittenOutput s) = some g) :
+    checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
+  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalMixed s) = _
+  simp only [check_written_output_core_on_readable s g h,Option.orElse_some]
+
+theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
+    (read : checkWrittenOutputGraph s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalMixed s) = _ at read
+  cases h : checkWrittenOutputCore s with
+  | some _ => exact check_written_output_core_exact s answer (by simpa [h] using read)
+  | none =>
+    exact FiniteRecordNetwork.check_canonical_mixed_exact canonicalMixedRealization s answer
+      (by simpa [h] using read)
+
+theorem check_written_output_graph_covers_canonical (s : Scheme) (b : Bool)
+    (got : FiniteRecordNetwork.checkCanonicalMixed s = some b) :
+    checkWrittenOutputGraph s = some b := by
+  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalMixed s) = _
+  cases h : checkWrittenOutputCore s with
+  | none => simp [got]
+  | some prior =>
+    have equiv := (check_written_output_core_exact s prior h).trans
+      (FiniteRecordNetwork.check_canonical_mixed_exact canonicalMixedRealization s b got).symm
+    have same := Bool.eq_iff_iff.mpr equiv
+    simp [same]
+
+#print axioms check_written_output_graph_covers_canonical
 
 #print axioms prepareOutputDecision
 #print axioms prepare_output_decision_exact
