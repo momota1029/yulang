@@ -1715,38 +1715,81 @@ private theorem reassemble_iff {n : Nat} (xs : List (Part n)) (rows : List (Fact
   · simp
   · simp [List.all_eq_true]
 
+/-- A demand intersection offers either component's tests. If a producer's
+observations already lie in one component, they lie in the meet's combined
+test family. This is a one-way rule, not exact reassembly. -/
+private def observationSeeds {n : Nat} : Fact n → List (Fact n)
+  | .observes (.inter l r) p => [.observes l p,.observes r p]
+  | _ => []
+
+private theorem observation_seed_sound {n : Nat} (a : Assignment n) {f g : Fact n}
+    (seen : g ∈ observationSeeds f) (sound : g.holds a) : f.holds a := by
+  cases f <;> try (exact False.elim (List.not_mem_nil seen))
+  case observes goal producer =>
+    cases goal <;> try (exact False.elim (List.not_mem_nil seen))
+    case inter l r =>
+      simp only [observationSeeds,List.mem_cons,List.not_mem_nil,or_false] at seen
+      rcases seen with rfl | rfl
+      · intro c depth q h
+        have left := sound c depth q h
+        change Probe.holdsAt c depth (.inter (l.subst a) (r.subst a)) q
+        cases depth <;> cases q <;> first | exact True.intro | exact Or.inl left
+      · intro c depth q h
+        have right := sound c depth q h
+        change Probe.holdsAt c depth (.inter (l.subst a) (r.subst a)) q
+        cases depth <;> cases q <;> first | exact True.intro | exact Or.inr right
+
+private def extendObservations {n : Nat} (xs : List (Part n)) (rows : List (Fact n)) : List (Fact n) :=
+  (catalog xs).filter fun f => (observationSeeds f).any rows.contains
+
+private theorem extend_observation_iff {n : Nat} (xs : List (Part n))
+    (rows : List (Fact n)) (f : Fact n) :
+    f ∈ extendObservations xs rows ↔
+      f ∈ catalog xs ∧ ∃ g ∈ observationSeeds f, g ∈ rows := by
+  simp only [extendObservations,List.mem_filter,List.any_eq_true,List.contains_iff_mem]
+
 /-- All exact reductions may be run backwards on facts whose endpoints
-are already written. The reverse is never applied to a one-way rule. -/
+are already written. One-way observation extension remains a separate
+propagation premise; it is never reversed as an exact equivalence. -/
 def propagation {n : Nat} (xs : List (Part n)) (rows : List (Fact n)) : List (Fact n) :=
-  (rows.flatMap fun x => structural x ++ rows.flatMap (composeWritten x)) ++ reassemble xs rows
+  ((rows.flatMap fun x => structural x ++ rows.flatMap (composeWritten x)) ++
+    reassemble xs rows) ++ extendObservations xs rows
 
 private theorem propagation_cases {n : Nat} {xs : List (Part n)} {rows : List (Fact n)} {k : Fact n}
     (mem : k ∈ propagation xs rows) :
-    (∃ f ∈ rows, k ∈ structural f) ∨ (∃ f ∈ rows, ∃ g ∈ rows, k ∈ composeWritten f g) ∨
-      (k ∈ catalog xs ∧ ∃ pieces, equivalence k = some pieces ∧ ∀ f ∈ pieces, f ∈ rows) := by
-  rcases List.mem_append.mp mem with derived | rebuilt
-  · obtain ⟨f,member,implied⟩ := List.mem_flatMap.mp derived
-    rcases List.mem_append.mp implied with one | many
-    · exact Or.inl ⟨f,member,one⟩
-    · obtain ⟨g,inRows,implied⟩ := List.mem_flatMap.mp many
-      exact Or.inr (Or.inl ⟨f,member,g,inRows,implied⟩)
-  · exact Or.inr (Or.inr ((reassemble_iff _ _ _).mp rebuilt))
+    ((∃ f ∈ rows, k ∈ structural f) ∨ (∃ f ∈ rows, ∃ g ∈ rows, k ∈ composeWritten f g) ∨
+      (k ∈ catalog xs ∧ ∃ pieces, equivalence k = some pieces ∧ ∀ f ∈ pieces, f ∈ rows)) ∨
+      (k ∈ catalog xs ∧ ∃ g ∈ observationSeeds k, g ∈ rows) := by
+  rcases List.mem_append.mp mem with prior | extension
+  · apply Or.inl
+    rcases List.mem_append.mp prior with derived | rebuilt
+    · obtain ⟨f,member,implied⟩ := List.mem_flatMap.mp derived
+      rcases List.mem_append.mp implied with one | many
+      · exact Or.inl ⟨f,member,one⟩
+      · obtain ⟨g,inRows,implied⟩ := List.mem_flatMap.mp many
+        exact Or.inr (Or.inl ⟨f,member,g,inRows,implied⟩)
+    · exact Or.inr (Or.inr ((reassemble_iff _ _ _).mp rebuilt))
+  · exact Or.inr ((extend_observation_iff _ _ _).mp extension)
 
 theorem propagation_sound {n : Nat} (a : Assignment n) (xs : List (Part n)) (rows : List (Fact n))
     (valid : Model rows a) : Model (propagation xs rows) a := by
   intro k mem
-  rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨_,parts,read,found⟩
-  · exact structural_sound a (valid _ here) _ fromSplit
-  · exact compose_written_sound a (valid _ here) (valid _ there) derived
-  · exact (equivalence_exact a read).mpr (fun f part => valid f (found f part))
+  rcases propagation_cases mem with main | ⟨_,g,seed,used⟩
+  · rcases main with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨_,parts,read,found⟩
+    · exact structural_sound a (valid _ here) _ fromSplit
+    · exact compose_written_sound a (valid _ here) (valid _ there) derived
+    · exact (equivalence_exact a read).mpr (fun f part => valid f (found f part))
+  · exact observation_seed_sound a seed (valid g used)
 
 theorem propagation_support {n : Nat} (xs : List (Part n)) (stable : Stable xs)
     (rows : List (Fact n)) (set : ∀ f ∈ rows, Supported xs f) :
     ∀ k ∈ propagation xs rows, Supported xs k := by
   intro k mem
-  rcases propagation_cases mem with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨written,_⟩
-  · exact structural_support xs stable (set _ here) fromSplit
-  · exact compose_written_support (set _ here) (set _ there) derived
+  rcases propagation_cases mem with prior | ⟨written,_,_,_⟩
+  · rcases prior with ⟨f,here,fromSplit⟩ | ⟨f,here,g,there,derived⟩ | ⟨written,_⟩
+    · exact structural_support xs stable (set _ here) fromSplit
+    · exact compose_written_support (set _ here) (set _ there) derived
+    · exact (catalog_exact _ _).mp written
   · exact (catalog_exact _ _).mp written
 
 /-- Saturation implements the current general necessary rules. Its
@@ -2523,18 +2566,23 @@ namespace Yulang.Goal.ConstraintLanguage
 theorem propagation_monotone {n : Nat} (alphabet : List (Part n)) {xs ys : List (Fact n)}
     (sub : ∀ f ∈ xs, f ∈ ys) : ∀ f ∈ propagation alphabet xs, f ∈ propagation alphabet ys := by
   intro f mem
-  rcases List.mem_append.mp mem with derived | rebuilt
+  rcases List.mem_append.mp mem with old | extension
   · apply List.mem_append_left
-    obtain ⟨x,inXs,why⟩ := List.mem_flatMap.mp derived
-    apply List.mem_flatMap.mpr
-    refine ⟨x,sub x inXs,?_⟩
-    rcases List.mem_append.mp why with unary | binary
-    · exact List.mem_append_left _ unary
-    · obtain ⟨y,also,combined⟩ := List.mem_flatMap.mp binary
-      exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨y,sub y also,combined⟩)
+    rcases List.mem_append.mp old with derived | rebuilt
+    · apply List.mem_append_left
+      obtain ⟨x,inXs,why⟩ := List.mem_flatMap.mp derived
+      apply List.mem_flatMap.mpr
+      refine ⟨x,sub x inXs,?_⟩
+      rcases List.mem_append.mp why with unary | binary
+      · exact List.mem_append_left _ unary
+      · obtain ⟨y,also,combined⟩ := List.mem_flatMap.mp binary
+        exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨y,sub y also,combined⟩)
+    · apply List.mem_append_right
+      obtain ⟨written,pieces,eq,has⟩ := (reassemble_iff _ _ _).mp rebuilt
+      exact (reassemble_iff _ _ _).mpr ⟨written,pieces,eq,fun q h => sub q (has q h)⟩
   · apply List.mem_append_right
-    obtain ⟨written,pieces,eq,has⟩ := (reassemble_iff _ _ _).mp rebuilt
-    exact (reassemble_iff _ _ _).mpr ⟨written,pieces,eq,fun f h => sub f (has f h)⟩
+    obtain ⟨written,prior,uses,h⟩ := (extend_observation_iff _ _ _).mp extension
+    exact (extend_observation_iff _ _ _).mpr ⟨written,prior,uses,sub prior h⟩
 
 /-- A finite least closed set for these rules, not a least assignment. -/
 theorem least_closed_set (s : Scheme) (other : List (Fact s.parameters))
