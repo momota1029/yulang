@@ -13770,58 +13770,118 @@ theorem greatest_producer_field_observations (p v : MonoTy) (label : Nat)
     ((greatest_demand_field_observations p v label reads c k q).trans
       (greatest_producer_view_exact v c k q).symm)
 
-private theorem singleton_producer_field (c : CastTable) (k label : Nat) (t : MonoTy) (q : Probe) :
-    Probe.holdsAt c k (.record (.cons label t .nil) : MonoTy) (.field label q) ↔
-      Probe.holdsAt c k t q := by
-  rw [CastExtension.holds_field]
-  simp [CastExtension.fieldAt]
+private theorem singleton_covariant {x y : MonoTy} (l : Nat) (good : Subtype x y) :
+    Subtype (.record (.cons l x .nil)) (.record (.cons l y .nil)) :=
+  RecordOrder.covariant (RecordOrder.consCovariant l good (fun _ _ no => by cases no))
+
+private theorem raw_field_covariant (p payload : MonoTy) (l : Nat)
+    (reads : producerField p l = some payload) (target : MonoTy) (upper : Subtype payload target) :
+    Subtype p (.record (.cons l target .nil)) := by
+  cases p with
+  | never => exact Order.never_is_bottom _
+  | record fields =>
+    have found : CastExtension.fieldAt fields l = some payload := reads
+    exact Order.subtype_trans (RecordOrder.singletonProjection fields l payload found)
+      (singleton_covariant l upper)
+  | union x y =>
+    cases a : producerField x l with
+    | none =>
+      simp only [producerField,a] at reads
+      change (none : Option MonoTy) = some payload at reads
+      contradiction
+    | some v =>
+      cases b : producerField y l with
+      | none =>
+        simp only [producerField,a,b] at reads
+        change (none : Option MonoTy) = some payload at reads
+        contradiction
+      | some w =>
+        have got : .union v w = payload := by
+          simp only [producerField,a,b] at reads
+          exact Option.some.inj reads
+        subst payload
+        obtain ⟨first,second⟩ := (Order.union_is_join v w target).mp upper
+        exact (Order.union_is_join _ _ _).mpr
+          ⟨raw_field_covariant _ _ _ a _ first,raw_field_covariant _ _ _ b _ second⟩
+  | param p => exact nomatch p
+  | _ => contradiction
+termination_by sizeOf p
+
+private theorem single_acceptance (l : Nat) (c : CastTable) (p : MonoTy) (d : Demand) :
+    Accepts c (.record (.cons l p .nil)) (.record (.cons l d .nil)) ↔ Accepts c p d := by
+  have got := producer_field_acceptance c (.record (.cons l p .nil)) l d
+  have see : producerField (.record (.cons l p .nil)) l = some p := by simp [producerField,CastExtension.fieldAt]
+  rw [see] at got
+  exact got
+
+/-- The actual producer's first visible payload is a common lower
+bound for every read of a label. The result variables need not be equal. -/
+theorem raw_field_ceiling_exact (p : MonoTy) (l : Nat) (upper : MonoTy) :
+    Subtype p (.record (.cons l upper .nil)) ↔
+      match producerField p l with
+      | none => False
+      | some v => Subtype v upper := by
+  cases view : producerField p l with
+  | none =>
+    refine ⟨fun order => ?_,False.elim⟩
+    have yes := order CastTable.empty _ ((single_acceptance l CastTable.empty upper .any).mpr
+      (FunctionOrder.acceptsAny _ _))
+    have no := (producer_field_acceptance CastTable.empty p l .any).mp yes
+    rw [view] at no
+    exact no
+  | some v =>
+    constructor
+    · intro order c d yes
+      have got := (producer_field_acceptance c p l d).mp
+        (order c _ ((single_acceptance l c upper d).mpr yes))
+      rw [view] at got
+      exact got
+    · exact raw_field_covariant _ _ _ view _
+
+/-- Shared reads require a common actual lower field, not equality
+between the result slots. There is no bound on the number of readers. -/
+theorem repeated_field_consumers_exact (p : MonoTy) (l : Nat) (first : MonoTy)
+    (more : List MonoTy) :
+    (∀ upper ∈ first :: more, Subtype p (.record (.cons l upper .nil))) ↔
+      ∃ field, producerField p l = some field ∧ ∀ upper ∈ first :: more, Subtype field upper := by
+  constructor
+  · intro all
+    cases view : producerField p l with
+    | none =>
+      have impossible := (raw_field_ceiling_exact p l first).mp (all first (by simp))
+      rw [view] at impossible
+      exact False.elim impossible
+    | some v =>
+      refine ⟨v,rfl,fun upper used => ?_⟩
+      have lower := (raw_field_ceiling_exact p l upper).mp (all upper used)
+      rw [view] at lower
+      exact lower
+  · rintro ⟨v,view,lows⟩ upper used
+    apply (raw_field_ceiling_exact p l upper).mpr
+    rw [view]
+    exact lows upper used
 
 theorem greatest_producer_subtype_field_exact (p v : MonoTy) (label : Nat)
     (reads : producerField p label = some v) (upper : MonoTy) :
     Subtype (greatestProducerView p) (.record (.cons label upper .nil)) ↔
       Subtype (greatestProducerView v) upper := by
-  constructor
-  · intro below c demand given k q wanted
-    have inRecord : Accepts c (.record (.cons label upper .nil)) (.record (.cons label demand .nil)) := by
-      apply (RecordOrder.record_acceptance _ _ _).mpr
-      intro chosen d used
-      by_cases same : label = chosen
-      · subst chosen
-        have eq : demand = d := by simpa [CastExtension.fieldAt] using used
-        subst d
-        exact ⟨upper,by simp [CastExtension.fieldAt],given⟩
-      · simp [CastExtension.fieldAt,same] at used
-    exact (greatest_producer_field_observations p v label reads c k q).mp
-      (below c _ inRecord k _ ((singleton_demand_field CastTable.empty k label demand q).mpr wanted))
-  · intro below
-    have raw : Accepts CastTable.empty p (.record (.cons label (canonicalGreat v) .nil)) := by
-      apply (producer_field_acceptance CastTable.empty p label _).mpr
-      rw [reads]
-      exact (canonical_greatest v).1
-    have mirror : Accepts CastTable.empty (greatestProducerView p)
-        (.record (.cons label (canonicalGreat v) .nil)) :=
-      fun k q test => (greatest_producer_view_exact p CastTable.empty k q).mpr
-        ((canonical_greatest p).2 _ raw CastTable.empty k q test)
-    have inRecord : Subtype (greatestProducerView p) (.record (.cons label (greatestProducerView v) .nil)) := by
-      apply FunctionOrder.subtype_of_probes
-      intro c k obs has
-      apply CastExtension.empty_accepts_extends _ _ mirror c k obs
-      cases obs <;> try solve | (cases k <;> exact has)
-      case field chosen q =>
-        rw [CastExtension.holds_field] at has ⊢
-        by_cases same : label = chosen
-        · subst chosen
-          simpa [CastExtension.fieldAt,greatest_producer_view_exact] using has
-        · simp [CastExtension.fieldAt,same] at has
-    apply Order.subtype_trans inRecord
-    apply RecordOrder.covariant
-    intro chosen needed used
-    by_cases same : label = chosen
-    · subst chosen
-      have eq : upper = needed := by simpa [CastExtension.fieldAt] using used
-      subst needed
-      exact ⟨_,by simp [CastExtension.fieldAt],below⟩
-    · simp [CastExtension.fieldAt,same] at used
+  have seen := (greatest_producer_field_observations p v label reads CastTable.empty 0 .trivial).mpr
+    (CastExtension.triv _ _ _)
+  cases near : producerField (greatestProducerView p) label with
+  | none =>
+    have no := (producer_field_exact CastTable.empty 0 (greatestProducerView p) label .trivial).mp seen
+    rw [near] at no
+    exact False.elim no
+  | some w =>
+    have same (c : CastTable) (k : Nat) (q : Probe) :
+        Probe.holdsAt c k w q ↔ Probe.holdsAt c k (greatestProducerView v) q := by
+      have exactField := producer_field_exact c k (greatestProducerView p) label q
+      rw [near] at exactField
+      exact exactField.symm.trans (greatest_producer_field_observations p v label reads c k q)
+    rw [raw_field_ceiling_exact,near]
+    constructor
+    · exact Order.subtype_trans (FunctionOrder.subtype_of_probes (fun c k q => (same c k q).mp))
+    · exact Order.subtype_trans (FunctionOrder.subtype_of_probes (fun c k q => (same c k q).mpr))
 
 /-- A full-cast ceiling on the selected field reduces to a ceiling on
 the canonical bridge of that payload. If the original producer cannot
@@ -13857,6 +13917,19 @@ def fieldCeiling : List Nat → MonoTy → MonoTy
   | [], upper => upper
   | label::tail, upper => .record (.cons label (fieldCeiling tail upper) .nil)
 
+theorem raw_path_ceiling_exact (path : List Nat) (p upper : MonoTy) :
+    Subtype p (fieldCeiling path upper) ↔
+      match producerPath path p with
+      | none => False
+      | some v => Subtype v upper := by
+  induction path generalizing p with
+  | nil => rfl
+  | cons label tail ih =>
+    rw [fieldCeiling,raw_field_ceiling_exact,producerPath]
+    cases found : producerField p label with
+    | none => rfl
+    | some t => exact ih t
+
 theorem greatest_producer_path_ceiling (path : List Nat) (p upper : MonoTy) :
     Subtype (greatestProducerView p) (fieldCeiling path upper) ↔
       match producerPath path p with
@@ -13885,6 +13958,9 @@ theorem forced_signed_path_bound (arrivals : List MonoTy) (p : MonoTy) (d : Dema
 
 #print axioms greatest_demand_field_observations
 #print axioms greatest_producer_field_observations
+#print axioms raw_field_ceiling_exact
+#print axioms raw_path_ceiling_exact
+#print axioms repeated_field_consumers_exact
 #print axioms greatest_producer_subtype_field_exact
 #print axioms greatest_producer_field_ceiling
 #print axioms greatest_producer_path_ceiling
@@ -14848,31 +14924,65 @@ private theorem mirror_call_observations (d : Demand) (p : MonoTy)
         (forall_congr' fun test => imp_congr_left (least_has_exact_mirror d CastTable.empty k test).symm)
         (greatest_producer_view_exact p c (k+1) out)
 
+/-- The least positive bridge of a live closed callable exposes the
+original common callable-domain pressure and the bridged result. -/
+theorem greatest_producer_callable_observations (s : MonoTy) (call : CallProfile)
+    (head : callProfile s = some call) (live : producerHeads s ≠ some [])
+    (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (greatestProducerView s) q ↔
+      Probe.holdsAt c k (.arrow (mirrorLeast call.formal) (greatestProducerView call.output) : MonoTy) q := by
+  have best := canonical_greatest s
+  have shape := greatest_demand_for_calls s call head live _ _
+    (canonical_least call.formal) (canonical_greatest call.output)
+  exact (greatest_producer_view_exact s c k q).trans
+    (Iff.trans ⟨shape.2 _ best.1 c k q,best.2 _ shape.1 c k q⟩
+      (mirror_call_observations _ _ _ _ _).symm)
+
+/-- Native all-cast subtyping, not empty-table subtyping. If the target
+domain has an exact closed producer representation at the empty table,
+the bridge's domain and result obligations separate at an actual argument. -/
+theorem greatest_producer_rigid_call_ceiling_exact (s : MonoTy) (call : CallProfile)
+    (head : callProfile s = some call) (live : producerHeads s ≠ some [])
+    (input : Demand) (actual upper : MonoTy)
+    (paired : ∀ k q, Probe.holdsAt CastTable.empty k input q ↔
+      Probe.holdsAt CastTable.empty k actual q) :
+    Subtype (greatestProducerView s) (.arrow input upper) ↔
+      Accepts CastTable.empty actual call.formal ∧ Subtype (greatestProducerView call.output) upper := by
+  let callable : MonoTy := .arrow (mirrorLeast call.formal) (greatestProducerView call.output)
+  have into : Subtype (greatestProducerView s) callable :=
+    FunctionOrder.subtype_of_probes (fun c k q =>
+      (greatest_producer_callable_observations s call head live c k q).mpr)
+  have out : Subtype callable (greatestProducerView s) :=
+    FunctionOrder.subtype_of_probes (fun c k q =>
+      (greatest_producer_callable_observations s call head live c k q).mp)
+  have same : Subtype (greatestProducerView s) (.arrow input upper) ↔
+      Subtype callable (.arrow input upper) :=
+    ⟨Order.subtype_trans out,Order.subtype_trans into⟩
+  rw [same,show callable = .arrow (mirrorLeast call.formal) (greatestProducerView call.output) from rfl,
+    ArrowOrderExact.rigid_domain_iff _ _ _ _ _ paired]
+  refine and_congr_left fun _ => ?_
+  constructor
+  · intro correct k q need
+    exact correct k q ((least_has_exact_mirror call.formal _ k q).mp
+      ((canonical_least call.formal).1 k q need))
+  · intro correct k q need
+    exact (canonical_least call.formal).2 actual correct CastTable.empty k q
+      ((least_has_exact_mirror call.formal _ k q).mpr need)
+
+#print axioms greatest_producer_callable_observations
+#print axioms greatest_producer_rigid_call_ceiling_exact
+
 private theorem bridge_call_output_exact (s : MonoTy) (call : CallProfile)
     (head : callProfile s = some call) (live : producerHeads s ≠ some [])
     (target : MonoTy) :
     Subtype (greatestProducerView s) (.arrow .never target) ↔
     Subtype (greatestProducerView call.output) target := by
-  have best := canonical_greatest s
-  have shape := greatest_demand_for_calls s call head live _ _
-    (canonical_least call.formal) (canonical_greatest call.output)
-  let callable : MonoTy := .arrow (mirrorLeast call.formal) (greatestProducerView call.output)
-  have exactObs (c : CastTable) (k : Nat) (q : Probe) :
-      Probe.holdsAt c k (greatestProducerView s) q ↔ Probe.holdsAt c k callable q :=
-    (greatest_producer_view_exact s c k q).trans
-      (Iff.trans ⟨shape.2 _ best.1 c k q,best.2 _ shape.1 c k q⟩
-        (mirror_call_observations _ _ _ _ _).symm)
-  have into : Subtype (greatestProducerView s) callable :=
-    FunctionOrder.subtype_of_probes (fun c k q => (exactObs c k q).mpr)
-  have out : Subtype callable (greatestProducerView s) :=
-    FunctionOrder.subtype_of_probes (fun c k q => (exactObs c k q).mp)
-  constructor
-  · intro cmp
-    exact FunctionOrder.sub_arrow_result (Order.subtype_trans out cmp)
-  · intro cmp
-    exact Order.subtype_trans into (Order.subtype_trans
-      (FunctionOrder.arrow_domain _ (fun k q _ => FunctionOrder.neverProbe _ k q))
-      (FunctionOrder.arrow_result cmp .never))
+  have equal (k : Nat) (q : Probe) :
+      Probe.holdsAt CastTable.empty k (.never : Demand) q ↔
+        Probe.holdsAt CastTable.empty k (.never : MonoTy) q :=
+    ⟨fun _ => FunctionOrder.neverProbe _ _ _,fun _ => FunctionOrder.neverProbe _ _ _⟩
+  have checked := greatest_producer_rigid_call_ceiling_exact s call head live .never .never target equal
+  exact ⟨fun yes => (checked.mp yes).2,fun yes => checked.mpr ⟨Order.never_accepts_all_demands _ _,yes⟩⟩
 
 private def joinedWritten {n : Nat} : List (Ty (Fin n) .producer) → Ty (Fin n) .producer
   | [] => .never
