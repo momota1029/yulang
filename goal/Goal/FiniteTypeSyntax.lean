@@ -19400,31 +19400,31 @@ theorem anchor_sound {n : Nat} (f : Fact n) (i : Fin n) (a : Assignment n)
     rw [P]
     exact fun k q _ => FunctionOrder.neverProbe _ k _
 
-private def init {n : Nat} (rows : List (Fact n)) (i : Fin n) : Bool :=
-  rows.any fun f => (anchor f).isNone && (ProducerCut.writtenKeys f).contains i.val
+private def initBy {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) (i : Fin n) : Bool :=
+  rows.any fun f => (pick f).isNone && (ProducerCut.writtenKeys f).contains i.val
 
 /-- Read edges backwards: a variable is protected whenever permitting
 bottom would change a retained row; a retained anchored row propagates
 protection from its anchor to each variable used by the row. -/
-private def arcs {n : Nat} (rows : List (Fact n)) : List (Fin n × Fin n) :=
+private def arcsBy {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) : List (Fin n × Fin n) :=
   rows.flatMap fun f =>
-    match anchor f with
+    match pick f with
     | none => []
     | some i => ((List.finRange n).filter fun j => (ProducerCut.writtenKeys f).contains j.val).map fun j => (j,i)
 
-private def seed {n : Nat} (rows : List (Fact n)) (i : Fin n) : List Demand :=
-  if init rows i then [.int] else []
+private def seedBy {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) (i : Fin n) : List Demand :=
+  if initBy pick rows i then [.int] else []
 
-def blockedSlots {n : Nat} (rows : List (Fact n)) : Fin n → Bool :=
-  let table := directClosure (arcs rows) (seed rows)
+private def blockedSlotsBy {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) : Fin n → Bool :=
+  let table := directClosure (arcsBy pick rows) (seedBy pick rows)
   fun i => relayMarkerPresent table i .int
 
-private theorem protected_exact {n : Nat} (rows : List (Fact n)) (i : Fin n) :
-    blockedSlots rows i = true ↔
-      ∃ j, DirectReaches (fun u v => (u,v) ∈ arcs rows) i j ∧ init rows j = true := by
-  rw [blockedSlots,relay_marker_present_exact]
-  have move : (i,.int) ∈ directClosure (arcs rows) (seed rows) ↔
-      Ty.int ∈ directNeeds (arcs rows) (seed rows) i := by
+private theorem protected_exact_by {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) (i : Fin n) :
+    blockedSlotsBy pick rows i = true ↔
+      ∃ j, DirectReaches (fun u v => (u,v) ∈ arcsBy pick rows) i j ∧ initBy pick rows j = true := by
+  rw [blockedSlotsBy,relay_marker_present_exact]
+  have move : (i,.int) ∈ directClosure (arcsBy pick rows) (seedBy pick rows) ↔
+      Ty.int ∈ directNeeds (arcsBy pick rows) (seedBy pick rows) i := by
     constructor
     · intro seen
       exact List.mem_filterMap.mpr ⟨(i,.int),seen,by simp⟩
@@ -19440,51 +19440,72 @@ private theorem protected_exact {n : Nat} (rows : List (Fact n)) (i : Fin n) :
   constructor
   · rintro ⟨j,walk,mark⟩
     refine ⟨j,walk,?_⟩
-    by_cases live : init rows j = true
+    by_cases live : initBy pick rows j = true
     · exact live
-    · simp [seed,live] at mark
+    · simp [seedBy,live] at mark
   · rintro ⟨j,walk,initial⟩
-    exact ⟨j,walk,by simp [seed,initial]⟩
+    exact ⟨j,walk,by simp [seedBy,initial]⟩
 
-def kept {n : Nat} (rows : List (Fact n)) : List (Fact n) :=
-  rows.filter fun f => (anchor f).elim true (blockedSlots rows)
+def keptBy {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) : List (Fact n) :=
+  rows.filter fun f => (pick f).elim true (blockedSlotsBy pick rows)
 
-private theorem still_protected {n : Nat} (rows : List (Fact n)) (f : Fact n)
-    (keep : f ∈ kept rows) (j : Fin n) (reads : j.val ∈ ProducerCut.writtenKeys f) :
-    blockedSlots rows j = true := by
+private theorem still_protected_by {n : Nat} (pick : Fact n → Option (Fin n)) (rows : List (Fact n)) (f : Fact n)
+    (keep : f ∈ keptBy pick rows) (j : Fin n) (reads : j.val ∈ ProducerCut.writtenKeys f) :
+    blockedSlotsBy pick rows j = true := by
   obtain ⟨given,rule⟩ := List.mem_filter.mp keep
-  cases holds : anchor f with
+  cases holds : pick f with
   | none =>
-    apply (protected_exact rows j).mpr
+    apply (protected_exact_by pick rows j).mpr
     exact ⟨j,.reflexive j,List.any_eq_true.mpr ⟨f,given,by simp [holds,reads]⟩⟩
   | some i =>
-    have touch : (j,i) ∈ arcs rows := by
+    have touch : (j,i) ∈ arcsBy pick rows := by
       apply List.mem_flatMap.mpr
       exact ⟨f,given,by simp [holds,reads]⟩
-    have h : blockedSlots rows i = true := by simpa [holds] using rule
-    obtain ⟨finish,walk,start⟩ := (protected_exact rows i).mp h
-    exact (protected_exact rows j).mpr ⟨finish,.step touch walk,start⟩
+    have h : blockedSlotsBy pick rows i = true := by simpa [holds] using rule
+    obtain ⟨finish,walk,start⟩ := (protected_exact_by pick rows i).mp h
+    exact (protected_exact_by pick rows j).mpr ⟨finish,.step touch walk,start⟩
+
+
+def restoreBy {n : Nat} (pick : Fact n → Option (Fin n)) (fill : Assignment n)
+    (rows : List (Fact n)) (a : Assignment n) : Assignment n :=
+  ProducerCut.reassign (blockedSlotsBy pick rows) fill a
+
+theorem restore_model_by {n : Nat} (pick : Fact n → Option (Fin n)) (fill : Assignment n)
+    (fillValid : Intro.Compatible fill)
+    (automatic : ∀ (f : Fact n) i (a : Assignment n), pick f = some i →
+      (∀ p, a p i = fill p i) → f.holds a)
+    (rows : List (Fact n)) (a : Assignment n) (compatible : Intro.Compatible a)
+    (valid : ConstraintLanguage.Model (keptBy pick rows) a) :
+    Intro.Compatible (restoreBy pick fill rows a) ∧ ConstraintLanguage.Model rows (restoreBy pick fill rows a) := by
+  refine ⟨ProducerCut.reassign_compatible _ _ _ fillValid compatible,?_⟩
+  intro f inRows
+  by_cases remain : f ∈ keptBy pick rows
+  · apply (ProducerCut.agrees f a _ ?_).mp (valid f remain)
+    intro i read p
+    simp [restoreBy,ProducerCut.reassign,still_protected_by pick rows f remain i read]
+  · cases hit : pick f with
+    | none => exact False.elim (remain (List.mem_filter.mpr ⟨inRows,by simp [hit]⟩))
+    | some i =>
+      have away : blockedSlotsBy pick rows i = false := by
+        cases result : blockedSlotsBy pick rows i
+        · rfl
+        · exact False.elim (remain (List.mem_filter.mpr ⟨inRows,by simp [hit,result]⟩))
+      exact automatic f i _ hit (fun p => by simp [restoreBy,ProducerCut.reassign,away])
+
+def blockedSlots {n : Nat} (rows : List (Fact n)) : Fin n → Bool :=
+  blockedSlotsBy anchor rows
+
+def kept {n : Nat} (rows : List (Fact n)) : List (Fact n) :=
+  keptBy anchor rows
 
 def restore {n : Nat} (rows : List (Fact n)) (a : Assignment n) : Assignment n :=
-  ProducerCut.reassign (blockedSlots rows) (fun _ _ => .never) a
+  restoreBy anchor (fun _ _ => .never) rows a
 
 theorem restore_model {n : Nat} (rows : List (Fact n)) (a : Assignment n)
     (compatible : Intro.Compatible a) (validated : ConstraintLanguage.Model (kept rows) a) :
-    Intro.Compatible (restore rows a) ∧ ConstraintLanguage.Model rows (restore rows a) := by
-  refine ⟨ProducerCut.reassign_compatible _ _ _ (fun _ c k q _ => FunctionOrder.neverProbe c k q) compatible,?_⟩
-  intro f inRows
-  by_cases remain : f ∈ kept rows
-  · apply (ProducerCut.agrees f a _ ?_).mp (validated f remain)
-    intro i read p
-    simp [restore,ProducerCut.reassign,still_protected rows f remain i read]
-  · cases hit : anchor f with
-    | none => exact False.elim (remain (List.mem_filter.mpr ⟨inRows,by simp [hit]⟩))
-    | some i =>
-      have away : blockedSlots rows i = false := by
-        cases result : blockedSlots rows i
-        · rfl
-        · exact False.elim (remain (List.mem_filter.mpr ⟨inRows,by simp [hit,result]⟩))
-      exact anchor_sound f i _ hit (fun p => by simp [restore,ProducerCut.reassign,away])
+    Intro.Compatible (restore rows a) ∧ ConstraintLanguage.Model rows (restore rows a) :=
+  restore_model_by anchor (fun _ _ => .never)
+    (fun _ c k q _ => FunctionOrder.neverProbe c k q) anchor_sound rows a compatible validated
 
 theorem satisfiable_iff {n : Nat} (rows : List (Fact n)) :
     WrittenSatisfiable (kept rows) ↔ WrittenSatisfiable rows := by
@@ -19495,6 +19516,107 @@ theorem satisfiable_iff {n : Nat} (rows : List (Fact n)) :
     exact ⟨a,ok,fun f h => valid f (List.mem_filter.mp h).1⟩
 
 end BottomCut
+
+/- Dual erasure: a written endpoint set to top makes these rows
+automatic. Global backward protection is shared with bottom erasure,
+so a mutually unpressured component can be erased at once. -/
+namespace TopCut
+
+def anchor {n : Nat} : Fact n → Option (Fin n)
+  | .below _ (.param i) | .emptyBelow _ (.param i) | .accepts _ (.param i)
+  | .observes _ (.param i) | .domain (.param i) _ | .emptyDomain (.param i) _ => some i
+  | _ => none
+
+private theorem any_producer_included {p : Polarity} (t : Ty Empty p)
+    (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.any : MonoTy) q → Probe.holdsAt c k t q := by
+  intro h
+  cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | cases h
+
+private theorem anchor_sound {n : Nat} (f : Fact n) (i : Fin n) (a : Assignment n)
+    (found : anchor f = some i) (top : ∀ p, a p i = .any) : f.holds a := by
+  have P := top .producer
+  have D := top .demand
+  cases f <;> simp only [anchor] at found
+  case below l r =>
+    cases r <;> cases found
+    change Subtype (l.subst a) (a .producer i)
+    rw [P]
+    exact FunctionOrder.subtype_of_probes (any_included _)
+  case emptyBelow l r =>
+    cases r <;> cases found
+    change ∀ d, Accepts CastTable.empty (a .producer i) d → Accepts CastTable.empty (l.subst a) d
+    rw [P]
+    exact (FunctionOrder.subtype_of_probes (any_included (l.subst a))) CastTable.empty
+  case atomicFrom => contradiction
+  case accepts l r =>
+    cases r <;> cases found
+    change Accepts CastTable.empty (l.subst a) (a .demand i)
+    rw [D]
+    exact FunctionOrder.acceptsAny _ _
+  case observes l r =>
+    cases r <;> cases found
+    change ∀ c k q, Probe.holdsAt c k (a .producer i) q → Probe.holdsAt c k (l.subst a) q
+    rw [P]
+    exact any_producer_included _
+  case domain l r =>
+    cases l <;> cases found
+    change ArrowOrderExact.DomainOrder (a .demand i) (r.subst a)
+    rw [D]
+    exact ((ArrowOrderExact.subtype_iff .any (r.subst a) .unit .unit).mp
+      (FunctionOrder.arrow_domain .unit (any_included _ _))).1
+  case emptyDomain l r =>
+    cases l <;> cases found
+    change ∀ v, Accepts CastTable.empty v (r.subst a) → Accepts CastTable.empty v (a .demand i)
+    rw [D]
+    exact fun v _ => FunctionOrder.acceptsAny _ _
+  case callArgument => contradiction
+  case callOutput => contradiction
+
+def kept {n : Nat} (rows : List (Fact n)) : List (Fact n) :=
+  BottomCut.keptBy anchor rows
+
+def restore {n : Nat} (rows : List (Fact n)) (a : Assignment n) : Assignment n :=
+  BottomCut.restoreBy anchor (fun _ _ => .any) rows a
+
+theorem restore_model {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (ok : Intro.Compatible a) (valid : ConstraintLanguage.Model (kept rows) a) :
+    Intro.Compatible (restore rows a) ∧ ConstraintLanguage.Model rows (restore rows a) :=
+  BottomCut.restore_model_by anchor (fun _ _ => .any)
+    (fun _ => any_producer_included (.any : Demand)) anchor_sound rows a ok valid
+
+theorem satisfiable_iff {n : Nat} (rows : List (Fact n)) :
+    WrittenSatisfiable (kept rows) ↔ WrittenSatisfiable rows := by
+  constructor
+  · rintro ⟨a,ok,valid⟩
+    exact ⟨restore rows a,restore_model rows a ok valid⟩
+  · rintro ⟨a,ok,valid⟩
+    exact ⟨a,ok,fun f h => valid f (List.mem_filter.mp h).1⟩
+
+end TopCut
+
+/-- One front of the common solver: erase the two supported extremes
+before propagating or relaying, and retain their model restorations. -/
+def extremeRows {n : Nat} (fs : List (Fact n)) : List (Fact n) :=
+  TopCut.kept (BottomCut.kept fs)
+
+def extremeRestore {n : Nat} (fs : List (Fact n)) (a : Assignment n) : Assignment n :=
+  BottomCut.restore fs (TopCut.restore (BottomCut.kept fs) a)
+
+theorem extreme_rows_exact {n : Nat} (fs : List (Fact n)) :
+    WrittenSatisfiable (extremeRows fs) ↔ WrittenSatisfiable fs :=
+  (TopCut.satisfiable_iff _).trans (BottomCut.satisfiable_iff _)
+
+theorem extreme_restore_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (good : Intro.Compatible a) (model : ConstraintLanguage.Model (extremeRows fs) a) :
+    Intro.Compatible (extremeRestore fs a) ∧ ConstraintLanguage.Model fs (extremeRestore fs a) := by
+  obtain ⟨ok,valid⟩ := TopCut.restore_model _ _ good model
+  exact BottomCut.restore_model _ _ ok valid
+
+#print axioms extremeRows
+#print axioms extreme_rows_exact
+#print axioms extreme_restore_sound
+
 
 namespace DemandRelay
 
@@ -20441,13 +20563,34 @@ private theorem decide_relay_domains_exact {n : Nat} (rows : List (Fact n)) (ans
     exact (decide_prepared_domains_exact _ _ checked).trans
       ((flatten_satisfiable _).trans (relay_reduce_exact _))
 
+/-- Keep every definite answer of the existing pipeline. On its
+unreadable residual, erase the additional top-anchored components and
+send the equivalent rows to the exact same solver. -/
+private def decideExtremes {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  (decideRelayDomains (BottomCut.kept rows)).orElse (fun _ => decideRelayDomains (extremeRows rows))
+
+private theorem decide_extremes_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
+    (read : decideExtremes rows = some answer) : answer = true ↔ WrittenSatisfiable rows := by
+  cases first : decideRelayDomains (BottomCut.kept rows) with
+  | some _ =>
+    exact (decide_relay_domains_exact _ _ (by simpa [decideExtremes,first] using read)).trans
+      (BottomCut.satisfiable_iff _)
+  | none =>
+    exact (decide_relay_domains_exact _ _ (by simpa [decideExtremes,first] using read)).trans
+      (extreme_rows_exact _)
+
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  decideRelayDomains (BottomCut.kept (fs.flatMap expand))
+  decideExtremes (fs.flatMap expand)
+
+theorem decide_normalized_facts_preserves_definite {n : Nat} (fs : List (Fact n)) (answer : Bool)
+    (earlier : decideRelayDomains (BottomCut.kept (fs.flatMap expand)) = some answer) :
+    decideNormalizedFacts fs = some answer := by
+  simp [decideNormalizedFacts,decideExtremes,earlier]
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
-  (decide_relay_domains_exact _ _ read).trans ((BottomCut.satisfiable_iff _).trans (flatten_satisfiable fs))
+  (decide_extremes_exact _ _ read).trans (flatten_satisfiable fs)
 
 private def nativeWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) := do
   let rows ← readLowerRows fs
@@ -20761,29 +20904,57 @@ private theorem relay_witness_present {n : Nat} (rows : List (Fact n))
       simpa [decideRelayDomains,first] using yes
     simpa [relayWitness,first,Option.isSome_map] using prepared_witness_present _ read
 
+private def extremeWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+  match decideRelayDomains (BottomCut.kept rows) with
+  | some _ => (relayWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
+  | none => (relayWitness (extremeRows rows)).map (extremeRestore rows)
+
+private theorem extreme_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (read : extremeWitness rows = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  cases first : decideRelayDomains (BottomCut.kept rows) with
+  | some _ =>
+    cases got : relayWitness (BottomCut.kept rows) with
+    | none => simp [extremeWitness,first,got] at read
+    | some inner =>
+      have eq : BottomCut.restore rows inner = a := by simpa [extremeWitness,first,got] using read
+      subst a
+      obtain ⟨ok,valid⟩ := relay_witness_sound _ _ got
+      exact BottomCut.restore_model _ _ ok valid
+  | none =>
+    cases got : relayWitness (extremeRows rows) with
+    | none => simp [extremeWitness,first,got] at read
+    | some inner =>
+      have eq : extremeRestore rows inner = a := by simpa [extremeWitness,first,got] using read
+      subst a
+      obtain ⟨ok,valid⟩ := relay_witness_sound _ _ got
+      exact extreme_restore_sound _ _ ok valid
+
+private theorem extreme_witness_present {n : Nat} (rows : List (Fact n))
+    (read : decideExtremes rows = some true) : (extremeWitness rows).isSome = true := by
+  cases first : decideRelayDomains (BottomCut.kept rows) with
+  | some _ =>
+    have known : decideRelayDomains (BottomCut.kept rows) = some true := by
+      simpa [decideExtremes,first] using read
+    simpa [extremeWitness,first,Option.isSome_map] using relay_witness_present _ known
+  | none =>
+    have known : decideRelayDomains (extremeRows rows) = some true := by
+      simpa [decideExtremes,first] using read
+    simpa [extremeWitness,first,Option.isSome_map] using relay_witness_present _ known
+
 def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
-  let rows := fs.flatMap expand
-  (relayWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
+  extremeWitness (fs.flatMap expand)
 
 theorem witness_normalized_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
     (read : witnessNormalizedFacts fs = some a) :
     Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
-  unfold witnessNormalizedFacts at read
-  cases got : relayWitness (BottomCut.kept (fs.flatMap expand)) with
-  | none => simp [got] at read
-  | some external =>
-    have eq : BottomCut.restore (fs.flatMap expand) external = a := by
-      simpa [got] using read
-    subst a
-    have ⟨compatible,valid⟩ := relay_witness_sound _ _ got
-    obtain ⟨here,holds⟩ := BottomCut.restore_model _ _ compatible valid
-    exact ⟨here,(expand_rows_exact _ _).mp holds⟩
+  obtain ⟨ok,valid⟩ := extreme_witness_sound (fs.flatMap expand) a read
+  exact ⟨ok,(expand_rows_exact _ _).mp valid⟩
 
 theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
     (yes : decideNormalizedFacts fs = some true) :
     (witnessNormalizedFacts fs).isSome = true := by
-  have ok := relay_witness_present _ yes
-  simpa [witnessNormalizedFacts,Option.isSome_map] using ok
+  exact extreme_witness_present (fs.flatMap expand) yes
 
 #print axioms restoreLowerFacts
 #print axioms witnessNormalizedFacts
