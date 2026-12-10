@@ -19610,7 +19610,7 @@ def edges {n : Nat} (fs : List (Fact n)) : List (Fin n × Fin n) :=
     | _, _ => none
 
 def seeds {n : Nat} (fs : List (Fact n)) (j : Fin n) : List Demand :=
-  if fs.any (fun f => (BottomCut.anchor f).isNone && TopCut.anchor f == some j)
+  if fs.any (fun f => (BottomCut.anchor f).isNone && (TopCut.anchor f).any (fun i => Nat.beq i.val j.val))
   then [.int] else []
 
 def forcedTop {n : Nat} (fs : List (Fact n)) : Fin n → Bool :=
@@ -19673,6 +19673,13 @@ private theorem forced_top_exact {n : Nat} (fs : List (Fact n)) (j : Fin n) :
       exact seen
     · simp [yes] at look
 
+private theorem top_choice_iff {n : Nat} (f : Fact n) (j : Fin n) :
+    (TopCut.anchor f).any (fun i => Nat.beq i.val j.val) = true ↔
+      TopCut.anchor f = some j := by
+  cases found : TopCut.anchor f with
+  | none => simp
+  | some i => simp [Fin.ext_iff]
+
 private theorem seed_iff {n : Nat} (fs : List (Fact n)) (i : Fin n) :
     (.int : Demand) ∈ seeds fs i ↔
       ∃ f ∈ fs, BottomCut.anchor f = none ∧ TopCut.anchor f = some i := by
@@ -19680,7 +19687,7 @@ private theorem seed_iff {n : Nat} (fs : List (Fact n)) (i : Fin n) :
   split
   · rename_i hit
     have read := List.any_eq_true.mp hit
-    simpa only [List.mem_singleton, Bool.and_eq_true,Option.isNone_iff_eq_none,beq_iff_eq,true_iff] using read
+    simpa only [List.mem_singleton, Bool.and_eq_true,Option.isNone_iff_eq_none,top_choice_iff,true_iff] using read
   · rename_i no
     simp only [List.not_mem_nil, false_iff]
     rintro ⟨f,used,bot,top⟩
@@ -19776,6 +19783,9 @@ theorem exact {n : Nat} (fs : List (Fact n)) : WrittenSatisfiable (kept fs) ↔ 
   · rintro ⟨a,ok,model⟩
     exact ⟨a,ok,fun f h => model f (List.mem_filter.mp h).1⟩
 
+#print axioms seeds
+#print axioms kept
+#print axioms guards_exact
 #print axioms restore_sound
 #print axioms exact
 
@@ -20769,9 +20779,21 @@ theorem mixed_extreme_restore_sound {n : Nat} (rows : List (Fact n)) (a : Assign
   obtain ⟨good,valid⟩ := MixedExtremes.restore_sound (extremeRows rows) a ok model
   exact extreme_restore_sound rows _ good valid
 
+private def mixedMakesProgress {n : Nat} (rows : List (Fact n)) : Bool :=
+  (mixedExtremeRows rows).length < (extremeRows rows).length
+
+private def decideMixed {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  if mixedMakesProgress rows then decideFlat (mixedExtremeRows rows) else none
+
+private theorem decide_mixed_progress {n : Nat} (rows : List (Fact n)) (v : Bool)
+    (read : decideMixed rows = some v) :
+    mixedMakesProgress rows = true ∧ decideFlat (mixedExtremeRows rows) = some v := by
+  cases e : mixedMakesProgress rows
+  · simp [decideMixed,e] at read
+  · exact ⟨rfl,by simpa [decideMixed,e] using read⟩
+
 private def decideExtremes {n : Nat} (rows : List (Fact n)) : Option Bool :=
-  (decideRelayDomains (BottomCut.kept rows)).orElse fun _ =>
-    (decideRelayDomains (extremeRows rows)).orElse fun _ => decideRelayDomains (mixedExtremeRows rows)
+  (decideRelayDomains (BottomCut.kept rows)).orElse (fun _ => decideRelayDomains (extremeRows rows))
 
 private theorem decide_extremes_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
     (read : decideExtremes rows = some answer) : answer = true ↔ WrittenSatisfiable rows := by
@@ -20780,13 +20802,8 @@ private theorem decide_extremes_exact {n : Nat} (rows : List (Fact n)) (answer :
     exact (decide_relay_domains_exact _ _ (by simpa [decideExtremes,first] using read)).trans
       (BottomCut.satisfiable_iff _)
   | none =>
-    cases next : decideRelayDomains (extremeRows rows) with
-    | some _ =>
-      exact (decide_relay_domains_exact _ _ (by simpa [decideExtremes,first,next] using read)).trans
-        (extreme_rows_exact _)
-    | none =>
-      exact (decide_relay_domains_exact _ _ (by simpa [decideExtremes,first,next] using read)).trans
-        (mixed_extreme_rows_exact _)
+    exact (decide_relay_domains_exact _ _ (by simpa [decideExtremes,first] using read)).trans
+      (extreme_rows_exact _)
 
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
   decideExtremes (fs.flatMap expand)
@@ -21113,13 +21130,48 @@ private theorem relay_witness_present {n : Nat} (rows : List (Fact n))
       simpa [decideRelayDomains,first] using yes
     simpa [relayWitness,first,Option.isSome_map] using prepared_witness_present _ read
 
+/-- Run the joint cut only after a full existing verdict is unavailable.
+Use the same exact flat signed worklist on the strictly reduced remainder. -/
+def decideMixedFacts {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  decideMixed (rows.flatMap expand)
+
+theorem decide_mixed_facts_exact {n : Nat} (rows : List (Fact n)) (v : Bool)
+    (read : decideMixedFacts rows = some v) :
+    v = true ↔ WrittenSatisfiable rows :=
+  (decide_flat_exact _ _ (decide_mixed_progress _ _ read).2).trans
+    ((mixed_extreme_rows_exact _).trans (flatten_satisfiable rows))
+
+def witnessMixedFacts {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+  let expanded := rows.flatMap expand
+  if mixedMakesProgress expanded then
+    (flatWitness (mixedExtremeRows expanded)).map (mixedExtremeRestore expanded)
+  else none
+
+theorem witness_mixed_facts_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (read : witnessMixedFacts rows = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  let fs := rows.flatMap expand
+  by_cases yes : mixedMakesProgress fs = true
+  · cases found : flatWitness (mixedExtremeRows fs) with
+    | none => simp [witnessMixedFacts,fs,yes,found] at read
+    | some w =>
+      have eq : mixedExtremeRestore fs w = a := by simpa [witnessMixedFacts,fs,yes,found] using read
+      subst a
+      obtain ⟨good,holds⟩ := flat_witness_sound _ _ found
+      obtain ⟨ok,valid⟩ := mixed_extreme_restore_sound fs w good holds
+      exact ⟨ok,(expand_rows_exact _ _).mp valid⟩
+  · simp [witnessMixedFacts,fs,yes] at read
+
+theorem witness_mixed_facts_present {n : Nat} (rows : List (Fact n))
+    (read : decideMixedFacts rows = some true) : (witnessMixedFacts rows).isSome = true := by
+  obtain ⟨yes,out⟩ := decide_mixed_progress _ _ read
+  have actual := flat_witness_present _ out
+  simpa [witnessMixedFacts,yes,Option.isSome_map] using actual
+
 private def extremeWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
   match decideRelayDomains (BottomCut.kept rows) with
   | some _ => (relayWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
-  | none =>
-    match decideRelayDomains (extremeRows rows) with
-    | some _ => (relayWitness (extremeRows rows)).map (extremeRestore rows)
-    | none => (relayWitness (mixedExtremeRows rows)).map (mixedExtremeRestore rows)
+  | none => (relayWitness (extremeRows rows)).map (extremeRestore rows)
 
 private theorem extreme_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
     (read : extremeWitness rows = some a) :
@@ -21134,23 +21186,13 @@ private theorem extreme_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assi
       obtain ⟨ok,valid⟩ := relay_witness_sound _ _ got
       exact BottomCut.restore_model _ _ ok valid
   | none =>
-    cases next : decideRelayDomains (extremeRows rows) with
-    | some v =>
-      cases got : relayWitness (extremeRows rows) with
-      | none => simp [extremeWitness,first,next,got] at read
-      | some inner =>
-        have eq : extremeRestore rows inner = a := by simpa [extremeWitness,first,next,got] using read
-        subst a
-        obtain ⟨ok,valid⟩ := relay_witness_sound _ _ got
-        exact extreme_restore_sound _ _ ok valid
-    | none =>
-      cases got : relayWitness (mixedExtremeRows rows) with
-      | none => simp [extremeWitness,first,next,got] at read
-      | some inner =>
-        have eq : mixedExtremeRestore rows inner = a := by simpa [extremeWitness,first,next,got] using read
-        subst a
-        obtain ⟨ok,valid⟩ := relay_witness_sound _ _ got
-        exact mixed_extreme_restore_sound _ _ ok valid
+    cases got : relayWitness (extremeRows rows) with
+    | none => simp [extremeWitness,first,got] at read
+    | some inner =>
+      have eq : extremeRestore rows inner = a := by simpa [extremeWitness,first,got] using read
+      subst a
+      obtain ⟨ok,valid⟩ := relay_witness_sound _ _ got
+      exact extreme_restore_sound _ _ ok valid
 
 private theorem extreme_witness_present {n : Nat} (rows : List (Fact n))
     (read : decideExtremes rows = some true) : (extremeWitness rows).isSome = true := by
@@ -21160,15 +21202,9 @@ private theorem extreme_witness_present {n : Nat} (rows : List (Fact n))
       simpa [decideExtremes,first] using read
     simpa [extremeWitness,first,Option.isSome_map] using relay_witness_present _ known
   | none =>
-    cases next : decideRelayDomains (extremeRows rows) with
-    | some v =>
-      have known : decideRelayDomains (extremeRows rows) = some true := by
-        simpa [decideExtremes,first,next] using read
-      simpa [extremeWitness,first,next,Option.isSome_map] using relay_witness_present _ known
-    | none =>
-      have known : decideRelayDomains (mixedExtremeRows rows) = some true := by
-        simpa [decideExtremes,first,next] using read
-      simpa [extremeWitness,first,next,Option.isSome_map] using relay_witness_present _ known
+    have known : decideRelayDomains (extremeRows rows) = some true := by
+      simpa [decideExtremes,first] using read
+    simpa [extremeWitness,first,Option.isSome_map] using relay_witness_present _ known
 
 def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
   extremeWitness (fs.flatMap expand)
@@ -21191,6 +21227,25 @@ theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
 
 def decideDirect (s : Scheme) : Option Bool :=
   decideNormalizedFacts (facts s)
+
+def decideMixedDirect (s : Scheme) : Option Bool :=
+  decideMixedFacts (facts s)
+
+theorem decide_mixed_direct_exact (s : Scheme) (answer : Bool) (read : decideMixedDirect s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  rw [decide_mixed_facts_exact _ _ read]
+  constructor
+  · rintro ⟨a,_,valid⟩
+    exact ⟨s.body.subst a,(instance_exact _ _).mpr ⟨a,valid,rfl⟩⟩
+  · rintro ⟨t,existsInst⟩
+    obtain ⟨a,valid,_⟩ := (instance_exact _ _).mp existsInst
+    exact ⟨a,((model_exact _ _).mp valid).1,valid⟩
+
+#print axioms decideMixedDirect
+#print axioms decide_mixed_direct_exact
+#print axioms witnessMixedFacts
+#print axioms witness_mixed_facts_sound
+#print axioms witness_mixed_facts_present
 
 theorem decide_direct_exact (s : Scheme) (answer : Bool) (read : decideDirect s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
@@ -21379,7 +21434,7 @@ private def resolveWrittenOutput {n : Nat} (s prepared : Scheme) : Option (Outpu
   | none =>
     match signedOutputDecision s prepared with
     | some verdict => some verdict
-    | none => if detectsSaturatedClash s then some false else none
+    | none => if detectsSaturatedClash s then some false else SignedPressure.decideMixedDirect prepared
 
 /-- Read the residual into a constructive common graph. Direct signed
 bounds use the shared pressure closure; any remaining opaque structure
@@ -21417,7 +21472,9 @@ theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
         subst answer
         exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
           fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
-      · simp [checkWrittenOutputGraph,resolveWrittenOutput,h,signed,clash] at read
+      · have known : SignedPressure.decideMixedDirect (prepareOutputDecision s) = some answer := by
+          simpa [checkWrittenOutputGraph,resolveWrittenOutput,h,signed,clash] using read
+        exact (SignedPressure.decide_mixed_direct_exact _ _ known).trans (prepare_output_decision_exact s)
   | some g =>
     have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputGraph,resolveWrittenOutput,h] using read
     rw [← eq,check_output_network_exact g (prepareOutputDecision s).body]

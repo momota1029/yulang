@@ -731,6 +731,473 @@ private theorem structural_bridge_exact (s out : Scheme) (ready : structuralBrid
     · exact GraphFreeDemand.arrow_bridge_equisatisfiable s out
         (by simpa [structuralBridge,recordBridge,straight] using ready)
 
+section RelaySupport
+open GraphFreeDemand SharedRecordCertificate
+open GroundedPort (boundKeys)
+
+def boundRefs {n : Nat} (fs : List (Bound (Fin n))) : List Nat :=
+  fs.flatMap boundKeys
+
+private theorem read_field_ref {n : Nat} {p : Polarity} (fs : RecordTy (Fin n) p)
+    (l : Nat) (x : Ty (Fin n) p) (got : readField fs l = some x) :
+    keys x ⊆ rowKeys fs := by
+  revert l x got
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ row => ∀ l x, readField row l = some x → keys x ⊆ rowKeys row)
+    (t := fs)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p l x got; simp [readField] at got
+  case cons =>
+    intro p k t rest _ ih l x got
+    by_cases atRoot : k = l
+    · have same : t = x := Option.some.inj (by simpa [readField,atRoot] using got)
+      subst t
+      exact fun _ use => List.mem_append_left _ use
+    · have nested : readField rest l = some x := by simpa [readField,atRoot] using got
+      exact fun _ use => List.mem_append_right _ (ih l x nested use)
+
+private theorem field_clause_refs {n : Nat} (source target : RecordTy (Fin n) .producer)
+    (l : Nat) : boundKeys (GraphStructural.fieldClause source target l) ⊆ rowKeys source ++ rowKeys target := by
+  intro j used
+  cases wanted : readField target l with
+  | none => simp [GraphStructural.fieldClause,wanted,boundKeys,keys] at used
+  | some need =>
+    cases has : readField source l with
+    | none => simp [GraphStructural.fieldClause,wanted,has,GraphStructural.missing,boundKeys,keys,rowKeys] at used
+    | some give =>
+      have mem : j ∈ keys give ++ keys need := by
+        simpa [GraphStructural.fieldClause,wanted,has,boundKeys] using used
+      exact (List.mem_append.mp mem).elim
+        (fun got => List.mem_append_left _ (read_field_ref _ _ _ has got))
+        (fun got => List.mem_append_right _ (read_field_ref _ _ _ wanted got))
+
+private theorem field_check_refs {n : Nat} (source : RecordTy (Fin n) .producer)
+    (target : RecordTy (Fin n) .demand) (l : Nat) :
+    boundKeys (GraphDemandStructure.fieldCheck source target l) ⊆ rowKeys source ++ rowKeys target := by
+  intro j used
+  cases wanted : readField target l with
+  | none => simp [GraphDemandStructure.fieldCheck,wanted,boundKeys,keys] at used
+  | some need =>
+    cases has : readField source l with
+    | none => simp [GraphDemandStructure.fieldCheck,wanted,has,GraphDemandStructure.missing,boundKeys,keys,rowKeys] at used
+    | some give =>
+      have mem : j ∈ keys give ++ keys need := by
+        simpa [GraphDemandStructure.fieldCheck,wanted,has,boundKeys] using used
+      exact (List.mem_append.mp mem).elim
+        (fun got => List.mem_append_left _ (read_field_ref _ _ _ has got))
+        (fun got => List.mem_append_right _ (read_field_ref _ _ _ wanted got))
+
+private theorem alternative_refs {n : Nat} (t u : Ty (Fin n) .producer)
+    (seen : u ∈ ProducerBranchBounds.alternatives t) : keys u ⊆ keys t := by
+  cases t with
+  | union p q =>
+    rcases List.mem_append.mp (by simpa only [ProducerBranchBounds.alternatives] using seen) with l | r
+    · exact fun _ use => List.mem_append_left _ (alternative_refs p u l use)
+    · exact fun _ use => List.mem_append_right _ (alternative_refs q u r use)
+  | _ =>
+    simp [ProducerBranchBounds.alternatives] at seen
+    subst u
+    exact fun _ used => used
+termination_by sizeOf t
+
+private theorem lift_closed_refs {n : Nat} {p : Polarity} (t : Ty Empty p) :
+    keys (MonomorphicCtor.liftClosed (α := Fin n) t) = [] := by
+  unfold MonomorphicCtor.liftClosed
+  apply Ty.rec (motive_1 := fun _ t =>
+      keys (t.subst (α := Empty) (β := Fin n) (fun _ x => x.elim)) = [])
+    (motive_2 := fun _ r =>
+      rowKeys (r.subst (α := Empty) (β := Fin n) (fun _ x => x.elim)) = []) (t := t)
+  all_goals intros <;> simp_all [Ty.subst,RecordTy.subst,keys,rowKeys]
+  case param => rename_i _ i; exact nomatch i
+
+private theorem demand_step_refs {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
+    (read : GraphDemandStructure.step b = some rows) (next : Bound (Fin n)) (seen : next ∈ rows) :
+    boundKeys next ⊆ boundKeys b := by
+  unfold GraphDemandStructure.step at read
+  split at read
+  · cases read
+    intro j used
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at seen
+    rcases seen with rfl | rfl <;> simp only [boundKeys,keys,List.mem_append] at used ⊢ <;> grind
+  · cases read
+    intro j used
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at seen
+    rcases seen with rfl | rfl
+    all_goals simp only [boundKeys,keys,List.mem_append] at used ⊢
+    · rcases used with arg | dom
+      · exact .inr (.inl arg)
+      · exact .inl (.inl dom)
+    · rcases used with result | output
+      · exact .inl (.inr result)
+      · exact .inr (.inr output)
+  · cases read
+    obtain ⟨label,_,rfl⟩ := List.mem_map.mp seen
+    exact field_check_refs _ _ label
+  · contradiction
+
+private theorem requirements_refs {n : Nat} (l r : Ty (Fin n) .demand)
+    (rs : List (Bound (Fin n))) (h : GraphArrowDomain.requirements l r = some rs)
+    (b : Bound (Fin n)) (m : b ∈ rs) : boundKeys b ⊆ keys l := by
+  cases seen : CloseWrittenType.close r with
+  | none => simp [GraphArrowDomain.requirements,seen] at h
+  | some v =>
+    cases plan : RecordDecision.domainPlan v with
+    | none => simp [GraphArrowDomain.requirements,seen,plan] at h
+    | some p =>
+      cases p with
+      | represented d =>
+        simp [GraphArrowDomain.requirements,seen,plan] at h
+        subst rs
+        simp at m
+        subst b
+        simp [boundKeys,lift_closed_refs]
+      | impossible =>
+        simp [GraphArrowDomain.requirements,seen,plan] at h
+        subst rs
+        simp at m
+      | atomic ds =>
+        cases rd : CloseWrittenType.close l with
+        | none => simp [GraphArrowDomain.requirements,seen,plan,rd] at h
+        | some ll =>
+          by_cases t : (RecordDecision.DomainPlan.atomic ds).check ll = true
+          · simp [GraphArrowDomain.requirements,seen,plan,rd,t] at h
+            subst rs
+            simp at m
+          · simp [GraphArrowDomain.requirements,seen,plan,rd,t] at h
+            subst rs
+            simp at m
+            subst b
+            change [] ⊆ keys l
+            exact List.nil_subset _
+
+private theorem branch_refs {n : Nat} (b u : Bound (Fin n))
+    (m : u ∈ ProducerBranchBounds.divide b) : boundKeys u ⊆ boundKeys b := by
+  cases b <;>
+    obtain ⟨t,inside,rfl⟩ := List.mem_map.mp m <;>
+    intro j used <;>
+    exact (List.mem_append.mp used).elim
+      (fun l => List.mem_append_left _ (alternative_refs _ _ inside l))
+      (fun r => List.mem_append_right _ r)
+
+private theorem structural_step_refs {n : Nat} (b : Bound (Fin n)) (rs : List (Bound (Fin n)))
+    (h : GraphStructural.step b = some rs) (u : Bound (Fin n)) (m : u ∈ rs) :
+    boundKeys u ⊆ boundKeys b := by
+  unfold GraphStructural.step at h
+  split at h
+  · cases h
+    obtain ⟨label,_,rfl⟩ := List.mem_map.mp m
+    exact field_clause_refs _ _ label
+  · rename_i l p r q
+    split at h
+    · cases h
+      simp at m
+      subst u
+      intro j used
+      simp only [boundKeys,keys,List.mem_append] at used ⊢
+      grind
+    · cases rq : GraphArrowDomain.requirements l r with
+      | none => simp [rq] at h
+      | some cs =>
+        have eq : .subtype p q :: cs = rs := by simpa [rq] using h
+        subst rs
+        rcases List.mem_cons.mp m with rfl | inside
+        · intro j used
+          simp only [boundKeys,keys,List.mem_append] at used ⊢
+          grind
+        · intro j used
+          exact List.mem_append_left _ (List.mem_append_left _ (requirements_refs l r cs rq _ inside used))
+  · cases h
+    exact branch_refs _ _ m
+  · cases h
+    exact branch_refs _ _ m
+  · exact demand_step_refs _ _ h _ m
+
+private theorem peel_refs {n : Nat} (k : Nat) (b u : Bound (Fin n))
+    (h : u ∈ GraphStructural.peel k b) : boundKeys u ⊆ boundKeys b := by
+  induction k generalizing b u with
+  | zero => simp [GraphStructural.peel] at h; subst u; exact fun _ used => used
+  | succ k ih =>
+    cases step : GraphStructural.step b with
+    | none => simp [GraphStructural.peel,step] at h; subst u; exact fun _ used => used
+    | some rows =>
+      have p : u ∈ rows.flatMap (GraphStructural.peel k) := by
+        simpa only [GraphStructural.peel,step] using h
+      obtain ⟨mid,found,child⟩ := List.mem_flatMap.mp p
+      exact fun _ used => structural_step_refs b rows step mid found (ih mid u child used)
+
+theorem expand_refs {n : Nat} (b u : Bound (Fin n)) (h : u ∈ GraphStructural.expand b) :
+    boundKeys u ⊆ boundKeys b := by
+  unfold GraphStructural.expand at h
+  split at h
+  · simp at h; subst u; exact fun _ used => used
+  · exact peel_refs _ _ _ h
+
+private theorem retain_subset {n : Nat} (rows kept : List (Bound (Fin n)))
+    (h : retain rows = some kept) : kept ⊆ rows := by
+  induction rows generalizing kept with
+  | nil => simp [retain] at h; subst kept; exact fun _ used => used
+  | cons r rs ih =>
+    cases visible : static r with
+    | none =>
+      cases next : retain rs with
+      | none => simp [retain,visible,next] at h
+      | some out =>
+        simp [retain,visible,next] at h
+        subst kept
+        intro b used
+        exact (List.mem_cons.mp used).elim (by intro eq; subst b; simp) (fun see => List.mem_cons_of_mem _ (ih _ next see))
+    | some answer =>
+      cases answer
+      · simp [retain,visible] at h
+      · exact fun b used => List.mem_cons_of_mem _ (ih _ (by simpa [retain,visible] using h) used)
+
+theorem view_refs {s t : Scheme} (h : view s = some t) : boundRefs t.bounds ⊆ boundRefs s.bounds := by
+  unfold view at h
+  cases reduced : retain (s.bounds.flatMap GraphStructural.expand) with
+  | none => simp [reduced] at h
+  | some rs =>
+    simp [reduced] at h
+    subst t
+    intro j used
+    obtain ⟨b,inRs,key⟩ := List.mem_flatMap.mp used
+    obtain ⟨orig,seen,child⟩ := List.mem_flatMap.mp (retain_subset _ _ reduced inRs)
+    exact List.mem_flatMap.mpr ⟨orig,seen,expand_refs _ _ child key⟩
+
+
+open GraphClosedCall
+
+private theorem written_read {n : Nat} (b : Bound (Fin n)) : written (GraphClosedCall.read b) = b := by
+  unfold GraphClosedCall.read
+  split <;> rfl
+
+private theorem mark_in_source {n : Nat} (c : Clause n) : marked c ⊆ boundKeys (written c) := by
+  cases c with
+  | call i d l r =>
+    intro j m
+    simp only [marked,written,boundKeys,keys,List.mem_append,List.mem_singleton] at m ⊢
+    rcases m with use | use | use
+    · exact .inl (.inl use)
+    · exact .inl (.inr use)
+    · exact .inr (.inr use)
+  | accept i p =>
+    intro j m
+    exact List.mem_append_left _ m
+  | raw b => cases b <;> exact fun _ m => m
+
+private theorem source_refs_of_blocked {n : Nat} (prog : List (Clause n)) :
+    blocked prog ⊆ boundRefs (prog.map written) := by
+  intro j use
+  obtain ⟨c,inProg,markedKey⟩ := List.mem_flatMap.mp use
+  exact List.mem_flatMap.mpr ⟨written c,List.mem_map.mpr ⟨c,inProg,rfl⟩,mark_in_source _ markedKey⟩
+
+private theorem reduced_refs_blocked {n : Nat} (prog : List (Clause n))
+    (c : Clause n) (h : c ∈ prog) (b : Bound (Fin n)) (got : b ∈ reducedClause prog c) :
+    boundKeys b ⊆ blocked prog := by
+  cases c with
+  | call i d l r =>
+    have every (j : Nat) (m : j ∈ keys d ++ (keys l ++ keys r)) : j ∈ blocked prog :=
+      List.mem_flatMap.mpr ⟨.call i d l r,h,m⟩
+    by_cases pin : i.val ∈ blocked prog
+    · simp [reducedClause,pin] at got
+      subst b
+      intro j use
+      simp only [written,boundKeys,keys,List.mem_append,List.mem_singleton] at use
+      rcases use with (inD | inL) | (eq | inR)
+      · exact every _ (List.mem_append_left _ inD)
+      · exact every _ (List.mem_append_right _ (List.mem_append_left _ inL))
+      · simpa [eq] using pin
+      · exact every _ (List.mem_append_right _ (List.mem_append_right _ inR))
+    · simp [reducedClause,pin] at got
+      subst b
+      intro j use
+      exact every _ (List.mem_append_right _ use)
+  | accept i p =>
+    have left (j : Nat) (m : j ∈ keys p) : j ∈ blocked prog :=
+      List.mem_flatMap.mpr ⟨.accept i p,h,m⟩
+    by_cases pin : i.val ∈ blocked prog
+    · simp [reducedClause,pin] at got
+      subst b
+      intro j use
+      rcases List.mem_append.mp use with hs | eq
+      · exact left _ hs
+      · simp only [keys,List.mem_singleton] at eq
+        simpa [eq] using pin
+    · have m : b ∈ (requirements prog i).map (fun d => Bound.accepts p d) := by
+        simpa [reducedClause,pin] using got
+      obtain ⟨d,needed,rfl⟩ := List.mem_map.mp m
+      obtain ⟨l,r,source⟩ := need_has_call prog i d needed
+      intro j use
+      rcases List.mem_append.mp use with inP | inD
+      · exact left _ inP
+      · exact List.mem_flatMap.mpr ⟨.call i d l r,source,List.mem_append_left _ inD⟩
+  | raw row =>
+    simp [reducedClause] at got
+    subst b
+    intro j use
+    refine List.mem_flatMap.mpr ⟨.raw row,h,?_⟩
+    cases row <;> exact use
+
+private theorem prepared_refs_blocked (s : Scheme) :
+    boundRefs (prepare s).bounds ⊆ blocked (s.bounds.map GraphClosedCall.read) := by
+  intro j use
+  obtain ⟨b,used,h⟩ := List.mem_flatMap.mp use
+  obtain ⟨c,inside,fromClause⟩ := List.mem_flatMap.mp used
+  exact reduced_refs_blocked _ c inside b fromClause h
+
+private theorem blocked_refs_source (s : Scheme) :
+    blocked (s.bounds.map GraphClosedCall.read) ⊆ boundRefs s.bounds := by
+  intro j use
+  have h := source_refs_of_blocked _ use
+  simpa [List.map_map,Function.comp_def,written_read] using h
+
+private theorem available_ref (s : Scheme) (active : GraphClosedCall.applicable s = true) :
+    ∃ j, j < s.parameters ∧ j ∈ boundRefs s.bounds ∧ j ∉ blocked (s.bounds.map GraphClosedCall.read) := by
+  obtain ⟨c,inProg,selected⟩ := List.any_eq_true.mp active
+  cases c with
+  | call i d l r =>
+    have lack : i.val ∉ blocked (s.bounds.map GraphClosedCall.read) := by simpa using selected
+    obtain ⟨old,seen,proven⟩ := List.mem_map.mp inProg
+    have h : written (.call i d l r) = old := by rw [← proven,written_read]
+    refine ⟨i.val,i.isLt,List.mem_flatMap.mpr ⟨old,seen,?_⟩,lack⟩
+    rw [← h]
+    simp [written,boundKeys,keys]
+  | accept => contradiction
+  | raw => contradiction
+
+def liveRefs (s : Scheme) : List Nat :=
+  (List.range s.parameters).filter (fun j => (boundRefs s.bounds).contains j)
+
+def refCount (s : Scheme) : Nat := (liveRefs s).length
+
+private theorem view_parameters (s t : Scheme) (step : view s = some t) :
+    t.parameters = s.parameters := by
+  unfold view at step
+  cases r : retain (s.bounds.flatMap GraphStructural.expand) with
+  | none => simp [r] at step
+  | some rows => simp [r] at step; subst t; rfl
+
+theorem relay_view_decreases (s t : Scheme) (active : GraphClosedCall.applicable s = true)
+    (step : view (prepare s) = some t) : refCount t < refCount s := by
+  let live := liveRefs s
+  let tail := liveRefs t
+  have sizeEq : t.parameters = s.parameters := view_parameters (prepare s) t step
+  obtain ⟨j,inRange,inS,gone⟩ := available_ref s active
+  have missing : j ∉ tail := by
+    intro used
+    have mem : j ∈ boundRefs t.bounds := by simpa [liveRefs,tail] using (List.mem_filter.mp used).2
+    exact gone (prepared_refs_blocked s (view_refs step mem))
+  have sub : tail ⊆ live.filter (· != j) := by
+    intro u h
+    have key : u ∈ boundRefs t.bounds := by simpa [liveRefs,tail] using (List.mem_filter.mp h).2
+    have range : u ∈ List.range s.parameters := by simpa [sizeEq,liveRefs,tail] using (List.mem_filter.mp h).1
+    have old := blocked_refs_source s (prepared_refs_blocked s (view_refs step key))
+    have diff : u ≠ j := by intro eq; subst u; exact missing h
+    exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨range,by simpa using old⟩,by simpa using diff⟩
+  have short : (live.filter (· != j)).length < live.length :=
+    List.length_filter_lt_length_iff_exists.mpr ⟨j,List.mem_filter.mpr ⟨List.mem_range.mpr inRange,by simpa using inS⟩,by simp⟩
+  exact Nat.lt_of_le_of_lt (List.Nodup.length_le_of_subset (List.nodup_range.filter _) sub) short
+
+#print axioms relay_view_decreases
+
+
+/-- The counter is not a work limit: each written step strictly removes a
+live slot, and zero live slots implies the relay is inactive. Keep the
+executable recursion structural; semantic termination proofs are separate. -/
+def relayWithinMeasure : Nat → Scheme → Option Scheme
+  | 0,s => some s
+  | k+1,s =>
+    if GraphClosedCall.applicable s then
+      match view (GraphClosedCall.prepare s) with
+      | none => none
+      | some next => relayWithinMeasure k next
+    else some s
+
+theorem relay_within_measure_exact (k : Nat) (s : Scheme) :
+    someModel (relayWithinMeasure k s) ↔ ∃ t, s.Instance t := by
+  induction k generalizing s with
+  | zero => exact Iff.rfl
+  | succ k ih =>
+    by_cases active : GraphClosedCall.applicable s = true
+    · have back := (structural_model (GraphClosedCall.prepare s)).trans
+        (GraphClosedCall.prepare_equisatisfiable s)
+      cases step : view (GraphClosedCall.prepare s) with
+      | none => simpa [relayWithinMeasure,active,step] using back
+      | some next =>
+        have preserved : (∃ t, next.Instance t) ↔ ∃ t, s.Instance t := by
+          simpa [step,someModel] using back
+        simpa [relayWithinMeasure,active,step] using (ih next).trans preserved
+    · simp [relayWithinMeasure,active,someModel]
+
+private theorem active_ref_pos (s : Scheme) (active : GraphClosedCall.applicable s = true) :
+    0 < refCount s := by
+  obtain ⟨i,inRange,used,_⟩ := available_ref s active
+  have existsRef : i ∈ liveRefs s :=
+    List.mem_filter.mpr ⟨List.mem_range.mpr inRange,by simpa using used⟩
+  exact List.length_pos_of_mem existsRef
+
+theorem relay_within_measure_quiescent (k : Nat) (s t : Scheme)
+    (enough : refCount s ≤ k) (seen : relayWithinMeasure k s = some t) :
+    GraphClosedCall.applicable t = false := by
+  induction k generalizing s t with
+  | zero =>
+    have eq : s = t := Option.some.inj seen
+    subst t
+    cases e : GraphClosedCall.applicable s
+    · rfl
+    · have above := active_ref_pos _ e
+      omega
+  | succ k ih =>
+    cases active : GraphClosedCall.applicable s
+    · have eq : s = t := by simpa [relayWithinMeasure,active] using seen
+      subst t
+      exact active
+    · cases step : view (GraphClosedCall.prepare s) with
+      | none => simp [relayWithinMeasure,active,step] at seen
+      | some next =>
+        have smaller := relay_view_decreases s next active step
+        exact ih next t (by omega) (by simpa [relayWithinMeasure,active,step] using seen)
+
+def saturateMeasured (s : Scheme) : Option Scheme :=
+  (relayWithinMeasure (refCount s) s).map GraphFreeDemand.shrink
+
+theorem saturate_measured_exact (s : Scheme) :
+    someModel (saturateMeasured s) ↔ ∃ t, s.Instance t := by
+  have raw := relay_within_measure_exact (refCount s) s
+  cases h : relayWithinMeasure (refCount s) s with
+  | none => simpa [saturateMeasured,h] using raw
+  | some reduced =>
+    have rest : (∃ t, reduced.Instance t) ↔ ∃ t, s.Instance t := by simpa [h,someModel] using raw
+    simpa [saturateMeasured,h,someModel] using (GraphFreeDemand.shrink_equisatisfiable reduced).trans rest
+
+
+def settleMeasured (s : Scheme) : Option Scheme :=
+  if GraphDomainClosure.active s then
+    match view (GraphDomainClosure.prepare s) with
+    | none => none
+    | some next => saturateMeasured next
+  else saturateMeasured s
+
+theorem settle_measured_exact (s : Scheme) :
+    someModel (settleMeasured s) ↔ ∃ t, s.Instance t := by
+  by_cases early : GraphDomainClosure.active s = true
+  · have back := (structural_model (GraphDomainClosure.prepare s)).trans
+      (GraphDomainClosure.prepare_equisatisfiable s early)
+    cases seen : view (GraphDomainClosure.prepare s) with
+    | none => simpa [settleMeasured,early,seen] using back
+    | some next =>
+      have part : (∃ t, next.Instance t) ↔ ∃ t, s.Instance t := by
+        simpa [seen,someModel] using back
+      simpa [settleMeasured,early,seen] using (saturate_measured_exact next).trans part
+  · simpa [settleMeasured,early] using saturate_measured_exact s
+
+#print axioms relay_within_measure_quiescent
+#print axioms saturateMeasured
+#print axioms saturate_measured_exact
+#print axioms settle_measured_exact
+
+
+end RelaySupport
+
 /-- Expose one isolated structural seed to its consumers. For a callable
 result, all lower seeds (including repeats from a case) are joined before
 substitution. The newly exposed call then goes through the same exact
@@ -741,7 +1208,7 @@ def finishRecordBridge (s : Scheme) : Option Scheme :=
   | some bridged =>
     match view bridged with
     | none => none
-    | some r => settle (min 16 (r.parameters+1)) r
+    | some r => settleMeasured r
 
 theorem finish_record_bridge_exact (s : Scheme) :
     someModel (finishRecordBridge s) ↔ ∃ t, s.Instance t := by
@@ -755,7 +1222,7 @@ theorem finish_record_bridge_exact (s : Scheme) :
       have valid : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
         simpa [step,someModel] using targets
       simpa only [finishRecordBridge,changed,step] using
-        (settle_exact (min 16 (residual.parameters+1)) residual).trans valid
+        (settle_measured_exact residual).trans valid
 
 /-- A positive record path can pin the producer view of a polymorphic
 argument variable, even while its demand view is read at a call site.
@@ -799,15 +1266,15 @@ theorem finish_structure_exact (s : Scheme) :
 def working (s : Scheme) : Option Scheme :=
   match view s with
   | none => none
-  | some r => (settle (min 16 (s.parameters+1)) r).bind finishStructure
+  | some r => (settleMeasured r).bind finishStructure
 
 theorem working_exact (s : Scheme) : someModel (working s) ↔ ∃ t, s.Instance t := by
   refine Iff.trans ?_ (structural_model s)
   cases seen : view s with
   | none => simp [working,seen,someModel]
   | some residual =>
-    have valid := settle_exact (min 16 (s.parameters+1)) residual
-    cases refined : settle (min 16 (s.parameters+1)) residual with
+    have valid := settle_measured_exact residual
+    cases refined : settleMeasured residual with
     | none => simpa [working,seen,refined,someModel] using valid
     | some remaining =>
       have prior : (∃ t, remaining.Instance t) ↔ ∃ t, residual.Instance t := by
