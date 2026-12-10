@@ -16899,6 +16899,30 @@ private theorem admitted_seed {n : Nat} (s : Network n) (i : Fin n) (p : MonoTy)
   let xs := allLower s (indexTable (reverseArcs s)) (neg i)
   exact (join_lower_exact xs (signedCutDemand xs)).mp (canonical_greatest (joinLower xs)).1 p mem
 
+/-- The lower producers reaching the demand slot; these are data from the
+native finite worklist, not candidate assignments. -/
+def domainSupplies {n : Nat} (s : Network n) (i : Fin n) : List MonoTy :=
+  allLower s (indexTable (reverseArcs s)) (neg i)
+
+theorem domain_construct_rewrite {n : Nat} (s : Network n) (i : Fin n) (d : Demand) :
+    ArrowOrderExact.DomainOrder d (construct s .demand i) ↔
+      ∀ p ∈ domainSupplies s i, Accepts CastTable.empty p d := by
+  constructor
+  · intro order p reached
+    have compare : Subtype (.arrow d .unit) (.arrow (construct s .demand i) .unit) :=
+      (ArrowOrderExact.subtype_iff _ _ _ _).mpr ⟨order,Order.subtype_refl _⟩
+    exact FunctionOrder.sub_arrow_accepts_argument compare (admitted_seed s i p reached)
+  · intro every
+    have more := greatest_demand s i d every
+    have mono : Subtype (.arrow d .unit) (.arrow (construct s .demand i) .unit) :=
+      FunctionOrder.arrow_domain .unit (fun k q => more CastTable.empty k q)
+    exact ((ArrowOrderExact.subtype_iff _ _ _ _).mp mono).1
+
+theorem model_supplies_admitted {n : Nat} {s : Network n} {a : Assignment n}
+    (m : Model s a) (i : Fin n) (p : MonoTy) (hit : p ∈ domainSupplies s i) :
+    Accepts CastTable.empty p (a .demand i) :=
+  (negative_supply _ _ _).mp (raw_forced m _ _ hit)
+
 private theorem base_components {n : Nat} (s : Network n) (i : Fin n) {p : MonoTy}
     (mem : p ∈ strictLower s (indexTable (bareArcs s)) i) :
     p ∈ Components s (indexTable (reverseArcs s)) (indexTable (bareArcs s)) i :=
@@ -17460,17 +17484,156 @@ private theorem read_bottom_exact {n : Nat} (a : Assignment n) (f : Fact n)
   · exact ⟨fun _ _ _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
   · exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun _ => rfl⟩
 
-private def readFact {n : Nat} (f : Fact n) : Option (Clause n) :=
+private def readWithoutHead {n : Nat} (f : Fact n) : Option (Clause n) :=
   (readBottomFact f).orElse (fun _ => (readNativeFact f).orElse (fun _ => readRecordClash f))
+
+private theorem read_without_head_exact {n : Nat} (a : Assignment n) (f : Fact n)
+    (c : Clause n) (read : readWithoutHead f = some c) : c.holds a ↔ f.holds a := by
+  cases bottom : readBottomFact f with
+  | some _ => exact read_bottom_exact a f c (by simpa [readWithoutHead,bottom] using read)
+  | none =>
+    cases found : readNativeFact f with
+    | none => exact read_record_clash_exact a f c (by simpa [readWithoutHead,bottom,found] using read)
+    | some row => exact read_native_fact_exact a f c (by simpa [readWithoutHead,bottom,found] using read)
+
+namespace RootProbe
+
+inductive Test where
+  | int | bool | unit | records | callable | nominal (f : Nat)
+  deriving DecidableEq
+
+def observation : Test → Probe
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .records => .records
+  | .callable => .call .never .trivial
+  | .nominal f => .nominal f
+
+/-- A successful answer is the truth of the chosen depth-zero observation,
+independent of assignments to every open variable. -/
+def constant {n : Nat} {p : Polarity} : Ty (Fin n) p → Test → Option Bool
+  | .param _, _ => none
+  | .never, _ => some true
+  | .any, _ => some false
+  | .int, q => some (decide (q = .int))
+  | .bool, q => some (decide (q = .bool))
+  | .unit, q => some (decide (q = .unit))
+  | .record _, q => some (decide (q = .records))
+  | .arrow _ _, q => some (decide (q = .callable))
+  | .nominal f, q => some (decide (q = .nominal f))
+  | .union s t, q => do
+      let a ← constant s q
+      let b ← constant t q
+      some (a && b)
+  | .inter s t, q => do
+      let a ← constant s q
+      let b ← constant t q
+      some (a || b)
+termination_by structural t _ => t
+
+theorem constant_exact {n : Nat} {p : Polarity} (t : Ty (Fin n) p) (a : Assignment n)
+    (test : Test) (b : Bool) (cert : constant t test = some b) :
+    Probe.holdsAt CastTable.empty 0 (t.subst a) (observation test) ↔ b = true := by
+  cases t with
+  | param i => simp [constant] at cert
+  | never =>
+    have eq : true = b := by simpa [constant] using cert
+    subst b
+    exact ⟨fun _ => rfl,fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | any =>
+    have eq : false = b := by simpa [constant] using cert
+    subst b
+    cases test <;> simp [observation,Ty.subst,Probe.holdsAt,Probe.step]
+  | int =>
+    cases test <;> simp [constant,observation,Ty.subst,Probe.holdsAt,Probe.step,CastTable.empty] at cert ⊢
+    all_goals subst b
+    all_goals simp
+  | bool =>
+    cases test <;> simp [constant,observation,Ty.subst,Probe.holdsAt,Probe.step,CastTable.empty] at cert ⊢
+    all_goals subst b
+    all_goals simp
+  | unit =>
+    cases test <;> simp [constant,observation,Ty.subst,Probe.holdsAt,Probe.step,CastTable.empty] at cert ⊢
+    all_goals subst b
+    all_goals simp
+  | record fields =>
+    cases test <;> simp [constant,observation,Ty.subst,Probe.holdsAt,Probe.step] at cert ⊢
+    all_goals subst b
+    all_goals simp
+  | arrow dom cod =>
+    cases test <;> simp [constant,observation,Ty.subst,Probe.holdsAt,Probe.step] at cert ⊢
+    all_goals subst b
+    all_goals simp
+  | nominal f =>
+    cases test <;> simp [constant,observation,Ty.subst,Probe.holdsAt,Probe.step,CastTable.empty] at cert ⊢
+    all_goals subst b
+    all_goals simp [eq_comm]
+  | union x y =>
+    cases left : constant x test <;> cases right : constant y test <;>
+      simp [constant,left,right] at cert
+    rename_i m v
+    subst b
+    have hx := constant_exact x a test m left
+    have hy := constant_exact y a test v right
+    cases test <;> simpa [observation,Probe.holdsAt,Probe.step,Ty.subst, Bool.and_eq_true] using and_congr hx hy
+  | inter x y =>
+    cases left : constant x test <;> cases right : constant y test <;>
+      simp [constant,left,right] at cert
+    rename_i m v
+    subst b
+    have hx := constant_exact x a test m left
+    have hy := constant_exact y a test v right
+    cases test <;> simpa [observation,Probe.holdsAt,Probe.step,Ty.subst, Bool.or_eq_true] using or_congr hx hy
+termination_by structural t
+
+private def names {n : Nat} {p : Polarity} : Ty (Fin n) p → List Test
+  | .nominal f => [.nominal f]
+  | .union l r => names l ++ names r
+  | .inter l r => names l ++ names r
+  | _ => []
+
+def contradicts {n : Nat} (p : Ty (Fin n) .producer) (d : Ty (Fin n) .demand) : Bool :=
+  (([.int,.bool,.unit,.records,.callable] : List Test) ++ names p ++ names d).any fun test =>
+    (constant p test == some false) && (constant d test == some true)
+
+theorem no_acceptance {n : Nat} (p : Ty (Fin n) .producer) (d : Ty (Fin n) .demand)
+    (a : Assignment n) (clash : contradicts p d = true) :
+    ¬ Accepts CastTable.empty (p.subst a) (d.subst a) := by
+  intro typing
+  obtain ⟨q,_,both⟩ := List.any_eq_true.mp clash
+  obtain ⟨pNo,dYes⟩ := Bool.and_eq_true_iff.mp both
+  have tested := (constant_exact d a q true (beq_iff_eq.mp dYes)).mpr rfl
+  have failed := (constant_exact p a q false (beq_iff_eq.mp pNo)).mp (typing 0 _ tested)
+  contradiction
+
+end RootProbe
+
+
+private def readRootClash {n : Nat} : Fact n → Option (Clause n)
+  | .accepts p d => if RootProbe.contradicts p d then some (.fixed false) else none
+  | _ => none
+
+private theorem read_root_clash_exact {n : Nat} (a : Assignment n) (f : Fact n)
+    (c : Clause n) (found : readRootClash f = some c) : c.holds a ↔ f.holds a := by
+  cases f <;> simp only [readRootClash] at found
+  all_goals try contradiction
+  case accepts p d =>
+    split at found
+    · rename_i yes
+      cases found
+      exact ⟨fun e => False.elim (Bool.false_ne_true e),
+        fun e => False.elim (RootProbe.no_acceptance p d a yes e)⟩
+    · contradiction
+
+private def readFact {n : Nat} (f : Fact n) : Option (Clause n) :=
+  (readWithoutHead f).orElse (fun _ => readRootClash f)
 
 private theorem read_fact_exact {n : Nat} (a : Assignment n) (f : Fact n)
     (c : Clause n) (read : readFact f = some c) : c.holds a ↔ f.holds a := by
-  cases bottom : readBottomFact f with
-  | some _ => exact read_bottom_exact a f c (by simpa [readFact,bottom] using read)
-  | none =>
-    cases found : readNativeFact f with
-    | none => exact read_record_clash_exact a f c (by simpa [readFact,bottom,found] using read)
-    | some row => exact read_native_fact_exact a f c (by simpa [readFact,bottom,found] using read)
+  cases seen : readWithoutHead f with
+  | none => exact read_root_clash_exact a f c (by simpa [readFact,seen] using read)
+  | some answer => exact read_without_head_exact a f c (by simpa [readFact,seen] using read)
 
 open SharedRecordCertificate (readField)
 
@@ -17882,8 +18045,8 @@ private theorem upper_written {n : Nat} (f : Fact n) (i : Fin n) (target : Ty (F
 private def residualKeys {n : Nat} (f : Fact n) : List Nat :=
   (openUpper f).elim (writtenKeys f) fun (_,t) => Yulang.Goal.GraphFreeDemand.keys t
 
-private def startsBlocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) (i : Fin n) : Bool :=
-  fs.any fun f => !ready f && (residualKeys f).contains i.val
+private def startsBlocked {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n)) (i : Fin n) : Bool :=
+  fs.any fun f => !ready f && (keys f).contains i.val
 
 private def tied {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
     (i j : Fin n) : Bool :=
@@ -17893,23 +18056,26 @@ private def blockArcs {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) :
   (List.finRange n).flatMap fun i =>
     ((List.finRange n).filter (tied ready fs i)).map fun j => (i,j)
 
-private def initialMarks {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+private def initialMarks {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n))
     (i : Fin n) : List Demand :=
-  if startsBlocked ready fs i then [.int] else []
+  if startsBlocked keys ready fs i then [.int] else []
 
 /-- Vertices connected by a native row share a cut decision, but their
 signed types are never identified. An unresolved row blocks every
 variable it reads except an eligible bare producer on the left of <: . -/
-def blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) : Fin n → Bool :=
-  let table := directClosure (blockArcs ready fs) (initialMarks ready fs)
+def blockedWith {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n)) : Fin n → Bool :=
+  let table := directClosure (blockArcs ready fs) (initialMarks keys ready fs)
   fun i => relayMarkerPresent table i .int
 
-private theorem blocked_exact {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) (i : Fin n) :
-    blocked ready fs i = true ↔
-      ∃ j, DirectReaches (fun u v => (u,v) ∈ blockArcs ready fs) i j ∧ startsBlocked ready fs j = true := by
-  rw [blocked,relay_marker_present_exact]
-  have move : (i,.int) ∈ directClosure (blockArcs ready fs) (initialMarks ready fs) ↔
-      Ty.int ∈ directNeeds (blockArcs ready fs) (initialMarks ready fs) i := by
+def blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n)) : Fin n → Bool :=
+  blockedWith residualKeys ready fs
+
+private theorem blocked_with_exact {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n)) (i : Fin n) :
+    blockedWith keys ready fs i = true ↔
+      ∃ j, DirectReaches (fun u v => (u,v) ∈ blockArcs ready fs) i j ∧ startsBlocked keys ready fs j = true := by
+  rw [blockedWith,relay_marker_present_exact]
+  have move : (i,.int) ∈ directClosure (blockArcs ready fs) (initialMarks keys ready fs) ↔
+      Ty.int ∈ directNeeds (blockArcs ready fs) (initialMarks keys ready fs) i := by
     constructor
     · intro seen
       exact List.mem_filterMap.mpr ⟨(i,.int),seen,by simp⟩
@@ -17925,32 +18091,32 @@ private theorem blocked_exact {n : Nat} (ready : Fact n → Bool) (fs : List (Fa
   constructor
   · rintro ⟨j,walk,mark⟩
     refine ⟨j,walk,?_⟩
-    by_cases initial : startsBlocked ready fs j = true
+    by_cases initial : startsBlocked keys ready fs j = true
     · exact initial
     · simp [initialMarks,initial] at mark
   · rintro ⟨j,walk,initial⟩
     exact ⟨j,walk,by simp [initialMarks,initial]⟩
 
-private theorem residual_blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+theorem residual_blocked_with {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n))
     (f : Fact n) (seen : f ∈ fs) (unread : ready f = false)
-    (i : Fin n) (key : i.val ∈ residualKeys f) :
-    blocked ready fs i = true := by
-  apply (blocked_exact _ _ _).mpr
+    (i : Fin n) (key : i.val ∈ keys f) :
+    blockedWith keys ready fs i = true := by
+  apply (blocked_with_exact keys ready fs _).mpr
   refine ⟨i,.reflexive i,List.any_eq_true.mpr ⟨f,seen,?_⟩⟩
   simpa [unread] using key
 
-private theorem tied_blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+private theorem tied_blocked_with {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n))
     (f : Fact n) (seen : f ∈ fs) (read : ready f = true)
     (i j : Fin n) (atI : i.val ∈ writtenKeys f) (atJ : j.val ∈ writtenKeys f)
-    (atBlock : blocked ready fs j = true) :
-    blocked ready fs i = true := by
+    (atBlock : blockedWith keys ready fs j = true) :
+    blockedWith keys ready fs i = true := by
   have hit : (i,j) ∈ blockArcs ready fs := by
     apply List.mem_flatMap.mpr
     refine ⟨i,List.mem_finRange i,List.mem_map.mpr ⟨j,?_ ,rfl⟩⟩
     refine List.mem_filter.mpr ⟨List.mem_finRange j,List.any_eq_true.mpr ⟨f,seen,?_⟩⟩
     simpa [read] using And.intro atI atJ
-  obtain ⟨origin,walk,initial⟩ := (blocked_exact _ _ _).mp atBlock
-  exact (blocked_exact _ _ _).mpr ⟨origin,.step hit walk,initial⟩
+  obtain ⟨origin,walk,initial⟩ := (blocked_with_exact keys ready fs _).mp atBlock
+  exact (blocked_with_exact keys ready fs _).mpr ⟨origin,.step hit walk,initial⟩
 
 def reassign {n : Nat} (mark : Fin n → Bool) (localValue oldValue : Assignment n) : Assignment n :=
   fun p i => if mark i then oldValue p i else localValue p i
@@ -17963,23 +18129,34 @@ theorem reassign_compatible {n : Nat} (mark : Fin n → Bool) (localValue oldVal
   · exact by simpa [reassign,keep] using localOK i c k q (by simpa [reassign,keep] using incoming)
   · exact by simpa [reassign,keep] using oldOK i c k q (by simpa [reassign,keep] using incoming)
 
-private theorem reassign_native {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+theorem reassign_native_with {n : Nat} (keys : Fact n → List Nat) (ready : Fact n → Bool) (fs : List (Fact n))
     (localValue oldValue : Assignment n) (f : Fact n) (seen : f ∈ fs) (read : ready f = true)
     (old : f.holds oldValue) (inside : f.holds localValue) :
-    f.holds (reassign (blocked ready fs) localValue oldValue) := by
-  by_cases someInside : ∃ i : Fin n, i.val ∈ writtenKeys f ∧ blocked ready fs i = false
+    f.holds (reassign (blockedWith keys ready fs) localValue oldValue) := by
+  by_cases someInside : ∃ i : Fin n, i.val ∈ writtenKeys f ∧ blockedWith keys ready fs i = false
   · obtain ⟨i,key,inValue⟩ := someInside
     apply (agrees f _ localValue ?_).mpr inside
     intro j mem q
-    cases state : blocked ready fs j
+    cases state : blockedWith keys ready fs j
     · simp [reassign,state]
-    · have blockI := tied_blocked ready fs f seen read i j key mem state
+    · have blockI := tied_blocked_with keys ready fs f seen read i j key mem state
       simp [inValue] at blockI
   · apply (agrees f _ oldValue ?_).mpr old
     intro j mem q
-    cases state : blocked ready fs j
+    cases state : blockedWith keys ready fs j
     · exact False.elim (someInside ⟨j,mem,state⟩)
     · simp [reassign,state]
+
+private theorem residual_blocked {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (f : Fact n) (seen : f ∈ fs) (unread : ready f = false)
+    (i : Fin n) (key : i.val ∈ residualKeys f) : blocked ready fs i = true :=
+  residual_blocked_with residualKeys ready fs f seen unread i key
+
+private theorem reassign_native {n : Nat} (ready : Fact n → Bool) (fs : List (Fact n))
+    (localValue oldValue : Assignment n) (f : Fact n) (seen : f ∈ fs) (read : ready f = true)
+    (old : f.holds oldValue) (inside : f.holds localValue) :
+    f.holds (reassign (blocked ready fs) localValue oldValue) :=
+  reassign_native_with residualKeys ready fs localValue oldValue f seen read old inside
 
 def rewriteRow {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
     (a : Assignment n) (f : Fact n) : Fact n :=
@@ -18454,6 +18631,199 @@ decreasing_by assumption
 #print axioms decideLoop
 #print axioms decide_loop_exact
 
+private theorem lower_constructed_rows {n : Nat} (rows : List (LowerRow n))
+    (native : Lower.nativeOnly (network (lowerBase rows)) = true)
+    (fixed : fixedOkay (lowerBase rows) = true)
+    (checked : Lower.check (network (lowerBase rows)) (rows.filterMap lowerSide) = true) :
+    Intro.Compatible (Lower.construct (network (lowerBase rows))) ∧
+      ∀ r ∈ rows, r.holds (Lower.construct (network (lowerBase rows))) := by
+  let net := network (lowerBase rows)
+  let side := rows.filterMap lowerSide
+  obtain ⟨a,well,tests⟩ := (Lower.check_exact net side native).mp checked
+  have constructed := (Lower.construct_exact net ((Lower.native_only_exact net).mp native)).mpr
+    ⟨a,well⟩
+  have ⟨min,max⟩ := Lower.extremal well
+  have sides : ∀ f ∈ side, f.holds (Lower.construct net) :=
+    fun f used => Lower.side_monotone net a min max f (tests f used)
+  exact lower_rows_backward rows _ fixed constructed sides
+
+namespace DomainCut
+
+private def endpoint {n : Nat} : Fact n → Option (Fin n × Ty (Fin n) .demand)
+  | .domain d (.param i) => some (i,d)
+  | _ => none
+
+private theorem endpoint_eq {n : Nat} (f : Fact n) (i : Fin n) (d : Ty (Fin n) .demand)
+    (got : endpoint f = some (i,d)) : f = .domain d (.param i) := by
+  unfold endpoint at got
+  split at got
+  · cases got
+    rfl
+  · contradiction
+
+private def keys {n : Nat} (f : Fact n) : List Nat :=
+  (endpoint f).elim (ProducerCut.writtenKeys f) fun (_,d) => GraphFreeDemand.keys d
+
+private def mark {n : Nat} (fs : List (Fact n)) : Fin n → Bool :=
+  ProducerCut.blockedWith keys cutReady fs
+
+private def demands {n : Nat} (s : Network n) (i : Fin n) (d : Ty (Fin n) .demand) :
+    List (Fact n) :=
+  (Lower.domainSupplies s i).map fun p => .accepts (MonomorphicCtor.liftClosed p) d
+
+private theorem demands_iff {n : Nat} (s : Network n) (i : Fin n) (d : Ty (Fin n) .demand)
+    (a : Assignment n) :
+    ConstraintLanguage.Model (demands s i d) a ↔
+      ∀ p ∈ Lower.domainSupplies s i, Accepts CastTable.empty p (d.subst a) := by
+  unfold demands ConstraintLanguage.Model
+  rw [List.forall_mem_map]
+  simp only [Fact.holds,MonomorphicCtor.subst_lift_closed]
+
+private def rewrite {n : Nat} (s : Network n) (fs : List (Fact n)) (f : Fact n) :
+    List (Fact n) :=
+  if cutReady f then [f] else
+  match endpoint f with
+  | none => [f]
+  | some (i,d) => if mark fs i then [f] else demands s i d
+
+private theorem forward_row {n : Nat} (s : Network n) (fs : List (Fact n)) (a : Assignment n)
+    (admitted : Model s a) (f : Fact n) (original : f.holds a) :
+    ConstraintLanguage.Model (rewrite s fs f) a := by
+  cases read : cutReady f with
+  | true => simpa [rewrite,read,ConstraintLanguage.Model] using original
+  | false =>
+    cases hit : endpoint f with
+    | none => simpa [rewrite,read,hit,ConstraintLanguage.Model] using original
+    | some info =>
+      obtain ⟨i,d⟩ := info
+      cases stay : mark fs i with
+      | true => simpa [rewrite,read,hit,stay,ConstraintLanguage.Model] using original
+      | false =>
+        have more : ArrowOrderExact.DomainOrder (d.subst a) (a .demand i) := by
+          rw [endpoint_eq _ _ _ hit] at original
+          exact original
+        have compare : Subtype (.arrow (d.subst a) .unit) (.arrow (a .demand i) .unit) :=
+          (ArrowOrderExact.subtype_iff _ _ _ _).mpr ⟨more,Order.subtype_refl _⟩
+        have implied : ConstraintLanguage.Model (demands s i d) a :=
+          (demands_iff _ _ _ _).mpr
+            (fun p present => FunctionOrder.sub_arrow_accepts_argument compare
+              (Lower.model_supplies_admitted admitted i p present))
+        simpa [rewrite,read,hit,stay] using implied
+
+private theorem keys_kept {n : Nat} (fs : List (Fact n)) (f : Fact n) (seen : f ∈ fs)
+    (read : cutReady f = false) (i : Fin n) (h : i.val ∈ keys f) : mark fs i = true :=
+  ProducerCut.residual_blocked_with keys cutReady fs f seen read i h
+
+private theorem backward_row {n : Nat} (s : Network n) (fs : List (Fact n))
+    (outside : Assignment n) (f : Fact n) (seen : f ∈ fs)
+    (native : ∀ g ∈ fs, cutReady g = true → g.holds (Lower.construct s))
+    (projected : ConstraintLanguage.Model (rewrite s fs f) outside) :
+    f.holds (ProducerCut.reassign (mark fs) (Lower.construct s) outside) := by
+  cases read : cutReady f with
+  | true =>
+    have unchanged : f.holds outside := by simpa [rewrite,read,ConstraintLanguage.Model] using projected
+    exact ProducerCut.reassign_native_with keys cutReady _ _ _ _ seen read unchanged (native f seen read)
+  | false =>
+    cases hit : endpoint f with
+    | none =>
+      have unchanged : f.holds outside := by simpa [rewrite,read,hit,ConstraintLanguage.Model] using projected
+      apply (ProducerCut.agrees f _ outside ?_).mpr unchanged
+      intro j h p
+      have stable := keys_kept fs f seen read j (by simpa [keys,hit] using h)
+      simp [ProducerCut.reassign,stable]
+    | some info =>
+      obtain ⟨i,d⟩ := info
+      cases stay : mark fs i with
+      | true =>
+        have unchanged : f.holds outside := by
+          simpa [rewrite,read,hit,stay,ConstraintLanguage.Model] using projected
+        apply (ProducerCut.agrees f _ outside ?_).mpr unchanged
+        intro j h p
+        rw [endpoint_eq _ _ _ hit] at h
+        have split : j.val ∈ GraphFreeDemand.keys d ∨ j.val = i.val := by
+          simpa [ProducerCut.writtenKeys,GraphFreeDemand.keys] using h
+        rcases split with dep | same
+        · have stable := keys_kept fs f seen read j (by simpa [keys,hit] using dep)
+          simp [ProducerCut.reassign,stable]
+        · have ji := Fin.ext same
+          subst j
+          simp [ProducerCut.reassign,stay]
+      | false =>
+        have remains : ConstraintLanguage.Model (demands s i d) outside := by
+          simpa [rewrite,read,hit,stay] using projected
+        have enough := (Lower.domain_construct_rewrite s i (d.subst outside)).mpr
+          ((demands_iff _ _ _ _).mp remains)
+        rw [endpoint_eq _ _ _ hit]
+        change ArrowOrderExact.DomainOrder
+          (d.subst (ProducerCut.reassign (mark fs) (Lower.construct s) outside))
+          (ProducerCut.reassign (mark fs) (Lower.construct s) outside .demand i)
+        have fixed : d.subst (ProducerCut.reassign (mark fs) (Lower.construct s) outside) =
+            d.subst outside := by
+          apply GraphFreeDemand.subs_agree
+          intro j dep p
+          have stable := keys_kept fs f seen read j (by simpa [keys,hit] using dep)
+          simp [ProducerCut.reassign,stable]
+        simpa [fixed,ProducerCut.reassign,stay] using enough
+
+def project {n : Nat} (fs : List (Fact n)) : Option (List (Fact n) × Assignment n) :=
+  if fs.any (fun f => !cutReady f && (endpoint f).isSome) then
+    let work := fs.filterMap readLowerFact
+    let base := lowerBase work
+    let net := network base
+    if Lower.nativeOnly net && (fixedOkay base && Lower.check net (work.filterMap lowerSide)) then
+      some (fs.flatMap (rewrite net fs), Lower.construct net)
+    else none
+  else none
+
+def restore {n : Nat} (fs : List (Fact n)) (localValue outside : Assignment n) : Assignment n :=
+  ProducerCut.reassign (mark fs) localValue outside
+
+private theorem project_triangle {n : Nat} (fs out : List (Fact n)) (localValue : Assignment n)
+    (read : project fs = some (out,localValue)) :
+    (∀ a : Assignment n, Intro.Compatible a → ConstraintLanguage.Model fs a →
+      ConstraintLanguage.Model out a) ∧
+    (∀ a : Assignment n, Intro.Compatible a → ConstraintLanguage.Model out a →
+      Intro.Compatible (restore fs localValue a) ∧ ConstraintLanguage.Model fs (restore fs localValue a)) := by
+  simp only [project] at read
+  split at read
+  · split at read
+    · rename_i passes
+      cases read
+      obtain ⟨native,ready⟩ := Bool.and_eq_true_iff.mp passes
+      obtain ⟨fixed,checked⟩ := Bool.and_eq_true_iff.mp ready
+      refine ⟨?_,?_⟩
+      · intro a ok model g belongs
+        have held := (projected_input_exact _ _).mpr (fun f h _ => model f h)
+        have localModel := (lower_rows_forward _ a ⟨ok,held⟩).2.1
+        obtain ⟨f,seen,mem⟩ := List.mem_flatMap.mp belongs
+        exact forward_row _ _ _ localModel _ (model f seen) g mem
+      · intro a ok model
+        have ⟨localCompatible,localHolds⟩ := lower_constructed_rows _ native fixed checked
+        have localRows := (projected_input_exact _ _).mp localHolds
+        refine ⟨ProducerCut.reassign_compatible _ _ _ localCompatible ok,?_⟩
+        intro f seen
+        exact backward_row _ _ _ _ seen localRows (fun g mem => model g
+          (List.mem_flatMap.mpr ⟨f,seen,mem⟩))
+    · contradiction
+  · contradiction
+
+theorem model_restore {n : Nat} (fs out : List (Fact n)) (localValue exterior : Assignment n)
+    (read : project fs = some (out,localValue))
+    (ok : Intro.Compatible exterior) (model : ConstraintLanguage.Model out exterior) :
+    Intro.Compatible (restore fs localValue exterior) ∧
+      ConstraintLanguage.Model fs (restore fs localValue exterior) :=
+  (project_triangle _ _ _ read).2 exterior ok model
+
+theorem project_exact {n : Nat} (fs out : List (Fact n)) (localValue : Assignment n)
+    (read : project fs = some (out,localValue)) : WrittenSatisfiable out ↔ WrittenSatisfiable fs := by
+  constructor
+  · rintro ⟨a,ok,holds⟩
+    exact ⟨restore fs localValue a,model_restore _ _ _ _ read ok holds⟩
+  · rintro ⟨a,ok,holds⟩
+    exact ⟨a,ok,(project_triangle _ _ _ read).1 a ok holds⟩
+
+end DomainCut
+
 namespace BottomCut
 
 /-- For every native comparison form, recognize only an endpoint whose
@@ -18610,32 +18980,35 @@ theorem satisfiable_iff {n : Nat} (rows : List (Fact n)) :
 
 end BottomCut
 
-/-- First decompose written constructors, then solve at the finite cut
-fixed point. An opaque residual remains visibly undecided. -/
+/-- Try the terminating existing native solver first. If it exhausts its
+supported rules, discharge all eligible open-domain cuts at once and
+normalize that image with the same solver. -/
+private def solveDomains {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  (decideLoop rows).orElse fun _ =>
+    (DomainCut.project rows).bind fun (out,_) => decideLoop (out.flatMap expand)
+
+private theorem solve_domains_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
+    (read : solveDomains rows = some answer) : answer = true ↔ WrittenSatisfiable rows := by
+  cases prior : decideLoop rows with
+  | some v => exact decide_loop_exact _ _ (by simpa [solveDomains,prior] using read)
+  | none =>
+    cases hit : DomainCut.project rows with
+    | none => simp [solveDomains,prior,hit] at read
+    | some form =>
+      obtain ⟨out,localValue⟩ := form
+      exact (decide_loop_exact _ _ (by simpa [solveDomains,prior,hit] using read)).trans
+        ((flatten_satisfiable out).trans (DomainCut.project_exact _ _ _ hit))
+
+/-- Decompose constructors and use the two polar open-endpoint cuts, with
+a concrete assignment for a decision of yes. An opaque residual still
+remains visibly undecided. -/
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  decideLoop (BottomCut.kept (fs.flatMap expand))
+  solveDomains (BottomCut.kept (fs.flatMap expand))
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
-  (decide_loop_exact _ _ read).trans (BottomCut.satisfiable_iff _ |>.trans (flatten_satisfiable fs))
-
-
-private theorem lower_constructed_rows {n : Nat} (rows : List (LowerRow n))
-    (native : Lower.nativeOnly (network (lowerBase rows)) = true)
-    (fixed : fixedOkay (lowerBase rows) = true)
-    (checked : Lower.check (network (lowerBase rows)) (rows.filterMap lowerSide) = true) :
-    Intro.Compatible (Lower.construct (network (lowerBase rows))) ∧
-      ∀ r ∈ rows, r.holds (Lower.construct (network (lowerBase rows))) := by
-  let net := network (lowerBase rows)
-  let side := rows.filterMap lowerSide
-  obtain ⟨a,well,tests⟩ := (Lower.check_exact net side native).mp checked
-  have constructed := (Lower.construct_exact net ((Lower.native_only_exact net).mp native)).mpr
-    ⟨a,well⟩
-  have ⟨min,max⟩ := Lower.extremal well
-  have sides : ∀ f ∈ side, f.holds (Lower.construct net) :=
-    fun f used => Lower.side_monotone net a min max f (tests f used)
-  exact lower_rows_backward rows _ fixed constructed sides
+  (solve_domains_exact _ _ read).trans ((BottomCut.satisfiable_iff _).trans (flatten_satisfiable fs))
 
 private def nativeWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) := do
   let rows ← readLowerRows fs
@@ -18826,28 +19199,70 @@ theorem witness_loop_present {n : Nat} (rows : List (Fact n)) (yes : decideLoop 
 termination_by anchorDebt rows
 decreasing_by assumption
 
+private def domainWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+  match decideLoop rows with
+  | some _ => witnessLoop rows
+  | none => do
+    let (out,localValue) ← DomainCut.project rows
+    (witnessLoop (out.flatMap expand)).map (DomainCut.restore rows localValue)
+
+private theorem domain_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (read : domainWitness rows = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  cases prior : decideLoop rows with
+  | some v => exact witness_loop_sound _ _ (by simpa [domainWitness,prior] using read)
+  | none =>
+    cases hit : DomainCut.project rows with
+    | none => simp [domainWitness,prior,hit] at read
+    | some form =>
+      obtain ⟨out,localValue⟩ := form
+      cases w : witnessLoop (out.flatMap expand) with
+      | none => simp [domainWitness,prior,hit,w] at read
+      | some outside =>
+        have eq : DomainCut.restore rows localValue outside = a := by
+          simpa [domainWitness,prior,hit,w] using read
+        subst a
+        have ⟨ok,checks⟩ := witness_loop_sound _ _ w
+        exact DomainCut.model_restore _ _ _ _ hit ok ((expand_rows_exact _ _).mp checks)
+
+private theorem domain_witness_present {n : Nat} (rows : List (Fact n))
+    (yes : solveDomains rows = some true) : (domainWitness rows).isSome = true := by
+  cases prior : decideLoop rows with
+  | some value =>
+    have found : decideLoop rows = some true := by simpa [solveDomains,prior] using yes
+    simpa [domainWitness,prior] using witness_loop_present rows found
+  | none =>
+    cases hit : DomainCut.project rows with
+    | none => simp [solveDomains,prior,hit] at yes
+    | some form =>
+      obtain ⟨out,localValue⟩ := form
+      have found : decideLoop (out.flatMap expand) = some true := by
+        simpa [solveDomains,prior,hit] using yes
+      simpa [domainWitness,prior,hit,Option.isSome_map] using
+        witness_loop_present (out.flatMap expand) found
+
 def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
   let rows := fs.flatMap expand
-  (witnessLoop (BottomCut.kept rows)).map (BottomCut.restore rows)
+  (domainWitness (BottomCut.kept rows)).map (BottomCut.restore rows)
 
 theorem witness_normalized_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
     (read : witnessNormalizedFacts fs = some a) :
     Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
   unfold witnessNormalizedFacts at read
-  cases got : witnessLoop (BottomCut.kept (fs.flatMap expand)) with
+  cases got : domainWitness (BottomCut.kept (fs.flatMap expand)) with
   | none => simp [got] at read
   | some external =>
     have eq : BottomCut.restore (fs.flatMap expand) external = a := by
       simpa [got] using read
     subst a
-    have ⟨compatible,valid⟩ := witness_loop_sound _ _ got
+    have ⟨compatible,valid⟩ := domain_witness_sound _ _ got
     obtain ⟨here,holds⟩ := BottomCut.restore_model _ _ compatible valid
     exact ⟨here,(expand_rows_exact _ _).mp holds⟩
 
 theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
     (yes : decideNormalizedFacts fs = some true) :
     (witnessNormalizedFacts fs).isSome = true := by
-  have ok := witness_loop_present _ yes
+  have ok := domain_witness_present _ yes
   simpa [witnessNormalizedFacts,Option.isSome_map] using ok
 
 #print axioms restoreLowerFacts
