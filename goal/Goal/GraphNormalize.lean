@@ -1782,14 +1782,43 @@ theorem residual_from_grounded (s : Scheme) (v : Bool)
     have eq : w = v := by cases v <;> cases w <;> simp_all
     rw [eq]
 
-/-- The actual post-normalization residual can be classified without
-running a satisfiability test. The closed-domain and open-slot
-grammars are read directly; measure-decreasing grounding has no size budget. -/
+private def jointOutputGrammar (s : Scheme) : Bool :=
+  FiniteRecordNetwork.hasGroundCallArc s && FiniteRecordNetwork.canonicalOutputGrammar s
+
+private theorem joint_output_packet_passes (s : Scheme)
+    (belongs : jointOutputGrammar s = true) (model : ∃ t, s.Instance t) :
+    groundedPacketDecision s = some true := by
+  obtain ⟨arc,all⟩ := Bool.and_eq_true_iff.mp belongs
+  have got := FiniteRecordNetwork.canonical_output_grammar_decides s all
+  rw [grounded_packet_decides_covered _ arc all,
+    (ConstraintLanguage.canonical_outputs_exact _ _ got).mpr model]
+
+private theorem grounded_after_passes (s : Scheme)
+    (later : groundedPacketDecision s = some true) :
+    afterGrounding s = some true := by
+  have model : ∃ t, s.Instance t := (grounded_packet_exact _ _ later).mp rfl
+  cases fixed : FiniteRecordNetwork.checkFixedOutputs s with
+  | some v =>
+    have h := (FiniteRecordNetwork.check_fixed_outputs_exact s v fixed).mpr model
+    simp [afterGrounding,fixed,h]
+  | none =>
+    cases legacy : oldResidualDecision s with
+    | some v =>
+      have h := (old_residual_exact s v legacy).mpr model
+      simp [afterGrounding,fixed,legacy,h]
+    | none => simp [afterGrounding,fixed,legacy,later]
+
+/-- Classify readable residuals without running a satisfiability test.
+Closed field/call packets now join the exact grammar whether they used
+an already closed input or that input was exposed by grounding. -/
 def exactOutputGrammar (s : Scheme) : Bool :=
   if FiniteRecordNetwork.fixedOutputGrammar s then true
   else if OpenOutputTrace.recognized s then true
-  else (GroundedPort.groundAny s).any (fun first =>
-    FiniteRecordNetwork.fixedOutputGrammar (GroundedPort.groundToQuiescence first))
+  else match GroundedPort.groundAny s with
+    | none => jointOutputGrammar s
+    | some first =>
+      let residual := GroundedPort.groundToQuiescence first
+      FiniteRecordNetwork.fixedOutputGrammar residual || jointOutputGrammar residual
 
 theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGrammar s = true)
     (model : ∃ t, s.Instance t) : residualDecision s = some true := by
@@ -1804,17 +1833,23 @@ theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGramma
         subst v
         simp only [residualDecision,earlier,Option.orElse_some]
     · cases h : GroundedPort.groundAny s with
-      | none => simp [exactOutputGrammar,direct,openCall,h] at belongs
+      | none =>
+        have ready : jointOutputGrammar s = true := by
+          simpa [exactOutputGrammar,direct,openCall,h] using belongs
+        exact residual_from_grounded s true (by
+          simpa only [groundedDecision,h] using joint_output_packet_passes s ready model)
       | some first =>
         let rewritten := GroundedPort.groundToQuiescence first
-        have grammar : FiniteRecordNetwork.fixedOutputGrammar rewritten = true := by
+        have grammar : (FiniteRecordNetwork.fixedOutputGrammar rewritten || jointOutputGrammar rewritten) = true := by
           simpa [exactOutputGrammar,direct,openCall,h,rewritten] using belongs
         have existsModel : ∃ t, rewritten.Instance t :=
           ((GroundedPort.grounding_full_exact first).trans (GroundedPort.ground_any_exact s first h)).mpr model
-        have passes := FiniteRecordNetwork.fixed_output_passes_of_model rewritten grammar existsModel
         apply residual_from_grounded
         have turned : afterGrounding rewritten = some true := by
-          simp only [afterGrounding,passes,Option.orElse_some]
+          rcases Bool.or_eq_true_iff.mp grammar with old | joint
+          · have passes := FiniteRecordNetwork.fixed_output_passes_of_model rewritten old existsModel
+            simp only [afterGrounding,passes,Option.orElse_some]
+          · exact grounded_after_passes _ (joint_output_packet_passes _ joint existsModel)
         simpa [groundedDecision,h,rewritten] using turned
 
 /-- Direct record networks can be decided before expanding any

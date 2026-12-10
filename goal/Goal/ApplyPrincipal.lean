@@ -1146,17 +1146,18 @@ theorem fixed_statement_reduces_to_actual_completeness :
     (Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer) ↔ Complete Impl.infer := by
   exact ⟨fun h => h.2.1,fun complete => ⟨Impl.implemented_returns_are_sound,complete,principal_if_complete complete⟩⟩
 
-/-- Both clauses are shape checks, not satisfiability checks. The first
-uses the exact output language of the common pressure solver. The
-second uses the independently exact residual grammar. -/
+/-- All clauses are shape checks, not satisfiability checks. Read the
+common output network, the joint field/call graph, or the residual after
+satisfiability-preserving normalization. -/
 def AcceptedBoundedLanguage (s : Scheme) : Prop :=
   (ConstraintLanguage.readOutputNetwork (ConstraintLanguage.prepareOutputDecision s)).isSome = true ∨
+  FiniteRecordNetwork.canonicalOutputGrammar s = true ∨
   ∀ r, GraphNormalize.working s = some r → GraphNormalize.exactOutputGrammar r = true
 
 theorem accepted_bounded_language_succeeds (s : Scheme)
     (grammar : AcceptedBoundedLanguage s) (model : ∃ t, s.Instance t) :
     LexicalWitness.hasWitness s = true := by
-  rcases grammar with common | normalized
+  rcases grammar with common | joint | normalized
   · cases read : ConstraintLanguage.readOutputNetwork (ConstraintLanguage.prepareOutputDecision s) with
     | none => simp only [read,Option.isSome_none,Bool.false_eq_true] at common
     | some graph =>
@@ -1169,6 +1170,11 @@ theorem accepted_bounded_language_succeeds (s : Scheme)
       have yes := (ConstraintLanguage.check_written_output_graph_exact s _ decided).mpr model
       rw [yes] at decided
       exact (LexicalWitness.decided_common s true decided).2
+  · have known := FiniteRecordNetwork.canonical_output_grammar_decides s joint
+    have pass := (ConstraintLanguage.canonical_outputs_exact s _ known).mpr model
+    rw [pass] at known
+    have decided := ConstraintLanguage.check_written_output_graph_covers_canonical s true known
+    exact (LexicalWitness.decided_common s true decided).2
   · have proved := GraphNormalize.output_grammar_accepts s normalized model
     cases direct : LexicalWitness.exactGraph s with
     | none => exact LexicalWitness.decided_normalized _ true direct proved

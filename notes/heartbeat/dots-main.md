@@ -3,10 +3,10 @@
 cycle: 753
 status: running
 started: 2026-12-10T15:30:00Z
-updated: 2026-12-10T16:00:01.203Z
-elapsed_min: 30.02
-activity: C753 minute 30: enlarged the actual completeness grammar; focused rebuild passed
+updated: 2026-12-10T16:00:28.230Z
+elapsed_min: 30.47
+activity: C753 verified C: joint exact syntax now participates in the actual completeness proof for residuals and value lets
 workspace: C753 verified checkout (private checkpoint)
 last_local_commit: none
-last_verified_code_commit: aee1d2e209661c8516343784d060ee8b2fb506db
-resume_hint: Pin the enlarged grammar, audit exact bytes and authored-source controls. B is already verified and published.
+last_verified_code_commit: this commit (verified C753 C)
+resume_hint: Pin C bytes, rerun public controls, and seal proof-readable report. Remaining unrecognized residuals are not called exact.
