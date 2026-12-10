@@ -4744,6 +4744,1117 @@ theorem check_fast_exact (s t : MonoTy) :
 
 #print axioms checkFast
 #print axioms check_fast_exact
+def FitsAt (c : CastTable) (k : Nat) (p : MonoTy) (d : Demand) : Prop :=
+  ∀ q : Probe, q.holdsAt CastTable.empty k d → q.holdsAt c k p
+
+private theorem fits_at_union (c : CastTable) (k : Nat) (a b : MonoTy) (d : Demand) :
+    FitsAt c k (.union a b) d ↔ FitsAt c k a d ∧ FitsAt c k b d := by
+  constructor
+  · intro yes
+    constructor <;> intro q held
+    · by_cases basic : q = .trivial
+      · subst q; exact CastExtension.triv _ _ _
+      have got := yes q held
+      cases k <;> cases q <;> first | contradiction | exact got.1
+    · by_cases basic : q = .trivial
+      · subst q; exact CastExtension.triv _ _ _
+      have got := yes q held
+      cases k <;> cases q <;> first | contradiction | exact got.2
+  · rintro ⟨l,r⟩ q seen
+    by_cases basic : q = .trivial
+    · subst q
+      exact CastExtension.triv _ _ _
+    have lhs := l q seen
+    have rhs := r q seen
+    cases k <;> cases q <;> first | contradiction | exact ⟨lhs,rhs⟩
+
+private theorem fits_at_inter (c : CastTable) (k : Nat) (s : MonoTy) (d e : Demand) :
+    FitsAt c k s (.inter d e) ↔ FitsAt c k s d ∧ FitsAt c k s e := by
+  simp only [FitsAt,Order.demand_inter_probes,or_imp,forall_and]
+
+private theorem fits_at_record (c : CastTable) (k : Nat) (s : RecordTy Empty .producer)
+    (d : RecordTy Empty .demand) :
+    FitsAt c k (.record s) (.record d) ↔
+      ∀ l v, CastExtension.fieldAt d l = some v →
+        ∃ u, CastExtension.fieldAt s l = some u ∧ FitsAt c k u v := by
+  constructor
+  · intro h l v read
+    obtain ⟨got,located,_⟩ := (CastExtension.holds_field _ _ _ _ _).mp
+      (h (.field l .trivial) ((CastExtension.holds_field _ _ _ _ _).mpr
+        ⟨v,read,CastExtension.triv _ _ _⟩))
+    refine ⟨got,located,?_⟩
+    intro q needed
+    obtain ⟨again,loc,seen⟩ := (CastExtension.holds_field _ _ _ _ _).mp
+      (h (.field l q) ((CastExtension.holds_field _ _ _ _ _).mpr ⟨v,read,needed⟩))
+    rw [located] at loc
+    cases loc
+    exact seen
+  · intro every q seen
+    cases q <;> try (cases k <;> exact seen)
+    case field l test =>
+      obtain ⟨v,rd,known⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+      obtain ⟨u,where_,fits⟩ := every l v rd
+      exact (CastExtension.holds_field _ _ _ _ _).mpr ⟨u,where_,fits test known⟩
+
+private theorem fits_at_call (c : CastTable) (k : Nat) (formal : Demand) (result arg : MonoTy)
+    (out : Demand) :
+    FitsAt c (k+1) (.arrow formal result) (.arrow arg out) ↔
+      FitsAt c k ((ClosedCallDomain.normalize arg).ty .producer) formal ∧
+      FitsAt c (k+1) result out := by
+  constructor
+  · intro all
+    constructor
+    · intro q seen
+      have triv := CastExtension.triv CastTable.empty (k+1) out
+      exact (all (.call ((ClosedCallDomain.normalize arg).ty .producer) .trivial)
+        ⟨fun x accepted => (ClosedCallDomain.normalize_observations arg k x).mp accepted,triv⟩).1 q seen
+    · intro q seen
+      exact (all (.call .never q) ⟨fun x _ => FunctionOrder.neverProbe _ _ x,seen⟩).2
+  · rintro ⟨fits,got⟩ q seen
+    cases q <;> try exact seen
+    case call actual more =>
+      exact ⟨fun obs accepted => ClosedCallDomain.transport_at arg actual k seen.1 c obs (fits obs accepted),
+        got more seen.2⟩
+
+private theorem fits_at_head_mismatch (c : CastTable) (k : Nat) {s : MonoTy} {d : Demand} (q : Probe)
+    (required : q.holdsAt CastTable.empty k d) (missing : ¬q.holdsAt c k s) : ¬ FitsAt c k s d :=
+  fun ok => missing (ok q required)
+
+private theorem fits_at_atom (c : CastTable) (k : Nat) (a b : Head) :
+    FitsAt c k (headTy .producer a) (headTy .demand b) ↔ Accepts c (headTy .producer a) (headTy .demand b) := by
+  rw [atomic_accepts]
+  constructor
+  · intro had
+    exact (sees_atom _ _ _ _ _).mp
+      (had (headProbe b) ((wants_atom .demand b k _).mpr (.inr rfl)))
+  · intro pair q needed
+    exact (atomic_accepts c a b).mpr pair k q needed
+
+private theorem fits_at_zero_call (c : CastTable) (formal : Demand) (out expected : MonoTy)
+    (d : Demand) :
+    FitsAt c 0 (.arrow formal out) (.arrow expected d) ↔ FitsAt c 0 out d := by
+  constructor
+  · intro all q req
+    exact (all (.call .never q) ⟨True.intro,req⟩).2
+  · intro h q req
+    cases q <;> try exact req
+    case call a b => exact ⟨True.intro,h b req.2⟩
+
+
+section
+
+private def compileDepthAt : Nat → Nat → MonoTy → Demand → Plan
+  | 0,_,_,_ => none
+  | fuel+1,k,s,d =>
+    match s,d with
+    | .never,_ => noCast
+    | .union a b,_ => both (compileDepthAt fuel k a d) (compileDepthAt fuel k b d)
+    | _,.any => noCast
+    | _,.inter a b => both (compileDepthAt fuel k s a) (compileDepthAt fuel k s b)
+    | .arrow ip op,.arrow id od =>
+      match k with
+      | 0 => compileDepthAt fuel 0 op od
+      | k+1 => both (compileDepthAt fuel k ((ClosedCallDomain.normalize id).ty .producer) ip)
+          (compileDepthAt fuel (k+1) op od)
+    | .record fs,.record gs =>
+      collect (fieldPlan (compileDepthAt fuel k) fs gs) (GroundCheck.labels gs)
+    | _,_ =>
+      match atomic s,atomic d with
+      | some a,some b => edge a b
+      | _,_ => none
+
+private theorem planned_depth_records (c : CastTable) (fuel k : Nat) (s : RecordTy Empty .producer)
+    (d : RecordTy Empty .demand)
+    (ih : ∀ a b, mass a+mass b < fuel → (Holds c (compileDepthAt fuel k a b) ↔ FitsAt c k a b))
+    (room : rowMass s+rowMass d < fuel+1) :
+    Holds c (collect (fieldPlan (compileDepthAt fuel k) s d) (GroundCheck.labels d)) ↔
+      (∀ l v, CastExtension.fieldAt d l = some v →
+        ∃ u, CastExtension.fieldAt s l = some u ∧ FitsAt c k u v) := by
+  rw [holds_collect]
+  constructor
+  · intro all l v seen
+    have h := all l (GroundCheck.foundLabel d l v seen)
+    cases got : CastExtension.fieldAt s l with
+    | none => simp [fieldPlan,seen,got,Holds] at h
+    | some a =>
+      have x := field_mass s l a got
+      have y := field_mass d l v seen
+      exact ⟨a,rfl,(ih a v (by omega)).mp (by simpa only [fieldPlan,seen,got] using h)⟩
+  · intro all l _
+    cases seen : CastExtension.fieldAt d l with
+    | none => simpa only [fieldPlan,seen] using holds_noCast c
+    | some need =>
+      obtain ⟨a,got,h⟩ := all l need seen
+      have x := field_mass s l a got
+      have y := field_mass d l need seen
+      simpa only [fieldPlan,seen,got] using (ih a need (by omega)).mpr h
+
+private theorem depth_plan_correct (c : CastTable) (fuel k : Nat) (s : MonoTy) (d : Demand)
+    (room : mass s+mass d < fuel) :
+    Holds c (compileDepthAt fuel k s d) ↔ FitsAt c k s d := by
+  induction fuel generalizing s d k with
+  | zero => omega
+  | succ fuel ih =>
+    cases s
+    case never =>
+      exact ⟨fun _ q _ => FunctionOrder.neverProbe _ _ q,fun _ => holds_noCast _⟩
+    case param empty => exact nomatch empty
+    case union a b =>
+      simp only [mass] at room
+      rw [compileDepthAt,holds_both,ih k a d (by omega),ih k b d (by omega),fits_at_union]
+    all_goals cases d
+    all_goals try (rename_i impossible; exact Empty.elim impossible)
+    all_goals try solve
+      | exact ⟨fun _ q h => FunctionOrder.acceptsAny c _ k q h,fun _ => holds_noCast _⟩
+    all_goals try solve
+      | have split (s : MonoTy) (a b : Demand)
+          (eq : compileDepthAt (fuel+1) k s (.inter a b) =
+            both (compileDepthAt fuel k s a) (compileDepthAt fuel k s b))
+          (room : mass s + mass (.inter a b) < fuel+1) :
+          Holds c (compileDepthAt (fuel+1) k s (.inter a b)) ↔ FitsAt c k s (.inter a b) := by
+           simp only [mass] at room
+           rw [eq,holds_both,ih k s a (by omega),ih k s b (by omega),fits_at_inter]
+        apply split
+        · rfl
+        · assumption
+    case arrow.arrow a b x y =>
+      change Demand at a
+      change MonoTy at x
+      have shrink := normalize_comparison_mass x
+      change (1 + @mass .demand a + @mass .producer b) +
+        (1 + @mass .producer x + @mass .demand y) < fuel+1 at room
+      cases k with
+      | zero =>
+        exact (ih 0 b y (by omega)).trans (fits_at_zero_call c a b x y).symm
+      | succ k =>
+        have left := ih k ((ClosedCallDomain.normalize x).ty .producer) a (by omega)
+        have right := ih (k+1) b y (by omega)
+        exact (holds_both c _ _).trans ((and_congr left right).trans (fits_at_call c k a b x y).symm)
+    case record.record fs gs =>
+      simp only [compileDepthAt,fits_at_record]
+      exact planned_depth_records c fuel k fs gs (fun a b small => ih k a b small) room
+    all_goals first
+      | exact (holds_edge _ _ _).trans ((atomic_accepts _ _ _).symm.trans (fits_at_atom c k _ _).symm)
+      | change False ↔ FitsAt c k _ _
+        refine ⟨False.elim,?_⟩
+        first
+        | solve
+          | apply fits_at_head_mismatch c k .records <;> cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply fits_at_head_mismatch c k .int <;> cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply fits_at_head_mismatch c k .bool <;> cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply fits_at_head_mismatch c k .unit <;> cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+        | solve
+          | apply fits_at_head_mismatch c k (.call .never .trivial)
+            · cases k
+              · exact ⟨True.intro,CastExtension.triv CastTable.empty 0 _⟩
+              · exact ⟨fun q _ => FunctionOrder.neverProbe _ _ q,CastExtension.triv CastTable.empty (_+1) _⟩
+            · cases k <;> simp [Probe.holdsAt,Probe.step]
+        | solve
+          | rename_i i
+            apply fits_at_head_mismatch c k (.nominal i) <;> cases k <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+
+/-- Compile a closed comparison read at precisely the given depth.
+A call at depth zero checks only its result, not its formal argument. -/
+def compileAtDepth (k : Nat) (s : MonoTy) (d : Demand) : Plan :=
+  compileDepthAt (mass s+mass d+1) k s d
+
+theorem compile_at_depth_exact (c : CastTable) (k : Nat) (s : MonoTy) (d : Demand) :
+    Holds c (compileAtDepth k s d) ↔ FitsAt c k s d :=
+  depth_plan_correct c _ k s d (Nat.lt_succ_self _)
+
+#print axioms compileAtDepth
+#print axioms compile_at_depth_exact
+end
+
+section
+
+/-- One written observation gives a finite positive formula in atomic cast
+edges. A conjunction plan is a leaf; producer unions require both
+observations and demand intersections can supply either observation. -/
+inductive ProbeFormula where
+  | leaf (edges : Plan)
+  | both (a b : ProbeFormula)
+  | either (a b : ProbeFormula)
+
+def ProbeFormula.holds (c : CastTable) : ProbeFormula → Prop
+  | .leaf plan => Holds c plan
+  | .both a b => a.holds c ∧ b.holds c
+  | .either a b => a.holds c ∨ b.holds c
+
+private def atomicProbeHead : Probe → Option Head
+  | .int => some .int
+  | .bool => some .bool
+  | .unit => some .unit
+  | .nominal i => some (.nominal i)
+  | _ => none
+
+private def actualFormal {p : Polarity} (formal : Ty Empty p) : Demand :=
+  match p with
+  | .demand => formal
+  | .producer => (normalizeDomain formal).ty .demand
+
+private def compileObservedAt : {p : Polarity} → Nat → Nat → Ty Empty p → Probe → ProbeFormula
+  | _,0,_,_,_ => .leaf none
+  | _,fuel+1,k,t,q =>
+    match q,t with
+    | .trivial,_ | _,.never => .leaf noCast
+    | _,.union a b => .both (compileObservedAt fuel k a q) (compileObservedAt fuel k b q)
+    | _,.inter a b => .either (compileObservedAt fuel k a q) (compileObservedAt fuel k b q)
+    | .records,.record _ => .leaf noCast
+    | .field l sub,.record row =>
+      match CastExtension.fieldAt row l with
+      | none => .leaf none
+      | some v => compileObservedAt fuel k v sub
+    | .call actual result,.arrow formal out =>
+      match k with
+      | 0 => compileObservedAt fuel 0 out result
+      | k+1 => .both (.leaf (compileAtDepth k actual (actualFormal formal)))
+          (compileObservedAt fuel (k+1) out result)
+    | _,_ =>
+      match atomic t,atomicProbeHead q with
+      | some h,some a => .leaf (edge h a)
+      | _,_ => .leaf none
+
+private theorem atomic_probe_formula (c : CastTable) (k fuel : Nat) (p : Polarity)
+    (source : Head) (q : Probe) :
+    (compileObservedAt (fuel+1) k (headTy p source) q).holds c ↔ q.holdsAt c k (headTy p source) := by
+  cases q with
+  | trivial => exact ⟨fun _ => CastExtension.triv _ _ _,fun _ => holds_noCast _⟩
+  | int =>
+    have h := (holds_edge c source .int).trans (sees_atom c p source .int k).symm
+    cases source <;> exact h
+  | bool =>
+    have h := (holds_edge c source .bool).trans (sees_atom c p source .bool k).symm
+    cases source <;> exact h
+  | unit =>
+    have h := (holds_edge c source .unit).trans (sees_atom c p source .unit k).symm
+    cases source <;> exact h
+  | nominal i =>
+    have h := (holds_edge c source (.nominal i)).trans (sees_atom c p source (.nominal i) k).symm
+    cases source <;> exact h
+  | _ => cases source <;> cases k <;> rfl
+
+private theorem arbitrary_formal_normalizes (c : CastTable) (k : Nat) (actual : MonoTy)
+    {p : Polarity} (formal : Ty Empty p) :
+    FitsAt c k actual (actualFormal formal) ↔
+      (∀ q : Probe, q.holdsAt CastTable.empty k formal → q.holdsAt c k actual) := by
+  cases p with
+  | demand => rfl
+  | producer =>
+    apply forall_congr'
+    intro q
+    have preservation : q.holdsAt CastTable.empty k formal ↔
+        q.holdsAt CastTable.empty k ((normalizeDomain formal).ty .producer) :=
+      normalizes_all_domain_types formal k q
+    exact imp_congr_left (preservation.trans
+      (endpoint_probes (normalizeDomain formal) .producer .demand _ _ _)).symm
+
+private theorem compile_observed_correct (c : CastTable) (fuel k : Nat)
+    {p : Polarity} (t : Ty Empty p) (q : Probe) (small : mass t<fuel) :
+    (compileObservedAt fuel k t q).holds c ↔ q.holdsAt c k t := by
+  induction fuel generalizing p t k q with
+  | zero => omega
+  | succ fuel ih =>
+    by_cases triv : q = .trivial
+    · subst q
+      cases t <;> exact ⟨fun _ => CastExtension.triv _ _ _,fun _ => holds_noCast _⟩
+    cases t with
+    | param empty => exact nomatch empty
+    | int => exact atomic_probe_formula c k fuel _ .int q
+    | bool => exact atomic_probe_formula c k fuel _ .bool q
+    | unit => exact atomic_probe_formula c k fuel _ .unit q
+    | nominal f => exact atomic_probe_formula c k fuel _ (.nominal f) q
+    | never => cases q <;> exact ⟨fun _ => FunctionOrder.neverProbe _ _ _,fun _ => holds_noCast _⟩
+    | any => cases q <;> first | contradiction | (cases k <;> rfl)
+    | union a b =>
+      change 1 + mass a + mass b < fuel+1 at small
+      have hx := ih k a q (by omega)
+      have hy := ih k b q (by omega)
+      cases q <;> first | contradiction | (cases k <;> exact and_congr hx hy)
+    | inter a b =>
+      change 1 + mass a + mass b < fuel+1 at small
+      have hx := ih k a q (by omega)
+      have hy := ih k b q (by omega)
+      cases q <;> try contradiction
+      all_goals exact (or_congr hx hy).trans (Order.demand_inter_probes _ _ _ _ _).symm
+    | record row =>
+      change rowMass row < fuel+1 at small
+      cases q with
+      | records => cases k <;> exact ⟨fun _ => True.intro,fun _ => holds_noCast _⟩
+      | field label sub =>
+        rw [CastExtension.holds_field]
+        cases got : CastExtension.fieldAt row label with
+        | none => simp [compileObservedAt,got,ProbeFormula.holds,Holds]
+        | some v =>
+          have later := field_mass row label v got
+          simpa [compileObservedAt,got] using ih k v sub (by omega)
+      | _ => first | contradiction | (cases k <;> rfl)
+    | arrow formal out =>
+      change 1 + mass formal + mass out < fuel+1 at small
+      cases q with
+      | call t q =>
+        cases k with
+        | zero =>
+          exact (ih 0 out q (by omega)).trans ⟨fun h => ⟨True.intro,h⟩,fun h => h.2⟩
+        | succ k =>
+          exact and_congr ((compile_at_depth_exact c k t _).trans
+            (arbitrary_formal_normalizes c k t formal)) (ih (k+1) out q (by omega))
+      | _ => first | contradiction | (cases k <;> rfl)
+
+def probeFormula {p : Polarity} (t : Ty Empty p) (k : Nat) (q : Probe) : ProbeFormula :=
+  compileObservedAt (mass t+1) k t q
+
+theorem probe_formula_exact (c : CastTable) {p : Polarity} (t : Ty Empty p) (k : Nat) (q : Probe) :
+    (probeFormula t k q).holds c ↔ q.holdsAt c k t :=
+  compile_observed_correct c _ k t q (Nat.lt_succ_self _)
+
+private def ProbeFormula.branches : ProbeFormula → List (List (Head × Head))
+  | .leaf none => []
+  | .leaf (some pairs) => [pairs]
+  | .both a b => a.branches.flatMap (fun left => b.branches.map (fun right => left++right))
+  | .either a b => a.branches ++ b.branches
+
+private theorem formula_branches (c : CastTable) (form : ProbeFormula) :
+    form.holds c ↔ ∃ edges ∈ form.branches, Holds c (some edges) := by
+  induction form with
+  | leaf p => cases p <;> simp [ProbeFormula.branches,ProbeFormula.holds,Holds]
+  | both a b ha hb =>
+    change (a.holds c ∧ b.holds c) ↔ _
+    rw [ha,hb]
+    constructor
+    · rintro ⟨⟨x,ax,reqX⟩,⟨y,by_,reqY⟩⟩
+      exact ⟨x++y,List.mem_flatMap.mpr ⟨x,ax,List.mem_map.mpr ⟨y,by_,rfl⟩⟩,
+        (List.forall_mem_append).mpr ⟨reqX,reqY⟩⟩
+    · rintro ⟨all,found,req⟩
+      obtain ⟨x,ax,fromY⟩ := List.mem_flatMap.mp found
+      obtain ⟨y,by_,rfl⟩ := List.mem_map.mp fromY
+      have sep := List.forall_mem_append.mp req
+      exact ⟨⟨x,ax,sep.1⟩,⟨y,by_,sep.2⟩⟩
+  | either a b ha hb =>
+    change (a.holds c ∨ b.holds c) ↔ _
+    rw [ha,hb]
+    constructor
+    · rintro (⟨x,ax,yes⟩ | ⟨y,by_,yes⟩)
+      · exact ⟨x,List.mem_append_left _ ax,yes⟩
+      · exact ⟨y,List.mem_append_right _ by_,yes⟩
+    · rintro ⟨x,seen,yes⟩
+      rcases List.mem_append.mp seen with l | r
+      · exact .inl ⟨x,l,yes⟩
+      · exact .inr ⟨x,r,yes⟩
+
+private def ProbeFormula.implies (first second : ProbeFormula) : Bool :=
+  first.branches.all (fun source => second.branches.any (fun out =>
+    ClosedCastPlan.implies (some source) (some out)))
+
+theorem ProbeFormula.implies_exact (first second : ProbeFormula) :
+    first.implies second = true ↔ ∀ c, first.holds c → second.holds c := by
+  constructor
+  · intro says c opened
+    obtain ⟨plan,present,pass⟩ := (formula_branches c first).mp opened
+    obtain ⟨target,belongs,proved⟩ := List.any_eq_true.mp ((List.all_eq_true.mp says) plan present)
+    exact (formula_branches c second).mpr ⟨target,belongs,(ClosedCastPlan.implies_exact _ _).mp proved c pass⟩
+  · intro every
+    apply List.all_eq_true.mpr
+    intro plan present
+    let min : CastTable := fun a b => (a,b) ∈ plan
+    have fits : Holds min (some plan) := fun ⟨_,_⟩ mem => mem
+    obtain ⟨target,belongs,responds⟩ := (formula_branches min second).mp
+      (every min ((formula_branches min first).mpr ⟨plan,present,fits⟩))
+    apply List.any_eq_true.mpr
+    refine ⟨target,belongs,(ClosedCastPlan.implies_exact _ _).mpr ?_⟩
+    intro c when
+    exact fun ⟨a,b⟩ used => when (a,b) (responds (a,b) used)
+
+/-- Exact paired-coherence check for a fixed probe and depth over every
+cast table, including conjunctions or disjunctions of edge requirements.
+The probe itself is not being quantified or enumerated by this function. -/
+def checkProbePair (d : Demand) (p : MonoTy) (k : Nat) (q : Probe) : Bool :=
+  (probeFormula p k q).implies (probeFormula d k q)
+
+theorem check_probe_pair_exact (d : Demand) (p : MonoTy) (k : Nat) (q : Probe) :
+    checkProbePair d p k q = true ↔ ∀ c : CastTable, q.holdsAt c k p → q.holdsAt c k d := by
+  rw [checkProbePair,ProbeFormula.implies_exact]
+  exact forall_congr' fun c => imp_congr (probe_formula_exact c p k q) (probe_formula_exact c d k q)
+
+#print axioms probeFormula
+#print axioms probe_formula_exact
+#print axioms checkProbePair
+#print axioms check_probe_pair_exact
+end
+
+section
+
+private theorem product_branch_length {α : Type} (a b : List (List α)) :
+    (a.flatMap (fun l => b.map (fun r => l ++ r))).length = a.length*b.length := by
+  induction a with
+  | nil => simp
+  | cons h t ih =>
+    simp only [List.flatMap_cons,List.length_append,List.length_map,List.length_cons,Nat.add_mul,Nat.one_mul,ih]
+    omega
+
+private def probeWeight {p : Polarity} (t : Ty Empty p) : Nat :=
+  match p with
+  | .producer => 1
+  | .demand => mass t
+
+private theorem probe_weight_pos {p : Polarity} (t : Ty Empty p) : 1 ≤ probeWeight t := by
+  cases p
+  · exact Nat.le_refl 1
+  · exact mass_positive t
+
+private theorem leaf_at_most_one (plan : Plan) : (ProbeFormula.leaf plan).branches.length ≤ 1 := by
+  cases plan <;> simp [ProbeFormula.branches]
+
+private theorem one_probe_alternatives (fuel k : Nat) {p : Polarity} (t : Ty Empty p) (q : Probe)
+    (small : mass t < fuel) :
+    (compileObservedAt fuel k t q).branches.length ≤ probeWeight t := by
+  induction fuel generalizing k p t q with
+  | zero => omega
+  | succ fuel ih =>
+    by_cases only : q = .trivial
+    · subst q
+      cases t <;> exact Nat.le_trans (leaf_at_most_one _) (probe_weight_pos _)
+    cases t with
+    | param no => exact nomatch no
+    | union l r =>
+      change 1 + mass l + mass r < fuel+1 at small
+      have hl : (compileObservedAt fuel k l q).branches.length ≤ 1 := ih k l q (by omega)
+      have hr : (compileObservedAt fuel k r q).branches.length ≤ 1 := ih k r q (by omega)
+      have product := Nat.mul_le_mul hl hr
+      cases q <;> try contradiction
+      all_goals simpa only [compileObservedAt,ProbeFormula.branches,product_branch_length,probeWeight,Nat.one_mul] using product
+    | inter l r =>
+      change 1 + mass l + mass r < fuel+1 at small
+      have hl : (compileObservedAt fuel k l q).branches.length ≤ mass l := ih k l q (by omega)
+      have hr : (compileObservedAt fuel k r q).branches.length ≤ mass r := ih k r q (by omega)
+      have total : (compileObservedAt fuel k l q).branches.length +
+          (compileObservedAt fuel k r q).branches.length ≤ 1+mass l+mass r := by omega
+      cases q <;> try contradiction
+      all_goals simpa only [compileObservedAt,ProbeFormula.branches,List.length_append,probeWeight,mass] using total
+    | record row =>
+      cases q with
+      | field l sub =>
+        cases read : CastExtension.fieldAt row l with
+        | none =>
+          have zero : (ProbeFormula.leaf none).branches.length ≤ probeWeight (.record row) := by
+            simp [ProbeFormula.branches]
+          simpa [compileObservedAt,read] using zero
+        | some v =>
+          have lower := field_mass row l v read
+          change rowMass row < fuel+1 at small
+          have bound := ih k v sub (by omega)
+          have total : probeWeight v ≤ probeWeight (.record row) := by
+            cases p <;> simp [probeWeight,mass] <;> omega
+          simpa [compileObservedAt,read] using Nat.le_trans bound total
+      | _ => first | contradiction | exact Nat.le_trans (leaf_at_most_one _) (probe_weight_pos _)
+    | arrow a b =>
+      change 1 + mass a + mass b < fuel+1 at small
+      have less : probeWeight b ≤ probeWeight (.arrow a b) := by
+        cases p <;> simp [probeWeight,mass] <;> omega
+      cases q with
+      | call arg tail =>
+        cases k with
+        | zero => exact Nat.le_trans (ih 0 b tail (by omega)) less
+        | succ k =>
+          let w := compileAtDepth k arg (actualFormal a)
+          have factors := Nat.mul_le_mul (leaf_at_most_one w) (ih (k+1) b tail (by omega))
+          change (ProbeFormula.both (.leaf w) (compileObservedAt fuel (k+1) b tail)).branches.length ≤ _
+          simp only [ProbeFormula.branches,product_branch_length]
+          exact Nat.le_trans (by simpa using factors) less
+      | _ => first | contradiction | exact Nat.le_trans (leaf_at_most_one _) (probe_weight_pos _)
+    | _ =>
+      cases q <;> first | contradiction | exact Nat.le_trans (leaf_at_most_one _) (probe_weight_pos _)
+
+theorem demand_probe_alternatives (d : Demand) (k : Nat) (q : Probe) :
+    (probeFormula d k q).branches.length ≤ GroundCheck.nodeCount d :=
+  Nat.le_trans (one_probe_alternatives _ k d q (Nat.lt_succ_self _)) (mass_le_node_count d)
+
+private def omitCasts (holes : List (Head × Head)) : CastTable :=
+  fun a b => (a,b) ∉ holes
+
+private theorem nonholds_plan_has_absent (c : CastTable) (edges : List (Head × Head))
+    (no : ¬ Holds c (some edges)) : ∃ e ∈ edges, ¬ c e.1 e.2 := by
+  apply Classical.byContradiction
+  intro everything
+  exact no (fun p hit => Classical.byContradiction (fun absent => everything ⟨p,hit,absent⟩))
+
+private theorem select_omissions (c : CastTable) (alternatives : List (List (Head × Head)))
+    (no : ∀ l ∈ alternatives, ¬ Holds c (some l)) :
+    ∃ holes : List (Head × Head), holes.length ≤ alternatives.length ∧
+      (∀ e ∈ holes, ¬ c e.1 e.2) ∧
+      ∀ l ∈ alternatives, ¬ Holds (omitCasts holes) (some l) := by
+  induction alternatives with
+  | nil => exact ⟨[],by simp,by simp,by simp⟩
+  | cons l r ih =>
+    obtain ⟨e,present,absent⟩ := nonholds_plan_has_absent c l (no l List.mem_cons_self)
+    obtain ⟨rest,size,never,splits⟩ := ih (fun a m => no a (List.mem_cons_of_mem _ m))
+    refine ⟨e::rest,by simpa using size,?_,?_⟩
+    · intro x seen
+      rcases List.mem_cons.mp seen with rfl | later
+      · exact absent
+      · exact never x later
+    · intro x branch solved
+      rcases List.mem_cons.mp branch with rfl | later
+      · exact solved e present List.mem_cons_self
+      · apply splits x later
+        intro y chosen con
+        exact solved y chosen (List.mem_cons_of_mem _ con)
+
+private theorem formula_monotone (c e : CastTable) (form : ProbeFormula)
+    (more : ∀ a b, c a b → e a b) :
+    form.holds c → form.holds e := by
+  intro admitted
+  obtain ⟨plan,member,holds⟩ := (formula_branches c form).mp admitted
+  exact (formula_branches e form).mpr ⟨plan,member,fun ⟨a,b⟩ used => more a b (holds (a,b) used)⟩
+
+/-- Every obstruction to coherence between a fixed producer and demand,
+at any depth and with arbitrary written actual arguments, can be
+exhibited by omitting at most one edge per demand observation branch.
+Unlike subtyping, one omitted edge alone may not suffice. -/
+theorem rejection_has_few_omissions (d : Demand) (p : MonoTy) (k : Nat) (q : Probe)
+    (c : CastTable) (pass : q.holdsAt c k p) (failure : ¬ q.holdsAt c k d) :
+    ∃ holes : List (Head × Head), holes.length ≤ GroundCheck.nodeCount d ∧
+      q.holdsAt (omitCasts holes) k p ∧ ¬ q.holdsAt (omitCasts holes) k d := by
+  have notAny : ∀ l ∈ (probeFormula d k q).branches, ¬ Holds c (some l) := by
+    intro l listed fits
+    exact failure ((probe_formula_exact c d k q).mp
+      ((formula_branches c _).mpr ⟨l,listed,fits⟩))
+  obtain ⟨holes,number,forbidden,block⟩ := select_omissions c _ notAny
+  refine ⟨holes,Nat.le_trans number (demand_probe_alternatives d k q),?_,?_⟩
+  · apply (probe_formula_exact _ p k q).mp
+    apply formula_monotone c _ _ _ ((probe_formula_exact c p k q).mpr pass)
+    intro a b allowed forbiddenNow
+    exact forbidden (a,b) forbiddenNow allowed
+  · intro impossible
+    obtain ⟨l,chosen,seen⟩ := (formula_branches _ _).mp ((probe_formula_exact _ d k q).mpr impossible)
+    exact block l chosen seen
+
+theorem coherence_bounded_omissions (d : Demand) (p : MonoTy) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+    ∀ (holes : List (Head × Head)), holes.length ≤ GroundCheck.nodeCount d →
+      ∀ k (q : Probe), q.holdsAt (omitCasts holes) k p → q.holdsAt (omitCasts holes) k d := by
+  constructor
+  · intro every holes _ k q h
+    exact every _ k q h
+  · intro tests c k q h
+    apply Classical.byContradiction
+    intro bad
+    obtain ⟨holes,size,yes,no⟩ := rejection_has_few_omissions d p k q c h bad
+    exact no (tests holes size k q yes)
+
+#print axioms demand_probe_alternatives
+#print axioms coherence_bounded_omissions
+end
+
+section
+open TypeRelabel
+
+private def castPairPalette (width : Nat) : List (Head × Head) :=
+  (boundedHeads width).flatMap (fun a => (boundedHeads width).map (fun b => (a,b)))
+
+private def omissionNames (edges : List (Head × Head)) : List Nat :=
+  edges.flatMap (fun e => holeNames (some e))
+
+private theorem omission_names_length (edges : List (Head × Head)) :
+    (omissionNames edges).length ≤ 2*edges.length := by
+  induction edges with
+  | nil => simp [omissionNames]
+  | cons e rest ih =>
+    have h := hole_names_length (some e)
+    simp only [omissionNames,List.flatMap_cons,List.length_append,List.length_cons,Nat.mul_add,Nat.mul_one]
+    change (omissionNames rest).length ≤ 2*rest.length at ih
+    change (holeNames (some e)).length + (omissionNames rest).length ≤ 2*rest.length+2
+    omega
+
+private theorem pulls_omissions (R : Relabel) (holes : List (Head × Head)) :
+    R.pull (omitCasts (holes.map (relabelPair R))) = omitCasts holes := by
+  funext a b
+  apply propext
+  apply not_congr
+  constructor
+  · intro h
+    obtain ⟨e,inOriginal,equal⟩ := List.mem_map.mp h
+    have original : e=(a,b) := (same_moved_pair R e (a,b)).mp equal
+    subst e
+    exact inOriginal
+  · intro h
+    exact List.mem_map.mpr ⟨(a,b),h,rfl⟩
+
+private theorem mapped_omissions_fit (cut N : Nat) (holes : List (Head × Head))
+    (small : holes.length ≤ N) :
+    let r := diagonal (packNames cut (omissionNames holes))
+    ∀ e ∈ holes.map (relabelPair r), e ∈ castPairPalette (cut+2*N) := by
+  intro r e included
+  obtain ⟨pair,used,rfl⟩ := List.mem_map.mp included
+  rcases pair with ⟨a,b⟩
+  let perm := packNames cut (omissionNames holes)
+  have size := omission_names_length holes
+  have pack := (pack_names_correct cut (omissionNames holes)).2
+  have validA : r.head a ∈ boundedHeads (cut+2*N) := by
+    apply moved_head_in cut (2*N) perm a
+    intro n mem
+    have recorded : n ∈ omissionNames holes := List.mem_flatMap.mpr
+      ⟨(a,b),used,List.mem_append_left _ mem⟩
+    have bound := pack n recorded
+    dsimp [perm]
+    omega
+  have validB : r.head b ∈ boundedHeads (cut+2*N) := by
+    apply moved_head_in cut (2*N) perm b
+    intro n mem
+    have recorded : n ∈ omissionNames holes := List.mem_flatMap.mpr
+      ⟨(a,b),used,List.mem_append_right _ mem⟩
+    have bound := pack n recorded
+    dsimp [perm]
+    omega
+  exact List.mem_flatMap.mpr ⟨_,validA,List.mem_map.mpr ⟨_,validB,rfl⟩⟩
+
+private theorem coherence_fixed_palette (cut : Nat) (d : Demand) (p : MonoTy)
+    (smallD : Below cut (TypeRelabel.names d)) (smallP : Below cut (TypeRelabel.names p)) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+    ∀ (holes : List (Head × Head)), holes.length ≤ GroundCheck.nodeCount d →
+      (∀ e ∈ holes, e ∈ castPairPalette (cut+2*GroundCheck.nodeCount d)) →
+      ∀ k (q : Probe), q.holdsAt (omitCasts holes) k p → q.holdsAt (omitCasts holes) k d := by
+  constructor
+  · intro all holes _ _ k q passed
+    exact all (omitCasts holes) k q passed
+  · intro test
+    apply (coherence_bounded_omissions d p).mpr
+    intro holes size k q raw
+    let pi := packNames cut (omissionNames holes)
+    let R := diagonal pi
+    let moved := holes.map (relabelPair R)
+    have every := mapped_omissions_fit cut (GroundCheck.nodeCount d) holes size
+    have equal : R.pull (omitCasts moved) = omitCasts holes := pulls_omissions R holes
+    have stableD : relabelTy R d = d := ty_fixed d pi (fun i mem =>
+      (pack_names_correct cut (omissionNames holes)).1 i (smallD i mem))
+    have stableP : relabelTy R p = p := ty_fixed p pi (fun i mem =>
+      (pack_names_correct cut (omissionNames holes)).1 i (smallP i mem))
+    have passes : (relabelProbe R q).holdsAt (omitCasts moved) k p := by
+      rw [← stableP]
+      apply (holds_iff R _ k p q).mpr
+      rw [equal]
+      exact raw
+    have holds := test moved (by simpa [moved] using size) every k _ passes
+    rw [← stableD] at holds
+    have original := (holds_iff R _ k d q).mp holds
+    rw [equal] at original
+    exact original
+
+private def pairNames (d : Demand) (p : MonoTy) : List Nat :=
+  (TypeRelabel.names d ++ TypeRelabel.names p).eraseDups
+
+def coherencePacking (d : Demand) (p : MonoTy) : Relabel :=
+  diagonal (packNames 0 (pairNames d p))
+
+/-- The finite alphabet of possible omitted directed edges for a fixed
+paired comparison after bumping its written names into a dense prefix. -/
+def coherencePalette (d : Demand) (p : MonoTy) : List (Head × Head) :=
+  castPairPalette ((pairNames d p).length+2*GroundCheck.nodeCount d)
+
+/-- All casts in paired coherence can be replaced by a finite alphabet
+of finite omission lists of uniformly bounded length. Only the probe
+and its depth remain quantified; this is not a type inference solver. -/
+theorem coherence_finite_cast_palette (d : Demand) (p : MonoTy) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+    ∀ (holes : List (Head × Head)), holes.length ≤ GroundCheck.nodeCount d →
+      (∀ e ∈ holes, e ∈ coherencePalette d p) →
+      ∀ k (q : Probe),
+        q.holdsAt (omitCasts holes) k (relabelTy (coherencePacking d p) p) →
+        q.holdsAt (omitCasts holes) k (relabelTy (coherencePacking d p) d) := by
+  let ns := pairNames d p
+  let pi := packNames 0 ns
+  let R := diagonal pi
+  have safe {mode : Polarity} (t : Ty Empty mode) (used : ∀ l ∈ TypeRelabel.names t, l∈ns) :
+      Below ns.length (TypeRelabel.names (relabelTy R t)) := by
+    intro n seen
+    change n ∈ TypeRelabel.names (relabelTy (diagonal pi) t) at seen
+    rw [names_relabel] at seen
+    obtain ⟨former,showed,rfl⟩ := List.mem_map.mp seen
+    simpa [pi] using (pack_names_correct 0 ns).2 former (used former showed)
+  have ds := safe d (fun l seen => List.mem_eraseDups.mpr (List.mem_append_left _ seen))
+  have ps := safe p (fun l seen => List.mem_eraseDups.mpr (List.mem_append_right _ seen))
+  have nodes : GroundCheck.nodeCount (relabelTy R d) = GroundCheck.nodeCount d := relabel_nodeCount R d
+  exact (TypeRelabel.coherence_iff R d p).symm.trans (by
+    simpa only [nodes,coherencePalette,coherencePacking] using
+      (coherence_fixed_palette ns.length (relabelTy R d) (relabelTy R p) ds ps))
+
+#print axioms coherence_finite_cast_palette
+end
+
+section
+
+/-- Path length of a probe, excluding actual argument types carried
+at calls. Field and result observations are the only path continuations. -/
+def observationSpine : Probe → Nat
+  | .field _ tail | .call _ tail => 1+observationSpine tail
+  | _ => 0
+
+def trimObservation : Nat → Probe → Probe
+  | 0,_ => .trivial
+  | k+1,.field l q => .field l (trimObservation k q)
+  | k+1,.call a q => .call a (trimObservation k q)
+  | _+1,q => q
+
+theorem trimmed_spine_le (n : Nat) (q : Probe) : observationSpine (trimObservation n q) ≤ n := by
+  induction n generalizing q with
+  | zero => simp [trimObservation,observationSpine]
+  | succ n ih =>
+    cases q with
+    | field l q =>
+      have smaller := ih q
+      simp [trimObservation,observationSpine]
+      omega
+    | call a q =>
+      have smaller := ih q
+      simp [trimObservation,observationSpine]
+      omega
+    | _ => simp [trimObservation,observationSpine]
+
+private theorem trim_observation_preserves (c : CastTable) (fuel n k : Nat) {p : Polarity}
+    (t : Ty Empty p) (q : Probe) (small : mass t<fuel) (width : mass t≤n) :
+    (trimObservation n q).holdsAt c k t ↔ q.holdsAt c k t := by
+  induction fuel generalizing n k p t q with
+  | zero => omega
+  | succ fuel ih =>
+    cases n with
+    | zero =>
+      have contradiction := mass_positive t
+      omega
+    | succ n =>
+      cases t with
+      | param x => exact nomatch x
+      | union l r =>
+        change 1+mass l+mass r<fuel+1 at small
+        change 1+mass l+mass r≤n+1 at width
+        have hl := ih (n+1) k l q (by omega) (by omega)
+        have hr := ih (n+1) k r q (by omega) (by omega)
+        cases q <;> cases k <;> first
+        | rfl
+        | exact and_congr hl hr
+      | inter l r =>
+        change 1+mass l+mass r<fuel+1 at small
+        change 1+mass l+mass r≤n+1 at width
+        rw [Order.demand_inter_probes,Order.demand_inter_probes]
+        exact or_congr (ih (n+1) k l q (by omega) (by omega))
+          (ih (n+1) k r q (by omega) (by omega))
+      | record fs =>
+        change rowMass fs<fuel+1 at small
+        change rowMass fs≤n+1 at width
+        cases q with
+        | field label sub =>
+          change (Probe.field label (trimObservation n sub)).holdsAt c k (.record fs) ↔ _
+          rw [CastExtension.holds_field,CastExtension.holds_field]
+          constructor
+          · rintro ⟨v,found,pass⟩
+            have smaller := field_mass fs label v found
+            exact ⟨v,found,(ih n k v sub (by omega) (by omega)).mp pass⟩
+          · rintro ⟨v,found,pass⟩
+            have smaller := field_mass fs label v found
+            exact ⟨v,found,(ih n k v sub (by omega) (by omega)).mpr pass⟩
+        | _ => cases k <;> rfl
+      | arrow a b =>
+        change 1+mass a+mass b<fuel+1 at small
+        change 1+mass a+mass b≤n+1 at width
+        cases q with
+        | call input result =>
+          have recursion := ih n k b result (by omega) (by omega)
+          cases k <;> exact and_congr Iff.rfl recursion
+        | _ => cases k <;> rfl
+      | _ => cases q <;> cases k <;> rfl
+
+theorem observation_path_bound (d : Demand) (p : MonoTy) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+    ∀ c k (q : Probe), observationSpine q ≤ max (GroundCheck.nodeCount d) (GroundCheck.nodeCount p) →
+      q.holdsAt c k p → q.holdsAt c k d := by
+  constructor
+  · intro all c k q _ yes
+    exact all c k q yes
+  · intro bounded c k q yes
+    let n := max (GroundCheck.nodeCount d) (GroundCheck.nodeCount p)
+    have pFits : mass p ≤ n := Nat.le_trans (mass_le_node_count p) (Nat.le_max_right _ _)
+    have dFits : mass d ≤ n := Nat.le_trans (mass_le_node_count d) (Nat.le_max_left _ _)
+    have onP := trim_observation_preserves c (mass p+1) n k p q (by omega) pFits
+    have onD := trim_observation_preserves c (mass d+1) n k d q (by omega) dFits
+    exact onD.mp (bounded c k (trimObservation n q) (trimmed_spine_le n q) (onP.mpr yes))
+
+#print axioms observationSpine
+#print axioms trimObservation
+#print axioms observation_path_bound
+end
+/-- A bound depending on *either fixed side* is sufficient, even when
+the other side is an arbitrarily large probe argument. -/
+theorem fits_at_either_horizon (c : CastTable) (k : Nat) :
+    ∀ (s : MonoTy) (d : Demand), (mass s < k ∨ mass d < k) →
+      (FitsAt c k s d ↔ Accepts c s d) := by
+  induction k with
+  | zero =>
+    intro s d impossible
+    omega
+  | succ k previous =>
+    have whole : ∀ fuel (s : MonoTy) (d : Demand), mass s+mass d < fuel →
+        (mass s < k+1 ∨ mass d < k+1) → (FitsAt c (k+1) s d ↔ Accepts c s d) := by
+      intro fuel
+      induction fuel with
+      | zero => intro s d no; omega
+      | succ fuel ih =>
+        intro s d room deep
+        cases s
+        case param impossible => exact nomatch impossible
+        case never =>
+          exact ⟨fun _ => Order.never_accepts_all_demands _ _,fun yes q seen => yes (k+1) q seen⟩
+        case union l r =>
+          simp only [mass] at room deep
+          rw [fits_at_union,Order.accepts_union_iff,ih l d (by omega) (by omega),ih r d (by omega) (by omega)]
+        all_goals cases d
+        all_goals try (rename_i impossible; exact Empty.elim impossible)
+        all_goals try solve
+          | exact ⟨fun _ => FunctionOrder.acceptsAny _ _,fun yes q seen => yes (k+1) q seen⟩
+        all_goals try solve
+          | have split (s : MonoTy) (a b : Demand)
+              (one : mass s + mass (.inter a b) < fuel+1) (depth : mass s<k+1 ∨ mass (.inter a b)<k+1) :
+                FitsAt c (k+1) s (.inter a b) ↔ Accepts c s (.inter a b) := by
+                simp only [mass] at one depth
+                rw [fits_at_inter,Order.accepts_inter_iff,ih s a (by omega) (by omega),ih s b (by omega) (by omega)]
+            exact split _ _ _ room deep
+        case arrow.arrow a b ar ret =>
+          change Demand at a
+          change MonoTy at ar
+          have normSize := normalize_comparison_mass ar
+          change (1 + @mass .demand a + @mass .producer b) +
+            (1 + @mass .producer ar + @mass .demand ret) < fuel+1 at room
+          change (1 + @mass .demand a + @mass .producer b < k+1 ∨
+            1 + @mass .producer ar + @mass .demand ret < k+1) at deep
+          have x := previous ((ClosedCallDomain.normalize ar).ty .producer) a (by omega)
+          have y := ih b ret (by omega) (by omega)
+          exact (fits_at_call _ _ _ _ _ _).trans ((and_congr x y).trans (accepts_cast_arrow_iff _ _ _ _ _).symm)
+        case record.record a b =>
+          rw [fits_at_record,cast_record_iff]
+          constructor
+          · intro got label need listed
+            obtain ⟨value,read,holds⟩ := got label need listed
+            have v := field_mass a label value read
+            have w := field_mass b label need listed
+            change rowMass a + rowMass b < fuel+1 at room
+            change rowMass a < k+1 ∨ rowMass b < k+1 at deep
+            exact ⟨value,read,(ih value need (by omega) (by omega)).mp holds⟩
+          · intro got label need listed
+            obtain ⟨value,read,holds⟩ := got label need listed
+            have v := field_mass a label value read
+            have w := field_mass b label need listed
+            change rowMass a + rowMass b < fuel+1 at room
+            change rowMass a < k+1 ∨ rowMass b < k+1 at deep
+            exact ⟨value,read,(ih value need (by omega) (by omega)).mpr holds⟩
+        all_goals first
+          | exact fits_at_atom c (k+1) .int .int
+          | exact fits_at_atom c (k+1) .int .bool
+          | exact fits_at_atom c (k+1) .int .unit
+          | rename_i i; exact fits_at_atom c (k+1) .int (.nominal i)
+          | rename_i i; exact fits_at_atom c (k+1) (.nominal i) .int
+          | exact fits_at_atom c (k+1) .bool .int
+          | exact fits_at_atom c (k+1) .bool .bool
+          | exact fits_at_atom c (k+1) .bool .unit
+          | rename_i i; exact fits_at_atom c (k+1) .bool (.nominal i)
+          | rename_i i; exact fits_at_atom c (k+1) (.nominal i) .bool
+          | exact fits_at_atom c (k+1) .unit .int
+          | exact fits_at_atom c (k+1) .unit .bool
+          | exact fits_at_atom c (k+1) .unit .unit
+          | rename_i i; exact fits_at_atom c (k+1) .unit (.nominal i)
+          | rename_i i; exact fits_at_atom c (k+1) (.nominal i) .unit
+          | rename_i a b; exact fits_at_atom c (k+1) (.nominal a) (.nominal b)
+          | refine ⟨fun h => False.elim ?_,fun all q y => all (k+1) q y⟩
+            first
+            | solve
+              | refine (fits_at_head_mismatch c (k+1) .records ?_ ?_) h <;>
+                  simp [Probe.holdsAt,Probe.step,CastTable.empty]
+            | solve
+              | refine (fits_at_head_mismatch c (k+1) .int ?_ ?_) h <;>
+                  simp [Probe.holdsAt,Probe.step,CastTable.empty]
+            | solve
+              | refine (fits_at_head_mismatch c (k+1) .bool ?_ ?_) h <;>
+                  simp [Probe.holdsAt,Probe.step,CastTable.empty]
+            | solve
+              | refine (fits_at_head_mismatch c (k+1) .unit ?_ ?_) h <;>
+                  simp [Probe.holdsAt,Probe.step,CastTable.empty]
+            | solve
+              | refine (fits_at_head_mismatch c (k+1) (.call .never .trivial) ?_ ?_) h
+                · exact ⟨fun q _ => FunctionOrder.neverProbe _ _ q,CastExtension.triv CastTable.empty (k+1) _⟩
+                · simp [Probe.holdsAt,Probe.step]
+            | solve
+              | rename_i f
+                refine (fits_at_head_mismatch c (k+1) (.nominal f) ?_ ?_) h <;>
+                  simp [Probe.holdsAt,Probe.step,CastTable.empty]
+    intro s d hd
+    exact whole (mass s+mass d+1) s d (Nat.lt_succ_self _) hd
+
+#print axioms fits_at_either_horizon
+private def StableTy {p : Polarity} (t : Ty Empty p) : Prop :=
+  ∀ c k l, mass t < k → mass t < l →
+    ∀ q : Probe, q.holdsAt c k t ↔ q.holdsAt c l t
+
+private def StableRow {p : Polarity} (row : RecordTy Empty p) : Prop :=
+  ∀ c k l, rowMass row < k → rowMass row < l →
+    ∀ f (q : Probe), (Probe.field f q).holdsAt c k (.record row) ↔
+      (Probe.field f q).holdsAt c l (.record row)
+
+private theorem compare_known_at (c : CastTable) {p : Polarity} (d : Ty Empty p) (arg : MonoTy)
+    (k l : Nat) (hk : mass d < k) (hl : mass d < l) :
+    (∀ q : Probe, q.holdsAt CastTable.empty k d → q.holdsAt c k arg) ↔
+    (∀ q : Probe, q.holdsAt CastTable.empty l d → q.holdsAt c l arg) := by
+  cases p with
+  | demand =>
+    exact (fits_at_either_horizon c k arg d (.inr hk)).trans
+      (fits_at_either_horizon c l arg d (.inr hl)).symm
+  | producer =>
+    let r := ClosedCallDomain.normalize d
+    have bound : mass (r.ty .demand) ≤ mass d :=
+      Nat.le_trans ((endpoint_mass (normalizeDomain d)).1 .demand) (normalized_mass d)
+    have eq (depth : Nat) : ∀ q : Probe, q.holdsAt CastTable.empty depth d ↔
+          q.holdsAt CastTable.empty depth (r.ty .demand) :=
+      fun q => (ClosedCallDomain.normalize_observations _ _ _).trans
+        (endpoint_probes (normalizeDomain d) .producer .demand _ _ _)
+    have fromEquality (depth : Nat) :
+        (∀ q : Probe, q.holdsAt CastTable.empty depth d → q.holdsAt c depth arg) ↔
+        FitsAt c depth arg (r.ty .demand) :=
+      forall_congr' fun q => imp_congr_left (eq depth q)
+    exact (fromEquality k).trans
+      ((fits_at_either_horizon c k arg _ (.inr (by omega))).trans
+        ((fits_at_either_horizon c l arg _ (.inr (by omega))).symm.trans (fromEquality l).symm))
+
+/-- The fixed type bounds the relevant depth even when a probe carries
+arbitrary arguments. This does not bound probe shape or cast names. -/
+theorem probe_depth_stable_on_fixed_type {p : Polarity} (t : Ty Empty p) : StableTy t := by
+  apply Ty.rec (motive_1 := fun _ t => StableTy t) (motive_2 := fun _ r => StableRow r) (t := t)
+  case param => intro _ name; exact nomatch name
+  case arrow =>
+    intro mode formal value _ forVal
+    intro c k l hl hr q
+    cases k with
+    | zero => omega
+    | succ k =>
+      cases l with
+      | zero => omega
+      | succ l =>
+        have nk : 1+mass formal+mass value < k+1 := hl
+        have nl : 1+mass formal+mass value < l+1 := hr
+        cases q <;> try rfl
+        case call argument result =>
+          exact and_congr (compare_known_at c formal argument k l (by omega) (by omega))
+            (forVal c (k+1) (l+1) (by omega) (by omega) result)
+  case union =>
+    intro a b left right c k l smallK smallL q
+    simp only [mass] at smallK smallL
+    have hL := left c k l (by omega) (by omega) q
+    have hR := right c k l (by omega) (by omega) q
+    cases k <;> cases l <;> cases q <;> first | rfl | exact and_congr hL hR
+  case inter =>
+    intro a b left right c k l smallK smallL q
+    simp only [mass] at smallK smallL
+    have hl := left c k l (by omega) (by omega) q
+    have hr := right c k l (by omega) (by omega) q
+    rw [Order.demand_inter_probes,Order.demand_inter_probes]
+    exact or_congr hl hr
+  case record =>
+    intro mode fields entire c k l sk sl q
+    cases q <;> try (cases k <;> cases l <;> rfl)
+    case field l' test => exact entire c k l sk sl l' test
+  case nil =>
+    intro p c k l _ _ label q
+    cases k <;> cases l <;> rfl
+  case cons =>
+    intro m key value tail ih tailIH c k l sk sl sought q
+    change 1 + mass value + rowMass tail < k at sk
+    change 1 + mass value + rowMass tail < l at sl
+    by_cases same : key=sought
+    · subst sought
+      simp only [CastExtension.holds_field,CastExtension.fieldAt,ite_true,Option.some.injEq,
+        exists_eq_left']
+      exact ih c k l (by omega) (by omega) q
+    · have smaller := tailIH c k l (by omega) (by omega) sought q
+      rw [CastExtension.holds_field,CastExtension.holds_field] at smaller ⊢
+      simpa only [CastExtension.fieldAt,same,ite_false] using smaller
+  all_goals intro p
+  all_goals try (intro n c k l _ _ q; cases k <;> cases l <;> cases q <;> rfl)
+  all_goals intro c k l _ _ q; cases k <;> cases l <;> cases q <;> rfl
+
+#print axioms probe_depth_stable_on_fixed_type
+
+def coherenceHorizon (d : Demand) (p : MonoTy) : Nat := max (mass d) (mass p)+1
+
+/-- All arbitrary probes and tables are retained; only the observation
+depth is bounded. This is the relation used for pairing an assignment,
+not the frozen all-demand producer subtyping relation. -/
+theorem coherence_at_finite_depth (d : Demand) (p : MonoTy) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+      ∀ c k, k ≤ coherenceHorizon d p →
+        ∀ q : Probe, q.holdsAt c k p → q.holdsAt c k d := by
+  constructor
+  · intro every c k _ q h
+    exact every c k q h
+  · intro bounded c k q fromValue
+    let n := coherenceHorizon d p
+    by_cases within : k ≤ n
+    · exact bounded c k within q fromValue
+    · have dSmall : mass d < n := Nat.lt_succ_of_le (Nat.le_max_left _ _)
+      have pSmall : mass p < n := Nat.lt_succ_of_le (Nat.le_max_right _ _)
+      have pSame := probe_depth_stable_on_fixed_type p c n k pSmall (by omega) q
+      have dSame := probe_depth_stable_on_fixed_type d c n k dSmall (by omega) q
+      exact dSame.mp (bounded c n (Nat.le_refl _) q (pSame.mpr fromValue))
+
+#print axioms coherence_at_finite_depth
+section
+
+/-- Uniform simultaneous bounds on cast choices, unfolding depth, and
+the observation's field/call-result spine. The actual types carried by
+call probes are still arbitrary. No closed-coherence decider follows
+until those arguments have been reduced as well. -/
+theorem coherence_three_bounds (d : Demand) (p : MonoTy) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+    ∀ (holes : List (Head × Head)), holes.length ≤ GroundCheck.nodeCount d →
+      (∀ e ∈ holes, e ∈ coherencePalette d p) →
+      ∀ k, k ≤ max (GroundCheck.nodeCount d) (GroundCheck.nodeCount p)+1 →
+      ∀ q : Probe, observationSpine q ≤ max (GroundCheck.nodeCount d) (GroundCheck.nodeCount p) →
+        q.holdsAt (omitCasts holes) k (TypeRelabel.relabelTy (coherencePacking d p) p) →
+        q.holdsAt (omitCasts holes) k (TypeRelabel.relabelTy (coherencePacking d p) d) := by
+  constructor
+  · intro all holes cap names k _ q _ checked
+    exact (coherence_finite_cast_palette d p).mp all holes cap names k q checked
+  · intro tests
+    apply (coherence_finite_cast_palette d p).mpr
+    intro holes cap names k q checked
+    let R := coherencePacking d p
+    let P := TypeRelabel.relabelTy R p
+    let D := TypeRelabel.relabelTy R d
+    let c := omitCasts holes
+    let n := max (GroundCheck.nodeCount d) (GroundCheck.nodeCount p)
+    have mP : mass P ≤ n := by
+      have size := mass_le_node_count P
+      change mass P ≤ GroundCheck.nodeCount (TypeRelabel.relabelTy R p) at size
+      rw [TypeRelabel.relabel_nodeCount] at size
+      exact Nat.le_trans size (Nat.le_max_right _ _)
+    have mD : mass D ≤ n := by
+      have size := mass_le_node_count D
+      change mass D ≤ GroundCheck.nodeCount (TypeRelabel.relabelTy R d) at size
+      rw [TypeRelabel.relabel_nodeCount] at size
+      exact Nat.le_trans size (Nat.le_max_left _ _)
+    let thin := trimObservation n q
+    have Spine := trimmed_spine_le n q
+    have reduceP (depth : Nat) : thin.holdsAt c depth P ↔ q.holdsAt c depth P :=
+      trim_observation_preserves c (mass P+1) n depth P q (Nat.lt_succ_self _) mP
+    have reduceD (depth : Nat) : thin.holdsAt c depth D ↔ q.holdsAt c depth D :=
+      trim_observation_preserves c (mass D+1) n depth D q (Nat.lt_succ_self _) mD
+    by_cases h : k≤n+1
+    · exact (reduceD k).mp (tests holes cap names k h thin Spine ((reduceP k).mpr checked))
+    · have moveP := probe_depth_stable_on_fixed_type P c k (n+1) (by omega) (by omega) q
+      have moveD := probe_depth_stable_on_fixed_type D c (n+1) k (by omega) (by omega) q
+      have passes := (reduceP (n+1)).mpr (moveP.mp checked)
+      have accepted := tests holes cap names (n+1) (Nat.le_refl _) thin Spine passes
+      exact moveD.mp ((reduceD (n+1)).mp accepted)
+
+#print axioms coherence_three_bounds
+end
 
 #print axioms check
 #print axioms check_exact
