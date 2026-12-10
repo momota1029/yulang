@@ -22098,39 +22098,45 @@ private def canonicalMixedRealization : FiniteRecordNetwork.DemandRealization wh
       exact best.2 p h CastTable.empty k q ((least_has_exact_mirror _ _ _ _).mpr seen)
   mirror := least_has_exact_mirror
 
+/-- The common exact graph decision requires no constructed type at runtime. -/
+theorem canonical_outputs_exact (s : Scheme) (b : Bool)
+    (got : FiniteRecordNetwork.checkCanonicalOutputs s = some b) :
+    b = true ↔ ∃ t, s.Instance t :=
+  FiniteRecordNetwork.check_canonical_outputs_exact canonicalMixedRealization s b got
+
 /-- A definitive direct answer is kept. Otherwise a readable mixed
-record packet has one exact seed test, not a separately searched model. -/
+field/call packet has one exact seed test, not a separately searched model. -/
 def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
   let prepared := prepareOutputDecision s
   (resolveWrittenOutput s prepared (readOutputNetwork prepared)).orElse
-    (fun _ => FiniteRecordNetwork.checkCanonicalMixed s)
+    (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s)
 
 theorem check_written_output_graph_on_readable (s : Scheme)
     (g : OutputNetwork (prepareWrittenOutput s).parameters)
     (h : readOutputNetwork (prepareWrittenOutput s) = some g) :
     checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
-  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalMixed s) = _
+  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s) = _
   simp only [check_written_output_core_on_readable s g h,Option.orElse_some]
 
 theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     (read : checkWrittenOutputGraph s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
-  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalMixed s) = _ at read
+  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s) = _ at read
   cases h : checkWrittenOutputCore s with
   | some _ => exact check_written_output_core_exact s answer (by simpa [h] using read)
   | none =>
-    exact FiniteRecordNetwork.check_canonical_mixed_exact canonicalMixedRealization s answer
+    exact canonical_outputs_exact s answer
       (by simpa [h] using read)
 
 theorem check_written_output_graph_covers_canonical (s : Scheme) (b : Bool)
-    (got : FiniteRecordNetwork.checkCanonicalMixed s = some b) :
+    (got : FiniteRecordNetwork.checkCanonicalOutputs s = some b) :
     checkWrittenOutputGraph s = some b := by
-  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalMixed s) = _
+  change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s) = _
   cases h : checkWrittenOutputCore s with
   | none => simp [got]
   | some prior =>
     have equiv := (check_written_output_core_exact s prior h).trans
-      (FiniteRecordNetwork.check_canonical_mixed_exact canonicalMixedRealization s b got).symm
+      (canonical_outputs_exact s b got).symm
     have same := Bool.eq_iff_iff.mpr equiv
     simp [same]
 

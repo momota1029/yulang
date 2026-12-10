@@ -3276,6 +3276,389 @@ private theorem canonical_mixed_supply {n : Nat} (m : DemandRealization)
     rw [h,mixedNeed,addNeeds_probe]
     exact .inr ⟨d,seen,test⟩
 
+/-- All terminal observations and all one-step requirements are
+conjoined at each slot. The zero cut is chosen independently of the
+graph, and .never is used for the realized model. -/
+private def jointOutputCut {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (base : Demand) : Nat → Fin n → Demand
+  | 0,_ => base
+  | h+1,i => addNeeds (leaf i ++ (edge i).map (fun (step,j) =>
+      extendOutput step (jointOutputCut edge leaf base h j))) .any
+
+private theorem extend_output_mono (step : Nat ⊕ MonoTy) (d e : Demand)
+    (inc : ∀ k (q : Probe), q.holdsAt CastTable.empty k d → q.holdsAt CastTable.empty k e)
+    (k : Nat) (q : Probe) (h : q.holdsAt CastTable.empty k (extendOutput step d)) :
+    q.holdsAt CastTable.empty k (extendOutput step e) := by
+  cases step with
+  | inl l =>
+    cases q with
+    | field label test =>
+      obtain ⟨u,field,pass⟩ := (holds_field _ _ _ _ _).mp h
+      by_cases same : l = label
+      · subst label
+        have eq : d = u := by simpa [fieldAt] using field
+        subst u
+        exact (holds_field _ _ _ _ _).mpr ⟨e,by simp [fieldAt],inc k test pass⟩
+      · simp [fieldAt,same] at field
+    | _ => cases k <;> exact h
+  | inr arg =>
+    cases k <;> cases q <;> try exact h
+    case zero.call input test => exact ⟨h.1,inc 0 test h.2⟩
+    case succ.call k input test => exact ⟨h.1,inc (k+1) test h.2⟩
+
+private theorem joint_next {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (base : Demand) (h : Nat) (i j : Fin n)
+    (step : Nat ⊕ MonoTy) (mem : (step,j) ∈ edge i) (k : Nat) (q : Probe)
+    (seen : q.holdsAt CastTable.empty k (extendOutput step (jointOutputCut edge leaf base h j))) :
+    q.holdsAt CastTable.empty k (jointOutputCut edge leaf base (h+1) i) := by
+  rw [jointOutputCut,addNeeds_probe]
+  exact .inr ⟨_,List.mem_append_right _ (List.mem_map.mpr ⟨(step,j),mem,rfl⟩),seen⟩
+
+private theorem joint_no_more_than_bottom {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (h : Nat) (i : Fin n) (k : Nat) (q : Probe)
+    (seen : q.holdsAt CastTable.empty k (jointOutputCut edge leaf .never (h+1) i)) :
+    q.holdsAt CastTable.empty k (jointOutputCut edge leaf .never h i) := by
+  induction h generalizing i k q with
+  | zero => exact FunctionOrder.neverProbe _ _ _
+  | succ h ih =>
+    rw [jointOutputCut,addNeeds_probe] at seen ⊢
+    rcases seen with base | ⟨d,mem,obs⟩
+    · exact .inl base
+    rcases List.mem_append.mp mem with isLeaf | isEdge
+    · exact .inr ⟨d,List.mem_append_left _ isLeaf,obs⟩
+    obtain ⟨⟨step,j⟩,arc,eq⟩ := List.mem_map.mp isEdge
+    subst d
+    exact .inr ⟨_,List.mem_append_right _ (List.mem_map.mpr ⟨(step,j),arc,rfl⟩),
+      extend_output_mono step _ _ (ih j) k q obs⟩
+
+private theorem joint_site_inclusion {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (base : Demand) (h : Nat) (i j : Fin n)
+    (arcs : ∀ a ∈ edge j, a ∈ edge i) (leaves : ∀ d ∈ leaf j, d ∈ leaf i)
+    (k : Nat) (q : Probe) (seen : q.holdsAt CastTable.empty k (jointOutputCut edge leaf base h j)) :
+    q.holdsAt CastTable.empty k (jointOutputCut edge leaf base h i) := by
+  cases h with
+  | zero => exact seen
+  | succ h =>
+    rw [jointOutputCut,addNeeds_probe] at seen ⊢
+    rcases seen with same | ⟨d,mem,obs⟩
+    · exact .inl same
+    rcases List.mem_append.mp mem with isLeaf | isEdge
+    · exact .inr ⟨d,List.mem_append_left _ (leaves d isLeaf),obs⟩
+    obtain ⟨⟨step,into⟩,arc,rfl⟩ := List.mem_map.mp isEdge
+    exact .inr ⟨_,List.mem_append_right _ (List.mem_map.mpr ⟨_,arcs _ arc,rfl⟩),obs⟩
+
+private theorem joint_succ_accepts {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (base : Demand) (h : Nat) (i : Fin n) (t : MonoTy)
+    (term : ∀ d ∈ leaf i, Accepts CastTable.empty t d)
+    (next : ∀ step j, (step,j) ∈ edge i → Accepts CastTable.empty t
+      (extendOutput step (jointOutputCut edge leaf base h j))) :
+    Accepts CastTable.empty t (jointOutputCut edge leaf base (h+1) i) := by
+  intro k q seen
+  rw [jointOutputCut,addNeeds_probe] at seen
+  rcases seen with any | ⟨d,mem,obs⟩
+  · exact FunctionOrder.acceptsAny _ _ k q any
+  rcases List.mem_append.mp mem with isLeaf | isEdge
+  · exact term _ isLeaf k q obs
+  obtain ⟨⟨step,j⟩,arc,rfl⟩ := List.mem_map.mp isEdge
+  exact next step j arc k q obs
+
+private theorem joint_alias_arcs {n : Nat} (rows : List (Clause n))
+    (calls : List (Fin n × MonoTy × Fin n)) (i j : Fin n) (sign : Bool)
+    (written : Clause.alias i j sign ∈ rows) :
+    ∀ e ∈ mixedOutputEdges rows calls j, e ∈ mixedOutputEdges rows calls i := by
+  intro e found
+  rcases List.mem_append.mp found with field | call
+  · obtain ⟨⟨l,k⟩,mem,rfl⟩ := List.mem_map.mp field
+    exact List.mem_append_left _ (List.mem_map.mpr ⟨_,alias_contains_outgoing rows i j sign written _ mem,rfl⟩)
+  · obtain ⟨⟨owner,arg,target⟩,authored,read⟩ := List.mem_filterMap.mp call
+    change (if FiniteLowerGraph.sparseReached (aliases rows) j owner then
+      some (Sum.inr arg,target) else none) = some e at read
+    by_cases hit : FiniteLowerGraph.sparseReached (aliases rows) j owner = true
+    · have eq : (Sum.inr arg,target) = e := Option.some.inj (by simpa [hit] using read)
+      subst e
+      have first := FiniteLowerGraph.reaches_after_edge (aliases rows) n
+        (FiniteLowerGraph.closes_at_slots _) i (i,j) ((aliases_iff rows i j).mpr ⟨sign,written⟩)
+        (FiniteLowerGraph.reaches_self _ n i)
+      have tail := FiniteLowerGraph.reached_contains_tail _ _ _ first n owner
+        (FiniteLowerGraph.sparseReached_eq _ _ _ ▸ hit)
+      apply List.mem_append_right
+      refine List.mem_filterMap.mpr ⟨(owner,arg,target),authored,?_⟩
+      change (if FiniteLowerGraph.sparseReached (aliases rows) i owner then
+        some (Sum.inr arg,target) else none) = some (Sum.inr arg,target)
+      simp [FiniteLowerGraph.sparseReached_eq,tail]
+    · simp [hit] at read
+
+private def JointSource {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) {p : Polarity} (ty : Ty Empty p) : Prop :=
+  match p with
+  | .producer => ∀ (base : Demand) (depth : Nat) (i : Fin n), outputHeight ty < depth →
+    (outputTable edge leaf ty)[i.val] = true →
+    Accepts CastTable.empty ty (jointOutputCut edge leaf base depth i)
+  | .demand => True
+
+private def JointFields {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) {p : Polarity} (fs : RecordTy Empty p) : Prop :=
+  match p with
+  | .producer => ∀ l t, fieldAt fs l = some t →
+    outputHeight t ≤ outputRowHeight fs ∧ JointSource edge leaf t
+  | .demand => True
+
+private theorem joint_output_supply {n : Nat} (edge : Fin n → List (OutputArc n))
+    (leaf : Fin n → List Demand) (t : MonoTy) (base : Demand) (depth : Nat) (i : Fin n)
+    (height : outputHeight t < depth) (passed : (outputTable edge leaf t)[i.val] = true) :
+    Accepts CastTable.empty t (jointOutputCut edge leaf base depth i) := by
+  apply (show JointSource edge leaf t from ?_) base depth i height passed
+  apply Ty.rec (motive_1 := fun _ t => JointSource edge leaf t)
+    (motive_2 := fun _ fs => JointFields edge leaf fs) (t := t)
+  case param => intro _ impossible; exact nomatch impossible
+  case inter => intros; trivial
+  case never =>
+    intro p
+    cases p
+    · intro base depth i _ _
+      exact Order.never_accepts_all_demands _ _
+    · trivial
+  case union =>
+    intro l r left right base depth i height passed
+    simp only [outputHeight] at height
+    simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true] at passed
+    exact (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨left base depth i (by omega) passed.1,right base depth i (by omega) passed.2⟩
+  case nil =>
+    intro p
+    cases p
+    · intro l t eq; simp [fieldAt] at eq
+    · trivial
+  case cons =>
+    intro p l t fs one later
+    cases p
+    · intro f u field
+      by_cases same : l = f
+      · have eq : t = u := by simpa [fieldAt,same] using field
+        subst u
+        exact ⟨Nat.le_max_left _ _,one⟩
+      · have bound := later f u (by simpa [fieldAt,same] using field)
+        exact ⟨Nat.le_trans bound.1 (Nat.le_max_right _ _),bound.2⟩
+    · trivial
+  case record =>
+    intro p fs children
+    cases p
+    · intro base depth i height passed
+      cases depth with
+      | zero => omega
+      | succ h =>
+        simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true,List.all_eq_true] at passed
+        refine joint_succ_accepts edge leaf base h i _ ?_ ?_
+        · intro d mem
+          exact (GroundCheck.accepts_iff _ _).mp (List.all_eq_true.mp passed.1 _ mem)
+        · intro step j mem
+          have fit := passed.2 (step,j) mem
+          cases step with
+          | inr _ => contradiction
+          | inl label =>
+            change ((lookupTable label (outputFieldTables edge leaf fs)).map
+              (fun v => v[j.val])).getD false = true at fit
+            rw [lookup_table_exact] at fit
+            cases field : fieldAt fs label with
+            | none => rw [field] at fit; contradiction
+            | some v =>
+              rw [field] at fit
+              have child := children label v field
+              have hsmall : outputHeight v < h := by simp only [outputHeight] at height; omega
+              exact (RecordOrder.record_acceptance _ _ _).mpr (fun name ask hit => by
+                change fieldAt (.cons label (jointOutputCut edge leaf base h j) .nil) name = some ask at hit
+                by_cases same : label = name
+                · subst name
+                  simp [fieldAt] at hit
+                  subst ask
+                  exact ⟨v,field,child.2 base h j hsmall fit⟩
+                · simp [fieldAt,same] at hit)
+    · trivial
+  case arrow =>
+    intro p dom out _ recur
+    cases p
+    · intro base depth i height passed
+      cases depth with
+      | zero => omega
+      | succ h =>
+        simp only [outputHeight] at height
+        simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true,List.all_eq_true] at passed
+        refine joint_succ_accepts edge leaf base h i _ ?_ ?_
+        · intro d mem
+          exact (GroundCheck.accepts_iff _ _).mp (List.all_eq_true.mp passed.1 _ mem)
+        · intro step j mem
+          have fit := passed.2 (step,j) mem
+          cases step with
+          | inl _ => contradiction
+          | inr arg =>
+            exact (GraphDemandStructure.arrow_acceptance _ _ _ _).mpr
+              ⟨(GroundCheck.accepts_iff _ _).mp ((Bool.and_eq_true _ _).mp fit).1,
+                recur base h j (by omega) ((Bool.and_eq_true _ _).mp fit).2⟩
+    · trivial
+  all_goals
+    first | (intro p key; cases p) | (intro p; cases p)
+  all_goals try trivial
+  all_goals
+    intro base depth i height passed
+    cases depth with
+    | zero => omega
+    | succ h =>
+      simp only [outputTable,Vector.getElem_ofFn,Bool.and_eq_true] at passed
+      refine joint_succ_accepts edge leaf base h i _ (fun d mem =>
+        (GroundCheck.accepts_iff _ _).mp (List.all_eq_true.mp passed.1 _ mem)) ?_
+      intro step j mem
+      have empty := List.isEmpty_iff.mp passed.2
+      rw [empty] at mem
+      contradiction
+
+private theorem map_call_acceptance (arg : MonoTy) (d e : Demand)
+    (map : ∀ t, Accepts CastTable.empty t d → Accepts CastTable.empty t e)
+    (t : MonoTy) (before : Accepts CastTable.empty t (.arrow arg d)) :
+    Accepts CastTable.empty t (.arrow arg e) := by
+  cases ht : t
+  all_goals rw [ht] at before
+  case param a => exact nomatch a
+  case never => exact Order.never_accepts_all_demands _ _
+  case union x y =>
+    obtain ⟨bx,by'⟩ := (Order.accepts_union_iff _ _ _ _).mp before
+    exact (Order.accepts_union_iff _ _ _ _).mpr
+      ⟨map_call_acceptance arg d e map x bx,map_call_acceptance arg d e map y by'⟩
+  case arrow dom out =>
+    have both := (GraphDemandStructure.arrow_acceptance dom out arg d).mp before
+    exact (GraphDemandStructure.arrow_acceptance dom out arg e).mpr ⟨both.1,map out both.2⟩
+  all_goals
+    have bad := before 0 (.call .never .trivial) ⟨True.intro,CastExtension.triv CastTable.empty 0 d⟩
+    simp [Probe.holdsAt,Probe.step] at bad
+termination_by sizeOf t
+decreasing_by all_goals rw [ht] <;> simp_wf <;> omega
+
+private theorem canonical_joint_supply {n : Nat} (m : DemandRealization)
+    (rows : List (Clause n)) (ts : List (Fin n × Demand))
+    (calls : List (Fin n × MonoTy × Fin n))
+    (pass : (ingress rows).all (fun (i,source) =>
+      (outputTable (mixedOutputEdges rows calls) (closedNeeds rows ts) source)[i.val]) = true) :
+    ∃ a : Assignment n, Intro.Compatible a ∧ (∀ r ∈ rows, r.Holds a) ∧
+      (∀ x ∈ ts, Accepts CastTable.empty (a .producer x.1) x.2) ∧
+      (∀ x ∈ calls, HoldsWrittenCall a x) := by
+  let edge := mixedOutputEdges rows calls
+  let leaf := closedNeeds rows ts
+  let depth := clearance (fun (x : Fin n × MonoTy) => outputHeight x.2) (ingress rows)
+  let cut := jointOutputCut edge leaf .never
+  let bottom := cut depth
+  let a : Assignment n := fun p i => match p with
+    | .producer => m.producer (bottom i)
+    | .demand => m.consumer (bottom i)
+  have positive : 0 < depth := by simp [depth,clearance]
+  obtain ⟨h,eq⟩ : ∃ h, depth = h+1 :=
+    ⟨depth.pred,(Nat.succ_pred_eq_of_pos positive).symm⟩
+  have allSeeds (i : Fin n) (t : MonoTy) (used : (i,t) ∈ ingress rows) :
+      Accepts CastTable.empty t (bottom i) :=
+    joint_output_supply edge leaf t .never depth i
+      (below_clearance (fun (x : Fin n × MonoTy) => outputHeight x.2) _ (i,t) used) (List.all_eq_true.mp pass _ used)
+  have fromAlias (i j : Fin n) (sign : Bool) (used : Clause.alias i j sign ∈ rows) :
+      Accepts CastTable.empty (m.producer (bottom i)) (bottom j) := by
+    intro k q observed
+    exact realization_self m _ k q
+      (joint_site_inclusion edge leaf .never depth i j
+        (joint_alias_arcs rows calls i j sign used) (closure_alias_leaf rows ts i j sign used)
+        k q observed)
+  have follows (i j : Fin n) (step : Nat ⊕ MonoTy) (mem : (step,j) ∈ edge i) :
+      Accepts CastTable.empty (m.producer (bottom i)) (extendOutput step (bottom j)) := by
+    intro k q observed
+    apply realization_self m (bottom i) k q
+    change q.holdsAt CastTable.empty k (cut depth i)
+    rw [eq]
+    apply joint_next edge leaf .never h i j step mem k q
+    apply extend_output_mono step (bottom j) (cut h j) ?_ _ _ observed
+    intro t probe seen
+    change probe.holdsAt CastTable.empty t (cut depth j) at seen
+    rw [eq] at seen
+    exact joint_no_more_than_bottom edge leaf h j t probe seen
+  refine ⟨a,fun i c k q h => (m.mirror (bottom i) c k q).mp h,?_,?_,?_⟩
+  · intro r mem
+    cases r with
+    | edge i label j =>
+      apply realization_field m label (bottom j)
+      exact follows i j (.inl label) (List.mem_append_left _ (List.mem_map.mpr
+        ⟨(label,j),(outgoing_iff rows i j label).mpr ⟨i,FiniteLowerGraph.reaches_self _ n i,mem⟩,rfl⟩))
+    | alias i j sign =>
+      cases sign
+      · exact realization_least m _ _ (fromAlias i j false mem)
+      · exact (m.acceptance _ _).mpr (fromAlias i j true mem)
+    | lower i t =>
+      exact realization_least m _ _ (allSeeds i t ((ingress_iff rows i t).mpr (.inl mem)))
+    | signed i t =>
+      exact (m.acceptance _ _).mpr (allSeeds i t ((ingress_iff rows i t).mpr (.inr mem)))
+  · rintro ⟨i,d⟩ there k q obs
+    apply realization_self m (bottom i) k q
+    change q.holdsAt CastTable.empty k (cut depth i)
+    rw [eq]
+    change q.holdsAt CastTable.empty k (jointOutputCut edge leaf .never (h+1) i)
+    rw [jointOutputCut,addNeeds_probe]
+    exact .inr ⟨d,List.mem_append_left _ ((closed_needs_iff rows ts i d).mpr
+      ⟨i,there,FiniteLowerGraph.reaches_self _ n i⟩),obs⟩
+  · rintro ⟨i,arg,j⟩ mem
+    apply map_call_acceptance arg (bottom j) (m.consumer (bottom j))
+      (fun v fits => (m.acceptance v (bottom j)).mpr fits)
+    apply follows i j (.inr arg)
+    apply List.mem_append_right
+    refine List.mem_filterMap.mpr ⟨(i,arg,j),mem,?_⟩
+    change (if FiniteLowerGraph.sparseReached (aliases rows) i i then
+      some (Sum.inr arg,j) else none) = some (Sum.inr arg,j)
+    simp [FiniteLowerGraph.sparseReached_eq,FiniteLowerGraph.reaches_self]
+
+private def coversJointBound {n : Nat} (b : Bound (Fin n)) : Bool :=
+  (decode b).isSome || (terminal b).isSome || (readCallArc b).isSome
+
+/-- Decode the same field, alias, terminal and closed-input call rows
+used by the necessary scan. For these rows the scan is also sufficient. -/
+def canonicalOutputGrammar (s : Scheme) : Bool := s.bounds.all coversJointBound
+
+def checkCanonicalOutputs (s : Scheme) : Option Bool :=
+  if canonicalOutputGrammar s then some (groundCallScan s) else none
+
+theorem canonical_output_grammar_decides (s : Scheme) (covers : canonicalOutputGrammar s = true) :
+    checkCanonicalOutputs s = some (groundCallScan s) := by
+  simp [checkCanonicalOutputs,covers]
+
+theorem check_canonical_outputs_exact (m : DemandRealization) (s : Scheme) (b : Bool)
+    (answer : checkCanonicalOutputs s = some b) : b = true ↔ ∃ t, s.Instance t := by
+  unfold checkCanonicalOutputs at answer
+  split at answer
+  · rename_i covers
+    have value := Option.some.inj answer
+    subst b
+    constructor
+    · intro yes
+      simp only [groundCallScan,Vector.getElem_ofFn] at yes
+      obtain ⟨a,compatible,rows,terms,calls⟩ := canonical_joint_supply m
+        (s.bounds.filterMap decode) (s.bounds.filterMap terminal) (s.bounds.filterMap readCallArc) yes
+      refine ⟨s.body.subst a,a,compatible,?_,rfl⟩
+      intro b mem
+      have known := List.all_eq_true.mp covers b mem
+      have modeled : Apply.Holds a b := by
+        cases parsed : decode b with
+        | some r => exact (decode_exact b r parsed a).mpr (rows r (List.mem_filterMap.mpr ⟨b,mem,parsed⟩))
+        | none =>
+          cases found : terminal b with
+          | some pair =>
+            exact (terminal_exact b pair.1 pair.2 found a).mpr
+              (terms pair (List.mem_filterMap.mpr ⟨b,mem,found⟩))
+          | none =>
+            cases called : readCallArc b with
+            | none => simp [coversJointBound,parsed,found,called] at known
+            | some triple =>
+              exact (read_call_exact b _ _ _ called a).mpr
+                (calls triple (List.mem_filterMap.mpr ⟨b,mem,called⟩))
+      cases b <;> exact modeled
+    · intro model
+      by_cases yes : groundCallScan s = true
+      · exact yes
+      · exact False.elim (ground_call_scan_refutes s (Bool.eq_false_iff.mpr yes) model)
+  · contradiction
+
+#print axioms check_canonical_outputs_exact
+
 /-- The mixed record language consists of the same rows the previous
 checked proposal could read. This check has no proposal fallback: the
 closed-producer scan is a complete decision whenever each row is read. -/
