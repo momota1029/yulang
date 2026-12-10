@@ -1,0 +1,1005 @@
+C753 verification and replay (Lean 4.35.0)
+Pinned integration: e9a1d398a3a6f5d0d28c6e7c7b3fffae22bdd361
+C752 baseline: 1e799da0169c9bd984016fe2b414f744ddededd7
+Pinned C753 code: 36894463492b546a0b5fa91fa2578b2d1537f1d3
+No full package build. The old fixed 280/1638/900 source corpus was not recovered.
+This file includes the source of the separate 2818-input replacement panel.
+
+== Frozen SHA-256 and exact title ==
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  stage/Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  stage/Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  stage/lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  stage/lean-toolchain
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Only Goal/Main.lean:11 has the pre-existing sorry.
+
+== Source manifest ==
+175 work-overlay blobs, goal tree c830c7d89263a01413ff4c3c8e97f0d4182d7ea1.
+pinned overlay + fresh integration: 183 files; mismatch: 0
+ae594913686548b59e742e6679e0fc9c8286f986 Goal/FiniteGraphPacket.lean
+64f4ee7a8f9900b3c07e1db18838c7e618a5fb54 Goal/FiniteTypeSyntax.lean
+c577d51bd19ec9668e4715c814c70311ace17ec2 Goal/GraphNormalize.lean
+e615e48a9cceca85d1e86a9b6348a7705319db96 Goal/LexicalWitness.lean
+6fa80fe4eb2a8f9de2a6b210f77438d3cff842e8 Goal/ApplyPrincipal.lean
+
+== Baseline and final focused build ==
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711
+baseline: exit 0, Build completed successfully (113 jobs).
+focused-B: exit 0, Build completed successfully (113 jobs).
+focused-C: exit 0, Build completed successfully (113 jobs).
+Wider optional historical targets Goal.GraphClosedCallChecksC712 Goal.RigidJoinChecksC712, exit 124
+Most recent emitted progress: ℹ [115/126] Built Goal.JoinedCallableChecksC712 (3.3s)
+
+== Strict exact pinned retrieved files ==
+lean --trust=0 -DwarningAsError=true Goal/<file>.lean
+FiniteGraphPacket: exit 0
+FiniteTypeSyntax: exit 0
+GraphNormalize: exit 0
+ApplyPrincipal: exit 0
+LexicalWitness: exit 0
+
+== Explicit strict audit ==
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.check_canonical_outputs_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.canonical_outputs_extend_mixed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.exact_output_residual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.output_grammar_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalWitness.rigid_join_bound_length_sufficient' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.rigid_join_preserves_eligible_checks' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.rigid_join_preserves_success' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.joined_callable_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+== Axiom excerpts ==
+info: Goal/FiniteGraphPacket.lean:3660:0: 'Yulang.Goal.FiniteRecordNetwork.check_canonical_outputs_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3725:0: 'Yulang.Goal.FiniteRecordNetwork.canonical_outputs_extend_mixed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphNormalize.lean:1703:0: '_private.Goal.GraphNormalize.0.Yulang.Goal.GraphNormalize.grounded_packet_preserves_verdict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:1230:0: 'Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ExecutableAuditC711.lean:33:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+info: Goal/ExecutableAuditC711.lean:34:0: 'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+== Replacement source panel, root attribution and tuple checks ==
+D fast; C common; S signed; E exact direct; G normalized legacy; L other legacy; O composition; N definite no; ? unknown; X no packet; M probe mismatch.
+(280, 50, 230, 50, 230, {'D': 21, 'C': 18, 'O': 11, 'N': 230}, {'D': 21, 'C': 18, 'O': 11, 'N': 230}, 0)
+(1638, 670, 968, 670, 968, {'N': 842, 'C': 666, 'X': 126, 'O': 4}, {'N': 842, 'C': 666, 'X': 126, 'O': 4}, 0)
+(900, 374, 526, 374, 526, {'N': 454, 'C': 370, 'X': 72, 'O': 4}, {'N': 454, 'C': 370, 'X': 72, 'O': 4}, 0)
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3  panel-trace-baseline.log
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3  panel-trace-C.log
+30b53d0c41ecd5362626393dc6864a35c0ef96e41011cfb857176c05019dbf61  oracle-baseline.log
+40449d638307cc1b6eaba128170317e241a96e0f10fb03fc20962863eac3a23e  oracle-C.log
+960 independent graph cases, 66 yes, 894 no, zero expected/observed mismatch. One old grounded unknown becomes true.
+These results are not from the earlier fixed panels.
+
+== tower-grammar-C ==
+[(0,
+  (true, [true, true, true, true], none, some true, some true),
+  true,
+  [true, true, true, true],
+  none,
+  some true,
+  some true),
+ (1,
+  (true, [true, true, true, true], none, some true, some true),
+  true,
+  [true, true, true, true],
+  none,
+  some true,
+  some true),
+ (2,
+  (true, [true, true, true, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false),
+ (3,
+  (true, [false, true, true, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false),
+ (4,
+  (true, [false, false, true, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false),
+ (5,
+  (true, [false, false, false, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false),
+ (6,
+  (true, [false, false, false, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false),
+ (7,
+  (true, [false, false, false, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false),
+ (8,
+  (true, [false, false, false, false], none, some true, some true),
+  false,
+  [false, false, false, false],
+  none,
+  some false,
+  some false)]
+'Tower753.tall_residual_passes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Tower753.tower_packet_model' depends on axioms: [propext, Quot.sound]
+
+== wide-tower-C ==
+'Tower753.wide_tower_has_model' depends on axioms: [propext, Quot.sound]
+WIDE,1,17,3,some true
+WIDE,16,12,48,some true
+WIDE,65,8,195,some true
+WIDE,129,8,387,some true
+WIDE,257,5,771,some true
+
+== rigid-pad-C ==
+'RigidWidth753.typed_all_widths' depends on axioms: [propext, Classical.choice, Quot.sound]
+RIGID 1 false 1 some (17, 8, true, false, true, true, true)
+RIGID 1 false 1 some (17, 8, true, false, false, false, true)
+RIGID 6 false 1 some (52, 8, true, false, true, true, true)
+RIGID 6 false 1 some (52, 8, true, false, false, false, true)
+RIGID 8 false 1 some (66, 8, true, false, true, true, true)
+RIGID 8 false 1 some (66, 8, true, false, false, false, true)
+RIGID 9 false 1 some (73, 8, true, false, true, true, true)
+RIGID 9 false 1 some (73, 8, true, false, false, false, true)
+RIGID 10 false 1 some (80, 8, true, false, true, true, true)
+RIGID 10 false 1 some (80, 8, true, false, false, false, true)
+RIGID 12 false 1 some (94, 8, true, false, true, true, true)
+RIGID 12 false 1 some (94, 8, true, false, false, false, true)
+RIGID 15 false 1 some (115, 8, true, false, true, true, true)
+RIGID 15 false 1 some (115, 8, true, false, false, false, true)
+RIGID 16 false 1 some (122, 8, true, false, true, true, true)
+RIGID 16 false 1 some (122, 8, true, false, false, false, true)
+RIGID 20 false 1 some (150, 8, false, false, true, false, false)
+RIGID 20 false 1 some (150, 8, false, false, false, false, false)
+
+== projection-eq ==
+'Yulang.Goal.ProjectionEquality753.packet_has_finite_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionEquality753.incompatible_projection_slots' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+== cast-ceiling ==
+'CastCeiling753.union_has_only_trivial_empty_probes' depends on axioms: [propext]
+'CastCeiling753.any_not_subtype_of_closed_union' depends on axioms: [propext]
+
+== bridge-ceiling-case ==
+'CastCeiling753.union_has_only_trivial_empty_probes' depends on axioms: [propext]
+'CastCeiling753.any_not_subtype_of_closed_union' depends on axioms: [propext]
+(some false, none, false)
+'CastCeiling753.signed_packet_no_model' depends on axioms: [propext, Quot.sound]
+'CastCeiling753.common_pose_bridge_necessary' depends on axioms: [propext, Quot.sound]
+'CastCeiling753.split_signed_pairs_fail' depends on axioms: [propext, Quot.sound]
+
+== Reproducibility sources ==
+For each Lean block, extract to scratch and use the pinned goal project:
+  lake env lean --trust=0 -DwarningAsError=true --run <Panel/Rigid/Wide>
+  lake env lean --trust=0 -DwarningAsError=true <Tower/Projection/Cast>
+For graph-oracle.py, make work/, run python graph-oracle.py, then lake env lean ... --run work/GraphOracle753.lean.
+
+----- BEGIN Panel753.lean -----
+import Goal.Impl
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 50000000
+
+namespace Panel753
+
+def values : List Literal := [.int 17, .bool true, .unit]
+def litAt (i : Nat) : Expr := .lit (values[i % 3]?.getD .unit)
+
+def domainAt {α : Type} (i : Nat) : AnnotationTy α :=
+  match i % 6 with
+  | 0 => .int | 1 => .bool | 2 => .unit | 3 => .any
+  | 4 => .never | _ => .record [(0,.int)]
+
+def resultAt {α : Type} (i : Nat) : AnnotationTy α :=
+  match i % 7 with
+  | 0 => .never | 1 => .int | 2 => .bool
+  | 3 => .record [(0,.int),(1,.arrow .int .never)]
+  | 4 => .arrow .int .never | 5 => .arrow .any .bool
+  | _ => .record [(0,.arrow .int .never)]
+
+def clusterEnv (i j k : Nat) : Env := ⟨
+  [⟨0,.arrow (domainAt i) (resultAt j)⟩,
+   ⟨0,.record [(0,.arrow (domainAt j) (resultAt (i+k))),
+              (k+2,.arrow .any .never)]⟩,
+   ⟨0,.never⟩,
+   ⟨0,domainAt k⟩,
+   ⟨1,.arrow (.param 0) (.param 0)⟩],
+   [⟨[[.int],[],[.never]]⟩]⟩
+
+def source (mode i j k : Nat) : Expr :=
+  let a := litAt (j + k/5)
+  let b := litAt (i + 1)
+  let src := .app (.var 0) a
+  let wrapped := .app (.field (.var 1) 0) b
+  let shape := k % 13
+  match mode, shape with
+  | 0,0 => src
+  | 0,1 => .app src b
+  | 0,2 => .field src 0
+  | 0,3 => .app (.field src (j%2)) b
+  | 0,4 => .app (.var 0) (.field (.var 1) 0)
+  | _,0 => .lam (.record [(0,.app (.var 0) a),(k+7,.app (.var 1) b)])
+  | _,1 => .lam (.record [(0,.app (.var 0) (.var 0)),(k+7,.app (.var 1) b)])
+  | _,2 => .lam (.app (.field (.var 0) (j%2)) (.app (.var 1) b))
+  | _,3 => .lam (.app (.field (.var 2) (if i%2=0 then 0 else k+2)) (.var 0))
+  | _,4 => .app (.lam (.field (.app (.var 0) b) (j%2))) (.var (if i%2=0 then 2 else 0))
+  | _,5 => .lam (.app (.app (.var 0) a) (.var (if i%2=0 then 3 else 1)))
+  | _,6 => .app (.lam (.record [(0,.app (.var 0) a),(k+7,.app (.var 0) b)])) (.var (if i%2=0 then 2 else 0))
+  | _,7 => .lam (.letE (.app (.var 1) a) (.app (.var 0) b))
+  | _,8 => .app (.caseE (.lit .unit) [(.wildcard,.var 0),(.wildcard,.field (.var 1) 0)]) a
+  | _,9 => .letE (.record [(0,.lam (.var 0))]) (.app (.field (.var 0) 0) src)
+  | _,10 => .lam (.app (.var 0) (.caseE (.lit .unit) [(.wildcard,a),(.wildcard,b)]))
+  | _,11 => .lam (.app (.field (.app (.var 1) (.var 0)) (j%2)) b)
+  | _,_ => .app (.var 4) (.field wrapped 1)
+
+def choosePacket (env : Env) (term : Expr) : Option Scheme :=
+  (Lexical.generate env term).orElse (fun _ => do
+    let p ← (MixedMono.lexicalEmission env term).result
+    if p.needs.isEmpty then some ⟨MixedMono.bodyWidth env term,p.bounds,p.body⟩ else none)
+
+def truth : Option Bool → String
+  | none => "-"
+  | some true => "T"
+  | some false => "F"
+
+def checkRow (mode i j k : Nat) : String :=
+  let env := clusterEnv i j k
+  let term := source mode i j k
+  let result := Impl.infer env term
+  let ok := match result with | .ok _ => true | .error _ => false
+  let packet := match result with | .ok s => some s | .error _ => choosePacket env term
+  let rootFast := (Impl.inferFast env term).isOk
+  let rootLexical := !rootFast && (AliasRoutes.certifiedLexical env term).isSome
+  let (kind,exact,common,ground,arc,prepared) := match packet with
+  | none => (if ok then "O" else "X","-","-","-",false,"-")
+  | some s =>
+    let exactGraph := LexicalWitness.exactGraph s
+    let common := ConstraintLanguage.checkWrittenOutputGraph s
+    let pre := ConstraintLanguage.prepareOutputDecision s
+    let reads := (ConstraintLanguage.readOutputNetwork pre).isSome
+    let signed := (ConstraintLanguage.SignedPressure.decideDirect pre).orElse
+      (fun _ => ConstraintLanguage.SignedPressure.decide s)
+    let norm := GraphNormalize.working s
+    let rest := norm.map (fun r => (GroundedPort.groundToQuiescence r))
+    let decided := GraphNormalize.decision s
+    let kind := if ok then
+      if rootFast then "D" else if !rootLexical then "O"
+      else if reads then "C" else if signed == some true then "S"
+      else if common == some true then "C" else if exactGraph == some true then "E"
+      else if decided == some true then "G" else "L"
+      else match LexicalWitness.inspect s with | .inl false => "N" | .inr false => "?" | _ => "M"
+    (kind,truth exactGraph,truth common,truth (norm.bind GraphNormalize.groundedDecision),
+      (rest.map FiniteRecordNetwork.hasGroundCallArc).getD false, truth decided)
+  s!"ROW,{mode},{i},{j},{k},{ok},{kind},{exact},{common},{ground},{arc},{prepared}"
+
+def main : IO Unit := do
+  for (mode,ni,nj,nk) in [(0,7,8,5),(1,7,9,26),(2,6,6,25)] do
+    for i in [:ni] do
+      for j in [:nj] do
+        for k in [:nk] do
+          IO.println (checkRow mode i j k)
+
+end Panel753
+
+def main : IO Unit := Panel753.main
+----- END Panel753.lean -----
+
+----- BEGIN graph-oracle.py -----
+import random
+from pathlib import Path
+R=random.Random(7532026)
+V=('int','bool','unit','never','any')
+def A(d,r):return ('arrow',d,r)
+def F(d,*fs):return ('record',((0,d),*fs))
+def U(a,b):return ('union',a,b)
+def I(a,b):return ('inter',a,b)
+def h(x):return x if isinstance(x,str) else x[0]
+def lhs(x):return x[1]
+def rhs(x):return x[2]
+def field(x,label):
+    return next((v for l,v in x[1] if l==label), None) if h(x)=='record' else None
+
+# Independently evaluate a finite syntactic observation requirement on a
+# supplied producer. Every generated arrow domain/argument is a base
+# type (or Int|Bool input); no truncation or guessed assignment.
+def admits(p,d):
+    if p=='never' or d=='any':return True
+    if h(p)=='union':return admits(lhs(p),d) and admits(rhs(p),d)
+    if h(d)=='inter':return admits(p,lhs(d)) and admits(p,rhs(d))
+    if h(d)=='record':
+        if h(p)!='record':return False
+        first={}
+        for l,t in d[1]:first.setdefault(l,t)
+        return all((v:=field(p,l)) is not None and admits(v,t) for l,t in first.items())
+    if h(d)=='arrow':
+        return h(p)=='arrow' and admits(lhs(d),lhs(p)) and admits(rhs(p),rhs(d))
+    return p==d
+
+def height(p):
+    if h(p)=='arrow':return 1+height(rhs(p))
+    if h(p)=='record':return 1+max((height(t) for _,t in lhs(p)),default=0)
+    if h(p)=='union':return max(height(lhs(p)),height(rhs(p)))
+    return 0
+
+# Expand obligations at the independently characterized depth
+# max output height + 1. This intentionally differs from the Lean
+# table execution (no table over producer subterms).
+def expected(edges,aliases,leaves,seeds,n):
+    demand={}
+    for i in range(n):
+        reachable={i}
+        while True:
+            next_=reachable|{b for a,b in aliases if a in reachable}
+            if next_==reachable:break
+            reachable=next_
+        demand[i]=([d for k,d in leaves if k in reachable],
+                   [(kind,val,j) for k,kind,val,j in edges if k in reachable])
+    def obligations(i,depth):
+        if depth==0:return 'never'
+        obs,arcs=demand[i]
+        out='any'
+        for d in obs:out=I(out,d)
+        for tag,v,j in arcs:
+            child=obligations(j,depth-1)
+            out=I(out,A(v,child) if tag=='call' else ('record',((v,child),)))
+        return out
+    limit=1+max((height(t) for _,t in seeds),default=0)
+    return all(admits(t,obligations(i,limit)) for i,t in seeds)
+
+def lean(t):
+    if isinstance(t,str):return '.'+t
+    if h(t)=='record':
+        a='.nil'
+        for l,x in reversed(t[1]):a=f'(.cons {l} {lean(x)} {a})'
+        return '(.record '+a+')'
+    return f'(.{h(t)} {lean(lhs(t))} {lean(rhs(t))})'
+
+def line(n,edges,aliases,leaves,seeds):
+    bs=[]
+    for i,j in aliases:
+        bs.append(f'.{"accepts" if R.randrange(2) else "subtype"} (.param {i}) (.param {j})')
+    for i,k,v,j in edges:
+        bs.append(f'.accepts (.param {i}) (.arrow {lean(v)} (.param {j}))' if k=='call'
+                  else f'.subtype (.param {i}) (.record (.cons {v} (.param {j}) .nil))')
+    for i,d in leaves:bs.append(f'.accepts (.param {i}) {lean(d)}')
+    for i,t in seeds:bs.append(f'.{"accepts" if R.randrange(2) else "subtype"} {lean(t)} (.param {i})')
+    R.shuffle(bs)
+    return f'(⟨{n},[{",".join(bs)}],.param 0⟩,{str(expected(edges,aliases,leaves,seeds,n)).lower()})'
+
+def pos(depth):
+    k=R.randrange(9)
+    if depth==0 or k<3:return R.choice(V)
+    if k<=4:return A(R.choice(V),pos(depth-1))
+    if k<=6:return F(pos(depth-1),(0,pos(depth-1)),(1,pos(depth-1)))
+    return U(pos(depth-1),pos(depth-1))
+
+cases=[]
+for k in range(640):
+    n=R.randint(1,4)
+    edges=[(R.randrange(n),'call',R.choice((*V,U('int','bool'))),R.randrange(n))]
+    edges += [(R.randrange(n),'field',R.randrange(2),R.randrange(n))
+              for _ in range(R.randrange(3))]
+    edges += [(R.randrange(n),'call',R.choice(V),R.randrange(n))
+              for _ in range(R.randrange(3))]
+    aliases=[(R.randrange(n),R.randrange(n)) for _ in range(R.randrange(4))]
+    leaves=[(R.randrange(n),R.choice((*V,F('never'), A('int','any'), I('int','bool'))))
+            for _ in range(1+R.randrange(3))]
+    seeds=[(R.randrange(n),pos(3)) for _ in range(1+R.randrange(3))]
+    cases.append(line(n,edges,aliases,leaves,seeds))
+
+# Two call results can feed different terminals, as well as a single
+# graph that alternates calls and record projections through a cycle.
+for a in ('int','bool','unit',U('int','bool')):
+    for b in ('int','bool','unit',U('int','bool')):
+        for d in V:
+            for end in ('never','int','bool','any'):
+                t=A(d,F(A('any',F(end))))
+                cases.append(line(4,[(0,'call',a,1),(0,'call',b,1),(1,'field',0,2),
+                                     (2,'call','int',3),(3,'field',0,0)],
+                                  [],[(1,F('any')),(3,F('any'))],[(0,t)]))
+
+f=Path('work/GraphOracle753.lean')
+head='''import Goal.Impl
+open Yulang.Goal
+set_option warningAsError true
+set_option autoImplicit false
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 8192
+'''
+blocks=[]
+for i in range(0,len(cases),80):
+    b=cases[i:i+80]
+    n=i//80
+    head+=f'def batch{n} : List (Scheme × Bool) := [\n'+',\n'.join(b)+']\n'
+    blocks.append(f'batch{n}')
+head+='def suite := '+' ++ '.join(blocks)+'\n'
+head+='''def main : IO Unit := do
+  for (p,i) in suite.zipIdx do
+    let (s,expected) := p
+    let old := GraphNormalize.groundedDecision s
+    let saw := FiniteRecordNetwork.groundCallScan s
+    let common := ConstraintLanguage.checkWrittenOutputGraph s
+    IO.println s!"ORA,{i},{expected},{saw},{repr old},{repr common}"
+'''
+f.write_text(head)
+Path('work/oracle-python.expected').write_text('\n'.join('true' if s.endswith(',true)') else 'false' for s in cases)+'\n')
+print(len(cases),sum(s.endswith(',true)') for s in cases), f.stat().st_size)
+----- END graph-oracle.py -----
+
+----- BEGIN TowerGrammar753.lean -----
+import Goal.Impl
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+namespace Tower753
+
+def tower {p : Polarity} {α : Type} : Nat → Ty α p
+  | 0 => .never
+  | k+1 => .arrow .any (tower k)
+
+theorem subst_tower {α β : Type} {p : Polarity} (f : (q : Polarity) → α → Ty β q) (k : Nat) :
+    (tower (α := α) (p := p) k).subst f = tower k := by
+  induction k with
+  | zero => rfl
+  | succ k ih => simp only [tower,Ty.subst,ih]
+
+theorem tower_adjacent (c : CastTable) (k : Nat) :
+    Accepts c (tower k) (tower (k+1)) := by
+  induction k with
+  | zero => exact Order.never_accepts_all_demands _ _
+  | succ k ih =>
+    exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+      (FunctionOrder.acceptsAny _ _) ih
+
+theorem tower_flip (k : Nat) :
+    PolarView.demandView (tower (p := .producer) k) = tower (p := .demand) k := by
+  induction k with
+  | zero => rfl
+  | succ k ih => simp only [tower,PolarView.demandView,PolarView.flipView,ih]; rfl
+
+def packet (k : Nat) (terminal : Demand := .arrow .int .any) : Scheme :=
+  ⟨1,[.subtype (tower k) (.param 0),
+      .accepts (.param 0) (.arrow .int (.param 0)),
+      .accepts (.param 0) (MonomorphicCtor.liftClosed terminal)],.param 0⟩
+
+theorem tower_packet_model (k : Nat) : ∃ t, (packet k).Instance t := by
+  let a : Lexical.Assignment 1 := fun p _ => tower (p := p) k
+  refine ⟨tower k,a,?_ ,?_ ,rfl⟩
+  · intro i c depth q h
+    have fits := PolarView.demandView_guarantees (tower k) c depth q h
+    simpa only [tower_flip] using fits
+  · intro b used
+    rcases List.mem_cons.mp used with rfl | tail
+    · change Subtype ((tower (α := Fin 1) (p := .producer) k).subst a) (tower k)
+      rw [subst_tower]
+      exact Order.subtype_refl _
+    rcases List.mem_cons.mp tail with rfl | last
+    · change Accepts CastTable.empty (tower k) (.arrow .int (tower k))
+      cases k with
+      | zero => exact Order.never_accepts_all_demands _ _
+      | succ k =>
+        change Accepts CastTable.empty (.arrow .any (tower k)) (.arrow .int (tower (k+1)))
+        exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (FunctionOrder.acceptsAny _ _) (tower_adjacent _ k)
+    · have eq := List.mem_singleton.mp last
+      subst b
+      change Accepts CastTable.empty (tower k) ((MonomorphicCtor.liftClosed (.arrow .int .any : Demand)).subst a)
+      rw [MonomorphicCtor.subst_lift_closed]
+      change Accepts CastTable.empty (tower k) (.arrow .int .any)
+      cases k with
+      | zero => exact Order.never_accepts_all_demands _ _
+      | succ k =>
+        change Accepts CastTable.empty (.arrow .any (tower k)) (.arrow .int .any)
+        exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (FunctionOrder.acceptsAny _ _) (FunctionOrder.acceptsAny _ _)
+
+def profile (k : Nat) (d : Demand) :=
+  let s := packet k d
+  (FiniteRecordNetwork.groundCallScan s,[2,3,4,1].map (FiniteRecordNetwork.groundCallWitness s),
+    FiniteRecordNetwork.checkFixedOutputs s,GraphNormalize.groundedDecision s,
+    ConstraintLanguage.checkWrittenOutputGraph s)
+
+#eval (List.range 9).map (fun i => (i,profile i (.arrow .int .any),profile i (.arrow .int .bool)))
+/-- The exact-language classification, not a candidate run, gates the
+public completeness chain for a previously undecided post-grounded packet. -/
+theorem tall_packet_classified : GraphNormalize.exactOutputGrammar (packet 8) = true := by
+  decide
+
+theorem tall_residual_passes : GraphNormalize.residualDecision (packet 8) = some true :=
+  GraphNormalize.exact_output_residual_complete _ tall_packet_classified (tower_packet_model 8)
+
+#print axioms tall_residual_passes
+
+#print axioms tower_packet_model
+
+end Tower753
+----- END TowerGrammar753.lean -----
+
+----- BEGIN WideTower753.lean -----
+import Goal.Impl
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+namespace Tower753
+
+def tower {p : Polarity} {α : Type} : Nat → Ty α p
+  | 0 => .never
+  | k+1 => .arrow .any (tower k)
+
+theorem subst_tower {α β : Type} {p : Polarity} (f : (q : Polarity) → α → Ty β q) (k : Nat) :
+    (tower (α := α) (p := p) k).subst f = tower k := by
+  induction k with
+  | zero => rfl
+  | succ k ih => simp only [tower,Ty.subst,ih]
+
+theorem tower_adjacent (c : CastTable) (k : Nat) :
+    Accepts c (tower k) (tower (k+1)) := by
+  induction k with
+  | zero => exact Order.never_accepts_all_demands _ _
+  | succ k ih =>
+    exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+      (FunctionOrder.acceptsAny _ _) ih
+
+theorem tower_flip (k : Nat) :
+    PolarView.demandView (tower (p := .producer) k) = tower (p := .demand) k := by
+  induction k with
+  | zero => rfl
+  | succ k ih => simp only [tower,PolarView.demandView,PolarView.flipView,ih]; rfl
+
+def packet (k : Nat) (terminal : Demand := .arrow .int .any) : Scheme :=
+  ⟨1,[.subtype (tower k) (.param 0),
+      .accepts (.param 0) (.arrow .int (.param 0)),
+      .accepts (.param 0) (MonomorphicCtor.liftClosed terminal)],.param 0⟩
+
+theorem tower_packet_model (k : Nat) : ∃ t, (packet k).Instance t := by
+  let a : Lexical.Assignment 1 := fun p _ => tower (p := p) k
+  refine ⟨tower k,a,?_ ,?_ ,rfl⟩
+  · intro i c depth q h
+    have fits := PolarView.demandView_guarantees (tower k) c depth q h
+    simpa only [tower_flip] using fits
+  · intro b used
+    rcases List.mem_cons.mp used with rfl | tail
+    · change Subtype ((tower (α := Fin 1) (p := .producer) k).subst a) (tower k)
+      rw [subst_tower]
+      exact Order.subtype_refl _
+    rcases List.mem_cons.mp tail with rfl | last
+    · change Accepts CastTable.empty (tower k) (.arrow .int (tower k))
+      cases k with
+      | zero => exact Order.never_accepts_all_demands _ _
+      | succ k =>
+        change Accepts CastTable.empty (.arrow .any (tower k)) (.arrow .int (tower (k+1)))
+        exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (FunctionOrder.acceptsAny _ _) (tower_adjacent _ k)
+    · have eq := List.mem_singleton.mp last
+      subst b
+      change Accepts CastTable.empty (tower k) ((MonomorphicCtor.liftClosed (.arrow .int .any : Demand)).subst a)
+      rw [MonomorphicCtor.subst_lift_closed]
+      change Accepts CastTable.empty (tower k) (.arrow .int .any)
+      cases k with
+      | zero => exact Order.never_accepts_all_demands _ _
+      | succ k =>
+        change Accepts CastTable.empty (.arrow .any (tower k)) (.arrow .int .any)
+        exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (FunctionOrder.acceptsAny _ _) (FunctionOrder.acceptsAny _ _)
+
+
+def singleRows {n : Nat} (i : Fin n) (k : Nat) : List (Bound (Fin n)) :=
+  [.subtype (tower k) (.param i),
+   .accepts (.param i) (.arrow .int (.param i)),
+   .accepts (.param i) (.arrow .int .any)]
+
+def wide (n k : Nat) : Scheme :=
+  ⟨n,(List.finRange n).flatMap (fun i => singleRows i k),.unit⟩
+
+theorem wide_tower_has_model (n k : Nat) :
+    (wide n k).Instance (.unit : MonoTy) := by
+  let a : Lexical.Assignment n := fun p _ => tower k
+  refine ⟨a,?_,?_,rfl⟩
+  · intro i c d q h
+    have fits := PolarView.demandView_guarantees (tower k) c d q h
+    simpa only [tower_flip] using fits
+  · intro b used
+    obtain ⟨i,_,inRows⟩ := List.mem_flatMap.mp used
+    rcases List.mem_cons.mp inRows with rfl | rest
+    · change Subtype ((tower (α := Fin n) (p := .producer) k).subst a) (tower k)
+      rw [subst_tower]
+      exact Order.subtype_refl _
+    rcases List.mem_cons.mp rest with rfl | final
+    · change Accepts CastTable.empty (tower k) (.arrow .int (tower k))
+      cases k with
+      | zero => exact Order.never_accepts_all_demands _ _
+      | succ h =>
+        exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (FunctionOrder.acceptsAny _ _) (tower_adjacent _ h)
+    · have eq := List.mem_singleton.mp final
+      subst b
+      change Accepts CastTable.empty (tower k) (.arrow .int .any)
+      cases k with
+      | zero => exact Order.never_accepts_all_demands _ _
+      | succ h =>
+        exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+          (FunctionOrder.acceptsAny _ _) (FunctionOrder.acceptsAny _ _)
+
+#print axioms wide_tower_has_model
+
+def main : IO Unit := do
+  for (n,k) in [(1,17),(16,12),(65,8),(129,8),(257,5)] do
+    let s := wide n k
+    IO.println s!"WIDE,{n},{k},{s.bounds.length},{repr (FiniteRecordNetwork.checkCanonicalOutputs s)}"
+
+end Tower753
+
+def main : IO Unit := Tower753.main
+----- END WideTower753.lean -----
+
+----- BEGIN RigidPad753.lean -----
+import Goal.SharedSourceChecksC711
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 10000000
+
+namespace RigidWidth753
+
+def f : Signature := ⟨0,.arrow .int .bool⟩
+def g : Signature := ⟨0,.arrow .int .unit⟩
+def env (pad : Nat) : Env := ⟨[f,g,⟨pad,.unit⟩],[]⟩
+abbrev outside (pad : Nat) : List Binding := .parameter .any::(env pad).locals.map Binding.signature
+abbrev inside (pad : Nat) : List Binding := .parameter .int::outside pad
+
+def callback (index : Nat) : Expr := .lam (.app (.var index) (.var 0))
+def selection (swap : Bool) : Expr :=
+  .caseE (.lit .unit) [(.wildcard,callback (if swap then 3 else 2)),(.wildcard,callback (if swap then 2 else 3))]
+def copied (swap : Bool) : Expr := .app (.lam (.var 0)) (selection swap)
+
+def call (v : Literal) : Expr := .app (.var 0) (.lit v)
+def fields (last : Literal) : Nat → List (Nat × Expr)
+  | 0 => [(0,call last)]
+  | j+1 => (j+1,call (.int (Int.ofNat j))) :: fields last j
+def outputRow : Nat → RecordTy Empty .producer
+  | 0 => .cons 0 .any .nil
+  | j+1 => .cons (j+1) .any (outputRow j)
+
+def expr (swap : Bool) (last : Literal) (n : Nat) : Expr :=
+  .lam (.letE (copied swap) (.record (fields last n)))
+
+private theorem bound_int {pad : Nat} : LocalTyping [] (inside pad) (.var 0) (.int : Demand) :=
+  LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+
+private theorem left_typed {pad : Nat} : LocalTyping [] (outside pad) (callback 2) (.arrow .int .any : MonoTy) := by
+  have fro : LocalTyping [] (inside pad) (.var 2) (.arrow .int .bool : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  exact LocalTyping.lam (LocalTyping.subsume (LocalTyping.app fro bound_int)
+    (SubtypeWitness.check_sound _ _ rfl))
+
+private theorem right_typed {pad : Nat} : LocalTyping [] (outside pad) (callback 3) (.arrow .int .any : MonoTy) := by
+  have fro : LocalTyping [] (inside pad) (.var 3) (.arrow .int .unit : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.signature (ComputedLet.signature_instance _))
+  exact LocalTyping.lam (LocalTyping.subsume (LocalTyping.app fro bound_int)
+    (SubtypeWitness.check_sound _ _ rfl))
+
+abbrev commonType : MonoTy := .arrow .int .any
+abbrev commonNeed : Demand := .arrow .int .any
+
+private theorem selection_typed {pad : Nat} (swap : Bool) :
+    LocalTyping [] (outside pad) (selection swap) commonType := by
+  cases swap
+  · exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,callback 2),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl left_typed (ArmsTyping.cons (locals := []) rfl right_typed ArmsTyping.nil))
+  · exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,callback 3),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl right_typed (ArmsTyping.cons (locals := []) rfl left_typed ArmsTyping.nil))
+
+theorem typed_all_widths (pad : Nat) (swap : Bool) (last : Int) (n : Nat) :
+    Typing (env pad) (expr swap (.int last) n) (.arrow .any (.record (outputRow n))) := by
+  apply LocalTyping.lam
+  have self : LocalTyping [] (outside pad) (.lam (.var 0)) (Ty.arrow (p := .producer) commonNeed commonType) := by
+    apply LocalTyping.lam
+    exact LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees commonType))
+  have transported : LocalTyping [] (outside pad) (copied swap) commonType :=
+    LocalTyping.app self (LocalTyping.check (selection_typed swap) ((GroundCheck.accepts_iff _ _).mp rfl))
+  have read : LocalTyping [] (.mono commonType::outside pad) (.var 0) commonType :=
+    LocalTyping.var rfl BindingTyping.mono
+  have get (i : Int) : LocalTyping [] (.mono commonType::outside pad) (call (.int i)) (.any : MonoTy) :=
+    LocalTyping.app read (LocalTyping.check (LocalTyping.lit (value := .int i)) ((GroundCheck.accepts_iff _ _).mp rfl))
+  have all : FieldsTyping [] (.mono commonType::outside pad) (fields (.int last) n) (outputRow n) := by
+    induction n with
+    | zero => exact .cons (get last) .nil
+    | succ n ih => exact .cons (get (Int.ofNat n)) ih
+  exact LocalTyping.letMono transported (LocalTyping.record all)
+
+def status (pad : Nat) (swap : Bool) (last : Literal) (n : Nat) : String :=
+  let e := expr swap last n
+  let a := (SharedSourceChecksC711.raw (env pad) e).map fun s =>
+    let candidate := LexicalWitness.verifies s (LexicalWitness.proposeRigidJoined s)
+    let base := LexicalWitness.verifies s (JoinCallableProposal.propose s (LexicalWitness.sourceOrderProposal s))
+    (s.parameters,s.bounds.length,JoinCallableProposal.eligible s,base,candidate,LexicalWitness.checksJoinedCallable s,
+      (s.parameters ≤ 128 && s.bounds.length ≤ 96))
+  s!"RIGID {pad} {swap} {n} {repr a}"
+
+#print axioms typed_all_widths
+def main : IO Unit := do
+  for pad in [1,6,8,9,10,12,15,16,20] do
+    IO.println (status pad false (.int 5) 1)
+    IO.println (status pad false (.bool true) 1)
+
+end RigidWidth753
+def main : IO Unit := RigidWidth753.main
+----- END RigidPad753.lean -----
+
+----- BEGIN ProjectionEquality753.lean -----
+import Goal.Impl
+import Goal.FiniteTypeSyntax
+
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace Yulang.Goal.ProjectionEquality753
+
+abbrev row {α : Type} {p : Polarity} (l : Nat) (child : Ty α p) : Ty α p :=
+  .record (.cons l child .nil)
+
+abbrev packet : Scheme := ⟨5,[
+  .subtype (row 0 .never) (.param 0),
+  .subtype (.param 0) (row 0 (.param 1)),
+  .subtype (.param 0) (row 0 (.param 2)),
+  .subtype (.param 1) (row 1 (.param 3)),
+  .subtype (.param 2) (row 1 (.param 4)),
+  .subtype (row 1 .int) (.param 1),
+  .subtype (row 1 .bool) (.param 2),
+  .accepts (.param 1) (row 1 .int),
+  .accepts (.param 2) (row 1 .bool)],.unit⟩
+
+theorem packet_has_finite_instance : ∃ t, packet.Instance t :=
+  (ConstraintLanguage.canonical_outputs_exact _ true (by cbv)).mp rfl
+
+theorem incompatible_projection_slots (a : Lexical.Assignment 5)
+    (model : ∀ b ∈ packet.bounds, Apply.Holds a b) :
+    a .producer 1 ≠ a .producer 2 := by
+  intro same
+  have into : Subtype (row 1 .int) (a .producer 1) :=
+    model (.subtype (row 1 .int) (.param 1)) (by simp [packet])
+  have wants : Accepts CastTable.empty (a .producer 2) (row 1 .bool) :=
+    model (.accepts (.param 2) (row 1 .bool)) (by simp [packet])
+  rw [← same] at wants
+  have impossible : GroundCheck.accepts (row 1 .int) (row 1 .bool) = true :=
+    (GroundCheck.accepts_iff _ _).mpr (into CastTable.empty _ wants)
+  contradiction
+
+#guard ProjectionGraph.hasSharedNestedEdge (packet.bounds.filterMap ProjectionGraph.decode)
+#guard ConstraintLanguage.checkWrittenOutputGraph packet == some true
+
+#print axioms packet_has_finite_instance
+#print axioms incompatible_projection_slots
+
+end Yulang.Goal.ProjectionEquality753
+----- END ProjectionEquality753.lean -----
+
+----- BEGIN CastCeiling753.lean -----
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace CastCeiling753
+
+def bothCastToUnit : CastTable := fun src dst =>
+  (src = .int ∨ src = .bool) ∧ dst = .unit
+
+theorem union_has_only_trivial_empty_probes (depth : Nat) (q : Probe)
+    (h : q.holdsAt CastTable.empty depth (.union .int .bool : MonoTy)) :
+    q.holdsAt CastTable.empty depth (.any : MonoTy) := by
+  cases depth <;> cases q <;>
+    simp_all [Probe.holdsAt,Probe.step,CastTable.empty]
+
+theorem any_not_subtype_of_closed_union : ¬ Subtype (.any : MonoTy) (.union .int .bool) := by
+  intro sub
+  have both : Accepts bothCastToUnit (.union .int .bool) .unit := by
+    intro depth q h
+    cases depth <;> cases q <;>
+      simp_all [Probe.holdsAt,Probe.step,CastTable.empty,bothCastToUnit]
+  have impossible := sub bothCastToUnit .unit both 0 .unit (Or.inl rfl)
+  exact impossible
+
+#print axioms union_has_only_trivial_empty_probes
+#print axioms any_not_subtype_of_closed_union
+
+end CastCeiling753
+----- END CastCeiling753.lean -----
+
+----- BEGIN BridgeCeiling753.lean -----
+import Goal.Impl
+import Goal.FiniteTypeSyntax
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace CastCeiling753
+
+def bothCastToUnit : CastTable := fun src dst =>
+  (src = .int ∨ src = .bool) ∧ dst = .unit
+
+theorem union_has_only_trivial_empty_probes (depth : Nat) (q : Probe)
+    (h : q.holdsAt CastTable.empty depth (.union .int .bool : MonoTy)) :
+    q.holdsAt CastTable.empty depth (.any : MonoTy) := by
+  cases depth <;> cases q <;>
+    simp_all [Probe.holdsAt,Probe.step,CastTable.empty]
+
+theorem any_not_subtype_of_closed_union : ¬ Subtype (.any : MonoTy) (.union .int .bool) := by
+  intro sub
+  have both : Accepts bothCastToUnit (.union .int .bool) .unit := by
+    intro depth q h
+    cases depth <;> cases q <;>
+      simp_all [Probe.holdsAt,Probe.step,CastTable.empty,bothCastToUnit]
+  have impossible := sub bothCastToUnit .unit both 0 .unit (Or.inl rfl)
+  exact impossible
+
+#print axioms union_has_only_trivial_empty_probes
+#print axioms any_not_subtype_of_closed_union
+
+
+open ConstraintLanguage
+
+abbrev row {α : Type} {p : Polarity} (child : Ty α p) : Ty α p :=
+  .record (.cons 0 child .nil)
+
+theorem common_pose_bridge_necessary (p : MonoTy) (d : Demand)
+    (coherent : ObsCoherent d p)
+    (intRows : Accepts CastTable.empty (row .int) d)
+    (boolRows : Accepts CastTable.empty (row .bool) d) :
+    Subtype (row .any) p := by
+  have all : CutInterior [] [row .int, row .bool] p d := by
+    refine ⟨coherent,by simp,?_⟩
+    intro t used
+    rcases List.mem_cons.mp used with rfl | tail
+    · exact intRows
+    · have eq := List.mem_singleton.mp tail
+      subst t
+      exact boolRows
+  have lifted := (signed_cut_least [] [row .int,row .bool]).2 p d all
+  have rhs : signedCutBridge [row .int,row .bool] = (.record (.cons 0 .any (.cons 0 .any .nil)) : MonoTy) := by cbv
+  have outer : Subtype (signedCutBridge [row .int,row .bool]) p :=
+    ((Order.union_is_join _ _ _).mp lifted).2
+  rw [rhs] at outer
+  apply Order.subtype_trans ?_ outer
+  apply FunctionOrder.subtype_of_probes
+  intro c k q seen
+  cases q with
+  | field l payload =>
+    by_cases equal : 0 = l
+    · subst l
+      cases k <;> exact seen
+    · have probed := (CastExtension.holds_field _ _ _ _ _).mp seen
+      obtain ⟨x,read,_⟩ := probed
+      simp [CastExtension.fieldAt,equal] at read
+  | _ => cases k <;> exact seen
+
+/-- A full-table ceiling can clash only after exposing the coherent
+negative bridge. The two authored record seeds pass the raw split
+into Int and Bool outputs individually. -/
+theorem split_signed_pairs_fail (p q : MonoTy) (d : Demand)
+    (coherent : ObsCoherent d p)
+    (a : Accepts CastTable.empty (row .int) d)
+    (b : Accepts CastTable.empty (row .bool) d)
+    (field : Subtype p (row q))
+    (ceiling : Subtype q (.union .int .bool)) : False := by
+  have parent := Order.subtype_trans (common_pose_bridge_necessary p d coherent a b) field
+  apply any_not_subtype_of_closed_union
+  apply Order.subtype_trans ?_ ceiling
+  intro c ask want
+  have lifts : Accepts c (row q) (row ask) := by
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro l x h
+    by_cases eq : 0 = l
+    · subst l
+      have same : ask = x := by simpa [CastExtension.fieldAt] using h
+      subst x
+      exact ⟨q,rfl,want⟩
+    · simp [CastExtension.fieldAt,eq] at h
+  obtain ⟨out,hit,pass⟩ := (RecordOrder.record_acceptance _ _ _).mp (parent c _ lifts) 0 ask rfl
+  have same : (.any : MonoTy) = out := Option.some.inj hit
+  simpa only [← same] using pass
+
+abbrev signedProjectionPacket : Scheme := ⟨2,[
+  .accepts (row .int) (.param 0),
+  .accepts (row .bool) (.param 0),
+  .subtype (.param 0) (row (.param 1)),
+  .subtype (.param 1) (.union .int .bool)],.unit⟩
+
+theorem raw_ceiling_checks_pass :
+    Subtype (.int : MonoTy) (.union .int .bool) ∧
+    Subtype (.bool : MonoTy) (.union .int .bool) :=
+  (Order.union_is_join _ _ _).mp (Order.subtype_refl _)
+
+theorem signed_packet_no_model : ¬ ∃ t, signedProjectionPacket.Instance t := by
+  rintro ⟨_,a,compat,all,_⟩
+  exact split_signed_pairs_fail (a .producer 0) (a .producer 1) (a .demand 0) (compat 0)
+    (all (.accepts (row .int) (.param 0)) (by simp [signedProjectionPacket]))
+    (all (.accepts (row .bool) (.param 0)) (by simp [signedProjectionPacket]))
+    (all (.subtype (.param 0) (row (.param 1))) (by simp [signedProjectionPacket]))
+    (all (.subtype (.param 1) (.union .int .bool)) (by simp [signedProjectionPacket]))
+
+#eval (ConstraintLanguage.checkWrittenOutputGraph signedProjectionPacket,
+  GraphNormalize.decision signedProjectionPacket,LexicalWitness.hasWitness signedProjectionPacket)
+
+#print axioms signed_packet_no_model
+
+#print axioms common_pose_bridge_necessary
+#print axioms split_signed_pairs_fail
+
+end CastCeiling753
+----- END BridgeCeiling753.lean -----
+
+----- BEGIN Audit753.lean -----
+import Goal.Main
+import Goal.ApplyPrincipal
+#print axioms Yulang.Goal.Impl.infer
+#print axioms Yulang.Goal.main
+#print axioms Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness
+#print axioms Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value
+#print axioms Yulang.Goal.FiniteRecordNetwork.check_canonical_outputs_exact
+#print axioms Yulang.Goal.FiniteRecordNetwork.canonical_outputs_extend_mixed
+#print axioms Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact
+#print axioms Yulang.Goal.GraphNormalize.exact_output_residual_complete
+#print axioms Yulang.Goal.GraphNormalize.output_grammar_accepts
+#print axioms Yulang.Goal.LexicalWitness.rigid_join_bound_length_sufficient
+#print axioms Yulang.Goal.LexicalWitness.rigid_join_preserves_eligible_checks
+#print axioms Yulang.Goal.LexicalWitness.rigid_join_preserves_success
+#print axioms Yulang.Goal.LexicalWitness.joined_callable_instance
+----- END Audit753.lean -----
