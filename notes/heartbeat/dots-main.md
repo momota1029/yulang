@@ -3,10 +3,10 @@
 cycle: 753
 status: running
 started: 2026-12-10T15:30:00Z
-updated: 2026-12-10T15:53:42.717Z
-elapsed_min: 23.71
-activity: C753 verified B: exact old-decision preservation plus second joined-call width and row gate removed
+updated: 2026-12-10T15:56:13.969Z
+elapsed_min: 26.23
+activity: C753 minute 30: B published; checking the syntactic completeness bridge for newly exact residuals
 workspace: C753 verified checkout (private checkpoint)
 last_local_commit: none
-last_verified_code_commit: this commit (verified C753 B)
-resume_hint: B focused 113 jobs pass, 66–122-slot source packets now pass prior gated certificate and all 2,818 replacement-panel results unchanged. Rehydrate exact B and finish audits.
+last_verified_code_commit: aee1d2e209661c8516343784d060ee8b2fb506db
+resume_hint: Readback underway; explicit source-model families and publication audit before final.
