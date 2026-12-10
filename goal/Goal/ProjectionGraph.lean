@@ -1771,14 +1771,14 @@ theorem no_finite_self_formal_cycle (p returned : MonoTy) (d : Demand)
 
 #print axioms no_finite_self_formal_cycle
 
-/-- Descent can follow a sequence of different mutually admitting
-slots. Their offered arrows can return arbitrary types, unrelated to
-the producer of the calling capability. -/
-theorem no_finite_relay_request_chain
+/-- Descent follows a sequence of coherent slots, each of which admits
+its own offer. Cross-admission is a consequence used only inside the
+descent; it is not a hypothesis about the supplied terms. -/
+theorem no_finite_diagonal_relay_chain
     (value returns : Nat → MonoTy) (need : Nat → Demand)
     (coherent : ∀ k depth (q : Probe), q.holdsAt CastTable.empty depth (value k) →
       q.holdsAt CastTable.empty depth (need k))
-    (allRelays : ∀ i j, Accepts CastTable.empty (.arrow (need i) (returns i)) (need j))
+    (selfRelay : ∀ k, Accepts CastTable.empty (.arrow (need k) (returns k)) (need k))
     (calls : ∀ k, Accepts CastTable.empty (value k) (.arrow (.arrow (need (k+1)) (returns (k+1))) .any)) :
     False := by
   let P : Nat → EndpointShape := fun k => normalizeDomain (value k)
@@ -1789,11 +1789,11 @@ theorem no_finite_relay_request_chain
     have transfer : CoversAt depth ((D k).ty .producer) (need k) :=
       (normalizes_all_domain_types (need k) depth ((D k).ty .producer)).mpr (fun _ yes => yes)
     exact transfer q (coherent k depth q ((normalizes_all_domain_types (value k) depth q).mpr seen))
-  have xBelowD (i j : Nat) : EndpointBelow (X i) (D j) := by
+  have xBelowD (i : Nat) : EndpointBelow (X i) (D i) := by
     let source : MonoTy := .arrow (need i) (returns i)
     intro depth q seen
-    have transfer : CoversAt depth source ((D j).ty .producer) :=
-      (normalizes_all_domain_types (need j) depth source).mp (allRelays i j depth)
+    have transfer : CoversAt depth source ((D i).ty .producer) :=
+      (normalizes_all_domain_types (need i) depth source).mp (selfRelay i depth)
     exact (normalizes_all_domain_types source depth q).mp (transfer q seen)
   have pCallable (k : Nat) : EndpointBelow (P k) (.arrow (X (k+1)) .any) := by
     let target : Demand := .arrow (.arrow (need (k+1)) (returns (k+1))) .any
@@ -1802,12 +1802,12 @@ theorem no_finite_relay_request_chain
       (normalizes_all_domain_types target depth (value k)).mp (calls k depth)
     exact (normalizes_all_domain_types (value k) depth q).mp (transfer q seen)
   have ps (k : Nat) : ∃ f r, P k = EndpointShape.arrow f r :=
-    endpoint_between_arrows (endpoint_below_trans (xBelowD k k) (dBelowP k)) (pCallable k)
+    endpoint_between_arrows (endpoint_below_trans (xBelowD k) (dBelowP k)) (pCallable k)
   have ds (k : Nat) : ∃ f r, D k = EndpointShape.arrow f r := by
     obtain ⟨f,r,e⟩ := ps k
     have upper := dBelowP k
     rw [e] at upper
-    exact endpoint_between_arrows (xBelowD k k) upper
+    exact endpoint_between_arrows (xBelowD k) upper
   let F : Nat → EndpointShape := fun k => Classical.choose (ps k)
   let G : Nat → EndpointShape := fun k => Classical.choose (ds k)
   have pArrow (k : Nat) : ∃ r, P k = EndpointShape.arrow (F k) r := Classical.choose_spec (ps k)
@@ -1818,13 +1818,13 @@ theorem no_finite_relay_request_chain
     have both := dBelowP k
     rw [p,d] at both
     exact endpoint_below_arrow_arg both
-  have gBelowD (i j : Nat) : EndpointBelow (G i) (D j) := by
+  have gBelowD (i : Nat) : EndpointBelow (G i) (D i) := by
     obtain ⟨r,d⟩ := dArrow i
-    have bound := xBelowD j i
+    have bound := xBelowD i
     rw [d] at bound
     exact endpoint_below_arrow_arg bound
-  have fBelowD (i j : Nat) : EndpointBelow (F i) (D j) :=
-    endpoint_below_trans (fBelowG i) (gBelowD i j)
+  have fBelowD (i : Nat) : EndpointBelow (F i) (D i) :=
+    endpoint_below_trans (fBelowG i) (gBelowD i)
   have xBelowF (k : Nat) : EndpointBelow (X (k+1)) (F k) := by
     obtain ⟨o,p⟩ := pArrow k
     have bound := pCallable k
@@ -1832,7 +1832,7 @@ theorem no_finite_relay_request_chain
     exact endpoint_below_arrow_arg bound
   have fs (k : Nat) : ∃ f r, F k = EndpointShape.arrow f r := by
     obtain ⟨r,d⟩ := dArrow k
-    have upper := fBelowD k k
+    have upper := fBelowD k
     rw [d] at upper
     exact endpoint_between_arrows (xBelowF k) upper
   let H : Nat → EndpointShape := fun k => Classical.choose (fs k)
@@ -1859,8 +1859,19 @@ theorem no_finite_relay_request_chain
       have toUpper : EndpointBelow m (D (i+1)) :=
         endpoint_below_trans (endpoint_below_arrow_arg lower) (hBelowNextD i)
       exact ih m j (i+1) (by simp at small; omega) toLower toUpper
-  exact impossible (sizeOf (F 0)+1) (F 0) 0 0 (Nat.lt_succ_self _) (fun _ _ h => h) (fBelowD 0 0)
+  exact impossible (sizeOf (F 0)+1) (F 0) 0 0 (Nat.lt_succ_self _) (fun _ _ h => h) (fBelowD 0)
 
+/-- Mutually admitting offers are a special case of the diagonal chain. -/
+theorem no_finite_relay_request_chain
+    (value returns : Nat → MonoTy) (need : Nat → Demand)
+    (coherent : ∀ k depth (q : Probe), q.holdsAt CastTable.empty depth (value k) →
+      q.holdsAt CastTable.empty depth (need k))
+    (allRelays : ∀ i j, Accepts CastTable.empty (.arrow (need i) (returns i)) (need j))
+    (calls : ∀ k, Accepts CastTable.empty (value k) (.arrow (.arrow (need (k+1)) (returns (k+1))) .any)) :
+    False :=
+  no_finite_diagonal_relay_chain value returns need coherent (fun i => allRelays i i) calls
+
+#print axioms no_finite_diagonal_relay_chain
 #print axioms no_finite_relay_request_chain
 
 /-- Identity-return offers are a specialization of the general arrow-input descent. -/

@@ -16182,59 +16182,117 @@ theorem prepare_output_decision_exact (s : Scheme) :
           ((exists_congr (GraphStructural.same_instances _)).trans (exists_congr (prepare_written_output_exact s))))
 
 
-private def formalCycleLink {n : Nat} (rows : List (Fact n)) (formal : Ty (Fin n) .demand)
-    (returned : Ty (Fin n) .producer) : Fact n → Bool
-  | .observes d p =>
-    if d = formal then rows.contains (.callArgument p (.arrow formal returned)) else false
-  | _ => false
+/-- A genuine edge followed by a return path gives a repeatable path.
+Unlike an unqualified reachability self-pair, it contains a real edge. -/
+private theorem repeat_directed_cycle {n : Nat} (E : Fin n → Fin n → Prop) (root start : Fin n)
+    (first : E root start) (back : DirectReaches E start root) :
+    ∃ p : Nat → Fin n, ∀ k, E (p k) (p (k+1)) := by
+  let Nodes := {i : Fin n // DirectReaches E i root}
+  have step (s : Nodes) : ∃ t : Nodes, E s.val t.val := by
+    obtain ⟨i,has⟩ := s
+    cases has with
+    | reflexive => exact ⟨⟨start,back⟩,first⟩
+    | step hit remaining => exact ⟨⟨_,remaining⟩,hit⟩
+  let next (x : Nodes) : Nodes := Classical.choose (step x)
+  let p : Nat → Nodes := Nat.rec ⟨root,.reflexive root⟩ (fun _ s => next s)
+  exact ⟨fun k => (p k).val,fun k => Classical.choose_spec (step (p k))⟩
 
-private def formalCycleCandidate {n : Nat} (rows : List (Fact n)) : Fact n → Bool
-  | .accepts (.arrow formal returned) d =>
-    if d = (show Ty (Fin n) .demand from formal) then rows.any (formalCycleLink rows formal returned) else false
-  | _ => false
+private structure WrittenRelay (n : Nat) where
+  value : Ty (Fin n) .producer
+  demand : Ty (Fin n) .demand
+  returned : Ty (Fin n) .producer
 
-/-- A contradiction in the existing written-constraint worklist. A
-self-admitted arrow cannot be a valid argument of a producer cohering
-with that same formal; the finite endpoint interval proves why. -/
+private def selfRelayOn {n : Nat} (formal : Ty (Fin n) .demand)
+    (out : Ty (Fin n) .producer) : Fact n → Option (WrittenRelay n)
+  | .observes d p => if d = formal then some ⟨p,formal,out⟩ else none
+  | _ => none
+
+private def fromRelaySeed {n : Nat} (rows : List (Fact n)) : Fact n → List (WrittenRelay n)
+  | .accepts (.arrow formal out) d =>
+    if d = (show Ty (Fin n) .demand from formal)
+    then rows.filterMap (selfRelayOn formal out) else []
+  | _ => []
+
+private def writtenRelays {n : Nat} (rows : List (Fact n)) : List (WrittenRelay n) :=
+  rows.flatMap (fromRelaySeed rows)
+
+private theorem vertex_rows {n : Nat} (rows : List (Fact n)) (node : WrittenRelay n)
+    (used : node ∈ writtenRelays rows) :
+    Fact.observes node.demand node.value ∈ rows ∧
+      Fact.accepts (.arrow node.demand node.returned) node.demand ∈ rows := by
+  obtain ⟨seed,hit,parsed⟩ := List.mem_flatMap.mp used
+  unfold fromRelaySeed at parsed
+  split at parsed
+  · rename_i formal out d
+    split at parsed
+    · rename_i same
+      obtain ⟨link,coherence,read⟩ := List.mem_filterMap.mp parsed
+      cases link with
+      | observes guard value =>
+        by_cases eq : guard = formal
+        · have sameNode : WrittenRelay.mk value formal out = node := by
+            exact Option.some.inj (by simpa only [selfRelayOn,ite_eq_left eq] using read)
+          subst node
+          subst guard
+          subst d
+          exact ⟨coherence,hit⟩
+        · simp [selfRelayOn,eq] at read
+      | _ => simp [selfRelayOn] at read
+    · simp at parsed
+  · simp at parsed
+
+private def relayEdge {n : Nat} (rows : List (Fact n)) (ws : List (WrittenRelay n))
+    (i j : Fin ws.length) : Bool :=
+  rows.contains (.callArgument (ws.get i).value (.arrow (ws.get j).demand (ws.get j).returned))
+
+private def relayEdges {n : Nat} (rows : List (Fact n)) (ws : List (WrittenRelay n)) :
+    List (Fin ws.length × Fin ws.length) :=
+  (List.finRange ws.length).flatMap fun i =>
+    ((List.finRange ws.length).filter (relayEdge rows ws i)).map fun j => (i,j)
+
+private theorem relay_edge_sound {n : Nat} (rows : List (Fact n)) (ws : List (WrittenRelay n))
+    (i j : Fin ws.length) (edge : (i,j) ∈ relayEdges rows ws) :
+    Fact.callArgument (ws.get i).value (.arrow (ws.get j).demand (ws.get j).returned) ∈ rows := by
+  obtain ⟨k,_,adj⟩ := List.mem_flatMap.mp edge
+  obtain ⟨l,present,eq⟩ := List.mem_map.mp adj
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
+  exact List.contains_iff_mem.mp (List.mem_filter.mp present).2
+
+/-- These are genuine call cycles, not propagation cycles. A vertex
+must have rows proving its coherence and admission of its own offer. -/
+private def relayCycle {n : Nat} (rows : List (Fact n)) : Bool :=
+  let ws := writtenRelays rows
+  let edges := relayEdges rows ws
+  let state := directClosure edges (fun i => [.nominal i.val])
+  edges.any fun (i,j) => state.contains (j,.nominal i.val)
+
+private theorem written_relay_cycle_impossible {n : Nat} (rows : List (Fact n))
+    (a : Assignment n) (valid : Model rows a) (found : relayCycle rows = true) : False := by
+  let ws := writtenRelays rows
+  let edges := relayEdges rows ws
+  let seeds : Fin ws.length → List Demand := fun i => [.nominal i.val]
+  change (edges.any fun (i,j) => (directClosure edges seeds).contains (j,.nominal i.val)) = true at found
+  obtain ⟨⟨i,j⟩,real,closed⟩ := List.any_eq_true.mp found
+  have here : Ty.nominal i.val ∈ directNeeds edges seeds j := by
+    apply List.mem_filterMap.mpr
+    exact ⟨(j,.nominal i.val),List.contains_iff_mem.mp closed,by simp⟩
+  obtain ⟨root,back,inSeed⟩ := (direct_needs_exact _ _ _ _).mp here
+  have rootEq : i = root := Fin.ext (Ty.nominal.inj (List.mem_singleton.mp inSeed))
+  subst root
+  obtain ⟨path,next⟩ := repeat_directed_cycle _ i j real back
+  let node := fun k => ws.get (path k)
+  have carries (k : Nat) := vertex_rows rows (node k) (List.get_mem _ _)
+  exact ProjectionGraph.SignedPaths.no_finite_diagonal_relay_chain
+    (fun k => (node k).value.subst a) (fun k => (node k).returned.subst a)
+    (fun k => (node k).demand.subst a)
+    (fun k => (valid _ (carries k).1) CastTable.empty)
+    (fun k => valid _ (carries k).2)
+    (fun k => valid _ (relay_edge_sound rows ws _ _ (next k)))
+
+/-- A contradiction in the native worklist is certified by a directed
+cycle of coherent, self-admitting offers linked by genuine call obligations. -/
 def detectsSaturatedFormalCycle (s : Scheme) : Bool :=
-  if s.parameters = 0 then false
-  else
-    let closed := saturate s
-    closed.any (formalCycleCandidate closed)
-
-private theorem formal_cycle_candidate_impossible {n : Nat} (rows : List (Fact n))
-    (a : Assignment n) (valid : Model rows a) (seed : Fact n) (seedMem : seed ∈ rows)
-    (found : formalCycleCandidate rows seed = true) : False := by
-  cases seed with
-  | accepts offer d =>
-    cases offer
-    case arrow formal returned =>
-      change (if d = (show Ty (Fin n) .demand from formal) then
-        rows.any (formalCycleLink rows formal returned) else false) = true at found
-      split at found
-      next same =>
-        obtain ⟨link,inRows,linked⟩ := List.any_eq_true.mp found
-        cases link with
-        | observes guard value =>
-          change (if guard = (show Ty (Fin n) .demand from formal) then rows.contains (.callArgument value (.arrow formal returned))
-            else false) = true at linked
-          split at linked
-          next equal =>
-            have sent : Fact.callArgument value (.arrow formal returned) ∈ rows :=
-              List.contains_iff_mem.mp linked
-            have coh := valid (.observes guard value) inRows
-            rw [equal] at coh
-            have accepted := valid (.accepts (.arrow formal returned) d) seedMem
-            rw [same] at accepted
-            exact ProjectionGraph.SignedPaths.no_finite_self_formal_cycle
-              (value.subst a) (returned.subst a) (formal.subst a) (coh CastTable.empty) accepted
-              (valid _ sent)
-          next notEqual => contradiction
-        | _ => simp [formalCycleLink] at linked
-      next notSame => contradiction
-    all_goals simp [formalCycleCandidate] at found
-  | _ => simp [formalCycleCandidate] at found
-
+  if s.parameters = 0 then false else relayCycle (saturate s)
 
 theorem detects_saturated_formal_cycle_sound (s : Scheme)
     (found : detectsSaturatedFormalCycle s = true) : ¬ ∃ t, s.Instance t := by
@@ -16243,8 +16301,7 @@ theorem detects_saturated_formal_cycle_sound (s : Scheme)
   unfold detectsSaturatedFormalCycle at found
   split at found
   · contradiction
-  · obtain ⟨f,there,hit⟩ := List.any_eq_true.mp found
-    exact formal_cycle_candidate_impossible (saturate s) a clear f there hit
+  · exact written_relay_cycle_impossible (saturate s) a clear found
 
 #print axioms detectsSaturatedFormalCycle
 #print axioms detects_saturated_formal_cycle_sound
@@ -16296,7 +16353,7 @@ def detectsSaturatedClash (s : Scheme) : Bool :=
   if s.parameters = 0 then false
   else
     let rows := saturate s
-    rows.any (formalCycleCandidate rows) ||
+    relayCycle rows ||
       (List.finRange s.parameters).any (saturatedCutClash rows)
 
 theorem detects_saturated_clash_sound (s : Scheme) (hit : detectsSaturatedClash s = true) :
@@ -16309,8 +16366,7 @@ theorem detects_saturated_clash_sound (s : Scheme) (hit : detectsSaturatedClash 
   · contradiction
   · simp only [Bool.or_eq_true] at hit
     rcases hit with cycle | bounds
-    · obtain ⟨r,mem,how⟩ := List.any_eq_true.mp cycle
-      exact formal_cycle_candidate_impossible (saturate s) a valid r mem how
+    · exact written_relay_cycle_impossible (saturate s) a valid cycle
     · obtain ⟨i,_,clashes⟩ := List.any_eq_true.mp bounds
       exact saturated_cut_clash_refutes _ a valid compatible i clashes
 
