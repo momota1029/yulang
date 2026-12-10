@@ -1,0 +1,71 @@
+# C742 検証記録
+
+開始: 2026-12-10 13:30 JST
+コード固定版: 1f1f49b0cfb208c972ed04ee85c3d8013ffeea9c
+goal ツリー: 9afe63c53ee0118f5b9ced8df9756c3468aac3fb
+goal/Goal/FiniteTypeSyntax.lean: c9f0ca0594e6f304065ca819067eca798d6b6fda
+指示: integration/m1-final b1bc4e0c2ac914648c69b72cd0a49dbaff423b1b
+Lean: Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+GitHub固定版の goal の183ファイルを別の作業コピーで照合し、対象ビルド、ソース・公理検査、対照を再実行した。
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke: PASS (103 jobs)
+lean --trust=0 -DwarningAsError=true: Axiom, Bottom, Corpus, Cycle, Extended, FiniteTypeSyntax, Ladder, Loop, LoopNested, LowerCut, LowerNative, OpaqueSolved, Restore, SignedOracle, Supplied, build
+280件の公開推論: 成否の差分なし
+280件の共通判定: 成否の差分なし
+別の1,638件の公開推論: 成否の差分なし
+1,638件の共通判定: 成否の差分なし
+2変数有限グラフの独立列挙対照: (512, 293)
+固定版のMain/Spec/Implは変更なし。一つの既存Leanファイルを編集し、新しいLeanファイルは追加していない。
+Main の既存の sorry は1件。実行する Impl.infer は propext と Quot.sound にのみ依存。
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+実生成制約・割当て復元の監査
+'Yulang.Goal.ConstraintLanguage.SignedPressure.Lower.domain_construct_rewrite' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainCut.project_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witnessNormalizedFacts' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_normalized_present' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+([some true, some false, some true, some false], [true, false, true, false])
+
+反復の対照
+[some (none, some true, true), some (none, some false, false)]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve_domains_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.domain_witness_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.domain_witness_present' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+
+巡回の対照
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.outcome_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'DomainCycleControls742.restored_has_all_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+
+SHA-256
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+c2ea2cb50a6cb43350bac2d79b87785c2ec78562f70837811be4486248bfa8e3  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+残存箇所
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+一般の完全性・主型性、リポジトリ全体の既定ビルド、旧Yulang2実行系との同値、エフェクト・型区間・型コンストラクタは対象外。
