@@ -18766,7 +18766,7 @@ private theorem backward_row {n : Nat} (s : Network n) (fs : List (Fact n))
         simpa [fixed,ProducerCut.reassign,stay] using enough
 
 def project {n : Nat} (fs : List (Fact n)) : Option (List (Fact n) × Assignment n) :=
-  if fs.any (fun f => !cutReady f && (endpoint f).isSome) then
+  if fs.any (fun f => !cutReady f && (endpoint f).any (fun (i,_) => !mark fs i)) then
     let work := fs.filterMap readLowerFact
     let base := lowerBase work
     let net := network base
@@ -18821,6 +18821,145 @@ theorem project_exact {n : Nat} (fs out : List (Fact n)) (localValue : Assignmen
     exact ⟨restore fs localValue a,model_restore _ _ _ _ read ok holds⟩
   · rintro ⟨a,ok,holds⟩
     exact ⟨a,ok,(project_triangle _ _ _ read).1 a ok holds⟩
+
+private def entranceCost {n : Nat} (f : Fact n) : Nat :=
+  if (endpoint f).isSome then 1 else 0
+
+/-- Number of written domain continuations, not an external work budget. -/
+def debt {n : Nat} (rows : List (Fact n)) : Nat :=
+  (rows.map entranceCost).sum
+
+private def IsAcceptance {n : Nat} (f : Fact n) : Prop :=
+  ∃ p d, f = .accepts p d
+
+private theorem structural_acceptance {n : Nat} {f child : Fact n} {out : List (Fact n)}
+    (prior : IsAcceptance f) (row : structuralSplit f = some out) (used : child ∈ out) :
+    IsAcceptance child := by
+  obtain ⟨p,d,rfl⟩ := prior
+  cases first : split (.accepts p d) with
+  | some leaves =>
+    have same : leaves = out := by simpa [structuralSplit,first] using row
+    subst out
+    unfold split at first
+    split at first <;> cases first
+    all_goals try contradiction
+    all_goals
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at used
+      rcases used with rfl | rfl <;> exact ⟨_,_,rfl⟩
+  | none =>
+    have second : splitRecord (.accepts p d) = some out := by
+      simpa [structuralSplit,first] using row
+    unfold splitRecord at second
+    split at second <;> try contradiction
+    split at second
+    · contradiction
+    · cases second
+      simp only [projection] at used
+      obtain ⟨⟨l,r⟩,_,rfl⟩ := List.mem_map.mp used
+      exact ⟨l,r,rfl⟩
+
+private theorem expanded_acceptance {n : Nat} (f : Fact n) (prior : IsAcceptance f)
+    (g : Fact n) (member : g ∈ expand f) : IsAcceptance g := by
+  rw [expand] at member
+  split at member
+  · obtain rfl := List.mem_singleton.mp member
+    exact prior
+  · rename_i rows read
+    obtain ⟨child,_,found⟩ := List.mem_flatMap.mp member
+    exact expanded_acceptance child.val
+      (structural_acceptance prior (split_unread read) child.property) g found
+termination_by factSize f
+decreasing_by exact structural_smaller (split_unread (by assumption)) child.property
+
+private theorem debt_zero_of {n : Nat} (rows : List (Fact n))
+    (empty : ∀ f ∈ rows, entranceCost f = 0) : debt rows = 0 := by
+  induction rows with
+  | nil => rfl
+  | cons f tail ih =>
+    have lower := ih (fun g h => empty g (List.mem_cons_of_mem _ h))
+    simp only [debt,List.map_cons,List.sum_cons]
+    rw [empty f List.mem_cons_self, show (tail.map entranceCost).sum = 0 from lower]
+
+private theorem acceptance_debt_zero {n : Nat} (s : Network n) (i : Fin n) (d : Ty (Fin n) .demand) :
+    debt ((demands s i d).flatMap expand) = 0 := by
+  apply debt_zero_of
+  intro child member
+  obtain ⟨f,used,hit⟩ := List.mem_flatMap.mp member
+  obtain ⟨p,_,rfl⟩ := List.mem_map.mp used
+  obtain ⟨q,e,rfl⟩ := expanded_acceptance (.accepts (MonomorphicCtor.liftClosed p) d) ⟨_,_,rfl⟩ child hit
+  rfl
+
+private theorem replacement_cost {n : Nat} (s : Network n) (scope : List (Fact n)) (f : Fact n)
+    (normal : splitUnread f = none) :
+    debt ((rewrite s scope f).flatMap expand) ≤ entranceCost f := by
+  have alone : expand f = [f] := by rw [expand,normal]
+  cases known : cutReady f with
+  | true => simp [rewrite,known,alone,debt]
+  | false =>
+    cases found : endpoint f with
+    | none => simp [rewrite,known,found,alone,debt]
+    | some val =>
+      obtain ⟨i,d⟩ := val
+      cases saved : mark scope i with
+      | true => simp [rewrite,known,found,saved,alone,debt]
+      | false => simp [rewrite,known,found,saved,acceptance_debt_zero]
+
+private theorem debt_render {n : Nat} {α : Type} (rows : List α) (g : α → List (Fact n)) :
+    debt (rows.flatMap g) = (rows.map fun x => debt (g x)).sum := by
+  induction rows with
+  | nil => rfl
+  | cons h t ih =>
+    simp only [List.flatMap_cons,List.map_cons,List.sum_cons]
+    have append : debt (g h ++ t.flatMap g) = debt (g h) + debt (t.flatMap g) := by
+      simp only [debt,List.map_append,List.sum_append]
+    rw [append,ih]
+
+private theorem finite_sum_strict {α : Type} (rows : List α) (l r : α → Nat)
+    (le : ∀ f ∈ rows, l f ≤ r f) (lt : ∃ f ∈ rows, l f < r f) :
+    (rows.map l).sum < (rows.map r).sum := by
+  induction rows with
+  | nil => obtain ⟨_,impossible,_⟩ := lt; contradiction
+  | cons p ps ih =>
+    simp only [List.map_cons,List.sum_cons]
+    have allTail : ∀ f ∈ ps, l f ≤ r f := fun f h => le f (List.mem_cons_of_mem _ h)
+    have nonstrict : (ps.map l).sum ≤ (ps.map r).sum := by
+      clear lt ih le
+      induction ps with
+      | nil => exact Nat.le_refl _
+      | cons q qs goal =>
+        simp only [List.map_cons,List.sum_cons]
+        exact Nat.add_le_add (allTail q List.mem_cons_self)
+          (goal (fun f h => allTail f (List.mem_cons_of_mem _ h)))
+    obtain ⟨g,w,t⟩ := lt
+    rcases List.mem_cons.mp w with rfl | tail
+    · exact Nat.add_lt_add_of_lt_of_le t nonstrict
+    · exact Nat.add_lt_add_of_le_of_lt (le p List.mem_cons_self) (ih allTail ⟨g,tail,t⟩)
+
+theorem project_strictly_decreases {n : Nat} (fs out : List (Fact n)) (localValue : Assignment n)
+    (read : project fs = some (out,localValue)) (normal : ∀ f ∈ fs, splitUnread f = none) :
+    debt (out.flatMap expand) < debt fs := by
+  simp only [project] at read
+  split at read
+  · rename_i selected
+    split at read
+    · cases read
+      simp only [List.flatMap_assoc]
+      rw [debt_render]
+      apply finite_sum_strict
+      · intro f seen
+        exact replacement_cost _ _ _ (normal f seen)
+      · obtain ⟨f,inGraph,cut⟩ := List.any_eq_true.mp selected
+        obtain ⟨notReady,leave⟩ := Bool.and_eq_true_iff.mp cut
+        have readNo : cutReady f = false := by simpa using notReady
+        cases hit : endpoint f with
+        | none => simp [hit] at leave
+        | some site =>
+          obtain ⟨i,d⟩ := site
+          have openPort : mark fs i = false := by simpa [hit] using leave
+          refine ⟨f,inGraph,?_⟩
+          simp [rewrite,readNo,hit,openPort,entranceCost,acceptance_debt_zero]
+    · contradiction
+  · contradiction
 
 end DomainCut
 
@@ -18980,24 +19119,38 @@ theorem satisfiable_iff {n : Nat} (rows : List (Fact n)) :
 
 end BottomCut
 
-/-- Try the terminating existing native solver first. If it exhausts its
-supported rules, discharge all eligible open-domain cuts at once and
-normalize that image with the same solver. -/
-private def solveDomains {n : Nat} (rows : List (Fact n)) : Option Bool :=
-  (decideLoop rows).orElse fun _ =>
-    (DomainCut.project rows).bind fun (out,_) => decideLoop (out.flatMap expand)
+/-- Reapply the same signed-domain cut only while the number of
+written domain entrances strictly decreases. Unsupported residuals
+stay unknown rather than being rejected by a fixed search budget. -/
+def solveDomains {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  match decideLoop rows with
+  | some answer => some answer
+  | none =>
+    match DomainCut.project rows with
+    | none => none
+    | some (out,_) =>
+      let next := out.flatMap expand
+      if _h : DomainCut.debt next < DomainCut.debt rows then solveDomains next else none
+termination_by DomainCut.debt rows
 
-private theorem solve_domains_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
+theorem solve_domains_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
     (read : solveDomains rows = some answer) : answer = true ↔ WrittenSatisfiable rows := by
+  rw [solveDomains] at read
   cases prior : decideLoop rows with
-  | some v => exact decide_loop_exact _ _ (by simpa [solveDomains,prior] using read)
+  | some v => exact decide_loop_exact _ _ (by simpa [prior] using read)
   | none =>
     cases hit : DomainCut.project rows with
-    | none => simp [solveDomains,prior,hit] at read
+    | none => simp [prior,hit] at read
     | some form =>
       obtain ⟨out,localValue⟩ := form
-      exact (decide_loop_exact _ _ (by simpa [solveDomains,prior,hit] using read)).trans
-        ((flatten_satisfiable out).trans (DomainCut.project_exact _ _ _ hit))
+      by_cases smaller : DomainCut.debt (out.flatMap expand) < DomainCut.debt rows
+      · have checked : solveDomains (out.flatMap expand) = some answer :=
+          by simpa [prior,hit,smaller] using read
+        exact (solve_domains_exact _ _ checked).trans
+          ((flatten_satisfiable out).trans (DomainCut.project_exact _ _ _ hit))
+      · simp [prior,hit,smaller] at read
+termination_by DomainCut.debt rows
+decreasing_by assumption
 
 /-- Decompose constructors and use the two polar open-endpoint cuts, with
 a concrete assignment for a decision of yes. An opaque residual still
@@ -19199,47 +19352,66 @@ theorem witness_loop_present {n : Nat} (rows : List (Fact n)) (yes : decideLoop 
 termination_by anchorDebt rows
 decreasing_by assumption
 
-private def domainWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+def domainWitness {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
   match decideLoop rows with
   | some _ => witnessLoop rows
-  | none => do
-    let (out,localValue) ← DomainCut.project rows
-    (witnessLoop (out.flatMap expand)).map (DomainCut.restore rows localValue)
+  | none =>
+    match DomainCut.project rows with
+    | none => none
+    | some (out,localValue) =>
+      let next := out.flatMap expand
+      if _h : DomainCut.debt next < DomainCut.debt rows then
+        (domainWitness next).map (DomainCut.restore rows localValue)
+      else none
+termination_by DomainCut.debt rows
 
-private theorem domain_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+theorem domain_witness_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
     (read : domainWitness rows = some a) :
     Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  rw [domainWitness] at read
   cases prior : decideLoop rows with
-  | some v => exact witness_loop_sound _ _ (by simpa [domainWitness,prior] using read)
+  | some v => exact witness_loop_sound _ _ (by simpa [prior] using read)
   | none =>
     cases hit : DomainCut.project rows with
-    | none => simp [domainWitness,prior,hit] at read
+    | none => simp [prior,hit] at read
     | some form =>
       obtain ⟨out,localValue⟩ := form
-      cases w : witnessLoop (out.flatMap expand) with
-      | none => simp [domainWitness,prior,hit,w] at read
-      | some outside =>
-        have eq : DomainCut.restore rows localValue outside = a := by
-          simpa [domainWitness,prior,hit,w] using read
-        subst a
-        have ⟨ok,checks⟩ := witness_loop_sound _ _ w
-        exact DomainCut.model_restore _ _ _ _ hit ok ((expand_rows_exact _ _).mp checks)
+      by_cases smaller : DomainCut.debt (out.flatMap expand) < DomainCut.debt rows
+      · cases w : domainWitness (out.flatMap expand) with
+        | none => simp [prior,hit,smaller,w] at read
+        | some outside =>
+          have eq : DomainCut.restore rows localValue outside = a := by
+            simpa [prior,hit,smaller,w] using read
+          subst a
+          have ⟨ok,checks⟩ := domain_witness_sound _ _ w
+          exact DomainCut.model_restore _ _ _ _ hit ok ((expand_rows_exact _ _).mp checks)
+      · simp [prior,hit,smaller] at read
+termination_by DomainCut.debt rows
+decreasing_by assumption
 
-private theorem domain_witness_present {n : Nat} (rows : List (Fact n))
+theorem domain_witness_present {n : Nat} (rows : List (Fact n))
     (yes : solveDomains rows = some true) : (domainWitness rows).isSome = true := by
+  rw [solveDomains] at yes
+  rw [domainWitness]
   cases prior : decideLoop rows with
   | some value =>
-    have found : decideLoop rows = some true := by simpa [solveDomains,prior] using yes
-    simpa [domainWitness,prior] using witness_loop_present rows found
+    have found : decideLoop rows = some true := by
+      have eq : value = true := by simpa [prior] using yes
+      simpa [eq] using prior
+    simpa [prior] using witness_loop_present rows found
   | none =>
     cases hit : DomainCut.project rows with
-    | none => simp [solveDomains,prior,hit] at yes
+    | none => simp [prior,hit] at yes
     | some form =>
       obtain ⟨out,localValue⟩ := form
-      have found : decideLoop (out.flatMap expand) = some true := by
-        simpa [solveDomains,prior,hit] using yes
-      simpa [domainWitness,prior,hit,Option.isSome_map] using
-        witness_loop_present (out.flatMap expand) found
+      by_cases smaller : DomainCut.debt (out.flatMap expand) < DomainCut.debt rows
+      · have found : solveDomains (out.flatMap expand) = some true := by
+          simpa [prior,hit,smaller] using yes
+        simpa [prior,hit,smaller,Option.isSome_map] using
+          domain_witness_present (out.flatMap expand) found
+      · simp [prior,hit,smaller] at yes
+termination_by DomainCut.debt rows
+decreasing_by assumption
 
 def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
   let rows := fs.flatMap expand
