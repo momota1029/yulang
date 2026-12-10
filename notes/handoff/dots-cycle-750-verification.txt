@@ -1,0 +1,145 @@
+C750 verification (Lean 4.35.0; toolchain compiler eb6cafb7290e8bd5f2937522d8d804f58f02bafc)
+Verified source commit: 9c0ef2a681b516d10318a02c86a4f6946ef0d5f8
+Base prior terminal C749: c9c9ebd980186419807dd65d1a7a6b0a963e9444
+Pin gate: all 175 tracked Goal blobs, exactly three intended replacements versus C749; each changed source was fetched as exact base64 and compared with its verified bytes. No trusted axioms were added; only the pre-existing fixed main uses sorryAx.
+Focused command: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal.
+Direct original-compatible component and augmented proofs checked using lean --trust=0 -DwarningAsError=true. No tools/verify-lean.sh, arbitrary project-wide rebuild, cloud CI, or completeness claim.
+Fixed masks remain unchanged: C280 135/145; C1638 693/945; C900 510/390 (accept/reject). See report for exact classifications, no-packet counts and existing solver cap census.
+Prepared path for actual compiled capture pair (written binder x; computed y = projection of {23:x}; f = lambda z. {0:y,1:z}; then {7:f 7,8:f true}). Public has result covering Int -> {7:{0:Int,1:Int},8:{0:Int,1:Bool}} without assuming solver success or arbitrary native_decide. For the explicitly copied shape, fast and plain lexical fail and the exact mixed cached result wins. All-depth Lean proof establishes 5*2^n-4 bounds and empty pending demands after source prep; current solver must still be definite for the all-depth actual return claim.
+A preliminary eager implementation tried to carry the reference result directly as a dependent type index. Generated C showed ordinary emissions before suspended computation even on the fast code path; it was rejected and not published. Actual implementation uses a lazy Unit-to-Option proof reference, check beam counts and no eager duplication at generated call sites. A prefix locality proof prevents testing captured mono types at runtime. No-hit runtime still has a small prescan cost on the wide no-sharing control.
+
+exact frozen files (SHA-256):
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Source Git blob ids:
+362de93627a142d1a8c3a06f7ae07d1c932a97f0  goal/Goal/MixedMonoRoutes.lean
+f239650e75268632944bfcb2ed0170a2c31b22ea  goal/Goal/MixedForm.lean
+cad910fe4a45f736ece69804d8dd2cdc80198168  goal/Goal/ApplyPrincipal.lean
+
+Strict actual type result and audit (exit 0):
+some true
+'C750.forced_mixed_actual' depends on axioms: [propext, Quot.sound]
+'C750.actual_captured_pair' depends on axioms: [propext, Classical.choice, Quot.sound]
+[(0, none, false, false, false, true, true),
+ (1, some (5, 0), false, true, true, true, true),
+ (1, some (5, 0), false, true, true, true, true)]
+'C750.written_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C750.explicit_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C750.forced_cached' depends on axioms: [propext, Quot.sound]
+'C750.written_public_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.MixedMono.Reemit.emit_map' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.Reemit.read_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.Cached.emit_reuses_exactly' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.runLexical_compile' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.inspectLexical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.MixedMono.inspectLexical_impossible' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.AliasRoutes.certifiedLexical_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+Exact all-depth family (exit 0):
+'C750AllDepth.all_depth_public_if_common' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C750AllDepth.tower_flat_bounds' depends on axioms: [propext, Quot.sound]
+'C750AllDepth.ready_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Landings reflected in generated C after focused build:
+Impl.c:v___x_147_ = lp_goal_Yulang_Goal_AliasRoutes_certifiedLexical(v_env_141_, v_expr_142_);
+AliasRoutes.c:v___x_78_ = lp_goal_Yulang_Goal_MixedMono_runLexicalMemoized(v_env_75_, v_term_76_);
+AliasRoutes.c:v___x_172_ = lp_goal_Yulang_Goal_MixedMono_inspectLexical(v_env_169_, v_source_170_);
+MixedForm.c:v___x_369_ = lp_goal_Yulang_Goal_MixedMono_lexicalEmission(v_env_367_, v_source_368_);
+
+Focused replay exit 0; 106 jobs, not a whole-project build:
+info: Goal/Smoke.lean:84:0: "untypable"
+ℹ [106/106] Built Goal.ApplyPrincipal (4.3s)
+info: Goal/ApplyPrincipal.lean:1224:0: 'Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ApplyPrincipal.lean:1981:0: 'Yulang.Goal.ApplyPrincipal.complete_common_mixed_planned_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Build completed successfully (106 jobs).
+
+Fixed gates exit 0:
+C280 byte-identical
+C1638 byte-identical
+C900 byte-identical
+RouteResolved byte-identical
+grammar byte-identical
+scopeCensus byte-identical
+composed byte-identical
+anchor byte-identical
+linear byte-identical
+neutral byte-identical
+18 consumers unchanged
+
+Seven alternated samples per fixture, emission only, microseconds:
+(6, ([2835, 2071, 2481, 4089, 2038, 2100, 1898], ([2389, 1648, 1843, 1525, 1793, 1751, 1574], true)))
+(8, ([11269, 11554, 10250, 11945, 10513, 11254, 10990], ([7147, 6901, 7368, 7875, 6421, 6168, 7202], true)))
+(10, ([57214, 52771, 59028, 52589, 52252, 50056, 53265], ([28103, 29408, 28956, 30722, 27845, 33261, 28763], true)))
+(11, ([112259, 112518, 116874, 110530, 112463, 109768, 109986], ([57109, 56824, 53877, 60920, 61852, 52529, 68432], true)))
+(12, ([245167, 251275, 263117, 241142, 273681, 276702, 349845], ([113525, 113514, 116182, 118202, 118627, 176582, 127957], true)))
+(64, ([1282, 917, 904, 1491, 948, 1221, 956], ([1319, 1123, 1390, 1506, 1235, 942, 1149], (true, 0))))
+(256, ([4929, 3204, 3071, 3058, 3047, 4262, 3377], ([4540, 3869, 3428, 3460, 3717, 3721, 3777], (true, 0))))
+(512, ([7007, 8054, 8550, 7494, 6609, 7487, 6379], ([9778, 9154, 8943, 7529, 8680, 11630, 9461], (true, 0))))
+
+Detached pinned replay exit 0 (nine recompiled modules, unaffected imported dependencies reused):
+STRICT Goal.Spec exit 0
+STRICT Goal.MixedMonoRoutes exit 0
+STRICT Goal.MixedForm exit 0
+STRICT Goal.AliasRoutes exit 0
+STRICT Goal.Impl exit 0
+STRICT Goal.IntroPrincipal exit 0
+STRICT Goal.ApplyPrincipal exit 0
+STRICT Goal.Main exit 0
+STRICT Goal.Smoke exit 0
+STRICT ActualCommon750 exit 0
+STRICT AllDepth750 exit 0
+Checked detached compiled AliasRoutes calls the verified memoized entry.
+
+Targeted solver profile (microseconds; depths 7–9, separate components timed, not global runtime):
+(7, (765, ([636, 636, 636, 636], ([647289, 3851, 182, 6, 660191], (false, (some true))))))
+(8, (1533, ([1276, 1276, 1276, 1276], ([3894056, 8268, 412, 6, 2782493], (false, (some true))))))
+(9, (3069, ([2556, 2556, 2556, 2556], ([11772201, 12589, 797, 7, 11070641], (false, (some true))))))
+
+Each tuple lists: source slot count, [original, after hidden arguments, after closed comparisons, after closed origins] row counts, [hidden arguments, closed comparisons, closed origins, output reader, entire written graph check] time, written reader success, actual written graph answer.
+
+Next-step standalone index lemmas exit 0 (not solver integration):
+'Yulang.Goal.C750Index.fold_keeps_initial_candidates' depends on axioms: [propext]
+'Yulang.Goal.C750Index.generated_no_argument_key' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C750Index.generated_no_call_key' depends on axioms: [propext, Quot.sound]
+
+Detached repeated-call family exit 0:
+[(0, 0, some (1, 0), false, true, true),
+ (1, 1, some (6, 0), false, true, true),
+ (2, 2, some (16, 0), false, true, true),
+ (3, 3, some (36, 0), false, true, true),
+ (4, 4, some (76, 0), false, true, true),
+ (5, 5, some (156, 0), false, true, true),
+ (6, 6, some (316, 0), false, true, true)]
+[(0, some (1, 0), some (1, 0), 0),
+ (1, some (6, 0), some (6, 0), 1),
+ (2, some (16, 0), some (16, 0), 2),
+ (3, some (36, 0), some (36, 0), 3),
+ (4, some (76, 0), some (76, 0), 4),
+ (6, some (316, 0), some (316, 0), 6),
+ (8, some (1276, 0), some (1276, 0), 8),
+ (10, some (5116, 0), some (5116, 0), 10)]
+'C750Hierarchy.header_eq' depends on axioms: [propext, Quot.sound]
+'C750Hierarchy.stress_reuse_small' depends on axioms: [propext, Quot.sound]
+
+Detached wide and missing-argument controls exit 0:
+[(0, 0, some (1, 0), false),
+ (1, 0, some (3, 0), false),
+ (2, 1, some (5, 0), false),
+ (6, 3, some (13, 0), false),
+ (4, 0, some (9, 0), false),
+ (16, 15, some (33, 0), false),
+ (32, 31, some (65, 0), false),
+ (64, 63, some (129, 0), false)]
+(1, false, false)
+'C750Wide.cluster_retains_callee' depends on axioms: [propext, Quot.sound]
+'C750Wide.missing_authored_arg_is_not_skipped' depends on axioms: [propext, Quot.sound]
