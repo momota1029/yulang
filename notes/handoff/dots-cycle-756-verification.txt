@@ -1,0 +1,131 @@
+C756 verification — Lean 4.35.0
+Integration e9a1d398a3a6f5d0d28c6e7c7b3fffae22bdd361
+Previous completed 6c6c4fb3f3498825cedb7534e2516bd5316c8442
+First published code bbfb6176a139c191be7350d2f25eec17b1272c36
+Final pinned code 2383bb77870149bde746e87ed8aebbdcb79b17a8
+New tracked Lean source files: 0. Fixed interfaces and public infer source unchanged.
+Scope: focused goal dependency build, not entire repository.
+
+== Frozen source SHA-256 ==
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+== Exact source manifests and readback strict source checks ==
+{"count":183,"expected":183,"different":{}}
+{"count":183,"expected":183,"different":{}}
+early-SharedInferenceWitness.lean.exit --trust=0 -DwarningAsError=true: 0
+early-SharedRecordCertificate.lean.exit --trust=0 -DwarningAsError=true: 0
+pinned-SharedInferenceWitness.lean.exit --trust=0 -DwarningAsError=true: 0
+pinned-SharedRecordCertificate.lean.exit --trust=0 -DwarningAsError=true: 0
+
+== Focused build ==
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+Build completed successfully (113 jobs).
+Separate .lake-free focused rebuild on byte-matched 183 source blobs:
+0
+Build completed successfully (113 jobs).
+
+== Strict Lean proof audits ==
+'Yulang.Goal.SharedRecordCertificate.compileDepths' depends on axioms: [propext]
+'Yulang.Goal.SharedRecordCertificate.target_depth_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.compare_depth_matches_saturated' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_depth_eq_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_depth_certificate_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_depth_preserves_acceptance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.checks' depends on axioms: [propext]
+'Yulang.Goal.SharedInferenceWitness.checks_preserve_parameter_budget' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+Yulang.Goal.Impl.implemented_returns_are_sound : Sound Impl.infer
+Yulang.Goal.ApplyPrincipal.returned_is_principal (env : Env) (expr : Expr) :
+  Yulang.Goal.ApplyPrincipal.Covered✝ env expr
+Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness :
+  Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer ↔ Complete Impl.infer
+'Yulang.Goal.SharpDepth756.comparison_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharpDepth756.previous_witness_misses' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharpDepth756.the_witness_has_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharpDepth756.union_gap' depends on axioms: [propext]
+'Yulang.Goal.Duplicate756.width_eq_old' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Duplicate756.old_positive_survives' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Duplicate756.compare_eq_old' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.StatefulDuplicate756.deleting_later_visit_changes_learned_type' depends on axioms: [propext]
+
+== Independent closed comparison oracle ==
+cases 1536 old positives 453 saturated positives 1180 strict improvements 727 disagreements 0
+1,536 broad closed comparison pairs: arrows, records at first-visible duplicate labels, unsupported union and bottom.
+B duplicate-heavy 60-second timeout, not a pass. A B panel with at most one shadow level did pass; after C dedup, full original duplicate-heavy panel passed. Dedup is equality on each pure comparison, not on stateful learning folds.
+
+== Actual emission and entry ==
+Columns: signature nesting, expression form, old parameters+4, sufficient depth+1, old and current certificate result.
+D,1,0,7,3,true,true
+D,1,1,10,3,true,true
+D,1,2,10,3,true,true
+D,1,3,10,3,true,true
+D,1,4,9,3,true,true
+D,1,5,13,3,true,true
+D,1,6,8,2,true,true
+D,1,7,14,3,false,false
+D,4,0,7,6,true,true
+D,4,1,10,6,true,true
+D,4,2,10,6,true,true
+D,4,3,10,6,true,true
+D,4,4,9,6,true,true
+D,4,5,13,6,true,true
+D,4,6,8,2,true,true
+D,4,7,14,6,false,false
+D,8,0,7,10,true,true
+D,8,1,10,10,true,true
+D,8,2,10,10,true,true
+D,8,3,10,10,true,true
+D,8,4,9,10,true,true
+D,8,5,13,10,true,true
+D,8,6,8,2,true,true
+D,8,7,14,10,false,false
+D,16,0,7,18,true,true
+D,16,1,10,18,true,true
+D,16,2,10,18,true,true
+D,16,3,10,18,true,true
+D,16,4,9,18,true,true
+D,16,5,13,18,true,true
+D,16,6,8,2,true,true
+D,16,7,14,18,false,false
+D,32,0,7,34,true,true
+D,32,1,10,34,true,true
+D,32,2,10,34,true,true
+D,32,3,10,34,true,true
+D,32,4,9,34,true,true
+D,32,5,13,34,true,true
+D,32,6,8,2,true,true
+D,32,7,14,34,false,false
+D,64,0,7,66,true,true
+D,64,1,10,66,true,true
+D,64,2,10,66,true,true
+D,64,3,10,66,true,true
+D,64,4,9,66,true,true
+D,64,5,13,66,true,true
+D,64,6,8,2,true,true
+D,64,7,14,66,false,false
+36 selected public expressions with closed nested annotations: all accepted before and after. These are not the handwritten counterexamples.
+b0409e321811f2b460aeaa2dad6444113a0b28d34a43caba965b82ba608a1b96
+b0409e321811f2b460aeaa2dad6444113a0b28d34a43caba965b82ba608a1b96
+
+== I-150 fixed replacement panels (not the unrecovered originals) ==
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+Rows: cases old_ok/new_ok old_fail/new_fail confirmed_neg unknown no_packet packet_yes sig/common/fast/legacy_direct/legacy_normalized/legacy_witness/other
+280     50/50   230/230  230 0   0 0  0/18/21/0/0/0/11
+1638   670/670  968/968  842 0 126 0  0/666/0/0/0/0/4
+900    374/374  526/526  454 0  72 0  0/370/0/0/0/0/4
+Transitions: error->ok 0, ok->error 0. Top-level route classification only.
