@@ -18464,6 +18464,231 @@ theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : B
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
   (decide_loop_exact _ _ read).trans (flatten_satisfiable fs)
 
+
+private theorem lower_constructed_rows {n : Nat} (rows : List (LowerRow n))
+    (native : Lower.nativeOnly (network (lowerBase rows)) = true)
+    (fixed : fixedOkay (lowerBase rows) = true)
+    (checked : Lower.check (network (lowerBase rows)) (rows.filterMap lowerSide) = true) :
+    Intro.Compatible (Lower.construct (network (lowerBase rows))) ∧
+      ∀ r ∈ rows, r.holds (Lower.construct (network (lowerBase rows))) := by
+  let net := network (lowerBase rows)
+  let side := rows.filterMap lowerSide
+  obtain ⟨a,well,tests⟩ := (Lower.check_exact net side native).mp checked
+  have constructed := (Lower.construct_exact net ((Lower.native_only_exact net).mp native)).mpr
+    ⟨a,well⟩
+  have ⟨min,max⟩ := Lower.extremal well
+  have sides : ∀ f ∈ side, f.holds (Lower.construct net) :=
+    fun f used => Lower.side_monotone net a min max f (tests f used)
+  exact lower_rows_backward rows _ fixed constructed sides
+
+private def nativeWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) := do
+  let rows ← readLowerRows fs
+  let base := lowerBase rows
+  let net := network base
+  if Lower.nativeOnly net && fixedOkay base && Lower.check net (rows.filterMap lowerSide)
+  then some (Lower.construct net) else none
+
+private theorem native_witness_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (read : nativeWitness fs = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  cases got : readLowerRows fs with
+  | none => simp [nativeWitness,got] at read
+  | some rows =>
+    have guards : ((Lower.nativeOnly (network (lowerBase rows)) = true ∧
+        fixedOkay (lowerBase rows) = true) ∧
+        Lower.check (network (lowerBase rows)) (rows.filterMap lowerSide) = true) ∧
+        Lower.construct (network (lowerBase rows)) = a := by
+      simpa [nativeWitness,got] using read
+    obtain ⟨⟨⟨native,fixed⟩,checked⟩,same⟩ := guards
+    subst a
+    obtain ⟨coherent,rowsOK⟩ := lower_constructed_rows rows native fixed checked
+    exact ⟨coherent,(read_lower_rows_exact _ _ _ got).mp rowsOK⟩
+
+private theorem native_witness_present {n : Nat} (fs : List (Fact n))
+    (read : decideLowerFacts fs = some true) : (nativeWitness fs).isSome = true := by
+  cases got : readLowerRows fs with
+  | none => simp [decideLowerFacts,got] at read
+  | some rows =>
+    let base := lowerBase rows
+    let net := network base
+    by_cases native : Lower.nativeOnly net = true
+    · have good : (fixedOkay base && Lower.check net (rows.filterMap lowerSide)) = true := by
+        simpa [decideLowerFacts,got,base,net,native] using read
+      obtain ⟨fixed,check⟩ := Bool.and_eq_true_iff.mp good
+      simp [nativeWitness,got,base,net,native,fixed,check]
+    · simp [decideLowerFacts,got,base,net,native] at read
+
+private def pressureWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) := do
+  let rows ← readFacts fs
+  if fixedOkay rows && check (network rows)
+  then some (solve (network rows)) else none
+
+private theorem pressure_witness_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (read : pressureWitness fs = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  cases got : readFacts fs with
+  | none => simp [pressureWitness,got] at read
+  | some rows =>
+    have guards : (fixedOkay rows = true ∧ check (network rows) = true) ∧
+        solve (network rows) = a := by simpa [pressureWitness,got] using read
+    obtain ⟨⟨fixed,verified⟩,same⟩ := guards
+    subst a
+    have ⟨coherent,rowsOK⟩ := typed_network_solved rows fixed verified
+    exact ⟨coherent,(read_facts_exact _ _ _ got).mp rowsOK⟩
+
+private theorem pressure_witness_present {n : Nat} (fs : List (Fact n))
+    (read : decideFacts fs = some true) : (pressureWitness fs).isSome = true := by
+  cases got : readFacts fs with
+  | none => simp [decideFacts,got] at read
+  | some rows =>
+    have ok : (fixedOkay rows && check (network rows)) = true := by
+      simpa [decideFacts,got] using read
+    obtain ⟨fixed,verified⟩ := Bool.and_eq_true_iff.mp ok
+    simp [pressureWitness,got,fixed,verified]
+
+private def flatWitness {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
+  (nativeWitness fs).orElse (fun _ => pressureWitness fs)
+
+private theorem flat_witness_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (read : flatWitness fs = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  cases first : nativeWitness fs with
+  | none => exact pressure_witness_sound _ _ (by simpa [flatWitness,first] using read)
+  | some w => exact native_witness_sound _ _ (by simpa [flatWitness,first] using read)
+
+private theorem flat_witness_present {n : Nat} (fs : List (Fact n))
+    (read : decideFlat fs = some true) : (flatWitness fs).isSome = true := by
+  cases attempt : nativeWitness fs with
+  | some w => simp [flatWitness,attempt]
+  | none =>
+    cases route : decideLowerFacts fs with
+    | none =>
+      have got : decideFacts fs = some true := by simpa [decideFlat,route] using read
+      simpa [flatWitness,attempt] using pressure_witness_present fs got
+    | some yes =>
+      have only : yes = true := by simpa [decideFlat,route] using read
+      subst yes
+      have impossible := native_witness_present _ route
+      simp [attempt] at impossible
+
+/-- The image of a cut is solved in the same exterior coordinates.
+Restore the original signed variables, using the one canonical
+assignment of the native subnetwork at the replaced entrances. -/
+def restoreLowerFacts {n : Nat} (fs : List (Fact n)) (a : Assignment n) : Assignment n :=
+  let work := fs.filterMap readLowerFact
+  let localValue := Lower.construct (network (lowerBase work))
+  ProducerCut.reassign (ProducerCut.blocked cutReady fs) localValue a
+
+theorem restore_lower_facts_sound {n : Nat} (fs out : List (Fact n)) (a : Assignment n)
+    (read : projectLowerFacts fs = some (.projected out))
+    (coherent : Intro.Compatible a) (valid : ConstraintLanguage.Model out a) :
+    Intro.Compatible (restoreLowerFacts fs a) ∧
+      ConstraintLanguage.Model fs (restoreLowerFacts fs a) := by
+  simp only [projectLowerFacts] at read
+  split at read
+  · rename_i native
+    split at read
+    · rename_i works
+      cases read
+      obtain ⟨fixed,checked⟩ := Bool.and_eq_true_iff.mp works
+      have ⟨localOK,localRows⟩ := lower_constructed_rows (fs.filterMap readLowerFact) native fixed checked
+      refine ⟨ProducerCut.reassign_compatible _ _ _ localOK coherent,?_⟩
+      intro f seen
+      exact ProducerCut.rebuild_row _ _ _ _ _ seen ((projected_input_exact _ _).mp localRows)
+        (valid _ (List.mem_map.mpr ⟨f,seen,rfl⟩))
+    · cases read
+  · cases read
+
+/-- The same successful fixed-point decision, with its actual finite
+assignment recovered through the previously used cuts. No choice or
+second search is used to pick an exterior or interior assignment. -/
+def witnessLoop {n : Nat} (rows : List (Fact n)) : Option (Assignment n) :=
+  match decideFlat rows with
+  | some true => flatWitness rows
+  | some false => none
+  | none =>
+    match projectLowerFacts rows with
+    | some (.projected out) =>
+      let next := out.flatMap expand
+      if _h : anchorDebt next < anchorDebt rows
+      then (witnessLoop next).map (restoreLowerFacts rows) else none
+    | _ => none
+termination_by anchorDebt rows
+
+theorem witness_loop_sound {n : Nat} (rows : List (Fact n)) (a : Assignment n)
+    (read : witnessLoop rows = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model rows a := by
+  rw [witnessLoop] at read
+  cases decided : decideFlat rows with
+  | some answer =>
+    cases answer
+    · simp [decided] at read
+    · exact flat_witness_sound _ _ (by simpa [decided] using read)
+  | none =>
+    cases projection : projectLowerFacts rows with
+    | none => simp [decided,projection] at read
+    | some outcome =>
+      cases outcome
+      case contradiction => simp [decided,projection] at read
+      case projected out =>
+        by_cases less : anchorDebt (out.flatMap expand) < anchorDebt rows
+        · have got : (witnessLoop (out.flatMap expand)).map (restoreLowerFacts rows) = some a :=
+            by simpa [decided,projection,less] using read
+          cases result : witnessLoop (out.flatMap expand) with
+          | none => simp [result] at got
+          | some exterior =>
+            have eq : restoreLowerFacts rows exterior = a := by simpa [result] using got
+            subst a
+            have ⟨compatible,valid⟩ := witness_loop_sound _ _ result
+            exact restore_lower_facts_sound _ _ _ projection compatible ((expand_rows_exact _ _).mp valid)
+        · simp [decided,projection,less] at read
+termination_by anchorDebt rows
+decreasing_by assumption
+
+theorem witness_loop_present {n : Nat} (rows : List (Fact n)) (yes : decideLoop rows = some true) :
+    (witnessLoop rows).isSome = true := by
+  rw [decideLoop] at yes
+  rw [witnessLoop]
+  cases decided : decideFlat rows with
+  | some answer =>
+    cases answer
+    · simp [decided] at yes
+    · exact flat_witness_present _ decided
+  | none =>
+    cases projection : projectLowerFacts rows with
+    | none => simp [decided,projection] at yes
+    | some outcome =>
+      cases outcome
+      case contradiction => simp [decided,projection] at yes
+      case projected out =>
+        by_cases less : anchorDebt (out.flatMap expand) < anchorDebt rows
+        · have got : decideLoop (out.flatMap expand) = some true :=
+            by simpa [decided,projection,less] using yes
+          have has := witness_loop_present _ got
+          simpa [less,Option.isSome_map] using has
+        · simp [decided,projection,less] at yes
+termination_by anchorDebt rows
+decreasing_by assumption
+
+def witnessNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option (Assignment n) :=
+  witnessLoop (fs.flatMap expand)
+
+theorem witness_normalized_sound {n : Nat} (fs : List (Fact n)) (a : Assignment n)
+    (read : witnessNormalizedFacts fs = some a) :
+    Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
+  let ⟨compatible,valid⟩ := witness_loop_sound _ _ read
+  ⟨compatible,(expand_rows_exact _ _).mp valid⟩
+
+theorem witness_normalized_present {n : Nat} (fs : List (Fact n))
+    (yes : decideNormalizedFacts fs = some true) :
+    (witnessNormalizedFacts fs).isSome = true :=
+  witness_loop_present _ yes
+
+#print axioms restoreLowerFacts
+#print axioms witnessNormalizedFacts
+#print axioms witness_normalized_sound
+#print axioms witness_normalized_present
+
 def decide (s : Scheme) : Option Bool :=
   decideNormalizedFacts (facts s)
 
