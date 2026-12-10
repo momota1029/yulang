@@ -1,0 +1,2597 @@
+C747 verification. This file is evidence, not an extra imported Lean module.
+Commands used with the official Lean 4.35.0: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal;
+lake build Goal.DemandContainmentChecksC711 Goal.FiniteGraphChecksC711;
+lake env lean -j 1 --trust=0 -DwarningAsError=true <source/control>.lean.
+The first final-source cold build stopped at the 480-second limit; the exact matched workspace was resumed without changing sources.
+Working directory strings are replaced by placeholders. Refer to the immutable code/tree hashes.
+
+===== exact final goal pins =====
+{"code": "49b920542949f7f745aeac8ce2743479646ac414", "tree": "48d94f7270c7f2c3a45f2278584e11d802374302", "count": 183, "bad": []}
+
+===== exact staged goal pins =====
+{"code": "49b920542949f7f745aeac8ce2743479646ac414", "tree": "48d94f7270c7f2c3a45f2278584e11d802374302", "count": 183, "public": 175, "bad": []}
+
+===== independent warm-resumed focused tail =====
+info: Goal/AliasRoutes.lean:370:0: 'Yulang.Goal.AliasRoutes.certifiedLexical_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [102/106] Built Goal.Impl (5.8s)
+✔ [103/106] Built Goal.Main (1.3s)
+✔ [104/106] Built Goal.IntroPrincipal (1.5s)
+ℹ [105/106] Built Goal.ApplyPrincipal (3.7s)
+info: Goal/ApplyPrincipal.lean:1224:0: 'Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [106/106] Built Goal.Smoke (5.3s)
+info: Goal/Smoke.lean:79:0: "ok"
+info: Goal/Smoke.lean:80:0: "ok"
+info: Goal/Smoke.lean:81:0: "ok"
+info: Goal/Smoke.lean:84:0: "untypable"
+Build completed successfully (106 jobs).
+
+===== independent extra test-target tail =====
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:123:0: 'Yulang.Goal.SharedSourceChecksC711.every_double_read_is_typed' depends on axioms: [propext, Quot.sound]
+ℹ [108/110] Built Goal.ExecutableAuditC711 (112s)
+info: Goal/ExecutableAuditC711.lean:16:0: executable audit: Yulang.Goal.Impl.infer clean; axioms [propext, Quot.sound]
+info: Goal/ExecutableAuditC711.lean:16:0: executable audit: Yulang.Goal.ProjectionGraph.propose clean; axioms [propext]
+info: Goal/ExecutableAuditC711.lean:33:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+info: Goal/ExecutableAuditC711.lean:34:0: 'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+===== version =====
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+
+===== started =====
+2026-12-10T10:08:08Z
+
+===== finished =====
+2026-12-10T10:02:34Z
+
+===== frozen.sha256 =====
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+===== open.txt =====
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+===== axiom.log =====
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+===== budget.log =====
+Yulang executable call definitions seen: 2823
+Yulang.Goal.PaletteWalk.bounded (cap) <= Yulang.Goal.LexicalWitness.checksMixed
+Yulang.Goal.ProjectionGraph.shape () <= Yulang.Goal.ProjectionGraph.fill
+Yulang.Goal.ProjectionGraph.saturate () <= Yulang.Goal.ProjectionGraph.propose
+Yulang.Goal.ProjectionGraph.propose () <= Yulang.Goal.LexicalWitness.nestedProjectionProposal
+Yulang.Goal.SharedRecordCertificate.checkBound (fuel) <= Yulang.Goal.SharedRecordCertificate.certifyWidth
+Yulang.Goal.SharedRecordCertificate.certifyWidth (fuel) <= Yulang.Goal.SharedInferenceWitness.checks
+Yulang.Goal.GroundedPort.groundToQuiescence () <= Yulang.Goal.GraphNormalize.groundedDecision
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.tryPairedGroundModel (cap) <= Yulang.Goal.FiniteRecordNetwork.groundCallWitness
+Yulang.Goal.FiniteRecordNetwork.groundCallWitness (cap) <= _private.Goal.GraphNormalize.0.Yulang.Goal.GraphNormalize.groundedPacketDecision
+_private.Goal.GraphNormalize.0.Yulang.Goal.GroundedPort.scanChoices () <= Yulang.Goal.GroundedPort.groundAny
+Yulang.Goal.GraphNormalize.groundedDecision () <= Yulang.Goal.GraphNormalize.residualDecision
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.depthNeeded (cap) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.spendUnfold () <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.withinBudget
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.withinBudget (cap) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.buildMixedAt () <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.proposeMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.proposeMixed (cap) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.mixedScan (fuel) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.closePending () <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.symbolPoints, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.reachedFrom, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.admittedArgument, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.hintedPoints, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.singleFieldTargets, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copyCallSites, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.saturatedPoints
+Yulang.Goal.GraphNormalize.relayNormalized () <= Yulang.Goal.GraphNormalize.saturateMeasured
+Yulang.Goal.GraphFreeDemand.shrink () <= Yulang.Goal.GraphNormalize.finishSignedProjection, Yulang.Goal.GraphNormalize.saturateMeasured
+Yulang.Goal.FiniteLowerGraph.ExplicitClosure.run () <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.closePending, Yulang.Goal.FiniteLowerGraph.sparseRow
+Yulang.Goal.ConstraintLanguage.saturate () <= Yulang.Goal.ConstraintLanguage.detectsSaturatedClash
+Yulang.Goal.FiniteTypeSyntax.boundedTypes (cap) <= Yulang.Goal.FiniteTypeSyntax.ClosedPaired.boundedProbes
+Yulang.Goal.TypeRelabel.exchange (left) <= Yulang.Goal.TypeRelabel.Perm.swap
+Yulang.Goal.TypeRelabel.Perm.swap (left) <= Yulang.Goal.TypeRelabel.packNames._f
+
+===== grammar.log =====
+'Scope747.actual_proposal' depends on axioms: [propext, Quot.sound]
+'Scope747.computedRecognized' depends on axioms: [propext, Quot.sound]
+'Scope747.thunkRecognized' depends on axioms: [propext, Quot.sound]
+'Scope747.computedViaGrammar' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Scope747.thunkViaGrammar' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== scoped747.log =====
+'Scope747.thunk_actual_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Scope747.computed_actual_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Scope747.wrong_label_control' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== scoped746.log =====
+[true, true, false, true, true, true, false, true, true, true]
+"TFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTFTF"
+'Scoped746.actual_projects_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Scoped746.actual_self_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.BoundedValueLet.guarded_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.BoundedValueLet.lowerLeading_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.InlineCopy.transferMode' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+
+===== guards746.log =====
+'Guards746.real_unused_rhs_retained' depends on axioms: [propext, Quot.sound]
+'Guards746.lambda_capture_not_erased' depends on axioms: [propext, Quot.sound]
+'Guards746.guard_cannot_lift_rejected_binding' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== poly746.log =====
+'PolymorphicPair746.typed_pair' depends on axioms: [propext]
+'PolymorphicPair746.accepts_pair' depends on axioms: [propext, Quot.sound]
+'PolymorphicPair746.principal_pair' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== pipeline.log =====
+(false, false, true, true, 2, some (some true, none, some true, Sum.inl true))
+(false, false, false, true, 5, some (some true, none, some true, Sum.inl true))
+(true, true, some false)
+(true, true, some false)
+some (false, true)
+some (false, true)
+
+===== scopeCensus.log =====
+[96, 96, 0, 96, 0]
+[(1, (true, true, false, true, false), some (2, 0)),
+ (2, (true, true, false, true, false), some (3, 0)),
+ (3, (true, true, false, true, false), some (4, 0)),
+ (4, (true, true, false, true, false), some (5, 0)),
+ (6, (true, true, false, true, false), some (7, 0)),
+ (8, (true, true, false, true, false), some (9, 0)),
+ (12, (true, true, false, true, false), some (13, 0)),
+ (16, (true, true, false, true, false), some (17, 0)),
+ (24, (true, true, false, true, false), some (25, 0)),
+ (32, (true, true, false, true, false), some (33, 0))]
+'ScopesCensus747.computed_typed' depends on axioms: [propext]
+'ScopesCensus747.thunk_typed' depends on axioms: [propext]
+
+===== typedTree.log =====
+(264, 0, [])
+'ScopedTree747.typedCode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ScopedTree747.programTyped' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== capturedTree.log =====
+(333, 0, [])
+'CapturedTree747.typedCode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapturedTree747.programTyped' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== collapse747.log =====
+[(2, some true, some true),
+ (32, some true, some true),
+ (34, some true, some true),
+ (38, some true, some true),
+ (128, some true, some true),
+ (130, some true, some true),
+ (192, some true, some true),
+ (256, some true, some true),
+ (512, some true, some true)]
+[(1, 3, some true, some false),
+ (17, 51, some true, some false),
+ (43, 129, some true, some false),
+ (64, 192, some true, some false),
+ (86, 258, some true, some false)]
+[(32, true), (129, true), (512, true), (1024, true)]
+
+===== C280.log =====
+("core280",
+ "TTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTTTTFFFFFFTFFFTTTTFFFFFFTFFFFFFFFFFTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTTTTTTTFFFTFFFFFFFFFFFFFFFFFFFFTFTTFFFFTTTTTTTTTTTTTT",
+ "TTTTTTTTTTTTT.FFFFFFFFFFFFF.FFFFFFFFFFFFF.FFFFFFFFFFFFF.TTTTTTTTTTTTT.TTTTTTTTTTTTT.TTTTTTTTTTTTT.TTTTTTTTTTTTT.FFFTTTT-FFFFF.FFFTTTTFFFFFF.FFFFFFFFFFTTF.FFFFFFFFFFFFF.FFFFFFFFFFFFF.FFFFFFFFFFFFF...............TTTTTTTTTTTTT.FFFTTTTTTTFFF.FFFFFFFFFFFFFFFFFFFFTFTTFF................",
+ "DDDDDDDNNNOOON!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!DDDDDDDNNNNNNDDDDDDDDNNNNNNDDDDDDDDNNNNNNDDDDDDDDNNNNNND!!!NNNN!!!!!!S!!!NNNN!!!!!!N!!!!!!!!!!NN!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNN!!!NNNNNNN!!!N!!!!!!!!!!!!!!!!!!!!D!DD!!!!OOOOOOOOOOOOOO")
+
+===== C1638.log =====
+("extended1638",
+ "TFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTFFTTTFFFTFFFFTFFTTTFFFTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFTFFFFTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTFFTTTFFFTFFFFFFFFFFFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTFFTFFTFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFFFFTTFFTTFFFFFFFFTFFTFFTTFFFFFFTFFFTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTFFTFFFFFFFFFFFFFTFFTFFTTFFFFFFTFFFFFTTFFFFFFFFFFFFFFFFFFFFTFFTFFTTFFFFFFTFFTFFTTFFFFFFTFFTFFTTFFFFFFTFFTFFFTFFFFFFTFFFFFFTFFFFFFTFFFFFFTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTFFTFFTTFFFFFFTFFFFFTTFFFTTTTTTTTTTTTFFTFFTFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFFFFTTFFTTFFFFFFFFTFFTFFTTFFFFFFTFFFTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTFFTFFFFFFFFFF",
+ "TFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTFFTTTFFFTFFFFTFFTTTFFFTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFTFFFFTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTFFTTTFFFTFFFFFFFFFFFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFTFFTTTFFFTFFFFFFTFFFTTFFFFFFFFFTTTFFFFFTFFFFFFFFFFFFFFTFFFFFFFFFFFFTTTTTTTTTTTTTFFTFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTFFTFFTFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFFFFTTFFTTFFFFFFFFTFFTFFTTFFFFFFTFFFTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTFFTFFFFFFFFFFFFFTFFTFFTTFFFFFFTFFFFFTTFFFFFFFFFFFFFFFFFFFFTFFTFFTTFFFFFFTFFTFFTTFFFFFFTFFTFFTTFFFFFFTFFTFFFTFFFFFFTFFFFFFTFFFFFFTFFFFFFTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTFFTFFTTFFFFFFTFFFFFTTFFFTTTTTTTTTTTTFFTFFTFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFTTTTTTTTTTTTFFFFFTTFFTTFFFFFFFFTFFTFFTTFFFFFFTFFFTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTFFTFFTFFFFFFFFFF",
+ "D!!!!!!!!!!!!!!D!!!!!!!!!!!!DDDDDDDDDNNNN!DDDDDDDDDNNNN!DDDDDDDDDNNNN!DDDDDDDDDNNNN!!!!N!!NNN!!!N!!!!!!N!!!NN!!!!!!!!!NNN!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!NNNNNNNNNNNNN!!N!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!N!!NNN!!!N!!!!N!!NNN!!!N!DDDDDDDDDNNNN!DDDDDDDDDNNNN!!!!!!!!!!!!!!!!!!!!N!!!!N!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!N!!NNN!!!N!!!!!!!!!!!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!DDDDDDDDDNNNN!DDDDDDDDDNNNN!DDDDDDDDDNNNN!DDDDDDDDDNNNN!!!!N!!NNN!!!N!!!!!!N!!!NN!!!!!!!!!NNN!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!NNNNNNNNNNNNN!!N!!!!!!!!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!!!!N!!NNN!!!N!!!!!!N!!!NN!!!!!!!!!NNN!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!NNNNNNNNNNNNN!!N!!!!!!!!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!!!!N!!NNN!!!N!!!!!!N!!!NN!!!!!!!!!NNN!!!!!N!!!!!!!!!!!!!!N!!!!!!!!!!!!NNNNNNNNNNNNN!!N!!!!!!!!!!!!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNNN!!!!!!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNNN!NNNNNNNNNNNNN!NNNNNNNNNNNN!!N!!N!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNN!!NNNNNNNNNNNN!!NNNNNNNNNNNN!!!!!NN!!NN!!!!!!!!N!!N!!NN!!!!!!N!!!NN!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNN!!N!!N!!!!!!!!!!!!!N!!N!!NN!!!!!!N!!!!!NN!!!!!!!!!!!!!!!!!!!!N!!N!!NN!!!!!!N!!N!!NN!!!!!!N!!N!!NN!!!!!!N!!N!!!N!!!!!!N!!!!!!N!!!!!!N!!!!!!N!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!N!!N!!NN!!!!!!N!!!!!NN!!!NNNNNNNNNNNN!!N!!N!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNN!!NNNNNNNNNNNN!!NNNNNNNNNNNN!!!!!NN!!NN!!!!!!!!N!!N!!NN!!!!!!N!!!NN!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNN!!N!!N!!!!!!!!!!")
+
+===== C900.log =====
+("actual900",
+ "TFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFFFFFFTFFTTTFFFTFFFTFFTTTFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFFFTFTFFFFFFFFTFFTTTFFFTFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+ "TFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFFFFFFTFFTTTFFFTFFFTFFTTTFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFFFTFTFFFFFFFFTFFTTTFFFTFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTFFFTFFTTTFFFTFFFFFTFFFTTFFFFFFFFTTTFFFFTFFFFFFFFFFFFFTFFFFFFFFFFFTTTTTTTTTTTTTFTFFFFFFFFFFFTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+ "D!!!!!!!!!!!!!D!!!!!!!!!!!DDDDDDDDDNNNNDDDDDDDDDNNNNDDDDDDDDDNNNNDDDDDDDDDNNNN!!!N!!NNN!!!N!!!!!N!!!NN!!!!!!!!NNN!!!!N!!!!!!!!!!!!!N!!!!!!!!!!!NNNNNNNNNNNNN!N!!!!!!!!!!!!!!!!N!!NNN!!!N!!!N!!NNN!!!NDDDDDDDDDNNNNDDDDDDDDDNNNN!!!!!N!N!!!!!!!!N!!NNN!!!N!N!!!!!!!!!!!!!N!!!!!!!!!!!DDDDDDDDDNNNNDDDDDDDDDNNNNDDDDDDDDDNNNNDDDDDDDDDNNNN!!!N!!NNN!!!N!!!!!N!!!NN!!!!!!!!NNN!!!!N!!!!!!!!!!!!!N!!!!!!!!!!!NNNNNNNNNNNNN!N!!!!!!!!!!!N!!!!!!!!!!!!!N!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN!!!N!!NNN!!!N!!!!!N!!!NN!!!!!!!!NNN!!!!N!!!!!!!!!!!!!N!!!!!!!!!!!NNNNNNNNNNNNN!N!!!!!!!!!!!N!!!!!!!!!!!!!N!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN!!!N!!NNN!!!N!!!!!N!!!NN!!!!!!!!NNN!!!!N!!!!!!!!!!!!!N!!!!!!!!!!!NNNNNNNNNNNNN!N!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN")
+
+===== RouteResolved.log =====
+("actualHigherOrder", "T", "T", "S")
+
+===== previous boundary classifications retained =====
+[96, 0, 0, 0, 0]
+[(1, true, false, false, false, false),
+ (2, true, false, false, false, false),
+ (3, true, false, false, false, false),
+ (4, true, false, false, false, false),
+ (6, true, false, false, false, false),
+ (8, true, false, false, false, false),
+ (12, true, false, false, false, false),
+ (16, true, false, false, false, false),
+ (24, true, false, false, false, false),
+ (32, true, false, false, false, false)]
+'ScopesCensus747.computed_typed' depends on axioms: [propext]
+'ScopesCensus747.thunk_typed' depends on axioms: [propext]
+
+===== previous capture-free construction tree census =====
+  ScopedTree747.Form.mono (ScopedTree747.Form.literal) (ScopedTree747.Form.projection),
+  ScopedTree747.Form.closure (ScopedTree747.Form.literal) (ScopedTree747.Form.projection)])
+'ScopedTree747.typedCode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ScopedTree747.programTyped' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== previous captured construction tree census =====
+  CapturedTree747.Form.mono (CapturedTree747.Form.literal) (CapturedTree747.Form.look),
+  CapturedTree747.Form.closure (CapturedTree747.Form.literal) (CapturedTree747.Form.look)])
+'CapturedTree747.typedCode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CapturedTree747.programTyped' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== port stress before syntactic gate (microseconds, 12 cases per size) =====
+(64, 12, 109760)
+(256, 12, 1362719)
+(1024, 12, 22439910)
+
+===== port stress after syntactic gate (microseconds, 12 cases per size) =====
+(64, 12, 923)
+(256, 12, 1820)
+(1024, 12, 9094)
+
+===== first transient build exit =====
+124
+
+===== resumed test statuses =====
+Core 106 jobs completed in a replay, after cold verification resumed on identical bytes.
+Strict direct final GraphNormalize and ApplyPrincipal runs used the physically pinned source files and the staged compiled imports; both source trees match 183 bits-for-bits Git blob digests.
+All other changed-source strict checks passed in the staged exact source tree.
+C280: raw-byte replay
+C1638: raw-byte replay
+C900: raw-byte replay
+RouteResolved: raw-byte replay
+scoped747: separate staged execution, same exact final source bytes
+grammar: raw-byte replay
+axiom: raw-byte replay
+scopeCensus: raw-byte replay
+collapse747: raw-byte replay
+Extra two modules: exact staged strict direct PASS; resumed independent extra build result not claimed.
+
+===== replayable control/proof: TypedGrammar747.lean =====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+
+namespace Scope747
+def env : Env := ⟨[],[]⟩
+def proj : Expr := .lam (.field (.var 0) 7)
+def intRec : AnnotationTy Empty := .record [(7,.int)]
+def inType : MonoTy := .arrow (intRec.toTy .demand) .int
+def bRhs : Expr := .record [(7,.var 0)]
+theorem typedProj : Typing env proj inType :=
+  LocalTyping.lam (LocalTyping.field (LocalTyping.var rfl (BindingTyping.parameter
+    (fun c k q => (AnnotationViews.holds_eq c k intRec q).mpr))))
+
+def recordOfTypes : RecordTy Empty .producer := .cons 7 inType .nil
+def wrappedCtx : List Binding := [.poly proj []]
+def closedThunk : Expr :=
+  .letE proj (.lam (.letE (.record [(7,.var 1)]) (.field (.var 0) 7)))
+
+theorem thunk_typed : Typing env closedThunk (.arrow .any inType) := by
+  apply LocalTyping.letValue (type := inType) rfl typedProj
+  apply LocalTyping.lam
+  let localCtx : List Binding := [.parameter .any,.poly proj []]
+  let r : Expr := .record [(7,.var 1)]
+  have picked : LocalTyping [] localCtx (.var 1) inType :=
+    LocalTyping.var rfl (BindingTyping.poly typedProj)
+  have row : LocalTyping [] localCtx r (.record recordOfTypes) :=
+    LocalTyping.record (FieldsTyping.cons picked FieldsTyping.nil)
+  exact LocalTyping.letValue rfl row
+    (LocalTyping.field (LocalTyping.var rfl (BindingTyping.poly row)))
+
+def computedRhs : Expr := .field (.record [(7,.var 0)]) 7
+def computed : Expr := .letE proj (.letE computedRhs (.var 0))
+
+theorem computed_typed : Typing env computed inType := by
+  have r : LocalTyping [] wrappedCtx (.var 0) inType :=
+    LocalTyping.var rfl (BindingTyping.poly typedProj)
+  have mid : LocalTyping [] wrappedCtx computedRhs inType :=
+    LocalTyping.field (LocalTyping.record (FieldsTyping.cons r FieldsTyping.nil))
+  exact LocalTyping.letValue rfl typedProj
+    (LocalTyping.letMono mid (LocalTyping.var rfl BindingTyping.mono))
+
+def accepts (e : Expr) : Bool := (Impl.infer env e).isOk
+
+abbrev fallback : Scheme := ⟨0,[],.any⟩
+def sourceScheme : Scheme := (Impl.infer env proj).toOption.getD fallback
+
+set_option maxRecDepth 25000 in
+set_option maxHeartbeats 12000000 in
+theorem proj_infers : (Impl.infer env proj).isOk = true := by decide +kernel
+
+theorem actual_proposal : Impl.infer env proj = .ok sourceScheme := by
+  have yes := proj_infers
+  cases h : Impl.infer env proj with
+  | error e => simp [h,Except.isOk,Except.toBool] at yes
+  | ok scheme => simp [sourceScheme,h,Except.toOption]
+
+set_option maxRecDepth 25000 in
+set_option maxHeartbeats 12000000 in
+theorem nonAnnotation : (BoundlessLet.fromScheme sourceScheme).isNone = true := by decide +kernel
+
+def computedBody : Expr := .letE computedRhs (.var 0)
+def thunkBody : Expr := .lam (.letE (.record [(7,.var 1)]) (.field (.var 0) 7))
+def thunkPrepared : Expr := InlineGuard.under 1 thunkBody
+
+def emittedLanguage (e : Expr) : Bool :=
+  (MixedMono.emitBounded env sourceScheme e).any (fun p =>
+    let s : Scheme := ⟨MixedMono.boundedWidth env sourceScheme e,p.bounds,p.body⟩
+    (ConstraintLanguage.readOutputNetwork (ConstraintLanguage.prepareOutputDecision s)).isSome)
+
+theorem emittedLanguage_correct (e : Expr) (ready : emittedLanguage e = true)
+    (p : Lexical.Packet (MixedMono.boundedWidth env sourceScheme e))
+    (emitted : MixedMono.emitBounded env sourceScheme e = some p) :
+    ApplyPrincipal.AcceptedBoundedLanguage ⟨MixedMono.boundedWidth env sourceScheme e,p.bounds,p.body⟩ :=
+  Or.inl (by simpa only [emittedLanguage,emitted,Option.any_some] using ready)
+
+set_option maxRecDepth 25000 in
+set_option maxHeartbeats 12000000 in
+theorem computedRecognized : emittedLanguage computedBody = true := by decide +kernel
+
+set_option maxRecDepth 25000 in
+set_option maxHeartbeats 12000000 in
+theorem thunkRecognized : emittedLanguage thunkPrepared = true := by decide +kernel
+
+theorem computedViaGrammar :
+    ∃ s u, Impl.infer env computed = .ok s ∧ s.Instance u ∧ Subtype u inType :=
+  ApplyPrincipal.complete_planned_bounded_value env proj computedBody computedBody sourceScheme
+    rfl actual_proposal (Option.isNone_iff_eq_none.mp nonAnnotation) (.original .keep)
+    ((MixedMono.plainCheck_exact env computedBody [false]).mp rfl)
+    (emittedLanguage_correct computedBody computedRecognized) inType computed_typed
+
+theorem thunkViaGrammar :
+    ∃ s u, Impl.infer env closedThunk = .ok s ∧ s.Instance u ∧ Subtype u (.arrow .any inType) :=
+  ApplyPrincipal.complete_planned_bounded_value env proj thunkBody thunkPrepared sourceScheme
+    rfl actual_proposal (Option.isNone_iff_eq_none.mp nonAnnotation) (.copied .keep)
+    ((MixedMono.plainCheck_exact env thunkPrepared [false]).mp rfl)
+    (emittedLanguage_correct thunkPrepared thunkRecognized) (.arrow .any inType) thunk_typed
+
+#print axioms actual_proposal
+#print axioms computedRecognized
+#print axioms thunkRecognized
+#print axioms computedViaGrammar
+#print axioms thunkViaGrammar
+end Scope747
+
+===== replayable control/proof: ScopesCensus747.lean =====
+import Goal.ApplyPrincipal
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+namespace ScopesCensus747
+def env : Env := ⟨[],[]⟩
+def proj (l : Nat) : Expr := .lam (.field (.var 0) l)
+def accepts (e : Expr) : Bool := (Impl.infer env e).isOk
+def minRecord (l : Nat) : AnnotationTy Empty := .record [(l,.int)]
+def wanted (l : Nat) : MonoTy := .arrow ((minRecord l).toTy .demand) .int
+theorem typedProj (l : Nat) : Typing env (proj l) (wanted l) :=
+  LocalTyping.lam (LocalTyping.field (LocalTyping.var rfl
+    (BindingTyping.parameter (fun c k q => (AnnotationViews.holds_eq c k (minRecord l) q).mpr))))
+
+def chain (l wrong : Nat) : Nat → Expr
+  | 0 => .var 0
+  | n+1 => .letE (.field (.record [(l,.var 0)]) wrong) (chain l wrong n)
+
+theorem chain_typed (l : Nat) (u : MonoTy) (n : Nat) (ctx : List Binding) (b : Binding)
+    (present : ctx[0]? = some b) (value : BindingTyping [] b u) :
+    LocalTyping [] ctx (chain l l n) u := by
+  induction n generalizing ctx b with
+  | zero => exact LocalTyping.var present value
+  | succ n ih =>
+    have old : LocalTyping [] ctx (.var 0) u := LocalTyping.var present value
+    have projected : LocalTyping [] ctx (.field (.record [(l,.var 0)]) l) u :=
+      LocalTyping.field (LocalTyping.record (.cons old .nil))
+    exact LocalTyping.letMono projected (ih (.mono u::ctx) (.mono u) rfl BindingTyping.mono)
+
+def computed (l wrong depth : Nat) : Expr := .letE (proj l) (chain l wrong depth)
+
+theorem computed_typed (l n : Nat) : Typing env (computed l l n) (wanted l) :=
+  LocalTyping.letValue rfl (typedProj l)
+      (chain_typed l _ n _ _ rfl (BindingTyping.poly (typedProj l)))
+
+def delayed (l read : Nat) : Nat → Nat → Expr
+  | 0, offset => .letE (.record [(l,.var offset)]) (.field (.var 0) read)
+  | n+1, offset => .lam (delayed l read n (offset+1))
+
+def delayedType (t : MonoTy) : Nat → MonoTy
+  | 0 => t
+  | n+1 => .arrow .any (delayedType t n)
+
+theorem delayed_typed (l : Nat) (t : MonoTy) (n offset : Nat) (ctx : List Binding) (b : Binding)
+    (existsThere : ctx[offset]? = some b) (assigned : BindingTyping [] b t) :
+    LocalTyping [] ctx (delayed l l n offset) (delayedType t n) := by
+  induction n generalizing offset ctx b with
+  | zero =>
+    have old : LocalTyping [] ctx (.var offset) t := LocalTyping.var existsThere assigned
+    have row : LocalTyping [] ctx (.record [(l,.var offset)]) (.record (.cons l t .nil)) :=
+      LocalTyping.record (.cons old .nil)
+    exact LocalTyping.letValue rfl row (LocalTyping.field (LocalTyping.var rfl (BindingTyping.poly row)))
+  | succ n ih =>
+    exact LocalTyping.lam (ih (offset+1) (.parameter .any::ctx) b existsThere assigned)
+
+def thunk (l read depth : Nat) : Expr := .letE (proj l) (delayed l read depth 0)
+theorem thunk_typed (l n : Nat) : Typing env (thunk l l n) (delayedType (wanted l) n) :=
+  LocalTyping.letValue rfl (typedProj l)
+    (delayed_typed l _ n 0 _ _ rfl (BindingTyping.poly (typedProj l)))
+
+def emitData (l : Nat) (e : Expr) : Option (Nat × Nat) :=
+  match Impl.infer env (proj l) with
+  | .error _ => none
+  | .ok s => (MixedMono.emitBounded env s e).map (fun p => (p.bounds.length,p.needs.length))
+
+def profile (l d : Nat) : Bool × Bool × Bool × Bool × Bool :=
+  (accepts (proj l), accepts (computed l l d), accepts (computed l (l+1) d),
+   accepts (thunk l l d), accepts (thunk l (l+1) d))
+
+def rows (labels depth : List Nat) : List (Bool × Bool × Bool × Bool × Bool) :=
+  labels.flatMap (fun l => depth.map (profile l))
+
+def totals (xs : List (Bool × Bool × Bool × Bool × Bool)) : List Nat :=
+  [(xs.filter (·.1)).length,(xs.filter (·.2.1)).length,(xs.filter (·.2.2.1)).length,
+    (xs.filter (·.2.2.2.1)).length,(xs.filter (·.2.2.2.2)).length]
+
+#eval totals (rows [0,1,2,3,4,5,7,8,9,31,64,255] [1,2,3,4,6,8,12,16])
+#eval [1,2,3,4,6,8,12,16,24,32].map (fun d => (d,profile 7 d,emitData 7 (chain 7 7 d)))
+
+#print axioms computed_typed
+#print axioms thunk_typed
+end ScopesCensus747
+
+===== replayable control/proof: ScopedTree747.lean =====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+namespace ScopedTree747
+def env : Env := ⟨[],[]⟩
+def proj : Expr := .lam (.field (.var 0) 7)
+def recAnn : AnnotationTy Empty := .record [(7,.int)]
+def projTy : MonoTy := .arrow (recAnn.toTy .demand) .int
+theorem projTyped : Typing env proj projTy :=
+  LocalTyping.lam (LocalTyping.field (LocalTyping.var rfl
+    (BindingTyping.parameter (fun c k q => (AnnotationViews.holds_eq c k recAnn q).mpr))))
+
+inductive Form where
+  | literal | projection
+  | byApply (x : Form)
+  | byField (x : Form)
+  | mono (x y : Form)
+  | closure (x y : Form)
+  | branch (x y : Form)
+  | recordClosure (x y : Form)
+deriving Repr
+
+def code (idx : Nat) : Form → Expr
+  | .literal => .lit (.int 1)
+  | .projection => .app (.var idx) (.record [(7,.lit (.int 1))])
+  | .byApply x => .app (.lam (.var 0)) (code idx x)
+  | .byField x => .field (.record [(7,code idx x)]) 7
+  | .mono x y => .letE (.field (.record [(7,code idx x)]) 7)
+      (.caseE (.var 0) [(.wildcard,code (idx+1) y)])
+  | .closure x y => .letE (.lam (code (idx+1) x)) (.app (.var 0) (code (idx+1) y))
+  | .branch x y => .caseE (.lit .unit)
+      [(.wildcard,code idx x),(.bind,code (idx+1) y)]
+  | .recordClosure x y =>
+    .letE (.record [(7,.lam (code (idx+1) x)),(8,.lam (code (idx+1) y))])
+      (.app (.field (.var 0) 7) (.lit .unit))
+
+theorem typedCode (f : Form) (ctx : List Binding) (idx : Nat)
+    (whereAt : ctx[idx]? = some (.poly proj [])) :
+    LocalTyping [] ctx (code idx f) (.int : MonoTy) := by
+  induction f generalizing ctx idx with
+  | literal => exact LocalTyping.lit
+  | projection =>
+    have callee : LocalTyping [] ctx (.var idx) projTy :=
+      LocalTyping.var whereAt (BindingTyping.poly projTyped)
+    have input : LocalTyping [] ctx (.record [(7,.lit (.int 1))])
+        (.record (.cons 7 .int .nil)) :=
+      LocalTyping.record (.cons LocalTyping.lit .nil)
+    exact LocalTyping.app callee (LocalTyping.check input ((GroundCheck.accepts_iff _ _).mp rfl))
+  | byApply x ih =>
+    have idTy : LocalTyping [] ctx (.lam (.var 0)) (.arrow .int .int : MonoTy) :=
+      LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (fun _ k q h =>
+        by cases k <;> cases q <;> exact h)))
+    exact LocalTyping.app idTy (LocalTyping.check (ih ctx idx whereAt)
+      ((GroundCheck.accepts_iff _ _).mp rfl))
+  | byField x ih =>
+    exact LocalTyping.field (LocalTyping.record (.cons (ih ctx idx whereAt) .nil))
+  | mono x y ihx ihy =>
+    have rhs : LocalTyping [] ctx (.field (.record [(7,code idx x)]) 7) (.int : MonoTy) :=
+      LocalTyping.field (LocalTyping.record (.cons (ihx ctx idx whereAt) .nil))
+    exact LocalTyping.letMono rhs (DefaultCase.wildcard (LocalTyping.var rfl BindingTyping.mono)
+      (ihy (.mono .int::ctx) (idx+1) whereAt))
+  | closure x y ihx ihy =>
+    have rhs : LocalTyping [] ctx (.lam (code (idx+1) x)) (.arrow .any .int : MonoTy) :=
+      LocalTyping.lam (ihx (.parameter .any::ctx) (idx+1) whereAt)
+    exact LocalTyping.letValue rfl rhs (LocalTyping.app
+      (LocalTyping.var rfl (BindingTyping.poly rhs))
+      (LocalTyping.check (ihy _ (idx+1) whereAt) (FunctionOrder.acceptsAny _ _)))
+  | branch x y ihx ihy =>
+    exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,_),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl (ihx ctx idx whereAt)
+        (ArmsTyping.cons (locals := [.unit]) rfl (ihy (.mono .unit::ctx) (idx+1) whereAt) ArmsTyping.nil))
+  | recordClosure x y ihx ihy =>
+    have l : LocalTyping [] ctx (.lam (code (idx+1) x)) (.arrow .any .int : MonoTy) :=
+      LocalTyping.lam (ihx (.parameter .any::ctx) _ whereAt)
+    have r : LocalTyping [] ctx (.lam (code (idx+1) y)) (.arrow .any .int : MonoTy) :=
+      LocalTyping.lam (ihy (.parameter .any::ctx) _ whereAt)
+    have pair := LocalTyping.record (FieldsTyping.cons (label := 7) l (FieldsTyping.cons (label := 8) r .nil))
+    have smaller : Subtype
+        (.record (.cons 7 (.arrow .any .int) (.cons 8 (.arrow .any .int) .nil)))
+        (.record (.cons 7 (.arrow .any .int) .nil)) :=
+      (SubtypeWitness.check_sound _ _ rfl)
+    exact LocalTyping.letValue rfl pair (LocalTyping.app
+      (LocalTyping.field (LocalTyping.subsume (LocalTyping.var rfl (BindingTyping.poly pair)) smaller))
+      (LocalTyping.check (LocalTyping.lit (value := .unit)) (FunctionOrder.acceptsAny _ _)))
+
+def program (f : Form) : Expr := .letE proj (.lam (code 1 f))
+theorem programTyped (f : Form) : Typing env (program f) (.arrow .any .int) :=
+  LocalTyping.letValue rfl projTyped (LocalTyping.lam (typedCode f _ 1 rfl))
+
+def pass (f : Form) : Bool := (Impl.infer env (program f)).isOk
+
+def first : List Form :=
+  [.literal,.projection,.byApply .projection,.byField .projection,
+   .mono .projection .projection,.closure .projection .projection,
+   .branch .projection .projection,.recordClosure .projection .projection]
+def mix : List Form :=
+  first ++ first.flatMap fun x => first.flatMap fun y =>
+    [.mono x y,.closure x y,.branch x y,.recordClosure x y]
+#eval let fails := mix.filter (fun f => !(pass f)); (mix.length,fails.length,fails.take 10)
+#print axioms typedCode
+#print axioms programTyped
+end ScopedTree747
+
+===== replayable control/proof: CapturedTree747.lean =====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+namespace CapturedTree747
+def env : Env := ⟨[],[]⟩
+def proj : Expr := .lam (.field (.var 0) 7)
+def recAnn : AnnotationTy Empty := .record [(7,.int)]
+def projTy : MonoTy := .arrow (recAnn.toTy .demand) .int
+theorem projTyped : Typing env proj projTy :=
+  LocalTyping.lam (LocalTyping.field (LocalTyping.var rfl
+    (BindingTyping.parameter (fun c k q => (AnnotationViews.holds_eq c k recAnn q).mpr))))
+
+inductive Form where
+  | literal | projection | look
+  | byApply (x : Form)
+  | byField (x : Form)
+  | mono (x y : Form)
+  | closure (x y : Form)
+  | branch (x y : Form)
+  | recordClosure (x y : Form)
+deriving Repr
+
+def code (idx param : Nat) : Form → Expr
+  | .literal => .lit (.int 1)
+  | .projection => .app (.var idx) (.record [(7,.var param)])
+  | .look => .var param
+  | .byApply x => .app (.lam (.var 0)) (code idx param x)
+  | .byField x => .field (.record [(7,code idx param x)]) 7
+  | .mono x y => .letE (.field (.record [(7,code idx param x)]) 7)
+      (.caseE (.var 0) [(.wildcard,code (idx+1) (param+1) y)])
+  | .closure x y => .letE (.lam (code (idx+1) (param+1) x)) (.app (.var 0) (code (idx+1) (param+1) y))
+  | .branch x y => .caseE (.lit .unit)
+      [(.wildcard,code idx param x),(.bind,code (idx+1) (param+1) y)]
+  | .recordClosure x y =>
+    .letE (.record [(7,.lam (code (idx+1) (param+1) x)),(8,.lam (code (idx+1) (param+1) y))])
+      (.app (.field (.var 0) 7) (.lit .unit))
+
+theorem typedCode (f : Form) (ctx : List Binding) (idx param : Nat)
+    (whereAt : ctx[idx]? = some (.poly proj []))
+    (whereParam : ctx[param]? = some (.parameter .int)) :
+    LocalTyping [] ctx (code idx param f) (.int : MonoTy) := by
+  induction f generalizing ctx idx param with
+  | literal => exact LocalTyping.lit
+  | projection =>
+    have callee : LocalTyping [] ctx (.var idx) projTy :=
+      LocalTyping.var whereAt (BindingTyping.poly projTyped)
+    have read : LocalTyping [] ctx (.var param) (.int : MonoTy) :=
+      LocalTyping.var whereParam
+        (BindingTyping.parameter (fun _ k q h => by cases k <;> cases q <;> exact h))
+    have input : LocalTyping [] ctx (.record [(7,.var param)])
+        (.record (.cons 7 .int .nil)) :=
+      LocalTyping.record (.cons read .nil)
+    exact LocalTyping.app callee (LocalTyping.check input ((GroundCheck.accepts_iff _ _).mp rfl))
+  | look =>
+    exact LocalTyping.var whereParam
+      (BindingTyping.parameter (fun _ k q h => by cases k <;> cases q <;> exact h))
+  | byApply x ih =>
+    have idTy : LocalTyping [] ctx (.lam (.var 0)) (.arrow .int .int : MonoTy) :=
+      LocalTyping.lam (LocalTyping.var rfl (BindingTyping.parameter (fun _ k q h =>
+        by cases k <;> cases q <;> exact h)))
+    exact LocalTyping.app idTy (LocalTyping.check (ih ctx idx param whereAt whereParam)
+      ((GroundCheck.accepts_iff _ _).mp rfl))
+  | byField x ih =>
+    exact LocalTyping.field (LocalTyping.record (.cons (ih ctx idx param whereAt whereParam) .nil))
+  | mono x y ihx ihy =>
+    have rhs : LocalTyping [] ctx (.field (.record [(7,code idx param x)]) 7) (.int : MonoTy) :=
+      LocalTyping.field (LocalTyping.record (.cons (ihx ctx idx param whereAt whereParam) .nil))
+    exact LocalTyping.letMono rhs (DefaultCase.wildcard (LocalTyping.var rfl BindingTyping.mono)
+      (ihy (.mono .int::ctx) (idx+1) (param+1) whereAt whereParam))
+  | closure x y ihx ihy =>
+    have rhs : LocalTyping [] ctx (.lam (code (idx+1) (param+1) x)) (.arrow .any .int : MonoTy) :=
+      LocalTyping.lam (ihx (.parameter .any::ctx) (idx+1) (param+1) whereAt whereParam)
+    exact LocalTyping.letValue rfl rhs (LocalTyping.app
+      (LocalTyping.var rfl (BindingTyping.poly rhs))
+      (LocalTyping.check (ihy _ (idx+1) (param+1) whereAt whereParam) (FunctionOrder.acceptsAny _ _)))
+  | branch x y ihx ihy =>
+    exact LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp)
+      (.inl ⟨(.wildcard,_),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl (ihx ctx idx param whereAt whereParam)
+        (ArmsTyping.cons (locals := [.unit]) rfl (ihy (.mono .unit::ctx) (idx+1) (param+1) whereAt whereParam) ArmsTyping.nil))
+  | recordClosure x y ihx ihy =>
+    have l : LocalTyping [] ctx (.lam (code (idx+1) (param+1) x)) (.arrow .any .int : MonoTy) :=
+      LocalTyping.lam (ihx (.parameter .any::ctx) _ _ whereAt whereParam)
+    have r : LocalTyping [] ctx (.lam (code (idx+1) (param+1) y)) (.arrow .any .int : MonoTy) :=
+      LocalTyping.lam (ihy (.parameter .any::ctx) _ _ whereAt whereParam)
+    have pair := LocalTyping.record (FieldsTyping.cons (label := 7) l (FieldsTyping.cons (label := 8) r .nil))
+    have smaller : Subtype
+        (.record (.cons 7 (.arrow .any .int) (.cons 8 (.arrow .any .int) .nil)))
+        (.record (.cons 7 (.arrow .any .int) .nil)) :=
+      (SubtypeWitness.check_sound _ _ rfl)
+    exact LocalTyping.letValue rfl pair (LocalTyping.app
+      (LocalTyping.field (LocalTyping.subsume (LocalTyping.var rfl (BindingTyping.poly pair)) smaller))
+      (LocalTyping.check (LocalTyping.lit (value := .unit)) (FunctionOrder.acceptsAny _ _)))
+
+def program (f : Form) : Expr := .letE proj (.lam (code 1 0 f))
+theorem programTyped (f : Form) : Typing env (program f) (.arrow .int .int) :=
+  LocalTyping.letValue rfl projTyped (LocalTyping.lam (typedCode f _ 1 0 rfl rfl))
+
+def pass (f : Form) : Bool := (Impl.infer env (program f)).isOk
+
+def first : List Form :=
+  .literal::[.look,.projection,.byApply .projection,.byField .projection,
+   .mono .projection .projection,.closure .projection .projection,
+   .branch .projection .projection,.recordClosure .projection .projection]
+def mix : List Form :=
+  first ++ first.flatMap fun x => first.flatMap fun y =>
+    [.mono x y,.closure x y,.branch x y,.recordClosure x y]
+#eval let fails := mix.filter (fun f => !(pass f)); (mix.length,fails.length,fails.take 10)
+#print axioms typedCode
+#print axioms programTyped
+end CapturedTree747
+
+===== optional strict checked scratch output: ClosedFrameLayout747.lean =====
+'GuardContraction747.realize_rename' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.simultaneous' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.borrow_guards_from_reads' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.separate_observers_not_one' depends on axioms: [propext]
+'GuardContraction747.factor_packed' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.contract_guards' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.flatten_instances' depends on axioms: [propext, Quot.sound]
+(1, 4, 9)
+'GuardContraction747.closedFrameLayout' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.cons_uncons_use' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.realizes_raise' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.physical_rename_commutes_with_demand_raise' depends on axioms: [propext]
+'GuardContraction747.same_capture_location' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.read_guard_disjoint' depends on axioms: [propext, Quot.sound]
+'GuardContraction747.different_read_owners_disjoint' depends on axioms: [propext, Quot.sound]
+
+===== replayable control/proof: ClosedFrameLayout747.lean =====
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+
+namespace GuardContraction747
+abbrev Subst (A : Type) := (p : Polarity) → A → Ty Empty p
+abbrev Coherent {A : Type} (f : Subst A) :=
+  ∀ j c k q, Probe.holdsAt c k (f .producer j) q → Probe.holdsAt c k (f .demand j) q
+
+structure OpenPacket (A : Type) where
+  value : Ty A .producer
+  bounds : List (Bound A)
+  needs : List (Nat × Ty A .demand)
+
+def demandsHold {A : Type} (fs : Subst A) (ctx : List Demand) (q : Nat × Ty A .demand) : Prop :=
+  ∃ d, ctx[q.1]? = some d ∧
+    ∀ c k pr, Probe.holdsAt c k (q.2.subst fs) pr → Probe.holdsAt c k d pr
+
+def realizes {A : Type} (fs : Subst A) (ctx : List Demand) (p : OpenPacket A) (t : MonoTy) : Prop :=
+  Coherent fs ∧ (∀ b ∈ p.bounds, Apply.Holds fs b) ∧
+    (∀ d ∈ p.needs, demandsHold fs ctx d) ∧ t = p.value.subst fs
+
+def renamePacket {A B : Type} (f : A → B) (x : OpenPacket A) : OpenPacket B :=
+  ⟨x.value.subst (fun _ i => .param (f i)), x.bounds.map (Apply.mapBound f),
+    x.needs.map (fun q => (q.1,q.2.subst (fun _ i => .param (f i))))⟩
+
+def injection {C I : Type} {L : I → Type} (i : I) : C ⊕ L i → C ⊕ Sigma L
+  | .inl key => .inl key
+  | .inr own => .inr ⟨i,own⟩
+
+def join {C I : Type} {L : I → Type}
+    (cap : Subst C) (owned : ∀ i, Subst (L i)) : Subst (C ⊕ Sigma L) :=
+  fun p x => match x with | .inl c => cap p c | .inr ⟨i,k⟩ => owned i p k
+
+def twoSides {C S : Type} (cap : Subst C) (owned : Subst S) : Subst (C ⊕ S) :=
+  fun p x => x.elim (cap p) (owned p)
+
+theorem realize_rename {A B : Type} (f : A → B) (s : Subst B)
+    (γ : List Demand) (x : OpenPacket A) (t : MonoTy) (coh : Coherent s) :
+    realizes s γ (renamePacket f x) t ↔ realizes (fun p i => s p (f i)) γ x t := by
+  have bounds :
+      (∀ b ∈ (renamePacket f x).bounds, Apply.Holds s b) ↔
+        ∀ b ∈ x.bounds, Apply.Holds (fun p i => s p (f i)) b := by
+    constructor
+    · intro h b m
+      exact (Apply.holds_mapBound f s b).mp (h _ (List.mem_map_of_mem m))
+    · intro h b m
+      obtain ⟨old,used,rfl⟩ := List.mem_map.mp m
+      exact (Apply.holds_mapBound f s old).mpr (h old used)
+  have needs :
+      (∀ d ∈ (renamePacket f x).needs, demandsHold s γ d) ↔
+        ∀ d ∈ x.needs, demandsHold (fun p i => s p (f i)) γ d := by
+    constructor
+    · intro h d m
+      simpa only [demandsHold,Apply.subst_rename] using h _ (List.mem_map_of_mem m)
+    · intro h d m
+      obtain ⟨old,used,rfl⟩ := List.mem_map.mp m
+      simpa only [demandsHold,Apply.subst_rename] using h old used
+  unfold realizes
+  change (Coherent s ∧ _ ∧ _ ∧ t = (x.value.subst (fun _ i => .param (f i))).subst s) ↔ _
+  rw [bounds,needs,Apply.subst_rename]
+  have restr : Coherent (fun p i => s p (f i)) := fun i => coh (f i)
+  exact ⟨fun h => ⟨restr,h.2⟩,fun h => ⟨coh,h.2⟩⟩
+
+/-- The single assignment on the union of slot names carries exactly one
+captured context and one fresh local assignment per use. It preserves every
+authored bound, pending demand, and requested output, not just SAT. -/
+theorem simultaneous {C I : Type} {L : I → Type} (pack : ∀ i, OpenPacket (C ⊕ L i))
+    (γ : List Demand) (out : I → MonoTy) :
+    (∃ a : Subst (C ⊕ Sigma L), Coherent a ∧
+      ∀ i, realizes a γ (renamePacket (injection i) (pack i)) (out i)) ↔
+    (∃ cap : Subst C, Coherent cap ∧ ∃ fresh : ∀ i, Subst (L i),
+      (∀ i, Coherent (fresh i)) ∧ ∀ i, realizes (twoSides cap (fresh i)) γ (pack i) (out i)) := by
+  constructor
+  · rintro ⟨a,ok,all⟩
+    refine ⟨fun p j => a p (.inl j),fun j => ok (.inl j),
+      fun i p j => a p (.inr ⟨i,j⟩),fun i j => ok (.inr ⟨i,j⟩),?_⟩
+    intro i
+    have same : twoSides (fun p j => a p (.inl j)) (fun p j => a p (.inr ⟨i,j⟩)) =
+        fun p j => a p (injection i j) := by
+      funext p j
+      cases j <;> rfl
+    rw [same]
+    exact (realize_rename (injection i) a γ _ _ ok).mp (all i)
+  · rintro ⟨cap,ok,fresh,coherent,all⟩
+    let merged := join cap fresh
+    have both : Coherent merged := by
+      intro i
+      cases i with
+      | inl k => exact ok k
+      | inr x => exact coherent x.1 x.2
+    refine ⟨merged,both,fun i => (realize_rename (injection i) merged γ _ _ both).mpr ?_⟩
+    have same : (fun p j => merged p (injection i j)) = twoSides cap (fresh i) := by
+      funext p j
+      cases j <;> rfl
+    rw [same]
+    exact all i
+
+#print axioms realize_rename
+#print axioms simultaneous
+
+abbrev Family (C R : Type) (L : R → Type) := ∀ i, OpenPacket (C ⊕ L i)
+
+def guardOkay {A : Type} (a : Subst A) (γ : List Demand) (p : OpenPacket A) : Prop :=
+  Coherent a ∧ (∀ b ∈ p.bounds, Apply.Holds a b) ∧ (∀ d ∈ p.needs, demandsHold a γ d)
+
+theorem guard_is_erased {A : Type} (a : Subst A) (γ : List Demand) (p : OpenPacket A) :
+    guardOkay a γ p ↔ ∃ t, realizes a γ p t := by
+  constructor
+  · intro ⟨h,r,d⟩
+    exact ⟨p.value.subst a,h,r,d,rfl⟩
+  · rintro ⟨_,h,r,d,_⟩
+    exact ⟨h,r,d⟩
+
+theorem guard_rename {A B : Type} (f : A → B) (a : Subst B) (γ : List Demand)
+    (p : OpenPacket A) (ok : Coherent a) :
+    guardOkay a γ (renamePacket f p) ↔ guardOkay (fun q j => a q (f j)) γ p := by
+  rw [guard_is_erased,guard_is_erased]
+  exact exists_congr (fun ty => realize_rename f a γ p ty ok)
+
+/-- Readers and guards both access the same captured variables, but
+neither can read variables owned by the other. -/
+def groupPlace {C R G : Type} {L : R → Type} {E : G → Type}
+    (read : R) : C ⊕ L read → C ⊕ (Sigma L ⊕ Sigma E)
+  | .inl key => .inl key
+  | .inr key => .inr (.inl ⟨read,key⟩)
+
+def guardPlace {C R G : Type} {L : R → Type} {E : G → Type}
+    (guard : G) : C ⊕ E guard → C ⊕ (Sigma L ⊕ Sigma E)
+  | .inl key => .inl key
+  | .inr key => .inr (.inr ⟨guard,key⟩)
+
+def fused {C R G : Type} {L : R → Type} {E : G → Type}
+    (cap : Subst C) (leaves : ∀ i, Subst (L i)) (guards : ∀ j, Subst (E j)) :
+    Subst (C ⊕ (Sigma L ⊕ Sigma E)) :=
+  fun p k => match k with
+  | .inl capture => cap p capture
+  | .inr (.inl ⟨read,localKey⟩) => leaves read p localKey
+  | .inr (.inr ⟨guard,localKey⟩) => guards guard p localKey
+
+def Packed {C R G : Type} {L : R → Type} {E : G → Type}
+    (reads : Family C R L) (guards : Family C G E) (γ : List Demand) (outputs : R → MonoTy) :=
+  ∃ combined : Subst (C ⊕ (Sigma L ⊕ Sigma E)), Coherent combined ∧
+    (∀ i, realizes combined γ (renamePacket (groupPlace i) (reads i)) (outputs i)) ∧
+    (∀ j, guardOkay combined γ (renamePacket (guardPlace j) (guards j)))
+
+def Factored {C R G : Type} {L : R → Type} {E : G → Type}
+    (reads : Family C R L) (guards : Family C G E) (γ : List Demand) (outputs : R → MonoTy) :=
+  ∃ cap : Subst C, Coherent cap ∧
+    (∃ leaf : ∀ i, Subst (L i), ∀ i, realizes (twoSides cap (leaf i)) γ (reads i) (outputs i)) ∧
+    (∃ guard : ∀ j, Subst (E j), ∀ j, guardOkay (twoSides cap (guard j)) γ (guards j))
+
+theorem factor_packed {C R G : Type} {L : R → Type} {E : G → Type}
+    (reads : Family C R L) (guards : Family C G E) (γ : List Demand) (outputs : R → MonoTy) :
+    Packed reads guards γ outputs ↔ Factored reads guards γ outputs := by
+  constructor
+  · rintro ⟨a,ok,allReads,allGuards⟩
+    let cap : Subst C := fun p i => a p (.inl i)
+    let leaves : ∀ i, Subst (L i) := fun i p k => a p (.inr (.inl ⟨i,k⟩))
+    let saved : ∀ j, Subst (E j) := fun j p k => a p (.inr (.inr ⟨j,k⟩))
+    refine ⟨cap,fun i => ok (.inl i),⟨leaves,?_⟩,⟨saved,?_⟩⟩
+    · intro i
+      have same : (fun p k => a p (groupPlace i k)) = twoSides cap (leaves i) := by
+        funext p k; cases k <;> rfl
+      exact same ▸ (realize_rename (groupPlace i) a γ (reads i) (outputs i) ok).mp (allReads i)
+    · intro j
+      have same : (fun p k => a p (guardPlace j k)) = twoSides cap (saved j) := by
+        funext p k; cases k <;> rfl
+      exact same ▸ (guard_rename (guardPlace j) a γ (guards j) ok).mp (allGuards j)
+  · rintro ⟨cap,capOkay,⟨leaves,seen⟩,⟨saved,valid⟩⟩
+    let a := fused cap leaves saved
+    have ok : Coherent a := by
+      intro i
+      cases i with
+      | inl k => exact capOkay k
+      | inr k =>
+        cases k with
+        | inl localKey => exact (seen localKey.1).1 (.inr localKey.2)
+        | inr localKey => exact (valid localKey.1).1 (.inr localKey.2)
+    refine ⟨a,ok,?_,?_⟩
+    · intro i
+      apply (realize_rename (groupPlace i) a γ (reads i) (outputs i) ok).mpr
+      have same : (fun p k => a p (groupPlace i k)) = twoSides cap (leaves i) := by
+        funext p k; cases k <;> rfl
+      exact same.symm ▸ seen i
+    · intro j
+      apply (guard_rename (guardPlace j) a γ (guards j) ok).mpr
+      have same : (fun p k => a p (guardPlace j k)) = twoSides cap (saved j) := by
+        funext p k; cases k <;> rfl
+      exact same.symm ▸ valid j
+
+/-- A repeated erased check can be replaced by one check of the same
+template over the same captured allocation and pending-demand context.
+The chosen section is a concrete representative; no choice axiom
+or equality of the different demanded read outputs is assumed. -/
+theorem contract_guards {C R G D : Type} {L : R → Type} {E : G → Type}
+    (reads : Family C R L) (guards : Family C G E) (γ : List Demand) (outputs : R → MonoTy)
+    (group : D → G) (repr : G → D) (retract : ∀ j, group (repr j) = j) :
+    Packed reads (E := fun d => E (group d)) (fun d => guards (group d)) γ outputs ↔
+      Packed reads guards γ outputs := by
+  rw [factor_packed,factor_packed]
+  constructor
+  · rintro ⟨cap,ok,sameReads,⟨all,valid⟩⟩
+    refine ⟨cap,ok,sameReads,?_⟩
+    let kept : ∀ j, Subst (E j) := fun j => retract j ▸ all (repr j)
+    refine ⟨kept,fun j => ?_⟩
+    have transport (x y : G) (h : x = y) (a : Subst (E x))
+        (usable : guardOkay (twoSides cap a) γ (guards x)) :
+        guardOkay (twoSides cap (h ▸ a)) γ (guards y) := by
+      cases h
+      exact usable
+    exact transport (group (repr j)) j (retract j) (all (repr j)) (valid (repr j))
+  · rintro ⟨cap,ok,sameReads,⟨save,valid⟩⟩
+    exact ⟨cap,ok,sameReads,⟨fun d => save (group d),fun d => valid (group d)⟩⟩
+
+/-- If a demanded read already checks exactly this template in the same
+captured context, no extra erased existential check is needed. Even in
+this case each demanded output remains a separate coordinate. -/
+theorem borrow_guards_from_reads {C R G : Type} {L : R → Type}
+    (reads : Family C R L) (borrow : G → R) (γ : List Demand) (outputs : R → MonoTy) :
+    Packed reads (E := fun j => L (borrow j)) (fun j => reads (borrow j)) γ outputs ↔
+      Packed reads (G := Empty) (E := fun z => nomatch z) (fun z => nomatch z) γ outputs := by
+  rw [factor_packed,factor_packed]
+  constructor
+  · rintro ⟨cap,ok,each,_⟩
+    refine ⟨cap,ok,each,?_⟩
+    exact ⟨(fun z => nomatch z),(fun z => nomatch z)⟩
+  · rintro ⟨cap,ok,⟨leaves,seen⟩,_⟩
+    refine ⟨cap,ok,⟨leaves,seen⟩,⟨fun j => leaves (borrow j),?_⟩⟩
+    intro j
+    obtain ⟨well,all,pressures,_⟩ := seen (borrow j)
+    exact ⟨well,all,pressures⟩
+
+/-- An erased guard must not be mistaken for a demanded read. The two
+reads of even a constraint-free slot can require different finite types. -/
+def outputChoice (j : Bool) : MonoTy := if j then .bool else .int
+
+theorem separate_observers_not_one :
+    (∃ (a : Bool → Subst Unit), (∀ j, Coherent (a j)) ∧
+      ∀ j, (Ty.param () : Ty Unit .producer).subst (a j) = outputChoice j) ∧
+    ¬ (∃ (x : Subst Unit), Coherent x ∧
+      ∀ j, (Ty.param () : Ty Unit .producer).subst x = outputChoice j) := by
+  constructor
+  · let a : Bool → Subst Unit := fun j =>
+      match j with | false => fun _ _ => .int | true => fun _ _ => .bool
+    refine ⟨a,?_,?_⟩
+    · intro j i c k q observed
+      cases j <;> cases k <;> cases q <;> exact observed
+    · intro j
+      cases j <;> rfl
+  · rintro ⟨a,_,out⟩
+    have inconsistent := (out false).symm.trans (out true)
+    cases inconsistent
+
+#print axioms borrow_guards_from_reads
+#print axioms separate_observers_not_one
+#print axioms factor_packed
+#print axioms contract_guards
+
+/-- The concrete slot indexer is allowed to choose any ordering, but
+may neither identify two names nor leave physical slots unexplained. -/
+structure FiniteIndex (A : Type) (n : Nat) where
+  encode : A → Fin n
+  decode : Fin n → A
+  left : ∀ x, decode (encode x) = x
+  right : ∀ i, encode (decode i) = i
+
+def requestedRow {A : Type} : List (Nat × OpenPacket A) → RecordTy A .producer
+  | [] => .nil
+  | (label,read)::rest => .cons label read.value (requestedRow rest)
+
+def flatten {A : Type} {n : Nat} (layout : FiniteIndex A n)
+    (reads : List (Nat × OpenPacket A)) (guards : List (OpenPacket A)) : Scheme :=
+  let rows := (reads.flatMap (fun (_,p) => p.bounds)) ++ guards.flatMap OpenPacket.bounds
+  ⟨n,rows.map (Apply.mapBound layout.encode),
+    (Ty.record (requestedRow reads)).subst (fun _ i => .param (layout.encode i))⟩
+
+/-- Exact readback into the legacy finite Scheme, not just satisfiability.
+All the observed outputs remain in their original order, including
+duplicate field names. Guards provide constraints but no returned field.
+Pending lambda demands must already have been discharged separately. -/
+theorem flatten_instances {A : Type} {n : Nat} (layout : FiniteIndex A n)
+    (reads : List (Nat × OpenPacket A)) (guards : List (OpenPacket A)) (t : MonoTy)
+    (rowsClosed : ∀ l p, (l,p) ∈ reads → p.needs = [])
+    (guardsClosed : ∀ p ∈ guards, p.needs = []) :
+    (flatten layout reads guards).Instance t ↔ ∃ a : Subst A, Coherent a ∧
+      (∀ l p, (l,p) ∈ reads → guardOkay a [] p) ∧
+      (∀ p ∈ guards, guardOkay a [] p) ∧
+      ((Ty.record (requestedRow reads)).subst a = t) := by
+  let raw : List (Bound A) :=
+    reads.flatMap (fun (_,p) => p.bounds) ++ guards.flatMap OpenPacket.bounds
+  constructor
+  · rintro ⟨a,valid,written,correct⟩
+    change Lexical.Assignment n at a
+    let original : Subst A := fun p j => a p (layout.encode j)
+    have all : ∀ b ∈ raw, Apply.Holds original b := by
+      intro b present
+      have mapped : Apply.mapBound layout.encode b ∈ (flatten layout reads guards).bounds :=
+        List.mem_map_of_mem present
+      apply (Apply.holds_mapBound layout.encode a b).mp
+      cases mappedEq : Apply.mapBound layout.encode b <;> (rw [mappedEq] at mapped; exact written _ mapped)
+    have good : Coherent original := fun i => valid (layout.encode i)
+    refine ⟨original,good,?_,?_,?_⟩
+    · intro label p member
+      refine ⟨good,?_,by simp [rowsClosed label p member]⟩
+      intro b occurs
+      exact all _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(label,p),member,occurs⟩))
+    · intro p member
+      refine ⟨good,?_,by simp [guardsClosed p member]⟩
+      intro b occurs
+      exact all _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨p,member,occurs⟩))
+    · change (((Ty.record (requestedRow reads)).subst
+          (fun _ j => .param (layout.encode j))).subst a = t) at correct
+      rw [Apply.subst_rename] at correct
+      exact correct
+  · rintro ⟨a,good,observed,erased,correct⟩
+    let model : Lexical.Assignment n := fun p i => a p (layout.decode i)
+    have restr : (fun p j => model p (layout.encode j)) = a := by
+      funext p j
+      change a p (layout.decode (layout.encode j)) = a p j
+      rw [layout.left]
+    have all : ∀ b ∈ raw, Apply.Holds a b := by
+      intro b authored
+      rcases List.mem_append.mp authored with observedRow | guardRow
+      · obtain ⟨⟨l,p⟩,present,h⟩ := List.mem_flatMap.mp observedRow
+        exact (observed l p present).2.1 _ h
+      · obtain ⟨p,present,h⟩ := List.mem_flatMap.mp guardRow
+        exact (erased p present).2.1 _ h
+    refine ⟨model,fun i => good (layout.decode i),?_,?_⟩
+    · intro b haveIt
+      obtain ⟨written,present,rfl⟩ := List.mem_map.mp haveIt
+      have usable := (Apply.holds_mapBound layout.encode model written).mpr
+        (by rw [restr]; exact all written present)
+      cases mappedEq : Apply.mapBound layout.encode written <;> (rw [mappedEq] at usable; exact usable)
+    · change (((Ty.record (requestedRow reads)).subst
+          (fun _ j => .param (layout.encode j))).subst model = t)
+      rw [Apply.subst_rename,restr,correct]
+
+#print axioms flatten_instances
+
+def finiteSlot (n : Nat) : FiniteIndex (Fin n) n :=
+  ⟨id,id,fun _ => rfl,fun _ => rfl⟩
+
+def sumEncode {A B : Type} {m n : Nat} (l : FiniteIndex A m) (r : FiniteIndex B n) :
+    A ⊕ B → Fin (m+n)
+  | .inl a => (l.encode a).castAdd n
+  | .inr b => (r.encode b).natAdd m
+
+def sumDecode {A B : Type} {m n : Nat} (l : FiniteIndex A m) (r : FiniteIndex B n) :
+    Fin (m+n) → A ⊕ B :=
+  Fin.addCases (fun a => .inl (l.decode a)) (fun b => .inr (r.decode b))
+
+def finiteSum {A B : Type} {m n : Nat} (l : FiniteIndex A m) (r : FiniteIndex B n) :
+    FiniteIndex (A ⊕ B) (m+n) where
+  encode := sumEncode l r
+  decode := sumDecode l r
+  left := by
+    intro x
+    cases x with
+    | inl a => simp only [sumEncode,sumDecode,Fin.addCases_left,l.left]
+    | inr b => simp only [sumEncode,sumDecode,Fin.addCases_right,r.left]
+  right := by
+    intro key
+    refine Fin.addCases (motive := fun i => sumEncode l r (sumDecode l r i) = i)
+      (fun u => ?_) (fun v => ?_) key
+    · simp only [sumEncode,sumDecode,Fin.addCases_left,l.right]
+    · simp only [sumEncode,sumDecode,Fin.addCases_right,r.right]
+
+def finiteEmpty : FiniteIndex Empty 0 where
+  encode := fun z => nomatch z
+  decode := fun z => z.elim0
+  left := fun z => nomatch z
+  right := fun z => z.elim0
+
+def FiniteIndex.transport {A B : Type} {n : Nat} (a : FiniteIndex A n)
+    (via : B → A) (into : A → B) (left : ∀ x, into (via x) = x) (right : ∀ x, via (into x) = x) :
+    FiniteIndex B n :=
+  ⟨fun x => a.encode (via x),fun i => into (a.decode i),
+    fun x => by rw [a.left,left],
+    fun i => by rw [right,a.right]⟩
+
+abbrev Within (widths : List Nat) := Σ i : Fin widths.length, Fin widths[i]
+
+def liftUse {w : Nat} {rest : List Nat} : Within rest → Within (w::rest)
+  | ⟨i,k⟩ => ⟨i.succ,k⟩
+
+def unconsUse (w : Nat) (rest : List Nat) : Within (w::rest) → Fin w ⊕ Within rest
+  | ⟨i,k⟩ =>
+    Fin.cases (motive := fun j => Fin ((w::rest)[j]) → Fin w ⊕ Within rest)
+      Sum.inl (fun j found => .inr ⟨j,found⟩) i k
+
+def consUse (w : Nat) (rest : List Nat) : Fin w ⊕ Within rest → Within (w::rest)
+  | .inl k => ⟨0,k⟩
+  | .inr j => liftUse j
+
+theorem cons_uncons_use (w : Nat) (rest : List Nat) (input : Within (w::rest)) :
+    consUse w rest (unconsUse w rest input) = input := by
+  obtain ⟨i,k⟩ := input
+  revert k
+  refine Fin.cases (motive := fun j => ∀ k : Fin ((w::rest)[j]),
+    consUse w rest (unconsUse w rest ⟨j,k⟩) = ⟨j,k⟩) ?_ ?_ i
+  · intro j
+    rfl
+  · intro j k
+    rfl
+
+theorem uncons_cons_use (w : Nat) (rest : List Nat) (input : Fin w ⊕ Within rest) :
+    unconsUse w rest (consUse w rest input) = input := by
+  cases input with
+  | inl k => rfl
+  | inr j => cases j; rfl
+
+def finiteWithin : (widths : List Nat) → FiniteIndex (Within widths) widths.sum
+  | [] => finiteEmpty.transport (fun z => z.1.elim0) (fun z => nomatch z)
+      (fun z => z.1.elim0) (fun z => nomatch z)
+  | w::rest => (finiteSum (finiteSlot w) (finiteWithin rest)).transport (unconsUse w rest)
+      (consUse w rest) (cons_uncons_use w rest) (uncons_cons_use w rest)
+
+def closedFrameLayout (captures : Nat) (readWidths guardWidths : List Nat) :
+    FiniteIndex (Fin captures ⊕ (Within readWidths ⊕ Within guardWidths))
+      (captures+(readWidths.sum+guardWidths.sum)) :=
+  finiteSum (finiteSlot captures) (finiteSum (finiteWithin readWidths) (finiteWithin guardWidths))
+
+#eval let layout := closedFrameLayout 2 [0,3,1] [2,0,2]
+      ((layout.encode (.inl 1)).val,
+       (layout.encode (.inr (.inl ⟨⟨1,by decide⟩,⟨2,by decide⟩⟩))).val,
+       (layout.encode (.inr (.inr ⟨⟨2,by decide⟩,⟨1,by decide⟩⟩))).val)
+
+#print axioms closedFrameLayout
+#print axioms cons_uncons_use
+
+/-- Only the lambda stack indexes pending requirements. A monomorphic
+source binder changes de Bruijn positions but adds no such requirement
+slot; extending by these actual lambdas shifts all captured needs. -/
+def raiseDemands {A : Type} (depth : Nat) (packet : OpenPacket A) : OpenPacket A :=
+  ⟨packet.value,packet.bounds,packet.needs.map (fun (j,kind) => (depth+j,kind))⟩
+
+theorem demand_raise {A : Type} (a : Subst A) (front captured : List Demand)
+    (q : Nat × Ty A .demand) :
+    demandsHold a (front++captured) (front.length+q.1,q.2) ↔
+      demandsHold a captured q := by
+  obtain ⟨index,need⟩ := q
+  unfold demandsHold
+  simp only [List.getElem?_append_right (Nat.le_add_right _ _),Nat.add_sub_cancel_left]
+
+theorem realizes_raise {A : Type} (a : Subst A) (front captured : List Demand)
+    (p : OpenPacket A) (out : MonoTy) :
+    realizes a (front++captured) (raiseDemands front.length p) out ↔
+      realizes a captured p out := by
+  unfold realizes
+  simp only [raiseDemands,List.forall_mem_map]
+  exact and_congr Iff.rfl (and_congr Iff.rfl (and_congr
+    ⟨fun h q seen => (demand_raise a front captured q).mp (h q seen),
+      fun h q seen => (demand_raise a front captured q).mpr (h q seen)⟩ Iff.rfl))
+
+theorem physical_rename_commutes_with_demand_raise {A B : Type}
+    (f : A → B) (depth : Nat) (p : OpenPacket A) :
+    renamePacket f (raiseDemands depth p) = raiseDemands depth (renamePacket f p) := by
+  cases p with
+  | mk body bounds needs =>
+    simp only [renamePacket,raiseDemands,List.map_map]
+    congr 1
+
+#print axioms realizes_raise
+#print axioms physical_rename_commutes_with_demand_raise
+
+theorem FiniteIndex.encode_injective {A : Type} {n : Nat} (layout : FiniteIndex A n)
+    (x y : A) (same : layout.encode x = layout.encode y) : x = y := by
+  have moved := congrArg layout.decode same
+  simpa only [layout.left] using moved
+
+theorem same_capture_location (c : Nat) (readWidths guardWidths : List Nat) (key : Fin c) :
+    ((closedFrameLayout c readWidths guardWidths).encode (.inl key)).val = key.val := rfl
+
+theorem read_guard_disjoint (c : Nat) (readWidths guardWidths : List Nat)
+    (r : Within readWidths) (g : Within guardWidths) :
+    (closedFrameLayout c readWidths guardWidths).encode (.inr (.inl r)) ≠
+      (closedFrameLayout c readWidths guardWidths).encode (.inr (.inr g)) := by
+  intro collision
+  have indices := (closedFrameLayout c readWidths guardWidths).encode_injective _ _ collision
+  cases indices
+
+theorem different_read_owners_disjoint (c : Nat) (readWidths guardWidths : List Nat)
+    (r s : Within readWidths) (separate : r.1 ≠ s.1) :
+    (closedFrameLayout c readWidths guardWidths).encode (.inr (.inl r)) ≠
+      (closedFrameLayout c readWidths guardWidths).encode (.inr (.inl s)) := by
+  intro collision
+  have eq := (closedFrameLayout c readWidths guardWidths).encode_injective _ _ collision
+  injection eq with inner
+  injection inner with readEq
+  exact separate (congrArg Sigma.fst readEq)
+
+#print axioms same_capture_location
+#print axioms read_guard_disjoint
+#print axioms different_read_owners_disjoint
+end GuardContraction747
+
+===== optional strict checked scratch output: ExponentialScopeCollapse747.lean =====
+'FirstVisible747.literal_projection_exact' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.fork_select' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.field_congr_producer' depends on axioms: [propext]
+'FirstVisible747.select_nested_forks' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.deleting_hidden_check_is_wrong' depends on axioms: [propext, Quot.sound]
+'ScopeGrowth746.growing_family_typed' depends on axioms: [propext, Quot.sound]
+'ScopeGrowth746.exponential' depends on axioms: [propext, Quot.sound]
+'ScopeCollapse747.real_normal_family_has_same_types' depends on axioms: [propext, Quot.sound]
+'ScopeCollapse747.original_family_has_same_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== replayable control/proof: ExponentialScopeCollapse747.lean =====
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace FirstVisible747
+open CastExtension
+
+def firstField (key : Nat) : List (Nat × Expr) → Option Expr
+  | [] => none
+  | (l,e)::xs => if l=key then some e else firstField key xs
+
+def Fits (u : MonoTy) : {p : Polarity} → Ty Empty p → Prop
+  | .producer,t => Subtype u t
+  | .demand,t => Accepts CastTable.empty u t
+
+private def RecordLayer (enums : List EnumDecl) (ctx : List Binding) (src : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match src with
+  | .record fs => ∃ shape, FieldsTyping enums ctx fs shape ∧ Fits (.record shape) t
+  | _ => True
+
+theorem recordLayer {enums : List EnumDecl} {ctx : List Binding} {src : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx src t) :
+    RecordLayer enums ctx src t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} ty _ => RecordLayer enums scope e ty)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case record =>
+    intro scope fields ty h _
+    exact ⟨ty,h,Order.subtype_refl _⟩
+  case subsume =>
+    intro scope e u v _ low ih
+    cases e <;> try exact True.intro
+    obtain ⟨row,declared,accept⟩ := ih
+    exact ⟨row,declared,Order.subtype_trans accept low⟩
+  case check =>
+    intro scope e u d _ fit ih
+    cases e <;> try exact True.intro
+    obtain ⟨row,declared,accept⟩ := ih
+    exact ⟨row,declared,accept CastTable.empty d fit⟩
+
+private def ProjectionLayer (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (ty : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.field src l =>
+    ∃ u : MonoTy, LocalTyping enums ctx src (.record (.cons l u .nil)) ∧ Subtype u ty
+  | _,_ => True
+
+theorem projectionLayer {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {ty : Ty Empty p} (derivation : LocalTyping enums ctx e ty) :
+    ProjectionLayer enums ctx e ty := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} t _ => ProjectionLayer enums scope e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case field =>
+    intro p scope src l t actual _
+    cases p
+    · exact ⟨t,actual,Order.subtype_refl _⟩
+    · exact True.intro
+  case subsume =>
+    intro ctx e u v _ below ih
+    cases e <;> try exact True.intro
+    obtain ⟨base,source,low⟩ := ih
+    exact ⟨base,source,Order.subtype_trans low below⟩
+  case var => intro p; cases p <;> intros <;> trivial
+  case letValue => intro p; cases p <;> intros <;> trivial
+  case letMono => intro p; cases p <;> intros <;> trivial
+
+theorem read_first {enums : List EnumDecl} {ctx : List Binding}
+    {fs : List (Nat × Expr)} {row : RecordTy Empty .producer}
+    (typed : FieldsTyping enums ctx fs row) (key : Nat) {chosen : Expr}
+    (visible : firstField key fs = some chosen) :
+    ∃ u : MonoTy, fieldAt row key = some u ∧ LocalTyping enums ctx chosen u := by
+  induction fs generalizing row with
+  | nil => simp [firstField] at visible
+  | cons hd rest ih =>
+    rcases hd with ⟨label,expr⟩
+    cases typed with
+    | cons headTyped tailTyped =>
+      by_cases h : label=key
+      · simp [firstField,h] at visible
+        subst chosen
+        exact ⟨_,by simp [fieldAt,h],headTyped⟩
+      · obtain ⟨u,take,usingType⟩ := ih tailTyped (by simpa [firstField,h] using visible)
+        exact ⟨u,by simp [fieldAt,h,take],usingType⟩
+
+theorem assign_first {enums : List EnumDecl} {ctx : List Binding}
+    {fs : List (Nat × Expr)} {row : RecordTy Empty .producer}
+    (typed : FieldsTyping enums ctx fs row) (key : Nat) {chosen : Expr}
+    (visible : firstField key fs = some chosen) (u : MonoTy)
+    (newType : LocalTyping enums ctx chosen u) :
+    ∃ revised, FieldsTyping enums ctx fs revised ∧ fieldAt revised key = some u := by
+  induction fs generalizing row with
+  | nil => simp [firstField] at visible
+  | cons hd rest ih =>
+    rcases hd with ⟨label,expr⟩
+    cases typed with
+    | cons headTyped tailTyped =>
+      by_cases h : label=key
+      · simp [firstField,h] at visible
+        subst chosen
+        exact ⟨_,.cons newType tailTyped,by simp [fieldAt,h]⟩
+      · obtain ⟨r,checked,read⟩ := ih tailTyped (by simpa [firstField,h] using visible)
+        exact ⟨_,.cons headTyped checked,by simp [fieldAt,h,read]⟩
+
+/-- A projected written record checks all fields, including nonvisible
+duplicates. Its *result* depends only on the first visible field and its
+own type in the same capture context. A demanded result still needs a
+real producer witness of the selected value. -/
+theorem literal_projection_exact (enums : List EnumDecl) (ctx : List Binding)
+    (fs : List (Nat × Expr)) (key : Nat) (chosen : Expr)
+    (visible : firstField key fs = some chosen) {p : Polarity} (claim : Ty Empty p) :
+    LocalTyping enums ctx (.field (.record fs) key) claim ↔
+      (∃ row, FieldsTyping enums ctx fs row) ∧
+      (∃ u : MonoTy, LocalTyping enums ctx chosen u ∧ Fits u claim) := by
+  constructor
+  · intro typed
+    cases p with
+    | producer =>
+      obtain ⟨initial,source,low⟩ := projectionLayer typed
+      obtain ⟨row,hasAll,sub⟩ := recordLayer source
+      obtain ⟨u,select,output⟩ := read_first hasAll key visible
+      exact ⟨⟨row,hasAll⟩,⟨u,output,Order.subtype_trans (Records.subtype_of_field select sub) low⟩⟩
+    | demand =>
+      have source := (FieldDemand.field_demand_iff enums ctx (.record fs) key claim).mp typed
+      obtain ⟨row,hasAll,sub⟩ := recordLayer source
+      obtain ⟨u,select,output⟩ := read_first hasAll key visible
+      obtain ⟨w,find,fit⟩ := (RecordOrder.record_acceptance _ _ _).mp sub key claim (by simp [fieldAt])
+      have eq : u=w := Option.some.inj (select.symm.trans find)
+      subst w
+      exact ⟨⟨row,hasAll⟩,⟨u,output,fit⟩⟩
+  · rintro ⟨⟨row,hasAll⟩,⟨u,own,ready⟩⟩
+    obtain ⟨revised,all,selected⟩ := assign_first hasAll key visible u own
+    have returned : LocalTyping enums ctx (.field (.record fs) key) u :=
+      LocalTyping.field (LocalTyping.subsume (LocalTyping.record all)
+        (RecordOrder.singletonProjection revised key u selected))
+    cases p with
+    | producer => exact LocalTyping.subsume returned ready
+    | demand => exact LocalTyping.check returned ready
+
+def fork (e : Expr) : Expr := .record [(0,e),(1,e)]
+
+theorem fork_select (enums : List EnumDecl) (ctx : List Binding) (e : Expr) (target : MonoTy) :
+    LocalTyping enums ctx (.field (fork e) 0) target ↔ LocalTyping enums ctx e target := by
+  change LocalTyping enums ctx (.field (.record [(0,e),(1,e)]) 0) target ↔ _
+  rw [literal_projection_exact enums ctx _ 0 e rfl]
+  constructor
+  · rintro ⟨_,⟨u,h,below⟩⟩
+    exact LocalTyping.subsume h below
+  · intro checked
+    exact ⟨⟨_,FieldsTyping.cons checked (FieldsTyping.cons checked FieldsTyping.nil)⟩,
+      ⟨target,checked,Order.subtype_refl _⟩⟩
+
+#print axioms literal_projection_exact
+#print axioms fork_select
+
+theorem field_congr_producer (enums : List EnumDecl) (ctx : List Binding)
+    {before after : Expr} (same : ∀ t : MonoTy, LocalTyping enums ctx before t ↔ LocalTyping enums ctx after t)
+    (label : Nat) (u : MonoTy) :
+    LocalTyping enums ctx (.field before label) u ↔ LocalTyping enums ctx (.field after label) u := by
+  constructor
+  · intro original
+    obtain ⟨v,visible,sub⟩ := projectionLayer original
+    exact LocalTyping.subsume (LocalTyping.field ((same _).mp visible)) sub
+  · intro original
+    obtain ⟨v,visible,sub⟩ := projectionLayer original
+    exact LocalTyping.subsume (LocalTyping.field ((same _).mpr visible)) sub
+
+def projectPath : List Nat → Expr → Expr
+  | [],base => base
+  | next::rest,base => projectPath rest (.field base next)
+
+theorem project_path_congr (enums : List EnumDecl) (ctx : List Binding)
+    (path : List Nat) {before after : Expr}
+    (same : ∀ t : MonoTy, LocalTyping enums ctx before t ↔ LocalTyping enums ctx after t)
+    (u : MonoTy) :
+    LocalTyping enums ctx (projectPath path before) u ↔ LocalTyping enums ctx (projectPath path after) u := by
+  induction path generalizing before after with
+  | nil => exact same u
+  | cons head rest ih => exact ih (field_congr_producer enums ctx same head)
+
+def forkPower : Nat → Expr → Expr
+  | 0,e => e
+  | n+1,e => fork (forkPower n e)
+
+/-- The C746 kind of fully expanded duplicated record has exactly the
+same producer typings after its whole selected path as the leaf. This
+is a semantic identity, not a claim that today's evaluator skips copies. -/
+theorem select_nested_forks (enums : List EnumDecl) (ctx : List Binding)
+    (n : Nat) (e : Expr) (u : MonoTy) :
+    LocalTyping enums ctx (projectPath (List.replicate n 0) (forkPower n e)) u ↔
+      LocalTyping enums ctx e u := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    change (LocalTyping enums ctx (projectPath (List.replicate n 0)
+        (.field (fork (forkPower n e)) 0)) u ↔ LocalTyping enums ctx e u)
+    exact (project_path_congr enums ctx (List.replicate n 0)
+      (fun v => fork_select enums ctx (forkPower n e) v) u).trans ih
+
+#print axioms field_congr_producer
+#print axioms select_nested_forks
+
+private def HasVariableSlot (ctx : List Binding) : Expr → Prop
+  | .var k => ∃ bound, ctx[k]? = some bound
+  | _ => True
+
+private theorem typed_variable_slot {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    HasVariableSlot ctx e := by
+  apply LocalTyping.rec (motive_1 := fun scope src {_} _ _ => HasVariableSlot scope src)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case var => intro p ctx index binding t found inst ih; exact ⟨binding,found⟩
+  case subsume => intro _ _ _ _ _ _ ih; exact ih
+  case check => intro _ _ _ _ _ _ ih; exact ih
+
+/-- A hidden occurrence of an already-visible label still has to
+type-check; removing it instead of retaining an erased guard is unsound. -/
+theorem deleting_hidden_check_is_wrong :
+    LocalTyping [] [] (.lit (.int 1)) (.int : MonoTy) ∧
+    ¬ LocalTyping [] [] (.field (.record [(7,.lit (.int 1)),(7,.var 0)]) 7) (.int : MonoTy) := by
+  refine ⟨LocalTyping.lit,?_⟩
+  intro typed
+  obtain ⟨⟨row,fields⟩,_⟩ := (literal_projection_exact [] [] _ 7 (.lit (.int 1)) rfl (.int : MonoTy)).mp typed
+  cases fields with
+  | cons _ rest =>
+    cases rest with
+    | cons h _ =>
+      obtain ⟨binding,found⟩ := typed_variable_slot h
+      cases found
+
+#print axioms deleting_hidden_check_is_wrong
+end FirstVisible747
+namespace ScopeGrowth746
+def chain : Nat → Expr → Expr
+  | 0, tail => tail
+  | n+1, tail => .letE (.record [(0,.var 0),(1,.var 0)]) (chain n tail)
+
+def peel (n : Nat) : Expr :=
+  Nat.rec (.var 0) (fun _ x => .field x 0) n
+
+mutual
+  def nodeCount : Expr → Nat
+    | .var _ | .lit _ | .ctor .. => 1
+    | .lam body => 1 + nodeCount body
+    | .field body _ => 1 + nodeCount body
+    | .letE a b | .app a b => 1 + nodeCount a + nodeCount b
+    | .record fs => 1 + rowCount fs
+    | .caseE src arms => 1 + nodeCount src + armCount arms
+  termination_by structural e => e
+  def rowCount : List (Nat × Expr) → Nat
+    | [] => 0
+    | (_,e)::rest => nodeCount e + rowCount rest
+  termination_by structural fs => fs
+  def armCount : List (Pattern × Expr) → Nat
+    | [] => 0
+    | (_,e)::rest => nodeCount e + armCount rest
+  termination_by structural arms => arms
+end
+
+def fork (e : Expr) : Expr := .record [(0,e),(1,e)]
+def peelFrom : Nat → Expr → Expr
+  | 0, e => e
+  | n+1, e => .field (peelFrom n e) 0
+
+def normal : Nat → Nat → Expr → Expr
+  | 0, levels, a => peelFrom levels a
+  | n+1, levels, a =>
+    BoundedValueLet.guarded (fork a) (normal n levels (fork a))
+
+abbrev sp := InlineCopy.spliceMode true
+
+theorem splice_peel (a x b : Expr) (arity levels : Nat)
+    (h : sp arity 0 x a = some b) :
+    sp arity 0 x (peelFrom levels a) = some (peelFrom levels b) := by
+  induction levels with
+  | zero => exact h
+  | succ k ih => simp [peelFrom,sp,InlineCopy.spliceMode,ih]
+
+theorem splice_fork (a x b : Expr) (arity : Nat)
+    (h : sp arity 0 x a = some b) :
+    sp arity 0 x (fork a) = some (fork b) := by
+  simp [fork,sp,InlineCopy.spliceMode,InlineCopy.spliceRowsMode,h]
+
+theorem splice_guard (arity : Nat) (x v t w z : Expr)
+    (hv : sp arity 0 x v = some w)
+    (hb : sp arity 0 x t = some z) :
+    sp arity 0 x (BoundedValueLet.guarded v t) = some (BoundedValueLet.guarded w z) := by
+  simp [BoundedValueLet.guarded,sp,InlineCopy.spliceMode,InlineCopy.spliceArmsMode,
+    InlineCopy.raiseMany,AliasScope.binderCount,hv,hb]
+
+theorem splice_normal (n levels arity : Nat) (a x b : Expr)
+    (h : sp arity 0 x a = some b) :
+    sp arity 0 x (normal n levels a) = some (normal n levels b) := by
+  induction n generalizing a b with
+  | zero => exact splice_peel _ _ _ _ _ h
+  | succ k ih =>
+    have f := splice_fork a x b arity h
+    exact splice_guard _ _ _ _ _ _ f (ih _ _ f)
+
+theorem lower_chain (n levels arity : Nat) :
+    BoundedValueLet.lowerLeading arity (chain n (peelFrom levels (.var 0))) =
+      normal n levels (.var 0) := by
+  induction n generalizing arity with
+  | zero =>
+    cases levels <;> rfl
+  | succ n ih =>
+    rw [chain,BoundedValueLet.lowerLeading]
+    have e : (fork (.var 0)).isValue = true := rfl
+    change (if (fork (.var 0)).isValue then
+      match sp arity 0 (fork (.var 0))
+          (BoundedValueLet.lowerLeading (arity+1) (chain n (peelFrom levels (.var 0)))) with
+      | some t => BoundedValueLet.guarded (fork (.var 0)) t
+      | none => .letE (fork (.var 0)) (chain n (peelFrom levels (.var 0)))
+      else .letE (fork (.var 0)) (chain n (peelFrom levels (.var 0)))) = _
+    rw [ih,ite_eq_left e]
+    have read : sp arity 0 (fork (.var 0)) (.var 0) = some (fork (.var 0)) := rfl
+    rw [splice_normal _ _ _ _ _ _ read]
+    rfl
+
+theorem count_peel (k : Nat) (a : Expr) : nodeCount (peelFrom k a) = k+nodeCount a := by
+  induction k with
+  | zero => simp [peelFrom]
+  | succ k ih => simp only [peelFrom,nodeCount,ih]; omega
+
+theorem count_chain (n : Nat) (a : Expr) : nodeCount (chain n a) = 4*n+nodeCount a := by
+  induction n with
+  | zero => simp [chain]
+  | succ n ih =>
+    simp only [chain,nodeCount,rowCount,ih]
+    omega
+
+theorem normal_large (n levels : Nat) (a : Expr) :
+    2^n * nodeCount a ≤ nodeCount (normal n levels a) := by
+  induction n generalizing a with
+  | zero =>
+    simp only [normal,Nat.pow_zero,Nat.one_mul,count_peel]
+    omega
+  | succ n ih =>
+    have forkCount : 2 * nodeCount a ≤ nodeCount (fork a) := by
+      simp only [fork,nodeCount,rowCount]
+      omega
+    have bound := Nat.mul_le_mul_left (2^n) forkCount
+    have smaller := ih (fork a)
+    simp only [normal,BoundedValueLet.guarded,nodeCount,armCount,Nat.add_zero]
+    rw [Nat.pow_succ,Nat.mul_assoc]
+    omega
+
+/-- Well-scoped values only, and the result uses just one projected leaf.
+The linear source can still cause exponential expansion of its guards. -/
+theorem exponential (n : Nat) :
+    nodeCount (chain n (peelFrom n (.var 0))) = 5*n+1 ∧
+      2^n ≤ nodeCount (BoundedValueLet.lowerLeading 1 (chain n (peelFrom n (.var 0)))) := by
+  constructor
+  · rw [count_chain,count_peel]
+    change 4*n+(n+1) = 5*n+1
+    omega
+  · rw [lower_chain]
+    simpa only [nodeCount,Nat.mul_one] using normal_large n n (.var 0)
+
+def binary : MonoTy → MonoTy := fun t => .record (.cons 0 t (.cons 1 t .nil))
+def repeated : Nat → MonoTy → MonoTy
+  | 0,t => t
+  | k+1,t => binary (repeated k t)
+
+private theorem project0 (t : MonoTy) {ctx : List Binding} {e : Expr}
+    (h : LocalTyping [] ctx e (binary t)) : LocalTyping [] ctx (.field e 0) t :=
+  LocalTyping.field (LocalTyping.subsume h (RecordOrder.singletonProjection _ 0 t rfl))
+
+theorem peel_from_project (n : Nat) (e : Expr) :
+    peelFrom n (.field e 0) = .field (peelFrom n e) 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [peelFrom,ih]
+
+theorem peel_typed (n : Nat) (ctx : List Binding) (e : Expr) (out : MonoTy)
+    (source : LocalTyping [] ctx e (repeated n out)) :
+    LocalTyping [] ctx (peelFrom n e) out := by
+  induction n generalizing e with
+  | zero => exact source
+  | succ n ih =>
+    rw [peelFrom,← peel_from_project]
+    exact ih _ (project0 _ source)
+
+theorem chain_typed (n k : Nat) (ctx : List Binding) (out : MonoTy)
+    (first : LocalTyping [] ctx (.var 0) (repeated k out)) :
+    LocalTyping [] ctx (chain n (peelFrom (k+n) (.var 0))) out := by
+  induction n generalizing k ctx with
+  | zero => exact peel_typed k ctx (.var 0) out first
+  | succ n ih =>
+    let v := fork (.var 0)
+    have r : LocalTyping [] ctx v (repeated (k+1) out) :=
+      LocalTyping.record (FieldsTyping.cons first (FieldsTyping.cons first FieldsTyping.nil))
+    change LocalTyping [] ctx (.letE v (chain n (peelFrom (k+(n+1)) (.var 0)))) out
+    rw [show k+(n+1) = (k+1)+n by omega]
+    exact LocalTyping.letValue (show v.isValue = true from rfl) r
+      (ih _ (.poly v ctx::ctx) (LocalTyping.var rfl (BindingTyping.poly r)))
+
+def initialEnv : Env := ⟨[],[]⟩
+def sourceProjector : Expr := .lam (.field (.var 0) 7)
+def assumedRow : AnnotationTy Empty := .record [(7,.int)]
+def projectorType : MonoTy := .arrow (assumedRow.toTy .demand) .int
+
+/-- All members of the exponentially growing normalized family are typed
+at the same finite arrow, independently of the solver. -/
+theorem growing_family_typed (n : Nat) :
+    Typing initialEnv (.letE sourceProjector (chain n (peelFrom n (.var 0)))) projectorType := by
+  have first : Typing initialEnv sourceProjector projectorType :=
+    LocalTyping.lam (LocalTyping.field (LocalTyping.var rfl (BindingTyping.parameter
+      (fun c k q => (AnnotationViews.holds_eq c k assumedRow q).mpr))))
+  have typed := chain_typed n 0 [.poly sourceProjector []] projectorType
+    (LocalTyping.var rfl (BindingTyping.poly first))
+  exact LocalTyping.letValue rfl first (by simpa [initialEnv] using typed)
+
+#print axioms growing_family_typed
+
+#print axioms exponential
+
+
+end ScopeGrowth746
+
+namespace ScopeCollapse747
+open FirstVisible747
+
+private theorem guarded_exact (enums : List EnumDecl) (ctx : List Binding)
+    (r body : Expr) (u : MonoTy) :
+    LocalTyping enums ctx (BoundedValueLet.guarded r body) u ↔
+      (∃ t : MonoTy, LocalTyping enums ctx r t) ∧ LocalTyping enums ctx body u := by
+  constructor
+  · intro typed
+    obtain ⟨src,out,producer,arms,sub⟩ := SingleCase.local_case_view r [(.wildcard,body)] u typed
+    exact ⟨⟨src,producer⟩,LocalTyping.subsume (DefaultCase.wildcard_body arms) sub⟩
+  · rintro ⟨⟨_,rhs⟩,result⟩
+    exact DefaultCase.wildcard rhs result
+
+private theorem lift_path (path : List Nat) (e : Expr) (l : Nat) :
+    projectPath path (.field e l) = projectPath (l::path) e := rfl
+
+private theorem final_project (path : List Nat) (e : Expr) (l : Nat) :
+    (.field (projectPath path e) l : Expr) = projectPath (path++[l]) e := by
+  induction path generalizing e with
+  | nil => rfl
+  | cons next tail ih => exact ih (.field e next)
+
+private theorem peel_eq_path (n : Nat) (e : Expr) :
+    ScopeGrowth746.peelFrom n e = projectPath (List.replicate n 0) e := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [ScopeGrowth746.peelFrom,ih,final_project]
+    congr 1
+    change List.replicate n 0 ++ List.replicate 1 0 = List.replicate (n+1) 0
+    exact List.replicate_append_replicate
+
+private theorem fork_step (n : Nat) (e : Expr) :
+    forkPower n (fork e) = forkPower (n+1) e := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [forkPower,ih]
+
+private theorem no_guards (enums : List EnumDecl) (ctx : List Binding)
+    (n levels : Nat) (e : Expr) (u : MonoTy)
+    (typed : LocalTyping enums ctx (ScopeGrowth746.normal n levels e) u) :
+    LocalTyping enums ctx (projectPath (List.replicate levels 0) (forkPower n e)) u := by
+  induction n generalizing e with
+  | zero =>
+    simpa only [ScopeGrowth746.normal,forkPower,peel_eq_path] using typed
+  | succ n ih =>
+    have core := ((guarded_exact enums ctx (fork e) (ScopeGrowth746.normal n levels (fork e)) u).mp typed).2
+    simpa only [fork_step] using ih (fork e) core
+
+private theorem guards_keep (enums : List EnumDecl) (ctx : List Binding)
+    (n levels : Nat) (e : Expr) (u : MonoTy)
+    (alive : ∃ v : MonoTy, LocalTyping enums ctx e v)
+    (core : LocalTyping enums ctx (projectPath (List.replicate levels 0) (forkPower n e)) u) :
+    LocalTyping enums ctx (ScopeGrowth746.normal n levels e) u := by
+  induction n generalizing e with
+  | zero => simpa only [ScopeGrowth746.normal,peel_eq_path,forkPower]
+  | succ n ih =>
+    obtain ⟨v,checked⟩ := alive
+    have together : LocalTyping enums ctx (fork e) (.record (.cons 0 v (.cons 1 v .nil))) :=
+      LocalTyping.record (.cons checked (.cons checked .nil))
+    apply DefaultCase.wildcard together
+    apply ih (fork e) ⟨_,together⟩
+    simpa only [fork_step] using core
+
+/-- The exact C746 normalizer output checks the same producer types as
+its selected leaf in this repeated-record family, not just one fixture
+type. The erased checking guards are kept in the reverse proof. -/
+theorem real_normal_family_has_same_types (enums : List EnumDecl) (ctx : List Binding)
+    (n : Nat) (e : Expr) (u : MonoTy) :
+    LocalTyping enums ctx (ScopeGrowth746.normal n n e) u ↔ LocalTyping enums ctx e u := by
+  constructor
+  · intro result
+    exact (select_nested_forks enums ctx n e u).mp (no_guards enums ctx n n e u result)
+  · intro selected
+    exact guards_keep enums ctx n n e u ⟨u,selected⟩ ((select_nested_forks enums ctx n e u).mpr selected)
+
+/-- This comparison is to the original lexical chain, not a different
+AST selected by the benchmark. It uses the existing capture-avoiding
+compiler correctness in the actual original context. -/
+theorem original_family_has_same_types (enums : List EnumDecl) (ctx : List Binding)
+    (live : AliasVariables.AllLive enums ctx) (n : Nat) (u : MonoTy) :
+    LocalTyping enums ctx (ScopeGrowth746.chain n (ScopeGrowth746.peelFrom n (.var 0))) u ↔
+      LocalTyping enums ctx (.var 0) u := by
+  have lowering := BoundedValueLet.lowerLeading_iff
+    (ScopeGrowth746.chain n (ScopeGrowth746.peelFrom n (.var 0))) enums ctx live u
+  rw [ScopeGrowth746.lower_chain] at lowering
+  exact lowering.trans (real_normal_family_has_same_types enums ctx n (.var 0) u)
+
+#print axioms real_normal_family_has_same_types
+#print axioms original_family_has_same_types
+end ScopeCollapse747
+
+===== optional strict checked scratch output: GuardAtoms747.lean =====
+'FirstVisible747.literal_projection_exact' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.fork_select' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.field_congr_producer' depends on axioms: [propext]
+'FirstVisible747.select_nested_forks' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.deleting_hidden_check_is_wrong' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.record_guard_atoms_exact' depends on axioms: [propext, Quot.sound]
+'FirstVisible747.equivalent_record_guards' depends on axioms: [propext, Quot.sound]
+
+===== replayable control/proof: GuardAtoms747.lean =====
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace FirstVisible747
+open CastExtension
+
+def firstField (key : Nat) : List (Nat × Expr) → Option Expr
+  | [] => none
+  | (l,e)::xs => if l=key then some e else firstField key xs
+
+def Fits (u : MonoTy) : {p : Polarity} → Ty Empty p → Prop
+  | .producer,t => Subtype u t
+  | .demand,t => Accepts CastTable.empty u t
+
+private def RecordLayer (enums : List EnumDecl) (ctx : List Binding) (src : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match src with
+  | .record fs => ∃ shape, FieldsTyping enums ctx fs shape ∧ Fits (.record shape) t
+  | _ => True
+
+theorem recordLayer {enums : List EnumDecl} {ctx : List Binding} {src : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx src t) :
+    RecordLayer enums ctx src t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} ty _ => RecordLayer enums scope e ty)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case record =>
+    intro scope fields ty h _
+    exact ⟨ty,h,Order.subtype_refl _⟩
+  case subsume =>
+    intro scope e u v _ low ih
+    cases e <;> try exact True.intro
+    obtain ⟨row,declared,accept⟩ := ih
+    exact ⟨row,declared,Order.subtype_trans accept low⟩
+  case check =>
+    intro scope e u d _ fit ih
+    cases e <;> try exact True.intro
+    obtain ⟨row,declared,accept⟩ := ih
+    exact ⟨row,declared,accept CastTable.empty d fit⟩
+
+private def ProjectionLayer (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (ty : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.field src l =>
+    ∃ u : MonoTy, LocalTyping enums ctx src (.record (.cons l u .nil)) ∧ Subtype u ty
+  | _,_ => True
+
+theorem projectionLayer {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {ty : Ty Empty p} (derivation : LocalTyping enums ctx e ty) :
+    ProjectionLayer enums ctx e ty := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} t _ => ProjectionLayer enums scope e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case field =>
+    intro p scope src l t actual _
+    cases p
+    · exact ⟨t,actual,Order.subtype_refl _⟩
+    · exact True.intro
+  case subsume =>
+    intro ctx e u v _ below ih
+    cases e <;> try exact True.intro
+    obtain ⟨base,source,low⟩ := ih
+    exact ⟨base,source,Order.subtype_trans low below⟩
+  case var => intro p; cases p <;> intros <;> trivial
+  case letValue => intro p; cases p <;> intros <;> trivial
+  case letMono => intro p; cases p <;> intros <;> trivial
+
+theorem read_first {enums : List EnumDecl} {ctx : List Binding}
+    {fs : List (Nat × Expr)} {row : RecordTy Empty .producer}
+    (typed : FieldsTyping enums ctx fs row) (key : Nat) {chosen : Expr}
+    (visible : firstField key fs = some chosen) :
+    ∃ u : MonoTy, fieldAt row key = some u ∧ LocalTyping enums ctx chosen u := by
+  induction fs generalizing row with
+  | nil => simp [firstField] at visible
+  | cons hd rest ih =>
+    rcases hd with ⟨label,expr⟩
+    cases typed with
+    | cons headTyped tailTyped =>
+      by_cases h : label=key
+      · simp [firstField,h] at visible
+        subst chosen
+        exact ⟨_,by simp [fieldAt,h],headTyped⟩
+      · obtain ⟨u,take,usingType⟩ := ih tailTyped (by simpa [firstField,h] using visible)
+        exact ⟨u,by simp [fieldAt,h,take],usingType⟩
+
+theorem assign_first {enums : List EnumDecl} {ctx : List Binding}
+    {fs : List (Nat × Expr)} {row : RecordTy Empty .producer}
+    (typed : FieldsTyping enums ctx fs row) (key : Nat) {chosen : Expr}
+    (visible : firstField key fs = some chosen) (u : MonoTy)
+    (newType : LocalTyping enums ctx chosen u) :
+    ∃ revised, FieldsTyping enums ctx fs revised ∧ fieldAt revised key = some u := by
+  induction fs generalizing row with
+  | nil => simp [firstField] at visible
+  | cons hd rest ih =>
+    rcases hd with ⟨label,expr⟩
+    cases typed with
+    | cons headTyped tailTyped =>
+      by_cases h : label=key
+      · simp [firstField,h] at visible
+        subst chosen
+        exact ⟨_,.cons newType tailTyped,by simp [fieldAt,h]⟩
+      · obtain ⟨r,checked,read⟩ := ih tailTyped (by simpa [firstField,h] using visible)
+        exact ⟨_,.cons headTyped checked,by simp [fieldAt,h,read]⟩
+
+/-- A projected written record checks all fields, including nonvisible
+duplicates. Its *result* depends only on the first visible field and its
+own type in the same capture context. A demanded result still needs a
+real producer witness of the selected value. -/
+theorem literal_projection_exact (enums : List EnumDecl) (ctx : List Binding)
+    (fs : List (Nat × Expr)) (key : Nat) (chosen : Expr)
+    (visible : firstField key fs = some chosen) {p : Polarity} (claim : Ty Empty p) :
+    LocalTyping enums ctx (.field (.record fs) key) claim ↔
+      (∃ row, FieldsTyping enums ctx fs row) ∧
+      (∃ u : MonoTy, LocalTyping enums ctx chosen u ∧ Fits u claim) := by
+  constructor
+  · intro typed
+    cases p with
+    | producer =>
+      obtain ⟨initial,source,low⟩ := projectionLayer typed
+      obtain ⟨row,hasAll,sub⟩ := recordLayer source
+      obtain ⟨u,select,output⟩ := read_first hasAll key visible
+      exact ⟨⟨row,hasAll⟩,⟨u,output,Order.subtype_trans (Records.subtype_of_field select sub) low⟩⟩
+    | demand =>
+      have source := (FieldDemand.field_demand_iff enums ctx (.record fs) key claim).mp typed
+      obtain ⟨row,hasAll,sub⟩ := recordLayer source
+      obtain ⟨u,select,output⟩ := read_first hasAll key visible
+      obtain ⟨w,find,fit⟩ := (RecordOrder.record_acceptance _ _ _).mp sub key claim (by simp [fieldAt])
+      have eq : u=w := Option.some.inj (select.symm.trans find)
+      subst w
+      exact ⟨⟨row,hasAll⟩,⟨u,output,fit⟩⟩
+  · rintro ⟨⟨row,hasAll⟩,⟨u,own,ready⟩⟩
+    obtain ⟨revised,all,selected⟩ := assign_first hasAll key visible u own
+    have returned : LocalTyping enums ctx (.field (.record fs) key) u :=
+      LocalTyping.field (LocalTyping.subsume (LocalTyping.record all)
+        (RecordOrder.singletonProjection revised key u selected))
+    cases p with
+    | producer => exact LocalTyping.subsume returned ready
+    | demand => exact LocalTyping.check returned ready
+
+def fork (e : Expr) : Expr := .record [(0,e),(1,e)]
+
+theorem fork_select (enums : List EnumDecl) (ctx : List Binding) (e : Expr) (target : MonoTy) :
+    LocalTyping enums ctx (.field (fork e) 0) target ↔ LocalTyping enums ctx e target := by
+  change LocalTyping enums ctx (.field (.record [(0,e),(1,e)]) 0) target ↔ _
+  rw [literal_projection_exact enums ctx _ 0 e rfl]
+  constructor
+  · rintro ⟨_,⟨u,h,below⟩⟩
+    exact LocalTyping.subsume h below
+  · intro checked
+    exact ⟨⟨_,FieldsTyping.cons checked (FieldsTyping.cons checked FieldsTyping.nil)⟩,
+      ⟨target,checked,Order.subtype_refl _⟩⟩
+
+#print axioms literal_projection_exact
+#print axioms fork_select
+
+theorem field_congr_producer (enums : List EnumDecl) (ctx : List Binding)
+    {before after : Expr} (same : ∀ t : MonoTy, LocalTyping enums ctx before t ↔ LocalTyping enums ctx after t)
+    (label : Nat) (u : MonoTy) :
+    LocalTyping enums ctx (.field before label) u ↔ LocalTyping enums ctx (.field after label) u := by
+  constructor
+  · intro original
+    obtain ⟨v,visible,sub⟩ := projectionLayer original
+    exact LocalTyping.subsume (LocalTyping.field ((same _).mp visible)) sub
+  · intro original
+    obtain ⟨v,visible,sub⟩ := projectionLayer original
+    exact LocalTyping.subsume (LocalTyping.field ((same _).mpr visible)) sub
+
+def projectPath : List Nat → Expr → Expr
+  | [],base => base
+  | next::rest,base => projectPath rest (.field base next)
+
+theorem project_path_congr (enums : List EnumDecl) (ctx : List Binding)
+    (path : List Nat) {before after : Expr}
+    (same : ∀ t : MonoTy, LocalTyping enums ctx before t ↔ LocalTyping enums ctx after t)
+    (u : MonoTy) :
+    LocalTyping enums ctx (projectPath path before) u ↔ LocalTyping enums ctx (projectPath path after) u := by
+  induction path generalizing before after with
+  | nil => exact same u
+  | cons head rest ih => exact ih (field_congr_producer enums ctx same head)
+
+def forkPower : Nat → Expr → Expr
+  | 0,e => e
+  | n+1,e => fork (forkPower n e)
+
+/-- The C746 kind of fully expanded duplicated record has exactly the
+same producer typings after its whole selected path as the leaf. This
+is a semantic identity, not a claim that today's evaluator skips copies. -/
+theorem select_nested_forks (enums : List EnumDecl) (ctx : List Binding)
+    (n : Nat) (e : Expr) (u : MonoTy) :
+    LocalTyping enums ctx (projectPath (List.replicate n 0) (forkPower n e)) u ↔
+      LocalTyping enums ctx e u := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    change (LocalTyping enums ctx (projectPath (List.replicate n 0)
+        (.field (fork (forkPower n e)) 0)) u ↔ LocalTyping enums ctx e u)
+    exact (project_path_congr enums ctx (List.replicate n 0)
+      (fun v => fork_select enums ctx (forkPower n e) v) u).trans ih
+
+#print axioms field_congr_producer
+#print axioms select_nested_forks
+
+private def HasVariableSlot (ctx : List Binding) : Expr → Prop
+  | .var k => ∃ bound, ctx[k]? = some bound
+  | _ => True
+
+private theorem typed_variable_slot {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    HasVariableSlot ctx e := by
+  apply LocalTyping.rec (motive_1 := fun scope src {_} _ _ => HasVariableSlot scope src)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
+  all_goals try (intros; exact True.intro)
+  case var => intro p ctx index binding t found inst ih; exact ⟨binding,found⟩
+  case subsume => intro _ _ _ _ _ _ ih; exact ih
+  case check => intro _ _ _ _ _ _ ih; exact ih
+
+/-- A hidden occurrence of an already-visible label still has to
+type-check; removing it instead of retaining an erased guard is unsound. -/
+theorem deleting_hidden_check_is_wrong :
+    LocalTyping [] [] (.lit (.int 1)) (.int : MonoTy) ∧
+    ¬ LocalTyping [] [] (.field (.record [(7,.lit (.int 1)),(7,.var 0)]) 7) (.int : MonoTy) := by
+  refine ⟨LocalTyping.lit,?_⟩
+  intro typed
+  obtain ⟨⟨row,fields⟩,_⟩ := (literal_projection_exact [] [] _ 7 (.lit (.int 1)) rfl (.int : MonoTy)).mp typed
+  cases fields with
+  | cons _ rest =>
+    cases rest with
+    | cons h _ =>
+      obtain ⟨binding,found⟩ := typed_variable_slot h
+      cases found
+
+#print axioms deleting_hidden_check_is_wrong
+
+abbrev Live (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :=
+  ∃ t : MonoTy, LocalTyping enums ctx e t
+
+mutual
+  def guardAtoms : Expr → List Expr
+    | .record fs => guardRows fs
+    | atom => [atom]
+  termination_by structural e => e
+
+  def guardRows : List (Nat × Expr) → List Expr
+    | [] => []
+    | (_,child)::tail => guardAtoms child ++ guardRows tail
+  termination_by structural fs => fs
+end
+
+/-- When only liveness of a written record is needed, its constructor
+introduces no shared output requirement: every child just needs one
+producer in the original context. Do not apply this equation to a
+monomorphic computed expression, an application, or a lambda's body. -/
+theorem record_guard_atoms_exact (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :
+    Live enums ctx e ↔ ∀ atom ∈ guardAtoms e, Live enums ctx atom := by
+  apply Expr.rec
+    (motive_1 := fun e => Live enums ctx e ↔ ∀ atom ∈ guardAtoms e, Live enums ctx atom)
+    (motive_2 := fun fs => (∃ row, FieldsTyping enums ctx fs row) ↔
+      ∀ atom ∈ guardRows fs, Live enums ctx atom)
+    (motive_3 := fun _ => True)
+    (motive_4 := fun pair => Live enums ctx pair.2 ↔ ∀ atom ∈ guardAtoms pair.2, Live enums ctx atom)
+    (motive_5 := fun _ => True) (t := e)
+  all_goals try (intros; exact True.intro)
+  case record =>
+    intro fs ih
+    refine Iff.trans ?_ ih
+    constructor
+    · rintro ⟨_,typed⟩
+      obtain ⟨row,fields,_⟩ := recordLayer typed
+      exact ⟨row,fields⟩
+    · rintro ⟨row,fields⟩
+      exact ⟨.record row,LocalTyping.record fields⟩
+  case nil => simp [guardRows]; exact ⟨.nil,.nil⟩
+  case cons =>
+    intro hd rest hIH tIH
+    obtain ⟨label,child⟩ := hd
+    constructor
+    · rintro ⟨row,fields⟩ atom member
+      cases fields with
+      | cons h t =>
+        rcases List.mem_append.mp member with inHead | inTail
+        · exact hIH.mp ⟨_,h⟩ atom inHead
+        · exact tIH.mp ⟨_,t⟩ atom inTail
+    · intro all
+      obtain ⟨u,first⟩ := hIH.mpr (fun atom seen => all atom (List.mem_append_left _ seen))
+      obtain ⟨later,ready⟩ := tIH.mpr (fun atom seen => all atom (List.mem_append_right _ seen))
+      exact ⟨.cons label u later,.cons first ready⟩
+  case mk => intro _ _ ih; exact ih
+  all_goals intros <;> simp [guardAtoms]
+
+theorem equivalent_record_guards (enums : List EnumDecl) (ctx : List Binding) (p q : Expr)
+    (same : ∀ a, a ∈ guardAtoms p ↔ a ∈ guardAtoms q) :
+    Live enums ctx p ↔ Live enums ctx q := by
+  rw [record_guard_atoms_exact enums ctx p,record_guard_atoms_exact enums ctx q]
+  exact ⟨fun trueP a seen => trueP a ((same a).mpr seen),
+    fun trueQ a seen => trueQ a ((same a).mp seen)⟩
+
+#print axioms record_guard_atoms_exact
+#print axioms equivalent_record_guards
+end FirstVisible747
+
+===== optional strict checked scratch output: OmegaCallOnly747.lean =====
+(none, false)
+'Omega747.body_makes_any_admissible_argument_self_callable' depends on axioms: [propext, Quot.sound]
+'Omega747.omega_typable_iff_finite_self_argument' depends on axioms: [propext, Quot.sound]
+'Omega747.self_argument_closes_written_domains' depends on axioms: [propext, Quot.sound]
+'Omega747.bottom_call_only_cannot_type_self' depends on axioms: [propext, Quot.sound]
+'Omega747.self_acceptance_forces_nonbottom_written_domain' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== replayable control/proof: OmegaCallOnly747.lean =====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+namespace Omega747
+
+def self : Expr := .lam (.app (.var 0) (.var 0))
+def term : Expr := .app self self
+def env : Env := ⟨[],[]⟩
+
+private def LambdaView (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.lam body =>
+    ∃ d : Demand, ∃ u : MonoTy, LocalTyping enums (.parameter d::ctx) body u ∧ Subtype (.arrow d u) t
+  | _,_ => True
+
+private theorem lambda_view {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx e t) :
+    LambdaView enums ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} type _ => LambdaView enums scope e type)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case lam => intro _ d u e typed _; exact ⟨d,u,typed,Order.subtype_refl _⟩
+  case subsume =>
+    intro scope e t u _ below ih
+    cases e <;> try exact True.intro
+    obtain ⟨d,r,typed,sub⟩ := ih
+    exact ⟨d,r,typed,Order.subtype_trans sub below⟩
+  case var => intro p; cases p <;> intros <;> trivial
+  case letValue => intro p; cases p <;> intros <;> trivial
+  case letMono => intro p; cases p <;> intros <;> trivial
+  case field => intro p; cases p <;> intros <;> trivial
+
+private def ApplicationView (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.app fn arg =>
+    ∃ d : Demand, ∃ u : MonoTy, LocalTyping enums ctx fn (.arrow d u : MonoTy) ∧
+      LocalTyping enums ctx arg d ∧ Subtype u t
+  | _,_ => True
+
+private theorem app_view {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx e t) :
+    ApplicationView enums ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} t _ => ApplicationView enums scope e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case app => intro _ f arg d u fn a _ _; exact ⟨d,u,fn,a,Order.subtype_refl _⟩
+  case subsume =>
+    intro scope e u v _ below ih
+    cases e <;> try exact True.intro
+    obtain ⟨d,r,head,arg,sub⟩ := ih
+    exact ⟨d,r,head,arg,Order.subtype_trans sub below⟩
+  case var => intro p; cases p <;> intros <;> trivial
+  case letValue => intro p; cases p <;> intros <;> trivial
+  case letMono => intro p; cases p <;> intros <;> trivial
+  case field => intro p; cases p <;> intros <;> trivial
+
+private def PreservesChecks (value : MonoTy) : {p : Polarity} → Ty Empty p → Prop
+  | .producer,t => ∀ need, Accepts CastTable.empty t need → Accepts CastTable.empty value need
+  | .demand,d => Accepts CastTable.empty value d
+
+private def VariableView (ctx : List Binding) (e : Expr) {p : Polarity} (t : Ty Empty p) : Prop :=
+  e = .var 0 → ∀ d, ctx = [.parameter d] →
+      ∀ v, Accepts CastTable.empty v d → PreservesChecks v t
+
+private theorem variable_view {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (derivation : LocalTyping enums ctx e t) :
+    VariableView ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun scope e {_} t _ => VariableView scope e t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := derivation)
+  all_goals try (intros; exact True.intro)
+  case var =>
+    intro p scope i b t found raw _ same d agrees v fit
+    cases same
+    subst scope
+    simp at found
+    subst b
+    cases raw with
+    | parameter promise =>
+      cases p with
+      | producer => exact fun need allow k q hit => fit k q (promise _ k q (allow k q hit))
+      | demand => exact fun k q hit => fit k q (promise _ k q hit)
+  case subsume =>
+    intro scope e u v _ below ih same d agrees arg fits need accepted
+    exact ih same d agrees arg fits need (below _ _ accepted)
+  case check =>
+    intro scope e u need _ below ih same d agrees arg fits
+    exact ih same d agrees arg fits need below
+  all_goals
+    simp [VariableView]
+
+theorem body_makes_any_admissible_argument_self_callable (enums : List EnumDecl)
+    (domain : Demand) (output value : MonoTy)
+    (body : LocalTyping enums [.parameter domain] (.app (.var 0) (.var 0)) output)
+    (argument : Accepts CastTable.empty value domain) :
+    Accepts CastTable.empty value (.arrow value .any) := by
+  obtain ⟨d,u,f,a,_⟩ := app_view body
+  have acceptV : Accepts CastTable.empty value d := variable_view a rfl domain rfl value argument
+  have ordinary := FunctionOrder.arrow_accepts_intro CastTable.empty d u value .any
+    acceptV (FunctionOrder.acceptsAny _ _)
+  exact variable_view f rfl domain rfl value argument (.arrow value .any) ordinary
+
+theorem arrow_accepts_its_test_argument (d : Demand) (r p : MonoTy)
+    (callable : Accepts CastTable.empty (.arrow d r) (.arrow p .any)) :
+    Accepts CastTable.empty p d := by
+  intro k q wants
+  have guaranteed : (.call p .trivial : Probe).holdsAt CastTable.empty (k+1)
+      (.arrow p .any : Demand) := by
+    exact ⟨fun _ test => test,True.intro⟩
+  exact (callable (k+1) (.call p .trivial) guaranteed).1 q wants
+
+/-- The two open instances in a derivation of Ω can be merged to one
+exact self-lambda arrow, but only if that finite producer meets its
+own input requirement. This does not assume recursive types and
+does not decide whether such a finite arrow exists. -/
+theorem omega_typable_iff_finite_self_argument :
+    (∃ r, Typing env term r) ↔
+      ∃ d : Demand, ∃ r : MonoTy, Typing env self (.arrow d r) ∧
+        Accepts CastTable.empty (.arrow d r) d := by
+  constructor
+  · rintro ⟨_,typed⟩
+    obtain ⟨appD,appR,haveFn,haveArg,_⟩ := app_view typed
+    obtain ⟨leftD,leftR,leftBody,leftSub⟩ := lambda_view haveFn
+    obtain ⟨value,typedValue,chosen⟩ :=
+      ApplyPrincipal.root_demand_factors env self appD haveArg
+    have takes := FunctionOrder.sub_arrow_accepts_argument leftSub chosen
+    have loops := body_makes_any_admissible_argument_self_callable env.enums leftD leftR value leftBody takes
+    obtain ⟨rightD,rightR,rightBody,rightSub⟩ := lambda_view typedValue
+    have callable := rightSub CastTable.empty (.arrow value .any) loops
+    have incoming := arrow_accepts_its_test_argument rightD rightR value callable
+    exact ⟨rightD,rightR,LocalTyping.lam rightBody,rightSub CastTable.empty rightD incoming⟩
+  · rintro ⟨d,r,typed,fit⟩
+    exact ⟨r,LocalTyping.app typed (LocalTyping.check typed fit)⟩
+
+#eval (LexicalCoverage.decideGeneratedCore env term, (Impl.infer env term).isOk)
+#print axioms body_makes_any_admissible_argument_self_callable
+#print axioms omega_typable_iff_finite_self_argument
+
+def rootCalls : Demand → List (MonoTy × Demand)
+  | .arrow a result => [(a,result)]
+  | .inter l r => rootCalls l ++ rootCalls r
+  | _ => []
+
+private def EdgeProperty (v a : MonoTy) (r : Demand) {p : Polarity} (s : Ty Empty p) : Prop :=
+  match p,s with
+  | .producer,_ => True
+  | .demand,d => Accepts CastTable.empty v d → (a,r) ∈ rootCalls d →
+      Accepts CastTable.empty v (.arrow a r)
+
+theorem accepts_root_call (d : Demand) (v : MonoTy) (needed : Accepts CastTable.empty v d)
+    (a : MonoTy) (r : Demand) (offered : (a,r) ∈ rootCalls d) :
+    Accepts CastTable.empty v (.arrow a r) := by
+  suffices all : EdgeProperty v a r d by exact all needed offered
+  apply Ty.rec (motive_1 := fun _ t => EdgeProperty v a r t)
+    (motive_2 := fun _ _ => True) (t := d)
+  case arrow =>
+    intro p input result _ _
+    cases p with
+    | producer => exact True.intro
+    | demand =>
+      intro accepted membership
+      rw [rootCalls] at membership
+      have equal : (a,r) = ((input,result) : MonoTy × Demand) :=
+        List.mem_singleton.mp membership
+      cases equal
+      exact accepted
+  case inter =>
+    intro l right atL atR accepted member
+    have h := (Order.accepts_inter_iff _ _ _ _).mp accepted
+    have relevant : (a,r) ∈ rootCalls l ++ rootCalls right := by simpa only [rootCalls] using member
+    rcases List.mem_append.mp relevant with hl | hr
+    · exact atL h.1 hl
+    · exact atR h.2 hr
+  all_goals try (intros; exact True.intro)
+  all_goals (intro p; cases p) <;> simp [EdgeProperty,rootCalls]
+
+theorem self_argument_closes_written_domains (d : Demand) (r : MonoTy)
+    (selfFits : Accepts CastTable.empty (.arrow d r) d)
+    (a : MonoTy) (out : Demand) (written : (a,out) ∈ rootCalls d) :
+    Accepts CastTable.empty a d := by
+  have arrowFits := accepts_root_call d (.arrow d r) selfFits a out written
+  intro k q test
+  have trivial : Probe.holdsAt CastTable.empty (k+1) (.arrow a out : Demand) (.call a .trivial) :=
+    ⟨fun _ obs => obs,CastExtension.triv CastTable.empty (k+1) out⟩
+  exact (arrowFits (k+1) (.call a .trivial) trivial).1 q test
+
+def BottomCallOnly : Demand → Prop
+  | .any => True
+  | .arrow x _ => x = .never
+  | .inter l r => BottomCallOnly l ∧ BottomCallOnly r
+  | _ => False
+
+def counterArrow : MonoTy := .arrow .never .never
+
+private def BottomProperty {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,t with
+  | .producer,_ => True
+  | .demand,d => BottomCallOnly d → Accepts CastTable.empty counterArrow d
+
+theorem bottom_call_probe (d : Demand) (all : BottomCallOnly d) :
+    Accepts CastTable.empty counterArrow d := by
+  suffices h : BottomProperty d by exact h all
+  apply Ty.rec (motive_1 := fun _ t => BottomProperty t) (motive_2 := fun _ _ => True) (t := d)
+  case any =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => exact fun _ => FunctionOrder.acceptsAny _ _
+  case arrow =>
+    intro p input result _ _
+    cases p with
+    | producer => exact True.intro
+    | demand =>
+      intro h
+      have eq : input = .never := by simpa only [BottomCallOnly] using h
+      subst input
+      exact FunctionOrder.arrow_accepts_intro _ _ _ _ _
+        (Order.never_accepts_all_demands _ _) (Order.never_accepts_all_demands _ _)
+  case inter =>
+    intro l r ihL ihR h
+    have both : BottomCallOnly l ∧ BottomCallOnly r := by simpa only [BottomCallOnly] using h
+    exact (Order.accepts_inter_iff _ _ _ _).mpr ⟨ihL both.1,ihR both.2⟩
+  all_goals try (intros; exact True.intro)
+  all_goals (intro p; cases p) <;> simp [BottomProperty,BottomCallOnly]
+
+theorem bottom_call_only_cannot_type_self (enums : List EnumDecl) (d : Demand) (u : MonoTy)
+    (all : BottomCallOnly d) :
+    ¬ LocalTyping enums [.parameter d] (.app (.var 0) (.var 0)) u := by
+  intro typed
+  have loop := body_makes_any_admissible_argument_self_callable enums d u counterArrow typed
+    (bottom_call_probe d all)
+  have falseCall : Accepts CastTable.empty counterArrow .never :=
+    arrow_accepts_its_test_argument .never .never counterArrow loop
+  exact falseCall 0 .int True.intro
+
+#print axioms self_argument_closes_written_domains
+#print axioms bottom_call_only_cannot_type_self
+
+def CallOnly : Demand → Prop
+  | .any | .arrow _ _ => True
+  | .inter lhs rhs => CallOnly lhs ∧ CallOnly rhs
+  | _ => False
+
+private def ArrowMatch (d : Demand) (r : MonoTy) {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,t with
+  | .producer,_ => True
+  | .demand,target => Accepts CastTable.empty (.arrow d r) target → CallOnly target
+
+theorem only_calls_of_arrow (d : Demand) (r : MonoTy) (target : Demand)
+    (fit : Accepts CastTable.empty (.arrow d r) target) : CallOnly target := by
+  suffices all : ArrowMatch d r target by exact all fit
+  apply Ty.rec (motive_1 := fun _ t => ArrowMatch d r t) (motive_2 := fun _ _ => True) (t := target)
+  case int =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .int (Or.inl rfl)
+  case bool =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .bool (Or.inl rfl)
+  case unit =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .unit (Or.inl rfl)
+  case never =>
+    intro p
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .int True.intro
+  case nominal =>
+    intro p f
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 (.nominal f) (Or.inl rfl)
+  case record =>
+    intro p f _
+    cases p with
+    | producer => exact True.intro
+    | demand => intro h; simp only [CallOnly]; exact h 0 .records True.intro
+  case inter =>
+    intro l r left right h
+    have both := (Order.accepts_inter_iff _ _ _ _).mp h
+    simp only [CallOnly]
+    exact ⟨left both.1,right both.2⟩
+  case any => intro p; cases p <;> simp [ArrowMatch,CallOnly]
+  case arrow => intro p _ _ _ _; cases p <;> simp [ArrowMatch,CallOnly]
+  case param => intro p impossible; exact nomatch impossible
+  all_goals intros <;> exact True.intro
+
+private def AllBottomProperty {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,t with
+  | .producer,_ => True
+  | .demand,d => CallOnly d →
+    (∀ a r, (a,r) ∈ rootCalls d → a = .never) → BottomCallOnly d
+
+theorem all_inputs_bottom (d : Demand) (h : CallOnly d)
+    (all : ∀ a r, (a,r) ∈ rootCalls d → a = .never) : BottomCallOnly d := by
+  suffices key : AllBottomProperty d by exact key h all
+  apply Ty.rec (motive_1 := fun _ t => AllBottomProperty t) (motive_2 := fun _ _ => True) (t := d)
+  case any => intro p; cases p <;> simp [AllBottomProperty,BottomCallOnly]
+  case arrow =>
+    intro p arg out _ _
+    cases p with
+    | producer => exact True.intro
+    | demand =>
+      intro _ all
+      have found : (arg,out) ∈ rootCalls (.arrow arg out) := by
+        rw [rootCalls]
+        exact List.mem_cons_self
+      rw [BottomCallOnly]
+      exact all arg out found
+  case inter =>
+    intro l r left right shape all
+    have both : CallOnly l ∧ CallOnly r := by simpa only [CallOnly] using shape
+    rw [BottomCallOnly]
+    refine ⟨left both.1 (fun a d used => all a d ?_),right both.2 (fun a d used => all a d ?_)⟩
+    · rw [rootCalls]
+      exact List.mem_append_left _ used
+    · rw [rootCalls]
+      exact List.mem_append_right _ used
+  all_goals try (intros; exact True.intro)
+  all_goals (intro p; cases p) <;> simp [AllBottomProperty,CallOnly]
+
+/-- A candidate exact finite self arrow for Ω has a nonbottom domain
+that is actually written below one of its root call demands, and
+every such authored argument itself satisfies the whole left domain. -/
+theorem self_acceptance_forces_nonbottom_written_domain (d : Demand) (r : MonoTy)
+    (body : LocalTyping [] [.parameter d] (.app (.var 0) (.var 0)) r)
+    (fit : Accepts CastTable.empty (.arrow d r) d) :
+    ∃ a : MonoTy, ∃ out : Demand, (a,out) ∈ rootCalls d ∧ a ≠ .never ∧
+      Accepts CastTable.empty a d := by
+  apply Classical.byContradiction
+  intro no
+  have each (a : MonoTy) (out : Demand) (atCall : (a,out) ∈ rootCalls d) : a = .never :=
+    Classical.byContradiction (fun notBottom => no
+      ⟨a,out,atCall,notBottom,self_argument_closes_written_domains d r fit a out atCall⟩)
+  exact bottom_call_only_cannot_type_self [] d r (all_inputs_bottom d (only_calls_of_arrow d r d fit) each) body
+
+#print axioms self_acceptance_forces_nonbottom_written_domain
+end Omega747
+
+===== optional strict checked scratch output: ComponentPairs747.lean =====
+'ComponentConsensus747.conjunction' depends on axioms: [propext]
+'ComponentConsensus747.complete_of_components' depends on axioms: [propext, Classical.choice, Quot.sound]
+(784, 784, 0, 0, [])
+24
+(576, 0, 0, [])
+
+===== replayable control/proof: ComponentPairs747.lean =====
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace ComponentConsensus747
+
+open Lexical ConstraintLanguage ConstraintLanguage.ResidualComponents
+
+/-- Exact negative information dominates an undecided independent
+component; a positive result requires every component. -/
+def conjunction {α : Type} (decideOne : α → Option Bool) : List α → Option Bool
+  | [] => some true
+  | x::xs => match decideOne x with
+    | some false => some false
+    | some true => conjunction decideOne xs
+    | none => match conjunction decideOne xs with
+      | some false => some false
+      | _ => none
+termination_by structural xs => xs
+
+theorem conjunction_exact {α : Type} (sat : α → Prop) (decideOne : α → Option Bool)
+    (sound : ∀ x v, decideOne x = some v → (v = true ↔ sat x)) :
+    ∀ xs v, conjunction decideOne xs = some v → (v = true ↔ ∀ x ∈ xs, sat x) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro v h
+    have eq : true = v := Option.some.inj h
+    subst v
+    simp
+  | cons x xs ih =>
+    intro v h
+    cases hx : decideOne x with
+    | none =>
+      cases ht : conjunction decideOne xs with
+      | none => simp [conjunction,hx,ht] at h
+      | some bit =>
+        cases bit with
+        | true => simp [conjunction,hx,ht] at h
+        | false =>
+          have yes : false = v := by simpa [conjunction,hx,ht] using h
+          subst v
+          exact ⟨fun impossible => by contradiction,fun all =>
+            (ih false ht).mpr (fun y later => all y (List.mem_cons_of_mem _ later))⟩
+    | some bit =>
+      cases bit with
+      | false =>
+        have yes : false = v := by simpa [conjunction,hx] using h
+        subst v
+        exact ⟨fun impossible => by contradiction,fun all =>
+          (sound x false hx).mpr (all x List.mem_cons_self)⟩
+      | true =>
+        have front := (sound x true hx).mp rfl
+        have tail : conjunction decideOne xs = some v := by simpa [conjunction,hx] using h
+        rw [ih v tail,List.forall_mem_cons]
+        exact ⟨fun later => ⟨front,later⟩,And.right⟩
+
+def withRows (n : Nat) (rows : List (Bound (Fin n))) : Scheme :=
+  ⟨n,rows,.unit⟩
+
+theorem with_rows_exact (n : Nat) (rows : List (Bound (Fin n))) :
+    (∃ t, (withRows n rows).Instance t) ↔ SignedCut.RowsSatisfiable rows := by
+  constructor
+  · rintro ⟨_,a,good,valid,_⟩
+    exact ⟨a,good,fun b seen => by cases b <;> exact valid _ seen⟩
+  · rintro ⟨a,good,valid⟩
+    exact ⟨.unit,⟨a,good,fun b seen => by cases b <;> exact valid _ seen,rfl⟩⟩
+
+def stageOne (s : Scheme) : Option Bool :=
+  (checkWrittenOutputGraph s).orElse (fun _ => GraphNormalize.decision s)
+
+theorem stage_one_exact (s : Scheme) (v : Bool) (h : stageOne s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  cases first : checkWrittenOutputGraph s with
+  | some w =>
+    have eq : w = v := by simpa [stageOne,first] using h
+    cases eq
+    exact check_written_output_graph_exact s v first
+  | none =>
+    have second : GraphNormalize.decision s = some v := by simpa [stageOne,first] using h
+    cases v with
+    | true => exact ⟨fun _ => GraphNormalize.yes_has_model s second,fun _ => rfl⟩
+    | false => exact ⟨fun nope => by contradiction,fun model =>
+      False.elim (GraphNormalize.no_has_no_model s second model)⟩
+
+def forRows (n : Nat) (rows : List (Bound (Fin n))) : Option Bool :=
+  if rows.isEmpty then some true else stageOne (withRows n rows)
+
+theorem for_rows_exact (n : Nat) (rows : List (Bound (Fin n))) (v : Bool)
+    (h : forRows n rows = some v) : v = true ↔ SignedCut.RowsSatisfiable rows := by
+  cases rows with
+  | nil =>
+    have eq : true = v := Option.some.inj h
+    subst v
+    exact ⟨fun _ => ⟨fun _ _ => .any,Intro.anyCompatible,by simp⟩,fun _ => rfl⟩
+  | cons x xs =>
+    have next : stageOne (withRows n (x::xs)) = some v := h
+    exact (stage_one_exact _ _ next).trans (with_rows_exact n (x::xs))
+
+def componentDecision (s : Scheme) : Option Bool :=
+  if checkClosedRemainder s.bounds then
+    conjunction (forRows s.parameters) (factorAll s.bounds).factors
+  else some false
+
+theorem complete_of_components (s : Scheme) (v : Bool) (h : componentDecision s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  have same : (∃ t, s.Instance t) ↔ SignedCut.RowsSatisfiable s.bounds := by
+    constructor
+    · rintro ⟨_,a,good,all,_⟩
+      exact ⟨a,good,fun b seen => by cases b <;> exact all _ seen⟩
+    · rintro ⟨a,good,all⟩
+      exact ⟨s.body.subst a,⟨a,good,fun b seen => by cases b <;> exact all _ seen,rfl⟩⟩
+  rw [same,factor_all_with_closed_decision]
+  unfold componentDecision at h
+  split at h
+  · rename_i closed
+    simp only [closed,true_and]
+    exact conjunction_exact SignedCut.RowsSatisfiable (forRows s.parameters)
+      (for_rows_exact s.parameters) _ _ h
+  · rename_i no
+    have eq : false = v := Option.some.inj h
+    subst v
+    exact ⟨fun impossible => by contradiction,fun good => False.elim (no good.1)⟩
+
+#print axioms conjunction
+#print axioms complete_of_components
+
+def tiny : List MonoTy :=
+  [.int,.bool,.unit,.any,.never,.record .nil,.record (.cons 7 .int .nil),
+   .record (.cons 7 .bool (.cons 8 .int .nil))]
+def tinyIn : List Demand :=
+  [.int,.bool,.any,.never,.record (.cons 7 .int .nil),
+   .arrow .int .unit,.arrow .bool .unit,
+   .inter (.arrow .int .unit) (.arrow .bool .unit),
+   .inter (.record (.cons 7 .int .nil)) (.record (.cons 8 .bool .nil))]
+def pool : List MonoTy :=
+  tiny ++ tinyIn.flatMap (fun d => [.arrow d .unit,.arrow d (.record (.cons 7 .int .nil))])
+  ++ [.union .int .bool,.union (.arrow .int .int) (.arrow .bool .int)]
+def closedRow (a b : MonoTy) : Scheme :=
+  withRows 0 [.subtype (MonomorphicCtor.liftClosed a) (MonomorphicCtor.liftClosed b)]
+
+def compare : Nat × Nat × Nat × Nat × List (Nat × Nat × Option Bool) := Id.run do
+  let mut n : Nat := 0
+  let mut decided : Nat := 0
+  let mut fixed : Nat := 0
+  let mut loss : Nat := 0
+  let mut sample : List (Nat × Nat × Option Bool) := []
+  for (i,a) in pool.zipIdx.map (fun (x,i) => (i,x)) do
+    for (j,b) in pool.zipIdx.map (fun (x,i) => (i,x)) do
+      let s := closedRow a b
+      let old := stageOne s
+      let new := componentDecision s
+      n := n+1
+      if old.isSome then decided := decided+1
+      if old.isNone && new.isSome then
+        fixed := fixed+1
+        if sample.length < 8 then sample := (i,j,new)::sample
+      if old.isSome && old != new then loss := loss+1
+  return (n,decided,fixed,loss,sample.reverse)
+
+#eval compare
+
+def env : Env := ⟨[],[]⟩
+def idExpr : Expr := .lam (.var 0)
+def proj : Expr := .lam (.field (.var 0) 7)
+def self : Expr := .lam (.app (.var 0) (.var 0))
+def bi : Expr := .lam (.record [(7,.var 0),(8,.var 0)])
+def applyLit : Expr := .lam (.app (.var 0) (.lit (.int 0)))
+def twice : Expr := .lam (.lam (.app (.var 1) (.app (.var 1) (.var 0))))
+def recArg : Expr := .record [(7,.lit (.int 1)),(8,.lit (.bool false))]
+def seeds : List Expr :=
+  let fs := [idExpr,proj,self,bi,applyLit,twice]
+  fs ++ fs.flatMap (fun f => [recArg,idExpr,proj,bi,.lit (.int 0)].map (.app f))
+
+def admitted : List Expr := seeds.filter (fun e =>
+  ((Lexical.generateCore env e).bind stageOne) == some true)
+
+def pairExpr (x y : Expr) : Expr := .lam (.record [(0,x),(1,y)])
+
+def comparePairs : Nat × Nat × Nat × List (Nat × Nat × Option Bool) := Id.run do
+  let mut count : Nat := 0
+  let mut miss : Nat := 0
+  let mut improve : Nat := 0
+  let mut examples : List (Nat × Nat × Option Bool) := []
+  let labelled := admitted.zipIdx
+  for (x,i) in labelled do
+    for (y,j) in labelled do
+      count := count+1
+      match Lexical.generateCore env (pairExpr x y) with
+      | none => pure ()
+      | some s =>
+        match stageOne s with
+        | none =>
+          miss := miss+1
+          let exactResult := componentDecision s
+          if exactResult.isSome then
+            improve := improve+1
+            if examples.length < 8 then examples := (i,j,exactResult)::examples
+        | some _ => pure ()
+  return (count,miss,improve,examples.reverse)
+
+#eval admitted.length
+#eval comparePairs
+end ComponentConsensus747
+
