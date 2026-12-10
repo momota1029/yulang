@@ -1,0 +1,137 @@
+C749 verification record; Lean 4.35.0, eb6cafb7290e8bd5f2937522d8d804f58f02bafc.
+Base with verified C748 code: 9bcf62ed2d27af962d84370123192d6907948218.
+Exact C749 code snapshot: 1b50289c28baf0da0d892794e527043a3e525fac.
+Verified repository readback: all 175 tracked goal blobs, exactly the 6 source replacements shown below, no added or removed goal blobs. Fixed goal.Spec, Main, Impl and build configuration, original statement and sorry unchanged. No new Lean module.
+Focus command: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal.
+Direct/aggregate commands used --trust=0 -DwarningAsError=true, testing the exact source bytes and imports. The fixed panels are byte-identical to the verified first four-module C749 candidate, and those were byte-identical to C748. Final commit comparison is exact-byte/source verification, not a cloud CI run or detached clean build of all 175 sources.
+Detached evidence: InlineGuard, InlineScopes, ExtendedRewrite and ApplyPrincipal checked independently against exact pinned C748 dependencies before focused build; GraphStructural and GraphNormalize separately strict, FiniteTypeSyntax initially same runtime structural union rule, final focused and aggregate checks used both final files.
+Fixed I-150 table:
+C280 135 yes (signed/common/direct/other = 1/75/42/17), 145 no (definite/unknown/no-packet = 136/0/9).
+C1638 693 yes (0/601/92/0), 945 no (945/0/0).
+C900 510 yes (0/418/92/0), 390 no (390/0/0).
+292 explicitly Lean-typed compositional inputs all accepted; 18 prior Lean-typed downstream consumers rerun on final sources all accepted. Scope controls 192 positive/negative pairs, anchor and canonical lexical case checks unchanged. Fixed existing guarded checks counted 13 as in C748; no new fixed case cap.
+The per-family stress controls and audits were run as temporary audit inputs, not added as new Goal files. Proof descriptions are in the report.
+
+fixed harness: leanprover/lean4:v4.35.0
+six source blobs:
+861860fd2f1c351f0c11a037c11ced223aa7cad9  Goal/InlineGuard.lean
+e9f7a15f546ee6bd57cbcbc2fe72347fa6f5501b  Goal/InlineScopes.lean
+fe70f22ce738aa5b7665c7e4b530b40e4f6a9392  Goal/ExtendedRewrite.lean
+dda36f4fa8a7b97f492eb996ec7c5228e24058cd  Goal/ApplyPrincipal.lean
+e88ac2e9313f05109dfddb6389807173a50a2f12  Goal/GraphStructural.lean
+c9af7c6f94323cf88b5c45a7644877db554742b2  Goal/GraphNormalize.lean
+
+focused build, exit 0
+Build completed successfully (106 jobs).
+
+strict aggregate axiom audit:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.InlineGuard.reads_of_use' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.InlineGuard.value_has_producer' depends on axioms: [propext, Classical.choice]
+'Yulang.Goal.InlineGuard.exact_drop_used_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.InlineGuard.atRootUsed_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LiteralProjection.compactProjection_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.InlineGuard.underCompact_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ExtendedRewrite.run_eq_original_without_opportunity' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ExtendedRewrite.run_preserves_original_success' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_common_planned_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphStructural.existing_step_of_member' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphStructural.step_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphStructural.same_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.expand_refs' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.working_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+strict detached graph consumer, exit 0; exact final replacement GraphNormalize standalone, exit 0
+
+fixed mask gate, exit 0
+C280 byte-identical
+C1638 byte-identical
+C900 byte-identical
+RouteResolved byte-identical
+grammar byte-identical
+scopeCensus byte-identical
+composed byte-identical
+anchor byte-identical
+linear byte-identical
+neutral matches all 9 positive
+
+neutral output-graph control:
+'C749Neutral.neutral_injection_has_exact_same_instances' depends on axioms: [propext]
+(some true,
+ [("join", none),
+  ("reverse-join", none),
+  ("nested-join", none),
+  ("arrow-join", none),
+  ("edge-join", none),
+  ("record-join", none),
+  ("choice-refl", none),
+  ("arrow-refl", some true),
+  ("all-open-never", some true)])
+'C749Neutral.neutral_injection_has_exact_same_instances' depends on axioms: [propext]
+(some true,
+ [("join", some true),
+  ("reverse-join", some true),
+  ("nested-join", some true),
+  ("arrow-join", some true),
+  ("edge-join", some true),
+  ("record-join", some true),
+  ("choice-refl", some true),
+  ("arrow-refl", some true),
+  ("all-open-never", some true)])
+
+linear expansion Lean proof:
+'C749Linear.linear_normalization' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C749Linear.linear_shape_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C749Linear.compiled_at_every_depth' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C749Linear.actual_if_common' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+nonduplicate exponential control, exit 0:
+[(0, 5, 3, 1),
+ (1, 15, 12, 7),
+ (2, 25, 30, 19),
+ (3, 35, 66, 43),
+ (5, 55, 282, 187),
+ (8, 85, 2298, 1531),
+ (10, 105, 9210, 6139)]
+'C749Distinct.distinct_normalization' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C749Distinct.distinct_shape_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C749Distinct.chain_typed' depends on axioms: [propext, Quot.sound]
+
+final stress (deep cases/control acceptances):
+'C749Chain.chain_typed' depends on axioms: [propext, Quot.sound]
+[(48, 389, 243, 145), (64, 517, 323, 193), (96, 773, 483, 289), (128, 1029, 643, 385)]
+[(48, true, false, true), (64, true, false, true), (96, true, false, true), (128, true, false, true)]
+[true, false, false, false, true, true]
+'Yulang.Goal.InlineGuard.reads_of_use' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.InlineGuard.exact_drop_used_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.InlineGuard.underCompact_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+anchor exact runtime and derived boundary:
+'C749Anchor.computed_no_precise_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C749Anchor.value_actual_covers_pair' depends on axioms: [propext, Classical.choice, Quot.sound]
+[true, true]
+'C749Anchor.poly_gets_both' depends on axioms: [propext]
+'C749Anchor.compute_loses_precise_pair' depends on axioms: [propext, Quot.sound]
+
+legacy C705 diagnostics (warnings as errors; broad job timed out afterwards):
+error: Goal/ChecksC705.lean:60:23: Application type mismatch: The argument
+error: Goal/ChecksC705.lean:91:30: Application type mismatch: The argument
+error: Goal/ChecksC705.lean:123:28: Application type mismatch: The argument
+error: Goal/ChecksC705.lean:136:26: (deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached
+
+unchanged baseline diagnostics:
+1:Goal/ChecksC705.lean:60:23: error: Application type mismatch: The argument
+9:Goal/ChecksC705.lean:91:30: error: Application type mismatch: The argument
+17:Goal/ChecksC705.lean:123:28: error: Application type mismatch: The argument
+33:Goal/ChecksC705.lean:136:26: error: (deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached
+
+Distinct-call comparison with final sources:
+n=0..10 all public infer accepted. Exact AST/slots follow 9*2^n−6, 6*2^n−5. One local run (not a guarantee): (n=5: 47 ms, 6: 136, 7: 525, 8: 2120, 9: 8700, 10: 42595).
+Selected identical-field chain: same command at n=5, C748 one sample 16,389 ms versus C749 3 ms. At n=10 21,493 vs 53 AST nodes; 31 slots new. Examined n through 128. Conditional all-n actual success only if common check is decisive.
+No claim of full legacy module pass. No theorem of full public Complete, unrestricted semantically equivalent graph decisions, runtime complexity in general, or replacement of effectful/type-constructor/interval paths.
