@@ -16651,6 +16651,469 @@ theorem check_exact {n : Nat} (s : Network n) :
 #print axioms check
 #print axioms check_exact
 
+namespace Lower
+
+/-- A reached provider at a positive vertex is required to pass every
+empty-table demand passed by the value. At a negative vertex it must
+itself be admitted. This is weaker than all-cast lower subtyping. -/
+def WeakSupply {n : Nat} (a : Assignment n) (u : Port n) (p : MonoTy) : Prop :=
+  ∀ d, HasPressure a u d → Accepts CastTable.empty p d
+
+private theorem negative_supply {n : Nat} (a : Assignment n) (i : Fin n) (p : MonoTy) :
+    WeakSupply a (neg i) p ↔ Accepts CastTable.empty p (a .demand i) := by
+  change (∀ d, HasPressure a (neg i) d → Accepts CastTable.empty p d) ↔ _
+  simp only [neg_pressure]
+  exact ⟨fun h => h _ (fun _ k => k),fun h _ means => means p h⟩
+
+private theorem supply_is_weak {n : Nat} (a : Assignment n) (u : Port n) (p : MonoTy)
+    (native : HasSupply a u p) : WeakSupply a u p := by
+  induction u using Fin.addCases with
+  | left i =>
+    rw [← show pos i = i.castAdd n from rfl, pos_supply] at native
+    intro d forced
+    rw [← show pos i = i.castAdd n from rfl, pos_pressure] at forced
+    exact native CastTable.empty d forced
+  | right i =>
+    apply (negative_supply a i p).mpr
+    change HasSupply a (neg i) p at native
+    rwa [neg_supply] at native
+
+private def reverseArcs {n : Nat} (s : Network n) : List (Port n × Port n) :=
+  (links s).map fun e => (e.edge.2,e.edge.1)
+
+private def bareArcs {n : Nat} (s : Network n) : List (Fin n × Fin n) :=
+  (links s).filterMap fun | .below i j => some (j,i) | _ => none
+
+private theorem strict_arc {n : Nat} (s : Network n) {i j : Fin n} (used : (j,i) ∈ bareArcs s) :
+    Link.below i j ∈ links s := by
+  obtain ⟨e,seen,parse⟩ := List.mem_filterMap.mp used
+  cases e <;> simp at parse
+  obtain ⟨rfl,rfl⟩ := parse
+  exact seen
+
+private theorem lift_strict {n : Nat} (s : Network n) {u v : Fin n}
+    (path : DirectReaches (fun x y => (x,y) ∈ bareArcs s) u v) :
+    DirectReaches (fun x y => (x,y) ∈ reverseArcs s) (pos u) (pos v) := by
+  induction path with
+  | reflexive i => exact .reflexive (pos i)
+  | @step i j k e _ ih =>
+    exact .step (List.mem_map.mpr ⟨.below j i,strict_arc s e,rfl⟩) ih
+
+private theorem concat_paths {n : Nat} {E : Fin n → Fin n → Prop} {i j k : Fin n}
+    (first : DirectReaches E i j) (second : DirectReaches E j k) : DirectReaches E i k := by
+  induction first with
+  | reflexive _ => exact second
+  | step edge _ ih => exact .step edge (ih second)
+
+/-- Two reachability tables use the existing finite worklist. Nominals
+are just indices in these tables, never observations of source values. -/
+def indexTable {n : Nat} (edges : List (Fin n × Fin n)) : List (Fin n × Demand) :=
+  directClosure edges (fun i => [.nominal i.val])
+
+def retainIndices {n : Nat} (table : List (Fin n × Demand)) (i : Fin n) : List (Fin n) :=
+  (List.finRange n).filter fun j => relayMarkerPresent table i (.nominal j.val)
+
+private theorem indices_exact {n : Nat} (edges : List (Fin n × Fin n)) (i j : Fin n) :
+    j ∈ retainIndices (indexTable edges) i ↔ DirectReaches (fun a b => (a,b) ∈ edges) i j := by
+  rw [retainIndices,List.mem_filter,relay_marker_present_exact]
+  simp only [List.mem_finRange,true_and]
+  have move : (i,.nominal j.val) ∈ indexTable edges ↔
+      Ty.nominal j.val ∈ directNeeds edges (fun k => [.nominal k.val]) i := by
+    constructor
+    · intro seen
+      exact List.mem_filterMap.mpr ⟨(i,.nominal j.val),seen,by simp⟩
+    · intro seen
+      obtain ⟨⟨u,v⟩,used,eq⟩ := List.mem_filterMap.mp seen
+      by_cases hit : u=i
+      · subst u
+        simp at eq
+        subst v
+        exact used
+      · simp [hit] at eq
+  rw [move,direct_needs_exact]
+  constructor
+  · rintro ⟨k,path,code⟩
+    have eq : j = k := Fin.ext (Ty.nominal.inj (List.mem_singleton.mp code))
+    rwa [eq]
+  · intro path
+    exact ⟨j,path,List.mem_singleton_self _⟩
+
+def allLower {n : Nat} (s : Network n) (state : List (Port n × Demand))
+    (u : Port n) : List MonoTy :=
+  (retainIndices state u).flatMap s.supply
+
+def strictLower {n : Nat} (s : Network n) (state : List (Fin n × Demand))
+    (i : Fin n) : List MonoTy :=
+  (retainIndices state i).flatMap fun j => s.supply (pos j)
+
+def coverOrigins {n : Nat} (s : Network n) (j : Fin n) : List (Fin n) :=
+  (links s).filterMap fun
+    | .cover k i => if i=j then some k else none
+    | _ => none
+
+private theorem cover_origins_exact {n : Nat} (s : Network n) (j k : Fin n) :
+    k ∈ coverOrigins s j ↔ Link.cover k j ∈ links s := by
+  constructor
+  · intro hit
+    obtain ⟨e,seen,found⟩ := List.mem_filterMap.mp hit
+    cases e <;> simp at found
+    rename_i exactK exactJ
+    by_cases eq : exactJ=j
+    · subst exactJ
+      simp at found
+      subst exactK
+      exact seen
+    · simp [eq] at found
+  · intro used
+    exact List.mem_filterMap.mpr ⟨.cover k j,used,by simp⟩
+
+def raisedAt {n : Nat} (s : Network n) (strict : List (Fin n × Demand)) (i : Fin n) :
+    List (Fin n) :=
+  (retainIndices strict i).flatMap (coverOrigins s)
+
+def Components {n : Nat} (s : Network n) (raw : List (Port n × Demand))
+    (strict : List (Fin n × Demand)) (i : Fin n) : List MonoTy :=
+  strictLower s strict i ++ (raisedAt s strict i).map
+    (fun j => signedCutBridge (allLower s raw (neg j)))
+
+def destination {n : Nat} (s : Network n) (raw : List (Port n × Demand))
+    (strict : List (Fin n × Demand)) : Assignment n
+  | .producer,i => joinLower (Components s raw strict i)
+  | .demand,i => signedCutDemand (allLower s raw (neg i))
+
+def construct {n : Nat} (s : Network n) : Assignment n :=
+  destination s (indexTable (reverseArcs s)) (indexTable (bareArcs s))
+
+private theorem all_lower_exact {n : Nat} (s : Network n) (u : Port n) (p : MonoTy) :
+    p ∈ allLower s (indexTable (reverseArcs s)) u ↔
+      ∃ v, DirectReaches (fun x y => (x,y) ∈ reverseArcs s) u v ∧ p ∈ s.supply v := by
+  exact (List.mem_flatMap).trans (exists_congr fun v => and_congr (indices_exact _ _ _) Iff.rfl)
+
+private theorem strict_lower_exact {n : Nat} (s : Network n) (i : Fin n) (p : MonoTy) :
+    p ∈ strictLower s (indexTable (bareArcs s)) i ↔
+      ∃ j, DirectReaches (fun x y => (x,y) ∈ bareArcs s) i j ∧ p ∈ s.supply (pos j) := by
+  exact (List.mem_flatMap).trans (exists_congr fun j => and_congr (indices_exact _ _ _) Iff.rfl)
+
+private theorem raised_exact {n : Nat} (s : Network n) (i k : Fin n) :
+    k ∈ raisedAt s (indexTable (bareArcs s)) i ↔
+      ∃ j, DirectReaches (fun x y => (x,y) ∈ bareArcs s) i j ∧ Link.cover k j ∈ links s := by
+  exact (List.mem_flatMap).trans (exists_congr fun j => and_congr (indices_exact _ _ _)
+    (cover_origins_exact _ _ _))
+
+private theorem raw_inclusion {n : Nat} (s : Network n) {u v : Port n}
+    (path : DirectReaches (fun x y => (x,y) ∈ reverseArcs s) u v)
+    {p : MonoTy} (member : p ∈ allLower s (indexTable (reverseArcs s)) v) :
+    p ∈ allLower s (indexTable (reverseArcs s)) u := by
+  obtain ⟨src,rest,seed⟩ := (all_lower_exact s _ _).mp member
+  exact (all_lower_exact s _ _).mpr ⟨src,concat_paths path rest,seed⟩
+
+private theorem direct_in_raw {n : Nat} (s : Network n) (i : Fin n) {p : MonoTy}
+    (mem : p ∈ strictLower s (indexTable (bareArcs s)) i) :
+    p ∈ allLower s (indexTable (reverseArcs s)) (pos i) := by
+  obtain ⟨j,path,seed⟩ := (strict_lower_exact _ _ _).mp mem
+  exact (all_lower_exact _ _ _).mpr ⟨pos j,lift_strict _ path,seed⟩
+
+private theorem reflected_in_raw {n : Nat} (s : Network n) (i j : Fin n)
+    (used : j ∈ raisedAt s (indexTable (bareArcs s)) i) :
+    DirectReaches (fun a b => (a,b) ∈ reverseArcs s) (pos i) (neg j) := by
+  obtain ⟨k,path,cover⟩ := (raised_exact _ _ _).mp used
+  exact concat_paths (lift_strict _ path)
+    (.step (List.mem_map.mpr ⟨.cover j k,cover,rfl⟩) (.reflexive _))
+
+private theorem native_arc {n : Nat} (s : Network n) (e : Link n) (used : e ∈ links s) :
+    (e.edge.2,e.edge.1) ∈ reverseArcs s := List.mem_map.mpr ⟨e,used,rfl⟩
+
+private theorem raw_forced {n : Nat} {s : Network n} {a : Assignment n} (m : Model s a)
+    (u : Port n) (p : MonoTy) (used : p ∈ allLower s (indexTable (reverseArcs s)) u) :
+    WeakSupply a u p := by
+  have path (v w : Port n) (walk : DirectReaches (fun x y => (x,y) ∈ reverseArcs s) v w) :
+      WeakSupply a w p → WeakSupply a v p := by
+    induction walk with
+    | reflexive _ => exact id
+    | @step i j k hit tail ih =>
+      intro start d pressure
+      obtain ⟨e,seen,read⟩ := List.mem_map.mp hit
+      have toV : e.edge.2 = i := congrArg Prod.fst read
+      have fromV : e.edge.1 = j := congrArg Prod.snd read
+      have p2 : HasPressure a e.edge.2 d := by simpa only [toV] using pressure
+      have p1 := link_carries a e d (m.valid e seen) p2
+      exact ih start d (by simpa only [fromV] using p1)
+  obtain ⟨v,walk,seed⟩ := (all_lower_exact _ _ _).mp used
+  exact path u v walk (supply_is_weak _ _ _ (m.caps _ _ seed))
+
+
+private theorem strict_forced {n : Nat} {s : Network n} {a : Assignment n} (m : Model s a)
+    {i j : Fin n} (walk : DirectReaches (fun x y => (x,y) ∈ bareArcs s) i j) :
+    Subtype (a .producer j) (a .producer i) := by
+  induction walk with
+  | reflexive _ => exact Order.subtype_refl _
+  | step hit _ ih => exact Order.subtype_trans ih (m.valid _ (strict_arc _ hit))
+
+private theorem least_builder {n : Nat} {s : Network n} {a : Assignment n} (m : Model s a)
+    (i : Fin n) :
+    Subtype (construct s .producer i) (a .producer i) := by
+  apply (join_subtype_exact _ _).mpr
+  intro p mem
+  rcases List.mem_append.mp mem with direct | via
+  · obtain ⟨j,walk,lower⟩ := (strict_lower_exact _ _ _).mp direct
+    have cap := m.caps (pos j) p lower
+    rw [pos_supply] at cap
+    exact Order.subtype_trans cap (strict_forced m walk)
+  · obtain ⟨k,used,rfl⟩ := List.mem_map.mp via
+    obtain ⟨j,walk,cover⟩ := (raised_exact _ _ _).mp used
+    have lowerBound := signed_cut_bridge_below
+      (allLower s (indexTable (reverseArcs s)) (neg k)) (a .producer j) (a .demand k)
+      (fun r seed => (negative_supply _ _ _).mp (raw_forced m _ _ seed))
+      (m.valid _ cover)
+    exact Order.subtype_trans lowerBound (strict_forced m walk)
+
+private theorem greatest_demand {n : Nat} (s : Network n) (i : Fin n) (d : Demand)
+    (all : ∀ p ∈ allLower s (indexTable (reverseArcs s)) (neg i),
+      Accepts CastTable.empty p d) :
+    ∀ c k q, Probe.holdsAt c k d q → Probe.holdsAt c k (construct s .demand i) q := by
+  let xs := allLower s (indexTable (reverseArcs s)) (neg i)
+  exact (canonical_greatest (joinLower xs)).2 d ((join_lower_exact xs d).mpr all)
+
+theorem extremal {n : Nat} {s : Network n} {a : Assignment n} (m : Model s a) :
+    (∀ i, Subtype (construct s .producer i) (a .producer i)) ∧
+      (∀ i c k q, Probe.holdsAt c k (a .demand i) q → Probe.holdsAt c k (construct s .demand i) q) := by
+  refine ⟨least_builder m,?_⟩
+  intro i
+  exact greatest_demand _ _ _ (fun p inSupply =>
+    (negative_supply _ _ _).mp (raw_forced m _ _ inSupply))
+
+private theorem every_to_join {xs : List MonoTy} {p : MonoTy} (has : p ∈ xs)
+    (c : CastTable) (k : Nat) (q : Probe)
+    (read : Probe.holdsAt c k (joinLower xs) q) : Probe.holdsAt c k p q := by
+  induction xs with
+  | nil => exact False.elim ((List.not_mem_nil has))
+  | cons x rest ih =>
+    have facts := (DemandContainment.union_probe c k q x (joinLower rest)).mp read
+    rcases List.mem_cons.mp has with rfl | mem
+    · exact facts.1
+    · exact ih mem facts.2
+
+private theorem admitted_seed {n : Nat} (s : Network n) (i : Fin n) (p : MonoTy)
+    (mem : p ∈ allLower s (indexTable (reverseArcs s)) (neg i)) :
+    Accepts CastTable.empty p (construct s .demand i) := by
+  let xs := allLower s (indexTable (reverseArcs s)) (neg i)
+  exact (join_lower_exact xs (signedCutDemand xs)).mp (canonical_greatest (joinLower xs)).1 p mem
+
+private theorem base_components {n : Nat} (s : Network n) (i : Fin n) {p : MonoTy}
+    (mem : p ∈ strictLower s (indexTable (bareArcs s)) i) :
+    p ∈ Components s (indexTable (reverseArcs s)) (indexTable (bareArcs s)) i :=
+  List.mem_append_left _ mem
+
+private theorem bridge_components {n : Nat} (s : Network n) (i j : Fin n)
+    (via : j ∈ raisedAt s (indexTable (bareArcs s)) i) :
+    signedCutBridge (allLower s (indexTable (reverseArcs s)) (neg j)) ∈
+      Components s (indexTable (reverseArcs s)) (indexTable (bareArcs s)) i :=
+  List.mem_append_right _ (List.mem_map.mpr ⟨j,via,rfl⟩)
+
+private theorem strict_flows {n : Nat} (s : Network n) (i j : Fin n) (e : Link.below i j ∈ links s)
+    {p : MonoTy} (old : p ∈ Components s (indexTable (reverseArcs s)) (indexTable (bareArcs s)) i) :
+    p ∈ Components s (indexTable (reverseArcs s)) (indexTable (bareArcs s)) j := by
+  have arc : (j,i) ∈ bareArcs s := List.mem_filterMap.mpr ⟨.below i j,e,rfl⟩
+  rcases List.mem_append.mp old with direct | bridged
+  · apply base_components s j
+    obtain ⟨k,path,yes⟩ := (strict_lower_exact _ _ _).mp direct
+    exact (strict_lower_exact _ _ _).mpr ⟨k,.step arc path,yes⟩
+  · obtain ⟨d,inGroup,rfl⟩ := List.mem_map.mp bridged
+    apply bridge_components s j d
+    obtain ⟨k,path,cover⟩ := (raised_exact _ _ _).mp inGroup
+    exact (raised_exact _ _ _).mpr ⟨k,.step arc path,cover⟩
+
+private theorem forward_request {n : Nat} (s : Network n) (i j : Fin n) (e : Link.request i j ∈ links s) :
+    Accepts CastTable.empty (construct s .producer i) (construct s .demand j) := by
+  apply (join_lower_exact _ _).mpr
+  intro p mem
+  have forward : DirectReaches (fun x y => (x,y) ∈ reverseArcs s) (neg j) (pos i) :=
+    .step (native_arc s _ e) (.reflexive _)
+  rcases List.mem_append.mp mem with direct | via
+  · exact admitted_seed s j _ (raw_inclusion s forward (direct_in_raw s i direct))
+  · obtain ⟨k,used,rfl⟩ := List.mem_map.mp via
+    apply (signed_cut_bridge_accepts _ _).mpr
+    intro v source
+    exact admitted_seed s j _ (raw_inclusion s (concat_paths forward (reflected_in_raw s i k used)) source)
+
+private theorem forward_cover {n : Nat} (s : Network n) (i j : Fin n) (e : Link.cover i j ∈ links s) :
+    ObsCoherent (construct s .demand i) (construct s .producer j) := by
+  have reflected := bridge_components s j i ((raised_exact s j i).mpr ⟨j,.reflexive j,e⟩)
+  exact fun c k q see =>
+    (signed_cut_bridge_is_paired _ c k q).mp (every_to_join reflected c k q see)
+
+private theorem forward_domain_observations {n : Nat} (s : Network n) (i j : Fin n)
+    (edge : (neg i,neg j) ∈ reverseArcs s) :
+    ∀ c k q, Probe.holdsAt c k (construct s .demand i) q →
+      Probe.holdsAt c k (construct s .demand j) q := by
+  exact greatest_demand s j _
+    (fun p mem => admitted_seed s i p (raw_inclusion s (.step edge (.reflexive _)) mem))
+
+def Link.nativeLower {n : Nat} : Link n → Bool
+  | .emptyBelow _ _ => false
+  | _ => true
+
+private theorem native_row {n : Nat} (s : Network n) (e : Link n)
+    (inLinks : e ∈ links s) (native : Link.nativeLower e = true) :
+    e.fact.holds (construct s) := by
+  cases e with
+  | below i j =>
+    apply (join_subtype_exact _ _).mpr
+    intro p seen
+    have inside := strict_flows s i j inLinks seen
+    exact ((join_subtype_exact _ _).mp (Order.subtype_refl _)) p inside
+  | emptyBelow i j => contradiction
+  | request i j => exact forward_request s i j inLinks
+  | cover i j => exact forward_cover s i j inLinks
+  | domain i j =>
+    exact ((ArrowOrderExact.subtype_iff _ _ .unit .unit).mp
+      (FunctionOrder.arrow_domain .unit (forward_domain_observations s i j (native_arc s _ inLinks) CastTable.empty))).1
+  | emptyDomain i j =>
+    exact fun p fits k q needed =>
+      fits k q (forward_domain_observations s i j (native_arc s _ inLinks) _ _ _ needed)
+
+private theorem caps_constructed {n : Nat} (s : Network n) (u : Port n) (p : MonoTy)
+    (has : p ∈ s.supply u) : HasSupply (construct s) u p := by
+  induction u using Fin.addCases with
+  | left i =>
+    change HasSupply (construct s) (pos i) p
+    rw [pos_supply]
+    have base := base_components s i ((strict_lower_exact s i p).mpr ⟨i,.reflexive i,has⟩)
+    exact ((join_subtype_exact _ _).mp (Order.subtype_refl _)) p base
+  | right i =>
+    change HasSupply (construct s) (neg i) p
+    rw [neg_supply]
+    exact admitted_seed s i p ((all_lower_exact s _ _).mpr ⟨neg i,.reflexive _,has⟩)
+
+private theorem seeds_monotone {n : Nat} (s : Network n) (a : Assignment n)
+    (small : ∀ i, Subtype (construct s .producer i) (a .producer i))
+    (large : ∀ i c k q, Probe.holdsAt c k (a .demand i) q →
+      Probe.holdsAt c k (construct s .demand i) q)
+    (u : Port n) (d : Demand) (need : HasPressure a u d) :
+    HasPressure (construct s) u d := by
+  induction u using Fin.addCases with
+  | left i =>
+    change HasPressure a (pos i) d at need
+    change HasPressure (construct s) (pos i) d
+    rw [pos_pressure] at need ⊢
+    exact small i CastTable.empty d need
+  | right i =>
+    change HasPressure a (neg i) d at need
+    change HasPressure (construct s) (neg i) d
+    rw [neg_pressure] at need ⊢
+    exact fun p fits => need p (fun k q must => fits k q (large i _ _ _ must))
+
+theorem construct_exact {n : Nat} (s : Network n)
+    (native : ∀ e ∈ links s, Link.nativeLower e = true) :
+    Model s (construct s) ↔ ∃ a : Assignment n, Model s a := by
+  constructor
+  · intro model
+    exact ⟨_,model⟩
+  · rintro ⟨a,model⟩
+    have ⟨small,large⟩ := extremal model
+    exact ⟨fun e seen => native_row s e seen (native e seen),
+      fun u d seen => seeds_monotone s a small large u d (model.seeds u d seen),
+      caps_constructed s⟩
+
+#print axioms construct
+#print axioms extremal
+#print axioms construct_exact
+
+
+/-- Closed-sided constraints monotone in the two extremal directions.
+In particular a closed producer ceiling may contain arbitrary unions,
+arrows and records rather than being representable by one demand. -/
+inductive SideCondition (n : Nat) where
+  | upper (i : Fin n) (target : MonoTy)
+  | domain (source : Demand) (i : Fin n)
+  | cover (i : Fin n) (source : MonoTy)
+
+def SideCondition.holds {n : Nat} (a : Assignment n) : SideCondition n → Prop
+  | .upper i q => Subtype (a .producer i) q
+  | .domain d i => ArrowOrderExact.DomainOrder d (a .demand i)
+  | .cover i p => ObsCoherent (a .demand i) p
+
+private theorem side_monotone {n : Nat} (s : Network n) (a : Assignment n)
+    (small : ∀ i, Subtype (construct s .producer i) (a .producer i))
+    (large : ∀ i c k q, Probe.holdsAt c k (a .demand i) q →
+      Probe.holdsAt c k (construct s .demand i) q)
+    (f : SideCondition n) (known : f.holds a) :
+    f.holds (construct s) := by
+  cases f with
+  | upper i q => exact Order.subtype_trans (small i) known
+  | domain d i =>
+    have first : Subtype (.arrow d .unit) (.arrow (a .demand i) .unit) :=
+      (ArrowOrderExact.subtype_iff _ _ _ _).mpr ⟨known,Order.subtype_refl _⟩
+    exact ((ArrowOrderExact.subtype_iff _ _ _ _).mp (Order.subtype_trans first
+      (FunctionOrder.arrow_domain .unit (large i CastTable.empty)))).1
+  | cover i p => exact fun c k q seen => large i c k q (known c k q seen)
+
+
+def SideCondition.check {n : Nat} (a : Assignment n) : SideCondition n → Bool
+  | .upper i q => Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkFast (a .producer i) q
+  | .domain d i => Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkFast (.arrow d .unit) (.arrow (a .demand i) .unit)
+  | .cover i p => FiniteTypeSyntax.ClosedPaired.check (a .demand i) p
+
+private theorem side_check_exact {n : Nat} (a : Assignment n) (f : SideCondition n) :
+    f.check a = true ↔ f.holds a := by
+  cases f with
+  | upper i q => exact Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_fast_exact _ _
+  | domain d i =>
+    exact (Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_fast_exact _ _).trans ((ArrowOrderExact.subtype_iff _ _ _ _).trans
+      ⟨And.left,fun h => ⟨h,Order.subtype_refl _⟩⟩)
+  | cover i p => exact FiniteTypeSyntax.ClosedPaired.check_exact _ _
+
+def checkPressure {n : Nat} (a : Assignment n) (u : Port n) (d : Demand) : Bool :=
+  Fin.addCases (fun i => GroundCheck.accepts (a .producer i) d)
+    (fun i => GroundCheck.accepts (canonicalLeast (a .demand i)) d) u
+
+private theorem pressure_check_exact {n : Nat} (a : Assignment n) (u : Port n) (d : Demand) :
+    checkPressure a u d = true ↔ HasPressure a u d := by
+  unfold checkPressure HasPressure
+  induction u using Fin.addCases with
+  | left i => simpa only [Fin.addCases_left] using GroundCheck.accepts_iff (a .producer i) d
+  | right i =>
+    simp only [Fin.addCases_right,GroundCheck.accepts_iff]
+    constructor
+    · intro h p accepted k q need
+      exact (canonical_least (a .demand i)).2 p accepted CastTable.empty k q (h k q need)
+    · intro h
+      exact h _ (canonical_least _).1
+
+def nativeOnly {n : Nat} (s : Network n) : Bool :=
+  (links s).all Link.nativeLower
+
+theorem native_only_exact {n : Nat} (s : Network n) :
+    nativeOnly s = true ↔ ∀ e ∈ links s, Link.nativeLower e = true :=
+  List.all_eq_true
+
+/-- Uniform checks of the extremal assignment are complete here, not a
+search through candidate types. Every side condition transfers from
+any old model to the uniquely constructed pair in the indicated orders. -/
+def check {n : Nat} (s : Network n) (side : List (SideCondition n)) : Bool :=
+  let a := construct s
+  ((List.finRange (n+n)).all fun u => (s.seed u).all (checkPressure a u)) &&
+    side.all (SideCondition.check a)
+
+theorem check_exact {n : Nat} (s : Network n) (side : List (SideCondition n))
+    (native : nativeOnly s = true) :
+    check s side = true ↔ ∃ a : Assignment n, Model s a ∧ ∀ f ∈ side, f.holds a := by
+  simp only [check,Bool.and_eq_true_iff,List.all_eq_true,List.mem_finRange,true_implies,
+    pressure_check_exact,side_check_exact]
+  constructor
+  · rintro ⟨needs,others⟩
+    exact ⟨construct s,⟨fun e seen => native_row s e seen ((native_only_exact _).mp native e seen),
+      needs,caps_constructed s⟩,others⟩
+  · rintro ⟨a,model,others⟩
+    have ⟨small,large⟩ := extremal model
+    exact ⟨fun u d seen => seeds_monotone s a small large u d (model.seeds u d seen),
+      fun f seen => side_monotone s a small large f (others f seen)⟩
+
+#print axioms check
+#print axioms check_exact
+
+end Lower
+
 end SignedPressure
 
 namespace SignedPressure
@@ -17154,6 +17617,174 @@ theorem expand_rows_exact {n : Nat} (a : Assignment n) (rows : List (Fact n)) :
     obtain ⟨f,used,derived⟩ := List.mem_flatMap.mp mem
     exact (expand_exact a f).mpr (all f used) h derived
 
+
+private inductive LowerRow (n : Nat) where
+  | native (c : Clause n)
+  | side (f : Lower.SideCondition n)
+
+private def LowerRow.holds {n : Nat} (a : Assignment n) : LowerRow n → Prop
+  | .native c => c.holds a
+  | .side f => f.holds a
+
+private def lowerBase {n : Nat} (rows : List (LowerRow n)) : List (Clause n) :=
+  rows.filterMap fun | .native c => some c | .side _ => none
+
+private def lowerSide {n : Nat} : LowerRow n → Option (Lower.SideCondition n)
+  | .native (.domainSeed i d) => some (.domain d i)
+  | .side f => some f
+  | _ => none
+
+private theorem lower_base_mem {n : Nat} (rows : List (LowerRow n)) (c : Clause n) :
+    c ∈ lowerBase rows ↔ LowerRow.native c ∈ rows := by
+  constructor
+  · intro member
+    obtain ⟨r,used,read⟩ := List.mem_filterMap.mp member
+    cases r <;> simp at read
+    subst c
+    exact used
+  · intro used
+    exact List.mem_filterMap.mpr ⟨.native c,used,rfl⟩
+
+private theorem lower_rows_forward {n : Nat} (rows : List (LowerRow n)) (a : Assignment n)
+    (input : Intro.Compatible a ∧ ∀ r ∈ rows, r.holds a) :
+    fixedOkay (lowerBase rows) = true ∧ Model (network (lowerBase rows)) a ∧
+      ∀ f ∈ rows.filterMap lowerSide, f.holds a := by
+  obtain ⟨coherent,valid⟩ := input
+  have ⟨fixed,model⟩ := typed_network_forward (lowerBase rows) a
+    ⟨coherent,fun c seen => valid (.native c) ((lower_base_mem _ _).mp seen)⟩
+  refine ⟨fixed,model,?_⟩
+  intro f seen
+  obtain ⟨r,used,read⟩ := List.mem_filterMap.mp seen
+  cases r with
+  | side g => cases read; exact valid _ used
+  | native c =>
+    cases c <;> simp [lowerSide] at read
+    subst f
+    exact valid _ used
+
+private theorem lower_rows_backward {n : Nat} (rows : List (LowerRow n)) (a : Assignment n)
+    (fixed : fixedOkay (lowerBase rows) = true)
+    (m : Model (network (lowerBase rows)) a)
+    (sides : ∀ f ∈ rows.filterMap lowerSide, f.holds a) :
+    Intro.Compatible a ∧ ∀ r ∈ rows, r.holds a := by
+  refine ⟨?_,?_⟩
+  · intro i
+    exact m.valid (.cover i i) (List.mem_append_right _ (List.mem_map.mpr ⟨i,List.mem_finRange _,rfl⟩))
+  · intro row read
+    cases row with
+    | side f => exact sides f (List.mem_filterMap.mpr ⟨_,read,rfl⟩)
+    | native c =>
+      have seen : c ∈ lowerBase rows := (lower_base_mem _ _).mpr read
+      cases c with
+      | fixed b => exact List.all_eq_true.mp fixed _ seen
+      | edge e => exact m.valid e (List.mem_append_left _ (List.mem_filterMap.mpr ⟨_,seen,rfl⟩))
+      | seed u d => exact m.seeds u d ((at_port_exact _ _ _ _).mpr ⟨_,seen,rfl⟩)
+      | domainSeed i d =>
+        exact sides (.domain d i) (List.mem_filterMap.mpr ⟨_,read,rfl⟩)
+      | cap u p => exact m.caps u p ((at_port_exact _ _ _ _).mpr ⟨_,seen,rfl⟩)
+
+private def readClosedSide {n : Nat} : Fact n → Option (Lower.SideCondition n)
+  | .below (.param i) upper => (CloseWrittenType.close upper).map (Lower.SideCondition.upper i)
+  | .observes (.param i) exposed => (CloseWrittenType.close exposed).map (Lower.SideCondition.cover i)
+  | _ => none
+
+private theorem closed_side_exact {n : Nat} (a : Assignment n) (f : Fact n)
+    (g : Lower.SideCondition n) (read : readClosedSide f = some g) :
+    g.holds a ↔ f.holds a := by
+  unfold readClosedSide at read
+  split at read
+  · rename_i i upper
+    cases fixed : CloseWrittenType.close upper with
+    | none => simp [fixed] at read
+    | some ty =>
+      have eq : Lower.SideCondition.upper i ty = g := by simpa [fixed] using read
+      subst g
+      change Subtype (a .producer i) ty ↔ Subtype (Ty.subst a (.param i)) (upper.subst a)
+      rw [CloseWrittenType.closed_subst _ _ fixed a]
+      rfl
+  · rename_i i exposed
+    cases fixed : CloseWrittenType.close exposed with
+    | none => simp [fixed] at read
+    | some ty =>
+      have eq : Lower.SideCondition.cover i ty = g := by simpa [fixed] using read
+      subst g
+      change ObsCoherent (a .demand i) ty ↔ ObsCoherent (Ty.subst a (.param i)) (exposed.subst a)
+      rw [CloseWrittenType.closed_subst _ _ fixed a]
+      rfl
+  · contradiction
+
+private def readLowerFact {n : Nat} (f : Fact n) : Option (LowerRow n) :=
+  ((readFact f).map LowerRow.native).orElse (fun _ => (readClosedSide f).map LowerRow.side)
+
+private theorem read_lower_fact_exact {n : Nat} (a : Assignment n) (f : Fact n)
+    (r : LowerRow n) (read : readLowerFact f = some r) : r.holds a ↔ f.holds a := by
+  cases known : readFact f with
+  | some old =>
+    have same : LowerRow.native old = r := by simpa [readLowerFact,known] using read
+    subst r
+    exact read_fact_exact a f old known
+  | none =>
+    cases side : readClosedSide f with
+    | none => simp [readLowerFact,known,side] at read
+    | some fix =>
+      have same : LowerRow.side fix = r := by simpa [readLowerFact,known,side] using read
+      subst r
+      exact closed_side_exact a f fix side
+
+private def readLowerRows {n : Nat} : List (Fact n) → Option (List (LowerRow n))
+  | [] => some []
+  | f::fs => do
+    let g ← readLowerFact f
+    let gs ← readLowerRows fs
+    some (g::gs)
+
+private theorem read_lower_rows_exact {n : Nat} (a : Assignment n) (fs : List (Fact n))
+    (rows : List (LowerRow n)) (read : readLowerRows fs = some rows) :
+    (∀ c ∈ rows, c.holds a) ↔ ConstraintLanguage.Model fs a := by
+  induction fs generalizing rows with
+  | nil =>
+    cases read
+    simp [ConstraintLanguage.Model]
+  | cons f fs ih =>
+    cases head : readLowerFact f <;> cases tail : readLowerRows fs <;>
+      simp [readLowerRows,head,tail] at read
+    subst rows
+    exact (List.forall_mem_cons).trans
+      ((and_congr (read_lower_fact_exact a f _ head) (ih _ tail)).trans (List.forall_mem_cons).symm)
+
+def decideLowerFacts {n : Nat} (fs : List (Fact n)) : Option Bool := do
+  let rows ← readLowerRows fs
+  let base := lowerBase rows
+  let net := network base
+  if Lower.nativeOnly net then
+    some (fixedOkay base && Lower.check net (rows.filterMap lowerSide))
+  else none
+
+theorem decide_lower_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
+    (read : decideLowerFacts fs = some answer) :
+    answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
+  cases got : readLowerRows fs with
+  | none => simp [decideLowerFacts,got] at read
+  | some rows =>
+    by_cases native : Lower.nativeOnly (network (lowerBase rows)) = true
+    · have same : (fixedOkay (lowerBase rows) &&
+          Lower.check (network (lowerBase rows)) (rows.filterMap lowerSide)) = answer := by
+        simpa [decideLowerFacts,got,native] using read
+      subst answer
+      rw [Bool.and_eq_true_iff,Lower.check_exact _ _ native]
+      constructor
+      · rintro ⟨fixed,a,model,others⟩
+        have ⟨coherent,valid⟩ := lower_rows_backward rows a fixed model others
+        exact ⟨a,coherent,(read_lower_rows_exact a _ _ got).mp valid⟩
+      · rintro ⟨a,coherent,input⟩
+        obtain ⟨fixed,model,others⟩ := lower_rows_forward rows a
+          ⟨coherent,(read_lower_rows_exact a _ _ got).mpr input⟩
+        exact ⟨fixed,a,model,others⟩
+    · simp [decideLowerFacts,got,native] at read
+
+#print axioms decideLowerFacts
+#print axioms decide_lower_facts_exact
+
 private def readFacts {n : Nat} : List (Fact n) → Option (List (Clause n))
   | [] => some []
   | b::bs => do
@@ -17202,13 +17833,18 @@ theorem decide_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
 /-- Retain a native readable row; otherwise split structural arrows,
 unions, intersections and first-visible record fields into equivalent rows before reading the network. -/
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  decideFacts (fs.flatMap expand)
+  let rows := fs.flatMap expand
+  (decideLowerFacts rows).orElse (fun _ => decideFacts rows)
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
     answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
-  rw [decide_facts_exact _ _ read]
-  exact exists_congr fun a => and_congr Iff.rfl (expand_rows_exact a fs)
+  have decision : answer = true ↔
+      ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model (fs.flatMap expand) a := by
+    cases first : decideLowerFacts (fs.flatMap expand) with
+    | none => exact decide_facts_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
+    | some v => exact decide_lower_facts_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
+  exact decision.trans (exists_congr fun a => and_congr Iff.rfl (expand_rows_exact a fs))
 
 def decide (s : Scheme) : Option Bool :=
   decideNormalizedFacts (facts s)
