@@ -1,5 +1,6 @@
 import Goal.LexicalLocality
 import Goal.RecordOrder
+import Goal.FiniteTypeSyntax
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -220,6 +221,41 @@ private theorem completeCall {n : Nat} {a : Assignment n} {locals : List Demand}
     · exact otherNeeds _ onArg
     · exact active.needs _ onFn
 
+open Yulang.Goal.ConstraintLanguage
+
+private theorem field_subtype (p : MonoTy) (l : Nat) (u : MonoTy) (read : producerField p l = some u)
+    (shape : recordsProfile p = true) :
+    Subtype p (.record (.cons l u .nil)) := by
+  apply FunctionOrder.subtype_of_probes
+  intro c k q seen
+  cases q
+  case trivial => exact CastExtension.triv _ _ _
+  case records => exact (records_profile_exact _ _ _).mpr shape
+  case field label test =>
+    obtain ⟨picked,atLabel,readTest⟩ := (CastExtension.holds_field _ _ _ _ _).mp seen
+    by_cases same : l = label
+    · subst label
+      have eq : picked = u := by simpa [CastExtension.fieldAt] using atLabel.symm
+      subst picked
+      apply (producer_field_exact c k p l test).mpr
+      rw [read]
+      exact readTest
+    · simp [CastExtension.fieldAt,same] at atLabel
+  all_goals cases k <;> cases seen
+
+private theorem projectionPayload (p : MonoTy) (label : Nat) (need : Demand)
+    (accepted : Accepts CastTable.empty p (.record (.cons label need .nil))) :
+    ∃ u, Subtype p (.record (.cons label u .nil)) ∧ Accepts CastTable.empty u need := by
+  have carries := (producer_field_acceptance _ _ _ _).mp accepted
+  cases read : producerField p label with
+  | none =>
+    rw [read] at carries
+    exact False.elim carries
+  | some u =>
+    rw [read] at carries
+    have shape := (records_profile_exact p CastTable.empty 0).mp (accepted 0 .records True.intro)
+    exact ⟨u,field_subtype _ _ _ read shape,carries⟩
+
 private def Coverage (env : Env) (bank n : Nat) (bindings : List Binding)
     (expr : Expr) : {p : Polarity} → Ty Empty p → Prop
   | .producer, out =>
@@ -229,7 +265,7 @@ private def Coverage (env : Env) (bank n : Nat) (bindings : List Binding)
   | .demand, need =>
     ∀ (locals : List Demand), bindings = context env locals →
       ∀ start (pack : Packet n), emit env.locals bank n locals.length start expr = some pack →
-        localIndex locals.length expr = none → isProjection expr = false →
+        producerArgumentRoot locals.length expr = true →
         ∃ a, Model a locals pack ∧ Accepts CastTable.empty (pack.body.subst a) need
 
 private def RowCoverage (env : Env) (bank n : Nat) (bindings : List Binding)
@@ -253,6 +289,42 @@ private theorem ambientVar (env : Env) {locals : List Demand} {i : Nat} {d : Dem
     subst b
     cases actual
 
+private theorem projection_model (env : Env) (bank n : Nat)
+    (bankEnough : ∀ s ∈ env.locals, s.parameters ≤ bank) (locals : List Demand)
+    (start : Nat) (room : start < n) (source : Expr) (label : Nat)
+    (type : MonoTy) (prior : Packet n) (a : Lexical.Assignment n)
+    (produced : emit env.locals bank n locals.length (start+1) source = some prior)
+    (before : Model a locals prior)
+    (below : Subtype (prior.body.subst a) (.record (.cons label type .nil))) :
+    ∃ updated, Model updated locals (projection label ⟨start,room⟩ prior) ∧
+      updated .producer ⟨start,room⟩ = type := by
+  let key : Fin n := ⟨start,room⟩
+  let front := fixedSlot key .never type
+  let updated := splice front a (start+1)
+  have stable : InterpretEq a updated prior := emit_locality env bank n bankEnough
+    _ _ source locals.length (start+1) prior produced (by
+      intro mode i low high
+      have right := Nat.not_lt_of_ge low
+      simp [updated,splice,right])
+  have coherent : Intro.Compatible updated :=
+    splice_compatible front a (start+1)
+      (fixedSlot_ok key .never type (fun casts k q _ => FunctionOrder.neverProbe casts k q))
+      before.coherent
+  have still := model_transfer before coherent stable
+  have here : updated .producer key = type := by
+    have hi : key.val < start+1 := by change start<start+1; omega
+    simp [updated,splice,hi,front,fixedSlot]
+  refine ⟨updated,⟨coherent,?_,still.needs⟩,?_⟩
+  · intro b included
+    rcases List.mem_cons.mp included with first | rest
+    · subst b
+      change Subtype (prior.body.subst updated)
+        (.record (.cons label (updated .producer key) .nil))
+      rw [here,← stable.result]
+      exact below
+    · exact still.bounds _ rest
+  · exact here
+
 /-- Every declarative derivation in the emitted lexical fragment is covered
 by an instance of its generated packet, up to precisely frozen producer
 subtyping. This is about the finite model set, not the fast witness pass. -/
@@ -270,10 +342,8 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
     intro mode bindings i b type declared boundRead _
     cases mode with
     | demand =>
-      intro locals aligned start pack emitted skip _
-      have external : ¬ i < locals.length := by
-        intro locallyBound
-        simp [localIndex,locallyBound] at skip
+      intro locals aligned start pack emitted root
+      have external : ¬ i < locals.length := Nat.not_lt_of_ge (of_decide_eq_true root)
       rw [aligned] at declared
       exact False.elim (ambientVar env declared external boundRead)
     | producer =>
@@ -400,8 +470,8 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
               have asPack : call f ik ok (.accepts ap.body (.param ik) :: ap.bounds) ap.needs = pack := by
                 simpa [emit,skip,fresh,done,argMode,other,ik,ok] using hit
               subst pack
-              have simple := simple_arg_of_none argMode (Bool.eq_false_iff.mpr skip)
-              obtain ⟨right,rightOK,rightType⟩ := aModel locals aligned (start+2+widthF) ap other simple.1 simple.2
+              have anchored := anchored_arg_of_none argMode (Bool.eq_false_iff.mpr skip)
+              obtain ⟨right,rightOK,rightType⟩ := aModel locals aligned (start+2+widthF) ap other anchored
               let joined := callModel start widthF fresh input output left right
               have sameF : InterpretEq left joined f :=
                 emit_locality env bank n bankEnough _ _ ef locals.length _ f done
@@ -436,7 +506,7 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
     obtain ⟨a,models,smaller⟩ := ih locals aligned start packet hit
     exact ⟨a,models,Order.subtype_trans smaller low⟩
   case check =>
-    intro _ e _ demand _ fit ih locals aligned start packet hit skip _
+    intro _ e _ demand _ fit ih locals aligned start packet hit root
     obtain ⟨a,models,smaller⟩ := ih locals aligned start packet hit
     exact ⟨a,models,smaller CastTable.empty demand fit⟩
   case letValue =>
@@ -449,8 +519,22 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
     intro p bindings source label type original ih
     cases p with
     | demand =>
-      intro locals aligned start pack got _ impossible
-      simp [isProjection] at impossible
+      intro locals aligned start pack got root
+      by_cases room : start<n
+      · cases produced : emit env.locals bank n locals.length (start+1) source with
+        | none => simp [emit,room,produced] at got
+        | some prior =>
+          simp [emit,room,produced] at got
+          subst pack
+          obtain ⟨a,before,enters⟩ := ih locals aligned (start+1) prior produced root
+          obtain ⟨payload,below,observes⟩ := projectionPayload _ label type enters
+          obtain ⟨u,model,here⟩ := projection_model env bank n bankEnough locals start room
+            source label payload prior a produced before below
+          refine ⟨u,model,?_⟩
+          change Accepts CastTable.empty (u .producer ⟨start,room⟩) type
+          rw [here]
+          exact observes
+      · simp [emit,room] at got
     | producer =>
       intro locals aligned start pack got
       by_cases room : start<n
@@ -460,34 +544,12 @@ private theorem coverageTyped (env : Env) (bank n : Nat)
           simp [emit,room,produced] at got
           subst pack
           obtain ⟨a,before,below⟩ := ih locals aligned (start+1) prior produced
-          let key : Fin n := ⟨start,room⟩
-          let front := fixedSlot key .never type
-          let updated := splice front a (start+1)
-          have stable : InterpretEq a updated prior := emit_locality env bank n bankEnough
-            _ _ source locals.length (start+1) prior produced (by
-              intro mode i low high
-              have right := Nat.not_lt_of_ge low
-              simp [updated,splice,right])
-          have coherent : Intro.Compatible updated :=
-            splice_compatible front a (start+1)
-              (fixedSlot_ok key .never type (fun casts k q _ => FunctionOrder.neverProbe casts k q))
-              before.coherent
-          have still := model_transfer before coherent stable
-          have here : updated .producer key = type := by
-            have hi : key.val < start+1 := by change start<start+1; omega
-            simp [updated,splice,hi,front,fixedSlot]
-          refine ⟨updated,⟨coherent,?_,still.needs⟩,?_⟩
-          · intro b included
-            rcases List.mem_cons.mp included with first | rest
-            · subst b
-              change Subtype (prior.body.subst updated)
-                (.record (.cons label (updated .producer key) .nil))
-              rw [here,← stable.result]
-              exact below
-            · exact still.bounds _ rest
-          · change Subtype (updated .producer key) type
-            rw [here]
-            exact Order.subtype_refl _
+          obtain ⟨u,model,here⟩ := projection_model env bank n bankEnough locals start room
+            source label type prior a produced before below
+          refine ⟨u,model,?_⟩
+          change Subtype (u .producer ⟨start,room⟩) type
+          rw [here]
+          exact Order.subtype_refl _
       · simp [emit,room] at got
   case record =>
     intro scope fields type _ ih locals aligned start pack hit

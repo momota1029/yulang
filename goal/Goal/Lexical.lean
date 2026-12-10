@@ -70,23 +70,25 @@ def isProjection : Expr → Bool
 def localPath (depth : Nat) (e : Expr) : Option Nat :=
   localIndex depth (FieldDemand.root e)
 
+/-- A projection spine not rooted in a local binder has a producer
+anchor. Let roots are not emitted by this syntax-directed pass. -/
+def producerArgumentRoot (depth : Nat) (e : Expr) : Bool :=
+  match FieldDemand.root e with
+  | .var i => decide (depth ≤ i)
+  | .letE _ _ => false
+  | _ => true
+
 def unsupportedArg (depth : Nat) (e : Expr) : Bool :=
-  (localPath depth e).isNone && isProjection e
+  (localPath depth e).isNone && !(producerArgumentRoot depth e)
 
 theorem localPath_spec {depth : Nat} {e : Expr} {i : Nat}
     (got : localPath depth e = some i) : FieldDemand.root e = .var i ∧ i < depth :=
   localIndex_spec got
 
-theorem simple_arg_of_none {depth : Nat} {e : Expr} (h : localPath depth e = none)
-    (ok : unsupportedArg depth e = false) :
-    localIndex depth e = none ∧ isProjection e = false := by
-  have plain : isProjection e = false := by simpa [unsupportedArg,h] using ok
-  refine ⟨?_,plain⟩
-  cases e <;> first | exact h | simp [isProjection] at plain
+theorem anchored_arg_of_none {depth : Nat} {e : Expr} (h : localPath depth e = none)
+    (ok : unsupportedArg depth e = false) : producerArgumentRoot depth e = true := by
+  simpa [unsupportedArg,h] using ok
 
-/- Slots are allocated by exact source subtree widths. Repeated references
-to an ambient signature receive distinct blocks. A local negative occurrence
-uses an existing demand and need not allocate a new variable. -/
 mutual
   def slots (bank : Nat) : Expr → Nat
     | .var _ => max 1 bank
