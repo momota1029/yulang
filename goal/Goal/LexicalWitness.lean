@@ -1093,29 +1093,130 @@ theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable s
     exact ⟨_,checked_instance scheme a good roomy⟩
   · exact ⟨_,checked_instance scheme _ (rigid_join_compatible scheme) rigid⟩
 
+private theorem step_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) step := by
+  intro a b i outside
+  unfold step
+  split
+  · rename_i name input output
+    have avoid : i ≠ name := by
+      intro h; subst i; exact outside (by simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys])
+    intro p; simp [setFunction,avoid]
+  · rename_i name label payload
+    have avoid : i ≠ name := by
+      intro h; subst i; exact outside (by simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys])
+    intro p; simp [setFunction,avoid]
+  · rename_i name family
+    have avoid : i ≠ name := by
+      intro h; subst i; exact outside (by simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys])
+    intro p; simp [setFunction,avoid]
+  · intro p; rfl
+
+private theorem install_outside {n : Nat} (a : Assignment n) (key i : Fin n)
+    (d : Demand) (t : MonoTy) (outside : i.val ≠ key.val) :
+    JoinCallableProposal.AssignmentTable.SameAt (install a key d t) a i := by
+  have h : i ≠ key := fun same => outside (congrArg Fin.val same)
+  intro p; simp [install,h]
+
+private theorem retain_callable_outside {n : Nat} (a : Assignment n) (t : Ty (Fin n) .producer)
+    (callable : MonoTy) (i : Fin n) (outside : i.val ∉ GraphFreeDemand.keys t) :
+    JoinCallableProposal.AssignmentTable.SameAt (retainCallable a t callable) a i := by
+  cases t <;> try (intro p; rfl)
+  exact install_outside _ _ _ _ _ (by simpa [GraphFreeDemand.keys] using outside)
+
+private theorem feed_arrow_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) feedArrow := by
+  intro a b i outside
+  unfold feedArrow
+  split
+  · rename_i f ik ok
+    have clear : i.val ∉ GraphFreeDemand.keys f ∧ i.val ≠ ik.val ∧ i.val ≠ ok.val := by
+      simpa [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys] using outside
+    split
+    · rename_i actual out _
+      intro p
+      let keep := retainCallable a f (.arrow actual out)
+      exact (install_outside (install keep ik actual .any) ok i
+        (PolarView.demandView out) out clear.2.2 p).trans
+          ((install_outside keep ik i actual .any clear.2.1 p).trans
+            (retain_callable_outside a f (.arrow actual out) i clear.1 p))
+    · intro p; rfl
+  · rename_i f label key
+    have clear : i.val ∉ GraphFreeDemand.keys f ∧ i.val ≠ key.val := by
+      simpa [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys,GraphFreeDemand.rowKeys] using outside
+    split
+    · split
+      · intro p
+        rw [install_outside _ _ _ _ _ clear.2,retain_callable_outside _ _ _ _ clear.1]
+      · intro p; rfl
+    · intro p; rfl
+  · intro p; rfl
+
+private theorem read_empty_assignment {n : Nat} :
+    JoinCallableProposal.AssignmentTable.read (n := n) ∅ = anyModel := by
+  funext p i
+  simp [JoinCallableProposal.AssignmentTable.read,anyModel]
+
+/-- Keep only written slots and materialize after each authored row.
+The next row reads cached values instead of replaying previous passes
+on every lookup. Reading an unallocated table entry gives the retained
+all-top default, regardless of the scheme's reserved width. -/
+private def joinedRecordTable (scheme : Scheme) (formal : Bool) :
+    JoinCallableProposal.AssignmentTable.Table :=
+  let rows := scheme.bounds
+  let source := JoinCallableProposal.AssignmentTable.pass ∅ step rows
+  let offered := JoinCallableProposal.AssignmentTable.pass source feedArrow rows
+  let seeded := JoinCallableProposal.AssignmentTable.pass offered JoinCallableProposal.seedRecord rows
+  let replayed := JoinCallableProposal.AssignmentTable.pass seeded JoinCallableProposal.replay rows
+  let aligned := if formal then JoinCallableProposal.AssignmentTable.pass replayed JoinCallableProposal.relayFormalRecord rows else replayed
+  JoinCallableProposal.AssignmentTable.pass (JoinCallableProposal.AssignmentTable.pass aligned feedArrow rows.reverse) feedArrow rows
+
 def proposeJoinedRecord (scheme : Scheme) : Assignment scheme.parameters :=
-  let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)
-  let replayed := JoinCallableProposal.proposeRecord scheme offered
-  let fields := scheme.bounds.reverse.foldl feedArrow replayed
-  scheme.bounds.foldl feedArrow fields
+  JoinCallableProposal.AssignmentTable.read (joinedRecordTable scheme false)
+
+theorem propose_joined_record_exact (scheme : Scheme) :
+    proposeJoinedRecord scheme =
+      let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)
+      let replayed := JoinCallableProposal.proposeRecord scheme offered
+      let fields := scheme.bounds.reverse.foldl feedArrow replayed
+      scheme.bounds.foldl feedArrow fields := by
+  simp (disch := (repeat apply JoinCallableProposal.AssignmentTable.pass_wf); exact Std.TreeMap.Raw.WF.emptyc) only [proposeJoinedRecord,joinedRecordTable,Bool.false_eq_true,ite_false,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ step_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ feed_arrow_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.seed_record_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.replay_outside,
+    read_empty_assignment,JoinCallableProposal.proposeRecord,sourceOrderProposal]
 
 private theorem joined_record_compatible (scheme : Scheme) :
-    Intro.Compatible (proposeJoinedRecord scheme) :=
-  fold_ok feedArrow feedArrow_ok _ _
+    Intro.Compatible (proposeJoinedRecord scheme) := by
+  rw [propose_joined_record_exact]
+  exact fold_ok feedArrow feedArrow_ok _ _
     (fold_ok feedArrow feedArrow_ok _ _
       (JoinCallableProposal.propose_record_compatible _ _
         (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible))))
 
 def proposeViaRecordFormal (scheme : Scheme) : Assignment scheme.parameters :=
-  let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)
-  let evidence := JoinCallableProposal.proposeRecord scheme offered
-  let formal := scheme.bounds.foldl JoinCallableProposal.relayFormalRecord evidence
-  let fields := scheme.bounds.reverse.foldl feedArrow formal
-  scheme.bounds.foldl feedArrow fields
+  JoinCallableProposal.AssignmentTable.read (joinedRecordTable scheme true)
+
+theorem propose_via_record_formal_exact (scheme : Scheme) :
+    proposeViaRecordFormal scheme =
+      let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)
+      let evidence := JoinCallableProposal.proposeRecord scheme offered
+      let formal := scheme.bounds.foldl JoinCallableProposal.relayFormalRecord evidence
+      let fields := scheme.bounds.reverse.foldl feedArrow formal
+      scheme.bounds.foldl feedArrow fields := by
+  simp (disch := (repeat apply JoinCallableProposal.AssignmentTable.pass_wf); exact Std.TreeMap.Raw.WF.emptyc) only [proposeViaRecordFormal,joinedRecordTable,ite_true,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ step_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ feed_arrow_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.seed_record_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.replay_outside,
+    JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.relay_formal_record_outside,
+    read_empty_assignment,JoinCallableProposal.proposeRecord,sourceOrderProposal]
 
 private theorem record_formal_compatible (scheme : Scheme) :
-    Intro.Compatible (proposeViaRecordFormal scheme) :=
-  fold_ok feedArrow feedArrow_ok _ _
+    Intro.Compatible (proposeViaRecordFormal scheme) := by
+  rw [propose_via_record_formal_exact]
+  exact fold_ok feedArrow feedArrow_ok _ _
     (fold_ok feedArrow feedArrow_ok _ _
       (fold_ok _ JoinCallableProposal.relay_formal_record_compatible _ _
         (JoinCallableProposal.propose_record_compatible _ _
@@ -1123,7 +1224,26 @@ private theorem record_formal_compatible (scheme : Scheme) :
 
 def checksJoinedRecord (scheme : Scheme) : Bool :=
   JoinCallableProposal.eligibleRecord scheme &&
-    (verifies scheme (proposeJoinedRecord scheme) || verifies scheme (proposeViaRecordFormal scheme))
+    (verifies scheme (JoinCallableProposal.AssignmentTable.read (joinedRecordTable scheme false)) ||
+      verifies scheme (JoinCallableProposal.AssignmentTable.read (joinedRecordTable scheme true)))
+
+/-- The old outer check with explicit allocation and traversal limits.
+This is a specification of the removed guard, not an inference path. -/
+private def gatedJoinedRecord (width rows : Nat) (s : Scheme) : Bool :=
+  s.parameters ≤ width && s.bounds.length ≤ rows && checksJoinedRecord s
+
+/-- At input-derived bounds the old wrapper and the unrestricted check
+agree. Both candidates and the final checker traverse the original rows. -/
+theorem joined_record_bounds_sufficient (width rows : Nat) (s : Scheme)
+    (w : s.parameters ≤ width) (r : s.bounds.length ≤ rows) :
+    gatedJoinedRecord width rows s = checksJoinedRecord s := by
+  simp [gatedJoinedRecord, w, r]
+
+/-- Relaxing the wrapper preserves every prior witness, not just cases
+from a test panel. Its check still uses the same two candidates. -/
+theorem joined_record_preserves_success (width rows : Nat) (s : Scheme)
+    (old : gatedJoinedRecord width rows s = true) : checksJoinedRecord s = true :=
+  (Bool.and_eq_true_iff.mp old).2
 
 theorem joined_record_instance (scheme : Scheme) (yes : checksJoinedRecord scheme = true) :
     ∃ type, scheme.Instance type := by
