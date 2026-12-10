@@ -18193,45 +18193,276 @@ private theorem flatten_satisfiable {n : Nat} (fs : List (Fact n)) :
     WrittenSatisfiable (fs.flatMap expand) ↔ WrittenSatisfiable fs :=
   exists_congr fun a => and_congr Iff.rfl (expand_rows_exact a fs)
 
-private def decideAfterProjection {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  match projectLowerFacts fs with
-  | none => none
-  | some .contradiction => some false
-  | some (.projected rows) => decideFlat (rows.flatMap expand)
 
-private theorem projected_decision_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
-    (read : decideAfterProjection fs = some answer) :
-    answer = true ↔ WrittenSatisfiable fs := by
-  cases project : projectLowerFacts fs with
-  | none => simp [decideAfterProjection,project] at read
-  | some kind =>
-    have exactProject := project_lower_facts_exact fs kind project
-    cases kind with
-    | contradiction =>
-      have fix : answer = false := by simpa [decideAfterProjection,project] using read.symm
-      subst answer
-      exact ⟨fun error => False.elim (Bool.false_ne_true error),
-        fun valid => False.elim (exactProject.mpr valid)⟩
-    | projected rows =>
-      have got : decideFlat (rows.flatMap expand) = some answer :=
-        by simpa [decideAfterProjection,project] using read
-      exact (decide_flat_exact _ _ got).trans ((flatten_satisfiable rows).trans exactProject)
+/-- Only a bare producer on the left of a full-cast bound can be an
+opaque producer entrance. A rewritten entrance has a closed left
+endpoint, even when its target is still open. -/
+private def closedProducerLeft {n : Nat} : Fact n → Prop
+  | .below p _ => withoutViews (fun _ _ => true) p = true
+  | _ => True
 
-/-- Read the native comparison, or project closed providers through
-all exterior open upper endpoints at once. Reading failure
-is distinct from a mathematical contradiction. -/
+private theorem simple_split_closed_left {n : Nat} {f child : Fact n} {rows : List (Fact n)}
+    (splitRow : split f = some rows) (closed : closedProducerLeft f) (used : child ∈ rows) :
+    closedProducerLeft child := by
+  unfold split at splitRow
+  split at splitRow <;> cases splitRow
+  all_goals
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at used
+    rcases used with rfl | rfl <;> simp_all [closedProducerLeft,withoutViews]
+
+private theorem field_is_closed {n : Nat} {p : Polarity} (r : RecordTy (Fin n) p)
+    (l : Nat) (t : Ty (Fin n) p) (closed : withoutRowViews (fun _ _ => true) r = true)
+    (found : Yulang.Goal.SharedRecordCertificate.readField r l = some t) :
+    withoutViews (fun _ _ => true) t = true := by
+  revert t closed found
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun k fs => ∀ v : Ty (Fin n) k,
+      withoutRowViews (fun _ _ => true) fs = true →
+      Yulang.Goal.SharedRecordCertificate.readField fs l = some v →
+      withoutViews (fun _ _ => true) v = true) (t := r)
+  all_goals try (intros; exact True.intro)
+  case nil => intro q x _ bad; simp [Yulang.Goal.SharedRecordCertificate.readField] at bad
+  case cons =>
+    intro q k x rest _ inductionStep v guard see
+    obtain ⟨h,t⟩ := Bool.and_eq_true_iff.mp guard
+    by_cases same : k=l
+    · have equal : x=v := by simpa [Yulang.Goal.SharedRecordCertificate.readField,same] using see
+      simpa [equal] using h
+    · exact inductionStep v t
+        (by simpa [Yulang.Goal.SharedRecordCertificate.readField,same] using see)
+
+private theorem record_split_closed_left {n : Nat} {f child : Fact n} {rows : List (Fact n)}
+    (splitRow : splitRecord f = some rows) (closed : closedProducerLeft f) (used : child ∈ rows) :
+    closedProducerLeft child := by
+  unfold splitRecord at splitRow
+  split at splitRow
+  all_goals try contradiction
+  all_goals
+    split at splitRow
+    · contradiction
+    · cases splitRow
+      simp only [projection] at used
+      obtain ⟨⟨p,q⟩,fields,rfl⟩ := List.mem_map.mp used
+      first
+      | exact True.intro
+      | obtain ⟨label,left,_⟩ := (fieldPairs_mem _ _ p q).mp fields
+        exact field_is_closed _ label p closed left
+
+private theorem structural_split_closed_left {n : Nat} {f child : Fact n} {rows : List (Fact n)}
+    (read : structuralSplit f = some rows) (closed : closedProducerLeft f)
+    (used : child ∈ rows) : closedProducerLeft child := by
+  cases h : split f with
+  | none => exact record_split_closed_left (by simpa [structuralSplit,h] using read) closed used
+  | some c => exact simple_split_closed_left (by simpa [structuralSplit,h] using read) closed used
+
+private theorem expanded_closed_left {n : Nat} (f : Fact n) (closed : closedProducerLeft f)
+    (child : Fact n) (used : child ∈ expand f) : closedProducerLeft child := by
+  rw [expand] at used
+  split at used
+  · obtain rfl := List.mem_singleton.mp used
+    exact closed
+  · rename_i rows read
+    obtain ⟨g,_,found⟩ := List.mem_flatMap.mp used
+    exact expanded_closed_left g.val
+      (structural_split_closed_left (split_unread read) closed g.property) child found
+termination_by factSize f
+decreasing_by exact structural_smaller (split_unread (by assumption)) g.property
+
+private theorem expanded_irreducible {n : Nat} (f child : Fact n) (used : child ∈ expand f) :
+    splitUnread child = none := by
+  rw [expand] at used
+  split at used
+  · obtain rfl := List.mem_singleton.mp used
+    assumption
+  · rename_i rows read
+    obtain ⟨g,_,found⟩ := List.mem_flatMap.mp used
+    exact expanded_irreducible g.val child found
+termination_by factSize f
+decreasing_by exact structural_smaller (split_unread (by assumption)) g.property
+
+private def anchor {n : Nat} : Fact n → Nat
+  | .below (.param _) _ => 1
+  | _ => 0
+
+def anchorDebt {n : Nat} (rows : List (Fact n)) : Nat :=
+  (rows.map anchor).sum
+
+private theorem no_anchor_if_closed {n : Nat} (f : Fact n) (guard : closedProducerLeft f) :
+    anchor f = 0 := by
+  unfold anchor
+  split
+  · simp [closedProducerLeft,withoutViews] at guard
+  · rfl
+
+private theorem debt_zero {n : Nat} (rows : List (Fact n)) (all : ∀ f ∈ rows, anchor f = 0) :
+    anchorDebt rows = 0 := by
+  induction rows with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [anchorDebt,all x List.mem_cons_self,
+      (show (xs.map anchor).sum = 0 from ih
+        (fun r seen => all r (List.mem_cons_of_mem _ seen)))]
+
+private theorem source_rewrite_two_cases {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (a : Assignment n) (f : Fact n) :
+    ProducerCut.rewriteRow ready mark a f = f ∨
+      (anchor f = 1 ∧ closedProducerLeft (ProducerCut.rewriteRow ready mark a f)) := by
+  by_cases read : ready f = true
+  · exact .inl (by simp [ProducerCut.rewriteRow,read])
+  · cases head : ProducerCut.openUpper f with
+    | none => exact .inl (by simp [ProducerCut.rewriteRow,read,head])
+    | some entry =>
+      obtain ⟨i,t⟩ := entry
+      by_cases kept : mark i = true
+      · exact .inl (by simp [ProducerCut.rewriteRow,read,head,kept])
+      · refine .inr ⟨?_,?_⟩
+        · rw [ProducerCut.upper_written _ _ _ head]
+          rfl
+        · simp only [ProducerCut.rewriteRow,read,head,kept,closedProducerLeft]
+          exact lifted_closed_has_no_views _ _
+
+private theorem replacement_cost {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (a : Assignment n) (f : Fact n) (normal : splitUnread f = none) :
+    anchorDebt (expand (ProducerCut.rewriteRow ready mark a f)) ≤ anchor f := by
+  rcases source_rewrite_two_cases ready mark a f with equal | ⟨one,closed⟩
+  · rw [equal,expand,normal]
+    simp [anchorDebt]
+  · rw [debt_zero _ (fun child used => no_anchor_if_closed child (expanded_closed_left _ closed _ used))]
+    exact Nat.zero_le _
+
+private theorem honest_replacement_decreases {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (a : Assignment n) (f : Fact n) (changed : ProducerCut.rewriteRow ready mark a f ≠ f) :
+    anchorDebt (expand (ProducerCut.rewriteRow ready mark a f)) < anchor f := by
+  rcases source_rewrite_two_cases ready mark a f with equal | ⟨one,closed⟩
+  · exact False.elim (changed equal)
+  · rw [debt_zero _ (fun child used => no_anchor_if_closed child (expanded_closed_left _ closed _ used)),one]
+    decide
+
+/-- Each real replacement removes an original entrance. Decomposing a
+closed left endpoint cannot create another bare producer entrance. -/
+theorem projection_strictly_reduces {n : Nat} (ready : Fact n → Bool) (mark : Fin n → Bool)
+    (a : Assignment n) (rows : List (Fact n))
+    (normal : ∀ f ∈ rows, splitUnread f = none)
+    (changed : ∃ f ∈ rows, ProducerCut.rewriteRow ready mark a f ≠ f) :
+    anchorDebt ((rows.map (ProducerCut.rewriteRow ready mark a)).flatMap expand) <
+      anchorDebt rows := by
+  let rewrite := ProducerCut.rewriteRow ready mark a
+  have append (xs ys : List (Fact n)) : anchorDebt (xs++ys) = anchorDebt xs + anchorDebt ys := by
+    simp [anchorDebt]
+  have notMore (xs : List (Fact n)) (nf : ∀ f ∈ xs, splitUnread f = none) :
+      anchorDebt ((xs.map rewrite).flatMap expand) ≤ anchorDebt xs := by
+    induction xs with
+    | nil => exact Nat.le_refl _
+    | cons x xs ih =>
+      simp only [List.map_cons,List.flatMap_cons,append]
+      change anchorDebt (expand (rewrite x)) + anchorDebt (List.flatMap expand (List.map rewrite xs)) ≤
+        anchor x + anchorDebt xs
+      exact Nat.add_le_add (replacement_cost _ _ _ _ (nf _ List.mem_cons_self))
+        (ih (fun f used => nf f (List.mem_cons_of_mem _ used)))
+  induction rows with
+  | nil => obtain ⟨_,hit,_⟩ := changed; exact False.elim (List.not_mem_nil hit)
+  | cons x xs ih =>
+    have nf : ∀ f ∈ xs, splitUnread f = none := fun f used => normal f (List.mem_cons_of_mem _ used)
+    obtain ⟨f,seen,new⟩ := changed
+    simp only [List.map_cons,List.flatMap_cons,append]
+    change anchorDebt (expand (rewrite x)) + anchorDebt (List.flatMap expand (List.map rewrite xs)) <
+      anchor x + anchorDebt xs
+    rcases List.mem_cons.mp seen with rfl | tail
+    · exact Nat.add_lt_add_of_lt_of_le (honest_replacement_decreases _ _ _ _ new) (notMore xs nf)
+    · exact Nat.add_lt_add_of_le_of_lt (replacement_cost _ _ _ _ (normal _ List.mem_cons_self))
+        (ih nf ⟨f,tail,new⟩)
+
+private theorem flatten_normal {n : Nat} (fs : List (Fact n)) :
+    ∀ f ∈ fs.flatMap expand, splitUnread f = none := by
+  intro f used
+  obtain ⟨g,_,found⟩ := List.mem_flatMap.mp used
+  exact expanded_irreducible g f found
+
+#print axioms anchorDebt
+#print axioms projection_strictly_reduces
+
+
+theorem project_decreases {n : Nat} (rows out : List (Fact n))
+    (normal : ∀ f ∈ rows, splitUnread f = none)
+    (read : projectLowerFacts rows = some (.projected out))
+    (changed : out ≠ rows) :
+    anchorDebt (out.flatMap expand) < anchorDebt rows := by
+  simp only [projectLowerFacts] at read
+  split at read
+  · split at read
+    · cases read
+      by_cases witness : ∃ f ∈ rows, ProducerCut.rewriteRow cutReady
+          (ProducerCut.blocked cutReady rows)
+          (Lower.construct (network (lowerBase (rows.filterMap readLowerFact)))) f ≠ f
+      · exact projection_strictly_reduces _ _ _ _ normal witness
+      · have same : (rows.map (ProducerCut.rewriteRow cutReady
+              (ProducerCut.blocked cutReady rows)
+              (Lower.construct (network (lowerBase (rows.filterMap readLowerFact)))))) = rows := by
+          have perRow : ∀ f ∈ rows, ProducerCut.rewriteRow cutReady
+              (ProducerCut.blocked cutReady rows)
+              (Lower.construct (network (lowerBase (rows.filterMap readLowerFact)))) f = f :=
+            fun f used => Classical.byContradiction (fun different => witness ⟨f,used,different⟩)
+          have identity : rows.map (fun x : Fact n => x) = rows := by
+            induction rows <;> simp_all
+          exact (List.map_congr_left perRow).trans identity
+        exact False.elim (changed same)
+    · cases read
+  · cases read
+
+/-- Repeat the same exact cut and structural normalization to a
+fixed point. Recursion is justified by the count of remaining bare
+producer entrances, not a candidate or time budget. -/
+def decideLoop {n : Nat} (rows : List (Fact n)) : Option Bool :=
+  match decideFlat rows with
+  | some answer => some answer
+  | none =>
+    match projectLowerFacts rows with
+    | none => none
+    | some .contradiction => some false
+    | some (.projected out) =>
+      let next := out.flatMap expand
+      if _h : anchorDebt next < anchorDebt rows then decideLoop next else none
+termination_by anchorDebt rows
+
+theorem decide_loop_exact {n : Nat} (rows : List (Fact n)) (answer : Bool)
+    (read : decideLoop rows = some answer) :
+    answer = true ↔ WrittenSatisfiable rows := by
+  rw [decideLoop] at read
+  cases first : decideFlat rows with
+  | some seen =>
+    exact decide_flat_exact rows answer (by simpa [first] using read)
+  | none =>
+    cases project : projectLowerFacts rows with
+    | none => simp [first,project] at read
+    | some result =>
+      have equivalent := project_lower_facts_exact rows result project
+      cases result with
+      | contradiction =>
+        have fix : answer = false := by simpa [first,project] using read.symm
+        subst answer
+        exact ⟨fun error => False.elim (Bool.false_ne_true error),
+          fun valid => False.elim (equivalent.mpr valid)⟩
+      | projected out =>
+        by_cases less : anchorDebt (out.flatMap expand) < anchorDebt rows
+        · have next : decideLoop (out.flatMap expand) = some answer :=
+            by simpa [first,project,less] using read
+          exact (decide_loop_exact _ _ next).trans ((flatten_satisfiable out).trans equivalent)
+        · simp [first,project,less] at read
+termination_by anchorDebt rows
+decreasing_by assumption
+
+#print axioms decideLoop
+#print axioms decide_loop_exact
+
+/-- First decompose written constructors, then solve at the finite cut
+fixed point. An opaque residual remains visibly undecided. -/
 def decideNormalizedFacts {n : Nat} (fs : List (Fact n)) : Option Bool :=
-  let rows := fs.flatMap expand
-  (decideFlat rows).orElse (fun _ => decideAfterProjection rows)
+  decideLoop (fs.flatMap expand)
 
 theorem decide_normalized_facts_exact {n : Nat} (fs : List (Fact n)) (answer : Bool)
     (read : decideNormalizedFacts fs = some answer) :
-    answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a := by
-  have decision : answer = true ↔ WrittenSatisfiable (fs.flatMap expand) := by
-    cases first : decideFlat (fs.flatMap expand) with
-    | none => exact projected_decision_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
-    | some v => exact decide_flat_exact _ _ (by simpa [decideNormalizedFacts,first] using read)
-  exact decision.trans (flatten_satisfiable fs)
+    answer = true ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ConstraintLanguage.Model fs a :=
+  (decide_loop_exact _ _ read).trans (flatten_satisfiable fs)
 
 def decide (s : Scheme) : Option Bool :=
   decideNormalizedFacts (facts s)
