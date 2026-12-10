@@ -3,10 +3,10 @@
 cycle: 753
 status: running
 started: 2026-12-10T15:30:00Z
-updated: 2026-12-10T16:00:28.230Z
-elapsed_min: 30.47
-activity: C753 verified C: joint exact syntax now participates in the actual completeness proof for residuals and value lets
+updated: 2026-12-10T16:10:00.922Z
+elapsed_min: 40.02
+activity: C753 minute 40: pinned C readback and strict checks passed, preparing verified report and cap ledger
 workspace: C753 verified checkout (private checkpoint)
 last_local_commit: none
-last_verified_code_commit: this commit (verified C753 C)
-resume_hint: Pin C bytes, rerun public controls, and seal proof-readable report. Remaining unrecognized residuals are not called exact.
+last_verified_code_commit: 36894463492b546a0b5fa91fa2578b2d1537f1d3
+resume_hint: 175 overlay blobs and supplement match; completeness remains unproved for unread emitted rows. Keep published report paired with exact C.
