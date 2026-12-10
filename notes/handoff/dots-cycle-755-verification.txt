@@ -1,0 +1,170 @@
+C755 verification — Lean 4.35.0
+Integration ref e9a1d398a3a6f5d0d28c6e7c7b3fffae22bdd361
+Previous completed report ref 829f79a78e870d12b4fce4d213403c59064c9e9d
+Pinned first code bd95f1a7eeccb2b05a503386c3da763d3c80b41a
+Pinned final code adb742f06e967dc464106e6e4a6d0dd5725043e9
+Pinned goal tree 9ac45d9400f3fd80f86522c67cc37bfe2b6e0ad2 : 175 blobs
+Pinned integration goal 27def58028de34b194f143f5d1f5b27099b06c0a : 8 supplemental blobs
+Scope: focused verified dependency set, not a whole-package or independent full dependency build.
+
+== Frozen source SHA-256 ==
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+== Pinned Git source manifest ==
+{"count":183,"expected":183,"different":{}}
+
+== Focused and strictly replayed final source ==
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+Focused Build (113 jobs):
+Build completed successfully (113 jobs).
+pinned-LexicalWitness.lean.exit --trust=0 -DwarningAsError=true: 0
+pinned-SharedInferenceWitness.lean.exit --trust=0 -DwarningAsError=true: 0
+pinned-SharedSourceChecksC711.lean.exit --trust=0 -DwarningAsError=true: 0
+Goal/LexicalWitness.lean 0046701ceadee69077ec5a197d4b40e0e01a2eed
+Goal/SharedInferenceWitness.lean e0e2e6e20673875efc05144d46b8720a5af0f68f
+Goal/SharedSourceChecksC711.lean 2b16367d74f752ad3941b7b62f7b30c7e796899d
+
+== Axiom audits and retained theorem checks ==
+'Yulang.Goal.SharedInferenceWitness.schedule_bound_sufficient' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.projection_order_preserves_candidate' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.projection_order_exists_of_written_rank' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedInferenceWitness.coalesces' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.checksSharedProjection' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.shared_projection_preserves_in_range' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalWitness.shared_projection_preserves_success' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.SharedSourceChecksC711.checked_emission_reaches_public_lambda_unbounded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedSourceChecksC711.checked_source_return_covers_unbounded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+Yulang.Goal.Impl.implemented_returns_are_sound : Yulang.Goal.Sound Yulang.Goal.Impl.infer
+Yulang.Goal.ApplyPrincipal.returned_is_principal (env : Yulang.Goal.Env) (expr : Yulang.Goal.Expr) :
+  Yulang.Goal.ApplyPrincipal.Covered✝ env expr
+Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness :
+  Yulang.Goal.Sound Yulang.Goal.Impl.infer ∧
+      Yulang.Goal.Complete Yulang.Goal.Impl.infer ∧ Yulang.Goal.Principal Yulang.Goal.Impl.infer ↔
+    Yulang.Goal.Complete Yulang.Goal.Impl.infer
+
+== Actual raw emitted lambda (two widths shown) ==
+Columns: padding, authored projection repeats, slots, rows, old size gate, shared raw candidate, common result, public result.
+PROJ,150,0,454,4,false,true,some true,true
+PROJ,160,0,484,4,false,true,some true,true
+PROJ,200,0,604,4,false,true,some true,true
+PROJ,220,0,664,4,false,true,some true,true
+580 slots / 386 authored bounds: previous/current (independent typing in both; earlier common route accepted both).
+'WideProjection755.typed_at_every_width' depends on axioms: [propext, Quot.sound]
+PROJ,0,191,580,386,false,false,some true,true
+'WideProjection755.typed_at_every_width' depends on axioms: [propext, Quot.sound]
+PROJ,0,191,580,386,false,true,some true,true
+Remaining heavy-width observations used direct raw-candidate checks (none,false fields are omitted probes, not errors).
+'WideProjection755.typed_at_every_width' depends on axioms: [propext, Quot.sound]
+'WideProjection755.actual_return_without_fixed_sizes' depends on axioms: [propext, Classical.choice, Quot.sound]
+begin 65
+PROJ,0,65,202,134,true,true,none,false
+begin 90
+PROJ,0,90,277,184,true,true,none,false
+begin 130
+PROJ,0,130,397,264,false,true,none,false
+begin 191
+PROJ,0,191,580,386,false,true,none,false
+begin 192
+PROJ,0,192,583,388,false,true,none,false
+begin 205
+PROJ,0,205,622,414,false,true,none,false
+Artificial repeated row control; Lean equality of instances, not source emission.
+'WideProjection755.duplicate_rows_preserve_instances' depends on axioms: [propext, Quot.sound]
+REP,0,7,4,true,true,some true
+REP,10,7,44,true,true,some true
+REP,80,7,324,true,true,some true
+REP,94,7,380,true,true,some true
+REP,95,7,384,true,true,some true
+REP,96,7,388,false,true,some true
+REP,97,7,392,false,true,some true
+REP,100,7,404,false,true,some true
+REP,123,7,496,false,true,some true
+
+== Rank and order control ==
+[some (1, 0, 0),
+ some (2, 0, 1),
+ some (33, 0, 32),
+ some (257, 0, 256),
+ some (385, 0, 384),
+ some (386, 0, 385),
+ some (513, 0, 512),
+ some (701, 0, 700)]
+'ProjectionRank755.chain_has_order' depends on axioms: [propext, Quot.sound]
+'ProjectionRank755.cyclic_order_failure_not_impossibility' depends on axioms: [propext, Quot.sound]
+orders=2832, unscheduled=1368, largest=800, mismatches=0
+ROUTE,0,0,7,4,some 7,true,true
+ROUTE,0,10,37,24,some 37,true,true
+ROUTE,120,0,364,4,some 364,true,true
+ROUTE,150,0,454,4,some 454,true,true
+ROUTE,160,0,484,4,some 484,true,true
+ROUTE,200,0,604,4,some 604,true,true
+ROUTE,220,0,664,4,some 664,true,true
+ROUTE,0,191,580,386,some 580,true,true
+The independently written Python graph oracle treats these as ordering outcomes, not satisfiability outcomes.
+Sixteen varied independently typed AST controls: shared check did not apply; common and public routes remained true.
+VAR,0,0,true,7,4,false,false,some true,true
+VAR,0,1,true,13,8,false,false,some true,true
+VAR,0,2,true,13,8,false,false,some true,true
+VAR,0,3,true,11,6,false,false,some true,true
+VAR,0,0,false,10,6,false,false,some true,true
+VAR,0,1,false,16,10,false,false,some true,true
+VAR,0,2,false,16,10,false,false,some true,true
+VAR,0,3,false,14,8,false,false,some true,true
+VAR,155,0,true,469,4,false,false,some true,true
+VAR,155,1,true,783,8,false,false,some true,true
+VAR,155,2,true,783,8,false,false,some true,true
+VAR,155,3,true,781,6,false,false,some true,true
+VAR,155,0,false,626,6,false,false,some true,true
+VAR,155,1,false,940,10,false,false,some true,true
+VAR,155,2,false,940,10,false,false,some true,true
+VAR,155,3,false,938,8,false,false,some true,true
+
+== I-150 fixed replacement panel (not the original corpus) ==
+Public sample panel C754 and C755 (280 + 1,638 + 900 cases), exact output SHA-256:
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+Rows: cases old_ok/new_ok old_fail/new_fail confirmed_neg unknown no_packet packet_yes  sig/common/fast/legacy_direct/legacy_normalized/legacy_witness/other
+280    50/50   230/230  230 0   0 0  0/18/21/0/0/0/11
+1638  670/670  968/968  842 0 126 0  0/666/0/0/0/0/4
+900   374/374  526/526  454 0  72 0  0/370/0/0/0/0/4
+Transitions: old error -> new ok 0; old ok -> new error 0. Classification at top-level root, not recursive route instrumentation.
+
+== Separate checked prototype; not part of the published executable ==
+SharedRecordCertificate.compare recursively uses the RHS codomain or a first-visible RHS field. A height+1 budget gives the stabilized Boolean; compute this height once per shared table slot without unfolding the table. Neither the recurrence nor its stability asserts completeness of compare for Subtype. The one-row nine-field closed scheme has no parameters, so the old budget is 4, and the old certificate is false while the new prototype is true. This is not an actual public AST rejection. Prototype proof checks preservation of all old positive whole certificates. For the duplicated tower example, the maximum height compiles to n although unfolded node count is 5*2^n-4.
+Prototype strict source check: lake env lean --trust=0 -DwarningAsError=true -s65536, exit 0.
+'Yulang.Goal.SharedRecordCertificate.compiled_depth_lookup_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.target_depth_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.compare_depth_matches_saturated' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.compare_depth_sound' depends on axioms: [propext, Quot.sound]
+[64, 256, 1024, 4096]
+'Yulang.Goal.SharedRecordCertificate.width_depth_preserves_acceptance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_depth_certificate_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.tower_depth' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.SharedRecordCertificate.width_depth_strictly_improves_certificate' depends on axioms: [propext]
+
+== Separate checked structural boundary of the current projection candidate ==
+One handwritten 5-slot scheme with nine bounds. A finite model keeps the two nested payloads distinct (Int and Bool); the existing plan maps slots to [0,1,1,3,3], requiring Int <: Bool in a merged scheme. Kernel/proof checks verify original model, grouped impossibility, and raw shared rejection. The common written output graph returns some true in execution. This is not a newly rejected source AST.
+[0, 1, 1, 3, 3]
+some true
+'Yulang.Goal.ProjectionCoalescedConflict755.collapsed_packet_has_no_instance' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ProjectionCoalescedConflict755.packet_has_finite_model' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ProjectionCoalescedConflict755.packet_projection_candidate_misses' depends on axioms: [propext, Quot.sound]
+Additional next-candidate characterization, not runtime: 48 actual emitted AST packets (same raw generator; no public infer executed in this probe), 42 certificates true before and after, 6 false before and after; 23 safe depth bounds exceeded the previous parameter budget, showing the structural ceiling and actually demanded recursion are different. No acceptance change in this probe. Separate long public depth sweep timed out and is not a pass.
