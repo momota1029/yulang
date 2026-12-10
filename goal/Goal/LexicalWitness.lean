@@ -892,13 +892,51 @@ private theorem rigid_join_compatible (scheme : Scheme) :
     (JoinCallableProposal.propose_common_compatible _ _
       (fold_ok feedArrow feedArrow_ok _ _ (passes_compatible _ _ Intro.anyCompatible)))
 
+/-- Restrict each of the five authored-row traversals, including the
+initial source-order pass. The final check always visits original rows. -/
+private def rigidFromPrefix (s : Scheme) (limit : Nat) : Assignment s.parameters :=
+  let rows := s.bounds.take limit
+  let seen := rows.foldl step anyModel
+  let offered := rows.foldl feedArrow seen
+  let joined := rows.foldl JoinCallableProposal.seedCommon offered
+  let replayed := rows.foldl JoinCallableProposal.replay joined
+  rows.foldl feedArrow replayed
+
+/-- The authored bound length, not the number of allocated variables,
+is sufficient for each pass to produce exactly the same assignment. -/
+theorem rigid_join_bound_length_sufficient (s : Scheme) (limit : Nat)
+    (enough : s.bounds.length ≤ limit) :
+    rigidFromPrefix s limit = proposeRigidJoined s := by
+  simp only [rigidFromPrefix,List.take_of_length_le enough,proposeRigidJoined,
+    sourceOrderProposal,JoinCallableProposal.proposeCommon]
+
 /-- Both candidates are finite and checked against the original packet.
-The second pass starts from rigid argument evidence rather than assuming
-the offered functions all accept arbitrary values. -/
+The second pass uses the actual authored constraints; it does not stop
+merely because the generator reserved more than 64 internal slots. -/
 def checksJoinedCallable (scheme : Scheme) : Bool :=
   JoinCallableProposal.eligible scheme &&
     (verifies scheme (JoinCallableProposal.propose scheme (sourceOrderProposal scheme)) ||
-      (scheme.parameters ≤ 64 && scheme.bounds.length ≤ 64 && verifies scheme (proposeRigidJoined scheme)))
+      verifies scheme (proposeRigidJoined scheme))
+
+private def previouslyGatedJoinedCallable (s : Scheme) : Bool :=
+  JoinCallableProposal.eligible s &&
+    (verifies s (JoinCallableProposal.propose s (sourceOrderProposal s)) ||
+      (s.parameters ≤ 64 && s.bounds.length ≤ 64 && verifies s (proposeRigidJoined s)))
+
+/-- Removing the gate cannot remove a verified result. Where the old
+gate allowed both proposals their verdicts are identical. -/
+theorem rigid_join_preserves_eligible_checks (s : Scheme)
+    (slots : s.parameters ≤ 64) (rows : s.bounds.length ≤ 64) :
+    checksJoinedCallable s = previouslyGatedJoinedCallable s := by
+  simp [checksJoinedCallable,previouslyGatedJoinedCallable,slots,rows]
+
+theorem rigid_join_preserves_success (s : Scheme)
+    (old : previouslyGatedJoinedCallable s = true) : checksJoinedCallable s = true := by
+  obtain ⟨shape,checked⟩ := Bool.and_eq_true_iff.mp old
+  refine Bool.and_eq_true_iff.mpr ⟨shape,?_⟩
+  rcases Bool.or_eq_true_iff.mp checked with first | second
+  · exact Bool.or_eq_true_iff.mpr (.inl first)
+  · exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mp second).2)
 
 theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable scheme = true) :
     ∃ type, scheme.Instance type := by
@@ -908,8 +946,7 @@ theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable s
       JoinCallableProposal.propose_compatible scheme _
         (passes_compatible _ _ Intro.anyCompatible)
     exact ⟨_,checked_instance scheme a good roomy⟩
-  · exact ⟨_,checked_instance scheme _ (rigid_join_compatible scheme)
-      (Bool.and_eq_true_iff.mp rigid).2⟩
+  · exact ⟨_,checked_instance scheme _ (rigid_join_compatible scheme) rigid⟩
 
 def proposeJoinedRecord (scheme : Scheme) : Assignment scheme.parameters :=
   let offered := scheme.bounds.foldl feedArrow (sourceOrderProposal scheme)

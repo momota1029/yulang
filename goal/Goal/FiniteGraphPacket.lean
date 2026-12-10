@@ -3702,6 +3702,28 @@ theorem check_canonical_mixed_exact (m : DemandRealization) (s : Scheme) (b : Bo
 
 #print axioms check_canonical_mixed_exact
 
+/-- The new common decision treats every formerly readable record
+packet as a particular case, with the same definite verdict. -/
+theorem canonical_outputs_extend_mixed (m : DemandRealization) (s : Scheme) (b : Bool)
+    (prior : checkCanonicalMixed s = some b) : checkCanonicalOutputs s = some b := by
+  have covered : coversEveryBound s = true := by
+    unfold checkCanonicalMixed at prior
+    split at prior
+    · assumption
+    · contradiction
+  have full : canonicalOutputGrammar s = true := by
+    rw [canonicalOutputGrammar,List.all_eq_true]
+    intro bound mem
+    have read := List.all_eq_true.mp covered bound mem
+    change ((decode bound).isSome || (terminal bound).isSome) = true at read
+    simp [coversJointBound,read]
+  have got := canonical_output_grammar_decides s full
+  have agrees := (check_canonical_outputs_exact m s _ got).trans
+    ((check_canonical_mixed_exact m s b prior).symm)
+  rw [got,Bool.eq_iff_iff.mpr agrees]
+
+#print axioms canonical_outputs_extend_mixed
+
 end Yulang.Goal.FiniteRecordNetwork
 
 
