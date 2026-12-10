@@ -1146,6 +1146,37 @@ theorem fixed_statement_reduces_to_actual_completeness :
     (Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer) ↔ Complete Impl.infer := by
   exact ⟨fun h => h.2.1,fun complete => ⟨Impl.implemented_returns_are_sound,complete,principal_if_complete complete⟩⟩
 
+/-- Both clauses are shape checks, not satisfiability checks. The first
+uses the exact output language of the common pressure solver. The
+second uses the independently exact residual grammar. -/
+def AcceptedBoundedLanguage (s : Scheme) : Prop :=
+  (ConstraintLanguage.readOutputNetwork (ConstraintLanguage.prepareOutputDecision s)).isSome = true ∨
+  ∀ r, GraphNormalize.working s = some r → GraphNormalize.exactOutputGrammar r = true
+
+theorem accepted_bounded_language_succeeds (s : Scheme)
+    (grammar : AcceptedBoundedLanguage s) (model : ∃ t, s.Instance t) :
+    LexicalWitness.hasWitness s = true := by
+  rcases grammar with common | normalized
+  · cases read : ConstraintLanguage.readOutputNetwork (ConstraintLanguage.prepareOutputDecision s) with
+    | none => simp only [read,Option.isSome_none,Bool.false_eq_true] at common
+    | some graph =>
+      have decided : ConstraintLanguage.checkWrittenOutputGraph s =
+          some (ConstraintLanguage.checkOutputNetwork graph) := by
+        unfold ConstraintLanguage.checkWrittenOutputGraph
+        dsimp only
+        rw [read]
+        rfl
+      have yes := (ConstraintLanguage.check_written_output_graph_exact s _ decided).mpr model
+      rw [yes] at decided
+      exact (LexicalWitness.decided_common s true decided).2
+  · have proved := GraphNormalize.output_grammar_accepts s normalized model
+    cases direct : LexicalWitness.exactGraph s with
+    | none => exact LexicalWitness.decided_normalized _ true direct proved
+    | some verdict =>
+      cases verdict
+      · exact False.elim (LexicalWitness.exact_graph_negative s direct model)
+      · exact LexicalWitness.decided_original _ true direct
+
 /-- When the chosen mixed-scope program belongs to a proved constraint
 language, the actual infer entry succeeds for a declarative type. No
 successful body emission, proposed instance, or solver success is a
@@ -1156,8 +1187,7 @@ theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (
     (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body target)
     (plain : MixedMono.Plain env [false] target)
     (graph : ∀ pkt, MixedMono.emitBounded env rhs target = some pkt →
-      ∀ r, GraphNormalize.working ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩ = some r →
-        GraphNormalize.exactOutputGrammar r = true)
+      AcceptedBoundedLanguage ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩)
     (t : MonoTy) (typed : Typing env (.letE source body) t) :
     ∃ actual u, Impl.infer env (.letE source body) = .ok actual ∧
       actual.Instance u ∧ Subtype u t := by
@@ -1179,14 +1209,8 @@ theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (
   obtain ⟨packet,witness,emits,closed,valid,_⟩ :=
     MixedMono.bounded_plain_has_ground_model env rhs source target plain positive negative t resolved
   let s : Scheme := ⟨MixedMono.boundedWidth env rhs target,packet.bounds,packet.body⟩
-  have proved := GraphNormalize.output_grammar_accepts s (graph packet emits) ⟨witness,valid⟩
-  have inhabited : LexicalWitness.hasWitness s = true := by
-    cases direct : LexicalWitness.exactGraph s with
-    | none => exact LexicalWitness.decided_normalized _ true direct proved
-    | some verdict =>
-      cases verdict
-      · exact False.elim (LexicalWitness.exact_graph_negative s direct ⟨witness,valid⟩)
-      · exact LexicalWitness.decided_original _ true direct
+  have inhabited : LexicalWitness.hasWitness s = true :=
+    accepted_bounded_language_succeeds s (graph packet emits) ⟨witness,valid⟩
   have got : MixedMono.runBounded env rhs target = some s := by
     simp [MixedMono.runBounded,emits,closed,inhabited,s]
   obtain ⟨chosen,works⟩ := AliasRoutes.bounded_succeeds_of_planned env rhs body target s plan got

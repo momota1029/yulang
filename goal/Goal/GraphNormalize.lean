@@ -490,10 +490,63 @@ private theorem groundChoice_eq {n : Nat} (body : Ty (Fin n) .producer)
   | subtype _ _ => rfl
   | accepts _ t => cases t <;> rfl
 
+private def hasPortShape {n : Nat} : Bound (Fin n) → Bool
+  | .accepts (.param _) (.arrow (.param _) _) => true
+  | _ => false
+
+private theorem ingress_rest_subset {n : Nat} (i : Fin n) (seed : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) :
+    ∀ b ∈ (joinIngress i seed rows).2, b ∈ rows := by
+  induction rows generalizing seed with
+  | nil => simp [joinIngress]
+  | cons row rest ih =>
+    cases found : writtenIngress i row with
+    | none =>
+      simp only [joinIngress,found,List.mem_cons]
+      exact fun b h => h.imp_right (ih seed b)
+    | some v =>
+      simp only [joinIngress,found]
+      exact fun b h => List.mem_cons_of_mem _ (ih (.union seed v) b h)
+
+private theorem groundFirst_requires_port {n : Nat} (body : Ty (Fin n) .producer)
+    (b : Bound (Fin n)) (rest : List (Bound (Fin n))) (t : Scheme)
+    (hit : groundFirst ⟨n,b::rest,body⟩ = some t) :
+    ∃ item ∈ rest, hasPortShape item = true := by
+  cases b with
+  | subtype _ _ => simp [groundFirst] at hit
+  | accepts value need =>
+    cases need <;> try (simp [groundFirst] at hit; done)
+    case param i =>
+      cases merged : joinIngress i value rest with
+      | mk joined untouched =>
+        cases closed : CloseWrittenType.close joined with
+        | none => simp [groundFirst,merged,closed] at hit
+        | some seed =>
+          cases proof : seedChoice seed with
+          | none => simp [groundFirst,merged,closed,proof] at hit
+          | some pair =>
+            obtain ⟨selected,mirror⟩ := pair
+            cases cut : partition i untouched with
+            | none => simp [groundFirst,merged,closed,cut] at hit
+            | some chosen =>
+              obtain ⟨base,ports⟩ := chosen
+              have shape : ports ≠ [] ∧ (⟨n,groundedRows selected base ports,body⟩ : Scheme) = t := by
+                simpa [groundFirst,merged,closed,proof,cut] using hit
+              have inhabited := shape.1
+              cases ports with
+              | nil => contradiction
+              | cons head tail =>
+                have perm := (partition_exact i untouched base (head::tail) cut).2.2
+                have bodyHas : portBound i head ∈ untouched := perm.mem_iff.mpr
+                  (List.mem_append_right _ (List.mem_map_of_mem List.mem_cons_self))
+                have orig : portBound i head ∈ (joinIngress i value rest).2 := by
+                  simpa only [merged] using bodyHas
+                exact ⟨_,ingress_rest_subset i value rest _ orig,rfl⟩
+
 /-- Try signed ingress in order. The compiler sees the very same row
 ordering as before; non-ingress rows need not materialize a deletion. -/
 def groundAny (s : Scheme) : Option Scheme :=
-  scanChoices (groundChoice s.body) [] s.bounds
+  if s.bounds.any hasPortShape then scanChoices (groundChoice s.body) [] s.bounds else none
 
 private theorem groundAny_list_eq (s : Scheme) : groundAny s =
     (choices s.bounds).findSome? (fun (b,rest) => groundFirst ⟨s.parameters,b::rest,s.body⟩) := by
@@ -501,9 +554,19 @@ private theorem groundAny_list_eq (s : Scheme) : groundAny s =
       fun pre b rest => groundFirst ⟨s.parameters,b::(pre.reverse ++ rest),s.body⟩ := by
     funext pre b rest
     exact groundChoice_eq s.body pre b rest
-  rw [groundAny,step]
-  simpa only [List.reverse_nil,List.nil_append] using
-    (scan_choices_eq (fun b rest => groundFirst ⟨s.parameters,b::rest,s.body⟩) [] s.bounds)
+  by_cases kept : s.bounds.any hasPortShape = true
+  · simp only [groundAny,kept,ite_true,step]
+    simpa only [List.reverse_nil,List.nil_append] using
+      (scan_choices_eq (fun b rest => groundFirst ⟨s.parameters,b::rest,s.body⟩) [] s.bounds)
+  · simp only [groundAny,kept]
+    cases examined : (choices s.bounds).findSome? (fun (b,rest) => groundFirst ⟨s.parameters,b::rest,s.body⟩) with
+    | none => rfl
+    | some found =>
+      obtain ⟨⟨b,rest⟩,seen,ready⟩ := List.exists_of_findSome?_eq_some examined
+      obtain ⟨row,inTail,valid⟩ := groundFirst_requires_port s.body b rest found ready
+      have written : row ∈ s.bounds := (choice_perm s.bounds b rest seen).mem_iff.mpr
+        (List.mem_cons_of_mem _ inTail)
+      exact False.elim (kept (List.any_eq_true.mpr ⟨row,written,valid⟩))
 
 theorem ground_any_exact (s output : Scheme) (read : groundAny s = some output) :
     (∃ t, output.Instance t) ↔ ∃ t, s.Instance t := by
