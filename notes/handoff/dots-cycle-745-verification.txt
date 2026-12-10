@@ -1,0 +1,599 @@
+C745 – verification of published source d09f06569ac9f4da50b2debb40cd255259db02dc
+Git tree manifest: {"bad": [], "code": "d09f06569ac9f4da50b2debb40cd255259db02dc", "count": 183, "tree": "14724985167b8abe1950b8a8978a6d65f688063d"}
+Separate tree with 175 exact published goal blobs and 8 unchanged integration-only files.
+Fresh integration 34b8c11a59bb6e768b69c0ffdce411bcaccbc2ed (goal subtree 27def58028de34b194f143f5d1f5b27099b06c0a).
+Verification path used for full set of small controls: pin-final745
+Focused build: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal
+Direct checks: lake env lean -j 1 --trust=0 -DwarningAsError=true <source or control>.lean
+Build exit and last output: 0 Build completed successfully (106 jobs).
+Exact independent build exit: 0
+Independent timing / Lean: 2026-12-10T08:01:13Z 2026-12-10T08:16:02Z Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+Each strict control exit (stage/latest exact pinned):
+Facts 124 0
+Normalize 0 0
+FrozenAxioms 0 0
+Controls 0 0
+Resolved 137 137
+Relay 0 0
+SourceGaps 0 0
+C280 0 0
+C1638 0 0
+C900 0 0
+Self45 124 124
+Budgets 0 0
+RouteResolved 0 0
+
+Exact replay files SHA-256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+4c988ed731e4ecab8d4d1b731041a4d182104f0e401d284cfda26496c3ab3e59  Goal/FiniteTypeSyntax.lean
+dc37cd32682dbd2c4b26294065aa27dcc03c4bdcd88268ea2bbdb212ac1b6926  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+4c988ed731e4ecab8d4d1b731041a4d182104f0e401d284cfda26496c3ab3e59  Goal/FiniteTypeSyntax.lean
+dc37cd32682dbd2c4b26294065aa27dcc03c4bdcd88268ea2bbdb212ac1b6926  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+FrozenAxioms:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Controls:
+'MixedEndpoint745.eliminates_joint' depends on axioms: [propext, Quot.sound]
+'MixedEndpoint745.concrete_joint_has_solution' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MixedEndpoint745.all_caps_cannot_discharge_chain' depends on axioms: [propext, Quot.sound]
+
+Relay:
+[(17, false, some (1, true), some (0, false)),
+ (17, true, some (1, true), none),
+ (131, false, some (131, true), some (0, false)),
+ (131, true, some (131, true), none)]
+'Yulang.Goal.GraphNormalize.relay_view_decreases' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.saturateMeasured' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.saturate_measured_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.settle_measured_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.finish_record_bridge_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.working_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+SourceGaps:
+'ActualValueGaps745.typed_projection' depends on axioms: [propext]
+'ActualValueGaps745.typed_self' depends on axioms: [propext]
+'ActualValueGaps745.baseline_projection_rejects' depends on axioms: [propext, Quot.sound]
+'ActualValueGaps745.baseline_self_rejects' depends on axioms: [propext, Quot.sound]
+'ActualValueGaps745.baseline_fails_completeness' depends on axioms: [propext, Quot.sound]
+'ActualValueGaps745.emitter_has_no_nested_let' depends on axioms: [propext, Quot.sound]
+'ActualValueGaps745.actual_entries_fail_before_solving' depends on axioms: [propext, Quot.sound]
+'ActualValueGaps745.no_core_packet' depends on axioms: [propext, Quot.sound]
+
+Budgets:
+Yulang executable call definitions seen: 2815
+Yulang.Goal.PaletteWalk.bounded (cap) <= Yulang.Goal.LexicalWitness.checksMixed
+Yulang.Goal.ProjectionGraph.saturate () <= Yulang.Goal.ProjectionGraph.propose
+Yulang.Goal.SharedRecordCertificate.checkBound (fuel) <= Yulang.Goal.SharedRecordCertificate.certifyWidth
+Yulang.Goal.SharedRecordCertificate.certifyWidth (fuel) <= Yulang.Goal.SharedInferenceWitness.checks
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.tryPairedGroundModel (cap) <= Yulang.Goal.FiniteRecordNetwork.groundCallWitness
+Yulang.Goal.FiniteRecordNetwork.groundCallWitness (cap) <= _private.Goal.GraphNormalize.0.Yulang.Goal.GraphNormalize.groundedPacketDecision
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.depthNeeded (cap) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.spendUnfold () <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.withinBudget
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.withinBudget (cap) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.buildMixedAt () <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.proposeMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.proposeMixed (cap) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.mixedScan (fuel) <= Yulang.Goal.FiniteRecordNetwork.checkMixed
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.closePending._f (fuel) <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.closePending
+_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.closePending (fuel) <= _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.symbolPoints, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.reachedFrom, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.admittedArgument, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.hintedPoints, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.singleFieldTargets, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copyCallSites, _private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.saturatedPoints
+Yulang.Goal.GraphFreeDemand.squeeze._f (fuel) <= Yulang.Goal.GraphFreeDemand.squeeze
+Yulang.Goal.GraphFreeDemand.squeeze (fuel) <= Yulang.Goal.GraphFreeDemand.shrink
+Yulang.Goal.FiniteLowerGraph.sparseClose._f (fuel) <= Yulang.Goal.FiniteLowerGraph.sparseClose
+Yulang.Goal.FiniteLowerGraph.sparseClose (fuel) <= Yulang.Goal.FiniteLowerGraph.sparseRow
+Yulang.Goal.ConstraintLanguage.saturate () <= Yulang.Goal.ConstraintLanguage.detectsSaturatedClash
+Yulang.Goal.FiniteTypeSyntax.boundedTypes (cap) <= Yulang.Goal.FiniteTypeSyntax.ClosedPaired.boundedProbes
+Yulang.Goal.TypeRelabel.exchange (left) <= Yulang.Goal.TypeRelabel.Perm.swap
+Yulang.Goal.TypeRelabel.Perm.swap (left) <= Yulang.Goal.TypeRelabel.packNames._f
+
+RouteResolved:
+("actualHigherOrder", "T", "T", "S")
+
+Explicit typing kernel control (exact pinned source):
+'RemainingHigherOrder744.input_typed' depends on axioms: [propext]
+
+Direct exact published FiniteTypeSyntax source PASS. Log SHA-256: fcdca7215f7476b065f8c8d51e6a53b53468dea6dd7ff03dd8ec79aa518a5f96
+'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.seeds' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.guards_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decideMixedDirect' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_mixed_facts_sound' depends on axioms: [propext,
+'Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph' depends on axioms: [propext, Quot.sound]
+
+Fixed corpus before and after (D direct, N common output network, S signed, E/R/G/L legacy graph or witness, O other structural root; no packet is distinct from unknown):
+{
+  "actual900": {
+    "after": {
+      "emitted_unknown": 0,
+      "exact_no": 390,
+      "no_root_packet": 0,
+      "ok": 510,
+      "routes": {
+        "common-output": 418,
+        "direct": 92
+      },
+      "unexpected_yes": 0,
+      "untypable": 390
+    },
+    "before": {
+      "emitted_unknown": 0,
+      "exact_no": 390,
+      "no_root_packet": 0,
+      "ok": 510,
+      "routes": {
+        "common-output": 418,
+        "direct": 92
+      },
+      "unexpected_yes": 0,
+      "untypable": 390
+    },
+    "changed_core": 0,
+    "new_ok": [],
+    "previous_ok_rejected": [],
+    "route_flips": 0
+  },
+  "actualHigherOrder": {
+    "after": {
+      "emitted_unknown": 0,
+      "exact_no": 0,
+      "no_root_packet": 0,
+      "ok": 1,
+      "routes": {
+        "signed": 1
+      },
+      "unexpected_yes": 0,
+      "untypable": 0
+    },
+    "before": {
+      "emitted_unknown": 0,
+      "exact_no": 0,
+      "no_root_packet": 0,
+      "ok": 1,
+      "routes": {
+        "legacy-inspect-candidates": 1
+      },
+      "unexpected_yes": 0,
+      "untypable": 0
+    },
+    "changed_core": 1,
+    "new_ok": [],
+    "previous_ok_rejected": [],
+    "route_flips": 1
+  },
+  "core280": {
+    "after": {
+      "emitted_unknown": 1,
+      "exact_no": 135,
+      "no_root_packet": 9,
+      "ok": 135,
+      "routes": {
+        "common-output": 75,
+        "direct": 42,
+        "other-structural-root": 17,
+        "signed": 1
+      },
+      "unexpected_yes": 0,
+      "untypable": 145
+    },
+    "before": {
+      "emitted_unknown": 1,
+      "exact_no": 135,
+      "no_root_packet": 9,
+      "ok": 135,
+      "routes": {
+        "common-output": 75,
+        "direct": 42,
+        "other-structural-root": 17,
+        "signed": 1
+      },
+      "unexpected_yes": 0,
+      "untypable": 145
+    },
+    "changed_core": 0,
+    "new_ok": [],
+    "previous_ok_rejected": [],
+    "route_flips": 0
+  },
+  "extended1638": {
+    "after": {
+      "emitted_unknown": 0,
+      "exact_no": 945,
+      "no_root_packet": 0,
+      "ok": 693,
+      "routes": {
+        "common-output": 601,
+        "direct": 92
+      },
+      "unexpected_yes": 0,
+      "untypable": 945
+    },
+    "before": {
+      "emitted_unknown": 0,
+      "exact_no": 945,
+      "no_root_packet": 0,
+      "ok": 693,
+      "routes": {
+        "common-output": 601,
+        "direct": 92
+      },
+      "unexpected_yes": 0,
+      "untypable": 945
+    },
+    "changed_core": 0,
+    "new_ok": [],
+    "previous_ok_rejected": [],
+    "route_flips": 0
+  },
+  "self45": {
+    "full_result_not_available": true
+  }
+}
+Fixed actual-packet positions (all 1638 evaluated, 900 emitted) match baseline. SHA-256: 305e95bfdce4af9358d1f8a20868c1d00ab61c3e2d19e975fefc9b3c912e2af2
+
+No whole-repository, parser, Yulang2, effect or global completeness claim.
+
+Reproducible strict control source: MixedEndpoint745.lean
+
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal Yulang.Goal.ConstraintLanguage Yulang.Goal.ConstraintLanguage.SignedPressure
+namespace MixedEndpoint745
+def p (i : Fin 3) : Ty (Fin 3) .producer := .param i
+def d (i : Fin 3) : Ty (Fin 3) .demand := .param i
+def controlled (f : Fact 3) : Bool := (MixedExtremes.pick [f] f).isSome
+def chain : List (Fact 3) :=
+  [.accepts .int (d 0), .below (p 0) (p 1), .below (p 1) (p 2), .accepts (p 2) .int]
+def levels (fs : List (Fact 3)) : List Bool := (List.finRange 3).map (MixedExtremes.forcedTop fs)
+def joint : List (Fact 3) :=
+  [.below (p 0) (.arrow .never (p 1)),
+   .accepts (p 0) (.arrow (.record (.cons 7 (p 2) .nil)) .any),
+   .accepts .never (d 2),
+   .accepts (.arrow (d 2) (.arrow (d 0) (p 1))) (d 2),
+   coherence 0, coherence 1, coherence 2]
+
+#guard levels chain == [true,true,true]
+#guard (MixedExtremes.kept chain).length == 4
+#guard (MixedExtremes.kept joint).isEmpty
+#guard !(extremeRows joint).isEmpty
+#guard levels joint == [false,false,true]
+#guard decideMixedFacts joint == some true
+#guard (witnessMixedFacts joint).isSome
+
+def jointBool : Bool :=
+  (MixedExtremes.kept joint).isEmpty && decideMixedFacts joint == some true
+set_option maxRecDepth 22000 in
+set_option maxHeartbeats 2000000 in
+theorem eliminates_joint : jointBool = true := by decide +kernel
+
+theorem concrete_joint_has_solution : WrittenSatisfiable joint :=
+  (decide_mixed_facts_exact _ true (by decide +kernel)).mp rfl
+
+theorem all_caps_cannot_discharge_chain :
+    ¬ ∃ top : Fin 3 → Bool, ∀ f ∈ chain, MixedExtremes.Guarded top f := by
+  rintro ⟨top,valid⟩
+  have reaches : MixedExtremes.forcedTop chain 2 = true := by decide +kernel
+  have right := MixedExtremes.least_forced_top chain top valid 2 reaches
+  have conflict := valid (.accepts (p 2) .int) (by simp [chain])
+  rcases conflict with ⟨i,seen,no⟩ | ⟨i,seen,yes⟩
+  · have equal : (2 : Fin 3) = i := Option.some.inj seen
+    subst i
+    simp [right] at no
+  · cases seen
+
+#print axioms eliminates_joint
+#print axioms concrete_joint_has_solution
+#print axioms all_caps_cannot_discharge_chain
+end MixedEndpoint745
+
+Reproducible strict control source: RelayMeasured745.lean
+
+import Goal.GraphNormalize
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace RelayChain745
+def row (width : Nat) (fail : Bool) (i : Fin width) : Bound (Fin width) :=
+  if h : i.val + 1 < width then
+    .subtype (.arrow (.param ⟨i.val+1,h⟩) .unit) (.arrow (.param i) .unit)
+  else
+    .subtype (.arrow .int .unit) (.arrow (.param i) (if fail then .bool else .unit))
+def scheme (width : Nat) (fail : Bool) : Scheme :=
+  ⟨width,(List.finRange width).map (row width fail),.unit⟩
+def summarize (shown : Option Scheme) : Option (Nat × Bool) :=
+  shown.map (fun s => (s.bounds.length, GraphClosedCall.applicable s))
+def check (width : Nat) (bad : Bool) :=
+   let source := scheme width bad
+   (width,bad,summarize (GraphNormalize.saturate (min 16 (source.parameters+1)) source),
+     summarize (GraphNormalize.saturateMeasured source))
+set_option maxRecDepth 22000 in
+set_option maxHeartbeats 0 in
+#eval [(17,false),(17,true),(131,false),(131,true)].map (fun (w,b) => check w b)
+#guard (GraphNormalize.saturateMeasured (scheme 17 false)).isSome
+#guard (GraphNormalize.saturateMeasured (scheme 17 true)).isNone
+#guard (GraphNormalize.saturateMeasured (scheme 131 true)).isNone
+#print axioms GraphNormalize.relay_view_decreases
+#print axioms GraphNormalize.saturateMeasured
+#print axioms GraphNormalize.saturate_measured_exact
+#print axioms GraphNormalize.settle_measured_exact
+#print axioms GraphNormalize.finish_record_bridge_exact
+#print axioms GraphNormalize.working_exact
+end RelayChain745
+
+Reproducible strict control source: ActualScopeCause745.lean
+
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+
+namespace ActualValueGaps745
+
+def env : Env := ⟨[],[]⟩
+def lowerRecord : AnnotationTy Empty := .record [(7,.int)]
+def callable : AnnotationTy Empty := .arrow .any .any
+def projector : Expr := .lam (.field (.var 0) 7)
+def selfCall : Expr := .lam (.app (.var 0) (.var 0))
+def wrapped (v : Expr) : Expr :=
+  .letE v (.letE (.record [(7,.var 0)]) (.field (.var 0) 7))
+
+private theorem identical (a : AnnotationTy Empty) :
+    ∀ (c : CastTable) (k : Nat) (q : Probe), q.holdsAt c k (a.toTy .producer) → q.holdsAt c k (a.toTy .demand) :=
+  fun c k q => (AnnotationViews.holds_eq c k a q).mpr
+
+theorem projector_typed : Typing env projector (.arrow (lowerRecord.toTy .demand) .int) := by
+  apply LocalTyping.lam
+  exact LocalTyping.field (LocalTyping.var rfl (BindingTyping.parameter (identical lowerRecord)))
+
+theorem self_typed : Typing env selfCall (.arrow (callable.toTy .demand) .any) := by
+  apply LocalTyping.lam
+  have var : LocalTyping [] [.parameter (callable.toTy .demand)] (.var 0) (callable.toTy .producer) :=
+    LocalTyping.var rfl (BindingTyping.parameter (identical callable))
+  exact LocalTyping.app var (LocalTyping.check var (FunctionOrder.acceptsAny _ _))
+
+theorem wrapper_type (v : Expr) (t : MonoTy) (value : v.isValue = true)
+    (haveType : Typing env v t) : Typing env (wrapped v) t := by
+  let cv : List Binding := [.poly v []]
+  let payload : Expr := .record [(7,.var 0)]
+  let recShape : RecordTy Empty .producer := .cons 7 t .nil
+  have referenced : LocalTyping [] cv (.var 0) t :=
+    LocalTyping.var rfl (BindingTyping.poly haveType)
+  have row : LocalTyping [] cv payload (.record recShape) :=
+    LocalTyping.record (FieldsTyping.cons referenced FieldsTyping.nil)
+  have recv : LocalTyping [] (.poly payload cv :: cv) (.var 0) (.record recShape) :=
+    LocalTyping.var rfl (BindingTyping.poly row)
+  exact LocalTyping.letValue value haveType
+    (LocalTyping.letValue rfl row (LocalTyping.field recv))
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 7000000 in
+theorem baseline_projection_rejects : (Impl.infer env (wrapped projector)).isOk = false := by
+  decide +kernel
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 7000000 in
+theorem baseline_self_rejects : (Impl.infer env (wrapped selfCall)).isOk = false := by
+  decide +kernel
+
+theorem typed_projection : Typing env (wrapped projector) (.arrow (lowerRecord.toTy .demand) .int) :=
+  wrapper_type _ _ rfl projector_typed
+
+theorem typed_self : Typing env (wrapped selfCall) (.arrow (callable.toTy .demand) .any) :=
+  wrapper_type _ _ rfl self_typed
+
+theorem baseline_fails_completeness : ¬ Complete Impl.infer := by
+  intro complete
+  obtain ⟨s,got⟩ := complete _ _ _ typed_projection
+  have no := baseline_projection_rejects
+  rw [got] at no
+  contradiction
+
+#print axioms typed_projection
+#print axioms typed_self
+#print axioms baseline_projection_rejects
+#print axioms baseline_self_rejects
+#print axioms baseline_fails_completeness
+
+
+def nestedBody : Expr :=
+  .letE (.record [(7,.var 0)]) (.field (.var 0) 7)
+
+private def began (r : Expr) : Bool :=
+  match (Impl.infer env r).toOption with
+  | none => false
+  | some s =>
+    (BoundlessLet.fromScheme s).isNone &&
+    (BoundedValueLet.run env s nestedBody).isNone &&
+    (AliasRoutes.bounded env s nestedBody).isNone
+
+theorem emitter_has_no_nested_let {n bank depth start : Nat} (env : Env)
+    (readSlot : Nat → Option (Lexical.Packet n)) (rhs inner : Expr) :
+    SharedMono.emitWith env bank readSlot depth start (.letE rhs inner) = none := rfl
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 8000000 in
+theorem actual_entries_fail_before_solving :
+    began projector = true ∧ began selfCall = true := by
+  constructor <;> decide +kernel
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 8000000 in
+theorem no_core_packet :
+    (Lexical.generateCore env (wrapped projector)).isNone = true ∧
+    (Lexical.generateCore env (wrapped selfCall)).isNone = true := by
+  constructor <;> decide +kernel
+
+#print axioms emitter_has_no_nested_let
+#print axioms actual_entries_fail_before_solving
+#print axioms no_core_packet
+
+end ActualValueGaps745
+
+Reproducible strict control source: ResolvedTypingOnly745.lean
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace RemainingHigherOrder744
+
+def argRecord : AnnotationTy Empty := .record [(7,.any)]
+def passer : AnnotationTy Empty := .arrow argRecord .any
+def produced : AnnotationTy Empty := .arrow passer .any
+def makerAnn : AnnotationTy Empty := .arrow .any produced
+def innerRecord : Expr := .record [(7,.var 1)]
+def maker : Expr := .lam (.lam (.app (.var 0) innerRecord))
+def self : Expr := .lam (.app (.var 0) (.var 0))
+def input : Expr := .app self maker
+def env : Env := ⟨[],[]⟩
+
+private theorem same_annotation (a : AnnotationTy Empty) :
+    Accepts CastTable.empty (a.toTy .producer) (a.toTy .demand) :=
+  fun k q => (AnnotationViews.holds_eq CastTable.empty k a q).mp
+
+private theorem maker_typed : Typing env maker (makerAnn.toTy .producer) := by
+  apply LocalTyping.lam
+  apply LocalTyping.lam
+  have head : LocalTyping [] [.parameter (passer.toTy .demand),.parameter .any]
+      (.var 0) (passer.toTy .producer) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun c k q =>
+      (AnnotationViews.holds_eq c k passer q).mpr))
+  have payload : LocalTyping [] [.parameter (passer.toTy .demand),.parameter .any]
+      (.var 1) (.any : MonoTy) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun c k q =>
+      (AnnotationViews.holds_eq c k .any q).mpr))
+  have record : LocalTyping [] [.parameter (passer.toTy .demand),.parameter .any]
+      innerRecord (argRecord.toTy .producer) :=
+    LocalTyping.record (FieldsTyping.cons payload FieldsTyping.nil)
+  exact LocalTyping.app head (LocalTyping.check record (same_annotation argRecord))
+
+theorem input_typed : Typing env input (produced.toTy .producer) := by
+  have bound : LocalTyping [] [.parameter (makerAnn.toTy .demand)] (.var 0) (makerAnn.toTy .producer) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun c k q =>
+      (AnnotationViews.holds_eq c k makerAnn q).mpr))
+  have caller : Typing env self (.arrow (makerAnn.toTy .demand) (produced.toTy .producer)) :=
+    LocalTyping.lam (LocalTyping.app bound (LocalTyping.check bound (FunctionOrder.acceptsAny _ _)))
+  exact LocalTyping.app caller (LocalTyping.check maker_typed (same_annotation makerAnn))
+
+#print axioms input_typed
+end RemainingHigherOrder744
+
+Exact goal tree delta against C744 (no other goal paths changed):
+Goal/FiniteTypeSyntax.lean: b962c2759b28c19dbaef23aeb9918fc540a8f18b -> efda347304120f4b5c14ca3fffd1498f189b9a0a
+Goal/GraphNormalize.lean: a6c0564432d9d89cc77fb117a43eeb91973c9d3e -> 2248cc4352e744d12f20ccc1ba3fd30d8e180d12
+
+Follow-up scratch proof, strict Lean against the exact published tree. Not wired into the inference implementation:
+'CapturedCopies745.shared_capture_exact' depends on axioms: [propext, Quot.sound]
+'CapturedCopies745.glue_models' depends on axioms: [propext, Quot.sound]
+
+Reproducible strict control source: CapturedCopies745.lean
+
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+namespace CapturedCopies745
+
+def keepLeft {c a b : Nat} (i : Fin (c+a)) : Fin (c+a+b) := i.castAdd b
+
+def keepRight {c a b : Nat} (i : Fin (c+b)) : Fin (c+a+b) :=
+  Fin.addCases (fun j : Fin c => (j.castAdd a).castAdd b)
+    (fun j : Fin b => j.natAdd (c+a)) i
+
+def glue {c a b : Nat} (l : Assignment (c+a)) (r : Assignment (c+b)) :
+    Assignment (c+a+b) :=
+  fun p i => Fin.addCases (l p) (fun j : Fin b => r p (j.natAdd c)) i
+
+private theorem glue_left {c a b : Nat} (l : Assignment (c+a)) (r : Assignment (c+b))
+    (p : Polarity) (i : Fin (c+a)) : glue l r p (keepLeft (b:=b) i) = l p i := by
+  simp [glue,keepLeft,Fin.addCases_left]
+
+private theorem glue_right {c a b : Nat} (l : Assignment (c+a)) (r : Assignment (c+b))
+    (same : ∀ p (i : Fin c), l p (i.castAdd a) = r p (i.castAdd b))
+    (p : Polarity) (i : Fin (c+b)) : glue l r p (keepRight (a:=a) i) = r p i := by
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+  · have aligned : keepRight (a:=a) (j.castAdd b) = keepLeft (b:=b) (j.castAdd a) := by
+      simp [keepRight,keepLeft,Fin.addCases_left]
+    rw [aligned,glue_left]
+    exact same p j
+  · simp [keepRight,glue,Fin.addCases_right]
+
+private theorem glue_compatible {c a b : Nat} (l : Assignment (c+a)) (r : Assignment (c+b))
+    (lo : Intro.Compatible l) (ro : Intro.Compatible r) : Intro.Compatible (glue l r) := by
+  intro i casts depth q valid
+  revert valid
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+  · simpa [glue,Fin.addCases_left] using lo j casts depth q
+  · simpa [glue,Fin.addCases_right] using ro (j.natAdd c) casts depth q
+
+def jointly {c a b : Nat} (as₀ : List (Bound (Fin (c+a))))
+    (as₁ : List (Bound (Fin (c+b)))) : List (Bound (Fin (c+a+b))) :=
+  as₀.map (Apply.mapBound (keepLeft (b:=b))) ++ as₁.map (Apply.mapBound (keepRight (a:=a)))
+
+def models {n : Nat} (vs : Assignment n) (xs : List (Bound (Fin n))) : Prop :=
+  ∀ row ∈ xs, Apply.Holds vs row
+
+/-- Two uses share exactly their captured prefix. Neither fresh suffix is
+shared, even when written uses are the same expression. -/
+theorem glue_models {c a b : Nat}
+    (l : Assignment (c+a)) (r : Assignment (c+b))
+    (lo : Intro.Compatible l) (ro : Intro.Compatible r)
+    (same : ∀ p (i : Fin c), l p (i.castAdd a) = r p (i.castAdd b))
+    (as₀ : List (Bound (Fin (c+a)))) (as₁ : List (Bound (Fin (c+b))))
+    (one : models l as₀) (two : models r as₁) :
+    Intro.Compatible (glue l r) ∧ models (glue l r) (jointly as₀ as₁) := by
+  refine ⟨glue_compatible l r lo ro,?_⟩
+  intro row part
+  rcases List.mem_append.mp part with m | m
+  · obtain ⟨prior,seen,rfl⟩ := List.mem_map.mp m
+    rw [Apply.holds_mapBound, show (fun p i => glue l r p (keepLeft (b:=b) i)) = l from
+      funext fun p => funext (glue_left l r p)]
+    exact one prior seen
+  · obtain ⟨prior,seen,rfl⟩ := List.mem_map.mp m
+    rw [Apply.holds_mapBound, show (fun p i => glue l r p (keepRight (a:=a) i)) = r from
+      funext fun p => funext (glue_right l r same p)]
+    exact two prior seen
+theorem shared_capture_exact {c a b : Nat}
+    (as₀ : List (Bound (Fin (c+a)))) (as₁ : List (Bound (Fin (c+b)))) :
+    (∃ joint : Assignment (c+a+b), Intro.Compatible joint ∧ models joint (jointly as₀ as₁)) ↔
+      ∃ l : Assignment (c+a), ∃ r : Assignment (c+b),
+        Intro.Compatible l ∧ Intro.Compatible r ∧
+        (∀ p (i : Fin c), l p (i.castAdd a) = r p (i.castAdd b)) ∧
+        models l as₀ ∧ models r as₁ := by
+  constructor
+  · rintro ⟨merged,compatible,good⟩
+    refine ⟨fun p i => merged p (keepLeft (b:=b) i),
+      fun p i => merged p (keepRight (a:=a) i),fun i => compatible _,fun i => compatible _,?_,?_,?_⟩
+    · intro p i
+      simp [keepRight,keepLeft,Fin.addCases_left]
+    · intro row used
+      exact (Apply.holds_mapBound (keepLeft (b:=b)) merged row).mp
+        (good _ (List.mem_append_left _ (List.mem_map_of_mem used)))
+    · intro row used
+      exact (Apply.holds_mapBound (keepRight (a:=a)) merged row).mp
+        (good _ (List.mem_append_right _ (List.mem_map_of_mem used)))
+  · rintro ⟨l,r,lOk,rOk,capture,left,right⟩
+    exact ⟨glue l r,glue_models l r lOk rOk capture as₀ as₁ left right⟩
+#print axioms shared_capture_exact
+#print axioms glue_models
+end CapturedCopies745
+
