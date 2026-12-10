@@ -1,0 +1,393 @@
+C743: focused verification; no whole-repository build, no Yulang2/parser replay.
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+lake env lean -j 1 --trust=0 -DwarningAsError=true SOURCE.lean (direct source, axioms, controls, and corpora)
+The fixed statement in Goal/Main.lean is not proved; the existing sorryAx is reported separately.
+
+[strict-clean-stage743]
+strict-clean-stage743.version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+strict-clean-stage743.started:
+2026-12-10T06:00:07Z
+strict-clean-stage743.finished:
+2026-12-10T06:02:48Z
+strict-clean-stage743.sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+b27542dd2adf471e89e443e60e49e32ac45aa40175c84a047280ff7f3e72e6c3  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+strict-clean-stage743.open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+strict-clean-stage743.Axiom:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-clean-stage743.Pool:
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.exact_written_closure' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.saturation_pool_closed' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.outcome_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+strict-clean-stage743.Relay:
+(0, 7, (some true, true), some false, false)
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.project_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_rebuild' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_reaches_normal_form' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_normalized_facts_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_normalized_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-clean-stage743.Actual:
+some (9,
+ "p1",
+ ["domain d7; d0", "p3 <= p1", "domain {7:d4;}; d2", "p4 <= p3", "accepts p6; d2", "p7 <= (d5 -> p6)",
+  "accepts Int; d5", "accepts (d8 -> {7:p8;}); d0", "observes d0; p0", "observes d1; p1", "observes d2; p2",
+  "observes d3; p3", "observes d4; p4", "observes d5; p5", "observes d6; p6", "observes d7; p7", "observes d8; p8"])
+some (17,
+ 13,
+ none,
+ some true,
+ some true,
+ false,
+ ["p3 <= p1", "p4 <= p3", "accepts p6; {7:d4;}", "p7 <= (d5 -> p6)", "accepts Int; d5", "accepts (d8 -> {7:p8;}); d7",
+  "observes d1; p1", "observes d3; p3", "observes d4; p4", "observes d5; p5", "observes d6; p6", "observes d7; p7",
+  "observes d8; p8"])
+some (6,
+ 4,
+ none,
+ some true,
+ some true,
+ false,
+ ["Unit <= p1", "accepts (d2 -> {7:p2;}); Any", "observes d1; p1", "observes d2; p2"])
+some (17,
+ 13,
+ none,
+ some false,
+ some false,
+ false,
+ ["p3 <= p1", "p4 <= p3", "accepts p6; {7:d4;}", "p7 <= (d5 -> p6)", "accepts Int; d5", "accepts (d8 -> {8:p8;}); d7",
+  "observes d1; p1", "observes d3; p3", "observes d4; p4", "observes d5; p5", "observes d6; p6", "observes d7; p7",
+  "observes d8; p8"])
+some (16,
+ 12,
+ none,
+ some true,
+ some true,
+ false,
+ ["p3 <= p1", "p4 <= p3", "accepts p6; {7:d4;}", "p7 <= (d5 -> p6)", "accepts Unit; d5",
+  "accepts (Any -> {7:Bool;}); d7", "observes d1; p1", "observes d3; p3", "observes d4; p4", "observes d5; p5",
+  "observes d6; p6", "observes d7; p7"])
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-clean-stage743.corpus.json:
+{"n": 280, "source_return_diff": [], "common_decision_diff": []}
+strict-clean-stage743.extended.json:
+{"n": 1638, "common_decision_diff": [], "source_return_diff": []}
+strict-clean-stage743.signed-delta.json:
+{"n": 1638, "unemitted": 533, "unansweredEmitted": 0, "earlierUnknown": 1248, "newerUnknown": 533, "becameTrue": 366, "becameFalse": 349, "delta": [[34, "-", "T"], [35, "-", "T"], [48, "-", "T"], [49, "-", "T"], [56, "-", "T"], [57, "-", "T"], [58, "-", "T"], [59, "-", "T"], [60, "-", "T"], [61, "-", "T"], [62, "-", "T"], [63, "-", "T"], [64, "-", "T"], [65, "-", "T"], [66, "-", "T"], [67, "-", "T"], [70, "-", "T"], [71, "-", "T"], [72, "-", "T"], [73, "-", "T"], [74, "-", "T"], [75, "-", "T"], [76, "-", "T"], [77, "-", "T"], [78, "-", "T"], [79, "-", "T"], [80, "-", "T"], [81, "-", "T"], [84, "-", "F"], [85, "-", "F"], [86, "-", "F"], [89, "-", "F"], [90, "-", "T"], [91, "-", "T"], [93, "-", "F"], [94, "-", "F"], [95, "-", "F"], [98, "-", "F"], [99, "-", "F"], [100, "-", "F"], [101, "-", "F"], [102, "-", "F"], [104, "-", "F"], [105, "-", "F"], [106, "-", "F"], [112, "-", "F"], [113, "-", "F"], [114, "-", "F"], [117, "-", "F"], [118, "-", "T"], [119, "-", "T"], [121, "-", "F"], [122, "-", "F"], [123, "-", "F"], [132, "-", "F"], [133, "-", "F"], [146, "-", "F"], [147, "-", "F"], [154, "-", "T"], [155, "-", "T"], [156, "-", "T"], [157, "-", "T"], [158, "-", "T"], [159, "-", "T"], [160, "-", "T"], [161, "-", "T"], [162, "-", "T"], [163, "-", "T"], [164, "-", "T"], [165, "-", "T"], [174, "-", "F"], [175, "-", "F"], [182, "-", "F"], [197, "-", "F"], [210, "-", "F"], [211, "-", "F"], [212, "-", "F"], [215, "-", "F"], [216, "-", "T"], [217, "-", "T"], [219, "-", "F"], [220, "-", "F"], [221, "-", "F"], [224, "-", "F"], [225, "-", "F"], [226, "-", "F"], [229, "-", "F"], [230, "-", "T"], [231, "-", "T"], [233, "-", "F"], [234, "-", "F"], [235, "-", "F"], [238, "-", "T"], [239, "-", "T"], [240, "-", "T"], [241, "-", "T"], [242, "-", "T"], [243, "-", "T"], [244, "-", "T"], [245, "-", "T"], [246, "-", "T"], [247, "-", "T"], [248, "-", "T"], [249, "-", "T"], [252, "-", "T"], [253, "-", "T"], [254, "-", "T"], [255, "-", "T"], [256, "-", "T"], [257, "-", "T"], [258, "-", "T"], [259, "-", "T"], [260, "-", "T"], [261, "-", "T"], [262, "-", "T"], [263, "-", "T"], [266, "-", "F"], [267, "-", "F"], [268, "-", "F"], [269, "-", "F"], [271, "-", "F"], [272, "-", "F"], [273, "-", "F"], [274, "-", "F"], [275, "-", "F"], [276, "-", "F"], [277, "-", "F"], [280, "-", "F"], [281, "-", "F"], [282, "-", "F"], [283, "-", "F"], [284, "-", "F"], [286, "-", "F"], [287, "-", "F"], [288, "-", "F"], [289, "-", "F"], [294, "-", "F"], [295, "-", "F"], [296, "-", "F"], [299, "-", "F"], [300, "-", "F"], [301, "-", "F"], [302, "-", "F"], [303, "-", "F"], [304, "-", "F"], [305, "-", "F"], [308, "-", "F"], [314, "-", "F"], [315, "-", "F"], [323, "-", "F"], [328, "-", "F"], [329, "-", "F"], [336, "-", "F"], [337, "-", "F"], [338, "-", "F"], [339, "-", "T"], [340, "-", "F"], [341, "-", "F"], [342, "-", "T"], [343, "-", "T"], [344, "-", "T"], [345, "-", "F"], [346, "-", "F"], [347, "-", "F"], [351, "-", "F"], [356, "-", "F"], [357, "-", "F"], [370, "-", "F"], [371, "-", "F"], [384, "-", "F"], [385, "-", "F"], [398, "-", "T"], [399, "-", "T"], [412, "-", "T"], [413, "-", "T"], [420, "-", "T"], [421, "-", "T"], [422, "-", "T"], [423, "-", "T"], [424, "-", "T"], [425, "-", "T"], [426, "-", "T"], [427, "-", "T"], [428, "-", "T"], [429, "-", "T"], [430, "-", "T"], [431, "-", "T"], [434, "-", "T"], [435, "-", "T"], [436, "-", "T"], [437, "-", "T"], [438, "-", "T"], [439, "-", "T"], [440, "-", "T"], [441, "-", "T"], [442, "-", "T"], [443, "-", "T"], [444, "-", "T"], [445, "-", "T"], [448, "-", "F"], [449, "-", "F"], [450, "-", "F"], [453, "-", "F"], [454, "-", "T"], [455, "-", "T"], [457, "-", "F"], [458, "-", "F"], [459, "-", "F"], [462, "-", "F"], [463, "-", "F"], [464, "-", "F"], [465, "-", "F"], [466, "-", "F"], [468, "-", "F"], [469, "-", "F"], [470, "-", "F"], [476, "-", "F"], [477, "-", "F"], [478, "-", "F"], [481, "-", "F"], [482, "-", "T"], [483, "-", "T"], [485, "-", "F"], [486, "-", "F"], [487, "-", "F"], [496, "-", "F"], [497, "-", "F"], [510, "-", "F"], [511, "-", "F"], [518, "-", "T"], [519, "-", "T"], [520, "-", "T"], [521, "-", "T"], [522, "-", "T"], [523, "-", "T"], [524, "-", "T"], [525, "-", "T"], [526, "-", "T"], [527, "-", "T"], [528, "-", "T"], [529, "-", "T"], [538, "-", "F"], [539, "-", "F"], [552, "-", "F"], [553, "-", "F"], [566, "-", "F"], [567, "-", "F"], [574, "-", "T"], [575, "-", "T"], [576, "-", "T"], [577, "-", "T"], [578, "-", "T"], [579, "-", "T"], [580, "-", "T"], [581, "-", "T"], [582, "-", "T"], [583, "-", "T"], [584, "-", "T"], [585, "-", "T"], [588, "-", "T"], [589, "-", "T"], [590, "-", "T"], [591, "-", "T"], [592, "-", "T"], [593, "-", "T"], [594, "-", "T"], [595, "-", "T"], [596, "-", "T"], [597, "-", "T"], [598, "-", "T"], [599, "-", "T"], [602, "-", "T"], [603, "-", "T"], [604, "-", "T"], [605, "-", "T"], [606, "-", "T"], [607, "-", "T"], [608, "-", "T"], [609, "-", "T"], [610, "-", "T"], [611, "-", "T"], [612, "-", "T"], [613, "-", "T"], [616, "-", "T"], [617, "-", "T"], [618, "-", "T"], [619, "-", "T"], [620, "-", "T"], [621, "-", "T"], [622, "-", "T"], [623, "-", "T"], [624, "-", "T"], [625, "-", "T"], [626, "-", "T"], [627, "-", "T"], [630, "-", "F"], [631, "-", "F"], [632, "-", "F"], [633, "-", "T"], [634, "-", "F"], [635, "-", "F"], [636, "-", "T"], [637, "-", "T"], [638, "-", "T"], [639, "-", "F"], [640, "-", "F"], [641, "-", "F"], [644, "-", "F"], [645, "-", "F"], [646, "-", "F"], [647, "-", "F"], [648, "-", "F"], [649, "-", "T"], [650, "-", "F"], [651, "-", "F"], [652, "-", "F"], [653, "-", "T"], [654, "-", "T"], [655, "-", "F"], [658, "-", "F"], [659, "-", "F"], [660, "-", "F"], [661, "-", "F"], [662, "-", "F"], [663, "-", "F"], [664, "-", "T"], [665, "-", "T"], [666, "-", "T"], [667, "-", "F"], [668, "-", "F"], [669, "-", "F"], [678, "-", "F"], [679, "-", "F"], [692, "-", "F"], [693, "-", "F"], [700, "-", "T"], [701, "-", "T"], [702, "-", "T"], [703, "-", "T"], [704, "-", "T"], [705, "-", "T"], [706, "-", "T"], [707, "-", "T"], [708, "-", "T"], [709, "-", "T"], [710, "-", "T"], [711, "-", "T"], [720, "-", "F"], [721, "-", "F"], [734, "-", "F"], [735, "-", "F"], [748, "-", "F"], [749, "-", "F"], [756, "-", "T"], [757, "-", "T"], [758, "-", "T"], [759, "-", "T"], [760, "-", "T"], [761, "-", "T"], [762, "-", "T"], [763, "-", "T"], [764, "-", "T"], [765, "-", "T"], [766, "-", "T"], [767, "-", "T"], [770, "-", "T"], [771, "-", "T"], [772, "-", "T"], [773, "-", "T"], [774, "-", "T"], [775, "-", "T"], [776, "-", "T"], [777, "-", "T"], [778, "-", "T"], [779, "-", "T"], [780, "-", "T"], [781, "-", "T"], [784, "-", "T"], [785, "-", "T"], [786, "-", "T"], [787, "-", "T"], [788, "-", "T"], [789, "-", "T"], [790, "-", "T"], [791, "-", "T"], [792, "-", "T"], [793, "-", "T"], [794, "-", "T"], [795, "-", "T"], [798, "-", "T"], [799, "-", "T"], [800, "-", "T"], [801, "-", "T"], [802, "-", "T"], [803, "-", "T"], [804, "-", "T"], [805, "-", "T"], [806, "-", "T"], [807, "-", "T"], [808, "-", "T"], [809, "-", "T"], [812, "-", "F"], [813, "-", "F"], [814, "-", "F"], [815, "-", "T"], [816, "-", "F"], [817, "-", "F"], [818, "-", "T"], [819, "-", "T"], [820, "-", "T"], [821, "-", "F"], [822, "-", "F"], [823, "-", "F"], [826, "-", "F"], [827, "-", "F"], [828, "-", "F"], [829, "-", "F"], [830, "-", "F"], [831, "-", "T"], [832, "-", "F"], [833, "-", "F"], [834, "-", "F"], [835, "-", "T"], [836, "-", "T"], [837, "-", "F"], [840, "-", "F"], [841, "-", "F"], [842, "-", "F"], [843, "-", "F"], [844, "-", "F"], [845, "-", "F"], [846, "-", "T"], [847, "-", "T"], [848, "-", "T"], [849, "-", "F"], [850, "-", "F"], [851, "-", "F"], [854, "-", "T"], [855, "-", "F"], [856, "-", "F"], [857, "-", "F"], [858, "-", "F"], [859, "-", "F"], [860, "-", "F"], [861, "-", "F"], [862, "-", "F"], [863, "-", "F"], [864, "-", "F"], [865, "-", "F"], [868, "-", "F"], [869, "-", "T"], [870, "-", "F"], [871, "-", "F"], [872, "-", "F"], [873, "-", "F"], [874, "-", "F"], [875, "-", "F"], [876, "-", "F"], [877, "-", "F"], [878, "-", "F"], [879, "-", "F"], [882, "-", "T"], [883, "-", "T"], [884, "-", "T"], [885, "-", "T"], [886, "-", "T"], [887, "-", "T"], [888, "-", "T"], [889, "-", "T"], [890, "-", "T"], [891, "-", "T"], [892, "-", "T"], [893, "-", "T"], [896, "-", "F"], [897, "-", "T"], [898, "-", "F"], [899, "-", "F"], [900, "-", "F"], [901, "-", "F"], [902, "-", "F"], [903, "-", "F"], [904, "-", "F"], [905, "-", "F"], [906, "-", "F"], [907, "-", "F"], [1120, "-", "F"], [1121, "-", "F"], [1122, "-", "F"], [1123, "-", "F"], [1124, "-", "F"], [1125, "-", "F"], [1126, "-", "F"], [1127, "-", "F"], [1128, "-", "F"], [1129, "-", "F"], [1130, "-", "F"], [1131, "-", "F"], [1141, "-", "T"], [1144, "-", "T"], [1148, "-", "T"], [1149, "-", "T"], [1150, "-", "T"], [1151, "-", "T"], [1152, "-", "T"], [1153, "-", "T"], [1154, "-", "T"], [1155, "-", "T"], [1156, "-", "T"], [1157, "-", "T"], [1158, "-", "T"], [1159, "-", "T"], [1162, "-", "T"], [1163, "-", "T"], [1164, "-", "T"], [1165, "-", "T"], [1166, "-", "T"], [1167, "-", "T"], [1168, "-", "T"], [1169, "-", "T"], [1170, "-", "T"], [1171, "-", "T"], [1172, "-", "T"], [1173, "-", "T"], [1176, "-", "F"], [1177, "-", "F"], [1178, "-", "F"], [1182, "-", "F"], [1183, "-", "T"], [1185, "-", "F"], [1186, "-", "F"], [1187, "-", "F"], [1190, "-", "F"], [1191, "-", "F"], [1192, "-", "F"], [1194, "-", "F"], [1195, "-", "F"], [1197, "-", "F"], [1198, "-", "F"], [1200, "-", "T"], [1204, "-", "F"], [1205, "-", "F"], [1206, "-", "F"], [1210, "-", "F"], [1211, "-", "T"], [1213, "-", "F"], [1214, "-", "F"], [1215, "-", "F"], [1218, "-", "F"], [1219, "-", "F"], [1220, "-", "F"], [1221, "-", "F"], [1222, "-", "F"], [1223, "-", "F"], [1224, "-", "F"], [1225, "-", "F"], [1226, "-", "F"], [1227, "-", "F"], [1228, "-", "F"], [1229, "-", "F"], [1232, "-", "F"], [1233, "-", "F"], [1234, "-", "F"], [1235, "-", "F"], [1236, "-", "F"], [1237, "-", "F"], [1238, "-", "F"], [1239, "-", "F"], [1240, "-", "F"], [1241, "-", "F"], [1242, "-", "F"], [1243, "-", "F"], [1246, "-", "T"], [1247, "-", "T"], [1248, "-", "T"], [1249, "-", "T"], [1250, "-", "T"], [1251, "-", "T"], [1252, "-", "T"], [1253, "-", "T"], [1254, "-", "T"], [1255, "-", "T"], [1256, "-", "T"], [1257, "-", "T"], [1267, "-", "F"], [1270, "-", "F"], [1305, "-", "F"], [1333, "-", "T"], [1347, "-", "T"], [1403, "-", "F"], [1417, "-", "F"], [1431, "-", "T"], [1477, "-", "F"], [1480, "-", "F"], [1484, "-", "F"], [1485, "-", "F"], [1486, "-", "F"], [1487, "-", "F"], [1488, "-", "F"], [1489, "-", "F"], [1490, "-", "F"], [1491, "-", "F"], [1492, "-", "F"], [1493, "-", "F"], [1494, "-", "F"], [1495, "-", "F"], [1498, "-", "T"], [1499, "-", "T"], [1500, "-", "T"], [1501, "-", "T"], [1502, "-", "T"], [1503, "-", "T"], [1504, "-", "T"], [1505, "-", "T"], [1506, "-", "T"], [1507, "-", "T"], [1508, "-", "T"], [1509, "-", "T"], [1512, "-", "T"], [1513, "-", "T"], [1514, "-", "T"], [1515, "-", "T"], [1516, "-", "T"], [1517, "-", "T"], [1518, "-", "T"], [1519, "-", "T"], [1520, "-", "T"], [1521, "-", "T"], [1522, "-", "T"], [1523, "-", "T"], [1526, "-", "T"], [1527, "-", "T"], [1528, "-", "T"], [1529, "-", "T"], [1530, "-", "T"], [1531, "-", "T"], [1532, "-", "T"], [1533, "-", "T"], [1534, "-", "T"], [1535, "-", "T"], [1536, "-", "T"], [1537, "-", "T"], [1540, "-", "F"], [1541, "-", "F"], [1542, "-", "F"], [1543, "-", "T"], [1544, "-", "T"], [1545, "-", "F"], [1546, "-", "F"], [1547, "-", "T"], [1548, "-", "T"], [1549, "-", "F"], [1550, "-", "F"], [1551, "-", "F"], [1554, "-", "F"], [1555, "-", "F"], [1556, "-", "F"], [1557, "-", "T"], [1558, "-", "F"], [1559, "-", "F"], [1560, "-", "T"], [1561, "-", "F"], [1562, "-", "F"], [1563, "-", "T"], [1564, "-", "T"], [1565, "-", "F"], [1568, "-", "F"], [1569, "-", "F"], [1570, "-", "F"], [1571, "-", "T"], [1572, "-", "F"], [1573, "-", "F"], [1574, "-", "F"], [1575, "-", "T"], [1576, "-", "T"], [1577, "-", "F"], [1578, "-", "F"], [1579, "-", "F"], [1582, "-", "F"], [1583, "-", "F"], [1584, "-", "F"], [1585, "-", "F"], [1586, "-", "F"], [1587, "-", "F"], [1588, "-", "F"], [1589, "-", "F"], [1590, "-", "F"], [1591, "-", "F"], [1592, "-", "F"], [1593, "-", "F"], [1596, "-", "F"], [1597, "-", "F"], [1598, "-", "F"], [1599, "-", "F"], [1600, "-", "F"], [1601, "-", "F"], [1602, "-", "F"], [1603, "-", "F"], [1604, "-", "F"], [1605, "-", "F"], [1606, "-", "F"], [1607, "-", "F"], [1610, "-", "T"], [1611, "-", "T"], [1612, "-", "T"], [1613, "-", "T"], [1614, "-", "T"], [1615, "-", "T"], [1616, "-", "T"], [1617, "-", "T"], [1618, "-", "T"], [1619, "-", "T"], [1620, "-", "T"], [1621, "-", "T"], [1631, "-", "F"], [1634, "-", "F"]]}
+Actual exit 0
+Axiom exit 0
+Bottom exit 0
+Corpus exit 0
+Cycle exit 0
+Extended exit 0
+FiniteTypeSyntax exit 0
+Ladder exit 0
+Loop exit 0
+LoopNested exit 0
+LowerCut exit 0
+LowerNative exit 0
+OpaqueSolved exit 0
+Pool exit 0
+Relay exit 0
+Restore exit 0
+SignedDelta exit 0
+SignedOracle exit 0
+Supplied exit 0
+build exit 0
+named build: Build completed successfully (103 jobs).
+FiniteTypeSyntax exact output SHA-256: cabf36497a891c898d16d706bf064b12f7cfc047fcb92bb28cce5e5822de3e86
+Extended exact output SHA-256: 3e5d6fa7b50b29563961349e9a2eff0ee88ae1a776cf2c4e1802154255c9f17e
+Corpus exact output SHA-256: d129fad29ecd25c41e25dcf756649d149f8d57f99e7c2170c3bbbd872f1f5f4a
+build exact output SHA-256: a8b496b0887dd418f233af6b315dbc054a0f5946394920f6325425445f34f328
+
+[strict-clean-pinned743]
+strict-clean-pinned743.version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+strict-clean-pinned743.started:
+2026-12-10T06:03:35Z
+strict-clean-pinned743.finished:
+2026-12-10T06:08:53Z
+strict-clean-pinned743.sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+b27542dd2adf471e89e443e60e49e32ac45aa40175c84a047280ff7f3e72e6c3  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+strict-clean-pinned743.open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+strict-clean-pinned743.Axiom:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-clean-pinned743.Pool:
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.exact_written_closure' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.saturation_pool_closed' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.outcome_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+strict-clean-pinned743.Relay:
+(0, 7, (some true, true), some false, false)
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.project_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_rebuild' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_reaches_normal_form' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_normalized_facts_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_normalized_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-clean-pinned743.Actual:
+some (9,
+ "p1",
+ ["domain d7; d0", "p3 <= p1", "domain {7:d4;}; d2", "p4 <= p3", "accepts p6; d2", "p7 <= (d5 -> p6)",
+  "accepts Int; d5", "accepts (d8 -> {7:p8;}); d0", "observes d0; p0", "observes d1; p1", "observes d2; p2",
+  "observes d3; p3", "observes d4; p4", "observes d5; p5", "observes d6; p6", "observes d7; p7", "observes d8; p8"])
+some (17,
+ 13,
+ none,
+ some true,
+ some true,
+ false,
+ ["p3 <= p1", "p4 <= p3", "accepts p6; {7:d4;}", "p7 <= (d5 -> p6)", "accepts Int; d5", "accepts (d8 -> {7:p8;}); d7",
+  "observes d1; p1", "observes d3; p3", "observes d4; p4", "observes d5; p5", "observes d6; p6", "observes d7; p7",
+  "observes d8; p8"])
+some (6,
+ 4,
+ none,
+ some true,
+ some true,
+ false,
+ ["Unit <= p1", "accepts (d2 -> {7:p2;}); Any", "observes d1; p1", "observes d2; p2"])
+some (17,
+ 13,
+ none,
+ some false,
+ some false,
+ false,
+ ["p3 <= p1", "p4 <= p3", "accepts p6; {7:d4;}", "p7 <= (d5 -> p6)", "accepts Int; d5", "accepts (d8 -> {8:p8;}); d7",
+  "observes d1; p1", "observes d3; p3", "observes d4; p4", "observes d5; p5", "observes d6; p6", "observes d7; p7",
+  "observes d8; p8"])
+some (16,
+ 12,
+ none,
+ some true,
+ some true,
+ false,
+ ["p3 <= p1", "p4 <= p3", "accepts p6; {7:d4;}", "p7 <= (d5 -> p6)", "accepts Unit; d5",
+  "accepts (Any -> {7:Bool;}); d7", "observes d1; p1", "observes d3; p3", "observes d4; p4", "observes d5; p5",
+  "observes d6; p6", "observes d7; p7"])
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-clean-pinned743.corpus.json:
+{"n": 280, "source_return_diff": [], "common_decision_diff": []}
+strict-clean-pinned743.extended.json:
+{"n": 1638, "common_decision_diff": [], "source_return_diff": []}
+strict-clean-pinned743.signed-delta.json:
+{"n": 1638, "unemitted": 533, "unansweredEmitted": 0, "earlierUnknown": 1248, "newerUnknown": 533, "becameTrue": 366, "becameFalse": 349, "delta": [[34, "-", "T"], [35, "-", "T"], [48, "-", "T"], [49, "-", "T"], [56, "-", "T"], [57, "-", "T"], [58, "-", "T"], [59, "-", "T"], [60, "-", "T"], [61, "-", "T"], [62, "-", "T"], [63, "-", "T"], [64, "-", "T"], [65, "-", "T"], [66, "-", "T"], [67, "-", "T"], [70, "-", "T"], [71, "-", "T"], [72, "-", "T"], [73, "-", "T"], [74, "-", "T"], [75, "-", "T"], [76, "-", "T"], [77, "-", "T"], [78, "-", "T"], [79, "-", "T"], [80, "-", "T"], [81, "-", "T"], [84, "-", "F"], [85, "-", "F"], [86, "-", "F"], [89, "-", "F"], [90, "-", "T"], [91, "-", "T"], [93, "-", "F"], [94, "-", "F"], [95, "-", "F"], [98, "-", "F"], [99, "-", "F"], [100, "-", "F"], [101, "-", "F"], [102, "-", "F"], [104, "-", "F"], [105, "-", "F"], [106, "-", "F"], [112, "-", "F"], [113, "-", "F"], [114, "-", "F"], [117, "-", "F"], [118, "-", "T"], [119, "-", "T"], [121, "-", "F"], [122, "-", "F"], [123, "-", "F"], [132, "-", "F"], [133, "-", "F"], [146, "-", "F"], [147, "-", "F"], [154, "-", "T"], [155, "-", "T"], [156, "-", "T"], [157, "-", "T"], [158, "-", "T"], [159, "-", "T"], [160, "-", "T"], [161, "-", "T"], [162, "-", "T"], [163, "-", "T"], [164, "-", "T"], [165, "-", "T"], [174, "-", "F"], [175, "-", "F"], [182, "-", "F"], [197, "-", "F"], [210, "-", "F"], [211, "-", "F"], [212, "-", "F"], [215, "-", "F"], [216, "-", "T"], [217, "-", "T"], [219, "-", "F"], [220, "-", "F"], [221, "-", "F"], [224, "-", "F"], [225, "-", "F"], [226, "-", "F"], [229, "-", "F"], [230, "-", "T"], [231, "-", "T"], [233, "-", "F"], [234, "-", "F"], [235, "-", "F"], [238, "-", "T"], [239, "-", "T"], [240, "-", "T"], [241, "-", "T"], [242, "-", "T"], [243, "-", "T"], [244, "-", "T"], [245, "-", "T"], [246, "-", "T"], [247, "-", "T"], [248, "-", "T"], [249, "-", "T"], [252, "-", "T"], [253, "-", "T"], [254, "-", "T"], [255, "-", "T"], [256, "-", "T"], [257, "-", "T"], [258, "-", "T"], [259, "-", "T"], [260, "-", "T"], [261, "-", "T"], [262, "-", "T"], [263, "-", "T"], [266, "-", "F"], [267, "-", "F"], [268, "-", "F"], [269, "-", "F"], [271, "-", "F"], [272, "-", "F"], [273, "-", "F"], [274, "-", "F"], [275, "-", "F"], [276, "-", "F"], [277, "-", "F"], [280, "-", "F"], [281, "-", "F"], [282, "-", "F"], [283, "-", "F"], [284, "-", "F"], [286, "-", "F"], [287, "-", "F"], [288, "-", "F"], [289, "-", "F"], [294, "-", "F"], [295, "-", "F"], [296, "-", "F"], [299, "-", "F"], [300, "-", "F"], [301, "-", "F"], [302, "-", "F"], [303, "-", "F"], [304, "-", "F"], [305, "-", "F"], [308, "-", "F"], [314, "-", "F"], [315, "-", "F"], [323, "-", "F"], [328, "-", "F"], [329, "-", "F"], [336, "-", "F"], [337, "-", "F"], [338, "-", "F"], [339, "-", "T"], [340, "-", "F"], [341, "-", "F"], [342, "-", "T"], [343, "-", "T"], [344, "-", "T"], [345, "-", "F"], [346, "-", "F"], [347, "-", "F"], [351, "-", "F"], [356, "-", "F"], [357, "-", "F"], [370, "-", "F"], [371, "-", "F"], [384, "-", "F"], [385, "-", "F"], [398, "-", "T"], [399, "-", "T"], [412, "-", "T"], [413, "-", "T"], [420, "-", "T"], [421, "-", "T"], [422, "-", "T"], [423, "-", "T"], [424, "-", "T"], [425, "-", "T"], [426, "-", "T"], [427, "-", "T"], [428, "-", "T"], [429, "-", "T"], [430, "-", "T"], [431, "-", "T"], [434, "-", "T"], [435, "-", "T"], [436, "-", "T"], [437, "-", "T"], [438, "-", "T"], [439, "-", "T"], [440, "-", "T"], [441, "-", "T"], [442, "-", "T"], [443, "-", "T"], [444, "-", "T"], [445, "-", "T"], [448, "-", "F"], [449, "-", "F"], [450, "-", "F"], [453, "-", "F"], [454, "-", "T"], [455, "-", "T"], [457, "-", "F"], [458, "-", "F"], [459, "-", "F"], [462, "-", "F"], [463, "-", "F"], [464, "-", "F"], [465, "-", "F"], [466, "-", "F"], [468, "-", "F"], [469, "-", "F"], [470, "-", "F"], [476, "-", "F"], [477, "-", "F"], [478, "-", "F"], [481, "-", "F"], [482, "-", "T"], [483, "-", "T"], [485, "-", "F"], [486, "-", "F"], [487, "-", "F"], [496, "-", "F"], [497, "-", "F"], [510, "-", "F"], [511, "-", "F"], [518, "-", "T"], [519, "-", "T"], [520, "-", "T"], [521, "-", "T"], [522, "-", "T"], [523, "-", "T"], [524, "-", "T"], [525, "-", "T"], [526, "-", "T"], [527, "-", "T"], [528, "-", "T"], [529, "-", "T"], [538, "-", "F"], [539, "-", "F"], [552, "-", "F"], [553, "-", "F"], [566, "-", "F"], [567, "-", "F"], [574, "-", "T"], [575, "-", "T"], [576, "-", "T"], [577, "-", "T"], [578, "-", "T"], [579, "-", "T"], [580, "-", "T"], [581, "-", "T"], [582, "-", "T"], [583, "-", "T"], [584, "-", "T"], [585, "-", "T"], [588, "-", "T"], [589, "-", "T"], [590, "-", "T"], [591, "-", "T"], [592, "-", "T"], [593, "-", "T"], [594, "-", "T"], [595, "-", "T"], [596, "-", "T"], [597, "-", "T"], [598, "-", "T"], [599, "-", "T"], [602, "-", "T"], [603, "-", "T"], [604, "-", "T"], [605, "-", "T"], [606, "-", "T"], [607, "-", "T"], [608, "-", "T"], [609, "-", "T"], [610, "-", "T"], [611, "-", "T"], [612, "-", "T"], [613, "-", "T"], [616, "-", "T"], [617, "-", "T"], [618, "-", "T"], [619, "-", "T"], [620, "-", "T"], [621, "-", "T"], [622, "-", "T"], [623, "-", "T"], [624, "-", "T"], [625, "-", "T"], [626, "-", "T"], [627, "-", "T"], [630, "-", "F"], [631, "-", "F"], [632, "-", "F"], [633, "-", "T"], [634, "-", "F"], [635, "-", "F"], [636, "-", "T"], [637, "-", "T"], [638, "-", "T"], [639, "-", "F"], [640, "-", "F"], [641, "-", "F"], [644, "-", "F"], [645, "-", "F"], [646, "-", "F"], [647, "-", "F"], [648, "-", "F"], [649, "-", "T"], [650, "-", "F"], [651, "-", "F"], [652, "-", "F"], [653, "-", "T"], [654, "-", "T"], [655, "-", "F"], [658, "-", "F"], [659, "-", "F"], [660, "-", "F"], [661, "-", "F"], [662, "-", "F"], [663, "-", "F"], [664, "-", "T"], [665, "-", "T"], [666, "-", "T"], [667, "-", "F"], [668, "-", "F"], [669, "-", "F"], [678, "-", "F"], [679, "-", "F"], [692, "-", "F"], [693, "-", "F"], [700, "-", "T"], [701, "-", "T"], [702, "-", "T"], [703, "-", "T"], [704, "-", "T"], [705, "-", "T"], [706, "-", "T"], [707, "-", "T"], [708, "-", "T"], [709, "-", "T"], [710, "-", "T"], [711, "-", "T"], [720, "-", "F"], [721, "-", "F"], [734, "-", "F"], [735, "-", "F"], [748, "-", "F"], [749, "-", "F"], [756, "-", "T"], [757, "-", "T"], [758, "-", "T"], [759, "-", "T"], [760, "-", "T"], [761, "-", "T"], [762, "-", "T"], [763, "-", "T"], [764, "-", "T"], [765, "-", "T"], [766, "-", "T"], [767, "-", "T"], [770, "-", "T"], [771, "-", "T"], [772, "-", "T"], [773, "-", "T"], [774, "-", "T"], [775, "-", "T"], [776, "-", "T"], [777, "-", "T"], [778, "-", "T"], [779, "-", "T"], [780, "-", "T"], [781, "-", "T"], [784, "-", "T"], [785, "-", "T"], [786, "-", "T"], [787, "-", "T"], [788, "-", "T"], [789, "-", "T"], [790, "-", "T"], [791, "-", "T"], [792, "-", "T"], [793, "-", "T"], [794, "-", "T"], [795, "-", "T"], [798, "-", "T"], [799, "-", "T"], [800, "-", "T"], [801, "-", "T"], [802, "-", "T"], [803, "-", "T"], [804, "-", "T"], [805, "-", "T"], [806, "-", "T"], [807, "-", "T"], [808, "-", "T"], [809, "-", "T"], [812, "-", "F"], [813, "-", "F"], [814, "-", "F"], [815, "-", "T"], [816, "-", "F"], [817, "-", "F"], [818, "-", "T"], [819, "-", "T"], [820, "-", "T"], [821, "-", "F"], [822, "-", "F"], [823, "-", "F"], [826, "-", "F"], [827, "-", "F"], [828, "-", "F"], [829, "-", "F"], [830, "-", "F"], [831, "-", "T"], [832, "-", "F"], [833, "-", "F"], [834, "-", "F"], [835, "-", "T"], [836, "-", "T"], [837, "-", "F"], [840, "-", "F"], [841, "-", "F"], [842, "-", "F"], [843, "-", "F"], [844, "-", "F"], [845, "-", "F"], [846, "-", "T"], [847, "-", "T"], [848, "-", "T"], [849, "-", "F"], [850, "-", "F"], [851, "-", "F"], [854, "-", "T"], [855, "-", "F"], [856, "-", "F"], [857, "-", "F"], [858, "-", "F"], [859, "-", "F"], [860, "-", "F"], [861, "-", "F"], [862, "-", "F"], [863, "-", "F"], [864, "-", "F"], [865, "-", "F"], [868, "-", "F"], [869, "-", "T"], [870, "-", "F"], [871, "-", "F"], [872, "-", "F"], [873, "-", "F"], [874, "-", "F"], [875, "-", "F"], [876, "-", "F"], [877, "-", "F"], [878, "-", "F"], [879, "-", "F"], [882, "-", "T"], [883, "-", "T"], [884, "-", "T"], [885, "-", "T"], [886, "-", "T"], [887, "-", "T"], [888, "-", "T"], [889, "-", "T"], [890, "-", "T"], [891, "-", "T"], [892, "-", "T"], [893, "-", "T"], [896, "-", "F"], [897, "-", "T"], [898, "-", "F"], [899, "-", "F"], [900, "-", "F"], [901, "-", "F"], [902, "-", "F"], [903, "-", "F"], [904, "-", "F"], [905, "-", "F"], [906, "-", "F"], [907, "-", "F"], [1120, "-", "F"], [1121, "-", "F"], [1122, "-", "F"], [1123, "-", "F"], [1124, "-", "F"], [1125, "-", "F"], [1126, "-", "F"], [1127, "-", "F"], [1128, "-", "F"], [1129, "-", "F"], [1130, "-", "F"], [1131, "-", "F"], [1141, "-", "T"], [1144, "-", "T"], [1148, "-", "T"], [1149, "-", "T"], [1150, "-", "T"], [1151, "-", "T"], [1152, "-", "T"], [1153, "-", "T"], [1154, "-", "T"], [1155, "-", "T"], [1156, "-", "T"], [1157, "-", "T"], [1158, "-", "T"], [1159, "-", "T"], [1162, "-", "T"], [1163, "-", "T"], [1164, "-", "T"], [1165, "-", "T"], [1166, "-", "T"], [1167, "-", "T"], [1168, "-", "T"], [1169, "-", "T"], [1170, "-", "T"], [1171, "-", "T"], [1172, "-", "T"], [1173, "-", "T"], [1176, "-", "F"], [1177, "-", "F"], [1178, "-", "F"], [1182, "-", "F"], [1183, "-", "T"], [1185, "-", "F"], [1186, "-", "F"], [1187, "-", "F"], [1190, "-", "F"], [1191, "-", "F"], [1192, "-", "F"], [1194, "-", "F"], [1195, "-", "F"], [1197, "-", "F"], [1198, "-", "F"], [1200, "-", "T"], [1204, "-", "F"], [1205, "-", "F"], [1206, "-", "F"], [1210, "-", "F"], [1211, "-", "T"], [1213, "-", "F"], [1214, "-", "F"], [1215, "-", "F"], [1218, "-", "F"], [1219, "-", "F"], [1220, "-", "F"], [1221, "-", "F"], [1222, "-", "F"], [1223, "-", "F"], [1224, "-", "F"], [1225, "-", "F"], [1226, "-", "F"], [1227, "-", "F"], [1228, "-", "F"], [1229, "-", "F"], [1232, "-", "F"], [1233, "-", "F"], [1234, "-", "F"], [1235, "-", "F"], [1236, "-", "F"], [1237, "-", "F"], [1238, "-", "F"], [1239, "-", "F"], [1240, "-", "F"], [1241, "-", "F"], [1242, "-", "F"], [1243, "-", "F"], [1246, "-", "T"], [1247, "-", "T"], [1248, "-", "T"], [1249, "-", "T"], [1250, "-", "T"], [1251, "-", "T"], [1252, "-", "T"], [1253, "-", "T"], [1254, "-", "T"], [1255, "-", "T"], [1256, "-", "T"], [1257, "-", "T"], [1267, "-", "F"], [1270, "-", "F"], [1305, "-", "F"], [1333, "-", "T"], [1347, "-", "T"], [1403, "-", "F"], [1417, "-", "F"], [1431, "-", "T"], [1477, "-", "F"], [1480, "-", "F"], [1484, "-", "F"], [1485, "-", "F"], [1486, "-", "F"], [1487, "-", "F"], [1488, "-", "F"], [1489, "-", "F"], [1490, "-", "F"], [1491, "-", "F"], [1492, "-", "F"], [1493, "-", "F"], [1494, "-", "F"], [1495, "-", "F"], [1498, "-", "T"], [1499, "-", "T"], [1500, "-", "T"], [1501, "-", "T"], [1502, "-", "T"], [1503, "-", "T"], [1504, "-", "T"], [1505, "-", "T"], [1506, "-", "T"], [1507, "-", "T"], [1508, "-", "T"], [1509, "-", "T"], [1512, "-", "T"], [1513, "-", "T"], [1514, "-", "T"], [1515, "-", "T"], [1516, "-", "T"], [1517, "-", "T"], [1518, "-", "T"], [1519, "-", "T"], [1520, "-", "T"], [1521, "-", "T"], [1522, "-", "T"], [1523, "-", "T"], [1526, "-", "T"], [1527, "-", "T"], [1528, "-", "T"], [1529, "-", "T"], [1530, "-", "T"], [1531, "-", "T"], [1532, "-", "T"], [1533, "-", "T"], [1534, "-", "T"], [1535, "-", "T"], [1536, "-", "T"], [1537, "-", "T"], [1540, "-", "F"], [1541, "-", "F"], [1542, "-", "F"], [1543, "-", "T"], [1544, "-", "T"], [1545, "-", "F"], [1546, "-", "F"], [1547, "-", "T"], [1548, "-", "T"], [1549, "-", "F"], [1550, "-", "F"], [1551, "-", "F"], [1554, "-", "F"], [1555, "-", "F"], [1556, "-", "F"], [1557, "-", "T"], [1558, "-", "F"], [1559, "-", "F"], [1560, "-", "T"], [1561, "-", "F"], [1562, "-", "F"], [1563, "-", "T"], [1564, "-", "T"], [1565, "-", "F"], [1568, "-", "F"], [1569, "-", "F"], [1570, "-", "F"], [1571, "-", "T"], [1572, "-", "F"], [1573, "-", "F"], [1574, "-", "F"], [1575, "-", "T"], [1576, "-", "T"], [1577, "-", "F"], [1578, "-", "F"], [1579, "-", "F"], [1582, "-", "F"], [1583, "-", "F"], [1584, "-", "F"], [1585, "-", "F"], [1586, "-", "F"], [1587, "-", "F"], [1588, "-", "F"], [1589, "-", "F"], [1590, "-", "F"], [1591, "-", "F"], [1592, "-", "F"], [1593, "-", "F"], [1596, "-", "F"], [1597, "-", "F"], [1598, "-", "F"], [1599, "-", "F"], [1600, "-", "F"], [1601, "-", "F"], [1602, "-", "F"], [1603, "-", "F"], [1604, "-", "F"], [1605, "-", "F"], [1606, "-", "F"], [1607, "-", "F"], [1610, "-", "T"], [1611, "-", "T"], [1612, "-", "T"], [1613, "-", "T"], [1614, "-", "T"], [1615, "-", "T"], [1616, "-", "T"], [1617, "-", "T"], [1618, "-", "T"], [1619, "-", "T"], [1620, "-", "T"], [1621, "-", "T"], [1631, "-", "F"], [1634, "-", "F"]]}
+fixed Git tree and full manifest: {"code": "88baa80e2ef9362403f4ce523c01876d227a53b4", "tree": "00f3224ee31c64aa1b1c79f627e97713823d017d", "count": 183, "bad": []}
+Actual exit 0
+Axiom exit 0
+Bottom exit 0
+Corpus exit 0
+Cycle exit 0
+Extended exit 0
+FiniteTypeSyntax exit 0
+Ladder exit 0
+Loop exit 0
+LoopNested exit 0
+LowerCut exit 0
+LowerNative exit 0
+OpaqueSolved exit 0
+Pool exit 0
+Relay exit 0
+Restore exit 0
+SignedDelta exit 0
+SignedOracle exit 0
+Supplied exit 0
+build exit 0
+named build: Build completed successfully (103 jobs).
+FiniteTypeSyntax exact output SHA-256: 905c9b618f7314e11f6c38e4256996b2d1906bfe8619499ac3298621a1150129
+Extended exact output SHA-256: 3e5d6fa7b50b29563961349e9a2eff0ee88ae1a776cf2c4e1802154255c9f17e
+Corpus exact output SHA-256: d129fad29ecd25c41e25dcf756649d149f8d57f99e7c2170c3bbbd872f1f5f4a
+build exact output SHA-256: 972532e3abdde572d31f14249cb5ca88f584f38b10729f96240be019eca46d6a
+
+[strict-pool-pinned743]
+strict-pool-pinned743.version:
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+strict-pool-pinned743.started:
+2026-12-10T05:48:39Z
+strict-pool-pinned743.finished:
+2026-12-10T05:53:25Z
+strict-pool-pinned743.sha256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+7ec5eb94db4529baa79502ae5bf730d1f893b2d30a17ddaa2f5a17bf69e91f21  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+strict-pool-pinned743.open:
+Goal/Main.lean:11:theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+strict-pool-pinned743.Axiom:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+strict-pool-pinned743.Pool:
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.exact_written_closure' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.saturation_pool_closed' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.outcome_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+strict-pool-pinned743.corpus.json:
+{"n": 280, "source_return_diff": [], "common_decision_diff": []}
+fixed Git tree and full manifest: {"code": "a94bf0a2a95727326ad00a04e342aacb35a650dc", "tree": "940a260ea873a910dbfef81c4b2bd9a6d4992a6f", "count": 183, "bad": []}
+Axiom exit 0
+Bottom exit 0
+Corpus exit 0
+Cycle exit 0
+Extended exit 0
+FiniteTypeSyntax exit 0
+Ladder exit 0
+Loop exit 0
+LoopNested exit 0
+LowerCut exit 0
+LowerNative exit 0
+OpaqueSolved exit 0
+Pool exit 0
+Restore exit 0
+SignedOracle exit 0
+Supplied exit 0
+build exit 0
+named build: Build completed successfully (103 jobs).
+FiniteTypeSyntax exact output SHA-256: a9e6c186674f5619f33c81beeb8b1a1f5f601d8191cdf490319f3eadc7dc9f34
+Extended exact output SHA-256: 3e5d6fa7b50b29563961349e9a2eff0ee88ae1a776cf2c4e1802154255c9f17e
+Corpus exact output SHA-256: d129fad29ecd25c41e25dcf756649d149f8d57f99e7c2170c3bbbd872f1f5f4a
+build exact output SHA-256: c7a1711de3636b52e134391e1309600d9c9167843f4f79939b5ff3e142664b9e
+
+
+[C743 anchored-projection generator, independent pinned verification]
+Source pin and exact 183-file manifest: {"code": "46f4a643f9579e102d0e60bd8a3909d8f037d753", "tree": "6b0ef53f02da599a5e34d50dc68fc566ccd6f625", "count": 183, "bad": []}
+Commands: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke;
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/Lexical.lean, Goal/LexicalCoverage.lean, Goal/FiniteTypeSyntax.lean and named controls.
+strict-gen-pinned743.Actual.exit = 0
+strict-gen-pinned743.Anchor.exit = 0
+strict-gen-pinned743.Axiom.exit = 0
+strict-gen-pinned743.Bottom.exit = 0
+strict-gen-pinned743.Corpus.exit = 0
+strict-gen-pinned743.Cycle.exit = 0
+strict-gen-pinned743.Extended.exit = 0
+strict-gen-pinned743.FiniteTypeSyntax.exit = 0
+strict-gen-pinned743.Ladder.exit = 0
+strict-gen-pinned743.Lexical.exit = 0
+strict-gen-pinned743.LexicalCoverage.exit = 0
+strict-gen-pinned743.Loop.exit = 0
+strict-gen-pinned743.LoopNested.exit = 0
+strict-gen-pinned743.LowerCut.exit = 0
+strict-gen-pinned743.LowerNative.exit = 0
+strict-gen-pinned743.OpaqueSolved.exit = 0
+strict-gen-pinned743.Pool.exit = 0
+strict-gen-pinned743.Relay.exit = 0
+strict-gen-pinned743.Restore.exit = 0
+strict-gen-pinned743.SignedDelta.exit = 0
+strict-gen-pinned743.SignedOracle.exit = 0
+strict-gen-pinned743.Supplied.exit = 0
+strict-gen-pinned743.build.exit = 0
+Build completed successfully (103 jobs).
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+b27542dd2adf471e89e443e60e49e32ac45aa40175c84a047280ff7f3e72e6c3  Goal/FiniteTypeSyntax.lean
+6a448506391a7af07fde4f13e31956b3223589ff548d1c96b3e1b82666bf5870  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+[(some 6, some true), (some 6, some false)]
+'Yulang.Goal.LexicalCoverage.lexical_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+{"n": 1638, "earlierEmitted": 1105, "newerEmitted": 1456, "newTrue": 52, "newFalse": 299, "newerRemainingNoEmit": 182, "newerUndecidedEmitted": 0, "publicStatusChange": []}
+strict-gen-pinned743.build exact output SHA-256: d57dc38e20994852289b937aa1fef493d5df645ca4fe43b02110c3928baa3569
+strict-gen-pinned743.Lexical exact output SHA-256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-gen-pinned743.LexicalCoverage exact output SHA-256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+strict-gen-pinned743.FiniteTypeSyntax exact output SHA-256: 905c9b618f7314e11f6c38e4256996b2d1906bfe8619499ac3298621a1150129
+strict-gen-pinned743.SignedDelta exact output SHA-256: 97fe156fe620d708795653bc69974e3f240e98a72a7f05f8ccd26d52a30bfcd6
+strict-gen-pinned743.Extended exact output SHA-256: 95294333f827b11281d4e557966bac130b63433d90f80625331c91eaa3fdef0e
+
+[Existing soundness proof on new generator stage and unpublished next-step diagnostic]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalCoverage.lexical_packet_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+Strict scratch diagnostic, not published code.
+'PressureSourceCorpus740.core_probe_of_scoped' depends on axioms: [propext, Quot.sound]
+'PressureSourceCorpus740.core_probe_sound' depends on axioms: [propext, Quot.sound]
+(182, 182)
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+"TTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFTTTTTTTTTTTTTFFFFFFFFFFFFFFFFFFFFFFFFFFFFFTTTTTTTTTTTTTFTTTTTTTTTTTTTF"
+'PressureSourceCorpus740.core_probe_if_not_deferred' depends on axioms: [propext, Quot.sound]
