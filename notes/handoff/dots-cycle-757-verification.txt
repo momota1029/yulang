@@ -1,8 +1,8 @@
-C757 verification (intermediate) — Lean 4.35.0
+C757 verification (final) — Lean 4.35.0
 Integration e9a1d398a3a6f5d0d28c6e7c7b3fffae22bdd361
 Previous terminal d77a49963130434974a3e853ae2d9cf14758775d
 Published source commit 7d75bca5828c53de4652184d2b83b7768e77db5c; tree 046591b7cbeaf548bf1dfeca309f35e804c28308
-Authoritative code publication; capture before the terminal marker.
+Verified independently against the source commit before the terminal report.
 Only two existing Lean files changed. The scope is focused goal verification, not a whole-repository build.
 
 == Pinned source receipt ==
@@ -151,3 +151,17 @@ Rows : old_ok / new_ok; old_error / new_error; confirmed_negative / unknown / no
 1638  : 670 / 670; 968 / 968 ; 842 / 0 / 126 / 0 ; 0 / 666 /  0 / 0 / 0 / 0 / 4
 900   : 374 / 374; 526 / 526 ; 454 / 0 /  72 / 0 ; 0 / 370 /  0 / 0 / 0 / 0 / 4
 Public error->ok 0; public ok->error 0. These numbers do not count local candidate gains.
+
+== Further independent replay controls ==
+240 deterministic short packets with mixed producer/demand rows, first-visible duplicate record labels, arrows, identity relays and true tautologies.
+240 work/differential-D.log
+97243ebe312c524fbcf711cf2b915302ad5319af19af07ea281be190964bde76  work/differential-D.log
+97243ebe312c524fbcf711cf2b915302ad5319af19af07ea281be190964bde76  work/differential-OLD.log
+Both candidate assignments agree at every allocated slot and in both polarities, and checker flags agree, on the deterministic runtime panel.
+20 work/public-schemes-D.log
+9dfbdf3632c19734dc1415a650a626061411ba68550cfb42e472481cb99476f2  work/public-schemes-D.log
+9dfbdf3632c19734dc1415a650a626061411ba68550cfb42e472481cb99476f2  work/public-schemes-OLD.log
+The actual public contents (width, ordered original bounds and body) agree on the 10 successful focused ASTs; the 10 bad controls return the same error. This is a structural serialization, not a proof of representation invariance for all ASTs.
+'Yulang.Goal.sparse_pass_keeps_unwritten' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.unwritten_key_stays_top_from_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+Unpublished follow-up only: the sparse callable-join replay matches prior assignments exactly; it preserves old witnesses, plus an arbitrary number of tautological rows, at Lean trust=0. No callable gate change in the published code.
