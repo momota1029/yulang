@@ -73,7 +73,7 @@ private theorem polyForward (enums : List EnumDecl) (ctx : List Binding) (rhs re
       cases inst with
       | poly fromSource => exact (weaken_iff enums ctx (.mono dummy) live rhs replacement shifted u).mp fromSource
     | other impossible _ => exact False.elim impossible
-  | succ i => simpa [select] using (relocate (dst := .mono dummy::ctx) (j := i+1) typed rfl)
+  | succ i => simpa [select,selectMode,remainingIndex] using (relocate (dst := .mono dummy::ctx) (j := i+1) typed rfl)
 
 private theorem monoForward (enums : List EnumDecl) (ctx : List Binding) (rhs replacement : Expr)
     (origin dummy : MonoTy) (lhs : LocalTyping enums ctx rhs origin)
@@ -92,7 +92,7 @@ private theorem monoForward (enums : List EnumDecl) (ctx : List Binding) (rhs re
       cases inst
       exact (weaken_iff enums ctx (.mono dummy) live rhs replacement shifted origin).mp lhs
     | other impossible _ => exact False.elim impossible
-  | succ i => simpa [select] using (relocate (dst := .mono dummy::ctx) (j := i+1) typed rfl)
+  | succ i => simpa [select,selectMode,remainingIndex] using (relocate (dst := .mono dummy::ctx) (j := i+1) typed rfl)
 
 private theorem polyBackward (enums : List EnumDecl) (ctx : List Binding) (rhs replacement : Expr)
     (dummy : MonoTy) (live : AllLive enums ctx) (shifted : raise ctx.length rhs = some replacement) :
@@ -104,7 +104,7 @@ private theorem polyBackward (enums : List EnumDecl) (ctx : List Binding) (rhs r
     exact LocalTyping.var rfl (BindingTyping.poly
       ((weaken_iff enums ctx (.mono dummy) live rhs replacement shifted t).mpr typed))
   | succ i =>
-    exact relocate (show LocalTyping enums (.mono dummy::ctx) (.var (i+1)) t by simpa [select] using typed) rfl
+    exact relocate (show LocalTyping enums (.mono dummy::ctx) (.var (i+1)) t by simpa [select,selectMode,remainingIndex] using typed) rfl
 
 /-- Every original derivation (including one using the mono let rule)
 can instantiate the copied producer or demand uses. Conversely the

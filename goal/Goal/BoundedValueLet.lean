@@ -1,6 +1,7 @@
 import Goal.SharedMonoCoverage
 import Goal.BoundlessLet
 import Goal.DefaultCase
+import Goal.InlineCopy
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -192,28 +193,208 @@ theorem run_leaf_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
   obtain ⟨ty,_,model,below⟩ := emitted_value_has_model env rhsExpr body rhs packet built rhsPos rhsNeg target typed
   exact ⟨ty,model,below⟩
 
+/-- The closure needs to retain the RHS even when its value is never read. A
+wildcard guard has exactly that producer-typing obligation, without binding a
+new variable or putting one common monomorphic instance on all use sites. -/
+def guarded (rhs body : Expr) : Expr := .caseE rhs [(.wildcard, body)]
+
+private inductive LetView (enums : List EnumDecl) (ctx : List Binding) (rhs body : Expr)
+    (out : MonoTy) : Prop where
+  | mono {t : MonoTy} : LocalTyping enums ctx rhs t →
+      LocalTyping enums (.mono t::ctx) body out → LetView enums ctx rhs body out
+  | poly {t : MonoTy} : LocalTyping enums ctx rhs t →
+      LocalTyping enums (.poly rhs ctx::ctx) body out → LetView enums ctx rhs body out
+
+private def LetViewAt (enums : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (out : Ty Empty p) : Prop :=
+  match p,e with
+  | .producer,.letE r b => LetView enums ctx r b out
+  | _,_ => True
+
+private theorem viewLet {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (h : LocalTyping enums ctx e t) : LetViewAt enums ctx e t := by
+  apply LocalTyping.rec (motive_1 := fun ctx term {_} t _ => LetViewAt enums ctx term t)
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True) (t := h)
+  all_goals try (intros; exact True.intro)
+  case letValue =>
+    intro p ctx r t b out _ lhs body _ _
+    cases p
+    · exact LetView.poly lhs body
+    · exact True.intro
+  case letMono =>
+    intro p ctx r t b out lhs body _ _
+    cases p
+    · exact LetView.mono lhs body
+    · exact True.intro
+  case subsume =>
+    intro ctx e t u _ below ih
+    cases e <;> try exact True.intro
+    cases ih with
+    | mono lhs body => exact LetView.mono lhs (LocalTyping.subsume body below)
+    | poly lhs body => exact LetView.poly lhs (LocalTyping.subsume body below)
+  case var => intro p; cases p <;> intros <;> trivial
+  case field => intro p; cases p <;> intros <;> trivial
+
+private theorem polyRead (enums : List EnumDecl) (ctx : List Binding) (rhs : Expr) :
+    InlineCopy.ModeForward true enums (.poly rhs ctx::ctx) ctx 0 rhs := by
+  intro i p t h
+  cases i with
+  | zero =>
+    change LocalTyping enums ctx rhs t
+    apply TypingLayer.map h ctx rhs
+    intro q u raw
+    cases raw with
+    | «variable» found inst =>
+      simp at found
+      subst_vars
+      cases inst with
+      | poly typed => exact typed
+    | other no _ => exact False.elim no
+  | succ i => simpa [InlineCopy.selectMode,InlineCopy.remainingIndex] using
+      AliasVariables.relocate (dst := ctx) (j := i) h rfl
+
+private theorem monoReadBacked (enums : List EnumDecl) (ctx : List Binding) (rhs : Expr) (t : MonoTy)
+    (checked : LocalTyping enums ctx rhs t) :
+    InlineCopy.ModeForward true enums (.mono t::ctx) ctx 0 rhs := by
+  intro i p out h
+  cases i with
+  | zero =>
+    change LocalTyping enums ctx rhs out
+    apply TypingLayer.map h ctx rhs
+    intro q u raw
+    cases raw with
+    | «variable» found inst =>
+      simp at found
+      subst_vars
+      cases inst
+      exact checked
+    | other no _ => exact False.elim no
+  | succ i => simpa [InlineCopy.selectMode,InlineCopy.remainingIndex] using
+      AliasVariables.relocate (dst := ctx) (j := i) h rfl
+
+private theorem polyReadback (enums : List EnumDecl) (ctx : List Binding) (rhs : Expr) :
+    InlineCopy.ModeBackward true enums (.poly rhs ctx::ctx) ctx 0 rhs := by
+  intro i p t h
+  cases i with
+  | zero => exact LocalTyping.var rfl (BindingTyping.poly h)
+  | succ i =>
+    exact AliasVariables.relocate
+      (show LocalTyping enums ctx (.var i) t by
+        simpa [InlineCopy.selectMode,InlineCopy.remainingIndex] using h) rfl
+
+private theorem guardTyping {enums : List EnumDecl} {ctx : List Binding} {r b : Expr}
+    {s t : MonoTy} (lhs : LocalTyping enums ctx r s)
+    (body : LocalTyping enums ctx b t) :
+    LocalTyping enums ctx (guarded r b) t :=
+  DefaultCase.wildcard_case_of_retargeted_arms (phantom := s) rfl lhs
+    (ArmsTyping.cons (locals := []) rfl body ArmsTyping.nil)
+
+/-- Producer typing is unchanged by eliminating a value declaration in
+favor of independent, capture-avoiding copies and a checked RHS guard. -/
+theorem guarded_iff (enums : List EnumDecl) (ctx : List Binding) (live : AliasVariables.AllLive enums ctx)
+    (rhs body target : Expr) (value : rhs.isValue = true)
+    (compiled : InlineCopy.spliceMode true ctx.length 0 rhs body = some target) (t : MonoTy) :
+    LocalTyping enums ctx (.letE rhs body) t ↔ LocalTyping enums ctx (guarded rhs target) t := by
+  constructor
+  · intro typed
+    cases (show LetView enums ctx rhs body t from viewLet typed) with
+    | @mono u lhs inside =>
+      have transfer := InlineCopy.transferMode true body enums (.mono u::ctx) ctx 0 rhs target live compiled
+      exact guardTyping lhs (transfer.1 (monoReadBacked _ _ _ _ lhs) _ _ inside)
+    | poly lhs inside =>
+      have transfer := InlineCopy.transferMode true body enums (.poly rhs ctx::ctx) ctx 0 rhs target live compiled
+      exact guardTyping lhs (transfer.1 (polyRead _ _ _) _ _ inside)
+  · intro typed
+    obtain ⟨s,u,lhs,arms,below⟩ := SingleCase.local_case_view rhs [(.wildcard,target)] t typed
+    cases arms with
+    | cons chosen inside _ =>
+      change _ = ([] : List MonoTy) at chosen
+      subst_vars
+      have transfer := InlineCopy.transferMode true body enums (.poly rhs ctx::ctx) ctx 0 rhs target live compiled
+      exact LocalTyping.letValue value lhs
+        (transfer.2 (polyReadback _ _ _) _ _ (LocalTyping.subsume inside below))
+
+/-- Normalize a leading chain of value declarations structurally on the
+original body, before inserting copies. The checker uses its existing common
+packet generator for every guarded child. No fixed nesting budget is used. -/
+def lowerLeading (arity : Nat) : Expr → Expr
+  | e@(.letE rhs body) =>
+    if rhs.isValue then
+      match InlineCopy.spliceMode true arity 0 rhs (lowerLeading (arity+1) body) with
+      | some target => guarded rhs target
+      | none => e
+    else e
+  | e => e
+termination_by structural e => e
+
+theorem lowerLeading_iff (e : Expr) (enums : List EnumDecl) (ctx : List Binding)
+    (live : AliasVariables.AllLive enums ctx) (out : MonoTy) :
+    LocalTyping enums ctx e out ↔ LocalTyping enums ctx (lowerLeading ctx.length e) out := by
+  cases e <;> try exact Iff.rfl
+  case letE rhs body =>
+    by_cases value : rhs.isValue = true
+    · cases compiled : InlineCopy.spliceMode true ctx.length 0 rhs
+        (lowerLeading (ctx.length+1) body) with
+      | none => simp [lowerLeading,value,compiled]
+      | some target =>
+        simp only [lowerLeading,value,ite_true,compiled]
+        rw [← guarded_iff enums ctx live rhs _ _ value compiled out]
+        constructor <;> intro typed
+        · cases (show LetView enums ctx rhs body out from viewLet typed) with
+          | mono lhs b =>
+            exact LocalTyping.letMono lhs
+              ((lowerLeading_iff body enums _ (AliasVariables.liveCons live ⟨_,BindingTyping.mono⟩) out).mp b)
+          | poly lhs b =>
+            exact LocalTyping.letValue value lhs
+              ((lowerLeading_iff body enums _ (AliasVariables.liveCons live ⟨_,BindingTyping.poly lhs⟩) out).mp b)
+        · cases (show LetView enums ctx rhs (lowerLeading (ctx.length+1) body) out from viewLet typed) with
+          | mono lhs b =>
+            exact LocalTyping.letMono lhs
+              ((lowerLeading_iff body enums _ (AliasVariables.liveCons live ⟨_,BindingTyping.mono⟩) out).mpr b)
+          | poly lhs b =>
+            exact LocalTyping.letValue value lhs
+              ((lowerLeading_iff body enums _ (AliasVariables.liveCons live ⟨_,BindingTyping.poly lhs⟩) out).mpr b)
+    · simp [lowerLeading,value]
+termination_by structural e
+
 /-- Different wildcard branches may independently instantiate a
 polymorphic value. The joint returned scheme still keeps every
 constraint emitted by each child. This is not used for a mono let. -/
 def run (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
-  DefaultCase.runTree (runLeaf env rhs) body
+  DefaultCase.runTree (runLeaf env rhs) (lowerLeading (env.locals.length+1) body)
+
+private theorem loweredInScope (env : Env) (rhsExpr body : Expr)
+    (inSource : ∃ u, Typing env rhsExpr u) (t : MonoTy) :
+    LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t ↔
+      LocalTyping env.enums (scopeWith env (binding env rhsExpr))
+        (lowerLeading (env.locals.length+1) body) t := by
+  obtain ⟨u,typed⟩ := inSource
+  simpa [scopeWith,Nat.add_comm] using lowerLeading_iff body env.enums
+    (scopeWith env (binding env rhsExpr))
+    (AliasVariables.liveCons (AliasVariables.signaturesLive env.enums env.locals)
+      ⟨u,BindingTyping.poly typed⟩) t
 
 theorem run_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : run env rhs body = some out)
-    (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t) :
+    (rhsSound : ∀ t, rhs.Instance t → Typing env rhsExpr t)
+    (inSource : ∃ u, Typing env rhsExpr u) :
     (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
-      LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t :=
-  DefaultCase.runTree_sound _ _ _ (fun e s hit => run_leaf_sound env rhsExpr e rhs s hit rhsSound) body out returned
+      LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body t := by
+  obtain ⟨one,readback⟩ := DefaultCase.runTree_sound _ _ _
+    (fun e s hit => run_leaf_sound env rhsExpr e rhs s hit rhsSound) _ out returned
+  exact ⟨one,fun t valid => (loweredInScope env rhsExpr body inSource t).mpr (readback t valid)⟩
 
 theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (returned : run env rhs body = some out)
     (rhsPos : ∀ t, Typing env rhsExpr t → ∃ u, rhs.Instance u ∧ Subtype u t)
     (rhsNeg : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) rhsExpr d →
       ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d)
+    (inSource : ∃ u, Typing env rhsExpr u)
     (target : MonoTy) (typed : LocalTyping env.enums (scopeWith env (binding env rhsExpr)) body target) :
     ∃ u, out.Instance u ∧ Subtype u target :=
   DefaultCase.runTree_covers _ _ _
-    (fun e s hit t says => run_leaf_covers env rhsExpr e rhs s hit rhsPos rhsNeg t says) body out returned target typed
+    (fun e s hit t says => run_leaf_covers env rhsExpr e rhs s hit rhsPos rhsNeg t says)
+    _ out returned target ((loweredInScope env rhsExpr body inSource target).mp typed)
 
 end Yulang.Goal.BoundedValueLet
-

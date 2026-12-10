@@ -221,8 +221,8 @@ theorem bounded_sound (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     (∃ t, out.Instance t) ∧ ∀ t, out.Instance t →
       LocalTyping env.enums (SharedMono.scopeWith env (BoundedValueLet.binding env rhsExpr)) body t := by
   rcases retry_shape _ _ _ _ returned with before | ⟨target,changed,checked⟩
-  · exact BoundedValueLet.run_sound env rhsExpr body rhs out before rhsSound
-  · obtain ⟨existsType,proof⟩ := BoundedValueLet.run_sound env rhsExpr target rhs out checked rhsSound
+  · exact BoundedValueLet.run_sound env rhsExpr body rhs out before rhsSound inSource
+  · obtain ⟨existsType,proof⟩ := BoundedValueLet.run_sound env rhsExpr target rhs out checked rhsSound inSource
     exact ⟨existsType,fun t member => (inBounded env rhsExpr body target inSource changed t).mpr (proof t member)⟩
 
 theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
@@ -235,8 +235,8 @@ theorem bounded_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
       (BoundedValueLet.binding env rhsExpr)) body target) :
     ∃ u, out.Instance u ∧ Subtype u target := by
   rcases retry_shape _ _ _ _ returned with before | ⟨next,changed,checked⟩
-  · exact BoundedValueLet.run_covers env rhsExpr body rhs out before rhsPos rhsNeg target typed
-  · exact BoundedValueLet.run_covers env rhsExpr next rhs out checked rhsPos rhsNeg target
+  · exact BoundedValueLet.run_covers env rhsExpr body rhs out before rhsPos rhsNeg inSource target typed
+  · exact BoundedValueLet.run_covers env rhsExpr next rhs out checked rhsPos rhsNeg inSource target
       ((inBounded env rhsExpr body next inSource changed target).mp typed)
 
 theorem lexical_sound (env : Env) (source : Expr) (scheme : Scheme)
