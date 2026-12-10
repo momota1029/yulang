@@ -3077,6 +3077,332 @@ theorem projected_return_exact (c : CastTable) (k : Nat) (covers : Demand → De
 
 end PairedCallProjection
 
+namespace ClosedSpine
+
+open ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation
+
+def terminals (labels : List Nat) : List Probe :=
+  [.trivial,.int,.bool,.unit,.records] ++ labels.map Probe.nominal
+
+def Scoped (labels : List Nat) : Nat → Probe → Prop
+  | 0,q => q ∈ terminals labels
+  | n+1,.field l q => l ∈ labels ∧ Scoped labels n q
+  | n+1,.call _ q => Scoped labels n q
+  | _+1,q => q ∈ terminals labels
+
+def RootTests (labels : List Nat) (c : CastTable) (k : Nat) (d : Demand) (p : MonoTy) : Prop :=
+  ∀ q ∈ terminals labels, q.holdsAt c k p → q.holdsAt c k d
+
+def GateAt (c : CastTable) (k : Nat) (a : MonoTy) (d : Demand) : Prop :=
+  match k with | 0 => True | k+1 => ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt c k a d
+
+def check (labels : List Nat) (root : Demand → MonoTy → Bool)
+    (covers : Demand → Demand → Bool) : Nat → Demand → MonoTy → Bool
+  | 0,d,p => root d p
+  | n+1,d,p =>
+    root d p &&
+    (labels.all fun l => match producerField p l, demandField d l with
+      | none,_ => true
+      | some _,none => false
+      | some nextP,some nextD => check labels root covers n nextD nextP) &&
+    (match callProfile p with
+      | none => true
+      | some v => match PairedCallProjection.projectedReturn covers v.formal d with
+        | none => false
+        | some nextD => check labels root covers n nextD v.output)
+
+private theorem trivial_scoped (labels : List Nat) (n : Nat) : Scoped labels n .trivial := by
+  cases n <;> simp [Scoped,terminals]
+
+private theorem root_scoped (labels : List Nat) (n : Nat) (q : Probe)
+    (h : q ∈ terminals labels) : Scoped labels n q := by
+  cases n with
+  | zero => exact h
+  | succ n =>
+    cases q <;> first | exact h | simp [terminals] at h
+
+theorem check_exact (labels : List Nat) (root : Demand → MonoTy → Bool)
+    (covers : Demand → Demand → Bool) (c : CastTable) (k : Nat)
+    (rExact : ∀ d p, root d p = true ↔ RootTests labels c k d p)
+    (cExact : ∀ d e, covers d e = true ↔ ∀ a : MonoTy, GateAt c k a d → GateAt c k a e)
+    (n : Nat) (d : Demand) (p : MonoTy) :
+    check labels root covers n d p = true ↔
+      ∀ q, Scoped labels n q → q.holdsAt c k p → q.holdsAt c k d := by
+  induction n generalizing d p with
+  | zero => exact rExact d p
+  | succ n ih =>
+    simp only [check,Bool.and_eq_true,List.all_eq_true,rExact]
+    constructor
+    · rintro ⟨⟨first,fields⟩,calls⟩ q inMenu pass
+      cases q with
+      | field l tail =>
+        have handled := fields l inMenu.1
+        have pField := (producer_field_exact c k p l tail).mp pass
+        cases pf : producerField p l with
+        | none => rw [pf] at pField; exact False.elim pField
+        | some value =>
+          cases df : demandField d l with
+          | none => simp [pf,df] at handled
+          | some req =>
+            rw [pf] at pField handled
+            rw [df] at handled
+            have out := (ih req value).mp handled tail inMenu.2 pField
+            apply (demand_field_exact c k d l tail).mpr
+            rw [df]
+            exact out
+      | call arg tail =>
+        obtain ⟨profile,pReady,needs,returned⟩ := (call_profile_exact c k p arg tail).mp pass
+        rw [pReady] at calls
+        change (match PairedCallProjection.projectedReturn covers profile.formal d with
+          | none => false
+          | some r => check labels root covers n r profile.output) = true at calls
+        apply (PairedCallProjection.projected_return_exact c k covers (by intro x y; cases k <;> exact cExact x y) p profile pReady d tail).mpr ?_ arg pass
+        intro t
+        cases dReady : PairedCallProjection.projectedReturn covers profile.formal d with
+        | none => simp [dReady] at calls
+        | some req =>
+          rw [dReady] at calls
+          exact ⟨req,rfl,(ih req _).mp calls tail inMenu t⟩
+      | _ => exact first _ inMenu pass
+    · intro every
+      refine ⟨⟨fun q m => every q (root_scoped _ _ _ m),?_⟩,?_⟩
+      · intro l member
+        cases pf : producerField p l with
+        | none => rfl
+        | some value =>
+          have whenever (q : Probe) (inMenu : Scoped labels n q) (seen : q.holdsAt c k value) :=
+            every (.field l q) ⟨member,inMenu⟩
+              ((producer_field_exact c k p l q).mpr (by rw [pf]; exact seen))
+          cases df : demandField d l with
+          | none =>
+            have yes := whenever .trivial (trivial_scoped _ _) (CastExtension.triv _ _ _)
+            have ready := (demand_field_exact _ _ _ _ _).mp yes
+            rw [df] at ready
+            exact False.elim ready
+          | some demanded =>
+            apply (ih _ _).mpr
+            intro q inMenu was
+            have read := (demand_field_exact _ _ _ _ _).mp (whenever q inMenu was)
+            rw [df] at read
+            exact read
+      · cases pReady : callProfile p with
+        | none => rfl
+        | some profile =>
+          change (match PairedCallProjection.projectedReturn covers profile.formal d with
+            | none => false
+            | some r => check labels root covers n r profile.output) = true
+          have next (q : Probe) (inMenu : Scoped labels n q) (seen : q.holdsAt c k profile.output) :=
+            (PairedCallProjection.projected_return_exact c k covers (by intro x y; cases k <;> exact cExact x y) p profile pReady d q).mp
+              (fun arg => every (.call arg q) inMenu) seen
+          cases df : PairedCallProjection.projectedReturn covers profile.formal d with
+          | none =>
+            obtain ⟨_,ready,_⟩ := next .trivial (trivial_scoped _ _) (CastExtension.triv _ _ _)
+            rw [df] at ready
+            cases ready
+          | some demand =>
+            apply (ih _ _).mpr
+            intro q inMenu was
+            obtain ⟨out,whereRead,seen⟩ := next q inMenu was
+            rw [df] at whereRead
+            cases whereRead
+            exact seen
+
+#print axioms check
+#print axioms check_exact
+
+
+open TypeRelabel
+
+private def enumerateOmissions {α : Type} (values : List α) : Nat → List (List α)
+  | 0 => [[]]
+  | n+1 => [] :: values.flatMap (fun a => (enumerateOmissions values n).map (a::·))
+
+private theorem omissions_enumerated {α : Type} (xs : List α) (n : Nat) (q : List α) :
+    q ∈ enumerateOmissions xs n ↔ q.length ≤ n ∧ ∀ a ∈ q, a ∈ xs := by
+  induction n generalizing q with
+  | zero =>
+    cases q with
+    | nil => simp [enumerateOmissions]
+    | cons a tail => simp [enumerateOmissions]
+  | succ n ih =>
+    cases q with
+    | nil => simp [enumerateOmissions]
+    | cons a tail =>
+      rw [enumerateOmissions,List.mem_cons,List.mem_flatMap]
+      constructor
+      · rintro (nil | ⟨first,inXs,built⟩)
+        · cases nil
+        · obtain ⟨rest,onMenu,equal⟩ := List.mem_map.mp built
+          cases equal
+          obtain ⟨length,inside⟩ := (ih _).mp onMenu
+          refine ⟨by simp; omega,?_⟩
+          intro z used
+          rcases List.mem_cons.mp used with rfl | later
+          · exact inXs
+          · exact inside z later
+      · rintro ⟨length,inside⟩
+        have restSize : tail.length ≤ n := by simp only [List.length_cons] at length; omega
+        exact .inr ⟨a,inside a List.mem_cons_self,List.mem_map.mpr
+          ⟨tail,(ih _).mpr ⟨restSize,fun z h => inside z (List.mem_cons_of_mem _ h)⟩,rfl⟩⟩
+
+private theorem scoped_iff (labels : List Nat) (n : Nat) (p : Probe) :
+    Scoped labels n p ↔ observationSpine p ≤ n ∧ ∀ l ∈ routeNames p, l ∈ labels := by
+  induction n generalizing p with
+  | zero => cases p <;> simp [Scoped,terminals,routeNames,observationSpine]
+  | succ n ih =>
+    cases p with
+    | field label child =>
+      simp only [Scoped,ih,routeNames,List.forall_mem_cons,observationSpine]
+      constructor
+      · rintro ⟨found,depth,inside⟩
+        exact ⟨by omega,found,inside⟩
+      · rintro ⟨depth,found,inside⟩
+        exact ⟨found,by omega,inside⟩
+    | call a child =>
+      simp only [Scoped,ih,routeNames,observationSpine]
+      exact and_congr (by omega) Iff.rfl
+    | _ => simp [Scoped,terminals,routeNames,observationSpine]
+
+private def rootCheck (labels : List Nat) (holes : List (Head × Head)) (k : Nat)
+    (d : Demand) (p : MonoTy) : Bool :=
+  (terminals labels).all (fun q => !observeWithOmissions holes k p q || observeWithOmissions holes k d q)
+
+private theorem root_check_exact (labels : List Nat) (holes : List (Head × Head)) (k : Nat)
+    (d : Demand) (p : MonoTy) :
+    rootCheck labels holes k d p = true ↔ RootTests labels (omitCasts holes) k d p := by
+  simp only [rootCheck,List.all_eq_true,RootTests]
+  constructor
+  · intro all q member seen
+    have done := all q member
+    have input := (observe_with_omissions_exact ..).mpr seen
+    simp [input] at done
+    exact (observe_with_omissions_exact ..).mp done
+  · intro all q member
+    cases h : observeWithOmissions holes k p q with
+    | false => simp
+    | true =>
+      have out := (observe_with_omissions_exact ..).mpr
+        (all q member ((observe_with_omissions_exact ..).mp h))
+      simp [out]
+
+private def readGate (holes : List (Head × Head)) (k : Nat) (f g : Demand) : Bool :=
+  let cut := gateCut holes f g
+  let size := gateWitnessNodes cut f g
+  (FiniteTypeSyntax.boundedTypes (cut+size) size .producer).all (fun a =>
+    !checkArgument holes k a f || checkArgument holes k a g)
+
+private theorem read_gate_exact (holes : List (Head × Head)) (k : Nat) (f g : Demand) :
+    readGate holes k f g = true ↔
+      ∀ a : MonoTy, ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt (omitCasts holes) k a f → ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt (omitCasts holes) k a g := by
+  let cut := gateCut holes f g
+  let size := gateWitnessNodes cut f g
+  have limits :
+      (∀ a : MonoTy, ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt
+        (omitCasts holes) k a f → ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt
+        (omitCasts holes) k a g) ↔
+      ∀ a : MonoTy, GroundCheck.nodeCount a ≤ size →
+        (∀ l ∈ TypeRelabel.names a, l < cut+size) →
+        ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt (omitCasts holes) k a f →
+        ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt (omitCasts holes) k a g :=
+    gate_cover_finite holes k f g
+  rw [limits]
+  simp only [readGate,List.all_eq_true,FiniteTypeSyntax.bounded_types_exact]
+  constructor
+  · intro probed a mass names permitted
+    have got := probed a ⟨mass,names⟩
+    have first := (check_argument_exact ..).mpr permitted
+    simp [first] at got
+    exact (check_argument_exact ..).mp got
+  · rintro all a ⟨mass,names⟩
+    cases h : checkArgument holes k a f with
+    | false => simp
+    | true =>
+      have out := (check_argument_exact ..).mpr
+        (all a mass names ((check_argument_exact ..).mp h))
+      simp [out]
+
+private theorem any_gate_all (c : CastTable) (k : Nat) (g : Demand)
+    (yes : ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt c k .any g) (a : MonoTy) : ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.FitsAt c k a g := by
+  intro q required
+  have trivial := yes q required
+  cases q <;> cases k <;> first | exact CastExtension.triv _ _ _ | cases trivial
+
+/-- A closed formal gate implication. The equality guard is an exact
+reflexive shortcut; the Any checks give an immediate proof or counterexample. -/
+def checkGate (holes : List (Head × Head)) : Nat → Demand → Demand → Bool
+  | 0,_,_ => true
+  | k+1,f,g =>
+    if f = g then true
+    else if checkArgument holes k .any g then true
+    else if checkArgument holes k .any f then false
+    else readGate holes k f g
+
+theorem check_gate_exact (holes : List (Head × Head)) (k : Nat) (f g : Demand) :
+    checkGate holes k f g = true ↔
+      ∀ a : MonoTy, GateAt (omitCasts holes) k a f → GateAt (omitCasts holes) k a g := by
+  cases k with
+  | zero => simp [checkGate,GateAt]
+  | succ k =>
+    rw [checkGate]
+    by_cases same : f = g
+    · subst g; simp
+    · rw [ite_eq_right same]
+      by_cases enough : checkArgument holes k .any g = true
+      · rw [ite_eq_left enough]
+        have fit := (check_argument_exact ..).mp enough
+        exact ⟨fun _ a _ => any_gate_all _ _ _ fit a,fun _ => rfl⟩
+      · rw [ite_eq_right enough]
+        by_cases lack : checkArgument holes k .any f = true
+        · rw [ite_eq_left lack]
+          constructor
+          · intro impossible; cases impossible
+          · intro all
+            have exactFalse := enough ((check_argument_exact ..).mpr
+              (all .any ((check_argument_exact ..).mp lack)))
+            exact False.elim exactFalse
+        · rw [ite_eq_right lack]
+          exact read_gate_exact holes k f g
+
+/-- The structural reference scans closed formal gates separately
+from recursively checking a field or the selected returns of a call.
+It does not enumerate probes decorated by a Cartesian product of argument
+syntax at every call. -/
+def checkPair (d : Demand) (p : MonoTy) : Bool :=
+  let R := coherencePacking d p
+  let D := relabelTy R d
+  let P := relabelTy R p
+  let labels := List.range (routeWidth d p)
+  let n := referenceHorizon d p
+  (enumerateOmissions (coherencePalette d p) (GroundCheck.nodeCount d)).all fun holes =>
+    (List.range (n+2)).all fun k =>
+      check labels (rootCheck labels holes k) (checkGate holes k) n D P
+
+theorem check_pair_exact (d : Demand) (p : MonoTy) :
+    checkPair d p = true ↔ ∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d := by
+  rw [coherence_bounded_routes p d]
+  simp only [checkPair,List.all_eq_true,omissions_enumerated,List.mem_range]
+  constructor
+  · intro all holes maxSize scope k depth q spine known passed
+    have test := all holes ⟨maxSize,scope⟩ k (by omega)
+    have certified := (check_exact _ _ _ (omitCasts holes) k
+      (root_check_exact _ _ _) (check_gate_exact _ _) _ _ _).mp test
+    apply certified q _ passed
+    exact (scoped_iff ..).mpr ⟨spine,fun i loaded => List.mem_range.mpr (known i loaded)⟩
+  · intro all holes ⟨size,scope⟩ k depth
+    apply (check_exact _ _ _ (omitCasts holes) k
+      (root_check_exact _ _ _) (check_gate_exact _ _) _ _ _).mpr
+    intro q included
+    obtain ⟨spine,known⟩ := (scoped_iff ..).mp included
+    exact all holes size scope k (by omega) q spine (fun i seen => List.mem_range.mp (known i seen))
+
+#print axioms checkGate
+#print axioms check_gate_exact
+#print axioms checkPair
+#print axioms check_pair_exact
+
+end ClosedSpine
+
+
 /-- The representation is exact for every empty-table depth and probe;
 it is not an all-cast equality of the positive and negative type. -/
 def EmptyRep (arg : MonoTy) (formal : Demand) : Prop :=
@@ -4955,7 +5281,7 @@ demand. The witness is constructed from the lower bounds, not enumerated.
 This uses the exact reference checker for its remaining closed rows. -/
 def checkClosedBoundary (lower upper : List MonoTy) : Bool :=
   let d := canonicalGreat (joinLower lower)
-  upper.all (FiniteTypeSyntax.ClosedPaired.check d)
+  upper.all (ClosedSpine.checkPair d)
 
 theorem check_closed_boundary_exact (lower upper : List MonoTy) :
     checkClosedBoundary lower upper = true ↔
@@ -4964,9 +5290,9 @@ theorem check_closed_boundary_exact (lower upper : List MonoTy) :
   rw [closed_boundary_iff,checkClosedBoundary,List.all_eq_true]
   constructor
   · intro every q hq
-    exact (FiniteTypeSyntax.ClosedPaired.check_exact _ q).mp (every q hq)
+    exact (ClosedSpine.check_pair_exact _ q).mp (every q hq)
   · intro every q hq
-    exact (FiniteTypeSyntax.ClosedPaired.check_exact _ q).mpr (every q hq)
+    exact (ClosedSpine.check_pair_exact _ q).mpr (every q hq)
 
 #print axioms checkClosedBoundary
 #print axioms check_closed_boundary_exact
@@ -6852,7 +7178,7 @@ private def edges {n : Nat} (g : Graph n) : List (Fin n × Fin n) :=
   (List.finRange n).map (fun i => (i,i)) ++ g.crossFlow
 
 def check {n : Nat} (g : Graph n) : Bool :=
-  (edges g).all fun e => FiniteTypeSyntax.ClosedPaired.check
+  (edges g).all fun e => ClosedSpine.checkPair
     (canonical g .demand e.2) (canonical g .producer e.1)
 
 theorem check_exact {n : Nat} (g : Graph n) :
@@ -6862,7 +7188,7 @@ theorem check_exact {n : Nat} (g : Graph n) :
   · intro all
     have crosses (i j : Fin n) (h : (i,j) ∈ edges g) :
         ObsCoherent (canonical g .demand j) (canonical g .producer i) :=
-      (FiniteTypeSyntax.ClosedPaired.check_exact _ _).mp (all (i,j) h)
+      (ClosedSpine.check_pair_exact _ _).mp (all (i,j) h)
     refine ⟨canonical g,?_⟩
     constructor
     · intro i
@@ -6894,7 +7220,7 @@ theorem check_exact {n : Nat} (g : Graph n) :
         exact solves.coherent _
       · exact solves.crossFlow i j cross
     have ⟨values,demands⟩ := extremal g solves
-    apply (FiniteTypeSyntax.ClosedPaired.check_exact _ _).mpr
+    apply (ClosedSpine.check_pair_exact _ _).mpr
     exact fun c k q h => demands j c k q (original c k q (values i c k q h))
 
 #print axioms canonical
@@ -17191,6 +17517,51 @@ theorem check_ground_bound_exact {n : Nat} (a : Assignment n) (row : Bound (Fin 
   cases row with
   | accepts p d => exact GroundCheck.accepts_iff _ _
   | subtype p q => exact check_closed_subtype_exact _ _
+
+/-- Check an assignment against the original scheme. A certificate is
+accepted only if all written bounds and all paired parameter views hold.
+The input already supplies the assignment: no search is done here. -/
+def validateAssigned (s : Scheme) (a : Assignment s.parameters) : Option MonoTy :=
+  if (List.finRange s.parameters).all (fun i =>
+    ClosedSpine.checkPair (a .demand i) (a .producer i)) &&
+    s.bounds.all (checkGroundBound a) then some (s.body.subst a) else none
+
+theorem validate_assigned_exact (s : Scheme) (a : Assignment s.parameters) (t : MonoTy) :
+    validateAssigned s a = some t ↔ Intro.Compatible a ∧
+      (∀ b ∈ s.bounds, Apply.Holds a b) ∧ s.body.subst a = t := by
+  by_cases good : ((List.finRange s.parameters).all (fun i =>
+    ClosedSpine.checkPair (a .demand i) (a .producer i)) &&
+    s.bounds.all (checkGroundBound a)) = true
+  · have ⟨cohere,rows⟩ := Bool.and_eq_true_iff.mp good
+    have compatible : Intro.Compatible a := fun i =>
+      (ClosedSpine.check_pair_exact ..).mp ((List.all_eq_true.mp cohere) i (List.mem_finRange i))
+    have available : ∀ b ∈ s.bounds, Apply.Holds a b := fun b mem =>
+      (check_ground_bound_exact ..).mp ((List.all_eq_true.mp rows) b mem)
+    rw [validateAssigned,ite_eq_left good,Option.some.injEq]
+    exact ⟨fun eq => ⟨compatible,available,eq⟩,fun h => h.2.2⟩
+  · rw [validateAssigned,ite_eq_right good]
+    constructor
+    · intro impossible; cases impossible
+    · rintro ⟨compatible,rows,_⟩
+      exact False.elim (good (Bool.and_eq_true_iff.mpr
+        ⟨List.all_eq_true.mpr (fun i _ => (ClosedSpine.check_pair_exact ..).mpr (compatible i)),
+         List.all_eq_true.mpr (fun b used => (check_ground_bound_exact ..).mpr (rows b used))⟩))
+
+theorem instance_iff_checked_assignment (s : Scheme) (t : MonoTy) :
+    s.Instance t ↔ ∃ a : Assignment s.parameters, validateAssigned s a = some t := by
+  constructor
+  · rintro ⟨a,compat,rows,eq⟩
+    exact ⟨a,(validate_assigned_exact _ _ _).mpr
+      ⟨fun i c k q obs => compat i c k q obs,fun b mem => by
+        cases b <;> exact rows _ mem,eq⟩⟩
+  · rintro ⟨a,validation⟩
+    obtain ⟨compat,rows,eq⟩ := (validate_assigned_exact _ _ _).mp validation
+    exact ⟨a,fun i c k q obs => compat i c k q obs,fun b mem => by
+      cases b <;> exact rows _ mem,eq⟩
+
+#print axioms validateAssigned
+#print axioms validate_assigned_exact
+#print axioms instance_iff_checked_assignment
 
 /-- For a residue known to have no slot occurrences, the assignment
 is irrelevant. Substitution by Any is not a guess for an unknown type. -/

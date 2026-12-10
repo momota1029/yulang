@@ -5272,7 +5272,7 @@ theorem demand_probe_alternatives (d : Demand) (k : Nat) (q : Probe) :
     (probeFormula d k q).branches.length ≤ GroundCheck.nodeCount d :=
   Nat.le_trans (one_probe_alternatives _ k d q (Nat.lt_succ_self _)) (mass_le_node_count d)
 
-private def omitCasts (holes : List (Head × Head)) : CastTable :=
+def omitCasts (holes : List (Head × Head)) : CastTable :=
   fun a b => (a,b) ∉ holes
 
 private theorem nonholds_plan_has_absent (c : CastTable) (edges : List (Head × Head))
@@ -6708,6 +6708,10 @@ def replaceActuals (choose : MonoTy → MonoTy) : Probe → Probe
   | .field l rest => .field l (replaceActuals choose rest)
   | q => q
 
+private theorem replaceActuals_spine (rep : MonoTy → MonoTy) (q : Probe) :
+    observationSpine (replaceActuals rep q) = observationSpine q := by
+  induction q <;> simp [replaceActuals,observationSpine, *]
+
 private def checkGates (c : CastTable) (depth : Nat) (replaceArg : MonoTy → MonoTy) (gate : List Demand) : Prop :=
   ∀ f ∈ gate, ∀ arg : MonoTy, FitsAt c (depth-1) (replaceArg arg) f ↔ FitsAt c (depth-1) arg f
 
@@ -7027,7 +7031,9 @@ private def referencePrefix (d : Demand) (p : MonoTy) : Nat :=
   (pairNames d p).length+2*GroundCheck.nodeCount d
 
 def referenceArgumentBound (d : Demand) (p : MonoTy) : Nat :=
-  argumentBudget (referencePrefix d p) (referenceHorizon d p) (2*referenceHorizon d p)
+  let r := coherencePacking d p
+  if argumentFree (relabelTy r d) && argumentFree (relabelTy r p) then 1
+  else argumentBudget (referencePrefix d p) (referenceHorizon d p) (2*referenceHorizon d p)
 
 def referenceNamesBound (d : Demand) (p : MonoTy) : Nat :=
   referencePrefix d p + (referenceArgumentBound d p+1)*referenceHorizon d p+1
@@ -7078,7 +7084,28 @@ theorem closed_paired_coherence_reference (d : Demand) (p : MonoTy) :
       exact Nat.lt_of_lt_of_le (by simpa using fresh) (Nat.le_add_right _ _)
     have scopedP := typeSafe p (fun i used => List.mem_eraseDups.mpr (List.mem_append_right _ used))
     have scopedD := typeSafe d (fun i used => List.mem_eraseDups.mpr (List.mem_append_left _ used))
-    obtain ⟨q',bound,spineEq,passes,needed⟩ := bound_actuals_of_probe_pair C cut k n P D q massP massD scopedP scopedD
+    have bounded : ∃ q' : Probe, (∀ a ∈ probeActuals q', GroundCheck.nodeCount a ≤ referenceArgumentBound d p) ∧
+        observationSpine q' = observationSpine q ∧
+        (q'.holdsAt C k P ↔ q.holdsAt C k P) ∧ (q'.holdsAt C k D ↔ q.holdsAt C k D) := by
+      by_cases free : (argumentFree D && argumentFree P) = true
+      · have cap : referenceArgumentBound d p = 1 := by
+          unfold referenceArgumentBound
+          simpa only [P,D,R] using ite_eq_left free
+        obtain ⟨freeD,freeP⟩ := Bool.and_eq_true_iff.mp free
+        let dummy : MonoTy → MonoTy := fun _ => .never
+        refine ⟨replaceActuals dummy q,?_,?_,ignored_actuals C k P freeP dummy q,ignored_actuals C k D freeD dummy q⟩
+        · intro a used
+          rw [actuals_map] at used
+          rw [cap]
+          obtain ⟨_,_,rfl⟩ := List.mem_map.mp used
+          exact Nat.le_refl _
+        · exact replaceActuals_spine dummy q
+      · have cap : referenceArgumentBound d p = argumentBudget cut n (2*n) := by
+          unfold referenceArgumentBound
+          simpa only [P,D,R,cut,n] using ite_eq_right free
+        rw [cap]
+        exact bound_actuals_of_probe_pair C cut k n P D q massP massD scopedP scopedD
+    obtain ⟨q',bound,spineEq,passes,needed⟩ := bounded
     have spine' : observationSpine q' ≤ n := by rw [spineEq]; exact spine
     let extra := wholeProbeNames q'
     let pi := packNames cut extra
@@ -7120,6 +7147,282 @@ theorem closed_paired_coherence_reference (d : Demand) (p : MonoTy) :
     exact needed.mp original
 
 #print axioms closed_paired_coherence_reference
+end
+
+section
+open TypeRelabel
+
+theorem fits_at_rename (r : Relabel) (c : CastTable) (k : Nat) (a : MonoTy) (d : Demand) :
+    FitsAt c k (relabelTy r a) (relabelTy r d) ↔ FitsAt (r.pull c) k a d := by
+  constructor
+  · intro h q needed
+    exact (holds_iff r c k a q).mp (h _ ((holds_iff r CastTable.empty k d q).mpr needed))
+  · intro h q needed
+    obtain ⟨raw,rfl⟩ := probe_surjective r q
+    exact (holds_iff r c k a raw).mpr (h _ ((holds_iff r CastTable.empty k d raw).mp needed))
+
+/-- A single failed formal containment has a rigid counterargument.
+The size bound is independent of the length of a surrounding probe. -/
+def gateWitnessNodes (cut : Nat) (source target : Demand) : Nat :=
+  rigidBudget cut (max (GroundCheck.nodeCount source) (GroundCheck.nodeCount target))
+
+private theorem gateWitnessAt (cut k : Nat) (c : CastTable) (source target : Demand)
+    (namesFrom : Below cut (TypeRelabel.names source)) (namesTarget : Below cut (TypeRelabel.names target))
+    (arg : MonoTy) (passes : FitsAt c k arg source) (fails : ¬ FitsAt c k arg target) :
+    ∃ x : MonoTy, GroundCheck.nodeCount x≤gateWitnessNodes cut source target ∧
+      FitsAt c k x source ∧ ¬ FitsAt c k x target := by
+  let n := max (GroundCheck.nodeCount source) (GroundCheck.nodeCount target)
+  have ft : mass source≤n := Nat.le_trans (mass_le_node_count _) (Nat.le_max_left _ _)
+  have tt : mass target≤n := Nat.le_trans (mass_le_node_count _) (Nat.le_max_right _ _)
+  obtain ⟨r,keep,drop⟩ := (fixed_depth_argument_failures c k [source] [target]).mp
+    ⟨arg,by simpa using passes,by simpa using fails⟩ target List.mem_cons_self
+  refine ⟨(pruneShape cut n r).ty .producer,cut_witness_size cut n r,?_,?_⟩
+  · exact (prune_fixed_depth_argument c cut n k r source ft namesFrom).mpr (keep _ List.mem_cons_self)
+  · exact fun fit => drop ((prune_fixed_depth_argument c cut n k r target tt namesTarget).mp fit)
+
+/-- In a known finite omission palette, formal containment can be
+decided source a bounded list of single arguments, not a list of probes
+with arbitrarily many independent arguments. Any extra name is packed
+without changing the two formals or the cast table. -/
+theorem gate_entailment_reference (holes : List (Head × Head)) (cut k : Nat) (source target : Demand)
+    (inPalette : ∀ e ∈ holes, e ∈ castPairPalette cut)
+    (fromNames : Below cut (TypeRelabel.names source)) (targetNames : Below cut (TypeRelabel.names target)) :
+    (∀ a : MonoTy, FitsAt (omitCasts holes) k a source → FitsAt (omitCasts holes) k a target) ↔
+    ∀ a : MonoTy, GroundCheck.nodeCount a ≤ gateWitnessNodes cut source target →
+      Below (cut+gateWitnessNodes cut source target) (TypeRelabel.names a) →
+      FitsAt (omitCasts holes) k a source → FitsAt (omitCasts holes) k a target := by
+  let c := omitCasts holes
+  let m := gateWitnessNodes cut source target
+  constructor
+  · exact fun every a _ _ => every a
+  · intro covered arg pass
+    classical
+    by_cases okay : FitsAt c k arg target
+    · exact okay
+    exfalso
+    obtain ⟨a,small,kept,failed⟩ := gateWitnessAt cut k c source target fromNames targetNames arg pass okay
+    let names := TypeRelabel.names a
+    let pi := packNames cut names
+    let R := diagonal pi
+    let b := relabelTy R a
+    have scope : Below (cut+m) (TypeRelabel.names b) := by
+      intro nm seen
+      change nm ∈ TypeRelabel.names (relabelTy (diagonal pi) a) at seen
+      rw [names_relabel] at seen
+      obtain ⟨former,prior,rfl⟩ := List.mem_map.mp seen
+      exact Nat.lt_of_lt_of_le ((pack_names_correct cut names).2 former prior)
+        (Nat.add_le_add_left (Nat.le_trans (names_le_nodes a) small) cut)
+    have bound : GroundCheck.nodeCount b≤m := by
+      change GroundCheck.nodeCount (relabelTy R a) ≤ m
+      rw [relabel_nodeCount]
+      exact small
+    have stays := (pack_names_correct cut names).1
+    have stableC : R.pull c = c := fixed_packed_cast cut pi stays holes inPalette
+    have stableF : relabelTy R source = source := ty_fixed source pi (fun i h => stays i (fromNames i h))
+    have stableT : relabelTy R target = target := ty_fixed target pi (fun i h => stays i (targetNames i h))
+    have keep : FitsAt c k b source := by
+      rw [← stableF]
+      apply (fits_at_rename R c k a source).mpr
+      rw [stableC]
+      exact kept
+    have goal := covered b bound scope keep
+    rw [← stableT] at goal
+    have raw := (fits_at_rename R c k a target).mp goal
+    rw [stableC] at raw
+    exact failed raw
+
+#print axioms fits_at_rename
+#print axioms gate_entailment_reference
+end
+
+section
+open TypeRelabel
+
+/-- Names on an observation's outer field/call-output route. A call's
+actual argument belongs to its gate, not to this list. -/
+def routeNames : Probe → List Nat
+  | .nominal k => [k]
+  | .field l q => l::routeNames q
+  | .call _ q => routeNames q
+  | _ => []
+
+private theorem route_names_succ (q : Probe) :
+    (routeNames q).length ≤ observationSpine q + 1 := by
+  induction q <;> simp [routeNames,observationSpine, *] <;> omega
+
+private theorem route_relabel (pi : Perm) (q : Probe) :
+    routeNames (relabelProbe (diagonal pi) q) = (routeNames q).map pi.forward := by
+  induction q with
+  | field label tail ih => simp [routeNames,relabelProbe,ih]
+  | call a tail ih => simp [routeNames,relabelProbe,ih]
+  | _ => rfl
+
+def routeWidth (d : Demand) (p : MonoTy) : Nat :=
+  referencePrefix d p + referenceHorizon d p + 1
+
+/-- If actual arguments are eliminated separately, the observation
+route needs only one name per step and one terminal name; it does not
+inherit the much larger name bound for the argument syntax. -/
+theorem coherence_bounded_routes (p : MonoTy) (d : Demand) :
+    (∀ c k (q : Probe), q.holdsAt c k p → q.holdsAt c k d) ↔
+    ∀ holes : List (Head × Head), holes.length ≤ GroundCheck.nodeCount d →
+      (∀ e ∈ holes, e ∈ coherencePalette d p) →
+      ∀ k, k ≤ referenceHorizon d p+1 →
+      ∀ q : Probe, observationSpine q ≤ referenceHorizon d p →
+        Below (routeWidth d p) (routeNames q) →
+        q.holdsAt (omitCasts holes) k (relabelTy (coherencePacking d p) p) →
+        q.holdsAt (omitCasts holes) k (relabelTy (coherencePacking d p) d) := by
+  constructor
+  · intro universal holes _ _ k _ q _ _ pass
+    exact (coherence_iff _ d p).mpr universal (omitCasts holes) k q pass
+  · intro limited
+    apply (coherence_three_bounds d p).mpr
+    intro holes count good k level q depth pass
+    let cut := referencePrefix d p
+    let pi := packNames cut (routeNames q)
+    let R := diagonal pi
+    let Pack := coherencePacking d p
+    let C := omitCasts holes
+    let P := relabelTy Pack p
+    let D := relabelTy Pack d
+    let Q := relabelProbe R q
+    have fixed := (pack_names_correct cut (routeNames q)).1
+    have nameBound {u : Polarity} (t : Ty Empty u)
+        (inside : ∀ x ∈ TypeRelabel.names t, x ∈ pairNames d p) :
+        Below cut (TypeRelabel.names (relabelTy Pack t)) := by
+      intro i mem
+      change i ∈ TypeRelabel.names (relabelTy (diagonal (packNames 0 (pairNames d p))) t) at mem
+      rw [names_relabel] at mem
+      obtain ⟨fromName,used,rfl⟩ := List.mem_map.mp mem
+      have fits := (pack_names_correct 0 (pairNames d p)).2 fromName (inside fromName used)
+      exact Nat.lt_of_lt_of_le (by simpa using fits) (Nat.le_add_right _ _)
+    have safeP : Below cut (TypeRelabel.names P) :=
+      nameBound p (fun x mem => List.mem_eraseDups.mpr (List.mem_append_right _ mem))
+    have safeD : Below cut (TypeRelabel.names D) :=
+      nameBound d (fun x mem => List.mem_eraseDups.mpr (List.mem_append_left _ mem))
+    have stillP : relabelTy R P = P := ty_fixed P pi (fun i h => fixed i (safeP i h))
+    have stillD : relabelTy R D = D := ty_fixed D pi (fun i h => fixed i (safeD i h))
+    have stillC : R.pull C = C := fixed_packed_cast cut pi fixed holes good
+    have small : observationSpine Q ≤ referenceHorizon d p := by rw [spine_relabel]; exact depth
+    have safeQ : Below (routeWidth d p) (routeNames Q) := by
+      intro i was
+      change i ∈ routeNames (relabelProbe (diagonal pi) q) at was
+      rw [route_relabel] at was
+      obtain ⟨old,used,rfl⟩ := List.mem_map.mp was
+      have cnt := route_names_succ q
+      have bound := (pack_names_correct cut (routeNames q)).2 old used
+      change pi.forward old < cut + referenceHorizon d p + 1
+      change pi.forward old < cut + (routeNames q).length at bound
+      have knownDepth : observationSpine q ≤ referenceHorizon d p := depth
+      omega
+    have keep : Q.holdsAt C k P := by
+      rw [← stillP]
+      apply (holds_iff R C k P q).mpr
+      rw [stillC]
+      exact pass
+    have result := limited holes count good k level Q small safeQ keep
+    change Q.holdsAt C k D at result
+    rw [← stillD] at result
+    have raw := (holds_iff R C k D q).mp result
+    rw [stillC] at raw
+    exact raw
+
+#print axioms coherence_bounded_routes
+end
+
+section
+open TypeRelabel
+
+private def keepEdge (holes : List (Head × Head)) (e : Head × Head) : Bool :=
+  !(holes.any (sameEdge e))
+
+private theorem keepEdge_exact (holes : List (Head × Head)) (e : Head × Head) :
+    keepEdge holes e = true ↔ e ∉ holes := by
+  cases allowed : holes.any (sameEdge e) with
+  | false =>
+    have no : e ∉ holes := fun h => Bool.false_ne_true (allowed.symm.trans ((member_test holes e).mpr h))
+    simp [keepEdge,allowed,no]
+  | true => simp [keepEdge,allowed,(member_test holes e).mp allowed]
+
+def evaluatePlan (holes : List (Head × Head)) : ClosedCastPlan.Plan → Bool
+  | none => false
+  | some es => es.all (keepEdge holes)
+
+theorem evaluate_plan_exact (holes : List (Head × Head)) (p : ClosedCastPlan.Plan) :
+    evaluatePlan holes p = true ↔ Holds (omitCasts holes) p := by
+  cases p <;> simp [evaluatePlan,ClosedCastPlan.Holds,keepEdge_exact,omitCasts,List.all_eq_true]
+
+def observeWithOmissions (holes : List (Head × Head)) (k : Nat)
+    {p : Polarity} (t : Ty Empty p) (q : Probe) : Bool :=
+  (probeFormula t k q).branches.any
+    (fun edges => evaluatePlan holes (some edges))
+
+theorem observe_with_omissions_exact (holes : List (Head × Head)) (k : Nat)
+    {p : Polarity} (t : Ty Empty p) (q : Probe) :
+    observeWithOmissions holes k t q = true ↔ q.holdsAt (omitCasts holes) k t := by
+  rw [← probe_formula_exact (omitCasts holes) t k q,formula_branches]
+  simp only [observeWithOmissions,List.any_eq_true,evaluate_plan_exact]
+
+def checkArgument (holes : List (Head × Head)) (k : Nat) (p : MonoTy) (d : Demand) : Bool :=
+  evaluatePlan holes (compileAtDepth k p d)
+
+theorem check_argument_exact (holes : List (Head × Head)) (k : Nat) (p : MonoTy) (d : Demand) :
+    checkArgument holes k p d = true ↔ FitsAt (omitCasts holes) k p d :=
+  (evaluate_plan_exact ..).trans (compile_at_depth_exact ..)
+
+private def knownGateNames (holes : List (Head × Head)) (f g : Demand) : List Nat :=
+  TypeRelabel.names f ++ TypeRelabel.names g ++ omissionNames holes
+
+private def upperFor : List Nat → Nat
+  | [] => 0
+  | n::ns => max (n+1) (upperFor ns)
+
+private theorem upper_for (xs : List Nat) : Below (upperFor xs) xs := by
+  induction xs with
+  | nil => simp [Below]
+  | cons i rest ih =>
+    intro j seen
+    rcases List.mem_cons.mp seen with rfl | hit
+    · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_left _ _)
+    · exact Nat.lt_of_lt_of_le (ih j hit) (Nat.le_max_right _ _)
+
+def gateCut (holes : List (Head × Head)) (f g : Demand) : Nat :=
+  upperFor (knownGateNames holes f g)
+
+private theorem bounded_head_of (cut : Nat) (h : Head) :
+    Below cut (headNames h) → h ∈ boundedHeads cut := by
+  cases h <;> simp [Below,headNames,boundedHeads]
+
+theorem gate_cover_finite (holes : List (Head × Head)) (k : Nat) (f g : Demand) :
+    let cut := gateCut holes f g
+    let width := cut+gateWitnessNodes cut f g
+    (∀ a : MonoTy, FitsAt (omitCasts holes) k a f → FitsAt (omitCasts holes) k a g) ↔
+      ∀ a : MonoTy, GroundCheck.nodeCount a ≤ gateWitnessNodes cut f g →
+        Below width (TypeRelabel.names a) →
+        FitsAt (omitCasts holes) k a f → FitsAt (omitCasts holes) k a g := by
+  let cut := gateCut holes f g
+  change _ ↔ ∀ a : MonoTy, GroundCheck.nodeCount a ≤ gateWitnessNodes cut f g →
+    Below (cut+gateWitnessNodes cut f g) (TypeRelabel.names a) →
+    FitsAt (omitCasts holes) k a f → FitsAt (omitCasts holes) k a g
+  have scope := upper_for (knownGateNames holes f g)
+  have left : Below cut (TypeRelabel.names f) :=
+    fun l h => scope l (List.mem_append_left _ (List.mem_append_left _ h))
+  have right : Below cut (TypeRelabel.names g) :=
+    fun l h => scope l (List.mem_append_left _ (List.mem_append_right _ h))
+  apply gate_entailment_reference holes cut k f g _ left right
+  rintro ⟨head,tail⟩ loc
+  have nameOK : Below cut (headNames head ++ headNames tail) := by
+    intro i appears
+    have belongs : i ∈ omissionNames holes :=
+      List.mem_flatMap.mpr ⟨(head,tail),loc,appears⟩
+    exact scope i (List.mem_append_right _ belongs)
+  obtain ⟨h1,h2⟩ := (below_append _ _ _).mp nameOK
+  exact List.mem_flatMap.mpr ⟨head,bounded_head_of cut head h1,
+    List.mem_map.mpr ⟨tail,bounded_head_of cut tail h2,rfl⟩⟩
+
+#print axioms checkArgument
+#print axioms observe_with_omissions_exact
+#print axioms gate_cover_finite
 end
 
 #print axioms check
