@@ -1,0 +1,81 @@
+C765 verification | 2026-12-11 UTC
+===================================
+
+基準 integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+C764 code 84ba7132cf8f296b856dec7cf4d77abab28ef47a / terminal 9b618407a8b6b22bdb5068a211272a43324393f6
+C764 Goal overlay tree b774b49b4f0107df3a1fc118ecd5e50722ed74e7。
+比較元の ProjectionGraph / LexicalWitness は C764 ステージ済みと cmp 同一。
+Lean 4.35.0 / eb6cafb7290e8bd5f2937522d8d804f58f02bafc。
+温キャッシュつきの統合木（183ソース・設定）。コールド、全リポジトリ、公開枝単独、ホストCIは未実施。
+
+変更した既存2ファイル（Git blob / SHA-256）
+  goal/Goal/ProjectionGraph.lean
+    3a1243abeadecb343b61e2044a6e6e57dde0de64
+    f8fb080ad782da146231f1edd302ad691a09792ea6b8df1d68c760e4b1cb7439
+  goal/Goal/LexicalWitness.lean
+    4c20c4458957d1f782a47b47b9cfe3bc27d09b78
+    6317789cebd362a036b5b19b5c4d223407a583e6ba11e4c1af3c10951377d519
+  追加モジュールなし。旧 GraphNormalize の [2,3,4,1] は変更していない。
+
+固定・比較ファイル SHA-256
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+  exit 0, Build completed successfully (113 jobs).
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean
+  Spec, Main, Impl, Smoke, ProjectionGraph, LexicalWitness, SharedSourceChecksC711, ExecutableAuditC711（8本）。
+
+  実行依存監査で、Impl.infer から checksNested, certifiedNestedProjection,
+  旧 proposeAllEdges と新 oldOrCertPlan, certPlan, certNext, 同じ NestedTable.guided/recover、
+  従来の groundCallWitness に到達することを確認した。歴史比較の
+  nestedProjectionProposal, previousNestedProjection, proposeWith, propose は実行依存外。
+
+  #print axioms と collectAxioms の結果:
+    [propext, Quot.sound]: Impl.infer, certNext, certPlan, old_plan_exact, cert_label_order,
+      uncertified_record_capped, certified_nested_exact, certified_nested_preserves, certified_nested_compatible.
+    [propext, Classical.choice, Quot.sound]: certified_linear_cost, certified_table_bound,
+      certified_nested_instance, checksNested_instance, 独立の authored input typing.
+    [propext, sorryAx, Quot.sound]: main（変更していない既存1件）。
+  変更された行に未証明項、新規公理、native_decide なし。
+
+固定対照（C759 pin e514e58b6903f1215989b45ed9533401925753f3 の置換入力）
+  inputs.json SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+  5チャンクの分類と5チャンクの独立の正確な戻り値比較。
+  ROW         2818 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+  RETURN      2818 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  NO-EMISSION  198 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  公開 1,094 ok / 1,724 untypable。既知の比較不発行198（独立の異なる126入力）は比較の不発行。
+
+実発行 （Lean strictly checked independently_typed + live accepted/rejected assignment）
+  幅/元行/発行辺/代表付け替え後辺/最大ノード、旧候補の有無、新候補全行検査
+  382/253/252/127/257: old some, true; 両極性の旧全割当と一致
+  385/255/254/128/259: old none, true; 共通 some true、公開で元スキームと完全一致
+  454/301/300/151/305: old none, true
+  694/461/460/231/465: old none, true
+  904/601/600/301/605: old none, true
+  1504/1001/1000/501/1005: old none, true
+  456/303/300/151/305: Bool 呼出しの負例。old none、新計画あり・元全行 false、
+    共通 some false、公開拒否。新規公開受理の確認はなし。
+
+合成共有対照 （Share765.lean; strict Lean, kernel decide）
+  レコードの二欄が毎段同じ子を読むモデル: s_k + 4 = 5 * 2^k。
+  10辺156ノード: 表は値を返すが由来の重複なし証書はない。
+  12辺316ノード: 表は候補を返さない。このグラフをソース発行例とは数えない。
+  実装の変更はこの候補生成であり、一般の展開可能性・公開全体の速度・主定理の完了ではない。
+
+公開後と追加の独立照合
+  code 61af6c137e61df3372d29c6cd35ca5bb52b05454
+  work goal tree 3c0874f3f9a63722ef73f2c40f6f35d82fd446f5
+  作業枝175 + integration のみの8 = 183 blob 全体が厳密一致。
+  RootWordForest.lean, strict: ranked predecessor からの欄名列、飽和の保存、別欄の子孫の非合流、
+    非空の循環なし。監査は標準3公理以内。入口の全発行への適用範囲は未証明。
+  RootForestActual.lean, strict --run: 型付き125入力、最大発行1,000辺・代表付け替え後501辺、
+    元と付け替え後のいずれも各出力の親辺が一意、循環なし。
+  RootForestAudit.lean 固定置換2,818: raw、lexical、working、public の取得できた各パケットで同じ検査。
+    こちらは射影の最大1辺に留まるので、入れ子一般の証拠と数えない。
+  追加検査は scratch のみ、公開コードを変えていない。
