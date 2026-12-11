@@ -1782,7 +1782,7 @@ private def legacyGroundedPacketDecision (s : Scheme) : Option Bool :=
   groundedPacketWith (fun x => ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness x)) s
 
 private def measuredGroundedPacketDecision (s : Scheme) : Option Bool :=
-  groundedPacketWith FiniteRecordNetwork.GroundHorizon.inputWitness s
+  groundedPacketWith FiniteRecordNetwork.GroundHorizon.partitionInputWitness s
 
 private theorem grounded_with_exact (witness : Scheme → Bool)
     (sound : ∀ s, witness s = true → ∃ t, s.Instance t)
@@ -1815,7 +1815,7 @@ private theorem legacy_grounded_packet_exact (s : Scheme) (answer : Bool)
 
 private theorem measured_grounded_packet_exact (s : Scheme) (answer : Bool)
     (got : measuredGroundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t :=
-  grounded_with_exact _ FiniteRecordNetwork.GroundHorizon.input_witness_sound s answer got
+  grounded_with_exact _ FiniteRecordNetwork.GroundHorizon.partition_input_witness_sound s answer got
 
 private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
     (old : legacyGroundedPacketDecision s = some answer) :
@@ -1829,10 +1829,30 @@ private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
         groundedPacketWith,arc,scan] using old
     | true =>
       by_cases yes : ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness s) = true
-      · have live := FiniteRecordNetwork.GroundHorizon.input_witness_previous s yes
+      · have live := FiniteRecordNetwork.GroundHorizon.partition_input_witness_previous s
+          (FiniteRecordNetwork.GroundHorizon.input_witness_previous s yes)
         simpa [legacyGroundedPacketDecision,measuredGroundedPacketDecision,
           groundedPacketWith,arc,scan,yes,live] using old
       · simp [legacyGroundedPacketDecision,groundedPacketWith,arc,scan,yes] at old
+
+/-- Switching the already active grounded stage does not lose a verdict
+even when the preceding measured witness used more than four depths. -/
+private theorem partition_grounded_keeps_measured (s : Scheme) (answer : Bool)
+    (old : groundedPacketWith FiniteRecordNetwork.GroundHorizon.inputWitness s = some answer) :
+    measuredGroundedPacketDecision s = some answer := by
+  cases arc : FiniteRecordNetwork.hasGroundCallArc s with
+  | false => simp [groundedPacketWith,arc] at old
+  | true =>
+    cases scan : FiniteRecordNetwork.groundCallScan s with
+    | false => simpa [measuredGroundedPacketDecision,groundedPacketWith,arc,scan] using old
+    | true =>
+      cases previous : FiniteRecordNetwork.GroundHorizon.inputWitness s with
+      | false => simp [groundedPacketWith,arc,scan,previous] at old
+      | true =>
+        have live := FiniteRecordNetwork.GroundHorizon.partition_input_witness_previous s previous
+        simpa [measuredGroundedPacketDecision,groundedPacketWith,arc,scan,previous,live] using old
+
+#print axioms partition_grounded_keeps_measured
 
 namespace OutputPaths
 /-- A written output requirement can be named by a fresh positive/negative

@@ -7676,51 +7676,102 @@ private theorem witness_below_exact (s : Scheme) (k : Nat) :
       · exact .inl (edge ▸ hit)
       · exact .inr ⟨f,by omega,hit⟩
 
-/-- Preserve the previous trial order for fast successes. On a certified
-graph the extra range is not an arbitrary size limit: it exhausts the
-previous candidate family. For unsupported graphs the former behavior
-is preserved, not described as a decision of satisfiability. -/
-def inputWitness (s : Scheme) : Bool :=
-  ([2,3,4,1] : List Nat).any (groundCallWitness s) ||
-    (inputCutoff s).any (fun cut =>
-      groundCallWitness s cut || witnessBelow s cut)
+private def searchDepths (s : Scheme) (start : Nat) : Nat → Bool
+  | 0 => false
+  | n+1 => groundCallWitness s start || searchDepths s (start+1) n
 
-theorem input_witness_previous (s : Scheme)
-    (old : ([2,3,4,1] : List Nat).any (groundCallWitness s) = true) :
-    inputWitness s = true := by simp [inputWitness,old]
+private theorem search_depths_exact (s : Scheme) (start n : Nat) :
+    searchDepths s start n = true ↔
+      ∃ f, start ≤ f ∧ f < start+n ∧ groundCallWitness s f = true := by
+  induction n generalizing start with
+  | zero => simp [searchDepths]; omega
+  | succ n ih =>
+    rw [searchDepths,Bool.or_eq_true_iff,ih]
+    constructor
+    · rintro (base | ⟨f,large,small,check⟩)
+      · exact ⟨start,by omega,by omega,base⟩
+      · exact ⟨f,by omega,by omega,check⟩
+    · rintro ⟨f,large,small,check⟩
+      by_cases eq : f = start
+      · exact .inl (eq ▸ check)
+      · exact .inr ⟨f,by omega,by omega,check⟩
+
+private theorem search_through_exact (s : Scheme) (cut : Nat) (cert : inputCutoff s = some cut) :
+    searchDepths s 0 (cut+1) = true ↔ ∃ f, groundCallWitness s f = true := by
+  constructor
+  · intro yes
+    obtain ⟨f,_,_,witness⟩ := (search_depths_exact s 0 (cut+1)).mp yes
+    exact ⟨f,witness⟩
+  · rintro ⟨f,witness⟩
+    apply (search_depths_exact s 0 (cut+1)).mpr
+    by_cases earlier : f ≤ cut
+    · exact ⟨f,by omega,by omega,witness⟩
+    · have swap := input_cutoff_stable s cut cert cut f (by omega) (by omega)
+      exact ⟨cut,by omega,by omega,swap.trans witness⟩
+
+/-- Once the actual graph supplies an eventual-stability certificate,
+search exactly the distinct depth range (with its tail representative).
+The arbitrary legacy sweep survives only on graphs not certified here. -/
+def inputWitness (s : Scheme) : Bool :=
+  match inputCutoff s with
+  | some cut => searchDepths s 0 (cut+1)
+  | none => ([2,3,4,1] : List Nat).any (groundCallWitness s)
 
 theorem input_witness_without_certificate (s : Scheme) (unsupported : inputCutoff s = none) :
     inputWitness s = ([2,3,4,1] : List Nat).any (groundCallWitness s) := by
   simp [inputWitness,unsupported]
 
+theorem input_witness_exact_family (s : Scheme) (cap : Nat) (existsTail : inputCutoff s = some cap) :
+    inputWitness s = true ↔ ∃ f, groundCallWitness s f = true := by
+  simpa only [inputWitness,existsTail] using search_through_exact s cap existsTail
+
+theorem input_witness_previous (s : Scheme)
+    (old : ([2,3,4,1] : List Nat).any (groundCallWitness s) = true) :
+    inputWitness s = true := by
+  cases known : inputCutoff s with
+  | none => simpa only [inputWitness,known] using old
+  | some cut =>
+    obtain ⟨f,_,witness⟩ := List.any_eq_true.mp old
+    exact (input_witness_exact_family s cut known).mpr ⟨f,witness⟩
+
 theorem input_witness_of_some (s : Scheme) (yes : inputWitness s = true) :
     ∃ f, groundCallWitness s f = true := by
-  rcases Bool.or_eq_true_iff.mp yes with old | more
-  · obtain ⟨f,_,checked⟩ := List.any_eq_true.mp old
-    exact ⟨f,checked⟩
-  · cases known : inputCutoff s with
-    | none => simp [known] at more
-    | some cut =>
-      simp only [known,Option.any_some,Bool.or_eq_true] at more
-      rcases more with last | earlier
-      · exact ⟨cut,last⟩
-      · obtain ⟨f,_,check⟩ := (witness_below_exact s cut).mp earlier
-        exact ⟨f,check⟩
+  cases known : inputCutoff s with
+  | none =>
+    obtain ⟨f,_,witness⟩ := List.any_eq_true.mp (by simpa only [inputWitness,known] using yes)
+    exact ⟨f,witness⟩
+  | some cut => exact (input_witness_exact_family s cut known).mp yes
 
 theorem input_witness_sound (s : Scheme) (yes : inputWitness s = true) : ∃ t, s.Instance t := by
   obtain ⟨f,check⟩ := input_witness_of_some s yes
   exact ground_call_witness_sound s f check
 
-theorem input_witness_exact_family (s : Scheme) (cap : Nat) (existsTail : inputCutoff s = some cap) :
-    inputWitness s = true ↔ ∃ f, groundCallWitness s f = true := by
-  refine ⟨input_witness_of_some s,?_⟩
-  rintro ⟨f,trueAt⟩
-  have good : groundCallWitness s cap = true ∨ witnessBelow s cap = true := by
-    by_cases earlier : f < cap
-    · exact .inr ((witness_below_exact s cap).mpr ⟨f,earlier,trueAt⟩)
-    · have swapped := input_cutoff_stable s cap existsTail cap f (Nat.le_refl _) (Nat.le_of_not_gt earlier)
-      exact .inl (swapped.trans trueAt)
-  exact Bool.or_eq_true_iff.mpr (.inr (by simpa only [existsTail,Option.any_some,Bool.or_eq_true] using good))
+/-- Both old and new orders answer exactly the same question, even on
+uncertified packets. No inference result has to be trusted to compare
+the two searches. -/
+theorem input_witness_replaces_fixed_prefix (s : Scheme) :
+    inputWitness s =
+      (([2,3,4,1] : List Nat).any (groundCallWitness s) ||
+        (inputCutoff s).any (fun cut => groundCallWitness s cut || witnessBelow s cut)) := by
+  cases cutoff : inputCutoff s with
+  | none => simp [inputWitness,cutoff]
+  | some cut =>
+    apply Bool.eq_iff_iff.mpr
+    rw [input_witness_exact_family s cut cutoff]
+    simp only [Option.any_some,Bool.or_eq_true_iff]
+    constructor
+    · rintro ⟨f,witness⟩
+      by_cases earlier : f < cut
+      · exact .inr (.inr ((witness_below_exact s cut).mpr ⟨f,earlier,witness⟩))
+      · have swap := input_cutoff_stable s cut cutoff cut f (by omega) (by omega)
+        exact .inr (.inl (swap.trans witness))
+    · rintro (old | hit | early)
+      · obtain ⟨f,_,good⟩ := List.any_eq_true.mp old
+        exact ⟨f,good⟩
+      · exact ⟨cut,hit⟩
+      · exact (witness_below_exact s cut).mp early |>.imp (fun _ h => h.2)
+
+#print axioms input_witness_replaces_fixed_prefix
 
 end Yulang.Goal.FiniteRecordNetwork.GroundHorizon
 
@@ -7883,3 +7934,359 @@ theorem input_cutoff_of_ranked (s : Scheme) (rank : Fin s.parameters → Fin s.p
 
 end Yulang.Goal.FiniteRecordNetwork.GroundHorizon
 
+
+namespace Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+
+/-- Support contains both signed occurrences and every authored field.
+An overlap of opposite polarities still joins the two physical slots. -/
+private def authoredIDs {n : Nat} : Bound (Fin n) → List Nat
+  | .subtype p q => GraphFreeDemand.keys p ++ GraphFreeDemand.keys q
+  | .accepts p q => GraphFreeDemand.keys p ++ GraphFreeDemand.keys q
+
+private def touching {n : Nat} (b : Bound (Fin n)) (bad : List Nat) : Bool :=
+  authoredIDs b |>.any (fun j => bad.contains j)
+
+private def hubLinks : List Nat → List (Nat × Nat)
+  | [] => []
+  | center::tail => tail.flatMap (fun i => [(center,i),(i,center)])
+
+private def authoredLinks (s : Scheme) : List (Nat × Nat) :=
+  s.bounds.flatMap (fun row => hubLinks (authoredIDs row))
+
+private def noCert (s : Scheme) (i : Fin s.parameters) : Bool :=
+  (stableAt (groundArcs s) (groundEnds s) (s.parameters+1) [i]).isNone
+
+private def seedBad (s : Scheme) : List Nat :=
+  ((List.finRange s.parameters).filter (noCert s)).map Fin.val
+
+private def badIDs (s : Scheme) : List Nat :=
+  let links := authoredLinks s
+  FiniteLowerGraph.ExplicitClosure.counted (fun (seen : List Nat) i => seen.contains i)
+    links.length links (seedBad s)
+
+private theorem bad_runs (s : Scheme) :
+    badIDs s = FiniteLowerGraph.ExplicitClosure.run
+      (fun (seen : List Nat) i => seen.contains i) (authoredLinks s) (seedBad s) := by
+  symm
+  exact FiniteLowerGraph.ExplicitClosure.eq_counted _ _ _ _ (Nat.le_refl _)
+
+private theorem contains_nat (xs : List Nat) (i : Nat) :
+    xs.contains i = true ↔ i ∈ xs := by simp
+
+private theorem bad_closed (s : Scheme) (link : Nat × Nat)
+    (edge : link ∈ authoredLinks s) (before : link.1 ∈ badIDs s) :
+    link.2 ∈ badIDs s := by
+  rw [bad_runs] at before ⊢
+  exact FiniteLowerGraph.ExplicitClosure.closed (fun seen i => List.contains seen i)
+    contains_nat _ _ link edge before
+
+private theorem bad_contains_uncertified (s : Scheme) (i : Fin s.parameters)
+    (h : noCert s i = true) : i.val ∈ badIDs s := by
+  rw [bad_runs]
+  apply FiniteLowerGraph.ExplicitClosure.keeps
+  apply List.mem_map.mpr
+  exact ⟨i,List.mem_filter.mpr ⟨by simp,h⟩,rfl⟩
+
+private theorem same_side (s : Scheme) (b : Bound (Fin s.parameters))
+    (authored : b ∈ s.bounds) (i j : Nat) (usedI : i ∈ authoredIDs b) (usedJ : j ∈ authoredIDs b)
+    (isBad : i ∈ badIDs s) : j ∈ badIDs s := by
+  cases found : authoredIDs b with
+  | nil => simp [found] at usedI
+  | cons center rest =>
+    rw [found] at usedI usedJ
+    have into (link : Nat × Nat) (seen : link ∈ hubLinks (center::rest)) :
+        link ∈ authoredLinks s := List.mem_flatMap.mpr ⟨b,authored,by simpa only [found] using seen⟩
+    have atCenter : center ∈ badIDs s := by
+      rcases List.mem_cons.mp usedI with rfl | used
+      · exact isBad
+      · exact bad_closed s (i,center)
+          (into _ (List.mem_flatMap.mpr ⟨i,used,by simp⟩)) isBad
+    rcases List.mem_cons.mp usedJ with rfl | used
+    · exact atCenter
+    · exact bad_closed s (center,j)
+        (into _ (List.mem_flatMap.mpr ⟨j,used,by simp⟩)) atCenter
+
+private theorem on_selected_side (s : Scheme) (b : Bound (Fin s.parameters)) (row : b ∈ s.bounds)
+    (i : Nat) (occurs : i ∈ authoredIDs b) :
+    (badIDs s).contains i = touching b (badIDs s) := by
+  cases selected : touching b (badIDs s)
+  · cases read : (badIDs s).contains i with
+    | false => rfl
+    | true =>
+      have chosen : touching b (badIDs s) = true := List.any_eq_true.mpr ⟨i,occurs,read⟩
+      exact False.elim (Bool.false_ne_true (selected.symm.trans chosen))
+  · obtain ⟨j,used,bad⟩ := List.any_eq_true.mp selected
+    exact (contains_nat _ _).mpr (same_side s b row j i used occurs ((contains_nat _ _).mp bad))
+
+private def goodSlots (s : Scheme) : Scope s.parameters :=
+  (List.finRange s.parameters).filter (fun i => !(badIDs s).contains i.val)
+
+private def goodCut (s : Scheme) : Option (CutOn (groundArcs s) (groundEnds s) (goodSlots s)) :=
+  cutMany (groundArcs s) (groundEnds s) (s.parameters+1) (goodSlots s)
+
+private theorem good_cut_exists (s : Scheme) : ∃ c, goodCut s = some c := by
+  apply Option.isSome_iff_exists.mp
+  apply cutMany_ready
+  intro i chosen
+  have clean : ¬ i.val ∈ badIDs s := by
+    intro bad
+    have take : ¬ i.val ∈ badIDs s := by simpa using (List.mem_filter.mp chosen).2
+    exact take bad
+  cases h : stableAt (groundArcs s) (groundEnds s) (s.parameters+1) [i] with
+  | none => exact False.elim (clean (bad_contains_uncertified s i (by simp [noCert,h])))
+  | some c => rfl
+
+private def chooseDepths (s : Scheme) (depth : Fin s.parameters → Option Nat) :
+    Lexical.Assignment s.parameters :=
+  let graph := Vector.ofFn (groundArcs s)
+  let leaf := Vector.ofFn (groundEnds s)
+  let values := Vector.ofFn (fun i => match depth i with
+    | none => .any
+    | some f => closedProofTree (fun j => graph[j.val]) (fun j => leaf[j.val]) f [i])
+  fun p i => match p with
+  | .producer => values[i.val]
+  | .demand => PolarView.demandView values[i.val]
+
+private theorem chosen_compatible (s : Scheme) (depth : Fin s.parameters → Option Nat) :
+    Intro.Compatible (chooseDepths s depth) := by
+  intro i
+  apply PolarView.demandView_guarantees
+
+private theorem chosen_same_at (s : Scheme) (depth other : Fin s.parameters → Option Nat)
+    (i : Fin s.parameters) (same : depth i = other i) (p : Polarity) :
+    chooseDepths s depth p i = chooseDepths s other p i := by
+  cases p <;> simp [chooseDepths,same]
+
+private theorem chosen_constant (s : Scheme) (f : Nat) :
+    chooseDepths s (fun _ => some f) = tryPairedGroundModel s f := by
+  funext p i
+  cases p <;> rfl
+
+private theorem chosen_stable_at (s : Scheme) (cert : CutOn (groundArcs s) (groundEnds s) (goodSlots s))
+    (i : Fin s.parameters) (used : i ∈ goodSlots s) (x y : Nat)
+    (hx : cert.cutoff ≤ x) (hy : cert.cutoff ≤ y) (p : Polarity) :
+    chooseDepths s (fun _ => some x) p i = chooseDepths s (fun _ => some y) p i := by
+  have eq := cert.stable i used x y hx hy
+  cases p <;> simp [chooseDepths,eq]
+
+private def checksAuthored {n : Nat} (a : Lexical.Assignment n) : Bound (Fin n) → Bool
+  | .subtype p q => SubtypeWitness.check (p.subst a) (q.subst a)
+  | .accepts p q => GroundCheck.accepts (p.subst a) (q.subst a)
+
+private theorem authored_check_agrees {n : Nat} (a a' : Lexical.Assignment n) (row : Bound (Fin n))
+    (same : ∀ i : Fin n, i.val ∈ authoredIDs row → ∀ p, a p i = a' p i) :
+    checksAuthored a row = checksAuthored a' row := by
+  cases row with
+  | subtype left right =>
+    simp only [checksAuthored]
+    rw [GraphFreeDemand.subs_agree left a a' (fun i h => same i (List.mem_append_left _ h)),
+      GraphFreeDemand.subs_agree right a a' (fun i h => same i (List.mem_append_right _ h))]
+  | accepts left right =>
+    simp only [checksAuthored]
+    rw [GraphFreeDemand.subs_agree left a a' (fun i h => same i (List.mem_append_left _ h)),
+      GraphFreeDemand.subs_agree right a a' (fun i h => same i (List.mem_append_right _ h))]
+
+private def sideRows (s : Scheme) (bad : List Nat) (side : Bool) :
+    List (Bound (Fin s.parameters)) :=
+  s.bounds.filter (fun b => touching b bad == side)
+
+private theorem side_row_seen (s : Scheme) (b : Bound (Fin s.parameters)) (side : Bool)
+    (h : b ∈ sideRows s (badIDs s) side) :
+    b ∈ s.bounds ∧ touching b (badIDs s) = side := by
+  simpa [sideRows] using h
+
+private def sideCheck (s : Scheme) (bad : List Nat) (side : Bool) (f : Nat) : Bool :=
+  (sideRows s bad side).all (checksAuthored
+    (chooseDepths s (fun i => if bad.contains i.val == side then some f else none)))
+
+private theorem all_agrees_on {α : Type} (rows : List α) (a b : α → Bool)
+    (same : ∀ item ∈ rows, a item = b item) : rows.all a = rows.all b := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.all_eq_true]
+  exact ⟨fun yes item mem => (same item mem).symm.trans (yes item mem),
+    fun yes item mem => (same item mem).trans (yes item mem)⟩
+
+private theorem verifies_authored (s : Scheme) (a : Lexical.Assignment s.parameters) :
+    verifiesOriginal s a = s.bounds.all (checksAuthored a) := by
+  unfold verifiesOriginal
+  apply all_agrees_on
+  intro row _
+  cases row <;> rfl
+
+private theorem side_check_iff_constant (s : Scheme) (side : Bool) (f : Nat) :
+    sideCheck s (badIDs s) side f =
+      (sideRows s (badIDs s) side).all (checksAuthored (tryPairedGroundModel s f)) := by
+  unfold sideCheck
+  apply all_agrees_on
+  intro row inSide
+  obtain ⟨authored,flag⟩ := side_row_seen s row side inSide
+  rw [← chosen_constant]
+  apply authored_check_agrees
+  intro i mention p
+  apply chosen_same_at
+  rw [on_selected_side s row authored i.val mention,flag]
+  simp
+
+private theorem side_keeps_legacy (s : Scheme) (f : Nat) (chosen : groundCallWitness s f = true)
+    (side : Bool) : sideCheck s (badIDs s) side f = true := by
+  rw [side_check_iff_constant,List.all_eq_true]
+  intro row mem
+  have full : verifiesOriginal s (tryPairedGroundModel s f) = true := chosen
+  rw [verifies_authored] at full
+  exact List.all_eq_true.mp full row (side_row_seen s row side mem).1
+
+private theorem good_side_stable (s : Scheme) (cert : CutOn (groundArcs s) (groundEnds s) (goodSlots s))
+    (x y : Nat) (hx : cert.cutoff ≤ x) (hy : cert.cutoff ≤ y) :
+    sideCheck s (badIDs s) false x = sideCheck s (badIDs s) false y := by
+  rw [side_check_iff_constant,side_check_iff_constant,← chosen_constant,← chosen_constant]
+  apply all_agrees_on
+  intro row inSide
+  obtain ⟨authored,clear⟩ := side_row_seen s row false inSide
+  apply authored_check_agrees
+  intro i mention p
+  have chosen : i ∈ goodSlots s := by
+    apply List.mem_filter.mpr
+    refine ⟨by simp,?_⟩
+    rw [on_selected_side s row authored i.val mention,clear]
+    rfl
+  exact chosen_stable_at s cert i chosen x y hx hy p
+
+private def mergeDepths (s : Scheme) (bad : List Nat) (low high : Nat) : Lexical.Assignment s.parameters :=
+  chooseDepths s (fun i => some (if bad.contains i.val then low else high))
+
+private theorem merged_checked (s : Scheme) (low high : Nat)
+    (left : sideCheck s (badIDs s) true low = true) (right : sideCheck s (badIDs s) false high = true) :
+    verifiesOriginal s (mergeDepths s (badIDs s) low high) = true := by
+  rw [verifies_authored]
+  apply List.all_eq_true.mpr
+  intro row authored
+  cases h : touching row (badIDs s) with
+  | false =>
+    have used : row ∈ sideRows s (badIDs s) false := List.mem_filter.mpr ⟨authored,by simp [h]⟩
+    have checked := List.all_eq_true.mp ((side_check_iff_constant s false high).symm ▸ right) row used
+    refine (authored_check_agrees _ _ row ?_).trans checked
+    intro i occ p
+    unfold mergeDepths
+    rw [← chosen_constant]
+    apply chosen_same_at
+    rw [on_selected_side s row authored i.val occ,h]
+    rfl
+  | true =>
+    have used : row ∈ sideRows s (badIDs s) true := List.mem_filter.mpr ⟨authored,by simp [h]⟩
+    have checked := List.all_eq_true.mp ((side_check_iff_constant s true low).symm ▸ left) row used
+    refine (authored_check_agrees _ _ row ?_).trans checked
+    intro i occ p
+    unfold mergeDepths
+    rw [← chosen_constant]
+    apply chosen_same_at
+    rw [on_selected_side s row authored i.val occ,h]
+    rfl
+
+private abbrev uncertifiedDepths : List Nat := [2,3,4,1]
+
+/-- Depth zero is not a positive-depth guess: it uses the bottom value
+at every participating slot. It matters when a cyclic component's
+closed constraints forbid keeping any visible head. -/
+private def chooseUncertified (p : Nat → Bool) : Option Nat :=
+  if p 0 then some 0 else uncertifiedDepths.find? p
+
+private theorem uncertified_choice_checked (p : Nat → Bool) (f : Nat)
+    (h : chooseUncertified p = some f) : p f = true := by
+  unfold chooseUncertified at h
+  split at h
+  · have same := Option.some.inj h
+    subst f
+    assumption
+  · exact List.find?_some h
+
+private def splitDepths (s : Scheme) : Option (Nat × Nat) := do
+  let cert ← goodCut s
+  let bad := badIDs s
+  let low ← chooseUncertified (sideCheck s bad true)
+  let high ← (List.range (cert.cutoff+1)).find? (sideCheck s bad false)
+  pure (low,high)
+
+theorem partition_input_sound (s : Scheme) (low high : Nat)
+    (yes : splitDepths s = some (low,high)) : ∃ t, s.Instance t := by
+  unfold splitDepths at yes
+  cases proof : goodCut s with
+  | none => simp [proof] at yes
+  | some cert =>
+    cases l : chooseUncertified (sideCheck s (badIDs s) true) with
+    | none => simp [proof,l] at yes
+    | some a =>
+      cases r : (List.range (cert.cutoff+1)).find? (sideCheck s (badIDs s) false) with
+      | none => simp [proof,l,r] at yes
+      | some b =>
+        simp [proof,l,r] at yes
+        rcases yes with ⟨rfl,rfl⟩
+        exact original_instance s _ (chosen_compatible _ _) (merged_checked s _ _
+          (uncertified_choice_checked _ _ l) (List.find?_some r))
+
+private theorem has_find (xs : List Nat) (p : Nat → Bool) (f : Nat)
+    (mem : f ∈ xs) (trueAt : p f = true) : ∃ a, xs.find? p = some a := by
+  apply Option.isSome_iff_exists.mp
+  rw [List.find?_isSome]
+  exact ⟨f,mem,trueAt⟩
+
+private theorem uncertified_choice_isSome (p : Nat → Bool) (f : Nat)
+    (window : f = 0 ∨ f ∈ uncertifiedDepths) (hit : p f = true) :
+    ∃ a, chooseUncertified p = some a := by
+  by_cases bottom : p 0 = true
+  · exact ⟨0,by simp [chooseUncertified,bottom]⟩
+  · rcases window with same | older
+    · exact False.elim (bottom (same ▸ hit))
+    · obtain ⟨chosen,found⟩ := has_find _ _ f older hit
+      exact ⟨chosen,by simpa [chooseUncertified,bottom] using found⟩
+
+/-- An old global witness is sufficient for both components. The
+certified component may replace its depth by the tail representative;
+the other component may keep the old depth. -/
+theorem partition_input_preserves_global_trials (s : Scheme)
+    (old : uncertifiedDepths.any (groundCallWitness s) = true) :
+    (splitDepths s).isSome = true := by
+  obtain ⟨f,legacy,witness⟩ := List.any_eq_true.mp old
+  obtain ⟨cert,bound⟩ := good_cut_exists s
+  obtain ⟨low,left⟩ := uncertified_choice_isSome _ f (.inr legacy) (side_keeps_legacy s f witness true)
+  let g := min f cert.cutoff
+  have hit : sideCheck s (badIDs s) false g = true := by
+    by_cases small : f ≤ cert.cutoff
+    · simpa [g,Nat.min_eq_left small] using side_keeps_legacy s f witness false
+    · have beyond : cert.cutoff ≤ f := by omega
+      dsimp only [g]
+      rw [Nat.min_eq_right beyond,good_side_stable s cert cert.cutoff f (by omega) beyond]
+      exact side_keeps_legacy s f witness false
+  obtain ⟨high,right⟩ := has_find _ _ g (List.mem_range.mpr (show g < cert.cutoff+1 from Nat.lt_succ_of_le (Nat.min_le_right _ _))) hit
+  simp [splitDepths,bound,left,right]
+
+/-- Isolate all rows connected to locally uncertified slots. On the
+remaining rows only an input-dependent, exhaustive depth range is
+checked. The computed partition is independent of candidate success. -/
+def partitionInputWitness (s : Scheme) : Bool :=
+  match inputCutoff s with
+  | some cut => searchDepths s 0 (cut+1)
+  | none => (splitDepths s).isSome
+
+theorem partition_input_witness_sound (s : Scheme) (yes : partitionInputWitness s = true) :
+    ∃ t, s.Instance t := by
+  cases known : inputCutoff s with
+  | some cut =>
+    obtain ⟨f,hit⟩ := (search_through_exact s cut known).mp (by simpa [partitionInputWitness,known] using yes)
+    exact ground_call_witness_sound s f hit
+  | none =>
+    obtain ⟨⟨l,h⟩,hit⟩ := Option.isSome_iff_exists.mp
+      (by simpa [partitionInputWitness,known] using yes : (splitDepths s).isSome = true)
+    exact partition_input_sound s l h hit
+
+theorem partition_input_witness_previous (s : Scheme) (yes : inputWitness s = true) :
+    partitionInputWitness s = true := by
+  cases known : inputCutoff s with
+  | some cut => simpa [partitionInputWitness,inputWitness,known] using yes
+  | none =>
+    simpa [partitionInputWitness,known] using partition_input_preserves_global_trials s
+      (by simpa [inputWitness,known] using yes)
+
+#print axioms partition_input_witness_sound
+#print axioms partition_input_witness_previous
+
+end Yulang.Goal.FiniteRecordNetwork.GroundHorizon

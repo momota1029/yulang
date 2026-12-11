@@ -3,9 +3,9 @@
 cycle: 773
 status: running
 started: 2026-12-11T20:30:00Z
-updated: 2026-12-11T20:40:03.480Z
-elapsed_min: 10.06
-activity: 既存case経路を対照で確認。深い非循環成分が別の周期成分に巻き込まれる入力を再現し、制約の分離と検証中。
+updated: 2026-12-11T20:49:58.438Z
+elapsed_min: 19.97
+activity: 独立な制約ごとに深さを分離。どの一律深さでも失敗する対照と明示的有限モデルをLeanで検証。固定2,818件は不変。I-153を読み直した。
 workspace: /tmp/dot-yulang-c773
 last_local_commit: none
-resume_hint: 入力側の深さを局所証明書から決め、共有変数を跨がないことを証明する。
+resume_hint: 公開入口の数値上限を機械的に走査し、C771の深さ64を再測定する。
