@@ -1,0 +1,123 @@
+C764 verification | 2026-12-11 UTC
+===================================
+
+起点: integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+前回の検証コード: bfa7cadc51ab7c15190c01a6d3b7526f921ecd17
+前回完了: 6799eb405416272b266d06ba0a0842d7d9ea597c
+I-148～I-152 ACTIVE、固定文・固定ファイル維持。
+検査は integration 8ファイルと既存 work/dots-main 175ファイルを重ねた183ソース・設定の木。
+公開枝だけの単独ビルド、全リポジトリビルド、コールドビルド、ホストCIは未実施。
+
+変更2本、既存ファイルのみ。Git blob / SHA-256
+  goal/Goal/ProjectionGraph.lean
+    4961361292f390c08dd8172ee955c498d79473a6
+    cb3e6c3f42b9aeeccb77d523255bff0a2fd3d5428d3b10774a0b767c18c7789d
+  goal/Goal/LexicalWitness.lean
+    28e0f54d5abd317d3cbc88a5b479b25f6cf4fe01
+    d447a753cb31039278f00445c950aaa76d0a0c052354b4d4884b9b26a1b086b0
+
+固定・比較ファイル SHA-256
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Lean 4.35.0 / eb6cafb7290e8bd5f2937522d8d804f58f02bafc
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+    exit 0、Build completed successfully (113 jobs)。温キャッシュ付き焦点検証。
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean
+    Spec, Main, Impl, Smoke, ProjectionGraph, LexicalWitness,
+    SharedSourceChecksC711, ExecutableAuditC711 の8本とも exit 0。
+  Reach764.lean と HistoricalEdge.lean、同じ厳格条件 exit 0。
+  Goal/Main.lean:11、変更していない元の行:
+    theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+  goal/Goal 内の未証明項はそこに既存1件。変更範囲に未証明項、追加公理、native_decide なし。
+  #print axioms Yulang.Goal.Impl.infer : [propext, Quot.sound]
+  #print axioms Yulang.Goal.main : [propext, sorryAx, Quot.sound]
+  #print axioms ProjectionGraph.proposeAllEdges, propose_edge_previous_exact : [propext]
+  #print axioms LexicalWitness.nestedProjectionProposal, nested_projection_previous_exact,
+    nestedProjection_compatible : [propext, Quot.sound]
+  #print axioms LexicalWitness.checksNested_instance : [propext, Classical.choice, Quot.sound]
+  歴史コピー: C763 のガードつきグラフ本体を再構成し [propext] の等式を確認。
+    旧入れ子候補の本体を再構成し、旧ガード内で新しい Option 割当全体が同じことを
+    [propext, Quot.sound] で確認。確保スロット総数に前提なし。
+  実行依存: Impl.infer → proposeAllEdges, proposeFromEdges, shape, NestedTable.guided,
+    NestedTable.recover, nestedProjectionProposal, checksNested, groundCallWitness が到達。
+    旧 ProjectionGraph.propose, proposeWith, previouslyWidthGatedProposal,
+    previousNestedProjection は到達しない。証明の参照は実行経路と数えない。
+
+固定対照（C759 pin e514e58b6903f1215989b45ed9533401925753f3 の置換入力。元の生成器は未回復）
+  inputs.json SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+  strict --run: Replay.lean と独立の CompareExactReturns760.lean を各5チャンク、合計10件 exit 0。
+  ROW         2818 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+  RETURN      2818 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  NO-EMISSION  198 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  3結果とも C763 と cmp byte 同一。公開 1,094 ok / 1,724 untypable、明記された戻り値全体不変。
+  対照分類: some true 1,094 / some false 1,526 / 比較発行なし198。
+    パネル      ok / untypable   拒否: 確定 / 未判定 / 発行なし / 比較発行陽性
+      280        50 / 230            230 / 0 /   0 / 0
+    1,638       670 / 968            842 / 0 / 126 / 0
+      900       374 / 526            454 / 0 /  72 / 0
+    パネル      受理: SignedPressure / 共通 / fast / 旧直接 / 旧正規化 / 旧証人 / その他
+      280                       0 /  18 / 21 / 0 / 0 / 0 / 11
+    1,638                       0 / 666 /  0 / 0 / 0 / 0 /  4
+      900                       0 / 370 /  0 / 0 / 0 /  4
+  ルート分類は Replay の根での優先順。下位サブコールの回数ではない。
+  発行なし198件は型不能を別に証明済みの異なる126入力。受理差0、新規受理0。
+
+実発行（EdgeActual.lean、厳格 --run）
+  宣言的型付けは入力の欄数・捕捉環境幅・供給方法・読み出し包み方によらず別に証明。
+  13/7/6, 76/49/48, 79/51/50, 109/71/70, 382/253/252 (幅/行/辺) は本番の候補を全行検査して成功。
+  それぞれ計画の最大内部 nodeCount 11, 53, 55, 75, 257。
+  385/255/254, 694/461/460, 1504/1001/1000 は組立計画なし。候補なしは型不能を意味しない。
+  同じ 50/70 辺の負のソースは Bool の関数適用を含む。計画あり、元の検査 false、共通 some false、
+    公開拒否、すべて区別して確認。
+  50/70 辺の型付き対照は既存共通 some true、公開受理と元の発行との差分なし。より大きい対照は
+    直接の候補を検証したもので、公開全体の実行時間は測っていない。
+  追加 6×4 の型付き供給/欄包み対照では、速い構文読取りは全件保留だったが、最終共通は全件 some true、
+    公開全件受理。I-152 の独立に型付け済みで最終拒否する例はここでは確認していない。
+
+I-151 上限
+  入れ子射影: 全幅128は C763 撤去済み、今回48辺撤去。ProjectionGraph.shape の費用256は維持。
+  旧閉呼出しに相当する GraphNormalize.groundedPacketDecision →
+    FiniteRecordNetwork.groundCallWitness [2,3,4,1] は残存。
+  I-151 集計: 2グループのまま、入れ子射影内の固定数値条件 2→1。
+  前段の閉包としての旧割当は変更していない。未読で前段も動く場合の一般速度は保証しない。
+
+繰返しの実発行（DuplicateActual.lean、strict --run）
+  同一の二段射影 y.0.0 を、非再帰の値束縛 y を介し、互いに異なる結果欄から繰り返し読む。
+  全個数について独立の宣言的型付け: [propext, Classical.choice, Quot.sound]。
+  発行48/50/252/254/500/1000辺すべてで、代表元への付け替え後2辺、最大 nodeCount=7、
+    新候補に対する元の全行の検査 true。1000辺で幅1504・行1001。
+  254同一欄は成功、254異なる欄は費用超過。50辺の繰返し例は既存共通でも true で、
+    公開受理は元の発行スキームそのまま。公開受理の新規例には数えない。
+
+前段の独立診断（EarlierClosure.lean、strict --run）
+  共通判定を飛ばし、同じ型付き50辺発行の上で四つの旧候補を個別に検査:
+    proposal / guidedProposal / backwardsProposal / combinedProjectionProposal。
+  各45秒の外部打ち切りで exit 124。本番の入れ子候補を単独で検査すると成功。
+  公開入口ではこの入力を既存共通が先に受理するため、公開速度や未読経路への到達の測定ではない。
+
+次回候補のみ（本番未変更）
+  BucketExact.lean: 同一欄をバケツでまとめる既存 bucketSaturate が、幅にも辺数にも前提なく
+    旧 saturate の代表元配列全体を返すことを scratch で厳格検査。
+    [propext, Classical.choice, Quot.sound]。SHA-256 9c908efa8a79bf924e85391ca93fd050fc75a8946217abd1a673fb04c2e9a5c7。
+    実発行7例の配列も一致。候補の前処理だけの局所計測であり、公開入口の速度を主張しない。
+
+I-152 と閉呼出しの追加切り分け（本番未変更）
+  独立に型付けした追加ソース: 二段289件（速い読取り保留65）、三段の完走16シャード4,624件
+    （保留1,494）、異なる二つの名前付き型を分ける追加324件（保留69）。全5,237件で公開拒否0。
+    三段の未完走1シャード289件は数えない。速い読取り保留は公開拒否ではない。
+  閉呼出しの正規経路は、穴のない行集合ならこの試行列を使わず決定する。旧経路を使う条件は
+    正規判定保留かつ閉じた呼出し辺あり。必要条件の走査に失敗すれば候補を試さず厳密な拒否、
+    走査を通った場合だけ既存 [2,3,4,1] の候補を元の行で検査する。
+  合成対照の5段呼出し＋読めない自明行では生のパケットの試行1〜4が失敗し6で成功。
+    ただし正規化が自明行を除去・展開して正規判定 true になるため、ソースや最終経路の反例ではない。
+
+公開後の照合
+  code 84ba7132cf8f296b856dec7cf4d77abab28ef47a
+  work goal tree b774b49b4f0107df3a1fc118ecd5e50722ed74e7
+  作業枝175 + integration のみの8 = 183 blob 全体の厳密一致。固定基底のファイルは変更なし。
+  変更は ProjectionGraph と LexicalWitness のみ。全リポジトリまたはホストCIは未確認。
