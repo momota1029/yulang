@@ -1,0 +1,188 @@
+C772 verification | Yulang Lean 4.35.0 (2026-12-11 UTC)
+
+Fresh inputs:
+integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+standing orders      0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+inbox I-148–152      0a9e247e4f502f591d30968b2604b409a2c7e28a
+C771 terminal        4b53e29ea6e3986d85bb6e63b36f74aa710b1876
+
+Verified public checkpoints:
+T00 c01361a13a4ccedb101193378dbf9a1b322ef144
+T10 a896c9972a709ed3b289a5941e9ac1e4bda1281c
+T20 0b9580d48162e36585e7eaab0d3a562a17f3e0c5 (written signed grammar + nested clash)
+T30 b64c939057cb04a0b0732780893c63a8ae52480a (actual value lets)
+T40 bcd1f22b43a71402da128611c6337097cd62678c (projection graph)
+T50 45f8e65c4745c419d2deb0f249229ab053ede870
+Verified final code goal tree c56d288c5eb646a85b99dfe08f3516537c5ec618
+Exact goal overlay (183 exact Git path and SHA comparisons; manifest SHA256 95029feef74208fba55589a1866897a270322ebf869f157d1e69441ac5ec799d); 175 work blobs plus 8 integration-only blobs.
+
+Retained paths: Git blob and SHA256
+Goal/FiniteTypeSyntax.lean
+  dfba8f5d5c9723763873b7f0b8d9795b747b70be
+  a9b1c9faa7ceff30e38769f949a3fb47183979b5e4bd945dbb61941d6b236984
+Goal/ApplyPrincipal.lean
+  d39694f01e9a11a45e50d3d2516e6be67bdb5bbd
+  b43e10a60244051a43d69b2f72010ab444d32faf534a8dea10c19a241b725b26
+Goal/ProjectionGraph.lean
+  ad46dc8d62c69f972e88829686827994878007cc
+  ed3f99b0296d0fa584f4836bbda70761d2fcf74687092c01df4e82c12e0467af
+Goal/LexicalWitness.lean
+  4bf2dcfcdcbb036db3ab270a8d8a40d57f6d9455
+  05eb7196b95e9f6a8c890bbaaac886fd487f44e6ac2dfdc574c6c290e426cfa6
+
+Frozen file SHA256:
+Goal/Spec.lean   f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+Goal/Main.lean   34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+lakefile.toml    f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+lean-toolchain   ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Existing goal/Goal/Main.lean:11 sorry remains. No new sorry, axiom, or native_decide.
+
+Exact verification commands from goal/:
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.SharedSourceChecksC711 Goal.ApplyPrincipal
+  exit 0, 107 jobs. Final focused log SHA256 8d00fa8d2868b3dfc647e21da365afab92c117e522bfaf5884fb00ab687400d1
+  lake env lean -j 1 --trust=0 -DwarningAsError=true <file>
+  Applied individually to the changed source files, plus Impl, Main, Smoke, and the local controls.
+  No whole-repo lake build or verify-lean.sh (reserved for the reviewer).
+  No independent reexecution of the historical Yulang2 oracle.
+
+I-150 and I-152 fixed replay:
+  inputs.json Git blob 9caf3c28af549654f11abaf659d528d41b3bdc7d
+  inputs.json SHA256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean Git blob fc97ddb8092729b973defaa36a790e9ac05e7fba
+  Replay.lean and exact return harness, strict --run in five chunks each, exit 0.
+  cmp against C771: all exit 0.
+    2818 diagnostic rows: f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3
+    2818 exact public returns: ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+     198 no-emission rows: edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  Replacement corpus pinned by I-152. Counts not compared with unpinned old C750 input rows.
+
+Additional experiments:
+  6,144 actual AST/env combinations, eight strict runtime chunks.
+  1,636 cases with unread direct graph, sound new nested observation,
+  old signed checker some false, old public rejection. F's generalized
+  proof stops before that signed check. Runtime cohort, not 1,636 individual
+  kernel proofs. Sorted comparison SHA256 abda075b3a05f546542b13a4311b0c9f17254a7ed782d8219fbc7b9518d7787a.
+  One actual generator obstruction and its declarative untypability are kernel-checked.
+  1,536 constructed packet shapes: 1,524 nested certificates; 1,398 had
+  unread direct graph and old signed false. No non-identical final answers claimed.
+  320 other constructed shape packets: 109 newly admitted by the structural
+  signed grammar (29 positive, 80 negative in runtime checking); Lean verifies
+  an explicit finite model for one positive packet without using solver success.
+  Model proof uses constant all-any assignment on packet 0,0,2, not public syntax.
+  Concrete bounded and annotation value lets have independent declaration proofs
+  and actual public principal results, strict exit 0.
+
+Projection width tests:
+  Synthetic same-payload sharing: before raw and cert both fail from width 127;
+  final exact verification of original constraints succeeds at width 120,126,
+  127,128,129,192,256,384,512. Width 512 root node count 1,029.
+  Any written width theorem for the immediate shape, and an independent
+  inhabitation theorem for the shared synthetic family, checked in Lean.
+  Actual AST with computed let: at widths 127,128,130,
+  old raw plan missing and old checked fallback present; final raw plan
+  and original bound verification both pass. Public success unchanged.
+  Executable dependency and remaining horizon measurements below.
+
+
+[Lean kernel audit — strict exit 0]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.RootProbe.path_constant_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedPressure.RootProbe.packet_nested_clash_refutes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.written_path_clash_refutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.signed_written_grammar_decides' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_mixed_lambda_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_value_let_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.shape_ready_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ProjectionGraph.shape_has_written_size' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ProjectionGraph.CertifiedExpansion.uncapped_plan_subsumes_cert' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.LexicalWitness.certified_nested_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+[Constructive and syntactic source controls]
+
+actual exit=0
+'SourceAudit772.actual_source_obstruction' depends on axioms: [propext, Quot.sound]
+'SourceAudit772.actual_source_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+let-proof exit=0
+"rhs 3,2; annotation=false, bodyPlain=true, bodyReady=some (true, false, false, true), public=true"
+"rhs 1,0; annotation=true, bodyPlain=true, bodyReady=some (true, false, false, true), public=true"
+'ValueLetControls772.value_body_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ValueLetControls772.actual_let_public_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ValueLetControls772.ann_let_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ValueLetControls772.ann_let_public_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+p-proof exit=0
+'ProjectedWidth772.any_written_width' depends on axioms: [propext, Quot.sound]
+'ProjectedWidth772.shared_width_is_typable' depends on axioms: [propext, Quot.sound]
+
+[Projection proposal and original verification — strict --run]
+PROJ,120,raw=true,fall=true,root=(some 245),child=(some 242),witnessRoute=true,verified=true
+PROJ,126,raw=true,fall=true,root=(some 257),child=(some 254),witnessRoute=true,verified=true
+PROJ,127,raw=true,fall=true,root=(some 259),child=(some 256),witnessRoute=true,verified=true
+PROJ,128,raw=true,fall=true,root=(some 261),child=(some 258),witnessRoute=true,verified=true
+PROJ,129,raw=true,fall=true,root=(some 263),child=(some 260),witnessRoute=true,verified=true
+PROJ,192,raw=true,fall=true,root=(some 389),child=(some 386),witnessRoute=true,verified=true
+PROJ,256,raw=true,fall=true,root=(some 517),child=(some 514),witnessRoute=true,verified=true
+PROJ,384,raw=true,fall=true,root=(some 773),child=(some 770),witnessRoute=true,verified=true
+PROJ,512,raw=true,fall=true,root=(some 1029),child=(some 1026),witnessRoute=true,verified=true
+
+[Projection on actual emitted AST]
+WIDTH,4
+mixed
+PACKET,15,10,edges=8,shared=true
+PLAN,true,exact=true
+PUBLIC,true
+WIDTH,32
+mixed
+PACKET,99,66,edges=64,shared=true
+PLAN,true,exact=true
+PUBLIC,true
+WIDTH,126
+mixed
+PACKET,381,254,edges=252,shared=true
+PLAN,true,exact=true
+PUBLIC,true
+WIDTH,127
+mixed
+PACKET,384,256,edges=254,shared=true
+PLAN,true,exact=true
+PUBLIC,true
+WIDTH,128
+mixed
+PACKET,387,258,edges=256,shared=true
+PLAN,true,exact=true
+PUBLIC,true
+WIDTH,130
+mixed
+PACKET,393,262,edges=260,shared=true
+PLAN,true,exact=true
+PUBLIC,true
+
+[Named executable dependency audit]
+executable candidate closure: 3871
+REACH Yulang.Goal.ProjectionGraph.shape true
+REACH Yulang.Goal.ProjectionGraph.CertifiedExpansion.certNext false
+REACH Yulang.Goal.ProjectionGraph.CertifiedExpansion.oldOrCertPlan false
+REACH Yulang.Goal.ProjectionGraph.CertifiedExpansion.certPlan false
+REACH Yulang.Goal.FiniteRecordNetwork.GroundHorizon.inputWitness true
+REACH Yulang.Goal.GraphNormalize.saturate false
+NUMERIC Yulang.Goal.FiniteRecordNetwork.GroundHorizon.inputWitness [4]
+
+[Remaining grounded horizon boundary]
+'HorizonBoundary772.cycle_missing_type_stabilization_certificate' depends on axioms: [propext, Quot.sound]
+'HorizonBoundary772.cycle_finite_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+(some true, none, some true, some true)
+
+Final strict source log digests (both exit 0):
+FiniteTypeSyntax 98e1a963b139820432f8882cb6d9d51d6fb8c734d6902f309138404a16734e15
+ProjectionGraph 978fdb36dc72b7d891af740fc4fbdc64f6daabab652e31bfed84e405d1a71ec0
