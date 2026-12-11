@@ -7103,3 +7103,591 @@ theorem recognized_model_accepted (s : Scheme) (seen : recognized s = true)
 
 end Yulang.Goal.OpenOutputTrace
 
+
+namespace Yulang.Goal.FiniteRecordNetwork.NeutralMeasure
+
+private theorem member_flatten_size (d q : Demand) (mem : q ∈ flattenNeeds d) :
+    GroundCheck.nodeCount q ≤ GroundCheck.nodeCount d := by
+  cases dd : d with
+  | inter a b =>
+    simp only [dd,flattenNeeds,List.mem_append] at mem
+    rcases mem with l | r
+    · have less := member_flatten_size a q l
+      simp only [GroundCheck.nodeCount]
+      omega
+    · have less := member_flatten_size b q r
+      simp only [GroundCheck.nodeCount]
+      omega
+  | any => simp [dd,flattenNeeds] at mem
+  | _ =>
+    simp [dd,flattenNeeds] at mem
+    subst q
+    exact Nat.le_refl _
+termination_by sizeOf d
+decreasing_by all_goals rw [dd] <;> simp_wf <;> omega
+
+private theorem child_size (d q : Demand) (label : Nat)
+    (seen : fieldNeeds label d = some q) : GroundCheck.nodeCount q < GroundCheck.nodeCount d := by
+  cases d <;> simp [fieldNeeds] at seen
+  rename_i fields
+  have lt := GroundCheck.fieldNodeCount fields label q seen
+  simp only [GroundCheck.nodeCount]
+  omega
+
+private theorem fields_congr (a b : Nat → MonoTy) (ls : List Nat)
+    (seen : ∀ i ∈ ls, a i = b i) : fields a ls = fields b ls := by
+  induction ls with
+  | nil => rfl
+  | cons key rest ih =>
+    change RecordTy.cons key (a key) (fields a rest) =
+      RecordTy.cons key (b key) (fields b rest)
+    rw [seen key List.mem_cons_self, ih (fun i hi => seen i (List.mem_cons_of_mem _ hi))]
+
+/-- This argument concerns the actual neutral producer used by the old
+ground-call fallback, not a new recognition routine. After input demand
+size, further fuel cannot change its output. -/
+theorem buildNeutral_stable (f : Nat) :
+    ∀ g (ds : List Demand), 0 < f → 0 < g →
+      (∀ d ∈ ds, GroundCheck.nodeCount d + 1 < f ∧ GroundCheck.nodeCount d + 1 < g) →
+      buildNeutral f ds = buildNeutral g ds := by
+  induction f using Nat.strongRecOn with
+  | ind f ih =>
+    intro g ds posf posg enough
+    cases f with
+    | zero => omega
+    | succ k =>
+      cases g with
+      | zero => omega
+      | succ j =>
+        simp only [buildNeutral]
+        cases seen : ds.flatMap flattenNeeds with
+        | nil => rfl
+        | cons d tail =>
+          dsimp only
+          by_cases records : allRecords (d::tail) = true
+          · simp only [ite_eq_left records,Ty.record.injEq]
+            apply fields_congr
+            intro label _
+            have len : ∀ v ∈ d::tail, ∃ old ∈ ds, GroundCheck.nodeCount v ≤ GroundCheck.nodeCount old := by
+              intro v vm
+              rw [←seen] at vm
+              obtain ⟨old,mem,there⟩ := List.mem_flatMap.mp vm
+              exact ⟨old,mem,member_flatten_size old v there⟩
+            obtain ⟨origin,hm,rel⟩ := len d List.mem_cons_self
+            obtain ⟨left,right⟩ := enough origin hm
+            apply ih k (by omega) j _ (by omega) (by omega)
+            intro q qm
+            obtain ⟨v,vm,gets⟩ := List.mem_filterMap.mp qm
+            have smaller := child_size v q label gets
+            obtain ⟨parent,pm,above⟩ := len v vm
+            obtain ⟨lo,hi⟩ := enough parent pm
+            exact ⟨by omega,by omega⟩
+          · simp [records]
+
+end Yulang.Goal.FiniteRecordNetwork.NeutralMeasure
+
+
+namespace Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+open NeutralMeasure
+
+private abbrev Scope (n : Nat) := List (Fin n)
+private abbrev Arcs (n : Nat) := Fin n → List ((Nat ⊕ MonoTy) × Fin n)
+private abbrev Ends (n : Nat) := Fin n → List Demand
+
+private inductive Sketch (n : Nat)
+  | atom (ty : MonoTy)
+  | record (rows : List (Nat × Scope n))
+  | arrow (arg : Demand) (target : Scope n)
+
+private def rowsAt {n : Nat} (f : Scope n → MonoTy) :
+    List (Nat × Scope n) → RecordTy Empty .producer
+  | [] => .nil
+  | (label,scope)::tail => .cons label (f scope) (rowsAt f tail)
+
+private def Sketch.eval {n : Nat} (f : Scope n → MonoTy) : Sketch n → MonoTy
+  | .atom t => t
+  | .record rows => .record (rowsAt f rows)
+  | .arrow d s => .arrow d (f s)
+
+private def fieldsAt {n : Nat} (steps : List (OutputArc n)) (label : Nat) : Scope n :=
+  steps.filterMap fun (f,i) => if f = .inl label then some i else none
+
+private def tags {n : Nat} (steps : List (OutputArc n)) : List Nat :=
+  (steps.filterMap (fun (e,_) => e.getLeft?)).eraseDups
+
+private def callsAt {n : Nat} (steps : List (OutputArc n)) : List (MonoTy × Fin n) :=
+  steps.filterMap (fun (e,i) => e.getRight?.map (fun input => (input,i)))
+
+private def sketchFrom {n : Nat} (steps : List (OutputArc n)) (fields : List Nat)
+    (calls : List (MonoTy × Fin n)) : Sketch n :=
+  if calls.isEmpty then
+    if fields.isEmpty then .atom .any else .record (fields.map (fun l => (l,fieldsAt steps l)))
+  else if !fields.isEmpty then .atom .never
+  else
+    match calls with
+    | [] => .atom .any
+    | (arg,_)::tail =>
+      match commonCallDemand arg (tail.map Prod.fst) with
+      | none => .atom .never
+      | some demand => .arrow demand (calls.map Prod.snd)
+
+private def sketch {n : Nat} (steps : List (OutputArc n)) : Sketch n :=
+  sketchFrom steps (tags steps) (callsAt steps)
+
+private theorem rowsAt_exact {n : Nat} (steps : List (OutputArc n)) (f : Scope n → MonoTy)
+    (ls : List Nat) :
+    rowsAt f (ls.map fun l => (l,fieldsAt steps l)) =
+      ls.foldr (fun l tail => .cons l (f (fieldsAt steps l)) tail) .nil := by
+  induction ls with
+  | nil => rfl
+  | cons l ls ih => simp only [List.map_cons,rowsAt,List.foldr_cons,ih]
+
+private def finish {n : Nat} (k : Nat) (steps : List (OutputArc n))
+    (leaves : List Demand) (shape : MonoTy) : MonoTy :=
+  if leaves.isEmpty then shape
+  else if steps.isEmpty then buildNeutral (k+1) leaves
+  else buildNeutral (2*k+4) (PolarView.demandView shape :: leaves)
+
+private def oldShapeFrom {n : Nat} (steps : List (OutputArc n)) (child : Scope n → MonoTy)
+    (fields : List Nat) (calls : List (MonoTy × Fin n)) : MonoTy :=
+  if calls.isEmpty then
+    if fields.isEmpty then .any else
+      .record (fields.foldr (fun l tail => .cons l (child (fieldsAt steps l)) tail) .nil)
+  else if !fields.isEmpty then .never
+  else
+    match calls with
+    | [] => .any
+    | (arg,_)::tail =>
+      match commonCallDemand arg (tail.map Prod.fst) with
+      | none => .never
+      | some demand => .arrow demand (child (calls.map Prod.snd))
+
+private def oldShape {n : Nat} (steps : List (OutputArc n)) (child : Scope n → MonoTy) : MonoTy :=
+  oldShapeFrom steps child (tags steps) (callsAt steps)
+
+private theorem sketch_from_exact {n : Nat} (steps : List (OutputArc n)) (child : Scope n → MonoTy)
+    (ls : List Nat) (calls : List (MonoTy × Fin n)) :
+    oldShapeFrom steps child ls calls = (sketchFrom steps ls calls).eval child := by
+  cases ls with
+  | nil =>
+    cases calls with
+    | nil => rfl
+    | cons hd tl =>
+      rcases hd with ⟨arg,i⟩
+      cases proof : commonCallDemand arg (tl.map Prod.fst) <;>
+        simp [oldShapeFrom,sketchFrom,Sketch.eval,proof]
+  | cons a tail =>
+    cases calls with
+    | nil =>
+      exact congrArg (Ty.record (p := .producer)) (rowsAt_exact steps child (a::tail)).symm
+    | cons hd tl => rfl
+
+private theorem sketch_eval_exact {n : Nat} (steps : List (OutputArc n)) (child : Scope n → MonoTy) :
+    oldShape steps child = (sketch steps).eval child := sketch_from_exact _ _ _ _
+
+private theorem closedProofTree_split {n : Nat} (e : Arcs n) (l : Ends n) (k : Nat) (s : Scope n) :
+    closedProofTree e l (k+1) s =
+      finish k (s.flatMap e) (s.flatMap l)
+        ((sketch (s.flatMap e)).eval (closedProofTree e l k)) := by
+  change finish k (s.flatMap e) (s.flatMap l) (oldShape (s.flatMap e) (closedProofTree e l k)) = _
+  rw [sketch_eval_exact]
+
+private structure Certificate {n : Nat} (e : Arcs n) (l : Ends n) (s : Scope n) where
+  ty : MonoTy
+  cutoff : Nat
+  stable : ∀ f, cutoff ≤ f → closedProofTree e l f s = ty
+
+private structure ShapeCert {n : Nat} (e : Arcs n) (l : Ends n) (p : Sketch n) where
+  ty : MonoTy
+  cutoff : Nat
+  stable : ∀ f, cutoff ≤ f → p.eval (closedProofTree e l f) = ty
+
+private structure RowCert {n : Nat} (e : Arcs n) (l : Ends n) (s : List (Nat × Scope n)) where
+  row : RecordTy Empty .producer
+  cutoff : Nat
+  stable : ∀ f, cutoff ≤ f → rowsAt (closedProofTree e l f) s = row
+
+private def rollRows {n : Nat} {e : Arcs n} {l : Ends n}
+    (child : ∀ s, Option (Certificate e l s)) :
+    (rs : List (Nat × Scope n)) → Option (RowCert e l rs)
+  | [] => some ⟨.nil,0,by intros; rfl⟩
+  | (label,sub)::rest => do
+    let here ← child sub
+    let later ← rollRows child rest
+    pure ⟨.cons label here.ty later.row, max here.cutoff later.cutoff, by
+      intro f ready
+      have a : here.cutoff ≤ f := Nat.le_trans (Nat.le_max_left _ _) ready
+      have b : later.cutoff ≤ f := Nat.le_trans (Nat.le_max_right _ _) ready
+      rw [rowsAt,here.stable _ a,later.stable _ b]⟩
+
+private def rollShape {n : Nat} {e : Arcs n} {l : Ends n}
+    (child : ∀ s, Option (Certificate e l s)) :
+    (p : Sketch n) → Option (ShapeCert e l p)
+  | .atom t => some ⟨t,0,by intros; rfl⟩
+  | .record s => do
+    let rows ← rollRows child s
+    pure ⟨.record rows.row,rows.cutoff,by
+      intro f h
+      rw [Sketch.eval,rows.stable _ h]⟩
+  | .arrow d s => do
+    let sub ← child s
+    pure ⟨.arrow d sub.ty,sub.cutoff,by
+      intro f h
+      rw [Sketch.eval,sub.stable _ h]⟩
+
+private def demandCut (ds : List Demand) : Nat := 2 + (ds.map GroundCheck.nodeCount).sum
+
+private theorem member_le_sum {A : Type} (f : A → Nat) (xs : List A) (x : A) (h : x ∈ xs) :
+    f x ≤ (xs.map f).sum := by
+  induction xs with
+  | nil => cases h
+  | cons i rest ih =>
+    rcases List.mem_cons.mp h with rfl | inTail
+    · simp
+    · have small := ih inTail
+      simp only [List.map_cons,List.sum_cons]
+      omega
+
+private theorem demandCut_pos (ds : List Demand) : 0 < demandCut ds := by
+  unfold demandCut
+  omega
+
+private theorem demandCut_member (ds : List Demand) (d : Demand) (h : d ∈ ds) :
+    GroundCheck.nodeCount d + 1 < demandCut ds := by
+  have le := member_le_sum GroundCheck.nodeCount ds d h
+  unfold demandCut
+  omega
+
+private theorem neutralCut_stable (ds : List Demand) (f : Nat) (enough : demandCut ds ≤ f) :
+    buildNeutral f ds = buildNeutral (demandCut ds) ds := by
+  apply buildNeutral_stable
+  · have h := demandCut_pos ds
+    omega
+  · exact demandCut_pos ds
+  · intro d h
+    have small := demandCut_member ds d h
+    exact ⟨by omega,small⟩
+
+private def closeCertificate {n : Nat} {e : Arcs n} {l : Ends n}
+    (s : Scope n) (cs : ShapeCert e l (sketch (s.flatMap e))) : Certificate e l s :=
+  let ends := s.flatMap l
+  let ds := if (s.flatMap e).isEmpty then ends else PolarView.demandView cs.ty :: ends
+  let last := demandCut ds
+  let output := if ends.isEmpty then cs.ty else buildNeutral last ds
+  let cut := if ends.isEmpty then cs.cutoff+1 else max (cs.cutoff+1) last
+  ⟨output,cut,by
+    intro f enough
+    have r₁ : cs.cutoff+1 ≤ f := by
+      by_cases empty : ends.isEmpty = true
+      · simpa [cut,empty] using enough
+      · exact Nat.le_trans (Nat.le_max_left _ _) (by simpa [cut,empty] using enough)
+    cases f with
+    | zero => omega
+    | succ k =>
+      have sub : cs.cutoff ≤ k := by omega
+      have pretty := cs.stable _ sub
+      rw [closedProofTree_split,pretty]
+      by_cases empty : ends.isEmpty = true
+      · simp [output,finish,ends,empty]
+      · have comp : max (cs.cutoff+1) last ≤ k+1 := by simpa [cut,empty] using enough
+        have r₂ := Nat.le_trans (Nat.le_max_right (cs.cutoff+1) last) comp
+        by_cases terminal : (s.flatMap e).isEmpty = true
+        · have ample : demandCut ends ≤ k+1 := by
+            simpa [last,ds,terminal] using r₂
+          simpa [output,ds,last,finish,ends,empty,terminal] using neutralCut_stable ends _ ample
+        · have ample : demandCut (PolarView.demandView cs.ty::ends) ≤ 2*k+4 := by
+            have known : demandCut (PolarView.demandView cs.ty::ends) ≤ k+1 := by
+              simpa [last,ds,terminal] using r₂
+            omega
+          simpa [output,ds,last,finish,ends,empty,terminal] using
+            neutralCut_stable (PolarView.demandView cs.ty::ends) _ ample⟩
+
+private def emptyCertificate {n : Nat} (e : Arcs n) (l : Ends n) : Certificate e l [] :=
+  ⟨.any,1,by
+    intro f enough
+    cases f with
+    | zero => omega
+    | succ k => rfl⟩
+
+private def stableAt {n : Nat} (e : Arcs n) (l : Ends n) :
+    Nat → (s : Scope n) → Option (Certificate e l s)
+  | 0,[] => some (emptyCertificate e l)
+  | 0,_::_ => none
+  | k+1,s => (rollShape (stableAt e l k) (sketch (s.flatMap e))).map (closeCertificate s)
+
+end Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+
+namespace Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+
+private structure CutOn {n : Nat} (e : Arcs n) (l : Ends n) (is : Scope n) where
+  cutoff : Nat
+  stable : ∀ i ∈ is, ∀ f g, cutoff ≤ f → cutoff ≤ g →
+    closedProofTree e l f [i] = closedProofTree e l g [i]
+
+private def cutMany {n : Nat} (e : Arcs n) (l : Ends n) (pass : Nat) :
+    (is : Scope n) → Option (CutOn e l is)
+  | [] => some ⟨0, by simp⟩
+  | i::tail => do
+    let h ← stableAt e l pass [i]
+    let t ← cutMany e l pass tail
+    pure ⟨max h.cutoff t.cutoff,by
+      intro j mem f g hf hg
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact (h.stable _ (Nat.le_trans (Nat.le_max_left _ _) hf)).trans
+           (h.stable _ (Nat.le_trans (Nat.le_max_left _ _) hg)).symm
+      · exact t.stable j later f g
+          (Nat.le_trans (Nat.le_max_right _ _) hf) (Nat.le_trans (Nat.le_max_right _ _) hg)⟩
+
+private def groundArcs (s : Scheme) : Arcs s.parameters :=
+  mixedOutputEdges (s.bounds.filterMap decode) (s.bounds.filterMap readCallArc)
+
+private def groundEnds (s : Scheme) : Ends s.parameters :=
+  closedNeeds (s.bounds.filterMap decode) (s.bounds.filterMap terminal)
+
+/-- A stable tail cutoff for the old candidate family, when the written
+mixed output paths admit finite bottom-up certificates. -/
+def inputCutoff (s : Scheme) : Option Nat :=
+  (cutMany (groundArcs s) (groundEnds s) (s.parameters+1) (List.finRange s.parameters)).map CutOn.cutoff
+
+theorem input_cutoff_stable (s : Scheme) (cut : Nat) (ok : inputCutoff s = some cut)
+    (f g : Nat) (hf : cut ≤ f) (hg : cut ≤ g) : groundCallWitness s f = groundCallWitness s g := by
+  cases actual : cutMany (groundArcs s) (groundEnds s) (s.parameters+1) (List.finRange s.parameters) with
+  | none => simp [inputCutoff,actual] at ok
+  | some bound =>
+    have sameCut : bound.cutoff = cut := by simpa [inputCutoff,actual] using ok
+    subst cut
+    unfold groundCallWitness
+    apply congrArg (verifiesOriginal s)
+    funext p i
+    have same := bound.stable i (by simp) f g hf hg
+    unfold groundArcs groundEnds at same
+    cases p with
+    | producer => simpa [tryPairedGroundModel] using same
+    | demand => simpa [tryPairedGroundModel] using congrArg PolarView.demandView same
+
+private def witnessBelow (s : Scheme) : Nat → Bool
+  | 0 => false
+  | k+1 => groundCallWitness s k || witnessBelow s k
+
+private theorem witness_below_exact (s : Scheme) (k : Nat) :
+    witnessBelow s k = true ↔ ∃ f, f < k ∧ groundCallWitness s f = true := by
+  induction k with
+  | zero => simp [witnessBelow]
+  | succ k ih =>
+    rw [witnessBelow,Bool.or_eq_true_iff,ih]
+    constructor
+    · rintro (last | ⟨f,lt,early⟩)
+      · exact ⟨k,by omega,last⟩
+      · exact ⟨f,by omega,early⟩
+    · rintro ⟨f,lt,hit⟩
+      by_cases edge : f = k
+      · exact .inl (edge ▸ hit)
+      · exact .inr ⟨f,by omega,hit⟩
+
+/-- Preserve the previous trial order for fast successes. On a certified
+graph the extra range is not an arbitrary size limit: it exhausts the
+previous candidate family. For unsupported graphs the former behavior
+is preserved, not described as a decision of satisfiability. -/
+def inputWitness (s : Scheme) : Bool :=
+  ([2,3,4,1] : List Nat).any (groundCallWitness s) ||
+    (inputCutoff s).any (fun cut =>
+      groundCallWitness s cut || witnessBelow s cut)
+
+theorem input_witness_previous (s : Scheme)
+    (old : ([2,3,4,1] : List Nat).any (groundCallWitness s) = true) :
+    inputWitness s = true := by simp [inputWitness,old]
+
+theorem input_witness_without_certificate (s : Scheme) (unsupported : inputCutoff s = none) :
+    inputWitness s = ([2,3,4,1] : List Nat).any (groundCallWitness s) := by
+  simp [inputWitness,unsupported]
+
+theorem input_witness_of_some (s : Scheme) (yes : inputWitness s = true) :
+    ∃ f, groundCallWitness s f = true := by
+  rcases Bool.or_eq_true_iff.mp yes with old | more
+  · obtain ⟨f,_,checked⟩ := List.any_eq_true.mp old
+    exact ⟨f,checked⟩
+  · cases known : inputCutoff s with
+    | none => simp [known] at more
+    | some cut =>
+      simp only [known,Option.any_some,Bool.or_eq_true] at more
+      rcases more with last | earlier
+      · exact ⟨cut,last⟩
+      · obtain ⟨f,_,check⟩ := (witness_below_exact s cut).mp earlier
+        exact ⟨f,check⟩
+
+theorem input_witness_sound (s : Scheme) (yes : inputWitness s = true) : ∃ t, s.Instance t := by
+  obtain ⟨f,check⟩ := input_witness_of_some s yes
+  exact ground_call_witness_sound s f check
+
+theorem input_witness_exact_family (s : Scheme) (cap : Nat) (existsTail : inputCutoff s = some cap) :
+    inputWitness s = true ↔ ∃ f, groundCallWitness s f = true := by
+  refine ⟨input_witness_of_some s,?_⟩
+  rintro ⟨f,trueAt⟩
+  have good : groundCallWitness s cap = true ∨ witnessBelow s cap = true := by
+    by_cases earlier : f < cap
+    · exact .inr ((witness_below_exact s cap).mpr ⟨f,earlier,trueAt⟩)
+    · have swapped := input_cutoff_stable s cap existsTail cap f (Nat.le_refl _) (Nat.le_of_not_gt earlier)
+      exact .inl (swapped.trans trueAt)
+  exact Bool.or_eq_true_iff.mpr (.inr (by simpa only [existsTail,Option.any_some,Bool.or_eq_true] using good))
+
+end Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+
+namespace Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+
+private def Sketch.AllChildren {n : Nat} (p : Sketch n) (q : Scope n → Prop) : Prop :=
+  match p with
+  | .atom _ => True
+  | .record rs => ∀ r ∈ rs, q r.2
+  | .arrow _ target => q target
+
+private theorem rollRows_ready {n : Nat} {e : Arcs n} {l : Ends n}
+    (child : ∀ s, Option (Certificate e l s)) (rs : List (Nat × Scope n))
+    (good : ∀ r ∈ rs, (child r.2).isSome = true) :
+    (rollRows child rs).isSome = true := by
+  induction rs with
+  | nil => rfl
+  | cons row tail ih =>
+    obtain ⟨label,s⟩ := row
+    have hd := good (label,s) List.mem_cons_self
+    have tl := ih (fun a ha => good a (List.mem_cons_of_mem _ ha))
+    cases ch : child s with
+    | none => simp [ch] at hd
+    | some x =>
+      cases more : rollRows child tail with
+      | none => simp [more] at tl
+      | some v => simp [rollRows,ch,more]
+
+private theorem rollShape_ready {n : Nat} {e : Arcs n} {l : Ends n}
+    (child : ∀ s, Option (Certificate e l s)) (p : Sketch n)
+    (good : p.AllChildren (fun s => (child s).isSome = true)) :
+    (rollShape child p).isSome = true := by
+  cases p with
+  | atom => rfl
+  | record rs =>
+    have ready := rollRows_ready child rs good
+    cases built : rollRows child rs with
+    | none => simp [built] at ready
+    | some j => simp [rollShape,built]
+  | arrow d s =>
+    cases done : child s with
+    | none => simp [Sketch.AllChildren,done] at good
+    | some x => simp [rollShape,done]
+
+private theorem fieldTarget {n : Nat} {steps : List (OutputArc n)} {j : Fin n} {label : Nat}
+    (belongs : j ∈ fieldsAt steps label) :
+    ∃ e ∈ steps, e.2 = j := by
+  obtain ⟨p,mem,eq⟩ := List.mem_filterMap.mp belongs
+  obtain ⟨arc,i⟩ := p
+  by_cases yes : arc = .inl label
+  · have eqi : i = j := by simpa [yes] using eq
+    exact ⟨(arc,i),mem,eqi⟩
+  · simp [yes] at eq
+
+private theorem callTarget {n : Nat} {steps : List (OutputArc n)} {j : Fin n}
+    (belongs : j ∈ (steps.filterMap (fun (e,i) => e.getRight?.map (fun v => (v,i)))).map Prod.snd) :
+    ∃ e ∈ steps, e.2 = j := by
+  obtain ⟨q,qm,ids⟩ := List.mem_map.mp belongs
+  obtain ⟨p,mem,eq⟩ := List.mem_filterMap.mp qm
+  obtain ⟨arc,i⟩ := p
+  cases arc with
+  | inl label => simp at eq
+  | inr arg =>
+    have eqLine : (arg,i) = q := by simpa using eq
+    subst q
+    exact ⟨(.inr arg,i),mem,ids⟩
+
+private theorem sketch_children {n : Nat} (steps : List (OutputArc n)) :
+    (sketch steps).AllChildren (fun s => ∀ i ∈ s, ∃ e ∈ steps, e.2 = i) := by
+  unfold sketch sketchFrom
+  split
+  · split
+    · trivial
+    · intro r rm i hi
+      obtain ⟨label,_,rfl⟩ := List.mem_map.mp rm
+      exact fieldTarget hi
+  · split
+    · trivial
+    · split
+      · trivial
+      · rename_i arg target tail _
+        split
+        · trivial
+        · intro i hi
+          exact callTarget (by simpa [callsAt] using hi)
+
+/-- The reified candidate control consumes one allocation rank per recursive
+call. A bounded rank on the authored mixed arcs makes the exact cutoff
+available; there is no independent maximum candidate size. -/
+private theorem stableAt_ranked {n : Nat} (e : Arcs n) (l : Ends n)
+    (rank : Fin n → Nat) (fall : ∀ i j, j ∈ e i → rank j.2 < rank i)
+    (fuel : Nat) (s : Scope n) (covers : ∀ i ∈ s, rank i < fuel) :
+    (stableAt e l fuel s).isSome = true := by
+  induction fuel generalizing s with
+  | zero =>
+    cases s with
+    | nil => rfl
+    | cons i tail =>
+      have zero := covers i List.mem_cons_self
+      omega
+  | succ k ih =>
+    unfold stableAt
+    have succeeds := rollShape_ready (stableAt e l k) (sketch (s.flatMap e)) ?_
+    · cases read : rollShape (stableAt e l k) (sketch (s.flatMap e)) with
+      | none => simp [read] at succeeds
+      | some x => rfl
+    · have someChildren := sketch_children (s.flatMap e)
+      generalize plan : sketch (s.flatMap e) = p at *
+      cases p with
+      | atom => trivial
+      | record rows =>
+        intro row rowIn
+        apply ih
+        intro j jm
+        obtain ⟨out,found,eq⟩ := someChildren row rowIn j jm
+        obtain ⟨a,here,edge⟩ := List.mem_flatMap.mp found
+        have before := fall a out edge
+        have bound := covers a here
+        rw [eq] at before
+        omega
+      | arrow arg target =>
+        apply ih
+        intro j jm
+        obtain ⟨out,found,eq⟩ := someChildren j jm
+        obtain ⟨a,here,edge⟩ := List.mem_flatMap.mp found
+        have before := fall a out edge
+        have bound := covers a here
+        rw [eq] at before
+        omega
+
+private theorem cutMany_ready {n : Nat} (e : Arcs n) (l : Ends n) (fuel : Nat)
+    (is : Scope n) (ready : ∀ i ∈ is, (stableAt e l fuel [i]).isSome = true) :
+    (cutMany e l fuel is).isSome = true := by
+  induction is with
+  | nil => rfl
+  | cons j rest ih =>
+    have h := ready j List.mem_cons_self
+    have t := ih (fun i hi => ready i (List.mem_cons_of_mem _ hi))
+    cases head : stableAt e l fuel [j] with
+    | none => simp [head] at h
+    | some x =>
+      cases tail : cutMany e l fuel rest with
+      | none => simp [tail] at t
+      | some y => simp [cutMany,head,tail]
+
+theorem input_cutoff_of_ranked (s : Scheme) (rank : Fin s.parameters → Fin s.parameters)
+    (ordered : ∀ i j, j ∈ groundArcs s i → (rank j.2).val < (rank i).val) :
+    ∃ bound, inputCutoff s = some bound := by
+  have all := cutMany_ready (groundArcs s) (groundEnds s) (s.parameters+1)
+    (List.finRange s.parameters) (fun i _ =>
+      stableAt_ranked _ _ (fun j => (rank j).val) ordered _ [i] (by
+        intro j hj
+        have eq : j = i := List.mem_singleton.mp hj
+        subst j
+        have bound := (rank i).isLt
+        omega))
+  cases h : cutMany (groundArcs s) (groundEnds s) (s.parameters+1) (List.finRange s.parameters) with
+  | none => simp [h] at all
+  | some cut => exact ⟨cut.cutoff,by simp [inputCutoff,h]⟩
+
+end Yulang.Goal.FiniteRecordNetwork.GroundHorizon
+

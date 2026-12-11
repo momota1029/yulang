@@ -1633,15 +1633,22 @@ private theorem old_residual_exact (s : Scheme) (answer : Bool)
         fun model => False.elim (FiniteGraphPacket.negative_impossibility _ tried model)⟩
     | true => exact ⟨fun _ => FiniteGraphPacket.positive_model _ tried, fun _ => rfl⟩
 
-private def legacyGroundedPacketDecision (grounded : Scheme) : Option Bool :=
+private def groundedPacketWith (witness : Scheme → Bool) (grounded : Scheme) : Option Bool :=
   if !FiniteRecordNetwork.hasGroundCallArc grounded then none
   else if !FiniteRecordNetwork.groundCallScan grounded then some false
-  else if ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness grounded)
-    then some true else none
+  else if witness grounded then some true else none
 
-private theorem legacy_grounded_packet_exact (s : Scheme) (answer : Bool)
-    (got : legacyGroundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
-  unfold legacyGroundedPacketDecision at got
+private def legacyGroundedPacketDecision (s : Scheme) : Option Bool :=
+  groundedPacketWith (fun x => ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness x)) s
+
+private def measuredGroundedPacketDecision (s : Scheme) : Option Bool :=
+  groundedPacketWith FiniteRecordNetwork.GroundHorizon.inputWitness s
+
+private theorem grounded_with_exact (witness : Scheme → Bool)
+    (sound : ∀ s, witness s = true → ∃ t, s.Instance t)
+    (s : Scheme) (answer : Bool)
+    (got : groundedPacketWith witness s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  unfold groundedPacketWith at got
   split at got
   · contradiction
   · split at got
@@ -1656,24 +1663,50 @@ private theorem legacy_grounded_packet_exact (s : Scheme) (answer : Bool)
       · rename_i pass
         have same : true = answer := Option.some.inj got
         subst answer
-        refine ⟨fun _ => ?_,fun _ => rfl⟩
-        obtain ⟨fuel,_,witness⟩ := List.any_eq_true.mp pass
-        exact FiniteRecordNetwork.ground_call_witness_sound _ fuel witness
+        exact ⟨fun _ => sound s pass,fun _ => rfl⟩
       · contradiction
 
-/-- Apply the same canonical seed decision as the common solver to the
-grounded scheme. The old verified trials are retained only for schemes
-whose authored rows are not all read by that solver. -/
+private theorem legacy_grounded_packet_exact (s : Scheme) (answer : Bool)
+    (got : legacyGroundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
+  apply grounded_with_exact _ ?_ s answer got
+  intro s pass
+  obtain ⟨fuel,_,witness⟩ := List.any_eq_true.mp pass
+  exact FiniteRecordNetwork.ground_call_witness_sound _ fuel witness
+
+private theorem measured_grounded_packet_exact (s : Scheme) (answer : Bool)
+    (got : measuredGroundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t :=
+  grounded_with_exact _ FiniteRecordNetwork.GroundHorizon.input_witness_sound s answer got
+
+private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
+    (old : legacyGroundedPacketDecision s = some answer) :
+    measuredGroundedPacketDecision s = some answer := by
+  cases arc : FiniteRecordNetwork.hasGroundCallArc s with
+  | false => simp [legacyGroundedPacketDecision,groundedPacketWith,arc] at old
+  | true =>
+    cases scan : FiniteRecordNetwork.groundCallScan s with
+    | false =>
+      simpa [legacyGroundedPacketDecision,measuredGroundedPacketDecision,
+        groundedPacketWith,arc,scan] using old
+    | true =>
+      by_cases yes : ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness s) = true
+      · have live := FiniteRecordNetwork.GroundHorizon.input_witness_previous s yes
+        simpa [legacyGroundedPacketDecision,measuredGroundedPacketDecision,
+          groundedPacketWith,arc,scan,yes,live] using old
+      · simp [legacyGroundedPacketDecision,groundedPacketWith,arc,scan,yes] at old
+
+/-- Apply the same canonical seed decision as the common solver. For unread
+rows keep the original witness check, with an exact input-dependent cutoff
+when the grounded output paths have certificates. -/
 private def groundedPacketDecision (s : Scheme) : Option Bool :=
   if FiniteRecordNetwork.hasGroundCallArc s then
-    (FiniteRecordNetwork.checkCanonicalOutputs s).orElse (fun _ => legacyGroundedPacketDecision s)
+    (FiniteRecordNetwork.checkCanonicalOutputs s).orElse (fun _ => measuredGroundedPacketDecision s)
   else none
 
 private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
     (got : groundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
   by_cases arc : FiniteRecordNetwork.hasGroundCallArc s = true
   · cases canonical : FiniteRecordNetwork.checkCanonicalOutputs s with
-    | none => exact legacy_grounded_packet_exact s answer (by simpa [groundedPacketDecision,arc,canonical] using got)
+    | none => exact measured_grounded_packet_exact s answer (by simpa [groundedPacketDecision,arc,canonical] using got)
     | some v =>
       have same : v = answer := by simpa [groundedPacketDecision,arc,canonical] using got
       subst v
@@ -1685,9 +1718,9 @@ private theorem grounded_packet_preserves_verdict (s : Scheme) (b : Bool)
   have arc : FiniteRecordNetwork.hasGroundCallArc s = true := by
     cases seen : FiniteRecordNetwork.hasGroundCallArc s with
     | true => rfl
-    | false => simp [legacyGroundedPacketDecision,seen] at old
+    | false => simp [legacyGroundedPacketDecision,groundedPacketWith,seen] at old
   cases canonical : FiniteRecordNetwork.checkCanonicalOutputs s with
-  | none => simp [groundedPacketDecision,arc,canonical,old]
+  | none => simpa [groundedPacketDecision,arc,canonical] using measured_grounded_keeps s b old
   | some v =>
     have agree := (ConstraintLanguage.canonical_outputs_exact s v canonical).trans
       (legacy_grounded_packet_exact s b old).symm
