@@ -2679,6 +2679,153 @@ theorem canonical_reader_decides_original (s : Scheme)
   exact exists_congr (normalize_exact s)
 
 
+namespace VisibleOutput
+
+mutual
+def trimOut {A : Type} {p : Polarity} : Ty A p → Ty A p
+  | .arrow a r => .arrow a (trimOut r)
+  | .inter x y => .inter (trimOut x) (trimOut y)
+  | .record fs => .record (trimRows [] fs)
+  | t => t
+termination_by structural t => t
+
+def trimRows {A : Type} {p : Polarity} (seen : List Nat) : RecordTy A p → RecordTy A p
+  | .nil => .nil
+  | .cons l d fs =>
+    if l ∈ seen then trimRows seen fs
+    else .cons l (trimOut d) (trimRows (l::seen) fs)
+termination_by structural fs => fs
+end
+
+private theorem observe_cons {p : Polarity} (c : CastTable) (k l j : Nat)
+    (d : Ty Empty p) (fs : RecordTy Empty p) (q : Probe) :
+    Probe.holdsAt c k (.record (.cons l d fs)) (.field j q) ↔
+      if l = j then Probe.holdsAt c k d q else
+        Probe.holdsAt c k (.record fs) (.field j q) := by
+  rw [CastExtension.holds_field,CastExtension.holds_field]
+  by_cases h : l = j
+  · subst j
+    simp [CastExtension.fieldAt]
+  · simp [CastExtension.fieldAt,h]
+
+theorem trim_probes {A : Type} {p : Polarity} (t : Ty A p)
+    (assign : (p : Polarity) → A → Ty Empty p) :
+    ∀ (c : CastTable) (k : Nat) (q : Probe),
+      Probe.holdsAt c k ((trimOut t).subst assign) q ↔ Probe.holdsAt c k (t.subst assign) q := by
+  apply Ty.rec (motive_1 := fun _ t => ∀ c k q,
+     Probe.holdsAt c k ((trimOut t).subst assign) q ↔ Probe.holdsAt c k (t.subst assign) q)
+    (motive_2 := fun p fs => ∀ seen c k j q,
+      Probe.holdsAt c k (.record (p := p) ((trimRows seen fs).subst assign)) (.field j q) ↔
+      j ∉ seen ∧ Probe.holdsAt c k (.record (fs.subst assign)) (.field j q)) (t := t)
+  case param => intros; rfl
+  case int => intros; rfl
+  case bool => intros; rfl
+  case unit => intros; rfl
+  case never => intros; rfl
+  case any => intros; rfl
+  case union => intros; rfl
+  case nominal => intros; rfl
+  case arrow =>
+    intro pol a r ia ir c k q
+    cases q with
+    | call actual probe =>
+      cases k with
+      | zero =>
+        change (True ∧ Probe.holdsAt c 0 ((trimOut r).subst assign) probe) ↔
+          (True ∧ Probe.holdsAt c 0 (r.subst assign) probe)
+        exact and_congr Iff.rfl (ir c 0 probe)
+      | succ d =>
+        change ((∀ test, Probe.holdsAt CastTable.empty d (a.subst assign) test →
+          Probe.holdsAt c d actual test) ∧ Probe.holdsAt c (d+1) ((trimOut r).subst assign) probe) ↔
+          ((∀ test, Probe.holdsAt CastTable.empty d (a.subst assign) test →
+          Probe.holdsAt c d actual test) ∧ Probe.holdsAt c (d+1) (r.subst assign) probe)
+        exact and_congr Iff.rfl (ir c (d+1) probe)
+    | _ => cases k <;> rfl
+  case inter =>
+    intro a b ia ib c k q
+    simp only [trimOut,Ty.subst,Order.demand_inter_probes,ia,ib]
+  case record =>
+    intro pol fs ih c k q
+    cases q with
+    | field j probe => simpa [trimOut,Ty.subst] using ih [] c k j probe
+    | _ => cases k <;> rfl
+  case nil =>
+    intro seen c k j q
+    simp [trimRows,RecordTy.subst,CastExtension.holds_field,CastExtension.fieldAt]
+  case cons =>
+    intro pol l d fs head tail seen c k j q
+    by_cases visited : l ∈ seen
+    · by_cases same : l = j
+      · subst j
+        simp only [trimRows,visited,ite_true,tail,RecordTy.subst,observe_cons,not_true_eq_false,false_and]
+      · simp [trimRows,visited,tail,RecordTy.subst,observe_cons,same]
+    · by_cases same : l = j
+      · subst j
+        simp [trimRows,visited,RecordTy.subst,observe_cons,head]
+      · simp [trimRows,visited,tail,RecordTy.subst,observe_cons,same,Ne.symm same]
+
+theorem trim_rows_distinct_and_fresh {A : Type} {p : Polarity} (fs : RecordTy A p) :
+    ∀ used, (fieldsWritten (trimRows used fs)).Nodup ∧
+      ∀ l ∈ fieldsWritten (trimRows used fs), l ∉ used := by
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ fs => ∀ used, (fieldsWritten (trimRows used fs)).Nodup ∧
+        ∀ l ∈ fieldsWritten (trimRows used fs), l ∉ used) (t := fs)
+  case nil => intro used; simp [trimRows,fieldsWritten]
+  case cons =>
+    intro p label d fs _ tail used
+    by_cases visited : label ∈ used
+    · simpa [trimRows,visited] using tail used
+    · obtain ⟨distinct,fresh⟩ := tail (label::used)
+      simp only [trimRows,visited,ite_false,fieldsWritten,List.nodup_cons]
+      refine ⟨⟨fun found => fresh label found (by simp),distinct⟩,?_⟩
+      intro j usedJ
+      rcases List.mem_cons.mp usedJ with rfl | rest
+      · exact visited
+      · exact fun before => fresh j rest (List.mem_cons_of_mem _ before)
+  all_goals intros; exact True.intro
+
+private def bound {n : Nat} : Bound (Fin n) → Bound (Fin n)
+  | .accepts p d => .accepts p (trimOut d)
+  | b => b
+
+private theorem bound_preserves {n : Nat} (a : Lexical.Assignment n) (b : Bound (Fin n)) :
+    Apply.Holds a (bound b) ↔ Apply.Holds a b := by
+  cases b with
+  | subtype => rfl
+  | accepts p d =>
+    change Accepts CastTable.empty (p.subst a) ((trimOut d).subst a) ↔
+      Accepts CastTable.empty (p.subst a) (d.subst a)
+    constructor
+    · intro fits k q read
+      exact fits k q ((trim_probes d a CastTable.empty k q).mpr read)
+    · intro fits k q read
+      exact fits k q ((trim_probes d a CastTable.empty k q).mp read)
+
+def trimScheme (s : Scheme) : Scheme := ⟨s.parameters,s.bounds.map bound,s.body⟩
+
+/-- This is an exact change of written observations, not a change to
+record types stored in the returned scheme or in call inputs. -/
+theorem trim_scheme_instances (s : Scheme) (t : MonoTy) :
+    (trimScheme s).Instance t ↔ s.Instance t := by
+  constructor
+  · rintro ⟨a,agree,rows,found⟩
+    refine ⟨a,agree,?_,found⟩
+    intro b used
+    have valid : Apply.Holds a (bound b) := by
+      have done := rows (bound b) (List.mem_map.mpr ⟨b,used,rfl⟩)
+      cases b <;> exact done
+    have old := (bound_preserves a b).mp valid
+    cases b <;> exact old
+  · rintro ⟨a,agree,rows,found⟩
+    refine ⟨a,agree,?_,found⟩
+    intro b used
+    obtain ⟨old,mem,rfl⟩ := List.mem_map.mp used
+    have valid : Apply.Holds a old := by cases old <;> exact rows _ mem
+    have changed := (bound_preserves a old).mpr valid
+    cases old <;> exact changed
+
+end VisibleOutput
+
 private def expose (s : Scheme) : Scheme :=
   if Yulang.Goal.GraphNormalize.OutputIntersection.applicable s then
     Yulang.Goal.GraphNormalize.OutputIntersection.expand s
@@ -2689,6 +2836,11 @@ private theorem expose_exact (s : Scheme) (t : MonoTy) : (expose s).Instance t �
   split
   · exact Yulang.Goal.GraphNormalize.OutputIntersection.expand_same_instances _ _
   · exact Iff.rfl
+
+private def exposeOpen (s : Scheme) : Scheme := expose (VisibleOutput.trimScheme s)
+
+private theorem expose_open_exact (s : Scheme) (t : MonoTy) : (exposeOpen s).Instance t ↔ s.Instance t :=
+  (expose_exact _ _).trans (VisibleOutput.trim_scheme_instances _ _)
 
 /-- The existing exact graph solver only consumes the temporary normalized
 scheme; inference itself does not return the additional output slots. -/
@@ -2873,7 +3025,7 @@ open output nesting, use the same factoring and the existing native
 open graph scan. An unread packet still has no verdict here. -/
 def decideCanonical (s : Scheme) : Option Bool :=
   (decideClosed s).orElse (fun _ =>
-    let work := expose s
+    let work := exposeOpen s
     if openWorkNeeded work then
       nativeAfterFactor work
     else none)
@@ -2886,19 +3038,19 @@ theorem decide_canonical_exact (s : Scheme) (v : Bool) (seen : decideCanonical s
   | none =>
     simp only [decideCanonical,closed,Option.orElse_none] at seen
     split at seen
-    · exact (native_after_factor_exact _ _ seen).trans (exists_congr (expose_exact s))
+    · exact (native_after_factor_exact _ _ seen).trans (exists_congr (expose_open_exact s))
     · contradiction
 
 /-- A readable open normalization has a genuine finite answer without
 ground trials. No success is asserted for rows the existing reader rejects. -/
 theorem open_normal_decides_if_readable (s : Scheme)
-    (needed : openWorkNeeded (expose s) = true)
-    (readable : (OpenOutputTrace.readPacket (normalizeWithOpen (expose s))).isSome = true) :
+    (needed : openWorkNeeded (exposeOpen s) = true)
+    (readable : (OpenOutputTrace.readPacket (normalizeWithOpen (exposeOpen s))).isSome = true) :
     ∃ ans, decideCanonical s = some ans := by
   cases prior : decideClosed s with
   | some b => exact ⟨b,by simp [decideCanonical,prior]⟩
   | none =>
-    cases found : OpenOutputTrace.readPacket (normalizeWithOpen (expose s)) with
+    cases found : OpenOutputTrace.readPacket (normalizeWithOpen (exposeOpen s)) with
     | none => simp [found] at readable
     | some rows =>
       exact ⟨OpenOutputTrace.decideEdges rows,by simp [decideCanonical,prior,needed,nativeAfterFactor,OpenOutputTrace.decideOpenPacket,found]⟩
@@ -2906,8 +3058,8 @@ theorem open_normal_decides_if_readable (s : Scheme)
 /-- With real open nesting, native readability follows from the written
 row language, so an exact answer does not depend on a proposed witness. -/
 theorem open_language_decides (s : Scheme)
-    (needed : openWorkNeeded (expose s) = true)
-    (wellFormed : ∀ b ∈ (expose s).bounds, NativeRowClass b) :
+    (needed : openWorkNeeded (exposeOpen s) = true)
+    (wellFormed : ∀ b ∈ (exposeOpen s).bounds, NativeRowClass b) :
     ∃ v, decideCanonical s = some v ∧ (v = true ↔ ∃ t, s.Instance t) := by
   obtain ⟨v,read⟩ := open_normal_decides_if_readable s needed
     (normalized_native_is_readable _ wellFormed)
@@ -2943,25 +3095,25 @@ theorem native_row_language_iff {n : Nat} (b : Bound (Fin n)) :
 family. It emits another written packet, and readability of that packet
 is a syntax condition, separate from all model tests. -/
 def openLanguageCheck (s : Scheme) : Bool :=
-  let ready := expose s
+  let ready := exposeOpen s
   openWorkNeeded ready &&
     (ready.bounds.all nativeRowInLanguage ||
      (OpenOutputTrace.readPacket
        (ConstraintLanguage.prepareOutputDecision (normalizeWithOpen ready))).isSome)
 
 private theorem canonical_after_cut_if_readable (s : Scheme)
-    (needed : openWorkNeeded (expose s) = true)
+    (needed : openWorkNeeded (exposeOpen s) = true)
     (ready : (OpenOutputTrace.readPacket
-      (ConstraintLanguage.prepareOutputDecision (normalizeWithOpen (expose s)))).isSome = true) :
+      (ConstraintLanguage.prepareOutputDecision (normalizeWithOpen (exposeOpen s)))).isSome = true) :
     ∃ ans, decideCanonical s = some ans := by
   cases closed : decideClosed s with
   | some b => exact ⟨b,by simp [decideCanonical,closed]⟩
   | none =>
-    cases native : OpenOutputTrace.decideOpenPacket (normalizeWithOpen (expose s)) with
+    cases native : OpenOutputTrace.decideOpenPacket (normalizeWithOpen (exposeOpen s)) with
     | some b => exact ⟨b,by simp [decideCanonical,closed,needed,nativeAfterFactor,native]⟩
     | none =>
       cases cut : OpenOutputTrace.readPacket (ConstraintLanguage.prepareOutputDecision
-          (normalizeWithOpen (expose s))) with
+          (normalizeWithOpen (exposeOpen s))) with
       | none => simp [cut] at ready
       | some rows =>
         refine ⟨OpenOutputTrace.decideEdges rows,?_⟩
