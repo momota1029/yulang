@@ -1263,6 +1263,240 @@ theorem complete_mixed_lambda_on_written_language (env : Env) (body : Expr)
 #print axioms admitted_written_language_succeeds
 #print axioms complete_mixed_lambda_on_written_language
 
+/-- Source-only grammar. A wire starts at a lambda input, then performs
+arbitrarily nested calls or projections; a call may also use a literal.
+The grammar is never consulted by the executable inference routine. -/
+inductive PortSpine (depth : Nat) : Expr → Prop
+  | input (i : Nat) (bound : i < depth) : PortSpine depth (.var i)
+  | field {a : Expr} (src : PortSpine depth a) (label : Nat) : PortSpine depth (.field a label)
+  | call {f a : Expr} (fn : PortSpine depth f) (arg : PortSpine depth a) : PortSpine depth (.app f a)
+  | literalCall {f : Expr} (fn : PortSpine depth f) (lit : Literal) : PortSpine depth (.app f (.lit lit))
+
+inductive PortBody : Nat → Expr → Prop
+  | wire {depth : Nat} {e : Expr} (src : PortSpine depth e) : PortBody depth e
+  | lambda {depth : Nat} {e : Expr} (src : PortBody (depth+1) e) : PortBody depth (.lam e)
+  | letMono {depth : Nat} {rhs body : Expr} (source : PortSpine depth rhs)
+      (computed : rhs.isValue = false) (rest : PortBody (depth+1) body) :
+      PortBody depth (.letE rhs body)
+
+private theorem port_spine_input_branch {d : Nat} {e : Expr} (form : PortSpine d e)
+    (flags : List Bool) : MixedMono.directInput flags e = true ∨ MixedMono.tailInput flags e = false := by
+  induction form with
+  | input i bound =>
+    cases h : flags[i]?.getD false <;> simp [MixedMono.directInput,MixedMono.tailInput,FieldDemand.root,h]
+  | field _ label ih =>
+    simpa only [MixedMono.directInput,MixedMono.tailInput,FieldDemand.root] using ih
+  | call => exact .inr rfl
+  | literalCall => exact .inr rfl
+
+private theorem port_spine_plain {d : Nat} {e : Expr} (form : PortSpine d e)
+    (env : Env) (flags : List Bool) (count : flags.length = d) : MixedMono.Plain env flags e := by
+  induction form with
+  | input i h => exact (show i<flags.length+env.locals.length by omega)
+  | field _ _ ih => exact ih
+  | call _ arg a b =>
+    obtain direct | ordinary := port_spine_input_branch arg flags
+    · exact ⟨a,.inl direct⟩
+    · exact ⟨a,.inr ⟨ordinary,b⟩⟩
+  | literalCall fn lit ih => exact ⟨ih,.inr ⟨rfl,True.intro⟩⟩
+
+private theorem port_body_plain {d : Nat} {e : Expr} (form : PortBody d e)
+    (env : Env) (flags : List Bool) (count : flags.length = d) : MixedMono.Plain env flags e := by
+  induction form generalizing flags with
+  | wire src => exact port_spine_plain src env flags count
+  | lambda src ih => exact ih (true::flags) (by simp [count])
+  | letMono source computed rest ih =>
+    exact ⟨computed,port_spine_plain source env flags count,ih (false::flags) (by simp [count])⟩
+
+private def AllPortFrames {n : Nat} (frames : List (MixedMono.Frame n)) : Prop :=
+  ∀ item ∈ frames, (∃ d, item = .input d) ∨ (∃ i, item = .mono (.param i))
+
+private theorem push_port_frames {n : Nat} (frames : List (MixedMono.Frame n))
+    (all : AllPortFrames frames) : AllPortFrames (MixedMono.pushInput frames) := by
+  intro item mem
+  rcases List.mem_cons.mp mem with rfl | old
+  · exact .inl ⟨0,rfl⟩
+  · obtain ⟨previous,seen,rfl⟩ := List.mem_map.mp old
+    rcases all previous seen with ⟨i,rfl⟩ | ⟨i,rfl⟩
+    · exact .inl ⟨i+1,rfl⟩
+    · exact .inr ⟨i,rfl⟩
+
+private theorem add_mono_port {n : Nat} (frames : List (MixedMono.Frame n))
+    (all : AllPortFrames frames) (x : Ty (Fin n) .producer) (i : Fin n)
+    (head : x = .param i) : AllPortFrames (.mono x::frames) := by
+  intro item mem
+  rcases List.mem_cons.mp mem with rfl | tail
+  · exact .inr ⟨i,congrArg MixedMono.Frame.mono head⟩
+  · exact all item tail
+
+private def PortPacket {n : Nat} (p : Lexical.Packet n) : Prop :=
+  ∃ i, p.body = .param i ∧ ∀ b ∈ p.bounds, ConstraintLanguage.PortRow b
+
+private theorem port_call_packet {n : Nat} {fn : Lexical.Packet n} (shape : PortPacket fn)
+    (input output : Fin n) (bounds : List (Bound (Fin n))) (needs : List (Lexical.Need n))
+    (forms : ∀ b ∈ bounds, ConstraintLanguage.PortRow b) :
+    PortPacket (Lexical.call fn input output bounds needs) := by
+  obtain ⟨i,head,old⟩ := shape
+  refine ⟨output,rfl,?_⟩
+  intro b member
+  simp only [Lexical.call,List.mem_cons,List.mem_append] at member
+  rcases member with (rfl | previous) | new
+  · rw [head]; exact .call i input output
+  · exact old b previous
+  · exact forms b new
+
+private theorem port_emitted_call {n : Nat} (env : Env) (bank start : Nat)
+    (frames : List (MixedMono.Frame n)) (fn arg : Expr) (p : Lexical.Packet n)
+    (validFn : ∀ q, MixedMono.emit env bank frames (start+2) fn = some q → PortPacket q)
+    (validArg : ∀ q i, MixedMono.emit env bank frames (start+2+MixedMono.width bank fn) arg = some q →
+      (∀ b ∈ q.bounds, ConstraintLanguage.PortRow b) ∧
+      ConstraintLanguage.PortRow (.accepts q.body (.param i)))
+    (emitted : MixedMono.emit env bank frames start (.app fn arg) = some p) :
+    PortPacket p := by
+  rw [MixedMono.emit] at emitted
+  by_cases room : start+1<n
+  · rw [dite_eq_left room] at emitted
+    cases first : MixedMono.emit env bank frames (start+2) fn with
+    | none => simp [first] at emitted
+    | some read =>
+      rw [first] at emitted
+      cases direct : MixedMono.demandRoot frames arg with
+      | some index =>
+        simp only [direct,Option.some.injEq] at emitted
+        rw [← emitted]
+        apply port_call_packet (validFn _ first)
+        simp
+      | none =>
+        by_cases bad : MixedMono.tailInput (frames.map MixedMono.Frame.isInput) arg = true
+        · simp [direct,bad] at emitted
+        · simp only [direct,ite_eq_right bad] at emitted
+          cases next : MixedMono.emit env bank frames (start+2+MixedMono.width bank fn) arg with
+          | none => simp [next] at emitted
+          | some q =>
+            simp only [next,Option.map_some,Option.some.injEq] at emitted
+            rw [← emitted]
+            apply port_call_packet (validFn _ first)
+            intro b known
+            obtain ⟨other,link⟩ := validArg q ⟨start,by omega⟩ next
+            rcases List.mem_cons.mp known with rfl | remain
+            · exact link
+            · exact other b remain
+  · rw [dite_eq_right room] at emitted
+    contradiction
+
+private theorem port_spine_emitted {n d : Nat} {e : Expr} (form : PortSpine d e)
+    (env : Env) (bank : Nat) (frames : List (MixedMono.Frame n)) (count : frames.length = d)
+    (all : AllPortFrames frames) :
+    ∀ start p, MixedMono.emit env bank frames start e = some p → PortPacket p := by
+  induction form with
+  | input i bound =>
+    intro start p built
+    have inScope : i < frames.length := by omega
+    rw [MixedMono.emit,List.getElem?_eq_getElem inScope] at built
+    rcases all frames[i] (List.getElem_mem inScope) with ⟨k,h⟩ | ⟨k,h⟩
+    · rw [h] at built
+      by_cases room : start<n
+      · simp only [dite_eq_left room,Option.some.injEq] at built
+        subst p
+        exact ⟨⟨start,room⟩,rfl,by simp⟩
+      · simp [room] at built
+    · simp only [h,Option.some.injEq] at built
+      subst p
+      exact ⟨k,rfl,by simp⟩
+  | @field child src label ih =>
+    intro start p built
+    rw [MixedMono.emit] at built
+    by_cases room : start<n
+    · rw [dite_eq_left room] at built
+      cases read : MixedMono.emit env bank frames (start+1) child with
+      | none => simp [read] at built
+      | some part =>
+        simp only [read,Option.map_some,Option.some.injEq] at built
+        subst p
+        obtain ⟨i,head,old⟩ := ih _ _ read
+        refine ⟨⟨start,room⟩,rfl,?_⟩
+        intro b present
+        simp only [Lexical.projection,List.mem_cons] at present
+        rcases present with rfl | previous
+        · rw [head]; exact .field i ⟨start,room⟩ label
+        · exact old b previous
+    · simp [room] at built
+  | call fn arg byFn byArg =>
+    intro start p built
+    apply port_emitted_call _ _ _ _ _ _ p (fun q => byFn _ q) ?_ built
+    intro q i read
+    obtain ⟨j,head,rows⟩ := byArg _ q read
+    refine ⟨rows,?_⟩
+    rw [head]; exact .demandRelay j i
+  | literalCall fn lit ih =>
+    intro start p built
+    apply port_emitted_call _ _ _ _ _ _ p (fun q => ih _ q) ?_ built
+    intro q i read
+    rw [MixedMono.emit] at read
+    cases read
+    exact ⟨by simp,.supply i lit⟩
+
+private theorem port_body_emitted {n d : Nat} {e : Expr} (form : PortBody d e)
+    (env : Env) (bank : Nat) (frames : List (MixedMono.Frame n)) (count : frames.length = d)
+    (all : AllPortFrames frames) :
+    ∀ start p, MixedMono.emit env bank frames start e = some p →
+      ∀ b ∈ p.bounds, ConstraintLanguage.PortRow b := by
+  induction form generalizing frames with
+  | wire src =>
+    intro start p emitted
+    obtain ⟨_,_,forms⟩ := port_spine_emitted src env bank frames count all start p emitted
+    exact forms
+  | @lambda depth e form ih =>
+    intro start p emitted
+    rw [MixedMono.emit] at emitted
+    cases raw : MixedMono.emit env bank (MixedMono.pushInput frames) start e with
+    | none => simp [raw] at emitted
+    | some q =>
+      simp only [raw,Option.map_some,Option.some.injEq] at emitted
+      subst p
+      have sizes : (MixedMono.pushInput frames).length = depth+1 := by
+        simp [MixedMono.pushInput,count]
+      exact ih _ sizes (push_port_frames _ all) start q raw
+  | @letMono depth rhs body source computed tail ih =>
+    intro start p emitted
+    rw [MixedMono.emit] at emitted
+    simp only [computed,Bool.false_eq_true,ite_false] at emitted
+    cases read : MixedMono.emit env bank frames start rhs with
+    | none => simp [read] at emitted
+    | some first =>
+      simp only [read] at emitted
+      cases rest : MixedMono.emit env bank (.mono first.body::frames) (start+MixedMono.width bank rhs) body with
+      | none => simp [rest] at emitted
+      | some second =>
+        simp only [rest,Option.map_some,Option.some.injEq] at emitted
+        subst p
+        obtain ⟨i,head,rows⟩ := port_spine_emitted source env bank frames count all start first read
+        have sizes : (.mono first.body::frames : List (MixedMono.Frame n)).length = depth+1 := by
+          simp [count]
+        have later := ih _ sizes (add_mono_port _ all _ _ head) _ second rest
+        intro b member
+        simp only [MixedMono.joinLet,List.mem_append] at member
+        exact member.elim (rows b) (later b)
+
+/-- Here the actual emission language follows from source syntax alone.
+Declaration typing provides the model; there is no graph-admission
+hypothesis and no change to the returned principal scheme. -/
+theorem complete_port_spine_lambda (env : Env) (body : Expr) (source : PortBody 1 body)
+    (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language env body
+  · exact port_body_plain (.lambda source : PortBody 0 (.lam body)) env [] rfl
+  · intro p written
+    apply Or.inl
+    apply Or.inl
+    apply ConstraintLanguage.port_rows_admitted_after_preparation
+    exact port_body_emitted (.lambda source : PortBody 0 (.lam body)) env _ [] rfl
+      (by simp [AllPortFrames]) 0 p written
+  · exact typed
+
+#print axioms complete_port_spine_lambda
+
 /-- A default-only multi-arm case uses one shared scrutinee before any
 branch result is joined. A syntactically permitted preparation plus
 admission of the actual written rows suffices for the public entry:

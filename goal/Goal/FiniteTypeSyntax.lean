@@ -17078,6 +17078,123 @@ theorem prepare_output_decision_exact (s : Scheme) :
           ((exists_congr (GraphStructural.same_instances _)).trans (exists_congr (prepare_written_output_exact s))))
 
 
+/-- The rows of an unbounded first-order spine on symbolic values.
+This is a proof grammar, not another executed recognizer. Hidden
+argument factoring adds the last two call forms but no other rows. -/
+inductive PortRow {n : Nat} : Bound (Fin n) → Prop
+  | field (i j : Fin n) (label : Nat) :
+      PortRow (.subtype (.param i) (.record (.cons label (.param j) .nil)))
+  | call (i arg j : Fin n) :
+      PortRow (.subtype (.param i) (.arrow (.param arg) (.param j)))
+  | demandRelay (i j : Fin n) :
+      PortRow (.accepts (.param i) (.param j))
+  | supply (i : Fin n) (value : Literal) :
+      PortRow (.accepts (Intro.literalBody value) (.param i))
+  | demandCall (i j : Fin n) (input : Ty (Fin n) .producer) :
+      PortRow (.accepts (.param i) (.arrow input (.param j)))
+  | erasedCall (i j : Fin n) :
+      PortRow (.subtype (.param i) (.arrow .never (.param j)))
+
+private theorem port_row_readable {n : Nat} (b : Bound (Fin n)) (port : PortRow b) :
+    (readOutputRow b).isSome = true := by
+  cases port
+  case supply i value => cases value <;> rfl
+  case demandCall i j input =>
+    simp [readOutputRow,slotName,CloseWrittenType.close,readGuardedEnd,readFormal,Polarity.flip]
+  all_goals rfl
+
+private theorem port_rows_readable {n : Nat} (rows : List (Bound (Fin n)))
+    (forms : ∀ b ∈ rows, PortRow b) : (readOutputRows rows).isSome = true := by
+  induction rows with
+  | nil => rfl
+  | cons b tail ih =>
+    obtain ⟨head,read⟩ := Option.isSome_iff_exists.mp (port_row_readable _ (forms b List.mem_cons_self))
+    obtain ⟨after,rest⟩ := Option.isSome_iff_exists.mp
+      (ih (fun b member => forms b (List.mem_cons_of_mem _ member)))
+    simp [readOutputRows,read,rest]
+
+private theorem port_hidden_rows {n : Nat} (rows : List (Bound (Fin n))) (i : Fin n)
+    (forms : ∀ b ∈ rows, PortRow b) : ∀ b ∈ hiddenSplitRows i rows, PortRow b := by
+  intro b member
+  rw [hidden_split_as_append] at member
+  rcases List.mem_append.mp member with old | rewritten
+  · exact forms b (List.mem_filter.mp old).1
+  · unfold newHiddenRows at rewritten
+    obtain ⟨⟨f,r⟩,source,outputs⟩ := List.mem_flatMap.mp rewritten
+    have prior := forms (.subtype f (.arrow (.param i) r)) (authored_hidden_call.mp source)
+    have heads : ∃ j k : Fin n, f = .param j ∧ r = .param k := by
+      cases prior with
+      | call j _ k => exact ⟨j,k,rfl,rfl⟩
+    obtain ⟨j,k,rfl,rfl⟩ := heads
+    rcases List.mem_cons.mp outputs with rfl | added
+    · exact .erasedCall j k
+    · obtain ⟨input,_,rfl⟩ := List.mem_map.mp added
+      exact .demandCall j i input
+
+private theorem port_argument_factor {n : Nat} (body : Ty (Fin n) .producer)
+    (slots : List (Fin n)) (rows : List (Bound (Fin n))) (forms : ∀ b ∈ rows, PortRow b) :
+    ∀ b ∈ slots.foldl (factorOneArgument body) rows, PortRow b := by
+  induction slots generalizing rows with
+  | nil => exact forms
+  | cons i rest ih =>
+    apply ih
+    unfold factorOneArgument
+    split
+    · exact port_hidden_rows rows i forms
+    · exact forms
+
+private theorem port_not_exposed {n : Nat} (b : Bound (Fin n)) (form : PortRow b) :
+    exposeKnownArrows b = [b] := by
+  cases form
+  case supply i value => cases value <;> rfl
+  all_goals rfl
+
+private theorem port_not_closed_comparison {n : Nat} (b : Bound (Fin n)) (form : PortRow b) :
+    factorOneClosedComparison b = [b] := by
+  cases form
+  case supply i value => cases value <;> rfl
+  case demandCall i j input =>
+    simp [factorOneClosedComparison,CloseWrittenType.close]
+  all_goals rfl
+
+private theorem port_no_origin {n : Nat} (b : Bound (Fin n)) (form : PortRow b) :
+    directClosedOrigin b = none := by
+  cases form <;> rfl
+
+/-- The actual preparation preserves this grammar including hidden
+argument elimination. Readability is proved, not assumed as a
+second independent constraint-generation hypothesis. -/
+theorem port_rows_admitted_after_preparation (s : Scheme)
+    (forms : ∀ b ∈ s.bounds, PortRow b) :
+    (readOutputNetwork (prepareOutputDecision s)).isSome = true := by
+  let hidden := factorHiddenArguments s
+  let c := factorClosedComparisons hidden
+  have hiddenForms : ∀ b ∈ hidden.bounds, PortRow b := by
+    rw [factor_hidden_arguments_ordered]
+    exact port_argument_factor _ _ _ forms
+  have compared : ∀ b ∈ c.bounds, PortRow b := by
+    intro b found
+    obtain ⟨middle,mid,last⟩ := List.mem_flatMap.mp found
+    obtain ⟨older,used,split⟩ := List.mem_flatMap.mp mid
+    have prior := hiddenForms older used
+    rw [port_not_exposed older prior] at split
+    have same := List.mem_singleton.mp split
+    subst middle
+    rw [port_not_closed_comparison older prior] at last
+    have eq := List.mem_singleton.mp last
+    subst b
+    exact prior
+  have noOrigin : c.bounds.any (fun r => (directClosedOrigin r).isSome) = false :=
+    List.any_eq_false.mpr (fun b present => by simp [port_no_origin b (compared b present)])
+  have base : prepareWrittenOutput s = c := by
+    change factorClosedOrigins c = c
+    simp [factorClosedOrigins,noOrigin]
+  have readable : (readOutputNetwork (prepareWrittenOutput s)).isSome = true := by
+    rw [base]
+    exact port_rows_readable _ compared
+  rw [prepare_output_decision_keeps_readable s readable]
+  exact readable
+
 /-- A genuine edge followed by a return path gives a repeatable path.
 Unlike an unqualified reachability self-pair, it contains a real edge. -/
 private theorem repeat_directed_cycle {n : Nat} (E : Fin n → Fin n → Prop) (root start : Fin n)
