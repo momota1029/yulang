@@ -5583,6 +5583,16 @@ theorem native_named_call {n : Nat} (i j : Fin n) (arg : Ty (Fin n) .producer) :
     nativeBound (.accepts (.param i) (.arrow arg (.param j))) = true := rfl
 
 
+theorem native_closed_limit {n : Nat} (i : Fin n) (need : Ty (Fin n) .demand)
+    (closed : (CloseWrittenType.close need).isSome = true) :
+    nativeBound (.accepts (.param i) need) = true := by
+  cases need with
+  | param j => exact native_named_acceptance i j
+  | arrow a r =>
+    cases r <;> simp_all [nativeBound,parseEdge,Option.isSome_map]
+  | _ => simp_all [nativeBound,parseEdge,Option.isSome_map]
+
+
 private theorem close_native_rows_rename {A B : Type} (f : A → B) {p : Polarity}
     (rs : RecordTy A p) :
     CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) = CloseWrittenType.closeRows rs := by

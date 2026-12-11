@@ -1947,17 +1947,21 @@ theorem one_row_factor_same_instance {n : Nat} (rows : List (Bound (Fin n)))
         cases orig <;> exact mapped
 
 
-/-- Gather the output spine, not the contravariant argument. -/
-private def spineDepth {A : Type} {p : Polarity} : Ty A p → Nat
-  | .arrow _ r => 1 + spineDepth r
-  | _ => 0
+/-- Count output calls. In the open grammar, a non-name terminal also
+counts as one, so that the last call is split and that terminal becomes
+a separate checked demand. The polarity-flipped argument is not read. -/
+private def spineWeight {A : Type} {p : Polarity} (allowOpen : Bool) : Ty A p → Nat
+  | .param _ => 0
+  | .arrow _ r => 1 + spineWeight allowOpen r
+  | _ => if allowOpen then 1 else 0
 termination_by structural t => t
 
-private theorem spine_depth_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
-    spineDepth (t.subst (fun _ i => .param (f i))) = spineDepth t := by
-  apply Ty.rec (motive_1 := fun _ t => spineDepth (t.subst (fun _ i => .param (f i))) = spineDepth t)
+private theorem spine_weight_rename {A B : Type} (f : A → B) {p : Polarity}
+    (allowOpen : Bool) (t : Ty A p) :
+    spineWeight allowOpen (t.subst (fun _ i => .param (f i))) = spineWeight allowOpen t := by
+  apply Ty.rec (motive_1 := fun _ t => spineWeight allowOpen (t.subst (fun _ i => .param (f i))) = spineWeight allowOpen t)
     (motive_2 := fun _ _ => True) (t := t)
-  all_goals intros <;> simp_all [spineDepth,Ty.subst]
+  all_goals intros <;> simp_all [spineWeight,Ty.subst]
 
 private def inputAllowed {A : Type} {p : Polarity} (allowOpen : Bool) (t : Ty A p) : Bool :=
   allowOpen || (CloseWrittenType.close t).isSome
@@ -1967,23 +1971,34 @@ private theorem input_allowed_rename {A B : Type} (f : A → B) {p : Polarity}
     inputAllowed allowOpen (t.subst (fun _ i => .param (f i))) = inputAllowed allowOpen t := by
   simp [inputAllowed,FiniteRecordNetwork.close_written_rename]
 
-/-- A sequence of authored call arguments ending at a named result.
-The closed reader keeps its original vocabulary; the open reader can
-carry the input term unchanged through the same exact factorization. -/
+/-- A written sequence of calls ending at a name or, in the open
+grammar, a closed demand already understood by the native limit check. -/
 private def namedPath {A : Type} {p : Polarity} (allowOpen : Bool) : Ty A p → Bool
   | .param _ => true
   | .arrow a r => inputAllowed allowOpen a && namedPath allowOpen r
-  | _ => false
+  | t => allowOpen && (CloseWrittenType.close t).isSome
 termination_by structural t => t
 
 private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (allowOpen : Bool) (t : Ty A p) :
     namedPath allowOpen (t.subst (fun _ i => .param (f i))) = namedPath allowOpen t := by
   apply Ty.rec (motive_1 := fun _ t => namedPath allowOpen (t.subst (fun _ i => .param (f i))) = namedPath allowOpen t)
     (motive_2 := fun _ _ => True) (t := t)
-  all_goals intros <;> simp_all [namedPath,Ty.subst,input_allowed_rename]
+  all_goals intros
+  all_goals try rfl
+  case arrow => simp_all [namedPath,Ty.subst,input_allowed_rename]
+  case union l r _ _ =>
+    exact congrArg (fun x => allowOpen && x.isSome)
+      (FiniteRecordNetwork.close_written_rename f (.union l r))
+  case inter l r _ _ =>
+    exact congrArg (fun x => allowOpen && x.isSome)
+      (FiniteRecordNetwork.close_written_rename f (.inter l r))
+  case record fs _ =>
+    exact congrArg (fun x => allowOpen && x.isSome)
+      (FiniteRecordNetwork.close_written_rename f (.record fs))
+  all_goals exact True.intro
 
 private def rowDebt {n : Nat} (allowOpen : Bool) : Bound (Fin n) → Nat
-  | .accepts (.param _) need => if namedPath allowOpen need then (spineDepth need).pred else 0
+  | .accepts (.param _) need => if namedPath allowOpen need then (spineWeight allowOpen need).pred else 0
   | _ => 0
 
 private def debt {n : Nat} (allowOpen : Bool) (rows : List (Bound (Fin n))) : Nat :=
@@ -1994,7 +2009,7 @@ private theorem row_debt_map {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) :
   cases b with
   | subtype => rfl
   | accepts source result =>
-    cases source <;> simp [rowDebt,Apply.mapBound,Ty.subst,path_rename,spine_depth_rename]
+    cases source <;> simp [rowDebt,Apply.mapBound,Ty.subst,path_rename,spine_weight_rename]
 
 private theorem debt_map {n : Nat} (allowOpen : Bool) (rows : List (Bound (Fin n))) :
     debt allowOpen (rows.map (Apply.mapBound Fin.castSucc)) = debt allowOpen rows := by
@@ -2011,13 +2026,13 @@ private def Point.row {n : Nat} (x : Point n) : Bound (Fin n) :=
 
 private def Point.Good {n : Nat} (x : Point n) (allowOpen : Bool) : Prop :=
   (∃ i, x.source = .param i) ∧ inputAllowed allowOpen x.input = true ∧
-    namedPath allowOpen x.result = true ∧ 0 < spineDepth x.result
+    namedPath allowOpen x.result = true ∧ 0 < spineWeight allowOpen x.result
 
 private def cutRow {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) (rest : List (Bound (Fin n))) : Option (Point n) :=
   match b with
-  | .accepts (.param i) (.arrow a (.arrow b r)) =>
-    if namedPath allowOpen (.arrow (p := .demand) a (.arrow b r)) then
-      some ⟨.param i,a,.arrow b r,rest⟩
+  | .accepts (.param i) (.arrow a r) =>
+    if namedPath allowOpen (.arrow (p := .demand) a r) && decide (0 < spineWeight allowOpen r) then
+      some ⟨.param i,a,r,rest⟩
     else none
   | _ => none
 
@@ -2028,8 +2043,9 @@ private theorem cut_row_sound {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) (
   · split at selected
     · rename_i good
       cases selected
-      have pair := Bool.and_eq_true_iff.mp good
-      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.1,pair.2,by simp [spineDepth]; omega⟩
+      have outer := Bool.and_eq_true_iff.mp good
+      have pair := Bool.and_eq_true_iff.mp outer.1
+      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.1,pair.2,of_decide_eq_true outer.2⟩
     · contradiction
   · contradiction
 
@@ -2042,9 +2058,13 @@ private theorem cut_row_none_debt {n : Nat} (allowOpen : Bool) (b : Bound (Fin n
     | param i =>
       cases result with
       | arrow a r =>
-        cases r <;> simp [cutRow] at notSelected
-        all_goals simp [rowDebt,spineDepth,notSelected]
-      | _ => simp [rowDebt,spineDepth]
+        cases path : namedPath allowOpen (Ty.arrow (p := .demand) a r) with
+        | false => simp [rowDebt,path]
+        | true =>
+          cases cost : spineWeight allowOpen r with
+          | zero => simp [rowDebt,path,spineWeight,cost]
+          | succ k => simp [cutRow,path,cost] at notSelected
+      | _ => cases allowOpen <;> simp [rowDebt,spineWeight]
     | _ => rfl
 
 private def select {n : Nat} (allowOpen : Bool) : List (Bound (Fin n)) → Option (Point n)
@@ -2111,36 +2131,36 @@ private theorem next_debt (allowOpen : Bool) (s : Scheme) (p : Point s.parameter
     (picked : select allowOpen s.bounds = some p) : debt allowOpen (next s p).bounds + 1 = debt allowOpen s.bounds := by
   obtain ⟨before,⟨i,si⟩,ci,result,positive⟩ := select_sound allowOpen s.bounds p picked
   have permDebt : debt allowOpen s.bounds = debt allowOpen (p.row::p.rest) := perm_debt allowOpen before
-  have sameDepth : spineDepth (liftTy p.result) = spineDepth p.result :=
-    spine_depth_rename Fin.castSucc p.result
+  have sameDepth : spineWeight allowOpen (liftTy p.result) = spineWeight allowOpen p.result :=
+    spine_weight_rename Fin.castSucc allowOpen p.result
   have samePath : namedPath allowOpen (liftTy p.result) = true :=
     (path_rename Fin.castSucc allowOpen p.result).trans result
   rw [permDebt]
-  have newCount : debt allowOpen (next s p).bounds = (spineDepth p.result).pred + debt allowOpen p.rest := by
+  have newCount : debt allowOpen (next s p).bounds = (spineWeight allowOpen p.result).pred + debt allowOpen p.rest := by
     change rowDebt allowOpen (.accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) +
       (rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
         debt allowOpen (p.rest.map (Apply.mapBound Fin.castSucc))) = _
     have first : rowDebt allowOpen (.accepts (liftTy p.source)
         (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) = 0 := by
-      simp [si,liftTy,Ty.subst,rowDebt,spineDepth]
+      simp [si,liftTy,Ty.subst,rowDebt,spineWeight]
     have second : rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) =
-        (spineDepth p.result).pred := by
+        (spineWeight allowOpen p.result).pred := by
       simp only [rowDebt,samePath,ite_true,sameDepth]
     rw [first,second,debt_map,Nat.zero_add]
-  have oldCount : debt allowOpen (p.row::p.rest) = spineDepth p.result + debt allowOpen p.rest := by
-    change rowDebt allowOpen p.row + debt allowOpen p.rest = spineDepth p.result + debt allowOpen p.rest
+  have oldCount : debt allowOpen (p.row::p.rest) = spineWeight allowOpen p.result + debt allowOpen p.rest := by
+    change rowDebt allowOpen p.row + debt allowOpen p.rest = spineWeight allowOpen p.result + debt allowOpen p.rest
     have closedCheck : inputAllowed (p := Polarity.demand.flip) allowOpen p.input = true := ci
     have goodPath : namedPath allowOpen (Ty.arrow (p := .demand) p.input p.result) = true := by
       simp only [namedPath,closedCheck,result]
       rfl
-    simp only [Point.row,si,rowDebt,goodPath,ite_true,spineDepth]
+    simp only [Point.row,si,rowDebt,goodPath,ite_true,spineWeight]
     rw [Nat.add_comm 1]
     rfl
   rw [newCount,oldCount]
   calc
-    (spineDepth p.result).pred + debt allowOpen p.rest + 1 =
-        ((spineDepth p.result).pred + 1) + debt allowOpen p.rest := by omega
-    _ = spineDepth p.result + debt allowOpen p.rest :=
+    (spineWeight allowOpen p.result).pred + debt allowOpen p.rest + 1 =
+        ((spineWeight allowOpen p.result).pred + 1) + debt allowOpen p.rest := by omega
+    _ = spineWeight allowOpen p.result + debt allowOpen p.rest :=
         congrArg (fun k => k + debt allowOpen p.rest) (Nat.succ_pred_eq_of_pos positive)
 
 private theorem next_decreases (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
@@ -2278,7 +2298,7 @@ private theorem row_debt_le {n : Nat} (allowOpen : Bool) (rows : List (Bound (Fi
     · exact Nat.le_trans (ih mem) (Nat.le_add_left _ _)
 
 private theorem flat_path_read {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand)
-    (written : namedPath false r = true) (small : (spineDepth r).pred = 0) :
+    (written : namedPath false r = true) (small : (spineWeight false r).pred = 0) :
     FiniteRecordNetwork.coversJointBound (.accepts (.param i) r) = true := by
   cases r with
   | param j => exact FiniteRecordNetwork.covers_named_demand i j
@@ -2288,16 +2308,15 @@ private theorem flat_path_read {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand)
     cases r with
     | param j => exact FiniteRecordNetwork.covers_closed_call i j a closed
     | arrow b d =>
-      have impossible : (1 + (1 + spineDepth d)).pred = 0 := small
+      have impossible : (1 + (1 + spineWeight false d)).pred = 0 := small
       have additive (k : Nat) : (1 + (1+k)).pred = Nat.succ k := by
         rw [Nat.add_comm 1 k, Nat.add_comm 1 (k+1)]
         rfl
       rw [additive] at impossible
       exact False.elim (Nat.succ_ne_zero _ impossible)
     | _ =>
-      have impossible : False := Bool.false_ne_true parsed.2
-      exact False.elim impossible
-  | _ => exact False.elim (Bool.false_ne_true written)
+      simp [namedPath] at parsed
+  | _ => simp [namedPath] at written
 
 private theorem read_flat_row {n : Nat} (b : Bound (Fin n)) (known : RowClass b)
     (small : rowDebt false b = 0) : FiniteRecordNetwork.coversJointBound b = true := by
@@ -2420,23 +2439,19 @@ private theorem normalize_open_stays_in_class (s : Scheme)
         (next_native_class s p picked all) rfl
 
 private theorem native_flat_output {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand)
-    (written : namedPath true r = true) (small : (spineDepth r).pred = 0) :
+    (written : namedPath true r = true) (small : (spineWeight true r).pred = 0) :
     OpenOutputTrace.nativeBound (.accepts (.param i) r) = true := by
   cases r with
   | param j => exact OpenOutputTrace.native_named_acceptance i j
   | arrow a r =>
-    have parsed := Bool.and_eq_true_iff.mp written
     cases r with
     | param j => exact OpenOutputTrace.native_named_call i j a
     | arrow b d =>
-      have impossible : (1 + (1 + spineDepth d)).pred = 0 := small
-      have additive (k : Nat) : (1 + (1+k)).pred = Nat.succ k := by
-        rw [Nat.add_comm 1 k, Nat.add_comm 1 (k+1)]
-        rfl
-      rw [additive] at impossible
-      exact False.elim (Nat.succ_ne_zero _ impossible)
-    | _ => exact False.elim (Bool.false_ne_true parsed.2)
-  | _ => exact False.elim (Bool.false_ne_true written)
+      simp [spineWeight] at small
+    | _ => simp [spineWeight] at small
+  | _ =>
+    apply OpenOutputTrace.native_closed_limit
+    simpa [namedPath] using written
 
 /-- The native reader must cover the resulting packet on this whole
 written language, including when some of its graph edges form cycles. -/
