@@ -17616,57 +17616,317 @@ private theorem selected_open_record_keeps_outer_open {n : Nat}
       have openTail := ih inner label later op
       cases atHead : CloseWrittenType.close value <;> simp [CloseWrittenType.closeRows,atHead,openTail]
 
+
+/-- A structural projection chain whose final written producer is an
+open record. Each alias source is the next locally allocated output,
+not an accepting lower. The list records actual priority order. -/
+private inductive ReturnedRecordChain {n : Nat} (payload : RecordTy (Fin n) .producer) :
+    List (Fin n) → List (Bound (Fin n)) → Prop
+  | last (i : Fin n) : ReturnedRecordChain payload [i] [.subtype (.record payload) (.param i)]
+  | next (i j : Fin n) {later : List (Fin n)} {rows : List (Bound (Fin n))}
+      (tail : ReturnedRecordChain payload (j::later) rows) :
+      ReturnedRecordChain payload (i::j::later) (.subtype (.param j) (.param i)::rows)
+
 namespace SignedCut
 
-private theorem singleton_open_record_cut {n : Nat} (dst : Fin n)
-    (payload : RecordTy (Fin n) .producer)
-    (absent : dst ∉ ResidualComponents.variables (.record payload)) :
-    eliminatePort dst [.subtype (.record payload) (.param dst)] = some [] := by
-  let f : Frontier n := ⟨[],[.record payload],[],[],[]⟩
-  have clean : skipsSlot dst (.record payload) = true := by
-    rw [slot_skips_iff,Bool.not_eq_true']
-    simp [absent]
-  have fresh : f.scoped dst := by
-    simpa [f,Frontier.scoped] using clean
-  exact eliminate_flat_open_subtype_frontier dst f fresh rfl (.inl rfl)
+private theorem eliminate_front_incoming_subtype {n : Nat} (i : Fin n) (value : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (headClean : skipsSlot i value = true)
+    (rest : ∀ r ∈ rows, skipsBoundSlot i r = true) :
+    eliminatePort i (.subtype value (.param i)::rows) = some rows := by
+  let pieces : List (Piece n) := .intoSub value :: rows.map Piece.rest
+  have safe : ∀ r ∈ pieces, r.safe i = true := by
+    intro r used
+    rcases List.mem_cons.mp used with rfl | seen
+    · exact headClean
+    · obtain ⟨old,mem,rfl⟩ := List.mem_map.mp seen
+      exact rest _ mem
+  have authored : pieces.map (Piece.written i) = .subtype value (.param i)::rows := by
+    simp [pieces,Piece.written,List.map_map,Function.comp_def]
+  have parts : summarize pieces = ⟨rows,[value],[],[],[]⟩ := by
+    simp [pieces,summarize,Piece.pickRest,Piece.pickInSub,Piece.pickInAcc,Piece.pickOutSub,
+      Piece.pickOutAcc,List.filterMap_cons,List.filterMap_map,Function.comp_def,List.filterMap_some,frontier_filter_none]
+  have read := read_fresh_pieces i pieces safe
+  rw [authored] at read
+  unfold eliminatePort
+  rw [read]
+  change (if (summarize pieces).hasIncident then (summarize pieces).project else none) = some rows
+  rw [parts]
+  simp [Frontier.hasIncident,Frontier.project,Frontier.projectBase,grid]
 
+private theorem first_subtype_cut_of_chain {n : Nat} (i : Fin n) (value : Ty (Fin n) .producer)
+    (rows : List (Bound (Fin n))) (left : List (Fin n))
+    (clean : skipsSlot i value = true) (rest : ∀ r ∈ rows, skipsBoundSlot i r = true) :
+    takeCut (.subtype value (.param i)::rows) (i::left) = some (left,reshape rows) := by
+  have active : slotActive i (i::left) = true := (slot_active_exact _ _).mpr List.mem_cons_self
+  have taken := eliminate_front_incoming_subtype i value rows clean rest
+  have step : eliminationStep i (.subtype value (.param i)::rows) (i::left) =
+      some (i,rows) := by simp [eliminationStep,active,plainCut,taken]
+  unfold takeCut
+  rw [takeAmong,step]
+  simp [sameSlot]
 
-private theorem prepare_singleton_open_record {n : Nat}
-    (payload : RecordTy (Fin (n+1)) .producer) (body : Ty (Fin (n+1)) .producer)
-    (openPayload : CloseWrittenType.closeRows payload = none)
-    (absent : (0 : Fin (n+1)) ∉ ResidualComponents.variables (.record payload)) :
-    prepare ⟨n+1,[.subtype (.record payload) (.param 0)],body⟩ = ⟨n+1,[],body⟩ := by
-  let dst : Fin (n+1) := 0
-  let lower : Bound (Fin (n+1)) := .subtype (.record payload) (.param dst)
-  let choices := List.finRange (n+1)
-  let left := (List.finRange n).map Fin.succ
-  have notRead : (readOutputRows [lower]).isSome = false := by
-    simp [lower,readOutputRows,readOutputRow,slotName,CloseWrittenType.close,openPayload]
-  have at0 : slotActive dst choices = true := by
-    rw [slot_active_exact]
-    simp [dst,choices,List.finRange_succ]
-  have cut0 : eliminatePort dst [lower] = some [] :=
-    singleton_open_record_cut dst payload absent
-  have first : takeCut [lower] choices = some (left,[]) := by
-    have list : choices = dst::left := List.finRange_succ
-    unfold takeCut
-    rw [list,takeAmong]
-    have consumes : eliminationStep dst [lower] (dst::left) = some (dst,[]) := by
-      simp [eliminationStep,← list,at0,plainCut,cut0]
-    rw [consumes]
-    simp [sameSlot]
+private theorem record_chain_clean {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))}
+    (chain : ReturnedRecordChain payload keys rows) (i : Fin n)
+    (keyFree : i ∉ keys) (producerFree : i ∉ ResidualComponents.variables (.record payload)) :
+    ∀ row ∈ rows, skipsBoundSlot i row = true := by
+  induction chain with
+  | last k =>
+    intro row found
+    have ne : i ≠ k := by simpa using keyFree
+    rw [List.mem_singleton.mp found]
+    have pClean : skipsSlot i (.record payload) = true := by
+      rw [slot_skips_iff]
+      simp [producerFree]
+    simp [skipsBoundSlot,pClean,slot_skips_iff,ResidualComponents.variables,ne]
+  | next j k tail ih =>
+    intro row found
+    have nj : i ≠ j := fun eq => keyFree (eq ▸ List.mem_cons_self)
+    have nk : i ≠ k := fun eq => keyFree (eq ▸ List.mem_cons_of_mem _ List.mem_cons_self)
+    rcases List.mem_cons.mp found with rfl | old
+    · simp [skipsBoundSlot,slot_skips_iff,ResidualComponents.variables,nj,nk]
+    · exact ih (fun h => keyFree (List.mem_cons_of_mem _ h)) row old
+
+private theorem record_chain_reshape {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))}
+    (chain : ReturnedRecordChain payload keys rows) : reshape rows = rows := by
+  have plain : ∀ r ∈ rows, GraphStructural.expand r = [r] ∧ exposeKnownArrows r = [r] ∧
+      factorOneClosedComparison r = [r] ∧ tautology r = false := by
+    induction chain with
+    | last i =>
+      intro r used
+      rw [List.mem_singleton.mp used]
+      refine ⟨?_,rfl,rfl,rfl⟩
+      unfold GraphStructural.expand
+      exact peel_stays _ rfl _
+    | next i j tail ih =>
+      intro r used
+      rcases List.mem_cons.mp used with rfl | rest
+      · exact ⟨expansion_preserves_port _ (.returnRelay j i),rfl,rfl,rfl⟩
+      · exact ih r rest
+  have flatten {α : Type} (f : α → List α) (xs : List α)
+      (stays : ∀ r ∈ xs, f r = [r]) : xs.flatMap f = xs := by
+    induction xs with
+    | nil => rfl
+    | cons r rs ih =>
+      simp [stays r List.mem_cons_self,ih (fun x found => stays x (List.mem_cons_of_mem _ found))]
+  unfold reshape pruneTrivial factorClosedComparisons GraphStructural.view
+  change ((rows.flatMap GraphStructural.expand).flatMap exposeKnownArrows |>.flatMap
+    factorOneClosedComparison).filter (fun r => !tautology r) = rows
+  rw [flatten _ _ (fun r found => (plain r found).1),
+    flatten _ _ (fun r found => (plain r found).2.1),
+    flatten _ _ (fun r found => (plain r found).2.2.1)]
+  exact List.filter_eq_self.mpr (fun r found => by simp [(plain r found).2.2.2])
+
+private theorem record_chain_no_origins {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))}
+    (chain : ReturnedRecordChain payload keys rows) :
+    ∀ row ∈ rows, directClosedOrigin row = none := by
+  induction chain with
+  | last i =>
+    intro row used
+    rw [List.mem_singleton.mp used]
     rfl
-  have emptyFor : ∀ (fuel : Nat) (remain : List (Fin (n+1))),
-      (normalize fuel remain ([] : List (Bound (Fin (n+1))))).2 = [] := by
-    intro fuel remain
-    cases fuel <;> rfl
-  have endEmpty := emptyFor n left
-  unfold prepare
-  change (⟨n+1,(normalize (n+1) choices [lower]).2,body⟩ : Scheme) = ⟨n+1,[],body⟩
-  rw [normalize,notRead,first]
-  simp [endEmpty]
+  | next i j tail ih =>
+    intro row used
+    rcases List.mem_cons.mp used with rfl | other
+    · rfl
+    · exact ih row other
+
+private theorem normalize_empty {n : Nat} (fuel : Nat) (keys : List (Fin n)) :
+    (normalize fuel keys ([] : List (Bound (Fin n)))).2 = [] := by
+  cases fuel <;> rfl
+
+private theorem record_chain_normalizes {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))}
+    (chain : ReturnedRecordChain payload keys rows) (others : List (Fin n)) (fuel : Nat)
+    (enough : keys.length ≤ fuel) (distinct : keys.Nodup)
+    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables (.record payload)) :
+    let final := (normalize fuel (keys++others) rows).2
+    (readOutputRows final).isSome = true ∧ ∀ r ∈ final, directClosedOrigin r = none := by
+  induction chain generalizing fuel with
+  | last i =>
+    cases fuel with
+    | zero => simp at enough
+    | succ rem =>
+      have fresh := untouched i List.mem_cons_self
+      have clean : skipsSlot i (.record payload) = true := by
+        rw [slot_skips_iff,Bool.not_eq_true']
+        simp [fresh]
+      have cut := first_subtype_cut_of_chain i (.record payload) [] others clean (by simp)
+      simp only [List.singleton_append] at *
+      change let final := (normalize (rem+1) (i::others) [.subtype (.record payload) (.param i)]).2; _
+      rw [normalize]
+      split
+      · rename_i ready
+        exact ⟨ready,record_chain_no_origins (.last i)⟩
+      · have empty : reshape ([] : List (Bound (Fin n))) = [] := rfl
+        rw [empty] at cut
+        rw [cut]
+        simp [normalize_empty,readOutputRows]
+  | @next i j keys rows tail ih =>
+    cases fuel with
+    | zero => simp at enough
+    | succ rem =>
+      obtain ⟨notLater,restDistinct⟩ := List.nodup_cons.mp distinct
+      have ij : i ≠ j := fun eq => notLater (eq ▸ List.mem_cons_self)
+      have clean : skipsSlot i (.param j : Ty (Fin n) .producer) = true := by
+        simp [slot_skips_iff,ResidualComponents.variables,ij]
+      have cut := first_subtype_cut_of_chain i (.param j) rows (j::(keys++others)) clean
+        (record_chain_clean tail i notLater (untouched i List.mem_cons_self))
+      rw [record_chain_reshape tail] at cut
+      have size : (j::keys).length ≤ rem := by simp at enough ⊢; omega
+      have next := ih rem size restDistinct (fun k used => untouched k (List.mem_cons_of_mem _ used))
+      simp only [List.cons_append] at next ⊢
+      rw [normalize]
+      split
+      · rename_i ready
+        exact ⟨ready,record_chain_no_origins (.next i j tail)⟩
+      · rw [cut]
+        exact next
 
 end SignedCut
+
+/-- The raw first-visible-field rows written by a chain of returned
+record projections. The list also records the allocation order of
+their distinct output slots. -/
+inductive WrittenRecordReturn {n : Nat} (payload : RecordTy (Fin n) .producer) :
+    List (Fin n) → List (Bound (Fin n)) → Prop
+  | last (i : Fin n) (source : RecordTy (Fin n) .producer) (label : Nat)
+      (visible : SharedRecordCertificate.readField source label = some (.record payload)) :
+      WrittenRecordReturn payload [i]
+        [.subtype (.record source) (.record (.cons label (.param i) .nil))]
+  | next (i j : Fin n) (source : RecordTy (Fin n) .producer) (label : Nat)
+      (visible : SharedRecordCertificate.readField source label = some (.param j))
+      {later : List (Fin n)} {rows : List (Bound (Fin n))}
+      (tail : WrittenRecordReturn payload (j::later) rows) :
+      WrittenRecordReturn payload (i::j::later)
+        (.subtype (.record source) (.record (.cons label (.param i) .nil))::rows)
+
+private theorem written_record_chain_expand {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))}
+    (chain : WrittenRecordReturn payload keys rows) :
+    ReturnedRecordChain payload keys (rows.flatMap GraphStructural.expand) := by
+  induction chain with
+  | last i source label visible =>
+    simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,
+      expand_projected_record_lower _ _ _ _ visible]
+    exact .last i
+  | next i j source label visible _ ih =>
+    simp only [List.flatMap_cons,expand_projected_port _ _ _ _ visible,List.singleton_append]
+    exact .next i j ih
+
+private theorem written_record_chain_rows {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))}
+    (chain : WrittenRecordReturn payload keys rows)
+    (openPayload : CloseWrittenType.closeRows payload = none) :
+    ∀ r ∈ rows, (∀ i, directDemandInput i r = none) ∧ exposeKnownArrows r = [r] ∧
+      factorOneClosedComparison r = [r] ∧ directClosedOrigin r = none := by
+  induction chain with
+  | last i source label visible =>
+    intro r used
+    rw [List.mem_singleton.mp used]
+    refine ⟨fun _ => rfl,rfl,rfl,?_⟩
+    have openOuter := selected_open_record_keeps_outer_open source payload label visible openPayload
+    simp [directClosedOrigin,slotName,CloseWrittenType.close,openOuter]
+  | next i j source label visible _ ih =>
+    intro r used
+    rcases List.mem_cons.mp used with rfl | rest
+    · refine ⟨fun _ => rfl,rfl,rfl,?_⟩
+      have openOuter := projection_source_open source label j visible
+      simp [directClosedOrigin,slotName,CloseWrittenType.close,openOuter]
+    · exact ih r rest
+
+private theorem written_record_chain_keeps_prepare {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))} (body : Ty (Fin n) .producer)
+    (chain : WrittenRecordReturn payload keys rows) (openPayload : CloseWrittenType.closeRows payload = none) :
+    prepareWrittenOutput ⟨n,rows,body⟩ = ⟨n,rows,body⟩ := by
+  let s : Scheme := ⟨n,rows,body⟩
+  have propr := written_record_chain_rows chain openPayload
+  have noArgs : ∀ i, writtenHiddenArgs i rows = [] := by
+    intro i
+    unfold writtenHiddenArgs
+    have remove : ∀ (xs : List (Bound (Fin n))),
+        (∀ r ∈ xs, directDemandInput i r = none) → xs.filterMap (directDemandInput i) = [] := by
+      intro xs no
+      induction xs with
+      | nil => rfl
+      | cons r rest ih =>
+        simp [List.filterMap,no r List.mem_cons_self,
+          ih (fun t used => no t (List.mem_cons_of_mem _ used))]
+    exact remove rows (fun r used => (propr r used).1 i)
+  have avoidHidden : ∀ keys : List (Fin n), keys.foldl (factorOneArgument body) rows = rows := by
+    intro active
+    induction active with
+    | nil => rfl
+    | cons i rest ih =>
+      have still : factorOneArgument body rows i = rows := by
+        simp [factorOneArgument,noArgs]
+      simpa only [List.foldl_cons,still] using ih
+  have hidden : factorHiddenArguments s = s :=
+    congrArg (fun xs => (⟨n,xs,body⟩ : Scheme))
+      ((factor_hidden_arguments_ordered s).trans (avoidHidden (List.finRange n)))
+  have flatten {α : Type} (f : α → List α) (xs : List α)
+      (stays : ∀ r ∈ xs, f r = [r]) : xs.flatMap f = xs := by
+    induction xs with
+    | nil => rfl
+    | cons r rs ih =>
+      simp [stays r List.mem_cons_self,ih (fun x found => stays x (List.mem_cons_of_mem _ found))]
+  have compared : factorClosedComparisons s = s := by
+    unfold factorClosedComparisons
+    change (⟨n,(rows.flatMap exposeKnownArrows).flatMap factorOneClosedComparison,body⟩ : Scheme) = s
+    rw [flatten _ _ (fun r seen => (propr r seen).2.1),
+      flatten _ _ (fun r seen => (propr r seen).2.2.1)]
+  have noOrigin : rows.any (fun r => (directClosedOrigin r).isSome) = false :=
+    List.any_eq_false.mpr (fun r found => by simp [(propr r found).2.2.2])
+  change prepareWrittenOutput s = s
+  unfold prepareWrittenOutput
+  rw [hidden,compared]
+  simp [factorClosedOrigins,s,noOrigin]
+
+/-- Arbitrarily many independent projection relays are cut before the
+open producer, without inspecting its depth or width. This is the normal
+public preparation schedule; each earlier contraction preserves the
+same chain invariant under its actual reshape. -/
+theorem written_record_return_admitted {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))} (body : Ty (Fin n) .producer)
+    (chain : WrittenRecordReturn payload keys rows)
+    (scope : ∃ others, List.finRange n = keys ++ others)
+    (openPayload : CloseWrittenType.closeRows payload = none)
+    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables (.record payload)) :
+    (readOutputNetwork (prepareOutputDecision ⟨n,rows,body⟩)).isSome = true := by
+  let s : Scheme := ⟨n,rows,body⟩
+  have prepared : prepareWrittenOutput s = s :=
+    written_record_chain_keeps_prepare body chain openPayload
+  have expanded := written_record_chain_expand chain
+  obtain ⟨others,active⟩ := scope
+  have count : (keys++others).length = n := by rw [← active,List.length_finRange]
+  have enough : keys.length ≤ n := by simp at count; omega
+  have clean : keys.Nodup := by
+    have all : (keys++others).Nodup := by rw [← active]; exact List.nodup_finRange _
+    exact (List.nodup_append.mp all).1
+  have readyGraph := SignedCut.record_chain_normalizes expanded others n enough clean untouched
+  have final : (readOutputNetwork (SignedCut.prepare (GraphStructural.view s))).isSome = true ∧
+      ∀ r ∈ (SignedCut.prepare (GraphStructural.view s)).bounds, directClosedOrigin r = none := by
+    unfold SignedCut.prepare GraphStructural.view readOutputNetwork
+    change _ ∧ _
+    rw [active]
+    exact readyGraph
+  change (readOutputNetwork (prepareOutputDecision s)).isSome = true
+  unfold prepareOutputDecision
+  rw [prepared]
+  by_cases early : (readOutputNetwork s).isSome = true
+  · rw [ite_eq_left early]
+    exact early
+  · rw [ite_eq_right early]
+    have noOrigin : (SignedCut.prepare (GraphStructural.view s)).bounds.any
+        (fun r => (directClosedOrigin r).isSome) = false :=
+      List.any_eq_false.mpr (fun r found => by simp [final.2 r found])
+    unfold factorClosedOrigins
+    rw [noOrigin]
+    exact final.1
+
+#print axioms written_record_return_admitted
 
 /-- Admission of a returned, first-visible open record. The payload can
 contain arbitrarily deep and wide producers; neither closure nor a
@@ -17680,46 +17940,310 @@ theorem open_record_projection_root_admitted {n : Nat}
     (absent : (0 : Fin (n+1)) ∉ ResidualComponents.variables (.record payload)) :
     (readOutputNetwork (prepareOutputDecision
       ⟨n+1,[.subtype (.record source) (.record (.cons label (.param 0) .nil))],body⟩)).isSome = true := by
-  let row : Bound (Fin (n+1)) := .subtype (.record source) (.record (.cons label (.param 0) .nil))
-  let s : Scheme := ⟨n+1,[row],body⟩
-  have avoidHidden : ∀ slots : List (Fin (n+1)),
-      slots.foldl (factorOneArgument body) [row] = [row] := by
-    intro slots
-    induction slots with
-    | nil => rfl
-    | cons i rest ih =>
-      have still : factorOneArgument body [row] i = [row] := by
-        simp [factorOneArgument,writtenHiddenArgs,row,directDemandInput]
-      simpa only [List.foldl_cons,still] using ih
-  have hidden : factorHiddenArguments s = s := by
-    have r := (factor_hidden_arguments_ordered s).trans (avoidHidden (List.finRange (n+1)))
-    exact congrArg (fun rows => (⟨n+1,rows,body⟩ : Scheme)) r
-  have compared : factorClosedComparisons s = s := rfl
-  have outerOpen := selected_open_record_keeps_outer_open source payload label visible openPayload
-  have noOrigin : directClosedOrigin row = none := by
-    simp [row,directClosedOrigin,slotName,CloseWrittenType.close,outerOpen]
-  have raw : prepareWrittenOutput s = s := by
-    unfold prepareWrittenOutput
-    rw [hidden,compared]
-    simp [factorClosedOrigins,s,noOrigin]
-  have split : GraphStructural.view s =
-      ⟨n+1,[.subtype (.record payload) (.param 0)],body⟩ := by
-    unfold GraphStructural.view
-    change (⟨n+1,[row].flatMap GraphStructural.expand,body⟩ : Scheme) = _
-    simp [row,expand_projected_record_lower source payload label 0 visible]
-  have cut : SignedCut.prepare (GraphStructural.view s) = ⟨n+1,[],body⟩ := by
-    rw [split]
-    exact SignedCut.prepare_singleton_open_record payload body openPayload absent
-  change (readOutputNetwork (prepareOutputDecision s)).isSome = true
-  unfold prepareOutputDecision
-  rw [raw]
-  by_cases ready : (readOutputNetwork s).isSome = true
-  · rw [ite_eq_left ready]
-    exact ready
-  · rw [ite_eq_right ready,cut]
-    rfl
+  refine written_record_return_admitted body (.last 0 source label visible)
+    ⟨(List.finRange n).map Fin.succ,List.finRange_succ⟩ openPayload ?_
+  intro i found
+  rw [List.mem_singleton.mp found]
+  exact absent
 
 #print axioms open_record_projection_root_admitted
+
+
+namespace SignedCut
+
+/-- A slot absent in both polarities stays absent through fixed substitution
+and may be omitted in either variance test. -/
+private theorem absent_slot_keeps_both {n : Nat} (i : Fin n) (p : MonoTy) (d : Demand)
+    {pol : Polarity} (t : Ty (Fin n) pol) (clean : skipsSlot i t = true) :
+    t.subst (fixedSlotWritten i p d) = t ∧ keepsProducer i t = true ∧ keepsDemand i t = true := by
+  revert clean
+  apply Ty.rec
+    (motive_1 := fun _ t => skipsSlot i t = true →
+      t.subst (fixedSlotWritten i p d) = t ∧ keepsProducer i t = true ∧ keepsDemand i t = true)
+    (motive_2 := fun _ r => withoutRowViews (fun _ j => decide (j=i)) r = true →
+      r.subst (fixedSlotWritten i p d) = r ∧
+      withoutRowViews (onlyNegative (cutHere i)) r = true ∧
+      withoutRowViews (onlyPositive (cutHere i)) r = true)
+    (t := t)
+  case param =>
+    intro view j neat
+    have other : j ≠ i := by simpa [skipsSlot,withoutViews] using neat
+    cases view <;> simp [Ty.subst,fixedSlotWritten,other,keepsProducer,keepsDemand,
+      withoutViews,onlyPositive,onlyNegative,cutHere]
+  case arrow =>
+    intro view l r ihL ihR neat
+    obtain ⟨x,y⟩ := Bool.and_eq_true_iff.mp neat
+    obtain ⟨a,b,c⟩ := ihL x
+    obtain ⟨e,f,g⟩ := ihR y
+    exact ⟨by simp [Ty.subst,a,e],by simp only [keepsProducer,withoutViews] at b f ⊢; simp [b,f],
+      by simp only [keepsDemand,withoutViews] at c g ⊢; simp [c,g]⟩
+  case union =>
+    intro l r ihL ihR neat
+    obtain ⟨x,y⟩ := Bool.and_eq_true_iff.mp neat
+    obtain ⟨a,b,c⟩ := ihL x
+    obtain ⟨e,f,g⟩ := ihR y
+    exact ⟨by simp [Ty.subst,a,e],by simp only [keepsProducer,withoutViews] at b f ⊢; simp [b,f],
+      by simp only [keepsDemand,withoutViews] at c g ⊢; simp [c,g]⟩
+  case inter =>
+    intro l r ihL ihR neat
+    obtain ⟨x,y⟩ := Bool.and_eq_true_iff.mp neat
+    obtain ⟨a,b,c⟩ := ihL x
+    obtain ⟨e,f,g⟩ := ihR y
+    exact ⟨by simp [Ty.subst,a,e],by simp only [keepsProducer,withoutViews] at b f ⊢; simp [b,f],
+      by simp only [keepsDemand,withoutViews] at c g ⊢; simp [c,g]⟩
+  case record =>
+    intro view rows ih neat
+    obtain ⟨a,b,c⟩ := ih neat
+    exact ⟨by simp [Ty.subst,a],b,c⟩
+  case cons =>
+    intro view label h t ihH ihT neat
+    obtain ⟨x,y⟩ := Bool.and_eq_true_iff.mp neat
+    obtain ⟨a,b,c⟩ := ihH x
+    obtain ⟨e,f,g⟩ := ihT y
+    exact ⟨by simp [RecordTy.subst,a,e],by simp only [keepsProducer,withoutRowViews] at b ⊢; simp [b,f],
+      by simp only [keepsDemand,withoutRowViews] at c ⊢; simp [c,g]⟩
+  all_goals intros; exact ⟨rfl,rfl,rfl⟩
+
+private def requestedField {n : Nat} (label : Nat) (producer result : Fin n) : Bound (Fin n) :=
+  .subtype (.param producer) (.record (.cons label (.param result) .nil))
+
+private def requiredField {n : Nat} (label : Nat) (producer : Fin n) : Bound (Fin n) :=
+  .accepts (.param producer) (.record (.cons label .any .nil))
+
+private def receivedRecord {n : Nat} (payload : RecordTy (Fin n) .producer)
+    (producer : Fin n) : Bound (Fin n) :=
+  .subtype (.record payload) (.param producer)
+
+set_option maxHeartbeats 1500000 in
+private theorem row_unpressured_to_field {n : Nat} (label : Nat) (i j : Fin n)
+    (apart : j ≠ i) (payload : RecordTy (Fin n) .producer)
+    (skip : skipsSlot i (.record payload) = true)
+    (left : List (Fin n)) :
+    takeCut [requestedField label j i, receivedRecord payload j] (i::left) =
+      some (left,[requiredField label j,receivedRecord payload j]) := by
+  let one := requestedField label j i
+  let two := receivedRecord payload j
+  let after : Bound (Fin n) := .subtype (.param j) (.record (.cons label .any .nil))
+  have notFlat : allCutPieces i [one,two] = none := by
+    have known : cutPiece i one = none := by
+      simp [one,requestedField,cutPiece,skipsBoundSlot,skipsSlot,withoutViews,withoutRowViews,apart,slotName]
+    simp [allCutPieces,known]
+  have notVariance : eliminateCovariantPort i [one,two] = none := by
+    simp [eliminateCovariantPort,demandRemainder,directDemandInput,
+      one,two,requestedField,receivedRecord,covariantBound,keepsDemand,
+      withoutViews,withoutRowViews,onlyPositive,cutHere]
+  have ordinary : plainCut i [one,two] = none := by
+    simp [plainCut,eliminatePort,notFlat,notVariance,eliminateCallOutputPort]
+  have noPair : pairedCut i [one,two] (i::left) = none := by
+    have nothing : (allCutPieces i [one,two]).attach = none := by simp [Option.attach,notFlat]
+    simp [pairedCut,certifiedSharedCallCut,nothing]
+  have absent := absent_slot_keeps_both i .any .any (.record payload) skip
+  have anti : antitoneBound i two = true := by
+    simp [two,receivedRecord,antitoneBound,absent.2.2,keepsProducer,withoutViews,onlyNegative]
+  have fixed1 : fixedBound i .any .any one = after := by
+    simp [fixedBound,one,requestedField,after,Ty.subst,RecordTy.subst,fixedSlotWritten,
+      apart,MonomorphicCtor.liftClosed]
+  have fixed2 : fixedBound i .any .any two = two := by
+    change Bound.subtype ((Ty.record payload).subst (fixedSlotWritten i .any .any))
+        ((Ty.param j).subst (fixedSlotWritten i .any .any)) = two
+    rw [absent.1]
+    simp [two,receivedRecord,Ty.subst,fixedSlotWritten,apart]
+  have safe : eliminateUnpressuredPort i [one,two] = some [after,two] := by
+    have keep : demandRemainder i [one,two] = [one,two] := rfl
+    have incident : skipsBoundSlot i one = false := by
+      simp [one,requestedField,skipsBoundSlot,skipsSlot,withoutViews,withoutRowViews]
+    have anti1 : antitoneBound i one = true := by
+      simp [one,requestedField,antitoneBound,keepsDemand,keepsProducer,withoutViews,
+        withoutRowViews,onlyPositive,onlyNegative,cutHere,apart]
+    simp [eliminateUnpressuredPort,keep,incident,anti1,anti,fixed1,fixed2]
+  have later : laterCut i [one,two] = some [after,two] := by
+    have first : eliminateOpenRecursivePort i [one,two] = none := rfl
+    have recursive : eliminateRecursivePort i [one,two] = none := rfl
+    have closed : eliminateClosedPressurePort i [one,two] = none := by
+      have c1 : closedPressure i one = none := by
+        simp only [one,requestedField,closedPressure,dite_eq_right apart]
+      have c2 : closedPressure i two = none := rfl
+      have no : closedPressures i [one,two] = [] := by
+        simp [closedPressures,c1,c2]
+      simp [eliminateClosedPressurePort,no]
+    simp [laterCut,first,recursive,closed,safe]
+  have active : slotActive i (i::left) = true := (slot_active_exact _ _).mpr List.mem_cons_self
+  have selected : eliminationStep i [one,two] (i::left) = some (i,[after,two]) := by
+    simp [eliminationStep,active,ordinary,noPair,later]
+  have stable1 : GraphStructural.expand after = [after] := by
+    unfold GraphStructural.expand
+    exact peel_stays _ rfl _
+  have stable2 : GraphStructural.expand two = [two] := by
+    unfold GraphStructural.expand
+    exact peel_stays _ rfl _
+  have exactShape : reshape [after,two] = [requiredField label j,two] := by
+    unfold reshape
+    change pruneTrivial (factorClosedComparisons
+      ⟨n,[after,two].flatMap GraphStructural.expand,.unit⟩).bounds = _
+    rw [List.flatMap_cons,stable1,List.flatMap_cons,stable2]
+    rfl
+  change takeCut [one,two] (i::left) = some (left,[requiredField label j,two])
+  unfold takeCut
+  rw [takeAmong,selected]
+  simp [sameSlot,exactShape]
+
+private theorem row_live_field_contract {n : Nat} (label : Nat) (j actual : Fin n)
+    (payload : RecordTy (Fin n) .producer) (notLocal : skipsSlot j (.record payload) = true)
+    (visible : SharedRecordCertificate.readField payload label = some (.param actual))
+    (left : List (Fin n)) :
+    takeCut [requiredField label j, receivedRecord payload j] (j::left) = some (left,[]) := by
+  let one := requiredField label j
+  let two := receivedRecord payload j
+  let demand : Ty (Fin n) .demand := .record (.cons label .any .nil)
+  let parts : List (Piece n) := [.fromAcc demand,.intoSub (.record payload)]
+  have scopedParts : ∀ p ∈ parts, p.safe j = true := by
+    intro x used
+    rcases List.mem_cons.mp used with rfl | tail
+    · rfl
+    · rw [List.mem_singleton.mp tail]
+      exact notLocal
+  have read : allCutPieces j [one,two] = some parts := read_fresh_pieces j parts scopedParts
+  have cut : eliminatePort j [one,two] = some [.accepts (.record payload) demand] := by
+    unfold eliminatePort
+    rw [read]
+    rfl
+  have active : slotActive j (j::left) = true := (slot_active_exact _ _).mpr List.mem_cons_self
+  have step : eliminationStep j [one,two] (j::left) = some (j,[.accepts (.record payload) demand]) := by
+    simp [eliminationStep,active,plainCut,cut]
+  have exactProjection : GraphStructural.expand (.accepts (.record payload) demand) =
+      [.accepts (.param actual) .any] := by
+    let raw : Bound (Fin n) := .accepts (.record payload) demand
+    let leaf : Bound (Fin n) := .accepts (.param actual) .any
+    have first : GraphStructural.step raw = some [leaf] := by
+      simp [raw,demand,leaf,GraphStructural.step,GraphStructural.existingStep,GraphDemandStructure.step,
+        GraphDemandStructure.recordChecks,SharedRecordCertificate.fieldLabels,
+        GraphDemandStructure.fieldCheck,SharedRecordCertificate.readField,visible]
+    unfold GraphStructural.expand
+    change GraphStructural.peel
+      (GroundCheck.nodeCount (.record payload) + GroundCheck.nodeCount demand + 1) raw = [leaf]
+    rw [GraphStructural.peel,first]
+    simp [peel_stays leaf rfl]
+  have exactShape : reshape [.accepts (.record payload) demand] = [] := by
+    unfold reshape
+    change pruneTrivial (factorClosedComparisons
+      ⟨n,([.accepts (.record payload) demand] : List (Bound (Fin n))).flatMap GraphStructural.expand,.unit⟩).bounds = _
+    rw [List.flatMap_cons,exactProjection]
+    rfl
+  change takeCut [one,two] (j::left) = some (left,[])
+  unfold takeCut
+  rw [takeAmong,step]
+  simp [sameSlot,exactShape]
+
+end SignedCut
+
+namespace SignedCut
+
+private theorem prepare_live_record_field {n : Nat} (label : Nat)
+    (payload : RecordTy (Fin (n+2)) .producer)
+    (actual : Fin (n+2)) (body : Ty (Fin (n+2)) .producer)
+    (visible : SharedRecordCertificate.readField payload label = some (.param actual))
+    (away0 : (0 : Fin (n+2)) ∉ ResidualComponents.variables (.record payload))
+    (away1 : (1 : Fin (n+2)) ∉ ResidualComponents.variables (.record payload))
+    (openPayload : CloseWrittenType.closeRows payload = none) :
+    prepare ⟨n+2,[requestedField label 1 0,receivedRecord payload 1],body⟩ = ⟨n+2,[],body⟩ := by
+  let choices := List.finRange (n+2)
+  let rest := (List.finRange n).map (Fin.succ ∘ Fin.succ)
+  have active : choices = 0::1::rest := by
+    unfold choices rest
+    rw [@List.finRange_succ (n+1),@List.finRange_succ n,List.map_cons,List.map_map]
+    rfl
+  have neat0 : skipsSlot (0 : Fin (n+2)) (.record payload) = true := by
+    simp [slot_skips_iff,away0]
+  have neat1 : skipsSlot (1 : Fin (n+2)) (.record payload) = true := by
+    simp [slot_skips_iff,away1]
+  have apart : (1 : Fin (n+2)) ≠ 0 := by
+    intro eq
+    have v := congrArg Fin.val eq
+    change 1 = 0 at v
+    contradiction
+  have first : takeCut [requestedField label 1 0,receivedRecord payload 1] (0::1::rest) =
+      some (1::rest,[requiredField label 1,receivedRecord payload 1]) :=
+    row_unpressured_to_field label 0 1 apart payload neat0 (1::rest)
+  have next := row_live_field_contract label 1 actual payload neat1 visible rest
+  have unreadable (r : Bound (Fin (n+2))) :
+      (readOutputRows [r,receivedRecord payload 1]).isSome = false := by
+    have last : readOutputRow (receivedRecord payload (1 : Fin (n+2))) = none := by
+      simp [receivedRecord,readOutputRow,slotName,CloseWrittenType.close,openPayload]
+    cases h : readOutputRow r <;> simp [readOutputRows,h,last]
+  unfold prepare
+  change (⟨n+2,(normalize (n+2) choices [requestedField label 1 0,receivedRecord payload 1]).2,
+    body⟩ : Scheme) = ⟨n+2,[],body⟩
+  have advance (fuel : Nat) (ss tt : List (Bound (Fin (n+2)))) (a b : List (Fin (n+2)))
+      (no : (readOutputRows ss).isSome = false) (take : takeCut ss a = some (b,tt)) :
+      normalize (fuel+1) a ss = normalize fuel b tt := by
+    simp [normalize,no,take]
+  rw [active,advance (n+1) _ _ _ _ (unreadable _) first,
+    advance n _ _ _ _ (unreadable _) next,normalize_empty]
+
+end SignedCut
+
+/-- One actual projection consumes the open record produced by the
+preceding written-record projection. The open lower has rich structure,
+but the sought first-visible field is a port. No pressure from either
+view of the two reserved results survives in the record payload. -/
+theorem live_record_projection_field_admitted {n : Nat}
+    (source payload : RecordTy (Fin (n+2)) .producer) (outer inner : Nat)
+    (actual : Fin (n+2)) (body : Ty (Fin (n+2)) .producer)
+    (outerField : SharedRecordCertificate.readField source outer = some (.record payload))
+    (innerField : SharedRecordCertificate.readField payload inner = some (.param actual))
+    (openPayload : CloseWrittenType.closeRows payload = none)
+    (avoid0 : (0 : Fin (n+2)) ∉ ResidualComponents.variables (.record payload))
+    (avoid1 : (1 : Fin (n+2)) ∉ ResidualComponents.variables (.record payload)) :
+    (readOutputNetwork (prepareOutputDecision
+      ⟨n+2,[.subtype (.param 1) (.record (.cons inner (.param 0) .nil)),
+        .subtype (.record source) (.record (.cons outer (.param 1) .nil))],body⟩)).isSome = true := by
+  let demand := SignedCut.requestedField (n:=n+2) inner 1 0
+  let raw : Bound (Fin (n+2)) := .subtype (.record source) (.record (.cons outer (.param 1) .nil))
+  let lower := SignedCut.receivedRecord payload 1
+  let s : Scheme := ⟨n+2,[demand,raw],body⟩
+  have avoidHidden : ∀ keys : List (Fin (n+2)), keys.foldl (factorOneArgument body) [demand,raw] = [demand,raw] := by
+    intro keys
+    induction keys with
+    | nil => rfl
+    | cons i rest ih =>
+      have still : factorOneArgument body [demand,raw] i = [demand,raw] := by
+        simp [factorOneArgument,writtenHiddenArgs,demand,SignedCut.requestedField,raw,directDemandInput]
+      simpa only [List.foldl_cons,still] using ih
+  have hidden : factorHiddenArguments s = s :=
+    congrArg (fun b => (⟨n+2,b,body⟩ : Scheme))
+      ((factor_hidden_arguments_ordered s).trans (avoidHidden (List.finRange (n+2))))
+  have compared : factorClosedComparisons s = s := rfl
+  have outerOpen := selected_open_record_keeps_outer_open source payload outer outerField openPayload
+  have absentOrigin : directClosedOrigin raw = none := by
+    simp [raw,directClosedOrigin,slotName,CloseWrittenType.close,outerOpen]
+  have demandNoOrigin : directClosedOrigin demand = none := rfl
+  have prep : prepareWrittenOutput s = s := by
+    unfold prepareWrittenOutput
+    rw [hidden,compared]
+    simp [factorClosedOrigins,s,demandNoOrigin,absentOrigin]
+  have expandDemand : GraphStructural.expand demand = [demand] := by
+    unfold GraphStructural.expand
+    exact peel_stays _ rfl _
+  have expose : GraphStructural.view s = ⟨n+2,[demand,lower],body⟩ := by
+    unfold GraphStructural.view
+    change (⟨n+2,[demand,raw].flatMap GraphStructural.expand,body⟩ : Scheme) = _
+    rw [List.flatMap_cons,expandDemand,List.flatMap_cons]
+    rw [show GraphStructural.expand raw = [lower] from
+      expand_projected_record_lower source payload outer 1 outerField]
+    rfl
+  have cut : SignedCut.prepare (GraphStructural.view s) = ⟨n+2,[],body⟩ := by
+    rw [expose]
+    exact SignedCut.prepare_live_record_field inner payload actual body innerField avoid0 avoid1 openPayload
+  change (readOutputNetwork (prepareOutputDecision s)).isSome = true
+  unfold prepareOutputDecision
+  rw [prep]
+  by_cases yes : (readOutputNetwork s).isSome = true
+  · rw [ite_eq_left yes]
+    exact yes
+  · rw [ite_eq_right yes,cut]
+    rfl
+
+#print axioms live_record_projection_field_admitted
 
 /-- A genuine edge followed by a return path gives a repeatable path.
 Unlike an unqualified reachability self-pair, it contains a real edge. -/

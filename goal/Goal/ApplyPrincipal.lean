@@ -2631,76 +2631,171 @@ field of a written record, whose value is itself an open data record. -/
 def projectedOpenData (label : Nat) (fields : List (Nat × Expr)) : Expr :=
   .field (.record [(label,.record fields)]) label
 
-private theorem projected_open_data_admitted (env : Env) (label : Nat)
-    {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
-    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (projectedOpenData label fields))))
-    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (projectedOpenData label fields))) []
-      0 (.lam (projectedOpenData label fields)) = some p) :
-    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (projectedOpenData label fields)),p.bounds,p.body⟩ := by
 
-  let bank := MixedMono.bank env (.lam (projectedOpenData label fields))
-  change MixedMono.emit env bank [] 0 (.lam (projectedOpenData label fields)) = some p at emitted
-  generalize hsize : MixedMono.bodyWidth env (.lam (projectedOpenData label fields)) = size at p emitted ⊢
-  cases size with
-  | zero =>
-    simp [MixedMono.emit,projectedOpenData] at emitted
-  | succ k =>
-    let frames : List (MixedMono.Frame (k+1)) := [.input 0]
+/-- Compose written projections on the outside of a record, in the
+order of its actual source syntax. The labels need not be distinct. -/
+def projectedOpenDataAlong (labels : List Nat) (fields : List (Nat × Expr)) : Expr :=
+  match labels with
+  | [] => .record fields
+  | label::tail => .field (.record [(label,projectedOpenDataAlong tail fields)]) label
+
+private theorem projected_chain_plain (env : Env) {data : List (Nat × Expr)}
+    (written : OpenDataRows true data) (labels : List Nat) :
+    MixedMono.Plain env [true] (projectedOpenDataAlong labels data) := by
+  induction labels with
+  | nil => exact open_data_plain env (.record written)
+  | cons label rest ih => exact ⟨ih,True.intro⟩
+
+private theorem projected_chain_emit {data : List (Nat × Expr)}
+    (written : OpenDataRows true data) (env : Env) {n : Nat} (bank : Nat)
+    (labels : List Nat) (first : Nat) :
+    ∀ start p,
+      MixedMono.emit env bank ([.input 0] : List (MixedMono.Frame n)) start
+        (projectedOpenDataAlong (first::labels) data) = some p →
+      ∃ keys i payload,
+        keys.map Fin.val = List.range' start (labels.length+1) ∧
+        p.body = .param i ∧ i.val = start ∧
+        (∃ rest, keys = i::rest) ∧
+        WrittenRecordReturn payload keys p.bounds ∧
+        CloseWrittenType.closeRows payload = none ∧
+        ∀ k ∈ ResidualComponents.variables (.record payload), start + (labels.length+1) ≤ k.val := by
+  let frames : List (MixedMono.Frame n) := [.input 0]
+  have layer (label : Nat) (next : Expr) (start : Nat) (p : Lexical.Packet n)
+      (emitted : MixedMono.emit env bank frames start (.field (.record [(label,next)]) label) = some p) :
+      ∃ (i : Fin n) (q : Lexical.Packet n),
+        i.val = start ∧ MixedMono.emit env bank frames (start+1) next = some q ∧
+        p.body = .param i ∧
+        p.bounds = .subtype (.record (.cons label q.body .nil))
+          (.record (.cons label (.param i) .nil)) :: q.bounds := by
     rw [MixedMono.emit] at emitted
-    change (MixedMono.emit env bank frames 0 (projectedOpenData label fields)).map _ = some p at emitted
-    cases result : MixedMono.emit env bank frames 0 (projectedOpenData label fields) with
-    | none => simp [result] at emitted
-    | some q =>
-      simp only [result,Option.map_some,Option.some.injEq] at emitted
-      subst p
-      unfold projectedOpenData at result
-      rw [MixedMono.emit] at result
-      simp only [Nat.zero_lt_succ, dite_true] at result
-      cases read : MixedMono.emit env bank frames (0+1) (.record [(label,.record fields)]) with
-      | none => simp [read] at result
+    split at emitted
+    · rename_i room
+      cases receiver : MixedMono.emit env bank frames (start+1) (.record [(label,next)]) with
+      | none => simp [receiver] at emitted
       | some packed =>
-        simp only [read,Option.map_some,Option.some.injEq] at result
-        subst q
-        rw [MixedMono.emit] at read
-        cases rows : MixedMono.emitRows env bank frames (0+1) [(label,.record fields)] with
-        | none => simp [rows] at read
-        | some r =>
-          simp only [rows,Option.map_some,Option.some.injEq] at read
+        simp only [receiver,Option.map_some,Option.some.injEq] at emitted
+        subst p
+        rw [MixedMono.emit] at receiver
+        cases result : MixedMono.emitRows env bank frames (start+1) [(label,next)] with
+        | none => simp [result] at receiver
+        | some rows =>
+          simp only [result,Option.map_some,Option.some.injEq] at receiver
           subst packed
-          rw [MixedMono.emitRows] at rows
-          cases make : MixedMono.emit env bank frames (0+1) (.record fields) with
-          | none => simp [make] at rows
-          | some payload =>
-            rw [make] at rows
-            simp only [MixedMono.emitRows,Option.map_some,Option.some.injEq] at rows
-            subst r
-            obtain ⟨rawIsEmpty,openPayload,disjoint⟩ := open_data_emit (.record data) env bank _ _ make
-            rw [MixedMono.emit] at make
-            cases precise : MixedMono.emitRows env bank frames (0+1) fields with
-            | none => simp [precise] at make
-            | some r =>
-              simp only [precise,Option.map_some,Option.some.injEq] at make
-              subst payload
-              have isOpen : CloseWrittenType.closeRows r.shape = none := by
-                have openR := openPayload rfl
-                cases read : CloseWrittenType.closeRows r.shape <;>
-                  simp [Lexical.RowPacket.asValue,CloseWrittenType.close,read] at openR ⊢
-              have fresh : (0 : Fin (k+1)) ∉ ResidualComponents.variables (.record r.shape) := by
-                intro occurrence
-                have impossible := disjoint (0 : Fin (k+1)) occurrence
-                exact Nat.not_succ_le_zero _ impossible
-              apply Or.inl
-              apply Or.inl
-              change (readOutputNetwork (prepareOutputDecision
-                ⟨k+1, .subtype (.record (.cons label (.record r.shape) .nil))
-                    (.record (.cons label (.param 0) .nil)) :: (r.bounds ++ []),
-                  .arrow _ (.param 0)⟩)).isSome = true
-              change r.bounds = [] at rawIsEmpty
-              rw [List.append_nil,rawIsEmpty]
-              apply open_record_projection_root_admitted _ r.shape label _
-              · simp [SharedRecordCertificate.readField]
-              · exact isOpen
-              · exact fresh
+          rw [MixedMono.emitRows] at result
+          cases value : MixedMono.emit env bank frames (start+1) next with
+          | none => simp [value] at result
+          | some q =>
+            rw [value] at result
+            simp only [MixedMono.emitRows,Option.map_some,Option.some.injEq] at result
+            subst rows
+            exact ⟨⟨start,room⟩,q,rfl,rfl,rfl,by simp [Lexical.projection,Lexical.RowPacket.asValue,
+              Lexical.rowCons,Lexical.rowNil]⟩
+    · contradiction
+  induction labels generalizing first with
+  | nil =>
+    intro start p emitted
+    obtain ⟨i,q,atStart,got,body,rows⟩ := layer first (.record data) start p emitted
+    have ⟨empty,openQ,far⟩ := open_data_emit (.record written) env bank _ _ got
+    rw [MixedMono.emit] at got
+    cases rr : MixedMono.emitRows env bank frames (start+1) data with
+    | none => simp [rr] at got
+    | some r =>
+      simp only [rr,Option.map_some,Option.some.injEq] at got
+      subst q
+      have openShape : CloseWrittenType.closeRows r.shape = none := by
+        have op := openQ rfl
+        cases shape : CloseWrittenType.closeRows r.shape <;>
+          simp [Lexical.RowPacket.asValue,CloseWrittenType.close,shape] at op ⊢
+      refine ⟨[i],i,r.shape,?_,body,atStart,⟨[],rfl⟩,?_,openShape,far⟩
+      · simp [List.range'_succ,atStart]
+      · change r.bounds = [] at empty
+        rw [rows]
+        simp only [Lexical.RowPacket.asValue,empty]
+        apply WrittenRecordReturn.last
+        simp [SharedRecordCertificate.readField]
+  | cons next tail ih =>
+    intro start p emitted
+    obtain ⟨i,q,atStart,got,body,rows⟩ :=
+      layer first (projectedOpenDataAlong (next::tail) data) start p emitted
+    obtain ⟨keys,j,shape,atNext,bodyQ,_,⟨rest,rfl⟩,chain,op,far⟩ := ih next _ _ got
+    refine ⟨i::j::rest,i,shape,?_,body,atStart,⟨j::rest,rfl⟩,?_,op,?_⟩
+    · rw [List.length_cons,List.range'_succ,List.map_cons,atStart,atNext]
+    · rw [rows,bodyQ]
+      apply WrittenRecordReturn.next _ _ _ _ _ chain
+      simp [SharedRecordCertificate.readField]
+    · intro k found
+      have least := far k found
+      simp only [List.length_cons]
+      omega
+
+private theorem value_range_prefix {n k : Nat} (keys : List (Fin n))
+    (order : keys.map Fin.val = List.range' 0 k) :
+    ∃ rest, List.finRange n = keys ++ rest := by
+  have qty : keys.length = k := by simpa using congrArg List.length order
+  have bounded : k ≤ n := by
+    cases k with
+    | zero => omega
+    | succ m =>
+      have inValues : m ∈ keys.map Fin.val := by
+        rw [order,List.mem_range']
+        exact ⟨m,by omega,by simp⟩
+      obtain ⟨j,_,rfl⟩ := List.mem_map.mp inValues
+      exact j.isLt
+  have front : keys = (List.finRange n).take k := by
+    apply List.ext_getElem
+    · simp [qty,Nat.min_eq_left bounded]
+    · intro i h g
+      apply Fin.ext
+      have ise := congrArg (fun xs => xs[i]?) order
+      have hRange : i < (List.range' 0 k).length := by simpa [qty] using h
+      rw [List.getElem?_eq_getElem (by simpa using h),List.getElem?_eq_getElem hRange] at ise
+      simp only [Option.some.injEq,List.getElem_map,List.getElem_range',Nat.one_mul,Nat.zero_add] at ise
+      simpa [List.getElem_take,List.getElem_finRange] using ise
+  exact ⟨(List.finRange n).drop k,by rw [front,List.take_append_drop]⟩
+
+private theorem projected_chain_lambda_admitted (env : Env) (first : Nat) (labels : List Nat)
+    {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (projectedOpenDataAlong (first::labels) fields))))
+    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (projectedOpenDataAlong (first::labels) fields))) []
+      0 (.lam (projectedOpenDataAlong (first::labels) fields)) = some p) :
+    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (projectedOpenDataAlong (first::labels) fields)),
+      p.bounds,p.body⟩ := by
+  let e := projectedOpenDataAlong (first::labels) fields
+  let n := MixedMono.bodyWidth env (.lam e)
+  let bank := MixedMono.bank env (.lam e)
+  let frames : List (MixedMono.Frame n) := [.input 0]
+  rw [MixedMono.emit] at emitted
+  change (MixedMono.emit env bank frames 0 e).map _ = some p at emitted
+  cases got : MixedMono.emit env bank frames 0 e with
+  | none => simp [got] at emitted
+  | some q =>
+    simp only [got,Option.map_some,Option.some.injEq] at emitted
+    subst p
+    obtain ⟨keys,i,payload,order,_,_,_,chain,op,far⟩ := projected_chain_emit data env bank labels first _ _ got
+    apply Or.inl
+    apply Or.inl
+    apply written_record_return_admitted _ chain (value_range_prefix keys order) op
+    intro j used bad
+    have v : j.val ∈ keys.map Fin.val := List.mem_map_of_mem used
+    rw [order,List.mem_range'] at v
+    obtain ⟨h,small,eq⟩ := v
+    have away := far j bad
+    omega
+
+/-- Arbitrarily many projection relays around a genuinely open data record
+are covered by the actual public inference return. No runtime grammar is
+introduced and neither the emitter nor the solver is an assumption. -/
+theorem complete_projected_open_data_along (env : Env) (first : Nat) (labels : List Nat)
+    {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
+    (target : MonoTy) (typed : Typing env (.lam (projectedOpenDataAlong (first::labels) fields)) target) :
+    ∃ actual u, Impl.infer env (.lam (projectedOpenDataAlong (first::labels) fields)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language
+  · exact projected_chain_plain env data _
+  · exact projected_chain_lambda_admitted env first labels data
+  · exact typed
+
+#print axioms complete_projected_open_data_along
 
 /-- A returned written projection of an arbitrary open data record
 has a principal instance of the actual public inference result. The
@@ -2709,14 +2804,160 @@ theorem complete_projected_open_data (env : Env) (label : Nat)
     {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
     (target : MonoTy) (typed : Typing env (.lam (projectedOpenData label fields)) target) :
     ∃ actual u, Impl.infer env (.lam (projectedOpenData label fields)) = .ok actual ∧
-      actual.Instance u ∧ Subtype u target := by
-  apply complete_mixed_lambda_on_written_language
-  · change MixedMono.PlainRows env [true] [(label,.record fields)]
-    exact ⟨open_data_plain env (.record data),True.intro⟩
-  · exact projected_open_data_admitted env label data
-  · exact typed
+      actual.Instance u ∧ Subtype u target :=
+  complete_projected_open_data_along env label [] data target typed
 
 #print axioms complete_projected_open_data
+
+
+private theorem emitted_projection_source (env : Env) {n : Nat} (bank : Nat)
+    (frames : List (MixedMono.Frame n)) (start : Nat) (e : Expr) (label : Nat) (p : Lexical.Packet n)
+    (emitted : MixedMono.emit env bank frames start (.field e label) = some p) :
+    ∃ (i : Fin n) (q : Lexical.Packet n), i.val = start ∧ MixedMono.emit env bank frames (start+1) e = some q ∧
+      p.body = .param i ∧ p.bounds =
+        .subtype q.body (.record (.cons label (.param i) .nil)) :: q.bounds := by
+  rw [MixedMono.emit] at emitted
+  split at emitted
+  · rename_i room
+    cases h : MixedMono.emit env bank frames (start+1) e with
+    | none => simp [h] at emitted
+    | some q =>
+      simp only [h,Option.map_some,Option.some.injEq] at emitted
+      subst p
+      exact ⟨⟨start,room⟩,q,rfl,rfl,rfl,rfl⟩
+  · contradiction
+
+private theorem emitted_record_cons (env : Env) {n : Nat} (bank : Nat)
+    (frames : List (MixedMono.Frame n)) (start : Nat) (e : Expr) (label : Nat)
+    (tail : List (Nat × Expr)) (p : Lexical.Packet n)
+    (emitted : MixedMono.emit env bank frames start (.record ((label,e)::tail)) = some p) :
+    ∃ (h : Lexical.Packet n) (t : Lexical.RowPacket n),
+      MixedMono.emit env bank frames start e = some h ∧
+      MixedMono.emitRows env bank frames (start+MixedMono.width bank e) tail = some t ∧
+      p.body = .record (.cons label h.body t.shape) ∧ p.bounds = h.bounds ++ t.bounds := by
+  rw [MixedMono.emit] at emitted
+  cases rows : MixedMono.emitRows env bank frames start ((label,e)::tail) with
+  | none => simp [rows] at emitted
+  | some g =>
+    simp only [rows,Option.map_some,Option.some.injEq] at emitted
+    subst p
+    rw [MixedMono.emitRows] at rows
+    cases head : MixedMono.emit env bank frames start e with
+    | none => simp [head] at rows
+    | some h =>
+      rw [head] at rows
+      cases rest : MixedMono.emitRows env bank frames (start+MixedMono.width bank e) tail with
+      | none =>
+        change (MixedMono.emitRows env bank frames (start+MixedMono.width bank e) tail).map _ =
+          some g at rows
+        simp [rest] at rows
+      | some t =>
+        change (MixedMono.emitRows env bank frames (start+MixedMono.width bank e) tail).map _ =
+          some g at rows
+        simp only [rest,Option.map_some,Option.some.injEq] at rows
+        subst g
+        exact ⟨h,t,rfl,rfl,rfl,rfl⟩
+
+/-- The second projection consumes, not merely exports, the open record
+obtained by the first. Sibling values can be arbitrarily nested; duplicate
+labels are interpreted by the first-visible rule. -/
+def liveProjectedOpenField (outer inner : Nat) (siblings : List (Nat × Expr)) : Expr :=
+  .field (projectedOpenData outer ((inner,.var 0)::siblings)) inner
+
+private theorem live_projected_open_field_admitted (env : Env) (outer inner : Nat)
+    {used : Bool} {siblings : List (Nat × Expr)} (written : OpenDataRows used siblings)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (liveProjectedOpenField outer inner siblings))))
+    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (liveProjectedOpenField outer inner siblings))) []
+      0 (.lam (liveProjectedOpenField outer inner siblings)) = some p) :
+    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (liveProjectedOpenField outer inner siblings)),
+      p.bounds,p.body⟩ := by
+  let src := liveProjectedOpenField outer inner siblings
+  let bank := MixedMono.bank env (.lam src)
+  have lowerBound : 2 ≤ MixedMono.bodyWidth env (.lam src) := by
+    simp [MixedMono.bodyWidth,src,liveProjectedOpenField,projectedOpenData,MixedMono.width,
+      MixedMono.widths] <;>
+    omega
+  change MixedMono.emit env bank [] 0 (.lam src) = some p at emitted
+  generalize hn : MixedMono.bodyWidth env (.lam src) = n at p emitted lowerBound ⊢
+  cases n with
+  | zero => omega
+  | succ n =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      let frames : List (MixedMono.Frame (n+2)) := [.input 0]
+      rw [MixedMono.emit] at emitted
+      change (MixedMono.emit env bank frames 0 src).map _ = some p at emitted
+      cases final : MixedMono.emit env bank frames 0 src with
+      | none => simp [final] at emitted
+      | some q =>
+        simp only [final,Option.map_some,Option.some.injEq] at emitted
+        subst p
+        obtain ⟨i,receiver,i0,recMade,result,rows⟩ :=
+          emitted_projection_source env bank frames 0 _ inner q final
+        obtain ⟨j,container,j1,outerMade,receiverBody,receiverRows⟩ :=
+          emitted_projection_source env bank frames 1 _ outer receiver recMade
+        obtain ⟨data,empty,makeData,emptyMade,containerBody,containerRows⟩ :=
+          emitted_record_cons env bank frames _ _ outer [] container outerMade
+        have tree : OpenDataTree true (.record ((inner,.var 0)::siblings)) :=
+          .record (.cons inner .input written)
+        obtain ⟨emptyData,nonclosed,far⟩ := open_data_emit tree env bank _ _ makeData
+        obtain ⟨head,tail,headMade,_,dataBody,_⟩ :=
+          emitted_record_cons env bank frames _ (.var 0) inner siblings data makeData
+        have headShape : ∃ a, head.body = .param a := by
+          rw [MixedMono.emit] at headMade
+          change (if room : 2<n+2 then some (⟨.param ⟨2,room⟩,[],[(0,.param ⟨2,room⟩)]⟩ :
+            Lexical.Packet (n+2)) else none) = some head at headMade
+          split at headMade
+          · cases headMade
+            exact ⟨_,rfl⟩
+          · contradiction
+        obtain ⟨a,aRead⟩ := headShape
+        have bodyData : data.body = .record (.cons inner (.param a) tail.shape) := by
+          rw [dataBody,aRead]
+        have emptyShape : empty = Lexical.rowNil (n+2) := by
+          rw [MixedMono.emitRows] at emptyMade
+          exact (Option.some.inj emptyMade).symm
+        have iZero : i = 0 := Fin.ext i0
+        have jOne : j = 1 := Fin.ext j1
+        rw [iZero] at result rows
+        rw [jOne] at receiverBody receiverRows
+        have payloadOpen : CloseWrittenType.closeRows (.cons inner (.param a) tail.shape) = none := by
+          have h := nonclosed rfl
+          rw [bodyData] at h
+          cases bodyRead : CloseWrittenType.closeRows (.cons inner (.param a) tail.shape) <;>
+            simp [CloseWrittenType.close,bodyRead] at h ⊢
+        have avoid (b : Fin (n+2)) (small : b.val<2) :
+            b ∉ ResidualComponents.variables (.record (.cons inner (.param a) tail.shape)) := by
+          intro inData
+          rw [← bodyData] at inData
+          have h := far b inData
+          omega
+        apply Or.inl
+        apply Or.inl
+        change (readOutputNetwork (prepareOutputDecision
+          ⟨n+2,q.bounds,.arrow (Lexical.meet (Lexical.here q.needs)) q.body⟩)).isSome = true
+        rw [result,rows,receiverBody,receiverRows,containerBody,containerRows,bodyData,emptyData,emptyShape]
+        apply live_record_projection_field_admitted _ _ outer inner a _ _ _ payloadOpen
+          (avoid 0 (by change 0 < 2; decide)) (avoid 1 (by change 1 < 2; decide))
+        · simp [SharedRecordCertificate.readField]
+        · simp [SharedRecordCertificate.readField]
+
+/-- A genuine two-projection source consumes a field of an open record
+with arbitrary finite nested siblings. For every declarative type,
+the actual public returned scheme provides a principal instance. -/
+theorem complete_live_projected_open_field (env : Env) (outer inner : Nat)
+    {used : Bool} {siblings : List (Nat × Expr)} (written : OpenDataRows used siblings)
+    (target : MonoTy) (typed : Typing env (.lam (liveProjectedOpenField outer inner siblings)) target) :
+    ∃ actual u, Impl.infer env (.lam (liveProjectedOpenField outer inner siblings)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language
+  · change MixedMono.PlainRows env [true] [(outer,.record ((inner,.var 0)::siblings))]
+    exact ⟨open_data_plain env (.record (.cons inner .input written)),True.intro⟩
+  · exact live_projected_open_field_admitted env outer inner written
+  · exact typed
+
+#print axioms complete_live_projected_open_field
 
 /-- Open record arguments in separately allocated call packets can be
 normalized jointly, even when a field computes another call. The proof
