@@ -2344,6 +2344,36 @@ a term-structure classifier to choose its answer. -/
 def Ready (s : Scheme) : Prop :=
   ∀ b ∈ (expose s).bounds, RowClass b
 
+/-- Executable vocabulary audit, not an additional inference procedure. -/
+def rowInLanguage {n : Nat} (b : Bound (Fin n)) : Bool :=
+  FiniteRecordNetwork.coversJointBound b ||
+    match b with
+    | .accepts (.param _) r => namedPath r
+    | _ => false
+
+theorem row_in_language_iff {n : Nat} (b : Bound (Fin n)) :
+    rowInLanguage b = true ↔ RowClass b := by
+  constructor
+  · intro seen
+    rcases Bool.or_eq_true_iff.mp seen with old | new
+    · exact RowClass.old b old
+    · cases b with
+      | subtype => contradiction
+      | accepts source out =>
+        cases source with
+        | param i => exact RowClass.path i out new
+        | _ => contradiction
+  · intro inClass
+    apply Bool.or_eq_true_iff.mpr
+    cases inClass with
+    | old b read => exact .inl read
+    | path _ _ named => exact .inr named
+
+def readyCheck (s : Scheme) : Bool := (expose s).bounds.all rowInLanguage
+
+theorem ready_check_iff (s : Scheme) : readyCheck s = true ↔ Ready s := by
+  simp only [readyCheck,List.all_eq_true,Ready,row_in_language_iff]
+
 theorem ready_has_canonical_route (s : Scheme) (ready : Ready s) :
     (((FiniteRecordNetwork.checkCanonicalOutputs s).isSome ||
         (OutputIntersection.decideCanonical s).isSome) ||
@@ -2499,10 +2529,13 @@ theorem grounded_output_paths_ready (s : Scheme) (ready : GroundedOutputPathsRea
       | some b => exact ⟨b,by simp [afterGrounding,fixed,earlier]⟩
       | none => exact ⟨v,by simp [afterGrounding,fixed,earlier,got]⟩
 
+/-- Keep both earlier exact readers, then prefer the common exact path
+normal form before any legacy candidate search. -/
 def residualDecision (s : Scheme) : Option Bool :=
   (FiniteRecordNetwork.checkFixedOutputs s).orElse (fun _ =>
     (OpenOutputTrace.decision s).orElse (fun _ =>
-      (oldResidualDecision s).orElse (fun _ => groundedDecision s)))
+      (canonicalWithSplit s).orElse (fun _ =>
+        (oldResidualDecision s).orElse (fun _ => groundedDecision s))))
 
 private theorem residual_exact (s : Scheme) (answer : Bool)
     (got : residualDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
@@ -2518,12 +2551,19 @@ private theorem residual_exact (s : Scheme) (answer : Bool)
       subst v
       exact OpenOutputTrace.decision_exact _ _ openCall
     | none =>
-      cases h : oldResidualDecision s with
-      | none => exact grounded_exact s answer (by simpa [residualDecision,fixed,openCall,h] using got)
+      cases common : canonicalWithSplit s with
       | some v =>
-        have equal : v = answer := by simpa [residualDecision,fixed,openCall,h] using got
+        have eq : v = answer := by simpa [residualDecision,fixed,openCall,common] using got
         subst v
-        exact old_residual_exact s answer h
+        exact canonical_with_split_exact s answer common
+      | none =>
+        cases h : oldResidualDecision s with
+        | none =>
+          exact grounded_exact s answer (by simpa [residualDecision,fixed,openCall,common,h] using got)
+        | some v =>
+          have equal : v = answer := by simpa [residualDecision,fixed,openCall,common,h] using got
+          subst v
+          exact old_residual_exact s answer h
 
 theorem residual_from_grounded (s : Scheme) (v : Bool)
     (hit : groundedDecision s = some v) : residualDecision s = some v := by
@@ -2536,13 +2576,37 @@ theorem residual_from_grounded (s : Scheme) (v : Bool)
       cases openCall : OpenOutputTrace.decision s with
       | some w => simp [residualDecision,direct,openCall] at checked
       | none =>
-        cases earlier : oldResidualDecision s with
-        | some w => simp [residualDecision,direct,openCall,earlier] at checked
-        | none => simp [residualDecision,direct,openCall,earlier,hit] at checked
+        cases common : canonicalWithSplit s with
+        | some w => simp [residualDecision,direct,openCall,common] at checked
+        | none =>
+          cases earlier : oldResidualDecision s with
+          | some w => simp [residualDecision,direct,openCall,common,earlier] at checked
+          | none => simp [residualDecision,direct,openCall,common,earlier,hit] at checked
   | some w =>
     have agrees := (residual_exact s w checked).trans trueIff.symm
     have eq : w = v := by cases v <;> cases w <;> simp_all
     rw [eq]
+
+/-- An already readable residual keeps its exact verdict through the public
+selection order. If the earlier two readers abstain, no older candidate is
+consulted on this language. -/
+theorem residual_ready_uses_exact_branch (s : Scheme) (ready : OutputPaths.Ready s)
+    (fixed : FiniteRecordNetwork.checkFixedOutputs s = none)
+    (openc : OpenOutputTrace.decision s = none) :
+    ∃ v, canonicalWithSplit s = some v ∧ residualDecision s = some v := by
+  have found := OutputPaths.ready_has_canonical_route s ready
+  have existsRoute : ∃ v, canonicalWithSplit s = some v := by
+    cases raw : FiniteRecordNetwork.checkCanonicalOutputs s with
+    | some v => exact ⟨v,by simp [canonicalWithSplit,raw]⟩
+    | none =>
+      cases split : OutputIntersection.decideCanonical s with
+      | some v => exact ⟨v,by simp [canonicalWithSplit,raw,split]⟩
+      | none =>
+        cases path : OutputPaths.decideCanonical s with
+        | some v => exact ⟨v,by simp [canonicalWithSplit,raw,split,path]⟩
+        | none => simp [raw,split,path] at found
+  obtain ⟨v,known⟩ := existsRoute
+  exact ⟨v,known,by simp [residualDecision,fixed,openc,known]⟩
 
 private def jointOutputGrammar (s : Scheme) : Bool :=
   FiniteRecordNetwork.hasGroundCallArc s && FiniteRecordNetwork.canonicalOutputGrammar s
