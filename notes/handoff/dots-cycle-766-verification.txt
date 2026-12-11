@@ -1,0 +1,102 @@
+C766 verification — Lean 4.35.0
+
+Pinned integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+Pinned first proof stage 9559b02c3a5e496643a24ea7baf60cf4737797b4
+Pinned final code 65088b8e3bfd89fa3753fcfc0e9fa0e7f271df3c
+Exact goal subtree 17f11b1c00d55f95c08ddb2173f13381c05267d4
+175 work-branch blobs plus eight integration-only blobs, all 183 match tested bytes.
+The work branch is a deliberate overlay; this is not a standalone branch, full-repo or hosted CI build.
+
+Focused Lake (exit 0, 113 jobs):
+  lake build --wfail Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+Strict direct (all exit 0):
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean
+  Spec, Main, Impl, Smoke, ProjectionGraph, LexicalWitness, independent Audit and actual typed fixture.
+Frozen statement:
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Source scan: exactly that existing sorry at Goal/Main.lean:11. No new admission.
+
+Complete fixed replacement corpus replay (C759 e514e58b6903f1215989b45ed9533401925753f3):
+  Input JSON SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  ROW         2818 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+  RETURN      2818 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  NO-EMISSION  198 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  All three byte-identical to C765. No new ok, rejection, or returned-scheme delta.
+  Size   ok   untypable   common some false   comparison no-emission    ordered accept buckets
+   280   50   230         230                  0                        common 18, fast 21, other 11
+  1638   670  968         842                126                        common 666, other 4
+   900   374  526         454                 72                        common 370, other 4
+  Common-solver none: only the 198 comparison no-emission positions in this snapshot.
+  All 198 also matched the replay's independently proved syntax-refutation flag.
+  These are fixed replacement inputs, not reconstructed originals or a claim about arbitrary source.
+  Ordered bucket means the first reported branch class of the replay. A separate signed bucket
+  was 0 with its precedence; it does not assert no signed predicates run in the common branch.
+
+Residual numerical gates (same tracking groups as C765):
+  Candidate shape cost 256: retained for unchecked sharing paths. Ranked path-written
+    graphs are now proved to finish without relying on the gate; no executable guard was deleted.
+  Grounded unread closed call [2,3,4,1]: retained; no new branch or threshold.
+  Projection saturation n and candidate table n+1: input counts justified by strict finite
+    progress lemmas, not an arbitrary candidate size trial. Common exact eval unchanged.
+
+Axiom and actual-source audit (exit 0):
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.LexicalAllocation.emit_forest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalAllocation.generateCore_forest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.LexicalAllocation.generateCore_projection_words' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ProjectionGraph.SaturationProof.relabeled_consistent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.RankedProjection.words_of_single_parent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.CertifiedExpansion.certNext_path_ready' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.CertifiedExpansion.cert_tables_of_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.CertifiedExpansion.certPlan_of_ranked_edges' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.CertifiedExpansion.certPlan_of_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.RankedProjection.saturated_word_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.RankedProjection.saturated_word_minimum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.RankedProjection.quotient_single_parent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ActualRanked766.emitted' depends on axioms: [propext, Quot.sound]
+'ActualRanked766.actual_plan_every_seed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ActualRanked766.actual_declaratively_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+5022e3dbad6c4965b1e420ef5e45ae6d5e15db91451fe82b3023076e63415a10  Goal/LexicalWitness.lean
+e4bb6a5a0c1e9d7f51fac4058cd49aa48b8a36786d37d57ca94d730439c153ec  Goal/ProjectionGraph.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+
+Actual authored control with known independent typing (same C765 inputs):
+CERT 127/common width=385 bounds=255 edges=254 relabeled=128 largest=259 old=false passed=true live=true
+COMMON some true; PUBLIC true; ORIGINAL true
+CERT 150/bad width=456 bounds=303 edges=300 relabeled=151 largest=305 old=false passed=false live=false
+COMMON some false; PUBLIC false; ORIGINAL false
+CERT 500/good width=1504 bounds=1001 edges=1000 relabeled=501 largest=1005 old=false passed=true live=true
+Small MixedMono source (size 5): raw known packet width 19, ten decoded edges; kernel proof
+establishes ranked single parents, trigger true, and successful certPlan for every supplied seed.
+This does not automatically establish satisfaction of all rows for every seed. Positive and
+negative large probes separately call the unchanged original-row verifier.
+
+No new Lean source files. Only the existing ProjectionGraph and LexicalWitness modules differ
+from the prior cycle. Frozen entry statements, runtime candidate path and outputs are unchanged.
+
+Separate local continuation, not included in the published goal code:
+The actual private buildNeutral has the same output for positive fuels f,g whenever each written input demand d satisfies sizeOf d + 1 < f and < g. The strict direct Lean proof buildNeutral_stable uses only [propext, Quot.sound]. This is not a stability theorem for the whole closed-call graph or its cyclic paths.
