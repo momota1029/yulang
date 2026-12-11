@@ -1,0 +1,263 @@
+C771 verification receipt | 2026-12-11 UTC
+Integration pin: 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+Standing orders blob: 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+Inbox (I-148 through I-152) blob: 0a9e247e4f502f591d30968b2604b409a2c7e28a
+Last verified code commit: f601f57b812df900e501079d78a66a6cf9a8aacb
+Verified work goal tree: ba8450a8d9d3400c274b62a42426996bfbaa1ecc
+Integration goal tree: 27def58028de34b194f143f5d1f5b27099b06c0a
+Overlay: all 183 tracked goal blobs (175 work, 8 integration-only).
+Read remote commit trees recursively; exact path → blob comparison via local git hash-object; PASS.
+Ordered overlay manifest SHA256: 6f05c67be891d70d6850bfd4649a01e90fd1007e7f6551a3696b44d33401905e
+
+Verified code commits C771 (non-force; read back at each step):
+A 8166bd8f25011bc9bc63cbd9df9a91e3ebb2c595
+B 14de29e08583833b603186c3ace2f5168345657a
+C ac72c73dfa951826fb6c4cb929848451a586639c
+D edc895613101b58fc68a0616c947eb76a20deb55
+E f601f57b812df900e501079d78a66a6cf9a8aacb
+Only retained Lean changes:
+Goal/GraphNormalize.lean      71bafdc96c2396eb67f371298d8669c12bc5fc2a  483ba4bf3752e51160a6a4ab629a00300e89f25862fd88c2dfc29134de416fd9
+Goal/FiniteGraphPacket.lean   b7d4ef6c388b2536f00e708f95a8f73e041e3e34  b03c02118e93c64b4e05e97463da417b444950061fb98ee5374af1fe79d36c6e
+Goal/ApplyPrincipal.lean      e4bcf21a9edc785250e038e4ad6a1524eedfbe75  646a7a95f9946e1181baf9a05f3535d849c43b0d29bca8df651b5943a15f5da0
+
+Measured frozen SHA256:
+Goal/Spec.lean    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+Goal/Main.lean    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+lakefile.toml     f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+lean-toolchain    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+One existing sorry, goal/Goal/Main.lean:11. No new sorry, axiom, or native_decide.
+
+Commands (working directory goal/, Lean 4.35.0):
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.SharedSourceChecksC711 Goal.ApplyPrincipal
+  exit 0, Build completed successfully (107 jobs).
+  Final focused log SHA256: 034252c923f0888019ef1e10140469e9de69af2f8efce6a68bc210f5a66a161e
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/{GraphNormalize,FiniteGraphPacket,ApplyPrincipal,Impl,Main,Smoke}.lean
+  Each file invoked individually; exit 0 each.
+lake env lean -j 1 --trust=0 -DwarningAsError=true <audit file>
+  Axiom771E.lean, AuditControls771.lean, TerminalAudit771.lean, RecordAudit771.lean,
+  MultiAudit771.lean, ShadowAudit771.lean, LambdaAudit771.lean: exit 0 each.
+lake env lean -j 1 --trust=0 -DwarningAsError=true --run <panel file or pinned replay>
+  Terminal771/TerminalPanel771, RecordBody771/RecordPanel771, MultiPanel771,
+  ShadowPanel771 and Wide771: exit 0 each. C770 replay comparators: exit 0 in all five chunks.
+bash tools/verify-lean.sh . origin/integration/m1-final
+  NOT RUN: current standing orders reserve full verification for the reviewer.
+  The Yulang2 oracle was read; its implementation and historical cases were not rerun.
+
+Pinned I-150 corpus (I-152 replacement corpus, not the earlier original C750 panel):
+  inputs.json Git blob 9caf3c28af549654f11abaf659d528d41b3bdc7d
+  inputs.json SHA256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean Git blob fc97ddb8092729b973defaa36a790e9ac05e7fba
+  Compared with C770 via cmp (all exit 0):
+    2818 diagnostic rows: f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3
+    2818 exact public returns: ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+     198 no-emission rows: edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  All 198 rejected/no-emission rows read as proofShape (mode 1: 126, mode 2: 72).
+  proofShape_refutes derives not Typing at any target from syntax alone.
+  No changes to public acceptance; common-none with emission 0.
+  Classification uses only fixed-input shape + independently kernel-checked syntactic refutation.
+
+Supplementary executable definition inspection: 3,857 definitions in the syntactic
+dependency closure starting at Impl.infer (B stage; E is proof-only).
+Reachable: GroundHorizon.inputWitness (2,3,4,1 fallback via
+GraphNormalize.measuredGroundedPacketDecision), ProjectionGraph.shape (fill, 256),
+CertifiedExpansion.certNext (certFill, 256 for entries with no origin certificate).
+GraphNormalize.saturate with literal 128 was not found on the executable closure.
+The inspection is evidence for the named sites, not a theorem that all arbitrary limits are gone.
+
+Controls emphasize actual AST/environment emissions, not merely hand-written constraints.
+Checks for target depth/width are measurements, not a theorem about the entire inferred language.
+
+Supplementary source-level checks:
+  NoEmissionKernel771.lean (exit 0): source_record_call_refutes applied using
+  decide +kernel on the two complete no-emission key lists (126 and 72).
+  Both key-list lemmas depend on no axioms. The negative source lemma uses
+  propext, Classical.choice, Quot.sound.
+
+  Chosen-packet negative source bridge (local C771ClassifyCore.lean, exit 0):
+  Given choosePacket env expr = some s and checkWrittenOutputGraph s = some false,
+  any declarative type would supply a model of s by lexical_packet_covers or
+  emittedLexical_covers; check_written_output_graph_exact excludes that model.
+  chosen_common_false_refutes and row_certified_refutes have only
+  propext, Classical.choice, Quot.sound.
+  Concrete exact core/mixed run: 230, 842, 454 negatives (1,526 total).
+  decide +kernel reduced all rows in 7 batches (232 cases); in the other
+  33 batches (1,294 cases), direct kernel reduction got stuck. An additional
+  decide_cbv trial on one batch did not finish within 45 seconds.
+  These 1,294 are runtime observations and not individual checked proofs.
+  Diagnostic lines SHA256 a117a625e917d3ca0664efedf886c254e4cbb6917ed03b44c125f8878a4ed008
+
+  Grammar membership scan in the pinned corpus: mode 1 Plain lambdas 1,008
+  (484 ok, 524 rejected), mode 2 Plain lambdas 576 (278 ok, 298 rejected).
+  All 1,584 had an emission and passed at least one of the three admission tests.
+  Five strict runtime chunks: exit 0, not a grammar coverage theorem.
+  Sorted diagnostic SHA256 73cded33059a719c98c71a5b62f6b31364b2f734b6c958536884f4a5a955df9f
+
+  Outside the corpus: 63 actual Plain lambdas (7 signatures × 9 body shapes).
+  The only all-false admission is the following Lean syntax:
+    env.locals = [Signature.mk 2
+      (.arrow (.arrow (.param 1) (.record [(0,.param 0),(1,.param 1)]))
+        (.param 0))]
+    env.enums = []
+    source = Expr.lam (.app (.var 1) (.record [(0,.var 0),(1,.lam (.var 0))]))
+  The kernel verifies Plain, actual emission with all three grammar conditions
+  false, and untypability via MixedMono.inspectLexical_impossible. This refutes
+  unconditional grammar coverage for all Plain emissions, but does not refute
+  coverage for typable terms, Complete, or the frozen spec.
+  Local PlainMixedAudit771.lean (exit 0, --trust=0 -DwarningAsError=true)
+  SHA256 f625f1fe7ba5ac690660fd0358dbca1ada87a6e52993a4d24de0e58b0947553c
+
+  Deep probe: at depths 16 and 32 the native, residual, and public signs
+  agree for both controls. At 64 the positive row also agrees. The negative
+  row at 64 did not finish before the measurement timeout (exit 124), and
+  we do not infer a semantic rejection/nontermination from this.
+
+Axiom output and representative checks follow.
+
+== check-e/audit.log ==
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.native_closed_limit' depends on axioms: [propext]
+'Yulang.Goal.GraphNormalize.OutputPaths.factor_output_demand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalize_with_open_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalize_with_open_finishes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalized_native_is_readable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.decide_canonical_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.open_language_decides' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.exact_output_residual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.factor_field_demand' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.field_factor_same_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.OpenOutputTrace.native_named_field' depends on axioms: [propext]
+'Yulang.Goal.GraphNormalize.OutputPaths.field_list_factor_same_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.VisibleOutput.trim_probes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.VisibleOutput.trim_scheme_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.VisibleOutput.trim_rows_distinct_and_fresh' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_mixed_lambda_on_output_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+== check-e/public-principal.log ==
+'Yulang.Goal.ApplyPrincipal.complete_mixed_lambda_on_output_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_common_mixed_planned_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+== check-e/lambda-semantic.log ==
+'LambdaAudit771.lambda_has_declarative_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+'LambdaAudit771.lambda_exact_language' depends on axioms: [propext, Quot.sound]
+'LambdaAudit771.lambda_public_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+== check-e/terminal-controls.log ==
+'TerminalAudit771.every_positive_depth_is_typed' depends on axioms: [propext, Quot.sound]
+'TerminalAudit771.actual_negative_prepared' depends on axioms: [propext, Quot.sound]
+'TerminalAudit771.terminal_int_does_not_match_bool' depends on axioms: [propext]
+'TerminalAudit771.actual_negative_source_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TerminalAudit771.positive_standard_grammar' depends on axioms: [propext, Quot.sound]
+'TerminalAudit771.negative_standard_grammar' depends on axioms: [propext, Quot.sound]
+'TerminalAudit771.positive_actual_verdict' depends on axioms: [propext, Quot.sound]
+'TerminalAudit771.negative_actual_verdict' depends on axioms: [propext, Quot.sound]
+
+== check-e/record-semantic.log ==
+'RecordAudit771.field_source_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'RecordAudit771.field_negative_preparation' depends on axioms: [propext, Quot.sound]
+'RecordAudit771.missing_visible_field_has_no_model' depends on axioms: [propext, Quot.sound]
+'RecordAudit771.missing_visible_field_is_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+== check-e/multi-semantic.log ==
+'MultiAudit771.field_source_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MultiAudit771.field_negative_preparation' depends on axioms: [propext, Quot.sound]
+'MultiAudit771.missing_visible_field_has_no_model' depends on axioms: [propext, Quot.sound]
+'MultiAudit771.missing_visible_field_is_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MultiAudit771.positive_covered' depends on axioms: [propext, Quot.sound]
+'MultiAudit771.negative_covered' depends on axioms: [propext, Quot.sound]
+'MultiAudit771.positive_multi_verdict' depends on axioms: [propext, Quot.sound]
+'MultiAudit771.negative_multi_verdict' depends on axioms: [propext, Quot.sound]
+'MultiAudit771.first_field_ignores_later_conflict' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MultiAudit771.false_if_later_conflict_were_a_separate_demand' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+== check-e/shadow-semantic.log ==
+'ShadowAudit771.shadow_source_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ShadowAudit771.shadow_negative_preparation' depends on axioms: [propext, Quot.sound]
+'ShadowAudit771.incompatible_visible_field_is_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ShadowAudit771.actual_shadow_grammar' depends on axioms: [propext, Quot.sound]
+'ShadowAudit771.shadow_true' depends on axioms: [propext, Quot.sound]
+'ShadowAudit771.shadow_false' depends on axioms: [propext, Quot.sound]
+
+== check-e/smoke.log ==
+"ok"
+"ok"
+"ok"
+"untypable"
+
+== no-emission-kernel.log ==
+'Yulang.Goal.I150Replay.noEmission1_shape' does not depend on any axioms
+'Yulang.Goal.I150Replay.noEmission2_shape' does not depend on any axioms
+'Yulang.Goal.I150Replay.reportNoEmissionProof' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+== plain-mixed-audit.log ==
+'counter_plain' depends on axioms: [propext, Quot.sound]
+'counter_trace' depends on axioms: [propext, Quot.sound]
+'counter_no_grammar' depends on axioms: [propext, Quot.sound]
+true
+'counter_not_typable' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+== wide2.log ==
+WIDE,32,true,nodes=66,raw=(some (10, 3)),norm=(some (44, 68)),native=some true,public=true
+WIDE,32,false,nodes=66,raw=(some (10, 3)),norm=(some (44, 68)),native=some false,public=false
+WIDE,128,true,nodes=258,raw=(some (10, 3)),norm=(some (140, 260)),native=some true,public=true
+WIDE,128,false,nodes=258,raw=(some (10, 3)),norm=(some (140, 260)),native=some false,public=false
+WIDE,129,true,nodes=260,raw=(some (10, 3)),norm=(some (141, 262)),native=some true,public=true
+WIDE,129,false,nodes=260,raw=(some (10, 3)),norm=(some (141, 262)),native=some false,public=false
+WIDE,257,true,nodes=516,raw=(some (10, 3)),norm=(some (269, 518)),native=some true,public=true
+WIDE,257,false,nodes=516,raw=(some (10, 3)),norm=(some (269, 518)),native=some false,public=false
+WIDE,512,true,nodes=1026,raw=(some (10, 3)),norm=(some (524, 1028)),native=some true,public=true
+WIDE,512,false,nodes=1026,raw=(some (10, 3)),norm=(some (524, 1028)),native=some false,public=false
+
+== depth-boundary.log ==
+SHAPE,16,0,0,false,true,direct=some true,residual=some true,grammar=true,public=true
+SHAPE,16,0,0,false,false,direct=some false,residual=some false,grammar=true,public=false
+SHAPE,32,0,0,false,true,direct=some true,residual=some true,grammar=true,public=true
+SHAPE,32,0,0,false,false,direct=some false,residual=some false,grammar=true,public=false
+SHAPE,64,0,0,false,true,direct=some true,residual=some true,grammar=true,public=true
+
+== verify-e.sh summary (exit 0) ==
+  2818 check-e/rows.csv
+  2818 check-e/returns.csv
+   198 check-e/no-emission.csv
+  5834 total
+f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3  check-e/rows.csv
+ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4  check-e/returns.csv
+edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d  check-e/no-emission.csv
+TERMINAL,1,true,orig=(some (7, 3)),norm=(some (8, 4)),native=some true,standard=some true,public=true,rows=(some [v4|=(v2->B), v5<:v4, (U->B)|=v5])
+TERMINAL,1,false,orig=(some (7, 3)),norm=(some (8, 4)),native=some false,standard=some false,public=false,rows=(some [v4|=(v2->B), v5<:v4, (U->I)|=v5])
+TERMINAL,2,true,orig=(some (7, 3)),norm=(some (9, 5)),native=some true,standard=some true,public=true,rows=(some [v4|=(v2->(v2->B)), v5<:v4, (U->(U->B))|=v5])
+TERMINAL,2,false,orig=(some (7, 3)),norm=(some (9, 5)),native=some false,standard=some false,public=false,rows=(some [v4|=(v2->(v2->B)), v5<:v4, (U->(U->I))|=v5])
+TERMINAL,3,true,orig=(some (7, 3)),norm=(some (10, 6)),native=some true,standard=some true,public=true,rows=(some [v4|=(v2->(v2->(v2->B))), v5<:v4, (U->(U->(U->B)))|=v5])
+TERMINAL,3,false,orig=(some (7, 3)),norm=(some (10, 6)),native=some false,standard=some false,public=false,rows=(some [v4|=(v2->(v2->(v2->B))), v5<:v4, (U->(U->(U->I)))|=v5])
+TERMINAL,6,true,orig=(some (7, 3)),norm=(some (13, 9)),native=some true,standard=some true,public=true,rows=(some [v4|=(v2->(v2->(v2->(v2->(v2->(v2->B)))))), v5<:v4, (U->(U->(U->(U->(U->(U->B))))))|=v5])
+TERMINAL,6,false,orig=(some (7, 3)),norm=(some (13, 9)),native=some false,standard=some false,public=false,rows=(some [v4|=(v2->(v2->(v2->(v2->(v2->(v2->B)))))), v5<:v4, (U->(U->(U->(U->(U->(U->I))))))|=v5])
+TERMINAL,7,true,orig=(some (7, 3)),norm=(some (14, 10)),native=some true,standard=some true,public=true,rows=(some [v4|=(v2->(v2->(v2->(v2->(v2->(v2->(v2->B))))))), v5<:v4, (U->(U->(U->(U->(U->(U->(U->B)))))))|=v5])
+TERMINAL,7,false,orig=(some (7, 3)),norm=(some (14, 10)),native=some false,standard=some false,public=false,rows=(some [v4|=(v2->(v2->(v2->(v2->(v2->(v2->(v2->B))))))), v5<:v4, (U->(U->(U->(U->(U->(U->(U->I)))))))|=v5])
+TERMINAL,12,true,orig=(some (7, 3)),norm=(some (19, 15)),native=some true,standard=some true,public=true,rows=(some [v4|=(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->B)))))))))))), v5<:v4, (U->(U->(U->(U->(U->(U->(U->(U->(U->(U->(U->(U->B))))))))))))|=v5])
+TERMINAL,12,false,orig=(some (7, 3)),norm=(some (19, 15)),native=some false,standard=some false,public=false,rows=(some [v4|=(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->(v2->B)))))))))))), v5<:v4, (U->(U->(U->(U->(U->(U->(U->(U->(U->(U->(U->(U->I))))))))))))|=v5])
