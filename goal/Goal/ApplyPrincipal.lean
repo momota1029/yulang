@@ -1263,6 +1263,49 @@ theorem complete_mixed_lambda_on_written_language (env : Env) (body : Expr)
 #print axioms admitted_written_language_succeeds
 #print axioms complete_mixed_lambda_on_written_language
 
+/-- A default-only multi-arm case uses one shared scrutinee before any
+branch result is joined. A syntactically permitted preparation plus
+admission of the actual written rows suffices for the public entry:
+neither successful emission nor a successful candidate is an input. -/
+theorem complete_mixed_planned_default_on_written_language (env : Env) (src prepared : Expr)
+    (first second : Pattern × Expr) (tail : List (Pattern × Expr))
+    (defaultOnly : (MixedMono.firstFamily (first::second::tail)).isNone = true)
+    (plan : ExtendedRewrite.Plan env.locals.length (.caseE src (first::second::tail)) prepared)
+    (form : MixedMono.Plain env [] prepared)
+    (language : ∀ p : Lexical.Packet (MixedMono.bodyWidth env prepared),
+      MixedMono.emit env (MixedMono.bank env prepared) [] 0 prepared = some p →
+      AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env prepared,p.bounds,p.body⟩)
+    (target : MonoTy) (typed : Typing env (.caseE src (first::second::tail)) target) :
+    ∃ actual u, Impl.infer env (.caseE src (first::second::tail)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  let source := Expr.caseE src (first::second::tail)
+  have live := AliasVariables.signaturesLive env.enums env.locals
+  have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length source prepared := by
+    simpa only [List.length_map] using plan
+  have moved : Typing env prepared target :=
+    (ExtendedRewrite.readback env.enums _ live sized target).mp typed
+  obtain ⟨p,v,emitted,closed,inst,_⟩ :=
+    MixedMono.typed_plain_has_ground_model env prepared target form moved
+  let packet : Scheme := ⟨MixedMono.bodyWidth env prepared,p.bounds,p.body⟩
+  have witnessed : LexicalWitness.hasWitness packet = true :=
+    admitted_written_language_succeeds packet (language p emitted) ⟨v,inst⟩
+  have runMixed : MixedMono.runLexical env prepared = some packet := by
+    simp [MixedMono.runLexical,emitted,closed,packet,witnessed]
+  obtain ⟨s,ran⟩ :=
+    AliasRoutes.lexical_succeeds_of_planned_default env src prepared first second tail packet
+      defaultOnly plan runMixed
+  have accepted : ∃ actual, Impl.infer env source = .ok actual := by
+    cases fast : Impl.inferFast env source with
+    | ok actual => exact ⟨actual,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error reason =>
+      exact ⟨s,Impl.keepBase _ _ _ (by
+        simp only [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,source,ran])⟩
+  obtain ⟨actual,found⟩ := accepted
+  obtain ⟨u,player,below⟩ := returned_is_principal env source actual found target typed
+  exact ⟨actual,u,found,player,below⟩
+
+#print axioms complete_mixed_planned_default_on_written_language
+
 private theorem complete_planned_bounded_value_from_model_policy (env : Env) (source body target : Expr) (rhs : Scheme)
     (isValue : source.isValue = true) (returned : Impl.infer env source = .ok rhs)
     (notAnnotation : BoundlessLet.fromScheme rhs = none)
