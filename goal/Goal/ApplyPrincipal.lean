@@ -1183,6 +1183,39 @@ theorem accepted_bounded_language_succeeds (s : Scheme)
       · exact False.elim (LexicalWitness.exact_graph_negative s direct model)
       · exact LexicalWitness.decided_original _ true direct
 
+
+/-- For a syntactically plain mixed lambda the emitter cannot fail to
+produce the packet of a declarative typing. Its only remaining
+hypothesis is admission to the proved written constraint language;
+neither an emitted model nor a checked candidate is supplied. -/
+theorem complete_mixed_lambda_on_output_language (env : Env) (body : Expr)
+    (form : MixedMono.Plain env [] (.lam body))
+    (language : ∀ p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)),
+      MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p →
+      AcceptedBoundedLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩)
+    (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  let src := Expr.lam body
+  obtain ⟨pack,v,read,closed,member,_⟩ :=
+    MixedMono.typed_plain_has_ground_model env src target form typed
+  let packet : Scheme := ⟨MixedMono.bodyWidth env src,pack.bounds,pack.body⟩
+  have ready := accepted_bounded_language_succeeds packet (language pack read) ⟨v,member⟩
+  have mixed : MixedMono.runLexical env src = some packet := by
+    simp [MixedMono.runLexical,read,closed,packet,ready]
+  obtain ⟨lexical,got⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda env body packet mixed
+  have result : ∃ actual, Impl.infer env src = .ok actual := by
+    cases fast : Impl.inferFast env src with
+    | ok out => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error why =>
+      refine ⟨lexical,Impl.keepBase _ _ _ ?_⟩
+      simp only [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,src,got]
+  obtain ⟨actual,hit⟩ := result
+  obtain ⟨u,one,lower⟩ := returned_is_principal _ _ _ hit target typed
+  exact ⟨actual,u,hit,one,lower⟩
+
+#print axioms complete_mixed_lambda_on_output_language
+
 /-- When the chosen mixed-scope program belongs to a proved constraint
 language, the actual infer entry succeeds for a declarative type. No
 successful body emission, proposed instance, or solver success is a
