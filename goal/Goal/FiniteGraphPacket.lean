@@ -1342,21 +1342,44 @@ private def buildNeutral : Nat → List Demand → MonoTy
       else if rest.all (fun d => decide (d = head)) then PolarView.producerView head
       else (ProjectionGraph.SignedPaths.closedArrowMeet head rest).getD .never
 
+/-- Test a proposed substitution in the fixed all-cast order. A
+successful older cheap check remains useful, but failure of that check
+is not used as evidence against the proposed substitution. -/
+private def exactAuthoredSubtype (p q : MonoTy) : Bool :=
+  SubtypeWitness.check p q || ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkFast p q
+
+private theorem exact_authored_subtype (p q : MonoTy) :
+    exactAuthoredSubtype p q = true ↔ Subtype p q := by
+  rw [exactAuthoredSubtype,Bool.or_eq_true_iff,
+    ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_fast_exact]
+  exact ⟨fun h => h.elim (SubtypeWitness.check_sound p q) id,Or.inr⟩
+
+private def checksAuthored {n : Nat} (a : Lexical.Assignment n) : Bound (Fin n) → Bool
+  | .subtype p q => exactAuthoredSubtype (p.subst a) (q.subst a)
+  | .accepts p q => GroundCheck.accepts (p.subst a) (q.subst a)
+
+private theorem checks_authored_exact {n : Nat} (a : Lexical.Assignment n) (row : Bound (Fin n)) :
+    checksAuthored a row = true ↔ Apply.Holds a row := by
+  cases row with
+  | subtype p q => exact exact_authored_subtype _ _
+  | accepts p q => exact GroundCheck.accepts_iff _ _
+
 private def verifiesOriginal (s : Scheme) (a : Assignment s.parameters) : Bool :=
-  s.bounds.all (fun b => match b with
-    | .subtype p q => SubtypeWitness.check (p.subst a) (q.subst a)
-    | .accepts p q => GroundCheck.accepts (p.subst a) (q.subst a))
+  s.bounds.all (checksAuthored a)
+
+private theorem verifies_original_exact (s : Scheme) (a : Assignment s.parameters) :
+    verifiesOriginal s a = true ↔ ∀ row ∈ s.bounds, Apply.Holds a row := by
+  rw [verifiesOriginal,List.all_eq_true]
+  exact ⟨fun yes row occurs => (checks_authored_exact a row).mp (yes row occurs),
+    fun yes row occurs => (checks_authored_exact a row).mpr (yes row occurs)⟩
 
 private theorem original_instance (s : Scheme) (a : Assignment s.parameters)
     (compatible : Intro.Compatible a) (checked : verifiesOriginal s a = true) :
     ∃ t, s.Instance t := by
   refine ⟨s.body.subst a,a,compatible,?_,rfl⟩
   intro b authored
-  have yes := List.all_eq_true.mp checked b authored
-  cases b with
-  | subtype p q => exact SubtypeWitness.check_sound _ _ yes
-  | accepts p q => exact (GroundCheck.accepts_iff _ _).mp yes
-
+  have yes := (verifies_original_exact s a).mp checked b authored
+  cases b <;> exact yes
 
 private abbrev OutputArc (n : Nat) := (Nat ⊕ MonoTy) × Fin n
 
@@ -1704,6 +1727,32 @@ private def tryPairedGroundModel (s : Scheme) (cap : Nat) : Lexical.Assignment s
 A failed candidate makes no claim; all authored bounds are checked. -/
 def groundCallWitness (s : Scheme) (cap : Nat) : Bool :=
   verifiesOriginal s (tryPairedGroundModel s cap)
+
+/-- The verifier is exact for the proposed finite assignment; searching
+which assignment to propose is still a separate problem. -/
+theorem ground_call_witness_exact_at_assignment (s : Scheme) (cap : Nat) :
+    groundCallWitness s cap = true ↔
+      ∀ row ∈ s.bounds, Apply.Holds (tryPairedGroundModel s cap) row :=
+  verifies_original_exact s (tryPairedGroundModel s cap)
+
+/-- An incomplete closed comparison never becomes a negative filter
+when checking the same candidate. -/
+theorem ground_call_old_checks_preserved (s : Scheme) (cap : Nat)
+    (yes : s.bounds.all (fun b => match b with
+      | .subtype p q => SubtypeWitness.check (p.subst (tryPairedGroundModel s cap))
+          (q.subst (tryPairedGroundModel s cap))
+      | .accepts p q => GroundCheck.accepts (p.subst (tryPairedGroundModel s cap))
+          (q.subst (tryPairedGroundModel s cap))) = true) :
+    groundCallWitness s cap = true := by
+  apply (ground_call_witness_exact_at_assignment s cap).mpr
+  intro row used
+  have now := List.all_eq_true.mp yes row used
+  cases row with
+  | subtype p q => exact SubtypeWitness.check_sound _ _ now
+  | accepts p q => exact (GroundCheck.accepts_iff _ _).mp now
+
+#print axioms ground_call_witness_exact_at_assignment
+#print axioms ground_call_old_checks_preserved
 
 theorem ground_call_witness_sound (s : Scheme) (cap : Nat) (check : groundCallWitness s cap = true) :
     ∃ t, s.Instance t :=
@@ -8069,10 +8118,6 @@ private theorem chosen_stable_at (s : Scheme) (cert : CutOn (groundArcs s) (grou
   have eq := cert.stable i used x y hx hy
   cases p <;> simp [chooseDepths,eq]
 
-private def checksAuthored {n : Nat} (a : Lexical.Assignment n) : Bound (Fin n) → Bool
-  | .subtype p q => SubtypeWitness.check (p.subst a) (q.subst a)
-  | .accepts p q => GroundCheck.accepts (p.subst a) (q.subst a)
-
 private theorem authored_check_agrees {n : Nat} (a a' : Lexical.Assignment n) (row : Bound (Fin n))
     (same : ∀ i : Fin n, i.val ∈ authoredIDs row → ∀ p, a p i = a' p i) :
     checksAuthored a row = checksAuthored a' row := by
@@ -8106,13 +8151,6 @@ private theorem all_agrees_on {α : Type} (rows : List α) (a b : α → Bool)
   exact ⟨fun yes item mem => (same item mem).symm.trans (yes item mem),
     fun yes item mem => (same item mem).trans (yes item mem)⟩
 
-private theorem verifies_authored (s : Scheme) (a : Lexical.Assignment s.parameters) :
-    verifiesOriginal s a = s.bounds.all (checksAuthored a) := by
-  unfold verifiesOriginal
-  apply all_agrees_on
-  intro row _
-  cases row <;> rfl
-
 private theorem side_check_iff_constant (s : Scheme) (side : Bool) (f : Nat) :
     sideCheck s (badIDs s) side f =
       (sideRows s (badIDs s) side).all (checksAuthored (tryPairedGroundModel s f)) := by
@@ -8132,7 +8170,7 @@ private theorem side_keeps_legacy (s : Scheme) (f : Nat) (chosen : groundCallWit
   rw [side_check_iff_constant,List.all_eq_true]
   intro row mem
   have full : verifiesOriginal s (tryPairedGroundModel s f) = true := chosen
-  rw [verifies_authored] at full
+  unfold verifiesOriginal at full
   exact List.all_eq_true.mp full row (side_row_seen s row side mem).1
 
 private theorem good_side_stable (s : Scheme) (cert : CutOn (groundArcs s) (groundEnds s) (goodSlots s))
@@ -8157,7 +8195,7 @@ private def mergeDepths (s : Scheme) (bad : List Nat) (low high : Nat) : Lexical
 private theorem merged_checked (s : Scheme) (low high : Nat)
     (left : sideCheck s (badIDs s) true low = true) (right : sideCheck s (badIDs s) false high = true) :
     verifiesOriginal s (mergeDepths s (badIDs s) low high) = true := by
-  rw [verifies_authored]
+  unfold verifiesOriginal
   apply List.all_eq_true.mpr
   intro row authored
   cases h : touching row (badIDs s) with
