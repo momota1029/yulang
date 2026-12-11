@@ -2513,6 +2513,211 @@ private theorem allocated_port_lambda_admitted (env : Env) {body : Expr} {isPort
       rw [List.mem_append,not_or]
       exact ⟨record_meet_slots _ i priv.2,priv.1⟩
 
+
+
+/- Record expressions whose only producers are the enclosing binder,
+literals and record constructors. The index tracks occurrence of the
+binder, rather than depth or width. -/
+mutual
+  inductive OpenDataTree : Bool → Expr → Prop
+    | input : OpenDataTree true (.var 0)
+    | literal (l : Literal) : OpenDataTree false (.lit l)
+    | record {uses : Bool} {fields : List (Nat × Expr)}
+        (child : OpenDataRows uses fields) : OpenDataTree uses (.record fields)
+
+  inductive OpenDataRows : Bool → List (Nat × Expr) → Prop
+    | nil : OpenDataRows false []
+    | cons {h t : Bool} {e : Expr} {es : List (Nat × Expr)} (label : Nat)
+        (value : OpenDataTree h e) (tail : OpenDataRows t es) :
+        OpenDataRows (h || t) ((label,e)::es)
+end
+
+private theorem open_data_plain (env : Env) {uses : Bool} {e : Expr}
+    (tree : OpenDataTree uses e) : MixedMono.Plain env [true] e := by
+  refine OpenDataTree.rec
+    (motive_1 := fun _ e _ => MixedMono.Plain env [true] e)
+    (motive_2 := fun _ r _ => MixedMono.PlainRows env [true] r) ?_ ?_ ?_ ?_ ?_ tree
+  · simp [MixedMono.Plain]
+    omega
+  · intro _
+    exact True.intro
+  · intro _ _ _ h
+    exact h
+  · exact True.intro
+  · intro _ _ _ _ _ _ _ ph pt
+    exact ⟨ph,pt⟩
+
+private theorem open_data_emit {uses : Bool} {e : Expr} (tree : OpenDataTree uses e)
+    (env : Env) {n : Nat} (bank : Nat) :
+    ∀ start p, MixedMono.emit env bank ([.input 0] : List (MixedMono.Frame n)) start e = some p →
+      p.bounds = [] ∧
+      (uses = true → CloseWrittenType.close p.body = none) ∧
+      (∀ i ∈ tSlots p.body, start ≤ i.val) := by
+  refine OpenDataTree.rec
+    (motive_1 := fun u e _ => ∀ start p,
+      MixedMono.emit env bank ([.input 0] : List (MixedMono.Frame n)) start e = some p →
+      p.bounds = [] ∧ (u = true → CloseWrittenType.close p.body = none) ∧
+      (∀ i ∈ tSlots p.body, start ≤ i.val))
+    (motive_2 := fun u es _ => ∀ start p,
+      MixedMono.emitRows env bank ([.input 0] : List (MixedMono.Frame n)) start es = some p →
+      p.bounds = [] ∧ (u = true → CloseWrittenType.closeRows p.shape = none) ∧
+      (∀ i ∈ ResidualComponents.rowVariables p.shape, start ≤ i.val)) ?_ ?_ ?_ ?_ ?_ tree
+  · intro start p hit
+    rw [MixedMono.emit] at hit
+    change (if room : start<n then some (⟨.param ⟨start,room⟩,[],[(0,.param ⟨start,room⟩)]⟩ :
+      Lexical.Packet n) else none) = some p at hit
+    split at hit
+    · rename_i room
+      cases hit
+      refine ⟨rfl,fun _ => rfl,?_⟩
+      intro i used
+      have eq : i = ⟨start,room⟩ := by
+        simpa only [tSlots,ResidualComponents.variables,List.mem_singleton] using used
+      exact eq ▸ Nat.le_refl _
+    · contradiction
+  · intro l start p hit
+    rw [MixedMono.emit] at hit
+    cases hit
+    refine ⟨rfl,by simp,?_⟩
+    intro i used
+    cases l <;> simp [tSlots,Intro.literalBody,ResidualComponents.variables] at used
+  · intro use rows _ ih start p hit
+    rw [MixedMono.emit] at hit
+    cases result : MixedMono.emitRows env bank ([.input 0] : List (MixedMono.Frame n)) start rows with
+    | none => simp [result] at hit
+    | some r =>
+      simp only [result,Option.map_some,Option.some.injEq] at hit
+      subst p
+      obtain ⟨empty,opened,support⟩ := ih _ _ result
+      refine ⟨empty,?_,support⟩
+      intro active
+      simp [Lexical.RowPacket.asValue,CloseWrittenType.close,opened active]
+  · intro start p hit
+    rw [MixedMono.emitRows] at hit
+    cases hit
+    exact ⟨rfl,by simp,by simp [Lexical.rowNil,ResidualComponents.rowVariables]⟩
+  · intro h t e es label _ _ first more start p hit
+    rw [MixedMono.emitRows] at hit
+    cases head : MixedMono.emit env bank ([.input 0] : List (MixedMono.Frame n)) start e with
+    | none => simp [head] at hit
+    | some x =>
+      rw [head] at hit
+      cases rear : MixedMono.emitRows env bank ([.input 0] : List (MixedMono.Frame n))
+          (start+MixedMono.width bank e) es with
+      | none =>
+        change (MixedMono.emitRows env bank _ (start+MixedMono.width bank e) es).map _ = some p at hit
+        simp [rear] at hit
+      | some rest =>
+        change (MixedMono.emitRows env bank _ (start+MixedMono.width bank e) es).map _ = some p at hit
+        simp only [rear,Option.map_some,Option.some.injEq] at hit
+        subst p
+        obtain ⟨cleanX,openedX,xSupport⟩ := first _ _ head
+        obtain ⟨cleanRest,openedRest,restSupport⟩ := more _ _ rear
+        refine ⟨by simp [Lexical.rowCons,cleanX,cleanRest],?_,?_⟩
+        · intro active
+          rcases Bool.or_eq_true_iff.mp active with xOpen | restOpen
+          · simp [Lexical.rowCons,CloseWrittenType.closeRows,openedX xOpen]
+          · cases hx : CloseWrittenType.close x.body <;>
+              simp [Lexical.rowCons,CloseWrittenType.closeRows,hx,openedRest restOpen]
+        · intro i seen
+          change i ∈ (tSlots x.body ++ ResidualComponents.rowVariables rest.shape) at seen
+          rcases List.mem_append.mp seen with used | used
+          · exact xSupport _ used
+          · exact Nat.le_trans (by omega) (restSupport _ used)
+
+
+/-- The outer projection is real source: it selects the first visible
+field of a written record, whose value is itself an open data record. -/
+def projectedOpenData (label : Nat) (fields : List (Nat × Expr)) : Expr :=
+  .field (.record [(label,.record fields)]) label
+
+private theorem projected_open_data_admitted (env : Env) (label : Nat)
+    {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (projectedOpenData label fields))))
+    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (projectedOpenData label fields))) []
+      0 (.lam (projectedOpenData label fields)) = some p) :
+    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (projectedOpenData label fields)),p.bounds,p.body⟩ := by
+
+  let bank := MixedMono.bank env (.lam (projectedOpenData label fields))
+  change MixedMono.emit env bank [] 0 (.lam (projectedOpenData label fields)) = some p at emitted
+  generalize hsize : MixedMono.bodyWidth env (.lam (projectedOpenData label fields)) = size at p emitted ⊢
+  cases size with
+  | zero =>
+    simp [MixedMono.emit,projectedOpenData] at emitted
+  | succ k =>
+    let frames : List (MixedMono.Frame (k+1)) := [.input 0]
+    rw [MixedMono.emit] at emitted
+    change (MixedMono.emit env bank frames 0 (projectedOpenData label fields)).map _ = some p at emitted
+    cases result : MixedMono.emit env bank frames 0 (projectedOpenData label fields) with
+    | none => simp [result] at emitted
+    | some q =>
+      simp only [result,Option.map_some,Option.some.injEq] at emitted
+      subst p
+      unfold projectedOpenData at result
+      rw [MixedMono.emit] at result
+      simp only [Nat.zero_lt_succ, dite_true] at result
+      cases read : MixedMono.emit env bank frames (0+1) (.record [(label,.record fields)]) with
+      | none => simp [read] at result
+      | some packed =>
+        simp only [read,Option.map_some,Option.some.injEq] at result
+        subst q
+        rw [MixedMono.emit] at read
+        cases rows : MixedMono.emitRows env bank frames (0+1) [(label,.record fields)] with
+        | none => simp [rows] at read
+        | some r =>
+          simp only [rows,Option.map_some,Option.some.injEq] at read
+          subst packed
+          rw [MixedMono.emitRows] at rows
+          cases make : MixedMono.emit env bank frames (0+1) (.record fields) with
+          | none => simp [make] at rows
+          | some payload =>
+            rw [make] at rows
+            simp only [MixedMono.emitRows,Option.map_some,Option.some.injEq] at rows
+            subst r
+            obtain ⟨rawIsEmpty,openPayload,disjoint⟩ := open_data_emit (.record data) env bank _ _ make
+            rw [MixedMono.emit] at make
+            cases precise : MixedMono.emitRows env bank frames (0+1) fields with
+            | none => simp [precise] at make
+            | some r =>
+              simp only [precise,Option.map_some,Option.some.injEq] at make
+              subst payload
+              have isOpen : CloseWrittenType.closeRows r.shape = none := by
+                have openR := openPayload rfl
+                cases read : CloseWrittenType.closeRows r.shape <;>
+                  simp [Lexical.RowPacket.asValue,CloseWrittenType.close,read] at openR ⊢
+              have fresh : (0 : Fin (k+1)) ∉ ResidualComponents.variables (.record r.shape) := by
+                intro occurrence
+                have impossible := disjoint (0 : Fin (k+1)) occurrence
+                exact Nat.not_succ_le_zero _ impossible
+              apply Or.inl
+              apply Or.inl
+              change (readOutputNetwork (prepareOutputDecision
+                ⟨k+1, .subtype (.record (.cons label (.record r.shape) .nil))
+                    (.record (.cons label (.param 0) .nil)) :: (r.bounds ++ []),
+                  .arrow _ (.param 0)⟩)).isSome = true
+              change r.bounds = [] at rawIsEmpty
+              rw [List.append_nil,rawIsEmpty]
+              apply open_record_projection_root_admitted _ r.shape label _
+              · simp [SharedRecordCertificate.readField]
+              · exact isOpen
+              · exact fresh
+
+/-- A returned written projection of an arbitrary open data record
+has a principal instance of the actual public inference result. The
+condition is on source constructors only, not on a packet or solver. -/
+theorem complete_projected_open_data (env : Env) (label : Nat)
+    {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
+    (target : MonoTy) (typed : Typing env (.lam (projectedOpenData label fields)) target) :
+    ∃ actual u, Impl.infer env (.lam (projectedOpenData label fields)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language
+  · change MixedMono.PlainRows env [true] [(label,.record fields)]
+    exact ⟨open_data_plain env (.record data),True.intro⟩
+  · exact projected_open_data_admitted env label data
+  · exact typed
+
+#print axioms complete_projected_open_data
+
 /-- Open record arguments in separately allocated call packets can be
 normalized jointly, even when a field computes another call. The proof
 uses the real MixedMono.emit and actual returned public scheme. -/

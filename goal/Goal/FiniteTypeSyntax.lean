@@ -17060,6 +17060,93 @@ theorem prepare_reaches_cut_normal_form (s : Scheme) :
 #print axioms prepare_exists_exact
 #print axioms prepare_reaches_cut_normal_form
 
+/-- Reading a flat frontier is complete, not just sound: the boundary
+slot occurs only at the designated signed endpoints. -/
+private theorem read_fresh_piece {n : Nat} (i : Fin n) (p : Piece n)
+    (safe : p.safe i = true) :
+    (cutPiece i (p.written i)).map Subtype.val = some p := by
+  have self : ∀ {pol : Polarity}, skipsSlot i (.param i : Ty (Fin n) pol) = false := by
+    intro pol
+    simp [skipsSlot,withoutViews]
+  cases p with
+  | rest r =>
+    have clean : skipsBoundSlot i r = true := safe
+    simp [cutPiece,Piece.written,clean]
+  | intoSub t =>
+    have clean : skipsSlot i t = true := safe
+    simp [cutPiece,Piece.written,skipsBoundSlot,self,clean,slotName]
+  | intoAcc t =>
+    have clean : skipsSlot i t = true := safe
+    simp [cutPiece,Piece.written,skipsBoundSlot,self,clean,slotName]
+  | fromSub t =>
+    have clean : skipsSlot i t = true := safe
+    simp [cutPiece,Piece.written,skipsBoundSlot,self,clean,slotName]
+  | fromAcc t =>
+    have clean : skipsSlot i t = true := safe
+    simp [cutPiece,Piece.written,skipsBoundSlot,self,clean,slotName]
+
+private theorem read_fresh_pieces {n : Nat} (i : Fin n) (p : List (Piece n))
+    (safe : ∀ r ∈ p, r.safe i = true) :
+    allCutPieces i (p.map (Piece.written i)) = some p := by
+  induction p with
+  | nil => rfl
+  | cons r rs ih =>
+    have atHead := read_fresh_piece i r (safe _ List.mem_cons_self)
+    have atTail := ih (fun x hx => safe _ (List.mem_cons_of_mem _ hx))
+    cases read : cutPiece i (r.written i) with
+    | none => simp [read] at atHead
+    | some head =>
+      have eq : head.val = r := by simpa [read] using atHead
+      simp [allCutPieces,read,atTail,eq]
+
+private def Frontier.pieces {n : Nat} (f : Frontier n) : List (Piece n) :=
+  f.rest.map Piece.rest ++ f.a.map Piece.intoSub ++ f.b.map Piece.intoAcc ++
+    f.q.map Piece.fromSub ++ f.d.map Piece.fromAcc
+
+private theorem frontier_filter_none {α β : Type} (xs : List α) :
+    xs.filterMap (fun _ => (none : Option β)) = [] := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [List.filterMap,ih]
+
+private theorem summarize_pieces {n : Nat} (f : Frontier n) : summarize f.pieces = f := by
+  cases f
+  simp [summarize,Frontier.pieces,Piece.pickRest,Piece.pickInSub,Piece.pickInAcc,
+    Piece.pickOutSub,Piece.pickOutAcc,List.filterMap_append,List.filterMap_map,
+    Function.comp_def,List.filterMap_some,frontier_filter_none]
+
+private theorem pieces_safe {n : Nat} (i : Fin n) (f : Frontier n)
+    (fresh : f.scoped i) : ∀ r ∈ f.pieces, r.safe i = true := by
+  rcases fresh with ⟨rest,ins,ina,outs,outa⟩
+  intro r member
+  simp only [Frontier.pieces,List.mem_append,List.mem_map] at member
+  rcases member with ((((⟨x,h,rfl⟩ | ⟨x,h,rfl⟩) | ⟨x,h,rfl⟩) | ⟨x,h,rfl⟩) | ⟨x,h,rfl⟩)
+  · exact rest _ h
+  · exact ins _ h
+  · exact ina _ h
+  · exact outs _ h
+  · exact outa _ h
+
+/-- The real cut contracts an arbitrary finite open *subtype* frontier:
+    ordinary producer lower bounds require no freezing, even with
+    simultaneous outgoing subtype and acceptance pressure. The incoming
+    *acceptance* part is kept distinct: only an empty accepting part or
+    absent subtype pressure makes this the plain grid. -/
+theorem eliminate_flat_open_subtype_frontier {n : Nat} (i : Fin n) (f : Frontier n)
+    (fresh : f.scoped i) (live : f.hasIncident = true)
+    (noMixed : f.b = [] ∨ f.q = []) :
+    eliminatePort i (f.pieces.map (Piece.written i)) = some f.projectBase := by
+  have read := read_fresh_pieces i f.pieces (pieces_safe i f fresh)
+  unfold eliminatePort
+  rw [read]
+  change (if (summarize f.pieces).hasIncident then (summarize f.pieces).project else none) =
+    some f.projectBase
+  rw [summarize_pieces,live]
+  rcases noMixed with left | right
+  · simp [Frontier.project,left,freezeSources,bridges,grid]
+  · simp [Frontier.project,right]
+
+
 end SignedCut
 
 /-- Analysis may remove local or escaping slots for existence alone.
@@ -17481,6 +17568,158 @@ theorem structural_ports_with_isolated_ingress_admitted (s : Scheme)
       true
     rw [ite_eq_right ready,base,cut,factored]
     exact readable
+
+/-- Replace the projected lower, even when its producer is an open written
+structure. The step keeps the first-visible-field convention. -/
+private theorem expand_projected_record_lower {n : Nat}
+    (outer payload : RecordTy (Fin n) .producer) (label : Nat) (dst : Fin n)
+    (read : SharedRecordCertificate.readField outer label = some (.record payload)) :
+    GraphStructural.expand (.subtype (.record outer) (.record (.cons label (.param dst) .nil))) =
+      [.subtype (.record payload) (.param dst)] := by
+  let raw : Bound (Fin n) := .subtype (.record outer) (.record (.cons label (.param dst) .nil))
+  let lower : Bound (Fin n) := .subtype (.record payload) (.param dst)
+  have first : GraphStructural.step raw = some [lower] := by
+    simp [raw,lower,GraphStructural.step,GraphStructural.existingStep,GraphStructural.recordClauses,
+      SharedRecordCertificate.fieldLabels,GraphStructural.fieldClause,SharedRecordCertificate.readField,read]
+  have last : GraphStructural.step lower = none := rfl
+  change GraphStructural.expand raw = [lower]
+  unfold GraphStructural.expand
+  have unpacked : GraphStructural.keepPacked raw = false := rfl
+  rw [unpacked]
+  change GraphStructural.peel
+    (GroundCheck.nodeCount (.record outer) + GroundCheck.nodeCount
+      ((.record (.cons label (.param dst) .nil)) : Ty (Fin n) .producer) + 1) raw = [lower]
+  rw [GraphStructural.peel,first]
+  simp [peel_stays lower last]
+
+private theorem selected_open_record_keeps_outer_open {n : Nat}
+    (outer payload : RecordTy (Fin n) .producer) (label : Nat)
+    (read : SharedRecordCertificate.readField outer label = some (.record payload))
+    (openPayload : CloseWrittenType.closeRows payload = none) :
+    CloseWrittenType.closeRows outer = none := by
+  revert label payload
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun p rows => ∀ (payload : RecordTy (Fin n) p) label,
+        SharedRecordCertificate.readField rows label = some (.record payload) →
+        CloseWrittenType.closeRows payload = none → CloseWrittenType.closeRows rows = none)
+    (t := outer)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p payload label hit; contradiction
+  case cons =>
+    intro p key value rest _ ih inner label found op
+    by_cases hit : key = label
+    · simp only [SharedRecordCertificate.readField,hit,ite_true,Option.some.injEq] at found
+      subst value
+      simp [CloseWrittenType.closeRows,CloseWrittenType.close,op]
+    · have later : SharedRecordCertificate.readField rest label = some (.record inner) :=
+        by simpa [SharedRecordCertificate.readField,hit] using found
+      have openTail := ih inner label later op
+      cases atHead : CloseWrittenType.close value <;> simp [CloseWrittenType.closeRows,atHead,openTail]
+
+namespace SignedCut
+
+private theorem singleton_open_record_cut {n : Nat} (dst : Fin n)
+    (payload : RecordTy (Fin n) .producer)
+    (absent : dst ∉ ResidualComponents.variables (.record payload)) :
+    eliminatePort dst [.subtype (.record payload) (.param dst)] = some [] := by
+  let f : Frontier n := ⟨[],[.record payload],[],[],[]⟩
+  have clean : skipsSlot dst (.record payload) = true := by
+    rw [slot_skips_iff,Bool.not_eq_true']
+    simp [absent]
+  have fresh : f.scoped dst := by
+    simpa [f,Frontier.scoped] using clean
+  exact eliminate_flat_open_subtype_frontier dst f fresh rfl (.inl rfl)
+
+
+private theorem prepare_singleton_open_record {n : Nat}
+    (payload : RecordTy (Fin (n+1)) .producer) (body : Ty (Fin (n+1)) .producer)
+    (openPayload : CloseWrittenType.closeRows payload = none)
+    (absent : (0 : Fin (n+1)) ∉ ResidualComponents.variables (.record payload)) :
+    prepare ⟨n+1,[.subtype (.record payload) (.param 0)],body⟩ = ⟨n+1,[],body⟩ := by
+  let dst : Fin (n+1) := 0
+  let lower : Bound (Fin (n+1)) := .subtype (.record payload) (.param dst)
+  let choices := List.finRange (n+1)
+  let left := (List.finRange n).map Fin.succ
+  have notRead : (readOutputRows [lower]).isSome = false := by
+    simp [lower,readOutputRows,readOutputRow,slotName,CloseWrittenType.close,openPayload]
+  have at0 : slotActive dst choices = true := by
+    rw [slot_active_exact]
+    simp [dst,choices,List.finRange_succ]
+  have cut0 : eliminatePort dst [lower] = some [] :=
+    singleton_open_record_cut dst payload absent
+  have first : takeCut [lower] choices = some (left,[]) := by
+    have list : choices = dst::left := List.finRange_succ
+    unfold takeCut
+    rw [list,takeAmong]
+    have consumes : eliminationStep dst [lower] (dst::left) = some (dst,[]) := by
+      simp [eliminationStep,← list,at0,plainCut,cut0]
+    rw [consumes]
+    simp [sameSlot]
+    rfl
+  have emptyFor : ∀ (fuel : Nat) (remain : List (Fin (n+1))),
+      (normalize fuel remain ([] : List (Bound (Fin (n+1))))).2 = [] := by
+    intro fuel remain
+    cases fuel <;> rfl
+  have endEmpty := emptyFor n left
+  unfold prepare
+  change (⟨n+1,(normalize (n+1) choices [lower]).2,body⟩ : Scheme) = ⟨n+1,[],body⟩
+  rw [normalize,notRead,first]
+  simp [endEmpty]
+
+end SignedCut
+
+/-- Admission of a returned, first-visible open record. The payload can
+contain arbitrarily deep and wide producers; neither closure nor a
+depth guess is required. Its fresh result slot is the first signed cut.
+The row array here is the actual unprepared row list. -/
+theorem open_record_projection_root_admitted {n : Nat}
+    (source payload : RecordTy (Fin (n+1)) .producer) (label : Nat)
+    (body : Ty (Fin (n+1)) .producer)
+    (visible : SharedRecordCertificate.readField source label = some (.record payload))
+    (openPayload : CloseWrittenType.closeRows payload = none)
+    (absent : (0 : Fin (n+1)) ∉ ResidualComponents.variables (.record payload)) :
+    (readOutputNetwork (prepareOutputDecision
+      ⟨n+1,[.subtype (.record source) (.record (.cons label (.param 0) .nil))],body⟩)).isSome = true := by
+  let row : Bound (Fin (n+1)) := .subtype (.record source) (.record (.cons label (.param 0) .nil))
+  let s : Scheme := ⟨n+1,[row],body⟩
+  have avoidHidden : ∀ slots : List (Fin (n+1)),
+      slots.foldl (factorOneArgument body) [row] = [row] := by
+    intro slots
+    induction slots with
+    | nil => rfl
+    | cons i rest ih =>
+      have still : factorOneArgument body [row] i = [row] := by
+        simp [factorOneArgument,writtenHiddenArgs,row,directDemandInput]
+      simpa only [List.foldl_cons,still] using ih
+  have hidden : factorHiddenArguments s = s := by
+    have r := (factor_hidden_arguments_ordered s).trans (avoidHidden (List.finRange (n+1)))
+    exact congrArg (fun rows => (⟨n+1,rows,body⟩ : Scheme)) r
+  have compared : factorClosedComparisons s = s := rfl
+  have outerOpen := selected_open_record_keeps_outer_open source payload label visible openPayload
+  have noOrigin : directClosedOrigin row = none := by
+    simp [row,directClosedOrigin,slotName,CloseWrittenType.close,outerOpen]
+  have raw : prepareWrittenOutput s = s := by
+    unfold prepareWrittenOutput
+    rw [hidden,compared]
+    simp [factorClosedOrigins,s,noOrigin]
+  have split : GraphStructural.view s =
+      ⟨n+1,[.subtype (.record payload) (.param 0)],body⟩ := by
+    unfold GraphStructural.view
+    change (⟨n+1,[row].flatMap GraphStructural.expand,body⟩ : Scheme) = _
+    simp [row,expand_projected_record_lower source payload label 0 visible]
+  have cut : SignedCut.prepare (GraphStructural.view s) = ⟨n+1,[],body⟩ := by
+    rw [split]
+    exact SignedCut.prepare_singleton_open_record payload body openPayload absent
+  change (readOutputNetwork (prepareOutputDecision s)).isSome = true
+  unfold prepareOutputDecision
+  rw [raw]
+  by_cases ready : (readOutputNetwork s).isSome = true
+  · rw [ite_eq_left ready]
+    exact ready
+  · rw [ite_eq_right ready,cut]
+    rfl
+
+#print axioms open_record_projection_root_admitted
 
 /-- A genuine edge followed by a return path gives a repeatable path.
 Unlike an unqualified reachability self-pair, it contains a real edge. -/
