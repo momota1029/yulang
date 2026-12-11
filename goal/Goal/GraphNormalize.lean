@@ -1633,6 +1633,146 @@ private theorem old_residual_exact (s : Scheme) (answer : Bool)
         fun model => False.elim (FiniteGraphPacket.negative_impossibility _ tried model)⟩
     | true => exact ⟨fun _ => FiniteGraphPacket.positive_model _ tried, fun _ => rfl⟩
 
+namespace OutputIntersection
+
+/-- Split intersections only in positive observations of a demand:
+the output of an arrow, never its input. -/
+def splitDemand {A : Type} [SizeOf A] : Ty A .demand → List (Ty A .demand)
+  | .inter a b => splitDemand a ++ splitDemand b
+  | .arrow i r => (splitDemand r).map (Ty.arrow (p := .demand) i)
+  | t => [t]
+termination_by d => sizeOf d
+
+theorem split_nonempty {A : Type} [SizeOf A] (d : Ty A .demand) : ∃ v, v ∈ splitDemand d := by
+  cases d with
+  | inter a b =>
+    obtain ⟨x,m⟩ := split_nonempty a
+    exact ⟨x,by simp [splitDemand,m]⟩
+  | arrow i r =>
+    obtain ⟨x,m⟩ := split_nonempty r
+    exact ⟨.arrow i x,by simp [splitDemand,m]⟩
+  | _ => simp [splitDemand]
+termination_by sizeOf d
+
+private def atCall (c : CastTable) (arg input : MonoTy) : Nat → Prop
+  | 0 => True
+  | k+1 => ∀ p, Probe.holdsAt CastTable.empty k input p → Probe.holdsAt c k arg p
+
+private theorem observeCall (c : CastTable) (k : Nat) (i arg : MonoTy) (out : Demand) (p : Probe) :
+    Probe.holdsAt c k (.arrow (p := .demand) i out) (.call arg p) ↔ atCall c arg i k ∧ Probe.holdsAt c k out p := by
+  cases k <;> exact Iff.rfl
+
+theorem probe_split {A : Type} [SizeOf A] (d : Ty A .demand) (a : (p : Polarity) → A → Ty Empty p)
+    (c : CastTable) (k : Nat) (p : Probe) :
+    Probe.holdsAt c k (d.subst a) p ↔ ∃ v ∈ splitDemand d, Probe.holdsAt c k (v.subst a) p := by
+  cases d with
+  | inter l r =>
+    rw [Ty.subst,Order.demand_inter_probes,probe_split l a c k p,probe_split r a c k p]
+    simp only [splitDemand,List.mem_append]
+    constructor
+    · rintro (⟨x,h,hx⟩ | ⟨x,h,hx⟩)
+      · exact ⟨x,.inl h,hx⟩
+      · exact ⟨x,.inr h,hx⟩
+    · rintro ⟨x,h,hx⟩
+      exact h.elim (fun u => .inl ⟨x,u,hx⟩) (fun u => .inr ⟨x,u,hx⟩)
+  | arrow i o =>
+    simp only [splitDemand,Ty.subst]
+    have mapDesc : (∃ v ∈ (splitDemand o).map (Ty.arrow (p := .demand) i), Probe.holdsAt c k (v.subst a) p) ↔
+        (∃ v ∈ splitDemand o, Probe.holdsAt c k (.arrow (p := .demand) (i.subst a) (v.subst a)) p) := by
+      constructor
+      · rintro ⟨v,h,seen⟩
+        obtain ⟨x,xm,rfl⟩ := List.mem_map.mp h
+        exact ⟨x,xm,seen⟩
+      · rintro ⟨v,h,seen⟩
+        exact ⟨.arrow i v,List.mem_map.mpr ⟨v,h,rfl⟩,seen⟩
+    rw [mapDesc]
+    cases p with
+    | call arg q =>
+      change Probe.holdsAt c k (.arrow (p := .demand) (i.subst a) (o.subst a)) (.call arg q) ↔
+        ∃ v ∈ splitDemand o, Probe.holdsAt c k (.arrow (p := .demand) (i.subst a) (v.subst a)) (.call arg q)
+      simp only [observeCall c k (i.subst a) arg]
+      rw [probe_split o a c k q]
+      constructor
+      · rintro ⟨h,⟨x,xm,holds⟩⟩
+        exact ⟨x,xm,⟨h,holds⟩⟩
+      · rintro ⟨x,xm,⟨h,holds⟩⟩
+        exact ⟨h,⟨x,xm,holds⟩⟩
+    | trivial =>
+      cases k <;> simp only [Probe.holdsAt,Probe.step,and_true,true_iff]
+      all_goals exact split_nonempty o
+    | _ => cases k <;> simp [Probe.holdsAt,Probe.step]
+  | _ => simp [splitDemand]
+termination_by sizeOf d
+
+theorem accepts_split {A : Type} [SizeOf A] (d : Ty A .demand) (a : (p : Polarity) → A → Ty Empty p)
+    (c : CastTable) (v : MonoTy) :
+    Accepts c v (d.subst a) ↔ ∀ t ∈ splitDemand d, Accepts c v (t.subst a) := by
+  constructor
+  · intro full t mt k p seen
+    exact full k p ((probe_split d a .empty k p).mpr ⟨t,mt,seen⟩)
+  · intro all k p seen
+    obtain ⟨t,mt,one⟩ := (probe_split d a .empty k p).mp seen
+    exact all t mt k p one
+
+
+def splitBound {n : Nat} : Bound (Fin n) → List (Bound (Fin n))
+  | .accepts src need => (splitDemand need).map (.accepts src)
+  | b => [b]
+
+private theorem split_bound_exact {n : Nat} (b : Bound (Fin n)) (a : Lexical.Assignment n) :
+    Apply.Holds a b ↔ ∀ t ∈ splitBound b, Apply.Holds a t := by
+  cases b with
+  | subtype => simp [splitBound]
+  | accepts src need =>
+    simpa only [splitBound,List.forall_mem_map,Apply.Holds] using
+      accepts_split need a .empty (src.subst a)
+
+def expand (s : Scheme) : Scheme :=
+  ⟨s.parameters,s.bounds.flatMap splitBound,s.body⟩
+
+theorem expand_same_instances (s : Scheme) (t : MonoTy) :
+    (expand s).Instance t ↔ s.Instance t := by
+  constructor
+  · rintro ⟨a,compat,rows,out⟩
+    refine ⟨a,compat,?_,out⟩
+    intro b bm
+    have checked : Apply.Holds a b := (split_bound_exact b a).mpr (fun q qm => by
+      have wrote : q ∈ (expand s).bounds := List.mem_flatMap.mpr ⟨b,bm,qm⟩
+      cases q <;> exact rows _ wrote)
+    cases b <;> exact checked
+  · rintro ⟨a,compat,rows,out⟩
+    refine ⟨a,compat,?_,out⟩
+    intro q qm
+    obtain ⟨b,bm,qw⟩ := List.mem_flatMap.mp qm
+    have wrote : Apply.Holds a b := by cases b <;> exact rows _ bm
+    have checked : Apply.Holds a q := (split_bound_exact b a).mp wrote q qw
+    cases q <;> exact checked
+
+def hasSplit {A : Type} [SizeOf A] : Ty A .demand → Bool
+  | .inter .. => true
+  | .arrow _ result => hasSplit result
+  | _ => false
+termination_by t => sizeOf t
+
+def applicable (s : Scheme) : Bool := s.bounds.any fun b =>
+  match b with
+  | .accepts _ need => hasSplit need
+  | .subtype .. => false
+
+def decideCanonical (s : Scheme) : Option Bool :=
+  if applicable s then FiniteRecordNetwork.checkCanonicalOutputs (expand s) else none
+
+theorem decide_canonical_exact (s : Scheme) (ans : Bool) (got : decideCanonical s = some ans) :
+    ans = true ↔ ∃ t, s.Instance t := by
+  unfold decideCanonical at got
+  split at got
+  · exact (ConstraintLanguage.canonical_outputs_exact _ _ got).trans
+      ⟨fun ⟨t,h⟩ => ⟨t,(expand_same_instances s t).mp h⟩,
+       fun ⟨t,h⟩ => ⟨t,(expand_same_instances s t).mpr h⟩⟩
+  · contradiction
+
+end OutputIntersection
+
 private def groundedPacketWith (witness : Scheme → Bool) (grounded : Scheme) : Option Bool :=
   if !FiniteRecordNetwork.hasGroundCallArc grounded then none
   else if !FiniteRecordNetwork.groundCallScan grounded then some false
@@ -1694,23 +1834,38 @@ private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
           groundedPacketWith,arc,scan,yes,live] using old
       · simp [legacyGroundedPacketDecision,groundedPacketWith,arc,scan,yes] at old
 
+private def canonicalWithSplit (s : Scheme) : Option Bool :=
+  (FiniteRecordNetwork.checkCanonicalOutputs s).orElse (fun _ =>
+    OutputIntersection.decideCanonical s)
+
+private theorem canonical_with_split_exact (s : Scheme) (v : Bool)
+    (found : canonicalWithSplit s = some v) : v = true ↔ ∃ t, s.Instance t := by
+  cases prior : FiniteRecordNetwork.checkCanonicalOutputs s with
+  | none =>
+    exact OutputIntersection.decide_canonical_exact s v
+      (by simpa [canonicalWithSplit,prior] using found)
+  | some b =>
+    have eq : b = v := by simpa [canonicalWithSplit,prior] using found
+    subst b
+    exact ConstraintLanguage.canonical_outputs_exact s v prior
+
 /-- Apply the same canonical seed decision as the common solver. For unread
 rows keep the original witness check, with an exact input-dependent cutoff
 when the grounded output paths have certificates. -/
 private def groundedPacketDecision (s : Scheme) : Option Bool :=
   if FiniteRecordNetwork.hasGroundCallArc s then
-    (FiniteRecordNetwork.checkCanonicalOutputs s).orElse (fun _ => measuredGroundedPacketDecision s)
+    (canonicalWithSplit s).orElse (fun _ => measuredGroundedPacketDecision s)
   else none
 
 private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
     (got : groundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
   by_cases arc : FiniteRecordNetwork.hasGroundCallArc s = true
-  · cases canonical : FiniteRecordNetwork.checkCanonicalOutputs s with
+  · cases canonical : canonicalWithSplit s with
     | none => exact measured_grounded_packet_exact s answer (by simpa [groundedPacketDecision,arc,canonical] using got)
     | some v =>
       have same : v = answer := by simpa [groundedPacketDecision,arc,canonical] using got
       subst v
-      exact ConstraintLanguage.canonical_outputs_exact s answer canonical
+      exact canonical_with_split_exact s answer canonical
   · simp [groundedPacketDecision,arc] at got
 
 private theorem grounded_packet_preserves_verdict (s : Scheme) (b : Bool)
@@ -1719,10 +1874,10 @@ private theorem grounded_packet_preserves_verdict (s : Scheme) (b : Bool)
     cases seen : FiniteRecordNetwork.hasGroundCallArc s with
     | true => rfl
     | false => simp [legacyGroundedPacketDecision,groundedPacketWith,seen] at old
-  cases canonical : FiniteRecordNetwork.checkCanonicalOutputs s with
+  cases canonical : canonicalWithSplit s with
   | none => simpa [groundedPacketDecision,arc,canonical] using measured_grounded_keeps s b old
   | some v =>
-    have agree := (ConstraintLanguage.canonical_outputs_exact s v canonical).trans
+    have agree := (canonical_with_split_exact s v canonical).trans
       (legacy_grounded_packet_exact s b old).symm
     have same := Bool.eq_iff_iff.mpr agree
     simp [groundedPacketDecision,arc,canonical,same]
@@ -1731,7 +1886,7 @@ private theorem grounded_packet_decides_covered (s : Scheme)
     (arc : FiniteRecordNetwork.hasGroundCallArc s = true)
     (all : FiniteRecordNetwork.canonicalOutputGrammar s = true) :
     groundedPacketDecision s = some (FiniteRecordNetwork.groundCallScan s) := by
-  simp [groundedPacketDecision,arc,FiniteRecordNetwork.canonical_output_grammar_decides s all]
+  simp [groundedPacketDecision,canonicalWithSplit,arc,FiniteRecordNetwork.canonical_output_grammar_decides s all]
 
 #print axioms grounded_packet_preserves_verdict
 #print axioms grounded_packet_decides_covered
