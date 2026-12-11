@@ -493,31 +493,272 @@ private theorem copyProjectionGraph_compatible {n : Nat} (plan : Fin n → Optio
     · exact install_ok _ _ _ _ good (PolarView.demandView_guarantees _)
     · exact good
 
-/-- Freshly generated projection children can refer to the same visible
-field. Try a witness where those children are given one shared recursive
-shape, then propagate it through callers. Every bound is checked separately. -/
-def nestedProjectionProposal (s : Scheme) : Option (Assignment s.parameters) := do
+namespace NestedTable
+
+structure Table (n : Nat) where
+  lower : Vector MonoTy n
+  upper : Vector Demand n
+
+@[inline] def Table.lookup {n : Nat} (s : Table n) : Lexical.Assignment n
+  | .producer, i => s.lower[i.val]
+  | .demand, i => s.upper[i.val]
+
+@[inline] def blank (n : Nat) : Table n := ⟨Vector.replicate n .any,Vector.replicate n .any⟩
+
+def install {n : Nat} (s : Table n) (i : Fin n) (upper : Demand) (lower : MonoTy) : Table n :=
+  ⟨s.lower.set i.val lower i.isLt,s.upper.set i.val upper i.isLt⟩
+
+theorem lookup_install {n : Nat} (s : Table n) (i : Fin n) (upper : Demand) (lower : MonoTy) :
+    (install s i upper lower).lookup = LexicalWitness.install s.lookup i upper lower := by
+  funext p j
+  unfold LexicalWitness.install
+  by_cases same : j = i
+  · subst j
+    cases p <;> simp [install,Table.lookup]
+  · have val : i.val ≠ j.val := fun h => same (Fin.ext h.symm)
+    cases p <;> simp [install,Table.lookup,Vector.getElem_set_ne _ _ val,same]
+
+theorem blank_lookup (n : Nat) : (blank n).lookup = LexicalWitness.anyModel := by
+  funext p i
+  unfold LexicalWitness.anyModel
+  cases p <;> simp [blank,Table.lookup]
+
+def step {n : Nat} (s : Table n) : Bound (Fin n) → Table n
+  | .subtype (.param i) (.arrow d o) =>
+    install s i .never (.arrow (d.subst s.lookup) (o.subst s.lookup))
+  | .subtype (.param i) (.record (.cons l value .nil)) =>
+    install s i .never (.record (.cons l (value.subst s.lookup) .nil))
+  | .subtype (.param i) (.nominal f) => install s i .never (.nominal f)
+  | _ => s
+
+private theorem set_eq {n : Nat} (a : Lexical.Assignment n) (i : Fin n) (t : MonoTy) :
+    LexicalWitness.setFunction a i t = LexicalWitness.install a i (.never : Demand) t :=
+  rfl
+
+set_option backward.isDefEq.respectTransparency false in
+theorem step_exact {n : Nat} (s : Table n) (b : Bound (Fin n)) :
+    (step s b).lookup = LexicalWitness.step s.lookup b := by
+  cases b with
+  | accepts => rfl
+  | subtype src dst =>
+    cases src <;> try rfl
+    case param i =>
+      cases dst <;> try rfl
+      case arrow input output =>
+        exact (lookup_install _ _ _ _).trans (set_eq _ _ _).symm
+      case nominal f =>
+        exact (lookup_install _ _ _ _).trans (set_eq _ _ _).symm
+      case record row =>
+        cases row with
+        | nil => rfl
+        | cons lab child rest =>
+          cases rest with
+          | nil => exact (lookup_install _ _ _ _).trans (set_eq _ _ _).symm
+          | cons => rfl
+
+private def retain {n : Nat} (s : Table n) (p : Ty (Fin n) .producer) (type : MonoTy) : Table n :=
+  match p with
+  | .param i => install s i (PolarView.demandView type) type
+  | _ => s
+
+private theorem retain_exact {n : Nat} (s : Table n) (p : Ty (Fin n) .producer) (t : MonoTy) :
+    (retain s p t).lookup = LexicalWitness.retainCallable s.lookup p t := by
+  cases p <;> first | rfl | exact lookup_install _ _ _ _
+
+def arrows {n : Nat} (s : Table n) : Bound (Fin n) → Table n
+  | .subtype f (.arrow (.param a) (.param z)) =>
+    match f.subst s.lookup with
+    | .arrow d out =>
+      let keep := retain s f (.arrow d out)
+      install (install keep a d .any) z (PolarView.demandView out) out
+    | _ => s
+  | .subtype f (.record (.cons label (.param i) .nil)) =>
+    match f.subst s.lookup with
+    | .record row =>
+      match CastExtension.fieldAt row label with
+      | some seen =>
+        install (retain s f (.record row)) i (PolarView.demandView seen) seen
+      | none => s
+    | _ => s
+  | _ => s
+
+set_option backward.isDefEq.respectTransparency false in
+theorem arrows_exact {n : Nat} (s : Table n) (b : Bound (Fin n)) :
+    (arrows s b).lookup = LexicalWitness.feedArrow s.lookup b := by
+  cases b with
+  | accepts => rfl
+  | subtype f target =>
+    cases target <;> try rfl
+    case arrow arg out =>
+      cases arg <;> try rfl
+      case param i =>
+        cases out <;> try rfl
+        case param j =>
+          simp only [arrows,LexicalWitness.feedArrow]
+          cases h : f.subst s.lookup <;> simp only [lookup_install,retain_exact]
+    case record row =>
+      cases row with
+      | nil => rfl
+      | cons lab value rest =>
+        cases rest <;> try (simp [arrows,LexicalWitness.feedArrow]; done)
+        cases value <;> try rfl
+        case param i =>
+          simp only [arrows,LexicalWitness.feedArrow]
+          cases h : f.subst s.lookup <;> try rfl
+          case record fields =>
+            cases e : CastExtension.fieldAt fields lab <;> simp only [e,lookup_install,retain_exact]
+
+private def push {n : Nat} : Nat → Table n → Ty (Fin n) .producer → Demand → Table n
+  | 0,s,_,_ => s
+  | k+1,s,p,d =>
+    match p,d with
+    | .param i, d =>
+      let u := PolarView.producerView d
+      install s i (PolarView.demandView u) u
+    | .arrow _ result, .arrow _ demand => push k s result demand
+    | .union left right, d => push k (push k s left d) right d
+    | _,_ => s
+
+set_option backward.isDefEq.respectTransparency false in
+private theorem push_exact {n : Nat} (k : Nat) (s : Table n) (p : Ty (Fin n) .producer)
+    (d : Demand) : (push k s p d).lookup = LexicalWitness.pushDemandFor k s.lookup p d := by
+  induction k generalizing s p d with
+  | zero => rfl
+  | succ k ih =>
+    cases p <;> try rfl
+    case param i =>
+      exact lookup_install _ _ _ _
+    case arrow arg result =>
+      cases d <;> try rfl
+      case arrow arg' result' =>
+        exact ih _ _ _
+    case union left right =>
+      unfold push
+      unfold LexicalWitness.pushDemandFor
+      rw [ih,ih]
+
+def arguments {n : Nat} (s : Table n) : Bound (Fin n) → Table n
+  | .accepts p d => push (GroundCheck.nodeCount p) s p (d.subst s.lookup)
+  | _ => s
+
+theorem arguments_exact {n : Nat} (s : Table n) (b : Bound (Fin n)) :
+    (arguments s b).lookup = LexicalWitness.feedArgument s.lookup b := by
+  cases b
+  · rfl
+  · exact push_exact _ _ _ _
+
+theorem fold_exact {n : Nat} {α : Type} (a : Table n) (todo : List α)
+    (stepTable : Table n → α → Table n)
+    (stepAssignment : Lexical.Assignment n → α → Lexical.Assignment n)
+    (compat : ∀ a b, (stepTable a b).lookup = stepAssignment a.lookup b) :
+    (todo.foldl stepTable a).lookup = todo.foldl stepAssignment a.lookup := by
+  induction todo generalizing a with
+  | nil => rfl
+  | cons b tail ih =>
+    simp only [List.foldl_cons]
+    rw [ih,compat]
+
+def proposal (s : Scheme) : Table s.parameters :=
+  s.bounds.reverse.foldl step (blank s.parameters)
+
+theorem proposal_exact (s : Scheme) : (proposal s).lookup = LexicalWitness.proposal s := by
+  unfold proposal LexicalWitness.proposal
+  rw [fold_exact _ _ _ _ step_exact,blank_lookup]
+
+def guided (s : Scheme) : Table s.parameters :=
+  s.bounds.foldl arguments (s.bounds.reverse.foldl arrows (proposal s))
+
+theorem guided_exact (s : Scheme) : (guided s).lookup = LexicalWitness.guidedProposal s := by
+  unfold guided LexicalWitness.guidedProposal
+  rw [fold_exact _ _ _ _ arguments_exact,fold_exact _ _ _ _ arrows_exact,proposal_exact]
+
+def backwards {n : Nat} (s : Table n) (b : Bound (Fin n)) : Table n :=
+  match b with
+  | .subtype (.arrow _ (.param result)) (.arrow _ (.param wanted)) =>
+    match s.lookup .producer wanted with
+    | .any => arrows s b
+    | hint => arrows (install s result (PolarView.demandView hint) hint) b
+  | _ => arrows s b
+
+theorem backwards_exact {n : Nat} (s : Table n) (b : Bound (Fin n)) :
+    (backwards s b).lookup = LexicalWitness.feedResultBack s.lookup b := by
+  cases b with
+  | accepts => rfl
+  | subtype p q =>
+    cases p <;> try exact arrows_exact _ _
+    case arrow d r =>
+      cases r <;> try exact arrows_exact _ _
+      case param result =>
+        cases q <;> try exact arrows_exact _ _
+        case arrow d' r' =>
+          cases r' <;> try exact arrows_exact _ _
+          case param wanted =>
+            simp only [backwards,LexicalWitness.feedResultBack]
+            cases seen : s.lookup .producer wanted <;> simp only [lookup_install,arrows_exact]
+
+def copyProjection {n : Nat} (plan : Fin n → Option MonoTy) (s : Table n) (i : Fin n) : Table n :=
+  match plan i with
+  | none => s
+  | some t => install s i (PolarView.demandView t) t
+
+theorem copy_exact {n : Nat} (plan : Fin n → Option MonoTy) (s : Table n) (i : Fin n) :
+    (copyProjection plan s i).lookup = LexicalWitness.copyProjectionGraph plan s.lookup i := by
+  unfold copyProjection
+  unfold LexicalWitness.copyProjectionGraph
+  cases plan i <;> simp only [lookup_install]
+
+def recover (s : Scheme) (plan : Fin s.parameters → Option MonoTy) (initial : Table s.parameters) :
+    Table s.parameters :=
+  s.bounds.foldl arguments
+    (s.bounds.reverse.foldl backwards ((List.finRange s.parameters).foldl (copyProjection plan) initial))
+
+theorem recover_exact (s : Scheme) (plan : Fin s.parameters → Option MonoTy) (initial : Table s.parameters) :
+    (recover s plan initial).lookup =
+      s.bounds.foldl LexicalWitness.feedArgument
+        (s.bounds.reverse.foldl LexicalWitness.feedResultBack
+          ((List.finRange s.parameters).foldl (LexicalWitness.copyProjectionGraph plan) initial.lookup)) := by
+  unfold recover
+  rw [fold_exact _ _ _ _ arguments_exact,fold_exact _ _ _ _ backwards_exact,
+    fold_exact _ _ _ _ (copy_exact plan)]
+
+end NestedTable
+
+private def previousNestedProjection (s : Scheme) : Option (Assignment s.parameters) := do
   let initial := guidedProposal s
   let plan ← ProjectionGraph.propose s.bounds (initial .producer)
   let chosen := (List.finRange s.parameters).foldl (copyProjectionGraph plan) initial
   let backwards := s.bounds.reverse.foldl feedResultBack chosen
   some (s.bounds.foldl feedArgument backwards)
 
+/-- Merge the shared projections, then recover the propagated assignment in
+finite tables. There is no edge-count cutoff; the unchanged per-shape check
+still bounds unfolding, and acceptance still needs every original row. -/
+def nestedProjectionProposal (s : Scheme) : Option (Assignment s.parameters) := do
+  let initial : Thunk (NestedTable.Table s.parameters) := ⟨fun _ => NestedTable.guided s⟩
+  let plan ← ProjectionGraph.proposeAllEdges s.bounds (fun i => initial.get.lookup .producer i)
+  some (NestedTable.recover s plan initial.get).lookup
+
+theorem nested_projection_previous_exact (s : Scheme) :
+    previousNestedProjection s =
+      if (s.bounds.filterMap ProjectionGraph.decode).length ≤ 48 then
+        nestedProjectionProposal s else none := by
+  unfold previousNestedProjection nestedProjectionProposal
+  dsimp only [Thunk.get]
+  rw [ProjectionGraph.propose_edge_previous_exact, ← NestedTable.guided_exact]
+  split
+  · cases ready : ProjectionGraph.proposeAllEdges s.bounds ((NestedTable.guided s).lookup .producer) with
+    | none => rfl
+    | some plan => exact congrArg some (NestedTable.recover_exact s plan _).symm
+  · rfl
+
 theorem nestedProjection_compatible (s : Scheme) (a : Assignment s.parameters)
     (chosen : nestedProjectionProposal s = some a) : Intro.Compatible a := by
-  cases plan : ProjectionGraph.propose s.bounds ((guidedProposal s) .producer) with
-  | none => simp [nestedProjectionProposal,plan] at chosen
+  cases plan : ProjectionGraph.proposeAllEdges s.bounds ((NestedTable.guided s).lookup .producer) with
+  | none => simp [nestedProjectionProposal,Thunk.get,plan] at chosen
   | some model =>
-    let installed := (List.finRange s.parameters).foldl (copyProjectionGraph model) (guidedProposal s)
-    have computed : nestedProjectionProposal s =
-        some (s.bounds.foldl feedArgument (s.bounds.reverse.foldl feedResultBack installed)) := by
-      unfold nestedProjectionProposal
-      dsimp only
-      rw [plan]
-      rfl
-    rw [computed] at chosen
-    have same := Option.some.inj chosen
-    rw [← same]
+    have fresh : (NestedTable.recover s model (NestedTable.guided s)).lookup = a :=
+      Option.some.inj (by simpa [nestedProjectionProposal,Thunk.get,plan] using chosen)
+    rw [← fresh,NestedTable.recover_exact,NestedTable.guided_exact]
     exact fold_ok feedArgument feedArgument_ok _ _
       (fold_ok feedResultBack feedResultBack_ok _ _
         (copyProjectionGraph_compatible _ _ _ (guided_ok _)))

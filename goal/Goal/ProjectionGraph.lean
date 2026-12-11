@@ -331,11 +331,9 @@ theorem relabeled_support_bound {n : Nat} (edges : List (Edge n)) (grouping : Pa
   rw [List.length_map] at size
   omega
 
-private def proposeWith {n : Nat} (choose : List (Edge n) → (Fin n → MonoTy) → Fin n → MonoTy)
-    (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
-    Option (Fin n → Option MonoTy) := do
-  let edges := bounds.filterMap decode
-  if edges.length ≤ 48 && hasSharedNestedEdge edges then
+private def proposeFromEdges {n : Nat} (choose : List (Edge n) → (Fin n → MonoTy) → Fin n → MonoTy)
+    (edges : List (Edge n)) (seed : Fin n → MonoTy) : Option (Fin n → Option MonoTy) :=
+  if hasSharedNestedEdge edges then
     let grouping := saturate edges n (identity n)
     let relabeled := edges.map (relabel grouping)
     let graph := relabeled.eraseDups
@@ -344,13 +342,29 @@ private def proposeWith {n : Nat} (choose : List (Edge n) → (Fin n → MonoTy)
     else none
   else none
 
-/-- Propose the same nested record witness on the graph that is actually
-read, independent of the number of dormant allocated slots. The existing
-edge and unfolded-node checks still discard only this proposal, not the
-program. -/
+private def proposeWith {n : Nat} (choose : List (Edge n) → (Fin n → MonoTy) → Fin n → MonoTy)
+    (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
+    Option (Fin n → Option MonoTy) :=
+  let edges := bounds.filterMap decode
+  if edges.length ≤ 48 then proposeFromEdges choose edges seed else none
+
+/-- The former edge-gated proposal, retained for comparison and proofs.
+The live nested witness calls `proposeAllEdges` instead. -/
 def propose {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
     Option (Fin n → Option MonoTy) :=
   proposeWith restrictSeeds bounds seed
+
+/-- The retained, bounded record shapes are assembled without an edge-count
+cutoff. A failed plan is still only a failed proposal. -/
+def proposeAllEdges {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
+    Option (Fin n → Option MonoTy) :=
+  proposeFromEdges restrictSeeds (bounds.filterMap decode) seed
+
+theorem propose_edge_previous_exact {n : Nat} (bounds : List (Bound (Fin n)))
+    (seed : Fin n → MonoTy) :
+    propose bounds seed =
+      if (bounds.filterMap decode).length ≤ 48 then proposeAllEdges bounds seed else none := by
+  rfl
 
 private def previouslyWidthGatedProposal {n : Nat} (bounds : List (Bound (Fin n)))
     (seed : Fin n → MonoTy) : Option (Fin n → Option MonoTy) :=
@@ -362,8 +376,12 @@ private theorem proposed_support_exact {n : Nat} (bounds : List (Bound (Fin n)))
   unfold propose proposeWith
   dsimp only
   split
-  · split
-    · exact givesPlan_seeds_exact _ _ _ _ (restrict_seed_agrees _ _)
+  · unfold proposeFromEdges
+    dsimp only
+    split
+    · split
+      · exact givesPlan_seeds_exact _ _ _ _ (restrict_seed_agrees _ _)
+      · rfl
     · rfl
   · rfl
 
