@@ -1263,17 +1263,14 @@ theorem complete_mixed_lambda_on_written_language (env : Env) (body : Expr)
 #print axioms admitted_written_language_succeeds
 #print axioms complete_mixed_lambda_on_written_language
 
-/-- When the chosen mixed-scope program belongs to a proved constraint
-language, the actual infer entry succeeds for a declarative type. No
-successful body emission, proposed instance, or solver success is a
-premise. The remaining condition refers to the emitted language. -/
-theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (rhs : Scheme)
+private theorem complete_planned_bounded_value_from_model_policy (env : Env) (source body target : Expr) (rhs : Scheme)
     (isValue : source.isValue = true) (returned : Impl.infer env source = .ok rhs)
     (notAnnotation : BoundlessLet.fromScheme rhs = none)
     (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body target)
     (plain : MixedMono.Plain env [false] target)
-    (graph : ∀ pkt, MixedMono.emitBounded env rhs target = some pkt →
-      AcceptedBoundedLanguage ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩)
+    (policy : ∀ pkt, MixedMono.emitBounded env rhs target = some pkt →
+      let s : Scheme := ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩
+      (∃ t, s.Instance t) → LexicalWitness.hasWitness s = true)
     (t : MonoTy) (typed : Typing env (.letE source body) t) :
     ∃ actual u, Impl.infer env (.letE source body) = .ok actual ∧
       actual.Instance u ∧ Subtype u t := by
@@ -1296,7 +1293,7 @@ theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (
     MixedMono.bounded_plain_has_ground_model env rhs source target plain positive negative t resolved
   let s : Scheme := ⟨MixedMono.boundedWidth env rhs target,packet.bounds,packet.body⟩
   have inhabited : LexicalWitness.hasWitness s = true :=
-    accepted_bounded_language_succeeds s (graph packet emits) ⟨witness,valid⟩
+    policy packet emits ⟨witness,valid⟩
   have got : MixedMono.runBounded env rhs target = some s := by
     simp [MixedMono.runBounded,emits,closed,inhabited,s]
   obtain ⟨chosen,works⟩ := AliasRoutes.bounded_succeeds_of_planned env rhs body target s plan got
@@ -1307,7 +1304,73 @@ theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (
     ApplyPrincipal.returned_is_principal env (.letE source body) chosen final t typed
   exact ⟨chosen,subordinate,final,instanceOf,below⟩
 
+/-- When the chosen mixed-scope program belongs to a proved constraint
+language, the actual infer entry succeeds for a declarative type. No
+successful body emission, proposed instance, or solver success is a
+premise. The remaining condition refers to the emitted language. -/
+theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (rhs : Scheme)
+    (isValue : source.isValue = true) (returned : Impl.infer env source = .ok rhs)
+    (notAnnotation : BoundlessLet.fromScheme rhs = none)
+    (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body target)
+    (plain : MixedMono.Plain env [false] target)
+    (graph : ∀ pkt, MixedMono.emitBounded env rhs target = some pkt →
+      AcceptedBoundedLanguage ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩)
+    (t : MonoTy) (typed : Typing env (.letE source body) t) :
+    ∃ actual u, Impl.infer env (.letE source body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u t := by
+  apply complete_planned_bounded_value_from_model_policy env source body target rhs
+    isValue returned notAnnotation plan plain _ t typed
+  intro p emitted
+  exact accepted_bounded_language_succeeds _ (graph p emitted)
+
 #print axioms complete_planned_bounded_value
+
+
+/-- Induction step for the public value-only let. Completeness for the
+smaller RHS supplies its actual scheme. The annotation case transports
+typing to the extended signature environment; the bounded case
+reconstructs a finite model for the planned body before checking the
+written constraint language. Neither branch assumes a successful let. -/
+theorem complete_value_let_on_written_language (env : Env) (rhs body : Expr)
+    (value : rhs.isValue = true)
+    (rhsComplete : ∀ r, Typing env rhs r → ∃ scheme, Impl.infer env rhs = .ok scheme)
+    (bodyComplete : ∀ (scheme : Scheme) (sig : Signature),
+      Impl.infer env rhs = .ok scheme → BoundlessLet.fromScheme scheme = some sig →
+      ∀ out, Typing (BoundlessLet.extend env sig) body out →
+        ∃ actual, Impl.infer (BoundlessLet.extend env sig) body = .ok actual)
+    (boundedBody : ∀ scheme, Impl.infer env rhs = .ok scheme →
+      BoundlessLet.fromScheme scheme = none →
+      ∃ prepared, ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared ∧
+        MixedMono.Plain env [false] prepared ∧
+        ∀ p, MixedMono.emitBounded env scheme prepared = some p →
+          AdmittedWrittenLanguage ⟨MixedMono.boundedWidth env scheme prepared,p.bounds,p.body⟩)
+    (out : MonoTy) (typed : Typing env (.letE rhs body) out) :
+    ∃ actual u, Impl.infer env (.letE rhs body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u out := by
+  obtain ⟨r,right⟩ := BoundlessLet.rhs_typable env rhs body out typed
+  obtain ⟨scheme,called⟩ := rhsComplete r right
+  cases convert : BoundlessLet.fromScheme scheme with
+  | some sig =>
+    have principal := returned_is_principal env rhs scheme called
+    have sigPrincipal : ∀ t, Typing env rhs t → ∃ u, sig.Instance u ∧ Subtype u t := by
+      intro t has
+      obtain ⟨u,member,below⟩ := principal t has
+      exact ⟨u,(BoundlessLet.same_instances scheme sig convert u).mpr member,below⟩
+    have inBody := BoundlessLet.rebind_covers env rhs body sig out sigPrincipal
+      (root_demand_factors env rhs) typed
+    obtain ⟨actual,found⟩ := bodyComplete scheme sig called convert out inBody
+    have letPublic : Impl.infer env (.letE rhs body) = .ok actual := by
+      simp [Impl.infer_value_let env rhs body value,called,convert,found]
+    obtain ⟨u,one,below⟩ := returned_is_principal _ _ _ letPublic out typed
+    exact ⟨actual,u,letPublic,one,below⟩
+  | none =>
+    obtain ⟨prepared,plan,plain,member⟩ := boundedBody scheme called convert
+    apply complete_planned_bounded_value_from_model_policy env rhs body prepared scheme
+      value called convert plan plain _ out typed
+    intro packet emits
+    exact admitted_written_language_succeeds _ (member packet emits)
+
+#print axioms complete_value_let_on_written_language
 
 end Yulang.Goal.ApplyPrincipal
 
