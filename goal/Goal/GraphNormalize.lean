@@ -2551,15 +2551,43 @@ theorem native_row_language_iff {n : Nat} (b : Bound (Fin n)) :
     | native b read => exact .inl read
     | output i r yes => exact .inr yes
 
+/-- The symbolic cut is allowed to change the temporary result
+family. It emits another written packet, and readability of that packet
+is a syntax condition, separate from all model tests. -/
 def openLanguageCheck (s : Scheme) : Bool :=
   let ready := expose s
-  openWorkNeeded ready && ready.bounds.all nativeRowInLanguage
+  openWorkNeeded ready &&
+    (ready.bounds.all nativeRowInLanguage ||
+     (OpenOutputTrace.readPacket
+       (ConstraintLanguage.prepareOutputDecision (normalizeWithOpen ready))).isSome)
+
+private theorem canonical_after_cut_if_readable (s : Scheme)
+    (needed : openWorkNeeded (expose s) = true)
+    (ready : (OpenOutputTrace.readPacket
+      (ConstraintLanguage.prepareOutputDecision (normalizeWithOpen (expose s)))).isSome = true) :
+    ∃ ans, decideCanonical s = some ans := by
+  cases closed : decideClosed s with
+  | some b => exact ⟨b,by simp [decideCanonical,closed]⟩
+  | none =>
+    cases native : OpenOutputTrace.decideOpenPacket (normalizeWithOpen (expose s)) with
+    | some b => exact ⟨b,by simp [decideCanonical,closed,needed,nativeAfterFactor,native]⟩
+    | none =>
+      cases cut : OpenOutputTrace.readPacket (ConstraintLanguage.prepareOutputDecision
+          (normalizeWithOpen (expose s))) with
+      | none => simp [cut] at ready
+      | some rows =>
+        refine ⟨OpenOutputTrace.decideEdges rows,?_⟩
+        simp only [decideCanonical,closed,Option.orElse_none,needed,ite_true,nativeAfterFactor,native]
+        simp [OpenOutputTrace.decideOpenPacket,cut]
 
 theorem open_language_check_decides (s : Scheme) (seen : openLanguageCheck s = true) :
     ∃ answer, decideCanonical s = some answer ∧ (answer = true ↔ ∃ t, s.Instance t) := by
   have ⟨nested,rows⟩ := Bool.and_eq_true_iff.mp seen
-  exact open_language_decides s nested (fun b mem =>
-    (native_row_language_iff b).mp (List.all_eq_true.mp rows b mem))
+  rcases Bool.or_eq_true_iff.mp rows with direct | afterCut
+  · exact open_language_decides s nested (fun b mem =>
+      (native_row_language_iff b).mp (List.all_eq_true.mp direct b mem))
+  · obtain ⟨answer,read⟩ := canonical_after_cut_if_readable s nested afterCut
+    exact ⟨answer,read,decide_canonical_exact _ _ read⟩
 
 /-- A proof-facing language predicate; the executable does not use a proof or
 a term-structure classifier to choose its answer. -/
