@@ -990,20 +990,39 @@ private def joinedProjection {n : Nat} : Bound (Fin n) → Bool
   | .subtype (.union _ _) (.record _) => true
   | _ => false
 
-/-- Keep the original return scheme. Use the exactly equivalent
-branch-wise obligations only to guide the finite witness search. -/
+/-- Keep the original return scheme. The finite witness search uses the
+exactly equivalent branch-wise obligations in their original order. -/
 def checksSplitProjection (scheme : Scheme) : Bool :=
+  scheme.bounds.any joinedProjection &&
+    (let branches := ProducerBranchBounds.proposalView scheme
+     checksSharedProjection branches || checksSharedCall branches)
+
+private def previouslyGatedSplitProjection (scheme : Scheme) : Bool :=
   scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
     scheme.bounds.any joinedProjection &&
     (let branches := ProducerBranchBounds.proposalView scheme
      branches.bounds.length ≤ 128 &&
        (checksSharedProjection branches || checksSharedCall branches))
 
+theorem split_projection_previous_exact (scheme : Scheme) :
+    previouslyGatedSplitProjection scheme =
+      (scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
+        (ProducerBranchBounds.proposalView scheme).bounds.length ≤ 128 &&
+        checksSplitProjection scheme) := by
+  simp only [previouslyGatedSplitProjection, checksSplitProjection]
+  ac_rfl
+
+theorem split_projection_preserves_previous (scheme : Scheme)
+    (yes : previouslyGatedSplitProjection scheme = true) :
+    checksSplitProjection scheme = true := by
+  rw [split_projection_previous_exact] at yes
+  exact (Bool.and_eq_true_iff.mp yes).2
+
 theorem split_projection_instance (scheme : Scheme)
     (yes : checksSplitProjection scheme = true) : ∃ t, scheme.Instance t := by
   let branches := ProducerBranchBounds.proposalView scheme
   have ran : checksSharedProjection branches || checksSharedCall branches = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2).2
+    (Bool.and_eq_true_iff.mp yes).2
   obtain ⟨type,member⟩ := (Bool.or_eq_true_iff.mp ran).elim
     (sharedProjection_instance branches) (sharedCall_instance branches)
   exact ⟨type,(ProducerBranchBounds.same_instances scheme type).mp member⟩

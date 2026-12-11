@@ -158,6 +158,50 @@ theorem shared_call_emission_covers_public_lambda (env : Env) (body : Expr) (s :
     (LexicalWitness.legacy_acceptance_preserved s
       (by simp [LexicalWitness.previousCandidateOrder,passed]))
 
+private theorem split_projection_enters_witness (s : Scheme)
+    (passed : LexicalWitness.checksSplitProjection s = true) :
+    LexicalWitness.hasWitness s = true :=
+  LexicalWitness.legacy_acceptance_preserved s
+    (by simp [LexicalWitness.previousCandidateOrder,passed])
+
+/-- The branch-wise certificate suffices on an actual mixed lambda emission
+without a fixed parameter limit or a fixed authored or split row limit.
+The actual public return has an instance, is sound, and is principal. -/
+theorem split_projection_emission_covers_public_lambda (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : LexicalWitness.checksSplitProjection s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result ∧
+      (∃ ty, result.Instance ty) ∧
+      (∀ ty, result.Instance ty → Typing env (.lam body) ty) ∧
+      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) :=
+  witnessed_emission_covers_public_lambda env body s emitted
+    (split_projection_enters_witness s passed)
+
+private theorem witnessed_emission_retains_packet (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (witnessed : LexicalWitness.hasWitness s = true)
+    (fast : Impl.inferFast env (.lam body) = .error .untypable)
+    (prior : LexicalWitness.run env (.lam body) = none) :
+    Impl.infer env (.lam body) = .ok s := by
+  have mixed := mixed_of_checked_emission env body s emitted witnessed
+  have proj := MixedMono.inspectLexical_projection env (.lam body)
+  cases h : MixedMono.inspectLexical env (.lam body) <;> simp_all [MixedMono.SourceVerdict.scheme?]
+  case inferred result =>
+    apply Impl.keepBase
+    simp [Impl.inferBase,fast,AliasRoutes.certifiedLexical,prior,h]
+
+/-- If the earlier paths give no result, retain every authored row of the
+actual emission. The simultaneous branch conditions are only a witness
+search view; the split view is not returned. -/
+theorem split_projection_emission_retains_packet (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : LexicalWitness.checksSplitProjection s = true)
+    (fast : Impl.inferFast env (.lam body) = .error .untypable)
+    (prior : LexicalWitness.run env (.lam body) = none) :
+    Impl.infer env (.lam body) = .ok s :=
+  witnessed_emission_retains_packet env body s emitted
+    (split_projection_enters_witness s passed) fast prior
+
 /-- If the two earlier paths give no result, the public result is exactly
 the mixed emission with all its rows, not a replacement model or a normalized
 packet. This is an equality at the public entry, not just an existence proof. -/
@@ -166,13 +210,8 @@ theorem joined_call_emission_retains_packet (env : Env) (body : Expr) (s : Schem
     (passed : LexicalWitness.checksJoinedCallable s = true)
     (fast : Impl.inferFast env (.lam body) = .error .untypable)
     (prior : LexicalWitness.run env (.lam body) = none) :
-    Impl.infer env (.lam body) = .ok s := by
-  have mixed := mixed_of_checked_emission env body s emitted (joined_call_enters_witness s passed)
-  have proj := MixedMono.inspectLexical_projection env (.lam body)
-  cases h : MixedMono.inspectLexical env (.lam body) <;> simp_all [MixedMono.SourceVerdict.scheme?]
-  case inferred result =>
-    apply Impl.keepBase
-    simp [Impl.inferBase,fast,AliasRoutes.certifiedLexical,prior,h]
+    Impl.infer env (.lam body) = .ok s :=
+  witnessed_emission_retains_packet env body s emitted (joined_call_enters_witness s passed) fast prior
 
 #print axioms joined_call_emission_covers_public_lambda
 #print axioms formal_emission_covers_public_lambda
