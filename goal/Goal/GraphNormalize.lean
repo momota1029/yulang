@@ -1947,12 +1947,92 @@ theorem one_row_factor_same_instance {n : Nat} (rows : List (Bound (Fin n)))
         cases orig <;> exact mapped
 
 
+
+/-- Factoring a singleton field uses its actual full-cast producer
+projection. Merely changing the polarity of a field type would not
+justify the new subtype row. -/
+theorem factor_field_demand (p : MonoTy) (l : Nat) (d : Demand) :
+    Accepts CastTable.empty p (.record (.cons l d .nil)) ↔
+    ∃ payload, Subtype p (.record (.cons l payload .nil)) ∧
+      Accepts CastTable.empty payload d := by
+  constructor
+  · intro ok
+    have projected := (ConstraintLanguage.producer_field_acceptance _ _ _ _).mp ok
+    cases seen : ConstraintLanguage.producerField p l with
+    | none =>
+      rw [seen] at projected
+      exact False.elim projected
+    | some value =>
+      rw [seen] at projected
+      have below := (ConstraintLanguage.raw_field_ceiling_exact p l value).mpr (by
+        rw [seen]
+        exact Order.subtype_refl _)
+      exact ⟨value,below,projected⟩
+  · rintro ⟨payload,below,fits⟩
+    apply below CastTable.empty
+    apply (ConstraintLanguage.producer_field_acceptance _ _ _ _).mpr
+    simp only [ConstraintLanguage.producerField,CastExtension.fieldAt,ite_true]
+    exact fits
+
+private abbrev beforeField {n : Nat} (rows : List (Bound (Fin n)))
+    (source body : Ty (Fin n) .producer) (label : Nat) (r : Ty (Fin n) .demand) : Scheme :=
+  ⟨n,.accepts source (.record (.cons label r .nil))::rows,body⟩
+
+private abbrev afterField {n : Nat} (rows : List (Bound (Fin n)))
+    (source body : Ty (Fin n) .producer) (label : Nat) (r : Ty (Fin n) .demand) : Scheme :=
+  ⟨n+1,.subtype (liftTy source) (.record (.cons label (.param (Fin.last n)) .nil)) ::
+    .accepts (.param (Fin.last n)) (liftTy r) :: rows.map (Apply.mapBound Fin.castSucc), liftTy body⟩
+
+theorem field_factor_same_instance {n : Nat} (rows : List (Bound (Fin n)))
+    (source body : Ty (Fin n) .producer) (label : Nat) (r : Ty (Fin n) .demand) (out : MonoTy) :
+    (afterField rows source body label r).Instance out ↔ (beforeField rows source body label r).Instance out := by
+  constructor
+  · rintro ⟨a,agree,all,returned⟩
+    have first : Subtype (source.subst (restrict a))
+        (.record (.cons label (a .producer (Fin.last n)) .nil)) := by
+      have yes := all _ List.mem_cons_self
+      simpa only [Ty.subst,RecordTy.subst,read_lift] using yes
+    have second : Accepts CastTable.empty (a .producer (Fin.last n)) (r.subst (restrict a)) := by
+      have yes := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
+      simpa only [Ty.subst,read_lift] using yes
+    have combined := (factor_field_demand _ _ _).mpr ⟨_,first,second⟩
+    refine ⟨restrict a,fun j => agree j.castSucc,?_,by simpa only [read_lift] using returned⟩
+    intro b asked
+    rcases List.mem_cons.mp asked with rfl | inRows
+    · exact combined
+    · have yes := all (Apply.mapBound Fin.castSucc b) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+        (List.mem_map.mpr ⟨b,inRows,rfl⟩)))
+      have mapped : Apply.Holds a (Apply.mapBound Fin.castSucc b) := by cases b <;> exact yes
+      have read := (Apply.holds_mapBound Fin.castSucc a b).mp mapped
+      cases b <;> exact read
+  · rintro ⟨a,agree,all,returned⟩
+    have written : Accepts CastTable.empty (source.subst a) (.record (.cons label (r.subst a) .nil)) :=
+      all _ List.mem_cons_self
+    obtain ⟨payload,first,second⟩ := (factor_field_demand _ _ _).mp written
+    let act := addPort a payload (PolarView.demandView payload)
+    have restores : restrict act = a := restrict_addPort _ _ _
+    refine ⟨act,addPort_fits a payload _ agree (PolarView.demandView_guarantees payload),?_,
+      by simpa only [read_lift,restores] using returned⟩
+    intro b asked
+    rcases List.mem_cons.mp asked with rfl | later
+    · simpa only [Ty.subst,RecordTy.subst,read_lift,restores,act,addPort,Fin.lastCases_last] using first
+    · rcases List.mem_cons.mp later with rfl | inRows
+      · simpa only [Ty.subst,read_lift,restores,act,addPort,Fin.lastCases_last] using second
+      · obtain ⟨orig,member,rfl⟩ := List.mem_map.mp inRows
+        have yes := all orig (List.mem_cons_of_mem _ member)
+        have hit : Apply.Holds a orig := by cases orig <;> exact yes
+        have old : Apply.Holds (restrict act) orig := restores.symm ▸ hit
+        have mapped := (Apply.holds_mapBound Fin.castSucc act orig).mpr old
+        cases orig <;> exact mapped
+
 /-- Count output calls. In the open grammar, a non-name terminal also
 counts as one, so that the last call is split and that terminal becomes
 a separate checked demand. The polarity-flipped argument is not read. -/
 private def spineWeight {A : Type} {p : Polarity} (allowOpen : Bool) : Ty A p → Nat
   | .param _ => 0
   | .arrow _ r => 1 + spineWeight allowOpen r
+  | .record (.cons _ r .nil) =>
+    if allowOpen then 1 + max 1 (spineWeight allowOpen r) else 0
   | _ => if allowOpen then 1 else 0
 termination_by structural t => t
 
@@ -1960,8 +2040,12 @@ private theorem spine_weight_rename {A B : Type} (f : A → B) {p : Polarity}
     (allowOpen : Bool) (t : Ty A p) :
     spineWeight allowOpen (t.subst (fun _ i => .param (f i))) = spineWeight allowOpen t := by
   apply Ty.rec (motive_1 := fun _ t => spineWeight allowOpen (t.subst (fun _ i => .param (f i))) = spineWeight allowOpen t)
-    (motive_2 := fun _ _ => True) (t := t)
-  all_goals intros <;> simp_all [spineWeight,Ty.subst]
+    (motive_2 := fun p fs => spineWeight allowOpen (.record (p := p) (fs.subst (fun _ i => .param (f i)))) =
+      spineWeight allowOpen (.record fs)) (t := t)
+  all_goals intros
+  case cons p l r tail ir it =>
+    cases tail <;> cases allowOpen <;> simp_all [RecordTy.subst,spineWeight]
+  all_goals simp_all [spineWeight,Ty.subst,RecordTy.subst]
 
 private def inputAllowed {A : Type} {p : Polarity} (allowOpen : Bool) (t : Ty A p) : Bool :=
   allowOpen || (CloseWrittenType.close t).isSome
@@ -1976,13 +2060,15 @@ grammar, a closed demand already understood by the native limit check. -/
 private def namedPath {A : Type} {p : Polarity} (allowOpen : Bool) : Ty A p → Bool
   | .param _ => true
   | .arrow a r => inputAllowed allowOpen a && namedPath allowOpen r
+  | .record (.cons _ r .nil) => allowOpen && namedPath allowOpen r
   | t => allowOpen && (CloseWrittenType.close t).isSome
 termination_by structural t => t
 
 private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (allowOpen : Bool) (t : Ty A p) :
     namedPath allowOpen (t.subst (fun _ i => .param (f i))) = namedPath allowOpen t := by
   apply Ty.rec (motive_1 := fun _ t => namedPath allowOpen (t.subst (fun _ i => .param (f i))) = namedPath allowOpen t)
-    (motive_2 := fun _ _ => True) (t := t)
+    (motive_2 := fun p fs => namedPath allowOpen (.record (p := p) (fs.subst (fun _ i => .param (f i)))) =
+      namedPath allowOpen (.record fs)) (t := t)
   all_goals intros
   all_goals try rfl
   case arrow => simp_all [namedPath,Ty.subst,input_allowed_rename]
@@ -1992,10 +2078,13 @@ private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (allowOpen
   case inter l r _ _ =>
     exact congrArg (fun x => allowOpen && x.isSome)
       (FiniteRecordNetwork.close_written_rename f (.inter l r))
-  case record fs _ =>
-    exact congrArg (fun x => allowOpen && x.isSome)
-      (FiniteRecordNetwork.close_written_rename f (.record fs))
-  all_goals exact True.intro
+  case record => assumption
+  case cons p l r tail ir it =>
+    cases tail with
+    | nil => simp [namedPath,RecordTy.subst,ir]
+    | cons l₂ f₂ t₂ =>
+      exact congrArg (fun x => allowOpen && x.isSome)
+        (FiniteRecordNetwork.close_written_rename f (.record (.cons l r (.cons l₂ f₂ t₂))))
 
 private def rowDebt {n : Nat} (allowOpen : Bool) : Bound (Fin n) → Nat
   | .accepts (.param _) need => if namedPath allowOpen need then (spineWeight allowOpen need).pred else 0
@@ -2020,19 +2109,28 @@ private structure Point (n : Nat) where
   input : Ty (Fin n) .producer
   result : Ty (Fin n) .demand
   rest : List (Bound (Fin n))
+  field : Option Nat := none
 
 private def Point.row {n : Nat} (x : Point n) : Bound (Fin n) :=
-  .accepts x.source (.arrow x.input x.result)
+  match x.field with
+  | none => .accepts x.source (.arrow x.input x.result)
+  | some label => .accepts x.source (.record (.cons label x.result .nil))
 
 private def Point.Good {n : Nat} (x : Point n) (allowOpen : Bool) : Prop :=
-  (∃ i, x.source = .param i) ∧ inputAllowed allowOpen x.input = true ∧
-    namedPath allowOpen x.result = true ∧ 0 < spineWeight allowOpen x.result
+  (∃ i, x.source = .param i) ∧ namedPath allowOpen x.result = true ∧
+    match x.field with
+    | none => inputAllowed allowOpen x.input = true ∧ 0 < spineWeight allowOpen x.result
+    | some _ => allowOpen = true
 
 private def cutRow {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) (rest : List (Bound (Fin n))) : Option (Point n) :=
   match b with
   | .accepts (.param i) (.arrow a r) =>
     if namedPath allowOpen (.arrow (p := .demand) a r) && decide (0 < spineWeight allowOpen r) then
-      some ⟨.param i,a,r,rest⟩
+      some ⟨.param i,a,r,rest,none⟩
+    else none
+  | .accepts (.param i) (.record (.cons l r .nil)) =>
+    if allowOpen && namedPath allowOpen r then
+      some ⟨.param i,.never,r,rest,some l⟩
     else none
   | _ => none
 
@@ -2045,7 +2143,13 @@ private theorem cut_row_sound {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) (
       cases selected
       have outer := Bool.and_eq_true_iff.mp good
       have pair := Bool.and_eq_true_iff.mp outer.1
-      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.1,pair.2,of_decide_eq_true outer.2⟩
+      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.2,pair.1,of_decide_eq_true outer.2⟩
+    · contradiction
+  · split at selected
+    · rename_i good
+      cases selected
+      have pair := Bool.and_eq_true_iff.mp good
+      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.2,pair.1⟩
     · contradiction
   · contradiction
 
@@ -2064,6 +2168,21 @@ private theorem cut_row_none_debt {n : Nat} (allowOpen : Bool) (b : Bound (Fin n
           cases cost : spineWeight allowOpen r with
           | zero => simp [rowDebt,path,spineWeight,cost]
           | succ k => simp [cutRow,path,cost] at notSelected
+      | record fs =>
+        cases fs with
+        | nil => cases allowOpen <;> simp [rowDebt,spineWeight]
+        | cons l r tail =>
+          cases tail with
+          | nil =>
+            cases allowOpen with
+            | false => simp [rowDebt,spineWeight]
+            | true =>
+              have h : namedPath true r = false := by
+                cases yes : namedPath true r with
+                | false => rfl
+                | true => simp [cutRow,yes] at notSelected
+              simp [rowDebt,namedPath,h]
+          | cons l₂ r₂ tail₂ => cases allowOpen <;> simp [rowDebt,spineWeight]
       | _ => cases allowOpen <;> simp [rowDebt,spineWeight]
     | _ => rfl
 
@@ -2108,13 +2227,27 @@ private theorem before_perm {n : Nat} (rows alt : List (Bound (Fin n)))
     intro b h
     cases b <;> exact all _ ((same.mem_iff).mp h)
 
+private def Point.edge {n : Nat} (p : Point n) : Bound (Fin (n+1)) :=
+  match p.field with
+  | none => .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last n)))
+  | some l => .subtype (liftTy p.source) (.record (.cons l (.param (Fin.last n)) .nil))
+
 private def next (s : Scheme) (p : Point s.parameters) : Scheme :=
-  after p.rest p.source p.input s.body p.result
+  ⟨s.parameters+1,p.edge :: .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
+        p.rest.map (Apply.mapBound Fin.castSucc),liftTy s.body⟩
 
 private theorem next_exact (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
     (picked : select allowOpen s.bounds = some p) (t : MonoTy) : (next s p).Instance t ↔ s.Instance t := by
-  refine (one_row_factor_same_instance _ _ _ _ _ _).trans ?_
-  exact (before_perm s.bounds (p.row::p.rest) (select_sound allowOpen s.bounds p picked).1 s.body t).symm
+  have order := (before_perm s.bounds (p.row::p.rest) (select_sound allowOpen s.bounds p picked).1 s.body t).symm
+  refine Iff.trans ?_ order
+  cases step : p.field with
+  | none =>
+    simpa only [next,Point.edge,Point.row,step] using one_row_factor_same_instance p.rest p.source p.input s.body p.result t
+  | some l =>
+    simpa only [next,Point.edge,Point.row,step] using field_factor_same_instance p.rest p.source s.body l p.result t
+
+private theorem next_slots (s : Scheme) (p : Point s.parameters) :
+    (next s p).parameters = s.parameters + 1 := rfl
 
 private theorem perm_debt {n : Nat} (allowOpen : Bool) {l r : List (Bound (Fin n))} (h : l.Perm r) :
     debt allowOpen l = debt allowOpen r := by
@@ -2129,39 +2262,69 @@ private theorem perm_debt {n : Nat} (allowOpen : Bool) {l r : List (Bound (Fin n
 
 private theorem next_debt (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
     (picked : select allowOpen s.bounds = some p) : debt allowOpen (next s p).bounds + 1 = debt allowOpen s.bounds := by
-  obtain ⟨before,⟨i,si⟩,ci,result,positive⟩ := select_sound allowOpen s.bounds p picked
+  obtain ⟨before,⟨i,si⟩,result,kind⟩ := select_sound allowOpen s.bounds p picked
   have permDebt : debt allowOpen s.bounds = debt allowOpen (p.row::p.rest) := perm_debt allowOpen before
   have sameDepth : spineWeight allowOpen (liftTy p.result) = spineWeight allowOpen p.result :=
     spine_weight_rename Fin.castSucc allowOpen p.result
   have samePath : namedPath allowOpen (liftTy p.result) = true :=
     (path_rename Fin.castSucc allowOpen p.result).trans result
+  have second : rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) =
+      (spineWeight allowOpen p.result).pred := by
+    simp only [rowDebt,samePath,ite_true,sameDepth]
   rw [permDebt]
-  have newCount : debt allowOpen (next s p).bounds = (spineWeight allowOpen p.result).pred + debt allowOpen p.rest := by
-    change rowDebt allowOpen (.accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) +
-      (rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
-        debt allowOpen (p.rest.map (Apply.mapBound Fin.castSucc))) = _
+  cases step : p.field with
+  | none =>
+    have tested : inputAllowed allowOpen p.input = true ∧ 0 < spineWeight allowOpen p.result := by
+      simpa only [step] using kind
     have first : rowDebt allowOpen (.accepts (liftTy p.source)
         (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) = 0 := by
       simp [si,liftTy,Ty.subst,rowDebt,spineWeight]
-    have second : rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) =
-        (spineWeight allowOpen p.result).pred := by
-      simp only [rowDebt,samePath,ite_true,sameDepth]
-    rw [first,second,debt_map,Nat.zero_add]
-  have oldCount : debt allowOpen (p.row::p.rest) = spineWeight allowOpen p.result + debt allowOpen p.rest := by
-    change rowDebt allowOpen p.row + debt allowOpen p.rest = spineWeight allowOpen p.result + debt allowOpen p.rest
-    have closedCheck : inputAllowed (p := Polarity.demand.flip) allowOpen p.input = true := ci
+    have ci : inputAllowed (p := Polarity.demand.flip) allowOpen p.input = true := tested.1
     have goodPath : namedPath allowOpen (Ty.arrow (p := .demand) p.input p.result) = true := by
-      simp only [namedPath,closedCheck,result]
+      change (inputAllowed (p := Polarity.demand.flip) allowOpen p.input && namedPath allowOpen p.result) = true
+      rw [ci,result]
       rfl
-    simp only [Point.row,si,rowDebt,goodPath,ite_true,spineWeight]
-    rw [Nat.add_comm 1]
-    rfl
-  rw [newCount,oldCount]
-  calc
-    (spineWeight allowOpen p.result).pred + debt allowOpen p.rest + 1 =
-        ((spineWeight allowOpen p.result).pred + 1) + debt allowOpen p.rest := by omega
-    _ = spineWeight allowOpen p.result + debt allowOpen p.rest :=
-        congrArg (fun k => k + debt allowOpen p.rest) (Nat.succ_pred_eq_of_pos positive)
+    change debt allowOpen (next s p).bounds + 1 = rowDebt allowOpen p.row + debt allowOpen p.rest
+    simp only [next,Point.edge,step]
+    change rowDebt allowOpen (.accepts (liftTy p.source)
+      (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) +
+      (rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
+      debt allowOpen (p.rest.map (Apply.mapBound Fin.castSucc))) + 1 = _
+    rw [first,second,debt_map]
+    have old : rowDebt allowOpen p.row = spineWeight allowOpen p.result := by
+      simp only [Point.row,step,si,rowDebt,goodPath,ite_true,spineWeight]
+      rw [Nat.add_comm 1]
+      rfl
+    rw [old]
+    have pred := Nat.succ_pred_eq_of_pos tested.2
+    omega
+  | some l =>
+    have mode : allowOpen = true := by simpa only [step] using kind
+    subst allowOpen
+    change debt true (next s p).bounds + 1 = rowDebt true p.row + debt true p.rest
+    simp only [next,Point.edge,step]
+    change 0 + (rowDebt true (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
+      debt true (p.rest.map (Apply.mapBound Fin.castSucc))) + 1 = _
+    rw [second,debt_map]
+    have goodPath : namedPath true (.record (.cons l p.result .nil)) = true := by
+      change (true && namedPath true p.result) = true
+      rw [result]
+      rfl
+    have old : rowDebt true p.row = max 1 (spineWeight true p.result) := by
+      simp only [Point.row,step,si,rowDebt,goodPath,ite_true,spineWeight]
+      rw [Nat.add_comm 1]
+      rfl
+    rw [old,Nat.zero_add]
+    have cost (k : Nat) : k.pred + 1 = max 1 k := by
+      cases k with
+      | zero => rfl
+      | succ k =>
+        change k + 1 = max 1 (k + 1)
+        exact (Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le k))).symm
+    calc
+      (spineWeight true p.result).pred + debt true p.rest + 1 =
+          ((spineWeight true p.result).pred + 1) + debt true p.rest := by omega
+      _ = _ := by rw [cost]
 
 private theorem next_decreases (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
     (picked : select allowOpen s.bounds = some p) : debt allowOpen (next s p).bounds < debt allowOpen s.bounds := by
@@ -2215,7 +2378,7 @@ private theorem normalize_by_finishes (allowOpen : Bool) (s : Scheme) :
     · rename_i p picked
       have lt := next_decreases allowOpen s p picked
       have debtEq := next_debt allowOpen s p picked
-      have slots : (next s p).parameters = s.parameters+1 := rfl
+      have slots : (next s p).parameters = s.parameters+1 := next_slots s p
       have done := ih _ (h ▸ lt) (next s p) rfl
       refine ⟨done.1,?_⟩
       calc
@@ -2257,24 +2420,32 @@ private theorem row_class_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound (F
 private theorem next_class (s : Scheme) (p : Point s.parameters)
     (picked : select false s.bounds = some p) (all : ∀ b ∈ s.bounds, RowClass b) :
     ∀ b ∈ (next s p).bounds, RowClass b := by
-  obtain ⟨order,⟨i,si⟩,ci,result,_⟩ := select_sound false s.bounds p picked
-  intro b mem
-  change b ∈ .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters))) ::
-    .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
-    p.rest.map (Apply.mapBound Fin.castSucc) at mem
-  rcases List.mem_cons.mp mem with rfl | later
-  · rw [si]
-    apply RowClass.path i.castSucc
-    have seen : inputAllowed (p := Polarity.demand.flip) false (liftTy (p := Polarity.demand.flip) p.input) = true := by
-      exact (input_allowed_rename Fin.castSucc false p.input).trans ci
-    simp only [namedPath,seen,Bool.true_and]
-  · rcases List.mem_cons.mp later with rfl | other
-    · apply RowClass.path (Fin.last s.parameters)
-      exact (path_rename Fin.castSucc false p.result).trans result
-    · obtain ⟨original,origMem,eq⟩ := List.mem_map.mp other
-      subst b
-      exact row_class_rename Fin.castSucc original
-        (all original (order.mem_iff.mpr (List.mem_cons_of_mem _ origMem)))
+  obtain ⟨order,⟨i,si⟩,result,mode⟩ := select_sound false s.bounds p picked
+  cases step : p.field with
+  | some l => simp [step] at mode
+  | none =>
+    have cm : inputAllowed false p.input = true ∧ 0 < spineWeight false p.result := by
+      simpa only [step] using mode
+    have ci := cm.1
+    intro b mem
+    simp only [next,Point.edge,step] at mem
+    change b ∈ .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters))) ::
+      .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
+      p.rest.map (Apply.mapBound Fin.castSucc) at mem
+    rcases List.mem_cons.mp mem with rfl | later
+    · rw [si]
+      apply RowClass.path i.castSucc
+      have seen : inputAllowed (p := Polarity.demand.flip) false (liftTy (p := Polarity.demand.flip) p.input) = true := by
+        exact (input_allowed_rename Fin.castSucc false p.input).trans ci
+      simp only [namedPath,seen,Bool.true_and]
+    · rcases List.mem_cons.mp later with rfl | other
+      · apply RowClass.path (Fin.last s.parameters)
+        exact (path_rename Fin.castSucc false p.result).trans result
+      · obtain ⟨original,origMem,eq⟩ := List.mem_map.mp other
+        subst b
+        exact row_class_rename Fin.castSucc original
+          (all original (order.mem_iff.mpr (List.mem_cons_of_mem _ origMem)))
+  
 
 theorem normalize_stays_in_class (s : Scheme) (all : ∀ b ∈ s.bounds, RowClass b) :
     ∀ b ∈ (normalize s).bounds, RowClass b := by
@@ -2314,8 +2485,16 @@ private theorem flat_path_read {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand)
         rfl
       rw [additive] at impossible
       exact False.elim (Nat.succ_ne_zero _ impossible)
-    | _ =>
-      simp [namedPath] at parsed
+    | record fs =>
+      have bad := parsed.2
+      cases fs with
+      | nil => simp [namedPath] at bad
+      | cons l d tail => cases tail <;> simp [namedPath] at bad
+    | _ => simp [namedPath] at parsed
+  | record fs =>
+    cases fs with
+    | nil => simp [namedPath] at written
+    | cons l d tail => cases tail <;> simp [namedPath] at written
   | _ => simp [namedPath] at written
 
 private theorem read_flat_row {n : Nat} (b : Bound (Fin n)) (known : RowClass b)
@@ -2411,19 +2590,29 @@ private theorem native_class_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound
 private theorem next_native_class (s : Scheme) (p : Point s.parameters)
     (picked : select true s.bounds = some p) (all : ∀ b ∈ s.bounds, NativeRowClass b) :
     ∀ b ∈ (next s p).bounds, NativeRowClass b := by
-  obtain ⟨order,⟨i,si⟩,_,path,_⟩ := select_sound true s.bounds p picked
+  obtain ⟨order,⟨i,si⟩,path,_⟩ := select_sound true s.bounds p picked
   intro b used
-  change b ∈ .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters))) ::
-    .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
-    p.rest.map (Apply.mapBound Fin.castSucc) at used
-  rcases List.mem_cons.mp used with rfl | later
-  · rw [si]
-    exact .native _ (OpenOutputTrace.native_named_call i.castSucc (Fin.last s.parameters) (liftTy p.input))
-  · rcases List.mem_cons.mp later with rfl | others
+  have tail : ∀ row ∈ (.accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
+      p.rest.map (Apply.mapBound Fin.castSucc)), NativeRowClass row := by
+    intro row mem
+    rcases List.mem_cons.mp mem with rfl | other
     · exact .output _ _ ((path_rename Fin.castSucc true p.result).trans path)
-    · obtain ⟨orig,member,rfl⟩ := List.mem_map.mp others
+    · obtain ⟨orig,member,rfl⟩ := List.mem_map.mp other
       exact native_class_rename Fin.castSucc orig
         (all orig (order.mem_iff.mpr (List.mem_cons_of_mem _ member)))
+  cases step : p.field with
+  | none =>
+    simp only [next,Point.edge,step] at used
+    rcases List.mem_cons.mp used with first | rest
+    · rw [first,si]
+      exact .native _ (OpenOutputTrace.native_named_call i.castSucc (Fin.last s.parameters) (liftTy p.input))
+    · exact tail _ rest
+  | some l =>
+    simp only [next,Point.edge,step] at used
+    rcases List.mem_cons.mp used with first | rest
+    · rw [first,si]
+      exact .native _ (OpenOutputTrace.native_named_field i.castSucc (Fin.last s.parameters) l)
+    · exact tail _ rest
 
 private theorem normalize_open_stays_in_class (s : Scheme)
     (all : ∀ b ∈ s.bounds, NativeRowClass b) :
@@ -2448,7 +2637,24 @@ private theorem native_flat_output {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand
     | param j => exact OpenOutputTrace.native_named_call i j a
     | arrow b d =>
       simp [spineWeight] at small
+    | record fs =>
+      cases fs with
+      | nil => simp [spineWeight] at small
+      | cons l d tail =>
+        cases tail <;> simp [spineWeight] at small
     | _ => simp [spineWeight] at small
+  | record fs =>
+    cases fs with
+    | nil =>
+      apply OpenOutputTrace.native_closed_limit
+      simpa [namedPath] using written
+    | cons l d tail =>
+      cases tail with
+      | nil =>
+        simp [spineWeight] at small
+      | cons l₂ d₂ rest =>
+        apply OpenOutputTrace.native_closed_limit
+        simpa [namedPath] using written
   | _ =>
     apply OpenOutputTrace.native_closed_limit
     simpa [namedPath] using written
