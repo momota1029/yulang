@@ -1,0 +1,123 @@
+C763 verification | 2026-12-11 UTC
+===================================
+
+起点: integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+前回の検証コード: 583a36d0e8aaa50d9669c56d521dc7da523183db
+前回完了: 50865f6b4fb3ec6eb4888d461409fb913fac50f2
+I-148～I-152 ACTIVE、固定文・固定ファイル維持。goal/Goal/ProjectionGraph.lean のみ変更。
+検査は最新 integration に既存の work/dots-main の goal/ 差分を重ねた183ソース・設定の木。
+公開枝は意図的な overlay で、175 blobs＋統合側だけの未変更8ファイル。
+固定ファイル、旧実験用 Lean ファイル、新規テストファイルを公開枝に加えない。
+
+Git blob
+  goal/Goal/ProjectionGraph.lean  ac578d7f8a280c832e56ce5e3fa9546a0a245713
+SHA-256
+  2ce8be92152398faacb45348e649b274258f52bbed37a82862dff57bf5049a05  Goal/ProjectionGraph.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Lean 4.35.0 / eb6cafb7290e8bd5f2937522d8d804f58f02bafc
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+    exit 0、Build completed successfully (113 jobs)。温キャッシュ付き焦点検証のみ。
+  主定理の固定行（Goal/Main.lean:11):
+    theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+  実証明項の未充足は上記の既存1件のみ。変更範囲に未証明項、新公理、native_decide はない。
+  #print axioms Yulang.Goal.Impl.infer : [propext, Quot.sound]
+  #print axioms Yulang.Goal.main : [propext, sorryAx, Quot.sound]
+  #print axioms Yulang.Goal.ProjectionGraph.propose : [propext]
+  #print axioms Yulang.Goal.ProjectionGraph.relabeled_support_bound : [propext, Quot.sound]
+  #print axioms Yulang.Goal.ProjectionGraph.propose_width_previous_exact : [propext, Classical.choice, Quot.sound]
+  #print axioms Yulang.Goal.ProjectionGraph.propose_width_preserves_previous : [propext, Classical.choice, Quot.sound]
+  #print axioms Yulang.Goal.LexicalWitness.checksNested_instance : [propext, Classical.choice, Quot.sound]
+  HistoricalWidthIdentity.lean の厳格検証では、旧版の定義本体を別に置いて、
+  比較用に分けた旧定義と全入力で等しく、128以下の新版の戻り値も等しいことを確認。
+  Reach763.lean の厳格監査では、Impl.infer から restrictSeeds, proposeWith, shape に到達し、
+  previouslyWidthGatedProposal には到達しないことを確認。48／256／旧閉呼び出しは到達。
+  全リポジトリビルド、コールドビルド、ホスト側CIは未確認。
+
+固定対照（C759 pin e514e58b6903f1215989b45ed9533401925753f3 の固定置換入力。元の生成器は未回復）
+  inputs.json SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+  strict --run: Replay.lean 5チャンク、独立 CompareExactReturns760.lean 5チャンク、合計10件 exit 0。
+  ROW         2818 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+  RETURN      2818 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  NO-EMISSION  198 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  すべて C762 と同一。公開 1,094 ok / 1,724 untypable。返却スキーム全体が byte 同一。
+  対照パケットの分類: some true 1,094 / some false 1,526 / 比較発行なし198。
+    パネル      ok / untypable   拒否: 確定 / 未判定 / 発行なし / 比較発行陽性
+      280        50 / 230            230 / 0 /   0 / 0
+    1,638       670 / 968            842 / 0 / 126 / 0
+      900       374 / 526            454 / 0 /  72 / 0
+    パネル      受理: SignedPressure / 共通 / fast / 旧直接 / 旧正規化 / 旧証人 / その他
+      280                       0 /  18 / 21 / 0 / 0 / 0 / 11
+    1,638                       0 / 666 /  0 / 0 / 0 / 0 /  4
+      900                       0 / 370 /  0 / 0 / 0 / 0 /  4
+  ルート分類は Replay の根の優先順。下位サブコールの使用回数ではない。
+  既知の発行なし198件は、型不能を別に証明済みの異なる126入力。受理差0、新規受理0。
+
+実発行（WidthActual.lean、厳格 --run）
+  任意の環境幅で独立に宣言的型付けを構成した。7発行行・6射影辺・最大11ノード。
+  発行スロット: 13、128 は旧・新の各スロットで実際の型が完全一致。
+  133、138、328、1,288、5,128、12,508 は旧候補なし、新候補かつ全元制約検査成功。
+  13～328 の 五事例 は元の公開入口も新しい公開入口も共通厳密判定陽性。
+  新公開入口の戻り値は実発行と完全一致。より大きい三つは直接候補だけを独立検査。
+  12,508スロットでも参照した型の最大展開ノード数は11。
+  C762 ProjectionGrowth762.lean の 13 辺→316 木ノードの算術・候補検査を再検証。
+  これは人工の係数既知パケットで、同じ展開を発行するソースを見つけた主張ではない。
+
+I-151 上限
+  ProjectionGraph.propose: 全スロット128撤去。活性端点の1辺2項、既存48辺で最多96項。
+  ProjectionGraph.proposeWith: 48辺は残存。展開費用256も ProjectionGraph.shape に残存。
+  GraphNormalize.groundedPacketDecision → groundCallWitness [2,3,4,1]: 未読旧経路に残存。
+  I-151同じ集計単位: 2グループのまま、一グループ内の3数値条件のうち1条件を撤去。
+  実行の演算は元の制約順、候補順、元の発行、固定定理と型付け意味を変更しない。
+
+厳格直接検査および公開コード
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<対象>.lean
+    Spec, Impl, Main, Smoke, ProjectionGraph, SharedSourceChecksC711, ExecutableAuditC711
+    すべて exit 0。依存の変更なし。厳格 Reach763 / HistoricalWidthIdentity / ProjectionGrowth の独立確認も exit 0。
+  公開コード pin bfa7cadc51ab7c15190c01a6d3b7526f921ecd17
+  goal/ tree 25f8ab641a3d2ef03ead224d66b31af821c44411
+  作業枝と固定コミットで統合側8本と重ねた183ファイルすべてを検証済みソースと照合。
+  利用枠残量は未確認。
+
+I-152 補助の実ソース調査（公開コード差分ではない）
+  独立に型付けした射影ラッパー120件、閉じた呼び出し列1～10段、すべて公開で成功。
+  Bool・Intの異なる型で同一の捕捉レコードの値を使う2,401件は全て raw mixed 発行なし、
+    既存の公開経路で全て成功。同じ元の式の形式化 PolyTwo763.source_typed を厳格に検証。
+  ノミナルのタグ付き case を入れ子にした1,225件中、raw mixed 発行なし175件、全て公開成功。
+  never 入力から呼び出し・射影・値 let・computed let・case を組み合わせた1,000件中、
+    raw mixed 発行なし291件、全て公開成功。
+  この三集合4,626件の公開戻り値を再照合し、全て既存の共通厳密判定に入る（元の raw 発行とは別）。
+  高階ラムダ・捕捉を組み合わせた2,916候補のうち、7チャンク2,268件は全て公開成功、
+    raw mixed 発行なし924件。重い2チャンクは検査時間内に完走せず、再検査232件は全て公開成功。
+    その直後の独立に再試行した2件も raw mixed 発行なし、公開成功。
+  発行なしだけを公開拒否と数えず、タイムアウトも拒否と数えない。I-152の型付き確定拒否は未発見。
+
+作業用の次候補（いずれも C763 公開コードに未反映）
+  ProjectionActiveFixed.lean: 同じメモ表は、活性端点列の長さ＋2パスで固定点に達する。
+    非活性スロットは最初のパスで埋まり、以後変化のあるパスごとに未確定の活性位置が減る。
+    min(n+1, endpoints.length+2) パスでも元の配列と完全一致。公理は標準3種のみ。
+  GuidedTable.lean: proposal_exact, guided_exact, nested_exact, edge_free_nested_exact_below,
+    edge_free_witness_sound を厳格検証。候補の順・型・先行条件を保つ有限配列案。
+    配列の実行定義と既存候補との等価証明は [propext, Quot.sound]。
+    48辺を外した候補の健全性証明は [propext, Classical.choice, Quot.sound]。
+    実際の 50/70/94/150/200/246/248/250/252 辺で予測と全行検査が成功。
+    既存 proposal を強制すると24～50辺の対照で35～45秒制限内に終わらない一方、
+    50/70/94/150/200辺の配列版の射影組立は約7/14/22/43/77ms、後段は約2/3/5/12/23ms。
+    実行時間の目安で、一般の速度保証や公開推論の改善ではない。
+    50/70辺に Bool を関数として使う負の式を加え、実発行の候補は作れても元の全行検査、公開入口とも拒否した。
+    48辺の撤去に必要な小さな技術的候補であり、任意の発行の完備判定という主張はしない。
+  ProjectionCost.lean: 計算途中の費用256は再構成したレコードの nodeCount 257 に正確に相当する
+    （空のレコード末尾1ノードの数え方の差）。これは作った内部レコードの条件であり、
+    あらゆる初期値も257ノード以内という主張ではない。候補の252辺で内部257ノードまでは通り、
+    254辺の次の例は旧どおり候補を作らない。有限型の一般の非存在は意味しない。
+
+公開後の照合
+  code bfa7cadc51ab7c15190c01a6d3b7526f921ecd17
+  work goal tree 25f8ab641a3d2ef03ead224d66b31af821c44411
+  work branch 175 + 固定 integration のみの8 = 183 blob の厳密一致。公開差分は既存 Lean 1本。
+  固定 Main/Spec/Smoke/Effects は基底からそのまま。新規 Lean ファイルなし。
