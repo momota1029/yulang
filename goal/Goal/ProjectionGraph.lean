@@ -105,13 +105,58 @@ abbrev Memo (_n : Nat) := Array (Option MonoTy)
 def lookup {n : Nat} (memo : Memo n) (i : Fin n) : Option MonoTy :=
   memo.getD i.val none
 
+/-- If all immediate children already exist, assemble their projections.
+The finite table determines which entries can be built; a node count
+does not discard a fully specified row. This is a proposal, and still
+gets checked against the original constraints before being returned. -/
 def shape {n : Nat} (memo : Memo n) (slots : List (Edge n)) : Option MonoTy := do
   let fs ← slots.mapM fun e => (lookup memo e.payload).map (fun t => (e.label,t))
-  -- Only materialize small candidates. A bound on this proposal is not a
-  -- purported small-model theorem for all source-generated bounds.
-  if (fs.foldl (fun count row => count+1+GroundCheck.nodeCount row.2) 1) ≤ 256 then
-    some (.record (fs.foldr (fun (label,t) rest => .cons label t rest) .nil))
-  else none
+  some (.record (fs.foldr (fun (label,t) rest => .cons label t rest) .nil))
+
+private theorem assembled_children {n : Nat} (memo : Memo n) (slots : List (Edge n)) :
+    ((slots.mapM fun e => (lookup memo e.payload).map (fun t => (e.label,t))).isSome = true) ↔
+      ∀ e ∈ slots, (lookup memo e.payload).isSome = true := by
+  induction slots with
+  | nil => simp
+  | cons e es ih =>
+    rw [List.forall_mem_cons]
+    cases known : lookup memo e.payload with
+    | none => simp [List.mapM_cons,known]
+    | some t =>
+      cases rest : es.mapM (fun e => (lookup memo e.payload).map (fun v => (e.label,v))) <;>
+        simpa [List.mapM_cons,known,rest] using ih
+
+theorem shape_ready_iff {n : Nat} (memo : Memo n) (slots : List (Edge n)) :
+    (shape memo slots).isSome = true ↔ ∀ e ∈ slots, (lookup memo e.payload).isSome = true := by
+  have old := assembled_children memo slots
+  unfold shape
+  cases h : slots.mapM (fun e => (lookup memo e.payload).map (fun t => (e.label,t))) <;>
+    simpa [h] using old
+
+private theorem assembled_size (rows : List (Nat × MonoTy)) :
+    GroundCheck.fieldCount (rows.foldr (fun (l,t) tail => .cons l t tail) .nil) =
+      1 + (rows.map (fun x => 1 + GroundCheck.nodeCount x.2)).sum := by
+  induction rows with
+  | nil => rfl
+  | cons x xs ih =>
+    rcases x with ⟨label,ty⟩
+    simp only [List.foldr_cons,GroundCheck.fieldCount,List.map_cons,List.sum_cons,ih]
+    omega
+
+/-- Exact size of the deterministic proposal, charged to the actual
+entries already in the table. It is not a runtime admission test. -/
+theorem shape_has_written_size {n : Nat} (memo : Memo n) (slots : List (Edge n))
+    (fs : List (Nat × MonoTy))
+    (read : (slots.mapM fun e => (lookup memo e.payload).map (fun t => (e.label,t))) = some fs) :
+    ∃ result, shape memo slots = some result ∧
+      GroundCheck.nodeCount result = 2 + (fs.map (fun x => 1 + GroundCheck.nodeCount x.2)).sum := by
+  refine ⟨.record (fs.foldr (fun (l,t) tail => .cons l t tail) .nil),?_,?_⟩
+  · simp [shape,read]
+  · rw [GroundCheck.nodeCount,assembled_size]
+    omega
+
+#print axioms shape_ready_iff
+#print axioms shape_has_written_size
 
 def fill {n : Nat} (edges : List (Edge n)) (seed : Fin n → MonoTy) (memo : Memo n) : Memo n :=
   Array.ofFn fun i =>
@@ -354,7 +399,7 @@ def propose {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) 
     Option (Fin n → Option MonoTy) :=
   proposeWith restrictSeeds bounds seed
 
-/-- The retained, bounded record shapes are assembled without an edge-count
+/-- The retained record shapes are assembled without an edge or node count
 cutoff. A failed plan is still only a failed proposal. -/
 def proposeAllEdges {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
     Option (Fin n → Option MonoTy) :=
@@ -11036,3 +11081,346 @@ theorem saturated_word_minimum {n : Nat} (es : List (Edge n)) (w : Fin n → Wor
     SaturationProof.saturation_downward es n (identity n) initial j
 
 end Yulang.Goal.ProjectionGraph.RankedProjection
+
+namespace Yulang.Goal.ProjectionGraph
+
+private def rawRank {n : Nat} (m : Memo n) : Nat :=
+  (m.filter Option.isSome).size
+
+private theorem raw_ext {n : Nat} (m m' : Memo n) (sm : m.size = n) (sm' : m'.size = n)
+    (same : ∀ i, lookup m i = lookup m' i) : m = m' := by
+  apply Array.ext (sm.trans sm'.symm)
+  intro i p q
+  let k : Fin n := ⟨i,by simpa [sm] using p⟩
+  have h := same k
+  rw [lookup_in_array m sm k,lookup_in_array m' sm' k] at h
+  exact h
+
+private theorem raw_rank_as_count {n : Nat} (m : Memo n) (sz : m.size = n) :
+    rawRank m = (List.finRange n).countP (fun i => (lookup m i).isSome) := by
+  have unfold : (Array.ofFn (fun i : Fin n => lookup m i) : Memo n) = m :=
+    raw_ext _ _ (by simp) sz (fun i => lookup_ofFn _ _)
+  calc
+    rawRank m = m.countP Option.isSome := by rw [Array.countP_eq_size_filter]; rfl
+    _ = (List.ofFn (fun i : Fin n => lookup m i)).countP Option.isSome := by
+      rw [← Array.countP_toList,← Array.toList_ofFn,unfold]
+    _ = _ := by
+      have ordered : (List.finRange n).map (fun i : Fin n => lookup m i) =
+          List.ofFn (fun i : Fin n => lookup m i) := by simp [List.finRange,Function.comp_def]
+      rw [← ordered,List.countP_map]
+      rfl
+
+private theorem raw_rank_le {n : Nat} (m : Memo n) (sz : m.size = n) : rawRank m ≤ n := by
+  rw [raw_rank_as_count m sz]
+  simpa using List.countP_le_length (p := fun i => (lookup m i).isSome) (l := List.finRange n)
+
+private def rawOffer {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (i : Fin n) : Option MonoTy :=
+  match plan es i with
+  | [] => some (seed i)
+  | hd::tl => shape m (hd::tl)
+
+private theorem raw_fill_lookup {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (i : Fin n) :
+    lookup (fill es seed m) i = (lookup m i).orElse (fun _ => rawOffer es seed m i) := by
+  rw [fill,lookup_ofFn]
+  cases h : lookup m i <;> rfl
+
+private theorem raw_fill_keeps {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (i : Fin n) (v : MonoTy) (entry : lookup m i = some v) :
+    lookup (fill es seed m) i = some v := by simp [raw_fill_lookup,entry]
+
+private theorem raw_fill_size {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) : (fill es seed m).size = n := by simp [fill]
+
+private theorem raw_rank_strict_or_stable {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (sz : m.size = n) :
+    fill es seed m = m ∨ rawRank m < rawRank (fill es seed m) := by
+  by_cases present : ∃ i : Fin n, lookup m i = none ∧ (lookup (fill es seed m) i).isSome = true
+  · right
+    obtain ⟨i,missing,new⟩ := present
+    rw [raw_rank_as_count m sz,raw_rank_as_count _ (raw_fill_size es seed m)]
+    have keeps : ∀ j ∈ List.finRange n, (lookup m j).isSome = true →
+        (lookup (fill es seed m) j).isSome = true := by
+      intro j _ ready
+      obtain ⟨a,got⟩ := Option.isSome_iff_exists.mp ready
+      simp [raw_fill_keeps es seed m j a got]
+    exact SaturationProof.strictly_more _ _ _ keeps i (by simp) (by simp [missing]) new
+  · left
+    apply raw_ext _ _ (raw_fill_size es seed m) sz
+    intro i
+    cases old : lookup m i with
+    | some a => exact raw_fill_keeps es seed m i a old
+    | none =>
+      cases next : lookup (fill es seed m) i with
+      | none => rfl
+      | some v => exact False.elim (present ⟨i,old,by simp [next]⟩)
+
+private theorem raw_tables_stable {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (fuel : Nat) (m : Memo n) (sz : m.size = n) (enough : n+1 ≤ rawRank m + fuel) :
+    fill es seed (tables es seed fuel m) = tables es seed fuel m := by
+  induction fuel generalizing m with
+  | zero =>
+    have rank := raw_rank_le m sz
+    omega
+  | succ k ih =>
+    rcases raw_rank_strict_or_stable es seed m sz with stable | grows
+    · simp [tables,stable]
+    · have diff : ((fill es seed m).filter Option.isSome).size ≠ (m.filter Option.isSome).size :=
+        Nat.ne_of_gt (show rawRank m < rawRank (fill es seed m) from grows)
+      simp only [tables,beq_iff_eq,diff,ite_false]
+      exact ih _ (raw_fill_size es seed m) (by omega)
+
+private def WrittenRaw {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) (m : Memo n) : Prop :=
+  ∀ i t, lookup m i = some t → rawOffer es seed m i = some t
+
+private theorem raw_offer_preserves {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (i : Fin n) (t : MonoTy) (offered : rawOffer es seed m i = some t) :
+    rawOffer es seed (fill es seed m) i = some t := by
+  cases rs : plan es i with
+  | nil => simpa only [rawOffer,rs] using offered
+  | cons x xs =>
+    have old : shape m (x::xs) = some t := by simpa only [rawOffer,rs] using offered
+    have children := (shape_ready_iff m (x::xs)).mp (by simp [old])
+    simp only [rawOffer,rs]
+    rw [shape_agrees (fill es seed m) m (x::xs) ?_]
+    · exact old
+    · intro e mem
+      obtain ⟨v,h⟩ := Option.isSome_iff_exists.mp (children e mem)
+      exact (raw_fill_keeps es seed m e.payload v h).trans h.symm
+
+private theorem raw_fill_written {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (written : WrittenRaw es seed m) : WrittenRaw es seed (fill es seed m) := by
+  intro i t found
+  apply raw_offer_preserves
+  rw [raw_fill_lookup] at found
+  cases old : lookup m i with
+  | none => simpa [old] using found
+  | some previous =>
+    have same : previous = t := by simpa [old] using found
+    subst t
+    exact written i previous old
+
+private theorem raw_tables_written {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (fuel : Nat) (m : Memo n) (written : WrittenRaw es seed m) :
+    WrittenRaw es seed (tables es seed fuel m) := by
+  induction fuel generalizing m with
+  | zero => exact written
+  | succ k ih =>
+    simp only [tables]
+    split
+    · exact written
+    · exact ih _ (raw_fill_written es seed m written)
+
+private theorem raw_stable_offer_kept {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : Memo n) (stable : fill es seed m = m) (written : WrittenRaw es seed m)
+    (i : Fin n) (t : MonoTy) (proposal : rawOffer es seed m i = some t) :
+    lookup m i = some t := by
+  cases old : lookup m i with
+  | none =>
+    have once : lookup (fill es seed m) i = some t := by simp [raw_fill_lookup,old,proposal]
+    rw [stable] at once
+    exact old.symm.trans once
+  | some already =>
+    exact (written i already old).symm.trans proposal
+
+#print axioms raw_tables_stable
+#print axioms raw_tables_written
+end Yulang.Goal.ProjectionGraph
+
+namespace Yulang.Goal.ProjectionGraph.CertifiedExpansion
+
+private def dominates {n : Nat} {w : Fin n → Nat} (raw : ProjectionGraph.Memo n)
+    (cert : CertMemo n w) : Prop :=
+  ∀ i x, cert.find i = some x → ProjectionGraph.lookup raw i = some x.entry.ty
+
+private theorem lift_children {n : Nat} {w : Fin n → Nat} (raw : ProjectionGraph.Memo n)
+    (cert : CertMemo n w) (relation : dominates raw cert) (rows : List (Edge n))
+    (values : List (Nat × Certified n w))
+    (read : (rows.mapM (fun e => (cert.find e.payload).map (fun t => (e.label,t)))) = some values) :
+    (rows.mapM (fun e => (ProjectionGraph.lookup raw e.payload).map (fun t => (e.label,t)))) =
+      some (values.map (fun v => (v.1,v.2.entry.ty))) := by
+  induction rows generalizing values with
+  | nil =>
+    simp at read
+    subst values
+    rfl
+  | cons e es ih =>
+    cases head : cert.find e.payload with
+    | none => simp [List.mapM_cons,head] at read
+    | some x =>
+      cases tail : es.mapM (fun e => (cert.find e.payload).map (fun t => (e.label,t))) with
+      | none => simp [List.mapM_cons,head,tail] at read
+      | some rest =>
+        have equiv : (e.label,x)::rest = values := by simpa [List.mapM_cons,head,tail] using read
+        subst values
+        simp [List.mapM_cons,relation e.payload x head,ih rest tail]
+
+private theorem next_offer {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (raw : ProjectionGraph.Memo n) (cert : CertMemo n (itWeight es seed))
+    (relation : dominates raw cert) (i : Fin n) (result : Certified n (itWeight es seed))
+    (found : certNext es seed cert i = some result) :
+    ProjectionGraph.rawOffer es seed raw i = some result.entry.ty := by
+  unfold certNext at found
+  split at found
+  · rename_i nil
+    have same := Option.some.inj found
+    subst result
+    simp [ProjectionGraph.rawOffer,nil,baseCert,Sized.of]
+  · rename_i hd tl plans
+    split at found
+    · contradiction
+    · rename_i vs collected
+      dsimp only at found
+      split at found
+      · have same := Option.some.inj found
+        subst result
+        have children := lift_children raw cert relation (hd::tl) vs collected
+        simp only [ProjectionGraph.rawOffer,plans,ProjectionGraph.shape,children]
+        change some (Ty.record ((vs.map (fun v => (v.1,v.2.entry.ty))).foldr
+          (fun x tail => .cons x.1 x.2 tail) .nil)) = _
+        simp [Sized.record,rowTree,certEntries,List.foldr_map]
+      · contradiction
+
+private theorem stable_dominates_fill {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (raw : ProjectionGraph.Memo n) (stable : ProjectionGraph.fill es seed raw = raw)
+    (written : ProjectionGraph.WrittenRaw es seed raw)
+    (cert : CertMemo n (itWeight es seed)) (relation : dominates raw cert) :
+    dominates raw (certFill es seed cert) := by
+  intro i result after
+  rw [certFill_find] at after
+  cases old : cert.find i with
+  | some c =>
+    have same : c=result := by simpa [old] using after
+    subst result
+    exact relation i c old
+  | none =>
+    have got : certNext es seed cert i = some result := by simpa [old] using after
+    exact ProjectionGraph.raw_stable_offer_kept es seed raw stable written i result.entry.ty
+      (next_offer es seed raw cert relation i result got)
+
+private theorem stable_dominates_tables {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (raw : ProjectionGraph.Memo n) (stable : ProjectionGraph.fill es seed raw = raw)
+    (written : ProjectionGraph.WrittenRaw es seed raw)
+    (fuel : Nat) (cert : CertMemo n (itWeight es seed)) (relation : dominates raw cert) :
+    dominates raw (certTables es seed fuel cert) := by
+  induction fuel generalizing cert with
+  | zero => exact relation
+  | succ k ih =>
+    simp only [certTables]
+    split
+    · exact relation
+    · exact ih _ (stable_dominates_fill es seed raw stable written cert relation)
+
+private theorem raw_table_covers_cert_table {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) :
+    dominates (ProjectionGraph.tables es seed (n+1) (Array.replicate n none))
+      (certTables es seed (n+1) (Array.replicate n none)) := by
+  let raw : ProjectionGraph.Memo n := ProjectionGraph.tables es seed (n+1) (Array.replicate n none)
+  have stable : ProjectionGraph.fill es seed raw = raw := by
+    apply ProjectionGraph.raw_tables_stable
+    · simp
+    · omega
+  have written : ProjectionGraph.WrittenRaw es seed raw := by
+    apply ProjectionGraph.raw_tables_written
+    intro i t bad
+    simp [ProjectionGraph.lookup,Array.getD_eq_getD_getElem?,i.isLt] at bad
+  apply stable_dominates_tables es seed raw stable written
+  intro i t bad
+  simp [CertMemo.find,Array.getD_eq_getD_getElem?,i.isLt] at bad
+
+#print axioms raw_table_covers_cert_table
+end Yulang.Goal.ProjectionGraph.CertifiedExpansion
+
+namespace Yulang.Goal.ProjectionGraph.CertifiedExpansion
+
+/-- After uncapped deterministic row assembly, the former certified
+fallback cannot produce a distinct proposal. Both plans use the same
+deduplicated dependency graph and seeds at its active endpoints. -/
+theorem uncapped_plan_subsumes_cert {n : Nat} (bounds : List (Bound (Fin n)))
+    (seed : Fin n → MonoTy) (candidate : Fin n → Option MonoTy)
+    (got : certPlan bounds seed = some candidate) :
+    proposeAllEdges bounds seed = some candidate := by
+  let edges := bounds.filterMap decode
+  let grouping := saturate edges n (identity n)
+  let relabeled := edges.map (relabel grouping)
+  let graph := relabeled.eraseDups
+  let start := restrictSeeds graph seed
+  let cm := certTables graph start (n+1) (Array.replicate n none)
+  let rm : ProjectionGraph.Memo n := tables graph start (n+1) (Array.replicate n none)
+  have relation : dominates rm cm := raw_table_covers_cert_table graph start
+  have seeds : givesPlan grouping graph (restrictSeeds relabeled seed) =
+      givesPlan grouping graph start := by
+    apply givesPlan_seeds_exact
+    intro i activeI
+    have left := restrict_seed_agrees relabeled seed i activeI
+    have same : seed i = start i := by
+      have used := (support_active graph i).mpr activeI
+      simp [start,restrictSeeds,used]
+    exact left.symm.trans same
+  change (if !hasSharedNestedEdge edges then none else
+    if !consistent graph then none else
+    if graph.all (fun e => (cm.find e.receiver).isSome && (cm.find e.payload).isSome)
+      then some (fun i =>
+        if active graph (grouping.rep i) then (cm.find (grouping.rep i)).map (fun v => v.entry.ty) else none)
+      else none) = some candidate at got
+  cases shared : hasSharedNestedEdge edges with
+  | false => simp [shared] at got
+  | true =>
+    cases coherent : consistent graph with
+    | false => simp [shared,coherent] at got
+    | true =>
+      have same : (if graph.all (fun e => (cm.find e.receiver).isSome && (cm.find e.payload).isSome)
+        then some (fun i =>
+          if active graph (grouping.rep i) then (cm.find (grouping.rep i)).map (fun v => v.entry.ty) else none)
+        else none) = some candidate := by
+        simpa only [shared,coherent,Bool.not_true,Bool.false_eq_true,ite_false] using got
+      cases ok : graph.all (fun e => (cm.find e.receiver).isSome && (cm.find e.payload).isSome) with
+      | false => simp [ok] at same
+      | true =>
+        have allRaw : graph.all (fun e => (lookup rm e.receiver).isSome && (lookup rm e.payload).isSome) = true := by
+          apply List.all_eq_true.mpr
+          intro e member
+          obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok e member)
+          obtain ⟨a,seenA⟩ := Option.isSome_iff_exists.mp l
+          obtain ⟨b,seenB⟩ := Option.isSome_iff_exists.mp r
+          simp [relation e.receiver a seenA,relation e.payload b seenB]
+        have sameValue : ∀ i, active graph i = true →
+            lookup rm i = (cm.find i).map (fun v => v.entry.ty) := by
+          intro i live
+          obtain ⟨e,member,coin⟩ := List.any_eq_true.mp live
+          obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok e member)
+          have atI : (cm.find i).isSome = true := by
+            rcases Bool.or_eq_true_iff.mp coin with a | b
+            · exact (beq_iff_eq.mp a) ▸ l
+            · exact (beq_iff_eq.mp b) ▸ r
+          obtain ⟨v,ready⟩ := Option.isSome_iff_exists.mp atI
+          simp [ready,relation i v ready]
+        have empty : (Array.ofFn (fun (_ : Fin n) => none) : ProjectionGraph.Memo n) =
+            Array.replicate n none := by
+          apply ProjectionGraph.raw_ext (n := n) _ _ (by simp) (by simp)
+          intro i
+          rw [lookup_ofFn]
+          simp [lookup,Array.getD_eq_getD_getElem?,i.isLt]
+        change (if hasSharedNestedEdge edges then
+            if consistent graph then givesPlan grouping graph (restrictSeeds relabeled seed) else none
+            else none) = some candidate
+        rw [ite_eq_left shared,ite_eq_left coherent,seeds]
+        unfold givesPlan
+        rw [empty]
+        change (if graph.all (fun e => (lookup rm e.receiver).isSome && (lookup rm e.payload).isSome)
+          then some (fun i =>
+            if active graph (grouping.rep i) then lookup rm (grouping.rep i) else none)
+          else none) = some candidate
+        rw [ite_eq_left allRaw]
+        have returned : (fun i =>
+            if active graph (grouping.rep i) then (cm.find (grouping.rep i)).map (fun v => v.entry.ty) else none)
+            = candidate := Option.some.inj (by simpa only [ok,ite_true] using same)
+        rw [← returned]
+        congr 1
+        funext i
+        split
+        · exact sameValue (grouping.rep i) (by assumption)
+        · rfl
+
+#print axioms uncapped_plan_subsumes_cert
+end Yulang.Goal.ProjectionGraph.CertifiedExpansion

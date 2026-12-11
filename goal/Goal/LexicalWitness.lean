@@ -731,8 +731,8 @@ private def previousNestedProjection (s : Scheme) : Option (Assignment s.paramet
   some (s.bounds.foldl feedArgument backwards)
 
 /-- Merge the shared projections, then recover the propagated assignment in
-finite tables. There is no edge-count cutoff; the unchanged per-shape check
-still bounds unfolding, and acceptance still needs every original row. -/
+finite tables. The table bounds the number of rounds; individual shapes
+are assembled from available children and are still checked against every original row. -/
 def nestedProjectionProposal (s : Scheme) : Option (Assignment s.parameters) := do
   let initial : Thunk (NestedTable.Table s.parameters) := ⟨fun _ => NestedTable.guided s⟩
   let plan ← ProjectionGraph.proposeAllEdges s.bounds (fun i => initial.get.lookup .producer i)
@@ -768,13 +768,10 @@ theorem nestedProjection_compatible (s : Scheme) (a : Assignment s.parameters)
     rw [← fresh]
     exact recovered_compatible s model
 
-/-- Keep the former candidate exactly when it exists. Any fallback candidate
-is recovered by the same finite-table operations and verifies the same rows. -/
-def certifiedNestedProjection (s : Scheme) : Option (Assignment s.parameters) := do
-  let initial : Thunk (NestedTable.Table s.parameters) := ⟨fun _ => NestedTable.guided s⟩
-  let plan ← ProjectionGraph.CertifiedExpansion.oldOrCertPlan s.bounds
-    (fun i => initial.get.lookup .producer i)
-  some (NestedTable.recover s plan initial.get).lookup
+/-- The fixed-point record table now covers the former certified
+fallback exactly. The live checker needs only one recovered proposal. -/
+def certifiedNestedProjection (s : Scheme) : Option (Assignment s.parameters) :=
+  nestedProjectionProposal s
 
 theorem certified_nested_exact (s : Scheme) :
     certifiedNestedProjection s = (nestedProjectionProposal s).orElse (fun _ =>
@@ -782,28 +779,26 @@ theorem certified_nested_exact (s : Scheme) :
         ((NestedTable.guided s).lookup .producer)).map (fun plan =>
           (NestedTable.recover s plan (NestedTable.guided s)).lookup)) := by
   unfold certifiedNestedProjection nestedProjectionProposal
-    ProjectionGraph.CertifiedExpansion.oldOrCertPlan
   dsimp only [Thunk.get]
-  cases ProjectionGraph.proposeAllEdges s.bounds ((NestedTable.guided s).lookup .producer) with
+  cases prior : ProjectionGraph.proposeAllEdges s.bounds ((NestedTable.guided s).lookup .producer) with
+  | some p => rfl
   | none =>
-    cases ProjectionGraph.CertifiedExpansion.certPlan s.bounds
-      ((NestedTable.guided s).lookup .producer) <;> rfl
-  | some => rfl
+    cases fallback : ProjectionGraph.CertifiedExpansion.certPlan s.bounds
+        ((NestedTable.guided s).lookup .producer) with
+    | none => rfl
+    | some p =>
+      have existsAlong := ProjectionGraph.CertifiedExpansion.uncapped_plan_subsumes_cert
+        s.bounds ((NestedTable.guided s).lookup .producer) p fallback
+      rw [prior] at existsAlong
+      contradiction
 
 theorem certified_nested_preserves (s : Scheme) (a : Assignment s.parameters)
-    (previous : nestedProjectionProposal s = some a) : certifiedNestedProjection s = some a := by
-  simp [certified_nested_exact,previous]
+    (previous : nestedProjectionProposal s = some a) : certifiedNestedProjection s = some a :=
+  previous
 
 theorem certified_nested_compatible (s : Scheme) (a : Assignment s.parameters)
-    (chosen : certifiedNestedProjection s = some a) : Intro.Compatible a := by
-  cases plan : ProjectionGraph.CertifiedExpansion.oldOrCertPlan s.bounds
-      ((NestedTable.guided s).lookup .producer) with
-  | none => simp [certifiedNestedProjection,Thunk.get,plan] at chosen
-  | some model =>
-    have fresh : (NestedTable.recover s model (NestedTable.guided s)).lookup = a :=
-      Option.some.inj (by simpa [certifiedNestedProjection,Thunk.get,plan] using chosen)
-    rw [← fresh]
-    exact recovered_compatible s model
+    (chosen : certifiedNestedProjection s = some a) : Intro.Compatible a :=
+  nestedProjection_compatible s a chosen
 
 theorem certified_nested_instance (s : Scheme) (a : Assignment s.parameters)
     (chosen : certifiedNestedProjection s = some a) (checked : verifies s a = true) :
