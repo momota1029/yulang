@@ -1,0 +1,69 @@
+Yulang Cycle 770 verification, run 17:30–18:25 UTC on 2026-12-11.
+Final code 0a0bbd3fca0293d183912cf7e061051709c892c1; goal tree 4b9d7a2bb58d687569dcf5c75d7acf14af2ec082.
+Integration 60317bdc42129a12d6bdabd2d70f52d4f54127ec; standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb; inbox 0a9e247e4f502f591d30968b2604b409a2c7e28a (active I-148–152).
+Previous terminal fddb4fc5874376fa40418dca1f9d2acecda82903.
+Changed blobs: goal/Goal/GraphNormalize.lean 8dbca089f573f3369ddbaa90f6f0395aef6ec415 -> 03902c9582ac45b3fc7955f58a0443ecce8e4071; goal/Goal/FiniteGraphPacket.lean ce916eb0721dec87ca46c160df005e72cef0e313 -> 073f66be210e23a340ccac48cc1ea53f9231fd2f.
+Exact local Git-object overlay readback: all 183 files match (175 work / 8 integration files).
+Lean 4.35.0, lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.SharedSourceChecksC711: PASS, 107 jobs.
+Direct lean --trust=0 -DwarningAsError=true on GraphNormalize, FiniteGraphPacket, Impl, Main, Smoke and separate audits / positive source controls / semantic negative refutation / all-depth source family: PASS. Main's original local warn.sorry=false and one sorry remain.
+Fixed corpus inputs JSON blob 9caf3c28af549654f11abaf659d528d41b3bdc7d (SHA256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38), Replay.lean blob fc97ddb8092729b973defaa36a790e9ac05e7fba.
+Diagnostics (2,818), SHA256 f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3.
+Complete returned structures (2,818), SHA256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4.
+No emission (198), SHA256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d.
+All three streams compared byte-for-byte against cycle 769: PASS.
+120 additional real source controls: previous none, final some true (60 direct / 60 cut); 40 overlapping variations not counted separately. Separate 48 real source controls confirm 24 some true and 24 some false, public flags unchanged. Primary negative source: exact prepared 12 slots / 4 rows, kernel-checked preparation equation and independent non-typability proof. Full negative runtime verdict ran in Lean interpreter; direct kernel verdict reduction failed to complete, not claimed as a kernel certificate.
+All-depth source family verifies declarative typing rather than all-depth emission/inference. No repository-wide build, full verification script, Yulang2 replay, or universal proof of Main.
+
+Audit excerpts and exact SHA256:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalizeWithOpen' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalize_with_open_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalize_with_open_finishes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.open_normal_decides_if_readable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.decideCanonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.decide_canonical_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.no_has_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.native_bound_rename' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.OpenOutputTrace.read_packet_iff_native_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalized_native_is_readable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.open_language_decides' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.open_language_check_decides' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.exact_output_residual_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OpenProof770.sample_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OpenProof770.actual_satisfies_native_language' depends on axioms: [propext, Quot.sound]
+'OpenProof770.actual_uses_standard_grammar_statement' depends on axioms: [propext, Quot.sound]
+'OpenProof770.earlier_fixed_abstains' depends on axioms: [propext, Quot.sound]
+'OpenProof770.earlier_open_abstains' depends on axioms: [propext, Quot.sound]
+'OpenProof770.factored_is_native' depends on axioms: [propext, Quot.sound]
+'OpenProof770.exact_factored_verdict' depends on axioms: [propext, Quot.sound]
+'OpenProof770.prepared_public_residual' depends on axioms: [propext, Quot.sound]
+'OpenProof770.actual_public_accepted' depends on axioms: [propext, Quot.sound]
+'OpenControls770.poly_source_has_open_language_certificate' depends on axioms: [propext, Quot.sound]
+'OpenControls770.poly_source_has_standard_grammar_certificate' depends on axioms: [propext, Quot.sound]
+'OpenControls770.finite_open_path_has_original_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OpenControls770.finite_open_path_has_no_original_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OpenControls770.poly_seed_source_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OpenControls770.no_direct_native_model_before_cut' depends on axioms: [propext, Quot.sound]
+'OpenControls770.native_cut_model' depends on axioms: [propext, Quot.sound]
+'OpenControls770.cut_residual_decides' depends on axioms: [propext, Quot.sound]
+'ActualNegative770.actual_preparation_eq' depends on axioms: [propext, Quot.sound]
+'ActualNegative770.forced_unit_cannot_be_boolean' depends on axioms: [propext]
+'ActualNegative770.original_source_has_no_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+'DepthFamily770.every_depth_both_seed_kinds_typable' depends on axioms: [propext, Classical.choice, Quot.sound]
+e002495f309dcc434076a68ccdecfab209635338e949f5dec39812ad270f2b63  final-cut/Goal/GraphNormalize.lean
+14fd224868906a360410625c9eb1a81c4cd907a6b5757e868517f0e1b37eab09  final-cut/Goal/FiniteGraphPacket.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  final-cut/Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  final-cut/Goal/Spec.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  final-cut/lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  final-cut/lean-toolchain
