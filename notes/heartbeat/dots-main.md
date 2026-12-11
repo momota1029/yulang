@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 775
-status: running
+status: completed
 started: 2026-12-11T22:30:00Z
-updated: 2026-12-11T23:10:01Z
-elapsed_min: 40.02
-activity: 開いたレコードの射影と既存の書き換えを通る元の公開戻り値を証明・公開。
+updated: 2026-12-11T23:20:09Z
+elapsed_min: 50.15
+activity: C775 完了。実際の発行と公開戻り値の証明、混合成分の確定判定、固定対照を公開。
 workspace: /tmp/dot-yulang-c775
 last_local_commit: none
-resume_hint: 確定版の183ファイルと固定2,818件は照合済み。開いた下限が実際に残る発行を追跡し、読みやすい証明と検証をまとめる。
+report: notes/handoff/dots-cycle-775.md
+resume_hint: 固定2,818件は型・制約まで不変。生きた開いたレコード／矢印の下限を、受理と部分型を分けて切断する不変条件が次。

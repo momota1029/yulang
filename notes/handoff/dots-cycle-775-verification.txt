@@ -1,0 +1,732 @@
+C775 verification and reproduction | 2026-12-11 UTC / 2026-12-12 JST
+Authorized location: momota1029/yulang, work/dots-main only.
+Integration base verified repeatedly: 04bdf5cfff5d03c7a19de853b2e3698b2e362061.
+Standing instructions 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb and inbox 9e6f7fecade031fda99588383e1dc31f355dd6fc (active I-148 through I-153).
+Started from terminal C774 b7ee44197a8ef6610a8bb1570f3b0676cf38cac6.
+Overlay = tracked goal/ of integration with tracked work goal/ superimposed, 183 source/config blobs.
+
+Frozen, measured SHA-256:
+  Goal/Spec.lean  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  lakefile.toml   f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain  ca5f1f601d34c49079e38d7e7041eb0f404820069a052330c
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+  Goal/Main.lean:11 retains the existing sorry. main [propext,sorryAx,Quot.sound].
+  Impl.infer [propext,Quot.sound]. New targeted proof exports [propext,Classical.choice,Quot.sound] or subsets.
+  No new sorry, admit, native_decide, axiom, effect rule, or Lean source file.
+
+Focused verification on Lean 4.35.0:
+  cd goal; lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal
+    stages A/B/C/D/E/F/G: 106 jobs, all exit 0.
+  lake env lean -j 1 --trust=0 -DwarningAsError=true <changed file or imported audit>
+    direct independent targeted source and canonical import audits, relevant stages, exit 0.
+    Visible targets: complete_allocated_port_tree, structural_ports_with_isolated_ingress_admitted,
+    complete_planned_allocated_port_tree, partition_input_witness_with_sound,
+    partition_input_witness_with_extends, GraphNormalize.yes_has_model and no_has_no_model.
+  Exact public fixture proofs:
+    A: arbitrary varying record list lengths and widths, curried any ... Int type.
+    B: arbitrary nested computed, monomorphic let; mixed original binding and shared result in a record.
+    C: returned, passed, and record-stored closure examples.
+    D: all-depth explicit field-cycle model and mixed mode-1 model, independent of evaluation.
+    E: exact computed original graph route broadening on nine authored packet controls.
+    F: arbitrary finite field padding with duplicate labels, first selected field has a computed Int type.
+    G: exact source transformation and actual principal return for arbitrary nonempty record label list.
+    Different open producer case: actual source passes but proof route incomplete, not a rejection.
+  A few detached proof drafts or whole packet kernel reduction experiments failed. They were not used
+  as evidence or published. Mixed packet Boolean comparisons were executed, while all-depth existence
+  for one family was proved by explicit assignment, with no native_decide.
+
+C775 source publication stages, separately read back (fixed-main untouched):
+  A 57a67ea76c8f10bc91553fefeb3c0b546c179276, goal 9da7d38e6bc07b5aae1c2c6f7cb87095154d61f6.
+    FTS aa7b00b9c22a147e853b6791854101ad5edc180b; Apply ff83a462ee1f32b62e987e4a780884f5775c406d.
+  B 0554ce8d081f0a8e5d1c405c2c980821bb49cd12, goal b93d3d3544e87a38c7442c19fe9c1848a1eb815e.
+    Apply 0b728ccc742b806bbc148dc7de4ab4bc08c747f7.
+  C a9a6b7619d666cacda8eba0cf28a05879c09ba3d, goal 3fe94425ae1323624a2c3adf5a0898b7da365ac8.
+    Apply 51db94686f50dcf6d4611852b32f53b3fa516e8d.
+  D 933047bb234f2560d71a4df5c60cb5705d4a27fa, goal d197eddf8408b7483cdf8e154c1fd5d30df88e66.
+    FiniteGraphPacket b9b2659e7e7c7464beb8ad59b32b40f02fddcd17.
+  E a88ff55e12aae0dafe0336dbc79e10c5411d7085, goal 176780c9fff024813dbee58faea409e487986bb8.
+    FiniteGraphPacket 8e49af11523940e8f838e64d345ddbdeabfebcb2.
+    GraphNormalize 4b2f53b47bca25b89e0be06824e3b27fc850ccc6.
+  F 0aaf9681ab5053b9c482c6399842f4a5bc60930b, goal ecbd3ab466328ca480304861bf952605c56ff2d7.
+    FTS d9ff913e989afbec9becf51ebb70727d70dab3a3; Apply 4cd82a23c3a29cbf61f052e0b43a70688832ea7f.
+  G a39f816ef022c47f6db69ca5458df6db2b69cc06, goal bb36ad74eac5370df0f7bca648b96e0b382af494.
+    Apply 8f11d2c2fb04a18ae50c0ec9677592f805ca7390.
+  Heartbeats:
+    T0 a4483ff6da25b30be1fddd907770088036757f60
+    T10 ec222dc93912f6517bdbeb791f5754d371ed96aa
+    T20 4dff1113bb2d7d9386125868dd8f3c266dfbd223
+    T30 1ac7971dafc89b54797d5c25e1131cf58c75644c
+    T40 a177aabda12ff33d3be9bf0bf84b2f182eefe6e8
+    T50 is the report + completed heartbeat.
+  Overlay exact read-back at G: 183/183. The 175 branch files plus eight integration-only files.
+    Git blob SHA + TAB + path order manifest SHA256 b3b6c8b3ea668c16ef063f9bf1d79aad7084d85debe2fe8394ab0638ab219954.
+  Exact source files modified over C774: four; no paths added inside goal/.
+
+Fixed I-150 reproduction:
+  Use exactly the 280+1638+900 replacement snapshots recorded in C759–C760.
+  Snapshot SHA256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38.
+  Evaluated the C759 diagnostic check and C760 literal serialization with a shared call of Impl.infer.
+  One full 2,818-input run per published stage; both diagnostic and return lines all compare
+  byte-for-byte against C774 and 198 proof-classified no-emission marks all unchanged.
+  Diagnostics SHA256 f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3.
+  Exact returns SHA256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4.
+  No-emission classification SHA256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d.
+  280 sample: 50 ok (18 common, 21 direct, 11 other), 230 rejected with common false.
+  1638 sample: 670 ok (666 common, 0 direct, 4 other), 968 rejected (842 common false, 126 nonemitting).
+  900 sample: 374 ok (370 common, 0 direct, 4 other), 526 rejected (454 common false, 72 nonemitting).
+  No emitted rejection with common undecided, no one of the fixed panel routed first through SignedPressure.
+  No actual source with a newly accepted public inference was identified; authored-packet comparisons below
+  deliberately do not count as source regression rows.
+
+I-153 machine ledger:
+  lake env lean -j 1 --trust=0 -DwarningAsError=true ../notes/handoff/dots-cycle-773-numeric-audit.lean > raw.tsv
+  awk -F '\t' '$1=="NAT"{c[$7]++} END{for(k in c)print k,c[k]}' raw.tsv
+  awk -F '\t' '$1=="NAT" && $7=="c"{print $2,$4,$5,$6}' raw.tsv
+  CLOSURE 3904, GOALDEF 3162, NAT 23837, categories a=460, b=23369, c=8.
+  Grouped ledger 1190 entries (counts of syntax literals and their OfNat evidence, not eight cutoffs).
+  The only review-confirmed arbitrary depth search remains GroundHorizon.uncertifiedDepths.
+  Compared to C774, published E uses partitionInputWitnessWith; no new fixed numeric bound.
+  Raw audit SHA256 e3762e0b2f4dfc5841ca7cfabb2642ef37f3255388d406f809c52c0cfc214f38.
+  Grouped ledger SHA256 98a32b1a87e1fc66060cebbd9c3cc8ed744033d1c0b1973e64994929fed9cf9e.
+
+No whole-repository build, tools/verify-lean.sh, Yulang2 execution, or hosted CI claim.
+The prior depth-64 negative regression from C773 is cited as prior evidence, not rerun here.
+
+Canonical import axioms audit (strict, exit 0):
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_allocated_port_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_planned_allocated_port_tree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.structural_ports_with_isolated_ingress_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_extends' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.yes_has_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.no_has_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+
+Authored packet runtime comparison. These are not Expr cases.
+Comparator: same first reproduction below, C before D, D raw before E, E (G keeps the same runtime):
+C (old)
+d=5,mode=0,arc=true,scan=true,partition=false,grounded=none,residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=1,arc=true,scan=true,partition=false,grounded=none,residual=none,workingResidual=(some none),publicCommon=none
+d=5,mode=2,arc=true,scan=true,partition=false,grounded=none,residual=none,workingResidual=(some none),publicCommon=none
+d=5,mode=3,arc=true,scan=true,partition=false,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=4,arc=true,scan=true,partition=false,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=5,arc=true,scan=true,partition=false,grounded=none,residual=none,workingResidual=(some none),publicCommon=none
+d=5,mode=6,arc=true,scan=true,partition=false,grounded=none,residual=none,workingResidual=(some none),publicCommon=none
+d=5,mode=7,arc=true,scan=true,partition=false,grounded=none,residual=none,workingResidual=(some none),publicCommon=none
+d=5,mode=8,arc=true,scan=true,partition=false,grounded=none,residual=none,workingResidual=(some none),publicCommon=none
+D
+d=5,mode=0,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=1,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=none
+d=5,mode=2,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=none
+d=5,mode=3,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=4,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=5,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=none
+d=5,mode=6,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=none
+d=5,mode=7,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=none
+d=5,mode=8,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=none
+E
+d=5,mode=0,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=1,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=(some true)
+d=5,mode=2,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=(some true)
+d=5,mode=3,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=4,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some (some true)),publicCommon=(some true)
+d=5,mode=5,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=(some true)
+d=5,mode=6,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=(some true)
+d=5,mode=7,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=(some true)
+d=5,mode=8,arc=true,scan=true,partition=true,grounded=(some true),residual=(some true),workingResidual=(some none),publicCommon=(some true)
+
+Executable dependency check:
+local exact reader reachable Goal constants: 1862; no GraphNormalize or partition procedure; public decision executes generalized partition and written reader; legacy witness nodes=0
+
+Final fixture audit (G):
+'Yulang.Goal.C775WideRewrite.realPlan' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C775WideRewrite.varyingUsesPrincipal' depends on axioms: [propext, Classical.choice, Quot.sound]
+w=1 source=(false, (false, true)) copied=(true, (true, true))
+w=2 source=(false, (false, true)) copied=(true, (true, true))
+w=3 source=(false, (false, true)) copied=(true, (true, true))
+w=6 source=(false, (false, true)) copied=(true, (true, true))
+
+Explicit model audit (D; unchanged computational constants in G):
+'Yulang.Goal.C775FieldCycle.cyclicAllDepths' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C775FieldCycle.mixedModeOneAllDepths' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Open projection proof boundary (not a runtime rejection and not a shipped change).
+  A source goal where first projection selects an open record can leave a lower row after GraphStructural.
+  First example: λx. x ({0={1=x}}.0). Its callee has no written lower, so SignedCut removes the demands and discards the unused incoming lower.
+  Live consumer: λx. ({0=λy.y.1}.0) ({0={1=x}}.0). The incoming arrow and outgoing call reach Frontier.projectBase;
+  the rows relay the {1:any} demand to the open record producer and finally reduce to an unconstrained slot. Both live consumers have actual Int→Int typing by Lean.
+  The generic proof of signed structural relaying is still open; the miniature counterexample below rules out treating acceptance lower rows as subtype lowers.
+
+Reproductions. Copy one full BEGIN…END block to a temporary file of the given name, separately.
+From the merged goal/ with the verified source, use lake env lean -j 1 --trust=0 -DwarningAsError=true.
+For the packet comparator and wide rewrite fixture add --run to see the executed controls.
+No native_decide is required. Discarded proof drafts are not included.
+
+--- BEGIN C775MixedFieldCycle.lean ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16000
+set_option maxHeartbeats 100000000
+open Yulang.Goal
+
+namespace Yulang.Goal.C775FieldCycle
+def tower : Nat → MonoTy
+  | 0 => .int
+  | k+1 => .record (.cons 0 (tower k) .nil)
+
+def chain (n : Nat) : List (Bound (Fin (n+2))) :=
+  (List.finRange n).map (fun k =>
+    .subtype (.param ⟨k.val+1,by have hk:=k.isLt; omega⟩)
+      (.record (.cons 0 (.param ⟨k.val+2,by have hk:=k.isLt; omega⟩) .nil)))
+
+def cyc (n : Nat) : Scheme where
+  parameters := n+2
+  bounds := [.subtype (.param ⟨0,by omega⟩) (.record (.cons 0 (.param ⟨0,by omega⟩) .nil)),
+    .subtype (.param ⟨0,by omega⟩) (.record (.cons 1 (.param ⟨1,by omega⟩) .nil)),
+    .subtype (MonomorphicCtor.liftClosed (tower n)) (.param ⟨1,by omega⟩)] ++ chain n
+  body := .any
+
+def showCase (n : Nat) : IO Unit := do
+  let s := cyc n
+  IO.println s!"n={n} cap0..8={((List.range 9).map (FiniteRecordNetwork.groundCallWitness s))}, fixed={FiniteRecordNetwork.checkFixedOutputs s}, field={FiniteRecordNetwork.check s}, partition={FiniteRecordNetwork.GroundHorizon.partitionInputWitness s}, publicCommon={GraphNormalize.decision s}"
+
+
+def liftBound {n : Nat} (extra : Nat) (b : Bound (Fin n)) : Bound (Fin (n+extra)) :=
+  let inj := fun (p : Polarity) (i : Fin n) => (Ty.param ⟨i.val,by have hn:=i.isLt; omega⟩ : Ty (Fin (n+extra)) p)
+  match b with
+  | .subtype p q => .subtype (p.subst inj) (q.subst inj)
+  | .accepts p q => .accepts (p.subst inj) (q.subst inj)
+
+def mixed (depth mode : Nat) : Scheme :=
+  let s := cyc depth
+  let c : Fin (s.parameters+5) := ⟨s.parameters,by omega⟩
+  let d : Fin (s.parameters+5) := ⟨s.parameters+1,by omega⟩
+  let x : Fin (s.parameters+5) := ⟨s.parameters+2,by omega⟩
+  let y : Fin (s.parameters+5) := ⟨s.parameters+3,by omega⟩
+  let z : Fin (s.parameters+5) := ⟨s.parameters+4,by omega⟩
+  let blocker : Bound (Fin (s.parameters+5)) :=
+    match mode with
+    | 0 => .subtype (.param x) (.arrow (.param y) (.param z))
+    | 1 => .subtype (.param x) (.union (.param y) (.param z))
+    | 2 => .subtype (.param x) (.union (.param y) (.record (.cons 3 (.param z) .nil)))
+    | 3 => .accepts (.param x) (.inter (.param y) (.param z))
+    | 4 => .accepts (.param x) (.arrow (.record (.cons 2 (.param y) .nil)) (.record (.cons 3 (.param z) .nil)))
+    | 5 => .subtype (.param x) (.union (.param y) (.record (.cons 3 (.param z) .nil)))
+    | 6 => .subtype (.param x) (.record (.cons 2 (.param y) (.cons 3 (.param z) .nil)))
+    | 7 => .subtype (.param x) (.arrow (.inter (.param y) (.record (.cons 2 (.param z) .nil))) (.param z))
+    | _ => .subtype (.param x) (.union (.arrow (.param y) (.param z)) (.record (.cons 3 (.param z) .nil)))
+  ⟨s.parameters+5,s.bounds.map (liftBound 5) ++
+    [.subtype (.arrow .any .int) (.param c),
+     .accepts (.param c) (.arrow .unit (.param d)),
+     .subtype (.param x) (.record (.cons 0 (.param x) .nil)),
+     blocker],.any⟩
+
+def measure (depth mode : Nat) : IO Unit := do
+  let s := mixed depth mode
+  let ran := GraphNormalize.working s
+  IO.println s!"d={depth},mode={mode},arc={FiniteRecordNetwork.hasGroundCallArc s},scan={FiniteRecordNetwork.groundCallScan s},fixed={FiniteRecordNetwork.checkFixedOutputs s},fields={FiniteRecordNetwork.check s},open={OpenOutputTrace.decision s},canonical={FiniteRecordNetwork.checkCanonicalOutputs s},partition={FiniteRecordNetwork.GroundHorizon.partitionInputWitness s},grounded={GraphNormalize.groundedDecision s},residual={GraphNormalize.residualDecision s},working={ran.isSome},workingResidual={ran.map GraphNormalize.residualDecision},publicCommon={GraphNormalize.decision s}"
+  IO.FS.Stream.flush (← IO.getStdout)
+
+end Yulang.Goal.C775FieldCycle
+
+def main : IO Unit := do
+  for m in List.range 9 do Yulang.Goal.C775FieldCycle.measure 5 m
+--- END C775MixedFieldCycle.lean ---
+
+
+--- BEGIN C775MixedModelProof.lean ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 16000
+set_option maxHeartbeats 100000000
+open Yulang.Goal
+
+namespace Yulang.Goal.C775FieldCycle
+def tower : Nat → MonoTy
+  | 0 => .int
+  | k+1 => .record (.cons 0 (tower k) .nil)
+
+def chain (n : Nat) : List (Bound (Fin (n+2))) :=
+  (List.finRange n).map (fun k =>
+    .subtype (.param ⟨k.val+1,by have hk:=k.isLt; omega⟩)
+      (.record (.cons 0 (.param ⟨k.val+2,by have hk:=k.isLt; omega⟩) .nil)))
+
+def cyc (n : Nat) : Scheme where
+  parameters := n+2
+  bounds := [.subtype (.param ⟨0,by omega⟩) (.record (.cons 0 (.param ⟨0,by omega⟩) .nil)),
+    .subtype (.param ⟨0,by omega⟩) (.record (.cons 1 (.param ⟨1,by omega⟩) .nil)),
+    .subtype (MonomorphicCtor.liftClosed (tower n)) (.param ⟨1,by omega⟩)] ++ chain n
+  body := .any
+
+def showCase (n : Nat) : IO Unit := do
+  let s := cyc n
+  IO.println s!"n={n} cap0..8={((List.range 9).map (FiniteRecordNetwork.groundCallWitness s))}, fixed={FiniteRecordNetwork.checkFixedOutputs s}, field={FiniteRecordNetwork.check s}, partition={FiniteRecordNetwork.GroundHorizon.partitionInputWitness s}, publicCommon={GraphNormalize.decision s}"
+
+
+private def pureAssignment (n : Nat) : Lexical.Assignment (n+2) :=
+  let value := fun i : Fin (n+2) => if i.val = 0 then (.never : MonoTy) else tower (n+1-i.val)
+  fun p i => match p with
+    | .producer => value i
+    | .demand => PolarView.demandView (value i)
+
+private theorem assignment_zero (n : Nat) (i : Fin (n+2)) (zero : i.val=0) :
+    pureAssignment n .producer i = .never := by
+  change (if i.val=0 then .never else tower (n+1-i.val)) = (.never : MonoTy)
+  rw [ite_eq_left zero]
+
+private theorem assignment_at (n : Nat) (i : Fin (n+2)) (positive : 0<i.val) :
+    pureAssignment n .producer i = tower (n+1-i.val) := by
+  change (if i.val=0 then .never else tower (n+1-i.val)) = tower (n+1-i.val)
+  rw [ite_eq_right (by omega)]
+
+/-- The self-cyclic node can be bottom while the connected seed chain
+uses different finite record depths; the body is fixed at any. -/
+theorem cyclicAllDepths (n : Nat) : ∃ t, (cyc n).Instance t := by
+  unfold cyc
+  let a := pureAssignment n
+  refine ⟨.any,a,fun i => PolarView.demandView_guarantees _,?_,rfl⟩
+  intro b found
+  let z : Fin (n+2) := ⟨0,by omega⟩
+  let one : Fin (n+2) := ⟨1,by omega⟩
+  change b ∈ [Bound.subtype (.param z) (.record (.cons 0 (.param z) .nil)),
+    Bound.subtype (.param z) (.record (.cons 1 (.param one) .nil)),
+    Bound.subtype (MonomorphicCtor.liftClosed (tower n)) (.param one)] ++ chain n at found
+  rcases List.mem_append.mp found with root | path
+  · simp only [List.mem_cons,List.not_mem_nil,or_false] at root
+    rcases root with rfl | rfl | rfl
+    · change Subtype (a .producer ⟨0,by omega⟩) _
+      dsimp only [a]
+      rw [assignment_zero n _ rfl]
+      exact Order.never_is_bottom _
+    · change Subtype (a .producer ⟨0,by omega⟩) _
+      dsimp only [a]
+      rw [assignment_zero n _ rfl]
+      exact Order.never_is_bottom _
+    · change Subtype ((MonomorphicCtor.liftClosed (tower n)).subst a) (a .producer ⟨1,by omega⟩)
+      dsimp only [a]
+      rw [assignment_at n _ (show 0<1 by decide),MonomorphicCtor.subst_lift_closed]
+      simpa using Order.subtype_refl (tower n)
+  · obtain ⟨k,_,rfl⟩ := List.mem_map.mp path
+    let i : Fin (n+2) := ⟨k.val+1,by have hk:=k.isLt; omega⟩
+    let j : Fin (n+2) := ⟨k.val+2,by have hk:=k.isLt; omega⟩
+    change Subtype (a .producer i) (.record (.cons 0 (a .producer j) .nil))
+    dsimp only [a]
+    rw [assignment_at n i (by dsimp [i]; omega),assignment_at n j (by dsimp [j]; omega)]
+    have matchDepth : n+1-i.val = (n+1-j.val)+1 := by
+      have hk:=k.isLt
+      dsimp [i,j]
+      omega
+    rw [matchDepth]
+    exact Order.subtype_refl _
+
+#print axioms cyclicAllDepths
+end Yulang.Goal.C775FieldCycle
+namespace Yulang.Goal.C775FieldCycle
+def liftBound {n : Nat} (extra : Nat) (b : Bound (Fin n)) : Bound (Fin (n+extra)) :=
+  let inj := fun (p : Polarity) (i : Fin n) => (Ty.param ⟨i.val,by have hn:=i.isLt; omega⟩ : Ty (Fin (n+extra)) p)
+  match b with
+  | .subtype p q => .subtype (p.subst inj) (q.subst inj)
+  | .accepts p q => .accepts (p.subst inj) (q.subst inj)
+
+def mixed (depth mode : Nat) : Scheme :=
+  let s := cyc depth
+  let c : Fin (s.parameters+5) := ⟨s.parameters,by omega⟩
+  let d : Fin (s.parameters+5) := ⟨s.parameters+1,by omega⟩
+  let x : Fin (s.parameters+5) := ⟨s.parameters+2,by omega⟩
+  let y : Fin (s.parameters+5) := ⟨s.parameters+3,by omega⟩
+  let z : Fin (s.parameters+5) := ⟨s.parameters+4,by omega⟩
+  let blocker : Bound (Fin (s.parameters+5)) :=
+    match mode with
+    | 0 => .subtype (.param x) (.arrow (.param y) (.param z))
+    | 1 => .subtype (.param x) (.union (.param y) (.param z))
+    | 2 => .subtype (.param x) (.union (.param y) (.record (.cons 3 (.param z) .nil)))
+    | 3 => .accepts (.param x) (.inter (.param y) (.param z))
+    | 4 => .accepts (.param x) (.arrow (.record (.cons 2 (.param y) .nil)) (.record (.cons 3 (.param z) .nil)))
+    | 5 => .subtype (.param x) (.union (.param y) (.record (.cons 3 (.param z) .nil)))
+    | 6 => .subtype (.param x) (.record (.cons 2 (.param y) (.cons 3 (.param z) .nil)))
+    | 7 => .subtype (.param x) (.arrow (.inter (.param y) (.record (.cons 2 (.param z) .nil))) (.param z))
+    | _ => .subtype (.param x) (.union (.arrow (.param y) (.param z)) (.record (.cons 3 (.param z) .nil)))
+  ⟨s.parameters+5,s.bounds.map (liftBound 5) ++
+    [.subtype (.arrow .any .int) (.param c),
+     .accepts (.param c) (.arrow .unit (.param d)),
+     .subtype (.param x) (.record (.cons 0 (.param x) .nil)),
+     blocker],.any⟩
+
+private def extendMixed (n : Nat) (a : Lexical.Assignment (n+2)) : Lexical.Assignment (n+2+5) :=
+  fun p i =>
+    if h : i.val < n+2 then a p ⟨i.val,h⟩ else
+      let value : MonoTy := if i.val = n+2 then .arrow .any .int else
+        if i.val = n+2+1 then .int else .never
+      match p with
+      | .producer => value
+      | .demand => PolarView.demandView value
+
+private theorem extend_compatible (n : Nat) (a : Lexical.Assignment (n+2)) (good : Intro.Compatible a) :
+    Intro.Compatible (extendMixed n a) := by
+  intro i
+  by_cases h : i.val < n+2
+  · simpa only [extendMixed,dite_eq_left h] using good ⟨i.val,h⟩
+  · simp only [extendMixed,dite_eq_right h]
+    exact PolarView.demandView_guarantees _
+
+private theorem preserve_substitution (n : Nat) (a : Lexical.Assignment (n+2)) {p : Polarity}
+    (t : Ty (Fin (n+2)) p) :
+    let inject := fun (q : Polarity) (i : Fin (n+2)) =>
+      (Ty.param ⟨i.val,by have hi:=i.isLt; omega⟩ : Ty (Fin (n+2+5)) q)
+    (t.subst inject).subst (extendMixed n a) = t.subst a := by
+  dsimp only
+  rw [Intro.subst_comp]
+  congr 1
+  funext p i
+  exact dite_eq_left i.isLt
+
+private theorem preserve_written (n : Nat) (a : Lexical.Assignment (n+2))
+    (b : Bound (Fin (n+2))) :
+    Apply.Holds (extendMixed n a) (liftBound 5 b) ↔ Apply.Holds a b := by
+  cases b <;> simp [liftBound,Apply.Holds,preserve_substitution]
+
+/-- Independent seeded field, closed call, and open union components
+have a common model at every depth, without running the partition solver. -/
+theorem mixedModeOneAllDepths (n : Nat) : ∃ t, (mixed n 1).Instance t := by
+  obtain ⟨_,a,good,rows,_⟩ := cyclicAllDepths n
+  dsimp [mixed,cyc]
+  let v := extendMixed n a
+  refine ⟨.any,v,extend_compatible n a good,?_,rfl⟩
+  intro b found
+  rcases List.mem_append.mp found with old | extra
+  · obtain ⟨row,present,rfl⟩ := List.mem_map.mp old
+    have source : Apply.Holds a row := by cases row <;> exact rows _ present
+    have new := (preserve_written n a row).mpr source
+    cases row <;> exact new
+  · simp only [List.mem_cons,List.not_mem_nil,or_false] at extra
+    rcases extra with rfl | rfl | rfl | rfl
+    · change Subtype ((.arrow .any .int) : MonoTy) (v .producer ⟨n+2,by omega⟩)
+      have hv : v .producer ⟨n+2,by omega⟩ = ((.arrow .any .int) : MonoTy) := by
+        dsimp [v,extendMixed]
+        simp
+      rw [hv]
+      exact Order.subtype_refl _
+    · change Accepts CastTable.empty (v .producer ⟨n+2,by omega⟩)
+        (.arrow .unit (v .demand ⟨n+2+1,by omega⟩))
+      have hc : v .producer ⟨n+2,by omega⟩ = ((.arrow .any .int) : MonoTy) := by
+        dsimp [v,extendMixed]
+        simp
+      have hd : v .demand ⟨n+2+1,by omega⟩ = PolarView.demandView (.int : MonoTy) := by
+        dsimp [v,extendMixed]
+        simp
+      rw [hc,hd]
+      exact FunctionOrder.arrow_accepts_intro _ _ _ _ _ (FunctionOrder.acceptsAny _ _) (by
+        intro k q h
+        cases k <;> cases q <;> exact h)
+    · change Subtype (v .producer ⟨n+2+2,by omega⟩) _
+      have hx : v .producer ⟨n+2+2,by omega⟩ = (.never : MonoTy) := by
+        simp only [v,extendMixed,dite_eq_right (show ¬ n+2+2<n+2 by omega),
+          ite_eq_right (show n+2+2≠n+2 by omega),ite_eq_right (show n+2+2≠n+2+1 by omega)]
+      rw [hx]
+      exact Order.never_is_bottom _
+    · change Subtype (v .producer ⟨n+2+2,by omega⟩) _
+      have hx : v .producer ⟨n+2+2,by omega⟩ = (.never : MonoTy) := by
+        simp only [v,extendMixed,dite_eq_right (show ¬ n+2+2<n+2 by omega),
+          ite_eq_right (show n+2+2≠n+2 by omega),ite_eq_right (show n+2+2≠n+2+1 by omega)]
+      rw [hx]
+      exact Order.never_is_bottom _
+
+#print axioms mixedModeOneAllDepths
+end Yulang.Goal.C775FieldCycle
+--- END C775MixedModelProof.lean ---
+
+
+--- BEGIN C775WideRewriteBoundary.lean ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace Yulang.Goal.C775WideRewrite
+abbrev E : Env := ⟨[],[]⟩
+abbrev root : MonoTy := .arrow .any .int
+abbrev demand : Demand := PolarView.demandView root
+abbrev outside : List Binding := [.parameter demand]
+def lf : Expr := .lam (.app (.var 0) (.var 0))
+def recordRefs (labels : List Nat) : List (Nat × Expr) := labels.map (fun l => (l,.var 0))
+def recordCopies (labels : List Nat) : List (Nat × Expr) := labels.map (fun l => (l,lf))
+def body (labels : List Nat) : Expr := .letE lf (.app (.var 1) (.record (recordRefs labels)))
+def planned (labels : List Nat) : Expr := .app (.var 0) (.record (recordCopies labels))
+
+private theorem inner_used (labels : List Nat) (nonempty : labels ≠ []) :
+    InlineGuard.usesSlotRows 0 (recordRefs labels) = true := by
+  cases labels with
+  | nil => contradiction
+  | cons l ls => simp [recordRefs,InlineGuard.usesSlotRows,InlineGuard.usesSlot]
+
+private theorem rows_normal (labels : List Nat) :
+    InlineGuard.underFieldsWith InlineGuard.atRootUsed LiteralProjection.compactField 2 (recordRefs labels) =
+      recordRefs labels := by
+  induction labels with
+  | nil => rfl
+  | cons l ls ih =>
+    change (l,Expr.var 0)::InlineGuard.underFieldsWith _ _ 2 (recordRefs ls) =
+      (l,Expr.var 0)::recordRefs ls
+    rw [ih]
+
+private theorem rows_copy (labels : List Nat) :
+    InlineCopy.spliceRowsMode true 1 0 lf (recordRefs labels) = some (recordCopies labels) := by
+  induction labels with
+  | nil => rfl
+  | cons l ls ih =>
+    change (do
+      let h ← (some lf : Option Expr)
+      let r ← InlineCopy.spliceRowsMode true 1 0 lf (recordRefs ls)
+      pure ((l,h)::r)) = some ((l,lf)::recordCopies ls)
+    rw [ih]
+    rfl
+
+theorem copied (labels : List Nat) (nonempty : labels ≠ []) :
+    InlineGuard.underCompact 0 (.lam (body labels)) = .lam (planned labels) := by
+  change (Expr.lam (InlineGuard.prepareWith InlineGuard.atRootUsed 1 lf lf
+      (.app (.var 1) (.record
+        (InlineGuard.underFieldsWith InlineGuard.atRootUsed LiteralProjection.compactField 2
+          (recordRefs labels)))))) = .lam (planned labels)
+  rw [rows_normal]
+  change (Expr.lam (InlineGuard.atRootUsed 1 lf (.app (.var 1) (.record (recordRefs labels))))) =
+    .lam (planned labels)
+  have use : InlineGuard.usesSlot 0 (.app (.var 1) (.record (recordRefs labels))) = true := by
+    simpa [InlineGuard.usesSlot] using inner_used labels nonempty
+  have changed : InlineCopy.spliceMode true 1 0 lf (.app (.var 1) (.record (recordRefs labels))) =
+      some (planned labels) := by
+    change (do
+      let f ← (some (.var 0) : Option Expr)
+      let a ← (InlineCopy.spliceRowsMode true 1 0 lf (recordRefs labels)).map Expr.record
+      pure (.app f a)) = some (planned labels)
+    rw [rows_copy]
+    rfl
+  simp [InlineGuard.atRootUsed,show lf.isValue = true from rfl,use,changed]
+
+theorem realPlan (labels : List Nat) (nonempty : labels ≠ []) :
+    ExtendedRewrite.Plan 0 (.lam (body labels)) (.lam (planned labels)) := by
+  apply ExtendedRewrite.Plan.compacted
+  · have use : InlineGuard.usesSlot 0 (.app (.var 1) (.record (recordRefs labels))) = true := by
+      simpa [InlineGuard.usesSlot] using inner_used labels nonempty
+    simp [body,LiteralProjection.sourceOpportunity,show lf.isValue = true from rfl,use]
+  · rw [copied labels nonempty]
+    exact ScopeRewrite.Plan.keep
+
+theorem valueTyped : LocalTyping [] outside lf (.arrow demand .int : MonoTy) := by
+  have y : LocalTyping [] (.parameter demand::outside) (.var 0) root :=
+    .var rfl (.parameter (PolarView.demandView_guarantees _))
+  exact .lam (.app y (.check y (FunctionOrder.acceptsAny _ _)))
+
+abbrev captured : List Binding := .poly lf outside :: outside
+private theorem fieldsTyped (labels : List Nat) :
+    FieldsTyping [] captured (recordRefs labels)
+      (labels.foldr (fun l r => (.cons l (.arrow demand .int) r : RecordTy Empty .producer)) .nil) := by
+  induction labels with
+  | nil => exact .nil
+  | cons l ls ih => exact .cons (.var rfl (.poly valueTyped)) ih
+
+theorem typed (labels : List Nat) : Typing E (.lam (body labels)) (.arrow demand .int) := by
+  have x : LocalTyping [] captured (.var 1) root :=
+    .var rfl (.parameter (PolarView.demandView_guarantees _))
+  exact .lam (.letValue rfl valueTyped
+    (.app x (.check (.record (fieldsTyped labels)) (FunctionOrder.acceptsAny _ _))))
+
+private theorem copiedFields (labels : List Nat) : ApplyPrincipal.AllocatedPortFields 1 (recordCopies labels) := by
+  induction labels with
+  | nil => exact .nil
+  | cons l ls ih =>
+    exact .cons l (.abstraction (.application (.input 0 (by decide)) (.input 0 (by decide)))) ih
+
+theorem varyingUsesPrincipal (labels : List Nat) (nonempty : labels ≠ []) :
+    ∃ actual u, Impl.infer E (.lam (body labels)) = .ok actual ∧ actual.Instance u ∧
+      Subtype u (.arrow demand .int) := by
+  exact ApplyPrincipal.complete_planned_allocated_port_tree E (body labels) (planned labels)
+    (realPlan labels nonempty) (.application (.input 0 (by decide)) (.record (copiedFields labels))) _
+    (typed labels)
+
+#print axioms realPlan
+#print axioms varyingUsesPrincipal
+
+def flags (e : Expr) : Bool × Bool × Bool :=
+  let m := MixedMono.emit (n := MixedMono.bodyWidth E e) E (MixedMono.bank E e) [] 0 e
+  let l := Lexical.generate E e
+  (m.isSome,l.isSome,(Impl.infer E e).isOk)
+end Yulang.Goal.C775WideRewrite
+
+open Yulang.Goal.C775WideRewrite
+def main : IO Unit := do
+  for n in [1,2,3,6] do
+    let ls := List.range n
+    IO.println s!"w={n} source={flags (.lam (body ls))} copied={flags (.lam (planned ls))}"
+    IO.FS.Stream.flush (← IO.getStdout)
+--- END C775WideRewriteBoundary.lean ---
+
+
+--- BEGIN C775SignedGridCounter.lean ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace Yulang.Goal.C775SignedGridCounter
+abbrev raw : MonoTy := .union .int .bool
+abbrev casts : CastTable := fun s t => s = .bool ∧ t = .int
+theorem own : Subtype raw raw := Order.subtype_refl _
+theorem normalizedBridge : ConstraintLanguage.signedCutBridge [raw] = .any := rfl
+theorem rawAccepts : Accepts casts raw .int := by
+  intro depth probe h
+  cases depth <;> cases probe <;> simp [Probe.holdsAt, Probe.step, casts] at h ⊢
+  all_goals assumption
+theorem bridgeCannot : ¬ Subtype (ConstraintLanguage.signedCutBridge [raw]) raw := by
+  intro h
+  have falseHead := h casts .int rawAccepts 0 .int (Or.inl rfl)
+  change Probe.holdsAt casts 0 (.any : MonoTy) .int at falseHead
+  exact falseHead
+
+theorem noCoherentRelay : ¬ ∃ p d,
+    ConstraintLanguage.CutInterior [] [raw] p d ∧ Subtype p raw := by
+  rintro ⟨p,d,inside,outside⟩
+  apply bridgeCannot
+  have ext := (ConstraintLanguage.signed_cut_exact [] [raw] [raw] []).mp
+    ⟨p,d,inside,by simpa using outside, by simp⟩
+  exact (ext.1 raw (by simp)).2
+
+#print axioms noCoherentRelay
+#print axioms bridgeCannot
+end Yulang.Goal.C775SignedGridCounter
+--- END C775SignedGridCounter.lean ---
+
+
+--- BEGIN C775CycleAudit.lean ---
+import Goal.Impl
+import Lean
+
+/- Run from goal/:
+   lake env lean -j 1 --trust=0 -DwarningAsError=true NumericAudit773.lean > numeric-raw.tsv
+   Keep the GOALDEF, NAT, and CALL lines. NAT includes literal 0 and 1 and
+   generated matches, unlike the earlier thresholded scan. The closure
+   follows executable Core definitions, not proofs or external library
+   bodies; Goal declarations appearing in type annotations are included
+   conservatively. -/
+
+open Lean
+set_option maxRecDepth 22000
+set_option maxHeartbeats 140000000
+set_option autoImplicit false
+set_option warningAsError true
+
+private partial def allConstants : Expr → NameSet → NameSet
+  | .const n _, set => set.insert n
+  | .app a b, set => allConstants b (allConstants a set)
+  | .lam _ a b _, set | .forallE _ a b _, set => allConstants b (allConstants a set)
+  | .letE _ a b c _, set => allConstants c (allConstants b (allConstants a set))
+  | .mdata _ x,set | .proj _ _ x,set => allConstants x set
+  | _,set => set
+
+private partial def closure (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | f :: rest =>
+    if seen.contains f || !(f.toString.contains "Yulang.Goal") then closure env rest seen
+    else
+      let more := match env.find? f with
+        | some (.defnInfo d) => (allConstants d.value {}).toList
+        | _ => []
+      closure env (more ++ rest) (seen.insert f)
+
+elab "#auditComponentDependencies" : command => do
+  let env ← getEnv
+  let read := "Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph".toName
+  let decision := "Yulang.Goal.GraphNormalize.decision".toName
+  let partition := "Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partitionInputWitnessWith".toName
+  let reader := (closure env [read] {}).toList
+  let used := closure env [decision] {}
+  let banned := reader.filter (fun n =>
+    (n.toString.contains "Yulang.Goal.GraphNormalize.") ||
+    (n.toString.contains "partitionInputWitness") ||
+    (n.toString.contains "componentSolved"))
+  let wrapper := reader.filter (fun n => n.toString.contains "chosenGroundModel")
+  unless banned.isEmpty do throwError "Recursive dependency: {banned}"
+  unless used.contains partition && used.contains read do throwError "Local reader missing at real decision"
+  logInfo m!"local exact reader reachable Goal constants: {reader.length}; no GraphNormalize or partition procedure; public decision executes generalized partition and written reader; legacy witness nodes={wrapper.length}"
+#auditComponentDependencies
+--- END C775CycleAudit.lean ---
+
+
+--- BEGIN C775ProjectionConsumersTyping.lean ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+namespace Yulang.Goal.C775ProjectionConsumer
+def through (value : Expr) : Expr := .field (.record [(0,value)]) 0
+def forced : Expr := .lam (.app (through (.lam (.field (.var 0) 1)))
+  (through (.record [(1,.var 0)])))
+def forcedCall : Expr := .lam (.app (through (.lam (.app (.var 0) (.var 0))))
+  (through (.lam (.lit (.int 0)))))
+
+abbrev oneP : RecordTy Empty .producer := .cons 1 .int .nil
+abbrev oneD : RecordTy Empty .demand := .cons 1 .int .nil
+abbrev outer : List Binding := [.parameter .int]
+abbrev inner : List Binding := .parameter (.record oneD) :: outer
+abbrev pointed : List Binding := .parameter (.arrow .any .int) :: outer
+
+theorem throughTyped {context : List Binding} {value : Expr} {ty : MonoTy}
+    (proof : LocalTyping [] context value ty) :
+    LocalTyping [] context (through value) ty :=
+  .field (.record (.cons proof .nil))
+
+theorem liveRecordType : Typing ⟨[], []⟩ forced (.arrow .int .int) := by
+  have x : LocalTyping [] outer (.var 0) .int :=
+    .var rfl (.parameter (PolarView.demandView_guarantees .int))
+  have introRecord : LocalTyping [] outer (.record [(1,.var 0)]) (.record oneP) :=
+    .record (.cons x .nil)
+  have y : LocalTyping [] inner (.var 0) (.record oneP) :=
+    .var rfl (.parameter (PolarView.demandView_guarantees (.record oneP)))
+  have body : LocalTyping [] inner (.field (.var 0) 1) .int := .field y
+  have fn : LocalTyping [] outer (.lam (.field (.var 0) 1)) (.arrow (.record oneD) .int : MonoTy) :=
+    .lam body
+  have passes : Accepts CastTable.empty (.record oneP) (.record oneD) := by
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro label need observed
+    by_cases same : label = 1
+    · subst label
+      simp [CastExtension.fieldAt] at observed
+      subst need
+      refine ⟨.int, rfl, ?_⟩
+      intro depth probe h
+      cases depth <;> cases probe <;> exact h
+    · simp [CastExtension.fieldAt,Ne.symm same] at observed
+  exact .lam (.app (throughTyped fn) (.check (throughTyped introRecord) passes))
+
+
+
+theorem liveCallType : Typing ⟨[],[]⟩ forcedCall (.arrow .int .int) := by
+  let fnP : MonoTy := .arrow .any .int
+  let fnD : Demand := .arrow .any .int
+  have y : LocalTyping [] (.parameter fnD :: outer) (.var 0) fnP :=
+    .var rfl (.parameter (PolarView.demandView_guarantees fnP))
+  have callee : LocalTyping [] outer (.lam (.app (.var 0) (.var 0))) (.arrow fnD .int : MonoTy) :=
+    .lam (.app y (.check y (FunctionOrder.acceptsAny _ _)))
+  have arg : LocalTyping [] outer (.lam (.lit (.int 0))) fnP := .lam .lit
+  have domain : Accepts CastTable.empty fnP fnD := by
+    apply FunctionOrder.arrow_accepts_intro
+    · exact FunctionOrder.acceptsAny _ _
+    · intro depth probe held
+      cases depth <;> cases probe <;> exact held
+  exact .lam (.app (throughTyped callee) (.check (throughTyped arg) domain))
+
+#print axioms liveCallType
+#print axioms liveRecordType
+end Yulang.Goal.C775ProjectionConsumer
+--- END C775ProjectionConsumersTyping.lean ---
