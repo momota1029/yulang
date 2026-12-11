@@ -133,26 +133,257 @@ def hasSharedNestedEdge {n : Nat} (edges : List (Edge n)) : Bool :=
     x.receiver == y.receiver && x.label == y.label && x.payload != y.payload &&
       edges.any (fun z => z.receiver == x.payload || z.receiver == y.payload)
 
-/-- Propose a nested record assignment by grouping same-label reads of
-the same source, recursively materializing the shared child shape, and
-copying it to each original occurrence. A cyclic or oversized plan is
-not grounds for rejecting a program: it only discards this proposal. -/
-def propose {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
+private def active {n : Nat} (edges : List (Edge n)) (i : Fin n) : Bool :=
+  edges.any (fun e => e.receiver == i || e.payload == i)
+
+private def endpointSupport {n : Nat} (es : List (Edge n)) : List (Fin n) :=
+  es.flatMap fun e => [e.receiver,e.payload]
+
+theorem support_bound {n : Nat} (es : List (Edge n)) :
+    (endpointSupport es).length ≤ 2*es.length := by
+  have h : (es.flatMap fun e => [e.receiver,e.payload]).length = 2*es.length := by
+    induction es with
+    | nil => rfl
+    | cons e tail ih =>
+      simp only [List.flatMap_cons,List.length_append,List.length_cons,List.length_nil,ih]
+      omega
+  exact Nat.le_of_eq h
+
+theorem support_active {n : Nat} (es : List (Edge n)) (i : Fin n) :
+    i ∈ endpointSupport es ↔ active es i = true := by
+  simp only [endpointSupport,active,List.mem_flatMap,List.mem_cons,List.not_mem_nil,or_false,
+    List.any_eq_true,Bool.or_eq_true_iff,beq_iff_eq]
+  exact exists_congr fun _ => and_congr_right fun _ => or_congr eq_comm eq_comm
+
+private theorem plan_payload_active {n : Nat} (es : List (Edge n)) (i : Fin n)
+    (e : Edge n) (seen : e ∈ plan es i) : active es e.payload = true := by
+  have present : e ∈ es := (List.mem_filter.mp (List.mem_eraseDups.mp seen)).1
+  exact List.any_eq_true.mpr ⟨e,present,by simp⟩
+
+private theorem inactive_has_no_plan {n : Nat} (es : List (Edge n)) (i : Fin n)
+    (inactive : active es i = false) : plan es i = [] := by
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro e seen
+  have mem : e ∈ (es.filter fun e => e.receiver == i) := List.mem_eraseDups.mp seen
+  obtain ⟨inside,endpoint⟩ := List.mem_filter.mp mem
+  have hit : active es i = true := List.any_eq_true.mpr ⟨e,inside,Bool.or_eq_true_iff.mpr (Or.inl endpoint)⟩
+  exact Bool.noConfusion (inactive.symm.trans hit)
+
+private theorem lookup_ofFn {n : Nat} (f : Fin n → Option MonoTy) (i : Fin n) :
+    lookup (Array.ofFn f) i = f i := by simp [lookup,Array.getD]
+
+private def Matches {n : Nat} (es : List (Edge n)) (m m' : Memo n) : Prop :=
+  m.size = n ∧ m'.size = n ∧ ∀ i,
+    (lookup m i).isSome = (lookup m' i).isSome ∧
+    (active es i = true → lookup m i = lookup m' i)
+
+private theorem start_matches {n : Nat} (es : List (Edge n)) (f : Fin n → Option MonoTy) :
+    Matches es (Array.ofFn f) (Array.ofFn f) := by
+  simp only [Matches,Array.size_ofFn,true_and]
+  intro i
+  intro _
+  exact True.intro
+
+private theorem shape_agrees {n : Nat} (m m' : Memo n) (xs : List (Edge n))
+    (good : ∀ e ∈ xs, lookup m e.payload = lookup m' e.payload) : shape m xs = shape m' xs := by
+  have mapEq :
+      (xs.mapM fun e => (lookup m e.payload).map (fun t => (e.label,t))) =
+        (xs.mapM fun e => (lookup m' e.payload).map (fun t => (e.label,t))) := by
+    induction xs with
+    | nil => rfl
+    | cons e tail ih =>
+      have here := good e (by simp)
+      have later := ih (fun e h => good e (by simp [h]))
+      simp only [List.mapM_cons,here,later]
+  simp only [shape,mapEq]
+
+private theorem fill_matches {n : Nat} (es : List (Edge n)) (m m' : Memo n)
+    (seed seed' : Fin n → MonoTy) (good : Matches es m m')
+    (onGraph : ∀ i, active es i = true → seed i = seed' i) :
+    Matches es (fill es seed m) (fill es seed' m') := by
+  refine ⟨by simp [fill],by simp [fill],?_⟩
+  intro i
+  obtain ⟨presence,liveEq⟩ := good.2.2 i
+  unfold fill
+  rw [lookup_ofFn,lookup_ofFn]
+  cases hit : active es i with
+  | true =>
+    have eq := liveEq hit
+    have whole : (match lookup m i with
+        | some ready => some ready
+        | none => match plan es i with
+          | [] => some (seed i)
+          | front::tail => shape m (front::tail)) =
+        (match lookup m' i with
+        | some ready => some ready
+        | none => match plan es i with
+          | [] => some (seed' i)
+          | front::tail => shape m' (front::tail)) := by
+      rw [eq]
+      cases lookup m' i with
+      | some => rfl
+      | none =>
+        cases planned : plan es i with
+        | nil => rw [onGraph i hit]
+        | cons e tail =>
+          apply shape_agrees
+          intro j seen
+          have member : j ∈ plan es i := planned.symm ▸ seen
+          exact (good.2.2 j.payload).2 (plan_payload_active es i j member)
+    exact ⟨congrArg Option.isSome whole,fun _ => whole⟩
+  | false =>
+    have nilPlan := inactive_has_no_plan es i hit
+    simp [nilPlan]
+    cases one : lookup m i <;> cases two : lookup m' i <;> rfl
+
+private theorem lookup_in_array {n : Nat} (m : Memo n) (h : m.size = n) (i : Fin n) :
+    lookup m i = m[i.val]'(by simp [h]) := by
+  unfold lookup
+  simp [Array.getD,show i.val < m.size by simp [h]]
+
+private theorem rank_agrees {n : Nat} (es : List (Edge n)) (a b : Memo n)
+    (good : Matches es a b) :
+    (a.filter Option.isSome).size = (b.filter Option.isSome).size := by
+  have eq : a.map Option.isSome = b.map Option.isSome := by
+    apply Array.ext
+    · simpa only [Array.size_map] using good.1.trans good.2.1.symm
+    · intro i p q
+      let k : Fin n := ⟨i,by simpa only [Array.size_map,good.1] using p⟩
+      have h := (good.2.2 k).1
+      rw [lookup_in_array a good.1 k,lookup_in_array b good.2.1 k] at h
+      simpa only [Array.getElem_map] using h
+  rw [← Array.countP_eq_size_filter,← Array.countP_eq_size_filter]
+  have same := congrArg (Array.countP id) eq
+  simpa only [Array.countP_map,Function.comp_def,id] using same
+
+private theorem tables_match {n : Nat} (es : List (Edge n)) (m m' : Memo n)
+    (seed seed' : Fin n → MonoTy) (good : Matches es m m')
+    (onGraph : ∀ i, active es i = true → seed i = seed' i) (fuel : Nat) :
+    Matches es (tables es seed fuel m) (tables es seed' fuel m') := by
+  induction fuel generalizing m m' with
+  | zero => exact good
+  | succ k ih =>
+    have next := fill_matches es m m' seed seed' good onGraph
+    simp only [tables, ← rank_agrees es _ _ good, ← rank_agrees es _ _ next]
+    split
+    · exact good
+    · exact ih _ _ next
+
+private def givesPlan {n : Nat} (grouping : Partition n) (graph : List (Edge n))
+    (seed : Fin n → MonoTy) : Option (Fin n → Option MonoTy) :=
+  let memo := tables graph seed (n+1) (Array.ofFn (fun (_ : Fin n) => none))
+  if graph.all (fun e => (lookup memo e.receiver).isSome && (lookup memo e.payload).isSome) then
+    some fun i =>
+      let rep := grouping.rep i
+      if active graph rep then lookup memo rep else none
+  else none
+
+private theorem givesPlan_seeds_exact {n : Nat} (grouping : Partition n) (graph : List (Edge n))
+    (seed seed' : Fin n → MonoTy) (live : ∀ i, active graph i = true → seed i = seed' i) :
+    givesPlan grouping graph seed = givesPlan grouping graph seed' := by
+  let empty : Memo n := Array.ofFn (fun (_ : Fin n) => none)
+  let left := tables graph seed (n+1) empty
+  let right := tables graph seed' (n+1) empty
+  have rel : Matches graph left right := tables_match graph empty empty seed seed'
+    (start_matches _ _) live _
+  have eq : graph.all (fun e => (lookup left e.receiver).isSome && (lookup left e.payload).isSome) =
+      graph.all (fun e => (lookup right e.receiver).isSome && (lookup right e.payload).isSome) := by
+    apply List.all_congr rfl
+    intro e
+    rw [(rel.2.2 e.receiver).1,(rel.2.2 e.payload).1]
+  unfold givesPlan
+  change (if graph.all (fun e => (lookup left e.receiver).isSome && (lookup left e.payload).isSome)
+      then some (fun i => if active graph (grouping.rep i) then lookup left (grouping.rep i) else none)
+      else none) =
+    (if graph.all (fun e => (lookup right e.receiver).isSome && (lookup right e.payload).isSome)
+      then some (fun i => if active graph (grouping.rep i) then lookup right (grouping.rep i) else none)
+      else none)
+  rw [eq]
+  split
+  · congr 1
+    funext i
+    split
+    · rename_i activeRep
+      exact (rel.2.2 _).2 activeRep
+    · rfl
+  · rfl
+
+
+/-- The only seeds consulted by a relabeled projection graph are its
+endpoints. Keep allocated slot indices and record order unchanged. -/
+private def restrictSeeds {n : Nat} (graph : List (Edge n)) (seed : Fin n → MonoTy) :
+    Fin n → MonoTy :=
+  let live := endpointSupport graph
+  fun i => if live.contains i then seed i else .any
+
+private theorem restrict_seed_agrees {n : Nat} (edges : List (Edge n)) (seed : Fin n → MonoTy)
+    (i : Fin n) (used : active edges.eraseDups i = true) :
+    seed i = restrictSeeds edges seed i := by
+  obtain ⟨e,present,known⟩ := List.any_eq_true.mp used
+  have live : active edges i = true := List.any_eq_true.mpr ⟨e,List.mem_eraseDups.mp present,known⟩
+  have mem : i ∈ endpointSupport edges := (support_active edges i).mpr live
+  simp [restrictSeeds,mem]
+
+theorem relabeled_support_bound {n : Nat} (edges : List (Edge n)) (grouping : Partition n)
+    (budget : edges.length ≤ 48) :
+    (endpointSupport (edges.map (relabel grouping))).length ≤ 96 := by
+  have size := support_bound (edges.map (relabel grouping))
+  rw [List.length_map] at size
+  omega
+
+private def proposeWith {n : Nat} (choose : List (Edge n) → (Fin n → MonoTy) → Fin n → MonoTy)
+    (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
     Option (Fin n → Option MonoTy) := do
   let edges := bounds.filterMap decode
-  if n ≤ 128 && edges.length ≤ 48 && hasSharedNestedEdge edges then
+  if edges.length ≤ 48 && hasSharedNestedEdge edges then
     let grouping := saturate edges n (identity n)
-    let graph := (edges.map (relabel grouping)).eraseDups
+    let relabeled := edges.map (relabel grouping)
+    let graph := relabeled.eraseDups
     if consistent graph then
-      let memo := tables graph seed (n+1) (Array.ofFn (fun (_ : Fin n) => none))
-      if graph.all (fun e => (lookup memo e.receiver).isSome && (lookup memo e.payload).isSome) then
-        some fun i =>
-          let rep := grouping.rep i
-          if graph.any (fun e => e.receiver == rep || e.payload == rep) then lookup memo rep
-          else none
-      else none
+      givesPlan grouping graph (choose relabeled seed)
     else none
   else none
+
+/-- Propose the same nested record witness on the graph that is actually
+read, independent of the number of dormant allocated slots. The existing
+edge and unfolded-node checks still discard only this proposal, not the
+program. -/
+def propose {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
+    Option (Fin n → Option MonoTy) :=
+  proposeWith restrictSeeds bounds seed
+
+private def previouslyWidthGatedProposal {n : Nat} (bounds : List (Bound (Fin n)))
+    (seed : Fin n → MonoTy) : Option (Fin n → Option MonoTy) :=
+  if n ≤ 128 then proposeWith (fun _ x => x) bounds seed else none
+
+private theorem proposed_support_exact {n : Nat} (bounds : List (Bound (Fin n)))
+    (seed : Fin n → MonoTy) :
+    proposeWith (fun _ x => x) bounds seed = propose bounds seed := by
+  unfold propose proposeWith
+  dsimp only
+  split
+  · split
+    · exact givesPlan_seeds_exact _ _ _ _ (restrict_seed_agrees _ _)
+    · rfl
+  · rfl
+
+/-- A width gate was the only difference, even up to pointwise equality
+of the actual returned plan. The original seed values are retained on
+all graph endpoints and both tables stop on the same pass. -/
+theorem propose_width_previous_exact {n : Nat} (bounds : List (Bound (Fin n)))
+    (seed : Fin n → MonoTy) :
+    previouslyWidthGatedProposal bounds seed = (if n ≤ 128 then propose bounds seed else none) := by
+  unfold previouslyWidthGatedProposal
+  rw [proposed_support_exact]
+
+theorem propose_width_preserves_previous {n : Nat} (bounds : List (Bound (Fin n)))
+    (seed : Fin n → MonoTy) (candidate : Fin n → Option MonoTy)
+    (old : previouslyWidthGatedProposal bounds seed = some candidate) :
+    propose bounds seed = some candidate := by
+  rw [propose_width_previous_exact] at old
+  split at old
+  · exact old
+  · contradiction
 
 end Yulang.Goal.ProjectionGraph
 
