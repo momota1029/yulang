@@ -1794,6 +1794,46 @@ private theorem record_meet_slots {n : Nat} (needs : List (Lexical.Need n)) (i :
       simpa only [Lexical.meet,tSlots,ResidualComponents.variables,List.mem_append,not_or] using
         And.intro (all d (by simp)) (ih (fun v seen => all v (List.mem_cons_of_mem _ seen)))
 
+private theorem outer_has_source {n : Nat} {needs : List (Lexical.Need n)} {d : Lexical.Need n}
+    (seen : d ∈ Lexical.outer needs) :
+    ∃ src ∈ needs, src.2 = d.2 := by
+  obtain ⟨⟨k,t⟩,present,read⟩ := List.mem_filterMap.mp seen
+  cases k with
+  | zero => contradiction
+  | succ k =>
+    have he : (k,t) = d := Option.some.inj read
+    subst d
+    exact ⟨(k+1,t),present,rfl⟩
+
+private theorem abstract_flow {n lo hi : Nat} {ctx : List (Fin n)} (p : Lexical.Packet n)
+    (body : Flow ctx lo hi p) :
+    Flow ctx lo hi ⟨.arrow (Lexical.meet (Lexical.here p.needs)) p.body,p.bounds,Lexical.outer p.needs⟩ := by
+  let q : Lexical.Packet n :=
+    ⟨.arrow (Lexical.meet (Lexical.here p.needs)) p.body,p.bounds,Lexical.outer p.needs⟩
+  refine ⟨?_,body.bounds,?_,?_⟩
+  · intro i present
+    change i ∈ tSlots (Lexical.meet (Lexical.here p.needs)) ++ tSlots p.body at present
+    rcases List.mem_append.mp present with input | returned
+    · by_cases source : ∃ need ∈ p.needs, i ∈ tSlots need.2
+      · obtain ⟨need,member,used⟩ := source
+        exact body.needs need member i used
+      · exact False.elim (record_meet_slots _ i (fun need member used => source ⟨need,member,used⟩) input)
+    · exact body.body i returned
+  · intro need present i used
+    obtain ⟨src,old,eq⟩ := outer_has_source present
+    exact body.needs src old i (eq.symm ▸ used)
+  · intro row present
+    apply transfer_flow_row (p := p) (q := q) (fun _ h => h) (Nat.le_refl _) (Nat.le_refl _)
+      ?_ (fun _ _ _ _ hit absent => False.elim (absent hit)) (body.forms row present)
+    intro i _ priv
+    refine ⟨?_,?_⟩
+    · change i ∉ tSlots (Lexical.meet (Lexical.here p.needs)) ++ tSlots p.body
+      rw [List.mem_append,not_or]
+      exact ⟨record_meet_slots _ i priv.2,priv.1⟩
+    · intro need present used
+      obtain ⟨src,old,eq⟩ := outer_has_source present
+      exact priv.2 src old (eq.symm ▸ used)
+
 private theorem flow_join_window {n lo cut hi : Nat} {ctx extra : List (Fin n)}
     (p rest q : Lexical.Packet n)
     (past : Past ctx lo)
@@ -2089,6 +2129,8 @@ written structure). It is a source grammar, not an inference path. -/
         AllocatedPortTree depth true (.app f a)
     | record {depth : Nat} {fields : List (Nat × Expr)} (closed : AllocatedPortFields depth fields) :
         AllocatedPortTree depth false (.record fields)
+    | abstraction {depth : Nat} {e : Expr} {port : Bool}
+        (body : AllocatedPortTree (depth+1) port e) : AllocatedPortTree depth false (.lam e)
     | letMono {depth : Nat} {rhs body : Expr} {port : Bool}
         (binding : AllocatedPortTree depth true rhs) (computed : rhs.isValue = false)
         (tail : AllocatedPortTree (depth+1) port body) (safe : producedTail 1 body = true) :
@@ -2106,7 +2148,7 @@ private theorem allocation_not_tail_or_direct {d : Nat} {e : Expr} {isPort : Boo
     MixedMono.directInput flags e = true ∨ MixedMono.tailInput flags e = false := by
   refine AllocatedPortTree.rec
     (motive_1 := fun _ _ a _ => MixedMono.directInput flags a = true ∨ MixedMono.tailInput flags a = false)
-    (motive_2 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ (by exact True.intro) ?_ form
+    (motive_2 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by exact True.intro) ?_ form
   · intro _ i _
     cases h : flags[i]?.getD false <;>
       simp [MixedMono.directInput,MixedMono.tailInput,FieldDemand.root,h]
@@ -2114,6 +2156,8 @@ private theorem allocation_not_tail_or_direct {d : Nat} {e : Expr} {isPort : Boo
     exact .inr rfl
   · intro _ e term label ih
     simpa only [MixedMono.directInput,MixedMono.tailInput,FieldDemand.root] using ih
+  · intros
+    exact .inr rfl
   · intros
     exact .inr rfl
   · intros
@@ -2129,7 +2173,7 @@ private theorem allocated_port_plain {d : Nat} {e : Expr} {isPort : Bool}
   refine AllocatedPortTree.rec
     (motive_1 := fun depth _ a _ => ∀ flags : List Bool, flags.length = depth → MixedMono.Plain env flags a)
     (motive_2 := fun depth fields _ => ∀ flags : List Bool, flags.length = depth →
-      MixedMono.PlainRows env flags fields) ?_ ?_ ?_ ?_ ?_ ?_ (by intros; trivial) ?_ form flags count
+      MixedMono.PlainRows env flags fields) ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by intros; trivial) ?_ form flags count
   · intro _ i h flags count
     exact (show i<flags.length+env.locals.length by omega)
   · intros
@@ -2142,6 +2186,8 @@ private theorem allocated_port_plain {d : Nat} {e : Expr} {isPort : Bool}
     · exact ⟨hf flags count,.inr ⟨ordinary,ha flags count⟩⟩
   · intro _ _ _ ih flags count
     exact ih flags count
+  · intro depth e port child ih flags count
+    exact ih (true::flags) (by simp [count])
   · intro depth rhs body port binding computed tail safe ihB ihT flags count
     exact ⟨computed,ihB flags count,ihT (false::flags) (by simp [count])⟩
   · intro _ _ _ _ _ _ _ hf ht flags count
@@ -2172,7 +2218,7 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
         ScopedFrames imports frames → ∀ start, Past imports start →
           ∀ p, MixedMono.emitRows env bank frames start fields = some p →
             Flow imports start (start+MixedMono.widths bank fields) p.asValue)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ form imports frames count inputs start past p built
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ form imports frames count inputs start past p built
   · intro depth v hv imports frames count inputs start past p built
     have idx : v < frames.length := by omega
     rw [MixedMono.emit,List.getElem?_eq_getElem idx] at built
@@ -2275,6 +2321,26 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
       simp only [read,Option.map_some,Option.some.injEq] at built
       subst p
       exact ⟨byRows imports frames count inputs _ past _ read,by simp⟩
+  · intro depth child port term byTerm imports frames count inputs start past p built
+    rw [MixedMono.emit] at built
+    let entered : List (MixedMono.Frame n) := MixedMono.pushInput frames
+    have countNext : entered.length = depth+1 := by simp [entered,MixedMono.pushInput,count]
+    have visible : ScopedFrames imports entered := by
+      intro item picked
+      rcases List.mem_cons.mp picked with atHead | inTail
+      · exact .inl ⟨0,atHead⟩
+      · obtain ⟨before,old,rfl⟩ := List.mem_map.mp inTail
+        rcases inputs before old with ⟨k,rfl⟩ | ⟨i,hit,rfl⟩
+        · exact .inl ⟨k+1,rfl⟩
+        · exact .inr ⟨i,hit,rfl⟩
+    change (MixedMono.emit env bank entered start child).map _ = some p at built
+    cases after : MixedMono.emit env bank entered start child with
+    | none => simp [after] at built
+    | some q =>
+      simp only [after,Option.map_some,Option.some.injEq] at built
+      subst p
+      obtain ⟨body,_⟩ := byTerm imports entered countNext visible _ past _ after
+      exact ⟨abstract_flow q body,by simp⟩
   · intro depth rhs body port binding computed tail safe byBinding byTail imports frames count inputs start past p built
     rw [MixedMono.emit] at built
     simp only [computed,Bool.false_eq_true,ite_false] at built
