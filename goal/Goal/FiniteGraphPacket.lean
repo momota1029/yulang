@@ -7105,18 +7105,51 @@ end Yulang.Goal.OpenOutputTrace
 
 
 namespace Yulang.Goal.FiniteRecordNetwork.NeutralMeasure
+open CastExtension
 
-private theorem member_flatten_size (d q : Demand) (mem : q ∈ flattenNeeds d) :
-    GroundCheck.nodeCount q ≤ GroundCheck.nodeCount d := by
+mutual
+  /-- Only a descent into a record field consumes neutral-builder fuel.
+  Intersections are flattened before the descent; arrows are checked as units. -/
+  def depth {p : Polarity} : Ty Empty p → Nat
+    | .record rows => 1 + rowDepth rows
+    | .inter a b => max (depth a) (depth b)
+    | _ => 0
+  termination_by structural t => t
+
+  private def rowDepth {p : Polarity} : RecordTy Empty p → Nat
+    | .nil => 0
+    | .cons _ t rest => max (depth t) (rowDepth rest)
+  termination_by structural rows => rows
+end
+
+private theorem field_depth {p : Polarity} (rs : RecordTy Empty p) (label : Nat)
+    (t : Ty Empty p) (seen : fieldAt rs label = some t) : depth t ≤ rowDepth rs := by
+  revert label t
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ rows => ∀ label t, fieldAt rows label = some t →
+      depth t ≤ rowDepth rows) (t := rs)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p l t seen; simp [fieldAt] at seen
+  case cons =>
+    intro p label v tail _ ih l t seen
+    by_cases eq : label = l
+    · simp [fieldAt,eq] at seen
+      subst t
+      exact Nat.le_max_left _ _
+    · have rest := ih l t (by simpa [fieldAt,eq] using seen)
+      exact Nat.le_trans rest (Nat.le_max_right _ _)
+
+private theorem member_flatten_depth (d q : Demand) (mem : q ∈ flattenNeeds d) :
+    depth q ≤ depth d := by
   cases dd : d with
   | inter a b =>
     simp only [dd,flattenNeeds,List.mem_append] at mem
     rcases mem with l | r
-    · have less := member_flatten_size a q l
-      simp only [GroundCheck.nodeCount]
+    · have less := member_flatten_depth a q l
+      simp only [depth]
       omega
-    · have less := member_flatten_size b q r
-      simp only [GroundCheck.nodeCount]
+    · have less := member_flatten_depth b q r
+      simp only [depth]
       omega
   | any => simp [dd,flattenNeeds] at mem
   | _ =>
@@ -7126,12 +7159,12 @@ private theorem member_flatten_size (d q : Demand) (mem : q ∈ flattenNeeds d) 
 termination_by sizeOf d
 decreasing_by all_goals rw [dd] <;> simp_wf <;> omega
 
-private theorem child_size (d q : Demand) (label : Nat)
-    (seen : fieldNeeds label d = some q) : GroundCheck.nodeCount q < GroundCheck.nodeCount d := by
+private theorem child_depth (d q : Demand) (label : Nat)
+    (seen : fieldNeeds label d = some q) : depth q < depth d := by
   cases d <;> simp [fieldNeeds] at seen
   rename_i fields
-  have lt := GroundCheck.fieldNodeCount fields label q seen
-  simp only [GroundCheck.nodeCount]
+  have lt := field_depth fields label q seen
+  simp only [depth]
   omega
 
 private theorem fields_congr (a b : Nat → MonoTy) (ls : List Nat)
@@ -7144,11 +7177,11 @@ private theorem fields_congr (a b : Nat → MonoTy) (ls : List Nat)
     rw [seen key List.mem_cons_self, ih (fun i hi => seen i (List.mem_cons_of_mem _ hi))]
 
 /-- This argument concerns the actual neutral producer used by the old
-ground-call fallback, not a new recognition routine. After input demand
-size, further fuel cannot change its output. -/
+ground-call fallback. Past the maximum record depth in the demands,
+further fuel cannot change its output. -/
 theorem buildNeutral_stable (f : Nat) :
     ∀ g (ds : List Demand), 0 < f → 0 < g →
-      (∀ d ∈ ds, GroundCheck.nodeCount d + 1 < f ∧ GroundCheck.nodeCount d + 1 < g) →
+      (∀ d ∈ ds, depth d < f ∧ depth d < g) →
       buildNeutral f ds = buildNeutral g ds := by
   induction f using Nat.strongRecOn with
   | ind f ih =>
@@ -7168,17 +7201,19 @@ theorem buildNeutral_stable (f : Nat) :
           · simp only [ite_eq_left records,Ty.record.injEq]
             apply fields_congr
             intro label _
-            have len : ∀ v ∈ d::tail, ∃ old ∈ ds, GroundCheck.nodeCount v ≤ GroundCheck.nodeCount old := by
+            have len : ∀ v ∈ d::tail, ∃ old ∈ ds, depth v ≤ depth old := by
               intro v vm
               rw [←seen] at vm
               obtain ⟨old,mem,there⟩ := List.mem_flatMap.mp vm
-              exact ⟨old,mem,member_flatten_size old v there⟩
+              exact ⟨old,mem,member_flatten_depth old v there⟩
+            have recordDepth : 0 < depth d := by
+              cases hd : d <;> simp [hd,allRecords,depth] at records ⊢ <;> omega
             obtain ⟨origin,hm,rel⟩ := len d List.mem_cons_self
             obtain ⟨left,right⟩ := enough origin hm
             apply ih k (by omega) j _ (by omega) (by omega)
             intro q qm
             obtain ⟨v,vm,gets⟩ := List.mem_filterMap.mp qm
-            have smaller := child_size v q label gets
+            have smaller := child_depth v q label gets
             obtain ⟨parent,pm,above⟩ := len v vm
             obtain ⟨lo,hi⟩ := enough parent pm
             exact ⟨by omega,by omega⟩
@@ -7335,28 +7370,14 @@ private def rollShape {n : Nat} {e : Arcs n} {l : Ends n}
       intro f h
       rw [Sketch.eval,sub.stable _ h]⟩
 
-private def demandCut (ds : List Demand) : Nat := 2 + (ds.map GroundCheck.nodeCount).sum
-
-private theorem member_le_sum {A : Type} (f : A → Nat) (xs : List A) (x : A) (h : x ∈ xs) :
-    f x ≤ (xs.map f).sum := by
-  induction xs with
-  | nil => cases h
-  | cons i rest ih =>
-    rcases List.mem_cons.mp h with rfl | inTail
-    · simp
-    · have small := ih inTail
-      simp only [List.map_cons,List.sum_cons]
-      omega
+private def demandCut (ds : List Demand) : Nat := clearance NeutralMeasure.depth ds
 
 private theorem demandCut_pos (ds : List Demand) : 0 < demandCut ds := by
-  unfold demandCut
-  omega
+  simp [demandCut,clearance]
 
 private theorem demandCut_member (ds : List Demand) (d : Demand) (h : d ∈ ds) :
-    GroundCheck.nodeCount d + 1 < demandCut ds := by
-  have le := member_le_sum GroundCheck.nodeCount ds d h
-  unfold demandCut
-  omega
+    NeutralMeasure.depth d < demandCut ds :=
+  below_clearance NeutralMeasure.depth ds d h
 
 private theorem neutralCut_stable (ds : List Demand) (f : Nat) (enough : demandCut ds ≤ f) :
     buildNeutral f ds = buildNeutral (demandCut ds) ds := by
@@ -7374,7 +7395,8 @@ private def closeCertificate {n : Nat} {e : Arcs n} {l : Ends n}
   let ds := if (s.flatMap e).isEmpty then ends else PolarView.demandView cs.ty :: ends
   let last := demandCut ds
   let output := if ends.isEmpty then cs.ty else buildNeutral last ds
-  let cut := if ends.isEmpty then cs.cutoff+1 else max (cs.cutoff+1) last
+  let localCut := if (s.flatMap e).isEmpty then last else (last+1)/2
+  let cut := if ends.isEmpty then cs.cutoff+1 else max (cs.cutoff+1) localCut
   ⟨output,cut,by
     intro f enough
     have r₁ : cs.cutoff+1 ≤ f := by
@@ -7389,15 +7411,15 @@ private def closeCertificate {n : Nat} {e : Arcs n} {l : Ends n}
       rw [closedProofTree_split,pretty]
       by_cases empty : ends.isEmpty = true
       · simp [output,finish,ends,empty]
-      · have comp : max (cs.cutoff+1) last ≤ k+1 := by simpa [cut,empty] using enough
-        have r₂ := Nat.le_trans (Nat.le_max_right (cs.cutoff+1) last) comp
+      · have comp : max (cs.cutoff+1) localCut ≤ k+1 := by simpa [cut,empty] using enough
+        have r₂ := Nat.le_trans (Nat.le_max_right (cs.cutoff+1) localCut) comp
         by_cases terminal : (s.flatMap e).isEmpty = true
         · have ample : demandCut ends ≤ k+1 := by
-            simpa [last,ds,terminal] using r₂
+            simpa [localCut,last,ds,terminal] using r₂
           simpa [output,ds,last,finish,ends,empty,terminal] using neutralCut_stable ends _ ample
         · have ample : demandCut (PolarView.demandView cs.ty::ends) ≤ 2*k+4 := by
-            have known : demandCut (PolarView.demandView cs.ty::ends) ≤ k+1 := by
-              simpa [last,ds,terminal] using r₂
+            have known : (demandCut (PolarView.demandView cs.ty::ends)+1)/2 ≤ k+1 := by
+              simpa [localCut,last,ds,terminal] using r₂
             omega
           simpa [output,ds,last,finish,ends,empty,terminal] using
             neutralCut_stable (PolarView.demandView cs.ty::ends) _ ample⟩
