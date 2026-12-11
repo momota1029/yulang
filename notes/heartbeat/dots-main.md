@@ -3,9 +3,9 @@
 cycle: 774
 status: running
 started: 2026-12-11T21:30:00Z
-updated: 2026-12-11T21:30:00.694Z
-elapsed_min: 0.01
-activity: I-148〜153、前回の終了と固定状態を確認
+updated: 2026-12-11T21:40:00.647Z
+elapsed_min: 10.01
+activity: 未証明の循環も成分ごとに分ける候補を検証
 workspace: /tmp/dot-yulang-c774
 last_local_commit: none
-resume_hint: 実際に発行した制約の言語所属を優先。型付け可能で言語外となる対照を探し、残る固定試行の一般化を検証する。
+resume_hint: 独立な二循環には一律の深さで解が出ない手書き対照を Lean で確認。実発行行の読めない型付け可能例を並行調査。
