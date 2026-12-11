@@ -2153,3 +2153,305 @@ theorem self_application_has_finite_instance :
   exact Order.subtype_refl (.arrow .int .bool)
 
 end Yulang.Goal.LexicalWitness
+
+namespace Yulang.Goal.LexicalAllocation
+open Lexical ProjectionGraph
+
+def InWindow {n : Nat} (start width : Nat) (i : Fin n) : Prop :=
+  start ≤ i.val ∧ i.val < start + width
+
+structure ForestAt {n : Nat} (start width : Nat) (edges : List (Edge n)) : Prop where
+  endpoints : ∀ e ∈ edges, InWindow start width e.receiver ∧ InWindow start width e.payload
+  parent : ∀ e ∈ edges, ∀ f ∈ edges, e.payload = f.payload → e = f
+  rank : ∃ r : Fin n → Nat, ∀ e ∈ edges, r e.receiver < r e.payload
+
+private theorem empty {n : Nat} (start width : Nat) : ForestAt start width ([] : List (Edge n)) := by
+  exact ⟨by simp, by simp, ⟨fun _ => 0, by simp⟩⟩
+
+private theorem widen {n : Nat} {s w a b : Nat} {edges : List (Edge n)}
+    (h : ForestAt s w edges) (lo : a ≤ s) (hi : s+w ≤ a+b) : ForestAt a b edges := by
+  refine ⟨?_,h.parent,h.rank⟩
+  intro e used
+  obtain ⟨⟨l₁,h₁⟩,⟨l₂,h₂⟩⟩ := h.endpoints e used
+  exact ⟨⟨by omega,by omega⟩,⟨by omega,by omega⟩⟩
+
+private theorem append {n : Nat} {s a b : Nat} {l r : List (Edge n)}
+    (hl : ForestAt s a l) (hr : ForestAt (s+a) b r) :
+    ForestAt s (a+b) (l++r) := by
+  have left : ForestAt s (a+b) l := widen hl (by omega) (by omega)
+  have right : ForestAt s (a+b) r := widen hr (by omega) (by omega)
+  constructor
+  · intro e mem
+    rcases List.mem_append.mp mem with h | h
+    · exact left.endpoints e h
+    · exact right.endpoints e h
+  · intro e he f hf eq
+    rcases List.mem_append.mp he with el | er <;> rcases List.mem_append.mp hf with fl | fr
+    · exact hl.parent e el f fl eq
+    · have le := (hl.endpoints e el).2.2
+      have ge := (hr.endpoints f fr).2.1
+      have q := congrArg Fin.val eq
+      omega
+    · have ge := (hr.endpoints e er).2.1
+      have le := (hl.endpoints f fl).2.2
+      have q := congrArg Fin.val eq
+      omega
+    · exact hr.parent e er f fr eq
+  · obtain ⟨rl, pl⟩ := hl.rank
+    obtain ⟨rr, pr⟩ := hr.rank
+    refine ⟨fun i => if i.val < s+a then rl i else rr i, ?_⟩
+    intro e mem
+    rcases List.mem_append.mp mem with el | er
+    · obtain ⟨lhs,rhs⟩ := hl.endpoints e el
+      simp only [ite_eq_left lhs.2, ite_eq_left rhs.2]
+      exact pl e el
+    · obtain ⟨lhs,rhs⟩ := hr.endpoints e er
+      simp only [ite_eq_right (Nat.not_lt_of_ge lhs.1), ite_eq_right (Nat.not_lt_of_ge rhs.1)]
+      exact pr e er
+
+private theorem push {n : Nat} {s w label : Nat} {edges : List (Edge n)}
+    {parent child : Fin n} (old : ForestAt (s+1) w edges)
+    (receiver : InWindow (s+1) w parent) (result : child.val = s) :
+    ForestAt s (1+w) (⟨parent,label,child⟩ :: edges) := by
+  let wider : ForestAt s (1+w) edges := widen old (by omega) (by omega)
+  have fresh : ∀ e ∈ edges, e.payload ≠ child := by
+    intro e he eq
+    have prev := (old.endpoints e he).2.1
+    have q := congrArg Fin.val eq
+    omega
+  have notParent : parent ≠ child := by
+    intro eq
+    have prev := receiver.1
+    have q := congrArg Fin.val eq
+    omega
+  constructor
+  · intro e he
+    rcases List.mem_cons.mp he with rfl | later
+    · change InWindow s (1+w) parent ∧ InWindow s (1+w) child
+      exact ⟨⟨by have h := receiver.1; omega,by have h := receiver.2; omega⟩,
+        ⟨by omega,by omega⟩⟩
+    · exact wider.endpoints e later
+  · intro e he f hf eq
+    rcases List.mem_cons.mp he with rfl | h <;> rcases List.mem_cons.mp hf with rfl | k
+    · rfl
+    · exact False.elim (fresh f k eq.symm)
+    · exact False.elim (fresh e h eq)
+    · exact old.parent e h f k eq
+  · obtain ⟨r, ranks⟩ := old.rank
+    refine ⟨fun i => if i = child then r parent + 1 else r i, ?_⟩
+    intro e he
+    rcases List.mem_cons.mp he with rfl | later
+    · change (if parent = child then _ else _) < (if child = child then _ else _)
+      simp [notParent]
+    · have hrec : e.receiver ≠ child := by
+        intro eq
+        have ge := (old.endpoints e later).1.1
+        have q := congrArg Fin.val eq
+        omega
+      simp only [ite_eq_right hrec, ite_eq_right (fresh e later)]
+      exact ranks e later
+
+private def BoundEdges {n : Nat} (xs : List (Bound (Fin n))) : List (Edge n) :=
+  xs.filterMap ProjectionGraph.decode
+
+private structure PacketAt {n : Nat} (s w : Nat) (packet : Packet n) : Prop where
+  key : ∀ i, packet.body = .param i → InWindow s w i
+  forest : ForestAt s w (BoundEdges packet.bounds)
+
+private theorem renamed_key {n : Nat} (sig : Signature) (s : Nat)
+    (h : s+sig.parameters ≤ n) {i : Fin n}
+    (eq : renamedSignature sig s h = .param i) : InWindow s sig.parameters i := by
+  unfold renamedSignature at eq
+  cases b : sig.body <;> simp [b,AnnotationTy.toTy,Ty.subst] at eq
+  subst i
+  rename_i q
+  exact ⟨by simp, by have lt := q.isLt; dsimp; omega⟩
+
+private theorem project_at {n : Nat} {s w label : Nat} {source : Packet n} {result : Fin n}
+    (small : result.val = s) (h : PacketAt (s+1) w source) :
+    PacketAt s (1+w) (projection label result source) := by
+  refine ⟨?_,?_⟩
+  · intro i eq
+    change Ty.param (p := .producer) result = Ty.param i at eq
+    cases eq
+    exact ⟨by omega,by omega⟩
+  · cases b : source.body <;> simp [projection,BoundEdges,ProjectionGraph.decode,b]
+    all_goals first
+      | apply push h.forest (h.key _ b) small
+      | exact widen h.forest (by omega) (by omega)
+
+private theorem bind_call_at {n : Nat} {s w : Nat} {func : Packet n} {input output : Fin n}
+    {bs : List (Bound (Fin n))} {ns : List (Need n)}
+    (key : InWindow s w output)
+    (h : ForestAt s w (BoundEdges func.bounds ++ BoundEdges bs)) :
+    PacketAt s w (call func input output bs ns) := by
+  refine ⟨?_,?_⟩
+  · intro i same
+    change Ty.param (p := .producer) output = Ty.param i at same
+    cases same
+    exact key
+  · simpa [call,BoundEdges,ProjectionGraph.decode,List.filterMap_append] using h
+
+/-- The plain lexical emitter allocates each decoded projection result
+at a fresh site. Its parent's parameter lies in the already-emitted receiver;
+a rank follows that allocation event order, not the numeric slot order. -/
+private theorem packet_at (env : Env) (bank n : Nat)
+    (enough : ∀ sig ∈ env.locals, sig.parameters ≤ bank) (expr : Expr) :
+    ∀ depth start packet, emit env.locals bank n depth start expr = some packet →
+      PacketAt start (slots bank expr) packet := by
+  apply Expr.rec
+    (motive_1 := fun e => ∀ depth start packet, emit env.locals bank n depth start e = some packet →
+      PacketAt start (slots bank e) packet)
+    (motive_2 := fun fields => ∀ depth start row, emitRow env.locals bank n depth start fields = some row →
+      ForestAt start (slotsRow bank fields) (BoundEdges row.bounds))
+    (motive_3 := fun _ => True)
+    (motive_4 := fun pair => ∀ depth start packet, emit env.locals bank n depth start pair.2 = some packet →
+      PacketAt start (slots bank pair.2) packet)
+    (motive_5 := fun _ => True) (t := expr)
+  all_goals try (intros; exact True.intro)
+  case lit =>
+    intro v depth start packet found
+    simp [emit] at found
+    subst packet
+    refine ⟨?_, empty _ _⟩
+    intro i h
+    cases v <;> simp [Intro.literalBody] at h
+  case var =>
+    intro i depth start packet found
+    by_cases bound : i < depth
+    · by_cases room : start < n
+      · simp [emit,bound,room] at found
+        subst packet
+        refine ⟨?_,empty _ _⟩
+        intro j eq
+        cases eq
+        exact ⟨Nat.le_refl _,by have k := Nat.le_max_left 1 bank; simp only [slots]; omega⟩
+      · simp [emit,bound,room] at found
+    · cases sign : env.locals[i-depth]? with
+      | none => simp [emit,bound,sign] at found
+      | some sig =>
+        by_cases room : start+sig.parameters ≤ n
+        · simp [emit,bound,sign,room] at found
+          subst packet
+          refine ⟨?_,empty _ _⟩
+          intro j eq
+          obtain ⟨lo,hi⟩ := renamed_key sig start room eq
+          have before := enough sig (List.mem_of_getElem? sign)
+          have cap := Nat.le_max_right 1 bank
+          exact ⟨lo,by simp only [slots]; omega⟩
+        · simp [emit,bound,sign,room] at found
+  case lam =>
+    intro body ih depth start packet found
+    cases sub : emit env.locals bank n (depth+1) start body with
+    | none => simp [emit,sub] at found
+    | some inner =>
+      simp [emit,sub] at found
+      subst packet
+      exact ⟨by simp, (ih _ _ _ sub).forest⟩
+  case field =>
+    intro source label ih depth start packet found
+    by_cases room : start<n
+    · cases sub : emit env.locals bank n depth (start+1) source with
+      | none => simp [emit,room,sub] at found
+      | some prior =>
+        simp [emit,room,sub] at found
+        subst packet
+        exact project_at rfl (ih _ _ _ sub)
+    · simp [emit,room] at found
+  case app =>
+    intro fn arg fi ai depth start packet found
+    by_cases skip : unsupportedArg depth arg = true
+    · simp [emit,skip] at found
+    · by_cases room : start+1<n
+      · let input : Fin n := ⟨start,by omega⟩
+        let output : Fin n := ⟨start+1,room⟩
+        have out : InWindow start (slots bank (.app fn arg)) output := by
+          change start ≤ start+1 ∧ start+1 < start+(2+slots bank fn+slots bank arg)
+          omega
+        cases head : emit env.locals bank n depth (start+2) fn with
+        | none => simp [emit,skip,room,head] at found
+        | some f =>
+          have ff := (fi _ _ _ head).forest
+          cases mode : localPath depth arg with
+          | some i =>
+            have same : call f input output [] [(i,FieldDemand.pull arg (.param input))] = packet := by
+              simpa [emit,skip,room,head,mode,input,output] using found
+            subst packet
+            apply bind_call_at out
+            simp [BoundEdges]
+            exact widen ff (by omega) (by simp only [slots]; omega)
+          | none =>
+            cases tail : emit env.locals bank n depth (start+2+slots bank fn) arg with
+            | none => simp [emit,skip,room,head,mode,tail] at found
+            | some ar =>
+              have same : call f input output (.accepts ar.body (.param input)::ar.bounds) ar.needs = packet := by
+                simpa [emit,skip,room,head,mode,tail,input,output] using found
+              subst packet
+              apply bind_call_at out
+              have total := append ff (ai _ _ _ tail).forest
+              simp [BoundEdges] at total ⊢
+              exact widen total (by omega) (by simp only [slots]; omega)
+      · simp [emit,skip,room] at found
+  case record =>
+    intro fields ih depth start packet found
+    cases rowBuilt : emitRow env.locals bank n depth start fields with
+    | none => simp [emit,rowBuilt] at found
+    | some row =>
+      simp [emit,rowBuilt] at found
+      subst packet
+      exact ⟨by simp [RowPacket.asValue],ih _ _ _ rowBuilt⟩
+  case nil =>
+    intro depth start row found
+    simp [emitRow] at found
+    subst row
+    exact empty _ _
+  case cons =>
+    intro field tail hi ti depth start row found
+    rcases field with ⟨label,expr⟩
+    cases head : emit env.locals bank n depth start expr with
+    | none => simp [emitRow,head] at found
+    | some prior =>
+      cases rest : emitRow env.locals bank n depth (start+slots bank expr) tail with
+      | none => simp [emitRow,head,rest] at found
+      | some rs =>
+        simp [emitRow,head,rest] at found
+        subst row
+        simpa [slotsRow,rowCons,BoundEdges,List.filterMap_append] using
+          append (hi _ _ _ head).forest (ti _ _ _ rest)
+  case mk => intro label e ih; exact ih
+  all_goals intros; simp [emit] at *
+
+theorem emit_forest (env : Env) (bank n : Nat)
+    (enough : ∀ sig ∈ env.locals, sig.parameters ≤ bank)
+    (expr : Expr) (depth start : Nat) (packet : Packet n)
+    (built : emit env.locals bank n depth start expr = some packet) :
+    ForestAt start (slots bank expr) (packet.bounds.filterMap ProjectionGraph.decode) :=
+  (packet_at env bank n enough expr depth start packet built).forest
+
+/-- The equation concerns the real emitted, closed source scheme.
+No candidate, successful solver run, or well-typedness premise is used. -/
+theorem generateCore_forest (env : Env) (expr : Expr) (s : Scheme)
+    (built : generateCore env expr = some s) :
+    ForestAt 0 s.parameters (s.bounds.filterMap ProjectionGraph.decode) := by
+  let bank := Intro.signatureCapacity env.locals
+  let n := slots bank expr
+  cases got : emit env.locals bank n 0 0 expr with
+  | none => simp [generateCore,bank,n,got] at built
+  | some pack =>
+    by_cases closed : pack.needs.isEmpty = true
+    · simp [generateCore,bank,n,got,closed] at built
+      subst s
+      exact emit_forest env bank n Intro.le_signatureCapacity expr 0 0 pack got
+    · simp [generateCore,bank,n,got,closed] at built
+
+
+/-- Plain lexical source packets satisfy the structural premise upstream of
+the size proof. A captured or relocated packet requires its own proof. -/
+theorem generateCore_projection_words (env : Env) (expr : Expr) (s : Scheme)
+    (built : generateCore env expr = some s) :
+    ∃ words, RankedProjection.Written (s.bounds.filterMap ProjectionGraph.decode) words := by
+  have graph := generateCore_forest env expr s built
+  obtain ⟨r,ordered⟩ := graph.rank
+  exact RankedProjection.words_of_single_parent _ graph.parent r ordered
+
+end Yulang.Goal.LexicalAllocation

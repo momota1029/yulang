@@ -9373,3 +9373,886 @@ theorem prepare_equisatisfiable (s out : Scheme) (prepared : prepare s = some ou
 
 end SignedPaths
 end Yulang.Goal.ProjectionGraph
+
+namespace Yulang.Goal.ProjectionGraph.RankedProjection
+abbrev Word := Nat × List Nat
+def extend (w : Word) (l : Nat) : Word := (w.1,w.2 ++ [l])
+
+def Written {n : Nat} (es : List (Edge n)) (w : Fin n → Word) : Prop :=
+  ∀ e ∈ es, w e.payload = extend (w e.receiver) e.label
+
+def Preserves {n : Nat} (p : Partition n) (w : Fin n → Word) : Prop :=
+  p.size = n ∧ ∀ i, w (p.rep i) = w i
+
+private def redirect {n : Nat} (p : Partition n) (drop stay : Fin n) : Partition n :=
+  p.map fun i => if i = drop then stay else i
+
+private theorem redirect_read {n : Nat} (p : Partition n) (sz : p.size = n)
+    (drop stay i : Fin n) :
+    (redirect p drop stay).rep i = if p.rep i = drop then stay else p.rep i := by
+  have v : i.val < p.size := by simp [sz]
+  unfold Partition.rep
+  simp [redirect,Array.getD,v]
+
+private theorem preserves_redirect {n : Nat} (p : Partition n) (w : Fin n → Word)
+    (h : Preserves p w) (drop stay : Fin n) (same : w stay = w drop) :
+    Preserves (redirect p drop stay) w := by
+  refine ⟨by simp [redirect,h.1],?_⟩
+  intro i
+  rw [redirect_read p h.1]
+  split
+  · rename_i eq
+    rw [same,←eq,h.2]
+  · exact h.2 i
+
+private theorem preserves_merge {n : Nat} (p : Partition n) (w : Fin n → Word)
+    (h : Preserves p w) (i j : Fin n) (same : w i = w j) :
+    Preserves (merge p i j) w := by
+  have same' : w (p.rep i)=w (p.rep j) := by rw [h.2,h.2,same]
+  unfold merge
+  dsimp only
+  split
+  · exact h
+  split
+  · exact preserves_redirect p w h _ _ same'
+  · exact preserves_redirect p w h _ _ same'.symm
+
+private theorem preserves_agree {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (laws : Written es w) (p : Partition n) (h : Preserves p w)
+    (a b : Edge n) (ha : a ∈ es) (hb : b ∈ es) :
+    Preserves (agree p a b) w := by
+  unfold agree
+  split
+  · rename_i ready
+    obtain ⟨lab,receivers⟩ := Bool.and_eq_true_iff.mp ready
+    have hl : a.label = b.label := beq_iff_eq.mp lab
+    have he : p.rep a.receiver = p.rep b.receiver := beq_iff_eq.mp receivers
+    have hu : w a.receiver = w b.receiver := by rw [← h.2 a.receiver,← h.2 b.receiver,he]
+    exact preserves_merge p w h _ _ (by rw [laws a ha,laws b hb,hu,hl])
+  · exact h
+
+private theorem preserves_fold {n : Nat} {A : Type} (p : Partition n) (w : Fin n → Word)
+    (step : Partition n → A → Partition n) (xs : List A)
+    (holds : ∀ r, Preserves r w → ∀ x ∈ xs, Preserves (step r x) w)
+    (hp : Preserves p w) : Preserves (xs.foldl step p) w := by
+  induction xs generalizing p with
+  | nil => exact hp
+  | cons a tail ih =>
+    exact ih (step p a) (fun r hr x hx => holds r hr x (List.mem_cons_of_mem a hx))
+      (holds p hp a List.mem_cons_self)
+
+private theorem preserves_round {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (laws : Written es w) (p : Partition n) (h : Preserves p w) :
+    Preserves (round es p) w := by
+  unfold round
+  exact preserves_fold p w _ es
+    (fun r hr a ha => preserves_fold r w _ es
+      (fun q hq b hb => preserves_agree es w laws q hq a b ha hb) hr) h
+
+theorem preserves_saturation {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (laws : Written es w) (p : Partition n) (h : Preserves p w) (fuel : Nat) :
+    Preserves (saturate es fuel p) w := by
+  induction fuel generalizing p with
+  | zero => exact h
+  | succ k ih =>
+    unfold saturate
+    dsimp only
+    split
+    · exact h
+    · exact ih _ (preserves_round es w laws p h)
+
+theorem written_relabel {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (laws : Written es w) (p : Partition n) (h : Preserves p w) :
+    Written ((es.map (relabel p)).eraseDups) w := by
+  intro e mem
+  obtain ⟨x,hx,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp mem)
+  change w (p.rep x.payload) = extend (w (p.rep x.receiver)) x.label
+  rw [h.2,h.2,laws x hx]
+
+theorem relabeled_keeps_words {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (laws : Written es w) :
+    Written ((es.map (relabel (saturate es n (identity n)))).eraseDups) w :=
+  written_relabel es w laws _ (preserves_saturation es w laws _ (by
+    constructor
+    · simp [identity]
+    · intro i
+      simp [identity,Partition.rep,Array.getD]) n)
+
+inductive Walk {n : Nat} (edges : List (Edge n)) : Fin n → List Nat → Fin n → Prop where
+  | nil (i) : Walk edges i [] i
+  | step {i k j : Fin n} {l : Nat} {ls : List Nat}
+      (edge : (⟨i,l,k⟩ : Edge n) ∈ edges) (tail : Walk edges k ls j) :
+      Walk edges i (l::ls) j
+
+theorem walk_words {n : Nat} {es : List (Edge n)} {w : Fin n → Word} (h : Written es w)
+    {i j : Fin n} {ls : List Nat} (walk : Walk es i ls j) :
+    w j = ((w i).1,(w i).2++ls) := by
+  induction walk with
+  | nil => simp
+  | step edge _ ih =>
+    rw [ih,h _ edge]
+    simp [extend,List.append_assoc]
+
+theorem walks_same_word {n : Nat} {es : List (Edge n)} {w : Fin n → Word} (h : Written es w)
+    {i j : Fin n} {a b : List Nat} (one : Walk es i a j) (two : Walk es i b j) : a = b := by
+  have hA := walk_words h one
+  have hB := walk_words h two
+  rw [hA] at hB
+  exact List.append_inj_right (congrArg Prod.snd hB) rfl
+
+theorem walk_has_no_cycle {n : Nat} {es : List (Edge n)} {w : Fin n → Word} (h : Written es w)
+    {i : Fin n} {a : List Nat} (loop : Walk es i a i) : a = [] :=
+  walks_same_word h loop (.nil i)
+
+end Yulang.Goal.ProjectionGraph.RankedProjection
+
+namespace Yulang.Goal.ProjectionGraph.RankedProjection
+
+/-- A predecessor table with a decreasing rank computes the word at a node.
+The necessary syntax proof has to establish these parent/rank hypotheses
+for actual emitted rows, rather than assuming them from the test corpus. -/
+def ancestorWord {n : Nat} (parents : Fin n → Option (Edge n)) (rank : Fin n → Nat)
+    (earlier : ∀ i e, parents i = some e → rank e.receiver < rank i) (i : Fin n) : Word :=
+  match _chosen : parents i with
+  | none => (i.val,[])
+  | some e => extend (ancestorWord parents rank earlier e.receiver) e.label
+termination_by rank i
+decreasing_by exact earlier i e _chosen
+
+theorem word_of_ranked_predecessor {n : Nat} (es : List (Edge n))
+    (parents : Fin n → Option (Edge n)) (rank : Fin n → Nat)
+    (earlier : ∀ i e, parents i = some e → rank e.receiver < rank i)
+    (registered : ∀ e ∈ es, parents e.payload = some e) :
+    Written es (ancestorWord parents rank earlier) := by
+  intro e mem
+  rw [ancestorWord,registered e mem]
+
+theorem different_labels_disjoint {n : Nat} {es : List (Edge n)} {w : Fin n → Word}
+    (h : Written es w) {root sa sb endpt : Fin n} {l r : Nat} {a b : List Nat}
+    (edgeA : (⟨root,l,sa⟩ : Edge n) ∈ es) (edgeB : (⟨root,r,sb⟩ : Edge n) ∈ es)
+    (apart : l ≠ r) (left : Walk es sa a endpt) (right : Walk es sb b endpt) :
+    False := by
+  have same := walks_same_word h (.step edgeA left) (.step edgeB right)
+  exact apart (List.cons.inj same).1
+
+theorem branch_not_root {n : Nat} {es : List (Edge n)} {w : Fin n → Word}
+    (h : Written es w) {root child : Fin n} {l : Nat} {a : List Nat}
+    (edge : (⟨root,l,child⟩ : Edge n) ∈ es) (tail : Walk es child a root) : False := by
+  have same := walk_has_no_cycle h (.step edge tail)
+  cases same
+
+end Yulang.Goal.ProjectionGraph.RankedProjection
+
+namespace Yulang.Goal.ProjectionGraph.RankedProjection
+
+/-- The rank only has to follow allocation events. The numerical order of
+slot names is irrelevant. A projection payload has exactly one author. -/
+theorem words_of_single_parent {n : Nat} (es : List (Edge n))
+    (unique : ∀ e ∈ es, ∀ f ∈ es, e.payload = f.payload → e = f)
+    (rank : Fin n → Nat) (earlier : ∀ e ∈ es, rank e.receiver < rank e.payload) :
+    ∃ w, Written es w := by
+  classical
+  let parent (i : Fin n) : Option (Edge n) :=
+    if h : ∃ e ∈ es, e.payload = i then some (Classical.choose h) else none
+  have before : ∀ i e, parent i = some e → rank e.receiver < rank i := by
+    intro i e hs
+    unfold parent at hs
+    split at hs
+    · rename_i h
+      have eq := Option.some.inj hs
+      subst e
+      have both := Classical.choose_spec h
+      exact Nat.lt_of_lt_of_eq (earlier _ both.1) (congrArg rank both.2)
+    · simp at hs
+  refine ⟨ancestorWord parent rank before,word_of_ranked_predecessor es parent rank before ?_⟩
+  intro e mem
+  have present : ∃ f ∈ es, f.payload = e.payload := ⟨e,mem,rfl⟩
+  have both := Classical.choose_spec present
+  have same := unique _ both.1 e mem both.2
+  simp [parent,present,same]
+
+end Yulang.Goal.ProjectionGraph.RankedProjection
+
+namespace Yulang.Goal.ProjectionGraph.CertifiedExpansion
+open RankedProjection
+
+private theorem plan_member {n : Nat} {es : List (Edge n)} {i : Fin n} {e : Edge n}
+    (mem : e ∈ plan es i) : e ∈ es ∧ e.receiver = i := by
+  have h := List.mem_filter.mp (List.mem_eraseDups.mp mem)
+  exact ⟨h.1,beq_iff_eq.mp h.2⟩
+
+private theorem distinctLabelPlan {n : Nat} (l : List (Edge n))
+    (identifies : ∀ e ∈ l, ∀ f ∈ l, e.label = f.label → e = f) :
+    (l.eraseDups.map Edge.label).Nodup :=
+  match l with
+  | [] => by simp
+  | e::tail => by
+    rw [List.eraseDups_cons,List.map_cons,List.nodup_cons]
+    constructor
+    · intro repeated
+      obtain ⟨f,fm,eq⟩ := List.mem_map.mp repeated
+      obtain ⟨fm,notEq⟩ := List.mem_filter.mp (List.mem_eraseDups.mp fm)
+      have same := identifies e List.mem_cons_self f (List.mem_cons_of_mem _ fm) eq.symm
+      subst f
+      simp at notEq
+    · exact distinctLabelPlan _ (fun x hx y hy rel =>
+        identifies x (List.mem_cons_of_mem _ (List.mem_filter.mp hx).1)
+          y (List.mem_cons_of_mem _ (List.mem_filter.mp hy).1) rel)
+termination_by l.length
+decreasing_by
+  have k := List.length_filter_le (l := tail) (p := fun f => !f == e)
+  simp only [List.length_cons]
+  omega
+
+private theorem plan_labels_nodup {n : Nat} {es : List (Edge n)}
+    (fits : consistent es = true) (i : Fin n) :
+    ((plan es i).map Edge.label).Nodup := by
+  unfold plan
+  apply distinctLabelPlan
+  intro e he f hf labs
+  obtain ⟨em,er⟩ := List.mem_filter.mp he
+  obtain ⟨fm,fr⟩ := List.mem_filter.mp hf
+  have sameReceiver : e.receiver = f.receiver := (beq_iff_eq.mp er).trans (beq_iff_eq.mp fr).symm
+  have payload := consistent_eq fits em fm sameReceiver labs
+  cases e
+  cases f
+  simp_all
+
+def OriginPaths {n : Nat} (es : List (Edge n)) (i : Fin n) (ls : List (Fin n)) : Prop :=
+  ∀ j ∈ ls, ∃ path, Walk es i path j
+
+def MemoPaths {n : Nat} (es : List (Edge n)) {w : Fin n → Nat} (m : CertMemo n w) : Prop :=
+  ∀ i c, m.find i = some c → ∃ ls, c.origins = some ls ∧ OriginPaths es i ls
+
+private abbrev ReadChild {n : Nat} {w : Fin n → Nat} (m : CertMemo n w) (e : Edge n) :=
+  (m.find e.payload).map (fun c => (e.label,c))
+
+private theorem receives_children {n : Nat} {w : Fin n → Nat} (m : CertMemo n w)
+    (l : List (Edge n)) (fs : List (Nat × Certified n w))
+    (read : l.mapM (ReadChild m) = some fs) :
+    ∀ e ∈ l, ∃ c, m.find e.payload = some c := by
+  induction l generalizing fs with
+  | nil => simp
+  | cons h tail ih =>
+    cases gets : m.find h.payload with
+    | none => simp [List.mapM_cons,ReadChild,gets] at read
+    | some c =>
+      cases later : tail.mapM (ReadChild m) with
+      | none => simp [List.mapM_cons,ReadChild,gets,later] at read
+      | some rs =>
+        intro e he
+        rcases List.mem_cons.mp he with rfl | mem
+        · exact ⟨c,gets⟩
+        · exact ih rs later _ mem
+
+private theorem gather_paths {n : Nat} {w : Fin n → Nat} {es : List (Edge n)}
+    (words : Fin n → Word) (written : Written es words) (m : CertMemo n w) (good : MemoPaths es m)
+    (i : Fin n) (l : List (Edge n))
+    (used : ∀ e ∈ l, e ∈ es ∧ e.receiver = i)
+    (distinct : (l.map Edge.label).Nodup)
+    (ready : ∀ e ∈ l, ∃ c, m.find e.payload = some c) :
+    ∃ fs ls, l.mapM (ReadChild m) = some fs ∧ allOrigins fs = some ls ∧
+      ls.Nodup ∧ i ∉ ls ∧
+      ∀ j ∈ ls, ∃ e ∈ l, ∃ path, Walk es e.payload path j := by
+  induction l with
+  | nil => exact ⟨[],[], rfl, rfl, by simp, by simp, by simp⟩
+  | cons e tail ih =>
+    obtain ⟨c,head⟩ := ready e List.mem_cons_self
+    obtain ⟨orig,picked,paths⟩ := good e.payload c head
+    have em := used e List.mem_cons_self
+    have eKey : (⟨i,e.label,e.payload⟩ : Edge n) = e := by
+      cases e
+      congr 1
+      exact em.2.symm
+    have newUsed : ∀ f ∈ tail, f ∈ es ∧ f.receiver = i :=
+      fun f hf => used f (List.mem_cons_of_mem _ hf)
+    obtain ⟨different,tailUnique⟩ := List.nodup_cons.mp distinct
+    obtain ⟨rs,ls,tailRead,tailOrigins,nodup,avoids,fromTail⟩ :=
+      ih newUsed tailUnique (fun f hf => ready f (List.mem_cons_of_mem _ hf))
+    refine ⟨(e.label,c)::rs,orig++ls,?_,?_,?_,?_,?_⟩
+    · simp [List.mapM_cons,ReadChild,head,tailRead]
+    · change ((do
+        let xs ← ((e.label,c)::rs).mapM (fun f => f.2.origins)
+        pure xs.flatten) : Option (List (Fin n))) = some (orig++ls)
+      simp only [List.mapM_cons,picked]
+      cases rr : rs.mapM (fun f => f.2.origins) with
+      | none => simp [allOrigins,rr] at tailOrigins
+      | some raw =>
+        have eq : raw.flatten = ls := by simpa [allOrigins,rr] using tailOrigins
+        simp [eq]
+    · refine List.nodup_append.mpr ⟨(c.sound orig picked).1,nodup,?_⟩
+      intro j hj k hk together
+      subst k
+      obtain ⟨p,path⟩ := paths j hj
+      obtain ⟨f,ft,q,tailPath⟩ := fromTail j hk
+      have inf := newUsed f ft
+      have fKey : (⟨i,f.label,f.payload⟩ : Edge n) = f := by
+        cases f
+        congr 1
+        exact inf.2.symm
+      have apart : e.label ≠ f.label := by
+        intro eq
+        exact different (eq ▸ List.mem_map_of_mem ft)
+      exact different_labels_disjoint written (eKey ▸ em.1) (fKey ▸ inf.1) apart path tailPath
+    · intro same
+      rcases List.mem_append.mp same with belongs | belongs
+      · obtain ⟨p,path⟩ := paths i belongs
+        exact branch_not_root written (eKey ▸ em.1) path
+      · exact avoids belongs
+    · intro j hj
+      rcases List.mem_append.mp hj with front | rest
+      · obtain ⟨path,trace⟩ := paths j front
+        exact ⟨e,List.mem_cons_self,path,trace⟩
+      · obtain ⟨f,fm,path,trace⟩ := fromTail j rest
+        exact ⟨f,List.mem_cons_of_mem _ fm,path,trace⟩
+
+/-- Once its distinct labeled children have entries, the certified builder
+for a path-ranked graph succeeds with real origins, without the legacy
+constant cost guard. Every charged slot lies on one of its written paths. -/
+theorem certNext_path_ready {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written es words) (checks : consistent es = true)
+    (m : CertMemo n (itWeight es seed)) (good : MemoPaths es m) (i : Fin n)
+    (ready : ∀ e ∈ plan es i, ∃ c, m.find e.payload = some c) :
+    ∃ c ls, certNext es seed m i = some c ∧ c.origins = some ls ∧ OriginPaths es i ls := by
+  cases eq : plan es i with
+  | nil =>
+    refine ⟨baseCert es seed i eq,[i],?_,rfl,?_⟩
+    · unfold certNext
+      split
+      · rfl
+      · rename_i hd tl no
+        have impossible := eq.symm.trans no
+        contradiction
+    · intro j hj
+      have same : j = i := by simpa using hj
+      subst j
+      exact ⟨[],Walk.nil i⟩
+  | cons e tail =>
+    have fits : ∀ f ∈ e::tail, f ∈ es ∧ f.receiver = i :=
+      fun f hf => plan_member (eq ▸ hf)
+    have different : ((e::tail).map Edge.label).Nodup := eq ▸ plan_labels_nodup checks i
+    obtain ⟨fs,ls,read,origins,nd,notSelf,children⟩ :=
+      gather_paths words written m good i (e::tail) fits different (fun f hf => ready f (eq ▸ hf))
+    have goodJoin : (i::ls).Nodup := List.nodup_cons.mpr ⟨notSelf,nd⟩
+    have count : itWeight es seed i = 2+fs.length := by
+      calc
+        itWeight es seed i = 2+(e::tail).length := by rw [itWeight,eq]
+        _ = 2+fs.length := congrArg (2+·) (option_map_len _ _ _ read).symm
+    let c : Certified n (itWeight es seed) :=
+      ⟨Sized.record (certEntries fs), (joinedOrigins fs i count).val, (joinedOrigins fs i count).property⟩
+    have joined (count : itWeight es seed i = 2+fs.length) :
+        (joinedOrigins fs i count).val = some (i::ls) := by
+      unfold joinedOrigins
+      split
+      · rename_i no
+        rw [origins] at no
+        contradiction
+      · rename_i zs yes
+        have same := Option.some.inj (yes.symm.trans origins)
+        subst zs
+        split
+        · rfl
+        · contradiction
+    have origin : c.origins = some (i::ls) := joined count
+    refine ⟨c,i::ls,?_,origin,?_⟩
+    · change (e::tail).mapM (fun x => (m.find x.payload).map (fun t => (x.label,t))) = some fs at read
+      unfold certNext
+      split
+      · rename_i no
+        have impossible := eq.symm.trans no
+        contradiction
+      · rename_i x xs yes
+        have same := eq.symm.trans yes
+        cases same
+        split
+        · rename_i no
+          rw [read] at no
+          contradiction
+        · rename_i out got
+          have identical := Option.some.inj (got.symm.trans read)
+          subst out
+          dsimp only
+          have filled : (joinedOrigins fs i count).val.isSome = true := by rw [joined count]; rfl
+          split
+          · rfl
+          · rename_i no
+            exact False.elim (no (Bool.or_eq_true_iff.mpr (.inr filled)))
+    · intro j hj
+      rcases List.mem_cons.mp hj with same | rest
+      · subst j
+        exact ⟨[],Walk.nil i⟩
+      · obtain ⟨f,fm,path,trace⟩ := children j rest
+        have recv := (fits f fm).2
+        have step : (⟨i,f.label,f.payload⟩ : Edge n) ∈ es := by
+          rw [←recv]
+          cases f
+          exact (fits _ fm).1
+        exact ⟨f.label::path, Walk.step step trace⟩
+
+end Yulang.Goal.ProjectionGraph.CertifiedExpansion
+
+namespace Yulang.Goal.ProjectionGraph.SaturationProof
+
+def WellFormed {n : Nat} (p : Partition n) : Prop :=
+  p.size = n ∧ ∀ i, p.rep (p.rep i) = p.rep i
+
+structure Step {n : Nat} (p q : Partition n) : Prop where
+  well : WellFormed q
+  retained : ∀ i, q.rep i = i → p.rep i = i
+  exact : (∀ i, p.rep i = i → q.rep i = i) → q = p
+
+private theorem reflStep {n : Nat} {p : Partition n} (wf : WellFormed p) : Step p p :=
+  ⟨wf,fun _ h => h,fun _ => rfl⟩
+
+private theorem Step.trans {n : Nat} {p q r : Partition n}
+    (pq : Step p q) (qr : Step q r) : Step p r := by
+  refine ⟨qr.well, fun i h => pq.retained i (qr.retained i h),?_⟩
+  intro all
+  have e₁ : q = p := pq.exact (fun i hi => qr.retained i (all i hi))
+  have e₂ : r = q := qr.exact (fun i hi => all i (pq.retained i hi))
+  exact e₂.trans e₁
+
+private def redirect {n : Nat} (p : Partition n) (discard keep : Fin n) : Partition n :=
+  p.map fun i => if i = discard then keep else i
+
+private theorem redirect_rep {n : Nat} (p : Partition n) (sz : p.size = n)
+    (discard keep i : Fin n) :
+    (redirect p discard keep).rep i = if p.rep i = discard then keep else p.rep i := by
+  have hi : i.val < p.size := by simp [sz]
+  simp [redirect,Partition.rep,Array.getD,hi]
+
+private theorem redirect_step {n : Nat} {p : Partition n} (wf : WellFormed p)
+    {discard keep : Fin n} (dd : p.rep discard = discard) (kk : p.rep keep = keep)
+    (apart : keep ≠ discard) : Step p (redirect p discard keep) := by
+  have atKeep : (redirect p discard keep).rep keep = keep := by
+    rw [redirect_rep p wf.1,kk]
+    simp [apart]
+  constructor
+  · refine ⟨by simp [redirect,wf.1],?_⟩
+    intro i
+    by_cases which : p.rep i = discard
+    · have eq : (redirect p discard keep).rep i = keep := by simp [redirect_rep p wf.1,which]
+      rw [eq,atKeep]
+    · have eq : (redirect p discard keep).rep i = p.rep i := by simp [redirect_rep p wf.1,which]
+      rw [eq,redirect_rep p wf.1,wf.2 i]
+      simp [which]
+  · intro i fixed
+    rw [redirect_rep p wf.1] at fixed
+    by_cases which : p.rep i = discard
+    · have eq : keep=i := by simpa [which] using fixed
+      subst i
+      exact kk
+    · simpa [which] using fixed
+  · intro everything
+    have clash := everything discard dd
+    rw [redirect_rep p wf.1,dd] at clash
+    simp at clash
+    exact False.elim (apart clash)
+
+private theorem merge_step {n : Nat} {p : Partition n} (wf : WellFormed p)
+    (i j : Fin n) : Step p (merge p i j) := by
+  unfold merge
+  dsimp only
+  split
+  · exact reflStep wf
+  · rename_i ne
+    split
+    · exact redirect_step wf (wf.2 j) (wf.2 i) ne
+    · exact redirect_step wf (wf.2 i) (wf.2 j) (fun e => ne e.symm)
+
+private theorem merge_equates {n : Nat} {p : Partition n} (wf : WellFormed p) (i j : Fin n) :
+    (merge p i j).rep i = (merge p i j).rep j := by
+  unfold merge
+  dsimp only
+  split
+  · assumption
+  · rename_i ne
+    split
+    · change (redirect p (p.rep j) (p.rep i)).rep i = (redirect p (p.rep j) (p.rep i)).rep j
+      rw [redirect_rep p wf.1,redirect_rep p wf.1]
+      simp [ne]
+    · change (redirect p (p.rep i) (p.rep j)).rep i = (redirect p (p.rep i) (p.rep j)).rep j
+      rw [redirect_rep p wf.1,redirect_rep p wf.1]
+      simp [show p.rep j ≠ p.rep i from fun e => ne e.symm]
+
+private theorem agree_step {n : Nat} {p : Partition n} (wf : WellFormed p)
+    (a b : Edge n) : Step p (agree p a b) := by
+  unfold agree
+  split
+  · exact merge_step wf _ _
+  · exact reflStep wf
+
+private theorem fold_step {n : Nat} {A : Type} (f : Partition n → A → Partition n)
+    (every : ∀ p, WellFormed p → ∀ a, Step p (f p a))
+    (ls : List A) (p : Partition n) (wf : WellFormed p) :
+    Step p (ls.foldl f p) := by
+  induction ls generalizing p with
+  | nil => exact reflStep wf
+  | cons a tail ih =>
+    have step := every p wf a
+    exact step.trans (ih _ step.well)
+
+private theorem fold_fixed {n : Nat} {A : Type} (f : Partition n → A → Partition n)
+    (every : ∀ p, WellFormed p → ∀ a, Step p (f p a))
+    (ls : List A) (p : Partition n) (wf : WellFormed p) (fixed : ls.foldl f p = p) :
+    ∀ a ∈ ls, f p a = p := by
+  induction ls with
+  | nil => simp
+  | cons x xs ih =>
+    have initial := every p wf x
+    have rest := fold_step f every xs (f p x) initial.well
+    change xs.foldl f (f p x) = p at fixed
+    have same : f p x = p := initial.exact (fun i hi => rest.retained i (by rw [fixed]; exact hi))
+    intro a mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact same
+    · rw [same] at fixed
+      exact ih fixed a tail
+
+private theorem round_step {n : Nat} (es : List (Edge n)) (p : Partition n)
+    (wf : WellFormed p) : Step p (round es p) := by
+  unfold round
+  exact fold_step _ (fun q h a => fold_step _ (fun r k b => agree_step k a b) es q h) es p wf
+
+private def FixedCount {n : Nat} (p : Partition n) : Nat :=
+  (List.finRange n).countP fun i => decide (p.rep i = i)
+
+private theorem strictly_more {α : Type} (xs : List α) (p q : α → Bool)
+    (mono : ∀ x ∈ xs, p x = true → q x = true)
+    (i : α) (mem : i ∈ xs) (before : p i = false) (after : q i = true) :
+    xs.countP p < xs.countP q := by
+  induction xs with
+  | nil => simp at mem
+  | cons b bs ih =>
+    have sub : ∀ x ∈ bs, p x = true → q x = true := fun x hx => mono x (List.mem_cons_of_mem _ hx)
+    rcases List.mem_cons.mp mem with rfl | tail
+    · have keep := List.countP_mono_left sub
+      simp only [List.countP_cons,before,after,Bool.false_eq_true,ite_false,ite_true]
+      omega
+    · have strict := ih sub tail
+      have h := mono b List.mem_cons_self
+      cases bp : p b <;> cases bq : q b <;> simp_all <;> omega
+
+private theorem step_decreases {n : Nat} {p q : Partition n} (move : Step p q) (neq : q ≠ p) :
+    FixedCount q < FixedCount p := by
+  classical
+  have someLost : ∃ i, p.rep i = i ∧ q.rep i ≠ i := by
+    by_cases present : ∃ i, p.rep i = i ∧ q.rep i ≠ i
+    · exact present
+    · exact False.elim (neq (move.exact (fun i pi => Classical.byContradiction fun qi => present ⟨i,pi,qi⟩)))
+  obtain ⟨i,hi,lo⟩ := someLost
+  exact strictly_more _ _ _ (fun j _ h => by
+    simpa using move.retained j (of_decide_eq_true h)) i (by simp) (by simp [lo]) (by simp [hi])
+
+/-- One representative is lost whenever a round changes this partition.
+A full input-sized budget therefore always reaches an actual fixed point. -/
+theorem saturation_stable {n : Nat} (es : List (Edge n)) (fuel : Nat) (p : Partition n)
+    (wf : WellFormed p) (enough : FixedCount p ≤ fuel) :
+    WellFormed (saturate es fuel p) ∧ round es (saturate es fuel p) = saturate es fuel p := by
+  induction fuel generalizing p with
+  | zero =>
+    have stay : round es p = p := by
+      by_cases settled : round es p = p
+      · exact settled
+      · have lost := step_decreases (round_step es p wf) settled
+        omega
+    exact ⟨wf,stay⟩
+  | succ k ih =>
+    by_cases stay : round es p = p
+    · simpa [saturate,stay] using And.intro wf stay
+    · have move := round_step es p wf
+      have diff := step_decreases move stay
+      have more : FixedCount (round es p) ≤ k := by omega
+      have done := ih _ move.well more
+      simpa [saturate,stay] using done
+
+theorem relabeled_consistent {n : Nat} (es : List (Edge n)) :
+    consistent ((es.map (relabel (saturate es n (identity n)))).eraseDups) = true := by
+  let p : Partition n := saturate es n (identity n)
+  have identity_good : WellFormed (identity n) := by simp [WellFormed,identity,Partition.rep,Array.getD]
+  have budget : FixedCount (identity n) ≤ n := by
+    simpa [FixedCount] using
+      List.countP_le_length (l := List.finRange n) (p := fun i => decide ((identity n).rep i = i))
+  obtain ⟨wf,fixed⟩ := saturation_stable es n (identity n) identity_good budget
+  change WellFormed p at wf
+  change round es p = p at fixed
+  have localFixed : ∀ a ∈ es, ∀ b ∈ es, agree p a b = p := by
+    intro a am b bm
+    have outer := fold_fixed (fun q x => es.foldl (fun r y => agree r x y) q)
+      (fun q h x => fold_step _ (fun r k y => agree_step k x y) es q h) es p wf fixed a am
+    exact fold_fixed _ (fun r k y => agree_step k a y) es p wf outer b bm
+  change consistent ((es.map (relabel p)).eraseDups) = true
+  apply List.all_eq_true.mpr
+  intro x hx
+  apply List.all_eq_true.mpr
+  intro y hy
+  obtain ⟨a,am,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hx)
+  obtain ⟨b,bm,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hy)
+  have fixedPair := localFixed a am b bm
+  unfold agree at fixedPair
+  split at fixedPair
+  · have eq := merge_equates wf a.payload b.payload
+    rw [fixedPair] at eq
+    simp [relabel,eq]
+  · rename_i compare
+    have stop : ¬(((relabel p a).receiver == (relabel p b).receiver) &&
+                    ((relabel p a).label == (relabel p b).label)) = true := by
+      simpa [relabel,Bool.and_comm] using compare
+    cases test : (((relabel p a).receiver == (relabel p b).receiver) &&
+                  ((relabel p a).label == (relabel p b).label))
+    · rfl
+    · exact False.elim (stop test)
+
+end Yulang.Goal.ProjectionGraph.SaturationProof
+
+namespace Yulang.Goal.ProjectionGraph.CertifiedExpansion
+open RankedProjection
+
+private theorem certNext_has_paths {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written es words) (checks : consistent es = true)
+    (m : CertMemo n (itWeight es seed)) (good : MemoPaths es m) (i : Fin n)
+    {c : Certified n (itWeight es seed)} (inserted : certNext es seed m i = some c) :
+    ∃ ls, c.origins = some ls ∧ OriginPaths es i ls := by
+  have ready : ∀ e ∈ plan es i, ∃ x, m.find e.payload = some x := by
+    unfold certNext at inserted
+    split at inserted
+    · rename_i eq
+      simp [eq]
+    · rename_i hd tl eq
+      split at inserted
+      · contradiction
+      · rename_i fs reads
+        rw [eq]
+        exact receives_children m (hd::tl) fs reads
+  obtain ⟨c',ls,out,origins,paths⟩ := certNext_path_ready seed words written checks m good i ready
+  have same := Option.some.inj (inserted.symm.trans out)
+  subst c'
+  exact ⟨ls,origins,paths⟩
+
+private theorem certFill_find {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (i : Fin n) :
+    (certFill es seed m).find i = (m.find i).orElse (fun _ => certNext es seed m i) := by
+  simp [certFill,CertMemo.find,Array.getD]
+
+private theorem certFill_paths {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written es words) (checks : consistent es = true)
+    (m : CertMemo n (itWeight es seed)) (good : MemoPaths es m) :
+    MemoPaths es (certFill es seed m) := by
+  intro i c found
+  rw [certFill_find] at found
+  cases old : m.find i with
+  | none => exact certNext_has_paths seed words written checks m good i (by simpa [old] using found)
+  | some oldVal =>
+    have eq : oldVal = c := by simpa [old] using found
+    subst c
+    exact good i oldVal old
+
+private def Full {n : Nat} {w : Fin n → Nat} (m : CertMemo n w) : Prop :=
+  ∀ i, ∃ x, m.find i = some x
+
+private theorem ofFn_find {n : Nat} {w : Fin n → Nat}
+    (m : CertMemo n w) (sz : m.size = n) :
+    Array.ofFn (fun i => m.find i) = m := by
+  apply Array.ext (by simp [sz])
+  intro i lo hi
+  let k : Fin n := ⟨i,by omega⟩
+  rw [Array.getElem_ofFn]
+  show m.find k = m[i]
+  simp [CertMemo.find,Array.getD,hi,k]
+
+private theorem rank_as_count {n : Nat} {w : Fin n → Nat}
+    (m : CertMemo n w) (sz : m.size = n) :
+    certRank m = (List.finRange n).countP (fun i => (m.find i).isSome) := by
+  calc
+    certRank m = m.countP Option.isSome := by rw [Array.countP_eq_size_filter]; rfl
+    _ = (List.ofFn (fun i => m.find i)).countP Option.isSome := by
+      rw [← Array.countP_toList,←Array.toList_ofFn,ofFn_find m sz]
+    _ = _ := by
+      have arranged : (List.finRange n).map (fun i => m.find i) = List.ofFn (fun i => m.find i) := by
+        simp [List.finRange,Function.comp_def]
+      rw [← arranged,List.countP_map]
+      rfl
+
+private theorem rank_le {n : Nat} {w : Fin n → Nat}
+    (m : CertMemo n w) (sz : m.size = n) : certRank m ≤ n := by
+  rw [rank_as_count m sz]
+  simpa using List.countP_le_length (p := fun i => (m.find i).isSome) (l := List.finRange n)
+
+private theorem certFill_size {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) : (certFill es seed m).size = n := by simp [certFill]
+
+private theorem rank_increases {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (sz : m.size = n) (i : Fin n)
+    (missing : m.find i = none) (new : (certFill es seed m).find i ≠ none) :
+    certRank m < certRank (certFill es seed m) := by
+  rw [rank_as_count m sz,rank_as_count _ (certFill_size es seed m)]
+  have mono : ∀ j ∈ List.finRange n, (m.find j).isSome = true →
+      ((certFill es seed m).find j).isSome = true := by
+    intro j _ present
+    rw [certFill_find]
+    cases atJ : m.find j with
+    | none => simp [atJ] at present
+    | some a => rfl
+  have after : ((certFill es seed m).find i).isSome = true := by
+    cases atI : (certFill es seed m).find i with
+    | none => exact False.elim (new atI)
+    | some a => rfl
+  exact SaturationProof.strictly_more _ _ _ mono i (by simp) (by simp [missing]) after
+
+private theorem certFill_eq_full {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (sz : m.size = n) (full : Full m) :
+    certFill es seed m = m := by
+  unfold certFill
+  have equal : (fun i => (m.find i).orElse (fun _ => certNext es seed m i)) = fun i => m.find i := by
+    funext i
+    obtain ⟨a,h⟩ := full i
+    simp [h]
+  rw [equal, ofFn_find m sz]
+
+private theorem exists_max_mem {α : Type} (xs : List α) (f : α → Nat) (h : xs ≠ []) :
+    ∃ x ∈ xs, ∀ y ∈ xs, f y ≤ f x := by
+  induction xs with
+  | nil => exact False.elim (h rfl)
+  | cons a rest ih =>
+    by_cases z : rest = []
+    · subst rest
+      exact ⟨a,List.mem_cons_self,by simp⟩
+    · obtain ⟨x,xm,largest⟩ := ih z
+      by_cases up : f a ≤ f x
+      · refine ⟨x,List.mem_cons_of_mem _ xm,?_⟩
+        intro y ym
+        rcases List.mem_cons.mp ym with rfl | tail
+        · exact up
+        · exact largest _ tail
+      · refine ⟨a,List.mem_cons_self,?_⟩
+        intro y ym
+        rcases List.mem_cons.mp ym with rfl | tail
+        · exact Nat.le_refl _
+        · have q := largest _ tail
+          omega
+
+private theorem ready_missing {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written es words)
+    (m : CertMemo n (itWeight es seed)) (notFull : ¬ Full m) :
+    ∃ i, m.find i = none ∧ ∀ e ∈ plan es i, ∃ x, m.find e.payload = some x := by
+  classical
+  let missing := (List.finRange n).filter (fun i => !(m.find i).isSome)
+  have nonempty : missing ≠ [] := by
+    intro notMissing
+    apply notFull
+    intro i
+    cases hi : m.find i with
+    | some x => exact ⟨x,rfl⟩
+    | none =>
+      have yes : i ∈ missing := by simp [missing,hi]
+      simp [notMissing] at yes
+  obtain ⟨i,im,maximal⟩ := exists_max_mem missing (fun j => (words j).2.length) nonempty
+  have hi : m.find i = none := by
+    cases same : m.find i
+    · rfl
+    · simp [missing,same] at im
+  refine ⟨i,hi,?_⟩
+  intro e he
+  cases child : m.find e.payload with
+  | some c => exact ⟨c,rfl⟩
+  | none =>
+    have found : e.payload ∈ missing := by simp [missing,child]
+    obtain ⟨used,rec⟩ := plan_member he
+    have more := maximal e.payload found
+    have growth := congrArg (fun w : Word => w.2.length) (written e used)
+    rw [rec] at growth
+    simp only [extend,List.length_append,List.length_singleton] at growth
+    omega
+
+/-- One pass creates an additional certified entry whenever some slot is
+missing. Thus the actual early-stopping builder cannot stop early on a
+written, deterministic graph, and its input-dependent size fuel suffices. -/
+theorem certTables_path_complete {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written es words) (checks : consistent es = true)
+    (m : CertMemo n (itWeight es seed)) (sz : m.size = n) (paths : MemoPaths es m)
+    (fuel : Nat) (enough : n - certRank m < fuel) :
+    Full (certTables es seed fuel m) ∧ MemoPaths es (certTables es seed fuel m) := by
+  classical
+  induction fuel generalizing m with
+  | zero => omega
+  | succ k ih =>
+    by_cases full : Full m
+    · simp [certTables,certFill_eq_full _ _ _ sz full,full,paths]
+    · obtain ⟨i,missing,ready⟩ := ready_missing seed words written m full
+      obtain ⟨c,ls,get,origin,walks⟩ := certNext_path_ready seed words written checks m paths i ready
+      have new : (certFill es seed m).find i = some c := by simp [certFill_find,missing,get]
+      have growth := rank_increases seed m sz i missing (by simp [new])
+      have newSize := certFill_size es seed m
+      have bound := rank_le (certFill es seed m) newSize
+      have can : n - certRank (certFill es seed m) < k := by omega
+      have more := certFill_paths seed words written checks m paths
+      have diff : ¬ certRank (certFill es seed m) = certRank m := by omega
+      simp only [certTables,beq_iff_eq,ite_eq_right diff]
+      exact ih _ newSize more can
+
+theorem cert_tables_of_written {n : Nat} {es : List (Edge n)} (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written es words) (checks : consistent es = true) :
+    ∀ i, ∃ c ls, (certTables es seed (n+1) (Array.replicate n none)).find i = some c ∧
+                  c.origins = some ls ∧ OriginPaths es i ls := by
+  let initial : CertMemo n (itWeight es seed) := Array.replicate n none
+  have initPaths : MemoPaths es initial := by
+    intro i c impossible
+    simp [initial,CertMemo.find,Array.getD_eq_getD_getElem?,i.isLt] at impossible
+  obtain ⟨full,path⟩ := certTables_path_complete seed words written checks initial (by simp [initial])
+    initPaths (n+1) (by omega)
+  intro i
+  obtain ⟨c,found⟩ := full i
+  obtain ⟨ls,picked,trace⟩ := path i c found
+  exact ⟨c,ls,found,picked,trace⟩
+
+end Yulang.Goal.ProjectionGraph.CertifiedExpansion
+
+namespace Yulang.Goal.ProjectionGraph.CertifiedExpansion
+open RankedProjection
+
+/-- For a source projection forest with a shared nested edge, no size or
+origin-list failure can prevent the actual fallback from producing a plan.
+Slots outside the relabeled graph remain unused. This is not a statement
+that the completed proposal solves the other authored constraints. -/
+theorem certPlan_of_written {n : Nat} (bs : List (Bound (Fin n))) (seed : Fin n → MonoTy)
+    (words : Fin n → Word) (written : Written (bs.filterMap decode) words)
+    (nested : hasSharedNestedEdge (bs.filterMap decode) = true) :
+    ∃ result, certPlan bs seed = some result := by
+  let edges := bs.filterMap decode
+  let parts := saturate edges n (identity n)
+  let graph := (edges.map (relabel parts)).eraseDups
+  have glyphs : Written graph words := relabeled_keeps_words edges words written
+  have consistentRows : consistent graph = true := SaturationProof.relabeled_consistent edges
+  let memo := certTables graph (restrictSeeds graph seed) (n+1) (Array.replicate n none)
+  have ready : ∀ i, (memo.find i).isSome = true := by
+    intro i
+    obtain ⟨c,_,member,_,_⟩ :=
+      cert_tables_of_written (restrictSeeds graph seed) words glyphs consistentRows i
+    change memo.find i = some c at member
+    simp [member]
+  have done : graph.all (fun e => (memo.find e.receiver).isSome && (memo.find e.payload).isSome) = true :=
+    List.all_eq_true.mpr (fun e _ => by simp [ready])
+  let result := fun i =>
+    let k := parts.rep i
+    if active graph k then (memo.find k).map (fun v => v.entry.ty) else none
+  refine ⟨result,?_⟩
+  have q : hasSharedNestedEdge edges = true := nested
+  change (if !hasSharedNestedEdge edges then none else
+    if !consistent graph then none else
+      if graph.all (fun e => (memo.find e.receiver).isSome && (memo.find e.payload).isSome)
+      then some result else none) = some result
+  simp [q,consistentRows,done]
+
+/-- Direct interface for an issuer with fresh result allocations and an
+allocation-event rank, without exposing the path witnesses to the caller. -/
+theorem certPlan_of_ranked_edges {n : Nat} (bs : List (Bound (Fin n))) (seed : Fin n → MonoTy)
+    (parents : ∀ e ∈ bs.filterMap decode, ∀ f ∈ bs.filterMap decode,
+      e.payload = f.payload → e = f)
+    (r : Fin n → Nat)
+    (rank : ∀ e ∈ bs.filterMap decode, r e.receiver < r e.payload)
+    (nested : hasSharedNestedEdge (bs.filterMap decode) = true) :
+    ∃ result, certPlan bs seed = some result := by
+  obtain ⟨words,written⟩ := words_of_single_parent (bs.filterMap decode) parents r rank
+  exact certPlan_of_written bs seed words written nested
+
+end Yulang.Goal.ProjectionGraph.CertifiedExpansion
