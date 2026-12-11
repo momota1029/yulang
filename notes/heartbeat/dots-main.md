@@ -3,10 +3,10 @@
 cycle: 769
 status: running
 started: 2026-12-11T16:30:00Z
-updated: 2026-12-11T17:00:00.003Z
-elapsed_min: 30.00
-activity: 射影の幅上限を除いたコードは反映済み。欄つきの自己参照を固定要求の有限組では判定できないことと、流入型を使えば一つのループで有限解を作れることを検証。
+updated: 2026-12-11T17:10:00.002Z
+elapsed_min: 40.00
+activity: 上限撤去と、流入型を使う循環の有限モデル定理を反映。最終ツリー全183ファイルを照合。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c760-replay/clean
 last_local_commit: none
-last_verified_code_commit: bf9e3115d9c571b67d6836be1b47e872874d3fb9
-resume_hint: 公開推論に別経路は足さない。証明を含む最終ツリーの厳格ビルド・公理監査・固定対照を完了させる。
+last_verified_code_commit: c2cb1c5fdc831d51fd7f6818bf41c123eb0f1a02
+resume_hint: 固定2818件、実ソースの1025欄、正負循環の再実行は合格。証明と検証の報告を後半で公開。
