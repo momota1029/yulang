@@ -9545,12 +9545,16 @@ end Yulang.Goal.ProjectionGraph.RankedProjection
 
 namespace Yulang.Goal.ProjectionGraph.RankedProjection
 
-/-- The rank only has to follow allocation events. The numerical order of
-slot names is irrelevant. A projection payload has exactly one author. -/
-theorem words_of_single_parent {n : Nat} (es : List (Edge n))
+/-- Each nonroot word is supplied by one declared predecessor, not merely
+compatible with the edges that happen to be present. -/
+def Anchored {n : Nat} (es : List (Edge n)) (w : Fin n → Word) : Prop :=
+  ∀ i, w i = (i.val,[]) ∨
+    ∃ e ∈ es, e.payload = i ∧ w i = extend (w e.receiver) e.label
+
+theorem words_of_single_parent_anchored {n : Nat} (es : List (Edge n))
     (unique : ∀ e ∈ es, ∀ f ∈ es, e.payload = f.payload → e = f)
     (rank : Fin n → Nat) (earlier : ∀ e ∈ es, rank e.receiver < rank e.payload) :
-    ∃ w, Written es w := by
+    ∃ w, Written es w ∧ Anchored es w := by
   classical
   let parent (i : Fin n) : Option (Edge n) :=
     if h : ∃ e ∈ es, e.payload = i then some (Classical.choose h) else none
@@ -9564,12 +9568,30 @@ theorem words_of_single_parent {n : Nat} (es : List (Edge n))
       have both := Classical.choose_spec h
       exact Nat.lt_of_lt_of_eq (earlier _ both.1) (congrArg rank both.2)
     · simp at hs
-  refine ⟨ancestorWord parent rank before,word_of_ranked_predecessor es parent rank before ?_⟩
-  intro e mem
-  have present : ∃ f ∈ es, f.payload = e.payload := ⟨e,mem,rfl⟩
-  have both := Classical.choose_spec present
-  have same := unique _ both.1 e mem both.2
-  simp [parent,present,same]
+  have registered : ∀ e ∈ es, parent e.payload = some e := by
+    intro e mem
+    have present : ∃ f ∈ es, f.payload = e.payload := ⟨e,mem,rfl⟩
+    have both := Classical.choose_spec present
+    have same := unique _ both.1 e mem both.2
+    simp [parent,present,same]
+  refine ⟨ancestorWord parent rank before,word_of_ranked_predecessor es parent rank before registered,?_⟩
+  intro i
+  by_cases atI : ∃ e ∈ es, e.payload = i
+  · have chosen : parent i = some (Classical.choose atI) := by simp [parent,atI]
+    have facts := Classical.choose_spec atI
+    refine .inr ⟨_,facts.1,facts.2,?_⟩
+    rw [ancestorWord,chosen]
+  · have absent : parent i = none := by simp [parent,atI]
+    left
+    rw [ancestorWord,absent]
+
+/-- Drop the rootedness information when only path preservation is needed. -/
+theorem words_of_single_parent {n : Nat} (es : List (Edge n))
+    (unique : ∀ e ∈ es, ∀ f ∈ es, e.payload = f.payload → e = f)
+    (rank : Fin n → Nat) (earlier : ∀ e ∈ es, rank e.receiver < rank e.payload) :
+    ∃ w, Written es w := by
+  obtain ⟨w,written,_⟩ := words_of_single_parent_anchored es unique rank earlier
+  exact ⟨w,written⟩
 
 end Yulang.Goal.ProjectionGraph.RankedProjection
 
@@ -9800,13 +9822,15 @@ structure Step {n : Nat} (p q : Partition n) : Prop where
   well : WellFormed q
   retained : ∀ i, q.rep i = i → p.rep i = i
   exact : (∀ i, p.rep i = i → q.rep i = i) → q = p
+  downward : ∀ i, (q.rep i).val ≤ (p.rep i).val
 
 private theorem reflStep {n : Nat} {p : Partition n} (wf : WellFormed p) : Step p p :=
-  ⟨wf,fun _ h => h,fun _ => rfl⟩
+  ⟨wf,fun _ h => h,fun _ => rfl,fun _ => Nat.le_refl _⟩
 
 private theorem Step.trans {n : Nat} {p q r : Partition n}
     (pq : Step p q) (qr : Step q r) : Step p r := by
-  refine ⟨qr.well, fun i h => pq.retained i (qr.retained i h),?_⟩
+  refine ⟨qr.well, fun i h => pq.retained i (qr.retained i h),?_,
+    fun i => Nat.le_trans (qr.downward i) (pq.downward i)⟩
   intro all
   have e₁ : q = p := pq.exact (fun i hi => qr.retained i (all i hi))
   have e₂ : r = q := qr.exact (fun i hi => all i (pq.retained i hi))
@@ -9823,7 +9847,8 @@ private theorem redirect_rep {n : Nat} (p : Partition n) (sz : p.size = n)
 
 private theorem redirect_step {n : Nat} {p : Partition n} (wf : WellFormed p)
     {discard keep : Fin n} (dd : p.rep discard = discard) (kk : p.rep keep = keep)
-    (apart : keep ≠ discard) : Step p (redirect p discard keep) := by
+    (lower : keep.val < discard.val) : Step p (redirect p discard keep) := by
+  have apart : keep ≠ discard := fun e => (Nat.ne_of_lt lower) (congrArg Fin.val e)
   have atKeep : (redirect p discard keep).rep keep = keep := by
     rw [redirect_rep p wf.1,kk]
     simp [apart]
@@ -9848,6 +9873,12 @@ private theorem redirect_step {n : Nat} {p : Partition n} (wf : WellFormed p)
     rw [redirect_rep p wf.1,dd] at clash
     simp at clash
     exact False.elim (apart clash)
+  · intro i
+    rw [redirect_rep p wf.1]
+    split
+    · rename_i same
+      simpa only [same] using Nat.le_of_lt lower
+    · exact Nat.le_refl _
 
 private theorem merge_step {n : Nat} {p : Partition n} (wf : WellFormed p)
     (i j : Fin n) : Step p (merge p i j) := by
@@ -9857,8 +9888,12 @@ private theorem merge_step {n : Nat} {p : Partition n} (wf : WellFormed p)
   · exact reflStep wf
   · rename_i ne
     split
-    · exact redirect_step wf (wf.2 j) (wf.2 i) ne
-    · exact redirect_step wf (wf.2 i) (wf.2 j) (fun e => ne e.symm)
+    · rename_i before
+      exact redirect_step wf (wf.2 j) (wf.2 i) before
+    · rename_i notBefore
+      have distinct : (p.rep i).val ≠ (p.rep j).val := fun eq => ne (Fin.ext eq)
+      have after : (p.rep j).val < (p.rep i).val := by omega
+      exact redirect_step wf (wf.2 i) (wf.2 j) after
 
 private theorem merge_equates {n : Nat} {p : Partition n} (wf : WellFormed p) (i j : Fin n) :
     (merge p i j).rep i = (merge p i j).rep j := by
@@ -9965,6 +10000,17 @@ theorem saturation_stable {n : Nat} (es : List (Edge n)) (fuel : Nat) (p : Parti
       have more : FixedCount (round es p) ≤ k := by omega
       have done := ih _ move.well more
       simpa [saturate,stay] using done
+
+theorem saturation_downward {n : Nat} (es : List (Edge n)) (fuel : Nat) (p : Partition n)
+    (wf : WellFormed p) : ∀ i, ((saturate es fuel p).rep i).val ≤ (p.rep i).val := by
+  induction fuel generalizing p with
+  | zero => exact fun _ => Nat.le_refl _
+  | succ k ih =>
+    intro i
+    by_cases same : round es p = p
+    · simp [saturate,same]
+    · have move := round_step es p wf
+      simpa [saturate,same] using Nat.le_trans (ih _ move.well i) (move.downward i)
 
 theorem relabeled_consistent {n : Nat} (es : List (Edge n)) :
     consistent ((es.map (relabel (saturate es n (identity n)))).eraseDups) = true := by
@@ -10256,3 +10302,120 @@ theorem certPlan_of_ranked_edges {n : Nat} (bs : List (Bound (Fin n))) (seed : F
   exact certPlan_of_written bs seed words written nested
 
 end Yulang.Goal.ProjectionGraph.CertifiedExpansion
+
+namespace Yulang.Goal.ProjectionGraph.RankedProjection
+
+private theorem extend_inj {a b : Word} {x y : Nat} (eq : extend a x = extend b y) :
+    a = b ∧ x = y := by
+  have roots : a.1 = b.1 := by simpa only [extend] using congrArg (fun x : Word => x.1) eq
+  have seq := congrArg (fun z : Word => z.2.reverse) eq
+  simp only [extend,List.reverse_append,List.reverse_singleton,List.cons_append,List.nil_append] at seq
+  obtain ⟨labels,rest⟩ := List.cons.inj seq
+  have path : a.2 = b.2 := by
+    have same := congrArg List.reverse rest
+    simpa using same
+  exact ⟨Prod.ext roots path,labels⟩
+
+private theorem word_closes {n : Nat} {es : List (Edge n)} {w : Fin n → Word}
+    (rooted : Anchored es w) (p : Partition n)
+    (closed : ∀ a ∈ es, ∀ b ∈ es, p.rep a.receiver = p.rep b.receiver →
+      a.label = b.label → p.rep a.payload = p.rep b.payload)
+    (i j : Fin n) (same : w i = w j) : p.rep i = p.rep j := by
+  have aux (k : Nat) : ∀ i j : Fin n, (w i).2.length = k → w i = w j → p.rep i = p.rep j := by
+    induction k using Nat.strongRecOn with
+    | ind k ih =>
+      intro i j size eq
+      rcases rooted i with baseI | ⟨a,am,ai,wa⟩
+      · rcases rooted j with baseJ | ⟨b,bm,bj,wb⟩
+        · exact congrArg p.rep (Fin.ext (by simpa [baseI,baseJ] using congrArg Prod.fst eq))
+        · rw [baseI,wb] at eq
+          have units := congrArg (fun x : Word => x.2.length) eq
+          simp [extend] at units
+      · rcases rooted j with baseJ | ⟨b,bm,bj,wb⟩
+        · rw [wa,baseJ] at eq
+          have units := congrArg (fun x : Word => x.2.length) eq
+          simp [extend] at units
+        · obtain ⟨prev,label⟩ := extend_inj (wa.symm.trans (eq.trans wb))
+          have measure := congrArg (fun x : Word => x.2.length) wa
+          simp only [extend,List.length_append,List.length_singleton] at measure
+          have smaller : (w a.receiver).2.length < k := by omega
+          have conn := closed a am b bm (ih _ smaller _ _ rfl prev) label
+          simpa only [ai,bj] using conn
+  exact aux _ _ _ rfl same
+
+/-- On the ranked forest, saturation neither identifies two different
+root/label words nor leaves an identical pair of words in different classes. -/
+theorem saturated_word_exact {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (written : Written es w) (rooted : Anchored es w) (i j : Fin n) :
+    (saturate es n (identity n)).rep i = (saturate es n (identity n)).rep j ↔ w i = w j := by
+  let p : Partition n := saturate es n (identity n)
+  have keeps : Preserves p w := preserves_saturation es w written _ (by
+    constructor
+    · simp [identity]
+    · intro k
+      simp [identity,Partition.rep,Array.getD]) n
+  have good := SaturationProof.relabeled_consistent es
+  change p.rep i = p.rep j ↔ w i = w j
+  constructor
+  · intro eq
+    calc
+      w i = w (p.rep i) := (keeps.2 i).symm
+      _ = w (p.rep j) := congrArg w eq
+      _ = w j := keeps.2 j
+  · intro eq
+    apply word_closes rooted p ?_ i j eq
+    intro a am b bm recv label
+    exact consistent_eq good
+      (List.mem_eraseDups.mpr (List.mem_map_of_mem am))
+      (List.mem_eraseDups.mpr (List.mem_map_of_mem bm)) recv label
+
+/-- The quotient of a ranked projection forest is again a ranked forest.
+The original order is kept when relabeling the written rows. -/
+theorem quotient_single_parent {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (written : Written es w) (rooted : Anchored es w) :
+    let parts := saturate es n (identity n)
+    let graph := (es.map (relabel parts)).eraseDups
+    (∀ e ∈ graph, ∀ f ∈ graph, e.payload = f.payload → e = f) ∧
+      ∀ e ∈ graph, (w e.receiver).2.length < (w e.payload).2.length := by
+  dsimp only
+  let p : Partition n := saturate es n (identity n)
+  let graph := (es.map (relabel p)).eraseDups
+  change (∀ e ∈ graph, ∀ f ∈ graph, e.payload = f.payload → e = f) ∧
+    ∀ e ∈ graph, (w e.receiver).2.length < (w e.payload).2.length
+  have after : Written graph w := relabeled_keeps_words es w written
+  constructor
+  · intro e em f fm same
+    obtain ⟨a,ah,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp em)
+    obtain ⟨b,bh,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp fm)
+    have targets : w a.payload = w b.payload :=
+      (saturated_word_exact es w written rooted _ _).mp same
+    obtain ⟨parents,labels⟩ := extend_inj ((written a ah).symm.trans (targets.trans (written b bh)))
+    have receivers := (saturated_word_exact es w written rooted _ _).mpr parents
+    change p.rep a.receiver = p.rep b.receiver at receivers
+    unfold relabel at same ⊢
+    simp_all
+  · intro e em
+    have lengths := congrArg (fun word : Word => word.2.length) (after e em)
+    simp only [extend,List.length_append,List.length_singleton] at lengths
+    omega
+
+/-- Ordered merging chooses the least original slot in exactly its
+root/label-word class. This supplies the representative part of the
+specification for a possible parent-first interning implementation. -/
+theorem saturated_word_minimum {n : Nat} (es : List (Edge n)) (w : Fin n → Word)
+    (written : Written es w) (rooted : Anchored es w) (i : Fin n) :
+    let p := saturate es n (identity n)
+    w (p.rep i) = w i ∧ ∀ j, w j = w i → (p.rep i).val ≤ j.val := by
+  dsimp only
+  have initial : SaturationProof.WellFormed (identity n) := by
+    simp [SaturationProof.WellFormed,identity,Partition.rep,Array.getD]
+  have keeps : Preserves (saturate es n (identity n)) w :=
+    preserves_saturation es w written _ ⟨initial.1,by intro k; simp [identity,Partition.rep,Array.getD]⟩ n
+  refine ⟨keeps.2 i,?_⟩
+  intro j same
+  have reps := (saturated_word_exact es w written rooted i j).mpr same.symm
+  rw [reps]
+  simpa [identity,Partition.rep,Array.getD] using
+    SaturationProof.saturation_downward es n (identity n) initial j
+
+end Yulang.Goal.ProjectionGraph.RankedProjection
