@@ -8297,13 +8297,235 @@ theorem partition_input_preserves_global_trials (s : Scheme)
   obtain ⟨high,right⟩ := has_find _ _ g (List.mem_range.mpr (show g < cert.cutoff+1 from Nat.lt_succ_of_le (Nat.min_le_right _ _))) hit
   simp [splitDepths,bound,left,right]
 
+/-- Record the physical connected component, including opposite-sign
+occurrences of the same slot. Its finite closure consumes authored edges. -/
+private def componentIDs (s : Scheme) (i : Nat) : List Nat :=
+  let links := authoredLinks s
+  FiniteLowerGraph.ExplicitClosure.counted (fun (seen : List Nat) j => seen.contains j)
+    links.length links [i]
+
+private theorem component_runs (s : Scheme) (i : Nat) :
+    componentIDs s i = FiniteLowerGraph.ExplicitClosure.run
+      (fun (seen : List Nat) j => seen.contains j) (authoredLinks s) [i] :=
+  (FiniteLowerGraph.ExplicitClosure.eq_counted _ _ _ _ (Nat.le_refl _)).symm
+
+private theorem component_self (s : Scheme) (i : Nat) : i ∈ componentIDs s i := by
+  rw [component_runs]
+  exact FiniteLowerGraph.ExplicitClosure.keeps _ _ _ (by simp)
+
+private theorem component_closed (s : Scheme) (i : Nat) (edge : Nat × Nat)
+    (written : edge ∈ authoredLinks s) (seen : edge.1 ∈ componentIDs s i) :
+    edge.2 ∈ componentIDs s i := by
+  rw [component_runs] at seen ⊢
+  exact FiniteLowerGraph.ExplicitClosure.closed (fun xs j => List.contains xs j)
+    contains_nat _ _ edge written seen
+
+private theorem component_included (s : Scheme) (i j : Nat) (hit : j ∈ componentIDs s i) :
+    componentIDs s j ⊆ componentIDs s i := by
+  rw [component_runs s j]
+  apply FiniteLowerGraph.ExplicitClosure.sound _ contains_nat _ _
+  · intro x mem
+    simpa using (show x=j from List.mem_singleton.mp mem) ▸ hit
+  · intro e mem seen
+    exact component_closed s i e mem seen
+
+private theorem row_connected (s : Scheme) (b : Bound (Fin s.parameters))
+    (written : b ∈ s.bounds) (i j : Nat) (iUsed : i ∈ authoredIDs b) (jUsed : j ∈ authoredIDs b) :
+    j ∈ componentIDs s i := by
+  cases ids : authoredIDs b with
+  | nil => simp [ids] at iUsed
+  | cons hub tail =>
+    rw [ids] at iUsed jUsed
+    have orig (e : Nat × Nat) (h : e ∈ hubLinks (hub::tail)) : e ∈ authoredLinks s :=
+      List.mem_flatMap.mpr ⟨b,written,by simpa only [ids] using h⟩
+    have atHub : hub ∈ componentIDs s i := by
+      rcases List.mem_cons.mp iUsed with rfl | used
+      · exact component_self s _
+      · exact component_closed s i (i,hub) (orig _ (List.mem_flatMap.mpr ⟨i,used,by simp⟩))
+          (component_self s i)
+    rcases List.mem_cons.mp jUsed with rfl | used
+    · exact atHub
+    · exact component_closed s i (hub,j) (orig _ (List.mem_flatMap.mpr ⟨j,used,by simp⟩)) atHub
+
+private def componentKey (s : Scheme) (i : Nat) : Nat := (componentIDs s i).min?.getD i
+
+private theorem component_key_is_min (s : Scheme) (i : Nat) :
+    componentKey s i ∈ componentIDs s i ∧ ∀ j ∈ componentIDs s i, componentKey s i ≤ j := by
+  cases seen : (componentIDs s i).min? with
+  | none =>
+    have empty : componentIDs s i = [] := List.min?_eq_none_iff.mp seen
+    have present := component_self s i
+    rw [empty] at present
+    contradiction
+  | some key =>
+    simpa only [componentKey,seen,Option.getD_some] using List.min?_eq_some_iff.mp seen
+
+private theorem component_key_of_row (s : Scheme) (b : Bound (Fin s.parameters))
+    (written : b ∈ s.bounds) (i j : Nat) (iUsed : i ∈ authoredIDs b) (jUsed : j ∈ authoredIDs b) :
+    componentKey s i = componentKey s j := by
+  apply Nat.le_antisymm
+  · exact (component_key_is_min s i).2 _
+      (component_included s i j (row_connected s b written i j iUsed jUsed) (component_key_is_min s j).1)
+  · exact (component_key_is_min s j).2 _
+      (component_included s j i (row_connected s b written j i jUsed iUsed) (component_key_is_min s i).1)
+
+/-- Materialize a component key once per physical slot. The same table is
+used for selecting roots and selecting authored rows. -/
+private def componentKeys (s : Scheme) : Vector Nat s.parameters :=
+  Vector.ofFn (componentKey s ∘ Fin.val)
+
+private def keyAt (s : Scheme) (keys : Vector Nat s.parameters) (i : Nat) : Nat :=
+  if h : i < s.parameters then keys[i] else i
+
+private theorem type_key_lt {n : Nat} {p : Polarity} (t : Ty (Fin n) p) (i : Nat) :
+    i ∈ GraphFreeDemand.keys t → i<n := by
+  apply Ty.rec
+    (motive_1 := fun _ ty => i ∈ GraphFreeDemand.keys ty → i<n)
+    (motive_2 := fun _ fs => i ∈ GraphFreeDemand.rowKeys fs → i<n) (t := t)
+  case param =>
+    intro _ j used
+    have same : i = j.val := by simpa [GraphFreeDemand.keys] using used
+    exact by simpa only [same] using j.isLt
+  case arrow => intro _ _ _ hl hr used; exact (List.mem_append.mp used).elim hl hr
+  case union => intro _ _ hl hr used; exact (List.mem_append.mp used).elim hl hr
+  case inter => intro _ _ hl hr used; exact (List.mem_append.mp used).elim hl hr
+  case record => intro _ _ ih used; exact ih used
+  case cons => intro _ _ _ _ hl hr used; exact (List.mem_append.mp used).elim hl hr
+  all_goals simp [GraphFreeDemand.keys,GraphFreeDemand.rowKeys]
+
+private theorem authored_id_lt (s : Scheme) (b : Bound (Fin s.parameters))
+    (i : Nat) (used : i ∈ authoredIDs b) : i < s.parameters := by
+  cases b <;> simp only [authoredIDs,List.mem_append] at used
+  all_goals
+    rcases used with ht | ht
+    · exact type_key_lt _ _ ht
+    · exact type_key_lt _ _ ht
+
+private theorem at_key (s : Scheme) (row : Bound (Fin s.parameters)) (i : Nat)
+    (used : i ∈ authoredIDs row) : keyAt s (componentKeys s) i = componentKey s i := by
+  simp [keyAt,componentKeys,authored_id_lt s row i used]
+
+private def componentRows (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
+    (tag : Nat) : List (Bound (Fin s.parameters)) :=
+  (sideRows s bad true).filter (fun b => (authoredIDs b).any (fun i => keyAt s keys i == tag))
+
+private def componentCheck (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
+    (tag depth : Nat) : Bool :=
+  (componentRows s keys bad tag).all (checksAuthored (tryPairedGroundModel s depth))
+
+private def chooseComponents (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat) : Bool :=
+  ((bad.map (keyAt s keys)).eraseDups).all
+    (fun tag => (chooseUncertified (componentCheck s keys bad tag)).isSome)
+
+private def componentSplit (s : Scheme) : Bool :=
+  let bad := badIDs s
+  let keys := componentKeys s
+  match goodCut s with
+  | none => false
+  | some cert =>
+    chooseComponents s keys bad &&
+      ((List.range (cert.cutoff+1)).find? (sideCheck s bad false)).isSome
+
+private theorem component_window (p : Nat → Bool) (d : Nat)
+    (h : chooseUncertified p = some d) : d = 0 ∨ d ∈ uncertifiedDepths := by
+  unfold chooseUncertified at h
+  split at h
+  · exact Or.inl (Option.some.inj h).symm
+  · exact Or.inr (List.mem_of_find?_eq_some h)
+
+private theorem good_component_result (s : Scheme) (high : Nat)
+    (clean : sideCheck s (badIDs s) false high = true)
+    (picked : chooseComponents s (componentKeys s) (badIDs s) = true) :
+    ∃ t, s.Instance t := by
+  let keys := componentKeys s
+  let bad := badIDs s
+  let a := chooseDepths s (fun i =>
+    if bad.contains i.val then chooseUncertified (componentCheck s keys bad (keyAt s keys i.val))
+    else some high)
+  apply original_instance s a (chosen_compatible _ _)
+  unfold verifiesOriginal
+  apply List.all_eq_true.mpr
+  intro row authored
+  cases rowSide : touching row bad with
+  | false =>
+    have used : row ∈ sideRows s bad false := List.mem_filter.mpr ⟨authored,by simp [rowSide]⟩
+    have checked := List.all_eq_true.mp ((side_check_iff_constant s false high).symm ▸ clean) row used
+    refine (authored_check_agrees a _ row ?_).trans checked
+    intro i mentioned p
+    dsimp only [a]
+    rw [← chosen_constant]
+    apply chosen_same_at
+    have clear : bad.contains i.val = false := (on_selected_side s row authored i.val mentioned).trans rowSide
+    simp only [clear,Bool.false_eq_true,ite_false]
+  | true =>
+    obtain ⟨j,mentionedJ,badJ⟩ := List.any_eq_true.mp rowSide
+    let tag := keyAt s keys j
+    have tagSeen : tag ∈ (bad.map (keyAt s keys)).eraseDups := by
+      rw [List.mem_eraseDups]
+      exact List.mem_map.mpr ⟨j,(contains_nat _ _).mp badJ,rfl⟩
+    obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp picked tag tagSeen)
+    have selected : row ∈ componentRows s keys bad tag := by
+      unfold componentRows
+      apply List.mem_filter.mpr
+      exact ⟨List.mem_filter.mpr ⟨authored,by simp [rowSide]⟩,
+        List.any_eq_true.mpr ⟨j,mentionedJ,by simp [tag]⟩⟩
+    have checked := List.all_eq_true.mp (uncertified_choice_checked _ _ depth) row selected
+    refine (authored_check_agrees a _ row ?_).trans checked
+    intro i mentioned p
+    dsimp only [a]
+    rw [← chosen_constant]
+    apply chosen_same_at
+    have inBad : bad.contains i.val = true := (on_selected_side s row authored i.val mentioned).trans rowSide
+    have inTag : keyAt s keys i.val = tag := by
+      dsimp only [keys,tag]
+      rw [at_key s row i.val mentioned,at_key s row j mentionedJ]
+      exact component_key_of_row s row authored i.val j mentioned mentionedJ
+    simp only [inBad,ite_true,inTag]
+    exact depth
+
+private theorem component_split_sound (s : Scheme) (yes : componentSplit s = true) :
+    ∃ t, s.Instance t := by
+  unfold componentSplit at yes
+  cases known : goodCut s with
+  | none => simp [known] at yes
+  | some cert =>
+    simp only [known,Bool.and_eq_true] at yes
+    obtain ⟨high,depth⟩ := Option.isSome_iff_exists.mp yes.2
+    exact good_component_result s high (List.find?_some depth) yes.1
+
+/-- A shared trial is available to each component. Independence therefore
+preserves all positives from the old two-part partition. -/
+private theorem component_split_keeps (s : Scheme) (old : (splitDepths s).isSome = true) :
+    componentSplit s = true := by
+  obtain ⟨⟨low,high⟩,used⟩ := Option.isSome_iff_exists.mp old
+  unfold splitDepths at used
+  unfold componentSplit
+  cases known : goodCut s with
+  | none => simp [known] at used
+  | some cert =>
+    cases first : chooseUncertified (sideCheck s (badIDs s) true) with
+    | none => simp [known,first] at used
+    | some d =>
+      cases second : (List.range (cert.cutoff+1)).find? (sideCheck s (badIDs s) false) with
+      | none => simp [known,first,second] at used
+      | some g =>
+        simp only [Option.isSome_some,Bool.and_true,second]
+        apply List.all_eq_true.mpr
+        intro root _
+        apply Option.isSome_iff_exists.mpr
+        apply uncertified_choice_isSome _ d (component_window _ _ first)
+        apply List.all_eq_true.mpr
+        intro row member
+        exact List.all_eq_true.mp ((side_check_iff_constant s true d).symm ▸
+          uncertified_choice_checked _ _ first) row (List.mem_filter.mp member).1
+
 /-- Isolate all rows connected to locally uncertified slots. On the
 remaining rows only an input-dependent, exhaustive depth range is
 checked. The computed partition is independent of candidate success. -/
 def partitionInputWitness (s : Scheme) : Bool :=
   match inputCutoff s with
   | some cut => searchDepths s 0 (cut+1)
-  | none => (splitDepths s).isSome
+  | none => componentSplit s
 
 theorem partition_input_witness_sound (s : Scheme) (yes : partitionInputWitness s = true) :
     ∃ t, s.Instance t := by
@@ -8312,17 +8534,15 @@ theorem partition_input_witness_sound (s : Scheme) (yes : partitionInputWitness 
     obtain ⟨f,hit⟩ := (search_through_exact s cut known).mp (by simpa [partitionInputWitness,known] using yes)
     exact ground_call_witness_sound s f hit
   | none =>
-    obtain ⟨⟨l,h⟩,hit⟩ := Option.isSome_iff_exists.mp
-      (by simpa [partitionInputWitness,known] using yes : (splitDepths s).isSome = true)
-    exact partition_input_sound s l h hit
+    exact component_split_sound s (by simpa [partitionInputWitness,known] using yes)
 
 theorem partition_input_witness_previous (s : Scheme) (yes : inputWitness s = true) :
     partitionInputWitness s = true := by
   cases known : inputCutoff s with
   | some cut => simpa [partitionInputWitness,inputWitness,known] using yes
   | none =>
-    simpa [partitionInputWitness,known] using partition_input_preserves_global_trials s
-      (by simpa [inputWitness,known] using yes)
+    simpa [partitionInputWitness,known] using component_split_keeps s
+      (partition_input_preserves_global_trials s (by simpa [inputWitness,known] using yes))
 
 #print axioms partition_input_witness_sound
 #print axioms partition_input_witness_previous
