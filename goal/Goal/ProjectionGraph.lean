@@ -9654,6 +9654,340 @@ theorem prepare_equisatisfiable (s out : Scheme) (prepared : prepare s = some ou
   · simp [admitted] at prepared
 
 
+namespace ProductiveLoop
+
+/-- The finite values approaching the one-field loop: place bottom
+after an arbitrary number of actual records. -/
+def chain (label : Nat) (p : Polarity) : Nat → Ty Empty p
+  | 0 => .never
+  | h+1 => .record (.cons label (chain label p h) .nil)
+
+theorem chain_loop (label n : Nat) :
+    Subtype (chain label .producer n)
+      (.record (.cons label (chain label .producer n) .nil)) := by
+  induction n with
+  | zero => exact Order.never_is_bottom _
+  | succ n ih =>
+    apply RecordOrder.covariant
+    apply RecordOrder.consCovariant _ ih
+    intro f d seen
+    simp [CastExtension.fieldAt] at seen
+
+private def fieldWord (label : Nat) : Nat → Probe → Probe
+  | 0 => id
+  | n+1 => fun q => .field label (fieldWord label n q)
+
+private def wordDemand (label : Nat) : Nat → Demand
+  | 0 => .any
+  | n+1 => .record (.cons label (wordDemand label n) .nil)
+
+private theorem loops_accept_each_word (label : Nat) (t : MonoTy)
+    (closed : Subtype t (.record (.cons label t .nil))) (n : Nat) :
+    Accepts CastTable.empty t (wordDemand label n) := by
+  induction n with
+  | zero => exact FunctionOrder.acceptsAny _ _
+  | succ n ih =>
+    apply closed CastTable.empty _
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro f d seen
+    by_cases same : label = f
+    · subst f
+      have eq : wordDemand label n = d := by simpa [wordDemand,CastExtension.fieldAt] using seen
+      subst d
+      exact ⟨t,by simp [CastExtension.fieldAt],ih⟩
+    · simp [CastExtension.fieldAt,same] at seen
+
+private theorem word_observed (label n : Nat) :
+    (fieldWord label n .trivial).holdsAt CastTable.empty 0 (wordDemand label n) := by
+  induction n with
+  | zero => trivial
+  | succ n ih =>
+    exact (CastExtension.holds_field _ _ _ _ _).mpr
+      ⟨wordDemand label n,by simp [CastExtension.fieldAt],ih⟩
+
+/-- The same finite prefix, but without a bottom at its end. -/
+private def topChain (label : Nat) : Nat → MonoTy
+  | 0 => .any
+  | n+1 => .record (.cons label (topChain label n) .nil)
+
+private theorem top_chain_lacks_next (label n : Nat) :
+    ¬ (fieldWord label (n+1) .trivial).holdsAt CastTable.empty 0 (topChain label n) := by
+  induction n with
+  | zero => simp [fieldWord,topChain,Probe.holdsAt,Probe.step]
+  | succ n ih =>
+    intro has
+    obtain ⟨child,seen,holds⟩ :=
+      (CastExtension.holds_field CastTable.empty 0 (.cons label (topChain label n) .nil)
+        label (fieldWord label (n+1) .trivial)).mp has
+    have same : topChain label n = child := by simpa [CastExtension.fieldAt] using seen
+    cases same
+    exact ih holds
+
+/-- A finite demand admitted by all the bottom-truncated prefixes cannot
+tell a sufficiently long top-truncated prefix from those loop models. -/
+private theorem top_accepts_if_all_bottom (label fuel : Nat) (d : Demand)
+    (small : GroundCheck.nodeCount d < fuel) (allBottom : ∀ j,
+      Accepts CastTable.empty (chain label .producer j) d)
+    (n : Nat) (enough : fuel ≤ n) : Accepts CastTable.empty (topChain label n) d := by
+  induction fuel generalizing d n with
+  | zero => omega
+  | succ fuel ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      have next : fuel ≤ n := by omega
+      cases d with
+      | any => exact FunctionOrder.acceptsAny _ _
+      | param i => exact nomatch i
+      | int =>
+        have h := allBottom 1 0 .int (Or.inl rfl)
+        exact False.elim h
+      | bool =>
+        have h := allBottom 1 0 .bool (Or.inl rfl)
+        exact False.elim h
+      | unit =>
+        have h := allBottom 1 0 .unit (Or.inl rfl)
+        exact False.elim h
+      | nominal c =>
+        have h := allBottom 1 0 (.nominal c) (Or.inl rfl)
+        exact False.elim h
+      | never =>
+        have h := allBottom 1 0 .int True.intro
+        exact False.elim h
+      | arrow arg result =>
+        have h := allBottom 1 0 (.call .never .trivial)
+          ⟨True.intro,CastExtension.triv CastTable.empty 0 result⟩
+        exact False.elim h
+      | inter l r =>
+        change 1+GroundCheck.nodeCount l+GroundCheck.nodeCount r < fuel+1 at small
+        exact (Order.accepts_inter_iff _ _ _ _).mpr
+          ⟨ih l (by omega) (fun k => ((Order.accepts_inter_iff _ _ _ _).mp (allBottom k)).1)
+              (n+1) (by omega),
+            ih r (by omega) (fun k => ((Order.accepts_inter_iff _ _ _ _).mp (allBottom k)).2)
+              (n+1) (by omega)⟩
+      | record row =>
+        change 1+GroundCheck.fieldCount row < fuel+1 at small
+        apply (RecordOrder.record_acceptance _ _ _).mpr
+        intro f required seen
+        have bottomField (j : Nat) := (RecordOrder.record_acceptance _ _ _).mp
+          (allBottom (j+1)) f required seen
+        by_cases same : label = f
+        · subst f
+          have acceptedChild (j : Nat) :
+              Accepts CastTable.empty (chain label .producer j) required := by
+            obtain ⟨p,found,accepted⟩ := bottomField j
+            change CastExtension.fieldAt (.cons label (chain label .producer j) .nil) label = some p at found
+            have eq : chain label .producer j = p := by simpa [CastExtension.fieldAt] using found
+            simpa only [eq] using accepted
+          have size := GroundCheck.fieldNodeCount row label required seen
+          exact ⟨topChain label n,by simp [CastExtension.fieldAt],
+            ih required (by omega) acceptedChild n next⟩
+        · obtain ⟨p,found,_⟩ := bottomField 0
+          change CastExtension.fieldAt (.cons label (chain label .producer 0) .nil) f = some p at found
+          simp [CastExtension.fieldAt,same] at found
+
+
+private theorem chains_mono (label : Nat) {a b : Nat} (ante : a ≤ b) :
+    Subtype (chain label .producer a) (chain label .producer b) := by
+  induction ante with
+  | refl => exact Order.subtype_refl _
+  | step _ ih => exact Order.subtype_trans ih (chain_loop label _)
+
+private theorem bottom_chain_below_top (label n : Nat) :
+    Subtype (chain label .producer n) (topChain label n) := by
+  induction n with
+  | zero => exact Order.never_is_bottom _
+  | succ n ih =>
+    apply RecordOrder.covariant
+    apply RecordOrder.consCovariant _ ih
+    intro f d seen
+    simp [CastExtension.fieldAt] at seen
+
+private theorem eventual_same_on_demand (label : Nat) (d : Demand) :
+    ∃ lo, ∀ n ≥ lo, Accepts CastTable.empty (chain label .producer n) d ↔
+      Accepts CastTable.empty (topChain label n) d := by
+  classical
+  by_cases all : ∀ j, Accepts CastTable.empty (chain label .producer j) d
+  · refine ⟨GroundCheck.nodeCount d + 1, fun n large => ?_⟩
+    exact ⟨fun _ => top_accepts_if_all_bottom label _ d (by simp) all n large, fun _ => all n⟩
+  · obtain ⟨j,failed⟩ := Classical.not_forall.mp all
+    refine ⟨j,fun n later => ?_⟩
+    have stillFailed (tested : Accepts CastTable.empty (chain label .producer n) d) : False :=
+      failed (chains_mono label later CastTable.empty d tested)
+    exact ⟨fun isBottom => False.elim (stillFailed isBottom),
+      fun isTop => bottom_chain_below_top label n CastTable.empty d isTop⟩
+
+private theorem eventual_same_on_panel (label : Nat) (ds : List Demand) :
+    ∃ lo, ∀ n ≥ lo, ∀ d ∈ ds, Accepts CastTable.empty (chain label .producer n) d ↔
+      Accepts CastTable.empty (topChain label n) d := by
+  induction ds with
+  | nil => exact ⟨0,by simp⟩
+  | cons d ds ih =>
+    obtain ⟨here,agrees⟩ := eventual_same_on_demand label d
+    obtain ⟨other,rest⟩ := ih
+    refine ⟨max here other,fun n large test present => ?_⟩
+    rcases List.mem_cons.mp present with rfl | later
+    · exact agrees _ (Nat.le_trans (Nat.le_max_left _ _) large)
+    · exact rest _ (Nat.le_trans (Nat.le_max_right _ _) large) _ later
+
+/-- No fixed finite panel of closed demands decides this productive
+loop by testing the incoming producer. One finite model and one finite
+non-model have the same answers to every demand in the panel. -/
+theorem no_finite_demand_panel (label : Nat) (ds : List Demand) :
+    ∃ a b : MonoTy,
+      Subtype a (.record (.cons label a .nil)) ∧
+      ¬ Subtype b (.record (.cons label b .nil)) ∧
+      (∀ d ∈ ds, Accepts CastTable.empty a d ↔ Accepts CastTable.empty b d) := by
+  obtain ⟨n,same⟩ := eventual_same_on_panel label ds
+  refine ⟨chain label .producer n,topChain label n,chain_loop label n,?_,same n (Nat.le_refl _)⟩
+  intro cycle
+  exact top_chain_lacks_next label n
+    (loops_accept_each_word label _ cycle (n+1) _ _ (word_observed label (n+1)))
+
+/-- In particular, there is no single finite closed demand representing
+the productive loop, even with arbitrary arrows and intersections. -/
+theorem no_finite_demand_exactly_describes_loop (label : Nat) (d : Demand) :
+    ¬ ∀ a : MonoTy, Accepts CastTable.empty a d ↔
+      Subtype a (.record (.cons label a .nil)) := by
+  intro proposed
+  obtain ⟨a,b,model,notModel,same⟩ := no_finite_demand_panel label [d]
+  exact notModel ((proposed b).mp ((same d List.mem_cons_self).mp ((proposed a).mpr model)))
+
+/-- Follow the demanded field through the actual incoming producer.
+Every union arm must reach bottom. The clock is a bound on the given
+syntax tree; it is not a limit on the number or depth of candidate types. -/
+private def incomingDepth (label : Nat) : Nat → MonoTy → Option Nat
+  | 0,_ => none
+  | fuel+1,t =>
+    match t with
+    | .never => some 0
+    | .union a b => do
+      let da ← incomingDepth label fuel a
+      let db ← incomingDepth label fuel b
+      some (max da db)
+    | .record row => do
+      let child ← CastExtension.fieldAt row label
+      let d ← incomingDepth label fuel child
+      some (d+1)
+    | _ => none
+
+private theorem incoming_depth_sound (label fuel : Nat) (t : MonoTy) (n : Nat)
+    (seen : incomingDepth label fuel t = some n) :
+    Subtype t (chain label .producer n) := by
+  induction fuel generalizing t n with
+  | zero => contradiction
+  | succ fuel ih =>
+    cases t <;> try contradiction
+    case never => exact Order.never_is_bottom _
+    case union a b =>
+      unfold incomingDepth at seen
+      cases left : incomingDepth label fuel a with
+      | none => simp [left] at seen
+      | some u =>
+        cases right : incomingDepth label fuel b with
+        | none => simp [left,right] at seen
+        | some v =>
+          have eq : max u v = n := by simpa [left,right] using seen
+          subst n
+          have ha := Order.subtype_trans (ih a u left) (chains_mono label (Nat.le_max_left u v))
+          have hb := Order.subtype_trans (ih b v right) (chains_mono label (Nat.le_max_right u v))
+          exact fun c d h => (Order.accepts_union_iff _ _ _ _).mpr ⟨ha c d h,hb c d h⟩
+    case record row =>
+      unfold incomingDepth at seen
+      cases found : CastExtension.fieldAt row label with
+      | none => simp [found] at seen
+      | some child =>
+        cases result : incomingDepth label fuel child with
+        | none => simp [found,result] at seen
+        | some m =>
+          have eq : m+1 = n := by simpa [found,result] using seen
+          subst n
+          apply RecordOrder.covariant
+          intro f required got
+          by_cases same : label = f
+          · subst f
+            have eq : chain label .producer m = required := by
+              simpa [CastExtension.fieldAt] using got
+            subst required
+            exact ⟨child,found,ih child m result⟩
+          · simp [CastExtension.fieldAt,same] at got
+
+private theorem incoming_depth_complete (label fuel : Nat) (t : MonoTy)
+    (high : GroundCheck.nodeCount t < fuel)
+    (all : ∀ n, (fieldWord label n .trivial).holdsAt CastTable.empty 0 t) :
+    ∃ n, incomingDepth label fuel t = some n := by
+  induction fuel generalizing t with
+  | zero => omega
+  | succ fuel ih =>
+    have first := all 1
+    cases t with
+    | never => exact ⟨0,rfl⟩
+    | param i => exact nomatch i
+    | union a b =>
+      change 1+GroundCheck.nodeCount a+GroundCheck.nodeCount b < fuel+1 at high
+      have both (n : Nat) : (fieldWord label n .trivial).holdsAt CastTable.empty 0 a ∧
+          (fieldWord label n .trivial).holdsAt CastTable.empty 0 b := by
+        cases n with
+        | zero => exact ⟨CastExtension.triv _ _ _,CastExtension.triv _ _ _⟩
+        | succ n => exact all (n+1)
+      obtain ⟨u,left⟩ := ih a (by omega) (fun n => (both n).1)
+      obtain ⟨v,right⟩ := ih b (by omega) (fun n => (both n).2)
+      exact ⟨max u v,by simp [incomingDepth,left,right]⟩
+    | record row =>
+      change 1+GroundCheck.fieldCount row < fuel+1 at high
+      obtain ⟨child,found,_⟩ :=
+        (CastExtension.holds_field CastTable.empty 0 row label .trivial).mp first
+      have short := GroundCheck.fieldNodeCount row label child found
+      have allChild (n : Nat) : (fieldWord label n .trivial).holdsAt CastTable.empty 0 child := by
+        obtain ⟨other,there,held⟩ :=
+          (CastExtension.holds_field CastTable.empty 0 row label (fieldWord label n .trivial)).mp (all (n+1))
+        rw [found] at there
+        cases there
+        exact held
+      obtain ⟨m,out⟩ := ih child (by omega) allChild
+      exact ⟨m+1,by simp [incomingDepth,found,out]⟩
+    | _ => simp [fieldWord,Probe.holdsAt,Probe.step] at first
+
+private theorem chain_same_observations (label n : Nat) (p q : Polarity) (casts : CastTable)
+    (depth : Nat) (probe : Probe) :
+    probe.holdsAt casts depth (chain label p n) ↔ probe.holdsAt casts depth (chain label q n) := by
+  induction n generalizing probe with
+  | zero => exact ⟨fun _ => FunctionOrder.neverProbe _ _ _,fun _ => FunctionOrder.neverProbe _ _ _⟩
+  | succ n ih =>
+    cases probe <;> try (cases depth <;> rfl)
+    case field field child =>
+      simp only [chain,CastExtension.holds_field]
+      by_cases same : label = field
+      · subst field
+        simpa [CastExtension.fieldAt] using ih child
+      · simp [CastExtension.fieldAt,same]
+
+/-- With the incoming producer known, a coherent pair satisfying the
+loop exists exactly when the incoming producer is below some finite
+same-label chain ending at bottom. The proof computes a sufficient
+depth from the incoming syntax, not from upper-only demands. -/
+theorem loop_has_paired_model_iff_chain (label : Nat) (incoming : MonoTy) :
+    (∃ (a : MonoTy) (d : Demand),
+        (∀ c k q, Probe.holdsAt c k a q → Probe.holdsAt c k d q) ∧
+        Subtype a (.record (.cons label a .nil)) ∧ Accepts CastTable.empty incoming d) ↔
+      ∃ n, Subtype incoming (chain label .producer n) := by
+  constructor
+  · rintro ⟨a,d,mirror,loop,low⟩
+    have seen (n : Nat) :=
+      low 0 (fieldWord label n .trivial) (mirror CastTable.empty 0 _
+        (loops_accept_each_word label a loop n 0 _ (word_observed label n)))
+    obtain ⟨n,yes⟩ := incoming_depth_complete label (GroundCheck.nodeCount incoming+1)
+      incoming (by omega) seen
+    exact ⟨n,incoming_depth_sound label _ _ _ yes⟩
+  · rintro ⟨n,below⟩
+    have fits : Accepts CastTable.empty (chain label .producer n) (chain label .demand n) :=
+      fun k q held => (chain_same_observations label n .demand .producer _ k q).mp held
+    exact ⟨chain label .producer n,chain label .demand n,
+      fun c k q h => (chain_same_observations label n .producer .demand c k q).mp h,
+      chain_loop label n,below CastTable.empty _ fits⟩
+
+end ProductiveLoop
+
 end SignedPaths
 end Yulang.Goal.ProjectionGraph
 
