@@ -751,6 +751,13 @@ theorem nested_projection_previous_exact (s : Scheme) :
     | some plan => exact congrArg some (NestedTable.recover_exact s plan _).symm
   · rfl
 
+private theorem recovered_compatible (s : Scheme) (plan : Fin s.parameters → Option MonoTy) :
+    Intro.Compatible (NestedTable.recover s plan (NestedTable.guided s)).lookup := by
+  rw [NestedTable.recover_exact,NestedTable.guided_exact]
+  exact fold_ok feedArgument feedArgument_ok _ _
+    (fold_ok feedResultBack feedResultBack_ok _ _
+      (copyProjectionGraph_compatible _ _ _ (guided_ok _)))
+
 theorem nestedProjection_compatible (s : Scheme) (a : Assignment s.parameters)
     (chosen : nestedProjectionProposal s = some a) : Intro.Compatible a := by
   cases plan : ProjectionGraph.proposeAllEdges s.bounds ((NestedTable.guided s).lookup .producer) with
@@ -758,21 +765,60 @@ theorem nestedProjection_compatible (s : Scheme) (a : Assignment s.parameters)
   | some model =>
     have fresh : (NestedTable.recover s model (NestedTable.guided s)).lookup = a :=
       Option.some.inj (by simpa [nestedProjectionProposal,Thunk.get,plan] using chosen)
-    rw [← fresh,NestedTable.recover_exact,NestedTable.guided_exact]
-    exact fold_ok feedArgument feedArgument_ok _ _
-      (fold_ok feedResultBack feedResultBack_ok _ _
-        (copyProjectionGraph_compatible _ _ _ (guided_ok _)))
+    rw [← fresh]
+    exact recovered_compatible s model
+
+/-- Keep the former candidate exactly when it exists. Any fallback candidate
+is recovered by the same finite-table operations and verifies the same rows. -/
+def certifiedNestedProjection (s : Scheme) : Option (Assignment s.parameters) := do
+  let initial : Thunk (NestedTable.Table s.parameters) := ⟨fun _ => NestedTable.guided s⟩
+  let plan ← ProjectionGraph.CertifiedExpansion.oldOrCertPlan s.bounds
+    (fun i => initial.get.lookup .producer i)
+  some (NestedTable.recover s plan initial.get).lookup
+
+theorem certified_nested_exact (s : Scheme) :
+    certifiedNestedProjection s = (nestedProjectionProposal s).orElse (fun _ =>
+      (ProjectionGraph.CertifiedExpansion.certPlan s.bounds
+        ((NestedTable.guided s).lookup .producer)).map (fun plan =>
+          (NestedTable.recover s plan (NestedTable.guided s)).lookup)) := by
+  unfold certifiedNestedProjection nestedProjectionProposal
+    ProjectionGraph.CertifiedExpansion.oldOrCertPlan
+  dsimp only [Thunk.get]
+  cases ProjectionGraph.proposeAllEdges s.bounds ((NestedTable.guided s).lookup .producer) with
+  | none =>
+    cases ProjectionGraph.CertifiedExpansion.certPlan s.bounds
+      ((NestedTable.guided s).lookup .producer) <;> rfl
+  | some => rfl
+
+theorem certified_nested_preserves (s : Scheme) (a : Assignment s.parameters)
+    (previous : nestedProjectionProposal s = some a) : certifiedNestedProjection s = some a := by
+  simp [certified_nested_exact,previous]
+
+theorem certified_nested_compatible (s : Scheme) (a : Assignment s.parameters)
+    (chosen : certifiedNestedProjection s = some a) : Intro.Compatible a := by
+  cases plan : ProjectionGraph.CertifiedExpansion.oldOrCertPlan s.bounds
+      ((NestedTable.guided s).lookup .producer) with
+  | none => simp [certifiedNestedProjection,Thunk.get,plan] at chosen
+  | some model =>
+    have fresh : (NestedTable.recover s model (NestedTable.guided s)).lookup = a :=
+      Option.some.inj (by simpa [certifiedNestedProjection,Thunk.get,plan] using chosen)
+    rw [← fresh]
+    exact recovered_compatible s model
+
+theorem certified_nested_instance (s : Scheme) (a : Assignment s.parameters)
+    (chosen : certifiedNestedProjection s = some a) (checked : verifies s a = true) :
+    ∃ t, s.Instance t :=
+  ⟨_,checked_instance s a (certified_nested_compatible _ _ chosen) checked⟩
 
 def checksNested (s : Scheme) : Bool :=
-  (nestedProjectionProposal s).any (verifies s)
+  (certifiedNestedProjection s).any (verifies s)
 
 theorem checksNested_instance (s : Scheme) (hit : checksNested s = true) :
     ∃ t, s.Instance t := by
-  cases plan : nestedProjectionProposal s with
+  cases plan : certifiedNestedProjection s with
   | none => simp [checksNested,plan] at hit
   | some a =>
-    exact ⟨_,checked_instance s a (nestedProjection_compatible _ _ plan)
-      (by simpa [checksNested,plan] using hit)⟩
+    exact certified_nested_instance s a plan (by simpa [checksNested,plan] using hit)
 
 private def legacy_identityRecord {n : Nat} (a : Assignment n) :
     Bound (Fin n) → Option (Fin n × Fin n × RecordTy Empty .producer)

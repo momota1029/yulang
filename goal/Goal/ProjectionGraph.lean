@@ -403,6 +403,507 @@ theorem propose_width_preserves_previous {n : Nat} (bounds : List (Bound (Fin n)
   · exact old
   · contradiction
 
+
+namespace CertifiedExpansion
+
+/- Every recorded origin contributes once to this row's unfolded node count.
+A leaf charges its seed's actual size; a receiver charges the record and nil
+constructors and one cons per written field. Sharing is never certified just
+because the actual DAG itself has few distinct slots. -/
+
+
+structure Sized where
+  ty : MonoTy
+  nodes : Nat
+  exact : nodes = GroundCheck.nodeCount ty
+
+def Sized.of (t : MonoTy) : Sized :=
+  ⟨t,GroundCheck.nodeCount t,rfl⟩
+
+private def rowTree (fs : List (Nat × Sized)) : RecordTy Empty .producer :=
+  fs.foldr (fun (label,t) rest => .cons label t.ty rest) .nil
+
+private def rowCost (fs : List (Nat × Sized)) (k : Nat) : Nat :=
+  fs.foldl (fun count x => count + 1 + x.2.nodes) k
+
+private theorem rowCost_exact (fs : List (Nat × Sized)) (k : Nat) :
+    rowCost fs k + 1 = k + GroundCheck.fieldCount (rowTree fs) := by
+  induction fs generalizing k with
+  | nil => rfl
+  | cons h tail ih =>
+    rcases h with ⟨lab,t⟩
+    have next := ih (k+1+t.nodes)
+    change rowCost tail (k+1+t.nodes) + 1 = k + (1+GroundCheck.nodeCount t.ty+GroundCheck.fieldCount (rowTree tail))
+    rw [t.exact] at next ⊢
+    omega
+
+def Sized.record (parts : List (Nat × Sized)) : Sized :=
+  ⟨.record (rowTree parts),rowCost parts 1 + 1,by
+    rw [rowCost_exact]
+    rfl⟩
+
+def credit {n : Nat} (w : Fin n → Nat) (s : List (Fin n)) : Nat :=
+  (s.map w).sum
+
+structure Certified (n : Nat) (w : Fin n → Nat) where
+  entry : Sized
+  origins : Option (List (Fin n))
+  sound : ∀ hs, origins = some hs → hs.Nodup ∧ entry.nodes = credit w hs
+
+abbrev CertMemo (n : Nat) (w : Fin n → Nat) := Array (Option (Certified n w))
+
+def CertMemo.find {n : Nat} {w : Fin n → Nat} (m : CertMemo n w) (i : Fin n) :
+    Option (Certified n w) := m.getD i.val none
+
+def itWeight {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) (i : Fin n) : Nat :=
+  match plan es i with
+  | [] => GroundCheck.nodeCount (seed i)
+  | hd::tl => 2 + (hd::tl).length
+
+private def baseCert {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) (i : Fin n)
+    (empty : plan es i = []) : Certified n (itWeight es seed) :=
+  ⟨Sized.of (seed i),some [i],by
+    intro hs known
+    have eq := Option.some.inj known
+    subst hs
+    simp [itWeight,empty,Sized.of,credit]⟩
+
+private def certEntries {n : Nat} {w : Fin n → Nat} (fs : List (Nat × Certified n w)) :
+    List (Nat × Sized) :=
+  fs.map fun (l,t) => (l,t.entry)
+
+private def allOrigins {n : Nat} {w : Fin n → Nat} (fs : List (Nat × Certified n w)) :
+    Option (List (Fin n)) := do
+  let used ← fs.mapM (fun f => f.2.origins)
+  some used.flatten
+
+private theorem cost_cons (fs : List (Nat × Sized)) (k c : Nat) :
+    rowCost fs (k+c) = k + rowCost fs c := by
+  induction fs generalizing c with
+  | nil => rfl
+  | cons h ls ih =>
+    rcases h with ⟨l,t⟩
+    change rowCost ls (k+c+1+t.nodes) = k + rowCost ls (c+1+t.nodes)
+    rw [show k+c+1+t.nodes = k+(c+1+t.nodes) by omega,ih]
+
+private theorem entries_cost {n : Nat} {w : Fin n → Nat} (fs : List (Nat × Certified n w))
+    (ls : List (Fin n)) (hist : allOrigins fs = some ls) :
+    rowCost (certEntries fs) 0 = fs.length + credit w ls := by
+  induction fs generalizing ls with
+  | nil =>
+    have eq : [] = ls := Option.some.inj hist
+    subst ls
+    rfl
+  | cons x xs ih =>
+    cases now : x.2.origins with
+    | none => simp [allOrigins,List.mapM_cons,now] at hist
+    | some first =>
+      cases later : (xs.mapM (fun f => f.2.origins)) with
+      | none => simp [allOrigins,List.mapM_cons,now,later] at hist
+      | some rest =>
+        have htail : allOrigins xs = some rest.flatten := by simp [allOrigins,later]
+        have all := ih _ htail
+        have root := (x.2.sound _ now).2
+        have hls : first ++ rest.flatten = ls := by
+          simpa [allOrigins,List.mapM_cons,now,later] using hist
+        subst ls
+        change rowCost (certEntries xs) (0+1+x.2.entry.nodes) = xs.length+1 + credit w (first ++ rest.flatten)
+        rw [←Nat.add_zero (0+1+x.2.entry.nodes),cost_cons,all,root]
+        simp only [credit,List.map_append,List.sum_append]
+        omega
+
+private theorem joinedCost {n : Nat} {w : Fin n → Nat} (fs : List (Nat × Certified n w))
+    (i : Fin n) (weight : w i = 2+fs.length)
+    (ls : List (Fin n)) (available : allOrigins fs = some ls) :
+    (Sized.record (certEntries fs)).nodes = credit w (i::ls) := by
+  change rowCost (certEntries fs) 1 + 1 = w i + credit w ls
+  rw [← Nat.add_zero 1,cost_cons,entries_cost _ _ available,weight]
+  omega
+
+private def joinedOrigins {n : Nat} {w : Fin n → Nat} (fs : List (Nat × Certified n w))
+    (i : Fin n) (weight : w i = 2+fs.length) :
+    {o : Option (List (Fin n)) // ∀ hs, o = some hs →
+      hs.Nodup ∧ (Sized.record (certEntries fs)).nodes = credit w hs} :=
+  match h : allOrigins fs with
+  | none => ⟨none,by simp⟩
+  | some ls =>
+    if nd : (i::ls).Nodup then
+      ⟨some (i::ls),by
+        intro ts eq
+        have same := Option.some.inj eq
+        subst ts
+        exact ⟨nd,joinedCost fs i weight ls h⟩⟩
+    else ⟨none,by simp⟩
+
+private theorem option_map_len {A B : Type} (fs : List A) (f : A → Option B)
+    (xs : List B) (read : fs.mapM f = some xs) : xs.length = fs.length := by
+  induction fs generalizing xs with
+  | nil =>
+    have eq : [] = xs := Option.some.inj read
+    subst xs
+    rfl
+  | cons h tail ih =>
+    cases head : f h with
+    | none => simp [List.mapM_cons,head] at read
+    | some x =>
+      cases rest : tail.mapM f with
+      | none => simp [List.mapM_cons,head,rest] at read
+      | some ys =>
+        have eq : x::ys = xs := by simpa [List.mapM_cons,head,rest] using read
+        subst xs
+        simp [ih _ rest]
+
+def certNext {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (i : Fin n) : Option (Certified n (itWeight es seed)) :=
+  match h : plan es i with
+  | [] => some (baseCert es seed i h)
+  | hd::tl =>
+    match got : (hd::tl).mapM (fun e => (m.find e.payload).map (fun t => (e.label,t))) with
+    | none => none
+    | some fs =>
+      let capped := rowCost (certEntries fs) 1 ≤ 256
+      let provenance := joinedOrigins fs i (by
+        calc
+          itWeight es seed i = 2+(hd::tl).length := by simp [itWeight,h]
+          _ = 2+fs.length := congrArg (2+·) (option_map_len _ _ _ got).symm)
+      if capped || provenance.val.isSome then
+        some ⟨Sized.record (certEntries fs),provenance.val,provenance.property⟩
+      else none
+
+private theorem credit_perm {n : Nat} (w : Fin n → Nat) {ls ts : List (Fin n)} (p : ls.Perm ts) :
+    credit w ls = credit w ts := by
+  induction p with
+  | nil => rfl
+  | cons _ _ ih => simp [credit,List.sum_cons] at ih ⊢; exact ih
+  | swap a b tail => simp [credit]; omega
+  | trans ab bc h1 h2 => exact h1.trans h2
+
+private theorem credit_bound {n : Nat} (w : Fin n → Nat) (ls ts : List (Fin n))
+    (nd : ls.Nodup) (sub : ∀ i ∈ ls, i ∈ ts) : credit w ls ≤ credit w ts := by
+  induction ls generalizing ts with
+  | nil => simp [credit]
+  | cons x xs ih =>
+    have old : x ∈ ts := sub x (by simp)
+    have well := List.nodup_cons.mp nd
+    have away : ∀ i ∈ xs, i ∈ ts.erase x := by
+      intro i mem
+      have inTs := sub i (by simp [mem])
+      by_cases eq : i = x
+      · subst i
+        exact False.elim (well.1 mem)
+      · exact List.mem_erase_of_ne eq |>.mpr inTs
+    have less := ih (ts.erase x) well.2 away
+    have eq := credit_perm w (List.perm_cons_erase old)
+    change w x + credit w xs ≤ _
+    rw [eq]
+    change w x + credit w xs ≤ w x + credit w (ts.erase x)
+    omega
+
+theorem certified_linear_cost {n : Nat} {w : Fin n → Nat} (candidate : Certified n w)
+    (h : candidate.origins.isSome = true) :
+    GroundCheck.nodeCount candidate.entry.ty ≤ credit w (List.finRange n) := by
+  cases read : candidate.origins with
+  | none => simp [read] at h
+  | some hs =>
+    obtain ⟨nodup,exactCost⟩ := candidate.sound _ read
+    rw [←candidate.entry.exact,exactCost]
+    exact credit_bound w hs _ nodup (fun i _ => by simp)
+
+
+private theorem plusCount {n : Nat} (is : List (Fin n)) (f g : Fin n → Nat) :
+    (is.map (fun x => f x + g x)).sum = (is.map f).sum + (is.map g).sum := by
+  induction is with
+  | nil => rfl
+  | cons i tail ih =>
+    simp only [List.map_cons,List.sum_cons,ih]
+    omega
+
+private theorem one_contains {n : Nat} (is : List (Fin n)) (j : Fin n) (nd : is.Nodup) (mem : j ∈ is) :
+    (is.map (fun i => if j = i then 1 else 0)).sum = 1 := by
+  have empty_count (xs : List (Fin n)) (none : j ∉ xs) :
+      (xs.map (fun i => if j=i then 1 else 0)).sum = 0 := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      have df : j ≠ x := fun eq => none (List.mem_cons.mpr (Or.inl eq))
+      have abs : j ∉ xs := fun h => none (List.mem_cons.mpr (Or.inr h))
+      simp [df,ih abs]
+  induction is with
+  | nil => simp at mem
+  | cons x xs ih =>
+    obtain ⟨no,nd'⟩ := List.nodup_cons.mp nd
+    rcases List.mem_cons.mp mem with eq | has
+    · subst x
+      simp [empty_count _ no]
+    · have non : j ≠ x := fun eq => no (eq ▸ has)
+      simp [non,ih nd' has]
+
+private def receiveCount {n : Nat} (es : List (Edge n)) (i : Fin n) : Nat :=
+  (es.filter (fun e => e.receiver == i)).length
+
+private theorem receive_count_total {n : Nat} (es : List (Edge n)) :
+    ((List.finRange n).map (receiveCount es)).sum = es.length := by
+  induction es with
+  | nil =>
+    change ((List.finRange n).map (fun _ => 0)).sum = 0
+    induction List.finRange n with
+    | nil => rfl
+    | cons x xs ih => simpa using ih
+  | cons e tail ih =>
+    have split : receiveCount (e::tail) = fun i => (if e.receiver=i then 1 else 0) + receiveCount tail i := by
+      funext i
+      by_cases same : e.receiver=i <;> simp [receiveCount,same,Nat.add_comm]
+    rw [split,plusCount,ih]
+    have unique : (List.finRange n).Nodup := List.nodup_finRange n
+    have exactly := one_contains (List.finRange n) e.receiver unique (by simp)
+    rw [exactly]
+    simp [Nat.add_comm]
+
+private theorem sum_le_pointwise {α : Type} (ls : List α) (f g : α → Nat)
+    (h : ∀ i ∈ ls, f i ≤ g i) : (ls.map f).sum ≤ (ls.map g).sum := by
+  induction ls with
+  | nil => simp
+  | cons x xs ih =>
+    exact Nat.add_le_add (h x (by simp)) (ih (fun i hi => h i (by simp [hi])))
+
+private theorem dedup_le {α : Type} [BEq α] (ls : List α) : ls.eraseDups.length ≤ ls.length :=
+  match ls with
+  | [] => by simp
+  | x::xs => by
+    rw [List.eraseDups_cons]
+    simp only [List.length_cons]
+    have stage := dedup_le (xs.filter fun b => !b == x)
+    have shorter := List.length_filter_le (p := fun b => !b == x) xs
+    omega
+termination_by ls.length
+decreasing_by
+  have lower := List.length_filter_le (p := fun b => !b == x) xs
+  simp only [List.length_cons]
+  omega
+
+theorem linear_gate_input_bound {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) :
+    credit (itWeight es seed) (List.finRange n) ≤
+      (List.finRange n).length * 2 + es.length + credit (fun i => GroundCheck.nodeCount (seed i)) (List.finRange n) := by
+  have each (i : Fin n) :
+      itWeight es seed i ≤ 2 + receiveCount es i + GroundCheck.nodeCount (seed i) := by
+    cases see : plan es i with
+    | nil => simp [itWeight,see]
+    | cons f fs =>
+      simp only [itWeight,see]
+      have le : (plan es i).length ≤ receiveCount es i := by
+        unfold plan receiveCount
+        exact dedup_le _
+      rw [see] at le
+      omega
+  unfold credit
+  calc
+    _ ≤ ((List.finRange n).map (fun i => 2 + receiveCount es i + GroundCheck.nodeCount (seed i))).sum :=
+      sum_le_pointwise _ _ _ (fun i _ => each i)
+    _ = _ := by
+      rw [plusCount,plusCount,receive_count_total]
+      congr 2
+      induction List.finRange n with
+      | nil => rfl
+      | cons i is ih =>
+        simp only [List.map_cons,List.sum_cons,List.length_cons,ih]
+        omega
+
+
+def certFill {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) : CertMemo n (itWeight es seed) :=
+  Array.ofFn (fun i => (m.find i).orElse (fun _ => certNext es seed m i))
+
+def certRank {n : Nat} {w : Fin n → Nat} (m : CertMemo n w) :=
+  (m.filter Option.isSome).size
+
+def certTables {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) :
+    Nat → CertMemo n (itWeight es seed) → CertMemo n (itWeight es seed)
+  | 0,m => m
+  | k+1,m =>
+    let next := certFill es seed m
+    if certRank next == certRank m then m else certTables es seed k next
+
+def certPlan {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
+    Option (Fin n → Option MonoTy) := do
+  let edges := bounds.filterMap decode
+  if !hasSharedNestedEdge edges then none else
+    let parts := saturate edges n (identity n)
+    let graph := (edges.map (relabel parts)).eraseDups
+    if !consistent graph then none else
+      let memo := certTables graph (restrictSeeds graph seed) (n+1) (Array.replicate n none)
+      if graph.all (fun e => (memo.find e.receiver).isSome && (memo.find e.payload).isSome) then
+        some (fun i =>
+          let r := parts.rep i
+          if active graph r then (memo.find r).map (fun v => v.entry.ty) else none)
+      else none
+
+/-- Prefer the existing plan verbatim. Only on failure may a duplicate-free
+expansion in the fallback undergo the input-bounded record construction. -/
+def oldOrCertPlan {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy) :
+    Option (Fin n → Option MonoTy) :=
+  (proposeAllEdges bounds seed).orElse (fun _ => certPlan bounds seed)
+
+theorem old_plan_exact {n : Nat} (bounds : List (Bound (Fin n))) (seed : Fin n → MonoTy)
+    (old : Fin n → Option MonoTy) (given : proposeAllEdges bounds seed = some old) :
+    oldOrCertPlan bounds seed = some old := by simp [oldOrCertPlan,given]
+
+def maxCertCost {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) : Nat :=
+  max 257 (credit (itWeight es seed) (List.finRange n))
+
+theorem cert_next_bounded {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (i : Fin n) (x : Certified n (itWeight es seed))
+    (h : certNext es seed m i = some x) :
+    GroundCheck.nodeCount x.entry.ty ≤ maxCertCost es seed := by
+  unfold certNext at h
+  split at h
+  · have same := Option.some.inj h
+    subst x
+    exact Nat.le_trans (certified_linear_cost _ rfl) (Nat.le_max_right _ _)
+  · rename_i hd tl edgesAt
+    split at h
+    · contradiction
+    · rename_i fs read
+      dsimp only at h
+      split at h
+      · rename_i chosen
+        have same := Option.some.inj h
+        subst x
+        have next := Bool.or_eq_true_iff.mp chosen
+        cases next with
+        | inl old =>
+          have small : rowCost (certEntries fs) 1 ≤ 256 := of_decide_eq_true old
+          rw [(Sized.record (certEntries fs)).exact.symm]
+          change rowCost (certEntries fs) 1 + 1 ≤ maxCertCost es seed
+          exact Nat.le_trans (by omega) (Nat.le_max_left _ _)
+        | inr provenance =>
+          exact Nat.le_trans (certified_linear_cost _ provenance) (Nat.le_max_right _ _)
+      · contradiction
+
+theorem uncertified_record_capped {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (i : Fin n) (x : Certified n (itWeight es seed))
+    (row : (plan es i).isEmpty = false) (h : certNext es seed m i = some x)
+    (shared : x.origins = none) : GroundCheck.nodeCount x.entry.ty ≤ 257 := by
+  unfold certNext at h
+  split at h
+  · rename_i empty
+    simp [empty] at row
+  · split at h
+    · contradiction
+    · rename_i fs read
+      dsimp only at h
+      split at h
+      · rename_i gate
+        have same := Option.some.inj h
+        subst x
+        have casesGate := Bool.or_eq_true_iff.mp gate
+        cases casesGate with
+        | inl small =>
+          have cap : rowCost (certEntries fs) 1 ≤ 256 := of_decide_eq_true small
+          rw [(Sized.record (certEntries fs)).exact.symm]
+          change rowCost (certEntries fs) 1 + 1 ≤ 257
+          omega
+        | inr origins =>
+          exact Bool.noConfusion (origins.symm.trans (congrArg Option.isSome shared))
+      · contradiction
+
+private def Safe {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) (m : CertMemo n (itWeight es seed)) : Prop :=
+  ∀ i x, m.find i = some x → GroundCheck.nodeCount x.entry.ty ≤ maxCertCost es seed
+
+private theorem cert_fill_safe {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (h : Safe es seed m) : Safe es seed (certFill es seed m) := by
+  intro i x known
+  have view : (certFill es seed m).find i = (m.find i).orElse (fun _ => certNext es seed m i) := by
+    simp [certFill,CertMemo.find,Array.getD]
+  rw [view] at known
+  cases current : m.find i with
+  | none => exact cert_next_bounded es seed m i x (by simpa [current] using known)
+  | some cur =>
+    have same : cur=x := by simpa [current] using known
+    subst x
+    exact h i cur current
+
+private theorem cert_tables_safe {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (h : Safe es seed m) (fuel : Nat) :
+    Safe es seed (certTables es seed fuel m) := by
+  induction fuel generalizing m with
+  | zero => exact h
+  | succ k ih =>
+    simp only [certTables]
+    split
+    · exact h
+    · exact ih _ (cert_fill_safe es seed m h)
+
+theorem certified_table_bound {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy) (fuel : Nat)
+    (i : Fin n) (x : Certified n (itWeight es seed))
+    (h : (certTables es seed fuel (Array.replicate n none)).find i = some x) :
+    GroundCheck.nodeCount x.entry.ty ≤
+      257 + 2*n + es.length + credit (fun i => GroundCheck.nodeCount (seed i)) (List.finRange n) := by
+  have bounds := cert_tables_safe es seed (Array.replicate n none)
+    (fun j y impossible => by simp [CertMemo.find,Array.getD_eq_getD_getElem?,j.isLt] at impossible) fuel i x h
+  have linear := linear_gate_input_bound es seed
+  rw [List.length_finRange] at linear
+  unfold maxCertCost at bounds
+  omega
+
+
+def writtenLabels : RecordTy Empty .producer → List Nat
+  | .nil => []
+  | .cons label _ tail => label :: writtenLabels tail
+
+private theorem materialized_labels (fs : List (Nat × Sized)) :
+    writtenLabels (rowTree fs) = fs.map Prod.fst := by
+  induction fs with
+  | nil => simp [rowTree,writtenLabels]
+  | cons x xs ih =>
+    simp only [rowTree] at ih ⊢
+    simp only [List.foldr_cons,List.map_cons]
+    rw [writtenLabels,ih]
+
+private theorem read_labels {n : Nat} {w : Fin n → Nat} (m : CertMemo n w) (es : List (Edge n))
+    (fs : List (Nat × Certified n w))
+    (h : (es.mapM fun e => (m.find e.payload).map (fun t => (e.label,t))) = some fs) :
+    fs.map Prod.fst = es.map Edge.label := by
+  induction es generalizing fs with
+  | nil =>
+    have eq : [] = fs := Option.some.inj h
+    subst fs
+    rfl
+  | cons x xs ih =>
+    cases now : m.find x.payload with
+    | none => simp [List.mapM_cons,now] at h
+    | some known =>
+      cases rest : (xs.mapM fun e => (m.find e.payload).map (fun t => (e.label,t))) with
+      | none => simp [List.mapM_cons,now,rest] at h
+      | some observed =>
+        have eq : (x.label,known)::observed = fs := by simpa [List.mapM_cons,now,rest] using h
+        subst fs
+        simp [ih _ rest]
+
+theorem cert_label_order {n : Nat} (es : List (Edge n)) (seed : Fin n → MonoTy)
+    (m : CertMemo n (itWeight es seed)) (i : Fin n) (x : Certified n (itWeight es seed))
+    (active : (plan es i).isEmpty = false) (h : certNext es seed m i = some x) :
+    ∃ fields, x.entry.ty = .record fields ∧ writtenLabels fields = (plan es i).map Edge.label := by
+  unfold certNext at h
+  split at h
+  · rename_i empty
+    simp [empty] at active
+  · rename_i hd tl edgesAt
+    split at h
+    · contradiction
+    · rename_i fs read
+      dsimp only at h
+      split at h
+      · have same := Option.some.inj h
+        subst x
+        refine ⟨rowTree (certEntries fs),?_,?_⟩
+        · rfl
+        · rw [materialized_labels,edgesAt]
+          simpa [certEntries,List.map_map,Function.comp_def] using read_labels m (hd::tl) fs read
+      · contradiction
+
+
+end CertifiedExpansion
+
 end Yulang.Goal.ProjectionGraph
 
 namespace Yulang.Goal.ProjectionGraph
