@@ -1959,16 +1959,42 @@ private theorem spine_depth_rename {A B : Type} (f : A → B) {p : Polarity} (t 
     (motive_2 := fun _ _ => True) (t := t)
   all_goals intros <;> simp_all [spineDepth,Ty.subst]
 
+private theorem close_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
+    CloseWrittenType.close (t.subst (fun _ i => .param (f i))) = CloseWrittenType.close t := by
+  apply Ty.rec (motive_1 := fun _ t =>
+    CloseWrittenType.close (t.subst (fun _ i => .param (f i))) = CloseWrittenType.close t)
+    (motive_2 := fun _ rs =>
+      CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) = CloseWrittenType.closeRows rs)
+    (t := t)
+  all_goals intros <;> simp_all [CloseWrittenType.close,CloseWrittenType.closeRows,Ty.subst,RecordTy.subst]
+
+/-- This is the path language already interpreted by the common graph:
+a sequence of closed input labels ending in a named result. -/
+private def namedPath {A : Type} {p : Polarity} : Ty A p → Bool
+  | .param _ => true
+  | .arrow a r => (CloseWrittenType.close a).isSome && namedPath r
+  | _ => false
+termination_by structural t => t
+
+private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
+    namedPath (t.subst (fun _ i => .param (f i))) = namedPath t := by
+  apply Ty.rec (motive_1 := fun _ t => namedPath (t.subst (fun _ i => .param (f i))) = namedPath t)
+    (motive_2 := fun _ _ => True) (t := t)
+  all_goals intros <;> simp_all [namedPath,Ty.subst,close_rename]
+
 private def rowDebt {n : Nat} : Bound (Fin n) → Nat
-  | .subtype .. => 0
-  | .accepts _ need => (spineDepth need).pred
+  | .accepts (.param _) need => if namedPath need then (spineDepth need).pred else 0
+  | _ => 0
 
 private def debt {n : Nat} (rows : List (Bound (Fin n))) : Nat :=
   (rows.map rowDebt).sum
 
 private theorem row_debt_map {n : Nat} (b : Bound (Fin n)) :
     rowDebt (Apply.mapBound Fin.castSucc b) = rowDebt b := by
-  cases b <;> simp [rowDebt,Apply.mapBound,spine_depth_rename]
+  cases b with
+  | subtype => rfl
+  | accepts source result =>
+    cases source <;> simp [rowDebt,Apply.mapBound,Ty.subst,path_rename,spine_depth_rename]
 
 private theorem debt_map {n : Nat} (rows : List (Bound (Fin n))) :
     debt (rows.map (Apply.mapBound Fin.castSucc)) = debt rows := by
@@ -1983,28 +2009,71 @@ private structure Point (n : Nat) where
 private def Point.row {n : Nat} (x : Point n) : Bound (Fin n) :=
   .accepts x.source (.arrow x.input x.result)
 
+private def Point.Good {n : Nat} (x : Point n) : Prop :=
+  (∃ i, x.source = .param i) ∧ (CloseWrittenType.close x.input).isSome = true ∧
+    namedPath x.result = true ∧ 0 < spineDepth x.result
+
+private def cutRow {n : Nat} (b : Bound (Fin n)) (rest : List (Bound (Fin n))) : Option (Point n) :=
+  match b with
+  | .accepts (.param i) (.arrow a (.arrow b r)) =>
+    if namedPath (.arrow (p := .demand) a (.arrow b r)) then
+      some ⟨.param i,a,.arrow b r,rest⟩
+    else none
+  | _ => none
+
+private theorem cut_row_sound {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n))) (p : Point n)
+    (selected : cutRow b rows = some p) : p.row = b ∧ p.rest = rows ∧ p.Good := by
+  unfold cutRow at selected
+  split at selected
+  · split at selected
+    · rename_i good
+      cases selected
+      have pair := Bool.and_eq_true_iff.mp good
+      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.1,pair.2,by simp [spineDepth]; omega⟩
+    · contradiction
+  · contradiction
+
+private theorem cut_row_none_debt {n : Nat} (b : Bound (Fin n)) (rows : List (Bound (Fin n)))
+    (notSelected : cutRow b rows = none) : rowDebt b = 0 := by
+  cases b with
+  | subtype => rfl
+  | accepts source result =>
+    cases source with
+    | param i =>
+      cases result with
+      | arrow a r =>
+        cases r <;> simp [cutRow] at notSelected
+        all_goals simp [rowDebt,spineDepth,notSelected]
+      | _ => simp [rowDebt,spineDepth]
+    | _ => rfl
+
 private def select {n : Nat} : List (Bound (Fin n)) → Option (Point n)
   | [] => none
-  | .accepts src (.arrow a (.arrow b r))::tail => some ⟨src,a,.arrow b r,tail⟩
-  | b::tail => (select tail).map (fun x => { x with rest := b::x.rest })
+  | b::tail =>
+    match cutRow b tail with
+    | some p => some p
+    | none => (select tail).map (fun x => { x with rest := b::x.rest })
 
 private theorem select_sound {n : Nat} (rows : List (Bound (Fin n))) (x : Point n)
     (picked : select rows = some x) :
-    rows.Perm (x.row::x.rest) ∧ 0 < spineDepth x.result := by
-  unfold select at picked
-  split at picked
-  · contradiction
-  · cases picked
-    exact ⟨List.Perm.refl _,by simp [spineDepth]; omega⟩
-  · rename_i b tail _
-    cases pick : select tail with
-    | none => simp [pick] at picked
-    | some y =>
-      have hit := select_sound tail y pick
-      have eq : {y with rest := b::y.rest} = x := by simpa [pick] using picked
+    rows.Perm (x.row::x.rest) ∧ x.Good := by
+  induction rows generalizing x with
+  | nil => contradiction
+  | cons hd tl ih =>
+    cases h : cutRow hd tl with
+    | some p =>
+      have pEq : p = x := by simpa [select,h] using picked
       subst x
-      exact ⟨(hit.1.cons b).trans (List.Perm.swap _ _ _),hit.2⟩
-termination_by rows.length
+      obtain ⟨hr,ht,hg⟩ := cut_row_sound hd tl p h
+      exact ⟨by rw [hr,ht],hg⟩
+    | none =>
+      cases restPick : select tl with
+      | none => simp [select,h,restPick] at picked
+      | some y =>
+        have hit := ih y restPick
+        have eq : {y with rest := hd::y.rest} = x := by simpa [select,h,restPick] using picked
+        subst x
+        exact ⟨(hit.1.cons hd).trans (List.Perm.swap _ _ _),hit.2⟩
 
 private theorem before_perm {n : Nat} (rows alt : List (Bound (Fin n)))
     (same : rows.Perm alt) (body : Ty (Fin n) .producer) (t : MonoTy) :
@@ -2040,17 +2109,31 @@ private theorem perm_debt {n : Nat} {l r : List (Bound (Fin n))} (h : l.Perm r) 
 
 private theorem next_debt (s : Scheme) (p : Point s.parameters)
     (picked : select s.bounds = some p) : debt (next s p).bounds + 1 = debt s.bounds := by
-  obtain ⟨before,positive⟩ := select_sound s.bounds p picked
+  obtain ⟨before,⟨i,si⟩,ci,result,positive⟩ := select_sound s.bounds p picked
   have permDebt : debt s.bounds = debt (p.row::p.rest) := perm_debt before
   have sameDepth : spineDepth (liftTy p.result) = spineDepth p.result :=
     spine_depth_rename Fin.castSucc p.result
+  have samePath : namedPath (liftTy p.result) = true :=
+    (path_rename Fin.castSucc p.result).trans result
   rw [permDebt]
   have newCount : debt (next s p).bounds = (spineDepth p.result).pred + debt p.rest := by
-    change 0 + ((spineDepth (liftTy p.result)).pred +
-      debt (p.rest.map (Apply.mapBound Fin.castSucc))) = _
-    rw [sameDepth,debt_map,Nat.zero_add]
+    change rowDebt (.accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) +
+      (rowDebt (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
+        debt (p.rest.map (Apply.mapBound Fin.castSucc))) = _
+    have first : rowDebt (.accepts (liftTy p.source)
+        (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) = 0 := by
+      simp [si,liftTy,Ty.subst,rowDebt,spineDepth]
+    have second : rowDebt (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) =
+        (spineDepth p.result).pred := by
+      simp only [rowDebt,samePath,ite_true,sameDepth]
+    rw [first,second,debt_map,Nat.zero_add]
   have oldCount : debt (p.row::p.rest) = spineDepth p.result + debt p.rest := by
-    change (1+spineDepth p.result).pred + debt p.rest = spineDepth p.result + debt p.rest
+    change rowDebt p.row + debt p.rest = spineDepth p.result + debt p.rest
+    have closedCheck : (CloseWrittenType.close (p := Polarity.demand.flip) p.input).isSome = true := ci
+    have goodPath : namedPath (Ty.arrow (p := .demand) p.input p.result) = true := by
+      simp only [namedPath,closedCheck,result]
+      rfl
+    simp only [Point.row,si,rowDebt,goodPath,ite_true,spineDepth]
     rw [Nat.add_comm 1]
     rfl
   rw [newCount,oldCount]
@@ -2070,18 +2153,12 @@ private theorem debt_of_no_selection {n : Nat} (rows : List (Bound (Fin n)))
   induction rows with
   | nil => rfl
   | cons b tail ih =>
-    cases b with
-    | subtype p q =>
-      have rest : select tail = none := by simpa [select] using noneFound
-      exact (Nat.zero_add _).trans (ih rest)
-    | accepts src req =>
-      cases req with
-      | arrow i r =>
-        cases r <;> simp only [select,Option.map_eq_none_iff,Option.some_ne_none] at noneFound
-        all_goals exact (Nat.zero_add _).trans (ih noneFound)
-      | _ =>
-        have rest : select tail = none := by simpa [select] using noneFound
-        exact (Nat.zero_add _).trans (ih rest)
+    cases h : cutRow b tail with
+    | some p => simp [select,h] at noneFound
+    | none =>
+      have rest : select tail = none := by simpa [select,h] using noneFound
+      change rowDebt b + debt tail = 0
+      rw [cut_row_none_debt b tail h,ih rest]
 
 def normalize (s : Scheme) : Scheme :=
   match _h : select s.bounds with
@@ -2186,44 +2263,38 @@ private theorem canonical_with_split_exact (s : Scheme) (v : Bool)
     subst b
     exact ConstraintLanguage.canonical_outputs_exact s v prior
 
-/-- Apply the same canonical seed decision as the common solver. For unread
-rows keep the original witness check, with an exact input-dependent cutoff
-when the grounded output paths have certificates. -/
+/-- Exact graph routes share the canonical reader, even if old scanning sees
+no literal one-step call. The original candidate fallback is used only on
+undecided packets and carries its own authored call-edge guard. -/
 private def groundedPacketDecision (s : Scheme) : Option Bool :=
-  if FiniteRecordNetwork.hasGroundCallArc s then
-    (canonicalWithSplit s).orElse (fun _ => measuredGroundedPacketDecision s)
-  else OutputPaths.decideCanonical s
+  (canonicalWithSplit s).orElse (fun _ => measuredGroundedPacketDecision s)
 
 private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
     (got : groundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
-  by_cases arc : FiniteRecordNetwork.hasGroundCallArc s = true
-  · cases canonical : canonicalWithSplit s with
-    | none => exact measured_grounded_packet_exact s answer (by simpa [groundedPacketDecision,arc,canonical] using got)
-    | some v =>
-      have same : v = answer := by simpa [groundedPacketDecision,arc,canonical] using got
-      subst v
-      exact canonical_with_split_exact s answer canonical
-  · exact OutputPaths.decide_canonical_exact s answer (by simpa [groundedPacketDecision,arc] using got)
+  cases canonical : canonicalWithSplit s with
+  | none =>
+    exact measured_grounded_packet_exact s answer
+      (by simpa [groundedPacketDecision,canonical] using got)
+  | some v =>
+    have same : v = answer := by simpa [groundedPacketDecision,canonical] using got
+    subst v
+    exact canonical_with_split_exact s answer canonical
 
 private theorem grounded_packet_preserves_verdict (s : Scheme) (b : Bool)
     (old : legacyGroundedPacketDecision s = some b) : groundedPacketDecision s = some b := by
-  have arc : FiniteRecordNetwork.hasGroundCallArc s = true := by
-    cases seen : FiniteRecordNetwork.hasGroundCallArc s with
-    | true => rfl
-    | false => simp [legacyGroundedPacketDecision,groundedPacketWith,seen] at old
   cases canonical : canonicalWithSplit s with
-  | none => simpa [groundedPacketDecision,arc,canonical] using measured_grounded_keeps s b old
+  | none => simpa [groundedPacketDecision,canonical] using measured_grounded_keeps s b old
   | some v =>
     have agree := (canonical_with_split_exact s v canonical).trans
       (legacy_grounded_packet_exact s b old).symm
     have same := Bool.eq_iff_iff.mpr agree
-    simp [groundedPacketDecision,arc,canonical,same]
+    simp [groundedPacketDecision,canonical,same]
 
 private theorem grounded_packet_decides_covered (s : Scheme)
-    (arc : FiniteRecordNetwork.hasGroundCallArc s = true)
+    (_arc : FiniteRecordNetwork.hasGroundCallArc s = true)
     (all : FiniteRecordNetwork.canonicalOutputGrammar s = true) :
     groundedPacketDecision s = some (FiniteRecordNetwork.groundCallScan s) := by
-  simp [groundedPacketDecision,canonicalWithSplit,arc,FiniteRecordNetwork.canonical_output_grammar_decides s all]
+  simp [groundedPacketDecision,canonicalWithSplit,FiniteRecordNetwork.canonical_output_grammar_decides s all]
 
 #print axioms grounded_packet_preserves_verdict
 #print axioms grounded_packet_decides_covered
