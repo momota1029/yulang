@@ -1,0 +1,92 @@
+C762 verification | 2026-12-11 UTC
+===================================
+
+起点: integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+前の検証済みコード c7c2552c563bf5bc577fbc12251234305a8a62c6、完了 a2aaa8a3d4bfe2423e311be2005395f97b99ff9f。
+既存二ファイルのみ。新しい Lean ファイル、発行形 recognizer、候補順、新しい固定上限なし。
+
+Git blob
+  goal/Goal/LexicalWitness.lean          ceda1b80bfcbc9488a839918ee60c14114f86ede
+  goal/Goal/SharedSourceChecksC711.lean  f51c2d5611143b80d190256a1ace8304aaca3ffa
+SHA-256
+  9fcd0c41facdc73fd4fb901d055debd92113f4867b7495c60b1a834ab5bb9858 Goal/LexicalWitness.lean
+  a0690cbe902cfb24098216cc987682ad13b14e439c8ffb35f4b9ac75e1dc220b Goal/SharedSourceChecksC711.lean
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67 Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2 Goal/Main.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800 Goal/Impl.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713 lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c lean-toolchain
+
+Lean 4.35.0 / eb6cafb7290e8bd5f2937522d8d804f58f02bafc
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+    exit 0, Build completed successfully (113 jobs).
+    温まった焦点ビルド。全リポジトリ・コールドビルドは未実施。
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean
+    Spec, Impl, Main, Smoke, LexicalWitness, SharedSourceChecksC711, ExecutableAuditC711: すべて exit 0。
+  Reach762.lean 同じ厳格引数 exit 0。
+    Impl.infer → checksSplitProjection, ProducerBranchBounds.proposalView は到達。
+    previouslyGatedSplitProjection は到達しない。前の上限は比較定義・証明のみ。
+    実行定義 Impl.infer と checksSplitProjection、および旧新版の厳密な等式・保存補題は
+    [propext, Quot.sound]。分岐証人、公開入口への健全性・主性、発行保持の補題は
+    [propext, Classical.choice, Quot.sound]。
+    Goal/Main.lean の固定既存 sorry を保った。新しい sorry、公理、native_decide なし。
+
+固定対照
+  C759 pin e514e58b6903f1215989b45ed9533401925753f3 の凍結した置換入力。元のコーパスは未回復。
+  inputs.json SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+  strict --run で Replay.lean と独立の CompareExactReturns760.lean の各5チャンク: 計10回 exit 0。
+  ROW         2818 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+  RETURN      2818 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  NO-EMISSION  198 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  C761と同一。公開 1,094 ok / 1,724 untypable。全 Scheme の型・変数番号・制約行順まで同一。
+  対照パケットの分類: some true 1,094 / some false 1,526 / 比較発行なし198。
+    パネル      ok / untypable   拒否: 確定 / 未判定 / 発行なし / 比較発行陽性
+      280        50 / 230            230 / 0 /   0 / 0
+    1,638       670 / 968            842 / 0 / 126 / 0
+      900       374 / 526            454 / 0 /  72 / 0
+    パネル      受理: SignedPressure / 共通 / fast / 旧直接 / 旧正規化 / 旧証人 / その他
+      280                       0 /  18 / 21 / 0 / 0 / 0 / 11
+    1,638                       0 / 666 /  0 / 0 / 0 / 0 /  4
+      900                       0 / 370 /  0 / 0 / 0 / 0 /  4
+  受理分類は Replay の根での優先順。下位サブコールの使用回数ではない。
+  既知の「発行なし」198行は既に型不能を証明した異なる入力126件。今回そこから見つかった新受理0、差0。
+
+実発行
+  任意の環境の予約幅、任意の case 枝数、任意のリテラル射影数で宣言的型付けを別に構成。
+  Kernel762 の厳格確認では、定義等価な順序保持 accumulator を scratch でだけ使用し、
+  元の ordered proposal を使う実判定に等しさで戻した。
+  変数 / 発行行 / 分解行 = 131/3/5（幅のみ）、98/97/99（発行行のみ）、4/3/132（分解行のみ）、
+  225/97/131（三つ全部）、4/3/5（上限内）の実発行で新判定 true。
+  厳格 --run では実際の公開入口もそれぞれ ok、先行2経路は不成功、元の幅・行数を返した。
+  225/97/131 では直接候補約23ms、公開入口約6.1s。Bool→Intの拒否と、片方の枝に
+  必須フィールドがないときの拒否を別の対照に取った。単一枝だけでは認証できない。
+  追加分岐射影パネル: 10モード × 121=1,210 AST。すべて実発行あり、分解候補陽性163。
+  C761相当の候補順を用いた差分の診断では分解候補だけが救った発行なし。
+  追加パネルの全部が宣言的型付け済みという主張ではなく、新規公開受理0を一般に証明したものでもない。
+
+既存の公開前段の実測（目安。速度保証、拒否判定ではない）
+  4/3/132: inferFast、直接発行/証人は各0ms付近、混合発行1ms、
+  共通の first exact checkWrittenOutputGraph は some true 約5.0s。
+  内訳は prepareWrittenOutput 3ms、readOutputNetwork some 0ms、checkOutputNetwork 約5.17s。
+  OutputNetwork.inventory を個別に計測: seed/arc/hard 3/1/0、pool 133、最終在庫6、約4.92s。
+  従来の GraphNormalize は同じ発行で独立に強制すると約2ms。実際は共通が先なのでここを通らない。
+  4/3/260 および 4/3/516: 新しい分解候補単独は3–4msで true。
+  公開入口は30秒の検査制限で完走せず。260行ではさらに35秒制限でも完走せず、
+  checkOutputNetwork 内で止まると独立な段階計測で確認した。
+  260行の pool は261型、約3.2s。inventory は25秒制限で未完。
+  共通決定は撤去した上限の前に実行され、この段階のコードは今回無変更。
+  タイムアウトは、途中値の false、拒否、新変更による性能悪化のいずれも意味しない。
+
+I-151同じ集計単位: C761 3 → C762 2
+  LexicalWitness.checksSplitProjection 128変数 / 96発行行 / 128分解行: 撤去。
+  ProjectionGraph.propose / shape 128変数 / 48辺 / 256ノード: 残存。
+  GraphNormalize.groundedPacketDecision → groundCallWitness [2,3,4,1]: 未読旧経路に残存。
+  GraphNormalize.saturate と PaletteWalk.bounded は旧比較定義。全補助関数の数値引数の総数ではない。
+  一般の有限解構成・全発行完全性・主定理は未完成。
+
+公開後照合
+  固定コード 583a36d0e8aaa50d9669c56d521dc7da523183db
+  goal/ tree 88bd09a5056f43ebdf28db921de5364711c56b17
+  検証済みローカルと作業枝、固定コミットの全183ソース blob が一致。
+  変更は上記2本。独立のCI・全リポジトリビルドを実施したという意味ではない。
