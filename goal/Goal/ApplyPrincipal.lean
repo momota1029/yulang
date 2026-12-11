@@ -1497,6 +1497,181 @@ theorem complete_port_spine_lambda (env : Env) (body : Expr) (source : PortBody 
 
 #print axioms complete_port_spine_lambda
 
+section RepeatedRecord
+open ConstraintLanguage
+private abbrev recFields (labels : List Nat) : List (Nat × Expr) :=
+  labels.map (fun label => (label,.var 0))
+abbrev repeatedRecordArgument (labels : List Nat) : Expr :=
+  .lam (.app (.var 0) (.record (recFields labels)))
+
+private theorem input_record_plain (env : Env) (labels : List Nat) :
+    MixedMono.PlainRows env [true] (recFields labels) := by
+  induction labels with
+  | nil => trivial
+  | cons label tail ih =>
+    exact ⟨(show 0 < [true].length + env.locals.length by simp only [List.length_cons,List.length_nil]; omega),ih⟩
+
+private theorem input_record_emitted {n : Nat} (env : Env) (bank : Nat)
+    (labels : List Nat) :
+    ∀ (start : Nat) (rows : Lexical.RowPacket n), 0<start →
+      MixedMono.emitRows env bank [.input 0] start (recFields labels) = some rows →
+      rows.bounds = [] ∧
+        (∀ i ∈ ResidualComponents.rowVariables rows.shape, 0<i.val) ∧
+        (∀ entry ∈ rows.needs, ∀ i ∈ ResidualComponents.variables entry.2, 0<i.val) := by
+  induction labels with
+  | nil =>
+    intro start rows positive built
+    change some (Lexical.rowNil n) = some rows at built
+    cases built
+    simp [Lexical.rowNil,ResidualComponents.rowVariables]
+  | cons label labels ih =>
+    intro start rows positive built
+    simp only [recFields,List.map_cons,MixedMono.emitRows,MixedMono.emit,List.getElem?_cons_zero] at built
+    by_cases room : start<n
+    · simp only [dite_eq_left room] at built
+      rw [MixedMono.width] at built
+      cases tail : MixedMono.emitRows (n := n) env bank [.input 0] (start+max 1 bank)
+          (labels.map (fun label => (label,.var 0))) with
+      | none => simp [tail] at built
+      | some rest =>
+        simp only [tail,Option.map_some,Option.some.injEq] at built
+        subst rows
+        obtain ⟨bounds,shape,needs⟩ := ih _ rest (by omega) tail
+        refine ⟨bounds,?_,?_⟩
+        · intro i used
+          simp only [Lexical.rowCons,ResidualComponents.rowVariables,ResidualComponents.variables,
+            List.cons_append,List.nil_append,List.mem_cons] at used
+          rcases used with rfl | seen
+          · exact positive
+          · exact shape i seen
+        · intro entry seen i used
+          simp only [Lexical.rowCons,List.cons_append,List.nil_append,List.mem_cons] at seen
+          rcases seen with rfl | other
+          · simp only [ResidualComponents.variables,List.mem_singleton] at used
+            subst i
+            exact positive
+          · exact needs entry other i used
+    · simp [room] at built
+
+private theorem record_here_positive {n : Nat} (needs : List (Lexical.Need n))
+    (positive : ∀ entry ∈ needs, ∀ i ∈ ResidualComponents.variables entry.2, 0<i.val) :
+    ∀ d ∈ Lexical.here needs, ∀ i ∈ ResidualComponents.variables d, 0<i.val := by
+  intro d there i used
+  obtain ⟨⟨k,t⟩,seen,read⟩ := List.mem_filterMap.mp there
+  cases k with
+  | zero =>
+    have eq : t=d := Option.some.inj read
+    subst d
+    exact positive (0,t) seen i used
+  | succ _ => contradiction
+
+private theorem record_meet_positive {n : Nat} (demands : List (Ty (Fin n) .demand))
+    (positive : ∀ d ∈ demands, ∀ i ∈ ResidualComponents.variables d, 0<i.val) :
+    ∀ i ∈ ResidualComponents.variables (Lexical.meet demands), 0<i.val := by
+  induction demands with
+  | nil => simp [Lexical.meet,ResidualComponents.variables]
+  | cons d tail ih =>
+    cases tail with
+    | nil => exact positive d List.mem_cons_self
+    | cons other rest =>
+      intro i used
+      simp only [Lexical.meet,ResidualComponents.variables,List.mem_append] at used
+      rcases used with first | later
+      · exact positive d List.mem_cons_self i first
+      · exact ih (fun v seen => positive v (List.mem_cons_of_mem _ seen)) i later
+
+/-- For arbitrary finite record width the known input index is absent
+from the incoming value and returned body; the authoring window names
+it only in the call row and the supplied argument row. -/
+private theorem repeated_record_emits_admitted (env : Env) (labels : List Nat)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (repeatedRecordArgument labels)))
+    (read : MixedMono.emit env (MixedMono.bank env (repeatedRecordArgument labels)) [] 0
+      (repeatedRecordArgument labels) = some p) :
+    (readOutputNetwork (prepareOutputDecision
+      ⟨MixedMono.bodyWidth env (repeatedRecordArgument labels),p.bounds,p.body⟩)).isSome = true := by
+  let source := repeatedRecordArgument labels
+  let width := MixedMono.bodyWidth env source
+  let bank := MixedMono.bank env source
+  have big : 2 < width := by
+    change 2 < 2 + max 1 bank + MixedMono.widths bank (recFields labels)
+    have one : 1 ≤ max 1 bank := Nat.le_max_left _ _
+    omega
+  let i : Fin width := ⟨0,by omega⟩
+  let f : Fin width := ⟨2,big⟩
+  let out : Fin width := ⟨1,by omega⟩
+  let frame : List (MixedMono.Frame width) := [.input 0]
+  let stamp := 2 + max 1 bank
+  have stampPos : 0 < stamp := by dsimp [stamp]; omega
+  change MixedMono.emit env bank [] 0 (.lam (.app (.var 0) (.record (recFields labels)))) = some p at read
+  have shape :
+      MixedMono.emit env bank frame 0 (.app (.var 0) (.record (recFields labels))) =
+        (MixedMono.emitRows env bank frame stamp (recFields labels)).map (fun rows =>
+          Lexical.call ⟨.param f,[],[(0,.param f)]⟩ i out
+            (.accepts (.record rows.shape) (.param i)::rows.bounds) rows.needs) := by
+    have small : 1 < width := by omega
+    simp [MixedMono.emit,frame,stamp,i,out,f,small,big,MixedMono.demandRoot,
+      FieldDemand.root,MixedMono.tailInput,MixedMono.width,Lexical.RowPacket.asValue,Option.map_map,Function.comp_def]
+  rw [MixedMono.emit] at read
+  change (MixedMono.emit env bank frame 0 (.app (.var 0) (.record (recFields labels)))).map _ = some p at read
+  rw [shape] at read
+  cases opened : MixedMono.emitRows env bank frame stamp (recFields labels) with
+  | none => simp [opened] at read
+  | some rows =>
+    simp only [opened,Option.map_some,Option.some.injEq] at read
+    subst p
+    obtain ⟨bare,fields,needs⟩ := input_record_emitted env bank labels _ rows stampPos opened
+    let q := Lexical.call (⟨.param f,[],[(0,.param f)]⟩ : Lexical.Packet width)
+      i out (.accepts (.record rows.shape) (.param i)::rows.bounds) rows.needs
+    let s : Scheme := ⟨width,q.bounds,.arrow (Lexical.meet (Lexical.here q.needs)) q.body⟩
+    change (readOutputNetwork (prepareOutputDecision s)).isSome = true
+    have authored : s.bounds = [.subtype (.param f) (.arrow (.param i) (.param out)),
+        .accepts (.record rows.shape) (.param i)] := by
+      simp [s,q,Lexical.call,bare]
+    have uses : ∀ entry ∈ q.needs, ∀ j ∈ ResidualComponents.variables entry.2, 0<j.val := by
+      intro entry hit j belongs
+      change entry ∈ rows.needs ++ [(0,.param f)] at hit
+      rcases List.mem_append.mp hit with left | right
+      · exact needs entry left j belongs
+      · have eq : entry = (0,.param f) := List.mem_singleton.mp right
+        subst entry
+        simp only [ResidualComponents.variables,List.mem_singleton] at belongs
+        subst j
+        change 0<2
+        decide
+    have iFreeBody : i ∉ ResidualComponents.variables s.body := by
+      simp only [s,q,Lexical.call,ResidualComponents.variables,List.mem_append,List.mem_singleton]
+      intro bad
+      rcases bad with entering | outEq
+      · exact Nat.lt_irrefl _ (record_meet_positive _
+          (record_here_positive _ uses) i entering)
+      · have eq := congrArg Fin.val outEq
+        contradiction
+    have iFreeValue : i ∉ ResidualComponents.variables (.record rows.shape) :=
+      fun used => Nat.lt_irrefl _ (fields i used)
+    have noFn : f≠i := by intro eq; have same := congrArg Fin.val eq; contradiction
+    have noOut : out≠i := by intro eq; have same := congrArg Fin.val eq; contradiction
+    apply port_rows_with_isolated_ingress_admitted s
+    intro b written
+    rw [authored] at written
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at written
+    rcases written with rfl | rfl
+    · exact Or.inl (.call f i out)
+    · exact Or.inr (isolated_ingress_of_two_rows _ _ _ _ _ authored iFreeBody iFreeValue noFn noOut)
+
+theorem complete_repeated_record_argument (env : Env) (labels : List Nat) (target : MonoTy)
+    (typed : Typing env (repeatedRecordArgument labels) target) :
+    ∃ actual u, Impl.infer env (repeatedRecordArgument labels) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language env _
+  · exact ⟨(show 0 < [true].length+env.locals.length by simp only [List.length_cons,List.length_nil]; omega),
+      .inr ⟨rfl,input_record_plain env labels⟩⟩
+  · intro p emitted
+    exact Or.inl (Or.inl (repeated_record_emits_admitted env labels p emitted))
+  · exact typed
+
+#print axioms complete_repeated_record_argument
+end RepeatedRecord
+
 /-- A default-only multi-arm case uses one shared scrutinee before any
 branch result is joined. A syntactically permitted preparation plus
 admission of the actual written rows suffices for the public entry:

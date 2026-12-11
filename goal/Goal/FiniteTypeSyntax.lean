@@ -17211,6 +17211,23 @@ theorem isolated_argument_ingress (s : Scheme) (i : Fin s.parameters)
     IsolatedArgumentIngress s (.accepts value (.param i)) :=
   ⟨i,value,rfl,isolated⟩
 
+/-- Write a one-call block with one incoming argument. Absence of its
+formal from both endpoints, the incoming value, and the returned body
+is enough to make it local. No choice of type for the formal is used. -/
+theorem isolated_ingress_of_two_rows (s : Scheme) (i f out : Fin s.parameters)
+    (value : Ty (Fin s.parameters) .producer)
+    (authored : s.bounds = [.subtype (.param f) (.arrow (.param i) (.param out)),
+      .accepts value (.param i)])
+    (bodyClosedAt : i ∉ ResidualComponents.variables s.body)
+    (valueClosedAt : i ∉ ResidualComponents.variables value)
+    (noFn : f ≠ i) (noResult : out ≠ i) :
+    IsolatedArgumentIngress s (.accepts value (.param i)) := by
+  apply isolated_argument_ingress
+  rw [authored]
+  simp [hiddenEnabled,cleanHiddenRow,directDemandInput,directHiddenCall,writtenHiddenArgs,
+    writtenHiddenCalls,slot_skips_iff,ResidualComponents.variables,
+    bodyClosedAt,valueClosedAt,noFn,noResult,Ne.symm]
+
 private theorem isolated_ingress_factors (s : Scheme)
     (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
     ∀ b ∈ (factorHiddenArguments s).bounds, PortRow b := by
