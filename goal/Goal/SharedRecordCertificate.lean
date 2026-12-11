@@ -360,21 +360,66 @@ theorem compare_acceptance_mono {n : Nat} (t : Table n)
               exact ih _ _ _ sub old
         · split at checked <;> simp_all <;> grind
 
+private theorem lift_never_iff {n : Nat} (x : Ty (Fin n) .demand) :
+    lift x = .never ↔ x = .never := by
+  cases x <;> simp [lift,Ty.subst]
+
+private theorem lift_any_iff {n : Nat} (x : Ty (Fin n) .producer) :
+    lift x = .any ↔ x = .any := by
+  cases x <;> simp [lift,Ty.subst]
+
+private theorem earlier_tag {n : Nat} (t : Table n) (v : (p : Polarity) → Ty (Fin n) p)
+    (i : Fin n) : coherentSlot (.extend t v) i.castSucc = coherentSlot t i := by
+  simp [coherentSlot,previous_definition,lift_never_iff,lift_any_iff]
+
+private theorem last_tag {n : Nat} (t : Table n) (v : (p : Polarity) → Ty (Fin n) p) :
+    coherentSlot (.extend t v) (Fin.last n) =
+      (decide (v .demand = .never) || decide (v .producer = .any)) := by
+  simp [coherentSlot,latest_definition,lift_never_iff,lift_any_iff]
+
+/-- Test each stored definition once. The coherence test only compares
+the two tags; lifting older definitions through the table cannot
+change either tag. No entry lookup or expansion is needed here. -/
+def coherentScan {n : Nat} : Table n → Bool
+  | .empty => true
+  | .extend t v => coherentScan t && (decide (v .demand = .never) || decide (v .producer = .any))
+
+theorem coherent_scan_exact {n : Nat} (t : Table n) :
+    coherentScan t = (List.finRange n).all (coherentSlot t) := by
+  induction t with
+  | empty => rfl
+  | extend t v ih =>
+    rw [coherentScan,ih,List.finRange_succ_last,List.all_append,List.all_map]
+    simp [Function.comp_def,earlier_tag,last_tag]
+
 /-- Cache the depth of every table slot once and use the exact sufficient
 target-depth fuel for each existing subtype branch independently. -/
 def certifyWidthDepth (s : Scheme) (t : Table s.parameters) : Bool :=
   let cache := compileDepths t
-  (List.finRange s.parameters).all (coherentSlot t) &&
+  coherentScan t &&
     s.bounds.all fun
     | .subtype x y =>
       compare t (syntaxDepth (fun p i => depthAt cache p i.val) y + 1) x y
     | .accepts p d => SharedDemandCertificate.accepts t p d
+
+/-- Literal equality to the previous width/depth certificate, for every
+table and packet. Comparisons and the proposition certified are unchanged. -/
+theorem width_depth_scan_exact (s : Scheme) (t : Table s.parameters) :
+    certifyWidthDepth s t =
+      (let cache := compileDepths t
+       (List.finRange s.parameters).all (coherentSlot t) &&
+         s.bounds.all fun
+         | .subtype x y =>
+           compare t (syntaxDepth (fun p i => depthAt cache p i.val) y + 1) x y
+         | .accepts p d => SharedDemandCertificate.accepts t p d) := by
+  simp only [certifyWidthDepth,coherent_scan_exact]
 
 theorem width_depth_certificate_sound (s : Scheme) (t : Table s.parameters)
     (h : certifyWidthDepth s t = true) : TypeRelabel.Model s (expand t) := by
   obtain ⟨compatible,bounds⟩ := Bool.and_eq_true_iff.mp h
   refine ⟨?_,?_⟩
   · intro i
+    rw [coherent_scan_exact] at compatible
     exact coherent_slot_sound t i (List.all_eq_true.mp compatible i (by simp))
   · intro b member
     have found := List.all_eq_true.mp bounds b member
@@ -386,7 +431,7 @@ theorem width_depth_preserves_acceptance (s : Scheme) (t : Table s.parameters)
     (fuel : Nat) (h : certifyWidth s t fuel = true) :
     certifyWidthDepth s t = true := by
   obtain ⟨compatible,bounds⟩ := Bool.and_eq_true_iff.mp h
-  refine Bool.and_eq_true_iff.mpr ⟨compatible,List.all_eq_true.mpr ?_⟩
+  refine Bool.and_eq_true_iff.mpr ⟨(coherent_scan_exact t).trans compatible,List.all_eq_true.mpr ?_⟩
   intro b use
   have old := List.all_eq_true.mp bounds b use
   cases b with
@@ -411,7 +456,7 @@ theorem width_depth_eq_adequate (s : Scheme) (t : Table s.parameters) (fuel : Na
   apply Bool.eq_iff_iff.mpr
   unfold certifyWidthDepth certifyWidth
   dsimp only
-  simp only [Bool.and_eq_true, List.all_eq_true]
+  simp only [coherent_scan_exact, Bool.and_eq_true, List.all_eq_true]
   constructor
   · rintro ⟨coherent,chosen⟩
     refine ⟨coherent, ?_⟩

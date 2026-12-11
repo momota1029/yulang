@@ -144,6 +144,20 @@ theorem formal_emission_covers_public_lambda (env : Env) (body : Expr) (s : Sche
     (LexicalWitness.legacy_acceptance_preserved s
       (by simp [LexicalWitness.previousCandidateOrder,passed]))
 
+/-- The unbounded shared-call certificate applies to the actual emitted
+mixed lambda packet. The actual public return retains soundness and
+principality; there is no claim of completeness of this candidate. -/
+theorem shared_call_emission_covers_public_lambda (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : LexicalWitness.checksSharedCall s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result ∧
+      (∃ ty, result.Instance ty) ∧
+      (∀ ty, result.Instance ty → Typing env (.lam body) ty) ∧
+      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) :=
+  witnessed_emission_covers_public_lambda env body s emitted
+    (LexicalWitness.legacy_acceptance_preserved s
+      (by simp [LexicalWitness.previousCandidateOrder,passed]))
+
 /-- If the two earlier paths give no result, the public result is exactly
 the mixed emission with all its rows, not a replacement model or a normalized
 packet. This is an equality at the public entry, not just an existence proof. -/

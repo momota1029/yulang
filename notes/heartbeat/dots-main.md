@@ -3,10 +3,9 @@
 cycle: 761
 status: running
 started: 2026-12-11T08:30:00Z
-updated: 2026-12-11T08:40:00.002Z
-elapsed_min: 10.00
-activity: 共有呼び出し検査の候補を保持する校正と実発行の比較中。
+updated: 2026-12-11T08:50:00.461Z
+elapsed_min: 20.01
+activity: 共有呼び出しの上限撤去と同じ整合判定を維持する差分を、対象ビルド・固定対照確認後に公開。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c760-replay/clean
 last_local_commit: none
-last_verified_code_commit: 60b3701e22034e6206a1c5e97fce0a75d41a0db4
-resume_hint: 旧固定上限を外した候補のLean検証、全対照の出力比較を続ける。
+resume_hint: 公開差分の全照合を行い、検証結果と残る完全性の穴を報告する。

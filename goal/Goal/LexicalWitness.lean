@@ -885,10 +885,27 @@ private def hasWrittenCall {n : Nat} : Bound (Fin n) → Bool
   | .subtype (.arrow _ _) (.arrow (.param _) (.param _)) => true
   | _ => false
 
+/-- Try the existing shared certificates on every authored call packet.
+The chosen order is finite and the dependency sorter consumes its pending
+list. The old width and row limits are not needed for certification. -/
 def checksSharedCall (scheme : Scheme) : Bool :=
+  scheme.bounds.any hasWrittenCall &&
+    (SharedInferenceWitness.either scheme || SharedInferenceWitness.ordered scheme)
+
+private def previouslyGatedSharedCall (scheme : Scheme) : Bool :=
   scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
     scheme.bounds.any hasWrittenCall &&
     (SharedInferenceWitness.either scheme || SharedInferenceWitness.ordered scheme)
+
+theorem shared_call_previous_exact (s : Scheme) :
+    previouslyGatedSharedCall s =
+      (s.parameters ≤ 128 && s.bounds.length ≤ 96 && checksSharedCall s) := by
+  simp only [previouslyGatedSharedCall,checksSharedCall,Bool.and_assoc]
+
+theorem shared_call_preserves_previous (s : Scheme)
+    (prior : previouslyGatedSharedCall s = true) : checksSharedCall s = true := by
+  rw [shared_call_previous_exact] at prior
+  exact (Bool.and_eq_true_iff.mp prior).2
 
 theorem sharedCall_instance (scheme : Scheme)
     (ok : checksSharedCall scheme = true) : ∃ t, scheme.Instance t :=
