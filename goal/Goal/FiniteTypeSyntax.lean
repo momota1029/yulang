@@ -17161,17 +17161,11 @@ private theorem port_no_origin {n : Nat} (b : Bound (Fin n)) (form : PortRow b) 
     directClosedOrigin b = none := by
   cases form <;> rfl
 
-/-- The actual preparation preserves this grammar including hidden
-argument elimination. Readability is proved, not assumed as a
-second independent constraint-generation hypothesis. -/
-theorem port_rows_admitted_after_preparation (s : Scheme)
-    (forms : ∀ b ∈ s.bounds, PortRow b) :
+private theorem ports_after_hidden_admitted (s : Scheme)
+    (hiddenForms : ∀ b ∈ (factorHiddenArguments s).bounds, PortRow b) :
     (readOutputNetwork (prepareOutputDecision s)).isSome = true := by
   let hidden := factorHiddenArguments s
   let c := factorClosedComparisons hidden
-  have hiddenForms : ∀ b ∈ hidden.bounds, PortRow b := by
-    rw [factor_hidden_arguments_ordered]
-    exact port_argument_factor _ _ _ forms
   have compared : ∀ b ∈ c.bounds, PortRow b := by
     intro b found
     obtain ⟨middle,mid,last⟩ := List.mem_flatMap.mp found
@@ -17194,6 +17188,67 @@ theorem port_rows_admitted_after_preparation (s : Scheme)
     exact port_rows_readable _ compared
   rw [prepare_output_decision_keeps_readable s readable]
   exact readable
+
+/-- The actual preparation preserves this grammar including hidden
+argument elimination. Readability is proved, not assumed as a
+second independent constraint-generation hypothesis. -/
+theorem port_rows_admitted_after_preparation (s : Scheme)
+    (forms : ∀ b ∈ s.bounds, PortRow b) :
+    (readOutputNetwork (prepareOutputDecision s)).isSome = true := by
+  apply ports_after_hidden_admitted
+  rw [factor_hidden_arguments_ordered]
+  exact port_argument_factor _ _ _ forms
+
+/-- An input can be discharged even when its producer is an open record:
+the original hidden-slot guard checks isolation from the body and every
+unrelated row. This predicate is about syntax, not successful solving. -/
+def IsolatedArgumentIngress (s : Scheme) (b : Bound (Fin s.parameters)) : Prop :=
+  ∃ i value, b = .accepts value (.param i) ∧ hiddenEnabled s.body s.bounds i = true
+
+theorem isolated_argument_ingress (s : Scheme) (i : Fin s.parameters)
+    (value : Ty (Fin s.parameters) .producer)
+    (isolated : hiddenEnabled s.body s.bounds i = true) :
+    IsolatedArgumentIngress s (.accepts value (.param i)) :=
+  ⟨i,value,rfl,isolated⟩
+
+private theorem isolated_ingress_factors (s : Scheme)
+    (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
+    ∀ b ∈ (factorHiddenArguments s).bounds, PortRow b := by
+  intro b seen
+  unfold factorHiddenArguments hiddenIndexed at seen
+  let index := indexHiddenRows s.body s.bounds
+  rcases List.mem_append.mp seen with old | fresh
+  · obtain ⟨authored,kept⟩ := List.mem_filter.mp old
+    rcases forms b authored with known | ⟨i,value,rfl,isolated⟩
+    · exact known
+    · change (! (index[i.val].active)) = true at kept
+      dsimp only [index] at kept
+      rw [indexed_hidden_active,isolated] at kept
+      contradiction
+  · obtain ⟨i,selected,newRow⟩ := List.mem_flatMap.mp fresh
+    dsimp only at newRow
+    rw [indexed_hidden_exact] at newRow
+    unfold newHiddenRows at newRow
+    obtain ⟨⟨f,r⟩,call,outputs⟩ := List.mem_flatMap.mp newRow
+    have source : .subtype f (.arrow (.param i) r) ∈ s.bounds := authored_hidden_call.mp call
+    have heads : ∃ j k : Fin s.parameters, f = .param j ∧ r = .param k := by
+      rcases forms _ source with prior | ⟨other,value,impossible,enabled⟩
+      · cases prior with
+        | call j _ k => exact ⟨j,k,rfl,rfl⟩
+      · cases impossible
+    obtain ⟨j,k,rfl,rfl⟩ := heads
+    rcases List.mem_cons.mp outputs with rfl | added
+    · exact .erasedCall j k
+    · obtain ⟨input,_,rfl⟩ := List.mem_map.mp added
+      exact .demandCall j i input
+
+/-- Structured incoming arguments are permitted exactly when the
+existing isolation check can remove their local parameter. The common
+reader then decides the transformed packet, without a candidate guess. -/
+theorem port_rows_with_isolated_ingress_admitted (s : Scheme)
+    (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
+    (readOutputNetwork (prepareOutputDecision s)).isSome = true :=
+  ports_after_hidden_admitted s (isolated_ingress_factors s forms)
 
 /-- A genuine edge followed by a return path gives a repeatable path.
 Unlike an unqualified reachability self-pair, it contains a real edge. -/
