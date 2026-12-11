@@ -1834,16 +1834,353 @@ private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
           groundedPacketWith,arc,scan,yes,live] using old
       · simp [legacyGroundedPacketDecision,groundedPacketWith,arc,scan,yes] at old
 
+namespace OutputPaths
+/-- A written output requirement can be named by a fresh positive/negative
+pair. The canonical least producer and exact mirror supply a compatible
+pair in the forward direction, not a naive polarity conversion. -/
+theorem factor_output_demand
+    (source arg : MonoTy) (required : Demand) :
+    Accepts CastTable.empty source (.arrow arg required) ↔
+    ∃ p : MonoTy, ∃ q : Demand,
+      (∀ c k probe, Probe.holdsAt c k p probe → Probe.holdsAt c k q probe) ∧
+      Accepts CastTable.empty source (.arrow arg q) ∧
+      Accepts CastTable.empty p required := by
+  constructor
+  · intro known
+    have best := ConstraintLanguage.canonical_least required
+    have compatibility : ∀ c k probe,
+        Probe.holdsAt c k (ConstraintLanguage.canonicalLeast required) probe →
+        Probe.holdsAt c k (ConstraintLanguage.mirrorLeast required) probe :=
+      fun c k probe => (ConstraintLanguage.least_has_exact_mirror required c k probe).mp
+    have self : Accepts CastTable.empty (ConstraintLanguage.canonicalLeast required) (ConstraintLanguage.mirrorLeast required) :=
+      fun k probe => (ConstraintLanguage.least_has_exact_mirror required CastTable.empty k probe).mpr
+    have translate (t : MonoTy) (fits : Accepts CastTable.empty t required) :
+        Accepts CastTable.empty t (ConstraintLanguage.mirrorLeast required) :=
+      fun k probe observed => best.2 t fits CastTable.empty k probe (self k probe observed)
+    exact ⟨_,_,compatibility,FiniteRecordNetwork.map_call_acceptance arg _ _ translate source known,best.1⟩
+  · rintro ⟨p,q,compatible,path,last⟩
+    have translate (t : MonoTy) (fits : Accepts CastTable.empty t q) :
+        Accepts CastTable.empty t required :=
+      fun k probe need => fits k probe (compatible _ k probe (last k probe need))
+    exact FiniteRecordNetwork.map_call_acceptance arg _ _ translate source path
+
+
+private def liftTy {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Ty (Fin (n+1)) p :=
+  t.subst (fun _ i => .param i.castSucc)
+
+private abbrev restrict {n : Nat} (a : Lexical.Assignment (n+1)) : Lexical.Assignment n :=
+  fun p i => a p i.castSucc
+
+private theorem read_lift {n : Nat} {p : Polarity} (t : Ty (Fin n) p)
+    (a : Lexical.Assignment (n+1)) : (liftTy t).subst a = t.subst (restrict a) :=
+  Apply.subst_rename Fin.castSucc a t
+
+private def addPort {n : Nat} (a : Lexical.Assignment n) (p : MonoTy) (q : Demand) :
+    Lexical.Assignment (n+1) :=
+  fun sign i => Fin.lastCases (match sign with | .producer => p | .demand => q) (a sign) i
+
+private theorem restrict_addPort {n : Nat} (a : Lexical.Assignment n) (p : MonoTy) (q : Demand) :
+    restrict (addPort a p q) = a := by
+  funext sign i
+  simp [restrict,addPort]
+
+private theorem addPort_fits {n : Nat} (a : Lexical.Assignment n) (p : MonoTy) (q : Demand)
+    (agrees : Intro.Compatible a) (new : ∀ c k probe, Probe.holdsAt c k p probe → Probe.holdsAt c k q probe) :
+    Intro.Compatible (addPort a p q) := by
+  intro i
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · simpa [addPort] using new
+  · simpa [addPort] using agrees j
+
+abbrev before {n : Nat} (rows : List (Bound (Fin n)))
+    (source arg body : Ty (Fin n) .producer) (r : Ty (Fin n) .demand) : Scheme :=
+  ⟨n,.accepts source (.arrow arg r)::rows,body⟩
+
+abbrev after {n : Nat} (rows : List (Bound (Fin n)))
+    (source arg body : Ty (Fin n) .producer) (r : Ty (Fin n) .demand) : Scheme :=
+  ⟨n+1,.accepts (liftTy source) (.arrow (liftTy arg) (.param (Fin.last n))) ::
+    .accepts (.param (Fin.last n)) (liftTy r) :: rows.map (Apply.mapBound Fin.castSucc), liftTy body⟩
+
+theorem one_row_factor_same_instance {n : Nat} (rows : List (Bound (Fin n)))
+    (source arg body : Ty (Fin n) .producer) (r : Ty (Fin n) .demand) (out : MonoTy) :
+    (after rows source arg body r).Instance out ↔ (before rows source arg body r).Instance out := by
+  constructor
+  · rintro ⟨a,agree,all,returned⟩
+    have first : Accepts CastTable.empty (source.subst (restrict a))
+        (.arrow (arg.subst (restrict a)) (a .demand (Fin.last n))) := by
+      have yes := all _ List.mem_cons_self
+      have onArg := read_lift (p := Polarity.demand.flip) arg a
+      simpa only [Ty.subst,read_lift,onArg,Polarity.flip] using yes
+    have second : Accepts CastTable.empty (a .producer (Fin.last n)) (r.subst (restrict a)) := by
+      have yes := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
+      simpa only [Ty.subst,read_lift] using yes
+    have combined := (factor_output_demand _ _ _).mpr ⟨_,_,agree (Fin.last n),first,second⟩
+    refine ⟨restrict a,fun j => agree j.castSucc,?_,by simpa only [read_lift] using returned⟩
+    intro b asked
+    rcases List.mem_cons.mp asked with rfl | inRows
+    · change Accepts CastTable.empty (source.subst (restrict a))
+        (.arrow (arg.subst (restrict a)) (r.subst (restrict a)))
+      exact combined
+    · have yes := all (Apply.mapBound Fin.castSucc b) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+        (List.mem_map.mpr ⟨b,inRows,rfl⟩)))
+      have mapped : Apply.Holds a (Apply.mapBound Fin.castSucc b) := by cases b <;> exact yes
+      have read := (Apply.holds_mapBound Fin.castSucc a b).mp mapped
+      cases b <;> exact read
+  · rintro ⟨a,agree,all,returned⟩
+    have written : Accepts CastTable.empty (source.subst a) (.arrow (arg.subst a) (r.subst a)) :=
+      all _ List.mem_cons_self
+    obtain ⟨p,q,compatible,path,last⟩ := (factor_output_demand _ _ _).mp written
+    let act := addPort a p q
+    have restores : restrict act = a := restrict_addPort _ _ _
+    refine ⟨act,addPort_fits a p q agree compatible,?_,by simpa only [read_lift,restores] using returned⟩
+    intro b asked
+    rcases List.mem_cons.mp asked with rfl | later
+    · have onArg := read_lift (p := Polarity.demand.flip) arg act
+      simpa only [Ty.subst,read_lift,onArg,Polarity.flip,restores,act,addPort,Fin.lastCases_last] using path
+    · rcases List.mem_cons.mp later with rfl | inRows
+      · simpa only [Ty.subst,read_lift,restores,act,addPort,Fin.lastCases_last] using last
+      · obtain ⟨orig,member,rfl⟩ := List.mem_map.mp inRows
+        have yes := all orig (List.mem_cons_of_mem _ member)
+        have hit : Apply.Holds a orig := by cases orig <;> exact yes
+        have old : Apply.Holds (restrict act) orig := restores.symm ▸ hit
+        have mapped := (Apply.holds_mapBound Fin.castSucc act orig).mpr old
+        cases orig <;> exact mapped
+
+
+/-- Gather the output spine, not the contravariant argument. -/
+private def spineDepth {A : Type} {p : Polarity} : Ty A p → Nat
+  | .arrow _ r => 1 + spineDepth r
+  | _ => 0
+termination_by structural t => t
+
+private theorem spine_depth_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
+    spineDepth (t.subst (fun _ i => .param (f i))) = spineDepth t := by
+  apply Ty.rec (motive_1 := fun _ t => spineDepth (t.subst (fun _ i => .param (f i))) = spineDepth t)
+    (motive_2 := fun _ _ => True) (t := t)
+  all_goals intros <;> simp_all [spineDepth,Ty.subst]
+
+private def rowDebt {n : Nat} : Bound (Fin n) → Nat
+  | .subtype .. => 0
+  | .accepts _ need => (spineDepth need).pred
+
+private def debt {n : Nat} (rows : List (Bound (Fin n))) : Nat :=
+  (rows.map rowDebt).sum
+
+private theorem row_debt_map {n : Nat} (b : Bound (Fin n)) :
+    rowDebt (Apply.mapBound Fin.castSucc b) = rowDebt b := by
+  cases b <;> simp [rowDebt,Apply.mapBound,spine_depth_rename]
+
+private theorem debt_map {n : Nat} (rows : List (Bound (Fin n))) :
+    debt (rows.map (Apply.mapBound Fin.castSucc)) = debt rows := by
+  simp only [debt,List.map_map,Function.comp_def,row_debt_map]
+
+private structure Point (n : Nat) where
+  source : Ty (Fin n) .producer
+  input : Ty (Fin n) .producer
+  result : Ty (Fin n) .demand
+  rest : List (Bound (Fin n))
+
+private def Point.row {n : Nat} (x : Point n) : Bound (Fin n) :=
+  .accepts x.source (.arrow x.input x.result)
+
+private def select {n : Nat} : List (Bound (Fin n)) → Option (Point n)
+  | [] => none
+  | .accepts src (.arrow a (.arrow b r))::tail => some ⟨src,a,.arrow b r,tail⟩
+  | b::tail => (select tail).map (fun x => { x with rest := b::x.rest })
+
+private theorem select_sound {n : Nat} (rows : List (Bound (Fin n))) (x : Point n)
+    (picked : select rows = some x) :
+    rows.Perm (x.row::x.rest) ∧ 0 < spineDepth x.result := by
+  unfold select at picked
+  split at picked
+  · contradiction
+  · cases picked
+    exact ⟨List.Perm.refl _,by simp [spineDepth]; omega⟩
+  · rename_i b tail _
+    cases pick : select tail with
+    | none => simp [pick] at picked
+    | some y =>
+      have hit := select_sound tail y pick
+      have eq : {y with rest := b::y.rest} = x := by simpa [pick] using picked
+      subst x
+      exact ⟨(hit.1.cons b).trans (List.Perm.swap _ _ _),hit.2⟩
+termination_by rows.length
+
+private theorem before_perm {n : Nat} (rows alt : List (Bound (Fin n)))
+    (same : rows.Perm alt) (body : Ty (Fin n) .producer) (t : MonoTy) :
+    (⟨n,rows,body⟩ : Scheme).Instance t ↔ (⟨n,alt,body⟩ : Scheme).Instance t := by
+  constructor
+  · rintro ⟨a,compatible,all,found⟩
+    refine ⟨a,compatible,?_,found⟩
+    intro b h
+    cases b <;> exact all _ ((same.mem_iff).mpr h)
+  · rintro ⟨a,compatible,all,found⟩
+    refine ⟨a,compatible,?_,found⟩
+    intro b h
+    cases b <;> exact all _ ((same.mem_iff).mp h)
+
+private def next (s : Scheme) (p : Point s.parameters) : Scheme :=
+  after p.rest p.source p.input s.body p.result
+
+private theorem next_exact (s : Scheme) (p : Point s.parameters)
+    (picked : select s.bounds = some p) (t : MonoTy) : (next s p).Instance t ↔ s.Instance t := by
+  refine (one_row_factor_same_instance _ _ _ _ _ _).trans ?_
+  exact (before_perm s.bounds (p.row::p.rest) (select_sound s.bounds p picked).1 s.body t).symm
+
+private theorem perm_debt {n : Nat} {l r : List (Bound (Fin n))} (h : l.Perm r) :
+    debt l = debt r := by
+  induction h with
+  | nil => rfl
+  | cons hd _ ih =>
+    exact congrArg (fun m => rowDebt hd + m) ih
+  | swap x y l =>
+    change rowDebt y + (rowDebt x + debt l) = rowDebt x + (rowDebt y + debt l)
+    omega
+  | trans _ _ l r => exact l.trans r
+
+private theorem next_debt (s : Scheme) (p : Point s.parameters)
+    (picked : select s.bounds = some p) : debt (next s p).bounds + 1 = debt s.bounds := by
+  obtain ⟨before,positive⟩ := select_sound s.bounds p picked
+  have permDebt : debt s.bounds = debt (p.row::p.rest) := perm_debt before
+  have sameDepth : spineDepth (liftTy p.result) = spineDepth p.result :=
+    spine_depth_rename Fin.castSucc p.result
+  rw [permDebt]
+  have newCount : debt (next s p).bounds = (spineDepth p.result).pred + debt p.rest := by
+    change 0 + ((spineDepth (liftTy p.result)).pred +
+      debt (p.rest.map (Apply.mapBound Fin.castSucc))) = _
+    rw [sameDepth,debt_map,Nat.zero_add]
+  have oldCount : debt (p.row::p.rest) = spineDepth p.result + debt p.rest := by
+    change (1+spineDepth p.result).pred + debt p.rest = spineDepth p.result + debt p.rest
+    rw [Nat.add_comm 1]
+    rfl
+  rw [newCount,oldCount]
+  calc
+    (spineDepth p.result).pred + debt p.rest + 1 =
+        ((spineDepth p.result).pred + 1) + debt p.rest := by omega
+    _ = spineDepth p.result + debt p.rest :=
+        congrArg (fun k => k + debt p.rest) (Nat.succ_pred_eq_of_pos positive)
+
+private theorem next_decreases (s : Scheme) (p : Point s.parameters)
+    (picked : select s.bounds = some p) : debt (next s p).bounds < debt s.bounds := by
+  rw [←next_debt s p picked]
+  exact Nat.lt_succ_self _
+
+private theorem debt_of_no_selection {n : Nat} (rows : List (Bound (Fin n)))
+    (noneFound : select rows = none) : debt rows = 0 := by
+  induction rows with
+  | nil => rfl
+  | cons b tail ih =>
+    cases b with
+    | subtype p q =>
+      have rest : select tail = none := by simpa [select] using noneFound
+      exact (Nat.zero_add _).trans (ih rest)
+    | accepts src req =>
+      cases req with
+      | arrow i r =>
+        cases r <;> simp only [select,Option.map_eq_none_iff,Option.some_ne_none] at noneFound
+        all_goals exact (Nat.zero_add _).trans (ih noneFound)
+      | _ =>
+        have rest : select tail = none := by simpa [select] using noneFound
+        exact (Nat.zero_add _).trans (ih rest)
+
+def normalize (s : Scheme) : Scheme :=
+  match _h : select s.bounds with
+  | none => s
+  | some p => normalize (next s p)
+termination_by debt s.bounds
+decreasing_by exact next_decreases _ _ _h
+
+theorem normalize_exact (s : Scheme) (t : MonoTy) : (normalize s).Instance t ↔ s.Instance t := by
+  generalize h : debt s.bounds = measure
+  induction measure using Nat.strongRecOn generalizing s with
+  | ind k ih =>
+    rw [normalize]
+    split
+    · exact Iff.rfl
+    · rename_i p picked
+      have lt := next_decreases s p picked
+      rw [h] at lt
+      exact (ih _ lt _ rfl).trans (next_exact s p picked t)
+
+theorem normalize_finishes (s : Scheme) :
+    debt (normalize s).bounds = 0 ∧ (normalize s).parameters = s.parameters + debt s.bounds := by
+  generalize h : debt s.bounds = measure
+  induction measure using Nat.strongRecOn generalizing s with
+  | ind k ih =>
+    rw [normalize]
+    split
+    · rename_i noFound
+      have zero := debt_of_no_selection s.bounds noFound
+      have hk := h.symm.trans zero
+      exact ⟨zero,by rw [hk,Nat.add_zero]⟩
+    · rename_i p picked
+      have lt := next_decreases s p picked
+      have debtEq := next_debt s p picked
+      have slots : (next s p).parameters = s.parameters+1 := rfl
+      have done := ih _ (h ▸ lt) (next s p) rfl
+      refine ⟨done.1,?_⟩
+      calc
+        (normalize (next s p)).parameters =
+            (next s p).parameters + debt (next s p).bounds := done.2
+        _ = (s.parameters+1) + debt (next s p).bounds := congrArg (fun z => z + debt (next s p).bounds) slots
+        _ = s.parameters + (debt (next s p).bounds+1) := by omega
+        _ = s.parameters+k := congrArg (fun z => s.parameters+z) (debtEq.trans h)
+
+private def expose (s : Scheme) : Scheme :=
+  if Yulang.Goal.GraphNormalize.OutputIntersection.applicable s then
+    Yulang.Goal.GraphNormalize.OutputIntersection.expand s
+  else s
+
+private theorem expose_exact (s : Scheme) (t : MonoTy) : (expose s).Instance t ↔ s.Instance t := by
+  unfold expose
+  split
+  · exact Yulang.Goal.GraphNormalize.OutputIntersection.expand_same_instances _ _
+  · exact Iff.rfl
+
+/-- The existing exact graph solver only consumes the temporary normalized
+scheme; inference itself does not return the additional output slots. -/
+def decideCanonical (s : Scheme) : Option Bool :=
+  let work := expose s
+  if (select work.bounds).isSome then
+    let norm := normalize work
+    if FiniteRecordNetwork.hasGroundCallArc norm then
+      FiniteRecordNetwork.checkCanonicalOutputs norm
+    else none
+  else none
+
+theorem decide_canonical_exact (s : Scheme) (v : Bool) (seen : decideCanonical s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  unfold decideCanonical at seen
+  dsimp only at seen
+  split at seen
+  · split at seen
+    · refine (ConstraintLanguage.canonical_outputs_exact _ _ seen).trans ?_
+      constructor
+      · rintro ⟨t,has⟩
+        exact ⟨t,(expose_exact s t).mp ((normalize_exact _ t).mp has)⟩
+      · rintro ⟨t,has⟩
+        exact ⟨t,(normalize_exact _ t).mpr ((expose_exact s t).mpr has)⟩
+    · contradiction
+  · contradiction
+
+end OutputPaths
+
 private def canonicalWithSplit (s : Scheme) : Option Bool :=
   (FiniteRecordNetwork.checkCanonicalOutputs s).orElse (fun _ =>
-    OutputIntersection.decideCanonical s)
+    (OutputIntersection.decideCanonical s).orElse (fun _ => OutputPaths.decideCanonical s))
 
 private theorem canonical_with_split_exact (s : Scheme) (v : Bool)
     (found : canonicalWithSplit s = some v) : v = true ↔ ∃ t, s.Instance t := by
   cases prior : FiniteRecordNetwork.checkCanonicalOutputs s with
   | none =>
-    exact OutputIntersection.decide_canonical_exact s v
-      (by simpa [canonicalWithSplit,prior] using found)
+    cases expanded : OutputIntersection.decideCanonical s with
+    | none =>
+      exact OutputPaths.decide_canonical_exact s v
+        (by simpa [canonicalWithSplit,prior,expanded] using found)
+    | some b =>
+      have eq : b = v := by simpa [canonicalWithSplit,prior,expanded] using found
+      subst b
+      exact OutputIntersection.decide_canonical_exact s v expanded
   | some b =>
     have eq : b = v := by simpa [canonicalWithSplit,prior] using found
     subst b
@@ -1855,7 +2192,7 @@ when the grounded output paths have certificates. -/
 private def groundedPacketDecision (s : Scheme) : Option Bool :=
   if FiniteRecordNetwork.hasGroundCallArc s then
     (canonicalWithSplit s).orElse (fun _ => measuredGroundedPacketDecision s)
-  else none
+  else OutputPaths.decideCanonical s
 
 private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
     (got : groundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t := by
@@ -1866,7 +2203,7 @@ private theorem grounded_packet_exact (s : Scheme) (answer : Bool)
       have same : v = answer := by simpa [groundedPacketDecision,arc,canonical] using got
       subst v
       exact canonical_with_split_exact s answer canonical
-  · simp [groundedPacketDecision,arc] at got
+  · exact OutputPaths.decide_canonical_exact s answer (by simpa [groundedPacketDecision,arc] using got)
 
 private theorem grounded_packet_preserves_verdict (s : Scheme) (b : Bool)
     (old : legacyGroundedPacketDecision s = some b) : groundedPacketDecision s = some b := by

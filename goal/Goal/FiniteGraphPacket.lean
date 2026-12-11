@@ -3511,7 +3511,7 @@ private theorem joint_output_supply {n : Nat} (edge : Fin n → List (OutputArc 
       rw [empty] at mem
       contradiction
 
-private theorem map_call_acceptance (arg : MonoTy) (d e : Demand)
+theorem map_call_acceptance (arg : MonoTy) (d e : Demand)
     (map : ∀ t, Accepts CastTable.empty t d → Accepts CastTable.empty t e)
     (t : MonoTy) (before : Accepts CastTable.empty t (.arrow arg d)) :
     Accepts CastTable.empty t (.arrow arg e) := by
