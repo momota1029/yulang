@@ -17228,6 +17228,61 @@ theorem isolated_ingress_of_two_rows (s : Scheme) (i f out : Fin s.parameters)
     writtenHiddenCalls,slot_skips_iff,ResidualComponents.variables,
     bodyClosedAt,valueClosedAt,noFn,noResult,Ne.symm]
 
+/-- All authored occurrences of a prospective local input, including
+the call and accepts positions which the normalizer may erase. -/
+def authoredRowSlots {n : Nat} : Bound (Fin n) → List (Fin n)
+  | .accepts p q => ResidualComponents.variables p ++ ResidualComponents.variables q
+  | .subtype p q => ResidualComponents.variables p ++ ResidualComponents.variables q
+
+/-- The input is absent except in distinguished formal positions. -/
+def CleanLocalInputRow {n : Nat} (i : Fin n) (row : Bound (Fin n)) : Prop :=
+  cleanHiddenRow i row = true
+
+theorem clean_local_input_of_absent {n : Nat} (i : Fin n) (row : Bound (Fin n))
+    (absent : i ∉ authoredRowSlots row) : CleanLocalInputRow i row := by
+  have full : skipsBoundSlot i row = true := by
+    cases row <;> simpa [authoredRowSlots,skipsBoundSlot,slot_skips_iff] using absent
+  unfold CleanLocalInputRow cleanHiddenRow
+  cases ha : directDemandInput i row with
+  | some a =>
+    have impossible := direct_argument_present ha
+    rw [impossible] at absent
+    exact False.elim (absent (by simp [authoredRowSlots,ResidualComponents.variables]))
+  | none =>
+    cases hc : directHiddenCall i row with
+    | some c =>
+      have impossible := direct_hidden_call_exact hc
+      rw [impossible] at absent
+      exact False.elim (absent (by simp [authoredRowSlots,ResidualComponents.variables]))
+    | none => exact full
+
+theorem clean_local_input_accepts {n : Nat} (i : Fin n) (p : Ty (Fin n) .producer)
+    (absent : i ∉ ResidualComponents.variables p) :
+    CleanLocalInputRow i (.accepts p (.param i)) := by
+  simp [CleanLocalInputRow,cleanHiddenRow,directDemandInput,slot_skips_iff,absent]
+
+theorem clean_local_input_call {n : Nat} (i f r : Fin n) (fn : f ≠ i) (res : r ≠ i) :
+    CleanLocalInputRow i (.subtype (.param f) (.arrow (.param i) (.param r))) := by
+  simp [CleanLocalInputRow,cleanHiddenRow,directDemandInput,directHiddenCall,slot_skips_iff,
+    ResidualComponents.variables,fn,res,Ne.symm]
+
+theorem isolated_ingress_of_clean_rows (s : Scheme) (i f out : Fin s.parameters)
+    (value : Ty (Fin s.parameters) .producer)
+    (bodyClosedAt : i ∉ ResidualComponents.variables s.body)
+    (written : (.accepts value (.param i) : Bound (Fin s.parameters)) ∈ s.bounds)
+    (call : (.subtype (.param f) (.arrow (.param i) (.param out)) : Bound (Fin s.parameters)) ∈ s.bounds)
+    (clean : ∀ row ∈ s.bounds, CleanLocalInputRow i row) :
+    IsolatedArgumentIngress s (.accepts value (.param i)) := by
+  apply isolated_argument_ingress
+  have ar : value ∈ writtenHiddenArgs i s.bounds := authored_hidden_arg.mpr written
+  have ca : ((.param f,.param out) : WrittenCall s.parameters) ∈ writtenHiddenCalls i s.bounds :=
+    authored_hidden_call.mpr call
+  have nonempty {α : Type} (x : α) (xs : List α) (mem : x ∈ xs) :
+      (!xs.isEmpty) = true := by cases xs <;> simp_all
+  have skips : skipsSlot i s.body = true := by simp [slot_skips_iff,bodyClosedAt]
+  have all : s.bounds.all (cleanHiddenRow i) = true := List.all_eq_true.mpr clean
+  simp [hiddenEnabled,skips,all,nonempty value _ ar,nonempty _ _ ca]
+
 private theorem isolated_ingress_factors (s : Scheme)
     (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
     ∀ b ∈ (factorHiddenArguments s).bounds, PortRow b := by
