@@ -3,10 +3,9 @@
 cycle: 760
 status: running
 started: 2026-12-11T07:30:00Z
-updated: 2026-12-11T07:40:00.002Z
-elapsed_min: 10.00
-activity: 仮引数伝播の二候補を、元の行順と照合して検証中。
+updated: 2026-12-11T07:50:00.819Z
+elapsed_min: 20.01
+activity: 仮引数伝播の128/96を撤去し、既存の二候補との一致と公開の返却を検証。中間公開。
 workspace: C760 private replay
 last_local_commit: none
-last_verified_code_commit: 97da7c4479ea66be742f4d3daef4e6509fa4e672
-resume_hint: C759の固定入力とコードから再生。固定定理と他の候補は変更しない。
+resume_hint: この心拍と同じコミットの2ファイルが検証済み。固定2,818件の返却Schemeは元のまま。周報の最終検査へ。

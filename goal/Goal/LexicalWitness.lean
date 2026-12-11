@@ -929,19 +929,6 @@ theorem formalProposal_compatible (scheme : Scheme) (seed : Assignment scheme.pa
         (fold_ok relayFormal relayFormal_compatible _ _
           (fold_ok feedEvidence feedEvidence_ok _ _ good))))
 
-def checksFormal (scheme : Scheme) : Bool :=
-  scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
-    scheme.bounds.any hasStructuredInput &&
-    (verifies scheme (formalProposalFrom scheme anyModel) ||
-      verifies scheme (formalProposalFrom scheme (sourceOrderProposal scheme)))
-
-theorem checked_formal_instance (scheme : Scheme) (yes : checksFormal scheme = true) :
-    ∃ t, scheme.Instance t := by
-  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with empty | shaped
-  · exact ⟨_,checked_instance scheme _ (formalProposal_compatible scheme _ Intro.anyCompatible) empty⟩
-  · exact ⟨_,checked_instance scheme _
-      (formalProposal_compatible scheme _ (passes_compatible _ _ Intro.anyCompatible)) shaped⟩
-
 /-- Take the same exact finite-graph verdict at every input size.
 An unsupported grammar never becomes a negative verdict. -/
 def exactGraph (scheme : Scheme) : Option Bool :=
@@ -1321,6 +1308,246 @@ theorem joined_record_instance (scheme : Scheme) (yes : checksJoinedRecord schem
   rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with relay | projected
   · exact ⟨_,checked_instance scheme _ (joined_record_compatible scheme) relay⟩
   · exact ⟨_,checked_instance scheme _ (record_formal_compatible scheme) projected⟩
+
+private theorem feed_evidence_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) feedEvidence := by
+  intro a b i outside
+  unfold feedEvidence
+  split
+  · rename_i source key
+    have clear : i.val ≠ key.val := by
+      simpa [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys] using
+        (fun eq : i.val = key.val => outside (by simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys,eq]))
+    split
+    · intro p; rfl
+    · exact install_outside _ _ _ _ _ clear
+  · intro p; rfl
+
+private theorem relay_formal_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) relayFormal := by
+  intro a b i outside
+  unfold relayFormal
+  split
+  · rename_i formal received lhs rhs
+    have clear : i.val ≠ formal.val := by
+      intro eq
+      exact outside (by simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys,eq])
+    split <;> first | exact install_outside _ _ _ _ _ clear | (intro p; rfl)
+  · intro p; rfl
+
+private theorem push_demand_fuel_sufficient {n : Nat} (p : Ty (Fin n) .producer)
+    (a : Assignment n) (d : Demand) (f g : Nat)
+    (left : GroundCheck.nodeCount p ≤ f) (right : GroundCheck.nodeCount p ≤ g) :
+    pushDemandFor f a p d = pushDemandFor g a p d := by
+  cases f with
+  | zero => cases p <;> simp [GroundCheck.nodeCount] at left
+  | succ f =>
+    cases g with
+    | zero => cases p <;> simp [GroundCheck.nodeCount] at right
+    | succ g =>
+      cases p with
+      | arrow input out =>
+        cases d <;> try rfl
+        case arrow need cod =>
+          apply push_demand_fuel_sufficient out a cod f g
+          all_goals simp [GroundCheck.nodeCount] at left right; omega
+      | union p q =>
+        change pushDemandFor f (pushDemandFor f a p d) q d =
+          pushDemandFor g (pushDemandFor g a p d) q d
+        have smaller : pushDemandFor f a p d = pushDemandFor g a p d := by
+          apply push_demand_fuel_sufficient p a d f g
+          all_goals simp [GroundCheck.nodeCount] at left right; omega
+        rw [smaller]
+        apply push_demand_fuel_sufficient q _ d f g
+        all_goals simp [GroundCheck.nodeCount] at left right; omega
+      | _ => rfl
+termination_by GroundCheck.nodeCount p
+decreasing_by all_goals simp_wf; simp_all [GroundCheck.nodeCount]; omega
+
+private theorem push_demand_for_outside {n : Nat} (fuel : Nat) (a : Assignment n)
+    (p : Ty (Fin n) .producer) (d : Demand) (i : Fin n)
+    (outside : i.val ∉ GraphFreeDemand.keys p) :
+    JoinCallableProposal.AssignmentTable.SameAt (pushDemandFor fuel a p d) a i := by
+  induction fuel generalizing a p d with
+  | zero => intro sign; rfl
+  | succ fuel ih =>
+    unfold pushDemandFor
+    split
+    · exact install_outside _ _ _ _ _ (by simpa [GraphFreeDemand.keys] using outside)
+    · apply ih
+      exact fun mem => outside (by simp [GraphFreeDemand.keys,mem])
+    · have clear := (by simpa [GraphFreeDemand.keys] using outside : _ ∧ _)
+      intro sign
+      exact (ih _ _ _ clear.2 sign).trans (ih _ _ _ clear.1 sign)
+    · intro sign; rfl
+
+private theorem feed_argument_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) feedArgument := by
+  intro a b i outside
+  cases b with
+  | subtype => intro p; rfl
+  | accepts v d =>
+    apply push_demand_for_outside
+    intro mem
+    exact outside (by simp [JoinCallableProposal.AssignmentTable.rowKeys,mem])
+
+private theorem feed_if_needed_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) feedIfNeeded := by
+  intro a b i outside
+  unfold feedIfNeeded
+  split
+  · split
+    · intro p; rfl
+    · exact feed_argument_outside a _ i outside
+  · intro p; rfl
+
+private theorem identity_record_written {n : Nat} (a : Assignment n) (b : Bound (Fin n))
+    (key out : Fin n) (ty : MonoTy) (got : identityRecord a b = some (key,out,ty)) :
+    key.val ∈ JoinCallableProposal.AssignmentTable.rowKeys b ∧
+      out.val ∈ JoinCallableProposal.AssignmentTable.rowKeys b := by
+  unfold identityRecord at got
+  split at got
+  · split at got
+    · split at got
+      · cases got
+        simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys]
+      · cases got
+        simp [JoinCallableProposal.AssignmentTable.rowKeys,GraphFreeDemand.keys]
+      · contradiction
+    · contradiction
+  · contradiction
+
+private theorem replay_identity_outside {n : Nat} :
+    JoinCallableProposal.AssignmentTable.Outside (n := n) replayIdentityRecord := by
+  intro a b i outside
+  unfold replayIdentityRecord
+  cases h : identityRecord a b with
+  | none => exact feed_arrow_outside a b i outside
+  | some tuple =>
+    rcases tuple with ⟨key,out,ty⟩
+    obtain ⟨left,right⟩ := identity_record_written a b key out ty h
+    have ht : i.val ≠ key.val := fun eq => outside (eq.symm ▸ left)
+    have hp : i.val ≠ out.val := fun eq => outside (eq.symm ▸ right)
+    intro p
+    exact (install_outside _ _ _ _ _ hp p).trans (install_outside _ _ _ _ _ ht p)
+
+private def formalTable (s : Scheme) (source : Bool) :
+    JoinCallableProposal.AssignmentTable.Table :=
+  let early := if source then JoinCallableProposal.AssignmentTable.pass ∅ step s.bounds else ∅
+  let before := JoinCallableProposal.AssignmentTable.pass early feedEvidence s.bounds.reverse
+  let formals := JoinCallableProposal.AssignmentTable.pass before relayFormal s.bounds
+  let replay := JoinCallableProposal.AssignmentTable.pass formals replayIdentityRecord s.bounds.reverse
+  let again := JoinCallableProposal.AssignmentTable.pass replay feedArrow s.bounds.reverse
+  JoinCallableProposal.AssignmentTable.pass again feedIfNeeded s.bounds
+
+private theorem formal_table_direct (s : Scheme) :
+    JoinCallableProposal.AssignmentTable.read (formalTable s false) =
+      formalProposalFrom s anyModel := by
+  simp (disch := (repeat apply JoinCallableProposal.AssignmentTable.pass_wf); exact Std.TreeMap.Raw.WF.emptyc)
+    only [formalTable,Bool.false_eq_true,ite_false,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_if_needed_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_arrow_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ replay_identity_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ relay_formal_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_evidence_outside,
+      read_empty_assignment,formalProposalFrom]
+
+private theorem formal_table_source (s : Scheme) :
+    JoinCallableProposal.AssignmentTable.read (formalTable s true) =
+      formalProposalFrom s (sourceOrderProposal s) := by
+  simp (disch := (repeat apply JoinCallableProposal.AssignmentTable.pass_wf); exact Std.TreeMap.Raw.WF.emptyc)
+    only [formalTable,ite_true,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_if_needed_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_arrow_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ replay_identity_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ relay_formal_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_evidence_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ step_outside,
+      read_empty_assignment,formalProposalFrom,sourceOrderProposal]
+
+/-- Try the original two formal relay assignments without an outer size cap.
+The structure test and verification of every original bound are unchanged. -/
+def checksFormal (s : Scheme) : Bool :=
+  s.bounds.any hasStructuredInput &&
+    (verifies s (JoinCallableProposal.AssignmentTable.read (formalTable s false)) ||
+      verifies s (JoinCallableProposal.AssignmentTable.read (formalTable s true)))
+
+private def previouslyGatedFormal (scheme : Scheme) : Bool :=
+  scheme.parameters ≤ 128 && scheme.bounds.length ≤ 96 &&
+    scheme.bounds.any hasStructuredInput &&
+    (verifies scheme (formalProposalFrom scheme anyModel) ||
+      verifies scheme (formalProposalFrom scheme (sourceOrderProposal scheme)))
+
+theorem formal_previous_exact (s : Scheme) :
+    previouslyGatedFormal s = (s.parameters ≤ 128 && s.bounds.length ≤ 96 && checksFormal s) := by
+  simp [previouslyGatedFormal,checksFormal,formal_table_direct,formal_table_source,Bool.and_assoc]
+
+theorem formal_preserves_previous (s : Scheme)
+    (yes : previouslyGatedFormal s = true) : checksFormal s = true := by
+  rw [formal_previous_exact] at yes
+  exact (Bool.and_eq_true_iff.mp yes).2
+
+theorem checked_formal_instance (s : Scheme) (yes : checksFormal s = true) :
+    ∃ t, s.Instance t := by
+  simp only [checksFormal,formal_table_direct,formal_table_source] at yes
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with empty | shaped
+  · exact ⟨_,checked_instance s _ (formalProposal_compatible s _ Intro.anyCompatible) empty⟩
+  · exact ⟨_,checked_instance s _
+      (formalProposal_compatible s _ (passes_compatible _ _ Intro.anyCompatible)) shaped⟩
+
+
+private def formalTaut {n : Nat} : Bound (Fin n) := .subtype .unit .unit
+
+private abbrev formalPad (s : Scheme) (k : Nat) : Scheme :=
+  ⟨s.parameters,s.bounds ++ List.replicate k formalTaut,s.body⟩
+
+private theorem fold_formal_taut {n : Nat}
+    (u : Assignment n → Bound (Fin n) → Assignment n)
+    (inert : ∀ a, u a formalTaut = a) (k : Nat) (a : Assignment n) :
+    (List.replicate k formalTaut).foldl u a = a := by
+  induction k generalizing a with
+  | zero => rfl
+  | succ k ih => simp [List.replicate_succ,inert,ih]
+
+private theorem formal_folds_ignore_taut (s : Scheme) (k : Nat) (a : Assignment s.parameters) :
+    formalProposalFrom (formalPad s k) a = formalProposalFrom s a := by
+  unfold formalProposalFrom
+  simp only [formalPad,List.reverse_append,List.reverse_replicate,List.foldl_append]
+  repeat' first
+    | rw [fold_formal_taut feedEvidence (by intro; rfl)]
+    | rw [fold_formal_taut relayFormal (by intro; rfl)]
+    | rw [fold_formal_taut replayIdentityRecord (by intro; rfl)]
+    | rw [fold_formal_taut feedArrow (by intro; rfl)]
+    | rw [fold_formal_taut feedIfNeeded (by intro; rfl)]
+
+private theorem formal_source_ignore_taut (s : Scheme) (k : Nat) :
+    sourceOrderProposal (formalPad s k) = sourceOrderProposal s := by
+  unfold sourceOrderProposal
+  simp only [formalPad,List.foldl_append]
+  rw [fold_formal_taut step (by intro; rfl)]
+
+private theorem formal_verify_taut (s : Scheme) (k : Nat) (a : Assignment s.parameters) :
+    verifies (formalPad s k) a = verifies s a := by
+  have ok : checks a formalTaut = true := by
+    change SubtypeWitness.check .unit .unit = true
+    decide +kernel
+  simp [verifies,formalPad,List.all_append,ok]
+
+theorem checks_formal_ignores_tautologies (s : Scheme) (k : Nat) :
+    checksFormal (formalPad s k) = checksFormal s := by
+  simp only [checksFormal,formal_table_direct,formal_table_source,
+    formal_folds_ignore_taut,formal_source_ignore_taut,formal_verify_taut]
+  simp [List.any_append,hasStructuredInput,formalTaut]
+
+theorem formal_real_row_cap_failure (s : Scheme) (k : Nat)
+    (positive : checksFormal s = true) (beyond : 96 < s.bounds.length + k) :
+    previouslyGatedFormal (formalPad s k) = false ∧ checksFormal (formalPad s k) = true ∧
+      ∃ t, (formalPad s k).Instance t := by
+  have ok := (checks_formal_ignores_tautologies s k).trans positive
+  refine ⟨?_,ok,checked_formal_instance _ ok⟩
+  rw [formal_previous_exact]
+  simp [formalPad,Nat.not_le_of_gt beyond]
+
 
 def previousCandidateOrder (scheme : Scheme) : Bool :=
   checksSharedProjection scheme || BottomCertificateC711.allUpper scheme || checksJoinedCallable scheme || checksJoinedRecord scheme ||

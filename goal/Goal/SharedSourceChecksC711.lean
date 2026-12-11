@@ -106,6 +106,18 @@ private theorem joined_call_enters_witness (s : Scheme)
   LexicalWitness.legacy_acceptance_preserved s
     (by simp [LexicalWitness.previousCandidateOrder,passed])
 
+private theorem witnessed_emission_covers_public_lambda (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (witnessed : LexicalWitness.hasWitness s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result ∧
+      (∃ ty, result.Instance ty) ∧
+      (∀ ty, result.Instance ty → Typing env (.lam body) ty) ∧
+      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) := by
+  obtain ⟨result,ok⟩ := checked_emission_reaches_public env body s emitted
+    witnessed
+  obtain ⟨live,sound⟩ := Impl.implemented_returns_are_sound _ _ _ ok
+  exact ⟨result,ok,live,sound,ApplyPrincipal.returned_is_principal _ _ _ ok⟩
+
 /-- A verified joined-call assignment on the actual mixed lambda emission,
 with no width or row cap, suffices for success at the fixed public entry.
 The result is the actual return, not one of the candidate assignments. -/
@@ -115,11 +127,22 @@ theorem joined_call_emission_covers_public_lambda (env : Env) (body : Expr) (s :
     ∃ result, Impl.infer env (.lam body) = .ok result ∧
       (∃ ty, result.Instance ty) ∧
       (∀ ty, result.Instance ty → Typing env (.lam body) ty) ∧
-      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) := by
-  obtain ⟨result,ok⟩ := checked_emission_reaches_public env body s emitted
-    (joined_call_enters_witness s passed)
-  obtain ⟨live,sound⟩ := Impl.implemented_returns_are_sound _ _ _ ok
-  exact ⟨result,ok,live,sound,ApplyPrincipal.returned_is_principal _ _ _ ok⟩
+      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) :=
+  witnessed_emission_covers_public_lambda env body s emitted (joined_call_enters_witness s passed)
+
+/-- A verified formal-relay assignment on the actual mixed lambda emission
+suffices for public success. The actual return has an instance, is sound and
+is principal; no claim is made that the formal candidate succeeds on every emission. -/
+theorem formal_emission_covers_public_lambda (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : LexicalWitness.checksFormal s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result ∧
+      (∃ ty, result.Instance ty) ∧
+      (∀ ty, result.Instance ty → Typing env (.lam body) ty) ∧
+      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) :=
+  witnessed_emission_covers_public_lambda env body s emitted
+    (LexicalWitness.legacy_acceptance_preserved s
+      (by simp [LexicalWitness.previousCandidateOrder,passed]))
 
 /-- If the two earlier paths give no result, the public result is exactly
 the mixed emission with all its rows, not a replacement model or a normalized
@@ -138,6 +161,7 @@ theorem joined_call_emission_retains_packet (env : Env) (body : Expr) (s : Schem
     simp [Impl.inferBase,fast,AliasRoutes.certifiedLexical,prior,h]
 
 #print axioms joined_call_emission_covers_public_lambda
+#print axioms formal_emission_covers_public_lambda
 #print axioms joined_call_emission_retains_packet
 
 /-- The historical in-range implication is retained for its callers. -/
