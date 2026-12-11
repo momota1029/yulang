@@ -1,12 +1,13 @@
 # dots-main heartbeat
 
 cycle: 767
-status: running
+status: completed
 started: 2026-12-11T14:30:00Z
-updated: 2026-12-11T15:20:00.001Z
-elapsed_min: 50.00
-activity: 公開済みの2ファイルと固定183ファイルを照合し、循環で残る未決定と次の正規化の証明を切り分けた。
+updated: 2026-12-11T15:22:35.002Z
+elapsed_min: 52.58
+activity: 接地済み候補の入力依存打切りと戻り値交差の同値変換を検証・反映。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c760-replay/clean
 last_local_commit: none
 last_verified_code_commit: 3bd1a2a35bc9f8a4302878dea3fff2576586b483
-resume_hint: 最終報告と照合結果を公開。中間スロットを使う同値変換は別検証で未接続。
+report: notes/handoff/dots-cycle-767.md
+resume_hint: 循環と二重呼び出しの残差に、中間スロットで全インスタンスを保つ補題を繋ぐ。

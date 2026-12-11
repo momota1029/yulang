@@ -1,0 +1,91 @@
+Yulang C767 verification snapshot
+Toolchain: official Lean 4.35.0, fixed integration 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+Verified code commit: 3bd1a2a35bc9f8a4302878dea3fff2576586b483
+Goal tree: 22403c5b374f8b65ed3c1acb152c765deb196bfb; 175 Git blobs on work branch, plus 8 immutable integration blobs. Exact readback: 183 of 183.
+Focused Lake command: lake build --wfail Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+PASS, 113 jobs. This is a pinned local overlay build, not a hosted CI claim.
+Direct declaration and examples: lean -j 1 --trust=0 -DwarningAsError=true
+Frozen comparison versus C766: 2818 exact return rows, 2818 result/diagnostic rows, 198 no-emission entries. Main statuses: 280 = 50/230; 1638 = 670/968; 900 = 374/526. All comparisons byte-identical. Additional 432 public expressions: 400 accepted, 32 errors; old/new statuses and reported scheme arities/bound counts identical.
+Small synthetic method comparisons:
+* Original GraphNormalize redeclared strictly from c577d51bd19ec9668e4715c814c70311ace17ec2 with the same shared definitions. Of 1408 fixed synthetic packets, 33 switched from none to some true at the input-bound stage.
+* T30 vs. T40: 534 synthetic output-intersection packets. 213 none→some true, 267 none→some false, 54 true→true; same counts on grounded residual decision. Two representative canonical decisions and semantic consequences kernel-checked.
+* For a seven-call chain and a flat 512-field terminal on a separate slot, certification bound reduced 1028 → 8. Raw fixed-panel replay is not a comparison over all Yulang sources.
+* Scratch only (not in repository code): exact inner witness counterexample at depth 8 (stable bound 13), and an unresolved 21-slot cyclic nested-output packet. Direct interpreter shows none before virtual-output normalization, some true after a manual one-row, one-slot factorization. The preservation of every Instance is a strict Lean theorem, not an interpreter assertion. These are synthetic packets, not new surface syntax successes.
+
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.inputCutoff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.inputWitness' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_cutoff_stable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_cutoff_of_ranked' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_witness_exact_family' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_witness_without_certificate' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.probe_split' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.expand_same_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.decideCanonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.decide_canonical_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'OutputSplitTest767.good_split_canonical' depends on axioms: [propext, Quot.sound]
+'OutputSplitTest767.bad_split_canonical' depends on axioms: [propext, Quot.sound]
+'OutputSplitTest767.good_has_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OutputSplitTest767.bad_no_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+SPLIT,total=534,newCanonical=534,yes=267,no=267
+'Dispatch767.exact_old_graph_undecided' depends on axioms: [propext, Quot.sound]
+'Dispatch767.exact_new_graph_decision' depends on axioms: [propext, Quot.sound]
+'Dispatch767.exact_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InteriorWitness767.exactly_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InteriorWitness767.interior8' depends on axioms: [propext, Quot.sound]
+'InteriorWitness767.all_stable_fail' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InteriorWitness767.exact_search_succeeds' depends on axioms: [propext, Quot.sound]
+INTERIOR,4,cutoff=some 10,passing=[5],search=true
+INTERIOR,7,cutoff=some 13,passing=[8],search=true
+INTERIOR,12,cutoff=some 18,passing=[13],search=true
+INTERIOR,20,cutoff=some 26,passing=[21],search=true
+'ExactVirtualPort767.factor_output_demand' depends on axioms: [propext, Quot.sound]
+'ExactVirtualPort767.one_row_factor_same_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InteriorWitness767.cycle_late_witness' depends on axioms: [propext, Quot.sound]
+'InteriorWitness767.cycle_has_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'InteriorWitness767.same_instance_after' depends on axioms: [propext, Classical.choice, Quot.sound]
+VIRTUAL_PORT,before=none,after=some true,oldSlots=21,newSlots=22,canonical=some true
+Frozen rows/runs, SHA256:
+1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3  rows-final.csv
+ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4  exact-return-final.csv
+edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d  no-emission-final.csv
+Fixed source SHA256:
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+I-150 / I-152 fixed comparison (same precedence as C766):
+  Input JSON (C759 replacement snapshot) SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38.
+  Size  ok   untypable  common some false  no emission  first reported acceptance route
+   280   50   230        230               0           common 18, fast 21, other 11
+  1638  670   968        842             126           common 666, other 4
+   900  374   526        454              72           common 370, other 4
+  No emitted untypable input left common-none in this panel. All 198 comparison no-emission positions
+  replayed the prior syntax-refutation certificates. No rejection-to-success or inverse change.
+  Separate SignedPressure acceptance bucket zero with the fixed precedence; not a claim the common route never calls it.
+Tracked caps: the four initial grounded call trials remain reachable but no longer bound a certified candidate family.
+The unchecked 256 shape gate is unchanged. Saturation/expansion bounds n and n+1 are input-derived.
+Uncertified cycle and other genuinely unread rows remain unresolved; no general finite-model sufficiency claim.
+Fixed headline: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Source scan: exactly one existing admission at Goal/Main.lean:11; no new sorry in production sources.
+
+Strict source checks, all exit 0:
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<file>.lean
+  Spec, Main, Impl, Smoke, FiniteGraphPacket, GraphNormalize, ExecutableAuditC711.
+Transitive definition walk from Impl.infer (excluding proof bodies; strict check passed) plus source verification:
+  still reaches GroundHorizon.inputWitness / groundCallWitness (four legacy initial trials; bound C only when certified);
+  still reaches ProjectionGraph.shape and CertifiedExpansion.certNext (shape guard 256 on unchecked candidates);
+  still reaches SignedPaths.improve, called from sweep / closePaths / plan (deduplicate, then take 1024 per proposal list).
+  closePaths itself uses links.length, not a fixed literal number; no completeness theorem stated here.
+  Older uncapped/removed guards rechecked via the existing reachability harness: historical outer/joined call, shared-call,
+  split-projection and formal proposal guards do not reach the public entry; saturateMeasured does, legacy saturate does not.
+  Generated constructor case bitmasks are not counted as resource gates.
