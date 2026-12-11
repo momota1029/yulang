@@ -1,0 +1,106 @@
+Yulang C768 verification — official Lean 4.35.0
+Fixed integration: 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+Final code commit: 086074c09b7bc11036c3048279f85f5ef9b365eb
+Goal tree: 7213fd11a079023edf7b21aeee817566ecbebb25. Exact 175 work-branch Git blobs + 8 integration-only immutable blobs, all 183 match local verification.
+This is an intentional pinned local goal overlay. Not a full repository, standalone work-branch, or hosted CI build.
+
+Focused:
+  lake build --wfail Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+  PASS, 113 jobs.
+Strict:
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean
+  Spec, Main, Impl, Smoke, ProjectionGraph, FiniteGraphPacket, GraphNormalize, ExecutableAuditC711: all exit 0.
+  Strict audit and separately compiled proofs/executions below; no native_decide or new axiom/admission.
+Frozen: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Source scan: only existing sorry at Goal/Main.lean:11. Main statement, Spec, lakefile and toolchain unchanged.
+
+C759 fixed replacement input JSON SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38.
+Exact public return rows (2818) and independent no-emission positions (198) identical to C767.
+Diagnostic rows differ only in the grounded-decision column: 1040 none→some true and 90 none→some false.
+  Size  ok   errors   common some false   comparison no-emission  first acceptance bucket
+   280   50    230         230                      0              common 18, fast 21, other 11
+  1638  670    968         842                    126              common 666, other 4
+   900  374    526         454                     72              common 370, other 4
+All 198 comparison no-emission controls matched prior independent syntax refutations. No emitted untypable input is common-none in this panel. SignedPressure separate first bucket zero; this does not say it is not used internally.
+
+108 artificial cyclic/nested cases: C767 old undecided → current yes 45; old yes→yes 9; old no→no 54.
+432 separate surface controls and 112 targeted higher-consumer expressions: same statuses and printed output shapes, no new public source success.
+The particular actual prepared higher-order source checks below are strict kernel theorems with the pinned old or new executable as stated. Seven prepared controls have no older first-reader verdict and the new exact path returns yes. The source was already accepted before, not a counterexample to the fixed theorem.
+Residual ready language: initial exact readers retained; if they abstain, canonical path route is decisive without using legacy proposals. Unrecognized rows can still reach the 4 ground trials, the 256 shape limit, and SignedPaths take 1024 in its sweep plan. No whole-emission coverage/general principal-type claim.
+
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.inputCutoff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.inputWitness' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_cutoff_stable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_cutoff_of_ranked' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_witness_exact_family' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_witness_without_certificate' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.probe_split' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.expand_same_instances' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.decideCanonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputIntersection.decide_canonical_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalize_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.normalize_finishes' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.decideCanonical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.decide_canonical_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.canonical_reader_covers_normal_form' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.canonical_reader_decides_original' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.FiniteRecordNetwork.covers_joint_rename' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.ready_has_canonical_route' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.grounded_output_paths_ready' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.output_paths_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.GraphNormalize.residual_ready_uses_exact_branch' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.GraphNormalize.OutputPaths.ready_check_iff' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.six_typed' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.six_public_accepted' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.sample7_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HigherConsumer768.prepared7_closed_paths_decide' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.prepared7_no_original_arc' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.real_source_infer' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.every_prepared7_row_read_after_normalization' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.prepared7_has_original_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HigherConsumer768.earlier_fixed_abstains' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.earlier_open_abstains' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.prepared_residual_decides' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.actual_ready_check' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.actual_prepared_in_formal_language' depends on axioms: [propext, Quot.sound]
+ACTUAL_PREPARED,2,ready=some true,fixed=none,open=none,new=some true,residual=some true
+ACTUAL_PREPARED,3,ready=some true,fixed=none,open=none,new=some true,residual=some true
+ACTUAL_PREPARED,5,ready=some true,fixed=none,open=none,new=some true,residual=some true
+ACTUAL_PREPARED,7,ready=some true,fixed=none,open=none,new=some true,residual=some true
+ACTUAL_PREPARED,10,ready=some true,fixed=none,open=none,new=some true,residual=some true
+ACTUAL_PREPARED,16,ready=some true,fixed=none,open=none,new=some true,residual=some true
+ACTUAL_PREPARED,24,ready=some true,fixed=none,open=none,new=some true,residual=some true
+'HigherConsumer768.six_typed' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.six_public_accepted' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.mirror_closed_tower' depends on axioms: [propext]
+'HigherConsumer768.tower_self_fits' depends on axioms: [propext]
+'HigherConsumer768.sample_every_depth' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.six_typed' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.six_public_accepted' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.sample7_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HigherConsumer768.old_prepared_route_undecided' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.prepared7_no_original_arc' depends on axioms: [propext, Quot.sound]
+'HigherConsumer768.real_source_infer' depends on axioms: [propext, Quot.sound]
+f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3  rows-final.csv
+ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4  exact-return-final.csv
+edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d  no-emission-final.csv
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+2ba71232b5e8bf3546847483c24f214e40156d2a6aff0e80ff3c7c58db3b5642  Goal/ProjectionGraph.lean
+07aa0283787484e9a02a1bb7464ef93cb55f9306f8839f5c08a1f76143cc1e9b  Goal/FiniteGraphPacket.lean
+efeac9213f357e6d074577229159e9871d766e8d95644d2a8a06c24eda424cdf  Goal/GraphNormalize.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
