@@ -1,0 +1,67 @@
+Yulang C769 verification — Lean 4.35.0
+
+UTC scheduled start 2026-12-11 16:30. Fixed integration/m1-final: 60317bdc42129a12d6bdabd2d70f52d4f54127ec.
+Fresh instructions: standing blob 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb; inbox blob 0a9e247e4f502f591d30968b2604b409a2c7e28a, active I-148–I-152, no STOP. Starting work/dots-main: a34793f3a370376d3901d4a94f9a9363cf5af7c0 completed. Verified 183 goal source/config blobs from the exact integration + work overlay before editing.
+
+Only changed Lean path: goal/Goal/ProjectionGraph.lean.
+Base blob 68cc18caa0771188daf87b6e1b7d376a2b29169d; runtime change 9880ae8d8ae5ae40ede09136b97b389bb319946d at bf9e3115d9c571b67d6836be1b47e872874d3fb9; final e7f0f13eed3e84761203a190cdab385a04a50e0b (SHA-256 a9635bf1b6c682d29275e671e45f3653d92e2fc25c7583c939419023a2144218). Exact final publication: c2cb1c5fdc831d51fd7f6818bf41c123eb0f1a02. No new Lean module or public route for a special input shape.
+
+Toolchain: 4.35.0, x86_64-unknown-linux-gnu, eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release.
+cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke  # exit 0, 103 jobs on final source.
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/ProjectionGraph.lean # exit 0 on exact final source.
+The same direct check on GraphNormalize.lean, Impl.lean, Smoke.lean, and fixed Main.lean exited 0. Main explicitly disables warning of its one preexisting sorry. Smoke printed ok, ok, ok, untypable.
+Private-declaration inspection of the cap change (same source with print commands inserted): mem_append_fresh, mem_close_paths_iff_written, remove_silent_cycles, mem_close_paths_ranked, close_paths_fast_eq: all standard propext, Classical.choice, Quot.sound. Public-declaration inspection on the final built module and strict actual source typing also exited 0.
+Optional GraphClosedCallChecksC712 extended build: 118 jobs requested; timed out before its GraphRuntimeC712 prerequisite at 660 s, exit 124. The exact old-source GraphRuntimeC712 control likewise timed out at 500 s before completion, exit 124. Neither was counted as passed. No repository-wide build or verify-lean.sh; no hosted CI or Yulang2 executable claim.
+
+Public axiom audit (final compiled module):
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.prepare' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.prepare_equisatisfiable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ProductiveLoop.chain_loop' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ProductiveLoop.no_finite_demand_panel' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ProductiveLoop.no_finite_demand_exactly_describes_loop' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ProjectionGraph.SignedPaths.ProductiveLoop.loop_has_paired_model_iff_chain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+Frozen SHA-256 (all unchanged):
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  goal/Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  goal/Goal/Spec.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  goal/lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal/lean-toolchain
+Main statement (identical): theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+Remaining sorry: goal/Goal/Main.lean:11, one item. No new axiom, sorry, admit or native_decide.
+
+Fixed I-152 substitute corpora; input JSON and Replay.lean exactly match their GitHub blobs under notes/handoff/i150-corpus/.
+inputs.json Git 9caf3c28af549654f11abaf659d528d41b3bdc7d, SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38.
+Replay.lean Git fc97ddb8092729b973defaa36a790e9ac05e7fba, SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7.
+Final runs used --trust=0 -DwarningAsError=true and had 5/5 diagnostic and 5/5 exact-return shard passes. Exact serialized public returns include the returned scheme, not just the verdict.
+Full diagnostics 2,818 rows SHA-256 f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3, byte-identical to exact old source re-executed in the same replay harness.
+Public returns 2,818 SHA-256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4, byte-identical to the archived previous full-return reference.
+No-emission rows 198 SHA-256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d, exact byte match. Prior finite-untypability classification retained.
+I-150 table: 280: ok 50 / rejected 230 / common false 230 / no emission 0 (common 18, direct 21, other 11). 1638: 670 / 968 / 842 / 126 (common 666, other 4). 900: 374 / 526 / 454 / 72 (common 370, other 4). Emitted rejects with common undecided: 0. SignedPressure as first recorded entry: 0; this is not an assertion about nested internal calls. None of these counts changed.
+
+Actual width boundary from Yulang AST. Environment locals: h with domain {0:Bool,...,1024:Bool} and Unit output, polymorphic id, neutral Never signature. The body under x is h (((case Unit of _ => id | _ => id) {2000=x}).2000). Typing env (.lam body) at {0:Bool,...,1024:Bool}->Unit was checked independently with all branches and the (closed) annotated signatures.
+Pre-stage via raw → GraphNormalize.view → settleMeasured → finishRecordBridge. 9 slots, 6 rows, FiniteGraphPacket.supported = false:
+  slot 3 accepts closed 1025-field record; slot 5 <: {2000:slot 3}; slot 6 <: slot 5; slot 7 <: slot 5; {2000:slot 8} accepts slot 6; {2000:slot 8} accepts slot 7.
+Old SignedPaths.prepare none and finishSignedProjection 9:6; final SignedPaths.prepare 9:2 and finishSignedProjection 9:0. Both public returns verdict true. On 30 executions reaching the same wide class, 20 previously none now produce signed reductions and 10 are unchanged; no verdict change. Small real source comparison 64 diagnostic rows byte-identical. Synthetic one-edge/one-terminal packets at 1,16,256,1022,1023,1024,1025,1040 Bool fields, plain/projected (16): old plain stopped at width 1024 and old labelled at 1023; 7 none→reduced, 9 unchanged.
+
+Independent old/final control with silent alias cycle 0↔1 and a labelled field from 1 to slot 2: widths 1 and 80 unchanged; widths 1023 and 1025 (with and without the back edge) changed from no signed reduction and 5 surviving rows to 1 reduced row and then 0. All eight controls exit 0. Positive-labelled self-cycle controls at depths 0,1,2,4,7: both versions of SignedPaths abstain for all 10; the existing common decision is true for each bottom-ended chain and false for each top-ended chain; exact diagnostic match. These controls use artificial packets, not a claim about emitted source coverage.
+
+Known current budget sites, not an exhaustive reachability certification:
+  SignedPaths.improve: fixed 1024 width removed, with complete per-hop membership; height/edge-count theorem certifies whole path closure where only silent cycles occur.
+  ProjectionGraph.shape: old 256 node-cost guard remains on uncertified nested projections, unchanged.
+  CertifiedExpansion.certNext: old 256 cost branch remains for non-shared expansion, unchanged.
+  FiniteRecordNetwork.GroundHorizon.inputWitness: four initial fixed candidates [2,3,4,1] remain behind the exact-reader routes, unchanged.
+Proof-only consequences about the paired-model rather than the bare loop and the finite family of incoming producers were additionally checked in scratch with standard axioms; not separately published as Lean declarations. No exact general productive-cycle closure or whole-emission or principal-type claim.
+
+Use/plan quota for the cycle: unobserved.
+
+Exact final integration/work overlay: 175 work blobs + 8 unchanged integration-only blobs; all 183 verified against the local source/config tree. Published goal subtree: 21f7691e081b8686f7ba5e92ad5f5f8c37637e70.
