@@ -2480,6 +2480,39 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
           obtain ⟨i,readBody⟩ := selected queried later
           exact ⟨i,by simp [Lexical.rowCons,SharedRecordCertificate.readField,firstMatch,readBody]⟩
 
+private theorem allocated_port_lambda_admitted (env : Env) {body : Expr} {isPort : Bool}
+    (source : AllocatedPortTree 1 isPort body)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)))
+    (built : MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p) :
+    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩ := by
+  let width := MixedMono.bodyWidth env (.lam body)
+  let bank := MixedMono.bank env (.lam body)
+  let frames : List (MixedMono.Frame width) := [.input 0]
+  rw [MixedMono.emit] at built
+  change (MixedMono.emit env bank frames 0 body).map _ = some p at built
+  cases written : MixedMono.emit env bank frames 0 body with
+  | none => simp [written] at built
+  | some q =>
+    simp only [written,Option.map_some,Option.some.injEq] at built
+    subst p
+    have inputs : ScopedFrames [] frames := by
+      intro f found
+      have he : f = .input 0 := List.mem_singleton.mp found
+      exact .inl ⟨0,he⟩
+    obtain ⟨flow,_⟩ := allocated_tree_flow source env bank frames rfl [] inputs 0 (by simp [Past]) q written
+    let s : Scheme := ⟨width,q.bounds,.arrow (Lexical.meet (Lexical.here q.needs)) q.body⟩
+    apply Or.inl
+    apply Or.inl
+    apply structural_ports_with_isolated_ingress_admitted s
+    intro b seen
+    rcases flow.forms b seen with form | ⟨i,f,out,v,rfl,_,pair,priv,clean⟩
+    · exact .inl form
+    · apply Or.inr
+      apply isolated_ingress_of_clean_rows s i f out v ?_ seen pair clean
+      change i ∉ tSlots (Lexical.meet (Lexical.here q.needs)) ++ tSlots q.body
+      rw [List.mem_append,not_or]
+      exact ⟨record_meet_slots _ i priv.2,priv.1⟩
+
 /-- Open record arguments in separately allocated call packets can be
 normalized jointly, even when a field computes another call. The proof
 uses the real MixedMono.emit and actual returned public scheme. -/
@@ -2490,37 +2523,47 @@ theorem complete_allocated_port_tree (env : Env) {body : Expr} {isPort : Bool}
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language env body
   · exact allocated_port_plain source env [true] rfl
-  · intro p built
-    let width := MixedMono.bodyWidth env (.lam body)
-    let bank := MixedMono.bank env (.lam body)
-    let frames : List (MixedMono.Frame width) := [.input 0]
-    rw [MixedMono.emit] at built
-    change (MixedMono.emit env bank frames 0 body).map _ = some p at built
-    cases written : MixedMono.emit env bank frames 0 body with
-    | none => simp [written] at built
-    | some q =>
-      simp only [written,Option.map_some,Option.some.injEq] at built
-      subst p
-      have inputs : ScopedFrames [] frames := by
-        intro f found
-        have he : f = .input 0 := List.mem_singleton.mp found
-        exact .inl ⟨0,he⟩
-      obtain ⟨flow,_⟩ := allocated_tree_flow source env bank frames rfl [] inputs 0 (by simp [Past]) q written
-      let s : Scheme := ⟨width,q.bounds,.arrow (Lexical.meet (Lexical.here q.needs)) q.body⟩
-      apply Or.inl
-      apply Or.inl
-      apply structural_ports_with_isolated_ingress_admitted s
-      intro b seen
-      rcases flow.forms b seen with form | ⟨i,f,out,v,rfl,_,pair,priv,clean⟩
-      · exact .inl form
-      · apply Or.inr
-        apply isolated_ingress_of_clean_rows s i f out v ?_ seen pair clean
-        change i ∉ tSlots (Lexical.meet (Lexical.here q.needs)) ++ tSlots q.body
-        rw [List.mem_append,not_or]
-        exact ⟨record_meet_slots _ i priv.2,priv.1⟩
+  · exact allocated_port_lambda_admitted env source
   · exact typed
 
 #print axioms complete_allocated_port_tree
+
+
+/-- Transport the same source-grammar certificate through an actual
+lexical rewrite plan. The source need not itself emit a mixed packet:
+a value may be copied in scope before the verified packet is written. -/
+theorem complete_planned_allocated_port_tree
+    (env : Env) (body prepared : Expr) {isPort : Bool}
+    (plan : ExtendedRewrite.Plan env.locals.length (.lam body) (.lam prepared))
+    (grammar : AllocatedPortTree 1 isPort prepared)
+    (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧ actual.Instance u ∧ Subtype u target := by
+  have live := AliasVariables.signaturesLive env.enums env.locals
+  have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length (.lam body) (.lam prepared) := by
+    simpa only [List.length_map] using plan
+  have moved : Typing env (.lam prepared) target :=
+    (ExtendedRewrite.readback env.enums _ live sized target).mp typed
+  have form : MixedMono.Plain env [] (.lam prepared) := allocated_port_plain grammar env [true] rfl
+  obtain ⟨pack,t,read,closed,instanceAt,_⟩ :=
+    MixedMono.typed_plain_has_ground_model env (.lam prepared) target form moved
+  let packet : Scheme := ⟨MixedMono.bodyWidth env (.lam prepared),pack.bounds,pack.body⟩
+  have admitted : AdmittedWrittenLanguage packet := allocated_port_lambda_admitted env grammar pack read
+  have chosen := admitted_written_language_succeeds packet admitted ⟨t,instanceAt⟩
+  have ran : MixedMono.runLexical env (.lam prepared) = some packet := by
+    simp [MixedMono.runLexical,read,closed,packet,chosen]
+  obtain ⟨actual,found⟩ :=
+    AliasRoutes.lexical_succeeds_of_planned_lambda env body (.lam prepared) packet plan ran
+  have yes : ∃ result, Impl.infer env (.lam body) = .ok result := by
+    cases fast : Impl.inferFast env (.lam body) with
+    | ok prior => exact ⟨prior,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error _ =>
+      exact ⟨actual,Impl.keepBase _ _ _
+        (by simp only [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,found])⟩
+  obtain ⟨result,hit⟩ := yes
+  obtain ⟨u,instanceOf,below⟩ := returned_is_principal _ _ _ hit target typed
+  exact ⟨result,u,hit,instanceOf,below⟩
+
+#print axioms complete_planned_allocated_port_tree
 
 end AllocatedPortTree
 
