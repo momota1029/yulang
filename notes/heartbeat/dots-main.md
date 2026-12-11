@@ -3,10 +3,10 @@
 cycle: 765
 status: running
 started: 2026-12-11T12:30:00Z
-updated: 2026-12-11T12:50:00.002Z
-elapsed_min: 20.00
-activity: 旧候補を保ち、証書のある射影展開には入力ごとのサイズ上界を使う検証版を反映。
+updated: 2026-12-11T13:00:18.483Z
+elapsed_min: 30.31
+activity: 型サイズ上界の検証済みコードを照合し、実発行と固定対照の検証記録を確定。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c760-replay/clean
 last_local_commit: none
-last_verified_code_commit: 84ba7132cf8f296b856dec7cf4d77abab28ef47a
-resume_hint: 1,000辺・1,005ノードの実発行で元の全制約が通過し、共有の256は維持。
+last_verified_code_commit: 61af6c137e61df3372d29c6cd35ca5bb52b05454
+resume_hint: 公理監査と1,005ノード例を確認。任意の発行で共有がないとは主張しない。
