@@ -1,0 +1,359 @@
+C759 verification | 2026-12-11 UTC
+
+起点と差分
+==========
+integration/m1-final = 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+前回 integration から inbox の I-152 追記のみ。中断した C758 の追加作業は発見されず、
+C757 の検証済みソースから復旧した。
+work/dots-main code = 97da7c4479ea66be742f4d3daef4e6509fa4e672
+Published tree = ada28fff50709d4f935425ddb29909c210a430eb
+goal subtree = 7e7c03ec4c3e7abc74d78054ea9bacc15798f070
+GitHub の175ソース blob と、追加の integration の8ソース blob を合わせた
+183ソース全ての blob SHA が検証したソースと一致した。変更は以下のみ:
+goal/Goal/JoinCallableProposal.lean    d6cb10c8600405b526f26ca56f0009b0063a52d6
+goal/Goal/LexicalWitness.lean          d59022d46db016fb43204db53b17e8e8dd5a6a27
+goal/Goal/SharedSourceChecksC711.lean  219bb35361657388c3851d37d54aec0b01222985
+
+SHA-256 (I-148 の固定起点と一致):
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+Impl.lean と ProjectionGraph.lean も差分なし。
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+未証明は Goal/Main.lean:11 の従来の1件。新規の sorry、axiom、native_decide はない。
+
+検証コマンドと公理
+==================
+Lean 4.35.0 (eb6cafb7290e8bd5f2937522d8d804f58f02bafc).
+cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+  PASS, exit 0, 113 jobs。残存出力あり・出力なしからの再現の双方。
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<FILE>.lean
+  JoinCallableProposal, LexicalWitness, SharedSourceChecksC711, ExecutableAuditC711, Impl, Main: all exit 0.
+独立の Lean 検査 Replay.lean（発行なし）, CallableEmissionKernel759.lean（実発行2例）,
+JoinCallRows759.lean（行の延長）, CorrectedScopeProof759.lean（束縛の対照）,
+Reach759.lean（実行定義の参照）: all exit 0.
+  実発行の等式とモデル存在はカーネルで、候補の計算結果は別の実行で検査。
+  生の表を丸ごとカーネル簡約する試みは途中で止まり、成功には数えない。
+  追加の GraphRuntimeC712 / FormalRelayChecksC711 を含む検査は150秒で終了 (124、113/115 jobs まで)。
+  追加の2モジュールは完走に数えない。リポジトリ全体や旧 lean/ の全体は未ビルド。利用枠の残量は不明。
+Executable audit: Yulang.Goal.Impl.infer clean; axioms [propext, Quot.sound].
+Yulang.Goal.main: [propext, sorryAx, Quot.sound].
+joined_callable_same_folds, joined_callable_preserves_previous, joined_callable_instance,
+joined_call_emission_covers_public_lambda, joined_call_emission_retains_packet,
+nested_call_of_let_record_not_typable, source_record_call_refutes,
+actual_151_98_emission_has_model, actual_152_10_emission_has_model:
+  [propext, Classical.choice, Quot.sound]。shape_count_on_fixed_keys: 公理なし。
+Impl.infer の定義値の参照をたどると checksJoinedCallable と joinedCallableTable は到達可能、
+旧128/96・64/64 の比較用定義は到達不能。
+
+固定代替対照 (I-150・I-152)
+==========================
+元の C280/C1638/C900 のソースは、残存ワークツリー、C740–C753 の公開検証、
+C745 replay pin、C750 の記録からは復元できなかった。前回の代替を固定した。
+inputs.json は [環境配列, 式配列, 順序つき行配列]。各行は [mode,i,j,k,環境添字,式添字]。
+1,638個の環境（署名・enum 宣言含む）、154種類の解決済み AST、2,818行、入力の組は1,918種類。
+inputs.json SHA-256  e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+Replay.lean SHA-256  ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+双方 e514e58b6903f1215989b45ed9533401925753f3 で公開し、blob SHA とサイズを読戻した。
+
+再生例 (goal/ から、n=0,1,2,3,4):
+lake env lean -j 1 --trust=0 -DwarningAsError=true --run \
+  ../notes/handoff/i150-corpus/Replay.lean ../notes/handoff/i150-corpus/inputs.json n
+旧・新各回 exit 0。n順の ROW を結合すると、C757 と今回の新旧で同一。
+ROW SHA-256 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+NO-EMISSION SHA-256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+全198行で、公開拒否かつ根の完全なパケットなし／型不能の構文／該当位置が一致。
+別実装で2,818行の環境とASTの組を組み直し、保存された入力と全行一致を確認。
+shape_count_on_fixed_keys は該当位置の総数198を Lean の decide で示す。
+900の72種類は全て1,638側に含まれ、重複を除けば126種類。経路の集計は根であり、
+再帰中の呼出し数ではない。「発行なし」を共通判定 some false に混ぜない。
+
+対照   ok / untypable (旧→新)              拒否:確定/未判定/根に発行なし/発行パケット陽性
+  280  50/230   →  50/230                     230/0/0/0
+1,638 670/968   → 670/968                     842/0/126/0
+  900 374/526   → 374/526                     454/0/72/0
+対照   受理:署名圧力/共通/fast/旧直接/旧正規化/旧証人/その他   拒否→受理/受理→拒否
+  280   0/18/21/0/0/0/11                                       0/0
+1,638   0/666/0/0/0/0/4                                        0/0
+  900   0/370/0/0/0/0/4                                        0/0
+発行なし (型不能/型付け可能/未分類): 0/0/0, 126/0/0, 72/0/0。
+別に内側の変数を0から1へ変え正しい束縛を指す126種類を調べると、42種類は
+公開入口で受理するが根ではやはり発行なし。84種類は公開拒否。元の対照は変更していない。
+外側の関数が Int → Bool の代表例で、宣言的 Typing と公開入口の受理を確認した。
+
+関数結合の実対照
+================
+入力: λr. let g = (λz.z) (case () { _ => λx.r.0 x; _ => λx.r.1 x });
+            {0 = g 3, 1 = g true}
+r の2欄には Any→Bool と Any→Unit を取り、結果を Any に上げる。未参照署名の幅、
+呼出しを使う出力欄数を任意に変えた族に宣言的な型が付くことを示した。
+152スロット/10行と151スロット/98行の実発行・サイズ・モデル存在をカーネルで検査。
+予約幅: 19, 26, 54, 96, 124, 152, 187, 236, 292, 460, 908, 7180。各10行。
+新候補は12/12陽性、旧外側ゲートは7入力で無条件に落とす。各発行に
+Unit <: Unit を100行足しても陽性、Unit <: Bool を1行足すと全て陰性。
+任意個の恒真行に対して候補の結果は同じ（no_lost_acceptance_when_rows_grow）。
+欄を追加して実発行を増やした10対照は候補で10/10陽性。最大2,352スロット・210行。
+別の11ソースで公開入口を新旧比較し、11/11受理、返却 Scheme の幅・全行・型も同一。
+その出力SHA-256: ba47d88f2f9b37e503636cd5983b5e3e67c2609a1c75915c31bc1508e60a5ae2
+追加探索の両版で完走した861入力では、候補陽性231、採否差0。共通判定が先に決まった。
+探索の一部に時間切れがあり、不完全な行は除外。網羅や公開入力の新規受理とはしない。
+
+固定ゲート (I-151)
+==================
+前周と同じ追跡単位では 6 → 5。全ての補助関数の数値引数の全数ではない。
+site                                                        gate
+JoinCallableProposal.eligible                                128 slots / 96 rows: (b) 撤去
+LexicalWitness.checksSharedCall                               128 / 96: 残存
+LexicalWitness.checksFormal                                   128 / 96: 残存
+LexicalWitness.checksSplitProjection                          128 / 96 / 分解後128行: 残存
+ProjectionGraph.propose/shape                                 128変数 / 48辺 / 256nodes: 残存
+GraphNormalize.groundedPacketDecision→groundCallWitness      [2,3,4,1]: 未読行の旧経路に残存
+GraphNormalize.saturate の旧固定上限は実行ルートから到達不能。現在は saturateMeasured。
+PaletteWalk.bounded も旧証明用。候補が当たらない任意の発行パケットの有限解を決めること、
+固定 main の一般の完全性は残る。
+
+再現用 Lean: 実発行のサイズと有限型モデル (CallableEmissionKernel759.lean)
+===============================================================
+import Goal.SharedSourceChecksC711
+
+set_option warningAsError true
+set_option autoImplicit false
+set_option maxRecDepth 8192
+set_option maxHeartbeats 50000000
+
+namespace Yulang.Goal.Callable759
+
+def env (padding : Nat) : Env := ⟨[⟨padding,.unit⟩],[]⟩
+abbrev outputs : MonoTy := .any
+abbrev leftFn : MonoTy := .arrow .any .bool
+abbrev rightFn : MonoTy := .arrow .any .unit
+abbrev structureType : RecordTy Empty .producer := .cons 0 leftFn (.cons 1 rightFn .nil)
+abbrev row : MonoTy := .record structureType
+abbrev need : Demand := PolarView.demandView row
+abbrev outer (p : Nat) : List Binding := .parameter need::(env p).locals.map Binding.signature
+abbrev inner (p : Nat) : List Binding := .parameter .any::outer p
+def closure (label : Nat) : Expr := .lam (.app (.field (.var 1) label) (.var 0))
+def choices : List (Pattern × Expr) :=
+  [(.wildcard,closure 0),(.wildcard,closure 1)]
+def choice : Expr := .caseE (.lit .unit) choices
+def intermediate : Expr := .app (.lam (.var 0)) choice
+private def runInt : Expr := .app (.var 0) (.lit (.int 3))
+private def runBool : Expr := .app (.var 0) (.lit (.bool true))
+
+def rows : Nat → List (Nat × Expr)
+  | 0 => [(0,runInt),(1,runBool)]
+  | n+1 => (n+2,runInt)::rows n
+
+def resultRow : Nat → RecordTy Empty .producer
+  | 0 => .cons 0 outputs (.cons 1 outputs .nil)
+  | n+1 => .cons (n+2) outputs (resultRow n)
+
+def termN (n : Nat) : Expr := .lam (.letE intermediate (.record (rows n)))
+abbrev term := termN 0
+
+private theorem caller_typed (padding : Nat) (label : Nat) (out : MonoTy)
+    (visible : CastExtension.fieldAt structureType label = some (.arrow .any out)) :
+    LocalTyping [] (outer padding) (closure label) (.arrow .any out) := by
+  have strong : LocalTyping [] (inner padding) (.var 1) row :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees row))
+  have fn := LocalTyping.field (LocalTyping.subsume strong
+    (RecordOrder.singletonProjection structureType label (.arrow .any out) visible))
+  have arg : LocalTyping [] (inner padding) (.var 0) (.any : Demand) :=
+    LocalTyping.var rfl (BindingTyping.parameter (fun _ _ _ h => h))
+  exact LocalTyping.lam (LocalTyping.app fn arg)
+
+private theorem ontoAny (τ : MonoTy) : Subtype τ .any := by
+  apply FunctionOrder.subtype_of_probes
+  intro casts depth probe h
+  cases depth <;> cases probe <;> simp_all [Probe.holdsAt, Probe.step]
+
+theorem independent_typed (padding n : Nat) :
+    Typing (env padding) (termN n) (.arrow need (.record (resultRow n))) := by
+  
+  have q0 := LocalTyping.subsume (caller_typed padding 0 .bool rfl) (FunctionOrder.arrow_result (ontoAny .bool) .any)
+  have q1 := LocalTyping.subsume (caller_typed padding 1 .unit rfl) (FunctionOrder.arrow_result (ontoAny .unit) .any)
+  have fn : LocalTyping [] (outer padding) choice (.arrow .any outputs : MonoTy) :=
+    LocalTyping.caseE (LocalTyping.lit (value := .unit)) (by simp [choices])
+      (.inl ⟨(.wildcard,closure 0),List.mem_cons_self,rfl⟩)
+      (ArmsTyping.cons (locals := []) rfl q0 (ArmsTyping.cons (locals := []) rfl q1 ArmsTyping.nil))
+  let f : MonoTy := .arrow .any outputs
+  let d : Demand := PolarView.demandView f
+  have copyBody : LocalTyping [] (.parameter d::outer padding) (.var 0) f :=
+    LocalTyping.var rfl (BindingTyping.parameter (PolarView.demandView_guarantees f))
+  have idTyped : LocalTyping [] (outer padding) (.lam (.var 0)) (Ty.arrow (p := .producer) d f) :=
+    LocalTyping.lam copyBody
+  have moved : LocalTyping [] (outer padding) intermediate f :=
+    LocalTyping.app idTyped (LocalTyping.check fn ((GroundCheck.accepts_iff _ _).mp rfl))
+  let ctx := .mono (.arrow .any outputs)::outer padding
+  have g : LocalTyping [] ctx (.var 0) (.arrow .any outputs : MonoTy) :=
+    LocalTyping.var rfl BindingTyping.mono
+  have a := LocalTyping.app g (LocalTyping.check (LocalTyping.lit (value := .int 3))
+    ((GroundCheck.accepts_iff _ _).mp rfl))
+  have b := LocalTyping.app g (LocalTyping.check (LocalTyping.lit (value := .bool true))
+    ((GroundCheck.accepts_iff _ _).mp rfl))
+  have row (k : Nat) : FieldsTyping [] ctx (rows k) (resultRow k) := by
+    induction k with
+    | zero => exact .cons a (.cons b .nil)
+    | succ _ ih => exact .cons a ih
+  exact LocalTyping.lam (LocalTyping.letMono moved (LocalTyping.record (row n)))
+
+
+open LexicalWitness JoinCallableProposal
+mutual
+def dumpTy {p : Polarity} {n : Nat} : Ty (Fin n) p → String
+  | .param k => s!"(.param ⟨{k.val}, by decide⟩)"
+  | .int => ".int"
+  | .bool => ".bool"
+  | .unit => ".unit"
+  | .any => ".any"
+  | .never => ".never"
+  | .arrow d r => s!"(.arrow {dumpTy d} {dumpTy r})"
+  | .inter l r => s!"(.inter {dumpTy l} {dumpTy r})"
+  | .union l r => s!"(.union {dumpTy l} {dumpTy r})"
+  | .record f => s!"(.record {dumpFields f})"
+  | .nominal f => s!"(.nominal {f})"
+def dumpFields {p : Polarity} {n : Nat} : RecordTy (Fin n) p → String
+  | .nil => ".nil"
+  | .cons l t r => s!"(.cons {l} {dumpTy t} {dumpFields r})"
+end
+def dumpBound {n : Nat} : Bound (Fin n) → String
+  | .subtype l r => s!"(.subtype {dumpTy l} {dumpTy r})"
+  | .accepts l r => s!"(.accepts {dumpTy l} {dumpTy r})"
+private def showScheme (s : Scheme) : String :=
+  s!"{s.parameters}:{dumpTy s.body}:{s.bounds.map dumpBound}"
+
+def observe (p : Nat) : String :=
+  match SharedSourceChecksC711.raw (env p) term with
+  | none => s!"CALL,{p},no-packet"
+  | some s =>
+    let authored := s.bounds.any (fun row => (joinedArgumentKey row).isSome)
+    let oldGate := s.parameters ≤ 128 && s.bounds.length ≤ 96
+    let padded : Scheme := ⟨s.parameters,s.bounds ++ List.replicate 100 (.subtype .unit .unit),s.body⟩
+    let bad : Scheme := ⟨s.parameters,s.bounds ++ [.subtype .unit .bool],s.body⟩
+    s!"CALL,{p},{s.parameters},{s.bounds.length},{authored},{oldGate},{checksJoinedCallable s},{checksJoinedCallable padded},{checksJoinedCallable bad}"
+
+def observePublic (p : Nat) : String :=
+  match Impl.infer (env p) term with
+  | .error _ => s!"PUBLIC,{p},error"
+  | .ok s => s!"PUBLIC,{p},ok,{showScheme s}"
+private theorem emitted_model (env : Env) (e : Expr) (s : Scheme) (t : MonoTy)
+    (emitted : SharedSourceChecksC711.raw env e = some s) (typed : Typing env e t) :
+    ∃ u, s.Instance u ∧ Subtype u t := by
+  cases h : MixedMono.emit (n := MixedMono.bodyWidth env e) env (MixedMono.bank env e) [] 0 e with
+  | none => simp [SharedSourceChecksC711.raw,h] at emitted
+  | some p =>
+    have eq : (⟨MixedMono.bodyWidth env e,p.bounds,p.body⟩ : Scheme) = s := by
+      have : p.needs = [] ∧
+          (⟨MixedMono.bodyWidth env e,p.bounds,p.body⟩ : Scheme) = s := by
+        simpa [SharedSourceChecksC711.raw,h] using emitted
+      exact this.2
+    rw [←eq]
+    exact MixedMono.emittedLexical_covers env e p h t typed
+
+private def actualRows : Scheme :=
+  (SharedSourceChecksC711.raw (env 0) (termN 44)).getD ⟨0,[],.unit⟩
+
+private theorem emittedRows : SharedSourceChecksC711.raw (env 0) (termN 44) = some actualRows := by
+  rfl
+
+theorem actual_151_98_emission_has_model :
+    ∃ s, SharedSourceChecksC711.raw (env 0) (termN 44) = some s ∧
+      s.parameters = 151 ∧ s.bounds.length = 98 ∧ ∃ ty, s.Instance ty := by
+  obtain ⟨ty,ok,_⟩ := emitted_model _ _ _ _ emittedRows (independent_typed 0 44)
+  exact ⟨actualRows,emittedRows,rfl,rfl,ty,ok⟩
+
+private def actualWidth : Scheme :=
+  (SharedSourceChecksC711.raw (env 20) (termN 0)).getD ⟨0,[],.unit⟩
+
+private theorem emittedWidth : SharedSourceChecksC711.raw (env 20) (termN 0) = some actualWidth := by
+  rfl
+
+theorem actual_152_10_emission_has_model :
+    ∃ s, SharedSourceChecksC711.raw (env 20) (termN 0) = some s ∧
+      s.parameters = 152 ∧ s.bounds.length = 10 ∧ ∃ ty, s.Instance ty := by
+  obtain ⟨ty,ok,_⟩ := emitted_model _ _ _ _ emittedWidth (independent_typed 20 0)
+  exact ⟨actualWidth,emittedWidth,rfl,rfl,ty,ok⟩
+
+#print axioms actual_151_98_emission_has_model
+#print axioms actual_152_10_emission_has_model
+
+def main (_args : List String) : IO Unit := do
+  for (p,n) in [(0,0),(0,1),(0,15),(0,43),(0,44),(0,46),(0,50),(0,100),(20,44),(20,100)] do
+    match SharedSourceChecksC711.raw (env p) (termN n) with
+    | none => IO.println s!"ROWS,{p},{n},none"
+    | some s =>
+      let old := s.parameters ≤ 128 && s.bounds.length ≤ 96 && checksJoinedCallable s
+      IO.println s!"ROWS,{p},{n},{s.parameters},{s.bounds.length},{old},{checksJoinedCallable s}"
+#print axioms independent_typed
+end Yulang.Goal.Callable759
+def main := Yulang.Goal.Callable759.main
+
+再現用 Lean: 任意個の恒真行 (JoinCallRows759.lean)
+=================================================
+import Goal.LexicalWitness
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal.JoinCallRows759
+open Lexical LexicalWitness JoinCallableProposal
+
+def taut {n : Nat} : Bound (Fin n) := .subtype .unit .unit
+abbrev pad (s : Scheme) (k : Nat) : Scheme :=
+  ⟨s.parameters,s.bounds ++ List.replicate k taut,s.body⟩
+
+private theorem fold_taut {n : Nat}
+    (f : Assignment n → Bound (Fin n) → Assignment n)
+    (inert : ∀ a, f a taut = a) (k : Nat) (a : Assignment n) :
+    (List.replicate k taut).foldl f a = a := by
+  induction k generalizing a with
+  | zero => rfl
+  | succ k ih => simp [List.replicate_succ,inert,ih]
+
+
+theorem simple_call_ignores_tautologies (s : Scheme) (k : Nat) :
+    propose (pad s k) (sourceOrderProposal (pad s k)) = propose s (sourceOrderProposal s) := by
+  unfold propose sourceOrderProposal
+  simp only [pad,List.foldl_append]
+  repeat' first
+    | rw [fold_taut step (by intro; rfl)]
+    | rw [fold_taut seed (by intro; rfl)]
+    | rw [fold_taut replay (by intro; rfl)]
+
+theorem rigid_call_ignores_tautologies (s : Scheme) (k : Nat) :
+    proposeRigidJoined (pad s k) = proposeRigidJoined s := by
+  unfold proposeRigidJoined proposeCommon sourceOrderProposal
+  simp only [pad,List.foldl_append]
+  repeat' first
+    | rw [fold_taut step (by intro; rfl)]
+    | rw [fold_taut feedArrow (by intro; rfl)]
+    | rw [fold_taut seedCommon (by intro; rfl)]
+    | rw [fold_taut replay (by intro; rfl)]
+
+theorem verifies_taut (s : Scheme) (a : Assignment s.parameters) (k : Nat) :
+    verifies (pad s k) a = verifies s a := by
+  have works : checks a taut = true := by
+    change SubtypeWitness.check .unit .unit = true
+    decide +kernel
+  simp [verifies,pad,List.all_append,works]
+
+theorem joined_callable_ignores_tautologies (s : Scheme) (k : Nat) :
+    checksJoinedCallable (pad s k) = checksJoinedCallable s := by
+  simp only [joined_callable_same_folds]
+  change (eligible (pad s k) && (verifies (pad s k) (propose (pad s k) (sourceOrderProposal (pad s k))) ||
+      verifies (pad s k) (proposeRigidJoined (pad s k)))) = 
+    (eligible s && (verifies s (propose s (sourceOrderProposal s)) || verifies s (proposeRigidJoined s)))
+  rw [simple_call_ignores_tautologies,rigid_call_ignores_tautologies,verifies_taut,verifies_taut]
+  simp [eligible,List.any_append,taut,joinedArgumentKey]
+
+theorem no_lost_acceptance_when_rows_grow (s : Scheme)
+    (b : checksJoinedCallable s = true) (k : Nat) (h : 96 < s.bounds.length + k) :
+    checksJoinedCallable (pad s k) = true ∧
+      ((pad s k).parameters ≤ 128 && (pad s k).bounds.length ≤ 96 &&
+        checksJoinedCallable (pad s k)) = false ∧ ∃ type, (pad s k).Instance type := by
+  have yes := (joined_callable_ignores_tautologies s k).trans b
+  refine ⟨yes,?_,joined_callable_instance _ yes⟩
+  simp [pad,Nat.not_le_of_gt h]
+
+#print axioms no_lost_acceptance_when_rows_grow
+end Yulang.Goal.JoinCallRows759

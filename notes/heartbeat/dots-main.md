@@ -1,12 +1,13 @@
 # dots-main heartbeat
 
 cycle: 759
-status: running
+status: completed
 started: 2026-12-11T06:30:00Z
-updated: 2026-12-11T07:10:00.001Z
-elapsed_min: 40.00
-activity: 固定対照の独立照合、カーネルでの大きい発行例、実入口との接続を確認。
+updated: 2026-12-11T07:20:01.769Z
+elapsed_min: 50.03
+activity: 発行なしの126種類を証明で分類し、関数結合の128/96撤去を検証して公開。
 workspace: C759 private replay
 last_local_commit: none
 last_verified_code_commit: 97da7c4479ea66be742f4d3daef4e6509fa4e672
-resume_hint: コードと入力は公開済み。周報と検証記録を同じ ref に公開して照合する。
+report: notes/handoff/dots-cycle-759.md
+resume_hint: 固定入力と再生器を使用。最新 I-152 を確認し、発行欠けがなければ formal relay の128/96 を調べる。
