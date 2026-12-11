@@ -8413,9 +8413,53 @@ private def componentCheck (s : Scheme) (keys : Vector Nat s.parameters) (bad : 
     (tag depth : Nat) : Bool :=
   (componentRows s keys bad tag).all (checksAuthored (tryPairedGroundModel s depth))
 
+private def componentPacket (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
+    (tag : Nat) : Scheme := ⟨s.parameters,componentRows s keys bad tag,.any⟩
+
+/-- Readable components are decided by the existing exact finite scan.
+Unrecognized rows still retain the former candidate validator: a failed
+guess is not a declaration of unsatisfiability. -/
+private def componentSolved (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
+    (tag : Nat) : Bool :=
+  match checkFixedOutputs (componentPacket s keys bad tag) with
+  | some answer => answer
+  | none => (chooseUncertified (componentCheck s keys bad tag)).isSome
+
+private theorem component_candidate_instance (s : Scheme) (keys : Vector Nat s.parameters)
+    (bad : List Nat) (tag depth : Nat) (hit : componentCheck s keys bad tag depth = true) :
+    ∃ t, (componentPacket s keys bad tag).Instance t :=
+  original_instance _ (tryPairedGroundModel s depth) (fun _ => PolarView.demandView_guarantees _) hit
+
+private theorem component_solved_model (s : Scheme) (keys : Vector Nat s.parameters)
+    (bad : List Nat) (tag : Nat) (yes : componentSolved s keys bad tag = true) :
+    ∃ a : Lexical.Assignment s.parameters, Intro.Compatible a ∧
+      ∀ b ∈ componentRows s keys bad tag, Apply.Holds a b := by
+  have witness : ∃ t, (componentPacket s keys bad tag).Instance t := by
+    cases decided : checkFixedOutputs (componentPacket s keys bad tag) with
+    | some answer =>
+      have success : answer = true := by simpa [componentSolved,decided] using yes
+      exact (check_fixed_outputs_exact _ _ decided).mp success
+    | none =>
+      obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp
+        (by simpa [componentSolved,decided] using yes :
+          (chooseUncertified (componentCheck s keys bad tag)).isSome = true)
+      exact component_candidate_instance s keys bad tag d (uncertified_choice_checked _ _ depth)
+  obtain ⟨_,a,compatible,holds,_⟩ := witness
+  exact ⟨a,compatible,fun row used => by cases row <;> exact holds _ used⟩
+
+private theorem component_solved_keeps_trial (s : Scheme) (keys : Vector Nat s.parameters)
+    (bad : List Nat) (tag : Nat) (yes : (chooseUncertified (componentCheck s keys bad tag)).isSome = true) :
+    componentSolved s keys bad tag = true := by
+  cases decided : checkFixedOutputs (componentPacket s keys bad tag) with
+  | none => simpa [componentSolved,decided] using yes
+  | some answer =>
+    obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp yes
+    have win := component_candidate_instance s keys bad tag d (uncertified_choice_checked _ _ depth)
+    exact (show componentSolved s keys bad tag = answer by simp [componentSolved,decided]).trans
+      ((check_fixed_outputs_exact _ _ decided).mpr win)
+
 private def chooseComponents (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat) : Bool :=
-  ((bad.map (keyAt s keys)).eraseDups).all
-    (fun tag => (chooseUncertified (componentCheck s keys bad tag)).isSome)
+  ((bad.map (keyAt s keys)).eraseDups).all (componentSolved s keys bad)
 
 private def componentSplit (s : Scheme) : Bool :=
   let bad := badIDs s
@@ -8439,10 +8483,33 @@ private theorem good_component_result (s : Scheme) (high : Nat)
     ∃ t, s.Instance t := by
   let keys := componentKeys s
   let bad := badIDs s
-  let a := chooseDepths s (fun i =>
-    if bad.contains i.val then chooseUncertified (componentCheck s keys bad (keyAt s keys i.val))
-    else some high)
-  apply original_instance s a (chosen_compatible _ _)
+  let roots := (bad.map (keyAt s keys)).eraseDups
+  have localModel (tag : Nat) (included : tag ∈ roots) :
+      ∃ a : Lexical.Assignment s.parameters, Intro.Compatible a ∧
+        ∀ b ∈ componentRows s keys bad tag, Apply.Holds a b :=
+    component_solved_model s keys bad tag (List.all_eq_true.mp picked _ included)
+  let witness (tag : Nat) : Lexical.Assignment s.parameters :=
+    if h : tag ∈ roots then Classical.choose (localModel tag h) else fun _ _ => .any
+  have witness_ok (tag : Nat) : Intro.Compatible (witness tag) := by
+    by_cases h : tag ∈ roots
+    · simpa only [witness,dite_eq_left h] using (Classical.choose_spec (localModel tag h)).1
+    · simpa only [witness,dite_eq_right h] using (Intro.anyCompatible (n := s.parameters))
+  have witness_holds (tag : Nat) (h : tag ∈ roots) (b : Bound (Fin s.parameters))
+      (read : b ∈ componentRows s keys bad tag) : Apply.Holds (witness tag) b := by
+    simpa only [witness,dite_eq_left h] using (Classical.choose_spec (localModel tag h)).2 b read
+  let regular := tryPairedGroundModel s high
+  let a : Lexical.Assignment s.parameters := fun p i =>
+    if bad.contains i.val then witness (keyAt s keys i.val) p i else regular p i
+  have compatible : Intro.Compatible a := by
+    intro i
+    cases marked : bad.contains i.val with
+    | false =>
+      simp only [a,marked,Bool.false_eq_true,ite_false]
+      exact PolarView.demandView_guarantees _
+    | true =>
+      simp only [a,marked,ite_true]
+      exact witness_ok _ i
+  apply original_instance s a compatible
   unfold verifiesOriginal
   apply List.all_eq_true.mpr
   intro row authored
@@ -8452,36 +8519,29 @@ private theorem good_component_result (s : Scheme) (high : Nat)
     have checked := List.all_eq_true.mp ((side_check_iff_constant s false high).symm ▸ clean) row used
     refine (authored_check_agrees a _ row ?_).trans checked
     intro i mentioned p
-    dsimp only [a]
-    rw [← chosen_constant]
-    apply chosen_same_at
     have clear : bad.contains i.val = false := (on_selected_side s row authored i.val mentioned).trans rowSide
-    simp only [clear,Bool.false_eq_true,ite_false]
+    simp only [a,clear,Bool.false_eq_true,ite_false,regular]
   | true =>
     obtain ⟨j,mentionedJ,badJ⟩ := List.any_eq_true.mp rowSide
     let tag := keyAt s keys j
-    have tagSeen : tag ∈ (bad.map (keyAt s keys)).eraseDups := by
+    have tagSeen : tag ∈ roots := by
+      unfold roots
       rw [List.mem_eraseDups]
       exact List.mem_map.mpr ⟨j,(contains_nat _ _).mp badJ,rfl⟩
-    obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp picked tag tagSeen)
     have selected : row ∈ componentRows s keys bad tag := by
       unfold componentRows
       apply List.mem_filter.mpr
       exact ⟨List.mem_filter.mpr ⟨authored,by simp [rowSide]⟩,
         List.any_eq_true.mpr ⟨j,mentionedJ,by simp [tag]⟩⟩
-    have checked := List.all_eq_true.mp (uncertified_choice_checked _ _ depth) row selected
+    have checked := (checks_authored_exact (witness tag) row).mpr (witness_holds tag tagSeen row selected)
     refine (authored_check_agrees a _ row ?_).trans checked
     intro i mentioned p
-    dsimp only [a]
-    rw [← chosen_constant]
-    apply chosen_same_at
     have inBad : bad.contains i.val = true := (on_selected_side s row authored i.val mentioned).trans rowSide
     have inTag : keyAt s keys i.val = tag := by
       dsimp only [keys,tag]
       rw [at_key s row i.val mentioned,at_key s row j mentionedJ]
       exact component_key_of_row s row authored i.val j mentioned mentionedJ
-    simp only [inBad,ite_true,inTag]
-    exact depth
+    simp only [a,inBad,ite_true,inTag]
 
 private theorem component_split_sound (s : Scheme) (yes : componentSplit s = true) :
     ∃ t, s.Instance t := by
@@ -8512,6 +8572,7 @@ private theorem component_split_keeps (s : Scheme) (old : (splitDepths s).isSome
         simp only [Option.isSome_some,Bool.and_true,second]
         apply List.all_eq_true.mpr
         intro root _
+        apply component_solved_keeps_trial
         apply Option.isSome_iff_exists.mpr
         apply uncertified_choice_isSome _ d (component_window _ _ first)
         apply List.all_eq_true.mpr
