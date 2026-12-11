@@ -2267,12 +2267,12 @@ theorem normalize_stays_in_class (s : Scheme) (all : ∀ b ∈ s.bounds, RowClas
     · rename_i p picked
       exact ih _ (h ▸ next_decreases false s p picked) (next s p) (next_class s p picked all) rfl
 
-private theorem row_debt_le {n : Nat} (rows : List (Bound (Fin n))) (b : Bound (Fin n))
-    (mem : b ∈ rows) : rowDebt false b ≤ debt false rows := by
+private theorem row_debt_le {n : Nat} (allowOpen : Bool) (rows : List (Bound (Fin n))) (b : Bound (Fin n))
+    (mem : b ∈ rows) : rowDebt allowOpen b ≤ debt allowOpen rows := by
   induction rows with
   | nil => contradiction
   | cons hd rest ih =>
-    change rowDebt false b ≤ rowDebt false hd + debt false rest
+    change rowDebt allowOpen b ≤ rowDebt allowOpen hd + debt allowOpen rest
     rcases List.mem_cons.mp mem with rfl | mem
     · exact Nat.le_add_right _ _
     · exact Nat.le_trans (ih mem) (Nat.le_add_left _ _)
@@ -2312,7 +2312,7 @@ theorem canonical_reader_covers_normal_form (s : Scheme)
   unfold FiniteRecordNetwork.canonicalOutputGrammar
   apply List.all_eq_true.mpr
   intro b mem
-  have limit := row_debt_le (normalize s).bounds b mem
+  have limit := row_debt_le false (normalize s).bounds b mem
   rw [(normalize_finishes s).1] at limit
   exact read_flat_row b (normalize_stays_in_class s all b mem) (Nat.eq_zero_of_le_zero limit)
 
@@ -2374,8 +2374,111 @@ theorem normalize_with_open_finishes (s : Scheme) :
       (normalizeWithOpen s).parameters = s.parameters + debt true s.bounds :=
   normalize_by_finishes true s
 
+
+/-- The native grammar plus arbitrary authored argument spines ending
+at a named boundary. This declaration describes the input language
+before normalizing, not a test of a solver answer or of a constructed model. -/
+inductive NativeRowClass {n : Nat} : Bound (Fin n) → Prop
+  | native (b : Bound (Fin n)) (read : OpenOutputTrace.nativeBound b = true) : NativeRowClass b
+  | output (i : Fin n) (r : Ty (Fin n) .demand)
+      (path : namedPath true r = true) : NativeRowClass (.accepts (.param i) r)
+
+private theorem native_class_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n))
+    (h : NativeRowClass b) : NativeRowClass (Apply.mapBound f b) := by
+  cases h with
+  | native b read => exact .native _ ((OpenOutputTrace.native_bound_rename f b).trans read)
+  | output i r path => exact .output (f i) _ ((path_rename f true r).trans path)
+
+private theorem next_native_class (s : Scheme) (p : Point s.parameters)
+    (picked : select true s.bounds = some p) (all : ∀ b ∈ s.bounds, NativeRowClass b) :
+    ∀ b ∈ (next s p).bounds, NativeRowClass b := by
+  obtain ⟨order,⟨i,si⟩,_,path,_⟩ := select_sound true s.bounds p picked
+  intro b used
+  change b ∈ .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters))) ::
+    .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
+    p.rest.map (Apply.mapBound Fin.castSucc) at used
+  rcases List.mem_cons.mp used with rfl | later
+  · rw [si]
+    exact .native _ (OpenOutputTrace.native_named_call i.castSucc (Fin.last s.parameters) (liftTy p.input))
+  · rcases List.mem_cons.mp later with rfl | others
+    · exact .output _ _ ((path_rename Fin.castSucc true p.result).trans path)
+    · obtain ⟨orig,member,rfl⟩ := List.mem_map.mp others
+      exact native_class_rename Fin.castSucc orig
+        (all orig (order.mem_iff.mpr (List.mem_cons_of_mem _ member)))
+
+private theorem normalize_open_stays_in_class (s : Scheme)
+    (all : ∀ b ∈ s.bounds, NativeRowClass b) :
+    ∀ b ∈ (normalizeWithOpen s).bounds, NativeRowClass b := by
+  generalize size : debt true s.bounds = measure
+  induction measure using Nat.strongRecOn generalizing s with
+  | ind k ih =>
+    rw [normalizeWithOpen,normalizeBy]
+    split
+    · exact all
+    · rename_i p picked
+      exact ih _ (size ▸ next_decreases true s p picked) (next s p)
+        (next_native_class s p picked all) rfl
+
+private theorem native_flat_output {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand)
+    (written : namedPath true r = true) (small : (spineDepth r).pred = 0) :
+    OpenOutputTrace.nativeBound (.accepts (.param i) r) = true := by
+  cases r with
+  | param j => exact OpenOutputTrace.native_named_acceptance i j
+  | arrow a r =>
+    have parsed := Bool.and_eq_true_iff.mp written
+    cases r with
+    | param j => exact OpenOutputTrace.native_named_call i j a
+    | arrow b d =>
+      have impossible : (1 + (1 + spineDepth d)).pred = 0 := small
+      have additive (k : Nat) : (1 + (1+k)).pred = Nat.succ k := by
+        rw [Nat.add_comm 1 k, Nat.add_comm 1 (k+1)]
+        rfl
+      rw [additive] at impossible
+      exact False.elim (Nat.succ_ne_zero _ impossible)
+    | _ => exact False.elim (Bool.false_ne_true parsed.2)
+  | _ => exact False.elim (Bool.false_ne_true written)
+
+/-- The native reader must cover the resulting packet on this whole
+written language, including when some of its graph edges form cycles. -/
+theorem normalized_native_is_readable (s : Scheme)
+    (native : ∀ b ∈ s.bounds, NativeRowClass b) :
+    (OpenOutputTrace.readPacket (normalizeWithOpen s)).isSome = true := by
+  apply (OpenOutputTrace.read_packet_iff_native_bounds _).mpr
+  intro b used
+  have minimal := row_debt_le true (normalizeWithOpen s).bounds b used
+  rw [(normalize_with_open_finishes s).1] at minimal
+  cases normalize_open_stays_in_class s native b used with
+  | native b read => exact read
+  | output i r known =>
+    exact native_flat_output i r known (by
+      simpa only [rowDebt,known,ite_true] using Nat.eq_zero_of_le_zero minimal)
+
 private def openWorkNeeded (s : Scheme) : Bool :=
   decide (debt false s.bounds < debt true s.bounds)
+
+/-- Only unread factored packets go through the already proved signed cut.
+The same native scan reads either packet; the cut is an existence-level
+projection and is never used to produce the scheme returned to callers. -/
+private def nativeAfterFactor (s : Scheme) : Option Bool :=
+  let flat := normalizeWithOpen s
+  match OpenOutputTrace.decideOpenPacket flat with
+  | some b => some b
+  | none => OpenOutputTrace.decideOpenPacket (ConstraintLanguage.prepareOutputDecision flat)
+
+private theorem native_after_factor_exact (s : Scheme) (v : Bool)
+    (seen : nativeAfterFactor s = some v) : v = true ↔ ∃ t, s.Instance t := by
+  let flat := normalizeWithOpen s
+  have factor : (∃ t, flat.Instance t) ↔ ∃ t, s.Instance t :=
+    exists_congr (normalize_with_open_exact s)
+  cases first : OpenOutputTrace.decideOpenPacket flat with
+  | some b =>
+    exact (OpenOutputTrace.decide_open_packet_exact flat v
+      (first.trans (by simpa [nativeAfterFactor,flat,first] using seen))).trans factor
+  | none =>
+    have picked : OpenOutputTrace.decideOpenPacket (ConstraintLanguage.prepareOutputDecision flat) = some v :=
+      by simpa [nativeAfterFactor,flat,first] using seen
+    exact (OpenOutputTrace.decide_open_packet_exact _ _ picked).trans
+      ((ConstraintLanguage.prepare_output_decision_exact flat).trans factor)
 
 /-- Prefer the existing closed reader. If there is unresolved authored
 open output nesting, use the same factoring and the existing native
@@ -2384,7 +2487,7 @@ def decideCanonical (s : Scheme) : Option Bool :=
   (decideClosed s).orElse (fun _ =>
     let work := expose s
     if openWorkNeeded work then
-      OpenOutputTrace.decideOpenPacket (normalizeWithOpen work)
+      nativeAfterFactor work
     else none)
 
 theorem decide_canonical_exact (s : Scheme) (v : Bool) (seen : decideCanonical s = some v) :
@@ -2395,8 +2498,7 @@ theorem decide_canonical_exact (s : Scheme) (v : Bool) (seen : decideCanonical s
   | none =>
     simp only [decideCanonical,closed,Option.orElse_none] at seen
     split at seen
-    · exact (OpenOutputTrace.decide_open_packet_exact _ _ seen).trans
-        (exists_congr (fun t => (normalize_with_open_exact _ t).trans (expose_exact s t)))
+    · exact (native_after_factor_exact _ _ seen).trans (exists_congr (expose_exact s))
     · contradiction
 
 /-- A readable open normalization has a genuine finite answer without
@@ -2411,7 +2513,53 @@ theorem open_normal_decides_if_readable (s : Scheme)
     cases found : OpenOutputTrace.readPacket (normalizeWithOpen (expose s)) with
     | none => simp [found] at readable
     | some rows =>
-      exact ⟨OpenOutputTrace.decideEdges rows,by simp [decideCanonical,prior,needed,OpenOutputTrace.decideOpenPacket,found]⟩
+      exact ⟨OpenOutputTrace.decideEdges rows,by simp [decideCanonical,prior,needed,nativeAfterFactor,OpenOutputTrace.decideOpenPacket,found]⟩
+
+/-- With real open nesting, native readability follows from the written
+row language, so an exact answer does not depend on a proposed witness. -/
+theorem open_language_decides (s : Scheme)
+    (needed : openWorkNeeded (expose s) = true)
+    (wellFormed : ∀ b ∈ (expose s).bounds, NativeRowClass b) :
+    ∃ v, decideCanonical s = some v ∧ (v = true ↔ ∃ t, s.Instance t) := by
+  obtain ⟨v,read⟩ := open_normal_decides_if_readable s needed
+    (normalized_native_is_readable _ wellFormed)
+  exact ⟨v,read,decide_canonical_exact s v read⟩
+
+/-- A syntax-only certificate for the broad named-output grammar. It
+does not run the finite model scan or an old trial. -/
+def nativeRowInLanguage {n : Nat} (b : Bound (Fin n)) : Bool :=
+  OpenOutputTrace.nativeBound b ||
+    match b with
+    | .accepts (.param _) need => namedPath true need
+    | _ => false
+
+theorem native_row_language_iff {n : Nat} (b : Bound (Fin n)) :
+    nativeRowInLanguage b = true ↔ NativeRowClass b := by
+  constructor
+  · intro yes
+    rcases Bool.or_eq_true_iff.mp yes with native | path
+    · exact .native _ native
+    · cases b with
+      | subtype => contradiction
+      | accepts p d =>
+        cases p with
+        | param i => exact .output i d path
+        | _ => contradiction
+  · intro row
+    apply Bool.or_eq_true_iff.mpr
+    cases row with
+    | native b read => exact .inl read
+    | output i r yes => exact .inr yes
+
+def openLanguageCheck (s : Scheme) : Bool :=
+  let ready := expose s
+  openWorkNeeded ready && ready.bounds.all nativeRowInLanguage
+
+theorem open_language_check_decides (s : Scheme) (seen : openLanguageCheck s = true) :
+    ∃ answer, decideCanonical s = some answer ∧ (answer = true ↔ ∃ t, s.Instance t) := by
+  have ⟨nested,rows⟩ := Bool.and_eq_true_iff.mp seen
+  exact open_language_decides s nested (fun b mem =>
+    (native_row_language_iff b).mp (List.all_eq_true.mp rows b mem))
 
 /-- A proof-facing language predicate; the executable does not use a proof or
 a term-structure classifier to choose its answer. -/
@@ -2711,7 +2859,7 @@ private theorem grounded_after_passes (s : Scheme)
 /-- Classify readable residuals without running a satisfiability test.
 Closed field/call packets now join the exact grammar whether they used
 an already closed input or that input was exposed by grounding. -/
-def exactOutputGrammar (s : Scheme) : Bool :=
+private def previousExactOutputGrammar (s : Scheme) : Bool :=
   if FiniteRecordNetwork.fixedOutputGrammar s then true
   else if OpenOutputTrace.recognized s then true
   else match GroundedPort.groundAny s with
@@ -2720,7 +2868,7 @@ def exactOutputGrammar (s : Scheme) : Bool :=
       let residual := GroundedPort.groundToQuiescence first
       FiniteRecordNetwork.fixedOutputGrammar residual || jointOutputGrammar residual
 
-theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGrammar s = true)
+private theorem previous_exact_output_residual_complete (s : Scheme) (belongs : previousExactOutputGrammar s = true)
     (model : ∃ t, s.Instance t) : residualDecision s = some true := by
   by_cases direct : FiniteRecordNetwork.fixedOutputGrammar s = true
   · simp only [residualDecision,FiniteRecordNetwork.fixed_output_passes_of_model s direct model,Option.orElse_some]
@@ -2735,13 +2883,13 @@ theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGramma
     · cases h : GroundedPort.groundAny s with
       | none =>
         have ready : jointOutputGrammar s = true := by
-          simpa [exactOutputGrammar,direct,openCall,h] using belongs
+          simpa [previousExactOutputGrammar,direct,openCall,h] using belongs
         exact residual_from_grounded s true (by
           simpa only [groundedDecision,h] using joint_output_packet_passes s ready model)
       | some first =>
         let rewritten := GroundedPort.groundToQuiescence first
         have grammar : (FiniteRecordNetwork.fixedOutputGrammar rewritten || jointOutputGrammar rewritten) = true := by
-          simpa [exactOutputGrammar,direct,openCall,h,rewritten] using belongs
+          simpa [previousExactOutputGrammar,direct,openCall,h,rewritten] using belongs
         have existsModel : ∃ t, rewritten.Instance t :=
           ((GroundedPort.grounding_full_exact first).trans (GroundedPort.ground_any_exact s first h)).mpr model
         apply residual_from_grounded
@@ -2751,6 +2899,46 @@ theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGramma
             simp only [afterGrounding,passes,Option.orElse_some]
           · exact grounded_after_passes _ (joint_output_packet_passes _ joint existsModel)
         simpa [groundedDecision,h,rewritten] using turned
+
+/-- The proof-facing classifier now includes open input spines, while
+the native scan and its actual soundness theorem remain the same. -/
+def exactOutputGrammar (s : Scheme) : Bool :=
+  previousExactOutputGrammar s || OutputPaths.openLanguageCheck s
+
+theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGrammar s = true)
+    (model : ∃ t, s.Instance t) : residualDecision s = some true := by
+  rcases Bool.or_eq_true_iff.mp belongs with prior | openRows
+  · exact previous_exact_output_residual_complete s prior model
+  · obtain ⟨v,read,correct⟩ := OutputPaths.open_language_check_decides s openRows
+    have yes : v = true := correct.mpr model
+    subst v
+    cases fixed : FiniteRecordNetwork.checkFixedOutputs s with
+    | some first =>
+      have same := (FiniteRecordNetwork.check_fixed_outputs_exact s first fixed).mpr model
+      subst first
+      simp only [residualDecision,fixed,Option.orElse_some]
+    | none =>
+      cases openCall : OpenOutputTrace.decision s with
+      | some first =>
+        have same := (OpenOutputTrace.decision_exact s first openCall).mpr model
+        subst first
+        simp only [residualDecision,fixed,openCall,Option.orElse_none,Option.orElse_some]
+      | none =>
+        have canonical : canonicalWithSplit s = some true := by
+          cases original : FiniteRecordNetwork.checkCanonicalOutputs s with
+          | some first =>
+            have same := (ConstraintLanguage.canonical_outputs_exact s first original).mpr model
+            subst first
+            simp only [canonicalWithSplit,original,Option.orElse_some]
+          | none =>
+            cases split : OutputIntersection.decideCanonical s with
+            | some first =>
+              have same := (OutputIntersection.decide_canonical_exact s first split).mpr model
+              subst first
+              simp only [canonicalWithSplit,original,split,Option.orElse_none,Option.orElse_some]
+            | none =>
+              simp only [canonicalWithSplit,original,split,read,Option.orElse_none]
+        simp only [residualDecision,fixed,openCall,canonical,Option.orElse_none,Option.orElse_some]
 
 /-- Direct record networks can be decided before expanding any
 structural proposals. Other packets still use their exact residual. -/

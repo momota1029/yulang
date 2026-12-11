@@ -5571,6 +5571,68 @@ private theorem identified_rows {n : Nat} (original : List (Bound (Fin n))) (es 
 def readPacket (s : Scheme) : Option (List (Edge s.parameters)) :=
   s.bounds.mapM parseEdge
 
+
+/-- Whether the existing native parser accepts this authored row, without
+running the graph test. -/
+def nativeBound {n : Nat} (b : Bound (Fin n)) : Bool := (parseEdge b).isSome
+
+theorem native_named_acceptance {n : Nat} (i j : Fin n) :
+    nativeBound (.accepts (.param i) (.param j)) = true := rfl
+
+theorem native_named_call {n : Nat} (i j : Fin n) (arg : Ty (Fin n) .producer) :
+    nativeBound (.accepts (.param i) (.arrow arg (.param j))) = true := rfl
+
+
+private theorem close_native_rows_rename {A B : Type} (f : A → B) {p : Polarity}
+    (rs : RecordTy A p) :
+    CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) = CloseWrittenType.closeRows rs := by
+  have h := FiniteRecordNetwork.close_written_rename f (.record rs)
+  change (CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i)))).map Ty.record =
+    (CloseWrittenType.closeRows rs).map Ty.record at h
+  cases x : CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) <;>
+    cases y : CloseWrittenType.closeRows rs <;> simp_all
+
+set_option linter.unusedSimpArgs false in
+theorem native_bound_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n)) :
+    nativeBound (Apply.mapBound f b) = nativeBound b := by
+  cases b with
+  | subtype src dst =>
+    cases src <;> cases dst <;>
+      first | rfl | simp_all [nativeBound,parseEdge,Apply.mapBound,Ty.subst,
+        CloseWrittenType.close,FiniteRecordNetwork.close_written_rename,close_native_rows_rename,
+        Option.isSome_bind,Option.isSome_map]
+    case param.arrow a x y =>
+      cases x <;> cases y <;> rfl
+    case param.record i row =>
+      cases row with
+      | nil => rfl
+      | cons l a row =>
+        cases row <;> cases a <;> rfl
+  | accepts src dst =>
+    cases src <;> cases dst <;>
+      first | rfl | simp_all [nativeBound,parseEdge,Apply.mapBound,Ty.subst,
+        CloseWrittenType.close,FiniteRecordNetwork.close_written_rename,close_native_rows_rename,
+        Option.isSome_bind,Option.isSome_map]
+    case param.arrow i a r =>
+      cases r <;> simp_all [nativeBound,parseEdge,Apply.mapBound,Ty.subst,
+        CloseWrittenType.close,FiniteRecordNetwork.close_written_rename,close_native_rows_rename,
+        Option.isSome_bind,Option.isSome_map]
+
+private theorem native_bounds_iff {n : Nat} (rows : List (Bound (Fin n))) :
+    (rows.mapM parseEdge).isSome = true ↔ ∀ b ∈ rows, nativeBound b = true := by
+  induction rows with
+  | nil => simp
+  | cons b rs ih =>
+    cases seen : parseEdge b with
+    | none => simp [List.mapM_cons,seen,nativeBound]
+    | some e =>
+      cases later : rs.mapM parseEdge <;>
+        simpa [List.mapM_cons,seen,later,nativeBound] using ih
+
+theorem read_packet_iff_native_bounds (s : Scheme) :
+    (readPacket s).isSome = true ↔ ∀ b ∈ s.bounds, nativeBound b = true :=
+  native_bounds_iff s.bounds
+
 /-- Reading the mixed graph preserves each particular result type,
 in both directions with the original assignment. -/
 theorem read_preserves_instances (s : Scheme) (es : List (Edge s.parameters))
