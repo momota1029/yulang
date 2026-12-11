@@ -1,0 +1,130 @@
+C774 verification | 2026-12-11 UTC / 2026-12-12 JST | Lean 4.35.0
+Authorized destination: momota1029/yulang work/dots-main only.
+Integration 04bdf5cfff5d03c7a19de853b2e3698b2e362061 throughout the checked stages.
+Standing blob 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb; inbox 9e6f7fecade031fda99588383e1dc31f355dd6fc (I-148–153).
+Starting work commit d12e7c436955acae40f634fd536b8146d0eaebb3.
+
+Fixed checks, actual SHA256 (relative to goal/):
+  Goal/Spec.lean    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  lakefile.toml     f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+  Known old Goal/Main.lean:11 sorry only; no new sorry, admit, native_decide or axiom.
+  #print axioms main [propext, sorryAx, Quot.sound]; Impl.infer [propext, Quot.sound].
+  New proof exports depend on at most propext, Classical.choice, Quot.sound.
+
+Published stages (all refs leased/non-force and read back):
+  A 356b99518d502493ded7db702bf2cf577d0215bc, FiniteGraphPacket.lean bf34fdd99fc561b931c4c9d0b658b47d4fe549e7.
+    Independent component trials; strict exit 0; first double-cycle kernel fixture.
+  B 01e5f058c784e222e77a436a18f6cd78717278b7, FiniteGraphPacket.lean 665c165beed50e63c4c51822b5ecf67b5e19d4d.
+    Fixed-output exact decision when a component is readable; all models glue.
+    Source SHA256 4cb709919b7535e124fc5119ade72a9cb73648ed8f8c6bd2aca6aab1e350768c.
+  C 6e747e5a5a9c2aad2a35a4bb1dc95d5eb607cab9, proof-only PortSpine and normalizer closure, numerical ledger.
+    FiniteTypeSyntax.lean debeed5185bb5234fdb6783104a91d537bc59586.
+    ApplyPrincipal.lean b1810f0a738000876d21b53263157ab3d4f426c1.
+  D 16c60a7d977572ac67b792c4de5c49e4803c5244, proof-only isolated structured ingress.
+    FiniteTypeSyntax.lean 4d0b34b45cbdccb6c26730e7f1a9c785d5bf5bb3.
+  E aa5227a00c64ff8048d187307d6ffc40725d35af, proof-only complete_repeated_record_argument.
+    FiniteTypeSyntax.lean 073f352010f7eb06821a3d5d85d6aa23e8dd30d4.
+    ApplyPrincipal.lean 05b1191d2c9a2842b131985fde7409b4a38cf506.
+    Source SHA256 respectively:
+      65237981b0aaebf79c86f140bc430b4860e2daae864bef78baf2af1546fe5951
+      73eb9322b356dd58e2c325b203869c87c230ca4707e35c712c78e5b088cd28ef
+    Numeric ledger C774 blob 3a7ec775755aad34c472df5ff38950ab1ca234c6.
+  Separate time heartbeats T0/T10/T20/T30/T40:
+    d7cbeb6d6af260e0e27283677dc98ba5f7010d6c
+    e1a9f97fa496ce01aab1467e4e75bca1f16fca1d
+    03e2098d46ee211738fe706534202a5514220486
+    b960fbd416d912d2701f2175a69ddf8bba87da2f
+    08ce551ed82521f9d6c68b0eab2161b215b53409
+
+  Final checked goal tree: dabd9c2794722c5a064646dedc81c228461870cc.
+  Overlay policy: integration goal/ and matching-path overlay from work goal/.
+  183/183 local Git blobs matched (work 175, integration-only 8).
+  SHA256 of path-sorted "Git blob SHA<TAB>path relative to goal/<LF>" manifest:
+    b547f0d895273e45fad266ab6f90e15c61458bd234267b9913344541b3833937
+  Large-source verification: compare locally computed Git blob SHA and byte count
+  to the exact path in the committed Git tree (contents API size limits irrelevant).
+  No whole-repository build or tools/verify-lean.sh claim. No new Yulang2 replay.
+
+Commands and focused results
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.SharedSourceChecksC711
+    Final build exit 0, 107 jobs. Log SHA256: 008ffca057d4a20f149bf927f02cff965a099d0a5f0162990a035b2378e35f08
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/FiniteGraphPacket.lean
+    B final exit 0; aff882c92a52152b17a96e081ad5deac213d4b0d342936b0ba51a541dc191fe1
+  Same direct command for Goal/FiniteTypeSyntax.lean and Goal/ApplyPrincipal.lean:
+    both final exit 0, respectively:
+    98e1a963b139820432f8882cb6d9d51d6fb8c734d6902f309138404a16734e15
+    b4a640a7f582a909c5cff9c291ea9190cf60c513db3e083e6cc7df0970783c83
+  Final exported proof and executable axiom readback, strict exit 0:
+    0a86227693ba29b45d9b67521625b74388287c40c497903d30cbd5f8df56a622
+  C freestanding fixtures loaded the built modules, strict exit 0:
+    Two independent depth-varying symbolic pipelines at 0,1,3,8,16 both public true.
+    Arbitrary-length declaration derivations and actual public return proved in Lean.
+    a1263b9eaeaa1b1df3b5476dbe2cf5bf76323c8823196032294f0f90c565263d
+    Boundary lambda x. x {0=x} typed, raw emission present and raw reader none;
+    prepared direct reader present and public success. This is not outside the
+    prepared/common language. Raw PortRow nonmembership is verified.
+    1cfd8225062bfc30d99d336067f43c255427bcb7d0fca9f1a354b6c41c0c7058
+  D exact isolation predicate for the actual two-row packet above and actual
+    public principal return: strict exit 0.
+    4820fd7686991e687e029412eb64f4441a0f5e07213e41f2b5d06c6e0dda86aa
+  Synthetic two-disconnected-cycles fixture: strict exit 0. All uniform depths
+    fail with both cycles (kernel proof), explicit finite model exists. A
+    passes the depth-3 case; original public GraphNormalize already says true.
+    One component at depth 5 defeats its own previous trials 0..4;
+    exact fixed component checker at 5 and 9 verified by kernel. Combined
+    candidate-independent check of first component succeeds at depths 0..11.
+    75101093be58bc6b70de5c61bde5dd526d9a06c344bbb8aeb3b87bd441222e15
+  E arbitrary finite label list fixture, strict exit 0:
+    Reproduce lambda x. x { labels.map (fun l => (l,x)) }. The independently
+    derived typing at never -> never and the theorem from actual emission
+    give a principal return for every label list. Labels need not be distinct.
+    Record widths 0,1,2,4,8,16: public executable true for all.
+    33e3d0fdd33b04b9dbaacdd3205f9e0117b91d6839dfb01e90c23b759315697f
+  Nested-record-call control, exit 0: lambda x. x {fields of x} ... {fields of x}.
+    Kernel source model for arbitrary width and depth; on 16 executed source
+    cases (width and depth each 1,2,4,8), raw direct reader refused while
+    prepared reader and public inference succeeded. Membership proof for an
+    arbitrary number of such nested calls was not claimed.
+    d98db3333e3e2f9948ab494e546250b22b3b93edb5f51cce82da5743cfcb335e
+
+Fixed I-150 replacement panels and I-152 no-emission classification
+  Use the five unchanged snapshot shards and existing replay/golden exact-return
+  comparator. Compare 280 / 1,638 / 900, not older 135-of-280 panels.
+  ok / reject: 50/230, 670/968, 374/526.
+  Emitted common some false rejects: 230, 842, 454.
+  Emitted common none rejects: 0, 0, 0. Nonemission rejects 0, 126, 72.
+  Fixed diagnostics SHA256: f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3
+  Fixed exact returns SHA256: ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  No-emission index SHA256: edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  Final artifact: all five diagnostics and all five exact-return commands exited 0.
+    The combined harness timed out on the final diagnostic shard; that whole
+    shard was independently rerun to exit 0 before concatenation.
+  There are no new public acceptances or regressions on the fixed corpus.
+  C/D and subsequent additions are proof-only. No dynamic port grammar adopted.
+
+I-153 numerical audit
+  Repeat the C773 audit script from the merged goal/:
+    lake env lean -j 1 --trust=0 -DwarningAsError=true ../notes/handoff/dots-cycle-773-numeric-audit.lean > raw.tsv
+    awk -F '\t' '$1=="NAT"{c[$7]++} END{for(k in c)print k,c[k]}' raw.tsv
+    awk -F '\t' '$1=="NAT" && $7=="c"{print $2,$4,$5,$6}' raw.tsv
+  CLOSURE=3903, GOALDEF=3161, NAT=23837, a=460 b=23369 c=8.
+  Remaining c is one semantic site GroundHorizon.uncertifiedDepths, reached
+  only when the component's exact reader abstains, after the bottom test.
+  Rows from C773 splitDepths move to componentSplit. No new fixed bound.
+  Raw audit SHA256: 99eec3cbd805f9bece5226845cb960e2f5ba336bed11066e523e7e0852a1ff08
+  Ledger SHA256: 19abab7b5ebc555cabb4f53fb4cabef5b9e220ac9e8b03a46c878bb4be5c6a13
+  A concurrent duplicate numeric replay timed out; the independently run strict
+  audit produced the above complete bytes, and the proof-only replay matched.
+  See C773 for depth-64 conclusion, no speed changes in C774.
+
+Additional searches
+  Generated compatible polymorphic templates, cyclic-bottom source syntax,
+  repeated calls through shared computed bindings, higher-order correlated
+  parameter annotations, and small typed case/capture families. Larger searches
+  timed out where noted; failed attempts were not counted as counterexamples.
+  An optional historical fixture batch outside the focused scope encountered
+  old-style by-rfl proof mismatches and resource limits; it was not edited
+  or counted as passing. Full-package checks are not claimed.

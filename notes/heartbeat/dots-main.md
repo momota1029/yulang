@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 774
-status: running
+status: completed
 started: 2026-12-11T21:30:00Z
-updated: 2026-12-11T22:20:00.667Z
-elapsed_min: 50.01
-activity: 証明と固定対照の検証を完了、最終報告の照合
+updated: 2026-12-11T22:20:03.493Z
+elapsed_min: 50.06
+activity: C774 完了、証明本文・検証記録・台帳を公開
 workspace: /tmp/dot-yulang-c774
 last_local_commit: none
-resume_hint: 既存3モジュールのみ、固定2,818件の診断と戻り値・数値台帳・183 blobsを照合。
+report: notes/handoff/dots-cycle-774.md
+resume_hint: 固定2,818件同一。実発行の構文帰納法と任意幅の局所レコード引数を証明。次は複数呼び出しの入力スロット隔離。
