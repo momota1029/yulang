@@ -3607,8 +3607,103 @@ private theorem canonical_joint_supply {n : Nat} (m : DemandRealization)
       some (Sum.inr arg,j) else none) = some (Sum.inr arg,j)
     simp [FiniteLowerGraph.sparseReached_eq,FiniteLowerGraph.reaches_self]
 
-private def coversJointBound {n : Nat} (b : Bound (Fin n)) : Bool :=
+def coversJointBound {n : Nat} (b : Bound (Fin n)) : Bool :=
   (decode b).isSome || (terminal b).isSome || (readCallArc b).isSome
+
+theorem close_written_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
+    CloseWrittenType.close (t.subst (fun _ i => .param (f i))) = CloseWrittenType.close t := by
+  apply Ty.rec (motive_1 := fun _ t =>
+    CloseWrittenType.close (t.subst (fun _ i => .param (f i))) = CloseWrittenType.close t)
+    (motive_2 := fun _ rs =>
+      CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) = CloseWrittenType.closeRows rs)
+    (t := t)
+  all_goals intros <;> simp_all [CloseWrittenType.close,CloseWrittenType.closeRows,Ty.subst,RecordTy.subst]
+
+private theorem close_rows_rename {A B : Type} (f : A → B) {p : Polarity} (rs : RecordTy A p) :
+    CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) = CloseWrittenType.closeRows rs := by
+  have h := close_written_rename f (.record rs)
+  change (CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i)))).map Ty.record =
+    (CloseWrittenType.closeRows rs).map Ty.record at h
+  cases x : CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) <;>
+    cases y : CloseWrittenType.closeRows rs <;> simp_all
+
+private theorem decode_isSome_map {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n)) :
+    (decode (Apply.mapBound f b)).isSome = (decode b).isSome := by
+  cases b with
+  | subtype s t =>
+    cases s with
+    | param i =>
+      cases t with
+      | record r =>
+        cases r with
+        | nil => rfl
+        | cons k v rest =>
+          cases rest with
+          | nil => cases v <;> rfl
+          | cons k' v' r' => cases v <;> rfl
+      | _ => rfl
+    | _ =>
+      cases t <;> first | rfl | simp_all [Apply.mapBound,Ty.subst,decode,CloseWrittenType.close,close_written_rename,close_rows_rename,Option.isSome_bind,Option.isSome_map]
+  | accepts s d =>
+    cases s <;> cases d <;> first | rfl | simp_all [Apply.mapBound,Ty.subst,decode,CloseWrittenType.close,close_written_rename,close_rows_rename,Option.isSome_bind,Option.isSome_map]
+
+private theorem terminal_isSome_map {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n))
+    (ceiling : ∀ t : Ty (Fin n) .producer,
+      ProjectionGraph.SignedPaths.closedCeilingDemand (t.subst (fun _ i => .param (f i))) =
+        ProjectionGraph.SignedPaths.closedCeilingDemand t) :
+    (terminal (Apply.mapBound f b)).isSome = (terminal b).isSome := by
+  cases b with
+  | subtype s t =>
+    cases s <;> first | rfl | simp_all [Apply.mapBound,Ty.subst,terminal,Option.isSome_map]
+  | accepts s d =>
+    cases s <;> first | rfl | simp_all [Apply.mapBound,Ty.subst,terminal,close_written_rename,Option.isSome_map]
+
+private theorem call_isSome_map {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n)) :
+    (readCallArc (Apply.mapBound f b)).isSome = (readCallArc b).isSome := by
+  cases b with
+  | subtype => rfl
+  | accepts s d =>
+    cases s with
+    | param i =>
+      cases d with
+      | arrow a r =>
+        cases r with
+        | param j =>
+          simp only [Apply.mapBound,Ty.subst,readCallArc,close_written_rename]
+          have agree (x : Option MonoTy) :
+              (x.map (fun d => (f i,d,f j))).isSome = (x.map (fun d => (i,d,j))).isSome := by
+            cases x <;> rfl
+          exact agree (CloseWrittenType.close a)
+        | _ => rfl
+      | _ => rfl
+    | _ => rfl
+
+private theorem covers_joint_rename_aux {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n))
+    (ceiling : ∀ t : Ty (Fin n) .producer,
+      ProjectionGraph.SignedPaths.closedCeilingDemand (t.subst (fun _ i => .param (f i))) =
+        ProjectionGraph.SignedPaths.closedCeilingDemand t) :
+    coversJointBound (Apply.mapBound f b) = coversJointBound b := by
+  simp only [coversJointBound,decode_isSome_map,terminal_isSome_map f b ceiling,call_isSome_map]
+
+/-- Renaming slots, including adjoining fresh slots, cannot change whether
+an old row is recognized by the canonical graph language. -/
+theorem covers_joint_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n)) :
+    coversJointBound (Apply.mapBound f b) = coversJointBound b :=
+  covers_joint_rename_aux f b (ProjectionGraph.SignedPaths.closed_ceiling_rename f)
+
+theorem covers_named_demand {n : Nat} (i j : Fin n) :
+    coversJointBound (.accepts (.param i) (.param j)) = true := by
+  rfl
+
+theorem covers_closed_call {n : Nat} (i j : Fin n) (arg : Ty (Fin n) .producer)
+    (closed : (CloseWrittenType.close arg).isSome = true) :
+    coversJointBound (.accepts (.param i) (.arrow arg (.param j))) = true := by
+  cases read : CloseWrittenType.close arg with
+  | none => simp [read] at closed
+  | some result =>
+    change coversJointBound (.accepts (.param i) (.arrow (p := .demand) arg (.param j))) = true
+    have seen : CloseWrittenType.close (p := Polarity.demand.flip) arg = some result := read
+    simp [coversJointBound,readCallArc,seen]
 
 /-- Decode the same field, alias, terminal and closed-input call rows
 used by the necessary scan. For these rows the scan is also sufficient. -/

@@ -969,6 +969,14 @@ mutual
   termination_by structural _ fs => fs
 end
 
+private theorem endpoint_read_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
+    EndpointShape.read (t.subst (fun _ i => .param (f i))) = EndpointShape.read t := by
+  apply Ty.rec (motive_1 := fun _ t =>
+    EndpointShape.read (t.subst (fun _ i => .param (f i))) = EndpointShape.read t)
+    (motive_2 := fun _ r =>
+      EndpointShape.readRow (r.subst (fun _ i => .param (f i))) = EndpointShape.readRow r) (t := t)
+  all_goals intros <;> simp_all [EndpointShape.read,EndpointShape.readRow,Ty.subst,RecordTy.subst]
+
 private theorem endpoint_read_same {α : Type} {p : Polarity} (t : Ty α p) :
     ∀ shape : EndpointShape, EndpointShape.read t = some shape → shape.ty p = t := by
   apply Ty.rec (motive_1 := fun mode ty =>
@@ -8826,6 +8834,10 @@ private theorem path_propagates {n : Nat} (e : Link n) (a : Assignment n) (path 
 observations. In particular this does not flip an arbitrary producer union. -/
 def closedCeilingDemand {α : Type} (t : Ty α .producer) : Option Demand :=
   (EndpointShape.read t).map (fun shape => shape.ty .demand)
+
+theorem closed_ceiling_rename {A B : Type} (f : A → B) (t : Ty A .producer) :
+    closedCeilingDemand (t.subst (fun _ i => .param (f i))) = closedCeilingDemand t := by
+  simp only [closedCeilingDemand,endpoint_read_rename]
 
 theorem closed_ceiling_observations (t : MonoTy) (d : Demand)
     (read : closedCeilingDemand t = some d) (c : CastTable) (k : Nat) (q : Probe) :

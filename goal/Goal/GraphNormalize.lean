@@ -1959,15 +1959,6 @@ private theorem spine_depth_rename {A B : Type} (f : A → B) {p : Polarity} (t 
     (motive_2 := fun _ _ => True) (t := t)
   all_goals intros <;> simp_all [spineDepth,Ty.subst]
 
-private theorem close_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A p) :
-    CloseWrittenType.close (t.subst (fun _ i => .param (f i))) = CloseWrittenType.close t := by
-  apply Ty.rec (motive_1 := fun _ t =>
-    CloseWrittenType.close (t.subst (fun _ i => .param (f i))) = CloseWrittenType.close t)
-    (motive_2 := fun _ rs =>
-      CloseWrittenType.closeRows (rs.subst (fun _ i => .param (f i))) = CloseWrittenType.closeRows rs)
-    (t := t)
-  all_goals intros <;> simp_all [CloseWrittenType.close,CloseWrittenType.closeRows,Ty.subst,RecordTy.subst]
-
 /-- This is the path language already interpreted by the common graph:
 a sequence of closed input labels ending in a named result. -/
 private def namedPath {A : Type} {p : Polarity} : Ty A p → Bool
@@ -1980,7 +1971,7 @@ private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (t : Ty A 
     namedPath (t.subst (fun _ i => .param (f i))) = namedPath t := by
   apply Ty.rec (motive_1 := fun _ t => namedPath (t.subst (fun _ i => .param (f i))) = namedPath t)
     (motive_2 := fun _ _ => True) (t := t)
-  all_goals intros <;> simp_all [namedPath,Ty.subst,close_rename]
+  all_goals intros <;> simp_all [namedPath,Ty.subst,FiniteRecordNetwork.close_written_rename]
 
 private def rowDebt {n : Nat} : Bound (Fin n) → Nat
   | .accepts (.param _) need => if namedPath need then (spineDepth need).pred else 0
@@ -2203,6 +2194,119 @@ theorem normalize_finishes (s : Scheme) :
         _ = s.parameters + (debt (next s p).bounds+1) := by omega
         _ = s.parameters+k := congrArg (fun z => s.parameters+z) (debtEq.trans h)
 
+/-- The common path language extends rows already readable under freshening
+by a named sequence of written, closed-input calls. These are constraints,
+not extra surface-language tests or exceptional example branches. -/
+inductive RowClass {n : Nat} : Bound (Fin n) → Prop
+  | old (b : Bound (Fin n))
+      (read : FiniteRecordNetwork.coversJointBound b = true) : RowClass b
+  | path (i : Fin n) (r : Ty (Fin n) .demand)
+      (written : namedPath r = true) : RowClass (.accepts (.param i) r)
+
+private theorem row_class_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n))
+    (h : RowClass b) : RowClass (Apply.mapBound f b) := by
+  cases h with
+  | old b read =>
+    apply RowClass.old
+    exact (FiniteRecordNetwork.covers_joint_rename f b).trans read
+  | path i r closed =>
+    apply RowClass.path (f i)
+    exact (path_rename f r).trans closed
+
+private theorem next_class (s : Scheme) (p : Point s.parameters)
+    (picked : select s.bounds = some p) (all : ∀ b ∈ s.bounds, RowClass b) :
+    ∀ b ∈ (next s p).bounds, RowClass b := by
+  obtain ⟨order,⟨i,si⟩,ci,result,_⟩ := select_sound s.bounds p picked
+  intro b mem
+  change b ∈ .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters))) ::
+    .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
+    p.rest.map (Apply.mapBound Fin.castSucc) at mem
+  rcases List.mem_cons.mp mem with rfl | later
+  · rw [si]
+    apply RowClass.path i.castSucc
+    have seen : (CloseWrittenType.close (p := Polarity.demand.flip) (liftTy (p := Polarity.demand.flip) p.input)).isSome = true := by
+      exact (congrArg Option.isSome (FiniteRecordNetwork.close_written_rename Fin.castSucc p.input)).trans ci
+    simp only [namedPath,seen,Bool.true_and]
+  · rcases List.mem_cons.mp later with rfl | other
+    · apply RowClass.path (Fin.last s.parameters)
+      exact (path_rename Fin.castSucc p.result).trans result
+    · obtain ⟨original,origMem,eq⟩ := List.mem_map.mp other
+      subst b
+      exact row_class_rename Fin.castSucc original
+        (all original (order.mem_iff.mpr (List.mem_cons_of_mem _ origMem)))
+
+theorem normalize_stays_in_class (s : Scheme) (all : ∀ b ∈ s.bounds, RowClass b) :
+    ∀ b ∈ (normalize s).bounds, RowClass b := by
+  generalize h : debt s.bounds = measure
+  induction measure using Nat.strongRecOn generalizing s with
+  | ind k ih =>
+    rw [normalize]
+    split
+    · exact all
+    · rename_i p picked
+      exact ih _ (h ▸ next_decreases s p picked) (next s p) (next_class s p picked all) rfl
+
+private theorem row_debt_le {n : Nat} (rows : List (Bound (Fin n))) (b : Bound (Fin n))
+    (mem : b ∈ rows) : rowDebt b ≤ debt rows := by
+  induction rows with
+  | nil => contradiction
+  | cons hd rest ih =>
+    change rowDebt b ≤ rowDebt hd + debt rest
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_trans (ih mem) (Nat.le_add_left _ _)
+
+private theorem flat_path_read {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand)
+    (written : namedPath r = true) (small : (spineDepth r).pred = 0) :
+    FiniteRecordNetwork.coversJointBound (.accepts (.param i) r) = true := by
+  cases r with
+  | param j => exact FiniteRecordNetwork.covers_named_demand i j
+  | arrow a r =>
+    have parsed := Bool.and_eq_true_iff.mp written
+    cases r with
+    | param j => exact FiniteRecordNetwork.covers_closed_call i j a parsed.1
+    | arrow b d =>
+      have impossible : (1 + (1 + spineDepth d)).pred = 0 := small
+      have additive (k : Nat) : (1 + (1+k)).pred = Nat.succ k := by
+        rw [Nat.add_comm 1 k, Nat.add_comm 1 (k+1)]
+        rfl
+      rw [additive] at impossible
+      exact False.elim (Nat.succ_ne_zero _ impossible)
+    | _ =>
+      have impossible : False := Bool.false_ne_true parsed.2
+      exact False.elim impossible
+  | _ => exact False.elim (Bool.false_ne_true written)
+
+private theorem read_flat_row {n : Nat} (b : Bound (Fin n)) (known : RowClass b)
+    (small : rowDebt b = 0) : FiniteRecordNetwork.coversJointBound b = true := by
+  cases known with
+  | old _ read => exact read
+  | path i r written =>
+    exact flat_path_read i r written (by simpa only [rowDebt,written,ite_true] using small)
+
+theorem canonical_reader_covers_normal_form (s : Scheme)
+    (all : ∀ b ∈ s.bounds, RowClass b) :
+    FiniteRecordNetwork.canonicalOutputGrammar (normalize s) = true := by
+  unfold FiniteRecordNetwork.canonicalOutputGrammar
+  apply List.all_eq_true.mpr
+  intro b mem
+  have limit := row_debt_le (normalize s).bounds b mem
+  rw [(normalize_finishes s).1] at limit
+  exact read_flat_row b (normalize_stays_in_class s all b mem) (Nat.eq_zero_of_le_zero limit)
+
+/-- On the entire stated language the canonical solver is decisive, not a
+bounded proposal. The original result type and its instances are retained. -/
+theorem canonical_reader_decides_original (s : Scheme)
+    (all : ∀ b ∈ s.bounds, RowClass b) :
+    FiniteRecordNetwork.checkCanonicalOutputs (normalize s) =
+        some (FiniteRecordNetwork.groundCallScan (normalize s)) ∧
+      (FiniteRecordNetwork.groundCallScan (normalize s) = true ↔ ∃ t, s.Instance t) := by
+  have witness := FiniteRecordNetwork.canonical_output_grammar_decides _
+    (canonical_reader_covers_normal_form s all)
+  refine ⟨witness,(ConstraintLanguage.canonical_outputs_exact _ _ witness).trans ?_⟩
+  exact exists_congr (normalize_exact s)
+
+
 private def expose (s : Scheme) : Scheme :=
   if Yulang.Goal.GraphNormalize.OutputIntersection.applicable s then
     Yulang.Goal.GraphNormalize.OutputIntersection.expand s
@@ -2219,10 +2323,7 @@ scheme; inference itself does not return the additional output slots. -/
 def decideCanonical (s : Scheme) : Option Bool :=
   let work := expose s
   if (select work.bounds).isSome then
-    let norm := normalize work
-    if FiniteRecordNetwork.hasGroundCallArc norm then
-      FiniteRecordNetwork.checkCanonicalOutputs norm
-    else none
+    FiniteRecordNetwork.checkCanonicalOutputs (normalize work)
   else none
 
 theorem decide_canonical_exact (s : Scheme) (v : Bool) (seen : decideCanonical s = some v) :
@@ -2230,15 +2331,40 @@ theorem decide_canonical_exact (s : Scheme) (v : Bool) (seen : decideCanonical s
   unfold decideCanonical at seen
   dsimp only at seen
   split at seen
-  · split at seen
-    · refine (ConstraintLanguage.canonical_outputs_exact _ _ seen).trans ?_
-      constructor
-      · rintro ⟨t,has⟩
-        exact ⟨t,(expose_exact s t).mp ((normalize_exact _ t).mp has)⟩
-      · rintro ⟨t,has⟩
-        exact ⟨t,(normalize_exact _ t).mpr ((expose_exact s t).mpr has)⟩
-    · contradiction
+  · refine (ConstraintLanguage.canonical_outputs_exact _ _ seen).trans ?_
+    constructor
+    · rintro ⟨t,has⟩
+      exact ⟨t,(expose_exact s t).mp ((normalize_exact _ t).mp has)⟩
+    · rintro ⟨t,has⟩
+      exact ⟨t,(normalize_exact _ t).mpr ((expose_exact s t).mpr has)⟩
   · contradiction
+
+/-- A proof-facing language predicate; the executable does not use a proof or
+a term-structure classifier to choose its answer. -/
+def Ready (s : Scheme) : Prop :=
+  ∀ b ∈ (expose s).bounds, RowClass b
+
+theorem ready_has_canonical_route (s : Scheme) (ready : Ready s) :
+    (((FiniteRecordNetwork.checkCanonicalOutputs s).isSome ||
+        (OutputIntersection.decideCanonical s).isSome) ||
+      (decideCanonical s).isSome) = true := by
+  have read := canonical_reader_covers_normal_form (expose s) ready
+  cases found : select (expose s).bounds with
+  | none =>
+    have same : normalize (expose s) = expose s := by rw [normalize,found]
+    rw [same] at read
+    by_cases expanded : OutputIntersection.applicable s = true
+    · have covers : FiniteRecordNetwork.canonicalOutputGrammar (OutputIntersection.expand s) = true :=
+        by simpa [expose,expanded] using read
+      have got := FiniteRecordNetwork.canonical_output_grammar_decides _ covers
+      simp [OutputIntersection.decideCanonical,expanded,got]
+    · have covers : FiniteRecordNetwork.canonicalOutputGrammar s = true :=
+        by simpa [expose,expanded] using read
+      have got := FiniteRecordNetwork.canonical_output_grammar_decides _ covers
+      simp [got]
+  | some point =>
+    have got := FiniteRecordNetwork.canonical_output_grammar_decides _ read
+    simp [decideCanonical,found,got]
 
 end OutputPaths
 
@@ -2332,6 +2458,46 @@ private theorem grounded_exact (s : Scheme) (answer : Bool)
     exact (after_grounding_exact _ answer (by simpa only [initial] using got)).trans
       ((GroundedPort.grounding_full_exact first).trans (GroundedPort.ground_any_exact s first initial))
 
+
+private theorem grounded_packet_ready (s : Scheme) (ready : OutputPaths.Ready s) :
+    ∃ v, groundedPacketDecision s = some v := by
+  have found := OutputPaths.ready_has_canonical_route s ready
+  cases raw : FiniteRecordNetwork.checkCanonicalOutputs s with
+  | some b => exact ⟨b,by simp [groundedPacketDecision,canonicalWithSplit,raw]⟩
+  | none =>
+    cases exposed : OutputIntersection.decideCanonical s with
+    | some b => exact ⟨b,by simp [groundedPacketDecision,canonicalWithSplit,raw,exposed]⟩
+    | none =>
+      cases normalized : OutputPaths.decideCanonical s with
+      | some b => exact ⟨b,by simp [groundedPacketDecision,canonicalWithSplit,raw,exposed,normalized]⟩
+      | none => simp [raw,exposed,normalized] at found
+
+/-- Completeness hypothesis on the packet that the real grounding route uses
+after its ordinary, already proved input preparation. -/
+def GroundedOutputPathsReady (s : Scheme) : Prop :=
+  match GroundedPort.groundAny s with
+  | none => OutputPaths.Ready s
+  | some first => OutputPaths.Ready (GroundedPort.groundToQuiescence first)
+
+theorem grounded_output_paths_ready (s : Scheme) (ready : GroundedOutputPathsReady s) :
+    ∃ v, groundedDecision s = some v := by
+  unfold GroundedOutputPathsReady at ready
+  cases pre : GroundedPort.groundAny s with
+  | none =>
+    obtain ⟨v,got⟩ := grounded_packet_ready s (by simpa only [pre] using ready)
+    exact ⟨v,by simpa [groundedDecision,pre] using got⟩
+  | some first =>
+    let g := GroundedPort.groundToQuiescence first
+    obtain ⟨v,got⟩ := grounded_packet_ready g (by simpa only [pre,g] using ready)
+    change ∃ w, groundedDecision s = some w
+    rw [groundedDecision,pre]
+    change ∃ w, afterGrounding g = some w
+    cases fixed : FiniteRecordNetwork.checkFixedOutputs g with
+    | some b => exact ⟨b,by simp [afterGrounding,fixed]⟩
+    | none =>
+      cases earlier : oldResidualDecision g with
+      | some b => exact ⟨b,by simp [afterGrounding,fixed,earlier]⟩
+      | none => exact ⟨v,by simp [afterGrounding,fixed,earlier,got]⟩
 
 def residualDecision (s : Scheme) : Option Bool :=
   (FiniteRecordNetwork.checkFixedOutputs s).orElse (fun _ =>
@@ -2490,6 +2656,22 @@ theorem output_grammar_accepts (s : Scheme)
       (by simpa only [ready,someModel] using survived)
 
 #print axioms output_grammar_accepts
+
+/-- The prepared residual has a definitive exact graph answer on the
+named-output language, independently of candidate successes. This does not assume that
+the full surface generator always produces that language. -/
+theorem output_paths_accepts (s : Scheme)
+    (covered : ∀ r, working s = some r → GroundedOutputPathsReady r)
+    (model : ∃ t, s.Instance t) : decision s = some true := by
+  have survived := (working_exact s).mpr model
+  cases state : working s with
+  | none => simp only [state,someModel] at survived
+  | some r =>
+    have modelOf : ∃ t, r.Instance t := by simpa only [state,someModel] using survived
+    obtain ⟨v,got⟩ := grounded_output_paths_ready r (covered r state)
+    have yes := (grounded_exact r v got).mpr modelOf
+    subst v
+    exact decision_from_working s r true state (residual_from_grounded r true got)
 
 def supported (s : Scheme) : Bool := (decision s).isSome
 
