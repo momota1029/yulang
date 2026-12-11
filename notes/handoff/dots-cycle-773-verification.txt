@@ -1,0 +1,125 @@
+C773 verification | 2026-12-11 UTC | Lean 4.35.0
+Published scope: momota1029/yulang, work/dots-main only.
+
+Inputs and content checks
+  integration/m1-final at start  60317bdc42129a12d6bdabd2d70f52d4f54127ec
+  integration/m1-final at T20+   04bdf5cfff5d03c7a19de853b2e3698b2e362061
+  standing orders Git blob       0f40b5deed9f1b398384c57bfd667ec4ca21bdbb
+  inbox Git blob at start        0a9e247e4f502f591d30968b2604b409a2c7e28a
+  inbox Git blob with I-153      9e6f7fecade031fda99588383e1dc31f355dd6fc
+  Integration moved only to append I-153. Read the full new instruction.
+  Integration goal tree          27def58028de34b194f143f5d1f5b27099b06c0a
+  Work code commit verified      bc0f76a67ef9bd435a6ae3b71a1c3dca418f85cf
+  Work goal tree verified        1750697b7984f9f5bde757f5d6131578abea5ed0
+  Take integration goal/ and overlay work goal/ at matching paths.
+  Every local Git blob matched the expected remote blob (183/183):
+    175 work files, 8 integration-only files.
+  SHA256 of sorted "Git blob SHA<TAB>path relative to goal/<LF>" manifest:
+    ceefd93f282acd3abf8aa301e61f6a1255cc8132f176009eeeaa5b2adb3dbc8e
+
+Fixed SHA256 (relative to goal/):
+  Goal/Spec.lean    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  lakefile.toml     f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+Changed Lean sources, Git blob / SHA256:
+  Goal/FiniteGraphPacket.lean 0546c5f362ce9f76399ba139f7ff44d26317cd9b
+    3068b4339900af06cfc901a114dc02034e027322a13fdae1f2e0d132e4a24989
+  Goal/GraphNormalize.lean 6e16e7c9df2b38a06b341a5e347f189cc44c91e8
+    e0748dd7a8ac503840c404b4cf274ab4daa508365d0ed5f9929ffd9f81f209c5
+  Goal/ApplyPrincipal.lean 88cf8713a18f4565d73ee07ad83769e3f2031634
+    b1a92020498929cf9182904f1a8381842b4f5c58e18a7940e1aa07e1e9942077
+
+Verification exit codes and log hashes
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.SharedSourceChecksC711
+    PASS, exit 0, 107 jobs on final overlay
+    49b907fa4a65202924521ae44ee5a6e1d5c9906c401c250dd69f616ca946fa0b
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/FiniteGraphPacket.lean
+    PASS, exit 0, aff882c92a52152b17a96e081ad5deac213d4b0d342936b0ba51a541dc191fe1
+  Same direct command for Goal/GraphNormalize.lean
+    PASS, exit 0, 1394df3aa3aded0da389b3f06158bc95ba8798fdda382719685aadcde759b24b
+  Same direct command for Goal/ApplyPrincipal.lean
+    PASS, exit 0, 297141a58b415e0e31f85b61606f23359279894323b9e468ad08e91672c58fe6
+  Strict local fixtures (not extra shipped goal modules), exit 0:
+    DepthSplit773: no_uniform_depth_for_forcing8, explicit_8_model
+      556c5db7ad6f5af650d538f9cf25639611e44bf89772d0f861b0404899d807a2
+    CycleHorizonLimit773: missing_cut_5, old_checks_fail_5, depth_5_model
+      e53ce83609e19210c817edc9ea8825f65d784f6cc0d29515b64b67c8b651a01b
+    ExactAuthoredProof773: closed int <= int | any;
+      old structural check false, exact relation and new validator true
+      3bdd7b8aec5769c85547ab0ed34e19e620f6790e65a19f485890bfd00cdf6454
+    DefaultPrepared773: env [id : forall a. a -> a]; case id () of bind x => x | _ => ();
+      identity preparation, Plain, actual signed-language emission and principal return
+      2af906197ee01c8e157230888fcc6674856f19c342fefe003eb75a8849dcf045
+  #print axioms:
+    main [propext, sorryAx, Quot.sound]; old Goal/Main.lean:11 sorry remains.
+    Impl.infer, partitionInputWitness [propext, Quot.sound].
+    New proof exports use only standard propext, Classical.choice, Quot.sound
+      (or a subset); no new native_decide, sorry, or axiom declarations.
+  Scope: focused builds only; not whole repository tools/verify-lean.sh.
+    No new Yulang2 executable replay, no effects/constructors/type intervals.
+
+I-150 fixed controls
+  Five unchanged input shards, run both row-diagnostic and exact-return comparators.
+  All ten replay commands exit 0. Run on C773 runtime code; E changes proofs only
+    in downstream ApplyPrincipal, not an import of Impl.infer.
+  Panel size:              280    1,638    900    total 2,818.
+  Public ok / error:     50/230 670/968 374/526.
+  No-emission rejects:      0      126     72.
+  Emitted common unknown rejected: 0 in each panel.
+  Exact rows (byte identical): f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3
+  Exact returns (byte identical): ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  No-emission index (byte identical): edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+
+I-153 audit replay
+  From the merged goal/ with Goal.Impl built, use:
+    lake env lean -j 1 --trust=0 -DwarningAsError=true ../notes/handoff/dots-cycle-773-numeric-audit.lean > numeric-raw.tsv
+    grep -c '^GOALDEF' numeric-raw.tsv
+    awk -F '\t' '$1=="NAT"{c[$7]++} END{for (k in c) print k,c[k]}' numeric-raw.tsv
+    awk -F '\t' '$1=="NAT"&&$7=="c"{print $2,$4,$5,$6}' numeric-raw.tsv
+  CLOSURE=3892, GOALDEF=3150, NAT=23837; a=460, b=23369, c=8.
+  Four fixed depths (2,3,4,1) at one semantic site, duplicated by OfNat.
+  For the ledger group NAT rows by column 2 (definition) and 7 (category);
+    histogram counts group by column 4 (literal), ordered by literal value.
+    Sort groups by definition then category; use tabs, commas for histogram
+    entries, a colon between value and count. Inspect REVIEW rows against the
+    source when rerunning on a changed tree; semantic classification is not
+    completely automatic. Traversal includes private helpers and terms in
+    annotations, not executable library internals.
+  Audit source SHA256: e2db477fe0a0ed5ee7e580186d08d8a4553c137a5af93b68635e1a43a671d311
+  Raw output SHA256: 8eeeec6e06a0b699a6ae04a6ea6896e3e30ecee60d18703a1d431dddbbd83732
+  Ledger SHA256: d155a0b40db4cc47ca15f66503184794ddea0180fe4e1dbfe986b227ba9637fc
+  Reran on the final overlay, strict exit 0, raw output byte-identical.
+
+I-153 depth-64 actual source, reproduction
+  Use Goal.SharedSourceChecksC711. Let tower 0 arg ret = ret and
+    tower (d+1) arg ret = .arrow arg (tower d arg ret).
+  Set env signatures [h,f], no enums:
+    h = <1, .arrow (tower d (.param 0) .bool) (.param 0)>
+    f = <0, tower d .unit .int>
+    expr = .app (.var 0) (.app (.lam (.var 0)) (.var 1))
+  d=64; compare C771 fixed code f601f57b812df900e501079d78a66a6cf9a8aacb
+    and final C773 runtime (code C). Run with lake env lean --run, using
+    IO.monoMsNow around an evaluated result, with >= 240s process allowance.
+  raw = SharedSourceChecksC711.raw env expr
+  working = raw.bind GraphNormalize.working
+  native = (working.map GraphNormalize.OutputPaths.normalizeWithOpen).bind
+    OpenOutputTrace.decideOpenPacket
+  residual = working.bind GraphNormalize.residualDecision
+  commonRaw = raw.bind ConstraintLanguage.checkWrittenOutputGraph
+  public = (Impl.infer env expr).isOk
+  C771 / C773 statuses and milliseconds (all processes exit 0):
+    native        some false / some false     89377 / 90632
+    residual      some false / some false     91184 / 90225
+    commonRaw     some false / some false       358 /   330
+    public        false      / false           1085 /   860
+    written grammar true on both.
+  C773: 71 slots, 67 rows, 65 written type codes, 8776 transitions, 131 arrivals.
+    ExplicitClosure.run consumes pending edges; no failing depth-64 cutoff.
+    Depths 16/24/32/48/64 saturation seconds: 0.563/2.260/6.417/29.809/90.187.
+  Strict actual-source proof no_actual_declarative_type, exit 0:
+    derive admissible emission and apply the checked false result to reject the
+    existence of a declarative typing, independently of the public return.
+  Arbitrary-depth positive cyclic source fixture: strict typing proof; 28 actual
+    Plain emissions across 4 depths and 7 hop counts gave common some true and
+    public success. These controls are not newly accepted source syntax.
