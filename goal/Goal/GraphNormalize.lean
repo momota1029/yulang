@@ -2025,27 +2025,140 @@ theorem field_factor_same_instance {n : Nat} (rows : List (Bound (Fin n)))
         have mapped := (Apply.holds_mapBound Fin.castSucc act orig).mpr old
         cases orig <;> exact mapped
 
-/-- Count output calls. In the open grammar, a non-name terminal also
-counts as one, so that the last call is split and that terminal becomes
-a separate checked demand. The polarity-flipped argument is not read. -/
+
+private def fieldsWritten {A : Type} {p : Polarity} : RecordTy A p → List Nat
+  | .nil => []
+  | .cons l _ fs => l :: fieldsWritten fs
+
+private theorem fields_written_subst {A B : Type} {p : Polarity} (fs : RecordTy A p)
+    (f : (p : Polarity) → A → Ty B p) : fieldsWritten (fs.subst f) = fieldsWritten fs := by
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ fs => fieldsWritten (fs.subst f) = fieldsWritten fs) (t := fs)
+  all_goals intros
+  case nil => rfl
+  case cons p l t tail _ ih => simp [RecordTy.subst,fieldsWritten,ih]
+  all_goals exact True.intro
+
+private def distinctFields {A : Type} {p : Polarity} (fs : RecordTy A p) : Bool :=
+  decide (fieldsWritten fs).Nodup
+
+private theorem distinct_fields_subst {A B : Type} {p : Polarity} (fs : RecordTy A p)
+    (f : (p : Polarity) → A → Ty B p) : distinctFields (fs.subst f) = distinctFields fs := by
+  simp [distinctFields,fields_written_subst]
+
+private theorem split_distinct_field {A : Type} {p : Polarity} (l : Nat) (d : Ty A p) (fs : RecordTy A p)
+    (unique : distinctFields (.cons l d fs) = true) :
+    l ∉ fieldsWritten fs ∧ distinctFields fs = true := by
+  have both : (l :: fieldsWritten fs).Nodup := of_decide_eq_true unique
+  exact ⟨(List.nodup_cons.mp both).1,decide_eq_true (List.nodup_cons.mp both).2⟩
+
+private theorem missing_field_subst {A : Type} {p : Polarity} (fs : RecordTy A p)
+    (a : (p : Polarity) → A → Ty Empty p) (l : Nat) (away : l ∉ fieldsWritten fs) :
+    CastExtension.fieldAt (fs.subst a) l = none := by
+  revert away
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ fs => l ∉ fieldsWritten fs → CastExtension.fieldAt (fs.subst a) l = none)
+    (t := fs)
+  all_goals intros
+  case nil => rfl
+  case cons p k t tail _ ih away =>
+    have notThis : k ≠ l := fun eq => away (by simp [fieldsWritten,eq])
+    have notRest : l ∉ fieldsWritten tail := fun h => away (List.mem_cons_of_mem _ h)
+    simp [RecordTy.subst,CastExtension.fieldAt,notThis,ih notRest]
+  all_goals exact True.intro
+
+private theorem record_cons_probes (l : Nat) (d : Demand) (fs : RecordTy Empty .demand)
+    (absent : CastExtension.fieldAt fs l = none) (c : CastTable) (k : Nat) (q : Probe) :
+    Probe.holdsAt c k (.record (.cons l d fs)) q ↔
+       Probe.holdsAt c k (.record (.cons l d .nil)) q ∨ Probe.holdsAt c k (.record fs) q := by
+  cases q with
+  | field j probe =>
+    rw [CastExtension.holds_field,CastExtension.holds_field,CastExtension.holds_field]
+    by_cases h : l = j
+    · subst j
+      simp [CastExtension.fieldAt,absent]
+    · simp [CastExtension.fieldAt,h]
+  | _ => cases k <;> simp [Probe.holdsAt,Probe.step]
+
+private theorem accepts_cons (p : MonoTy) (l : Nat) (d : Demand) (fs : RecordTy Empty .demand)
+    (absent : CastExtension.fieldAt fs l = none) :
+    Accepts CastTable.empty p (.record (.cons l d fs)) ↔
+      Accepts CastTable.empty p (.record (.cons l d .nil)) ∧ Accepts CastTable.empty p (.record fs) := by
+  constructor
+  · intro ok
+    exact ⟨fun k q h => ok k q ((record_cons_probes _ _ _ absent _ _ _).mpr (.inl h)),
+      fun k q h => ok k q ((record_cons_probes _ _ _ absent _ _ _).mpr (.inr h))⟩
+  · intro both k q h
+    exact ((record_cons_probes _ _ _ absent _ _ _).mp h).elim (both.1 k q) (both.2 k q)
+
+private def recordRemainder {n : Nat} (source : Ty (Fin n) .producer) (fs : RecordTy (Fin n) .demand) :
+    List (Bound (Fin n)) :=
+  match fs with
+  | .nil => []
+  | .cons .. => [.accepts source (.record fs)]
+
+/-- Keep the other visible fields at the receiver when taking a field
+edge. The caller prefix remains shared by all resulting requirements. -/
+theorem field_list_factor_same_instance {n : Nat} (rows : List (Bound (Fin n)))
+    (source body : Ty (Fin n) .producer) (l : Nat) (r : Ty (Fin n) .demand)
+    (fs : RecordTy (Fin n) .demand) (unique : distinctFields (.cons l r fs) = true) (out : MonoTy) :
+    (afterField (recordRemainder source fs ++ rows) source body l r).Instance out ↔
+      (⟨n,.accepts source (.record (.cons l r fs))::rows,body⟩ : Scheme).Instance out := by
+  refine (field_factor_same_instance _ _ _ _ _ _).trans ?_
+  cases fs with
+  | nil => exact Iff.rfl
+  | cons k t rest =>
+    have away := (split_distinct_field l r (.cons k t rest) unique).1
+    constructor
+    · rintro ⟨a,coherent,all,output⟩
+      have absent := missing_field_subst (.cons k t rest) a l away
+      have first : Accepts CastTable.empty (source.subst a) (.record (.cons l (r.subst a) .nil)) :=
+        all _ List.mem_cons_self
+      have tail : Accepts CastTable.empty (source.subst a) (.record ((RecordTy.cons k t rest).subst a)) :=
+        all _ (List.mem_cons_of_mem _ List.mem_cons_self)
+      refine ⟨a,coherent,?_,output⟩
+      intro b h
+      rcases List.mem_cons.mp h with rfl | other
+      · exact (accepts_cons _ _ _ _ absent).mpr ⟨first,tail⟩
+      · cases b <;> exact all _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ other))
+    · rintro ⟨a,coherent,all,output⟩
+      have absent := missing_field_subst (.cons k t rest) a l away
+      have original : Accepts CastTable.empty (source.subst a) (.record (.cons l (r.subst a) ((RecordTy.cons k t rest).subst a))) :=
+        all _ List.mem_cons_self
+      obtain ⟨first,tail⟩ := (accepts_cons _ _ _ _ absent).mp original
+      refine ⟨a,coherent,?_,output⟩
+      intro b h
+      rcases List.mem_cons.mp h with rfl | later
+      · exact first
+      · rcases List.mem_cons.mp later with rfl | other
+        · exact tail
+        · cases b <;> exact all _ (List.mem_cons_of_mem _ other)
+
+mutual
+/-- Output call/field work with an extra unit for a written terminal.
+Distinct record fields carry independent work beneath one shared root. -/
 private def spineWeight {A : Type} {p : Polarity} (allowOpen : Bool) : Ty A p → Nat
   | .param _ => 0
   | .arrow _ r => 1 + spineWeight allowOpen r
-  | .record (.cons _ r .nil) =>
-    if allowOpen then 1 + max 1 (spineWeight allowOpen r) else 0
+  | .record fs => if allowOpen then
+      if distinctFields fs then 1 + fieldWeight allowOpen fs else 1
+    else 0
   | _ => if allowOpen then 1 else 0
 termination_by structural t => t
 
-private theorem spine_weight_rename {A B : Type} (f : A → B) {p : Polarity}
+private def fieldWeight {A : Type} {p : Polarity} (allowOpen : Bool) : RecordTy A p → Nat
+  | .nil => 0
+  | .cons _ child tail => max 1 (spineWeight allowOpen child) + fieldWeight allowOpen tail
+termination_by structural fs => fs
+end
+
+private theorem weights_rename {A B : Type} (f : A → B) {p : Polarity}
     (allowOpen : Bool) (t : Ty A p) :
     spineWeight allowOpen (t.subst (fun _ i => .param (f i))) = spineWeight allowOpen t := by
   apply Ty.rec (motive_1 := fun _ t => spineWeight allowOpen (t.subst (fun _ i => .param (f i))) = spineWeight allowOpen t)
-    (motive_2 := fun p fs => spineWeight allowOpen (.record (p := p) (fs.subst (fun _ i => .param (f i)))) =
-      spineWeight allowOpen (.record fs)) (t := t)
-  all_goals intros
-  case cons p l r tail ir it =>
-    cases tail <;> cases allowOpen <;> simp_all [RecordTy.subst,spineWeight]
-  all_goals simp_all [spineWeight,Ty.subst,RecordTy.subst]
+    (motive_2 := fun _ fs => fieldWeight allowOpen (fs.subst (fun _ i => .param (f i))) =
+      fieldWeight allowOpen fs) (t := t)
+  all_goals intros <;> cases allowOpen <;> simp_all [spineWeight,Ty.subst,RecordTy.subst,fieldWeight,distinct_fields_subst]
 
 private def inputAllowed {A : Type} {p : Polarity} (allowOpen : Bool) (t : Ty A p) : Bool :=
   allowOpen || (CloseWrittenType.close t).isSome
@@ -2055,20 +2168,28 @@ private theorem input_allowed_rename {A B : Type} (f : A → B) {p : Polarity}
     inputAllowed allowOpen (t.subst (fun _ i => .param (f i))) = inputAllowed allowOpen t := by
   simp [inputAllowed,FiniteRecordNetwork.close_written_rename]
 
-/-- A written sequence of calls ending at a name or, in the open
-grammar, a closed demand already understood by the native limit check. -/
+mutual
+/-- Follow written call outputs and distinct visible record fields.
+Unchanged closed leaves still use the existing test for a literal demand. -/
 private def namedPath {A : Type} {p : Polarity} (allowOpen : Bool) : Ty A p → Bool
   | .param _ => true
   | .arrow a r => inputAllowed allowOpen a && namedPath allowOpen r
-  | .record (.cons _ r .nil) => allowOpen && namedPath allowOpen r
+  | .record fs => allowOpen && (if distinctFields fs then fieldLanguage allowOpen fs
+      else (CloseWrittenType.close (.record fs)).isSome)
   | t => allowOpen && (CloseWrittenType.close t).isSome
 termination_by structural t => t
+
+private def fieldLanguage {A : Type} {p : Polarity} (allowOpen : Bool) : RecordTy A p → Bool
+  | .nil => true
+  | .cons _ d fs => namedPath allowOpen d && fieldLanguage allowOpen fs
+termination_by structural fs => fs
+end
 
 private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (allowOpen : Bool) (t : Ty A p) :
     namedPath allowOpen (t.subst (fun _ i => .param (f i))) = namedPath allowOpen t := by
   apply Ty.rec (motive_1 := fun _ t => namedPath allowOpen (t.subst (fun _ i => .param (f i))) = namedPath allowOpen t)
-    (motive_2 := fun p fs => namedPath allowOpen (.record (p := p) (fs.subst (fun _ i => .param (f i)))) =
-      namedPath allowOpen (.record fs)) (t := t)
+    (motive_2 := fun _ fs => fieldLanguage allowOpen (fs.subst (fun _ i => .param (f i))) =
+      fieldLanguage allowOpen fs) (t := t)
   all_goals intros
   all_goals try rfl
   case arrow => simp_all [namedPath,Ty.subst,input_allowed_rename]
@@ -2078,13 +2199,12 @@ private theorem path_rename {A B : Type} (f : A → B) {p : Polarity} (allowOpen
   case inter l r _ _ =>
     exact congrArg (fun x => allowOpen && x.isSome)
       (FiniteRecordNetwork.close_written_rename f (.inter l r))
-  case record => assumption
-  case cons p l r tail ir it =>
-    cases tail with
-    | nil => simp [namedPath,RecordTy.subst,ir]
-    | cons l₂ f₂ t₂ =>
-      exact congrArg (fun x => allowOpen && x.isSome)
-        (FiniteRecordNetwork.close_written_rename f (.record (.cons l r (.cons l₂ f₂ t₂))))
+  case record fs ih =>
+    have closed := FiniteRecordNetwork.close_written_rename f (.record fs)
+    change CloseWrittenType.close (.record (fs.subst (fun _ i => .param (f i)))) =
+      CloseWrittenType.close (.record fs) at closed
+    simp [namedPath,Ty.subst,distinct_fields_subst,ih,closed]
+  case cons => simp_all [fieldLanguage,RecordTy.subst]
 
 private def rowDebt {n : Nat} (allowOpen : Bool) : Bound (Fin n) → Nat
   | .accepts (.param _) need => if namedPath allowOpen need then (spineWeight allowOpen need).pred else 0
@@ -2098,7 +2218,7 @@ private theorem row_debt_map {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) :
   cases b with
   | subtype => rfl
   | accepts source result =>
-    cases source <;> simp [rowDebt,Apply.mapBound,Ty.subst,path_rename,spine_weight_rename]
+    cases source <;> simp [rowDebt,Apply.mapBound,Ty.subst,path_rename,weights_rename]
 
 private theorem debt_map {n : Nat} (allowOpen : Bool) (rows : List (Bound (Fin n))) :
     debt allowOpen (rows.map (Apply.mapBound Fin.castSucc)) = debt allowOpen rows := by
@@ -2110,27 +2230,29 @@ private structure Point (n : Nat) where
   result : Ty (Fin n) .demand
   rest : List (Bound (Fin n))
   field : Option Nat := none
+  siblings : RecordTy (Fin n) .demand := .nil
 
 private def Point.row {n : Nat} (x : Point n) : Bound (Fin n) :=
   match x.field with
   | none => .accepts x.source (.arrow x.input x.result)
-  | some label => .accepts x.source (.record (.cons label x.result .nil))
+  | some label => .accepts x.source (.record (.cons label x.result x.siblings))
 
 private def Point.Good {n : Nat} (x : Point n) (allowOpen : Bool) : Prop :=
   (∃ i, x.source = .param i) ∧ namedPath allowOpen x.result = true ∧
     match x.field with
     | none => inputAllowed allowOpen x.input = true ∧ 0 < spineWeight allowOpen x.result
-    | some _ => allowOpen = true
+    | some l => allowOpen = true ∧ distinctFields (.cons l x.result x.siblings) = true ∧
+      fieldLanguage allowOpen x.siblings = true
 
 private def cutRow {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) (rest : List (Bound (Fin n))) : Option (Point n) :=
   match b with
   | .accepts (.param i) (.arrow a r) =>
     if namedPath allowOpen (.arrow (p := .demand) a r) && decide (0 < spineWeight allowOpen r) then
-      some ⟨.param i,a,r,rest,none⟩
+      some ⟨.param i,a,r,rest,none,.nil⟩
     else none
-  | .accepts (.param i) (.record (.cons l r .nil)) =>
-    if allowOpen && namedPath allowOpen r then
-      some ⟨.param i,.never,r,rest,some l⟩
+  | .accepts (.param i) (.record (.cons l r fs)) =>
+    if (allowOpen && distinctFields (.cons l r fs)) && fieldLanguage allowOpen (.cons l r fs) then
+      some ⟨.param i,.never,r,rest,some l,fs⟩
     else none
   | _ => none
 
@@ -2149,7 +2271,9 @@ private theorem cut_row_sound {n : Nat} (allowOpen : Bool) (b : Bound (Fin n)) (
     · rename_i good
       cases selected
       have pair := Bool.and_eq_true_iff.mp good
-      exact ⟨rfl,rfl,⟨_,rfl⟩,pair.2,pair.1⟩
+      have mode := Bool.and_eq_true_iff.mp pair.1
+      have langs := Bool.and_eq_true_iff.mp pair.2
+      exact ⟨rfl,rfl,⟨_,rfl⟩,langs.1,mode.1,mode.2,langs.2⟩
     · contradiction
   · contradiction
 
@@ -2170,19 +2294,17 @@ private theorem cut_row_none_debt {n : Nat} (allowOpen : Bool) (b : Bound (Fin n
           | succ k => simp [cutRow,path,cost] at notSelected
       | record fs =>
         cases fs with
-        | nil => cases allowOpen <;> simp [rowDebt,spineWeight]
+        | nil => cases allowOpen <;> simp [rowDebt,spineWeight,fieldWeight]
         | cons l r tail =>
-          cases tail with
-          | nil =>
-            cases allowOpen with
-            | false => simp [rowDebt,spineWeight]
+          cases allowOpen with
+          | false => simp [rowDebt,spineWeight]
+          | true =>
+            cases unique : distinctFields (RecordTy.cons l r tail) with
+            | false => simp [rowDebt,spineWeight,unique]
             | true =>
-              have h : namedPath true r = false := by
-                cases yes : namedPath true r with
-                | false => rfl
-                | true => simp [cutRow,yes] at notSelected
-              simp [rowDebt,namedPath,h]
-          | cons l₂ r₂ tail₂ => cases allowOpen <;> simp [rowDebt,spineWeight]
+              cases yes : fieldLanguage true (RecordTy.cons l r tail) with
+              | false => simp [rowDebt,namedPath,unique,yes]
+              | true => simp [cutRow,unique,yes] at notSelected
       | _ => cases allowOpen <;> simp [rowDebt,spineWeight]
     | _ => rfl
 
@@ -2232,19 +2354,29 @@ private def Point.edge {n : Nat} (p : Point n) : Bound (Fin (n+1)) :=
   | none => .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last n)))
   | some l => .subtype (liftTy p.source) (.record (.cons l (.param (Fin.last n)) .nil))
 
+private def Point.remaining {n : Nat} (p : Point n) : List (Bound (Fin n)) :=
+  match p.field with
+  | none => p.rest
+  | some _ => recordRemainder p.source p.siblings ++ p.rest
+
 private def next (s : Scheme) (p : Point s.parameters) : Scheme :=
   ⟨s.parameters+1,p.edge :: .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
-        p.rest.map (Apply.mapBound Fin.castSucc),liftTy s.body⟩
+        p.remaining.map (Apply.mapBound Fin.castSucc),liftTy s.body⟩
 
 private theorem next_exact (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
     (picked : select allowOpen s.bounds = some p) (t : MonoTy) : (next s p).Instance t ↔ s.Instance t := by
-  have order := (before_perm s.bounds (p.row::p.rest) (select_sound allowOpen s.bounds p picked).1 s.body t).symm
+  obtain ⟨order,_,_,kind⟩ := select_sound allowOpen s.bounds p picked
+  have order := (before_perm s.bounds (p.row::p.rest) order s.body t).symm
   refine Iff.trans ?_ order
   cases step : p.field with
   | none =>
-    simpa only [next,Point.edge,Point.row,step] using one_row_factor_same_instance p.rest p.source p.input s.body p.result t
+    simpa only [next,Point.edge,Point.row,Point.remaining,step] using
+      one_row_factor_same_instance p.rest p.source p.input s.body p.result t
   | some l =>
-    simpa only [next,Point.edge,Point.row,step] using field_factor_same_instance p.rest p.source s.body l p.result t
+    have h : allowOpen = true ∧ distinctFields (.cons l p.result p.siblings) = true ∧
+        fieldLanguage allowOpen p.siblings = true := by simpa only [step] using kind
+    simpa only [next,Point.edge,Point.row,Point.remaining,step] using
+      field_list_factor_same_instance p.rest p.source s.body l p.result p.siblings h.2.1 t
 
 private theorem next_slots (s : Scheme) (p : Point s.parameters) :
     (next s p).parameters = s.parameters + 1 := rfl
@@ -2260,12 +2392,25 @@ private theorem perm_debt {n : Nat} (allowOpen : Bool) {l r : List (Bound (Fin n
     omega
   | trans _ _ l r => exact l.trans r
 
+private theorem debt_append {n : Nat} (mode : Bool) (a b : List (Bound (Fin n))) :
+    debt mode (a++b) = debt mode a + debt mode b := by
+  simp [debt,List.map_append,List.sum_append]
+
+private theorem record_debt {n : Nat} (i : Fin n) (fs : RecordTy (Fin n) .demand)
+    (unique : distinctFields fs = true) (written : fieldLanguage true fs = true) :
+    rowDebt true (.accepts (.param i) (.record fs)) = fieldWeight true fs := by
+  have path : namedPath true (.record fs) = true := by
+    simp [namedPath,unique,written]
+  simp only [rowDebt,path,ite_true,spineWeight,unique]
+  rw [Nat.add_comm 1]
+  rfl
+
 private theorem next_debt (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
     (picked : select allowOpen s.bounds = some p) : debt allowOpen (next s p).bounds + 1 = debt allowOpen s.bounds := by
   obtain ⟨before,⟨i,si⟩,result,kind⟩ := select_sound allowOpen s.bounds p picked
   have permDebt : debt allowOpen s.bounds = debt allowOpen (p.row::p.rest) := perm_debt allowOpen before
   have sameDepth : spineWeight allowOpen (liftTy p.result) = spineWeight allowOpen p.result :=
-    spine_weight_rename Fin.castSucc allowOpen p.result
+    weights_rename Fin.castSucc allowOpen p.result
   have samePath : namedPath allowOpen (liftTy p.result) = true :=
     (path_rename Fin.castSucc allowOpen p.result).trans result
   have second : rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) =
@@ -2285,7 +2430,7 @@ private theorem next_debt (allowOpen : Bool) (s : Scheme) (p : Point s.parameter
       rw [ci,result]
       rfl
     change debt allowOpen (next s p).bounds + 1 = rowDebt allowOpen p.row + debt allowOpen p.rest
-    simp only [next,Point.edge,step]
+    simp only [next,Point.edge,Point.remaining,step]
     change rowDebt allowOpen (.accepts (liftTy p.source)
       (.arrow (liftTy p.input) (.param (Fin.last s.parameters)))) +
       (rowDebt allowOpen (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
@@ -2299,22 +2444,29 @@ private theorem next_debt (allowOpen : Bool) (s : Scheme) (p : Point s.parameter
     have pred := Nat.succ_pred_eq_of_pos tested.2
     omega
   | some l =>
-    have mode : allowOpen = true := by simpa only [step] using kind
+    have mode : allowOpen = true ∧ distinctFields (.cons l p.result p.siblings) = true ∧
+        fieldLanguage allowOpen p.siblings = true := by simpa only [step] using kind
+    have eq := mode.1
     subst allowOpen
+    have certain := (split_distinct_field _ _ _ mode.2.1).2
     change debt true (next s p).bounds + 1 = rowDebt true p.row + debt true p.rest
-    simp only [next,Point.edge,step]
+    simp only [next,Point.edge,Point.remaining,step]
     change 0 + (rowDebt true (.accepts (.param (Fin.last s.parameters)) (liftTy p.result)) +
-      debt true (p.rest.map (Apply.mapBound Fin.castSucc))) + 1 = _
-    rw [second,debt_map]
-    have goodPath : namedPath true (.record (.cons l p.result .nil)) = true := by
-      change (true && namedPath true p.result) = true
-      rw [result]
+      debt true ((recordRemainder p.source p.siblings ++ p.rest).map (Apply.mapBound Fin.castSucc))) + 1 = _
+    rw [second,debt_map,debt_append,Nat.zero_add]
+    have rest : debt true (recordRemainder p.source p.siblings) = fieldWeight true p.siblings := by
+      cases sib : p.siblings with
+      | nil => rfl
+      | cons k d tail =>
+        rw [si]
+        change rowDebt true (.accepts (.param i) (.record (.cons k d tail))) + 0 = _
+        rw [Nat.add_zero]
+        exact record_debt i _ (sib ▸ certain) (sib ▸ mode.2.2)
+    rw [rest]
+    have old : rowDebt true p.row = max 1 (spineWeight true p.result) + fieldWeight true p.siblings := by
+      rw [Point.row,step,si,record_debt i _ mode.2.1 (Bool.and_eq_true_iff.mpr ⟨result,mode.2.2⟩)]
       rfl
-    have old : rowDebt true p.row = max 1 (spineWeight true p.result) := by
-      simp only [Point.row,step,si,rowDebt,goodPath,ite_true,spineWeight]
-      rw [Nat.add_comm 1]
-      rfl
-    rw [old,Nat.zero_add]
+    rw [old]
     have cost (k : Nat) : k.pred + 1 = max 1 k := by
       cases k with
       | zero => rfl
@@ -2322,8 +2474,8 @@ private theorem next_debt (allowOpen : Bool) (s : Scheme) (p : Point s.parameter
         change k + 1 = max 1 (k + 1)
         exact (Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le k))).symm
     calc
-      (spineWeight true p.result).pred + debt true p.rest + 1 =
-          ((spineWeight true p.result).pred + 1) + debt true p.rest := by omega
+      (spineWeight true p.result).pred + (fieldWeight true p.siblings + debt true p.rest) + 1 =
+          ((spineWeight true p.result).pred + 1) + fieldWeight true p.siblings + debt true p.rest := by omega
       _ = _ := by rw [cost]
 
 private theorem next_decreases (allowOpen : Bool) (s : Scheme) (p : Point s.parameters)
@@ -2428,7 +2580,7 @@ private theorem next_class (s : Scheme) (p : Point s.parameters)
       simpa only [step] using mode
     have ci := cm.1
     intro b mem
-    simp only [next,Point.edge,step] at mem
+    simp only [next,Point.edge,Point.remaining,step] at mem
     change b ∈ .accepts (liftTy p.source) (.arrow (liftTy p.input) (.param (Fin.last s.parameters))) ::
       .accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
       p.rest.map (Apply.mapBound Fin.castSucc) at mem
@@ -2590,16 +2742,35 @@ private theorem native_class_rename {n m : Nat} (f : Fin n → Fin m) (b : Bound
 private theorem next_native_class (s : Scheme) (p : Point s.parameters)
     (picked : select true s.bounds = some p) (all : ∀ b ∈ s.bounds, NativeRowClass b) :
     ∀ b ∈ (next s p).bounds, NativeRowClass b := by
-  obtain ⟨order,⟨i,si⟩,path,_⟩ := select_sound true s.bounds p picked
+  obtain ⟨order,⟨i,si⟩,path,kind⟩ := select_sound true s.bounds p picked
   intro b used
+  have old : ∀ row ∈ p.rest, NativeRowClass row := by
+    intro row chosen
+    exact all row (order.mem_iff.mpr (List.mem_cons_of_mem _ chosen))
   have tail : ∀ row ∈ (.accepts (.param (Fin.last s.parameters)) (liftTy p.result) ::
-      p.rest.map (Apply.mapBound Fin.castSucc)), NativeRowClass row := by
+      p.remaining.map (Apply.mapBound Fin.castSucc)), NativeRowClass row := by
     intro row mem
     rcases List.mem_cons.mp mem with rfl | other
     · exact .output _ _ ((path_rename Fin.castSucc true p.result).trans path)
     · obtain ⟨orig,member,rfl⟩ := List.mem_map.mp other
-      exact native_class_rename Fin.castSucc orig
-        (all orig (order.mem_iff.mpr (List.mem_cons_of_mem _ member)))
+      apply native_class_rename Fin.castSucc orig
+      cases step : p.field with
+      | none => exact old _ (by simpa only [Point.remaining,step] using member)
+      | some l =>
+        simp only [Point.remaining,step,List.mem_append] at member
+        rcases member with added | previous
+        · have m : true = true ∧ distinctFields (.cons l p.result p.siblings) = true ∧
+              fieldLanguage true p.siblings = true := by simpa only [step] using kind
+          have unique := (split_distinct_field _ _ _ m.2.1).2
+          have retain : namedPath true (.record p.siblings) = true := by simp [namedPath,unique,m.2.2]
+          cases sib : p.siblings with
+          | nil => simp [recordRemainder,sib] at added
+          | cons l₂ d rest =>
+            simp only [recordRemainder,sib,List.mem_singleton] at added
+            rw [added,si]
+            apply NativeRowClass.output
+            simpa only [sib] using retain
+        · exact old _ previous
   cases step : p.field with
   | none =>
     simp only [next,Point.edge,step] at used
@@ -2635,26 +2806,22 @@ private theorem native_flat_output {n : Nat} (i : Fin n) (r : Ty (Fin n) .demand
   | arrow a r =>
     cases r with
     | param j => exact OpenOutputTrace.native_named_call i j a
-    | arrow b d =>
-      simp [spineWeight] at small
+    | arrow b d => simp [spineWeight] at small
     | record fs =>
-      cases fs with
-      | nil => simp [spineWeight] at small
-      | cons l d tail =>
-        cases tail <;> simp [spineWeight] at small
+      cases unique : distinctFields fs <;> simp [spineWeight,unique] at small
     | _ => simp [spineWeight] at small
   | record fs =>
     cases fs with
     | nil =>
       apply OpenOutputTrace.native_closed_limit
-      simpa [namedPath] using written
+      rfl
     | cons l d tail =>
-      cases tail with
-      | nil =>
-        simp [spineWeight] at small
-      | cons l₂ d₂ rest =>
+      cases unique : distinctFields (RecordTy.cons l d tail) with
+      | false =>
         apply OpenOutputTrace.native_closed_limit
-        simpa [namedPath] using written
+        simpa [namedPath,unique] using written
+      | true =>
+        simp [spineWeight,unique,fieldWeight] at small
   | _ =>
     apply OpenOutputTrace.native_closed_limit
     simpa [namedPath] using written
