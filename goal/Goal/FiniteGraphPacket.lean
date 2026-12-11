@@ -8416,25 +8416,34 @@ private def componentCheck (s : Scheme) (keys : Vector Nat s.parameters) (bad : 
 private def componentPacket (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
     (tag : Nat) : Scheme := ⟨s.parameters,componentRows s keys bad tag,.any⟩
 
-/-- The two existing exact scans recognize different written rows.
-A component without calls can use the labelled-record scan even when an
-unrelated component prevented reading the whole packet at once. -/
-private def exactComponent (s : Scheme) : Option Bool :=
-  (checkFixedOutputs s).orElse (fun _ => check s)
+/-- A reader may abstain, but a returned answer must determine model
+existence. Inference supplies its own fixed reader at the call site. -/
+def ExactComponentReader (read : Scheme → Option Bool) : Prop :=
+  ∀ s v, read s = some v → (v = true ↔ ∃ t, s.Instance t)
 
-private theorem exact_component_answer (s : Scheme) (v : Bool)
-    (read : exactComponent s = some v) :
+/-- The existing exact scans recognize different written rows.
+A component can use the common reader even when an unrelated
+component prevented reading the whole packet at once. -/
+private def exactComponent (read : Scheme → Option Bool) (s : Scheme) : Option Bool :=
+  (checkFixedOutputs s).orElse (fun _ => (check s).orElse (fun _ => read s))
+
+private theorem exact_component_answer {read : Scheme → Option Bool}
+    (exactRead : ExactComponentReader read) (s : Scheme) (v : Bool)
+    (seen : exactComponent read s = some v) :
     v = true ↔ ∃ t, s.Instance t := by
   cases calls : checkFixedOutputs s with
-  | none => exact check_exact s v (by simpa [exactComponent,calls] using read)
-  | some answer => exact check_fixed_outputs_exact s v (by simpa [exactComponent,calls] using read)
+  | some answer => exact check_fixed_outputs_exact s v (by simpa [exactComponent,calls] using seen)
+  | none =>
+    cases fields : check s with
+    | some answer => exact check_exact s v (by simpa [exactComponent,calls,fields] using seen)
+    | none => exact exactRead s v (by simpa [exactComponent,calls,fields] using seen)
 
 /-- A readable cyclic component uses the call or record scan, not a
 uniform finite witness depth. Unrecognized rows still retain the former
 candidate validator; failure there is not a proof of no model. -/
-private def componentSolved (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
+private def componentSolved (read : Scheme → Option Bool) (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
     (tag : Nat) : Bool :=
-  match exactComponent (componentPacket s keys bad tag) with
+  match exactComponent read (componentPacket s keys bad tag) with
   | some answer => answer
   | none => (chooseUncertified (componentCheck s keys bad tag)).isSome
 
@@ -8443,15 +8452,16 @@ private theorem component_candidate_instance (s : Scheme) (keys : Vector Nat s.p
     ∃ t, (componentPacket s keys bad tag).Instance t :=
   original_instance _ (tryPairedGroundModel s depth) (fun _ => PolarView.demandView_guarantees _) hit
 
-private theorem component_solved_model (s : Scheme) (keys : Vector Nat s.parameters)
-    (bad : List Nat) (tag : Nat) (yes : componentSolved s keys bad tag = true) :
+private theorem component_solved_model {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (keys : Vector Nat s.parameters)
+    (bad : List Nat) (tag : Nat) (yes : componentSolved read s keys bad tag = true) :
     ∃ a : Lexical.Assignment s.parameters, Intro.Compatible a ∧
       ∀ b ∈ componentRows s keys bad tag, Apply.Holds a b := by
   have witness : ∃ t, (componentPacket s keys bad tag).Instance t := by
-    cases decided : exactComponent (componentPacket s keys bad tag) with
+    cases decided : exactComponent read (componentPacket s keys bad tag) with
     | some answer =>
       have success : answer = true := by simpa [componentSolved,decided] using yes
-      exact (exact_component_answer _ _ decided).mp success
+      exact (exact_component_answer exactRead _ _ decided).mp success
     | none =>
       obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp
         (by simpa [componentSolved,decided] using yes :
@@ -8460,27 +8470,28 @@ private theorem component_solved_model (s : Scheme) (keys : Vector Nat s.paramet
   obtain ⟨_,a,compatible,holds,_⟩ := witness
   exact ⟨a,compatible,fun row used => by cases row <;> exact holds _ used⟩
 
-private theorem component_solved_keeps_trial (s : Scheme) (keys : Vector Nat s.parameters)
+private theorem component_solved_keeps_trial {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (keys : Vector Nat s.parameters)
     (bad : List Nat) (tag : Nat) (yes : (chooseUncertified (componentCheck s keys bad tag)).isSome = true) :
-    componentSolved s keys bad tag = true := by
-  cases decided : exactComponent (componentPacket s keys bad tag) with
+    componentSolved read s keys bad tag = true := by
+  cases decided : exactComponent read (componentPacket s keys bad tag) with
   | none => simpa [componentSolved,decided] using yes
   | some answer =>
     obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp yes
     have win := component_candidate_instance s keys bad tag d (uncertified_choice_checked _ _ depth)
-    exact (show componentSolved s keys bad tag = answer by simp [componentSolved,decided]).trans
-      ((exact_component_answer _ _ decided).mpr win)
+    exact (show componentSolved read s keys bad tag = answer by simp [componentSolved,decided]).trans
+      ((exact_component_answer exactRead _ _ decided).mpr win)
 
-private def chooseComponents (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat) : Bool :=
-  ((bad.map (keyAt s keys)).eraseDups).all (componentSolved s keys bad)
+private def chooseComponents (read : Scheme → Option Bool) (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat) : Bool :=
+  ((bad.map (keyAt s keys)).eraseDups).all (componentSolved read s keys bad)
 
-private def componentSplit (s : Scheme) : Bool :=
+private def componentSplit (read : Scheme → Option Bool) (s : Scheme) : Bool :=
   let bad := badIDs s
   let keys := componentKeys s
   match goodCut s with
   | none => false
   | some cert =>
-    chooseComponents s keys bad &&
+    chooseComponents read s keys bad &&
       ((List.range (cert.cutoff+1)).find? (sideCheck s bad false)).isSome
 
 private theorem component_window (p : Nat → Bool) (d : Nat)
@@ -8490,9 +8501,10 @@ private theorem component_window (p : Nat → Bool) (d : Nat)
   · exact Or.inl (Option.some.inj h).symm
   · exact Or.inr (List.mem_of_find?_eq_some h)
 
-private theorem good_component_result (s : Scheme) (high : Nat)
+private theorem good_component_result {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (high : Nat)
     (clean : sideCheck s (badIDs s) false high = true)
-    (picked : chooseComponents s (componentKeys s) (badIDs s) = true) :
+    (picked : chooseComponents read s (componentKeys s) (badIDs s) = true) :
     ∃ t, s.Instance t := by
   let keys := componentKeys s
   let bad := badIDs s
@@ -8500,7 +8512,7 @@ private theorem good_component_result (s : Scheme) (high : Nat)
   have localModel (tag : Nat) (included : tag ∈ roots) :
       ∃ a : Lexical.Assignment s.parameters, Intro.Compatible a ∧
         ∀ b ∈ componentRows s keys bad tag, Apply.Holds a b :=
-    component_solved_model s keys bad tag (List.all_eq_true.mp picked _ included)
+    component_solved_model exactRead s keys bad tag (List.all_eq_true.mp picked _ included)
   let witness (tag : Nat) : Lexical.Assignment s.parameters :=
     if h : tag ∈ roots then Classical.choose (localModel tag h) else fun _ _ => .any
   have witness_ok (tag : Nat) : Intro.Compatible (witness tag) := by
@@ -8556,7 +8568,8 @@ private theorem good_component_result (s : Scheme) (high : Nat)
       exact component_key_of_row s row authored i.val j mentioned mentionedJ
     simp only [a,inBad,ite_true,inTag]
 
-private theorem component_split_sound (s : Scheme) (yes : componentSplit s = true) :
+private theorem component_split_sound {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (yes : componentSplit read s = true) :
     ∃ t, s.Instance t := by
   unfold componentSplit at yes
   cases known : goodCut s with
@@ -8564,12 +8577,13 @@ private theorem component_split_sound (s : Scheme) (yes : componentSplit s = tru
   | some cert =>
     simp only [known,Bool.and_eq_true] at yes
     obtain ⟨high,depth⟩ := Option.isSome_iff_exists.mp yes.2
-    exact good_component_result s high (List.find?_some depth) yes.1
+    exact good_component_result exactRead s high (List.find?_some depth) yes.1
 
 /-- A shared trial is available to each component. Independence therefore
 preserves all positives from the old two-part partition. -/
-private theorem component_split_keeps (s : Scheme) (old : (splitDepths s).isSome = true) :
-    componentSplit s = true := by
+private theorem component_split_keeps {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (old : (splitDepths s).isSome = true) :
+    componentSplit read s = true := by
   obtain ⟨⟨low,high⟩,used⟩ := Option.isSome_iff_exists.mp old
   unfold splitDepths at used
   unfold componentSplit
@@ -8585,7 +8599,7 @@ private theorem component_split_keeps (s : Scheme) (old : (splitDepths s).isSome
         simp only [Option.isSome_some,Bool.and_true,second]
         apply List.all_eq_true.mpr
         intro root _
-        apply component_solved_keeps_trial
+        apply component_solved_keeps_trial exactRead
         apply Option.isSome_iff_exists.mpr
         apply uncertified_choice_isSome _ d (component_window _ _ first)
         apply List.all_eq_true.mpr
@@ -8596,29 +8610,73 @@ private theorem component_split_keeps (s : Scheme) (old : (splitDepths s).isSome
 /-- Isolate all rows connected to locally uncertified slots. On the
 remaining rows only an input-dependent, exhaustive depth range is
 checked. The computed partition is independent of candidate success. -/
-def partitionInputWitness (s : Scheme) : Bool :=
+def partitionInputWitnessWith (read : Scheme → Option Bool) (s : Scheme) : Bool :=
   match inputCutoff s with
   | some cut => searchDepths s 0 (cut+1)
-  | none => componentSplit s
+  | none => componentSplit read s
 
-theorem partition_input_witness_sound (s : Scheme) (yes : partitionInputWitness s = true) :
+theorem partition_input_witness_with_sound {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (yes : partitionInputWitnessWith read s = true) :
     ∃ t, s.Instance t := by
   cases known : inputCutoff s with
   | some cut =>
-    obtain ⟨f,hit⟩ := (search_through_exact s cut known).mp (by simpa [partitionInputWitness,known] using yes)
+    obtain ⟨f,hit⟩ := (search_through_exact s cut known).mp (by simpa [partitionInputWitnessWith,known] using yes)
     exact ground_call_witness_sound s f hit
   | none =>
-    exact component_split_sound s (by simpa [partitionInputWitness,known] using yes)
+    exact component_split_sound exactRead s (by simpa [partitionInputWitnessWith,known] using yes)
+
+theorem partition_input_witness_with_previous {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (yes : inputWitness s = true) : partitionInputWitnessWith read s = true := by
+  cases known : inputCutoff s with
+  | some cut => simpa [partitionInputWitnessWith,inputWitness,known] using yes
+  | none =>
+    simpa [partitionInputWitnessWith,known] using component_split_keeps exactRead s
+      (partition_input_preserves_global_trials s (by simpa [inputWitness,known] using yes))
+
+private theorem empty_exact : ExactComponentReader (fun _ => none) := by
+  intro _ _ hit
+  contradiction
+
+def partitionInputWitness (s : Scheme) : Bool := partitionInputWitnessWith (fun _ => none) s
+
+theorem partition_input_witness_sound (s : Scheme) (yes : partitionInputWitness s = true) :
+    ∃ t, s.Instance t :=
+  partition_input_witness_with_sound empty_exact s yes
 
 theorem partition_input_witness_previous (s : Scheme) (yes : inputWitness s = true) :
-    partitionInputWitness s = true := by
-  cases known : inputCutoff s with
-  | some cut => simpa [partitionInputWitness,inputWitness,known] using yes
+    partitionInputWitness s = true :=
+  partition_input_witness_with_previous empty_exact s yes
+
+/-- Extending the local exact reader cannot lose any old component positive,
+including those obtained by different depths in different components. -/
+theorem partition_input_witness_with_extends {read : Scheme → Option Bool} (exactRead : ExactComponentReader read)
+    (s : Scheme) (yes : partitionInputWitness s = true) : partitionInputWitnessWith read s = true := by
+  unfold partitionInputWitness partitionInputWitnessWith at yes
+  unfold partitionInputWitnessWith
+  cases cut : inputCutoff s with
+  | some n => simpa only [cut] using yes
   | none =>
-    simpa [partitionInputWitness,known] using component_split_keeps s
-      (partition_input_preserves_global_trials s (by simpa [inputWitness,known] using yes))
+    simp only [cut,componentSplit] at yes ⊢
+    cases ready : goodCut s with
+    | none => simp [ready] at yes
+    | some cert =>
+      simp only [ready,Bool.and_eq_true] at yes ⊢
+      refine ⟨List.all_eq_true.mpr ?_,yes.2⟩
+      intro root used
+      have prior := List.all_eq_true.mp yes.1 root used
+      let packet := componentPacket s (componentKeys s) (badIDs s) root
+      cases calls : checkFixedOutputs packet with
+      | some answer => simpa [chooseComponents,componentSolved,exactComponent,packet,calls] using prior
+      | none =>
+        cases fields : check packet with
+        | some answer => simpa [chooseComponents,componentSolved,exactComponent,packet,calls,fields] using prior
+        | none =>
+          apply component_solved_keeps_trial exactRead
+          simpa [chooseComponents,componentSolved,exactComponent,packet,calls,fields] using prior
 
 #print axioms partition_input_witness_sound
 #print axioms partition_input_witness_previous
+#print axioms partition_input_witness_with_sound
+#print axioms partition_input_witness_with_extends
 
 end Yulang.Goal.FiniteRecordNetwork.GroundHorizon

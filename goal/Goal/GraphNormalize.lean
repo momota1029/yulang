@@ -1782,7 +1782,8 @@ private def legacyGroundedPacketDecision (s : Scheme) : Option Bool :=
   groundedPacketWith (fun x => ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness x)) s
 
 private def measuredGroundedPacketDecision (s : Scheme) : Option Bool :=
-  groundedPacketWith FiniteRecordNetwork.GroundHorizon.partitionInputWitness s
+  groundedPacketWith
+    (FiniteRecordNetwork.GroundHorizon.partitionInputWitnessWith ConstraintLanguage.checkWrittenOutputGraph) s
 
 private theorem grounded_with_exact (witness : Scheme → Bool)
     (sound : ∀ s, witness s = true → ∃ t, s.Instance t)
@@ -1815,7 +1816,8 @@ private theorem legacy_grounded_packet_exact (s : Scheme) (answer : Bool)
 
 private theorem measured_grounded_packet_exact (s : Scheme) (answer : Bool)
     (got : measuredGroundedPacketDecision s = some answer) : answer = true ↔ ∃ t, s.Instance t :=
-  grounded_with_exact _ FiniteRecordNetwork.GroundHorizon.partition_input_witness_sound s answer got
+  grounded_with_exact _ (FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_sound
+    ConstraintLanguage.check_written_output_graph_exact) s answer got
 
 private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
     (old : legacyGroundedPacketDecision s = some answer) :
@@ -1829,7 +1831,8 @@ private theorem measured_grounded_keeps (s : Scheme) (answer : Bool)
         groundedPacketWith,arc,scan] using old
     | true =>
       by_cases yes : ([2,3,4,1] : List Nat).any (FiniteRecordNetwork.groundCallWitness s) = true
-      · have live := FiniteRecordNetwork.GroundHorizon.partition_input_witness_previous s
+      · have live := FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_previous
+          ConstraintLanguage.check_written_output_graph_exact s
           (FiniteRecordNetwork.GroundHorizon.input_witness_previous s yes)
         simpa [legacyGroundedPacketDecision,measuredGroundedPacketDecision,
           groundedPacketWith,arc,scan,yes,live] using old
@@ -1849,7 +1852,8 @@ private theorem partition_grounded_keeps_measured (s : Scheme) (answer : Bool)
       cases previous : FiniteRecordNetwork.GroundHorizon.inputWitness s with
       | false => simp [groundedPacketWith,arc,scan,previous] at old
       | true =>
-        have live := FiniteRecordNetwork.GroundHorizon.partition_input_witness_previous s previous
+        have live := FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_previous
+          ConstraintLanguage.check_written_output_graph_exact s previous
         simpa [measuredGroundedPacketDecision,groundedPacketWith,arc,scan,previous,live] using old
 
 #print axioms partition_grounded_keeps_measured
@@ -3528,15 +3532,17 @@ theorem exact_output_residual_complete (s : Scheme) (belongs : exactOutputGramma
               simp only [canonicalWithSplit,original,split,read,Option.orElse_none]
         simp only [residualDecision,fixed,openCall,canonical,Option.orElse_none,Option.orElse_some]
 
-/-- Direct record networks can be decided before expanding any
-structural proposals. Other packets still use their exact residual. -/
+/-- Keep every definite answer from the direct reader or the normal form.
+If the normal form abstains, the original rows still carry a local exact
+composition: preprocessing may have erased a closed call whose independent
+component was already solved, leaving the residual route without a guard. -/
 def decision (s : Scheme) : Option Bool :=
   match FiniteRecordNetwork.check s with
   | some answer => some answer
   | none =>
     match working s with
     | none => some false
-    | some residual => residualDecision residual
+    | some residual => (residualDecision residual).orElse (fun _ => measuredGroundedPacketDecision s)
 
 /-- Once the actual preprocessing has finished, a certified result
 can be lifted without replaying a direct solver inside the proof. -/
@@ -3544,7 +3550,7 @@ theorem decision_from_working (s residual : Scheme) (v : Bool)
     (seen : working s = some residual) (certified : residualDecision residual = some v) :
     decision s = some v := by
   cases direct : FiniteRecordNetwork.check s with
-  | none => simp only [decision,direct,seen,certified]
+  | none => simp only [decision,direct,seen,certified,Option.orElse_some]
   | some first =>
     have agree : first = true ↔ v = true := by
       have equivalence : (∃ t, residual.Instance t) ↔ ∃ t, s.Instance t := by
@@ -3600,11 +3606,15 @@ theorem yes_has_model (s : Scheme) (hit : decision s = some true) : ∃ t, s.Ins
     cases shape : working s with
     | none => simp [decision,direct,shape] at hit
     | some residual =>
-      have passed : residualDecision residual = some true := by
-        simpa only [decision,direct,shape] using hit
-      apply (working_exact s).mp
-      rw [shape]
-      exact (residual_exact residual true passed).mp rfl
+      cases normalized : residualDecision residual with
+      | none =>
+        exact (measured_grounded_packet_exact s true (by
+          simpa only [decision,direct,shape,normalized,Option.orElse_none] using hit)).mp rfl
+      | some answer =>
+        have equal : answer = true := by simpa [decision,direct,shape,normalized] using hit
+        apply (working_exact s).mp
+        rw [shape]
+        exact (residual_exact residual answer normalized).mp equal
 
 theorem no_has_no_model (s : Scheme) (hit : decision s = some false) : ¬ ∃ t, s.Instance t := by
   intro model
@@ -3617,10 +3627,15 @@ theorem no_has_no_model (s : Scheme) (hit : decision s = some false) : ¬ ∃ t,
     cases shape : working s with
     | none => rw [shape] at valid; exact valid
     | some residual =>
-      have failed : residualDecision residual = some false := by
-        simpa only [decision,direct,shape] using hit
-      rw [shape] at valid
-      exact Bool.false_ne_true ((residual_exact residual false failed).mpr valid)
+      cases normalized : residualDecision residual with
+      | none =>
+        have failed : measuredGroundedPacketDecision s = some false := by
+          simpa only [decision,direct,shape,normalized,Option.orElse_none] using hit
+        exact Bool.false_ne_true ((measured_grounded_packet_exact s false failed).mpr model)
+      | some answer =>
+        have equal : answer = false := by simpa [decision,direct,shape,normalized] using hit
+        rw [shape] at valid
+        exact Bool.false_ne_true (equal ▸ (residual_exact residual answer normalized).mpr valid)
 
 theorem positive_complete (s : Scheme) (ready : supported s = true)
     (real : ∃ t, s.Instance t) : decision s = some true := by
