@@ -3,9 +3,9 @@
 cycle: 775
 status: running
 started: 2026-12-11T22:30:00Z
-updated: 2026-12-11T23:00:01Z
-elapsed_min: 30.02
-activity: 正規化後も未判定のとき元の成分の確定情報を使う。手書き混合対照で全体判定を確認し公開。
+updated: 2026-12-11T23:10:01Z
+elapsed_min: 40.02
+activity: 開いたレコードの射影と既存の書き換えを通る元の公開戻り値を証明・公開。
 workspace: /tmp/dot-yulang-c775
 last_local_commit: none
-resume_hint: 固定2,818件は型・制約まで一致。次は実ソースのレコード値に対する欄射影の発行を証明。
+resume_hint: 確定版の183ファイルと固定2,818件は照合済み。開いた下限が実際に残る発行を追跡し、読みやすい証明と検証をまとめる。
