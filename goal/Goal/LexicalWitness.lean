@@ -1055,44 +1055,6 @@ theorem rigid_join_bound_length_sufficient (s : Scheme) (limit : Nat)
   simp only [rigidFromPrefix,List.take_of_length_le enough,proposeRigidJoined,
     sourceOrderProposal,JoinCallableProposal.proposeCommon]
 
-/-- Both candidates are finite and checked against the original packet.
-The second pass uses the actual authored constraints; it does not stop
-merely because the generator reserved more than 64 internal slots. -/
-def checksJoinedCallable (scheme : Scheme) : Bool :=
-  JoinCallableProposal.eligible scheme &&
-    (verifies scheme (JoinCallableProposal.propose scheme (sourceOrderProposal scheme)) ||
-      verifies scheme (proposeRigidJoined scheme))
-
-private def previouslyGatedJoinedCallable (s : Scheme) : Bool :=
-  JoinCallableProposal.eligible s &&
-    (verifies s (JoinCallableProposal.propose s (sourceOrderProposal s)) ||
-      (s.parameters ≤ 64 && s.bounds.length ≤ 64 && verifies s (proposeRigidJoined s)))
-
-/-- Removing the gate cannot remove a verified result. Where the old
-gate allowed both proposals their verdicts are identical. -/
-theorem rigid_join_preserves_eligible_checks (s : Scheme)
-    (slots : s.parameters ≤ 64) (rows : s.bounds.length ≤ 64) :
-    checksJoinedCallable s = previouslyGatedJoinedCallable s := by
-  simp [checksJoinedCallable,previouslyGatedJoinedCallable,slots,rows]
-
-theorem rigid_join_preserves_success (s : Scheme)
-    (old : previouslyGatedJoinedCallable s = true) : checksJoinedCallable s = true := by
-  obtain ⟨shape,checked⟩ := Bool.and_eq_true_iff.mp old
-  refine Bool.and_eq_true_iff.mpr ⟨shape,?_⟩
-  rcases Bool.or_eq_true_iff.mp checked with first | second
-  · exact Bool.or_eq_true_iff.mpr (.inl first)
-  · exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mp second).2)
-
-theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable scheme = true) :
-    ∃ type, scheme.Instance type := by
-  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with roomy | rigid
-  · let a := JoinCallableProposal.propose scheme (sourceOrderProposal scheme)
-    have good : Intro.Compatible a :=
-      JoinCallableProposal.propose_compatible scheme _
-        (passes_compatible _ _ Intro.anyCompatible)
-    exact ⟨_,checked_instance scheme a good roomy⟩
-  · exact ⟨_,checked_instance scheme _ (rigid_join_compatible scheme) rigid⟩
-
 private theorem step_outside {n : Nat} :
     JoinCallableProposal.AssignmentTable.Outside (n := n) step := by
   intro a b i outside
@@ -1156,6 +1118,115 @@ private theorem read_empty_assignment {n : Nat} :
     JoinCallableProposal.AssignmentTable.read (n := n) ∅ = anyModel := by
   funext p i
   simp [JoinCallableProposal.AssignmentTable.read,anyModel]
+
+/-- Feed the two existing joined-call models through the same row-local
+table as the joined-record models. No range of reserved slots is enumerated. -/
+private def joinedCallableTable (scheme : Scheme) (rigid : Bool) :
+    JoinCallableProposal.AssignmentTable.Table :=
+  let rows := scheme.bounds
+  let source := JoinCallableProposal.AssignmentTable.pass ∅ step rows
+  if rigid then
+    let offered := JoinCallableProposal.AssignmentTable.pass source feedArrow rows
+    let seeded := JoinCallableProposal.AssignmentTable.pass offered JoinCallableProposal.seedCommon rows
+    let replayed := JoinCallableProposal.AssignmentTable.pass seeded JoinCallableProposal.replay rows
+    JoinCallableProposal.AssignmentTable.pass replayed feedArrow rows
+  else
+    let seeded := JoinCallableProposal.AssignmentTable.pass source JoinCallableProposal.seed rows
+    JoinCallableProposal.AssignmentTable.pass seeded JoinCallableProposal.replay rows
+
+theorem joined_callable_table_exact (s : Scheme) :
+    JoinCallableProposal.AssignmentTable.read (joinedCallableTable s false) =
+      JoinCallableProposal.propose s (sourceOrderProposal s) := by
+  simp (disch := (repeat apply JoinCallableProposal.AssignmentTable.pass_wf); exact Std.TreeMap.Raw.WF.emptyc)
+    only [joinedCallableTable,Bool.false_eq_true,ite_false,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ step_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.seed_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.replay_outside,
+      read_empty_assignment,JoinCallableProposal.propose,sourceOrderProposal]
+
+theorem rigid_callable_table_exact (s : Scheme) :
+    JoinCallableProposal.AssignmentTable.read (joinedCallableTable s true) =
+      proposeRigidJoined s := by
+  simp (disch := (repeat apply JoinCallableProposal.AssignmentTable.pass_wf); exact Std.TreeMap.Raw.WF.emptyc)
+    only [joinedCallableTable,ite_true,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ step_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ feed_arrow_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.seed_common_outside,
+      JoinCallableProposal.AssignmentTable.read_pass _ _ JoinCallableProposal.replay_outside,
+      read_empty_assignment,proposeRigidJoined,JoinCallableProposal.proposeCommon,sourceOrderProposal]
+
+/-- Try only authored joined-arrow arguments. Both assignments are checked
+against every original bound and no width or row-count test precedes them. -/
+def checksJoinedCallable (s : Scheme) : Bool :=
+  JoinCallableProposal.eligible s &&
+    (verifies s (JoinCallableProposal.AssignmentTable.read (joinedCallableTable s false)) ||
+      verifies s (JoinCallableProposal.AssignmentTable.read (joinedCallableTable s true)))
+
+private def callCheckedByPureFolds (s : Scheme) : Bool :=
+  JoinCallableProposal.eligible s &&
+    (verifies s (JoinCallableProposal.propose s (sourceOrderProposal s)) ||
+      verifies s (proposeRigidJoined s))
+
+private def previouslyOuterGatedCallable (s : Scheme) : Bool :=
+  s.parameters ≤ 128 && s.bounds.length ≤ 96 && callCheckedByPureFolds s
+
+/-- No change to the two authored candidates, at any size. -/
+theorem joined_callable_same_folds (s : Scheme) :
+    checksJoinedCallable s = callCheckedByPureFolds s := by
+  simp only [checksJoinedCallable,callCheckedByPureFolds,joined_callable_table_exact,
+    rigid_callable_table_exact]
+
+/-- The former predicate is exactly the new predicate restricted by its
+two historical numeric tests. These tests are used in the statement only. -/
+theorem joined_callable_previous_exact (s : Scheme) :
+    previouslyOuterGatedCallable s =
+      (s.parameters ≤ 128 && s.bounds.length ≤ 96 && checksJoinedCallable s) := by
+  rw [joined_callable_same_folds]
+  rfl
+
+theorem joined_callable_preserves_previous (s : Scheme)
+    (ok : previouslyOuterGatedCallable s = true) : checksJoinedCallable s = true := by
+  rw [joined_callable_previous_exact] at ok
+  exact (Bool.and_eq_true_iff.mp ok).2
+
+private def previouslyGatedJoinedCallable (s : Scheme) : Bool :=
+  s.parameters ≤ 128 && s.bounds.length ≤ 96 && JoinCallableProposal.eligible s &&
+    (verifies s (JoinCallableProposal.propose s (sourceOrderProposal s)) ||
+      (s.parameters ≤ 64 && s.bounds.length ≤ 64 && verifies s (proposeRigidJoined s)))
+
+/-- Removing the gate cannot remove a verified result. Where the old
+gate allowed both proposals their verdicts are identical. -/
+theorem rigid_join_preserves_eligible_checks (s : Scheme)
+    (slots : s.parameters ≤ 64) (rows : s.bounds.length ≤ 64) :
+    checksJoinedCallable s = previouslyGatedJoinedCallable s := by
+  have smallSlots : s.parameters ≤ 128 := Nat.le_trans slots (by decide)
+  have smallRows : s.bounds.length ≤ 96 := Nat.le_trans rows (by decide)
+  simp [joined_callable_same_folds,callCheckedByPureFolds,previouslyGatedJoinedCallable,
+    smallSlots,smallRows,slots,rows]
+
+theorem rigid_join_preserves_success (s : Scheme)
+    (old : previouslyGatedJoinedCallable s = true) : checksJoinedCallable s = true := by
+  rw [joined_callable_same_folds]
+  obtain ⟨header,checked⟩ := Bool.and_eq_true_iff.mp old
+  refine Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp header).2,?_⟩
+  rcases Bool.or_eq_true_iff.mp checked with first | second
+  · exact Bool.or_eq_true_iff.mpr (.inl first)
+  · exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mp second).2)
+
+theorem joined_callable_instance (scheme : Scheme) (yes : checksJoinedCallable scheme = true) :
+    ∃ type, scheme.Instance type := by
+  rw [joined_callable_same_folds] at yes
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).2 with roomy | rigid
+  · let a := JoinCallableProposal.propose scheme (sourceOrderProposal scheme)
+    have good : Intro.Compatible a :=
+      JoinCallableProposal.propose_compatible scheme _
+        (passes_compatible _ _ Intro.anyCompatible)
+    exact ⟨_,checked_instance scheme a good roomy⟩
+  · exact ⟨_,checked_instance scheme _ (rigid_join_compatible scheme) rigid⟩
+
+#print axioms joined_callable_same_folds
+#print axioms joined_callable_preserves_previous
+#print axioms joined_callable_instance
 
 /-- Keep only written slots and materialize after each authored row.
 The next row reads cached values instead of replaying previous passes

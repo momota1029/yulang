@@ -141,6 +141,12 @@ private theorem install_at_other_key {n : Nat} (a : Assignment n) (key i : Fin n
     install a key ty p i = a p i := by
   simp [install,outside]
 
+private theorem joined_argument_key_is_demand {n : Nat} (source : Ty (Fin n) .producer)
+    (demand : Ty (Fin n) .demand) (key : Fin n)
+    (found : joinedArgumentKey (.accepts source demand) = some key) : demand = .param key := by
+  cases source <;> cases demand <;> try simp [joinedArgumentKey] at found
+  case union.param a b k => exact congrArg Ty.param found.2
+
 private theorem install_compatible {n : Nat} (a : Assignment n) (key : Fin n)
     (value : MonoTy) (good : Intro.Compatible a) :
     Intro.Compatible (install a key value) := by
@@ -157,6 +163,22 @@ def seed {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :=
   match joinedArgumentKey b with
   | none => a
   | some i => install a i (.arrow .any .any)
+
+theorem seed_outside {n : Nat} :
+    AssignmentTable.Outside (n := n) seed := by
+  intro a b i outside
+  cases b with
+  | subtype l r => intro p; rfl
+  | accepts source demand =>
+    cases found : joinedArgumentKey (.accepts source demand) with
+    | none => intro p; simp [seed,found]
+    | some key =>
+      have form := joined_argument_key_is_demand source demand key found
+      have clear : i.val ≠ key.val := by
+        simp [AssignmentTable.rowKeys,form,GraphFreeDemand.keys] at outside
+        exact outside.2
+      intro p
+      simpa only [seed,found] using install_at_other_key a key i (.arrow .any .any) clear p
 
 private theorem seed_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (good : Intro.Compatible a) : Intro.Compatible (seed a b) := by
@@ -225,6 +247,24 @@ def seedCommon {n : Nat} (a : Assignment n) (b : Bound (Fin n)) : Assignment n :
     | .arrow d _ => install a i (.arrow d .any)
     | _ => a
   | _,_ => a
+
+theorem seed_common_outside {n : Nat} :
+    AssignmentTable.Outside (n := n) seedCommon := by
+  intro a b i outside
+  cases b with
+  | subtype l r => intro p; rfl
+  | accepts source demand =>
+    cases found : joinedArgumentKey (.accepts source demand) with
+    | none => intro p; simp [seedCommon,found]
+    | some key =>
+      have form := joined_argument_key_is_demand source demand key found
+      have clear : i.val ≠ key.val := by
+        simp [AssignmentTable.rowKeys,form,GraphFreeDemand.keys] at outside
+        exact outside.2
+      unfold seedCommon
+      simp only [found]
+      cases ArrowUnion.prepare (source.subst a) <;> intro p <;>
+        first | rfl | exact install_at_other_key _ _ _ _ clear _
 
 private theorem seed_common_compatible {n : Nat} (a : Assignment n) (b : Bound (Fin n))
     (valid : Intro.Compatible a) : Intro.Compatible (seedCommon a b) := by
@@ -511,8 +551,8 @@ Packet width and row count are not evidence against trying them. -/
 def eligibleRecord (s : Scheme) : Bool :=
   s.bounds.any (fun bound => (joinedRecordKey bound).isSome)
 
+/-- The shape test is about the written union, not packet dimensions. -/
 def eligible (s : Scheme) : Bool :=
-  s.parameters ≤ 128 && s.bounds.length ≤ 96 &&
     s.bounds.any (fun edge => (joinedArgumentKey edge).isSome)
 
 end Yulang.Goal.JoinCallableProposal

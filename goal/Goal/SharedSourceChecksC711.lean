@@ -68,27 +68,77 @@ theorem every_double_read_is_typed (n : Nat) :
 
 #guard shared 65
 
+private theorem mixed_of_checked_emission (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (yes : LexicalWitness.hasWitness s = true) :
+    MixedMono.runLexical env (.lam body) = some s := by
+  cases got : MixedMono.emit (n := MixedMono.bodyWidth env (.lam body))
+      env (MixedMono.bank env (.lam body)) [] 0 (.lam body) with
+  | none => simp [raw,got] at emitted
+  | some packet =>
+    have good : packet.needs = [] ∧
+        (⟨MixedMono.bodyWidth env (.lam body),packet.bounds,packet.body⟩ : Scheme) = s := by
+      simpa [raw,got] using emitted
+    simp [MixedMono.runLexical,got,good.1,good.2,yes]
+
+private theorem checked_emission_reaches_public (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (yes : LexicalWitness.hasWitness s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result := by
+  obtain ⟨out,checked⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda _ _ _
+    (mixed_of_checked_emission env body s emitted yes)
+  cases init : Impl.inferFast env (.lam body) with
+  | ok previous => exact ⟨previous,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init])⟩
+  | error why => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init,checked])⟩
+
 theorem checked_emission_reaches_public_lambda_unbounded (env : Env) (body : Expr) (s : Scheme)
     (emitted : raw env (.lam body) = some s)
     (passed : SharedInferenceWitness.coalesces s = true) :
     ∃ result, Impl.infer env (.lam body) = .ok result := by
   have guard : LexicalWitness.checksSharedProjection s = true := passed
-  have mixed : MixedMono.runLexical env (.lam body) = some s := by
-    cases got : MixedMono.emit (n := MixedMono.bodyWidth env (.lam body))
-        env (MixedMono.bank env (.lam body)) [] 0 (.lam body) with
-    | none => simp [raw,got] at emitted
-    | some packet =>
-      have good : packet.needs = [] ∧
-          (⟨MixedMono.bodyWidth env (.lam body),packet.bounds,packet.body⟩ : Scheme) = s := by
-        simpa [raw,got] using emitted
-      have yes : LexicalWitness.hasWitness s = true := by
-        apply LexicalWitness.legacy_acceptance_preserved
-        simp [LexicalWitness.previousCandidateOrder,guard]
-      simp [MixedMono.runLexical,got,good.1,good.2,yes]
-  obtain ⟨out,checked⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda _ _ _ mixed
-  cases init : Impl.inferFast env (.lam body) with
-  | ok previous => exact ⟨previous,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init])⟩
-  | error why => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,init,checked])⟩
+  exact checked_emission_reaches_public env body s emitted
+    (LexicalWitness.legacy_acceptance_preserved s
+      (by simp [LexicalWitness.previousCandidateOrder,guard]))
+
+private theorem joined_call_enters_witness (s : Scheme)
+    (passed : LexicalWitness.checksJoinedCallable s = true) :
+    LexicalWitness.hasWitness s = true :=
+  LexicalWitness.legacy_acceptance_preserved s
+    (by simp [LexicalWitness.previousCandidateOrder,passed])
+
+/-- A verified joined-call assignment on the actual mixed lambda emission,
+with no width or row cap, suffices for success at the fixed public entry.
+The result is the actual return, not one of the candidate assignments. -/
+theorem joined_call_emission_covers_public_lambda (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : LexicalWitness.checksJoinedCallable s = true) :
+    ∃ result, Impl.infer env (.lam body) = .ok result ∧
+      (∃ ty, result.Instance ty) ∧
+      (∀ ty, result.Instance ty → Typing env (.lam body) ty) ∧
+      (∀ ty, Typing env (.lam body) ty → ∃ u, result.Instance u ∧ Subtype u ty) := by
+  obtain ⟨result,ok⟩ := checked_emission_reaches_public env body s emitted
+    (joined_call_enters_witness s passed)
+  obtain ⟨live,sound⟩ := Impl.implemented_returns_are_sound _ _ _ ok
+  exact ⟨result,ok,live,sound,ApplyPrincipal.returned_is_principal _ _ _ ok⟩
+
+/-- If the two earlier paths give no result, the public result is exactly
+the mixed emission with all its rows, not a replacement model or a normalized
+packet. This is an equality at the public entry, not just an existence proof. -/
+theorem joined_call_emission_retains_packet (env : Env) (body : Expr) (s : Scheme)
+    (emitted : raw env (.lam body) = some s)
+    (passed : LexicalWitness.checksJoinedCallable s = true)
+    (fast : Impl.inferFast env (.lam body) = .error .untypable)
+    (prior : LexicalWitness.run env (.lam body) = none) :
+    Impl.infer env (.lam body) = .ok s := by
+  have mixed := mixed_of_checked_emission env body s emitted (joined_call_enters_witness s passed)
+  have proj := MixedMono.inspectLexical_projection env (.lam body)
+  cases h : MixedMono.inspectLexical env (.lam body) <;> simp_all [MixedMono.SourceVerdict.scheme?]
+  case inferred result =>
+    apply Impl.keepBase
+    simp [Impl.inferBase,fast,AliasRoutes.certifiedLexical,prior,h]
+
+#print axioms joined_call_emission_covers_public_lambda
+#print axioms joined_call_emission_retains_packet
 
 /-- The historical in-range implication is retained for its callers. -/
 theorem checked_emission_reaches_public_lambda (env : Env) (body : Expr) (s : Scheme)
