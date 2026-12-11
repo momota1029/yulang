@@ -3,10 +3,10 @@
 cycle: 772
 status: running
 started: 2026-12-11T19:30:00Z
-updated: 2026-12-11T19:40:00.001Z
-elapsed_min: 10.00
-activity: 既存文法から外れた実入力を分け、外側から見えない型の食い違いを有限の観測経路で判定する補題を検証中。
+updated: 2026-12-11T19:50:00.301Z
+elapsed_min: 20.01
+activity: 20分：実際の公開推論で使う制約の構文的な受理言語を広げ、読めない場合の内側の矛盾を先に判定。固定2,818件一致。
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c760-replay/clean
 last_local_commit: none
 last_verified_code_commit: f601f57b812df900e501079d78a66a6cf9a8aacb
-resume_hint: 固定のMain/Specを維持。途中コードは厳格検証後にのみ反映。
+resume_hint: 2ファイルの照合を保持。値束縛に対する帰納ステップを検証する。

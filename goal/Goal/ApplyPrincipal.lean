@@ -1184,15 +1184,12 @@ theorem accepted_bounded_language_succeeds (s : Scheme)
       · exact LexicalWitness.decided_original _ true direct
 
 
-/-- For a syntactically plain mixed lambda the emitter cannot fail to
-produce the packet of a declarative typing. Its only remaining
-hypothesis is admission to the proved written constraint language;
-neither an emitted model nor a checked candidate is supplied. -/
-theorem complete_mixed_lambda_on_output_language (env : Env) (body : Expr)
+private theorem complete_mixed_lambda_from_model_policy (env : Env) (body : Expr)
     (form : MixedMono.Plain env [] (.lam body))
-    (language : ∀ p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)),
+    (policy : ∀ p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)),
       MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p →
-      AcceptedBoundedLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩)
+      let s : Scheme := ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩
+      (∃ t, s.Instance t) → LexicalWitness.hasWitness s = true)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
     ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
@@ -1200,7 +1197,7 @@ theorem complete_mixed_lambda_on_output_language (env : Env) (body : Expr)
   obtain ⟨pack,v,read,closed,member,_⟩ :=
     MixedMono.typed_plain_has_ground_model env src target form typed
   let packet : Scheme := ⟨MixedMono.bodyWidth env src,pack.bounds,pack.body⟩
-  have ready := accepted_bounded_language_succeeds packet (language pack read) ⟨v,member⟩
+  have ready : LexicalWitness.hasWitness packet = true := policy pack read ⟨v,member⟩
   have mixed : MixedMono.runLexical env src = some packet := by
     simp [MixedMono.runLexical,read,closed,packet,ready]
   obtain ⟨lexical,got⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda env body packet mixed
@@ -1214,7 +1211,57 @@ theorem complete_mixed_lambda_on_output_language (env : Env) (body : Expr)
   obtain ⟨u,one,lower⟩ := returned_is_principal _ _ _ hit target typed
   exact ⟨actual,u,hit,one,lower⟩
 
+/-- For a syntactically plain mixed lambda the emitter cannot fail to
+produce the packet of a declarative typing. Its only remaining
+hypothesis is admission to the proved written constraint language;
+neither an emitted model nor a checked candidate is supplied. -/
+theorem complete_mixed_lambda_on_output_language (env : Env) (body : Expr)
+    (form : MixedMono.Plain env [] (.lam body))
+    (language : ∀ p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)),
+      MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p →
+      AcceptedBoundedLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩)
+    (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_from_model_policy env body form _ target typed
+  intro p emitted
+  exact accepted_bounded_language_succeeds _ (language p emitted)
+
 #print axioms complete_mixed_lambda_on_output_language
+
+/-- Accept either the established output language or the existing signed
+closure's syntactic admission. No successful emitted assignment or
+solver outcome occurs in this hypothesis. -/
+def AdmittedWrittenLanguage (s : Scheme) : Prop :=
+  AcceptedBoundedLanguage s ∨ ConstraintLanguage.signedWrittenGrammar s = true
+
+theorem admitted_written_language_succeeds (s : Scheme)
+    (admitted : AdmittedWrittenLanguage s) (model : ∃ t, s.Instance t) :
+    LexicalWitness.hasWitness s = true := by
+  rcases admitted with known | signed
+  · exact accepted_bounded_language_succeeds s known model
+  · obtain ⟨b,h⟩ := Option.isSome_iff_exists.mp
+      (ConstraintLanguage.signed_written_grammar_decides s signed)
+    have yes : b = true := (ConstraintLanguage.check_written_output_graph_exact s _ h).mpr model
+    rw [yes] at h
+    exact (LexicalWitness.decided_common s true h).2
+
+/-- The principal instance is from the actual public return, not from
+the temporary relay graph or the candidate used to check its constraints. -/
+theorem complete_mixed_lambda_on_written_language (env : Env) (body : Expr)
+    (form : MixedMono.Plain env [] (.lam body))
+    (language : ∀ p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)),
+      MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p →
+      AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩)
+    (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_from_model_policy env body form _ target typed
+  intro p emitted
+  exact admitted_written_language_succeeds _ (language p emitted)
+
+#print axioms admitted_written_language_succeeds
+#print axioms complete_mixed_lambda_on_written_language
 
 /-- When the chosen mixed-scope program belongs to a proved constraint
 language, the actual infer entry succeeds for a declarative type. No

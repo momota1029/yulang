@@ -18503,6 +18503,257 @@ theorem no_acceptance {n : Nat} (p : Ty (Fin n) .producer) (d : Ty (Fin n) .dema
   have failed := (constant_exact p a q false (beq_iff_eq.mp pNo)).mp (typing 0 _ tested)
   contradiction
 
+/-- A depth-zero observation along written output and first-visible field
+paths. Calls never force a choice of a value of the formal type. -/
+inductive PathTest where
+  | root (kind : Test)
+  | trivial
+  | field (label : Nat) (payload : PathTest)
+  | output (result : PathTest)
+
+def PathTest.probe : PathTest → Probe
+  | .root t => observation t
+  | .trivial => .trivial
+  | .field l rest => .field l rest.probe
+  | .output rest => .call .never rest.probe
+
+private def knownAnd : Option Bool → Option Bool → Option Bool
+  | some false, _ | _, some false => some false
+  | some true, some true => some true
+  | _, _ => none
+
+private def knownOr : Option Bool → Option Bool → Option Bool
+  | some true, _ | _, some true => some true
+  | some false, some false => some false
+  | _, _ => none
+
+private theorem known_and_exact (l r : Option Bool) (a b : Prop) (v : Bool)
+    (left : ∀ w, l = some w → (a ↔ w = true))
+    (right : ∀ w, r = some w → (b ↔ w = true))
+    (read : knownAnd l r = some v) :
+    (a ∧ b) ↔ v = true := by
+  cases l with
+  | none =>
+    cases r with
+    | none => cases read
+    | some y => cases y <;> simp_all [knownAnd]
+  | some x =>
+    cases x
+    all_goals
+      cases r with
+      | none => simp_all [knownAnd]
+      | some y => cases y <;> simp_all [knownAnd]
+
+private theorem known_or_exact (l r : Option Bool) (a b : Prop) (v : Bool)
+    (left : ∀ w, l = some w → (a ↔ w = true))
+    (right : ∀ w, r = some w → (b ↔ w = true))
+    (read : knownOr l r = some v) :
+    (a ∨ b) ↔ v = true := by
+  cases l with
+  | none =>
+    cases r with
+    | none => cases read
+    | some y => cases y <;> simp_all [knownOr]
+  | some x =>
+    cases x
+    all_goals
+      cases r with
+      | none => simp_all [knownOr]
+      | some y => cases y <;> simp_all [knownOr]
+
+mutual
+  def pathConstant {n : Nat} {p : Polarity} : Ty (Fin n) p → PathTest → Option Bool
+    | _, .trivial => some true
+    | .union x y, q => knownAnd (pathConstant x q) (pathConstant y q)
+    | .inter x y, q => knownOr (pathConstant x q) (pathConstant y q)
+    | t, .root q => constant t q
+    | .never, _ => some true
+    | .param _, _ => none
+    | .arrow _ t, .output q => pathConstant t q
+    | .record fs, .field l q => fieldPathConstant fs l q
+    | _, _ => some false
+  termination_by structural t _ => t
+
+  def fieldPathConstant {n : Nat} {p : Polarity} : RecordTy (Fin n) p → Nat → PathTest → Option Bool
+    | .nil, _, _ => some false
+    | .cons l t ts, k, q => if l = k then pathConstant t q else fieldPathConstant ts k q
+  termination_by structural fs _ _ => fs
+end
+
+theorem path_constant_exact {n : Nat} {p : Polarity} (t : Ty (Fin n) p)
+    (a : Assignment n) (q : PathTest) (b : Bool) (read : pathConstant t q = some b) :
+    Probe.holdsAt CastTable.empty 0 (t.subst a) q.probe ↔ b = true := by
+  revert a q b
+  apply Ty.rec (t := t)
+    (motive_1 := fun _ t => ∀ (a : Assignment n) (q : PathTest) (b : Bool),
+      pathConstant t q = some b →
+      (Probe.holdsAt CastTable.empty 0 (t.subst a) q.probe ↔ b = true))
+    (motive_2 := fun _ fs => ∀ (a : Assignment n) (l : Nat) (q : PathTest) (b : Bool),
+      fieldPathConstant fs l q = some b →
+      ((∃ t, CastExtension.fieldAt (fs.subst a) l = some t ∧
+        Probe.holdsAt CastTable.empty 0 t q.probe) ↔ b = true))
+  case union =>
+    intro x y ix iy a q b read
+    cases q with
+    | trivial =>
+      have h : true = b := Option.some.inj read
+      subst b
+      exact ⟨fun _ => rfl,fun _ => CastExtension.triv _ _ _⟩
+    | root test =>
+      have out := known_and_exact _ _ _ _ b
+        (ix a (.root test)) (iy a (.root test)) read
+      cases test <;> exact out
+    | field l q =>
+      exact known_and_exact _ _ _ _ b (ix a (.field l q)) (iy a (.field l q)) read
+    | output q =>
+      exact known_and_exact _ _ _ _ b (ix a (.output q)) (iy a (.output q)) read
+  case inter =>
+    intro x y ix iy a q b read
+    cases q with
+    | trivial =>
+      have h : true = b := Option.some.inj read
+      subst b
+      exact ⟨fun _ => rfl,fun _ => CastExtension.triv _ _ _⟩
+    | root test =>
+      have out := known_or_exact _ _ _ _ b
+        (ix a (.root test)) (iy a (.root test)) read
+      cases test <;> exact out
+    | field l q =>
+      exact known_or_exact _ _ _ _ b (ix a (.field l q)) (iy a (.field l q)) read
+    | output q =>
+      exact known_or_exact _ _ _ _ b (ix a (.output q)) (iy a (.output q)) read
+  case arrow =>
+      intro p u t iu it a q b read
+      cases q with
+      | root test => exact constant_exact _ _ _ _ read
+      | trivial =>
+        have h : true = b := Option.some.inj read
+        subst b
+        exact ⟨fun _ => rfl,fun _ => CastExtension.triv _ _ _⟩
+      | field l q =>
+        have h : false = b := Option.some.inj read
+        subst b
+        exact ⟨fun h => False.elim h, fun h => False.elim (Bool.false_ne_true h)⟩
+      | output q =>
+        have th := it a q b read
+        simpa only [Ty.subst,PathTest.probe,Probe.holdsAt,Probe.step,true_and] using th
+  case record =>
+      intro p fs ih a q b read
+      cases q with
+      | root test => exact constant_exact _ _ _ _ read
+      | trivial =>
+        have h : true = b := Option.some.inj read
+        subst b
+        exact ⟨fun _ => rfl,fun _ => CastExtension.triv _ _ _⟩
+      | field l q =>
+        rw [Ty.subst,PathTest.probe,CastExtension.holds_field]
+        exact ih a l q b read
+      | output q =>
+        have h : false = b := Option.some.inj read
+        subst b
+        exact ⟨fun h => False.elim h, fun h => False.elim (Bool.false_ne_true h)⟩
+  case never =>
+      intro p a q b read
+      cases q with
+      | root test => exact constant_exact _ _ _ _ read
+      | _ =>
+        have h : true = b := Option.some.inj read
+        subst b
+        exact ⟨fun _ => rfl,fun _ => FunctionOrder.neverProbe _ _ _⟩
+  case param =>
+      intro p i a q b read
+      cases q with
+      | root test => exact constant_exact _ _ _ _ read
+      | trivial =>
+        have h : true = b := Option.some.inj read
+        subst b
+        exact ⟨fun _ => rfl,fun _ => CastExtension.triv _ _ _⟩
+      | _ => cases read
+  case nil =>
+    intro p a l q b read
+    have h : false = b := Option.some.inj read
+    subst b
+    simp [RecordTy.subst,CastExtension.fieldAt]
+  case cons =>
+    intro p k t ts it ih a l q b read
+    by_cases eq : k = l
+    · have seen := it a q b (by simpa [fieldPathConstant,eq] using read)
+      simpa [RecordTy.subst,CastExtension.fieldAt,eq] using seen
+    · have seen := ih a l q b (by simpa [fieldPathConstant,eq] using read)
+      simpa [RecordTy.subst,CastExtension.fieldAt,eq] using seen
+  all_goals
+      first | (intro p a q b read; guard_hyp q : PathTest) | intro p family a q b read
+      cases q with
+      | root test => exact constant_exact _ _ _ _ read
+      | trivial =>
+        have h : true = b := Option.some.inj read
+        subst b
+        exact ⟨fun _ => rfl,fun _ => CastExtension.triv _ _ _⟩
+      | _ =>
+        have h : false = b := Option.some.inj read
+        subst b
+        exact ⟨fun h => False.elim h, fun h => False.elim (Bool.false_ne_true h)⟩
+
+private def rootTests : List PathTest :=
+  [.trivial,.root .int,.root .bool,.root .unit,.root .records,.root .callable]
+
+mutual
+  private def writtenTests {n : Nat} {p : Polarity} : Ty (Fin n) p → List PathTest
+    | .nominal family => .root (.nominal family) :: rootTests
+    | .arrow _ result => rootTests ++ (writtenTests result).map .output
+    | .record rows => rootTests ++ writtenFields rows
+    | .union x y => writtenTests x ++ writtenTests y
+    | .inter x y => writtenTests x ++ writtenTests y
+    | _ => rootTests
+  termination_by structural t => t
+
+  private def writtenFields {n : Nat} {p : Polarity} : RecordTy (Fin n) p → List PathTest
+    | .nil => []
+    | .cons l t tail => (writtenTests t).map (.field l) ++ writtenFields tail
+  termination_by structural rows => rows
+end
+
+private def innerTest : PathTest → Bool
+  | .field .. | .output .. => true
+  | _ => false
+
+def nestedClash {n : Nat} {q : Polarity}
+    (p : Ty (Fin n) .producer) (d : Ty (Fin n) q) : Bool :=
+  (writtenTests p ++ writtenTests d).any fun path =>
+    innerTest path && (pathConstant p path == some false) && (pathConstant d path == some true)
+
+theorem nested_clash_separates {n : Nat} {q : Polarity}
+    (p : Ty (Fin n) .producer) (d : Ty (Fin n) q) (a : Assignment n)
+    (hit : nestedClash p d = true) :
+    ∃ test, Probe.holdsAt CastTable.empty 0 (d.subst a) test ∧
+      ¬ Probe.holdsAt CastTable.empty 0 (p.subst a) test := by
+  obtain ⟨path,_,both⟩ := List.any_eq_true.mp hit
+  obtain ⟨left,yes⟩ := Bool.and_eq_true_iff.mp both
+  have no := (Bool.and_eq_true_iff.mp left).2
+  exact ⟨path.probe,(path_constant_exact d a path true (beq_iff_eq.mp yes)).mpr rfl,
+    fun h => Bool.false_ne_true ((path_constant_exact p a path false (beq_iff_eq.mp no)).mp h)⟩
+
+private def nestedBound {n : Nat} : Bound (Fin n) → Bool
+  | .accepts p d => nestedClash p d
+  | .subtype p d => nestedClash p d
+
+def packetNestedClash (s : Scheme) : Bool := s.bounds.any nestedBound
+
+theorem packet_nested_clash_refutes (s : Scheme) (hit : packetNestedClash s = true) :
+    ¬ ∃ t, s.Instance t := by
+  rintro ⟨t,a,coherent,valid,output⟩
+  obtain ⟨row,mem,clash⟩ := List.any_eq_true.mp hit
+  cases row with
+  | accepts p d =>
+    obtain ⟨q,yes,no⟩ := nested_clash_separates p d a clash
+    exact no (valid _ mem 0 q yes)
+  | subtype p d =>
+    obtain ⟨q,yes,no⟩ := nested_clash_separates p d a clash
+    exact no (subtype_keeps_empty_observations (valid _ mem) 0 q yes)
+
+#print axioms path_constant_exact
+#print axioms packet_nested_clash_refutes
+
 end RootProbe
 
 
@@ -20231,6 +20482,30 @@ theorem outcome_spec {n : Nat} (fs : List (Fact n)) (answer : Option (Assignment
         exact ok (Bool.and_eq_true_iff.mpr ⟨fixed,(Lower.check_exact net _ native).mpr ⟨a,model,conditions⟩⟩)
     · rw [ite_eq_right native] at arrived
       contradiction
+
+/-- Admission to the finite signed saturation language depends on the
+written rows and their finite closure, not on the existence of a model. -/
+def writtenGrammar {n : Nat} (rows : List (Fact n)) : Bool :=
+  (prepare rows).any (fun done => Lower.nativeOnly (graph done))
+
+theorem written_grammar_decides {n : Nat} (rows : List (Fact n))
+    (admitted : writtenGrammar rows = true) : (outcome rows).isSome = true := by
+  cases hit : prepare rows with
+  | none => simp [writtenGrammar,hit] at admitted
+  | some done =>
+    have native : Lower.nativeOnly (graph done) = true := by
+      simpa [writtenGrammar,hit] using admitted
+    unfold outcome
+    rw [hit]
+    change (if Lower.nativeOnly (graph done) then
+        if fixedOkay (lowerBase (rowsNative done)) &&
+            Lower.check (graph done) ((rowsNative done).filterMap lowerSide)
+        then some (some (Lower.construct (graph done))) else some none
+        else none).isSome = true
+    simp only [native,ite_true]
+    split <;> rfl
+
+#print axioms written_grammar_decides
 
 end DomainSaturation
 
@@ -22157,6 +22432,88 @@ theorem decide_direct_exact (s : Scheme) (answer : Bool) (read : decideDirect s 
 #print axioms decide_direct_exact
 #print axioms decide_facts_exact
 
+private theorem orElse_defined (a : Option Bool) (b : Unit → Option Bool)
+    (h : a.isSome = true ∨ (b ()).isSome = true) :
+    (a.orElse b).isSome = true := by
+  cases a with
+  | none => simpa using h
+  | some v => rfl
+
+private def flatWrittenGrammar {n : Nat} (rows : List (Fact n)) : Bool :=
+  (readLowerRows rows).any (fun parsed => Lower.nativeOnly (network (lowerBase parsed))) ||
+    (readFacts rows).isSome
+
+private theorem flat_written_grammar_decides {n : Nat} (rows : List (Fact n))
+    (admitted : flatWrittenGrammar rows = true) :
+    (decideFlat rows).isSome = true := by
+  apply orElse_defined
+  rcases Bool.or_eq_true_iff.mp admitted with first | second
+  · left
+    cases ready : readLowerRows rows with
+    | none => simp [ready] at first
+    | some parsed =>
+      have native : Lower.nativeOnly (network (lowerBase parsed)) = true := by
+        simpa [ready] using first
+      simp [decideLowerFacts,ready,native]
+  · right
+    cases ready : readFacts rows with
+    | none => simp [ready] at second
+    | some read => simp [decideFacts,ready]
+
+private def preparedWrittenGrammar {n : Nat} (rows : List (Fact n)) : Bool :=
+  flatWrittenGrammar rows || DomainSaturation.writtenGrammar rows
+
+private theorem prepared_written_grammar_decides {n : Nat} (rows : List (Fact n))
+    (admitted : preparedWrittenGrammar rows = true) :
+    (decidePreparedDomains rows).isSome = true := by
+  apply orElse_defined
+  rcases Bool.or_eq_true_iff.mp admitted with first | second
+  · left
+    obtain ⟨v,yes⟩ := Option.isSome_iff_exists.mp (flat_written_grammar_decides rows first)
+    have loop : decideLoop rows = some v := by rw [decideLoop,yes]
+    rw [solveDomains,loop]
+    rfl
+  · right
+    simpa using DomainSaturation.written_grammar_decides rows second
+
+private def relayWrittenGrammar {n : Nat} (rows : List (Fact n)) : Bool :=
+  preparedWrittenGrammar rows || preparedWrittenGrammar ((relayReduce rows).1.flatMap expand)
+
+private theorem relay_written_grammar_decides {n : Nat} (rows : List (Fact n))
+    (admitted : relayWrittenGrammar rows = true) :
+    (decideRelayDomains rows).isSome = true := by
+  apply orElse_defined
+  rcases Bool.or_eq_true_iff.mp admitted with first | second
+  · exact Or.inl (prepared_written_grammar_decides rows first)
+  · exact Or.inr (prepared_written_grammar_decides _ second)
+
+/-- Syntactic admission to a previously certified signed graph, before
+the solver's final check. It includes the same direct, relay-reduced,
+and simultaneous finite closures as the existing implementation. -/
+def directWrittenGrammar (s : Scheme) : Bool :=
+  let rows := (facts s).flatMap expand
+  relayWrittenGrammar (BottomCut.kept rows) || relayWrittenGrammar (extremeRows rows)
+
+theorem direct_written_grammar_decides (s : Scheme) (admitted : directWrittenGrammar s = true) :
+    (decideDirect s).isSome = true := by
+  apply orElse_defined
+  rcases Bool.or_eq_true_iff.mp admitted with first | second
+  · exact Or.inl (relay_written_grammar_decides _ first)
+  · exact Or.inr (relay_written_grammar_decides _ second)
+
+def mixedWrittenGrammar (s : Scheme) : Bool :=
+  let rows := (facts s).flatMap expand
+  mixedMakesProgress rows && flatWrittenGrammar (mixedExtremeRows rows)
+
+theorem mixed_written_grammar_decides (s : Scheme) (admitted : mixedWrittenGrammar s = true) :
+    (decideMixedDirect s).isSome = true := by
+  obtain ⟨cut,flat⟩ := Bool.and_eq_true_iff.mp admitted
+  simpa only [decideMixedDirect,decideMixedFacts,decideMixed,cut,ite_true] using
+    flat_written_grammar_decides _ flat
+
+#print axioms direct_written_grammar_decides
+#print axioms mixed_written_grammar_decides
+
 end SignedPressure
 
 /-- Return to the same checked graph language after elimination. Only
@@ -22325,12 +22682,28 @@ private theorem signed_output_decision_exact (s : Scheme) (answer : Bool)
 #print axioms relayExistenceGraph
 #print axioms decide_relay_existence_exact
 
+/-- A finite syntactic contradiction can be certified even when the
+rest of the packet has no readable exact graph. -/
+def writtenPathClash (s prepared : Scheme) : Bool :=
+  SignedPressure.RootProbe.packetNestedClash s ||
+    SignedPressure.RootProbe.packetNestedClash prepared
+
+theorem written_path_clash_refutes (s : Scheme)
+    (hit : writtenPathClash s (prepareOutputDecision s) = true) :
+    ¬ ∃ t, s.Instance t := by
+  rcases Bool.or_eq_true_iff.mp hit with raw | prepared
+  · exact SignedPressure.RootProbe.packet_nested_clash_refutes s raw
+  · intro model
+    exact SignedPressure.RootProbe.packet_nested_clash_refutes _ prepared
+      ((prepare_output_decision_exact s).mpr model)
+
 private def resolveWrittenOutput {n : Nat} (s prepared : Scheme) : Option (OutputNetwork n) → Option Bool
   | some g => some (checkOutputNetwork g)
   | none =>
-    match signedOutputDecision s prepared with
-    | some verdict => some verdict
-    | none => if detectsSaturatedClash s then some false else SignedPressure.decideMixedDirect prepared
+    if writtenPathClash s prepared then some false else
+      match signedOutputDecision s prepared with
+      | some verdict => some verdict
+      | none => if detectsSaturatedClash s then some false else SignedPressure.decideMixedDirect prepared
 
 /-- Read the residual into a constructive common graph. Direct signed
 bounds use the shared pressure closure; any remaining opaque structure
@@ -22355,22 +22728,28 @@ private theorem check_written_output_core_exact (s : Scheme) (answer : Bool)
     answer = true ↔ ∃ t, s.Instance t := by
   cases h : readOutputNetwork (prepareOutputDecision s) with
   | none =>
-    cases signed : signedOutputDecision s (prepareOutputDecision s) with
-    | some v =>
-      have eq : v = answer := by
-        simpa [checkWrittenOutputCore,resolveWrittenOutput,h,signed] using read
-      rw [← eq]
-      exact signed_output_decision_exact _ _ signed
-    | none =>
-      by_cases clash : detectsSaturatedClash s = true
-      · have eq : answer = false := by
-          simpa [checkWrittenOutputCore,resolveWrittenOutput,h,signed,clash] using read.symm
-        subst answer
-        exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
-          fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
-      · have known : SignedPressure.decideMixedDirect (prepareOutputDecision s) = some answer := by
-          simpa [checkWrittenOutputCore,resolveWrittenOutput,h,signed,clash] using read
-        exact (SignedPressure.decide_mixed_direct_exact _ _ known).trans (prepare_output_decision_exact s)
+    by_cases written : writtenPathClash s (prepareOutputDecision s) = true
+    · have eq : answer = false := by
+        simpa [checkWrittenOutputCore, resolveWrittenOutput,h,written] using read.symm
+      subst answer
+      exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
+        fun model => False.elim (written_path_clash_refutes s written model)⟩
+    · cases signed : signedOutputDecision s (prepareOutputDecision s) with
+      | some v =>
+        have eq : v = answer := by
+          simpa [checkWrittenOutputCore,resolveWrittenOutput,h,written,signed] using read
+        rw [← eq]
+        exact signed_output_decision_exact _ _ signed
+      | none =>
+        by_cases clash : detectsSaturatedClash s = true
+        · have eq : answer = false := by
+            simpa [checkWrittenOutputCore,resolveWrittenOutput,h,written,signed,clash] using read.symm
+          subst answer
+          exact ⟨fun yes => False.elim (Bool.false_ne_true yes),
+            fun model => False.elim (detects_saturated_clash_sound s clash model)⟩
+        · have known : SignedPressure.decideMixedDirect (prepareOutputDecision s) = some answer := by
+            simpa [checkWrittenOutputCore,resolveWrittenOutput,h,written,signed,clash] using read
+          exact (SignedPressure.decide_mixed_direct_exact _ _ known).trans (prepare_output_decision_exact s)
   | some g =>
     have eq : checkOutputNetwork g = answer := by simpa [checkWrittenOutputCore,resolveWrittenOutput,h] using read
     rw [← eq,check_output_network_exact g (prepareOutputDecision s).body]
@@ -22431,6 +22810,50 @@ theorem check_written_output_graph_covers_canonical (s : Scheme) (b : Bool)
       (canonical_outputs_exact s b got).symm
     have same := Bool.eq_iff_iff.mpr equiv
     simp [same]
+
+/-- More than the direct output reader is syntactically decidable. This
+predicate reads the admissible packets without running their final
+satisfiability checks, including the already certified signed relays. -/
+def signedWrittenGrammar (s : Scheme) : Bool :=
+  let p := prepareOutputDecision s
+  SignedPressure.directWrittenGrammar p ||
+    SignedPressure.directWrittenGrammar s ||
+    SignedPressure.mixedWrittenGrammar p
+
+theorem signed_written_grammar_decides (s : Scheme) (admitted : signedWrittenGrammar s = true) :
+    (checkWrittenOutputGraph s).isSome = true := by
+  suffices core : (checkWrittenOutputCore s).isSome = true by
+    obtain ⟨v,seen⟩ := Option.isSome_iff_exists.mp core
+    change ((checkWrittenOutputCore s).orElse
+      (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s)).isSome = true
+    simp [seen]
+  let p := prepareOutputDecision s
+  cases prior : readOutputNetwork p with
+  | some g => simp [checkWrittenOutputCore,p,prior,resolveWrittenOutput]
+  | none =>
+    change (resolveWrittenOutput s p (readOutputNetwork p)).isSome = true
+    simp only [prior,resolveWrittenOutput]
+    by_cases path : writtenPathClash s p = true
+    · simp [path]
+    · simp only [path]
+      rcases Bool.or_eq_true_iff.mp admitted with first | mixed
+      · rcases Bool.or_eq_true_iff.mp first with prepared | written
+        · obtain ⟨v,seen⟩ := Option.isSome_iff_exists.mp
+            (SignedPressure.direct_written_grammar_decides p prepared)
+          simp [signedOutputDecision,seen]
+        · obtain ⟨v,seen⟩ := Option.isSome_iff_exists.mp
+            (SignedPressure.direct_written_grammar_decides s written)
+          cases direct : SignedPressure.decideDirect p with
+          | some v => simp [signedOutputDecision,direct]
+          | none => simp [signedOutputDecision,direct,SignedPressure.decide,seen]
+      · cases first : signedOutputDecision s p with
+        | some v => rfl
+        | none =>
+          by_cases clash : detectsSaturatedClash s = true
+          · simp [clash]
+          · simpa [clash] using SignedPressure.mixed_written_grammar_decides p mixed
+
+#print axioms signed_written_grammar_decides
 
 #print axioms check_written_output_graph_covers_canonical
 
