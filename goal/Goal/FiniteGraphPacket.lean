@@ -8416,12 +8416,25 @@ private def componentCheck (s : Scheme) (keys : Vector Nat s.parameters) (bad : 
 private def componentPacket (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
     (tag : Nat) : Scheme := ⟨s.parameters,componentRows s keys bad tag,.any⟩
 
-/-- Readable components are decided by the existing exact finite scan.
-Unrecognized rows still retain the former candidate validator: a failed
-guess is not a declaration of unsatisfiability. -/
+/-- The two existing exact scans recognize different written rows.
+A component without calls can use the labelled-record scan even when an
+unrelated component prevented reading the whole packet at once. -/
+private def exactComponent (s : Scheme) : Option Bool :=
+  (checkFixedOutputs s).orElse (fun _ => check s)
+
+private theorem exact_component_answer (s : Scheme) (v : Bool)
+    (read : exactComponent s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  cases calls : checkFixedOutputs s with
+  | none => exact check_exact s v (by simpa [exactComponent,calls] using read)
+  | some answer => exact check_fixed_outputs_exact s v (by simpa [exactComponent,calls] using read)
+
+/-- A readable cyclic component uses the call or record scan, not a
+uniform finite witness depth. Unrecognized rows still retain the former
+candidate validator; failure there is not a proof of no model. -/
 private def componentSolved (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat)
     (tag : Nat) : Bool :=
-  match checkFixedOutputs (componentPacket s keys bad tag) with
+  match exactComponent (componentPacket s keys bad tag) with
   | some answer => answer
   | none => (chooseUncertified (componentCheck s keys bad tag)).isSome
 
@@ -8435,10 +8448,10 @@ private theorem component_solved_model (s : Scheme) (keys : Vector Nat s.paramet
     ∃ a : Lexical.Assignment s.parameters, Intro.Compatible a ∧
       ∀ b ∈ componentRows s keys bad tag, Apply.Holds a b := by
   have witness : ∃ t, (componentPacket s keys bad tag).Instance t := by
-    cases decided : checkFixedOutputs (componentPacket s keys bad tag) with
+    cases decided : exactComponent (componentPacket s keys bad tag) with
     | some answer =>
       have success : answer = true := by simpa [componentSolved,decided] using yes
-      exact (check_fixed_outputs_exact _ _ decided).mp success
+      exact (exact_component_answer _ _ decided).mp success
     | none =>
       obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp
         (by simpa [componentSolved,decided] using yes :
@@ -8450,13 +8463,13 @@ private theorem component_solved_model (s : Scheme) (keys : Vector Nat s.paramet
 private theorem component_solved_keeps_trial (s : Scheme) (keys : Vector Nat s.parameters)
     (bad : List Nat) (tag : Nat) (yes : (chooseUncertified (componentCheck s keys bad tag)).isSome = true) :
     componentSolved s keys bad tag = true := by
-  cases decided : checkFixedOutputs (componentPacket s keys bad tag) with
+  cases decided : exactComponent (componentPacket s keys bad tag) with
   | none => simpa [componentSolved,decided] using yes
   | some answer =>
     obtain ⟨d,depth⟩ := Option.isSome_iff_exists.mp yes
     have win := component_candidate_instance s keys bad tag d (uncertified_choice_checked _ _ depth)
     exact (show componentSolved s keys bad tag = answer by simp [componentSolved,decided]).trans
-      ((check_fixed_outputs_exact _ _ decided).mpr win)
+      ((exact_component_answer _ _ decided).mpr win)
 
 private def chooseComponents (s : Scheme) (keys : Vector Nat s.parameters) (bad : List Nat) : Bool :=
   ((bad.map (keyAt s keys)).eraseDups).all (componentSolved s keys bad)
