@@ -1,0 +1,109 @@
+C761 verification | 2026-12-11 UTC
+===================================
+
+起点
+  integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+  C760 完了 2dd80f44daa2d5749404d23d2c5de778d61c0ea8 / C760 検証済みコード 60b3701e22034e6206a1c5e97fce0a75d41a0db4
+  C761 公開済みコード c7c2552c563bf5bc577fbc12251234305a8a62c6。既存3ファイルのみ、新規 Lean モジュールなし。
+  公開 tree acf638b01ad96b34c8e945282cc7f45c22a2635b、goal subtree 3fe78b8036e157c90f381f8128d6e9e4d569ddd5。現行枝と統合元の計183ソース blobを比較し、ずれなし。
+  goal/Goal/LexicalWitness.lean          b8290277dfe8ff36e92a43901b503236cf84cd19
+  goal/Goal/SharedRecordCertificate.lean cd4336ac7cdf4418039e918c4f153140d9f4c960
+  goal/Goal/SharedSourceChecksC711.lean  f9bc069be37e7a87fe6e9266f66bbdc39588fe92
+
+SHA-256（現物）
+  f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67 Goal/Spec.lean
+  34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2 Goal/Main.lean
+  7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800 Goal/Impl.lean
+  dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80 Goal/ProjectionGraph.lean
+  f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713 lakefile.toml
+  ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c lean-toolchain
+  a36422106c8b8512e3713d312873bc335be4c49593017f642ae90beaf8147b24 Goal/LexicalWitness.lean
+  cfc1127fd8d8665a37a792dfbb72805c36a040798dd814853a84c0ecebe42056 Goal/SharedRecordCertificate.lean
+  bf841690d987e42f5f33d90b7ccfc5099c4e0db41b9bc52643f31491d517d5f9 Goal/SharedSourceChecksC711.lean
+
+Lean 4.35.0 / eb6cafb7290e8bd5f2937522d8d804f58f02bafc
+  cd goal && lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+    exit 0, Build completed successfully (113 jobs). 温まった焦点ビルドで、全リポジトリ検証・コールドビルドは未実施。
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<module>.lean
+    9件すべて exit 0: Spec, Impl, Main, Smoke, LexicalWitness, SharedRecordCertificate,
+    SharedInferenceWitness, SharedSourceChecksC711, ExecutableAuditC711。
+  Goal/Main.lean の main は固定のまま:
+import Goal.Spec
+import Goal.Impl
+
+set_option warningAsError true
+set_option autoImplicit false
+
+namespace Yulang.Goal
+
+set_option warn.sorry false in
+/-- The executable inference function is sound, complete, and principal. -/
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+end Yulang.Goal
+  Impl.infer [propext, Quot.sound]。実行定義に Classical.choice / sorryAx なし。
+  main [propext, sorryAx, Quot.sound]。残存 sorry は Goal/Main.lean:11 の1件。
+  checksSharedCall, shared_call_previous_exact, shared_call_preserves_previous,
+  coherent_scan_exact, width_depth_scan_exact: [propext, Quot.sound]。
+  coherentScan: no axioms。
+  sharedCall_instance, shared_call_emission_covers_public_lambda:
+  [propext, Classical.choice, Quot.sound]。
+  Reach761.lean を同じ厳格引数で検査し exit 0。
+  Impl.infer から checksSharedCall, certifyWidthDepth, coherentScan は到達可能。
+  旧 128/96 付き previouslyGatedSharedCall は到達不能。
+  新しい打ち切り、形ごとの候補、新しい公理、native_decide なし。
+
+固定対照
+  C759 pin e514e58b6903f1215989b45ed9533401925753f3 の凍結した置換入力。原コーパスは未回復。
+  inputs.json SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+  Replay.lean SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+  lake env lean -j 1 --trust=0 -DwarningAsError=true --run <frozen Replay.lean> <frozen inputs.json> n
+  および独立の CompareExactReturns760.lean に同じ引数。各 n=0,1,2,3,4、計10回 exit 0。
+  ROW        2,818 SHA-256 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3
+  RETURN     2,818 SHA-256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4
+  NO-EMISSION  198 SHA-256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d
+  C760と同一。公開 1,094 ok / 1,724 untypable。全 Scheme を型・変数番号・制約行順ごと比較。
+  比較用に選んだパケットでは共通 some true 1,094、共通 some false 1,526、選択発行なし198。
+    パネル         ok / untypable    拒否：確定 / 未判定 / 発行なし / 比較発行陽性
+      280           50 / 230              230 / 0 /   0 / 0
+    1,638          670 / 968              842 / 0 / 126 / 0
+      900          374 / 526              454 / 0 /  72 / 0
+    パネル         受理：SignedPressure / 共通 / fast / 旧直接 / 旧正規化 / 旧証人 / その他
+      280                            0 /   18 /  21 / 0 / 0 / 0 / 11
+    1,638                            0 /  666 /   0 / 0 / 0 / 0 /  4
+      900                            0 /  370 /   0 / 0 / 0 / 0 /  4
+  受理分類は Replay の根での優先順であり、下位サブコールの使用回数ではない。
+  198行は異なる入力126件、
+  いずれも既存の独立な型不能証明あり。差0、未判定で新しく拒否0、比較上の新受理0。
+
+実際の発行との照合（通常の純粋核）
+  スクラッチ KernelShared761.lean の厳格検査 exit 0。環境の予約幅 p と出力欄数 n に一般の
+  単独呼び出し・分岐しない多数の独立呼び出し・多数のリテラルレコード射影を
+  宣言的型付けから証明。固定点 196/3, 101/97, 151/99（変数/行）の発行のサイズと
+  checksSharedCall=true および幅外の不正 Bool 入力の発行・候補 false・公開拒否は decide +kernel。
+  個別実行 ProbeShared761.lean（厳格 --run、各 exit 0）:
+    発行 196/3, 151/99, 3,076/3, 3,364/99, 12,292/3:
+    候補 true、公開 ok、返却幅/行数はその発行と同じ。1,447/963 は候補 true、公開未計測。
+  実機参考（環境負荷・インタプリタ起動込みの値は厳密性能保証ではない）:
+    旧全番号ループの同じ直接候補をゲートなしで強制 / 同じ候補で構造走査を使う試験。
+    3,076/3: 4.193s / 0.578s、12,292/3: 62.460s / 0.727s（壁時計、Lean起動込み）。
+    最終実装 12,292/3: 共有呼出し候補421ms / 公開 infer 443ms（別々の内部計測）。
+    これは旧公開入口が62秒かかったという意味ではない。旧 gate は候補の実行を止めた。
+  1つの小さな表の構造走査により、以前の各キーから共有表を持ち上げ直す二次走査を避けた。
+  新 gate 外の通常入力で新しく走る候補が実行可能なままであることのための前提。
+  候補生成と発行器、依存順、正規化していない戻り値、他の固定上限に変更なし。
+
+同じ I-151 集計単位（C760 4 → C761 3）
+  LexicalWitness.checksSharedCall                        128変数 / 96行: (b) 撤去
+  LexicalWitness.checksSplitProjection                  128変数 / 96行 / 分解後128行: 残存
+  ProjectionGraph.propose / shape                       128変数 / 48辺 / 256ノード: 残存
+  GraphNormalize.groundedPacketDecision → groundCallWitness [2,3,4,1]: 未読の旧経路に残存
+  GraphNormalize.saturate と PaletteWalk.bounded: 旧比較定義で公開経路から到達しない。
+  この数は全補助関数の数値引数の総数ではない。全生成制約への有限解構成／主定理は未証明。
+
+追加の発行穴探索（C761最終版のみ・重複未除去）
+  型付けを公開推論と独立に Lean で示した相互・自己・構造化自己・高階相互呼び出し、
+  捕捉した関数合成と列挙型ペイロードの構成を延べ5,750件実行し、公開拒否なし。
+  実際に raw で発行しないものも、既存の前処理を含む公開推論で受理した。
+  固定2,818件との差分比較とは別の対照であり、旧版の追加対照出力や全式の網羅性は確認していない。
+  Yulang2 実機・Rustパーサーは未照合。名前解決済みの Lean AST で比較し、仕様や信頼境界は変更していない。
