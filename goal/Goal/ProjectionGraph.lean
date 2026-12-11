@@ -8927,11 +8927,18 @@ private def outgoing {n : Nat} (previous : Paths n) (e : Link n) : PathSet :=
   | none => find previous e.into
   | some f => ⟨[f],.any⟩ :: (find previous e.into).map (Link.prepend e)
 
-/-- Bounded proposal, not a bounded satisfiability verdict. Incomplete
-paths cannot manufacture observations, and the reconstructed model
-must pass every written edge and terminal check. -/
+private def appendFresh (prior incoming : PathSet) : PathSet :=
+  prior ++ (incoming.filter (fun ask => !prior.contains ask)).eraseDups
+
+private theorem mem_append_fresh {prior incoming : PathSet} {ask : Ask} :
+    ask ∈ appendFresh prior incoming ↔ ask ∈ prior ∨ ask ∈ incoming := by
+  by_cases used : ask ∈ prior <;> simp [appendFresh,used]
+
+/-- Join all distinct requests from the previous frontier. An incomplete
+model still cannot decide satisfiability; every written edge and terminal
+is checked after reconstruction. -/
 private def improve {n : Nat} (previous : Paths n) (memo : Paths n) (e : Link n) : Paths n :=
-  let candidates := ((find memo e.start ++ outgoing previous e).eraseDups).take 1024
+  let candidates := appendFresh (find memo e.start) (outgoing previous e)
   write e.start candidates memo
 
 private def seed {n : Nat} (memo : Paths n) (c : Terminal n) : Paths n :=
@@ -8943,6 +8950,277 @@ private def sweep {n : Nat} (links : List (Link n)) (previous : Paths n) : Paths
 private def closePaths {n : Nat} (links : List (Link n)) (base : Paths n) : Nat → Paths n
   | 0 => base
   | k+1 => sweep links (closePaths links base k)
+
+
+/-- Written requests are exactly the authored seeds, the one-field request
+introduced by a labelled edge, and requests transported along written edges.
+The index counts edge hops, including unlabelled subtype edges. -/
+private inductive WrittenRequest {n : Nat} (links : List (Link n)) (base : Paths n) :
+    Nat → Fin n → Ask → Prop where
+  | seed {i path} (used : path ∈ find base i) : WrittenRequest links base 0 i path
+  | field {e f} (written : e ∈ links) (label : e.label = some f) :
+      WrittenRequest links base 1 e.start ⟨[f], .any⟩
+  | follow {e k path} (written : e ∈ links)
+      (tail : WrittenRequest links base k e.into path) :
+      WrittenRequest links base (k+1) e.start (e.prepend path)
+
+private theorem mem_improve_iff {n : Nat} (prev memo : Paths n) (e : Link n)
+    (i : Fin n) (ask : Ask) :
+    ask ∈ find (improve prev memo e) i ↔
+      ask ∈ find memo i ∨ (i = e.start ∧ ask ∈ outgoing prev e) := by
+  by_cases same : i = e.start
+  · subst i
+    simp only [improve,find_write,ite_true,mem_append_fresh,true_and]
+  · have different : i.val ≠ e.start.val := fun h => same (Fin.ext h)
+    simp [improve,find_write,different,same]
+
+private theorem mem_fold_improve_iff {n : Nat} (prev memo : Paths n)
+    (edges : List (Link n)) (i : Fin n) (ask : Ask) :
+    ask ∈ find (edges.foldl (improve prev) memo) i ↔
+      ask ∈ find memo i ∨ ∃ e ∈ edges, i = e.start ∧ ask ∈ outgoing prev e := by
+  induction edges generalizing memo with
+  | nil => simp
+  | cons e tail ih =>
+    rw [List.foldl_cons,ih,mem_improve_iff]
+    constructor
+    · rintro ((existing | fromFirst) | ⟨later, written, fromLater⟩)
+      · exact Or.inl existing
+      · exact Or.inr ⟨e,List.mem_cons_self,fromFirst⟩
+      · exact Or.inr ⟨later,List.mem_cons_of_mem _ written,fromLater⟩
+    · rintro (existing | ⟨came, written, fromEdge⟩)
+      · exact Or.inl (Or.inl existing)
+      · rcases List.mem_cons.mp written with rfl | fromTail
+        · exact Or.inl (Or.inr fromEdge)
+        · exact Or.inr ⟨came,fromTail,fromEdge⟩
+
+private theorem mem_outgoing_iff {n : Nat} (prev : Paths n) (e : Link n) (ask : Ask) :
+    ask ∈ outgoing prev e ↔
+      (∃ f, e.label = some f ∧ ask = ⟨[f], .any⟩) ∨
+      ∃ tail ∈ find prev e.into, e.prepend tail = ask := by
+  cases e with
+  | mk i j label =>
+    cases label <;>
+      simp [outgoing,Link.prepend,List.mem_map,eq_comm (a := ask)]
+
+/-- No width-based truncation: each request authored along at most `hops`
+edges reaches this table, and the table contains no request without such
+a written derivation. -/
+private theorem mem_close_paths_iff_written {n : Nat}
+    (links : List (Link n)) (base : Paths n) (i : Fin n) (ask : Ask) (hops : Nat) :
+    ask ∈ find (closePaths links base hops) i ↔
+      ∃ k ≤ hops, WrittenRequest links base k i ask := by
+  induction hops generalizing i ask with
+  | zero =>
+    constructor
+    · intro h
+      exact ⟨0, Nat.le_refl 0, .seed h⟩
+    · rintro ⟨h,le,written⟩
+      have eq : h = 0 := Nat.eq_zero_of_le_zero le
+      subst h
+      cases written with
+      | seed h => exact h
+  | succ hops ih =>
+    simp only [closePaths,sweep,mem_fold_improve_iff]
+    constructor
+    · rintro (carry | ⟨e,edge,rfl,out⟩)
+      · obtain ⟨h,le,written⟩ := (ih _ _).mp carry
+        exact ⟨h,by omega,written⟩
+      · rcases (mem_outgoing_iff _ _ _).mp out with ⟨f,label,rfl⟩ | ⟨tail,seen,rfl⟩
+        · exact ⟨1,by omega,.field edge label⟩
+        · obtain ⟨h,le,written⟩ := (ih _ _).mp seen
+          exact ⟨h+1,by omega,.follow edge written⟩
+    · rintro ⟨h,le,written⟩
+      cases written with
+      | seed used => exact Or.inl ((ih _ _).mpr ⟨0,by omega,.seed used⟩)
+      | field written label =>
+        exact Or.inr ⟨_,written,rfl,(mem_outgoing_iff _ _ _).mpr (Or.inl ⟨_,label,rfl⟩)⟩
+      | follow written prior =>
+        exact Or.inr ⟨_,written,rfl,(mem_outgoing_iff _ _ _).mpr (Or.inr
+          ⟨_,(ih _ _).mpr ⟨_,by omega,prior⟩,rfl⟩)⟩
+
+
+/-- The list records the source of each step which contributes to a
+request. It is proof-only and is not part of the executable table. -/
+private inductive RequestTrail {n : Nat} (links : List (Link n)) (base : Paths n) :
+    Fin n → Ask → List (Fin n) → Prop where
+  | seed {i ask} (used : ask ∈ find base i) : RequestTrail links base i ask []
+  | field {e f} (written : e ∈ links) (label : e.label = some f) :
+      RequestTrail links base e.start ⟨[f], .any⟩ [e.start]
+  | follow {e ask seen} (written : e ∈ links)
+      (tail : RequestTrail links base e.into ask seen) :
+      RequestTrail links base e.start (e.prepend ask) (e.start :: seen)
+
+private theorem WrittenRequest.has_trail {n : Nat} {ls : List (Link n)} {base : Paths n}
+    {k i a} (h : WrittenRequest ls base k i a) : ∃ seen, RequestTrail ls base i a seen := by
+  induction h with
+  | seed used => exact ⟨[],.seed used⟩
+  | field written label => exact ⟨_,.field written label⟩
+  | follow written _ ih =>
+    obtain ⟨seen,tail⟩ := ih
+    exact ⟨_,.follow written tail⟩
+
+private theorem RequestTrail.to_written {n : Nat} {ls : List (Link n)} {base : Paths n}
+    {i a seen} (h : RequestTrail ls base i a seen) : WrittenRequest ls base seen.length i a := by
+  induction h with
+  | seed used => exact .seed used
+  | field written label => exact .field written label
+  | follow written _ ih => exact .follow written ih
+
+private theorem RequestTrail.seen_written_source {n : Nat} {ls : List (Link n)} {base : Paths n}
+    {i a seen} (h : RequestTrail ls base i a seen) : seen ⊆ ls.map Link.start := by
+  induction h with
+  | seed => simp
+  | field written _ =>
+    intro j mem
+    rcases List.mem_singleton.mp mem with rfl
+    exact List.mem_map.mpr ⟨_,written,rfl⟩
+  | follow written _ ih =>
+    intro j mem
+    rcases List.mem_cons.mp mem with rfl | rest
+    · exact List.mem_map.mpr ⟨_,written,rfl⟩
+    · exact ih rest
+
+private def RankAllowsSilentCycles {n : Nat} (ls : List (Link n)) (rank : Fin n → Nat) : Prop :=
+  (∀ e ∈ ls, rank e.into ≤ rank e.start) ∧
+  (∀ e ∈ ls, ∀ f, e.label = some f → rank e.into < rank e.start)
+
+private theorem silent_of_rank_eq {n : Nat} {ls : List (Link n)} {rank : Fin n → Nat}
+    (allowed : RankAllowsSilentCycles ls rank) {e : Link n}
+    (used : e ∈ ls) (same : rank e.into = rank e.start) : e.label = none := by
+  cases label : e.label with
+  | none => rfl
+  | some f =>
+    have smaller := allowed.2 e used f label
+    omega
+
+private theorem RequestTrail.rank_le_of_seen {n : Nat} {ls : List (Link n)}
+    {base : Paths n} {rank : Fin n → Nat} (allowed : RankAllowsSilentCycles ls rank)
+    {i a seen} (trail : RequestTrail ls base i a seen) {j : Fin n} (member : j ∈ seen) :
+    rank j ≤ rank i := by
+  induction trail with
+  | seed => contradiction
+  | field written label =>
+    rw [List.mem_singleton] at member
+    simp [member]
+  | follow written _ ih =>
+    rcases List.mem_cons.mp member with rfl | later
+    · exact Nat.le_refl _
+    · exact Nat.le_trans (ih later) (allowed.1 _ written)
+
+private theorem RequestTrail.suffix_at_equal_rank {n : Nat} {ls : List (Link n)}
+    {base : Paths n} {rank : Fin n → Nat} (allowed : RankAllowsSilentCycles ls rank)
+    {i a seen} (trail : RequestTrail ls base i a seen) {j : Fin n}
+    (member : j ∈ seen) (same : rank i = rank j) (distinct : seen.Nodup) :
+    ∃ rest, RequestTrail ls base j a rest ∧ rest.Nodup := by
+  induction trail with
+  | seed => contradiction
+  | field written label =>
+    rcases List.mem_singleton.mp member with rfl
+    exact ⟨_,.field written label,distinct⟩
+  | @follow e ask prior written tail ih =>
+    rcases List.mem_cons.mp member with head | later
+    · subst j
+      exact ⟨_,.follow written tail,distinct⟩
+    · have lower := tail.rank_le_of_seen allowed later
+      have upper := allowed.1 e written
+      have eqTarget : rank e.into = rank j := by omega
+      have sameEdge : rank e.into = rank e.start := by omega
+      have silent := silent_of_rank_eq allowed written sameEdge
+      simpa only [Link.prepend,silent] using ih later eqTarget (List.nodup_cons.mp distinct).2
+
+private theorem RequestTrail.remove_silent_cycles {n : Nat} {ls : List (Link n)}
+    {base : Paths n} {rank : Fin n → Nat} (allowed : RankAllowsSilentCycles ls rank)
+    {i a seen} (trail : RequestTrail ls base i a seen) :
+    ∃ short, RequestTrail ls base i a short ∧ short.Nodup := by
+  induction trail with
+  | seed used => exact ⟨[],.seed used,List.nodup_nil⟩
+  | field written label => exact ⟨_,.field written label,by simp⟩
+  | @follow e ask visited written tail ih =>
+    obtain ⟨short, shortened, distinct⟩ := ih
+    by_cases revisited : e.start ∈ short
+    · have lower := shortened.rank_le_of_seen allowed revisited
+      have same : rank e.into = rank e.start := Nat.le_antisymm (allowed.1 e written) lower
+      have silent := silent_of_rank_eq allowed written same
+      simpa only [Link.prepend,silent] using
+        shortened.suffix_at_equal_rank allowed revisited same distinct
+    · exact ⟨_,.follow written shortened,List.nodup_cons.mpr ⟨revisited,distinct⟩⟩
+
+/-- A rank which can stay constant only on unlabelled edges permits
+subtype cycles. Every written request has a route of at most one hop
+per written source: a return to the same source traverses only silent
+edges and can be deleted without changing the requested path or head. -/
+private theorem mem_close_paths_ranked {n : Nat} (links : List (Link n)) (base : Paths n)
+    (rank : Fin n → Nat) (allowed : RankAllowsSilentCycles links rank) (i : Fin n) (ask : Ask) :
+    ask ∈ find (closePaths links base links.length) i ↔
+      ∃ k, WrittenRequest links base k i ask := by
+  rw [mem_close_paths_iff_written]
+  constructor
+  · rintro ⟨k,_,written⟩
+    exact ⟨k,written⟩
+  · rintro ⟨k,written⟩
+    obtain ⟨seen,route⟩ := written.has_trail
+    obtain ⟨short,shorter,distinct⟩ := route.remove_silent_cycles allowed
+    have length := distinct.length_le_of_subset shorter.seen_written_source
+    exact ⟨_,by simpa only [List.length_map] using length,shorter.to_written⟩
+
+/-- One step carried out at the start is the same as one at the end
+of a fixed-length sweep sequence. -/
+private theorem close_paths_shift {n : Nat} (links : List (Link n)) (base : Paths n)
+    (hops : Nat) :
+    closePaths links (sweep links base) hops = sweep links (closePaths links base hops) := by
+  induction hops with
+  | zero => rfl
+  | succ hops ih =>
+    simpa only [closePaths] using congrArg (sweep links) ih
+
+private theorem close_paths_fixed {n : Nat} (links : List (Link n)) (base : Paths n)
+    (fixed : sweep links base = base) (hops : Nat) :
+    closePaths links base hops = base := by
+  induction hops with
+  | zero => rfl
+  | succ hops ih => simp only [closePaths,ih,fixed]
+
+private def pathsSame {n : Nat} : Paths n → Paths n → Bool
+  | [], [] => true
+  | (i,a)::as, (j,b)::bs => (i.val == j.val) && (a == b) && pathsSame as bs
+  | _, _ => false
+
+private theorem paths_same_iff {n : Nat} (a b : Paths n) :
+    pathsSame a b = true ↔ a = b := by
+  induction a generalizing b with
+  | nil => cases b <;> simp [pathsSame]
+  | cons x xs ih =>
+    rcases x with ⟨i,a⟩
+    cases b with
+    | nil => simp [pathsSame]
+    | cons y ys =>
+      rcases y with ⟨j,b⟩
+      simp only [pathsSame,Bool.and_eq_true,beq_iff_eq,ih,List.cons.injEq,Prod.mk.injEq]
+      constructor
+      · rintro ⟨⟨h,rfl⟩,rfl⟩
+        exact ⟨⟨Fin.ext h,rfl⟩,rfl⟩
+      · rintro ⟨⟨rfl,rfl⟩,rfl⟩
+        exact ⟨⟨rfl,rfl⟩,rfl⟩
+
+/-- The same exact finite sweep, terminating early only when a complete
+round is identical. In particular a large but shallow table never spends
+a pass for each written edge after it has stopped changing. -/
+private def closePathsFast {n : Nat} (links : List (Link n)) : Nat → Paths n → Paths n
+  | 0, base => base
+  | hops+1, base =>
+    let next := sweep links base
+    if pathsSame next base then base else closePathsFast links hops next
+
+private theorem close_paths_fast_eq {n : Nat} (links : List (Link n)) (hops : Nat) (base : Paths n) :
+    closePathsFast links hops base = closePaths links base hops := by
+  induction hops generalizing base with
+  | zero => rfl
+  | succ hops ih =>
+    simp only [closePathsFast]
+    split
+    · rename_i same
+      exact (close_paths_fixed links base ((paths_same_iff _ _).mp same) _).symm
+    · exact (ih _).trans (close_paths_shift links base hops)
 
 private def Necessary {n : Nat} (a : Assignment n) (memo : Paths n) : Prop :=
   ∀ i, ∀ path ∈ find memo i, Accepts CastTable.empty (a .producer i) (shape .demand path.head path.labels)
@@ -8966,17 +9244,9 @@ private theorem improve_preserves {n : Nat} (a : Assignment n)
     (prev : Necessary a previous) (current : Necessary a memo) :
     Necessary a (improve previous memo e) := by
   intro i path used
-  simp only [improve,find_write] at used
-  by_cases equal : i.val = e.start.val
-  · have eq : i = e.start := Fin.ext equal
-    subst i
-    simp only [ite_true] at used
-    have found := List.mem_eraseDups.mp (List.mem_of_mem_take used)
-    rcases List.mem_append.mp found with before | added
-    · exact current _ _ before
-    · exact outgoing_necessary a previous e edge prev path added
-  · have before : path ∈ find memo i := by simpa [equal] using used
-    exact current i path before
+  rcases (mem_improve_iff _ _ _ _ _).mp used with prior | ⟨rfl, added⟩
+  · exact current i path prior
+  · exact outgoing_necessary a previous e edge prev path added
 
 private theorem fold_preserves {n : Nat} (a : Assignment n) (previous memo : Paths n)
     (prev : Necessary a previous) (current : Necessary a memo)
@@ -9021,7 +9291,7 @@ private theorem close_paths_necessary {n : Nat} (links : List (Link n)) (a : Ass
   | succ fuel ih => exact fold_preserves a _ _ ih ih links trueRows
 
 private def plan {n : Nat} (links : List (Link n)) (terminals : List (Terminal n)) : Paths n :=
-  closePaths links (terminals.foldl seed []) links.length
+  closePathsFast links links.length (terminals.foldl seed [])
 
 private def demandAt {n : Nat} (memo : Paths n) (i : Fin n) : Demand :=
   treeShape .demand (find memo i)
@@ -9069,6 +9339,7 @@ private theorem plan_necessary {n : Nat} (links : List (Link n)) (terminals : Li
   · have roots : Necessary a (terminals.foldl seed []) :=
       seed_fold_preserves a [] (by intro _ _ none; contradiction) terminals seeded
     have necessity := close_paths_necessary links a valid _ roots links.length i
+    rw [← close_paths_fast_eq] at necessity
     exact derived_needed _ _ necessity path seen k q probe
 
 private theorem checked_supplies_edges {n : Nat} (links : List (Link n)) (terminals : List (Terminal n))
