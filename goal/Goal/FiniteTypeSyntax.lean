@@ -17035,6 +17035,13 @@ private theorem normalize_no_premature_stop {n : Nat} (k : Nat) (choices : List 
 def prepare (s : Scheme) : Scheme :=
   ⟨s.parameters,(normalize s.parameters (List.finRange s.parameters) s.bounds).2,s.body⟩
 
+theorem prepare_keeps_readable (s : Scheme) (ready : (readOutputNetwork s).isSome = true) :
+    prepare s = s := by
+  cases s with
+  | mk n rows body =>
+    change (readOutputRows rows).isSome = true at ready
+    cases n <;> simp [prepare,normalize,ready]
+
 theorem prepare_exists_exact (s : Scheme) :
     (∃ t, (prepare s).Instance t) ↔ ∃ t, s.Instance t :=
   (rows_satisfiable_exact (prepare s)).symm.trans
@@ -17086,6 +17093,8 @@ inductive PortRow {n : Nat} : Bound (Fin n) → Prop
       PortRow (.subtype (.param i) (.record (.cons label (.param j) .nil)))
   | call (i arg j : Fin n) :
       PortRow (.subtype (.param i) (.arrow (.param arg) (.param j)))
+  | returnRelay (i j : Fin n) :
+      PortRow (.subtype (.param i) (.param j))
   | demandRelay (i j : Fin n) :
       PortRow (.accepts (.param i) (.param j))
   | supply (i : Fin n) (value : Literal) :
@@ -17283,9 +17292,13 @@ theorem isolated_ingress_of_clean_rows (s : Scheme) (i f out : Fin s.parameters)
   have all : s.bounds.all (cleanHiddenRow i) = true := List.all_eq_true.mpr clean
   simp [hiddenEnabled,skips,all,nonempty value _ ar,nonempty _ _ ca]
 
-private theorem isolated_ingress_factors (s : Scheme)
-    (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
-    ∀ b ∈ (factorHiddenArguments s).bounds, PortRow b := by
+private theorem promoted_isolated_ingress_factors (s : Scheme)
+    (Tag : Bound (Fin s.parameters) → Prop) (promote : ∀ b, PortRow b → Tag b)
+    (callShape : ∀ (f : Ty (Fin s.parameters) .producer) (i : Fin s.parameters)
+      (r : Ty (Fin s.parameters) .producer),
+      Tag (.subtype f (.arrow (.param i) r)) → ∃ j k, f = .param j ∧ r = .param k)
+    (forms : ∀ b ∈ s.bounds, Tag b ∨ IsolatedArgumentIngress s b) :
+    ∀ b ∈ (factorHiddenArguments s).bounds, Tag b := by
   intro b seen
   unfold factorHiddenArguments hiddenIndexed at seen
   let index := indexHiddenRows s.body s.bounds
@@ -17305,14 +17318,22 @@ private theorem isolated_ingress_factors (s : Scheme)
     have source : .subtype f (.arrow (.param i) r) ∈ s.bounds := authored_hidden_call.mp call
     have heads : ∃ j k : Fin s.parameters, f = .param j ∧ r = .param k := by
       rcases forms _ source with prior | ⟨other,value,impossible,enabled⟩
-      · cases prior with
-        | call j _ k => exact ⟨j,k,rfl,rfl⟩
+      · exact callShape _ _ _ prior
       · cases impossible
     obtain ⟨j,k,rfl,rfl⟩ := heads
     rcases List.mem_cons.mp outputs with rfl | added
-    · exact .erasedCall j k
+    · exact promote _ (.erasedCall j k)
     · obtain ⟨input,_,rfl⟩ := List.mem_map.mp added
-      exact .demandCall j i input
+      exact promote _ (.demandCall j i input)
+
+
+private theorem isolated_ingress_factors (s : Scheme)
+    (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
+    ∀ b ∈ (factorHiddenArguments s).bounds, PortRow b :=
+  promoted_isolated_ingress_factors s PortRow (fun _ h => h)
+    (by
+      intro _ _ _ chosen
+      cases chosen with | call j i k => exact ⟨j,k,rfl,rfl⟩) forms
 
 /-- Structured incoming arguments are permitted exactly when the
 existing isolation check can remove their local parameter. The common
@@ -17321,6 +17342,145 @@ theorem port_rows_with_isolated_ingress_admitted (s : Scheme)
     (forms : ∀ b ∈ s.bounds, PortRow b ∨ IsolatedArgumentIngress s b) :
     (readOutputNetwork (prepareOutputDecision s)).isSome = true :=
   ports_after_hidden_admitted s (isolated_ingress_factors s forms)
+
+open SharedRecordCertificate in
+/-- Written-record projections participate in the same port network once
+the existing structural expansion exposes their first visible field. -/
+inductive StructuralPortRow {n : Nat} : Bound (Fin n) → Prop
+  | basic {b : Bound (Fin n)} (port : PortRow b) : StructuralPortRow b
+  | recordField (src : RecordTy (Fin n) .producer) (label : Nat) (i j : Fin n)
+      (visible : readField src label = some (.param i)) :
+      StructuralPortRow (.subtype (.record src) (.record (.cons label (.param j) .nil)))
+
+private theorem peel_stays {n : Nat} (r : Bound (Fin n)) (stays : GraphStructural.step r = none)
+    (fuel : Nat) : GraphStructural.peel fuel r = [r] := by
+  cases fuel <;> simp [GraphStructural.peel,stays]
+
+private theorem expansion_preserves_port {n : Nat} (r : Bound (Fin n)) (old : PortRow r) :
+    GraphStructural.expand r = [r] := by
+  have unchanged : GraphStructural.step r = none := by
+    cases old
+    case supply i value => cases value <;> rfl
+    all_goals rfl
+  unfold GraphStructural.expand
+  split
+  · rfl
+  · exact peel_stays r unchanged _
+
+private theorem expand_projected_port {n : Nat} (left : RecordTy (Fin n) .producer)
+    (label : Nat) (src dst : Fin n)
+    (occurs : SharedRecordCertificate.readField left label = some (.param src)) :
+    GraphStructural.expand (.subtype (.record left) (.record (.cons label (.param dst) .nil))) =
+      [.subtype (.param src) (.param dst)] := by
+  let raw : Bound (Fin n) := .subtype (.record left) (.record (.cons label (.param dst) .nil))
+  let relay : Bound (Fin n) := .subtype (.param src) (.param dst)
+  have first : GraphStructural.step raw = some [relay] := by
+    simp [raw,relay,GraphStructural.step,GraphStructural.existingStep,GraphStructural.recordClauses,
+      SharedRecordCertificate.fieldLabels,GraphStructural.fieldClause,SharedRecordCertificate.readField,occurs]
+  have last : GraphStructural.step relay = none := rfl
+  change GraphStructural.expand raw = [relay]
+  unfold GraphStructural.expand
+  have unpacked : GraphStructural.keepPacked raw = false := rfl
+  rw [unpacked]
+  change GraphStructural.peel
+    (GroundCheck.nodeCount (.record left) + GroundCheck.nodeCount
+      ((.record (.cons label (.param dst) .nil)) : Ty (Fin n) .producer) + 1) raw = [relay]
+  rw [GraphStructural.peel,first]
+  simp [peel_stays relay last]
+
+private theorem projection_source_open {n : Nat} {p : Polarity} (left : RecordTy (Fin n) p)
+    (label : Nat) (src : Fin n) (occurs : SharedRecordCertificate.readField left label = some (.param src)) :
+    CloseWrittenType.closeRows left = none := by
+  revert label src
+  apply RecordTy.rec (motive_1 := fun _ _ => True)
+    (motive_2 := fun _ rows => ∀ label src,
+      SharedRecordCertificate.readField rows label = some (.param src) → CloseWrittenType.closeRows rows = none)
+    (t := left)
+  all_goals try (intros; exact True.intro)
+  case nil => intro p _ _ hit; contradiction
+  case cons =>
+    intro p key value rest _ ih label src occurs
+    by_cases hit : key = label
+    · simp only [SharedRecordCertificate.readField,hit,ite_true,Option.some.injEq] at occurs
+      subst value
+      rfl
+    · have later : SharedRecordCertificate.readField rest label = some (.param src) := by
+        simpa [SharedRecordCertificate.readField,hit] using occurs
+      have openTail := ih label src later
+      cases atHead : CloseWrittenType.close value <;> simp [CloseWrittenType.closeRows,atHead,openTail]
+
+private theorem structural_port_preserved {n : Nat} (b : Bound (Fin n)) (form : StructuralPortRow b) :
+    exposeKnownArrows b = [b] ∧ factorOneClosedComparison b = [b] ∧ directClosedOrigin b = none := by
+  cases form with
+  | basic p => exact ⟨port_not_exposed _ p,port_not_closed_comparison _ p,port_no_origin _ p⟩
+  | recordField src l i j h =>
+    refine ⟨rfl,rfl,?_⟩
+    have cannotClose := projection_source_open src l i h
+    simp [directClosedOrigin,slotName,CloseWrittenType.close,cannotClose]
+
+private theorem structural_port_expands {n : Nat} (b : Bound (Fin n)) (form : StructuralPortRow b) :
+    ∀ r ∈ GraphStructural.expand b, PortRow r := by
+  cases form with
+  | basic p =>
+    intro r used
+    rw [expansion_preserves_port _ p] at used
+    exact List.mem_singleton.mp used ▸ p
+  | recordField left label a b visible =>
+    intro r used
+    rw [expand_projected_port _ _ _ _ visible] at used
+    rw [List.mem_singleton.mp used]
+    exact .returnRelay a b
+
+/-- The actual common preparation accepts the union of native ports,
+locally factored arguments and arbitrarily wide written-record
+projections to a visible port; no preview of the answer is required. -/
+theorem structural_ports_with_isolated_ingress_admitted (s : Scheme)
+    (forms : ∀ b ∈ s.bounds, StructuralPortRow b ∨ IsolatedArgumentIngress s b) :
+    (readOutputNetwork (prepareOutputDecision s)).isSome = true := by
+  let h := factorHiddenArguments s
+  let c := factorClosedComparisons h
+  have hiddenForms : ∀ b ∈ h.bounds, StructuralPortRow b :=
+    promoted_isolated_ingress_factors s StructuralPortRow
+    (fun _ hb => .basic hb)
+    (by
+      intro f i r shape
+      cases shape with
+      | basic p => cases p with | call j i k => exact ⟨j,k,rfl,rfl⟩) forms
+  have compared : ∀ b ∈ c.bounds, StructuralPortRow b := by
+    intro b found
+    obtain ⟨middle,mid,last⟩ := List.mem_flatMap.mp found
+    obtain ⟨older,used,split⟩ := List.mem_flatMap.mp mid
+    have prior := hiddenForms older used
+    have preserved := structural_port_preserved (n := h.parameters) older prior
+    rw [preserved.1] at split
+    have coincide := List.mem_singleton.mp split
+    subst middle
+    rw [preserved.2.1] at last
+    rw [List.mem_singleton.mp last]
+    exact prior
+  have noOldOrigin : c.bounds.any (fun r => (directClosedOrigin r).isSome) = false :=
+    List.any_eq_false.mpr (fun b present => by simp [(structural_port_preserved _ (compared b present)).2.2])
+  have base : prepareWrittenOutput s = c := by
+    change factorClosedOrigins c = c
+    simp [factorClosedOrigins,noOldOrigin]
+  by_cases ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true
+  · rw [prepare_output_decision_keeps_readable s ready]
+    exact ready
+  · let v := GraphStructural.view c
+    have portForm : ∀ b ∈ v.bounds, PortRow b := by
+      intro b found
+      obtain ⟨parent,inBase,inChild⟩ := List.mem_flatMap.mp found
+      exact structural_port_expands parent (compared parent inBase) b inChild
+    have readable : (readOutputNetwork v).isSome = true := port_rows_readable _ portForm
+    have noOrigin : v.bounds.any (fun r => (directClosedOrigin r).isSome) = false :=
+      List.any_eq_false.mpr (fun b present => by simp [port_no_origin _ (portForm b present)])
+    have factored : factorClosedOrigins v = v := by simp [factorClosedOrigins,noOrigin]
+    have cut : SignedCut.prepare v = v := SignedCut.prepare_keeps_readable v readable
+    change (readOutputNetwork (if (readOutputNetwork (prepareWrittenOutput s)).isSome
+      then prepareWrittenOutput s else factorClosedOrigins (SignedCut.prepare (GraphStructural.view (prepareWrittenOutput s))))).isSome =
+      true
+    rw [ite_eq_right ready,base,cut,factored]
+    exact readable
 
 /-- A genuine edge followed by a return path gives a repeatable path.
 Unlike an unqualified reachability self-pair, it contains a real edge. -/

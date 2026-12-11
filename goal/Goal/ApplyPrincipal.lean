@@ -1709,7 +1709,7 @@ private def PrivateSlot {n : Nat} (p : Lexical.Packet n) (i : Fin n) : Prop :=
 
 private def FlowRow {n : Nat} (start last : Nat) (p : Lexical.Packet n)
     (b : Bound (Fin n)) : Prop :=
-  PortRow b ∨
+  StructuralPortRow b ∨
   ∃ (i f out : Fin n) (a : Ty (Fin n) .producer),
     b = .accepts a (.param i) ∧ win start last i ∧
     (.subtype (.param f) (.arrow (.param i) (.param out)) : Bound (Fin n)) ∈ p.bounds ∧
@@ -1924,34 +1924,31 @@ private theorem flow_row_cons {n lo cut hi : Nat} {ctx : List (Fin n)} (label : 
   flow_disjoint_concat p rest.asValue _ past hp hr left right rfl rfl rfl
 
 private theorem projection_flow {n start hi : Nat} {ctx : List (Fin n)}
-    (child : Lexical.Packet n) (src out : Fin n) (label : Nat)
-    (form : child.body = .param src) (hout : out.val = start)
-    (room : start < hi) (hp : Flow ctx (start+1) hi child) :
+    (child : Lexical.Packet n) (out : Fin n) (label : Nat)
+    (form : StructuralPortRow (.subtype child.body (.record (.cons label (.param out) .nil))))
+    (hout : out.val = start) (room : start < hi) (hp : Flow ctx (start+1) hi child) :
     Flow ctx start hi (Lexical.projection label out child) := by
   let q := Lexical.projection label out child
-  let row : Bound (Fin n) := .subtype (.param src) (.record (.cons label (.param out) .nil))
-  have rows : q.bounds = row::child.bounds := by simp [q,Lexical.projection,row,form]
-  have srcMem : src ∈ tSlots child.body := by simp [form,tSlots,ResidualComponents.variables]
-  have slots : authoredRowSlots row = [src,out] := rfl
-  have srcScope := hp.body src srcMem
+  let row : Bound (Fin n) := .subtype child.body (.record (.cons label (.param out) .nil))
+  have rows : q.bounds = row::child.bounds := rfl
+  have slots : authoredRowSlots row = tSlots child.body ++ [out] := rfl
   refine ⟨?_,?_,?_,?_⟩
   · intro i seen
-    have h : i = out := by simpa [q,Lexical.projection,tSlots,ResidualComponents.variables] using seen
+    have same : i = out := by simpa [q,Lexical.projection,tSlots,ResidualComponents.variables] using seen
     subst i
     exact .inl ⟨by omega,by omega⟩
   · intro r seen i occurrence
     rcases List.mem_cons.mp (rows ▸ seen) with rfl | old
-    · rw [slots] at occurrence
-      simp only [List.mem_cons,List.not_mem_nil,or_false] at occurrence
-      rcases occurrence with rfl | rfl
-      · exact support_mono srcScope (by omega) (Nat.le_refl _)
+    · rw [slots,List.mem_append,List.mem_singleton] at occurrence
+      rcases occurrence with already | rfl
+      · exact support_mono (hp.body i already) (by omega) (Nat.le_refl _)
       · exact .inl ⟨by omega,by omega⟩
     · exact support_mono (hp.bounds r old i occurrence) (by omega) (Nat.le_refl _)
   · intro j hit i used
     exact support_mono (hp.needs j hit i used) (by omega) (Nat.le_refl _)
   · intro r seen
     rcases List.mem_cons.mp (rows ▸ seen) with rfl | old
-    · exact .inl (.field src out label)
+    · exact .inl form
     · apply transfer_flow_row (p := child) (fun x h => rows ▸ List.mem_cons_of_mem _ h)
         (show start ≤ start+1 by omega) (Nat.le_refl _) ?_ ?_ (hp.forms _ old)
       · intro i key oldPrivate
@@ -1965,9 +1962,8 @@ private theorem projection_flow {n start hi : Nat} {ctx : List (Fin n)}
       · intro i key oldPrivate x seenX noOld
         rcases List.mem_cons.mp (rows ▸ seenX) with rfl | present
         · apply clean_local_input_of_absent
-          rw [slots]
-          simp only [List.mem_cons,List.not_mem_nil,or_false,not_or]
-          refine ⟨fun h => oldPrivate.1 (h.symm ▸ srcMem),?_⟩
+          rw [slots,List.mem_append,List.mem_singleton,not_or]
+          refine ⟨oldPrivate.1,?_⟩
           intro eq
           subst i
           have k := key.1
@@ -2052,7 +2048,7 @@ private theorem call_flow {n start cut hi : Nat} {ctx : List (Fin n)}
     · simpa only [directScope need root j mem] using iScoped
   · intro b seen
     rcases (rows b).mp seen with rfl | old | ⟨eval,rfl⟩
-    · exact .inl (.call f i out)
+    · exact .inl (.basic (.call f i out))
     · apply transfer_flow_row (p := p)
         (fun x w => (rows x).mpr (.inr (.inl w))) (by omega) (Nat.le_refl _) ?_ ?_ (h.forms b old)
       · intro j inside priv
@@ -2115,6 +2111,20 @@ private theorem produced_tail_go (e : Expr) (owned : Nat) (flags : List Bool)
     simpa [List.replicate_succ,MixedMono.tailInput] using scope
 termination_by structural e
 
+/-- The source constructors whose emitted producer is a port. A
+computed monomorphic let has the kind of its continuation. -/
+def wireSource : Expr → Bool
+  | .var _ | .app _ _ | .field _ _ => true
+  | .letE _ body => wireSource body
+  | _ => false
+termination_by structural e => e
+
+/-- Look only at the first visible written field, matching record lookup
+in the declarative and executable models, including duplicate labels. -/
+def visibleWireField (label : Nat) : List (Nat × Expr) → Bool
+  | [] => false
+  | (k,e)::tail => if k=label then wireSource e else visibleWireField label tail
+
 mutual
 /-- Direct value-to-port source trees and their record fields. The index
 marks expressions whose emitted producer is a parameter (rather than a
@@ -2124,6 +2134,9 @@ written structure). It is a source grammar, not an inference path. -/
     | literal {depth : Nat} (l : Literal) : AllocatedPortTree depth false (.lit l)
     | projection {depth : Nat} {e : Expr} (term : AllocatedPortTree depth true e) (label : Nat) :
         AllocatedPortTree depth true (.field e label)
+    | writtenProjection {depth : Nat} {fields : List (Nat × Expr)} (many : AllocatedPortFields depth fields)
+        (label : Nat) (present : visibleWireField label fields = true) :
+        AllocatedPortTree depth true (.field (.record fields) label)
     | application {depth : Nat} {f a : Expr} {port : Bool}
         (fn : AllocatedPortTree depth true f) (arg : AllocatedPortTree depth port a) :
         AllocatedPortTree depth true (.app f a)
@@ -2148,7 +2161,7 @@ private theorem allocation_not_tail_or_direct {d : Nat} {e : Expr} {isPort : Boo
     MixedMono.directInput flags e = true ∨ MixedMono.tailInput flags e = false := by
   refine AllocatedPortTree.rec
     (motive_1 := fun _ _ a _ => MixedMono.directInput flags a = true ∨ MixedMono.tailInput flags a = false)
-    (motive_2 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by exact True.intro) ?_ form
+    (motive_2 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by exact True.intro) ?_ form
   · intro _ i _
     cases h : flags[i]?.getD false <;>
       simp [MixedMono.directInput,MixedMono.tailInput,FieldDemand.root,h]
@@ -2156,6 +2169,8 @@ private theorem allocation_not_tail_or_direct {d : Nat} {e : Expr} {isPort : Boo
     exact .inr rfl
   · intro _ e term label ih
     simpa only [MixedMono.directInput,MixedMono.tailInput,FieldDemand.root] using ih
+  · intros
+    exact .inr rfl
   · intros
     exact .inr rfl
   · intros
@@ -2173,12 +2188,14 @@ private theorem allocated_port_plain {d : Nat} {e : Expr} {isPort : Bool}
   refine AllocatedPortTree.rec
     (motive_1 := fun depth _ a _ => ∀ flags : List Bool, flags.length = depth → MixedMono.Plain env flags a)
     (motive_2 := fun depth fields _ => ∀ flags : List Bool, flags.length = depth →
-      MixedMono.PlainRows env flags fields) ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by intros; trivial) ?_ form flags count
+      MixedMono.PlainRows env flags fields) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by intros; trivial) ?_ form flags count
   · intro _ i h flags count
     exact (show i<flags.length+env.locals.length by omega)
   · intros
     trivial
   · intro _ _ _ _ ih flags count
+    exact ih flags count
+  · intro _ _ _ _ _ ih flags count
     exact ih flags count
   · intro _ f a port fn arg hf ha flags count
     obtain direct | ordinary := allocation_not_tail_or_direct arg flags
@@ -2192,6 +2209,19 @@ private theorem allocated_port_plain {d : Nat} {e : Expr} {isPort : Bool}
     exact ⟨computed,ihB flags count,ihT (false::flags) (by simp [count])⟩
   · intro _ _ _ _ _ _ _ hf ht flags count
     exact ⟨hf flags count,ht flags count⟩
+
+private theorem allocated_port_kind {d : Nat} {e : Expr} {isPort : Bool}
+    (form : AllocatedPortTree d isPort e) : wireSource e = isPort := by
+  refine AllocatedPortTree.rec
+    (motive_1 := fun _ port e _ => wireSource e = port)
+    (motive_2 := fun _ _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ form
+  all_goals try (intros; rfl)
+  · intro depth rhs body port bind comp tail safe ih1 ih2
+    exact ih2
+  · intros
+    trivial
+  · intros
+    trivial
 
 private def ScopedFrames {n : Nat} (imports : List (Fin n)) (frames : List (MixedMono.Frame n)) : Prop :=
   ∀ frame ∈ frames, (∃ j, frame = .input j) ∨ (∃ i ∈ imports, frame = .mono (.param i))
@@ -2217,8 +2247,10 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
       ∀ (imports : List (Fin n)) (frames : List (MixedMono.Frame n)), frames.length = depth →
         ScopedFrames imports frames → ∀ start, Past imports start →
           ∀ p, MixedMono.emitRows env bank frames start fields = some p →
-            Flow imports start (start+MixedMono.widths bank fields) p.asValue)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ form imports frames count inputs start past p built
+            Flow imports start (start+MixedMono.widths bank fields) p.asValue ∧
+              ∀ label, visibleWireField label fields = true →
+                ∃ i, SharedRecordCertificate.readField p.shape label = some (.param i))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ form imports frames count inputs start past p built
   · intro depth v hv imports frames count inputs start past p built
     have idx : v < frames.length := by omega
     rw [MixedMono.emit,List.getElem?_eq_getElem idx] at built
@@ -2265,7 +2297,31 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
         have upper : start + MixedMono.width bank (.field child label) =
             (start+1)+MixedMono.width bank child := by simp [MixedMono.width,Nat.add_assoc]
         rw [upper]
-        exact projection_flow q src ⟨start,room⟩ label form rfl (by omega) inWindow
+        apply projection_flow (start := start) q ⟨start,room⟩ label ?_ rfl (by omega) inWindow
+        rw [form]
+        exact .basic (.field src _ label)
+    · simp [room] at built
+  · intro depth fields many label present byRows imports frames count inputs start past p built
+    rw [MixedMono.emit] at built
+    by_cases room : start < n
+    · rw [dite_eq_left room] at built
+      have call : MixedMono.emit env bank frames (start+1) (.record fields) =
+          (MixedMono.emitRows env bank frames (start+1) fields).map Lexical.RowPacket.asValue := rfl
+      rw [call] at built
+      cases read : MixedMono.emitRows env bank frames (start+1) fields with
+      | none => simp [read] at built
+      | some q =>
+        simp only [read,Option.map_some,Option.some.injEq] at built
+        subst p
+        obtain ⟨allocated,selected⟩ := byRows imports frames count inputs _
+          (fun j used => Nat.lt_of_lt_of_le (past j used) (by omega)) _ read
+        obtain ⟨src,visible⟩ := selected label present
+        refine ⟨?_,fun _ => ⟨⟨start,room⟩,rfl⟩⟩
+        have upper : start + MixedMono.width bank (.field (.record fields) label) =
+            (start+1)+MixedMono.widths bank fields := by simp [MixedMono.width,Nat.add_assoc]
+        rw [upper]
+        exact projection_flow (start := start) q.asValue ⟨start,room⟩ label
+          (.recordField q.shape label src _ visible) rfl (by omega) allocated
     · simp [room] at built
   · intro depth f a port fterm aterm byFn byArg imports frames count inputs start past p built
     rw [MixedMono.emit] at built
@@ -2320,7 +2376,7 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
     | some rows =>
       simp only [read,Option.map_some,Option.some.injEq] at built
       subst p
-      exact ⟨byRows imports frames count inputs _ past _ read,by simp⟩
+      exact ⟨(byRows imports frames count inputs _ past _ read).1,by simp⟩
   · intro depth child port term byTerm imports frames count inputs start past p built
     rw [MixedMono.emit] at built
     let entered : List (MixedMono.Frame n) := MixedMono.pushInput frames
@@ -2387,6 +2443,7 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
   · intro depth imports frames count inputs start past p built
     rw [MixedMono.emitRows] at built
     cases built
+    refine ⟨?_,by simp [visibleWireField]⟩
     constructor <;> simp [Lexical.rowNil,Lexical.RowPacket.asValue,tSlots,
       ResidualComponents.variables,ResidualComponents.rowVariables]
   · intro depth e es port label head tail byHead byTail imports frames count inputs start past p built
@@ -2404,12 +2461,24 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
         change (MixedMono.emitRows env bank frames split es).map _ = some p at built
         simp only [next,Option.map_some,Option.some.injEq] at built
         subst p
-        obtain ⟨fv,_⟩ := byHead imports frames count inputs _ past _ first
-        have fr := byTail imports frames count inputs _ (fun j used => Nat.lt_of_lt_of_le (past j used) (by dsimp [split]; omega)) _ next
+        obtain ⟨fv,wire⟩ := byHead imports frames count inputs _ past _ first
+        obtain ⟨fr,selected⟩ := byTail imports frames count inputs _
+          (fun j used => Nat.lt_of_lt_of_le (past j used) (by dsimp [split]; omega)) _ next
         have joined := flow_row_cons label value rest past fv fr
           (show start≤split by dsimp [split]; omega)
           (show split≤split+MixedMono.widths bank es by omega)
-        simpa only [split,MixedMono.widths,Nat.add_assoc] using joined
+        refine ⟨by simpa only [split,MixedMono.widths,Nat.add_assoc] using joined,?_⟩
+        intro queried found
+        by_cases firstMatch : label=queried
+        · subst queried
+          have sourceTag : wireSource e = true := by simpa [visibleWireField] using found
+          have portIs : port = true := (allocated_port_kind head).symm.trans sourceTag
+          obtain ⟨i,readBody⟩ := wire portIs
+          exact ⟨i,by simp [Lexical.rowCons,SharedRecordCertificate.readField,readBody]⟩
+        · have later : visibleWireField queried es = true := by
+            simpa [visibleWireField,firstMatch] using found
+          obtain ⟨i,readBody⟩ := selected queried later
+          exact ⟨i,by simp [Lexical.rowCons,SharedRecordCertificate.readField,firstMatch,readBody]⟩
 
 /-- Open record arguments in separately allocated call packets can be
 normalized jointly, even when a field computes another call. The proof
@@ -2440,7 +2509,7 @@ theorem complete_allocated_port_tree (env : Env) {body : Expr} {isPort : Bool}
       let s : Scheme := ⟨width,q.bounds,.arrow (Lexical.meet (Lexical.here q.needs)) q.body⟩
       apply Or.inl
       apply Or.inl
-      apply port_rows_with_isolated_ingress_admitted s
+      apply structural_ports_with_isolated_ingress_admitted s
       intro b seen
       rcases flow.forms b seen with form | ⟨i,f,out,v,rfl,_,pair,priv,clean⟩
       · exact .inl form
