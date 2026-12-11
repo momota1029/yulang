@@ -1,0 +1,96 @@
+C760 verification | 2026-12-11 UTC
+
+起点と差分
+==========
+integration/m1-final 60317bdc42129a12d6bdabd2d70f52d4f54127ec
+Previous code 97da7c4479ea66be742f4d3daef4e6509fa4e672 (C759).
+Published C760 code 60b3701e22034e6206a1c5e97fce0a75d41a0db4 (183-source readback exact).
+前回検証済み183ソースの全 blob を再計算。新旧差分は次の2件だけ。新規 Lean モジュールなし。
+goal/Goal/LexicalWitness.lean        d742334a3e268299de84304ca6ca51bfb8029ea6
+goal/Goal/SharedSourceChecksC711.lean ec51a7398544eecb1b81626f5d45d5025d354af2
+Spec / Main / Impl / ProjectionGraph / lakefile.toml / lean-toolchain は不変。
+SHA-256:
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+dc318934db9ce910a79acb1a67453f25b7baabed90bf067399ecb5718f34ba80  Goal/ProjectionGraph.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+Lean 4.35.0 (eb6cafb7290e8bd5f2937522d8d804f58f02bafc).
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal Goal.GraphCompletenessC711 Goal.ExecutableAuditC711
+  exit 0, 113 jobs (warm focused build; cold / whole-repository build not counted).
+lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/<FILE>.lean
+  LexicalWitness, SharedSourceChecksC711, Impl, Main, ExecutableAuditC711: exit 0.
+Executable audit: Impl.infer [propext, Quot.sound]; no Classical.choice/sorryAx.
+Goal.main [propext, sorryAx, Quot.sound]; 前回からの未証明は Goal/Main.lean:11 の1件のみ。
+formal_previous_exact, formal_preserves_previous, checked_formal_instance,
+checks_formal_ignores_tautologies, formal_real_row_cap_failure,
+formal_emission_covers_public_lambda: [propext, Classical.choice, Quot.sound].
+Impl.infer の定義値から checksFormal/formalTable は到達可能。
+比較用 previouslyGatedFormal/formalProposalFrom は到達不能。
+
+固定代替対照 (I-150・I-152)
+==========================
+C759 公開 pin e514e58b6903f1215989b45ed9533401925753f3 を使用、入力は再生成・変更なし。
+inputs.json SHA-256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38
+Replay.lean SHA-256 ba29faf2fe922fe7038525b9a87d358b11c5f9ebcedddff161152d015eea05a7
+lake env lean -j 1 --trust=0 -DwarningAsError=true --run ../notes/handoff/i150-corpus/Replay.lean ../notes/handoff/i150-corpus/inputs.json n
+  n=0,1,2,3,4 すべて exit 0。出力は固定 C759 とバイト一致。
+ROW SHA-256 1b2ef357443ba468def0b485a03b4d12caea3ee297b628f1bf8d2ebc66332ec3 (2,818)
+NO-EMISSION SHA-256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d (198)
+1,918 distinct (Env, Expr); 126 distinct no-emission rejected (Env, Expr).
+同じ固定 JSON の公開戻り値を別スクリプトで完全直列化。旧・新各5分割すべて strict exit 0。
+型本体、変数スロット、元の制約の種類と順序、または untypable を2,818行すべて比較しバイト一致。
+RETURN SHA-256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4 (1,094成功 / 1,724拒否)
+固定発行なし拒否のすべてに既存のソース型付け不可能証明を再確認。
+訂正束縛の対照126件、42件は発行なしでも公開成功、C759 と出力バイト一致。
+SCOPE SHA-256 10d8026b95eb68d8c1d3d8dad25c6691f919818217a5d87b9e636154a15fef80
+元の I-150 の3入力パネル自体とは比較していない。
+
+個別対照
+========
+型付けを一般パラメータについて独立証明：署名の予約幅を広げる引数、
+既知関数への呼出しを出力の別々のフィールドに置くもの、
+同じ呼出しを内側のラムダで繰り返すもの。
+新しい checksFormal を直接実行し、幅8〜3005・3行の正例10件と
+対応する不正 Bool 引数10件、Unit <: Unit を100行追加した例、
+Unit <: Bool を追加した例を確認。任意個の Unit <: Unit に対する不変性は定理。
+独立のカーネル検査で任意の予約幅 p に対し実発行が同じ3行、幅が 5+3 max(1,p)、
+新 checksFormal が true でモデルが存在することを証明。表を直接簡約するのではなく、
+二つの割当てと元の畳み込みとの点ごとの等式で書き換え、閉じた型検査を簡約した。
+任意の p に対する checksFormal 成功の公理は [propext, Classical.choice, Quot.sound]。
+149変数97行の実発行等式とモデル存在も独立に証明。
+実発行等式 [propext, Quot.sound]、モデル [propext, Classical.choice, Quot.sound]。
+固定AST対照18件で、元の発行（幅・全行順・型本体）と公開スキームを全文字列比較し一致。
+  実発行対照の結合 SHA-256 d7c8caabb62691b6b73f7354ca5baba89d6f5f0b81e697339aed66fdd5feb08a
+  149/97,308/203 disjoint: 新形式リレー true / 旧 cap で false、公開は新旧 true。
+  3,008/2,003 disjoint: 実発行に対する新形式リレー3回とも true。公開入口の追加検査は未実施。
+  508/103 selective: 新形式リレー false、共通・正規化・公開は true。
+追加432型付き対照は公開成否・発行の有無・発行幅と行数・共通・正規化判定が旧版と一致。
+内訳：3箇所の6種類の型保存ラッパーを掛け合わせ、予約幅の異なる2環境で比較。
+132件は mixed raw 発行がないが、全432件は公開成功。固定コーパスには加えていない。
+  対照結合 SHA-256 8f38709d723ed9e3b18a15188ccd4068671f926adae552425782a4c9b8d791af
+旧版の純粋関数形式リレーを長い行で強制実行する追加試行、および表全体を
+そのままカーネル簡約する試行は完走に数えない。
+
+別件の性能対照（実装変更なし）
+============================
+捕捉した外側の Int と、多相な引数の値を返すラムダをレコード内に置き、
+値 let で共有して Int/Bool の両方に適用する。一般の予約幅・深さ・呼出し回数に対し
+独立の宣言的型付けを strict Lean で確認。p=64, d=1, n=20 の元入力は
+mixed / lexical のいずれの元発行もないが、公開推論は旧版も新版も true
+（今回の Lean 実行で約91秒・約93秒。機械負荷を揃えていない参考値）。
+既存のコンパクトコピーが作る入力の lexical 発行は3,036変数92行、使用変数は138。
+実行したままの正確な公開結果は成功であり、I-152 の型付き拒否には数えない。
+段階別対照: prepareWrittenOutput 約7ms、直接・正規化・canonical 各判定は短時間で none、
+形式リレーは短時間で false。未圧縮で時間を要する共通判定は SignedCut.prepare に局在。
+書かれた変数だけを順序を保って詰めた試験用スキーム139変数92行を作り、
+元の任意のインスタンスとの同値を Lean で確認済みの compact を用いた共通判定は
+some true（約1.4秒）。対応する未圧縮の SignedCut.prepare 単独は約76.6秒で2行に簡約した。
+この試験は公開 C760 コード 60b3701e22034e6206a1c5e97fce0a75d41a0db4 に、
+順序付き支持の個別検証 SharedOrderTransport.compact / compact_instance_iff を組み合わせたもの。
+C759 固定入力 pin e514e58b6903f1215989b45ed9533401925753f3 の2,818入力でも
+同じ比較対象スキームに対する共通判定は一致（1,094 some true、1,526 some false、比較発行なし198）。
+候補1,046件で枠数は減ったが、このコーパスの候補は最大9枠なので性能対照とは別である。
+圧縮は C760 に未導入。値が決まる場合の意味は同値だが、一般の Option 判定の一致、高速化は主張しない。
