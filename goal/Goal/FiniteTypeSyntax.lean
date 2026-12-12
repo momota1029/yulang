@@ -14639,33 +14639,46 @@ private theorem fit_slot_bound_away {n : Nat} (a : Assignment n) (i : Fin n) (p 
     obtain ⟨l,r⟩ := Bool.and_eq_true_iff.mp safe <;>
     simp [Apply.Holds,fit_slot_away a i p d _ l,fit_slot_away a i p d _ r]
 
+private theorem frontier_local_exposed {n : Nat} (i : Fin n) (f : Frontier n)
+    (a : Assignment n) (coherent : Intro.Compatible a) (valid : f.localValid i a) :
+    f.exposed a := by
+  obtain ⟨rest,low,args,upper,needs⟩ := valid
+  refine ⟨rest,(signed_cut_exact _ _ _ _).mp ⟨a .producer i,a .demand i,?_,?_,?_⟩⟩
+  · exact ⟨coherent i,(forall_mapped _ _ _).mpr low,(forall_mapped _ _ _).mpr args⟩
+  · exact (forall_mapped _ _ _).mpr upper
+  · exact (forall_mapped _ _ _).mpr needs
+
+private theorem frontier_fit_exposed {n : Nat} (i : Fin n) (f : Frontier n)
+    (scope : f.scoped i) (a : Assignment n) (coherent : Intro.Compatible a)
+    (valid : f.exposed a) :
+    ∃ p d, Intro.Compatible (fitSlot a i p d) ∧ f.localValid i (fitSlot a i p d) := by
+  obtain ⟨rest,h⟩ := valid
+  obtain ⟨p,d,⟨cohere,aLower,bLower⟩,qUpper,dUpper⟩ := (signed_cut_exact _ _ _ _).mpr h
+  refine ⟨p,d,fit_slot_good a i p d coherent cohere,?_,?_,?_,?_,?_⟩
+  · intro x used
+    exact (fit_slot_bound_away a i p d x (scope.1 x used)).mpr (rest x used)
+  · intro x used
+    simpa [fitSlot,fit_slot_away a i p d x (scope.2.1 x used)] using
+      (forall_mapped _ _ _).mp aLower x used
+  · intro x used
+    simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.1 x used)] using
+      (forall_mapped _ _ _).mp bLower x used
+  · intro x used
+    simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.2.1 x used)] using
+      (forall_mapped _ _ _).mp qUpper x used
+  · intro x used
+    simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.2.2 x used)] using
+      (forall_mapped _ _ _).mp dUpper x used
+
 private theorem frontier_exact {n : Nat} (i : Fin n) (f : Frontier n)
     (scope : f.scoped i) :
     (∃ a, Intro.Compatible a ∧ f.localValid i a) ↔ ∃ a, Intro.Compatible a ∧ f.exposed a := by
   constructor
-  · rintro ⟨a,coherent,rest,low,args,upper,needs⟩
-    refine ⟨a,coherent,rest,(signed_cut_exact _ _ _ _).mp ⟨a .producer i,a .demand i,?_,?_,?_⟩⟩
-    · exact ⟨coherent i,(forall_mapped _ _ _).mpr low,(forall_mapped _ _ _).mpr args⟩
-    · exact (forall_mapped _ _ _).mpr upper
-    · exact (forall_mapped _ _ _).mpr needs
-  · rintro ⟨a,coherent,rest,h⟩
-    obtain ⟨p,d,⟨cohere,aLower,bLower⟩,qUpper,dUpper⟩ := (signed_cut_exact _ _ _ _).mpr h
-    refine ⟨fitSlot a i p d,fit_slot_good a i p d coherent cohere,?_,?_,?_,?_,?_⟩
-    · intro x used
-      exact (fit_slot_bound_away a i p d x (scope.1 x used)).mpr (rest x used)
-    · intro x used
-      simpa [fitSlot,fit_slot_away a i p d x (scope.2.1 x used)] using
-        (forall_mapped _ _ _).mp aLower x used
-    · intro x used
-      simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.1 x used)] using
-        (forall_mapped _ _ _).mp bLower x used
-    · intro x used
-      simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.2.1 x used)] using
-        (forall_mapped _ _ _).mp qUpper x used
-    · intro x used
-      simpa [fitSlot,fit_slot_away a i p d x (scope.2.2.2.2 x used)] using
-        (forall_mapped _ _ _).mp dUpper x used
-
+  · rintro ⟨a,h,ok⟩
+    exact ⟨a,h,frontier_local_exposed i f a h ok⟩
+  · rintro ⟨a,h,ok⟩
+    obtain ⟨p,d,good,ready⟩ := frontier_fit_exposed i f scope a h ok
+    exact ⟨fitSlot a i p d,good,ready⟩
 
 
 def RowsSatisfiable {n : Nat} (rows : List (Bound (Fin n))) : Prop :=
@@ -15394,43 +15407,334 @@ def eliminateCallOutputPort {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) 
     let qs ← bottomCallTargets f.q
     return returnedRows i f bs qs
 
+/-- A fibre fixes both polarities at every other slot, including
+previously retired relays. Only this particular slot can be rebuilt. -/
+def RowsFibre {n : Nat} (i : Fin n) (outer : Assignment n)
+    (rows : List (Bound (Fin n))) : Prop :=
+  ∃ a : Assignment n, (∀ v j, j ≠ i → a v j = outer v j) ∧
+    Intro.Compatible a ∧ ∀ r ∈ rows, Apply.Holds a r
+
+private theorem return_cut_read {n : Nat} (i : Fin n)
+    (rows result : List (Bound (Fin n))) (hit : eliminateCallOutputPort i rows = some result) :
+    ∃ parts bs qs,
+      allCutPieces i rows = some parts ∧
+      callOutputs (joinedWritten (summarize parts).b) = some bs ∧
+      bottomCallTargets (summarize parts).q = some qs ∧
+      qs ≠ [] ∧ result = returnedRows i (summarize parts) bs qs := by
+  cases found : allCutPieces i rows with
+  | none => simp [eliminateCallOutputPort,found] at hit
+  | some parts =>
+    let f := summarize parts
+    simp only [eliminateCallOutputPort,found] at hit
+    change (if f.q.isEmpty = true then none else
+      (callOutputs (joinedWritten f.b)).bind (fun bs =>
+        (bottomCallTargets f.q).bind (fun qs => some (returnedRows i f bs qs)))) = some result at hit
+    by_cases empty : f.q.isEmpty = true
+    · simp [empty] at hit
+    · rw [ite_eq_right empty] at hit
+      cases bs : callOutputs (joinedWritten f.b) with
+      | none => simp [bs] at hit
+      | some low =>
+        cases qs : bottomCallTargets f.q with
+        | none => simp [bs,qs] at hit
+        | some high =>
+          have eq : returnedRows i f low high = result := by simpa [bs,qs] using hit
+          have surviving : high ≠ [] := by
+            intro zero
+            have keep := bottom_call_targets_written f.q high qs
+            rw [zero,List.map_nil] at keep
+            simp [← keep] at empty
+          exact ⟨parts,low,high,rfl,bs,qs,surviving,eq.symm⟩
+
+/-- Moving a call's output into a retired identifier is exact over every
+fixed exterior assignment, not just after re-choosing all other types. -/
+theorem eliminate_call_output_port_fibre_exact {n : Nat} (i : Fin n)
+    (rows result : List (Bound (Fin n))) (hit : eliminateCallOutputPort i rows = some result)
+    (outer : Assignment n) :
+    RowsFibre i outer result ↔ RowsFibre i outer rows := by
+  obtain ⟨parts,bs,qs,got,bRead,qRead,_,rfl⟩ := return_cut_read i rows result hit
+  let f := summarize parts
+  let g := returnedFrontier f bs qs
+  have scopeF := summarize_scoped i parts (cut_pieces_exact i rows parts got).2
+  have scopeG : g.scoped i := returned_frontier_scoped i f scopeF bs qs bRead qRead
+  have bridge (a : Assignment n) : g.exposed a ↔ f.exposed a :=
+    returned_frontier_exact f bs qs bRead qRead a
+  constructor
+  · rintro ⟨a,fixed,coherent,valid⟩
+    have read : g.localValid i a := (returned_rows_hold i f bs qs a).mp valid
+    have expose : f.exposed a := (bridge a).mp (frontier_local_exposed i g a coherent read)
+    obtain ⟨p,d,good,rebuilt⟩ := frontier_fit_exposed i f scopeF a coherent expose
+    refine ⟨fitSlot a i p d,?_,good,(cut_read_holds i rows parts got _).mpr rebuilt⟩
+    intro v j apart
+    simpa [fitSlot,apart] using fixed v j apart
+  · rintro ⟨a,fixed,coherent,valid⟩
+    have read : f.localValid i a := (cut_read_holds i rows parts got a).mp valid
+    have expose : g.exposed a := (bridge a).mpr (frontier_local_exposed i f a coherent read)
+    obtain ⟨p,d,good,rebuilt⟩ := frontier_fit_exposed i g scopeG a coherent expose
+    refine ⟨fitSlot a i p d,?_,good,(returned_rows_hold i f bs qs _).mpr rebuilt⟩
+    intro v j apart
+    simpa [fitSlot,apart] using fixed v j apart
+
+/-- The retained identifier is a genuine output relay. No new row can
+hide it inside a record, arrow, union, or intersection. The two signs
+are deliberately not conflated with ordinary subtype lowers. -/
+theorem eliminate_call_output_port_relay_shape {n : Nat} (i : Fin n)
+    (rows result : List (Bound (Fin n))) (hit : eliminateCallOutputPort i rows = some result) :
+    (∃ q : Ty (Fin n) .producer, skipsSlot i q = true ∧ .subtype (.param i) q ∈ result) ∧
+    ∀ r ∈ result, skipsBoundSlot i r = true ∨
+      (∃ p : Ty (Fin n) .producer, skipsSlot i p = true ∧ r = .accepts p (.param i)) ∨
+      (∃ q : Ty (Fin n) .producer, skipsSlot i q = true ∧ r = .subtype (.param i) q) := by
+  obtain ⟨parts,bs,qs,got,bRead,qRead,nonempty,rfl⟩ := return_cut_read i rows result hit
+  let f := summarize parts
+  have scopeF := summarize_scoped i parts (cut_pieces_exact i rows parts got).2
+  have scopeG := returned_frontier_scoped i f scopeF bs qs bRead qRead
+  refine ⟨?_,?_⟩
+  · cases qs with
+    | nil => exact False.elim (nonempty rfl)
+    | cons q tail =>
+      refine ⟨q,scopeG.2.2.2.1 q List.mem_cons_self,?_⟩
+      exact List.mem_append_right _ (List.mem_map_of_mem List.mem_cons_self)
+  · intro r used
+    change r ∈ (f.projectBase ++ bs.map (fun p => Bound.accepts p (.param i))) ++
+      qs.map (fun q => Bound.subtype (.param i) q) at used
+    rcases List.mem_append.mp used with both | upper
+    · rcases List.mem_append.mp both with base | lower
+      · exact .inl (scopeG.1 r base)
+      · obtain ⟨p,mem,rfl⟩ := List.mem_map.mp lower
+        exact .inr (.inl ⟨p,scopeG.2.2.1 p mem,rfl⟩)
+    · obtain ⟨q,mem,rfl⟩ := List.mem_map.mp upper
+      exact .inr (.inr ⟨q,scopeG.2.2.2.1 q mem,rfl⟩)
+
+#print axioms eliminate_call_output_port_fibre_exact
+#print axioms eliminate_call_output_port_relay_shape
+
+private theorem fibre_keeps_bound {n : Nat} (i : Fin n) (a b : Assignment n)
+    (same : ∀ v j, j ≠ i → b v j = a v j)
+    (r : Bound (Fin n)) (away : skipsBoundSlot i r = true) :
+    Apply.Holds b r ↔ Apply.Holds a r := by
+  let forbid : Polarity → Fin n → Bool := fun _ j => decide (j=i)
+  have same' : ∀ v j, forbid v j = false → b v j = a v j := by
+    intro v j skip
+    exact same v j (of_decide_eq_false skip)
+  cases r <;>
+    obtain ⟨p,q⟩ := Bool.and_eq_true_iff.mp away <;>
+    simp only [Apply.Holds,subst_agrees_away forbid b a same' _ p,
+      subst_agrees_away forbid b a same' _ q]
+
+/-- A solved call-output cut composes with all surrounding constraints
+that do not themselves mention the transformed slot. This is stronger
+than global satisfiability preservation in each isolated packet. -/
+theorem eliminate_call_output_port_in_context {n : Nat} (i : Fin n)
+    (rows result context : List (Bound (Fin n)))
+    (found : eliminateCallOutputPort i rows = some result)
+    (separate : ∀ r ∈ context, skipsBoundSlot i r = true) :
+    RowsSatisfiable (result ++ context) ↔ RowsSatisfiable (rows ++ context) := by
+  constructor
+  · rintro ⟨a,compatible,all⟩
+    have old := (eliminate_call_output_port_fibre_exact i rows result found a).mp
+      ⟨a,fun _ _ _ => rfl,compatible,fun r hit => all r (List.mem_append_left _ hit)⟩
+    obtain ⟨b,same,coh,valid⟩ := old
+    refine ⟨b,coh,?_⟩
+    intro r hit
+    rcases List.mem_append.mp hit with h | h
+    · exact valid r h
+    · exact (fibre_keeps_bound i a b same r (separate r h)).mpr (all r (List.mem_append_right _ h))
+  · rintro ⟨a,compatible,all⟩
+    have rewritten := (eliminate_call_output_port_fibre_exact i rows result found a).mpr
+      ⟨a,fun _ _ _ => rfl,compatible,fun r hit => all r (List.mem_append_left _ hit)⟩
+    obtain ⟨b,same,coh,valid⟩ := rewritten
+    refine ⟨b,coh,?_⟩
+    intro r hit
+    rcases List.mem_append.mp hit with h | h
+    · exact valid r h
+    · exact (fibre_keeps_bound i a b same r (separate r h)).mpr (all r (List.mem_append_right _ h))
+
+#print axioms eliminate_call_output_port_in_context
+
+private theorem fibre_keeps_type {n : Nat} {p : Polarity} (i : Fin n) (a b : Assignment n)
+    (same : ∀ v j, j ≠ i → b v j = a v j)
+    (t : Ty (Fin n) p) (away : skipsSlot i t = true) :
+    t.subst b = t.subst a := by
+  let forbid : Polarity → Fin n → Bool := fun _ j => decide (j=i)
+  exact subst_agrees_away forbid b a
+    (fun v j skip => same v j (of_decide_eq_false skip)) t away
+
+/-- If the exported body does not mention the relay, rewriting the rows
+also preserves each individual type instance. No observable outside
+producer or demand changes, and the original scheme may still be kept. -/
+theorem eliminate_call_output_port_instance_exact {n : Nat} (i : Fin n)
+    (rows result : List (Bound (Fin n))) (body : Ty (Fin n) .producer)
+    (found : eliminateCallOutputPort i rows = some result)
+    (absent : skipsSlot i body = true) (t : MonoTy) :
+    (⟨n,result,body⟩ : Scheme).Instance t ↔ (⟨n,rows,body⟩ : Scheme).Instance t := by
+  rw [scheme_rows_model,scheme_rows_model]
+  constructor
+  · rintro ⟨a,h,valid,output⟩
+    have rewrote := (eliminate_call_output_port_fibre_exact i rows result found a).mp
+      ⟨a,fun _ _ _ => rfl,h,valid⟩
+    obtain ⟨b,fixed,coherent,old⟩ := rewrote
+    exact ⟨b,coherent,old,(fibre_keeps_type i a b fixed body absent).trans output⟩
+  · rintro ⟨a,h,valid,output⟩
+    have rewrote := (eliminate_call_output_port_fibre_exact i rows result found a).mpr
+      ⟨a,fun _ _ _ => rfl,h,valid⟩
+    obtain ⟨b,fixed,coherent,new⟩ := rewrote
+    exact ⟨b,coherent,new,(fibre_keeps_type i a b fixed body absent).trans output⟩
+
+#print axioms eliminate_call_output_port_instance_exact
+
+private def readRelayTarget {n : Nat} (i : Fin n) : Bound (Fin n) → Option (Ty (Fin n) .producer)
+  | .subtype (.param j) t => if j=i then some t else none
+  | _ => none
+
+/-- Only actual outgoing ordinary subtype comparisons from this slot,
+not the accepting comparisons in the other polarity. -/
+def relayTargets {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) : List (Ty (Fin n) .producer) :=
+  rows.filterMap (readRelayTarget i)
+
+private theorem read_relay_target_absent {n : Nat} (i : Fin n) (row : Bound (Fin n))
+    (safe : skipsBoundSlot i row = true) : readRelayTarget i row = none := by
+  cases row with
+  | accepts p q => rfl
+  | subtype p q =>
+    cases p <;> try rfl
+    case param j =>
+      have apart : j ≠ i := by
+        intro equal
+        subst j
+        simp [skipsBoundSlot,skipsSlot,withoutViews] at safe
+      simp [readRelayTarget,apart]
+
+private theorem read_relay_target_from_pieces {n : Nat} (i : Fin n) (parts : List (Piece n))
+    (safe : ∀ p ∈ parts, p.safe i = true) :
+    relayTargets i (parts.map (Piece.written i)) = (summarize parts).q := by
+  induction parts with
+  | nil => rfl
+  | cons x xs ih =>
+    have tail := ih (fun p h => safe p (List.mem_cons_of_mem _ h))
+    have here := safe x List.mem_cons_self
+    have atPiece : readRelayTarget i (x.written i) = x.pickOutSub := by
+      cases x with
+      | rest r => exact read_relay_target_absent i r here
+      | intoAcc => rfl
+      | fromAcc => rfl
+      | fromSub => simp [Piece.written,Piece.pickOutSub,readRelayTarget]
+      | intoSub p =>
+        cases p <;> try rfl
+        case param j =>
+          have apart : j ≠ i := by
+            intro same
+            subst j
+            simp [Piece.safe,skipsSlot,withoutViews] at here
+          simp [Piece.written,Piece.pickOutSub,readRelayTarget,apart]
+    simp only [relayTargets,List.map_cons,List.filterMap_cons,atPiece,summarize] at tail ⊢
+    rw [tail]
+
+private theorem relay_targets_empty_of_away {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (safe : ∀ r ∈ rows, skipsBoundSlot i r = true) : relayTargets i rows = [] := by
+  induction rows with
+  | nil => rfl
+  | cons r rs ih =>
+    have head := read_relay_target_absent i r (safe r List.mem_cons_self)
+    have tail := ih (fun x h => safe x (List.mem_cons_of_mem _ h))
+    simpa only [relayTargets,List.filterMap_cons,head] using tail
+
+/-- The relay can survive, but the cut removes one written bottom-input
+arrow from every one of its own outgoing subtype targets, without
+gaining targets from the rest of the packet. This is a local decrease,
+not a termination claim for arbitrary interleaved rewrites. -/
+theorem eliminate_call_output_port_targets {n : Nat} (i : Fin n)
+    (rows next : List (Bound (Fin n))) (cut : eliminateCallOutputPort i rows = some next) :
+    relayTargets i rows = (relayTargets i next).map (fun t => Ty.arrow .never t) ∧
+      relayTargets i next ≠ [] := by
+  obtain ⟨parts,bs,qs,got,_,qRead,live,rfl⟩ := return_cut_read i rows next cut
+  have ⟨written,safe⟩ := cut_pieces_exact i rows parts got
+  have clean := project_base_scoped i (summarize parts) (summarize_scoped i parts safe)
+  have base : relayTargets i (summarize parts).projectBase = [] :=
+    relay_targets_empty_of_away i _ clean
+  have incomingAll (xs : List (Ty (Fin n) .producer)) :
+      relayTargets i (xs.map (fun p => Bound.accepts p (.param i))) = [] := by
+    induction xs with
+    | nil => rfl
+    | cons p rest ih => simpa only [relayTargets,List.map_cons,List.filterMap_cons,readRelayTarget] using ih
+  have outgoingAll (xs : List (Ty (Fin n) .producer)) :
+      relayTargets i (xs.map (fun q => Bound.subtype (.param i) q)) = xs := by
+    induction xs with
+    | nil => rfl
+    | cons q tail ih => simp [relayTargets,readRelayTarget] at ih ⊢; exact ih
+  have incoming := incomingAll bs
+  have outgoing := outgoingAll qs
+  have readNew : relayTargets i (returnedRows i (summarize parts) bs qs) = qs := by
+    unfold returnedRows
+    simp only [relayTargets,List.filterMap_append] at base incoming outgoing ⊢
+    rw [base,incoming,outgoing,List.nil_append,List.nil_append]
+  rw [readNew,← written,read_relay_target_from_pieces i parts safe]
+  exact ⟨(bottom_call_targets_written _ _ qRead).symm,live⟩
+
+private def relayHeightSum {n : Nat} (ts : List (Ty (Fin n) .producer)) : Nat :=
+  (ts.map (fun t => GroundCheck.nodeCount t)).sum
+
+theorem eliminate_call_output_port_decreases_targets {n : Nat} (i : Fin n)
+    (rows next : List (Bound (Fin n))) (hit : eliminateCallOutputPort i rows = some next) :
+    relayHeightSum (relayTargets i next) < relayHeightSum (relayTargets i rows) := by
+  obtain ⟨words,live⟩ := eliminate_call_output_port_targets i rows next hit
+  rw [words]
+  generalize relayTargets i next = ts at live ⊢
+  have size (xs : List (Ty (Fin n) .producer)) :
+      relayHeightSum (xs.map (fun t => Ty.arrow .never t)) =
+        relayHeightSum xs + 2 * xs.length := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      change (2 + GroundCheck.nodeCount x) + relayHeightSum
+          (xs.map (fun t => Ty.arrow .never t)) =
+        (GroundCheck.nodeCount x + relayHeightSum xs) + 2 * (xs.length + 1)
+      rw [ih]
+      omega
+  rw [size]
+  cases ts with
+  | nil => exact False.elim (live rfl)
+  | cons x xs => simp only [List.length_cons]; omega
+
+#print axioms eliminate_call_output_port_targets
+#print axioms eliminate_call_output_port_decreases_targets
+
+/-- The operational rule can be iterated at one relay without a numeric
+budget. Each successful step is an actual call-output cut. This trace
+does not interleave structural reshaping or cuts at other slots. -/
+inductive ReturnRelayTrace {n : Nat} (i : Fin n) : List (Bound (Fin n)) → List (Bound (Fin n)) → Prop
+  | zero (rows : List (Bound (Fin n))) : ReturnRelayTrace i rows rows
+  | step {rows mid final : List (Bound (Fin n))} :
+      eliminateCallOutputPort i rows = some mid → ReturnRelayTrace i mid final →
+      ReturnRelayTrace i rows final
+
+theorem return_relay_trace_fibre_exact {n : Nat} (i : Fin n) (rows final : List (Bound (Fin n)))
+    (trace : ReturnRelayTrace i rows final) (outer : Assignment n) :
+    RowsFibre i outer final ↔ RowsFibre i outer rows := by
+  induction trace with
+  | zero => rfl
+  | step cut trace ih => exact ih.trans (eliminate_call_output_port_fibre_exact i _ _ cut outer)
+
+theorem return_relay_trace_terminates {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    ∃ final, ReturnRelayTrace i rows final ∧ eliminateCallOutputPort i final = none := by
+  generalize rank : relayHeightSum (relayTargets i rows) = k
+  induction k using Nat.strongRecOn generalizing rows with
+  | ind k ih =>
+    cases h : eliminateCallOutputPort i rows with
+    | none => exact ⟨rows,.zero rows,h⟩
+    | some next =>
+      have decrease : relayHeightSum (relayTargets i next) < k :=
+        rank ▸ eliminate_call_output_port_decreases_targets i rows next h
+      obtain ⟨endRows,tr,done⟩ := ih _ decrease next rfl
+      exact ⟨endRows,.step h tr,done⟩
+
+#print axioms return_relay_trace_fibre_exact
+#print axioms return_relay_trace_terminates
+
 theorem eliminate_call_output_port_exact {n : Nat} (i : Fin n)
     (rows result : List (Bound (Fin n))) (read : eliminateCallOutputPort i rows = some result) :
     RowsSatisfiable result ↔ RowsSatisfiable rows := by
-  cases got : allCutPieces i rows with
-  | none => simp [eliminateCallOutputPort,got] at read
-  | some parts =>
-    let f := summarize parts
-    have scopedOk := summarize_scoped i parts (cut_pieces_exact i rows parts got).2
-    simp only [eliminateCallOutputPort,got] at read
-    change (if f.q.isEmpty = true then none else
-      (callOutputs (joinedWritten f.b)).bind (fun bs =>
-        (bottomCallTargets f.q).bind (fun qs => some (returnedRows i f bs qs)))) = some result at read
-    by_cases noTargets : f.q.isEmpty = true
-    · rw [ite_eq_left noTargets] at read
-      contradiction
-    · rw [ite_eq_right noTargets] at read
-      cases bRead : callOutputs (joinedWritten f.b) with
-      | none => simp [bRead] at read
-      | some bs =>
-        cases qRead : bottomCallTargets f.q with
-        | none => simp [bRead,qRead] at read
-        | some qs =>
-          have equals : returnedRows i f bs qs = result := by simpa [bRead,qRead] using read
-          subst result
-          unfold RowsSatisfiable
-          calc
-            (∃ a : Assignment n, Intro.Compatible a ∧ ∀ row ∈ returnedRows i f bs qs, Apply.Holds a row) ↔
-                ∃ a : Assignment n, Intro.Compatible a ∧ (returnedFrontier f bs qs).localValid i a :=
-              exists_congr (fun a => and_congr_right (fun _ => returned_rows_hold i f bs qs a))
-            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ (returnedFrontier f bs qs).exposed a :=
-              frontier_exact i _ (returned_frontier_scoped i f scopedOk bs qs bRead qRead)
-            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ f.exposed a :=
-              exists_congr (fun a => and_congr_right (fun _ => returned_frontier_exact f bs qs bRead qRead a))
-            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ f.localValid i a :=
-              (frontier_exact i f scopedOk).symm
-            _ ↔ ∃ a : Assignment n, Intro.Compatible a ∧ ∀ row ∈ rows, Apply.Holds a row :=
-              exists_congr (fun a => and_congr_right (fun _ => (cut_read_holds i rows parts got a).symm))
+  simpa only [List.append_nil] using
+    eliminate_call_output_port_in_context i rows result [] read (by simp)
 
 #print axioms eliminateCallOutputPort
 #print axioms eliminate_call_output_port_exact
