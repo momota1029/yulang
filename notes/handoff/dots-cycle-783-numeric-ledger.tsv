@@ -1,0 +1,11 @@
+check	cases	scope
+closed_application	1600	actual return/refusal across family, variance, and base shape
+shared_bare_parameter	25	actual one-name return across two consumed arguments
+invariant_point	375	single/shared/independent names, including nested record/arrow endpoints
+higher_order_signed	50	bare and nested invariant paths
+joint_record_fields	40	four-argument shared centre with two distinct upper field labels
+bounded_stress_cases	3	512 curried arguments, 1025 sibling invariant slots, 9 nested invariant layers
+bottom_result	1	bottom returned by a call is callable
+tracked_lean_source_changed	1	existing goal-v2/Goal/Impl.lean only
+frozen_kept	5	SHA-256 matches
+fixed_main_proof_holes	1	unchanged from base

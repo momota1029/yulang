@@ -1,0 +1,1532 @@
+C783: verified v2, Lean 4.35.0; the original fixed global theorem still has one proof hole.
+Impl Git blob: cf21cd631d0606c8aad595f878a4b28416315941
+
+Commands in the exact reconstructed goal-v2 directory:
+sha256sum -c v2-frozen-sha256
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+lake env lean -j1 --trust=0 -DwarningAsError=true V2Audit.lean
+lake env leanchecker --fresh Goal.Impl
+lake env lean -j1 --trust=0 -DwarningAsError=true --run V2RunFinal.lean
+
+===== frozen (exit 0) =====
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+===== build (exit 0) =====
+info: goal_v2: no previous manifest, creating one from scratch
+info: toolchain not updated; already up-to-date
+✔ [2/5] Built Goal.Spec (3.1s)
+ℹ [3/5] Built Goal.Impl (15s)
+info: Goal/Impl.lean:1309:0: 'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1310:0: 'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1311:0: 'Yulang.Goal.Impl.inferAtom' depends on axioms: [propext]
+info: Goal/Impl.lean:1312:0: 'Yulang.Goal.Impl.inferAtom_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1313:0: 'Yulang.Goal.Impl.inferAtom_principal' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1314:0: 'Yulang.Goal.Impl.inferAtom_complete' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1315:0: 'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1316:0: 'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1317:0: 'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1318:0: 'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1319:0: 'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1320:0: 'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1321:0: 'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1322:0: 'Yulang.Goal.Impl.Casts.accepts_mono' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1323:0: 'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1324:0: 'Yulang.Goal.Impl.Centers.normalizeRows' depends on axioms: [propext]
+info: Goal/Impl.lean:1325:0: 'Yulang.Goal.Impl.Centers.within_merge_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1326:0: 'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1327:0: 'Yulang.Goal.Impl.Centers.normalize_names_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1328:0: 'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+info: Goal/Impl.lean:1329:0: 'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1330:0: 'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1331:0: 'Yulang.Goal.Impl.DeferredCase.collect_arms' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1332:0: 'Yulang.Goal.Impl.DeferredCase.accepts_union' depends on axioms: [propext]
+info: Goal/Impl.lean:1333:0: 'Yulang.Goal.Impl.DeferredCase.subtype_union_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1334:0: 'Yulang.Goal.Impl.DeferredCase.packet' does not depend on any axioms
+info: Goal/Impl.lean:1335:0: 'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1336:0: 'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1337:0: 'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+info: Goal/Impl.lean:1338:0: 'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+info: Goal/Impl.lean:1972:0: 'Yulang.Goal.Impl.Ground.guarantees' depends on axioms: [propext]
+info: Goal/Impl.lean:1973:0: 'Yulang.Goal.Impl.Ground.guarantees_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1974:0: 'Yulang.Goal.Impl.Ground.guarantees_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1975:0: 'Yulang.Goal.Impl.Ground.closed_polar_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1976:0: 'Yulang.Goal.Impl.Ground.valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1977:0: 'Yulang.Goal.Impl.Ground.accepts' depends on axioms: [propext]
+info: Goal/Impl.lean:1978:0: 'Yulang.Goal.Impl.Ground.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2072:0: 'Yulang.Goal.Impl.Ground.verifyWitness' depends on axioms: [propext]
+info: Goal/Impl.lean:2073:0: 'Yulang.Goal.Impl.Ground.verified_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2074:0: 'Yulang.Goal.Impl.Ground.checkPacket' depends on axioms: [propext]
+info: Goal/Impl.lean:2075:0: 'Yulang.Goal.Impl.Ground.check_packet_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2567:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext]
+info: Goal/Impl.lean:2568:0: 'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2569:0: 'Yulang.Goal.Impl.infer_atomic_same' depends on axioms: [propext]
+info: Goal/Impl.lean:2570:0: 'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:2571:0: 'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:2572:0: 'Yulang.Goal.Impl.infer_ground_application_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2745:0: 'Yulang.Goal.Impl.infer_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2858:0: 'Yulang.Goal.Impl.infer_ground_core_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2859:0: 'Yulang.Goal.Impl.infer_ground_core_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2939:0: 'Yulang.Goal.Impl.Ground.checkCanonical' depends on axioms: [propext]
+info: Goal/Impl.lean:2940:0: 'Yulang.Goal.Impl.infer_bare_parameter_application' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3011:0: 'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3012:0: 'Yulang.Goal.Impl.infer_bare_parameter_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3055:0: 'Yulang.Goal.Impl.Ground.point_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3056:0: 'Yulang.Goal.Impl.Ground.common_point_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3096:0: 'Yulang.Goal.Impl.Ground.anchoredIntervals' depends on axioms: [propext]
+info: Goal/Impl.lean:3097:0: 'Yulang.Goal.Impl.Ground.anchored_intervals_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3135:0: 'Yulang.Goal.Impl.Ground.endomorphism_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:3197:0: 'Yulang.Goal.Impl.Ground.merged_record_requirements_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:3233:0: 'Yulang.Goal.Impl.Ground.merged_annotation_requirements_iff' depends on axioms: [propext, Quot.sound]
+✔ [4/5] Built Goal.Main (219ms)
+✔ [5/5] Built Goal.Smoke (2.3s)
+Build completed successfully (5 jobs).
+
+===== direct (exit 0) =====
+'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferAtom' depends on axioms: [propext]
+'Yulang.Goal.Impl.inferAtom_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferAtom_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferAtom_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.accepts_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Centers.normalizeRows' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.within_merge_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.normalize_names_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.collect_arms' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.accepts_union' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.subtype_union_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.packet' does not depend on any axioms
+'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.guarantees' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.guarantees_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.guarantees_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.closed_polar_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.accepts' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.verifyWitness' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.verified_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkPacket' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.check_packet_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_same' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_application_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_core_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_core_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkCanonical' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_bare_parameter_application' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_bare_parameter_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.point_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.common_point_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.anchoredIntervals' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.anchored_intervals_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.endomorphism_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.merged_record_requirements_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Ground.merged_annotation_requirements_iff' depends on axioms: [propext, Quot.sound]
+
+===== audit (exit 0) =====
+'_private._stdin.0.C782Tests.exact_packet' depends on axioms: [propext]
+'_private._stdin.0.C782Tests.actual_typed_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782Tests.actual_typed_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782Tests.actual_principal_for_reached_target' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782Tests.actual_not_complete_yet' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CenterTests.mixed_rows' depends on axioms: [propext]
+'_private._stdin.0.C782CenterTests.emitted_exact' depends on axioms: [propext]
+'_private._stdin.0.C782CenterTests.real_application_packet_instance' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CenterTests.merged_children_are_wrong' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+'_private._stdin.0.C782MultiArgsTests.mixed_spine_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782MultiArgsTests.later_slot_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782CaseTests.actual_packet_union' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CaseTests.actual_flat_arms' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CaseTests.top_before_demand' depends on axioms: [propext]
+'_private._stdin.0.C782CaseTests.reject_one_center' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.actual_exposure' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.same_observations' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.valid_wide_does_not_bind_fresh_center' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+'_private._stdin.0.C782CastTests.lower_at_fixed_table' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CastTests.lower_can_change_if_its_carried_table_changes' depends on axioms: [propext]
+'_private._stdin.0.C782CastTests.sink_holds_in_all_ambient_tables' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Ground.guarantees' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.guarantees_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.guarantees_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.closed_polar_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.accepts' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783GroundAudit.frozen_semantics_from_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783GroundAudit.type_judgment_for_any_cast_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.call_cell_returns_actual_bounds' depends on axioms: [propext]
+'_private._stdin.0.C783ApplicationAudit.call_cell_rejects_conflicting_endpoints' depends on axioms: [propext]
+'_private._stdin.0.C783ApplicationAudit.call_curried_constructor_returns_both_argument_rows' depends on axioms: [propext]
+'_private._stdin.0.C783ApplicationAudit.actual_application_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.explicit_model_checked' depends on axioms: [propext]
+'_private._stdin.0.C783ApplicationAudit.shared_conflict_rejected' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_ground_application_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.verifyWitness' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.check_packet_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783PrincipalAudit.shaped' depends on axioms: [propext]
+'_private._stdin.0.C783PrincipalAudit.result_is_below_every_derivable_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783CompleteAudit.raw_bottom_is_callable' depends on axioms: [propext]
+'_private._stdin.0.C783CompleteAudit.bottom_result_remains_callable' depends on axioms: [propext]
+'_private._stdin.0.C783CompleteAudit.ground_core_claim_uses_original_declarative_relation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_ground_core_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.one_actual' depends on axioms: [propext]
+'_private._stdin.0.C783OpenApplicationAudit.two_actual' depends on axioms: [propext]
+'_private._stdin.0.C783OpenApplicationAudit.one_packet_keeps_int_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.one_packet_also_has_any_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.nevertheless_declaratively_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_bare_parameter_application' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_bare_parameter_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783AnchoredAudit.anchor_is_real_public_success' depends on axioms: [propext]
+'_private._stdin.0.C783AnchoredAudit.two_equal_anchors_share_parameter' depends on axioms: [propext]
+'_private._stdin.0.C783AnchoredAudit.two_names_receive_two_distinct_points' depends on axioms: [propext]
+'_private._stdin.0.C783AnchoredAudit.same_qualifier_semantics_for_two_placed_anchors' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Ground.anchored_intervals_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783ArrowAnchorAudit.pair_closed_alone_refuses' depends on axioms: [propext]
+'_private._stdin.0.C783ArrowAnchorAudit.pair_anchor_public_exact_packet' depends on axioms: [propext]
+'_private._stdin.0.C783ArrowAnchorAudit.nested_signed_boundary_actual_success' depends on axioms: [propext]
+'_private._stdin.0.C783ArrowAnchorAudit.nested_open_occurrence_is_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Ground.endomorphism_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkOpen' depends on axioms: [propext]
+'_private._stdin.0.C783SignedAudit.pre_accepts_one_upper_shape' depends on axioms: [propext]
+'_private._stdin.0.C783SignedAudit.merged_record_gives_actual_return' depends on axioms: [propext]
+'_private._stdin.0.C783SignedAudit.unmet_joint_constraint_has_actual_declarative_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783JointResidualAudit.pre_accepts_one_upper_shape' depends on axioms: [propext]
+'_private._stdin.0.C783JointResidualAudit.multiple_arrow_upper_shapes_remain_outside' depends on axioms: [propext]
+'_private._stdin.0.C783JointResidualAudit.unmet_joint_constraint_has_actual_declarative_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.merged_annotation_requirements_iff' depends on axioms: [propext, Quot.sound]
+'C783CaseBoundary.case_can_choose_subsumed_point' depends on axioms: [propext, Quot.sound]
+'C783CaseBoundary.broad_before_case' depends on axioms: [propext]
+'C783ExpandedDepth.compiled_node_count' depends on axioms: [propext, Quot.sound]
+
+===== kernel (exit 0) =====
+
+===== runtime (exit 0) =====
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+
+===== stress (exit 0) =====
+512 curried arguments, one shared parameter: verified success (431 ms on this replay).
+1025 invariant positions, one shared parameter: verified success (6944 ms on this replay).
+9 nested invariant layers through an arrow: verified success (3400 ms on this replay).
+
+===== Completion checks (UTC) =====
+2026-12-12T07:10:16Z frozen
+2026-12-12T07:10:16Z build
+2026-12-12T07:10:37Z direct
+2026-12-12T07:11:09Z audit
+2026-12-12T07:11:18Z kernel
+2026-12-12T07:12:10Z confirmed
+
+===== Frozen SHA-256 values =====
+1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  Goal/Smoke.lean
+db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+===== Closed/open scope and source holes =====
+No sorry, admit, or native_decide tokens in the changed Impl.lean.
+Frozen Goal/Main.lean: one original by sorry remains.
+
+===== Independent proof fixtures (V2Audit.lean) =====
+import Goal.Main
+
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace C782Tests
+
+private def decl : EnumDecl :=
+  ⟨[.invariant], [[.param 0, .arrow (.param 0) .unit]]⟩
+
+private def env : Env := ⟨[],[decl]⟩
+
+private def expected : Scheme :=
+  ⟨1,[],.arrow (.param 0)
+    (.arrow (.arrow (.param 0) .unit) (.tycon 0 (.inv (.param 0) (.param 0) .nil)))⟩
+
+private theorem exact_packet : Impl.infer env (.ctor 0 0) = .ok expected := rfl
+
+private theorem missing_tag : Impl.infer env (.ctor 0 1) = .error .untypable := rfl
+
+private theorem missing_head : Impl.infer env (.ctor 1 0) = .error .untypable := rfl
+
+private abbrev intResult : MonoTy :=
+  .arrow .int (.arrow (.arrow .int .unit) (.tycon 0 (.inv .int .int .nil)))
+
+private abbrev boolResult : MonoTy :=
+  .arrow .bool (.arrow (.arrow .bool .unit) (.tycon 0 (.inv .bool .bool .nil)))
+
+private theorem int_instance : expected.Instance intResult := by
+  have held : ∀ c, Guarantees c (Ty.int : MonoTy) (Ty.int : Demand) := by
+    intro c n q h
+    cases n <;> cases q <;> exact h
+  refine ⟨⟨trivial,⟨⟨trivial,trivial⟩,trivial,trivial,held,trivial⟩⟩,
+      (fun _ _ => .int),?_,(fun _ m => nomatch m),rfl⟩
+  intro i
+  refine ⟨trivial,trivial,?_⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem bool_instance : expected.Instance boolResult := by
+  have held : ∀ c, Guarantees c (Ty.bool : MonoTy) (Ty.bool : Demand) := by
+    intro c n q h
+    cases n <;> cases q <;> exact h
+  refine ⟨⟨trivial,⟨⟨trivial,trivial⟩,trivial,trivial,held,trivial⟩⟩,
+      (fun _ _ => .bool),?_,(fun _ m => nomatch m),rfl⟩
+  intro i
+  refine ⟨trivial,trivial,?_⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem actual_typed_int : Typing env (.ctor 0 0) intResult :=
+  (Impl.infer_sound env _ expected exact_packet).2 _ int_instance
+
+private theorem actual_typed_bool : Typing env (.ctor 0 0) boolResult :=
+  (Impl.infer_sound env _ expected exact_packet).2 _ bool_instance
+
+private theorem actual_principal_for_reached_target (t : MonoTy)
+    (typed : Typing env (.ctor 0 0) t) :
+    ∃ u, expected.Instance u ∧ Subtype u t := by
+  obtain ⟨s,u,ret,inst,sub⟩ := Impl.infer_atomic_principal env (.ctor 0 0) t trivial typed
+  rw [exact_packet] at ret
+  cases ret
+  exact ⟨u,inst,sub⟩
+
+-- This is a witness that the *current executable* is not complete.
+-- It is not a counterexample to the possibility of a complete implementation.
+private theorem actual_not_complete_yet : ¬ Complete Impl.infer := by
+  intro complete
+  have typed : Typing env (.lam (.lit (.int 7))) (.arrow .any .int) :=
+    LocalTyping.lam trivial LocalTyping.lit
+  obtain ⟨_,h⟩ := complete env _ _ typed
+  cases h
+
+#print axioms exact_packet
+#print axioms actual_typed_int
+#print axioms actual_typed_bool
+#print axioms actual_principal_for_reached_target
+#print axioms actual_not_complete_yet
+
+end C782Tests
+
+#print axioms Impl.infer
+#print axioms Impl.infer_sound
+#print axioms Impl.infer_atomic_complete
+#print axioms Impl.infer_atomic_principal
+#print axioms Impl.annotation_mirrored
+#print axioms Impl.signature_inhabited
+#print axioms main
+
+#print axioms Impl.Applied.accepts_iff
+#print axioms Impl.Applied.cov_iff
+#print axioms Impl.Applied.contra_iff
+#print axioms Impl.Applied.inv_iff
+#print axioms Impl.Applied.unused_iff
+
+namespace C782CenterTests
+
+/-- Interleaving two names does not cause the middle centre to merge. -/
+private theorem mixed_rows :
+    Impl.Centers.normalizeRows (n := 2)
+      [.within 0 .int .any, .within 1 .bool .bool, .within 0 .never .int] =
+      [.within 0 (.union .int .never) (.inter .any .int), .within 1 .bool .bool] := rfl
+
+private def fn : Scheme :=
+  ⟨1,[.within 0 .int .int],.arrow .any (.tycon 0 (.inv (.param 0) (.param 0) .nil))⟩
+
+private def argument : Scheme := ⟨1,[.within 0 .bool .bool],.param 0⟩
+
+private def expected : Scheme :=
+  ⟨2,[.accepts (.param 1) .any,.within 1 .bool .bool,.within 0 .int .int],
+    .tycon 0 (.inv (.param 0) (.param 0) .nil)⟩
+
+/-- The compiler has two centres, not one; the two children happened to
+start with the same name before freshening. -/
+private theorem emitted_exact : Impl.Application.emit fn argument = some expected := rfl
+
+private theorem int_refl : ∀ c, Guarantees c (Ty.int : MonoTy) (Ty.int : Demand) := by
+  intro c d q h
+  cases d <;> cases q <;> exact h
+
+private theorem bool_refl : ∀ c, Guarantees c (Ty.bool : MonoTy) (Ty.bool : Demand) := by
+  intro c d q h
+  cases d <;> cases q <;> exact h
+
+private def intX : Assignment 1 := fun _ _ => .int
+private def boolX : Assignment 1 := fun _ _ => .bool
+
+private abbrev out : MonoTy := .tycon 0 (.inv .int .int .nil)
+
+private theorem f_model : fn.Instance (.arrow .any out) := by
+  refine ⟨⟨trivial,trivial,trivial,int_refl,trivial⟩,intX,
+    (fun _ => ⟨trivial,trivial,?_⟩),?_,rfl⟩
+  · intro c d q h
+    cases d <;> cases q <;> exact h
+  · intro b mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨trivial,trivial,fun c => ⟨int_refl c,int_refl c,int_refl c⟩⟩
+
+private theorem a_model : argument.Instance .bool := by
+  refine ⟨trivial,boolX,(fun _ => ⟨trivial,trivial,?_⟩),?_,rfl⟩
+  · intro c d q h
+    cases d <;> cases q <;> exact h
+  · intro b mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨trivial,trivial,fun c => ⟨bool_refl c,bool_refl c,bool_refl c⟩⟩
+
+private theorem real_application_packet_instance : expected.Instance out := by
+  apply (Impl.Application.emit_instance_iff fn argument expected emitted_exact out).mpr
+  refine ⟨.any,.bool,f_model,a_model,trivial,trivial,?_⟩
+  intro n q h
+  cases n <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private def wronglyShared : Scheme :=
+  ⟨1,[.within 0 .int .int,.within 0 .bool .bool],out.subst (fun _ i => nomatch i)⟩
+
+/-- If both freshened centres are incorrectly identified, the compatible
+pair is lost. This is a contrast with the compiler's actual output. -/
+private theorem merged_children_are_wrong (t : MonoTy) : ¬ wronglyShared.Instance t := by
+  rintro ⟨_,x,coherent,rows,_⟩
+  let z : Fin wronglyShared.parameters := ⟨0, by decide⟩
+  have intBounds : x.Within z .int .int := rows (.within z .int .int) (.head _)
+  have boolBounds : x.Within z .bool .bool := rows (.within z .bool .bool) (.tail _ (.head _))
+  have boolPos := ((boolBounds.2.2 CastTable.empty).2.2) 0 .bool (Or.inl rfl)
+  have boolNeg := (coherent z).2.2 CastTable.empty 0 .bool boolPos
+  have wrong := ((intBounds.2.2 CastTable.empty).1) 0 .bool boolNeg
+  exact wrong.elim (fun h => by cases h) id
+
+#print axioms mixed_rows
+#print axioms emitted_exact
+#print axioms real_application_packet_instance
+#print axioms merged_children_are_wrong
+#print axioms Impl.Application.emit
+#print axioms Impl.Application.emit_instance_iff
+#print axioms Impl.Application.emitted_sound
+#print axioms Impl.Centers.normalize_scheme_instance_iff
+
+end C782CenterTests
+
+namespace C782MultiArgsTests
+
+private theorem int_refl : ∀ c, Guarantees c (Ty.int : MonoTy) (Ty.int : Demand) := by
+  intro c d q h
+  cases d <;> cases q <;> exact h
+
+private theorem producer_any (c : CastTable) (a : MonoTy) :
+    ∀ d q, Probe.holdsAt CastTable.empty d (Ty.any : Demand) q →
+      Probe.holdsAt c d a q := by
+  intro d q h
+  cases d <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private theorem int_any (c : CastTable) : Guarantees c (Ty.int : MonoTy) (Ty.any : Demand) := by
+  intro d q h
+  cases d <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private abbrev supply : TyArgs Empty .producer := .unused (.cov .int (.inv .int .int .nil))
+private abbrev needs (lower : MonoTy) : TyArgs Empty .demand :=
+  .unused (.cov .any (.inv lower .any .nil))
+
+private theorem mixed_spine_accepts (casts : CastTable) :
+    Accepts casts (.tycon 47 supply) (.tycon 47 (needs .int)) := by
+  apply (Impl.Applied.accepts_iff casts 47 47 supply (needs .int) (by simp [TyArgs.modes])).mpr
+  refine ⟨⟨trivial,trivial,trivial,int_refl,trivial⟩,
+    ⟨trivial,trivial,trivial,int_any,trivial⟩,rfl,rfl,?_⟩
+  apply (Impl.Applied.unused_iff _ _ _).mpr
+  apply (Impl.Applied.cov_iff _ _ _ _ _).mpr
+  refine ⟨producer_any _ _,?_⟩
+  exact (Impl.Applied.inv_iff _ _ _ _ _ _ _).mpr
+    ⟨int_any,int_refl,Impl.Applied.nil_holds casts⟩
+
+/-- Ambient casts cannot turn a wrong invariant endpoint into a proper
+one at a later slot, even though the covariant slot accepts top. -/
+private theorem later_slot_rejects (casts : CastTable) :
+    ¬ Accepts casts (.tycon 47 supply) (.tycon 47 (needs .bool)) := by
+  intro accepted
+  have allSlots := ((Impl.Applied.accepts_iff casts 47 47 supply (needs .bool) (by simp [TyArgs.modes])).mp accepted).2.2.2.2
+  have later := ((Impl.Applied.cov_iff _ _ _ _ _).mp
+    ((Impl.Applied.unused_iff _ _ _).mp allSlots)).2
+  have crossing := ((Impl.Applied.inv_iff _ _ _ _ _ _ _).mp later).2.1
+  have impossible := crossing CastTable.empty 0 .int (Or.inl rfl)
+  exact impossible.elim (fun e => by cases e) id
+
+#print axioms mixed_spine_accepts
+#print axioms later_slot_rejects
+
+end C782MultiArgsTests
+
+namespace C782CaseTests
+
+private abbrev iCell : MonoTy := .tycon 3 (.inv .int .int .nil)
+private abbrev bCell : MonoTy := .tycon 3 (.inv .bool .bool .nil)
+
+private def iPacket : Scheme := ⟨0,[],.tycon 3 (.inv .int .int .nil)⟩
+private def bPacket : Scheme := ⟨0,[],.tycon 3 (.inv .bool .bool .nil)⟩
+
+private theorem iValid : iCell.Valid := by
+  refine ⟨trivial,trivial,?_,trivial⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem bValid : bCell.Valid := by
+  refine ⟨trivial,trivial,?_,trivial⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem iHas : iPacket.Instance iCell :=
+  ⟨iValid,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),(fun _ h => nomatch h),rfl⟩
+
+private theorem bHas : bPacket.Instance bCell :=
+  ⟨bValid,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),(fun _ h => nomatch h),rfl⟩
+
+private abbrev en : List EnumDecl := [⟨[],[[],[]]⟩]
+private abbrev scope : List Binding := [.mono iCell,.mono bCell]
+private abbrev first : List (Pattern × Expr) := [(.ctor 0 0 0,.var 0)]
+private abbrev second : List (Pattern × Expr) := [(.ctor 0 1 0,.var 1)]
+
+private theorem firstSound (t : MonoTy) (h : iPacket.Instance t) :
+    ArmsTyping en scope (.nominal 0) first t := by
+  obtain ⟨_,x,_,_,same⟩ := h
+  change iCell = t at same
+  subst t
+  apply ArmsTyping.cons (locals := [])
+  · refine ⟨_,rfl,[],rfl,rfl,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),⟨trivial,rfl,?_⟩,rfl,?_⟩
+    · change TyArgs.Exposes .nil .nil
+      simp [TyArgs.Exposes]
+    · simp
+  · exact .var rfl .mono
+  · exact .nil
+
+private theorem secondSound (t : MonoTy) (h : bPacket.Instance t) :
+    ArmsTyping en scope (.nominal 0) second t := by
+  obtain ⟨_,x,_,_,same⟩ := h
+  change bCell = t at same
+  subst t
+  apply ArmsTyping.cons (locals := [])
+  · refine ⟨_,rfl,[],rfl,rfl,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),⟨trivial,rfl,?_⟩,rfl,?_⟩
+    · change TyArgs.Exposes .nil .nil
+      simp [TyArgs.Exposes]
+    · simp
+  · exact .var rfl .mono
+  · exact .nil
+
+private theorem actual_packet_union :
+    (Impl.DeferredCase.packet iPacket bPacket).Instance (.union iCell bCell) :=
+  (Impl.DeferredCase.packet_instance_iff iPacket bPacket _).mpr
+    ⟨iCell,bCell,iHas,bHas,rfl⟩
+
+private theorem actual_flat_arms :
+    ArmsTyping en scope (.nominal 0) (first ++ second) (.union iCell bCell) :=
+  Impl.DeferredCase.packet_arms_sound iPacket bPacket firstSound secondSound _ actual_packet_union
+
+private theorem top_before_demand (casts : CastTable) :
+    Accepts casts (.union iCell bCell) .any := by
+  refine ⟨⟨iValid,bValid⟩,trivial,?_⟩
+  intro n q h
+  cases n <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private def want (x : Assignment 1) : Demand :=
+  .tycon 3 (.inv (x .producer 0) (x .demand 0) .nil)
+
+/-- The joined result exists, but neither independent arm can introduce a
+new centre after one demand asks for the same invariant argument. -/
+private theorem reject_one_center (x : Assignment 1) (same : Coherent x) :
+    ¬ Accepts CastTable.empty (.union iCell bCell) (want x) := by
+  intro all
+  obtain ⟨hi,hb⟩ := (Impl.DeferredCase.accepts_union _ _ _ _).mp all
+  have si := ((Impl.Applied.accepts_iff CastTable.empty 3 3 _ _ (by simp [TyArgs.modes])).mp hi).2.2.2.2
+  have sb := ((Impl.Applied.accepts_iff CastTable.empty 3 3 _ _ (by simp [TyArgs.modes])).mp hb).2.2.2.2
+  have intoPos := ((Impl.Applied.inv_iff _ _ _ _ _ _ _).mp si).2.1
+  have fromNeg := ((Impl.Applied.inv_iff _ _ _ _ _ _ _).mp sb).1
+  have p := intoPos CastTable.empty 0 .int (Or.inl rfl)
+  have q := (same 0).2.2 CastTable.empty 0 .int p
+  have bad := fromNeg CastTable.empty 0 .int q
+  exact bad.elim (fun e => by cases e) id
+
+#print axioms actual_packet_union
+#print axioms actual_flat_arms
+#print axioms top_before_demand
+#print axioms reject_one_center
+#print axioms Impl.DeferredCase.packet_instance_iff
+#print axioms Impl.DeferredCase.packet_arms_sound
+
+end C782CaseTests
+
+namespace C782ExposeTests
+
+private theorem balanced (t : CastTable) : Guarantees t (Ty.int : Demand) (Ty.int : MonoTy) := by
+  intro n q h
+  cases n <;> cases q <;> exact h
+
+private abbrev center : MonoTy := .tycon 9 (.inv .int .int .nil)
+private abbrev centered : MonoTy := .tycon 9 (.inv (.union .never .int) (.inter .any .int) .nil)
+
+private theorem actual_exposure : centered.Exposes center := by
+  refine ⟨⟨⟨trivial,trivial⟩,⟨trivial,trivial⟩,?_,trivial⟩,rfl,?_⟩
+  · intro t n q h
+    cases n <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+  · simp [TyArgs.Exposes]
+
+private theorem same_observations (t : CastTable) (n : Nat) (q : Probe) :
+    Probe.holdsAt t n (.union .never .int) q ↔ Probe.holdsAt t n (Ty.int : MonoTy) q := by
+  have reveal :
+      (Ty.union .never .int = (Ty.int : MonoTy) ∧ Ty.inter .any .int = (Ty.int : Demand)) ∨
+      ∃ (lower : MonoTy) (upper : Demand), Ty.union .never .int = .union lower .int ∧ Ty.inter .any .int = .inter upper .int :=
+    .inr ⟨.never,.any,rfl,rfl⟩
+  exact (Impl.DeferredCase.exposed_center_observations (.union .never .int) .int (.inter .any .int) .int
+    actual_exposure.1.2.2.1 balanced reveal t n q).1
+
+private abbrev validWide : MonoTy := .tycon 9 (.inv .never .any .nil)
+private def candidate (x : Assignment 1) : MonoTy :=
+  .tycon 9 (.inv (x .producer 0) (x .demand 0) .nil)
+
+private theorem wide_has_valid_endpoints : validWide.Valid := by
+  refine ⟨trivial,trivial,?_,trivial⟩
+  intro t n q h
+  cases n <;> cases q <;> trivial
+
+private theorem valid_wide_does_not_bind_fresh_center (x : Assignment 1) (h : Coherent x) :
+    ¬ validWide.Exposes (candidate x) := by
+  intro exposes_
+  have valid : ∀ t, Guarantees t (Ty.never : MonoTy) (Ty.any : Demand) :=
+    wide_has_valid_endpoints.2.2.1
+  have no := Impl.DeferredCase.strict_slot_has_no_center .never (x .producer 0) .any (x .demand 0)
+    valid (h 0).2.2 ⟨CastTable.empty,0,.int,trivial,fun h => h⟩
+  have slots := exposes_.2.2
+  simp only [TyArgs.Exposes] at slots
+  exact no slots.1
+
+#print axioms actual_exposure
+#print axioms same_observations
+#print axioms valid_wide_does_not_bind_fresh_center
+#print axioms Impl.DeferredCase.exposed_center_observations
+#print axioms Impl.DeferredCase.strict_slot_has_no_center
+
+end C782ExposeTests
+
+namespace C782CastTests
+
+private def intBool : CastTable := fun a b => a = .int ∧ b = .bool
+private abbrev cell : MonoTy := .tycon 5 (.inv .int .int .nil)
+
+private theorem lower_at_fixed_table :
+    Probe.holdsAt intBool 0 cell (.slot 5 0 (.lower CastTable.empty .bool)) :=
+  Impl.Casts.observes_mono CastTable.empty intBool (fun _ _ impossible => False.elim impossible)
+    0 cell _ ⟨rfl,fun h => h.elim (fun e => by cases e) id⟩
+
+private theorem lower_can_change_if_its_carried_table_changes :
+    ¬ Probe.holdsAt intBool 0 cell (.slot 5 0 (.lower intBool .bool)) := by
+  intro h
+  exact h.2 (.inr ⟨rfl,rfl⟩)
+
+private theorem sink_holds_in_all_ambient_tables :
+    ∀ t, Impl.Applied.SlotTests t (.contra (Ty.any : Demand) .nil) (.contra (Ty.int : MonoTy) .nil) := by
+  apply (Impl.Applied.contra_all_tables_iff .any .int .nil .nil).mpr
+  refine ⟨?_,Impl.Applied.nil_holds⟩
+  intro d q seen
+  cases d <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+#print axioms lower_at_fixed_table
+#print axioms lower_can_change_if_its_carried_table_changes
+#print axioms sink_holds_in_all_ambient_tables
+#print axioms Impl.Casts.observes_mono
+#print axioms Impl.Applied.contra_empty_iff
+#print axioms Impl.Applied.contra_all_tables_iff
+
+end C782CastTests
+
+namespace C783GroundAudit
+
+private abbrev cellP (lo : MonoTy) (hi : Demand) : MonoTy :=
+  .tycon 9 (.inv lo hi .nil)
+private abbrev cellN (lo : MonoTy) (hi : Demand) : Demand :=
+  .tycon 9 (.inv lo hi .nil)
+
+private theorem two_crosses_pass :
+    Impl.Ground.accepts (cellP .int .int) (cellN .int .any) = true := by decide
+
+private theorem reverse_crosses_pass :
+    Impl.Ground.accepts (cellP .int .any) (cellN .int .int) = true := by decide
+
+private theorem demand_upper_mismatch :
+    Impl.Ground.accepts (cellP .bool .bool) (cellN .never .int) = false := by decide
+
+private theorem demand_lower_mismatch :
+    Impl.Ground.accepts (cellP .bool .bool) (cellN .int .any) = false := by decide
+
+private theorem invalid_demand_is_not_empty_trivial :
+    Impl.Ground.guarantees .never (cellN .int .bool) = true ∧
+      Impl.Ground.accepts .never (cellN .int .bool) = false := by decide
+
+private theorem shadowed_invalid_is_still_invalid :
+    Impl.Ground.guarantees
+      (.record (.cons 0 .int (.cons 0 (cellP .int .bool) .nil)))
+      (.record (.cons 0 .int .nil)) = true ∧
+    Impl.Ground.accepts
+      (.record (.cons 0 .int (.cons 0 (cellP .int .bool) .nil)))
+      (.record (.cons 0 .int .nil)) = false := by decide
+
+private theorem crossed_nested_higher_order :
+    Impl.Ground.accepts
+      (cellP (.arrow (cellN .int .any) (cellP .int .int))
+              (.arrow (cellP .int .any) (cellN .int .int)))
+      (cellN (.arrow (cellN .int .int) (cellP .int .any))
+              (.arrow (cellP .int .int) (cellN .int .any))) = true := by decide
+
+private theorem wrong_mode_not_same_family :
+    Impl.Ground.accepts (.tycon 9 (.cov .int .nil)) (.tycon 9 (.contra .int .nil)) = false := by decide
+
+private theorem wrong_arity :
+    Impl.Ground.accepts (.tycon 9 (.unused (.unused .nil))) (.tycon 9 (.unused .nil)) = false := by decide
+
+private theorem frozen_semantics_from_check :
+    Accepts CastTable.empty (cellP .int .int) (cellN .int .any) :=
+  (Impl.Ground.accepts_iff _ _).mp two_crosses_pass
+
+private theorem type_judgment_for_any_cast_table :
+    ∀ c, Guarantees c (cellP .int .int) (cellN .int .any) :=
+  (Impl.Ground.guarantees_all_iff _ _).mp (by decide)
+
+#print axioms Impl.Ground.guarantees
+#print axioms Impl.Ground.guarantees_empty_iff
+#print axioms Impl.Ground.guarantees_all_iff
+#print axioms Impl.Ground.closed_polar_all_iff
+#print axioms Impl.Ground.valid_iff
+#print axioms Impl.Ground.accepts
+#print axioms Impl.Ground.accepts_iff
+#print axioms frozen_semantics_from_check
+#print axioms type_judgment_for_any_cast_table
+
+end C783GroundAudit
+
+namespace C783ApplicationAudit
+
+private def anCell (a : AnnotationTy (Fin 0)) : AnnotationTy (Fin 0) :=
+  .applied 7 [(.invariant,a)]
+
+private def testEnv : Env :=
+  ⟨[⟨0,.arrow (anCell .int) (anCell .int)⟩,
+    ⟨0,anCell .int⟩,⟨0,anCell .bool⟩],
+   [⟨[],[[.int,.bool]]⟩,⟨[.invariant],[[.param 0]]⟩]⟩
+
+private abbrev pointP : Ty (Fin 0) .producer := .tycon 7 (.inv .int .int .nil)
+private abbrev pointD : Ty (Fin 0) .demand := .tycon 7 (.inv .int .int .nil)
+
+private def expectedCell : Scheme :=
+  ⟨0,[.accepts pointP pointD],pointP⟩
+
+private def expectedCtor : Scheme :=
+  ⟨0,[.accepts .bool .bool,.accepts .int .int],.tycon 0 .nil⟩
+
+private theorem call_cell_returns_actual_bounds :
+    Impl.infer testEnv (.app (.var 0) (.var 1)) = .ok expectedCell := rfl
+
+private theorem call_cell_rejects_conflicting_endpoints :
+    Impl.infer testEnv (.app (.var 0) (.var 2)) = .error .untypable := rfl
+
+private theorem call_curried_constructor_returns_both_argument_rows :
+    Impl.infer testEnv (.app (.app (.ctor 0 0) (.lit (.int 3))) (.lit (.bool true))) =
+      .ok expectedCtor := rfl
+
+private theorem call_curried_constructor_rejects_second_argument :
+    Impl.infer testEnv (.app (.app (.ctor 0 0) (.lit (.int 3))) (.lit (.int 7))) =
+      .error .untypable := rfl
+
+private theorem actual_application_typed :
+    ∃ t, expectedCell.Instance t ∧ Typing testEnv (.app (.var 0) (.var 1)) t := by
+  have h := Impl.infer_sound testEnv _ expectedCell call_cell_returns_actual_bounds
+  obtain ⟨t,inst⟩ := h.1
+  exact ⟨t,inst,h.2 t inst⟩
+
+private def bothBounds : Scheme :=
+  ⟨2,[.within 0 .int .any,.within 1 .bool .bool],.unit⟩
+
+private def independent : Assignment 2 := fun p i =>
+  if i = 0 then (Ty.int : Ty Empty p) else .bool
+
+private theorem explicit_model_checked :
+    Impl.Ground.verifyWitness bothBounds independent = true := by decide
+
+private theorem shared_conflict_rejected :
+    Impl.Ground.verifyWitness ⟨2,[.within 0 .int .any,.within 0 .bool .bool],.unit⟩ independent =
+      false := by decide
+
+#print axioms call_cell_returns_actual_bounds
+#print axioms call_cell_rejects_conflicting_endpoints
+#print axioms call_curried_constructor_returns_both_argument_rows
+#print axioms actual_application_typed
+#print axioms explicit_model_checked
+#print axioms shared_conflict_rejected
+#print axioms Impl.infer_ground_application_iff
+#print axioms Impl.Ground.verifyWitness
+#print axioms Impl.Ground.check_packet_iff
+
+end C783ApplicationAudit
+
+namespace C783PrincipalAudit
+
+private def cellAnn : AnnotationTy (Fin 0) := .applied 7 [(.invariant,.int)]
+private def env : Env := ⟨[⟨0,.arrow cellAnn cellAnn⟩,⟨0,cellAnn⟩], []⟩
+private abbrev cell : MonoTy := .tycon 7 (.inv .int .int .nil)
+private abbrev want : Demand := .tycon 7 (.inv .int .int .nil)
+private abbrev call : Expr := .app (.var 0) (.var 1)
+
+private def packet0 : Scheme :=
+  ⟨0,[],.arrow (.tycon 7 (.inv .int .int .nil)) (.tycon 7 (.inv .int .int .nil))⟩
+private def packet1 : Scheme := ⟨0,[],.tycon 7 (.inv .int .int .nil)⟩
+
+private theorem shape0 : Impl.GroundShape env (.var 0) (.arrow want cell) :=
+  Impl.GroundShape.atomic (env := env) (e := .var 0) packet0 (by trivial) rfl rfl
+private theorem shape1 : Impl.GroundShape env (.var 1) cell :=
+  Impl.GroundShape.atomic (env := env) (e := .var 1) packet1 (by trivial) rfl rfl
+
+private theorem shaped : Impl.GroundShape env call cell := .app shape0 shape1
+
+private theorem result_is_below_every_derivable_result (t : MonoTy)
+    (typing : Typing env call t) : Subtype cell t := by
+  obtain ⟨_,_,_,_,low⟩ := Impl.infer_ground_principal env call cell t shaped typing
+  exact low
+
+#print axioms shaped
+#print axioms result_is_below_every_derivable_result
+#print axioms Impl.infer_ground_principal
+
+end C783PrincipalAudit
+
+namespace C783CompleteAudit
+
+private def env : Env := ⟨[⟨0,.never⟩,⟨0,.arrow .int .never⟩], []⟩
+private def bottomPacket : Scheme := ⟨0,[],.never⟩
+private def fnPacket : Scheme := ⟨0,[],.arrow .int .never⟩
+private def boolPacket : Scheme := ⟨0,[],.bool⟩
+private def intPacket : Scheme := ⟨0,[],.int⟩
+
+private theorem value_error_if_no_callability :
+    Impl.infer env (.app (.lit (.int 4)) (.lit (.bool false))) = .error .untypable := rfl
+private theorem raw_bottom_is_callable :
+    Impl.infer env (.app (.var 0) (.lit (.bool false))) = .ok bottomPacket := rfl
+private theorem bottom_result_remains_callable :
+    Impl.infer env (.app (.app (.var 1) (.lit (.int 42))) (.lit (.bool true))) = .ok bottomPacket := rfl
+
+private theorem source_bottom_is_part_of_unrestricted_ground_fragment :
+    Impl.GroundCore env (.app (.var 0) (.lit (.bool false))) := by
+  exact .app (.atomic bottomPacket (by trivial) rfl rfl)
+    (.atomic boolPacket (by trivial) rfl rfl)
+
+private theorem ground_core_claim_uses_original_declarative_relation
+    (t : MonoTy) (derivation : Typing env (.app (.var 0) (.lit (.bool false))) t) :
+    ∃ s, Impl.infer env (.app (.var 0) (.lit (.bool false))) = .ok s :=
+  Impl.infer_ground_core_complete env _ t source_bottom_is_part_of_unrestricted_ground_fragment derivation
+
+#print axioms raw_bottom_is_callable
+#print axioms bottom_result_remains_callable
+#print axioms ground_core_claim_uses_original_declarative_relation
+#print axioms Impl.infer_ground_core_principal
+
+end C783CompleteAudit
+
+namespace C783OpenApplicationAudit
+
+private def pack : EnumDecl := ⟨[.invariant],[[.param 0],[.param 0,.param 0]]⟩
+private def env : Env := ⟨[],[pack]⟩
+private def one : Scheme := ⟨1,[.accepts .int (.param 0)],.tycon 0 (.inv (.param 0) (.param 0) .nil)⟩
+private def twice : Scheme :=
+  ⟨1,[.accepts .bool (.param 0),.accepts .int (.param 0)],
+    .tycon 0 (.inv (.param 0) (.param 0) .nil)⟩
+private def runOne : Expr := .app (.ctor 0 0) (.lit (.int 42))
+private def runTwo : Expr := .app (.app (.ctor 0 1) (.lit (.int 1))) (.lit (.bool true))
+
+private theorem one_actual : Impl.infer env runOne = .ok one := rfl
+private theorem two_actual : Impl.infer env runTwo = .ok twice := rfl
+
+private def ints : Assignment 1 := fun _ _ => .int
+
+private theorem ints_coherent : Coherent ints := by
+  intro i
+  exact ⟨trivial,trivial,fun _ depth q h => by cases depth <;> cases q <;> exact h⟩
+
+private theorem one_packet_keeps_int_result :
+    one.Instance (.tycon 0 (.inv .int .int .nil)) :=
+  Impl.Ground.verified_instance one ints ints_coherent (by decide)
+
+private theorem one_packet_also_has_any_result :
+    one.Instance (.tycon 0 (.inv .any .any .nil)) :=
+  Impl.Ground.verified_instance one _ (Impl.Ground.any_coherent _) (by decide)
+
+private theorem twice_rules_out_int_witness : Impl.Ground.verifyWitness twice ints = false := by decide
+
+private def choose : Signature :=
+  ⟨1,.arrow (.applied 0 [(.invariant,.param 0)]) (.param 0)⟩
+private def concrete : Signature := ⟨0,.applied 0 [(.invariant,.int)]⟩
+private def caseEnv : Env := ⟨[choose,concrete],[pack]⟩
+private abbrev selected : Expr := .app (.var 0) (.var 1)
+
+private theorem nevertheless_declaratively_typed : Typing caseEnv selected .int := by
+  apply LocalTyping.app (input := .tycon 0 (.inv .int .int .nil))
+  · refine LocalTyping.var rfl (.signature ?_)
+    exact Impl.Ground.verified_instance ⟨1,[],choose.body.toTy .producer⟩
+      ints ints_coherent (by decide)
+  · have arg : Typing caseEnv (.var 1) (.tycon 0 (.inv .int .int .nil)) :=
+      LocalTyping.var rfl (.signature
+        (Impl.Ground.verified_instance ⟨0,[],concrete.body.toTy .producer⟩
+          _ (Impl.Ground.any_coherent 0) (by decide)))
+    exact LocalTyping.check arg ((Impl.Ground.accepts_iff _ _).mp (by decide))
+
+#print axioms one_actual
+#print axioms two_actual
+#print axioms one_packet_keeps_int_result
+#print axioms one_packet_also_has_any_result
+#print axioms nevertheless_declaratively_typed
+#print axioms Impl.infer_bare_parameter_application
+#print axioms Impl.infer_bare_parameter_principal
+
+end C783OpenApplicationAudit
+
+namespace C783AnchoredAudit
+
+private def shape {n : Nat} (a : AnnotationTy (Fin n)) := AnnotationTy.applied 13 [(.invariant,a)]
+private def cellPair {n : Nat} (a b : AnnotationTy (Fin n)) :=
+  AnnotationTy.applied 99 [(.invariant,a),(.invariant,b)]
+private abbrev cellP (a : MonoTy) (d : Demand) : MonoTy := .tycon 13 (.inv a d .nil)
+private abbrev cellD (a : MonoTy) (d : Demand) : Demand := .tycon 13 (.inv a d .nil)
+
+private def atInt : Signature := ⟨0,shape .int⟩
+private def atBool : Signature := ⟨0,shape .bool⟩
+private def reader : Signature := ⟨1,.arrow (shape (.param 0)) (.param 0)⟩
+private def same : Signature := ⟨1,.arrow (shape (.param 0)) (.arrow (shape (.param 0)) (.param 0))⟩
+private def distinct : Signature :=
+  ⟨2,.arrow (shape (.param 0)) (.arrow (shape (.param 1)) (cellPair (.param 0) (.param 1)))⟩
+private def env : Env := ⟨[reader,atInt,atBool,same,distinct], []⟩
+
+private def expected : Scheme :=
+  ⟨1,[.accepts (.tycon 13 (.inv .int .int .nil))
+      (.tycon 13 (.inv (.param 0) (.param 0) .nil))],.param 0⟩
+
+private theorem canonical_alone_fails : Impl.Ground.checkCanonical expected = false := by decide
+private theorem anchor_is_real_public_success :
+    Impl.infer env (.app (.var 0) (.var 1)) = .ok expected := rfl
+
+private def equalPacket : Scheme :=
+  ⟨1,expected.bounds ++ expected.bounds,.param 0⟩
+
+private theorem two_equal_anchors_share_parameter :
+    Impl.infer env (.app (.app (.var 3) (.var 1)) (.var 1)) = .ok equalPacket := rfl
+
+private theorem two_distinct_points_cannot_fill_one_name :
+    Impl.infer env (.app (.app (.var 3) (.var 1)) (.var 2)) = .error .untypable := rfl
+
+private def twoPacket : Scheme :=
+  ⟨2,[.accepts (.tycon 13 (.inv .bool .bool .nil)) (.tycon 13 (.inv (.param 1) (.param 1) .nil)),
+      .accepts (.tycon 13 (.inv .int .int .nil)) (.tycon 13 (.inv (.param 0) (.param 0) .nil))],
+      .tycon 99 (.inv (.param 0) (.param 0) (.inv (.param 1) (.param 1) .nil))⟩
+
+private theorem two_names_receive_two_distinct_points :
+    Impl.infer env (.app (.app (.var 4) (.var 1)) (.var 2)) = .ok twoPacket := rfl
+
+private theorem same_qualifier_semantics_for_two_placed_anchors :
+    ¬ (∃ p : MonoTy, ∃ d : Demand, Impl.Mirrored p d ∧
+      ∀ t, Guarantees t (Ty.int : MonoTy) d ∧ Guarantees t p (Ty.int : Demand) ∧
+        Guarantees t (Ty.bool : MonoTy) d ∧ Guarantees t p (Ty.bool : Demand)) := by
+  intro possible
+  have mInt : Impl.Mirrored .int .int :=
+    ⟨trivial,trivial,fun _ depth q => by cases depth <;> cases q <;> rfl⟩
+  have mBool : Impl.Mirrored .bool .bool :=
+    ⟨trivial,trivial,fun _ depth q => by cases depth <;> cases q <;> rfl⟩
+  have h := (Impl.Ground.common_point_iff .int .bool .int .bool mInt mBool).mpr possible
+  contradiction
+
+private def hiddenChoose : Signature := ⟨1,.arrow (.arrow (.param 0) (.param 0)) (.param 0)⟩
+private def endomorphism : Signature := ⟨0,.arrow .int .int⟩
+private def uncaptured : Env := ⟨[hiddenChoose,endomorphism],[]⟩
+private def unresolved : Expr := .app (.var 0) (.var 1)
+
+#print axioms anchor_is_real_public_success
+#print axioms two_equal_anchors_share_parameter
+#print axioms two_names_receive_two_distinct_points
+#print axioms same_qualifier_semantics_for_two_placed_anchors
+#print axioms Impl.Ground.anchored_intervals_iff
+
+end C783AnchoredAudit
+
+namespace C783ArrowAnchorAudit
+
+private def needed : Signature := ⟨1,.arrow (.arrow (.param 0) (.param 0)) (.param 0)⟩
+private def endo : Signature := ⟨0,.arrow .int .int⟩
+private def paired : Env := ⟨[needed,endo],[]⟩
+private def packet : Scheme :=
+  ⟨1,[.accepts (.arrow .int .int) (.arrow (.param 0) (.param 0))],.param 0⟩
+
+private theorem pair_closed_alone_refuses : Impl.Ground.checkCanonical packet = false := by decide
+private theorem pair_anchor_public_exact_packet :
+    Impl.infer paired (.app (.var 0) (.var 1)) = .ok packet := rfl
+
+private def cell {n : Nat} (a : AnnotationTy (Fin n)) :=
+  AnnotationTy.applied 5 [(.invariant,a)]
+private def nestedNeeds : Signature :=
+  ⟨1,.arrow (.arrow (cell (.param 0)) (cell (.param 0))) (.param 0)⟩
+private def nestedEndo : Signature := ⟨0,.arrow (cell .int) (cell .int)⟩
+private def stillOpen : Env := ⟨[nestedNeeds,nestedEndo],[]⟩
+private abbrev unresolved : Expr := .app (.var 0) (.var 1)
+private abbrev pp : MonoTy := .tycon 5 (.inv .int .int .nil)
+private abbrev pd : Demand := .tycon 5 (.inv .int .int .nil)
+
+private def nestedPacket : Scheme :=
+  ⟨1,[.accepts
+    (.arrow (.tycon 5 (.inv .int .int .nil)) (.tycon 5 (.inv .int .int .nil)))
+    (.arrow (.tycon 5 (.inv (.param 0) (.param 0) .nil))
+      (.tycon 5 (.inv (.param 0) (.param 0) .nil)))],.param 0⟩
+
+private theorem nested_signed_boundary_actual_success :
+    Impl.infer stillOpen unresolved = .ok nestedPacket := rfl
+
+private theorem nested_open_occurrence_is_typable : Typing stillOpen unresolved .int := by
+  let assign : Assignment 1 := fun _ _ => .int
+  have coh : Coherent assign := by
+    intro i
+    exact ⟨trivial,trivial,fun _ n q h => by cases n <;> cases q <;> exact h⟩
+  apply LocalTyping.app (input := .arrow pp pd)
+  · refine LocalTyping.var rfl (.signature ?_)
+    exact Impl.Ground.verified_instance
+      ⟨1,[],nestedNeeds.body.toTy .producer⟩ assign coh (by decide)
+  · have arg : Typing stillOpen (.var 1) (.arrow pd pp) :=
+      LocalTyping.var rfl (.signature
+        (Impl.Ground.verified_instance ⟨0,[],nestedEndo.body.toTy .producer⟩
+          _ (Impl.Ground.any_coherent 0) (by decide)))
+    exact LocalTyping.check arg ((Impl.Ground.accepts_iff _ _).mp (by decide))
+
+#print axioms pair_closed_alone_refuses
+#print axioms pair_anchor_public_exact_packet
+#print axioms nested_signed_boundary_actual_success
+#print axioms nested_open_occurrence_is_typable
+#print axioms Impl.Ground.endomorphism_anchor_iff
+#print axioms Impl.Ground.checkOpen
+
+end C783ArrowAnchorAudit
+
+
+
+namespace C783SignedAudit
+
+private def decl {n : Nat} (ids : List Nat) : AnnotationTy (Fin n) :=
+  .record (ids.map (fun i => (i,.int)))
+
+private def xz : List Nat := [0,1]
+private def lowL : List Nat := [0,1,2]
+private def lowR : List Nat := [0,1,3]
+
+private def typeName : AnnotationTy (Fin 1) := .param 0
+private def testFun : AnnotationTy (Fin 1) := .arrow typeName .unit
+private def four : Signature :=
+  ⟨1,.arrow typeName (.arrow typeName (.arrow testFun (.arrow testFun typeName)))⟩
+
+private def e : Env := ⟨[four,⟨0,decl lowL⟩,⟨0,decl lowR⟩,
+    ⟨0,.arrow (decl [0]) .unit⟩,⟨0,.arrow (decl [1]) .unit⟩],[]⟩
+private abbrev first3 : Expr := .app (.app (.app (.var 0) (.var 1)) (.var 2)) (.var 3)
+private abbrev all4 : Expr := .app first3 (.var 4)
+
+private def recordP {n : Nat} (ids : List Nat) : Ty (Fin n) .producer :=
+  (decl ids).toTy .producer
+private def recordD {n : Nat} (ids : List Nat) : Ty (Fin n) .demand :=
+  (decl ids).toTy .demand
+
+private def prefixPacket : Scheme :=
+  ⟨1,[.accepts (.arrow (recordD [0]) .unit) (.arrow (.param 0) .unit),
+      .accepts (recordP lowR) (.param 0),.accepts (recordP lowL) (.param 0)],
+      .arrow (.arrow (.param 0) .unit) (.param 0)⟩
+private def finalPacket : Scheme :=
+  ⟨1,.accepts (.arrow (recordD [1]) .unit) (.arrow (.param 0) .unit) :: prefixPacket.bounds,
+    .param 0⟩
+private def finalArg : Scheme := ⟨0,[],.arrow (recordD [1]) .unit⟩
+
+private theorem pre_accepts_one_upper_shape : Impl.infer e first3 = .ok prefixPacket := rfl
+private theorem merged_record_gives_actual_return : Impl.infer e all4 = .ok finalPacket := rfl
+
+private def fullShape : Assignment 1 :=
+  fun p _ => ((decl xz).toTy p).subst (Impl.Ground.anyAssignment 0)
+
+private theorem fullShapeCoherent : Coherent fullShape := by
+  intro j
+  have mir := Impl.Ground.closed_annotation_mirrored (decl xz)
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
+private theorem final_valid_shape :
+    finalPacket.Instance (fullShape .producer 0) :=
+  Impl.Ground.verified_instance finalPacket fullShape fullShapeCoherent (by decide)
+
+private theorem unmet_joint_constraint_has_actual_declarative_typing :
+    Typing e all4 (fullShape .producer 0) :=
+  Impl.Application.emitted_sound e first3 (.var 4) prefixPacket finalArg finalPacket rfl
+    (Impl.infer_sound e first3 prefixPacket pre_accepts_one_upper_shape).2
+    (Impl.infer_sound e (.var 4) finalArg rfl).2 _ final_valid_shape
+
+#print axioms pre_accepts_one_upper_shape
+#print axioms merged_record_gives_actual_return
+#print axioms unmet_joint_constraint_has_actual_declarative_typing
+#print axioms Impl.infer_certified_arrow_principal
+
+end C783SignedAudit
+
+namespace C783JointResidualAudit
+
+private def decl {n : Nat} (ids : List Nat) : AnnotationTy (Fin n) :=
+  .arrow .int (.record (ids.map (fun i => (i,.int))))
+
+private def xz : List Nat := [0,1]
+private def lowL : List Nat := [0,1,2]
+private def lowR : List Nat := [0,1,3]
+
+private def typeName : AnnotationTy (Fin 1) := .param 0
+private def testFun : AnnotationTy (Fin 1) := .arrow typeName .unit
+private def four : Signature :=
+  ⟨1,.arrow typeName (.arrow typeName (.arrow testFun (.arrow testFun typeName)))⟩
+
+private def e : Env := ⟨[four,⟨0,decl lowL⟩,⟨0,decl lowR⟩,
+    ⟨0,.arrow (decl [0]) .unit⟩,⟨0,.arrow (decl [1]) .unit⟩],[]⟩
+private abbrev first3 : Expr := .app (.app (.app (.var 0) (.var 1)) (.var 2)) (.var 3)
+private abbrev all4 : Expr := .app first3 (.var 4)
+
+private def recordP {n : Nat} (ids : List Nat) : Ty (Fin n) .producer :=
+  (decl ids).toTy .producer
+private def recordD {n : Nat} (ids : List Nat) : Ty (Fin n) .demand :=
+  (decl ids).toTy .demand
+
+private def prefixPacket : Scheme :=
+  ⟨1,[.accepts (.arrow (recordD [0]) .unit) (.arrow (.param 0) .unit),
+      .accepts (recordP lowR) (.param 0),.accepts (recordP lowL) (.param 0)],
+      .arrow (.arrow (.param 0) .unit) (.param 0)⟩
+private def finalPacket : Scheme :=
+  ⟨1,.accepts (.arrow (recordD [1]) .unit) (.arrow (.param 0) .unit) :: prefixPacket.bounds,
+    .param 0⟩
+private def finalArg : Scheme := ⟨0,[],.arrow (recordD [1]) .unit⟩
+
+private theorem pre_accepts_one_upper_shape : Impl.infer e first3 = .ok prefixPacket := rfl
+private theorem multiple_arrow_upper_shapes_remain_outside : Impl.infer e all4 = .error .untypable := rfl
+
+private def fullShape : Assignment 1 :=
+  fun p _ => ((decl xz).toTy p).subst (Impl.Ground.anyAssignment 0)
+
+private theorem fullShapeCoherent : Coherent fullShape := by
+  intro j
+  have mir := Impl.Ground.closed_annotation_mirrored (decl xz)
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
+private theorem final_valid_shape :
+    finalPacket.Instance (fullShape .producer 0) :=
+  Impl.Ground.verified_instance finalPacket fullShape fullShapeCoherent (by decide)
+
+private theorem unmet_joint_constraint_has_actual_declarative_typing :
+    Typing e all4 (fullShape .producer 0) :=
+  Impl.Application.emitted_sound e first3 (.var 4) prefixPacket finalArg finalPacket rfl
+    (Impl.infer_sound e first3 prefixPacket pre_accepts_one_upper_shape).2
+    (Impl.infer_sound e (.var 4) finalArg rfl).2 _ final_valid_shape
+
+#print axioms pre_accepts_one_upper_shape
+#print axioms multiple_arrow_upper_shapes_remain_outside
+#print axioms unmet_joint_constraint_has_actual_declarative_typing
+#print axioms Impl.infer_certified_arrow_principal
+
+end C783JointResidualAudit
+
+#print axioms Impl.Ground.merged_annotation_requirements_iff
+set_option warningAsError true
+
+namespace C783CaseBoundary
+
+private theorem never_observes {p : Polarity} (table : CastTable) (n : Nat) (q : Probe) :
+    Probe.holdsAt table n (Ty.never : Ty Empty p) q := by
+  cases n <;> cases q <;> trivial
+
+private theorem any_guaranteed_by {p : Polarity} (table : CastTable) (n : Nat) (q : Probe)
+    (ty : Ty Empty p) (h : Probe.holdsAt table n (Ty.any : Demand) q) :
+    Probe.holdsAt table n ty q := by
+  cases q <;> try (cases n <;> exact False.elim h)
+  cases n <;> cases ty <;> trivial
+
+private abbrev broad (family : Nat) : MonoTy := .tycon family (.inv .never .any .nil)
+private abbrev point (family : Nat) (lo : MonoTy) (hi : Demand) : MonoTy :=
+  .tycon family (.inv lo hi .nil)
+
+theorem broad_before_case (family : Nat) (lo : MonoTy) (hi : Demand)
+    (mir : Impl.Mirrored lo hi) : Subtype (broad family) (point family lo hi) := by
+  have validBroad : (broad family).Valid :=
+    ⟨trivial,trivial,(fun table n q _ => never_observes table n q),trivial⟩
+  have validPoint : (point family lo hi).Valid :=
+    ⟨mir.1,mir.2.1,(fun table n q h => (mir.2.2 table n q).mpr h),trivial⟩
+  refine ⟨validBroad,validPoint,?_⟩
+  intro t d seen
+  refine ⟨validBroad,seen.2.1,?_⟩
+  intro n q needed
+  have held := seen.2.2 n q needed
+  cases q <;> try (cases n <;> exact held)
+  case slot required index test =>
+    cases index with
+    | zero =>
+      cases test with
+      | input _ => cases n <;> exact held
+      | output _ => cases n <;> exact held
+      | lower table probe =>
+        have eq : family = required ∧ ¬ Probe.holdsAt table n hi probe := by
+          cases n <;> exact held
+        have nogo : ¬ Probe.holdsAt table n (Ty.any : Demand) probe :=
+          fun h => eq.2 (any_guaranteed_by table n probe hi h)
+        cases n <;> exact ⟨eq.1,nogo⟩
+      | upper table probe =>
+        have eq : family = required ∧ Probe.holdsAt table n lo probe := by
+          cases n <;> exact held
+        have yes : Probe.holdsAt table n (Ty.never : MonoTy) probe :=
+          never_observes table n probe
+        cases n <;> exact ⟨eq.1,yes⟩
+    | succ j =>
+      cases n <;> cases j <;> cases test <;> exact held
+
+private def decl : EnumDecl := ⟨[.invariant],[[.param 0]]⟩
+private def ctx : List Binding := [.mono (broad 0)]
+private def arms : List (Pattern × Expr) := [(.ctor 0 0 1,.var 0)]
+
+private def left (a : AnnotationTy (Fin 0)) : MonoTy :=
+  (a.toTy .producer).subst (Impl.Ground.anyAssignment 0)
+private def right (a : AnnotationTy (Fin 0)) : Demand :=
+  (a.toTy .demand).subst (Impl.Ground.anyAssignment 0)
+private def pair (a : AnnotationTy (Fin 0)) : Assignment 1 :=
+  fun p _ => (a.toTy p).subst (Impl.Ground.anyAssignment 0)
+
+/-- The same local case expression can be typed at each such point
+by weakening before opening the constructor. This does not change
+the separate fact that the raw broad interval cannot be exposed. -/
+theorem case_can_choose_subsumed_point (a : AnnotationTy (Fin 0)) :
+    LocalTyping [decl] ctx (.caseE (.var 0) arms) (left a) := by
+  have mirror : Impl.Mirrored (left a) (right a) := Impl.Ground.closed_annotation_mirrored a
+  let narrow := point 0 (left a) (right a)
+  have sub := broad_before_case 0 (left a) (right a) mirror
+  apply LocalTyping.caseE (input := narrow)
+  · exact LocalTyping.subsume (LocalTyping.var rfl .mono) sub
+  · intro no
+    contradiction
+  · right
+    refine ⟨0,decl,_,rfl,rfl,rfl,?_⟩
+    intro tag bound
+    have eq : tag = 0 := by
+      change tag < 1 at bound
+      omega
+    subst tag
+    exact ⟨(.ctor 0 0 1,.var 0),List.mem_cons_self,rfl⟩
+  · apply ArmsTyping.cons (locals := [left a])
+    · refine ⟨decl,rfl,[.param ⟨0,by decide⟩],rfl,rfl,pair a,?_,?_,rfl,?_⟩
+      · intro j
+        exact ⟨mirror.2.1,mirror.1,fun t n q h => (mirror.2.2 t n q).mp h⟩
+      · change narrow.Exposes narrow
+        refine ⟨sub.2.1,rfl,?_⟩
+        simp [TyArgs.Exposes]
+      · intro t h
+        simp at h
+        simpa only [h] using mirror.1
+    · exact LocalTyping.var rfl .mono
+    · exact ArmsTyping.nil
+
+#print axioms case_can_choose_subsumed_point
+
+#print axioms broad_before_case
+
+end C783CaseBoundary
+set_option warningAsError true
+
+namespace C783ExpandedDepth
+
+private def invariantChain : Nat → AnnotationTy (Fin 0)
+  | 0 => .int
+  | n+1 => .applied 7 [(.invariant,invariantChain n)]
+
+private def compiled (p : Polarity) (n : Nat) : Ty Empty p :=
+  ((invariantChain n).toTy p).subst (Impl.Ground.anyAssignment 0)
+
+private theorem compiled_succ (p : Polarity) (n : Nat) :
+    compiled p (n+1) = .tycon 7 (.inv (compiled .producer n) (compiled .demand n) .nil) := by
+  cases p <;> rfl
+
+/-- The written annotation has one spine; the frozen representation
+duplicates the invariant interior in both polarity views. -/
+theorem compiled_node_count (n : Nat) (p : Polarity) :
+    Impl.Ground.nodes (compiled p n) + 3 = 4 * 2^n := by
+  induction n generalizing p with
+  | zero =>
+    cases p <;> rfl
+  | succ n ih =>
+    rw [compiled_succ,Impl.Ground.nodes,Impl.Ground.argsSize,Impl.Ground.argsSize,Nat.pow_succ]
+    have left := ih .producer
+    have right := ih .demand
+    omega
+
+#print axioms compiled_node_count
+
+end C783ExpandedDepth
+
+===== Executed finite contrasts (V2RunFinal.lean) =====
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 20000000
+
+private inductive Base where
+  | int | bool | unit | never | any
+deriving DecidableEq, Repr
+
+private def allBases : List Base := [.int,.bool,.unit,.never,.any]
+private def allModes : List Variance := [.covariant,.contravariant,.invariant,.unused]
+
+private def ann {α : Type} : Base → AnnotationTy α
+  | .int => .int | .bool => .bool | .unit => .unit | .never => .never | .any => .any
+
+private def toySub (a b : Base) : Bool := decide (a = .never ∨ b = .any ∨ a = b)
+
+private def fits (sh th : Nat) (s t : Variance) (a b : Base) : Bool :=
+  if sh != th then false else
+  match s,t with
+  | .covariant,.covariant => toySub a b
+  | .contravariant,.contravariant => toySub b a
+  | .invariant,.invariant => decide (a = b)
+  | .unused,.unused => true
+  | _,_ => false
+
+private def succeeded (n : Nat) (rows : Nat) : Except InferError Scheme → Bool
+  | .ok s => s.parameters == n && s.bounds.length == rows && Impl.Ground.checkOpen s
+  | .error _ => false
+
+private def rejected : Except InferError Scheme → Bool
+  | .ok _ => false
+  | .error _ => true
+
+private def one (sh th : Nat) (s t : Variance) (a b : Base) : IO Unit := do
+  let arg : AnnotationTy (Fin 0) := .applied sh [(s,ann a)]
+  let inp : AnnotationTy (Fin 0) := .applied th [(t,ann b)]
+  let env : Env := ⟨[⟨0,.arrow inp .int⟩,⟨0,arg⟩],[]⟩
+  let got := Impl.infer env (.app (.var 0) (.var 1))
+  let good := if fits sh th s t a b then succeeded 0 1 got else rejected got
+  unless good do
+    throw (IO.userError s!"application/mode mismatch for {sh}/{th}, {repr a}/{repr b}")
+
+private def testOpen (a b : Base) : IO Unit := do
+  let pack : EnumDecl := ⟨[.invariant],[[.param 0,.param 0]]⟩
+  let env : Env := ⟨[⟨0,ann a⟩,⟨0,ann b⟩],[pack]⟩
+  let got := Impl.infer env (.app (.app (.ctor 0 0) (.var 0)) (.var 1))
+  unless succeeded 1 2 got do
+    throw (IO.userError s!"bare repeated parameter call failed for {repr a}/{repr b}")
+  match got with
+  | .ok s =>
+    match s.body with
+    | .tycon 0 (.inv (.param lo) (.param hi) .nil) =>
+      unless lo.val == 0 && hi.val == 0 do
+        throw (IO.userError "returned endpoints lost a common name")
+    | _ => throw (IO.userError "returned invariant point was specialized or changed")
+  | .error _ => throw (IO.userError "expected a packet")
+
+private def testBottom : IO Unit := do
+  let env : Env := ⟨[⟨0,.arrow .int .never⟩],[]⟩
+  let got := Impl.infer env (.app (.app (.var 0) (.lit (.int 7))) (.lit (.bool true)))
+  unless succeeded 0 0 got do
+    throw (IO.userError "bottom consumed as a function ought to succeed")
+  match got with
+  | .ok s =>
+    match s.body with
+    | .never => pure ()
+    | _ => throw (IO.userError "bottom function result changed")
+  | .error _ => throw (IO.userError "expected a packet")
+
+private def shape {α : Type} (x : AnnotationTy α) : AnnotationTy α :=
+  .applied 13 [(.invariant,x)]
+
+private def shapes {α : Type} (x : AnnotationTy α) : List (AnnotationTy α) :=
+  [x,.arrow x .unit,.record [(0,.arrow .int x),(3,.unit)],
+   .applied 21 [(.covariant,x),(.contravariant,.arrow .int x),(.unused,.int)],
+   shape (.arrow (.record [(0,x)]) .any)]
+
+private def testAnchors (a b : Base) : IO Unit := do
+  let single : Signature := ⟨1,.arrow (shape (.param 0)) (.param 0)⟩
+  let same : Signature := ⟨1,.arrow (shape (.param 0)) (.arrow (shape (.param 0)) (.param 0))⟩
+  let independent : Signature :=
+    ⟨2,.arrow (shape (.param 0)) (.arrow (shape (.param 1))
+      (.applied 23 [(.invariant,.param 0),(.invariant,.param 1)]))⟩
+  for (sa,sb) in (shapes (ann a : AnnotationTy (Fin 0))).zip (shapes (ann b : AnnotationTy (Fin 0))) do
+    let env : Env := ⟨[single,same,independent,⟨0,shape sa⟩,⟨0,shape sb⟩],[]⟩
+    let first := Impl.infer env (.app (.var 0) (.var 3))
+    let shared := Impl.infer env (.app (.app (.var 1) (.var 3)) (.var 4))
+    let apart := Impl.infer env (.app (.app (.var 2) (.var 3)) (.var 4))
+    unless succeeded 1 1 first && succeeded 2 2 apart &&
+      (if a = b then succeeded 1 2 shared else rejected shared) do
+      throw (IO.userError s!"anchor packet mismatch for {repr a}/{repr b}")
+
+
+private def testSigned (b : Base) : IO Unit := do
+  for f in shapes (ann b : AnnotationTy (Fin 0)) do
+    for nested in [false,true] do
+      let known := if nested then shape f else f
+      let boundary : AnnotationTy (Fin 1) := if nested then shape (.param 0) else .param 0
+      let fWanted : Signature := ⟨1,.arrow (.arrow boundary boundary) (.param 0)⟩
+      let env : Env := ⟨[fWanted,⟨0,.arrow known known⟩],[]⟩
+      unless succeeded 1 1 (Impl.infer env (.app (.var 0) (.var 1))) do
+        throw (IO.userError s!"paired signed path did not recover {repr b}")
+
+private def testJoint (b : Base) (x : Nat) : IO Unit := do
+  let r := fun ids : List Nat => AnnotationTy.record (ids.map (fun i => (i,(ann b : AnnotationTy (Fin 0)))))
+  let sym : AnnotationTy (Fin 1) := .param 0
+  let wants : AnnotationTy (Fin 1) := .arrow sym .unit
+  let sig : Signature := ⟨1,.arrow sym (.arrow sym (.arrow wants (.arrow wants sym)))⟩
+  let e : Env := ⟨[sig,⟨0,r [x,x+1,x+3]⟩,⟨0,r [x+4,x+1,x]⟩,
+      ⟨0,.arrow (r [x]) .unit⟩,⟨0,.arrow (r [x+1]) .unit⟩],[]⟩
+  let code := Expr.app (.app (.app (.app (.var 0) (.var 1)) (.var 2)) (.var 3)) (.var 4)
+  unless succeeded 1 4 (Impl.infer e code) do
+    throw (IO.userError s!"joint fields did not recover field labels {x} and {x+1}")
+
+
+def main : IO Unit := do
+  let mut count := 0
+  for sh in [0,1] do
+    for th in [0,1] do
+      for s in allModes do
+        for t in allModes do
+          for a in allBases do
+            for b in allBases do
+              one sh th s t a b
+              count := count + 1
+  IO.println s!"Closed actual calls: {count} expected matches/refusals across family/variance/base."
+  for a in allBases do
+    for b in allBases do testOpen a b
+  IO.println s!"Open calls to a repeated bare parameter: {allBases.length^2}; shared uninstantiated result name checked."
+  for a in allBases do
+    for b in allBases do testAnchors a b
+  IO.println s!"Invariant point paths: {allBases.length^2*5*3}; single/shared/separate accepts and refusals."
+  for b in allBases do testSigned b
+  IO.println s!"Higher-order signed paths, bare and inside invariant slots: {allBases.length*5*2}."
+  for b in allBases do
+    for x in List.range 8 do testJoint b x
+  IO.println s!"Joint closed record upper fields across four arguments: {allBases.length*8}."
+  testBottom
+  IO.println "Bottom after a normal application: 1 exact returned body."
+
+===== Bounded stress replay (V2Stress783.lean) =====
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 20000000
+
+private def check (label : String) (n rows : Nat) (e : Env) (expr : Expr) : IO Unit := do
+  let started ← IO.monoMsNow
+  match Impl.infer e expr with
+  | .error _ => throw (IO.userError s!"{label} unexpectedly refused")
+  | .ok s =>
+    unless s.parameters == n && s.bounds.length == rows && Impl.Ground.checkOpen s do
+      throw (IO.userError s!"{label} wrong parameter count or empty packet")
+  let elapsed := (← IO.monoMsNow) - started
+  IO.println s!"{label}: verified success ({elapsed} ms on this replay)."
+  (← IO.getStdout).flush
+
+private def depthCell {α : Type} : Nat → AnnotationTy α → AnnotationTy α
+  | 0, a => a
+  | k+1, a => .applied 17 [(.invariant,depthCell k a)]
+
+def main : IO Unit := do
+  let n := 512
+  let poly : AnnotationTy (Fin 1) := .param 0
+  let fn := (List.replicate n poly).foldr AnnotationTy.arrow poly
+  let args := (List.replicate n (Expr.lit (.int 1))).foldl Expr.app (.var 0)
+  check "512 curried arguments, one shared parameter" 1 n ⟨[⟨1,fn⟩],[]⟩ args
+  let n := 1025
+  let expect : AnnotationTy (Fin 1) :=
+    .arrow (.applied 7 (List.replicate n (.invariant,.param 0))) (.param 0)
+  let supply : AnnotationTy (Fin 0) := .applied 7 (List.replicate n (.invariant,.int))
+  check "1025 invariant positions, one shared parameter" 1 1
+    ⟨[⟨1,expect⟩,⟨0,supply⟩],[]⟩ (.app (.var 0) (.var 1))
+  let n := 9
+  let need := depthCell n poly
+  let got : AnnotationTy (Fin 0) := depthCell n .int
+  check "9 nested invariant layers through an arrow" 1 1
+    ⟨[⟨1,.arrow (.arrow need need) poly⟩,⟨0,.arrow got got⟩],[]⟩ (.app (.var 0) (.var 1))
+
+A separate attempt at 257 invariant layers did not finish (exit 137); the expanded-tree count theorem explains its resource scale.

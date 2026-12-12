@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 783
-status: running
+status: completed
 started: 2026-12-12T06:30:00Z
-updated: 2026-12-12T07:10:01Z
-elapsed_min: 40.02
-activity: signed application paths and merged record witnesses checked; scoped principal proof replaying
+updated: 2026-12-12T07:20:01Z
+elapsed_min: 50.02
+activity: V2 closed call principality and signed open witnesses replayed; v1 and the fixed theorem untouched
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Exact byte replay of the published v2 subtree and final fixtures, with v1 and the fixed v2 theorem unchanged.
+resume_hint: Next: exact joint non-record upper constraints and complete case scrutinee recovery under prior subsumption.
+report: notes/handoff/dots-cycle-783.md
