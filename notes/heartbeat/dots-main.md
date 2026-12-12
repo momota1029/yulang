@@ -3,9 +3,9 @@
 cycle: 783
 status: running
 started: 2026-12-12T06:30:00Z
-updated: 2026-12-12T07:00:01Z
-elapsed_min: 30.02
-activity: verified closed-core principal inference and invariant point anchored open applications
+updated: 2026-12-12T07:10:01Z
+elapsed_min: 40.02
+activity: signed application paths and merged record witnesses checked; scoped principal proof replaying
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Replay the concrete point certificates from the published bytes; keep general higher-order open search out of scope.
+resume_hint: Exact byte replay of the published v2 subtree and final fixtures, with v1 and the fixed v2 theorem unchanged.

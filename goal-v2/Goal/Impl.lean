@@ -2192,51 +2192,115 @@ mutual
   termination_by structural list => list
 end
 
-private def anchorSlots {n : Nat} {p q : Polarity} :
-    TyArgs Empty p → TyArgs (Fin n) q → List (Fin n × AnnotationTy (Fin 0))
-  | .cov _ as, .cov _ bs | .contra _ as, .contra _ bs | .unused as, .unused bs =>
-      anchorSlots as bs
-  | .inv lo _ as, .inv (.param l) (.param h) bs =>
-      if l = h then
-        match readAnnotation lo with
-        | some a => (l,a) :: anchorSlots as bs
-        | none => anchorSlots as bs
-      else anchorSlots as bs
-  | .inv _ _ as, .inv _ _ bs => anchorSlots as bs
-  | _, _ => []
-termination_by structural source _ => source
 
-private def openAnchors {n : Nat} : Bound (Fin n) → List (Fin n × AnnotationTy (Fin 0))
-  | .accepts actual (.tycon f want) =>
-    match actual.subst (anyAssignment n) with
-    | .tycon g haveArgs => if f == g then anchorSlots haveArgs want else []
-    | _ => []
+private abbrev Proposal (n : Nat) :=
+  Fin n × Polarity × AnnotationTy (Fin 0)
+
+private def requiredField {α : Type} {p : Polarity} (label : Nat) :
+    RecordTy α p → Option (Ty α p)
+  | .nil => none
+  | .cons atLabel t more => if label = atLabel then some t else requiredField label more
+
+/- Walk the signed structure of a closed/open comparison. A producer
+endpoint gives a lower candidate; a demand endpoint gives an upper
+candidate. Extending on function domains and contravariant positions
+switches the comparison direction. At an invariant position the
+endpoint paths cross. These are proposals, not discharges of rows. -/
+mutual
+  private def collect {n : Nat} {p q : Polarity} :
+      Ty Empty p → Ty (Fin n) q → List (Proposal n)
+    | known, .param name =>
+        (readAnnotation known).toList.map (fun a => (name,p,a))
+    | .arrow actual out, .arrow wanted more =>
+        collect actual wanted ++ collect out more
+    | .tycon f actual, .tycon g wanted =>
+        if f == g then collectSlots actual wanted else []
+    | .record actual, .record wanted => collectFields actual wanted
+    | .union a b, wanted | .inter a b, wanted =>
+        collect a wanted ++ collect b wanted
+    | _, _ => []
+  termination_by structural known _ => known
+
+  private def collectSlots {n : Nat} {p q : Polarity} :
+      TyArgs Empty p → TyArgs (Fin n) q → List (Proposal n)
+    | .cov a as, .cov b bs | .contra a as, .contra b bs =>
+        collect a b ++ collectSlots as bs
+    | .inv lo hi as, .inv l h bs =>
+        collect lo h ++ collect hi l ++ collectSlots as bs
+    | .unused as, .unused bs => collectSlots as bs
+    | _, _ => []
+  termination_by structural known _ => known
+
+  private def collectFields {n : Nat} {p q : Polarity} :
+      RecordTy Empty p → RecordTy (Fin n) q → List (Proposal n)
+    | .nil, _ => []
+    | .cons label a as, wanted =>
+        match requiredField label wanted with
+        | some b => collect a b ++ collectFields as wanted
+        | none => collectFields as wanted
+  termination_by structural known _ => known
+end
+
+private def openAnchors {n : Nat} : Bound (Fin n) → List (Proposal n)
+  | .accepts known wanted => collect (known.subst (anyAssignment n)) wanted
   | _ => []
 
-private def centreAt {n : Nat} (rows : List (Bound (Fin n))) (i : Fin n) :
+private def centreAt {n : Nat} (anchors : List (Proposal n)) (i : Fin n) :
     AnnotationTy (Fin 0) :=
-  ((rows.flatMap openAnchors).findSome? (fun (j,a) => if j = i then some a else none)).getD .any
+  let upper := anchors.findSome? (fun (j,pol,a) =>
+    if j = i then match pol with | .demand => some a | .producer => none else none)
+  upper.getD .any
 
 private def anchoredAssignment (s : Scheme) : Assignment s.parameters :=
-  fun p i => ((centreAt s.bounds i).toTy p).subst (anyAssignment 0)
+  let anchors := s.bounds.flatMap openAnchors
+  fun p i => ((centreAt anchors i).toTy p).subst (anyAssignment 0)
+
+private def mergedCentreAt {n : Nat} (anchors : List (Proposal n)) (i : Fin n) :
+    AnnotationTy (Fin 0) :=
+  match centreAt anchors i with
+  | .record _ =>
+    .record (anchors.flatMap fun (j,pol,a) =>
+      if j = i then
+        match pol,a with
+        | .demand,.record fields => fields
+        | _,_ => []
+      else [])
+  | other => other
+
+private def mergedAssignment (s : Scheme) : Assignment s.parameters :=
+  let anchors := s.bounds.flatMap openAnchors
+  fun p i => ((mergedCentreAt anchors i).toTy p).subst (anyAssignment 0)
+
+theorem closed_annotation_mirrored (a : AnnotationTy (Fin 0)) :
+    Mirrored ((a.toTy .producer).subst (anyAssignment 0))
+      ((a.toTy .demand).subst (anyAssignment 0)) :=
+  annotation_mirrored (anyAssignment 0) (any_mirror 0) a
 
 private theorem anchored_coherent (s : Scheme) : Coherent (anchoredAssignment s) := by
   intro i
-  have mir := annotation_mirrored (anyAssignment 0) (any_mirror 0) (centreAt s.bounds i)
+  have mir := closed_annotation_mirrored (centreAt (s.bounds.flatMap openAnchors) i)
   exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
 
-/-- Try the canonical substitution and then the substitution proposed
-by invariant point observations, checking the unchanged whole
-packet in either case. Failure of both proposals does not assert
-unsatisfiability when the packet has open variables. -/
+private theorem merged_coherent (s : Scheme) : Coherent (mergedAssignment s) := by
+  intro i
+  have mir := closed_annotation_mirrored (mergedCentreAt (s.bounds.flatMap openAnchors) i)
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
+/-- Verify the canonical substitution first, then reverse-path
+proposals, then the joint record fields of those proposals. We always
+check the original whole packet. Failure does not assert
+unsatisfiability for arbitrary open variables. -/
 def checkOpen (s : Scheme) : Bool :=
-  checkCanonical s || verifyWitness s (anchoredAssignment s)
+  checkCanonical s || (verifyWitness s (anchoredAssignment s) ||
+    verifyWitness s (mergedAssignment s))
 
 theorem open_live (s : Scheme) (checked : checkOpen s = true) :
     ∃ t, s.Instance t := by
   rcases Bool.or_eq_true_iff.mp checked with first | anchored
   · exact canonical_live s first
-  · exact ⟨_,verified_instance s _ (anchored_coherent s) anchored⟩
+  · rcases Bool.or_eq_true_iff.mp anchored with first | joint
+    · exact ⟨_,verified_instance s _ (anchored_coherent s) first⟩
+    · exact ⟨_,verified_instance s _ (merged_coherent s) joint⟩
 
 theorem open_closed (s : Scheme) (zero : s.parameters = 0)
     (rows : ∀ r ∈ s.bounds, supported r) :
@@ -2295,7 +2359,7 @@ private theorem bottom_application_typing (env : Env) (f a : Expr)
 
 /-- The public step returns only application packets with an explicit
 verified witness. The verification is exact for closed packets;
-open packets can propose a witness from an invariant slot. A bottom callee can also be viewed as an arrow from any to
+open packets can propose a witness from the signed comparison paths. A bottom callee can also be viewed as an arrow from any to
 never whenever the two child expressions have already succeeded, so
 its output does not need an additional shared parameter. Atom
 returns keep their exact prior packets. -/
@@ -2884,36 +2948,67 @@ private theorem arrow_instances (f : Scheme) {t : MonoTy}
   rw [shape] at eq
   exact ⟨d.subst x,r.subst x,eq.symm⟩
 
-/-- Why the certificate does not specialize a polymorphic result:
-projection to an arbitrary declarative result uses the original
-parameters, not the canonical witness used to prove nonemptiness. -/
+private theorem atomic_application_packet (env : Env) (fn arg : Expr) (f : Scheme)
+    (domain : Ty (Fin f.parameters) .demand) (out : Ty (Fin f.parameters) .producer)
+    (atom : Atomic fn) (read : inferAtom env fn = .ok f)
+    (arrow : f.body = .arrow domain out) (core : GroundCore env arg)
+    (target : MonoTy) (typed : Typing env (.app fn arg) target) :
+    ∃ a s inst, infer env arg = .ok a ∧ a.parameters = 0 ∧
+      Application.emit f a = some s ∧ s.Instance inst ∧ Subtype inst target := by
+  obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
+  obtain ⟨w,aw,req⟩ := invert_checked (core_node core) at_
+  obtain ⟨f',u,returned,fi,subF⟩ := inferAtom_principal env fn _ atom ft
+  have eq : f' = f := Except.ok.inj (returned.symm.trans read)
+  subst f'
+  obtain ⟨rawIn,rawOut,rfl⟩ := arrow_instances f domain out arrow fi
+  obtain ⟨v,_,a,gotA,zeroA,ai,subA⟩ := infer_ground_core_principal env arg w core aw
+  have permits := arrow_domain_transfer subF (subA.2.2 CastTable.empty input req)
+  let s := Centers.normalizeScheme (Application.packet f a domain out)
+  have emitted : Application.emit f a = some s := by rw [Application.emit,arrow]
+  have inst := (Application.emit_instance_iff f a s emitted rawOut).mpr ⟨rawIn,v,fi,ai,permits⟩
+  refine ⟨a,s,rawOut,gotA,zeroA,emitted,inst,?_⟩
+  rcases small with rfl | small
+  · exact arrow_result_transfer subF
+  · exact subTrans (arrow_result_transfer subF) small
+
+/-- Whenever a call of an atomic arrow signature on a closed-core
+argument actually returns, its packet is principal against every
+declarative target. This includes successful point-captured calls,
+but it says nothing about whether all typable open calls return. -/
+theorem infer_certified_arrow_principal (env : Env) (fn arg : Expr) (f ret : Scheme)
+    (domain : Ty (Fin f.parameters) .demand) (out : Ty (Fin f.parameters) .producer)
+    (atom : Atomic fn) (read : inferAtom env fn = .ok f)
+    (arrow : f.body = .arrow domain out) (core : GroundCore env arg)
+    (returned : infer env (.app fn arg) = .ok ret)
+    (target : MonoTy) (typed : Typing env (.app fn arg) target) :
+    ∃ inst, ret.Instance inst ∧ Subtype inst target := by
+  obtain ⟨a,s,inst,gotA,_,emit,ok,low⟩ :=
+    atomic_application_packet env fn arg f domain out atom read arrow core target typed
+  have gotF := (infer_atomic_same env fn atom).trans read
+  have eq : s = ret := by
+    cases checked : Ground.checkOpen s <;>
+      simp [infer,gotF,gotA,emit,emit_not_never f a s emit,checked] at returned
+    exact returned
+  exact ⟨inst,eq ▸ ok,low⟩
+
+/-- Bare-parameter input proves nonemptiness with the canonical
+assignment. Generality still comes from the original packet, not
+from the single assignment that certified its existence. -/
 theorem infer_bare_parameter_principal (env : Env) (fn arg : Expr) (f : Scheme)
     (name : Fin f.parameters) (out : Ty (Fin f.parameters) .producer)
     (atom : Atomic fn) (read : inferAtom env fn = .ok f)
     (arrow : f.body = .arrow (.param name) out) (core : GroundCore env arg)
     (target : MonoTy) (typed : Typing env (.app fn arg) target) :
     ∃ s inst, infer env (.app fn arg) = .ok s ∧ s.Instance inst ∧ Subtype inst target := by
-  obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
-  obtain ⟨w,aw,req⟩ := invert_checked (core_node core) at_
-  obtain ⟨f',u,returned,fi,subF⟩ := inferAtom_principal env fn _ atom ft
-  have eq : f' = f := Except.ok.inj (returned.symm.trans read)
-  subst f'
-  obtain ⟨rawIn,rawOut,rfl⟩ := arrow_instances f (.param name) out arrow fi
-  obtain ⟨v,_,a,gotA,zeroA,ai,subA⟩ := infer_ground_core_principal env arg w core aw
-  have permits := arrow_domain_transfer subF (subA.2.2 CastTable.empty input req)
-  let s := Centers.normalizeScheme (Application.packet f a (.param name) out)
-  have emitted : Application.emit f a = some s := by rw [Application.emit,arrow]; rfl
+  obtain ⟨a,s,inst,gotA,zeroA,emit,ok,low⟩ :=
+    atomic_application_packet env fn arg f (.param name) out atom read arrow core target typed
   have gotF := (infer_atomic_same env fn atom).trans read
   have certA := (Ground.canonical_closed a zeroA
-    (supported_demands (safe_return env arg a gotA).2.1)).mpr ⟨v,ai⟩
-  have got := infer_bare_parameter_application env fn arg f a s name out gotF gotA
-    (Ground.any_atom env fn f read) certA arrow emitted
-  have inst := (Application.emit_instance_iff f a s emitted rawOut).mpr ⟨rawIn,v,fi,ai,permits⟩
-  refine ⟨s,rawOut,got,inst,?_⟩
-  rcases small with rfl | small
-  · exact arrow_result_transfer subF
-  · exact subTrans (arrow_result_transfer subF) small
+    (supported_demands (safe_return env arg a gotA).2.1)).mpr (infer_sound env arg a gotA).1
+  exact ⟨s,inst,infer_bare_parameter_application env fn arg f a s name out gotF gotA
+    (Ground.any_atom env fn f read) certA arrow emit,ok,low⟩
 
+#print axioms infer_certified_arrow_principal
 #print axioms infer_bare_parameter_principal
 
 
@@ -3000,6 +3095,142 @@ theorem anchored_intervals_iff (a : MonoTy) (u : Demand)
 
 #print axioms anchoredIntervals
 #print axioms anchored_intervals_iff
+
+end Ground
+
+namespace Ground
+
+/-- An argument of type (a -> a) fixes the two views of a shared
+parameter in a requirement (p -> d), just as a genuine invariant
+point does. The input comparison reverses and the output comparison
+does not. Exact closed polar transport upgrades both to all tables. -/
+theorem endomorphism_anchor_iff (lo p : MonoTy) (hi d : Demand)
+    (point : Mirrored lo hi) (pOK : p.Valid) (dOK : d.Valid)
+    (coherence : ∀ t, Guarantees t d p) :
+    Accepts CastTable.empty (.arrow hi lo) (.arrow p d) ↔
+      (∀ t n q, Probe.holdsAt t n p q ↔ Probe.holdsAt t n lo q) ∧
+      (∀ t n q, Probe.holdsAt t n d q ↔ Probe.holdsAt t n hi q) := by
+  have transfer :
+      Accepts CastTable.empty (.arrow hi lo) (.arrow p d) ↔
+      (∀ table, Guarantees table lo d) ∧ (∀ table, Guarantees table p hi) := by
+    constructor
+    · intro success
+      have paired := arrow_forward hi lo p d success.2.2
+      exact ⟨(closed_polar_all_iff lo d).mp paired.2,(closed_polar_all_iff p hi).mp paired.1⟩
+    · rintro ⟨out,front⟩
+      exact ⟨⟨point.2.1,point.1⟩,⟨pOK,dOK⟩,arrow_backward hi lo p d
+        (front CastTable.empty) out CastTable.empty⟩
+  have pairs := point_anchor_iff CastTable.empty lo p hi d point coherence .nil .nil
+  rw [Applied.inv_iff] at pairs
+  have common := Applied.nil_holds CastTable.empty
+  rw [transfer]
+  constructor
+  · intro h
+    have read := pairs.mp ⟨h.1,h.2,common⟩
+    exact ⟨read.1,read.2.1⟩
+  · intro h
+    have read := pairs.mpr ⟨h.1,h.2,common⟩
+    exact ⟨read.1,read.2.1⟩
+
+#print axioms endomorphism_anchor_iff
+
+end Ground
+
+namespace Ground
+
+private def appendDemandFields {p : Polarity} :
+    RecordTy Empty p → RecordTy Empty p → RecordTy Empty p
+  | .nil, right => right
+  | .cons k a rest, right => .cons k a (appendDemandFields rest right)
+
+private theorem field_lookup_append {p : Polarity} (left right : RecordTy Empty p) (key : Nat) :
+    fieldAt (appendDemandFields left right) key = (fieldAt left key).or (fieldAt right key) := by
+  induction left using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case nil => rfl
+  case cons mode k a tail _ ih =>
+    by_cases eq : k = key
+    · simp [appendDemandFields,fieldAt,eq]
+    · simpa [appendDemandFields,fieldAt,eq] using (ih right)
+
+/-- Record requirements with compatible overlapping fields can be
+combined before selecting a shared centre. In particular disjoint
+field labels can always be concatenated. Neither direction chooses
+an endpoint separately for each original requirement. -/
+theorem merged_record_requirements_iff (t : CastTable) (source : MonoTy)
+    (left right : RecordTy Empty .demand)
+    (compatible : ∀ k a b, fieldAt left k = some a → fieldAt right k = some b → a = b) :
+    Guarantees t source (.record (appendDemandFields left right)) ↔
+      Guarantees t source (.record left) ∧ Guarantees t source (.record right) := by
+  constructor
+  · intro check
+    constructor
+    · intro n q needed
+      apply check n q
+      cases q <;> try (cases n <;> exact needed)
+      case field key test =>
+        obtain ⟨a,hit,h⟩ := (readField left key t n test).mp needed
+        exact (readField _ key t n test).mpr ⟨a,by simp [field_lookup_append,hit],h⟩
+    · intro n q needed
+      apply check n q
+      cases q <;> try (cases n <;> exact needed)
+      case field key test =>
+        obtain ⟨b,hit,h⟩ := (readField right key t n test).mp needed
+        cases atLeft : fieldAt left key with
+        | none => exact (readField _ key t n test).mpr ⟨b,by simp [field_lookup_append,atLeft,hit],h⟩
+        | some a =>
+            have eq := compatible key a b atLeft hit
+            exact (readField _ key t n test).mpr ⟨b,by simp [field_lookup_append,atLeft,eq],h⟩
+  · rintro ⟨l,r⟩ n q need
+    cases q <;> try (cases n <;> exact l _ _ need)
+    case field key test =>
+      obtain ⟨term,hit,seen⟩ := (readField _ key t n test).mp need
+      rw [field_lookup_append] at hit
+      cases atLeft : fieldAt left key with
+      | none =>
+        exact r n (.field key test) ((readField _ key t n test).mpr
+          ⟨term,by simpa [atLeft] using hit,seen⟩)
+      | some a =>
+        exact l n (.field key test) ((readField _ key t n test).mpr
+          ⟨term,by simpa [atLeft] using hit,seen⟩)
+
+#print axioms merged_record_requirements_iff
+
+end Ground
+
+namespace Ground
+
+private theorem compiled_fields_append {n : Nat} (x : Assignment n) (p : Polarity)
+    (left right : List (Nat × AnnotationTy (Fin n))) :
+    fieldView x p (left ++ right) =
+      appendDemandFields (fieldView x p left) (fieldView x p right) := by
+  induction left with
+  | nil => rfl
+  | cons front more ih =>
+      rcases front with ⟨key,value⟩
+      change RecordTy.cons key ((value.toTy p).subst x) (fieldView x p (more ++ right)) =
+        RecordTy.cons key ((value.toTy p).subst x)
+          (appendDemandFields (fieldView x p more) (fieldView x p right))
+      rw [ih]
+
+/-- This is the annotation-level operation used to merge proposed
+record upper fields. On compatible overlap it has the same
+observation requirements as the two separate endpoints. -/
+theorem merged_annotation_requirements_iff (t : CastTable) (source : MonoTy)
+    (left right : List (Nat × AnnotationTy (Fin 0)))
+    (compatible : ∀ k a b,
+      fieldAt (fieldView (anyAssignment 0) .demand left) k = some a →
+      fieldAt (fieldView (anyAssignment 0) .demand right) k = some b → a = b) :
+    Guarantees t source (negative (anyAssignment 0) (.record (left ++ right))) ↔
+      Guarantees t source (negative (anyAssignment 0) (.record left)) ∧
+      Guarantees t source (negative (anyAssignment 0) (.record right)) := by
+  change Guarantees t source (.record (fieldView (anyAssignment 0) .demand (left ++ right))) ↔
+    Guarantees t source (.record (fieldView (anyAssignment 0) .demand left)) ∧
+    Guarantees t source (.record (fieldView (anyAssignment 0) .demand right))
+  rw [compiled_fields_append]
+  exact merged_record_requirements_iff _ _ _ _ compatible
+
+#print axioms merged_annotation_requirements_iff
 
 end Ground
 
