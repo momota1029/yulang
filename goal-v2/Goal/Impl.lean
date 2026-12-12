@@ -52,7 +52,7 @@ private theorem arrowMirrored {a c : MonoTy} {b d : Demand}
     cases depth with
     | zero =>
       have h := out.2.2 table 0 q
-      change (True ∧ _) ↔ (True ∧ _) 
+      change (True ∧ _) ↔ (True ∧ _)
       exact and_congr_right (fun _ => h)
     | succ depth =>
       change ((∀ q, Probe.holdsAt CastTable.empty depth b q →
@@ -577,6 +577,363 @@ theorem nil_holds (casts : CastTable) :
 
 end Applied
 
+namespace Centers
+
+private theorem union_observes {c : CastTable} {d : Nat} {q : Probe} {a b : MonoTy} :
+    Probe.holdsAt c d (.union a b) q ↔
+      Probe.holdsAt c d a q ∧ Probe.holdsAt c d b q := by
+  cases d <;> cases q <;> first | rfl | simp [Probe.holdsAt,Probe.step]
+
+private theorem inter_observes {c : CastTable} {d : Nat} {q : Probe} {a b : Demand} :
+    Probe.holdsAt c d (.inter a b) q ↔
+      Probe.holdsAt c d a q ∨ Probe.holdsAt c d b q := by
+  cases d <;> cases q <;> first | rfl | simp [Probe.holdsAt,Probe.step]
+
+/-- A single resolved name has one pair of polar views across all its
+bounds. The packed row requires exactly the same assignment, not a
+pairwise overlap witness that can change from one row to the next. -/
+theorem within_merge_iff {n : Nat} (x : Assignment n) (name : Fin n)
+    (a c : MonoTy) (b d : Demand) :
+    x.Within name (.union a c) (.inter b d) ↔
+      x.Within name a b ∧ x.Within name c d := by
+  constructor
+  · rintro ⟨⟨va,vc⟩,⟨vb,vd⟩,fits⟩
+    refine ⟨⟨va,vb,?_⟩,⟨vc,vd,?_⟩⟩
+    · intro t
+      obtain ⟨lower,agree,upper⟩ := fits t
+      exact ⟨fun n q h => (union_observes.mp (lower n q h)).1,agree,
+        fun n q h => upper n q (inter_observes.mpr (.inl h))⟩
+    · intro t
+      obtain ⟨lower,agree,upper⟩ := fits t
+      exact ⟨fun n q h => (union_observes.mp (lower n q h)).2,agree,
+        fun n q h => upper n q (inter_observes.mpr (.inr h))⟩
+  · rintro ⟨⟨va,vb,ab⟩,⟨vc,vd,cd⟩⟩
+    refine ⟨⟨va,vc⟩,⟨vb,vd⟩,fun table => ?_⟩
+    obtain ⟨la,agree,rb⟩ := ab table
+    obtain ⟨lc,_,rd⟩ := cd table
+    refine ⟨fun n q h => union_observes.mpr ⟨la n q h,lc n q h⟩,agree,?_⟩
+    intro n q h
+    rcases inter_observes.mp h with h | h
+    · exact rb n q h
+    · exact rd n q h
+
+private def Holds {n : Nat} (x : Assignment n) : Bound (Fin n) → Prop
+  | .subtype a b => Subtype (a.subst x) (b.subst x)
+  | .accepts a b => Accepts CastTable.empty (a.subst x) (b.subst x)
+  | .within i a b => x.Within i (a.subst x) (b.subst x)
+
+private def HoldsAll {n : Nat} (x : Assignment n) (rows : List (Bound (Fin n))) : Prop :=
+  ∀ row ∈ rows, Holds x row
+
+private theorem holds_cons {n : Nat} (x : Assignment n) (r : Bound (Fin n))
+    (rs : List (Bound (Fin n))) :
+    HoldsAll x (r::rs) ↔ Holds x r ∧ HoldsAll x rs := by
+  constructor
+  · intro h
+    exact ⟨h r (.head _),fun b m => h b (.tail _ m)⟩
+  · rintro ⟨first,rest⟩ b m
+    rcases List.mem_cons.mp m with rfl | tail
+    · exact first
+    · exact rest b tail
+
+private theorem holds_merged {n : Nat} (x : Assignment n) (name : Fin n)
+    (a c : Ty (Fin n) .producer) (b d : Ty (Fin n) .demand) :
+    Holds x (.within name (.union a c) (.inter b d)) ↔
+      Holds x (.within name a b) ∧ Holds x (.within name c d) :=
+  within_merge_iff x name (a.subst x) (c.subst x) (b.subst x) (d.subst x)
+
+private def insertWithin {n : Nat} (name : Fin n) (lower : Ty (Fin n) .producer)
+    (upper : Ty (Fin n) .demand) : List (Bound (Fin n)) → List (Bound (Fin n))
+  | [] => [.within name lower upper]
+  | (.within j a b)::rest =>
+    if name = j then .within j (.union lower a) (.inter upper b)::rest
+    else .within j a b::insertWithin name lower upper rest
+  | row::rest => row::insertWithin name lower upper rest
+
+/-- Merge only explicitly shared names. Ordinary producer/demand rows and
+bounds on different names remain separate. This phase is terminating
+structural list recursion, with no arbitrary merge cap. -/
+def normalizeRows {n : Nat} : List (Bound (Fin n)) → List (Bound (Fin n))
+  | [] => []
+  | (.within i a b)::rest => insertWithin i a b (normalizeRows rest)
+  | row::rest => row::normalizeRows rest
+
+private theorem insert_exact {n : Nat} (x : Assignment n) (name : Fin n)
+    (lo : Ty (Fin n) .producer) (hi : Ty (Fin n) .demand) (rows : List (Bound (Fin n))) :
+    HoldsAll x (insertWithin name lo hi rows) ↔
+      Holds x (.within name lo hi) ∧ HoldsAll x rows := by
+  induction rows with
+  | nil => simp only [insertWithin,holds_cons]
+  | cons row rest ih =>
+    cases row with
+    | subtype a b => simp [insertWithin,holds_cons,ih,and_left_comm]
+    | accepts a b => simp [insertWithin,holds_cons,ih,and_left_comm]
+    | within i a b =>
+      by_cases same : name = i
+      · subst i
+        simp [insertWithin,holds_cons,holds_merged,and_assoc]
+      · simp [insertWithin,same,holds_cons,ih,and_left_comm]
+
+private theorem normalize_rows_exact {n : Nat} (x : Assignment n)
+    (rows : List (Bound (Fin n))) :
+    HoldsAll x (normalizeRows rows) ↔ HoldsAll x rows := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    cases row with
+    | subtype a b => simp [normalizeRows,holds_cons,ih]
+    | accepts a b => simp [normalizeRows,holds_cons,ih]
+    | within i a b => simp [normalizeRows,insert_exact,holds_cons,ih]
+
+/-- A purely local constraint transformation: no names or type-body
+observations change, and every closed instance is preserved in both
+directions, with its original coherent assignment. -/
+def normalizeScheme (s : Scheme) : Scheme :=
+  ⟨s.parameters,normalizeRows s.bounds,s.body⟩
+
+theorem normalize_scheme_instance_iff (s : Scheme) (t : MonoTy) :
+    (normalizeScheme s).Instance t ↔ s.Instance t := by
+  constructor
+  · rintro ⟨valid,x,coherent,rows,result⟩
+    have before : HoldsAll x (normalizeRows s.bounds) := by
+      intro r mem
+      cases r <;> exact rows _ mem
+    have after := (normalize_rows_exact x s.bounds).mp before
+    refine ⟨valid,x,coherent,?_,result⟩
+    intro r mem
+    cases r <;> exact after _ mem
+  · rintro ⟨valid,x,coherent,rows,result⟩
+    have before : HoldsAll x s.bounds := by
+      intro r mem
+      cases r <;> exact rows _ mem
+    have after := (normalize_rows_exact x s.bounds).mpr before
+    refine ⟨valid,x,coherent,?_,result⟩
+    intro r mem
+    cases r <;> exact after _ mem
+
+/-- The name list records only explicit centre bounds. -/
+def names {n : Nat} : List (Bound (Fin n)) → List (Fin n)
+  | [] => []
+  | .within i _ _ :: rest => i :: names rest
+  | _ :: rest => names rest
+
+private theorem insert_names {n : Nat} (name : Fin n) (a : Ty (Fin n) .producer)
+    (b : Ty (Fin n) .demand) (rows : List (Bound (Fin n))) :
+    names (insertWithin name a b rows) =
+      if name ∈ names rows then names rows else names rows ++ [name] := by
+  induction rows with
+  | nil => simp [insertWithin,names]
+  | cons row rest ih =>
+    cases row with
+    | subtype s t => exact ih
+    | accepts s t => exact ih
+    | within i lo hi =>
+      by_cases same : name = i
+      · subst i
+        simp [insertWithin,names]
+      · by_cases exists_ : name ∈ names rest <;>
+          simp [insertWithin,names,ih,same,exists_]
+
+/-- Every centre name appears in at most one output constraint. -/
+theorem normalize_names_unique {n : Nat} (rows : List (Bound (Fin n))) :
+    (names (normalizeRows rows)).Nodup := by
+  induction rows with
+  | nil => exact List.nodup_nil
+  | cons row rest ih =>
+    cases row with
+    | subtype a b => exact ih
+    | accepts a b => exact ih
+    | within i a b =>
+      rw [normalizeRows,insert_names]
+      split
+      · exact ih
+      · rename_i absent
+        refine List.nodup_append.mpr ⟨ih,by simp,?_⟩
+        intro name seen other found eq
+        have right := List.mem_singleton.mp found
+        exact absent (eq.trans right ▸ seen)
+
+end Centers
+
+namespace Application
+
+/-- Apply a substitution under every side of an invariant interval. In
+particular both interval endpoints use the same renaming function. -/
+private theorem subst_comp {α β γ : Type} (first : (p : Polarity) → α → Ty β p)
+    (last : (p : Polarity) → β → Ty γ p) {p : Polarity} (t : Ty α p) :
+    (t.subst first).subst last = t.subst (fun q a => (first q a).subst last) := by
+  apply Ty.rec
+    (motive_1 := fun _ u => (u.subst first).subst last = u.subst (fun q a => (first q a).subst last))
+    (motive_2 := fun _ u => (u.subst first).subst last = u.subst (fun q a => (first q a).subst last))
+    (motive_3 := fun _ u => (u.subst first).subst last = u.subst (fun q a => (first q a).subst last))
+    (t := t)
+  all_goals intros <;> simp_all only [Ty.subst,TyArgs.subst,RecordTy.subst]
+
+private def rename {α β : Type} (f : α → β) {p : Polarity} (t : Ty α p) : Ty β p :=
+  t.subst (fun _ i => .param (f i))
+
+private def mapBound {n m : Nat} (f : Fin n → Fin m) : Bound (Fin n) → Bound (Fin m)
+  | .subtype a b => .subtype (rename f a) (rename f b)
+  | .accepts a b => .accepts (rename f a) (rename f b)
+  | .within i a b => .within (f i) (rename f a) (rename f b)
+
+private theorem subst_rename {n m : Nat} (f : Fin n → Fin m)
+    (a : Assignment m) {p : Polarity} (t : Ty (Fin n) p) :
+    (rename f t).subst a = t.subst (fun q i => a q (f i)) := by
+  simpa only [rename,Ty.subst] using subst_comp (fun _ i => .param (f i)) a t
+
+private theorem holds_renamed {n m : Nat} (f : Fin n → Fin m)
+    (x : Assignment m) (b : Bound (Fin n)) :
+    Centers.Holds x (mapBound f b) ↔ Centers.Holds (fun q i => x q (f i)) b := by
+  cases b <;> simp [Centers.Holds,mapBound,subst_rename,Assignment.Within]
+
+private def left (m : Nat) {n : Nat} (i : Fin n) : Fin (n+m) := i.castAdd m
+private def right (n : Nat) {m : Nat} (i : Fin m) : Fin (n+m) := i.natAdd n
+
+/-- Separate the two children's fresh variable sets. The left side contains
+the domain and result under the same renaming; the right side contains
+the argument and its own interval centres. -/
+def packet (f a : Scheme) (dom : Ty (Fin f.parameters) .demand)
+    (out : Ty (Fin f.parameters) .producer) : Scheme :=
+  let l := left (n := f.parameters) a.parameters
+  let r := right (m := a.parameters) f.parameters
+  ⟨f.parameters+a.parameters,
+    .accepts (rename r a.body) (rename l dom) ::
+      f.bounds.map (mapBound l) ++ a.bounds.map (mapBound r),
+    rename l out⟩
+
+private def join {n m : Nat} (l : Assignment n) (r : Assignment m) : Assignment (n+m) :=
+  fun p i =>
+    if lt : i.val < n then l p ⟨i.val,lt⟩
+    else r p ⟨i.val-n,by have h := i.isLt; omega⟩
+
+private theorem join_left {n m : Nat} (l : Assignment n) (r : Assignment m) :
+    (fun p i => join l r p (left m i)) = l := by
+  funext p i
+  simp [join,left,i.isLt]
+
+private theorem join_right {n m : Nat} (l : Assignment n) (r : Assignment m) :
+    (fun p i => join l r p (right n i)) = r := by
+  funext p i
+  have h : ¬ n + i.val < n := by omega
+  simp [join,right,h]
+
+private theorem join_coherent {n m : Nat} (l : Assignment n) (r : Assignment m)
+    (hl : Coherent l) (hr : Coherent r) : Coherent (join l r) := by
+  intro i
+  by_cases low : i.val < n
+  · simpa [join,low] using hl ⟨i.val,low⟩
+  · simpa [join,low] using hr ⟨i.val-n,by have h := i.isLt; omega⟩
+
+/-- Every packet instance comes from two independent original scheme
+instances and the exact empty-table argument condition. The parameter
+sets are disjoint across children, not split within a child. -/
+theorem packet_projects (f a : Scheme) (dom : Ty (Fin f.parameters) .demand)
+    (out : Ty (Fin f.parameters) .producer) (arrow : f.body = .arrow dom out)
+    (t : MonoTy) (inst : (packet f a dom out).Instance t) :
+    ∃ input : Demand, ∃ actual : MonoTy, f.Instance (.arrow input t) ∧
+      a.Instance actual ∧ Accepts CastTable.empty actual input := by
+  obtain ⟨tv,x,coherent,rows,ret⟩ := inst
+  change Assignment (f.parameters+a.parameters) at x
+  let l := left (n := f.parameters) a.parameters
+  let r := right (m := a.parameters) f.parameters
+  let L : Assignment f.parameters := fun p i => x p (l i)
+  let R : Assignment a.parameters := fun p i => x p (r i)
+  have value : out.subst L = t := (subst_rename l x out).symm.trans ret
+  have bound (b : Bound (Fin (f.parameters+a.parameters)))
+      (hb : b ∈ (packet f a dom out).bounds) : Centers.Holds x b := by
+    cases b <;> exact rows _ hb
+  have demand : Accepts CastTable.empty (a.body.subst R) (dom.subst L) := by
+    have input := bound (.accepts (rename r a.body) (rename l dom)) List.mem_cons_self
+    change Accepts CastTable.empty ((rename r a.body).subst x) ((rename l dom).subst x) at input
+    rw [subst_rename r x a.body,subst_rename l x dom] at input
+    exact input
+  refine ⟨dom.subst L,a.body.subst R,?_,?_,demand⟩
+  · refine ⟨⟨demand.2.1,tv⟩,L,(fun i => coherent (l i)),?_,?_⟩
+    · intro b mem
+      have seen := bound (mapBound l b)
+        (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem mem)))
+      have old := (holds_renamed l x b).mp seen
+      cases b <;> exact old
+    · rw [arrow]
+      change Ty.arrow (dom.subst L) (out.subst L) = Ty.arrow (dom.subst L) t
+      rw [value]
+  · refine ⟨demand.1,R,(fun i => coherent (r i)),?_,rfl⟩
+    intro b mem
+    have seen := bound (mapBound r b)
+      (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_map_of_mem mem)))
+    have old := (holds_renamed r x b).mp seen
+    cases b <;> exact old
+
+/-- The converse recombines the exact two witnesses. In particular a
+within bound on either child is checked at that child's original
+centre, even when both children originally named their centre zero. -/
+theorem packet_lifts (f a : Scheme) (dom : Ty (Fin f.parameters) .demand)
+    (out : Ty (Fin f.parameters) .producer) (arrow : f.body = .arrow dom out)
+    (input : Demand) (actual t : MonoTy)
+    (hf : f.Instance (.arrow input t)) (ha : a.Instance actual)
+    (fit : Accepts CastTable.empty actual input) : (packet f a dom out).Instance t := by
+  obtain ⟨valid,L,hl,rl,eqL⟩ := hf
+  obtain ⟨_,R,hr,rr,eqR⟩ := ha
+  rw [arrow] at eqL
+  change Ty.arrow (dom.subst L) (out.subst L) = Ty.arrow input t at eqL
+  injection eqL with _ il ol
+  let x := join L R
+  have readL := join_left L R
+  have readR := join_right L R
+  refine ⟨valid.2,x,join_coherent L R hl hr,?_,?_⟩
+  · intro b mem
+    have ok : Centers.Holds x b := by
+      rcases List.mem_cons.mp mem with first | rest
+      · subst b
+        change Accepts CastTable.empty ((rename (right f.parameters) a.body).subst x)
+          ((rename (left a.parameters) dom).subst x)
+        rw [subst_rename,subst_rename,readR,readL,eqR,il]
+        exact fit
+      · rcases List.mem_append.mp rest with l | r
+        · obtain ⟨orig,leftMem,rfl⟩ := List.mem_map.mp l
+          apply (holds_renamed (left a.parameters) x orig).mpr
+          rw [readL]
+          cases orig <;> exact rl _ leftMem
+        · obtain ⟨orig,rightMem,rfl⟩ := List.mem_map.mp r
+          apply (holds_renamed (right f.parameters) x orig).mpr
+          rw [readR]
+          cases orig <;> exact rr _ rightMem
+    cases b <;> exact ok
+  · change ((rename (left a.parameters) out).subst x) = t
+    rw [subst_rename,readL,ol]
+
+/-- Emission does not claim nonemptiness. A later exact solver can check
+the emitted rows; grouping same-centre rows changes no instances. -/
+def emit (f a : Scheme) : Option Scheme :=
+  match f.body with
+  | .arrow dom out => some (Centers.normalizeScheme (packet f a dom out))
+  | _ => none
+
+theorem emit_instance_iff (f a s : Scheme) (h : emit f a = some s) (t : MonoTy) :
+    s.Instance t ↔
+      ∃ input : Demand, ∃ actual : MonoTy, f.Instance (.arrow input t) ∧
+        a.Instance actual ∧ Accepts CastTable.empty actual input := by
+  unfold emit at h
+  split at h
+  · rename_i dom out head
+    cases h
+    rw [Centers.normalize_scheme_instance_iff]
+    exact ⟨packet_projects f a dom out head t,
+      fun ⟨input,actual,left,right,fit⟩ => packet_lifts f a dom out head input actual t left right fit⟩
+  · contradiction
+
+theorem emitted_sound (env : Env) (fn arg : Expr) (f a result : Scheme)
+    (emitted : emit f a = some result)
+    (fp : ∀ t, f.Instance t → Typing env fn t)
+    (ap : ∀ t, a.Instance t → Typing env arg t) :
+    ∀ t, result.Instance t → Typing env (.app fn arg) t := by
+  intro t inst
+  obtain ⟨input,actual,ft,at_,fits⟩ := (emit_instance_iff f a result emitted t).mp inst
+  exact LocalTyping.app (fp _ ft) (LocalTyping.check (ap _ at_) fits)
+
+end Application
+
 #print axioms annotation_mirrored
 #print axioms signature_inhabited
 #print axioms infer
@@ -588,5 +945,12 @@ end Applied
 #print axioms Applied.cov_iff
 #print axioms Applied.contra_iff
 #print axioms Applied.unused_iff
+#print axioms Centers.normalizeRows
+#print axioms Centers.within_merge_iff
+#print axioms Centers.normalize_scheme_instance_iff
+#print axioms Centers.normalize_names_unique
+#print axioms Application.emit
+#print axioms Application.emit_instance_iff
+#print axioms Application.emitted_sound
 
 end Yulang.Goal.Impl
