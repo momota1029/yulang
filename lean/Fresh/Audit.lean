@@ -50,6 +50,7 @@ import Fresh.NativeExports
 import Fresh.LogicTotal
 import Fresh.EscapeBound
 import Fresh.NominalBound
+import Fresh.RefInterval
 import Fresh.LogicFair
 
 open Fresh
@@ -8669,3 +8670,45 @@ end Fresh.Effect.Branch.Nominal
 #print axioms Fresh.Effect.Branch.Nominal.Runs.finite
 #print axioms Fresh.Effect.Branch.Nominal.Runs.observe_exact
 #print axioms Fresh.Effect.Branch.Nominal.compiled_pure
+
+#print axioms Fresh.Effect.Branch.Open.Bound.member
+#print axioms Fresh.Effect.Branch.Open.Eff.var_rigid
+#print axioms Fresh.Effect.Branch.Open.Eff.check_exact
+#print axioms Fresh.Effect.Branch.Open.field_exact
+#print axioms Fresh.Effect.Branch.Ref.construction
+#print axioms Fresh.Effect.Branch.Ref.projected
+#print axioms Fresh.Effect.Branch.Ref.handled
+#print axioms Fresh.Effect.Branch.Ref.read_valid
+#print axioms Fresh.Effect.Branch.Ref.get_exact
+#print axioms Fresh.Effect.Branch.Ref.wrap_valid
+#print axioms Fresh.Effect.Branch.Ref.update_exact
+#print axioms Fresh.Effect.Branch.Ref.Call.interval
+#print axioms Fresh.Effect.Branch.Ref.Call.projection
+#print axioms Fresh.Effect.Branch.Ref.bounds_exact
+#print axioms Fresh.Effect.Branch.Ref.system_exact
+#print axioms Fresh.Effect.Branch.Ref.principal
+#print axioms Fresh.Effect.Branch.Ref.solve_exact
+#print axioms Fresh.Effect.Branch.Ref.edge_count
+
+namespace Fresh.Effect.Branch.Ref
+private def varOp : Mark 1 := raw ⟨4,0⟩
+private def askOp : Mark 1 := raw ⟨5,0⟩
+#guard construct varOp [varOp]
+#guard !(construct varOp [askOp])
+#guard (Open.Eff.without [askOp] (.var 0)).check (n := 1) ⟨[],[0]⟩
+#guard !(Open.Eff.without [askOp] (.var 1)).check (n := 1) ⟨[varOp],[0]⟩
+private def cbFrame : Open.Frame 1 := {cont := [⟨.fixed [.int ()],.var 0⟩]}
+private def callBody : Term 1 := .bind (.send varOp true) (.resume 0 7)
+#guard (Open.plan callBody cbFrame).field (fun _ => []) [.int ()] ⟨[varOp],[0]⟩
+#guard !(Open.plan callBody cbFrame).field (fun _ => []) [.int ()] ⟨[varOp],[]⟩
+#guard !(Open.plan callBody cbFrame).field (fun _ => []) [.int ()] ⟨[],[0]⟩
+private def replaceInt : Call 1 := ⟨.any,.atom .int,[]⟩
+private def askInt : Call 1 := ⟨.atom .int,.atom .int,[askOp]⟩
+#guard (Interval.Center.solve (fun _ => .covariant)
+    (system [replaceInt,askInt] 0 (.atom .int) [])).isSome
+#guard (Interval.Center.solve (fun _ => .covariant)
+    (system [askInt,replaceInt] 0 (.atom .bool) [])).isNone
+#guard (Interval.Center.solve (fun _ => .covariant)
+    (system [(⟨.app "box" (.var 2),.app "box" (.atom .int),[askOp]⟩ : Call 1)]
+      0 (.app "box" (.atom .int)) [.app "box" (.atom .int)])).isSome
+end Fresh.Effect.Branch.Ref
