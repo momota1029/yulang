@@ -3,9 +3,9 @@
 cycle: 789
 status: running
 started: 2026-12-12T12:30:00Z
-updated: 2026-12-12T12:33:26Z
-elapsed_min: 3.45
-activity: Restored the exact C788 v2 tree and reopened the proof for several lexical binders.
+updated: 2026-12-12T12:40:01Z
+elapsed_min: 10.02
+activity: Constructing one proof of parameter reads and contravariance for an arbitrary finite scope.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Use one scope-indexed demand vector for all written reads; preserve frozen v1/v2 contracts.
+resume_hint: Continue connecting the indexed proof to the real infer path.
