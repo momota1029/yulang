@@ -1,0 +1,24 @@
+test	cases	result
+closed application modes and mismatches	1600	PASS
+bare shared-name calls	25	PASS
+invariant compatibility paths	375	PASS
+higher-order signed paths	50	PASS
+joint record-bounds calls	40	PASS
+bottom in function position	1	PASS
+closed invariant case exact accepts	160	PASS
+closed invariant wrong-arity and missing-tag refusals	320	PASS
+single anchored exact payloads	25	PASS
+repeated named anchored exact payloads	75	PASS
+fixed and anchored exact payloads	20	PASS
+unfixed shared-scope exact joins	24	PASS
+unfixed missing-tag refusals	24	PASS
+scoped call chains	16	PASS
+same-name argument rows	152	PASS
+scoped field calls	17	PASS
+scope-field absent label refusals	17	PASS
+mixed fixed and unpinned symbolic results	15	PASS
+named, wildcard, whole capture results	15	PASS
+upper-only candidate accepts	25	PASS
+independent two-name finite results	25	PASS
+upper-only baseline checker failures fixed	6	CONFIRMED
+independent systems baseline checker failures fixed	6	CONFIRMED

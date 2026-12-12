@@ -1,0 +1,491 @@
+C786 independent exact v2 replay
+T40 source 220eececb0d024119a50d6cab9b7ee46c5f33783
+v2 tree 35b106b17d36f5f18aa2800495ab7feea25b4d7f
+Impl blob 126d4dec235763ec0afbad6ea676249dc6f1115c
+integration policy 68e8c211a9d78735a9e37eb9aeeaf0e7f6e08be8 (I-155 I-156, v2 only)
+v1 tree unchanged 1ad868142968bd593c9ba0034287b13f42e5b264
+Git object readback: all 8 v2 leaves
+Lean 4.35.0; clean local target build (5 jobs)
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+lake env lean -j1 --trust=0 -DwarningAsError=true CombinedAudit786-L.lean
+lake env leanchecker --fresh Goal.Impl
+lake env lean -j1 --trust=0 -DwarningAsError=true --run <runtime-audit>
+2026-12-12T10:10:14Z frozen
+2026-12-12T10:10:14Z build
+2026-12-12T10:10:47Z direct
+2026-12-12T10:11:37Z audit
+2026-12-12T10:12:03Z kernel
+2026-12-12T10:12:55Z confirmed
+
+=== frozen: exit 0 ===
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+=== build: exit 0 ===
+info: goal_v2: no previous manifest, creating one from scratch
+info: toolchain not updated; already up-to-date
+✔ [2/5] Built Goal.Spec (2.3s)
+ℹ [3/5] Built Goal.Impl (28s)
+info: Goal/Impl.lean:1309:0: 'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1310:0: 'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1311:0: 'Yulang.Goal.Impl.inferAtom' depends on axioms: [propext]
+info: Goal/Impl.lean:1312:0: 'Yulang.Goal.Impl.inferAtom_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1313:0: 'Yulang.Goal.Impl.inferAtom_principal' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1314:0: 'Yulang.Goal.Impl.inferAtom_complete' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1315:0: 'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1316:0: 'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1317:0: 'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1318:0: 'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1319:0: 'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1320:0: 'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1321:0: 'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1322:0: 'Yulang.Goal.Impl.Casts.accepts_mono' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1323:0: 'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1324:0: 'Yulang.Goal.Impl.Centers.normalizeRows' depends on axioms: [propext]
+info: Goal/Impl.lean:1325:0: 'Yulang.Goal.Impl.Centers.within_merge_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1326:0: 'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1327:0: 'Yulang.Goal.Impl.Centers.normalize_names_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1328:0: 'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+info: Goal/Impl.lean:1329:0: 'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1330:0: 'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1331:0: 'Yulang.Goal.Impl.DeferredCase.collect_arms' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1332:0: 'Yulang.Goal.Impl.DeferredCase.accepts_union' depends on axioms: [propext]
+info: Goal/Impl.lean:1333:0: 'Yulang.Goal.Impl.DeferredCase.subtype_union_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1334:0: 'Yulang.Goal.Impl.DeferredCase.packet' does not depend on any axioms
+info: Goal/Impl.lean:1335:0: 'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1336:0: 'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1337:0: 'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+info: Goal/Impl.lean:1338:0: 'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+info: Goal/Impl.lean:1972:0: 'Yulang.Goal.Impl.Ground.guarantees' depends on axioms: [propext]
+info: Goal/Impl.lean:1973:0: 'Yulang.Goal.Impl.Ground.guarantees_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1974:0: 'Yulang.Goal.Impl.Ground.guarantees_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1975:0: 'Yulang.Goal.Impl.Ground.closed_polar_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1976:0: 'Yulang.Goal.Impl.Ground.valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1977:0: 'Yulang.Goal.Impl.Ground.accepts' depends on axioms: [propext]
+info: Goal/Impl.lean:1978:0: 'Yulang.Goal.Impl.Ground.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2072:0: 'Yulang.Goal.Impl.Ground.verifyWitness' depends on axioms: [propext]
+info: Goal/Impl.lean:2073:0: 'Yulang.Goal.Impl.Ground.verified_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2074:0: 'Yulang.Goal.Impl.Ground.checkPacket' depends on axioms: [propext]
+info: Goal/Impl.lean:2075:0: 'Yulang.Goal.Impl.Ground.check_packet_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:2578:0: 'Yulang.Goal.Impl.Ground.checkOpen' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:3015:0: 'Yulang.Goal.Impl.typing_with_fixed_payloads' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:5316:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:5317:0: 'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5318:0: 'Yulang.Goal.Impl.infer_atomic_same' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:5319:0: 'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:5320:0: 'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:5321:0: 'Yulang.Goal.Impl.infer_ground_application_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5563:0: 'Yulang.Goal.Impl.infer_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5676:0: 'Yulang.Goal.Impl.infer_ground_core_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5677:0: 'Yulang.Goal.Impl.infer_ground_core_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5757:0: 'Yulang.Goal.Impl.Ground.checkCanonical' depends on axioms: [propext]
+info: Goal/Impl.lean:5758:0: 'Yulang.Goal.Impl.infer_bare_parameter_application' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5829:0: 'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5830:0: 'Yulang.Goal.Impl.infer_bare_parameter_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5852:0: 'Yulang.Goal.Impl.Ground.point_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5853:0: 'Yulang.Goal.Impl.Ground.common_point_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5893:0: 'Yulang.Goal.Impl.Ground.anchoredIntervals' depends on axioms: [propext]
+info: Goal/Impl.lean:5894:0: 'Yulang.Goal.Impl.Ground.anchored_intervals_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5932:0: 'Yulang.Goal.Impl.Ground.endomorphism_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:5994:0: 'Yulang.Goal.Impl.Ground.merged_record_requirements_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:6030:0: 'Yulang.Goal.Impl.Ground.merged_annotation_requirements_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:6268:0: 'Yulang.Goal.Impl.Ground.jointlyRefine_guarantees' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:6269:0: 'Yulang.Goal.Impl.Ground.jointlyRefine_sandwich' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:6412:0: 'Yulang.Goal.Impl.DeferredCase.invariant_exposure_rigid' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:6927:0: 'Yulang.Goal.Impl.symbolicCaseCandidate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:6928:0: 'Yulang.Goal.Impl.infer_symbolicCase_of_checked' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:6943:0: 'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:6944:0: 'Yulang.Goal.Impl.infer_principal_iff_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7054:0: 'Yulang.Goal.Impl.infer_closed_dispatch_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7201:0: 'Yulang.Goal.Impl.Ground.remainder_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7202:0: 'Yulang.Goal.Impl.Ground.reachable_upper_transfer' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7323:0: 'Yulang.Goal.Impl.Ground.jointlyRefineMany_guarantees' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7324:0: 'Yulang.Goal.Impl.Ground.bare_network_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7438:0: 'Yulang.Goal.Impl.Ground.structural_path_observations' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7440:0: 'Yulang.Goal.Impl.Ground.structural_edge_observations' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7482:0: 'Yulang.Goal.Impl.Ground.mirrored_subtype_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:7483:0: 'Yulang.Goal.Impl.Ground.case_point_widening' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [4/5] Built Goal.Main (214ms)
+✔ [5/5] Built Goal.Smoke (2.1s)
+Build completed successfully (5 jobs).
+
+=== direct: exit 0 ===
+'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferAtom' depends on axioms: [propext]
+'Yulang.Goal.Impl.inferAtom_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferAtom_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferAtom_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.accepts_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Centers.normalizeRows' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.within_merge_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.normalize_names_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.collect_arms' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.accepts_union' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.subtype_union_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.packet' does not depend on any axioms
+'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.guarantees' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.guarantees_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.guarantees_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.closed_polar_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.accepts' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.verifyWitness' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.verified_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkPacket' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.check_packet_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkOpen' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.typing_with_fixed_payloads' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_same' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_application_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_core_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_ground_core_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkCanonical' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_bare_parameter_application' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_bare_parameter_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.point_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.common_point_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.anchoredIntervals' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.anchored_intervals_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.endomorphism_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.merged_record_requirements_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Ground.merged_annotation_requirements_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Ground.jointlyRefine_guarantees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.jointlyRefine_sandwich' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.invariant_exposure_rigid' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.symbolicCaseCandidate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_symbolicCase_of_checked' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_principal_iff_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_closed_dispatch_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.remainder_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.reachable_upper_transfer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.jointlyRefineMany_guarantees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.bare_network_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.structural_path_observations' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.structural_edge_observations' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.mirrored_subtype_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.case_point_widening' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== audit: exit 0 ===
+'_private._stdin.0.C782Tests.exact_packet' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782Tests.actual_typed_int' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782Tests.actual_typed_bool' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782Tests.actual_principal_for_reached_target' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782Tests.actual_not_complete_yet' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CenterTests.mixed_rows' depends on axioms: [propext]
+'_private._stdin.0.C782CenterTests.emitted_exact' depends on axioms: [propext]
+'_private._stdin.0.C782CenterTests.real_application_packet_instance' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CenterTests.merged_children_are_wrong' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+'_private._stdin.0.C782MultiArgsTests.mixed_spine_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782MultiArgsTests.later_slot_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782CaseTests.actual_packet_union' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CaseTests.actual_flat_arms' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CaseTests.top_before_demand' depends on axioms: [propext]
+'_private._stdin.0.C782CaseTests.reject_one_center' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.actual_exposure' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.same_observations' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.valid_wide_does_not_bind_fresh_center' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+'_private._stdin.0.C782CastTests.lower_at_fixed_table' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CastTests.lower_can_change_if_its_carried_table_changes' depends on axioms: [propext]
+'_private._stdin.0.C782CastTests.sink_holds_in_all_ambient_tables' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Ground.guarantees' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.guarantees_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.guarantees_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.closed_polar_all_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.accepts' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783GroundAudit.frozen_semantics_from_check' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783GroundAudit.type_judgment_for_any_cast_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.call_cell_returns_actual_bounds' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.call_cell_rejects_conflicting_endpoints' depends on axioms: [propext,
+ Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.call_curried_constructor_returns_both_argument_rows' depends on axioms: [propext,
+ Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.actual_application_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783ApplicationAudit.explicit_model_checked' depends on axioms: [propext]
+'_private._stdin.0.C783ApplicationAudit.shared_conflict_rejected' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_ground_application_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.verifyWitness' depends on axioms: [propext]
+'Yulang.Goal.Impl.Ground.check_packet_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783PrincipalAudit.shaped' depends on axioms: [propext]
+'_private._stdin.0.C783PrincipalAudit.result_is_below_every_derivable_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_ground_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783CompleteAudit.raw_bottom_is_callable' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783CompleteAudit.bottom_result_remains_callable' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783CompleteAudit.ground_core_claim_uses_original_declarative_relation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_ground_core_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.one_actual' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.two_actual' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.one_packet_keeps_int_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.one_packet_also_has_any_result' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private._stdin.0.C783OpenApplicationAudit.nevertheless_declaratively_typed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_bare_parameter_application' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_bare_parameter_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783AnchoredAudit.anchor_is_real_public_success' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783AnchoredAudit.two_equal_anchors_share_parameter' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783AnchoredAudit.two_names_receive_two_distinct_points' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783AnchoredAudit.same_qualifier_semantics_for_two_placed_anchors' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Ground.anchored_intervals_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783ArrowAnchorAudit.pair_closed_alone_refuses' depends on axioms: [propext]
+'_private._stdin.0.C783ArrowAnchorAudit.pair_anchor_public_exact_packet' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783ArrowAnchorAudit.nested_signed_boundary_actual_success' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783ArrowAnchorAudit.nested_open_occurrence_is_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Ground.endomorphism_anchor_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.checkOpen' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783SignedAudit.pre_accepts_one_upper_shape' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783SignedAudit.merged_record_gives_actual_return' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783SignedAudit.unmet_joint_constraint_has_actual_declarative_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C783JointResidualAudit.pre_accepts_one_upper_shape' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C783JointResidualAudit.formerly_rejected_joint_arrow_now_returns' depends on axioms: [propext,
+ Quot.sound]
+'_private._stdin.0.C783JointResidualAudit.unmet_joint_constraint_has_actual_declarative_typing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer_certified_arrow_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Ground.merged_annotation_requirements_iff' depends on axioms: [propext, Quot.sound]
+'C783CaseBoundary.case_can_choose_subsumed_point' depends on axioms: [propext, Quot.sound]
+'C783CaseBoundary.broad_before_case' depends on axioms: [propext]
+'C783ExpandedDepth.compiled_node_count' depends on axioms: [propext, Quot.sound]
+'C784Joint.first_written_overlap' depends on axioms: [propext]
+'C784Joint.probes_on_all_tables' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C784Joint.unsupported_crossed_arrow_inputs' depends on axioms: [propext]
+'C784Joint.crossed_requirements_not_a_single_arrow' depends on axioms: [propext]
+'C784Case.actual_case_preserves_both_labels' depends on axioms: [propext, Quot.sound]
+'C784Case.actual_case_as_any' depends on axioms: [propext, Quot.sound]
+'C784Case.actual_case_cannot_share_invariant_centre' depends on axioms: [propext, Quot.sound]
+'C784Case.bad_scrutinee_still_rejects' depends on axioms: [propext, Quot.sound]
+'C784Case.empty_case_rejects' depends on axioms: [propext, Quot.sound]
+'C784Case.every_declarative_case_type_above_a_joined_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C784Nominal.constructor_case_retains_independent_lower_bounds' depends on axioms: [propext, Quot.sound]
+'C784Nominal.constructor_case_in_any_consumer' depends on axioms: [propext, Quot.sound]
+'C784Nominal.constructor_case_one_invariant_consumer_rejects' depends on axioms: [propext, Quot.sound]
+'C784Nominal.missing_constructor_rejected' depends on axioms: [propext, Quot.sound]
+'C784Nominal.wildcard_covers_missing_constructor' depends on axioms: [propext, Quot.sound]
+'C784Nominal.wrong_payload_arity_rejected' depends on axioms: [propext, Quot.sound]
+'C784Nominal.wrong_tag_rejected_even_with_default' depends on axioms: [propext, Quot.sound]
+'C784Nominal.all_declarative_nominal_case_results_covered' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C784Nominal.case_chooses_head_after_subsumption' depends on axioms: [propext, Quot.sound]
+'C784Nominal.arbitrary_noncallable_head_is_not_a_nominal_scrutinee' depends on axioms: [propext, Quot.sound]
+'C784Callable.branches_use_one_actual_argument' depends on axioms: [propext, Quot.sound]
+'C784Callable.branches_defer_invariant_center' depends on axioms: [propext, Quot.sound]
+'C784Callable.result_union_still_satisfies_any' depends on axioms: [propext, Quot.sound]
+'C784Callable.one_argument_cannot_ignore_other_arrow' depends on axioms: [propext, Quot.sound]
+'C784Callable.bottom_argument_passes_both_demands' depends on axioms: [propext, Quot.sound]
+'C784Callable.sound_and_principal_relative_to_every_callable_case_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C784CallableOpen.one_open_argument_cannot_instantiate_twice' depends on axioms: [propext, Quot.sound]
+'C784CallableOpen.separate_function_instantiations_survive_union' depends on axioms: [propext, Quot.sound]
+'C785PayloadAudit.declared_payload_order_in_actual_case' depends on axioms: [propext, Quot.sound]
+'C785PayloadAudit.swapped_payload_use_rejects' depends on axioms: [propext, Quot.sound]
+'C785PayloadAudit.nested_case_keeps_real_payload_bindings' depends on axioms: [propext, Quot.sound]
+'C785PayloadAudit.wrong_number_of_binders_rejects_even_with_default' depends on axioms: [propext, Quot.sound]
+'C785PayloadAudit.typed_inferred_payload_results' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C785PointAudit.actual_invariant_pattern_reuses_one_int' depends on axioms: [propext, Quot.sound]
+'C785PointAudit.actual_function_and_value_are_not_interchangeable' depends on axioms: [propext, Quot.sound]
+'C785PointAudit.actual_written_payload_requires_the_centre' depends on axioms: [propext, Quot.sound]
+'C785PointAudit.actual_invariant_pattern_reuses_whole_record' depends on axioms: [propext, Quot.sound]
+'C785PointAudit.actual_invariant_wrong_arity_is_not_hidden_by_default' depends on axioms: [propext, Quot.sound]
+'C785PointAudit.same_returned_packet_is_sound_and_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C785SpineAudit.actual_two_parameter_case_uses_distinct_points' depends on axioms: [propext, Quot.sound]
+'C785SpineAudit.actual_two_parameter_case_cannot_swap_the_points' depends on axioms: [propext, Quot.sound]
+'C785SpineAudit.actual_all_tags_still_required' depends on axioms: [propext, Quot.sound]
+'C785SpineAudit.actual_case_all_returned_targets' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C785SpineAudit.actual_three_parameter_case_preserves_nonadjacent_sharing' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C785VarianceBoundary.source_has_narrow' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C785VarianceBoundary.source_can_widen' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C785VarianceBoundary.covariant_widening_changes_the_payload_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C785VarianceBoundary.raw_covariant_substitution_is_not_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C785OpenBoundary.actual_generic_constructor_keeps_its_bound' depends on axioms: [propext, Quot.sound]
+'C785OpenBoundary.two_observationally_distinct_points_survive_the_same_packet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C785OpenBoundary.open_case_is_declaratively_typable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C785AnchorAudit.actual_source_remains_quantified' depends on axioms: [propext, Quot.sound]
+'C785AnchorAudit.actual_case_opens_anchored_generic_result' depends on axioms: [propext, Quot.sound]
+'C785AnchorAudit.actual_case_carries_a_structured_exact_anchor' depends on axioms: [propext, Quot.sound]
+'C785AnchorAudit.actual_generic_pattern_keeps_all_declarative_targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'C785FullAnchorAudit.anchor_spine_binds_first_and_third_positions_to_the_same_name' depends on axioms: [propext,
+ Quot.sound]
+'C785FullAnchorAudit.open_anchors_do_not_merge_different_names' depends on axioms: [propext, Quot.sound]
+'C785FullAnchorAudit.input_keeps_two_quantified_names_not_three_fresh_slots' depends on axioms: [propext, Quot.sound]
+'C785FullAnchorAudit.actual_joint_return_has_all_declarative_targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C785MixedGroundAudit.actual_mixed_ground_and_anchored_slots' depends on axioms: [propext, Quot.sound]
+'C785MixedGroundAudit.actual_mixed_spine_does_not_confuse_the_unrelated_ground_slot' depends on axioms: [propext,
+ Quot.sound]
+'C785MixedGroundAudit.actual_mixed_spine_keeps_ground_slot_as_written' depends on axioms: [propext, Quot.sound]
+'C785MixedGroundAudit.mixed_return_has_every_declarative_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C786SymbolicAudit.actual_case_keeps_the_one_sided_constraint_without_guessing' depends on axioms: [propext, Quot.sound]
+'C786SymbolicAudit.actual_packet_has_both_original_centres' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C786SymbolicAudit.result_is_sound_and_principal_for_every_declarative_target' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C786SymbolicAudit.actual_symbolic_result_can_feed_a_closed_consumer' depends on axioms: [propext, Quot.sound]
+'C786SymbolicAudit.symbolic_rename_preserves_nonadjacent_sharing' depends on axioms: [propext, Quot.sound]
+'C786SymbolicAudit.symbolic_projection_rejects_an_index_outside_payload_scope' depends on axioms: [propext, Quot.sound]
+'C786MultiArms.two_distinct_tags_share_the_old_name_in_both_result_branches' depends on axioms: [propext, Quot.sound]
+'C786MultiArms.omitted_tag_rejects' depends on axioms: [propext, Quot.sound]
+'C786MultiArms.unknown_extra_tag_rejects' depends on axioms: [propext, Quot.sound]
+'C786MultiArms.same_return_against_every_declarative_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C786ScopedCalls.nested_calls_and_two_arms_share_one_type_variable' depends on axioms: [propext, Quot.sound]
+'C786ScopedCalls.actual_compiled_calls_cover_all_declarative_targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C786ScopedCalls.input_lower_and_call_lower_remain_in_one_shared_scope' depends on axioms: [propext, Quot.sound]
+'C786ScopedCalls.actual_branch_with_inconsistent_call_rejects' depends on axioms: [propext, Quot.sound]
+'C786ScopedCalls.actual_literal_branch_keeps_no_spurious_application_row' depends on axioms: [propext, Quot.sound]
+'C786CrossArm.first_arm_is_accepted_in_isolation' depends on axioms: [propext, Quot.sound]
+'C786CrossArm.second_arm_is_accepted_in_isolation' depends on axioms: [propext, Quot.sound]
+'C786CrossArm.both_arms_emit_on_the_same_name' depends on axioms: [propext, Quot.sound]
+'C786CrossArm.shared_candidate_has_no_instance' depends on axioms: [propext]
+'C786CrossArm.both_arms_are_declaratively_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C786CrossArm.actual_infer_rejects_both_arms' depends on axioms: [propext, Quot.sound]
+'C786ScopedField.projected_callee_and_projected_arg_use_the_same_inherited_name' depends on axioms: [propext,
+ Quot.sound]
+'C786ScopedField.first_occurrence_is_the_value_selected_by_the_field_reader' depends on axioms: [propext, Quot.sound]
+'C786ScopedField.a_missing_field_does_not_accept' depends on axioms: [propext, Quot.sound]
+'C786ScopedField.exact_candidate_for_scoped_field_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C786ScopedMixed.symbolic_and_fixed_slots_mix_without_freshening' depends on axioms: [propext, Quot.sound]
+'C786ScopedMixed.fixed_slot_is_available_beside_the_open_name' depends on axioms: [propext, Quot.sound]
+'C786ScopedMixed.inherited_lower_bound_still_has_its_original_name' depends on axioms: [propext, Quot.sound]
+'C786ScopedMixed.mixed_candidate_characterizes_all_declarative_targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C786ScopedPatterns.whole_pattern_reads_the_original_shared_packet_not_any' depends on axioms: [propext, Quot.sound]
+'C786ScopedPatterns.wildcard_adds_no_payload_locals' depends on axioms: [propext, Quot.sound]
+'C786ScopedPatterns.wildcard_completes_coverage_without_manufacturing_a_payload' depends on axioms: [propext,
+ Quot.sound]
+'C786ScopedPatterns.wildcard_cannot_read_a_scrutinee_it_does_not_bind' depends on axioms: [propext, Quot.sound]
+'C786ScopedPatterns.exact_whole_pattern_even_after_declarative_weakening' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'C786BottomGap.new_runtime_keeps_the_full_case_packet' depends on axioms: [propext, Quot.sound]
+'C786BottomGap.actual_case_has_a_finite_never_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C786IndependentBottom.original_proposals_do_not_find_the_mixed_witness' depends on axioms: [propext, Quot.sound]
+'C786IndependentBottom.uniform_bottom_fails_the_independent_lower_bound' depends on axioms: [propext]
+'C786IndependentBottom.actual_case_keeps_both_names_when_only_one_needs_bottom' depends on axioms: [propext, Quot.sound]
+'C786IndependentBottom.actual_candidate_remains_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== kernel: exit 0 ===
+
+=== runtime: exit 0 ===
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+Shared-scope multi-arm cases: 24 exact symbolic joins, 24 missing-tag refusals.
+Scoped call chains: 16 exact joins and 152 same-name argument comparisons.
+Scoped projections: 17 nested field calls and 17 absent-field refusals.
+Unpinned mixed spines: 15 exact fixed-or-symbolic returned payloads.
+All three pattern kinds: 15 exact symbolic returns with default coverage.
+Upper-only scoped pairs: 25 exact returns, 6 missed by the original checker.
+Independent lower/upper systems: 25 exact returns, 6 missed by the original checker.
+
+=== Fixed C785 runtime comparison (exit 0) ===
+Replayed C785 Impl 63de6ae9bf6546636d33aefa0df2c6ba9607d909. All reused panel summary lines exactly match the C786 replay.
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+
+No global project build, hosted CI, parser or Rust runtime verification. Existing fixed Main alone still uses sorryAx.
