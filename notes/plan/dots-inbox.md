@@ -2103,3 +2103,21 @@ C696 の `CandidateF` は独立監査を通った。所属は構文から独立�
 4. **報告**: 各周で凍結ファイルのハッシュ一致、`lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke`、`main` と `Impl.infer` の公理、残る sorry の数を載せる。
 
 **owner 質問なし。**
+
+## I-156（2026-12-12）固定ゴール v3（Mono）を置く。v2 が閉じてから進む
+
+**今の作業は v2（I-155）のまま。** `goal-v3/` は v2 の Spec をそのまま先頭に含み、4 つめの義務 `Mono Impl.infer Impl.monomorphize` を足した固定ゴール。v2 の `main` の sorry が消えて監督の監査を通るまで、v3 には着手しない（v3 の Impl を作らない）。内容: 計算可能な `monomorphize` が、`infer` の成功した閉じた入力について、`Copy`（値の右辺だけ複製、計算の右辺は一つ共有）・型変数のない単相の型付け・使用箇所ごとの精度（流入する下界の合併→なければ要求の交差→なければ任意の具体型）を満たす出力を返す。オーナー決定（2026-12-12）: `any → any` のような粗いコピーは不可、評価の保存は含めない、入力側に union を書けない点は問題にしない（v2 で表せる範囲の精度）。詳細は `goal-v3/README.md`。
+
+1. **凍結ファイル**: `goal-v3/Goal/Spec.lean`・`Main.lean`・`Smoke.lean`・`lakefile.toml`・`lean-toolchain`（SHA-256 は README にも記載）。
+
+   ```text
+   ec659349dac0e5fad5ec4a5f59b25db15079bc4c62eafc71426ff5293db381c7  goal-v3/Goal/Spec.lean
+   0e8004b8df1bba17da9d068c4dc8edfdf7f6e9aae40303cfb927e69f5778c69b  goal-v3/Goal/Main.lean
+   a76ad34e1fd0c316337d6b1f754624ac5a96e6dd14c08e3dbe6a6b2460b87bad  goal-v3/Goal/Smoke.lean
+   3d3cf34c517e2173558a506fcae5174c1867d2662593bc6ad3d032ae08646203  goal-v3/lakefile.toml
+   ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal-v3/lean-toolchain
+   ```
+
+2. **v2 の証明は自由モジュールとして写して再利用してよい。** v2 の `goal-v2/` は書き換えない。
+
+**owner 質問なし。**
