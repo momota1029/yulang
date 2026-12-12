@@ -46,6 +46,7 @@ import Fresh.IntervalRankTwoUse
 import Fresh.ScalarExecute
 import Fresh.EffectMethodScc
 import Fresh.EffectStackJump
+import Fresh.NativeExports
 
 open Fresh
 
@@ -8466,3 +8467,30 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.accepts_candidate
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.validateFirst_eq
+
+#print axioms Fresh.Mono.exports_linked
+#print axioms Fresh.Mono.relocate_table
+#print axioms Fresh.Mono.dense_table
+#print axioms Fresh.Mono.Native.operand_exact
+#print axioms Fresh.Mono.Native.jump_exact
+#print axioms Fresh.Mono.Native.attempt_exact
+#print axioms Fresh.Mono.Native.run_exact
+#print axioms Fresh.Mono.Native.invoke_exact
+#print axioms Fresh.Mono.Native.client_exact
+#print axioms Fresh.Mono.Native.source
+#print axioms Fresh.Mono.Native.safe
+#print axioms Fresh.Mono.Native.typed_eq
+#print axioms Fresh.Mono.Native.witness
+#print axioms Fresh.Mono.Native.complete
+#print axioms Fresh.Mono.Native.generated
+#print axioms Fresh.Mono.Native.linked
+#print axioms Fresh.Mono.Native.entry
+#print axioms Fresh.Mono.Native.sharing
+
+namespace Fresh.Mono.Native
+#guard jump (fun _ => some (.one (.ret .pred))) 1 0 (-9223372036854775808) = .retry
+#guard run (fun _ => some (.one (.ret .pred))) 1 0 (-9223372036854775808) =
+  .ok (-9223372036854775809)
+#guard jump (fun _ => some (.one (.call 0 .pred))) 7 0 99 = .timeout
+#guard jump (fun _ => some (.one (.chain 1 2 .pred))) 7 0 99 = .chain 1 2 6 98
+end Fresh.Mono.Native

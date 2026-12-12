@@ -37,6 +37,23 @@ theorem specialized (i s) : (specialize i s).target = i := by
   obtain ⟨a,b⟩ := s
   cases a <;> cases b <;> rfl
 
+def exportsImage (t : Table) (r : Route) : Image :=
+  ⟨t.listing,r.map fun x => specialize x.1 x.2⟩
+
+theorem exports_linked {ds : Definitions} {plan ρ r}
+    (res : Scc.Online.Resolves ds.group [] ds.group.dots plan)
+    (allowed : Allows (ds.group.program plan) ρ r) :
+    (exportsImage (assemble ds plan) r).Linked := by
+  simp only [Image.Linked,exportsImage]
+  refine ⟨Index.listing_unique _,?_,?_⟩
+  · rintro ⟨i,k⟩ hit j edge
+    exact (labels res j).mpr (targets res ((Index.listing_mem ..).mp hit) edge)
+  · intro ent hit
+    obtain ⟨⟨i,s⟩,use,rfl⟩ := List.mem_map.mp hit
+    obtain ⟨_,inst,_⟩ := allowed _ use
+    rw [specialized]
+    exact (labels res _).mpr (Scc.Program.declared inst)
+
 /-- No unbound labels, including in branches that will not run.
     Repeated calls to the same function retain separate entry shapes. -/
 theorem linked {e : Rec.Module} {p} (out : compile e = some p) : p.image.Linked := by
@@ -46,15 +63,8 @@ theorem linked {e : Rec.Module} {p} (out : compile e = some p) : p.image.Linked 
   have res : Scc.Online.Resolves e.defs.group [] e.defs.group.dots a.group.plan :=
     Link.Block.resolved mem
   have allowed := ((Link.Block.captures mem _).mp (e.block.witnessed mem)).2
-  simp only [Image.Linked,Program.image,entries_exact h]
-  refine ⟨Index.listing_unique _,?_,?_⟩
-  · rintro ⟨i,k⟩ hit j edge
-    exact (labels res j).mpr (targets res ((Index.listing_mem ..).mp hit) edge)
-  · intro ent hit
-    obtain ⟨⟨i,s⟩,use,rfl⟩ := List.mem_map.mp hit
-    obtain ⟨_,inst,_⟩ := allowed _ use
-    rw [specialized]
-    exact (labels res _).mpr (Scc.Program.declared inst)
+  simp only [Program.image,entries_exact h]
+  exact exports_linked res allowed
 
 theorem checked_linked {e : Rec.Module} {cs mask p} (out : compileChecked e cs mask = some p) :
     p.image.Linked := by
