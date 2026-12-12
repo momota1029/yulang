@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 783
-status: completed
-started: 2026-12-12T06:30:00Z
-updated: 2026-12-12T07:20:01Z
-elapsed_min: 50.02
-activity: V2 closed call principality and signed open witnesses replayed; v1 and the fixed theorem untouched
-workspace: goal-v2 (cycle-local working tree)
+cycle: 784
+status: running
+started: 2026-12-12T07:30:00Z
+updated: 2026-12-12T07:31:40Z
+elapsed_min: 1.68
+activity: Recover the verified v2 baseline; establish joint constraint refinement on actual applications
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c784/goal-v2
 last_local_commit: none
-resume_hint: Next: exact joint non-record upper constraints and complete case scrutinee recovery under prior subsumption.
-report: notes/handoff/dots-cycle-783.md
+resume_hint: Use the C783 verified code and fixed v2 spec. No changes to goal or v2 frozen files.
