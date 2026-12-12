@@ -1,9 +1,11 @@
 //! Read one JSON object per line from lean/RunMono.lean. Link each
 //! generated image once and compare every run with the source evaluator.
 
+use std::collections::BTreeSet;
 use std::io::{self, BufRead};
 
 use serde::Deserialize;
+use yu_core::interval::Solution;
 use yu_core::interval::exports::Exports;
 use yu_core::mono::assemble::{Draft, Pick};
 use yu_core::mono::client::Client;
@@ -12,35 +14,60 @@ use yu_core::mono::predict::{self, Prediction};
 use yu_core::mono::{Entry, Image, Outcome, Scalar, Value};
 use yu_core::recursive::{Definitions, Resolved};
 
+mod support;
+
+use support::{Witness, agrees};
+
+#[derive(Default)]
+struct Counts {
+    queries: usize,
+    query_types: usize,
+    output_types: usize,
+}
+
+fn captures(declared: &[u64], expected: &Witness, actual: &Solution) {
+    let mut names = declared.iter().copied().collect::<BTreeSet<_>>();
+    for (i, ty) in expected {
+        assert!(names.remove(i), "unexpected or repeated capture {i}");
+        let value = actual.get(*i);
+        assert!(
+            agrees(value, ty),
+            "capture {i}: expected {ty:?}, got {value:?}"
+        );
+    }
+    assert!(names.is_empty(), "missing captures {names:?}");
+}
+
 #[derive(Deserialize)]
 struct Search {
     definitions: Definitions,
     client: Client,
     exports: Exports,
     prediction: Prediction,
-    queries: Vec<(Vec<Entry>, bool)>,
+    queries: Vec<(Vec<Entry>, Option<Witness>)>,
     checks: Vec<(Vec<Entry>, Option<Scalar>)>,
 }
 
 impl Search {
-    fn cross_check(&self) -> Resolved {
+    fn cross_check(&self, counts: &mut Counts) -> Resolved {
         let group = self.definitions.resolve().expect("valid recursive group");
         for (route, expected) in &self.queries {
+            let source = group.solve(route);
+            let exported = infer::solve(&self.exports, route);
+            let accepted = expected.is_some();
             assert_eq!(
                 infer::available(&self.exports, route),
-                *expected,
+                accepted,
                 "joint feasibility {route:?}"
             );
-            assert_eq!(
-                group.solve(route).is_some(),
-                *expected,
-                "source query {route:?}"
-            );
-            assert_eq!(
-                infer::solve(&self.exports, route).is_some(),
-                *expected,
-                "export query {route:?}"
-            );
+            assert_eq!(source.is_some(), accepted, "source query {route:?}");
+            assert_eq!(exported.is_some(), accepted, "export query {route:?}");
+            counts.queries += 1;
+            if let Some(witness) = expected {
+                captures(&self.definitions.captured, witness, &source.unwrap());
+                captures(&self.definitions.captured, witness, &exported.unwrap());
+                counts.query_types += witness.len();
+            }
         }
         for (route, expected) in &self.checks {
             assert_eq!(
@@ -71,6 +98,7 @@ enum Sample {
         assembly: Assembly,
         search: Search,
         output: Scalar,
+        witness: Witness,
         image: serde_json::Value,
         cases: Vec<(usize, usize, Value, Outcome)>,
         runs: Vec<(usize, Outcome)>,
@@ -79,42 +107,45 @@ enum Sample {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut counts = Counts::default();
     let mut comparisons = 0;
     let mut clients = 0;
     let mut images = 0;
     let mut rejected = 0;
     let mut invalid = 0;
     for line in io::stdin().lock().lines() {
-        let (assembly, search, output, image, cases, runs) = match serde_json::from_str(&line?)? {
-            Sample::Invalid(definitions) => {
-                assert!(definitions.resolve().is_err(), "unexpected resolution");
-                invalid += 1;
-                continue;
-            }
-            Sample::Reject(search) => {
-                let group = search.cross_check();
-                assert!(
-                    search.client.infer(&search.exports).is_none(),
-                    "unexpected acceptance"
-                );
-                assert!(
-                    group.compile(search.client).is_err(),
-                    "accepted source client"
-                );
-                rejected += 1;
-                continue;
-            }
-            Sample::Emit {
-                assembly,
-                search,
-                output,
-                image,
-                cases,
-                runs,
-            } => (assembly, search, output, image, cases, runs),
-        };
+        let (assembly, search, output, witness, image, cases, runs) =
+            match serde_json::from_str(&line?)? {
+                Sample::Invalid(definitions) => {
+                    assert!(definitions.resolve().is_err(), "unexpected resolution");
+                    invalid += 1;
+                    continue;
+                }
+                Sample::Reject(search) => {
+                    let group = search.cross_check(&mut counts);
+                    assert!(
+                        search.client.infer(&search.exports).is_none(),
+                        "unexpected acceptance"
+                    );
+                    assert!(
+                        group.compile(search.client).is_err(),
+                        "accepted source client"
+                    );
+                    rejected += 1;
+                    continue;
+                }
+                Sample::Emit {
+                    assembly,
+                    search,
+                    output,
+                    witness,
+                    image,
+                    cases,
+                    runs,
+                } => (assembly, search, output, witness, image, cases, runs),
+            };
         images += 1;
-        let group = search.cross_check();
+        let group = search.cross_check(&mut counts);
         // Local indices for argument types may differ between the two interners.
         let pick = |p: &Pick| {
             (
@@ -135,6 +166,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let source = group
             .compile(search.client.clone())
             .map_err(|error| format!("source {images}: {error:?}"))?;
+        captures(&search.definitions.captured, &witness, &source.witness);
         assert_eq!(source.output, output, "source type {images}");
         assert_eq!(
             serde_json::to_value(source.image())?,
@@ -159,6 +191,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &image,
             "assembly differs for image {images}"
         );
+        captures(&search.definitions.captured, &witness, &compiled.witness);
+        counts.output_types += witness.len();
         let executable = compiled
             .link()
             .map_err(|error| format!("image {images}: {error:?}"))?;
@@ -195,6 +229,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if images == 0 || rejected == 0 || invalid == 0 {
         return Err("expected both accepted and rejected samples".into());
     }
+    if counts.query_types == 0 || counts.output_types == 0 {
+        return Err("expected captured types in queries and compiled outputs".into());
+    }
+    println!(
+        "{} queries, {} query and {} output capture assignments matched Lean",
+        counts.queries, counts.query_types, counts.output_types
+    );
     println!(
         "{images} images, {rejected} client and {invalid} group rejections, {clients} client and {comparisons} entry comparisons passed"
     );

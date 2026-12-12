@@ -125,6 +125,12 @@ def localType (e : Rec.Module) (r : Route) : Except String Json := do
   | 1 => return scalarJson .bool
   | _ => throw "unexpected non-scalar result"
 
+-- Compare the entire declared capture set, including slots unused
+-- in the client. Keep successful empty assignments distinct from rejection.
+def captureJson (ds : Definitions) (w : Named.Env) :=
+  toJson (ds.captured.eraseDups.map fun i =>
+    (i,Interval.Export.termJson (Refine.I.rigid (Center.encode ds.group.variance (w i)))))
+
 -- Only small examples supply additional exhaustive cross-checks.
 -- Neither reference table is an input of the Rust inference algorithm.
 def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except String Json := do
@@ -135,7 +141,8 @@ def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except St
     signatures.map fun s => [(i,s)]
   let prefixes := choices.flatMap fun r =>
     (List.range (r.length+1)).map (fun n => r.take n)
-  let queries := (singleton ++ prefixes).eraseDups.map fun r => (entryList r,available x r)
+  let queries := (singleton ++ prefixes).eraseDups.map fun r =>
+    (entryList r,(x.exports.solve (requests r)).map (captureJson e.defs))
   let checks ← choices.mapM fun r => do pure (entryList r,← localType e r)
   let expected := match e.block.prediction x with
     | .ambiguous => Json.str "Ambiguous"
@@ -181,6 +188,7 @@ def casesFor (e : Rec.Module) (exhaustive := true) : IO Unit := do
   let output ← IO.ofExcept (localType e r.route)
   unless output == scalarJson p.output do throw (IO.userError "client type mismatch")
   IO.println (tag "Emit" (Json.mkObj [("assembly",input),("search",search),("output",output),
+    ("witness",captureJson e.defs p.witness),
     ("image",imageJson image),("cases",.arr cases),("runs",.arr runs)])).compress
 
 def rejects (e : Rec.Module) : IO Unit := do
@@ -310,3 +318,11 @@ def main : IO Unit := do
   casesFor {lateUse with
     defs := {lateUse.defs with captured := [17]}
     body := .invoke 1 17 (.num 0) (.invoke 2 17 (.num 1) (.invoke 3 18 (.var 2) (.result 1)))}
+  -- Retain a nested type that depends on the chosen identity instance,
+  -- and one ambient variable unconstrained by any declaration.
+  let nested : Fresh.Interval.Named.Term := .app "box" (.arr (.var 7) (.atom .bool))
+  casesFor {pair with
+    defs := {pair.defs with
+      captured := [91,7,101]
+      extra := fun _ => [.within 91 [nested] [nested]]}
+    body := .invoke 4 17 (.num 1) (.result 4)}

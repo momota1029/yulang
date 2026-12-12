@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, BufRead};
-use yu_core::interval::{Problem, Term, TypeRef, View};
+use yu_core::interval::{Problem, Term};
 
-// None denotes rejection. A closed, solvable problem has Some([]).
-type Witness = Vec<(u64, Term)>;
+mod support;
+
+use support::{Witness, agrees};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut accepted = 0;
@@ -67,15 +68,5 @@ fn collect(t: &Term, holes: &mut BTreeSet<u64>) {
         }
         Term::Field(_, a) => collect(a, holes),
         Term::Any | Term::Atom(_) => {}
-    }
-}
-
-fn agrees(actual: TypeRef<'_>, expected: &Term) -> bool {
-    match (actual.view(), expected) {
-        (View::Any, Term::Any) => true,
-        (View::Atom(a), Term::Atom(b)) => a == *b,
-        (View::Field(k, x), Term::Field(l, y)) => k == l && agrees(x, y),
-        (View::Arr(a, b), Term::Arr(x, y)) => agrees(a, x) && agrees(b, y),
-        _ => false,
     }
 }
