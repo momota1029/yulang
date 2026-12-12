@@ -14606,4 +14606,202 @@ theorem emitUnified_covers {env : Env} {e : Expr} (f : UnifiedSyntax env 0 e) :
 end Compositional
 
 
+namespace Compositional
+
+private def LetBranch (E : List EnumDecl) (Γ : List Binding) (rhs body : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  ∃ v : MonoTy, LocalTyping E Γ rhs v ∧
+    (LocalTyping E (.mono v :: Γ) body t ∨
+      (rhs.isValue = true ∧ LocalTyping E (.poly rhs Γ :: Γ) body t))
+
+private def LetForm (E : List EnumDecl) (Γ : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  ∀ rhs body, e = .letE rhs body → LetBranch E Γ rhs body t
+
+private theorem reconstruct_let {E : List EnumDecl} {Γ : List Binding}
+    {rhs body : Expr} {p : Polarity} {t : Ty Empty p}
+    (q : LetBranch E Γ rhs body t) : LocalTyping E Γ (.letE rhs body) t := by
+  obtain ⟨v,r,h⟩ := q
+  exact h.elim (.letMono r) (fun ⟨v,b⟩ => .letValue v r b)
+
+private theorem invert_let {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typing : LocalTyping E Γ e t) :
+    LetForm E Γ e t := by
+  induction typing using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case letValue _ _ rhs type body _ isValue typed expanded _ _ =>
+    intro r b eq
+    obtain ⟨l,h⟩ := Expr.letE.inj eq
+    subst r b
+    exact ⟨type,typed,.inr ⟨isValue,expanded⟩⟩
+  case letMono _ _ rhs type body _ typed expanded _ _ =>
+    intro r b eq
+    obtain ⟨l,h⟩ := Expr.letE.inj eq
+    subst r b
+    exact ⟨type,typed,.inl expanded⟩
+  case subsume _ _ _ _ _ sub ih =>
+    intro r b eq
+    obtain ⟨v,typed,whenBound⟩ := ih r b eq
+    exact ⟨v,typed,whenBound.elim (fun h => .inl (.subsume h sub))
+      (fun ⟨val,h⟩ => .inr ⟨val,.subsume h sub⟩)⟩
+  case check _ _ _ _ _ fit ih =>
+    intro r b eq
+    obtain ⟨v,typed,whenBound⟩ := ih r b eq
+    exact ⟨v,typed,whenBound.elim (fun h => .inl (.check h fit))
+      (fun ⟨val,h⟩ => .inr ⟨val,.check h fit⟩)⟩
+  all_goals intro _ _ impossible; cases impossible
+
+/-- Both polarities normalize through a let before any solver step. The
+right-hand side is a producer in both branches, while the body can check
+a demand directly. The two value/mono branches have the same original RHS. -/
+theorem let_typing_iff {E : List EnumDecl} {Γ : List Binding}
+    (rhs body : Expr) {p : Polarity} (t : Ty Empty p) :
+    LocalTyping E Γ (.letE rhs body) t ↔ LetBranch E Γ rhs body t :=
+  ⟨fun proof => invert_let proof rhs body rfl,reconstruct_let⟩
+
+#print axioms let_typing_iff
+
+end Compositional
+
+
+namespace Compositional
+
+mutual
+  private inductive BindingStep (E : List EnumDecl) : Binding → Binding → Prop where
+    | keep (b : Binding) : BindingStep E b b
+    | replay {r : Expr} {Γ : List Binding} {v : MonoTy} : LocalTyping E Γ r v →
+        BindingStep E (.mono v) (.poly r Γ)
+    | captured {r : Expr} {Γ Δ : List Binding} : ContextStep E Γ Δ →
+        BindingStep E (.poly r Γ) (.poly r Δ)
+
+  private inductive ContextStep (E : List EnumDecl) : List Binding → List Binding → Prop where
+    | nil : ContextStep E [] []
+    | cons {a b : Binding} {Γ Δ : List Binding} :
+      BindingStep E a b → ContextStep E Γ Δ → ContextStep E (a::Γ) (b::Δ)
+end
+
+private theorem ContextStep.lookup {E : List EnumDecl} {Γ Δ : List Binding}
+    (eq : ContextStep E Γ Δ) (i : Nat) {b : Binding} (read : Γ[i]? = some b) :
+    ∃ b', Δ[i]? = some b' ∧ BindingStep E b b' := by
+  induction eq using ContextStep.rec (motive_1 := fun _ _ _ => True) generalizing i
+  all_goals try (intros; exact True.intro)
+  case nil => simp at read
+  case cons a b' src dst rel ctx _ ih =>
+    cases i with
+    | zero =>
+      change some a = some b at read
+      cases Option.some.inj read
+      exact ⟨b',rfl,rel⟩
+    | succ k => exact ih k read
+
+private theorem ContextStep.prefix {E : List EnumDecl} {Γ Δ : List Binding}
+    (eq : ContextStep E Γ Δ) (pre : List Binding) : ContextStep E (pre++Γ) (pre++Δ) := by
+  induction pre with
+  | nil => exact eq
+  | cons b r ih => exact .cons (.keep b) ih
+
+private theorem ContextStep.refl (E : List EnumDecl) (Γ : List Binding) : ContextStep E Γ Γ := by
+  induction Γ with
+  | nil => exact .nil
+  | cons a r ih => exact .cons (.keep a) ih
+
+/-- Replace a stored producer by one recheckable at that producer type.
+Compatibility extends into all nested value captures, without changing
+indices or asking that code evaluate in a different lexical scope. -/
+private theorem typing_simulates {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) :
+    ∀ Δ, ContextStep E Γ Δ → LocalTyping E Δ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun b {_} t _ => ∀ c, BindingStep E b c → BindingTyping E c t)
+    (motive_3 := fun ctx fs t _ => ∀ Δ, ContextStep E ctx Δ → FieldsTyping E Δ fs t)
+    (motive_4 := fun ctx input arms output _ =>
+      ∀ Δ, ContextStep E ctx Δ → ArmsTyping E Δ input arms output)
+  case var _ _ i _ _ reached read ih =>
+    intro Δ rel
+    obtain ⟨b',found,now⟩ := rel.lookup i reached
+    exact .var found (ih b' now)
+  case lit => intros; exact .lit
+  case lam _ _ _ _ valid original ih =>
+    intro Δ rel
+    exact .lam valid (ih _ (.cons (.keep _) rel))
+  case app _ _ _ _ _ _ _ f a =>
+    intro Δ rel
+    exact .app (f Δ rel) (a Δ rel)
+  case letValue _ _ rhs _ _ _ val v b left right =>
+    intro Δ rel
+    exact .letValue val (left Δ rel) (right _ (.cons (.captured rel) rel))
+  case letMono _ _ _ _ _ _ _ _ left right =>
+    intro Δ rel
+    exact .letMono (left Δ rel) (right _ (.cons (.keep _) rel))
+  case record _ _ _ _ ih =>
+    intro Δ rel
+    exact .record (ih Δ rel)
+  case field _ _ _ _ _ _ ih =>
+    intro Δ rel
+    exact .field (ih Δ rel)
+  case ctor _ _ _ _ _ _ f a one =>
+    intro Δ _
+    exact .ctor f a one
+  case caseE _ _ _ _ _ _ nonempty cover _ lhs rhs =>
+    intro Δ rel
+    exact .caseE (lhs Δ rel) nonempty cover (rhs Δ rel)
+  case subsume _ _ _ _ _ lower ih =>
+    intro Δ rel
+    exact .subsume (ih Δ rel) lower
+  case check _ _ _ _ _ fit ih =>
+    intro Δ rel
+    exact .check (ih Δ rel) fit
+  case mono _ b rel =>
+    cases rel with
+    | keep => exact .mono
+    | replay p => exact .poly p
+  case parameter _ _ _ valid obs b rel =>
+    cases rel
+    exact .parameter valid obs
+  case signature _ _ one b rel =>
+    cases rel
+    exact .signature one
+  case poly _ _ _ _ typed ih b rel =>
+    cases rel with
+    | keep => exact .poly typed
+    | captured pair => exact .poly (ih _ pair)
+  case nil _ Δ rel =>
+    exact .nil
+  case cons _ _ _ _ _ _ _ _ f a Δ rel =>
+    exact .cons (f Δ rel) (a Δ rel)
+  case nil =>
+    intro Δ rel
+    exact .nil
+  case cons =>
+    intro Δ rel
+    rename_i binds body tail ihBody ihTail
+    exact .cons binds (ihBody _ (rel.prefix _)) (ihTail Δ rel)
+
+/-- A value read using the frozen monomorphic let rule can be simulated
+by the value's lexical replay, in both polarities of the body. -/
+theorem value_let_promote {E : List EnumDecl} {Γ : List Binding} {r b : Expr}
+    {v : MonoTy} {p : Polarity} {t : Ty Empty p}
+    (source : LocalTyping E Γ r v)
+    (body : LocalTyping E (.mono v::Γ) b t) :
+    LocalTyping E (.poly r Γ :: Γ) b t :=
+  typing_simulates body _ (.cons (.replay source) (ContextStep.refl E Γ))
+
+theorem value_let_iff {E : List EnumDecl} {Γ : List Binding} {r b : Expr}
+    {p : Polarity} {t : Ty Empty p} (isValue : r.isValue = true) :
+    LocalTyping E Γ (.letE r b) t ↔
+      (∃ v : MonoTy, LocalTyping E Γ r v) ∧ LocalTyping E (.poly r Γ::Γ) b t := by
+  constructor
+  · intro typed
+    obtain ⟨v,source,alt⟩ := (let_typing_iff r b t).mp typed
+    exact ⟨⟨v,source⟩,alt.elim (value_let_promote source) And.right⟩
+  · rintro ⟨⟨v,source⟩,body⟩
+    exact .letValue isValue source body
+
+#print axioms value_let_promote
+#print axioms value_let_iff
+
+end Compositional
+
+
 end Yulang.Goal.Impl

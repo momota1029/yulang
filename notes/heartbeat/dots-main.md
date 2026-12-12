@@ -3,9 +3,9 @@
 cycle: 792
 status: running
 started: 2026-12-12T15:30:00Z
-updated: 2026-12-12T16:00:01Z
-elapsed_min: 30.02
-activity: Unified record/field/constructor checkpoint is published; independently replaying its pinned hashes and proving value-let normalization.
+updated: 2026-12-12T16:10:03Z
+elapsed_min: 40.06
+activity: Unified emission and the two-polarity let-normalization theorems verified; no let packets or infer changes.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Check the lexically captured replay proof in both modes before expanding the emitter.
+resume_hint: Recheck the exact branch tree and fixed numerical suite before reporting.
