@@ -6617,6 +6617,268 @@ private theorem SymbolicProjection.sound {env : Env} {s : Scheme} {arms : List (
     all_goals contradiction
 
 
+namespace IdentityLambda
+
+private theorem result_at_arrow {c : CastTable} {d : Demand} {a b : MonoTy}
+    {r : MonoTy} {s : Demand} (sub : Subtype a b)
+    (old : Accepts c (Ty.arrow d b) (Ty.arrow r s)) :
+    Accepts c (Ty.arrow d a) (Ty.arrow r s) := by
+  have output : Accepts c b s := by
+    refine ⟨sub.2.1,old.2.1.2,?_⟩
+    intro n q hq
+    have call := old.2.2 n (.call r q)
+    cases n with
+    | zero => exact (call ⟨trivial,hq⟩).2
+    | succ _ => exact (call ⟨fun _ h => h,hq⟩).2
+  have improved := sub.2.2 c s output
+  refine ⟨⟨old.1.1,sub.1⟩,old.2.1,?_⟩
+  intro n q ask
+  have before := old.2.2 n q ask
+  cases q <;> try (cases n <;> exact before)
+  case call v probe =>
+    cases n with
+    | zero => exact ⟨before.1,improved.2.2 0 probe ask.2⟩
+    | succ n => exact ⟨before.1,improved.2.2 (n+1) probe ask.2⟩
+
+private theorem inter_probe {c : CastTable} {n : Nat} {q : Probe} {a b : Demand} :
+    Probe.holdsAt c n (.inter a b) q ↔ Probe.holdsAt c n a q ∨ Probe.holdsAt c n b q := by
+  cases n <;> cases q <;> first | rfl | simp [Probe.holdsAt,Probe.step]
+
+private def CovariantArrowResult (c : CastTable) (d : Demand) (a b : MonoTy)
+    {p : Polarity} (req : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand => Accepts c (Ty.arrow d b) req → Accepts c (Ty.arrow d a) req
+
+private theorem arrow_result {c : CastTable} (d : Demand) {a b : MonoTy}
+    (sub : Subtype a b) {p : Polarity} (req : Ty Empty p) :
+    CovariantArrowResult c d a b req := by
+  induction req using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case inter l r il ir =>
+    intro old
+    have hl := il ⟨old.1,old.2.1.1,fun n q fit => old.2.2 n q (inter_probe.mpr (.inl fit))⟩
+    have hr := ir ⟨old.1,old.2.1.2,fun n q fit => old.2.2 n q (inter_probe.mpr (.inr fit))⟩
+    refine ⟨hl.1,old.2.1,fun n q fit => ?_⟩
+    rcases inter_probe.mp fit with left | right
+    · exact hl.2.2 n q left
+    · exact hr.2.2 n q right
+  case arrow =>
+    rename_i mode dom out idom iout
+    cases mode
+    · trivial
+    · exact result_at_arrow sub
+  case any =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      refine ⟨⟨old.1.1,sub.1⟩,trivial,?_⟩
+      intro n q h
+      cases n <;> cases q <;> first | contradiction | exact True.intro
+  case int =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .int (.inl rfl)).elim
+  case bool =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .bool (.inl rfl)).elim
+  case unit =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .unit (.inl rfl)).elim
+  case never =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .int trivial).elim
+  case record =>
+    rename_i mode fs ih
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .records trivial).elim
+  case tycon =>
+    rename_i mode f as ih
+    cases mode
+    · trivial
+    · cases as
+      case nil =>
+        intro old
+        exact (old.2.2 0 (.nominal f) (.inl rfl)).elim
+      case cov _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.covariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case contra _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.contravariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case inv _ _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.invariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case unused tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.unused :: tail.modes)) ⟨rfl,rfl⟩).elim
+  all_goals rename_i _ impossible; exact Empty.elim impossible
+
+theorem arrow_result_subtype (d : Demand) (valid : d.Valid) {a b : MonoTy} (sub : Subtype a b) :
+    Subtype (Ty.arrow d a) (Ty.arrow d b) :=
+  ⟨⟨valid,sub.1⟩,⟨valid,sub.2.1⟩,fun _table req => arrow_result d sub req⟩
+
+#print axioms arrow_result_subtype
+
+private theorem reflSub (a : MonoTy) (good : a.Valid) : Subtype a a :=
+  ⟨good,good,fun _ _ x => x⟩
+
+private theorem transSub {a b c : MonoTy} (ab : Subtype a b) (bc : Subtype b c) :
+    Subtype a c :=
+  ⟨ab.1,bc.2.1,fun table t h => ab.2.2 table t (bc.2.2 table t h)⟩
+
+private def ParameterBody (ctx : List Binding) (e : Expr)
+    {p : Polarity} (target : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ input rest, ctx = .parameter input :: rest → e = .var 0 →
+      ∃ t : MonoTy, t.Valid ∧ (∀ table, Guarantees table input t) ∧ Subtype t target
+
+private theorem away_from_parameter {ctx : List Binding} {e : Expr} {p : Polarity}
+    {t : Ty Empty p} (notVar : e ≠ .var 0) : ParameterBody ctx e t := by
+  cases p
+  · intro _ _ _ h
+    exact (notVar h).elim
+  · trivial
+
+private theorem parameter_body_base {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    ParameterBody ctx e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try exact True.intro
+  case var mode ctx idx b t hit use _ =>
+    cases mode
+    · intro input rest context term
+      cases term
+      subst ctx
+      have same : b = .parameter input := Option.some.inj hit.symm
+      subst b
+      cases use with
+      | parameter valid guarantees => exact ⟨t,valid,guarantees,reflSub t valid⟩
+    · trivial
+  case subsume _ _ _ _ _ sub ih =>
+    intro input rest ctx term
+    obtain ⟨type,valid,observe,below⟩ := ih input rest ctx term
+    exact ⟨type,valid,observe,transSub below sub⟩
+  all_goals try (intros; exact True.intro)
+  all_goals apply away_from_parameter; intro bad; contradiction
+
+private def LamBase (enums : List EnumDecl) (ctx : List Binding) (expr : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => expr = .lam (.var 0) →
+      ∃ inp : Demand, ∃ out : MonoTy, inp.Valid ∧
+        LocalTyping enums (.parameter inp :: ctx) (.var 0) out ∧
+          ((Ty.arrow inp out) = t ∨ Subtype (Ty.arrow inp out) t)
+
+private theorem away_from_identity {enums : List EnumDecl} {ctx : List Binding}
+    {e : Expr} {p : Polarity} {t : Ty Empty p} (no : e ≠ .lam (.var 0)) : LamBase enums ctx e t := by
+  cases p
+  · exact fun h => (no h).elim
+  · trivial
+
+private theorem identity_lambda_base {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    LamBase enums ctx e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try exact True.intro
+  case lam ctx inp out body good typed _ =>
+    intro same
+    cases same
+    exact ⟨inp,out,good,typed,.inl rfl⟩
+  case subsume _ _ _ _ _ below ih =>
+    intro same
+    obtain ⟨inp,out,good,body,prior⟩ := ih same
+    exact ⟨inp,out,good,body,.inr (prior.elim (fun eq => eq.symm ▸ below) (fun old => transSub old below))⟩
+  all_goals try (intros; exact True.intro)
+  all_goals apply away_from_identity; intro h; contradiction
+
+private def idPacket : Scheme := ⟨1,[],Ty.arrow (.param 0) (.param 0)⟩
+
+theorem identity_packet_covers_every_target (env : Env) (target : MonoTy)
+    (typed : Typing env (.lam (.var 0)) target) :
+    ∃ u, idPacket.Instance u ∧ Subtype u target := by
+  obtain ⟨inp,out,inOK,body,below⟩ := identity_lambda_base typed rfl
+  obtain ⟨t,valid,obs,sub⟩ := parameter_body_base body inp _ rfl rfl
+  let x : Assignment 1 := fun p _ => match p with
+    | .producer => t
+    | .demand => inp
+  have witness : idPacket.Instance (.arrow inp t) := by
+    refine ⟨⟨inOK,valid⟩,x,fun _ => ⟨inOK,valid,obs⟩,?_ ,rfl⟩
+    intro _ h
+    cases h
+  have rebuilt := arrow_result_subtype inp inOK sub
+  exact ⟨_,witness,below.elim (fun eq => eq ▸ rebuilt) (fun weak => transSub rebuilt weak)⟩
+
+theorem identity_packet_sound (env : Env) (t : MonoTy) (witness : idPacket.Instance t) :
+    Typing env (.lam (.var 0)) t := by
+  obtain ⟨_,x,coh,_,rfl⟩ := witness
+  let i : Fin idPacket.parameters := ⟨0,by change 0 < 1; decide⟩
+  exact .lam (coh i).1 (.var rfl (.parameter (coh i).2.1 (coh i).2.2))
+
+theorem identity_packet_live : ∃ t, idPacket.Instance t := by
+  let x : Assignment 1 := fun _ _ => .int
+  have mirror : Mirrored (x .producer 0) (x .demand 0) :=
+    Ground.closed_annotation_mirrored .int
+  exact ⟨Ty.arrow .int .int,⟨mirror.2.1,mirror.1⟩,x,
+    (fun _ => ⟨mirror.2.1,mirror.1,fun c d q h => (mirror.2.2 c d q).mp h⟩),
+    (fun _ h => by cases h),rfl⟩
+
+theorem identity_packet_exact (env : Env) (target : MonoTy) :
+    Typing env (.lam (.var 0)) target ↔ ∃ u, idPacket.Instance u ∧ Subtype u target :=
+  ⟨identity_packet_covers_every_target env target,
+    fun ⟨u,inst,sub⟩ => .subsume (identity_packet_sound env u inst) sub⟩
+
+#print axioms identity_packet_covers_every_target
+#print axioms identity_packet_sound
+#print axioms identity_packet_live
+#print axioms identity_packet_exact
+
+
+end IdentityLambda
+
+private def writtenLambda (body : Expr) : Option Scheme :=
+  match body with
+  | .var 0 => some IdentityLambda.idPacket
+  | _ => none
+
+private theorem writtenLambda_sound (env : Env) (body : Expr) (packet : Scheme)
+    (emitted : writtenLambda body = some packet) :
+    (∃ t, packet.Instance t) ∧ (∀ t, packet.Instance t → Typing env (.lam body) t) ∧ packet.bounds = [] := by
+  unfold writtenLambda at emitted
+  split at emitted
+  · cases Option.some.inj emitted
+    exact ⟨IdentityLambda.identity_packet_live,IdentityLambda.identity_packet_sound env,rfl⟩
+  · contradiction
+
+private theorem writtenLambda_principal (env : Env) (body : Expr) (packet : Scheme)
+    (emitted : writtenLambda body = some packet) (target : MonoTy)
+    (typed : Typing env (.lam body) target) : ∃ u, packet.Instance u ∧ Subtype u target := by
+  unfold writtenLambda at emitted
+  split at emitted
+  · cases Option.some.inj emitted
+    exact IdentityLambda.identity_packet_covers_every_target env target typed
+  · contradiction
+
 mutual
   /-- The public step keeps original packet rows. Each accepted case arm is
   checked separately with the selected constructor's monomorphic payloads. -/
@@ -6641,6 +6903,9 @@ mutual
         | none =>
           let head := chooseCasePlan chosen arms
           if casePlanCovered env head arms then inferArms env head arms else .error .untypable
+    | .lam body => match writtenLambda body with
+      | some packet => .ok packet
+      | none => .error .untypable
     | other => inferAtom env other
   termination_by structural e => e
 
@@ -6956,6 +7221,18 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
     (t := e)
   all_goals try (intros; exact True.intro)
   all_goals try (intros; apply atom_safe_return; rfl)
+  case lam =>
+    intro body _ Δ s result
+    cases h : writtenLambda body with
+    | none => simp [infer,h] at result
+    | some packet =>
+      have eq : packet = s := by simpa [infer,h] using result
+      subst s
+      obtain ⟨live,valid,rows⟩ := writtenLambda_sound Δ body packet h
+      refine ⟨⟨live,valid⟩,?_⟩
+      rw [rows]
+      intro _ nope
+      cases nope
   case caseE =>
     intro e arms ihE ihArms Δ
     exact case_safe Δ e arms (ihE Δ) (ihArms Δ)
@@ -7209,7 +7486,7 @@ private theorem invert_application {enums : List EnumDecl} {ctx : List Binding}
   all_goals apply not_app_inversion; intro _ _ impossible; contradiction
 
 private def AppOrAtom (e : Expr) : Prop :=
-  Atomic e ∨ (∃ f a, e = .app f a) ∨ (∃ scrutinee arms, e = .caseE scrutinee arms)
+  Atomic e ∨ (∃ f a, e = .app f a) ∨ (∃ scrutinee arms, e = .caseE scrutinee arms) ∨ (∃ body, e = .lam body)
 
 private theorem invert_checked {env : Env} {e : Expr} {d : Demand}
     (shape : AppOrAtom e)
@@ -7226,7 +7503,7 @@ private theorem invert_checked {env : Env} {e : Expr} {d : Demand}
       subst b
       cases typed
   case check source fit => exact ⟨_,source,fit⟩
-  all_goals rcases shape with h | ⟨_,_,h⟩ | ⟨_,_,h⟩
+  all_goals rcases shape with h | ⟨_,_,h⟩ | ⟨_,_,h⟩ | ⟨_,h⟩
   all_goals first | exact False.elim h | contradiction
 
 private theorem emit_of_ground_arrow (f a : Scheme) (closed : f.parameters = 0)
@@ -8337,6 +8614,14 @@ theorem infer_return_principal (env : Env) (e : Expr) :
     (t := e)
   all_goals try (intros; exact True.intro)
   all_goals try (intros; exact principal_atom_return _ _ True.intro)
+  case lam =>
+    intro body _ Δ s returned target typed
+    cases h : writtenLambda body with
+    | none => simp [infer,h] at returned
+    | some packet =>
+      have same : packet = s := by simpa [infer,h] using returned
+      subst s
+      exact writtenLambda_principal Δ body packet h target typed
   case caseE =>
     intro source arms sr branch Δ
     exact principal_case Δ source arms (sr Δ) (branch Δ)
@@ -8372,7 +8657,8 @@ theorem infer_return_principal (env : Env) (e : Expr) :
                 cases arg <;> first
                   | exact .inl True.intro
                   | exact .inr (.inl ⟨_,_,rfl⟩)
-                  | exact .inr (.inr ⟨_,_,rfl⟩)
+                  | exact .inr (.inr (.inl ⟨_,_,rfl⟩))
+                  | exact .inr (.inr (.inr ⟨_,rfl⟩))
                   | simp [infer,inferAtom] at gotA
               obtain ⟨argTy,argTyped,argReq⟩ := invert_checked argShape at_
               obtain ⟨actual,aInst,subA⟩ := ihA Δ a gotA argTy argTyped
@@ -8385,6 +8671,13 @@ theorem infer_return_principal (env : Env) (e : Expr) :
     | (intro head tail prior more Δ; exact principal_arm_cons Δ head tail prior (more Δ))
     | (intro p e ih; exact ih)
     | (intro _ _ s got; simp [inferArms] at got)
+
+theorem infer_identity_exact (env : Env) (t : MonoTy) :
+    infer env (.lam (.var 0)) = .ok IdentityLambda.idPacket ∧
+    (Typing env (.lam (.var 0)) t ↔ ∃ u, IdentityLambda.idPacket.Instance u ∧ Subtype u t) :=
+  ⟨rfl,IdentityLambda.identity_packet_exact env t⟩
+
+#print axioms infer_identity_exact
 
 /-- The generated packet before checking nonemptiness. The configured
 checker may be incomplete; an emitted candidate gives a way to state
@@ -8536,7 +8829,8 @@ theorem infer_primitiveApplication_iff (env : Env) (fn arg : Expr) (f a r : Sche
       cases arg <;> first
         | exact .inl True.intro
         | exact .inr (.inl ⟨_,_,rfl⟩)
-        | exact .inr (.inr ⟨_,_,rfl⟩)
+        | exact .inr (.inr (.inl ⟨_,_,rfl⟩))
+        | exact .inr (.inr (.inr ⟨_,rfl⟩))
         | simp [infer,inferAtom] at gotA
     obtain ⟨v,hv,accepts⟩ := invert_checked argShape ta
     obtain ⟨fTy,fInst,belowF⟩ := infer_return_principal env fn f gotF _ tf
@@ -8654,7 +8948,8 @@ theorem infer_closed_dispatch_complete (env : Env) (fn arg : Expr) (f a : Scheme
     cases arg <;> first
       | exact .inl True.intro
       | exact .inr (.inl ⟨_,_,rfl⟩)
-      | exact .inr (.inr ⟨_,_,rfl⟩)
+      | exact .inr (.inr (.inl ⟨_,_,rfl⟩))
+      | exact .inr (.inr (.inr ⟨_,rfl⟩))
       | simp [infer,inferAtom] at gotA
   obtain ⟨v,hV,originalFit⟩ := invert_checked argShape hA
   obtain ⟨ft,fi,subF⟩ := infer_return_principal env fn f gotF _ hF
