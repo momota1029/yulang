@@ -12207,4 +12207,873 @@ end Ground
 
 
 
+namespace Compositional
+
+private abbrev Rows {n : Nat} (x : Assignment n) (bounds : List (Bound (Fin n))) : Prop :=
+  ∀ b ∈ bounds, Centers.Holds x b
+
+private def via {n m : Nat} (embedding : Fin n → Fin m) (x : Assignment m) :
+    Assignment n := fun p i => x p (embedding i)
+
+private theorem instance_read (s : Scheme) {t : MonoTy} (w : s.Instance t) :
+    ∃ x : Assignment s.parameters, Coherent x ∧ Rows x s.bounds ∧
+      (s.body.subst x).Valid ∧ s.body.subst x = t := by
+  obtain ⟨valid,x,coh,rows,e⟩ := w
+  exact ⟨x,coh,(fun b mem => by cases b <;> exact rows _ mem), e.symm ▸ valid,e⟩
+
+private theorem instance_write (s : Scheme) (x : Assignment s.parameters)
+    (coh : Coherent x) (rows : Rows x s.bounds) (valid : (s.body.subst x).Valid) :
+    s.Instance (s.body.subst x) :=
+  ⟨valid,x,coh,(fun b mem => by cases b <;> exact rows _ mem),rfl⟩
+
+private theorem via_coherent {n m : Nat} (embedding : Fin n → Fin m)
+    (x : Assignment m) (h : Coherent x) : Coherent (via embedding x) := fun i => h (embedding i)
+
+private theorem via_rows {n m : Nat} (embedding : Fin n → Fin m)
+    (x : Assignment m) (r : List (Bound (Fin n))) :
+    Rows x (r.map (Application.mapBound embedding)) ↔ Rows (via embedding x) r := by
+  constructor
+  · intro renamed b old
+    exact (Application.holds_renamed embedding x b).mp (renamed _ (List.mem_map_of_mem old))
+  · intro old b renamed
+    obtain ⟨original,h,rfl⟩ := List.mem_map.mp renamed
+    exact (Application.holds_renamed embedding x original).mpr (old _ h)
+
+private theorem rows_append {n : Nat} (x : Assignment n) (a b : List (Bound (Fin n))) :
+    Rows x (a++b) ↔ Rows x a ∧ Rows x b := by
+  exact ⟨fun h => ⟨fun _ inA => h _ (List.mem_append_left _ inA),
+    fun _ inB => h _ (List.mem_append_right _ inB)⟩,
+    fun ⟨l,r⟩ _ h => (List.mem_append.mp h).elim (l _) (r _)⟩
+
+private theorem rows_cons {n : Nat} (x : Assignment n) (r : Bound (Fin n))
+    (rs : List (Bound (Fin n))) :
+    Rows x (r::rs) ↔ Centers.Holds x r ∧ Rows x rs := by
+  exact ⟨fun h => ⟨h _ (.head _),fun _ m => h _ (.tail _ m)⟩,
+    fun ⟨l,n⟩ q h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ l) (n q)⟩
+
+private theorem compose_name {n m k : Nat} (left : Fin n → Fin m) (right : Fin m → Fin k)
+    (x : Assignment k) : via left (via right x) = via (right ∘ left) x := rfl
+
+private theorem joined_left {n m : Nat} (l : Assignment n) (r : Assignment m) :
+    via (Application.left m) (LambdaReads.joined l r) = l := by
+  funext p i
+  exact LambdaReads.joined_left l r p i
+
+private theorem joined_right {n m : Nat} (l : Assignment n) (r : Assignment m) :
+    via (Application.right n) (LambdaReads.joined l r) = r := by
+  funext p i
+  exact LambdaReads.joined_right l r p i
+
+/-- Unevaluated constructor of a call packet. It never inspects the shape
+of the callee's returned producer type. Its two additional names stand
+for the actual domain and result of the declarative call. -/
+private def callNames (f a : Scheme) : Nat := f.parameters+a.parameters+2
+
+private def callLeft (f a : Scheme) : Fin f.parameters → Fin (callNames f a) :=
+  Application.left 2 ∘ Application.left a.parameters
+
+private def callRight (f a : Scheme) : Fin a.parameters → Fin (callNames f a) :=
+  Application.left 2 ∘ Application.right f.parameters
+
+private def callDomain (f a : Scheme) : Fin (callNames f a) := Application.right (f.parameters+a.parameters) (0 : Fin 2)
+private def callResult (f a : Scheme) : Fin (callNames f a) := Application.right (f.parameters+a.parameters) (1 : Fin 2)
+
+private def call (f a : Scheme) : Scheme :=
+  let l := callLeft f a
+  let r := callRight f a
+  let d := callDomain f a
+  let b := callResult f a
+  ⟨callNames f a,
+    .subtype (Application.rename l f.body) (.arrow (.param d) (.param b)) ::
+    .accepts (Application.rename r a.body) (.param d) ::
+    f.bounds.map (Application.mapBound l) ++ a.bounds.map (Application.mapBound r),
+    .param b⟩
+
+private theorem positive_any (d : Demand) (c : CastTable) : Guarantees c d (.any : MonoTy) := by
+  intro n q test
+  cases n <;> cases q <;> first | exact Ground.trivial_probe .. | contradiction
+
+private theorem negative_never (out : MonoTy) (c : CastTable) :
+    Guarantees c (.never : Demand) out := by
+  intro n q _
+  cases n <;> cases q <;> trivial
+
+private def callViews (dom : Demand) (out : MonoTy) : Assignment 2 :=
+  fun p i =>
+    if i = 0 then match p with | .producer => .any | .demand => dom
+    else match p with | .producer => out | .demand => .never
+
+private theorem callViews_coherent (dom : Demand) (out : MonoTy) (dv : dom.Valid) (ov : out.Valid) :
+    Coherent (callViews dom out) := by
+  intro i
+  by_cases z : i = 0
+  · subst i
+    exact ⟨dv,trivial,positive_any dom⟩
+  · simpa only [callViews,ite_eq_right z] using
+      (show (Ty.never : Demand).Valid ∧ out.Valid ∧ (∀ c, Guarantees c (.never : Demand) out) from
+        ⟨trivial,ov,negative_never out⟩)
+
+private theorem call_read (f a : Scheme) (t : MonoTy) (inst : (call f a).Instance t) :
+    ∃ (fn arg : MonoTy) (d : Demand), f.Instance fn ∧ a.Instance arg ∧
+      Subtype fn (.arrow d t) ∧ Accepts CastTable.empty arg d := by
+  obtain ⟨x,coh,rows,_,value⟩ := instance_read _ inst
+  change Assignment (callNames f a) at x
+  let l := callLeft f a
+  let r := callRight f a
+  let dom := x .demand (callDomain f a)
+  let ret := x .producer (callResult f a)
+  let fn := f.body.subst (via l x)
+  let val := a.body.subst (via r x)
+  have actual : ret = t := value
+  change Rows x (.subtype (Application.rename l f.body) (.arrow (.param (callDomain f a)) (.param (callResult f a))) ::
+    .accepts (Application.rename r a.body) (.param (callDomain f a)) ::
+      f.bounds.map (Application.mapBound l) ++ a.bounds.map (Application.mapBound r)) at rows
+  obtain ⟨subtype,rest⟩ := (rows_cons ..).mp rows
+  obtain ⟨accepts,inherited⟩ := (rows_cons ..).mp rest
+  have typedF : Subtype fn (.arrow dom ret) := by
+    change Subtype ((Application.rename l f.body).subst x) (.arrow dom ret) at subtype
+    rwa [Application.subst_rename] at subtype
+  have typedA : Accepts CastTable.empty val dom := by
+    change Accepts CastTable.empty ((Application.rename r a.body).subst x) dom at accepts
+    rwa [Application.subst_rename] at accepts
+  obtain ⟨leftRows,rightRows⟩ := (rows_append ..).mp inherited
+  exact ⟨fn,val,dom,instance_write f _ (via_coherent l x coh) ((via_rows ..).mp leftRows) typedF.1,
+    instance_write a _ (via_coherent r x coh) ((via_rows ..).mp rightRows) typedA.1,
+    actual ▸ typedF,typedA⟩
+
+private theorem call_write (f a : Scheme) (fn arg out : MonoTy) (d : Demand)
+    (fp : f.Instance fn) (ap : a.Instance arg) (sub : Subtype fn (.arrow d out))
+    (fit : Accepts CastTable.empty arg d) : (call f a).Instance out := by
+  obtain ⟨lx,lc,lr,_,lv⟩ := instance_read f fp
+  obtain ⟨rx,rc,rr,_,rv⟩ := instance_read a ap
+  let e := callViews d out
+  let x : Assignment (callNames f a) := LambdaReads.joined (LambdaReads.joined lx rx) e
+  have rightInput : x .demand (callDomain f a) = d := by
+    change LambdaReads.joined (LambdaReads.joined lx rx) e .demand
+      (Application.right (f.parameters+a.parameters) (0 : Fin 2)) = d
+    rw [LambdaReads.joined_right]
+    rfl
+  have rightOutput : x .producer (callResult f a) = out := by
+    change LambdaReads.joined (LambdaReads.joined lx rx) e .producer
+      (Application.right (f.parameters+a.parameters) (1 : Fin 2)) = out
+    rw [LambdaReads.joined_right]
+    rfl
+  have fRead : via (callLeft f a) x = lx := by
+    funext p i
+    change LambdaReads.joined (LambdaReads.joined lx rx) e p
+      (Application.left 2 (Application.left a.parameters i)) = lx p i
+    rw [LambdaReads.joined_left,LambdaReads.joined_left]
+  have aRead : via (callRight f a) x = rx := by
+    funext p i
+    change LambdaReads.joined (LambdaReads.joined lx rx) e p
+      (Application.left 2 (Application.right f.parameters i)) = rx p i
+    rw [LambdaReads.joined_left,LambdaReads.joined_right]
+  have dx := callViews_coherent d out sub.2.1.1 sub.2.1.2
+  have c : Coherent x := LambdaReads.joined_coherent _ _ (LambdaReads.joined_coherent lx rx lc rc) dx
+  have rows : Rows x (call f a).bounds := by
+    apply (rows_cons ..).mpr
+    refine ⟨?_,(rows_cons ..).mpr ⟨?_,(rows_append ..).mpr ⟨?_,?_⟩⟩⟩
+    · change Subtype ((Application.rename (callLeft f a) f.body).subst x)
+        (.arrow (x .demand (callDomain f a)) (x .producer (callResult f a)))
+      rw [Application.subst_rename,rightInput,rightOutput]
+      change Subtype (f.body.subst (via (callLeft f a) x)) (.arrow d out)
+      rw [fRead,lv]
+      exact sub
+    · change Accepts CastTable.empty ((Application.rename (callRight f a) a.body).subst x)
+        (x .demand (callDomain f a))
+      rw [Application.subst_rename,rightInput]
+      change Accepts CastTable.empty (a.body.subst (via (callRight f a) x)) d
+      rw [aRead,rv]
+      exact fit
+    · apply (via_rows ..).mpr
+      rwa [fRead]
+    · apply (via_rows ..).mpr
+      rwa [aRead]
+  have result : (call f a).body.subst x = out := rightOutput
+  exact result ▸ instance_write (call f a) x c rows (result.symm ▸ sub.2.1.2)
+
+private theorem call_exact (f a : Scheme) (out : MonoTy) :
+    (call f a).Instance out ↔ ∃ (fn arg : MonoTy) (d : Demand),
+      f.Instance fn ∧ a.Instance arg ∧ Subtype fn (.arrow d out) ∧ Accepts CastTable.empty arg d :=
+  ⟨call_read f a out,fun ⟨p,q,d,fp,ap,sub,fit⟩ => call_write f a p q out d fp ap sub fit⟩
+
+#print axioms call_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private def fieldName (s : Scheme) : Fin (s.parameters+1) := Application.right s.parameters (0 : Fin 1)
+
+private def field (s : Scheme) (key : Nat) : Scheme :=
+  let l := Application.left (n := s.parameters) 1
+  let b := fieldName s
+  ⟨s.parameters+1,.subtype (Application.rename l s.body) (.record (.cons key (.param b) .nil)) ::
+    s.bounds.map (Application.mapBound l),.param b⟩
+
+private def oneValue (out : MonoTy) : Assignment 1 :=
+  fun p _ => match p with | .producer => out | .demand => .never
+
+private theorem oneValue_coh (out : MonoTy) (valid : out.Valid) : Coherent (oneValue out) :=
+  fun _ => ⟨trivial,valid,negative_never out⟩
+
+private theorem field_read (source : Scheme) (key : Nat) (t : MonoTy)
+    (inst : (field source key).Instance t) :
+    ∃ orig, source.Instance orig ∧ Subtype orig (.record (.cons key t .nil)) := by
+  have w := instance_read _ inst
+  obtain ⟨x,coh,rows,_,returned⟩ := w
+  change Assignment (source.parameters+1) at x
+  let l := Application.left (n := source.parameters) 1
+  let out := x .producer (fieldName source)
+  let s := source.body.subst (via l x)
+  have eq : out = t := returned
+  change Rows x (.subtype (Application.rename l source.body) (.record (.cons key (.param (fieldName source)) .nil)) ::
+    source.bounds.map (Application.mapBound l)) at rows
+  obtain ⟨sub,inherited⟩ := (rows_cons ..).mp rows
+  change Subtype ((Application.rename l source.body).subst x) (.record (.cons key out .nil)) at sub
+  rw [Application.subst_rename] at sub
+  exact ⟨s,instance_write source _ (via_coherent l x coh) ((via_rows ..).mp inherited) sub.1,
+    eq ▸ sub⟩
+
+private theorem field_write (source : Scheme) (key : Nat) (u t : MonoTy)
+    (inst : source.Instance u) (fits : Subtype u (.record (.cons key t .nil))) :
+    (field source key).Instance t := by
+  obtain ⟨z,coh,old,_,eq⟩ := instance_read source inst
+  let l := Application.left (n := source.parameters) 1
+  let x : Assignment (source.parameters+1) := LambdaReads.joined z (oneValue t)
+  have read : via l x = z := joined_left _ _
+  have leaf : x .producer (fieldName source) = t := by
+    unfold fieldName
+    exact LambdaReads.joined_right _ _ _ _
+  have tc := fits.2.1.1
+  have c := LambdaReads.joined_coherent z (oneValue t) coh (oneValue_coh t tc)
+  have rows : Rows x (field source key).bounds := by
+    change Rows x (.subtype (Application.rename l source.body)
+      (.record (.cons key (.param (fieldName source)) .nil)) :: source.bounds.map (Application.mapBound l))
+    apply (rows_cons ..).mpr
+    refine ⟨?_,(via_rows ..).mpr ?_⟩
+    · change Subtype ((Application.rename l source.body).subst x)
+        (.record (.cons key (x .producer (fieldName source)) .nil))
+      rw [Application.subst_rename,leaf]
+      change Subtype (source.body.subst (via l x)) (.record (.cons key t .nil))
+      rw [read,eq]
+      exact fits
+    · rwa [read]
+  have result : (field source key).body.subst x = t := leaf
+  exact result ▸ instance_write (field source key) x c rows (result.symm ▸ tc)
+
+private theorem field_exact (source : Scheme) (key : Nat) (t : MonoTy) :
+    (field source key).Instance t ↔ ∃ orig, source.Instance orig ∧ Subtype orig (.record (.cons key t .nil)) :=
+  ⟨field_read source key t,fun ⟨u,one,fits⟩ => field_write source key u t one fits⟩
+
+/-- The emitted single-field subtype can be reduced without assuming a
+record head in the source. In particular positive unions must supply this
+field in both branches, and Never supplies it vacuously. The field type
+itself still requires the full all-tables subtype. -/
+theorem one_field_subtype_iff (source out : MonoTy) (key : Nat) :
+    Subtype source (.record (.cons key out .nil)) ↔
+      source.Valid ∧ ∃ v, LambdaReads.projected key source = some v ∧ Subtype v out := by
+  constructor
+  · intro sub
+    exact ⟨sub.1,LambdaReads.projection_below key source out sub⟩
+  · rintro ⟨valid,v,found,sub⟩
+    have fromSource := AliasTransport.lift_read key source v valid sub.1 found
+    have cov := (LambdaReads.FieldsBelow.cons (key := key) sub .nil).subtype
+    exact subTrans fromSource cov
+
+#print axioms one_field_subtype_iff
+#print axioms field_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private structure FieldRows where
+  names : Nat
+  bounds : List (Bound (Fin names))
+  fields : RecordTy (Fin names) .producer
+
+private def finalRecord (r : FieldRows) : Scheme :=
+  ⟨r.names,r.bounds,.record r.fields⟩
+
+private def emptyFields : FieldRows := ⟨0,[],.nil⟩
+
+private def addField (key : Nat) (head : Scheme) (tail : FieldRows) : FieldRows :=
+  let l := Application.left (n := head.parameters) tail.names
+  let r := Application.right (m := tail.names) head.parameters
+  ⟨head.parameters+tail.names,head.bounds.map (Application.mapBound l) ++
+    tail.bounds.map (Application.mapBound r),
+    .cons key (Application.rename l head.body) (LambdaReads.renameFields r tail.fields)⟩
+
+private def RecordInstance (r : FieldRows) (fs : RecordTy Empty .producer) : Prop :=
+  (finalRecord r).Instance (.record fs)
+
+private theorem read_record_value (r : FieldRows) (t : MonoTy)
+    (inst : (finalRecord r).Instance t) :
+    ∃ fs, RecordInstance r fs ∧ t = .record fs := by
+  obtain ⟨x,coh,rows,v,e⟩ := instance_read (finalRecord r) inst
+  exact ⟨r.fields.subst x,instance_write _ _ coh rows v,e.symm⟩
+
+private theorem record_nil : RecordInstance emptyFields .nil := by
+  change (⟨0,[],.record .nil⟩ : Scheme).Instance (.record .nil)
+  refine ⟨trivial,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),?_,rfl⟩
+  intro _ mem
+  cases mem
+
+private theorem record_cons_sound (key : Nat) (h : Scheme) (t : FieldRows)
+    (xs : RecordTy Empty .producer) (inst : RecordInstance (addField key h t) xs) :
+    ∃ v ys, h.Instance v ∧ RecordInstance t ys ∧ xs = .cons key v ys := by
+  obtain ⟨x,coh,rows,valid,eq⟩ := instance_read _ inst
+  change Assignment (h.parameters+t.names) at x
+  let l := Application.left (n := h.parameters) t.names
+  let r := Application.right (m := t.names) h.parameters
+  let head := h.body.subst (via l x)
+  let tail := t.fields.subst (via r x)
+  have value : ((addField key h t).fields).subst x = .cons key head tail := by
+    change RecordTy.cons key ((Application.rename l h.body).subst x)
+      ((LambdaReads.renameFields r t.fields).subst x) = _
+    simp only [Application.subst_rename,LambdaReads.subst_renameFields]
+    rfl
+  change (Ty.record ((addField key h t).fields.subst x)).Valid at valid
+  change Ty.record ((addField key h t).fields.subst x) = .record xs at eq
+  rw [value] at valid eq
+  change Rows x (h.bounds.map (Application.mapBound l) ++ t.bounds.map (Application.mapBound r)) at rows
+  obtain ⟨lhe,rhe⟩ := (rows_append ..).mp rows
+  exact ⟨head,tail,instance_write _ _ (via_coherent l x coh) ((via_rows ..).mp lhe) valid.1,
+    instance_write (finalRecord t) _ (via_coherent r x coh) ((via_rows ..).mp rhe) valid.2,
+    (Ty.record.inj eq).symm⟩
+
+private theorem record_cons_principal (key : Nat) (h : Scheme) (t : FieldRows)
+    (v : MonoTy) (ys : RecordTy Empty .producer) (head : h.Instance v)
+    (tail : RecordInstance t ys) : RecordInstance (addField key h t) (.cons key v ys) := by
+  obtain ⟨l,lc,lr,lv,le⟩ := instance_read h head
+  obtain ⟨r,rc,rr,rv,re⟩ := instance_read (finalRecord t) tail
+  change Assignment t.names at r
+  let x : Assignment (h.parameters+t.names) := LambdaReads.joined l r
+  have rows : Rows x (finalRecord (addField key h t)).bounds := by
+    change Rows x (h.bounds.map (Application.mapBound (Application.left t.names)) ++
+      t.bounds.map (Application.mapBound (Application.right h.parameters)))
+    apply (rows_append ..).mpr
+    constructor
+    · apply (via_rows ..).mpr
+      rwa [joined_left]
+    · apply (via_rows ..).mpr
+      rwa [joined_right]
+  have value : (finalRecord (addField key h t)).body.subst x = .record (.cons key v ys) := by
+    change Ty.record (.cons key ((Application.rename (Application.left t.names) h.body).subst x)
+      ((LambdaReads.renameFields (Application.right h.parameters) t.fields).subst x)) = _
+    simp only [Application.subst_rename,LambdaReads.subst_renameFields]
+    change Ty.record (.cons key (h.body.subst (via (Application.left t.names) x))
+      (t.fields.subst (via (Application.right h.parameters) x))) = _
+    rw [joined_left,joined_right,le]
+    exact congrArg (fun fs => Ty.record (.cons key v fs)) (Ty.record.inj re)
+  have tailEq : t.fields.subst r = ys := Ty.record.inj re
+  change (t.fields.subst r).Valid at rv
+  have valid : (Ty.record (.cons key v ys)).Valid := ⟨le ▸ lv,tailEq ▸ rv⟩
+  change (finalRecord (addField key h t)).Instance (.record (.cons key v ys))
+  rw [← value]
+  exact instance_write (finalRecord (addField key h t)) x
+    (LambdaReads.joined_coherent l r lc rc) rows (value.symm ▸ valid)
+
+end Compositional
+
+
+namespace Compositional
+
+private def Exact (env : Env) (e : Expr) (s : Scheme) : Prop :=
+  ∀ t, Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t
+
+private def FieldExact (env : Env) (fs : List (Nat × Expr)) (s : FieldRows) : Prop :=
+  (∀ ys, RecordInstance s ys → FieldsTyping env.enums (env.locals.map Binding.signature) fs ys) ∧
+  (∀ ys, FieldsTyping env.enums (env.locals.map Binding.signature) fs ys →
+    ∃ zs, RecordInstance s zs ∧ LambdaReads.FieldsBelow zs ys)
+
+private theorem instance_typing {env : Env} {e : Expr} {s : Scheme} (h : Exact env e s)
+    (t : MonoTy) (w : s.Instance t) : Typing env e t :=
+  (h t).mpr ⟨t,w,subRefl _ w.1⟩
+
+private theorem exact_atom (env : Env) (e : Expr) (isAtom : Atomic e) (s : Scheme)
+    (read : inferAtom env e = .ok s) : Exact env e s := by
+  intro t
+  constructor
+  · intro typed
+    obtain ⟨r,v,ran,one,lower⟩ := inferAtom_principal env e t isAtom typed
+    cases Except.ok.inj (read.symm.trans ran)
+    exact ⟨v,one,lower⟩
+  · rintro ⟨u,one,below⟩
+    exact .subsume ((inferAtom_sound env e s read).2 u one) below
+
+private theorem exact_call (env : Env) (f a : Expr) (s r : Scheme)
+    (hf : Exact env f s) (ha : Exact env a r) : Exact env (.app f a) (call s r) := by
+  intro t
+  constructor
+  · intro typed
+    obtain ⟨inp,out,fn,arg,after⟩ := invert_application typed f a rfl
+    obtain ⟨v,source,fit⟩ := AliasTransport.infer_env_check arg
+    obtain ⟨p,one,sub⟩ := (hf (.arrow inp out)).mp fn
+    obtain ⟨q,also,small⟩ := (ha v).mp source
+    have exactFit := small.2.2 CastTable.empty inp fit
+    exact ⟨out,call_write s r p q out inp one also sub exactFit,
+      after.elim (fun eq => eq ▸ subRefl out sub.2.1.2) id⟩
+  · rintro ⟨u,w,below⟩
+    obtain ⟨fn,arg,d,hf0,ha0,sub,fit⟩ := call_read s r u w
+    exact .subsume (.app (.subsume (instance_typing hf fn hf0) sub)
+      (.check (instance_typing ha arg ha0) fit)) below
+
+private theorem exact_field (env : Env) (e : Expr) (s : Scheme) (key : Nat)
+    (source : Exact env e s) : Exact env (.field e key) (field s key) := by
+  intro t
+  constructor
+  · intro typed
+    obtain ⟨part,read,after⟩ := LambdaReads.projection_base typed e key rfl
+    obtain ⟨u,inst,below⟩ := (source (.record (.cons key part .nil))).mp read
+    exact ⟨part,field_write s key u part inst below,
+      after.elim (fun eq => eq ▸ subRefl part below.2.1.1) id⟩
+  · rintro ⟨u,inst,below⟩
+    obtain ⟨orig,original,sub⟩ := field_read s key u inst
+    exact .subsume (.field (.subsume (instance_typing source orig original) sub)) below
+
+private theorem exact_record (env : Env) (es : List (Nat × Expr))
+    (r : FieldRows) (fit : FieldExact env es r) : Exact env (.record es) (finalRecord r) := by
+  intro t
+  constructor
+  · intro typed
+    obtain ⟨raw,read,after⟩ := LambdaReads.record_base typed es rfl
+    obtain ⟨out,inst,fields⟩ := fit.2 raw read
+    have below := fields.subtype
+    exact ⟨.record out,inst,after.elim (fun eq => eq ▸ below) (subTrans below)⟩
+  · rintro ⟨u,inst,below⟩
+    obtain ⟨fs,one,rfl⟩ := read_record_value r u inst
+    exact .subsume (.record (fit.1 fs one)) below
+
+private theorem exact_emptyFields (env : Env) : FieldExact env [] emptyFields := by
+  constructor
+  · intro ys inst
+    obtain ⟨_,_,_,_,eq⟩ := instance_read _ inst
+    have nilEq : RecordTy.nil = ys := Ty.record.inj eq
+    cases nilEq
+    exact .nil
+  · intro ys typed
+    cases typed
+    exact ⟨.nil,record_nil,.nil⟩
+
+private theorem exact_addField (env : Env) (key : Nat) (expr : Expr)
+    (fields : List (Nat × Expr)) (h : Scheme) (f : FieldRows)
+    (head : Exact env expr h) (tail : FieldExact env fields f) :
+    FieldExact env ((key,expr)::fields) (addField key h f) := by
+  constructor
+  · intro fs inst
+    obtain ⟨v,vs,hi,ti,rfl⟩ := record_cons_sound key h f fs inst
+    exact .cons (instance_typing head v hi) (tail.1 vs ti)
+  · intro ys typing
+    cases typing with
+    | cons hTyping tTyping =>
+      obtain ⟨u,w,less⟩ := (head _).mp hTyping
+      obtain ⟨vs,ti,rest⟩ := tail.2 _ tTyping
+      exact ⟨.cons key u vs,record_cons_principal key h f u vs w ti,.cons less rest⟩
+
+private theorem option_of_except {α β : Type} (q : Except α β) (s : β)
+    (h : q.toOption = some s) : q = .ok s := by
+  cases q
+  case error => contradiction
+  case ok v => exact congrArg Except.ok (Option.some.inj h)
+
+mutual
+  /-- One producer-packet emitter. Application and projection emit semantic
+rows without consulting type head shapes or the solver. A missing packet
+does not constitute a proof of untypability. -/
+  def emitExpr (env : Env) : Expr → Option Scheme
+    | .app f a => do
+      let s ← emitExpr env f
+      let r ← emitExpr env a
+      pure (call s r)
+    | .field src key => (emitExpr env src).map fun s => field s key
+    | .record es => (emitFields env es).map finalRecord
+    | .lam body => lambdaCandidateIn env body
+    | .letE rhs body => (AliasTransport.withAlias env rhs).bind fun opened => emitExpr opened body
+    | .caseE .. => none
+    | atom => (inferAtom env atom).toOption
+  termination_by structural e => e
+
+  private def emitFields (env : Env) : List (Nat × Expr) → Option FieldRows
+    | [] => some emptyFields
+    | (key,e)::tail => do
+      let head ← emitExpr env e
+      let rest ← emitFields env tail
+      pure (addField key head rest)
+  termination_by structural es => es
+end
+
+mutual
+  theorem emitExpr_exact (env : Env) (e : Expr) (s : Scheme)
+      (read : emitExpr env e = some s) : Exact env e s := by
+    cases e
+    case app f a =>
+      obtain ⟨p,fs,more⟩ := Option.bind_eq_some_iff.mp read
+      obtain ⟨r,ar,both⟩ := Option.bind_eq_some_iff.mp more
+      cases Option.some.inj both
+      exact exact_call env f a p r (emitExpr_exact env f p fs) (emitExpr_exact env a r ar)
+    case field src key =>
+      obtain ⟨r,got,rfl⟩ := Option.map_eq_some_iff.mp read
+      exact exact_field env src r key (emitExpr_exact env src r got)
+    case record es =>
+      obtain ⟨rows,got,rfl⟩ := Option.map_eq_some_iff.mp read
+      exact exact_record env es rows (emitFields_exact env es rows got)
+    case lam b =>
+      intro t
+      exact (infer_lambdaCandidateIn_exact env b s read t).2
+    case letE rhs body =>
+      obtain ⟨opened,alias,rest⟩ := Option.bind_eq_some_iff.mp read
+      intro t
+      exact (AliasTransport.withAlias_typing alias t).trans
+        (emitExpr_exact opened body s rest t)
+    case caseE => contradiction
+    all_goals
+      apply exact_atom env _ (by exact True.intro) s
+      exact option_of_except _ _ read
+  termination_by structural e
+
+  private theorem emitFields_exact (env : Env) (es : List (Nat × Expr)) (r : FieldRows)
+      (read : emitFields env es = some r) : FieldExact env es r := by
+    cases es with
+    | nil =>
+      cases Option.some.inj read
+      exact exact_emptyFields env
+    | cons pair tail =>
+      obtain ⟨key,e⟩ := pair
+      obtain ⟨h,got,more⟩ := Option.bind_eq_some_iff.mp read
+      obtain ⟨t,prior,shape⟩ := Option.bind_eq_some_iff.mp more
+      cases Option.some.inj shape
+      exact exact_addField env key e tail h t (emitExpr_exact env e h got)
+        (emitFields_exact env tail t prior)
+  termination_by structural es
+end
+
+#print axioms emitExpr
+#print axioms emitExpr_exact
+
+end Compositional
+
+
+namespace Compositional
+
+mutual
+  /-- Fragment with no local environment extension. Applications, fields
+  and record children can nest in any order and at any finite depth. -/
+  inductive UnboundProducerSyntax : Expr → Prop where
+    | atom {e : Expr} : Atomic e → UnboundProducerSyntax e
+    | app {f a : Expr} : UnboundProducerSyntax f → UnboundProducerSyntax a →
+        UnboundProducerSyntax (.app f a)
+    | field {source : Expr} (key : Nat) : UnboundProducerSyntax source →
+        UnboundProducerSyntax (.field source key)
+    | record {fields : List (Nat × Expr)} : UnboundFieldSyntax fields →
+        UnboundProducerSyntax (.record fields)
+
+  inductive UnboundFieldSyntax : List (Nat × Expr) → Prop where
+    | nil : UnboundFieldSyntax []
+    | cons {e : Expr} {tail : List (Nat × Expr)} (key : Nat) :
+        UnboundProducerSyntax e → UnboundFieldSyntax tail →
+        UnboundFieldSyntax ((key,e)::tail)
+end
+
+private theorem read_atom (env : Env) (e : Expr) (shape : Atomic e)
+    (s : Scheme) (go : inferAtom env e = .ok s) :
+    emitExpr env e = some s := by
+  cases e <;> first | exact congrArg Except.toOption go | cases shape
+
+/-- No solvability/shape decision on the output is required to conclude
+emission. Existence of a declarative typing suffices throughout the
+whole displayed unbound grammar. -/
+theorem emit_unbound_covers (env : Env) (e : Expr) (shape : UnboundProducerSyntax e) :
+    ∀ t, Typing env e t → ∃ s, emitExpr env e = some s := by
+  induction shape using UnboundProducerSyntax.rec
+    (motive_2 := fun fs _ => ∀ raw,
+      FieldsTyping env.enums (env.locals.map Binding.signature) fs raw →
+        ∃ r, emitFields env fs = some r)
+  case atom e isAtom =>
+    intro t typed
+    obtain ⟨s,_,got,_,_⟩ := inferAtom_principal env e t isAtom typed
+    exact ⟨s,read_atom env _ isAtom _ got⟩
+  case app fn arg _ _ fIH aIH =>
+    intro t typed
+    obtain ⟨d,o,fnTyped,argTyped,_⟩ := invert_application typed fn arg rfl
+    obtain ⟨q,v,_⟩ := AliasTransport.infer_env_check argTyped
+    obtain ⟨f,fp⟩ := fIH (.arrow d o) fnTyped
+    obtain ⟨a,ap⟩ := aIH q v
+    exact ⟨call f a,by simp [emitExpr,fp,ap]⟩
+  case field src key _ ih =>
+    intro t typed
+    obtain ⟨out,read,_⟩ := LambdaReads.projection_base typed src key rfl
+    obtain ⟨r,yes⟩ := ih (.record (.cons key out .nil)) read
+    exact ⟨field r key,by simp [emitExpr,yes]⟩
+  case record es _ ih =>
+    intro t typed
+    obtain ⟨raw,read,_⟩ := LambdaReads.record_base typed es rfl
+    obtain ⟨r,yes⟩ := ih raw read
+    exact ⟨finalRecord r,by simp [emitExpr,yes]⟩
+  case nil =>
+    intros
+    exact ⟨emptyFields,rfl⟩
+  case cons e tail key _ _ hIH tIH raw typed =>
+    cases typed with
+    | cons head rest =>
+      obtain ⟨a,x⟩ := hIH _ head
+      obtain ⟨b,y⟩ := tIH _ rest
+      exact ⟨addField key a b,by simp [emitFields,x,y]⟩
+
+theorem emit_unbound_principal (env : Env) (e : Expr)
+    (inGrammar : UnboundProducerSyntax e) (t : MonoTy) (typed : Typing env e t) :
+    ∃ s, emitExpr env e = some s ∧ ∃ p, s.Instance p ∧ Subtype p t := by
+  obtain ⟨s,emitted⟩ := emit_unbound_covers env e inGrammar t typed
+  exact ⟨s,emitted,(emitExpr_exact env e s emitted t).mp typed⟩
+
+#print axioms emit_unbound_covers
+#print axioms emit_unbound_principal
+
+end Compositional
+
+
+namespace Compositional
+
+/-- A demand on any projection path can be emitted as one nested record
+requirement at the lexical root. Its proof does not introduce a positive
+proxy for a checked variable. -/
+theorem parameter_path_check_sound {E : List EnumDecl} {Γ : List Binding}
+    (j : Nat) (path : List Nat) (d wish : Demand) (read : Γ[j]? = some (.parameter d))
+    (wv : wish.Valid)
+    (all : ∀ c, Guarantees c d (LambdaReads.pathNeed path wish)) :
+    LocalTyping E Γ (ScopedLambda.access j path) wish := by
+  induction path generalizing wish with
+  | nil => exact .var read (.parameter wv all)
+  | cons key rest ih =>
+    exact .field (ih (.record (.cons key wish .nil)) ⟨wv,trivial⟩ all)
+
+private def PathCheckLower (_E : List EnumDecl) (Γ : List Binding) (e : Expr)
+    {p : Polarity} (u : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand =>
+    ∀ (index : Nat) (path : List Nat) (input : Demand),
+      e = ScopedLambda.access index path →
+      Γ[index]? = some (.parameter input) → input.Valid →
+      Guarantees CastTable.empty input (LambdaReads.pathNeed path u)
+
+private theorem no_path_check {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {u : Ty Empty p}
+    (awayVar : ∀ i, e ≠ .var i) (awayField : ∀ f key, e ≠ .field f key) :
+    PathCheckLower E Γ e u := by
+  cases p
+  · trivial
+  · intro i path d which
+    cases path with
+    | nil => exact (awayVar i which).elim
+    | cons k tail => exact (awayField (ScopedLambda.access i tail) k which).elim
+
+/-- For principality, the needed demand is reconstructed in the empty
+cast table. This is exactly the table used for contravariance of the
+eventual lambda input. Soundness checks the rebuilt input in all tables. -/
+theorem parameter_path_check_principal {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {u : Ty Empty p} (typed : LocalTyping E Γ e u) :
+    PathCheckLower E Γ e u := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var p Γ j b ty stored bound _ =>
+    cases p
+    · trivial
+    · intro i path input which lookup valid
+      cases path with
+      | nil =>
+        have n : j = i := Expr.var.inj which
+        subst i
+        have same : b = .parameter input := Option.some.inj (stored.symm.trans lookup)
+        subst b
+        cases bound with
+        | parameter _ seen => exact seen CastTable.empty
+      | cons _ _ => contradiction
+  case field p Γ src key out before ih =>
+    cases p
+    · trivial
+    · intro i path input which lookup valid
+      cases path with
+      | nil => contradiction
+      | cons k tail =>
+        change Expr.field src key = Expr.field (ScopedLambda.access i tail) k at which
+        obtain ⟨form,same⟩ := Expr.field.inj which
+        subst k
+        exact ih i tail input form lookup valid
+  case check Γ expr raw wish previous fit noIH =>
+    intro i path input which lookup valid
+    rw [which] at previous
+    obtain ⟨negative,positive,nv,coh,read,below⟩ :=
+      ScopedLambda.access_principal i path valid lookup raw previous
+    have arg := below.2.2 CastTable.empty wish fit
+    have stronger : Guarantees CastTable.empty negative wish :=
+      fun n q h => coh CastTable.empty n q (arg.2.2 n q h)
+    exact fun n q seen => read CastTable.empty n q
+      (LambdaReads.pathNeed_guarantees path CastTable.empty stronger n q seen)
+  all_goals
+    apply no_path_check
+    · intro z h
+      cases h
+    · intro f k h
+      cases h
+
+#print axioms parameter_path_check_sound
+#print axioms parameter_path_check_principal
+
+end Compositional
+
+
+namespace Compositional
+
+private abbrev emptyTable := CastTable.empty
+
+/-- At depth zero, a positive type that has both primitive observations
+also has the unrelated Unit observation. Positive unions require both
+branches to expose every observation; they do not form intersections. -/
+private def TwoPrimitive {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer =>
+    Probe.holdsAt emptyTable 0 t .int → Probe.holdsAt emptyTable 0 t .bool →
+      Probe.holdsAt emptyTable 0 t .unit
+
+private theorem producer_two_primitive {p : Polarity} (t : Ty Empty p) : TwoPrimitive t := by
+  induction t using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case union a b ha hb =>
+    intro ints bools
+    have i := Centers.union_observes.mp ints
+    have j := Centers.union_observes.mp bools
+    exact Centers.union_observes.mpr ⟨ha i.1 j.1,hb i.2 j.2⟩
+  case never =>
+    rename_i mode
+    cases mode
+    · intro _ _; exact True.intro
+    · trivial
+  case param => rename_i _ h; exact Empty.elim h
+  case tycon mode family args _ =>
+    cases mode
+    · cases args <;> first
+      | (intro h; change (Head.nominal family = Head.int ∨ False) at h; cases h <;> contradiction)
+      | (intro h; contradiction)
+    · trivial
+  case bool =>
+    rename_i mode
+    cases mode
+    · intro h
+      change (Head.bool = Head.int ∨ False) at h
+      cases h <;> contradiction
+    · trivial
+  case int =>
+    rename_i mode
+    cases mode
+    · intro _ h
+      change (Head.int = Head.bool ∨ False) at h
+      cases h <;> contradiction
+    · trivial
+  case unit =>
+    rename_i mode
+    cases mode
+    · intro h
+      change (Head.unit = Head.int ∨ False) at h
+      cases h <;> contradiction
+    · trivial
+  case arrow mode _ _ _ _ => cases mode <;> first | trivial | intro h; contradiction
+  case record mode _ _ => cases mode <;> first | trivial | intro h; contradiction
+  all_goals (rename_i mode; cases mode <;> first | trivial | intro h; contradiction)
+
+private def bothHeads : Demand := .inter .int .bool
+
+/-- A real v2 demand derivation cannot in general be replaced by a
+producer derivation plus an empty-table check. This is an internal
+emission obligation, not a refutation of the frozen public theorem:
+public Env contains signatures, whereas a lambda body contains parameters. -/
+theorem parameter_demand_needs_its_own_emission (E : List EnumDecl) :
+    LocalTyping E [.parameter bothHeads] (.var 0) bothHeads ∧
+      ¬ ∃ t : MonoTy, LocalTyping E [.parameter bothHeads] (.var 0) t ∧
+        Accepts CastTable.empty t bothHeads := by
+  refine ⟨.var rfl (.parameter ⟨trivial,trivial⟩ (fun _ _ _ h => h)),?_⟩
+  rintro ⟨t,typed,fit⟩
+  obtain ⟨b,observed,below⟩ := LambdaTower.parameter_read typed 0 bothHeads rfl rfl
+  have passed := below.2.2 CastTable.empty bothHeads fit
+  have wantsInt : Probe.holdsAt emptyTable 0 bothHeads .int :=
+    Centers.inter_observes.mpr (.inl (.inl rfl))
+  have wantsBool : Probe.holdsAt emptyTable 0 bothHeads .bool :=
+    Centers.inter_observes.mpr (.inr (.inl rfl))
+  have unitSeen := producer_two_primitive b (passed.2.2 0 .int wantsInt) (passed.2.2 0 .bool wantsBool)
+  have impossible := observed CastTable.empty 0 .unit unitSeen
+  have branched := Centers.inter_observes.mp impossible
+  change ((Head.int = Head.unit ∨ False) ∨ (Head.bool = Head.unit ∨ False)) at branched
+  rcases branched with (h|h)|(h|h) <;> contradiction
+
+#print axioms parameter_demand_needs_its_own_emission
+
+end Compositional
+
+
+/-- Stage at which the *existing* primitive solver declines a packet.
+It is a diagnostic for the current implementation, not a new solver
+or an assertion that a declined packet is uninhabited. -/
+inductive DecisionUnknown where
+  | explicitRow
+  | resultValidity
+  | capSelection
+  deriving DecidableEq, Repr
+
+/-- First failing stage; the three branches are disjoint and exhaust all
+unknown outcomes of the existing primitive decision. -/
+def primitiveDecisionUnknown (s : Scheme) : Option DecisionUnknown :=
+  match PrimitiveCase.listRows s.bounds with
+  | none => some .explicitRow
+  | some bs =>
+    match PrimitiveCase.typeValidityRows s.body with
+    | none => some .resultValidity
+    | some vs => if (PrimitiveCase.compiledSolver s (bs++vs)).isSome then none else some .capSelection
+
+theorem primitiveDecisionUnknown_exact (s : Scheme) :
+    primitiveSchemeDecision s = none ↔ (primitiveDecisionUnknown s).isSome = true := by
+  unfold primitiveSchemeDecision PrimitiveCase.solveScheme primitiveDecisionUnknown
+  cases rows : PrimitiveCase.listRows s.bounds with
+  | none => simp [PrimitiveCase.mergeRows]
+  | some bs =>
+    cases checks : PrimitiveCase.typeValidityRows s.body with
+    | none => simp [PrimitiveCase.mergeRows]
+    | some vs =>
+      cases flag : PrimitiveCase.compiledSolver s (bs++vs) <;>
+        simp [PrimitiveCase.mergeRows,flag]
+
+namespace Compositional
+
+theorem new_call_solver_gap (f a : Scheme) :
+    primitiveDecisionUnknown (call f a) = some .explicitRow ∧
+      primitiveSchemeDecision (call f a) = none := ⟨rfl,rfl⟩
+
+theorem new_projection_solver_gap (s : Scheme) (key : Nat) :
+    primitiveDecisionUnknown (field s key) = some .explicitRow ∧
+      primitiveSchemeDecision (field s key) = none := ⟨rfl,rfl⟩
+
+/-- Expose the recursive emitter's actual packet without replacing the
+public infer until the emitted vocabulary has an exact total solver. -/
+def emitCompositional : Env → Expr → Option Scheme := emitExpr
+
+theorem emitCompositional_exact (env : Env) (e : Expr) (s : Scheme)
+    (selected : emitCompositional env e = some s) (t : MonoTy) :
+    Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t :=
+  emitExpr_exact env e s selected t
+
+#print axioms emitCompositional
+#print axioms emitCompositional_exact
+#print axioms new_call_solver_gap
+#print axioms new_projection_solver_gap
+
+end Compositional
+
+#print axioms primitiveDecisionUnknown_exact
+
+
 end Yulang.Goal.Impl
