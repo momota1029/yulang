@@ -16944,6 +16944,211 @@ theorem case_opening_normal_form (E : List EnumDecl) (Γ : List Binding) (decl :
 #print axioms case_opening_normal_form
 
 
+
+/-- A pattern can contribute finitely many distinct payload producers. The
+branch's read at a payload position becomes a row from that *same* producer.
+Reads outside the pattern remain in the outer scope. -/
+private def armAliasRows {n : Nat} (slots : List (Ty (Fin n) .producer))
+    (refs : Shares n) : List (Bound (Fin n)) :=
+  refs.filterMap fun (j,i) => slots[j]?.map fun t => .subtype t (.param i)
+
+private def armOuterAliases {n : Nat} (slots : List (Ty (Fin n) .producer))
+    (refs : Shares n) : Shares n :=
+  refs.filterMap fun (j,i) => if j < slots.length then none else some (j-slots.length,i)
+
+private theorem armAliasRows_exact {n : Nat}
+    (slots : List (Ty (Fin n) .producer)) (refs : Shares n)
+    (x : Assignment n) (outer : List MonoTy) :
+    Rows x (armAliasRows slots refs) ∧ checkShares outer x (armOuterAliases slots refs) ↔
+      checkShares (slots.map (Ty.subst x) ++ outer) x refs := by
+  have inside (j : Nat) (t : Ty (Fin n) .producer) (hit : slots[j]? = some t) :
+      (slots.map (Ty.subst x) ++ outer)[j]? = some (t.subst x) := by
+    have h := (List.getElem?_eq_some_iff.mp hit).1
+    have small : j < (slots.map (Ty.subst x)).length := by simpa only [List.length_map] using h
+    rw [List.getElem?_append_left small,List.getElem?_map,hit]
+    rfl
+  have beside (j : Nat) (h : ¬ j < slots.length) :
+      (slots.map (Ty.subst x) ++ outer)[j]? = outer[j-slots.length]? := by
+    rw [List.getElem?_append_right (by rw [List.length_map]; omega),List.length_map]
+  constructor
+  · intro ⟨rows,sh⟩ a mem
+    obtain ⟨j,i⟩ := a
+    by_cases h : j < slots.length
+    · let t := slots[j]'h
+      have hit : slots[j]? = some t := List.getElem?_eq_getElem h
+      have wanted : Bound.subtype t (.param i) ∈ armAliasRows slots refs := by
+        apply List.mem_filterMap.mpr
+        exact ⟨(j,i),mem,by simp [hit]⟩
+      exact ⟨t.subst x,inside j t hit,rows _ wanted⟩
+    · have wanted : (j-slots.length,i) ∈ armOuterAliases slots refs := by
+        apply List.mem_filterMap.mpr
+        exact ⟨(j,i),mem,by simp [h]⟩
+      obtain ⟨t,hit,sub⟩ := sh _ wanted
+      exact ⟨t,(beside j h).trans hit,sub⟩
+  · intro total
+    constructor
+    · intro b hb
+      obtain ⟨⟨j,i⟩,h,eq⟩ := List.mem_filterMap.mp hb
+      change slots[j]?.map (fun t => Bound.subtype t (.param i)) = some b at eq
+      obtain ⟨t,hit,rfl⟩ := Option.map_eq_some_iff.mp eq
+      obtain ⟨p,seen,sub⟩ := total (j,i) h
+      have same := Option.some.inj ((inside j t hit).symm.trans seen)
+      cases same
+      exact sub
+    · intro z hz
+      obtain ⟨⟨j,i⟩,mem,eq⟩ := List.mem_filterMap.mp hz
+      by_cases h : j < slots.length
+      · simp [h] at eq
+      · simp only [h,ite_false] at eq
+        cases Option.some.inj eq
+        obtain ⟨p,hit,sub⟩ := total (j,i) mem
+        exact ⟨p,(beside j h).symm.trans hit,sub⟩
+
+#print axioms armAliasRows_exact
+
+
+
+private def onlyBoolToInt : CastTable :=
+  fun source target => source = .bool ∧ target = .int
+
+private abbrev twoHeads : MonoTy := .union .int .bool
+
+/-- Empty-table producer weakening already loses information without any
+intervals. The empty table cannot distinguish Int-union-Bool from Any
+through demand checks, but a permitted cast can. The all-table comparison
+must be retained by a total solver. -/
+theorem empty_table_does_not_decide_producer_subtyping :
+    (∀ d, Accepts CastTable.empty twoHeads d ↔ Accepts CastTable.empty .any d) ∧
+    ¬ Subtype .any twoHeads := by
+  have joint_is_trivial : ∀ n probe,
+      Probe.holdsAt CastTable.empty n twoHeads probe ↔
+        Probe.holdsAt CastTable.empty n (.any : MonoTy) probe := by
+    intro n probe
+    cases n <;> cases probe <;>
+      simp [Probe.holdsAt,Probe.step,CastTable.empty]
+  constructor
+  · intro d
+    constructor
+    · intro h
+      exact ⟨trivial,h.2.1,fun n q z => (joint_is_trivial n q).mp (h.2.2 n q z)⟩
+    · intro h
+      exact ⟨⟨trivial,trivial⟩,h.2.1,fun n q z => (joint_is_trivial n q).mpr (h.2.2 n q z)⟩
+  · intro sub
+    have acceptsInt : Accepts onlyBoolToInt twoHeads .int := by
+      refine ⟨⟨trivial,trivial⟩,trivial,?_⟩
+      intro n probe
+      cases n <;> cases probe <;>
+        simp [Probe.holdsAt,Probe.step,CastTable.empty,onlyBoolToInt]
+    have impossible := (sub.2.2 onlyBoolToInt .int acceptsInt).2.2 0 .int
+    simp [Probe.holdsAt,Probe.step,CastTable.empty] at impossible
+
+#print axioms empty_table_does_not_decide_producer_subtyping
+
+
+
+private def HasEmptyProbe (d : Demand) : Prop :=
+  ∃ q : Probe, q ≠ .trivial ∧ Probe.holdsAt CastTable.empty 0 d q
+
+private def HeadThroughCast (c : CastTable) {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,t with
+  | .producer,_ => True
+  | .demand,t => Probe.holdsAt c 0 t .int → HasEmptyProbe t
+
+private theorem demand_head_requires_an_empty_observation (c : CastTable)
+    {p : Polarity} (t : Ty Empty p) : HeadThroughCast c t := by
+  induction t using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  case param k => cases k
+  case int =>
+    rename_i q
+    cases q
+    · exact True.intro
+    · intro _
+      refine ⟨.int,⟨?_,?_⟩⟩
+      · intro h; cases h
+      · simp [Probe.holdsAt,Probe.step]
+  case bool =>
+    rename_i q
+    cases q
+    · exact True.intro
+    · intro _
+      refine ⟨.bool,⟨?_,?_⟩⟩
+      · intro h; cases h
+      · simp [Probe.holdsAt,Probe.step]
+  case unit =>
+    rename_i q
+    cases q
+    · exact True.intro
+    · intro _
+      refine ⟨.unit,⟨?_,?_⟩⟩
+      · intro h; cases h
+      · simp [Probe.holdsAt,Probe.step]
+  case never =>
+    rename_i q
+    cases q
+    · exact True.intro
+    · intro _
+      refine ⟨.int,⟨?_,trivial⟩⟩
+      intro h
+      cases h
+  case any =>
+    rename_i q
+    cases q
+    · exact True.intro
+    · intro impossible
+      cases impossible
+  case arrow =>
+    rename_i q d r di ri
+    cases q
+    · exact True.intro
+    · intro impossible
+      cases impossible
+  case union => exact True.intro
+  case inter a b ia ib =>
+    intro got
+    rcases Centers.inter_observes.mp got with l | r
+    · obtain ⟨q,ne,yes⟩ := ia l
+      exact ⟨q,ne,Centers.inter_observes.mpr (.inl yes)⟩
+    · obtain ⟨q,ne,yes⟩ := ib r
+      exact ⟨q,ne,Centers.inter_observes.mpr (.inr yes)⟩
+  case record =>
+    rename_i q fs ih
+    cases q
+    · exact True.intro
+    · intro impossible
+      cases impossible
+  case tycon =>
+    rename_i q f as ih
+    cases q
+    · exact True.intro
+    · intro seen
+      cases as
+      · refine ⟨.nominal f,⟨?_,?_⟩⟩
+        · intro h; cases h
+        · simp [Probe.holdsAt,Probe.step]
+      all_goals cases seen
+  all_goals exact True.intro
+
+/-- The two valid hidden demands Int and Bool for one covariant producer
+Int-union-Bool do not even have a common weakening that still guarantees
+that producer in all cast tables. In particular, one common hidden demand
+with branch-specific stronger intersections cannot model every opening. -/
+theorem no_common_hidden_demand_for_two_heads :
+    ¬ ∃ d : Demand,
+      (∀ c, Guarantees c d twoHeads) ∧
+      (∀ c, Guarantees c (.int : Demand) d) ∧
+      (∀ c, Guarantees c (.bool : Demand) d) := by
+  rintro ⟨d,back,l,r⟩
+  have seen : Probe.holdsAt onlyBoolToInt 0 twoHeads .int := by
+    simp [Probe.holdsAt,Probe.step,onlyBoolToInt]
+  obtain ⟨q,ne,need⟩ := demand_head_requires_an_empty_observation onlyBoolToInt d (back _ _ _ seen)
+  have lh := l CastTable.empty 0 q need
+  have rh := r CastTable.empty 0 q need
+  cases q <;> try contradiction
+  all_goals simp [Probe.holdsAt,Probe.step,CastTable.empty] at lh rh
+
+#print axioms no_common_hidden_demand_for_two_heads
+
+
 end Compositional
 
 end Yulang.Goal.Impl

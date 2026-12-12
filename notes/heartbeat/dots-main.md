@@ -3,9 +3,9 @@
 cycle: 793
 status: running
 started: 2026-12-12T16:30:00Z
-updated: 2026-12-12T17:00:00Z
-elapsed_min: 30.00
-activity: Verified normal form for a nominal case; hidden variance views stay branch-local.
+updated: 2026-12-12T17:10:00Z
+elapsed_min: 40.00
+activity: Pinned checked case normalization and payload-link equivalence; verified the all-cast comparison boundary.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Preserve the just-published let fold and verify per-arm payload links and all-table comparison.
+resume_hint: Replay the pinned tree and fixed diagnostics; no case emission or public infer change.
