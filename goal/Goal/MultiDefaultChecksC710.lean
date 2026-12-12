@@ -1,4 +1,5 @@
-import Goal.GraphRuntimeC712
+import Goal.ChecksC705
+import Goal.SharedSourceChecksC711
 import Goal.MixedFormRuntime
 import Goal.ApplyPrincipal
 import Goal.RemainingC709
@@ -7,6 +8,10 @@ set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.MultiDefaultChecksC710
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 def blank : Env := ⟨[],[]⟩
 
@@ -48,8 +53,16 @@ theorem three_arms_mixed_frontend :
 
 theorem lexical_and_public_agree_in_closed_match :
     ∃ scheme, MixedMono.runLexical blank closed = some scheme ∧ Impl.infer blank closed = .ok scheme := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl,rfl⟩
+  let agrees := match MixedMono.runLexical blank closed with
+    | none => false
+    | some s => decide (Impl.infer blank closed = Except.ok s)
+  have yes : agrees = true := by decide +kernel
+  cases raw : MixedMono.runLexical blank closed with
+  | none => simp [agrees,raw] at yes
+  | some s =>
+    have h : decide (Impl.infer blank closed = Except.ok s) = true := by
+      simpa only [agrees,raw] using yes
+    exact ⟨s,rfl,of_decide_eq_true h⟩
 
 theorem principal_on_three_arms :
     ∃ scheme, Impl.infer blank closed = .ok scheme ∧
