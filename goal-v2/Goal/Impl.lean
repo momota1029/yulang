@@ -245,7 +245,7 @@ private def literalScheme (value : Literal) : Scheme :=
 /-- First executable v2 fragment. Each constructor occurrence exposes one
 whole polymorphic signature, including the same argument name in its
 payloads and its result. Other expression forms are not handled yet. -/
-def infer (env : Env) (e : Expr) : Except InferError Scheme :=
+def inferAtom (env : Env) (e : Expr) : Except InferError Scheme :=
   match e with
   | .lit value => .ok (literalScheme value)
   | .var i => match env.locals[i]? with
@@ -289,18 +289,18 @@ private theorem lookup_signature {env : Env} {i : Nat} {s : Signature}
   rw [List.getElem?_map,h]
   rfl
 
-theorem infer_sound : Sound infer := by
+theorem inferAtom_sound : Sound inferAtom := by
   intro env e scheme got
-  cases e <;> try (simp [infer] at got)
+  cases e <;> try (simp [inferAtom] at got)
   case var i =>
     cases h : env.locals[i]? with
     | none => simp [h] at got
     | some s =>
-      have eq : signatureScheme s = scheme := by simpa [infer,h] using got
+      have eq : signatureScheme s = scheme := by simpa [inferAtom,h] using got
       subst scheme
       exact ⟨signature_inhabited s,fun t inst => .var (lookup_signature h) (.signature inst)⟩
   case lit value =>
-    have eq : literalScheme value = scheme := by simpa [infer] using got
+    have eq : literalScheme value = scheme := by simpa [inferAtom] using got
     subst scheme
     refine ⟨⟨_,literal_instance value⟩,fun t h => ?_⟩
     rw [literal_instance_only value t h]
@@ -313,7 +313,7 @@ theorem infer_sound : Sound infer := by
       | none => simp [hh,ht] at got
       | some args =>
         have eq : signatureScheme (decl.signature family args) = scheme := by
-          simpa [infer,hh,ht] using got
+          simpa [inferAtom,hh,ht] using got
         subst scheme
         exact ⟨signature_inhabited _,fun t inst => .ctor hh ht inst⟩
 
@@ -330,7 +330,7 @@ def Atomic : Expr → Prop
 
 private def AtomCoverage (env : Env) (e : Expr) : {p : Polarity} → Ty Empty p → Prop
   | .producer, target => Atomic e →
-    ∃ scheme u, infer env e = .ok scheme ∧ scheme.Instance u ∧ Subtype u target
+    ∃ scheme u, inferAtom env e = .ok scheme ∧ scheme.Instance u ∧ Subtype u target
   | .demand, _ => True
 
 private theorem noAtomCoverage {env : Env} {e : Expr} {p : Polarity} {t : Ty Empty p}
@@ -362,7 +362,7 @@ private theorem atomCoverage {env : Env} {ctx : List Binding} {e : Expr}
         subst b
         cases typing with
         | signature inst =>
-          exact ⟨signatureScheme s,t,by simp [infer,h],inst,subRefl _ inst.1⟩
+          exact ⟨signatureScheme s,t,by simp [inferAtom,h],inst,subRefl _ inst.1⟩
     · exact True.intro
   case lit _ value =>
     intro _ _
@@ -370,7 +370,7 @@ private theorem atomCoverage {env : Env} {ctx : List Binding} {e : Expr}
   case ctor _ family tag decl args t found tagExists inst =>
     intro _ _
     exact ⟨signatureScheme (decl.signature family args),t,
-      by simp [infer,found,tagExists],inst,subRefl _ inst.1⟩
+      by simp [inferAtom,found,tagExists],inst,subRefl _ inst.1⟩
   case subsume _ e _ _ _ step ih =>
     intro ctx ran
     obtain ⟨s,u,ret,inst,low⟩ := ih ctx ran
@@ -381,16 +381,16 @@ private theorem atomCoverage {env : Env} {ctx : List Binding} {e : Expr}
     | intro _ h; contradiction
     | intro _; split <;> trivial
 
-theorem infer_atomic_principal (env : Env) (expr : Expr) (target : MonoTy)
+theorem inferAtom_principal (env : Env) (expr : Expr) (target : MonoTy)
     (atom : Atomic expr) (typed : Typing env expr target) :
-    ∃ scheme instanceType, infer env expr = .ok scheme ∧
+    ∃ scheme instanceType, inferAtom env expr = .ok scheme ∧
       scheme.Instance instanceType ∧ Subtype instanceType target :=
   atomCoverage typed rfl atom
 
-theorem infer_atomic_complete (env : Env) (expr : Expr) (target : MonoTy)
+theorem inferAtom_complete (env : Env) (expr : Expr) (target : MonoTy)
     (atom : Atomic expr) (typed : Typing env expr target) :
-    ∃ scheme, infer env expr = .ok scheme := by
-  obtain ⟨s,_,ret,_,_⟩ := infer_atomic_principal env expr target atom typed
+    ∃ scheme, inferAtom env expr = .ok scheme := by
+  obtain ⟨s,_,ret,_,_⟩ := inferAtom_principal env expr target atom typed
   exact ⟨s,ret⟩
 
 namespace Applied
@@ -1308,10 +1308,10 @@ end Applied
 
 #print axioms annotation_mirrored
 #print axioms signature_inhabited
-#print axioms infer
-#print axioms infer_sound
-#print axioms infer_atomic_principal
-#print axioms infer_atomic_complete
+#print axioms inferAtom
+#print axioms inferAtom_sound
+#print axioms inferAtom_principal
+#print axioms inferAtom_complete
 #print axioms Applied.accepts_iff
 #print axioms Applied.inv_iff
 #print axioms Applied.cov_iff
@@ -1336,5 +1336,1098 @@ end Applied
 #print axioms DeferredCase.packet_arms_sound
 #print axioms DeferredCase.exposed_center_observations
 #print axioms DeferredCase.strict_slot_has_no_center
+
+namespace Ground
+
+/-- First-written field lookup. Later duplicates are not read by a
+probe, though their stored types will still be checked for validity. -/
+def fieldAt {p : Polarity} : RecordTy Empty p → Nat → Option (Ty Empty p)
+  | .nil, _ => none
+  | .cons k a tail, j => if k = j then some a else fieldAt tail j
+
+private def labels {p : Polarity} : RecordTy Empty p → List Nat
+  | .nil => []
+  | .cons k _ tail => k :: labels tail
+
+mutual
+  def nodes {p : Polarity} : Ty Empty p → Nat
+    | .arrow a b => 1 + nodes a + nodes b
+    | .union a b => 1 + nodes a + nodes b
+    | .inter a b => 1 + nodes a + nodes b
+    | .record fs => 1 + fieldsSize fs
+    | .tycon _ as => 1 + argsSize as
+    | _ => 1
+
+  def argsSize {p : Polarity} : TyArgs Empty p → Nat
+    | .nil => 1
+    | .cov a rest => 1 + nodes a + argsSize rest
+    | .contra a rest => 1 + nodes a + argsSize rest
+    | .inv lo hi rest => 1 + nodes lo + nodes hi + argsSize rest
+    | .unused rest => 1 + argsSize rest
+
+  def fieldsSize {p : Polarity} : RecordTy Empty p → Nat
+    | .nil => 1
+    | .cons _ a rest => 1 + nodes a + fieldsSize rest
+end
+
+private theorem found_info {p : Polarity} (fields : RecordTy Empty p) (key : Nat)
+    (t : Ty Empty p) (found : fieldAt fields key = some t) :
+    key ∈ labels fields ∧ nodes t < fieldsSize fields := by
+  revert key t
+  apply RecordTy.rec
+    (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+    (motive_3 := fun _ fs => ∀ j u, fieldAt fs j = some u →
+      j ∈ labels fs ∧ nodes u < fieldsSize fs) (t := fields)
+  all_goals try (intros; exact True.intro)
+  case nil => intro _ j u hit; simp [fieldAt] at hit
+  case cons =>
+    intro mode k a tail _ ih j u hit
+    by_cases same : k = j
+    · subst j
+      have eq : a = u := by simpa [fieldAt] using hit
+      subst u
+      refine ⟨List.mem_cons_self,?_⟩
+      simp [fieldsSize]
+      omega
+    · have prev := ih j u (by simpa [fieldAt,same] using hit)
+      refine ⟨List.mem_cons_of_mem _ prev.1,?_⟩
+      have small := prev.2
+      simp [fieldsSize]
+      omega
+
+private theorem readField {p : Polarity} (fields : RecordTy Empty p) (key : Nat)
+    (table : CastTable) (depth : Nat) (q : Probe) :
+    Probe.holdsAt table depth (.record fields) (.field key q) ↔
+      ∃ t, fieldAt fields key = some t ∧ Probe.holdsAt table depth t q := by
+  induction fields using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case nil =>
+    constructor
+    · intro no; cases depth <;> exact False.elim no
+    · rintro ⟨_,impossible,_⟩
+      cases impossible
+  case cons mode k a tail _ ih =>
+    rw [fieldAtCons]
+    by_cases same : k = key
+    · simp [same,fieldAt]
+    · simpa [same,fieldAt] using ih
+
+/- The natural counter is only an input-size recursion witness. The
+public check below uses a bound proved adequate for every finite input. -/
+mutual
+  def eval : Nat → MonoTy → Demand → Bool
+    | 0, _, _ => false
+    | fuel+1, p, d =>
+      match p,d with
+      | .never, _ => true
+      | .union a b, _ => eval fuel a d && eval fuel b d
+      | _, .any => true
+      | _, .inter a b => eval fuel p a && eval fuel p b
+      | .int,.int | .bool,.bool | .unit,.unit => true
+      | .arrow a b,.arrow c e => eval fuel c a && eval fuel b e
+      | .tycon f as,.tycon g bs => (f == g) && evalArgs fuel as bs
+      | .record left,.record right =>
+        (labels right).all fun j =>
+          match fieldAt right j with
+          | none => true
+          | some need =>
+            match fieldAt left j with
+            | none => false
+            | some got => eval fuel got need
+      | _,_ => false
+  termination_by structural fuel _ _ => fuel
+
+  def evalArgs : Nat → TyArgs Empty .producer → TyArgs Empty .demand → Bool
+    | 0,_,_ => false
+    | fuel+1, a, b =>
+      match a,b with
+      | .nil,.nil => true
+      | .cov x xs,.cov y ys => eval fuel x y && evalArgs fuel xs ys
+      | .contra x xs,.contra y ys => eval fuel y x && evalArgs fuel xs ys
+      | .inv l u xs,.inv l' u' ys =>
+        eval fuel l u' && (eval fuel l' u && evalArgs fuel xs ys)
+      | .unused xs,.unused ys => evalArgs fuel xs ys
+      | _,_ => false
+  termination_by structural fuel _ _ => fuel
+end
+
+private abbrev AtEmpty (a : MonoTy) (b : Demand) := Guarantees CastTable.empty a b
+private abbrev AllTables (a : MonoTy) (b : Demand) := ∀ table, Guarantees table a b
+
+private abbrev Slots (table : CastTable)
+    (a : TyArgs Empty .producer) (b : TyArgs Empty .demand) : Prop :=
+  ∀ n j q, slotHolds table n b j q → slotHolds table n a j q
+
+private abbrev ClosedTypeResult (fuel : Nat) (a : MonoTy) (b : Demand) : Prop :=
+  (eval fuel a b = true ↔ AtEmpty a b) ∧ (eval fuel a b = true → AllTables a b)
+
+private abbrev ClosedArgsResult (fuel : Nat)
+    (a : TyArgs Empty .producer) (b : TyArgs Empty .demand) : Prop :=
+  (evalArgs fuel a b = true ↔ a.modes = b.modes ∧ Slots CastTable.empty a b) ∧
+    (evalArgs fuel a b = true → ∀ table, Slots table a b)
+
+private theorem trivial_probe {p : Polarity} (table : CastTable) (d : Nat) (a : Ty Empty p) :
+    Probe.holdsAt table d a .trivial := by
+  cases a <;> cases d <;> exact True.intro
+
+private theorem type_union (table : CastTable) (a b : MonoTy) (d : Demand) :
+    Guarantees table (.union a b) d ↔ Guarantees table a d ∧ Guarantees table b d := by
+  constructor
+  · intro h
+    exact ⟨fun n q seen => (Centers.union_observes.mp (h n q seen)).1,
+        fun n q seen => (Centers.union_observes.mp (h n q seen)).2⟩
+  · rintro ⟨ha,hb⟩ n q seen
+    exact Centers.union_observes.mpr ⟨ha n q seen,hb n q seen⟩
+
+private theorem type_inter (table : CastTable) (a : MonoTy) (b d : Demand) :
+    Guarantees table a (.inter b d) ↔ Guarantees table a b ∧ Guarantees table a d := by
+  constructor
+  · intro h
+    exact ⟨fun n q seen => h n q (Centers.inter_observes.mpr (.inl seen)),
+        fun n q seen => h n q (Centers.inter_observes.mpr (.inr seen))⟩
+  · rintro ⟨hb,hd⟩ n q seen
+    rcases Centers.inter_observes.mp seen with l | r
+    · exact hb n q l
+    · exact hd n q r
+
+private theorem type_any (table : CastTable) (p : MonoTy) :
+    Guarantees table p (Ty.any : Demand) := by
+  intro n q seen
+  cases q <;> first | exact trivial_probe _ _ _ | cases n <;> exact False.elim seen
+
+private theorem type_never (table : CastTable) (d : Demand) :
+    Guarantees table (Ty.never : MonoTy) d := by
+  intro n q _
+  cases n <;> cases q <;> exact True.intro
+
+private theorem arrow_forward (a : Demand) (b : MonoTy) (c : MonoTy) (d : Demand)
+    (h : AtEmpty (.arrow a b) (.arrow c d)) : AtEmpty c a ∧ AtEmpty b d := by
+  constructor
+  · intro n q seen
+    have got := h (n+1) (.call c .trivial)
+      ⟨fun _ pass => pass,trivial_probe CastTable.empty (n+1) d⟩
+    exact got.1 q seen
+  · intro n q seen
+    cases n with
+    | zero => exact (h 0 (.call c q) ⟨trivial,seen⟩).2
+    | succ k => exact (h (k+1) (.call c q) ⟨fun _ pass => pass,seen⟩).2
+
+private theorem arrow_backward (a : Demand) (b : MonoTy) (c : MonoTy) (d : Demand)
+    (input : AtEmpty c a) (output : AllTables b d) :
+    AllTables (.arrow a b) (.arrow c d) := by
+  intro t n q seen
+  cases q <;> try (cases n <;> exact seen)
+  case call v probe =>
+    have moved := output t n probe
+    cases n with
+    | zero => exact ⟨trivial,moved seen.2⟩
+    | succ k =>
+      exact ⟨fun req need => seen.1 req (input k req need),moved seen.2⟩
+
+private def FieldFits (r : CastTable) (a : RecordTy Empty .producer) (b : RecordTy Empty .demand) : Prop :=
+  ∀ j spec, fieldAt b j = some spec →
+    ∃ got, fieldAt a j = some got ∧ Guarantees r got spec
+
+private theorem record_truth (table : CastTable)
+    (a : RecordTy Empty .producer) (b : RecordTy Empty .demand) :
+    Guarantees table (.record a) (.record b) ↔ FieldFits table a b := by
+  constructor
+  · intro all j required lookup
+    have valid := (readField b j table 0 .trivial).mpr ⟨required,lookup,trivial_probe _ _ _⟩
+    obtain ⟨found,live,_⟩ := (readField a j table 0 .trivial).mp (all 0 (.field j .trivial) valid)
+    refine ⟨found,live,fun n q h => ?_⟩
+    have hq := (readField b j table n q).mpr ⟨required,lookup,h⟩
+    obtain ⟨got,eq,seen⟩ := (readField a j table n q).mp (all n (.field j q) hq)
+    rw [live] at eq
+    cases eq
+    exact seen
+  · intro h n q used
+    cases q <;> try (cases n <;> exact used)
+    case field j probe =>
+      obtain ⟨need,hit,held⟩ := (readField b j table n probe).mp used
+      obtain ⟨got,read,moves⟩ := h j need hit
+      exact (readField a j table n probe).mpr ⟨got,read,moves n probe held⟩
+
+private theorem record_eval (fuel : Nat) (a : RecordTy Empty .producer)
+    (b : RecordTy Empty .demand)
+    (ih : ∀ p d, nodes p + nodes d < fuel → ClosedTypeResult fuel p d)
+    (size : fieldsSize a + fieldsSize b < fuel) :
+    let truth := (labels b).all fun j => match fieldAt b j with
+      | none => true
+      | some want => match fieldAt a j with | none => false | some got => eval fuel got want
+    (truth = true ↔ FieldFits CastTable.empty a b) ∧
+      (truth = true → ∀ table, FieldFits table a b) := by
+  dsimp only
+  rw [List.all_eq_true]
+  have bound := fun c t j (q : fieldAt a j = some c) (q' : fieldAt b j = some t) => by
+    have p := (found_info a j c q).2
+    have d := (found_info b j t q').2
+    show nodes c + nodes t < fuel
+    omega
+  refine ⟨⟨?_,?_⟩,?_⟩
+  · intro h j want need
+    have actual := h j (found_info b j want need).1
+    cases seen : fieldAt a j with
+    | none => simp [need,seen] at actual
+    | some got =>
+      exact ⟨got,rfl,(ih got want (bound got want j seen need)).1.mp (by simpa [need,seen] using actual)⟩
+  · intro sem j _
+    cases need : fieldAt b j with
+    | none => simp
+    | some want =>
+      obtain ⟨got,seen,works⟩ := sem j want need
+      simp [seen,(ih got want (bound got want j seen need)).1.mpr works]
+  · intro h table j want need
+    have actual := h j (found_info b j want need).1
+    cases seen : fieldAt a j with
+    | none => simp [need,seen] at actual
+    | some got =>
+      exact ⟨got,rfl,(ih got want (bound got want j seen need)).2 (by simpa [need,seen] using actual) table⟩
+
+private theorem cov_slots (a : MonoTy) (b : Demand)
+    (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand)
+    (h : AllTables a b) (tail : ∀ table, Slots table as bs) :
+    ∀ table, Slots table (.cov a as) (.cov b bs) := by
+  intro table n j q seen
+  cases j with
+  | zero =>
+    cases q with
+    | output q =>
+      exact (Applied.covZero table n a as q).mpr (h table n q ((Applied.covZero table n b bs q).mp seen))
+    | _ => cases n <;> exact seen
+  | succ j =>
+    exact ((succSlot table n as j q).1 a).mpr
+      (tail table n j q (((succSlot table n bs j q).1 b).mp seen))
+
+private theorem contra_slots (a : Demand) (b : MonoTy)
+    (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand)
+    (h : AtEmpty b a) (tail : ∀ table, Slots table as bs) :
+    ∀ table, Slots table (.contra a as) (.contra b bs) := by
+  intro table n j q seen
+  cases j with
+  | zero =>
+    cases q with
+    | input v =>
+      cases n with
+      | zero => exact seen
+      | succ k =>
+        apply (Applied.contraZero (p := .producer) table k a as v).mpr
+        intro q read
+        exact ((Applied.contraZero (p := .demand) table k b bs v).mp seen) q (h k q read)
+    | _ => cases n <;> exact seen
+  | succ j =>
+    exact ((succSlot table n as j q).2.1 a).mpr
+      (tail table n j q (((succSlot table n bs j q).2.1 b).mp seen))
+
+private theorem inv_slots (a c : MonoTy) (b d : Demand)
+    (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand)
+    (f : AllTables a d) (g : AllTables c b) (tail : ∀ table, Slots table as bs) :
+    ∀ table, Slots table (.inv a b as) (.inv c d bs) := by
+  intro table n j q seen
+  cases j with
+  | zero =>
+    cases q with
+    | upper carried probe =>
+      have out := f carried n probe
+      cases n <;> exact ⟨rfl,out seen.2⟩
+    | lower carried probe =>
+      have back := g carried n probe
+      cases n <;> exact ⟨rfl,fun supplied => seen.2 (back supplied)⟩
+    | _ => cases n <;> exact seen
+  | succ j =>
+    exact ((succSlot table n as j q).2.2.1 a b).mpr
+      (tail table n j q (((succSlot table n bs j q).2.2.1 c d).mp seen))
+
+private theorem unused_slots (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand)
+    (tail : ∀ table, Slots table as bs) :
+    ∀ table, Slots table (.unused as) (.unused bs) := by
+  intro table n j q seen
+  cases j with
+  | zero => cases n <;> cases q <;> exact seen
+  | succ j =>
+    exact (succSlot table n as j q).2.2.2.mpr
+      (tail table n j q ((succSlot table n bs j q).2.2.2.mp seen))
+
+private theorem types_applied_forward (f g : Nat) (a : TyArgs Empty .producer)
+    (b : TyArgs Empty .demand) (h : AtEmpty (.tycon f a) (.tycon g b)) :
+    f = g ∧ a.modes = b.modes ∧ Slots CastTable.empty a b := by
+  by_cases arity : b.modes = []
+  · cases b <;> simp [TyArgs.modes] at arity
+    have found := h 0 (.nominal g) (Or.inl rfl)
+    cases a <;> simp [Probe.holdsAt,Probe.step,CastTable.empty] at found
+    exact ⟨found,rfl,Applied.nil_holds _⟩
+  · have need := (Applied.appliedHead CastTable.empty 0 g g b b.modes).mpr ⟨arity,rfl,rfl⟩
+    have seen := (Applied.appliedHead CastTable.empty 0 f g a b.modes).mp (h 0 (.applied g b.modes) need)
+    refine ⟨seen.2.1,seen.2.2,fun n j test req => ?_⟩
+    have toGive := (slotFamily CastTable.empty n b g g j test).mpr ⟨rfl,req⟩
+    exact ((slotFamily CastTable.empty n a f g j test).mp (h n (.slot g j test) toGive)).2
+
+private theorem types_applied_backward (f : Nat) (a : TyArgs Empty .producer)
+    (b : TyArgs Empty .demand) (modes : a.modes = b.modes)
+    (slots : ∀ table, Slots table a b) :
+    AllTables (.tycon f a) (.tycon f b) := by
+  intro table n q used
+  by_cases arity : b.modes = []
+  · cases b <;> simp [TyArgs.modes] at arity
+    cases a <;> simp [TyArgs.modes] at modes
+    cases n <;> cases q <;> exact used
+  · rcases Applied.otherProbes b arity f table n q used with rfl | ⟨g,ms,rfl⟩ | ⟨g,j,test,rfl⟩
+    · exact trivial_probe _ _ _
+    · have ask := (Applied.appliedHead table n f g b ms).mp used
+      exact (Applied.appliedHead table n f g a ms).mpr
+        ⟨modes.symm ▸ arity,ask.2.1,modes.trans ask.2.2⟩
+    · have ask := (slotFamily table n b f g j test).mp used
+      exact (slotFamily table n a f g j test).mpr ⟨ask.1,slots table n j test ask.2⟩
+
+private theorem all_of_closed (fuel : Nat) (a : MonoTy) (b : Demand)
+    (h : ClosedTypeResult fuel a b) :
+    eval fuel a b = true ↔ AllTables a b :=
+  ⟨h.2,fun all => h.1.mpr (all CastTable.empty)⟩
+
+private theorem args_step (fuel : Nat)
+    (types : ∀ a b, nodes a + nodes b < fuel → ClosedTypeResult fuel a b)
+    (args : ∀ a b, argsSize a + argsSize b < fuel → ClosedArgsResult fuel a b)
+    (a : TyArgs Empty .producer) (b : TyArgs Empty .demand)
+    (enough : argsSize a + argsSize b < fuel+1) :
+    ClosedArgsResult (fuel+1) a b := by
+  cases a <;> cases b
+  case nil.nil =>
+    refine ⟨⟨fun _ => ⟨rfl,Applied.nil_holds _⟩,fun _ => by simp [evalArgs]⟩,?_⟩
+    intro _ table n j test seen
+    cases n <;> exact seen
+  case cov.cov a as b bs =>
+    have room := enough
+    simp [argsSize] at room
+    have c := types a b (by omega)
+    have r := args as bs (by omega)
+    refine ⟨?_,?_⟩
+    · simp only [evalArgs,Bool.and_eq_true,c.1,r.1,TyArgs.modes,List.cons.injEq,true_and]
+      rw [show (Slots CastTable.empty (.cov a as) (.cov b bs)) ↔
+        AtEmpty a b ∧ Slots CastTable.empty as bs from Applied.cov_iff _ _ _ _ _]
+      exact and_left_comm
+    · intro ok
+      have both : eval fuel a b = true ∧ evalArgs fuel as bs = true :=
+        by simpa only [evalArgs,Bool.and_eq_true] using ok
+      exact cov_slots _ _ _ _ (c.2 both.1) (r.2 both.2)
+  case contra.contra a as b bs =>
+    have room := enough
+    change (1 + @nodes .demand a + argsSize as) + (1 + @nodes .producer b + argsSize bs) < fuel+1 at room
+    have c := types b a (by omega)
+    have r := args as bs (by omega)
+    refine ⟨?_,?_⟩
+    · simp only [evalArgs,Bool.and_eq_true,c.1,r.1,TyArgs.modes,List.cons.injEq,true_and]
+      rw [show (Slots CastTable.empty (.contra a as) (.contra b bs)) ↔
+        AtEmpty b a ∧ Slots CastTable.empty as bs from Applied.contra_empty_iff _ _ _ _]
+      exact and_left_comm
+    · intro ok
+      have both : eval fuel b a = true ∧ evalArgs fuel as bs = true :=
+        by simpa only [evalArgs,Bool.and_eq_true] using ok
+      exact contra_slots _ _ _ _ (c.1.mp both.1) (r.2 both.2)
+  case inv.inv a b as c d bs =>
+    have room := enough
+    simp [argsSize] at room
+    have left := all_of_closed fuel a d (types a d (by omega))
+    have right := all_of_closed fuel c b (types c b (by omega))
+    have rest := args as bs (by omega)
+    refine ⟨?_,?_⟩
+    · simp only [evalArgs,Bool.and_eq_true,left,right,rest.1,TyArgs.modes,List.cons.injEq,true_and]
+      rw [show (Slots CastTable.empty (.inv a b as) (.inv c d bs)) ↔
+        AllTables a d ∧ AllTables c b ∧ Slots CastTable.empty as bs from Applied.inv_iff _ _ _ _ _ _ _]
+      simp only [and_left_comm]
+    · intro ok
+      have both : eval fuel a d = true ∧ eval fuel c b = true ∧ evalArgs fuel as bs = true :=
+        by simpa only [evalArgs,Bool.and_eq_true] using ok
+      exact inv_slots _ _ _ _ _ _ (left.mp both.1) (right.mp both.2.1) (rest.2 both.2.2)
+  case unused.unused a b =>
+    have room := enough
+    simp [argsSize] at room
+    have rest := args a b (by omega)
+    refine ⟨?_,?_⟩
+    · simp only [evalArgs,rest.1,TyArgs.modes,List.cons.injEq,true_and]
+      rw [show Slots CastTable.empty (.unused a) (.unused b) ↔ Slots CastTable.empty a b
+        from Applied.unused_iff _ _ _]
+    · intro ok
+      exact unused_slots _ _ (rest.2 (by simpa only [evalArgs] using ok))
+  all_goals simp [ClosedArgsResult,evalArgs,TyArgs.modes]
+
+private theorem reject_at_zero (a : MonoTy) (b : Demand) (q : Probe)
+    (needed : Probe.holdsAt CastTable.empty 0 b q)
+    (absent : ¬ Probe.holdsAt CastTable.empty 0 a q) : ¬ AtEmpty a b :=
+  fun h => absent (h 0 q needed)
+
+private def headProbe (f : Nat) (b : TyArgs Empty .demand) : Probe :=
+  if b.modes = [] then .nominal f else .applied f b.modes
+
+private theorem hasHead (f : Nat) (b : TyArgs Empty .demand) :
+    Probe.holdsAt CastTable.empty 0 (.tycon f b) (headProbe f b) := by
+  cases b <;> simp [headProbe,TyArgs.modes,Probe.holdsAt,Probe.step]
+
+private theorem yes_result (n : Nat) (a : MonoTy) (b : Demand)
+    (ok : eval n a b = true) (all : AllTables a b) :
+    ClosedTypeResult n a b := by
+  exact ⟨⟨fun _ => all _,fun _ => ok⟩,fun _ => all⟩
+
+private theorem false_result (n : Nat) (a : MonoTy) (b : Demand)
+    (no : eval n a b = false) (bad : ¬ AtEmpty a b) :
+    ClosedTypeResult n a b := by
+  simp [ClosedTypeResult,no,bad]
+
+private theorem union_step (n : Nat) (l r : MonoTy) (d : Demand)
+    (left : ClosedTypeResult n l d) (right : ClosedTypeResult n r d) :
+    ClosedTypeResult (n+1) (.union l r) d := by
+  refine ⟨?_,?_⟩
+  · simp only [eval,Bool.and_eq_true,left.1,right.1,type_union]
+  · intro yes table
+    have both : eval n l d = true ∧ eval n r d = true :=
+      by simpa only [eval,Bool.and_eq_true] using yes
+    exact (type_union table l r d).mpr ⟨left.2 both.1 table,right.2 both.2 table⟩
+
+private theorem inter_step (n : Nat) (a : MonoTy) (l r : Demand)
+    (shape : eval (n+1) a (.inter l r) = (eval n a l && eval n a r))
+    (left : ClosedTypeResult n a l) (right : ClosedTypeResult n a r) :
+    ClosedTypeResult (n+1) a (.inter l r) := by
+  refine ⟨?_,?_⟩
+  · simp only [shape,Bool.and_eq_true,left.1,right.1,type_inter]
+  · intro yes table
+    have both : eval n a l = true ∧ eval n a r = true := by
+      simpa only [shape,Bool.and_eq_true] using yes
+    exact (type_inter table a l r).mpr ⟨left.2 both.1 table,right.2 both.2 table⟩
+
+/- The same witness tactics below handle many differently shaped roots. -/
+set_option linter.unusedSimpArgs false in
+private theorem types_step (fuel : Nat)
+    (types : ∀ a b, nodes a + nodes b < fuel → ClosedTypeResult fuel a b)
+    (args : ∀ a b, argsSize a + argsSize b < fuel → ClosedArgsResult fuel a b)
+    (a : MonoTy) (b : Demand) (enough : nodes a + nodes b < fuel+1) :
+    ClosedTypeResult (fuel+1) a b := by
+  cases a
+  case param name => exact nomatch name
+  case never =>
+    exact yes_result _ _ _ (by simp [eval]) (fun c => type_never c b)
+  case union l r =>
+    have small := enough
+    simp [nodes] at small
+    exact union_step fuel l r b (types l b (by omega)) (types r b (by omega))
+  all_goals cases b
+  all_goals try (rename_i impossible; exact Empty.elim impossible)
+  all_goals try
+    (apply yes_result _ _ (.any : Demand)
+     · simp [eval]
+     · exact fun c => type_any c _
+     done)
+  all_goals try
+    (apply inter_step
+     · simp [eval]
+     · apply types; simp [nodes] at enough ⊢; omega
+     · apply types; simp [nodes] at enough ⊢; omega
+     done)
+  case arrow.arrow a b c d =>
+    have room := enough
+    change (1 + @nodes .demand a + @nodes .producer b) + (1 + @nodes .producer c + @nodes .demand d) < fuel+1 at room
+    have input := types c a (by omega)
+    have output := types b d (by omega)
+    have all : eval (fuel+1) (.arrow a b) (.arrow c d) = true →
+        AllTables (.arrow a b) (.arrow c d) := by
+      intro ok
+      have two : eval fuel c a = true ∧ eval fuel b d = true :=
+        by simpa only [eval,Bool.and_eq_true] using ok
+      exact arrow_backward a b c d (input.1.mp two.1) (output.2 two.2)
+    refine ⟨⟨fun yes => all yes CastTable.empty,?_⟩,all⟩
+    intro h
+    obtain ⟨i,o⟩ := arrow_forward a b c d h
+    simp [eval,input.1.mpr i,output.1.mpr o]
+  case record.record a b =>
+    have room := enough
+    simp [nodes] at room
+    have tested := record_eval fuel a b types (by omega)
+    refine ⟨?_,?_⟩
+    · simpa only [eval] using tested.1.trans (record_truth CastTable.empty a b).symm
+    · intro ok table
+      exact (record_truth _ a b).mpr (tested.2 (by simpa only [eval] using ok) table)
+  case tycon.tycon f a g b =>
+    have room := enough
+    simp [nodes] at room
+    have tested := args a b (by omega)
+    have all : eval (fuel+1) (.tycon f a) (.tycon g b) = true →
+        AllTables (.tycon f a) (.tycon g b) := by
+      intro yes
+      have both : f = g ∧ evalArgs fuel a b = true :=
+        by simpa only [eval,Bool.and_eq_true,beq_iff_eq] using yes
+      obtain ⟨rfl,as⟩ := both
+      exact types_applied_backward _ a b (tested.1.mp as).1 (tested.2 as)
+    refine ⟨⟨fun yes => all yes CastTable.empty,?_⟩,all⟩
+    intro checked
+    obtain ⟨rfl,modes,slots⟩ := types_applied_forward f g a b checked
+    simp [eval,tested.1.mpr ⟨modes,slots⟩]
+  all_goals try
+    (apply yes_result
+     · simp [eval]
+     · intro table n q h; cases n <;> cases q <;> exact h
+     done)
+  all_goals
+    apply false_result
+    · simp [eval]
+    · first
+      | (apply reject_at_zero _ _ .int
+         · simp [Probe.holdsAt,Probe.step,CastTable.empty]
+         · first | (simp [Probe.holdsAt,Probe.step,CastTable.empty]; done) |
+            (cases ‹TyArgs Empty .producer› <;> simp [Probe.holdsAt,Probe.step,CastTable.empty])
+         done)
+      | (apply reject_at_zero _ _ .bool
+         · simp [Probe.holdsAt,Probe.step,CastTable.empty]
+         · first | (simp [Probe.holdsAt,Probe.step,CastTable.empty]; done) |
+            (cases ‹TyArgs Empty .producer› <;> simp [Probe.holdsAt,Probe.step,CastTable.empty])
+         done)
+      | (apply reject_at_zero _ _ .unit
+         · simp [Probe.holdsAt,Probe.step,CastTable.empty]
+         · first | (simp [Probe.holdsAt,Probe.step,CastTable.empty]; done) |
+            (cases ‹TyArgs Empty .producer› <;> simp [Probe.holdsAt,Probe.step,CastTable.empty])
+         done)
+      | (apply reject_at_zero _ _ .records
+         · simp [Probe.holdsAt,Probe.step,CastTable.empty]
+         · first | (simp [Probe.holdsAt,Probe.step,CastTable.empty]; done) |
+            (cases ‹TyArgs Empty .producer› <;> simp [Probe.holdsAt,Probe.step,CastTable.empty])
+         done)
+      | (apply reject_at_zero _ _ (.call .never .trivial)
+         · exact ⟨trivial,trivial_probe CastTable.empty 0 _⟩
+         · first | (simp [Probe.holdsAt,Probe.step,CastTable.empty]; done) |
+            (cases ‹TyArgs Empty .producer› <;> simp [Probe.holdsAt,Probe.step,CastTable.empty])
+         done)
+      | (rename_i f b
+         apply reject_at_zero _ _ (headProbe f b)
+         · exact hasHead f b
+         · unfold headProbe
+           split <;> simp [Probe.holdsAt,Probe.step,CastTable.empty]
+         done)
+
+private theorem by_fuel (fuel : Nat) :
+    (∀ a b, nodes a + nodes b < fuel → ClosedTypeResult fuel a b) ∧
+    (∀ a b, argsSize a + argsSize b < fuel → ClosedArgsResult fuel a b) := by
+  induction fuel with
+  | zero => exact ⟨fun _ _ h => by omega,fun _ _ h => by omega⟩
+  | succ k ih => exact ⟨types_step k ih.1 ih.2,args_step k ih.1 ih.2⟩
+
+/-- Executable closed comparison for every finite producer/demand
+pair. There is no separate depth trial or unknown result. -/
+def guarantees (a : MonoTy) (b : Demand) : Bool := eval (nodes a + nodes b + 1) a b
+
+theorem guarantees_empty_iff (a : MonoTy) (b : Demand) :
+    guarantees a b = true ↔ Guarantees CastTable.empty a b :=
+  (by_fuel _).1 a b (by omega) |>.1
+
+theorem guarantees_all_iff (a : MonoTy) (b : Demand) :
+    guarantees a b = true ↔ ∀ table, Guarantees table a b :=
+  all_of_closed _ a b ((by_fuel _).1 a b (by omega))
+
+/-- The polarity restriction is essential. No corresponding assertion
+is made here for producer-to-producer Guarantees or Subtype. -/
+theorem closed_polar_all_iff (a : MonoTy) (b : Demand) :
+    Guarantees CastTable.empty a b ↔ ∀ table, Guarantees table a b :=
+  (guarantees_empty_iff a b).symm.trans (guarantees_all_iff a b)
+
+mutual
+  /-- Check every written interval, independently of its visibility to
+  the consumer. Record shadowing cannot hide an invalid annotation. -/
+  def validTy {p : Polarity} : Ty Empty p → Bool
+    | .arrow a b => validTy a && validTy b
+    | .union a b => validTy a && validTy b
+    | .inter a b => validTy a && validTy b
+    | .record fs => validFields fs
+    | .tycon _ as => validArgs as
+    | _ => true
+
+  def validArgs {p : Polarity} : TyArgs Empty p → Bool
+    | .nil => true
+    | .cov a tail => validTy a && validArgs tail
+    | .contra a tail => validTy a && validArgs tail
+    | .inv lo hi tail =>
+      validTy lo && (validTy hi && (guarantees lo hi && validArgs tail))
+    | .unused tail => validArgs tail
+
+  def validFields {p : Polarity} : RecordTy Empty p → Bool
+    | .nil => true
+    | .cons _ a tail => validTy a && validFields tail
+end
+
+theorem valid_iff {p : Polarity} (t : Ty Empty p) :
+    validTy t = true ↔ t.Valid := by
+  apply Ty.rec
+    (motive_1 := fun _ ty => validTy ty = true ↔ ty.Valid)
+    (motive_2 := fun _ as => validArgs as = true ↔ as.Valid)
+    (motive_3 := fun _ fs => validFields fs = true ↔ fs.Valid)
+    (t := t)
+  all_goals intros <;> simp_all only [validTy,validArgs,validFields,Ty.Valid,TyArgs.Valid,
+    RecordTy.Valid,Bool.and_eq_true,guarantees_all_iff]
+
+/-- Decidable closed argument acceptance in the frozen empty-table
+semantics, including validity of source and requirement. -/
+def accepts (a : MonoTy) (b : Demand) : Bool :=
+  validTy a && (validTy b && guarantees a b)
+
+theorem accepts_iff (a : MonoTy) (b : Demand) :
+    accepts a b = true ↔ Accepts CastTable.empty a b := by
+  simp only [accepts,Bool.and_eq_true,valid_iff,guarantees_empty_iff]
+  rfl
+
+#print axioms guarantees
+#print axioms guarantees_empty_iff
+#print axioms guarantees_all_iff
+#print axioms closed_polar_all_iff
+#print axioms valid_iff
+#print axioms accepts
+#print axioms accepts_iff
+
+/-- Unsupported producer-to-producer bounds must not be treated as
+accepted. The checker verifies precisely demand and centre rows for a
+supplied closed assignment; it does not choose such an assignment. -/
+def supported {n : Nat} : Bound (Fin n) → Prop
+  | .subtype _ _ => False
+  | _ => True
+
+def checkRow {n : Nat} (x : Assignment n) : Bound (Fin n) → Bool
+  | .subtype _ _ => false
+  | .accepts a d => accepts (a.subst x) (d.subst x)
+  | .within j lo hi =>
+    let l := lo.subst x
+    let u := hi.subst x
+    validTy l && (validTy u &&
+      (guarantees l (x .demand j) &&
+        (guarantees (x .producer j) (x .demand j) && guarantees (x .producer j) u)))
+
+private theorem supported_check_iff {n : Nat} (x : Assignment n) (b : Bound (Fin n))
+    (inScope : supported b) : checkRow x b = true ↔ Centers.Holds x b := by
+  cases b
+  case subtype => contradiction
+  case accepts => exact accepts_iff _ _
+  case within j lo hi =>
+    rw [checkRow]
+    simp only [Bool.and_eq_true,valid_iff,guarantees_all_iff,Centers.Holds,Assignment.Within]
+    constructor
+    · rintro ⟨l,u,first,match_,last⟩
+      exact ⟨l,u,fun c => ⟨first c,match_ c,last c⟩⟩
+    · rintro ⟨l,u,bounds⟩
+      exact ⟨l,u,fun c => (bounds c).1,fun c => (bounds c).2.1,fun c => (bounds c).2.2⟩
+
+private theorem check_supported {n : Nat} (x : Assignment n) (b : Bound (Fin n))
+    (h : checkRow x b = true) : supported b := by
+  cases b with
+  | subtype => cases h
+  | accepts | within => exact True.intro
+
+/-- A certificate verifier, not an open-variable constraint solver. The
+assignment is read once and shared by all rows and the output body. -/
+def verifyWitness (s : Scheme) (x : Assignment s.parameters) : Bool :=
+  validTy (s.body.subst x) && s.bounds.all (checkRow x)
+
+theorem verified_instance (s : Scheme) (x : Assignment s.parameters)
+    (coherent : Coherent x) (certificate : verifyWitness s x = true) :
+    s.Instance (s.body.subst x) := by
+  have parts : validTy (s.body.subst x) = true ∧ s.bounds.all (checkRow x) = true :=
+    by simpa only [verifyWitness,Bool.and_eq_true] using certificate
+  refine ⟨(valid_iff _).mp parts.1,x,coherent,?_,rfl⟩
+  intro b member
+  have yes := List.all_eq_true.mp parts.2 b member
+  have h := (supported_check_iff x b (check_supported x b yes)).mp yes
+  cases b <;> exact h
+
+private def zeroAssignment {n : Nat} (zero : n = 0) : Assignment n :=
+  fun _ i => Fin.elim0 (i.cast zero)
+
+private theorem zeroCoherent {n : Nat} (hz : n = 0) : Coherent (zeroAssignment hz) :=
+  fun i => Fin.elim0 (i.cast hz)
+
+private theorem zeroUnique {n : Nat} (hz : n = 0) (x : Assignment n) :
+    x = zeroAssignment hz := by
+  funext p i
+  exact Fin.elim0 (i.cast hz)
+
+/-- A scheme with no quantified names has only one assignment. Thus
+this phase is exact for the supported ground rows, with no model search. -/
+def checkPacket (s : Scheme) : Bool :=
+  if h : s.parameters = 0 then verifyWitness s (zeroAssignment h) else false
+
+theorem packet_live (s : Scheme) (checked : checkPacket s = true) :
+    ∃ t, s.Instance t := by
+  unfold checkPacket at checked
+  split at checked
+  · rename_i zero
+    exact ⟨_,verified_instance s (zeroAssignment zero) (zeroCoherent zero) checked⟩
+  · contradiction
+
+theorem check_packet_iff (s : Scheme) (zero : s.parameters = 0)
+    (rows : ∀ r ∈ s.bounds, supported r) :
+    checkPacket s = true ↔ ∃ t, s.Instance t := by
+  refine ⟨packet_live s,?_⟩
+  rintro ⟨t,valid,x,_,all,returned⟩
+  have unique := zeroUnique zero x
+  subst x
+  have usable : (s.body.subst (zeroAssignment zero)).Valid := by rw [returned]; exact valid
+  have each : s.bounds.all (checkRow (zeroAssignment zero)) = true := by
+    apply List.all_eq_true.mpr
+    intro row member
+    apply (supported_check_iff _ row (rows row member)).mpr
+    cases row <;> exact all _ member
+  simp [checkPacket,zero,verifyWitness,(valid_iff _).mpr usable,each]
+
+#print axioms verifyWitness
+#print axioms verified_instance
+#print axioms checkPacket
+#print axioms check_packet_iff
+
+
+end Ground
+
+/-- The public step accepts only verified nonempty ground application
+packets. It does not treat failure outside the implemented fragment as
+a completeness result. Atom returns keep their exact prior packets. -/
+def infer (env : Env) : Expr → Except InferError Scheme
+  | .app fn arg =>
+    match infer env fn with
+    | .error why => .error why
+    | .ok f =>
+      match infer env arg with
+      | .error why => .error why
+      | .ok a =>
+        match Application.emit f a with
+        | none => .error .untypable
+        | some s => if Ground.checkPacket s then .ok s else .error .untypable
+  | other => inferAtom env other
+
+private def demandRow {n : Nat} : Bound (Fin n) → Prop
+  | .accepts _ _ => True
+  | _ => False
+
+private def DemandRows {n : Nat} (rows : List (Bound (Fin n))) : Prop :=
+  ∀ row ∈ rows, demandRow row
+
+private theorem atom_rows_empty (env : Env) (e : Expr) (s : Scheme)
+    (h : inferAtom env e = .ok s) : s.bounds = [] := by
+  cases e <;> try (simp [inferAtom] at h)
+  case var j =>
+    cases a : env.locals[j]? with
+    | none => simp [a] at h
+    | some sig =>
+      have eq : signatureScheme sig = s := by simpa [a] using h
+      subst s
+      rfl
+  case lit value =>
+    have eq : literalScheme value = s := by simpa [inferAtom] using h
+    subst s
+    rfl
+  case ctor f t =>
+    cases a : env.enums[f]? with
+    | none => simp [a] at h
+    | some decl =>
+      cases b : decl.constructors[t]? with
+      | none => simp [a,b] at h
+      | some args =>
+        have eq : signatureScheme (decl.signature f args) = s := by simpa [a,b] using h
+        subst s
+        rfl
+
+private theorem normalize_demands {n : Nat} (rows : List (Bound (Fin n)))
+    (all : DemandRows rows) : Centers.normalizeRows rows = rows := by
+  induction rows with
+  | nil => rfl
+  | cons front tail ih =>
+    have h := all front (List.Mem.head _)
+    have next := ih (fun r mem => all r (List.Mem.tail _ mem))
+    cases front with
+    | subtype | within => contradiction
+    | accepts a b =>
+      change Bound.accepts a b :: Centers.normalizeRows tail = Bound.accepts a b :: tail
+      rw [next]
+
+private theorem mapped_demand {n m : Nat} (fix : Fin n → Fin m) (r : Bound (Fin n))
+    (h : demandRow r) : demandRow (Application.mapBound fix r) := by
+  cases r with
+  | subtype | within => contradiction
+  | accepts => exact True.intro
+
+private theorem application_rows (f a s : Scheme) (hf : DemandRows f.bounds)
+    (ha : DemandRows a.bounds) (hit : Application.emit f a = some s) :
+    DemandRows s.bounds := by
+  unfold Application.emit at hit
+  split at hit
+  · rename_i dom out _
+    cases hit
+    have combined : DemandRows (Application.packet f a dom out).bounds := by
+      intro b mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact True.intro
+      · rcases List.mem_append.mp tail with left | right
+        · obtain ⟨orig,fromLeft,rfl⟩ := List.mem_map.mp left
+          exact mapped_demand _ orig (hf orig fromLeft)
+        · obtain ⟨orig,fromRight,rfl⟩ := List.mem_map.mp right
+          exact mapped_demand _ orig (ha orig fromRight)
+    change DemandRows (Centers.normalizeRows (Application.packet f a dom out).bounds)
+    simpa only [normalize_demands _ combined] using combined
+  · contradiction
+
+private theorem application_parameters (f a s : Scheme) (hit : Application.emit f a = some s) :
+    s.parameters = f.parameters + a.parameters := by
+  unfold Application.emit at hit
+  split at hit
+  · cases hit
+    rfl
+  · contradiction
+
+private def SafeReturn (env : Env) (e : Expr) : Prop :=
+  ∀ s, infer env e = .ok s →
+    ((∃ t, s.Instance t) ∧ ∀ t, s.Instance t → Typing env e t) ∧ DemandRows s.bounds
+
+private theorem atom_safe_return (env : Env) (e : Expr)
+    (old : infer env e = inferAtom env e) : SafeReturn env e := by
+  intro s hit
+  rw [old] at hit
+  have only := atom_rows_empty env e s hit
+  exact ⟨inferAtom_sound env e s hit,fun _ mem => by rw [only] at mem; cases mem⟩
+
+private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
+  apply Expr.rec
+    (motive_1 := fun x => SafeReturn env x)
+    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
+    (motive_4 := fun _ => True) (motive_5 := fun _ => True)
+    (t := e)
+  all_goals try (intros; exact True.intro)
+  all_goals try (intros; apply atom_safe_return; rfl)
+  case app =>
+    intro fn arg ihf iha s result
+    cases f : infer env fn with
+    | error _ => simp [infer,f] at result
+    | ok fScheme =>
+      cases a : infer env arg with
+      | error _ => simp [infer,f,a] at result
+      | ok aScheme =>
+        cases candidate : Application.emit fScheme aScheme with
+        | none => simp [infer,f,a,candidate] at result
+        | some packet =>
+          cases checked : Ground.checkPacket packet with
+          | false => simp [infer,f,a,candidate,checked] at result
+          | true =>
+            have same : packet = s := by simpa [infer,f,a,candidate,checked] using result
+            subst s
+            have lf := ihf fScheme f
+            have ra := iha aScheme a
+            exact ⟨⟨Ground.packet_live packet checked,
+              Application.emitted_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
+              application_rows fScheme aScheme packet lf.2 ra.2 candidate⟩
+
+theorem infer_sound : Sound infer :=
+  fun env e s h => (safe_return env e s h).1
+
+theorem infer_atomic_same (env : Env) (e : Expr) (isAtom : Atomic e) :
+    infer env e = inferAtom env e := by
+  cases e <;> first | rfl | cases isAtom
+
+theorem infer_atomic_principal (env : Env) (e : Expr) (target : MonoTy)
+    (atom : Atomic e) (typed : Typing env e target) :
+    ∃ scheme inst, infer env e = .ok scheme ∧ scheme.Instance inst ∧ Subtype inst target := by
+  rw [infer_atomic_same env e atom]
+  exact inferAtom_principal env e target atom typed
+
+theorem infer_atomic_complete (env : Env) (e : Expr) (target : MonoTy)
+    (atom : Atomic e) (typed : Typing env e target) :
+    ∃ scheme, infer env e = .ok scheme := by
+  obtain ⟨s,_,go,_,_⟩ := infer_atomic_principal env e target atom typed
+  exact ⟨s,go⟩
+
+/-- Exact application acceptance on the actual ground candidate,
+conditional on the two actual child returns and an arrow packet.
+This is not full declarative completeness for open applications. -/
+theorem infer_ground_application_iff (env : Env) (fn arg : Expr) (f a s : Scheme)
+    (outF : infer env fn = .ok f) (outA : infer env arg = .ok a)
+    (fClosed : f.parameters = 0) (aClosed : a.parameters = 0)
+    (emitted : Application.emit f a = some s) :
+    infer env (.app fn arg) = .ok s ↔
+      ∃ input : Demand, ∃ value result : MonoTy,
+        f.Instance (.arrow input result) ∧ a.Instance value ∧ Accepts CastTable.empty value input := by
+  have sClosed : s.parameters = 0 := by
+    simp [application_parameters f a s emitted,fClosed,aClosed]
+  have demand := application_rows f a s (safe_return env fn f outF).2
+    (safe_return env arg a outA).2 emitted
+  have canCheck : ∀ r ∈ s.bounds, Ground.supported r := by
+    intro r mem
+    have kind := demand r mem
+    cases r with
+    | subtype | within => contradiction
+    | accepts => exact True.intro
+  have observed : infer env (.app fn arg) = .ok s ↔ Ground.checkPacket s = true := by
+    cases flag : Ground.checkPacket s <;> simp [infer,outF,outA,emitted,flag]
+  rw [observed,Ground.check_packet_iff s sClosed canCheck]
+  constructor
+  · rintro ⟨t,inst⟩
+    obtain ⟨input,value,hf,ha,compatible⟩ := (Application.emit_instance_iff f a s emitted t).mp inst
+    exact ⟨input,value,t,hf,ha,compatible⟩
+  · rintro ⟨input,value,t,hf,ha,compatible⟩
+    exact ⟨t,(Application.emit_instance_iff f a s emitted t).mpr ⟨input,value,hf,ha,compatible⟩⟩
+
+#print axioms infer
+#print axioms infer_sound
+#print axioms infer_atomic_same
+#print axioms infer_atomic_principal
+#print axioms infer_atomic_complete
+#print axioms infer_ground_application_iff
+
+
+
+private theorem arrow_domain_transfer {a d : Demand} {b r v : MonoTy}
+    (sub : Subtype (.arrow a b) (.arrow d r))
+    (fit : Accepts CastTable.empty v d) : Accepts CastTable.empty v a := by
+  have acceptTarget : Accepts CastTable.empty (.arrow d r) (.arrow v .any) :=
+    ⟨sub.2.1,⟨fit.1,trivial⟩,
+     Ground.arrow_backward d r v .any fit.2.2
+       (fun table => Ground.type_any table r) CastTable.empty⟩
+  have acceptSource := sub.2.2 CastTable.empty (.arrow v .any) acceptTarget
+  exact ⟨fit.1,sub.1.1,(Ground.arrow_forward a b v .any acceptSource.2.2).1⟩
+
+/-- Subsumption of callable producer types subsumes their results, not
+just the results observed in the empty table. The never argument
+supplies every input observation without needing a choice of witness. -/
+private theorem arrow_result_transfer {a d : Demand} {b r : MonoTy}
+    (sub : Subtype (.arrow a b) (.arrow d r)) : Subtype b r := by
+  refine ⟨sub.1.2,sub.2.1.2,?_⟩
+  intro table q fit
+  have target : Accepts table (.arrow d r) (.arrow .never q) := by
+    refine ⟨sub.2.1,⟨trivial,fit.2.1⟩,?_⟩
+    intro depth test ask
+    cases test <;> try (cases depth <;> exact ask)
+    case call v out =>
+      cases depth with
+      | zero => exact ⟨trivial,fit.2.2 0 out ask.2⟩
+      | succ depth =>
+        refine ⟨?_,fit.2.2 (depth+1) out ask.2⟩
+        intro need passed
+        have top := Ground.type_never CastTable.empty d depth need passed
+        exact Casts.observes_mono CastTable.empty table (fun _ _ h => False.elim h)
+          depth v need (ask.1 need top)
+  have source := sub.2.2 table (.arrow .never q) target
+  refine ⟨sub.1.2,fit.2.1,?_⟩
+  intro depth out asked
+  cases depth with
+  | zero => exact (source.2.2 0 (.call .never out) ⟨trivial,asked⟩).2
+  | succ depth =>
+    exact (source.2.2 (depth+1) (.call .never out) ⟨fun _ h => h,asked⟩).2
+
+private def ApplicationInversion (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :
+    {p : Polarity} → Ty Empty p → Prop
+  | .producer, ty => ∀ fn arg, e = .app fn arg →
+      ∃ input : Demand, ∃ output : MonoTy,
+        LocalTyping enums ctx fn (Ty.arrow (p := .producer) input output) ∧
+        LocalTyping enums ctx arg input ∧ (output = ty ∨ Subtype output ty)
+  | .demand, _ => True
+
+private theorem not_app_inversion {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (notApp : ∀ f a, e ≠ .app f a) :
+    ApplicationInversion enums ctx e t := by
+  cases p
+  · intro f a h
+    exact False.elim (notApp f a h)
+  · exact True.intro
+
+private theorem invert_application {enums : List EnumDecl} {ctx : List Binding}
+    {e : Expr} {p : Polarity} {ty : Ty Empty p} (typed : LocalTyping enums ctx e ty) :
+    ApplicationInversion enums ctx e ty := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case app _ fn arg input output hf ha _ _ =>
+    intro f a hit
+    cases hit
+    exact ⟨input,output,hf,ha,.inl rfl⟩
+  case subsume _ _ _ _ _ sub ih =>
+    intro fn arg hit
+    obtain ⟨input,output,hf,ha,h⟩ := ih fn arg hit
+    refine ⟨input,output,hf,ha,.inr ?_⟩
+    rcases h with rfl | h
+    · exact sub
+    · exact subTrans h sub
+  all_goals apply not_app_inversion; intro _ _ impossible; contradiction
+
+private def AppOrAtom (e : Expr) : Prop :=
+  Atomic e ∨ ∃ f a, e = .app f a
+
+private theorem invert_checked {env : Env} {e : Expr} {d : Demand}
+    (shape : AppOrAtom e)
+    (typed : LocalTyping env.enums (env.locals.map Binding.signature) e d) :
+    ∃ v, Typing env e v ∧ Accepts CastTable.empty v d := by
+  cases typed
+  case var found typed =>
+    rename_i i b
+    rw [List.getElem?_map] at found
+    cases hit : env.locals[i]? with
+    | none => simp [hit] at found
+    | some sig =>
+      have eq : Binding.signature sig = b := by simpa [hit] using found
+      subst b
+      cases typed
+  case check source fit => exact ⟨_,source,fit⟩
+  all_goals rcases shape with h | ⟨_,_,h⟩
+  all_goals first | exact False.elim h | contradiction
+
+private theorem zero_instance_eq {s : Scheme} (closed : s.parameters = 0) {ty : MonoTy}
+    (inst : s.Instance ty) : s.body.subst (Ground.zeroAssignment closed) = ty := by
+  obtain ⟨_,x,_,_,eq⟩ := inst
+  simpa only [Ground.zeroUnique closed x] using eq
+
+private theorem emit_of_ground_arrow (f a : Scheme) (closed : f.parameters = 0)
+    (input : Demand) (result : MonoTy) (inst : f.Instance (.arrow input result)) :
+    ∃ s, Application.emit f a = some s := by
+  have body := zero_instance_eq closed inst
+  unfold Application.emit
+  cases h : f.body <;> simp only [h,Ty.subst] at body ⊢
+  all_goals try contradiction
+  case param i => exact Fin.elim0 (i.cast closed)
+  case arrow => exact ⟨_,rfl⟩
+
+/-- A syntax-directed candidate type computed from closed atom signatures
+and arrow result shapes only. There is deliberately no premise that an
+argument fits: that is the work of the verified ground checker. -/
+inductive GroundShape (env : Env) : Expr → MonoTy → Prop where
+  | atomic {e : Expr} (s : Scheme) (atom : Atomic e) (read : inferAtom env e = .ok s)
+      (closed : s.parameters = 0) : GroundShape env e (s.body.subst (Ground.zeroAssignment closed))
+  | app {f a : Expr} {d : Demand} {b v : MonoTy} :
+      GroundShape env f (.arrow d b) → GroundShape env a v → GroundShape env (.app f a) b
+
+private theorem shaped_node {env : Env} {e : Expr} {t : MonoTy}
+    (shape : GroundShape env e t) : AppOrAtom e := by
+  cases shape with
+  | atomic _ atom _ _ => exact .inl atom
+  | app => exact .inr ⟨_,_,rfl⟩
+
+/-- The inferred actual ground result is an instance of the returned
+packet and is below every declarative result. The shape condition
+permits all closed atom signatures, but only applications with an
+arrow-shaped raw callee. Bottom subsumed to an arrow and open-name
+applications are not covered by this theorem. -/
+theorem infer_ground_principal (env : Env) (e : Expr) (raw target : MonoTy)
+    (shape : GroundShape env e raw) (typed : Typing env e target) :
+    ∃ s, infer env e = .ok s ∧ s.parameters = 0 ∧ s.Instance raw ∧ Subtype raw target := by
+  induction shape generalizing target with
+  | atomic s atom read closed =>
+    obtain ⟨found,t,ok,inst,low⟩ := inferAtom_principal env _ target atom typed
+    have same : found = s := Except.ok.inj (ok.symm.trans read)
+    subst found
+    have eq := zero_instance_eq closed inst
+    rw [← eq] at inst low
+    exact ⟨s,(infer_atomic_same _ _ atom).trans read,closed,inst,low⟩
+  | @app f a d b v sf sa ihf iha =>
+    obtain ⟨input,output,ft,at_,small⟩ := invert_application typed f a rfl
+    obtain ⟨w,atw,required⟩ := invert_checked (shaped_node sa) at_
+    obtain ⟨l,lr,lz,li,ll⟩ := ihf _ ft
+    obtain ⟨r,rr,rz,ri,rl⟩ := iha w atw
+    obtain ⟨s,emitted⟩ := emit_of_ground_arrow l r lz d b li
+    have fits : Accepts CastTable.empty v d :=
+      arrow_domain_transfer ll (rl.2.2 CastTable.empty input required)
+    refine ⟨s,(infer_ground_application_iff env f a l r s lr rr lz rz emitted).mpr
+      ⟨d,v,b,li,ri,fits⟩,by simp [application_parameters l r s emitted,lz,rz],
+      (Application.emit_instance_iff l r s emitted b).mpr ⟨d,v,li,ri,fits⟩,
+      ?_⟩
+    rcases small with rfl | small
+    · exact arrow_result_transfer ll
+    · exact subTrans (arrow_result_transfer ll) small
+
+#print axioms infer_ground_principal
 
 end Yulang.Goal.Impl
