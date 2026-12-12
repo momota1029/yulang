@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 pub mod block;
+pub mod feedback;
 
 /// Matches already obtained from the known receiver type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

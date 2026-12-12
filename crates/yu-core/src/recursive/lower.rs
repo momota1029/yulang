@@ -37,6 +37,14 @@ pub(super) struct Site {
 }
 
 pub(super) fn build(ds: &Definitions) -> Result<Group, Error> {
+    let (mut group, _) = indexed(ds)?;
+    group
+        .drafts
+        .sort_unstable_by_key(|(name, _)| listing_key(*name));
+    Ok(group)
+}
+
+pub(super) fn indexed(ds: &Definitions) -> Result<(Group, HashMap<u64, usize>), Error> {
     // Repeated names refer to the same definition, as for Lean's
     // functions indexed by Nat. Keep occurrences of each dot.
     let mut ids = HashMap::new();
@@ -133,10 +141,7 @@ pub(super) fn build(ds: &Definitions) -> Result<Group, Error> {
             .pending
             .extend(dots[caller].iter().cloned().map(|dot| Site { caller, dot }));
     }
-    group
-        .drafts
-        .sort_unstable_by_key(|(name, _)| listing_key(*name));
-    Ok(group)
+    Ok((group, ids))
 }
 
 // Index.listing visits a node before its left and right children.

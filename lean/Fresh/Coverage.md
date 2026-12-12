@@ -25,7 +25,7 @@
 | [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。一般の union・intersection・never、再帰型、多引数の構築子、record 合成と省略可能 field、struct・enum・type の宣言と構築、全称 field は未接続 |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
 | [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、shallow・multi-shot の継続と残余行を扱う命令 |
-| **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean) | [行を使う探索](../../crates/yu-core/src/method.rs) と[呼び出し辺が確定した行の伝播](../../crates/yu-core/src/method/block.rs) は単独で使える。[再帰群の推論](../../crates/yu-core/src/recursive/resolve.rs) は名目型の下界からの選択のみ。effect method の確定で増える辺と制約、行の再計算、一般化後の参照固定、選択先のコード生成は未接続 |
+| **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。値と行を同じソースから推論して相互に更新する処理、混在する role・field 制約の解決、handler を含む選択先のコード生成は未接続 |
 | §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、条件の型による junction の挿入。標準 API 本体とは区別する |
 | [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | 可視な role・impl の収集、default、関連型、残余 where の一般化、辞書生成と呼び出し側での選択。任意の再帰規則への停止性の拡張は別途検証が必要 |
 | §6.4–5 | [union と変換境界](../Yulang/Methods.lean)、[有限な cast 探索](../Yulang/CastGraph.lean) | union 内で選んだ所有型への変換、ref の特化、ユーザー定義の純粋な cast と高階 wrapper、期待型に応じた挿入 |
@@ -44,7 +44,7 @@
 
 ## 接続を見分ける例
 
-1. 同じ effect に属する二つの operation に対して `.list` の候補は一つ。異なる二つの親が同名の method を持てば、推論終了時に曖昧となる。保護された出現だけの親や処理済みの親は数えない。
+1. 同じ effect に属する二つの operation に対して `.list` の候補は一つ。判定時に異なる二つの親が同名の method を持てば曖昧となる。先の回で固定した選択は変えない。保護された出現だけの親や処理済みの親は数えない。
 2. `my f {x = 0} y = x + y` で `f(2)`、`f({x: 1,})` の部分適用、`f()` を区別する。既定値が effect を起こす場合は評価回数と残余行も調べる。
 3. `ask::choose true` だけを処理する arm では `false` の要求と継続が外へ渡る。再開後に起きた同じ操作も、自動では同じ handler に戻らない。
 4. 一般化した `x.size` が role を選んだ場合、同名 field を持つ値を渡しても選択を変えない。利用側の impl がなければ拒否する。

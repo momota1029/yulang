@@ -1,6 +1,5 @@
-//! Propagate whole rows across an already resolved block of calls.
-//! Fresh.Effect.Block.snapshot_exact characterizes the least solution.
-//! Both annotation checks and method selection use that same solution.
+//! Propagate whole rows across calls. Fresh.Effect.Block.snapshot_exact
+//! characterizes the least solution for each fixed set of edges.
 
 use super::{Direct, Scope, Selection, Target};
 use serde::Deserialize;
@@ -30,38 +29,18 @@ impl Snapshot {
     /// cannot produce any effect without a seed. A tail is not a seed
     /// for a concrete effect with the same number.
     pub fn finish(members: &[Member]) -> Option<Self> {
-        let mut callers: HashMap<u64, Vec<u64>> = HashMap::new();
-        let mut rows = HashMap::<u64, HashSet<Head>>::new();
-        let mut work = Vec::new();
-        for m in members {
-            for &callee in &m.calls {
-                callers.entry(callee).or_default().push(m.name);
-            }
-            let heads = rows.entry(m.name).or_default();
-            for &h in &m.heads {
-                if heads.insert(h) {
-                    work.push((m.name, h));
-                }
-            }
-        }
-        while let Some((name, h)) = work.pop() {
-            if let Some(users) = callers.get(&name) {
-                for &caller in users {
-                    if rows.get_mut(&caller).expect("indexed caller").insert(h) {
-                        work.push((caller, h));
-                    }
-                }
-            }
-        }
-        let result = Self { rows };
-        for m in members {
-            if let Some(allowed) = &m.annotation
-                && result.parents(m.name).any(|p| !allowed.contains(&p))
-            {
-                return None;
-            }
-        }
-        Some(result)
+        let mut graph = Propagation::new(members);
+        graph.settle(|_, _| {});
+        let result = graph.freeze();
+        result.valid(members).then_some(result)
+    }
+
+    pub(super) fn valid(&self, members: &[Member]) -> bool {
+        members.iter().all(|m| {
+            m.annotation
+                .as_ref()
+                .is_none_or(|allowed| self.parents(m.name).all(|p| allowed.contains(&p)))
+        })
     }
 
     pub fn heads(&self, owner: u64) -> impl Iterator<Item = Head> + '_ {
@@ -84,5 +63,77 @@ impl Snapshot {
         receiver: Option<&[Direct]>,
     ) -> Selection<Target> {
         scope.resolve(name, receiver, self.parents(producer))
+    }
+}
+
+/// Monotone whole-row propagation, shared by closed blocks and §5.8b.
+/// An added edge must receive old facts as well as future arrivals.
+pub(super) struct Propagation {
+    callers: HashMap<u64, Vec<u64>>,
+    rows: HashMap<u64, HashSet<Head>>,
+    work: Vec<(u64, Head)>,
+}
+
+impl Propagation {
+    pub(super) fn new(members: &[Member]) -> Self {
+        let mut callers: HashMap<u64, Vec<u64>> = HashMap::new();
+        let mut rows = HashMap::<u64, HashSet<Head>>::new();
+        let mut work = Vec::new();
+        for m in members {
+            for &callee in &m.calls {
+                callers.entry(callee).or_default().push(m.name);
+            }
+            let heads = rows.entry(m.name).or_default();
+            for &h in &m.heads {
+                if heads.insert(h) {
+                    work.push((m.name, h));
+                }
+            }
+        }
+        Self {
+            callers,
+            rows,
+            work,
+        }
+    }
+
+    pub(super) fn connect(&mut self, caller: u64, callee: u64) {
+        if caller == callee {
+            return;
+        }
+        self.callers.entry(callee).or_default().push(caller);
+        self.rows.entry(caller).or_default();
+        let [Some(from), Some(into)] = self.rows.get_disjoint_mut([&callee, &caller]) else {
+            return;
+        };
+        for &h in from.iter() {
+            if into.insert(h) {
+                self.work.push((caller, h));
+            }
+        }
+    }
+
+    pub(super) fn settle(&mut self, mut observe: impl FnMut(u64, u64)) {
+        while let Some((name, h)) = self.work.pop() {
+            if let Head::Known(parent) = h {
+                observe(name, parent);
+            }
+            if let Some(users) = self.callers.get(&name) {
+                for &caller in users {
+                    if self
+                        .rows
+                        .get_mut(&caller)
+                        .expect("indexed caller")
+                        .insert(h)
+                    {
+                        self.work.push((caller, h));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn freeze(self) -> Snapshot {
+        Snapshot { rows: self.rows }
     }
 }

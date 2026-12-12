@@ -3361,6 +3361,7 @@ Yulang の構造部分型判定・正則再帰型の求解とその依存先、F
 型区間、method と署名の選択、単相化した命令列、実行結果、拒否例を照合する。
 [RunMethods.lean](../RunMethods.lean) は残余行の各出現と選択位置を渡し、見える親と
 三段の探索結果を比較する。再帰ブロックでは行注釈の検査結果と、受理時の最小解と選択先を比較する。
+選択によって辺が増える場合は進行回数、各箇所の判定と最終行を注釈の合否にかかわらず照合する。
 [RunInterval.lean](../RunInterval.lean) は共変・不変のフィールドを含む不等式について、
 Lean の `Rigid.solve`、`Rigid.Memo.solve`、`Rigid.Pair.prepare` と
 Rust の `Problem::solve`、`Problem::prepare` の成否を比較する。

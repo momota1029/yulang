@@ -4,12 +4,14 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::{self, BufRead};
 use yu_core::method::block::{Head, Member, Snapshot};
+use yu_core::method::feedback::{self, Site, Watch};
 use yu_core::method::{Direct, Scope, Selection, Slot, Target, parents};
 
 #[derive(Deserialize)]
 enum Sample {
     Row(Query),
     Block(Block),
+    Feedback(Feedback),
 }
 
 #[derive(Deserialize)]
@@ -58,6 +60,52 @@ impl Block {
     }
 }
 
+#[derive(Deserialize)]
+struct Feedback {
+    members: Vec<Member>,
+    effect_methods: Methods,
+    sites: Vec<[u64; 3]>,
+    answers: Vec<Selection<Target>>,
+    valid: bool,
+    rounds: usize,
+    heads: HashSet<(u64, Head)>,
+}
+
+impl Feedback {
+    fn check(self) {
+        let scope = Scope {
+            effect_methods: self.effect_methods.into_iter().collect(),
+            ..Scope::default()
+        };
+        let watches: Vec<_> = self
+            .sites
+            .into_iter()
+            .map(|[caller, producer, name]| Watch {
+                caller,
+                producer,
+                site: Site {
+                    scope: &scope,
+                    name,
+                    receiver: None,
+                },
+            })
+            .collect();
+        let r = feedback::resolve(&self.members, &watches);
+        assert_eq!(r.answers, self.answers, "{:?}", self.members);
+        assert_eq!(r.annotations_valid, self.valid);
+        assert_eq!(r.rounds, self.rounds);
+        let owners = self
+            .members
+            .iter()
+            .map(|m| m.name)
+            .chain(watches.iter().map(|w| w.caller));
+        let heads: HashSet<_> = owners
+            .flat_map(|i| r.rows.heads(i).map(move |h| (i, h)))
+            .collect();
+        assert_eq!(heads, self.heads);
+    }
+}
+
 type Methods = Vec<((u64, u64), u64)>;
 
 #[derive(Debug, Deserialize)]
@@ -74,12 +122,18 @@ struct Query {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
+    let mut waves = 0;
     let mut accepted = 0;
     let mut rejected = 0;
     let mut kinds = [false; 6];
     for line in io::stdin().lock().lines() {
         let q = match serde_json::from_str(&line?)? {
             Sample::Row(q) => q,
+            Sample::Feedback(f) => {
+                f.check();
+                waves += 1;
+                continue;
+            }
             Sample::Block(b) => {
                 if b.check() {
                     accepted += 1;
@@ -124,8 +178,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if accepted == 0 || rejected == 0 {
         return Err("expected both accepted and rejected blocks".into());
     }
+    if waves == 0 {
+        return Err("expected recursive feedback cases".into());
+    }
     println!(
-        "{count} method selections, {accepted} accepted and {rejected} rejected row blocks matched Lean"
+        "{count} method selections, {accepted} accepted and {rejected} rejected row blocks, {waves} feedback blocks matched Lean"
     );
     Ok(())
 }

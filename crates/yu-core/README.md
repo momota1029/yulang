@@ -58,10 +58,26 @@ field と型に紐づく method、role、捕捉可能な親の順で探し、候
   これは実装の走査回数の見積もりである。行変数も保存するが、注釈検査と
   `Snapshot::resolve` はこの時点で具体的な親だけを参照する。
 
-これらは [Lean の選択規則](../../lean/Fresh/EffectMethodExact.lean) に対応する独立の入口である。
-入力の可視性、最初の段の型照合、行の座標、伝播させる辺は呼び出し側が用意する。
-`Definitions::compile` は純粋な関数群用であり、effect method の選択で増える辺の再解決や
-handler の命令生成は含まない。
+再帰中に effect method の選択で辺が増えるときは [feedback::resolve](src/method/feedback.rs) を使う。
+[§5.8b](../../spec/05-effects.md) の判定一回ごとに、行の伝播が止まってから
+一意な参照をまとめて固定する。選択先の現在の行と後から増える要素を呼び出し元へ渡す。
+探索の対象となる producer 自身の行をそのまま転送する場合は、入力の呼び出し辺に明記する。
+`answers` は入力の箇所順に固定した選択先を返し、未決の箇所には最終行に対する判定を返す。
+`annotations_valid` は全ての辺が加わった後の戻りの行注釈の判定である。
+
+元の辺 E 本、探索箇所 D 個、異なる行要素 H 個に対し、元の辺の伝播は高々 E × H 回、
+追加辺は接続時の再送と作業リストからの伝播を合わせて高々 2 × D × H 回、
+探索箇所への通知は高々 D × H 回となる。先行する段の探索、表の内部処理、型検査の費用は別である。
+これは Rust の処理回数の見積もりであり、Lean の [判定回数の上限](../../lean/Fresh/EffectMethodOrder.lean)
+は各回に行を再計算する参照実装についての定理である。
+
+[Definitions::infer_effects](src/recursive/effects.rs) は、全ての dot が effect method に決まる
+一引数の関数群で、[Feedback.publish](../../lean/Fresh/EffectMethodScc.lean) に対応する。
+宣言順と本体内の出現順に、各 dot の名前に対応する番号、可視な宣言表、値の型から得た候補を
+呼び出し側から受け取る。行の制約も入力である。最終的な全ての呼び出しで SCC を一度分割し、
+中間変数と選択先の引数・戻り値を合わせて検査する。結果の `solve` でスカラーの署名を照会できる。
+先行する段の候補の再推論や role・field 制約の解決、handler の命令生成は含まない。
+`Definitions::compile` は引き続き純粋な関数群用である。
 
 ## 呼び出し側の推論と実行
 
@@ -176,7 +192,7 @@ Rust のハッシュ表や深さ優先探索自体は Lean の証明対象に含
 照合用の JSON では拒否を `null`、変数のない問題の受理を `[]` で表す。
 [RunMethods.lean](../../lean/RunMethods.lean) と [check_methods](examples/check_methods.rs) は
 各親の残存出現から見える親、dot の選択、再帰ブロックの受理と拒否、受理した各定義の
-行要素と選択先を照合する。
+行要素と選択先を照合する。選択先が増える再帰ブロックでは進行回数、各箇所の判定、最終行、注釈の合否を比べる。
 続いて [RunMono.lean](../../lean/RunMono.lean) から関数群の定義と制約、呼び出し側の式と捕捉した値、
 命令の下書き、選択計画、期待する命令列と実行結果を出力する。
 [check_mono](examples/check_mono.rs) は関数群の定義から推論する経路と、Lean の制約と選択計画から

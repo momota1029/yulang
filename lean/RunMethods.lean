@@ -1,4 +1,4 @@
-import Fresh.EffectMethodWork
+import Fresh.EffectMethodScc
 import Lean.Data.Json
 
 /-! Exercise Rust lookup on the signed slots of real residual rows.
@@ -76,8 +76,38 @@ def blocks : IO Unit := do
         block ds
         block ds.reverse
 
+private def feedback (ds : List Block.Member) (ws : List Feedback.Watch) : IO Unit := do
+  let r := Feedback.run ds ws
+  let final := Feedback.rows ds r.plan
+  let facts := Block.snapshot final
+  let chosen := r.plan.map fun (w,p,d) => (w.slot,(p,d))
+  let verdict (w : Feedback.Watch) :=
+    match chosen.lookup w.slot with
+    | some (p,d) => result (.unique (.effect p d))
+    | none => result (Feedback.answer facts w)
+  IO.println (tagged "Feedback" (Json.mkObj [
+    ("members",toJson (ds.map member)),("effect_methods",toJson effects),
+    ("sites",toJson (ws.map fun w => [w.caller,w.producer,w.site.name])),
+    ("answers",toJson (ws.map verdict)),("valid",toJson (Block.validate final)),
+    ("rounds",toJson r.rounds),("heads",toJson (facts.eraseDups.map fun (i,h) => (i,headJson h)))
+    ])).compress
+
+def feedbackCases : IO Unit := do
+  let w (slot caller producer name : Nat) : Feedback.Watch :=
+    ⟨caller,producer,.atom .int,slot,⟨name,none,⟨[],lookup roles⟩,lookup effects⟩⟩
+  let sites := [w 10 0 1 4,w 11 0 1 5,w 12 1 0 4,w 13 3 1 5,w 14 3 0 6]
+  for hs in [[],[Block.Head.tail 7],[.known 7],[.known 7,.known 8],[.known 8]] do
+    for body in [[],[Block.Head.known 7],[.known 8,.tail 8]] do
+      for deps in [[],[0],[3,0]] do
+        for ann in [none,some [7]] do
+          let ds := [Block.Member.mk 0 [] [1] ann,⟨1,hs,deps,none⟩,⟨3,[],[],none⟩,
+            ⟨92,body,[1],none⟩,⟨93,[.known 9],[92],none⟩]
+          feedback ds sites
+          feedback ds.reverse sites.reverse
+
 def cases : IO Unit := do
   blocks
+  feedbackCases
   let z := home 2
   let inner := z.entered 0 (.only [7])
   let a := Groups.one z ⟨7,[.var 10],1⟩
