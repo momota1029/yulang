@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 795
-status: completed
-started: 2026-12-12T18:30:00Z
-updated: 2026-12-12T19:20:02Z
-elapsed_min: 50.05
-activity: 全変数が点固定された制約の大域的な存在判定を検証。符号別再帰と発行の接続も検証。
+cycle: 796
+status: running
+started: 2026-12-12T19:30:00Z
+updated: 2026-12-12T19:30:01Z
+elapsed_min: 0.03
+activity: 元の制約から不変位置の同一性を取り出し、どの変数に点固定が届くかを証明する。
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 未固定名を含む一般の区間飽和を、異なる符号と独立な表を保って進める。
-report: notes/handoff/dots-cycle-795.md
+resume_hint: C795 の検証済みソースを基準とする。方向付き部分型と不変位置での同一性を区別。
