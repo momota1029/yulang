@@ -87,7 +87,7 @@ theorem count_subset {α} [DecidableEq α] {xs ys : List α} (nd : xs.Nodup) (su
     intro y h
     exact List.mem_filter.mpr ⟨sub (.tail _ h),decide_eq_true (fun eq => fresh (eq ▸ h))⟩
 
-private theorem unique (xs : List I) : xs.eraseDups.Nodup := by
+theorem erase_nodup (xs : List I) : xs.eraseDups.Nodup := by
   match xs with
   | [] => simp
   | x :: rest =>
@@ -97,11 +97,11 @@ private theorem unique (xs : List I) : xs.eraseDups.Nodup := by
       intro h
       have ne := (List.mem_filter.mp (List.mem_eraseDups.mp h)).2
       rw [same] at ne
-      contradiction,unique _⟩
+      contradiction,erase_nodup _⟩
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
-theorem nodes_nodup (cs) : (nodes cs).Nodup := unique _
+theorem nodes_nodup (cs) : (nodes cs).Nodup := erase_nodup _
 
 theorem self_part (x) : x ∈ parts x := by cases x <;> simp [parts]
 

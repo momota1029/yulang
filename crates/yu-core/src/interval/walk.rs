@@ -2,7 +2,10 @@
 //! projection swaps upper and lower bounds. At an invariant label all
 //! rigid upper bounds must denote the same type, even inside arrows.
 
+mod rows;
+
 use super::{Arena, Edge, Id, Node, closure::Closure};
+use rows::{Projection, single};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn scan(
@@ -39,6 +42,7 @@ struct Round<'a> {
     // None is reserved for a state on the current descent path.
     spans: HashMap<Span, Option<Id>>,
     pending: HashSet<Edge>,
+    projection: Projection,
     #[cfg(test)]
     visits: usize,
 }
@@ -64,6 +68,7 @@ impl<'a> Round<'a> {
             source_any: nodes.iter().position(|n| *n == Node::Any),
             spans: HashMap::new(),
             pending: HashSet::new(),
+            projection: Projection::default(),
             #[cfg(test)]
             visits: 0,
         }
@@ -137,12 +142,12 @@ impl<'a> Round<'a> {
 
     fn root(&self, i: Id) -> Span {
         Span {
-            lo: self.rigid(self.edges.lower[i].iter().copied()),
-            hi: self.rigid(self.edges.upper[i].iter().copied()),
+            lo: single(self.nodes, &self.edges.lower[i]),
+            hi: single(self.nodes, &self.edges.upper[i]),
         }
     }
 
-    fn step(&self, span: &Span, domain: bool) -> Span {
+    fn step(&mut self, span: &Span, domain: bool) -> Span {
         let (lo, hi) = if domain {
             (&span.hi, &span.lo)
         } else {
@@ -154,26 +159,13 @@ impl<'a> Round<'a> {
             _ => self.source_any,
         };
         Span {
-            lo: self.rigid(
-                lo.iter()
-                    .filter_map(child)
-                    .flat_map(|i| self.edges.lower[i].iter().copied()),
-            ),
-            hi: self.rigid(
-                hi.iter()
-                    .filter_map(child)
-                    .flat_map(|i| self.edges.upper[i].iter().copied()),
-            ),
+            lo: self
+                .projection
+                .gather(self.nodes, &self.edges.lower, lo.iter().filter_map(child)),
+            hi: self
+                .projection
+                .gather(self.nodes, &self.edges.upper, hi.iter().filter_map(child)),
         }
-    }
-
-    fn rigid(&self, ids: impl Iterator<Item = Id>) -> Vec<Id> {
-        let mut v: Vec<_> = ids
-            .filter(|&i| !matches!(self.nodes[i], Node::Hole(_) | Node::Any))
-            .collect();
-        v.sort_unstable();
-        v.dedup();
-        v
     }
 }
 
@@ -181,6 +173,52 @@ impl<'a> Round<'a> {
 mod tests {
     use super::super::{Base, Variable};
     use super::*;
+
+    #[test]
+    fn both_projections_match_a_direct_union_of_rows() {
+        let nodes = [
+            Node::Hole(Variable::Ambient(0)),
+            Node::Any,
+            Node::Atom(Base::Int),
+            Node::Atom(Base::Bool),
+            Node::Arr(0, 2),
+            Node::Arr(0, 3),
+            Node::Field(0, 0),
+        ];
+        let g = Closure::new(&nodes, &[(2, 0), (3, 0), (0, 6), (1, 0)]);
+        let mut values = Arena::default();
+        let mut round = Round::new(&nodes, &[false], &g, &mut values);
+        for mask in 0..32 {
+            let s = Span {
+                lo: (2..7).filter(|i| (mask & (1 << (i - 2))) != 0).collect(),
+                hi: (2..7).filter(|i| (mask & (1 << (i - 2))) == 0).collect(),
+            };
+            for domain in [false, true] {
+                let expected = |xs: &[Id], rows: &[Vec<Id>]| {
+                    let mut out = Vec::new();
+                    for &x in xs {
+                        let key = match (domain, nodes[x]) {
+                            (true, Node::Arr(a, _)) => a,
+                            (false, Node::Arr(_, b) | Node::Field(_, b)) => b,
+                            _ => 1,
+                        };
+                        out.extend(rows[key].iter().copied().filter(|&i| i >= 2));
+                    }
+                    out.sort_unstable();
+                    out.dedup();
+                    out
+                };
+                let (lo, hi) = if domain {
+                    (&s.hi, &s.lo)
+                } else {
+                    (&s.lo, &s.hi)
+                };
+                let result = round.step(&s, domain);
+                assert_eq!(result.lo, expected(lo, &g.lower));
+                assert_eq!(result.hi, expected(hi, &g.upper));
+            }
+        }
+    }
 
     // Both branches of each arrow lead to the same next span. The
     // last upper bound either terminates the path or forces a cycle.

@@ -19,6 +19,7 @@ import Fresh.LinkedBlock
 import Fresh.LinkedPlan
 import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
+import Fresh.IntervalProjectionTotal
 import Fresh.IntervalMemoCost
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
@@ -1736,6 +1737,42 @@ end Fresh.Interval.Indexed.Tests
 #print axioms Fresh.Interval.Indexed.Closed.upper
 #print axioms Fresh.Interval.Indexed.Closed.cost
 #print axioms Fresh.Interval.Indexed.Closed.bound
+#print axioms Fresh.Interval.erase_nodup
+#print axioms Fresh.Interval.Indexed.Projection.keys_mem
+#print axioms Fresh.Interval.Indexed.Projection.lower
+#print axioms Fresh.Interval.Indexed.Projection.upper
+#print axioms Fresh.Interval.Indexed.Projection.root_eq
+#print axioms Fresh.Interval.Indexed.Projection.step_eq
+#print axioms Fresh.Interval.Indexed.Projection.single_row
+#print axioms Fresh.Interval.Indexed.Projection.entries_bound
+#print axioms Fresh.Interval.Indexed.Projection.keys_bound
+#print axioms Fresh.Interval.Indexed.Projection.rigid_bound
+#print axioms Fresh.Interval.Indexed.Projection.children_eq
+#print axioms Fresh.Interval.Indexed.Projection.request_count
+#print axioms Fresh.Interval.Indexed.Projection.scan_cost
+#print axioms Fresh.Interval.Indexed.Projection.total
+#print axioms Fresh.Interval.Indexed.Projection.total_bound
+#print axioms Fresh.Interval.Indexed.Projection.cost
+
+namespace Fresh.Interval.Indexed.Projection.Tests
+open Fresh.Refine
+
+private def x := I.hole 0
+private def y := I.hole 1
+private def int := I.atom .int
+private def bool := I.atom .bool
+private def cs : Constraints := [(x,int),(x,bool),(y,int),(y,bool)]
+private def c := build cs
+
+-- Two different rows contain the same two rigid endpoints.
+#guard (entries c true (List.replicate 64 x)).length = 3
+#guard (entries c true [x,y,x]).length = 6
+#guard (rigid c true [x,y,x]).length = 2
+#guard (seed (.hole 50)).eval c = ⟨[],[]⟩
+#guard (follow ⟨[.arr x bool, .arr x int],[]⟩ true).eval c = ⟨[],[int,bool]⟩
+#guard (follow ⟨[],[.arr bool x, .arr int x]⟩ false).eval c = ⟨[],[int,bool]⟩
+
+end Fresh.Interval.Indexed.Projection.Tests
 #print axioms Fresh.Interval.Indexed.initial
 #print axioms Fresh.Interval.Indexed.Closed.extend
 #print axioms Fresh.Interval.Indexed.build

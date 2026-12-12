@@ -26,6 +26,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalLetSolver IntervalLetUses IntervalLetContext \
   IntervalSpecialize \
   IntervalStack IntervalRows IntervalIndexedStep IntervalIndexedBound IntervalIndexed \
+  IntervalProjection IntervalProjectionCost IntervalProjectionScan IntervalProjectionTotal \
   IntervalMethod IntervalMethodChoice IntervalMethodModel \
   IntervalMethodGraph IntervalMethodExport IntervalMethodScc IntervalMethodSchedule \
   IntervalMethodLet IntervalMethodTerminal IntervalMethodUse \

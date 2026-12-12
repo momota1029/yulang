@@ -26,12 +26,27 @@ structure Rows (g : Graph) : Prop where
   hi : ∀ x y, y ∈ g.upper x ↔ (x,y) ∈ g.done
   incoming : ∀ y, (g.lower y).length = (g.done.filter fun e => decide (e.2 = y)).length
   unique : ∀ x, (g.upper x).Nodup
+  uniqueLower : ∀ y, (g.lower y).Nodup
   nodup : g.done.Nodup
 
 variable {g : Graph} {x y : I}
 
+private theorem row_unique {f : I → List I} (nd : ∀ x, (f x).Nodup) (miss : y ∉ f x) :
+    ∀ z, (row f x y z).Nodup := by
+  intro z
+  by_cases eq : z = x
+  · subst z
+    simp only [row,↓reduceIte,List.nodup_append]
+    refine ⟨nd x,by simp,?_⟩
+    intro a ha b hb e
+    rw [List.mem_singleton.mp hb] at e
+    exact miss (e ▸ ha)
+  · simp [row,eq,nd]
+
 theorem Rows.add (v : Rows g) (fresh : (x,y) ∉ g.done) : Rows (g.add x y) := by
-  refine ⟨?_,?_,?_,?_,List.nodup_cons.mpr ⟨fresh,v.nodup⟩⟩
+  refine ⟨?_,?_,?_,row_unique v.unique (fun h => fresh ((v.hi x y).mp h)),
+    row_unique v.uniqueLower (fun h => fresh ((v.lo x y).mp h)),
+    List.nodup_cons.mpr ⟨fresh,v.nodup⟩⟩
   · intro a b
     by_cases eq : b = y <;> simp [Graph.add,row,eq,v.lo,or_comm]
   · intro a b
@@ -40,16 +55,6 @@ theorem Rows.add (v : Rows g) (fresh : (x,y) ∉ g.done) : Rows (g.add x y) := b
     by_cases eq : b = y
     · subst b; simp [Graph.add,row,v.incoming]
     · simp [Graph.add,row,eq,Ne.symm eq,v.incoming]
-  · intro a
-    by_cases eq : a = x
-    · subst a
-      simp only [Graph.add,row,↓reduceIte,List.nodup_append]
-      refine ⟨v.unique x,by simp,?_⟩
-      intro b hb c hc h
-      rw [List.mem_singleton.mp hc] at h
-      subst b
-      exact fresh ((v.hi _ _).mp hb)
-    · simp [Graph.add,row,eq,v.unique]
 
 theorem Rows.fire (v : Rows g) (x y a b : I) : (a,b) ∈ g.fire x y ↔
     (a,b) ∈ children x y ∨ ((a,x) ∈ g.done ∧ b = y) ∨ (a = x ∧ (y,b) ∈ g.done) := by
