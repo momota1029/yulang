@@ -1,0 +1,2051 @@
+Yulang C781: exact public cutoff removal, single-check field fusion, same raw schemes
+Supervisor overlay: integration/m1-final 7b73ea2f3579bc38538717b283086f7d98e9e4ed plus the pinned working goal tree (not the work branch alone).
+Core name-resolved Lean AST only. No hosted CI, Rust or whole historical lean/ build claim.
+
+===== Source readback and exact frozen inputs =====
+
+--- c781-d-overlay-receipt.txt ---
+{"stage":"T30","workCommit":"9d937440f5eefcbfdd1630e79a610a54b1caa76e","integration":"7b73ea2f3579bc38538717b283086f7d98e9e4ed","goal":"1ad868142968bd593c9ba0034287b13f42e5b264","fileCount":186,"manifestSha256":"b94d29133e9b3cff18e5232f192fe10ce0c88813220f0f919b91e8683b8d4d10"}
+
+--- c781-d-remote-manifest.tsv ---
+005bac5ab7935377285ef182cf2a52d6853b755d	Goal/SharedMono.lean
+011e401035f0f3331d0aa542d7da56c81d6b6f15	Goal/ClosedCaseAttach.lean
+01ca73c9d3c735f3de66b89ac0b6cdbe17c92c77	Goal/DefaultCase.lean
+022d61ddde872adb620bc01a21ab6a73e18baa3e	Goal/ClosedBounds.lean
+02730fea3c2ad365c57299ecdd527d625f8376e3	Goal/ApplyPrincipal.lean
+027eb74ebea4b3b705f0c7e52bd3776e691640ea	Goal/MixedMonoModels.lean
+03a1ac47e821edd8125c14749e79b314b0b055a4	Goal/GraphCompositionC712.lean
+0426dfd99490b546da3849954ca206a2e100e59b	Goal/GraphRelayChecksC712.lean
+06e1015e5fdf313c0be92526a9f2f638f4bd2331	Goal/SearchChecksC709.lean
+074efefabf6fc171d8146ef828653a75da5074c5	Goal/InlineCopy.lean
+075c7384e21460e16aefa4975ad984ec17a36d3d	Goal/LiteralLet.lean
+07df428f9271e8edddee8d319b61422827ecd2f9	Goal/SourceModelDepth.lean
+0c195777dcdc97a6df45e2b9b9d29c1678b5bd5e	Goal/CompactRecordChecksC710.lean
+0d6ab122372fd25a59b76d32c514fb24c9116323	Goal/GraphArrowDomain.lean
+0d6d9ce614291db358bce8eaba56b3ec6ec26781	Goal/Intro.lean
+0ec8fcbae9feae9a9376fce3652b808c8b5536f0	Goal/FiniteTypeSyntax.lean
+10c82219677bd9bd572fb8de8421074d066d0234	Goal/AtomicCoherence.lean
+1116856a57e352be297c1196e38d00081d87efd7	Goal/GraphClosedCall.lean
+136e70ffca9c2ca3a5e526045ed5ec90632a758b	Goal/GraphDomainClosure.lean
+181526dae3382beee0ed485b5e896164062b68f3	Goal/DuplicationBudget.lean
+1953f09f1f5a5c28b1b201cbca7ef6893a8f0efc	Goal/MixedMonoSound.lean
+1ad40175904c3732c9d05c3cee76358bed0ac20d	Goal/SharedFields.lean
+1b976ef4c20962c3403ba829c4d53eafa4830242	Goal/DefaultCaseChecksC709.lean
+1e89f1fb98aced84edba8e135655ad6b3949dde4	Goal/GraphFreeDemand.lean
+1fa9707264406743783018a0b05383c0a2fd8bc2	Goal/IntroCorePrincipal.lean
+20785aeedf5d344535df5730e4b8e4717e4001f5	Goal/IntroPrincipal.lean
+21e71cb2d017e5d81ea5f3c32c5fd9e432f6062a	Goal/RecordUnion.lean
+26349ba5eb99db678e531f66511b114258ef4d4a	Goal/RecordMeetChecksC710.lean
+2803fd5ed1b1de9c65a716decbca8b8b9817a544	Goal/ArrowUnionChecksC709.lean
+2a26afe11a3f51d33a1f952ccc51aaec758b8929	Goal/DemandContainmentChecksC711.lean
+2bdf162347acb732922de673ff9c3635b7acb9b1	Goal/SharedMonoCoverage.lean
+2e846a2feaaab13c0c924b5fad5653b1e63ca8df	Goal/MixedMonoRoutes.lean
+2ede071df8984f8ed34126478d008d625f93d196	Goal/ClosedValueChecksC708.lean
+2efc4c45c4edd0097fb45f041f4b3eb12889f4c3	Goal/ConstructorChecksC709.lean
+2fcc91f4d91cd63285a6cdc5b5f51e6b99530a35	Goal/DomainChecksC709.lean
+31b58cc88874c31c682ada77e284ebd9882a5955	Goal/FloatComputedScopes.lean
+31dcf565d34a6a63e74354dd5476b62806b081da	Goal/GraphClosedCallChecksC712.lean
+3e01df88276babfb589d9308b181f307a72750f0	Goal/MixedMonoLocality.lean
+41a90b6cfdb8483c8e090073145f7888c294a639	Goal/CapturedChecksC708.lean
+41afe035b4a2706af9466637319b3937aa877396	Goal/GraphValueRuntimeC712.lean
+43141aec7d7e3fc172184172bc5b0165153dee3c	Goal/OpenCaptureCaseC709.lean
+43afd53aae9a23ad0e0f6fe3217a53b489b3d99d	Goal/JoinedCallableChecksC712.lean
+441e0c4395b88106356e95831aa895af90f3949b	Goal/CapturedRecordPriorityC711.lean
+446f1c91ca1961d7a3697b9fb10cf9613db942a0	Goal/MissedWitnessC707.lean
+47e7243480aa13a5a4fa0087b6abef92928e8d3b	.gitignore
+49d8409279a8c3abca1130d1519b5c5770635b7d	Goal/AliasBackward.lean
+4b2f53b47bca25b89e0be06824e3b27fc850ccc6	Goal/GraphNormalize.lean
+4eec01541af5441d1addeb8ea9fcb661fd1fe662	Goal/ExecutableAuditC712.lean
+4f7008ee508870b279e41597e333799c8df130e3	Goal/RecordDecision.lean
+5300c8f6752e83346e7d645c57c22cb464034cd5	Goal/ExprEquality.lean
+534fa888f7d9e81789bb40e0aafc04e1b83e0aad	Goal/SharedAlias.lean
+55c5bd7dac6af9814b77e1149a005d599dd41485	Goal/JoinedProjectionChecksC711.lean
+59d7aa550ba36fff668bd0cd7e6a81aedb178f48	Goal/ClosedValues.lean
+59f695ae62848f3084fb3f929f7709151a3a2399	Goal/SchemeRelabel.lean
+5a24314d0157c67a9b22cfdf2573f75d0d7ebc7c	Goal/DecisionChecksC707.lean
+5acebd77998b41cd8fe1e71fb64f84a20d32d4cd	Goal/FiniteNames.lean
+5b277257e808e6ad5f7218e5eaab40f204131673	Goal/FloatFieldChecksC710.lean
+5bb22c2b5f5861fc91ce4d1cb9c2515d8074e9de	lakefile.toml
+5c19c28999f1b26c561a713060167866aca04835	Goal/AtomUnionOrder.lean
+5c630143aec1d9d39433dd79ea39172a5ea7fe47	Goal/JoinedRecordChecksC712.lean
+6227b5206b4d04ab6aa31c5da2d9b2f06991ba7a	Goal/LegacyInference.lean
+63b4371d1d402ef1e1ea8448c4a5dda3cc96c46e	Goal/PolarView.lean
+63c544b0166115a3fa9f2edca0d90e1581f692f2	Goal/MixedMonoCoverage.lean
+6453798c7000fc9109233174755fa3cc29d5a5a7	Goal/DemandContainment.lean
+693a4cbc77282ef6a6baacd00ddefdce6f4171e4	Goal/GraphCompletenessC711.lean
+69855bb1fa323c3987ee6af07f50683a54a3bc60	Goal/MixedMono.lean
+69a075e7aa58a3286f7b932f9adc36c7305f7e6a	Goal/ScopeRewrite.lean
+6c59b37d9bb1986c70ddab3c796f8410c0e30e7f	Goal/AtomicBoundedChecksC710.lean
+6f1333b2cc68ccd4635672dc93eb5f4f103a268f	Goal/BottomCertificateC711.lean
+6f3feeb662b84e520d9ac866011c965dbcd25053	Goal/GraphCompositionChecksC712.lean
+6f5ac5ada55d8b92fbf5c73f4e40307bb0ad0df3	Goal/MixedAliasChecksC708.lean
+70c9bb799fb3a3a56771828a8ad169dc85880291	Goal/SharedGroundModel.lean
+7202c9da2a1ba2779e3138335e685e19863062a4	Goal/ChecksC707.lean
+7440340e7ae99b09979068852fbbe6f667aaa939	Goal/FiniteTreeDecision.lean
+748d62a238fe97b4ff3c6e1db5b1f01553c37998	Goal/RecordMeet.lean
+766d3fc685ba30be063ab45fd5d58c60165b1347	Goal/FiniteTreeSaturation.lean
+7838fc30c00aacc6d8fb59554eedfd6e2ab0810f	Goal/CompactModelSearch.lean
+7b88406aa8729c609b0232c934cddec73339e353	Goal/FloatComputedArgument.lean
+7bc8ad67620bb71ce06f994653dd9759eb867d85	Goal/RecordUnionChecksC709.lean
+7da3ab698a0d55510a47d3a3626f3007530d2b71	Goal/LexicalCoverage.lean
+80bd9e461bec5e89ef2226d2300397452ec98f6b	Goal/Smoke.lean
+83471d37599e5e02f12cc04810ac52a3f8c525ed	Goal/Spec.lean
+84045b69d88ce1d5a4cd06c3d0632144bcfbaccc	Goal/FiniteModelSearch.lean
+861860fd2f1c351f0c11a037c11ced223aa7cad9	Goal/InlineGuard.lean
+8692c4d850f502c92e2f465965ad0449d0da0dab	Goal/UnionChecksC708.lean
+88d280ff62314eb38c42c46ae4c897295d073190	Goal/ClosedCase.lean
+8a913e4ca47e423d5942ea87d60d8d965a149acf	Goal/AliasChecksC708.lean
+8bcd7d421d02ed8a3412c3da75fff85899b77823	Goal/JoinShape.lean
+8e49af11523940e8f838e64d345ddbdeabfebcb2	Goal/FiniteGraphPacket.lean
+8f8e55c2499bbbabae87a2fadf6110aab5f7d40e	Goal/ProducerBranchBounds.lean
+905b2fc7e5cfca465f586b60e84df14e3968a0ba	Goal/GraphRuntimeC712.lean
+913f84e94bc77a44f38b9cc8f6a81acf50ea1859	Goal/ArrowOrderExact.lean
+92f96f5fb8a733db41aa420a18544926e6559c93	Goal/BoundedCall.lean
+948a780d69bf27cd817b8b3a6f7e4d6c071f9d7d	Goal/FiniteLowerGraph.lean
+97c3f8181686fccb8560e996f2e19278054199c0	Goal/HigherDemandChecksC712.lean
+992691b906f14f42608746490a154bb4b3951bd9	Goal/GraphDemandStructure.lean
+99e7f181ff62ad38217a2565bf6c122dae20bdc7	Goal/GroundCheck.lean
+9b7a15c7fe1c4975dd25c852f9d923b40fb5aed4	Goal/Apply.lean
+9ebfab31caff72cd00f7596606edde77878484d5	Goal/ProjectionReplayChecksC710.lean
+a1b91cac5591e659743cf9102d611ed59d57a6b2	README.md
+a1d480bcfb107650c3782eb5af4cd597a126ced8	Goal/GraphFreeDemandChecksC712.lean
+a22bb94c214e01cfdefa0baaab57db0ad977f467	Goal/RigidJoinChecksC712.lean
+a261807ba2dd18c6b05c9a65cf222e5d9e090e8a	Goal/AtomOrderExact.lean
+a3db7484854a510b07aafbb9a6031d2f1b21bcd5	Goal/AliasForward.lean
+a42845113f13ddb021faefba0d96a1db43422b14	Goal/MonomorphicCtor.lean
+a5084e911fc7bd061dfbf07dfe389adf659ae64b	Goal/ExactRecord.lean
+a56fc38cc4d16847d8a0d201210a719da8c95683	Goal/FloatCaseChecksC710.lean
+a6aff065db2882c535684f8c5bcd4f16e9a23915	lean-toolchain
+a7c6bc6dfcc974157cde160dcdd1846544f4746d	Goal/BoundedValueLet.lean
+a8b148372dd0384cec0872b3c5a526b13b5590e7	Goal/CastExtension.lean
+acd4c5d350554d6c1a41dce4c99ddcf8d653ec3f	Goal/AnnotationViews.lean
+ace9ccc9337279e785491c83465cf7d74e81c396	Goal/GraphArrowDomainChecksC712.lean
+ad46dc8d62c69f972e88829686827994878007cc	Goal/ProjectionGraph.lean
+ad84a0ba336ae26151c722c003f56eae0788119a	Goal/GraphStructuralChecksC712.lean
+addc3dad7482ea9980af86a40296751cc8f20f92	Goal/Records.lean
+b0d5a8777950b1f168058b448f9461d8a20b82da	Goal/RecordCoherence.lean
+b177f971713f9c8fe5b84e2ea605f513b70cb40e	Goal/SharedHeight.lean
+b2f2db1b9dca13f3a9d698d5153674de8e2e72ea	Goal/SharedInferenceWitness.lean
+b3da58c3df80451773eb3f691a9d1fbc3b8f93bc	Goal/CapturedConstant.lean
+b483bfe210cedfaf365b9ff536d1eda5e89b43c3	Goal/GraphSharedRuntimeC712.lean
+b4f0e53410fb54226e9f1ec7be23a4f818f737a4	Goal/ArrowUnion.lean
+b5ae739f3e3de1202338971e584e1f12b1795d90	Goal/AliasRoutes.lean
+b632e95d1a6722fc25e6b9c62dd467f11ddca1c3	Goal/MixedFormRuntime.lean
+b6b5efc911d36d68b214fcf19a2a11bbbe1bad74	Goal/Order.lean
+b72bfbf6d6377bbc5a1d374d9f235e5556fbb560	Goal/LexicalWitness.lean
+b840f2a4d5d58d1b26dd6eed082ee5e5c774f647	Goal/MixedForm.lean
+b86ff5e0403fb52eefbd58da5143131fbab48907	Goal/LexicalScope.lean
+b98bb311465dfb18b56849199e8d96d53decffdc	Goal/Effects.lean
+bcb773749436caa6f4edfb37e8f4cdcfbef78634	Goal/SharedDemandChecksC711.lean
+bd0d4e7db6ce47015e7d99940613f5bc99ca50a1	Goal/AliasScope.lean
+c133c97d8d1e59d1dd6395af46899f32d3973937	Goal/FiniteGraphChecksC711.lean
+c378cbe195c696f2c4a0b9e53cbd1f5f7f5bff2d	Goal/BoundlessLet.lean
+c61b30c8053483e87dd90ab77483d41f2e5ff15e	Goal/BottomRepairChecksC708.lean
+c622a5643a2f10155af0b278d15e23d0453b2dd2	Goal/RelayDiagnosticC707.lean
+c7dd9ca39b73344eb48eaf2b971e000bb2c2dd3a	Goal/InlineChecksC709.lean
+c8f01bc27ca8c01c54bfbd3b92fd9c945ea567d1	Goal/GraphValueChecksC712.lean
+cd4336ac7cdf4418039e918c4f153140d9f4c960	Goal/SharedRecordCertificate.lean
+cd7f6b4726dad38143014b2186982a70c685baad	Goal/MultiDefaultChecksC710.lean
+ce7ced26f3415fb066ef7dc26db9e9884b10411f	Goal/ExecutableAuditC711.lean
+cea232b2a449785fd144509011f0a71951074382	Goal/Impl.lean
+d038ba40b74609b6e00d5de21f00589b0122c213	Goal/FloatChecksC708.lean
+d0780e74f2a58afbaa717f6bb81fa98543f36990	Goal/ScopeEquiv.lean
+d2652b836f63ba55c85e987bdba6c40f020d8d47	Goal/RemainingC709.lean
+d379ef968bb5a77009c7615dc7e8d9c2f0c31d45	Goal/ChecksC706.lean
+d3fad902acc795ea8501c8125348ab9679018801	Goal/MixedChecksC708.lean
+d4040a4d431a172325ea7a352e7aa6c30de8b906	Goal/RecordCoherenceChecksC710.lean
+d469d9061ffb2650c791e98ca68133e017a0da66	Goal/ChecksC705.lean
+d5fa8a1d31c83a462d81d8541f20366e7701d90c	Goal/ClosedCaseJoin.lean
+d6cb10c8600405b526f26ca56f0009b0063a52d6	Goal/JoinCallableProposal.lean
+d878ebfc1a786cb334c9703642e5e7077e2157bb	Goal/FormalRelayChecksC711.lean
+db0bf8cdbda9590f5d13a9ff3e1ae8d18dd46adb	Goal/TaggedCaseChecksC709.lean
+db42b743a23a7fe521b7c3716e91934d77a3e88b	Goal/GraphDomainClosureChecksC712.lean
+db9fdd423d28e3cd5f31cd1007f6aea0ff83c9dc	Goal/TypeRelabel.lean
+dc3c9bbacc56dc4eed8fd15cce8bb3127cef6991	Goal/ProjectedFormalChecksC712.lean
+dcb5f107f800b7925460eb862cdb3c288f345e89	Goal/FunctionOrder.lean
+de9fc602e97df5678d1940e041d3806bdea9ca67	Goal/SharedDemandCertificate.lean
+df2e205d6744e315f417b486cffd4c240fa5e49b	Goal/GroundDepth.lean
+df451ddc928e83381af5f03db84c7fafaab4ad7e	Goal/RemainingC706.lean
+e09232288394a9687ef0c94f70d2dfa6d2daa308	Goal/SubtypeWitness.lean
+e2cd4a1a76fadc2de4e417e8da7b8f58171227d6	Goal/DisjointDomain.lean
+e47492af6b69fd1718faf04392ccbc3f2139a715	Goal/CallableReplayChecksC710.lean
+e4a34a05a79fea93a264c3ca7a4559d70f5eac2a	Goal/ComputedLet.lean
+e5f0588609f35b019eb290c89f4b778e89a584ce	Goal/SingleCase.lean
+e6b8058205924c9163ed2e0b138bb1ebb56d406e	Goal/SharedSourceChecksC711.lean
+e6c765341af46965734181c39fe7eddc93254da9	Goal/RecordOrder.lean
+e88ac2e9313f05109dfddb6389807173a50a2f12	Goal/GraphStructural.lean
+e93d70d76491236522f74620bfaea67ca0d2fb78	Goal/PaletteWalk.lean
+e9f7a15f546ee6bd57cbcbc2fe72347fa6f5501b	Goal/InlineScopes.lean
+ebc433e97d08b6378ef6a4642bdfeb70f75d6012	Goal/Lexical.lean
+ede6b474321dfa163355d3ee2fba708bbf8dc423	Goal/CloseWrittenType.lean
+ee5e0d8ff87fc0d78a7a8bf904759cc48f52d287	Goal/AliasVariables.lean
+eeda90a7ce300694cd77ca8cfab462fb16d07a61	Goal/ArrowDemandCounterexample.lean
+eee9dec9161429f28fc550b8c6df6df7f86be47d	Goal/FieldDemand.lean
+f1561bc37bb40534c0a97c029aaa3d9311918741	Goal/SharedMonoLocality.lean
+f236294b544f3a9191b89fe04bf4022f7a39199c	Goal/SharedCertificate.lean
+f26a67315fc20d5255613020beaa52e121afaa46	Goal/AtomDomain.lean
+f3396c3b388e55e55b38ed57844ad40cc1d217d4	Goal/GraphSharedChecksC712.lean
+f3e05db0e7bb9859ca412c06b877f19ecae9d513	Goal/TypingLayer.lean
+f529e2c1a4d631661070817effec18550dd3e129	Goal/SynthesizeShared.lean
+f6c8e76e7424d188d5b72b8cecb9e0b290dd98e3	Goal/CaseArgumentChecksC711.lean
+f779d3a96e6c1061343eb58d84c4cc3f3c40c6c5	Goal/LexicalLocality.lean
+f9c1635815bcdbb76c327db139711781c1d2839e	Goal/NestedCaseChecksC710.lean
+fa3742a3f5517be31ffe26ae166085f11e369c22	Goal/NormalizedArrowChecksC710.lean
+fb11cf120450f18185dbe4d61c32dc5ebf2d1476	Goal/Main.lean
+fbb853c0c8a8840816e6bf704bc1bf8afeb98784	Goal/GraphPlannedRuntimeC712.lean
+fe70f22ce738aa5b7665c7e4b530b40e4f6a9392	Goal/ExtendedRewrite.lean
+
+--- c781-frozen-hashes.txt ---
+789b41cc38222f1b156221e5272c057dd885b6e9d697ec96c99cdac7231f5e4c  Goal/Main.lean
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+73f865262ea1ff86d3d6f7eba07e77bcfd268c721c2b24ed6d29a46c08606a74  Goal/Smoke.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+===== Focused Lake build (source with fusion and historical sample lemma) =====
+
+--- stage-d-build.exit ---
+0
+
+--- stage-d-build.log ---
+ℹ [32/126] Replayed Goal.SchemeRelabel
+info: Goal/SchemeRelabel.lean:93:0: 'Yulang.Goal.TypeRelabel.holds_iff' depends on axioms: [propext]
+info: Goal/SchemeRelabel.lean:94:0: 'Yulang.Goal.TypeRelabel.accepts_iff' depends on axioms: [propext]
+info: Goal/SchemeRelabel.lean:95:0: 'Yulang.Goal.TypeRelabel.subtype_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/SchemeRelabel.lean:96:0: 'Yulang.Goal.TypeRelabel.coherence_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/SchemeRelabel.lean:97:0: 'Yulang.Goal.TypeRelabel.relabel_nodeCount' depends on axioms: [propext]
+info: Goal/SchemeRelabel.lean:98:0: 'Yulang.Goal.TypeRelabel.instance_iff' depends on axioms: [propext, Quot.sound]
+ℹ [33/126] Replayed Goal.FiniteNames
+info: Goal/FiniteNames.lean:295:0: 'Yulang.Goal.TypeRelabel.compress' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteNames.lean:296:0: 'Yulang.Goal.TypeRelabel.names_le_nodes' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteNames.lean:297:0: 'Yulang.Goal.TypeRelabel.scheme_fixed' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteNames.lean:298:0: 'Yulang.Goal.TypeRelabel.compress_models' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteNames.lean:299:0: 'Yulang.Goal.TypeRelabel.bounded_names_model' depends on axioms: [propext, Quot.sound]
+ℹ [34/126] Replayed Goal.DuplicationBudget
+info: Goal/DuplicationBudget.lean:366:0: 'Yulang.Goal.DuplicationBudget.score_le_nodes' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/DuplicationBudget.lean:367:0: 'Yulang.Goal.DuplicationBudget.exponential_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/DuplicationBudget.lean:368:0: 'Yulang.Goal.DuplicationBudget.binary_bound_count' depends on axioms: [propext, Quot.sound]
+info: Goal/DuplicationBudget.lean:369:0: 'Yulang.Goal.DuplicationBudget.every_binary_assignment_large' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/DuplicationBudget.lean:370:0: 'Yulang.Goal.DuplicationBudget.binary_scheme_has_model' depends on axioms: [propext, Quot.sound]
+ℹ [35/126] Replayed Goal.SharedGroundModel
+info: Goal/SharedGroundModel.lean:145:0: 'Yulang.Goal.SharedGroundModel.tower_table_size' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedGroundModel.lean:146:0: 'Yulang.Goal.SharedGroundModel.tower_table_expansion' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedGroundModel.lean:147:0: 'Yulang.Goal.SharedGroundModel.tower_table_is_model' depends on axioms: [propext, Quot.sound]
+ℹ [36/126] Replayed Goal.SharedCertificate
+info: Goal/SharedCertificate.lean:170:0: 'Yulang.Goal.SharedCertificate.definition_expands' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedCertificate.lean:171:0: 'Yulang.Goal.SharedCertificate.certificate_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedCertificate.lean:172:0: 'Yulang.Goal.SharedCertificate.tower_verified' depends on axioms: [propext, Quot.sound]
+ℹ [38/126] Replayed Goal.GraphDemandStructure
+info: Goal/GraphDemandStructure.lean:118:0: 'Yulang.Goal.GraphDemandStructure.record_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphDemandStructure.lean:119:0: 'Yulang.Goal.GraphDemandStructure.arrow_acceptance' depends on axioms: [propext]
+info: Goal/GraphDemandStructure.lean:120:0: 'Yulang.Goal.GraphDemandStructure.step_exact' depends on axioms: [propext, Quot.sound]
+ℹ [40/126] Replayed Goal.GraphFreeDemand
+info: Goal/GraphFreeDemand.lean:613:0: 'Yulang.Goal.GraphFreeDemand.subs_agree' depends on axioms: [propext]
+info: Goal/GraphFreeDemand.lean:614:0: 'Yulang.Goal.GraphFreeDemand.prune_equisatisfiable' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphFreeDemand.lean:615:0: 'Yulang.Goal.GraphFreeDemand.shrink' depends on axioms: [propext]
+info: Goal/GraphFreeDemand.lean:616:0: 'Yulang.Goal.GraphFreeDemand.shrink_equisatisfiable' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphFreeDemand.lean:617:0: 'Yulang.Goal.GraphFreeDemand.shrink_fixed' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphFreeDemand.lean:618:0: 'Yulang.Goal.GraphFreeDemand.bridge' depends on axioms: [propext]
+info: Goal/GraphFreeDemand.lean:619:0: 'Yulang.Goal.GraphFreeDemand.bridge_equisatisfiable' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [41/126] Replayed Goal.ProjectionGraph
+info: Goal/ProjectionGraph.lean:158:0: 'Yulang.Goal.ProjectionGraph.shape_ready_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ProjectionGraph.lean:159:0: 'Yulang.Goal.ProjectionGraph.shape_has_written_size' depends on axioms: [propext, Quot.sound]
+info: Goal/ProjectionGraph.lean:2217:0: '_private.Goal.ProjectionGraph.0.Yulang.Goal.ProjectionGraph.SignedPaths.all_closed_shapes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:2464:0: '_private.Goal.ProjectionGraph.0.Yulang.Goal.ProjectionGraph.SignedPaths.normalizes_all_domain_types' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:2575:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.no_finite_self_formal_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:2677:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.no_finite_diagonal_relay_chain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:2678:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.no_finite_relay_request_chain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:2690:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.no_finite_identity_request_chain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:2820:0: '_private.Goal.ProjectionGraph.0.Yulang.Goal.ProjectionGraph.SignedPaths.normalized_domain_node_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:5537:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.test_count_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:5559:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkFast' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:5560:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_fast_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:5782:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.compileAtDepth' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:5783:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.compile_at_depth_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:5996:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.probeFormula' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:5997:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.probe_formula_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:5998:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkProbePair' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:5999:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_probe_pair_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6162:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.demand_probe_alternatives' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6163:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_bounded_omissions' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6298:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_finite_cast_palette' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6397:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.observationSpine' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:6398:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.trimObservation' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:6399:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.observation_path_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6506:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.fits_at_either_horizon' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6596:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.probe_depth_stable_on_fixed_type' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6620:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_at_finite_depth' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6670:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_three_bounds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6840:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.basis_at_probe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:6841:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.basis_at_fit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7149:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.fixed_depth_argument_failures' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7395:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.prune_fixed_depth_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7495:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.covering_one_formal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7497:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.bounded_fixed_depth_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7619:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.actuals_only_need_closing_gates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7767:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.bound_actuals_of_probe_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:7963:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.closed_paired_coherence_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8048:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.fits_at_rename' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:8049:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.gate_entailment_reference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8144:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.coherence_bounded_routes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8237:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.checkArgument' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:8238:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.observe_with_omissions_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8239:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.gate_cover_finite' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8242:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:8243:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.SparseSeparation.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8250:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.transport_at' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8251:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.accepts_cast_arrow_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8252:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.compile' depends on axioms: [propext]
+info: Goal/ProjectionGraph.lean:8253:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.exact_in_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8254:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCastPlan.no_plan_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8285:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.normalize_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8286:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.normalize_nodes_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8287:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.common_nodes_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8288:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.paired' depends on axioms: [propext, Quot.sound]
+info: Goal/ProjectionGraph.lean:8289:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.ClosedCallDomain.common_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8290:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.closed_domain_common_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:8520:0: 'Yulang.Goal.ProjectionGraph.SignedPaths.closed_arrow_meet_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:11227:0: '_private.Goal.ProjectionGraph.0.Yulang.Goal.ProjectionGraph.raw_tables_stable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:11228:0: '_private.Goal.ProjectionGraph.0.Yulang.Goal.ProjectionGraph.raw_tables_written' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:11331:0: '_private.Goal.ProjectionGraph.0.Yulang.Goal.ProjectionGraph.CertifiedExpansion.raw_table_covers_cert_table' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ProjectionGraph.lean:11425:0: 'Yulang.Goal.ProjectionGraph.CertifiedExpansion.uncapped_plan_subsumes_cert' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [45/126] Replayed Goal.SharedDemandCertificate
+info: Goal/SharedDemandCertificate.lean:88:0: 'Yulang.Goal.SharedDemandCertificate.matches_expansion' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedDemandCertificate.lean:89:0: 'Yulang.Goal.SharedDemandCertificate.accepts_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [46/126] Replayed Goal.SharedRecordCertificate
+info: Goal/SharedRecordCertificate.lean:492:0: 'Yulang.Goal.SharedRecordCertificate.compare_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedRecordCertificate.lean:493:0: 'Yulang.Goal.SharedRecordCertificate.width_certificate_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [47/126] Replayed Goal.SynthesizeShared
+info: Goal/SynthesizeShared.lean:227:0: 'Yulang.Goal.SynthesizeShared.returns_verified' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/SynthesizeShared.lean:228:0: 'Yulang.Goal.SynthesizeShared.inhabited_if_solved' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/SynthesizeShared.lean:229:0: 'Yulang.Goal.SynthesizeShared.binary_solver_returns_shared_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SynthesizeShared.lean:230:0: 'Yulang.Goal.SynthesizeShared.has_no_forward_shortcut' depends on axioms: [propext]
+ℹ [48/126] Replayed Goal.SharedInferenceWitness
+info: Goal/SharedInferenceWitness.lean:396:0: 'Yulang.Goal.SharedInferenceWitness.checks' depends on axioms: [propext]
+info: Goal/SharedInferenceWitness.lean:397:0: 'Yulang.Goal.SharedInferenceWitness.witnessed' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [49/126] Replayed Goal.BottomCertificateC711
+info: Goal/BottomCertificateC711.lean:62:0: 'Yulang.Goal.BottomCertificateC711.has_instance' depends on axioms: [propext, Quot.sound]
+info: Goal/BottomCertificateC711.lean:63:0: 'Yulang.Goal.BottomCertificateC711.forced_cycle_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [51/126] Replayed Goal.FiniteLowerGraph
+info: Goal/FiniteLowerGraph.lean:600:0: 'Yulang.Goal.FiniteLowerGraph.below_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:601:0: 'Yulang.Goal.FiniteLowerGraph.closes_at_slots' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:602:0: 'Yulang.Goal.FiniteLowerGraph.ExplicitClosure.run' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:603:0: 'Yulang.Goal.FiniteLowerGraph.ExplicitClosure.eq_counted' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:604:0: 'Yulang.Goal.FiniteLowerGraph.ExplicitClosure.closed' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:605:0: 'Yulang.Goal.FiniteLowerGraph.sparse_row_exact_list' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:606:0: 'Yulang.Goal.FiniteLowerGraph.sparseClose' does not depend on any axioms
+info: Goal/FiniteLowerGraph.lean:607:0: 'Yulang.Goal.FiniteLowerGraph.sparseClose_size' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:608:0: 'Yulang.Goal.FiniteLowerGraph.sparseReached_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:609:0: 'Yulang.Goal.FiniteLowerGraph.finish' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:610:0: 'Yulang.Goal.FiniteLowerGraph.finish_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:611:0: 'Yulang.Goal.FiniteLowerGraph.finite_witness_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:612:0: 'Yulang.Goal.FiniteLowerGraph.exact_when_ready' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteLowerGraph.lean:613:0: 'Yulang.Goal.FiniteLowerGraph.rejection_is_semantic' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [52/126] Replayed Goal.FiniteGraphPacket
+info: Goal/FiniteGraphPacket.lean:226:0: 'Yulang.Goal.FiniteGraphPacket.decoded_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:227:0: 'Yulang.Goal.FiniteGraphPacket.positive_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:228:0: 'Yulang.Goal.FiniteGraphPacket.negative_impossibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:624:0: 'Yulang.Goal.FiniteRecordNetwork.finite_seeded_model_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1147:0: 'Yulang.Goal.FiniteRecordNetwork.finite_source_height_cut_independent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1207:0: 'Yulang.Goal.FiniteRecordNetwork.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1311:0: 'Yulang.Goal.FiniteRecordNetwork.mixed_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1754:0: 'Yulang.Goal.FiniteRecordNetwork.ground_call_witness_exact_at_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1755:0: 'Yulang.Goal.FiniteRecordNetwork.ground_call_old_checks_preserved' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1959:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_views' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:1960:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_monotone' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:2192:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_supply_of_scan' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:2262:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_record' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:2263:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.fixed_cut_call' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3060:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.mixed_packet_budget_exact' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3061:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.mixed_packet_budget_sufficient' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3190:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.mixed_guarded_verdict_preserved' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3192:0: 'Yulang.Goal.FiniteRecordNetwork.check_mixed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3804:0: 'Yulang.Goal.FiniteRecordNetwork.check_canonical_outputs_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3847:0: 'Yulang.Goal.FiniteRecordNetwork.check_canonical_mixed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:3869:0: 'Yulang.Goal.FiniteRecordNetwork.canonical_outputs_extend_mixed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:4434:0: 'Yulang.Goal.OpenOutputTrace.general_compile_demand_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:4436:0: 'Yulang.Goal.OpenOutputTrace.general_compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:4689:0: 'Yulang.Goal.OpenOutputTrace.general_compile_finite' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:5429:0: 'Yulang.Goal.OpenOutputTrace.finite_trace_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:5553:0: 'Yulang.Goal.OpenOutputTrace.decideEdges' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:5554:0: 'Yulang.Goal.OpenOutputTrace.decide_edges_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:5742:0: 'Yulang.Goal.OpenOutputTrace.read_preserves_instances' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:5743:0: 'Yulang.Goal.OpenOutputTrace.decideOpenPacket' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:5744:0: 'Yulang.Goal.OpenOutputTrace.decide_open_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6272:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.written_field_cancel' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6273:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.demand_slot_necessary' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6274:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copy_follow_valid' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6275:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copy_pressure_valid' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6340:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.callback_transition_valid' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6517:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.model_passes_pressure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6607:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.model_passes_callback_pressure' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6717:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.put_certified_rows_back' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6765:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.pinned_instance_lifts' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6766:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.copy_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6937:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.written_pass_valid' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:6938:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.projected_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7265:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.symbol_points_valid' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7266:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.symbolic_pass_valid' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7267:0: '_private.Goal.FiniteGraphPacket.0.Yulang.Goal.OpenOutputTrace.symbolic_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7319:0: 'Yulang.Goal.OpenOutputTrace.decision' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7320:0: 'Yulang.Goal.OpenOutputTrace.decision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7321:0: 'Yulang.Goal.OpenOutputTrace.recognized_model_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphPacket.lean:7823:0: 'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.input_witness_replaces_fixed_prefix' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:8677:0: 'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partition_input_witness_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:8678:0: 'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partition_input_witness_previous' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:8679:0: 'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphPacket.lean:8680:0: 'Yulang.Goal.FiniteRecordNetwork.GroundHorizon.partition_input_witness_with_extends' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [53/126] Replayed Goal.ProducerBranchBounds
+info: Goal/ProducerBranchBounds.lean:79:0: 'Yulang.Goal.ProducerBranchBounds.same_instances' depends on axioms: [propext, Quot.sound]
+ℹ [55/126] Replayed Goal.GraphArrowDomain
+info: Goal/GraphArrowDomain.lean:97:0: 'Yulang.Goal.GraphArrowDomain.split_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [56/126] Replayed Goal.GraphStructural
+info: Goal/GraphStructural.lean:286:0: 'Yulang.Goal.GraphStructural.arrow_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphStructural.lean:287:0: 'Yulang.Goal.GraphStructural.record_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphStructural.lean:288:0: 'Yulang.Goal.GraphStructural.same_instances' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [57/126] Replayed Goal.FiniteTypeSyntax
+info: Goal/FiniteTypeSyntax.lean:169:0: 'Yulang.Goal.FiniteTypeSyntax.syntax_complete' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:170:0: 'Yulang.Goal.FiniteTypeSyntax.bounded_types_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:233:0: 'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.boundedProbes' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:234:0: 'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.bounded_probes_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:328:0: 'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:329:0: 'Yulang.Goal.FiniteTypeSyntax.ClosedPaired.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:2959:0: 'Yulang.Goal.ConstraintLanguage.call_profile_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:2960:0: 'Yulang.Goal.ConstraintLanguage.call_profile_accepts_empty' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:2961:0: 'Yulang.Goal.ConstraintLanguage.demand_bottom_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3061:0: 'Yulang.Goal.ConstraintLanguage.PairedCallProjection.rows' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3062:0: 'Yulang.Goal.ConstraintLanguage.PairedCallProjection.rows_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3063:0: 'Yulang.Goal.ConstraintLanguage.PairedCallProjection.project_call_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3123:0: 'Yulang.Goal.ConstraintLanguage.PairedCallProjection.projectedReturn' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3124:0: 'Yulang.Goal.ConstraintLanguage.PairedCallProjection.projected_return_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3258:0: 'Yulang.Goal.ConstraintLanguage.ClosedSpine.check' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3259:0: 'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3446:0: 'Yulang.Goal.ConstraintLanguage.ClosedSpine.checkGate' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3447:0: 'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_gate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3448:0: 'Yulang.Goal.ConstraintLanguage.ClosedSpine.checkPair' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3449:0: 'Yulang.Goal.ConstraintLanguage.ClosedSpine.check_pair_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3522:0: 'Yulang.Goal.ConstraintLanguage.represented_call_bridge_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3652:0: 'Yulang.Goal.ConstraintLanguage.bottom_bridge_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3653:0: 'Yulang.Goal.ConstraintLanguage.records_profile_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3654:0: 'Yulang.Goal.ConstraintLanguage.field_bridge_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3655:0: 'Yulang.Goal.ConstraintLanguage.field_occurs_or_bottom' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3760:0: 'Yulang.Goal.ConstraintLanguage.observerHeight' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:3761:0: 'Yulang.Goal.ConstraintLanguage.field_height_progress' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3762:0: 'Yulang.Goal.ConstraintLanguage.call_height_progress' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:3763:0: 'Yulang.Goal.ConstraintLanguage.represent_formal_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4147:0: 'Yulang.Goal.ConstraintLanguage.constructBridge' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:4148:0: 'Yulang.Goal.ConstraintLanguage.construct_bridge_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4149:0: 'Yulang.Goal.ConstraintLanguage.construct_bridge_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4286:0: 'Yulang.Goal.ConstraintLanguage.representable_rank_stable' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4287:0: 'Yulang.Goal.ConstraintLanguage.bridge_rank_stable' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4288:0: 'Yulang.Goal.ConstraintLanguage.two_atomic_formals_have_no_rep' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4508:0: 'Yulang.Goal.ConstraintLanguage.greatest_demand_decouples' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:4509:0: 'Yulang.Goal.ConstraintLanguage.greatest_demand_for_calls' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4510:0: 'Yulang.Goal.ConstraintLanguage.required_calls_acceptance' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4511:0: 'Yulang.Goal.ConstraintLanguage.least_producer_for_call_requirements' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4512:0: 'Yulang.Goal.ConstraintLanguage.least_producer_of_incompatible_heads' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4705:0: 'Yulang.Goal.ConstraintLanguage.atom_envelope_least' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4706:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.least_for_disjoint' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:4791:0: 'Yulang.Goal.ConstraintLanguage.greatest_demand_without_structural_observations' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5021:0: 'Yulang.Goal.ConstraintLanguage.greatest_demand_for_record' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5022:0: 'Yulang.Goal.ConstraintLanguage.least_producer_for_record_requirements' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5198:0: 'Yulang.Goal.ConstraintLanguage.canonical_call_progress' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5199:0: 'Yulang.Goal.ConstraintLanguage.canonical_demand_field_progress' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5307:0: 'Yulang.Goal.ConstraintLanguage.canonicalGreat' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:5308:0: 'Yulang.Goal.ConstraintLanguage.canonicalLeast' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:5309:0: 'Yulang.Goal.ConstraintLanguage.canonical_greatest' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5310:0: 'Yulang.Goal.ConstraintLanguage.canonical_least' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5345:0: 'Yulang.Goal.ConstraintLanguage.checkClosedBoundary' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5346:0: 'Yulang.Goal.ConstraintLanguage.check_closed_boundary_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5352:0: 'Yulang.Goal.ConstraintLanguage.closed_boundary_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5353:0: 'Yulang.Goal.ConstraintLanguage.canonical_bridge_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5393:0: 'Yulang.Goal.ConstraintLanguage.saturated_slot_refutes_via_demand' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5472:0: 'Yulang.Goal.ConstraintLanguage.call_coherence_atomic_formal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5601:0: 'Yulang.Goal.ConstraintLanguage.atomInputCheck' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:5602:0: 'Yulang.Goal.ConstraintLanguage.atom_input_check_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5603:0: 'Yulang.Goal.ConstraintLanguage.arrow_coherence_atomic_formal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5623:0: 'Yulang.Goal.ConstraintLanguage.atomic_formal_bridge_reduces' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5787:0: 'Yulang.Goal.ConstraintLanguage.avoidsDemand' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:5788:0: 'Yulang.Goal.ConstraintLanguage.chooseDemand' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:5789:0: 'Yulang.Goal.ConstraintLanguage.peel_demand_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5790:0: 'Yulang.Goal.ConstraintLanguage.peel_preserves_result' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5968:0: 'Yulang.Goal.ConstraintLanguage.least_has_exact_mirror' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:5969:0: 'Yulang.Goal.ConstraintLanguage.direct_graph_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6075:0: 'Yulang.Goal.ConstraintLanguage.directCheck' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6076:0: 'Yulang.Goal.ConstraintLanguage.direct_needs_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6077:0: 'Yulang.Goal.ConstraintLanguage.direct_check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6206:0: 'Yulang.Goal.ConstraintLanguage.subst_agrees_away' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:6207:0: 'Yulang.Goal.ConstraintLanguage.block_shrink_preserves_residual' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6356:0: 'Yulang.Goal.ConstraintLanguage.canonicalBlock' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6357:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.original_accepts_gathered' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6445:0: 'Yulang.Goal.ConstraintLanguage.canonical_block_minimal' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6446:0: 'Yulang.Goal.ConstraintLanguage.canonical_block_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6447:0: 'Yulang.Goal.ConstraintLanguage.canonical_block_preserves_instances' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6473:0: 'Yulang.Goal.ConstraintLanguage.canonical_block_covers_instances' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6610:0: 'Yulang.Goal.ConstraintLanguage.rigid_target_observations' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6611:0: 'Yulang.Goal.ConstraintLanguage.subtype_to_rigid_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6685:0: 'Yulang.Goal.ConstraintLanguage.lifted_closed_has_no_views' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:6686:0: 'Yulang.Goal.ConstraintLanguage.freeze_upper_preserves_row' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6687:0: 'Yulang.Goal.ConstraintLanguage.canonical_frozen_block_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6757:0: 'Yulang.Goal.ConstraintLanguage.canonical_block_coherent' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6758:0: 'Yulang.Goal.ConstraintLanguage.checkBlockFibre' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6759:0: 'Yulang.Goal.ConstraintLanguage.check_block_fibre_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6970:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.greedyMask' does not depend on any axioms
+info: Goal/FiniteTypeSyntax.lean:6971:0: 'Yulang.Goal.ConstraintLanguage.extendMask' does not depend on any axioms
+info: Goal/FiniteTypeSyntax.lean:6972:0: 'Yulang.Goal.ConstraintLanguage.blockRowGuard' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:6973:0: 'Yulang.Goal.ConstraintLanguage.chooseBlock' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:6974:0: 'Yulang.Goal.ConstraintLanguage.choose_block_valid' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:6975:0: 'Yulang.Goal.ConstraintLanguage.choose_block_inclusion_maximal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7055:0: 'Yulang.Goal.ConstraintLanguage.chooseFrozenBlock' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:7056:0: 'Yulang.Goal.ConstraintLanguage.choose_frozen_valid' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7057:0: 'Yulang.Goal.ConstraintLanguage.choose_frozen_inclusion_maximal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7058:0: 'Yulang.Goal.ConstraintLanguage.automatic_frozen_fibre_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7274:0: 'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.canonical' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7275:0: 'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7276:0: 'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.extremal' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7277:0: 'Yulang.Goal.ConstraintLanguage.ClosedSignedInterface.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7365:0: 'Yulang.Goal.ConstraintLanguage.networkReach' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7366:0: 'Yulang.Goal.ConstraintLanguage.network_reach_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7367:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.live_demand_unique' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7368:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.seen_head_meets_upper' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7503:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.same_component_reach' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7504:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.model_head_allowed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7641:0: 'Yulang.Goal.ConstraintLanguage.checkAtomicNetwork' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7642:0: 'Yulang.Goal.ConstraintLanguage.solveAtomicNetwork' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7643:0: 'Yulang.Goal.ConstraintLanguage.solve_atomic_network_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7644:0: 'Yulang.Goal.ConstraintLanguage.check_atomic_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7737:0: 'Yulang.Goal.ConstraintLanguage.check_atomic_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7738:0: 'Yulang.Goal.ConstraintLanguage.mixed_atomic_upper_has_no_least_demand' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7857:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.structural_solution_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7986:0: 'Yulang.Goal.ConstraintLanguage.mixed_checks_force_separation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7987:0: 'Yulang.Goal.ConstraintLanguage.checkMixedDirect' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7988:0: 'Yulang.Goal.ConstraintLanguage.solveMixedDirect' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7989:0: 'Yulang.Goal.ConstraintLanguage.solve_mixed_direct_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:7990:0: 'Yulang.Goal.ConstraintLanguage.check_mixed_direct_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8109:0: 'Yulang.Goal.ConstraintLanguage.checkClosedDirect' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8110:0: 'Yulang.Goal.ConstraintLanguage.solveClosedDirect' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8111:0: 'Yulang.Goal.ConstraintLanguage.solve_closed_direct_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8112:0: 'Yulang.Goal.ConstraintLanguage.check_closed_direct_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8220:0: 'Yulang.Goal.ConstraintLanguage.checkSubtypeNetwork' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8221:0: 'Yulang.Goal.ConstraintLanguage.solveSubtypeNetwork' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8222:0: 'Yulang.Goal.ConstraintLanguage.check_subtype_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8342:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.flow_bases_exist' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8343:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.selectable_origin' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8344:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.subtype_respects_basis' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8474:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.singleton_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8475:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.forced_basis_is_one' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8476:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.origin_equal_on_path' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8608:0: 'Yulang.Goal.ConstraintLanguage.checkAtomLinkSystem' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8609:0: 'Yulang.Goal.ConstraintLanguage.models_pass_typed_head_check' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8847:0: 'Yulang.Goal.ConstraintLanguage.solveAtomLinkSystem' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8848:0: 'Yulang.Goal.ConstraintLanguage.solve_atomic_links_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:8849:0: 'Yulang.Goal.ConstraintLanguage.check_atom_link_system_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9052:0: 'Yulang.Goal.ConstraintLanguage.checkTypedClosed' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9053:0: 'Yulang.Goal.ConstraintLanguage.solveTypedClosed' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9054:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.typed_checks_separate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9055:0: 'Yulang.Goal.ConstraintLanguage.check_typed_closed_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9113:0: 'Yulang.Goal.ConstraintLanguage.typed_closed_packet_models' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9114:0: 'Yulang.Goal.ConstraintLanguage.check_typed_closed_packet_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9144:0: 'Yulang.Goal.ConstraintLanguage.mixed_upper_has_no_demand_minimum_even_with_free_producer' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9265:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.readClosedRow' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:9266:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.read_closed_row_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9414:0: 'Yulang.Goal.ConstraintLanguage.checkWrittenClosedGraph' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9415:0: 'Yulang.Goal.ConstraintLanguage.check_written_closed_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9498:0: 'Yulang.Goal.ConstraintLanguage.externally_fixed_instance_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9499:0: 'Yulang.Goal.ConstraintLanguage.checkWrittenFibre' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:9500:0: 'Yulang.Goal.ConstraintLanguage.check_written_fibre_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10055:0: 'Yulang.Goal.ConstraintLanguage.checkOutput' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10056:0: 'Yulang.Goal.ConstraintLanguage.check_output_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10057:0: 'Yulang.Goal.ConstraintLanguage.detectsOutputConflict' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10058:0: 'Yulang.Goal.ConstraintLanguage.detects_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10059:0: 'Yulang.Goal.ConstraintLanguage.detects_saturated_output_conflict_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10139:0: 'Yulang.Goal.ConstraintLanguage.output_trace_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10140:0: 'Yulang.Goal.ConstraintLanguage.check_output_walks_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10282:0: 'Yulang.Goal.ConstraintLanguage.capInventory' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10283:0: 'Yulang.Goal.ConstraintLanguage.cap_inventory_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10284:0: 'Yulang.Goal.ConstraintLanguage.cap_inventory_closed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10570:0: 'Yulang.Goal.ConstraintLanguage.walk_output_support' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10571:0: 'Yulang.Goal.ConstraintLanguage.cap_inventory_written_support' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10643:0: 'Yulang.Goal.ConstraintLanguage.outputCapFromPool' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:10644:0: 'Yulang.Goal.ConstraintLanguage.output_cap_pool_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:10645:0: 'Yulang.Goal.ConstraintLanguage.inventory_cap_common_pool' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11604:0: 'Yulang.Goal.ConstraintLanguage.recursive_return_argument_conflict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11628:0: 'Yulang.Goal.ConstraintLanguage.subtype_keeps_empty_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11629:0: 'Yulang.Goal.ConstraintLanguage.output_network_observation_maximum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11893:0: 'Yulang.Goal.ConstraintLanguage.checkOutputNetwork' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11894:0: 'Yulang.Goal.ConstraintLanguage.solveOutputNetwork' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11895:0: 'Yulang.Goal.ConstraintLanguage.solve_output_network_coherent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:11896:0: 'Yulang.Goal.ConstraintLanguage.check_output_network_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:12468:0: 'Yulang.Goal.ConstraintLanguage.factorClosedOrigins' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:12469:0: 'Yulang.Goal.ConstraintLanguage.factor_origins_runtime' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:12470:0: 'Yulang.Goal.ConstraintLanguage.factor_closed_origins_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:12535:0: 'Yulang.Goal.ConstraintLanguage.hidden_call_demand_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13353:0: 'Yulang.Goal.ConstraintLanguage.factorHiddenArguments' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13354:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.variables_runtime' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13355:0: 'Yulang.Goal.ConstraintLanguage.factor_hidden_arguments_ordered' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13356:0: 'Yulang.Goal.ConstraintLanguage.factor_hidden_arguments_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13580:0: 'Yulang.Goal.ConstraintLanguage.factorClosedComparisons' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13581:0: 'Yulang.Goal.ConstraintLanguage.factor_closed_comparisons_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13705:0: 'Yulang.Goal.ConstraintLanguage.greatestProducerView' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:13706:0: 'Yulang.Goal.ConstraintLanguage.greatest_producer_view_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13707:0: 'Yulang.Goal.ConstraintLanguage.signed_cut_least' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13708:0: 'Yulang.Goal.ConstraintLanguage.signed_cut_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13959:0: 'Yulang.Goal.ConstraintLanguage.greatest_demand_field_observations' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13960:0: 'Yulang.Goal.ConstraintLanguage.greatest_producer_field_observations' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13961:0: 'Yulang.Goal.ConstraintLanguage.raw_field_ceiling_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13962:0: 'Yulang.Goal.ConstraintLanguage.raw_path_ceiling_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13963:0: 'Yulang.Goal.ConstraintLanguage.repeated_field_consumers_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13964:0: 'Yulang.Goal.ConstraintLanguage.greatest_producer_subtype_field_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13965:0: 'Yulang.Goal.ConstraintLanguage.greatest_producer_field_ceiling' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13966:0: 'Yulang.Goal.ConstraintLanguage.greatest_producer_path_ceiling' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:13967:0: 'Yulang.Goal.ConstraintLanguage.forced_signed_path_bound' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:14179:0: 'Yulang.Goal.ConstraintLanguage.returnPressureClosure' does not depend on any axioms
+info: Goal/FiniteTypeSyntax.lean:14180:0: 'Yulang.Goal.ConstraintLanguage.recursive_callable_closed_minimum' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:14309:0: 'Yulang.Goal.ConstraintLanguage.open_recursive_argument_cut' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:14915:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateCovariantPort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:14916:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_covariant_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:14985:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.greatest_producer_callable_observations' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:14986:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.greatest_producer_rigid_call_ceiling_exact' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15270:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.rigidified_callable_with_rigidified_formal' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15271:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.SignedCut.list_call_argument_exact' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15508:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_fibre_exact' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15509:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_relay_shape' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15552:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_in_context' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15583:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_instance_exact' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15698:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_targets' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15699:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_decreases_targets' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15730:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.return_relay_trace_fibre_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15731:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.return_relay_trace_terminates' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15804:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.SignedCut.saturatedCallOutputPort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:15805:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.SignedCut.saturated_call_output_port_exact' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15806:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.SignedCut.saturated_call_output_port_terminal' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:15808:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateCallOutputPort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:15809:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16034:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateSharedCallPort' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16035:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_shared_call_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16120:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateUnpressuredPort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:16121:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_unpressured_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16327:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateRecursivePort' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16328:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_recursive_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16469:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.SignedCut.guarded_canonical_subtype' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16844:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateOpenOutputPort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:16845:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_open_output_port_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16917:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_open_output_port_preserves_fibre' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:16957:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.recoverOpenOutputModel' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:16958:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.recover_open_output_model_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17066:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateOpenRecursivePort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:17067:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_open_recursive_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17130:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminateClosedPressurePort' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17131:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_closed_pressure_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17608:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminatePort' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:17609:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_port_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17610:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.prepare' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17611:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.prepare_exists_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:17612:0: 'Yulang.Goal.ConstraintLanguage.SignedCut.prepare_reaches_cut_normal_form' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:18992:0: 'Yulang.Goal.ConstraintLanguage.written_structure_return_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19047:0: 'Yulang.Goal.ConstraintLanguage.open_record_projection_root_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19344:0: 'Yulang.Goal.ConstraintLanguage.live_record_projection_field_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19755:0: 'Yulang.Goal.ConstraintLanguage.live_projected_arrow_demand_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19756:0: 'Yulang.Goal.ConstraintLanguage.live_projected_arrow_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19894:0: 'Yulang.Goal.ConstraintLanguage.detectsSaturatedFormalCycle' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19895:0: 'Yulang.Goal.ConstraintLanguage.detects_saturated_formal_cycle_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19970:0: 'Yulang.Goal.ConstraintLanguage.saturatedCutClash' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:19971:0: 'Yulang.Goal.ConstraintLanguage.saturated_cut_clash_refutes' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19972:0: 'Yulang.Goal.ConstraintLanguage.detectsSaturatedClash' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:19973:0: 'Yulang.Goal.ConstraintLanguage.detects_saturated_clash_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20223:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.solve' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20224:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.check' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20225:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20615:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.Lower.construct' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20616:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.Lower.extremal' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20617:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.Lower.construct_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20709:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.Lower.check' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:20710:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.Lower.check_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:21431:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.RootProbe.path_constant_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:21432:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.RootProbe.packet_nested_clash_refutes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:21790:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decideLowerFacts' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:21791:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_lower_facts_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22087:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.ProducerCut.blocked' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22088:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.ProducerCut.rewriteRow' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:22089:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.ProducerCut.cut_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22180:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.projectLowerFacts' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22181:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.project_lower_facts_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22382:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.anchorDebt' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:22383:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.projection_strictly_reduces' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22455:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decideLoop' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:22456:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_loop_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23185:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.DomainSaturation.written_grammar_decides' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23634:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.seeds' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:23635:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.kept' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23636:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.guards_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23637:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.restore_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23638:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.MixedExtremes.exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23661:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.extremeRows' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23662:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.extreme_rows_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:23663:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.extreme_restore_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24035:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24036:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_rebuild' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24037:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce_reaches_normal_form' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24038:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.DemandRelay.reduce' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:24218:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.shared_self_domain_iff' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24515:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.rewrite_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24516:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.restore_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24517:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24518:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24519:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_rebuild' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:24520:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.SelfDomainCut.reduce_reaches_normal_form' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25071:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.restoreLowerFacts' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25072:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.witnessNormalizedFacts' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25073:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_normalized_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25074:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_normalized_present' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25092:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decideMixedDirect' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25093:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_mixed_direct_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25094:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.witnessMixedFacts' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25095:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_mixed_facts_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25096:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.witness_mixed_facts_present' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25108:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decideDirect' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25109:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_direct_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25110:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_facts_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25191:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.direct_written_grammar_decides' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25192:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.mixed_written_grammar_decides' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25338:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25339:0: 'Yulang.Goal.ConstraintLanguage.SignedPressure.decide_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25357:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.relayWrittenRow' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25358:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.relayWritten' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25359:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.relayExistenceGraph' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25360:0: '_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.decide_relay_existence_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25535:0: 'Yulang.Goal.ConstraintLanguage.direct_signed_written_grammar_decides' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25537:0: 'Yulang.Goal.ConstraintLanguage.check_direct_written_output_graph_covers_canonical' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25539:0: 'Yulang.Goal.ConstraintLanguage.prepareOutputDecision' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25540:0: 'Yulang.Goal.ConstraintLanguage.prepare_output_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25595:0: 'Yulang.Goal.ConstraintLanguage.walk_output_respects_observations' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25596:0: 'Yulang.Goal.ConstraintLanguage.guarded_pressure_respects_observations' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25934:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.construct' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:25935:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solveWith' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25936:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solve_with_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25937:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solveCluster' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:25938:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solve_cluster_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26260:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.writtenRowsWith' does not depend on any axioms
+info: Goal/FiniteTypeSyntax.lean:26261:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.written_with_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26262:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solveWrittenWith' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26263:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solve_written_with_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26264:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.written_relay_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26265:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.solveWrittenRelay' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26381:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.certified_relay_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26382:0: 'Yulang.Goal.ConstraintLanguage.RelayCluster.prepared_relay_instance_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26728:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.factorAll' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26729:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26730:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_closed_residue' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26733:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.component' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26734:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.automatic_component_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26799:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.validateAssigned' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26800:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.validate_assigned_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26801:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.instance_iff_checked_assignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26827:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.checkClosedSubtype' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:26828:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.checkClosedRemainder' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26829:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.check_closed_subtype_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:26830:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.factor_all_with_closed_decision' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27134:0: 'Yulang.Goal.ConstraintLanguage.readOutputNetwork' depends on axioms: [propext]
+info: Goal/FiniteTypeSyntax.lean:27135:0: 'Yulang.Goal.ConstraintLanguage.read_output_network_instances' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27136:0: 'Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27137:0: 'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27138:0: 'Yulang.Goal.ConstraintLanguage.check_written_output_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27140:0: 'Yulang.Goal.ConstraintLanguage.ResidualComponents.decide_components_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27141:0: 'Yulang.Goal.ConstraintLanguage.check_written_output_graph_keeps_direct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteTypeSyntax.lean:27142:0: 'Yulang.Goal.ConstraintLanguage.check_written_output_graph_none_iff' depends on axioms: [propext, Quot.sound]
+ℹ [58/126] Replayed Goal.GraphClosedCall
+info: Goal/GraphClosedCall.lean:288:0: 'Yulang.Goal.GraphClosedCall.read_exact' depends on axioms: [propext]
+info: Goal/GraphClosedCall.lean:289:0: 'Yulang.Goal.GraphClosedCall.reduce_forward' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphClosedCall.lean:290:0: 'Yulang.Goal.GraphClosedCall.reduce_backward' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphClosedCall.lean:291:0: 'Yulang.Goal.GraphClosedCall.prepare_equisatisfiable' depends on axioms: [propext, Quot.sound]
+ℹ [59/126] Replayed Goal.GraphDomainClosure
+info: Goal/GraphDomainClosure.lean:310:0: 'Yulang.Goal.GraphDomainClosure.prepare_bound_count' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphDomainClosure.lean:311:0: 'Yulang.Goal.GraphDomainClosure.prepare_equisatisfiable' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphDomainClosure.lean:312:0: 'Yulang.Goal.GraphDomainClosure.demand_inheritance_edge' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [60/126] Replayed Goal.GraphNormalize
+info: Goal/GraphNormalize.lean:117:0: 'Yulang.Goal.GroundedPort.eliminate_signed_lower_domain' depends on axioms: [propext]
+info: Goal/GraphNormalize.lean:163:0: 'Yulang.Goal.GroundedPort.rewrite_ports_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:436:0: 'Yulang.Goal.GroundedPort.ground_first_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:734:0: (38, 21, 19, true)
+info: Goal/GraphNormalize.lean:737:0: 'Yulang.Goal.GroundedPort.groundToQuiescence_stops' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:738:0: 'Yulang.Goal.GroundedPort.groundToQuiescence_eq_counted' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:739:0: 'Yulang.Goal.GroundedPort.grounding_decreases' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:740:0: 'Yulang.Goal.GroundedPort.groundToQuiescence' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:741:0: 'Yulang.Goal.GroundedPort.grounding_full_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:1397:0: 'Yulang.Goal.GraphNormalize.relay_view_decreases' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:1522:0: 'Yulang.Goal.GraphNormalize.relay_within_measure_quiescent' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:1523:0: 'Yulang.Goal.GraphNormalize.saturateMeasured' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphNormalize.lean:1524:0: 'Yulang.Goal.GraphNormalize.saturate_measured_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:1525:0: 'Yulang.Goal.GraphNormalize.settle_measured_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:1859:0: '_private.Goal.GraphNormalize.0.Yulang.Goal.GraphNormalize.partition_grounded_keeps_measured' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphNormalize.lean:3269:0: '_private.Goal.GraphNormalize.0.Yulang.Goal.GraphNormalize.grounded_packet_preserves_verdict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphNormalize.lean:3270:0: '_private.Goal.GraphNormalize.0.Yulang.Goal.GraphNormalize.grounded_packet_decides_covered' depends on axioms: [propext,
+ Quot.sound]
+info: Goal/GraphNormalize.lean:3578:0: 'Yulang.Goal.GraphNormalize.output_grammar_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3649:0: 'Yulang.Goal.GraphNormalize.static_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3650:0: 'Yulang.Goal.GraphNormalize.view_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3651:0: 'Yulang.Goal.GraphNormalize.saturate_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3652:0: 'Yulang.Goal.GraphNormalize.settle_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3653:0: 'Yulang.Goal.GraphNormalize.finish_record_bridge_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3654:0: 'Yulang.Goal.GraphNormalize.working_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3655:0: 'Yulang.Goal.GraphNormalize.yes_has_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphNormalize.lean:3656:0: 'Yulang.Goal.GraphNormalize.no_has_no_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [61/126] Replayed Goal.FiniteTreeSaturation
+info: Goal/FiniteTreeSaturation.lean:1185:0: 'Yulang.Goal.FiniteTree.Saturation.decide' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTreeSaturation.lean:1186:0: 'Yulang.Goal.FiniteTree.Saturation.decide_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [62/126] Replayed Goal.FiniteTreeDecision
+info: Goal/FiniteTreeDecision.lean:2701:0: 'Yulang.Goal.FiniteTree.totalDecision' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteTreeDecision.lean:2702:0: 'Yulang.Goal.FiniteTree.totalDecision_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteTreeDecision.lean:2703:0: 'Yulang.Goal.FiniteTree.totalDecision_reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [63/126] Replayed Goal.LexicalWitness
+info: Goal/LexicalWitness.lean:1269:0: 'Yulang.Goal.LexicalWitness.exact_graph_covered' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/LexicalWitness.lean:1270:0: 'Yulang.Goal.LexicalWitness.exact_graph_defined' depends on axioms: [propext, Quot.sound]
+info: Goal/LexicalWitness.lean:1533:0: 'Yulang.Goal.LexicalWitness.joined_callable_same_folds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/LexicalWitness.lean:1534:0: 'Yulang.Goal.LexicalWitness.joined_callable_preserves_previous' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/LexicalWitness.lean:1535:0: 'Yulang.Goal.LexicalWitness.joined_callable_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/LexicalWitness.lean:2547:0: 'Yulang.Goal.FiniteTree.lexical_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/LexicalWitness.lean:2565:0: 'Yulang.Goal.LexicalWitness.runExact' depends on axioms: [propext, Quot.sound]
+info: Goal/LexicalWitness.lean:2566:0: 'Yulang.Goal.LexicalWitness.run_compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [86/126] Replayed Goal.MixedMonoRoutes
+info: Goal/MixedMonoRoutes.lean:278:0: 'Yulang.Goal.MixedMono.emitBounded' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:279:0: 'Yulang.Goal.MixedMono.runBounded_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:280:0: 'Yulang.Goal.MixedMono.emittedBounded_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1462:0: 'Yulang.Goal.MixedMono.Reemit.emit_map' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1495:0: 'Yulang.Goal.MixedMono.Reemit.read_exact' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1589:0: 'Yulang.Goal.MixedMono.frame_map_of_stability' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1789:0: 'Yulang.Goal.MixedMono.Cached.emit_reuses_exactly' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1960:0: 'Yulang.Goal.FiniteTree.mixed_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1961:0: 'Yulang.Goal.FiniteTree.mixed_bounded_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1988:0: 'Yulang.Goal.MixedMono.runLexicalMemoized' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedMonoRoutes.lean:1989:0: 'Yulang.Goal.MixedMono.runLexical_compile' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [99/126] Replayed Goal.MixedForm
+info: Goal/MixedForm.lean:462:0: 'Yulang.Goal.MixedMono.bounded_plain_has_packet' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedForm.lean:463:0: 'Yulang.Goal.MixedMono.bounded_plain_has_ground_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:512:0: 'Yulang.Goal.MixedMono.plainCheck' depends on axioms: [propext]
+info: Goal/MixedForm.lean:513:0: 'Yulang.Goal.MixedMono.inspectLexical' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedForm.lean:514:0: 'Yulang.Goal.MixedMono.inspectLexical_impossible' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1244:0: 'Yulang.Goal.PreparedScope.canonical_typing_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1245:0: 'Yulang.Goal.PreparedScope.canonical_plain' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1246:0: 'Yulang.Goal.PreparedScope.canonical_packet' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1247:0: 'Yulang.Goal.PreparedScope.canonical_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1248:0: 'Yulang.Goal.PreparedScope.inferCanonical' depends on axioms: [propext, Quot.sound]
+info: Goal/MixedForm.lean:1249:0: 'Yulang.Goal.PreparedScope.canonical_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1250:0: 'Yulang.Goal.PreparedScope.canonical_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/MixedForm.lean:1251:0: 'Yulang.Goal.PreparedScope.canonical_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [100/126] Replayed Goal.AliasRoutes
+info: Goal/AliasRoutes.lean:369:0: 'Yulang.Goal.AliasRoutes.certifiedLexical' depends on axioms: [propext, Quot.sound]
+info: Goal/AliasRoutes.lean:370:0: 'Yulang.Goal.AliasRoutes.certifiedLexical_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/AliasRoutes.lean:475:0: 'Yulang.Goal.AliasRoutes.sharedEligible' depends on axioms: [propext, Quot.sound]
+info: Goal/AliasRoutes.lean:476:0: 'Yulang.Goal.AliasRoutes.boundedEligible' depends on axioms: [propext, Quot.sound]
+info: Goal/AliasRoutes.lean:477:0: 'Yulang.Goal.AliasRoutes.certifiedLexicalUncapped' depends on axioms: [propext, Quot.sound]
+info: Goal/AliasRoutes.lean:478:0: 'Yulang.Goal.AliasRoutes.sharedEligible_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/AliasRoutes.lean:479:0: 'Yulang.Goal.AliasRoutes.boundedEligible_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/AliasRoutes.lean:480:0: 'Yulang.Goal.AliasRoutes.certifiedLexicalUncapped_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [104/126] Built Goal.LegacyInference (14s)
+info: Goal/LegacyInference.lean:2317:0: 'Yulang.Goal.Impl.inferLegacyUncapped' depends on axioms: [propext, Quot.sound]
+info: Goal/LegacyInference.lean:2318:0: '_private.Goal.LegacyInference.0.Yulang.Goal.Impl.inferLegacy_ready' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/LegacyInference.lean:2319:0: 'Yulang.Goal.Impl.inferLegacyUncapped_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/LegacyInference.lean:2329:0: 'Yulang.Goal.Impl.inferLegacyUncapped_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [105/126] Built Goal.Impl (657ms)
+info: Goal/Impl.lean:148:0: 'Yulang.Goal.Impl.FieldFusion.validate_one_packet' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:225:0: 'Yulang.Goal.Impl.FieldFusion.inferLegacyFields' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:226:0: 'Yulang.Goal.Impl.FieldFusion.inferLegacyFields_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:315:0: 'Yulang.Goal.Impl.returned_packet_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:316:0: 'Yulang.Goal.Impl.returned_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:318:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:319:0: 'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:320:0: 'Yulang.Goal.Impl.complete_infer' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:321:0: 'Yulang.Goal.Impl.principal_infer' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [106/126] Built Goal.Main (411ms)
+✔ [107/126] Built Goal.IntroPrincipal (488ms)
+✔ [108/126] Built Goal.MixedFormRuntime (470ms)
+ℹ [109/126] Built Goal.Smoke (1.6s)
+info: Goal/Smoke.lean:79:0: "ok"
+info: Goal/Smoke.lean:80:0: "ok"
+info: Goal/Smoke.lean:81:0: "ok"
+info: Goal/Smoke.lean:84:0: "untypable"
+ℹ [110/126] Built Goal.ExecutableAuditC711 (1.2s)
+info: Goal/ExecutableAuditC711.lean:16:0: executable audit: Yulang.Goal.Impl.infer clean; axioms [propext, Quot.sound]
+info: Goal/ExecutableAuditC711.lean:16:0: executable audit: Yulang.Goal.ProjectionGraph.propose clean; axioms [propext]
+info: Goal/ExecutableAuditC711.lean:33:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+info: Goal/ExecutableAuditC711.lean:34:0: 'Yulang.Goal.main' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [111/126] Built Goal.ApplyPrincipal (5.3s)
+info: Goal/ApplyPrincipal.lean:509:0: 'Yulang.Goal.ApplyPrincipal.complete_mixed_lambda_on_output_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:542:0: 'Yulang.Goal.ApplyPrincipal.admitted_written_language_succeeds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:543:0: 'Yulang.Goal.ApplyPrincipal.complete_mixed_lambda_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:777:0: 'Yulang.Goal.ApplyPrincipal.complete_port_spine_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ApplyPrincipal.lean:951:0: 'Yulang.Goal.ApplyPrincipal.complete_repeated_record_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:2355:0: 'Yulang.Goal.ApplyPrincipal.complete_projected_open_data_along' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:2407:0: 'Yulang.Goal.ApplyPrincipal.complete_projected_open_arrow_along' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:2419:0: 'Yulang.Goal.ApplyPrincipal.complete_projected_open_data' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ApplyPrincipal.lean:2569:0: 'Yulang.Goal.ApplyPrincipal.complete_live_projected_open_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:2762:0: 'Yulang.Goal.ApplyPrincipal.complete_called_projected_data_arrow' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:2763:0: 'Yulang.Goal.ApplyPrincipal.complete_called_projected_open_arrow' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:2778:0: 'Yulang.Goal.ApplyPrincipal.complete_allocated_port_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ApplyPrincipal.lean:2815:0: 'Yulang.Goal.ApplyPrincipal.complete_planned_allocated_port_tree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:3027:0: 'Yulang.Goal.ApplyPrincipal.complete_allocated_nominal_case' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ApplyPrincipal.lean:3072:0: 'Yulang.Goal.ApplyPrincipal.complete_mixed_planned_default_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:3134:0: 'Yulang.Goal.ApplyPrincipal.complete_planned_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/ApplyPrincipal.lean:3181:0: 'Yulang.Goal.ApplyPrincipal.complete_value_let_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:3938:0: 'Yulang.Goal.ApplyPrincipal.complete_common_mixed_planned_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/ApplyPrincipal.lean:3950:0: 'Yulang.Goal.ApplyPrincipal.complete_all_lambdas' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [112/126] Built Goal.TaggedCaseChecksC709 (539ms)
+ℹ [113/126] Built Goal.DemandContainmentChecksC711 (1.2s)
+info: Goal/DemandContainmentChecksC711.lean:87:0: 'Yulang.Goal.DemandContainmentChecksC711.nested_call_is_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/DemandContainmentChecksC711.lean:88:0: 'Yulang.Goal.DemandContainmentChecksC711.reverse_order_is_false' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/DemandContainmentChecksC711.lean:89:0: 'Yulang.Goal.DemandContainmentChecksC711.packet_has_an_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+✔ [114/126] Built Goal.ChecksC705 (1.3s)
+ℹ [115/126] Built Goal.SharedSourceChecksC711 (3.7s)
+info: Goal/SharedSourceChecksC711.lean:216:0: 'Yulang.Goal.SharedSourceChecksC711.joined_call_emission_covers_public_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:217:0: 'Yulang.Goal.SharedSourceChecksC711.formal_emission_covers_public_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:218:0: 'Yulang.Goal.SharedSourceChecksC711.joined_call_emission_retains_packet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:261:0: 'Yulang.Goal.SharedSourceChecksC711.checked_emission_reaches_public_lambda_unbounded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:262:0: 'Yulang.Goal.SharedSourceChecksC711.checked_source_return_covers_unbounded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:264:0: 'Yulang.Goal.SharedSourceChecksC711.checked_emission_reaches_public_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:265:0: 'Yulang.Goal.SharedSourceChecksC711.checked_source_return_covers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:267:0: 'Yulang.Goal.SharedSourceChecksC711.every_double_read_is_typed' depends on axioms: [propext, Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:353:0: 'Yulang.Goal.GraphRuntimeC712.complete_output_graph_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:366:0: 'Yulang.Goal.GraphRuntimeC712.accepted_raw_reaches_infer' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/SharedSourceChecksC711.lean:367:0: 'Yulang.Goal.GraphRuntimeC712.rejected_raw_has_no_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [116/126] Built Goal.CaseArgumentChecksC711 (399ms)
+info: Goal/CaseArgumentChecksC711.lean:87:0: 'Yulang.Goal.CaseArgumentChecksC711.original_call_is_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/CaseArgumentChecksC711.lean:88:0: 'Yulang.Goal.CaseArgumentChecksC711.emitted_call_has_shared_witness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [117/126] Built Goal.GraphPlannedRuntimeC712 (421ms)
+info: Goal/GraphPlannedRuntimeC712.lean:103:0: 'Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphPlannedRuntimeC712.lean:104:0: 'Yulang.Goal.GraphPlannedRuntimeC712.complete_planned_defaults' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphPlannedRuntimeC712.lean:105:0: 'Yulang.Goal.GraphPlannedRuntimeC712.original_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphPlannedRuntimeC712.lean:106:0: 'Yulang.Goal.GraphPlannedRuntimeC712.actual_original_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [118/126] Built Goal.GraphValueRuntimeC712 (367ms)
+info: Goal/GraphValueRuntimeC712.lean:32:0: 'Yulang.Goal.BoundedValueLet.emitted_value_has_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphValueRuntimeC712.lean:33:0: 'Yulang.Goal.GraphValueRuntimeC712.complete_bounded_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [119/126] Built Goal.GraphValueChecksC712 (500ms)
+info: Goal/GraphValueChecksC712.lean:72:0: 'Yulang.Goal.GraphValueChecksC712.fresh_reads_are_independently_typed' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphValueChecksC712.lean:73:0: 'Yulang.Goal.GraphValueChecksC712.actual_value_let_covers_both' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphValueChecksC712.lean:109:0: 'Yulang.Goal.GraphValueChecksC712.valueCase_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphValueChecksC712.lean:110:0: 'Yulang.Goal.GraphValueChecksC712.actual_value_case_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphValueChecksC712.lean:111:0: 'Yulang.Goal.GraphValueChecksC712.actual_value_case_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [120/126] Built Goal.FiniteGraphChecksC711 (1.7s)
+info: Goal/FiniteGraphChecksC711.lean:49:0: 'Yulang.Goal.FiniteGraphChecksC711.chooses_join_through_cycle' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphChecksC711.lean:50:0: 'Yulang.Goal.FiniteGraphChecksC711.atom_ceiling_has_no_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphChecksC711.lean:51:0: 'Yulang.Goal.FiniteGraphChecksC711.demand_has_no_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphChecksC711.lean:103:0: 'Yulang.Goal.ClosedRecordCycles.branching_cycle_has_model' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/FiniteGraphChecksC711.lean:104:0: 'Yulang.Goal.ClosedRecordCycles.branching_cycle_finite_obstruction' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/FiniteGraphChecksC711.lean:105:0: 'Yulang.Goal.ClosedRecordCycles.branching_cycle_normalized_decision' depends on axioms: [propext, Quot.sound]
+info: Goal/FiniteGraphChecksC711.lean:106:0: 'Yulang.Goal.ClosedRecordCycles.coincident_labels_do_not_split_payload' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [121/126] Built Goal.GraphCompletenessC711 (724ms)
+info: Goal/GraphCompletenessC711.lean:62:0: 'Yulang.Goal.GraphCompletenessC711.graph_fragment_search_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/GraphCompletenessC711.lean:63:0: 'Yulang.Goal.GraphCompletenessC711.complete_graph_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/GraphCompletenessC711.lean:64:0: 'Yulang.Goal.GraphCompletenessC711.complete_prepared_graph_lambda' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [122/126] Built Goal.JoinedProjectionChecksC711 (811ms)
+info: Goal/JoinedProjectionChecksC711.lean:36:0: 'Yulang.Goal.JoinedProjectionChecksC711.typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [123/126] Built Goal.JoinedCallableChecksC712 (859ms)
+info: Goal/JoinedCallableChecksC712.lean:66:0: some (19, 10)
+info: Goal/JoinedCallableChecksC712.lean:67:0: 'Yulang.Goal.JoinedCallableChecksC712.independent_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/JoinedCallableChecksC712.lean:103:0: 'Yulang.Goal.JoinedCallableChecksC712.independent_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/JoinedCallableChecksC712.lean:104:0: 'Yulang.Goal.JoinedCallableChecksC712.actual_return_sound_and_covers' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: Goal/JoinedCallableChecksC712.lean:105:0: 'Yulang.Goal.LexicalWitness.joined_callable_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [124/126] Built Goal.RigidJoinChecksC712 (875ms)
+info: Goal/RigidJoinChecksC712.lean:79:0: 'Yulang.Goal.RigidJoinChecksC712.typed_two_rigid_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/RigidJoinChecksC712.lean:80:0: 'Yulang.Goal.LexicalWitness.joined_callable_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [125/126] Built Goal.JoinedRecordChecksC712 (853ms)
+info: Goal/JoinedRecordChecksC712.lean:52:0: 'Yulang.Goal.JoinedRecordChecksC712.actual_source_typed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/JoinedRecordChecksC712.lean:53:0: 'Yulang.Goal.LexicalWitness.joined_record_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [126/126] Built Goal.GraphArrowDomainChecksC712 (755ms)
+info: Goal/GraphArrowDomainChecksC712.lean:48:0: 'Yulang.Goal.GraphArrowDomainChecksC712.symbolic_record_domain_has_model' depends on axioms: [propext, Quot.sound]
+info: Goal/GraphArrowDomainChecksC712.lean:49:0: 'Yulang.Goal.GraphArrowDomainChecksC712.rigid_mismatch_has_no_model' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Build completed successfully (126 jobs).
+
+===== Strict public full-result equality and exact packet =====
+
+--- AuditStageD.lean ---
+import Goal.Main
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+
+/-- Independent check on the full public result, not merely its status. -/
+theorem c781_public_scheme_eq_previous (env : Env) (e : Expr) :
+    Impl.infer env e =
+      match Impl.inferLegacy env e with
+      | .ok s => .ok s
+      | .error _ => PreparedScope.inferCanonical env e := by
+  simp only [Impl.infer,Impl.FieldFusion.inferLegacyFields_eq,Impl.inferLegacyUncapped_eq] <;> rfl
+
+#print axioms c781_public_scheme_eq_previous
+#print axioms main
+#print axioms Impl.infer
+#print axioms Impl.inferLegacyUncapped
+#print axioms Impl.inferLegacyUncapped_eq
+#print axioms Impl.inferBaseUncapped
+#print axioms AliasRoutes.sharedEligible
+#print axioms AliasRoutes.boundedEligible
+#print axioms FiniteTree.totalDecision
+#print axioms Impl.FieldFusion.validate_one_packet
+#print axioms Impl.FieldFusion.inferLegacyFields
+#print axioms Impl.FieldFusion.inferLegacyFields_eq
+#print axioms Impl.returned_packet_eligible
+#print axioms Impl.returned_packet_exact
+
+--- AuditStageD-stage-d.exit ---
+0
+
+--- AuditStageD-stage-d.log ---
+'c781_public_scheme_eq_previous' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferLegacyUncapped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferLegacyUncapped_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.inferBaseUncapped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.AliasRoutes.sharedEligible' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.AliasRoutes.boundedEligible' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteTree.totalDecision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.FieldFusion.validate_one_packet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.FieldFusion.inferLegacyFields' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.FieldFusion.inferLegacyFields_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.returned_packet_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.returned_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== Clean kernel replay and additional compatibility groups (scope and limits) =====
+
+--- final-compat-timeline.txt ---
+2026-12-12T04:58:03+00:00 start stage-d-fresh-kernel
+2026-12-12T05:00:15+00:00 end stage-d-fresh-kernel exit=0
+2026-12-12T05:00:15+00:00 start stage-d-compat-a
+2026-12-12T05:00:25+00:00 end stage-d-compat-a exit=0
+2026-12-12T05:00:25+00:00 start stage-d-graph-focused
+2026-12-12T05:05:25+00:00 end stage-d-graph-focused exit=124
+
+--- c781-compat-scope.txt ---
+Published T30 candidate (source 9d937440f5eefcbfdd1630e79a610a54b1caa76e):
+- Exact 186-source overlay cold copied with zero .lake files. Independent focused build: 109 jobs, exit 0, followed by trust=0 warnings-as-errors check of AuditStageD, exit 0.
+- Lean 4.35.0 lake env leanchecker --fresh Goal.Main, exit 0. This rechecks imported declarations with Lean's kernel, not an independent kernel or hosted CI.
+- Target including GraphArrowDomainChecksC712: 126 jobs, exit 0. The existing diagnostic's rfl proof was replaced with a direct concrete assignment of an identical arrow domain and output slots; the statement and graph solver were unchanged.
+- Compatibility group A (16 historical focused targets, source reuse, constructors, aliases, data, and record checks): 127 jobs, exit 0.
+- Broader historical group (including GraphClosedCallChecksC712, ProjectedFormalChecksC712, RigidJoinChecksC712) did not complete within a 300 second limit, exit 124. The earlier T15 optional long replay also did not finish (280 seconds). These groups and full default Goal are not marked as verified.
+Build completed successfully (109 jobs).
+The independent reproducibility run on the cache-free pinned T30 source re-evaluated all 2,818 inputs and matched the current-stage rows, scheme records, and no-emission records byte for byte.
+
+===== Cold pinned source build and independent import checks =====
+
+--- c781-t30-cold-build.exit ---
+0
+
+--- c781-t30-cold-audit.exit ---
+0
+
+--- c781-t30-cold-audit.log ---
+'c781_public_scheme_eq_previous' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferLegacyUncapped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.inferLegacyUncapped_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.inferBaseUncapped' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.AliasRoutes.sharedEligible' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.AliasRoutes.boundedEligible' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.FiniteTree.totalDecision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.FieldFusion.validate_one_packet' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.FieldFusion.inferLegacyFields' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.FieldFusion.inferLegacyFields_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.returned_packet_eligible' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.returned_packet_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+===== Reproducible dependency/numeric scan =====
+
+--- NumericAuditC781.lean ---
+import Goal.Impl
+import Lean
+
+/- Run from goal/:
+   lake env lean -j 1 --trust=0 -DwarningAsError=true NumericAudit773.lean > numeric-raw.tsv
+   Keep the GOALDEF, NAT, and CALL lines. NAT includes literal 0 and 1 and
+   generated matches, unlike the earlier thresholded scan. The closure
+   follows executable Core definitions, not proofs or external library
+   bodies; Goal declarations appearing in type annotations are included
+   conservatively. -/
+
+open Lean
+set_option maxRecDepth 22000
+set_option maxHeartbeats 140000000
+set_option autoImplicit false
+set_option warningAsError true
+
+private partial def allConstants : Expr → NameSet → NameSet
+  | .const n _, set => set.insert n
+  | .app a b, set => allConstants b (allConstants a set)
+  | .lam _ a b _, set | .forallE _ a b _, set => allConstants b (allConstants a set)
+  | .letE _ a b c _, set => allConstants c (allConstants b (allConstants a set))
+  | .mdata _ x,set | .proj _ _ x,set => allConstants x set
+  | _,set => set
+
+private partial def closure (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | f :: rest =>
+    if seen.contains f || !(f.toString.contains "Yulang.Goal") then closure env rest seen
+    else
+      let more := match env.find? f with
+        | some (.defnInfo d) => (allConstants d.value {}).toList
+        | _ => []
+      closure env (more ++ rest) (seen.insert f)
+
+private def splitParts (s : String) : List String := s.splitOn "."
+
+private def compilerHelper (name : Name) : Bool :=
+  let n := name.toString
+  (splitParts n).any (fun p => p.startsWith "match_" || p.startsWith "_sparseCasesOn_" ||
+    p == "ctorIdx" || p == "ctorElim" || p == "ctorElimType" || p.startsWith "match_on_" ||
+    p.startsWith "noConfusion" || p == "elim" ||
+    p == "brecOn" || p == "casesOn" || p == "_eq_1" || p == "_eq_2")
+
+private def classificationKey (n : Name) : String :=
+  if compilerHelper n then "compiler" else "definition"
+
+/- Category c is by reviewed source site, not an arbitrary integer size.
+   Review the printed REVIEW lines on every run: decide whether a new
+   literal under a limit-taking or comparison operator is an actual cutoff.
+   No claim that arbitrary semantic incompleteness is syntactically decidable. -/
+private def literalCategory (name : Name) (context : String) : String :=
+  let text := name.toString
+  if text.endsWith ".GroundHorizon.uncertifiedDepths" then "c"
+  else if compilerHelper name then "b"
+  else if ["HAdd.hAdd","HSub.hSub","HMul.hMul","HDiv.hDiv","Max.max","Nat.below"].contains context then "a"
+  else "b"
+
+private def reviewContext (name : Name) (n : Nat) (context : String) : Bool :=
+  !compilerHelper name && !context.startsWith "instOfNat" &&
+    (n ≥ 3 || ["LE.le","LT.lt","GE.ge","Nat.decLe","Nat.decLt","Nat.ble","List.take","Array.extract",
+      "Min.min","List.range","List.replicate","List.cons","HDiv.hDiv","HMod.hMod"].contains context ||
+      context.contains "fuel" || context.contains "budget" || context.contains "cutoff" ||
+      context.contains "ounded" || context.contains "horizon" )
+
+private def histogram (xs : List Nat) : String :=
+  let distinct := xs.mergeSort (fun a b => a ≤ b) |>.eraseDups
+  String.intercalate "," (distinct.map fun x => s!"{x}:{(xs.filter (· == x)).length}")
+
+private def operator (e : Expr) (outer : String) : String :=
+  match e.getAppFn with
+  | .const name _ =>
+    let token := name.toString
+    if token.startsWith "OfNat." || token.startsWith "Nat.instOfNat" then outer else token
+  | .lam name _ _ _ => "lambda:" ++ name.toString
+  | .bvar _ => "bound-application"
+  | _ => outer
+
+private partial def numericTree (e : Expr) (path context : String) (out : Array (Nat × String × String)) :
+    Array (Nat × String × String) :=
+  match e with
+  | .lit (.natVal n) => out.push (n,path,context)
+  | .app a b => numericTree b (path ++ "a") (operator a context)
+      (numericTree a (path ++ "f") context out)
+  | .lam _ a b _ | .forallE _ a b _ =>
+    numericTree b (path ++ "b") context (numericTree a (path ++ "t") "binder-type" out)
+  | .letE n a b c _ =>
+    numericTree c (path ++ "b") context
+      (numericTree b (path ++ "v") ("let:" ++ n.toString)
+        (numericTree a (path ++ "t") "let-type" out))
+  | .mdata _ x | .proj _ _ x => numericTree x (path ++ "p") context out
+  | _ => out
+
+elab "#auditYulangNumerics" : command => do
+  let env ← getEnv
+  let reachable := closure env ["Yulang.Goal.Impl.infer".toName] {}
+  let names := reachable.toList.mergeSort (fun a b => a.toString ≤ b.toString)
+  let mut lines : Array String := #[s!"CLOSURE\t{names.length}"]
+  for name in names do
+    match env.find? name with
+    | some (.defnInfo d) =>
+      let nums := numericTree d.value "" "body" #[]
+      lines := lines.push s!"GOALDEF\t{name}\t{classificationKey name}\t{nums.size}"
+      for (n,path,ctx) in nums do
+        let label := literalCategory name ctx
+        lines := lines.push s!"NAT\t{name}\t{classificationKey name}\t{n}\t{path}\t{ctx}\t{label}"
+        if reviewContext name n ctx then
+          lines := lines.push s!"REVIEW\t{name}\t{n}\t{path}\t{ctx}\t{label}"
+      for label in ["a","b","c"] do
+        let inside := nums.toList.filterMap (fun (n,_,ctx) =>
+          if literalCategory name ctx == label then some n else none)
+        if !inside.isEmpty then
+          lines := lines.push s!"LEDGER\t{name}\t{label}\t{inside.length}\t{histogram inside}"
+      for callee in (allConstants d.value {}).toList.mergeSort (fun a b => a.toString ≤ b.toString) do
+        if reachable.contains callee then
+          lines := lines.push s!"CALL\t{name}\t{callee}"
+    | _ => pure ()
+  liftM <| IO.println (String.intercalate "\n" lines.toList)
+
+#auditYulangNumerics
+
+--- numeric-group.py ---
+from pathlib import Path
+from collections import Counter
+import sys
+raw=Path(sys.argv[1]); out=Path(sys.argv[2])
+s=raw.read_text()
+def selected(k):
+    return [line.split('\t')[1:] for line in s.splitlines() if line.startswith(k+'\t')]
+assert not any('error:' in ln for ln in s.splitlines())
+closures,defs,nums,ledgers=map(selected,['CLOSURE','GOALDEF','NAT','LEDGER'])
+counts=Counter(ln[-1] for ln in nums)
+assert counts==Counter({cat:sum(int(amount) for _,c,amount,_ in ledgers if c==cat) for cat in counts})
+assert sum(counts.values())==sum(int(ln[-1]) for ln in defs)
+out.write_text("definition\tcategory\traw_literal_occurrences\thistogram_value:count\n"+'\n'.join('\t'.join(l) for l in ledgers)+'\n')
+print(f"closure={closures[0][0]} definitions={len(defs)} groups={len(ledgers)} raw={len(nums)} cats={dict(sorted(counts.items()))}")
+print("c declarations:",', '.join(sorted(set(x[0] for x in nums if x[-1]=='c'))))
+
+--- c781-d-numeric-summary.txt ---
+closure=2930 definitions=2250 groups=857 raw=16222 cats={'a': 381, 'b': 15841}
+c declarations: 
+
+--- ReachAuditC781.lean ---
+import Goal.Impl
+import Lean
+
+/- Run from goal/:
+   lake env lean -j 1 --trust=0 -DwarningAsError=true NumericAudit773.lean > numeric-raw.tsv
+   Keep the GOALDEF, NAT, and CALL lines. NAT includes literal 0 and 1 and
+   generated matches, unlike the earlier thresholded scan. The closure
+   follows executable Core definitions, not proofs or external library
+   bodies; Goal declarations appearing in type annotations are included
+   conservatively. -/
+
+open Lean
+set_option maxRecDepth 22000
+set_option maxHeartbeats 140000000
+set_option autoImplicit false
+set_option warningAsError true
+
+private partial def allConstants : Expr → NameSet → NameSet
+  | .const n _, set => set.insert n
+  | .app a b, set => allConstants b (allConstants a set)
+  | .lam _ a b _, set | .forallE _ a b _, set => allConstants b (allConstants a set)
+  | .letE _ a b c _, set => allConstants c (allConstants b (allConstants a set))
+  | .mdata _ x,set | .proj _ _ x,set => allConstants x set
+  | _,set => set
+
+private partial def closure (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | f :: rest =>
+    if seen.contains f || !(f.toString.contains "Yulang.Goal") then closure env rest seen
+    else
+      let more := match env.find? f with
+        | some (.defnInfo d) => (allConstants d.value {}).toList
+        | _ => []
+      closure env (more ++ rest) (seen.insert f)
+
+private def splitParts (s : String) : List String := s.splitOn "."
+
+private def compilerHelper (name : Name) : Bool :=
+  let n := name.toString
+  (splitParts n).any (fun p => p.startsWith "match_" || p.startsWith "_sparseCasesOn_" ||
+    p == "ctorIdx" || p == "ctorElim" || p == "ctorElimType" || p.startsWith "match_on_" ||
+    p.startsWith "noConfusion" || p == "elim" ||
+    p == "brecOn" || p == "casesOn" || p == "_eq_1" || p == "_eq_2")
+
+private def classificationKey (n : Name) : String :=
+  if compilerHelper n then "compiler" else "definition"
+
+/- Category c is by reviewed source site, not an arbitrary integer size.
+   Review the printed REVIEW lines on every run: decide whether a new
+   literal under a limit-taking or comparison operator is an actual cutoff.
+   No claim that arbitrary semantic incompleteness is syntactically decidable. -/
+private def literalCategory (name : Name) (context : String) : String :=
+  let text := name.toString
+  if text.endsWith ".GroundHorizon.uncertifiedDepths" then "c"
+  else if compilerHelper name then "b"
+  else if ["HAdd.hAdd","HSub.hSub","HMul.hMul","HDiv.hDiv","Max.max","Nat.below"].contains context then "a"
+  else "b"
+
+private def reviewContext (name : Name) (n : Nat) (context : String) : Bool :=
+  !compilerHelper name && !context.startsWith "instOfNat" &&
+    (n ≥ 3 || ["LE.le","LT.lt","GE.ge","Nat.decLe","Nat.decLt","Nat.ble","List.take","Array.extract",
+      "Min.min","List.range","List.replicate","List.cons","HDiv.hDiv","HMod.hMod"].contains context ||
+      context.contains "fuel" || context.contains "budget" || context.contains "cutoff" ||
+      context.contains "ounded" || context.contains "horizon" )
+
+private def histogram (xs : List Nat) : String :=
+  let distinct := xs.mergeSort (fun a b => a ≤ b) |>.eraseDups
+  String.intercalate "," (distinct.map fun x => s!"{x}:{(xs.filter (· == x)).length}")
+
+private def operator (e : Expr) (outer : String) : String :=
+  match e.getAppFn with
+  | .const name _ =>
+    let token := name.toString
+    if token.startsWith "OfNat." || token.startsWith "Nat.instOfNat" then outer else token
+  | .lam name _ _ _ => "lambda:" ++ name.toString
+  | .bvar _ => "bound-application"
+  | _ => outer
+
+private partial def numericTree (e : Expr) (path context : String) (out : Array (Nat × String × String)) :
+    Array (Nat × String × String) :=
+  match e with
+  | .lit (.natVal n) => out.push (n,path,context)
+  | .app a b => numericTree b (path ++ "a") (operator a context)
+      (numericTree a (path ++ "f") context out)
+  | .lam _ a b _ | .forallE _ a b _ =>
+    numericTree b (path ++ "b") context (numericTree a (path ++ "t") "binder-type" out)
+  | .letE n a b c _ =>
+    numericTree c (path ++ "b") context
+      (numericTree b (path ++ "v") ("let:" ++ n.toString)
+        (numericTree a (path ++ "t") "let-type" out))
+  | .mdata _ x | .proj _ _ x => numericTree x (path ++ "p") context out
+  | _ => out
+
+elab "#auditC781Roots" : command => do
+  let env ← getEnv
+  let roots := ["Yulang.Goal.Impl.infer","Yulang.Goal.Impl.inferLegacy",
+    "Yulang.Goal.Impl.inferLegacyUncapped","Yulang.Goal.Impl.inferBaseUncapped",
+    "Yulang.Goal.AliasRoutes.sharedEligible","Yulang.Goal.AliasRoutes.boundedEligible",
+    "Yulang.Goal.PreparedScope.inferCanonical"]
+  for root in roots do
+    let ns := closure env [root.toName] {}
+    let cut := ns.toList.filter (fun n => n.toString.endsWith "uncertifiedDepths")
+    liftM <| IO.println s!"ROOT\t{root}\t{ns.toList.length}\t{cut.length}"
+
+#auditC781Roots
+
+--- ReachAuditC781-stage-d.log ---
+ROOT	Yulang.Goal.Impl.infer	2930	0
+ROOT	Yulang.Goal.Impl.inferLegacy	4241	1
+ROOT	Yulang.Goal.Impl.inferLegacyUncapped	2913	0
+ROOT	Yulang.Goal.Impl.inferBaseUncapped	2761	0
+ROOT	Yulang.Goal.AliasRoutes.sharedEligible	2623	0
+ROOT	Yulang.Goal.AliasRoutes.boundedEligible	2640	0
+ROOT	Yulang.Goal.PreparedScope.inferCanonical	2646	0
+
+===== Compiler replacement-aware closure =====
+
+--- CompilerReachC781.lean ---
+import Goal.Impl
+import Lean
+
+/- Run from goal/:
+   lake env lean -j 1 --trust=0 -DwarningAsError=true NumericAudit773.lean > numeric-raw.tsv
+   Keep the GOALDEF, NAT, and CALL lines. NAT includes literal 0 and 1 and
+   generated matches, unlike the earlier thresholded scan. The closure
+   follows executable Core definitions, not proofs or external library
+   bodies; Goal declarations appearing in type annotations are included
+   conservatively. -/
+
+open Lean
+set_option maxRecDepth 22000
+set_option maxHeartbeats 140000000
+set_option autoImplicit false
+set_option warningAsError true
+
+private partial def allConstants : Expr → NameSet → NameSet
+  | .const n _, set => set.insert n
+  | .app a b, set => allConstants b (allConstants a set)
+  | .lam _ a b _, set | .forallE _ a b _, set => allConstants b (allConstants a set)
+  | .letE _ a b c _, set => allConstants c (allConstants b (allConstants a set))
+  | .mdata _ x,set | .proj _ _ x,set => allConstants x set
+  | _,set => set
+
+
+/- This closure takes both the source definition and any current compiler
+   replacement; it is an over-approximation, not an extraction of machine
+   code. It includes standard-library definitions if present, but does not
+   assume an opaque external symbol is analyzed. -/
+private def compilerEdges (env : Environment) (f : Name) : List (Name × String) :=
+  let rewrite := ((Compiler.CSimp.ext.getState env).map.find? f).map
+    (fun x => (x.toDeclName,"csimp"))
+  let imp := (Compiler.getImplementedBy? env f).map (fun to => (to,"implemented_by"))
+  rewrite.toList ++ imp.toList
+
+private partial def compilerClosure (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | f :: rest =>
+    if seen.contains f then compilerClosure env rest seen
+    else
+      let more := match env.find? f with
+        | some (.defnInfo d) => (allConstants d.value {}).toList
+        | some (.opaqueInfo d) => (allConstants d.value {}).toList
+        | _ => []
+      compilerClosure env ((compilerEdges env f).map Prod.fst ++ more ++ rest) (seen.insert f)
+
+elab "#auditCompilerRoutes" : command => do
+  let env ← getEnv
+  let roots := ["Yulang.Goal.Impl.infer", "Yulang.Goal.Impl.inferLegacy",
+    "Yulang.Goal.Impl.inferLegacyUncapped", "Yulang.Goal.PreparedScope.inferCanonical"]
+  for root in roots do
+    let ns := (compilerClosure env [root.toName] {}).toList
+    let project := ns.filter (fun n => n.toString.contains "Yulang.Goal")
+    let cut := ns.filter (fun n => n.toString.endsWith "uncertifiedDepths")
+    let edges := ns.flatMap (fun n => (compilerEdges env n).map (fun (t,k) => (n,t,k)))
+    let touched := edges.filter (fun (f,t,_) => f.toString.contains "Yulang.Goal" || t.toString.contains "Yulang.Goal")
+    liftM <| IO.println s!"ROOT-COMPILER\t{root}\t{ns.length}\t{project.length}\t{edges.length}\t{cut.length}"
+    for (f,to,k) in touched do
+      liftM <| IO.println s!"EDGE-COMPILER\t{root}\t{f}\t{to}\t{k}"
+    for n in cut do
+      liftM <| IO.println s!"CUT\t{root}\t{n}"
+
+#auditCompilerRoutes
+
+--- CompilerReachC781-stage-d.log ---
+ROOT-COMPILER	Yulang.Goal.Impl.infer	3833	2936	28	0
+EDGE-COMPILER	Yulang.Goal.Impl.infer	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsAlways	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsArray	csimp
+EDGE-COMPILER	Yulang.Goal.Impl.infer	Yulang.Goal.ConstraintLanguage.ResidualComponents.variables	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.ResidualComponents.variablesAcc	csimp
+ROOT-COMPILER	Yulang.Goal.Impl.inferLegacy	5451	4250	40	1
+EDGE-COMPILER	Yulang.Goal.Impl.inferLegacy	Yulang.Goal.LexicalWitness.run	Yulang.Goal.LexicalWitness.runExact	csimp
+EDGE-COMPILER	Yulang.Goal.Impl.inferLegacy	Yulang.Goal.MixedMono.runLexical	Yulang.Goal.MixedMono.runLexicalMemoized	csimp
+EDGE-COMPILER	Yulang.Goal.Impl.inferLegacy	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsAlways	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsArray	csimp
+EDGE-COMPILER	Yulang.Goal.Impl.inferLegacy	Yulang.Goal.ConstraintLanguage.ResidualComponents.variables	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.ResidualComponents.variablesAcc	csimp
+CUT	Yulang.Goal.Impl.inferLegacy	_private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.GroundHorizon.uncertifiedDepths
+ROOT-COMPILER	Yulang.Goal.Impl.inferLegacyUncapped	3816	2919	28	0
+EDGE-COMPILER	Yulang.Goal.Impl.inferLegacyUncapped	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsAlways	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsArray	csimp
+EDGE-COMPILER	Yulang.Goal.Impl.inferLegacyUncapped	Yulang.Goal.ConstraintLanguage.ResidualComponents.variables	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.ResidualComponents.variablesAcc	csimp
+ROOT-COMPILER	Yulang.Goal.PreparedScope.inferCanonical	3538	2652	28	0
+EDGE-COMPILER	Yulang.Goal.PreparedScope.inferCanonical	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsAlways	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.factorOriginsArray	csimp
+EDGE-COMPILER	Yulang.Goal.PreparedScope.inferCanonical	Yulang.Goal.ConstraintLanguage.ResidualComponents.variables	_private.Goal.FiniteTypeSyntax.0.Yulang.Goal.ConstraintLanguage.ResidualComponents.variablesAcc	csimp
+
+===== Generated C references and positive control =====
+
+--- c-reach-stage-d.py ---
+from collections import deque
+from pathlib import Path
+import re
+
+# Read only the project's generated C, not the linker, platform libraries,
+# startup initialization or indirect addresses supplied from outside it.
+symbols = r"(?:lp_goal_|l_|_init_lp_goal_|_init_l_)[A-Za-z0-9_]+"
+refs = re.compile(r"\b"+symbols+r"\b")
+quoted = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*.*?\*/|//[^\n]*',re.S)
+headers = re.compile(r"^[^\n;{}]*?\b(?P<name>"+symbols+r")\([^\n;{}]*\)\{",re.M)
+initializers = re.compile(r"^[^\n;{}]*?\b(?P<name>"+symbols+r")\s*=\s*(?P<rhs>[^;]*);",re.M)
+chunks = re.compile(r"[{}]")
+def blank(m):
+    return "".join("\n" if c=="\n" else " " for c in m.group())
+definition={}
+declared_in={}
+for path in sorted(Path("goal/.lake/build/ir/Goal").glob("*.c")):
+    src=quoted.sub(blank,path.read_text())
+    for item in initializers.finditer(src):
+        n=item.group("name")
+        if n not in definition:
+            definition[n]=refs.findall(item.group("rhs"))
+            declared_in[n]=path.name
+    for header in headers.finditer(src):
+        n=header.group("name")
+        depth=1
+        for brace in chunks.finditer(src,header.end()):
+            depth+=1 if brace.group()=="{" else -1
+            if depth==0:
+                break
+        if depth:
+            raise ValueError(f"unmatched braces in {path} {n}")
+        edges=refs.findall(src[header.end():brace.start()])
+        if n in definition:
+            raise ValueError(f"nonunique project definition: {n}")
+        definition[n]=edges
+        declared_in[n]=path.name
+print(f"project C input: {len(declared_in)} generated function bodies and symbol initializers")
+main="lp_goal_Yulang_Goal_Impl_infer"
+legacy="lp_goal_Yulang_Goal_Impl_inferLegacy"
+unbounded="lp_goal_Yulang_Goal_Impl_inferLegacyUncapped"
+for root in [main,legacy,unbounded]:
+    assert root in definition,root
+    pred={root:None}
+    fifo=deque([root])
+    while fifo:
+        now=fifo.popleft()
+        neighbors=definition.get(now,[]) + ["_init_"+now]
+        for ref in neighbors:
+            if ref in definition and ref not in pred:
+                pred[ref]=now
+                fifo.append(ref)
+    hits=sorted(n for n in pred if "uncertifiedDepths" in n or "chooseUncertified" in n)
+    print(f"C-ROOT {root} bodies={len(pred)} hits={len(hits)}")
+    if root in [main,unbounded]:
+        assert not hits
+    elif root==legacy:
+        assert hits, "positive control (old cap) was not seen"
+        tail=hits[0]
+        step=[tail]
+        while pred[tail]:
+            tail=pred[tail]
+            step.append(tail)
+        print("OLD-CAP-C-PATH", " -> ".join(step[::-1]))
+assert "lp_goal_Yulang_Goal_Impl_FieldFusion_inferLegacyFields" in definition[main], definition[main]
+assert legacy not in definition[main], definition[main]
+print("C-ROOT direct public callee is FieldFusion.inferLegacyFields")
+
+--- c-reach-stage-d.log ---
+project C input: 17743 generated function bodies and symbol initializers
+C-ROOT lp_goal_Yulang_Goal_Impl_infer bodies=2003 hits=0
+C-ROOT lp_goal_Yulang_Goal_Impl_inferLegacy bodies=3339 hits=2
+OLD-CAP-C-PATH lp_goal_Yulang_Goal_Impl_inferLegacy -> lp_goal_Yulang_Goal_Impl_select -> lp_goal_Yulang_Goal_LexicalWitness_hasWitness -> lp_goal_Yulang_Goal_LexicalWitness_inspect -> lp_goal___private_Goal_LexicalWitness_0__Yulang_Goal_LexicalWitness_legacyInspect -> lp_goal_Yulang_Goal_GraphNormalize_decision -> lp_goal___private_Goal_GraphNormalize_0__Yulang_Goal_GraphNormalize_measuredGroundedPacketDecision -> lp_goal___private_Goal_GraphNormalize_0__Yulang_Goal_GraphNormalize_measuredGroundedPacketDecision___closed__1 -> lp_goal___private_Goal_GraphNormalize_0__Yulang_Goal_GraphNormalize_measuredGroundedPacketDecision___closed__1_value -> lp_goal_Yulang_Goal_FiniteRecordNetwork_GroundHorizon_partitionInputWitnessWith___boxed -> lp_goal_Yulang_Goal_FiniteRecordNetwork_GroundHorizon_partitionInputWitnessWith -> lp_goal___private_Goal_FiniteGraphPacket_0__Yulang_Goal_FiniteRecordNetwork_GroundHorizon_componentSplit -> lp_goal___private_Goal_FiniteGraphPacket_0__Yulang_Goal_FiniteRecordNetwork_GroundHorizon_chooseComponents -> lp_goal_List_all___at___00__private_Goal_FiniteGraphPacket_0__Yulang_Goal_FiniteRecordNetwork_GroundHorizon_chooseComponents_spec__1 -> lp_goal___private_Goal_FiniteGraphPacket_0__Yulang_Goal_FiniteRecordNetwork_GroundHorizon_componentSolved -> lp_goal___private_Goal_FiniteGraphPacket_0__Yulang_Goal_FiniteRecordNetwork_GroundHorizon_chooseUncertified -> lp_goal_List_find_x3f___at___00__private_Goal_FiniteGraphPacket_0__Yulang_Goal_FiniteRecordNetwork_GroundHorizon_chooseUncertified_spec__0
+C-ROOT lp_goal_Yulang_Goal_Impl_inferLegacyUncapped bodies=1977 hits=0
+C-ROOT direct public callee is FieldFusion.inferLegacyFields
+
+===== Full 2818 frozen replay index and exact raw-return hashes =====
+
+--- replay-exact.sh ---
+#!/bin/bash
+set -euo pipefail
+root="${REPLAY_PARENT:?Set REPLAY_PARENT to the directory containing the checkout and toolchain}"
+p="$root/yulang-c781"
+a="$p/replay"
+tag="$1"
+[[ "$tag" =~ ^[a-zA-Z0-9.-]+$ ]]
+log="$a/replay-$tag"
+mkdir -p "$log"
+export PATH="$root/yulang-lean-4.35.0-verified/lean-4.35.0-linux/bin:$PATH"
+cd "$p/goal"
+test "$(git hash-object "$a/inputs.json")" = 9caf3c28af549654f11abaf659d528d41b3bdc7d
+test "$(sha256sum "$a/ExactReplay.lean" | cut -d' ' -f1)" = a8f9fa5048e11da7c94ba12c2d32979d193b212dea8cb8c33ca4eaf22bb197ea
+for i in 0 1 2 3 4; do
+ (
+   rc=0; timeout 240s nice -n 5 lake env lean -j1 --trust=0 -DwarningAsError=true --run "$a/ExactReplay.lean" "$a/inputs.json" "$i" >"$log/$i.log" 2>&1 || rc=$?
+   echo "$rc" >"$log/$i.exit"
+ ) &
+done
+wait
+for i in 0 1 2 3 4; do
+ test "$(cat "$log/$i.exit")" = 0 || { tail -15 "$log/$i.log"; exit 1; }
+done
+cat "$log"/{0,1,2,3,4}.log >"$log/full.log"
+grep '^ROW,' "$log/full.log" >"$log/rows.csv"
+grep '^RETURN,' "$log/full.log" >"$log/returns.csv"
+grep '^NO-EMISSION,' "$log/full.log" >"$log/noemission.csv"
+wc -l "$log/"*.csv
+(cd "$log"; sha256sum noemission.csv returns.csv rows.csv)
+
+--- stage-d-replay.log ---
+   198 <checkout>/replay/replay-stage-d/noemission.csv
+  2818 <checkout>/replay/replay-stage-d/returns.csv
+  2818 <checkout>/replay/replay-stage-d/rows.csv
+  5834 total
+edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d  noemission.csv
+ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4  returns.csv
+f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3  rows.csv
+
+--- c781-t30-cold-replay.exit ---
+0
+
+--- c781-t30-cold-replay.log ---
+   198 <checkout>/replay/replay-cold-t30/noemission.csv
+  2818 <checkout>/replay/replay-cold-t30/returns.csv
+  2818 <checkout>/replay/replay-cold-t30/rows.csv
+  5834 total
+edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d  noemission.csv
+ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4  returns.csv
+f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3  rows.csv
+
+===== Actual source tests, not generated isolated packets =====
+
+--- LegacyRealExamples.lean ---
+import Goal.Main
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 6000000
+
+namespace C781Real
+def empty : Env := ⟨[],[]⟩
+def enumEnv : Env := ⟨[],[⟨[[], [.int]]⟩]⟩
+
+def id : Expr := .lam (.var 0)
+def first : Expr := .lam (.field (.var 0) 7)
+def pack (value : Literal) : Expr := .record [(7,.lit value)]
+def fieldSource : Expr := .app id (pack (.int 17))
+def field : Expr := .field fieldSource 7
+
+def valueLet : Expr :=
+  .letE first (.record
+    [(0,.app (.var 0) (pack (.int 19))), (1,.app (.var 0) (pack (.bool true)))])
+
+def computedRhs : Expr := .app id first
+def sharedLet : Expr := .letE computedRhs (.app (.var 0) (pack (.unit)))
+
+def enumValue : Expr := .app id (.app (.ctor 0 1) (.lit (.int 41)))
+def symbolicEnum : Expr :=
+  .caseE enumValue
+    [(.ctor 0 0 0,.lit (.int 0)),(.ctor 0 1 1,.var 0)]
+
+private def shape (r : Except InferError Scheme) : Option (Nat × Nat) :=
+  match r with
+  | .error _ => none
+  | .ok s => some (s.parameters,s.bounds.length)
+
+private def probe (label : String) (env : Env) (source : Expr) :
+    String × Option (Nat × Nat) × Option (Nat × Nat) × Option (Nat × Nat) :=
+  (label, shape (Impl.inferBaseUncapped env source),
+      shape (Impl.inferLegacyUncapped env source), shape (Impl.infer env source))
+
+#eval probe "additional bounds for an indirect field" empty field
+#eval probe "captured bounded value used at Int and Bool" empty valueLet
+#eval probe "monomorphic sharing on computed let" empty sharedLet
+#eval probe "nominal attachment with payload" enumEnv symbolicEnum
+
+#guard (Impl.inferLegacyUncapped empty field).isOk
+#guard (Impl.inferLegacyUncapped empty valueLet).isOk
+#guard (Impl.inferLegacyUncapped empty sharedLet).isOk
+#guard (Impl.inferLegacyUncapped enumEnv symbolicEnum).isOk
+
+end C781Real
+
+--- LegacyRealExamples.log ---
+("additional bounds for an indirect field", none, some (4, 3), some (4, 3))
+("captured bounded value used at Int and Bool", none, some (8, 6), some (8, 6))
+("monomorphic sharing on computed let", none, some (8, 5), some (8, 5))
+("nominal attachment with payload", none, some (1, 3), some (1, 3))
+
+===== Deep actual field path under the top-level inference entry =====
+
+--- LegacyStressDepth.lean ---
+import Goal.Main
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 12000000
+namespace C781Depth
+def empty : Env := ⟨[],[]⟩
+def identity : Expr := .lam (.var 0)
+def layers : Nat → Expr
+  | 0 => .lit (.int 17)
+  | n+1 => .record [(n,layers n)]
+def readAll (n : Nat) (base : Expr) : Expr :=
+  (List.range n).reverse.foldl (fun e label => .field e label) base
+def project (n : Nat) : Expr := readAll n (.app identity (layers n))
+def unexpected (n : Nat) : Expr :=
+  .field (readAll n (.app identity (layers n))) (n+1)
+def projectionBounded (n : Nat) : Expr :=
+  .letE (.lam (readAll n (.var 0)))
+    (.record [(0,.app (.var 0) (layers n)), (1,.app (.var 0) (layers n))])
+private def packetShape : Except InferError Scheme → Option (Nat × Nat)
+  | .ok s => some (s.parameters,s.bounds.length)
+  | .error _ => none
+def report (args : List String) : IO Unit := do
+  let length := (args.head?.getD "1").toNat?.getD 1
+  let mode := args[1]?.getD "field"
+  let e := if mode == "field" then project length else
+    if mode == "bad" then unexpected length else projectionBounded length
+  let query := Impl.infer empty e
+  IO.println s!"{mode},{length},{repr (packetShape query)}"
+end C781Depth
+def main (args : List String) : IO Unit := C781Depth.report args
+
+--- public-d-field-128.time ---
+field,128,elapsed=8s,exit=0
+
+--- public-d-field-128.log ---
+field,128,some (131, 130)
+
+--- public-d-bad-128.time ---
+bad,128,elapsed=15s,exit=0
+
+--- public-d-bad-128.log ---
+bad,128,none
+
+Stage C (single-check fusion not yet applied): the positive and missing-field depth-128 runs each had test exit 124/124 after a 100s timeout; no Lean solver cutoff or general timing guarantee is inferred.
