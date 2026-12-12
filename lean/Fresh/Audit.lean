@@ -26,7 +26,7 @@ import Fresh.IntervalPairIncident
 import Fresh.IntervalPairDirect
 import Fresh.IntervalPairShallow
 import Fresh.IntervalPairQuery
-import Fresh.IntervalPairPathCost
+import Fresh.IntervalPairOutputSize
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
@@ -2033,6 +2033,10 @@ private def nested : Constraints := [(x,.arr (.atom .int) (box (.atom .bool)))]
 #guard project inv nested 0 [false,true] = some none
 #guard project inv nested 101 [] = some (some .any)
 
+#guard project plain (copies 3) 3 [true,false] = some (some (.arr .any .any))
+#guard project plain (copies 3) 3 [false,true,false] = some (some .any)
+#guard project plain (copies 3) 3 [false,true,false,true] = some none
+
 end Fresh.Interval.Rigid.Pair.Tests
 
 #print axioms Fresh.Interval.Compatible.downward
@@ -2142,6 +2146,10 @@ end Fresh.Interval.Rigid.Pair.Tests
 #print axioms Fresh.Interval.Rigid.Pair.path_exact
 #print axioms Fresh.Interval.Rigid.Pair.log_cost
 #print axioms Fresh.Interval.Rigid.Pair.path_cost
+#print axioms Fresh.Interval.Rigid.Pair.copies_sat
+#print axioms Fresh.Interval.Rigid.Pair.forced_tree
+#print axioms Fresh.Interval.Rigid.Pair.copies_size
+#print axioms Fresh.Interval.Rigid.Pair.forced_leaves
 #print axioms Fresh.Interval.Center.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_exact
