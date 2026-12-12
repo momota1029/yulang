@@ -8455,6 +8455,106 @@ private theorem principal (env : Env) (body : Expr) (s : Scheme)
 
 end LambdaPrefix
 
+namespace LambdaCapture
+
+/-- An outer signature is instantiated independently of the ignored
+argument. The body retains all original quantified names, including
+shared variables inside its constructor arguments. -/
+private def packet (s : Signature) : Scheme :=
+  ⟨s.parameters,[],.arrow .any (s.body.toTy .producer)⟩
+
+private def candidate (env : Env) : Expr → Option Scheme
+  | .var (i+1) => (env.locals[i]?).map packet
+  | _ => none
+
+private theorem candidate_exact {env : Env} {body : Expr} {result : Scheme}
+    (got : candidate env body = some result) :
+    ∃ i s, body = .var (i+1) ∧ env.locals[i]? = some s ∧ packet s = result := by
+  cases body <;> try contradiction
+  case var i =>
+    cases i with
+    | zero => contradiction
+    | succ k =>
+      obtain ⟨s,hit,eq⟩ := Option.map_eq_some_iff.mp got
+      exact ⟨k,s,rfl,hit,eq⟩
+
+private theorem outer_lookup (env : Env) (d : Demand) (i : Nat) (sig : Signature)
+    (hit : env.locals[i]? = some sig) :
+    (.parameter d :: env.locals.map Binding.signature)[i+1]? = some (.signature sig) := by
+  change (env.locals.map Binding.signature)[i]? = _
+  rw [List.getElem?_map,hit]
+  rfl
+
+private def SignatureRead (Γ : List Binding) (expr : Expr)
+    {p : Polarity} (target : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ i sig, expr = .var i → Γ[i]? = some (.signature sig) →
+      ∃ t, sig.Instance t ∧ Subtype t target
+
+private theorem away_from_read {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (no : ∀ i, e ≠ .var i) : SignatureRead Γ e t := by
+  cases p
+  · intro i _ eq
+    exact (no i eq).elim
+  · trivial
+
+private theorem sig_read_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) :
+    SignatureRead Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var mode ctx index b t hit seen _ =>
+    cases mode
+    · intro k sig same fromSig
+      cases same
+      have bindingEq : b = .signature sig := Option.some.inj (hit.symm.trans fromSig)
+      subst b
+      cases seen with
+      | signature inst => exact ⟨_,inst,subRefl _ inst.1⟩
+    · trivial
+  case subsume _ _ _ _ _ below ih =>
+    intro k sig same hit
+    obtain ⟨v,inst,weak⟩ := ih k sig same hit
+    exact ⟨v,inst,subTrans weak below⟩
+  all_goals apply away_from_read; intro _ impossible; contradiction
+
+private theorem signature_arrow_instance (s : Signature) (u : MonoTy)
+    (w : s.Instance u) : (packet s).Instance (.arrow .any u) := by
+  obtain ⟨valid,x,coh,_,rfl⟩ := w
+  exact ⟨⟨trivial,valid⟩,x,coh,(fun _ bad => by cases bad),rfl⟩
+
+private theorem from_arrow_instance (s : Signature) (t : MonoTy)
+    (w : (packet s).Instance t) : ∃ u, s.Instance u ∧ t = .arrow .any u := by
+  obtain ⟨valid,x,coh,_,rfl⟩ := w
+  exact ⟨_,⟨valid.2,x,coh,(fun _ bad => by cases bad),rfl⟩,rfl⟩
+
+private theorem sound (env : Env) (body : Expr) (s : Scheme)
+    (h : candidate env body = some s) :
+    (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
+  obtain ⟨i,sig,rfl,hit,rfl⟩ := candidate_exact h
+  obtain ⟨_,one⟩ := signature_inhabited sig
+  refine ⟨⟨_,signature_arrow_instance sig _ one⟩,?_,rfl⟩
+  intro t inst
+  obtain ⟨u,live,rfl⟩ := from_arrow_instance sig t inst
+  exact .lam trivial (.var (outer_lookup env .any i sig hit) (.signature live))
+
+private theorem principal (env : Env) (body : Expr) (s : Scheme)
+    (h : candidate env body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
+    ∃ v, s.Instance v ∧ Subtype v t := by
+  obtain ⟨i,sig,rfl,hit,rfl⟩ := candidate_exact h
+  obtain ⟨d,out,dv,read,bound⟩ := LambdaReads.lambda_base typed _ rfl
+  obtain ⟨u,live,below⟩ := sig_read_base read (i+1) sig rfl (outer_lookup env d i sig hit)
+  have ignored : Subtype (.arrow .any u) (.arrow d u) :=
+    Application.arrow_observation_weakening trivial dv below.1 below.1
+      (LambdaReads.meets_any d CastTable.empty) (fun _ _ _ h => h)
+  have had := subTrans ignored (IdentityLambda.arrow_result_subtype d dv below)
+  exact ⟨_,signature_arrow_instance sig _ live,bound.elim (fun eq => eq ▸ had) (fun sub => subTrans had sub)⟩
+
+end LambdaCapture
+
 namespace ScopedLambda
 
 private def topIndex (n : Nat) : Fin (n+1) := ⟨n, Nat.lt_succ_self n⟩
@@ -8646,69 +8746,90 @@ end ScopedLambda
 namespace ScopedLambda
 
 mutual
-  private inductive Body (n : Nat) where
+  private inductive Body (n : Nat) (g : List Signature) where
     | read (index : Fin n) (path : List Nat)
+    | capture (index : Fin g.length)
     | literal (v : Literal)
-    | record (record : Fields n)
+    | record (record : Fields n g)
 
-  private inductive Fields (n : Nat) where
+  private inductive Fields (n : Nat) (g : List Signature) where
     | nil
-    | cons (label : Nat) (value : Body n) (rest : Fields n)
+    | cons (label : Nat) (value : Body n g) (rest : Fields n g)
 end
 
 mutual
-  private def Body.expr {n : Nat} : Body n → Expr
+  private def Body.expr {n : Nat} {g : List Signature} : Body n g → Expr
     | .read i keys => access i.val keys
+    | .capture i => .var (n+i.val)
     | .literal v => .lit v
     | .record fs => .record fs.exprs
 
-  private def Fields.exprs {n : Nat} : Fields n → List (Nat × Expr)
+  private def Fields.exprs {n : Nat} {g : List Signature} : Fields n g → List (Nat × Expr)
     | .nil => []
     | .cons key h t => (key,h.expr) :: t.exprs
 end
 
-private def tryRead (n : Nat) (e : Expr) : Option (Body n) := do
+private def tryRead (n : Nat) (g : List Signature) (e : Expr) : Option (Body n g) := do
   let (i,keys) ← findAccess e
   if h : i < n then some (.read ⟨i,h⟩ keys) else none
 
-private theorem tryRead_exact {n : Nat} {e : Expr} {b : Body n} (h : tryRead n e = some b) :
+private theorem tryRead_exact {n : Nat} {g : List Signature} {e : Expr} {b : Body n g} (h : tryRead n g e = some b) :
     b.expr = e := by
   obtain ⟨⟨i,keys⟩,got,chosen⟩ := Option.bind_eq_some_iff.mp h
-  change (if h : i < n then some (.read ⟨i,h⟩ keys : Body n) else none) = some b at chosen
+  change (if h : i < n then some (.read ⟨i,h⟩ keys : Body n g) else none) = some b at chosen
   split at chosen
   · cases Option.some.inj chosen
     exact findAccess_exact e i keys got
   · contradiction
 
+private def openName (n : Nat) (g : List Signature) (i : Nat) : Option (Body n g) :=
+  if here : i < n then some (.read ⟨i,here⟩ [])
+  else if there : i - n < g.length then some (.capture ⟨i-n,there⟩) else none
+
+private theorem openName_exact {n : Nat} {g : List Signature} {i : Nat} {b : Body n g}
+    (h : openName n g i = some b) : b.expr = Expr.var i := by
+  unfold openName at h
+  split at h
+  · cases Option.some.inj h
+    rfl
+  · rename_i here
+    split at h
+    · cases Option.some.inj h
+      have idx : n + (i-n) = i := by omega
+      exact congrArg Expr.var idx
+    · contradiction
+
 mutual
-  private def parseBody (n : Nat) : Expr → Option (Body n)
+  private def parseBody (n : Nat) (g : List Signature) : Expr → Option (Body n g)
+    | .var i => openName n g i
     | .lit l => some (.literal l)
-    | .record fs => (parseFields n fs).map Body.record
-    | e => tryRead n e
+    | .record fs => (parseFields n g fs).map Body.record
+    | e => tryRead n g e
   termination_by structural e => e
 
-  private def parseFields (n : Nat) : List (Nat × Expr) → Option (Fields n)
+  private def parseFields (n : Nat) (g : List Signature) : List (Nat × Expr) → Option (Fields n g)
     | [] => some .nil
     | (key,head)::tail => do
-      let h ← parseBody n head
-      let t ← parseFields n tail
+      let h ← parseBody n g head
+      let t ← parseFields n g tail
       pure (.cons key h t)
   termination_by structural fs => fs
 end
 
 mutual
-  private theorem parseBody_exact (n : Nat) (e : Expr) (b : Body n)
-      (h : parseBody n e = some b) : b.expr = e := by
+  private theorem parseBody_exact (n : Nat) (g : List Signature) (e : Expr) (b : Body n g)
+      (h : parseBody n g e = some b) : b.expr = e := by
     cases e
+    case var index => exact openName_exact h
     case lit value => cases Option.some.inj h; rfl
     case record values =>
       obtain ⟨fs,got,rfl⟩ := Option.map_eq_some_iff.mp h
-      exact congrArg Expr.record (parseFields_exact n values fs got)
+      exact congrArg Expr.record (parseFields_exact n g values fs got)
     all_goals exact tryRead_exact h
   termination_by structural e
 
-  private theorem parseFields_exact (n : Nat) (es : List (Nat × Expr)) (fs : Fields n)
-      (h : parseFields n es = some fs) : fs.exprs = es := by
+  private theorem parseFields_exact (n : Nat) (g : List Signature) (es : List (Nat × Expr)) (fs : Fields n g)
+      (h : parseFields n g es = some fs) : fs.exprs = es := by
     cases es with
     | nil => cases Option.some.inj h; rfl
     | cons entry tail =>
@@ -8717,7 +8838,7 @@ mutual
       obtain ⟨rest,restOK,got⟩ := Option.bind_eq_some_iff.mp more
       cases Option.some.inj got
       change (label,first.expr)::rest.exprs = (label,body)::tail
-      rw [parseBody_exact n body first read,parseFields_exact n tail rest restOK]
+      rw [parseBody_exact n g body first read,parseFields_exact n g tail rest restOK]
   termination_by structural es
 end
 
@@ -8744,17 +8865,20 @@ private def consPlan {n : Nat} (key : Nat) (head : BodyPlan n) (tail : FieldPlan
    .cons key (Application.rename l head.value) (LambdaReads.renameFields r tail.value)⟩
 
 mutual
-  private def bodyPlan {n : Nat} : Body n → BodyPlan n
+  private def bodyPlan {n : Nat} {g : List Signature} : Body n g → BodyPlan n
     | .read j keys => ⟨1,oneDemand j keys,.param 0⟩
+    | .capture j =>
+      let sig := g[j]
+      ⟨sig.parameters,fun _ => .any,sig.body.toTy .producer⟩
     | .literal v => ⟨0,fun _ => .any,reopenGround (literalType v)⟩
     | .record fs => let t := fieldPlan fs; ⟨t.names,t.demands,.record t.value⟩
 
-  private def fieldPlan {n : Nat} : Fields n → FieldPlan n
+  private def fieldPlan {n : Nat} {g : List Signature} : Fields n g → FieldPlan n
     | .nil => ⟨0,fun _ => .any,.nil⟩
     | .cons key head tail => consPlan key (bodyPlan head) (fieldPlan tail)
 end
 
-private def pack {n : Nat} (b : Body n) : Scheme :=
+private def pack {n : Nat} {g : List Signature} (b : Body n g) : Scheme :=
   let p := bodyPlan b
   ⟨p.names,[],arrows n p.demands p.value⟩
 
@@ -8769,6 +8893,24 @@ private abbrev Fits {n names : Nat} (available : Fin n → Demand)
 
 private abbrev HasBindings {n : Nat} (Γ : List Binding) (d : Fin n → Demand) : Prop :=
   ∀ i : Fin n, Γ[i.val]? = some (.parameter (d i))
+
+private abbrev HasSignatures (Γ : List Binding) (n : Nat) (g : List Signature) : Prop :=
+  ∀ i : Fin g.length, Γ[n+i.val]? = some (.signature g[i])
+
+private theorem signatures_from_scope (g : List Signature) (ds : List Demand) :
+    HasSignatures (LambdaTower.enters ds (g.map Binding.signature)) ds.length g := by
+  intro i
+  rw [LambdaTower.enters_external,List.getElem?_map]
+  change (g[i.val]?).map Binding.signature = _
+  have got : g[i.val]? = some g[i] := List.getElem?_eq_getElem i.isLt
+  rw [got]
+  rfl
+
+private theorem ordered_signatures (g : List Signature) (n : Nat) (d : Fin n → Demand) :
+    HasSignatures (LambdaTower.enters (order n d) (g.map Binding.signature)) n g := by
+  have a := signatures_from_scope g (order n d)
+  unfold HasSignatures at a ⊢
+  rwa [order_length] at a
 
 private theorem oneDemand_same {n : Nat} (i : Fin n) (keys : List Nat) (x : Assignment 1) :
     (oneDemand i keys i).subst x = LambdaReads.pathNeed keys (x .demand 0) := by
@@ -8788,9 +8930,10 @@ private theorem access_valid_need {n : Nat} (i j : Fin n) (keys : List Nat) (x :
     trivial
 
 mutual
-  private theorem body_sound {n : Nat} (b : Body n) {E : List EnumDecl} {Γ : List Binding}
-      {d : Fin n → Demand} (look : HasBindings Γ d)
-      (x : Assignment (bodyPlan b).names) (coh : Coherent x) (ok : Fits d (bodyPlan b).demands x) :
+  private theorem body_sound {n : Nat} {g : List Signature} (b : Body n g) {E : List EnumDecl} {Γ : List Binding}
+      {d : Fin n → Demand} (look : HasBindings Γ d) (outer : HasSignatures Γ n g)
+      (x : Assignment (bodyPlan b).names) (coh : Coherent x) (ok : Fits d (bodyPlan b).demands x)
+      (vv : ((bodyPlan b).value.subst x).Valid) :
       (∀ i, ((bodyPlan b).demands i |>.subst x).Valid) ∧ ((bodyPlan b).value.subst x).Valid ∧
         LocalTyping E Γ b.expr ((bodyPlan b).value.subst x) := by
     cases b
@@ -8806,19 +8949,27 @@ mutual
       exact ⟨fun i => access_valid_need i j keys x coh,(coh 0).2.1,
         access_sound j.val keys (x .producer 0)
           (.var (look j) (.parameter (LambdaReads.pathNeed_valid _ _ (coh 0).2.1) seen))⟩
+    case capture i =>
+      let sig := g[i]
+      change Assignment sig.parameters at x
+      change ((sig.body.toTy .producer).subst x).Valid at vv
+      have one : sig.Instance ((sig.body.toTy .producer).subst x) :=
+        ⟨vv,x,coh,(fun _ h => by cases h),rfl⟩
+      exact ⟨fun _ => trivial,vv,.var (outer i) (.signature one)⟩
     case literal v =>
       change (∀ _ : Fin n, True) ∧ ((reopenGround (literalType v)).subst x).Valid ∧
         LocalTyping E Γ (.lit v) ((reopenGround (literalType v)).subst x)
       rw [reopenGround_subst]
       exact ⟨fun _ => trivial,literal_valid v,by cases v <;> exact .lit⟩
     case record fs =>
-      obtain ⟨need,value,typed⟩ := fields_sound fs look x coh ok
+      obtain ⟨need,value,typed⟩ := fields_sound fs look outer x coh ok vv
       exact ⟨need,value,.record typed⟩
   termination_by structural b
 
-  private theorem fields_sound {n : Nat} (fs : Fields n) {E : List EnumDecl} {Γ : List Binding}
-      {d : Fin n → Demand} (look : HasBindings Γ d)
-      (x : Assignment (fieldPlan fs).names) (coh : Coherent x) (ok : Fits d (fieldPlan fs).demands x) :
+  private theorem fields_sound {n : Nat} {g : List Signature} (fs : Fields n g) {E : List EnumDecl} {Γ : List Binding}
+      {d : Fin n → Demand} (look : HasBindings Γ d) (outer : HasSignatures Γ n g)
+      (x : Assignment (fieldPlan fs).names) (coh : Coherent x) (ok : Fits d (fieldPlan fs).demands x)
+      (vv : ((fieldPlan fs).value.subst x).Valid) :
       (∀ i, ((fieldPlan fs).demands i |>.subst x).Valid) ∧ ((fieldPlan fs).value.subst x).Valid ∧
         FieldsTyping E Γ fs.exprs ((fieldPlan fs).value.subst x) := by
     cases fs
@@ -8840,8 +8991,13 @@ mutual
         simpa only [ln,ax,Application.subst_rename] using LambdaReads.meets_left (ok i)
       have qr : Fits d (fieldPlan rest).demands bx := fun i => by
         simpa only [rn,bx,Application.subst_rename] using LambdaReads.meets_right (ok i)
-      obtain ⟨av,ap,ht⟩ := body_sound b (E := E) look ax (fun i => coh (l i)) ql
-      obtain ⟨bv,bp,bt⟩ := fields_sound rest (E := E) look bx (fun i => coh (r i)) qr
+      change (RecordTy.cons key lv rv).Valid at vv
+      have aval : ((bodyPlan b).value.subst ax).Valid := by
+        simpa only [lv,ax,Application.subst_rename] using vv.1
+      have bval : ((fieldPlan rest).value.subst bx).Valid := by
+        simpa only [rv,bx,LambdaReads.subst_renameFields] using vv.2
+      obtain ⟨av,ap,ht⟩ := body_sound b (E := E) look outer ax (fun i => coh (l i)) ql aval
+      obtain ⟨bv,bp,bt⟩ := fields_sound rest (E := E) look outer bx (fun i => coh (r i)) qr bval
       change (∀ i, (Ty.inter (ln i) (rn i)).Valid) ∧ (RecordTy.cons key lv rv).Valid ∧
         FieldsTyping E Γ ((key,b.expr)::rest.exprs) (.cons key lv rv)
       dsimp only [ln,rn,lv,rv]
@@ -8850,25 +9006,65 @@ mutual
   termination_by structural fs
 end
 
-private theorem packet_sound {n : Nat} (E : List EnumDecl) (Γ : List Binding) (b : Body n)
+private theorem valid_arrows (n : Nat) (d : Fin n → Demand) (out : MonoTy) :
+    (arrows n d out).Valid → out.Valid := by
+  induction n with
+  | zero => exact fun h => h
+  | succ k ih => exact fun h => ih _ h.2
+
+private theorem packet_sound {n : Nat} {g : List Signature} (E : List EnumDecl) (b : Body n g)
     (t : MonoTy) (one : (pack b).Instance t) :
-    LocalTyping E Γ (LambdaTower.wrap n b.expr) t := by
-  obtain ⟨_,x,coh,_,rfl⟩ := one
+    LocalTyping E (g.map Binding.signature) (LambdaTower.wrap n b.expr) t := by
+  obtain ⟨valid,x,coh,_,rfl⟩ := one
   change Assignment (bodyPlan b).names at x
   let d : Fin n → Demand := fun i => ((bodyPlan b).demands i).subst x
   let out := ((bodyPlan b).value).subst x
-  change LocalTyping E Γ (LambdaTower.wrap n b.expr)
+  change LocalTyping E (g.map Binding.signature) (LambdaTower.wrap n b.expr)
     ((arrows n (bodyPlan b).demands (bodyPlan b).value).subst x)
+  change ((arrows n (bodyPlan b).demands (bodyPlan b).value).subst x).Valid at valid
+  rw [arrows_subst] at valid
   rw [arrows_subst]
-  change LocalTyping E Γ (LambdaTower.wrap n b.expr) (arrows n d out)
+  change LocalTyping E (g.map Binding.signature) (LambdaTower.wrap n b.expr) (arrows n d out)
+  have uv : out.Valid := valid_arrows n d out valid
   obtain ⟨dv,_,bodyTyped⟩ := body_sound b (E := E)
-    (fun i => scoped_lookup (Γ := Γ) n d i) x coh (fun _ _ _ _ h => h)
+    (fun i => scoped_lookup (Γ := g.map Binding.signature) n d i)
+    (ordered_signatures g n d) x coh (fun _ _ _ _ h => h) uv
   have built := LambdaTower.tower_build (order n d) (orders_valid n d dv) b.expr out bodyTyped
   have len := order_length n d
   rw [arrows_order]
   simpa only [len] using built
 
-private theorem packet_live {n : Nat} (b : Body n) : ∃ t, (pack b).Instance t := by
+mutual
+  private theorem int_body_valid {n : Nat} {g : List Signature} (b : Body n g) :
+      ((bodyPlan b).value.subst (intViews (bodyPlan b).names)).Valid := by
+    cases b
+    case read => trivial
+    case literal v =>
+      change ((reopenGround (literalType v)).subst (intViews 0)).Valid
+      rw [reopenGround_subst]
+      exact literal_valid v
+    case capture j =>
+      let sig := g[j]
+      exact (annotation_mirrored (intViews sig.parameters) (ints_mirrored sig.parameters) sig.body).1
+    case record fs => exact int_fields_valid fs
+  termination_by structural b
+
+  private theorem int_fields_valid {n : Nat} {g : List Signature} (fs : Fields n g) :
+      ((fieldPlan fs).value.subst (intViews (fieldPlan fs).names)).Valid := by
+    cases fs
+    case nil => trivial
+    case cons key head tail =>
+      let l := Application.left (n := (bodyPlan head).names) (fieldPlan tail).names
+      let r := Application.right (m := (fieldPlan tail).names) (bodyPlan head).names
+      let x := intViews ((bodyPlan head).names + (fieldPlan tail).names)
+      change (RecordTy.cons key ((Application.rename l (bodyPlan head).value).subst x)
+        ((LambdaReads.renameFields r (fieldPlan tail).value).subst x)).Valid
+      simp only [Application.subst_rename,LambdaReads.subst_renameFields]
+      exact ⟨int_body_valid head,int_fields_valid tail⟩
+  termination_by structural fs
+end
+
+private theorem packet_live {n : Nat} {g : List Signature} (b : Body n g) : ∃ t, (pack b).Instance t := by
   let x := intViews (bodyPlan b).names
   have coh : Coherent x := fun i =>
     let m := ints_mirrored (bodyPlan b).names i
@@ -8877,7 +9073,8 @@ private theorem packet_live {n : Nat} (b : Body n) : ∃ t, (pack b).Instance t 
   have reads : Fits (fun _ => .never) (bodyPlan b).demands x :=
     fun _ _ k p _ => by cases k <;> cases p <;> trivial
   obtain ⟨dv,vv,_⟩ := body_sound b (E := [])
-    (fun i => scoped_lookup (Γ := []) n (fun _ => .never) i) x coh reads
+    (fun i => scoped_lookup (Γ := g.map Binding.signature) n (fun _ => .never) i)
+    (ordered_signatures g n (fun _ => .never)) x coh reads (int_body_valid b)
   refine ⟨(pack b).body.subst x,?_,x,coh,(fun _ no => by cases no),rfl⟩
   change ((arrows n (bodyPlan b).demands (bodyPlan b).value).subst x).Valid
   rw [arrows_subst]
@@ -8908,8 +9105,8 @@ private theorem cons_needs {n : Nat} (key : Nat) (h : BodyPlan n) (t : FieldPlan
   simp only [Application.subst_rename,LambdaReads.joined_left,LambdaReads.joined_right]
 
 mutual
-  private theorem body_principal {n : Nat} (b : Body n) {E : List EnumDecl} {Γ : List Binding}
-      {d : Fin n → Demand} (look : HasBindings Γ d) (dv : ∀ i, (d i).Valid) (target : MonoTy)
+  private theorem body_principal {n : Nat} {g : List Signature} (b : Body n g) {E : List EnumDecl} {Γ : List Binding}
+      {d : Fin n → Demand} (look : HasBindings Γ d) (outer : HasSignatures Γ n g) (dv : ∀ i, (d i).Valid) (target : MonoTy)
       (typed : LocalTyping E Γ b.expr target) :
       ∃ x : Assignment (bodyPlan b).names, Coherent x ∧
         Fits d (bodyPlan b).demands x ∧ Subtype ((bodyPlan b).value.subst x) target := by
@@ -8926,6 +9123,11 @@ mutual
         exact fit
       · rw [oneDemand_other i j keys x same]
         exact LambdaReads.meets_any _
+    case capture i =>
+      let sig := g[i]
+      obtain ⟨u,one,below⟩ := LambdaCapture.sig_read_base typed (n+i.val) sig rfl (outer i)
+      obtain ⟨_,x,coh,_,rfl⟩ := one
+      exact ⟨x,coh,fun j => LambdaReads.meets_any (d j),below⟩
     case literal v =>
       let empty : Assignment 0 := fun _ i => Fin.elim0 i
       refine ⟨empty,(fun i => Fin.elim0 i),fun i => LambdaReads.meets_any (d i),?_⟩
@@ -8934,12 +9136,12 @@ mutual
       exact LambdaReads.literal_base typed v rfl
     case record fs =>
       obtain ⟨raw,read,after⟩ := LambdaReads.record_base typed fs.exprs rfl
-      obtain ⟨x,coh,fit,below⟩ := fields_principal fs look dv raw read
+      obtain ⟨x,coh,fit,below⟩ := fields_principal fs look outer dv raw read
       exact ⟨x,coh,fit,after.elim (fun eq => eq ▸ below.subtype) (fun h => subTrans below.subtype h)⟩
   termination_by structural b
 
-  private theorem fields_principal {n : Nat} (fs : Fields n) {E : List EnumDecl} {Γ : List Binding}
-      {d : Fin n → Demand} (look : HasBindings Γ d) (dv : ∀ i, (d i).Valid)
+  private theorem fields_principal {n : Nat} {g : List Signature} (fs : Fields n g) {E : List EnumDecl} {Γ : List Binding}
+      {d : Fin n → Demand} (look : HasBindings Γ d) (outer : HasSignatures Γ n g) (dv : ∀ i, (d i).Valid)
       (target : RecordTy Empty .producer) (typed : FieldsTyping E Γ fs.exprs target) :
       ∃ x : Assignment (fieldPlan fs).names, Coherent x ∧ Fits d (fieldPlan fs).demands x ∧
         LambdaReads.FieldsBelow ((fieldPlan fs).value.subst x) target := by
@@ -8951,8 +9153,8 @@ mutual
     case cons key head tail =>
       cases typed with
       | cons headTyped tailTyped =>
-        obtain ⟨x,xc,xfit,xbelow⟩ := body_principal head look dv _ headTyped
-        obtain ⟨y,yc,yfit,ybelow⟩ := fields_principal tail look dv _ tailTyped
+        obtain ⟨x,xc,xfit,xbelow⟩ := body_principal head look outer dv _ headTyped
+        obtain ⟨y,yc,yfit,ybelow⟩ := fields_principal tail look outer dv _ tailTyped
         let mix := LambdaReads.joined x y
         refine ⟨mix,LambdaReads.joined_coherent x y xc yc,?_,?_⟩
         · intro i
@@ -8966,17 +9168,19 @@ mutual
   termination_by structural fs
 end
 
-private theorem packet_principal {n : Nat} (E : List EnumDecl) (Γ : List Binding) (b : Body n)
-    (t : MonoTy) (typed : LocalTyping E Γ (LambdaTower.wrap n b.expr) t) :
+private theorem packet_principal {n : Nat} {g : List Signature} (E : List EnumDecl) (b : Body n g)
+    (t : MonoTy) (typed : LocalTyping E (g.map Binding.signature) (LambdaTower.wrap n b.expr) t) :
     ∃ u, (pack b).Instance u ∧ Subtype u t := by
   obtain ⟨ds,raw,len,valid,read,after⟩ := LambdaTower.tower_describe n b.expr t typed
   subst n
   let d := writtenDomains ds
-  have look : HasBindings (LambdaTower.enters ds Γ) d := domains_lookup ds Γ
-  obtain ⟨x,coh,fit,below⟩ := body_principal b look (domains_valid ds valid) raw read
+  have look : HasBindings (LambdaTower.enters ds (g.map Binding.signature)) d :=
+    domains_lookup ds (g.map Binding.signature)
+  have outer := signatures_from_scope g ds
+  obtain ⟨x,coh,fit,below⟩ := body_principal b look outer (domains_valid ds valid) raw read
   let req := fun i => ((bodyPlan b).demands i).subst x
   let out := ((bodyPlan b).value.subst x)
-  obtain ⟨dv,_,_⟩ := body_sound b (E := E) look x coh fit
+  obtain ⟨dv,_,_⟩ := body_sound b (E := E) look outer x coh fit below.1
   have stronger : Subtype (arrows ds.length req out) (LambdaTower.arrows ds raw) :=
     contract ds valid req dv (fun i => fit i CastTable.empty) below
   have instance_of : (pack b).Instance (arrows ds.length req out) := by
@@ -9001,42 +9205,42 @@ private theorem peel_shape (e : Expr) : e = LambdaTower.wrap (peel e).1 (peel e)
   all_goals rfl
 termination_by structural e
 
-private def package : Nat × Expr → Option Scheme
-  | (n,e) => (parseBody (n+1) e).map pack
+private def package (g : List Signature) : Nat × Expr → Option Scheme
+  | (n,e) => (parseBody (n+1) g e).map pack
 
-private def candidate (body : Expr) : Option Scheme := package (peel body)
+private def candidate (g : List Signature) (body : Expr) : Option Scheme := package g (peel body)
 
-private theorem candidate_exact {body : Expr} {s : Scheme} (h : candidate body = some s) :
-    ∃ (n : Nat) (b : Body (n+1)), Expr.lam body = LambdaTower.wrap (n+1) b.expr ∧ pack b = s := by
+private theorem candidate_exact {g : List Signature} {body : Expr} {s : Scheme} (h : candidate g body = some s) :
+    ∃ (n : Nat) (b : Body (n+1) g), Expr.lam body = LambdaTower.wrap (n+1) b.expr ∧ pack b = s := by
   have shape := peel_shape body
   rcases hit : peel body with ⟨n,e⟩
   rw [hit] at shape
-  have chosen : (parseBody (n+1) e).map pack = some s := by
-    change package (peel body) = some s at h
+  have chosen : (parseBody (n+1) g e).map pack = some s := by
+    change package g (peel body) = some s at h
     rw [hit] at h
     exact h
   obtain ⟨b,read,eq⟩ := Option.map_eq_some_iff.mp chosen
-  have written := parseBody_exact (n+1) e b read
+  have written := parseBody_exact (n+1) g e b read
   refine ⟨n,b,?_,eq⟩
   change body = LambdaTower.wrap n e at shape
   exact congrArg Expr.lam (shape.trans (congrArg (LambdaTower.wrap n) written.symm))
 
-private theorem sound (env : Env) (body : Expr) (s : Scheme) (h : candidate body = some s) :
+private theorem sound (env : Env) (body : Expr) (s : Scheme) (h : candidate env.locals body = some s) :
     (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
   obtain ⟨n,b,shape,rfl⟩ := candidate_exact h
   refine ⟨packet_live b,?_,rfl⟩
   intro t one
   change LocalTyping env.enums (env.locals.map Binding.signature) (.lam body) t
   rw [shape]
-  exact packet_sound _ _ b t one
+  exact packet_sound _ b t one
 
 private theorem principal (env : Env) (body : Expr) (s : Scheme)
-    (h : candidate body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
+    (h : candidate env.locals body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
     ∃ u, s.Instance u ∧ Subtype u t := by
   obtain ⟨n,b,shape,rfl⟩ := candidate_exact h
   change LocalTyping env.enums (env.locals.map Binding.signature) (.lam body) t at typed
   rw [shape] at typed
-  exact packet_principal _ _ b t typed
+  exact packet_principal _ b t typed
 
 end ScopedLambda
 
@@ -9044,17 +9248,22 @@ end ScopedLambda
 namespace ScopedLambda
 
 mutual
-  private theorem written_body {n : Nat} (b : Body n) : parseBody n b.expr = some b := by
+  private theorem written_body {n : Nat} {g : List Signature} (b : Body n g) : parseBody n g b.expr = some b := by
     cases b
     case read j keys =>
-      have exactRead : tryRead n (access j.val keys) = some (Body.read j keys) := by
+      have exactRead : tryRead n g (access j.val keys) = some (Body.read j keys) := by
         simp [tryRead,findAccess_access,j.isLt]
-      cases keys <;> exact exactRead
+      cases keys with
+      | nil => simp [Body.expr,access,parseBody,openName,j.isLt]
+      | cons key tail => exact exactRead
+    case capture j =>
+      have outside : ¬ n+j.val < n := by omega
+      simp [Body.expr,parseBody,openName,outside,j.isLt]
     case literal l => rfl
     case record fs => simp [Body.expr,parseBody,written_fields fs]
   termination_by structural b
 
-  private theorem written_fields {n : Nat} (fs : Fields n) : parseFields n fs.exprs = some fs := by
+  private theorem written_fields {n : Nat} {g : List Signature} (fs : Fields n g) : parseFields n g fs.exprs = some fs := by
     cases fs
     case nil => rfl
     case cons _ b tail =>
@@ -9062,126 +9271,26 @@ mutual
   termination_by structural fs
 end
 
-private theorem peel_body {n : Nat} (b : Body n) : peel b.expr = (0,b.expr) := by
+private theorem peel_body {n : Nat} {g : List Signature} (b : Body n g) : peel b.expr = (0,b.expr) := by
   cases b
   case read j keys => cases keys <;> rfl
   all_goals rfl
 
-private theorem peel_wrap_body {n : Nat} (k : Nat) (b : Body n) :
+private theorem peel_wrap_body {n : Nat} {g : List Signature} (k : Nat) (b : Body n g) :
     peel (LambdaTower.wrap k b.expr) = (k,b.expr) := by
   induction k with
   | zero => exact peel_body b
   | succ k ih => simp [LambdaTower.wrap,peel,ih]
 
-private theorem candidate_reads_written (n : Nat) (b : Body (n+1)) :
-    candidate (LambdaTower.wrap n b.expr) = some (pack b) := by
+private theorem candidate_reads_written (n : Nat) {g : List Signature} (b : Body (n+1) g) :
+    candidate g (LambdaTower.wrap n b.expr) = some (pack b) := by
   rw [candidate,peel_wrap_body]
-  change (parseBody (n+1) b.expr).map pack = _
+  change (parseBody (n+1) g b.expr).map pack = _
   rw [written_body]
   rfl
 
 end ScopedLambda
 
-
-namespace LambdaCapture
-
-/-- An outer signature is instantiated independently of the ignored
-argument. The body retains all original quantified names, including
-shared variables inside its constructor arguments. -/
-private def packet (s : Signature) : Scheme :=
-  ⟨s.parameters,[],.arrow .any (s.body.toTy .producer)⟩
-
-private def candidate (env : Env) : Expr → Option Scheme
-  | .var (i+1) => (env.locals[i]?).map packet
-  | _ => none
-
-private theorem candidate_exact {env : Env} {body : Expr} {result : Scheme}
-    (got : candidate env body = some result) :
-    ∃ i s, body = .var (i+1) ∧ env.locals[i]? = some s ∧ packet s = result := by
-  cases body <;> try contradiction
-  case var i =>
-    cases i with
-    | zero => contradiction
-    | succ k =>
-      obtain ⟨s,hit,eq⟩ := Option.map_eq_some_iff.mp got
-      exact ⟨k,s,rfl,hit,eq⟩
-
-private theorem outer_lookup (env : Env) (d : Demand) (i : Nat) (sig : Signature)
-    (hit : env.locals[i]? = some sig) :
-    (.parameter d :: env.locals.map Binding.signature)[i+1]? = some (.signature sig) := by
-  change (env.locals.map Binding.signature)[i]? = _
-  rw [List.getElem?_map,hit]
-  rfl
-
-private def SignatureRead (Γ : List Binding) (expr : Expr)
-    {p : Polarity} (target : Ty Empty p) : Prop :=
-  match p with
-  | .demand => True
-  | .producer => ∀ i sig, expr = .var i → Γ[i]? = some (.signature sig) →
-      ∃ t, sig.Instance t ∧ Subtype t target
-
-private theorem away_from_read {Γ : List Binding} {e : Expr}
-    {p : Polarity} {t : Ty Empty p} (no : ∀ i, e ≠ .var i) : SignatureRead Γ e t := by
-  cases p
-  · intro i _ eq
-    exact (no i eq).elim
-  · trivial
-
-private theorem sig_read_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
-    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) :
-    SignatureRead Γ e t := by
-  induction typed using LocalTyping.rec
-    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
-    (motive_4 := fun _ _ _ _ _ => True)
-  all_goals try (intros; exact True.intro)
-  case var mode ctx index b t hit seen _ =>
-    cases mode
-    · intro k sig same fromSig
-      cases same
-      have bindingEq : b = .signature sig := Option.some.inj (hit.symm.trans fromSig)
-      subst b
-      cases seen with
-      | signature inst => exact ⟨_,inst,subRefl _ inst.1⟩
-    · trivial
-  case subsume _ _ _ _ _ below ih =>
-    intro k sig same hit
-    obtain ⟨v,inst,weak⟩ := ih k sig same hit
-    exact ⟨v,inst,subTrans weak below⟩
-  all_goals apply away_from_read; intro _ impossible; contradiction
-
-private theorem signature_arrow_instance (s : Signature) (u : MonoTy)
-    (w : s.Instance u) : (packet s).Instance (.arrow .any u) := by
-  obtain ⟨valid,x,coh,_,rfl⟩ := w
-  exact ⟨⟨trivial,valid⟩,x,coh,(fun _ bad => by cases bad),rfl⟩
-
-private theorem from_arrow_instance (s : Signature) (t : MonoTy)
-    (w : (packet s).Instance t) : ∃ u, s.Instance u ∧ t = .arrow .any u := by
-  obtain ⟨valid,x,coh,_,rfl⟩ := w
-  exact ⟨_,⟨valid.2,x,coh,(fun _ bad => by cases bad),rfl⟩,rfl⟩
-
-private theorem sound (env : Env) (body : Expr) (s : Scheme)
-    (h : candidate env body = some s) :
-    (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
-  obtain ⟨i,sig,rfl,hit,rfl⟩ := candidate_exact h
-  obtain ⟨_,one⟩ := signature_inhabited sig
-  refine ⟨⟨_,signature_arrow_instance sig _ one⟩,?_,rfl⟩
-  intro t inst
-  obtain ⟨u,live,rfl⟩ := from_arrow_instance sig t inst
-  exact .lam trivial (.var (outer_lookup env .any i sig hit) (.signature live))
-
-private theorem principal (env : Env) (body : Expr) (s : Scheme)
-    (h : candidate env body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
-    ∃ v, s.Instance v ∧ Subtype v t := by
-  obtain ⟨i,sig,rfl,hit,rfl⟩ := candidate_exact h
-  obtain ⟨d,out,dv,read,bound⟩ := LambdaReads.lambda_base typed _ rfl
-  obtain ⟨u,live,below⟩ := sig_read_base read (i+1) sig rfl (outer_lookup env d i sig hit)
-  have ignored : Subtype (.arrow .any u) (.arrow d u) :=
-    Application.arrow_observation_weakening trivial dv below.1 below.1
-      (LambdaReads.meets_any d CastTable.empty) (fun _ _ _ h => h)
-  have had := subTrans ignored (IdentityLambda.arrow_result_subtype d dv below)
-  exact ⟨_,signature_arrow_instance sig _ live,bound.elim (fun eq => eq ▸ had) (fun sub => subTrans had sub)⟩
-
-end LambdaCapture
 
 private def writtenLambdaIn (env : Env) (body : Expr) : Option Scheme :=
   match writtenLambda body with
@@ -9224,7 +9333,7 @@ scope, not individual missing examples. -/
 private def scopedWrittenLambdaIn (env : Env) (body : Expr) : Option Scheme :=
   match writtenLambdaIn env body with
   | some s => some s
-  | none => ScopedLambda.candidate body
+  | none => ScopedLambda.candidate env.locals body
 
 private theorem scopedWrittenLambdaIn_sound (env : Env) (body : Expr) (s : Scheme)
     (h : scopedWrittenLambdaIn env body = some s) :
@@ -11107,7 +11216,7 @@ theorem infer_single_read_lambda_spine_exact (env : Env) (pre i : Nat)
 /-- Every finite scope-indexed written value obtains an actual principal
 result. A compatibility route may preserve the old result when the
 same source was already accepted; it has the same exact property. -/
-theorem infer_scopedLambda_exact (env : Env) (n : Nat) (b : ScopedLambda.Body (n+1)) :
+theorem infer_scopedLambda_exact (env : Env) (n : Nat) (b : ScopedLambda.Body (n+1) env.locals) :
     ∃ s, infer env (.lam (LambdaTower.wrap n b.expr)) = .ok s ∧
       ∀ t, Typing env (.lam (LambdaTower.wrap n b.expr)) t ↔ ∃ u, s.Instance u ∧ Subtype u t := by
   let body := LambdaTower.wrap n b.expr
