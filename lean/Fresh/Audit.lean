@@ -29,7 +29,7 @@ import Fresh.IntervalWhereSolver
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
-import Fresh.EffectFromNamed
+import Fresh.EffectFromOnce
 
 open Fresh
 
@@ -6383,3 +6383,122 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Tests
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.packed_instance
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.packed_values
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.packed_run
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.PartialTests
+
+def f : Program :=
+  ⟨[{label := 7, name := 10, fallback := some (.num 0)}],
+    [11], .add (.var 10) (.var 11), .ordinary (.c [.named 7 (.num 1)])⟩
+
+def remaining (e : LetCall) := match e.infer with
+  | .ready (_,n) => some n
+  | _ => none
+
+def failed (e : LetCall) := match e.infer with
+  | .fail => true
+  | _ => false
+
+def output (e : LetCall) := e.run.bind Returned.value?
+
+-- my g = f(x = 1)
+-- g 2
+def g : LetCall := ⟨20,f,.result 20⟩
+def useG := LetCall.once f 20 (.num 2)
+#guard remaining g = some 1
+#guard g.run.map Returned.arity = some 1
+#guard remaining useG = some 0
+#guard output useG = some (.num 3)
+#guard failed (LetCall.once f 20 (.bit true))
+#guard failed (LetCall.once f 20 (.var 44))
+#guard failed ⟨20,f,.call 21 22 (.num 2) (.result 21)⟩
+#guard failed ⟨20,f,.call 21 20 (.num 2) (.call 22 21 (.num 3) (.result 22))⟩
+#guard failed ⟨20,f,.letVal 21 (.add (.var 20) (.num 1)) (.result 21)⟩
+
+-- The caller shadows x with 30. The closure still has x = 1.
+def shadowed : LetCall := ⟨20,f,.letVal 10 (.num 30) (.call 21 20 (.var 10) (.result 21))⟩
+#guard remaining shadowed = some 0
+#guard output shadowed = some (.num 31)
+#guard failed ⟨20,f,.letVal 20 (.num 30) (.call 21 20 (.num 1) (.result 21))⟩
+
+-- Reuse the original closure and read both scalar results.
+def twice (a : Term) : LetCall :=
+  ⟨20,f,.call 21 20 (.num 2) (.call 22 20 a (.letVal 23 (.add (.var 21) (.var 22)) (.result 23)))⟩
+#guard remaining (twice (.num 5)) = some 0
+#guard output (twice (.num 5)) = some (.num 9)
+#guard output (twice (.var 21)) = some (.num 7)
+#guard failed (twice (.bit false))
+
+-- Capture the default for y after binding x, then supply two arguments in stages.
+def curried : Program :=
+  ⟨f.params ++ [⟨8,12,some (.add (.var 10) (.num 4)),.inferred⟩],
+    [11,13],.add (.var 12) (.add (.var 11) (.var 13)), f.args⟩
+def mid := LetCall.once curried 20 (.num 2)
+def done : LetCall := ⟨20,curried,.call 21 20 (.num 2) (.call 22 21 (.num 3) (.result 22))⟩
+#guard curried.start.map Returned.arity = some 2
+#guard remaining mid = some 1
+#guard mid.run.map Returned.arity = some 1
+#guard remaining done = some 0
+#guard output done = some (.num 10)
+#guard failed {done with body := .call 21 20 (.num 2) (.call 22 21 (.bit false) (.result 22))}
+
+def implicitPrefix := LetCall.once {curried with args := .ordinary (.c [.pos (.num 2)])} 20 (.num 3)
+#guard remaining implicitPrefix = some 0
+#guard output implicitPrefix = some (.num 9)
+def row := Record.merge (.field 7 (.num 1)) (.field 7 (.bit true))
+def explicitPrefix := LetCall.once {curried with args := .explicit row [.num 2] false} 20 (.num 3)
+#guard remaining explicitPrefix = some 0
+#guard output explicitPrefix = output done
+
+-- Both uses constrain the same argument type even if the body just returns it.
+def ident := {f with body := .var 11}
+def shared : LetCall := ⟨20,ident,.call 21 20 (.bit false)
+  (.call 22 20 (.num 2) (.letVal 23 (.zero (.var 22)) (.result 23)))⟩
+#guard failed shared
+#guard remaining (LetCall.once ident 20 (.bit false)) = some 0
+#guard output (LetCall.once ident 20 (.bit false)) = some (.bit false)
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.PartialTests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.supply_append
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.supply_value
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.capture_value
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.start_value
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.Typed.arity_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.supply_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.Typed.resume
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defines.capture
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Arguments.used_length
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.nodes_unique
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.start_typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.start_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.save_aligned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.scalars_valid
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Slot.call_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Steps.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Steps.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.compiled_nodes
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Steps.add_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Steps.compile_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.lower_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.run_typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.models_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.rejects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.BaseScope.put_one
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.BaseScope.positional
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Term.terminal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Spine.limit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defines.limit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.limit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.returns
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.scalar_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.closure_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Returned.capture_append
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.collect_more
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.once_run
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.together

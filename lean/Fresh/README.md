@@ -1980,6 +1980,63 @@ record かを判定する処理は前節の `Site` に残る。呼び出しご�
 束縛は単相で、effect 行は空とする。部分適用は型推論までを扱う。構文解析器の出力からの
 変換、再帰的な関数定義、let 多相、effect を持つ既定値はこの節の定理の対象外である。
 
+### 部分適用した関数を束縛して呼ぶ
+
+[式 §3.3](../../spec/03-expressions.md) の例では、最初に `x` を束縛し、後で `y` を渡す。
+
+```yulang
+my f {x = 0} y = x + y
+my g = f(x = 1)
+g 2
+```
+
+[Program.start](EffectFromClosure.lean) は record を照合し、欠けている field の既定値を
+評価してから、渡された分の位置引数を束縛する。仮引数が残れば、ここまでの環境、残りの
+仮引数、本体をクロージャに保存する。`g 2` は保存した環境に `y = 2` を加えて本体を評価し、
+`3` を返す。呼び出し側で `x` を `30` に束縛し直して `g x` と書けば、`g` の中の `x` は
+`1`、引数は `30` なので結果は `31` になる。
+
+```lean
+import Fresh.EffectFromOnce
+open Fresh.Effect.Branch.Regular.Nested.Args.Source
+
+def firstCall : Program :=
+  ⟨[{label := 7, name := 10, fallback := some (.num 0)}],
+    [11], .add (.var 10) (.var 11), .ordinary (.c [.named 7 (.num 1)])⟩
+
+def useLater := LetCall.once firstCall 20 (.num 2)
+def shadowed : LetCall :=
+  ⟨20, firstCall, .letVal 10 (.num 30) (.call 21 20 (.var 10) (.result 21))⟩
+
+#guard firstCall.start.map Returned.arity = some 1
+#guard (useLater.run.bind Returned.value?) = some (.num 3)
+#guard (shadowed.run.bind Returned.value?) = some (.num 31)
+```
+
+[LetCall](EffectFromFlow.lean) は最初の呼び出しの結果を名前に束縛する。後続の
+[Steps](EffectFromSteps.lean) は、その名前への一引数の適用、結果の束縛、スカラー式の
+計算を任意の回数つなげる。同じクロージャを繰り返し呼ぶことも、途中のクロージャを
+そのまま返すこともできる。[各束縛](EffectFromScope.lean) は型の節点と残りの引数の数を持つ。
+後続の適用は、元の関数の型を一段ずつたどり、[同じグラフに制約を追加する](EffectFromContinue.lean)。
+
+- [LetCall.principal](EffectFromInferred.lean) は、残りの引数の数と目標型を任意に固定すると、
+  推論でその組が得られることと、その組で元の式が型付けできることが同値だと示す。
+  `feasible` は推論の成功と解の存在の同値を示す。`rejects` は最初の呼び出しが位置引数を
+  渡しすぎていない場合に、拒否と解の不在を同値にする。
+- [Program.limit](EffectFromLimit.lean) は閉じた最初の呼び出しに型が付くとき、
+  位置引数の数が宣言の範囲内になることを示す。[Program.returns、LetCall.safe](EffectFromReturn.lean)
+  の前提は推論の成功だけである。同じ一つの実行結果が、推論した型のすべての具体化に
+  適合する。残りが 0 個ならスカラー値、1 個以上ならその個数の仮引数を持つクロージャを返す。
+  [Returned.Typed.resume](EffectFromResidual.lean) は、型に合う引数を一つ渡すと残りが
+  一つ減り、結果が次の型に適合することを示す。
+- [LetCall.together](EffectFromOnce.lean) は、空でない C 風の呼び出しの結果を束縛し、
+  さらに位置引数を一つ渡すと、最初から末尾にその引数を書いた場合と同じ評価結果になる
+  ことを示す。`Program.start_value` はスカラー値だけを取り出すと前節の評価と一致することを示す。
+
+ここでも式は純粋で、関数の束縛は単相である。同じ関数の複数の使用箇所は入力の型を共有する。
+クロージャを引数として渡す高階の適用、使用ごとの多相な具体化、effect を伴う評価順の
+同値はこの節の対象外である。
+
 ### 式からの行推論と SCC 一般化直前の検査
 
 [Source](EffectSource.lean) は名前と値の形を解決した式で、境界番号、変換、出力行を含まない。

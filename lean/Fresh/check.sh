@@ -94,7 +94,10 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectFromArity EffectFromSeparate EffectFromCombine EffectFromChain \
   EffectFromTogether EffectFromSolve EffectFromValue EffectFromEvaluate \
   EffectFromSpreads EffectFromActuals EffectFromBinding EffectFromSafety \
-  EffectFromOmission EffectFromPacking EffectFromNamed; do
+  EffectFromOmission EffectFromPacking EffectFromNamed \
+  EffectFromClosure EffectFromResidual EffectFromCapture EffectFromScope \
+  EffectFromSteps EffectFromContinue EffectFromFlow EffectFromInferred \
+  EffectFromLimit EffectFromReturn EffectFromOnce; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
