@@ -1,0 +1,7 @@
+name = "stageB"
+version = "0.1.0"
+defaultTargets = ["StageB"]
+
+[[lean_lib]]
+name = "StageB"
+roots = ["StageA", "StageA.Saturation", "StageA.Search", "Goal.Spec", "Trees", "Normal", "Bridge", "Restrict", "Plain", "StageB", "Lower", "Reduce", "Flatten", "Examples"]

@@ -1,0 +1,7 @@
+name = "stageA"
+version = "0.1.0"
+defaultTargets = ["StageA"]
+
+[[lean_lib]]
+name = "StageA"
+globs = ["StageA", "StageA.+"]

@@ -2061,3 +2061,25 @@ C696 の `CandidateF` は独立監査を通った。所属は構文から独立�
 3. **主な作業は C772 の続きでよい。** 「生成器の出す全行が書かれた言語に入る」ことの証明、またはそれに入らない実際の発行行の具体例（I-149 §6 の扱い）を優先する。
 
 **owner 質問なし。**
+
+## I-154（2026-12-12）共通判定の未判定と打ち切りを、証明済みの全域判定 `totalDecision` で置き換える
+
+**I-149〜I-153 を補う。目標・固定ファイル・方針は変えない。** 監督が別に、打ち切りのない有限木の判定器を作って検証した。資料は `notes/design/astra-fresh-plan-2026-12-12/`（`PLAN.md`、`stageA/`、`stageB/`、`dotprobe/` と各 `REPORT.md`）。測定は dots-main `0829348ce`（C778）、凍結 Spec の SHA-256 一致、監督の手元で `dotprobe/build.sh check` が終了コード 0。
+
+- `StageB.decideScheme`：`EmittedShape s → (decideScheme s = true ↔ ∃ t, s.Instance t)`。飽和と「同一経路上の状態の再訪」で決める。深さ・回数の上限なし。
+- `DotProbe.normalize`：非単純な値側の部分型を新しいスロットへ持ち上げる。`normalize_shape : EmittedShape (normalize s)`（無条件）、`normalize_instances`（`eligible s` = 部分型行の右辺が単純、のもとで解の有無を保つ）。
+- `DotProbe.totalDecision s := decideScheme (normalize s)`。公理は `[propext, Quot.sound]`。`totalDecision_iff : eligible s = true → (totalDecision s = true ↔ ∃ t, s.Instance t)`、`totalDecision_reject` は無条件。
+- `lexical_eligible`（`Lexical.generate` の出力）と `mixed_eligible`（`MixedMono.lexicalEmission` の出力）で、二つの候補生成器の出すスキームはすべて `eligible`。
+- 固定 2,818 件：候補 2,620 件すべてで公開判定と一致（不一致 0）。候補なし 198 件は公開でも拒否。パネル外の `λg. g {0: λx. {0:x, 1:x}}` も一致。
+
+1. **これらのモジュールを `goal/` の自由モジュールとして取り込む。** 名前空間や配置は変えてよい。凍結 4 ファイルは変えない。取り込み後に Lake 対象のビルド、`--trust=0 -DwarningAsError=true`、`#print axioms`（`Impl.infer` は Classical.choice・sorryAx なし）を確かめる。
+
+2. **二つの候補生成器から得たスキームの判定を `totalDecision` に置き換える。** `eligible` は証明済みなので、その答えは未判定ではなく確定として扱ってよい（例：`LexicalWitness.inspect` の境界で `.inl b`）。成功時に返すのは従来どおり元のスキーム。拒否を `none` から作ってはいけない点は変わらない。
+
+3. **不要になった打ち切りと旧経路を消す。** `GroundHorizon.uncertifiedDepths [2,3,4,1]` を含め、I-153 の (c) 項目のうち置き換えで到達しなくなったものを削除し、(c) の件数を報告する。0 になったらそう書く。消せないものがあれば、どの公開経路から到達するかを示す。
+
+4. **その上で一般の Complete に向かう。** 残る義務は「宣言的に型の付く式には、二つの生成器のどちらかが候補を出す」こと（発行の被覆）と、公開入口がその候補を判定に渡すこと。証明するか、反例となる実際の式を挙げる。発行なしの 198 件は既存の型不能性証明の対象である。
+
+5. **C779 までの切断・射影の証明は、置き換え後も公開経路で使うものだけ残せばよい。** 速度は後回し（I-151 §2）。各周で固定 2,818 件の回帰を取り、判定の変化を報告する。
+
+**owner 質問なし。**
