@@ -47,7 +47,7 @@ private theorem different_member [DecidableEq α] (members : List α) (receiver 
     by_cases equal : member = receiver
     · subst member
       have tailDifferent : AllEqual rest receiver ≠ true := by
-        simpa [AllEqual] using different
+        simpa only [AllEqual, List.all_cons, decide_true, Bool.true_and] using different
       obtain ⟨other, present, unequal⟩ := ih tailDifferent
       exact ⟨other, List.mem_cons_of_mem _ present, unequal⟩
     · exact ⟨member, by simp, equal⟩

@@ -11,7 +11,8 @@ for module in Types StructuralBase StructuralCut Inference Effects Directed \
   RegularValueTypes FiniteWorklist StructuralRowResolution ValueBounds \
   ValueBoundElimination ValueUpperBounds ValueBoundSchemes LayerBoundTemplates \
   FiniteHorn NestedValueSolver RigidValueLayers RegularNestedModels \
-  RegularValueCoalescing RegularSchemeInference; do
+  RegularValueCoalescing RegularSchemeInference \
+  Horn FiniteReachability Casts CastGraph Methods MethodResolution; do
   lean --trust=0 -o "$out/Yulang/$module.olean" "Yulang/$module.lean"
 done
 for module in Inference Search Scheme Compress Transport Bound Reference Refine Pass Progress Limit Cycle Decide Solver Qualified Companion Flow Dispatch Chain Deferred Associated Resolve Recursive Feedback Horn Components Split Union Bounds Regroup UnionInference Settlement Parameter Poly Extrude ExtrudeShape ExtrudeCost Capture CaptureLet CaptureBounds CapturedMethod CapturedLet CapturedLocal RecBlock SccGeneralize SccCapture RefineWitness BlockPass BlockBound BlockCycle BlockSolver SccSolver BodyBounds BodySource BodyTyping BodyBlock BodySolver LinkedTyping LinkedOrder LinkedModel LinkedScheme LinkedSolver LinkedStep LinkedBlock LinkedStage LinkedPlan \
@@ -68,7 +69,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectParents EffectOpen EffectSubtract EffectShared \
   EffectCorrelation EffectState EffectContracts EffectSummary EffectPlan \
   EffectLambda EffectSource EffectInference EffectPropagation \
-  EffectSnapshot EffectBlock EffectStorage EffectCellSolver \
+  EffectSnapshot EffectBlock EffectMethodRow EffectMethodSelect EffectMethodExact \
+  EffectMethodCall EffectMethodWork EffectStorage EffectCellSolver \
   EffectStateHandler EffectStateRun EffectStateCheck EffectStateAction EffectStateSafety \
   EffectClient EffectEchoTerm EffectEchoRank EffectEchoTrace EffectEchoClient \
   EffectPayload EffectPayloadExact EffectPayloadValues \

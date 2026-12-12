@@ -2599,6 +2599,30 @@ method の呼び出しが中間の型を共有する。上の例で使う宣言�
 一般化済みの辞書やユーザー定義 cast との優先順位、再帰するプログラム全体の実行は対象外である。
 この検査の入力は Lean で表した断片であり、Rust の parser からの変換は扱っていない。
 
+### effect 行からの method 選択
+
+[§5.8a](../../spec/05-effects.md) と [§6.4](../../spec/06-roles.md) の確定時の探索を扱う。
+[Dot.parents](EffectMethodRow.lean) は親ごとの slot を検査する。処理済みの親が
+`support` に残っていても、その位置と同じ重みを持つ出現がなければ候補に入らない。
+`after_arm` は処理した operation 以外の出現と、部分的な arm が残す要求を特徴付ける。
+`hidden_parent` は保護された一つの要求だけでは候補を作れないことを示す。
+
+[Site.choices](EffectMethodSelect.lean) は既知の receiver に対する field・型の method の一致、
+可視 role、捕捉できる親の順で探す。値の型が未知なら最初の段を飛ばし、全段に候補がなければ
+field 制約を残す。同じ親の重複を除くときも、異なる親が同じ宣言番号を指す場合は区別する。
+[resolve_exact](EffectMethodExact.lean) は独立な適格性の条件から、候補なし、一意、曖昧の
+三つをそれぞれ必要十分に特徴付ける。`finish_exact` は呼び出し辺が確定した再帰ブロックの
+最小解で具体的に見える親を使う。後続の代入で初めて決まる tail は含めない。
+
+[Site.call](EffectMethodCall.lean) は閉じた `Source` の式と、解決済みの宣言本体の表を受け取る。
+`call_exact` は一意な effect method の選択と明示的な関数適用が同じ `Plan` を返す条件を示す。
+`execution` でその計算に推論した行が実行の上界になる。
+[work_bound](EffectMethodWork.lean) は測定版と選択結果が一致し、位置の比較で調べる座標が
+境界数と残存出現数の積以下、宣言表の参照回数が可視 role 数と親の slot 数の和以下であることを示す。
+
+最初の段の一致、可視な宣言表、値の形状は入力である。選んだ effect method から呼び出し辺が増えて
+SCC が変わる場合の再推論、一般の型引数の照合、handler の単相化はこの定理に含まれない。
+
 ## 一つの dot を持つ関数値の let 多相
 
 [Qualified.lean](Qualified.lean) は [role §6.2–6.4](../../spec/06-roles.md) の

@@ -44,6 +44,7 @@ import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
 import Fresh.ScalarExecute
+import Fresh.EffectMethodWork
 
 open Fresh
 
@@ -4234,7 +4235,83 @@ def bad : Block.Definition := { back with body := [.term (.send outside both),.c
   decide (8 ∈ Block.specialize facts 0 (fun _ => [8]))
 #guard (Block.finish [⟨0,[.term together],some []⟩]).isSome
 
+private def lookupRun (p name : Nat) :=
+  if name = 4 ∧ (p = 7 ∨ p = 8) then some 92 else none
+
+private def runDot : Dot.Site :=
+  ⟨4,none,⟨[],fun _ _ => none⟩,lookupRun⟩
+
+private def knownDot := {runDot with receiver := some []}
+private def rolesDot (rs : List Nat) : Dot.Site :=
+  {runDot with roles := ⟨rs,fun r _ => some (r+100)⟩}
+
+#guard runDot.inferred both = some (.unique (.effect 7 92))
+#guard runDot.inferred (.send sibling both) = some (.unique (.effect 7 92))
+#guard runDot.inferred (.send outside both) = some .ambiguous
+#guard runDot.inferred together = some (.unique .requireField)
+#guard knownDot.inferred together = some .missing
+#guard knownDot.inferred (.handle leftKey.key (.partialArm fun _ => true) both (.lit 1)) =
+  some (.unique (.effect 7 92))
+#guard runDot.inferred (.handle leftKey.key .total (.send sibling both) (.var .here)) =
+  some (.unique (.effect 7 92))
+#guard runDot.resolve [7,8] = runDot.resolve [8,7,8]
+#guard runDot.resolve [7,7] = .unique (.effect 7 92)
+#guard (rolesDot [5,5]).resolve [7,8] = .unique (.role 5 105)
+#guard (rolesDot [5,6]).resolve [7] = .ambiguous
+#guard ({rolesDot [5,6] with receiver := some [.field]} : Dot.Site).resolve [7,8] =
+  .unique (.direct .field)
+#guard ({rolesDot [5] with receiver := some [.member 1 9,.field]} : Dot.Site).resolve [7] =
+  .ambiguous
+
+private def imported := (Groups.one (home 1) outside).merge (Groups.one (home 1) leftKey)
+#guard runDot.resolve (Dot.parents imported ((home 1).entered 0 (.only [7]))) =
+  .unique (.effect 7 92)
+#guard runDot.resolve (Dot.parents imported ((home 1).entered 0 .hidden)) =
+  .unique .requireField
+#guard runDot.resolve (Dot.parents imported ((home 1).entered 0 .glob)) = .ambiguous
+
+#guard (Block.finish [start,back]).map (fun (_,facts) =>
+  runDot.resolve (Dot.Site.known facts 0)) = some (.unique (.effect 7 92))
+#guard (Block.finish [back,start]).map (fun (_,facts) =>
+  runDot.resolve (Dot.Site.known facts 0)) = some (.unique (.effect 7 92))
+
+private def runBody (ann : Input) (d : Nat) : Option Dot.Site.Body :=
+  if d = 92 then some ⟨.handler .atom .atom,.consumer ann
+    (.handle leftKey.key .total (.var .here) (.lit 99))⟩ else none
+
+private def runMethod (ann : Input) (e : Source [] .atom) :=
+  (runDot.call (runBody ann) e .atom).bind fun p =>
+    match p.execute with
+    | .ret x => some (x : Nat)
+    | _ => none
+
+#guard runMethod .wildcard both = some 99
+#guard runMethod .omitted both = none
+#guard (runDot.call (runBody .wildcard) (.send outside both) .atom).isNone
+#guard (runDot.call (runBody .wildcard) together .atom).isNone
+#guard (runDot.call (fun _ => none) both .atom).isNone
+
 end Fresh.Effect.OpenTests
+
+#print axioms Yulang.Methods.select_ambiguous_iff
+#print axioms Fresh.Effect.Dot.parents_exact
+#print axioms Fresh.Effect.Dot.distinct
+#print axioms Fresh.Effect.Dot.merged
+#print axioms Fresh.Effect.Dot.after_arm
+#print axioms Fresh.Effect.Dot.at_home
+#print axioms Fresh.Effect.Dot.hidden_parent
+#print axioms Fresh.Effect.Dot.Site.choices_exact
+#print axioms Fresh.Effect.Dot.Site.resolve_exact
+#print axioms Fresh.Effect.Dot.Site.congr
+#print axioms Fresh.Effect.Dot.Site.row_exact
+#print axioms Fresh.Effect.Dot.Site.inferred_exact
+#print axioms Fresh.Effect.Dot.Site.known_exact
+#print axioms Fresh.Effect.Dot.Site.finish_exact
+#print axioms Fresh.Effect.Dot.Site.reordered
+#print axioms Fresh.Effect.Dot.Site.declaration_exact
+#print axioms Fresh.Effect.Dot.Site.call_exact
+#print axioms Fresh.Effect.Dot.Site.execution
+#print axioms Fresh.Effect.Dot.work_bound
 
 #print axioms Fresh.Effect.Permission.by_parent
 #print axioms Fresh.Effect.Events.unique
