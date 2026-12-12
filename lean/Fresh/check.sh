@@ -144,7 +144,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   ScalarLocal ScalarClient ScalarFeasible ScalarSelect ScalarWork ScalarImage ScalarExecute \
   ScalarNeeds ScalarBackward ScalarFirst ScalarForward ScalarTwoPass ScalarTwoPassCost \
   ScalarCandidate ScalarFast ScalarCompactRoute ScalarCompact \
-  NativeLoop NativeDrive NativeExports; do
+  NativeLoop NativeDrive NativeExports \
+  NativeArm NativeReplay NativeCombined LogicSplit LogicFair LogicMachine LogicTotal; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean

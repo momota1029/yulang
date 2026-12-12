@@ -47,6 +47,8 @@ import Fresh.ScalarExecute
 import Fresh.EffectMethodScc
 import Fresh.EffectStackJump
 import Fresh.NativeExports
+import Fresh.LogicTotal
+import Fresh.LogicFair
 
 open Fresh
 
@@ -8494,3 +8496,32 @@ namespace Fresh.Mono.Native
 #guard jump (fun _ => some (.one (.call 0 .pred))) 7 0 99 = .timeout
 #guard jump (fun _ => some (.one (.chain 1 2 .pred))) 7 0 99 = .chain 1 2 6 98
 end Fresh.Mono.Native
+
+#print axioms Fresh.Mono.Native.Arm.Rule.argument_type
+#print axioms Fresh.Mono.Native.Arm.Rule.test_type
+#print axioms Fresh.Mono.Native.Arm.selection
+#print axioms Fresh.Mono.Native.Arm.bounded
+#print axioms Fresh.Mono.Native.Arm.plain
+#print axioms Fresh.Mono.Native.Arm.reacts
+#print axioms Fresh.Mono.Native.Arm.interaction
+#print axioms Fresh.Mono.Native.Arm.complete
+#print axioms Fresh.Mono.Native.Arm.compiled
+#print axioms Fresh.Effect.Logic.append_assoc
+#print axioms Fresh.Effect.Logic.msplit_exact
+#print axioms Fresh.Effect.Logic.Found.next
+#print axioms Fresh.Effect.Logic.Found.shift
+#print axioms Fresh.Effect.Logic.exhausted
+#print axioms Fresh.Effect.Logic.left
+#print axioms Fresh.Effect.Logic.right
+#print axioms Fresh.Effect.Logic.diagonal
+#print axioms Fresh.Effect.Logic.execute_exact
+#print axioms Fresh.Effect.Logic.run_more
+#print axioms Fresh.Effect.Logic.turn_more
+#print axioms Fresh.Effect.Logic.eventually
+#print axioms Fresh.Effect.Logic.from_source
+
+namespace Fresh.Effect.Logic
+#guard interleave some (fun i => if i = 0 then some 99 else none) 1 = some 99
+#guard interleave some (fun i => if i = 0 then some 99 else none) 7 = some 6
+#guard interleave some (fun i => some (i + 100)) 7 = some 103
+end Fresh.Effect.Logic
