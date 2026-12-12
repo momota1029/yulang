@@ -15736,6 +15736,75 @@ theorem eliminate_call_output_port_exact {n : Nat} (i : Fin n)
   simpa only [List.append_nil] using
     eliminate_call_output_port_in_context i rows result [] read (by simp)
 
+/-- Work within a single relay before handing it back to the existing
+cut scheduler. The counter is derived from its actual outgoing written
+targets; it is not a candidate budget. -/
+private def closeReturnRelay {n : Nat} (i : Fin n) : Nat → List (Bound (Fin n)) → List (Bound (Fin n))
+  | 0,rows => rows
+  | fuel+1,rows => match eliminateCallOutputPort i rows with
+    | none => rows
+    | some next => closeReturnRelay i fuel next
+
+private theorem close_return_relay_exact {n : Nat} (i : Fin n) (fuel : Nat) (rows : List (Bound (Fin n))) :
+    RowsSatisfiable (closeReturnRelay i fuel rows) ↔ RowsSatisfiable rows := by
+  induction fuel generalizing rows with
+  | zero => rfl
+  | succ fuel ih =>
+    cases next : eliminateCallOutputPort i rows with
+    | none => simp [closeReturnRelay,next]
+    | some after =>
+      simpa only [closeReturnRelay,next] using
+        (ih after).trans (eliminate_call_output_port_exact i rows after next)
+
+private theorem close_return_relay_not_stopped_by_counter {n : Nat} (i : Fin n)
+    (fuel : Nat) (rows : List (Bound (Fin n))) (enough : relayHeightSum (relayTargets i rows) ≤ fuel) :
+    eliminateCallOutputPort i (closeReturnRelay i fuel rows) = none := by
+  induction fuel generalizing rows with
+  | zero =>
+    cases h : eliminateCallOutputPort i rows with
+    | none => exact h
+    | some next =>
+      have bounds := eliminate_call_output_port_decreases_targets i rows next h
+      omega
+  | succ fuel ih =>
+    cases h : eliminateCallOutputPort i rows with
+    | none => simp only [closeReturnRelay,h]
+    | some next =>
+      have step := eliminate_call_output_port_decreases_targets i rows next h
+      simpa only [closeReturnRelay,h] using ih next (by omega)
+
+private def saturatedCallOutputPort {n : Nat} (i : Fin n)
+    (rows : List (Bound (Fin n))) : Option (List (Bound (Fin n))) :=
+  (eliminateCallOutputPort i rows).map (fun after =>
+    closeReturnRelay i (relayHeightSum (relayTargets i after)) after)
+
+private theorem saturated_call_output_port_exact {n : Nat} (i : Fin n)
+    (rows output : List (Bound (Fin n))) (hit : saturatedCallOutputPort i rows = some output) :
+    RowsSatisfiable output ↔ RowsSatisfiable rows := by
+  cases next : eliminateCallOutputPort i rows with
+  | none => simp [saturatedCallOutputPort,next] at hit
+  | some after =>
+    have eq : closeReturnRelay i (relayHeightSum (relayTargets i after)) after = output :=
+      by simpa [saturatedCallOutputPort,next] using hit
+    rw [← eq]
+    exact (close_return_relay_exact i _ after).trans
+      (eliminate_call_output_port_exact i rows after next)
+
+private theorem saturated_call_output_port_terminal {n : Nat} (i : Fin n)
+    (rows output : List (Bound (Fin n))) (hit : saturatedCallOutputPort i rows = some output) :
+    eliminateCallOutputPort i output = none := by
+  cases next : eliminateCallOutputPort i rows with
+  | none => simp [saturatedCallOutputPort,next] at hit
+  | some after =>
+    have eq : closeReturnRelay i (relayHeightSum (relayTargets i after)) after = output :=
+      by simpa [saturatedCallOutputPort,next] using hit
+    rw [← eq]
+    exact close_return_relay_not_stopped_by_counter i _ after (Nat.le_refl _)
+
+#print axioms saturatedCallOutputPort
+#print axioms saturated_call_output_port_exact
+#print axioms saturated_call_output_port_terminal
+
 #print axioms eliminateCallOutputPort
 #print axioms eliminate_call_output_port_exact
 
@@ -17066,7 +17135,7 @@ theorem eliminate_closed_pressure_port_exact {n : Nat} (i : Fin n) (old out : Li
 private def plainCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
     Option (List (Bound (Fin n))) :=
   (eliminatePort i rows).orElse (fun _ =>
-    (eliminateCovariantPort i rows).orElse (fun _ => eliminateCallOutputPort i rows))
+    (eliminateCovariantPort i rows).orElse (fun _ => saturatedCallOutputPort i rows))
 
 private def laterCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
     Option (List (Bound (Fin n))) :=
@@ -17089,7 +17158,7 @@ private theorem plain_cut_exact {n : Nat} (i : Fin n) (rows out : List (Bound (F
     RowsSatisfiable out ↔ RowsSatisfiable rows :=
   either_exact _ _ _ (eliminate_port_exact i rows)
     (either_exact _ _ _ (eliminate_covariant_port_exact i rows)
-      (eliminate_call_output_port_exact i rows)) _ hit
+      (saturated_call_output_port_exact i rows)) _ hit
 
 private theorem later_cut_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
     (hit : laterCut i rows = some out) :
@@ -17453,12 +17522,123 @@ theorem eliminate_flat_open_subtype_frontier {n : Nat} (i : Fin n) (f : Frontier
 
 end SignedCut
 
+namespace SignedCut
+
+private def takeRetainedFlat {n : Nat} (rows : List (Bound (Fin n))) :
+    List (Fin n) → Option (List (Fin n) × List (Bound (Fin n)))
+  | [] => none
+  | i::rest =>
+    match eliminatePort i rows with
+    | none => (takeRetainedFlat rows rest).map (fun (left,next) => (i::left,next))
+    | some next => some (rest,reshape next)
+
+private theorem take_retained_flat_exact {n : Nat} (rows : List (Bound (Fin n)))
+    (active left : List (Fin n)) (next : List (Bound (Fin n)))
+    (seen : takeRetainedFlat rows active = some (left,next)) :
+    left.length < active.length ∧ (RowsSatisfiable next ↔ RowsSatisfiable rows) := by
+  induction active generalizing left next with
+  | nil => simp [takeRetainedFlat] at seen
+  | cons i rest ih =>
+    cases front : eliminatePort i rows with
+    | some result =>
+      have pair : (rest,reshape result) = (left,next) := by
+        simpa only [takeRetainedFlat,front,Option.some.injEq] using seen
+      cases pair
+      exact ⟨by simp,(reshape_exact result).trans (eliminate_port_exact i rows result front)⟩
+    | none =>
+      cases hit : takeRetainedFlat rows rest with
+      | none => simp [takeRetainedFlat,front,hit] at seen
+      | some tail =>
+        obtain ⟨later,nextRows⟩ := tail
+        have pair : (i::later,nextRows) = (left,next) := by
+          simpa only [takeRetainedFlat,front,hit,Option.map_some,Option.some.injEq] using seen
+        obtain ⟨smaller,same⟩ := ih later nextRows hit
+        cases pair
+        exact ⟨by simp only [List.length_cons]; omega,same⟩
+
+/-- One flat finishing phase over all slots; each successful flat cut
+spends one entry. It can contract a former result relay once another
+slot has removed the arrow pressure blocking the flat cut. -/
+private def closeRetainedFlat {n : Nat} : Nat → List (Fin n) → List (Bound (Fin n)) →
+    List (Fin n) × List (Bound (Fin n))
+  | 0,active,rows => (active,rows)
+  | fuel+1,active,rows =>
+    if (readOutputRows rows).isSome then (active,rows)
+    else
+      match takeRetainedFlat rows active with
+      | none => (active,rows)
+      | some (left,next) => closeRetainedFlat fuel left next
+
+private theorem close_retained_flat_exact {n : Nat} (fuel : Nat) (active : List (Fin n))
+    (rows : List (Bound (Fin n))) :
+    RowsSatisfiable (closeRetainedFlat fuel active rows).2 ↔ RowsSatisfiable rows := by
+  induction fuel generalizing active rows with
+  | zero => rfl
+  | succ fuel ih =>
+    simp only [closeRetainedFlat]
+    split
+    · rfl
+    · cases h : takeRetainedFlat rows active with
+      | none => rfl
+      | some pair =>
+        obtain ⟨left,next⟩ := pair
+        simpa only [h] using (ih left next).trans (take_retained_flat_exact _ _ _ _ h).2
+
+private theorem close_retained_flat_has_no_budget_stop {n : Nat} (fuel : Nat) (active : List (Fin n))
+    (rows : List (Bound (Fin n))) (enough : active.length ≤ fuel) :
+    let terminal := closeRetainedFlat fuel active rows
+    (readOutputRows terminal.2).isSome = true ∨ takeRetainedFlat terminal.2 terminal.1 = none := by
+  induction fuel generalizing active rows with
+  | zero =>
+    cases active with
+    | nil => exact .inr rfl
+    | cons i rest => simp at enough
+  | succ fuel ih =>
+    simp only [closeRetainedFlat]
+    split
+    · rename_i yes
+      exact .inl yes
+    · cases h : takeRetainedFlat rows active with
+      | none => exact .inr h
+      | some pair =>
+        obtain ⟨left,next⟩ := pair
+        simpa only [h] using ih left next (by have lt := (take_retained_flat_exact _ _ _ _ h).1; omega)
+
+private def finishRetainedFlat (s : Scheme) : Scheme :=
+  ⟨s.parameters,(closeRetainedFlat s.parameters (List.finRange _) s.bounds).2,s.body⟩
+
+private theorem finish_retained_flat_exact (s : Scheme) :
+    (∃ t, (finishRetainedFlat s).Instance t) ↔ ∃ t, s.Instance t :=
+  (rows_satisfiable_exact _).symm.trans
+    ((close_retained_flat_exact s.parameters (List.finRange _) _).trans (rows_satisfiable_exact _))
+
+end SignedCut
+
+private def finishPreparedOutput (s : Scheme) : Scheme :=
+  let base := factorClosedOrigins s
+  if (readOutputNetwork base).isSome then base
+  else factorClosedOrigins (SignedCut.finishRetainedFlat s)
+
+private theorem finish_prepared_output_exact (s : Scheme) :
+    (∃ t, (finishPreparedOutput s).Instance t) ↔ ∃ t, s.Instance t := by
+  unfold finishPreparedOutput
+  dsimp only
+  split
+  · exact exists_congr (factor_closed_origins_exact _)
+  · exact (exists_congr (factor_closed_origins_exact _)).trans
+      (SignedCut.finish_retained_flat_exact s)
+
+private theorem finish_prepared_output_keeps_readable (s : Scheme)
+    (h : (readOutputNetwork (factorClosedOrigins s)).isSome = true) :
+    finishPreparedOutput s = factorClosedOrigins s := by
+  simp [finishPreparedOutput,h]
+
 /-- Analysis may remove local or escaping slots for existence alone.
 The inference certificate and principal result still use the original scheme. -/
 def prepareOutputDecision (s : Scheme) : Scheme :=
   let base := prepareWrittenOutput s
   if (readOutputNetwork base).isSome then base
-  else factorClosedOrigins (SignedCut.prepare (GraphStructural.view base))
+  else finishPreparedOutput (SignedCut.prepare (GraphStructural.view base))
 
 theorem prepare_output_decision_keeps_readable (s : Scheme)
     (ready : (readOutputNetwork (prepareWrittenOutput s)).isSome = true) :
@@ -17471,7 +17651,7 @@ theorem prepare_output_decision_exact (s : Scheme) :
   · simpa only [prepareOutputDecision,ready,ite_true] using
       exists_congr (prepare_written_output_exact s)
   · simpa only [prepareOutputDecision,ready,Bool.false_eq_true,ite_false] using
-      (exists_congr (factor_closed_origins_exact (SignedCut.prepare (GraphStructural.view (prepareWrittenOutput s))))).trans
+      (finish_prepared_output_exact (SignedCut.prepare (GraphStructural.view (prepareWrittenOutput s)))).trans
         ((SignedCut.prepare_exists_exact _).trans
           ((exists_congr (GraphStructural.same_instances _)).trans (exists_congr (prepare_written_output_exact s))))
 
@@ -17868,10 +18048,13 @@ theorem structural_ports_with_isolated_ingress_admitted (s : Scheme)
     have factored : factorClosedOrigins v = v := by simp [factorClosedOrigins,noOrigin]
     have cut : SignedCut.prepare v = v := SignedCut.prepare_keeps_readable v readable
     change (readOutputNetwork (if (readOutputNetwork (prepareWrittenOutput s)).isSome
-      then prepareWrittenOutput s else factorClosedOrigins (SignedCut.prepare (GraphStructural.view (prepareWrittenOutput s))))).isSome =
+      then prepareWrittenOutput s else finishPreparedOutput (SignedCut.prepare (GraphStructural.view (prepareWrittenOutput s))))).isSome =
       true
-    rw [ite_eq_right ready,base,cut,factored]
-    exact readable
+    rw [ite_eq_right ready,base,cut]
+    have kept : (readOutputNetwork (factorClosedOrigins v)).isSome = true := by rw [factored]; exact readable
+    change (readOutputNetwork (finishPreparedOutput v)).isSome = true
+    rw [finish_prepared_output_keeps_readable _ kept]
+    exact kept
 
 /-- Replace the projected lower, even when its producer is an open written
 structure. The step keeps the first-visible-field convention. -/
@@ -18258,9 +18441,12 @@ theorem written_structure_return_admitted {n : Nat} {payload : Ty (Fin n) .produ
     have noOrigin : (SignedCut.prepare (GraphStructural.view s)).bounds.any
         (fun r => (directClosedOrigin r).isSome) = false :=
       List.any_eq_false.mpr (fun r found => by simp [final.2 r found])
-    unfold factorClosedOrigins
-    rw [noOrigin]
-    exact final.1
+    have good : (readOutputNetwork (factorClosedOrigins (SignedCut.prepare (GraphStructural.view s)))).isSome = true := by
+      unfold factorClosedOrigins
+      rw [noOrigin]
+      exact final.1
+    rw [finish_prepared_output_keeps_readable _ good]
+    exact good
 
 #print axioms written_structure_return_admitted
 
@@ -18404,7 +18590,7 @@ private theorem row_unpressured_to_field {n : Nat} (label : Nat) (i j : Fin n)
       one,two,requestedField,receivedRecord,covariantBound,keepsDemand,
       withoutViews,withoutRowViews,onlyPositive,cutHere]
   have ordinary : plainCut i [one,two] = none := by
-    simp [plainCut,eliminatePort,notFlat,notVariance,eliminateCallOutputPort]
+    simp [plainCut,eliminatePort,notFlat,notVariance,saturatedCallOutputPort,eliminateCallOutputPort]
   have noPair : pairedCut i [one,two] (i::left) = none := by
     have nothing : (allCutPieces i [one,two]).attach = none := by simp [Option.attach,notFlat]
     simp [pairedCut,certifiedSharedCallCut,nothing]
@@ -18711,7 +18897,7 @@ private theorem open_arrow_call_result_step {n : Nat} (ret callee : Fin n) (d : 
     simp [eliminateCovariantPort,demandRemainder,directDemandInput,head,tail,projectedCallRow,
       projectedArrowLower,covariantBound,keepsDemand,withoutViews,onlyPositive,cutHere]
   have ordinary : plainCut ret [head,tail] = none := by
-    simp [plainCut,eliminatePort,notFlat,notVariance,eliminateCallOutputPort]
+    simp [plainCut,eliminatePort,notFlat,notVariance,saturatedCallOutputPort,eliminateCallOutputPort]
   have nothing : (allCutPieces ret [head,tail]).attach = none := by simp [Option.attach,notFlat]
   have noPair : pairedCut ret [head,tail] (ret::left) = none := by
     simp [pairedCut,certifiedSharedCallCut,nothing]
@@ -18999,13 +19185,17 @@ theorem live_projected_arrow_demand_admitted {n : Nat}
       | cons i rest ih =>
         have first : (directClosedOrigin (SignedCut.bottomInput i)).isSome = false := rfl
         simpa only [List.map_cons,List.any_cons,first,Bool.false_or] using ih
-    unfold factorClosedOrigins
-    change (readOutputNetwork (if (leafs.map SignedCut.bottomInput).any
-        (fun r => (directClosedOrigin r).isSome) then
-      factorOriginsAlways ⟨n+3,leafs.map SignedCut.bottomInput,body⟩ else
-      ⟨n+3,leafs.map SignedCut.bottomInput,body⟩)).isSome = true
-    rw [noOrigins leafs,ite_eq_right Bool.false_ne_true]
-    exact SignedCut.bottom_inputs_readable _
+    have good : (readOutputNetwork (factorClosedOrigins
+        ⟨n+3,leafs.map SignedCut.bottomInput,body⟩)).isSome = true := by
+      unfold factorClosedOrigins
+      change (readOutputNetwork (if (leafs.map SignedCut.bottomInput).any
+          (fun r => (directClosedOrigin r).isSome) then
+        factorOriginsAlways ⟨n+3,leafs.map SignedCut.bottomInput,body⟩ else
+        ⟨n+3,leafs.map SignedCut.bottomInput,body⟩)).isSome = true
+      rw [noOrigins leafs,ite_eq_right Bool.false_ne_true]
+      exact SignedCut.bottom_inputs_readable _
+    rw [finish_prepared_output_keeps_readable _ good]
+    exact good
 
 /-- Compatibility with the previous single-use source specialization. -/
 theorem live_projected_arrow_admitted {n : Nat}
