@@ -17614,10 +17614,72 @@ private theorem finish_retained_flat_exact (s : Scheme) :
 
 end SignedCut
 
+/-- A written bottom producer already meets every demand in every
+cast table. Remove these rows without changing the original instance
+fibre, including when the other endpoint is open. -/
+def bottomSource {n : Nat} : Bound (Fin n) → Bool
+  | .subtype .never _ | .accepts .never _ => true
+  | _ => false
+
+theorem bottom_source_holds {n : Nat} (r : Bound (Fin n))
+    (a : Assignment n) (written : bottomSource r = true) : Apply.Holds a r := by
+  cases r with
+  | subtype v q =>
+    cases v <;> simp [bottomSource] at written
+    exact Order.never_is_bottom _
+  | accepts v q =>
+    cases v <;> simp [bottomSource] at written
+    exact Order.never_accepts_all_demands _ _
+
+def dropBottomSources (s : Scheme) : Scheme :=
+  ⟨s.parameters,s.bounds.filter (fun r => !bottomSource r),s.body⟩
+
+theorem drop_bottom_sources_instances (s : Scheme) (t : MonoTy) :
+    (dropBottomSources s).Instance t ↔ s.Instance t := by
+  constructor
+  · rintro ⟨a,coherent,holds,rfl⟩
+    refine ⟨a,coherent,?_,rfl⟩
+    intro r used
+    by_cases bottom : bottomSource r = true
+    · have h := bottom_source_holds r a bottom
+      cases r <;> exact h
+    · have keep : r ∈ (dropBottomSources s).bounds :=
+        List.mem_filter.mpr ⟨used,by simp [bottom]⟩
+      have check := holds r keep
+      cases r <;> exact check
+  · rintro ⟨a,coherent,holds,rfl⟩
+    refine ⟨a,coherent,?_,rfl⟩
+    intro r used
+    have seen := holds r (List.mem_filter.mp (show r ∈ s.bounds.filter
+      (fun row => !bottomSource row) from used)).1
+    cases r <;> exact seen
+
+/-- A bottom antecedent can survive the old finishing phase as a
+new artificial origin. Before giving up on the output network, re-run
+the same exact cut on the bottom-free structural view. Keep the old
+presentation unless the new one is readable. -/
+def finishBottomSources (s : Scheme) : Scheme :=
+  if (readOutputNetwork s).isSome || !(s.bounds.any bottomSource) then s
+  else
+    let reduced := SignedCut.prepare (GraphStructural.view (dropBottomSources s))
+    if (readOutputNetwork reduced).isSome then reduced else s
+
+theorem finish_bottom_sources_exact (s : Scheme) :
+    (∃ t, (finishBottomSources s).Instance t) ↔ ∃ t, s.Instance t := by
+  unfold finishBottomSources
+  split
+  · rfl
+  · dsimp only
+    split
+    · exact (SignedCut.prepare_exists_exact _).trans
+        ((exists_congr (GraphStructural.same_instances _)).trans
+          (exists_congr (drop_bottom_sources_instances s)))
+    · rfl
+
 private def finishPreparedOutput (s : Scheme) : Scheme :=
   let base := factorClosedOrigins s
   if (readOutputNetwork base).isSome then base
-  else factorClosedOrigins (SignedCut.finishRetainedFlat s)
+  else finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s))
 
 private theorem finish_prepared_output_exact (s : Scheme) :
     (∃ t, (finishPreparedOutput s).Instance t) ↔ ∃ t, s.Instance t := by
@@ -17625,8 +17687,9 @@ private theorem finish_prepared_output_exact (s : Scheme) :
   dsimp only
   split
   · exact exists_congr (factor_closed_origins_exact _)
-  · exact (exists_congr (factor_closed_origins_exact _)).trans
-      (SignedCut.finish_retained_flat_exact s)
+  · exact (finish_bottom_sources_exact _).trans
+      ((exists_congr (factor_closed_origins_exact _)).trans
+        (SignedCut.finish_retained_flat_exact s))
 
 private theorem finish_prepared_output_keeps_readable (s : Scheme)
     (h : (readOutputNetwork (factorClosedOrigins s)).isSome = true) :
