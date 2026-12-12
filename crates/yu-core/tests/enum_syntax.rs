@@ -5,7 +5,7 @@ use yu_core::effect::{
     infer::Point,
     nominal::{
         Error, ResultStep,
-        syntax::{Cause, compile},
+        syntax::{Cause, Prelude, compile},
     },
 };
 
@@ -142,11 +142,73 @@ fn unsupported_patterns_and_syntax_do_not_silently_become_bindings() {
 }
 
 #[test]
-fn import_conflicts_are_reported_in_source_order() {
+fn glob_conflicts_are_ambiguous_only_at_use() {
+    let imports = "enum names = err | ok | nil\nuse names::*\n";
     assert_eq!(
-        rejected("enum names = err | ok | nil\nuse names::*\ncase names::nil: _ -> 0"),
-        Cause::Duplicate("err".into())
+        eval(&format!("{imports}case names::nil: _ -> 0")),
+        Value::Int(0)
     );
+    assert_eq!(
+        rejected(&format!("{imports}case nil: _ -> 0")),
+        Cause::Ambiguous("nil".into())
+    );
+    assert_eq!(
+        rejected(&format!("{imports}case names::nil: ok -> 1, _ -> 0")),
+        Cause::Ambiguous("ok".into())
+    );
+    assert_eq!(
+        eval("use opt::*\nuse opt::*\ncase nil: _ -> 8"),
+        Value::Int(8)
+    );
+}
+
+#[test]
+fn reexported_variants_come_from_the_supplied_module() {
+    let module = Prelude::load("pub enum maybe 't = yes 't | no\npub use maybe::*".into()).unwrap();
+    let c = module
+        .compile("case yes 42: no -> 0, yes v -> v".into())
+        .unwrap();
+    assert!(matches!(
+        c.program.run(8),
+        ResultStep::Returned(Value::Int(42))
+    ));
+    assert_eq!(
+        module
+            .compile("case nil: _ -> 0".into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unknown("nil".into())
+    );
+    let closed = Prelude::load("pub enum maybe 't = yes 't | no".into()).unwrap();
+    assert_eq!(
+        closed
+            .compile("case no: _ -> 0".into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unknown("no".into())
+    );
+    assert!(closed.compile("case maybe::no: _ -> 0".into()).is_ok());
+    let bare = Prelude::default();
+    assert!(bare.compile("case opt::nil: _ -> 0".into()).is_err());
+    assert!(
+        bare.compile(
+            "enum opt 'a = nil | just 'a\nuse opt::*\ncase just 42: just a -> a, nil -> 0".into()
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn local_declarations_shadow_glob_types_without_mutating_the_prelude() {
+    let text = "enum opt = other\ncase opt::other: opt::other -> 3";
+    assert_eq!(eval(text), Value::Int(3));
+    assert!(matches!(
+        rejected("case opt::other: _ -> 3"),
+        Cause::Unknown(_)
+    ));
+    assert_eq!(eval("case opt::nil: _ -> 2"), Value::Int(2));
 }
 
 #[test]

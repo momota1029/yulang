@@ -1,15 +1,19 @@
 use super::{Cause, Diagnostic, K, Node, children, error, identifier, one, tokens, unsupported};
 use crate::effect::nominal::{Decl, Key};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct Scope {
-    types: Vec<Definition>,
+    parent: Option<Arc<Scope>>,
+    types: Vec<Arc<Definition>>,
     owners: HashMap<String, usize>,
-    open: HashMap<String, Key>,
+    // None means two distinct glob candidates. Ambiguity is reported
+    // when the name is used, never while importing the module.
+    open: HashMap<String, Option<Key>>,
 }
 
 struct Definition {
+    name: String,
     arity: usize,
     layout: Vec<Option<usize>>,
     tags: HashMap<String, usize>,
@@ -73,50 +77,41 @@ impl Scope {
         if layout.is_empty() {
             return Err(unsupported(node));
         }
-        self.owners.insert(name, self.types.len());
-        self.types.push(Definition {
+        self.owners
+            .insert(name.clone(), self.offset() + self.types.len());
+        self.types.push(Arc::new(Definition {
+            name,
             arity: params.len(),
             layout,
             tags,
-        });
+        }));
         Ok(())
     }
 
-    // The prelude re-exports the two standard enums (spec §4.1). The
-    // declaration itself can appear in the input when checking the library.
-    pub(super) fn prelude(&mut self, root: &Node) -> Result<(), Diagnostic> {
-        for (name, arity, variants) in [
-            ("opt", 1, [("nil", None), ("just", Some(0))]),
-            ("result", 2, [("ok", Some(0)), ("err", Some(1))]),
-        ] {
-            let owner = if let Some(&i) = self.owners.get(name) {
-                let def = &self.types[i];
-                if def.arity != arity
-                    || def.layout.len() != variants.len()
-                    || variants
-                        .iter()
-                        .any(|(tag, p)| def.tags.get(*tag).map(|&i| def.layout[i]) != Some(*p))
-                {
-                    return Err(unsupported(root));
-                }
-                i
-            } else {
-                let owner = self.types.len();
-                self.owners.insert(name.into(), owner);
-                self.types.push(Definition {
-                    arity,
-                    layout: variants.map(|(_, p)| p).into(),
-                    tags: variants
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (tag, _))| (tag.to_string(), i))
-                        .collect(),
-                });
-                owner
-            };
-            self.expose(owner, root)?;
+    pub(super) fn child(parent: Arc<Self>) -> Self {
+        Self {
+            parent: Some(parent),
+            ..Self::default()
         }
-        Ok(())
+    }
+
+    fn offset(&self) -> usize {
+        self.parent.as_ref().map_or(0, |p| p.types.len())
+    }
+
+    fn def(&self, owner: usize) -> &Arc<Definition> {
+        if owner < self.offset() {
+            &self.parent.as_ref().unwrap().types[owner]
+        } else {
+            &self.types[owner - self.offset()]
+        }
+    }
+
+    fn owner(&self, name: &str) -> Option<usize> {
+        self.owners
+            .get(name)
+            .copied()
+            .or_else(|| self.parent.as_ref()?.owners.get(name).copied())
     }
 
     pub(super) fn import(&mut self, node: &Node) -> Result<(), Diagnostic> {
@@ -126,30 +121,22 @@ impl Scope {
             return Err(unsupported(node));
         }
         let name = identifier(&path)?;
-        let i = *self
-            .owners
-            .get(&name)
+        let owner = self
+            .owner(&name)
             .ok_or_else(|| error(&path, Cause::Unknown(name)))?;
-        self.expose(i, node)
-    }
-
-    fn expose(&mut self, owner: usize, node: &Node) -> Result<(), Diagnostic> {
-        // Report the first conflict in declaration order, independently
-        // of the hash iteration order.
-        let mut conflict: Option<(usize, &String)> = None;
-        for (name, &tag) in &self.types[owner].tags {
+        let def = self.def(owner).clone();
+        for (name, &tag) in &def.tags {
             let key = Key { owner, tag };
-            if let Some(prev) = self.open.insert(name.clone(), key)
-                && prev != key
-                && conflict.is_none_or(|(first, _)| tag < first)
-            {
-                conflict = Some((tag, name));
+            let imported = self.parent.as_ref().and_then(|p| p.open.get(name)).copied();
+            let choice = self
+                .open
+                .entry(name.clone())
+                .or_insert(imported.unwrap_or(Some(key)));
+            if *choice != Some(key) {
+                *choice = None;
             }
         }
-        match conflict {
-            Some((_, name)) => Err(error(node, Cause::Duplicate(name.clone()))),
-            None => Ok(()),
-        }
+        Ok(())
     }
 
     pub(super) fn resolve(
@@ -159,14 +146,22 @@ impl Scope {
     ) -> Result<Option<Key>, Diagnostic> {
         let name = identifier(base)?;
         let Some(tail) = tail else {
-            return Ok(self.open.get(&name).copied());
+            let found = self
+                .open
+                .get(&name)
+                .or_else(|| self.parent.as_ref()?.open.get(&name));
+            return match found {
+                None => Ok(None),
+                Some(Some(key)) => Ok(Some(*key)),
+                Some(None) => Err(error(base, Cause::Ambiguous(name))),
+            };
         };
-        let owner = *self
-            .owners
-            .get(&name)
+        let owner = self
+            .owner(&name)
             .ok_or_else(|| error(base, Cause::Unknown(name)))?;
         let variant = identifier(tail)?;
-        let tag = *self.types[owner]
+        let tag = *self
+            .def(owner)
             .tags
             .get(&variant)
             .ok_or_else(|| error(tail, Cause::Unknown(variant)))?;
@@ -174,27 +169,28 @@ impl Scope {
     }
 
     pub(super) fn count(&self, owner: usize) -> usize {
-        self.types[owner].layout.len()
+        self.def(owner).layout.len()
     }
     pub(super) fn unary(&self, key: Key) -> bool {
-        self.types[key.owner].layout[key.tag].is_some()
+        self.def(key.owner).layout[key.tag].is_some()
     }
 
     pub(super) fn qualified(&self, key: Key) -> Option<String> {
-        let (name, _) = self.owners.iter().find(|(_, id)| **id == key.owner)?;
-        let (variant, _) = self.types[key.owner]
+        let name = &self.def(key.owner).name;
+        let (variant, _) = self
+            .def(key.owner)
             .tags
             .iter()
             .find(|(_, id)| **id == key.tag)?;
         Some(format!("{name}::{variant}"))
     }
 
-    pub(super) fn take_decl(&mut self, owner: usize) -> Decl {
-        let def = &mut self.types[owner];
+    pub(super) fn decl(&self, owner: usize) -> Decl {
+        let def = self.def(owner);
         Decl {
             owner,
             arity: def.arity,
-            layout: std::mem::take(&mut def.layout),
+            layout: def.layout.clone(),
         }
     }
 }

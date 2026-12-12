@@ -9,6 +9,8 @@ use yu_syntax::{
 mod declarations;
 mod expressions;
 mod patterns;
+mod prelude;
+pub use prelude::Prelude;
 
 pub struct Checked {
     pub program: Program,
@@ -28,6 +30,7 @@ pub enum Cause {
     Syntax,
     Unsupported(K),
     Duplicate(String),
+    Ambiguous(String),
     Unknown(String),
     WrongEnum,
     Arity,
@@ -36,6 +39,10 @@ pub enum Cause {
 }
 
 pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {
+    Prelude::standard()?.compile(text)
+}
+
+fn parse(text: Arc<str>) -> Result<Node, Diagnostic> {
     let header = Arc::new(scan_header(text.clone()));
     let file = parse_file(text.clone(), header, Arc::new(SyntaxEnvironment::empty()));
     if let Some(r) = file.structural_recoveries().first() {
@@ -57,21 +64,18 @@ pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {
             constructor: None,
         });
     }
-    let root = Node::new_root(file.green().clone());
-    let mut scope = declarations::Scope::default();
+    Ok(Node::new_root(file.green().clone()))
+}
+
+fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnostic> {
     let mut statements = root.children().peekable();
-    while statements
-        .peek()
-        .is_some_and(|n| n.kind() == K::EnumDeclaration)
+    while let Some(n) =
+        statements.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
     {
-        scope.declare(&statements.next().unwrap())?;
-    }
-    scope.prelude(&root)?;
-    while statements
-        .peek()
-        .is_some_and(|n| n.kind() == K::UseDeclaration)
-    {
-        scope.import(&statements.next().unwrap())?;
+        match n.kind() {
+            K::EnumDeclaration => scope.declare(&n)?,
+            _ => scope.import(&n)?,
+        }
     }
     let statement = statements.next().ok_or_else(|| unsupported(&root))?;
     if let Some(extra) = statements.next() {
@@ -82,7 +86,7 @@ pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {
     let (owner, subject) = scope.subject(&one(&scrutinee, K::OperatorChain)?)?;
     let (rows, unreachable) = scope.arms(owner, &block)?;
     let source = Source {
-        decl: scope.take_decl(owner),
+        decl: scope.decl(owner),
         subject,
         rows,
     };

@@ -1,0 +1,5 @@
+pub enum opt 'a = nil | just 'a
+pub use opt::*
+
+pub enum result 'ok 'err = ok 'ok | err 'err
+pub use result::*

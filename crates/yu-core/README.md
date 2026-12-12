@@ -18,10 +18,15 @@ case just 42: nil -> 0, just x -> x
 EOF
 ```
 
-この例の結果は `42`。最初の宣言を省略しても prelude の `opt` を使える。
+この例の結果は `42`。`just` と `nil` は [prelude](../../lib/std/prelude.yu) の
+`pub use opt::*` で公開され、最初の宣言を省略しても使える。
 `nil` の腕を削ると、入力が `just 42` でも `missing case for opt::nil` となる。
 `case just (\x -> x): nil -> 0, just f -> f 8` の結果は `8` になる。
 
+- [Prelude::load](src/effect/nominal/syntax/prelude.rs) は Yulang で書いた公開宣言を解析し、
+  同じモジュールを複数の入力で共有できる。標準版はプロセス内で共有する。
+  `Prelude::default()` は空の環境を作る。二つの glob が異なる constructor を
+  同じ名前で公開する場合、裸の名前を使った位置で初めて曖昧性を報告する（[章2.4](../../spec/02-declarations.md#L172)）。
 - `opt` と `result` の constructor は prelude から参照できる。独自の enum は
   `color::red` のように修飾するか、宣言の後に `use color::*` を置く。
   未解決の裸の名前はパターンでは束縛になり、後続の到達不能な腕には警告が付く。
