@@ -1,0 +1,36 @@
+("omega", "untypable")
+("let-record-called", "untypable")
+("dup-field-first-bool-called", "untypable")
+("int-called", "untypable")
+("missing-field", "untypable")
+("field-of-bool", "untypable")
+("let-omega", "untypable")
+("unit-called", "untypable")
+("param-used-twice", "ok")
+("let-poly", "ok")
+("fn-and-record", "ok")
+("let-alias-selfapp", "ok")
+("deep-field", "ok")
+("dup-field-first", "ok")
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.returned_is_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_mixed_lambda_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_value_let_on_written_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_port_spine_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_repeated_record_argument' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_allocated_port_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_projected_open_data' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_called_projected_open_arrow' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
