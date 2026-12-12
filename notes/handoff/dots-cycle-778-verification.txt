@@ -1,0 +1,786 @@
+C778 verification | 2026-12-12 UTC | Lean 4.35.0
+
+Authorized publication only momota1029/yulang work/dots-main, non-force head checks and readback.
+Integration/m1-final 3369a51c7491a59c5274e6fe7bfe96ba1ae326f3.
+Standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb.
+Active inbox 9e6f7fecade031fda99588383e1dc31f355dd6fc I-148–I-153 (no STOP at preflight).
+Previous C777 terminal b444de1a912be0ae2ce3eb2fdf83dc7975dc24d0.
+C778 T0 9c45d9a9e606cb3bf4a691080c42bfc56d72ea97
+T10 d0203a359431e936ce9b78f3534670b0d81ba06f
+Default-branch proof A 9cd13f1fed305cd44c39b5b70af0a65c31452a67
+Nominal zero-binder proof B c2c1e45d5e40c9a3ff50c130c969eb4376f408cf
+T20 a37eb2eb508da490cab0fbc54ce47db88755b58d
+Bottom-antecedent solver C d3f8729e4e61573a9423b67a7e6f564e74156b51
+T30 de97f941bb07761ac80754784323ac6b8251df35
+Prepared component decision D 1814c08709d185d7ab936dbe2a22653d0a50d0f1
+Final selected code 776b89f8cc7424f58d7d082d2fce2cafa3982a0b (stage E). Goal tree ab82f3ae7fbb9901d803df51c69cd94b61fa2bd9.
+Readback overlay 183/183 matching files; manifest SHA256 96f6402b46dd5594f9abaf54b85c79661b12c0669d07d37e4347e852e4323060.
+Only two existing Lean files changed. No new Lean file. Local failed elaboration attempts A3–A5, B3, C1 and D1–D4 were corrected before publication of the relevant version; those failed outputs are not counted as passes.
+
+Frozen files and exact statement (first 8 lines of fixed audit):
+f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800  Goal/Impl.lean
+theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+f844ecfeecf255cdd9ee9fb8185c47e5dbd8efa0
+8039cdb29e37c21c7e0f8140e31245b492533758
+
+Only the original proof-term sorry at Goal/Main.lean:11. No added sorry, axiom or native_decide.
+
+Focused: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal
+Build completed successfully (106 jobs).
+Direct: lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/{FiniteTypeSyntax,ApplyPrincipal}.lean
+No full-repository verify-lean.sh or hosted CI run; no Yulang2 runtime comparison.
+
+Final axioms:
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_allocated_port_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_planned_allocated_port_tree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_allocated_nominal_case' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.drop_bottom_sources_instances' depends on axioms: [propext]
+'Yulang.Goal.ConstraintLanguage.finish_bottom_sources_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepare_output_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.ResidualComponents.decide_components_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.checkWrittenOutputGraph' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_covers_components' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_fibre_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_none_iff' depends on axioms: [propext, Quot.sound]
+
+Fixed I-150 replay (shards 600+600+600+600+418):
+e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38  /workspace/scratch/1d0b4aaa3394/yulang-c759-replay/public/inputs.json
+a8f9fa5048e11da7c94ba12c2d32979d193b212dea8cb8c33ca4eaf22bb197ea  /tmp/C775CombinedReplay.lean
+shard 0: exit 0, 600 diagnostics
+shard 1: exit 0, 600 diagnostics
+shard 2: exit 0, 600 diagnostics
+shard 3: exit 0, 600 diagnostics
+shard 4: exit 0, 418 diagnostics
+   198 /tmp/c778-tests/E-fixed-shards/noemission.csv
+  2818 /tmp/c778-tests/E-fixed-shards/returns.csv
+  2818 /tmp/c778-tests/E-fixed-shards/rows.csv
+  5834 total
+edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d  /tmp/c778-tests/E-fixed-shards/noemission.csv
+ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4  /tmp/c778-tests/E-fixed-shards/returns.csv
+f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3  /tmp/c778-tests/E-fixed-shards/rows.csv
+Exact byte identity against the C776/C777 fixed diagnostics, return payloads and 198 no-emission markers.
+
+Reachable numeric audit (Lean scanner unchanged from C773; classifier is source-reviewed):
+  lake env lean -j 1 --trust=0 -DwarningAsError=true ../notes/handoff/dots-cycle-773-numeric-audit.lean
+closure=3934 definitions=3192 groups=1199 raw=23862 cats={'a': 462, 'b': 23392, 'c': 8}
+c declarations: _private.Goal.FiniteGraphPacket.0.Yulang.Goal.FiniteRecordNetwork.GroundHorizon.uncertifiedDepths
+5b97c484fea7fb37ab927966771e616e80636b2f1a58c70dfca72223b3ba07f5  /tmp/c778-tests/E-numeric.log
+e63dfcaa982eba2968ba3801835cef9a6c9fded0cd7e1b07ac2814d3ef66a30b  /tmp/c778-E-ledger.tsv
+One remaining reviewed legacy cap location GroundHorizon.uncertifiedDepths (8 literal occurrences, including generated evidence). No assertion that a name-based audit detects every incompleteness.
+
+Old C771 distinct depth-64 negative control (common and public):
+CASE,64,false,common
+BEGIN,emit
+RESULT,emit,some (7, 4)
+MS,emit,0
+BEGIN,commonRaw
+RESULT,commonRaw,some false
+MS,commonRaw,725
+CASE,64,false,public
+BEGIN,emit
+RESULT,emit,some (7, 4)
+MS,emit,0
+BEGIN,public
+RESULT,public,false
+MS,public,1173
+
+Current cycle validated actual programs:
+'C778SKI.declarative' depends on axioms: [propext, Quot.sound]
+'C778SKI.common_yes' depends on axioms: [propext, Quot.sound]
+'C778SKI.actual_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+(some true, true)
+'C778Nominal.declarative' depends on axioms: [propext, Quot.sound]
+'C778Nominal.principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+(true, some true)
+'C778SharedMatch.declarative' depends on axioms: [propext, Quot.sound]
+'C778SharedMatch.actual_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+[(0, some true, true), (1, some true, true), (2, some true, true), (4, some true, true), (8, some true, true)]
+(some false, false)
+(some false, false)
+'C778FactorProof.bad_negative' depends on axioms: [propext, Quot.sound]
+'C778FactorProof.joint_negative' depends on axioms: [propext, Quot.sound]
+'C778FactorProof.bad_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.joint_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+(some false, false)
+(some false, false)
+'C778FactorProof.bad_negative' depends on axioms: [propext, Quot.sound]
+'C778FactorProof.joint_negative' depends on axioms: [propext, Quot.sound]
+'C778FactorProof.bad_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.joint_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.actual_bad_rejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.actual_joint_rejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778SKI.typed_varied' depends on axioms: [propext, Quot.sound]
+'C778SKI.emits_all_depths' depends on axioms: [propext, Quot.sound]
+'C778SKI.declarative' depends on axioms: [propext, Quot.sound]
+'C778SKI.common_yes' depends on axioms: [propext, Quot.sound]
+'C778SKI.actual_return' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778SKI.principal_for_all_declared_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778SKI.returns_exact_emitted_packet' depends on axioms: [propext, Classical.choice, Quot.sound]
+(some true, true)
+(some false, false)
+(some false, false)
+'C778FactorProof.bad_negative' depends on axioms: [propext, Quot.sound]
+'C778FactorProof.joint_negative' depends on axioms: [propext, Quot.sound]
+'C778FactorProof.bad_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.joint_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.actual_bad_rejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'C778FactorProof.actual_joint_rejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+C777 original minimal positive SKI emitted packet / baseline common (runtime):
+RAW 20 (p6→(p10→((p8&p4)→p3))) <: (p0→p1); p5 <: (p2→p3); p6 <: (p4→p5); p9 →? p2; p10 <: (p8→p9); (p12→(any→p12)) →? p0; p16 <: (p13→p14); p1 <: (p15→p16); (p19→p19) →? p13
+WRITTEN 20 p6 <: (p4→p5); p10 <: (p8→p9); p1 <: (p15→p16); never →? p6; (p10→((p8&p4)→p3)) <: p1; (p12→(any→p12)) →? p6; (p10→((p8&p4)→p3)) →? p0; p5 <: (never→p3); p5 →? (p9→p2); p16 <: (never→p14); p16 →? ((p19→p19)→p13)
+PREP 23 never <: p20; p20 <: (p8→any); never →? p8; (p19→p19) →? p8
+COMMON none
+Old public SKI run: timeout 120 seconds, not a confirmed untypable. C778 public ok and actual return verified in Lean.
+
+C778 bottom-free minimal SKI packet immediately after C stage (runtime; identical policy in D/E):
+RAW 20 body=(p15→p14) (p6→(p10→((p8&p4)→p3))) <: (p0→p1); p5 <: (p2→p3); p6 <: (p4→p5); p9 →? p2; p10 <: (p8→p9); (p12→(any→p12)) →? p0; p16 <: (p13→p14); p1 <: (p15→p16); (p19→p19) →? p13
+WRITTEN 20 p6 <: (p4→p5); p10 <: (p8→p9); p1 <: (p15→p16); never →? p6; (p10→((p8&p4)→p3)) <: p1; (p12→(any→p12)) →? p6; (p10→((p8&p4)→p3)) →? p0; p5 <: (never→p3); p5 →? (p9→p2); p16 <: (never→p14); p16 →? ((p19→p19)→p13)
+PREP 23 body=(p15→p14) 
+LATE 23  readable=true
+
+56 additional real programs: seven depths and eight fixed contexts. Baseline C777 direct read 0/56; C778 C direct read 56/56, common yes 56/56, public ok 56/56. This does not classify prior public verdicts or old common fallback across all 56.
+a152b6bb3d79830edc4225d74be93450f23bfb3549389bcced3435367a2ffbe8  /tmp/c778-tests/panel-old-0.log
+8024d2788ec574c308151cdd66d8ebb90fabef683816ecba49a67fef08000bd7  /tmp/c778-tests/panel-new-0.log
+8024d2788ec574c308151cdd66d8ebb90fabef683816ecba49a67fef08000bd7  /tmp/c778-tests/E-panel-0.log
+7ef9ed6dd4d7acb24ddd071e0599b4c7a01fc97bf765088ea02d1911063f5f69  /tmp/c778-tests/panel-old-1.log
+4b947ccf71fda1ad038013b80cf36ec922ff94fa586292590f3e761e45ba6d59  /tmp/c778-tests/panel-new-1.log
+4b947ccf71fda1ad038013b80cf36ec922ff94fa586292590f3e761e45ba6d59  /tmp/c778-tests/E-panel-1.log
+2b1eb7aad93172b806fe586d6498aaeab1006a83fcf2c8756593d9f3009a1b89  /tmp/c778-tests/panel-old-2.log
+37dacc4cc7e025dddf0e0a2ada29d421a859869c8c1b9a56c500a96c927dabbd  /tmp/c778-tests/panel-new-2.log
+37dacc4cc7e025dddf0e0a2ada29d421a859869c8c1b9a56c500a96c927dabbd  /tmp/c778-tests/E-panel-2.log
+d5dcb5cd1e10cf1ddc161acbb2b9c0b8302fd48ce14ec6c5f499466ec2a12942  /tmp/c778-tests/panel-old-3.log
+e72a5bfc233d2f5c0f1918ba41fee9ae6ab9293c78994d56150ed35cd4227d85  /tmp/c778-tests/panel-new-3.log
+e72a5bfc233d2f5c0f1918ba41fee9ae6ab9293c78994d56150ed35cd4227d85  /tmp/c778-tests/E-panel-3.log
+21bf080b3c9c416e6d66713cc03120d4a314d500803a9c8099b7e37a5e74813b  /tmp/c778-tests/panel-old-4.log
+9abec0af7580e35e699c33bff39a859e8c27ac4c9f0d3c87c09cbfd977ab8c9c  /tmp/c778-tests/panel-new-4.log
+9abec0af7580e35e699c33bff39a859e8c27ac4c9f0d3c87c09cbfd977ab8c9c  /tmp/c778-tests/E-panel-4.log
+9142a731a1978be416b396f800b3165f59dfc14e8e8f7071916342cf0d3a4e17  /tmp/c778-tests/panel-old-5.log
+74ff3e24c78839fc2996931c8ae422acbd5078d8b621548186db956fff3c1aa0  /tmp/c778-tests/panel-new-5.log
+74ff3e24c78839fc2996931c8ae422acbd5078d8b621548186db956fff3c1aa0  /tmp/c778-tests/E-panel-5.log
+bb8d1cc319736a8aa0baa921be5383582fa44f2faf477a831690975ca602aaf0  /tmp/c778-tests/panel-old-6.log
+f9dd72b9bff4d0dd7f579fd02dfd2020b6c70c3851b8adbe95de853c783771cc  /tmp/c778-tests/panel-new-6.log
+f9dd72b9bff4d0dd7f579fd02dfd2020b6c70c3851b8adbe95de853c783771cc  /tmp/c778-tests/E-panel-6.log
+0f9767addc9a9bc858e41c036f1e8f8c3493848f58e259d29c1afd088a7f76c9  /tmp/c778-tests/panel-old-7.log
+95ea12d040fc7387e23ff5e266873385cb82faf7a23eee19f86486659d1db168  /tmp/c778-tests/panel-new-7.log
+95ea12d040fc7387e23ff5e266873385cb82faf7a23eee19f86486659d1db168  /tmp/c778-tests/E-panel-7.log
+
+C2 baseline component controls: single negative actual authored packet old common none; joint negative/positive old whole common timed out at 70s. Their D/E negative and the declarative and public rejection proofs are kernel checked.
+CASE,0,raw=7,prepared=4,closed=0,part=[4]
+PART [some false]
+ORIG none
+CASE,2,raw=16,prepared=8,closed=0,part=[4, 4]
+PART [some false, some true]
+
+Reproducible strict Lean fixtures (each section is a separate Lean file; no new repository modules):
+
+==== C778SKIExact.lean ====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+
+namespace C778SKI
+abbrev env : Env := ⟨[],[]⟩
+
+inductive Simple where
+  | int
+  | arrow (a b : Simple)
+
+def view : (p : Polarity) → Simple → Ty Empty p
+  | _, .int => .int
+  | .producer,.arrow a b => .arrow (view .demand a) (view .producer b)
+  | .demand,.arrow a b => .arrow (view .producer a) (view .demand b)
+
+theorem flip (p : Polarity) (t : Simple) : PolarView.flipView (view p t) = view p.flip t := by
+  induction t generalizing p with
+  | int => cases p <;> rfl
+  | arrow a b ia ib =>
+    cases p <;> simp [view,PolarView.flipView,ia,ib,Polarity.flip]
+
+theorem accepts (t : Simple) : Accepts CastTable.empty (view .producer t) (view .demand t) := by
+  induction t with
+  | int => intro depth obs h; cases depth <;> cases obs <;> exact h
+  | arrow a b ia ib =>
+    exact FunctionOrder.arrow_accepts_intro _ _ _ _ _ ia ib
+
+theorem look {t : Simple} {ctx : List Binding} {i : Nat}
+    (located : ctx[i]? = some (.parameter (view .demand t))) :
+    LocalTyping [] ctx (.var i) (view .producer t) :=
+  .var located (.parameter (by
+    rw [show view .demand t = PolarView.demandView (view .producer t) from (flip .producer t).symm]
+    exact PolarView.demandView_guarantees _))
+
+abbrev int : Simple := .int
+abbrev xTy : Simple := .arrow int int
+abbrev gTy : Simple := .arrow xTy int
+abbrev kTy : Simple := .arrow xTy (.arrow int xTy)
+abbrev afterK : Simple := .arrow gTy (.arrow xTy xTy)
+abbrev out : Simple := .arrow gTy xTy
+
+abbrev I : Expr := .lam (.var 0)
+abbrev K : Expr := .lam (.lam (.var 1))
+abbrev S : Expr := .lam (.lam (.lam (.app (.app (.var 2) (.var 0)) (.app (.var 1) (.var 0)))))
+abbrev body : Expr := .letE (.app S K) (.app (.app (.var 0) (.var 1)) I)
+abbrev source : Expr := .lam body
+
+theorem declarative : Typing env source (view .producer out) := by
+  let external : List Binding := [.parameter (view .demand gTy)]
+  have idFn (ctx : List Binding) : LocalTyping [] ctx I (view .producer xTy) :=
+    .lam (look (t:=int) rfl)
+  have kk : LocalTyping [] external K (view .producer kTy) :=
+    .lam (.lam (look (t:=xTy) rfl))
+  have ss : LocalTyping [] external S (view .producer (.arrow kTy afterK)) := by
+    apply LocalTyping.lam
+    apply LocalTyping.lam
+    apply LocalTyping.lam
+    exact .app
+      (.app (look (t:=kTy) rfl) (.check (look (t:=xTy) rfl) (accepts xTy)))
+      (.check (.app (look (t:=gTy) rfl) (.check (look (t:=xTy) rfl) (accepts xTy))) (accepts int))
+  have sk : LocalTyping [] external (.app S K) (view .producer afterK) :=
+    .app ss (.check kk (accepts kTy))
+  let ctx : List Binding := .mono (view .producer afterK)::external
+  have boundFn : LocalTyping [] ctx (.var 0) (view .producer afterK) := .var rfl .mono
+  have applied : LocalTyping [] ctx (.app (.var 0) (.var 1)) (view .producer (.arrow xTy xTy)) :=
+    .app boundFn (.check (look (t:=gTy) rfl) (accepts gTy))
+  exact .lam (.letMono sk (.app applied (.check (idFn _) (accepts xTy))))
+
+#print axioms declarative
+end C778SKI
+
+namespace C778SKI
+open Yulang.Goal.ApplyPrincipal
+
+def written := MixedMono.lexicalEmission env source
+
+def ready : Bool :=
+  match written.result with
+  | none => false
+  | some p =>
+    (ConstraintLanguage.checkWrittenOutputGraph
+      ⟨MixedMono.bodyWidth env source,p.bounds,p.body⟩).isSome
+
+def yes : Option Bool := do
+  let p ← written.result
+  ConstraintLanguage.checkWrittenOutputGraph ⟨MixedMono.bodyWidth env source,p.bounds,p.body⟩
+
+set_option maxRecDepth 50000 in
+set_option maxHeartbeats 10000000 in
+theorem common_yes : yes = some true := by decide +kernel
+
+theorem actual_return : ∃ actual t, Impl.infer env source = .ok actual ∧
+    actual.Instance t ∧ Subtype t (view .producer out) := by
+  have h := common_yes
+  unfold yes at h
+  cases selected : written.result with
+  | none => simp [selected] at h
+  | some p =>
+    have admitted : CommonDecides ⟨MixedMono.bodyWidth env source,p.bounds,p.body⟩ := by
+      change (ConstraintLanguage.checkWrittenOutputGraph _).isSome = true
+      simp [selected] at h
+      rw [h]
+      rfl
+    exact complete_common_mixed_planned_lambda env body source p (.original .keep) selected
+      admitted _ declarative
+
+theorem principal_for_all_declared_types :
+    ∃ actual, Impl.infer env source = .ok actual ∧
+      ∀ target, Typing env source target → ∃ instanceType, actual.Instance instanceType ∧
+        Subtype instanceType target := by
+  obtain ⟨actual,_,success,_,_⟩ := actual_return
+  exact ⟨actual,success,fun target typed => returned_is_principal env source actual success target typed⟩
+
+theorem returns_exact_emitted_packet :
+    ∃ p : Lexical.Packet (MixedMono.bodyWidth env source),
+      written.result = some p ∧
+      Impl.infer env source = .ok ⟨_,p.bounds,p.body⟩ ∧
+      LexicalWitness.inspect ⟨_,p.bounds,p.body⟩ = .inl true := by
+  have yesRead := common_yes
+  unfold yes at yesRead
+  cases actual : written.result with
+  | none => simp [actual] at yesRead
+  | some p =>
+    have common : ConstraintLanguage.checkWrittenOutputGraph
+        ⟨MixedMono.bodyWidth env source,p.bounds,p.body⟩ = some true := by
+      rw [actual] at yesRead
+      exact yesRead
+    have fromCommon := (LexicalWitness.decided_common _ _ common).1
+    have first : Impl.inferFast env source = .error .untypable := rfl
+    have oldLexical : LexicalWitness.run env source = none := rfl
+    obtain ⟨real,_,emitted,closed,_,_⟩ := MixedMono.typed_plain_has_ground_model env source
+      (view .producer out) ((MixedMono.plainCheck_exact _ _ _).mp rfl) declarative
+    have writtenEq : written.result = some real :=
+      (MixedMono.lexicalEmission_original env source).trans emitted
+    have same : real = p := Option.some.inj (writtenEq.symm.trans actual)
+    subst real
+    have picked : (MixedMono.lexicalEmission env source).result = some p := actual
+    have mixed : MixedMono.inspectLexical env source = .inferred ⟨_,p.bounds,p.body⟩ := by
+      rw [MixedMono.inspectLexical.eq_1,picked]
+      simp only [closed,List.isEmpty_nil,ite_true,fromCommon]
+    have selected : AliasRoutes.certifiedLexical env source = some ⟨_,p.bounds,p.body⟩ := by
+      rw [AliasRoutes.certifiedLexical.eq_1 env body,oldLexical,mixed]
+    exact ⟨p,rfl,Impl.keepBase _ _ _ (by simp only [Impl.inferBase,first,selected]),fromCommon⟩
+
+#print axioms common_yes
+#print axioms actual_return
+#print axioms principal_for_all_declared_types
+#print axioms returns_exact_emitted_packet
+#eval (yes,(Impl.infer env source).isOk)
+
+end C778SKI
+
+==== C778SKIEmitAll.lean ====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal
+
+namespace C778SKI
+abbrev env : Env := ⟨[],[]⟩
+
+inductive Simple where
+  | int
+  | arrow (a b : Simple)
+
+def view : (p : Polarity) → Simple → Ty Empty p
+  | _, .int => .int
+  | .producer,.arrow a b => .arrow (view .demand a) (view .producer b)
+  | .demand,.arrow a b => .arrow (view .producer a) (view .demand b)
+
+theorem flip (p : Polarity) (t : Simple) : PolarView.flipView (view p t) = view p.flip t := by
+  induction t generalizing p with
+  | int => cases p <;> rfl
+  | arrow a b ia ib =>
+    cases p <;> simp [view,PolarView.flipView,ia,ib,Polarity.flip]
+
+theorem accepts (t : Simple) : Accepts CastTable.empty (view .producer t) (view .demand t) := by
+  induction t with
+  | int => intro depth obs h; cases depth <;> cases obs <;> exact h
+  | arrow a b ia ib =>
+    exact FunctionOrder.arrow_accepts_intro _ _ _ _ _ ia ib
+
+theorem look {t : Simple} {ctx : List Binding} {i : Nat}
+    (located : ctx[i]? = some (.parameter (view .demand t))) :
+    LocalTyping [] ctx (.var i) (view .producer t) :=
+  .var located (.parameter (by
+    rw [show view .demand t = PolarView.demandView (view .producer t) from (flip .producer t).symm]
+    exact PolarView.demandView_guarantees _))
+
+abbrev int : Simple := .int
+abbrev xTy : Simple := .arrow int int
+abbrev gTy : Simple := .arrow xTy int
+abbrev kTy : Simple := .arrow xTy (.arrow int xTy)
+abbrev afterK : Simple := .arrow gTy (.arrow xTy xTy)
+abbrev out : Simple := .arrow gTy xTy
+
+abbrev I : Expr := .lam (.var 0)
+abbrev K : Expr := .lam (.lam (.var 1))
+abbrev S : Expr := .lam (.lam (.lam (.app (.app (.var 2) (.var 0)) (.app (.var 1) (.var 0)))))
+abbrev body : Expr := .letE (.app S K) (.app (.app (.var 0) (.var 1)) I)
+abbrev source : Expr := .lam body
+
+def wrapped (n : Nat) : Expr :=
+  match n with
+  | 0 => I
+  | k+1 => .lam (wrapped k)
+
+def wrappedType (n : Nat) : Simple :=
+  match n with
+  | 0 => xTy
+  | k+1 => .arrow int (wrappedType k)
+
+theorem wrapped_typed (n : Nat) (ctx : List Binding) :
+    LocalTyping [] ctx (wrapped n) (view .producer (wrappedType n)) := by
+  induction n generalizing ctx with
+  | zero => exact .lam (look (t:=int) rfl)
+  | succ n ih => exact .lam (ih _)
+
+abbrev g (n : Nat) : Simple := .arrow (wrappedType n) int
+abbrev k (n : Nat) : Simple := .arrow (wrappedType n) (.arrow int (wrappedType n))
+abbrev rest (n : Nat) : Simple := .arrow (g n) (.arrow (wrappedType n) (wrappedType n))
+abbrev t (n : Nat) : Simple := .arrow (g n) (wrappedType n)
+
+abbrev binding : Expr := .app S K
+abbrev call (n : Nat) : Expr := .app (.app (.var 0) (.var 1)) (wrapped n)
+abbrev varied (n : Nat) : Expr := .lam (.letE binding (call n))
+
+theorem typed_varied (n : Nat) : Typing env (varied n) (view .producer (t n)) := by
+  let external : List Binding := [.parameter (view .demand (g n))]
+  have kk : LocalTyping [] external K (view .producer (k n)) :=
+    .lam (.lam (look (t:=wrappedType n) rfl))
+  have ss : LocalTyping [] external S (view .producer (.arrow (k n) (rest n))) := by
+    apply LocalTyping.lam
+    apply LocalTyping.lam
+    apply LocalTyping.lam
+    exact .app
+      (.app (look (t:=k n) rfl) (.check (look (t:=wrappedType n) rfl) (accepts _)))
+      (.check (.app (look (t:=g n) rfl) (.check (look (t:=wrappedType n) rfl) (accepts _))) (accepts int))
+  have sk : LocalTyping [] external binding (view .producer (rest n)) :=
+    .app ss (.check kk (accepts _))
+  let ctx : List Binding := .mono (view .producer (rest n))::external
+  have boundFn : LocalTyping [] ctx (.var 0) (view .producer (rest n)) := .var rfl .mono
+  have applied : LocalTyping [] ctx (.app (.var 0) (.var 1)) (view .producer (.arrow (wrappedType n) (wrappedType n))) :=
+    .app boundFn (.check (look (t:=g n) rfl) (accepts _))
+  exact .lam (.letMono sk (.app applied (.check (wrapped_typed n _) (accepts _))))
+
+
+open Lexical
+def symbolic {vn : Nat} (i : Fin vn) : Nat → Ty (Fin vn) .producer
+  | 0 => .arrow (.param i) (.param i)
+  | k+1 => .arrow .any (symbolic i k)
+
+theorem width_wrapped (bank n : Nat) : MixedMono.width bank (wrapped n) = max 1 bank := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simpa only [wrapped,MixedMono.width] using ih
+
+theorem budget_wrapped (n : Nat) : MixedMono.valueBudget (wrapped n) = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simpa only [wrapped,MixedMono.valueBudget] using ih
+
+theorem bank_varied (n : Nat) : MixedMono.bank env (varied n) = 0 := by
+  change max (Intro.signatureCapacity env.locals)
+    (MixedMono.valueBudget (Expr.lam (.letE binding (call n)))) = 0
+  simp only [MixedMono.valueBudget]
+  simp only [budget_wrapped]
+  rfl
+
+theorem width_varied (n : Nat) : MixedMono.bodyWidth env (varied n) = 20 := by
+  change MixedMono.width (MixedMono.bank env (varied n)) (Expr.lam (.letE binding (call n))) = 20
+  rw [bank_varied]
+  simp only [MixedMono.width]
+  change MixedMono.width 0 binding + (2 + MixedMono.width 0 (.app (.var 0) (.var 1)) +
+    MixedMono.width 0 (wrapped n)) = 20
+  rw [width_wrapped]
+  rfl
+
+theorem emit_wrapped {vn : Nat} (env : Env) (bank start n : Nat)
+    (room : start < vn) (frames : List (MixedMono.Frame vn)) :
+    MixedMono.emit env bank frames start (wrapped n) = some ⟨symbolic ⟨start,room⟩ n,[],[]⟩ := by
+  induction n generalizing frames with
+  | zero =>
+    simp [wrapped,MixedMono.emit,MixedMono.pushInput,room,symbolic,here,outer,meet]
+    rfl
+  | succ n ih =>
+    simp only [wrapped,MixedMono.emit,ih (MixedMono.pushInput frames)]; rfl
+
+private theorem root_not_var (n : Nat) (i : Nat) : FieldDemand.root (wrapped n) ≠ .var i := by
+  cases n <;> simp [wrapped,FieldDemand.root]
+
+private theorem no_tail (n : Nat) (fs : List Bool) : MixedMono.tailInput fs (wrapped n) = false := by
+  cases n <;> rfl
+
+private theorem no_arg_demand {vn : Nat} (n : Nat) (fs : List (MixedMono.Frame vn)) :
+    MixedMono.demandRoot fs (wrapped n) = none := by cases n <;> rfl
+
+abbrev producer {vn : Nat} (j : Fin vn) : Ty (Fin vn) .producer := .param j
+abbrev p (i : Fin 20) : Ty (Fin 20) .producer := .param i
+abbrev q (i : Fin 20) : Ty (Fin 20) .demand := .param i
+
+def rows (n : Nat) : List (Bound (Fin 20)) :=
+ [ .subtype (.arrow (q 6) (.arrow (q 10) (.arrow (.inter (q 8) (q 4)) (p 3))))
+      (.arrow (q 0) (p 1)),
+   .subtype (p 5) (.arrow (q 2) (p 3)),
+   .subtype (p 6) (.arrow (q 4) (p 5)),
+   .accepts (p 9) (q 2),
+   .subtype (p 10) (.arrow (q 8) (p 9)),
+   .accepts (.arrow (q 12) (.arrow .any (p 12))) (q 0),
+   .subtype (p 16) (.arrow (q 13) (p 14)),
+   .subtype (p 1) (.arrow (q 15) (p 16)),
+   .accepts (symbolic 19 n) (q 13)]
+
+theorem emits_all_depths (n : Nat) :
+    MixedMono.emit (n:=20) env (MixedMono.bank env (varied n)) [] 0 (varied n) =
+      some ⟨.arrow (q 15) (p 14),rows n,[]⟩ := by
+  rw [bank_varied]
+  change MixedMono.emit env 0 [] 0 (.lam (.letE binding (call n))) = _
+  have base : MixedMono.emit (n:=20) env 0 [.input 0] 0 binding =
+      some ⟨p 1,(rows 0).take 6,[]⟩ := rfl
+  rw [MixedMono.emit.eq_3]
+  change (MixedMono.emit env 0 [.input 0] 0 (.letE binding (call n))).map _ = _
+  rw [MixedMono.emit.eq_5]
+  have computed : binding.isValue = false := rfl
+  simp only [computed,Bool.false_eq_true,ite_false,base]
+  change ((MixedMono.emit env 0 [.mono (p 1),.input 0] 13 (call n)).map _).map _ = _
+  have fn : MixedMono.emit (n:=20) env 0 [.mono (p 1),.input 0] 15 (.app (.var 0) (.var 1)) =
+      some ⟨p 16,[.subtype (p 1) (.arrow (q 15) (p 16))],[(0,q 15)]⟩ := rfl
+  unfold call
+  rw [MixedMono.emit.eq_4,dite_eq_left (show 13+1<20 by decide)]
+  rw [show 13+2=15 by decide,fn,no_arg_demand,no_tail]
+  have size : 15+MixedMono.width 0 (.app (.var 0) (.var 1))=19 := rfl
+  rw [size,emit_wrapped env 0 19 n (by decide)]
+  rfl
+
+#print axioms typed_varied
+#print axioms emits_all_depths
+end C778SKI
+
+==== C778FactoredNegativeActual.lean ====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal Yulang.Goal.ConstraintLanguage
+
+namespace C778FactorProof
+abbrev env : Env := ⟨[],[]⟩
+abbrev idn : Expr := .lam (.var 0)
+abbrev recordFn : Expr := .lam (.record [(0,.var 0),(1,.var 0)])
+abbrev flipApply : Expr := .lam (.lam (.lam (.app (.app (.var 2) (.var 0)) (.var 1))))
+abbrev bad : Expr := .lam (.app (.app (.app flipApply recordFn) idn) (.var 0))
+abbrev kk : Expr := .lam (.lam (.var 1))
+abbrev ss : Expr := .lam (.lam (.lam (.app (.app (.var 2) (.var 0)) (.app (.var 1) (.var 0)))))
+abbrev good : Expr := .lam (.letE (.app ss kk) (.app (.app (.var 0) (.var 1)) idn))
+abbrev joint : Expr := .lam (.record [(0,bad),(1,good)])
+
+def packet (e : Expr) (p : Lexical.Packet (MixedMono.bodyWidth env e)) : Scheme :=
+  ⟨_,p.bounds,p.body⟩
+
+def emitted (e : Expr) := MixedMono.emit (n:=MixedMono.bodyWidth env e) env (MixedMono.bank env e) [] 0 e
+
+def verdict (e : Expr) : Option Bool :=
+  (emitted e).bind (fun p =>
+    ResidualComponents.decideComponents (prepareOutputDecision (packet e p)))
+
+set_option maxRecDepth 60000 in
+set_option maxHeartbeats 12000000 in
+theorem bad_negative : verdict bad = some false := by decide +kernel
+
+set_option maxRecDepth 60000 in
+set_option maxHeartbeats 12000000 in
+theorem joint_negative : verdict joint = some false := by decide +kernel
+
+private theorem lean_no_type (e : Expr) (form : MixedMono.Plain env [] e)
+    (negative : verdict e = some false) (t : MonoTy) : ¬ Typing env e t := by
+  intro typed
+  obtain ⟨p,u,em,left,model,smaller⟩ := MixedMono.typed_plain_has_ground_model env e t form typed
+  have checked : ResidualComponents.decideComponents (prepareOutputDecision (packet e p)) = some false := by
+    simpa [verdict,emitted,em] using negative
+  have same := check_written_output_graph_covers_components (packet e p) false checked
+  exact Bool.false_ne_true ((check_written_output_graph_exact _ _ same).mpr ⟨u,model⟩)
+
+theorem bad_untypable (t : MonoTy) : ¬ Typing env bad t :=
+  lean_no_type _ ((MixedMono.plainCheck_exact _ _ _).mp rfl) bad_negative t
+
+theorem joint_untypable (t : MonoTy) : ¬ Typing env joint t :=
+  lean_no_type _ ((MixedMono.plainCheck_exact _ _ _).mp rfl) joint_negative t
+
+private theorem public_rejects_untypable (e : Expr) (impossible : ∀ t, ¬ Typing env e t) :
+    Impl.infer env e = .error .untypable := by
+  cases seen : Impl.infer env e with
+  | error why => cases why; rfl
+  | ok someScheme =>
+    obtain ⟨⟨t,instanceAt⟩,wellTyped⟩ :=
+      Impl.implemented_returns_are_sound env e someScheme seen
+    exact False.elim (impossible t (wellTyped t instanceAt))
+
+theorem actual_bad_rejected : Impl.infer env bad = .error .untypable :=
+  public_rejects_untypable _ bad_untypable
+
+theorem actual_joint_rejected : Impl.infer env joint = .error .untypable :=
+  public_rejects_untypable _ joint_untypable
+
+def inspect (e : Expr) : Option Bool :=
+  (emitted e).bind (fun p => checkWrittenOutputGraph (packet e p))
+
+#eval (inspect bad,(Impl.infer env bad).isOk)
+#eval (inspect joint,(Impl.infer env joint).isOk)
+
+#print axioms bad_negative
+#print axioms joint_negative
+#print axioms bad_untypable
+#print axioms joint_untypable
+#print axioms actual_bad_rejected
+#print axioms actual_joint_rejected
+
+end C778FactorProof
+
+==== C778SharedMatch.lean ====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal Yulang.Goal.ApplyPrincipal
+
+namespace C778SharedMatch
+
+abbrev env : Env := ⟨[],[]⟩
+abbrev fType : MonoTy := .arrow .int .int
+abbrev fDemand : Demand := PolarView.demandView fType
+abbrev inner : List Binding := [.parameter .int,.parameter fDemand]
+abbrev withResult : List Binding := .mono .int :: inner
+abbrev scrut : Expr := .app (.var 1) (.var 0)
+abbrev calledBound : Expr := .app (.var 2) (.var 0)
+abbrev a0 : Pattern × Expr := (.wildcard,scrut)
+abbrev a1 : Pattern × Expr := (.bind,calledBound)
+
+def arms : Nat → List (Pattern × Expr)
+  | 0 => [a0,a1]
+  | n+1 => a0::a1::arms n
+
+def src (n : Nat) : Expr := .lam (.lam (.caseE scrut (arms n)))
+abbrev target : MonoTy := .arrow fDemand (.arrow .int .int)
+
+private theorem intAccepts : Accepts CastTable.empty (.int : MonoTy) (.int : Demand) := by
+  intro depth probe seen
+  cases depth <;> cases probe <;> exact seen
+
+private theorem original : LocalTyping [] inner scrut (.int : MonoTy) :=
+  .app (.var rfl (.parameter (PolarView.demandView_guarantees fType)))
+    (.check (.var rfl (.parameter (PolarView.demandView_guarantees .int))) intAccepts)
+
+private theorem bound : LocalTyping [] withResult calledBound (.int : MonoTy) :=
+  .app (.var rfl (.parameter (PolarView.demandView_guarantees fType)))
+    (.check (.var rfl .mono) intAccepts)
+
+private theorem branchTyping (n : Nat) : ArmsTyping [] inner .int (arms n) .int := by
+  induction n with
+  | zero => exact .cons rfl original (.cons rfl bound .nil)
+  | succ n ih => exact .cons rfl original (.cons rfl bound ih)
+
+private theorem wildcardExists (n : Nat) : a0 ∈ arms n := by
+  cases n <;> exact List.mem_cons_self
+
+theorem declarative (n : Nat) : Typing env (src n) target := by
+  apply LocalTyping.lam
+  apply LocalTyping.lam
+  apply LocalTyping.caseE original
+  · cases n <;> simp [arms]
+  · exact .inl ⟨a0,wildcardExists n,rfl⟩
+  · exact branchTyping n
+
+private theorem scrutGrammar : AllocatedPortTree 2 true scrut :=
+  .application (.input 1 (by decide)) (.input 0 (by decide))
+
+private theorem boundGrammar : AllocatedPortTree 3 true calledBound :=
+  .application (.input 2 (by decide)) (.input 0 (by decide))
+
+private theorem branchGrammar (n : Nat) : AllocatedDefaultArms 2 (arms n) := by
+  induction n with
+  | zero => exact .wildcard scrutGrammar (.bind boundGrammar .nil)
+  | succ n ih => exact .wildcard scrutGrammar (.bind boundGrammar ih)
+
+private theorem sourceGrammar (n : Nat) :
+    AllocatedPortTree 1 false (.lam (.caseE scrut (arms n))) := by
+  apply AllocatedPortTree.abstraction
+  cases n with
+  | zero => exact .defaultCase scrutGrammar (branchGrammar 0)
+  | succ k => exact .defaultCase scrutGrammar (branchGrammar (k+1))
+
+theorem actual_principal (n : Nat) :
+    ∃ actual instanceType, Impl.infer env (src n) = .ok actual ∧
+      actual.Instance instanceType ∧ Subtype instanceType target :=
+  complete_allocated_port_tree env (sourceGrammar n) _ (declarative n)
+
+#print axioms declarative
+#print axioms actual_principal
+
+def ready (n : Nat) : Option Bool := do
+  let e := src n
+  let p ← (MixedMono.lexicalEmission env e).result
+  ConstraintLanguage.checkWrittenOutputGraph ⟨_,p.bounds,p.body⟩
+
+example : ready 0 = some true := by decide +kernel
+example : ready 2 = some true := by decide +kernel
+#eval ([0,1,2,4,8].map fun n => (n,ready n,(Impl.infer env (src n)).isOk))
+
+end C778SharedMatch
+
+==== C778NominalCase.lean ====
+import Goal.ApplyPrincipal
+set_option warningAsError true
+set_option autoImplicit false
+open Yulang.Goal Yulang.Goal.ApplyPrincipal
+
+namespace C778Nominal
+abbrev reg : EnumDecl := ⟨[[],[]]⟩
+abbrev env : Env := ⟨[],[reg]⟩
+abbrev ctx : List Binding := [.parameter (.nominal 0)]
+abbrev d : Expr := .var 0
+abbrev z : Expr := .lit (.int 0)
+abbrev o : Expr := .lit (.int 1)
+abbrev arms : List (Pattern × Expr) := [(.ctor 0 0 0,z),(.ctor 0 1 0,o)]
+abbrev source : Expr := .lam (.caseE d arms)
+abbrev target : MonoTy := .arrow (.nominal 0) .int
+
+private theorem scrutinee : LocalTyping [reg] ctx d (.nominal 0 : MonoTy) :=
+  .var rfl (.parameter (PolarView.demandView_guarantees (.nominal 0)))
+
+theorem declarative : Typing env source target := by
+  apply LocalTyping.lam
+  apply LocalTyping.caseE scrutinee
+  · decide
+  · refine .inr ⟨0,reg,rfl,rfl,?_⟩
+    intro tag lt
+    have two : tag < 2 := lt
+    have selected : tag = 0 ∨ tag = 1 := by omega
+    rcases selected with rfl | rfl
+    · exact ⟨(.ctor 0 0 0,z),by simp [arms],rfl⟩
+    · exact ⟨(.ctor 0 1 0,o),by simp [arms],rfl⟩
+  · exact .cons ⟨rfl,reg,[],rfl,rfl,rfl,rfl⟩ .lit
+      (.cons ⟨rfl,reg,[],rfl,rfl,rfl,rfl⟩ .lit .nil)
+
+theorem principal : ∃ actual ty, Impl.infer env source = .ok actual ∧
+    actual.Instance ty ∧ Subtype ty target := by
+  apply complete_allocated_nominal_case env 0 d arms rfl (.input 0 (by decide)) ?_ target declarative
+  intro a used
+  change a ∈ [(.ctor 0 0 0,z),(.ctor 0 1 0,o)] at used
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at used
+  rcases used with rfl | rfl
+  · exact ⟨rfl,false,.literal (.int 0)⟩
+  · exact ⟨rfl,false,.literal (.int 1)⟩
+
+def common : Option Bool := do
+  let p ← (MixedMono.lexicalEmission env source).result
+  ConstraintLanguage.checkWrittenOutputGraph ⟨_,p.bounds,p.body⟩
+
+example : common = some true := by decide +kernel
+#print axioms declarative
+#print axioms principal
+#eval ((Impl.infer env source).isOk,common)
+
+end C778Nominal
+
+Final extra controls (same E code, runtime):
+Previous C777 composed panel: 32/32 common true and public ok again.
+ca2fac1495a37884bb9b5f1f306c8a970e86a0c1d7e176dde8a9617d5c02a68a  /tmp/c778-tests/E-prior32.log
+Additional six actual packets were definitively rejected by the common decision.
+CASE,0,4,0,6,raw=7,prepared=6,closed=0,part=[4, 2]
+PART [some true, some false]
+ORIG some false
+CASE,0,4,0,7,raw=8,prepared=4,closed=0,part=[4]
+PART [some false]
+ORIG some false
+CASE,1,6,0,0,raw=5,prepared=8,closed=0,part=[6, 2]
+PART [some false, some false]
+ORIG some false
+CASE,3,3,6,0,raw=9,prepared=11,closed=0,part=[9, 2]
+PART [some false, some false]
+ORIG some false
+CASE,3,3,6,1,raw=9,prepared=11,closed=0,part=[9, 2]
+PART [some false, some false]
+ORIG some false
+CASE,3,3,7,0,raw=10,prepared=5,closed=0,part=[5]
+PART [some false]
+ORIG some false

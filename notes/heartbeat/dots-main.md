@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 778
-status: running
+status: completed
 started: 2026-12-12T01:30:00Z
-updated: 2026-12-12T02:10:00Z
-elapsed_min: 40.00
-activity: 成分別の確定判定を公開し、型不能な実ソースの拒否と、固定対照2,818件の不変を検証。
+updated: 2026-12-12T02:20:58Z
+elapsed_min: 50.97
+activity: C778 完了。分岐の証明、高階関数の実際の主型、成分別の型不能の確定を公開・照合。
 workspace: /tmp/dot-yulang-c778
 last_local_commit: none
-resume_hint: 共通判定がなお未判定になる正確な条件を確認。公開済み証明・実行例・監査を終端報告に集約する。
+report: notes/handoff/dots-cycle-778.md
+resume_hint: 固定2,818件は不変。未判定の必要十分条件から、次はなお未判定となる実際の発行成分を調べる。
