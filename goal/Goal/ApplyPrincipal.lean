@@ -1166,7 +1166,6 @@ theorem accepted_bounded_language_succeeds (s : Scheme)
         unfold ConstraintLanguage.checkWrittenOutputGraph
         dsimp only
         rw [read]
-        rfl
       have yes := (ConstraintLanguage.check_written_output_graph_exact s _ decided).mpr model
       rw [yes] at decided
       exact (LexicalWitness.decided_common s true decided).2

@@ -24995,20 +24995,22 @@ theorem canonical_outputs_exact (s : Scheme) (b : Bool)
 
 /-- A definitive direct answer is kept. Otherwise a readable mixed
 field/call packet has one exact seed test, not a separately searched model. -/
-def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
-  let prepared := prepareOutputDecision s
+private def directWrittenOutputFrom (s prepared : Scheme) : Option Bool :=
   (resolveWrittenOutput s prepared (readOutputNetwork prepared)).orElse
     (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s)
 
-theorem check_written_output_graph_on_readable (s : Scheme)
+def checkDirectWrittenOutputGraph (s : Scheme) : Option Bool :=
+  directWrittenOutputFrom s (prepareOutputDecision s)
+
+theorem check_direct_written_output_graph_on_readable (s : Scheme)
     (g : OutputNetwork (prepareWrittenOutput s).parameters)
     (h : readOutputNetwork (prepareWrittenOutput s) = some g) :
-    checkWrittenOutputGraph s = some (checkOutputNetwork g) := by
+    checkDirectWrittenOutputGraph s = some (checkOutputNetwork g) := by
   change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s) = _
   simp only [check_written_output_core_on_readable s g h,Option.orElse_some]
 
-theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
-    (read : checkWrittenOutputGraph s = some answer) :
+theorem check_direct_written_output_graph_exact (s : Scheme) (answer : Bool)
+    (read : checkDirectWrittenOutputGraph s = some answer) :
     answer = true ↔ ∃ t, s.Instance t := by
   change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s) = _ at read
   cases h : checkWrittenOutputCore s with
@@ -25017,9 +25019,9 @@ theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
     exact canonical_outputs_exact s answer
       (by simpa [h] using read)
 
-theorem check_written_output_graph_covers_canonical (s : Scheme) (b : Bool)
+theorem check_direct_written_output_graph_covers_canonical (s : Scheme) (b : Bool)
     (got : FiniteRecordNetwork.checkCanonicalOutputs s = some b) :
-    checkWrittenOutputGraph s = some b := by
+    checkDirectWrittenOutputGraph s = some b := by
   change (checkWrittenOutputCore s).orElse (fun _ => FiniteRecordNetwork.checkCanonicalOutputs s) = _
   cases h : checkWrittenOutputCore s with
   | none => simp [got]
@@ -25038,8 +25040,8 @@ def signedWrittenGrammar (s : Scheme) : Bool :=
     SignedPressure.directWrittenGrammar s ||
     SignedPressure.mixedWrittenGrammar p
 
-theorem signed_written_grammar_decides (s : Scheme) (admitted : signedWrittenGrammar s = true) :
-    (checkWrittenOutputGraph s).isSome = true := by
+theorem direct_signed_written_grammar_decides (s : Scheme) (admitted : signedWrittenGrammar s = true) :
+    (checkDirectWrittenOutputGraph s).isSome = true := by
   suffices core : (checkWrittenOutputCore s).isSome = true by
     obtain ⟨v,seen⟩ := Option.isSome_iff_exists.mp core
     change ((checkWrittenOutputCore s).orElse
@@ -25071,34 +25073,13 @@ theorem signed_written_grammar_decides (s : Scheme) (admitted : signedWrittenGra
           · simp [clash]
           · simpa [clash] using SignedPressure.mixed_written_grammar_decides p mixed
 
-#print axioms signed_written_grammar_decides
+#print axioms direct_signed_written_grammar_decides
 
-#print axioms check_written_output_graph_covers_canonical
+#print axioms check_direct_written_output_graph_covers_canonical
 
 #print axioms prepareOutputDecision
 #print axioms prepare_output_decision_exact
 
-def checkWrittenOutputFibre (s : Scheme) (sel : Fin s.parameters → Bool)
-    (base : Assignment s.parameters) : Option Bool :=
-  checkWrittenOutputGraph (externallyFixed s sel base)
-
-theorem check_written_output_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
-    (base : Assignment s.parameters) (outer : OutsideCoherent sel base) (answer : Bool)
-    (read : checkWrittenOutputFibre s sel base = some answer) :
-    answer = true ↔ ∃ a, keepsOutside sel base a ∧ Model (facts s) a := by
-  rw [check_written_output_graph_exact _ _ read]
-  constructor
-  · rintro ⟨t,certified⟩
-    obtain ⟨a,fixed,model,_⟩ := (externally_fixed_instance_exact s sel base outer t).mp certified
-    exact ⟨a,fixed,model⟩
-  · rintro ⟨a,fixed,model⟩
-    exact ⟨_,(externally_fixed_instance_exact s sel base outer _).mpr ⟨a,fixed,model,rfl⟩⟩
-
-#print axioms readOutputNetwork
-#print axioms read_output_network_instances
-#print axioms checkWrittenOutputGraph
-#print axioms check_written_output_graph_exact
-#print axioms check_written_output_fibre_exact
 
 end Yulang.Goal.ConstraintLanguage
 
@@ -26389,4 +26370,202 @@ theorem factor_all_with_closed_decision {n : Nat} (rows : List (Bound (Fin n))) 
 #print axioms check_closed_subtype_exact
 #print axioms factor_all_with_closed_decision
 
+
+/-- A false component refutes the conjunction even if another component
+abstains. A positive answer requires a definite positive on each one.
+This combines exact results, not witnesses or candidate budgets. -/
+def joinVerdicts {α : Type} (check : α → Option Bool) : List α → Option Bool
+  | [] => some true
+  | a::rest =>
+    match check a with
+    | some false => some false
+    | some true => joinVerdicts check rest
+    | none => match joinVerdicts check rest with
+      | some false => some false
+      | _ => none
+
+theorem join_verdicts_exact {α : Type} (check : α → Option Bool) (ok : α → Prop)
+    (sound : ∀ x v, check x = some v → (v = true ↔ ok x))
+    (xs : List α) (v : Bool) (given : joinVerdicts check xs = some v) :
+    v = true ↔ ∀ x ∈ xs, ok x := by
+  induction xs generalizing v with
+  | nil =>
+    have same : true = v := Option.some.inj given
+    subst v
+    simp
+  | cons a rest ih =>
+    cases h : check a with
+    | none =>
+      have tail : joinVerdicts check rest = some false := by
+        cases rem : joinVerdicts check rest with
+        | none => simp [joinVerdicts,h,rem] at given
+        | some b => cases b <;> simp_all [joinVerdicts]
+      have same : false = v := by simpa [joinVerdicts,h,tail] using given
+      subst v
+      have no : ¬ ∀ x ∈ rest, ok x := fun all => Bool.false_ne_true ((ih false tail).mpr all)
+      simp [no]
+    | some b =>
+      cases b with
+      | false =>
+        have same : false = v := by simpa [joinVerdicts,h] using given
+        subst v
+        have no : ¬ ok a := fun yes => Bool.false_ne_true ((sound a false h).mpr yes)
+        simp [no]
+      | true =>
+        have hit : joinVerdicts check rest = some v := by simpa [joinVerdicts,h] using given
+        have yes : ok a := (sound a true h).mp rfl
+        simpa [List.forall_mem_cons,yes] using ih v hit
+
+private def decideRows {n : Nat} (r : List (Bound (Fin n))) : Option Bool :=
+  if r.isEmpty then some true else checkDirectWrittenOutputGraph ⟨n,r,.any⟩
+
+private theorem decide_rows_exact {n : Nat} (r : List (Bound (Fin n))) (v : Bool)
+    (hit : decideRows r = some v) :
+    v = true ↔ SignedCut.RowsSatisfiable r := by
+  cases r with
+  | nil =>
+    have same : true = v := Option.some.inj hit
+    subst v
+    constructor
+    · intro _
+      exact ⟨fun _ _ => .any,Intro.anyCompatible,by simp⟩
+    · intro _
+      rfl
+  | cons a rest =>
+    have known : checkDirectWrittenOutputGraph ⟨n,a::rest,.any⟩ = some v := hit
+    exact (check_direct_written_output_graph_exact _ _ known).trans
+      (SignedCut.rows_satisfiable_exact ⟨n,a::rest,.any⟩).symm
+
+def decideComponents (s : Scheme) : Option Bool :=
+  let split := factorAll s.bounds
+  if split.closed.all (checkGroundBound groundAssignment) then
+    joinVerdicts decideRows split.factors
+  else some false
+
+theorem decide_components_exact (s : Scheme) (v : Bool) (hit : decideComponents s = some v) :
+    v = true ↔ ∃ t, s.Instance t := by
+  change (if checkClosedRemainder s.bounds then
+      joinVerdicts decideRows (factorAll s.bounds).factors else some false) = some v at hit
+  rw [← SignedCut.rows_satisfiable_exact s,factor_all_with_closed_decision]
+  by_cases closed : checkClosedRemainder s.bounds = true
+  · have all : joinVerdicts decideRows (factorAll s.bounds).factors = some v := by
+      simpa [closed] using hit
+    simpa [closed] using join_verdicts_exact decideRows SignedCut.RowsSatisfiable decide_rows_exact _ _ all
+  · have same : false = v := by simpa [closed] using hit
+    subst v
+    simp [closed]
+
 end Yulang.Goal.ConstraintLanguage.ResidualComponents
+
+
+namespace Yulang.Goal.ConstraintLanguage
+
+/-- Keep the directly readable packet's verdict. Otherwise partition
+its prepared constraints by every occurring slot (both polarities).
+Each component uses the original exact graph, not this wrapper, so the
+fallback cannot recurse. If any component abstains without a certified
+negative, leave the earlier signed and canonical scans as a fallback. -/
+def checkWrittenOutputGraph (s : Scheme) : Option Bool :=
+  let prepared := prepareOutputDecision s
+  match readOutputNetwork prepared with
+  | some g => some (checkOutputNetwork g)
+  | none => (ResidualComponents.decideComponents prepared).orElse
+      (fun _ => directWrittenOutputFrom s prepared)
+
+private theorem direct_on_prepared (s : Scheme)
+    (g : OutputNetwork (prepareOutputDecision s).parameters)
+    (read : readOutputNetwork (prepareOutputDecision s) = some g) :
+    checkDirectWrittenOutputGraph s = some (checkOutputNetwork g) := by
+  simp only [checkDirectWrittenOutputGraph,directWrittenOutputFrom,read,resolveWrittenOutput,Option.orElse_some]
+
+private theorem components_on_prepared_exact (s : Scheme) (b : Bool)
+    (got : ResidualComponents.decideComponents (prepareOutputDecision s) = some b) :
+    b = true ↔ ∃ t, s.Instance t :=
+  (ResidualComponents.decide_components_exact _ b got).trans (prepare_output_decision_exact s)
+
+theorem check_written_output_graph_keeps_direct (s : Scheme) (answer : Bool)
+    (read : checkDirectWrittenOutputGraph s = some answer) :
+    checkWrittenOutputGraph s = some answer := by
+  cases g : readOutputNetwork (prepareOutputDecision s) with
+  | some network =>
+    have same : checkOutputNetwork network = answer :=
+      Option.some.inj ((direct_on_prepared s network g).symm.trans read)
+    simp [checkWrittenOutputGraph,g,same]
+  | none =>
+    cases f : ResidualComponents.decideComponents (prepareOutputDecision s) with
+    | none => simpa [checkWrittenOutputGraph,checkDirectWrittenOutputGraph,g,f] using read
+    | some b =>
+      have eq : b = answer := Bool.eq_iff_iff.mpr
+        ((components_on_prepared_exact s b f).trans (check_direct_written_output_graph_exact s answer read).symm)
+      simp [checkWrittenOutputGraph,g,f,eq]
+
+theorem check_written_output_graph_on_readable (s : Scheme)
+    (g : OutputNetwork (prepareWrittenOutput s).parameters)
+    (h : readOutputNetwork (prepareWrittenOutput s) = some g) :
+    checkWrittenOutputGraph s = some (checkOutputNetwork g) :=
+  check_written_output_graph_keeps_direct _ _ (check_direct_written_output_graph_on_readable s g h)
+
+theorem check_written_output_graph_exact (s : Scheme) (answer : Bool)
+    (read : checkWrittenOutputGraph s = some answer) :
+    answer = true ↔ ∃ t, s.Instance t := by
+  cases g : readOutputNetwork (prepareOutputDecision s) with
+  | some network =>
+    have eq : checkOutputNetwork network = answer := by simpa [checkWrittenOutputGraph,g] using read
+    exact check_direct_written_output_graph_exact s answer ((direct_on_prepared s network g).trans (congrArg some eq))
+  | none =>
+    cases f : ResidualComponents.decideComponents (prepareOutputDecision s) with
+    | none =>
+      exact check_direct_written_output_graph_exact s answer
+        (by simpa [checkWrittenOutputGraph,checkDirectWrittenOutputGraph,g,f] using read)
+    | some b =>
+      have eq : b = answer := by simpa [checkWrittenOutputGraph,g,f] using read
+      subst answer
+      exact components_on_prepared_exact s b f
+
+theorem check_written_output_graph_covers_components (s : Scheme) (b : Bool)
+    (got : ResidualComponents.decideComponents (prepareOutputDecision s) = some b) :
+    checkWrittenOutputGraph s = some b := by
+  cases g : readOutputNetwork (prepareOutputDecision s) with
+  | none => simp [checkWrittenOutputGraph,g,got]
+  | some network =>
+    have old := direct_on_prepared s network g
+    have eq : checkOutputNetwork network = b := Bool.eq_iff_iff.mpr
+      ((check_direct_written_output_graph_exact s _ old).trans (components_on_prepared_exact s b got).symm)
+    exact check_written_output_graph_keeps_direct s b (old.trans (congrArg some eq))
+
+theorem check_written_output_graph_covers_canonical (s : Scheme) (b : Bool)
+    (got : FiniteRecordNetwork.checkCanonicalOutputs s = some b) :
+    checkWrittenOutputGraph s = some b :=
+  check_written_output_graph_keeps_direct _ _ (check_direct_written_output_graph_covers_canonical s b got)
+
+theorem signed_written_grammar_decides (s : Scheme) (admitted : signedWrittenGrammar s = true) :
+    (checkWrittenOutputGraph s).isSome = true := by
+  obtain ⟨b,h⟩ := Option.isSome_iff_exists.mp (direct_signed_written_grammar_decides s admitted)
+  rw [check_written_output_graph_keeps_direct s b h]
+  rfl
+
+def checkWrittenOutputFibre (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) : Option Bool :=
+  checkWrittenOutputGraph (externallyFixed s sel base)
+
+theorem check_written_output_fibre_exact (s : Scheme) (sel : Fin s.parameters → Bool)
+    (base : Assignment s.parameters) (outer : OutsideCoherent sel base) (answer : Bool)
+    (read : checkWrittenOutputFibre s sel base = some answer) :
+    answer = true ↔ ∃ a, keepsOutside sel base a ∧ Model (facts s) a := by
+  rw [check_written_output_graph_exact _ _ read]
+  constructor
+  · rintro ⟨t,certified⟩
+    obtain ⟨a,fixed,model,_⟩ := (externally_fixed_instance_exact s sel base outer t).mp certified
+    exact ⟨a,fixed,model⟩
+  · rintro ⟨a,fixed,model⟩
+    exact ⟨_,(externally_fixed_instance_exact s sel base outer _).mpr ⟨a,fixed,model,rfl⟩⟩
+
+#print axioms readOutputNetwork
+#print axioms read_output_network_instances
+#print axioms checkWrittenOutputGraph
+#print axioms check_written_output_graph_exact
+#print axioms check_written_output_fibre_exact
+
+#print axioms ResidualComponents.decide_components_exact
+#print axioms check_written_output_graph_keeps_direct
+end Yulang.Goal.ConstraintLanguage
