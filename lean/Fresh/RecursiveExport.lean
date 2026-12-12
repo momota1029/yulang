@@ -14,6 +14,30 @@ def valueJson : Value → Json
   | .bit b => tag "Bit" (toJson b)
   | .num i => tag "Num" (.str (toString i))
 
+def operandJson : Operand → Json
+  | .input => .str "Input"
+  | .pred => .str "Pred"
+  | .const n => tag "Const" (.str (toString n))
+
+def instrJson : Instr → Json
+  | .ret a => tag "Ret" (operandJson a)
+  | .call i a => tag "Call" (.arr #[toJson i,operandJson a])
+  | .chain i j a => tag "Chain" (.arr #[toJson i,toJson j,operandJson a])
+
+def codeJson : Code → Json
+  | .one a => tag "One" (instrJson a)
+  | .ifZero a b => tag "IfZero" (.arr #[instrJson a,instrJson b])
+
+def entryJson : Entry → Json
+  | .intInt i => tag "IntInt" (toJson i)
+  | .intBool i => tag "IntBool" (toJson i)
+  | .boolInt i => tag "BoolInt" (toJson i)
+  | .boolBool i => tag "BoolBool" (toJson i)
+
+def imageJson (m : Image) := Json.mkObj [
+  ("code",toJson (m.code.map fun d => (d.1,codeJson d.2))),
+  ("entries",toJson (m.entries.map entryJson))]
+
 private def ty (t : Named.Term) :=
   Interval.Export.termJson (Named.lower (Center.direction Rec.variance) t)
 

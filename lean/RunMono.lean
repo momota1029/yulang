@@ -10,30 +10,6 @@ open Fresh.Effect.Branch.Regular.Nested.Args.Source
 open Link Link.Rec
 open Lean (Json toJson)
 
-def operandJson : Operand → Json
-  | .input => .str "Input"
-  | .pred => .str "Pred"
-  | .const n => tag "Const" (.str (toString n))
-
-def instrJson : Instr → Json
-  | .ret a => tag "Ret" (operandJson a)
-  | .call i a => tag "Call" (.arr #[toJson i,operandJson a])
-  | .chain i j a => tag "Chain" (.arr #[toJson i,toJson j,operandJson a])
-
-def codeJson : Code → Json
-  | .one a => tag "One" (instrJson a)
-  | .ifZero a b => tag "IfZero" (.arr #[instrJson a,instrJson b])
-
-def entryJson : Entry → Json
-  | .intInt i => tag "IntInt" (toJson i)
-  | .intBool i => tag "IntBool" (toJson i)
-  | .boolInt i => tag "BoolInt" (toJson i)
-  | .boolBool i => tag "BoolBool" (toJson i)
-
-def imageJson (m : Image) := Json.mkObj [
-  ("code",toJson (m.code.map fun d => (d.1,codeJson d.2))),
-  ("entries",toJson (m.entries.map entryJson))]
-
 open Interval
 
 -- Both the plan and the drafts use indices in the same list of

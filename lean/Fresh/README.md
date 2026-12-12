@@ -3583,6 +3583,11 @@ Rust 側では印と変数をそれぞれ集合にまとめる。有限の引き
 同じ入口で、入力と出力をそれぞれ整数または真偽値に固定した callback の列も検査する。
 Lean の区間求解の成否と Rust の成否を比較し、成功した列では `FieldScalar.Body.eval` と
 単相化した命令を Rust の VM で実行した結果を各入口について比較する。
+[RunLocal.lean](../RunLocal.lean) は初期値の種類、三回までの更新列、読み出しの上界を
+組み合わせ、240 件のソースと期待結果を [run_local](../../crates/yu-core/examples/run_local.rs)
+に渡す。Rust は [prelude](../../lib/std/prelude.yu) を読み、各ソースについて
+型制約の成否、生成した `Mono.Image` と実行結果を照合する。`--rust` では VM、
+`--jit` では Cranelift を使う。この照合は構文からの変換や Rust 実装の同値性の証明を含まない。
 選択によって辺が増える場合は進行回数、各箇所の判定と最終行を注釈の合否にかかわらず照合する。
 [RunHandlers.lean](../RunHandlers.lean) は閉式と配列版の機械で外に届く値・要求を照合する。
 各要求に 0、1、7 をそれぞれ返して得た結果の木を、必要なステップ数と命令とともに

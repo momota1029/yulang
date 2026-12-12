@@ -207,4 +207,11 @@ if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
     exit 1
   }
   cargo run --locked --quiet -p yu-core --example check_fields < "$out/mono.jsonl"
+  lean --trust=0 --run RunLocal.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  features=syntax
+  if [ "$1" = "--jit" ]; then features=syntax,jit; fi
+  cargo run --locked --quiet -p yu-core --features "$features" --example run_local -- --check < "$out/mono.jsonl"
 fi
