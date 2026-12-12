@@ -3,9 +3,9 @@
 cycle: 784
 status: running
 started: 2026-12-12T07:30:00Z
-updated: 2026-12-12T07:31:40Z
-elapsed_min: 1.68
-activity: Recover the verified v2 baseline; establish joint constraint refinement on actual applications
+updated: 2026-12-12T07:40:00Z
+elapsed_min: 10.01
+activity: The old typable four-argument rejection now succeeds; actual-return principality is general for the current dispatcher
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c784/goal-v2
 last_local_commit: none
-resume_hint: Use the C783 verified code and fixed v2 spec. No changes to goal or v2 frozen files.
+resume_hint: Stage B passed 5-job Lake build, trust=0 and independent audit. Next: propagate fixed demands back into open producers and test bare-name chains.

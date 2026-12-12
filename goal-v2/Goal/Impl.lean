@@ -2286,13 +2286,80 @@ private theorem merged_coherent (s : Scheme) : Coherent (mergedAssignment s) := 
   have mir := closed_annotation_mirrored (mergedCentreAt (s.bounds.flatMap openAnchors) i)
   exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
 
+private abbrev ClosedAnn := AnnotationTy (Fin 0)
+private abbrev AnnFields := List (Nat × ClosedAnn)
+
+private def compiledPositive (a : ClosedAnn) : MonoTy := positive (anyAssignment 0) a
+private def compiledNegative (a : ClosedAnn) : Demand := negative (anyAssignment 0) a
+
+private def sameEmpty (a b : ClosedAnn) : Bool :=
+  guarantees (compiledPositive a) (compiledNegative b) &&
+  guarantees (compiledPositive b) (compiledNegative a)
+
+private def annField (key : Nat) : AnnFields → Option ClosedAnn
+  | [] => none
+  | (k,a) :: tail => if k = key then some a else annField key tail
+
+private def eraseField (key : Nat) : AnnFields → AnnFields
+  | [] => []
+  | (k,a) :: tail => if k = key then eraseField key tail else (k,a) :: eraseField key tail
+
+/-- Merge first-written field requirements, not the stored duplicate labels.
+Consuming the right label once makes every later left duplicate invisible. -/
+private def fuseFields (fuse : ClosedAnn → ClosedAnn → Option ClosedAnn) :
+    AnnFields → AnnFields → Option AnnFields
+  | [], right => some right
+  | (k,a) :: tail, right =>
+      match annField k right with
+      | none => (fuseFields fuse tail right).map ((k,a) :: ·)
+      | some b => do
+        let c ← fuse a b
+        let rest ← fuseFields fuse tail (eraseField k right)
+        pure ((k,c) :: rest)
+
+private def stronger (a b : ClosedAnn) : Bool :=
+  guarantees (compiledPositive a) (compiledNegative b)
+
+private def fuseUpper : Nat → ClosedAnn → ClosedAnn → Option ClosedAnn
+  | 0, _, _ => none
+  | depth+1, a, b =>
+      if stronger a b then some a else if stronger b a then some b else
+      match a,b with
+      | .record left,.record right =>
+          (fuseFields (fuseUpper depth) left right).map .record
+      | .arrow x l,.arrow y r =>
+          if sameEmpty x y then (fuseUpper depth l r).map (.arrow x)
+          else none
+      | _,_ => none
+termination_by structural fuel _ _ => fuel
+
+def jointlyRefine (a b : AnnotationTy (Fin 0)) : Option (AnnotationTy (Fin 0)) :=
+  fuseUpper (nodes (compiledNegative a) + nodes (compiledNegative b)) a b
+
+private def jointCentreAt {n : Nat} (anchors : List (Proposal n)) (i : Fin n) :
+    Option ClosedAnn :=
+  (anchors.filterMap fun (j,p,a) =>
+    if j = i then match p with | .demand => some a | .producer => none else none).foldlM
+      jointlyRefine .any
+
+private def jointAssignment (s : Scheme) : Assignment s.parameters :=
+  let anchors := s.bounds.flatMap openAnchors
+  fun p i => (((jointCentreAt anchors i).getD (mergedCentreAt anchors i)).toTy p).subst (anyAssignment 0)
+
+private theorem joint_coherent (s : Scheme) : Coherent (jointAssignment s) := by
+  intro i
+  have mir := annotation_mirrored (anyAssignment 0) (any_mirror 0)
+    ((jointCentreAt (s.bounds.flatMap openAnchors) i).getD
+      (mergedCentreAt (s.bounds.flatMap openAnchors) i))
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
 /-- Verify the canonical substitution first, then reverse-path
 proposals, then the joint record fields of those proposals. We always
 check the original whole packet. Failure does not assert
 unsatisfiability for arbitrary open variables. -/
 def checkOpen (s : Scheme) : Bool :=
   checkCanonical s || (verifyWitness s (anchoredAssignment s) ||
-    verifyWitness s (mergedAssignment s))
+    (verifyWitness s (mergedAssignment s) || verifyWitness s (jointAssignment s)))
 
 theorem open_live (s : Scheme) (checked : checkOpen s = true) :
     ∃ t, s.Instance t := by
@@ -2300,7 +2367,9 @@ theorem open_live (s : Scheme) (checked : checkOpen s = true) :
   · exact canonical_live s first
   · rcases Bool.or_eq_true_iff.mp anchored with first | joint
     · exact ⟨_,verified_instance s _ (anchored_coherent s) first⟩
-    · exact ⟨_,verified_instance s _ (merged_coherent s) joint⟩
+    · rcases Bool.or_eq_true_iff.mp joint with legacy | fused
+      · exact ⟨_,verified_instance s _ (merged_coherent s) legacy⟩
+      · exact ⟨_,verified_instance s _ (joint_coherent s) fused⟩
 
 theorem open_closed (s : Scheme) (zero : s.parameters = 0)
     (rows : ∀ r ∈ s.bounds, supported r) :
@@ -3233,5 +3302,341 @@ theorem merged_annotation_requirements_iff (t : CastTable) (source : MonoTy)
 #print axioms merged_annotation_requirements_iff
 
 end Ground
+
+namespace Ground
+
+private def UpperUnion (left right merged : ClosedAnn) : Prop :=
+  ∀ t n q, Probe.holdsAt t n (compiledNegative merged) q ↔
+    Probe.holdsAt t n (compiledNegative left) q ∨
+    Probe.holdsAt t n (compiledNegative right) q
+
+private theorem sameEmpty_views {a b : ClosedAnn} (eq : sameEmpty a b = true) :
+    ∀ t n q, Probe.holdsAt t n (compiledNegative a) q ↔
+      Probe.holdsAt t n (compiledNegative b) q := by
+  obtain ⟨ab,ba⟩ := Bool.and_eq_true_iff.mp eq
+  have ma := closed_annotation_mirrored a
+  have mb := closed_annotation_mirrored b
+  intro t n q
+  exact ⟨fun ha => (mb.2.2 t n q).mp
+    ((guarantees_all_iff _ _).mp ba t n q ha),
+    fun hb => (ma.2.2 t n q).mp ((guarantees_all_iff _ _).mp ab t n q hb)⟩
+
+private theorem sameEmpty_positive {a b : ClosedAnn} (eq : sameEmpty a b = true) :
+    ∀ t n q, Probe.holdsAt t n (compiledPositive a) q ↔
+      Probe.holdsAt t n (compiledPositive b) q := by
+  intro t n q
+  exact ((closed_annotation_mirrored a).2.2 t n q).trans
+    ((sameEmpty_views eq t n q).trans ((closed_annotation_mirrored b).2.2 t n q).symm)
+
+private theorem stronger_negative {a b : ClosedAnn} (h : stronger a b = true) :
+    ∀ t, Guarantees t (compiledNegative a) (compiledNegative b) :=
+  fun t n q seen => ((closed_annotation_mirrored a).2.2 t n q).mp
+    ((guarantees_all_iff _ _).mp h t n q seen)
+
+private theorem upper_stronger_left {l r : ClosedAnn} (h : stronger l r = true) :
+    UpperUnion l r l :=
+  fun t n q => ⟨Or.inl,fun p => p.elim id (stronger_negative h t n q)⟩
+
+private theorem upper_stronger_right {l r : ClosedAnn} (h : stronger r l = true) :
+    UpperUnion l r r :=
+  fun t n q => ⟨Or.inr,fun p => p.elim (stronger_negative h t n q) id⟩
+
+private theorem upper_arrow {a b l r m : ClosedAnn}
+    (equalInput : sameEmpty a b = true) (result : UpperUnion l r m) :
+    UpperUnion (.arrow a l) (.arrow b r) (.arrow a m) := by
+  intro t n q
+  change Probe.holdsAt t n (.arrow (p := .demand) (compiledPositive a) (compiledNegative m)) q ↔
+    Probe.holdsAt t n (.arrow (p := .demand) (compiledPositive a) (compiledNegative l)) q ∨
+    Probe.holdsAt t n (.arrow (p := .demand) (compiledPositive b) (compiledNegative r)) q
+  cases q
+  case call v probe =>
+    cases n with
+    | zero =>
+      change (True ∧ Probe.holdsAt t 0 (compiledNegative m) probe) ↔
+        (True ∧ Probe.holdsAt t 0 (compiledNegative l) probe) ∨
+        (True ∧ Probe.holdsAt t 0 (compiledNegative r) probe)
+      simpa only [true_and] using result t 0 probe
+    | succ k =>
+      let L := ∀ q, Probe.holdsAt CastTable.empty k (compiledPositive a) q → Probe.holdsAt t k v q
+      let R := ∀ q, Probe.holdsAt CastTable.empty k (compiledPositive b) q → Probe.holdsAt t k v q
+      change (L ∧ Probe.holdsAt t (k+1) (compiledNegative m) probe) ↔
+        (L ∧ Probe.holdsAt t (k+1) (compiledNegative l) probe) ∨
+        (R ∧ Probe.holdsAt t (k+1) (compiledNegative r) probe)
+      have eq : L ↔ R := ⟨fun h q hb => h q ((sameEmpty_positive equalInput _ _ _).mpr hb),
+        fun h q ha => h q ((sameEmpty_positive equalInput _ _ _).mp ha)⟩
+      rw [← eq, result]
+      exact and_or_left
+  all_goals cases n <;> simp [Probe.holdsAt,Probe.step]
+
+private theorem find_erased (fields : AnnFields) (erased key : Nat) :
+    annField key (eraseField erased fields) = if erased = key then none else annField key fields := by
+  induction fields with
+  | nil => simp [eraseField,annField]
+  | cons head tail ih =>
+    obtain ⟨label,a⟩ := head
+    by_cases h : label = erased
+    · subst label
+      by_cases same : erased = key
+      · simpa [eraseField,annField,same] using ih
+      · simpa [eraseField,annField,same] using ih
+    · by_cases e : label = key
+      · subst label
+        have different : erased ≠ key := Ne.symm h
+        simp [eraseField,annField,h,different]
+      · by_cases same : erased = key
+        · subst erased
+          simpa [eraseField,annField,e] using ih
+        · simpa [eraseField,annField,h,e,same] using ih
+
+private def OptionObservation (t : CastTable) (n : Nat) (q : Probe) : Option ClosedAnn → Prop
+  | none => False
+  | some a => Probe.holdsAt t n (compiledNegative a) q
+
+private theorem fuseFields_exact (fuse : ClosedAnn → ClosedAnn → Option ClosedAnn)
+    (sub : ∀ a b m, fuse a b = some m → UpperUnion a b m)
+    (l r m : AnnFields) (success : fuseFields fuse l r = some m)
+    (t : CastTable) (n : Nat) (key : Nat) (q : Probe) :
+    OptionObservation t n q (annField key m) ↔
+      OptionObservation t n q (annField key l) ∨ OptionObservation t n q (annField key r) := by
+  induction l generalizing r m with
+  | nil =>
+    have eq : r = m := Option.some.inj success
+    subst m
+    simp [annField,OptionObservation]
+  | cons front tail ih =>
+    obtain ⟨label,a⟩ := front
+    cases found : annField label r with
+    | none =>
+      simp only [fuseFields,found] at success
+      cases next : fuseFields fuse tail r with
+      | none => simp [next] at success
+      | some ms =>
+        have eq : (label,a) :: ms = m := by simpa [next] using success
+        subst m
+        by_cases here : label = key
+        · subst key
+          simp [annField,OptionObservation,found]
+        · simpa [annField,here] using ih r ms next
+    | some b =>
+      simp only [fuseFields,found] at success
+      cases joint : fuse a b with
+      | none => simp [joint] at success
+      | some c =>
+        cases next : fuseFields fuse tail (eraseField label r) with
+        | none => simp [joint,next] at success
+        | some ms =>
+          have eq : (label,c) :: ms = m := by simpa [joint,next] using success
+          subst m
+          by_cases here : label = key
+          · subst key
+            simpa [annField,found,OptionObservation] using sub a b c joint t n q
+          · simpa only [annField,ite_eq_right here,find_erased] using ih (eraseField label r) ms next
+
+private theorem compiled_field (fields : AnnFields) (key : Nat) :
+    fieldAt (fieldView (anyAssignment 0) .demand fields) key =
+      (annField key fields).map compiledNegative := by
+  induction fields with
+  | nil => rfl
+  | cons head tail ih =>
+    obtain ⟨k,a⟩ := head
+    change (if k = key then some (compiledNegative a)
+      else fieldAt (fieldView (anyAssignment 0) .demand tail) key) =
+      (if k = key then some a else annField key tail).map compiledNegative
+    rw [ih]
+    split <;> rfl
+
+private theorem compiled_observation (t : CastTable) (n : Nat) (key : Nat) (q : Probe)
+    (fields : AnnFields) :
+    Probe.holdsAt t n (compiledNegative (.record fields)) (.field key q) ↔
+      OptionObservation t n q (annField key fields) := by
+  change Probe.holdsAt t n (.record (fieldView (anyAssignment 0) .demand fields)) _ ↔ _
+  rw [readField,compiled_field]
+  cases annField key fields <;> simp [OptionObservation]
+
+private theorem upper_record (fuse : ClosedAnn → ClosedAnn → Option ClosedAnn)
+    (sub : ∀ a b m, fuse a b = some m → UpperUnion a b m)
+    (l r m : AnnFields) (success : fuseFields fuse l r = some m) :
+    UpperUnion (.record l) (.record r) (.record m) := by
+  intro t n q
+  cases q
+  case field key test =>
+    simp only [compiled_observation]
+    exact fuseFields_exact fuse sub l r m success t n key test
+  all_goals
+    change Probe.holdsAt t n (.record (fieldView (anyAssignment 0) .demand m)) _ ↔
+      Probe.holdsAt t n (.record (fieldView (anyAssignment 0) .demand l)) _ ∨
+      Probe.holdsAt t n (.record (fieldView (anyAssignment 0) .demand r)) _
+    cases n <;> simp [Probe.holdsAt,Probe.step]
+
+private theorem fuseUpper_exact (fuel : Nat) (l r out : ClosedAnn)
+    (success : fuseUpper fuel l r = some out) : UpperUnion l r out := by
+  induction fuel generalizing l r out with
+  | zero => simp [fuseUpper] at success
+  | succ fuel ih =>
+    by_cases hL : stronger l r = true
+    · have got : l = out := by simpa [fuseUpper,hL] using success
+      subst out
+      exact upper_stronger_left hL
+    by_cases hR : stronger r l = true
+    · have got : r = out := by simpa [fuseUpper,hL,hR] using success
+      subst out
+      exact upper_stronger_right hR
+    simp only [fuseUpper,ite_eq_right hL,ite_eq_right hR] at success
+    cases l <;> cases r <;> try contradiction
+    case record.record l r =>
+      cases merge : fuseFields (fuseUpper fuel) l r with
+      | none => simp [merge] at success
+      | some fields =>
+        cases (show AnnotationTy.record fields = out by simpa [merge] using success)
+        exact upper_record _ ih l r fields merge
+    case arrow.arrow a l b r =>
+      change (if sameEmpty a b = true then (fuseUpper fuel l r).map (.arrow a)
+        else none) = some out at success
+      by_cases eq : sameEmpty a b = true
+      · cases merge : fuseUpper fuel l r with
+        | none => simp [eq,merge] at success
+        | some merged =>
+          cases (show AnnotationTy.arrow a merged = out by simpa [eq,merge] using success)
+          exact upper_arrow eq (ih _ _ _ merge)
+      · simp [eq] at success
+
+/-- A successful fuse represents the disjunction of both closed demand
+observation sets, including nested arrows and overlapping record fields.
+This is a fact about every probe, not just a successful test case. -/
+theorem jointlyRefine_guarantees (l r m : AnnotationTy (Fin 0))
+    (fused : jointlyRefine l r = some m) (t : CastTable) (p : MonoTy) :
+    Guarantees t p (negative (anyAssignment 0) m) ↔
+      Guarantees t p (negative (anyAssignment 0) l) ∧
+      Guarantees t p (negative (anyAssignment 0) r) := by
+  have same := fuseUpper_exact _ l r m fused
+  exact ⟨fun h => ⟨fun n q need => h n q ((same t n q).mpr (.inl need)),
+      fun n q need => h n q ((same t n q).mpr (.inr need))⟩,
+    fun ⟨hl,hr⟩ n q need => ((same t n q).mp need).elim (hl n q) (hr n q)⟩
+
+/-- For arbitrary valid lower producers, a representable common upper
+demand is an exact centre, not merely a proposed example assignment.
+The reverse implication uses only the frozen direction of coherence. -/
+theorem jointlyRefine_sandwich (l r m : AnnotationTy (Fin 0))
+    (fused : jointlyRefine l r = some m) (lowers : List MonoTy) :
+    (∀ x ∈ lowers, ∀ t, Guarantees t x (negative (anyAssignment 0) m)) ↔
+      ∃ p : MonoTy, ∃ d : Demand, p.Valid ∧ d.Valid ∧
+        (∀ t, Guarantees t d p) ∧
+        (∀ t, Guarantees t p (negative (anyAssignment 0) l) ∧
+          Guarantees t p (negative (anyAssignment 0) r)) ∧
+        (∀ x ∈ lowers, ∀ t, Guarantees t x d) := by
+  constructor
+  · intro lows
+    have mirror := closed_annotation_mirrored m
+    refine ⟨compiledPositive m,compiledNegative m,mirror.1,mirror.2.1,
+      (fun t n q h => (mirror.2.2 _ _ _).mp h),?_,lows⟩
+    intro t
+    apply (jointlyRefine_guarantees l r m fused t _).mp
+    exact fun n q h => (mirror.2.2 _ _ _).mpr h
+  · rintro ⟨p,d,_,_,coherent,highs,lows⟩ x hx t n q ask
+    apply lows x hx t n q
+    apply coherent t n q
+    exact (jointlyRefine_guarantees l r m fused t p).mpr (highs t) n q ask
+
+#print axioms jointlyRefine_guarantees
+#print axioms jointlyRefine_sandwich
+
+end Ground
+
+
+private def ReturnPrincipal (env : Env) (e : Expr) : Prop :=
+  ∀ s, infer env e = .ok s → ∀ target, Typing env e target →
+    ∃ inst, s.Instance inst ∧ Subtype inst target
+
+private theorem principal_atom_return (env : Env) (e : Expr) (atom : Atomic e) :
+    ReturnPrincipal env e := by
+  intro s hs t ht
+  obtain ⟨q,i,ok,inst,below⟩ := infer_atomic_principal env e t atom ht
+  cases Except.ok.inj (ok.symm.trans hs)
+  exact ⟨i,inst,below⟩
+
+private theorem emitted_arrow_shape (f a s : Scheme) (hit : Application.emit f a = some s) :
+    ∃ d r, f.body = .arrow d r := by
+  unfold Application.emit at hit
+  split at hit
+  · rename_i d r eq
+    exact ⟨d,r,eq⟩
+  · contradiction
+
+/-- The actual packet of every successful expression covers *every*
+declarative target, also for open and nested applications. No
+closedness, anchor, or choice of successful witness is a premise.
+This is conditional on an actual success, not the frozen Principal
+statement which also demands completeness. -/
+theorem infer_return_principal (env : Env) (e : Expr) :
+    ∀ s, infer env e = .ok s → ∀ target, Typing env e target →
+      ∃ inst, s.Instance inst ∧ Subtype inst target := by
+  change ReturnPrincipal env e
+  apply Expr.rec
+    (motive_1 := fun x => ReturnPrincipal env x)
+    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
+    (motive_4 := fun _ => True) (motive_5 := fun _ => True)
+    (t := e)
+  all_goals try (intros; exact True.intro)
+  all_goals try (intros; exact principal_atom_return env _ True.intro)
+  case app =>
+    intro fn arg ihF ihA s returned target typed
+    obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
+    cases gotF : infer env fn with
+    | error _ => simp [infer,gotF] at returned
+    | ok f =>
+      cases gotA : infer env arg with
+      | error _ => simp [infer,gotF,gotA] at returned
+      | ok a =>
+        obtain ⟨fnTy,fInst,subF⟩ := ihF f gotF _ ft
+        cases bot : rawNever f with
+        | true =>
+          have eq : bottomScheme = s := by simpa [infer,gotF,gotA,bot] using returned
+          subst s
+          have valid : target.Valid := by
+            rcases small with rfl | h
+            · exact subF.2.1.2
+            · exact h.2.1
+          exact ⟨_,bot_instance,never_subtype _ valid⟩
+        | false =>
+          cases emitted : Application.emit f a with
+          | none => simp [infer,gotF,gotA,bot,emitted] at returned
+          | some packet =>
+            cases cert : Ground.checkOpen packet with
+            | false => simp [infer,gotF,gotA,bot,emitted,cert] at returned
+            | true =>
+              have eq : packet = s := by simpa [infer,gotF,gotA,bot,emitted,cert] using returned
+              subst s
+              have argShape : AppOrAtom arg := by
+                cases arg <;> first
+                  | exact .inl True.intro
+                  | exact .inr ⟨_,_,rfl⟩
+                  | simp [infer,inferAtom] at gotA
+              obtain ⟨argTy,argTyped,argReq⟩ := invert_checked argShape at_
+              obtain ⟨actual,aInst,subA⟩ := ihA a gotA argTy argTyped
+              obtain ⟨domain,result,arrow⟩ := emitted_arrow_shape f a packet emitted
+              obtain ⟨rawIn,rawOut,rfl⟩ := arrow_instances f domain result arrow fInst
+              have fits := arrow_domain_transfer subF (subA.2.2 CastTable.empty input argReq)
+              refine ⟨rawOut,(Application.emit_instance_iff f a packet emitted rawOut).mpr
+                ⟨rawIn,actual,fInst,aInst,fits⟩,?_⟩
+              rcases small with rfl | h
+              · exact arrow_result_transfer subF
+              · exact subTrans (arrow_result_transfer subF) h
+  all_goals (intros; simp [ReturnPrincipal,infer,inferAtom])
+
+/-- For the current runnable implementation the only missing
+principal obligation is existence of a return on every typable
+input. This equivalence does not assert either side unconditionally. -/
+theorem infer_principal_iff_complete : Principal infer ↔ Complete infer := by
+  constructor
+  · intro principal env e t typed
+    obtain ⟨s,_,got,_,_⟩ := principal env e t typed
+    exact ⟨s,got⟩
+  · intro complete env e t typed
+    obtain ⟨s,got⟩ := complete env e t typed
+    obtain ⟨inst,existsInst,below⟩ := infer_return_principal env e s got _ typed
+    exact ⟨s,inst,got,existsInst,below⟩
+
+#print axioms infer_return_principal
+#print axioms infer_principal_iff_complete
 
 end Yulang.Goal.Impl
