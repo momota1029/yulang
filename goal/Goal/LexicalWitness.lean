@@ -9,6 +9,7 @@ import Goal.ProducerBranchBounds
 import Goal.JoinCallableProposal
 import Goal.GraphNormalize
 import Goal.FiniteTypeSyntax
+import Goal.FiniteTreeDecision
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -1973,11 +1974,41 @@ private theorem legacy_decided_normalized (scheme : Scheme) (answer : Bool)
   simp [legacyHasWitness,legacyInspect,none,known]
 
 
-/-- A definitive result of the common unbudgeted solver is final. A packet
-it cannot read keeps the previous behavior, including the distinction
-between an exact negative certificate and an unsuccessful witness search. -/
+/-- The old exact graph is a fast presentation of the same existence
+question. When it does not read the packet, the finite-tree decision
+settles every eligible packet without trying an arbitrary depth. -/
+private def exactDecision (scheme : Scheme) : Option Bool :=
+  (ConstraintLanguage.checkWrittenOutputGraph scheme).orElse (fun _ =>
+    if FiniteTree.eligible scheme then some (FiniteTree.totalDecision scheme) else none)
+
+private theorem exact_decision_semantics (scheme : Scheme) (answer : Bool)
+    (found : exactDecision scheme = some answer) :
+    answer = true ↔ ∃ t, scheme.Instance t := by
+  cases prior : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | some x =>
+    have eq : x = answer := by simpa [exactDecision,prior] using found
+    exact eq ▸ ConstraintLanguage.check_written_output_graph_exact scheme x prior
+  | none =>
+    by_cases allowed : FiniteTree.eligible scheme = true
+    · have eq : FiniteTree.totalDecision scheme = answer := by
+        simpa [exactDecision,prior,allowed] using found
+      exact eq ▸ FiniteTree.totalDecision_iff scheme allowed
+    · simp [exactDecision,prior,allowed] at found
+
+theorem exact_decision_of_eligible (scheme : Scheme) (allowed : FiniteTree.eligible scheme = true) :
+    exactDecision scheme = some (FiniteTree.totalDecision scheme) := by
+  cases prior : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  | none => simp [exactDecision,prior,allowed]
+  | some v =>
+    have eq : v = FiniteTree.totalDecision scheme := Bool.eq_iff_iff.mpr
+      ((ConstraintLanguage.check_written_output_graph_exact scheme v prior).trans
+        (FiniteTree.totalDecision_iff scheme allowed).symm)
+    simp [exactDecision,prior,eq]
+
+/-- Only a packet outside the finite-tree theorem can reach the old
+candidate search. Failure of a legacy witness stays inconclusive. -/
 def inspect (scheme : Scheme) : Sum Bool Bool :=
-  match ConstraintLanguage.checkWrittenOutputGraph scheme with
+  match exactDecision scheme with
   | some answer => .inl answer
   | none => legacyInspect scheme
 
@@ -1985,56 +2016,70 @@ def hasWitness (scheme : Scheme) : Bool :=
   match inspect scheme with
   | .inl result | .inr result => result
 
-theorem decided_common (scheme : Scheme) (answer : Bool)
-    (found : ConstraintLanguage.checkWrittenOutputGraph scheme = some answer) :
+private theorem decided_exact (scheme : Scheme) (answer : Bool)
+    (found : exactDecision scheme = some answer) :
     inspect scheme = .inl answer ∧ hasWitness scheme = answer := by
   simp [inspect,hasWitness,found]
 
+theorem decided_common (scheme : Scheme) (answer : Bool)
+    (found : ConstraintLanguage.checkWrittenOutputGraph scheme = some answer) :
+    inspect scheme = .inl answer ∧ hasWitness scheme = answer :=
+  decided_exact scheme answer (by simp [exactDecision,found])
+
+theorem inspect_of_eligible (scheme : Scheme) (allowed : FiniteTree.eligible scheme = true) :
+    inspect scheme = .inl (FiniteTree.totalDecision scheme) :=
+  (decided_exact scheme _ (exact_decision_of_eligible scheme allowed)).1
+
+theorem has_witness_iff_eligible (scheme : Scheme) (allowed : FiniteTree.eligible scheme = true) :
+    hasWitness scheme = true ↔ ∃ t, scheme.Instance t := by
+  rw [(decided_exact scheme _ (exact_decision_of_eligible scheme allowed)).2]
+  exact FiniteTree.totalDecision_iff scheme allowed
+
 theorem inspect_exact_negative (scheme : Scheme) (no : inspect scheme = .inl false) :
     ¬ ∃ t, scheme.Instance t := by
-  cases h : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  cases h : exactDecision scheme with
   | none => exact legacy_inspect_exact_negative scheme (by simpa [inspect,h] using no)
   | some answer =>
     have falseAnswer : answer = false := by simpa [inspect,h] using no
     subst answer
-    exact fun model => Bool.false_ne_true
-      ((ConstraintLanguage.check_written_output_graph_exact scheme false h).mpr model)
+    exact fun model => Bool.false_ne_true ((exact_decision_semantics scheme false h).mpr model)
 
 theorem witnessed (scheme : Scheme) (ok : hasWitness scheme = true) :
     ∃ t, scheme.Instance t := by
-  cases h : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  cases h : exactDecision scheme with
   | none =>
     have old : legacyHasWitness scheme = true := by simpa [hasWitness,legacyHasWitness,inspect,h] using ok
     exact previous_witnessed scheme ((legacy_priority_preserves_result scheme).symm ▸ old)
   | some answer =>
-    exact (ConstraintLanguage.check_written_output_graph_exact scheme answer h).mp
-      ((decided_common scheme answer h).2.symm.trans ok)
+    exact (exact_decision_semantics scheme answer h).mp ((decided_exact scheme answer h).2.symm.trans ok)
 
 theorem priority_preserves_result (scheme : Scheme)
-    (unknown : ConstraintLanguage.checkWrittenOutputGraph scheme = none) :
+    (unknown : ConstraintLanguage.checkWrittenOutputGraph scheme = none)
+    (uncovered : FiniteTree.eligible scheme = false) :
     hasWitness scheme = previousCandidateOrder scheme := by
-  simpa [legacyHasWitness,hasWitness,inspect,unknown] using legacy_priority_preserves_result scheme
+  have absent : exactDecision scheme = none := by simp [exactDecision,unknown,uncovered]
+  simpa [legacyHasWitness,hasWitness,inspect,absent] using legacy_priority_preserves_result scheme
 
-/-- The common exact solver may establish additional inhabited schemes,
-but it cannot lose any of the old, independently certified positives. -/
+/-- An earlier, independently certified positive is never lost. -/
 theorem legacy_acceptance_preserved (scheme : Scheme)
     (old : previousCandidateOrder scheme = true) : hasWitness scheme = true := by
-  cases h : ConstraintLanguage.checkWrittenOutputGraph scheme with
-  | none => exact (priority_preserves_result scheme h).trans old
+  cases h : exactDecision scheme with
+  | none =>
+    simpa [legacyHasWitness,hasWitness,inspect,h] using (legacy_priority_preserves_result scheme).trans old
   | some a =>
-    exact (decided_common scheme a h).2.trans
-      ((ConstraintLanguage.check_written_output_graph_exact scheme a h).mpr (previous_witnessed scheme old))
+    exact (decided_exact scheme a h).2.trans
+      ((exact_decision_semantics scheme a h).mpr (previous_witnessed scheme old))
 
 private theorem accept_exact (scheme : Scheme) (answer : Bool)
     (exactAnswer : answer = true ↔ ∃ t, scheme.Instance t)
     (legacy : legacyHasWitness scheme = answer) :
     hasWitness scheme = answer := by
-  cases seen : ConstraintLanguage.checkWrittenOutputGraph scheme with
+  cases seen : exactDecision scheme with
   | none => simpa [hasWitness,inspect,legacyHasWitness,seen] using legacy
   | some actual =>
     have agree : actual = true ↔ answer = true :=
-      (ConstraintLanguage.check_written_output_graph_exact scheme actual seen).trans exactAnswer.symm
-    exact (decided_common scheme actual seen).2.trans (Bool.eq_iff_iff.mpr agree)
+      (exact_decision_semantics scheme actual seen).trans exactAnswer.symm
+    exact (decided_exact scheme actual seen).2.trans (Bool.eq_iff_iff.mpr agree)
 
 theorem decided_original (scheme : Scheme) (answer : Bool)
     (known : exactGraph scheme = some answer) : hasWitness scheme = answer := by

@@ -4658,3 +4658,72 @@ theorem complete_common_mixed_planned_lambda (env : Env) (body prepared : Expr)
 #print axioms complete_common_mixed_planned_lambda
 
 end Yulang.Goal.ApplyPrincipal
+
+namespace Yulang.Goal.ApplyPrincipal
+
+/-- The current public entry has no incomplete recognition or solver
+premise on lambdas. The available copy-and-float preparation emits a
+satisfiable eligible packet, and the old earlier successes keep their
+own verified principal schemes. -/
+theorem complete_all_lambdas (env : Env) (body : Expr) (target : MonoTy)
+    (typed : Typing env (.lam body) target) :
+    ∃ s u, Impl.infer env (.lam body) = .ok s ∧ s.Instance u ∧ Subtype u target := by
+  obtain ⟨packet,runs⟩ := PreparedScope.canonical_run env (.lam body) target typed
+  obtain ⟨lex,returned⟩ := AliasRoutes.lexical_succeeds_of_planned_lambda env body _ packet
+    (PreparedScope.canonical_plan _ _) runs
+  have yes : ∃ result, Impl.infer env (.lam body) = .ok result := by
+    cases fast : Impl.inferFast env (.lam body) with
+    | ok old => exact ⟨old,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error _ => exact ⟨lex,Impl.keepBase _ _ _ (by simp only
+        [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,returned])⟩
+  obtain ⟨s,hit⟩ := yes
+  obtain ⟨w,inst,lower⟩ := returned_is_principal _ _ _ hit target typed
+  exact ⟨s,w,hit,inst,lower⟩
+
+/-- Minimal entry migration: use canonical mixed inference only where
+the current public entry has no answer. Do not replace a previously
+returned scheme by an equivalent but differently written one. -/
+def inferWithCanonical (env : Env) (source : Expr) : Except InferError Scheme :=
+  match Impl.infer env source with
+  | .ok s => .ok s
+  | .error _ => PreparedScope.inferCanonical env source
+
+theorem infer_with_canonical_preserves (env : Env) (source : Expr) (s : Scheme)
+    (accepted : Impl.infer env source = .ok s) : inferWithCanonical env source = .ok s := by
+  simp [inferWithCanonical,accepted]
+
+theorem infer_with_canonical_sound : Sound inferWithCanonical := by
+  intro env source s actual
+  cases earlier : Impl.infer env source with
+  | error why => exact PreparedScope.canonical_sound _ _ _ (by simpa [inferWithCanonical,earlier] using actual)
+  | ok old =>
+    have eq : old = s := by simpa [inferWithCanonical,earlier] using actual
+    subst old
+    exact Impl.implemented_returns_are_sound _ _ _ earlier
+
+theorem infer_with_canonical_complete : Complete inferWithCanonical := by
+  intro env source target typed
+  cases earlier : Impl.infer env source with
+  | ok s => exact ⟨s,infer_with_canonical_preserves _ _ _ earlier⟩
+  | error why =>
+    obtain ⟨s,got⟩ := PreparedScope.canonical_complete env source target typed
+    exact ⟨s,by simpa only [inferWithCanonical,earlier] using got⟩
+
+theorem infer_with_canonical_principal : Principal inferWithCanonical := by
+  intro env source target typed
+  cases earlier : Impl.infer env source with
+  | ok s =>
+    obtain ⟨u,chosen,lower⟩ := returned_is_principal _ _ _ earlier target typed
+    exact ⟨s,u,infer_with_canonical_preserves _ _ _ earlier,chosen,lower⟩
+  | error why =>
+    obtain ⟨s,u,result,chosen,lower⟩ := PreparedScope.canonical_principal env source target typed
+    exact ⟨s,u,by simpa only [inferWithCanonical,earlier] using result,chosen,lower⟩
+
+#print axioms complete_all_lambdas
+#print axioms inferWithCanonical
+#print axioms infer_with_canonical_preserves
+#print axioms infer_with_canonical_sound
+#print axioms infer_with_canonical_complete
+#print axioms infer_with_canonical_principal
+
+end Yulang.Goal.ApplyPrincipal
