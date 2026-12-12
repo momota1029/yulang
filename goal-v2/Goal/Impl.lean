@@ -3147,10 +3147,309 @@ private theorem choose_case_input {s : Scheme} {t : MonoTy}
       · rw [dite_eq_right zero]
         exact ⟨t,subRefl t inst.1,fun _ no => by cases no⟩
 
+private theorem zero_instance_eq {s : Scheme} (closed : s.parameters = 0) {ty : MonoTy}
+    (inst : s.Instance ty) : s.body.subst (Ground.zeroAssignment closed) = ty := by
+  obtain ⟨_,x,_,_,eq⟩ := inst
+  simpa only [Ground.zeroUnique closed x] using eq
+
+namespace DeferredCase
+
+private abbrev ClosedAnnotation := AnnotationTy (Fin 0)
+
+private def atAnnotation {n : Nat} (choose : Fin n → ClosedAnnotation) : Assignment n :=
+  fun p i => ((choose i).toTy p).subst (Ground.anyAssignment 0)
+
+private theorem atAnnotation_mirrored {n : Nat} (choose : Fin n → ClosedAnnotation) (i : Fin n) :
+    Mirrored (atAnnotation choose .producer i) (atAnnotation choose .demand i) :=
+  Ground.closed_annotation_mirrored (choose i)
+
+private theorem atAnnotation_coherent {n : Nat} (choose : Fin n → ClosedAnnotation) :
+    Coherent (atAnnotation choose) := by
+  intro i
+  have h := atAnnotation_mirrored choose i
+  exact ⟨h.2.1,h.1,fun t n q read => (h.2.2 t n q).mp read⟩
+
+mutual
+  private def closeAnnotation {n : Nat} (choose : Fin n → ClosedAnnotation) :
+      AnnotationTy (Fin n) → ClosedAnnotation
+    | .param i => choose i
+    | .int => .int
+    | .bool => .bool
+    | .unit => .unit
+    | .never => .never
+    | .any => .any
+    | .nominal f => .nominal f
+    | .arrow d r => .arrow (closeAnnotation choose d) (closeAnnotation choose r)
+    | .record fields => .record (closeFields choose fields)
+    | .applied f args => .applied f (closeArgs choose args)
+  termination_by structural a => a
+
+  private def closeFields {n : Nat} (choose : Fin n → ClosedAnnotation) :
+      List (Nat × AnnotationTy (Fin n)) → List (Nat × ClosedAnnotation)
+    | [] => []
+    | (label,a)::tail => (label,closeAnnotation choose a)::closeFields choose tail
+  termination_by structural xs => xs
+
+  private def closeArgs {n : Nat} (choose : Fin n → ClosedAnnotation) :
+      List (Variance × AnnotationTy (Fin n)) → List (Variance × ClosedAnnotation)
+    | [] => []
+    | (mode,a)::tail => (mode,closeAnnotation choose a)::closeArgs choose tail
+  termination_by structural xs => xs
+end
+
+/-- Closing a constructor payload is literal substitution of the
+common annotation assignment at every formal occurrence. -/
+theorem close_annotation_views {n : Nat} (choose : Fin n → ClosedAnnotation)
+    (a : AnnotationTy (Fin n)) (p : Polarity) :
+    ((closeAnnotation choose a).toTy p).subst (Ground.anyAssignment 0) =
+      (a.toTy p).subst (atAnnotation choose) := by
+  suffices ∀ q, ((closeAnnotation choose a).toTy q).subst (Ground.anyAssignment 0) =
+      (a.toTy q).subst (atAnnotation choose) from this p
+  apply AnnotationTy.rec
+    (motive_1 := fun b => ∀ q, ((closeAnnotation choose b).toTy q).subst (Ground.anyAssignment 0) =
+      (b.toTy q).subst (atAnnotation choose))
+    (motive_2 := fun fs => ∀ p, fieldView (Ground.anyAssignment 0) p (closeFields choose fs) =
+      fieldView (atAnnotation choose) p fs)
+    (motive_3 := fun as => ∀ p, argView (Ground.anyAssignment 0) p (closeArgs choose as) =
+      argView (atAnnotation choose) p as)
+    (motive_4 := fun a => ∀ p, ((closeAnnotation choose a.2).toTy p).subst (Ground.anyAssignment 0) =
+      (a.2.toTy p).subst (atAnnotation choose))
+    (motive_5 := fun a => ∀ p, ((closeAnnotation choose a.2).toTy p).subst (Ground.anyAssignment 0) =
+      (a.2.toTy p).subst (atAnnotation choose))
+    (t := a)
+  case arrow =>
+    intro d r ihd ihr p
+    change Ty.arrow
+      (((closeAnnotation choose d).toTy p.flip).subst (Ground.anyAssignment 0))
+      (((closeAnnotation choose r).toTy p).subst (Ground.anyAssignment 0)) = _
+    rw [ihd,ihr]
+    rfl
+  case record =>
+    intro fields ih p
+    change Ty.record (fieldView (Ground.anyAssignment 0) p (closeFields choose fields)) =
+      Ty.record (fieldView (atAnnotation choose) p fields)
+    rw [ih]
+  case applied =>
+    intro f args ih p
+    change Ty.tycon f (argView (Ground.anyAssignment 0) p (closeArgs choose args)) =
+      Ty.tycon f (argView (atAnnotation choose) p args)
+    rw [ih]
+  case cons =>
+    intro head tail hh ht p
+    rcases head with ⟨k,a⟩
+    change RecordTy.cons k
+      (((closeAnnotation choose a).toTy p).subst (Ground.anyAssignment 0))
+      (fieldView (Ground.anyAssignment 0) p (closeFields choose tail)) = _
+    rw [hh,ht]
+    rfl
+  case cons =>
+    intro head tail hh ht p
+    rcases head with ⟨mode,a⟩
+    cases mode with
+    | covariant =>
+      change TyArgs.cov (((closeAnnotation choose a).toTy p).subst (Ground.anyAssignment 0))
+        (argView (Ground.anyAssignment 0) p (closeArgs choose tail)) = _
+      rw [hh,ht]
+      rfl
+    | contravariant =>
+      change TyArgs.contra (((closeAnnotation choose a).toTy p.flip).subst (Ground.anyAssignment 0))
+        (argView (Ground.anyAssignment 0) p (closeArgs choose tail)) = _
+      rw [hh,ht]
+      rfl
+    | invariant =>
+      change TyArgs.inv (((closeAnnotation choose a).toTy .producer).subst (Ground.anyAssignment 0))
+        (((closeAnnotation choose a).toTy .demand).subst (Ground.anyAssignment 0))
+        (argView (Ground.anyAssignment 0) p (closeArgs choose tail)) = _
+      rw [hh,hh,ht]
+      rfl
+    | unused =>
+      change TyArgs.unused (argView (Ground.anyAssignment 0) p (closeArgs choose tail)) = _
+      rw [ht]
+      rfl
+  all_goals first | (intros; rfl) | (intro _ _ ih; exact ih)
+
+end DeferredCase
+
+
+
+
+-- Equality is obtained by structural comparison of the frozen syntax.
+-- In particular a broad interval cannot be mistaken for a point just
+-- because it passes a polar overlap check.
+deriving instance DecidableEq for Ty, TyArgs, RecordTy, Variance
+
+private structure RigidCase where
+  family : Nat
+  centre : AnnotationTy (Fin 0)
+
+private def RigidCase.producer (c : RigidCase) : MonoTy :=
+  .tycon c.family (.inv (payloadType c.centre) (negative (Ground.anyAssignment 0) c.centre) .nil)
+
+private def readRigidCase (s : Scheme) : Option RigidCase :=
+  if zero : s.parameters = 0 then
+    match s.body.subst (Ground.zeroAssignment zero) with
+    | .tycon f (.inv lo hi .nil) => do
+      let c ← Ground.readAnnotation lo
+      if lo = payloadType c ∧ hi = negative (Ground.anyAssignment 0) c then
+        some ⟨f,c⟩
+      else none
+    | _ => none
+  else none
+
+private theorem readRigidCase_instance {s : Scheme} {c : RigidCase}
+    (read : readRigidCase s = some c) {t : MonoTy} (inst : s.Instance t) :
+    t = c.producer := by
+  unfold readRigidCase at read
+  split at read
+  · rename_i zero
+    have witness := zero_instance_eq zero inst
+    rw [witness] at read
+    cases t <;> try contradiction
+    case tycon f args =>
+      cases args <;> try contradiction
+      case inv lo hi rest =>
+        cases rest <;> try contradiction
+        case nil =>
+          obtain ⟨chosen,_,ok⟩ := Option.bind_eq_some_iff.mp read
+          split at ok
+          · rename_i agrees
+            cases Option.some.inj ok
+            change Ty.tycon f (.inv lo hi .nil) = Ty.tycon f
+              (.inv (payloadType chosen) (negative (Ground.anyAssignment 0) chosen) .nil)
+            rw [agrees.1,agrees.2]
+          · contradiction
+  · contradiction
+
+private inductive CasePlan
+  | ordinary (head : Option Nat)
+  | invariant (known : RigidCase)
+
+private def chooseCasePlan (s : Scheme) (arms : List (Pattern × Expr)) : CasePlan :=
+  match readRigidCase s with
+  | some known => .invariant known
+  | none => .ordinary (chooseCaseHead s arms)
+
+private def CasePlan.family : CasePlan → Option Nat
+  | .ordinary head => head
+  | .invariant known => some known.family
+
+private def CasePlan.modes : CasePlan → List Variance
+  | .ordinary _ => []
+  | .invariant _ => [.invariant]
+
+private def SoundCaseInput (plan : CasePlan) (input : MonoTy) : Prop :=
+  match plan with
+  | .ordinary head => HeadAgrees head input
+  | .invariant known => input = known.producer
+
+private def PrincipalCaseInput (plan : CasePlan) (input : MonoTy) : Prop :=
+  match plan with
+  | .ordinary _ => True
+  | .invariant known => Subtype known.producer input
+
+private theorem choose_plan_input {s : Scheme} {t : MonoTy} (inst : s.Instance t)
+    (arms : List (Pattern × Expr)) :
+    ∃ input, Subtype t input ∧ SoundCaseInput (chooseCasePlan s arms) input := by
+  cases h : readRigidCase s with
+  | none => simpa [chooseCasePlan,h,SoundCaseInput] using choose_case_input inst arms
+  | some known =>
+    have eq := readRigidCase_instance h inst
+    exact ⟨t,subRefl t inst.1,by simpa [chooseCasePlan,h,SoundCaseInput] using eq⟩
+
+private theorem same_case_parameter {s : Scheme} {t target : MonoTy}
+    (inst : s.Instance t) (arms : List (Pattern × Expr)) (sub : Subtype t target) :
+    PrincipalCaseInput (chooseCasePlan s arms) target := by
+  cases h : readRigidCase s with
+  | none => simp [chooseCasePlan,h,PrincipalCaseInput]
+  | some c =>
+    rw [readRigidCase_instance h inst] at sub
+    simpa [chooseCasePlan,h,PrincipalCaseInput] using sub
+
+private theorem plan_family_shape {plan : CasePlan} {input : MonoTy}
+    (agree : SoundCaseInput plan input) (family : Nat) (found : plan.family = some family) :
+    ∃ args, input = .tycon family args ∧ args.modes = plan.modes := by
+  cases plan with
+  | ordinary head =>
+    exact ⟨.nil,agree family found,rfl⟩
+  | invariant known =>
+    have eq : known.family = family := Option.some.inj found
+    rw [agree]
+    exact ⟨_,congrArg (fun f => Ty.tycon (p := .producer) f _) eq,rfl⟩
+
+private def casePlanCovered (env : Env) (plan : CasePlan) (arms : List (Pattern × Expr)) : Bool :=
+  arms.any (fun (pat,_) => wildcardArm pat) ||
+    match plan.family with
+    | none => false
+    | some family =>
+      match env.enums[family]? with
+      | none => false
+      | some decl => decide (decl.modes = plan.modes) && (List.range decl.constructors.length).all
+          (fun tag => arms.any fun (pat,_) => matchesArmTag family tag pat)
+
+private def fieldsAtInvariant (decl : EnumDecl) (tag arity : Nat) :
+    Option (List (AnnotationTy (Fin 1))) :=
+  match decl with
+  | ⟨[.invariant],ctors⟩ => do
+    let fields ← ctors[tag]?
+    if fields.length = arity then some fields else none
+  | _ => none
+
+private theorem fieldsAtInvariant_eq (decl : EnumDecl) (tag arity : Nat)
+    (fields : List (AnnotationTy (Fin 1))) (ok : fieldsAtInvariant decl tag arity = some fields) :
+    ∃ ctors : List (List (AnnotationTy (Fin 1))),
+      decl = ⟨[.invariant],ctors⟩ ∧ ctors[tag]? = some fields ∧ fields.length = arity := by
+  rcases decl with ⟨modes,ctors⟩
+  cases modes with
+  | nil => contradiction
+  | cons first rest =>
+    cases rest with
+    | cons second tail => cases first <;> contradiction
+    | nil =>
+      cases first <;> try contradiction
+      case invariant =>
+        change (ctors[tag]?.bind (fun fs => if fs.length = arity then some fs else none)) = some fields at ok
+        obtain ⟨fs,look,choice⟩ := Option.bind_eq_some_iff.mp ok
+        split at choice
+        · rename_i len
+          cases Option.some.inj choice
+          exact ⟨ctors,rfl,look,len⟩
+        · contradiction
+
+private def rigidFields (env : Env) (known : RigidCase) (family tag arity : Nat) :
+    Option (List (AnnotationTy (Fin 1))) :=
+  if family = known.family then
+    env.enums[family]?.bind (fun decl => fieldsAtInvariant decl tag arity)
+  else none
+
+private theorem rigidFields_declaration (env : Env) (known : RigidCase) (family tag arity : Nat)
+    (fields : List (AnnotationTy (Fin 1))) (ok : rigidFields env known family tag arity = some fields) :
+    family = known.family ∧
+      ∃ ctors : List (List (AnnotationTy (Fin 1))),
+        env.enums[family]? = some ⟨[.invariant],ctors⟩ ∧ ctors[tag]? = some fields ∧ fields.length = arity := by
+  unfold rigidFields at ok
+  split at ok
+  · rename_i same
+    obtain ⟨decl,look,choice⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨ctors,de,atTag,len⟩ := fieldsAtInvariant_eq decl tag arity fields choice
+    exact ⟨same,ctors,de ▸ look,atTag,len⟩
+  · contradiction
+
+private def planPayload (env : Env) (plan : CasePlan) (p : Pattern) :
+    Option (List (AnnotationTy (Fin 0))) :=
+  match plan with
+  | .ordinary head => armPayload env head p
+  | .invariant known =>
+    match p with
+    | .wildcard => some []
+    | .bind => none
+    | .ctor family tag arity =>
+      (rigidFields env known family tag arity).map
+        (List.map (DeferredCase.closeAnnotation (fun _ => known.centre)))
+
 private theorem case_from_coverage {env : Env} {source : Expr} {input output : MonoTy}
-    {head : Option Nat} {arms : List (Pattern × Expr)}
-    (sourceOK : Typing env source input) (agrees : HeadAgrees head input)
-    (nonempty : arms ≠ []) (cover : caseCovered env head arms = true)
+    {plan : CasePlan} {arms : List (Pattern × Expr)}
+    (sourceOK : Typing env source input) (agrees : SoundCaseInput plan input)
+    (nonempty : arms ≠ []) (cover : casePlanCovered env plan arms = true)
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input arms output) :
     Typing env (.caseE source arms) output := by
   refine LocalTyping.caseE sourceOK nonempty ?_ typed
@@ -3158,18 +3457,19 @@ private theorem case_from_coverage {env : Env} {source : Expr} {input output : M
   · obtain ⟨⟨p,e⟩,member,seen⟩ := List.any_eq_true.mp wild
     refine .inl ⟨(p,e),member,?_⟩
     cases p <;> first | rfl | contradiction
-  · cases h : head with
+  · cases h : plan.family with
     | none => simp [h] at tags
     | some family =>
       cases declAt : env.enums[family]? with
       | none => simp [h,declAt] at tags
       | some decl =>
-        have rules : decl.modes.isEmpty = true ∧
+        have rules : decide (decl.modes = plan.modes) = true ∧
             (List.range decl.constructors.length).all
               (fun tag => arms.any fun (pat,_) => matchesArmTag family tag pat) = true := by
           simpa [h,declAt] using tags
-        have noModes : decl.modes = [] := List.isEmpty_iff.mp rules.1
-        refine .inr ⟨family,decl,.nil,agrees family h,declAt,noModes.symm,?_⟩
+        have noModes : decl.modes = plan.modes := of_decide_eq_true rules.1
+        obtain ⟨args,same,shape⟩ := plan_family_shape agrees family h
+        refine .inr ⟨family,decl,args,same,declAt,shape.trans noModes.symm,?_⟩
         intro tag within
         obtain ⟨⟨p,e⟩,member,seen⟩ :=
           List.any_eq_true.mp (List.all_eq_true.mp rules.2 tag (List.mem_range.mpr within))
@@ -3187,8 +3487,8 @@ private theorem case_from_coverage {env : Env} {source : Expr} {input output : M
         all_goals contradiction
 
 mutual
-  /-- The public step keeps original packet rows. Binderless case checks
-  each arm independently before collecting its result as producer bounds. -/
+  /-- The public step keeps original packet rows. Each accepted case arm is
+  checked separately with the selected constructor's monomorphic payloads. -/
   def infer (env : Env) : Expr → Except InferError Scheme
     | .app fn arg =>
       match infer env fn with
@@ -3205,15 +3505,15 @@ mutual
       match infer env source with
       | .error why => .error why
       | .ok chosen =>
-        let head := chooseCaseHead chosen arms
-        if caseCovered env head arms then inferArms env head arms else .error .untypable
+        let head := chooseCasePlan chosen arms
+        if casePlanCovered env head arms then inferArms env head arms else .error .untypable
     | other => inferAtom env other
   termination_by structural e => e
 
-  private def inferArms (env : Env) (head : Option Nat) : List (Pattern × Expr) → Except InferError Scheme
+  private def inferArms (env : Env) (head : CasePlan) : List (Pattern × Expr) → Except InferError Scheme
     | [] => .error .untypable
     | (pattern,body) :: more =>
-      match armPayload env head pattern with
+      match planPayload env head pattern with
       | none => .error .untypable
       | some fields =>
         match infer (payloadEnv env fields) body with
@@ -3329,7 +3629,7 @@ private theorem atom_safe_return (env : Env) (e : Expr)
 private def SafeArmReturn (env : Env) (arms : List (Pattern × Expr)) : Prop :=
   ∀ head s, inferArms env head arms = .ok s →
     arms ≠ [] ∧ (∃ t, s.Instance t) ∧
-      (∀ input, HeadAgrees head input → ∀ t, s.Instance t →
+      (∀ input, SoundCaseInput head input → ∀ t, s.Instance t →
         ArmsTyping env.enums (env.locals.map Binding.signature) input arms t) ∧
       DemandRows s.bounds
 
@@ -3342,7 +3642,7 @@ private theorem branch_rows (l r : Scheme) (left : DemandRows l.bounds) (right :
   · obtain ⟨row,origin,rfl⟩ := List.mem_map.mp inR
     exact mapped_demand _ row (right row origin)
 
-private theorem single_allowed_arm {env : Env} {input t : MonoTy} {e : Expr}
+private theorem single_nominal_arm {env : Env} {input t : MonoTy} {e : Expr}
     (head : Option Nat) (p : Pattern) (fields : List (AnnotationTy (Fin 0)))
     (agrees : HeadAgrees head input)
     (yes : armPayload env head p = some fields) (typed : Typing (payloadEnv env fields) e t) :
@@ -3369,12 +3669,71 @@ private theorem single_allowed_arm {env : Env} {input t : MonoTy} {e : Expr}
       obtain ⟨a,_,rfl⟩ := List.mem_map.mp member
       exact (Ground.closed_annotation_mirrored a).1
 
+private theorem rigid_selected_payloads (env : Env) (known : RigidCase) (f tag arity : Nat)
+    (fields : List (AnnotationTy (Fin 0)))
+    (chosen : planPayload env (.invariant known) (.ctor f tag arity) = some fields) :
+    f = known.family ∧ ∃ ctors : List (List (AnnotationTy (Fin 1))),
+      ∃ templates, env.enums[f]? = some ⟨[.invariant],ctors⟩ ∧ ctors[tag]? = some templates ∧
+        templates.length = arity ∧ fields = templates.map (DeferredCase.closeAnnotation (fun _ => known.centre)) := by
+  obtain ⟨templates,look,out⟩ := Option.map_eq_some_iff.mp chosen
+  obtain ⟨face,ctors,de,atTag,length⟩ := rigidFields_declaration env known f tag arity templates look
+  exact ⟨face,ctors,templates,de,atTag,length,out.symm⟩
+
+private theorem rigid_payload_list (known : RigidCase) (templates : List (AnnotationTy (Fin 1))) :
+    (templates.map (DeferredCase.closeAnnotation (fun _ => known.centre))).map payloadType =
+      templates.map (fun a => (a.toTy .producer).subst (DeferredCase.atAnnotation (fun _ => known.centre))) := by
+  induction templates with
+  | nil => rfl
+  | cons a rest ih =>
+    simp only [List.map_cons]
+    rw [ih]
+    exact congrArg (· :: _) (DeferredCase.close_annotation_views (fun _ => known.centre) a .producer)
+
+private theorem single_allowed_arm {env : Env} {input t : MonoTy} {e : Expr}
+    (plan : CasePlan) (p : Pattern) (fields : List (AnnotationTy (Fin 0)))
+    (agrees : SoundCaseInput plan input)
+    (yes : planPayload env plan p = some fields) (typed : Typing (payloadEnv env fields) e t) :
+    ArmsTyping env.enums (env.locals.map Binding.signature) input [(p,e)] t := by
+  cases plan with
+  | ordinary head => exact single_nominal_arm head p fields agrees yes typed
+  | invariant known =>
+    let locals := fields.map payloadType
+    have localTyped : LocalTyping env.enums (locals.map Binding.mono ++ env.locals.map Binding.signature) e t := by
+      simpa only [locals,List.map_map,Function.comp_def] using (typing_with_fixed_payloads env fields e t).mp typed
+    refine .cons (locals := locals) ?_ localTyped .nil
+    cases p with
+    | wildcard =>
+      have empty : fields = [] := Option.some.inj yes |>.symm
+      change locals = []
+      simp [locals,empty]
+    | bind => contradiction
+    | ctor f tag arity =>
+      obtain ⟨same,ctors,templates,de,look,len,out⟩ :=
+        rigid_selected_payloads env known f tag arity fields yes
+      let assign : Assignment 1 := DeferredCase.atAnnotation (fun _ => known.centre)
+      refine ⟨_,de,templates,look,len,assign,DeferredCase.atAnnotation_coherent _,?_,?_,?_⟩
+      · change input = known.producer at agrees
+        rw [agrees]
+        have mir := Ground.closed_annotation_mirrored known.centre
+        refine ⟨⟨mir.1,mir.2.1,(fun tab n q h => (mir.2.2 tab n q).mpr h),trivial⟩,same.symm,?_⟩
+        change TyArgs.Exposes (.inv (payloadType known.centre)
+          (negative (Ground.anyAssignment 0) known.centre) .nil)
+          (.inv (payloadType known.centre) (negative (Ground.anyAssignment 0) known.centre) .nil)
+        simp [TyArgs.Exposes]
+      · unfold locals
+        rw [out]
+        exact rigid_payload_list known templates
+      · intro ty member
+        change ty ∈ fields.map payloadType at member
+        obtain ⟨a,_,rfl⟩ := List.mem_map.mp member
+        exact (Ground.closed_annotation_mirrored a).1
+
 private theorem arm_safe_cons (env : Env) (front : Pattern × Expr) (last : List (Pattern × Expr))
     (hd : ∀ env', SafeReturn env' front.2) (tl : SafeArmReturn env last) :
     SafeArmReturn env (front :: last) := by
   intro head s got
   obtain ⟨p,e⟩ := front
-  cases payload : armPayload env head p with
+  cases payload : planPayload env head p with
   | none => simp [inferArms,payload] at got
   | some fields =>
     cases eh : infer (payloadEnv env fields) e with
@@ -3411,12 +3770,12 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
   cases wh : infer env source with
   | error _ => simp [infer,wh] at got
   | ok primary =>
-    let head := chooseCaseHead primary arms
-    by_cases cover : caseCovered env (chooseCaseHead primary arms) arms = true
+    let head := chooseCasePlan primary arms
+    by_cases cover : casePlanCovered env (chooseCasePlan primary arms) arms = true
     · have armsOK : inferArms env head arms = .ok s := by simpa [infer,wh,cover] using got
       obtain ⟨nonempty,live,typed,rows⟩ := sa head s armsOK
       obtain ⟨⟨⟨input,inst⟩,sourceOK⟩,_⟩ := ss primary wh
-      obtain ⟨view,below,agrees⟩ := choose_case_input inst arms
+      obtain ⟨view,below,agrees⟩ := choose_plan_input inst arms
       exact ⟨⟨live,fun _ h => case_from_coverage (.subsume (sourceOK input inst) below)
         agrees nonempty cover (typed view agrees _ h)⟩,rows⟩
     · simp [infer,wh,cover] at got
@@ -3702,11 +4061,6 @@ private theorem invert_checked {env : Env} {e : Expr} {d : Demand}
   case check source fit => exact ⟨_,source,fit⟩
   all_goals rcases shape with h | ⟨_,_,h⟩ | ⟨_,_,h⟩
   all_goals first | exact False.elim h | contradiction
-
-private theorem zero_instance_eq {s : Scheme} (closed : s.parameters = 0) {ty : MonoTy}
-    (inst : s.Instance ty) : s.body.subst (Ground.zeroAssignment closed) = ty := by
-  obtain ⟨_,x,_,_,eq⟩ := inst
-  simpa only [Ground.zeroUnique closed x] using eq
 
 private theorem emit_of_ground_arrow (f a : Scheme) (closed : f.parameters = 0)
     (input : Demand) (result : MonoTy) (inst : f.Instance (.arrow input result)) :
@@ -4523,7 +4877,8 @@ private theorem principal_atom_return (env : Env) (e : Expr) (atom : Atomic e) :
 private def CaseInversion (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :
     {p : Polarity} → Ty Empty p → Prop
   | .producer, t => ∀ source arms, e = .caseE source arms →
-    ∃ input output, ArmsTyping enums ctx input arms output ∧ (output = t ∨ Subtype output t)
+    ∃ input output, LocalTyping enums ctx source input ∧
+      ArmsTyping enums ctx input arms output ∧ (output = t ∨ Subtype output t)
   | .demand, _ => True
 
 private theorem no_case_inversion {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
@@ -4541,20 +4896,281 @@ private theorem invert_case {enums : List EnumDecl} {ctx : List Binding}
     (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ _ => True)
   all_goals try (intros; exact True.intro)
-  case caseE _ source input arms out _ _ _ typings _ _ =>
+  case caseE _ source input arms out sourceTyped _ _ typings _ _ =>
     intro chosen lines same
     cases same
-    exact ⟨input,out,typings,.inl rfl⟩
+    exact ⟨input,out,sourceTyped,typings,.inl rfl⟩
   case subsume _ _ _ _ _ below ih =>
     intro source arms hit
-    obtain ⟨input,output,all,h⟩ := ih source arms hit
-    refine ⟨input,output,all,.inr ?_⟩
+    obtain ⟨input,output,source,all,h⟩ := ih source arms hit
+    refine ⟨input,output,source,all,.inr ?_⟩
     rcases h with rfl | sub
     · exact below
     · exact subTrans sub below
   all_goals apply no_case_inversion; intro _ _ impossible; contradiction
 
-private theorem invert_allowed_arm {env : Env} {head : Option Nat} {pat : Pattern}
+namespace DeferredCase
+
+/-- The centre actually selected by a constructor pattern: at each
+invariant position both views are valid and the demand view guarantees
+the producer view. Producer-to-demand agreement is *not* a premise. -/
+inductive InvariantCentres : TyArgs Empty .producer → TyArgs Empty .demand → Prop
+  | nil : InvariantCentres .nil .nil
+  | inv {p : MonoTy} {d : Demand} {ps : TyArgs Empty .producer} {ds : TyArgs Empty .demand} :
+      p.Valid → d.Valid → (∀ t, Guarantees t d p) → InvariantCentres ps ds →
+        InvariantCentres (.inv p d ps) (.inv p d ds)
+
+/-- A scrutinee that already knows its coherent points in both
+polarities, not an arbitrary overlapping interval. -/
+inductive InvariantPoints : TyArgs Empty .producer → TyArgs Empty .demand → Prop
+  | nil : InvariantPoints .nil .nil
+  | inv {p : MonoTy} {d : Demand} {ps : TyArgs Empty .producer} {ds : TyArgs Empty .demand} :
+      Mirrored p d → InvariantPoints ps ds → InvariantPoints (.inv p d ps) (.inv p d ds)
+
+inductive CentreAgreement : TyArgs Empty .producer → TyArgs Empty .demand →
+    TyArgs Empty .producer → TyArgs Empty .demand → Prop
+  | nil : CentreAgreement .nil .nil .nil .nil
+  | inv {p r : MonoTy} {d q : Demand} {ps rs : TyArgs Empty .producer}
+      {ds qs : TyArgs Empty .demand} :
+      (∀ tab n probe, Probe.holdsAt tab n p probe ↔ Probe.holdsAt tab n r probe) →
+      (∀ tab n probe, Probe.holdsAt tab n d probe ↔ Probe.holdsAt tab n q probe) →
+      CentreAgreement ps ds rs qs → CentreAgreement (.inv p d ps) (.inv p d ds)
+        (.inv r q rs) (.inv r q qs)
+
+private theorem opened_spine_checks {target normal : TyArgs Empty .producer}
+    {demand : TyArgs Empty .demand} (proposed : InvariantCentres normal demand)
+    (valid : target.Valid) (exposes : target.Exposes normal) :
+    demand.Valid ∧ target.modes = demand.modes ∧
+      ∀ tab, Applied.SlotTests tab target demand := by
+  induction proposed generalizing target with
+  | nil =>
+    cases target <;> simp [TyArgs.Exposes] at exposes
+    exact ⟨trivial,rfl,Applied.nil_holds⟩
+  | @inv p d ps ds vp vd back next ih =>
+    cases target <;> simp only [TyArgs.Exposes] at exposes
+    all_goals try contradiction
+    case inv l u tail =>
+      obtain ⟨good,shape,tests⟩ := ih valid.2.2.2 exposes.2
+      have eq := exposed_center_observations l p u d valid.2.2.1 back exposes.1
+      refine ⟨⟨vp,vd,?_,good⟩,congrArg (List.cons Variance.invariant) shape,?_⟩
+      · exact fun tab n q h => (eq tab n q).2.2.mpr h
+      · intro tab
+        apply (Applied.inv_iff tab l p u d tail ds).mpr
+        refine ⟨?_,?_,tests tab⟩
+        · intro c n q h
+          exact (eq c n q).1.mpr ((eq c n q).2.2.mpr h)
+        · intro c n q h
+          exact (eq c n q).2.2.mpr ((eq c n q).2.1.mp h)
+
+private theorem compared_invariant_agreement {actual roots : TyArgs Empty .producer}
+    {low high : TyArgs Empty .demand} (bits : InvariantPoints actual low)
+    (centres : InvariantCentres roots high) (ambient : CastTable)
+    (shape : actual.modes = high.modes) (tests : Applied.SlotTests ambient actual high) :
+    CentreAgreement actual low roots high := by
+  induction bits generalizing roots high with
+  | nil =>
+    cases centres with
+    | nil => exact .nil
+    | inv _ _ _ rest => simp [TyArgs.modes] at shape
+  | @inv l u ls us mirrored rest ih =>
+    cases centres with
+    | nil => simp [TyArgs.modes] at shape
+    | @inv p d ps ds pv dv back next =>
+      have related := (Ground.point_anchor_iff ambient l p u d mirrored back ls ds).mp tests
+      exact .inv (fun t n q => (related.1 t n q).symm)
+        (fun t n q => (related.2.1 t n q).symm) (ih next (List.cons.inj shape).2 related.2.2)
+
+/-- Subsumption may change a scrutinee's written bounds before the
+pattern opens it. If the source already carries invariant points, every
+centre opened by the target has exactly the same observations as the
+corresponding source point, at all cast tables and depths. -/
+theorem invariant_exposure_rigid (family : Nat)
+    {actual target normal : TyArgs Empty .producer}
+    {sourceDemand openedDemand : TyArgs Empty .demand}
+    (source : InvariantPoints actual sourceDemand)
+    (opened : InvariantCentres normal openedDemand)
+    (nonempty : openedDemand.modes ≠ [])
+    (exposes : target.Exposes normal)
+    (weak : Subtype (.tycon family actual) (.tycon family target)) :
+    CentreAgreement actual sourceDemand normal openedDemand := by
+  obtain ⟨valid,shape,rows⟩ := opened_spine_checks opened weak.2.1 exposes
+  have checked := (Applied.accepts_iff CastTable.empty family family target openedDemand nonempty).mpr
+    ⟨weak.2.1,valid,rfl,shape,rows CastTable.empty⟩
+  have carried := weak.2.2 CastTable.empty (.tycon family openedDemand) checked
+  obtain ⟨_,_,_,actualShape,actualRows⟩ :=
+    (Applied.accepts_iff CastTable.empty family family actual openedDemand nonempty).mp carried
+  exact compared_invariant_agreement source opened CastTable.empty actualShape actualRows
+
+#print axioms invariant_exposure_rigid
+
+end DeferredCase
+
+
+namespace DeferredCase
+
+private def SameObservations {p : Polarity} (a b : Ty Empty p) : Prop :=
+  ∀ table depth probe, Probe.holdsAt table depth a probe ↔ Probe.holdsAt table depth b probe
+
+private def SameSlots {p : Polarity} (a b : TyArgs Empty p) : Prop :=
+  a.modes = b.modes ∧ ∀ table depth index test, slotHolds table depth a index test ↔
+    slotHolds table depth b index test
+
+private def SameFields {p : Polarity} (a b : RecordTy Empty p) : Prop :=
+  ∀ t n k q, Probe.holdsAt t n (.record a) (.field k q) ↔
+    Probe.holdsAt t n (.record b) (.field k q)
+
+private theorem sameObservations_arrow {p : Polarity}
+    {d c : Ty Empty p.flip} {a b : Ty Empty p}
+    (in_ : SameObservations d c) (out : SameObservations a b) :
+    SameObservations (.arrow d a) (.arrow c b) := by
+  intro t n probe
+  cases probe <;> try (cases n <;> rfl)
+  case call v q =>
+    cases n with
+    | zero =>
+      exact and_congr_right (fun _ => out t 0 q)
+    | succ k =>
+      have guard : (∀ q, Probe.holdsAt CastTable.empty k d q → Probe.holdsAt t k v q) ↔
+                (∀ q, Probe.holdsAt CastTable.empty k c q → Probe.holdsAt t k v q) :=
+        ⟨fun h q x => h q ((in_ _ _ _).mpr x),fun h q x => h q ((in_ _ _ _).mp x)⟩
+      exact and_congr guard (out t (k+1) q)
+
+private theorem sameObservations_nominal {p : Polarity} {a b : TyArgs Empty p}
+    (f : Nat) (same : SameSlots a b) :
+    SameObservations (.tycon f a) (.tycon f b) := by
+  intro t n probe
+  cases probe with
+  | applied g ms =>
+    rw [Applied.appliedHead,Applied.appliedHead,same.1]
+  | slot g k q =>
+    rw [slotFamily,slotFamily,same.2]
+  | _ =>
+    by_cases left : a.modes = []
+    · have right : b.modes = [] := same.1 ▸ left
+      cases a <;> simp [TyArgs.modes] at left
+      cases b <;> simp [TyArgs.modes] at right
+      cases n <;> rfl
+    · have right : b.modes ≠ [] := same.1 ▸ left
+      cases a <;> cases b <;> try (simp [TyArgs.modes] at left right)
+      all_goals cases n <;> rfl
+
+private theorem sameSlots_cov {p : Polarity} {a b : Ty Empty p} {as bs : TyArgs Empty p}
+    (head : SameObservations a b) (tail : SameSlots as bs) :
+    SameSlots (.cov a as) (.cov b bs) := by
+  refine ⟨congrArg (List.cons Variance.covariant) tail.1,?_⟩
+  intro t n i q
+  cases i with
+  | zero =>
+    cases q <;> try (cases n <;> rfl)
+    rename_i probe
+    exact (Applied.covZero t n a as probe).trans
+      ((head t n probe).trans (Applied.covZero t n b bs probe).symm)
+  | succ i =>
+    exact ((succSlot t n as i q).1 a).trans ((tail.2 t n i q).trans ((succSlot t n bs i q).1 b).symm)
+
+private theorem sameSlots_contra {p : Polarity} {a b : Ty Empty p.flip}
+    {as bs : TyArgs Empty p} (head : SameObservations a b) (tail : SameSlots as bs) :
+    SameSlots (.contra a as) (.contra b bs) := by
+  refine ⟨congrArg (List.cons Variance.contravariant) tail.1,?_⟩
+  intro t n i q
+  cases i with
+  | zero =>
+    cases q <;> try (cases n <;> rfl)
+    rename_i v
+    cases n with
+    | zero => rfl
+    | succ k =>
+      have guard : Applied.InputAt t k v a ↔ Applied.InputAt t k v b :=
+        ⟨fun h q x => h q ((head _ _ _).mpr x),fun h q x => h q ((head _ _ _).mp x)⟩
+      exact (Applied.contraZero (p := p) t k a as v).trans
+        (guard.trans (Applied.contraZero (p := p) t k b bs v).symm)
+  | succ i =>
+    exact ((succSlot t n as i q).2.1 a).trans ((tail.2 t n i q).trans ((succSlot t n bs i q).2.1 b).symm)
+
+private theorem sameSlots_inv {p : Polarity} {a c : MonoTy} {b d : Demand}
+    {as bs : TyArgs Empty p}
+    (lo : SameObservations a c) (hi : SameObservations b d) (tail : SameSlots as bs) :
+    SameSlots (.inv a b as) (.inv c d bs) := by
+  refine ⟨congrArg (List.cons Variance.invariant) tail.1,?_⟩
+  intro t n i q
+  cases i with
+  | zero =>
+    cases q with
+    | lower tab probe =>
+      cases p
+      · have h := not_congr (hi tab n probe)
+        cases n <;> simpa [slotHolds,Probe.holdsAt,Probe.step] using h
+      · have h := not_congr (lo tab n probe)
+        cases n <;> simpa [slotHolds,Probe.holdsAt,Probe.step] using h
+    | upper tab probe =>
+      cases p
+      · have h := lo tab n probe
+        cases n <;> simpa [slotHolds,Probe.holdsAt,Probe.step] using h
+      · have h := hi tab n probe
+        cases n <;> simpa [slotHolds,Probe.holdsAt,Probe.step] using h
+    | _ => cases n <;> rfl
+  | succ i =>
+    exact ((succSlot t n as i q).2.2.1 a b).trans
+      ((tail.2 t n i q).trans ((succSlot t n bs i q).2.2.1 c d).symm)
+
+private theorem sameSlots_unused {p : Polarity} {as bs : TyArgs Empty p}
+    (tail : SameSlots as bs) : SameSlots (.unused as) (.unused bs) := by
+  refine ⟨congrArg (List.cons Variance.unused) tail.1,?_⟩
+  intro t n i q
+  cases i with
+  | zero => cases n <;> cases q <;> rfl
+  | succ i =>
+    exact (succSlot t n as i q).2.2.2.trans ((tail.2 t n i q).trans (succSlot t n bs i q).2.2.2.symm)
+
+/-- Pointwise agreement of formal-variable observations is preserved by
+any written type, also in argument tests and under the independent
+cast tables of a nested invariant slot. -/
+theorem subst_preserves_observation_agreement {n : Nat} (left right : Assignment n)
+    (agree : ∀ p i, SameObservations (left p i) (right p i))
+    {p : Polarity} (ty : Ty (Fin n) p) :
+    SameObservations (ty.subst left) (ty.subst right) := by
+  induction ty using Ty.rec
+    (motive_2 := fun _ args => SameSlots (args.subst left) (args.subst right))
+    (motive_3 := fun _ fs => SameFields (fs.subst left) (fs.subst right))
+  case param name => exact agree _ name
+  case arrow d a id_ ia => exact sameObservations_arrow id_ ia
+  case union a b ia ib =>
+    intro t n q
+    change Probe.holdsAt t n (.union (a.subst left) (b.subst left)) q ↔
+      Probe.holdsAt t n (.union (a.subst right) (b.subst right)) q
+    rw [Centers.union_observes,Centers.union_observes]
+    exact and_congr (ia t n q) (ib t n q)
+  case inter a b ia ib =>
+    intro t n q
+    change Probe.holdsAt t n (.inter (a.subst left) (b.subst left)) q ↔
+      Probe.holdsAt t n (.inter (a.subst right) (b.subst right)) q
+    rw [Centers.inter_observes,Centers.inter_observes]
+    exact or_congr (ia t n q) (ib t n q)
+  case tycon f args ih => exact sameObservations_nominal f ih
+  case record fields ih =>
+    intro t n q
+    cases q <;> try (cases n <;> rfl)
+    exact ih t n _ _
+  case cov a tail ia it => exact sameSlots_cov ia it
+  case contra a tail ia it => exact sameSlots_contra ia it
+  case inv a b tail ia ib it => exact sameSlots_inv ia ib it
+  case unused tail ih => exact sameSlots_unused ih
+  case cons k field tail ih it =>
+    intro t n label probe
+    change Probe.holdsAt t n (.record (.cons k (field.subst left) (tail.subst left))) _ ↔
+      Probe.holdsAt t n (.record (.cons k (field.subst right) (tail.subst right))) _
+    rw [fieldAtCons,fieldAtCons]
+    by_cases here : k = label
+    · simpa only [ite_eq_left here] using ih t n probe
+    · simpa only [ite_eq_right here] using it t n label probe
+  case nil => exact ⟨rfl,fun _ _ _ _ => Iff.rfl⟩
+  case nil => exact fun _ _ _ _ => Iff.rfl
+  all_goals exact fun _ _ _ => Iff.rfl
+
+end DeferredCase
+
+
+private theorem invert_nominal_arm {env : Env} {head : Option Nat} {pat : Pattern}
     {body : Expr} {input output : MonoTy} {last : List (Pattern × Expr)}
     {fields : List (AnnotationTy (Fin 0))}
     (allow : armPayload env head pat = some fields)
@@ -4587,20 +5203,116 @@ private theorem invert_allowed_arm {env : Env} {head : Option Nat} {pat : Patter
     refine ⟨(typing_with_fixed_payloads env fields body output).mpr ?_,tail⟩
     simpa only [List.map_map,Function.comp_def] using hd
 
+private theorem lift_mono_payloads {α : Type} (fields : List α)
+    (old new : α → MonoTy) (claim : ∀ a ∈ fields, Subtype (new a) (old a)) (ctx : List Binding) :
+    ContextLift (fields.map (fun a => Binding.mono (old a)) ++ ctx)
+      (fields.map (fun a => Binding.mono (new a)) ++ ctx) := by
+  induction fields with
+  | nil => exact lift_context_refl ctx
+  | cons a rest ih =>
+    exact .cons (.strengthen (claim a (List.Mem.head _)))
+      (ih fun b mem => claim b (List.Mem.tail _ mem))
+
+private theorem rigid_centre_agrees (known : RigidCase) (input : MonoTy) (x : Assignment 1)
+    (coh : Coherent x)
+    (opened : input.Exposes (.tycon known.family (.inv (x .producer 0) (x .demand 0) .nil)))
+    (below : Subtype known.producer input) :
+    ∀ p i, DeferredCase.SameObservations (DeferredCase.atAnnotation (fun _ => known.centre) p i) (x p i) := by
+  cases input <;> try (exact False.elim opened.2)
+  case tycon family args =>
+    obtain ⟨_,shape,openedArgs⟩ := opened
+    have same : family = known.family := shape
+    subst family
+    let l := payloadType known.centre
+    let u := negative (Ground.anyAssignment 0) known.centre
+    have initial : DeferredCase.InvariantPoints (.inv l u .nil) (.inv l u .nil) :=
+      .inv (Ground.closed_annotation_mirrored known.centre) .nil
+    obtain ⟨hd,hp,hback⟩ := coh 0
+    have latter : DeferredCase.InvariantCentres (.inv (x .producer 0) (x .demand 0) .nil)
+        (.inv (x .producer 0) (x .demand 0) .nil) :=
+      .inv hp hd hback .nil
+    have corresponding := DeferredCase.invariant_exposure_rigid known.family initial latter
+      (by simp [TyArgs.modes]) openedArgs below
+    cases corresponding with
+    | inv pos neg _ =>
+      intro p i
+      have index : i = 0 := Fin.ext (Nat.lt_one_iff.mp i.isLt)
+      subst i
+      cases p
+      · exact pos
+      · exact neg
+
+private theorem invert_allowed_arm {env : Env} {plan : CasePlan} {pat : Pattern}
+    {body : Expr} {input output : MonoTy} {last : List (Pattern × Expr)}
+    {fields : List (AnnotationTy (Fin 0))}
+    (allow : planPayload env plan pat = some fields)
+    (inputComparison : PrincipalCaseInput plan input)
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input ((pat,body)::last) output) :
+    Typing (payloadEnv env fields) body output ∧
+      ArmsTyping env.enums (env.locals.map Binding.signature) input last output := by
+  cases plan with
+  | ordinary head => exact invert_nominal_arm allow typed
+  | invariant known =>
+    cases typed
+    case cons bind hd tail =>
+      rename_i locals
+      cases pat
+      case wildcard =>
+        have empty : fields = [] := Option.some.inj allow |>.symm
+        have noLocals : locals = [] := bind
+        subst fields
+        rw [noLocals] at hd
+        exact ⟨hd,tail⟩
+      case bind => contradiction
+      case ctor family tag arity =>
+        obtain ⟨eqF,ctors,templates,de,atTag,len,fieldsEq⟩ :=
+          rigid_selected_payloads env known family tag arity fields allow
+        subst family
+        obtain ⟨decl,haveDecl,args,haveTag,_,x,coh,exposed,localsEq,valid⟩ := bind
+        rw [de] at haveDecl
+        cases haveDecl
+        rw [atTag] at haveTag
+        cases haveTag
+        change input.Exposes (.tycon known.family (.inv (x .producer 0) (x .demand 0) .nil)) at exposed
+        have pointwise := rigid_centre_agrees known input x coh exposed inputComparison
+        let chosen : Assignment 1 := DeferredCase.atAnnotation (fun _ => known.centre)
+        have sub (a : AnnotationTy (Fin 1)) (mem : a ∈ templates) :
+            Subtype ((a.toTy .producer).subst chosen) ((a.toTy .producer).subst x) := by
+          have obs := DeferredCase.subst_preserves_observation_agreement chosen x pointwise
+            (a.toTy .producer)
+          have member : ((a.toTy .producer).subst x) ∈ locals := by
+            rw [localsEq]
+            exact List.mem_map_of_mem mem
+          have real := valid _ member
+          have safe := (annotation_mirrored chosen (DeferredCase.atAnnotation_mirrored _) a).1
+          exact ⟨safe,real,fun c q use => ⟨safe,use.2.1,fun n probe ask =>
+            (obs c n probe).mpr (use.2.2 n probe ask)⟩⟩
+        rw [localsEq,List.map_map] at hd
+        have transfer := transport_context hd _ (lift_mono_payloads templates
+          (fun a => (a.toTy .producer).subst x) (fun a => (a.toTy .producer).subst chosen) sub _)
+        refine ⟨(typing_with_fixed_payloads env fields body output).mpr ?_,tail⟩
+        have mapPayloads : (fields.map payloadType).map Binding.mono =
+            fields.map (fun a => Binding.mono (payloadType a)) := by
+          rw [List.map_map]
+          rfl
+        rw [← mapPayloads,fieldsEq,rigid_payload_list,List.map_map]
+        exact transfer
+
 private def PrincipalArms (env : Env) (arms : List (Pattern × Expr)) : Prop :=
   ∀ head s, inferArms env head arms = .ok s → ∀ input output,
+      PrincipalCaseInput head input →
     ArmsTyping env.enums (env.locals.map Binding.signature) input arms output →
     ∃ inst, s.Instance inst ∧ Subtype inst output
 
 private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
     (tail : List (Pattern × Expr)) (prior : ∀ env', ReturnPrincipal env' head.2)
     (more : PrincipalArms env tail) : PrincipalArms env (head :: tail) := by
-  intro mode s got input output typed
+  intro mode s got input output compare typed
   obtain ⟨pat,body⟩ := head
-  cases allow : armPayload env mode pat with
+  cases allow : planPayload env mode pat with
   | none => simp [inferArms,allow] at got
   | some fields =>
-    have ⟨bodyTyped,tailTyped⟩ := invert_allowed_arm allow typed
+    have ⟨bodyTyped,tailTyped⟩ := invert_allowed_arm allow compare typed
     cases bodyGot : infer (payloadEnv env fields) body with
     | error _ => simp [inferArms,allow,bodyGot] at got
     | ok first =>
@@ -4619,21 +5331,24 @@ private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
           rw [restGot] at got
           have eq : DeferredCase.packet first rest = s := Except.ok.inj got
           subst s
-          obtain ⟨v,instV,belowV⟩ := more mode rest restGot input output tailTyped
+          obtain ⟨v,instV,belowV⟩ := more mode rest restGot input output compare tailTyped
           exact ⟨_,(DeferredCase.packet_instance_iff _ _ _).mpr ⟨u,v,instU,instV,rfl⟩,
             (DeferredCase.subtype_union_iff _ _ _).mpr ⟨belowU,belowV⟩⟩
 
 private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
-    (armPrincipal : PrincipalArms env arms) : ReturnPrincipal env (.caseE source arms) := by
+    (sourcePrincipal : ReturnPrincipal env source) (armPrincipal : PrincipalArms env arms) :
+    ReturnPrincipal env (.caseE source arms) := by
   intro s hs target ht
   cases got : infer env source with
   | error _ => simp [infer,got] at hs
   | ok sourcePacket =>
-    by_cases covered : caseCovered env (chooseCaseHead sourcePacket arms) arms = true
-    · have ar : inferArms env (chooseCaseHead sourcePacket arms) arms = .ok s := by
+    by_cases covered : casePlanCovered env (chooseCasePlan sourcePacket arms) arms = true
+    · have ar : inferArms env (chooseCasePlan sourcePacket arms) arms = .ok s := by
         simpa [infer,got,covered] using hs
-      obtain ⟨input,output,typed,weak⟩ := invert_case ht source arms rfl
-      obtain ⟨inst,ok,below⟩ := armPrincipal _ s ar input output typed
+      obtain ⟨input,output,original,typed,weak⟩ := invert_case ht source arms rfl
+      obtain ⟨orig,origInst,sub⟩ := sourcePrincipal sourcePacket got input original
+      have targetComparison := same_case_parameter origInst arms sub
+      obtain ⟨inst,ok,below⟩ := armPrincipal _ s ar input output targetComparison typed
       rcases weak with rfl | weak
       · exact ⟨inst,ok,below⟩
       · exact ⟨inst,ok,subTrans below weak⟩
@@ -4657,8 +5372,8 @@ theorem infer_return_principal (env : Env) (e : Expr) :
   all_goals try (intros; exact True.intro)
   all_goals try (intros; exact principal_atom_return _ _ True.intro)
   case caseE =>
-    intro source arms _ branch Δ
-    exact principal_case Δ source arms (branch Δ)
+    intro source arms sr branch Δ
+    exact principal_case Δ source arms (sr Δ) (branch Δ)
   case app =>
     intro fn arg ihF ihA Δ s returned target typed
     obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
@@ -5261,5 +5976,7 @@ theorem case_point_widening (source : MonoTy) (decl : EnumDecl) (family : Nat)
 #print axioms case_point_widening
 
 end Ground
+
+
 
 end Yulang.Goal.Impl
