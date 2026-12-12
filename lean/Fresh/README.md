@@ -12,18 +12,21 @@ Draft · 2026-12-13。独立した断片の検証用モデル。言語仕様の�
 [effect の節](#普通の関数を-handler-型として使うときの-effect) にまとめる。
 [関数の多相な利用と既定値の effect](#関数の多相な利用と既定値の-effect) では、
 値制限、部分適用、record 合成、浅い handler を同じ型付けと実行に接続する。
+[再帰関数群と省略可能引数を同じ式から使う](#再帰関数群と省略可能引数を同じ式から使う)
+では、呼び出し側の制約と method を経由する再帰 SCC の型付けを合わせる。
 
 ## 完全性を述べる範囲
 
 各節の完全性は、その節で定義した式と型判断についての主張である。例えば
 [`Joint.Block.principal`](EffectJointPrincipal.lean) は一つの関数の定義と使用列を入力にする。
-この定理を任意の Yulang プログラムに適用するには、少なくとも次の判断を同じ環境と
+[Link.Rec.Module.source_principal](EffectLinkRecSource.lean) はこれを複数の関数と純粋な再帰関数群へ広げる。
+任意の Yulang プログラムに適用するには、少なくとも次の判断を同じ環境と
 型の割り当ての下で接続し、変換の前後で型付けが同値であることを示す必要がある。
 
-| 範囲 | 既存の証明 | `Joint.Block` との接続で残る点 |
+| 範囲 | 既存の証明 | 統合に残る点 |
 | --- | --- | --- |
 | 型区間と入れ子の let | [source_principal](IntervalLetContext.lean) | 未確定の外側の型変数を共有したまま、内側の関数の型変数だけを具体化する。 |
-| 再帰定義群と method | [SCC の主性](IntervalComponentInference.lean)、[再分割と主性](IntervalOnlineSolver.lean) | 直接の呼び出し先が未確定の間、一般化を保留し、後から判明した依存辺を反映する。 |
+| 再帰定義群と method | [再分割と主性](IntervalOnlineSolver.lean)、[関数本体と使用列](EffectLinkRecSource.lean) | 再帰する関数の本体に既定値の effect や高階の引数を含め、関数群をまたぐ型の制約を一般化する。 |
 | role と rank 2 | [role の署名](IntervalRoleSolver.lean)、[多相 field の使用](IntervalRankTwoUse.lean) | 辞書の選択と全称量化した field の検査を、関数の使用箇所で生成する制約に含める。 |
 | variant、case、catch | [arm の主性](EffectCasePrincipal.lean)、[開いた行](EffectOpenSolve.lean) | 既定値からの要求にも payload pattern と任意の arm 本体を使い、継続の型と残余行を求める。 |
 
@@ -2148,6 +2151,110 @@ b + 1
 応答を持つ。未解決の effect 行、任意の handler 本体、多相な operation、高階の実引数、
 複数関数の再帰 SCC、method 解決、rank 2、一般の case はこの統合定理には含まれない。
 入力は名前解決後の核であり、parser からの変換は検証していない。
+
+### 再帰関数群と省略可能引数を同じ式から使う
+
+[§4.7 の単相再帰](../../spec/04-types.md#L251) と [§6.4 の method 選択](../../spec/06-roles.md#L279)
+を、上の部分適用と組み合わせる。入口は [Link.Rec.Module](EffectLinkRecProgram.lean) である。
+[Link.Tests.demo](Audit.lean) を Yulang の記法で表すと次のようになる。
+`ask::number` の署名は前節と同じとする。
+
+```yulang
+struct box 'a { value: 'a } with:
+    our b.next = down(b.value)
+
+my wrap x = box { value: x }
+my down(n: int) = if n == 0: 42 else: wrap(n - 1).next
+my add {x = ask::number 0} y = x + y
+my keep {} y = y
+my g = add({})
+my n = g 1
+my v = down(n)
+my h = keep({})
+my w = h v
+w + 1
+```
+
+`g` を作るときに `number` を一度要求する。応答が 1 なら `n` は 2 になる。
+`down(2)` は `wrap(1).next` に進み、`box.next` が `down(1)` を呼ぶ。
+同じ手順で `down(0)` が 42 を返す。最後に部分適用した `keep` に 42 を渡して 1 を足すと、
+結果は 43 になる。既定値を明示的な引数で置き換えた例では要求が発生しない。
+
+#### method 辺と一般化
+
+[Definitions.group](EffectLinkRecBody.lean) は引数の型式と純粋な関数本体から、
+各宣言の制約、通常の呼び出し、dot を作る。dot ごとに receiver を作る呼び出しと
+method の呼び出しが中間の型を共有する。上の例で使う宣言番号は次のとおりである。
+
+| 宣言 | 最初の依存先 | `next` 選択後の依存先 | 型を決める時点 |
+| --- | --- | --- | --- |
+| 0 `down` | 1 | 1、2 | 2 と連立する。 |
+| 1 `wrap` | なし | なし | 先に一般化できる。 |
+| 2 `box.next` | 0 | 0 | 0 に未解決の dot がある間は待つ。 |
+
+[Online](IntervalOnlineRun.lean) は保存済みの `wrap` を具体化して receiver の下界を調べる。
+`box.next` が選ばれた後、0 → 2 の辺と 2 → 0 の辺で再帰が分かる。
+[cycle、frozen、fixed](EffectLinkFrozen.lean) は、戻り経路のある method 辺の両端が同じ成分に属し、
+その成分内の呼び出しを一つの型割り当てで検査し、後の具体化で選択が変わらないことを示す。
+[実行時の検索](EffectLinkRecCalls.lean) は呼び出し元、receiver の生成元、名前、引数型式、
+中間の型に対応する解決済みの宣言を使う。
+
+[Link.Tests.delayed](Audit.lean) では、宣言 1 自身も別の関数の結果に `.wrap` を適用する。
+入力に現れる順番は `next`、`wrap` である。最初に `inner.wrap`（宣言 4）を解決し、
+次の回に宣言 1 の結果から `box.next`（宣言 2）を選ぶ。検査ではこの順序、0 と 2 が
+同じ成分になること、上と同じ応答で 43 が返ることをまとめて確かめる。
+
+#### 二つの推論器の接続
+
+[Link.Uses](EffectLinkSyntax.lean) は複数の関数を直接呼び出せる。`call` は先頭の record
+引数を持つ関数を具体化し、`apply` は計算済みの関数を使う。`invoke` は純粋な再帰関数群が
+公開した一引数関数を呼ぶ。この境界で引数型と結果型に使うのは `int` と `bool` で、
+呼び出す側がこれらを指定する必要はない。例えば `down(n)` には次の二つの検査がある。
+
+1. [呼び出し側](EffectLinkCompile.lean) では `n` の型に引数型の上界を課し、
+   戻り値型を `v` に束縛する。後続の `h v` と `w + 1` も同じグラフを使う。
+2. [再帰関数群](EffectLinkInfer.lean) には宣言 0 への関数型の要求を渡す。
+   すべての `invoke` の要求を同じ外側の型割り当てで満たす必要がある。
+   例えば恒等関数を `bool` と `int` で一度ずつ使えるのは、その引数型が各使用で
+   具体化できる場合である。捕捉した一つの型変数に両方の型を要求すると、
+   個別の要求を満たせても同時に満たせないことがある。
+
+推論結果は型スキームと外側への条件の組を並べた有限のリストである。
+解の一例も各組に持たせる。`Offers ρ` は条件を再び任意の割り当て ρ で解釈する。
+同じ入力に複数の組が残ることがある。例えば自分自身をそのまま呼び続ける関数を
+整数に適用すると、この境界では戻り値型を `int` にも `bool` にもできる。
+その結果に整数を足すときは `int` だけが残る。
+
+[全探索](EffectLinkRoutes.lean) の候補は `invoke` が n 箇所なら 4ⁿ 通りになる。
+[枝刈り](EffectLinkPrune.lean) では後ろの呼び出しから要求をまとめ、
+どの外側の割り当てでも満たせない組を、それより前の呼び出しとの組み合わせから除く。
+[pruned_eq](EffectLinkPruneBlock.lean) は全探索と同じ順で同じ解の例を返すことを示す。
+最悪時は候補数が指数的に増える。推論時の効率に関する保証はこの候補数の上界までである。
+
+#### 完全性と実行の安全性
+
+| 定理 | 保証 |
+| --- | --- |
+| [checks_exact](EffectLinkRecCheck.lean) | 関数本体の各枝を直接検査する判断と、生成した型区間制約・呼び出しの検査が任意の成分、外部環境、局所割り当てで一致する。 |
+| [source_principal、rejected](EffectLinkRecSource.lean) | 任意の外側の型割り当て、残りの引数数、目標型、親の行について、結果のいずれかで表せることと元の型付けが同値。リストが空であることと、解が存在しないことも同値。 |
+| [models_exact](EffectLinkPrincipal.lean) | 結果型に加え、正則型グラフの全節点の型割り当てについて相互部分型の意味で一致する。 |
+| [preserves](EffectLinkRecEval.lean)、[implements](EffectLinkRecExport.lean) | 再帰の深さに関する帰納法で、選択済みの関数本体の実行が公開されたスカラーの署名を守ることを示す。 |
+| [safe、checked_safe、closed](EffectLinkRecProgram.lean) | 任意の評価深さで、型の不一致による停止がなく、応答後の操作列は静的な列の部分列になる。空の出力行で検査が通れば、浅い handler の外に要求は残らず、符号付き境界を持つ実行でも同じ結果になる。 |
+| [stable、unique](EffectLinkRecStable.lean) | 一度返った値やクロージャは、深さを増やしても変わらない。同じ handler 列で完了した二つの結果は推論候補や深さが違っても一致する。 |
+| [embed_principal、embed_rejection、embed_run](EffectLinkConservative.lean) | 再帰関数群が空で record 引数を持つ関数が一つなら、前節の推論で表せる型、拒否、実行結果が保たれる。 |
+
+[評価の深さ](EffectLinkOutcome.lean) は再帰関数群を実行するときだけ指定する。
+例の `number` への応答が 1 のとき、深さ 4 なら打ち切り、5 なら 43 を返す。
+打ち切りは型エラーを表す `fail` と区別する。型が付いたすべての式がいつか値を返すことや、
+打ち切った実行が発散することは主張しない。
+
+入力の宣言番号、仮引数の型式、捕捉する型変数、中間の型変数、名前の可視範囲は解決済みとする。
+再帰側の本体は純粋で、一引数、共変な単項コンストラクタ、整数のゼロ判定と減算、
+通常の末尾呼び出し、receiver を作る呼び出しに続く method 呼び出しを扱う。
+完全性は [Online.Resolves](IntervalOnlineStage.lean) の探索規則を含む。
+最後まで未知の receiver を role や field に振り分ける規則、union の cast、全注釈の多相再帰、
+再帰側から record 引数を持つ関数への呼び戻し、再帰本体の effect、任意の型を渡す境界、
+構文木からこの核への変換はこの定理の対象外である。
 
 ### 式からの行推論と SCC 一般化直前の検査
 

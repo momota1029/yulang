@@ -106,7 +106,15 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectJointShape EffectJointRows EffectJointTrace EffectJointBound \
   EffectJointExecution EffectJointHandler EffectJointJudgment EffectJointPrincipal \
   EffectJointSafety EffectJointOrigin EffectJointBridge EffectJointPolicy \
-  EffectJointContract EffectJointPure; do
+  EffectJointContract EffectJointPure \
+  EffectLinkSyntax EffectLinkOutcome EffectLinkDeclare EffectLinkRoutes \
+  EffectLinkExecution EffectLinkCompile EffectLinkExact EffectLinkLower \
+  EffectLinkInfer EffectLinkPrincipal EffectLinkFrozen EffectLinkPrune \
+  EffectLinkPruneBlock EffectLinkSafety EffectLinkContract EffectLinkEmbedUses \
+  EffectLinkEmbed EffectLinkRecValue EffectLinkRecBody EffectLinkRecCalls \
+  EffectLinkRecEval EffectLinkRecExport EffectLinkRecProgram EffectLinkRecDepth \
+  EffectLinkRecStable EffectLinkRecTyping EffectLinkRecCheck EffectLinkRecSource \
+  EffectLinkConservative; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
