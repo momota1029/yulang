@@ -1,5 +1,4 @@
-import Fresh.ScalarExecute
-import Fresh.IntervalExport
+import Fresh.RecursiveExport
 
 /-! Generate test inputs for yu-core from inference. Expected values
     come from the typed source interpreter, before erasure or relocation.
@@ -9,8 +8,6 @@ namespace Fresh.Mono.Export
 open Fresh.Effect.Branch.Regular.Nested.Args.Source
 open Link Link.Rec
 open Lean (Json toJson)
-
-def tag (key : String) (value : Json) := Json.mkObj [(key,value)]
 
 def operandJson : Operand → Json
   | .input => .str "Input"
@@ -62,10 +59,6 @@ def assembly (ds : Definitions) (plan : Scc.Plan) (m : Image) : Except String Js
     return Json.mkObj [("caller",toJson d.site.caller),("dot",← dotJson types d),
       ("target",toJson a.target)]
   return Json.mkObj [("drafts",toJson drafts),("plan",toJson picks)]
-
-def valueJson : Value → Json
-  | .bit b => tag "Bit" (toJson b)
-  | .num i => tag "Num" (.str (toString i))
 
 def outcomeJson : Outcome Value → Json
   | .ok v => tag "Ok" (valueJson v)
@@ -147,7 +140,8 @@ def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except St
     | .ambiguous => Json.str "Ambiguous"
     | .impossible => Json.str "Impossible"
     | .fixed r => tag "Fixed" (toJson (entryList r))
-  return Json.mkObj [("client",clientJson e),("exports",exportJson e x),
+  return Json.mkObj [("definitions",definitionsJson e.defs),
+    ("client",clientJson e),("exports",exportJson e x),
     ("prediction",expected),("queries",toJson queries),
     ("checks",toJson checks)]
 
@@ -194,6 +188,11 @@ def rejects (e : Rec.Module) : IO Unit := do
     throw (IO.userError "unexpected acceptance")
   IO.println (tag "Reject" (← IO.ofExcept (searchJson e x true))).compress
 
+def invalid (ds : Definitions) : IO Unit := do
+  unless (Fresh.Mono.resolve ds).result.isNone do
+    throw (IO.userError "unexpected resolution")
+  IO.println (tag "Invalid" (definitionsJson ds)).compress
+
 def viaMethod : Rec.Module := {
   defs := {
     names := [0,1,2,3,4]
@@ -229,6 +228,35 @@ def repeatCalls : Nat → Uses []
   | 0 => .result 5
   | n+1 => .invoke 4 17 (.bit true) (.invoke 5 17 (.num 3) (repeatCalls n))
 
+def checkGroups : IO Unit := do
+  let ds := {viaMethod.defs with
+    names := [0,1,2]
+    body := fun
+      | 1 => .one (.ret (.pack "box" .input))
+      | i => viaMethod.defs.body i}
+  casesFor {viaMethod with defs := ds}
+  casesFor {viaMethod with defs := {ds with body := fun
+    | 0 => .ifZero (.dot 1 "next" 10 .input) (.dot 1 "next" 20 .dec)
+    | i => ds.body i}}
+  invalid {ds with names := [0,1]}
+  invalid {ds with names := [0,1,2,3], param := fun
+    | 3 => .method "box" "next" (.var 12)
+    | i => ds.param i}
+  invalid {ds with param := fun
+    | 2 => .method "box" "next" (.atom .bool)
+    | i => ds.param i}
+  invalid {ds with names := [2]}
+  invalid {ds with
+    body := fun
+      | 1 => .one (.call 1 .input)
+      | i => ds.body i
+    extra := fun _ => [.le (.var 10) (.app "box" (.atom .int))]}
+  invalid {identity.defs with
+    names := [1,2], captured := [7]
+    extra := fun
+      | 1 => [.same 7 8,.within 8 [.atom .int] []]
+      | _ => [.within 7 [] [.atom .bool]]}
+
 end Fresh.Mono.Export
 
 open Fresh.Mono.Export in
@@ -256,3 +284,4 @@ def main : IO Unit := do
   rejects {pair with body := .invoke 4 17 (.zero (.bit true)) (.result 4)}
   rejects {pair with body := .invoke 4 17 (.num 1) (.result 10)}
   rejects {pair with body := .letVal 5 (.add (.num 0) (.bit true)) (.result 5)}
+  checkGroups

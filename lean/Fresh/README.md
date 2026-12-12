@@ -3116,7 +3116,9 @@ Yulang の構造部分型判定・正則再帰型の求解とその依存先、F
 [RunInterval.lean](../RunInterval.lean) は共変・不変のフィールドを含む不等式を両方のソルバーに渡し、
 `Rigid.solve` の成否を比較する。[RunMono.lean](../RunMono.lean) は再帰関数群から生成した
 必須制約と各関数のスキームを [IntervalExport.lean](IntervalExport.lean) の形式で渡す。
-各署名列に対する Rust 側の求解結果と Lean の `available` の成否を比較する。
+[RecursiveExport.lean](RecursiveExport.lean) は同じ関数群の一般化前の定義を出力する。
+Rust はこの定義から SCC、method の選択、区間の一般化、命令列を計算する。
+二通りの入力について各署名列に対する求解結果と Lean の `available` の成否を比較する。
 この照合は Rust の実装全体の正しさや、返す証人の一致を保証しない。
 一般の let 多相、複数フィールド、再帰型、effect を全て組み合わせた言語全体の推論、
 一般の cast、Yulang 全体の型判断との保存・反映は対象外。

@@ -10,7 +10,7 @@ use super::{
 use crate::interval::{Solution, exports::Exports};
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Client {
     pub captured: HashMap<u64, Value>,
     pub body: Vec<Statement>,

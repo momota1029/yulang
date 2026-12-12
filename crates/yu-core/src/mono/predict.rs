@@ -9,7 +9,7 @@ use super::{Entry, Scalar, Value, search};
 
 /// Shape-relevant operations in client source order. Calls and applications
 /// of record functions bind an unknown result, shadowing any previous one.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub enum Statement {
     Let(u64, Expression),
     Unknown(u64),
@@ -18,7 +18,7 @@ pub enum Statement {
 
 /// The resolved addition operation produces Int and zero tests produce
 /// Bool. Their operands are validated in the final client check.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub enum Expression {
     Literal(Value),
     Var(u64),

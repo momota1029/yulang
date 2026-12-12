@@ -8,6 +8,7 @@ use std::collections::HashMap;
 mod check;
 mod closure;
 pub mod exports;
+pub(crate) mod projection;
 mod walk;
 
 #[derive(Debug, Default, Deserialize)]
@@ -16,7 +17,7 @@ pub struct Problem {
     pub invariant: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
 pub enum Term {
     Hole(u64),
     Any,
@@ -53,11 +54,42 @@ impl Source<'_> {
             }
         }
 
+        let (_, mut values, resolved) = source.validated(constraints, &fixed)?;
         let nodes = &source.arena.nodes;
+        let default = values.intern(Node::Any);
+        let holes = nodes
+            .iter()
+            .zip(resolved)
+            .filter_map(|(n, val)| {
+                if let Node::Hole(Variable::Ambient(i)) = n {
+                    Some((*i, val))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let mut labels = vec![String::new(); source.labels.len()];
+        for (key, i) in source.labels {
+            labels[i] = key.to_owned();
+        }
+        Some(Solution {
+            holes,
+            values: values.nodes,
+            labels,
+            default,
+        })
+    }
+
+    fn validated(
+        &self,
+        constraints: &[Edge],
+        fixed: &[bool],
+    ) -> Option<(closure::Closure, Arena, Vec<Id>)> {
+        let nodes = &self.arena.nodes;
         let mut edges = closure::Closure::new(nodes, constraints);
         loop {
             let mut values = Arena::default();
-            let (assignment, pending) = walk::scan(nodes, &fixed, &edges, &mut values);
+            let (assignment, pending) = walk::scan(nodes, fixed, &edges, &mut values);
             // New equalities use only original subterms. Each non-final
             // round must add a previously absent comparison.
             if edges.extend(nodes, &pending) {
@@ -65,31 +97,10 @@ impl Source<'_> {
             }
 
             let resolved = check::substitute(nodes, &assignment, &mut values);
-            if !check::accepts(constraints, &resolved, &values.nodes, &fixed) {
+            if !check::accepts(constraints, &resolved, &values.nodes, fixed) {
                 return None;
             }
-            let default = values.intern(Node::Any);
-            let holes = nodes
-                .iter()
-                .zip(resolved)
-                .filter_map(|(n, val)| {
-                    if let Node::Hole(Variable::Ambient(i)) = n {
-                        Some((*i, val))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            let mut labels = vec![String::new(); source.labels.len()];
-            for (key, i) in source.labels {
-                labels[i] = key.to_owned();
-            }
-            return Some(Solution {
-                holes,
-                values: values.nodes,
-                labels,
-                default,
-            });
+            return Some((edges, values, resolved));
         }
     }
 }
@@ -104,6 +115,14 @@ pub struct Solution {
 }
 
 impl Solution {
+    pub(crate) fn restore_names(&mut self, names: &[u64]) {
+        self.holes = self
+            .holes
+            .drain()
+            .map(|(i, t)| (names[i as usize], t))
+            .collect();
+    }
+
     pub fn get(&self, hole: u64) -> TypeRef<'_> {
         TypeRef(self, self.holes.get(&hole).copied().unwrap_or(self.default))
     }

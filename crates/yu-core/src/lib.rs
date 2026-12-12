@@ -2,3 +2,4 @@
 
 pub mod interval;
 pub mod mono;
+pub mod recursive;

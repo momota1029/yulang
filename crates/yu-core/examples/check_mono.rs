@@ -10,9 +10,11 @@ use yu_core::mono::client::Client;
 use yu_core::mono::infer;
 use yu_core::mono::predict::{self, Prediction};
 use yu_core::mono::{Entry, Image, Outcome, Scalar, Value};
+use yu_core::recursive::{Definitions, Resolved};
 
 #[derive(Deserialize)]
 struct Search {
+    definitions: Definitions,
     client: Client,
     exports: Exports,
     prediction: Prediction,
@@ -21,8 +23,14 @@ struct Search {
 }
 
 impl Search {
-    fn cross_check(&self) {
+    fn cross_check(&self) -> Resolved {
+        let group = self.definitions.resolve().expect("valid recursive group");
         for (route, expected) in &self.queries {
+            assert_eq!(
+                group.solve(route).is_some(),
+                *expected,
+                "source query {route:?}"
+            );
             assert_eq!(
                 infer::solve(&self.exports, route).is_some(),
                 *expected,
@@ -41,6 +49,7 @@ impl Search {
             predict::predict(&self.client.body, singleton),
             self.prediction
         );
+        group
     }
 }
 
@@ -52,6 +61,7 @@ struct Assembly {
 
 #[derive(Deserialize)]
 enum Sample {
+    Invalid(Definitions),
     Emit {
         assembly: Assembly,
         search: Search,
@@ -68,13 +78,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut clients = 0;
     let mut images = 0;
     let mut rejected = 0;
+    let mut invalid = 0;
     for line in io::stdin().lock().lines() {
         let (assembly, search, output, image, cases, runs) = match serde_json::from_str(&line?)? {
+            Sample::Invalid(definitions) => {
+                assert!(definitions.resolve().is_err(), "unexpected resolution");
+                invalid += 1;
+                continue;
+            }
             Sample::Reject(search) => {
-                search.cross_check();
+                let group = search.cross_check();
                 assert!(
                     search.client.infer(&search.exports).is_none(),
                     "unexpected acceptance"
+                );
+                assert!(
+                    group.compile(search.client).is_err(),
+                    "accepted source client"
                 );
                 rejected += 1;
                 continue;
@@ -89,7 +109,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } => (assembly, search, output, image, cases, runs),
         };
         images += 1;
-        search.cross_check();
+        let group = search.cross_check();
+        // Local indices for argument types may differ between the two interners.
+        let pick = |p: &Pick| {
+            (
+                p.caller,
+                p.dot.producer,
+                p.dot.key.clone(),
+                p.dot.slot,
+                p.target,
+            )
+        };
+        assert!(
+            group
+                .plan()
+                .iter()
+                .map(pick)
+                .eq(assembly.plan.iter().map(pick))
+        );
+        let source = group
+            .compile(search.client.clone())
+            .map_err(|error| format!("source {images}: {error:?}"))?;
+        assert_eq!(source.output, output, "source type {images}");
+        assert_eq!(source.image(), &image, "source image {images}");
+        let direct = source
+            .link()
+            .map_err(|error| format!("source link {images}: {error:?}"))?;
         let compiled = search
             .client
             .compile(&search.exports, assembly.drafts, assembly.plan)
@@ -111,6 +156,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         for (depth, expected) in runs {
             assert_eq!(
+                direct.run(depth),
+                expected,
+                "source {images}, depth {depth}"
+            );
+            assert_eq!(
                 executable.run(depth),
                 expected,
                 "client {images} at depth {depth}"
@@ -119,6 +169,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         for (entry, depth, input, expected) in cases {
             assert_eq!(
+                direct.program().run(entry, input.clone(), depth),
+                expected,
+                "source {images}, entry {entry}, depth {depth}"
+            );
+            assert_eq!(
                 executable.program().run(entry, input.clone(), depth),
                 expected,
                 "image {images}, entry {entry}, input {input:?}, depth {depth}"
@@ -126,11 +181,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             comparisons += 1;
         }
     }
-    if images == 0 || rejected == 0 {
+    if images == 0 || rejected == 0 || invalid == 0 {
         return Err("expected both accepted and rejected samples".into());
     }
     println!(
-        "{images} images, {rejected} rejections, {clients} client and {comparisons} entry comparisons passed"
+        "{images} images, {rejected} client and {invalid} group rejections, {clients} client and {comparisons} entry comparisons passed"
     );
     Ok(())
 }

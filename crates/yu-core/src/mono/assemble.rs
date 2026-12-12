@@ -10,7 +10,7 @@ use super::{Code, Entry, Image, Instr, Operand};
 
 /// The caller comes from the enclosing declaration. All remaining
 /// fields participate in matching, including the intermediate slot.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
 pub struct Dot {
     pub producer: u64,
     pub key: String,

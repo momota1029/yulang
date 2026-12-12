@@ -127,6 +127,7 @@ done
 lean --trust=0 Fresh/Audit.lean
 if [ "${1-}" = "--rust" ]; then
   lean --trust=0 -o "$out/Fresh/IntervalExport.olean" Fresh/IntervalExport.lean
+  lean --trust=0 -o "$out/Fresh/RecursiveExport.olean" Fresh/RecursiveExport.lean
   lean --trust=0 --run RunInterval.lean > "$out/mono.jsonl" || {
     cat "$out/mono.jsonl" >&2
     exit 1
