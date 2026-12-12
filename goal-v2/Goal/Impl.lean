@@ -2830,22 +2830,238 @@ theorem mirrored_subtype_iff (source target : MonoTy) (test : Demand)
 
 end Ground
 
+/-!
+A case opens its fields as monomorphic bindings, not fresh polymorphic
+signatures. A closed annotation is a computational representation of
+one such binding. The following simulation transports a derivation
+with nested binders and captured value definitions; it does not appeal
+to inference to justify the change of local context.
+-/
+
+private def closedPayload (a : AnnotationTy (Fin 0)) : Signature := ⟨0,a⟩
+
+private def payloadType (a : AnnotationTy (Fin 0)) : MonoTy :=
+  positive (Ground.anyAssignment 0) a
+
+private theorem closed_payload_instance (a : AnnotationTy (Fin 0)) (t : MonoTy) :
+    (closedPayload a).Instance t ↔ t = payloadType a := by
+  change (signatureScheme (closedPayload a)).Instance t ↔ _
+  constructor
+  · rintro ⟨_,x,_,_,eq⟩
+    have same : x = Ground.anyAssignment 0 := by
+      funext _ i
+      exact Fin.elim0 i
+    subst x
+    exact eq.symm
+  · intro eq
+    subst t
+    refine ⟨(Ground.closed_annotation_mirrored a).1,Ground.anyAssignment 0,
+      Ground.any_coherent 0,?_,rfl⟩
+    intro _ member
+    cases member
+
+mutual
+  private inductive BindingLift : Binding → Binding → Prop
+    | keep (b : Binding) : BindingLift b b
+    | strengthen {old source : MonoTy} : Subtype source old →
+        BindingLift (.mono old) (.mono source)
+    | readPayload (a : AnnotationTy (Fin 0)) :
+        BindingLift (.mono (payloadType a)) (.signature (closedPayload a))
+    | writePayload (a : AnnotationTy (Fin 0)) :
+        BindingLift (.signature (closedPayload a)) (.mono (payloadType a))
+    | capture {e : Expr} {old new : List Binding} : ContextLift old new →
+        BindingLift (.poly e old) (.poly e new)
+
+  private inductive ContextLift : List Binding → List Binding → Prop
+    | nil : ContextLift [] []
+    | cons {a b old new} :
+        BindingLift a b → ContextLift old new → ContextLift (a::old) (b::new)
+end
+
+private theorem lift_lookup {old new : List Binding} (relation : ContextLift old new)
+    (i : Nat) (b : Binding) (hit : old[i]? = some b) :
+    ∃ reached, new[i]? = some reached ∧ BindingLift b reached := by
+  induction i generalizing old new with
+  | zero =>
+    cases relation with
+    | nil => simp at hit
+    | @cons h h' tail tail' head more =>
+      have eq : h = b := by simpa using hit
+      subst b
+      exact ⟨h',rfl,head⟩
+  | succ j ih =>
+    cases relation with
+    | nil => simp at hit
+    | @cons h h' tail tail' head more =>
+      exact ih more hit
+
+private theorem lift_same_prefix (front : List Binding) {old new : List Binding}
+    (relation : ContextLift old new) : ContextLift (front ++ old) (front ++ new) := by
+  induction front with
+  | nil => exact relation
+  | cons b rest ih => exact .cons (.keep b) ih
+
+private theorem lift_context_refl (ctx : List Binding) : ContextLift ctx ctx := by
+  induction ctx with
+  | nil => exact .nil
+  | cons b rest ih => exact .cons (.keep b) ih
+
+private theorem lift_payloads (args : List (AnnotationTy (Fin 0))) {old new : List Binding}
+    (relation : ContextLift old new) :
+    ContextLift ((args.map (fun a => Binding.mono (payloadType a))) ++ old)
+      ((args.map (fun a => Binding.signature (closedPayload a))) ++ new) ∧
+    ContextLift ((args.map (fun a => Binding.signature (closedPayload a))) ++ old)
+      ((args.map (fun a => Binding.mono (payloadType a))) ++ new) := by
+  induction args with
+  | nil => exact ⟨relation,relation⟩
+  | cons a tail ih => exact ⟨.cons (.readPayload a) ih.1,.cons (.writePayload a) ih.2⟩
+
+private def TransportRead (enums : List EnumDecl) (b : Binding) {p : Polarity} (type : Ty Empty p) : Prop :=
+  ∀ b', BindingLift b b' → ∀ Γ i, Γ[i]? = some b' →
+    LocalTyping enums Γ (.var i) type
+
+/-- A change of representation at a local is preserved through the
+frozen declarative rules, including through a capture made by value let.
+A mono strengthening uses the spec's subsumption after the local read. -/
+private theorem transport_context {enums : List EnumDecl} {ctx : List Binding}
+    {e : Expr} {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    ∀ ctx', ContextLift ctx ctx' → LocalTyping enums ctx' e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun b {_} t _ => TransportRead enums b t)
+    (motive_3 := fun Γ fields t _ => ∀ Δ, ContextLift Γ Δ → FieldsTyping enums Δ fields t)
+    (motive_4 := fun Γ input arms t _ => ∀ Δ, ContextLift Γ Δ → ArmsTyping enums Δ input arms t)
+  case var lookup _ ih =>
+    intro Δ rel
+    obtain ⟨b,hit,equivalence⟩ := lift_lookup rel _ _ lookup
+    exact ih b equivalence Δ _ hit
+  case lit => intro _ _; exact .lit
+  case lam ok _ ih =>
+    intro Δ rel
+    exact .lam ok (ih _ (.cons (.keep _) rel))
+  case app _ _ ihF ihA =>
+    intro Δ rel
+    exact .app (ihF Δ rel) (ihA Δ rel)
+  case letValue hv _ _ ihRight ihBody =>
+    intro Δ rel
+    exact .letValue hv (ihRight Δ rel) (ihBody _ (.cons (.capture rel) rel))
+  case letMono _ _ ihR ihB =>
+    intro Δ rel
+    exact .letMono (ihR Δ rel) (ihB _ (.cons (.keep _) rel))
+  case record _ ih =>
+    intro Δ rel
+    exact .record (ih Δ rel)
+  case field _ ih =>
+    intro Δ rel
+    exact .field (ih Δ rel)
+  case ctor ed tag inst =>
+    intro Δ _
+    exact .ctor ed tag inst
+  case caseE _ nonempty covered _ scrut arm =>
+    intro Δ rel
+    exact .caseE (scrut Δ rel) nonempty covered (arm Δ rel)
+  case subsume _ sub ih =>
+    intro Δ rel
+    exact .subsume (ih Δ rel) sub
+  case check _ fit ih =>
+    intro Δ rel
+    exact .check (ih Δ rel) fit
+  case mono type =>
+    intro b rel Γ i hit
+    cases rel with
+    | keep => exact .var hit .mono
+    | strengthen below => exact .subsume (.var hit .mono) below
+    | readPayload a => exact .var hit (.signature ((closed_payload_instance a _).mpr rfl))
+  case parameter valid all =>
+    intro b rel Γ i hit
+    cases rel
+    exact .var hit (.parameter valid all)
+  case signature inst =>
+    intro b rel Γ i hit
+    cases rel with
+    | keep => exact .var hit (.signature inst)
+    | writePayload a =>
+      rw [(closed_payload_instance a _).mp inst]
+      exact .var hit .mono
+  case poly typed ih =>
+    intro b rel Γ i hit
+    cases rel with
+    | keep => exact .var hit (.poly typed)
+    | capture rel => exact .var hit (.poly (ih _ rel))
+  all_goals intros
+  all_goals try (exact .nil)
+  all_goals first
+    | (apply FieldsTyping.cons <;> apply_assumption)
+    | (apply ArmsTyping.cons
+       · assumption
+       · apply_assumption <;> first | assumption | exact lift_same_prefix _ (by assumption)
+       · apply_assumption <;> assumption)
+  all_goals assumption
+
+/-- The branch inferrer may use closed signatures as the executable
+representation of its already-fixed monomorphic payloads. This
+bidirectional bridge applies to every declarative body, not just a
+variable reading the new head binding. -/
+theorem typing_with_fixed_payloads (env : Env) (args : List (AnnotationTy (Fin 0)))
+    (body : Expr) (target : MonoTy) :
+    Typing {env with locals := args.map closedPayload ++ env.locals} body target ↔
+      LocalTyping env.enums
+        ((args.map (fun a => Binding.mono (payloadType a))) ++ env.locals.map Binding.signature)
+          body target := by
+  change LocalTyping env.enums ((args.map closedPayload ++ env.locals).map Binding.signature) body target ↔ _
+  rw [List.map_append,List.map_map]
+  let relations := lift_payloads args (lift_context_refl (env.locals.map Binding.signature))
+  exact ⟨fun h => transport_context h _ relations.2,fun h => transport_context h _ relations.1⟩
+
+#print axioms typing_with_fixed_payloads
+
 private def caseHead (s : Scheme) : Option Nat :=
   match s.body with
   | .tycon family .nil => some family
   | _ => none
 
-private def armAllowed (env : Env) (head : Option Nat) : Pattern → Bool
-  | .wildcard => true
-  | .bind => false
+private def payloadEnv (env : Env) (fields : List (AnnotationTy (Fin 0))) : Env :=
+  {env with locals := fields.map closedPayload ++ env.locals}
+
+/-- In the nullary-family path the declaration itself fixes every
+payload type. Constructor selection does not instantiate an arm-local
+type variable. -/
+private def armPayload (env : Env) (head : Option Nat) :
+    Pattern → Option (List (AnnotationTy (Fin 0)))
+  | .wildcard => some []
+  | .bind => none
   | .ctor family tag arity =>
-    (head == some family) && (arity == 0) &&
+    if head == some family then
       match env.enums[family]? with
-      | none => false
-      | some decl => decl.modes.isEmpty &&
-        match decl.constructors[tag]? with
-        | none => false
-        | some fields => fields.isEmpty
+      | some ⟨[],ctors⟩ => do
+        let fields ← ctors[tag]?
+        if fields.length == arity then some fields else none
+      | _ => none
+    else none
+
+private theorem selected_payloads (env : Env) (head : Option Nat)
+    (family tag arity : Nat) (fields : List (AnnotationTy (Fin 0)))
+    (read : armPayload env head (.ctor family tag arity) = some fields) :
+    head = some family ∧
+      ∃ ctors : List (List (AnnotationTy (Fin 0))),
+        env.enums[family]? = some ⟨[],ctors⟩ ∧ ctors[tag]? = some fields ∧ fields.length = arity := by
+  by_cases same : head = some family
+  · refine ⟨same,?_⟩
+    cases declAt : env.enums[family]? with
+    | none => simp [armPayload,same,declAt] at read
+    | some decl =>
+      obtain ⟨modes,ctors⟩ := decl
+      cases modes with
+      | cons md mds => simp [armPayload,same,declAt] at read
+      | nil =>
+        cases atTag : ctors[tag]? with
+        | none => simp [armPayload,same,declAt,atTag] at read
+        | some found =>
+          by_cases ar : found.length = arity
+          · have eq : found = fields := by simpa [armPayload,same,declAt,atTag,ar] using read
+            subst fields
+            exact ⟨ctors,rfl,atTag,ar⟩
+          · simp [armPayload,same,declAt,atTag,ar] at read
+  · simp [armPayload,same] at read
 
 private def wildcardArm : Pattern → Bool
   | .wildcard => true
@@ -2997,8 +3213,10 @@ mutual
   private def inferArms (env : Env) (head : Option Nat) : List (Pattern × Expr) → Except InferError Scheme
     | [] => .error .untypable
     | (pattern,body) :: more =>
-      if armAllowed env head pattern then
-        match infer env body with
+      match armPayload env head pattern with
+      | none => .error .untypable
+      | some fields =>
+        match infer (payloadEnv env fields) body with
         | .error why => .error why
         | .ok primary =>
           match more with
@@ -3007,7 +3225,6 @@ mutual
             match inferArms env head more with
             | .error why => .error why
             | .ok suffix => .ok (DeferredCase.packet primary suffix)
-      else .error .untypable
   termination_by structural arms => arms
 end
 
@@ -3126,61 +3343,52 @@ private theorem branch_rows (l r : Scheme) (left : DemandRows l.bounds) (right :
     exact mapped_demand _ row (right row origin)
 
 private theorem single_allowed_arm {env : Env} {input t : MonoTy} {e : Expr}
-    (head : Option Nat) (p : Pattern) (agrees : HeadAgrees head input)
-    (yes : armAllowed env head p = true) (typed : Typing env e t) :
+    (head : Option Nat) (p : Pattern) (fields : List (AnnotationTy (Fin 0)))
+    (agrees : HeadAgrees head input)
+    (yes : armPayload env head p = some fields) (typed : Typing (payloadEnv env fields) e t) :
     ArmsTyping env.enums (env.locals.map Binding.signature) input [(p,e)] t := by
-  apply ArmsTyping.cons (locals := []) ?_ typed .nil
+  let locals := fields.map payloadType
+  have localTyped : LocalTyping env.enums (locals.map Binding.mono ++ env.locals.map Binding.signature) e t := by
+    simpa only [locals,List.map_map,Function.comp_def] using (typing_with_fixed_payloads env fields e t).mp typed
+  refine .cons (locals := locals) ?_ localTyped .nil
   cases p
-  case wildcard => rfl
+  case wildcard =>
+    have empty : fields = [] := Option.some.inj yes |>.symm
+    change locals = []
+    simp [locals,empty]
   case bind => contradiction
   case ctor family tag arity =>
-    change (((head == some family) && (arity == 0)) && _) = true at yes
-    obtain ⟨point,selected⟩ := Bool.and_eq_true_iff.mp yes
-    obtain ⟨familyOK,arityOK⟩ := Bool.and_eq_true_iff.mp point
-    have atHead : head = some family := beq_iff_eq.mp familyOK
-    have zero : arity = 0 := beq_iff_eq.mp arityOK
-    subst arity
+    obtain ⟨atHead,ctors,de,ar,len⟩ := selected_payloads env head family tag arity fields yes
     rw [agrees family atHead]
-    cases de : env.enums[family]? with
-    | none => simp [de] at selected
-    | some decl =>
-      cases ar : decl.constructors[tag]? with
-      | none => simp [de,ar] at selected
-      | some payload =>
-        have exactChecks : decl.modes.isEmpty = true ∧ payload.isEmpty = true := by
-          simpa [de,ar] using selected
-        have none : decl.modes = [] := List.isEmpty_iff.mp exactChecks.1
-        have empty : payload = [] := List.isEmpty_iff.mp exactChecks.2
-        subst payload
-        cases decl with
-        | mk modes constructors =>
-          change modes = [] at none
-          subst modes
-          let x : Assignment 0 := fun _ i => Fin.elim0 i
-          refine ⟨_,de,[],ar,rfl,x,(fun i => Fin.elim0 i),?_,rfl,?_⟩
-          · refine ⟨trivial,rfl,?_⟩
-            change TyArgs.Exposes .nil .nil
-            simp [TyArgs.Exposes]
-          · intro t h
-            cases h
+    let x : Assignment 0 := Ground.anyAssignment 0
+    refine ⟨_,de,fields,ar,len,x,Ground.any_coherent 0,?_,rfl,?_⟩
+    · refine ⟨trivial,rfl,?_⟩
+      change TyArgs.Exposes .nil .nil
+      simp [TyArgs.Exposes]
+    · intro ty member
+      obtain ⟨a,_,rfl⟩ := List.mem_map.mp member
+      exact (Ground.closed_annotation_mirrored a).1
 
 private theorem arm_safe_cons (env : Env) (front : Pattern × Expr) (last : List (Pattern × Expr))
-    (hd : SafeReturn env front.2) (tl : SafeArmReturn env last) :
+    (hd : ∀ env', SafeReturn env' front.2) (tl : SafeArmReturn env last) :
     SafeArmReturn env (front :: last) := by
   intro head s got
   obtain ⟨p,e⟩ := front
-  by_cases allow : armAllowed env head p = true
-  · cases eh : infer env e with
-    | error _ => simp [inferArms,allow,eh] at got
+  cases payload : armPayload env head p with
+  | none => simp [inferArms,payload] at got
+  | some fields =>
+    cases eh : infer (payloadEnv env fields) e with
+    | error _ => simp [inferArms,payload,eh] at got
     | ok first =>
-      obtain ⟨⟨live,types⟩,rows⟩ := hd first eh
+      obtain ⟨⟨live,types⟩,rows⟩ := hd _ first eh
       cases last with
       | nil =>
-        have eq : first = s := by simpa [inferArms,allow,eh] using got
+        have eq : first = s := by simpa [inferArms,payload,eh] using got
         subst s
-        exact ⟨by simp,live,(fun _ shape t h => single_allowed_arm head p shape allow (types t h)),rows⟩
+        exact ⟨by simp,live,(fun _ shape t h => single_allowed_arm head p fields shape payload (types t h)),rows⟩
       | cons next more =>
-        rw [inferArms,ite_eq_left allow,eh] at got
+        rw [inferArms,payload] at got
+        simp only [eh] at got
         cases rh : inferArms env head (next :: more) with
         | error _ => rw [rh] at got; contradiction
         | ok rest =>
@@ -3194,8 +3402,7 @@ private theorem arm_safe_cons (env : Env) (front : Pattern × Expr) (last : List
             ?_,branch_rows first rest rows rowsR⟩
           intro input shape t inst
           exact DeferredCase.packet_arms_sound first rest
-            (fun u h => single_allowed_arm head p shape allow (types u h)) (typesR input shape) t inst
-  · simp [inferArms,allow] at got
+            (fun u h => single_allowed_arm head p fields shape payload (types u h)) (typesR input shape) t inst
 
 private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × Expr))
     (ss : SafeReturn env source) (sa : SafeArmReturn env arms) :
@@ -3215,30 +3422,31 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
     · simp [infer,wh,cover] at got
 
 private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
+  suffices ∀ Δ, SafeReturn Δ e from this env
   apply Expr.rec
-    (motive_1 := fun x => SafeReturn env x)
-    (motive_2 := fun _ => True) (motive_3 := SafeArmReturn env)
-    (motive_4 := fun _ => True) (motive_5 := fun a => SafeReturn env a.2)
+    (motive_1 := fun x => ∀ Δ, SafeReturn Δ x)
+    (motive_2 := fun _ => True) (motive_3 := fun as => ∀ Δ, SafeArmReturn Δ as)
+    (motive_4 := fun _ => True) (motive_5 := fun a => ∀ Δ, SafeReturn Δ a.2)
     (t := e)
   all_goals try (intros; exact True.intro)
   all_goals try (intros; apply atom_safe_return; rfl)
   case caseE =>
-    intro e arms ihE ihArms
-    exact case_safe env e arms ihE ihArms
+    intro e arms ihE ihArms Δ
+    exact case_safe Δ e arms (ihE Δ) (ihArms Δ)
   case app =>
-    intro fn arg ihf iha s result
-    cases f : infer env fn with
+    intro fn arg ihf iha Δ s result
+    cases f : infer Δ fn with
     | error _ => simp [infer,f] at result
     | ok fScheme =>
-      cases a : infer env arg with
+      cases a : infer Δ arg with
       | error _ => simp [infer,f,a] at result
       | ok aScheme =>
         cases bot : rawNever fScheme with
         | true =>
           have same : bottomScheme = s := by simpa [infer,f,a,bot] using result
           subst s
-          have lf := (ihf fScheme f).1
-          have ra := (iha aScheme a).1
+          have lf := (ihf Δ fScheme f).1
+          have ra := (iha Δ aScheme a).1
           obtain ⟨u,fu⟩ := lf.1
           obtain ⟨v,av⟩ := ra.1
           have eq := raw_never_instance fScheme bot u fu
@@ -3246,7 +3454,7 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
           refine ⟨⟨⟨_,bot_instance⟩,?_⟩,?_⟩
           · intro t haveInstance
             rw [bot_only t haveInstance]
-            exact bottom_application_typing env fn arg (lf.2 _ fu) v av.1 (ra.2 _ av)
+            exact bottom_application_typing Δ fn arg (lf.2 _ fu) v av.1 (ra.2 _ av)
           · exact fun _ mem => by cases mem
         | false =>
           cases candidate : Application.emitForCall fScheme aScheme with
@@ -3257,15 +3465,15 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
             | true =>
               have same : packet = s := by simpa [infer,f,a,bot,candidate,checked] using result
               subst s
-              have lf := ihf fScheme f
-              have ra := iha aScheme a
+              have lf := ihf Δ fScheme f
+              have ra := iha Δ aScheme a
               exact ⟨⟨Ground.open_live packet checked,
-                Application.emitForCall_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
+                Application.emitForCall_sound Δ fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
                 application_dispatch_rows fScheme aScheme packet lf.2 ra.2 candidate⟩
 
   all_goals first
-    | (intro _ s got; simp [inferArms] at got)
-    | (intro head tail prior other; exact arm_safe_cons env head tail prior other)
+    | (intro _ _ s got; simp [inferArms] at got)
+    | (intro head tail prior other Δ; exact arm_safe_cons Δ head tail prior (other Δ))
     | (intro p e ih; exact ih)
 
 theorem infer_sound : Sound infer :=
@@ -4348,26 +4556,36 @@ private theorem invert_case {enums : List EnumDecl} {ctx : List Binding}
 
 private theorem invert_allowed_arm {env : Env} {head : Option Nat} {pat : Pattern}
     {body : Expr} {input output : MonoTy} {last : List (Pattern × Expr)}
-    (allow : armAllowed env head pat = true)
+    {fields : List (AnnotationTy (Fin 0))}
+    (allow : armPayload env head pat = some fields)
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input ((pat,body)::last) output) :
-    Typing env body output ∧ ArmsTyping env.enums (env.locals.map Binding.signature) input last output := by
+    Typing (payloadEnv env fields) body output ∧
+      ArmsTyping env.enums (env.locals.map Binding.signature) input last output := by
   cases typed
   case cons bind hd tail =>
     rename_i locals
-    have empty : locals = ([] : List MonoTy) := by
+    have eq : locals = fields.map payloadType := by
       cases pat
-      case wildcard => exact bind
+      case wildcard =>
+        have empty : fields = [] := Option.some.inj allow |>.symm
+        rw [empty]
+        exact bind
       case bind => contradiction
       case ctor family tag arity =>
-        change (((head == some family) && (arity == 0)) && _) = true at allow
-        have zero : arity = 0 :=
-          beq_iff_eq.mp ((Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp allow).1).2)
-        obtain ⟨decl,_,args,_,same,x,_,_,payload,_⟩ := bind
-        have noArgs : args = [] := List.length_eq_zero_iff.mp (same.trans zero)
-        subst args
+        obtain ⟨_,ctors,de,atTag,_⟩ := selected_payloads env head family tag arity fields allow
+        obtain ⟨decl,chosen,args,selected,_,x,_,_,payload,_⟩ := bind
+        rw [de] at chosen
+        cases chosen
+        rw [atTag] at selected
+        cases selected
+        have same : x = Ground.anyAssignment 0 := by
+          funext _ i
+          exact Fin.elim0 i
+        subst x
         exact payload
-    rw [empty] at hd
-    exact ⟨hd,tail⟩
+    rw [eq] at hd
+    refine ⟨(typing_with_fixed_payloads env fields body output).mpr ?_,tail⟩
+    simpa only [List.map_map,Function.comp_def] using hd
 
 private def PrincipalArms (env : Env) (arms : List (Pattern × Expr)) : Prop :=
   ∀ head s, inferArms env head arms = .ok s → ∀ input output,
@@ -4375,23 +4593,26 @@ private def PrincipalArms (env : Env) (arms : List (Pattern × Expr)) : Prop :=
     ∃ inst, s.Instance inst ∧ Subtype inst output
 
 private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
-    (tail : List (Pattern × Expr)) (prior : ReturnPrincipal env head.2)
+    (tail : List (Pattern × Expr)) (prior : ∀ env', ReturnPrincipal env' head.2)
     (more : PrincipalArms env tail) : PrincipalArms env (head :: tail) := by
   intro mode s got input output typed
   obtain ⟨pat,body⟩ := head
-  by_cases allow : armAllowed env mode pat = true
-  · have ⟨bodyTyped,tailTyped⟩ := invert_allowed_arm allow typed
-    cases bodyGot : infer env body with
+  cases allow : armPayload env mode pat with
+  | none => simp [inferArms,allow] at got
+  | some fields =>
+    have ⟨bodyTyped,tailTyped⟩ := invert_allowed_arm allow typed
+    cases bodyGot : infer (payloadEnv env fields) body with
     | error _ => simp [inferArms,allow,bodyGot] at got
     | ok first =>
-      obtain ⟨u,instU,belowU⟩ := prior first bodyGot output bodyTyped
+      obtain ⟨u,instU,belowU⟩ := prior _ first bodyGot output bodyTyped
       cases tail with
       | nil =>
         have eq : first = s := by simpa [inferArms,allow,bodyGot] using got
         subst s
         exact ⟨u,instU,belowU⟩
       | cons hd tl =>
-        rw [inferArms,ite_eq_left allow,bodyGot] at got
+        rw [inferArms,allow] at got
+        simp only [bodyGot] at got
         cases restGot : inferArms env mode (hd :: tl) with
         | error _ => rw [restGot] at got; contradiction
         | ok rest =>
@@ -4401,7 +4622,6 @@ private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
           obtain ⟨v,instV,belowV⟩ := more mode rest restGot input output tailTyped
           exact ⟨_,(DeferredCase.packet_instance_iff _ _ _).mpr ⟨u,v,instU,instV,rfl⟩,
             (DeferredCase.subtype_union_iff _ _ _).mpr ⟨belowU,belowV⟩⟩
-  · simp [inferArms,allow] at got
 
 private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
     (armPrincipal : PrincipalArms env arms) : ReturnPrincipal env (.caseE source arms) := by
@@ -4428,26 +4648,27 @@ theorem infer_return_principal (env : Env) (e : Expr) :
     ∀ s, infer env e = .ok s → ∀ target, Typing env e target →
       ∃ inst, s.Instance inst ∧ Subtype inst target := by
   change ReturnPrincipal env e
+  suffices ∀ Δ, ReturnPrincipal Δ e from this env
   apply Expr.rec
-    (motive_1 := fun x => ReturnPrincipal env x)
-    (motive_2 := fun _ => True) (motive_3 := PrincipalArms env)
-    (motive_4 := fun _ => True) (motive_5 := fun a => ReturnPrincipal env a.2)
+    (motive_1 := fun x => ∀ Δ, ReturnPrincipal Δ x)
+    (motive_2 := fun _ => True) (motive_3 := fun as => ∀ Δ, PrincipalArms Δ as)
+    (motive_4 := fun _ => True) (motive_5 := fun a => ∀ Δ, ReturnPrincipal Δ a.2)
     (t := e)
   all_goals try (intros; exact True.intro)
-  all_goals try (intros; exact principal_atom_return env _ True.intro)
+  all_goals try (intros; exact principal_atom_return _ _ True.intro)
   case caseE =>
-    intro source arms _ branch
-    exact principal_case env source arms branch
+    intro source arms _ branch Δ
+    exact principal_case Δ source arms (branch Δ)
   case app =>
-    intro fn arg ihF ihA s returned target typed
+    intro fn arg ihF ihA Δ s returned target typed
     obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
-    cases gotF : infer env fn with
+    cases gotF : infer Δ fn with
     | error _ => simp [infer,gotF] at returned
     | ok f =>
-      cases gotA : infer env arg with
+      cases gotA : infer Δ arg with
       | error _ => simp [infer,gotF,gotA] at returned
       | ok a =>
-        obtain ⟨fnTy,fInst,subF⟩ := ihF f gotF _ ft
+        obtain ⟨fnTy,fInst,subF⟩ := ihF Δ f gotF _ ft
         cases bot : rawNever f with
         | true =>
           have eq : bottomScheme = s := by simpa [infer,gotF,gotA,bot] using returned
@@ -4473,16 +4694,16 @@ theorem infer_return_principal (env : Env) (e : Expr) :
                   | exact .inr (.inr ⟨_,_,rfl⟩)
                   | simp [infer,inferAtom] at gotA
               obtain ⟨argTy,argTyped,argReq⟩ := invert_checked argShape at_
-              obtain ⟨actual,aInst,subA⟩ := ihA a gotA argTy argTyped
+              obtain ⟨actual,aInst,subA⟩ := ihA Δ a gotA argTy argTyped
               obtain ⟨result,inst,below⟩ := Application.emitForCall_principal
                 f a packet emitted fnTy actual input output fInst aInst subF
                 (subA.2.2 CastTable.empty input argReq)
               exact ⟨result,inst,small.elim (fun h => h ▸ below) (subTrans below)⟩
   all_goals first
     | (intros; simp [ReturnPrincipal,infer,inferAtom]; done)
-    | (intro head tail prior more; exact principal_arm_cons env head tail prior more)
+    | (intro head tail prior more Δ; exact principal_arm_cons Δ head tail prior (more Δ))
     | (intro p e ih; exact ih)
-    | (intro _ s got; simp [inferArms] at got)
+    | (intro _ _ s got; simp [inferArms] at got)
 
 /-- For the current runnable implementation the only missing
 principal obligation is existence of a return on every typable
