@@ -3,3 +3,7 @@ pub use opt::*
 
 pub enum result 'ok 'err = ok 'ok | err 'err
 pub use result::*
+
+pub type ref 'e 'a with:
+    struct self:
+        run: ('a -> ['f] 'a) -> ['e, 'f] ()

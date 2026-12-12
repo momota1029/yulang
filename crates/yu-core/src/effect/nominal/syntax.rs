@@ -8,8 +8,10 @@ use yu_syntax::{
 
 mod declarations;
 mod expressions;
+mod fields;
 mod patterns;
 mod prelude;
+pub use fields::{Argument, FieldError};
 pub use prelude::Prelude;
 
 pub struct Checked {
@@ -69,13 +71,13 @@ fn parse(text: Arc<str>) -> Result<Node, Diagnostic> {
 
 fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnostic> {
     let mut statements = root.children().peekable();
-    while let Some(n) =
-        statements.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
-    {
-        match n.kind() {
-            K::EnumDeclaration => scope.declare(&n)?,
-            _ => scope.import(&n)?,
-        }
+    while let Some(n) = statements.next_if(|n| {
+        matches!(
+            n.kind(),
+            K::EnumDeclaration | K::TypeDeclaration | K::StructDeclaration | K::UseDeclaration
+        )
+    }) {
+        scope.declare(&n)?;
     }
     let statement = statements.next().ok_or_else(|| unsupported(&root))?;
     if let Some(extra) = statements.next() {

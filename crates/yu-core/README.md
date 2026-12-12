@@ -38,6 +38,31 @@ EOF
   構文木の変換と Rust の実装はテストで検査する。この入口には guard、再帰型、
   record、外部操作、再帰関数群の単相化や Cranelift への出力は含まない。
 
+## prelude の多相フィールドを調べる
+
+[prelude](../../lib/std/prelude.yu) の `ref` は [章4.6](../../spec/04-types.md) に従って
+`run` 一つを持つ。名前の解決には [Prelude::field](src/effect/nominal/syntax/prelude.rs)
+を使う。通常の `struct` と `type … with:` 内の `struct self` を同じ経路で読み、
+型引数の位置と field 内の行変数を宣言時に決める。
+
+```yulang
+pub type ref 'e 'a with:
+    struct self:
+        run: ('a -> ['f] 'a) -> ['e, 'f] ()
+```
+
+`field("ref", "run", &[Effects(e), Value(Hole(7))])` から得た
+[Field](src/effect/field.rs) に対し、コールバックの型と行を渡して `apply` を呼ぶ。
+格納型の変数 7 は共有される。要求される値の制約は各回二つで、
+同じ `interval::Problem` に追加して初期値や読み出しとまとめて解く。
+行は各回の最小解を返す。構築時の行検査では `result().admits(&body)` を使う。
+[テスト](tests/field_syntax.rs) は同じ規則を異なる宣言にも適用する。
+
+この入口はコールバックを一つ取る field を対象とする。コールバックの入力と出力は
+struct の型引数、field の結果は型引数または `()`、行は変数の和に限る。
+受け手の型引数とコールバックの型、操作の印は呼び出し側から与える。
+ソース中の参照の構築、更新、読み出しの実行や、操作の型引数の推論は含まない。
+
 ## 命令列を出力する
 
 リポジトリのルートから次を実行する。

@@ -1,4 +1,8 @@
-use super::{Checked, Diagnostic, K, declarations::Scope, entry, parse, tokens, unsupported};
+use super::{
+    Argument, Checked, Diagnostic, FieldError, K, declarations::Scope, entry, parse, tokens,
+    unsupported,
+};
+use crate::effect::field::Field;
 use std::sync::{Arc, OnceLock};
 
 /// Resolved exports, shared by every entry compiled against this module.
@@ -27,15 +31,20 @@ impl Prelude {
             if !tokens(&node).any(|t| t.kind() == K::PubKw) {
                 return Err(unsupported(&node));
             }
-            match node.kind() {
-                K::EnumDeclaration => exports.declare(&node)?,
-                K::UseDeclaration => exports.import(&node)?,
-                _ => return Err(unsupported(&node)),
-            }
+            exports.declare(&node)?;
         }
         Ok(Self {
             exports: Arc::new(exports),
         })
+    }
+
+    /// Resolve a callback field and substitute just the receiver parameters.
+    pub fn field(&self, owner: &str, label: &str, args: &[Argument]) -> Result<Field, FieldError> {
+        self.exports
+            .structures
+            .get(owner)
+            .ok_or(FieldError::UnknownOwner)?
+            .field(label, args)
     }
 
     pub fn compile(&self, text: Arc<str>) -> Result<Checked, Diagnostic> {

@@ -1,3 +1,4 @@
+use super::fields::Structure;
 use super::{Cause, Diagnostic, K, Node, children, error, identifier, one, tokens, unsupported};
 use crate::effect::nominal::{Decl, Key};
 use std::{collections::HashMap, sync::Arc};
@@ -7,6 +8,7 @@ pub(super) struct Scope {
     parent: Option<Arc<Scope>>,
     types: Vec<Arc<Definition>>,
     owners: HashMap<String, usize>,
+    pub(super) structures: HashMap<String, Structure>,
     // None means two distinct glob candidates. Ambiguity is reported
     // when the name is used, never while importing the module.
     open: HashMap<String, Option<Key>>,
@@ -19,30 +21,45 @@ struct Definition {
     tags: HashMap<String, usize>,
 }
 
+pub(super) fn parameters(node: &Node) -> Result<HashMap<String, usize>, Diagnostic> {
+    if node.children().next().is_some() {
+        return Err(unsupported(node));
+    }
+    let mut params = HashMap::new();
+    for t in tokens(node) {
+        if t.kind() != K::SigilIdentifier {
+            return Err(unsupported(node));
+        }
+        if params.insert(t.text().to_owned(), params.len()).is_some() {
+            return Err(error(node, Cause::Duplicate(t.text().to_owned())));
+        }
+    }
+    Ok(params)
+}
+
 impl Scope {
     pub(super) fn declare(&mut self, node: &Node) -> Result<(), Diagnostic> {
+        if node.kind() == K::UseDeclaration {
+            return self.import(node);
+        }
         let name = identifier(node)?;
-        if self.owners.contains_key(&name) {
+        if self.owners.contains_key(&name) || self.structures.contains_key(&name) {
             return Err(error(node, Cause::Duplicate(name)));
+        }
+        match node.kind() {
+            K::TypeDeclaration | K::StructDeclaration => {
+                self.structures.insert(name, Structure::parse(node)?);
+                return Ok(());
+            }
+            K::EnumDeclaration => {}
+            _ => return Err(unsupported(node)),
         }
         let mut params = HashMap::new();
         let mut layout = Vec::new();
         let mut tags = HashMap::new();
         for child in node.children() {
             match child.kind() {
-                K::DeclarationTypeParameterList => {
-                    if child.children().next().is_some() {
-                        return Err(unsupported(&child));
-                    }
-                    for t in tokens(&child) {
-                        if t.kind() != K::SigilIdentifier {
-                            return Err(unsupported(&child));
-                        }
-                        if params.insert(t.text().to_owned(), params.len()).is_some() {
-                            return Err(error(&child, Cause::Duplicate(t.text().to_owned())));
-                        }
-                    }
-                }
+                K::DeclarationTypeParameterList => params = parameters(&child)?,
                 K::EnumVariant => {
                     let tag = identifier(&child)?;
                     if tags.insert(tag.clone(), layout.len()).is_some() {
@@ -108,13 +125,16 @@ impl Scope {
     }
 
     fn owner(&self, name: &str) -> Option<usize> {
+        if self.structures.contains_key(name) {
+            return None;
+        }
         self.owners
             .get(name)
             .copied()
             .or_else(|| self.parent.as_ref()?.owners.get(name).copied())
     }
 
-    pub(super) fn import(&mut self, node: &Node) -> Result<(), Diagnostic> {
+    fn import(&mut self, node: &Node) -> Result<(), Diagnostic> {
         let tree = one(node, K::UseTree)?;
         let [path, glob] = children(&tree, [K::UsePath, K::UseGlob])?;
         if glob.children().next().is_some() || path.children().next().is_some() {
