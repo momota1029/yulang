@@ -29,7 +29,7 @@ import Fresh.IntervalWhereSolver
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
-import Fresh.EffectFromOnce
+import Fresh.EffectJointPure
 
 open Fresh
 
@@ -6502,3 +6502,425 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.PartialTests
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.collect_more
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.once_run
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.together
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tests
+
+def reply (v : Int) (b : Bool) : (o : Op) → o.Reply
+  | .number _ => v
+  | .flag _ => b
+
+def play (v : Int) (b : Bool) : Tree Returned → List (Op × Int) × Option Returned
+  | .fail => ([],none)
+  | .done r => ([],some r)
+  | .request o i k =>
+    let (trace,r) := play v b (k (reply v b o))
+    ((o,i) :: trace,r)
+
+def result (t : Tree Returned) (v : Int) (b : Bool) :=
+  (play v b t).2.bind Returned.value?
+
+def accepted (p : Call) := match p.infer with
+  | .ready _ => true
+  | _ => false
+
+def rejected (p : Call) := match p.infer with
+  | .fail => true
+  | _ => false
+
+def amount := Rhs.ask (.number 5) (.var 10) 30
+  (.pure (.add (.var 30) (.var 10)))
+def check := Rhs.ask (.flag 5) (.var 11) 31 (.pure (.var 31))
+def params : List Field := [
+  ⟨1,10,some (.pure (.num 9)),.optional⟩,
+  ⟨2,11,some amount,.optional⟩,
+  ⟨3,12,some check,.optional⟩]
+def initial : Call := ⟨params,[13],.add (.var 11) (.var 13),.ordinary (.c [.named 1 (.num 2)])⟩
+
+#guard accepted initial
+#guard initial.effects = [.number 5,.flag 5]
+#guard parents initial.effects = [5]
+#guard (play 7 true initial.start).1 = [(.number 5,2),(.flag 5,9)]
+#guard (play 8 false initial.start).1 = [(.number 5,2),(.flag 5,10)]
+#guard (play 7 true initial.start).2.map Returned.arity = some 1
+
+-- Both calls share the same captured defaults.
+def twice : Use := ⟨20,initial,.call 21 20 (.num 1) (.call 22 20 (.num 2)
+  (.letVal 23 (.add (.var 21) (.var 22)) (.result 23)))⟩
+def count (u : Use) := match u.infer with
+  | .ready (_,n) => some n
+  | _ => none
+
+#guard count twice = some 0
+#guard twice.trace = [.number 5,.flag 5]
+#guard (play 7 true twice.run).1 = [(.number 5,2),(.flag 5,9)]
+#guard result twice.run 7 true = some (.num 21)
+#guard result twice.run 8 false = some (.num 23)
+
+def supplied := {initial with args := .ordinary (.c [
+  .named 2 (.num 6),.named 3 (.bit false),.pos (.num 3)])}
+#guard accepted supplied
+#guard supplied.effects = []
+#guard (play 1 true supplied.start).1 = []
+#guard result supplied.start 1 true = some (.num 9)
+
+def inferredRow := {initial with args := .ordinary (.c [.pos (.num 3)])}
+#guard accepted inferredRow
+#guard (play 7 false inferredRow.start).1 = [(.number 5,9),(.flag 5,16)]
+#guard result inferredRow.start 7 false = some (.num 19)
+
+-- An abstract alternative permits absence even though this branch supplies field 2.
+def branch := {initial with args := .explicit (.branch (.bit true) (.field 2 (.num 6)) .empty) [.num 3] false}
+#guard accepted branch
+#guard branch.effects = [.number 5,.flag 5]
+#guard branch.trace = [.flag 5]
+#guard result branch.start 9 false = some (.num 9)
+
+def wrong := Rhs.ask (.flag 5) (.num 0) 32 (.pure (.zero (.var 32)))
+def bad (rhs : Rhs) : Call :=
+  ⟨[⟨3,12,some rhs,.optional⟩],[],.var 12,.ordinary (.c [.named 3 (.bit false)])⟩
+#guard rejected (bad wrong)
+#guard rejected (bad (.ask (.flag 5) (.bit false) 32 (.pure (.var 32))))
+#guard rejected (bad (.ask (.flag 5) (.var 12) 32 (.pure (.var 32))))
+
+def flags := {inferredRow with body := .var 12}
+#guard accepted flags
+#guard result flags.start 1 true = some (.bit true)
+#guard result flags.start 1 false = some (.bit false)
+
+def nested := Rhs.ask (.number 8) (.num 1) 30 (.ask (.number 8) (.var 30) 30 (.pure (.var 30)))
+def repeatOp : Call := ⟨[⟨2,20,some nested,.optional⟩],[],.var 20,.explicit .empty [] false⟩
+#guard accepted repeatOp
+#guard parents repeatOp.effects = [8]
+#guard repeatOp.trace = [.number 8,.number 8]
+#guard (play 6 true repeatOp.start).1 = [(.number 8,1),(.number 8,6)]
+#guard result repeatOp.start 6 true = some (.num 6)
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tests
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Tests
+
+def remaining (e : Block) := match e.infer with
+  | .ready (_,n) => some n
+  | _ => none
+
+def failed (e : Block) := match e.infer with
+  | .fail => true
+  | _ => false
+
+def output (e : Block) := e.run.bind Returned.value?
+
+def idFn : Lambda := ⟨[],[10],.var 10⟩
+def arg (a : Term) := Arguments.ordinary (.c [.pos a])
+
+-- Two instantiations. Restrict just the second result to int.
+def separately : Block := {fn := idFn, body := (.call 20 (arg (.bit true)) (.call 21 (arg (.num 2))
+    (.letVal 22 (.add (.var 21) (.num 1)) (.result 22))))}
+#guard remaining separately = some 0
+#guard output separately = some (.num 3)
+#guard failed {separately with body := .call 20 (arg (.bit true)) (.letVal 21 (.zero (.var 20)) (.result 21))}
+#guard failed {separately with body := .call 20 (arg (.var 404)) (.result 20)}
+
+-- Computing a partial result does not introduce a new polymorphic binder.
+def residual : Block := {fn := idFn, body := .call 20 (.explicit .empty [] false) (.result 20)}
+#guard remaining residual = some 1
+#guard residual.run.map Returned.arity = some 1
+def shared : Block := {fn := idFn, body := (.call 20 (.explicit .empty [] false)
+  (.apply 21 20 (.bit true) (.apply 22 20 (.num 2)
+    (.letVal 23 (.add (.var 22) (.num 1)) (.result 23)))))}
+#guard failed shared
+def freshTwice : Block := {fn := idFn, body := (.call 20 (.explicit .empty [] false)
+  (.apply 21 20 (.bit true) (.call 30 (.explicit .empty [] false)
+    (.apply 22 30 (.num 2) (.letVal 23 (.add (.var 22) (.num 1)) (.result 23))))))}
+#guard remaining freshTwice = some 0
+#guard output freshTwice = some (.num 3)
+#guard failed {residual with body := (.call 20 (.explicit .empty [] false)
+  (.letVal 22 (.zero (.var 20)) (.result 22)))}
+#guard failed {residual with body := (.call 20 (arg (.num 2))
+  (.apply 22 20 (.num 1) (.result 22)))}
+
+-- Even an unused function must be well typed, including defaults.
+def unused : Block := {fn := idFn, body := .letVal 20 (.num 2) (.result 20)}
+#guard remaining unused = some 0
+#guard output unused = some (.num 2)
+#guard failed {unused with fn := {idFn with body := .var 404}}
+#guard failed {unused with fn := {idFn with body := .add (.bit false) (.var 10)}}
+#guard failed {unused with fn := {idFn with params := [⟨7,11,some (.var 404),.optional⟩]}}
+#guard failed {unused with fn := {idFn with params := [⟨7,11,none,.optional⟩]}}
+#guard remaining {unused with fn := {idFn with params := [⟨7,11,none,.required⟩]}} = some 0
+
+-- A default sees the captured binding 40. Actual arguments see its shadow.
+def add : Lambda :=
+  ⟨[⟨7,11,some (.var 40),.optional⟩],[10],.add (.var 11) (.var 10)⟩
+def captured : Block := ⟨add,.letVal 40 (.num 3)
+  (.call 20 (arg (.var 40)) (.result 20)), single 40 (.num 5)⟩
+#guard remaining captured = some 0
+#guard output captured = some (.num 8)
+#guard failed {captured with captured := empty}
+#guard failed {captured with captured := single 40 (.bit false)}
+#guard failed {captured with body := (.letVal 40 (.bit false)
+  (.call 20 (arg (.var 40)) (.result 20)))}
+def named : Block := {captured with body := .call 20 (.ordinary (.c [.named 7 (.num 4)])) (.apply 21 20 (.num 2) (.result 21))}
+#guard remaining named = some 0
+#guard output named = some (.num 6)
+
+-- The staged walker may defer when the body is a variable. The closed
+-- syntactic fragment nevertheless has a decision procedure.
+def excess : Block := {fn := idFn, body := (.call 20
+  (.ordinary (.c [.pos (.num 2),.pos (.num 4)])) (.result 20))}
+#guard (match excess.infer with | .wait => true | _ => false)
+#guard excess.solve.isNone
+#guard shared.solve.isNone
+#guard freshTwice.solve.isSome
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Tests
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Tests
+open Defaults
+
+def value (t : Tree Returned) : Option Value :=
+  match t with
+  | .done (.scalar v) => some v
+  | _ => none
+
+def readN (p : Nat) (v : Int) : Arm := ⟨.number p, fun _ => v⟩
+def testN : Arm := ⟨.flag 5,fun i => decide (i < 0)⟩
+def allow (arm : Arm) : Catcher := ⟨.only [5],arm⟩
+def amount : Defaults.Field :=
+  ⟨7,10,some (.ask (.number 5) (.num 0) 30 (.pure (.var 30))),.optional⟩
+def requestId : Joint.Function := ⟨[amount],[11],.var 11⟩
+def blank := Arguments.explicit .empty [] false
+def supplied := Arguments.ordinary (.c [.named 7 (.num 3)])
+def opList (b : Block) := b.infer.map Report.ops
+
+-- Direct uses freshen the type of y. The same default is evaluated twice.
+def fresh : Block := {fn := requestId, body := .call 20 blank (.apply 21 20 (.bit true)
+    (.call 22 blank (.apply 23 22 (.num 2) (.letVal 24 (.add (.var 23) (.num 1)) (.result 24)))))}
+
+#guard opList fresh = some [.number 5,.number 5]
+#guard fresh.infer.map Report.row = some [5]
+#guard fresh.infer.map Report.remaining = some 0
+#guard (fresh.check [allow (readN 5 1)] (.only [])).isNone
+#guard (fresh.check [allow (readN 5 1)] (.only [5])).isSome
+#guard (fresh.check [allow (readN 5 1),allow (readN 5 2)] (.only [])).isSome
+#guard (fresh.check [⟨.hidden,readN 5 1⟩] .glob).isNone
+#guard (fresh.check [⟨.only [8],readN 5 1⟩] .glob).isNone
+#guard (fresh.check [⟨.glob,readN 5 1⟩] .glob).isSome
+#guard (Defaults.Tests.play 9 false ((readN 5 1).handle fresh.run)).1 = [(.number 5,0)]
+#guard value (handleAll fresh.run [readN 5 1,readN 5 2]) = some (.num 3)
+
+-- Reusing a computed identity shares the operand type and the match.
+def mono (t : Term) : Block := {fn := requestId, body := .call 20 blank (.apply 21 20 t (.apply 23 20 (.num 2)
+    (.letVal 24 (.add (.var 23) (.num 1)) (.result 24))))}
+#guard (mono (.bit true)).infer.isNone
+#guard opList (mono (.num 4)) = some [.number 5]
+#guard value ((readN 5 8).handle (mono (.num 4)).run) = some (.num 3)
+#guard ((mono (.num 4)).check [allow (readN 5 8)] (.only [])).isSome
+
+-- A closure captures a real reply and a lexical reference. Reusing it
+-- does not run the default again. Shadowing in the caller is local.
+def add : Joint.Function :=
+  ⟨[amount],[11],.add (.add (.var 10) (.var 11)) (.var 40)⟩
+def reused (args : Arguments) : Block :=
+  ⟨add,.letVal 40 (.num 2) (.call 20 args (.apply 21 20 (.var 40) (.apply 22 20 (.var 21)
+    (.result 22)))),single 40 (.num 1)⟩
+#guard opList (reused blank) = some [.number 5]
+#guard value ((readN 5 3).handle (reused blank).run) = some (.num 10)
+#guard value ((readN 5 (-3)).handle (reused blank).run) = some (.num (-2))
+#guard opList (reused supplied) = some []
+#guard value (reused supplied).run = some (.num 10)
+#guard opList (reused (.explicit (.merge (.field 7 (.num 3)) (.field 7 (.bit false))) [] false)) = some []
+#guard (reused (.explicit (.field 7 (.bit false)) [] false)).infer.isNone
+def choose := reused (.explicit (.branch (.bit true) (.field 7 (.num 3)) .empty) [] false)
+#guard opList choose = some [.number 5]
+#guard value choose.run = some (.num 10)
+
+-- The later default reads an earlier response. One family, different keys.
+def flag : Defaults.Field :=
+  ⟨8,12,some (.ask (.flag 5) (.var 10) 31 (.pure (.var 31))),.optional⟩
+def sameParent : Block :=
+  ⟨⟨[amount,flag],[11],.var 12⟩,.call 20 (.ordinary (.c [.pos (.num 2)])) (.result 20),empty⟩
+#guard opList sameParent = some [.number 5,.flag 5]
+#guard sameParent.infer.map Report.row = some [5]
+#guard value (handleAll sameParent.run [readN 5 (-4),testN]) = some (.bit true)
+#guard value (handleAll sameParent.run [testN,readN 5 4]) = some (.bit false)
+#guard (sameParent.check [allow testN] (.only [])).isNone
+#guard (sameParent.check [allow testN,allow (readN 5 4)] (.only [])).isSome
+
+def unused : Block := {fn := requestId,body := .letVal 9 (.num 1) (.result 9)}
+#guard opList unused = some []
+#guard value unused.run = some (.num 1)
+def ignored : Block := {unused with body := .call 20 blank unused.body}
+#guard opList ignored = some [.number 5]
+#guard value ((readN 5 999).handle ignored.run) = some (.num 1)
+def malformed := {requestId with params :=
+  [⟨7,10,some (.ask (.number 5) (.bit false) 30 (.pure (.var 30))),.optional⟩]}
+#guard {unused with fn := malformed}.infer.isNone
+#guard {unused with fn := malformed, body := .call 20 supplied (.result 20)}.infer.isNone
+
+-- Only the closed procedure can reject an unresolved over-application.
+def over : Program :=
+  ⟨[amount.erase],[11],.var 11,.ordinary (.c [.pos (.num 1),.pos (.num 2)])⟩
+#guard over.solve.isNone
+#guard (LetCall.once over 20 (.num 4)).solve.isNone
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Safe.bind
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Safe.map
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Safe.all
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Op.holds
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Rhs.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Rhs.default_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Rhs.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.effects_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.effects_least
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.parents_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.effects_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Safe.weaken
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Field.select_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.capture_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.supports
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.start_typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.run_typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Along.bind
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Along.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Tree.Follows.bound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Rhs.along
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Field.along
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.capture_along
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.capture_trace
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.along
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.order_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.order_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.checks_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Call.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.models_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defaults.Use.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.save_aligned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.ctx_valid
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.frozen_valid
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.frozen_base
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.initial_aligned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.Instance.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Uses.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.run_typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.seed_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.declare_owned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.declare_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.generate_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.compiled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.owned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.instantiate
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.before_owns
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.before_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.join_owns
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.join_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.step_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Uses.owns
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Uses.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.Valid.bare
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.staged
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.lower_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Lambda.settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.before_settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.join_settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Uses.settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.no_wait
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.models_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.rejects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.scalar_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Uses.limit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.limit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.solved
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Poly.Block.failed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.wait_impossible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.solved
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.failed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.total
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.limit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.wait_impossible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.solved
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.failed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.total
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.LetCall.run_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.row_same
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.same_names
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.shape_same
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.events_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.same_effects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.least
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Path.then_inv
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Path.agrees
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.path_exists
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.tighten
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Bounded.pure
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Path.post
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Bounded.seq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.field_sub
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.trace_sub
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.invoke_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Real.extend
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.execute_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.run_typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.matches_op
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.pass
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.preserve
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.path
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Bounded.handle
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Bounded.stack
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Bounded.empty
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.declares_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.invokes_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.types_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.typing_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.models_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.failed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.safe_paths
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.handled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.returns
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.scalar
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.same_key
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.parent_permission
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.round_int
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.round_reply
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.marked_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.trace_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.different
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.compatible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.protected
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Arm.visible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.stack_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.machine_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.permits_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.conforms_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.under_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.checked
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.accepted
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.checked_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.checked_principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.checked_closed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.pure_events
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.pure_select
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.pure_capture
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.pure_invoke
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.pure_execute
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Joint.Block.conservative

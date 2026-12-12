@@ -97,7 +97,16 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectFromOmission EffectFromPacking EffectFromNamed \
   EffectFromClosure EffectFromResidual EffectFromCapture EffectFromScope \
   EffectFromSteps EffectFromContinue EffectFromFlow EffectFromInferred \
-  EffectFromLimit EffectFromReturn EffectFromOnce; do
+  EffectFromLimit EffectFromReturn EffectFromOnce \
+  EffectDefaultTree EffectDefaultSyntax EffectDefaultExpression EffectDefaultEffects \
+  EffectDefaultCapture EffectDefaultSafety EffectDefaultTrace EffectDefaultJudgment \
+  EffectDefaultPrincipal EffectPolySyntax EffectPolyRuntime EffectPolyDeclare \
+  EffectPolyCall EffectPolySequence EffectPolyCompile EffectPolyLower \
+  EffectPolySettled EffectPolyInfer EffectPolyTotal EffectJointClosed \
+  EffectJointShape EffectJointRows EffectJointTrace EffectJointBound \
+  EffectJointExecution EffectJointHandler EffectJointJudgment EffectJointPrincipal \
+  EffectJointSafety EffectJointOrigin EffectJointBridge EffectJointPolicy \
+  EffectJointContract EffectJointPure; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean

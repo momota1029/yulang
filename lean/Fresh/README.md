@@ -1,6 +1,6 @@
 # 型推論の核と effect の検証
 
-Draft · 2026-12-12。独立した断片の検証用モデル。言語仕様の追加決定は含まない。
+Draft · 2026-12-13。独立した断片の検証用モデル。言語仕様の追加決定は含まない。
 
 [式 §3](../../spec/03-expressions.md) のリテラルを種類に消去し、変数は単相環境への添字とする。
 ラムダは一引数で、適用、両腕を持つ if、単一フィールドの record と参照を任意に組み合わせられる。
@@ -10,6 +10,25 @@ Draft · 2026-12-12。独立した断片の検証用モデル。言語仕様の�
 
 普通の関数を handler 型として使う変換と、呼び出し元の effect を保護する仕組みは
 [effect の節](#普通の関数を-handler-型として使うときの-effect) にまとめる。
+[関数の多相な利用と既定値の effect](#関数の多相な利用と既定値の-effect) では、
+値制限、部分適用、record 合成、浅い handler を同じ型付けと実行に接続する。
+
+## 完全性を述べる範囲
+
+各節の完全性は、その節で定義した式と型判断についての主張である。例えば
+[`Joint.Block.principal`](EffectJointPrincipal.lean) は一つの関数の定義と使用列を入力にする。
+この定理を任意の Yulang プログラムに適用するには、少なくとも次の判断を同じ環境と
+型の割り当ての下で接続し、変換の前後で型付けが同値であることを示す必要がある。
+
+| 範囲 | 既存の証明 | `Joint.Block` との接続で残る点 |
+| --- | --- | --- |
+| 型区間と入れ子の let | [source_principal](IntervalLetContext.lean) | 未確定の外側の型変数を共有したまま、内側の関数の型変数だけを具体化する。 |
+| 再帰定義群と method | [SCC の主性](IntervalComponentInference.lean)、[再分割と主性](IntervalOnlineSolver.lean) | 直接の呼び出し先が未確定の間、一般化を保留し、後から判明した依存辺を反映する。 |
+| role と rank 2 | [role の署名](IntervalRoleSolver.lean)、[多相 field の使用](IntervalRankTwoUse.lean) | 辞書の選択と全称量化した field の検査を、関数の使用箇所で生成する制約に含める。 |
+| variant、case、catch | [arm の主性](EffectCasePrincipal.lean)、[開いた行](EffectOpenSolve.lean) | 既定値からの要求にも payload pattern と任意の arm 本体を使い、継続の型と残余行を求める。 |
+
+構文解析から各核への変換、各核が使う型の同一視と部分型関係の対応も別途必要である。
+テスト件数や個別定理の数から、言語全体で型付け可能な式の割合は求められない。
 
 ## 入力型を具体化した核
 
@@ -2036,6 +2055,99 @@ def shadowed : LetCall :=
 ここでも式は純粋で、関数の束縛は単相である。同じ関数の複数の使用箇所は入力の型を共有する。
 クロージャを引数として渡す高階の適用、使用ごとの多相な具体化、effect を伴う評価順の
 同値はこの節の対象外である。
+
+### 関数の多相な利用と既定値の effect
+
+[型 §4.7](../../spec/04-types.md) と [推論 §10.5](../../spec/10-inference-core.md) の
+値制限により、関数の定義は使用ごとに具体化できる。部分適用で計算した結果は共有する。
+例えば `ask::number` が整数を受け取り整数を返すとする。
+
+```yulang
+my f {x = ask::number 0} y = y
+my g = f({})
+my a = g true
+my h = f({})
+my b = h 2
+b + 1
+```
+
+`g` と `h` で別々に `y` の型が決まり、`b + 1` に型が付く。既定値は `g` と `h` の作成時に
+一度ずつ評価される。`h` の定義を削って `my b = g 2` に変えると、同じ引数型に対する
+`bool` と `int` の下界が結果にも届く。`b + 1` には整数が必要なので、型が付かない。
+異なる型の引数を渡しただけで直ちに矛盾するわけではない。
+
+#### 定義と使用箇所
+
+入力は [Joint.Function](EffectJointRows.lean) 一つと、[Poly.Uses](EffectPolySyntax.lean) による
+有限の束縛列である。`call` はその関数を直接呼び、`apply` は束縛済みの関数に一引数を渡す。
+`letVal` はスカラー式を評価し、`result` は指定した名前の値またはクロージャを返す。
+定義の捕捉環境には整数と真偽値を置ける。引数式は呼び出し側の環境、既定値と本体は
+定義側の環境を使う。
+
+- [Lambda.declare](EffectPolyDeclare.lean) は未使用でも定義を検査する。関数の定義だけでは
+  既定値を実行しない。[Uses.compile](EffectPolyCompile.lean) は直接呼び出すたびに
+  [仮引数と本体の制約を新しい節点で作る](EffectPolyCall.lean)。計算済みの関数を使うときは
+  保存した節点をたどる。[Block.lower_exact](EffectPolyLower.lean) は、これらの制約を一度に
+  解くときの全割り当てを、元の各使用箇所の型付けに対応させる。
+- [Rhs.Types](EffectDefaultExpression.lean) は既定値の要求に渡す値と、応答を束縛した後の式を
+  検査する。応答型は operation ごとに固定する。型推論用の式では、要求を payload の
+  整数検査と応答型の代表値に置き換える。この置換は [Checks](EffectDefaultJudgment.lean)
+  と同じ型制約を生む。実行には [要求と継続の木](EffectDefaultTree.lean) を使い、
+  代表値で実際の応答を代用しない。
+- [pattern §3b.3](../../spec/03b-patterns.md) の記述順に従い、先行する束縛を後続の
+  既定値から参照できる。[effects_exact](EffectDefaultEffects.lean) は、ある field が
+  欠ける入力が一つでもあれば、その既定値の要求を採る。[shape_same](EffectJointShape.lean)
+  は field の有無を型の節点番号によらず判定できることを示す。条件分岐で片方の枝が
+  必ず選ばれる場合も、静的には両枝を考慮する。
+
+#### 推論の保証
+
+[Joint.Block.Typing](EffectJointJudgment.lean) は既定値の式、各呼び出しの入力の形、引数と
+結果の型、必要な親の行を同時に検査する。この判断は推論の成功を前提としない。
+[Joint.Block.infer](EffectJointPrincipal.lean) は、成功すると型スキーム、残りの引数の数、
+起こりうる operation の列を返す。`Report.row` は列を親の集合に射影する。
+
+| 定理 | 保証 |
+| --- | --- |
+| `failed` | 拒否と、型グラフ・割り当て・結果型・残りの引数数・行の解が存在しないことが同値。 |
+| `models_exact` | 成功後、全節点の割り当てが相互部分型の意味でスキームの具体化と一致し、指定の行が推論行を含むことと、その割り当てによる型付けが同値。 |
+| `principal` | 任意の目標型・残りの引数数・親の行について、推論から得られることと、元の型付けから導けることが同値。目標のグラフを構造を保つ写像で解と同じグラフに移し、結果型から目標型への部分型関係を調べる。 |
+| [safe](EffectJointSafety.lean) | 推論に成功すると、型に合うどの応答を選んでも途中で失敗せず、各経路の結果が型の全具体化に適合する。クロージャでは、保存した環境と残りの関数型を表すグラフについても、同じ割り当てで整合性を示す。 |
+| [conservative](EffectJointPure.lean) | 純粋な既定値だけなら、推論結果は [純粋な多相版](EffectPolyTotal.lean) に空の列を添えたものと等しく、実行結果も一致する。 |
+
+この閉じた断片の本体はスカラー式である。[Program.limit](EffectFromLimit.lean) と
+[Poly.Block.limit](EffectPolyTotal.lean) は、型が付けば位置引数が仮引数の数を超えないことを示す。
+[閉じた式の判定](EffectJointClosed.lean) では未解決の過剰適用も拒否できる。外側から型の
+情報が届きうる開いた `Site` の保留規則は変えない。
+
+#### 浅い handler の残余と衛生性
+
+上の例では親の行は `[ask]` だが、`number` は二度現れる。
+[浅い handler](../../spec/05-effects.md) が一度再開してその結果を返すとき、
+二回目の要求は外側に届く。静的な上界には、この区別のために操作の順序と重複を残す。
+
+1. [Bounded](EffectJointTrace.lean) と [execute_safe](EffectJointExecution.lean) は
+   実際の各要求列が静的な列の部分列であることを示す。実行されなかった既定値の要求は
+   部分列から抜ける。
+2. [Bounded.handle](EffectJointHandler.lean) は、対象の operation を先頭から一回だけ
+   取り除いた列が残余の上界になることを示す。別の operation は同じ親でも残る。
+   この結果は payload 全体を受け、純粋な応答で一度だけ再開する arm に限る。
+3. [trace_exact](EffectJointOrigin.lean) と [Arm.compatible、protected、visible](EffectJointBridge.lean)
+   は、符号付きの境界を持つ既存の `Trace` との対応を示す。親が許可されていれば
+   捕捉と再開が一致し、隠れていればその handler を置いても元の要求の木は変わらない。
+4. [Block.check](EffectJointPolicy.lean) は各 arm の親に対する許可と、外へ残る具体的な
+   親に対する出力注釈を検査する。[checked_principal、checked_closed](EffectJointContract.lean)
+   は検査後の結果型と残余の上界を特徴付ける。出力に空行を指定して通れば、外に要求を出さず、
+   同じ値またはクロージャが両方の実行モデルで得られる。
+
+空行の検査には静的な上界を使う。例えば、record の両枝のうち一方だけが `x` を持ち、
+実行時には必ずその枝が選ばれる場合でも、他方で必要な既定値の要求が行に残りうる。
+したがって、ある実行で要求が外に出ないことから空行の検査の成功は導けない。
+
+この節では実引数と本体は純粋で、既定値からの要求は整数の payload と整数または真偽値の
+応答を持つ。未解決の effect 行、任意の handler 本体、多相な operation、高階の実引数、
+複数関数の再帰 SCC、method 解決、rank 2、一般の case はこの統合定理には含まれない。
+入力は名前解決後の核であり、parser からの変換は検証していない。
 
 ### 式からの行推論と SCC 一般化直前の検査
 
