@@ -26416,11 +26416,12 @@ theorem join_verdicts_exact {α : Type} (check : α → Option Bool) (ok : α �
         have yes : ok a := (sound a true h).mp rfl
         simpa [List.forall_mem_cons,yes] using ih v hit
 
-private def decideRows {n : Nat} (r : List (Bound (Fin n))) : Option Bool :=
+/-- A component is checked for existence alone; its original result is not required here. -/
+def decideComponentRows {n : Nat} (r : List (Bound (Fin n))) : Option Bool :=
   if r.isEmpty then some true else checkDirectWrittenOutputGraph ⟨n,r,.any⟩
 
 private theorem decide_rows_exact {n : Nat} (r : List (Bound (Fin n))) (v : Bool)
-    (hit : decideRows r = some v) :
+    (hit : decideComponentRows r = some v) :
     v = true ↔ SignedCut.RowsSatisfiable r := by
   cases r with
   | nil =>
@@ -26439,21 +26440,110 @@ private theorem decide_rows_exact {n : Nat} (r : List (Bound (Fin n))) (v : Bool
 def decideComponents (s : Scheme) : Option Bool :=
   let split := factorAll s.bounds
   if split.closed.all (checkGroundBound groundAssignment) then
-    joinVerdicts decideRows split.factors
+    joinVerdicts decideComponentRows split.factors
   else some false
 
 theorem decide_components_exact (s : Scheme) (v : Bool) (hit : decideComponents s = some v) :
     v = true ↔ ∃ t, s.Instance t := by
   change (if checkClosedRemainder s.bounds then
-      joinVerdicts decideRows (factorAll s.bounds).factors else some false) = some v at hit
+      joinVerdicts decideComponentRows (factorAll s.bounds).factors else some false) = some v at hit
   rw [← SignedCut.rows_satisfiable_exact s,factor_all_with_closed_decision]
   by_cases closed : checkClosedRemainder s.bounds = true
-  · have all : joinVerdicts decideRows (factorAll s.bounds).factors = some v := by
+  · have all : joinVerdicts decideComponentRows (factorAll s.bounds).factors = some v := by
       simpa [closed] using hit
-    simpa [closed] using join_verdicts_exact decideRows SignedCut.RowsSatisfiable decide_rows_exact _ _ all
+    simpa [closed] using join_verdicts_exact decideComponentRows SignedCut.RowsSatisfiable decide_rows_exact _ _ all
   · have same : false = v := by simpa [closed] using hit
     subst v
     simp [closed]
+
+
+theorem join_verdicts_false_iff {α : Type} (read : α → Option Bool) (inputs : List α) :
+    joinVerdicts read inputs = some false ↔ ∃ a ∈ inputs, read a = some false := by
+  induction inputs with
+  | nil => simp [joinVerdicts]
+  | cons a tail ih =>
+    cases h : read a with
+    | some b => cases b <;> simp [joinVerdicts,h,ih]
+    | none =>
+      cases rest : joinVerdicts read tail with
+      | none =>
+        have unavailable : ¬ ∃ a ∈ tail, read a = some false :=
+          fun yes => by
+            have bad := rest.symm.trans (ih.mpr yes)
+            cases bad
+        simp [joinVerdicts,h,rest,unavailable]
+      | some b =>
+        cases b with
+        | false =>
+          have found := ih.mp rest
+          simp [joinVerdicts,h,rest,found]
+        | true =>
+          have unavailable : ¬ ∃ a ∈ tail, read a = some false :=
+            fun yes => Bool.noConfusion (Option.some.inj (rest.symm.trans (ih.mpr yes)))
+          simp [joinVerdicts,h,rest,unavailable]
+
+theorem join_verdicts_true_iff {α : Type} (read : α → Option Bool) (inputs : List α) :
+    joinVerdicts read inputs = some true ↔ ∀ a ∈ inputs, read a = some true := by
+  induction inputs with
+  | nil => simp [joinVerdicts]
+  | cons a tail ih =>
+    cases h : read a with
+    | some b => cases b <;> simp [joinVerdicts,h,ih]
+    | none =>
+      cases rest : joinVerdicts read tail with
+      | none => simp [joinVerdicts,h,rest]
+      | some b => cases b <;> simp [joinVerdicts,h,rest]
+
+theorem join_verdicts_none_iff {α : Type} (read : α → Option Bool) (inputs : List α) :
+    joinVerdicts read inputs = none ↔
+      (∀ a ∈ inputs, read a ≠ some false) ∧ (∃ a ∈ inputs, read a = none) := by
+  constructor
+  · intro noAnswer
+    have noneFalse : ∀ a ∈ inputs, read a ≠ some false := by
+      intro a member certified
+      have negative := (join_verdicts_false_iff read inputs).mpr ⟨a,member,certified⟩
+      have absurd := noAnswer.symm.trans negative
+      cases absurd
+    refine ⟨noneFalse,?_⟩
+    by_cases unknown : ∃ a ∈ inputs, read a = none
+    · exact unknown
+    · have answers : ∀ a ∈ inputs, read a = some true := by
+        intro a member
+        cases h : read a with
+        | none => exact False.elim (unknown ⟨a,member,h⟩)
+        | some b =>
+          cases b with
+          | false => exact False.elim (noneFalse a member h)
+          | true => rfl
+      have positive := (join_verdicts_true_iff read inputs).mpr answers
+      have absurd := noAnswer.symm.trans positive
+      cases absurd
+  · rintro ⟨noFalse,a,member,abstain⟩
+    cases h : joinVerdicts read inputs with
+    | none => rfl
+    | some b =>
+      cases b with
+      | false =>
+        obtain ⟨j,mem,negative⟩ := (join_verdicts_false_iff read inputs).mp h
+        exact False.elim (noFalse j mem negative)
+      | true =>
+        have yes := (join_verdicts_true_iff read inputs).mp h a member
+        have absurd := abstain.symm.trans yes
+        cases absurd
+
+/-- A component scan abstains exactly if it encountered no certified
+contradiction and at least one component is still outside its scope. -/
+theorem decide_components_none_iff (s : Scheme) :
+    decideComponents s = none ↔
+      checkClosedRemainder s.bounds = true ∧
+      (∀ rows ∈ (factorAll s.bounds).factors, decideComponentRows rows ≠ some false) ∧
+        ∃ rows ∈ (factorAll s.bounds).factors, decideComponentRows rows = none := by
+  change (if checkClosedRemainder s.bounds then
+      joinVerdicts decideComponentRows (factorAll s.bounds).factors else some false) = none ↔ _
+  by_cases closed : checkClosedRemainder s.bounds = true
+  · simpa only [closed,ite_true,true_and] using
+      (join_verdicts_none_iff decideComponentRows (factorAll s.bounds).factors)
+  · simp [closed]
 
 end Yulang.Goal.ConstraintLanguage.ResidualComponents
 
@@ -26544,6 +26634,28 @@ theorem signed_written_grammar_decides (s : Scheme) (admitted : signedWrittenGra
   rw [check_written_output_graph_keeps_direct s b h]
   rfl
 
+/-- The residual obligation is not a fuel predicate. It describes exactly
+what remains when all the earlier exact readers abstain, after checking
+closed rows and looking for a component that proves impossibility. -/
+theorem check_written_output_graph_none_iff (s : Scheme) :
+    let p := prepareOutputDecision s
+    checkWrittenOutputGraph s = none ↔
+      readOutputNetwork p = none ∧ checkDirectWrittenOutputGraph s = none ∧
+      ResidualComponents.checkClosedRemainder p.bounds = true ∧
+      (∀ rows ∈ (ResidualComponents.factorAll p.bounds).factors,
+        ResidualComponents.decideComponentRows rows ≠ some false) ∧
+        ∃ rows ∈ (ResidualComponents.factorAll p.bounds).factors,
+          ResidualComponents.decideComponentRows rows = none := by
+  dsimp only
+  cases seen : readOutputNetwork (prepareOutputDecision s) with
+  | some ready => simp [checkWrittenOutputGraph,seen]
+  | none =>
+    rw [← ResidualComponents.decide_components_none_iff]
+    cases factor : ResidualComponents.decideComponents (prepareOutputDecision s) with
+    | none => simp [checkWrittenOutputGraph,checkDirectWrittenOutputGraph,seen,factor]
+    | some b => simp [checkWrittenOutputGraph,seen,factor]
+
+
 def checkWrittenOutputFibre (s : Scheme) (sel : Fin s.parameters → Bool)
     (base : Assignment s.parameters) : Option Bool :=
   checkWrittenOutputGraph (externallyFixed s sel base)
@@ -26568,4 +26680,5 @@ theorem check_written_output_fibre_exact (s : Scheme) (sel : Fin s.parameters �
 
 #print axioms ResidualComponents.decide_components_exact
 #print axioms check_written_output_graph_keeps_direct
+#print axioms check_written_output_graph_none_iff
 end Yulang.Goal.ConstraintLanguage
