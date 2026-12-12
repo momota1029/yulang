@@ -1,0 +1,63 @@
+C788 v2 exact-replay checkpoint: T40
+Commit: 619a3f4788eb71f311ac215e9c1b2fb4e0fffeae
+v2 tree: 4f4a43f792efa7d9bfee1ccc11c16a8e4ac98f31
+Goal/Impl.lean blob: e6a74a9ff564eb4b4d732666360a97d652d6815c
+Lean 4.35.0; all eight GitHub file blobs downloaded and matched. v1 untouched; remaining seven v2 blobs unchanged.
+Commands (inside goal-v2):
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+  lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+  lake env leanchecker --fresh Goal.Impl
+  separate strict trust=0 audit, public infer regression programs, and next-boundary regression
+  all listed exit codes: 0. No hosted CI or whole-repository build.
+
+--- build ---
+✔ [2/5] Built Goal.Spec (2.7s)
+✔ [4/5] Built Goal.Main (189ms)
+✔ [5/5] Built Goal.Smoke (2.1s)
+Build completed successfully (5 jobs).
+
+--- audit ---
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_identity_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.lambdaCandidate' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_writtenLambda_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.lambdaCandidate_written_value_recovers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'actually_infers_two_read_record' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.lambdaCandidateIn' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_lambdaCandidateIn_exact' depends on axioms: [propext, Quot.sound]
+'actual_captured_lambda_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_single_read_lambda_spine_exact' depends on axioms: [propext, Quot.sound]
+'actual_first_binder_exact' depends on axioms: [propext, Quot.sound]
+'actual_second_binder_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_read_path_exact' depends on axioms: [propext, Quot.sound]
+'actual_two_level_path_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_primitiveApplication_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'actual_unused_prefix_preserves_mixed_reads' depends on axioms: [propext, Quot.sound]
+
+--- runtime ---
+45 written nested/duplicate-field lambda shapes; exact read count, including depth 16 and width 64.
+two independent reads + 3 applications; 3 constant results and empty record; outer capture explicitly outside fragment.
+3 projection lambda packets, 2 actual valid record-width applications + 1 absent field, and a nested mix of direct and projected reads.
+2 exact applications of a two-field lambda, including disjoint requirements and absent-field rejection.
+Root capture: independent polymorphism, next actual call, correct second outer slot, absent outer slot.
+18 exact lambda-spine packet checks (up to depth 64), 6 deeper capture boundaries, and 3 public staged call chains.
+7 exact projection-chain packet checks up to depth 64, 2 public two-level calls, and a record with two overlapping paths.
+48 public discriminating nested-record calls at up to depth 32; original first-written lookup blocks a shadowed rescue.
+12 capture-free written-body prefix cases to 32 ignored binders and a checked two-call deep projection.
+
+--- previous ---
+150 public cases with 2–3 centres: directed chains, cycles, and reverse reachability; all five primitive values/caps.
+125 public two-successor cases: same centre must meet both reachable caps.
+128 nested variances, 2 arrow-polarity cases: the actual case gate propagates only the directed constraints, including both invariant crossings.
+25 actual nested application cases: a fixed invariant centre is carried to its next use.
+5 output-only interval controls: malformed ground, coupled and shadowed invalid, independent and bottom satisfiable.
+10 actual compound-cap case controls: single applied cap, joined records and equal-domain arrows; 1 unfused cap pair remains unknown and is accepted by fallback.
+12 record-width presentations in real case arms: missing field is a verified negative; shadowed fields do not replace first-written observations.
+18 open applied-head controls: the wrong resolved family or slot mode is a negative decision, not a missing reader.
+
+--- boundary ---
+'mixed_binders_typable' depends on axioms: [propext, Quot.sound]
+'mixed_binders_outside_current_entry' depends on axioms: [propext, Quot.sound]
