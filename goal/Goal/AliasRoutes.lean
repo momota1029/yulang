@@ -370,3 +370,112 @@ theorem certifiedLexical_retains_original (env : Env) (source : Expr) (s : Schem
 #print axioms certifiedLexical_eq
 
 end Yulang.Goal.AliasRoutes
+
+namespace Yulang.Goal.AliasRoutes
+
+private def rawSharedEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  prefer (SharedMono.runEligible env rhs body) (fun _ => MixedMono.runEligible env rhs body)
+
+/-- Select exactly the old sharing result, using the full finite-tree test
+for the actual composed packet rather than a depth-bounded witness retry. -/
+def sharedEligible (env : Env) (rhs : Scheme) : Expr → Option Scheme :=
+  ExtendedRewrite.run (rawSharedEligible env rhs) (arity env)
+
+theorem sharedEligible_eq (env : Env) (rhs : Scheme) (ready : FiniteTree.eligible rhs = true) :
+    sharedEligible env rhs = shared env rhs := by
+  have same : rawSharedEligible env rhs = rawShared env rhs := by
+    funext e
+    simp only [rawSharedEligible,rawShared,SharedMono.runEligible_eq _ _ _ ready,
+      MixedMono.runEligible_eq _ _ _ ready]
+  simp [sharedEligible,shared,same]
+
+theorem shared_eligible (env : Env) (rhs : Scheme) (body : Expr) (ready : FiniteTree.eligible rhs = true)
+    (out : Scheme) (hit : shared env rhs body = some out) : FiniteTree.eligible out = true := by
+  obtain ⟨target,_,got⟩ := ExtendedRewrite.shape _ _ _ _ hit
+  rcases prefer_shape _ _ _ got with old | mixed
+  · exact FiniteTree.shared_run_eligible env rhs target ready out old
+  · exact FiniteTree.mixed_shared_run_eligible env rhs target ready out mixed
+
+def boundedEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  prefer (retry (BoundedValueLet.runEligible env rhs) (arity env) body)
+    (fun _ => ExtendedRewrite.run (MixedMono.runBoundedEligible env rhs) (arity env) body)
+
+theorem boundedEligible_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : FiniteTree.eligible rhs = true) : boundedEligible env rhs body = bounded env rhs body := by
+  have old : BoundedValueLet.runEligible env rhs = BoundedValueLet.run env rhs :=
+    funext fun e => BoundedValueLet.runEligible_eq env rhs e ready
+  have mixed : MixedMono.runBoundedEligible env rhs = MixedMono.runBounded env rhs :=
+    funext fun e => MixedMono.runBoundedEligible_eq env rhs e ready
+  simp only [boundedEligible,bounded,old,mixed]
+
+theorem bounded_eligible (env : Env) (rhs : Scheme) (body : Expr) (ready : FiniteTree.eligible rhs = true)
+    (out : Scheme) (hit : bounded env rhs body = some out) : FiniteTree.eligible out = true := by
+  rcases prefer_shape _ _ _ hit with old | mixed
+  · rcases retry_shape _ _ _ _ old with original | ⟨target,_,copied⟩
+    · exact FiniteTree.bounded_value_run_eligible env rhs body ready out original
+    · exact FiniteTree.bounded_value_run_eligible env rhs target ready out copied
+  · obtain ⟨target,_,got⟩ := ExtendedRewrite.shape _ _ _ _ mixed
+    exact FiniteTree.mixed_bounded_run_eligible env rhs target ready out got
+
+private theorem lexical_packet_eligible (env : Env) (e : Expr) (out : Scheme)
+    (hit : LexicalWitness.run env e = some out) : FiniteTree.eligible out = true := by
+  rw [LexicalWitness.run_compile_exact] at hit
+  unfold LexicalWitness.runExact at hit
+  split at hit
+  · contradiction
+  · rename_i s made
+    split at hit
+    · cases hit
+      exact FiniteTree.lexical_eligible made
+    · contradiction
+
+private theorem mixed_lexical_packet_eligible (env : Env) (e : Expr) (out : Scheme)
+    (hit : MixedMono.runLexical env e = some out) : FiniteTree.eligible out = true := by
+  obtain ⟨p,found,rfl,_,_⟩ := MixedMono.runLexical_shape env e out hit
+  apply FiniteTree.mixed_eligible
+  rwa [MixedMono.lexicalEmission_original]
+
+theorem lexical_eligible (env : Env) (e : Expr) (out : Scheme)
+    (hit : certifiedLexical env e = some out) : FiniteTree.eligible out = true := by
+  rw [certifiedLexical_eq] at hit
+  obtain ⟨target,_,got⟩ := lexical_shape env e out hit
+  rcases prefer_shape _ _ _ got with direct | mixed
+  · exact lexical_packet_eligible env target out direct
+  · exact mixed_lexical_packet_eligible env target out mixed
+
+private def rawLexicalUncapped (env : Env) (term : Expr) : Option Scheme :=
+  prefer (LexicalWitness.runExact env term) (fun _ => MixedMono.runLexicalMemoized env term)
+
+private theorem rawLexicalUncapped_eq (env : Env) : rawLexicalUncapped env = rawLexical env := by
+  funext e
+  simp only [rawLexicalUncapped,rawLexical,LexicalWitness.run_compile_exact,MixedMono.runLexical_compile]
+
+/-- The same priorities as certifiedLexical, but only cap-free witness
+checkers appear in its executable definitions, including the retries. -/
+def certifiedLexicalUncapped (env : Env) (source : Expr) : Option Scheme :=
+  match source with
+  | .lam _ =>
+    match LexicalWitness.runExact env source with
+    | some result => some result
+    | none =>
+      match MixedMono.inspectLexical env source with
+      | .inferred result => some result
+      | .impossible => none
+      | .inconclusive => ExtendedRewrite.runWithFirst (rawLexicalUncapped env) env.locals.length source none
+  | _ => if directMixedCase source then
+      ExtendedRewrite.run (rawLexicalUncapped env) env.locals.length source
+    else LexicalWitness.runExact env source
+
+theorem certifiedLexicalUncapped_eq (env : Env) (source : Expr) :
+    certifiedLexicalUncapped env source = certifiedLexical env source := by
+  cases source <;>
+    simp only [certifiedLexicalUncapped,certifiedLexical,lexical,rawLexicalUncapped_eq,
+      LexicalWitness.run_compile_exact]
+
+#print axioms sharedEligible
+#print axioms boundedEligible
+#print axioms certifiedLexicalUncapped
+#print axioms sharedEligible_eq
+#print axioms boundedEligible_eq
+#print axioms certifiedLexicalUncapped_eq
+end Yulang.Goal.AliasRoutes

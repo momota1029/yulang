@@ -372,3 +372,125 @@ theorem run_covers (env : Env) (rhsExpr body : Expr) (rhs out : Scheme)
     _ out returned target ((loweredInScope env rhsExpr body inSource target).mp typed)
 
 end Yulang.Goal.BoundedValueLet
+
+namespace Yulang.Goal.FiniteTree
+open Yulang.Goal Yulang.Goal.Lexical Yulang.Goal.MixedMono
+
+theorem eligible_arm_join (fn arg : Scheme)
+    (hf : eligible fn = true) (ha : eligible arg = true) :
+    eligible (ClosedCase.join fn arg) = true := by
+  apply eligible_of_bounds
+  apply eligible_bounds_append
+  · exact eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ hf)
+  · exact eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ ha)
+
+theorem bounded_snapshot_eligible {n : Nat} (rhs : Scheme) (start : Nat)
+    (room : start+rhs.parameters≤n) (h : eligible rhs = true) :
+    eligibleBounds (boundedPacket rhs start room).bounds :=
+  eligible_bounds_renamed _ _ (eligible_bounds_of_scheme rhs h)
+
+theorem bounded_leaf_candidate_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (p : Packet (BoundedValueLet.size env rhs e))
+    (made : SharedMono.emitWith env (BoundedValueLet.bank env rhs)
+      (BoundedValueLet.reader rhs) 0 0 e = some p) :
+    eligible ⟨BoundedValueLet.size env rhs e,p.bounds,p.body⟩ = true := by
+  apply eligible_of_bounds
+  refine shared_emit_with_eligible _ _ _ ?_ _ _ _ _ made
+  intro i read got
+  obtain ⟨space,rfl⟩ := BoundedValueLet.reader_shape rhs i read got
+  exact bounded_snapshot_eligible rhs i space ready
+
+theorem bounded_leaf_run_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (out : Scheme) (hit : BoundedValueLet.runLeaf env rhs e = some out) :
+    eligible out = true := by
+  unfold BoundedValueLet.runLeaf at hit
+  split at hit
+  · contradiction
+  · rename_i p made
+    dsimp only at hit
+    split at hit
+    · cases hit
+      exact bounded_leaf_candidate_eligible env rhs e ready p made
+    · contradiction
+
+theorem default_tree_eligible (leaf : Expr → Option Scheme)
+    (ready : ∀ e out, leaf e = some out → eligible out = true) (source : Expr) :
+    ∀ out, DefaultCase.runTree leaf source = some out → eligible out = true := by
+  apply Expr.rec
+    (motive_1 := fun e => ∀ out, DefaultCase.runTree leaf e = some out → eligible out = true)
+    (motive_2 := fun _ => True)
+    (motive_3 := fun arms => ∀ out, DefaultCase.runTreeArms leaf arms = some out → eligible out = true)
+    (motive_4 := fun _ => True)
+    (motive_5 := fun arm => ∀ out, DefaultCase.runTree leaf arm.2 = some out → eligible out = true)
+    (t := source)
+  all_goals try (intros; exact True.intro)
+  case var => intro i; exact ready (.var i)
+  case lit => intro v; exact ready (.lit v)
+  case lam => intro b _; exact ready (.lam b)
+  case app => intro f e _ _; exact ready (.app f e)
+  case letE => intro a b _ _; exact ready (.letE a b)
+  case record => intro xs _; exact ready (.record xs)
+  case field => intro a k _; exact ready (.field a k)
+  case ctor => intro f t; exact ready (.ctor f t)
+  case caseE =>
+    intro src arms _ ih out found
+    by_cases flag : DefaultCase.nonemptyWildcards arms = true
+    · cases checked : DefaultCase.runTree leaf src with
+      | none => simp [DefaultCase.runTree,flag,checked] at found
+      | some _ => exact ih out (by simpa [DefaultCase.runTree,flag,checked] using found)
+    · exact ready _ _ (by simpa [DefaultCase.runTree,flag] using found)
+  case nil =>
+    intro result returned
+    cases returned
+    rfl
+  case cons =>
+    intro arm rest headIH tailIH out hit
+    rcases arm with ⟨pat,body⟩
+    cases head : DefaultCase.runTree leaf body with
+    | none => simp [DefaultCase.runTreeArms,head] at hit
+    | some a =>
+      cases tail : DefaultCase.runTreeArms leaf rest with
+      | none => simp [DefaultCase.runTreeArms,head,tail] at hit
+      | some b =>
+        have eq : ClosedCase.join a b = out := by simpa [DefaultCase.runTreeArms,head,tail] using hit
+        subst out
+        exact eligible_arm_join _ _ (headIH a head) (tailIH b tail)
+  case mk => intro _ _ ih; exact ih
+
+theorem bounded_value_run_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (out : Scheme) (hit : BoundedValueLet.run env rhs e = some out) :
+    eligible out = true := by
+  unfold BoundedValueLet.run at hit
+  exact default_tree_eligible _ (fun b s got => bounded_leaf_run_eligible env rhs b ready s got) _ _ hit
+end Yulang.Goal.FiniteTree
+
+namespace Yulang.Goal.BoundedValueLet
+open Lexical
+
+def runLeafEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  match SharedMono.emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
+  | none => none
+  | some pack =>
+    let result : Scheme := ⟨size env rhs body,pack.bounds,pack.body⟩
+    if pack.needs.isEmpty && LexicalWitness.decideEmitted result then some result else none
+
+theorem runLeafEligible_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : FiniteTree.eligible rhs = true) :
+    runLeafEligible env rhs body = runLeaf env rhs body := by
+  cases made : SharedMono.emitWith (n := size env rhs body) env (bank env rhs) (reader rhs) 0 0 body with
+  | none => simp [runLeafEligible,runLeaf,made]
+  | some packet =>
+    have good := FiniteTree.bounded_leaf_candidate_eligible env rhs body ready packet made
+    simp [runLeafEligible,runLeaf,made,LexicalWitness.decide_emitted_eq_witness _ good]
+
+def runEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  DefaultCase.runTree (runLeafEligible env rhs) (lowerLeading (env.locals.length+1) body)
+
+theorem runEligible_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : FiniteTree.eligible rhs = true) :
+    runEligible env rhs body = run env rhs body := by
+  have same : runLeafEligible env rhs = runLeaf env rhs := funext fun e =>
+    runLeafEligible_eq env rhs e ready
+  simp [runEligible,run,same]
+
+end Yulang.Goal.BoundedValueLet

@@ -341,3 +341,70 @@ theorem run_sound (env : Env) (rhs : Scheme) (body : Expr) (result : Scheme)
 
 end Yulang.Goal.SharedMono
 
+
+namespace Yulang.Goal.FiniteTree
+open Yulang.Goal Yulang.Goal.Lexical Lowering
+set_option maxHeartbeats 3000000
+
+/-- Every checked reader snapshot can be used repeatedly without adding a
+non-simple subtype target. This statement is independent of witness checks. -/
+theorem shared_emit_with_eligible {n : Nat} (env : Env) (bank : Nat)
+    (readSlot : Nat → Option (Packet n))
+    (readGood : ∀ start packet, readSlot start = some packet → eligibleBounds packet.bounds)
+    (depth start : Nat) (source : Expr) :
+    ∀ out, SharedMono.emitWith env bank readSlot depth start source = some out →
+      eligibleBounds out.bounds := by
+  induction depth, start, source using SharedMono.emitWith.induct env bank readSlot
+    (motive_2 := fun depth start fields =>
+      ∀ out, SharedMono.emitRowsWith env bank readSlot depth start fields = some out →
+        eligibleBounds out.bounds)
+  all_goals
+    first
+    | rw [SharedMono.emitWith]
+    | (rename_i out made; revert out; rw [SharedMono.emitRowsWith])
+    simp_all [Option.map_eq_some_iff, eligibleBounds, call, projection,
+      RowPacket.asValue, rowNil, rowCons, simple, simpleFields]
+  all_goals grind
+
+theorem shared_candidate_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (p : Packet (SharedMono.count env rhs e))
+    (made : SharedMono.emit env (Intro.signatureCapacity env.locals)
+      (SharedMono.anchor env rhs e) rhs.parameters e = some p) :
+    eligible (SharedMono.build env rhs e p) = true := by
+  apply eligible_of_bounds
+  apply eligible_bounds_append
+  · exact eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ ready)
+  · refine shared_emit_with_eligible _ _ _ ?_ _ _ _ _ made
+    intro i q read
+    cases (Option.some.inj read)
+    rfl
+
+theorem shared_run_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (out : Scheme) (hit : SharedMono.run env rhs e = some out) :
+    eligible out = true := by
+  obtain ⟨p,made,rfl,_,_⟩ := SharedMono.run_shape env rhs e out hit
+  exact shared_candidate_eligible env rhs e ready p made
+end Yulang.Goal.FiniteTree
+
+namespace Yulang.Goal.SharedMono
+open Lexical
+
+/-- Executable witness filtering on an eligible inherited scheme. -/
+def runEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  match emit env (Intro.signatureCapacity env.locals) (anchor env rhs body) rhs.parameters body with
+  | none => none
+  | some packet =>
+    let result := build env rhs body packet
+    if packet.needs.isEmpty && LexicalWitness.decideEmitted result then some result else none
+
+theorem runEligible_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : FiniteTree.eligible rhs = true) :
+    runEligible env rhs body = run env rhs body := by
+  cases made : emit env (Intro.signatureCapacity env.locals)
+      (anchor env rhs body) rhs.parameters body with
+  | none => simp [runEligible,run,made]
+  | some packet =>
+    have good := FiniteTree.shared_candidate_eligible env rhs body ready packet made
+    simp [runEligible,run,made,LexicalWitness.decide_emitted_eq_witness _ good]
+
+end Yulang.Goal.SharedMono

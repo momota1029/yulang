@@ -1835,7 +1835,7 @@ open Yulang.Goal Yulang.Goal.Lexical Yulang.Goal.MixedMono
 set_option maxHeartbeats 3000000
 variable {n : Nat}
 
-private def safe (fs : List (Frame n)) : Prop := ∀ s, .bounded s ∉ fs
+private def safe (fs : List (Frame n)) : Prop := ∀ s, .bounded s ∈ fs → eligibleBounds s.bounds
 
 private theorem safe_push {fs : List (Frame n)} (h : safe fs) : safe (pushInput fs) := by
   intro s k
@@ -1860,10 +1860,13 @@ private theorem mixed (env : Env) (bank : Nat) (fs : List (Frame n)) (i : Nat) (
       ∀ p, emitArms env bank fs mode src i xs = some p → eligibleBounds p.bounds)
     (motive_3 := fun fs i xs => safe fs →
       ∀ p, emitRows env bank fs i xs = some p → eligibleBounds p.bounds)
-  -- 空から到達しない bounded だけが外部の制約をそのまま持ち込める。
-  case case7 fs _ _ s picked _ =>
-    intro hf
-    exact False.elim (hf s (List.mem_of_getElem? picked))
+  -- 埋め込んだ値の行を読み直すとき、右辺の形は添字変更で保存される。
+  case case7 fs i start rhs picked room =>
+    intro ready out made
+    rw [MixedMono.emit] at made
+    simp only [picked,dite_eq_left room,Option.some.injEq] at made
+    subst out
+    exact eligible_bounds_renamed _ _ (ready rhs (List.mem_of_getElem? picked))
   case case14 fs _ _ ih =>
     intro hf
     rw [MixedMono.emit]
@@ -1874,7 +1877,8 @@ private theorem mixed (env : Env) (bank : Nat) (fs : List (Frame n)) (i : Nat) (
     rw [MixedMono.emit]
     simp only [hv,ite_true,got]
     apply ih
-    rcases valueFrame_shape _ _ _ _ _ got with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> simp [safe,hf _]
+    rcases valueFrame_shape _ _ _ _ _ got with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;>
+      simpa [safe] using hf
   -- 一般の case は検査対象と枝を合わせ、列挙型なら名目型への行を加える。
   case case32 fs i lhs arms a b ih it =>
     intro hf p got
@@ -1909,6 +1913,7 @@ private theorem mixed (env : Env) (bank : Nat) (fs : List (Frame n)) (i : Nat) (
       joinLet,Yulang.Goal.FiniteTree.Lowering.simple,Yulang.Goal.FiniteTree.Lowering.simpleFields,safe, -List.all_eq_true]
   all_goals grind
 
+
 /-- 空のフレーム列から混合発行が返す全パケットは、要求の回収前から条件を満たす。 -/
 theorem mixed_eligible {env : Env} {e : Expr} {p : Packet (bodyWidth env e)}
     (h : (lexicalEmission env e).result = some p) :
@@ -1916,7 +1921,44 @@ theorem mixed_eligible {env : Env} {e : Expr} {p : Packet (bodyWidth env e)}
   rw [lexicalEmission_original] at h
   exact eligible_of_bounds (mixed _ _ _ _ _ (by simp [safe]) p h)
 
+/-- Independently of witness decisions, bounded re-emission only copies
+the eligible scheme's old rows and adds eligible new ones. -/
+theorem mixed_bounded_eligible {env : Env} {rhs : Scheme} {e : Expr}
+    {p : Packet (boundedWidth env rhs e)}
+    (ready : eligible rhs = true)
+    (made : emitBounded env rhs e = some p) :
+    eligible ⟨boundedWidth env rhs e,p.bounds,p.body⟩ = true := by
+  apply eligible_of_bounds
+  apply mixed _ _ _ _ _ _ _ made
+  intro s stored
+  have same : s = rhs := by simpa using stored
+  subst s
+  exact eligible_bounds_of_scheme _ ready
+
+theorem mixed_shared_candidate_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (p : Packet (MixedMono.count env rhs e))
+    (made : MixedMono.emit env (MixedMono.bank env e)
+      [.mono (MixedMono.anchor env rhs e)] rhs.parameters e = some p) :
+    eligible (MixedMono.build env rhs e p) = true := by
+  apply eligible_of_bounds
+  apply eligible_bounds_append
+  · exact eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ ready)
+  · exact mixed _ _ _ _ _ (by simp [safe]) p made
+
+theorem mixed_shared_run_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (out : Scheme) (hit : MixedMono.run env rhs e = some out) :
+    eligible out = true := by
+  obtain ⟨p,made,rfl,_,_⟩ := MixedMono.run_shape env rhs e out hit
+  exact mixed_shared_candidate_eligible env rhs e ready p made
+
+theorem mixed_bounded_run_eligible (env : Env) (rhs : Scheme) (e : Expr)
+    (ready : eligible rhs = true) (out : Scheme) (hit : MixedMono.runBounded env rhs e = some out) :
+    eligible out = true := by
+  obtain ⟨p,made,rfl,_,_⟩ := MixedMono.runBounded_shape env rhs e out hit
+  exact mixed_bounded_eligible ready made
+
 #print axioms mixed_eligible
+#print axioms mixed_bounded_eligible
 end Yulang.Goal.FiniteTree
 
 namespace Yulang.Goal.MixedMono
@@ -1945,5 +1987,40 @@ The cached executable checks its eligible packet without a legacy retry. -/
 
 #print axioms runLexicalMemoized
 #print axioms runLexical_compile
+
+end Yulang.Goal.MixedMono
+
+namespace Yulang.Goal.MixedMono
+open Lexical
+
+def runEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  match emit env (bank env body) [.mono (anchor env rhs body)] rhs.parameters body with
+  | none => none
+  | some pack =>
+    let result := build env rhs body pack
+    if pack.needs.isEmpty && LexicalWitness.decideEmitted result then some result else none
+
+theorem runEligible_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : FiniteTree.eligible rhs = true) :
+    runEligible env rhs body = run env rhs body := by
+  cases made : emit env (bank env body) [.mono (anchor env rhs body)] rhs.parameters body with
+  | none => simp [runEligible,run,made]
+  | some packet =>
+    have good := FiniteTree.mixed_shared_candidate_eligible env rhs body ready packet made
+    simp [runEligible,run,made,LexicalWitness.decide_emitted_eq_witness _ good]
+
+def runBoundedEligible (env : Env) (rhs : Scheme) (body : Expr) : Option Scheme :=
+  (emitBounded env rhs body).bind fun pack =>
+    let s : Scheme := ⟨boundedWidth env rhs body,pack.bounds,pack.body⟩
+    if pack.needs.isEmpty && LexicalWitness.decideEmitted s then some s else none
+
+theorem runBoundedEligible_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : FiniteTree.eligible rhs = true) :
+    runBoundedEligible env rhs body = runBounded env rhs body := by
+  cases made : emitBounded env rhs body with
+  | none => simp [runBoundedEligible,runBounded,made]
+  | some packet =>
+    have good := FiniteTree.mixed_bounded_eligible ready made
+    simp [runBoundedEligible,runBounded,made,LexicalWitness.decide_emitted_eq_witness _ good]
 
 end Yulang.Goal.MixedMono

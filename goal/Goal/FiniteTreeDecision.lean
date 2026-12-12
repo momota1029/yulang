@@ -1,5 +1,6 @@
 import Goal.FiniteTreeSaturation
 import Goal.Spec
+import Goal.Apply
 
 set_option warningAsError true
 
@@ -2717,4 +2718,65 @@ theorem eligible_of_bounds {s : Scheme} (h : eligibleBounds s.bounds) : eligible
   cases b <;> exact k
 
 
+end Yulang.Goal.FiniteTree
+
+namespace Yulang.Goal.FiniteTree
+open Lowering
+set_option autoImplicit false
+
+/-- Reindexing the slots of a constraint is not a change of its target syntax. -/
+theorem simple_rename {n m : Nat} (f : Fin n → Fin m) {p : Polarity} (t : Ty (Fin n) p) :
+    simple (t.subst (fun _ i => .param (f i))) = simple t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => simple (t.subst (fun _ i => .param (f i))) = simple t)
+    (motive_2 := fun _ r => simpleFields (r.subst (fun _ i => .param (f i))) = simpleFields r)
+    (t:=t)
+  all_goals intros <;> simp_all [Ty.subst,RecordTy.subst,simple,simpleFields]
+
+private def rowOK {n : Nat} : Bound (Fin n) → Bool
+  | .subtype _ q => simple q
+  | .accepts _ _ => true
+
+private theorem eligible_eq_all (s : Scheme) : eligible s = s.bounds.all rowOK := by
+  unfold eligible
+  congr 1
+  funext b
+  cases b <;> rfl
+
+private theorem rowOK_spec {n : Nat} (xs : List (Bound (Fin n))) :
+    eligibleBounds xs ↔ xs.all rowOK = true := by
+  unfold eligibleBounds
+  constructor <;> intro all <;> apply List.all_eq_true.mpr <;> intro row used
+  all_goals
+    have checked := List.all_eq_true.mp all row used
+    cases row <;> exact checked
+
+private theorem row_ok_renamed {n m : Nat} (f : Fin n → Fin m) (b : Bound (Fin n)) :
+    rowOK (Apply.mapBound f b) = rowOK b := by
+  cases b with
+  | subtype l r => exact simple_rename f r
+  | accepts l r => rfl
+
+theorem eligible_bounds_map {n m : Nat} (f : Fin n → Fin m) (xs : List (Bound (Fin n))) :
+    (xs.map (Apply.mapBound f)).all rowOK = xs.all rowOK := by
+  induction xs with
+  | nil => rfl
+  | cons h t ih =>
+    change (rowOK (Apply.mapBound f h) && (t.map (Apply.mapBound f)).all rowOK) =
+      (rowOK h && t.all rowOK)
+    rw [row_ok_renamed,ih]
+
+theorem eligible_bounds_of_scheme (s : Scheme) (h : eligible s = true) :
+    eligibleBounds s.bounds := by
+  exact (rowOK_spec _).mpr (by simpa only [eligible_eq_all] using h)
+
+theorem eligible_bounds_renamed {n m : Nat} (f : Fin n → Fin m) (bs : List (Bound (Fin n)))
+    (h : eligibleBounds bs) : eligibleBounds (bs.map (Apply.mapBound f)) := by
+  rw [rowOK_spec,eligible_bounds_map]
+  exact (rowOK_spec _).mp h
+
+theorem eligible_bounds_append {n : Nat} (a b : List (Bound (Fin n)))
+    (left : eligibleBounds a) (right : eligibleBounds b) : eligibleBounds (a ++ b) := by
+  unfold eligibleBounds at *
+  simp [List.all_append,left,right]
 end Yulang.Goal.FiniteTree
