@@ -1,0 +1,516 @@
+C777 verification | Dec12 UTC | Lean 4.35.0
+
+Publication is only momota1029/yulang work/dots-main, non-force and read back.
+Start integration/m1-final 04bdf5cfff5d03c7a19de853b2e3698b2e362061.
+At T30 the integration head became 3369a51c7491a59c5274e6fe7bfe96ba1ae326f3.
+Exact ancestry/compare: +1 commit, three added files under notes/design/supervisor-audit-2026-12-12-c776/;
+nothing changed under goal/ or in standing instructions/inbox. The independent supervisor audit
+is of the early stage and is not independent validation of final runtime changes.
+Standing 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb.
+Active inbox 9e6f7fecade031fda99588383e1dc31f355dd6fc I-148–I-153, no STOP.
+
+T0 4797972280deea8c6be538b01fd308061c2282e0.
+T10 499db0d936abebf91535cb6302268f71d83dae46.
+A principal proof publication a81fcf80b617d0756755eb0620ac3ccadd59de3e
+  Work goal 1e35c5bd1bf4b4b15a41b5244717ce116c99592a.
+  FiniteTypeSyntax b255385a110b21026dbc67d0094c0b58a359a2db,
+  ApplyPrincipal 90391ac7991c562ffd4b98cd8eea72b7f2c25cd4.
+  106 jobs/direct strict both/strict usage and theorem audits/all fixed shards/numeric pass.
+T20 0ad5b472b1eb19c4b92412946fc91cd48988fdfb.
+ABD proof publication 8241008444d3f298050bacc8f1eb1d36690d1cb2
+  Work goal 0bc465979c7f37345e912c48089fbe9dee722f82.
+  FiniteTypeSyntax 0c2d0c1615df04f8e6baf2ed6c5b44234c32b2ac. App unchanged from A.
+  106 jobs/direct strict FTS/closed source fibre, erased-relay and rank-growth kernel tests/fixed shards pass.
+  AB parallel attempts did not pass (one Lean process 137, other direct timeout 124);
+  serial ABD build and direct strict rebuilt the actual published proof tree successfully.
+T30 heartbeat 511b44b2206d13bc417fb5ea62abb15bb9d296ad at 01:01:04 UTC after the note-only integration move was checked.
+ABDEF final source publication b422e4eaa5240daa92fd41710d122e16a6fa8edd
+  Work goal d66e13d82d8e26c12e4389ce0d614625df5807fa.
+  FiniteTypeSyntax ff6fe6ada7d8cf857c31009a36f02bd110b99228, App 90391ac7991c562ffd4b98cd8eea72b7f2c25cd4.
+  Latest remote overlay 175 work blobs + 8 integration-only blobs: 183/183 exact locally.
+  Sorted Git object-and-path manifest SHA256 4e1c79e973bd959d96db64cfeee13ffe1d2b957cd71e94d29644bad18556123e.
+  ABDEF first two builds had local elaboration/linter errors, then corrected and fully rebuilt.
+  First ABDEF shard run was interrupted by the executor turn transition; none of that partial output is used.
+  Fresh exact final sharded run and strict validation receipts exit 0.
+
+Frozen SHA256:
+  Goal/Spec.lean    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  lakefile.toml     f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+  Goal/Impl.lean    7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+  Only original proof-term sorry at Goal/Main.lean:11. No new sorry/admit/native_decide/axiom.
+  Exactly two existing Lean modules touched. Public implementation calls a changed common preparation stage.
+
+Commands, final source:
+  cd goal
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal  -> 106 jobs, exit 0
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/FiniteTypeSyntax.lean -> exit 0
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/ApplyPrincipal.lean -> exit 0
+  Same strict command for imported audit and proof fixtures below. Module-only validation, no full
+  repository verify-lean.sh/CI and no Yulang2 execution. Axioms on new conclusions limited to
+  propext, Classical.choice, Quot.sound. Existing main contains sorryAx; Impl.infer does not.
+
+Fixed replay:
+  Exact snapshot instructions: C759–C760 replacement input corpus and combined C775 runner.
+  Input JSON SHA256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38.
+  Combined replay Lean script SHA256 a8f9fa5048e11da7c94ba12c2d32979d193b212dea8cb8c33ca4eaf22bb197ea.
+  Final independent shards exit 0, sizes 600+600+600+600+418.
+  Diagnostic SHA256 f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3.
+  Exact returned schemes SHA256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4.
+  Nonemission SHA256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d.
+  Exact comparison against C776: 2,818 status/diagnostic rows, 2,818 exact return rows, 198 markers, no differences.
+  Public yes/no 1094/1724; emitted common false 1526, emitted common none 0, no emission 198.
+  No new actual public acceptance in either these fixed rows or the separate composed control panel.
+
+Composed control (DEPTH 1..4, widths 1..2, four forms below; runtime observation):
+  Both versions emitted all 32 and public accepted all 32.
+  Baseline C776 common true 14, common none 18. ABDEF common true 32, none 0.
+  Baseline restricted output SHA256 d9bf707873460541a7aad72594de692af828cee611a181b7116ad3929b638789.
+  Final output SHA256 ca2fac1495a37884bb9b5f1f306c8a970e86a0c1d7e176dde8a9617d5c02a68a.
+  Baseline extended run timed out; only its first 32 complete rows were paired (do not extrapolate).
+  The final minimal depth-2 computed let is independently kernel checked for emitted packet,
+  positive common verdict, inspect returning the common branch, declared type and actual principal.
+  The separate authored packet with two never-input arrows gained a positive common verdict
+  with a kernel-proved exact reduced row list and an explicit coherent model, not a public-source count.
+
+Other scoped tests:
+  Deep negative C771 control rerun on final exact source: commonRaw some false, actual public false.
+  Supervisor's own 14 test assertions (Probe.lean Git 8990b4d54f9dda8f64b483e56a55925aade30cbd) replayed on
+  final with strict Lean; all eight expected negatives and six expected positives as specified.
+  Authored relay-depth checks: 27 finite cases up to depth 96 exercise actual repeated primitive.
+  Concrete rank boundary: an ordinary cut at a different identifier changes a retained output
+  target from a parameter to a record and increases that target's node count. Kernel checked,
+  not an actual-syntax rejection. This is why the local measure is not used as a global rank.
+
+Numeric audit:
+  lake env lean -j 1 --trust=0 -DwarningAsError=true ../notes/handoff/dots-cycle-773-numeric-audit.lean > raw.tsv
+  awk -F '\t' '$1=="NAT"{n[$7]++} END{for(k in n)print k,n[k]}' raw.tsv
+  Raw final c98fc7a5fec3c60ef5f1192d5a3edda25c5586351aabfb9f9e9ab1ea18bddf68.
+  Grouped ledger 7086f881e674d57bc2f44ab8ad12f5f38ade055ae5e76b38eba763116f46f813.
+  Reachable Goal constants 3919, definitions 3177, literals 23850: a462, b23380, c8.
+  Compared with C776, +15 reachable definitions incl. generated matches, none removed.
+  All new source sites audited: structural recursion using remaining candidates or measured written targets.
+  c8 still corresponds to GroundHorizon.uncertifiedDepths, one reviewed semantic site. The category is
+  source-reviewed, not a proof of detecting all possible semantic incompleteness by counting literals.
+
+T40 heartbeat 5894043f1341166072a6c710bafe9481b19e8c1b at 01:10:00 UTC; goal tree unchanged.
+T50 is the terminal publication; it carries the completed heartbeat and these two handoff notes plus ledger.
+
+Additional research controls (independent of I-150):
+  The width-one computed-let chain is declaratively typable at every positive nested call depth
+  (Lean proof below). Actual runtime probes at depths 8,16,32,64 all emitted/read/decided yes and
+  public accepted; log digest d45bab94f8517c208bdb56fe33f73838ee63b6eb55d29e8ad84493bb4f4a7a.
+  The concrete depth-8 and depth-16 actual returned schemes were also proved principal in strict
+  Lean, with the same all-depth declarative typing. The optional direct kernel Boolean reduction for depth 64
+  hit its wall limit 124; its ordinary executable checks passed. This positive suite is distinct
+  from the negative C771 depth-64 signature-mismatch source.
+  Exploratory (not fixed data nor an exhaustive typing theorem): 909 generated local lambda programs,
+  900 MixedMono emits, and another 1,163 programs with wildcard/bind cases and value lets,
+  981 MixedMono emits. All public ok and none of the emitted controls had common none.
+  Methods enumerated bounded depths 2–5 and capped example sizes. This does not rule out unread
+  emitted shapes outside those panels. The next obligation remains general emitted-language coverage.
+
+--- Strict imported final public proof/implementation audit: actual output ---
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.implemented_returns_are_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.fixed_statement_reduces_to_actual_completeness' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_called_projected_data_arrow' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_fibre_exact' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_in_context' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_instance_exact' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_relay_shape' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.eliminate_call_output_port_decreases_targets' depends on axioms: [propext,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.SignedCut.return_relay_trace_terminates' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.prepare_output_decision_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.check_written_output_graph_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+--- Depth-64 previous negative control: actual final outputs ---
+CASE,64,false,common
+BEGIN,emit
+RESULT,emit,some (7, 4)
+MS,emit,1
+BEGIN,commonRaw
+RESULT,commonRaw,some false
+MS,commonRaw,348
+CASE,64,false,public
+BEGIN,emit
+RESULT,emit,some (7, 4)
+MS,emit,1
+BEGIN,public
+RESULT,public,false
+MS,public,865
+
+--- Final paired actual composed panel 32: actual output ---
+1,1,0,orig=some (true, some true, some true),public=true
+1,1,1,orig=some (true, some true, some true),public=true
+1,1,2,orig=some (true, some true, some true),public=true
+1,1,3,orig=some (true, some true, some true),public=true
+1,2,0,orig=some (true, some true, some true),public=true
+1,2,1,orig=some (true, some true, some true),public=true
+1,2,2,orig=some (true, some true, some true),public=true
+1,2,3,orig=some (true, some true, some true),public=true
+2,1,0,orig=some (true, some true, some true),public=true
+2,1,1,orig=some (true, some true, some true),public=true
+2,1,2,orig=some (true, some true, some true),public=true
+2,1,3,orig=some (true, some true, some true),public=true
+2,2,0,orig=some (true, some true, some true),public=true
+2,2,1,orig=some (true, some true, some true),public=true
+2,2,2,orig=some (true, some true, some true),public=true
+2,2,3,orig=some (true, some true, some true),public=true
+3,1,0,orig=some (true, some true, some true),public=true
+3,1,1,orig=some (true, some true, some true),public=true
+3,1,2,orig=some (true, some true, some true),public=true
+3,1,3,orig=some (true, some true, some true),public=true
+3,2,0,orig=some (true, some true, some true),public=true
+3,2,1,orig=some (true, some true, some true),public=true
+3,2,2,orig=some (true, some true, some true),public=true
+3,2,3,orig=some (true, some true, some true),public=true
+4,1,0,orig=some (true, some true, some true),public=true
+4,1,1,orig=some (true, some true, some true),public=true
+4,1,2,orig=some (true, some true, some true),public=true
+4,1,3,orig=some (true, some true, some true),public=true
+4,2,0,orig=some (true, some true, some true),public=true
+4,2,1,orig=some (true, some true, some true),public=true
+4,2,2,orig=some (true, some true, some true),public=true
+4,2,3,orig=some (true, some true, some true),public=true
+
+--- Reproducible source controls (separate Lean files; each strictly checked) ---
+Run each independent block from goal/ using lake env lean -j 1 --trust=0 -DwarningAsError=true FILE
+
+--- A genuine computed let whose common result is now positive ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 12000
+set_option maxHeartbeats 16000000
+open Yulang.Goal
+open Yulang.Goal.ConstraintLanguage
+
+namespace Yulang.Goal.C777ActualDoubleComputedRelay
+
+abbrev env : Env := ⟨[],[]⟩
+abbrev outer : List Binding := [.parameter .any]
+abbrev one : RecordTy Empty .producer := .cons 0 .int .nil
+abbrev ret : MonoTy := .record one
+abbrev second : MonoTy := .arrow .int ret
+abbrev sig : MonoTy := .arrow .any second
+abbrev mirror : Demand := PolarView.demandView sig
+
+def dataBody : Expr := .record [(0,.var 0)]
+def inner : Expr := .lam (.lam dataBody)
+def computed : Expr := .app (.lam (.var 0)) inner
+def zero : Expr := .lit (.int 0)
+def continuation : Expr := .app (.app (.var 0) zero) zero
+def body : Expr := .letE computed continuation
+def source : Expr := .lam body
+
+theorem declarative : Typing env source (.arrow .any ret) := by
+  have get : LocalTyping [] (.parameter .int::.parameter .any::outer) (.var 0) (.int : MonoTy) :=
+    .var rfl (.parameter (PolarView.demandView_guarantees .int))
+  have value : LocalTyping [] outer inner sig := .lam (.lam (.record (.cons get .nil)))
+  have identity : LocalTyping [] outer (.lam (.var 0)) (.arrow mirror sig : MonoTy) :=
+    .lam (.var rfl (.parameter (PolarView.demandView_guarantees sig)))
+  have sameInt : Accepts CastTable.empty (.int : MonoTy) (.int : Demand) := by
+    intro k q h
+    cases k <;> cases q <;> exact h
+  have shape : Accepts CastTable.empty ret (.record (.cons 0 .int .nil)) := by
+    apply (RecordOrder.record_acceptance _ _ _).mpr
+    intro l d seen
+    by_cases h : 0 = l
+    · subst l
+      have isInt : d = (.int : Demand) := (Option.some.inj seen).symm
+      subst d
+      exact ⟨.int,rfl,sameInt⟩
+    · simp [CastExtension.fieldAt,h] at seen
+  have secondFits : Accepts CastTable.empty second (PolarView.demandView second) :=
+    FunctionOrder.arrow_accepts_intro _ _ _ _ _ sameInt shape
+  have signatureFits : Accepts CastTable.empty sig mirror :=
+    FunctionOrder.arrow_accepts_intro _ _ _ _ _ (FunctionOrder.acceptsAny _ _) secondFits
+  have made : LocalTyping [] outer computed sig := .app identity (.check value signatureFits)
+  have picked : LocalTyping [] (.mono sig::outer) (.var 0) sig := .var rfl .mono
+  have semi : LocalTyping [] (.mono sig::outer) (.app (.var 0) zero) second :=
+    .app picked (.check .lit (FunctionOrder.acceptsAny _ _))
+  have applied : LocalTyping [] (.mono sig::outer) continuation ret :=
+    .app semi (.check .lit sameInt)
+  exact .lam (.letMono made applied)
+
+def packet : Option Scheme :=
+  let n := MixedMono.bodyWidth env source
+  (MixedMono.emit (n:=n) env (MixedMono.bank env source) [] 0 source).map
+    (fun p => (⟨n,p.bounds,p.body⟩ : Scheme))
+
+theorem actual_common : packet.map checkWrittenOutputGraph = some (some true) := by decide
+
+theorem actual_readable :
+    packet.map (fun p => (readOutputNetwork (prepareOutputDecision p)).isSome) = some true := rfl
+
+theorem actual_common_used :
+    packet.map LexicalWitness.inspect = some (.inl true) := by
+  have same := actual_common
+  cases h : packet with
+  | none => simp [h] at same
+  | some s =>
+    rw [h] at same
+    have yes : checkWrittenOutputGraph s = some true := Option.some.inj same
+    simpa only [Option.map_some,Option.some.injEq] using (LexicalWitness.decided_common s true yes).1
+
+theorem principal :
+    ∃ actual inst, Impl.infer env source = .ok actual ∧ actual.Instance inst ∧
+      Subtype inst (.arrow .any ret) := by
+  change ∃ actual inst, Impl.infer env (.lam body) = .ok actual ∧ actual.Instance inst ∧
+      Subtype inst (.arrow .any ret)
+  apply ApplyPrincipal.complete_mixed_lambda_on_written_language
+  · simp [body,computed,inner,dataBody,continuation,zero,MixedMono.Plain,MixedMono.PlainRows,
+      MixedMono.directInput,MixedMono.tailInput]
+    rfl
+  · intro p emitted
+    apply Or.inl
+    apply Or.inl
+    have eq := actual_readable
+    dsimp only [packet,source] at eq
+    rw [emitted] at eq
+    exact Option.some.inj eq
+  · exact declarative
+
+#print axioms declarative
+#print axioms actual_common
+#print axioms actual_readable
+#print axioms actual_common_used
+#print axioms principal
+end Yulang.Goal.C777ActualDoubleComputedRelay
+
+--- A distinct authored packet with a coherent model and positive common result ---
+import Goal.FiniteTypeSyntax
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 12000
+set_option maxHeartbeats 12000000
+open Yulang.Goal
+open Yulang.Goal.ConstraintLanguage
+
+namespace Yulang.Goal.C777CommonNowFinishesRelay
+abbrev R := Bound (Fin 3)
+abbrev V := Ty (Fin 3) .producer
+def source : V := .arrow .any (.arrow .any (.param 2))
+def wants : V := .arrow .never (.arrow .never (.param 1))
+def rows : List R := [.accepts source (.param 0),.subtype (.param 0) wants]
+def packet : Scheme := ⟨3,rows,.unit⟩
+
+theorem prepared_readable : (readOutputNetwork (prepareOutputDecision packet)).isSome = true := rfl
+
+def reduced : Scheme := ⟨3,[.accepts (.param 2) (.param 0),.subtype (.param 0) (.param 1)],.unit⟩
+
+theorem exact_reduced : prepareOutputDecision packet = reduced := rfl
+
+theorem reduced_model : reduced.Instance .unit := by
+  let a : Lexical.Assignment 3 := fun _ _ => .any
+  refine ⟨a,Intro.anyCompatible,?_,rfl⟩
+  intro row seen
+  rcases List.mem_cons.mp seen with hit | tail
+  · subst row
+    exact FunctionOrder.acceptsAny _ _
+  · have hit := List.mem_singleton.mp tail
+    subst row
+    exact Order.subtype_refl _
+
+theorem exact_common_is_positive : checkWrittenOutputGraph packet = some true := by
+  have model : ∃ t, (prepareOutputDecision packet).Instance t :=
+    ⟨.unit,by rw [exact_reduced]; exact reduced_model⟩
+  obtain ⟨g,found⟩ := Option.isSome_iff_exists.mp prepared_readable
+  have checked : checkOutputNetwork g = true :=
+    (check_output_network_exact g (prepareOutputDecision packet).body).mpr
+      ((exists_congr (read_output_network_instances _ g found)).mpr model)
+  unfold checkWrittenOutputGraph
+  dsimp only
+  rw [found]
+  change (some (checkOutputNetwork g)).orElse _ = some true
+  rw [checked]
+  rfl
+
+theorem actual_instance_exists : ∃ t, packet.Instance t :=
+  (check_written_output_graph_exact packet true exact_common_is_positive).mp rfl
+
+#print axioms prepared_readable
+#print axioms exact_common_is_positive
+#print axioms actual_instance_exists
+
+end Yulang.Goal.C777CommonNowFinishesRelay
+
+--- Uniform declarative typing, scoped principal bridge, and actual depth-8 principal proof ---
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+open Yulang.Goal
+
+namespace Yulang.Goal.C777DeepComposedTyping
+
+abbrev env : Env := ⟨[],[]⟩
+abbrev outer : List Binding := [.parameter .any]
+abbrev base : MonoTy := .record (.cons 0 .int .nil)
+def called : Nat → MonoTy
+  | 0 => base
+  | n+1 => .arrow .int (called n)
+
+def rest : Expr := .record [(0,.var 0)]
+def wrap : Nat → Expr → Expr
+  | 0,e => e
+  | n+1,e => .lam (wrap n e)
+def sat : Expr := .lit (.int 0)
+def invoke : Nat → Expr → Expr
+  | 0,f => f
+  | n+1,f => .app (invoke n f) sat
+
+def actual (n : Nat) : Expr :=
+  .lam (.letE (.app (.lam (.var 0)) (wrap (n+1) rest)) (invoke (n+1) (.var 0)))
+
+private theorem intAccepted : Accepts CastTable.empty (.int : MonoTy) (.int : Demand) := by
+  intro r q h
+  cases r <;> cases q <;> exact h
+
+private theorem exactBaseAccepted :
+    Accepts CastTable.empty base (PolarView.demandView base) := by
+  apply (RecordOrder.record_acceptance _ _ _).mpr
+  intro key ty got
+  by_cases same : 0 = key
+  · subst key
+    have eq : ty = (.int : Demand) := (Option.some.inj got).symm
+    subst ty
+    exact ⟨.int,rfl,intAccepted⟩
+  · simp [PolarView.flipView,PolarView.flipFields,CastExtension.fieldAt,same] at got
+
+private theorem callableAccepted (n : Nat) : Accepts CastTable.empty (called n)
+    (PolarView.demandView (called n)) := by
+  induction n with
+  | zero => exact exactBaseAccepted
+  | succ n ih => exact FunctionOrder.arrow_accepts_intro _ _ _ _ _ intAccepted ih
+
+private theorem wrapped_under_input (n : Nat) (ctx : List Binding)
+    (get : LocalTyping [] ctx (.var 0) (.int : MonoTy)) :
+    LocalTyping [] ctx (wrap n rest) (called n) := by
+  induction n generalizing ctx with
+  | zero => exact .record (.cons get .nil)
+  | succ n ih =>
+    have get' : LocalTyping [] (.parameter .int::ctx) (.var 0) (.int : MonoTy) :=
+      .var rfl (.parameter (PolarView.demandView_guarantees .int))
+    exact .lam (ih _ get')
+
+private theorem invoke_prefix (n tail : Nat) (ctx : List Binding) (fn : Expr)
+    (known : LocalTyping [] ctx fn (called (n+tail))) :
+    LocalTyping [] ctx (invoke n fn) (called tail) := by
+  induction n generalizing tail with
+  | zero => simpa [invoke] using known
+  | succ n ih =>
+    have changeArg : n+1+tail = n+(tail+1) := by omega
+    rw [changeArg] at known
+    exact .app (ih (tail+1) known) (.check .lit intAccepted)
+
+theorem all_positive_depths_declaratively_typed (n : Nat) :
+    Typing env (actual n) (.arrow .any base) := by
+  let target := called (n+1)
+  let demand := PolarView.demandView target
+  have get : LocalTyping [] (.parameter .int::outer) (.var 0) (.int : MonoTy) :=
+    .var rfl (.parameter (PolarView.demandView_guarantees .int))
+  have sourceFn : LocalTyping [] outer (wrap (n+1) rest) target :=
+    .lam (wrapped_under_input n _ get)
+  have ind : LocalTyping [] outer (.lam (.var 0)) (.arrow demand target : MonoTy) :=
+    .lam (.var rfl (.parameter (PolarView.demandView_guarantees target)))
+  have computed : LocalTyping [] outer (.app (.lam (.var 0)) (wrap (n+1) rest)) target :=
+    .app ind (.check sourceFn (callableAccepted (n+1)))
+  have localFn : LocalTyping [] (.mono target::outer) (.var 0) target := .var rfl .mono
+  have allCalls : LocalTyping [] (.mono target::outer) (invoke (n+1) (.var 0)) base :=
+    invoke_prefix (n+1) 0 _ _ localFn
+  exact .lam (.letMono computed allCalls)
+
+#print axioms all_positive_depths_declaratively_typed
+end Yulang.Goal.C777DeepComposedTyping
+
+set_option maxRecDepth 18000
+set_option maxHeartbeats 10000000
+namespace Yulang.Goal.C777DeepComposedTyping
+open ConstraintLanguage
+
+private theorem wrapped_plain (n : Nat) (flags : List Bool) :
+    MixedMono.Plain env (true::flags) (wrap n rest) := by
+  induction n generalizing flags with
+  | zero => simp [wrap,rest,MixedMono.Plain,MixedMono.PlainRows]
+  | succ n ih =>
+    exact ih (true::flags)
+
+private theorem invoke_plain (n : Nat) (flags : List Bool) (f : Expr)
+    (known : MixedMono.Plain env flags f) : MixedMono.Plain env flags (invoke n f) := by
+  induction n with
+  | zero => exact known
+  | succ n ih =>
+    change MixedMono.Plain env flags (invoke n f) ∧
+      (MixedMono.directInput flags sat = true ∨
+        (MixedMono.tailInput flags sat = false ∧ MixedMono.Plain env flags sat))
+    exact ⟨ih,.inr ⟨rfl,True.intro⟩⟩
+
+theorem actual_plain (n : Nat) : MixedMono.Plain env [] (actual n) := by
+  change (.app (.lam (.var 0)) (wrap (n+1) rest) : Expr).isValue = false ∧
+    (MixedMono.Plain env [true] (.lam (.var 0)) ∧
+      (MixedMono.directInput [true] (wrap (n+1) rest) = true ∨
+        (MixedMono.tailInput [true] (wrap (n+1) rest) = false ∧
+          MixedMono.Plain env [true] (wrap (n+1) rest)))) ∧
+    MixedMono.Plain env [false,true] (invoke (n+1) (.var 0))
+  refine ⟨rfl,⟨by simp [MixedMono.Plain],.inr ⟨rfl,?_⟩⟩,invoke_plain _ _ _ (by simp [MixedMono.Plain])⟩
+  exact wrapped_plain n [true]
+
+def actualPacket (n : Nat) : Option Scheme :=
+  let e := actual n
+  let k := MixedMono.bodyWidth env e
+  (MixedMono.emit (n:=k) env (MixedMono.bank env e) [] 0 e).map
+    (fun p => (⟨k,p.bounds,p.body⟩ : Scheme))
+
+theorem actual_principal_once_readable (n : Nat)
+    (ready : (actualPacket n).map (fun s => (readOutputNetwork (prepareOutputDecision s)).isSome)
+      = some true) :
+    ∃ actualReturn inst, Impl.infer env (actual n) = .ok actualReturn ∧ actualReturn.Instance inst ∧
+      Subtype inst (.arrow .any base) := by
+  let body : Expr := .letE (.app (.lam (.var 0)) (wrap (n+1) rest)) (invoke (n+1) (.var 0))
+  change ∃ actualReturn inst, Impl.infer env (.lam body) = .ok actualReturn ∧
+    actualReturn.Instance inst ∧ Subtype inst (.arrow .any base)
+  apply ApplyPrincipal.complete_mixed_lambda_on_written_language
+  · exact actual_plain n
+  · intro p emitted
+    apply Or.inl
+    apply Or.inl
+    change (Option.map (fun s => (readOutputNetwork (prepareOutputDecision s)).isSome)
+      ((MixedMono.emit (n:=MixedMono.bodyWidth env (.lam body)) env (MixedMono.bank env (.lam body)) [] 0
+        (.lam body)).map (fun q => (⟨MixedMono.bodyWidth env (.lam body),q.bounds,q.body⟩ : Scheme)))) =
+      some true at ready
+    rw [emitted] at ready
+    exact Option.some.inj ready
+  · exact all_positive_depths_declaratively_typed n
+
+theorem actual_principal_depth8 :
+    ∃ actualReturn inst, Impl.infer env (actual 7) = .ok actualReturn ∧ actualReturn.Instance inst ∧
+      Subtype inst (.arrow .any base) :=
+  actual_principal_once_readable 7 rfl
+
+#print axioms actual_principal_depth8
+end Yulang.Goal.C777DeepComposedTyping
+
+--- Depth-16 replay of the last block ---
+In the final theorem and its print command, rename actual_principal_depth8 to
+actual_principal_depth16, replace (actual 7) by (actual 15), and replace
+actual_principal_once_readable 7 rfl by actual_principal_once_readable 15 rfl.
+Both blocks were checked strictly independently; observed axioms:
+'Yulang.Goal.C777DeepComposedTyping.all_positive_depths_declaratively_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C777DeepComposedTyping.actual_principal_depth16' depends on axioms: [propext, Classical.choice, Quot.sound]
