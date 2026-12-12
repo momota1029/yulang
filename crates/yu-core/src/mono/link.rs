@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{Arm, Block, Code, Entry, Export, Instr, Jump, LinkError, Program, Scalar};
+use super::{Arm, Block, Code, Entry, Export, Instr, Jump, LinkError, Program};
 
 impl Program {
     /// Resolve all references, including both arms of every conditional.
@@ -52,14 +52,7 @@ fn link_entry(
     entry: usize,
     signature: Entry,
 ) -> Result<Export, LinkError> {
-    use Scalar::{Bool, Int};
-
-    let (target, input, output) = match signature {
-        Entry::IntInt(i) => (i, Int, Int),
-        Entry::IntBool(i) => (i, Int, Bool),
-        Entry::BoolInt(i) => (i, Bool, Int),
-        Entry::BoolBool(i) => (i, Bool, Bool),
-    };
+    let (target, input, output) = signature.parts();
     let pc = labels
         .get(&target)
         .copied()

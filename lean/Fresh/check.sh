@@ -118,7 +118,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   MonoIndex MonoListing MonoRoute MonoCode MonoSelect MonoOwner MonoAssemble \
   MonoTargets MonoSimulation MonoEntry MonoClient MonoOutput MonoCost \
   MonoCostBound MonoCostSize MonoSearch MonoSearchCost MonoCompile MonoLinks \
-  MonoImage MonoMachine MonoRelocate MonoDense MonoExecutable; do
+  MonoImage MonoMachine MonoRelocate MonoDense MonoExecutable \
+  ScalarFacts ScalarProfiles ScalarPrediction ScalarDecision ScalarBound ScalarCompiler; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean

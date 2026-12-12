@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 pub mod assemble;
 mod link;
+pub mod predict;
 pub mod search;
 #[cfg(test)]
 mod tests;
@@ -63,6 +64,18 @@ pub enum Entry {
     BoolBool(u64),
 }
 
+impl Entry {
+    fn parts(self) -> (u64, Scalar, Scalar) {
+        use Scalar::{Bool, Int};
+        match self {
+            Self::IntInt(i) => (i, Int, Int),
+            Self::IntBool(i) => (i, Int, Bool),
+            Self::BoolInt(i) => (i, Bool, Int),
+            Self::BoolBool(i) => (i, Bool, Bool),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub enum Value {
     Num(#[serde(deserialize_with = "decimal")] BigInt),
@@ -111,7 +124,7 @@ struct Export {
     output: Scalar,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scalar {
     Int,
     Bool,

@@ -1,4 +1,4 @@
-import Fresh.MonoExecutable
+import Fresh.ScalarCompiler
 import Lean.Data.Json
 
 /-! Generate test inputs for yu-core from inference. Expected values
@@ -72,21 +72,41 @@ def outcomeJson : Outcome Value → Json
   | .stuck => .str "Stuck"
   | .timeout => .str "Timeout"
 
--- Finite solver answers for these small examples only. The Rust search
--- sees neither the first witness nor the order in which to try branches.
+def expression : Term → Json
+  | .num _ | .add .. => .str "Int"
+  | .bit _ | .zero _ => .str "Bool"
+  | .var i => tag "Var" (toJson i)
+  | .bind i a b => tag "Bind" (.arr #[toJson i,expression a,expression b])
+
+def statements {fs} : Uses fs → List Json
+  | .result _ => []
+  | .letVal i a b => tag "Let" (.arr #[toJson i,expression a]) :: statements b
+  | .call i _ _ b | .apply i _ _ b => tag "Unknown" (toJson i) :: statements b
+  | .invoke i j a b => tag "Invoke" (.arr #[toJson i,toJson j,expression a]) :: statements b
+
+-- Finite solver answers for these small examples only. Reverse the
+-- solution list so that Rust must implement the search order itself.
 def searchJson (e : Rec.Module) (x : Scc.Output) : Json :=
   let entryList (r : Route) := r.map fun d => entryJson (specialize d.1 d.2)
   let choices := e.body.routes
-  let names := (e.body.firstPath.map Prod.fst)
+  let names := e.block.targets
+  let singles := names.eraseDups.flatMap fun i =>
+    (profile x i).map fun s => entryJson (specialize i s)
   let prefixes := (choices.flatMap fun r =>
     (List.range r.length).map (fun n => r.take n)).eraseDups
   let possible := prefixes.filter (fun r => !r.isEmpty && available x r.reverse)
   let solutions := choices.filter (fun r => (e.block.attempt x r).isSome)
-  Json.mkObj [("calls",toJson names),("prefixes",toJson (possible.map entryList)),
+  let expected := match e.block.prediction x with
+    | .ambiguous => Json.str "Ambiguous"
+    | .impossible => Json.str "Impossible"
+    | .fixed r => tag "Fixed" (toJson (entryList r))
+  Json.mkObj [("body",toJson (statements e.body)),("singles",toJson singles),
+    ("prediction",expected),
+    ("prefixes",toJson (possible.map entryList)),
     ("solutions",toJson (solutions.reverse.map entryList))]
 
 def casesFor (e : Rec.Module) : IO Unit := do
-  let some p := Fresh.Mono.compile e | throw (IO.userError "unexpected rejection")
+  let some p := compileSelected e | throw (IO.userError "unexpected rejection")
   let some r := e.block.firstResult | throw (IO.userError "missing inference result")
   let image := p.image
   let loaded := image.load
@@ -102,8 +122,14 @@ def casesFor (e : Rec.Module) : IO Unit := do
           throw (IO.userError s!"source and target differ at entry {idx}, depth {depth}")
         cases := cases.push (.arr #[toJson idx,toJson depth,valueJson v,outcomeJson expected] : Json)
   let input ← IO.ofExcept (assembly e.defs r.group.plan image)
-  IO.println (Json.mkObj [("assembly",input),("search",searchJson e r.group),
-    ("image",imageJson image),("cases",.arr cases)]).compress
+  IO.println (tag "Emit" (Json.mkObj [("assembly",input),("search",searchJson e r.group),
+    ("image",imageJson image),("cases",.arr cases)])).compress
+
+def rejects (e : Rec.Module) : IO Unit := do
+  let some x := Scc.Online.infer e.defs.group | throw (IO.userError "invalid recursive group")
+  unless (compileSelected e).isNone && e.infer.isEmpty do
+    throw (IO.userError "unexpected acceptance")
+  IO.println (tag "Reject" (searchJson e x)).compress
 
 def viaMethod : Rec.Module := {
   defs := {
@@ -146,3 +172,10 @@ def main : IO Unit := do
   casesFor (constant (.bit true) (.num 3))
   let one := constant (.num 0) (.num 3)
   casesFor {one with defs := {one.defs with body := fun _ => .one (.call 17 .input)}}
+  casesFor {Fresh.Mono.Export.identity with
+    body := .letVal 4 (.bit true) (.invoke 5 17 (.var 4)
+      (.invoke 6 17 (.bind 4 (.num 3) (.var 4)) (.result 6)))}
+  let pair := Fresh.Mono.Export.identity
+  rejects {pair with defs := {pair.defs with captured := [7]}}
+  rejects {pair with body := .invoke 4 23 (.bit true) (.result 4)}
+  rejects {pair with body := .invoke 4 17 (.zero (.bit true)) (.result 4)}

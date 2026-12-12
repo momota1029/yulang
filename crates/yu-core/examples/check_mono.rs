@@ -5,13 +5,30 @@ use std::io::{self, BufRead};
 
 use serde::Deserialize;
 use yu_core::mono::assemble::{Draft, Pick, assemble};
-use yu_core::mono::{Entry, Image, Outcome, Value, search};
+use yu_core::mono::predict::{self, Prediction, Statement};
+use yu_core::mono::{Entry, Image, Outcome, Value};
 
 #[derive(Deserialize)]
 struct SolverAnswers {
-    calls: Vec<u64>,
+    body: Vec<Statement>,
+    singles: Vec<Entry>,
     prefixes: Vec<Vec<Entry>>,
     solutions: Vec<Vec<Entry>>,
+    prediction: Prediction,
+}
+
+impl SolverAnswers {
+    fn select(&self) -> Option<Vec<Entry>> {
+        let singleton = |s| self.singles.contains(&s);
+        assert_eq!(predict::predict(&self.body, singleton), self.prediction);
+        predict::select(
+            &self.body,
+            singleton,
+            |r| self.prefixes.iter().any(|p| r == p),
+            |r| self.solutions.iter().any(|s| r == s).then_some(()),
+        )
+        .map(|(entries, ())| entries)
+    }
 }
 
 #[derive(Deserialize)]
@@ -21,30 +38,38 @@ struct Assembly {
 }
 
 #[derive(Deserialize)]
-struct Sample {
-    assembly: Assembly,
-    search: SolverAnswers,
-    image: Image,
-    cases: Vec<(usize, usize, Value, Outcome)>,
+enum Sample {
+    Emit {
+        assembly: Assembly,
+        search: SolverAnswers,
+        image: Image,
+        cases: Vec<(usize, usize, Value, Outcome)>,
+    },
+    Reject(SolverAnswers),
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut comparisons = 0;
     let mut images = 0;
+    let mut rejected = 0;
     for line in io::stdin().lock().lines() {
-        let Sample {
-            assembly,
-            search,
-            image,
-            cases,
-        } = serde_json::from_str(&line?)?;
+        let (assembly, search, image, cases) = match serde_json::from_str(&line?)? {
+            Sample::Reject(search) => {
+                assert!(search.select().is_none(), "unexpected acceptance");
+                rejected += 1;
+                continue;
+            }
+            Sample::Emit {
+                assembly,
+                search,
+                image,
+                cases,
+            } => (assembly, search, image, cases),
+        };
         images += 1;
-        let (entries, ()) = search::first(
-            &search.calls,
-            |r| search.prefixes.iter().any(|p| r == p),
-            |r| search.solutions.iter().any(|s| r == s).then_some(()),
-        )
-        .ok_or_else(|| format!("rejected image {images}"))?;
+        let entries = search
+            .select()
+            .ok_or_else(|| format!("rejected image {images}"))?;
         let output = assemble(assembly.drafts, assembly.plan, entries)
             .map_err(|error| format!("assembly {images}: {error:?}"))?;
         assert_eq!(output, image, "assembly differs for image {images}");
@@ -63,9 +88,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             comparisons += 1;
         }
     }
-    if images == 0 {
-        return Err("no images supplied".into());
+    if images == 0 || rejected == 0 {
+        return Err("expected both accepted and rejected samples".into());
     }
-    println!("{images} images, {comparisons} source comparisons passed");
+    println!("{images} images, {rejected} rejections, {comparisons} source comparisons passed");
     Ok(())
 }

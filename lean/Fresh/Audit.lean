@@ -29,7 +29,7 @@ import Fresh.IntervalWhereSolver
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
-import Fresh.MonoExecutable
+import Fresh.ScalarCompiler
 
 open Fresh
 
@@ -7402,3 +7402,60 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Mono.runDense_correct
 #print axioms Fresh.Mono.runDense_checked
 #print axioms Fresh.Mono.runDense_closed
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Fresh.Mono Rec
+def predictCosts (e : Rec.Module) := do
+  let x ← Fresh.Interval.Scc.Online.infer e.defs.group
+  let m := e.block.measuredDecision x
+  pure ((queries x e.block.targets).length,m.leaves,m.tests,m.result.isSome)
+
+def repeatMixed : Nat → Uses []
+  | 0 => .result 4
+  | n+1 => .invoke 3 0 (.bit true) (.invoke 4 0 (.num 2) (repeatMixed n))
+
+def mixed := {pair with body := repeatMixed 8}
+def withLocal := {pair with
+  body := .letVal 4 (.bit true) (.invoke 5 0 (.var 4) (.invoke 6 0 (.bind 4 (.num 3) (.var 4)) (.result 6)))}
+
+#guard predictCosts pair = some (4,1,0,true)
+#guard predictCosts {pair with defs := shared} = some (4,1,0,false)
+#guard predictCosts mixed = some (4,1,0,true)
+#guard predictCosts withLocal = some (4,1,0,true)
+#guard predictCosts two = some (4,1,0,true)
+#guard predictCosts forever = some (4,1,1,true)
+#guard predictCosts (one (.bit false)) = some (4,1,0,true)
+#guard predictCosts {two with body := .invoke 4 0 (.bit true) (.result 4)} = some (4,0,0,false)
+#guard predictCosts {pair with body := .invoke 4 8 (.bit true) (.result 4)} = some (4,0,0,false)
+#guard predictCosts unused = some (0,1,0,false)
+#guard (compileSelected withLocal).map (·.image.entries) = some [.boolBool 0,.intInt 0]
+#guard (compileSelected {pair with defs := shared}).isNone
+#guard (checkSelected demo [] (.only [])).isNone
+#guard (checkSelected demo [answer 1] (.only [])).map (·.image.entries) = some [.intInt 0]
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.no_facts
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Agrees.bind
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Agrees.save
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.shape_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.fits_of_argument
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.survey_read
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.offered_mem
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.trace_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.key_count
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.queries_le
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Prediction.extend
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.predicted
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.predict_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.permits_prediction
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.fixed_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.impossible_empty
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.selectResult_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.simple_predict
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.measuredDecision_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.single_attempt
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.simple_bound
+#print axioms Fresh.Mono.compileSelected_eq
+#print axioms Fresh.Mono.checkSelected_eq
+#print axioms Fresh.Mono.selected_correct
