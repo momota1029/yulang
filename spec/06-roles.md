@@ -306,7 +306,7 @@ $n.add 1               // 中身の int の method
   ```
 
 - method が解決されるまで、それを含む SCC は解かれない。
-- SCC がこれ以上変化しなくなったとき、未解決の method をその時点の receiver と effect 行で解く。
+- SCC がこれ以上変化しなくなったとき、未解決の method をその時点の receiver と effect 行で解く。 再帰中の effect method は、章5.8b に従い、同じ回の判定をまとめて固定する。
   - **receiver の値の型が最後まで分からないときは、role、effect 行、record の field 制約の順に調べる**（確定, 2026-12-13）。同名の method を持つ可視 role が一つなら role の制約を残す（`x.add x` は `'a: Add`、章6.3）。複数なら曖昧エラーとし、後の段には進まない。
   - role がなければ、その位置から捕捉できる effect に同名の method があるかを調べる（章5.8）。親が一つならその method に決まり、複数なら曖昧エラーになる。候補がないときだけ record の field 制約を残す（`p.x` は `p: {x: 'b}`）。既知の型に実在する field と、未知の型に最後に課す field 制約を区別する。
   - **解釈は SCC の解決時点で固定される**（確定, 2026-11-05）。その SCC の中で receiver の型が分かれば、分かった型に対する順（field が先）で解く。呼び出し側で後から型引数が決まっても、定義の解釈は書き換わらない。`f(x) = x.size` が `where 'a: Size` と推論されたなら、呼び出しで `'a := box` と決まって `box` に field `size` があっても、`Size box` の `impl` が無ければエラーである（field に切り替わらない）。
