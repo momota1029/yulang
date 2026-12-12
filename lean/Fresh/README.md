@@ -1967,6 +1967,11 @@ Lean への入力は名前解決済みで、一つの宣言、一つの case と
 外側のパターンは guard なしの constructor に限る。再帰的な型引数、record payload、
 複数の位置引数、部分適用、一般の関数を含む言語全体の判定結果は主張しない。
 
+[Rust の実装](../../crates/yu-core/src/effect/nominal.rs) は宣言ごとに最初の腕の番号を
+配列に保存し、分岐を前向きのジャンプに変換する。判定と再開に宣言表の再探索は要らない。
+[照合用の入力](../RunNominal.lean) は拒否例も含み、[check_calls](../../crates/yu-core/examples/check_calls.rs)
+で受理、値の型、行、操作と各応答後の値を比較する。標本による照合であり Rust の形式検証は含まない。
+
 ### 開いた variant 行と case・catch の型区間
 
 [章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の

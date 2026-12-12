@@ -11,10 +11,19 @@ pub mod call;
 mod chain;
 pub mod infer;
 pub mod logic;
+pub mod nominal;
 mod stack;
 mod vm;
 
 pub use vm::{Outcome, Request};
+
+/// A VM observation and the enclosing computation to resume.
+pub enum Interaction<P> {
+    Returned(Value),
+    Suspended(P),
+    Timeout,
+    Stuck,
+}
 
 #[derive(Debug, Deserialize)]
 pub enum Instr {

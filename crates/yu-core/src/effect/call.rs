@@ -6,7 +6,7 @@ use super::{
     infer::{self, Domain, Error, Point, Row, Summary},
 };
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 #[derive(Debug, Deserialize)]
 pub struct Call {
@@ -67,7 +67,7 @@ pub struct Rule {
 pub struct Compiled {
     source: Factory,
     first: HashMap<Mark, [Option<usize>; 2]>,
-    input: Domain,
+    input: Rc<Domain>,
     now: Row,
     later: Summary,
 }
@@ -76,6 +76,14 @@ impl Factory {
     pub fn compile(
         self,
         input: Domain,
+        allows: &dyn Fn(&Instr, u64) -> bool,
+    ) -> Result<Compiled, Error> {
+        self.compile_shared(Rc::new(input), allows)
+    }
+
+    pub(super) fn compile_shared(
+        self,
+        input: Rc<Domain>,
         allows: &dyn Fn(&Instr, u64) -> bool,
     ) -> Result<Compiled, Error> {
         let action = self.action.infer(allows)?;
@@ -143,7 +151,7 @@ impl<'p> Closure<'p> {
         }
         self.invoke(x, fuel)
     }
-    fn invoke(&self, x: Value, fuel: usize) -> Outcome<'p> {
+    pub(super) fn invoke(&self, x: Value, fuel: usize) -> Outcome<'p> {
         self.body
             .enter(&self.captured, self.request.as_ref(), x, fuel)
     }
@@ -212,12 +220,7 @@ impl Compiled {
     }
 }
 
-pub enum ResultStep<'p> {
-    Returned(Value),
-    Suspended(Pause<'p>),
-    Timeout,
-    Stuck,
-}
+pub type ResultStep<'p> = super::Interaction<Pause<'p>>;
 
 #[derive(Clone)]
 struct Context<'p> {

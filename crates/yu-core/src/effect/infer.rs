@@ -97,6 +97,18 @@ struct Context<'a> {
     slots: Vec<Cow<'a, Summary>>,
 }
 
+pub(super) fn local(
+    code: &Instr,
+    value: &Domain,
+    allows: &dyn Fn(&Instr, u64) -> bool,
+) -> Result<Summary, Error> {
+    Context {
+        vars: vec![Cow::Borrowed(value)],
+        slots: vec![],
+    }
+    .infer(code, allows)
+}
+
 pub(super) fn body(
     code: &Instr,
     argument: &Domain,

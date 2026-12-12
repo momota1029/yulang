@@ -1,46 +1,14 @@
-import Fresh.EscapeBound
-import Fresh.HandlerExport
+import Fresh.CallExport
 
-/-! Send resolved operands even when Lean rejects the call. Compare the
-    entire source trace, replaying each suspension at several replies. -/
 namespace Fresh.Effect.Branch.Escape.Export
 open Lean (Json toJson)
 open Machine.Export
 
-def pointJson : Point → Json
-  | .int _ => Machine.Export.tag "Int" .null
-  | .bit b => Machine.Export.tag "Bit" (toJson b)
-  | .tag t x => Machine.Export.tag "Tag" (toJson (t,pointJson x))
-
-def summary (s : Summary n) := Json.mkObj [
-  ("values",toJson (s.vals.map pointJson)),("row",toJson (s.row.map mark))]
-
-def permit : Permission → Json
-  | .hidden => .str "Hidden"
-  | .glob => .str "Glob"
-  | .only ps => Machine.Export.tag "Only" (toJson ps)
-
-def source (f : Source n) := Json.mkObj [
-  ("action",instr (Machine.emit f.action)),("permit",permit f.permit),
-  ("rules",toJson (f.rules.map fun r => Json.mkObj [
-    ("target",mark r.target),("literal",toJson r.literal),("body",instr (Machine.emit r.body))])),
-  ("normal",instr (Machine.emit f.normal))]
-
-def sample : Nat → Run n → State n → IO Json
-  | 0, _, _ => throw (IO.userError "unexpected request depth")
-  | depth+1,t,q => do
-    match t, observe 256 q with
-    | .ret (some v), some (.done (some w)) =>
-      unless v = w do throw (IO.userError "wrong value")
-      return Machine.Export.tag "Return" (value v)
-    | .ask o x k, some (.ask p y c r) =>
-      unless o = p ∧ x = y do throw (IO.userError "wrong request")
-      let mut next := #[]
-      for i in [0,7] do
-        let child ← sample depth (k i) (c,Machine.Seg.resume {} r i)
-        next := next.push (toJson (i,child))
-      return Machine.Export.tag "Request" (.arr #[mark o,toJson (x != 0),.arr next])
-    | _, _ => throw (IO.userError "evaluation failed")
+def probe (q : State n) : Option (Probe n (State n)) :=
+  match observe 256 q with
+  | some (.done (some v)) => some (.done v)
+  | some (.ask o x c r) => some (.ask o x fun i => (c,Machine.Seg.resume {} r i))
+  | _ => none
 
 def program (fs : List (Source 1)) (x : Term 1) : IO Unit := do
   let t := fs.foldr Expr.apply (.eval x)
@@ -48,7 +16,7 @@ def program (fs : List (Source 1)) (x : Term 1) : IO Unit := do
   let expected ← match t.compile with
     | none => Pure.pure Json.null
     | some (s,p) => do
-      let trace ← sample 12 t.run (enter [] p)
+      let trace ← sample probe 12 t.run (enter [] p)
       Pure.pure (Json.mkObj [("summary",summary s),("trace",trace)])
   IO.println (Json.mkObj [("input",input),("expected",expected)]).compress
 

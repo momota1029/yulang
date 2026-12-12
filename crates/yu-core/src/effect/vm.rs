@@ -44,6 +44,13 @@ impl Instr {
         }
         drive(Control::Eval(self, env), Stack::default(), fuel)
     }
+    pub(super) fn local(&self, value: Value, fuel: usize) -> Outcome<'_> {
+        drive(
+            Control::Eval(self, Env::default().put(value)),
+            Stack::default(),
+            fuel,
+        )
+    }
     pub fn run(&self, fuel: usize) -> Outcome<'_> {
         drive(Control::Eval(self, Env::default()), Stack::default(), fuel)
     }
