@@ -3,9 +3,9 @@
 cycle: 789
 status: running
 started: 2026-12-12T12:30:00Z
-updated: 2026-12-12T12:40:01Z
-elapsed_min: 10.02
-activity: Constructing one proof of parameter reads and contravariance for an arbitrary finite scope.
+updated: 2026-12-12T12:50:00Z
+elapsed_min: 20.01
+activity: The public inference path now certifies arbitrary scope-indexed reads in written lambda values.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Continue connecting the indexed proof to the real infer path.
+resume_hint: Strict build and theorem audit before publishing; preserve every frozen blob.
