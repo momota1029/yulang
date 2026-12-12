@@ -20819,6 +20819,457 @@ theorem checkClosedWitness_instance (s : Scheme) (x : Assignment s.parameters)
 #print axioms checkClosedWitness_instance
 end AppliedResiduation
 
+
+
+namespace AppliedResiduation
+
+private abbrev ClosedAnnotation := AnnotationTy (Fin 0)
+
+private def choices : (n : Nat) →
+    (Fin n → List ClosedAnnotation) → List (Fin n → ClosedAnnotation)
+  | 0,_ => [fun i => Fin.elim0 i]
+  | n+1,palette =>
+    (palette 0).flatMap fun a =>
+      (choices n (fun i => palette i.succ)).map (fun f => Fin.cases a f)
+
+private theorem choices_mem (n : Nat) (palette : Fin n → List ClosedAnnotation)
+    (f : Fin n → ClosedAnnotation) : f ∈ choices n palette ↔ ∀ i, f i ∈ palette i := by
+  induction n with
+  | zero =>
+    constructor
+    · intro _ i
+      exact Fin.elim0 i
+    · intro _
+      apply List.mem_singleton.mpr
+      funext i
+      exact Fin.elim0 i
+  | succ n ih =>
+    rw [choices]
+    constructor
+    · intro member
+      obtain ⟨a,first,h⟩ := List.mem_flatMap.mp member
+      obtain ⟨g,tail,eq⟩ := List.mem_map.mp h
+      subst f
+      intro i
+      refine Fin.cases first (fun j => ?_) i
+      exact (ih _ _).mp tail j
+    · intro all
+      apply List.mem_flatMap.mpr
+      refine ⟨f 0,all 0,List.mem_map.mpr ⟨fun j => f j.succ,?_ ,?_⟩⟩
+      · exact (ih _ _).mpr (fun j => all j.succ)
+      · funext j
+        exact Fin.cases rfl (fun _ => rfl) j
+
+private inductive FiniteAnswer {α : Type} (P : α → Prop) : List α → Type
+  | hit {domain} (a : α) : a ∈ domain → P a → FiniteAnswer P domain
+  | exhausted {domain} : (¬ ∃ a ∈ domain, P a) → FiniteAnswer P domain
+  | unknown {domain} : FiniteAnswer P domain
+
+private def findFinite {α : Type} {P : α → Prop} (test : ∀ a, Partial (P a)) :
+    (domain : List α) → FiniteAnswer P domain
+  | [] => .exhausted (by rintro ⟨_,h,_⟩; cases h)
+  | a::rest =>
+    match test a with
+    | .yes h => .hit a (.head _) h
+    | .no absent =>
+      match findFinite test rest with
+      | .hit b member h => .hit b (.tail _ member) h
+      | .exhausted refute =>
+        .exhausted (fun ⟨b,member,good⟩ =>
+          (List.mem_cons.mp member).elim (fun eq => absent (eq ▸ good))
+            (fun still => refute ⟨b,still,good⟩))
+      | .unknown => .unknown
+    | .unknown =>
+      match findFinite test rest with
+      | .hit b member h => .hit b (.tail _ member) h
+      | .exhausted _ | .unknown => .unknown
+
+/-- Compile an annotation choice once per name, sharing the same two
+polar views across every relevant row and across the result body. -/
+def paletteAssignment {n : Nat} (f : Fin n → ClosedAnnotation) : Assignment n :=
+  Ground.cachedAssignment f
+
+theorem paletteAssignment_coherent {n : Nat} (f : Fin n → ClosedAnnotation) :
+    Coherent (paletteAssignment f) := Ground.cached_coherent f
+
+/-- This is feasibility of one specified assignment, not of a type that
+might also have an unrelated instantiation. -/
+def FeasibleAt (s : Scheme) (x : Assignment s.parameters) : Prop :=
+  (s.body.subst x).Valid ∧ ∀ r ∈ s.bounds, Centers.Holds x r
+
+private def checkFeasibility (s : Scheme) (x : Assignment s.parameters) : Partial (FeasibleAt s x) :=
+  Partial.ofAnswer (checkClosedWitness? s x) (checkClosedWitness_answer_iff s x)
+
+theorem feasibleInstance (s : Scheme) (x : Assignment s.parameters)
+    (consistent : Coherent x) (holds : FeasibleAt s x) : s.Instance (s.body.subst x) := by
+  refine ⟨holds.1,x,consistent,?_,rfl⟩
+  intro r requested
+  cases r <;> exact holds.2 _ requested
+
+/-- Exhaustion is relative to the specified finite annotation choices for
+each name. A candidate with an unanswered row cannot refute the palette. -/
+inductive PaletteAnswer (s : Scheme) (palette : Fin s.parameters → List ClosedAnnotation) where
+  | found (f : Fin s.parameters → ClosedAnnotation) :
+      (∀ i, f i ∈ palette i) → FeasibleAt s (paletteAssignment f) → PaletteAnswer s palette
+  | excluded :
+      (¬ ∃ f : Fin s.parameters → ClosedAnnotation,
+        (∀ i, f i ∈ palette i) ∧ FeasibleAt s (paletteAssignment f)) → PaletteAnswer s palette
+  | unknown : PaletteAnswer s palette
+
+def solvePalette (s : Scheme) (palette : Fin s.parameters → List ClosedAnnotation) :
+    PaletteAnswer s palette :=
+  let entries := choices s.parameters palette
+  match findFinite (fun f => checkFeasibility s (paletteAssignment f)) entries with
+  | .hit f member proof => .found f ((choices_mem s.parameters palette f).mp member) proof
+  | .exhausted refute => .excluded (fun ⟨f,member,proof⟩ =>
+      refute ⟨f,(choices_mem s.parameters palette f).mpr member,proof⟩)
+  | .unknown => .unknown
+
+theorem paletteWitnessInstance (s : Scheme) (f : Fin s.parameters → ClosedAnnotation)
+    (proof : FeasibleAt s (paletteAssignment f)) :
+    s.Instance (s.body.subst (paletteAssignment f)) :=
+  feasibleInstance s _ (paletteAssignment_coherent f) proof
+
+/-- On a parameter-free packet, palette exclusion is global: every
+closed assignment is the unique one on the empty name set. -/
+theorem zeroPalette_iff (s : Scheme) (zero : s.parameters = 0)
+    (palette : Fin s.parameters → List ClosedAnnotation) :
+    (∃ f : Fin s.parameters → ClosedAnnotation,
+      (∀ i, f i ∈ palette i) ∧ FeasibleAt s (paletteAssignment f)) ↔ ∃ t, s.Instance t := by
+  constructor
+  · rintro ⟨f,_,h⟩
+    exact ⟨_,paletteWitnessInstance s f h⟩
+  · rintro ⟨t,valid,x,_,rows,body⟩
+    let f : Fin s.parameters → ClosedAnnotation := fun i => Fin.elim0 (i.cast zero)
+    have same : paletteAssignment f = x := by
+      funext pol i
+      exact Fin.elim0 (i.cast zero)
+    refine ⟨f,fun i => Fin.elim0 (i.cast zero),?_⟩
+    rw [same]
+    refine ⟨body.symm ▸ valid,?_⟩
+    intro r member
+    cases r <;> exact rows _ member
+
+#print axioms paletteAssignment_coherent
+#print axioms feasibleInstance
+#print axioms solvePalette
+#print axioms paletteWitnessInstance
+#print axioms zeroPalette_iff
+
+/-- Replace a coherent assignment by a coherent observationally equal one,
+keeping all original bounds, not only the bounds used to select a point. -/
+theorem feasibleUnderSameObservations (s : Scheme) (x y : Assignment s.parameters)
+    (coherent : Coherent y)
+    (same : ∀ p i, DeferredCase.SameObservations (x p i) (y p i))
+    (h : FeasibleAt s x) : FeasibleAt s y := by
+  have preserves {p : Polarity} (a : Ty (Fin s.parameters) p) :
+      (a.subst x).Valid → (a.subst y).Valid :=
+    substituted_valid_if_same_observations x y coherent same a
+  have observes {p : Polarity} (a : Ty (Fin s.parameters) p) :=
+    DeferredCase.subst_preserves_observation_agreement x y same a
+  refine ⟨preserves s.body h.1,?_⟩
+  intro row member
+  have old := h.2 row member
+  cases row with
+  | subtype a b =>
+    change Subtype (a.subst x) (b.subst x) at old
+    refine ⟨preserves a old.1,preserves b old.2.1,?_⟩
+    intro t d fits
+    have oldFit : Accepts t (b.subst x) d :=
+      ⟨old.2.1,fits.2.1,fun n q need => (observes b t n q).mpr (fits.2.2 n q need)⟩
+    exact ⟨preserves a old.1,fits.2.1,fun n q need =>
+      (observes a t n q).mp ((old.2.2 t d oldFit).2.2 n q need)⟩
+  | accepts a d =>
+    change Accepts CastTable.empty (a.subst x) (d.subst x) at old
+    exact ⟨preserves a old.1,preserves d old.2.1,fun n q need =>
+      (observes a _ n q).mp (old.2.2 n q ((observes d _ n q).mpr need))⟩
+  | within j l u =>
+    change x.Within j (l.subst x) (u.subst x) at old
+    refine ⟨preserves l old.1,preserves u old.2.1,?_⟩
+    intro t
+    obtain ⟨lo,point,hi⟩ := old.2.2 t
+    exact ⟨fun n q need => (observes l t n q).mp (lo n q ((same .demand j t n q).mpr need)),
+      fun n q need => (same .producer j t n q).mp (point n q ((same .demand j t n q).mpr need)),
+      fun n q need => (same .producer j t n q).mp (hi n q ((observes u t n q).mpr need))⟩
+
+/-- Actual simultaneous positions in a pair of written argument
+spines. Only aligned slots are traversed, and the matched invariant
+uses both views of the very same formal variable. -/
+private inductive PinAt {n : Nat} (i : Fin n) (a : ClosedAnnotation) :
+    TyArgs (Fin n) .producer → TyArgs (Fin n) .producer → Prop
+  | here (as bs) : PinAt i a
+      (.inv (reopenGround (positive closed0 a)) (reopenGround (negative closed0 a)) as)
+      (.inv (.param i) (.param i) bs)
+  | cov {as bs} (l r) : PinAt i a as bs → PinAt i a (.cov l as) (.cov r bs)
+  | contra {as bs} (l r) : PinAt i a as bs → PinAt i a (.contra l as) (.contra r bs)
+  | inv {as bs} (l u r v) : PinAt i a as bs → PinAt i a (.inv l u as) (.inv r v bs)
+  | unused {as bs} : PinAt i a as bs → PinAt i a (.unused as) (.unused bs)
+
+private theorem pin_at_constraints {n : Nat} (x : Assignment n) (i : Fin n) (a : ClosedAnnotation)
+    {as bs : TyArgs (Fin n) .producer} (pos : PinAt i a as bs)
+    (order : SpineOrder (as.subst x) (bs.subst x)) (valid : (bs.subst x).Valid) :
+    LowerOrder (positive closed0 a) (x .producer i) ∧
+      UpperOrder (negative closed0 a) (x .demand i) ∧
+      (∀ t, Guarantees t (x .producer i) (x .demand i)) := by
+  induction pos with
+  | here as bs =>
+    have check : SpineOrder
+      (.inv (positive closed0 a) (negative closed0 a) (as.subst x))
+      (.inv (x .producer i) (x .demand i) (bs.subst x)) := by
+      simpa only [TyArgs.subst,Ty.subst,reopenGround_subst] using order
+    cases check with
+    | inv lower upper tail => exact ⟨lower,upper,valid.2.2.1⟩
+  | cov l r more ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | cov head tail => exact ih tail valid.2
+  | contra l r more ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | contra head tail => exact ih tail valid.2
+  | inv l u r v more ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | inv lower upper tail => exact ih tail valid.2.2.2
+  | unused more ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | unused tail => exact ih tail valid
+
+/-- Membership of an actual same-family Subtype row with a point-invariant
+slot pins one scheme parameter. Other slots are kept in the original row. -/
+private def HasSubtypePin (s : Scheme) (i : Fin s.parameters) (a : ClosedAnnotation) : Prop :=
+  ∃ family as bs,
+    Bound.subtype (.tycon family as) (.tycon family bs) ∈ s.bounds ∧ PinAt i a as bs
+
+private theorem endpointTestsObservations {n : Nat} (x : Assignment n) (coherent : Coherent x)
+    (i : Fin n) (a : ClosedAnnotation)
+    (lo : ∀ t, Guarantees t (positive closed0 a) (x .demand i))
+    (hi : ∀ t, Guarantees t (x .producer i) (negative closed0 a)) :
+    ∀ p, DeferredCase.SameObservations (x p i) (paletteAssignment (fun _ : Fin n => a) p i) := by
+  have point := Ground.closed_annotation_mirrored a
+  have pack := Ground.cached_views (fun _ : Fin n => a) i
+  intro p t n q
+  cases p with
+  | producer =>
+    change Probe.holdsAt t n (x .producer i) q ↔
+      Probe.holdsAt t n (Ground.cachedAssignment (fun _ => a) .producer i) q
+    rw [pack.1]
+    exact ⟨fun h => lo t n q ((coherent i).2.2 t n q h),
+      fun h => hi t n q ((point.2.2 t n q).mp h)⟩
+  | demand =>
+    change Probe.holdsAt t n (x .demand i) q ↔
+      Probe.holdsAt t n (Ground.cachedAssignment (fun _ => a) .demand i) q
+    rw [pack.2]
+    exact ⟨fun h => (point.2.2 t n q).mp (lo t n q h),
+      fun h => (coherent i).2.2 t n q (hi t n q h)⟩
+
+private theorem subtypePinObservations (s : Scheme)
+    (x : Assignment s.parameters) (coherent : Coherent x) (holds : FeasibleAt s x)
+    (i : Fin s.parameters) (a : ClosedAnnotation) (pinned : HasSubtypePin s i a) :
+    ∀ p, DeferredCase.SameObservations (x p i) (paletteAssignment (fun _ : Fin s.parameters => a) p i) := by
+  obtain ⟨family,as,bs,member,pin⟩ := pinned
+  have actual := holds.2 _ member
+  change Subtype (.tycon family (as.subst x)) (.tycon family (bs.subst x)) at actual
+  have arity : (bs.subst x).modes ≠ [] := by
+    cases pin <;> simp [TyArgs.subst,TyArgs.modes]
+  have info := (subtype_applied_slots_iff family family _ _ arity).mp actual
+  obtain ⟨lower,upper,agree⟩ := pin_at_constraints x i a pin info.2.2.2 info.2.1
+  exact endpointTestsObservations x coherent i a
+    (lower _ (coherent i).1 agree) (upper _ (coherent i).2.1 agree)
+
+private def withinPoint {n : Nat} (i : Fin n) (a : ClosedAnnotation) : Bound (Fin n) :=
+  .within i (reopenGround (positive closed0 a)) (reopenGround (negative closed0 a))
+
+/-- An aligned invariant subtype slot, the emitter's exact demand
+anchor, or a point centre row determines both views of a name. -/
+def HasInvariantPin (s : Scheme) (i : Fin s.parameters) (a : ClosedAnnotation) : Prop :=
+  HasSubtypePin s i a ∨
+    s.bounds.findSome? (readAnchorRow i) = some a ∨ withinPoint i a ∈ s.bounds
+
+private theorem pinGivesSameObservations (s : Scheme)
+    (x : Assignment s.parameters) (coherent : Coherent x) (holds : FeasibleAt s x)
+    (i : Fin s.parameters) (a : ClosedAnnotation) (pinned : HasInvariantPin s i a) :
+    ∀ p, DeferredCase.SameObservations (x p i) (paletteAssignment (fun _ : Fin s.parameters => a) p i) := by
+  rcases pinned with bySubtype | byDemand | byWithin
+  · exact subtypePinObservations s x coherent holds i a bySubtype
+  · have got := find_anchor_observations s.bounds x coherent holds.2 i a byDemand
+    have built := Ground.cached_views (fun _ : Fin s.parameters => a) i
+    intro p
+    cases p with
+    | producer =>
+      change DeferredCase.SameObservations (x .producer i)
+        (Ground.cachedAssignment (fun _ => a) .producer i)
+      rw [built.1]; exact got.1
+    | demand =>
+      change DeferredCase.SameObservations (x .demand i)
+        (Ground.cachedAssignment (fun _ => a) .demand i)
+      rw [built.2]; exact got.2
+
+  · have both := holds.2 _ byWithin
+    change x.Within i ((reopenGround (positive closed0 a)).subst x)
+      ((reopenGround (negative closed0 a)).subst x) at both
+    rw [reopenGround_subst,reopenGround_subst] at both
+    exact endpointTestsObservations x coherent i a (fun t => (both.2.2 t).1)
+      (fun t => (both.2.2 t).2.2)
+
+/-- When every parameter is pinned by a written invariant row,
+any coherent witness can be replaced by the chosen point assignment.
+This equivalence ranges over all assignments, not a finite palette. -/
+theorem invariantPins_iff (s : Scheme) (a : Fin s.parameters → ClosedAnnotation)
+    (pins : ∀ i, HasInvariantPin s i (a i)) :
+    FeasibleAt s (paletteAssignment a) ↔ ∃ t, s.Instance t := by
+  constructor
+  · intro holds
+    exact ⟨_,paletteWitnessInstance s a holds⟩
+  · rintro ⟨t,valid,x,coherent,rows,body⟩
+    have holds : FeasibleAt s x := by
+      refine ⟨body.symm ▸ valid,?_⟩
+      intro r member
+      cases r <;> exact rows _ member
+    refine feasibleUnderSameObservations s x (paletteAssignment a)
+      (paletteAssignment_coherent a) ?_ holds
+    intro p i
+    have row := pinGivesSameObservations s x coherent holds i (a i) (pins i) p
+    have lhs := Ground.cached_views (fun _ : Fin s.parameters => a i) i
+    have rhs := Ground.cached_views a i
+    change DeferredCase.SameObservations (x p i) (Ground.cachedAssignment a p i)
+    cases p with
+    | producer =>
+      change DeferredCase.SameObservations (x .producer i)
+        (Ground.cachedAssignment (fun _ => a i) .producer i) at row
+      rwa [lhs.1,← rhs.1] at row
+    | demand =>
+      change DeferredCase.SameObservations (x .demand i)
+        (Ground.cachedAssignment (fun _ => a i) .demand i) at row
+      rwa [lhs.2,← rhs.2] at row
+
+#print axioms feasibleUnderSameObservations
+#print axioms pinGivesSameObservations
+#print axioms invariantPins_iff
+
+private def tryPinAt {n : Nat} (i : Fin n)
+    (as bs : TyArgs (Fin n) .producer) :
+    Option {a : ClosedAnnotation // PinAt i a as bs} :=
+  match as,bs with
+  | .cov l as,.cov r bs => (tryPinAt i as bs).map fun a => ⟨a.val,.cov l r a.property⟩
+  | .contra l as,.contra r bs => (tryPinAt i as bs).map fun a => ⟨a.val,.contra l r a.property⟩
+  | .unused as,.unused bs => (tryPinAt i as bs).map fun a => ⟨a.val,.unused a.property⟩
+  | .inv l u as,.inv r v bs =>
+    let atHead : Option {a : ClosedAnnotation // PinAt i a (.inv l u as) (.inv r v bs)} := do
+      let a ← Ground.readAnnotation (l.subst (Ground.anyAssignment n))
+      if same : l = reopenGround (positive closed0 a) ∧
+          u = reopenGround (negative closed0 a) ∧ r = .param i ∧ v = .param i then
+        some ⟨a,by rw [same.1,same.2.1,same.2.2.1,same.2.2.2]; exact .here as bs⟩
+      else none
+    match atHead with
+    | some a => some a
+    | none => (tryPinAt i as bs).map fun a => ⟨a.val,.inv l u r v a.property⟩
+  | _,_ => none
+termination_by sizeOf as
+
+private def readPinRow {n : Nat} (i : Fin n) :
+    (r : Bound (Fin n)) → Option {a : ClosedAnnotation //
+      ∃ family as bs, r = .subtype (.tycon family as) (.tycon family bs) ∧ PinAt i a as bs}
+  | .subtype (.tycon f as) (.tycon g bs) =>
+    if same : f = g then
+      (tryPinAt i as bs).map fun a => ⟨a.val,f,as,bs,by rw [same],a.property⟩
+    else none
+  | _ => none
+
+private def readWithinPinRow {n : Nat} (i : Fin n) :
+    (r : Bound (Fin n)) → Option {a : ClosedAnnotation // r = withinPoint i a}
+  | .within j l u => do
+    let a ← Ground.readAnnotation (l.subst (Ground.anyAssignment n))
+    if point : j = i ∧ l = reopenGround (positive closed0 a) ∧
+        u = reopenGround (negative closed0 a) then
+      some ⟨a,by rw [point.1,point.2.1,point.2.2]; rfl⟩
+    else none
+  | _ => none
+
+private def readPin (s : Scheme) (i : Fin s.parameters) :
+    Option {a : ClosedAnnotation // HasInvariantPin s i a} :=
+  match found : s.bounds.findSome? (readAnchorRow i) with
+  | some a => some ⟨a,.inr (.inl found)⟩
+  | none =>
+    s.bounds.attach.findSome? fun row =>
+      match readPinRow i row.val with
+      | some candidate =>
+        some ⟨candidate.val,.inl (by
+          obtain ⟨family,as,bs,written,slot⟩ := candidate.property
+          exact ⟨family,as,bs,written ▸ row.property,slot⟩)⟩
+      | none =>
+        (readWithinPinRow i row.val).map fun candidate =>
+          ⟨candidate.val,.inr (.inr (candidate.property ▸ row.property))⟩
+
+private def readPins (s : Scheme) :
+    Option {p : Fin s.parameters → ClosedAnnotation // ∀ i, HasInvariantPin s i (p i)} :=
+  if found : (List.finRange s.parameters).all (fun i => (readPin s i).isSome) = true then
+    let read := fun i => (readPin s i).get (List.all_eq_true.mp found i (List.mem_finRange i))
+    some ⟨fun i => (read i).val,fun i => (read i).property⟩
+  else none
+
+/-- A closed decision on an open scheme with witnessed point invariants
+for every name. A negative answer now rules out every coherent assignment
+to the scheme, rather than only one candidate or one finite palette. -/
+def decidePinnedScheme? (s : Scheme) : Option Bool := do
+  let pin ← readPins s
+  checkClosedWitness? s (paletteAssignment pin.val)
+
+theorem decidePinnedScheme_answer_iff (s : Scheme) (b : Bool)
+    (out : decidePinnedScheme? s = some b) :
+    b = true ↔ ∃ t, s.Instance t := by
+  obtain ⟨selected,somePins,found⟩ := Option.bind_eq_some_iff.mp out
+  exact (checkClosedWitness_answer_iff s _ b found).trans
+    (invariantPins_iff s selected.val selected.property)
+
+#print axioms decidePinnedScheme_answer_iff
+
+/-- The new comparison and the earlier exact primitive phase share the
+same existential specification. Neither converts unknown into failure. -/
+def decideScheme? (s : Scheme) : Option Bool :=
+  match decidePinnedScheme? s with
+  | some answer => some answer
+  | none => primitiveSchemeDecision s
+
+theorem decideScheme_answer_iff (s : Scheme) (b : Bool)
+    (found : decideScheme? s = some b) :
+    b = true ↔ ∃ t, s.Instance t := by
+  cases read : decidePinnedScheme? s with
+  | none => exact primitiveSchemeDecision_exact s b (by simpa [decideScheme?,read] using found)
+  | some yes =>
+    have eq : yes = b := Option.some.inj (by simpa [decideScheme?,read] using found)
+    subst b
+    exact decidePinnedScheme_answer_iff s yes read
+
+/-- Exact source typability whenever the structural emitter and one of
+the certified phases decide it. This is not wired into public infer. -/
+def decideEmitted? (env : Env) (e : Expr) : Option Bool :=
+  match emitLexical env e with
+  | none => some false
+  | some s => decideScheme? s
+
+theorem decideEmitted_answer_iff (env : Env) (e : Expr) (b : Bool)
+    (found : decideEmitted? env e = some b) :
+    b = true ↔ ∃ t : MonoTy, Typing env e t := by
+  cases read : emitLexical env e with
+  | none =>
+    have eq : false = b := Option.some.inj (by simpa [decideEmitted?,read] using found)
+    subst b
+    exact ⟨fun no => False.elim (Bool.false_ne_true no),
+      fun typed => False.elim (emitLexical_none_untypable read typed)⟩
+  | some s =>
+    have checked := decideScheme_answer_iff s b (by simpa [decideEmitted?,read] using found)
+    exact checked.trans ((Iff.intro
+      (fun ⟨t,instance_⟩ => ⟨s,t,read,instance_⟩)
+      (fun ⟨packet,t,found,instance_⟩ => by
+        cases Option.some.inj (read.symm.trans found)
+        exact ⟨t,instance_⟩)).trans (emitLexical_inhabited_iff_typable env e))
+
+#print axioms decideScheme_answer_iff
+#print axioms decideEmitted_answer_iff
+end AppliedResiduation
+
 end Compositional
 
 end Yulang.Goal.Impl
