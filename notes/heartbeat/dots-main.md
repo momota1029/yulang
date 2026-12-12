@@ -3,9 +3,9 @@
 cycle: 792
 status: running
 started: 2026-12-12T15:30:00Z
-updated: 2026-12-12T15:50:04Z
-elapsed_min: 20.07
-activity: Verified one producer/check fold covering lexical and signature vars, literals, lambdas, apps, records, fields and constructors.
+updated: 2026-12-12T16:00:01Z
+elapsed_min: 30.02
+activity: Unified record/field/constructor checkpoint is published; independently replaying its pinned hashes and proving value-let normalization.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Pinned checks pass; now normalize both let derivation branches before next integration.
+resume_hint: Check the lexically captured replay proof in both modes before expanding the emitter.
