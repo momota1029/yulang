@@ -1,0 +1,162 @@
+# C794 verification
+Lean toolchain: leanprover/lean4:v4.35.0
+Goal/Impl.lean SHA256: 7f877809917b42b5f5c2bf1f053002fbbd605c94e99856f11694c6983a9be237
+Goal/Impl.lean Git blob: eccd3bdde13a7dbc790e79b87cb25891380522c3
+
+Exact checked stages (fresh output workspace for the final replay):
+  sha256sum -c v2-frozen-sha256
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+  lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+  lake env lean -j1 --trust=0 -DwarningAsError=true Audit794[Total].lean
+  lake env leanchecker --fresh Goal.Impl
+  strict imported Lean fixtures and fixed regression listed below
+
+No default/full historical build, hosted CI, or alternate kernel implementation was run.
+Public infer and all preceding code are byte-identical to the C793 baseline.
+The old Goal.Main proof still uses the pre-existing sorryAx.
+New audited declarations use a subset of propext, Classical.choice, Quot.sound.
+
+Verified independent source manifest:
+  47e7243480aa13a5a4fa0087b6abef92928e8d3b .gitignore
+  eccd3bdde13a7dbc790e79b87cb25891380522c3 Goal/Impl.lean
+  4dc693fe5875af8545fe245d0baf835de8231d66 Goal/Main.lean
+  e13bd2505cc647af30b100dc7c261713a602aca8 Goal/Smoke.lean
+  d04740a78aa788e3a1a63e84d07dacb08c43ae0b Goal/Spec.lean
+  229a35c3a8b7a058ffc7fdeee7e8e76d10636ec3 README.md
+  87736f6bccb538b0e9f77942338f89aeb89ce757 lakefile.toml
+  a6aff065db2882c535684f8c5bcd4f16e9a23915 lean-toolchain
+
+--- frozen: exit 0 ---
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+--- build: exit 0 ---
+Build completed successfully (5 jobs).
+
+--- direct: exit 0 ---
+'Yulang.Goal.Impl.Compositional.emitLexical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_total_on_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_inhabited_iff_typable' depends on axioms: [propext,
+'Yulang.Goal.Impl.Compositional.emitLexical_none_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_case_legacy_unknown' depends on axioms: [propext, Quot.sound]
+
+--- audit: exit 0 ---
+Yulang.Goal.Impl.Compositional.emitLexical_exact (env : Env) (e : Expr) (s : Scheme)
+  (emits : emitLexical env e = some s) (t : MonoTy) : Typing env e t ↔ ∃ u, s.Instance u ∧ Yulang.Goal.Subtype u t
+Yulang.Goal.Impl.Compositional.emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.locals.length e) :
+  ∃ s, emitLexical env e = some s
+Yulang.Goal.Impl.Compositional.LexicalArmsSyntax (env : Env) :
+  Yulang.Goal.Impl.Compositional.ArmRouter✝ → Nat → List (Pattern × Expr) → Prop
+'Yulang.Goal.Impl.Compositional.emitLexical' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_principal_iff_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+Yulang.Goal.Impl.Compositional.emitLexical_total_on_typing {env : Env} {e : Expr} {t : MonoTy} (h : Typing env e t) :
+  ∃ s, emitLexical env e = some s ∧ ∀ (t' : MonoTy), Typing env e t' ↔ ∃ u, s.Instance u ∧ Yulang.Goal.Subtype u t'
+'Yulang.Goal.Impl.Compositional.emitLexical_total_on_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+Yulang.Goal.Impl.Compositional.emitLexical_inhabited_iff_typable (env : Env) (e : Expr) :
+  (∃ s t, emitLexical env e = some s ∧ s.Instance t) ↔ ∃ t, Typing env e t
+'Yulang.Goal.Impl.Compositional.emitLexical_inhabited_iff_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_none_untypable' depends on axioms: [propext, Classical.choice, Quot.sound]
+Yulang.Goal.Impl.Compositional.emitLexical_case_legacy_unknown (env : Env) (e : Expr) (arms : List (Pattern × Expr))
+  (s : Scheme) (emits : emitLexical env (e.caseE arms) = some s) :
+  primitiveDecisionUnknown s = some DecisionUnknown.explicitRow ∧ primitiveSchemeDecision s = none
+'Yulang.Goal.Impl.Compositional.emitLexical_case_legacy_unknown' depends on axioms: [propext, Quot.sound]
+
+--- kernel: exit 0 ---
+
+--- runtime: exit 0 ---
+Case fold: 9 successful packet emissions up to depth 64; 4 controls.
+Default legacy-solver diagnostics: [(some (Yulang.Goal.Impl.DecisionUnknown.explicitRow), 9),
+ (some (Yulang.Goal.Impl.DecisionUnknown.resultValidity), 0),
+ (some (Yulang.Goal.Impl.DecisionUnknown.capSelection), 0),
+ (none, 0)]
+Emitted rows: [(some 2), (some 11), (some 4), (some 4), (some 4), (some 4), (some 4), (some 4), (some 4)]
+'default_case_different_outputs' depends on axioms: [propext, Classical.choice, Quot.sound]
+'default_case_nested_in_checking_context' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- prior793: exit 0 ---
+Lexical fold: 12 positive emission cases to depth 64, 4 controls.
+Simple named producer relations: shared (some [(2, 8), (8, 3), (8, 5)]); rechecked value (some []).
+Emitted row counts: [(some 7), (some 5), (some 6), (some 6), (some 7), (some 12), (some 17), (some 27), (some 47), (some 87), (some 167), (some 327)].
+'actual_computation_shared' depends on axioms: [propext, Classical.choice, Quot.sound]
+'actual_value_replays_at_two_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'actual_value_capture_survives_later_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- case793: exit 0 ---
+'exact_padded_case_after_opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- fixed: exit 0 ---
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+Shared-scope multi-arm cases: 24 exact symbolic joins, 24 missing-tag refusals.
+Scoped call chains: 16 exact joins and 152 same-name argument comparisons.
+Scoped projections: 17 nested field calls and 17 absent-field refusals.
+Unpinned mixed spines: 15 exact fixed-or-symbolic returned payloads.
+All three pattern kinds: 15 exact symbolic returns with default coverage.
+Upper-only scoped pairs: 25 exact returns, 6 missed by the original checker.
+Independent lower/upper systems: 25 exact returns, 6 missed by the original checker.
+
+--- nominal: exit 0 ---
+'exact_padded_case_after_opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+Nominal legacy-solver diagnostics: [(some (Yulang.Goal.Impl.DecisionUnknown.explicitRow), 12),
+ (some (Yulang.Goal.Impl.DecisionUnknown.resultValidity), 0),
+ (some (Yulang.Goal.Impl.DecisionUnknown.capSelection), 0),
+ (none, 0)]
+Nominal fold: 12 emissions, 4 structural controls; depth 64.
+'real_padded_nominal_case_emits_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- mixed: exit 0 ---
+'duplicate_constructor_arms_different_hidden_demands' depends on axioms: [propext, Quot.sound]
+'duplicate_constructor_emits_actual_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+Mixed variance: one certified duplicated tag and 6 four-mode emissions, depth 32.
+Mixed legacy-solver diagnostics: [(some (Yulang.Goal.Impl.DecisionUnknown.explicitRow), 7),
+ (some (Yulang.Goal.Impl.DecisionUnknown.resultValidity), 0),
+ (some (Yulang.Goal.Impl.DecisionUnknown.capSelection), 0),
+ (none, 0)]
+Zero parameters: both nullary constructors compiled.
+
+--- mixed nested-case specimen, depth 0–256: exit 0 ---
+depth	parameters	rows
+0	0	0
+1	39	15
+2	78	30
+4	156	60
+8	312	120
+16	624	240
+32	1248	480
+64	2496	960
+128	4992	1920
+192	7488	2880
+256	9984	3840
+
+--- Exact-source solver frontier: exit 0 ---
+Actual mixed case: nested producer union and demand intersection on subtype RHS; shared invariant center.
+
+--- Local next-solver proof probes, not in the published code ---
+Strict Lean on copies of the exact source, with only proof probes appended or imported:
+'Yulang.Goal.Impl.Compositional.two_head_equivalence_can_require_nonmirrored_name' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.lifting_right_covariant_union_can_fabricate_model' depends on axioms: [propext,
+ Quot.sound]
+'checkRow_validity_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'validity_rows_replace_self_subtype' depends on axioms: [propext, Quot.sound]
+'interface_reduces_exactly_to_emitted_solver' depends on axioms: [propext, Classical.choice, Quot.sound]
+'emitted_solver_acceptance_implies_principal' depends on axioms: [propext, Classical.choice, Quot.sound]

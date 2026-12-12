@@ -1,11 +1,13 @@
 # dots-main heartbeat
 
 cycle: 794
-status: running
+status: completed
 started: 2026-12-12T17:30:00Z
-updated: 2026-12-12T18:20:00Z
-elapsed_min: 50.01
-activity: 全構文の発行定理・正確な独立再現は公開済み。最終報告に制約判定が残ることと、右側の union の縮約で仕様が変わる反例を整理。
+updated: 2026-12-12T18:26:05Z
+elapsed_min: 56.10
+activity: 作業枝の Lean は枠内に公開・照合済み。環境の再接続後に、同一ソースの報告と検証記録を回収した。
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 作業枝の先端を再確認し、読みやすい証明と検証記録だけを添えて閉じる。
+resume_hint: 制約生成は全構文で閉じた。次は区間を含む全表の部分型・充足判定を進める。
+report: notes/handoff/dots-cycle-794.md
+recovered_at: 2026-12-12T18:26:05Z
