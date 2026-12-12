@@ -2343,7 +2343,12 @@ def jointlyRefineMany (upper : List (AnnotationTy (Fin 0))) : Option (Annotation
 private def jointCentreAt {n : Nat} (anchors : List (Proposal n)) (i : Fin n) :
     Option ClosedAnn :=
   jointlyRefineMany (anchors.filterMap fun (j,p,a) =>
-    if j = i then match p with | .demand => some a | .producer => none else none)
+    if j = i then
+      match p,a with
+      | .demand,.any => none
+      | .demand,a => some a
+      | .producer,_ => none
+    else none)
 
 private def jointAssignment (s : Scheme) : Assignment s.parameters :=
   let anchors := s.bounds.flatMap openAnchors
@@ -2460,9 +2465,37 @@ private def structuralEdges {n : Nat} (rows : List (Bound (Fin n))) : List (Fin 
 private def successors {n : Nat} (edges : List (Fin n × Fin n)) (i : Fin n) : List (Fin n) :=
   edges.filterMap fun (left,right) => if left = i then some right else none
 
-private def propagateAnchors {n : Nat} (edges : List (Fin n × Fin n))
+private def distinctNames {n : Nat} : List (Fin n) → List (Fin n)
+  | [] => []
+  | i :: more =>
+      if hasName more i then distinctNames more else i :: distinctNames more
+
+private theorem distinctNames_exact {n : Nat} (names : List (Fin n)) (i : Fin n) :
+    i ∈ distinctNames names ↔ i ∈ names := by
+  induction names with
+  | nil => rfl
+  | cons h tail ih =>
+    by_cases duplicate : h ∈ tail
+    · simp only [distinctNames,hasName_iff,ite_eq_left duplicate,ih,List.mem_cons]
+      constructor
+      · exact Or.inr
+      · rintro (rfl | member)
+        · exact duplicate
+        · exact member
+    · simp [distinctNames,hasName_iff,duplicate,ih]
+
+private def cachedSuccessors {n : Nat} (edges : List (Fin n × Fin n)) : Fin n → List (Fin n) :=
+  let neighbors := Vector.ofFn fun i => distinctNames (successors edges i)
+  fun i => neighbors[i.val]
+
+private theorem cachedSuccessors_exact {n : Nat} (edges : List (Fin n × Fin n)) (i j : Fin n) :
+    j ∈ cachedSuccessors edges i ↔ j ∈ successors edges i := by
+  cases i
+  simp only [cachedSuccessors,Vector.getElem_ofFn,distinctNames_exact]
+
+private def propagateAnchors {n : Nat} (next : Fin n → List (Fin n))
     (anchors : List (Proposal n)) (i : Fin n) : List (Proposal n) :=
-  let missing := remainder (successors edges) (List.finRange n) [i]
+  let missing := remainder next (List.finRange n) [i]
   anchors.filterMap fun (j,p,a) => if hasName missing j then none else some (i,p,a)
 
 /-- Cache the selected centre and its two compiled views once per
@@ -2493,8 +2526,9 @@ private theorem cached_coherent {n : Nat} (select : Fin n → ClosedAnn) :
 private def flowAssignment (s : Scheme) (edges : List (Fin s.parameters × Fin s.parameters)) :
     Assignment s.parameters :=
   let anchors := s.bounds.flatMap fun r => openAnchors r ++ reverseAnchors r
+  let next := cachedSuccessors edges
   cachedAssignment fun i =>
-    let incoming := propagateAnchors edges anchors i
+    let incoming := propagateAnchors next anchors i
     (jointCentreAt incoming i).getD (mergedCentreAt incoming i)
 
 private theorem flow_coherent (s : Scheme) (edges : List (Fin s.parameters × Fin s.parameters)) :
@@ -2591,6 +2625,189 @@ private theorem bottom_application_typing (env : Env) (f a : Expr)
   · exact LocalTyping.check arg ⟨valid,trivial,Ground.type_any CastTable.empty t⟩
 
 
+namespace Application
+
+/-- A callable producer union consumes a common argument satisfying the
+intersection of all domains, then returns the union of all results.
+No branch is assigned its own instantiation of the argument. -/
+private def callableView {α : Type} {p : Polarity} :
+    Ty α p → Option (Ty α p.flip × Ty α p)
+  | .arrow a b => some (a,b)
+  | .never => some (.any,.never)
+  | .union left right => do
+      let (a,b) ← callableView left
+      let (c,d) ← callableView right
+      pure (.inter a c,.union b d)
+  | _ => none
+termination_by structural t => t
+
+private theorem callableView_subst {α β : Type} {p : Polarity}
+    (x : (p : Polarity) → α → Ty β p) (t : Ty α p) (a : Ty α p.flip) (b : Ty α p)
+    (hit : callableView t = some (a,b)) :
+    callableView (t.subst x) = some (a.subst x,b.subst x) := by
+  cases t <;> try contradiction
+  case arrow d r =>
+    cases Option.some.inj hit
+    rfl
+  case never =>
+    cases Option.some.inj hit
+    rfl
+  case union l r =>
+    cases vl : callableView l with
+    | none => simp [callableView,vl] at hit
+    | some lr =>
+      obtain ⟨dl,rl⟩ := lr
+      cases vr : callableView r with
+      | none => simp [callableView,vl,vr] at hit
+      | some rr =>
+        obtain ⟨dr,rr⟩ := rr
+        have eq : (Ty.inter dl dr,Ty.union rl rr) = (a,b) := by
+          simpa [callableView,vl,vr,Polarity.flip] using hit
+        cases eq
+        simp only [Ty.subst,callableView,callableView_subst x l dl rl vl,
+          callableView_subst x r dr rr vr]
+        rfl
+termination_by structural t
+
+private theorem arrow_observation_weakening {a d : Demand} {b r : MonoTy}
+    (aOK : a.Valid) (dOK : d.Valid) (bOK : b.Valid) (rOK : r.Valid)
+    (argument : Guarantees CastTable.empty d a) (result : ∀ t, Guarantees t b r) :
+    Subtype (.arrow a b) (.arrow d r) := by
+  refine ⟨⟨aOK,bOK⟩,⟨dOK,rOK⟩,fun t q used =>
+    ⟨⟨aOK,bOK⟩,used.2.1,?_⟩⟩
+  intro n probe need
+  have hit := used.2.2 n probe need
+  cases probe <;> try (cases n <;> exact hit)
+  case call v test =>
+    cases n with
+    | zero => exact ⟨trivial,result t 0 test hit.2⟩
+    | succ k => exact ⟨fun p h => hit.1 p (argument k p h),result t (k+1) test hit.2⟩
+
+private theorem arrow_left_join (a d : Demand) (b r : MonoTy)
+    (av : a.Valid) (dv : d.Valid) (bv : b.Valid) (rv : r.Valid) :
+    Subtype (.arrow a b) (.arrow (.inter a d) (.union b r)) :=
+  arrow_observation_weakening av ⟨av,dv⟩ bv ⟨bv,rv⟩
+    (fun _ _ h => Centers.inter_observes.mpr (.inl h))
+    (fun _ _ _ h => (Centers.union_observes.mp h).1)
+
+private theorem arrow_right_join (a d : Demand) (b r : MonoTy)
+    (av : a.Valid) (dv : d.Valid) (bv : b.Valid) (rv : r.Valid) :
+    Subtype (.arrow d r) (.arrow (.inter a d) (.union b r)) :=
+  arrow_observation_weakening dv ⟨av,dv⟩ rv ⟨bv,rv⟩
+    (fun _ _ h => Centers.inter_observes.mpr (.inr h))
+    (fun _ _ _ h => (Centers.union_observes.mp h).2)
+
+private def CallableSound : {p : Polarity} → Ty Empty p → Prop
+  | .demand, _ => True
+  | .producer, t => ∀ a b, callableView t = some (a,b) →
+      (t.Valid ↔ a.Valid ∧ b.Valid) ∧ (t.Valid → Subtype t (.arrow a b))
+
+private theorem callable_sound {p : Polarity} (t : Ty Empty p) : CallableSound t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => CallableSound t)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True) (t := t)
+  all_goals try (intros; exact True.intro)
+  case arrow =>
+    intro pp a b _ _
+    cases pp
+    · intro d r hit
+      cases Option.some.inj hit
+      exact ⟨Iff.rfl,subRefl _⟩
+    · exact trivial
+  case never =>
+    intro pp
+    cases pp
+    · intro d r hit
+      cases Option.some.inj hit
+      exact ⟨⟨fun _ => ⟨trivial,trivial⟩,fun _ => trivial⟩,
+        fun _ => never_subtype _ ⟨trivial,trivial⟩⟩
+    · exact trivial
+  case union =>
+    intro l r left right a b hit
+    cases vl : callableView l with
+    | none => simp [callableView,vl] at hit
+    | some lr =>
+      obtain ⟨dl,rl⟩ := lr
+      cases vr : callableView r with
+      | none => simp [callableView,vl,vr] at hit
+      | some rr =>
+        obtain ⟨dr,rr⟩ := rr
+        have eq : (Ty.inter dl dr,Ty.union rl rr) = (a,b) := by
+          simpa [callableView,vl,vr,Polarity.flip] using hit
+        cases eq
+        obtain ⟨lv,ls⟩ := left _ _ vl
+        obtain ⟨rv,rs⟩ := right _ _ vr
+        constructor
+        · change (l.Valid ∧ r.Valid) ↔ (dl.Valid ∧ dr.Valid) ∧ (rl.Valid ∧ rr.Valid)
+          rw [lv,rv]
+          exact ⟨fun h => ⟨⟨h.1.1,h.2.1⟩,⟨h.1.2,h.2.2⟩⟩,
+            fun h => ⟨⟨h.1.1,h.2.1⟩,⟨h.1.2,h.2.2⟩⟩⟩
+        · intro valid
+          obtain ⟨da,ra⟩ := lv.mp valid.1
+          obtain ⟨db,rb⟩ := rv.mp valid.2
+          exact (DeferredCase.subtype_union_iff _ _ _).mpr
+            ⟨subTrans (ls valid.1) (arrow_left_join _ _ _ _ da db ra rb),
+             subTrans (rs valid.2) (arrow_right_join _ _ _ _ da db ra rb)⟩
+  all_goals
+    intro p
+    cases p <;> intros <;> first | exact True.intro | simp [CallableSound,callableView]
+
+private def fromView (f : Scheme) : Option Scheme :=
+  match f.body with
+  | .arrow _ _ => some f
+  | body => (callableView body).map fun (d,r) => ⟨f.parameters,f.bounds,.arrow d r⟩
+
+private def emitForCall (f a : Scheme) : Option Scheme :=
+  (fromView f).bind (emit · a)
+
+private theorem emitForCall_of_emit (f a s : Scheme) (emitted : emit f a = some s) :
+    emitForCall f a = some s := by
+  unfold emit at emitted
+  split at emitted
+  · rename_i d r body
+    simpa [emitForCall,fromView,emit,body] using emitted
+  · contradiction
+
+private theorem fromView_description (f virtual : Scheme) (h : fromView f = some virtual) :
+    ∃ d r, callableView f.body = some (d,r) ∧ virtual = ⟨f.parameters,f.bounds,.arrow d r⟩ := by
+  unfold fromView at h
+  split at h
+  next d r shape =>
+    have same : f = virtual := Option.some.inj h
+    subst virtual
+    refine ⟨d,r,by simp [shape,callableView],?_⟩
+    cases f
+    simp_all
+  next b notArrow =>
+    obtain ⟨⟨d,r⟩,read,eq⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨d,r,read,eq.symm⟩
+
+private theorem virtual_instance_source (f virtual : Scheme) (h : fromView f = some virtual)
+    (t : MonoTy) (inst : virtual.Instance t) :
+    ∃ src, f.Instance src ∧ Subtype src t := by
+  obtain ⟨a,b,shown,rfl⟩ := fromView_description f virtual h
+  obtain ⟨valid,x,ok,rows,returned⟩ := inst
+  change Ty.arrow (a.subst x) (b.subst x) = t at returned
+  subst t
+  have semantics := callable_sound (f.body.subst x) _ _
+    (callableView_subst x f.body a b shown)
+  have v : (f.body.subst x).Valid := semantics.1.mpr valid
+  refine ⟨_,⟨v,x,ok,?_,rfl⟩,semantics.2 v⟩
+  intro row member
+  cases row <;> exact rows _ member
+
+private theorem emitForCall_sound (env : Env) (fn arg : Expr) (f a result : Scheme)
+    (emitted : emitForCall f a = some result)
+    (fp : ∀ t, f.Instance t → Typing env fn t)
+    (ap : ∀ t, a.Instance t → Typing env arg t) :
+    ∀ t, result.Instance t → Typing env (.app fn arg) t := by
+  obtain ⟨virtual,chosen,parsed⟩ := Option.bind_eq_some_iff.mp emitted
+  apply emitted_sound env fn arg virtual a result parsed _ ap
+  intro t inst
+  obtain ⟨src,ok,below⟩ := virtual_instance_source f virtual chosen t inst
+  exact LocalTyping.subsume (fp src ok) below
+
+end Application
 namespace Ground
 
 /-- A mirrored target turns the frozen all-table producer weakening
@@ -2754,7 +2971,7 @@ private theorem case_from_coverage {env : Env} {source : Expr} {input output : M
         all_goals contradiction
 
 mutual
-  /-- The public step keeps original packet rows. A wildcard case checks
+  /-- The public step keeps original packet rows. Binderless case checks
   each arm independently before collecting its result as producer bounds. -/
   def infer (env : Env) : Expr → Except InferError Scheme
     | .app fn arg =>
@@ -2765,7 +2982,7 @@ mutual
         | .error why => .error why
         | .ok a =>
           if rawNever f then .ok bottomScheme else
-          match Application.emit f a with
+          match Application.emitForCall f a with
           | none => .error .untypable
           | some s => if Ground.checkOpen s then .ok s else .error .untypable
     | .caseE source arms =>
@@ -2864,6 +3081,13 @@ private theorem application_rows (f a s : Scheme) (hf : DemandRows f.bounds)
     change DemandRows (Centers.normalizeRows (Application.packet f a dom out).bounds)
     simpa only [normalize_demands _ combined] using combined
   · contradiction
+
+private theorem application_dispatch_rows (f a s : Scheme) (hf : DemandRows f.bounds)
+    (ha : DemandRows a.bounds) (hit : Application.emitForCall f a = some s) :
+    DemandRows s.bounds := by
+  obtain ⟨virtual,chosen,emitted⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨d,r,_,rfl⟩ := Application.fromView_description f virtual chosen
+  exact application_rows ⟨f.parameters,f.bounds,.arrow d r⟩ a s hf ha emitted
 
 private theorem application_parameters (f a s : Scheme) (hit : Application.emit f a = some s) :
     s.parameters = f.parameters + a.parameters := by
@@ -3025,7 +3249,7 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
             exact bottom_application_typing env fn arg (lf.2 _ fu) v av.1 (ra.2 _ av)
           · exact fun _ mem => by cases mem
         | false =>
-          cases candidate : Application.emit fScheme aScheme with
+          cases candidate : Application.emitForCall fScheme aScheme with
           | none => simp [infer,f,a,bot,candidate] at result
           | some packet =>
             cases checked : Ground.checkOpen packet with
@@ -3036,8 +3260,8 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
               have lf := ihf fScheme f
               have ra := iha aScheme a
               exact ⟨⟨Ground.open_live packet checked,
-                Application.emitted_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
-                application_rows fScheme aScheme packet lf.2 ra.2 candidate⟩
+                Application.emitForCall_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
+                application_dispatch_rows fScheme aScheme packet lf.2 ra.2 candidate⟩
 
   all_goals first
     | (intro _ s got; simp [inferArms] at got)
@@ -3084,7 +3308,7 @@ theorem infer_ground_application_iff (env : Env) (fn arg : Expr) (f a s : Scheme
     | subtype | within => contradiction
     | accepts => exact True.intro
   have observed : infer env (.app fn arg) = .ok s ↔ Ground.checkOpen s = true := by
-    cases flag : Ground.checkOpen s <;> simp [infer,outF,outA,emitted,flag,emit_not_never f a s emitted]
+    cases flag : Ground.checkOpen s <;> simp [infer,outF,outA,Application.emitForCall_of_emit f a s emitted,flag,emit_not_never f a s emitted]
   rw [observed,Ground.open_closed s sClosed canCheck]
   constructor
   · rintro ⟨t,inst⟩
@@ -3139,6 +3363,80 @@ private theorem arrow_result_transfer {a d : Demand} {b r : MonoTy}
   | zero => exact (source.2.2 0 (.call .never out) ⟨trivial,asked⟩).2
   | succ depth =>
     exact (source.2.2 (depth+1) (.call .never out) ⟨fun _ h => h,asked⟩).2
+
+namespace Application
+
+private def CallablePrincipal : {p : Polarity} → Ty Empty p → Prop
+  | .demand, _ => True
+  | .producer, source => ∀ d r, callableView source = some (d,r) →
+    ∀ input output value, Subtype source (.arrow input output) →
+      Accepts CastTable.empty value input →
+        Accepts CastTable.empty value d ∧ Subtype r output
+
+private theorem callable_principal {p : Polarity} (t : Ty Empty p) : CallablePrincipal t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => CallablePrincipal t)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True) (t := t)
+  all_goals try (intros; exact True.intro)
+  case arrow =>
+    intro pp a b _ _
+    cases pp
+    · intro d r found input out value sub check
+      cases Option.some.inj found
+      exact ⟨arrow_domain_transfer sub check,arrow_result_transfer sub⟩
+    · exact trivial
+  case never =>
+    intro pp
+    cases pp
+    · intro d r found input out value sub check
+      cases Option.some.inj found
+      exact ⟨⟨check.1,trivial,Ground.type_any CastTable.empty value⟩,
+        never_subtype out sub.2.1.2⟩
+    · exact trivial
+  case union =>
+    intro l r left right a b hit input output value sub accepted
+    cases vl : callableView l with
+    | none => simp [callableView,vl] at hit
+    | some lr =>
+      obtain ⟨dl,rl⟩ := lr
+      cases vr : callableView r with
+      | none => simp [callableView,vl,vr] at hit
+      | some rr =>
+        obtain ⟨dr,rr⟩ := rr
+        have eq : (Ty.inter dl dr,Ty.union rl rr) = (a,b) := by
+          simpa [callableView,vl,vr,Polarity.flip] using hit
+        cases eq
+        obtain ⟨leftSub,rightSub⟩ := (DeferredCase.subtype_union_iff _ _ _).mp sub
+        obtain ⟨callL,outL⟩ := left _ _ vl _ _ _ leftSub accepted
+        obtain ⟨callR,outR⟩ := right _ _ vr _ _ _ rightSub accepted
+        exact ⟨⟨accepted.1,⟨callL.2.1,callR.2.1⟩,
+          (Ground.type_inter _ _ _ _).mpr ⟨callL.2.2,callR.2.2⟩⟩,
+          (DeferredCase.subtype_union_iff _ _ _).mpr ⟨outL,outR⟩⟩
+  all_goals
+    intro p
+    cases p <;> intros <;> first | exact True.intro | simp [CallablePrincipal,callableView]
+
+private theorem emitForCall_principal (f a s : Scheme) (read : emitForCall f a = some s)
+    (fnTy value : MonoTy) (input : Demand) (output : MonoTy)
+    (fnInst : f.Instance fnTy) (argInst : a.Instance value)
+    (known : Subtype fnTy (.arrow input output))
+    (fits : Accepts CastTable.empty value input) :
+    ∃ result, s.Instance result ∧ Subtype result output := by
+  obtain ⟨virtual,chosen,emitted⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨dom,out,fromBody,rfl⟩ := fromView_description f virtual chosen
+  obtain ⟨valid,x,coh,bounds,body⟩ := fnInst
+  have opened := callableView_subst x f.body dom out fromBody
+  obtain ⟨fitsActual,below⟩ := callable_principal (f.body.subst x)
+    (dom.subst x) (out.subst x) opened input output value (body.symm ▸ known) fits
+  have both := (callable_sound (f.body.subst x) _ _ opened).1.mp (body.symm ▸ valid)
+  have virt : (⟨f.parameters,f.bounds,.arrow dom out⟩ : Scheme).Instance
+      (.arrow (dom.subst x) (out.subst x)) := by
+    refine ⟨both,x,coh,?_,rfl⟩
+    intro row member
+    cases row <;> exact bounds _ member
+  exact ⟨_,(emit_instance_iff _ _ _ emitted _).mpr ⟨_,value,virt,argInst,fitsActual⟩,below⟩
+
+end Application
 
 private def ApplicationInversion (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :
     {p : Polarity} → Ty Empty p → Prop
@@ -3463,7 +3761,7 @@ theorem infer_bare_parameter_application (env : Env) (fn arg : Expr) (f a s : Sc
   have verified := canonical_of_bare_parameter f a s name result arrow hit
     (safe_return env fn f outF).2 (safe_return env arg a outA).2 certF certA
   have checked : Ground.checkOpen s = true := Bool.or_eq_true_iff.mpr (.inl verified)
-  simp [infer,outF,outA,emit_not_never f a s hit,hit,checked]
+  simp [infer,outF,outA,emit_not_never f a s hit,Application.emitForCall_of_emit f a s hit,checked]
 
 #print axioms Ground.checkCanonical
 #print axioms infer_bare_parameter_application
@@ -3516,7 +3814,7 @@ theorem infer_certified_arrow_principal (env : Env) (fn arg : Expr) (f ret : Sch
   have gotF := (infer_atomic_same env fn atom).trans read
   have eq : s = ret := by
     cases checked : Ground.checkOpen s <;>
-      simp [infer,gotF,gotA,emit,emit_not_never f a s emit,checked] at returned
+      simp [infer,gotF,gotA,Application.emitForCall_of_emit f a s emit,emit_not_never f a s emit,checked] at returned
     exact returned
   exact ⟨inst,eq ▸ ok,low⟩
 
@@ -4014,14 +4312,6 @@ private theorem principal_atom_return (env : Env) (e : Expr) (atom : Atomic e) :
   cases Except.ok.inj (ok.symm.trans hs)
   exact ⟨i,inst,below⟩
 
-private theorem emitted_arrow_shape (f a s : Scheme) (hit : Application.emit f a = some s) :
-    ∃ d r, f.body = .arrow d r := by
-  unfold Application.emit at hit
-  split at hit
-  · rename_i d r eq
-    exact ⟨d,r,eq⟩
-  · contradiction
-
 private def CaseInversion (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :
     {p : Polarity} → Ty Empty p → Prop
   | .producer, t => ∀ source arms, e = .caseE source arms →
@@ -4168,7 +4458,7 @@ theorem infer_return_principal (env : Env) (e : Expr) :
             · exact h.2.1
           exact ⟨_,bot_instance,never_subtype _ valid⟩
         | false =>
-          cases emitted : Application.emit f a with
+          cases emitted : Application.emitForCall f a with
           | none => simp [infer,gotF,gotA,bot,emitted] at returned
           | some packet =>
             cases cert : Ground.checkOpen packet with
@@ -4184,14 +4474,10 @@ theorem infer_return_principal (env : Env) (e : Expr) :
                   | simp [infer,inferAtom] at gotA
               obtain ⟨argTy,argTyped,argReq⟩ := invert_checked argShape at_
               obtain ⟨actual,aInst,subA⟩ := ihA a gotA argTy argTyped
-              obtain ⟨domain,result,arrow⟩ := emitted_arrow_shape f a packet emitted
-              obtain ⟨rawIn,rawOut,rfl⟩ := arrow_instances f domain result arrow fInst
-              have fits := arrow_domain_transfer subF (subA.2.2 CastTable.empty input argReq)
-              refine ⟨rawOut,(Application.emit_instance_iff f a packet emitted rawOut).mpr
-                ⟨rawIn,actual,fInst,aInst,fits⟩,?_⟩
-              rcases small with rfl | h
-              · exact arrow_result_transfer subF
-              · exact subTrans (arrow_result_transfer subF) h
+              obtain ⟨result,inst,below⟩ := Application.emitForCall_principal
+                f a packet emitted fnTy actual input output fInst aInst subF
+                (subA.2.2 CastTable.empty input argReq)
+              exact ⟨result,inst,small.elim (fun h => h ▸ below) (subTrans below)⟩
   all_goals first
     | (intros; simp [ReturnPrincipal,infer,inferAtom]; done)
     | (intro head tail prior more; exact principal_arm_cons env head tail prior more)
@@ -4213,6 +4499,116 @@ theorem infer_principal_iff_complete : Principal infer ↔ Complete infer := by
 
 #print axioms infer_return_principal
 #print axioms infer_principal_iff_complete
+
+namespace Application
+
+private def ClosedCallable {n : Nat} (x : Assignment n) :
+    {p : Polarity} → Ty (Fin n) p → Prop
+  | .demand, _ => True
+  | .producer, t =>
+    Probe.holdsAt CastTable.empty 0 (t.subst x) (.call .never .trivial) →
+      ∃ d r, callableView t = some (d,r)
+
+private theorem closed_callable {n : Nat} (zero : n = 0) (x : Assignment n)
+    {p : Polarity} (t : Ty (Fin n) p) : ClosedCallable x t := by
+  apply Ty.rec
+    (motive_1 := fun _ t => ClosedCallable x t)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True) (t := t)
+  all_goals try (intros; exact True.intro)
+  case param =>
+    intro _ i
+    exact Fin.elim0 (i.cast zero)
+  case union =>
+    intro l r left right hit
+    obtain ⟨hl,hr⟩ := Centers.union_observes.mp hit
+    obtain ⟨dl,rl,vl⟩ := left hl
+    obtain ⟨dr,rr,vr⟩ := right hr
+    exact ⟨.inter dl dr,.union rl rr,by simp [callableView,vl,vr]⟩
+  case arrow =>
+    intro mode a b _ _
+    cases mode
+    · exact fun _ => ⟨a,b,rfl⟩
+    · exact trivial
+  case never =>
+    intro mode
+    cases mode
+    · exact fun _ => ⟨.any,.never,rfl⟩
+    · exact trivial
+  case tycon =>
+    intro mode family args _
+    cases mode
+    · cases args <;> simp [ClosedCallable,Ty.subst,TyArgs.subst,Probe.holdsAt,Probe.step]
+    · exact trivial
+  all_goals
+    intro mode
+    cases mode <;> intros <;> first
+      | exact True.intro
+      | simp [ClosedCallable,Ty.subst,Probe.holdsAt,Probe.step]
+
+private theorem callable_from_subtype (f : Scheme) (closed : f.parameters = 0)
+    (t : MonoTy) (d : Demand) (r : MonoTy) (inst : f.Instance t)
+    (sub : Subtype t (.arrow d r)) :
+    ∃ a b, callableView f.body = some (a,b) := by
+  let query : Demand := .arrow .never .any
+  have arrowRead : Accepts CastTable.empty (.arrow d r) query :=
+    ⟨sub.2.1,⟨trivial,trivial⟩,
+      Ground.arrow_backward d r .never .any (Ground.type_never _ _)
+        (fun t => Ground.type_any t _) CastTable.empty⟩
+  obtain ⟨_,x,_,_,body⟩ := inst
+  have seen := sub.2.2 CastTable.empty query arrowRead
+  apply closed_callable closed x f.body
+  rw [body]
+  exact seen.2.2 0 (.call .never .trivial) ⟨trivial,trivial⟩
+
+private theorem emitForCall_exists (f a : Scheme)
+    (can : ∃ d r, callableView f.body = some (d,r)) :
+    ∃ s, emitForCall f a = some s := by
+  obtain ⟨d,r,yes⟩ := can
+  unfold emitForCall fromView
+  split
+  next dom result body =>
+    simp [emit,body]
+  next _ _ =>
+    simp [yes,emit]
+
+end Application
+
+/-- Applications are complete when their two actual child packets
+are closed. This includes closed callable unions returned by case;
+the premise is not a requirement that the raw callee be an arrow or
+that any argument comparison already succeeded. -/
+theorem infer_closed_dispatch_complete (env : Env) (fn arg : Expr) (f a : Scheme)
+    (gotF : infer env fn = .ok f) (gotA : infer env arg = .ok a)
+    (closedF : f.parameters = 0) (closedA : a.parameters = 0)
+    (target : MonoTy) (typed : Typing env (.app fn arg) target) :
+    ∃ ret, infer env (.app fn arg) = .ok ret := by
+  by_cases bot : rawNever f = true
+  · exact ⟨bottomScheme,by simp [infer,gotF,gotA,bot]⟩
+  obtain ⟨in_,out,hF,hA,_⟩ := invert_application typed fn arg rfl
+  have argShape : AppOrAtom arg := by
+    cases arg <;> first
+      | exact .inl True.intro
+      | exact .inr (.inl ⟨_,_,rfl⟩)
+      | exact .inr (.inr ⟨_,_,rfl⟩)
+      | simp [infer,inferAtom] at gotA
+  obtain ⟨v,hV,originalFit⟩ := invert_checked argShape hA
+  obtain ⟨ft,fi,subF⟩ := infer_return_principal env fn f gotF _ hF
+  obtain ⟨at_,ai,subA⟩ := infer_return_principal env arg a gotA v hV
+  obtain ⟨ret,emitted⟩ :=
+    Application.emitForCall_exists f a (Application.callable_from_subtype f closedF ft in_ out fi subF)
+  obtain ⟨res,inst,_⟩ := Application.emitForCall_principal f a ret emitted _ _ _ _ fi ai subF
+    (subA.2.2 CastTable.empty in_ originalFit)
+  have closedRet : ret.parameters = 0 := by
+    obtain ⟨virtual,chosen,published⟩ := Option.bind_eq_some_iff.mp emitted
+    obtain ⟨_,_,_,rfl⟩ := Application.fromView_description f virtual chosen
+    simpa [closedF,closedA] using application_parameters _ a ret published
+  have rows := application_dispatch_rows f a ret (safe_return env fn f gotF).2
+    (safe_return env arg a gotA).2 emitted
+  have live : Ground.checkOpen ret = true :=
+    (Ground.open_closed ret closedRet (supported_demands rows)).mpr ⟨res,inst⟩
+  exact ⟨ret,by simp [infer,gotF,gotA,bot,emitted,live]⟩
+
+#print axioms infer_closed_dispatch_complete
 
 namespace Ground
 
@@ -4568,6 +4964,35 @@ theorem structural_edge_observations {n : Nat} (rows : List (Bound (Fin n)))
   cases r <;> try contradiction
   case accepts a b =>
     exact (checkedEdges (nodes a + nodes b + 1) x).1 a b checked.2.2 u v read
+
+/-- The cached, deduplicated worklist carries exactly the reachable
+requirements of structural rows. If an actual model satisfies those
+rows, every such path transfers observations back to its source. -/
+theorem structural_path_observations {n : Nat} (rows : List (Bound (Fin n)))
+    (x : Assignment n) (coh : Coherent x) (good : ∀ r ∈ rows, Centers.Holds x r)
+    (u v : Fin n)
+    (seen : v ∉ remainder (cachedSuccessors (structuralEdges rows)) (List.finRange n) [u]) :
+    ∀ t, Guarantees t (x .producer u) (x .producer v) := by
+  have path := (remainder_exact (cachedSuccessors (structuralEdges rows)) u v).mp seen
+  clear seen
+  induction path with
+  | self => exact fun _ _ _ h => h
+  | @step a b _ near ih =>
+    have edge : (a,b) ∈ structuralEdges rows := by
+      have direct := (cachedSuccessors_exact (structuralEdges rows) a b).mp near
+      obtain ⟨⟨i,j⟩,mem,found⟩ := List.mem_filterMap.mp direct
+      change (if i = a then some j else none) = some b at found
+      by_cases same : i = a
+      · subst i
+        have eq : j = b := by simpa using found
+        subst j
+        exact mem
+      · simp [same] at found
+    have real := structural_edge_observations rows x good a b edge
+    intro t depth q need
+    exact ih t depth q (real t depth q ((coh b).2.2 t depth q need))
+
+#print axioms structural_path_observations
 
 #print axioms structural_edge_observations
 
