@@ -94,6 +94,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectCaseData EffectCaseSyntax EffectCaseOrder EffectCaseFlag \
   EffectCasePrincipal EffectCaseBridge EffectCaseStatic \
   EffectMachine EffectMachineTrace EffectMachineEnv EffectMachineArms EffectMachineCompile \
+  EffectStackWindow EffectStackDeck EffectStackState EffectStackStep \
+  EffectStackExact EffectStackRun EffectStackCost \
   EffectOpenVariant EffectOpenEffects EffectOpenPlan EffectOpenBuild \
   EffectOpenArms EffectOpenCatch EffectOpenSyntax EffectOpenGrowth \
   EffectOpenReduce EffectOpenFields EffectOpenLimit EffectOpenBounds \

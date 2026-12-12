@@ -45,7 +45,7 @@ import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
 import Fresh.ScalarExecute
 import Fresh.EffectMethodScc
-import Fresh.EffectMachineCompile
+import Fresh.EffectStackCost
 
 open Fresh
 
@@ -5956,6 +5956,46 @@ end Fresh.Effect.BranchTests
 #print axioms Fresh.Effect.Branch.Machine.compile_safe
 #print axioms Fresh.Effect.Branch.Machine.pure_result
 
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.full_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.length
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.lower_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.upper_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.rejoin
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.adjacent
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.split_last
+#print axioms Fresh.Effect.Branch.Machine.Seg.Window.upper_last
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.empty_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.push_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.freeze_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.prepend
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.restore_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.restore_count
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.takeOld_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.take_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.Deck.pop_view
+#print axioms Fresh.Effect.Branch.Machine.Seg.layers_map
+#print axioms Fresh.Effect.Branch.Machine.Seg.segment_map
+#print axioms Fresh.Effect.Branch.Machine.Seg.slots_map
+#print axioms Fresh.Effect.Branch.Machine.Seg.env_map
+#print axioms Fresh.Effect.Branch.Machine.Seg.resume_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.begin_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.put_eq
+#print axioms Fresh.Effect.Branch.Machine.Seg.push_eq
+#print axioms Fresh.Effect.Branch.Machine.Seg.returned_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.raised_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.inspect_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.tick_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.run_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.compile_safe
+#print axioms Fresh.Effect.Branch.Machine.Seg.answer_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.Models.observe
+#print axioms Fresh.Effect.Branch.Machine.Seg.Models.finite
+#print axioms Fresh.Effect.Branch.Machine.Seg.pure_result
+#print axioms Fresh.Effect.Branch.Machine.Seg.attach_exact
+#print axioms Fresh.Effect.Branch.Machine.Seg.resume_cost
+#print axioms Fresh.Effect.Branch.Machine.Seg.fresh_only
+#print axioms Fresh.Effect.Branch.Machine.Seg.coalesce
+
 namespace Fresh.Effect.Branch.Machine.Examples
 
 private def a : Key := ⟨1,1⟩
@@ -5997,6 +6037,24 @@ private def hidden : Term 1 :=
   (.cons a none (.lit (.int 1)) none .nil) .nil)).isNone
 #guard (compile (.casesOf (n := 1) (.lit (.bit true))
   (.cons (.bit true) (.lit (.int 0)) none .nil))).isNone
+
+private def observe (x : Term 1) : Option (Seg.Control 1) :=
+  (compile x).bind fun (_,p) => Seg.run 256 (Seg.start p)
+
+private def result : Option (Seg.Control 1) → Option Value
+  | some (.ret x) => x
+  | _ => none
+
+#guard result (observe twice) == some (.tag "answer" (.int 7))
+#guard result (observe forward) == some (.int 42)
+#guard result (observe guardMiss) == some (.int 6)
+#guard result (observe hidden) == some (.int 0)
+
+#guard match observe (.tagged "y" (.isZero (.send (raw b) true))) with
+  | some (.ask o 1 r) => decide (o = raw b) &&
+    result (Seg.run 32 (Seg.resume {} r 0)) == some (.tag "y" (.bit true)) &&
+    result (Seg.run 32 (Seg.resume {} r 1)) == some (.tag "y" (.bit false))
+  | _ => false
 
 end Fresh.Effect.Branch.Machine.Examples
 

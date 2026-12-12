@@ -1865,6 +1865,23 @@ Trace.handle と以前の行の引き算がそのまま得られることを示�
 推論した行と値の範囲を保証し、`pure_result` は行が空なら十分な実行ステップで型どおりの値を
 得られることを示す。任意の固定ステップ数で実行が終わるとは限らない。
 
+#### 不変の配列を共有する継続
+
+[Seg.Deck](EffectStackDeck.lean) は新たに積むフレームの配列と、保存済みの配列の
+[区間](EffectStackWindow.lean) を持つ。外側へ転送するときは区間を継続に加える。
+再開時は呼び出し側の作業中の配列を保存し、継続の区間をその上に復元する。
+新しい計算は空の配列から始まり、保存した配列を書き換えない。
+`coalesce` は同じ配列の隣接区間の結合を正当化する。
+[resume_cost](EffectStackCost.lean) の計数単位は復元する区間の記述子一つである。
+対応する配列の長さによらず、保存した区間数と等しい回数で挿入する。
+この計数には捕捉時の探索、メモリ管理や実行時間は含めない。
+
+[状態の射影](EffectStackState.lean) は guard や handler の環境に保存した過去の継続も含めて
+配列を論理的なフレーム列に対応させる。[tick_exact](EffectStackExact.lean) は
+[配列版](EffectStackStep.lean) の各遷移が射影後の一遷移と一致することを示す。
+[run_exact](EffectStackRun.lean) は任意のステップ上限での一致、`Models.finite` は
+外部に渡る値または要求に有限回で到達し、全ての応答で同じ対応が成り立つことを示す。
+
 ### 開いた variant 行と case・catch の型区間
 
 [章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の
