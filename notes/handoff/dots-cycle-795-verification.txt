@@ -1,0 +1,230 @@
+C795 focused verification; Lean 4.35.0
+Integration at wake: 75b0ab73250a23d6fff0f425afcbb217e001e460
+Frozen v1 goal tree: 1ad868142968bd593c9ba0034287b13f42e5b264
+T40 predecessor / separately read back: 3e256aa4413a02069db54932739fa3f85577eff4
+Final Impl Git blob: adef07424b53e86a93d40a10bc944ab0ba09ee2a
+Final Impl SHA256: 4b397d117384e057ce9794833a71ed4c3088b0762ed9d45b2c5845a502c8b521
+
+Pinned source leaves:
+d04740a78aa788e3a1a63e84d07dacb08c43ae0b  goal-v2/Goal/Spec.lean
+adef07424b53e86a93d40a10bc944ab0ba09ee2a  goal-v2/Goal/Impl.lean
+4dc693fe5875af8545fe245d0baf835de8231d66  goal-v2/Goal/Main.lean
+e13bd2505cc647af30b100dc7c261713a602aca8  goal-v2/Goal/Smoke.lean
+229a35c3a8b7a058ffc7fdeee7e8e76d10636ec3  goal-v2/README.md
+87736f6bccb538b0e9f77942338f89aeb89ce757  goal-v2/lakefile.toml
+a6aff065db2882c535684f8c5bcd4f16e9a23915  goal-v2/lean-toolchain
+47e7243480aa13a5a4fa0087b6abef92928e8d3b  goal-v2/.gitignore
+
+All listed checks exit 0:
+frozen
+build
+direct
+audit
+kernel
+slots
+anchors
+default
+nominal
+mixed
+decision
+compose
+emitted
+palette
+signed
+fixed
+depth
+
+Focused Lake build: lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+Focused strict source: lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+Focused fresh kernel replay: lake env leanchecker --fresh Goal.Impl
+Strict audit on exact module imports follows.
+Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_applied_slots_iff (f g : Nat)
+  (a b : TyArgs Empty Polarity.producer) (arity : b.modes ≠ []) :
+  Yulang.Goal.Subtype (Ty.tycon f a) (Ty.tycon g b) ↔ a.Valid ∧ b.Valid ∧ f = g ∧ SpineOrder a b
+Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_to_applied_collect_iff (f : Nat)
+  (b : TyArgs Empty Polarity.producer) (bv : b.Valid) (arity : b.modes ≠ []) (x : MonoTy) :
+  Yulang.Goal.Subtype x (Ty.tycon f b) ↔
+    ∃ parts,
+      collectApplied f b.modes x = some parts ∧
+        ∀ (a : TyArgs Empty Polarity.producer), a ∈ parts → a.Valid ∧ SpineOrder a b
+Yulang.Goal.Impl.Compositional.AppliedResiduation.checkClosedApplied_iff (d : SlotDeciders) (ok : d.Exact) (f : Nat)
+  (b : TyArgs Empty Polarity.producer) (nonempty : b.modes ≠ []) (a : MonoTy) :
+  checkClosedApplied d f b a = true ↔ Yulang.Goal.Subtype a (Ty.tycon f b)
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_applied_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_applied_slots_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_to_applied_collect_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.checkClosedApplied_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.lower_order_is_not_subtype' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.contrast_accepts_and_contra_reads' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_arrow_slots_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.subtype_record_fields_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.checkAnchoredApplied_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.checkAnnotatedApplied_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.lower_union_left_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.upper_inter_left_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.contra_inter_left_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.decideClosedSubtype_answer_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.checkClosedRow_answer_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.checkClosedWitness_answer_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.checkClosedWitness_instance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.paletteAssignment_coherent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.feasibleInstance' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.solvePalette' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.paletteWitnessInstance' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.zeroPalette_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.invariantPins_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.decidePinnedScheme_answer_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.decideScheme_answer_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.AppliedResiduation.decideEmitted_answer_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_total_on_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_inhabited_iff_typable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+
+[frozen]
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+[slots]
+Closed applied source view: 8 executable fixtures.
+'mixed_head_slots_are_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'applied_union_preserves_two_mixed_arms' depends on axioms: [propext, Classical.choice, Quot.sound]
+'wrong_nonnullary_head_fails_even_before_slot_tests' depends on axioms: [propext, Classical.choice, Quot.sound]
+'invariant_endpoint_test_is_not_covariant_subtyping' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+[anchors]
+Certified applied-root subtype decisions: 8 exact fixtures.
+'certified_mixed_wide_interval_is_decided' depends on axioms: [propext, Classical.choice, Quot.sound]
+'invalid_interval_not_saved_by_individually_mirrored_endpoints' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'certified_written_annotation_is_decided' depends on axioms: [propext, Classical.choice, Quot.sound]
+'record_first_visible_field_is_selected' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+[default]
+Case fold: 9 successful packet emissions up to depth 64; 4 controls.
+Default legacy-solver diagnostics: [(some (Yulang.Goal.Impl.DecisionUnknown.explicitRow), 9),
+ (some (Yulang.Goal.Impl.DecisionUnknown.resultValidity), 0),
+ (some (Yulang.Goal.Impl.DecisionUnknown.capSelection), 0),
+ (none, 0)]
+Emitted rows: [(some 2), (some 11), (some 4), (some 4), (some 4), (some 4), (some 4), (some 4), (some 4)]
+'default_case_different_outputs' depends on axioms: [propext, Classical.choice, Quot.sound]
+'default_case_nested_in_checking_context' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+[nominal]
+'exact_padded_case_after_opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+Nominal legacy-solver diagnostics: [(some (Yulang.Goal.Impl.DecisionUnknown.explicitRow), 12),
+ (some (Yulang.Goal.Impl.DecisionUnknown.resultValidity), 0),
+ (some (Yulang.Goal.Impl.DecisionUnknown.capSelection), 0),
+ (none, 0)]
+Nominal fold: 12 emissions, 4 structural controls; depth 64.
+'real_padded_nominal_case_emits_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+[mixed]
+'duplicate_constructor_arms_different_hidden_demands' depends on axioms: [propext, Quot.sound]
+'duplicate_constructor_emits_actual_instance' depends on axioms: [propext, Classical.choice, Quot.sound]
+Mixed variance: one certified duplicated tag and 6 four-mode emissions, depth 32.
+Mixed legacy-solver diagnostics: [(some (Yulang.Goal.Impl.DecisionUnknown.explicitRow), 7),
+ (some (Yulang.Goal.Impl.DecisionUnknown.resultValidity), 0),
+ (some (Yulang.Goal.Impl.DecisionUnknown.capSelection), 0),
+ (none, 0)]
+Zero parameters: both nullary constructors compiled.
+
+[decision]
+Closed tri-state decisions: 9 exact fixtures.
+
+[compose]
+Composed tri-state subtype decisions: 13 exact fixtures.
+
+[palette]
+Finite annotation palette: 6 exact fixtures; crosses, exhaustion, unknown and recovery.
+Certified invariant pins: 7 exact decision fixtures.
+Mixed-spine and demand anchors: 3 exact decision fixtures.
+Point centre anchors: 3 exact decision fixtures.
+
+[signed]
+Signed recursion without target mirrors: 4 exact fixtures.
+
+[emitted]
+[("literal", some (0, 0, some true, some true), some true),
+ ("identity application", some (3, 2, none, none), none),
+ ("closed case", some (2, 2, none, none), none),
+ ("closed labelled field", some (3, 3, none, none), none),
+ ("value nonfunction", some (2, 2, none, none), none),
+ ("out-of-scope", none, some false),
+ ("constructor application", some (3, 2, none, none), none),
+ ("nominal case binder", some (6, 6, none, none), none),
+ ("nominal closed branches", some (6, 5, none, none), none),
+ ("wrong constructor arity", none, some false),
+ ("coverage failure", none, some false),
+ ("case under lambda", some (5, 4, none, none), none)]
+Actual emitted packets within the supplied finite palette: [("identity application", some true), ("constructor application", some true)]
+
+[fixed]
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+Shared-scope multi-arm cases: 24 exact symbolic joins, 24 missing-tag refusals.
+Scoped call chains: 16 exact joins and 152 same-name argument comparisons.
+Scoped projections: 17 nested field calls and 17 absent-field refusals.
+Unpinned mixed spines: 15 exact fixed-or-symbolic returned payloads.
+All three pattern kinds: 15 exact symbolic returns with default coverage.
+Upper-only scoped pairs: 25 exact returns, 6 missed by the original checker.
+Independent lower/upper systems: 25 exact returns, 6 missed by the original checker.
+
+[depth]
+Deep recursive mixed type comparisons: 7 depths, up to 64.
+
+Fixed 3,021-case output: byte comparison against pre-cycle fixed expectation passed.
+No whole repository build, hosted CI, or external supervisor verification was performed.

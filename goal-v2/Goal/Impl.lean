@@ -20522,23 +20522,81 @@ private def Partial.all {α : Type} {P : α → Prop}
 private def validDecision {p : Polarity} (a : Ty Empty p) : Partial a.Valid :=
   .ofBool (Ground.validTy a) (Ground.valid_iff a)
 
+/-- The positive join on the left produces two independent lower
+endpoint obligations, each with its own quantification over probes. -/
+theorem lower_union_left_iff (a b t : MonoTy) :
+    LowerOrder (.union a b) t ↔ LowerOrder a t ∧ LowerOrder b t := by
+  constructor
+  · intro h
+    exact ⟨fun d ok honor c n q need => (Centers.union_observes.mp (h d ok honor c n q need)).1,
+      fun d ok honor c n q need => (Centers.union_observes.mp (h d ok honor c n q need)).2⟩
+  · rintro ⟨first,second⟩ d ok honor c n q need
+    exact Centers.union_observes.mpr ⟨first d ok honor c n q need,second d ok honor c n q need⟩
+
+/-- The upper endpoint orders both components of a negative intersection.
+This does not replace either component by a producer subtype test. -/
+theorem upper_inter_left_iff (a b t : Demand) :
+    UpperOrder (.inter a b) t ↔ UpperOrder a t ∧ UpperOrder b t := by
+  constructor
+  · intro h
+    exact ⟨fun u ok honor c n q need => h u ok honor c n q (Centers.inter_observes.mpr (.inl need)),
+      fun u ok honor c n q need => h u ok honor c n q (Centers.inter_observes.mpr (.inr need))⟩
+  · rintro ⟨first,second⟩ u ok honor c n q need
+    exact (Centers.inter_observes.mp need).elim (first u ok honor c n q) (second u ok honor c n q)
+
+/-- The same negative intersection splits at caller probes, with the
+ambient cast table and the caller depth both held fixed. -/
+theorem contra_inter_left_iff (a b t : Demand) :
+    ContraOrder (.inter a b) t ↔ ContraOrder a t ∧ ContraOrder b t := by
+  constructor
+  · intro h
+    exact ⟨fun c u ok honor n v fits q need =>
+      h c u ok honor n v fits q (Centers.inter_observes.mpr (.inl need)),
+      fun c u ok honor n v fits q need =>
+      h c u ok honor n v fits q (Centers.inter_observes.mpr (.inr need))⟩
+  · rintro ⟨first,second⟩ c u ok honor n v fits q need
+    exact (Centers.inter_observes.mp need).elim (first c u ok honor n v fits q)
+      (second c u ok honor n v fits q)
+
 private def contraDecision (a b : Demand) : Partial (ContraOrder a b) :=
   if same : a = b then .yes (by subst b; exact fun _ _ _ h => h)
   else match mirrorDemand b with
     | some c => .ofBool (Ground.guarantees c.val a) (contra_mirror_iff a b c.val c.property).symm
-    | none => .unknown
+    | none =>
+      match a with
+      | .any => .yes (fun c _ _ _ n value _ => empty_any_mono c value n)
+      | .inter l r =>
+        ((contraDecision l b).and fun _ => contraDecision r b).cast (contra_inter_left_iff l r b).symm
+      | _ => .unknown
+termination_by sizeOf a
 
 private def lowerDecision (a b : MonoTy) : Partial (LowerOrder a b) :=
   if same : a = b then .yes (by subst b; exact fun _ _ h => h)
   else match mirrorProducer b with
     | some c => .ofBool (Ground.guarantees a c.val) (lower_mirror_iff a b c.val c.property).symm
-    | none => .unknown
+    | none =>
+      match a with
+      | .never => .yes (fun test _ _ c => Ground.type_never c test)
+      | .union l r =>
+        ((lowerDecision l b).and fun _ => lowerDecision r b).cast (lower_union_left_iff l r b).symm
+      | _ => .unknown
+termination_by sizeOf a
 
 private def upperDecision (a b : Demand) : Partial (UpperOrder a b) :=
   if same : a = b then .yes (by subst b; exact fun _ _ h => h)
   else match mirrorDemand b with
     | some c => .ofBool (Ground.guarantees c.val a) (upper_mirror_iff a b c.val c.property).symm
-    | none => .unknown
+    | none =>
+      match a with
+      | .any => .yes (fun test _ _ c => Ground.type_any c test)
+      | .inter l r =>
+        ((upperDecision l b).and fun _ => upperDecision r b).cast (upper_inter_left_iff l r b).symm
+      | _ => .unknown
+termination_by sizeOf a
+
+#print axioms lower_union_left_iff
+#print axioms upper_inter_left_iff
+#print axioms contra_inter_left_iff
 
 private def subtypeNeverDecision (b : MonoTy) : Partial (Subtype .never b) :=
   (validDecision b).cast ⟨never_subtype b,fun h => h.2.1⟩
@@ -20640,9 +20698,9 @@ private def partialRecord (go : ∀ a b, Partial (Subtype a b))
     (a b : RecordTy Empty .producer) : Partial (Subtype (.record a) (.record b)) :=
   ((validDecision (.record a)).and fun _ =>
     (validDecision (.record b)).and fun _ =>
-      Partial.all (fieldComparison go a b) (Ground.labels b)).cast
+      Partial.all (fieldComparison go a b) (Ground.labels b).eraseDups).cast
     ((Iff.intro
-      (fun h => ⟨h.1,h.2.1,fun j t found => h.2.2 j ((Ground.found_info b j t found).1) t found⟩)
+      (fun h => ⟨h.1,h.2.1,fun j t found => h.2.2 j (List.mem_eraseDups.mpr (Ground.found_info b j t found).1) t found⟩)
       (fun h => ⟨h.1,h.2.1,fun j _ => h.2.2 j⟩)).trans (subtype_record_fields_iff a b).symm)
 
 
