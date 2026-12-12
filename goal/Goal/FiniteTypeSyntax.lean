@@ -17137,11 +17137,188 @@ private def plainCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
   (eliminatePort i rows).orElse (fun _ =>
     (eliminateCovariantPort i rows).orElse (fun _ => saturatedCallOutputPort i rows))
 
+/-- A written producer arrow used against a hidden demand slot. All
+three retained types may still contain other slots. -/
+private structure LiteralArrowUse (n : Nat) where
+  input : Ty (Fin n) .demand
+  returned : Ty (Fin n) .producer
+  expected : Ty (Fin n) .producer
+
+private def LiteralArrowUse.written {n : Nat} (u : LiteralArrowUse n) : WrittenCall n :=
+  (.arrow u.input u.returned,u.expected)
+
+private def literalArrowUse {n : Nat} : WrittenCall n → Option (LiteralArrowUse n)
+  | (.arrow l p,q) => some ⟨l,p,q⟩
+  | _ => none
+
+private theorem literal_arrow_use_exact {n : Nat} (old : WrittenCall n) (u : LiteralArrowUse n)
+    (read : literalArrowUse old = some u) : u.written = old := by
+  obtain ⟨p,q⟩ := old
+  cases p <;> simp [literalArrowUse] at read
+  subst u
+  rfl
+
+private theorem literal_arrow_uses_exact {n : Nat} (calls : List (WrittenCall n))
+    (uses : List (LiteralArrowUse n)) (read : calls.mapM literalArrowUse = some uses) :
+    uses.map LiteralArrowUse.written = calls := by
+  induction calls generalizing uses with
+  | nil =>
+    have eq : ([] : List (LiteralArrowUse n)) = uses := Option.some.inj read
+    subst uses
+    rfl
+  | cons call other ih =>
+    rw [List.mapM_cons] at read
+    cases first : literalArrowUse call with
+    | none => simp [first] at read
+    | some u =>
+      cases rest : other.mapM literalArrowUse with
+      | none => simp [first,rest] at read
+      | some tail =>
+        have eq : u::tail = uses := by simpa [first,rest] using read
+        subst uses
+        simp only [List.map_cons,literal_arrow_use_exact _ _ first,ih tail rest]
+
+private theorem combined_demands_cover {n : Nat} (a : Assignment n)
+    (ds : List (Ty (Fin n) .demand)) (d : Ty (Fin n) .demand) (used : d ∈ ds)
+    (k : Nat) (obs : Probe) (present : obs.holdsAt CastTable.empty k (d.subst a)) :
+    obs.holdsAt CastTable.empty k ((combineDemands ds).subst a) := by
+  induction ds with
+  | nil => simp at used
+  | cons h t ih =>
+    change obs.holdsAt CastTable.empty k (.inter (h.subst a) ((combineDemands t).subst a))
+    apply (Order.demand_inter_probes _ _ _ _ _).mpr
+    rcases List.mem_cons.mp used with rfl | rest
+    · exact .inl present
+    · exact .inr (ih rest)
+
+/-- Project a demand slot introduced by written arrow subtypes. The
+output comparison stays all-cast; the direct input tests are the
+ordinary empty-table application requirements. -/
+private theorem literal_arrow_domain_exact_at {n : Nat} (a : Assignment n)
+    (args : List (Ty (Fin n) .producer)) (uses : List (LiteralArrowUse n)) :
+    (∃ d : Demand,
+      (∀ w ∈ args, Accepts CastTable.empty (w.subst a) d) ∧
+        ∀ u ∈ uses, Subtype (.arrow (u.input.subst a) (u.returned.subst a))
+          (.arrow d (u.expected.subst a))) ↔
+    ∀ u ∈ uses, Subtype (u.returned.subst a) (u.expected.subst a) ∧
+      ∀ w ∈ args, Accepts CastTable.empty (w.subst a) (u.input.subst a) := by
+  constructor
+  · rintro ⟨d,argsFit,arrowSub⟩ u used
+    have sub := arrowSub u used
+    exact ⟨FunctionOrder.sub_arrow_result sub,fun w mem =>
+      FunctionOrder.sub_arrow_accepts_argument sub (argsFit w mem)⟩
+  · intro rows
+    let inputs := uses.map LiteralArrowUse.input
+    refine ⟨(combineDemands inputs).subst a,?_,?_⟩
+    · intro w mem
+      apply (combined_demands_exact a _ _).mpr
+      intro d used
+      obtain ⟨u,uMem,rfl⟩ := List.mem_map.mp used
+      exact (rows u uMem).2 w mem
+    · intro u mem
+      have cover := combined_demands_cover a inputs u.input (List.mem_map_of_mem mem)
+      exact Order.subtype_trans (FunctionOrder.arrow_domain (u.returned.subst a) cover)
+        (FunctionOrder.arrow_result (rows u mem).1 _)
+
+private def projectedLiteralDomain {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (uses : List (LiteralArrowUse n)) : List (Bound (Fin n)) :=
+  hardHiddenRest i rows ++ uses.flatMap (fun u => .subtype u.returned u.expected ::
+    (writtenHiddenArgs i rows).map (fun w => .accepts w u.input))
+
+private theorem projected_literal_domain_rows {n : Nat} (a : Assignment n) (i : Fin n)
+    (rows : List (Bound (Fin n))) (uses : List (LiteralArrowUse n)) :
+    (∀ row ∈ projectedLiteralDomain i rows uses, Apply.Holds a row) ↔
+      (∀ row ∈ hardHiddenRest i rows, Apply.Holds a row) ∧
+        ∀ u ∈ uses, Subtype (u.returned.subst a) (u.expected.subst a) ∧
+          ∀ w ∈ writtenHiddenArgs i rows, Accepts CastTable.empty (w.subst a) (u.input.subst a) := by
+  constructor
+  · intro good
+    refine ⟨fun b used => good b (List.mem_append_left _ used),?_⟩
+    intro u mem
+    refine ⟨good _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨u,mem,List.mem_cons_self⟩)),?_⟩
+    intro w came
+    exact good _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨u,mem,
+      List.mem_cons_of_mem _ (List.mem_map.mpr ⟨w,came,rfl⟩)⟩))
+  · rintro ⟨rest,good⟩ b mem
+    rcases List.mem_append.mp mem with used | made
+    · exact rest b used
+    · obtain ⟨u,seen,via⟩ := List.mem_flatMap.mp made
+      rcases List.mem_cons.mp via with rfl | supply
+      · exact (good u seen).1
+      · obtain ⟨w,haveW,rfl⟩ := List.mem_map.mp supply
+        exact (good u seen).2 w haveW
+
+private theorem projected_literal_domain_exact {n : Nat} (i : Fin n) (rows : List (Bound (Fin n)))
+    (uses : List (LiteralArrowUse n)) (written : uses.map LiteralArrowUse.written = writtenHiddenCalls i rows)
+    (safe : ∀ row ∈ rows, cleanHiddenRow i row = true) :
+    RowsSatisfiable (projectedLiteralDomain i rows uses) ↔ RowsSatisfiable rows := by
+  constructor
+  · rintro ⟨a,good,valid⟩
+    obtain ⟨rest,processed⟩ := (projected_literal_domain_rows a i rows uses).mp valid
+    obtain ⟨d,takes,replaces⟩ := (literal_arrow_domain_exact_at a _ uses).mpr processed
+    let next := assignHiddenSlot a i d
+    refine ⟨next,hidden_coherent _ _ _ good,(original_hidden_rows next i rows).mpr ⟨?_,?_,?_⟩⟩
+    · intro row used
+      exact (hidden_bound_subst a i d row (untouched_hidden_safe i rows safe row used)).mpr (rest row used)
+    · intro w used
+      change Accepts CastTable.empty (w.subst (assignHiddenSlot a i d)) ((assignHiddenSlot a i d) .demand i)
+      rw [hidden_slot_subst _ _ _ _ (hidden_arg_safe i rows safe w used)]
+      simpa only [assignHiddenSlot,ite_true] using takes w used
+    · intro call called
+      obtain ⟨l,r⟩ := hidden_call_safe i rows safe call called
+      change Subtype (call.1.subst (assignHiddenSlot a i d))
+        (.arrow ((assignHiddenSlot a i d) .demand i) (call.2.subst (assignHiddenSlot a i d)))
+      rw [hidden_slot_subst _ _ _ _ l,hidden_slot_subst _ _ _ _ r]
+      rw [← written] at called
+      obtain ⟨u,mem,rfl⟩ := List.mem_map.mp called
+      have pick : (assignHiddenSlot a i d) .demand i = d := by simp [assignHiddenSlot]
+      rw [pick]
+      change Subtype (Ty.arrow (p:=.producer) (u.input.subst a) (u.returned.subst a))
+        (Ty.arrow (p:=.producer) d (u.expected.subst a))
+      exact replaces u mem
+  · rintro ⟨a,good,valid⟩
+    obtain ⟨rest,args,calls⟩ := (original_hidden_rows a i rows).mp valid
+    refine ⟨a,good,(projected_literal_domain_rows a i rows uses).mpr ⟨rest,?_⟩⟩
+    apply (literal_arrow_domain_exact_at a _ uses).mp
+    refine ⟨a .demand i,args,?_⟩
+    intro u used
+    have known := calls u.written (written ▸ List.mem_map_of_mem used)
+    exact known
+
+/-- The original scheme is not changed. The exact, finite cross-product
+of supplied arguments and written domains replaces the hidden slot
+only in the existence problem. -/
+def eliminateLiteralArrowDomain {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
+    Option (List (Bound (Fin n))) := do
+  let uses ← (writtenHiddenCalls i rows).mapM literalArrowUse
+  if !uses.isEmpty && rows.all (cleanHiddenRow i) then
+    some (projectedLiteralDomain i rows uses)
+  else none
+
+theorem eliminate_literal_arrow_domain_exact {n : Nat} (i : Fin n) (rows out : List (Bound (Fin n)))
+    (result : eliminateLiteralArrowDomain i rows = some out) :
+    RowsSatisfiable out ↔ RowsSatisfiable rows := by
+  unfold eliminateLiteralArrowDomain at result
+  cases known : (writtenHiddenCalls i rows).mapM literalArrowUse with
+  | none => rw [known] at result; cases result
+  | some uses =>
+    rw [known] at result
+    change (if (!uses.isEmpty && rows.all (cleanHiddenRow i)) = true then
+      some (projectedLiteralDomain i rows uses) else none) = some out at result
+    by_cases guarded : (!uses.isEmpty && rows.all (cleanHiddenRow i)) = true
+    · rw [ite_eq_left guarded] at result
+      cases result
+      exact projected_literal_domain_exact _ _ _ (literal_arrow_uses_exact _ _ known)
+        (List.all_eq_true.mp (Bool.and_eq_true_iff.mp guarded).2)
+    · rw [ite_eq_right guarded] at result
+      cases result
+
 private def laterCut {n : Nat} (i : Fin n) (rows : List (Bound (Fin n))) :
     Option (List (Bound (Fin n))) :=
   (eliminateOpenRecursivePort i rows).orElse (fun _ =>
     (eliminateRecursivePort i rows).orElse (fun _ =>
-    (eliminateClosedPressurePort i rows).orElse (fun _ => eliminateUnpressuredPort i rows)))
+    (eliminateClosedPressurePort i rows).orElse (fun _ =>
+      (eliminateUnpressuredPort i rows).orElse (fun _ => eliminateLiteralArrowDomain i rows))))
 
 private theorem either_exact {n : Nat} (rows : List (Bound (Fin n)))
     (first : Option (List (Bound (Fin n)))) (other : Unit → Option (List (Bound (Fin n))))
@@ -17166,7 +17343,8 @@ private theorem later_cut_exact {n : Nat} (i : Fin n) (rows out : List (Bound (F
   either_exact _ _ _ (eliminate_open_recursive_port_exact i rows)
     (either_exact _ _ _ (eliminate_recursive_port_exact i rows)
       (either_exact _ _ _ (eliminate_closed_pressure_port_exact i rows)
-        (eliminate_unpressured_port_exact i rows))) _ hit
+        (either_exact _ _ _ (eliminate_unpressured_port_exact i rows)
+          (eliminate_literal_arrow_domain_exact i rows)))) _ hit
 
 private def sameSlot {n : Nat} (i j : Fin n) : Bool := Nat.beq i.val j.val
 
@@ -17520,6 +17698,150 @@ theorem eliminate_flat_open_subtype_frontier {n : Nat} (i : Fin n) (f : Frontier
   · simp [Frontier.project,right]
 
 
+/-- At the common top assignment every incoming row to a selected
+producer or demand slot holds, even if the source mentions that slot. -/
+private def topSink {n : Nat} (active : List (Fin n)) : Bound (Fin n) → Bool
+  | .subtype _ (.param i) | .accepts _ (.param i) => active.contains i
+  | _ => false
+
+private def topFrontierStep {n : Nat} (rows : List (Bound (Fin n))) (active : List (Fin n)) :
+    List (Fin n) :=
+  active.filter (fun i => rows.all (fun r => topSink active r || antitoneBound i r))
+
+private def topFrontier {n : Nat} (rows : List (Bound (Fin n))) : Nat → List (Fin n) → List (Fin n)
+  | 0,active => active
+  | step+1,active =>
+    let next := topFrontierStep rows active
+    if next.length = active.length then active else topFrontier rows step next
+
+/-- The scan stops only at a fixed point: every change removes at least
+one slot, so the input number of slots is a sufficient bound. -/
+private theorem top_frontier_safe {n : Nat} (rows : List (Bound (Fin n))) (fuel : Nat)
+    (active : List (Fin n)) (enough : active.length ≤ fuel) :
+    let picked := topFrontier rows fuel active
+    ∀ i ∈ picked, ∀ r ∈ rows, topSink picked r = false → antitoneBound i r = true := by
+  induction fuel generalizing active with
+  | zero =>
+    cases active with
+    | nil => simp [topFrontier]
+    | cons _ _ => simp at enough
+  | succ fuel ih =>
+    let next := topFrontierStep rows active
+    have sizeOK : next.length ≤ active.length := List.length_filter_le _ _
+    by_cases same : next.length = active.length
+    · have valid := List.length_filter_eq_length_iff.mp same
+      change ∀ i ∈ (if next.length = active.length then active else topFrontier rows fuel next),
+        ∀ r ∈ rows, topSink (if next.length = active.length then active else topFrontier rows fuel next) r = false →
+          antitoneBound i r = true
+      simp only [same,ite_true]
+      intro i used r mem no
+      exact (Bool.or_eq_true_iff.mp (List.all_eq_true.mp (valid i used) r mem)).resolve_left
+        (fun yes => Bool.false_ne_true (no.symm.trans yes))
+    · have less : next.length ≤ fuel := by omega
+      simpa only [topFrontier,show ¬ (topFrontierStep rows active).length = active.length from same,ite_false]
+        using ih next less
+
+private def fitTopBlock {n : Nat} : List (Fin n) → Assignment n → Assignment n
+  | [],a => a
+  | i::more,a => fitSlot (fitTopBlock more a) i .any .any
+
+private theorem top_coherent : ObsCoherent .any .any :=
+  fun c k q held => (AnnotationViews.holds_eq c k .any q).mpr held
+
+private theorem fit_top_block_compatible {n : Nat} (active : List (Fin n)) (a : Assignment n)
+    (good : Intro.Compatible a) : Intro.Compatible (fitTopBlock active a) := by
+  induction active with
+  | nil => exact good
+  | cons i rest ih => exact fit_slot_good _ _ _ _ ih top_coherent
+
+private theorem fit_top_block_inside {n : Nat} (active : List (Fin n)) (a : Assignment n)
+    (v : Polarity) (i : Fin n) (used : i ∈ active) : fitTopBlock active a v i = .any := by
+  induction active with
+  | nil => simp at used
+  | cons j rest ih =>
+    by_cases same : i=j
+    · subst j
+      cases v <;> simp [fitTopBlock,fitSlot]
+    · have later := (List.mem_cons.mp used).resolve_left same
+      simp [fitTopBlock,fitSlot,same,ih later]
+
+private theorem top_sink_holds {n : Nat} (active : List (Fin n)) (a : Assignment n)
+    (r : Bound (Fin n)) (just : topSink active r = true) :
+    Apply.Holds (fitTopBlock active a) r := by
+  cases r with
+  | subtype p q =>
+    cases q <;> simp [topSink] at just
+    rename_i i
+    change Subtype (p.subst (fitTopBlock active a)) (fitTopBlock active a .producer i)
+    rw [fit_top_block_inside active a .producer i just]
+    exact FunctionOrder.subtype_of_probes (any_included _)
+  | accepts p q =>
+    cases q <;> simp [topSink] at just
+    rename_i i
+    change Accepts CastTable.empty (p.subst (fitTopBlock active a)) (fitTopBlock active a .demand i)
+    rw [fit_top_block_inside active a .demand i just]
+    exact FunctionOrder.acceptsAny _ _
+
+private theorem retreat_top_block {n : Nat} (active : List (Fin n)) (a : Assignment n)
+    (r : Bound (Fin n)) (safe : ∀ i ∈ active, antitoneBound i r = true)
+    (valid : Apply.Holds a r) : Apply.Holds (fitTopBlock active a) r := by
+  induction active with
+  | nil => exact valid
+  | cons i rest ih =>
+    exact retreat_antitone_bound _ _ _ _ (any_included _) (any_included _) r
+      (safe i List.mem_cons_self) (ih (fun j used => safe j (List.mem_cons_of_mem _ used)))
+
+private def replaceTopBlock {n : Nat} : List (Fin n) → Bound (Fin n) → Bound (Fin n)
+  | [],row => row
+  | i::rest,row => replaceTopBlock rest (fixedBound i .any .any row)
+
+private theorem replace_top_block_holds {n : Nat} (active : List (Fin n)) (a : Assignment n)
+    (row : Bound (Fin n)) :
+    Apply.Holds a (replaceTopBlock active row) ↔ Apply.Holds (fitTopBlock active a) row := by
+  induction active generalizing row with
+  | nil => rfl
+  | cons i rest ih =>
+    exact (ih (fixedBound i .any .any row)).trans (fixed_bound_holds _ _ _ _ _)
+
+private def topBlockRows {n : Nat} (active : List (Fin n)) (rows : List (Bound (Fin n))) :
+    List (Bound (Fin n)) :=
+  (rows.filter (fun r => !topSink active r)).map (replaceTopBlock active)
+
+private theorem top_block_rows_exact {n : Nat} (active : List (Fin n)) (rows : List (Bound (Fin n)))
+    (safe : ∀ i ∈ active, ∀ r ∈ rows, topSink active r = false → antitoneBound i r = true) :
+    RowsSatisfiable (topBlockRows active rows) ↔ RowsSatisfiable rows := by
+  constructor
+  · rintro ⟨a,good,model⟩
+    refine ⟨fitTopBlock active a,fit_top_block_compatible _ _ good,?_⟩
+    intro r used
+    cases t : topSink active r with
+    | true => exact top_sink_holds active a r t
+    | false =>
+      have kept : r ∈ rows.filter (fun b => !topSink active b) :=
+        List.mem_filter.mpr ⟨used,by simp [t]⟩
+      exact (replace_top_block_holds active a r).mp (model _ (List.mem_map_of_mem kept))
+  · rintro ⟨a,good,model⟩
+    refine ⟨a,good,?_⟩
+    intro r used
+    obtain ⟨original,retained,rfl⟩ := List.mem_map.mp used
+    obtain ⟨there,notSink⟩ := List.mem_filter.mp retained
+    apply (replace_top_block_holds active a original).mpr
+    exact retreat_top_block active a original (fun i mem => safe i mem original there
+      (by simpa only [Bool.not_eq_true'] using notSink)) (model original there)
+
+/-- Remove a whole simultaneous top frontier, not one greedy variable
+at a time. An arrow on the left may mention other selected slots. -/
+def removeTopBlock (s : Scheme) : Scheme :=
+  let active := topFrontier s.bounds s.parameters (List.finRange s.parameters)
+  ⟨s.parameters,topBlockRows active s.bounds,s.body⟩
+
+theorem remove_top_block_exact (s : Scheme) :
+    (∃ t, (removeTopBlock s).Instance t) ↔ ∃ t, s.Instance t := by
+  apply (rows_satisfiable_exact _).symm.trans
+  apply Iff.trans _ (rows_satisfiable_exact s)
+  apply top_block_rows_exact
+  exact top_frontier_safe s.bounds s.parameters (List.finRange s.parameters) (by simp)
+
 end SignedCut
 
 namespace SignedCut
@@ -17787,10 +18109,34 @@ theorem finish_ignored_results_exact (s : Scheme) :
               (exists_congr (drop_bottom_sources_instances s)))))
     · rfl
 
+private def finishTopBlock (s : Scheme) : Scheme :=
+  if (readOutputNetwork s).isSome then s
+  else
+    let shortened := SignedCut.removeTopBlock s
+    if s.bounds.length ≤ shortened.bounds.length then s
+    else
+      let reduced := factorClosedOrigins (SignedCut.prepare (GraphStructural.view shortened))
+      if (readOutputNetwork reduced).isSome then reduced else s
+
+private theorem finish_top_block_exact (s : Scheme) :
+    (∃ t, (finishTopBlock s).Instance t) ↔ ∃ t, s.Instance t := by
+  unfold finishTopBlock
+  split
+  · rfl
+  · dsimp only
+    split
+    · rfl
+    · split
+      · exact (exists_congr (factor_closed_origins_exact _)).trans
+          ((SignedCut.prepare_exists_exact _).trans
+            ((exists_congr (GraphStructural.same_instances _)).trans
+              (SignedCut.remove_top_block_exact s)))
+      · rfl
+
 private def finishPreparedOutput (s : Scheme) : Scheme :=
   let base := factorClosedOrigins s
   if (readOutputNetwork base).isSome then base
-  else finishIgnoredResults (finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s)))
+  else finishTopBlock (finishIgnoredResults (finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s))))
 
 private theorem finish_prepared_output_exact (s : Scheme) :
     (∃ t, (finishPreparedOutput s).Instance t) ↔ ∃ t, s.Instance t := by
@@ -17798,10 +18144,11 @@ private theorem finish_prepared_output_exact (s : Scheme) :
   dsimp only
   split
   · exact exists_congr (factor_closed_origins_exact _)
-  · exact (finish_ignored_results_exact _).trans
-      ((finish_bottom_sources_exact _).trans
-        ((exists_congr (factor_closed_origins_exact _)).trans
-          (SignedCut.finish_retained_flat_exact s)))
+  · exact (finish_top_block_exact _).trans
+      ((finish_ignored_results_exact _).trans
+        ((finish_bottom_sources_exact _).trans
+          ((exists_congr (factor_closed_origins_exact _)).trans
+            (SignedCut.finish_retained_flat_exact s))))
 
 private theorem finish_prepared_output_keeps_readable (s : Scheme)
     (h : (readOutputNetwork (factorClosedOrigins s)).isSome = true) :

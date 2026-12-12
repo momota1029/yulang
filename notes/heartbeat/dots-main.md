@@ -3,9 +3,9 @@
 cycle: 779
 status: running
 started: 2026-12-12T02:30:00Z
-updated: 2026-12-12T02:55:00Z
-elapsed_min: 25
-activity: 自己適用の隠れた入力を、交差により元の出力比較を保ったまま除く証明を検証中。
+updated: 2026-12-12T03:00:04Z
+elapsed_min: 30
+activity: 任意形の引数位置と同時に消せる上限位置を、解を保つ形で除去。二重の自己適用を直接判定し、実際の返却型も検証済み。
 workspace: /tmp/dot-yulang-c779
 last_local_commit: none
-resume_hint: 任意深さの出力消去は公開済み。自己適用の型付けと多位置の同時消去は追加の検証を続ける。
+resume_hint: 実ソースと対象ビルドを通った成果を公開。固定対照と公理の厳格検査を継続する。
