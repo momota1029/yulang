@@ -3,9 +3,9 @@
 cycle: 795
 status: running
 started: 2026-12-12T18:30:00Z
-updated: 2026-12-12T18:30:00Z
-elapsed_min: 0.00
-activity: I-157 の次段階。C794 の全構文発行は復旧時に報告済み。名目的な型を含む全表の部分型行を、変性ごとの正確な比較へ分解する。
+updated: 2026-12-12T18:40:01Z
+elapsed_min: 10.02
+activity: 同じ名目的 head の全表比較を、混合変性を含めてスロットごとに正確に分解。焦点ビルドとカーネル確認は通り、追加の対照を再実行中。
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 既存の発行器と公開 infer は維持し、同じ head の比較で区間の両端と見えない極性を区別する。
+resume_hint: 区間端点の順序を通常の部分型と混同せず、直接判定に接続できる条件を確かめる。
