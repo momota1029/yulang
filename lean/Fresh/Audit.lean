@@ -19,7 +19,7 @@ import Fresh.LinkedBlock
 import Fresh.LinkedPlan
 import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
-import Fresh.IntervalMemoSolver
+import Fresh.IntervalMemoCost
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
 import Fresh.IntervalMethodSchedule
@@ -2007,6 +2007,18 @@ end Fresh.Interval.Rigid.Memo.Tests
 #print axioms Fresh.Interval.Rigid.Memo.visit
 #print axioms Fresh.Interval.Rigid.Memo.scan
 #print axioms Fresh.Interval.Rigid.Memo.run
+#print axioms Fresh.Interval.count_subset
+#print axioms Fresh.Interval.nodes_nodup
+#print axioms Fresh.Interval.Graph.space_size
+#print axioms Fresh.Interval.Graph.hi_length
+#print axioms Fresh.Interval.Rigid.Memo.Recorded.push
+#print axioms Fresh.Interval.Rigid.Memo.Recorded.pop
+#print axioms Fresh.Interval.Rigid.Memo.visit_cost
+#print axioms Fresh.Interval.Rigid.Memo.collect_cost
+#print axioms Fresh.Interval.Rigid.Memo.scan_bound
+#print axioms Fresh.Interval.Rigid.Memo.Bound.charge_scan
+#print axioms Fresh.Interval.Rigid.Memo.run_bound
+#print axioms Fresh.Interval.Rigid.Memo.bound
 
 #print axioms Fresh.Interval.Center.encode_mono
 #print axioms Fresh.Interval.Center.decode_mono

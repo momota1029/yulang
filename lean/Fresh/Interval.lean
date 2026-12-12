@@ -74,6 +74,35 @@ def parts (x : I) : List I := x :: match x with
 def nodes (cs : Constraints) : List I :=
   (cs.flatMap fun e => parts e.1 ++ parts e.2).eraseDups
 
+-- Constructive cardinality bound, also when the cover has duplicates.
+theorem count_subset {α} [DecidableEq α] {xs ys : List α} (nd : xs.Nodup) (sub : xs ⊆ ys) :
+    xs.length ≤ ys.length := by
+  induction xs generalizing ys with
+  | nil => exact Nat.zero_le _
+  | cons x xs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    have lt : (ys.filter (fun y => decide (y ≠ x))).length < ys.length :=
+      List.length_filter_lt_length_iff_exists.mpr ⟨x,sub (.head _),by simp⟩
+    apply Nat.lt_of_le_of_lt (ih tail _) lt
+    intro y h
+    exact List.mem_filter.mpr ⟨sub (.tail _ h),decide_eq_true (fun eq => fresh (eq ▸ h))⟩
+
+private theorem unique (xs : List I) : xs.eraseDups.Nodup := by
+  match xs with
+  | [] => simp
+  | x :: rest =>
+    rw [List.eraseDups_cons,List.nodup_cons]
+    have same : (x == x) = true := beq_iff_eq.mpr rfl
+    exact ⟨by
+      intro h
+      have ne := (List.mem_filter.mp (List.mem_eraseDups.mp h)).2
+      rw [same] at ne
+      contradiction,unique _⟩
+termination_by xs.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+theorem nodes_nodup (cs) : (nodes cs).Nodup := unique _
+
 theorem self_part (x) : x ∈ parts x := by cases x <;> simp [parts]
 
 theorem subparts {x z} (mem : x ∈ parts z) : parts x ⊆ parts z := by

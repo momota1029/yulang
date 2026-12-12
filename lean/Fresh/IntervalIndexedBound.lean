@@ -3,26 +3,13 @@ import Fresh.IntervalIndexedStep
 namespace Fresh.Interval.Indexed
 open Refine
 
--- Constructive cardinality bound, also when the cover has duplicates.
-private theorem count {α} [DecidableEq α] {xs ys : List α} (nd : xs.Nodup) (sub : xs ⊆ ys) :
-    xs.length ≤ ys.length := by
-  induction xs generalizing ys with
-  | nil => exact Nat.zero_le _
-  | cons x xs ih =>
-    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
-    have lt : (ys.filter (fun y => decide (y ≠ x))).length < ys.length :=
-      List.length_filter_lt_length_iff_exists.mpr ⟨x,sub (.head _),by simp⟩
-    apply Nat.lt_of_le_of_lt (ih tail _) lt
-    intro y h
-    exact List.mem_filter.mpr ⟨sub (.tail _ h),decide_eq_true (fun eq => fresh (eq ▸ h))⟩
-
 variable {cs : Constraints} {g : Graph} {s : Stack}
 
 theorem Inv.rowLength (v : Inv cs g s) {x} (m : x ∈ nodes cs) :
     (g.upper x).length + 1 ≤ (nodes cs).length := by
   have nd : (x::g.upper x).Nodup :=
     List.nodup_cons.mpr ⟨fun h => v.strict _ ((v.rows.hi _ _).mp h) rfl,v.rows.unique _⟩
-  exact count nd (List.cons_subset.mpr ⟨m,fun _ h => (v.done ((v.rows.hi _ _).mp h)).valid.2⟩)
+  exact count_subset nd (List.cons_subset.mpr ⟨m,fun _ h => (v.done ((v.rows.hi _ _).mp h)).valid.2⟩)
 
 theorem Inv.cap (v : Inv cs g s) :
     g.done.length ≤ (nodes cs).length * ((nodes cs).length - 1) := by
@@ -31,7 +18,7 @@ theorem Inv.cap (v : Inv cs g s) :
     rintro ⟨x,y⟩ m
     exact List.mem_flatMap.mpr ⟨x,(v.done m).valid.1,
       List.mem_map.mpr ⟨y,(v.rows.hi _ _).mpr m,rfl⟩⟩
-  refine Nat.le_trans (count v.rows.nodup sub) ?_
+  refine Nat.le_trans (count_subset v.rows.nodup sub) ?_
   suffices bound : ∀ ns ⊆ nodes cs,
       (ns.flatMap rowEdges).length ≤ ns.length * ((nodes cs).length - 1) from
     bound _ (List.Subset.refl _)

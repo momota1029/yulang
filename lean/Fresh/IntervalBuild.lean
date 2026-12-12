@@ -20,6 +20,29 @@ private theorem selected (xs : List I) (f : I → Bool) : xs.filter f ∈ select
 def Graph.space (g : Graph) :=
   (selections g.ns).flatMap fun l => (selections g.ns).map (Span.mk l)
 
+theorem Graph.space_size (g : Graph) : g.space.length = 4 ^ g.ns.length := by
+  have size (xs) : (selections xs).length = 2 ^ xs.length := by
+    induction xs with
+    | nil => rfl
+    | cons a xs ih =>
+      simp only [selections,List.length_append,List.length_map,ih,List.length_cons,Nat.pow_succ]
+      omega
+  simp only [Graph.space,List.length_flatMap,List.length_map,List.map_const',
+    List.sum_replicate_nat,size,← Nat.mul_pow]
+
+theorem Graph.hi_length {g : Graph} {s} (m : s ∈ g.space) : s.hi.length ≤ g.ns.length := by
+  have limit {xs ys : List I} (h : ys ∈ selections xs) : ys.length ≤ xs.length := by
+    induction xs generalizing ys with
+    | nil => simp [selections] at h; simp [h]
+    | cons x xs ih =>
+      rcases List.mem_append.mp h with old | next
+      · exact Nat.le_succ_of_le (ih old)
+      obtain ⟨p,e,rfl⟩ := List.mem_map.mp next
+      exact Nat.succ_le_succ (ih e)
+  obtain ⟨_,_,h⟩ := List.mem_flatMap.mp m
+  obtain ⟨_,e,rfl⟩ := List.mem_map.mp h
+  exact limit e
+
 private theorem possible (g : Graph) (f h : I → Bool) :
     ⟨g.ns.filter f,g.ns.filter h⟩ ∈ g.space :=
   List.mem_flatMap.mpr ⟨_,selected _ f,List.mem_map.mpr ⟨_,selected _ h,rfl⟩⟩
