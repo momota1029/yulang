@@ -1882,6 +1882,13 @@ Trace.handle と以前の行の引き算がそのまま得られることを示�
 [run_exact](EffectStackRun.lean) は任意のステップ上限での一致、`Models.finite` は
 外部に渡る値または要求に有限回で到達し、全ての応答で同じ対応が成り立つことを示す。
 
+[cut_plain と cut_handler](EffectStackJump.lean) は、要求が一つの区間を丸ごと飛び越えても、
+区間の長さだけステップを引けば結果が一致することを示す。途中で予算が尽きる場合も含む。
+前提は、区間内に handler がないか、先頭に一つだけあること。
+[Rust の配列](../../crates/yu-core/src/effect/stack.rs) は handler を積む前に配列を切り替え、
+[実行ループ](../../crates/yu-core/src/effect/vm.rs) はこの配置を使って先頭だけを調べる。
+Rust の全到達状態がこの前提を満たすことは形式検証していない。
+
 ### 開いた variant 行と case・catch の型区間
 
 [章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の
@@ -3397,6 +3404,9 @@ Yulang の構造部分型判定・正則再帰型の求解とその依存先、F
 [RunMethods.lean](../RunMethods.lean) は残余行の各出現と選択位置を渡し、見える親と
 三段の探索結果を比較する。再帰ブロックでは行注釈の検査結果と、受理時の最小解と選択先を比較する。
 選択によって辺が増える場合は進行回数、各箇所の判定と最終行を注釈の合否にかかわらず照合する。
+[RunHandlers.lean](../RunHandlers.lean) は閉式と配列版の機械で外に届く値・要求を照合する。
+各要求に 0、1、7 をそれぞれ返して得た結果の木を、必要なステップ数と命令とともに
+[check_handlers](../../crates/yu-core/examples/check_handlers.rs) に渡す。
 [RunInterval.lean](../RunInterval.lean) は共変・不変のフィールドを含む不等式について、
 Lean の `Rigid.solve`、`Rigid.Memo.solve`、`Rigid.Pair.prepare` と
 Rust の `Problem::solve`、`Problem::prepare` の成否を比較する。

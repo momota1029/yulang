@@ -95,7 +95,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectCasePrincipal EffectCaseBridge EffectCaseStatic \
   EffectMachine EffectMachineTrace EffectMachineEnv EffectMachineArms EffectMachineCompile \
   EffectStackWindow EffectStackDeck EffectStackState EffectStackStep \
-  EffectStackExact EffectStackRun EffectStackCost \
+  EffectStackExact EffectStackRun EffectStackCost EffectStackJump \
   EffectOpenVariant EffectOpenEffects EffectOpenPlan EffectOpenBuild \
   EffectOpenArms EffectOpenCatch EffectOpenSyntax EffectOpenGrowth \
   EffectOpenReduce EffectOpenFields EffectOpenLimit EffectOpenBounds \
@@ -160,6 +160,11 @@ if [ "${1-}" = "--rust" ]; then
     exit 1
   }
   cargo run --locked --quiet -p yu-core --example check_methods < "$out/mono.jsonl"
+  lean --trust=0 --run RunHandlers.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  cargo run --locked --quiet -p yu-core --example check_handlers < "$out/mono.jsonl"
   lean --trust=0 --run RunMono.lean > "$out/mono.jsonl" || {
     cat "$out/mono.jsonl" >&2
     exit 1

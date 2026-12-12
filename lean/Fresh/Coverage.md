@@ -12,19 +12,23 @@
   名前を番号に解決した純粋な再帰関数群と [Client](../../crates/yu-core/src/mono/client.rs) を受け取る。
   [入力例](../../crates/yu-core/examples/identity.json) からは真偽値と整数の二つの入口を持つ命令列が得られる。
   現在、両クレートを結んで任意の `.yu` を推論・実行する入口はない。
+- [effect::Instr::run](../../crates/yu-core/src/effect/vm.rs) は、[Lean が検査・出力した命令](EffectMachineCompile.lean) で
+  浅い handler と case を実行する。真偽値を渡し自然数を受け取る操作について、衛生性の印の照合、
+  guard の中断と転送、[不変の配列](EffectStackDeck.lean) を共有した複数回の再開に対応する。
+  この入口は純粋な関数群の単相化から独立している。
 
 ## 仕様と実装の差
 
 | 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
 | --- | --- | --- |
 | [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | 構文木からの名前解決、演算子の宣言、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
-| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、リスト、spread、Index と範囲外の effect、修飾した dot の展開 |
+| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 単相化の実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、リスト、spread、Index と範囲外の effect、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
-| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | 再帰本体のゼロ分岐以外の一般の条件式、同じ tag の payload の合流、網羅性、guard、or、分割代入、pattern default、非網羅な arm からの転送 |
+| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。一般の条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、再帰群との統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean) | `for` と制御移動、label、`labeled`、`sub`、`do`、`$x` と `&x` の展開・スコープ・実行 |
 | [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。一般の union・intersection・never、再帰型、多引数の構築子、record 合成と省略可能 field、struct・enum・type の宣言と構築、全称 field は未接続 |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
-| [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、shallow・multi-shot の継続と残余行を扱う命令 |
+| [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、再帰群から残余行と継続を扱う命令への変換 |
 | **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。値と行を同じソースから推論して相互に更新する処理、混在する role・field 制約の解決、handler を含む選択先のコード生成は未接続 |
 | §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、条件の型による junction の挿入。標準 API 本体とは区別する |
 | [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | 可視な role・impl の収集、default、関連型、残余 where の一般化、辞書生成と呼び出し側での選択。任意の再帰規則への停止性の拡張は別途検証が必要 |
@@ -39,7 +43,7 @@
    選択で増えた呼び出し辺が別の未解決箇所へ影響する場合、SCC を再計算してから一般化する。
 2. 選択先の型、行、必要な辞書を呼び出し側の制約へ渡す。一般化の前に確定した参照を保存し、
    具体化で受け取る辞書と区別する。ここで既定値や引数に由来する effect も同じ行に入る。
-3. この結果を単相化・実行するため、純粋なスカラーの命令に加えて関数値、データ、継続の表現が要る。
+3. この結果を単相化・実行するため、純粋なスカラーの命令と handler の命令をつなぎ、関数値とデータを表す必要がある。
    構文木からの変換の検証と合わせて、同じ入力から型判断と実行までたどれることを確認する。
 
 ## 接続を見分ける例

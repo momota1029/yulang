@@ -79,6 +79,39 @@ field と型に紐づく method、role、捕捉可能な親の順で探し、候
 先行する段の候補の再推論や role・field 制約の解決、handler の命令生成は含まない。
 `Definitions::compile` は引き続き純粋な関数群用である。
 
+## 浅い handler と複数回の再開
+
+[effect::Instr](src/effect.rs) は [Machine.compile](../../lean/Fresh/EffectMachineCompile.lean) で
+検査し、操作の親・番号・衛生性の印を確定した命令を受け取る。
+[Instr::run](src/effect/vm.rs) の結果が `Suspended` なら、同じ要求に複数回応答できる。
+
+```rust
+use yu_core::effect::{Instr, Mark, Outcome, Value};
+
+let key = Mark { parent: 7, op: 4, weight: vec![0] };
+let action = Instr::Zero(Box::new(Instr::Send(key, true)));
+let Outcome::Suspended(q) = action.run(4) else { panic!("expected request") };
+assert!(matches!(q.resume(0, 2), Outcome::Returned(Value::Bit(true))));
+assert!(matches!(q.resume(7, 2), Outcome::Returned(Value::Bit(false))));
+```
+
+[スタック](src/effect/stack.rs) は handler を置くときに新しい配列を開く。
+要求が起きると、実行中の配列をそのまま共有し、配列ごとに先頭の handler を調べる。
+印が異なる arm の guard は実行しない。捕捉した arm で使える継続からはその handler を外す。
+条件に合わず外側に渡す場合は、元の要求の継続にその handler も残す。
+guard が別の操作で中断しても、この二つを区別する。
+
+保存した配列の区間が K 個なら、再開時に K 個の参照と範囲を積む。
+フレームを一括複製せず、実行時に取り出すフレームだけを読み出す。
+新たな計算は専用の配列に積む。配列への追加は償却定数時間で、
+arm の照合、環境の参照、メモリの解放は別に費用がかかる。
+区間の一部だけが残っていても、参照がある間は元の配列全体が残る。
+
+この入口では操作の引数は真偽値、応答と整数値は `u64`、印の各成分は `i64` である。
+命令の実行に使うステップ数は区間をまとめて飛ばした場合も各フレームを数える。
+Rust 側では入力の型や許可を再検査しない。一般の `.yu` からの変換、
+`Definitions::compile` との統合、ネイティブコード生成は含まない。
+
 ## 呼び出し側の推論と実行
 
 1. `Definitions::compile` は
@@ -193,6 +226,9 @@ Rust のハッシュ表や深さ優先探索自体は Lean の証明対象に含
 [RunMethods.lean](../../lean/RunMethods.lean) と [check_methods](examples/check_methods.rs) は
 各親の残存出現から見える親、dot の選択、再帰ブロックの受理と拒否、受理した各定義の
 行要素と選択先を照合する。選択先が増える再帰ブロックでは進行回数、各箇所の判定、最終行、注釈の合否を比べる。
+[RunHandlers.lean](../../lean/RunHandlers.lean) と [check_handlers](examples/check_handlers.rs) は
+値、外に届く要求、各応答で再開した結果を照合する。各段階で必要なステップ数を Lean から渡し、
+Rust でも一歩少ない予算なら打ち切ることを調べる。
 続いて [RunMono.lean](../../lean/RunMono.lean) から関数群の定義と制約、呼び出し側の式と捕捉した値、
 命令の下書き、選択計画、期待する命令列と実行結果を出力する。
 [check_mono](examples/check_mono.rs) は関数群の定義から推論する経路と、Lean の制約と選択計画から

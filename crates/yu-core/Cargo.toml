@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 num-bigint = "0.4"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 
 [dev-dependencies]
 serde_json = "1"

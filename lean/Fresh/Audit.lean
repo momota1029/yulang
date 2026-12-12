@@ -45,7 +45,7 @@ import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
 import Fresh.ScalarExecute
 import Fresh.EffectMethodScc
-import Fresh.EffectStackCost
+import Fresh.EffectStackJump
 
 open Fresh
 
@@ -5995,6 +5995,9 @@ end Fresh.Effect.BranchTests
 #print axioms Fresh.Effect.Branch.Machine.Seg.resume_cost
 #print axioms Fresh.Effect.Branch.Machine.Seg.fresh_only
 #print axioms Fresh.Effect.Branch.Machine.Seg.coalesce
+#print axioms Fresh.Effect.Branch.Machine.Seg.bypass
+#print axioms Fresh.Effect.Branch.Machine.Seg.cut_plain
+#print axioms Fresh.Effect.Branch.Machine.Seg.cut_handler
 
 namespace Fresh.Effect.Branch.Machine.Examples
 

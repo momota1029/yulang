@@ -1,0 +1,69 @@
+//! First-order case and shallow-handler programs emitted by
+//! Fresh.Effect.Branch.Machine.compile. The input already has resolved
+//! marks and checked permissions. Run an entry with [Instr::run] and
+//! answer an external operation any number of times with [Request::resume].
+
+use serde::Deserialize;
+use std::rc::Rc;
+
+mod chain;
+mod stack;
+mod vm;
+
+pub use vm::{Outcome, Request};
+
+#[derive(Debug, Deserialize)]
+pub enum Instr {
+    Lit(Value),
+    Read(usize),
+    Seq(Box<Instr>, Box<Instr>),
+    Tag(Rc<str>, Box<Instr>),
+    Zero(Box<Instr>),
+    Send(Mark, bool),
+    Resume(usize, u64),
+    Cases(Box<Instr>, Vec<Arm>),
+    Install(Box<Instr>, Vec<Arm>, Vec<Arm>),
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Arm {
+    /// Present on operation arms and absent on value arms.
+    pub target: Option<Mark>,
+    pub pattern: Pattern,
+    pub body: Instr,
+    pub guard: Option<Instr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Mark {
+    pub parent: u64,
+    pub op: u64,
+    pub weight: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub enum Value {
+    Int(u64),
+    Bit(bool),
+    Tag(Rc<str>, Rc<Value>),
+}
+
+#[derive(Debug, Deserialize)]
+pub enum Pattern {
+    Bind,
+    Bit(bool),
+    Tag(String, Box<Pattern>),
+    Either(Box<Pattern>, Box<Pattern>),
+}
+
+impl Pattern {
+    fn pick<'v>(&self, x: &'v Value) -> Option<&'v Value> {
+        match (self, x) {
+            (Self::Bind, _) => Some(x),
+            (Self::Bit(b), Value::Bit(c)) if b == c => Some(x),
+            (Self::Tag(t, p), Value::Tag(u, v)) if t == u.as_ref() => p.pick(v),
+            (Self::Either(l, r), _) => l.pick(x).or_else(|| r.pick(x)),
+            _ => None,
+        }
+    }
+}
