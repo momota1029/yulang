@@ -218,7 +218,7 @@ mod tests {
             body: Body::One(Action::Call(target, Arg::Input)),
             extra: vec![Clause::Le(Hole(7), Hole(1 - target))],
         };
-        let definitions = Definitions {
+        let mut definitions = Definitions {
             names: vec![0, 1, 0],
             captured: vec![7],
             declarations: [(0, call(1)), (1, call(0))].into(),
@@ -231,5 +231,7 @@ mod tests {
         assert!(!first.table.is_empty());
         assert_ne!(first.offer, second.offer);
         assert_eq!(resolved.exports.required.len(), first.table.len());
+        definitions.captured.clear();
+        assert!(definitions.resolve().unwrap().exports.required.is_empty());
     }
 }

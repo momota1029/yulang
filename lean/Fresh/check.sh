@@ -30,7 +30,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalComponentInference IntervalComponentUse IntervalComponentLet \
   IntervalCache IntervalCacheGrowth IntervalCacheReady IntervalReceiver IntervalWave \
   IntervalOnlineStage IntervalOnlineRun IntervalOnlinePlan IntervalOnlineTyping \
-  IntervalOnlineSafety IntervalOnlineSolver \
+  IntervalOnlineSafety IntervalOnlineSolver IntervalIsolated \
   IntervalProbeRename IntervalProbe IntervalProbeBatch IntervalProbeRun \
   IntervalRoleResult IntervalDeferred IntervalSettle IntervalQualifiedCache IntervalSelection \
   IntervalRoleSlots IntervalRoleCatalog IntervalRoleEvidence \
@@ -121,7 +121,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   MonoTargets MonoSimulation MonoEntry MonoClient MonoOutput MonoCost \
   MonoCostBound MonoCostSize MonoSearch MonoSearchCost MonoCompile MonoLinks \
   MonoImage MonoMachine MonoRelocate MonoDense MonoExecutable \
-  ScalarFacts ScalarProfiles ScalarPrediction ScalarDecision ScalarBound ScalarCompiler \
+  ScalarFacts ScalarProfiles ScalarIndependent ScalarPrediction ScalarDecision ScalarBound ScalarCompiler \
   ScalarLocal ScalarClient ScalarFeasible ScalarSelect ScalarWork ScalarImage ScalarExecute; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done

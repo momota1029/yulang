@@ -26,6 +26,11 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
             }
         }
         if group.pending.is_empty() {
+            // Built.isolated: every component passed generalization.
+            // With no shared variables these witnesses already coexist.
+            if captures.names.is_empty() {
+                break Vec::new();
+            }
             break scheme::required(&saved, &c.members);
         }
         stats.rounds += 1;
@@ -70,7 +75,7 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
         signatures,
         invariant: vec![],
     };
-    if exports.solve([]).is_none() {
+    if !exports.required.is_empty() && exports.solve([]).is_none() {
         return Err(Error::InconsistentCaptures);
     }
     Ok(Resolved {

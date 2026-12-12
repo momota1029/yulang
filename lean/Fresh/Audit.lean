@@ -24,6 +24,7 @@ import Fresh.IntervalMethodSchedule
 import Fresh.IntervalMethodUse
 import Fresh.IntervalComponentLet
 import Fresh.IntervalAmbientSize
+import Fresh.ScalarIndependent
 import Fresh.IntervalOnlineSolver
 import Fresh.IntervalRoleSolver
 import Fresh.IntervalWhereSolver
@@ -7609,3 +7610,33 @@ end Fresh.Interval.Scc.Program.AmbientTests
 #print axioms Fresh.Interval.Scc.Program.Built.required_iff
 #print axioms Fresh.Interval.Scc.Program.required_count
 #print axioms Fresh.Interval.Scc.Program.Built.savings
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Fresh.Interval Independent
+
+def mayMix (ds : Rec.Definitions) := do
+  let x ← Scc.Online.infer ds.group
+  let r : Route := [(17,⟨.int,.int⟩),(17,⟨.bool,.bool⟩)]
+  let keys := r.map Prod.fst
+  let t := Independent.prepare ds.group x keys
+  return (permits t r,available x r,(queries (trimmed ds.group x) keys).length,
+    Scc.Program.count (trimmed ds.group x).exports.required)
+
+#guard mayMix localId = some (true,true,4,0)
+#guard mayMix localDiverge = some (true,true,4,0)
+#guard (mayMix {localId with captured := [7]}).map (fun (p,a,_,_) => (p,a)) = some (true,false)
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Interval.Scc.saved_witness
+#print axioms Fresh.Interval.Scc.Program.Built.isolated
+#print axioms Fresh.Interval.Scc.Program.valid_all
+#print axioms Fresh.Interval.Scc.Online.reuse_query
+#print axioms Fresh.Interval.Scc.Online.reuse_solve_exact
+#print axioms Fresh.Interval.Scc.Online.reuse_sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.trimmed_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.all_profiles
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.prepare_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.permits_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.permits_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.profile_bound
