@@ -23,6 +23,7 @@ import Fresh.IntervalLetContext
 import Fresh.IntervalMethodSchedule
 import Fresh.IntervalMethodUse
 import Fresh.IntervalComponentLet
+import Fresh.IntervalAmbientSize
 import Fresh.IntervalOnlineSolver
 import Fresh.IntervalRoleSolver
 import Fresh.IntervalWhereSolver
@@ -7575,3 +7576,36 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Interval.Probe.run_spec
 #print axioms Fresh.Interval.Probe.infer_bound
 #print axioms Fresh.Mono.resolve_eq
+
+namespace Fresh.Interval.Scc.Program.AmbientTests
+
+def mutualCalls : Program := {
+  variance := fun _ => .covariant
+  names := [0,1,0]
+  captured := [7]
+  arg := fun _ => .atom .int
+  bounds := fun i => [.le (.var 7) (.var i)]
+  calls := [⟨0,1,.atom .int,.var 0⟩,⟨1,0,.atom .int,.var 1⟩] }
+
+def sizes (p : Program) :=
+  let a := p.schedule
+  (p.representatives a,count (p.required a),count (p.repeated a))
+
+#guard sizes mutualCalls = ([0],8,20)
+#guard sizes {mutualCalls with calls := []} = ([0,1],4,8)
+#guard sizes {mutualCalls with names := [], calls := []} = ([],0,0)
+
+end Fresh.Interval.Scc.Program.AmbientTests
+
+#print axioms Fresh.Interval.Scc.restrict_exact
+#print axioms Fresh.Interval.Scc.hide_project
+#print axioms Fresh.Interval.Scc.Program.Built.leader_eq
+#print axioms Fresh.Interval.Scc.Program.Built.fetch_same
+#print axioms Fresh.Interval.Scc.Program.Built.leader_fetch
+#print axioms Fresh.Interval.Scc.Program.ambient_exact
+#print axioms Fresh.Interval.Scc.Program.Built.required_exact
+#print axioms Fresh.Interval.Scc.Program.count_compile
+#print axioms Fresh.Interval.Scc.Program.Built.leader_iff
+#print axioms Fresh.Interval.Scc.Program.Built.required_iff
+#print axioms Fresh.Interval.Scc.Program.required_count
+#print axioms Fresh.Interval.Scc.Program.Built.savings

@@ -5,17 +5,17 @@ use super::{
     Error, Resolved, Stats,
     graph::{self, Components},
     lower::{Call, Group},
-    scheme::{self, Captures, View},
+    scheme::{self, Captures, Shared, View},
 };
-use crate::interval::{Term::Hole, exports::Exports, projection::Bounds};
+use crate::interval::{Term::Hole, exports::Table};
 use crate::mono::assemble::Pick;
 
 pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
     let captures = Captures::new(&group.captures);
-    let mut saved = vec![None; group.names.len()];
+    let mut saved: Vec<_> = (0..group.names.len()).map(|_| None).collect();
     let mut stats = Stats::default();
     let mut plan = Vec::with_capacity(group.pending.len());
-    loop {
+    let required = loop {
         let c = graph::partition(&group.edges, group.pending.iter().map(|s| s.caller));
         for (id, ids) in c.members.iter().enumerate() {
             if c.safe[id] && saved[ids[0]].is_none() {
@@ -26,7 +26,7 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
             }
         }
         if group.pending.is_empty() {
-            break;
+            break scheme::required(&saved, &c.members);
         }
         stats.rounds += 1;
         let selected = probe(&group, &c, &saved, &captures, &mut stats);
@@ -58,15 +58,14 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
                 slot: s.dot.slot,
             });
         }
-    }
-    let required = scheme::required(&saved);
+    };
     let signatures = group
         .names
         .into_iter()
         .zip(saved)
         .map(|(i, s)| (i, s.expect("all components safe without pending sites")))
         .collect();
-    let exports = Exports {
+    let exports = Table {
         required,
         signatures,
         invariant: vec![],
@@ -86,7 +85,7 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
 fn probe(
     group: &Group,
     c: &Components,
-    saved: &[Option<Bounds>],
+    saved: &[Option<Shared>],
     captures: &Captures,
     stats: &mut Stats,
 ) -> Vec<Option<usize>> {

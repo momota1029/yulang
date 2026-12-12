@@ -1,4 +1,4 @@
-import Fresh.IntervalComponentOrder
+import Fresh.IntervalComponentAmbient
 
 /-!
 The saved table has a common condition on the ambient assignment.
@@ -41,8 +41,7 @@ def Exports.validate (x : Exports) : Option Exports :=
 namespace Program
 
 def publish (p : Program) (cache : Cache) : Exports :=
-  let get := p.read cache
-  ⟨p.variance,get,conjoin (p.names.eraseDups.map fun i => (get i).hide)⟩
+  ⟨p.variance,p.read cache,p.required cache⟩
 
 def compile (p : Program) : Exports := p.publish p.schedule
 
@@ -58,8 +57,9 @@ variable {p : Program} {x : Exports} {ρ : Named.Env} {qs : Requests}
 
 theorem required_exact (ok : p.Closed) (ρ) :
     p.compile.required.Sat p.variance ρ ↔ p.Valid ρ := by
-  simp only [compile,publish,conjoin_exact,List.forall_mem_map,List.mem_eraseDups,Formula.hide_exact,
-    Valid,ok,true_and]
+  change (p.required p.schedule).Sat p.variance ρ ↔ _
+  rw [(scheduled ok).1.required_exact]
+  simp only [Formula.hide_exact,Valid,ok,true_and]
   exact forall_congr' fun i => forall_congr' fun _ => exists_congr (read_exact ok i ρ)
 
 theorem infer_exact (p : Program) (x) :

@@ -613,6 +613,18 @@ Instance が同値であることを示す。
 拒否と選択・環境の組が存在しないことの同値を示す。solve_exact と solve_sound は
 利用要求を含めた解の存在と、実際に返した代入についての定理である。
 
+[Built.required_exact](IntervalComponentAmbient.lean) は、成分の区間表から捕捉変数だけを
+外に残した式を各成分につき一つ連立すれば、全宣言の条件を満たせることを示す。
+[Built.required_iff](IntervalAmbientSize.lean) により、任意の外側の代入に対して、
+関数ごとにスキームの結果を隠して連立する方式と同値になる。個別の呼び出しに対しては
+引き続き、宣言ごとの型式と新しい局所変数を使う。
+
+同じファイルの Built.leader_iff、required_count、Built.savings は全宣言を保存済みのとき、
+必須条件の不等式数が各成分の区間表の不等式数の和になり、従来より少なくとも
+宣言数（重複を除く）の 2 倍だけ減ることを示す。相互再帰する二関数の検査例では
+20 件から 8 件になる。これは求解前の不等式数で、各成分の推論中に展開するスキームや
+求解そのものの費用は含まない。
+
 [frozen](IntervalComponentUse.lean) は具体化した関数と、その成分内の全 dot の receiver を
 一つの代入で実現でき、選ばれた宣言の所有型と一致することを示す。
 [body_principal と body_rejection](IntervalComponentLet.lean) は全宣言を入力順に環境へ入れて

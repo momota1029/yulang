@@ -25,7 +25,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalMethodGraph IntervalMethodExport IntervalMethodScc IntervalMethodSchedule \
   IntervalMethodLet IntervalMethodTerminal IntervalMethodUse \
   IntervalComponents IntervalComponentTyping IntervalComponentScheme IntervalComponentBuild \
-  IntervalComponentOrder IntervalComponentSolver IntervalComponentSource IntervalComponentDispatch \
+  IntervalComponentOrder IntervalComponentAmbient IntervalComponentSolver IntervalAmbientSize \
+  IntervalComponentSource IntervalComponentDispatch \
   IntervalComponentInference IntervalComponentUse IntervalComponentLet \
   IntervalCache IntervalCacheGrowth IntervalCacheReady IntervalReceiver IntervalWave \
   IntervalOnlineStage IntervalOnlineRun IntervalOnlinePlan IntervalOnlineTyping \

@@ -22,7 +22,16 @@ theorem Ready.publish (ok : p.Closed) (h : p.Ready [] a) :
         | some q => exact False.elim (dec (b.declared (i := i) (by simp [Known,e])))
       rw [miss h.built,miss (scheduled ok).1]
   have same : p.read a = p.read p.schedule := by funext i; simp [read,eq]
-  simp only [compile,Program.publish,same]
+  have keys : p.representatives a = p.representatives p.schedule := by
+    unfold representatives
+    congr 1
+    apply List.map_congr_left
+    intro i dec
+    have di := List.mem_eraseDups.mp dec
+    exact (h.built.leader_eq (h.full _ di (by simp [Safe]))).trans
+      ((scheduled ok).1.leader_eq ((scheduled ok).2 _ di)).symm
+  have clauses : p.ambient a = p.ambient p.schedule := by funext i; simp [ambient,eq]
+  simp only [compile,Program.publish,same,required,keys,clauses]
 
 theorem Ready.finish (ok : p.Closed) (h : p.Ready [] a) :
     (p.publish a).validate = p.infer := by

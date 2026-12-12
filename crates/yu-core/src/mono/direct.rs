@@ -8,7 +8,10 @@ use super::{
     client::{Client, Env, Semantics},
     predict::Statement,
 };
-use crate::interval::{Solution, exports::Exports};
+use crate::interval::{
+    Solution,
+    exports::{Scheme, Table},
+};
 use num_bigint::BigInt;
 
 #[derive(Debug)]
@@ -30,7 +33,7 @@ impl Client {
     /// group and method plan. This layer cannot reconstruct the group.
     pub fn compile(
         self,
-        exports: &Exports,
+        exports: &Table<impl Scheme>,
         drafts: Vec<(u64, Draft)>,
         plan: Vec<Pick>,
     ) -> Result<Compiled, CompileError> {

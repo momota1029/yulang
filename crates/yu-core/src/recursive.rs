@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use crate::interval::{Solution, Term, exports::Exports};
+use crate::interval::{Solution, Term, exports::Table};
 use crate::mono::{
     Entry, Value,
     assemble::{Draft, Pick},
@@ -39,7 +39,7 @@ impl Definitions {
 
 #[derive(Debug)]
 pub struct Resolved {
-    exports: Exports,
+    exports: Table<scheme::Shared>,
     captures: Vec<u64>,
     drafts: Vec<(u64, Draft)>,
     plan: Vec<Pick>,

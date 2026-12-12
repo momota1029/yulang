@@ -7,11 +7,11 @@ use super::{
 };
 use crate::interval::{
     Base, Solution,
-    exports::{Demand, Exports},
+    exports::{Demand, Scheme, Table},
 };
 
 pub fn select<W>(
-    exports: &Exports,
+    exports: &Table<impl Scheme>,
     body: &[Statement],
     mut client: impl FnMut(&[Entry]) -> Option<W>,
 ) -> Option<(Vec<Entry>, W, Solution)> {
@@ -30,7 +30,7 @@ pub fn select<W>(
 
 /// One assignment is shared by all ambient variables in this query.
 /// The prefix check never fixes the assignment for later calls.
-pub fn solve(exports: &Exports, route: &[Entry]) -> Option<Solution> {
+pub fn solve(exports: &Table<impl Scheme>, route: &[Entry]) -> Option<Solution> {
     let base = |s| match s {
         Scalar::Int => Base::Int,
         Scalar::Bool => Base::Bool,

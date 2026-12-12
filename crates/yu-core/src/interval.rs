@@ -197,13 +197,13 @@ struct Source<'a> {
 impl<'a> Source<'a> {
     fn append(
         &mut self,
-        terms: &'a [(Term, Term)],
+        terms: impl IntoIterator<Item = &'a (Term, Term)>,
         slot: impl Fn(u64) -> Variable,
         out: &mut Vec<Edge>,
     ) {
         out.extend(
             terms
-                .iter()
+                .into_iter()
                 .map(|(a, b)| (self.lower(a, &slot), self.lower(b, &slot))),
         );
     }

@@ -8,11 +8,26 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Base, Node, Solution, Source, Term, Variable};
 
+/// The input format of the Lean bridge, with one flat scheme per declaration.
+pub type Exports = Table<Vec<(Term, Term)>>;
+
 #[derive(Debug, Deserialize)]
-pub struct Exports {
+pub struct Table<S> {
     pub required: Vec<(Term, Term)>,
-    pub signatures: HashMap<u64, Vec<(Term, Term)>>,
+    pub signatures: HashMap<u64, S>,
     pub invariant: Vec<String>,
+}
+
+/// A scheme can also be a declaration-specific offer followed by
+/// the shared bounds of its component. Renaming spans both parts.
+pub trait Scheme {
+    fn bounds(&self) -> impl Iterator<Item = &(Term, Term)>;
+}
+
+impl Scheme for Vec<(Term, Term)> {
+    fn bounds(&self) -> impl Iterator<Item = &(Term, Term)> {
+        self.iter()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,7 +37,7 @@ pub struct Demand {
     pub output: Base,
 }
 
-impl Exports {
+impl<S: Scheme> Table<S> {
     /// Solve a conjunction for one common ambient witness. Unused
     /// declarations are checked by the required formula.
     pub fn solve(&self, requests: impl IntoIterator<Item = Demand>) -> Option<Solution> {
@@ -51,7 +66,7 @@ impl Exports {
             let instance = seen.len();
             let offer = Variable::Offer(instance);
             source.append(
-                signature,
+                signature.bounds(),
                 |i| match i {
                     0 => offer,
                     _ if i % 2 == 0 => Variable::Ambient(i / 2 - 1),

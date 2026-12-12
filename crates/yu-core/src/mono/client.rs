@@ -7,7 +7,10 @@ use super::{
     Entry, Scalar, Value, infer,
     predict::{Expression, Statement},
 };
-use crate::interval::{Solution, exports::Exports};
+use crate::interval::{
+    Solution,
+    exports::{Scheme, Table},
+};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -18,7 +21,7 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn infer(&self, exports: &Exports) -> Option<(Vec<Entry>, Scalar, Solution)> {
+    pub fn infer(&self, exports: &Table<impl Scheme>) -> Option<(Vec<Entry>, Scalar, Solution)> {
         infer::select(exports, &self.body, |route| self.check(route))
     }
 

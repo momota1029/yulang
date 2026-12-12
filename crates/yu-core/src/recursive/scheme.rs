@@ -2,13 +2,26 @@
 //! captures (zero denotes the offered arrow), odd slots private centers.
 //! An imported scheme allocates a new private namespace for every call.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use super::lower::{Group, arrow};
 use crate::interval::{
     Term::{self, Hole},
+    exports::Scheme,
     projection::{self, Bounds},
 };
+
+#[derive(Debug)]
+pub(super) struct Shared {
+    offer: [(Term, Term); 2],
+    table: Arc<Bounds>,
+}
+
+impl Scheme for Shared {
+    fn bounds(&self) -> impl Iterator<Item = &(Term, Term)> {
+        self.offer.iter().chain(self.table.iter())
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Captures {
@@ -63,7 +76,7 @@ impl View {
         group: &Group,
         ids: &[usize],
         index: &[usize],
-        saved: &[Option<Bounds>],
+        saved: &[Option<Shared>],
         captures: &Captures,
     ) -> Self {
         let mut view = View::default();
@@ -90,17 +103,17 @@ impl View {
         view
     }
 
-    fn demand(&mut self, scheme: &Bounds, requested: Term, captures: &Captures) {
+    fn demand(&mut self, scheme: &Shared, requested: Term, captures: &Captures) {
         let mut instance = HashMap::new();
         let offer = self.scope.fresh();
-        self.bounds.extend(rename(scheme, |x| match x {
+        self.bounds.extend(rename(scheme.bounds(), |x| match x {
             0 => offer,
             x if x % 2 == 0 => self.scope.slot(captures.names[(x / 2 - 1) as usize]),
             _ => *instance.entry(x).or_insert_with(|| self.scope.fresh()),
         }));
         // Keep the two existential endpoints of Scc.demand distinct.
         let request = self.scope.fresh();
-        point(&mut self.bounds, request, requested);
+        self.bounds.extend(point(request, requested));
         self.bounds.push((Hole(offer), Hole(request)));
     }
 
@@ -117,7 +130,7 @@ impl View {
         mut self,
         group: &Group,
         ids: &[usize],
-        saved: &mut [Option<Bounds>],
+        saved: &mut [Option<Shared>],
         captures: &Captures,
     ) -> Option<()> {
         let table = projection::generalize(&self.bounds)?;
@@ -134,26 +147,27 @@ impl View {
             .filter_map(|(name, &id)| Some((id, 2 * (captures.id.get(name)? + 1))))
             .collect();
         let mut project = |x| shared.get(&x).copied().unwrap_or(2 * x + 1);
-        let projected: Bounds = rename(&table, project).collect();
+        let projected = Arc::new(rename(&table, project).collect());
         for (&i, ty) in ids.iter().zip(offers) {
-            let mut scheme = Vec::with_capacity(2 + projected.len());
-            point(&mut scheme, 0, ty.rename(&mut project));
-            scheme.extend_from_slice(&projected);
-            saved[i] = Some(scheme);
+            saved[i] = Some(Shared {
+                offer: point(0, ty.rename(&mut project)),
+                table: Arc::clone(&projected),
+            });
         }
         Some(())
     }
 }
 
-/// The leading slot is hidden even for functions that have no clients.
-/// All captures refer to one shared environment across components.
-pub(super) fn required(schemes: &[Option<Bounds>]) -> Bounds {
+/// As in Program.required, keep only the common table of each final
+/// component. No individual offer is needed for this existential check.
+pub(super) fn required(schemes: &[Option<Shared>], components: &[Vec<usize>]) -> Bounds {
     let mut out = Vec::new();
     let mut next = 1;
-    for scheme in schemes.iter().flatten() {
+    for ids in components {
+        let scheme = schemes[ids[0]].as_ref().expect("final component was saved");
         let mut local = HashMap::new();
-        out.extend(rename(scheme, |i| {
-            if i != 0 && i % 2 == 0 {
+        out.extend(rename(scheme.table.iter(), |i| {
+            if i % 2 == 0 {
                 i - 2
             } else {
                 *local.entry(i).or_insert_with(|| {
@@ -167,15 +181,15 @@ pub(super) fn required(schemes: &[Option<Bounds>]) -> Bounds {
     out
 }
 
-fn point(bounds: &mut Bounds, i: u64, t: Term) {
-    bounds.extend([(Hole(i), t.clone()), (t, Hole(i))]);
+fn point(i: u64, t: Term) -> [(Term, Term); 2] {
+    [(Hole(i), t.clone()), (t, Hole(i))]
 }
 
 fn rename<'a>(
-    cs: &'a Bounds,
+    cs: impl IntoIterator<Item = &'a (Term, Term)> + 'a,
     mut f: impl FnMut(u64) -> u64 + 'a,
 ) -> impl Iterator<Item = (Term, Term)> + 'a {
-    cs.iter()
+    cs.into_iter()
         .map(move |(a, b)| (a.rename(&mut f), b.rename(&mut f)))
 }
 
@@ -188,5 +202,34 @@ impl Term {
             Self::Field(k, a) => Self::Field(k.clone(), Box::new(a.rename(f))),
             Self::Arr(a, b) => Self::Arr(Box::new(a.rename(f)), Box::new(b.rename(f))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interval::Base;
+    use crate::recursive::{Action, Arg, Body, Clause, Definition, Definitions, Parameter};
+
+    #[test]
+    fn publication_shares_one_table_and_omits_offer_equations() {
+        let call = |target| Definition {
+            param: Parameter::Plain(Term::Atom(Base::Int)),
+            body: Body::One(Action::Call(target, Arg::Input)),
+            extra: vec![Clause::Le(Hole(7), Hole(1 - target))],
+        };
+        let definitions = Definitions {
+            names: vec![0, 1, 0],
+            captured: vec![7],
+            declarations: [(0, call(1)), (1, call(0))].into(),
+        };
+        let resolved = definitions.resolve().unwrap();
+        let signatures = &resolved.exports.signatures;
+        let first = &signatures[&0];
+        let second = &signatures[&1];
+        assert!(Arc::ptr_eq(&first.table, &second.table));
+        assert!(!first.table.is_empty());
+        assert_ne!(first.offer, second.offer);
+        assert_eq!(resolved.exports.required.len(), first.table.len());
     }
 }
