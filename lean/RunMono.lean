@@ -1,4 +1,4 @@
-import Fresh.ScalarCompiler
+import Fresh.ScalarWork
 import Fresh.IntervalExport
 
 /-! Generate test inputs for yu-core from inference. Expected values
@@ -73,8 +73,10 @@ def outcomeJson : Outcome Value → Json
   | .timeout => .str "Timeout"
 
 def expression : Term → Json
-  | .num _ | .add .. => .str "Int"
-  | .bit _ | .zero _ => .str "Bool"
+  | .num _ => .str "Int"
+  | .bit _ => .str "Bool"
+  | .add a b => tag "Add" (.arr #[expression a,expression b])
+  | .zero a => tag "Zero" (expression a)
   | .var i => tag "Var" (toJson i)
   | .bind i a b => tag "Bind" (.arr #[toJson i,expression a,expression b])
 
@@ -83,6 +85,32 @@ def statements {fs} : Uses fs → List Json
   | .letVal i a b => tag "Let" (.arr #[toJson i,expression a]) :: statements b
   | .call i _ _ b | .apply i _ _ b => tag "Unknown" (toJson i) :: statements b
   | .invoke i j a b => tag "Invoke" (.arr #[toJson i,toJson j,expression a]) :: statements b
+
+def reads : Term → List Nat
+  | .num _ | .bit _ => []
+  | .var i => [i]
+  | .zero a => reads a
+  | .add a b | .bind _ a b => reads a ++ reads b
+
+def names {fs} : Uses fs → List Nat × Nat
+  | .result i => ([],i)
+  | .letVal _ a b | .invoke _ _ a b =>
+    let (is,z) := names b
+    (reads a ++ is,z)
+  | .apply _ _ _ b | .call _ _ _ b => names b
+
+def scalarJson : Scalar → Json
+  | .int => .str "Int"
+  | .bool => .str "Bool"
+
+-- Export the finite restriction of the capture store to names
+-- occurring in this client, including the final result name.
+def clientJson (e : Rec.Module) :=
+  let (is,z) := names e.body
+  let captured := (z :: is).eraseDups.filterMap fun i =>
+    (Local.initial e.captured i).map fun c => (toString i,scalarJson c)
+  Json.mkObj [("body",toJson (statements e.body)),("result",toJson z),
+    ("captured",Json.mkObj captured)]
 
 -- The recursive source fragment has only covariant constructors.
 -- Export formulas once. Each Rust query instantiates its own locals.
@@ -95,33 +123,37 @@ def exportJson (e : Rec.Module) (x : Scc.Output) :=
   Json.mkObj [("required",formula x.exports.required),("signatures",Json.mkObj signatures),
     ("invariant",Json.arr #[])]
 
-def localAccepts (e : Rec.Module) (r : Route) : Bool :=
-  match e.block.lower r with
-  | .ready (q,_) => q.infer.isSome
-  | _ => false
+def localType (e : Rec.Module) (r : Route) : Except String Json := do
+  let .ready (q,_) := e.block.lower r | return .null
+  let some a := q.infer | return .null
+  match a.types.output.val with
+  | 0 => return scalarJson .int
+  | 1 => return scalarJson .bool
+  | _ => throw "unexpected non-scalar result"
 
--- The reference search is finite only for the small examples in this
--- driver. The Rust solver receives the schemes, not their query answers.
-def searchJson (e : Rec.Module) (x : Scc.Output) : Json :=
+-- Only small examples supply additional exhaustive cross-checks.
+-- Neither reference table is an input of the Rust inference algorithm.
+def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except String Json := do
+  unless e.fns.isEmpty do throw "expected a scalar client"
   let entryList (r : Route) := r.map fun d => entryJson (specialize d.1 d.2)
-  let choices := e.body.routes
+  let choices := if exhaustive then e.body.routes else []
   let singleton := e.block.targets.eraseDups.flatMap fun i =>
     signatures.map fun s => [(i,s)]
   let prefixes := choices.flatMap fun r =>
     (List.range (r.length+1)).map (fun n => r.take n)
   let queries := (singleton ++ prefixes).eraseDups.map fun r => (entryList r,available x r)
-  let clients := choices.filter (localAccepts e)
+  let checks ← choices.mapM fun r => do pure (entryList r,← localType e r)
   let expected := match e.block.prediction x with
     | .ambiguous => Json.str "Ambiguous"
     | .impossible => Json.str "Impossible"
     | .fixed r => tag "Fixed" (toJson (entryList r))
-  Json.mkObj [("body",toJson (statements e.body)),("exports",exportJson e x),
+  return Json.mkObj [("client",clientJson e),("exports",exportJson e x),
     ("prediction",expected),("queries",toJson queries),
-    ("clients",toJson (clients.reverse.map entryList))]
+    ("checks",toJson checks)]
 
-def casesFor (e : Rec.Module) : IO Unit := do
+def casesFor (e : Rec.Module) (exhaustive := true) : IO Unit := do
   let some p := compileSelected e | throw (IO.userError "unexpected rejection")
-  let some r := e.block.firstResult | throw (IO.userError "missing inference result")
+  let some r := e.block.selectResult | throw (IO.userError "missing inference result")
   let image := p.image
   let loaded := image.load
   let mut cases := #[]
@@ -136,14 +168,16 @@ def casesFor (e : Rec.Module) : IO Unit := do
           throw (IO.userError s!"source and target differ at entry {idx}, depth {depth}")
         cases := cases.push (.arr #[toJson idx,toJson depth,valueJson v,outcomeJson expected] : Json)
   let input ← IO.ofExcept (assembly e.defs r.group.plan image)
-  IO.println (tag "Emit" (Json.mkObj [("assembly",input),("search",searchJson e r.group),
+  let search ← IO.ofExcept (searchJson e r.group exhaustive)
+  let output ← IO.ofExcept (localType e r.route)
+  IO.println (tag "Emit" (Json.mkObj [("assembly",input),("search",search),("output",output),
     ("image",imageJson image),("cases",.arr cases)])).compress
 
 def rejects (e : Rec.Module) : IO Unit := do
   let some x := Scc.Online.infer e.defs.group | throw (IO.userError "invalid recursive group")
   unless (compileSelected e).isNone && e.infer.isEmpty do
     throw (IO.userError "unexpected acceptance")
-  IO.println (tag "Reject" (searchJson e x)).compress
+  IO.println (tag "Reject" (← IO.ofExcept (searchJson e x true))).compress
 
 def viaMethod : Rec.Module := {
   defs := {
@@ -176,6 +210,10 @@ def constant (v : Value) (arg : Term) : Rec.Module :=
     defs := {identity.defs with body := fun _ => .one (.ret (.lit v))}
     body := .invoke 4 17 arg (.result 4) }
 
+def repeatCalls : Nat → Uses []
+  | 0 => .result 5
+  | n+1 => .invoke 4 17 (.bit true) (.invoke 5 17 (.num 3) (repeatCalls n))
+
 end Fresh.Mono.Export
 
 open Fresh.Mono.Export in
@@ -190,6 +228,12 @@ def main : IO Unit := do
     body := .letVal 4 (.bit true) (.invoke 5 17 (.var 4)
       (.invoke 6 17 (.bind 4 (.num 3) (.var 4)) (.result 6)))}
   let pair := Fresh.Mono.Export.identity
+  casesFor {pair with body := repeatCalls 8} false
+  casesFor {pair with
+    captured := Fresh.Effect.Branch.Regular.Nested.Args.single 3 (.num 1)
+    body := .invoke 4 17 (.zero (.add (.var 3) (.num 1))) (.result 3)}
   rejects {pair with defs := {pair.defs with captured := [7]}}
   rejects {pair with body := .invoke 4 23 (.bit true) (.result 4)}
   rejects {pair with body := .invoke 4 17 (.zero (.bit true)) (.result 4)}
+  rejects {pair with body := .invoke 4 17 (.num 1) (.result 10)}
+  rejects {pair with body := .letVal 5 (.add (.num 0) (.bit true)) (.result 5)}

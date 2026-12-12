@@ -6,6 +6,8 @@ use yu_core::interval::{
 };
 use yu_core::mono::{
     Entry::{BoolBool, IntBool, IntInt},
+    Scalar,
+    client::Client,
     infer,
     predict::{Expression, Statement},
 };
@@ -71,4 +73,12 @@ fn repeated_demands_reuse_only_the_same_signature() {
     assert_eq!(count, body.len());
     assert_eq!(entries[99_999], BoolBool(7));
     assert!(infer::select(&identity(2), &body, local).is_none());
+    let client = Client {
+        captured: Default::default(),
+        body,
+        result: 99_999,
+    };
+    let (actual, ty, _) = client.infer(&identity(1)).unwrap();
+    assert_eq!(actual, entries);
+    assert_eq!(ty, Scalar::Bool);
 }

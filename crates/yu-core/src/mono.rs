@@ -6,6 +6,7 @@ use num_bigint::BigInt;
 use serde::Deserialize;
 
 pub mod assemble;
+pub mod client;
 pub mod infer;
 mod link;
 pub mod predict;
@@ -125,8 +126,8 @@ struct Export {
     output: Scalar,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Scalar {
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Scalar {
     Int,
     Bool,
 }

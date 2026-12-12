@@ -29,7 +29,7 @@ import Fresh.IntervalWhereSolver
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
-import Fresh.ScalarCompiler
+import Fresh.ScalarWork
 
 open Fresh
 
@@ -7459,3 +7459,52 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Mono.compileSelected_eq
 #print axioms Fresh.Mono.checkSelected_eq
 #print axioms Fresh.Mono.selected_correct
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Local Rec
+def localId : Definitions := {
+  names := [17]
+  param := fun _ => .plain (.var 7)
+  body := fun _ => .one (.ret .input)}
+def localPair : Uses [] :=
+  .invoke 4 17 (.bit true) (.invoke 5 17 (.num 3) (.result 5))
+def localBad : Uses [] := .invoke 4 17 (.zero (.bit true)) (.result 4)
+def localDiverge := {localId with body := fun _ => .one (.call 17 .input)}
+def localAlias : Uses [] :=
+  .letVal 4 (.bit true) (.invoke 5 17 (.bind 4 (.num 3) (.var 4))
+    (.letVal 5 (.add (.var 5) (.num 1)) (.result 4)))
+
+#guard (Local.select localId.group empty localPair).map (·.output) = some .int
+#guard (Local.select {localId with captured := [7]}.group empty localPair).isNone
+#guard (Local.select localId.group empty localAlias).map (·.output) = some .bool
+#guard (Local.select localId.group empty localBad).isNone
+#guard (Local.select localDiverge.group empty localPair).map (·.route) =
+  some [(17,⟨.bool,.int⟩),(17,⟨.int,.int⟩)]
+#guard (Local.select localId.group (single 4 (.bit false)) (.result 4)).map (·.output) = some .bool
+#guard (Local.select localId.group empty (.apply 1 2 (.num 1) (.result 1))).isNone
+#guard (Local.run empty localPair [(17,⟨.bool,.int⟩)]).isNone
+#guard (Local.run empty localAlias [(18,⟨.int,.int⟩)]).isNone
+#guard (Local.run empty localAlias [(17,⟨.int,.int⟩),(17,⟨.int,.int⟩)]).isNone
+#guard Local.cost empty localAlias [(17,⟨.int,.int⟩)] = (some .bool,11)
+#guard Local.cost empty localBad [(17,⟨.bool,.bool⟩)] = (none,3)
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.context_save
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.sub
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.typed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.locals_save
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.ctx
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.route
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.models
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.initial_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.inhabited
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.lower
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.accepts
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.accept_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.search_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.select_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.rejected
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.measure_spec
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.linear

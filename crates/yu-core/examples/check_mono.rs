@@ -6,21 +6,22 @@ use std::io::{self, BufRead};
 use serde::Deserialize;
 use yu_core::interval::exports::Exports;
 use yu_core::mono::assemble::{Draft, Pick, assemble};
+use yu_core::mono::client::Client;
 use yu_core::mono::infer;
-use yu_core::mono::predict::{self, Prediction, Statement};
-use yu_core::mono::{Entry, Image, Outcome, Value};
+use yu_core::mono::predict::{self, Prediction};
+use yu_core::mono::{Entry, Image, Outcome, Scalar, Value};
 
 #[derive(Deserialize)]
-struct SolverAnswers {
-    body: Vec<Statement>,
+struct Search {
+    client: Client,
     exports: Exports,
-    clients: Vec<Vec<Entry>>,
     prediction: Prediction,
     queries: Vec<(Vec<Entry>, bool)>,
+    checks: Vec<(Vec<Entry>, Option<Scalar>)>,
 }
 
-impl SolverAnswers {
-    fn select(&self) -> Option<Vec<Entry>> {
+impl Search {
+    fn select(&self) -> Option<(Vec<Entry>, Scalar)> {
         for (route, expected) in &self.queries {
             assert_eq!(
                 infer::solve(&self.exports, route).is_some(),
@@ -28,12 +29,21 @@ impl SolverAnswers {
                 "export query {route:?}"
             );
         }
+        for (route, expected) in &self.checks {
+            assert_eq!(
+                self.client.check(route),
+                *expected,
+                "client query {route:?}"
+            );
+        }
         let singleton = |s| infer::solve(&self.exports, &[s]).is_some();
-        assert_eq!(predict::predict(&self.body, singleton), self.prediction);
-        infer::select(&self.exports, &self.body, |r| {
-            self.clients.iter().any(|p| p == r).then_some(())
-        })
-        .map(|(entries, (), _)| entries)
+        assert_eq!(
+            predict::predict(&self.client.body, singleton),
+            self.prediction
+        );
+        self.client
+            .infer(&self.exports)
+            .map(|(entries, output, _)| (entries, output))
     }
 }
 
@@ -47,11 +57,12 @@ struct Assembly {
 enum Sample {
     Emit {
         assembly: Assembly,
-        search: SolverAnswers,
+        search: Search,
+        output: Scalar,
         image: Image,
         cases: Vec<(usize, usize, Value, Outcome)>,
     },
-    Reject(SolverAnswers),
+    Reject(Search),
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -59,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut images = 0;
     let mut rejected = 0;
     for line in io::stdin().lock().lines() {
-        let (assembly, search, image, cases) = match serde_json::from_str(&line?)? {
+        let (assembly, search, output, image, cases) = match serde_json::from_str(&line?)? {
             Sample::Reject(search) => {
                 assert!(search.select().is_none(), "unexpected acceptance");
                 rejected += 1;
@@ -68,14 +79,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Sample::Emit {
                 assembly,
                 search,
+                output,
                 image,
                 cases,
-            } => (assembly, search, image, cases),
+            } => (assembly, search, output, image, cases),
         };
         images += 1;
-        let entries = search
+        let (entries, result) = search
             .select()
             .ok_or_else(|| format!("rejected image {images}"))?;
+        assert_eq!(result, output, "inferred output for image {images}");
         let output = assemble(assembly.drafts, assembly.plan, entries)
             .map_err(|error| format!("assembly {images}: {error:?}"))?;
         assert_eq!(output, image, "assembly differs for image {images}");

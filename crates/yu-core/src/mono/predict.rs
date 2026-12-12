@@ -23,6 +23,8 @@ pub enum Expression {
     Int,
     Bool,
     Var(u64),
+    Add(Box<Expression>, Box<Expression>),
+    Zero(Box<Expression>),
     Bind(u64, Box<Expression>, Box<Expression>),
 }
 
@@ -120,8 +122,8 @@ fn assign(facts: &mut HashMap<u64, Scalar>, name: u64, shape: Option<Scalar>) ->
 impl Expression {
     fn shape(&self, facts: &mut HashMap<u64, Scalar>) -> Option<Scalar> {
         match self {
-            Self::Int => Some(Scalar::Int),
-            Self::Bool => Some(Scalar::Bool),
+            Self::Int | Self::Add(..) => Some(Scalar::Int),
+            Self::Bool | Self::Zero(_) => Some(Scalar::Bool),
             Self::Var(name) => facts.get(name).copied(),
             Self::Bind(name, rhs, body) => {
                 let ty = rhs.shape(facts);
