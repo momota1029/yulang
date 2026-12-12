@@ -52,6 +52,7 @@ import Fresh.EscapeBound
 import Fresh.NominalBound
 import Fresh.RefInterval
 import Fresh.FieldProjection
+import Fresh.FieldScalar
 import Fresh.LogicFair
 
 open Fresh
@@ -8730,3 +8731,23 @@ private def route (src dst : List Nat) : Transfer 1 :=
 #guard (route [] [1]).project [sourceOp] = none
 #guard (route [] [1]).project [innerOp] = some [outerOp]
 end Fresh.Effect.Branch.Open
+
+#print axioms Fresh.Effect.Branch.FieldScalar.typing
+#print axioms Fresh.Effect.Branch.FieldScalar.site
+#print axioms Fresh.Effect.Branch.FieldScalar.principal
+#print axioms Fresh.Effect.Branch.FieldScalar.edge_count
+#print axioms Fresh.Effect.Branch.FieldScalar.inline
+#print axioms Fresh.Effect.Branch.FieldScalar.update
+
+namespace Fresh.Effect.Branch.FieldScalar
+private def change (body : Body) : Site 1 :=
+  ⟨body,⟨.var 7,.var 7⟩,⟨⟨[],[0]⟩,⟨[raw ⟨1,0⟩],[0]⟩⟩⟩
+private def checks (xs : List Body) :=
+  (Interval.Center.solve (fun _ => .covariant) ((xs.map change).flatMap Site.edges ++
+    [.le (.var 7) (.atom .int)])).isSome
+#guard checks [.arg,.int 42]
+#guard !(checks [.bit true,.arg])
+#guard effects [change .arg] = [raw ⟨1,0⟩]
+#guard Body.eval (.int 5) .arg = .int 5
+#guard Body.eval (.int 5) (.int 42) = .int 42
+end Fresh.Effect.Branch.FieldScalar
