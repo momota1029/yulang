@@ -3340,7 +3340,9 @@ extrude 以下になる（boundary_size）。
 Yulang の構造部分型判定・正則再帰型の求解とその依存先、Fresh の各モジュール、
 [検証例・公理一覧](Audit.lean) を検査する。
 `sh lean/Fresh/check.sh --rust` を使うと、続いて [yu-core](../../crates/yu-core/README.md) と
-型区間、署名の選択、単相化した命令列、実行結果、拒否例を照合する。
+型区間、method と署名の選択、単相化した命令列、実行結果、拒否例を照合する。
+[RunMethods.lean](../RunMethods.lean) は残余行の各出現と選択位置を渡し、見える親と
+三段の探索結果を比較する。再帰ブロックでは行注釈の検査結果と、受理時の最小解と選択先を比較する。
 [RunInterval.lean](../RunInterval.lean) は共変・不変のフィールドを含む不等式について、
 Lean の `Rigid.solve`、`Rigid.Memo.solve`、`Rigid.Pair.prepare` と
 Rust の `Problem::solve`、`Problem::prepare` の成否を比較する。

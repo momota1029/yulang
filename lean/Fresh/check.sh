@@ -151,6 +151,11 @@ if [ "${1-}" = "--rust" ]; then
     exit 1
   }
   cargo run --locked --quiet -p yu-core --example check_interval < "$out/mono.jsonl"
+  lean --trust=0 --run RunMethods.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  cargo run --locked --quiet -p yu-core --example check_methods < "$out/mono.jsonl"
   lean --trust=0 --run RunMono.lean > "$out/mono.jsonl" || {
     cat "$out/mono.jsonl" >&2
     exit 1

@@ -25,13 +25,22 @@
 | [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。一般の union・intersection・never、再帰型、多引数の構築子、record 合成と省略可能 field、struct・enum・type の宣言と構築、全称 field は未接続 |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
 | [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、shallow・multi-shot の継続と残余行を扱う命令 |
-| **§5.8・[§6.4](../../spec/06-roles.md)** | [型の下界からの選択](IntervalOnlineSolver.lean)、[未知の receiver の role と field](../Yulang/MethodResolution.lean) | [再帰群の選択](../../crates/yu-core/src/recursive/resolve.rs) は名目型の下界と method 名を使う。effect 行からの選択を含む三段の探索、選択先への辺と制約、行の再計算、一般化後の参照固定を一つの推論器に接続する必要がある |
+| **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean) | [行を使う探索](../../crates/yu-core/src/method.rs) と[呼び出し辺が確定した行の伝播](../../crates/yu-core/src/method/block.rs) は単独で使える。[再帰群の推論](../../crates/yu-core/src/recursive/resolve.rs) は名目型の下界からの選択のみ。effect method の確定で増える辺と制約、行の再計算、一般化後の参照固定、選択先のコード生成は未接続 |
 | §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、条件の型による junction の挿入。標準 API 本体とは区別する |
 | [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | 可視な role・impl の収集、default、関連型、残余 where の一般化、辞書生成と呼び出し側での選択。任意の再帰規則への停止性の拡張は別途検証が必要 |
 | §6.4–5 | [union と変換境界](../Yulang/Methods.lean)、[有限な cast 探索](../Yulang/CastGraph.lean) | union 内で選んだ所有型への変換、ref の特化、ユーザー定義の純粋な cast と高階 wrapper、期待型に応じた挿入 |
 | [§7](../../spec/07-display.md) | [制約付きの報告](IntervalReport.lean) | 変数の共有、残余制約、保護された行、弱多相、再帰、非公開名の扱いを保つ公開型表示と診断 |
 | [§9](../../spec/09-parser-dsl.md) | 構文の受理はパーサ側 | `rule`・短縮形の型付け、capture、全体照合と prefix 実行。§9.5 には最短反復、途中の `..`、二種類の複数項目の制限もある |
 | [§10](../../spec/10-inference-core.md)・単相化 | [再帰群と呼び出し側](EffectLinkRecSource.lean)、[スカラー用コンパイラ](ScalarCompact.lean)、[出力サイズ](IntervalPairOutputSize.lean) | 共通の入力に対する全機能の健全性・完全性、全段階の費用上限、辞書・クロージャ・handler を含むコード生成と評価の一致、Rust 実装の形式的対応 |
+
+## 接続の依存関係
+
+1. dot の位置ごとに、値の下界と、保護・解除・捕捉を反映した残余行を同じ式から生成する。
+   選択で増えた呼び出し辺が別の未解決箇所へ影響する場合、SCC を再計算してから一般化する。
+2. 選択先の型、行、必要な辞書を呼び出し側の制約へ渡す。一般化の前に確定した参照を保存し、
+   具体化で受け取る辞書と区別する。ここで既定値や引数に由来する effect も同じ行に入る。
+3. この結果を単相化・実行するため、純粋なスカラーの命令に加えて関数値、データ、継続の表現が要る。
+   構文木からの変換の検証と合わせて、同じ入力から型判断と実行までたどれることを確認する。
 
 ## 接続を見分ける例
 

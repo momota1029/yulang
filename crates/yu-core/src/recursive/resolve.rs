@@ -8,6 +8,7 @@ use super::{
     scheme::{self, Captures, Shared, View},
 };
 use crate::interval::{Term::Hole, exports::Table};
+use crate::method::{Selection, select};
 use crate::mono::assemble::Pick;
 
 pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
@@ -112,13 +113,13 @@ fn probe(
             let Some(labels) = heads.get(&dot.slot) else {
                 continue;
             };
-            let mut viable = group
+            let viable = group
                 .registry
                 .get(&dot.key)
                 .into_iter()
                 .flatten()
                 .filter(|(owner, _)| labels.contains(owner.as_str()));
-            if let (Some((_, target)), None) = (viable.next(), viable.next()) {
+            if let Selection::Unique((_, target)) = select(viable) {
                 selected[pos] = Some(*target);
             }
         }
