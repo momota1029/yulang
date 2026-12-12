@@ -5375,20 +5375,27 @@ private theorem fieldPair_found {n : Nat}
 /-- Traverse the finite requested labels; always query original
 first-written lookup. A shadowed field is not a second requirement,
 but the record's separate validity pass still checks it. -/
-private def visibleRecordRows {n : Nat} (a : RecordTy (Fin n) .producer)
+private def visibleRecordRows {n : Nat}
+    (read : Ty (Fin n) .producer → Ty (Fin n) .demand → Option (List (Row n)))
+    (a : RecordTy (Fin n) .producer)
     (b : RecordTy (Fin n) .demand) : List Nat → Option (List (Row n))
   | [] => some []
   | key::rest =>
     match Ground.requiredField key b with
-    | none => visibleRecordRows a b rest
+    | none => visibleRecordRows read a b rest
     | some need =>
       match Ground.requiredField key a with
       | none => some [.closed .int .bool]
-      | some found => mergeRows (compareRows found need) (visibleRecordRows a b rest)
+      | some found => mergeRows (read found need) (visibleRecordRows read a b rest)
 
-private theorem visibleRecordRows_exact {n : Nat} (a : RecordTy (Fin n) .producer)
-    (b : RecordTy (Fin n) .demand) (keys : List Nat) :
-    ExactRows (visibleRecordRows a b keys) (fun x => ∀ k ∈ keys, FieldPair a b k x) := by
+
+private theorem visibleRecordRows_exact {n : Nat}
+    (read : Ty (Fin n) .producer → Ty (Fin n) .demand → Option (List (Row n)))
+    (a : RecordTy (Fin n) .producer) (b : RecordTy (Fin n) .demand)
+    (tested : ∀ key p d, Ground.requiredField key a = some p →
+      Ground.requiredField key b = some d → ExactRows (read p d) (Pair p d))
+    (keys : List Nat) :
+    ExactRows (visibleRecordRows read a b keys) (fun x => ∀ k ∈ keys, FieldPair a b k x) := by
   induction keys with
   | nil => exact ExactRows.empty (fun _ _ m => by cases m)
   | cons key rest ih =>
@@ -5414,7 +5421,7 @@ private theorem visibleRecordRows_exact {n : Nat} (a : RecordTy (Fin n) .produce
         rw [visibleField_subst,haveField] at fail
         contradiction
       | some p =>
-        refine ((compareRows_exact p d).merge ih).as (fun x => ?_)
+        refine ((tested key p d haveField want).merge ih).as (fun x => ?_)
         rw [fieldPair_found a b key haveField want]
         constructor
         · rintro ⟨head,more⟩ key' mem
@@ -5424,17 +5431,22 @@ private theorem visibleRecordRows_exact {n : Nat} (a : RecordTy (Fin n) .produce
         · intro all
           exact ⟨all _ (.head _),fun k mem => all k (.tail _ mem)⟩
 
-private def recordWidthRows {n : Nat} (a : RecordTy (Fin n) .producer)
-    (b : RecordTy (Fin n) .demand) : Option (List (Row n)) :=
+private def recordWidthRows {n : Nat}
+    (read : Ty (Fin n) .producer → Ty (Fin n) .demand → Option (List (Row n)))
+    (a : RecordTy (Fin n) .producer) (b : RecordTy (Fin n) .demand) :
+    Option (List (Row n)) :=
   mergeRows (mergeRows (fieldValidityRows a) (fieldValidityRows b))
-    (visibleRecordRows a b (openRecordKeys b))
+    (visibleRecordRows read a b (openRecordKeys b))
 
-private theorem recordWidthRows_exact {n : Nat} (a : RecordTy (Fin n) .producer)
-    (b : RecordTy (Fin n) .demand) :
-    ExactRows (recordWidthRows a b) (Pair (.record a) (.record b)) := by
+private theorem recordWidthRows_exact {n : Nat}
+    (read : Ty (Fin n) .producer → Ty (Fin n) .demand → Option (List (Row n)))
+    (a : RecordTy (Fin n) .producer) (b : RecordTy (Fin n) .demand)
+    (tested : ∀ key p d, Ground.requiredField key a = some p →
+      Ground.requiredField key b = some d → ExactRows (read p d) (Pair p d)) :
+    ExactRows (recordWidthRows read a b) (Pair (.record a) (.record b)) := by
   have av := (validityRows_exact_at (Ground.fieldsSize a + 1)).2.2 a (by omega)
   have bv := (validityRows_exact_at (Ground.fieldsSize b + 1)).2.2 b (by omega)
-  refine ((av.merge bv).merge (visibleRecordRows_exact a b (openRecordKeys b))).as (fun x => ?_)
+  refine ((av.merge bv).merge (visibleRecordRows_exact read a b tested (openRecordKeys b))).as (fun x => ?_)
   constructor
   · rintro ⟨⟨va,vb⟩,obs⟩
     refine ⟨va,vb,(Ground.record_truth _ _ _).mpr ?_⟩
@@ -5453,35 +5465,67 @@ private theorem recordWidthRows_exact {n : Nat} (a : RecordTy (Fin n) .producer)
 #print axioms recordWidthRows
 #print axioms recordWidthRows_exact
 
-/-- Split the outer signed connectives before reading width. In
-particular a lambda that reads two fields emits an intersection of
-record requirements, not an equality of the two produced views. -/
+/-- First-written field types are strictly smaller than their record. -/
+private theorem requiredField_size {n : Nat} {p : Polarity} (fs : RecordTy (Fin n) p)
+    (key : Nat) (t : Ty (Fin n) p) (found : Ground.requiredField key fs = some t) :
+    Ground.nodes t < Ground.fieldsSize fs := by
+  induction fs using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try exact True.intro
+  all_goals try contradiction
+  case cons name first remaining _ ih =>
+    by_cases hit : name = key
+    · subst name
+      have same : first = t := by simpa [Ground.requiredField] using found
+      subst t
+      simp only [Ground.fieldsSize]
+      omega
+    · have hitRest : Ground.requiredField key remaining = some t := by
+        simpa [Ground.requiredField,Ne.symm hit] using found
+      have small := ih t hitRest
+      simp only [Ground.fieldsSize]
+      omega
+
+/-- Use the same signed connective/record reader on the first-written
+pair of field types, not just on the outside of an application. The
+finite budget is derived from syntax size and is not a depth cutoff. -/
+private def outerRowsFuel {n : Nat} : Nat → Ty (Fin n) .producer → Ty (Fin n) .demand →
+    Option (List (Row n))
+  | 0,_,_ => none
+  | fuel+1,a,b =>
+    match a,b with
+    | .union l r,d => mergeRows (outerRowsFuel fuel l d) (outerRowsFuel fuel r d)
+    | p,.inter l r => mergeRows (outerRowsFuel fuel p l) (outerRowsFuel fuel p r)
+    | p,.any => typeValidityRows p
+    | .never,d => typeValidityRows d
+    | .record l,.record r => recordWidthRows (outerRowsFuel fuel) l r
+    | p,d => compareRows p d
+
 private def outerRows {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand) :
-    Option (List (Row n)) :=
-  match a,b with
-  | .union l r,d => mergeRows (outerRows l d) (outerRows r d)
-  | p,.inter l r => mergeRows (outerRows p l) (outerRows p r)
-  | p,.any => typeValidityRows p
-  | .never,d => typeValidityRows d
-  | .record l,.record r => recordWidthRows l r
-  | p,d => compareRows p d
-termination_by Ground.nodes a + Ground.nodes b
-decreasing_by all_goals simp_wf; simp only [Ground.nodes]; omega
+    Option (List (Row n)) := outerRowsFuel (Ground.nodes a + Ground.nodes b + 1) a b
 
 private theorem outerRows_exact_at {n : Nat} (budget : Nat) :
     ∀ (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand),
-      Ground.nodes a + Ground.nodes b < budget → ExactRows (outerRows a b) (Pair a b) := by
+      Ground.nodes a + Ground.nodes b < budget → ExactRows (outerRowsFuel budget a b) (Pair a b) := by
   induction budget with
   | zero => exact fun _ _ bad => by omega
   | succ k ih =>
     have interStep (a : Ty (Fin n) .producer) (l r : Ty (Fin n) .demand)
         (size : Ground.nodes a + Ground.nodes (.inter l r) < k + 1) :
-        ExactRows (mergeRows (outerRows a l) (outerRows a r)) (Pair a (.inter l r)) := by
+        ExactRows (mergeRows (outerRowsFuel k a l) (outerRowsFuel k a r)) (Pair a (.inter l r)) := by
       simp only [Ground.nodes] at size
       exact ((ih a l (by omega)).merge (ih a r (by omega))).as
         (fun x => (inter_pair (a.subst x) (l.subst x) (r.subst x)).symm)
+    have recordStep (a : RecordTy (Fin n) .producer) (b : RecordTy (Fin n) .demand)
+        (size : Ground.nodes (.record a) + Ground.nodes (.record b) < k+1) :
+        ExactRows (recordWidthRows (outerRowsFuel k) a b) (Pair (.record a) (.record b)) := by
+      apply recordWidthRows_exact
+      intro key p d hp hd
+      have ps := requiredField_size a key p hp
+      have ds := requiredField_size b key d hd
+      simp only [Ground.nodes] at size
+      exact ih p d (by omega)
     intro a b size
-    rw [outerRows.eq_def]
+    rw [outerRowsFuel.eq_def]
     cases a
     case union l r =>
       simp only [Ground.nodes] at size
@@ -5491,13 +5535,14 @@ private theorem outerRows_exact_at {n : Nat} (budget : Nat) :
     all_goals first
       | exact (typeValidityRows_exact _).as (fun x => (valid_pos_eq _ x).symm)
       | exact (typeValidityRows_exact _).as (fun x => (valid_neg_eq _ x).symm)
-      | exact recordWidthRows_exact _ _
+      | exact recordStep _ _ size
       | exact compareRows_exact _ _
       | exact interStep _ _ _ size
 
 private theorem outerRows_exact {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand) :
     ExactRows (outerRows a b) (Pair a b) :=
   outerRows_exact_at (Ground.nodes a + Ground.nodes b + 1) a b (by omega)
+
 
 private def boundRows {n : Nat} (b : Bound (Fin n)) : Option (List (Row n)) :=
   match b with
@@ -7208,12 +7253,84 @@ end LambdaReads
 
 namespace LambdaReads
 
+
+/-- A path is stored outer read first: after reading the tail, read the head. -/
+private def pathExpr : List Nat → Expr
+  | [] => .var 0
+  | key::rest => .field (pathExpr rest) key
+
+private def pathNeed {a : Type} {p : Polarity} : List Nat → Ty a p → Ty a p
+  | [] , endType => endType
+  | key::rest , endType => pathNeed rest (.record (.cons key endType .nil))
+
+private def readPath : Expr → Option (List Nat)
+  | .var 0 => some []
+  | .field inner key => (readPath inner).map (List.cons key)
+  | _ => none
+termination_by structural e => e
+
+private theorem readPath_exact (e : Expr) (keys : List Nat) (read : readPath e = some keys) :
+    pathExpr keys = e := by
+  cases e <;> try contradiction
+  case var i =>
+    cases i
+    · cases Option.some.inj read
+      rfl
+    · contradiction
+  case field inner key =>
+    obtain ⟨rest,got,rfl⟩ := Option.map_eq_some_iff.mp read
+    exact congrArg (fun v => Expr.field v key) (readPath_exact inner rest got)
+termination_by structural e
+
+private theorem readPath_written (keys : List Nat) : readPath (pathExpr keys) = some keys := by
+  induction keys with
+  | nil => rfl
+  | cons key rest ih => simp [pathExpr,readPath,ih]
+
+private theorem pathNeed_subst {n : Nat} {p : Polarity} (x : Assignment n)
+    (keys : List Nat) (t : Ty (Fin n) p) :
+    (pathNeed keys t).subst x = pathNeed keys (t.subst x) := by
+  induction keys generalizing t with
+  | nil => rfl
+  | cons key rest ih =>
+    exact ih (.record (.cons key t .nil))
+
+private theorem pathNeed_valid {p : Polarity} (keys : List Nat) (v : Ty Empty p) (hv : v.Valid) :
+    (pathNeed keys v).Valid := by
+  induction keys generalizing v with
+  | nil => exact hv
+  | cons key rest ih => exact ih (.record (.cons key v .nil)) ⟨hv,True.intro⟩
+
+private theorem pathNeed_guarantees {p q : Polarity} (keys : List Nat) (c : CastTable)
+    {a : Ty Empty p} {b : Ty Empty q} (obs : Guarantees c a b) :
+    Guarantees c (pathNeed keys a) (pathNeed keys b) := by
+  induction keys generalizing a b with
+  | nil => exact obs
+  | cons key rest ih =>
+    apply ih
+    intro n test got
+    cases test <;> try (cases n <;> exact got)
+    case field label part =>
+      rw [fieldAtCons] at got ⊢
+      by_cases hit : key = label
+      · simp only [ite_eq_left hit] at got ⊢
+        exact obs _ _ got
+      · simp only [ite_eq_right hit] at got ⊢
+        cases n <;> contradiction
+
+private theorem pathTyping {E : List EnumDecl} {Γ : List Binding} {d : Demand}
+    (keys : List Nat) (v : MonoTy) (read : LocalTyping E (.parameter d :: Γ) (.var 0) (pathNeed keys v)) :
+    LocalTyping E (.parameter d :: Γ) (pathExpr keys) v := by
+  induction keys generalizing v with
+  | nil => exact read
+  | cons key rest ih => exact .field (ih (.record (.cons key v .nil)) read)
+
 mutual
   /-- A written lambda value; each read below is a distinct positive
   observation of the same lexically bound argument. -/
   private inductive Tree where
     | read
-    | get (key : Nat)
+    | get (key : Nat) (tail : List Nat)
     | lit (v : Literal)
     | record (fields : Forest)
 
@@ -7225,7 +7342,7 @@ end
 mutual
   private def Tree.expr : Tree → Expr
     | .read => .var 0
-    | .get key => .field (.var 0) key
+    | .get key tail => pathExpr (key::tail)
     | .lit v => .lit v
     | .record fields => .record fields.exprs
 
@@ -7237,7 +7354,7 @@ end
 mutual
   private def readTree : Expr → Option Tree
     | .var 0 => some .read
-    | .field (.var 0) key => some (.get key)
+    | .field value key => (readPath value).map (Tree.get key)
     | .lit v => some (.lit v)
     | .record fields => (readForest fields).map Tree.record
     | _ => none
@@ -7262,12 +7379,8 @@ mutual
         rfl
       · contradiction
     case field value key =>
-      cases value <;> try contradiction
-      case var index =>
-        cases index
-        · cases Option.some.inj h
-          rfl
-        · contradiction
+      obtain ⟨keys,read,rfl⟩ := Option.map_eq_some_iff.mp h
+      exact congrArg (fun e => Expr.field e key) (readPath_exact value keys read)
     case lit v =>
       cases Option.some.inj h
       rfl
@@ -7294,7 +7407,7 @@ mutual
   private theorem read_written (t : Tree) : readTree t.expr = some t := by
     cases t
     case read => rfl
-    case get => rfl
+    case get key tail => simp [Tree.expr,pathExpr,readTree,readPath_written]
     case lit => rfl
     case record f => simp [Tree.expr,readTree,read_written_fields f]
   termination_by structural t
@@ -7336,7 +7449,7 @@ private def fieldCons (key : Nat) (a : BodyCode) (b : FieldCode) : FieldCode :=
 mutual
   private def compile : Tree → BodyCode
     | .read => ⟨1,.param 0,.param 0⟩
-    | .get key => ⟨1,.record (.cons key (.param 0) .nil),.param 0⟩
+    | .get key tail => ⟨1,pathNeed (key::tail) (.param 0),.param 0⟩
     | .lit v => ⟨0,.any,reopenGround (literalType v)⟩
     | .record fields => let pack := compileFields fields; ⟨pack.names,pack.need,.record pack.value⟩
 
@@ -7377,12 +7490,19 @@ mutual
       have read := coh i
       exact ⟨read.1,read.2.1,.var rfl (.parameter read.2.1
         (fun c n q seen => ok c n q (read.2.2 c n q seen)))⟩
-    case get key =>
-      let i : Fin (compile (Tree.get key)).names := ⟨0,by change 0 < 1; decide⟩
+    case get key tail =>
+      change Assignment 1 at x
+      let i : Fin 1 := 0
       have read := coh i
-      have recordRead : ∀ c, Guarantees c d (.record (.cons key (x .producer i) .nil)) :=
-        fun c n q seen => ok c n q (from_single_record (read.2.2 c) n q seen)
-      exact ⟨⟨read.1,trivial⟩,read.2.1,.field (.var rfl (.parameter ⟨read.2.1,trivial⟩ recordRead))⟩
+      change Meets d ((pathNeed (key::tail) (.param i : Ty (Fin 1) .demand)).subst x) at ok
+      rw [pathNeed_subst] at ok
+      change ((pathNeed (key::tail) (.param i : Ty (Fin 1) .demand)).subst x).Valid ∧
+        (x .producer i).Valid ∧ LocalTyping E (.parameter d :: Γ) (pathExpr (key::tail)) (x .producer i)
+      rw [pathNeed_subst]
+      have accepts : ∀ c, Guarantees c d (pathNeed (key::tail) (x .producer i)) :=
+        fun c n q seen => ok c n q (pathNeed_guarantees (key::tail) c (read.2.2 c) n q seen)
+      exact ⟨pathNeed_valid _ _ read.1,read.2.1,pathTyping _ _ 
+        (.var rfl (.parameter (pathNeed_valid _ _ read.2.1) accepts))⟩
     case lit v =>
       change True ∧ ((reopenGround (literalType v)).subst x).Valid ∧
         LocalTyping E (.parameter d :: Γ) (.lit v) ((reopenGround (literalType v)).subst x)
@@ -7427,11 +7547,14 @@ mutual
   termination_by structural fields
 end
 
-private theorem packet_sound (env : Env) (tree : Tree) (t : MonoTy) (w : (packet tree).Instance t) :
-    Typing env (.lam tree.expr) t := by
+private theorem packet_sound_local (E : List EnumDecl) (Γ : List Binding) (tree : Tree) (t : MonoTy) (w : (packet tree).Instance t) :
+    LocalTyping E Γ (.lam tree.expr) t := by
   obtain ⟨valid,x,coh,_,rfl⟩ := w
   let d := (compile tree).need.subst x
   exact .lam valid.1 (body_sound tree x coh (d := d) (fun _ _ _ h => h)).2.2
+
+private theorem packet_sound (env : Env) (tree : Tree) (t : MonoTy) (w : (packet tree).Instance t) :
+    Typing env (.lam tree.expr) t := packet_sound_local env.enums (env.locals.map Binding.signature) tree t w
 
 private theorem packet_live (tree : Tree) : ∃ t, (packet tree).Instance t := by
   let pack := compile tree
@@ -7695,6 +7818,25 @@ private theorem fieldCons_need_subst (key : Nat) (h : BodyCode) (t : FieldCode)
       ((Application.rename (Application.right h.names) t.need).subst (joined x y)) = _
   simp only [Application.subst_rename,joined_left,joined_right]
 
+private theorem path_below {E : List EnumDecl} {Γ : List Binding} {d : Demand}
+    (keys : List Nat) (dv : d.Valid) (target : MonoTy)
+    (typed : LocalTyping E (.parameter d :: Γ) (pathExpr keys) target) :
+    ∃ a : Demand, ∃ b : MonoTy, a.Valid ∧ (∀ c, Guarantees c a b) ∧
+      Meets d (pathNeed keys a) ∧ Subtype b target := by
+  induction keys generalizing target with
+  | nil =>
+    obtain ⟨v,_,reads,below⟩ := IdentityLambda.parameter_body_base typed d Γ rfl rfl
+    exact ⟨d,v,dv,reads,fun _ _ _ h => h,below⟩
+  | cons key rest ih =>
+    obtain ⟨raw,input,bodyBound⟩ := projection_base typed (pathExpr rest) key rfl
+    obtain ⟨neg,pos,nv,seen,previous,recordBelow⟩ := ih (.record (.cons key raw .nil)) input
+    obtain ⟨need,ret,read,coherent,outputBelow⟩ := projects_lower key pos neg raw seen recordBelow
+    refine ⟨need,ret,lambda_projection_field_valid neg key need read nv,coherent,?_,?_⟩
+    · intro c n test hit
+      exact previous c n test (pathNeed_guarantees rest c
+        (record_requirement_of_projection key neg need read c) n test hit)
+    · exact bodyBound.elim (fun eq => eq ▸ outputBelow) (fun lower => subTrans outputBelow lower)
+
 /- Reconstruct an assignment from declarative reads without having
 to mirror the entire input as one producer. The demand at every
 read is the same original input, while the positive pieces follow
@@ -7711,16 +7853,13 @@ mutual
       let x : Assignment 1 := fun p _ =>
         match p with | .producer => v | .demand => d
       exact ⟨x,(fun _ => ⟨dv,vv,reads⟩),(fun _ _ _ h => h),below⟩
-    case get key =>
-      obtain ⟨raw,input,bodyBound⟩ := projection_base typed (.var 0) key rfl
-      obtain ⟨base,_,accepted,sub⟩ := IdentityLambda.parameter_body_base input d Γ rfl rfl
-      obtain ⟨a,b,projected,compatible,fieldBelow⟩ := projects_lower key base d raw accepted sub
+    case get key tail =>
+      obtain ⟨a,b,av,compat,reads,below⟩ := path_below (key::tail) dv target typed
       let x : Assignment 1 := fun p _ => match p with | .producer => b | .demand => a
-      have valid : a.Valid := lambda_projection_field_valid d key a projected dv
-      have outputBelow : Subtype b target :=
-        bodyBound.elim (fun eq => eq ▸ fieldBelow) (fun h => subTrans fieldBelow h)
-      exact ⟨x,(fun _ => ⟨valid,fieldBelow.1,compatible⟩),
-        record_requirement_of_projection key d a projected,outputBelow⟩
+      refine ⟨x,(fun _ => ⟨av,below.1,compat⟩),?_,below⟩
+      change Meets d ((pathNeed (key::tail) (.param 0 : Ty (Fin 1) .demand)).subst x)
+      rw [pathNeed_subst]
+      exact reads
     case lit v =>
       let empty : Assignment 0 := fun _ i => Fin.elim0 i
       refine ⟨empty,(fun i => Fin.elim0 i),meets_any d,?_⟩
@@ -7788,14 +7927,14 @@ private theorem lambda_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
     exact ⟨inp,out,good,body,.inr (prior.elim (fun eq => eq.symm ▸ below) (fun old => subTrans old below))⟩
   all_goals apply away_from_lambda; intro _ impossible; contradiction
 
-private theorem packet_principal (env : Env) (tree : Tree) (target : MonoTy)
-    (typed : Typing env (.lam tree.expr) target) :
+private theorem packet_principal_local (E : List EnumDecl) (Γ : List Binding) (tree : Tree) (target : MonoTy)
+    (typed : LocalTyping E Γ (.lam tree.expr) target) :
     ∃ u, (packet tree).Instance u ∧ Subtype u target := by
   obtain ⟨d,out,dv,read,bound⟩ := lambda_base typed tree.expr rfl
   obtain ⟨x,coh,common,below⟩ := body_below tree dv out read
   let a := (compile tree).need.subst x
   let body := (compile tree).value.subst x
-  have av : a.Valid := (body_sound tree (E := env.enums) (Γ := env.locals.map Binding.signature) x coh common).1
+  have av : a.Valid := (body_sound tree (E := E) (Γ := Γ) x coh common).1
   have witness : (packet tree).Instance (.arrow a body) := by
     refine ⟨⟨av,below.1⟩,x,coh,?_,rfl⟩
     intro _ bad
@@ -7806,6 +7945,10 @@ private theorem packet_principal (env : Env) (tree : Tree) (target : MonoTy)
   have cov := IdentityLambda.arrow_result_subtype d dv below
   have strengthened := subTrans inputWeakens cov
   exact ⟨_,witness,bound.elim (fun eq => eq ▸ strengthened) (fun sub => subTrans strengthened sub)⟩
+
+private theorem packet_principal (env : Env) (tree : Tree) (target : MonoTy)
+    (typed : Typing env (.lam tree.expr) target) : ∃ u, (packet tree).Instance u ∧ Subtype u target :=
+  packet_principal_local env.enums (env.locals.map Binding.signature) tree target typed
 
 private def otherPacket (body : Expr) : Option Scheme :=
   (readTree body).map packet
@@ -8183,6 +8326,135 @@ private theorem principal (env : Env) (body : Expr) (s : Scheme)
 
 end LambdaTower
 
+namespace LambdaPrefix
+
+private def peel : Expr → Option (Nat × LambdaReads.Tree)
+  | .lam inner => (peel inner).map fun (steps,t) => (steps+1,t)
+  | v => (LambdaReads.readTree v).map fun t => (0,t)
+termination_by structural e => e
+
+private theorem wrap_lam (n : Nat) (e : Expr) :
+    LambdaTower.wrap n (.lam e) = .lam (LambdaTower.wrap n e) := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact congrArg Expr.lam ih
+
+private theorem peel_exact (e : Expr) (n : Nat) (t : LambdaReads.Tree)
+    (h : peel e = some (n,t)) : e = LambdaTower.wrap n t.expr := by
+  cases e
+  case lam body =>
+    obtain ⟨⟨k,found⟩,q,whole⟩ := Option.map_eq_some_iff.mp h
+    cases whole
+    exact congrArg Expr.lam (peel_exact body _ _ q)
+  all_goals
+    change (LambdaReads.readTree _).map (fun t => (0,t)) = _ at h
+    obtain ⟨found,q,whole⟩ := Option.map_eq_some_iff.mp h
+    cases whole
+    exact (LambdaReads.readTree_exact _ _ q).symm
+termination_by structural e
+
+private def ignore {a : Type} (n : Nat) (t : Ty a .producer) : Ty a .producer :=
+  match n with
+  | 0 => t
+  | k+1 => .arrow .any (ignore k t)
+
+private theorem subst_ignore {n : Nat} (x : Assignment n) (k : Nat) (t : Ty (Fin n) .producer) :
+    (ignore k t).subst x = ignore k (t.subst x) := by
+  induction k with
+  | zero => rfl
+  | succ k ih => exact congrArg (Ty.arrow .any) ih
+
+private theorem valid_ignore (k : Nat) (p : MonoTy) : (ignore k p).Valid ↔ p.Valid := by
+  induction k with
+  | zero => rfl
+  | succ k ih => exact ⟨fun x => ih.mp x.2,fun p => ⟨trivial,ih.mpr p⟩⟩
+
+private def withPrefix (n : Nat) (s : Scheme) : Scheme :=
+  ⟨s.parameters,s.bounds,ignore n s.body⟩
+
+private theorem parameter_lifting (n : Nat) (s : Scheme) (v : MonoTy) (empty : s.bounds = []) :
+    (withPrefix n s).Instance v ↔ ∃ u, s.Instance u ∧ ignore n u = v := by
+  rcases s with ⟨amount,rowsDef,form⟩
+  change rowsDef = [] at empty
+  subst rowsDef
+  unfold withPrefix
+  constructor
+  · rintro ⟨vv,x,coh,_,e⟩
+    change (ignore n form).subst x = v at e
+    rw [subst_ignore] at e
+    exact ⟨_,⟨(valid_ignore n _).mp (e.symm ▸ vv),x,coh,(fun _ no => by cases no),rfl⟩,e⟩
+  · rintro ⟨u,⟨uv,x,coh,_,eq⟩,rfl⟩
+    refine ⟨(valid_ignore n _).mpr uv,x,coh,(fun _ no => by cases no),?_⟩
+    change (ignore n form).subst x = _
+    rw [subst_ignore,eq]
+
+private theorem weaken_ignored (domains : List Demand) (valid : ∀ d ∈ domains, d.Valid)
+    {a b : MonoTy} (sub : Subtype a b) :
+    Subtype (ignore domains.length a) (LambdaTower.arrows domains b) := by
+  induction domains with
+  | nil => exact sub
+  | cons d rest ih =>
+    have inner := ih (fun v mem => valid v (.tail _ mem))
+    have dv := valid d (.head _)
+    have lower : Subtype (.arrow .any (ignore rest.length a)) (.arrow d (ignore rest.length a)) :=
+      Application.arrow_observation_weakening trivial dv inner.1 inner.1
+        (LambdaReads.meets_any d CastTable.empty) (fun _ _ _ h => h)
+    exact subTrans lower (IdentityLambda.arrow_result_subtype d dv inner)
+
+private theorem repeated_any (n : Nat) (v : MonoTy) :
+    LambdaTower.arrows (List.replicate n (Ty.any : Demand)) v = ignore n v := by
+  induction n with
+  | zero => rfl
+  | succ k ih => exact congrArg (Ty.arrow .any) ih
+
+private def candidate (body : Expr) : Option Scheme := do
+  let (n,t) ← peel body
+  if 0 < n then some (withPrefix n (LambdaReads.packet t)) else none
+
+private theorem candidate_exact {body : Expr} {s : Scheme} (h : candidate body = some s) :
+    ∃ n t, body = LambdaTower.wrap n t.expr ∧ withPrefix n (LambdaReads.packet t) = s := by
+  obtain ⟨⟨n,t⟩,written,chosen⟩ := Option.bind_eq_some_iff.mp h
+  change (if 0 < n then some (withPrefix n (LambdaReads.packet t)) else none) = some s at chosen
+  split at chosen
+  · exact ⟨n,t,peel_exact body n t written,Option.some.inj chosen⟩
+  · contradiction
+
+private theorem sound (env : Env) (body : Expr) (s : Scheme) (h : candidate body = some s) :
+    (∃ v, s.Instance v) ∧ (∀ v, s.Instance v → Typing env (.lam body) v) ∧ s.bounds = [] := by
+  obtain ⟨n,t,rfl,rfl⟩ := candidate_exact h
+  obtain ⟨u,live⟩ := LambdaReads.packet_live t
+  refine ⟨⟨_,(parameter_lifting n _ _ rfl).mpr ⟨u,live,rfl⟩⟩,?_,rfl⟩
+  intro v closed
+  obtain ⟨w,one,rfl⟩ := (parameter_lifting n _ _ rfl).mp closed
+  let ds := List.replicate n (Ty.any : Demand)
+  have valid : ∀ d ∈ ds, d.Valid := by
+    intro a mem
+    have eq := List.eq_of_mem_replicate mem
+    subst a
+    trivial
+  have bodyRead := LambdaReads.packet_sound_local env.enums
+    (LambdaTower.enters ds (env.locals.map Binding.signature)) t w one
+  have built := LambdaTower.tower_build ds valid (.lam t.expr) w bodyRead
+  have len : ds.length = n := List.length_replicate
+  have outcome : LambdaTower.arrows ds w = ignore n w := repeated_any n w
+  change LocalTyping env.enums (env.locals.map Binding.signature) (.lam (LambdaTower.wrap n t.expr)) (ignore n w)
+  simpa only [len,outcome,wrap_lam] using built
+
+private theorem principal (env : Env) (body : Expr) (s : Scheme)
+    (h : candidate body = some s) (target : MonoTy) (typed : Typing env (.lam body) target) :
+    ∃ u, s.Instance u ∧ Subtype u target := by
+  obtain ⟨n,t,rfl,rfl⟩ := candidate_exact h
+  change LocalTyping env.enums (env.locals.map Binding.signature) (.lam (LambdaTower.wrap n t.expr)) target at typed
+  rw [← wrap_lam] at typed
+  obtain ⟨ds,inner,len,valid,read,after⟩ := LambdaTower.tower_describe n (.lam t.expr) target typed
+  obtain ⟨a,one,below⟩ := LambdaReads.packet_principal_local _ _ t inner read
+  have combined := weaken_ignored ds valid below
+  rw [len] at combined
+  exact ⟨ignore n a,(parameter_lifting n _ _ rfl).mpr ⟨a,one,rfl⟩,
+    after.elim (fun eq => eq ▸ combined) (fun sub => subTrans combined sub)⟩
+
+end LambdaPrefix
+
 namespace LambdaCapture
 
 /-- An outer signature is instantiated independently of the ignored
@@ -8288,7 +8560,9 @@ private def writtenLambdaIn (env : Env) (body : Expr) : Option Scheme :=
   | some packet => some packet
   | none => match LambdaCapture.candidate env body with
     | some packet => some packet
-    | none => LambdaTower.candidate body
+    | none => match LambdaTower.candidate body with
+      | some packet => some packet
+      | none => LambdaPrefix.candidate body
 
 private theorem writtenLambdaIn_sound (env : Env) (body : Expr) (s : Scheme)
     (hit : writtenLambdaIn env body = some s) :
@@ -8296,7 +8570,10 @@ private theorem writtenLambdaIn_sound (env : Env) (body : Expr) (s : Scheme)
   cases selected : writtenLambda body with
   | none =>
     cases inner : LambdaCapture.candidate env body with
-    | none => exact LambdaTower.sound env body s (by simpa [writtenLambdaIn,selected,inner] using hit)
+    | none =>
+      cases tower : LambdaTower.candidate body with
+      | none => exact LambdaPrefix.sound env body s (by simpa [writtenLambdaIn,selected,inner,tower] using hit)
+      | some got => exact LambdaTower.sound env body s (by simpa [writtenLambdaIn,selected,inner,tower] using hit)
     | some got => exact LambdaCapture.sound env body s (by simpa [writtenLambdaIn,selected,inner] using hit)
   | some packet => exact writtenLambda_sound env body s (by simpa [writtenLambdaIn,selected] using hit)
 
@@ -8306,7 +8583,10 @@ private theorem writtenLambdaIn_principal (env : Env) (body : Expr) (s : Scheme)
   cases selected : writtenLambda body with
   | none =>
     cases inner : LambdaCapture.candidate env body with
-    | none => exact LambdaTower.principal env body s (by simpa [writtenLambdaIn,selected,inner] using hit) t typed
+    | none =>
+      cases tower : LambdaTower.candidate body with
+      | none => exact LambdaPrefix.principal env body s (by simpa [writtenLambdaIn,selected,inner,tower] using hit) t typed
+      | some got => exact LambdaTower.principal env body s (by simpa [writtenLambdaIn,selected,inner,tower] using hit) t typed
     | some got => exact LambdaCapture.principal env body s (by simpa [writtenLambdaIn,selected,inner] using hit) t typed
   | some packet => exact writtenLambda_principal env body s (by simpa [writtenLambdaIn,selected] using hit) t typed
 
@@ -10170,6 +10450,23 @@ theorem infer_single_read_lambda_spine_exact (env : Env) (pre i : Nat)
 
 #print axioms lambdaCandidateIn
 #print axioms infer_lambdaCandidateIn_exact
+
+/-- A finite projection chain from the latest binder emits a single shared
+leaf name. Its exactness quantifies over every declarative target. The list
+stores the outermost (last executed) projection first. -/
+theorem infer_read_path_exact (env : Env) (key : Nat) (tail : List Nat) (target : MonoTy) :
+    let body := LambdaReads.pathExpr (key::tail)
+    let packet : Scheme := ⟨1,[],.arrow
+      (LambdaReads.pathNeed (key::tail) (.param 0)) (.param 0)⟩
+    infer env (.lam body) = .ok packet ∧
+      (Typing env (.lam body) target ↔ ∃ u, packet.Instance u ∧ Subtype u target) := by
+  let tree := LambdaReads.Tree.get key tail
+  exact infer_writtenLambda_exact env tree.expr (LambdaReads.packet tree)
+    (by
+      change LambdaReads.otherPacket tree.expr = _
+      simp [LambdaReads.otherPacket,LambdaReads.read_written tree]) target
+
+#print axioms infer_read_path_exact
 
 #print axioms lambdaCandidate
 #print axioms infer_writtenLambda_exact

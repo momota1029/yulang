@@ -3,9 +3,9 @@
 cycle: 788
 status: running
 started: 2026-12-12T11:30:00Z
-updated: 2026-12-12T12:00:04Z
-elapsed_min: 30.07
-activity: 射影の要求と外側の署名を実際のラムダ推論で検証済み
+updated: 2026-12-12T12:10:01Z
+elapsed_min: 40.03
+activity: Verified shared local read spine and deeper projection reconstruction; publication snapshot is pinned for independent readback.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 引数のスコープを取り違えず、戻す型スキームを実際に使う。
+resume_hint: Check axioms and public calls on the exact staged v2 source; finish the readable proof report.
