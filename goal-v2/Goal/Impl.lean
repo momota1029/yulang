@@ -2591,25 +2591,208 @@ private theorem bottom_application_typing (env : Env) (f a : Expr)
   · exact LocalTyping.check arg ⟨valid,trivial,Ground.type_any CastTable.empty t⟩
 
 
-/-- The public step returns only application packets with an explicit
-verified witness. The verification is exact for closed packets;
-open packets can propose a witness from the signed comparison paths. A bottom callee can also be viewed as an arrow from any to
-never whenever the two child expressions have already succeeded, so
-its output does not need an additional shared parameter. Atom
-returns keep their exact prior packets. -/
-def infer (env : Env) : Expr → Except InferError Scheme
-  | .app fn arg =>
-    match infer env fn with
-    | .error why => .error why
-    | .ok f =>
-      match infer env arg with
+namespace Ground
+
+/-- A mirrored target turns the frozen all-table producer weakening
+judgment into one executable closed demand check. This is not an
+identification of same-polarity comparison with empty-table comparison
+for arbitrary targets. -/
+theorem mirrored_subtype_iff (source target : MonoTy) (test : Demand)
+    (mirrored : Mirrored target test) :
+    Subtype source target ↔ accepts source test = true := by
+  rw [accepts_iff]
+  constructor
+  · intro sub
+    apply sub.2.2 CastTable.empty test
+    exact ⟨mirrored.1,mirrored.2.1,fun n q h => (mirrored.2.2 _ n q).mpr h⟩
+  · intro accepted
+    have every := (closed_polar_all_iff _ _).mp accepted.2.2
+    refine ⟨accepted.1,mirrored.1,fun t d asked => ⟨accepted.1,asked.2.1,?_⟩⟩
+    intro n q need
+    exact every t n q ((mirrored.2.2 t n q).mp (asked.2.2 n q need))
+
+end Ground
+
+private def caseHead (s : Scheme) : Option Nat :=
+  match s.body with
+  | .tycon family .nil => some family
+  | _ => none
+
+private def armAllowed (env : Env) (head : Option Nat) : Pattern → Bool
+  | .wildcard => true
+  | .bind => false
+  | .ctor family tag arity =>
+    (head == some family) && (arity == 0) &&
+      match env.enums[family]? with
+      | none => false
+      | some decl => decl.modes.isEmpty &&
+        match decl.constructors[tag]? with
+        | none => false
+        | some fields => fields.isEmpty
+
+private def wildcardArm : Pattern → Bool
+  | .wildcard => true
+  | _ => false
+
+private def matchesArmTag (family tag : Nat) : Pattern → Bool
+  | .ctor haveFamily haveTag _ => haveFamily == family && haveTag == tag
+  | _ => false
+
+private def caseCovered (env : Env) (head : Option Nat) (arms : List (Pattern × Expr)) : Bool :=
+  arms.any (fun (pat,_) => wildcardArm pat) ||
+    match head with
+    | none => false
+    | some family =>
+      match env.enums[family]? with
+      | none => false
+      | some decl => decl.modes.isEmpty && (List.range decl.constructors.length).all
+          (fun tag => arms.any fun (pat,_) => matchesArmTag family tag pat)
+
+private def HeadAgrees (head : Option Nat) (input : MonoTy) : Prop :=
+  ∀ family, head = some family → input = .nominal family
+
+private theorem case_head_agrees {s : Scheme} {t : MonoTy} (inst : s.Instance t) :
+    HeadAgrees (caseHead s) t := by
+  intro f same
+  obtain ⟨_,x,_,_,body⟩ := inst
+  cases h : s.body <;> simp [caseHead,h] at same
+  case tycon g as =>
+    cases as <;> simp at same
+    case nil =>
+      subst g
+      simpa [h,Ty.subst,TyArgs.subst] using body.symm
+
+private def constructorFamily : Pattern → Option Nat
+  | .ctor family _ _ => some family
+  | _ => none
+
+private def requestedHead (arms : List (Pattern × Expr)) : Option Nat :=
+  arms.findSome? fun arm => constructorFamily arm.1
+
+private def chooseCaseHead (s : Scheme) (arms : List (Pattern × Expr)) : Option Nat :=
+  match caseHead s with
+  | some family => some family
+  | none =>
+    match requestedHead arms with
+    | none => none
+    | some family =>
+        if closed : s.parameters = 0 then
+          if Ground.accepts (s.body.subst (Ground.zeroAssignment closed)) (.nominal family)
+          then some family else none
+        else none
+
+private theorem choose_case_input {s : Scheme} {t : MonoTy}
+    (inst : s.Instance t) (arms : List (Pattern × Expr)) :
+    ∃ input, Subtype t input ∧ HeadAgrees (chooseCaseHead s arms) input := by
+  have fromSource : HeadAgrees (caseHead s) t := case_head_agrees inst
+  cases raw : caseHead s with
+  | some family =>
+    simp only [chooseCaseHead,raw]
+    exact ⟨t,subRefl t inst.1,by simpa only [raw] using fromSource⟩
+  | none =>
+    cases desired : requestedHead arms with
+    | none =>
+      simp only [chooseCaseHead,raw,desired]
+      exact ⟨t,subRefl t inst.1,fun _ absent => by cases absent⟩
+    | some family =>
+      simp only [chooseCaseHead,raw,desired]
+      by_cases zero : s.parameters = 0
+      · rw [dite_eq_left zero]
+        by_cases good : Ground.accepts (s.body.subst (Ground.zeroAssignment zero))
+            (.nominal family) = true
+        · rw [ite_eq_left good]
+          obtain ⟨_,x,_,_,body⟩ := inst
+          rw [Ground.zeroUnique zero x] at body
+          have tAccepts : Ground.accepts t (.nominal family) = true := by rw [← body]; exact good
+          have mirror : Mirrored (Ty.nominal family : MonoTy) (Ty.nominal family : Demand) :=
+            Ground.closed_annotation_mirrored (.nominal family)
+          refine ⟨.nominal family,(Ground.mirrored_subtype_iff t _ _ mirror).mpr tAccepts,?_⟩
+          intro f eq
+          exact congrArg (Ty.nominal (p := .producer)) (Option.some.inj eq)
+        · rw [ite_eq_right good]
+          exact ⟨t,subRefl t inst.1,fun _ no => by cases no⟩
+      · rw [dite_eq_right zero]
+        exact ⟨t,subRefl t inst.1,fun _ no => by cases no⟩
+
+private theorem case_from_coverage {env : Env} {source : Expr} {input output : MonoTy}
+    {head : Option Nat} {arms : List (Pattern × Expr)}
+    (sourceOK : Typing env source input) (agrees : HeadAgrees head input)
+    (nonempty : arms ≠ []) (cover : caseCovered env head arms = true)
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input arms output) :
+    Typing env (.caseE source arms) output := by
+  refine LocalTyping.caseE sourceOK nonempty ?_ typed
+  rcases Bool.or_eq_true_iff.mp cover with wild | tags
+  · obtain ⟨⟨p,e⟩,member,seen⟩ := List.any_eq_true.mp wild
+    refine .inl ⟨(p,e),member,?_⟩
+    cases p <;> first | rfl | contradiction
+  · cases h : head with
+    | none => simp [h] at tags
+    | some family =>
+      cases declAt : env.enums[family]? with
+      | none => simp [h,declAt] at tags
+      | some decl =>
+        have rules : decl.modes.isEmpty = true ∧
+            (List.range decl.constructors.length).all
+              (fun tag => arms.any fun (pat,_) => matchesArmTag family tag pat) = true := by
+          simpa [h,declAt] using tags
+        have noModes : decl.modes = [] := List.isEmpty_iff.mp rules.1
+        refine .inr ⟨family,decl,.nil,agrees family h,declAt,noModes.symm,?_⟩
+        intro tag within
+        obtain ⟨⟨p,e⟩,member,seen⟩ :=
+          List.any_eq_true.mp (List.all_eq_true.mp rules.2 tag (List.mem_range.mpr within))
+        refine ⟨(p,e),member,?_⟩
+        cases p
+        case ctor f i ar =>
+          have check : ((f == family) && (i == tag)) = true := seen
+          have ⟨sameF,sameTag⟩ := Bool.and_eq_true_iff.mp check
+          have eqF : f = family := beq_iff_eq.mp sameF
+          have eqTag : i = tag := beq_iff_eq.mp sameTag
+          subst f
+          subst i
+          change ((family == family) && (tag == tag)) = true
+          simp
+        all_goals contradiction
+
+mutual
+  /-- The public step keeps original packet rows. A wildcard case checks
+  each arm independently before collecting its result as producer bounds. -/
+  def infer (env : Env) : Expr → Except InferError Scheme
+    | .app fn arg =>
+      match infer env fn with
       | .error why => .error why
-      | .ok a =>
-        if rawNever f then .ok bottomScheme else
-        match Application.emit f a with
-        | none => .error .untypable
-        | some s => if Ground.checkOpen s then .ok s else .error .untypable
-  | other => inferAtom env other
+      | .ok f =>
+        match infer env arg with
+        | .error why => .error why
+        | .ok a =>
+          if rawNever f then .ok bottomScheme else
+          match Application.emit f a with
+          | none => .error .untypable
+          | some s => if Ground.checkOpen s then .ok s else .error .untypable
+    | .caseE source arms =>
+      match infer env source with
+      | .error why => .error why
+      | .ok chosen =>
+        let head := chooseCaseHead chosen arms
+        if caseCovered env head arms then inferArms env head arms else .error .untypable
+    | other => inferAtom env other
+  termination_by structural e => e
+
+  private def inferArms (env : Env) (head : Option Nat) : List (Pattern × Expr) → Except InferError Scheme
+    | [] => .error .untypable
+    | (pattern,body) :: more =>
+      if armAllowed env head pattern then
+        match infer env body with
+        | .error why => .error why
+        | .ok primary =>
+          match more with
+          | [] => .ok primary
+          | _ :: _ =>
+            match inferArms env head more with
+            | .error why => .error why
+            | .ok suffix => .ok (DeferredCase.packet primary suffix)
+      else .error .untypable
+  termination_by structural arms => arms
+end
 
 private def demandRow {n : Nat} : Bound (Fin n) → Prop
   | .accepts _ _ => True
@@ -2693,24 +2876,131 @@ private theorem application_parameters (f a s : Scheme) (hit : Application.emit 
 private def SafeReturn (env : Env) (e : Expr) : Prop :=
   ∀ s, infer env e = .ok s →
     ((∃ t, s.Instance t) ∧ ∀ t, s.Instance t → Typing env e t) ∧
-      DemandRows s.bounds ∧ Ground.checkOpen s = true
+      DemandRows s.bounds
 
 private theorem atom_safe_return (env : Env) (e : Expr)
     (old : infer env e = inferAtom env e) : SafeReturn env e := by
   intro s hit
   rw [old] at hit
   have only := atom_rows_empty env e s hit
-  exact ⟨inferAtom_sound env e s hit,(fun _ mem => by rw [only] at mem; cases mem),
-    Bool.or_eq_true_iff.mpr (.inl (Ground.any_atom env e s hit))⟩
+  exact ⟨inferAtom_sound env e s hit,(fun _ mem => by rw [only] at mem; cases mem)⟩
+
+private def SafeArmReturn (env : Env) (arms : List (Pattern × Expr)) : Prop :=
+  ∀ head s, inferArms env head arms = .ok s →
+    arms ≠ [] ∧ (∃ t, s.Instance t) ∧
+      (∀ input, HeadAgrees head input → ∀ t, s.Instance t →
+        ArmsTyping env.enums (env.locals.map Binding.signature) input arms t) ∧
+      DemandRows s.bounds
+
+private theorem branch_rows (l r : Scheme) (left : DemandRows l.bounds) (right : DemandRows r.bounds) :
+    DemandRows (DeferredCase.packet l r).bounds := by
+  intro b mem
+  rcases List.mem_append.mp mem with inL | inR
+  · obtain ⟨row,origin,rfl⟩ := List.mem_map.mp inL
+    exact mapped_demand _ row (left row origin)
+  · obtain ⟨row,origin,rfl⟩ := List.mem_map.mp inR
+    exact mapped_demand _ row (right row origin)
+
+private theorem single_allowed_arm {env : Env} {input t : MonoTy} {e : Expr}
+    (head : Option Nat) (p : Pattern) (agrees : HeadAgrees head input)
+    (yes : armAllowed env head p = true) (typed : Typing env e t) :
+    ArmsTyping env.enums (env.locals.map Binding.signature) input [(p,e)] t := by
+  apply ArmsTyping.cons (locals := []) ?_ typed .nil
+  cases p
+  case wildcard => rfl
+  case bind => contradiction
+  case ctor family tag arity =>
+    change (((head == some family) && (arity == 0)) && _) = true at yes
+    obtain ⟨point,selected⟩ := Bool.and_eq_true_iff.mp yes
+    obtain ⟨familyOK,arityOK⟩ := Bool.and_eq_true_iff.mp point
+    have atHead : head = some family := beq_iff_eq.mp familyOK
+    have zero : arity = 0 := beq_iff_eq.mp arityOK
+    subst arity
+    rw [agrees family atHead]
+    cases de : env.enums[family]? with
+    | none => simp [de] at selected
+    | some decl =>
+      cases ar : decl.constructors[tag]? with
+      | none => simp [de,ar] at selected
+      | some payload =>
+        have exactChecks : decl.modes.isEmpty = true ∧ payload.isEmpty = true := by
+          simpa [de,ar] using selected
+        have none : decl.modes = [] := List.isEmpty_iff.mp exactChecks.1
+        have empty : payload = [] := List.isEmpty_iff.mp exactChecks.2
+        subst payload
+        cases decl with
+        | mk modes constructors =>
+          change modes = [] at none
+          subst modes
+          let x : Assignment 0 := fun _ i => Fin.elim0 i
+          refine ⟨_,de,[],ar,rfl,x,(fun i => Fin.elim0 i),?_,rfl,?_⟩
+          · refine ⟨trivial,rfl,?_⟩
+            change TyArgs.Exposes .nil .nil
+            simp [TyArgs.Exposes]
+          · intro t h
+            cases h
+
+private theorem arm_safe_cons (env : Env) (front : Pattern × Expr) (last : List (Pattern × Expr))
+    (hd : SafeReturn env front.2) (tl : SafeArmReturn env last) :
+    SafeArmReturn env (front :: last) := by
+  intro head s got
+  obtain ⟨p,e⟩ := front
+  by_cases allow : armAllowed env head p = true
+  · cases eh : infer env e with
+    | error _ => simp [inferArms,allow,eh] at got
+    | ok first =>
+      obtain ⟨⟨live,types⟩,rows⟩ := hd first eh
+      cases last with
+      | nil =>
+        have eq : first = s := by simpa [inferArms,allow,eh] using got
+        subst s
+        exact ⟨by simp,live,(fun _ shape t h => single_allowed_arm head p shape allow (types t h)),rows⟩
+      | cons next more =>
+        rw [inferArms,ite_eq_left allow,eh] at got
+        cases rh : inferArms env head (next :: more) with
+        | error _ => rw [rh] at got; contradiction
+        | ok rest =>
+          rw [rh] at got
+          have eq : DeferredCase.packet first rest = s := Except.ok.inj got
+          subst s
+          obtain ⟨_,liveR,typesR,rowsR⟩ := tl head rest rh
+          obtain ⟨u,hu⟩ := live
+          obtain ⟨v,hv⟩ := liveR
+          refine ⟨by simp,⟨.union u v,(DeferredCase.packet_instance_iff _ _ _).mpr ⟨u,v,hu,hv,rfl⟩⟩,
+            ?_,branch_rows first rest rows rowsR⟩
+          intro input shape t inst
+          exact DeferredCase.packet_arms_sound first rest
+            (fun u h => single_allowed_arm head p shape allow (types u h)) (typesR input shape) t inst
+  · simp [inferArms,allow] at got
+
+private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (ss : SafeReturn env source) (sa : SafeArmReturn env arms) :
+    SafeReturn env (.caseE source arms) := by
+  intro s got
+  cases wh : infer env source with
+  | error _ => simp [infer,wh] at got
+  | ok primary =>
+    let head := chooseCaseHead primary arms
+    by_cases cover : caseCovered env (chooseCaseHead primary arms) arms = true
+    · have armsOK : inferArms env head arms = .ok s := by simpa [infer,wh,cover] using got
+      obtain ⟨nonempty,live,typed,rows⟩ := sa head s armsOK
+      obtain ⟨⟨⟨input,inst⟩,sourceOK⟩,_⟩ := ss primary wh
+      obtain ⟨view,below,agrees⟩ := choose_case_input inst arms
+      exact ⟨⟨live,fun _ h => case_from_coverage (.subsume (sourceOK input inst) below)
+        agrees nonempty cover (typed view agrees _ h)⟩,rows⟩
+    · simp [infer,wh,cover] at got
 
 private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
   apply Expr.rec
     (motive_1 := fun x => SafeReturn env x)
-    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
-    (motive_4 := fun _ => True) (motive_5 := fun _ => True)
+    (motive_2 := fun _ => True) (motive_3 := SafeArmReturn env)
+    (motive_4 := fun _ => True) (motive_5 := fun a => SafeReturn env a.2)
     (t := e)
   all_goals try (intros; exact True.intro)
   all_goals try (intros; apply atom_safe_return; rfl)
+  case caseE =>
+    intro e arms ihE ihArms
+    exact case_safe env e arms ihE ihArms
   case app =>
     intro fn arg ihf iha s result
     cases f : infer env fn with
@@ -2733,7 +3023,7 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
           · intro t haveInstance
             rw [bot_only t haveInstance]
             exact bottom_application_typing env fn arg (lf.2 _ fu) v av.1 (ra.2 _ av)
-          · exact ⟨(fun _ mem => by cases mem),rfl⟩
+          · exact fun _ mem => by cases mem
         | false =>
           cases candidate : Application.emit fScheme aScheme with
           | none => simp [infer,f,a,bot,candidate] at result
@@ -2747,7 +3037,12 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
               have ra := iha aScheme a
               exact ⟨⟨Ground.open_live packet checked,
                 Application.emitted_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
-                application_rows fScheme aScheme packet lf.2.1 ra.2.1 candidate,checked⟩
+                application_rows fScheme aScheme packet lf.2 ra.2 candidate⟩
+
+  all_goals first
+    | (intro _ s got; simp [inferArms] at got)
+    | (intro head tail prior other; exact arm_safe_cons env head tail prior other)
+    | (intro p e ih; exact ih)
 
 theorem infer_sound : Sound infer :=
   fun env e s h => (safe_return env e s h).1
@@ -2780,8 +3075,8 @@ theorem infer_ground_application_iff (env : Env) (fn arg : Expr) (f a s : Scheme
         f.Instance (.arrow input result) ∧ a.Instance value ∧ Accepts CastTable.empty value input := by
   have sClosed : s.parameters = 0 := by
     simp [application_parameters f a s emitted,fClosed,aClosed]
-  have demand := application_rows f a s (safe_return env fn f outF).2.1
-    (safe_return env arg a outA).2.1 emitted
+  have demand := application_rows f a s (safe_return env fn f outF).2
+    (safe_return env arg a outA).2 emitted
   have canCheck : ∀ r ∈ s.bounds, Ground.supported r := by
     intro r mem
     have kind := demand r mem
@@ -2882,7 +3177,7 @@ private theorem invert_application {enums : List EnumDecl} {ctx : List Binding}
   all_goals apply not_app_inversion; intro _ _ impossible; contradiction
 
 private def AppOrAtom (e : Expr) : Prop :=
-  Atomic e ∨ ∃ f a, e = .app f a
+  Atomic e ∨ (∃ f a, e = .app f a) ∨ (∃ scrutinee arms, e = .caseE scrutinee arms)
 
 private theorem invert_checked {env : Env} {e : Expr} {d : Demand}
     (shape : AppOrAtom e)
@@ -2899,7 +3194,7 @@ private theorem invert_checked {env : Env} {e : Expr} {d : Demand}
       subst b
       cases typed
   case check source fit => exact ⟨_,source,fit⟩
-  all_goals rcases shape with h | ⟨_,_,h⟩
+  all_goals rcases shape with h | ⟨_,_,h⟩ | ⟨_,_,h⟩
   all_goals first | exact False.elim h | contradiction
 
 private theorem zero_instance_eq {s : Scheme} (closed : s.parameters = 0) {ty : MonoTy}
@@ -2932,7 +3227,7 @@ private theorem shaped_node {env : Env} {e : Expr} {t : MonoTy}
     (shape : GroundShape env e t) : AppOrAtom e := by
   cases shape with
   | atomic _ atom _ _ => exact .inl atom
-  | app | appBottom => exact .inr ⟨_,_,rfl⟩
+  | app | appBottom => exact .inr (.inl ⟨_,_,rfl⟩)
 
 /-- The inferred actual ground result is an instance of the returned
 packet and is below every declarative result. The shape condition
@@ -2989,7 +3284,7 @@ inductive GroundCore (env : Env) : Expr → Prop where
 private theorem core_node {env : Env} {e : Expr} (h : GroundCore env e) : AppOrAtom e := by
   cases h with
   | atomic _ atom _ _ => exact .inl atom
-  | app => exact .inr ⟨_,_,rfl⟩
+  | app => exact .inr (.inl ⟨_,_,rfl⟩)
 
 /-- Only the successive codomains need this fact. We do not assert a
 union-free language or exclude unions inside declarative weakenings. -/
@@ -3166,7 +3461,7 @@ theorem infer_bare_parameter_application (env : Env) (fn arg : Expr) (f a s : Sc
     (arrow : f.body = .arrow (.param name) result) (hit : Application.emit f a = some s) :
     infer env (.app fn arg) = .ok s := by
   have verified := canonical_of_bare_parameter f a s name result arrow hit
-    (safe_return env fn f outF).2.1 (safe_return env arg a outA).2.1 certF certA
+    (safe_return env fn f outF).2 (safe_return env arg a outA).2 certF certA
   have checked : Ground.checkOpen s = true := Bool.or_eq_true_iff.mpr (.inl verified)
   simp [infer,outF,outA,emit_not_never f a s hit,hit,checked]
 
@@ -3238,7 +3533,7 @@ theorem infer_bare_parameter_principal (env : Env) (fn arg : Expr) (f : Scheme)
     atomic_application_packet env fn arg f (.param name) out atom read arrow core target typed
   have gotF := (infer_atomic_same env fn atom).trans read
   have certA := (Ground.canonical_closed a zeroA
-    (supported_demands (safe_return env arg a gotA).2.1)).mpr (infer_sound env arg a gotA).1
+    (supported_demands (safe_return env arg a gotA).2)).mpr (infer_sound env arg a gotA).1
   exact ⟨s,inst,infer_bare_parameter_application env fn arg f a s name out gotF gotA
     (Ground.any_atom env fn f read) certA arrow emit,ok,low⟩
 
@@ -3727,6 +4022,113 @@ private theorem emitted_arrow_shape (f a s : Scheme) (hit : Application.emit f a
     exact ⟨d,r,eq⟩
   · contradiction
 
+private def CaseInversion (enums : List EnumDecl) (ctx : List Binding) (e : Expr) :
+    {p : Polarity} → Ty Empty p → Prop
+  | .producer, t => ∀ source arms, e = .caseE source arms →
+    ∃ input output, ArmsTyping enums ctx input arms output ∧ (output = t ∨ Subtype output t)
+  | .demand, _ => True
+
+private theorem no_case_inversion {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (h : ∀ source arms, e ≠ .caseE source arms) :
+    CaseInversion enums ctx e t := by
+  cases p
+  · intro source arms eq
+    exact False.elim (h source arms eq)
+  · exact True.intro
+
+private theorem invert_case {enums : List EnumDecl} {ctx : List Binding}
+    {e : Expr} {p : Polarity} {ty : Ty Empty p} (typed : LocalTyping enums ctx e ty) :
+    CaseInversion enums ctx e ty := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case caseE _ source input arms out _ _ _ typings _ _ =>
+    intro chosen lines same
+    cases same
+    exact ⟨input,out,typings,.inl rfl⟩
+  case subsume _ _ _ _ _ below ih =>
+    intro source arms hit
+    obtain ⟨input,output,all,h⟩ := ih source arms hit
+    refine ⟨input,output,all,.inr ?_⟩
+    rcases h with rfl | sub
+    · exact below
+    · exact subTrans sub below
+  all_goals apply no_case_inversion; intro _ _ impossible; contradiction
+
+private theorem invert_allowed_arm {env : Env} {head : Option Nat} {pat : Pattern}
+    {body : Expr} {input output : MonoTy} {last : List (Pattern × Expr)}
+    (allow : armAllowed env head pat = true)
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input ((pat,body)::last) output) :
+    Typing env body output ∧ ArmsTyping env.enums (env.locals.map Binding.signature) input last output := by
+  cases typed
+  case cons bind hd tail =>
+    rename_i locals
+    have empty : locals = ([] : List MonoTy) := by
+      cases pat
+      case wildcard => exact bind
+      case bind => contradiction
+      case ctor family tag arity =>
+        change (((head == some family) && (arity == 0)) && _) = true at allow
+        have zero : arity = 0 :=
+          beq_iff_eq.mp ((Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp allow).1).2)
+        obtain ⟨decl,_,args,_,same,x,_,_,payload,_⟩ := bind
+        have noArgs : args = [] := List.length_eq_zero_iff.mp (same.trans zero)
+        subst args
+        exact payload
+    rw [empty] at hd
+    exact ⟨hd,tail⟩
+
+private def PrincipalArms (env : Env) (arms : List (Pattern × Expr)) : Prop :=
+  ∀ head s, inferArms env head arms = .ok s → ∀ input output,
+    ArmsTyping env.enums (env.locals.map Binding.signature) input arms output →
+    ∃ inst, s.Instance inst ∧ Subtype inst output
+
+private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
+    (tail : List (Pattern × Expr)) (prior : ReturnPrincipal env head.2)
+    (more : PrincipalArms env tail) : PrincipalArms env (head :: tail) := by
+  intro mode s got input output typed
+  obtain ⟨pat,body⟩ := head
+  by_cases allow : armAllowed env mode pat = true
+  · have ⟨bodyTyped,tailTyped⟩ := invert_allowed_arm allow typed
+    cases bodyGot : infer env body with
+    | error _ => simp [inferArms,allow,bodyGot] at got
+    | ok first =>
+      obtain ⟨u,instU,belowU⟩ := prior first bodyGot output bodyTyped
+      cases tail with
+      | nil =>
+        have eq : first = s := by simpa [inferArms,allow,bodyGot] using got
+        subst s
+        exact ⟨u,instU,belowU⟩
+      | cons hd tl =>
+        rw [inferArms,ite_eq_left allow,bodyGot] at got
+        cases restGot : inferArms env mode (hd :: tl) with
+        | error _ => rw [restGot] at got; contradiction
+        | ok rest =>
+          rw [restGot] at got
+          have eq : DeferredCase.packet first rest = s := Except.ok.inj got
+          subst s
+          obtain ⟨v,instV,belowV⟩ := more mode rest restGot input output tailTyped
+          exact ⟨_,(DeferredCase.packet_instance_iff _ _ _).mpr ⟨u,v,instU,instV,rfl⟩,
+            (DeferredCase.subtype_union_iff _ _ _).mpr ⟨belowU,belowV⟩⟩
+  · simp [inferArms,allow] at got
+
+private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (armPrincipal : PrincipalArms env arms) : ReturnPrincipal env (.caseE source arms) := by
+  intro s hs target ht
+  cases got : infer env source with
+  | error _ => simp [infer,got] at hs
+  | ok sourcePacket =>
+    by_cases covered : caseCovered env (chooseCaseHead sourcePacket arms) arms = true
+    · have ar : inferArms env (chooseCaseHead sourcePacket arms) arms = .ok s := by
+        simpa [infer,got,covered] using hs
+      obtain ⟨input,output,typed,weak⟩ := invert_case ht source arms rfl
+      obtain ⟨inst,ok,below⟩ := armPrincipal _ s ar input output typed
+      rcases weak with rfl | weak
+      · exact ⟨inst,ok,below⟩
+      · exact ⟨inst,ok,subTrans below weak⟩
+    · simp [infer,got,covered] at hs
+
 /-- The actual packet of every successful expression covers *every*
 declarative target, also for open and nested applications. No
 closedness, anchor, or choice of successful witness is a premise.
@@ -3738,11 +4140,14 @@ theorem infer_return_principal (env : Env) (e : Expr) :
   change ReturnPrincipal env e
   apply Expr.rec
     (motive_1 := fun x => ReturnPrincipal env x)
-    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
-    (motive_4 := fun _ => True) (motive_5 := fun _ => True)
+    (motive_2 := fun _ => True) (motive_3 := PrincipalArms env)
+    (motive_4 := fun _ => True) (motive_5 := fun a => ReturnPrincipal env a.2)
     (t := e)
   all_goals try (intros; exact True.intro)
   all_goals try (intros; exact principal_atom_return env _ True.intro)
+  case caseE =>
+    intro source arms _ branch
+    exact principal_case env source arms branch
   case app =>
     intro fn arg ihF ihA s returned target typed
     obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
@@ -3774,7 +4179,8 @@ theorem infer_return_principal (env : Env) (e : Expr) :
               have argShape : AppOrAtom arg := by
                 cases arg <;> first
                   | exact .inl True.intro
-                  | exact .inr ⟨_,_,rfl⟩
+                  | exact .inr (.inl ⟨_,_,rfl⟩)
+                  | exact .inr (.inr ⟨_,_,rfl⟩)
                   | simp [infer,inferAtom] at gotA
               obtain ⟨argTy,argTyped,argReq⟩ := invert_checked argShape at_
               obtain ⟨actual,aInst,subA⟩ := ihA a gotA argTy argTyped
@@ -3786,7 +4192,11 @@ theorem infer_return_principal (env : Env) (e : Expr) :
               rcases small with rfl | h
               · exact arrow_result_transfer subF
               · exact subTrans (arrow_result_transfer subF) h
-  all_goals (intros; simp [ReturnPrincipal,infer,inferAtom])
+  all_goals first
+    | (intros; simp [ReturnPrincipal,infer,inferAtom]; done)
+    | (intro head tail prior more; exact principal_arm_cons env head tail prior more)
+    | (intro p e ih; exact ih)
+    | (intro _ s got; simp [inferArms] at got)
 
 /-- For the current runnable implementation the only missing
 principal obligation is existence of a return on every typable
@@ -4160,6 +4570,49 @@ theorem structural_edge_observations {n : Nat} (rows : List (Bound (Fin n)))
     exact (checkedEdges (nodes a + nodes b + 1) x).1 a b checked.2.2 u v read
 
 #print axioms structural_edge_observations
+
+end Ground
+
+
+namespace Ground
+
+private theorem args_exposes_self : (args : TyArgs Empty .producer) → args.Exposes args
+  | .nil => by rw [TyArgs.Exposes]; exact True.intro
+  | .cov _ rest => by rw [TyArgs.Exposes]; exact ⟨rfl,args_exposes_self rest⟩
+  | .contra _ rest => by rw [TyArgs.Exposes]; exact ⟨rfl,args_exposes_self rest⟩
+  | .inv _ _ rest => by rw [TyArgs.Exposes]; exact ⟨.inl ⟨rfl,rfl⟩,args_exposes_self rest⟩
+  | .unused rest => by rw [TyArgs.Exposes]; exact args_exposes_self rest
+termination_by args => argsSize args
+decreasing_by all_goals simp [argsSize] <;> omega
+
+/-- A chosen annotation assignment makes both views of the constructor
+result agree. Executable acceptance is therefore exactly the existence
+of the declarative *weakening to that point*, before matching its
+constructor. It is not a test of raw exposure and it does not search
+the possible centres. -/
+theorem case_point_widening (source : MonoTy) (decl : EnumDecl) (family : Nat)
+    (centres : Fin decl.modes.length → AnnotationTy (Fin 0)) :
+    let x := cachedAssignment centres
+    let result := positive x (decl.result family)
+    let query := negative x (decl.result family)
+    (Subtype source result ↔ accepts source query = true) ∧ result.Exposes result := by
+  let x := cachedAssignment centres
+  have views (i : Fin decl.modes.length) : Mirrored (x .producer i) (x .demand i) := by
+    obtain ⟨p,d⟩ := cached_views centres i
+    change Mirrored ((cachedAssignment centres) .producer i) ((cachedAssignment centres) .demand i)
+    rw [p,d]
+    exact closed_annotation_mirrored (centres i)
+  have both := annotation_mirrored x views (decl.result family)
+  refine ⟨mirrored_subtype_iff _ _ _ both,?_⟩
+  change (positive x (decl.result family)).Valid ∧ _
+  refine ⟨both.1,?_⟩
+  change family = family ∧
+    (argView x .producer (List.ofFn fun i => (decl.modes.get i, AnnotationTy.param i))).Exposes
+      (argView x .producer (List.ofFn fun i => (decl.modes.get i, AnnotationTy.param i)))
+  exact ⟨rfl,args_exposes_self _⟩
+
+#print axioms mirrored_subtype_iff
+#print axioms case_point_widening
 
 end Ground
 
