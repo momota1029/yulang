@@ -16046,57 +16046,10 @@ private theorem armAliasRows_exact {n : Nat}
 
 
 
-/-- An arm collection represents all its result producers. It does not
-unify them under a requested constructor type before a consumer asks. -/
-private def ArmExact (E : List EnumDecl) (Γ : World) (arms : List (Pattern × Expr))
-    (r : LResult) : Prop :=
-  (∀ i v q (x : Assignment r.1.packet.parameters), ValidWorld Γ i v → q.Valid →
-    Coherent x → Rows x r.1.packet.bounds → (r.1.packet.body.subst x).Valid →
-    (∀ c, checkNeeds c i x r.1.demands) → checkShares (q::v) x r.2 →
-    ArmsTyping E (Γ i v) q arms (r.1.packet.body.subst x)) ∧
-  (∀ i v q t, ValidWorld Γ i v → q.Valid → ArmsTyping E (Γ i v) q arms t →
-    ∃ x : Assignment r.1.packet.parameters, Coherent x ∧ Rows x r.1.packet.bounds ∧
-      checkNeeds CastTable.empty i x r.1.demands ∧ checkShares (q::v) x r.2 ∧
-      Subtype (r.1.packet.body.subst x) t)
-
 private abbrev plainArmWidth : Pattern → Option Nat
   | .wildcard => some 0
   | .bind => some 1
   | .ctor .. => none
-
-private def plainPrepare (pat : Pattern) (r : LResult) : LResult :=
-  match pat with
-  | .wildcard => offsetE 0 1 r
-  | _ => r
-
-private theorem wildcard_arm_exact {E : List EnumDecl} {Γ : World} {body : Expr} {r : LResult}
-    (ex : EExact E Γ body r) : ArmExact E Γ [(.wildcard,body)] (plainPrepare .wildcard r) := by
-  constructor
-  · intro i v q x ok qv coh rows avail all sh
-    apply ArmsTyping.cons (pattern := .wildcard) (locals := []) rfl _ .nil
-    exact ex.1 i v x ok coh rows avail (fun c => (checkNeeds_offset 0 _ _ c i).mp (all c))
-      ((checkShares_offset 1 _ x (q::v)).mp sh)
-  · intro i v q t ok qv typed
-    cases typed
-    case cons bind body tail =>
-      have noPayload : _ = ([] : List MonoTy) := bind
-      rw [noPayload] at body
-      obtain ⟨x,c,rs,n,sh,sub⟩ := ex.2 i v t ok body
-      exact ⟨x,c,rs,(checkNeeds_offset 0 _ x CastTable.empty i).mpr n,
-        (checkShares_offset 1 _ x (q::v)).mpr sh,sub⟩
-
-private theorem bind_arm_exact {E : List EnumDecl} {Γ : World} {body : Expr} {r : LResult}
-    (ex : EExact E (underMono Γ) body r) : ArmExact E Γ [(.bind,body)] (plainPrepare .bind r) := by
-  constructor
-  · intro i v q x ok qv coh rows avail all sh
-    apply ArmsTyping.cons (pattern := .bind) (locals := [q]) rfl _ .nil
-    exact ex.1 i (q::v) x (validMono Γ i v q ok qv) coh rows avail all sh
-  · intro i v q t ok qv typed
-    cases typed
-    case cons bind body tail =>
-      have onePayload : _ = [q] := bind
-      rw [onePayload] at body
-      exact ex.2 i (q::v) t (validMono Γ i v q ok qv) body
 
 private abbrev armJoinL (a b : LResult) :
     Fin a.1.packet.parameters → Fin (a.1.packet.parameters+b.1.packet.parameters) :=
@@ -16138,681 +16091,8 @@ private theorem armValue_split (a b : LResult)
   rw [Application.subst_rename,Application.subst_rename]
   rfl
 
-private theorem split_typed_arm {E : List EnumDecl} {Γ : List Binding}
-    {q t : MonoTy} {pat : Pattern} {e : Expr} {as : List (Pattern × Expr)}
-    (typed : ArmsTyping E Γ q ((pat,e)::as) t) :
-    ArmsTyping E Γ q [(pat,e)] t ∧ ArmsTyping E Γ q as t := by
-  cases typed
-  case cons bind body tail => exact ⟨.cons bind body .nil,tail⟩
-
-private theorem armJoin_exact {E : List EnumDecl} {Γ : World} {pat : Pattern} {body : Expr}
-    {as : List (Pattern × Expr)} {a b : LResult}
-    (f : ArmExact E Γ [(pat,body)] a) (g : ArmExact E Γ as b) :
-    ArmExact E Γ ((pat,body)::as) (armJoin a b) := by
-  constructor
-  · intro i v q x ok qv coh rows ready all sh
-    change Assignment (a.1.packet.parameters+b.1.packet.parameters) at x
-    have eq := armValue_split a b x
-    have bound := Eq.mp (congrArg (fun t : MonoTy => t.Valid) eq) ready
-    have fact (c : CastTable) := (armNeeds_split a b x c i).mp (all c)
-    obtain ⟨l,r⟩ := (armRows_split a b x).mp rows
-    obtain ⟨ls,rs⟩ := (armShares_split a b x (q::v)).mp sh
-    have t1 := f.1 i v q _ ok qv (via_coherent _ _ coh) l bound.1 (fun c => (fact c).1) ls
-    have t2 := g.1 i v q _ ok qv (via_coherent _ _ coh) r bound.2 (fun c => (fact c).2) rs
-    exact Eq.mpr (congrArg (ArmsTyping E (Γ i v) q ((pat,body)::as)) eq)
-      (DeferredCase.collect_arms bound.1 bound.2 t1 t2)
-  · intro i v q t ok qv typed
-    obtain ⟨fa,fb⟩ := split_typed_arm typed
-    obtain ⟨xa,ca,ra,na,sha,ba⟩ := f.2 i v q t ok qv fa
-    obtain ⟨xb,cb,rb,nb,shb,bb⟩ := g.2 i v q t ok qv fb
-    let x : Assignment (a.1.packet.parameters+b.1.packet.parameters) := LambdaReads.joined xa xb
-    have lx : via (armJoinL a b) x = xa := joined_left xa xb
-    have rx : via (armJoinR a b) x = xb := joined_right xa xb
-    refine ⟨x,LambdaReads.joined_coherent xa xb ca cb,?_,?_,?_,?_⟩
-    · exact (armRows_split a b x).mpr (by rw [lx,rx]; exact ⟨ra,rb⟩)
-    · exact (armNeeds_split a b x CastTable.empty i).mpr (by rw [lx,rx]; exact ⟨na,nb⟩)
-    · exact (armShares_split a b x (q::v)).mpr (by rw [lx,rx]; exact ⟨sha,shb⟩)
-    · apply Eq.mpr (congrArg (fun u : MonoTy => Subtype u t) (armValue_split a b x))
-      rw [lx,rx]
-      exact (DeferredCase.subtype_union_iff _ _ _).mpr ⟨ba,bb⟩
-
 private def ArmDefault (arms : List (Pattern × Expr)) : Prop :=
   ∃ arm ∈ arms, writtenDefault arm.1 = true
-
-private theorem default_not_nil {as : List (Pattern × Expr)} (d : ArmDefault as) : as ≠ [] := by
-  rintro rfl
-  obtain ⟨_,h,_⟩ := d
-  cases h
-
-private theorem linkCase_exact {E : List EnumDecl} {Γ : World} {e : Expr} {r a : LResult}
-    {arms : List (Pattern × Expr)} (rs : EExact E Γ e r) (as : ArmExact E Γ arms a)
-    (deflt : ArmDefault arms) :
-    EExact E Γ (.caseE e arms) (linkLetE false r a) := by
-  let z := resultRows a
-  constructor
-  · intro i v x iv coh rows valid needs links
-    change Assignment (shareCount r z) at x
-    let q := x .producer (shareCenter r z)
-    have splits (c : CastTable) := (shareSplit false r z x i v c).mp ⟨rows,needs c,links⟩
-    have left := (splits CastTable.empty).1
-    have right := (splits CastTable.empty).2
-    have original := rs.1 i v _ iv (via_coherent _ _ coh) left.2.1 left.1.1
-      (fun c => (splits c).1.2.2.1) left.2.2.2
-    change ((Application.rename (shareRight r z) a.1.packet.body).subst x).Valid at valid
-    rw [Application.subst_rename] at valid
-    have branches := as.1 i v q _ iv left.1.2.1 (via_coherent _ _ coh) right.1 valid
-      (fun c => (splits c).2.2.1) right.2.2
-    apply (case_typing_iff e arms _).mpr
-    refine ⟨q,.subsume original left.1,default_not_nil deflt,.inl deflt,?_⟩
-    change ArmsTyping E (Γ i v) q arms ((Application.rename (shareRight r z) a.1.packet.body).subst x)
-    rwa [Application.subst_rename]
-  · intro i v t iv typed
-    obtain ⟨q,source,_,_,branches⟩ := (case_typing_iff e arms t).mp typed
-    obtain ⟨l,lc,lr,ln,ls,sub⟩ := rs.2 i v q iv source
-    obtain ⟨p,pc,pr,pn,ps,low⟩ := as.2 i v q t iv sub.2.1 branches
-    let x : Assignment (shareCount r z) := shareJoin (r := r) (s := z) l p q
-    have xl : via (shareLeft r z) x = l := shareJoin_left (r := r) (s := z) l p q
-    have xp : via (shareRight r z) x = p := shareJoin_right (r := r) (s := z) l p q
-    have xq : x .producer (shareCenter r z) = q := shareJoin_center (r := r) (s := z) l p q
-    have H := (shareSplit false r z x i v CastTable.empty).mpr (by
-      dsimp only at *
-      rw [xl,xp,xq]
-      exact ⟨⟨sub,lr,ln,ls⟩,pr,pn,ps⟩)
-    refine ⟨x,shareJoin_coh (r := r) (s := z) _ _ _ lc pc sub.2.1,H.1,H.2.1,H.2.2,?_⟩
-    change Subtype ((Application.rename (shareRight r z) a.1.packet.body).subst x) t
-    rw [Application.subst_rename]
-    change Subtype (a.1.packet.body.subst (via (shareRight r z) x)) t
-    rwa [xp]
-
-#print axioms armJoin_exact
-#print axioms linkCase_exact
-
-
-mutual
-  /-- The sole extended emitter: lookups already contain E/K packets.  Let
-  recurses into each syntactic child once, even with many value reads; replaying
-  a captured packet does not recurse into an expression outside the syntax. -/
-  private def linked (env : Env) (frames : List PacketPair) (e : Expr) : Option PacketPair :=
-    match e with
-    | .var i => frames[i]?
-    | .lit z => some (resultPair (linkLit z))
-    | .ctor f k => do
-      let decl ← env.enums[f]?
-      let payload ← decl.constructors[k]?
-      pure (resultPair (linkSig (decl.signature f payload)))
-    | .lam body => do
-      let r ← linked env (paramFrame :: frames.map (offsetPair 1 0)) body
-      pure (resultPair (linkAbstract r.1))
-    | .app fn arg => do
-      let f ← linked env frames fn
-      let a ← linked env frames arg
-      pure (resultPair (linkApp f.1 (linkFill a.2)))
-    | .field body key => do
-      let r ← linked env frames body
-      pure (linkField r.1 key,linkFieldPlan r.2 key)
-    | .letE rhs body => do
-      let r ← linked env frames rhs
-      let b ← linked env (nextFrames rhs.isValue r frames) body
-      pure (linkLetE rhs.isValue r.1 b.1,linkLetK rhs.isValue r.1 b.2)
-    | .record fs => do
-      let r ← linkedFields env frames fs
-      pure (resultPair (linkRecord r))
-    | .caseE source arms => do
-      let r ← linked env frames source
-      let a ← linkedArms env frames arms
-      pure (resultPair (linkLetE false r.1 a))
-  termination_by structural e
-
-  private def linkedFields (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr)) :
-      Option LFields :=
-    match fs with
-    | [] => some linkEmpty
-    | (key,e)::rest => do
-      let head ← linked env frames e
-      let tail ← linkedFields env frames rest
-      pure (linkCons key head.1 tail)
-  termination_by structural fs
-
-  private def linkedArms (env : Env) (frames : List PacketPair) (arms : List (Pattern × Expr)) :
-      Option LResult :=
-    match arms with
-    | [] => none
-    | (pat,body)::tail => do
-      let n ← plainArmWidth pat
-      let b ← linked env (payloadFrames n frames) body
-      let head := plainPrepare pat b.1
-      match tail with
-      | [] => pure head
-      | _::_ => (linkedArms env frames tail).map (armJoin head)
-  termination_by structural arms
-end
-
-private theorem arm_of_single {E : List EnumDecl} {Γ : World} {pat : Pattern} {body : Expr}
-    {n : Nat} {r : LResult} (known : plainArmWidth pat = some n)
-    (typed : EExact E (payloadWorld n Γ) body r) :
-    ArmExact E Γ [(pat,body)] (plainPrepare pat r) ∧ writtenDefault pat = true := by
-  cases pat with
-  | wildcard =>
-    have eq : n = 0 := Option.some.inj known.symm
-    subst n
-    exact ⟨wildcard_arm_exact typed,rfl⟩
-  | bind =>
-    have eq : n = 1 := Option.some.inj known.symm
-    subst n
-    exact ⟨bind_arm_exact typed,rfl⟩
-  | ctor family tag arity =>
-    cases known
-
-mutual
-  private theorem linked_exact (env : Env) (frames : List PacketPair) (e : Expr)
-      {Γ : World} (fit : FrameFits env.enums Γ frames)
-      {p : PacketPair} (r : linked env frames e = some p) : DualExact env.enums Γ e p := by
-    cases e with
-    | var j => exact fit j p r
-    | lit z =>
-      cases Option.some.inj r
-      have a := linkLit_exact env.enums Γ z
-      exact ⟨a,linkProducer_exact a (fun _ _ => literal_recover _ _ _)⟩
-    | ctor f k =>
-      cases got : env.enums[f]? with
-      | none => simp [linked,got] at r
-      | some decl =>
-        cases atTag : decl.constructors[k]? with
-        | none => simp [linked,got,atTag] at r
-        | some args =>
-          have eq : resultPair (linkSig (decl.signature f args)) = p :=
-            Option.some.inj (by simpa [linked,got,atTag] using r)
-          cases eq
-          have a := linkCtor_exact (Γ := Γ) f k decl args got atTag
-          exact ⟨a,linkProducer_exact a (fun _ _ => constructor_recover _ _ _ _)⟩
-    | lam body =>
-      cases h : linked env (paramFrame::frames.map (offsetPair 1 0)) body with
-      | none => simp [linked,h] at r
-      | some b =>
-        have eq : resultPair (linkAbstract b.1) = p := Option.some.inj (by simpa [linked,h] using r)
-        cases eq
-        have exactBody := linked_exact env _ body (frameLambda fit) h
-        have a := linkAbstract_exact exactBody.1
-        exact ⟨a,linkProducer_exact a (fun _ _ => lambda_recover _ _ _)⟩
-    | app fn arg =>
-      cases h : linked env frames fn with
-      | none => simp [linked,h] at r
-      | some f =>
-        cases j : linked env frames arg with
-        | none => simp [linked,h,j] at r
-        | some a =>
-          have eq : resultPair (linkApp f.1 (linkFill a.2)) = p :=
-            Option.some.inj (by simpa [linked,h,j] using r)
-          cases eq
-          have left := linked_exact env frames fn fit h
-          have right := linked_exact env frames arg fit j
-          have got := linkApp_exact left.1 (linkFill_exact right.2)
-          exact ⟨got,linkProducer_exact got (fun _ _ => application_recover _ _ _ _)⟩
-    | field src key =>
-      cases h : linked env frames src with
-      | none => simp [linked,h] at r
-      | some a =>
-        have eq : (linkField a.1 key,linkFieldPlan a.2 key) = p :=
-          Option.some.inj (by simpa [linked,h] using r)
-        cases eq
-        have q := linked_exact env frames src fit h
-        exact ⟨linkField_exact key q.1,linkFieldPlan_exact key q.2⟩
-    | letE rhs body =>
-      cases h : linked env frames rhs with
-      | none => simp [linked,h] at r
-      | some a =>
-        cases j : linked env (nextFrames rhs.isValue a frames) body with
-        | none => simp [linked,h,j] at r
-        | some b =>
-          have eq : (linkLetE rhs.isValue a.1 b.1,linkLetK rhs.isValue a.1 b.2) = p :=
-            Option.some.inj (by simpa [linked,h,j] using r)
-          cases eq
-          have left := linked_exact env frames rhs fit h
-          have right := linked_exact env _ body (nextFrames_fits fit left) j
-          exact ⟨linkLetE_exact left.1 right.1,linkLetK_exact left.1 right.2⟩
-    | record fs =>
-      cases h : linkedFields env frames fs with
-      | none => simp [linked,h] at r
-      | some a =>
-        have eq : resultPair (linkRecord a) = p := Option.some.inj (by simpa [linked,h] using r)
-        cases eq
-        have q := linkedFields_exact env frames fs fit h
-        have a := linkRecord_exact q
-        exact ⟨a,linkProducer_exact a (fun _ _ => record_recover _ _ _)⟩
-    | caseE src arms =>
-      cases h : linked env frames src with
-      | none => simp [linked,h] at r
-      | some q =>
-        cases j : linkedArms env frames arms with
-        | none => simp [linked,h,j] at r
-        | some a =>
-          have eq : resultPair (linkLetE false q.1 a) = p := Option.some.inj (by simpa [linked,h,j] using r)
-          cases eq
-          have compiled := linked_exact env frames src fit h
-          have branches := linkedArms_exact env frames arms fit j
-          have valid := linkCase_exact compiled.1 branches.1 branches.2
-          exact ⟨valid,linkProducer_exact valid (fun _ _ => case_recover _ _ _ _)⟩
-  termination_by structural e
-
-  private theorem linkedFields_exact (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr))
-      {Γ : World} (fit : FrameFits env.enums Γ frames)
-      {r : LFields} (hit : linkedFields env frames fs = some r) :
-      FExact env.enums Γ fs r := by
-    cases fs with
-    | nil =>
-      cases Option.some.inj hit
-      exact linkEmpty_exact _ _
-    | cons tagged tail =>
-      obtain ⟨k,head⟩ := tagged
-      cases a : linked env frames head with
-      | none => simp [linkedFields,a] at hit
-      | some x =>
-        cases b : linkedFields env frames tail with
-        | none => simp [linkedFields,a,b] at hit
-        | some y =>
-          have eq : linkCons k x.1 y = r := Option.some.inj (by simpa [linkedFields,a,b] using hit)
-          cases eq
-          exact linkCons_exact k (linked_exact env frames head fit a).1
-            (linkedFields_exact env frames tail fit b)
-  termination_by structural fs
-
-  private theorem linkedArms_exact (env : Env) (frames : List PacketPair) (arms : List (Pattern × Expr))
-      {Γ : World} (fit : FrameFits env.enums Γ frames) {r : LResult}
-      (hit : linkedArms env frames arms = some r) :
-      ArmExact env.enums Γ arms r ∧ ArmDefault arms := by
-    cases arms with
-    | nil => simp [linkedArms] at hit
-    | cons hd tail =>
-      obtain ⟨pat,body⟩ := hd
-      cases m : plainArmWidth pat with
-      | none => simp [linkedArms,m] at hit
-      | some n =>
-        cases b : linked env (payloadFrames n frames) body with
-        | none => simp [linkedArms,m,b] at hit
-        | some q =>
-          have bh := linked_exact env _ body (payloadFrames_fits fit n) b
-          have head := arm_of_single m bh.1
-          have cov : ArmDefault ((pat,body)::tail) := ⟨(pat,body),.head _,head.2⟩
-          rw [linkedArms,m] at hit
-          change (linked env (payloadFrames n frames) body).bind (fun w =>
-            match tail with
-            | [] => some (plainPrepare pat w.1)
-            | _::_ => (linkedArms env frames tail).map (armJoin (plainPrepare pat w.1))) = some r at hit
-          rw [b,Option.bind_some] at hit
-          cases tail with
-          | nil =>
-            have eq : plainPrepare pat q.1 = r := Option.some.inj hit
-            cases eq
-            exact ⟨head.1,cov⟩
-          | cons tailHead tailRest =>
-            change (linkedArms env frames (tailHead::tailRest)).map (armJoin (plainPrepare pat q.1)) = some r at hit
-            cases a : linkedArms env frames (tailHead::tailRest) with
-            | none => simp [a] at hit
-            | some rest =>
-              have eq : armJoin (plainPrepare pat q.1) rest = r :=
-                Option.some.inj (by simpa [a] using hit)
-              cases eq
-              have latter := linkedArms_exact env frames (tailHead::tailRest) fit a
-              exact ⟨armJoin_exact head.1 latter.1,cov⟩
-  termination_by structural arms
-end
-
-private def closedPacket (p : LResult) : Option Scheme :=
-  match p.1.demands,p.2 with
-  | [],[] => some p.1.packet
-  | _,_ => none
-
-/-- Structural emission including both kinds of let, before deciding whether
-the finite scheme has an instance. A still-open frame cannot escape. -/
-def emitLexical (env : Env) (e : Expr) : Option Scheme := do
-  let p ← linked env (rootFrames env) e
-  closedPacket p.1
-
-theorem emitLexical_exact (env : Env) (e : Expr) (s : Scheme)
-    (emits : emitLexical env e = some s) (t : MonoTy) :
-    Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t := by
-  cases got : linked env (rootFrames env) e with
-  | none => simp [emitLexical,got] at emits
-  | some a =>
-    have closed : closedPacket a.1 = some s := by simpa [emitLexical,got] using emits
-    cases n : a.1.1.demands <;> cases z : a.1.2 <;> simp [closedPacket,n,z] at closed
-    subst s
-    have h := (linked_exact env _ e (rootFrames_fits env) got).1
-    have iv : ValidWorld (rootWorld env) [] [] :=
-      ⟨(fun _ h => (List.not_mem_nil h).elim),(fun _ h => (List.not_mem_nil h).elim),rfl,rfl⟩
-    constructor
-    · intro typed
-      obtain ⟨x,c,rows,_,_,lower⟩ := h.2 [] [] t iv typed
-      exact ⟨_,instance_write _ x c rows lower.1,lower⟩
-    · rintro ⟨u,inst,below⟩
-      obtain ⟨x,c,rows,valid,rfl⟩ := instance_read _ inst
-      exact .subsume (h.1 [] [] x iv c rows valid (fun _ => by rw [n]; trivial)
-        (by rw [z]; exact shares_nil _ _)) below
-
-#print axioms emitLexical
-#print axioms emitLexical_exact
-
-
-
-private def ShareScope {n : Nat} (m : Nat) (xs : Shares n) : Prop :=
-  ∀ a ∈ xs, a.1 < m
-
-private abbrev EScope (d m : Nat) (a : LResult) :=
-  NeedScope d a.1.demands ∧ ShareScope m a.2
-private abbrev KScope (d m : Nat) (a : LPlan) :=
-  PlanScope d a.1 ∧ ShareScope m a.2
-private abbrev CScope (d m : Nat) (a : LChecked) :=
-  NeedScope d a.1.needs ∧ ShareScope m a.2
-private abbrev FScope (d m : Nat) (a : LFields) :=
-  NeedScope d a.1.needs ∧ ShareScope m a.2
-private abbrev PairScope (d m : Nat) (a : PacketPair) :=
-  EScope d m a.1 ∧ KScope d m a.2
-private abbrev FrameScope (d m : Nat) (xs : List PacketPair) :=
-  ∀ a ∈ xs, PairScope d m a
-
-private theorem shareScope_nil {n m : Nat} : ShareScope m ([] : Shares n) :=
-  fun _ h => (List.not_mem_nil h).elim
-
-private theorem shareScope_rename {n o m : Nat} {xs : Shares n} (f : Fin n → Fin o)
-    (h : ShareScope m xs) : ShareScope m (renameShares f xs) := by
-  intro x mem
-  obtain ⟨y,b,rfl⟩ := List.mem_map.mp mem
-  exact h y b
-
-private theorem sharesScope_append {n m : Nat} {a b : Shares n} (A : ShareScope m a)
-    (B : ShareScope m b) : ShareScope m (a++b) :=
-  fun t here => (List.mem_append.mp here).elim (A t) (B t)
-
-private theorem linkFill_bounds {d m : Nat} {r : LPlan} (h : KScope d m r) :
-    CScope d m (linkFill r) := ⟨fillPlan_scope h.1,shareScope_rename _ h.2⟩
-
-private theorem resultPair_bounds {d m : Nat} {r : LResult} (h : EScope d m r) :
-    PairScope d m (resultPair r) := ⟨h,producerPlan_scope h.1,h.2⟩
-
-private theorem linkApp_bounds {d m : Nat} {f : LResult} {a : LChecked}
-    (h : EScope d m f) (k : CScope d m a) :
-    EScope d m (linkApp f a) :=
-  ⟨scope_mem_app (scope_rename d _ _ h.1) (scope_rename d _ _ k.1),
-    sharesScope_append (shareScope_rename _ h.2) (shareScope_rename _ k.2)⟩
-
-private theorem linkCons_bounds {d m : Nat} {f : LResult} {a : LFields}
-    (key : Nat) (h : EScope d m f) (k : FScope d m a) :
-    FScope d m (linkCons key f a) :=
-  ⟨scope_mem_app (scope_rename d _ _ h.1) (scope_rename d _ _ k.1),
-    sharesScope_append (shareScope_rename _ h.2) (shareScope_rename _ k.2)⟩
-
-private theorem freshLinks_bounds {n o m : Nat} {z : Shares n} (f : Fin n → Fin o) (keep : Bool)
-    (h : ShareScope (if keep then m else m+1) z) : ShareScope m (freshLinks keep f z) := by
-  cases keep with
-  | true => exact shareScope_rename f h
-  | false =>
-    intro x mem
-    obtain ⟨⟨j,k⟩,hit,eq⟩ := List.mem_filterMap.mp mem
-    have jh := h (j,k) hit
-    by_cases z : j = 0
-    · simp [z] at eq
-    · simp only [z,ite_false] at eq
-      cases Option.some.inj eq
-      change j - 1 < m
-      change j < m+1 at jh
-      omega
-
-private theorem shareRows_bounds {d m : Nat} {r : LResult} {b : OpenRows} (keep : Bool)
-    (rOk : EScope d m r) (nOk : NeedScope d b.needs)
-    (sOk : ShareScope (if keep then m else m+1) b.links) :
-    NeedScope d (shareRows keep r b).needs ∧ ShareScope m (shareRows keep r b).links :=
-  ⟨scope_mem_app (scope_rename d _ _ rOk.1) (scope_rename d _ _ nOk),
-    sharesScope_append (shareScope_rename _ rOk.2) (freshLinks_bounds _ keep sOk)⟩
-
-private theorem linkLet_bounds {d m : Nat} {r b : PacketPair} (keep : Bool)
-    (a : EScope d m r.1) (bOk : PairScope d (if keep then m else m+1) b) :
-    PairScope d m (linkLetE keep r.1 b.1,linkLetK keep r.1 b.2) := by
-  have ev := shareRows_bounds (b := resultRows b.1) keep a bOk.1.1 bOk.1.2
-  have kv := shareRows_bounds (b := planRows b.2) keep a bOk.2.1.1 bOk.2.2
-  refine ⟨ev,⟨kv.1,?_⟩,kv.2⟩
-  cases h : b.2.1.sink with
-  | direct j => simpa only [linkLetK,raiseSink,h] using bOk.2.1.2
-  | produced v => simp [linkLetK,raiseSink,h]
-
-private theorem offsetNeeds_bounds {n d : Nat} {xs : Needs n} (h : NeedScope d xs) (k : Nat) :
-    NeedScope (k+d) (offsetNeeds k xs) := by
-  intro s mem
-  obtain ⟨a,b,rfl⟩ := List.mem_map.mp mem
-  exact Nat.add_lt_add_left (h a b) _
-
-private theorem offsetShares_bounds {n m : Nat} {xs : Shares n} (h : ShareScope m xs) (k : Nat) :
-    ShareScope (k+m) (offsetShares k xs) := by
-  intro s mem
-  obtain ⟨a,b,rfl⟩ := List.mem_map.mp mem
-  exact Nat.add_lt_add_left (h a b) _
-
-private theorem offsetPair_bounds {d m : Nat} {x : PacketPair}
-    (h : PairScope d m x) (l k : Nat) : PairScope (l+d) (k+m) (offsetPair l k x) := by
-  refine ⟨⟨offsetNeeds_bounds h.1.1 _,offsetShares_bounds h.1.2 _⟩,
-    ⟨offsetNeeds_bounds h.2.1.1 _,?_⟩,offsetShares_bounds h.2.2 _⟩
-  cases z : x.2.1.sink with
-  | produced u => simp [offsetPair,offsetK,offsetSink,z]
-  | direct j =>
-    have b : j < d := by simpa only [z] using h.2.1.2
-    simpa only [offsetPair,offsetK,offsetSink,z] using Nat.add_lt_add_left b l
-
-private theorem scopeMap {d m : Nat} {xs : List PacketPair} (h : FrameScope d m xs)
-    (l k : Nat) : FrameScope (l+d) (k+m) (xs.map (offsetPair l k)) := by
-  intro r found
-  obtain ⟨q,hq,rfl⟩ := List.mem_map.mp found
-  exact offsetPair_bounds (h q hq) l k
-
-private theorem scopeFrameLambda {d m : Nat} {xs : List PacketPair} (h : FrameScope d m xs) :
-    FrameScope (d+1) m (paramFrame :: xs.map (offsetPair 1 0)) := by
-  intro x got
-  rcases List.mem_cons.mp got with rfl | more
-  · have small : 0 < d+1 := Nat.zero_lt_succ _
-    refine ⟨⟨?_,shareScope_nil⟩,⟨not_needed,small⟩,shareScope_nil⟩
-    intro t found
-    cases List.mem_singleton.mp found
-    exact small
-  · have work := scopeMap h 1 0 x more
-    simpa only [Nat.add_comm 1 d,Nat.zero_add] using work
-
-private theorem scopeFrameLet {d m : Nat} {xs : List PacketPair} {r : PacketPair}
-    (keep : Bool) (h : FrameScope d m xs) (q : PairScope d m r) :
-    FrameScope d (if keep then m else m+1) (nextFrames keep r xs) := by
-  cases keep with
-  | true =>
-    intro x got
-    change x ∈ offsetPair 0 0 r :: xs.map (offsetPair 0 0) at got
-    rcases List.mem_cons.mp got with rfl | more
-    · simpa only [Nat.zero_add,ite_true] using offsetPair_bounds q 0 0
-    · simpa only [Nat.zero_add,ite_true] using scopeMap h 0 0 x more
-  | false =>
-    intro x got
-    change x ∈ monoFrame :: xs.map (offsetPair 0 1) at got
-    rcases List.mem_cons.mp got with rfl | more
-    · apply resultPair_bounds
-      refine ⟨not_needed,?_⟩
-      intro t hit
-      cases List.mem_singleton.mp hit
-      exact Nat.zero_lt_succ _
-    · have work := scopeMap h 0 1 x more
-      simpa only [Nat.add_comm 1 m,Nat.zero_add,Bool.false_eq_true,ite_false] using work
-
-private theorem frameLength (keep : Bool) (r : PacketPair) (xs : List PacketPair) :
-    (nextFrames keep r xs).length = xs.length+1 := by cases keep <;> simp [nextFrames]
-
-private theorem armJoin_scope {d m : Nat} {a b : LResult}
-    (A : EScope d m a) (B : EScope d m b) : EScope d m (armJoin a b) :=
-  ⟨scope_mem_app (scope_rename d _ _ A.1) (scope_rename d _ _ B.1),
-    sharesScope_append (shareScope_rename _ A.2) (shareScope_rename _ B.2)⟩
-
-private theorem payloadFrameLen (n : Nat) (frames : List PacketPair) :
-    (payloadFrames n frames).length = frames.length+n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [payloadFrames,ih,Nat.add_assoc]
-
-private theorem payloadFrameBound {d m : Nat} {frames : List PacketPair}
-    (old : FrameScope d m frames) (n : Nat) :
-    FrameScope d (m+n) (payloadFrames n frames) := by
-  induction n with
-  | zero => exact old
-  | succ n ih =>
-    have ign : PairScope d (m+n) (resultPair (linkLit .unit)) :=
-      resultPair_bounds ⟨not_needed,shareScope_nil⟩
-    exact scopeFrameLet (r := resultPair (linkLit .unit)) false ih ign
-
-private theorem plainPrepare_scope {d m n : Nat} {pat : Pattern} {r : LResult}
-    (known : plainArmWidth pat = some n) (h : EScope d (m+n) r) :
-    EScope d (m+1) (plainPrepare pat r) := by
-  cases pat with
-  | wildcard =>
-    have eq : n = 0 := Option.some.inj known.symm
-    subst n
-    constructor
-    · change NeedScope d (offsetNeeds 0 r.1.demands)
-      simpa only [Nat.zero_add] using offsetNeeds_bounds h.1 0
-    · change ShareScope (m+1) (offsetShares 1 r.2)
-      simpa only [Nat.add_zero,Nat.add_comm 1 m] using offsetShares_bounds h.2 1
-  | bind =>
-    have eq : n = 1 := Option.some.inj known.symm
-    subst n
-    exact h
-  | ctor family k n => cases known
-
-mutual
-  /-- Resolved source for the current structural emitter, independent of
-  emission and satisfiability. Cases with only wildcard and whole-value bind
-  patterns are included.
-  The depth here is lexical, not the lambda-obligation or alias counter. -/
-  inductive LexicalSyntax (env : Env) : Nat → Expr → Prop where
-    | var {d j} : j < d → LexicalSyntax env d (.var j)
-    | lit {d} (z : Literal) : LexicalSyntax env d (.lit z)
-    | ctor {d f k decl args} : env.enums[f]? = some decl → decl.constructors[k]? = some args →
-        LexicalSyntax env d (.ctor f k)
-    | lam {d e} : LexicalSyntax env (d+1) e → LexicalSyntax env d (.lam e)
-    | app {d f a} : LexicalSyntax env d f → LexicalSyntax env d a → LexicalSyntax env d (.app f a)
-    | field {d e k} : LexicalSyntax env d e → LexicalSyntax env d (.field e k)
-    | letE {d r b} : LexicalSyntax env d r → LexicalSyntax env (d+1) b → LexicalSyntax env d (.letE r b)
-    | record {d fs} : LexicalFieldsSyntax env d fs → LexicalSyntax env d (.record fs)
-    | caseE {d src arms} : LexicalSyntax env d src → LexicalArmsSyntax env d arms →
-        LexicalSyntax env d (.caseE src arms)
-
-  inductive LexicalFieldsSyntax (env : Env) : Nat → List (Nat × Expr) → Prop where
-    | nil {d} : LexicalFieldsSyntax env d []
-    | cons {d k e fs} : LexicalSyntax env d e → LexicalFieldsSyntax env d fs →
-        LexicalFieldsSyntax env d ((k,e)::fs)
-
-  inductive LexicalArmsSyntax (env : Env) : Nat → List (Pattern × Expr) → Prop where
-    | one {d pat body n} : plainArmWidth pat = some n → LexicalSyntax env (d+n) body →
-        LexicalArmsSyntax env d [(pat,body)]
-    | more {d pat body n arm tail} : plainArmWidth pat = some n → LexicalSyntax env (d+n) body →
-        LexicalArmsSyntax env d (arm::tail) → LexicalArmsSyntax env d ((pat,body)::arm::tail)
-end
-
-private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
-    (a : LexicalSyntax env n e) :
-    ∀ (d m : Nat) (frames : List PacketPair), frames.length = n → FrameScope d m frames →
-      ∃ p, linked env frames e = some p ∧ PairScope d m p := by
-  induction a using LexicalSyntax.rec
-    (motive_2 := fun n fs _ => ∀ d m (frames : List PacketPair), frames.length = n →
-      FrameScope d m frames → ∃ q, linkedFields env frames fs = some q ∧ FScope d m q)
-    (motive_3 := fun n arms _ => ∀ d m (frames : List PacketPair), frames.length = n →
-      FrameScope d m frames → ∃ q, linkedArms env frames arms = some q ∧ EScope d (m+1) q)
-  case var n j lt =>
-    intro d m frames len sc
-    have q : j < frames.length := len.symm ▸ lt
-    exact ⟨frames[j]'q,List.getElem?_eq_getElem q,sc _ (List.getElem_mem q)⟩
-  case lit n z =>
-    intro d m frames len scope
-    exact ⟨_,rfl,resultPair_bounds ⟨not_needed,shareScope_nil⟩⟩
-  case ctor n f k decl args h g =>
-    intro d m frames len scope
-    exact ⟨resultPair (linkSig (decl.signature f args)),by simp [linked,h,g],resultPair_bounds ⟨not_needed,shareScope_nil⟩⟩
-  case lam n e _ ih =>
-    intro d m frames len scope
-    obtain ⟨p,h,w⟩ := ih (d+1) m (paramFrame :: frames.map (offsetPair 1 0))
-      (by rw [List.length_cons,List.length_map,len]) (scopeFrameLambda scope)
-    exact ⟨resultPair (linkAbstract p.1),by simp [linked,h],resultPair_bounds ⟨scope_outside d _ w.1.1,w.1.2⟩⟩
-  case app n f a _ _ ihf iha =>
-    intro d m frames len scope
-    obtain ⟨p,h,w⟩ := ihf d m frames len scope
-    obtain ⟨q,j,z⟩ := iha d m frames len scope
-    exact ⟨_,by simp [linked,h,j],resultPair_bounds (linkApp_bounds w.1 (linkFill_bounds z.2))⟩
-  case field n e k _ ih =>
-    intro d m frames len scope
-    obtain ⟨p,h,w⟩ := ih d m frames len scope
-    exact ⟨(linkField p.1 k,linkFieldPlan p.2 k),by simp [linked,h],⟨scope_rename _ _ _ w.1.1,shareScope_rename _ w.1.2⟩,
-      scopePlanField k w.2.1,w.2.2⟩
-  case letE n r b _ _ ihr ihb =>
-    intro d m frames len scope
-    obtain ⟨p,h,w⟩ := ihr d m frames len scope
-    obtain ⟨q,j,z⟩ := ihb d _ (nextFrames r.isValue p frames)
-      ((frameLength _ _ _).trans (congrArg (·+1) len)) (scopeFrameLet r.isValue scope w)
-    exact ⟨_,by simp [linked,h,j],linkLet_bounds r.isValue w.1 z⟩
-  case record n fs _ ih =>
-    intro d m frames len scope
-    obtain ⟨p,h,w⟩ := ih d m frames len scope
-    exact ⟨resultPair (linkRecord p),by simp [linked,h],resultPair_bounds w⟩
-  case caseE n src arms _ _ ihs iha =>
-    intro d m frames len scope
-    obtain ⟨p,h,w⟩ := ihs d m frames len scope
-    obtain ⟨q,j,z⟩ := iha d m frames len scope
-    exact ⟨resultPair (linkLetE false p.1 q),by simp [linked,h,j],
-      resultPair_bounds (linkLet_bounds false w.1 (resultPair_bounds z)).1⟩
-  case nil =>
-    exact ⟨linkEmpty,rfl,not_needed,shareScope_nil⟩
-  case cons =>
-    rename_i depth key child tail fp gp ihf iha d m frames len scope
-    obtain ⟨p,h,w⟩ := ihf d m frames len scope
-    obtain ⟨q,j,z⟩ := iha d m frames len scope
-    exact ⟨linkCons key p.1 q,by simp [linkedFields,h,j],linkCons_bounds key w.1 z⟩
-  case one =>
-    rename_i n pat body k mode _ ih d m frames len scope
-    obtain ⟨p,h,w⟩ := ih d (m+k) (payloadFrames k frames)
-      (by rw [payloadFrameLen,len]) (payloadFrameBound scope k)
-    exact ⟨plainPrepare pat p.1,by
-      rw [linkedArms,mode]
-      change (linked env (payloadFrames k frames) body).bind (fun w => some (plainPrepare pat w.1)) =
-        some (plainPrepare pat p.1)
-      rw [h]
-      rfl,
-      plainPrepare_scope mode w.1⟩
-  case more =>
-    rename_i n pat body k arm tail mode _ _ ih other d m frames len scope
-    obtain ⟨p,h,w⟩ := ih d (m+k) (payloadFrames k frames)
-      (by rw [payloadFrameLen,len]) (payloadFrameBound scope k)
-    obtain ⟨q,j,z⟩ := other d m frames len scope
-    exact ⟨armJoin (plainPrepare pat p.1) q,
-      by
-        rw [linkedArms,mode]
-        change (linked env (payloadFrames k frames) body).bind (fun w =>
-          (linkedArms env frames (arm::tail)).map (armJoin (plainPrepare pat w.1))) = _
-        rw [h,j]
-        rfl,
-      armJoin_scope (plainPrepare_scope mode w.1) z⟩
-
-theorem emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.locals.length e) :
-    ∃ s, emitLexical env e = some s := by
-  have root : FrameScope 0 0 (rootFrames env) := by
-    intro q found
-    obtain ⟨a,_,rfl⟩ := List.mem_map.mp found
-    exact resultPair_bounds ⟨not_needed,shareScope_nil⟩
-  obtain ⟨p,hit,safe⟩ := linked_covers f 0 0 (rootFrames env) (List.length_map ..) root
-  have n : p.1.1.demands = [] := by
-    cases h : p.1.1.demands with
-    | nil => rfl
-    | cons a _ =>
-      have got := safe.1.1 a (by rw [h]; exact .head _)
-      exact (Nat.not_lt_zero _ got).elim
-  have m : p.1.2 = [] := by
-    cases h : p.1.2 with
-    | nil => rfl
-    | cons a _ =>
-      have got := safe.1.2 a (by rw [h]; exact .head _)
-      exact (Nat.not_lt_zero _ got).elim
-  exact ⟨p.1.1.packet,by simp [emitLexical,hit,closedPacket,n,m]⟩
-
-#print axioms emitLexical_covers
-
 
 /-- A centered invariant exposure is not mere interval overlap: typing
 validity forces all four views to agree observationally. Consequently
@@ -17026,38 +16306,6 @@ theorem declaration_openings_agree (decl : EnumDecl) (family : Nat)
     have args := openings_agree A.1 (exposure_coh decl.modes.get x indices hx)
       (exposure_coh decl.modes.get y indices hy) A.2.2 B.2.2
     exact fun j => openingAgreement_at decl.modes.get x y indices args j (List.mem_finRange j)
-
-private def deadLetBody : Expr := .app (.lit (.int 0)) (.lit (.bool true))
-private def deadValueLet : Expr := .letE (.lam deadLetBody) (.lit .unit)
-
-private theorem deadBody_untypable {E : List EnumDecl} {Γ : List Binding} (t : MonoTy) :
-    ¬ LocalTyping E Γ deadLetBody t := by
-  intro typed
-  obtain ⟨d,r,fn,_,_⟩ := invert_application typed (.lit (.int 0)) (.lit (.bool true)) rfl
-  have contra := litScoped_below (.int 0) fn rfl
-  have yes : Accepts CastTable.empty (.arrow d r) (.arrow .never .any) :=
-    ⟨contra.2.1,⟨trivial,trivial⟩,Ground.arrow_backward d r .never .any
-      (Ground.type_never CastTable.empty d) (fun c => Ground.type_any c r) CastTable.empty⟩
-  have no : Ground.accepts (.int : MonoTy) (.arrow .never .any) = false := by decide
-  have bad := (Ground.accepts_iff _ _).mpr (contra.2.2 CastTable.empty _ yes)
-  change Ground.accepts (.int : MonoTy) (.arrow .never .any) = true at bad
-  rw [no] at bad
-  contradiction
-
-/-- The emitter can still emit this resolved term, but cannot turn the
-unused, ill-typed value RHS into an inhabited scheme. -/
-theorem unused_value_gate_is_real (env : Env) (s : Scheme)
-    (emits : emitLexical env deadValueLet = some s) : ¬ ∃ u, s.Instance u := by
-  rintro ⟨u,inst⟩
-  have proof := (emitLexical_exact env deadValueLet s emits u).mpr ⟨u,inst,subRefl u inst.1⟩
-  have gate := ((value_let_iff (E := env.enums) (Γ := env.locals.map Binding.signature)
-    (r := .lam deadLetBody) (b := .lit .unit) (t := u) rfl).mp proof).1
-  obtain ⟨t,body⟩ := gate
-  obtain ⟨d,r,vd,h,weak⟩ := LambdaReads.lambda_base body deadLetBody rfl
-  exact deadBody_untypable r h
-
-#print axioms declaration_openings_agree
-#print axioms unused_value_gate_is_real
 
 private theorem exposed_spine_normal {source normal : TyArgs Empty .producer}
     (valid : source.Valid) (coh : ExposureCoherent normal) (shown : source.Exposes normal) :
@@ -17354,6 +16602,1949 @@ theorem case_opening_normal_form (E : List EnumDecl) (Γ : List Binding) (decl :
 #print axioms case_opening_normal_form
 
 
+
+/-- Every arm uses a contiguous, written-order slice of the one case-local
+payload table. A zero-width slice does not introduce a lexical binding. -/
+private structure ArmSlice where
+  start : Nat
+  width : Nat
+
+private structure ArmRouter where
+  slots : Nat
+  route : Nat → Pattern → Option ArmSlice
+
+private def viewSlots (s : ArmSlice) (vals : List MonoTy) : List MonoTy :=
+  (vals.drop s.start).take s.width
+
+private def globalSlot (s : ArmSlice) (count : Nat) (localIndex : Nat) : Nat :=
+  if localIndex < s.width then s.start + localIndex else count + (localIndex-s.width)
+
+private theorem slice_length (s : ArmSlice) (xs : List MonoTy)
+    (inside : s.start+s.width ≤ xs.length) :
+    (viewSlots s xs).length = s.width := by
+  rw [viewSlots,List.length_take,List.length_drop]
+  apply Nat.min_eq_left
+  omega
+
+private theorem globalSlot_read (s : ArmSlice) (vals outer : List MonoTy)
+    (inside : s.start+s.width ≤ vals.length) (j : Nat) :
+    (vals++outer)[globalSlot s vals.length j]? = (viewSlots s vals ++ outer)[j]? := by
+  have len := slice_length s vals inside
+  by_cases hj : j < s.width
+  · have other : s.start+j < vals.length := by omega
+    have small : j < (viewSlots s vals).length := len.symm ▸ hj
+    rw [globalSlot,ite_eq_left hj,List.getElem?_append_left other,List.getElem?_append_left small,
+      viewSlots,List.getElem?_take,ite_eq_left hj,List.getElem?_drop]
+  · have small : (viewSlots s vals).length ≤ j := by omega
+    rw [globalSlot,ite_eq_right hj,List.getElem?_append_right (Nat.le_add_right ..),
+      List.getElem?_append_right small,len,Nat.add_sub_cancel_left]
+
+private def routeShares {n : Nat} (s : ArmSlice) (count : Nat) (xs : Shares n) : Shares n :=
+  xs.map fun a => (globalSlot s count a.1,a.2)
+
+private def routeArm (s : ArmSlice) (count : Nat) (r : LResult) : LResult :=
+  ⟨r.1,routeShares s count r.2⟩
+
+private theorem routeShares_iff {n : Nat} (s : ArmSlice) (vals outer : List MonoTy)
+    (inside : s.start+s.width ≤ vals.length) (x : Assignment n) (xs : Shares n) :
+    checkShares (vals++outer) x (routeShares s vals.length xs) ↔
+      checkShares (viewSlots s vals ++ outer) x xs := by
+  constructor
+  · intro h a ha
+    have out := h (globalSlot s vals.length a.1,a.2) (List.mem_map.mpr ⟨a,ha,rfl⟩)
+    rwa [globalSlot_read s vals outer inside a.1] at out
+  · intro h a ha
+    obtain ⟨b,seen,rfl⟩ := List.mem_map.mp ha
+    have out := h b seen
+    rwa [← globalSlot_read s vals outer inside b.1] at out
+
+/-- This separates emission from the nominal rule. The payload table is
+shared, but each pattern uses only its own lexical prefix. -/
+private inductive FixedArms (E : List EnumDecl) (Γ : List Binding)
+    (router : ArmRouter) (vals : List MonoTy) (t : MonoTy) :
+    Nat → List (Pattern × Expr) → Prop where
+  | nil {off} : FixedArms E Γ router vals t off []
+  | cons {off p b rest s} : router.route (rest.length+off) p = some s →
+      LocalTyping E ((viewSlots s vals).map Binding.mono ++ Γ) b t →
+      FixedArms E Γ router vals t off rest →
+      FixedArms E Γ router vals t off ((p,b)::rest)
+
+private def FitsArmExact (E : List EnumDecl) (Γ : World) (router : ArmRouter)
+    (off : Nat) (arms : List (Pattern × Expr)) (r : LResult) : Prop :=
+  (∀ i v vals (x : Assignment r.1.packet.parameters),
+    vals.length = router.slots → ValidWorld Γ i v → (∀ t ∈ vals, t.Valid) →
+    Coherent x → Rows x r.1.packet.bounds → (r.1.packet.body.subst x).Valid →
+    (∀ c, checkNeeds c i x r.1.demands) → checkShares (vals++v) x r.2 →
+    FixedArms E (Γ i v) router vals (r.1.packet.body.subst x) off arms) ∧
+  (∀ i v vals t, vals.length = router.slots → ValidWorld Γ i v → (∀ t ∈ vals, t.Valid) →
+    FixedArms E (Γ i v) router vals t off arms →
+    ∃ x : Assignment r.1.packet.parameters, Coherent x ∧ Rows x r.1.packet.bounds ∧
+      checkNeeds CastTable.empty i x r.1.demands ∧ checkShares (vals++v) x r.2 ∧
+      Subtype (r.1.packet.body.subst x) t)
+
+private theorem fitSingle_arms {E : List EnumDecl} {Γ : World} {body : Expr} {pat : Pattern}
+    {router : ArmRouter} {off : Nat} {s : ArmSlice} {r : LResult}
+    (found : router.route off pat = some s) (slice : s.start+s.width ≤ router.slots)
+    (proof : EExact E (payloadWorld s.width Γ) body r) :
+    FitsArmExact E Γ router off [(pat,body)] (routeArm s router.slots r) := by
+  have payload (vals : List MonoTy) (eq : vals.length = router.slots)
+      (good : ∀ t ∈ vals, t.Valid) : ∀ t ∈ viewSlots s vals, t.Valid := by
+    intro t hit
+    exact good t (List.mem_of_mem_drop (List.mem_of_mem_take hit))
+  have width (vals : List MonoTy) (eq : vals.length = router.slots) :
+      (viewSlots s vals).length = s.width := slice_length s vals (eq.symm ▸ slice)
+  constructor
+  · intro i v vals x n iv valid coh rows tval checks shares
+    let payloadTypes := viewSlots s vals
+    have size : payloadTypes.length = s.width := width vals n
+    have ctx := payloadWorld_apply Γ i v payloadTypes
+    have ok := payloadWorld_valid Γ i v payloadTypes iv (payload vals n valid)
+    rw [size] at ctx ok
+    have f := (routeShares_iff s vals v (n.symm ▸ slice) x r.2)
+    have sh : checkShares (vals++v) x (routeShares s vals.length r.2) := by
+      rw [n]
+      exact shares
+    have got := proof.1 i (payloadTypes++v) x ok coh rows tval checks (f.mp sh)
+    rw [ctx] at got
+    exact .cons (by simpa only [List.length_nil,Nat.zero_add] using found) got .nil
+  · intro i v vals t n iv valid typed
+    cases typed
+    case cons body tail same =>
+      have same' := same
+      simp only [List.length_nil,Nat.zero_add] at same' 
+      cases Option.some.inj (same'.symm.trans found)
+      let payloadTypes := viewSlots s vals
+      have size : payloadTypes.length = s.width := width vals n
+      have ctx := payloadWorld_apply Γ i v payloadTypes
+      have ok := payloadWorld_valid Γ i v payloadTypes iv (payload vals n valid)
+      rw [size] at ctx ok
+      have read := ctx.symm ▸ body
+      obtain ⟨x,c,rw,needs,sh,below⟩ := proof.2 i (payloadTypes++v) t ok read
+      have f := (routeShares_iff s vals v (n.symm ▸ slice) x r.2)
+      have sh' := f.mpr sh
+      rw [n] at sh'
+      exact ⟨x,c,rw,needs,sh',below⟩
+
+private theorem fixed_widen {E : List EnumDecl} {Γ : List Binding}
+    {router : ArmRouter} {vals : List MonoTy} {off : Nat} {arms : List (Pattern × Expr)} {a b : MonoTy}
+    (h : FixedArms E Γ router vals a off arms) (v : Subtype a b) :
+    FixedArms E Γ router vals b off arms := by
+  induction h with
+  | nil => exact .nil
+  | cons found typed tail ih => exact .cons found (.subsume typed v) ih
+
+private theorem fixed_append {E : List EnumDecl} {Γ : List Binding}
+    {router : ArmRouter} {vals : List MonoTy} {a b : List (Pattern × Expr)} {off : Nat} {t : MonoTy}
+    (h : FixedArms E Γ router vals t (b.length+off) a) (k : FixedArms E Γ router vals t off b) :
+    FixedArms E Γ router vals t off (a++b) := by
+  induction h with
+  | nil => exact k
+  | @cons p e rest s found typed tail ih =>
+    have ht : (rest++b).length+off = rest.length+(b.length+off) := by
+      simp only [List.length_append,Nat.add_assoc]
+    exact .cons (ht.symm ▸ found) typed ih
+
+private theorem fixed_split {E : List EnumDecl} {Γ : List Binding}
+    {router : ArmRouter} {vals : List MonoTy} {pat : Pattern} {body : Expr}
+    {rest : List (Pattern × Expr)} {off : Nat} {t : MonoTy}
+    (h : FixedArms E Γ router vals t off ((pat,body)::rest)) :
+    FixedArms E Γ router vals t (rest.length+off) [(pat,body)] ∧ FixedArms E Γ router vals t off rest := by
+  cases h
+  case cons typed tail found =>
+    exact ⟨.cons (by simpa only [List.length_nil,Nat.zero_add] using found) typed .nil,tail⟩
+
+private theorem fitJoin_arms {E : List EnumDecl} {Γ : World} {router : ArmRouter}
+    {pat : Pattern} {body : Expr} {as : List (Pattern × Expr)} {a b : LResult}
+    (f : FitsArmExact E Γ router as.length [(pat,body)] a) (g : FitsArmExact E Γ router 0 as b) :
+    FitsArmExact E Γ router 0 ((pat,body)::as) (armJoin a b) := by
+  constructor
+  · intro i v vals x n ok qv coh rows ready all sh
+    change Assignment (a.1.packet.parameters+b.1.packet.parameters) at x
+    have eq := armValue_split a b x
+    have bound := Eq.mp (congrArg (fun t : MonoTy => t.Valid) eq) ready
+    have fact (c : CastTable) := (armNeeds_split a b x c i).mp (all c)
+    obtain ⟨l,r⟩ := (armRows_split a b x).mp rows
+    obtain ⟨ls,rs⟩ := (armShares_split a b x (vals++v)).mp sh
+    have t1 := f.1 i v vals _ n ok qv (via_coherent _ _ coh) l bound.1 (fun c => (fact c).1) ls
+    have t2 := g.1 i v vals _ n ok qv (via_coherent _ _ coh) r bound.2 (fun c => (fact c).2) rs
+    let u := a.1.packet.body.subst (via (armJoinL a b) x)
+    let v' := b.1.packet.body.subst (via (armJoinR a b) x)
+    have all : FixedArms E (Γ i v) router vals (.union u v') 0 ([(pat,body)]++as) :=
+      fixed_append (fixed_widen t1 (DeferredCase.left_below_join u v' bound.1 bound.2))
+        (fixed_widen t2 (DeferredCase.right_below_join u v' bound.1 bound.2))
+    exact Eq.mpr (congrArg (fun t => FixedArms E (Γ i v) router vals t 0 ((pat,body)::as)) eq) all
+  · intro i v vals t n ok qv typed
+    obtain ⟨fa,fb⟩ := fixed_split typed
+    obtain ⟨xa,ca,ra,na,sha,ba⟩ := f.2 i v vals t n ok qv fa
+    obtain ⟨xb,cb,rb,nb,shb,bb⟩ := g.2 i v vals t n ok qv fb
+    let x : Assignment (a.1.packet.parameters+b.1.packet.parameters) := LambdaReads.joined xa xb
+    have lx : via (armJoinL a b) x = xa := joined_left xa xb
+    have rx : via (armJoinR a b) x = xb := joined_right xa xb
+    refine ⟨x,LambdaReads.joined_coherent xa xb ca cb,?_,?_,?_,?_⟩
+    · exact (armRows_split a b x).mpr (by rw [lx,rx]; exact ⟨ra,rb⟩)
+    · exact (armNeeds_split a b x CastTable.empty i).mpr (by rw [lx,rx]; exact ⟨na,nb⟩)
+    · exact (armShares_split a b x (vals++v)).mpr (by rw [lx,rx]; exact ⟨sha,shb⟩)
+    · apply Eq.mpr (congrArg (fun u : MonoTy => Subtype u t) (armValue_split a b x))
+      rw [lx,rx]
+      exact (DeferredCase.subtype_union_iff _ _ _).mpr ⟨ba,bb⟩
+
+
+
+/-- A finite shared telescope for the scrutinee and the written pattern-table
+entries. Each branch's own parameters stay disjoint from this telescope. -/
+private structure CaseTemplate where
+  size : Nat
+  root : Ty (Fin size) .producer
+  slots : List (Ty (Fin size) .producer)
+  rows : List (Bound (Fin size))
+  route : Nat → Pattern → Option ArmSlice
+
+private abbrev CaseTemplate.router (h : CaseTemplate) : ArmRouter := ⟨h.slots.length,h.route⟩
+private abbrev CaseTemplate.types (h : CaseTemplate) (x : Assignment h.size) : List MonoTy :=
+  h.slots.map (Ty.subst x)
+private abbrev CaseTemplate.input (h : CaseTemplate) (x : Assignment h.size) : MonoTy :=
+  h.root.subst x
+
+/-- The only obligations of a concrete pattern telescope. This refers to the
+frozen case judgment, not a solver or an already accepted inference result. -/
+private def TemplateExact (E : List EnumDecl) (h : CaseTemplate) (arms : List (Pattern × Expr)) : Prop :=
+  (∀ x : Assignment h.size, Coherent x → Rows x h.rows → (h.input x).Valid →
+    (∀ t ∈ h.types x, t.Valid) ∧ CaseCovered E (h.input x) arms ∧
+      ∀ Γ out, FixedArms E Γ h.router (h.types x) out 0 arms → ArmsTyping E Γ (h.input x) arms out) ∧
+  (∀ Γ inp out, inp.Valid → CaseCovered E inp arms → ArmsTyping E Γ inp arms out →
+    ∃ x : Assignment h.size, Coherent x ∧ Rows x h.rows ∧ Subtype inp (h.input x) ∧
+      (∀ t ∈ h.types x, t.Valid) ∧ FixedArms E Γ h.router (h.types x) out 0 arms)
+
+private abbrev caseCount (s a : LResult) (h : CaseTemplate) :=
+  s.1.packet.parameters+a.1.packet.parameters+h.size
+
+private abbrev caseSrc (s a : LResult) (h : CaseTemplate) :
+    Fin s.1.packet.parameters → Fin (caseCount s a h) :=
+  Application.left h.size ∘ Application.left a.1.packet.parameters
+private abbrev caseBody (s a : LResult) (h : CaseTemplate) :
+    Fin a.1.packet.parameters → Fin (caseCount s a h) :=
+  Application.left h.size ∘ Application.right s.1.packet.parameters
+private abbrev caseHeader (s a : LResult) (h : CaseTemplate) :
+    Fin h.size → Fin (caseCount s a h) :=
+  Application.right (s.1.packet.parameters+a.1.packet.parameters)
+private abbrev armInputs (s a : LResult) (h : CaseTemplate) :
+    List (Ty (Fin (caseCount s a h)) .producer) :=
+  h.slots.map (Application.rename (caseHeader s a h))
+private abbrev armInputsRefs (s a : LResult) (h : CaseTemplate) : Shares (caseCount s a h) :=
+  renameShares (caseBody s a h) a.2
+
+private def closeRouted (s a : LResult) (h : CaseTemplate) : LResult :=
+  ⟨⟨⟨caseCount s a h,
+      .subtype (Application.rename (caseSrc s a h) s.1.packet.body)
+        (Application.rename (caseHeader s a h) h.root) ::
+        (s.1.packet.bounds.map (Application.mapBound (caseSrc s a h)) ++
+         a.1.packet.bounds.map (Application.mapBound (caseBody s a h)) ++
+         h.rows.map (Application.mapBound (caseHeader s a h))) ++
+          armAliasRows (armInputs s a h) (armInputsRefs s a h),
+      Application.rename (caseBody s a h) a.1.packet.body⟩,
+    renameNeeds (caseSrc s a h) s.1.demands ++ renameNeeds (caseBody s a h) a.1.demands⟩,
+    renameShares (caseSrc s a h) s.2 ++ armOuterAliases (armInputs s a h) (armInputsRefs s a h)⟩
+
+private theorem armInputs_subst (s a : LResult) (h : CaseTemplate)
+    (x : Assignment (caseCount s a h)) :
+    (armInputs s a h).map (Ty.subst x) = h.types (via (caseHeader s a h) x) := by
+  simp only [List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  intro t _
+  exact Application.subst_rename (caseHeader s a h) x t
+
+private theorem closeRouted_split (s a : LResult) (h : CaseTemplate)
+    (x : Assignment (caseCount s a h)) (i : List Demand) (v : List MonoTy) (c : CastTable) :
+    Rows x (closeRouted s a h).1.packet.bounds ∧
+      checkNeeds c i x (closeRouted s a h).1.demands ∧ checkShares v x (closeRouted s a h).2 ↔
+    let xs := via (caseSrc s a h) x
+    let xa := via (caseBody s a h) x
+    let xh := via (caseHeader s a h) x
+    Subtype (s.1.packet.body.subst xs) (h.input xh) ∧ Rows xh h.rows ∧
+    (Rows xs s.1.packet.bounds ∧ checkNeeds c i xs s.1.demands ∧ checkShares v xs s.2) ∧
+    (Rows xa a.1.packet.bounds ∧ checkNeeds c i xa a.1.demands ∧
+      checkShares (h.types xh ++ v) xa a.2) := by
+  simp only [closeRouted,rows_cons,rows_append,via_rows,Centers.Holds,Application.subst_rename,
+    checkNeeds_append,checkNeeds_via,checkShares_append,checkShares_via]
+  have form := (armAliasRows_exact (armInputs s a h) (armInputsRefs s a h) x v)
+  rw [armInputs_subst,checkShares_via] at form
+  constructor
+  · rintro ⟨⟨⟨sub,⟨⟨sr,ar⟩,hr⟩⟩,payloadRows⟩,⟨sn,an⟩,ss,as⟩
+    exact ⟨sub,hr,⟨sr,sn,ss⟩,ar,an,form.mp ⟨payloadRows,as⟩⟩
+  · rintro ⟨sub,hr,⟨sr,sn,ss⟩,ar,an,as⟩
+    obtain ⟨payloadRows,other⟩ := form.mpr as
+    exact ⟨⟨⟨sub,⟨⟨sr,ar⟩,hr⟩⟩,payloadRows⟩,⟨sn,an⟩,ss,other⟩
+
+private def combineCase {s a : LResult} {h : CaseTemplate}
+    (x : Assignment s.1.packet.parameters) (y : Assignment a.1.packet.parameters)
+    (z : Assignment h.size) : Assignment (caseCount s a h) :=
+  LambdaReads.joined (LambdaReads.joined x y) z
+
+private theorem combineCase_s {s a : LResult} {h : CaseTemplate}
+    (x : Assignment s.1.packet.parameters) (y : Assignment a.1.packet.parameters)
+    (z : Assignment h.size) : via (caseSrc s a h) (combineCase (s := s) (a := a) (h := h) x y z) = x := by
+  funext p j
+  change LambdaReads.joined (LambdaReads.joined x y) z p
+    (Application.left h.size (Application.left a.1.packet.parameters j)) = x p j
+  rw [LambdaReads.joined_left,LambdaReads.joined_left]
+
+private theorem combineCase_a {s a : LResult} {h : CaseTemplate}
+    (x : Assignment s.1.packet.parameters) (y : Assignment a.1.packet.parameters)
+    (z : Assignment h.size) : via (caseBody s a h) (combineCase (s := s) (a := a) (h := h) x y z) = y := by
+  funext p j
+  change LambdaReads.joined (LambdaReads.joined x y) z p
+    (Application.left h.size (Application.right s.1.packet.parameters j)) = y p j
+  rw [LambdaReads.joined_left,LambdaReads.joined_right]
+
+private theorem combineCase_h {s a : LResult} {h : CaseTemplate}
+    (x : Assignment s.1.packet.parameters) (y : Assignment a.1.packet.parameters)
+    (z : Assignment h.size) : via (caseHeader s a h) (combineCase (s := s) (a := a) (h := h) x y z) = z :=
+  joined_right (LambdaReads.joined x y) z
+
+private theorem closeRouted_exact {E : List EnumDecl} {Γ : World} {src : Expr}
+    {s a : LResult} {h : CaseTemplate} {arms : List (Pattern × Expr)}
+    (input : EExact E Γ src s) (armsPack : FitsArmExact E Γ h.router 0 arms a)
+    (telescope : TemplateExact E h arms) (notEmpty : arms ≠ []) :
+    EExact E Γ (.caseE src arms) (closeRouted s a h) := by
+  constructor
+  · intro i v x iv coh rows valid needs links
+    change Assignment (caseCount s a h) at x
+    have decomp (c : CastTable) := (closeRouted_split s a h x i v c).mp ⟨rows,needs c,links⟩
+    obtain ⟨sub,hr,⟨sr,_,ss⟩,ar,_,ars⟩ := decomp CastTable.empty
+    have raw := input.1 i v _ iv (via_coherent _ _ coh) sr sub.1 (fun c => (decomp c).2.2.1.2.1) ss
+    obtain ⟨ok,covered,build⟩ := telescope.1 _ (via_coherent _ _ coh) hr sub.2.1
+    change ((Application.rename (caseBody s a h) a.1.packet.body).subst x).Valid at valid
+    rw [Application.subst_rename] at valid
+    have result := armsPack.1 i v _ _ (List.length_map ..) iv ok (via_coherent _ _ coh)
+      ar valid (fun c => (decomp c).2.2.2.2.1) ars
+    apply (case_typing_iff src arms _).mpr
+    refine ⟨_,.subsume raw sub,notEmpty,covered,?_⟩
+    have out := build _ _ result
+    change ArmsTyping E _ _ _ ((Application.rename (caseBody s a h) a.1.packet.body).subst x)
+    rwa [Application.subst_rename]
+  · intro i v t iv typed
+    obtain ⟨q,source,ne,covers,branches⟩ := (case_typing_iff src arms t).mp typed
+    obtain ⟨xs,sc,sr,sn,ss,sub⟩ := input.2 i v q iv source
+    obtain ⟨xh,hc,hr,csub,hv,branches⟩ := telescope.2 (Γ i v) q t sub.2.1 covers branches
+    obtain ⟨xa,ac,ar,an,ars,ab⟩ := armsPack.2 i v _ t (List.length_map ..) iv hv branches
+    let x : Assignment (caseCount s a h) := combineCase (s := s) (a := a) (h := h) xs xa xh
+    have xl : via (caseSrc s a h) x = xs := combineCase_s _ _ _
+    have xr : via (caseBody s a h) x = xa := combineCase_a _ _ _
+    have xh' : via (caseHeader s a h) x = xh := combineCase_h _ _ _
+    have all := (closeRouted_split s a h x i v CastTable.empty).mpr (by
+      dsimp only
+      rw [xl,xr,xh']
+      exact ⟨subTrans sub csub,hr,⟨sr,sn,ss⟩,ar,an,ars⟩)
+    refine ⟨x,LambdaReads.joined_coherent _ _ (LambdaReads.joined_coherent _ _ sc ac) hc,all.1,all.2.1,all.2.2,?_⟩
+    change Subtype ((Application.rename (caseBody s a h) a.1.packet.body).subst x) t
+    rw [Application.subst_rename]
+    change Subtype (a.1.packet.body.subst (via (caseBody s a h) x)) t
+    rwa [xr]
+
+#print axioms routeShares_iff
+#print axioms fitSingle_arms
+#print axioms fitJoin_arms
+#print axioms closeRouted_exact
+
+private def AllRouted (h : ArmRouter) : List (Pattern × Expr) → Prop
+  | [] => True
+  | (p,_)::as => (∃ s,h.route as.length p = some s ∧ s.start+s.width ≤ h.slots) ∧ AllRouted h as
+
+private theorem AllRouted.cons {h : ArmRouter} {p : Pattern} {body : Expr}
+    {as : List (Pattern × Expr)} {s : ArmSlice}
+    (read : h.route as.length p = some s) (width : s.start+s.width ≤ h.slots)
+    (tail : AllRouted h as) : AllRouted h ((p,body)::as) :=
+  ⟨⟨s,read,width⟩,tail⟩
+
+private def plainCaseTemplate : CaseTemplate :=
+  ⟨1,.param 0,[.param 0],[],fun _ p => (plainArmWidth p).map fun k => ⟨0,k⟩⟩
+
+private theorem plain_routed_default {as : List (Pattern × Expr)}
+    (well : AllRouted plainCaseTemplate.router as) (nonEmpty : as ≠ []) :
+    ArmDefault as := by
+  cases as with
+  | nil => exact (nonEmpty rfl).elim
+  | cons a as =>
+    obtain ⟨p,e⟩ := a
+    obtain ⟨s,got,_⟩ := well.1
+    refine ⟨(p,e),.head _,?_⟩
+    cases p with
+    | bind => rfl
+    | wildcard => rfl
+    | ctor f k l => cases got
+
+private theorem plain_fixed_sound {E : List EnumDecl} {Γ : List Binding} {q t : MonoTy}
+    {as : List (Pattern × Expr)} (given : FixedArms E Γ plainCaseTemplate.router [q] t 0 as) :
+    ArmsTyping E Γ q as t := by
+  induction given with
+  | nil => exact .nil
+  | @cons p body tail s found typed h ih =>
+    cases p with
+    | wildcard =>
+      have eq : s = ⟨0,0⟩ := Option.some.inj found.symm
+      subst s
+      exact .cons (pattern := .wildcard) (locals := []) rfl typed ih
+    | bind =>
+      have eq : s = ⟨0,1⟩ := Option.some.inj found.symm
+      subst s
+      exact .cons (pattern := .bind) (locals := [q]) rfl typed ih
+    | ctor f tag arity => cases found
+
+private theorem plain_fixed_complete {E : List EnumDecl} {Γ : List Binding} {q t : MonoTy}
+    {as : List (Pattern × Expr)} (good : AllRouted plainCaseTemplate.router as)
+    (typed : ArmsTyping E Γ q as t) :
+    FixedArms E Γ plainCaseTemplate.router [q] t 0 as := by
+  induction as with
+  | nil => exact .nil
+  | cons a rest ih =>
+    obtain ⟨p,e⟩ := a
+    obtain ⟨s,get,hs⟩ := good.1
+    have enough := good.2
+    cases typed
+    case cons bind head tail =>
+      have nt := ih enough tail
+      cases p with
+      | wildcard =>
+        have nilTypes : _ = ([] : List MonoTy) := bind
+        rw [nilTypes] at head
+        exact .cons (s := ⟨0,0⟩) rfl head nt
+      | bind =>
+        have oneType : _ = [q] := bind
+        rw [oneType] at head
+        exact .cons (s := ⟨0,1⟩) rfl head nt
+      | ctor f k n => cases get
+
+private theorem plain_template_exact (E : List EnumDecl) {as : List (Pattern × Expr)}
+    (good : AllRouted plainCaseTemplate.router as) (nonEmpty : as ≠ []) :
+    TemplateExact E plainCaseTemplate as := by
+  constructor
+  · intro x coh rows ok
+    have valid : (x .producer ⟨0,by decide⟩).Valid := ok
+    refine ⟨?_,.inl (plain_routed_default good nonEmpty),fun _ _ h => plain_fixed_sound h⟩
+    intro t hit
+    have hitVal : t ∈ [x .producer ⟨0,by decide⟩] := hit
+    cases List.mem_singleton.mp hitVal
+    exact valid
+  · intro Γ inp out v covered typed
+    let x := oneValue inp
+    refine ⟨x,oneValue_coh inp v,(fun _ h => (List.not_mem_nil h).elim),subRefl inp v,?_,?_⟩
+    · intro t hit
+      have hitVal : t ∈ [inp] := hit
+      cases List.mem_singleton.mp hitVal
+      exact v
+    · exact plain_fixed_complete good typed
+
+#print axioms plain_template_exact
+
+
+
+private def familyInArms : List (Pattern × Expr) → Option Nat
+  | [] => none
+  | (.ctor f _ _,_)::_ => some f
+  | _::tail => familyInArms tail
+
+private def payloadOffset {α : Type} (groups : List (List α)) (tag : Nat) : Nat :=
+  ((groups.take tag).flatten).length
+
+private theorem payloadOffset_inside {α : Type} {groups : List (List α)} {k : Nat} {args : List α}
+    (atTag : groups[k]? = some args) :
+    payloadOffset groups k + args.length ≤ groups.flatten.length := by
+  induction groups generalizing k with
+  | nil => cases k <;> simp at atTag
+  | cons a tail ih =>
+    cases k with
+    | zero =>
+      cases Option.some.inj atTag
+      simp [payloadOffset,List.flatten_cons]
+    | succ k =>
+      change tail[k]? = some args at atTag
+      have last := ih atTag
+      simp only [payloadOffset,List.take_succ_cons,List.flatten_cons,List.length_append] at last ⊢
+      omega
+
+private theorem payloadSlice {α : Type} {groups : List (List α)} {k : Nat} {args : List α}
+    (atTag : groups[k]? = some args) :
+    (groups.flatten.drop (payloadOffset groups k)).take args.length = args := by
+  induction groups generalizing k with
+  | nil => cases k <;> simp at atTag
+  | cons a tail ih =>
+    cases k with
+    | zero =>
+      cases Option.some.inj atTag
+      exact List.take_left
+    | succ k =>
+      change tail[k]? = some args at atTag
+      simp only [payloadOffset,List.take_succ_cons,List.flatten_cons,List.length_append,List.drop_append,
+        List.drop_of_length_le (Nat.le_add_right ..),List.nil_append,Nat.add_sub_cancel_left]
+      exact ih atTag
+
+private def nominalCover (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr)) : Bool :=
+  as.any (fun arm => writtenDefault arm.1) ||
+    (List.range d.constructors.length).all (fun tag => as.any (fun arm => writtenTag f tag arm.1))
+
+private def PayloadBinds (E : List EnumDecl) (inp : MonoTy)
+    (p : Pattern) (vals : List MonoTy) : Prop :=
+  match p with
+  | .wildcard => vals = []
+  | .bind => vals = [inp]
+  | .ctor fam tag arity =>
+    ∃ d : EnumDecl, E[fam]? = some d ∧
+      ∃ args, d.constructors[tag]? = some args ∧ args.length = arity ∧
+        ∃ x : Assignment d.modes.length, Coherent x ∧ inp.Exposes (plainInput d fam x) ∧
+          vals = args.map (fun a => (a.toTy .producer).subst x) ∧ ∀ t ∈ vals, t.Valid
+
+private def SelectedFamily (f : Nat) (as : List (Pattern × Expr)) : Prop :=
+  ∃ tag arity body, (Pattern.ctor f tag arity,body) ∈ as
+
+private theorem familyInArms_some {as : List (Pattern × Expr)} {f : Nat}
+    (got : familyInArms as = some f) : SelectedFamily f as := by
+  induction as with
+  | nil => cases got
+  | cons a rest ih =>
+    obtain ⟨p,b⟩ := a
+    cases p with
+    | ctor g tag arity =>
+      have same : g = f := Option.some.inj got
+      subst g
+      exact ⟨tag,arity,b,.head _⟩
+    | wildcard =>
+      obtain ⟨tag,arity,b,seen⟩ := ih got
+      exact ⟨tag,arity,b,.tail _ seen⟩
+    | bind =>
+      obtain ⟨tag,arity,b,seen⟩ := ih got
+      exact ⟨tag,arity,b,.tail _ seen⟩
+
+private theorem memberPayload {E : List EnumDecl} {Γ : List Binding} {inp out : MonoTy}
+    {as : List (Pattern × Expr)} (h : ArmsTyping E Γ inp as out) (p : Pattern) (e : Expr)
+    (seen : (p,e) ∈ as) : ∃ locals, PayloadBinds E inp p locals := by
+  induction as with
+  | nil => cases seen
+  | cons arm rest ih =>
+    obtain ⟨pat,b⟩ := arm
+    cases h
+    case cons bind head tail =>
+      rcases List.mem_cons.mp seen with eq | other
+      · obtain ⟨a,b⟩ := Prod.mk.inj eq
+        subst p
+        cases pat <;> exact ⟨_,bind⟩
+      · exact ih tail other
+
+private theorem selected_opens {E : List EnumDecl} {Γ : List Binding} {f : Nat} {d : EnumDecl}
+    {inp out : MonoTy} {as : List (Pattern × Expr)} (lookup : E[f]? = some d)
+    (chosen : SelectedFamily f as) (h : ArmsTyping E Γ inp as out) :
+    ∃ x : Assignment d.modes.length, Coherent x ∧ inp.Exposes (plainInput d f x) := by
+  obtain ⟨tag,arity,body,seen⟩ := chosen
+  obtain ⟨vs,bindings⟩ := memberPayload h _ _ seen
+  obtain ⟨decl,here,args,atTag,len,x,coh,opened,rest⟩ := bindings
+  have same : decl = d := Option.some.inj (here.symm.trans lookup)
+  subst decl
+  exact ⟨x,coh,opened⟩
+
+/-- A covariant name exposes the union of the independent producer views.
+A contravariant name exposes the intersection of the demand views. These
+aggregates retain each arm's ability to choose its hidden view independently. -/
+private def covAggregate {α : Type} (base : α) : List α → Ty α .producer
+  | [] => .param base
+  | j::tail => .union (.param j) (covAggregate base tail)
+
+private def contraAggregate {α : Type} (base : α) : List α → Ty α .demand
+  | [] => .param base
+  | j::tail => .inter (.param j) (contraAggregate base tail)
+
+private theorem covAggregate_iff {m : Nat} (x : Assignment m) (base : Fin m) (ks : List (Fin m))
+    (c : CastTable) (n : Nat) (q : Probe) :
+    Probe.holdsAt c n ((covAggregate base ks).subst x) q ↔
+      ∀ j ∈ base::ks, Probe.holdsAt c n (x .producer j) q := by
+  induction ks with
+  | nil => simp [covAggregate,Ty.subst]
+  | cons j tail ih =>
+    change Probe.holdsAt c n (.union (x .producer j) ((covAggregate base tail).subst x)) q ↔ _
+    rw [Centers.union_observes,ih]
+    constructor
+    · rintro ⟨a,b⟩ i m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact b _ (.head _)
+      · rcases List.mem_cons.mp m with rfl | m
+        · exact a
+        · exact b _ (.tail _ m)
+    · intro h
+      refine ⟨h _ (.tail _ (.head _)),?_⟩
+      intro i m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact h _ (.head _)
+      · exact h _ (.tail _ (.tail _ m))
+
+private theorem contraAggregate_iff {m : Nat} (x : Assignment m) (base : Fin m) (ks : List (Fin m))
+    (c : CastTable) (n : Nat) (q : Probe) :
+    Probe.holdsAt c n ((contraAggregate base ks).subst x) q ↔
+      ∃ j ∈ base::ks, Probe.holdsAt c n (x .demand j) q := by
+  induction ks with
+  | nil => simp [contraAggregate,Ty.subst]
+  | cons j tail ih =>
+    change Probe.holdsAt c n (.inter (x .demand j) ((contraAggregate base tail).subst x)) q ↔ _
+    rw [Centers.inter_observes,ih]
+    constructor
+    · rintro (a | ⟨i,m,b⟩)
+      · exact ⟨j,.tail _ (.head _),a⟩
+      · rcases List.mem_cons.mp m with rfl | m
+        · exact ⟨_,.head _,b⟩
+        · exact ⟨i,.tail _ (.tail _ m),b⟩
+    · rintro ⟨i,m,b⟩
+      rcases List.mem_cons.mp m with rfl | m
+      · exact .inr ⟨_,.head _,b⟩
+      · rcases List.mem_cons.mp m with rfl | m
+        · exact .inl b
+        · exact .inr ⟨i,.tail _ m,b⟩
+
+private theorem covAggregate_valid {m : Nat} {x : Assignment m}
+    (coh : Coherent x) (base : Fin m) (ks : List (Fin m)) :
+    ((covAggregate base ks).subst x).Valid := by
+  induction ks with
+  | nil => exact (coh base).2.1
+  | cons k tail ih => exact ⟨(coh k).2.1,ih⟩
+
+private theorem contraAggregate_valid {m : Nat} {x : Assignment m}
+    (coh : Coherent x) (base : Fin m) (ks : List (Fin m)) :
+    ((contraAggregate base ks).subst x).Valid := by
+  induction ks with
+  | nil => exact (coh base).1
+  | cons k tail ih => exact ⟨(coh k).1,ih⟩
+
+private def spliceViews {k m : Nat} (modes : Fin k → Variance)
+    (base own : Fin k → Fin m) (pool : List (Fin k → Fin m)) :
+    (p : Polarity) → Fin k → Ty (Fin m) p
+  | .producer,j => match modes j with
+    | .covariant => covAggregate (base j) (pool.map (· j))
+    | .invariant => .param (base j)
+    | _ => .param (own j)
+  | .demand,j => match modes j with
+    | .contravariant => contraAggregate (base j) (pool.map (· j))
+    | .invariant => .param (base j)
+    | _ => .param (own j)
+
+private def spliceAssignment {k m : Nat} (modes : Fin k → Variance)
+    (base own : Fin k → Fin m) (pool : List (Fin k → Fin m)) (x : Assignment m) :
+    Assignment k :=
+  fun p i => (spliceViews modes base own pool p i).subst x
+
+private theorem splice_coherent {k m : Nat} (modes : Fin k → Variance)
+    (base own : Fin k → Fin m) (pool : List (Fin k → Fin m)) (x : Assignment m)
+    (coh : Coherent x) (entry : own ∈ base::pool) :
+    Coherent (spliceAssignment modes base own pool x) := by
+  intro i
+  have ownMem : own i ∈ base i :: pool.map (· i) :=
+    List.mem_map_of_mem (f := fun f => f i) entry
+  cases v : modes i with
+  | covariant =>
+    simp only [spliceAssignment,spliceViews,v,Ty.subst]
+    exact ⟨(coh (own i)).1,covAggregate_valid coh _ _,fun c n q h =>
+      (coh (own i)).2.2 c n q ((covAggregate_iff x _ _ c n q).mp h _ ownMem)⟩
+  | contravariant =>
+    simp only [spliceAssignment,spliceViews,v,Ty.subst]
+    exact ⟨contraAggregate_valid coh _ _,(coh (own i)).2.1,fun c n q h =>
+      (contraAggregate_iff x _ _ c n q).mpr ⟨own i,ownMem,(coh (own i)).2.2 c n q h⟩⟩
+  | invariant => simp only [spliceAssignment,spliceViews,v,Ty.subst]; exact coh (base i)
+  | unused => simp only [spliceAssignment,spliceViews,v,Ty.subst]; exact coh (own i)
+
+private theorem splice_result {k m : Nat} (modes : Fin k → Variance)
+    (base own : Fin k → Fin m) (pool : List (Fin k → Fin m)) (x : Assignment m)
+    (js : List (Fin k)) :
+    resultArgs modes (spliceAssignment modes base own pool x) js =
+      resultArgs modes (spliceAssignment modes base base pool x) js := by
+  induction js with
+  | nil => rfl
+  | cons j js ih =>
+    cases v : modes j <;> simp only [resultArgs,spliceAssignment,spliceViews,v,ih]
+
+private theorem splice_keeps_payload_observations {k m : Nat} (modes : Fin k → Variance)
+    (base own : Fin k → Fin m) (pool : List (Fin k → Fin m)) (x : Assignment m)
+    (agree : ∀ emb ∈ base::pool, ∀ j, ModeAgreement (via base x) (via emb x) (modes j) j)
+    (memObs : own ∈ base::pool) :
+    ∀ p j, DeferredCase.SameObservations (spliceAssignment modes base own pool x p j) (x p (own j)) := by
+  intro p j
+  cases v : modes j with
+  | covariant =>
+    cases p with
+    | producer =>
+      intro c n q
+      simp only [spliceAssignment,spliceViews,v]
+      rw [covAggregate_iff]
+      have forms (i) (hit : i ∈ base j :: pool.map (· j)) : x .producer i = x .producer (base j) := by
+        change i ∈ (base::pool).map (· j) at hit
+        obtain ⟨f,seen,rfl⟩ := List.mem_map.mp hit
+        have z := agree f seen j
+        rw [v] at z
+        exact z.symm
+      have self := agree own memObs j
+      rw [v] at self
+      change x .producer (base j) = x .producer (own j) at self
+      constructor
+      · intro h
+        rw [← self]
+        exact h _ (.head _)
+      · intro h i hit
+        rwa [forms _ hit,self]
+    | demand => simp only [spliceAssignment,spliceViews,v,Ty.subst]; exact fun _ _ _ => Iff.rfl
+  | contravariant =>
+    cases p with
+    | producer => simp only [spliceAssignment,spliceViews,v,Ty.subst]; exact fun _ _ _ => Iff.rfl
+    | demand =>
+      intro c n q
+      simp only [spliceAssignment,spliceViews,v]
+      rw [contraAggregate_iff]
+      have forms (i) (hit : i ∈ base j :: pool.map (· j)) : x .demand i = x .demand (base j) := by
+        change i ∈ (base::pool).map (· j) at hit
+        obtain ⟨f,seen,rfl⟩ := List.mem_map.mp hit
+        have z := agree f seen j
+        rw [v] at z
+        exact z.symm
+      have self := agree own memObs j
+      rw [v] at self
+      change x .demand (base j) = x .demand (own j) at self
+      constructor
+      · rintro ⟨i,hit,b⟩
+        rwa [forms _ hit,self] at b
+      · intro h
+        exact ⟨base j,.head _,self.symm ▸ h⟩
+  | invariant =>
+    have z := agree own memObs j
+    rw [v] at z
+    cases p with
+    | producer =>
+      simp only [spliceAssignment,spliceViews,v,Ty.subst]
+      exact fun c n q => z.1 c n q
+    | demand =>
+      simp only [spliceAssignment,spliceViews,v,Ty.subst]
+      exact fun c n q => z.2 c n q
+  | unused => cases p <;> simp only [spliceAssignment,spliceViews,v,Ty.subst] <;> exact fun _ _ _ => Iff.rfl
+
+#print axioms splice_coherent
+#print axioms splice_result
+#print axioms splice_keeps_payload_observations
+
+
+
+/-- A telescope block for each written arm (right-to-left) and a separate
+reference block. Positions, not tags or source shapes, select a block. -/
+private def enumBlock {k m : Nat} (i : Fin (k+1)) (j : Fin m) : Fin ((k+1)*m) :=
+  ⟨i.val*m+j.val, calc
+    i.val*m+j.val < (i.val+1)*m := by rw [Nat.add_mul, Nat.one_mul]; omega
+    _ ≤ (k+1)*m := Nat.mul_le_mul_right m (by omega)⟩
+
+private def baseBlock (k m : Nat) : Fin m → Fin ((k+1)*m) := enumBlock (Fin.last k)
+
+private def blockPool (k m : Nat) : List (Fin m → Fin ((k+1)*m)) :=
+  List.ofFn (fun i : Fin k => enumBlock i.castSucc)
+
+private def blockIndex {k m : Nat} (j : Fin ((k+1)*m)) : Fin (k+1) :=
+  ⟨j.val/m,Nat.div_lt_of_lt_mul (Nat.mul_comm (k+1) m ▸ j.isLt)⟩
+
+private def blockOffset {k m : Nat} (j : Fin ((k+1)*m)) : Fin m :=
+  ⟨j.val%m,by
+    have lt : j.val < (k+1)*m := j.isLt
+    have pos : 0 < m := Nat.pos_of_ne_zero (fun hm => by
+      have absurd : j.val < 0 := (show (k+1)*m = 0 by simp [hm]) ▸ lt
+      exact Nat.not_lt_zero _ absurd)
+    exact Nat.mod_lt _ pos⟩
+
+private def packBlocks {k m : Nat} (xs : Fin (k+1) → Assignment m) :
+    Assignment ((k+1)*m) :=
+  fun p j => xs (blockIndex j) p (blockOffset j)
+
+private theorem packBlocks_read {k m : Nat} (xs : Fin (k+1) → Assignment m)
+    (i : Fin (k+1)) : via (enumBlock i) (packBlocks xs) = xs i := by
+  funext p j
+  have pos : 0 < m := Nat.zero_lt_of_lt j.isLt
+  have hi : blockIndex (enumBlock i j) = i := by
+    apply Fin.ext
+    change (i.val*m+j.val)/m = i.val
+    rw [Nat.add_comm,Nat.mul_comm i.val m,Nat.add_mul_div_left _ _ pos,Nat.div_eq_of_lt j.isLt,Nat.zero_add]
+  have hj : blockOffset (enumBlock i j) = j := by
+    apply Fin.ext
+    change (i.val*m+j.val)%m = j.val
+    rw [Nat.add_comm,Nat.mul_comm i.val m,Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt j.isLt]
+  change xs (blockIndex (enumBlock i j)) p (blockOffset (enumBlock i j)) = xs i p j
+  rw [hi,hj]
+
+private theorem packBlocks_coherent {k m : Nat} (xs : Fin (k+1) → Assignment m)
+    (h : ∀ i, Coherent (xs i)) : Coherent (packBlocks xs) :=
+  fun j => h (blockIndex j) (blockOffset j)
+
+private theorem reverse_head_at {α : Type} (pre tail : List α) (a : α) :
+    (pre++a::tail).reverse[tail.length]? = some a := by
+  rw [List.reverse_append,List.reverse_cons,List.append_assoc]
+  rw [List.getElem?_append_right (by simp),List.length_reverse,Nat.sub_self]
+  rfl
+
+private def declArmArgs (f : Nat) (d : EnumDecl) : Pattern → Option (List (AnnotationTy (Fin d.modes.length)))
+  | .wildcard | .bind => some []
+  | .ctor g tag arity => do
+    let args ← d.constructors[tag]?
+    if g = f ∧ args.length = arity then some args else none
+
+private def mixedGroup (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr))
+    (i : Fin as.length) : List (Ty (Fin ((as.length+1)*d.modes.length)) .producer) :=
+  let item := as.reverse.get ⟨i.val,by simpa only [List.length_reverse] using i.isLt⟩
+  let args := (declArmArgs f d item.1).getD []
+  let view := spliceViews d.modes.get (baseBlock as.length d.modes.length)
+    (enumBlock i.castSucc) (blockPool as.length d.modes.length)
+  args.map (fun a => (a.toTy .producer).subst view)
+
+private def mixedGroups (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr)) :=
+  List.ofFn (mixedGroup f d as)
+
+private def mixedSlots (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr)) :=
+  let view := spliceViews d.modes.get (baseBlock as.length d.modes.length)
+    (baseBlock as.length d.modes.length) (blockPool as.length d.modes.length)
+  ((d.result f).toTy .producer).subst view :: (mixedGroups f d as).flatten
+
+private def mixedRoute (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr))
+    (remaining : Nat) : Pattern → Option ArmSlice
+  | .wildcard => some ⟨0,0⟩
+  | .bind => some ⟨0,1⟩
+  | .ctor g tag arity =>
+    (declArmArgs f d (.ctor g tag arity)).map (fun args =>
+      ⟨1+payloadOffset (mixedGroups f d as) remaining,args.length⟩)
+
+private def mixedTemplate (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr)) : CaseTemplate :=
+  ⟨(as.length+1)*d.modes.length,
+    ((d.result f).toTy .producer).subst
+      (spliceViews d.modes.get (baseBlock as.length d.modes.length)
+        (baseBlock as.length d.modes.length) (blockPool as.length d.modes.length)),
+    mixedSlots f d as,(mixedSlots f d as).map (fun t => .subtype t t),mixedRoute f d as⟩
+
+private theorem mixed_types_valid {f : Nat} {d : EnumDecl} {as : List (Pattern × Expr)}
+    (x : Assignment (mixedTemplate f d as).size) :
+    Rows x (mixedTemplate f d as).rows ↔ ∀ t ∈ (mixedTemplate f d as).types x, t.Valid := by
+  constructor
+  · intro h t mem
+    obtain ⟨u,inSlot,rfl⟩ := List.mem_map.mp mem
+    exact (h (.subtype u u) (List.mem_map_of_mem inSlot)).1
+  · intro h r mem
+    obtain ⟨u,inSlot,rfl⟩ := List.mem_map.mp mem
+    exact subRefl _ (h _ (List.mem_map_of_mem inSlot))
+
+private theorem mixed_group_at {f : Nat} {d : EnumDecl} {as : List (Pattern × Expr)}
+    {i : Nat} {a : Pattern × Expr} {args : List (AnnotationTy (Fin d.modes.length))}
+    (seen : as.reverse[i]? = some a) (get : declArmArgs f d a.1 = some args) :
+    ∃ h : i < as.length, (mixedGroups f d as)[i]? =
+      some (args.map fun a => (a.toTy .producer).subst
+        (spliceViews d.modes.get (baseBlock as.length d.modes.length)
+          (enumBlock (⟨i,h⟩ : Fin as.length).castSucc) (blockPool as.length d.modes.length))) := by
+  obtain ⟨localLt,_⟩ := List.getElem?_eq_some_iff.mp seen
+  have iLt : i < as.length := by simpa only [List.length_reverse] using localLt
+  refine ⟨iLt,?_⟩
+  rw [mixedGroups,List.getElem?_ofFn, dite_eq_left iLt]
+  unfold mixedGroup
+  have item : as.reverse.get ⟨i,by simpa only [List.length_reverse] using iLt⟩ = a :=
+    Option.some.inj ((List.getElem?_eq_getElem _).symm.trans seen)
+  simp only [item,get,Option.getD_some]
+
+private theorem mixed_slice {f : Nat} {d : EnumDecl} {as : List (Pattern × Expr)}
+    {i : Nat} {a : Pattern × Expr} {args : List (AnnotationTy (Fin d.modes.length))}
+    (x : Assignment (mixedTemplate f d as).size)
+    (seen : as.reverse[i]? = some a) (get : declArmArgs f d a.1 = some args) :
+    ∃ h : i < as.length, viewSlots ⟨1+payloadOffset (mixedGroups f d as) i,args.length⟩
+      ((mixedTemplate f d as).types x) = args.map
+        (fun a => (a.toTy .producer).subst
+          (spliceAssignment d.modes.get (baseBlock as.length d.modes.length)
+            (enumBlock (⟨i,h⟩ : Fin as.length).castSucc) (blockPool as.length d.modes.length) x)) := by
+  obtain ⟨h,atBlock⟩ := mixed_group_at seen get
+  refine ⟨h,?_⟩
+  have len : (args.map fun a => (a.toTy .producer).subst
+        (spliceViews d.modes.get (baseBlock as.length d.modes.length)
+          (enumBlock (⟨i,h⟩ : Fin as.length).castSucc) (blockPool as.length d.modes.length))).length =
+      args.length := List.length_map ..
+  have cut := payloadSlice atBlock
+  rw [len] at cut
+  simp only [viewSlots,CaseTemplate.types,mixedTemplate,mixedSlots,List.map_cons]
+  rw [Nat.add_comm 1,List.drop_succ_cons,← List.map_drop,← List.map_take,cut,List.map_map,Function.comp_def]
+  apply List.map_congr_left
+  intro ann _
+  exact Application.subst_comp _ _ _
+
+private theorem mixed_type_input (f : Nat) (d : EnumDecl) (as : List (Pattern × Expr))
+    (x : Assignment (mixedTemplate f d as).size) :
+    (mixedTemplate f d as).input x =
+      plainInput d f (spliceAssignment d.modes.get (baseBlock as.length d.modes.length)
+        (baseBlock as.length d.modes.length) (blockPool as.length d.modes.length) x) :=
+  Application.subst_comp _ _ _
+
+#print axioms packBlocks_read
+#print axioms mixed_slice
+
+
+
+private theorem resultArgs_modeList {n : Nat} (mode : Fin n → Variance)
+    (x : Assignment n) (ks : List (Fin n)) :
+    (resultArgs mode x ks).modes = ks.map mode := by
+  induction ks with
+  | nil => rfl
+  | cons j ks ih =>
+    cases h : mode j <;> simp only [resultArgs,h,TyArgs.modes,ih,List.map_cons]
+
+private theorem mixedCover_exact (E : List EnumDecl) (f : Nat) (d : EnumDecl)
+    (as : List (Pattern × Expr)) (x : Assignment d.modes.length)
+    (lookup : E[f]? = some d) (coverage : nominalCover f d as = true) :
+    CaseCovered E (plainInput d f x) as := by
+  rcases Bool.or_eq_true_iff.mp coverage with deflt | tags
+  · exact .inl (List.any_eq_true.mp deflt)
+  · unfold plainInput
+    rw [result_exposure_spine]
+    refine .inr ⟨f,d,_,rfl,lookup,?_,?_⟩
+    · rw [resultArgs_modeList]
+      apply List.ext_getElem
+      · simp [List.finRange]
+      · intro n valid expected
+        simp only [List.getElem_map,List.getElem_finRange]
+        rfl
+    · intro t within
+      exact List.any_eq_true.mp (List.all_eq_true.mp tags t (List.mem_range.mpr within))
+
+private theorem declArmArgs_ctor {f g tag arity : Nat} {d : EnumDecl}
+    {args : List (AnnotationTy (Fin d.modes.length))}
+    (atArgs : declArmArgs f d (.ctor g tag arity) = some args) :
+    d.constructors[tag]? = some args ∧ g = f ∧ args.length = arity := by
+  unfold declArmArgs at atArgs
+  obtain ⟨xs,atTag,h⟩ := Option.bind_eq_some_iff.mp atArgs
+  split at h
+  next condition =>
+    cases Option.some.inj h
+    exact ⟨atTag,condition.1,condition.2⟩
+  next => contradiction
+
+private theorem mixed_first (f : Nat) (d : EnumDecl) (full : List (Pattern × Expr))
+    (x : Assignment (mixedTemplate f d full).size) :
+    viewSlots ⟨0,1⟩ ((mixedTemplate f d full).types x) = [(mixedTemplate f d full).input x] := by
+  rfl
+
+private theorem block_mem (k m : Nat) (j : Fin k) :
+    enumBlock j.castSucc ∈ baseBlock k m :: blockPool k m :=
+  .tail _ (List.mem_ofFn.mpr ⟨j,rfl⟩)
+
+private theorem mixed_fixed_sound {E : List EnumDecl} {Γ : List Binding}
+    {f : Nat} {d : EnumDecl} {full : List (Pattern × Expr)} {out : MonoTy}
+    (lookup : E[f]? = some d)
+    (x : Assignment (mixedTemplate f d full).size)
+    (coh : Coherent x) (valid : ((mixedTemplate f d full).input x).Valid)
+    (pvalid : ∀ t ∈ (mixedTemplate f d full).types x, t.Valid)
+    (as : List (Pattern × Expr))
+    (tailOf : ∃ pre, full = pre++as)
+    (h : FixedArms E Γ (mixedTemplate f d full).router ((mixedTemplate f d full).types x) out 0 as) :
+    ArmsTyping E Γ ((mixedTemplate f d full).input x) as out := by
+  induction h with
+  | nil => exact .nil
+  | @cons p body tail s found typed rest ih =>
+    obtain ⟨pre,eq⟩ := tailOf
+    have nTail := ih ⟨pre ++ [(p,body)],by rw [List.append_assoc]; exact eq⟩
+    have address : full.reverse[tail.length]? = some (p,body) := by
+      rw [eq]; exact reverse_head_at pre tail _
+    cases p with
+    | wildcard =>
+      have same : s = ⟨0,0⟩ := (Option.some.inj found).symm
+      subst s
+      exact .cons (pattern := .wildcard) (locals := []) rfl typed nTail
+    | bind =>
+      have same : s = ⟨0,1⟩ := (Option.some.inj found).symm
+      subst s
+      rw [mixed_first f d full x] at typed
+      exact .cons (pattern := .bind) (locals := [(mixedTemplate f d full).input x]) rfl typed nTail
+    | ctor g tag arity =>
+      change (declArmArgs f d (.ctor g tag arity)).map _ = some s at found
+      obtain ⟨args,argGet,rfl⟩ := Option.map_eq_some_iff.mp found
+      obtain ⟨atTag,same,len⟩ := declArmArgs_ctor argGet
+      subst g
+      obtain ⟨jLt,vs⟩ := mixed_slice x address argGet
+      let j : Fin full.length := ⟨tail.length,jLt⟩
+      let base := baseBlock full.length d.modes.length
+      let pool := blockPool full.length d.modes.length
+      let own := spliceAssignment d.modes.get base (enumBlock j.castSucc) pool x
+      let ref := spliceAssignment d.modes.get base base pool x
+      have cx := splice_coherent d.modes.get base base pool x coh (.head _)
+      have cy := splice_coherent d.modes.get base (enumBlock j.castSucc) pool x coh (block_mem _ _ j)
+      have sameResult : plainInput d f own = plainInput d f ref := by
+        unfold plainInput
+        rw [result_exposure_spine,result_exposure_spine]
+        exact congrArg (Ty.tycon f) (splice_result _ _ _ _ _ _)
+      have exposes : ((mixedTemplate f d full).input x).Exposes (plainInput d f own) := by
+        rw [mixed_type_input] at valid ⊢
+        rw [sameResult]
+        exact result_exposes_itself d f ref cx valid
+      let locals := args.map fun a => (a.toTy .producer).subst own
+      have good : ∀ t ∈ locals, t.Valid := by
+        intro t hit
+        apply pvalid
+        have hv := List.mem_of_mem_take (l := (((mixedTemplate f d full).types x).drop
+          (1+payloadOffset (mixedGroups f d full) tail.length))) (show t ∈
+            viewSlots ⟨1+payloadOffset (mixedGroups f d full) tail.length,args.length⟩
+              ((mixedTemplate f d full).types x) by rw [vs]; exact hit)
+        exact List.mem_of_mem_drop hv
+      have b : PayloadBinds E ((mixedTemplate f d full).input x) (.ctor f tag arity) locals :=
+        ⟨d,lookup,args,atTag,len,own,cy,exposes,rfl,good⟩
+      simp only [Nat.add_zero,vs] at typed
+      exact .cons (pattern := .ctor f tag arity) (locals := locals) b typed nTail
+
+private theorem memberArm {E : List EnumDecl} {Γ : List Binding} {inp out : MonoTy}
+    {as : List (Pattern × Expr)} (h : ArmsTyping E Γ inp as out)
+    (p : Pattern) (e : Expr) (seen : (p,e) ∈ as) :
+    ∃ locals, PayloadBinds E inp p locals ∧ LocalTyping E (locals.map Binding.mono ++ Γ) e out := by
+  induction as with
+  | nil => cases seen
+  | cons arm rest ih =>
+    obtain ⟨q,b⟩ := arm
+    cases h
+    case cons binds typed tail =>
+      rcases List.mem_cons.mp seen with eq | other
+      · obtain ⟨a,b⟩ := Prod.mk.inj eq
+        subst p
+        subst e
+        cases q <;> exact ⟨_,binds,typed⟩
+      · exact ih tail other
+
+private def WitnessBody (E : List EnumDecl) (Γ : List Binding) (f : Nat) (d : EnumDecl)
+    (inp out : MonoTy) (x : Assignment d.modes.length) (a : Pattern × Expr) : Prop :=
+  match a.1 with
+  | .wildcard => LocalTyping E Γ a.2 out
+  | .bind => LocalTyping E (.mono inp::Γ) a.2 out
+  | .ctor g tag arity =>
+    g = f ∧ ∃ args, d.constructors[tag]? = some args ∧ args.length = arity ∧
+      (∀ t ∈ args.map (fun arg => (arg.toTy .producer).subst x), t.Valid) ∧
+      LocalTyping E ((args.map (fun arg => (arg.toTy .producer).subst x)).map Binding.mono ++ Γ) a.2 out
+
+private theorem choose_arm_views {E : List EnumDecl} {Γ : List Binding} {f : Nat} {d : EnumDecl}
+    {as : List (Pattern × Expr)} {inp out : MonoTy}
+    (lookup : E[f]? = some d) (ref : Assignment d.modes.length)
+    (cr : Coherent ref) (opened : inp.Exposes (plainInput d f ref))
+    (typed : ArmsTyping E Γ inp as out) (a : Pattern × Expr) (mem : a ∈ as) :
+    ∃ own : Assignment d.modes.length, Coherent own ∧ inp.Exposes (plainInput d f own) ∧
+      WitnessBody E Γ f d inp out own a := by
+  obtain ⟨pat,e⟩ := a
+  obtain ⟨locs,b,t⟩ := memberArm typed pat e mem
+  cases pat with
+  | wildcard =>
+    have h : locs = [] := b
+    subst locs
+    exact ⟨ref,cr,opened,t⟩
+  | bind =>
+    have h : locs = [inp] := b
+    subst locs
+    exact ⟨ref,cr,opened,t⟩
+  | ctor g tag arity =>
+    obtain ⟨decl,hD,args,hT,len,y,cy,op,eq,hv⟩ := b
+    have same := exposed_family_unique d decl f g ref y opened op
+    subst g
+    have declSame := Option.some.inj (hD.symm.trans lookup)
+    subst decl
+    rw [eq] at hv t
+    exact ⟨y,cy,op,rfl,args,hT,len,hv,t⟩
+
+#print axioms mixed_fixed_sound
+#print axioms choose_arm_views
+
+private def indexedArm (as : List (Pattern × Expr)) (j : Fin as.length) : Pattern × Expr :=
+  as.reverse.get ⟨j.val, by simpa only [List.length_reverse] using j.isLt⟩
+
+private theorem indexedArm_seen (as : List (Pattern × Expr)) (j : Fin as.length) :
+    as.reverse[j.val]? = some (indexedArm as j) :=
+  List.getElem?_eq_getElem _
+
+private theorem indexedArm_in (as : List (Pattern × Expr)) (j : Fin as.length) :
+    indexedArm as j ∈ as :=
+  List.mem_reverse.mp (List.get_mem _ _)
+
+private def blockChoices {k n : Nat} (ref : Assignment n) (ys : Fin k → Assignment n) :
+    Fin (k+1) → Assignment n :=
+  fun i => if h : i.val < k then ys ⟨i.val,h⟩ else ref
+
+private theorem blockChoices_base {k n : Nat} (ref : Assignment n) (ys : Fin k → Assignment n) :
+    blockChoices ref ys (Fin.last k) = ref := by
+  simp [blockChoices]
+
+private theorem blockChoices_arm {k n : Nat} (ref : Assignment n) (ys : Fin k → Assignment n)
+    (j : Fin k) : blockChoices ref ys j.castSucc = ys j := by
+  simp [blockChoices,j.isLt]
+
+private theorem agreement_pack {k : Nat} {d : EnumDecl} {f : Nat} {inp : MonoTy}
+    (ref : Assignment d.modes.length) (ys : Fin k → Assignment d.modes.length)
+    (cr : Coherent ref) (r : inp.Exposes (plainInput d f ref))
+    (all : ∀ j, Coherent (ys j) ∧ inp.Exposes (plainInput d f (ys j))) :
+    let x := packBlocks (blockChoices ref ys)
+    ∀ emb ∈ baseBlock k d.modes.length :: blockPool k d.modes.length, ∀ j,
+      ModeAgreement (via (baseBlock k d.modes.length) x) (via emb x) (d.modes.get j) j := by
+  let choices := blockChoices ref ys
+  let x := packBlocks choices
+  have base : via (baseBlock k d.modes.length) x = ref :=
+    (packBlocks_read _ _).trans (blockChoices_base _ _)
+  change ∀ emb ∈ baseBlock k d.modes.length :: blockPool k d.modes.length, ∀ j,
+    ModeAgreement (via (baseBlock k d.modes.length) x) (via emb x) (d.modes.get j) j
+  intro emb mem j
+  change ModeAgreement (via (baseBlock k d.modes.length) x) (via emb x) (d.modes.get j) j
+  rw [base]
+  rcases List.mem_cons.mp mem with eq | other
+  · subst emb
+    rw [base]
+    exact declaration_openings_agree d f ref ref inp cr cr r r j
+  · obtain ⟨arm,rfl⟩ := List.mem_ofFn.mp other
+    have own : via (enumBlock arm.castSucc) x = ys arm :=
+      (packBlocks_read _ _).trans (blockChoices_arm _ _ arm)
+    rw [own]
+    exact declaration_openings_agree d f ref (ys arm) inp cr (all arm).1 r (all arm).2 j
+
+private theorem mixed_fixed_complete {E : List EnumDecl} {Γ : List Binding}
+    {f : Nat} {d : EnumDecl} {full : List (Pattern × Expr)} {inp out : MonoTy}
+    (ref : Assignment d.modes.length) (ys : Fin full.length → Assignment d.modes.length)
+    (typed : ∀ j, WitnessBody E Γ f d inp out (ys j) (indexedArm full j))
+    (x : Assignment (mixedTemplate f d full).size)
+    (packed : x = packBlocks (blockChoices ref ys))
+    (coh : Coherent x)
+    (agree : ∀ emb ∈ baseBlock full.length d.modes.length :: blockPool full.length d.modes.length, ∀ j,
+        ModeAgreement (via (baseBlock full.length d.modes.length) x) (via emb x) (d.modes.get j) j)
+    (sub : Subtype ((mixedTemplate f d full).input x) inp)
+    (as : List (Pattern × Expr))
+    (tailOf : ∃ pre, full = pre++as)
+    (h : AllRouted (mixedTemplate f d full).router as) :
+    FixedArms E Γ (mixedTemplate f d full).router ((mixedTemplate f d full).types x) out 0 as := by
+  induction as with
+  | nil => exact .nil
+  | cons a tail ih =>
+    obtain ⟨p,body⟩ := a
+    obtain ⟨pre,eq⟩ := tailOf
+    have nTail := ih ⟨pre++[(p,body)], by rw [List.append_assoc]; exact eq⟩ h.2
+    obtain ⟨s,found,inside⟩ := h.1
+    have addr : full.reverse[tail.length]? = some (p,body) := by rw [eq]; exact reverse_head_at pre tail _
+    obtain ⟨localLt,_⟩ := List.getElem?_eq_some_iff.mp addr
+    have jLt : tail.length < full.length := by simpa only [List.length_reverse] using localLt
+    let j : Fin full.length := ⟨tail.length,jLt⟩
+    have item : indexedArm full j = (p,body) :=
+      Option.some.inj ((indexedArm_seen full j).symm.trans addr)
+    have localWitness := typed j
+    rw [item] at localWitness
+    cases p with
+    | wildcard =>
+      have same : s = ⟨0,0⟩ := (Option.some.inj found).symm
+      subst s
+      exact .cons found localWitness nTail
+    | bind =>
+      have same : s = ⟨0,1⟩ := (Option.some.inj found).symm
+      subst s
+      apply FixedArms.cons found _ nTail
+      rw [mixed_first f d full x]
+      exact transport_context localWitness _ (.cons (.strengthen sub) (lift_context_refl Γ))
+    | ctor g tag arity =>
+      change (declArmArgs f d (.ctor g tag arity)).map _ = some s at found
+      obtain ⟨args,got,rfl⟩ := Option.map_eq_some_iff.mp found
+      have ⟨argAt,family,len⟩ := declArmArgs_ctor got
+      obtain ⟨same,oldArgs,atTag,oldLen,oldOK,oldBody⟩ := localWitness
+      have eqArgs := Option.some.inj (atTag.symm.trans argAt)
+      subst oldArgs
+      obtain ⟨jLt',slice⟩ := mixed_slice x addr got
+      let base := baseBlock full.length d.modes.length
+      let e := enumBlock (m := d.modes.length) j.castSucc
+      let pool := blockPool full.length d.modes.length
+      let new := spliceAssignment d.modes.get base e pool x
+      have cx := splice_coherent d.modes.get base e pool x coh (block_mem _ _ j)
+      have own : via e x = ys j := by
+        rw [packed]
+        exact (packBlocks_read _ _).trans (blockChoices_arm _ _ j)
+      have obs := splice_keeps_payload_observations d.modes.get base e pool x agree (block_mem _ _ j)
+      change ∀ p i, DeferredCase.SameObservations (new p i) (via e x p i) at obs
+      rw [own] at obs
+      have compatible (a : AnnotationTy (Fin d.modes.length)) (ha : a ∈ args) :
+          Subtype ((a.toTy .producer).subst new) ((a.toTy .producer).subst (ys j)) := by
+        have old := oldOK _ (List.mem_map_of_mem ha)
+        have safe := substituted_valid_if_same_observations (ys j) new cx
+          (fun p i c n q => (obs p i c n q).symm) (a.toTy .producer) old
+        exact sub_of_sameObs safe old (DeferredCase.subst_preserves_observation_agreement _ _ obs _)
+      apply FixedArms.cons (by change (declArmArgs f d (.ctor g tag arity)).map _ = _; rw [got]; rfl)
+        _ nTail
+      simp only [Nat.add_zero,slice]
+      simpa only [List.map_map,Function.comp_def] using
+        transport_context (by simpa only [List.map_map,Function.comp_def] using oldBody) _
+          (lift_mono_payloads args
+            (fun a => (a.toTy .producer).subst (ys j))
+            (fun a => (a.toTy .producer).subst new) compatible Γ)
+
+private theorem packed_payloads_valid {E : List EnumDecl} {Γ : List Binding}
+    {f : Nat} {d : EnumDecl} {as : List (Pattern × Expr)} {inp out : MonoTy}
+    (ref : Assignment d.modes.length) (ys : Fin as.length → Assignment d.modes.length)
+    (typed : ∀ j, WitnessBody E Γ f d inp out (ys j) (indexedArm as j))
+    (x : Assignment (mixedTemplate f d as).size)
+    (packed : x = packBlocks (blockChoices ref ys))
+    (coh : Coherent x)
+    (agree : ∀ emb ∈ baseBlock as.length d.modes.length :: blockPool as.length d.modes.length, ∀ j,
+        ModeAgreement (via (baseBlock as.length d.modes.length) x) (via emb x) (d.modes.get j) j)
+    (vr : ((mixedTemplate f d as).input x).Valid) :
+    ∀ t ∈ (mixedTemplate f d as).types x, t.Valid := by
+  intro t hit
+  simp only [CaseTemplate.types,mixedTemplate,mixedSlots,List.map_cons] at hit
+  rcases List.mem_cons.mp hit with eq | other
+  · subst t
+    exact vr
+  · obtain ⟨expr,inFlat,rfl⟩ := List.mem_map.mp other
+    obtain ⟨group,whereGroup,inside⟩ := List.mem_flatten.mp inFlat
+    obtain ⟨j,rfl⟩ := List.mem_ofFn.mp whereGroup
+    let base := baseBlock as.length d.modes.length
+    let e := enumBlock (m := d.modes.length) j.castSucc
+    let pool := blockPool as.length d.modes.length
+    let new := spliceAssignment d.modes.get base e pool x
+    have cx := splice_coherent d.modes.get base e pool x coh (block_mem _ _ j)
+    have own : via e x = ys j := by
+      rw [packed]
+      exact (packBlocks_read _ _).trans (blockChoices_arm _ _ j)
+    have obs := splice_keeps_payload_observations d.modes.get base e pool x agree (block_mem _ _ j)
+    change ∀ p i, DeferredCase.SameObservations (new p i) (via e x p i) at obs
+    rw [own] at obs
+    let arm := indexedArm as j
+    have typedAt : WitnessBody E Γ f d inp out (ys j) arm := typed j
+    change expr ∈ ((declArmArgs f d arm.1).getD []).map (fun a =>
+      (a.toTy .producer).subst (spliceViews d.modes.get base e pool)) at inside
+    obtain ⟨a,ha,rfl⟩ := List.mem_map.mp inside
+    have sourceValid : ((a.toTy .producer).subst (ys j)).Valid := by
+      obtain ⟨p,b⟩ := arm
+      cases p with
+      | wildcard | bind => cases ha
+      | ctor g tag arity =>
+        obtain ⟨same,args,h,len,hv,body⟩ := typedAt
+        subst g
+        have get : declArmArgs f d (.ctor f tag arity) = some args := by
+          simp [declArmArgs,h,len]
+        change a ∈ (declArmArgs f d (.ctor f tag arity)).getD [] at ha
+        rw [get] at ha
+        exact hv _ (List.mem_map_of_mem ha)
+    have compose := Application.subst_comp
+      (spliceViews d.modes.get base e pool) x (a.toTy .producer)
+    rw [compose]
+    exact substituted_valid_if_same_observations (ys j) new cx (fun p i c n q => (obs p i c n q).symm) (a.toTy .producer) sourceValid
+
+private theorem mixed_nominal_template_exact (E : List EnumDecl) (f : Nat) (d : EnumDecl)
+    (as : List (Pattern × Expr))
+    (lookup : E[f]? = some d)
+    (selected : SelectedFamily f as) (coverage : nominalCover f d as = true)
+    (route : AllRouted (mixedTemplate f d as).router as) :
+    TemplateExact E (mixedTemplate f d as) as := by
+  constructor
+  · intro x cx rows valid
+    have safe := (mixed_types_valid x).mp rows
+    refine ⟨safe,?_,?_⟩
+    · rw [mixed_type_input f d as x]
+      exact mixedCover_exact E f d as _ lookup coverage
+    · intro Γ out tv
+      exact mixed_fixed_sound lookup x cx valid safe as ⟨[],rfl⟩ tv
+  · intro Γ inp out valid covered typed
+    obtain ⟨ref,cr,opened⟩ := selected_opens lookup selected typed
+    have per (j : Fin as.length) := choose_arm_views lookup ref cr opened typed
+      (indexedArm as j) (indexedArm_in as j)
+    let ys := fun j => Classical.choose (per j)
+    have witnesses (j : Fin as.length) := Classical.choose_spec (per j)
+    let x : Assignment (mixedTemplate f d as).size := packBlocks (blockChoices ref ys)
+    have coherent : Coherent x := packBlocks_coherent _ (fun j => by
+      by_cases h : j.val < as.length
+      · have z : Coherent (ys ⟨j.val,h⟩) := (witnesses _).1
+        simpa only [blockChoices,dite_eq_left h] using z
+      · simp only [blockChoices,dite_eq_right h]; exact cr)
+    have agree := agreement_pack ref ys cr opened (fun j => ⟨(witnesses j).1,(witnesses j).2.1⟩)
+    let base := baseBlock as.length d.modes.length
+    let pool := blockPool as.length d.modes.length
+    let new := spliceAssignment d.modes.get base base pool x
+    have cy := splice_coherent d.modes.get base base pool x coherent (.head _)
+    have hb : via base x = ref := (packBlocks_read _ _).trans (blockChoices_base _ _)
+    have ob := splice_keeps_payload_observations d.modes.get base base pool x agree (.head _)
+    change ∀ p j, DeferredCase.SameObservations (new p j) (via base x p j) at ob
+    rw [hb] at ob
+    have old := remove_exposed_interval_wrappers d f ref inp cr opened
+    have safe := substituted_valid_if_same_observations ref new cy
+      (fun p j c n q => (ob p j c n q).symm) ((d.result f).toTy .producer) old.1.2.1
+    have obs := DeferredCase.subst_preserves_observation_agreement new ref ob ((d.result f).toTy .producer)
+    have left : Subtype inp ((mixedTemplate f d as).input x) := by
+      rw [mixed_type_input f d as x]
+      exact subTrans old.1
+        (sub_of_sameObs old.1.2.1 safe (fun c n q => (obs c n q).symm))
+    have right : Subtype ((mixedTemplate f d as).input x) inp := by
+      rw [mixed_type_input f d as x]
+      exact subTrans (sub_of_sameObs safe old.1.2.1 obs) old.2
+    have bodies (j) : WitnessBody E Γ f d inp out (ys j) (indexedArm as j) := (witnesses j).2.2
+    have vs := packed_payloads_valid ref ys bodies x rfl coherent agree left.2.1
+    exact ⟨x,coherent,(mixed_types_valid x).mpr vs,left,vs,
+      mixed_fixed_complete ref ys bodies x rfl coherent agree right as ⟨[],rfl⟩ route⟩
+
+#print axioms mixed_fixed_complete
+#print axioms packed_payloads_valid
+#print axioms mixed_nominal_template_exact
+
+
+
+/-- Choose the layout from the written patterns and the declaration. The
+scrutinee can be any subexpression accepted by the same structural fold. -/
+private def compileCaseTemplate (E : List EnumDecl) (arms : List (Pattern × Expr)) : Option CaseTemplate :=
+  match familyInArms arms with
+  | none => some plainCaseTemplate
+  | some f => do
+    let d ← E[f]?
+    if nominalCover f d arms then some (mixedTemplate f d arms) else none
+
+private theorem compiled_template_exact (E : List EnumDecl) (arms : List (Pattern × Expr))
+    {h : CaseTemplate} (plan : compileCaseTemplate E arms = some h)
+    (notEmpty : arms ≠ []) (route : AllRouted h.router arms) : TemplateExact E h arms := by
+  cases found : familyInArms arms with
+  | none =>
+    have eq : plainCaseTemplate = h := Option.some.inj (by simpa [compileCaseTemplate,found] using plan)
+    cases eq
+    exact plain_template_exact E route notEmpty
+  | some f =>
+    have selected := familyInArms_some found
+    cases dl : E[f]? with
+    | none => simp [compileCaseTemplate,found,dl] at plan
+    | some d =>
+      have form : compileCaseTemplate E arms =
+          (if nominalCover f d arms then some (mixedTemplate f d arms) else none) := by
+        simp only [compileCaseTemplate,found]
+        change (E[f]?).bind _ = _
+        rw [dl,Option.bind_some]
+      cases covered : nominalCover f d arms with
+      | false => rw [form,covered] at plan; cases plan
+      | true =>
+        rw [form,covered] at plan
+        have eq : mixedTemplate f d arms = h := Option.some.inj plan
+        cases eq
+        exact mixed_nominal_template_exact E f d arms dl selected covered route
+
+
+mutual
+  /-- The sole extended emitter: lookups already contain E/K packets.  Let
+  recurses into each syntactic child once, even with many value reads; replaying
+  a captured packet does not recurse into an expression outside the syntax. -/
+  private def linked (env : Env) (frames : List PacketPair) (e : Expr) : Option PacketPair :=
+    match e with
+    | .var i => frames[i]?
+    | .lit z => some (resultPair (linkLit z))
+    | .ctor f k => do
+      let decl ← env.enums[f]?
+      let payload ← decl.constructors[k]?
+      pure (resultPair (linkSig (decl.signature f payload)))
+    | .lam body => do
+      let r ← linked env (paramFrame :: frames.map (offsetPair 1 0)) body
+      pure (resultPair (linkAbstract r.1))
+    | .app fn arg => do
+      let f ← linked env frames fn
+      let a ← linked env frames arg
+      pure (resultPair (linkApp f.1 (linkFill a.2)))
+    | .field body key => do
+      let r ← linked env frames body
+      pure (linkField r.1 key,linkFieldPlan r.2 key)
+    | .letE rhs body => do
+      let r ← linked env frames rhs
+      let b ← linked env (nextFrames rhs.isValue r frames) body
+      pure (linkLetE rhs.isValue r.1 b.1,linkLetK rhs.isValue r.1 b.2)
+    | .record fs => do
+      let r ← linkedFields env frames fs
+      pure (resultPair (linkRecord r))
+    | .caseE source arms => do
+      let h ← compileCaseTemplate env.enums arms
+      let r ← linked env frames source
+      let a ← linkedArms env h.router frames arms
+      pure (resultPair (closeRouted r.1 a h))
+  termination_by structural e
+
+  private def linkedFields (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr)) :
+      Option LFields :=
+    match fs with
+    | [] => some linkEmpty
+    | (key,e)::rest => do
+      let head ← linked env frames e
+      let tail ← linkedFields env frames rest
+      pure (linkCons key head.1 tail)
+  termination_by structural fs
+
+  private def linkedArms (env : Env) (router : ArmRouter) (frames : List PacketPair)
+      (arms : List (Pattern × Expr)) : Option LResult :=
+    match arms with
+    | [] => none
+    | (pat,body)::tail => do
+      let s ← router.route tail.length pat
+      if s.start+s.width ≤ router.slots then
+        let b ← linked env (payloadFrames s.width frames) body
+        let head := routeArm s router.slots b.1
+        match tail with
+        | [] => pure head
+        | _::_ => (linkedArms env router frames tail).map (armJoin head)
+      else none
+  termination_by structural arms
+end
+
+mutual
+  private theorem linked_exact (env : Env) (frames : List PacketPair) (e : Expr)
+      {Γ : World} (fit : FrameFits env.enums Γ frames)
+      {p : PacketPair} (r : linked env frames e = some p) : DualExact env.enums Γ e p := by
+    cases e with
+    | var j => exact fit j p r
+    | lit z =>
+      cases Option.some.inj r
+      have a := linkLit_exact env.enums Γ z
+      exact ⟨a,linkProducer_exact a (fun _ _ => literal_recover _ _ _)⟩
+    | ctor f k =>
+      cases got : env.enums[f]? with
+      | none => simp [linked,got] at r
+      | some decl =>
+        cases atTag : decl.constructors[k]? with
+        | none => simp [linked,got,atTag] at r
+        | some args =>
+          have eq : resultPair (linkSig (decl.signature f args)) = p :=
+            Option.some.inj (by simpa [linked,got,atTag] using r)
+          cases eq
+          have a := linkCtor_exact (Γ := Γ) f k decl args got atTag
+          exact ⟨a,linkProducer_exact a (fun _ _ => constructor_recover _ _ _ _)⟩
+    | lam body =>
+      cases h : linked env (paramFrame::frames.map (offsetPair 1 0)) body with
+      | none => simp [linked,h] at r
+      | some b =>
+        have eq : resultPair (linkAbstract b.1) = p := Option.some.inj (by simpa [linked,h] using r)
+        cases eq
+        have exactBody := linked_exact env _ body (frameLambda fit) h
+        have a := linkAbstract_exact exactBody.1
+        exact ⟨a,linkProducer_exact a (fun _ _ => lambda_recover _ _ _)⟩
+    | app fn arg =>
+      cases h : linked env frames fn with
+      | none => simp [linked,h] at r
+      | some f =>
+        cases j : linked env frames arg with
+        | none => simp [linked,h,j] at r
+        | some a =>
+          have eq : resultPair (linkApp f.1 (linkFill a.2)) = p :=
+            Option.some.inj (by simpa [linked,h,j] using r)
+          cases eq
+          have left := linked_exact env frames fn fit h
+          have right := linked_exact env frames arg fit j
+          have got := linkApp_exact left.1 (linkFill_exact right.2)
+          exact ⟨got,linkProducer_exact got (fun _ _ => application_recover _ _ _ _)⟩
+    | field src key =>
+      cases h : linked env frames src with
+      | none => simp [linked,h] at r
+      | some a =>
+        have eq : (linkField a.1 key,linkFieldPlan a.2 key) = p :=
+          Option.some.inj (by simpa [linked,h] using r)
+        cases eq
+        have q := linked_exact env frames src fit h
+        exact ⟨linkField_exact key q.1,linkFieldPlan_exact key q.2⟩
+    | letE rhs body =>
+      cases h : linked env frames rhs with
+      | none => simp [linked,h] at r
+      | some a =>
+        cases j : linked env (nextFrames rhs.isValue a frames) body with
+        | none => simp [linked,h,j] at r
+        | some b =>
+          have eq : (linkLetE rhs.isValue a.1 b.1,linkLetK rhs.isValue a.1 b.2) = p :=
+            Option.some.inj (by simpa [linked,h,j] using r)
+          cases eq
+          have left := linked_exact env frames rhs fit h
+          have right := linked_exact env _ body (nextFrames_fits fit left) j
+          exact ⟨linkLetE_exact left.1 right.1,linkLetK_exact left.1 right.2⟩
+    | record fs =>
+      cases h : linkedFields env frames fs with
+      | none => simp [linked,h] at r
+      | some a =>
+        have eq : resultPair (linkRecord a) = p := Option.some.inj (by simpa [linked,h] using r)
+        cases eq
+        have q := linkedFields_exact env frames fs fit h
+        have a := linkRecord_exact q
+        exact ⟨a,linkProducer_exact a (fun _ _ => record_recover _ _ _)⟩
+    | caseE src arms =>
+      cases h : compileCaseTemplate env.enums arms with
+      | none => simp [linked,h] at r
+      | some template =>
+        cases j : linked env frames src with
+        | none => simp [linked,h,j] at r
+        | some q =>
+          cases k : linkedArms env template.router frames arms with
+          | none => simp [linked,h,j,k] at r
+          | some a =>
+            have eq : resultPair (closeRouted q.1 a template) = p :=
+              Option.some.inj (by simpa [linked,h,j,k] using r)
+            cases eq
+            have compiled := linked_exact env frames src fit j
+            obtain ⟨vs,good,nonEmpty⟩ := linkedArms_exact env template.router frames arms fit k
+            have checked := compiled_template_exact env.enums arms h nonEmpty good
+            have valid := closeRouted_exact compiled.1 vs checked nonEmpty
+            exact ⟨valid,linkProducer_exact valid (fun _ _ => case_recover _ _ _ _)⟩
+  termination_by structural e
+
+  private theorem linkedFields_exact (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr))
+      {Γ : World} (fit : FrameFits env.enums Γ frames)
+      {r : LFields} (hit : linkedFields env frames fs = some r) :
+      FExact env.enums Γ fs r := by
+    cases fs with
+    | nil =>
+      cases Option.some.inj hit
+      exact linkEmpty_exact _ _
+    | cons tagged tail =>
+      obtain ⟨k,head⟩ := tagged
+      cases a : linked env frames head with
+      | none => simp [linkedFields,a] at hit
+      | some x =>
+        cases b : linkedFields env frames tail with
+        | none => simp [linkedFields,a,b] at hit
+        | some y =>
+          have eq : linkCons k x.1 y = r := Option.some.inj (by simpa [linkedFields,a,b] using hit)
+          cases eq
+          exact linkCons_exact k (linked_exact env frames head fit a).1
+            (linkedFields_exact env frames tail fit b)
+  termination_by structural fs
+
+  private theorem linkedArms_exact (env : Env) (router : ArmRouter) (frames : List PacketPair)
+      (arms : List (Pattern × Expr)) {Γ : World}
+      (fit : FrameFits env.enums Γ frames) {r : LResult}
+      (hit : linkedArms env router frames arms = some r) :
+      FitsArmExact env.enums Γ router 0 arms r ∧ AllRouted router arms ∧ arms ≠ [] := by
+    cases arms with
+    | nil => simp [linkedArms] at hit
+    | cons hd tail =>
+      obtain ⟨pat,body⟩ := hd
+      cases look : router.route tail.length pat with
+      | none => simp [linkedArms,look] at hit
+      | some s =>
+        by_cases bound : s.start+s.width ≤ router.slots
+        · cases b : linked env (payloadFrames s.width frames) body with
+          | none => simp [linkedArms,look,bound,b] at hit
+          | some q =>
+            have bh := linked_exact env _ body (payloadFrames_fits fit s.width) b
+            have head := fitSingle_arms look bound bh.1
+            rw [linkedArms,look] at hit
+            change (if s.start+s.width ≤ router.slots then
+              (linked env (payloadFrames s.width frames) body).bind (fun w =>
+                match tail with
+                | [] => some (routeArm s router.slots w.1)
+                | _::_ => (linkedArms env router frames tail).map
+                    (armJoin (routeArm s router.slots w.1))) else none) = some r at hit
+            rw [ite_eq_left bound,b,Option.bind_some] at hit
+            cases tail with
+            | nil =>
+              have eq : routeArm s router.slots q.1 = r := Option.some.inj hit
+              cases eq
+              exact ⟨head,AllRouted.cons look bound trivial,by simp⟩
+            | cons tailHead tailRest =>
+              change (linkedArms env router frames (tailHead::tailRest)).map
+                (armJoin (routeArm s router.slots q.1)) = some r at hit
+              cases a : linkedArms env router frames (tailHead::tailRest) with
+              | none => simp [a] at hit
+              | some rest =>
+                have eq : armJoin (routeArm s router.slots q.1) rest = r :=
+                  Option.some.inj (by simpa [a] using hit)
+                cases eq
+                obtain ⟨g,route,_⟩ := linkedArms_exact env router frames (tailHead::tailRest) fit a
+                exact ⟨fitJoin_arms head g,AllRouted.cons look bound route,by simp⟩
+        · simp [linkedArms,look,bound] at hit
+  termination_by structural arms
+end
+
+private def closedPacket (p : LResult) : Option Scheme :=
+  match p.1.demands,p.2 with
+  | [],[] => some p.1.packet
+  | _,_ => none
+
+/-- Structural emission including both kinds of let, before deciding whether
+the finite scheme has an instance. A still-open frame cannot escape. -/
+def emitLexical (env : Env) (e : Expr) : Option Scheme := do
+  let p ← linked env (rootFrames env) e
+  closedPacket p.1
+
+theorem emitLexical_exact (env : Env) (e : Expr) (s : Scheme)
+    (emits : emitLexical env e = some s) (t : MonoTy) :
+    Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t := by
+  cases got : linked env (rootFrames env) e with
+  | none => simp [emitLexical,got] at emits
+  | some a =>
+    have closed : closedPacket a.1 = some s := by simpa [emitLexical,got] using emits
+    cases n : a.1.1.demands <;> cases z : a.1.2 <;> simp [closedPacket,n,z] at closed
+    subst s
+    have h := (linked_exact env _ e (rootFrames_fits env) got).1
+    have iv : ValidWorld (rootWorld env) [] [] :=
+      ⟨(fun _ h => (List.not_mem_nil h).elim),(fun _ h => (List.not_mem_nil h).elim),rfl,rfl⟩
+    constructor
+    · intro typed
+      obtain ⟨x,c,rows,_,_,lower⟩ := h.2 [] [] t iv typed
+      exact ⟨_,instance_write _ x c rows lower.1,lower⟩
+    · rintro ⟨u,inst,below⟩
+      obtain ⟨x,c,rows,valid,rfl⟩ := instance_read _ inst
+      exact .subsume (h.1 [] [] x iv c rows valid (fun _ => by rw [n]; trivial)
+        (by rw [z]; exact shares_nil _ _)) below
+
+#print axioms emitLexical
+#print axioms emitLexical_exact
+
+
+
+private def ShareScope {n : Nat} (m : Nat) (xs : Shares n) : Prop :=
+  ∀ a ∈ xs, a.1 < m
+
+private abbrev EScope (d m : Nat) (a : LResult) :=
+  NeedScope d a.1.demands ∧ ShareScope m a.2
+private abbrev KScope (d m : Nat) (a : LPlan) :=
+  PlanScope d a.1 ∧ ShareScope m a.2
+private abbrev CScope (d m : Nat) (a : LChecked) :=
+  NeedScope d a.1.needs ∧ ShareScope m a.2
+private abbrev FScope (d m : Nat) (a : LFields) :=
+  NeedScope d a.1.needs ∧ ShareScope m a.2
+private abbrev PairScope (d m : Nat) (a : PacketPair) :=
+  EScope d m a.1 ∧ KScope d m a.2
+private abbrev FrameScope (d m : Nat) (xs : List PacketPair) :=
+  ∀ a ∈ xs, PairScope d m a
+
+private theorem shareScope_nil {n m : Nat} : ShareScope m ([] : Shares n) :=
+  fun _ h => (List.not_mem_nil h).elim
+
+private theorem shareScope_rename {n o m : Nat} {xs : Shares n} (f : Fin n → Fin o)
+    (h : ShareScope m xs) : ShareScope m (renameShares f xs) := by
+  intro x mem
+  obtain ⟨y,b,rfl⟩ := List.mem_map.mp mem
+  exact h y b
+
+private theorem sharesScope_append {n m : Nat} {a b : Shares n} (A : ShareScope m a)
+    (B : ShareScope m b) : ShareScope m (a++b) :=
+  fun t here => (List.mem_append.mp here).elim (A t) (B t)
+
+private theorem linkFill_bounds {d m : Nat} {r : LPlan} (h : KScope d m r) :
+    CScope d m (linkFill r) := ⟨fillPlan_scope h.1,shareScope_rename _ h.2⟩
+
+private theorem resultPair_bounds {d m : Nat} {r : LResult} (h : EScope d m r) :
+    PairScope d m (resultPair r) := ⟨h,producerPlan_scope h.1,h.2⟩
+
+private theorem linkApp_bounds {d m : Nat} {f : LResult} {a : LChecked}
+    (h : EScope d m f) (k : CScope d m a) :
+    EScope d m (linkApp f a) :=
+  ⟨scope_mem_app (scope_rename d _ _ h.1) (scope_rename d _ _ k.1),
+    sharesScope_append (shareScope_rename _ h.2) (shareScope_rename _ k.2)⟩
+
+private theorem linkCons_bounds {d m : Nat} {f : LResult} {a : LFields}
+    (key : Nat) (h : EScope d m f) (k : FScope d m a) :
+    FScope d m (linkCons key f a) :=
+  ⟨scope_mem_app (scope_rename d _ _ h.1) (scope_rename d _ _ k.1),
+    sharesScope_append (shareScope_rename _ h.2) (shareScope_rename _ k.2)⟩
+
+private theorem freshLinks_bounds {n o m : Nat} {z : Shares n} (f : Fin n → Fin o) (keep : Bool)
+    (h : ShareScope (if keep then m else m+1) z) : ShareScope m (freshLinks keep f z) := by
+  cases keep with
+  | true => exact shareScope_rename f h
+  | false =>
+    intro x mem
+    obtain ⟨⟨j,k⟩,hit,eq⟩ := List.mem_filterMap.mp mem
+    have jh := h (j,k) hit
+    by_cases z : j = 0
+    · simp [z] at eq
+    · simp only [z,ite_false] at eq
+      cases Option.some.inj eq
+      change j - 1 < m
+      change j < m+1 at jh
+      omega
+
+private theorem shareRows_bounds {d m : Nat} {r : LResult} {b : OpenRows} (keep : Bool)
+    (rOk : EScope d m r) (nOk : NeedScope d b.needs)
+    (sOk : ShareScope (if keep then m else m+1) b.links) :
+    NeedScope d (shareRows keep r b).needs ∧ ShareScope m (shareRows keep r b).links :=
+  ⟨scope_mem_app (scope_rename d _ _ rOk.1) (scope_rename d _ _ nOk),
+    sharesScope_append (shareScope_rename _ rOk.2) (freshLinks_bounds _ keep sOk)⟩
+
+private theorem linkLet_bounds {d m : Nat} {r b : PacketPair} (keep : Bool)
+    (a : EScope d m r.1) (bOk : PairScope d (if keep then m else m+1) b) :
+    PairScope d m (linkLetE keep r.1 b.1,linkLetK keep r.1 b.2) := by
+  have ev := shareRows_bounds (b := resultRows b.1) keep a bOk.1.1 bOk.1.2
+  have kv := shareRows_bounds (b := planRows b.2) keep a bOk.2.1.1 bOk.2.2
+  refine ⟨ev,⟨kv.1,?_⟩,kv.2⟩
+  cases h : b.2.1.sink with
+  | direct j => simpa only [linkLetK,raiseSink,h] using bOk.2.1.2
+  | produced v => simp [linkLetK,raiseSink,h]
+
+private theorem offsetNeeds_bounds {n d : Nat} {xs : Needs n} (h : NeedScope d xs) (k : Nat) :
+    NeedScope (k+d) (offsetNeeds k xs) := by
+  intro s mem
+  obtain ⟨a,b,rfl⟩ := List.mem_map.mp mem
+  exact Nat.add_lt_add_left (h a b) _
+
+private theorem offsetShares_bounds {n m : Nat} {xs : Shares n} (h : ShareScope m xs) (k : Nat) :
+    ShareScope (k+m) (offsetShares k xs) := by
+  intro s mem
+  obtain ⟨a,b,rfl⟩ := List.mem_map.mp mem
+  exact Nat.add_lt_add_left (h a b) _
+
+private theorem offsetPair_bounds {d m : Nat} {x : PacketPair}
+    (h : PairScope d m x) (l k : Nat) : PairScope (l+d) (k+m) (offsetPair l k x) := by
+  refine ⟨⟨offsetNeeds_bounds h.1.1 _,offsetShares_bounds h.1.2 _⟩,
+    ⟨offsetNeeds_bounds h.2.1.1 _,?_⟩,offsetShares_bounds h.2.2 _⟩
+  cases z : x.2.1.sink with
+  | produced u => simp [offsetPair,offsetK,offsetSink,z]
+  | direct j =>
+    have b : j < d := by simpa only [z] using h.2.1.2
+    simpa only [offsetPair,offsetK,offsetSink,z] using Nat.add_lt_add_left b l
+
+private theorem scopeMap {d m : Nat} {xs : List PacketPair} (h : FrameScope d m xs)
+    (l k : Nat) : FrameScope (l+d) (k+m) (xs.map (offsetPair l k)) := by
+  intro r found
+  obtain ⟨q,hq,rfl⟩ := List.mem_map.mp found
+  exact offsetPair_bounds (h q hq) l k
+
+private theorem scopeFrameLambda {d m : Nat} {xs : List PacketPair} (h : FrameScope d m xs) :
+    FrameScope (d+1) m (paramFrame :: xs.map (offsetPair 1 0)) := by
+  intro x got
+  rcases List.mem_cons.mp got with rfl | more
+  · have small : 0 < d+1 := Nat.zero_lt_succ _
+    refine ⟨⟨?_,shareScope_nil⟩,⟨not_needed,small⟩,shareScope_nil⟩
+    intro t found
+    cases List.mem_singleton.mp found
+    exact small
+  · have work := scopeMap h 1 0 x more
+    simpa only [Nat.add_comm 1 d,Nat.zero_add] using work
+
+private theorem scopeFrameLet {d m : Nat} {xs : List PacketPair} {r : PacketPair}
+    (keep : Bool) (h : FrameScope d m xs) (q : PairScope d m r) :
+    FrameScope d (if keep then m else m+1) (nextFrames keep r xs) := by
+  cases keep with
+  | true =>
+    intro x got
+    change x ∈ offsetPair 0 0 r :: xs.map (offsetPair 0 0) at got
+    rcases List.mem_cons.mp got with rfl | more
+    · simpa only [Nat.zero_add,ite_true] using offsetPair_bounds q 0 0
+    · simpa only [Nat.zero_add,ite_true] using scopeMap h 0 0 x more
+  | false =>
+    intro x got
+    change x ∈ monoFrame :: xs.map (offsetPair 0 1) at got
+    rcases List.mem_cons.mp got with rfl | more
+    · apply resultPair_bounds
+      refine ⟨not_needed,?_⟩
+      intro t hit
+      cases List.mem_singleton.mp hit
+      exact Nat.zero_lt_succ _
+    · have work := scopeMap h 0 1 x more
+      simpa only [Nat.add_comm 1 m,Nat.zero_add,Bool.false_eq_true,ite_false] using work
+
+private theorem frameLength (keep : Bool) (r : PacketPair) (xs : List PacketPair) :
+    (nextFrames keep r xs).length = xs.length+1 := by cases keep <;> simp [nextFrames]
+
+private theorem armJoin_scope {d m : Nat} {a b : LResult}
+    (A : EScope d m a) (B : EScope d m b) : EScope d m (armJoin a b) :=
+  ⟨scope_mem_app (scope_rename d _ _ A.1) (scope_rename d _ _ B.1),
+    sharesScope_append (shareScope_rename _ A.2) (shareScope_rename _ B.2)⟩
+
+private theorem payloadFrameLen (n : Nat) (frames : List PacketPair) :
+    (payloadFrames n frames).length = frames.length+n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [payloadFrames,ih,Nat.add_assoc]
+
+private theorem payloadFrameBound {d m : Nat} {frames : List PacketPair}
+    (old : FrameScope d m frames) (n : Nat) :
+    FrameScope d (m+n) (payloadFrames n frames) := by
+  induction n with
+  | zero => exact old
+  | succ n ih =>
+    have ign : PairScope d (m+n) (resultPair (linkLit .unit)) :=
+      resultPair_bounds ⟨not_needed,shareScope_nil⟩
+    exact scopeFrameLet (r := resultPair (linkLit .unit)) false ih ign
+
+private theorem routeArm_scope {d m : Nat} {a : LResult} {s : ArmSlice} {limit : Nat}
+    (inside : s.start+s.width ≤ limit) (h : EScope d (m+s.width) a) :
+    EScope d (m+limit) (routeArm s limit a) := by
+  refine ⟨h.1,?_⟩
+  intro row seen
+  obtain ⟨r,mem,rfl⟩ := List.mem_map.mp seen
+  have small := h.2 r mem
+  change globalSlot s limit r.1 < m+limit
+  unfold globalSlot
+  split <;> omega
+
+private theorem outerArm_scope {n m : Nat} {types : List (Ty (Fin n) .producer)}
+    {refs : Shares n} (h : ShareScope (m+types.length) refs) :
+    ShareScope m (armOuterAliases types refs) := by
+  intro r seen
+  obtain ⟨⟨j,k⟩,mem,result⟩ := List.mem_filterMap.mp seen
+  by_cases p : j < types.length
+  · simp [p] at result
+  · simp only [p,ite_false] at result
+    cases Option.some.inj result
+    have past := h (j,k) mem
+    change j - types.length < m
+    change j < m+types.length at past
+    omega
+
+private theorem closeRouted_scope {d m : Nat} {s a : LResult} {h : CaseTemplate}
+    (f : EScope d m s) (b : EScope d (m+h.router.slots) a) :
+    EScope d m (closeRouted s a h) := by
+  refine ⟨scope_mem_app (scope_rename d _ _ f.1) (scope_rename d _ _ b.1),?_⟩
+  apply sharesScope_append (shareScope_rename _ f.2)
+  apply outerArm_scope
+  change ShareScope (m+(h.slots.map (Application.rename (caseHeader s a h))).length)
+    (renameShares (caseBody s a h) a.2)
+  rw [List.length_map]
+  exact shareScope_rename _ b.2
+
+
+mutual
+  /-- Resolved source for the current structural emitter, independent of
+  emission and satisfiability. A case uses the declaration selected from
+  its resolved patterns, with ordinary shared payload constraints.
+  The depth here is lexical, not the lambda-obligation or alias counter. -/
+  inductive LexicalSyntax (env : Env) : Nat → Expr → Prop where
+    | var {d j} : j < d → LexicalSyntax env d (.var j)
+    | lit {d} (z : Literal) : LexicalSyntax env d (.lit z)
+    | ctor {d f k decl args} : env.enums[f]? = some decl → decl.constructors[k]? = some args →
+        LexicalSyntax env d (.ctor f k)
+    | lam {d e} : LexicalSyntax env (d+1) e → LexicalSyntax env d (.lam e)
+    | app {d f a} : LexicalSyntax env d f → LexicalSyntax env d a → LexicalSyntax env d (.app f a)
+    | field {d e k} : LexicalSyntax env d e → LexicalSyntax env d (.field e k)
+    | letE {d r b} : LexicalSyntax env d r → LexicalSyntax env (d+1) b → LexicalSyntax env d (.letE r b)
+    | record {d fs} : LexicalFieldsSyntax env d fs → LexicalSyntax env d (.record fs)
+    | caseE {d src arms h} : compileCaseTemplate env.enums arms = some h →
+        LexicalSyntax env d src → LexicalArmsSyntax env h.router d arms →
+        LexicalSyntax env d (.caseE src arms)
+
+  inductive LexicalFieldsSyntax (env : Env) : Nat → List (Nat × Expr) → Prop where
+    | nil {d} : LexicalFieldsSyntax env d []
+    | cons {d k e fs} : LexicalSyntax env d e → LexicalFieldsSyntax env d fs →
+        LexicalFieldsSyntax env d ((k,e)::fs)
+
+  inductive LexicalArmsSyntax (env : Env) : ArmRouter → Nat → List (Pattern × Expr) → Prop where
+    | one {d router pat body s} : router.route 0 pat = some s → s.start+s.width ≤ router.slots →
+        LexicalSyntax env (d+s.width) body →
+        LexicalArmsSyntax env router d [(pat,body)]
+    | more {d router pat body s arm tail} : router.route (arm::tail).length pat = some s → s.start+s.width ≤ router.slots →
+        LexicalSyntax env (d+s.width) body → LexicalArmsSyntax env router d (arm::tail) →
+        LexicalArmsSyntax env router d ((pat,body)::arm::tail)
+end
+
+private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
+    (a : LexicalSyntax env n e) :
+    ∀ (d m : Nat) (frames : List PacketPair), frames.length = n → FrameScope d m frames →
+      ∃ p, linked env frames e = some p ∧ PairScope d m p := by
+  induction a using LexicalSyntax.rec
+    (motive_2 := fun n fs _ => ∀ d m (frames : List PacketPair), frames.length = n →
+      FrameScope d m frames → ∃ q, linkedFields env frames fs = some q ∧ FScope d m q)
+    (motive_3 := fun router n arms _ => ∀ d m (frames : List PacketPair), frames.length = n →
+      FrameScope d m frames → ∃ q, linkedArms env router frames arms = some q ∧ EScope d (m+router.slots) q)
+  case var n j lt =>
+    intro d m frames len sc
+    have q : j < frames.length := len.symm ▸ lt
+    exact ⟨frames[j]'q,List.getElem?_eq_getElem q,sc _ (List.getElem_mem q)⟩
+  case lit n z =>
+    intro d m frames len scope
+    exact ⟨_,rfl,resultPair_bounds ⟨not_needed,shareScope_nil⟩⟩
+  case ctor n f k decl args h g =>
+    intro d m frames len scope
+    exact ⟨resultPair (linkSig (decl.signature f args)),by simp [linked,h,g],resultPair_bounds ⟨not_needed,shareScope_nil⟩⟩
+  case lam n e _ ih =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ih (d+1) m (paramFrame :: frames.map (offsetPair 1 0))
+      (by rw [List.length_cons,List.length_map,len]) (scopeFrameLambda scope)
+    exact ⟨resultPair (linkAbstract p.1),by simp [linked,h],resultPair_bounds ⟨scope_outside d _ w.1.1,w.1.2⟩⟩
+  case app n f a _ _ ihf iha =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ihf d m frames len scope
+    obtain ⟨q,j,z⟩ := iha d m frames len scope
+    exact ⟨_,by simp [linked,h,j],resultPair_bounds (linkApp_bounds w.1 (linkFill_bounds z.2))⟩
+  case field n e k _ ih =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d m frames len scope
+    exact ⟨(linkField p.1 k,linkFieldPlan p.2 k),by simp [linked,h],⟨scope_rename _ _ _ w.1.1,shareScope_rename _ w.1.2⟩,
+      scopePlanField k w.2.1,w.2.2⟩
+  case letE n r b _ _ ihr ihb =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ihr d m frames len scope
+    obtain ⟨q,j,z⟩ := ihb d _ (nextFrames r.isValue p frames)
+      ((frameLength _ _ _).trans (congrArg (·+1) len)) (scopeFrameLet r.isValue scope w)
+    exact ⟨_,by simp [linked,h,j],linkLet_bounds r.isValue w.1 z⟩
+  case record n fs _ ih =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d m frames len scope
+    exact ⟨resultPair (linkRecord p),by simp [linked,h],resultPair_bounds w⟩
+  case caseE n src arms template plan _ _ ihs iha =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ihs d m frames len scope
+    obtain ⟨q,j,z⟩ := iha d m frames len scope
+    exact ⟨resultPair (closeRouted p.1 q template),by simp [linked,plan,h,j],
+      resultPair_bounds (closeRouted_scope w.1 z)⟩
+  case nil =>
+    exact ⟨linkEmpty,rfl,not_needed,shareScope_nil⟩
+  case cons =>
+    rename_i depth key child tail fp gp ihf iha d m frames len scope
+    obtain ⟨p,h,w⟩ := ihf d m frames len scope
+    obtain ⟨q,j,z⟩ := iha d m frames len scope
+    exact ⟨linkCons key p.1 q,by simp [linkedFields,h,j],linkCons_bounds key w.1 z⟩
+  case one =>
+    rename_i n router pat body slice mode inside _ ih d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d (m+slice.width) (payloadFrames slice.width frames)
+      (by rw [payloadFrameLen,len]) (payloadFrameBound scope slice.width)
+    refine ⟨routeArm slice router.slots p.1,?_,routeArm_scope inside w.1⟩
+    rw [linkedArms,List.length_nil,mode]
+    change (if slice.start+slice.width ≤ router.slots then
+      (linked env (payloadFrames slice.width frames) body).bind
+        (fun b => some (routeArm slice router.slots b.1)) else none) = _
+    rw [ite_eq_left inside,h]
+    rfl
+  case more =>
+    rename_i n router pat body slice arm tail mode inside _ _ ih other d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d (m+slice.width) (payloadFrames slice.width frames)
+      (by rw [payloadFrameLen,len]) (payloadFrameBound scope slice.width)
+    obtain ⟨q,j,z⟩ := other d m frames len scope
+    refine ⟨armJoin (routeArm slice router.slots p.1) q,?_,armJoin_scope (routeArm_scope inside w.1) z⟩
+    rw [linkedArms,mode]
+    change (if slice.start+slice.width ≤ router.slots then
+      (linked env (payloadFrames slice.width frames) body).bind
+        (fun b => (linkedArms env router frames (arm::tail)).map (armJoin (routeArm slice router.slots b.1)))
+      else none) = _
+    rw [ite_eq_left inside,h,j]
+    rfl
+
+theorem emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.locals.length e) :
+    ∃ s, emitLexical env e = some s := by
+  have root : FrameScope 0 0 (rootFrames env) := by
+    intro q found
+    obtain ⟨a,_,rfl⟩ := List.mem_map.mp found
+    exact resultPair_bounds ⟨not_needed,shareScope_nil⟩
+  obtain ⟨p,hit,safe⟩ := linked_covers f 0 0 (rootFrames env) (List.length_map ..) root
+  have n : p.1.1.demands = [] := by
+    cases h : p.1.1.demands with
+    | nil => rfl
+    | cons a _ =>
+      have got := safe.1.1 a (by rw [h]; exact .head _)
+      exact (Nat.not_lt_zero _ got).elim
+  have m : p.1.2 = [] := by
+    cases h : p.1.2 with
+    | nil => rfl
+    | cons a _ =>
+      have got := safe.1.2 a (by rw [h]; exact .head _)
+      exact (Nat.not_lt_zero _ got).elim
+  exact ⟨p.1.1.packet,by simp [emitLexical,hit,closedPacket,n,m]⟩
+
+#print axioms emitLexical_covers
+
+
+private def deadLetBody : Expr := .app (.lit (.int 0)) (.lit (.bool true))
+private def deadValueLet : Expr := .letE (.lam deadLetBody) (.lit .unit)
+
+private theorem deadBody_untypable {E : List EnumDecl} {Γ : List Binding} (t : MonoTy) :
+    ¬ LocalTyping E Γ deadLetBody t := by
+  intro typed
+  obtain ⟨d,r,fn,_,_⟩ := invert_application typed (.lit (.int 0)) (.lit (.bool true)) rfl
+  have contra := litScoped_below (.int 0) fn rfl
+  have yes : Accepts CastTable.empty (.arrow d r) (.arrow .never .any) :=
+    ⟨contra.2.1,⟨trivial,trivial⟩,Ground.arrow_backward d r .never .any
+      (Ground.type_never CastTable.empty d) (fun c => Ground.type_any c r) CastTable.empty⟩
+  have no : Ground.accepts (.int : MonoTy) (.arrow .never .any) = false := by decide
+  have bad := (Ground.accepts_iff _ _).mpr (contra.2.2 CastTable.empty _ yes)
+  change Ground.accepts (.int : MonoTy) (.arrow .never .any) = true at bad
+  rw [no] at bad
+  contradiction
+
+/-- The emitter can still emit this resolved term, but cannot turn the
+unused, ill-typed value RHS into an inhabited scheme. -/
+theorem unused_value_gate_is_real (env : Env) (s : Scheme)
+    (emits : emitLexical env deadValueLet = some s) : ¬ ∃ u, s.Instance u := by
+  rintro ⟨u,inst⟩
+  have proof := (emitLexical_exact env deadValueLet s emits u).mpr ⟨u,inst,subRefl u inst.1⟩
+  have gate := ((value_let_iff (E := env.enums) (Γ := env.locals.map Binding.signature)
+    (r := .lam deadLetBody) (b := .lit .unit) (t := u) rfl).mp proof).1
+  obtain ⟨t,body⟩ := gate
+  obtain ⟨d,r,vd,h,weak⟩ := LambdaReads.lambda_base body deadLetBody rfl
+  exact deadBody_untypable r h
+
+#print axioms declaration_openings_agree
+#print axioms unused_value_gate_is_real
 
 private def onlyBoolToInt : CastTable :=
   fun source target => source = .bool ∧ target = .int
