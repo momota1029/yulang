@@ -31,8 +31,16 @@ abbrev missingInInput : Scheme := ⟨1,
 
 #guard GraphNormalize.decision missingInInput == some false
 
-theorem symbolic_record_domain_has_model : ∃ t, symbolicDomain.Instance t :=
-  GraphNormalize.yes_has_model _ rfl
+theorem symbolic_record_domain_has_model : ∃ t, symbolicDomain.Instance t := by
+  let base (i : Fin 3) : MonoTy := if i.val = 0 then .record (.cons 4 .unit .nil) else .int
+  let a : Lexical.Assignment 3 := fun p i =>
+    match p with
+    | .producer => base i
+    | .demand => PolarView.demandView (base i)
+  refine ⟨.int,a,fun i => PolarView.demandView_guarantees (base i),?_,rfl⟩
+  intro row member
+  simp only [symbolicDomain,List.mem_cons,List.not_mem_nil,or_false] at member
+  rcases member with rfl | rfl | rfl <;> exact Order.subtype_refl _
 
 theorem rigid_mismatch_has_no_model : ¬ ∃ t, (force .bool).Instance t :=
   GraphNormalize.no_has_no_model _ rfl

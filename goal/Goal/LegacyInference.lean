@@ -1671,7 +1671,6 @@ end Yulang.Goal.ApplyPrincipal
 section ExactCompatibleInference
 
 set_option maxHeartbeats 2000000
-set_option linter.unusedSimpArgs false
 
 namespace Yulang.Goal.FiniteTree
 open Lowering
@@ -1889,8 +1888,7 @@ private theorem recoveredUncapped_eq (f a : Scheme) (hf : eligible f = true) (ha
   have guided : guidedUncapped f a = guidedApplication f a := by
     cases body : f.body <;> try simp [guidedUncapped,guidedApplication,body]
     case arrow d c =>
-      simp [guidedUncapped,guidedApplication,body,
-        LexicalWitness.decide_emitted_eq_witness _ (eligible_application f a d c hf ha)]
+      rw [LexicalWitness.decide_emitted_eq_witness _ (eligible_application f a d c hf ha)]
   simp only [recoveredUncapped,recoveredApplication,guided,
     LexicalWitness.decide_emitted_eq_witness _ (eligible_bounded_application f a hf ha)] <;> rfl
 
@@ -2319,6 +2317,16 @@ theorem inferLegacyUncapped_eq (env : Env) (source : Expr) :
 #print axioms inferLegacyUncapped
 #print axioms inferLegacy_ready
 #print axioms inferLegacyUncapped_eq
+
+
+/-- The constructive eligibility guarantee extends to the actual
+uncapped compatibility return, not just to an emitter in isolation. -/
+theorem inferLegacyUncapped_eligible (env : Env) (source : Expr) (out : Scheme)
+    (ret : inferLegacyUncapped env source = .ok out) : FiniteTree.eligible out = true := by
+  rw [inferLegacyUncapped_eq] at ret
+  simpa only [ret,SchemeReady] using inferLegacy_ready env source
+
+#print axioms inferLegacyUncapped_eligible
 
 end Yulang.Goal.Impl
 
