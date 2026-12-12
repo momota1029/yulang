@@ -3322,6 +3322,17 @@ private theorem argView_indexedSpine {n : Nat} (p : Polarity) (x : Assignment n)
     rw [ih]
     rfl
 
+private theorem result_all_invariant (decl : EnumDecl)
+    (all : ∀ i : Fin decl.modes.length, decl.modes.get i = .invariant)
+    (x : Assignment decl.modes.length) (family : Nat) (p : Polarity) :
+    ((decl.result family).toTy p).subst x = .tycon family (indexedSpine p x (List.finRange decl.modes.length)) := by
+  change Ty.tycon family (argView x p (List.ofFn fun i => (decl.modes.get i,AnnotationTy.param i))) = _
+  have parameters : (List.ofFn fun i : Fin decl.modes.length => (decl.modes.get i,AnnotationTy.param i)) =
+      (List.finRange decl.modes.length).map (fun i => (.invariant,AnnotationTy.param i)) := by
+    rw [List.finRange,List.map_ofFn]
+    exact congrArg List.ofFn (funext fun i => congrArg (fun mode => (mode,AnnotationTy.param i)) (all i))
+  rw [parameters,argView_indexedSpine]
+
 private theorem result_indexedSpine (c : RigidCase) (decl : EnumDecl) (same : decl.modes = c.modes)
     (x : Assignment decl.modes.length) (family : Nat) (p : Polarity) :
     ((decl.result family).toTy p).subst x = .tycon family (indexedSpine p x (List.finRange decl.modes.length)) := by
@@ -3329,12 +3340,7 @@ private theorem result_indexedSpine (c : RigidCase) (decl : EnumDecl) (same : de
     have member : decl.modes.get i ∈ c.modes :=
       Eq.mp (congrArg (fun modes => decl.modes.get i ∈ modes) same) (decl.modes.get_mem i)
     exact (List.mem_replicate.mp member).2
-  change Ty.tycon family (argView x p (List.ofFn fun i => (decl.modes.get i,AnnotationTy.param i))) = _
-  have parameters : (List.ofFn fun i : Fin decl.modes.length => (decl.modes.get i,AnnotationTy.param i)) =
-      (List.finRange decl.modes.length).map (fun i => (.invariant,AnnotationTy.param i)) := by
-    rw [List.finRange,List.map_ofFn]
-    exact congrArg List.ofFn (funext fun i => congrArg (fun mode => (mode,AnnotationTy.param i)) (all i))
-  rw [parameters,argView_indexedSpine]
+  exact result_all_invariant decl all x family p
 
 private theorem indexedSpine_points (c : RigidCase) (decl : EnumDecl) (same : decl.modes = c.modes)
     (p : Polarity) (indices : List (Fin decl.modes.length)) :
@@ -3949,6 +3955,406 @@ private theorem case_from_coverage {env : Env} {source : Expr} {input output : M
           simp
         all_goals contradiction
 
+/-!
+A case can return a symbolic payload without guessing the shared
+invariant point. Its declaration parameters map into the *original*
+scheme telescope, and its rows remain in that same telescope.
+-/
+
+private def paramSpine {n : Nat} (p : Polarity) : List (Fin n) → TyArgs (Fin n) p
+  | [] => .nil
+  | i :: more => .inv (.param i) (.param i) (paramSpine p more)
+
+private theorem paramSpine_subst {n : Nat} (p : Polarity) (x : Assignment n) (names : List (Fin n)) :
+    (paramSpine p names).subst x = indexedSpine p x names := by
+  induction names with
+  | nil => rfl
+  | cons i rest ih =>
+    change TyArgs.inv _ _ ((paramSpine p rest).subst x) = _
+    rw [ih]
+    rfl
+
+private def readParamSpine {n : Nat} {p : Polarity} : TyArgs (Fin n) p → Option (List (Fin n))
+  | .nil => some []
+  | .inv (.param i) (.param j) tail =>
+    if i = j then (readParamSpine tail).map (i :: ·) else none
+  | _ => none
+termination_by structural args => args
+
+private theorem readParamSpine_eq {n : Nat} {p : Polarity} (args : TyArgs (Fin n) p) {names : List (Fin n)}
+    (got : readParamSpine args = some names) : args = paramSpine p names := by
+  induction args using TyArgs.rec
+    (motive_1 := fun _ _ => True) (motive_3 := fun _ _ => True) generalizing names
+  all_goals try exact True.intro
+  all_goals try contradiction
+  case nil =>
+    cases Option.some.inj got
+    rfl
+  case inv lo hi tail _ _ ih =>
+    cases lo <;> try contradiction
+    case param i =>
+      cases hi <;> try contradiction
+      case param j =>
+        change (if i = j then (readParamSpine tail).map (i :: ·) else none) = some names at got
+        split at got
+        · rename_i same
+          subst j
+          obtain ⟨rest,ok,eq⟩ := Option.map_eq_some_iff.mp got
+          cases eq
+          change TyArgs.inv (.param i) (.param i) tail = TyArgs.inv (.param i) (.param i) (paramSpine _ rest)
+          rw [ih ok]
+        · contradiction
+
+private structure SymbolicHead (s : Scheme) where
+  family : Nat
+  names : List (Fin s.parameters)
+  nonempty : names ≠ []
+  source : s.body = .tycon family (paramSpine .producer names)
+
+private def readSymbolicHead (s : Scheme) : Option (SymbolicHead s) :=
+  match h : s.body with
+  | .tycon family args =>
+    match got : readParamSpine args with
+    | none => none
+    | some names =>
+      if ne : names ≠ [] then some ⟨family,names,ne,h.trans (congrArg (Ty.tycon family) (readParamSpine_eq args got))⟩
+      else none
+  | _ => none
+
+private def SymbolicHead.modes {s : Scheme} (h : SymbolicHead s) : List Variance :=
+  List.replicate h.names.length .invariant
+
+private def SymbolicHead.renameName {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) (i : Fin decl.modes.length) : Fin s.parameters :=
+  h.names.get (i.cast (by rw [modes,SymbolicHead.modes,List.length_replicate]))
+
+private abbrev SymbolicHead.assign {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) (x : Assignment s.parameters) : Assignment decl.modes.length :=
+  fun p i => x p (h.renameName decl modes i)
+
+private def SymbolicHead.keep {s : Scheme} (h : SymbolicHead s) : Bound (Fin s.parameters) :=
+  .accepts s.body (.tycon h.family (paramSpine .demand h.names))
+
+private theorem finRange_renameName {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) :
+    (List.finRange decl.modes.length).map (h.renameName decl modes) = h.names := by
+  have len : decl.modes.length = h.names.length := by rw [modes,SymbolicHead.modes,List.length_replicate]
+  have castList (a b : Nat) (eq : a = b) (g : Fin b → Fin s.parameters) :
+      (List.ofFn fun i : Fin a => g (i.cast eq)) = List.ofFn g := by cases eq; rfl
+  rw [List.finRange,List.map_ofFn]
+  change (List.ofFn fun i : Fin decl.modes.length => h.names.get (i.cast len)) = h.names
+  rw [castList _ _ len]
+  exact List.ofFn_getElem
+
+private theorem indexedSpine_map {n m : Nat} (p : Polarity) (x : Assignment n) (f : Fin m → Fin n)
+    (names : List (Fin m)) :
+    indexedSpine p (fun q j => x q (f j)) names = indexedSpine p x (names.map f) := by
+  induction names with
+  | nil => rfl
+  | cons i rest ih =>
+    change TyArgs.inv _ _ (indexedSpine p (fun q j => x q (f j)) rest) =
+      TyArgs.inv _ _ (indexedSpine p x (rest.map f))
+    rw [ih]
+
+private theorem symbolic_result {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) (x : Assignment s.parameters) (p : Polarity) :
+    ((decl.result h.family).toTy p).subst (h.assign decl modes x) =
+      .tycon h.family (indexedSpine p x h.names) := by
+  have all (i : Fin decl.modes.length) : decl.modes.get i = .invariant := by
+    have member : decl.modes.get i ∈ h.modes :=
+      Eq.mp (congrArg (fun ms => decl.modes.get i ∈ ms) modes) (decl.modes.get_mem i)
+    exact (List.mem_replicate.mp member).2
+  rw [result_all_invariant decl all]
+  change Ty.tycon h.family (indexedSpine p (fun q j => x q (h.renameName decl modes j))
+    (List.finRange decl.modes.length)) = _
+  rw [indexedSpine_map,finRange_renameName h decl modes]
+
+private theorem symbolic_args_mirror {n : Nat} (x : Assignment n) (coh : Coherent x) (names : List (Fin n))
+    (valid : (indexedSpine .producer x names).Valid) :
+    ArgsMirrored (indexedSpine .producer x names) (indexedSpine .demand x names) := by
+  induction names with
+  | nil =>
+    refine ⟨trivial,trivial,rfl,?_⟩
+    intro tab depth idx test
+    cases depth <;> cases idx <;> cases test <;> rfl
+  | cons i rest ih =>
+    have read : Mirrored (x .producer i) (x .demand i) :=
+      ⟨valid.1,valid.2.1,fun tab n q => ⟨(coh i).2.2 tab n q,valid.2.2.1 tab n q⟩⟩
+    exact invMirrored read (ih valid.2.2.2)
+
+private theorem symbolic_name_mirror {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (names : List (Fin n)) (valid : (indexedSpine .producer x names).Valid) :
+    ∀ i ∈ names, Mirrored (x .producer i) (x .demand i) := by
+  induction names with
+  | nil => simp
+  | cons a rest ih =>
+    intro i mem
+    rcases List.mem_cons.mp mem with eq | remaining
+    · subst i
+      exact ⟨valid.1,valid.2.1,fun tab n q => ⟨(coh a).2.2 tab n q,valid.2.2.1 tab n q⟩⟩
+    · exact ih valid.2.2.2 i remaining
+
+private theorem SymbolicHead.scoped_coherent {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) (x : Assignment s.parameters) (coh : Coherent x) :
+    Coherent (h.assign decl modes x) := fun j => coh (h.renameName decl modes j)
+
+private theorem SymbolicHead.scoped_mirror {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) (x : Assignment s.parameters) (coh : Coherent x)
+    (valid : (indexedSpine .producer x h.names).Valid) :
+    ∀ j, Mirrored (h.assign decl modes x .producer j) (h.assign decl modes x .demand j) := by
+  intro j
+  exact symbolic_name_mirror x coh h.names valid _ (h.names.get_mem _)
+
+private theorem SymbolicHead.src_view {s : Scheme} (h : SymbolicHead s) (x : Assignment s.parameters) :
+    s.body.subst x = .tycon h.family (indexedSpine .producer x h.names) := by
+  rw [h.source]
+  change Ty.tycon h.family ((paramSpine .producer h.names).subst x) = _
+  rw [paramSpine_subst]
+
+/-- Replacing a scheme's output must not drop the old output's validity.
+A self-demand on a named invariant spine expresses precisely that
+old condition, without adding a new kind of solver row. -/
+private theorem SymbolicHead.keep_iff {s : Scheme} (h : SymbolicHead s) (x : Assignment s.parameters)
+    (coh : Coherent x) : Centers.Holds x h.keep ↔ (s.body.subst x).Valid := by
+  change Accepts CastTable.empty (s.body.subst x)
+      ((Ty.tycon h.family (paramSpine .demand h.names)).subst x) ↔ _
+  rw [h.src_view]
+  change Accepts CastTable.empty (.tycon h.family (indexedSpine .producer x h.names))
+      (.tycon h.family ((paramSpine .demand h.names).subst x)) ↔ _
+  rw [paramSpine_subst]
+  constructor
+  · exact fun check => check.1
+  · intro valid
+    have both := appliedMirrored h.family (symbolic_args_mirror x coh h.names valid)
+    exact ⟨both.1,both.2.1,fun n q seen => (both.2.2 CastTable.empty n q).mpr seen⟩
+
+private structure SymbolicScope (env : Env) (s : Scheme) where
+  head : SymbolicHead s
+  decl : EnumDecl
+  declaration : env.enums[head.family]? = some decl
+  modes : decl.modes = head.modes
+
+private structure SymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (line : Pattern × Expr) where
+  tag : Nat
+  fields : List (AnnotationTy (Fin sc.decl.modes.length))
+  payloads : sc.decl.constructors[tag]? = some fields
+  chosen : AnnotationTy (Fin sc.decl.modes.length)
+  index : Nat
+  occurrence : fields[index]? = some chosen
+  shape : line = (.ctor sc.head.family tag fields.length,.var index)
+
+private inductive SymbolicArms {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
+    List (Pattern × Expr) → Type where
+  | nil : SymbolicArms sc []
+  | cons {arm : Pattern × Expr} {rest : List (Pattern × Expr)} :
+      SymbolicArm sc arm → SymbolicArms sc rest → SymbolicArms sc (arm :: rest)
+
+private structure SymbolicProjection (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) where
+  scope : SymbolicScope env s
+  branches : SymbolicArms scope arms
+  nonempty : arms ≠ []
+  coverage : (List.range scope.decl.constructors.length).all
+    (fun tag => arms.any (fun a => matchesArmTag scope.head.family tag a.1)) = true
+
+private def readSymbolicScope (env : Env) (s : Scheme) : Option (SymbolicScope env s) :=
+  match readSymbolicHead s with
+  | none => none
+  | some h =>
+    match look : env.enums[h.family]? with
+    | none => none
+    | some decl =>
+      if modes : decl.modes = h.modes then some ⟨h,decl,look,modes⟩ else none
+
+private def readSymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (arm : Pattern × Expr) : Option (SymbolicArm sc arm) :=
+  match arm with
+  | (.ctor fam tag arity,.var index) =>
+    if same : fam = sc.head.family then
+      match fields : sc.decl.constructors[tag]? with
+      | none => none
+      | some templates =>
+        if len : templates.length = arity then
+          match selected : templates[index]? with
+          | none => none
+          | some a => some ⟨tag,templates,fields,a,index,selected,by rw [same,len]⟩
+        else none
+    else none
+  | _ => none
+
+private def readSymbolicArms {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
+    (arms : List (Pattern × Expr)) → Option (SymbolicArms sc arms)
+  | [] => some .nil
+  | a :: more => do
+    let branch ← readSymbolicArm sc a
+    let other ← readSymbolicArms sc more
+    some (.cons branch other)
+
+private def readSymbolicProjection (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) :
+    Option (SymbolicProjection env s arms) :=
+  if (readKnownCase s).isSome then none else do
+    let scope ← readSymbolicScope env s
+    if ne : arms ≠ [] then
+      if allTags : (List.range scope.decl.constructors.length).all
+          (fun tag => arms.any fun a => matchesArmTag scope.head.family tag a.1) = true then
+        let chosen ← readSymbolicArms scope arms
+        some ⟨scope,chosen,ne,allTags⟩
+      else none
+    else none
+
+private def SymbolicArm.body {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {line : Pattern × Expr} (branch : SymbolicArm sc line) : Ty (Fin s.parameters) .producer :=
+  Application.rename (sc.head.renameName sc.decl sc.modes) (branch.chosen.toTy .producer)
+
+/-- A single telescope is used by every arm. Joining their produced
+types does not instantiate or identify two independent copies. -/
+private def SymbolicArms.body {env : Env} {s : Scheme} {sc : SymbolicScope env s} :
+    {arms : List (Pattern × Expr)} → SymbolicArms sc arms → Ty (Fin s.parameters) .producer
+  | _, .nil => .never
+  | _, .cons branch rest =>
+    match rest with
+    | .nil => branch.body
+    | .cons _ _ => .union branch.body (body rest)
+termination_by structural a => a
+
+private abbrev SymbolicProjection.packet {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) : Scheme :=
+  ⟨s.parameters,pr.scope.head.keep :: s.bounds,pr.branches.body⟩
+
+private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme :=
+  (readSymbolicProjection env s arms).map SymbolicProjection.packet
+
+
+private theorem indexedSpine_modes {n : Nat} (p : Polarity) (x : Assignment n)
+    (indices : List (Fin n)) : (indexedSpine p x indices).modes = List.replicate indices.length .invariant := by
+  induction indices with
+  | nil => rfl
+  | cons i tail ih =>
+    change .invariant :: (indexedSpine p x tail).modes = .invariant :: _
+    rw [ih]
+
+private theorem indexedSpine_exposes_self {n : Nat} (x : Assignment n) (names : List (Fin n)) :
+    (indexedSpine .producer x names).Exposes (indexedSpine .producer x names) := by
+  induction names with
+  | nil => simp [indexedSpine,TyArgs.Exposes]
+  | cons i rest ih => simp [indexedSpine,TyArgs.Exposes,ih]
+
+private def SourceWitness (s : Scheme) (x : Assignment s.parameters) : Prop :=
+  Coherent x ∧ (∀ b ∈ s.bounds, Centers.Holds x b) ∧ (s.body.subst x).Valid
+
+private theorem source_instance_of_witness (s : Scheme) (x : Assignment s.parameters) (w : SourceWitness s x) :
+    s.Instance (s.body.subst x) := by
+  refine ⟨w.2.2,x,w.1,?_,rfl⟩
+  intro b mem
+  cases b <;> exact w.2.1 _ mem
+
+private abbrev SymbolicProjection.payload {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) (x : Assignment s.parameters) : MonoTy :=
+  pr.branches.body.subst x
+
+private theorem SymbolicScope.payload_valid {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (x : Assignment s.parameters) (w : SourceWitness s x) (a : AnnotationTy (Fin sc.decl.modes.length)) :
+    ((a.toTy .producer).subst (sc.head.assign sc.decl sc.modes x)).Valid := by
+  have valid := w.2.2
+  rw [sc.head.src_view] at valid
+  exact (annotation_mirrored _ (sc.head.scoped_mirror _ _ x w.1 valid) a).1
+
+private theorem SymbolicArm.body_eq {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {line : Pattern × Expr} (br : SymbolicArm sc line) (x : Assignment s.parameters) :
+    br.body.subst x = (br.chosen.toTy .producer).subst (sc.head.assign sc.decl sc.modes x) :=
+  Application.subst_rename _ _ _
+
+private theorem symbolic_lookup_mono (types : List MonoTy) (ctx : List Binding) (i : Nat) (t : MonoTy)
+    (hit : types[i]? = some t) : (types.map Binding.mono ++ ctx)[i]? = some (.mono t) := by
+  have idx : i < types.length := List.getElem?_eq_some_iff.mp hit |>.choose
+  have short : i < (types.map Binding.mono).length := by simpa using idx
+  rw [List.getElem?_append_left short,List.getElem?_map,hit]
+  rfl
+
+private theorem SymbolicArm.sound {env : Env} {s : Scheme} {sc : SymbolicScope env s} {line : Pattern × Expr}
+    (br : SymbolicArm sc line) (x : Assignment s.parameters) (w : SourceWitness s x) :
+    (br.body.subst x).Valid ∧ ArmsTyping env.enums (env.locals.map Binding.signature) (s.body.subst x)
+      [line] (br.body.subst x) := by
+  rw [br.body_eq,sc.head.src_view]
+  let assignment := sc.head.assign sc.decl sc.modes x
+  let types := br.fields.map (fun a => (a.toTy .producer).subst assignment)
+  let out := (br.chosen.toTy .producer).subst assignment
+  refine ⟨sc.payload_valid x w br.chosen,?_⟩
+  have one : ArmsTyping env.enums (env.locals.map Binding.signature)
+      (.tycon sc.head.family (indexedSpine .producer x sc.head.names))
+      [(.ctor sc.head.family br.tag br.fields.length,.var br.index)] out := by
+    refine .cons (locals := types) ?_ ?_ .nil
+    · refine ⟨sc.decl,sc.declaration,br.fields,br.payloads,rfl,assignment,
+        sc.head.scoped_coherent _ _ x w.1,?_,rfl,?_⟩
+      · rw [symbolic_result sc.head sc.decl sc.modes x .producer]
+        exact ⟨sc.head.src_view x ▸ w.2.2,rfl,indexedSpine_exposes_self x sc.head.names⟩
+      · intro ty mem
+        obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+        exact sc.payload_valid x w a
+    · have selected : types[br.index]? = some out := by
+        simp only [types,List.getElem?_map,br.occurrence,Option.map_some]
+        rfl
+      exact .var (symbolic_lookup_mono _ _ _ _ selected) .mono
+  exact (congrArg (fun a => [a]) br.shape).symm ▸ one
+
+private theorem SymbolicArms.sound {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms) (x : Assignment s.parameters)
+    (w : SourceWitness s x) :
+    (br.body.subst x).Valid ∧ ArmsTyping env.enums (env.locals.map Binding.signature)
+      (s.body.subst x) arms (br.body.subst x) := by
+  induction br with
+  | nil => exact ⟨trivial,.nil⟩
+  | cons hd more ih =>
+    have ⟨live,single⟩ := hd.sound x w
+    cases more with
+    | nil => exact ⟨live,single⟩
+    | cons next tail =>
+      exact ⟨⟨live,ih.1⟩,DeferredCase.collect_arms live ih.1 single ih.2⟩
+
+private theorem SymbolicProjection.emits_instance {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) (x : Assignment s.parameters) (w : SourceWitness s x) :
+    pr.packet.Instance (pr.payload x) := by
+  refine ⟨(pr.branches.sound x w).1,x,w.1,?_,rfl⟩
+  intro b mem
+  change b ∈ pr.scope.head.keep :: s.bounds at mem
+  rcases List.mem_cons.mp mem with rfl | prior
+  · exact (pr.scope.head.keep_iff x w.1).mpr w.2.2
+  · cases b <;> exact w.2.1 _ prior
+
+private theorem SymbolicProjection.reads_instance {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) {t : MonoTy} (inst : pr.packet.Instance t) :
+    ∃ x, SourceWitness s x ∧ pr.payload x = t := by
+  obtain ⟨_,x,coh,rules,ret⟩ := inst
+  refine ⟨x,⟨coh,?_,?_⟩,ret⟩
+  · intro b mem
+    cases b <;> exact rules _ (.tail _ mem)
+  · exact (pr.scope.head.keep_iff x coh).mp (rules _ (.head _))
+
+private theorem SymbolicProjection.sound {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) (source : Expr) (x : Assignment s.parameters)
+    (w : SourceWitness s x) (typedSource : Typing env source (s.body.subst x)) :
+    Typing env (.caseE source arms) (pr.payload x) := by
+  refine LocalTyping.caseE typedSource pr.nonempty ?_ (pr.branches.sound x w).2
+  let sc := pr.scope
+  refine .inr ⟨sc.head.family,sc.decl,indexedSpine .producer x sc.head.names,
+    sc.head.src_view x,sc.declaration,(indexedSpine_modes _ _ _).trans sc.modes.symm,?_⟩
+  intro tag tagInRange
+  obtain ⟨⟨pat,e⟩,mem,seen⟩ :=
+    List.any_eq_true.mp (List.all_eq_true.mp pr.coverage tag (List.mem_range.mpr tagInRange))
+  refine ⟨(pat,e),mem,?_⟩
+  cases pat
+  case ctor f i ar =>
+    have check : ((f == sc.head.family) && (i == tag)) = true := seen
+    obtain ⟨fam,chosen⟩ := Bool.and_eq_true_iff.mp check
+    have sameF := beq_iff_eq.mp fam
+    have sameTag := beq_iff_eq.mp chosen
+    subst f
+    subst i
+    change ((sc.head.family == sc.head.family) && (tag == tag)) = true
+    simp
+  all_goals contradiction
+
+
 mutual
   /-- The public step keeps original packet rows. Each accepted case arm is
   checked separately with the selected constructor's monomorphic payloads. -/
@@ -3968,8 +4374,11 @@ mutual
       match infer env source with
       | .error why => .error why
       | .ok chosen =>
-        let head := chooseCasePlan chosen arms
-        if casePlanCovered env head arms then inferArms env head arms else .error .untypable
+        match symbolicCase env chosen arms with
+        | some result => .ok result
+        | none =>
+          let head := chooseCasePlan chosen arms
+          if casePlanCovered env head arms then inferArms env head arms else .error .untypable
     | other => inferAtom env other
   termination_by structural e => e
 
@@ -4218,15 +4627,35 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
   cases wh : infer env source with
   | error _ => simp [infer,wh] at got
   | ok primary =>
-    let head := chooseCasePlan primary arms
-    by_cases cover : casePlanCovered env (chooseCasePlan primary arms) arms = true
-    · have armsOK : inferArms env head arms = .ok s := by simpa [infer,wh,cover] using got
-      obtain ⟨nonempty,live,typed,rows⟩ := sa head s armsOK
-      obtain ⟨⟨⟨input,inst⟩,sourceOK⟩,_⟩ := ss primary wh
-      obtain ⟨view,below,agrees⟩ := choose_plan_input inst arms
-      exact ⟨⟨live,fun _ h => case_from_coverage (.subsume (sourceOK input inst) below)
-        agrees nonempty cover (typed view agrees _ h)⟩,rows⟩
-    · simp [infer,wh,cover] at got
+    cases symbolic : symbolicCase env primary arms with
+    | some packet =>
+      have same : packet = s := by simpa [infer,wh,symbolic] using got
+      subst s
+      obtain ⟨pr,_,eq⟩ := Option.map_eq_some_iff.mp symbolic
+      subst packet
+      obtain ⟨⟨⟨input,inst⟩,sourceOK⟩,isDemand⟩ := ss primary wh
+      obtain ⟨live,x,coh,rows,returned⟩ := inst
+      have w : SourceWitness _ x := ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ live⟩
+      refine ⟨⟨⟨_,pr.emits_instance x w⟩,?_⟩,?_⟩
+      · intro t inst
+        obtain ⟨z,zReady,parts⟩ := pr.reads_instance inst
+        rw [← parts]
+        exact pr.sound source z zReady (sourceOK _ (source_instance_of_witness primary z zReady))
+      · intro b mem
+        change b ∈ pr.scope.head.keep :: primary.bounds at mem
+        rcases List.mem_cons.mp mem with rfl | prior
+        · exact True.intro
+        · exact isDemand _ prior
+    | none =>
+      let head := chooseCasePlan primary arms
+      by_cases cover : casePlanCovered env (chooseCasePlan primary arms) arms = true
+      · have armsOK : inferArms env head arms = .ok s := by simpa [infer,wh,symbolic,cover] using got
+        obtain ⟨nonempty,live,typed,rows⟩ := sa head s armsOK
+        obtain ⟨⟨⟨input,inst⟩,sourceOK⟩,_⟩ := ss primary wh
+        obtain ⟨view,below,agrees⟩ := choose_plan_input inst arms
+        exact ⟨⟨live,fun _ h => case_from_coverage (.subsume (sourceOK input inst) below)
+          agrees nonempty cover (typed view agrees _ h)⟩,rows⟩
+      · simp [infer,wh,symbolic,cover] at got
 
 private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
   suffices ∀ Δ, SafeReturn Δ e from this env
@@ -5458,14 +5887,6 @@ private theorem invariant_indexedSpine {n : Nat} (x : Assignment n) (coh : Coher
     obtain ⟨vd,vp,back⟩ := coh i
     exact .inv vp vd back ih
 
-private theorem indexedSpine_modes {n : Nat} (p : Polarity) (x : Assignment n)
-    (indices : List (Fin n)) : (indexedSpine p x indices).modes = List.replicate indices.length .invariant := by
-  induction indices with
-  | nil => rfl
-  | cons i tail ih =>
-    change .invariant :: (indexedSpine p x tail).modes = .invariant :: _
-    rw [ih]
-
 private theorem agreed_index {n : Nat} (x y : Assignment n) (indices : List (Fin n))
     (agree : DeferredCase.CentreAgreement (indexedSpine .producer x indices) (indexedSpine .demand x indices)
       (indexedSpine .producer y indices) (indexedSpine .demand y indices)) :
@@ -5604,6 +6025,142 @@ private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
           exact ⟨_,(DeferredCase.packet_instance_iff _ _ _).mpr ⟨u,v,instU,instV,rfl⟩,
             (DeferredCase.subtype_union_iff _ _ _).mpr ⟨belowU,belowV⟩⟩
 
+private def MonoLookupInversion (ctx : List Binding) (e : Expr) :
+    {p : Polarity} → Ty Empty p → Prop
+  | .producer, t => ∀ i raw, e = .var i → ctx[i]? = some (.mono raw) → raw.Valid → Subtype raw t
+  | .demand, _ => True
+
+private theorem no_mono_lookup (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) (shape : ∀ i, e ≠ .var i) :
+    @MonoLookupInversion ctx e p t := by
+  cases p
+  · intro i _ eq _ _
+    exact False.elim (shape i eq)
+  · exact trivial
+
+private theorem invert_mono_lookup {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    @MonoLookupInversion ctx e p t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var =>
+    rename_i mode ctx' index b ty found binding branch
+    cases mode
+    · intro i raw eq atIdx valid
+      cases eq
+      have hb : b = .mono raw := Option.some.inj (found.symm.trans atIdx)
+      cases hb
+      cases binding
+      exact subRefl _ valid
+    · trivial
+  case subsume used below ih =>
+    intro i t eq atIdx valid
+    exact subTrans (ih i t eq atIdx valid) below
+  all_goals apply no_mono_lookup; intro _ impossible; contradiction
+
+private theorem indexedSpine_pointwise {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (indices : List (Fin n)) (valid : (indexedSpine .producer x indices).Valid) :
+    DeferredCase.InvariantPoints (indexedSpine .producer x indices) (indexedSpine .demand x indices) := by
+  induction indices with
+  | nil => exact .nil
+  | cons i tail ih =>
+    obtain ⟨vp,vd,forward,rest⟩ := valid
+    exact .inv ⟨vp,vd,fun tab k q => ⟨(coh i).2.2 tab k q,forward tab k q⟩⟩ (ih rest)
+
+private theorem SymbolicScope.centres {env : Env} {s : Scheme}
+    (sc : SymbolicScope env s) (original : Assignment s.parameters)
+    (w : SourceWitness s original) (input : MonoTy) (target : Assignment sc.decl.modes.length)
+    (coh : Coherent target) (opened : input.Exposes (((sc.decl.result sc.head.family).toTy .producer).subst target))
+    (below : Subtype (s.body.subst original) input) :
+    ∀ p i, DeferredCase.SameObservations (sc.head.assign sc.decl sc.modes original p i) (target p i) := by
+  have all (i : Fin sc.decl.modes.length) : sc.decl.modes.get i = .invariant := by
+    have member : sc.decl.modes.get i ∈ sc.head.modes :=
+      Eq.mp (congrArg (fun modes => sc.decl.modes.get i ∈ modes) sc.modes) (sc.decl.modes.get_mem i)
+    exact (List.mem_replicate.mp member).2
+  rw [result_all_invariant sc.decl all] at opened
+  rw [sc.head.src_view] at below
+  cases input <;> try exact False.elim opened.2
+  case tycon family args =>
+    obtain ⟨_,shape,openSpine⟩ := opened
+    have same : family = sc.head.family := shape
+    subst family
+    let indices := List.finRange sc.decl.modes.length
+    have notEmpty : (indexedSpine .demand target indices).modes ≠ [] := by
+      intro hz
+      have len := congrArg List.length hz
+      rw [indexedSpine_modes,List.length_replicate] at len
+      have lenModes : indices.length = sc.head.names.length := by
+        simp only [indices,List.finRange,List.length_ofFn,sc.modes,SymbolicHead.modes,List.length_replicate]
+      exact sc.head.nonempty (List.length_eq_zero_iff.mp (lenModes.symm.trans len))
+    have samePoint := DeferredCase.invariant_exposure_rigid sc.head.family
+      (indexedSpine_pointwise original w.1 sc.head.names below.1)
+      (invariant_indexedSpine target coh indices) notEmpty openSpine below
+    have collapse (p : Polarity) :
+        indexedSpine p (sc.head.assign sc.decl sc.modes original) indices =
+          indexedSpine p original sc.head.names := by
+      rw [indexedSpine_map p original (sc.head.renameName sc.decl sc.modes)]
+      exact congrArg (indexedSpine p original) (finRange_renameName sc.head sc.decl sc.modes)
+    rw [← collapse .producer,← collapse .demand] at samePoint
+    exact fun p i => agreed_index _ _ indices samePoint i (List.mem_finRange i) p
+
+private theorem SymbolicArm.below {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {arm : Pattern × Expr} {rest : List (Pattern × Expr)} (br : SymbolicArm sc arm)
+    (original : Assignment s.parameters) (w : SourceWitness s original) (input output : MonoTy)
+    (below : Subtype (s.body.subst original) input)
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input (arm :: rest) output) :
+    Subtype (br.body.subst original) output := by
+  rw [br.shape] at typed
+  cases typed
+  case cons bindings body tail =>
+    rename_i types
+    obtain ⟨decl,hasDecl,fields,look,_,chosen,coh,opens,typesEq,wf⟩ := bindings
+    rw [sc.declaration] at hasDecl
+    cases hasDecl
+    rw [br.payloads] at look
+    cases look
+    have agrees := sc.centres original w input chosen coh opens below
+    let old := (br.chosen.toTy .producer).subst chosen
+    have selected : types[br.index]? = some old := by
+      rw [typesEq,List.getElem?_map,br.occurrence]
+      rfl
+    have valid : old.Valid := wf old (List.mem_of_getElem? selected)
+    have projected := invert_mono_lookup body br.index old rfl (symbolic_lookup_mono _ _ _ _ selected) valid
+    have observations := DeferredCase.subst_preserves_observation_agreement
+      (sc.head.assign sc.decl sc.modes original) chosen agrees (br.chosen.toTy .producer)
+    have live := sc.payload_valid original w br.chosen
+    rw [br.body_eq]
+    exact subTrans ⟨live,valid,fun c _ request => ⟨live,request.2.1,
+      fun n q wants => (observations c n q).mpr (request.2.2 n q wants)⟩⟩ projected
+
+private theorem SymbolicArms.result_le {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms)
+    (original : Assignment s.parameters) (w : SourceWitness s original) (input output : MonoTy)
+    (below : Subtype (s.body.subst original) input) (nonempty : arms ≠ [])
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input arms output) :
+    Subtype (br.body.subst original) output := by
+  induction br with
+  | nil => contradiction
+  | cons hd tail ih =>
+    have first := hd.below original w input output below typed
+    cases tail with
+    | nil => exact first
+    | cons next rest =>
+      cases typed
+      case cons _ _ remaining =>
+        have nextBelow := ih (by simp) remaining
+        exact (DeferredCase.subtype_union_iff _ _ _).mpr ⟨first,nextBelow⟩
+
+private theorem SymbolicProjection.below_arm {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) (original : Assignment s.parameters)
+    (w : SourceWitness s original) (input output : MonoTy)
+    (below : Subtype (s.body.subst original) input)
+    (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input arms output) :
+    Subtype (pr.payload original) output :=
+  pr.branches.result_le original w input output below pr.nonempty typed
+
+
 private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
     (sourcePrincipal : ReturnPrincipal env source) (armPrincipal : PrincipalArms env arms) :
     ReturnPrincipal env (.caseE source arms) := by
@@ -5611,17 +6168,30 @@ private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern
   cases got : infer env source with
   | error _ => simp [infer,got] at hs
   | ok sourcePacket =>
-    by_cases covered : casePlanCovered env (chooseCasePlan sourcePacket arms) arms = true
-    · have ar : inferArms env (chooseCasePlan sourcePacket arms) arms = .ok s := by
-        simpa [infer,got,covered] using hs
+    cases symbolic : symbolicCase env sourcePacket arms with
+    | some projected =>
+      have packetEq : projected = s := by simpa [infer,got,symbolic] using hs
+      subst s
+      obtain ⟨pr,_,eq⟩ := Option.map_eq_some_iff.mp symbolic
+      subst projected
       obtain ⟨input,output,original,typed,weak⟩ := invert_case ht source arms rfl
       obtain ⟨orig,origInst,sub⟩ := sourcePrincipal sourcePacket got input original
-      have targetComparison := same_case_parameter origInst arms sub
-      obtain ⟨inst,ok,below⟩ := armPrincipal _ s ar input output targetComparison typed
-      rcases weak with rfl | weak
-      · exact ⟨inst,ok,below⟩
-      · exact ⟨inst,ok,subTrans below weak⟩
-    · simp [infer,got,covered] at hs
+      obtain ⟨valid,x,coh,rows,returned⟩ := origInst
+      have w : SourceWitness _ x := ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
+      have take := pr.below_arm x w input output (returned.symm ▸ sub) typed
+      exact ⟨_,pr.emits_instance x w,weak.elim (fun eq => eq ▸ take) (subTrans take)⟩
+    | none =>
+      by_cases covered : casePlanCovered env (chooseCasePlan sourcePacket arms) arms = true
+      · have ar : inferArms env (chooseCasePlan sourcePacket arms) arms = .ok s := by
+          simpa [infer,got,symbolic,covered] using hs
+        obtain ⟨input,output,original,typed,weak⟩ := invert_case ht source arms rfl
+        obtain ⟨orig,origInst,sub⟩ := sourcePrincipal sourcePacket got input original
+        have targetComparison := same_case_parameter origInst arms sub
+        obtain ⟨inst,ok,below⟩ := armPrincipal _ s ar input output targetComparison typed
+        rcases weak with rfl | weak
+        · exact ⟨inst,ok,below⟩
+        · exact ⟨inst,ok,subTrans below weak⟩
+      · simp [infer,got,symbolic,covered] at hs
 
 /-- The actual packet of every successful expression covers *every*
 declarative target, also for open and nested applications. No
