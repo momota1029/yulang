@@ -26,6 +26,25 @@ cargo run --locked --quiet -p yu-core --example compile_mono < crates/yu-core/ex
 Rust で読み戻すときは `Image` にデコードし、`Image::link` の後で各入口を実行できる。
 入力を解釈できない場合や型推論が失敗した場合は、命令列を出力せずに異常終了する。
 
+## Cranelift で再帰関数群を実行する
+
+`jit` feature を有効にすると、[Executable::jit](src/mono/jit.rs) が
+`Definitions::compile` と `Compiled::link` を経た関数群からネイティブコードを生成する。
+返った `JitClient` の `run(depth)` は呼び出し側を Rust で進め、各入口で機械語を呼ぶ。
+`Program::jit` は関数群だけを受け取る。[Resolved::export](src/recursive.rs) に
+複数の `Entry` を渡すと、全入口で捕捉変数の解を共有したコード表と解が得られる。
+
+[生成処理](src/mono/jit/emit.rs) は各宣言に一つの基本ブロックを置き、
+同じ宣言の整数用と真偽値用の入口から同じ本体に入る。末尾呼び出しは直接ジャンプする。
+二段の呼び出しに限り、後段の入口と深さを Rust 側の配列に保存する。
+入力、定数、減算結果が符号付き 64 ビットを外れたら、その純粋な入口だけを任意精度で再実行する。
+コンパイルに失敗した場合はエラーを返し、元のプログラムはそのまま使える。
+生成コードのポインタを外へ出さず、実行器を破棄したときにコードのメモリを解放する。
+
+[Lean の実行モデル](../../lean/Fresh/NativeDrive.lean) は任意精度版との一致を示す。
+Cranelift の出力は `sh lean/Fresh/check.sh --jit` でソース評価と照合する。
+生成した機械語そのものの形式検証、変換時間や実行時間の上限は含まない。
+
 ## 関数群の推論
 
 [lower](src/recursive/lower.rs) は関数本体から区間制約、呼び出し辺、未解決の method と

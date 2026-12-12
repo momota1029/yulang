@@ -175,6 +175,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         let image: Image = serde_json::from_value(image)?;
         assert_eq!(source.image(), &image, "source image {images}");
+        let batch = search
+            .definitions
+            .resolve()
+            .unwrap()
+            .export(image.entries.clone())
+            .unwrap();
+        assert_eq!(batch.image, image, "batch {images}");
         let direct = source
             .link()
             .map_err(|error| format!("source link {images}: {error:?}"))?;
@@ -199,7 +206,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if cases.is_empty() || runs.is_empty() {
             return Err(format!("no tests for image {images}").into());
         }
+        #[cfg(feature = "jit")]
+        let native = direct.jit().map_err(|e| format!("JIT {images}: {e:?}"))?;
         for (depth, expected) in runs {
+            #[cfg(feature = "jit")]
+            assert_eq!(
+                native.run(depth),
+                expected,
+                "native client {images}, depth {depth}"
+            );
             assert_eq!(
                 direct.run(depth),
                 expected,
@@ -213,6 +228,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             clients += 1;
         }
         for (entry, depth, input, expected) in cases {
+            #[cfg(feature = "jit")]
+            assert_eq!(
+                native.group().run(entry, input.clone(), depth),
+                expected,
+                "native {images}, entry {entry}, depth {depth}"
+            );
             assert_eq!(
                 direct.program().run(entry, input.clone(), depth),
                 expected,
@@ -226,6 +247,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             comparisons += 1;
         }
     }
+    #[cfg(feature = "jit")]
+    println!("Cranelift matched the source for {clients} clients and {comparisons} entries");
     if images == 0 || rejected == 0 || invalid == 0 {
         return Err("expected both accepted and rejected samples".into());
     }

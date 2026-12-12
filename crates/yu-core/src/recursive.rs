@@ -8,7 +8,8 @@ use serde::Deserialize;
 
 use crate::interval::{Solution, Term, exports::Table};
 use crate::mono::{
-    Entry, Value,
+    Entry, Image, Value,
+    assemble::assemble,
     assemble::{Draft, Pick},
     client::Client,
     direct::{CompileError, Compiled},
@@ -62,6 +63,17 @@ impl Resolved {
         Some(solution)
     }
 
+    /// Fresh.Mono.Native.build after resolution. Validate all exports
+    /// together before erasing the captured variables.
+    pub fn export(self, entries: Vec<Entry>) -> Result<Batch, Error> {
+        let witness = self
+            .solve(&entries)
+            .ok_or(Error::Client(CompileError::NoSolution))?;
+        let image = assemble(self.drafts, self.plan, entries)
+            .map_err(|e| Error::Client(CompileError::Unresolved(e)))?;
+        Ok(Batch { image, witness })
+    }
+
     pub fn compile(self, client: Client) -> Result<Compiled, Error> {
         let mut result = client
             .compile_resolved(
@@ -74,6 +86,12 @@ impl Resolved {
         result.witness.restore_names(&self.captures);
         Ok(result)
     }
+}
+
+#[derive(Debug)]
+pub struct Batch {
+    pub image: Image,
+    pub witness: Solution,
 }
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]

@@ -53,7 +53,7 @@ impl Program {
 }
 
 impl Scalar {
-    fn decode(&self, word: BigInt) -> Outcome {
+    pub(super) fn decode(&self, word: BigInt) -> Outcome {
         match self {
             Self::Int => Outcome::Ok(Value::Num(word)),
             Self::Bool if word == BigInt::ZERO => Outcome::Ok(Value::Bit(false)),

@@ -9,6 +9,8 @@ pub mod assemble;
 pub mod client;
 pub mod direct;
 pub mod infer;
+#[cfg(feature = "jit")]
+pub mod jit;
 mod link;
 pub mod predict;
 pub mod search;

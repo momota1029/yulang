@@ -97,6 +97,10 @@ impl Executable {
     }
 
     pub fn run(&self, depth: usize) -> Outcome {
+        self.evaluate(|i, x| self.program.run(i, x, depth))
+    }
+
+    pub(super) fn evaluate(&self, call: impl Fn(usize, Value) -> Outcome) -> Outcome {
         let mut env = Env::<Value>::new(&self.client.captured);
         let mut entry = 0;
         for statement in &self.client.body {
@@ -108,7 +112,7 @@ impl Executable {
                 return Outcome::Stuck;
             };
             if let Statement::Invoke(..) = statement {
-                match self.program.run(entry, value, depth) {
+                match call(entry, value) {
                     Outcome::Ok(v) => value = v,
                     stop => return stop,
                 }

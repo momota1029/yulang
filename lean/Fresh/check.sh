@@ -148,7 +148,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
-if [ "${1-}" = "--rust" ]; then
+if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
   lean --trust=0 -o "$out/Fresh/IntervalExport.olean" Fresh/IntervalExport.lean
   lean --trust=0 -o "$out/Fresh/RecursiveExport.olean" Fresh/RecursiveExport.lean
   lean --trust=0 --run RunInterval.lean > "$out/mono.jsonl" || {
@@ -170,5 +170,9 @@ if [ "${1-}" = "--rust" ]; then
     cat "$out/mono.jsonl" >&2
     exit 1
   }
-  cargo run --locked --quiet -p yu-core --example check_mono < "$out/mono.jsonl"
+  if [ "$1" = "--jit" ]; then
+    cargo run --locked --quiet -p yu-core --features jit --example check_mono < "$out/mono.jsonl"
+  else
+    cargo run --locked --quiet -p yu-core --example check_mono < "$out/mono.jsonl"
+  fi
 fi
