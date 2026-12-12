@@ -18687,6 +18687,283 @@ theorem no_common_hidden_demand_for_two_heads :
 #print axioms no_common_hidden_demand_for_two_heads
 
 
+
+/-- A lexical derivation for each arm, before choosing a payload-table route. -/
+private inductive WrittenArmScopes (env : Env) (ctx : List Binding) (input : MonoTy) :
+    List (Pattern × Expr) → Prop where
+  | nil : WrittenArmScopes env ctx input []
+  | cons {p body rest locals} :
+      PayloadBinds env.enums input p locals →
+      LexicalSyntax env (ctx.length+locals.length) body →
+      WrittenArmScopes env ctx input rest →
+      WrittenArmScopes env ctx input ((p,body)::rest)
+
+private def CorrectRoutes (E : List EnumDecl) (input : MonoTy)
+    (full : List (Pattern × Expr)) (r : ArmRouter) : Prop :=
+  ∀ pre rest p body locals, full = pre++(p,body)::rest → PayloadBinds E input p locals →
+    ∃ s, r.route rest.length p = some s ∧ s.start+s.width ≤ r.slots ∧ s.width = locals.length
+
+private theorem scopedArms_routed {env : Env} {ctx : List Binding} {inp : MonoTy}
+    {full as : List (Pattern × Expr)} {r : ArmRouter}
+    (good : CorrectRoutes env.enums inp full r)
+    (written : WrittenArmScopes env ctx inp as)
+    (q : ∃ pre, full = pre++as) (nonEmpty : as ≠ []) :
+    LexicalArmsSyntax env r ctx.length as := by
+  induction written with
+  | nil => exact (nonEmpty rfl).elim
+  | @cons p body tail locals binds sc tailOK ih =>
+    obtain ⟨pre,eq⟩ := q
+    obtain ⟨s,read,within,sz⟩ := good pre tail p body locals eq binds
+    have hs : LexicalSyntax env (ctx.length+s.width) body := by rwa [sz]
+    cases tail with
+    | nil =>
+      exact .one read within hs
+    | cons first tail =>
+      exact .more read within hs
+        (ih ⟨pre++[(p,body)],by rw [List.append_assoc]; exact eq⟩ (by simp))
+
+private theorem familyInArms_none {as : List (Pattern × Expr)}
+    (none : familyInArms as = .none) :
+    ∀ f k n e, (Pattern.ctor f k n,e) ∉ as := by
+  intro f k n e mem
+  induction as with
+  | nil => cases mem
+  | cons a tail ih =>
+    obtain ⟨p,b⟩ := a
+    cases p with
+    | wildcard | bind =>
+      rcases List.mem_cons.mp mem with bad | rest
+      · have no := congrArg Prod.fst bad
+        contradiction
+      · exact ih none rest
+    | ctor g tag arity => cases none
+
+private theorem plain_correct_routes (E : List EnumDecl) (inp : MonoTy)
+    {as : List (Pattern × Expr)} (noCtor : familyInArms as = none) :
+    CorrectRoutes E inp as plainCaseTemplate.router := by
+  intro pre rest p body locals eq bind
+  cases p with
+  | wildcard =>
+    have e : locals = [] := bind
+    subst locals
+    exact ⟨⟨0,0⟩,rfl,by decide,rfl⟩
+  | bind =>
+    have e : locals = [inp] := bind
+    subst locals
+    exact ⟨⟨0,1⟩,rfl,by decide,rfl⟩
+  | ctor f k n =>
+    exact (familyInArms_none noCtor f k n body (eq.symm ▸ List.mem_append_right _ (.head _))).elim
+
+private theorem reverse_cover (E : List EnumDecl) (f : Nat) (d : EnumDecl)
+    (x : Assignment d.modes.length) (as : List (Pattern × Expr))
+    (lookup : E[f]? = some d) (good : CaseCovered E (plainInput d f x) as) :
+    nominalCover f d as = true := by
+  unfold nominalCover
+  apply Bool.or_eq_true_iff.mpr
+  rcases good with defaultArm | ⟨g,found,spine,eq,reg,m,tags⟩
+  · exact .inl (List.any_eq_true.mpr defaultArm)
+  · unfold plainInput at eq
+    rw [result_exposure_spine] at eq
+    cases eq
+    have same : found = d := Option.some.inj (reg.symm.trans lookup)
+    subst found
+    exact .inr (List.all_eq_true.mpr (fun j hit => List.any_eq_true.mpr (tags j (List.mem_range.mp hit))))
+
+private theorem mixed_correct_routes {E : List EnumDecl} {inp : MonoTy}
+    (f : Nat) (d : EnumDecl) (full : List (Pattern × Expr))
+    (lookup : E[f]? = some d) (ref : Assignment d.modes.length)
+    (opening : inp.Exposes (plainInput d f ref)) :
+    CorrectRoutes E inp full (mixedTemplate f d full).router := by
+  intro pre rest p body locals eq binds
+  cases p with
+  | wildcard =>
+    have e : locals = [] := binds
+    subst locals
+    exact ⟨⟨0,0⟩,rfl,Nat.zero_le _,rfl⟩
+  | bind =>
+    have e : locals = [inp] := binds
+    subst locals
+    refine ⟨⟨0,1⟩,rfl,?_,rfl⟩
+    change 0+1 ≤ ((mixedSlots f d full)).length
+    simp only [mixedSlots,List.length_cons,Nat.zero_add]
+    omega
+  | ctor g tag arity =>
+    obtain ⟨decl,dl,args,tagAt,n,y,cy,exposed,ls,good⟩ := binds
+    have eqFamily := exposed_family_unique d decl f g ref y opening exposed
+    subst g
+    have sameDecl := Option.some.inj (dl.symm.trans lookup)
+    subst decl
+    have ready : declArmArgs f d (.ctor f tag arity) = some args := by
+      simp [declArmArgs,tagAt,n]
+    have address : full.reverse[rest.length]? = some (.ctor f tag arity,body) := by
+      rw [eq]
+      exact reverse_head_at pre rest _
+    obtain ⟨hlt,read⟩ := mixed_group_at address ready
+    have bound := payloadOffset_inside read
+    have len : (args.map fun a => (a.toTy .producer).subst
+        (spliceViews d.modes.get (baseBlock full.length d.modes.length)
+          (enumBlock (⟨rest.length,hlt⟩ : Fin full.length).castSucc) (blockPool full.length d.modes.length))).length =
+      args.length := List.length_map ..
+    rw [len] at bound
+    have route : (mixedTemplate f d full).router.route rest.length (.ctor f tag arity) =
+        some ⟨1+payloadOffset (mixedGroups f d full) rest.length,args.length⟩ := by
+      change (declArmArgs f d (.ctor f tag arity)).map _ = _
+      rw [ready]
+      rfl
+    refine ⟨_,route,?_,?_⟩
+    · change _ ≤ (mixedSlots f d full).length
+      simp only [mixedSlots,List.length_cons]
+      omega
+    · rw [ls,List.length_map]
+
+private theorem case_plan_of_typing {E : List EnumDecl} {ctx : List Binding}
+    {inp out : MonoTy} {as : List (Pattern × Expr)}
+    (covered : CaseCovered E inp as) (h : ArmsTyping E ctx inp as out) :
+    ∃ plan, compileCaseTemplate E as = some plan ∧ CorrectRoutes E inp as plan.router := by
+  cases f : familyInArms as with
+  | none => exact ⟨plainCaseTemplate,by simp [compileCaseTemplate,f],plain_correct_routes E inp f⟩
+  | some family =>
+    obtain ⟨tag,n,body,seen⟩ := familyInArms_some f
+    obtain ⟨ls,bind⟩ := memberPayload h _ _ seen
+    obtain ⟨d,lookup,args,atTag,len,x,c,opened,rest⟩ := bind
+    have v := reverse_cover E family d x as lookup (normalize_case_coverage E d family x inp c opened as covered)
+    refine ⟨mixedTemplate family d as,?_,mixed_correct_routes family d as lookup x opened⟩
+    simp only [compileCaseTemplate,f]
+    change (E[family]?).bind _ = _
+    rw [lookup,Option.bind_some]
+    simp only [v,ite_true]
+
+private theorem typing_lexical {env : Env} {ctx : List Binding}
+    {e : Expr} {p : Polarity} {t : Ty Empty p} (h : LocalTyping env.enums ctx e t) :
+    LexicalSyntax env ctx.length e := by
+  induction h using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun ctx fs _ _ => LexicalFieldsSyntax env ctx.length fs)
+    (motive_4 := fun ctx inp as _ _ => WrittenArmScopes env ctx inp as)
+  case var =>
+    rename_i found _ _
+    obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp found
+    exact .var lt
+  case lit => exact .lit _
+  case lam =>
+    rename_i ih
+    exact .lam ih
+  case app =>
+    rename_i l r
+    exact .app l r
+  case letValue =>
+    rename_i l r
+    exact .letE l r
+  case letMono =>
+    rename_i l r
+    exact .letE l r
+  case record =>
+    rename_i ih
+    exact .record ih
+  case field =>
+    rename_i ih
+    exact .field ih
+  case ctor =>
+    rename_i atDecl atTag _
+    exact .ctor atDecl atTag
+  case caseE =>
+    rename_i _ ne cover tv src bodies
+    obtain ⟨plan,selected,route⟩ := case_plan_of_typing cover tv
+    exact .caseE selected src (scopedArms_routed route bodies ⟨[],rfl⟩ ne)
+  case subsume =>
+    rename_i ih
+    exact ih
+  case check =>
+    rename_i ih
+    exact ih
+  case mono => trivial
+  case parameter => trivial
+  case signature => trivial
+  case poly => trivial
+  case nil => exact .nil
+  case cons =>
+    rename_i ih it
+    exact .cons ih it
+  case nil => exact .nil
+  case cons =>
+    rename_i pat loc _ _ _ binds _ _
+    intro head rest
+    refine WrittenArmScopes.cons (locals := loc) ?_ ?_ rest
+    · cases pat <;> exact binds
+    · simpa only [List.length_append,List.length_map,Nat.add_comm] using head
+
+/-- Emission is total on the declarative pure syntax: a typed expression
+always gets an ordinary finite packet, and that packet denotes exactly its
+types up to subsumption. This says nothing about a decision procedure for
+inhabiting the packet or the old public inference entry. -/
+theorem emitLexical_total_on_typing {env : Env} {e : Expr} {t : MonoTy} (h : Typing env e t) :
+    ∃ s, emitLexical env e = some s ∧ ∀ t', Typing env e t' ↔ ∃ u, s.Instance u ∧ Subtype u t' := by
+  have ready := typing_lexical h
+  rw [List.length_map] at ready
+  obtain ⟨s,out⟩ := emitLexical_covers ready
+  exact ⟨s,out,emitLexical_exact env e s out⟩
+
+#print axioms emitLexical_total_on_typing
+
+/-- The remaining solver target is exactly ordinary packet satisfiability,
+not recovery of a lost case witness or an exception path in the emitter. -/
+theorem emitLexical_inhabited_iff_typable (env : Env) (e : Expr) :
+    (∃ s t, emitLexical env e = some s ∧ s.Instance t) ↔ ∃ t : MonoTy, Typing env e t := by
+  constructor
+  · rintro ⟨s,t,emits,inst⟩
+    exact ⟨t,(emitLexical_exact env e s emits t).mpr ⟨t,inst,subRefl t inst.1⟩⟩
+  · rintro ⟨t,typed⟩
+    obtain ⟨s,emits,spec⟩ := emitLexical_total_on_typing typed
+    obtain ⟨u,inst,_⟩ := (spec t).mp typed
+    exact ⟨s,u,emits,inst⟩
+
+theorem emitLexical_none_untypable {env : Env} {e : Expr} (no : emitLexical env e = none) :
+    ¬ ∃ t : MonoTy, Typing env e t := by
+  intro typed
+  obtain ⟨s,t,emitted,inst⟩ := (emitLexical_inhabited_iff_typable env e).mpr typed
+  rw [no] at emitted
+  contradiction
+
+#print axioms emitLexical_inhabited_iff_typable
+#print axioms emitLexical_none_untypable
+
+
+private theorem primitive_unknown_of_subtype (s : Scheme) {a b : Ty (Fin s.parameters) .producer}
+    (row : Bound.subtype a b ∈ s.bounds) :
+    primitiveDecisionUnknown s = some .explicitRow ∧ primitiveSchemeDecision s = none := by
+  have miss : PrimitiveCase.listRows s.bounds = none := by
+    cases h : PrimitiveCase.listRows s.bounds with
+    | none => rfl
+    | some bs => exact False.elim (PrimitiveCase.listRows_supported _ h _ row)
+  have kind : primitiveDecisionUnknown s = some .explicitRow := by
+    unfold primitiveDecisionUnknown
+    rw [miss]
+  exact ⟨kind,(primitiveDecisionUnknown_exact s).mpr (by rw [kind]; rfl)⟩
+
+/-- Every emitted top-level case really contains the all-table producer
+comparison. A failure in the old row phase is not a certificate that
+the declarative case has no type. -/
+theorem emitLexical_case_legacy_unknown (env : Env) (e : Expr) (arms : List (Pattern × Expr))
+    (s : Scheme) (emits : emitLexical env (.caseE e arms) = some s) :
+    primitiveDecisionUnknown s = some .explicitRow ∧ primitiveSchemeDecision s = none := by
+  cases h : compileCaseTemplate env.enums arms with
+  | none => simp [emitLexical,linked,h] at emits
+  | some plan =>
+    cases a : linked env (rootFrames env) e with
+    | none => simp [emitLexical,linked,h,a] at emits
+    | some src =>
+      cases b : linkedArms env plan.router (rootFrames env) arms with
+      | none => simp [emitLexical,linked,h,a,b] at emits
+      | some ps =>
+        let pair := closeRouted src.1 ps plan
+        have got : closedPacket pair = some s := by
+          simpa [emitLexical,linked,h,a,b,pair] using emits
+        cases n : pair.1.demands <;> cases sh : pair.2 <;> simp [closedPacket,n,sh] at got
+        subst s
+        exact primitive_unknown_of_subtype _ (.head _)
+
+#print axioms emitLexical_case_legacy_unknown
+
 end Compositional
 
 end Yulang.Goal.Impl
