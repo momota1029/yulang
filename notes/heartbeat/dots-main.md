@@ -3,9 +3,9 @@
 cycle: 788
 status: running
 started: 2026-12-12T11:30:00Z
-updated: 2026-12-12T11:50:02Z
-elapsed_min: 20.03
-activity: 定数・入れ子のレコードを返すラムダの主型を検証済み
+updated: 2026-12-12T12:00:04Z
+elapsed_min: 30.07
+activity: 射影の要求と外側の署名を実際のラムダ推論で検証済み
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 一つの引数の複数の要求を入力側の交差として保持する。次は欄の射影を扱う。
+resume_hint: 引数のスコープを取り違えず、戻す型スキームを実際に使う。

@@ -5453,12 +5453,55 @@ private theorem recordWidthRows_exact {n : Nat} (a : RecordTy (Fin n) .producer)
 #print axioms recordWidthRows
 #print axioms recordWidthRows_exact
 
+/-- Split the outer signed connectives before reading width. In
+particular a lambda that reads two fields emits an intersection of
+record requirements, not an equality of the two produced views. -/
+private def outerRows {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand) :
+    Option (List (Row n)) :=
+  match a,b with
+  | .union l r,d => mergeRows (outerRows l d) (outerRows r d)
+  | p,.inter l r => mergeRows (outerRows p l) (outerRows p r)
+  | p,.any => typeValidityRows p
+  | .never,d => typeValidityRows d
+  | .record l,.record r => recordWidthRows l r
+  | p,d => compareRows p d
+termination_by Ground.nodes a + Ground.nodes b
+decreasing_by all_goals simp_wf; simp only [Ground.nodes]; omega
+
+private theorem outerRows_exact_at {n : Nat} (budget : Nat) :
+    ∀ (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand),
+      Ground.nodes a + Ground.nodes b < budget → ExactRows (outerRows a b) (Pair a b) := by
+  induction budget with
+  | zero => exact fun _ _ bad => by omega
+  | succ k ih =>
+    have interStep (a : Ty (Fin n) .producer) (l r : Ty (Fin n) .demand)
+        (size : Ground.nodes a + Ground.nodes (.inter l r) < k + 1) :
+        ExactRows (mergeRows (outerRows a l) (outerRows a r)) (Pair a (.inter l r)) := by
+      simp only [Ground.nodes] at size
+      exact ((ih a l (by omega)).merge (ih a r (by omega))).as
+        (fun x => (inter_pair (a.subst x) (l.subst x) (r.subst x)).symm)
+    intro a b size
+    rw [outerRows.eq_def]
+    cases a
+    case union l r =>
+      simp only [Ground.nodes] at size
+      exact ((ih l b (by omega)).merge (ih r b (by omega))).as
+        (fun x => (union_pair (l.subst x) (r.subst x) (b.subst x)).symm)
+    all_goals cases b
+    all_goals first
+      | exact (typeValidityRows_exact _).as (fun x => (valid_pos_eq _ x).symm)
+      | exact (typeValidityRows_exact _).as (fun x => (valid_neg_eq _ x).symm)
+      | exact recordWidthRows_exact _ _
+      | exact compareRows_exact _ _
+      | exact interStep _ _ _ size
+
+private theorem outerRows_exact {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand) :
+    ExactRows (outerRows a b) (Pair a b) :=
+  outerRows_exact_at (Ground.nodes a + Ground.nodes b + 1) a b (by omega)
+
 private def boundRows {n : Nat} (b : Bound (Fin n)) : Option (List (Row n)) :=
   match b with
-  | .accepts a .any => typeValidityRows a
-  | .accepts .never b => typeValidityRows b
-  | .accepts (.record a) (.record b) => recordWidthRows a b
-  | .accepts a b => compareRows a b
+  | .accepts a b => outerRows a b
   | .within i a b => (readRow (.within i a b)).map fun r => [r]
   | .subtype _ _ => none
 
@@ -5473,14 +5516,9 @@ private theorem boundRows_exact {n : Nat} (b : Bound (Fin n)) :
     | some r =>
       have raw := readRow_eq parsed
       exact (ExactRows.row r).as (fun _ => by rw [raw])
-  | accepts a b =>
-    cases b
-    case any => exact (typeValidityRows_exact a).as (fun x => (valid_pos_eq a x).symm)
-    all_goals cases a
-    all_goals first
-      | exact (typeValidityRows_exact _).as (fun x => (valid_neg_eq _ x).symm)
-      | exact recordWidthRows_exact _ _
-      | exact compareRows_exact _ _
+  | accepts a b => exact outerRows_exact a b
+
+#print axioms outerRows_exact
 
 private def listRows {n : Nat} : List (Bound (Fin n)) → Option (List (Row n))
   | [] => some []
@@ -7815,6 +7853,463 @@ private theorem writtenLambda_principal (env : Env) (body : Expr) (packet : Sche
     exact IdentityLambda.identity_packet_covers_every_target env target typed
   · exact LambdaReads.otherPacket_principal env body packet emitted target typed
 
+namespace LambdaTower
+
+private def wrap (n : Nat) (e : Expr) : Expr :=
+  match n with
+  | 0 => e
+  | k+1 => .lam (wrap k e)
+
+private def readSpine : Expr → Option (Nat × Nat)
+  | .var i => some (0,i)
+  | .lam body => (readSpine body).map fun (n,i) => (n+1,i)
+  | _ => none
+termination_by structural e => e
+
+private theorem readSpine_wrap (n i : Nat) : readSpine (wrap n (.var i)) = some (n,i) := by
+  induction n with
+  | zero => rfl
+  | succ k ih => simp [wrap,readSpine,ih]
+
+private theorem readSpine_exact (e : Expr) (n i : Nat) (h : readSpine e = some (n,i)) :
+    e = wrap n (.var i) := by
+  cases e <;> try contradiction
+  case var k =>
+    cases Option.some.inj h
+    rfl
+  case lam body =>
+    obtain ⟨⟨depth,j⟩,read,whole⟩ := Option.map_eq_some_iff.mp h
+    cases whole
+    exact congrArg Expr.lam (readSpine_exact body _ _ read)
+termination_by structural e
+
+private def enters (domains : List Demand) (Γ : List Binding) : List Binding :=
+  match domains with
+  | [] => Γ
+  | d::rest => enters rest (.parameter d :: Γ)
+
+private def arrows (inputs : List Demand) (result : MonoTy) : MonoTy :=
+  match inputs with
+  | [] => result
+  | d::rest => .arrow d (arrows rest result)
+
+/-- Indices are innermost-first, while the arrow spine is outside-in. -/
+private def chooseAt (ds : List Demand) (index : Nat) : Option Demand :=
+  match ds with
+  | [] => none
+  | d::rest => if index = rest.length then some d else chooseAt rest index
+
+private theorem chosen_in_bounds (ds : List Demand) (i : Nat) (d : Demand)
+    (found : chooseAt ds i = some d) : i < ds.length := by
+  induction ds with
+  | nil => contradiction
+  | cons head tail ih =>
+    simp only [chooseAt] at found
+    split at found
+    · rename_i eq
+      simp [eq]
+    · have inside := ih found
+      simp only [List.length_cons]
+      omega
+
+private theorem choose_exists (ds : List Demand) (i : Nat) (inside : i < ds.length) :
+    ∃ d, chooseAt ds i = some d := by
+  induction ds with
+  | nil => simp at inside
+  | cons a ds ih =>
+    by_cases here : i = ds.length
+    · exact ⟨a,by simp [chooseAt,here]⟩
+    · have below : i < ds.length := by simp only [List.length_cons] at inside; omega
+      obtain ⟨d,found⟩ := ih below
+      exact ⟨d,by simpa [chooseAt,here] using found⟩
+
+private theorem chosen_valid (ds : List Demand) (i : Nat) (d : Demand)
+    (all : ∀ a ∈ ds, a.Valid) (found : chooseAt ds i = some d) : d.Valid := by
+  induction ds with
+  | nil => contradiction
+  | cons a ds ih =>
+    simp only [chooseAt] at found
+    split at found
+    · cases Option.some.inj found
+      exact all _ (.head _)
+    · exact ih (fun b mem => all b (.tail _ mem)) found
+
+private theorem enters_external (domains : List Demand) (Γ : List Binding) (j : Nat) :
+    (enters domains Γ)[domains.length+j]? = Γ[j]? := by
+  induction domains generalizing Γ j with
+  | nil => simp [enters]
+  | cons d rest ih =>
+    have e : (d::rest).length+j = rest.length+(j+1) := by simp only [List.length_cons]; omega
+    rw [e]
+    change (enters rest (.parameter d::Γ))[rest.length+(j+1)]? = Γ[j]?
+    rw [ih]
+    rfl
+
+private theorem enters_lookup (domains : List Demand) (Γ : List Binding) (i : Nat) (d : Demand)
+    (h : chooseAt domains i = some d) :
+    (enters domains Γ)[i]? = some (.parameter d) := by
+  induction domains generalizing Γ with
+  | nil => contradiction
+  | cons a rest ih =>
+    simp only [chooseAt] at h
+    change (enters rest (.parameter a::Γ))[i]? = some (.parameter d)
+    split at h
+    · rename_i idx
+      cases Option.some.inj h
+      subst i
+      simpa using (enters_external rest (.parameter d::Γ) 0)
+    · exact ih (.parameter a :: Γ) h
+
+private def ParamRead (Γ : List Binding) (e : Expr) {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ k d, e = .var k → Γ[k]? = some (.parameter d) →
+    ∃ p : MonoTy, (∀ c, Guarantees c d p) ∧ Subtype p t
+
+private theorem not_param {Γ : List Binding} {e : Expr} {p : Polarity} {t : Ty Empty p}
+    (no : ∀ k, e ≠ .var k) : ParamRead Γ e t := by
+  cases p
+  · exact fun k _ hit => (no k hit).elim
+  · trivial
+
+private theorem parameter_read {E : List EnumDecl} {Γ : List Binding} {e : Expr} {p : Polarity}
+    {t : Ty Empty p} (typed : LocalTyping E Γ e t) : ParamRead Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var mode _ _ b v lookup read _ =>
+    cases mode
+    · intro k d which hit
+      cases which
+      have eq : b = .parameter d := Option.some.inj (lookup.symm.trans hit)
+      subst b
+      cases read with
+      | parameter valid observations => exact ⟨v,observations,subRefl _ valid⟩
+    · trivial
+  case subsume _ _ _ _ _ below ih =>
+    intro k d which hit
+    obtain ⟨v,obs,prior⟩ := ih k d which hit
+    exact ⟨v,obs,subTrans prior below⟩
+  all_goals apply not_param; intro _ impossible; contradiction
+
+private theorem tower_describe {E : List EnumDecl} {Γ : List Binding} (n : Nat) (e : Expr)
+    (t : MonoTy) (typed : LocalTyping E Γ (wrap n e) t) :
+    ∃ ds v, ds.length = n ∧ (∀ d ∈ ds, d.Valid) ∧
+      LocalTyping E (enters ds Γ) e v ∧
+      (arrows ds v = t ∨ Subtype (arrows ds v) t) := by
+  induction n generalizing Γ t with
+  | zero =>
+    exact ⟨[],t,rfl,(fun _ h => by cases h),typed,.inl rfl⟩
+  | succ k ih =>
+    obtain ⟨d,out,dv,typedBody,prior⟩ := LambdaReads.lambda_base typed (wrap k e) rfl
+    obtain ⟨rest,v,count,valid,inner,small⟩ := ih (Γ := .parameter d :: Γ) out typedBody
+    refine ⟨d::rest,v,by simp [count],?_,inner,?_⟩
+    · intro a mem
+      rcases List.mem_cons.mp mem with rfl | deeper
+      · exact dv
+      · exact valid a deeper
+    · change (Ty.arrow d (arrows rest v) = t ∨ Subtype (.arrow d (arrows rest v)) t)
+      rcases small with eq | weak
+      · rw [eq]
+        exact prior
+      · have up := IdentityLambda.arrow_result_subtype d dv weak
+        exact .inr (prior.elim (fun same => same ▸ up) (fun later => subTrans up later))
+
+private theorem tower_build {E : List EnumDecl} {Γ : List Binding} (ds : List Demand)
+    (valid : ∀ d ∈ ds, d.Valid) (e : Expr) (v : MonoTy)
+    (h : LocalTyping E (enters ds Γ) e v) :
+    LocalTyping E Γ (wrap ds.length e) (arrows ds v) := by
+  induction ds generalizing Γ with
+  | nil => exact h
+  | cons d rest ih =>
+    exact .lam (valid _ (.head _)) (ih (fun _ mem => valid _ (.tail _ mem)) h)
+
+private def template (n index : Nat) : Ty (Fin 1) .producer :=
+  match n with
+  | 0 => .param 0
+  | k+1 => .arrow (if index = k then .param 0 else .any) (template k index)
+
+private def closedTemplate (d : Demand) (n index : Nat) : List Demand :=
+  match n with
+  | 0 => []
+  | k+1 => (if index = k then d else .any)::closedTemplate d k index
+
+private theorem template_closed_length (d : Demand) (n i : Nat) :
+    (closedTemplate d n i).length = n := by
+  induction n with
+  | zero => rfl
+  | succ k ih => simp [closedTemplate,ih]
+
+private theorem template_closed_valid (d : Demand) (dv : d.Valid) (n i : Nat) :
+    ∀ a ∈ closedTemplate d n i, a.Valid := by
+  induction n with
+  | zero => intro _ h; cases h
+  | succ k ih =>
+    intro v h
+    change v ∈ (if i=k then d else .any)::closedTemplate d k i at h
+    rcases List.mem_cons.mp h with rfl | rest
+    · split <;> first | exact dv | trivial
+    · exact ih v rest
+
+private theorem template_closed_chosen (d : Demand) (n i : Nat) (inside : i < n) :
+    chooseAt (closedTemplate d n i) i = some d := by
+  induction n with
+  | zero => omega
+  | succ k ih =>
+    by_cases atHead : i = k
+    · simp [closedTemplate,chooseAt,template_closed_length,atHead]
+    · have rest : i < k := by omega
+      simpa [closedTemplate,chooseAt,template_closed_length,atHead] using ih rest
+
+private theorem template_subst (x : Assignment 1) (n i : Nat) :
+    (template n i).subst x = arrows (closedTemplate (x .demand 0) n i) (x .producer 0) := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    by_cases here : i = k
+    · simp only [template,closedTemplate,arrows,ite_eq_left here,Ty.subst,ih] <;> rfl
+    · simp only [template,closedTemplate,arrows,ite_eq_right here,Ty.subst,ih] <;> rfl
+
+private theorem arrows_valid (ds : List Demand) (valid : ∀ d ∈ ds, d.Valid)
+    (out : MonoTy) (ov : out.Valid) : (arrows ds out).Valid := by
+  induction ds with
+  | nil => exact ov
+  | cons d rest ih => exact ⟨valid _ (.head _),ih (fun _ h => valid _ (.tail _ h))⟩
+
+private theorem template_below (ds : List Demand) (all : ∀ a ∈ ds, a.Valid)
+    (d : Demand) (dv : d.Valid) (i : Nat)
+    (same : ∀ picked, chooseAt ds i = some picked → picked = d)
+    {a b : MonoTy} (ab : Subtype a b) :
+    Subtype (arrows (closedTemplate d ds.length i) a) (arrows ds b) := by
+  induction ds with
+  | nil => exact ab
+  | cons h rest ih =>
+    let need := if i = rest.length then d else (Ty.any : Demand)
+    have sameRest : ∀ picked, chooseAt rest i = some picked → picked = d := by
+      intro q hit
+      by_cases here : i = rest.length
+      · have small := chosen_in_bounds rest i q hit
+        omega
+      · exact same q (by simpa [chooseAt,here] using hit)
+    have inner := ih (fun a mem => all a (.tail _ mem)) sameRest
+    have needValid : need.Valid := by
+      dsimp only [need]
+      split <;> first | exact dv | trivial
+    have hv := all h (.head _)
+    have weaker : Guarantees CastTable.empty h need := by
+      by_cases here : i = rest.length
+      · have chosen : h = d := same h (by simp [chooseAt,here])
+        subst h
+        dsimp only [need]
+        rw [ite_eq_left here]
+        exact fun _ _ fact => fact
+      · simpa [need,here] using (LambdaReads.meets_any h CastTable.empty)
+    have moveInput := Application.arrow_observation_weakening needValid hv inner.1 inner.1
+      weaker (fun _ _ _ fact => fact)
+    exact subTrans moveInput (IdentityLambda.arrow_result_subtype h hv inner)
+
+private def packet (n i : Nat) : Scheme := ⟨1,[],template n i⟩
+
+private def candidate (body : Expr) : Option Scheme := do
+  let (n,i) ← readSpine body
+  if i < n+1 then some (packet (n+1) i) else none
+
+private theorem candidate_read {body : Expr} {s : Scheme} (h : candidate body = some s) :
+    ∃ n i, i < n+1 ∧ body = wrap n (.var i) ∧ packet (n+1) i = s := by
+  obtain ⟨part,read,got⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨n,i⟩ := part
+  change (if i < n+1 then some (packet (n+1) i) else none) = some s at got
+  split at got
+  · rename_i bound
+    exact ⟨n,i,bound,readSpine_exact body n i read,Option.some.inj got⟩
+  · contradiction
+
+private theorem packet_sound (E : List EnumDecl) (Γ : List Binding) (n i : Nat)
+    (inside : i < n) (out : MonoTy) (live : (packet n i).Instance out) :
+    LocalTyping E Γ (wrap n (.var i)) out := by
+  obtain ⟨_,x,coh,_,rfl⟩ := live
+  change Assignment 1 at x
+  let name : Fin 1 := 0
+  let d := x .demand name
+  let v := x .producer name
+  let ds := closedTemplate d n i
+  change LocalTyping E Γ (wrap n (.var i)) ((template n i).subst x)
+  rw [template_subst]
+  change LocalTyping E Γ (wrap n (.var i)) (arrows ds v)
+  have count : ds.length = n := template_closed_length d n i
+  have built := tower_build (E := E) ds (template_closed_valid d (coh name).1 n i) (.var i) v
+    (.var (enters_lookup ds Γ i d (template_closed_chosen d n i inside))
+      (.parameter (coh name).2.1 (coh name).2.2))
+  simpa only [count] using built
+
+private theorem packet_live (n i : Nat) : ∃ out, (packet n i).Instance out := by
+  let x : Assignment 1 := intViews 1
+  have coh : Coherent x := fun k =>
+    let mir := ints_mirrored 1 k
+    ⟨mir.2.1,mir.1,fun c d q h => (mir.2.2 c d q).mp h⟩
+  refine ⟨(template n i).subst x,?_,x,coh,(fun _ h => by cases h),rfl⟩
+  rw [template_subst]
+  exact arrows_valid _ (template_closed_valid (x .demand 0) (coh 0).1 n i) _ (coh 0).2.1
+
+private theorem packet_principal (E : List EnumDecl) (Γ : List Binding) (n i : Nat)
+    (inside : i < n) (target : MonoTy) (typed : LocalTyping E Γ (wrap n (.var i)) target) :
+    ∃ u, (packet n i).Instance u ∧ Subtype u target := by
+  obtain ⟨ds,raw,len,valid,read,bound⟩ := tower_describe n (.var i) target typed
+  have indexOK : i < ds.length := len ▸ inside
+  obtain ⟨d,chosen⟩ := choose_exists ds i indexOK
+  have dv := chosen_valid ds i d valid chosen
+  obtain ⟨v,obs,below⟩ := parameter_read read i d rfl (enters_lookup ds Γ i d chosen)
+  let x : Assignment 1 := fun p _ => match p with | .producer => v | .demand => d
+  have coh : Coherent x := fun _ => ⟨dv,below.1,obs⟩
+  have moved := template_below ds valid d dv i
+    (fun _ found => Option.some.inj (found.symm.trans chosen)) below
+  have exactShape : Subtype ((template n i).subst x) (arrows ds raw) := by
+    rw [template_subst,← len]
+    exact moved
+  exact ⟨_,⟨exactShape.1,x,coh,(fun _ none => by cases none),rfl⟩,
+    bound.elim (fun eq => eq ▸ exactShape) (fun after => subTrans exactShape after)⟩
+
+private theorem sound (env : Env) (body : Expr) (s : Scheme) (h : candidate body = some s) :
+    (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
+  obtain ⟨n,i,inside,rfl,rfl⟩ := candidate_read h
+  exact ⟨packet_live _ _, (fun _ => packet_sound env.enums _ (n+1) i inside _),rfl⟩
+
+private theorem principal (env : Env) (body : Expr) (s : Scheme)
+    (h : candidate body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
+    ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨n,i,inside,rfl,rfl⟩ := candidate_read h
+  exact packet_principal env.enums _ (n+1) i inside t typed
+
+end LambdaTower
+
+namespace LambdaCapture
+
+/-- An outer signature is instantiated independently of the ignored
+argument. The body retains all original quantified names, including
+shared variables inside its constructor arguments. -/
+private def packet (s : Signature) : Scheme :=
+  ⟨s.parameters,[],.arrow .any (s.body.toTy .producer)⟩
+
+private def candidate (env : Env) : Expr → Option Scheme
+  | .var (i+1) => (env.locals[i]?).map packet
+  | _ => none
+
+private theorem candidate_exact {env : Env} {body : Expr} {result : Scheme}
+    (got : candidate env body = some result) :
+    ∃ i s, body = .var (i+1) ∧ env.locals[i]? = some s ∧ packet s = result := by
+  cases body <;> try contradiction
+  case var i =>
+    cases i with
+    | zero => contradiction
+    | succ k =>
+      obtain ⟨s,hit,eq⟩ := Option.map_eq_some_iff.mp got
+      exact ⟨k,s,rfl,hit,eq⟩
+
+private theorem outer_lookup (env : Env) (d : Demand) (i : Nat) (sig : Signature)
+    (hit : env.locals[i]? = some sig) :
+    (.parameter d :: env.locals.map Binding.signature)[i+1]? = some (.signature sig) := by
+  change (env.locals.map Binding.signature)[i]? = _
+  rw [List.getElem?_map,hit]
+  rfl
+
+private def SignatureRead (Γ : List Binding) (expr : Expr)
+    {p : Polarity} (target : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ i sig, expr = .var i → Γ[i]? = some (.signature sig) →
+      ∃ t, sig.Instance t ∧ Subtype t target
+
+private theorem away_from_read {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (no : ∀ i, e ≠ .var i) : SignatureRead Γ e t := by
+  cases p
+  · intro i _ eq
+    exact (no i eq).elim
+  · trivial
+
+private theorem sig_read_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) :
+    SignatureRead Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var mode ctx index b t hit seen _ =>
+    cases mode
+    · intro k sig same fromSig
+      cases same
+      have bindingEq : b = .signature sig := Option.some.inj (hit.symm.trans fromSig)
+      subst b
+      cases seen with
+      | signature inst => exact ⟨_,inst,subRefl _ inst.1⟩
+    · trivial
+  case subsume _ _ _ _ _ below ih =>
+    intro k sig same hit
+    obtain ⟨v,inst,weak⟩ := ih k sig same hit
+    exact ⟨v,inst,subTrans weak below⟩
+  all_goals apply away_from_read; intro _ impossible; contradiction
+
+private theorem signature_arrow_instance (s : Signature) (u : MonoTy)
+    (w : s.Instance u) : (packet s).Instance (.arrow .any u) := by
+  obtain ⟨valid,x,coh,_,rfl⟩ := w
+  exact ⟨⟨trivial,valid⟩,x,coh,(fun _ bad => by cases bad),rfl⟩
+
+private theorem from_arrow_instance (s : Signature) (t : MonoTy)
+    (w : (packet s).Instance t) : ∃ u, s.Instance u ∧ t = .arrow .any u := by
+  obtain ⟨valid,x,coh,_,rfl⟩ := w
+  exact ⟨_,⟨valid.2,x,coh,(fun _ bad => by cases bad),rfl⟩,rfl⟩
+
+private theorem sound (env : Env) (body : Expr) (s : Scheme)
+    (h : candidate env body = some s) :
+    (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
+  obtain ⟨i,sig,rfl,hit,rfl⟩ := candidate_exact h
+  obtain ⟨_,one⟩ := signature_inhabited sig
+  refine ⟨⟨_,signature_arrow_instance sig _ one⟩,?_,rfl⟩
+  intro t inst
+  obtain ⟨u,live,rfl⟩ := from_arrow_instance sig t inst
+  exact .lam trivial (.var (outer_lookup env .any i sig hit) (.signature live))
+
+private theorem principal (env : Env) (body : Expr) (s : Scheme)
+    (h : candidate env body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
+    ∃ v, s.Instance v ∧ Subtype v t := by
+  obtain ⟨i,sig,rfl,hit,rfl⟩ := candidate_exact h
+  obtain ⟨d,out,dv,read,bound⟩ := LambdaReads.lambda_base typed _ rfl
+  obtain ⟨u,live,below⟩ := sig_read_base read (i+1) sig rfl (outer_lookup env d i sig hit)
+  have ignored : Subtype (.arrow .any u) (.arrow d u) :=
+    Application.arrow_observation_weakening trivial dv below.1 below.1
+      (LambdaReads.meets_any d CastTable.empty) (fun _ _ _ h => h)
+  have had := subTrans ignored (IdentityLambda.arrow_result_subtype d dv below)
+  exact ⟨_,signature_arrow_instance sig _ live,bound.elim (fun eq => eq ▸ had) (fun sub => subTrans had sub)⟩
+
+end LambdaCapture
+
+private def writtenLambdaIn (env : Env) (body : Expr) : Option Scheme :=
+  match writtenLambda body with
+  | some packet => some packet
+  | none => match LambdaCapture.candidate env body with
+    | some packet => some packet
+    | none => LambdaTower.candidate body
+
+private theorem writtenLambdaIn_sound (env : Env) (body : Expr) (s : Scheme)
+    (hit : writtenLambdaIn env body = some s) :
+    (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
+  cases selected : writtenLambda body with
+  | none =>
+    cases inner : LambdaCapture.candidate env body with
+    | none => exact LambdaTower.sound env body s (by simpa [writtenLambdaIn,selected,inner] using hit)
+    | some got => exact LambdaCapture.sound env body s (by simpa [writtenLambdaIn,selected,inner] using hit)
+  | some packet => exact writtenLambda_sound env body s (by simpa [writtenLambdaIn,selected] using hit)
+
+private theorem writtenLambdaIn_principal (env : Env) (body : Expr) (s : Scheme)
+    (hit : writtenLambdaIn env body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
+    ∃ u, s.Instance u ∧ Subtype u t := by
+  cases selected : writtenLambda body with
+  | none =>
+    cases inner : LambdaCapture.candidate env body with
+    | none => exact LambdaTower.principal env body s (by simpa [writtenLambdaIn,selected,inner] using hit) t typed
+    | some got => exact LambdaCapture.principal env body s (by simpa [writtenLambdaIn,selected,inner] using hit) t typed
+  | some packet => exact writtenLambda_principal env body s (by simpa [writtenLambdaIn,selected] using hit) t typed
+
 mutual
   /-- The public step keeps original packet rows. Each accepted case arm is
   checked separately with the selected constructor's monomorphic payloads. -/
@@ -7839,7 +8334,7 @@ mutual
         | none =>
           let head := chooseCasePlan chosen arms
           if casePlanCovered env head arms then inferArms env head arms else .error .untypable
-    | .lam body => match writtenLambda body with
+    | .lam body => match writtenLambdaIn env body with
       | some packet => .ok packet
       | none => .error .untypable
     | other => inferAtom env other
@@ -8159,12 +8654,12 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
   all_goals try (intros; apply atom_safe_return; rfl)
   case lam =>
     intro body _ Δ s result
-    cases h : writtenLambda body with
+    cases h : writtenLambdaIn Δ body with
     | none => simp [infer,h] at result
     | some packet =>
       have eq : packet = s := by simpa [infer,h] using result
       subst s
-      obtain ⟨live,valid,rows⟩ := writtenLambda_sound Δ body packet h
+      obtain ⟨live,valid,rows⟩ := writtenLambdaIn_sound Δ body packet h
       refine ⟨⟨live,valid⟩,?_⟩
       rw [rows]
       intro _ nope
@@ -9552,12 +10047,12 @@ theorem infer_return_principal (env : Env) (e : Expr) :
   all_goals try (intros; exact principal_atom_return _ _ True.intro)
   case lam =>
     intro body _ Δ s returned target typed
-    cases h : writtenLambda body with
+    cases h : writtenLambdaIn Δ body with
     | none => simp [infer,h] at returned
     | some packet =>
       have same : packet = s := by simpa [infer,h] using returned
       subst s
-      exact writtenLambda_principal Δ body packet h target typed
+      exact writtenLambdaIn_principal Δ body packet h target typed
   case caseE =>
     intro source arms sr branch Δ
     exact principal_case Δ source arms (sr Δ) (branch Δ)
@@ -9628,7 +10123,8 @@ theorem infer_writtenLambda_exact (env : Env) (body : Expr) (s : Scheme)
     (Typing env (.lam body) t ↔ ∃ u, s.Instance u ∧ Subtype u t) := by
   change writtenLambda body = some s at read
   refine ⟨?_,⟨writtenLambda_principal env body s read t,?_⟩⟩
-  · simp [infer,read]
+  · have selected : writtenLambdaIn env body = some s := by simp [writtenLambdaIn,read]
+    simp [infer,selected]
   · rintro ⟨u,live,below⟩
     exact .subsume ((writtenLambda_sound env body s read).2.1 u live) below
 
@@ -9638,6 +10134,42 @@ theorem lambdaCandidate_written_value_recovers (tree : LambdaReads.Tree) :
   split
   · exact ⟨_,rfl⟩
   · exact ⟨LambdaReads.packet tree,by simp [LambdaReads.otherPacket,LambdaReads.read_written tree]⟩
+
+/-- The same written fragment, also reading a root outer variable
+from this input environment rather than mistaking it for the binder. -/
+def lambdaCandidateIn (env : Env) (body : Expr) : Option Scheme := writtenLambdaIn env body
+
+theorem infer_lambdaCandidateIn_exact (env : Env) (body : Expr) (s : Scheme)
+    (h : lambdaCandidateIn env body = some s) (t : MonoTy) :
+    infer env (.lam body) = .ok s ∧
+    (Typing env (.lam body) t ↔ ∃ u, s.Instance u ∧ Subtype u t) := by
+  change writtenLambdaIn env body = some s at h
+  refine ⟨by simp [infer,h],⟨writtenLambdaIn_principal env body s h t,?_⟩⟩
+  rintro ⟨u,one,below⟩
+  exact .subsume ((writtenLambdaIn_sound env body s h).2.1 u one) below
+
+/-- Every finite spine of two or more binders that returns one of its
+own parameters is recognized, without a depth limit. A contextual name
+does not shadow the selected binder. -/
+theorem infer_single_read_lambda_spine_exact (env : Env) (pre i : Nat)
+    (inside : i < pre+2) (t : MonoTy) :
+    infer env (LambdaTower.wrap (pre+2) (.var i)) = .ok (LambdaTower.packet (pre+2) i) ∧
+    (Typing env (LambdaTower.wrap (pre+2) (.var i)) t ↔
+      ∃ u, (LambdaTower.packet (pre+2) i).Instance u ∧ Subtype u t) := by
+  have plain : writtenLambda (.lam (LambdaTower.wrap pre (.var i))) = none := rfl
+  have outside : LambdaCapture.candidate env (.lam (LambdaTower.wrap pre (.var i))) = none := rfl
+  have read := LambdaTower.readSpine_wrap (pre+1) i
+  change LambdaTower.readSpine (.lam (LambdaTower.wrap pre (.var i))) = some (pre+1,i) at read
+  have selected : lambdaCandidateIn env (.lam (LambdaTower.wrap pre (.var i))) =
+      some (LambdaTower.packet (pre+2) i) := by
+    change writtenLambdaIn env (.lam (LambdaTower.wrap pre (.var i))) = _
+    simp [writtenLambdaIn,plain,outside,LambdaTower.candidate,read,inside]
+  exact infer_lambdaCandidateIn_exact env _ _ selected t
+
+#print axioms infer_single_read_lambda_spine_exact
+
+#print axioms lambdaCandidateIn
+#print axioms infer_lambdaCandidateIn_exact
 
 #print axioms lambdaCandidate
 #print axioms infer_writtenLambda_exact
