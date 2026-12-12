@@ -5512,17 +5512,82 @@ private theorem listRows_supported {n : Nat} (bs : List (Bound (Fin n))) {rs : L
     · cases b <;> first | contradiction | trivial
     · exact ih (rs := other) read b back
 
+
+private theorem cached_paths {n : Nat} (edges : List (Fin n × Fin n)) (i j : Fin n) :
+    Ground.Reaches (Ground.cachedSuccessors edges) i j ↔
+      Ground.Reaches (Ground.successors edges) i j := by
+  constructor
+  · intro path
+    induction path with
+    | self => exact .self
+    | step _ edge ih => exact .step ih ((Ground.cachedSuccessors_exact _ _ _).mp edge)
+  · intro path
+    induction path with
+    | self => exact .self
+    | step _ edge ih => exact .step ih ((Ground.cachedSuccessors_exact _ _ _).mpr edge)
+
+private def compiledChoices {n : Nat} (rows : List (Row n)) : Vector (Option Upper) n :=
+  let edges := Ground.bareEdges (rows.map Row.bound)
+  let successors := Ground.cachedSuccessors edges
+  let caps := Vector.ofFn (uppers rows)
+  Vector.ofFn fun i =>
+    let missing := Ground.remainder successors (List.finRange n) [i]
+    chooseCaps ((List.finRange n).flatMap fun j =>
+      if Ground.hasName missing j then [] else caps[j.val])
+
+private theorem compiledChoices_exact {n : Nat} (rows : List (Row n)) (i : Fin n) :
+    (compiledChoices rows)[i.val] = chosen rows i := by
+  let edges := Ground.bareEdges (rows.map Row.bound)
+  let hidden := fun go => Ground.remainder go (List.finRange n) [i]
+  have absent (j : Fin n) : j ∉ hidden (Ground.cachedSuccessors edges) ↔
+      j ∉ hidden (Ground.successors edges) :=
+    (Ground.remainder_exact _ _ _).trans ((cached_paths edges i j).trans
+      (Ground.remainder_exact _ _ _).symm)
+  have same (j : Fin n) :
+      Ground.hasName (hidden (Ground.cachedSuccessors edges)) j =
+        Ground.hasName (hidden (Ground.successors edges)) j := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [Ground.hasName_iff]
+    constructor
+    · exact fun h => Classical.byContradiction fun no => (absent j).mpr no h
+    · exact fun h => Classical.byContradiction fun no => (absent j).mp no h
+  unfold compiledChoices chosen reachable
+  simp only [Vector.getElem_ofFn]
+  change chooseCaps ((List.finRange n).flatMap (fun j =>
+    if Ground.hasName (hidden (Ground.cachedSuccessors edges)) j then [] else uppers rows j)) =
+      chooseCaps ((List.finRange n).flatMap (fun j =>
+    if Ground.hasName (hidden (Ground.successors edges)) j then [] else uppers rows j))
+  simp only [same]
+
+/-- At runtime, compile the graph and each name's selected upper type
+once. The original solver's observation condition is unchanged. -/
+private def compiledSolver (s : Scheme) (r : List (Row s.parameters)) : Option Bool :=
+  let vec := compiledChoices r
+  if (List.finRange s.parameters).all (fun i => vec[i.val].isSome) then
+    some (Ground.verifyWitness s (Ground.cachedAssignment fun i => vec[i.val].getD .any))
+  else none
+
+private theorem compiledSolver_exact (s : Scheme) (r : List (Row s.parameters)) :
+    compiledSolver s r =
+      (if allChosen r then some (Ground.verifyWitness s (assignment r)) else none) := by
+  simp only [compiledSolver,compiledChoices_exact,allChosen,assignment]
+  rfl
+
+#print axioms compiledSolver
+#print axioms compiledSolver_exact
+
 /-- Some is a decision about the original scheme, including the
 output's own well-formedness. None means a comparison could not be
 read, not that the constraints lack a solution. -/
 private def solveScheme (s : Scheme) : Option Bool :=
   (mergeRows (listRows s.bounds) (typeValidityRows s.body)).bind
-    (fun r => if allChosen r then some (Ground.verifyWitness s (assignment r)) else none)
+    (compiledSolver s)
 
 private theorem solveScheme_exact (s : Scheme) (a : Bool) (got : solveScheme s = some a) :
     a = true ↔ ∃ t, s.Instance t := by
   obtain ⟨plan,read,answer⟩ := Option.bind_eq_some_iff.mp got
-  change (if allChosen plan then some (Ground.verifyWitness s (assignment plan)) else none) = some a at answer
+  change compiledSolver s plan = some a at answer
+  rw [compiledSolver_exact] at answer
   have ready : allChosen plan = true := by
     cases eq : allChosen plan <;> simp [eq] at answer ⊢
   have result : Ground.verifyWitness s (assignment plan) = a := by simpa [ready] using answer
