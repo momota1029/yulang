@@ -131,6 +131,30 @@ arm の照合、環境の参照、メモリの解放は別に費用がかかる�
 Rust 側では入力の型や許可を再検査しない。一般の `.yu` からの変換、
 `Definitions::compile` との統合、ネイティブコード生成は含まない。
 
+## 関数を返す handler の型推論と実行
+
+[Call::compile](src/effect/call.rs) は解決済みの `f(g(x))` を、関数を生成する式の列
+`[f,g]` と引数 `x` として受け取る。内側の `Install` の許可は呼び出し側が与える。
+[Instr::infer](src/effect/infer.rs) は guard を含む全ての arm を検査し、
+操作 arm には捕捉前の行と値の型を渡す。残った tag には元の payload 全体を残す。
+値の集合では整数値の違いを消し、行の集合では親、操作、衛生性の印を区別する。
+
+`Program::summary` で型と行を取得し、`Program::run` で同じ式を実行する。
+途中で停止した `Pause` は `resume` で何度でも再開できる。
+`Factory::compile` から関数を一つだけ用意する場合は、引数の領域を明示する。
+`immediate` は生成時の行、`latent` は呼び出しの値と行である。
+`create` が返す関数は入力を検査し、保存した継続と引数から計算を再開する。
+
+```sh
+cargo test --locked -p yu-core --test calls
+```
+
+[テスト](tests/calls.rs) は関数を作る途中、引数、関数本体での中断を区別する。
+[Lean の出力](../../lean/RunCalls.lean) を [check_calls](examples/check_calls.rs) に渡すと、
+受理・拒否、受理時の値の集合と行、外部への要求、各応答での再開を比較できる。
+検査用の `Install` は全て glob である。外側の許可は個別に入力する。
+この経路は Rust の明示スタックで動作する。スカラー用 JIT との統合は含まない。
+
 ## 解を一つずつ取り出す
 
 [Search::new](src/effect/logic.rs) は選択と失敗を表す異なる二つの印を受け取る。

@@ -31,6 +31,19 @@ impl std::fmt::Debug for Request<'_> {
 }
 
 impl Instr {
+    pub(super) fn enter<'p>(
+        &'p self,
+        captured: &Value,
+        request: Option<&Request<'p>>,
+        argument: Value,
+        fuel: usize,
+    ) -> Outcome<'p> {
+        let mut env = Env::default().put(captured.clone()).put(argument);
+        if let Some(q) = request {
+            env.slots = env.slots.cons(q.saved.clone());
+        }
+        drive(Control::Eval(self, env), Stack::default(), fuel)
+    }
     pub fn run(&self, fuel: usize) -> Outcome<'_> {
         drive(Control::Eval(self, Env::default()), Stack::default(), fuel)
     }

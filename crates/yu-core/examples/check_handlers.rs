@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 use std::io::{self, BufRead};
-use yu_core::effect::{Instr, Mark, Outcome, Value};
+use yu_core::effect::{Instr, Mark, Outcome, Value, infer::Summary};
 
 #[derive(Deserialize)]
 struct Sample {
@@ -31,21 +31,28 @@ struct Counts {
     resumes: usize,
 }
 
-fn check<'p>(expected: Expected, run: &dyn Fn(usize) -> Outcome<'p>, count: &mut Counts) {
+fn check<'p>(
+    ty: &Summary,
+    expected: Expected,
+    run: &dyn Fn(usize) -> Outcome<'p>,
+    count: &mut Counts,
+) {
     let fuel = expected.fuel;
     assert!(matches!(run(fuel - 1), Outcome::Timeout));
     match (expected.verdict, run(fuel)) {
         (Verdict::Return(v), Outcome::Returned(x)) => {
             assert_eq!(x, v);
+            assert!(ty.values.contains(&v.point()));
             count.returns += 1;
         }
         (Verdict::Request(o, b, answers), Outcome::Suspended(q)) => {
             assert_eq!(q.mark, &o);
+            assert!(ty.row.contains(q.mark));
             assert_eq!(q.payload, b);
             count.requests += 1;
             for (i, expected) in answers {
                 count.resumes += 1;
-                check(expected, &|n| q.resume(i, n), count);
+                check(ty, expected, &|n| q.resume(i, n), count);
             }
         }
         (_, found) => panic!(
@@ -60,7 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in io::stdin().lock().lines() {
         let Sample { code, expected } = serde_json::from_str(&line?)?;
         count.programs += 1;
-        check(expected, &|n| code.run(n), &mut count);
+        let ty = code.infer(&|_, _| true).expect("rejected checked handler");
+        check(&ty, expected, &|n| code.run(n), &mut count);
     }
     let Counts {
         programs,

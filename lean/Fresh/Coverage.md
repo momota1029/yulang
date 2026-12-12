@@ -18,6 +18,9 @@
 - [外側の handler](../../crates/yu-core/src/effect/arm.rs) は純粋な関数群の入口をまとめて検査し、
   真偽値または整数の関数を呼び、結果に応じた自然数で再開する。関数群は Cranelift でも実行できる。
   [探索](Logic.md) は継続を保存して解を一つずつ返す。対応する Yulang の高階関数の例は構文確認まで。
+- [Call::compile](../../crates/yu-core/src/effect/call.rs) は、継続を捕捉した単引数関数を返す
+  handler と入れ子の値渡しの呼び出しを扱う。[型推論と命令生成](EscapeCall.lean) と
+  [実行](EscapeCompile.lean) の入力を共有する。印、名前、内側の許可は解決済みとする。
 
 ## 仕様と実装の差
 

@@ -1906,6 +1906,39 @@ Rust の全到達状態がこの前提を満たすことは形式検証してい
 [探索の例と証明の範囲](Logic.md) では `msplit` を使い、外部の要求の前後で
 左の解と右の継続を失わないこと、解を交互に取り出すときの順番を調べる。
 
+#### 関数を返す handler と呼び出しの統合
+
+[§3.3](../../spec/03-expressions.md) と [§5.2–5.5](../../spec/05-effects.md) のうち、
+引数を値まで評価する通常の呼び出しに限定する。操作は真偽値を送り自然数を受け取る。
+関数の生成式は、一つの計算と、操作に対する複数の arm と、通常終了の arm を持つ。
+各 arm は単引数関数を返す。例えば `k` を捉えた `\i -> k i` は
+`resumeVar 0 0` に、通常の値を捉えた `\i -> x` は `var 1` になる。
+全ての本体と引数には case、guard、入れ子の handler を含む [Term](EffectCaseSyntax.lean) を使える。
+関数を作る外側の操作 arm は印と任意の真偽値リテラルで選び、guard を持たない。
+
+[Source.infer](EscapeInference.lean) は引数の型だけを未確定のまま残す。
+入力の行から全域の arm が処理した印を引いたものが、関数を作る時点の行になる。
+一方、各 arm の本体は元の入力の値と行を継続の型として参照する。
+`infer_exact` はどの引数領域を与えても、具体化の成功と全 arm の型判断が一致することを示す。
+[安全性](EscapeSafety.lean) は、返された関数を許容する任意の値で呼べることを含む。
+[閉包変換](EscapeMachine.lean) は捕捉した値と保存した配列区間を保持し、
+[compiled](EscapeReplay.lean) は全ての再開と各回の適用での評価の対応を示す。
+
+[Expr.compile](EscapeCall.lean) は `f(g(x))` のような式で引数の型を内側から求め、
+関数を作る行、引数の行、関数を呼ぶ行を合流する。`principal` は任意の要求に対する
+型付けとコンパイル成功・要求の充足との同値である。
+[実行時](EscapeDrive.lean) は外側の関数から順に作って保存し、引数を評価してから逆順に適用する。
+[correct と pure](EscapeCompile.lean) は同じ式からの命令生成・安全性・実行を結ぶ。
+[Runs.finite と Runs.observe_exact](EscapePaths.lean) は各観測に十分な有限予算があり、
+観測に成功した全予算で結果と各応答後の計算が対応することを示す。
+
+[emitted と initial_cost](EscapeBound.lean) では、適用の深さを h とすると
+生成する段数は 2h + 1 であり、各 VM 呼び出しの予算を d としたとき最初の観測までに
+配る予算は最大 (2h + 1)d となる。外部要求から先は保存した段階から再開する。
+印の比較や型推論の費用、外部応答の数、全ての分岐を列挙する総時間はこの上限に含まれない。
+[Rust の照合](../../crates/yu-core/examples/check_calls.rs) には [RunCalls](../RunCalls.lean) から
+拒否例も渡す。印と内側の許可は解決済みであり、任意の高階関数や一般化の検証は含まない。
+
 ### 開いた variant 行と case・catch の型区間
 
 [章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の

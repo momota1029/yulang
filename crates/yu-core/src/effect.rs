@@ -7,7 +7,9 @@ use serde::Deserialize;
 use std::rc::Rc;
 
 pub mod arm;
+pub mod call;
 mod chain;
+pub mod infer;
 pub mod logic;
 mod stack;
 mod vm;
@@ -45,11 +47,11 @@ pub struct Mark {
     pub weight: Vec<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub enum Value {
-    Int(u64),
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum Value<I = u64> {
+    Int(I),
     Bit(bool),
-    Tag(Rc<str>, Rc<Value>),
+    Tag(Rc<str>, Rc<Value<I>>),
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,7 +63,7 @@ pub enum Pattern {
 }
 
 impl Pattern {
-    fn pick<'v>(&self, x: &'v Value) -> Option<&'v Value> {
+    fn pick<'v, I>(&self, x: &'v Value<I>) -> Option<&'v Value<I>> {
         match (self, x) {
             (Self::Bind, _) => Some(x),
             (Self::Bit(b), Value::Bit(c)) if b == c => Some(x),

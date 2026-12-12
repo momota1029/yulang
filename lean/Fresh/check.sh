@@ -187,4 +187,9 @@ if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
   else
     cargo run --locked --quiet -p yu-core --example check_logic < "$out/mono.jsonl"
   fi
+  lean --trust=0 --run RunCalls.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  cargo run --locked --quiet -p yu-core --example check_calls < "$out/mono.jsonl"
 fi
