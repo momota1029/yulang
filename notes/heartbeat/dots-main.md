@@ -3,9 +3,9 @@
 cycle: 788
 status: running
 started: 2026-12-12T11:30:00Z
-updated: 2026-12-12T11:40:00Z
-elapsed_min: 10.01
-activity: 恒等関数を公開の推論へ接続。欄ごとに引数を読むラムダを証明中
+updated: 2026-12-12T11:50:02Z
+elapsed_min: 20.03
+activity: 定数・入れ子のレコードを返すラムダの主型を検証済み
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 同じ引数の複数の読み出しには別の正の型を持たせる。
+resume_hint: 一つの引数の複数の要求を入力側の交差として保持する。次は欄の射影を扱う。

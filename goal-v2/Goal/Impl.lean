@@ -6855,11 +6855,947 @@ theorem identity_packet_exact (env : Env) (target : MonoTy) :
 
 
 end IdentityLambda
+namespace LambdaReads
 
+/-- Observe the demand made of a particular argument field. An
+intersection combines the observations of both sides that name
+the field; it need not have one mirrored producer view. -/
+private def mergeFieldDemand (a b : Option Demand) : Option Demand :=
+  match a,b with
+  | none,other => other
+  | other,none => other
+  | some l,some r => some (.inter l r)
+
+private def meetFieldSupply (l r : Option MonoTy) : Option MonoTy :=
+  match l,r with
+  | some a,some b => some (.union a b)
+  | _,_ => none
+
+private def projected (key : Nat) : {p : Polarity} → Ty Empty p → Option (Ty Empty p)
+  | _,.never => some .never
+  | _,.record fs => Ground.fieldAt fs key
+  | .demand,.inter l r => mergeFieldDemand (projected key l) (projected key r)
+  | .producer,.union l r => meetFieldSupply (projected key l) (projected key r)
+  | _,_ => none
+termination_by structural _ r => r
+
+private abbrev projectedDemand (key : Nat) (r : Demand) : Option Demand := projected key r
+
+private def fieldObserves (c : CastTable) (depth : Nat) (q : Probe) {p : Polarity} :
+    Option (Ty Empty p) → Prop
+  | none => False
+  | some need => Probe.holdsAt c depth need q
+
+private theorem mergeField_observation (c : CastTable) (n : Nat) (q : Probe) (a b : Option Demand) :
+    fieldObserves c n q (mergeFieldDemand a b) ↔
+      fieldObserves c n q a ∨ fieldObserves c n q b := by
+  cases a <;> cases b <;> simp [fieldObserves,mergeFieldDemand,Centers.inter_observes]
+
+private theorem meetField_observation (c : CastTable) (n : Nat) (q : Probe) (a b : Option MonoTy) :
+    fieldObserves c n q (meetFieldSupply a b) ↔
+      fieldObserves c n q a ∧ fieldObserves c n q b := by
+  cases a <;> cases b <;> simp [fieldObserves,meetFieldSupply,Centers.union_observes]
+
+private theorem projected_observes (key : Nat) {p : Polarity} (r : Ty Empty p) :
+    ∀ c n q, Probe.holdsAt c n r (.field key q) ↔ fieldObserves c n q (projected key r) := by
+  induction r using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case inter a b ha hb =>
+    intro c n q
+    exact (Centers.inter_observes.trans (or_congr (ha c n q) (hb c n q))).trans
+      (mergeField_observation c n q (projected key a) (projected key b)).symm
+  case union a b ha hb =>
+    intro c n q
+    exact (Centers.union_observes.trans (and_congr (ha c n q) (hb c n q))).trans
+      (meetField_observation c n q (projected key a) (projected key b)).symm
+  case record =>
+    rename_i mode fs _
+    cases mode <;> (intro c n q; rw [Ground.readField]; change (∃ t, Ground.fieldAt fs key = some t ∧ _) ↔
+          fieldObserves c n q (Ground.fieldAt fs key); cases Ground.fieldAt fs key <;> simp [fieldObserves])
+  case never =>
+    rename_i mode
+    cases mode <;> intro c n q <;> cases n <;> cases q <;> rfl
+  case arrow =>
+    rename_i mode a b _ _
+    cases mode <;> intro c n q <;> cases n <;> rfl
+  case tycon =>
+    rename_i mode f fs _
+    cases mode <;> intro c n q <;> cases fs <;> cases n <;> rfl
+  case param =>
+    rename_i _ no
+    exact Empty.elim no
+  all_goals (rename_i mode; cases mode <;> intro c n q <;> cases n <;> rfl)
+
+private def ProjectedValid (key : Nat) {p : Polarity} (r : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand => r.Valid → ∀ out, projectedDemand key r = some out → out.Valid
+
+private theorem projectedDemand_valid (key : Nat) {p : Polarity} (r : Ty Empty p) :
+    ProjectedValid key r := by
+  induction r using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case inter a b ah bh =>
+    intro valid out h
+    change mergeFieldDemand (projectedDemand key a) (projectedDemand key b) = some out at h
+    cases l : projectedDemand key a <;> cases r : projectedDemand key b <;>
+      simp only [mergeFieldDemand,l,r] at h
+    · cases h
+    · exact bh valid.2 _ (r.trans h)
+    · exact ah valid.1 _ (l.trans h)
+    · cases Option.some.inj h
+      exact ⟨ah valid.1 _ l,bh valid.2 _ r⟩
+  case record =>
+    rename_i mode fs _
+    cases mode
+    · trivial
+    · intro valid t h
+      exact PrimitiveCase.closedField_valid fs key t valid h
+  case never =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro _ t h
+      change some (.never : Demand) = some t at h
+      cases Option.some.inj h
+      trivial
+  case arrow =>
+    rename_i mode a b _ _
+    cases mode <;> first | trivial | (intro _ _ impossible; contradiction)
+  case tycon =>
+    rename_i mode f args _
+    cases mode <;> first | trivial | (intro _ _ impossible; contradiction)
+  case param =>
+    rename_i _ no
+    exact Empty.elim no
+  all_goals (rename_i mode; cases mode <;> first | exact True.intro | (intro _ _ impossible; contradiction))
+
+private theorem required_closed_eq {p : Polarity} (fs : RecordTy Empty p) (key : Nat) :
+    Ground.requiredField key fs = Ground.fieldAt fs key := by
+  induction fs using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try exact True.intro
+  case nil => rfl
+  case cons j a tail _ ih =>
+    change (if key = j then some a else Ground.requiredField key tail) =
+      (if j = key then some a else Ground.fieldAt tail key)
+    by_cases eq : key = j
+    · subst j
+      simp
+    · simp [eq,Ne.symm eq,ih]
+
+private theorem forget_record_fields (fs : RecordTy Empty .producer) (valid : fs.Valid) :
+    Accepts CastTable.empty (.record fs) (.record .nil) := by
+  refine ⟨valid,trivial,?_⟩
+  intro n q h
+  cases n <;> cases q <;> first | exact h | contradiction
+
+private theorem projection_head_read (key : Nat) (a : Demand) (c : CastTable) (n : Nat)
+    (q : Probe) (d : Demand) (hit : projectedDemand key d = some a) :
+    Probe.holdsAt c n d (.field key q) ↔ Probe.holdsAt c n a q := by
+  have h := projected_observes key d c n q
+  simpa only [hit,fieldObserves] using h
+
+private theorem finds_projected_demand (d : Demand) (key : Nat)
+    (h : Probe.holdsAt CastTable.empty 0 d (.field key .trivial)) :
+    ∃ need, projectedDemand key d = some need := by
+  cases seen : projectedDemand key d with
+  | none =>
+    have impossible := (projected_observes key d CastTable.empty 0 Probe.trivial).mp h
+    simp only [seen,fieldObserves] at impossible
+  | some t => exact ⟨t,rfl⟩
+
+private def ProjectBelow (key : Nat) {p : Polarity} (s : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ (out : MonoTy), Subtype s (.record (.cons key out .nil)) →
+    ∃ pos : MonoTy, projected key s = some pos ∧ Subtype pos out
+
+private theorem projection_below (key : Nat) {p : Polarity} (s : Ty Empty p) :
+    ProjectBelow key s := by
+  induction s using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case union l r il ir =>
+    intro out lower
+    obtain ⟨lp,rp⟩ := (DeferredCase.subtype_union_iff _ _ _).mp lower
+    obtain ⟨la,lf,lb⟩ := il out lp
+    obtain ⟨ra,rf,rb⟩ := ir out rp
+    refine ⟨.union la ra,?_,(DeferredCase.subtype_union_iff _ _ _).mpr ⟨lb,rb⟩⟩
+    change meetFieldSupply (projected key l) (projected key r) = some (.union la ra)
+    rw [lf,rf]
+    rfl
+  case record =>
+    rename_i mode fs _
+    cases mode
+    · intro out lower
+      have ok : Accepts CastTable.empty out .any :=
+        ⟨lower.2.1.1,trivial,Ground.type_any _ _⟩
+      have accepts := lower.2.2 _ _ (accepts_single_field CastTable.empty key out .any ok)
+      have query : Probe.holdsAt CastTable.empty 0 (.record (.cons key (.any : Demand) .nil)) (.field key .trivial) :=
+        (one_field_read _ _ _ _ _).mpr trivial
+      obtain ⟨a,found,_⟩ := (Ground.readField fs key CastTable.empty 0 .trivial).mp
+        (accepts.2.2 0 (.field key .trivial) query)
+      refine ⟨a,found,subtype_field_result fs key a out ?_ lower⟩
+      rw [required_closed_eq]
+      exact found
+    · trivial
+  case never =>
+    rename_i mode
+    cases mode
+    · intro out lower
+      exact ⟨.never,rfl,never_subtype out lower.2.1.1⟩
+    · trivial
+  case tycon =>
+    rename_i mode f as _
+    cases mode
+    · cases as <;> intro out lower <;>
+        exact (((lower.2.2 _ _ (forget_record_fields _ lower.2.1)).2.2 0 .records trivial)).elim
+    · trivial
+  case arrow =>
+    rename_i mode _ _ _ _
+    cases mode
+    · intro _ lower
+      exact ((lower.2.2 _ _ (forget_record_fields _ lower.2.1)).2.2 0 .records trivial).elim
+    · trivial
+  case param =>
+    rename_i _ no
+    exact Empty.elim no
+  all_goals (rename_i mode; cases mode <;> first | exact True.intro |
+    (intro _ lower; exact ((lower.2.2 _ _ (forget_record_fields _ lower.2.1)).2.2 0 .records trivial).elim))
+
+private theorem projects_lower (key : Nat) (p : MonoTy) (d : Demand) (out : MonoTy)
+    (observed : ∀ c, Guarantees c d p) (lower : Subtype p (.record (.cons key out .nil))) :
+    ∃ neg : Demand, ∃ pos : MonoTy,
+      projectedDemand key d = some neg ∧ (∀ c, Guarantees c neg pos) ∧ Subtype pos out := by
+  obtain ⟨pos,seen,sub⟩ := projection_below key p out lower
+  have proj (c : CastTable) (n : Nat) (q : Probe) :
+      Probe.holdsAt c n p (.field key q) ↔ Probe.holdsAt c n pos q := by
+    simpa only [seen,fieldObserves] using projected_observes key p c n q
+  obtain ⟨need,found⟩ := finds_projected_demand d key
+    (observed CastTable.empty 0 (.field key .trivial)
+      ((proj _ _ _).mpr (Ground.trivial_probe _ _ _)))
+  exact ⟨need,pos,found,fun c n q h =>
+    (projection_head_read key need c n q d found).mp
+      (observed c n (.field key q) ((proj c n q).mpr h)),sub⟩
+
+private theorem lambda_projection_field_valid (input : Demand) (key : Nat) (need : Demand)
+    (hit : projectedDemand key input = some need) (valid : input.Valid) : need.Valid :=
+  projectedDemand_valid key input valid _ hit
+
+private theorem field_implies_record {c : CastTable} {n key : Nat} {q : Probe}
+    {p : Polarity} (t : Ty Empty p) :
+    Probe.holdsAt c n t (.field key q) → Probe.holdsAt c n t .records := by
+  induction t using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case union a b la lb =>
+    intro h
+    obtain ⟨av,bv⟩ := Centers.union_observes.mp h
+    exact Centers.union_observes.mpr ⟨la av,lb bv⟩
+  case inter a b la lb =>
+    intro h
+    exact Centers.inter_observes.mpr ((Centers.inter_observes.mp h).imp la lb)
+  case tycon =>
+    rename_i _ _ as _
+    cases as <;> cases n <;> intro fail <;> contradiction
+  case param =>
+    rename_i _ impossible
+    exact Empty.elim impossible
+  all_goals (cases n <;> first | exact fun _ => True.intro | intro impossible; contradiction)
+
+private theorem record_requirement_of_projection (key : Nat) (input need : Demand)
+    (read : projectedDemand key input = some need) (c : CastTable) :
+    Guarantees c input (.record (.cons key need .nil)) := by
+  intro n q query
+  cases q
+  case field k test =>
+    rw [fieldAtCons] at query
+    by_cases eq : key = k
+    · subst k
+      rw [ite_eq_left rfl] at query
+      exact (projection_head_read key need _ n test input read).mpr query
+    · rw [ite_eq_right eq] at query
+      cases n <;> contradiction
+  case records =>
+    have observable := (projection_head_read key need c n .trivial input read).mpr
+      (Ground.trivial_probe _ _ _)
+    exact field_implies_record input observable
+  all_goals (first | exact Ground.trivial_probe .. | cases n <;> contradiction)
+
+private theorem from_single_record {key : Nat} {c : CastTable} {d : Demand} {v : MonoTy}
+    (h : Guarantees c d v) :
+    Guarantees c (.record (.cons key d .nil)) (.record (.cons key v .nil)) := by
+  intro n q obs
+  cases q <;> try (cases n <;> exact obs)
+  case field f probe =>
+    rw [fieldAtCons] at obs ⊢
+    by_cases eq : key = f
+    · simp only [ite_eq_left eq] at obs ⊢
+      exact h _ _ obs
+    · simp only [ite_eq_right eq] at obs ⊢
+      cases n <;> contradiction
+
+private def ProjectionBase (E : List EnumDecl) (Γ : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ value key, e = .field value key →
+      ∃ part, LocalTyping E Γ value (.record (.cons key part .nil)) ∧
+        (part = t ∨ Subtype part t)
+
+private theorem away_from_projection {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {p : Polarity} {t : Ty Empty p}
+    (no : ∀ v key, e ≠ .field v key) : ProjectionBase E Γ e t := by
+  cases p
+  · exact fun v k h => (no v k h).elim
+  · trivial
+
+private theorem projection_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) : ProjectionBase E Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case field mode _ _ _ field typed _ =>
+    cases mode
+    · intro _ _ eq
+      cases eq
+      exact ⟨_,typed,.inl rfl⟩
+    · trivial
+  case subsume _ _ _ _ _ below ih =>
+    intro e k same
+    obtain ⟨v,body,prior⟩ := ih e k same
+    exact ⟨v,body,.inr (prior.elim (fun eq => eq.symm ▸ below) (fun old => subTrans old below))⟩
+  all_goals apply away_from_projection; intro _ _ impossible; contradiction
+
+end LambdaReads
+
+namespace LambdaReads
+
+mutual
+  /-- A written lambda value; each read below is a distinct positive
+  observation of the same lexically bound argument. -/
+  private inductive Tree where
+    | read
+    | get (key : Nat)
+    | lit (v : Literal)
+    | record (fields : Forest)
+
+  private inductive Forest where
+    | nil
+    | cons (key : Nat) (first : Tree) (rest : Forest)
+end
+
+mutual
+  private def Tree.expr : Tree → Expr
+    | .read => .var 0
+    | .get key => .field (.var 0) key
+    | .lit v => .lit v
+    | .record fields => .record fields.exprs
+
+  private def Forest.exprs : Forest → List (Nat × Expr)
+    | .nil => []
+    | .cons key value tail => (key,value.expr) :: tail.exprs
+end
+
+mutual
+  private def readTree : Expr → Option Tree
+    | .var 0 => some .read
+    | .field (.var 0) key => some (.get key)
+    | .lit v => some (.lit v)
+    | .record fields => (readForest fields).map Tree.record
+    | _ => none
+  termination_by structural e => e
+
+  private def readForest : List (Nat × Expr) → Option Forest
+    | [] => some .nil
+    | (key,value)::tail => do
+      let h ← readTree value
+      let t ← readForest tail
+      pure (.cons key h t)
+  termination_by structural es => es
+end
+
+mutual
+  private theorem readTree_exact (input : Expr) (code : Tree)
+      (h : readTree input = some code) : code.expr = input := by
+    cases input <;> try contradiction
+    case var index =>
+      cases index
+      · cases Option.some.inj h
+        rfl
+      · contradiction
+    case field value key =>
+      cases value <;> try contradiction
+      case var index =>
+        cases index
+        · cases Option.some.inj h
+          rfl
+        · contradiction
+    case lit v =>
+      cases Option.some.inj h
+      rfl
+    case record fields =>
+      obtain ⟨pack,got,rfl⟩ := Option.map_eq_some_iff.mp h
+      exact congrArg Expr.record (readForest_exact fields pack got)
+  termination_by structural input
+
+  private theorem readForest_exact (input : List (Nat × Expr)) (code : Forest)
+      (h : readForest input = some code) : code.exprs = input := by
+    cases input with
+    | nil => cases Option.some.inj h; rfl
+    | cons entry rest =>
+      obtain ⟨key,first⟩ := entry
+      obtain ⟨head,headOK,more⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨tail,tailOK,got⟩ := Option.bind_eq_some_iff.mp more
+      cases Option.some.inj got
+      change (key,head.expr) :: tail.exprs = (key,first) :: rest
+      rw [readTree_exact first head headOK,readForest_exact rest tail tailOK]
+  termination_by structural input
+end
+
+mutual
+  private theorem read_written (t : Tree) : readTree t.expr = some t := by
+    cases t
+    case read => rfl
+    case get => rfl
+    case lit => rfl
+    case record f => simp [Tree.expr,readTree,read_written_fields f]
+  termination_by structural t
+
+  private theorem read_written_fields (f : Forest) : readForest f.exprs = some f := by
+    cases f
+    case nil => rfl
+    case cons _ tree tail =>
+      simp [Forest.exprs,readForest,read_written tree,read_written_fields tail]
+  termination_by structural f
+end
+
+private structure BodyCode where
+  names : Nat
+  need : Ty (Fin names) .demand
+  value : Ty (Fin names) .producer
+
+private structure FieldCode where
+  names : Nat
+  need : Ty (Fin names) .demand
+  value : RecordTy (Fin names) .producer
+
+private def renameFields {n m : Nat} (f : Fin n → Fin m) (fs : RecordTy (Fin n) .producer) :
+    RecordTy (Fin m) .producer :=
+  fs.subst (fun _ i => .param (f i))
+
+private theorem subst_renameFields {n m : Nat} (f : Fin n → Fin m) (x : Assignment m)
+    (fs : RecordTy (Fin n) .producer) :
+    (renameFields f fs).subst x = fs.subst (fun q i => x q (f i)) := by
+  have h := Application.subst_rename f x (.record fs)
+  exact Ty.record.inj h
+
+private def fieldCons (key : Nat) (a : BodyCode) (b : FieldCode) : FieldCode :=
+  let l := Application.left (n := a.names) b.names
+  let r := Application.right (m := b.names) a.names
+  ⟨a.names + b.names,.inter (Application.rename l a.need) (Application.rename r b.need),
+    .cons key (Application.rename l a.value) (renameFields r b.value)⟩
+
+mutual
+  private def compile : Tree → BodyCode
+    | .read => ⟨1,.param 0,.param 0⟩
+    | .get key => ⟨1,.record (.cons key (.param 0) .nil),.param 0⟩
+    | .lit v => ⟨0,.any,reopenGround (literalType v)⟩
+    | .record fields => let pack := compileFields fields; ⟨pack.names,pack.need,.record pack.value⟩
+
+  private def compileFields : Forest → FieldCode
+    | .nil => ⟨0,.any,.nil⟩
+    | .cons k a b => fieldCons k (compile a) (compileFields b)
+end
+
+private def packet (tree : Tree) : Scheme :=
+  let shape := compile tree
+  ⟨shape.names,[],.arrow shape.need shape.value⟩
+
+private abbrev Meets (d need : Demand) : Prop := ∀ c, Guarantees c d need
+
+private theorem meets_left {d a b : Demand} (h : Meets d (.inter a b)) : Meets d a :=
+  fun c n q hq => h c n q (Centers.inter_observes.mpr (.inl hq))
+
+private theorem meets_right {d a b : Demand} (h : Meets d (.inter a b)) : Meets d b :=
+  fun c n q hq => h c n q (Centers.inter_observes.mpr (.inr hq))
+
+private theorem meets_join {d a b : Demand} (l : Meets d a) (r : Meets d b) :
+    Meets d (.inter a b) :=
+  fun c n q hq => (Centers.inter_observes.mp hq).elim (l c n q) (r c n q)
+
+private theorem meets_any (d : Demand) : Meets d .any := by
+  intro c n q h
+  cases n <;> cases q <;> first | exact Ground.trivial_probe _ _ _ | contradiction
+
+mutual
+  private theorem body_sound (tree : Tree) {E : List EnumDecl} {Γ : List Binding} {d : Demand}
+      (x : Assignment (compile tree).names) (coh : Coherent x)
+      (ok : Meets d ((compile tree).need.subst x)) :
+      ((compile tree).need.subst x).Valid ∧ ((compile tree).value.subst x).Valid ∧
+        LocalTyping E (.parameter d :: Γ) tree.expr ((compile tree).value.subst x) := by
+    cases tree
+    case read =>
+      let i : Fin (compile Tree.read).names := ⟨0,by change 0 < 1; decide⟩
+      have read := coh i
+      exact ⟨read.1,read.2.1,.var rfl (.parameter read.2.1
+        (fun c n q seen => ok c n q (read.2.2 c n q seen)))⟩
+    case get key =>
+      let i : Fin (compile (Tree.get key)).names := ⟨0,by change 0 < 1; decide⟩
+      have read := coh i
+      have recordRead : ∀ c, Guarantees c d (.record (.cons key (x .producer i) .nil)) :=
+        fun c n q seen => ok c n q (from_single_record (read.2.2 c) n q seen)
+      exact ⟨⟨read.1,trivial⟩,read.2.1,.field (.var rfl (.parameter ⟨read.2.1,trivial⟩ recordRead))⟩
+    case lit v =>
+      change True ∧ ((reopenGround (literalType v)).subst x).Valid ∧
+        LocalTyping E (.parameter d :: Γ) (.lit v) ((reopenGround (literalType v)).subst x)
+      rw [reopenGround_subst]
+      exact ⟨trivial,literal_valid v,by cases v <;> exact .lit⟩
+    case record fields =>
+      obtain ⟨need,value,typed⟩ := fields_sound fields x coh ok
+      exact ⟨need,value,.record typed⟩
+  termination_by structural tree
+
+  private theorem fields_sound (fields : Forest) {E : List EnumDecl} {Γ : List Binding} {d : Demand}
+      (x : Assignment (compileFields fields).names) (coh : Coherent x)
+      (ok : Meets d ((compileFields fields).need.subst x)) :
+      ((compileFields fields).need.subst x).Valid ∧ ((compileFields fields).value.subst x).Valid ∧
+        FieldsTyping E (.parameter d :: Γ) fields.exprs ((compileFields fields).value.subst x) := by
+    cases fields
+    case nil => exact ⟨trivial,trivial,.nil⟩
+    case cons key head tail =>
+      change Assignment ((compile head).names + (compileFields tail).names) at x
+      let l : Fin (compile head).names → Fin ((compile head).names + (compileFields tail).names) :=
+        Application.left (compileFields tail).names
+      let r : Fin (compileFields tail).names → Fin ((compile head).names + (compileFields tail).names) :=
+        Application.right (compile head).names
+      let ax : Assignment (compile head).names := fun p i => x p (l i)
+      let bx : Assignment (compileFields tail).names := fun p i => x p (r i)
+      let lv := ((Application.rename l (compile head).value).subst x)
+      let rv := ((renameFields r (compileFields tail).value).subst x)
+      let ln := ((Application.rename l (compile head).need).subst x)
+      let rn := ((Application.rename r (compileFields tail).need).subst x)
+      change Meets d (.inter ln rn) at ok
+      change (Ty.inter ln rn).Valid ∧ (RecordTy.cons key lv rv).Valid ∧
+        FieldsTyping E (.parameter d :: Γ) ((key,head.expr) :: tail.exprs) (.cons key lv rv)
+      have leftRead : Meets d ((compile head).need.subst ax) := by
+        simpa only [ln,ax,Application.subst_rename] using meets_left ok
+      have rightRead : Meets d ((compileFields tail).need.subst bx) := by
+        simpa only [rn,bx,Application.subst_rename] using meets_right ok
+      obtain ⟨ad,av,atp⟩ := body_sound head (E := E) (Γ := Γ) ax (fun i => coh (l i)) leftRead
+      obtain ⟨bd,bv,btp⟩ := fields_sound tail (E := E) (Γ := Γ) bx (fun i => coh (r i)) rightRead
+      dsimp only [ln,rn,lv,rv]
+      simp only [Application.subst_rename,subst_renameFields]
+      exact ⟨⟨ad,bd⟩,⟨av,bv⟩,.cons atp btp⟩
+  termination_by structural fields
+end
+
+private theorem packet_sound (env : Env) (tree : Tree) (t : MonoTy) (w : (packet tree).Instance t) :
+    Typing env (.lam tree.expr) t := by
+  obtain ⟨valid,x,coh,_,rfl⟩ := w
+  let d := (compile tree).need.subst x
+  exact .lam valid.1 (body_sound tree x coh (d := d) (fun _ _ _ h => h)).2.2
+
+private theorem packet_live (tree : Tree) : ∃ t, (packet tree).Instance t := by
+  let pack := compile tree
+  let x := intViews pack.names
+  have coh : Coherent x := fun i =>
+    let m := ints_mirrored pack.names i
+    ⟨m.2.1,m.1,fun c d q h => (m.2.2 c d q).mp h⟩
+  have readAll : Meets .never (pack.need.subst x) :=
+    fun _ depth q _ => by cases depth <;> cases q <;> trivial
+  have shapeProof := body_sound tree (E := []) (Γ := []) x coh readAll
+  refine ⟨(packet tree).body.subst x,⟨shapeProof.1,shapeProof.2.1⟩,x,coh,?_,rfl⟩
+  intro _ bad
+  cases bad
+
+end LambdaReads
+
+namespace LambdaReads
+
+private inductive FieldsBelow : RecordTy Empty .producer → RecordTy Empty .producer → Prop where
+  | nil : FieldsBelow .nil .nil
+  | cons {key : Nat} {a b : MonoTy} {rest more : RecordTy Empty .producer} :
+      Subtype a b → FieldsBelow rest more → FieldsBelow (.cons key a rest) (.cons key b more)
+
+private theorem FieldsBelow.valid {left right : RecordTy Empty .producer}
+    (order : FieldsBelow left right) : left.Valid ∧ right.Valid := by
+  induction order with
+  | nil => exact ⟨trivial,trivial⟩
+  | cons sub _ ih => exact ⟨⟨sub.1,ih.1⟩,⟨sub.2.1,ih.2⟩⟩
+
+private theorem FieldsBelow.visible {left right : RecordTy Empty .producer}
+    (order : FieldsBelow left right) (key : Nat) (expected : MonoTy)
+    (seen : Ground.fieldAt right key = some expected) :
+    ∃ t, Ground.fieldAt left key = some t ∧ Subtype t expected := by
+  induction order with
+  | nil => cases seen
+  | @cons k a b lt rt head _ ih =>
+    by_cases eq : k = key
+    · subst key
+      simp only [Ground.fieldAt] at seen ⊢
+      cases Option.some.inj seen
+      exact ⟨a,rfl,head⟩
+    · simp only [Ground.fieldAt,ite_eq_right eq] at seen ⊢
+      exact ih seen
+
+/-- First-occurrence field lookup is preserved by the corresponding
+field ordering. The side proofs below still check shadowed fields. -/
+private theorem record_accept_fieldwise {c : CastTable} {l r : RecordTy Empty .producer}
+    {want : RecordTy Empty .demand} (order : FieldsBelow l r)
+    (found : Accepts c (.record r) (.record want)) :
+    Accepts c (.record l) (.record want) := by
+  refine ⟨order.valid.1,found.2.1,?_⟩
+  intro n q ask
+  have old := found.2.2 n q ask
+  cases q <;> try (cases n <;> exact old)
+  case field key probe =>
+    obtain ⟨need,demanded,probeNeed⟩ := (Ground.readField want key CastTable.empty n probe).mp ask
+    obtain ⟨served,lookup,_⟩ := (Ground.readField r key c n probe).mp old
+    obtain ⟨value,supply,below⟩ := order.visible key served lookup
+    have demandedValid := PrimitiveCase.closedField_valid want key need found.2.1 demanded
+    have fits : Accepts c served need := by
+      refine ⟨below.2.1,demandedValid,?_⟩
+      intro k test needed
+      have look := (Ground.readField r key c k test).mp
+        (found.2.2 k (.field key test)
+          ((Ground.readField want key CastTable.empty k test).mpr ⟨need,demanded,needed⟩))
+      obtain ⟨v,x,passed⟩ := look
+      rw [lookup] at x
+      cases Option.some.inj x
+      exact passed
+    exact (Ground.readField l key c n probe).mpr
+      ⟨value,supply,(below.2.2 c need fits).2.2 n probe probeNeed⟩
+
+private def RecordCovariant (c : CastTable) (a b : RecordTy Empty .producer)
+    {p : Polarity} (req : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand => Accepts c (.record b) req → Accepts c (.record a) req
+
+private theorem record_covariant {c : CastTable} {a b : RecordTy Empty .producer}
+    (related : FieldsBelow a b) {p : Polarity} (req : Ty Empty p) :
+    RecordCovariant c a b req := by
+  induction req using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case inter l r il ir =>
+    intro old
+    have hl := il ⟨old.1,old.2.1.1,fun n q h => old.2.2 n q (Centers.inter_observes.mpr (.inl h))⟩
+    have hr := ir ⟨old.1,old.2.1.2,fun n q h => old.2.2 n q (Centers.inter_observes.mpr (.inr h))⟩
+    exact ⟨related.valid.1,old.2.1,fun n q h =>
+      (Centers.inter_observes.mp h).elim (hl.2.2 n q) (hr.2.2 n q)⟩
+  case record =>
+    rename_i mode fields _
+    cases mode
+    · trivial
+    · exact record_accept_fieldwise related
+  case any =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro _
+      refine ⟨related.valid.1,trivial,?_⟩
+      intro depth probe h
+      cases depth <;> cases probe <;> first | exact True.intro | contradiction
+  case int =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .int (.inl rfl)).elim
+  case bool =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .bool (.inl rfl)).elim
+  case unit =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .unit (.inl rfl)).elim
+  case never =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .int trivial).elim
+  case arrow =>
+    rename_i mode domain result _ _
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 (.call domain .trivial) ⟨trivial,Ground.trivial_probe CastTable.empty 0 result⟩).elim
+  case tycon =>
+    rename_i mode f as _
+    cases mode
+    · trivial
+    · cases as
+      case nil =>
+        intro old
+        exact (old.2.2 0 (.nominal f) (.inl rfl)).elim
+      case cov _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.covariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case contra _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.contravariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case inv _ _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.invariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case unused tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.unused :: tail.modes)) ⟨rfl,rfl⟩).elim
+  all_goals rename_i _ impossible; exact Empty.elim impossible
+
+private theorem FieldsBelow.subtype {a b : RecordTy Empty .producer} (below : FieldsBelow a b) :
+    Subtype (.record a) (.record b) :=
+  ⟨below.valid.1,below.valid.2,fun _ req => record_covariant below req⟩
+
+private def RecordBase (E : List EnumDecl) (Γ : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ es, e = .record es → ∃ fields,
+      FieldsTyping E Γ es fields ∧ ((Ty.record fields) = t ∨ Subtype (.record fields) t)
+
+private theorem away_from_record {E : List EnumDecl} {Γ : List Binding} {e : Expr} {p : Polarity}
+    {t : Ty Empty p} (no : ∀ fields, e ≠ .record fields) : RecordBase E Γ e t := by
+  cases p
+  · exact fun es hit => (no es hit).elim
+  · trivial
+
+private theorem record_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) : RecordBase E Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case record _ fields fs h _ =>
+    intro fields' same
+    cases same
+    exact ⟨fs,h,.inl rfl⟩
+  case subsume _ _ _ _ _ below ih =>
+    intro fields same
+    obtain ⟨fs,described,origin⟩ := ih fields same
+    exact ⟨fs,described,.inr (origin.elim (fun eq => eq.symm ▸ below) (fun sub => subTrans sub below))⟩
+  all_goals apply away_from_record; intro _ impossible; contradiction
+
+private def LiteralBase (e : Expr) {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ v, e = .lit v → Subtype (literalType v) t
+
+private theorem away_from_literal {e : Expr} {p : Polarity} {t : Ty Empty p}
+    (no : ∀ v, e ≠ .lit v) : LiteralBase e t := by
+  cases p
+  · exact fun v h => (no v h).elim
+  · trivial
+
+private theorem literal_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) : LiteralBase e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case lit _ v =>
+    intro q same
+    cases same
+    cases v <;> exact subRefl _ trivial
+  case subsume _ _ _ _ _ below ih =>
+    exact fun v h => subTrans (ih v h) below
+  all_goals apply away_from_literal; intro _ impossible; contradiction
+
+end LambdaReads
+
+namespace LambdaReads
+
+private def joined {n m : Nat} (l : Assignment n) (r : Assignment m) : Assignment (n+m) :=
+  fun p i => Fin.addCases (motive := fun _ => Ty Empty p) (l p) (r p) i
+
+private theorem joined_left {n m : Nat} (l : Assignment n) (r : Assignment m)
+    (p : Polarity) (i : Fin n) :
+    joined l r p (Application.left m i) = l p i :=
+  Fin.addCases_left i
+
+private theorem joined_right {n m : Nat} (l : Assignment n) (r : Assignment m)
+    (p : Polarity) (i : Fin m) :
+    joined l r p (Application.right n i) = r p i :=
+  Fin.addCases_right i
+
+private theorem joined_coherent {n m : Nat} (l : Assignment n) (r : Assignment m)
+    (left : Coherent l) (right : Coherent r) : Coherent (joined l r) := by
+  intro i
+  refine Fin.addCases ?_ ?_ i
+  · intro k
+    change (joined l r .demand (Application.left m k)).Valid ∧
+      (joined l r .producer (Application.left m k)).Valid ∧
+      ∀ c, Guarantees c (joined l r .demand (Application.left m k))
+        (joined l r .producer (Application.left m k))
+    simpa only [joined_left] using left k
+  · intro k
+    change (joined l r .demand (Application.right n k)).Valid ∧
+      (joined l r .producer (Application.right n k)).Valid ∧
+      ∀ c, Guarantees c (joined l r .demand (Application.right n k))
+        (joined l r .producer (Application.right n k))
+    simpa only [joined_right] using right k
+
+private theorem fieldCons_subst (key : Nat) (h : BodyCode) (t : FieldCode)
+    (x : Assignment h.names) (y : Assignment t.names) :
+    ((fieldCons key h t).value.subst (joined x y)) =
+      .cons key (h.value.subst x) (t.value.subst y) := by
+  change RecordTy.cons key
+      ((Application.rename (Application.left t.names) h.value).subst (joined x y))
+      ((renameFields (Application.right h.names) t.value).subst (joined x y)) = _
+  simp only [Application.subst_rename,subst_renameFields,joined_left,joined_right]
+
+private theorem fieldCons_need_subst (key : Nat) (h : BodyCode) (t : FieldCode)
+    (x : Assignment h.names) (y : Assignment t.names) :
+    ((fieldCons key h t).need.subst (joined x y)) = .inter (h.need.subst x) (t.need.subst y) := by
+  change Ty.inter
+      ((Application.rename (Application.left t.names) h.need).subst (joined x y))
+      ((Application.rename (Application.right h.names) t.need).subst (joined x y)) = _
+  simp only [Application.subst_rename,joined_left,joined_right]
+
+/- Reconstruct an assignment from declarative reads without having
+to mirror the entire input as one producer. The demand at every
+read is the same original input, while the positive pieces follow
+the derivation of the individual occurrences. -/
+mutual
+  private theorem body_below (tree : Tree) {E : List EnumDecl} {Γ : List Binding}
+      {d : Demand} (dv : d.Valid) (target : MonoTy)
+      (typed : LocalTyping E (.parameter d :: Γ) tree.expr target) :
+      ∃ x : Assignment (compile tree).names, Coherent x ∧
+        Meets d ((compile tree).need.subst x) ∧ Subtype ((compile tree).value.subst x) target := by
+    cases tree
+    case read =>
+      obtain ⟨v,vv,reads,below⟩ := IdentityLambda.parameter_body_base typed d Γ rfl rfl
+      let x : Assignment 1 := fun p _ =>
+        match p with | .producer => v | .demand => d
+      exact ⟨x,(fun _ => ⟨dv,vv,reads⟩),(fun _ _ _ h => h),below⟩
+    case get key =>
+      obtain ⟨raw,input,bodyBound⟩ := projection_base typed (.var 0) key rfl
+      obtain ⟨base,_,accepted,sub⟩ := IdentityLambda.parameter_body_base input d Γ rfl rfl
+      obtain ⟨a,b,projected,compatible,fieldBelow⟩ := projects_lower key base d raw accepted sub
+      let x : Assignment 1 := fun p _ => match p with | .producer => b | .demand => a
+      have valid : a.Valid := lambda_projection_field_valid d key a projected dv
+      have outputBelow : Subtype b target :=
+        bodyBound.elim (fun eq => eq ▸ fieldBelow) (fun h => subTrans fieldBelow h)
+      exact ⟨x,(fun _ => ⟨valid,fieldBelow.1,compatible⟩),
+        record_requirement_of_projection key d a projected,outputBelow⟩
+    case lit v =>
+      let empty : Assignment 0 := fun _ i => Fin.elim0 i
+      refine ⟨empty,(fun i => Fin.elim0 i),meets_any d,?_⟩
+      change Subtype ((reopenGround (literalType v)).subst empty) target
+      rw [reopenGround_subst]
+      exact literal_base typed v rfl
+    case record fields =>
+      obtain ⟨raw,read,bound⟩ := record_base typed fields.exprs rfl
+      obtain ⟨x,coh,common,below⟩ := fields_below fields dv raw read
+      exact ⟨x,coh,common,bound.elim (fun eq => eq ▸ below.subtype)
+        (fun sub => subTrans below.subtype sub)⟩
+  termination_by structural tree
+
+  private theorem fields_below (fields : Forest) {E : List EnumDecl} {Γ : List Binding}
+      {d : Demand} (dv : d.Valid) (target : RecordTy Empty .producer)
+      (typed : FieldsTyping E (.parameter d :: Γ) fields.exprs target) :
+      ∃ x : Assignment (compileFields fields).names, Coherent x ∧
+        Meets d ((compileFields fields).need.subst x) ∧ FieldsBelow ((compileFields fields).value.subst x) target := by
+    cases fields
+    case nil =>
+      cases typed with
+      | nil => exact ⟨(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),meets_any d,.nil⟩
+    case cons key head tail =>
+      cases typed with
+      | cons hTyped tTyped =>
+        obtain ⟨x,xc,xd,xb⟩ := body_below head dv _ hTyped
+        obtain ⟨y,yc,yd,yb⟩ := fields_below tail dv _ tTyped
+        refine ⟨joined x y,joined_coherent x y xc yc,?_,?_⟩
+        · change Meets d ((fieldCons key (compile head) (compileFields tail)).need.subst (joined x y))
+          rw [fieldCons_need_subst]
+          exact meets_join xd yd
+        · change FieldsBelow ((fieldCons key (compile head) (compileFields tail)).value.subst (joined x y)) _
+          rw [fieldCons_subst]
+          exact .cons xb yb
+  termination_by structural fields
+end
+
+private def LambdaBase (E : List EnumDecl) (Γ : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ b, e = .lam b →
+      ∃ a : Demand, ∃ raw : MonoTy, a.Valid ∧ LocalTyping E (.parameter a :: Γ) b raw ∧
+        (Ty.arrow a raw = t ∨ Subtype (Ty.arrow a raw) t)
+
+private theorem away_from_lambda {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (no : ∀ b, e ≠ .lam b) : LambdaBase E Γ e t := by
+  cases p
+  · exact fun b hit => (no b hit).elim
+  · trivial
+
+private theorem lambda_base {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) : LambdaBase E Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case lam _ inp out _ good body _ =>
+    intro b same
+    cases same
+    exact ⟨inp,out,good,body,.inl rfl⟩
+  case subsume _ _ _ _ _ below ih =>
+    intro b same
+    obtain ⟨inp,out,good,body,prior⟩ := ih b same
+    exact ⟨inp,out,good,body,.inr (prior.elim (fun eq => eq.symm ▸ below) (fun old => subTrans old below))⟩
+  all_goals apply away_from_lambda; intro _ impossible; contradiction
+
+private theorem packet_principal (env : Env) (tree : Tree) (target : MonoTy)
+    (typed : Typing env (.lam tree.expr) target) :
+    ∃ u, (packet tree).Instance u ∧ Subtype u target := by
+  obtain ⟨d,out,dv,read,bound⟩ := lambda_base typed tree.expr rfl
+  obtain ⟨x,coh,common,below⟩ := body_below tree dv out read
+  let a := (compile tree).need.subst x
+  let body := (compile tree).value.subst x
+  have av : a.Valid := (body_sound tree (E := env.enums) (Γ := env.locals.map Binding.signature) x coh common).1
+  have witness : (packet tree).Instance (.arrow a body) := by
+    refine ⟨⟨av,below.1⟩,x,coh,?_,rfl⟩
+    intro _ bad
+    cases bad
+  have inputWeakens : Subtype (.arrow a body) (.arrow d body) :=
+    Application.arrow_observation_weakening av dv below.1 below.1
+      (common CastTable.empty) (fun _ _ _ h => h)
+  have cov := IdentityLambda.arrow_result_subtype d dv below
+  have strengthened := subTrans inputWeakens cov
+  exact ⟨_,witness,bound.elim (fun eq => eq ▸ strengthened) (fun sub => subTrans strengthened sub)⟩
+
+private def otherPacket (body : Expr) : Option Scheme :=
+  (readTree body).map packet
+
+private theorem otherPacket_sound (env : Env) (body : Expr) (s : Scheme)
+    (read : otherPacket body = some s) :
+    (∃ t, s.Instance t) ∧ (∀ t, s.Instance t → Typing env (.lam body) t) ∧ s.bounds = [] := by
+  obtain ⟨tree,got,rfl⟩ := Option.map_eq_some_iff.mp read
+  have eq := readTree_exact body tree got
+  subst body
+  exact ⟨packet_live tree,packet_sound env tree,rfl⟩
+
+private theorem otherPacket_principal (env : Env) (body : Expr) (s : Scheme)
+    (read : otherPacket body = some s) (t : MonoTy) (typed : Typing env (.lam body) t) :
+    ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨tree,got,rfl⟩ := Option.map_eq_some_iff.mp read
+  have eq := readTree_exact body tree got
+  subst body
+  exact packet_principal env tree t typed
+
+end LambdaReads
+
+/-- The body is read on the original lexical path. The parser returns
+an independent read slot for each occurrence of the parameter. -/
 private def writtenLambda (body : Expr) : Option Scheme :=
   match body with
   | .var 0 => some IdentityLambda.idPacket
-  | _ => none
+  | _ => LambdaReads.otherPacket body
 
 private theorem writtenLambda_sound (env : Env) (body : Expr) (packet : Scheme)
     (emitted : writtenLambda body = some packet) :
@@ -6868,7 +7804,7 @@ private theorem writtenLambda_sound (env : Env) (body : Expr) (packet : Scheme)
   split at emitted
   · cases Option.some.inj emitted
     exact ⟨IdentityLambda.identity_packet_live,IdentityLambda.identity_packet_sound env,rfl⟩
-  · contradiction
+  · exact LambdaReads.otherPacket_sound env body packet emitted
 
 private theorem writtenLambda_principal (env : Env) (body : Expr) (packet : Scheme)
     (emitted : writtenLambda body = some packet) (target : MonoTy)
@@ -6877,7 +7813,7 @@ private theorem writtenLambda_principal (env : Env) (body : Expr) (packet : Sche
   split at emitted
   · cases Option.some.inj emitted
     exact IdentityLambda.identity_packet_covers_every_target env target typed
-  · contradiction
+  · exact LambdaReads.otherPacket_principal env body packet emitted target typed
 
 mutual
   /-- The public step keeps original packet rows. Each accepted case arm is
@@ -8678,6 +9614,33 @@ theorem infer_identity_exact (env : Env) (t : MonoTy) :
   ⟨rfl,IdentityLambda.identity_packet_exact env t⟩
 
 #print axioms infer_identity_exact
+
+/-- The unspecialized scheme for the written lambda fragment. None
+means the body was not read, not that it has no declarative type. -/
+def lambdaCandidate (body : Expr) : Option Scheme := writtenLambda body
+
+/-- Every read lambda body has an inhabited scheme, and each
+declarative target is exactly weak enough for an instance of that
+same returned scheme. -/
+theorem infer_writtenLambda_exact (env : Env) (body : Expr) (s : Scheme)
+    (read : lambdaCandidate body = some s) (t : MonoTy) :
+    infer env (.lam body) = .ok s ∧
+    (Typing env (.lam body) t ↔ ∃ u, s.Instance u ∧ Subtype u t) := by
+  change writtenLambda body = some s at read
+  refine ⟨?_,⟨writtenLambda_principal env body s read t,?_⟩⟩
+  · simp [infer,read]
+  · rintro ⟨u,live,below⟩
+    exact .subsume ((writtenLambda_sound env body s read).2.1 u live) below
+
+theorem lambdaCandidate_written_value_recovers (tree : LambdaReads.Tree) :
+    ∃ s, lambdaCandidate tree.expr = some s := by
+  unfold lambdaCandidate writtenLambda
+  split
+  · exact ⟨_,rfl⟩
+  · exact ⟨LambdaReads.packet tree,by simp [LambdaReads.otherPacket,LambdaReads.read_written tree]⟩
+
+#print axioms lambdaCandidate
+#print axioms infer_writtenLambda_exact
 
 /-- The generated packet before checking nonemptiness. The configured
 checker may be incomplete; an emitted candidate gives a way to state
