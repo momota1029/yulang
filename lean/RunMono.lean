@@ -1,4 +1,5 @@
 import Fresh.RecursiveExport
+import Fresh.ScalarFast
 
 /-! Generate test inputs for yu-core from inference. Expected values
     come from the typed source interpreter, before erasure or relocation.
@@ -146,7 +147,7 @@ def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except St
     ("checks",toJson checks)]
 
 def compileClient : Rec.Module → Option ScalarProgram
-  | ⟨ds,[],b,s⟩ => direct ds s b
+  | ⟨ds,[],b,s⟩ => fast ds s b
   | _ => none
 
 def casesFor (e : Rec.Module) (exhaustive := true) : IO Unit := do
@@ -257,6 +258,20 @@ def checkGroups : IO Unit := do
       | 1 => [.same 7 8,.within 8 [.atom .int] []]
       | _ => [.within 7 [] [.atom .bool]]}
 
+def lateUse : Rec.Module := {
+  defs := {
+    names := [17,18]
+    param := fun
+      | 18 => .plain (.atom .bool)
+      | _ => .plain (.var 7)
+    body := fun
+      | 18 => .one (.ret .input)
+      | _ => .one (.call 17 .input) }
+  fns := []
+  body := .invoke 4 17 (.num 1)
+    (.letVal 5 (.bind 4 (.var 4) (.var 4))
+      (.letVal 4 (.num 2) (.invoke 6 18 (.var 5) (.result 6)))) }
+
 end Fresh.Mono.Export
 
 open Fresh.Mono.Export in
@@ -285,3 +300,13 @@ def main : IO Unit := do
   rejects {pair with body := .invoke 4 17 (.num 1) (.result 10)}
   rejects {pair with body := .letVal 5 (.add (.num 0) (.bit true)) (.result 5)}
   checkGroups
+  casesFor lateUse
+  rejects {lateUse with
+    body := .invoke 4 17 (.num 1)
+      (.letVal 5 (.zero (.var 4)) (.invoke 6 18 (.var 4) (.result 6)))}
+  casesFor {pair with
+    defs := {pair.defs with captured := [7]}
+    body := .invoke 4 17 (.bit true) (.result 4)}
+  casesFor {lateUse with
+    defs := {lateUse.defs with captured := [17]}
+    body := .invoke 1 17 (.num 0) (.invoke 2 17 (.num 1) (.invoke 3 18 (.var 2) (.result 1)))}

@@ -63,7 +63,12 @@ impl Resolved {
 
     pub fn compile(self, client: Client) -> Result<Compiled, Error> {
         let mut result = client
-            .compile(&self.exports, self.drafts, self.plan)
+            .compile_resolved(
+                &self.exports,
+                self.captures.is_empty(),
+                self.drafts,
+                self.plan,
+            )
             .map_err(Error::Client)?;
         result.witness.restore_names(&self.captures);
         Ok(result)

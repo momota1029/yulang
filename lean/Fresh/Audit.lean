@@ -25,6 +25,8 @@ import Fresh.IntervalMethodUse
 import Fresh.IntervalComponentLet
 import Fresh.IntervalAmbientSize
 import Fresh.ScalarIndependent
+import Fresh.ScalarTwoPassCost
+import Fresh.ScalarFast
 import Fresh.IntervalOnlineSolver
 import Fresh.IntervalRoleSolver
 import Fresh.IntervalWhereSolver
@@ -7640,3 +7642,100 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.permits_exact
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.permits_eq
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Independent.profile_bound
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Local Rec Fresh.Interval
+
+def laterBool : Definitions := {localDiverge with
+  names := [17,18]
+  param := fun
+    | 18 => .plain (.atom .bool)
+    | _ => .plain (.var 7)
+  body := fun
+    | 18 => .one (.ret .input)
+    | _ => .one (.call 17 .input)}
+
+def laterUse : Uses [] := .invoke 4 17 (.num 1)
+  (.letVal 5 (.bind 4 (.var 4) (.var 4))
+    (.letVal 4 (.num 2) (.invoke 6 18 (.var 5) (.result 6))))
+
+def demandsConflict : Uses [] := .invoke 4 17 (.num 1)
+  (.letVal 5 (.zero (.var 4)) (.invoke 6 18 (.var 4) (.result 6)))
+
+def many : Nat → Uses []
+  | 0 => .invoke 6 18 (.var 4) (.result 6)
+  | n+1 => .invoke 4 17 (.num 1) (many n)
+
+def workExample (b : Uses []) := do
+  let x ← Scc.Online.infer laterBool.group
+  let is := b.firstPath.map Prod.fst
+  let w := measuredPair (Independent.prepare laterBool.group x is) (Local.initial empty) b
+  return (w.result.map (fun a : Local.Answer => a.1.length),w.visits,w.signatures,(queries x is).length)
+
+#guard (Fresh.Mono.fast laterBool empty laterUse).map (·.output) = some .bool
+#guard (Fresh.Mono.fast laterBool empty demandsConflict).isNone
+#guard (Fresh.Mono.fast localId empty localAlias).map (·.output) = some .bool
+#guard (Fresh.Mono.fast {localId with captured := [7]} empty localPair).isNone
+#guard workExample (many 64) = some (some 65,262,780,8)
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Mask.any_test
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Mask.number_test
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Mask.both_test
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.none_holds
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.allow_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.put_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.clear_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.restore
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.split
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.clear_save
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.save_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.require_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.guard_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.Needs.empty_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.before_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.inputs_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.permits_cons
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.backward_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.first_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.first_invoke
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.first_let
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.branch_fits
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.twoPass_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.twoPass_exists
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.same_targets
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.choose_first
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.fastChoice_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.preCost_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.backCost_spec
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.forwardCost_spec
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.fast_bound
+#print axioms Fresh.Mono.fast_eq
+#print axioms Fresh.Mono.fast_program
+#print axioms Fresh.Mono.fast_rejected
+#print axioms Fresh.Mono.fast_witness
+#print axioms Fresh.Mono.fast_safe
+#print axioms Fresh.Mono.fast_execution
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Local Rec Fresh.Interval
+
+def sharedResult := {laterBool with captured := [17]}
+def needsRetry : Uses [] :=
+  .invoke 1 17 (.num 0) (.invoke 2 17 (.num 1) (.invoke 3 18 (.var 2) (.result 1)))
+
+def retryExample := do
+  let g := sharedResult.group
+  let x ← Scc.Online.infer g
+  let a ← fastChoice empty needsRetry g x
+  let v ← validateFirst empty needsRetry g x
+  return (a.2, (validateRoute x a).isSome,v.answer)
+
+#guard retryExample = some (.int,false,
+  [(17,⟨.int,.bool⟩),(17,⟨.int,.bool⟩),(18,⟨.bool,.bool⟩)],.bool)
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.accepts_candidate
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.validateFirst_eq

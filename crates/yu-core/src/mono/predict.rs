@@ -89,7 +89,7 @@ pub fn select<W>(
     }
 }
 
-struct Profile([bool; 4]);
+pub(super) struct Profile([bool; 4]);
 
 impl Profile {
     fn signatures(i: u64) -> [Entry; 4] {
@@ -97,11 +97,11 @@ impl Profile {
         [IntInt(i), IntBool(i), BoolInt(i), BoolBool(i)]
     }
 
-    fn query(i: u64, singleton: impl FnMut(Entry) -> bool) -> Self {
+    pub(super) fn query(i: u64, singleton: impl FnMut(Entry) -> bool) -> Self {
         Self(Self::signatures(i).map(singleton))
     }
 
-    fn matching(&self, i: u64, input: Option<Scalar>) -> impl Iterator<Item = Entry> {
+    pub(super) fn matching(&self, i: u64, input: Option<Scalar>) -> impl Iterator<Item = Entry> {
         Self::signatures(i)
             .into_iter()
             .zip(self.0)

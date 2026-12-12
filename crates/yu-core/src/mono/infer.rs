@@ -13,11 +13,20 @@ use crate::interval::{
 pub fn select<W>(
     exports: &Table<impl Scheme>,
     body: &[Statement],
+    client: impl FnMut(&[Entry]) -> Option<W>,
+) -> Option<(Vec<Entry>, W, Solution)> {
+    with_probes(exports, body, |s| solve(exports, &[s]).is_some(), client)
+}
+
+pub(super) fn with_probes<W>(
+    exports: &Table<impl Scheme>,
+    body: &[Statement],
+    singleton: impl FnMut(Entry) -> bool,
     mut client: impl FnMut(&[Entry]) -> Option<W>,
 ) -> Option<(Vec<Entry>, W, Solution)> {
     let (route, (local, witness)) = predict::select(
         body,
-        |s| solve(exports, &[s]).is_some(),
+        singleton,
         |partial| solve(exports, partial).is_some(),
         |candidate| {
             let local = client(candidate)?;

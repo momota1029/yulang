@@ -3,10 +3,11 @@
 //! each invocation uses the entry at its syntactic position.
 
 use super::{
-    Image, LinkError, Outcome, Program, Scalar, Value,
+    Entry, Image, LinkError, Outcome, Program, Scalar, Value,
     assemble::{Draft, Pick, Unresolved, assemble},
     client::{Client, Env, Semantics},
     predict::Statement,
+    two_pass,
 };
 use crate::interval::{
     Solution,
@@ -37,7 +38,30 @@ impl Client {
         drafts: Vec<(u64, Draft)>,
         plan: Vec<Pick>,
     ) -> Result<Compiled, CompileError> {
-        let (route, output, witness) = self.infer(exports).ok_or(CompileError::NoSolution)?;
+        let inferred = self.infer(exports).ok_or(CompileError::NoSolution)?;
+        self.finish(inferred, drafts, plan)
+    }
+
+    /// The recursive resolver has checked every declaration. Only
+    /// groups with an empty capture list can skip joint validation.
+    pub(crate) fn compile_resolved(
+        self,
+        exports: &Table<impl Scheme>,
+        independent: bool,
+        drafts: Vec<(u64, Draft)>,
+        plan: Vec<Pick>,
+    ) -> Result<Compiled, CompileError> {
+        let inferred =
+            two_pass::resolve(&self, exports, independent).ok_or(CompileError::NoSolution)?;
+        self.finish(inferred, drafts, plan)
+    }
+
+    fn finish(
+        self,
+        (route, output, witness): (Vec<Entry>, Scalar, Solution),
+        drafts: Vec<(u64, Draft)>,
+        plan: Vec<Pick>,
+    ) -> Result<Compiled, CompileError> {
         let image = assemble(drafts, plan, route).map_err(CompileError::Unresolved)?;
         Ok(Compiled {
             client: self,

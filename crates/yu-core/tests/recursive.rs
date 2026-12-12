@@ -245,6 +245,62 @@ fn an_upper_bound_alone_cannot_select_a_method() {
 }
 
 #[test]
+fn a_boolean_consumer_constrains_an_earlier_recursive_call() {
+    use yu_core::mono::Entry::IntBool;
+    use yu_core::mono::predict::{
+        Expression::{Var, Zero},
+        Statement::Let,
+    };
+    let g = group([
+        (17, Plain(Hole(7)), One(Call(17, Input))),
+        (18, Plain(Atom(Bool)), One(Ret(Input))),
+    ]);
+    let mut client = Client {
+        captured: HashMap::new(),
+        body: vec![Invoke(4, 17, Literal(Num(1.into()))), Invoke(6, 18, Var(4))],
+        result: 6,
+    };
+    let p = g.compile(client.clone()).unwrap();
+    assert_eq!(p.image().entries, [IntBool(17), BoolBool(18)]);
+    assert!(matches!(p.witness.get(7).view(), View::Any));
+    assert_eq!(p.link().unwrap().run(5), Outcome::Timeout);
+    client.body.insert(1, Let(5, Zero(Box::new(Var(4)))));
+    assert!(matches!(g.compile(client), Err(Error::Client(_))));
+}
+
+#[test]
+fn joint_rejection_can_still_leave_a_later_solution() {
+    use yu_core::mono::{Entry::IntBool, predict::Expression::Var};
+    let mut g = group([
+        (17, Plain(Hole(7)), One(Call(17, Input))),
+        (18, Plain(Atom(Bool)), One(Ret(Input))),
+    ]);
+    let client = Client {
+        captured: HashMap::new(),
+        body: vec![
+            Invoke(1, 17, Literal(Num(0.into()))),
+            Invoke(2, 17, Literal(Num(1.into()))),
+            Invoke(3, 18, Var(2)),
+        ],
+        result: 1,
+    };
+    let first = g.compile(client.clone()).unwrap();
+    assert_eq!(
+        first.image().entries,
+        [IntInt(17), IntBool(17), BoolBool(18)]
+    );
+    // Sharing function 17's result rules out giving it two different
+    // scalar types. Both occurrences can agree on Bool.
+    g.captured = vec![17];
+    let second = g.compile(client).unwrap();
+    assert_eq!(
+        second.image().entries,
+        [IntBool(17), IntBool(17), BoolBool(18)]
+    );
+    assert!(matches!(second.witness.get(17).view(), View::Atom(Bool)));
+}
+
+#[test]
 fn dangling_calls_and_missing_declarations_are_rejected_before_solving() {
     let mut g = down();
     g.names.retain(|&i| i != 1);

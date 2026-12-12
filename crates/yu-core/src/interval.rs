@@ -115,6 +115,15 @@ pub struct Solution {
 }
 
 impl Solution {
+    pub(crate) fn unconstrained() -> Self {
+        Self {
+            holes: HashMap::new(),
+            values: vec![Node::Any],
+            labels: vec![],
+            default: 0,
+        }
+    }
+
     pub(crate) fn restore_names(&mut self, names: &[u64]) {
         self.holes = self
             .holes

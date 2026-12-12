@@ -122,7 +122,9 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   MonoCostBound MonoCostSize MonoSearch MonoSearchCost MonoCompile MonoLinks \
   MonoImage MonoMachine MonoRelocate MonoDense MonoExecutable \
   ScalarFacts ScalarProfiles ScalarIndependent ScalarPrediction ScalarDecision ScalarBound ScalarCompiler \
-  ScalarLocal ScalarClient ScalarFeasible ScalarSelect ScalarWork ScalarImage ScalarExecute; do
+  ScalarLocal ScalarClient ScalarFeasible ScalarSelect ScalarWork ScalarImage ScalarExecute \
+  ScalarNeeds ScalarBackward ScalarFirst ScalarForward ScalarTwoPass ScalarTwoPassCost \
+  ScalarCandidate ScalarFast; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean

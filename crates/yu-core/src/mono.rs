@@ -14,6 +14,7 @@ pub mod predict;
 pub mod search;
 #[cfg(test)]
 mod tests;
+mod two_pass;
 mod vm;
 
 /// Finite output of Fresh.Mono.Program.image, prior to relocation.
