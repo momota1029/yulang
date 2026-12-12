@@ -29,7 +29,7 @@ import Fresh.IntervalWhereSolver
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
-import Fresh.ScalarWork
+import Fresh.ScalarExecute
 
 open Fresh
 
@@ -7508,3 +7508,27 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.rejected
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.measure_spec
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Local.linear
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Fresh.Mono
+def runLocal (ds : Rec.Definitions) (b : Uses []) (depth : Nat) :=
+  (direct ds empty b).map fun p => (p.output,p.run depth)
+
+#guard runLocal localId localPair 1 = some (.int,.ok (.num 3))
+#guard runLocal localId localAlias 1 = some (.bool,.ok (.bit true))
+#guard runLocal localId localPair 0 = some (.int,.timeout)
+#guard runLocal localDiverge localPair 12 = some (.int,.timeout)
+#guard runLocal localId (.letVal 7 (.zero (.add (.num 1) (.num (-1)))) (.result 7)) 0 =
+  some (.bool,.ok (.bit true))
+#guard (direct localId empty localBad).isNone
+#guard (direct {localId with captured := [7]} empty localPair).isNone
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Mono.direct_eq
+#print axioms Fresh.Mono.direct_rejected
+#print axioms Fresh.Mono.store_frame
+#print axioms Fresh.Mono.frame_set
+#print axioms Fresh.Mono.scalar_execute_eq
+#print axioms Fresh.Mono.direct_execution
+#print axioms Fresh.Mono.direct_witness
+#print axioms Fresh.Mono.direct_safe

@@ -1,4 +1,4 @@
-import Fresh.ScalarWork
+import Fresh.ScalarExecute
 import Fresh.IntervalExport
 
 /-! Generate test inputs for yu-core from inference. Expected values
@@ -73,8 +73,8 @@ def outcomeJson : Outcome Value → Json
   | .timeout => .str "Timeout"
 
 def expression : Term → Json
-  | .num _ => .str "Int"
-  | .bit _ => .str "Bool"
+  | .num i => tag "Literal" (valueJson (.num i))
+  | .bit b => tag "Literal" (valueJson (.bit b))
   | .add a b => tag "Add" (.arr #[expression a,expression b])
   | .zero a => tag "Zero" (expression a)
   | .var i => tag "Var" (toJson i)
@@ -108,7 +108,7 @@ def scalarJson : Scalar → Json
 def clientJson (e : Rec.Module) :=
   let (is,z) := names e.body
   let captured := (z :: is).eraseDups.filterMap fun i =>
-    (Local.initial e.captured i).map fun c => (toString i,scalarJson c)
+    (e.captured i).map fun v => (toString i,valueJson v)
   Json.mkObj [("body",toJson (statements e.body)),("result",toJson z),
     ("captured",Json.mkObj captured)]
 
@@ -151,18 +151,32 @@ def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except St
     ("prediction",expected),("queries",toJson queries),
     ("checks",toJson checks)]
 
+def compileClient : Rec.Module → Option ScalarProgram
+  | ⟨ds,[],b,s⟩ => direct ds s b
+  | _ => none
+
 def casesFor (e : Rec.Module) (exhaustive := true) : IO Unit := do
-  let some p := compileSelected e | throw (IO.userError "unexpected rejection")
+  let some p := compileClient e | throw (IO.userError "unexpected rejection")
   let some r := e.block.selectResult | throw (IO.userError "missing inference result")
-  let image := p.image
+  let image := p.program.image
   let loaded := image.load
+  let depths := [0,1,2,3,4,5,8,9,12]
+  let mut runs := #[]
+  for depth in depths do
+    let expected ← match e.run r depth with
+      | .done (some (.scalar v)) => pure (Outcome.ok v)
+      | .done none => pure .timeout
+      | _ => throw (IO.userError "unexpected source failure or effect")
+    if p.run depth != expected then
+      throw (IO.userError s!"source and target clients differ at depth {depth}")
+    runs := runs.push (toJson (depth,outcomeJson expected))
   let mut cases := #[]
   for (entry,idx) in image.entries.zipIdx do
     let inputs : List Value := match entry with
       | .intInt _ | .intBool _ => [.num (-2),.num 0,.num 1,.num 4,.num (2^160)]
       | .boolInt _ | .boolBool _ => [.bit false,.bit true]
     for v in inputs do
-      for depth in [0,1,2,3,4,5,8,9,12] do
+      for depth in depths do
         let expected := e.defs.implementation r.group.plan depth entry.target v
         if loaded.run idx depth v != expected then
           throw (IO.userError s!"source and target differ at entry {idx}, depth {depth}")
@@ -170,12 +184,13 @@ def casesFor (e : Rec.Module) (exhaustive := true) : IO Unit := do
   let input ← IO.ofExcept (assembly e.defs r.group.plan image)
   let search ← IO.ofExcept (searchJson e r.group exhaustive)
   let output ← IO.ofExcept (localType e r.route)
+  unless output == scalarJson p.output do throw (IO.userError "client type mismatch")
   IO.println (tag "Emit" (Json.mkObj [("assembly",input),("search",search),("output",output),
-    ("image",imageJson image),("cases",.arr cases)])).compress
+    ("image",imageJson image),("cases",.arr cases),("runs",.arr runs)])).compress
 
 def rejects (e : Rec.Module) : IO Unit := do
   let some x := Scc.Online.infer e.defs.group | throw (IO.userError "invalid recursive group")
-  unless (compileSelected e).isNone && e.infer.isEmpty do
+  unless (compileClient e).isNone && (compileSelected e).isNone && e.infer.isEmpty do
     throw (IO.userError "unexpected acceptance")
   IO.println (tag "Reject" (← IO.ofExcept (searchJson e x true))).compress
 
@@ -232,6 +247,10 @@ def main : IO Unit := do
   casesFor {pair with
     captured := Fresh.Effect.Branch.Regular.Nested.Args.single 3 (.num 1)
     body := .invoke 4 17 (.zero (.add (.var 3) (.num 1))) (.result 3)}
+  casesFor {pair with
+    body := .letVal 4 (.num (2^192))
+        (.invoke 5 17 (.add (.var 4) (.num (-1)))
+          (.invoke 4 17 (.zero (.add (.var 5) (.num (1 - 2^192)))) (.result 4)))}
   rejects {pair with defs := {pair.defs with captured := [7]}}
   rejects {pair with body := .invoke 4 23 (.bit true) (.result 4)}
   rejects {pair with body := .invoke 4 17 (.zero (.bit true)) (.result 4)}

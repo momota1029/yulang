@@ -1,0 +1,113 @@
+//! Compile and run a scalar client with the projected schemes, drafts,
+//! and resolution plan of one recursive group. As in Fresh.Mono.direct,
+//! each invocation uses the entry at its syntactic position.
+
+use super::{
+    Image, LinkError, Outcome, Program, Scalar, Value,
+    assemble::{Draft, Pick, Unresolved, assemble},
+    client::{Client, Env, Semantics},
+    predict::Statement,
+};
+use crate::interval::{Solution, exports::Exports};
+use num_bigint::BigInt;
+
+#[derive(Debug)]
+pub struct Compiled {
+    client: Client,
+    image: Image,
+    pub output: Scalar,
+    pub witness: Solution,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CompileError {
+    NoSolution,
+    Unresolved(Unresolved),
+}
+
+impl Client {
+    /// The caller must supply schemes and erased drafts for the same
+    /// group and method plan. This layer cannot reconstruct the group.
+    pub fn compile(
+        self,
+        exports: &Exports,
+        drafts: Vec<(u64, Draft)>,
+        plan: Vec<Pick>,
+    ) -> Result<Compiled, CompileError> {
+        let (route, output, witness) = self.infer(exports).ok_or(CompileError::NoSolution)?;
+        let image = assemble(drafts, plan, route).map_err(CompileError::Unresolved)?;
+        Ok(Compiled {
+            client: self,
+            image,
+            output,
+            witness,
+        })
+    }
+}
+
+impl Compiled {
+    pub fn image(&self) -> &Image {
+        &self.image
+    }
+
+    pub fn link(self) -> Result<Executable, LinkError> {
+        Ok(Executable {
+            client: self.client,
+            program: self.image.link()?,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct Executable {
+    client: Client,
+    program: Program,
+}
+
+impl Executable {
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    pub fn run(&self, depth: usize) -> Outcome {
+        let mut env = Env::<Value>::new(&self.client.captured);
+        let mut entry = 0;
+        for statement in &self.client.body {
+            let (name, rhs) = match statement {
+                Statement::Unknown(_) => return Outcome::Stuck,
+                Statement::Let(name, rhs) | Statement::Invoke(name, _, rhs) => (name, rhs),
+            };
+            let Some(mut value) = env.eval(rhs) else {
+                return Outcome::Stuck;
+            };
+            if let Statement::Invoke(..) = statement {
+                match self.program.run(entry, value, depth) {
+                    Outcome::Ok(v) => value = v,
+                    stop => return stop,
+                }
+                entry += 1;
+            }
+            env.insert(*name, value);
+        }
+        env.get(self.client.result)
+            .map_or(Outcome::Stuck, Outcome::Ok)
+    }
+}
+
+impl Semantics for Value {
+    fn literal(value: &Value) -> Self {
+        value.clone()
+    }
+
+    fn add(self, rhs: impl FnOnce() -> Option<Self>) -> Option<Self> {
+        let Value::Num(mut x) = self else { return None };
+        let Value::Num(y) = rhs()? else { return None };
+        x += y;
+        Some(Value::Num(x))
+    }
+
+    fn zero(self) -> Option<Self> {
+        let Value::Num(x) = self else { return None };
+        Some(Value::Bit(x == BigInt::ZERO))
+    }
+}

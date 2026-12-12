@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 pub mod assemble;
 pub mod client;
+pub mod direct;
 pub mod infer;
 mod link;
 pub mod predict;
@@ -82,6 +83,15 @@ impl Entry {
 pub enum Value {
     Num(#[serde(deserialize_with = "decimal")] BigInt),
     Bit(bool),
+}
+
+impl Value {
+    fn scalar(&self) -> Scalar {
+        match self {
+            Self::Num(_) => Scalar::Int,
+            Self::Bit(_) => Scalar::Bool,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

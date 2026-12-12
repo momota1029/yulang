@@ -5,7 +5,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-use super::{Entry, Scalar, search};
+use super::{Entry, Scalar, Value, search};
 
 /// Shape-relevant operations in client source order. Calls and applications
 /// of record functions bind an unknown result, shadowing any previous one.
@@ -20,8 +20,7 @@ pub enum Statement {
 /// Bool. Their operands are validated in the final client check.
 #[derive(Debug, Deserialize)]
 pub enum Expression {
-    Int,
-    Bool,
+    Literal(Value),
     Var(u64),
     Add(Box<Expression>, Box<Expression>),
     Zero(Box<Expression>),
@@ -122,8 +121,9 @@ fn assign(facts: &mut HashMap<u64, Scalar>, name: u64, shape: Option<Scalar>) ->
 impl Expression {
     fn shape(&self, facts: &mut HashMap<u64, Scalar>) -> Option<Scalar> {
         match self {
-            Self::Int | Self::Add(..) => Some(Scalar::Int),
-            Self::Bool | Self::Zero(_) => Some(Scalar::Bool),
+            Self::Literal(v) => Some(v.scalar()),
+            Self::Add(..) => Some(Scalar::Int),
+            Self::Zero(_) => Some(Scalar::Bool),
             Self::Var(name) => facts.get(name).copied(),
             Self::Bind(name, rhs, body) => {
                 let ty = rhs.shape(facts);

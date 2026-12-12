@@ -52,12 +52,13 @@ theorem accept_eq (x : Scc.Output) (r) (mem : r ∈ b.routes) :
     obtain ⟨ty,left⟩ := Slot.mk.inj eq
     simp [accept,hc,ok,view,Choice.view,focus,ty,left]
 
-def select : Option Choice := do
-  let x ← Scc.Online.infer g
+def choose (x : Scc.Output) : Option Choice :=
   match (client g s b).prediction x with
   | .impossible => none
   | .fixed r => accept s b x r
   | .ambiguous => b.search x (accept s b x) []
+
+def select : Option Choice := (Scc.Online.infer g).bind (choose g s b)
 
 theorem search_eq {x} (found : Scc.Online.infer g = some x) :
     (b.search x (accept s b x) []).map (Choice.view (client g s b).size) =
@@ -89,7 +90,7 @@ theorem select_eq :
   cases found : Scc.Online.infer g with
   | none => rfl
   | some x =>
-    simp only [Option.bind_eq_bind,Option.bind_some,Block.decideRoute]
+    simp only [Option.bind_some,choose,Block.decideRoute]
     cases h : (client g s b).prediction x with
     | impossible => rfl
     | fixed r => exact accept_eq g s b x r (Uses.predicted h)

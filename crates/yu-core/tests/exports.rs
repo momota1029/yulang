@@ -6,7 +6,7 @@ use yu_core::interval::{
 };
 use yu_core::mono::{
     Entry::{BoolBool, IntBool, IntInt},
-    Scalar,
+    Scalar, Value,
     client::Client,
     infer,
     predict::{Expression, Statement},
@@ -61,9 +61,9 @@ fn repeated_demands_reuse_only_the_same_signature() {
                 i,
                 7,
                 if i % 2 == 0 {
-                    Expression::Int
+                    Expression::Literal(Value::Num(0.into()))
                 } else {
-                    Expression::Bool
+                    Expression::Literal(Value::Bit(true))
                 },
             )
         })
