@@ -3060,6 +3060,167 @@ theorem complete_live_projected_open_field (env : Env) (outer inner : Nat)
 
 #print axioms complete_live_projected_open_field
 
+
+/-- A single input occurrence wrapped by any finite written-record path.
+Unlike the function's type, the path may be empty. -/
+def arrowInputDatum : List Nat → Expr
+  | [] => .var 0
+  | l::ls => .record [(l,arrowInputDatum ls)]
+
+private theorem arrow_input_data (labels : List Nat) : OpenDataTree true (arrowInputDatum labels) := by
+  induction labels with
+  | nil => exact .input
+  | cons l ls ih => exact .record (.cons l ih .nil)
+
+private theorem emitted_single_field (env : Env) {n : Nat} (bank : Nat)
+    (frames : List (MixedMono.Frame n)) (start : Nat) (label : Nat) (e : Expr) (p : Lexical.Packet n)
+    (got : MixedMono.emit env bank frames start (.record [(label,e)]) = some p) :
+    ∃ q, MixedMono.emit env bank frames start e = some q ∧
+      p = (Lexical.rowCons label q (Lexical.rowNil n)).asValue := by
+  rw [MixedMono.emit] at got
+  cases rows : MixedMono.emitRows env bank frames start [(label,e)] with
+  | none => simp [rows] at got
+  | some r =>
+    simp only [rows,Option.map_some,Option.some.injEq] at got
+    subst p
+    rw [MixedMono.emitRows] at rows
+    cases made : MixedMono.emit env bank frames start e with
+    | none => simp [made] at rows
+    | some q =>
+      simp only [made,MixedMono.emitRows,Option.map_some,Option.some.injEq] at rows
+      subst r
+      exact ⟨q,rfl,rfl⟩
+
+private theorem arrow_input_emission (env : Env) {n : Nat} (bank : Nat)
+    (others : List (MixedMono.Frame n)) (labels : List Nat) (start : Nat) (q : Lexical.Packet n)
+    (got : MixedMono.emit env bank (.input 0::others) start (arrowInputDatum labels) = some q) :
+    (∃ i, q.needs = [(0,.param i)]) ∧
+      ((∃ i, q.body = .param i) ∨ ∃ fs, q.body = .record fs) := by
+  induction labels generalizing start q with
+  | nil =>
+    rw [arrowInputDatum,MixedMono.emit] at got
+    change (if room : start<n then some (⟨.param ⟨start,room⟩,[],[(0,.param ⟨start,room⟩)]⟩ :
+      Lexical.Packet n) else none) = some q at got
+    split at got
+    · cases got
+      exact ⟨⟨_,rfl⟩,.inl ⟨_,rfl⟩⟩
+    · contradiction
+  | cons l ls ih =>
+    obtain ⟨head,made,rfl⟩ := emitted_single_field env bank (.input 0::others) start l _ q got
+    obtain ⟨⟨i,iNeed⟩,_⟩ := ih _ _ made
+    refine ⟨⟨i,?_⟩,.inr ⟨_,rfl⟩⟩
+    simp [Lexical.RowPacket.asValue,Lexical.rowCons,Lexical.rowNil,iNeed]
+
+/-- An actually invoked selected source arrow, supplied by the enclosing
+lambda's direct argument. No independent inference route is added. -/
+def calledProjectedOpenArrow (label : Nat) (path : List Nat) : Expr :=
+  .app (.field (.record [(label,.lam (arrowInputDatum path))]) label) (.var 0)
+
+set_option maxHeartbeats 1000000 in
+private theorem called_projected_arrow_admitted (env : Env) (label : Nat) (path : List Nat)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (calledProjectedOpenArrow label path))))
+    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (calledProjectedOpenArrow label path))) []
+      0 (.lam (calledProjectedOpenArrow label path)) = some p) :
+    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (calledProjectedOpenArrow label path)),
+      p.bounds,p.body⟩ := by
+  let src := calledProjectedOpenArrow label path
+  let bank := MixedMono.bank env (.lam src)
+  have capacity : 3 ≤ MixedMono.bodyWidth env (.lam src) := by
+    simp [MixedMono.bodyWidth,src,calledProjectedOpenArrow,MixedMono.width,MixedMono.widths] <;> omega
+  change MixedMono.emit env bank [] 0 (.lam src) = some p at emitted
+  generalize hn : MixedMono.bodyWidth env (.lam src) = size at p emitted capacity ⊢
+  match size, capacity with
+  | 0, impossible | 1, impossible | 2, impossible => omega
+  | n+3, _ =>
+    let frames : List (MixedMono.Frame (n+3)) := [.input 0]
+    rw [MixedMono.emit] at emitted
+    change (MixedMono.emit env bank frames 0 src).map _ = some p at emitted
+    cases final : MixedMono.emit env bank frames 0 src with
+    | none => simp [final] at emitted
+    | some q =>
+      simp only [final,Option.map_some,Option.some.injEq] at emitted
+      subst p
+      let recv := Expr.field (.record [(label,.lam (arrowInputDatum path))]) label
+      change MixedMono.emit env bank frames 0 (.app recv (.var 0)) = some q at final
+      rw [MixedMono.emit] at final
+      simp only [show 0+1 < n+3 from by omega,dite_true] at final
+      cases function : MixedMono.emit env bank frames (0+2) recv with
+      | none => simp [function] at final
+      | some caller =>
+        rw [function] at final
+        have direct : MixedMono.demandRoot frames (.var 0) = some (0,0) := rfl
+        rw [direct] at final
+        simp only [Option.some.injEq] at final
+        subst q
+        obtain ⟨fn,container,fresh,containerMade,callerBody,callerRows⟩ :=
+          emitted_projection_source env bank frames 2 _ label caller function
+        obtain ⟨lambda,lambdaMade,outerPack⟩ :=
+          emitted_single_field env bank frames 3 label (.lam (arrowInputDatum path)) container containerMade
+        rw [MixedMono.emit] at lambdaMade
+        let inside : List (MixedMono.Frame (n+3)) := [.input 0,.input 1]
+        change (MixedMono.emit env bank inside 3 (arrowInputDatum path)).map _ = some lambda at lambdaMade
+        cases dataMade : MixedMono.emit env bank inside 3 (arrowInputDatum path) with
+        | none => simp [dataMade] at lambdaMade
+        | some data =>
+          simp only [dataMade,Option.map_some,Option.some.injEq] at lambdaMade
+          subst lambda
+          obtain ⟨⟨y,yNeed⟩,simple⟩ :=
+            arrow_input_emission env bank [.input 1] path 3 data dataMade
+          obtain ⟨empty,_,outSupport,needSupport⟩ :=
+            open_data_emit_under (arrow_input_data path) env bank [.input 1] _ _ dataMade
+          have yAfter : 3 ≤ y.val := by
+            apply needSupport (0,.param y)
+            · simp [yNeed]
+            · simp [tSlots,ResidualComponents.variables]
+          have alone : Lexical.meet (Lexical.here data.needs) = .param y := by
+            simp [yNeed,Lexical.meet,Lexical.here]
+          have clean (i : Fin (n+3)) (small : i.val < 3) :
+              i ∉ ResidualComponents.variables (.arrow (.param y) data.body :
+                Ty (Fin (n+3)) .producer) := by
+            intro seen
+            change i ∈ [y] ++ tSlots data.body at seen
+            rcases List.mem_append.mp seen with atInput | atOutput
+            · have eq := List.mem_singleton.mp atInput
+              subst i
+              omega
+            · have late := outSupport i atOutput
+              omega
+          have same : fn = 2 := Fin.ext fresh
+          rw [same] at callerBody callerRows
+          have authored : caller.bounds =
+              [.subtype (.record (.cons label (.arrow (.param y) data.body) .nil))
+                (.record (.cons label (.param 2) .nil))] := by
+            rw [callerRows,outerPack]
+            change .subtype (.record (.cons label
+              (.arrow (Lexical.meet (Lexical.here data.needs)) data.body) .nil))
+              (.record (.cons label (.param 2) .nil)) :: (data.bounds ++ []) = _
+            rw [alone,empty]
+            rfl
+          apply Or.inl
+          apply Or.inl
+          change (readOutputNetwork (prepareOutputDecision
+            ⟨n+3, .subtype caller.body (.arrow (.param 0) (.param 1)) :: caller.bounds ++ [],_⟩)).isSome = true
+          rw [callerBody,authored,List.append_nil]
+          exact live_projected_arrow_admitted _ label y data.body _ (by simp [SharedRecordCertificate.readField])
+            simple clean
+
+
+/-- A selected open arrow is genuinely called, not merely exported:
+the public returned scheme remains principal on arbitrary input-record
+paths at the selected lambda. The ordinary signed cut uses the defined
+source parameter and does not recognize this grammar at runtime. -/
+theorem complete_called_projected_open_arrow (env : Env) (label : Nat) (path : List Nat)
+    (target : MonoTy) (typed : Typing env (.lam (calledProjectedOpenArrow label path)) target) :
+    ∃ actual u, Impl.infer env (.lam (calledProjectedOpenArrow label path)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language
+  · change MixedMono.PlainRows env [true] [(label,.lam (arrowInputDatum path))] ∧ _
+    exact ⟨⟨open_data_plain_under env [true] (arrow_input_data path),True.intro⟩,.inl rfl⟩
+  · exact called_projected_arrow_admitted env label path
+  · exact typed
+
+#print axioms complete_called_projected_open_arrow
+
 /-- Open record arguments in separately allocated call packets can be
 normalized jointly, even when a field computes another call. The proof
 uses the real MixedMono.emit and actual returned public scheme. -/
