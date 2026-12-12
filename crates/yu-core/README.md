@@ -131,6 +131,35 @@ arm の照合、環境の参照、メモリの解放は別に費用がかかる�
 Rust 側では入力の型や許可を再検査しない。一般の `.yu` からの変換、
 `Definitions::compile` との統合、ネイティブコード生成は含まない。
 
+## 解を一つずつ取り出す
+
+[Search::new](src/effect/logic.rs) は選択と失敗を表す異なる二つの印を受け取る。
+`search.start(&code, &runner)` の結果に対し、`msplit()` は一つの解と続き、終了、
+または外部への要求と再開関数を返す。時間切れと不正な状態も区別する。
+同じ探索を再度分割するとその計算を繰り返すため、次の解には返された続きを使う。
+
+選択の右枝には継続と返答だけを保存する。現在の枝が失敗したときは次の枝を取り出す。
+外部へ転送するときは、まだ試していない枝も同じ再開関数に残す。
+`Logic` には順序を保つ `append` と `bind`、解を交互に取り出す `interleave` と `fair_bind`、
+先頭だけを取る `once`、条件の解を使い直す `ifte` がある。
+[使用例とテスト](tests/logic.rs) と [Yulang の記述例](../../lean/Fresh/Logic.md) を参照。
+
+[Runner::plain](src/effect/arm.rs) は操作をそのまま探索へ渡す。
+`Arms::compile` は許可を親ごとに調べ、規則の全入口をまとめて型検査する。
+`arms.runner(fuel, depth)` または `arms.jit(fuel, depth)` は、
+印が一致した最初の規則で純粋な関数を呼び、その結果によって継続への返答を選ぶ。
+各 VM 呼び出しに `fuel`、各関数の呼び出しに `depth` を与える。
+JIT の対象は純粋な関数群で、継続と探索は Rust が扱う。探索用の二つの印は解決済みとする。
+
+```sh
+cargo run --locked --release -p yu-core --features jit --example time_logic
+```
+
+[計測例](examples/time_logic.rs) は二択を 13 回重ねた 8192 解を列挙する。
+解ごとに同じ関数を呼び、末尾再帰で 0、16、1024 回減算する。
+型推論とリンク、JIT 生成、実行を分け、実行順を交互にして各 9 回の中央値を表示する。
+VM は任意精度、JIT はこの入力で 64 ビット整数を使う。両者の差には整数表現の影響も含む。
+
 ## 呼び出し側の推論と実行
 
 1. `Definitions::compile` は
@@ -248,6 +277,9 @@ Rust のハッシュ表や深さ優先探索自体は Lean の証明対象に含
 [RunHandlers.lean](../../lean/RunHandlers.lean) と [check_handlers](examples/check_handlers.rs) は
 値、外に届く要求、各応答で再開した結果を照合する。各段階で必要なステップ数を Lean から渡し、
 Rust でも一歩少ない予算なら打ち切ることを調べる。
+[RunLogic.lean](../../lean/RunLogic.lean) と [check_logic](examples/check_logic.rs) は、
+元の式から集めた全解と、型検査した関数を呼びながら探索を分割した結果を外部要求の各応答で比べる。
+`--jit` では同じ 240 件を Cranelift の関数群でも検査する。
 続いて [RunMono.lean](../../lean/RunMono.lean) から関数群の定義と制約、呼び出し側の式と捕捉した値、
 命令の下書き、選択計画、期待する命令列と実行結果を出力する。
 [check_mono](examples/check_mono.rs) は関数群の定義から推論する経路と、Lean の制約と選択計画から

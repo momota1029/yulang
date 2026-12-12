@@ -6,7 +6,9 @@
 use serde::Deserialize;
 use std::rc::Rc;
 
+pub mod arm;
 mod chain;
+pub mod logic;
 mod stack;
 mod vm;
 
@@ -34,7 +36,7 @@ pub struct Arm {
     pub guard: Option<Instr>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 pub struct Mark {
     pub parent: u64,
     pub op: u64,

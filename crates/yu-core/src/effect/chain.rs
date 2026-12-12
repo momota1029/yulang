@@ -22,6 +22,10 @@ impl<T> Chain<T> {
         Self(Some(Rc::new((head, self.clone()))))
     }
 
+    pub fn uncons(&self) -> Option<(&T, Self)> {
+        self.0.as_deref().map(|(item, tail)| (item, tail.clone()))
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         std::iter::successors(self.0.as_deref(), |(_, tail)| tail.0.as_deref())
             .map(|(item, _)| item)

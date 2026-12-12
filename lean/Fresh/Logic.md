@@ -1,0 +1,96 @@
+# shallow handler で解を一つずつ取り出す
+
+[§5.2–5.5](../../spec/05-effects.md) の試験例。操作を処理した後、継続は同じ handler に
+自動では包まれない。継続を二度呼べることに加え、後でもう一方を呼べる形で返す必要がある。
+[LogicT の論文](https://okmij.org/ftp/papers/LogicT.pdf) の `msplit`、公平な選択と結合、
+`once`、`ifte` を目標にする。以下は構文解析を通した候補で、言語仕様や標準 API の追加決定は含まない。
+
+```yulang
+act search:
+    our pick: () -> bool
+    our reject: () -> never
+
+my empty () = search::reject()
+my pure x () = x
+my bind(xs: () -> [search] _, f: _ -> [search] _) () = f(xs())
+
+my append(left: () -> [search] _, right: () -> [search] _) () =
+    if search::pick(): left() else: right()
+
+my msplit(action: [search] _) = catch action:
+    search::reject(), _ -> :none
+    search::pick(), k -> case msplit(k true):
+        :none -> msplit(k false)
+        :some (x, rest) -> :some (x, append rest (\() -> k false))
+    x -> :some (x, empty)
+
+my interleave(left: () -> [search] _, right: () -> [search] _) () = case msplit(left()):
+    :none -> right()
+    :some (x, rest) ->
+        if search::pick(): x else: interleave right rest ()
+
+my fair_bind(xs: () -> [search] _, f: _ -> [search] _) () = case msplit(xs()):
+    :none -> empty()
+    :some (x, rest) -> interleave (\() -> f x) (fair_bind rest f) ()
+
+my once(xs: () -> [search] _) () = case msplit(xs()):
+    :none -> empty()
+    :some (x, _) -> x
+
+my ifte(test: () -> [search] _, yes: _ -> [search] _, no: () -> [search] _) () = case msplit(test()):
+    :none -> no()
+    :some (x, rest) -> { my v = append (pure x) rest (); yes v }
+
+my naturals n () = if search::pick(): n else: naturals (n + 1) ()
+
+my numbers_and_marker = interleave (naturals 0) (\() -> 99)
+my first = msplit(numbers_and_marker())
+my second = case first:
+    :none -> :none
+    :some (_, rest) -> msplit(rest())
+```
+
+`msplit` は左の計算だけを包み直す。解が得られた時点では `k false` を呼ばず、
+左の残りの後ろに thunk として置く。左が尽きたときに初めて右を包み直す。
+通常の `bind` は左から順にすべての解を試す。`fair_bind` は各解からの探索を交互に進める。
+`ifte` は条件の先頭を保存するので、条件中の外部操作を再実行しない。
+条件が成功してから `yes` が全て失敗しても `no` に戻らない。
+
+`numbers_and_marker` では最初の解が 0、次の解が 99、以後が 1, 2, … となるのが期待値である。
+左の残りを先に列挙し切ろうとすると 99 は出ない。外部の操作で停止したときは
+その要求を先に外へ渡す。切り替えは解を一つ観測した時点で行うので、
+次の解を返す前に停止しない計算には公平性の保証が及ばない。
+
+## 証明の範囲
+
+- [LogicSplit](LogicSplit.lean) は要求に対する全ての返答を含む木の上で
+  `msplit` を定義する。`msplit_exact` は先頭と残りを再結合した木が、
+  初めから全解を集めた木と一致することを示す。順序、重複、外部操作も含む。
+- [LogicMachine](LogicMachine.lean) は保留した枝を配列区間の継続、handler の有効・無効、
+  返答の組で持つ。`execute_exact` は観測が得られた全予算について、次の解と残り、
+  終了、または外部操作と各応答後の探索が対応することを示す。
+  [eventually](LogicTotal.lean) は有限の保留列について、各 VM 呼び出しの予算を十分に取れば、
+  次の観測までの仕事の取り出し回数が `pending` 以下で済むことを示す。
+  `pending` は選択の左右に潜む木の節点を数え、外部操作以降を数えない。
+  入力の命令数に対して指数的になり得る。実行時にはこの数を計算しない。
+- [from_source](LogicTotal.lean) は [型検査](NativeCombined.lean) を通ったアクションと
+  純粋な再帰関数群について、単相化した関数を使う探索と元の評価の最初の観測をつなぐ。
+  元の行と値の上界、後続の枝と要求の全応答に対する対応を含む。
+  スカラー関数の深さ切れは結果の一種で、探索の失敗とは区別する。
+- [LogicFair](LogicFair.lean) は各解を順番に取り出せる列についての別の定理である。
+  0 から数えた左の i 番目は合流後の 2i 番目まで、右は 2i+1 番目までに現れる。
+  `diagonal` は有限個の行に対し、i 行目の j 番目が 2^i × (2j+1) − 1 番目までに現れることを示す。
+  行ごとの解は無限でもよい。これは解の位置の上限で、評価時間の上限ではない。
+
+## 実装との境界
+
+[検査用の入力](../RunLogic.lean) は bool を送り自然数を返す命令を使う。
+この試験に限り `pick` の返答 0 が左、1 が右で、`reject` は再開しない。
+二つの印には親、操作、衛生性を表す符号付きの座標を含める。
+[照合](../../crates/yu-core/examples/check_logic.rs) はソースの全解と、
+[Rust の分割](../../crates/yu-core/src/effect/logic.rs) を繰り返した結果を比較する。
+同じ外部要求に 0, 1, 7 を答え、保留した枝を含む結果を毎回比較する。
+
+上の Yulang 例からこの命令列を生成する経路は未接続である。関数に閉じ込めた継続の
+型と行の推論、再帰的な高階関数の単相化、[§5.8](../../spec/05-effects.md) の
+`.logic` などから同じ関数への解決は、この試験だけでは検証できない。
