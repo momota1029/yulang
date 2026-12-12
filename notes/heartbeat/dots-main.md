@@ -3,9 +3,9 @@
 cycle: 790
 status: running
 started: 2026-12-12T13:30:00Z
-updated: 2026-12-12T13:38:46Z
-elapsed_min: 8.78
-activity: Read I-157 and restored exact C789 under the freshly verified supervisor pin.
+updated: 2026-12-12T13:40:00Z
+elapsed_min: 10.01
+activity: Designing exact slot-and-row composition independent of callee or projection shape.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Build compositional v2 packets for applications, records and projections without shape gates.
+resume_hint: Build exact application/field emitters and verify pinned inputs.
