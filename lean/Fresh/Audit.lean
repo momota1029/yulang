@@ -21,7 +21,8 @@ import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
 import Fresh.IntervalProjectionTotal
 import Fresh.IntervalMemoCost
-import Fresh.IntervalPairPeel
+import Fresh.IntervalPairDepthCost
+import Fresh.IntervalPairQuery
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
@@ -1994,6 +1995,19 @@ private def domain : Constraints := [(x,.arr x .any)]
 -- Head mismatch is a separate check. The depth graph alone is acyclic.
 #guard finiteCheck plain (graph [(x,.atom .int),(x,.atom .bool)])
 
+#guard !accepts plain [(x,.atom .int),(x,.atom .bool)]
+#guard !accepts plain [(.any,x),(x,.atom .int)]
+#guard accepts plain domain
+#guard !accepts inv loop
+
+-- Shared output with no explicit common node for the two boxes.
+private def mixed : Constraints :=
+  let y := I.hole 1
+  [(x,.arr (.atom .int) (box y)),(x,.arr (.atom .bool) (box (.atom .int))),(.atom .bool,y)]
+
+#guard accepts plain mixed
+#guard !accepts inv mixed
+
 end Fresh.Interval.Rigid.Pair.Tests
 
 #print axioms Fresh.Interval.Compatible.downward
@@ -2026,6 +2040,35 @@ end Fresh.Interval.Rigid.Pair.Tests
 #print axioms Fresh.Interval.Rigid.Pair.finite_sound
 #print axioms Fresh.Interval.Rigid.Pair.finite_complete
 #print axioms Fresh.Interval.Rigid.Pair.Kernel.finite_exact
+#print axioms Fresh.Interval.Rigid.Pair.seed_cases
+#print axioms Fresh.Interval.Rigid.Pair.descend_mem
+#print axioms Fresh.Interval.Rigid.Pair.lock_mem
+#print axioms Fresh.Interval.Rigid.Pair.inside
+#print axioms Fresh.Interval.Rigid.Pair.holds
+#print axioms Fresh.Interval.Rigid.Pair.Holds.passes
+#print axioms Fresh.Interval.Rigid.Pair.Closed.fire
+#print axioms Fresh.Interval.Rigid.Pair.least
+#print axioms Fresh.Interval.Rigid.Pair.computed
+#print axioms Fresh.Interval.Rigid.Pair.cap
+#print axioms Fresh.Interval.Rigid.Pair.Inv.skip
+#print axioms Fresh.Interval.Rigid.Pair.Inv.advance
+#print axioms Fresh.Interval.Rigid.Pair.Inv.finish
+#print axioms Fresh.Interval.Rigid.Pair.complete
+#print axioms Fresh.Interval.Rigid.Pair.edge
+#print axioms Fresh.Interval.Rigid.Pair.Closed.kernel
+#print axioms Fresh.Interval.Rigid.Pair.exact
+#print axioms Fresh.Interval.Rigid.Pair.equivalent
+#print axioms Fresh.Interval.Rigid.Pair.fire_bound
+#print axioms Fresh.Interval.Rigid.Pair.run_bound
+#print axioms Fresh.Interval.Rigid.Pair.compute_bound
+#print axioms Fresh.Interval.Rigid.Pair.tasks_size
+#print axioms Fresh.Interval.Rigid.Pair.next_bound
+#print axioms Fresh.Interval.Rigid.Pair.peel_bound
+#print axioms Fresh.Interval.Rigid.Pair.finite_iff
+#print axioms Fresh.Interval.Center.feasible_eq
+#print axioms Fresh.Interval.Scc.Exports.feasible_eq
+#print axioms Fresh.Interval.Scc.Exports.feasible_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.available_feasible
 
 namespace Fresh.Interval.Rigid.Memo.Tests
 open Fresh.Refine

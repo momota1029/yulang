@@ -19,6 +19,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalSolver IntervalBounds IntervalNamed IntervalNamedSolver \
   IntervalRigid IntervalDemand IntervalRigidModel IntervalRigidSolver IntervalRigidBounds \
   IntervalPairState IntervalPairTask IntervalPairBuild IntervalPairHeight IntervalPairPeel \
+  IntervalPairFact IntervalPairLogic IntervalPairWork IntervalPairClosure \
+  IntervalPairSolver IntervalPairCost IntervalPairDepthCost \
   IntervalUnroll IntervalMemoWalk IntervalMemoScan IntervalMemoSolver \
   IntervalMemoVisitCost IntervalMemoCost IntervalPolicy \
   IntervalMemoReady IntervalMemoCover IntervalMemoLeast IntervalMemoWitness IntervalMemoTable \
@@ -118,7 +120,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectJointContract EffectJointPure \
   EffectLinkSyntax EffectLinkOutcome EffectLinkDeclare EffectLinkRoutes \
   EffectLinkExecution EffectLinkCompile EffectLinkExact EffectLinkLower \
-  EffectLinkInfer EffectLinkPrincipal EffectLinkFrozen EffectLinkPrune \
+  EffectLinkInfer EffectLinkPrincipal EffectLinkFrozen EffectLinkPrune IntervalPairQuery \
   EffectLinkPruneBlock EffectLinkSafety EffectLinkContract EffectLinkEmbedUses \
   EffectLinkEmbed EffectLinkRecValue EffectLinkRecBody EffectLinkRecCalls \
   EffectLinkRecEval EffectLinkRecExport EffectLinkRecProgram EffectLinkRecDepth \

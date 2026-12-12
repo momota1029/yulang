@@ -427,6 +427,20 @@ n(n+1) 個の組から、未処理の子がない組を繰り返し取り除く�
 [解の構成](IntervalPairBuild.lean) は証明でだけ行う。[逆向き](IntervalPairHeight.lean) は
 解の木に沿った降下が有限であることを使う。深さの検査だけでは `α ≤ int, α ≤ bool` を拒否できない。
 
+[Pair.accepts](IntervalPairSolver.lean) は深さの検査に必要な閉包も計算する。
+部分型関係と共通下界の存在を [2 種類の事実](IntervalPairFact.lean) で表す。
+例えば関数の上界が二つあれば、戻り値同士も共通下界を持つ。
+両方の戻り値が同じ不変コンストラクタなら、引数に双方向の制約が生じる。
+`Pair.exact` は任意の不変ラベル指定と制約列について、判定の成功と有限木の解の存在の同値を示す。
+[Exports.feasible](IntervalPairQuery.lean) は捕捉変数を共有する要求列を一括で判定する。
+`available_feasible` により、単相化の候補を絞るときの `available` と結果が一致する。
+
+[閉包](IntervalPairCost.lean) の事実は m = 2n² 個以下で、
+重複を含むキューの取り出しは入力制約数 + 2n + m(2 + 4m) 回以下。
+[深さの検査](IntervalPairDepthCost.lean) で p = n(n+1) 個の組から始めたとき、
+除去の述語を適用するのは p(p+1) 回以下で、各回の子の列は高々 2p 個。
+これらは処理件数の上限である。リストの所属検査や木の比較、制約生成、解の出力に要する時間は含まない。
+
 ### 候補型の共有と循環の検出
 
 [Rigid.Memo.solve](IntervalMemoSolver.lean) は各回で一つの表を使い、完成した上下界の組を
