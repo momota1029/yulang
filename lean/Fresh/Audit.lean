@@ -45,6 +45,7 @@ import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
 import Fresh.ScalarExecute
 import Fresh.EffectMethodScc
+import Fresh.EffectMachineCompile
 
 open Fresh
 
@@ -5923,6 +5924,81 @@ end Fresh.Effect.BranchTests
 #print axioms Fresh.Effect.Branch.Term.case_all
 #print axioms Fresh.Effect.Branch.Term.catch_rule
 #print axioms Fresh.Effect.Branch.Handler.all
+
+#print axioms Fresh.Effect.Branch.Machine.more_nil
+#print axioms Fresh.Effect.Branch.Machine.more_step
+#print axioms Fresh.Effect.Branch.Machine.Executes.eval
+#print axioms Fresh.Effect.Branch.Machine.Executes.scan
+#print axioms Fresh.Effect.Branch.Machine.Executes.wrap
+#print axioms Fresh.Effect.Branch.Machine.Executes.bind
+#print axioms Fresh.Effect.Branch.Machine.Executes.finite
+#print axioms Fresh.Effect.Branch.Machine.Executes.observe
+#print axioms Fresh.Effect.Branch.Machine.empty
+#print axioms Fresh.Effect.Branch.Machine.Aligned.put
+#print axioms Fresh.Effect.Branch.Machine.Aligned.push
+#print axioms Fresh.Effect.Branch.Machine.Compiles.lit
+#print axioms Fresh.Effect.Branch.Machine.Compiles.read
+#print axioms Fresh.Effect.Branch.Machine.Compiles.send
+#print axioms Fresh.Effect.Branch.Machine.Compiles.resume
+#print axioms Fresh.Effect.Branch.Machine.Compiles.seq
+#print axioms Fresh.Effect.Branch.Machine.Compiles.tag
+#print axioms Fresh.Effect.Branch.Machine.Compiles.zero
+#print axioms Fresh.Effect.Branch.Machine.match_arm
+#print axioms Fresh.Effect.Branch.Machine.Values.empty
+#print axioms Fresh.Effect.Branch.Machine.Values.cons
+#print axioms Fresh.Effect.Branch.Machine.Operations.empty
+#print axioms Fresh.Effect.Branch.Machine.Operations.cons
+#print axioms Fresh.Effect.Branch.Machine.Compiles.cases
+#print axioms Fresh.Effect.Branch.Machine.Compiles.install
+#print axioms Fresh.Effect.Branch.Machine.emit_exact
+#print axioms Fresh.Effect.Branch.Machine.simulation
+#print axioms Fresh.Effect.Branch.Machine.compile_exact
+#print axioms Fresh.Effect.Branch.Machine.compile_safe
+#print axioms Fresh.Effect.Branch.Machine.pure_result
+
+namespace Fresh.Effect.Branch.Machine.Examples
+
+private def a : Key := ⟨1,1⟩
+private def b : Key := ⟨1,2⟩
+
+private def accepts (x : Term 1) (v : Value) : Bool :=
+  match compile x with
+  | some (_,p) => match run 256 (start p) with
+    | some (.ret (some y)) => y == v
+    | _ => false
+  | _ => false
+
+private def twice : Term 1 :=
+  .handle (.tagged "answer" (.send (raw a) true)) root .glob
+    (.cons a none (.bind (.resume 0 1) (.resume 0 7)) none .nil)
+    (.cons .bind (.lit (.int 100)) none .nil)
+
+private def forward : Term 1 :=
+  .handle (.handle (.bind (.send (raw a) false) (.send (raw a) true)) root .glob
+    (.cons a (some true) (.lit (.int 42)) none .nil) .nil) root .glob
+    (.cons a none (.resume 0 9) none .nil) .nil
+
+private def guardMiss : Term 1 :=
+  .handle (.handle (.send (raw a) false) root .glob
+    (.cons a none (.lit (.int 99)) (some (.isZero (.send (raw b) true)))
+      (.cons a none (.resume 0 6) none .nil)) .nil)
+    root .glob (.cons b none (.resume 0 1) none .nil) .nil
+
+private def hidden : Term 1 :=
+  .handle (.handle (.send (raw a) true) (enter root 0 .hidden) .glob
+    (.cons a none (.lit (.int 99)) (some (.isZero (.send (raw b) true))) .nil) .nil)
+    root .glob (.cons a none (.resume 0 0) none .nil) .nil
+
+#guard accepts twice (.tag "answer" (.int 7))
+#guard accepts forward (.int 42)
+#guard accepts guardMiss (.int 6)
+#guard accepts hidden (.int 0)
+#guard (compile (.handle (n := 1) (.send (raw a) true) root .hidden
+  (.cons a none (.lit (.int 1)) none .nil) .nil)).isNone
+#guard (compile (.casesOf (n := 1) (.lit (.bit true))
+  (.cons (.bit true) (.lit (.int 0)) none .nil))).isNone
+
+end Fresh.Effect.Branch.Machine.Examples
 
 namespace Fresh.Effect.OpenRowTests
 open Branch Branch.Open

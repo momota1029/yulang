@@ -1847,6 +1847,24 @@ Trace.handle と以前の行の引き算がそのまま得られることを示�
 次節ではこの断片の入力を開いた行に広げる。全 pattern 文法、前節の高階要求との統合、
 ソースからの翻訳は別に残る。
 
+#### 浅い handler の命令と継続
+
+[Machine.compile](EffectMachineCompile.lean) はこの `Term` の閉式を検査して、重複を除いた要約と
+[命令](EffectMachine.lean) を返す。位置を計算する関数は各 arm の印に置き換える。
+実行中に許可表や型を読む必要はない。命令と実行環境に Lean の継続関数は残らない。
+`compile_exact` は指定した上界を満たす命令生成の成否と元の `Term.Admits` を結ぶ。
+
+[Executes](EffectMachineTrace.lean) は有限回の遷移で同じ値か外向きの要求に達し、
+全ての応答について続きを実行できるという関係である。[環境の対応](EffectMachineEnv.lean) は
+各継続を保存したフレーム列に対応させ、複数回の利用を許す。
+[照合](EffectMachineArms.lean) は印の違う操作の guard を評価しない。捕捉した arm には
+自分の内側だけを渡し、転送では自分も継続に残す。guard が別の操作で中断してから
+偽を返した場合も元の環境と要求で次の arm を調べる。
+
+`simulation` は任意の閉式について元の評価との対応を示す。`compile_safe` は受理した式について
+推論した行と値の範囲を保証し、`pure_result` は行が空なら十分な実行ステップで型どおりの値を
+得られることを示す。任意の固定ステップ数で実行が終わるとは限らない。
+
 ### 開いた variant 行と case・catch の型区間
 
 [章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の
