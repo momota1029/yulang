@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/chasa-recover",
+    "crates/yu-core",
     "crates/yu-syntax",
     "tools/xtask",
 ]

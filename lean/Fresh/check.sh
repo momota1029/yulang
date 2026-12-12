@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
-trap 'rm -f "$out"/Fresh/*.olean "$out"/Yulang/*.olean; rmdir "$out/Fresh" "$out/Yulang" "$out"' EXIT
+trap 'rm -f "$out"/Fresh/*.olean "$out"/Yulang/*.olean "$out/mono.jsonl"; rmdir "$out/Fresh" "$out/Yulang" "$out"' EXIT
 mkdir "$out/Fresh" "$out/Yulang"
 export LEAN_PATH="$out"
 # Rebuild the structural comparison and regular scheme solver from source.
@@ -122,3 +122,10 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
+if [ "${1-}" = "--rust" ]; then
+  lean --trust=0 --run RunMono.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  cargo run --locked --quiet -p yu-core --example check_mono < "$out/mono.jsonl"
+fi
