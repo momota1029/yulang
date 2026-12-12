@@ -1,0 +1,185 @@
+C793 verification: exact
+Pinned source commit 930710bdd633b6bab1aaefefeca8b5fef4b663b5
+v2 tree 69b612891f76b7a7af5159506467e6a6ae138b70
+Impl Git blob 4cbe60c0e1ead84db8d0116b28d829f7d36ecf9a
+Frozen v1 tree 1ad868142968bd593c9ba0034287b13f42e5b264.
+Lean 4.35.0; focused lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke.
+Lean trust=0, warningAsError; fresh leanchecker of Goal.Impl.
+Published infer unchanged; existing Main has one inherited sorry.
+Not a whole-repository build or hosted CI.
+
+1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  Goal/Smoke.lean
+db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+--- remote: exit 0 ---
+47e7243480aa13a5a4fa0087b6abef92928e8d3b .gitignore
+4cbe60c0e1ead84db8d0116b28d829f7d36ecf9a Goal/Impl.lean
+4dc693fe5875af8545fe245d0baf835de8231d66 Goal/Main.lean
+e13bd2505cc647af30b100dc7c261713a602aca8 Goal/Smoke.lean
+d04740a78aa788e3a1a63e84d07dacb08c43ae0b Goal/Spec.lean
+229a35c3a8b7a058ffc7fdeee7e8e76d10636ec3 README.md
+87736f6bccb538b0e9f77942338f89aeb89ce757 lakefile.toml
+a6aff065db2882c535684f8c5bcd4f16e9a23915 lean-toolchain
+
+--- build: exit 0 ---
+✔ [2/5] Built Goal.Spec (2.3s)
+✔ [4/5] Built Goal.Main (202ms)
+✔ [5/5] Built Goal.Smoke (2.2s)
+Build completed successfully (5 jobs).
+
+--- direct: exit 0 ---
+Strict direct check passed. Output for the new proof declarations follows.
+'Yulang.Goal.Impl.Compositional.emitLexical' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.emitLexical_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.case_typing_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.openings_agree' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.covariance_hidden_view_not_determined' depends on axioms: [propext,
+'Yulang.Goal.Impl.Compositional.declaration_openings_agree' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.unused_value_gate_is_real' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.case_opening_normal_form' depends on axioms: [propext, Quot.sound]
+'_private.Goal.Impl.0.Yulang.Goal.Impl.Compositional.armAliasRows_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.empty_table_does_not_decide_producer_subtyping' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.no_common_hidden_demand_for_two_heads' depends on axioms: [propext]
+
+--- kernel: exit 0 ---
+
+
+--- frozen: exit 0 ---
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+--- audit: exit 0 ---
+Yulang.Goal.Impl.Compositional.emitLexical (env : Env) (e : Expr) : Option Scheme
+Yulang.Goal.Impl.Compositional.emitLexical_exact (env : Env) (e : Expr) (s : Scheme)
+  (emits : emitLexical env e = some s) (t : MonoTy) : Typing env e t ↔ ∃ u, s.Instance u ∧ Yulang.Goal.Subtype u t
+Yulang.Goal.Impl.Compositional.emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.locals.length e) :
+  ∃ s, emitLexical env e = some s
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_principal_iff_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.emitLexical_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitLexical_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.value_let_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+Yulang.Goal.Impl.Compositional.case_typing_iff {E : List EnumDecl} {Γ : List Binding} (src : Expr)
+  (arms : List (Pattern × Expr)) (t : MonoTy) :
+  LocalTyping E Γ (src.caseE arms) t ↔
+    ∃ input,
+      LocalTyping E Γ src input ∧
+        arms ≠ [] ∧ Yulang.Goal.Impl.Compositional.CaseCovered✝ E input arms ∧ ArmsTyping E Γ input arms t
+Yulang.Goal.Impl.Compositional.declaration_openings_agree (decl : EnumDecl) (family : Nat)
+  (x y : Assignment decl.modes.length) (input : MonoTy) (hx : Coherent x) (hy : Coherent y)
+  (A : Ty.Exposes input (Ty.subst x (AnnotationTy.toTy Polarity.producer (decl.result family))))
+  (B : Ty.Exposes input (Ty.subst y (AnnotationTy.toTy Polarity.producer (decl.result family))))
+  (j : Fin decl.modes.length) : Yulang.Goal.Impl.Compositional.ModeAgreement✝ x y (decl.modes.get j) j
+Yulang.Goal.Impl.Compositional.case_opening_normal_form (E : List EnumDecl) (Γ : List Binding) (decl : EnumDecl)
+  (family : Nat) (x : Assignment decl.modes.length) (input out : MonoTy) (lookup : E[family]? = some decl)
+  (hx : Coherent x) (exposure : Ty.Exposes input (Yulang.Goal.Impl.Compositional.plainInput✝ decl family x))
+  (src : Expr) (arms : List (Pattern × Expr)) (source : LocalTyping E Γ src input)
+  (branches : ArmsTyping E Γ input arms out) (nonempty : arms ≠ [])
+  (covered : Yulang.Goal.Impl.Compositional.CaseCovered✝ E input arms) :
+  ∃ normalized,
+    normalized = Yulang.Goal.Impl.Compositional.plainInput✝ decl family x ∧
+      LocalTyping E Γ src normalized ∧
+        Yulang.Goal.Impl.Compositional.CaseCovered✝ E normalized arms ∧
+          ArmsTyping E Γ normalized arms out ∧ LocalTyping E Γ (src.caseE arms) out
+'Yulang.Goal.Impl.Compositional.case_typing_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.declaration_openings_agree' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.covariance_hidden_view_not_determined' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.Impl.Compositional.case_opening_normal_form' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.unused_value_gate_is_real' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.empty_table_does_not_decide_producer_subtyping' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.no_common_hidden_demand_for_two_heads' depends on axioms: [propext]
+
+--- runtime: exit 0 ---
+Lexical fold: 12 positive emission cases to depth 64, 4 controls.
+Simple named producer relations: shared (some [(2, 8), (8, 3), (8, 5)]); rechecked value (some []).
+Emitted row counts: [(some 7), (some 5), (some 6), (some 6), (some 7), (some 12), (some 17), (some 27), (some 47), (some 87), (some 167), (some 327)].
+'actual_computation_shared' depends on axioms: [propext, Classical.choice, Quot.sound]
+'actual_value_replays_at_two_types' depends on axioms: [propext, Classical.choice, Quot.sound]
+'actual_value_capture_survives_later_lambda' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- fixed: exit 0 ---
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+Shared-scope multi-arm cases: 24 exact symbolic joins, 24 missing-tag refusals.
+Scoped call chains: 16 exact joins and 152 same-name argument comparisons.
+Scoped projections: 17 nested field calls and 17 absent-field refusals.
+Unpinned mixed spines: 15 exact fixed-or-symbolic returned payloads.
+All three pattern kinds: 15 exact symbolic returns with default coverage.
+Upper-only scoped pairs: 25 exact returns, 6 missed by the original checker.
+Independent lower/upper systems: 25 exact returns, 6 missed by the original checker.
+
+--- case: exit 0 ---
+'exact_padded_case_after_opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- reg-Audit790-Overlap: exit 0 ---
+'invariants_overlap_but_do_not_chain' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- reg-Run788-Capture-adjusted: exit 0 ---
+
+
+--- reg-Run789-D: exit 0 ---
+
+
+--- reg-Run790-A: exit 0 ---
+
+
+--- reg-Run791: exit 0 ---
+Scoped core emitted all 16 in-scope terms; free occurrence correctly has no packet.
+Rows: [(some 0), (some 1), (some 3), (some 7), (some 15), (some 31), (some 63), (some 127), (some 1), (some 3), (some 5), (some 9), (some 17), (some 33), (some 65), (some 129)]; name counts: [(some 1), (some 3), (some 6), (some 12), (some 24), (some 48), (some 96), (some 192), (some 3), (some 6), (some 9), (some 15), (some 27), (some 51), (some 99), (some 195)]
+
+--- reg-Run792: exit 0 ---
+Unified fold: 16 resolved producer/check examples up to depth 64; 5 unresolved or not-yet-supported controls; old solver all explicit-row unknown.
+Emitted row counts: [(some 3), (some 4), (some 5), (some 7), (some 11), (some 19), (some 35), (some 67), (some 1), (some 1), (some 1), (some 1), (some 1), (some 1), (some 1), (some 1)]
+
+--- reg-V2Run786-FlowBottom: exit 0 ---
+
+
+--- reg-V2Run787-verified: exit 0 ---
+
+
+Fixed v2 suite: 3,021 enumerated cases, byte-identical stdout to C786.
+Public infer source/body untouched.
+test	cases	result
+closed application modes and mismatches	1600	PASS
+bare shared-name calls	25	PASS
+invariant compatibility paths	375	PASS
+higher-order signed paths	50	PASS
+joint record-bounds calls	40	PASS
+bottom in function position	1	PASS
+closed invariant case exact accepts	160	PASS
+closed invariant wrong-arity and missing-tag refusals	320	PASS
+single anchored exact payloads	25	PASS
+repeated named anchored exact payloads	75	PASS
+fixed and anchored exact payloads	20	PASS
+unfixed shared-scope exact joins	24	PASS
+unfixed missing-tag refusals	24	PASS
+scoped call chains	16	PASS
+same-name argument rows	152	PASS
+scoped field calls	17	PASS
+scope-field absent label refusals	17	PASS
+mixed fixed and unpinned symbolic results	15	PASS
+named, wildcard, whole capture results	15	PASS
+upper-only candidate accepts	25	PASS
+independent two-name finite results	25	PASS
+upper-only baseline checker failures fixed	6	CONFIRMED
+independent systems baseline checker failures fixed	6	CONFIRMED
