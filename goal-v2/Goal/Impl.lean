@@ -9327,6 +9327,396 @@ private theorem writtenLambdaIn_principal (env : Env) (body : Expr) (s : Scheme)
     | some got => exact LambdaCapture.principal env body s (by simpa [writtenLambdaIn,selected,inner] using hit) t typed
   | some packet => exact writtenLambda_principal env body s (by simpa [writtenLambdaIn,selected] using hit) t typed
 
+namespace AliasTransport
+
+mutual
+/-- Semantic changes to an existing binding, stable under freshly captured contexts. -/
+private inductive Mapping : Binding → Binding → Prop where
+  | keep (b : Binding) : Mapping b b
+  | copy {Γ Γ' : List Binding} {rhs : Expr} : ContextMap Γ Γ' →
+      Mapping (.poly rhs Γ) (.poly rhs Γ')
+  | toPoly {Γ : List Binding} {j : Nat} {s : Signature}
+      (read : Γ[j]? = some (.signature s)) :
+      Mapping (.signature s) (.poly (.var j) Γ)
+  | toSignature {Γ : List Binding} {j : Nat} {s : Signature}
+      (read : Γ[j]? = some (.signature s)) :
+      Mapping (.poly (.var j) Γ) (.signature s)
+  | releaseMono {s : Signature} {u v : MonoTy}
+      (one : s.Instance u) (weak : Subtype u v) :
+      Mapping (.mono v) (.signature s)
+
+private inductive ContextMap : List Binding → List Binding → Prop where
+  | nil : ContextMap [] []
+  | cons {a b Γ Δ} : Mapping a b → ContextMap Γ Δ → ContextMap (a::Γ) (b::Δ)
+end
+
+private theorem same (Γ : List Binding) : ContextMap Γ Γ := by
+  induction Γ with
+  | nil => exact .nil
+  | cons b tail ih => exact .cons (.keep b) ih
+
+private theorem samePrefix (block : List Binding) {Γ Γ' : List Binding}
+    (h : ContextMap Γ Γ') : ContextMap (block++Γ) (block++Γ') := by
+  induction block with
+  | nil => exact h
+  | cons b tail ih => exact .cons (.keep b) ih
+
+private theorem matched {Γ Γ' : List Binding} (rel : ContextMap Γ Γ')
+    (i : Nat) (b : Binding) (look : Γ[i]? = some b) :
+    ∃ b', Γ'[i]? = some b' ∧ Mapping b b' := by
+  cases i with
+  | zero =>
+    cases rel with
+    | nil => contradiction
+    | cons head tail =>
+      cases Option.some.inj look
+      exact ⟨_,rfl,head⟩
+  | succ k =>
+    cases rel with
+    | nil => contradiction
+    | cons head tail => exact matched tail k b look
+termination_by i
+
+private def Replay (Γ : List Binding) (e : Expr) {p : Polarity} (t : Ty Empty p)
+    (E : List EnumDecl) : Prop :=
+  ∀ (i j : Nat) (s : Signature) (Δ : List Binding), e = .var i →
+    Γ[i]? = some (.signature s) → Δ[j]? = some (.signature s) →
+    LocalTyping E Δ (.var j) t
+
+private theorem replay_variable {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) : Replay Γ e t E := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var _ _ _ b _ hit bound _ =>
+    intro i j sig Δ expr source target
+    cases expr
+    have sameBinding : b = .signature sig := Option.some.inj (hit.symm.trans source)
+    subst b
+    exact .var target bound
+  case subsume _ _ _ _ _ below ih =>
+    intro i j sig Δ eq here there
+    exact .subsume (ih i j sig Δ eq here there) below
+  case check _ _ _ _ _ fits ih =>
+    intro i j sig Δ eq here there
+    exact .check (ih i j sig Δ eq here there) fits
+  all_goals intro i j sig Δ eq; contradiction
+
+/-- A producer or demand derivation can be transported through alias
+resolution, including all lets nested inside the transported body. -/
+private theorem transfer {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) :
+    ∀ Δ, ContextMap Γ Δ → LocalTyping E Δ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun b {_} t _ => ∀ b' Δ (i : Nat),
+      Mapping b b' → Δ[i]? = some b' → LocalTyping E Δ (.var i) t)
+    (motive_3 := fun Γ fs t _ => ∀ Δ, ContextMap Γ Δ → FieldsTyping E Δ fs t)
+    (motive_4 := fun Γ input arms t _ => ∀ Δ, ContextMap Γ Δ → ArmsTyping E Δ input arms t)
+  case var _ _ i b _ hit read ih =>
+    intro Δ rel
+    obtain ⟨b',there,map⟩ := matched rel i b hit
+    exact ih b' Δ i map there
+  case lit => intro _ _; exact .lit
+  case lam _ _ _ _ valid inner ih =>
+    intro Δ rel
+    exact .lam valid (ih _ (.cons (.keep _) rel))
+  case app _ _ _ _ _ left right hl hr =>
+    intro Δ rel
+    exact .app (hl Δ rel) (hr Δ rel)
+  case letValue _ _ _ _ _ _ isV rhs body hr hb =>
+    intro Δ rel
+    exact .letValue isV (hr Δ rel) (hb _ (.cons (.copy rel) rel))
+  case letMono _ _ _ _ _ _ rhs body hr hb =>
+    intro Δ rel
+    exact .letMono (hr Δ rel) (hb _ (.cons (.keep _) rel))
+  case record _ _ _ _ ih => intro Δ rel; exact .record (ih Δ rel)
+  case field _ _ _ _ _ _ ih => intro Δ rel; exact .field (ih Δ rel)
+  case ctor _ _ _ _ _ _ decl tag scheme =>
+    intro Δ rel
+    exact .ctor decl tag scheme
+  case caseE _ _ _ _ _ _ openNonempty cover _ hi ha =>
+    intro Δ rel
+    exact .caseE (hi Δ rel) openNonempty cover (ha Δ rel)
+  case subsume _ _ _ _ _ below ih => intro Δ rel; exact .subsume (ih Δ rel) below
+  case check _ _ _ _ _ fits ih => intro Δ rel; exact .check (ih Δ rel) fits
+  case mono =>
+    rename_i _ b' Δ i rel atVar
+    cases rel with
+    | keep => exact .var atVar .mono
+    | releaseMono one weak => exact .subsume (.var atVar (.signature one)) weak
+  case parameter =>
+    rename_i _ _ _ valid obs b' Δ i rel atVar
+    cases rel
+    exact .var atVar (.parameter valid obs)
+  case signature =>
+    rename_i _ _ one b' Δ i rel atVar
+    cases rel with
+    | keep => exact .var atVar (.signature one)
+    | toPoly read => exact .var atVar (.poly (.var read (.signature one)))
+  case poly =>
+    rename_i _ _ _ _ read ih b' Δ i rel atVar
+    cases rel with
+    | keep => exact .var atVar (.poly read)
+    | copy sameCaptured => exact .var atVar (.poly (ih _ sameCaptured))
+    | toSignature oldLook => exact replay_variable read _ i _ Δ rfl oldLook atVar
+  all_goals first
+    | exact FieldsTyping.nil
+    | exact ArmsTyping.nil
+    | (apply FieldsTyping.cons <;> solve_by_elim)
+    | (intro Δ rel; exact ArmsTyping.nil)
+    | (intro Δ rel; apply ArmsTyping.cons <;> solve_by_elim [samePrefix])
+
+end AliasTransport
+
+namespace AliasTransport
+
+private def LetRead (E : List EnumDecl) (Γ : List Binding) (expr : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  ∀ i body sig, expr = .letE (.var i) body → Γ[i]? = some (.signature sig) →
+    LocalTyping E (.signature sig :: Γ) body t
+
+private theorem let_body_forward {E : List EnumDecl} {Γ : List Binding} {expr : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ expr t) :
+    LetRead E Γ expr t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case letValue _ Γ _ _ _ _ _ _ body _ _ =>
+    intro i e sig form lookup
+    cases form
+    exact transfer body _ (.cons (.toSignature lookup) (same Γ))
+  case letMono _ Γ _ _ _ _ rhs body _ _ =>
+    intro i e sig form lookup
+    cases form
+    obtain ⟨v,inst,below⟩ := LambdaCapture.sig_read_base rhs i sig rfl lookup
+    exact transfer body _ (.cons (.releaseMono inst below) (same Γ))
+  case subsume _ _ _ _ _ below ih =>
+    intro i body sig eq read
+    exact .subsume (ih i body sig eq read) below
+  case check _ _ _ _ _ fit ih =>
+    intro i body sig eq read
+    exact .check (ih i body sig eq read) fit
+  all_goals intro i body sig same; contradiction
+
+private theorem let_body_back {E : List EnumDecl} {Γ : List Binding} {i : Nat}
+    {sig : Signature} {body : Expr} {p : Polarity} {t : Ty Empty p}
+    (lookup : Γ[i]? = some (.signature sig))
+    (typed : LocalTyping E (.signature sig :: Γ) body t) :
+    LocalTyping E Γ (.letE (.var i) body) t := by
+  obtain ⟨u,read⟩ := signature_inhabited sig
+  have typedRhs : LocalTyping E Γ (.var i) u := .var lookup (.signature read)
+  exact .letValue rfl typedRhs (transfer typed _ (.cons (.toPoly lookup) (same Γ)))
+
+private def withAlias (env : Env) : Expr → Option Env
+  | .var i => (env.locals[i]?).map fun s => ⟨s::env.locals,env.enums⟩
+  | _ => none
+
+private theorem withAlias_exact {env Δ : Env} {rhs : Expr}
+    (h : withAlias env rhs = some Δ) :
+    ∃ i s, rhs = .var i ∧ env.locals[i]? = some s ∧ Δ = ⟨s::env.locals,env.enums⟩ := by
+  cases rhs <;> try contradiction
+  case var i =>
+    obtain ⟨s,seen,result⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨i,s,rfl,seen,result.symm⟩
+
+private theorem withAlias_typing {env Δ : Env} {rhs body : Expr}
+    (read : withAlias env rhs = some Δ) (t : MonoTy) :
+    Typing env (.letE rhs body) t ↔ Typing Δ body t := by
+  obtain ⟨i,s,rfl,hit,rfl⟩ := withAlias_exact read
+  have seen : (env.locals.map Binding.signature)[i]? = some (.signature s) := by
+    rw [List.getElem?_map,hit]
+    rfl
+  exact ⟨fun typed => let_body_forward typed i body s rfl seen, let_body_back seen⟩
+
+end AliasTransport
+
+namespace AliasTransport
+
+private def FoundValid (key : Nat) {p : Polarity} (x : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => x.Valid → ∀ found, LambdaReads.projected key x = some found → found.Valid
+
+private theorem found_valid (key : Nat) {p : Polarity} (s : Ty Empty p) :
+    FoundValid key s := by
+  induction s using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case union a b ha hb =>
+    intro valid found hit
+    change LambdaReads.meetFieldSupply (LambdaReads.projected key a) (LambdaReads.projected key b) =
+      some found at hit
+    cases al : LambdaReads.projected key a <;> cases bl : LambdaReads.projected key b <;>
+      simp only [al,bl,LambdaReads.meetFieldSupply] at hit
+    all_goals try contradiction
+    cases Option.some.inj hit
+    exact ⟨ha valid.1 _ al,hb valid.2 _ bl⟩
+  case record =>
+    rename_i p fs _
+    cases p
+    · intro valid b hit
+      exact PrimitiveCase.closedField_valid fs key b valid hit
+    · trivial
+  case never =>
+    rename_i p
+    cases p
+    · intro _ b hit
+      change some (.never : MonoTy) = some b at hit
+      cases Option.some.inj hit
+      trivial
+    · trivial
+  case arrow mode _ _ _ _ =>
+    cases mode
+    · intro _ out impossible
+      change none = some out at impossible
+      contradiction
+    · trivial
+  case tycon mode _ _ _ =>
+    cases mode
+    · intro _ out impossible
+      change none = some out at impossible
+      contradiction
+    · trivial
+  case param => rename_i _ empty; exact Empty.elim empty
+  all_goals (rename_i mode; cases mode <;> first | trivial | (intro _ _ h; contradiction))
+
+private theorem lift_read (key : Nat) (s b : MonoTy) (sv : s.Valid) (bv : b.Valid)
+    (hit : LambdaReads.projected key s = some b) : Subtype s (.record (.cons key b .nil)) := by
+  refine ⟨sv,⟨bv,trivial⟩,?_⟩
+  intro c d accepted
+  refine ⟨sv,accepted.2.1,?_⟩
+  intro k q query
+  have seen := accepted.2.2 k q query
+  cases q
+  case field label payload =>
+    rw [fieldAtCons] at seen
+    by_cases same : key = label
+    · subst label
+      rw [ite_eq_left rfl] at seen
+      exact (LambdaReads.projected_observes key s c k payload).mpr
+        (by simpa only [hit,LambdaReads.fieldObserves] using seen)
+    · rw [ite_eq_right same] at seen
+      cases k <;> contradiction
+  case records =>
+    have read : Probe.holdsAt c k s (.field key .trivial) :=
+      (LambdaReads.projected_observes key s c k .trivial).mpr
+        (by simpa only [hit,LambdaReads.fieldObserves] using Ground.trivial_probe c k b)
+    exact LambdaReads.field_implies_record s read
+  all_goals first | exact Ground.trivial_probe .. | cases k <;> contradiction
+
+private theorem recover_field (key : Nat) (s : MonoTy) (d : Demand)
+    (need : Accepts CastTable.empty s (.record (.cons key d .nil))) :
+    ∃ b, Subtype s (.record (.cons key b .nil)) ∧ Accepts CastTable.empty b d := by
+  have first : Probe.holdsAt CastTable.empty 0 s (.field key .trivial) :=
+    need.2.2 0 (.field key .trivial)
+      ((one_field_read _ _ _ _ _).mpr (Ground.trivial_probe ..))
+  have test := (LambdaReads.projected_observes key s CastTable.empty 0 .trivial).mp first
+  cases hit : LambdaReads.projected key s with
+  | none => simp only [hit,LambdaReads.fieldObserves] at test
+  | some b =>
+    have bv := found_valid key s need.1 b hit
+    refine ⟨b,lift_read key s b need.1 bv hit,⟨bv,need.2.1.1,?_⟩⟩
+    intro k q demand
+    have read := need.2.2 k (.field key q) ((one_field_read _ _ _ _ _).mpr demand)
+    have result := (LambdaReads.projected_observes key s CastTable.empty k q).mp read
+    simpa only [LambdaReads.fieldObserves,hit] using result
+
+end AliasTransport
+
+namespace AliasTransport
+
+/-- Environments built only from signatures, shared values and captured
+value lets cannot supply a demand directly via a parameter observation.
+The captured context must satisfy the same discipline. -/
+private inductive NoParam : Binding → Prop where
+  | sig (s : Signature) : NoParam (.signature s)
+  | mono (v : MonoTy) : NoParam (.mono v)
+  | poly (rhs : Expr) (ctx : List Binding) (safe : ∀ b ∈ ctx, NoParam b) :
+      NoParam (.poly rhs ctx)
+
+private abbrev ContextReady (Γ : List Binding) : Prop := ∀ b ∈ Γ, NoParam b
+
+private def Recheck (E : List EnumDecl) (Γ : List Binding) (expr : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand => ContextReady Γ →
+    ∃ v, LocalTyping E Γ expr v ∧ Accepts CastTable.empty v t
+
+private def RecheckBinding (E : List EnumDecl) (b : Binding)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand => NoParam b →
+    ∃ v, BindingTyping E b v ∧ Accepts CastTable.empty v t
+
+private theorem context_next {Γ : List Binding} {b : Binding} (cb : NoParam b)
+    (ready : ContextReady Γ) : ContextReady (b::Γ) := by
+  intro v mem
+  rcases List.mem_cons.mp mem with rfl | later
+  · exact cb
+  · exact ready v later
+
+private theorem to_producer {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t) : Recheck E Γ e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun b {_} t _ => RecheckBinding E b t)
+    (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try exact True.intro
+  case var mode ctx i b _ found read ih =>
+    cases mode
+    · trivial
+    · intro ready
+      obtain ⟨v,again,fit⟩ := ih (ready b (List.mem_of_getElem? found))
+      exact ⟨v,.var found again,fit⟩
+  case letValue mode Γ rhs _ body out isVal rhsTyping bodyTyping hr hb =>
+    cases mode
+    · trivial
+    · intro ready
+      obtain ⟨t,b,fit⟩ := hb (context_next (.poly rhs Γ ready) ready)
+      exact ⟨t,.letValue isVal rhsTyping b,fit⟩
+  case letMono mode Γ rhs t body out rhsTyping bodyTyping hr hb =>
+    cases mode
+    · trivial
+    · intro ready
+      obtain ⟨v,b,fit⟩ := hb (context_next (.mono t) ready)
+      exact ⟨v,.letMono rhsTyping b,fit⟩
+  case field mode Γ source key d typed ih =>
+    cases mode
+    · trivial
+    · intro ready
+      obtain ⟨v,producer,fit⟩ := ih ready
+      obtain ⟨b,sub,check⟩ := recover_field key v d fit
+      exact ⟨b,.field (.subsume producer sub),check⟩
+  case check _ _ source _ prior fits _ => exact fun _ => ⟨source,prior,fits⟩
+  case parameter mode _ _ valid seen =>
+    cases mode
+    · trivial
+    · intro ready
+      cases ready
+  case poly mode ctx rhs _ read ih =>
+    cases mode
+    · trivial
+    · intro ready
+      cases ready with
+      | poly _ _ nested =>
+        obtain ⟨v,typed,fit⟩ := ih nested
+        exact ⟨v,.poly typed,fit⟩
+  all_goals (intros; exact True.intro)
+
+private theorem infer_env_check {env : Env} {e : Expr} {d : Demand}
+    (typed : LocalTyping env.enums (env.locals.map Binding.signature) e d) :
+    ∃ v, Typing env e v ∧ Accepts CastTable.empty v d := by
+  apply to_producer typed
+  intro b mem
+  obtain ⟨s,_,same⟩ := List.mem_map.mp mem
+  subst b
+  exact .sig s
+
+end AliasTransport
+
 /-- Keep the published result when a prior route already recognizes it.
 The general read compiler handles the whole remaining written-value
 scope, not individual missing examples. -/
@@ -9379,6 +9769,10 @@ mutual
         | none =>
           let head := chooseCasePlan chosen arms
           if casePlanCovered env head arms then inferArms env head arms else .error .untypable
+    | .letE rhs body =>
+      match AliasTransport.withAlias env rhs with
+      | none => .error .untypable
+      | some opened => infer opened body
     | .lam body => match scopedWrittenLambdaIn env body with
       | some packet => .ok packet
       | none => .error .untypable
@@ -9709,6 +10103,14 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
       rw [rows]
       intro _ nope
       cases nope
+  case letE =>
+    intro rhs body _ ih Δ s result
+    cases selected : AliasTransport.withAlias Δ rhs with
+    | none => simp [infer,selected] at result
+    | some opened =>
+      have got : infer opened body = .ok s := by simpa [infer,selected] using result
+      obtain ⟨⟨live,typed⟩,rows⟩ := ih opened s got
+      exact ⟨⟨live,fun t one => (AliasTransport.withAlias_typing selected t).mpr (typed t one)⟩,rows⟩
   case caseE =>
     intro e arms ihE ihArms Δ
     exact case_safe Δ e arms (ihE Δ) (ihArms Δ)
@@ -11098,6 +11500,13 @@ theorem infer_return_principal (env : Env) (e : Expr) :
       have same : packet = s := by simpa [infer,h] using returned
       subst s
       exact scopedWrittenLambdaIn_principal Δ body packet h target typed
+  case letE =>
+    intro rhs body _ ih Δ s result target typed
+    cases selected : AliasTransport.withAlias Δ rhs with
+    | none => simp [infer,selected] at result
+    | some opened =>
+      have got : infer opened body = .ok s := by simpa [infer,selected] using result
+      exact ih opened s got target ((AliasTransport.withAlias_typing selected target).mp typed)
   case caseE =>
     intro source arms sr branch Δ
     exact principal_case Δ source arms (sr Δ) (branch Δ)
@@ -11129,14 +11538,7 @@ theorem infer_return_principal (env : Env) (e : Expr) :
             | true =>
               have eq : packet = s := by simpa [infer,gotF,gotA,bot,emitted,cert] using returned
               subst s
-              have argShape : AppOrAtom arg := by
-                cases arg <;> first
-                  | exact .inl True.intro
-                  | exact .inr (.inl ⟨_,_,rfl⟩)
-                  | exact .inr (.inr (.inl ⟨_,_,rfl⟩))
-                  | exact .inr (.inr (.inr ⟨_,rfl⟩))
-                  | simp [infer,inferAtom] at gotA
-              obtain ⟨argTy,argTyped,argReq⟩ := invert_checked argShape at_
+              obtain ⟨argTy,argTyped,argReq⟩ := AliasTransport.infer_env_check at_
               obtain ⟨actual,aInst,subA⟩ := ihA Δ a gotA argTy argTyped
               obtain ⟨result,inst,below⟩ := Application.emitForCall_principal
                 f a packet emitted fnTy actual input output fInst aInst subF
@@ -11152,6 +11554,18 @@ theorem infer_identity_exact (env : Env) (t : MonoTy) :
     infer env (.lam (.var 0)) = .ok IdentityLambda.idPacket ∧
     (Typing env (.lam (.var 0)) t ↔ ∃ u, IdentityLambda.idPacket.Instance u ∧ Subtype u t) :=
   ⟨rfl,IdentityLambda.identity_packet_exact env t⟩
+
+/-- The direct rank-one alias uses the same inferred packet as its body
+in the extended lexical environment, without making the copied value
+monomorphic or changing a dependent constructor's quantified names. -/
+theorem infer_alias_exact (env opened : Env) (rhs body : Expr)
+    (h : AliasTransport.withAlias env rhs = some opened) :
+    infer env (.letE rhs body) = infer opened body ∧
+      ∀ t, Typing env (.letE rhs body) t ↔ Typing opened body t :=
+  ⟨by simp [infer,h],AliasTransport.withAlias_typing h⟩
+
+#print axioms infer_alias_exact
+#print axioms AliasTransport.infer_env_check
 
 #print axioms infer_identity_exact
 
@@ -11407,14 +11821,7 @@ theorem infer_primitiveApplication_iff (env : Env) (fn arg : Expr) (f a r : Sche
       (infer_sound _ _ _ gotF).2 (infer_sound _ _ _ gotA).2 t inst⟩
   · rintro ⟨t,typed⟩
     obtain ⟨inp,res,tf,ta,_⟩ := invert_application typed fn arg rfl
-    have argShape : AppOrAtom arg := by
-      cases arg <;> first
-        | exact .inl True.intro
-        | exact .inr (.inl ⟨_,_,rfl⟩)
-        | exact .inr (.inr (.inl ⟨_,_,rfl⟩))
-        | exact .inr (.inr (.inr ⟨_,rfl⟩))
-        | simp [infer,inferAtom] at gotA
-    obtain ⟨v,hv,accepts⟩ := invert_checked argShape ta
+    obtain ⟨v,hv,accepts⟩ := AliasTransport.infer_env_check ta
     obtain ⟨fTy,fInst,belowF⟩ := infer_return_principal env fn f gotF _ tf
     obtain ⟨aTy,aInst,belowA⟩ := infer_return_principal env arg a gotA _ hv
     obtain ⟨result,rs,_⟩ := Application.emitForCall_principal f a r emitted
@@ -11526,14 +11933,7 @@ theorem infer_closed_dispatch_complete (env : Env) (fn arg : Expr) (f a : Scheme
   by_cases bot : rawNever f = true
   · exact ⟨bottomScheme,by simp [infer,gotF,gotA,bot]⟩
   obtain ⟨in_,out,hF,hA,_⟩ := invert_application typed fn arg rfl
-  have argShape : AppOrAtom arg := by
-    cases arg <;> first
-      | exact .inl True.intro
-      | exact .inr (.inl ⟨_,_,rfl⟩)
-      | exact .inr (.inr (.inl ⟨_,_,rfl⟩))
-      | exact .inr (.inr (.inr ⟨_,rfl⟩))
-      | simp [infer,inferAtom] at gotA
-  obtain ⟨v,hV,originalFit⟩ := invert_checked argShape hA
+  obtain ⟨v,hV,originalFit⟩ := AliasTransport.infer_env_check hA
   obtain ⟨ft,fi,subF⟩ := infer_return_principal env fn f gotF _ hF
   obtain ⟨at_,ai,subA⟩ := infer_return_principal env arg a gotA v hV
   obtain ⟨ret,emitted⟩ :=
