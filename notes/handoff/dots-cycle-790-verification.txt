@@ -1,0 +1,70 @@
+C790 exact replay checkpoint T40
+Commit: 0665ee3217f8b6f16bc136ce4166c397db3be39c
+v2 tree: 3694636f7322e9ece2349ae31946e977fc8bf4cb
+Goal/Impl.lean Git blob: 77ff7cd21a3289a41fe94e2cffc4467d566f66cf
+Lean 4.35.0; exact original eight v2 source/config Git blobs recovered.
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke — pass
+lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean — pass
+lake env leanchecker --fresh Goal.Impl — pass
+Frozen Main: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Only inherited sorry: Goal/Main.lean:11. No hosted CI or whole repo build.
+
+1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  Goal/Smoke.lean
+db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+--- build ---
+✔ [2/5] Built Goal.Spec (2.5s)
+✔ [4/5] Built Goal.Main (288ms)
+✔ [5/5] Built Goal.Smoke (2.2s)
+Build completed successfully (5 jobs).
+
+--- audit ---
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitCompositional' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitCompositional_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.parameter_path_check_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.parameter_path_check_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.parameter_demand_needs_its_own_emission' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.primitiveDecisionUnknown_exact' depends on axioms: [propext, Quot.sound]
+'composed_call_emits' depends on axioms: [propext, Quot.sound]
+'composed_packet_covers_projected_call' depends on axioms: [propext, Quot.sound]
+'emitted_inhabited_but_solver_unknown' depends on axioms: [propext, Quot.sound]
+
+--- runtime ---
+8 emitted nested calls through depth 64 without a source head-pattern. Present and absent label both emit; old infer unchanged. 3 unknown stages; 2 decided controls.
+
+--- baseline789 ---
+56 written mixed-binding scopes, both binder orders, depth through 64; every positive read slot remains independent.
+3 fully applied mixed-binding two-level projections (positive, wrong outer field, wrong inner field); no accidental outer-environment read.
+Six multi-binder records share each captured signature's invariant argument only within that occurrence; subsequent calls pass.
+21 polymorphic alias-chain calls up to depth 64, independent capture instantiation, and positive/incompatible/missing alias-argument controls.
+
+--- baseline788 ---
+45 written nested/duplicate-field lambda shapes; exact read count, including depth 16 and width 64.
+two independent reads + 3 applications; 3 constant results and empty record; a previously unsupported nested capture now has its contextual type.
+3 projection lambda packets, 2 actual valid record-width applications + 1 absent field, and a nested mix of direct and projected reads.
+2 exact applications of a two-field lambda, including disjoint requirements and absent-field rejection.
+Root capture: independent polymorphism, next actual call, correct second outer slot, absent outer slot.
+18 exact lambda-spine packet checks (up to depth 64), 6 new deeper capture successes with 6 missing-context controls, and 3 public staged call chains.
+7 exact projection-chain packet checks up to depth 64, 2 public two-level calls, and a record with two overlapping paths.
+48 public discriminating nested-record calls at up to depth 32; original first-written lookup blocks a shadowed rescue.
+12 capture-free written-body prefix cases to 32 ignored binders and a checked two-call deep projection.
+
+--- previous ---
+150 public cases with 2–3 centres: directed chains, cycles, and reverse reachability; all five primitive values/caps.
+125 public two-successor cases: same centre must meet both reachable caps.
+128 nested variances, 2 arrow-polarity cases: the actual case gate propagates only the directed constraints, including both invariant crossings.
+25 actual nested application cases: a fixed invariant centre is carried to its next use.
+5 output-only interval controls: malformed ground, coupled and shadowed invalid, independent and bottom satisfiable.
+10 actual compound-cap case controls: single applied cap, joined records and equal-domain arrows; 1 unfused cap pair remains unknown and is accepted by fallback.
+12 record-width presentations in real case arms: missing field is a verified negative; shadowed fields do not replace first-written observations.
+18 open applied-head controls: the wrong resolved family or slot mode is a negative decision, not a missing reader.
+
+--- overlap ---
+'invariants_overlap_but_do_not_chain' depends on axioms: [propext, Classical.choice, Quot.sound]
