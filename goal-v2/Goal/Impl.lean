@@ -3955,6 +3955,621 @@ private theorem case_from_coverage {env : Env} {source : Expr} {input output : M
           simp
         all_goals contradiction
 
+namespace Ground
+
+/-- Directed reachability, independent of the worklist and of any type
+assignment. The length of a walk is not part of the judgment. -/
+inductive Reaches {n : Nat} (next : Fin n → List (Fin n)) (source : Fin n) : Fin n → Prop
+  | self : Reaches next source source
+  | step {u v : Fin n} : Reaches next source u → v ∈ next u → Reaches next source v
+
+private theorem remainingEdges_erase {n : Nat} (next : Fin n → List (Fin n))
+    (unseen : List (Fin n)) (i : Fin n) (visit : i ∈ unseen) :
+    remainingEdges next unseen = (next i).length + remainingEdges next (unseen.erase i) := by
+  induction unseen with
+  | nil => contradiction
+  | cons k tail ih =>
+    by_cases same : k = i
+    · subst k
+      rw [List.erase_cons_head]
+      rfl
+    · have inside : i ∈ tail := (List.mem_cons.mp visit).resolve_left (Ne.symm same)
+      have eq : (k :: tail).erase i = k :: tail.erase i := by simp [same]
+      rw [eq]
+      simp only [remainingEdges]
+      have cost := ih inside
+      omega
+
+private theorem remainder_spec {n : Nat} (next : Fin n → List (Fin n))
+    (fuel : Nat) (unseen todo : List (Fin n)) (nodup : unseen.Nodup)
+    (adequate : flowBudget next unseen todo ≤ fuel) :
+    let rest := remainderFuel next fuel unseen todo
+    (∀ u ∈ rest, u ∈ unseen) ∧
+    (∀ u ∈ todo, u ∉ rest) ∧
+    (∀ u ∈ unseen, u ∉ rest → ∀ v ∈ next u, v ∉ rest) ∧
+    (∀ P : Fin n → Prop, (∀ u ∈ todo, P u) →
+      (∀ u v, P u → v ∈ next u → P v) → ∀ u ∈ unseen, u ∉ rest → P u) := by
+  induction fuel generalizing unseen todo with
+  | zero =>
+    simp [flowBudget] at adequate
+  | succ fuel ih =>
+    dsimp only
+    cases todo with
+    | nil =>
+      change (∀ u ∈ unseen, u ∈ unseen) ∧ (∀ u ∈ ([] : List (Fin n)), u ∉ unseen) ∧ _
+      exact ⟨fun _ h => h,(fun _ h => nomatch h),
+        (fun _ h absent _ _ => False.elim (absent h)),
+        (fun _ _ _ _ h absent => False.elim (absent h))⟩
+    | cons first tail =>
+      by_cases fresh : first ∈ unseen
+      · simp only [remainderFuel,hasName_iff,ite_eq_left fresh,eraseName_eq]
+        have enough : flowBudget next (unseen.erase first) (next first ++ tail) ≤ fuel := by
+          have count := remainingEdges_erase next unseen first fresh
+          simp only [flowBudget,List.length_cons,List.length_append] at adequate ⊢
+          omega
+        obtain ⟨sub,done,closed,sound⟩ :=
+          ih (unseen.erase first) (next first ++ tail) (nodup.erase first) enough
+        refine ⟨(fun u m => List.mem_of_mem_erase (sub u m)),?_,?_,?_⟩
+        · intro u h
+          rcases List.mem_cons.mp h with rfl | inTail
+          · exact fun again => nodup.not_mem_erase (sub _ again)
+          · exact done u (List.mem_append_right _ inTail)
+        · intro u hu absent v hv
+          by_cases same : u = first
+          · subst u
+            exact done v (List.mem_append_left _ hv)
+          · exact closed u ((List.mem_erase_of_ne same).mpr hu) absent v hv
+        · intro P work step u hu absent
+          have base := work first List.mem_cons_self
+          by_cases same : u = first
+          · exact same ▸ base
+          · refine sound P ?_ step u ((List.mem_erase_of_ne same).mpr hu) absent
+            intro v member
+            rcases List.mem_append.mp member with near | far
+            · exact step first v base near
+            · exact work v (List.mem_cons_of_mem _ far)
+      · simp only [remainderFuel,hasName_iff,ite_eq_right fresh]
+        have enough : flowBudget next unseen tail ≤ fuel := by
+          simp only [flowBudget,List.length_cons] at adequate ⊢
+          omega
+        obtain ⟨sub,done,closed,sound⟩ := ih unseen tail nodup enough
+        refine ⟨sub,?_,closed,?_⟩
+        · intro u h
+          rcases List.mem_cons.mp h with rfl | inTail
+          · exact fun again => fresh (sub _ again)
+          · exact done u inTail
+        · exact fun P work step u hu absent =>
+            sound P (fun v mem => work v (List.mem_cons_of_mem _ mem)) step u hu absent
+
+theorem remainder_exact {n : Nat} (next : Fin n → List (Fin n)) (u v : Fin n) :
+    v ∉ remainder next (List.finRange n) [u] ↔ Reaches next u v := by
+  unfold remainder
+  obtain ⟨_,seed,step,sound⟩ := remainder_spec next _ (List.finRange n) [u]
+    (List.nodup_finRange n) (Nat.le_refl _)
+  constructor
+  · exact sound (Reaches next u)
+      (fun j hj => by simp only [List.mem_singleton] at hj; subst j; exact .self)
+      (fun _ _ havePath edge => .step havePath edge) v (List.mem_finRange v)
+  · intro path
+    induction path with
+    | self => exact seed u (by simp)
+    | @step src dst _ edge ih => exact step src (List.mem_finRange src) ih dst edge
+
+private theorem bare_edge_membership {n : Nat} (rows : List (Bound (Fin n))) (u v : Fin n) :
+    v ∈ successors (bareEdges rows) u ↔ (.accepts (.param u) (.param v)) ∈ rows := by
+  constructor
+  · intro h
+    obtain ⟨⟨a,b⟩,ab,chosen⟩ := List.mem_filterMap.mp h
+    change (if a = u then some b else none) = some v at chosen
+    by_cases same : a = u
+    · subst a
+      have eq : b = v := by simpa using chosen
+      subst b
+      obtain ⟨r,hr,hit⟩ := List.mem_filterMap.mp ab
+      cases r <;> try contradiction
+      case accepts p d =>
+        cases p <;> cases d <;> try contradiction
+        case param.param np nd =>
+          have pair : (np,nd) = (u,v) := Option.some.inj hit
+          rw [(Prod.mk.inj pair).1,(Prod.mk.inj pair).2] at hr
+          exact hr
+    · simp [same] at chosen
+  · intro seen
+    apply List.mem_filterMap.mpr
+    exact ⟨(u,v),(List.mem_filterMap.mpr ⟨_,seen,rfl⟩),by simp⟩
+
+/-- Upper demands flow back along bare-name edges. This follows from
+the packet's actual semantics at every cast table, not from identifying
+both variable occurrences or from an arbitrary search limit. -/
+theorem reachable_upper_transfer {n : Nat} (rows : List (Bound (Fin n)))
+    (x : Assignment n) (good : Coherent x)
+    (satisfies : ∀ r ∈ rows, Centers.Holds x r) (u v : Fin n)
+    (path : Reaches (successors (bareEdges rows)) u v) (upper : Demand)
+    (fromEnd : ∀ t, Guarantees t (x .producer v) upper) :
+    ∀ t, Guarantees t (x .producer u) upper := by
+  have related : ∀ j, Reaches (successors (bareEdges rows)) u j →
+      ∀ t, Guarantees t (x .producer u) (x .producer j) := by
+    intro j reach
+    induction reach with
+    | self => exact fun _ _ _ h => h
+    | @step i j _ edge ih =>
+      have row := satisfies (.accepts (.param i) (.param j)) ((bare_edge_membership rows i j).mp edge)
+      change Accepts CastTable.empty (x .producer i) (x .demand j) at row
+      intro t depth q need
+      exact ih t depth q ((closed_polar_all_iff _ _).mp row.2.2 t depth q
+        ((good j).2.2 t depth q need))
+  exact fun t depth q need => related v path t depth q (fromEnd t depth q need)
+
+#print axioms remainder_exact
+#print axioms reachable_upper_transfer
+
+end Ground
+
+namespace PrimitiveCase
+
+inductive DistinctPrimitive : Probe → Probe → Prop
+  | intBool : DistinctPrimitive .int .bool
+  | intUnit : DistinctPrimitive .int .unit
+  | boolUnit : DistinctPrimitive .bool .unit
+
+private def PrimitiveClash {p : Polarity} (type : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ left right, DistinctPrimitive left right →
+    Probe.holdsAt CastTable.empty 0 type left → Probe.holdsAt CastTable.empty 0 type right →
+    ∀ tab depth q, Probe.holdsAt tab depth type q
+
+private theorem primitive_union_view {c : CastTable} {d : Nat} {q : Probe} {a b : MonoTy} :
+    Probe.holdsAt c d (.union a b) q ↔ Probe.holdsAt c d a q ∧ Probe.holdsAt c d b q  := by
+  cases d <;> cases q <;> first | rfl | simp [Probe.holdsAt,Probe.step]
+
+/-- A finite closed producer cannot advertise two distinct primitive
+heads at the empty table unless its observations are already bottom.
+This uses no statement about substituting or selecting a solver model. -/
+private theorem primitive_clash {p : Polarity} (t : Ty Empty p) : PrimitiveClash t := by
+  induction t using Ty.rec
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case never =>
+    rename_i mode
+    cases mode
+    · intro _ _ _ _ _ tab depth q
+      cases depth <;> cases q <;> trivial
+    · exact trivial
+  case union left right leftIH rightIH =>
+    intro a b distinct fa fb tab depth q
+    have l := primitive_union_view.mp fa
+    have r := primitive_union_view.mp fb
+    exact primitive_union_view.mpr ⟨leftIH a b distinct l.1 r.1 tab depth q,
+      rightIH a b distinct l.2 r.2 tab depth q⟩
+  case arrow =>
+    rename_i mode dom cod lo hi
+    cases mode
+    · intro _ _ distinct fa _
+      cases distinct <;> contradiction
+    · trivial
+  case record =>
+    rename_i mode fields ih
+    cases mode
+    · intro _ _ distinct fa _
+      cases distinct <;> contradiction
+    · trivial
+  case tycon =>
+    rename_i mode family args ih
+    cases mode
+    · cases args <;> intro _ _ distinct fa _
+      all_goals cases distinct <;> first | contradiction | simp [Probe.holdsAt,Probe.step,CastTable.empty] at fa
+    · trivial
+  all_goals (rename_i mode; cases mode <;>
+    first
+    | (intro _ _ distinct fa fb; cases distinct <;> first | contradiction | simp [Probe.holdsAt,Probe.step,CastTable.empty] at fa fb)
+    | exact True.intro)
+
+theorem incompatible_primitive_uppers_force_both_views_to_bottom {n : Nat}
+    (x : Assignment n) (coh : Coherent x) (i : Fin n)
+    (a b : Probe) (distinct : DistinctPrimitive a b)
+    (first : Probe.holdsAt CastTable.empty 0 (x .producer i) a)
+    (second : Probe.holdsAt CastTable.empty 0 (x .producer i) b) :
+    ∀ p tab depth q, Probe.holdsAt tab depth (x p i) q := by
+  have lower := primitive_clash (x .producer i) a b distinct first second
+  intro p tab depth q
+  cases p
+  · exact lower tab depth q
+  · exact (coh i).2.2 tab depth q (lower tab depth q)
+
+#print axioms incompatible_primitive_uppers_force_both_views_to_bottom
+
+private inductive PrimitiveUpper
+  | int | bool | unit | any | never
+  deriving DecidableEq
+
+private def PrimitiveUpper.view : PrimitiveUpper → Demand
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .any => .any
+  | .never => .never
+
+private def PrimitiveUpper.meet : PrimitiveUpper → PrimitiveUpper → PrimitiveUpper
+  | .any,b => b
+  | a,.any => a
+  | a,b => if a = b then a else .never
+
+private def AllGuarantees (p : MonoTy) (d : Demand) : Prop := ∀ c, Guarantees c p d
+
+private theorem top_upper (p : MonoTy) : AllGuarantees p .any := by
+  intro c n q ask
+  cases n <;> cases q <;> first | contradiction | (cases p <;> trivial)
+
+private theorem bottom_upper_implies (p : MonoTy) (d : Demand) :
+    AllGuarantees p .never → AllGuarantees p d := by
+  intro h c n q _
+  apply h
+  cases n <;> cases q <;> trivial
+
+private theorem primitive_pair (p : MonoTy) {a b : Probe} (clash : DistinctPrimitive a b)
+    (hi : Probe.holdsAt CastTable.empty 0 p a) (hj : Probe.holdsAt CastTable.empty 0 p b) :
+    AllGuarantees p .never := fun c depth q _ => primitive_clash p a b clash hi hj c depth q
+
+private theorem int_bool_pair (p : MonoTy) :
+    AllGuarantees p .int ∧ AllGuarantees p .bool → AllGuarantees p .never := by
+  intro h
+  exact primitive_pair p .intBool (h.1 CastTable.empty 0 .int (.inl rfl)) (h.2 CastTable.empty 0 .bool (.inl rfl))
+
+private theorem int_unit_pair (p : MonoTy) :
+    AllGuarantees p .int ∧ AllGuarantees p .unit → AllGuarantees p .never := by
+  intro h
+  exact primitive_pair p .intUnit (h.1 CastTable.empty 0 .int (.inl rfl)) (h.2 CastTable.empty 0 .unit (.inl rfl))
+
+private theorem bool_unit_pair (p : MonoTy) :
+    AllGuarantees p .bool ∧ AllGuarantees p .unit → AllGuarantees p .never := by
+  intro h
+  exact primitive_pair p .boolUnit (h.1 CastTable.empty 0 .bool (.inl rfl)) (h.2 CastTable.empty 0 .unit (.inl rfl))
+
+/-- This equivalence is deliberately global in the cast table.
+For one arbitrary fixed table, a cast might make Int and Bool
+compatible and the same primitive meet would be unjustified. -/
+theorem primitive_meet_exact (p : MonoTy) (a b : PrimitiveUpper) :
+    AllGuarantees p (PrimitiveUpper.meet a b).view ↔ AllGuarantees p a.view ∧ AllGuarantees p b.view := by
+  cases a <;> cases b <;>
+    simp [PrimitiveUpper.meet,PrimitiveUpper.view,top_upper p]
+  all_goals try exact bottom_upper_implies p _
+  all_goals
+    constructor
+    · intro h
+      exact ⟨bottom_upper_implies p _ h,bottom_upper_implies p _ h⟩
+    · intro h
+      first | exact h.1 | exact h.2 | exact int_bool_pair p h | exact int_bool_pair p ⟨h.2,h.1⟩ |
+        exact int_unit_pair p h | exact int_unit_pair p ⟨h.2,h.1⟩ |
+        exact bool_unit_pair p h | exact bool_unit_pair p ⟨h.2,h.1⟩
+
+#print axioms primitive_meet_exact
+
+private theorem primitive_fold_aux (p : MonoTy) (xs : List PrimitiveUpper) (seed : PrimitiveUpper) :
+    AllGuarantees p ((xs.foldl PrimitiveUpper.meet seed).view) ↔
+      AllGuarantees p seed.view ∧ ∀ a ∈ xs, AllGuarantees p a.view := by
+  induction xs generalizing seed with
+  | nil => simp
+  | cons hd tail ih =>
+    rw [List.foldl_cons,ih,primitive_meet_exact]
+    simp only [List.forall_mem_cons,and_assoc]
+
+private theorem primitive_fold (p : MonoTy) (xs : List PrimitiveUpper) :
+    AllGuarantees p ((xs.foldl PrimitiveUpper.meet .any).view) ↔
+      ∀ a ∈ xs, AllGuarantees p a.view := by
+  rw [primitive_fold_aux]
+  exact and_iff_right (top_upper p)
+
+private def PrimitiveUpper.ann : PrimitiveUpper → AnnotationTy (Fin 0)
+  | .int => .int
+  | .bool => .bool
+  | .unit => .unit
+  | .any => .any
+  | .never => .never
+
+private def primPositive (a : PrimitiveUpper) : MonoTy :=
+  (a.ann.toTy .producer).subst (fun _ i => Fin.elim0 i)
+
+private theorem primitive_mirror (a : PrimitiveUpper) : Mirrored (primPositive a) a.view := by
+  cases a with
+  | int => exact Ground.closed_annotation_mirrored .int
+  | bool => exact Ground.closed_annotation_mirrored .bool
+  | unit => exact Ground.closed_annotation_mirrored .unit
+  | any => exact Ground.closed_annotation_mirrored .any
+  | never => exact Ground.closed_annotation_mirrored .never
+
+
+private inductive Row (n : Nat)
+  | edge : Fin n → Fin n → Row n
+  | lower : MonoTy → Fin n → Row n
+  | upper : Fin n → PrimitiveUpper → Row n
+  | interval : Fin n → MonoTy → PrimitiveUpper → Row n
+  | closed : MonoTy → Demand → Row n
+
+private def PrimitiveUpper.raw (cap : PrimitiveUpper) {n : Nat} : Ty (Fin n) .demand :=
+  reopenGround cap.view
+
+private def Row.bound {n : Nat} : Row n → Bound (Fin n)
+  | .edge i j => .accepts (.param i) (.param j)
+  | .lower lo j => .accepts (reopenGround lo) (.param j)
+  | .upper i cap => .accepts (.param i) cap.raw
+  | .interval i lo cap => .within i (reopenGround lo) cap.raw
+  | .closed lo hi => .accepts (reopenGround lo) (reopenGround hi)
+
+private def readName {n : Nat} {p : Polarity} : Ty (Fin n) p → Option (Fin n)
+  | .param i => some i
+  | _ => none
+
+private theorem readName_eq {n : Nat} {p : Polarity} {t : Ty (Fin n) p} {i : Fin n}
+    (h : readName t = some i) : t = .param i := by
+  cases t <;> simp_all [readName]
+
+/-- No hypothesis about the size or syntax of a closed producer is needed.
+Only the original syntax, not its appearance after substituting top, is
+used to establish that it is independent of the telescope. -/
+private def readClosed {n : Nat} {p : Polarity} (t : Ty (Fin n) p) : Option (Ty Empty p) :=
+  let closed := t.subst (Ground.anyAssignment n)
+  if t = reopenGround closed then some closed else none
+
+private theorem readClosed_eq {n : Nat} {p : Polarity} {t : Ty (Fin n) p} {u : Ty Empty p}
+    (h : readClosed t = some u) : t = reopenGround u := by
+  dsimp only [readClosed] at h
+  split at h
+  · rename_i eq
+    rw [← Option.some.inj h]
+    exact eq
+  · contradiction
+
+private def readCap {n : Nat} : Ty (Fin n) .demand → Option PrimitiveUpper
+  | .any => some .any
+  | .never => some .never
+  | .int => some .int
+  | .bool => some .bool
+  | .unit => some .unit
+  | _ => none
+
+private theorem readCap_eq {n : Nat} {t : Ty (Fin n) .demand} {cap : PrimitiveUpper}
+    (h : readCap t = some cap) : t = cap.raw := by
+  cases t <;> try contradiction
+  all_goals (cases Option.some.inj h; rfl)
+
+private def readRow {n : Nat} : Bound (Fin n) → Option (Row n)
+  | .accepts lo hi =>
+    match readName lo, readName hi with
+    | some i,some j => some (.edge i j)
+    | none,some j => (readClosed lo).map (fun t => .lower t j)
+    | some i,none => (readCap hi).map (.upper i)
+    | none,none => do
+      let a ← readClosed lo
+      let b ← readClosed hi
+      some (.closed a b)
+  | .within i lo hi => do
+    let a ← readClosed lo
+    let b ← readCap hi
+    some (.interval i a b)
+  | .subtype _ _ => none
+
+private theorem readRow_eq {n : Nat} {row : Bound (Fin n)} {parsed : Row n}
+    (h : readRow row = some parsed) : parsed.bound = row := by
+  cases row with
+  | subtype => contradiction
+  | within i lo hi =>
+    obtain ⟨l,hl,r⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨u,hu,eq⟩ := Option.bind_eq_some_iff.mp r
+    cases Option.some.inj eq
+    rw [readClosed_eq hl,readCap_eq hu]
+    rfl
+  | accepts lo hi =>
+    cases p : readName lo <;> cases d : readName hi <;> simp only [readRow,p,d] at h
+    · obtain ⟨l,hl,r⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨u,hu,eq⟩ := Option.bind_eq_some_iff.mp r
+      cases Option.some.inj eq
+      rw [readClosed_eq hl,readClosed_eq hu]
+      rfl
+    · obtain ⟨l,hl,eq⟩ := Option.map_eq_some_iff.mp h
+      subst parsed
+      rw [readClosed_eq hl,readName_eq d]
+      rfl
+    · obtain ⟨u,hu,eq⟩ := Option.map_eq_some_iff.mp h
+      subst parsed
+      rw [readName_eq p,readCap_eq hu]
+      rfl
+    · cases Option.some.inj h
+      rw [readName_eq p,readName_eq d]
+      rfl
+
+private def readRows {n : Nat} : List (Bound (Fin n)) → Option (List (Row n))
+  | [] => some []
+  | a::as => do
+    let row ← readRow a
+    let rest ← readRows as
+    some (row::rest)
+
+private theorem readRows_eq {n : Nat} {src : List (Bound (Fin n))} {rows : List (Row n)}
+    (h : readRows src = some rows) : rows.map Row.bound = src := by
+  induction src generalizing rows with
+  | nil => cases Option.some.inj h; rfl
+  | cons a rest ih =>
+    obtain ⟨r,read,more⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨rs,tail,eq⟩ := Option.bind_eq_some_iff.mp more
+    cases Option.some.inj eq
+    simp only [List.map_cons,readRow_eq read,ih tail]
+
+private abbrev next {n : Nat} (rows : List (Row n)) : Fin n → List (Fin n) :=
+  Ground.successors (Ground.bareEdges (rows.map Row.bound))
+
+private def Row.atUpper {n : Nat} (i : Fin n) : Row n → Option PrimitiveUpper
+  | .upper j a | .interval j _ a => if j = i then some a else none
+  | _ => none
+
+private def uppers {n : Nat} (rows : List (Row n)) (i : Fin n) : List PrimitiveUpper :=
+  rows.filterMap (Row.atUpper i)
+
+private def reachable {n : Nat} (rows : List (Row n)) (i : Fin n) : List PrimitiveUpper :=
+  let missing := Ground.remainder (next rows) (List.finRange n) [i]
+  (List.finRange n).flatMap fun j => if Ground.hasName missing j then [] else uppers rows j
+
+private theorem member_reachable {n : Nat} (rows : List (Row n)) (i : Fin n) (a : PrimitiveUpper) :
+    a ∈ reachable rows i ↔ ∃ j, Ground.Reaches (next rows) i j ∧ a ∈ uppers rows j := by
+  unfold reachable
+  simp only [List.mem_flatMap,List.mem_finRange,true_and,Ground.hasName_iff]
+  refine exists_congr fun j => ?_
+  by_cases miss : j ∈ Ground.remainder (next rows) (List.finRange n) [i]
+  · have notPath : ¬ Ground.Reaches (next rows) i j :=
+      fun path => (Ground.remainder_exact _ _ _).mpr path miss
+    simp [miss,notPath]
+  · have path := (Ground.remainder_exact _ _ _).mp miss
+    simp [miss,path]
+
+private def chosen {n : Nat} (rows : List (Row n)) (i : Fin n) : PrimitiveUpper :=
+  (reachable rows i).foldl PrimitiveUpper.meet .any
+
+private def assignment {n : Nat} (rows : List (Row n)) : Assignment n :=
+  fun p i => match p with
+    | .producer => primPositive (chosen rows i)
+    | .demand => (chosen rows i).view
+
+private theorem assignment_mirrored {n : Nat} (rows : List (Row n)) (i : Fin n) :
+    Mirrored (assignment rows .producer i) (assignment rows .demand i) :=
+  primitive_mirror (chosen rows i)
+
+private theorem assignment_coherent {n : Nat} (rows : List (Row n)) : Coherent (assignment rows) :=
+  fun i => ⟨(assignment_mirrored rows i).2.1,(assignment_mirrored rows i).1,
+    fun c d q => ((assignment_mirrored rows i).2.2 c d q).mp⟩
+
+private abbrev AllRows {n : Nat} (rows : List (Row n)) (x : Assignment n) : Prop :=
+  ∀ b ∈ rows.map Row.bound, Centers.Holds x b
+
+private theorem Row.holds_of_mem {n : Nat} {rows : List (Row n)} {r : Row n}
+    (member : r ∈ rows) {x : Assignment n} (old : AllRows rows x) :
+    Centers.Holds x r.bound := old _ (List.mem_map_of_mem member)
+
+private theorem PrimitiveUpper.raw_subst {n : Nat} (a : PrimitiveUpper) (x : Assignment n) :
+    a.raw.subst x = a.view := reopenGround_subst _ _
+
+private theorem upper_mem {n : Nat} (rows : List (Row n)) (i : Fin n) (a : PrimitiveUpper) :
+    a ∈ uppers rows i ↔ Row.upper i a ∈ rows ∨ ∃ l, Row.interval i l a ∈ rows := by
+  unfold uppers
+  constructor
+  · intro seen
+    obtain ⟨r,mem,e⟩ := List.mem_filterMap.mp seen
+    cases r <;> try contradiction
+    case upper j b =>
+      change (if j = i then some b else none) = some a at e
+      split at e
+      · rename_i eq
+        subst j
+        cases Option.some.inj e
+        exact .inl mem
+      · contradiction
+    case interval j l b =>
+      change (if j = i then some b else none) = some a at e
+      split at e
+      · rename_i eq
+        subst j
+        cases Option.some.inj e
+        exact .inr ⟨l,mem⟩
+      · contradiction
+  · rintro (plain | ⟨l,centred⟩)
+    · exact List.mem_filterMap.mpr ⟨_,plain,by simp [Row.atUpper]⟩
+    · exact List.mem_filterMap.mpr ⟨_,centred,by simp [Row.atUpper]⟩
+
+private theorem upper_of_old {n : Nat} (rows : List (Row n)) (x : Assignment n)
+    (old : AllRows rows x) (i : Fin n) (a : PrimitiveUpper) (seen : a ∈ uppers rows i) :
+    AllGuarantees (x .producer i) a.view := by
+  rcases (upper_mem rows i a).mp seen with plain | ⟨l,centred⟩
+  · have w := Row.holds_of_mem plain old
+    change Accepts CastTable.empty (x .producer i) (a.raw.subst x) at w
+    rw [a.raw_subst] at w
+    exact (Ground.closed_polar_all_iff _ _).mp w.2.2
+  · have w := Row.holds_of_mem centred old
+    change x.Within i ((reopenGround l).subst x) (a.raw.subst x) at w
+    rw [reopenGround_subst,a.raw_subst] at w
+    exact fun c => (w.2.2 c).2.2
+
+private theorem close_under_reachable {n : Nat} (rows : List (Row n)) (x : Assignment n)
+    (coh : Coherent x) (old : AllRows rows x) (i : Fin n) (lo : MonoTy)
+    (prior : AllGuarantees lo (x .demand i)) :
+    AllGuarantees lo (assignment rows .demand i) := by
+  apply (primitive_fold lo (reachable rows i)).mpr
+  intro a access
+  obtain ⟨j,path,has⟩ := (member_reachable rows i a).mp access
+  have forces := Ground.reachable_upper_transfer (rows.map Row.bound) x coh old i j path _
+    (upper_of_old rows x old j a has)
+  exact fun c d q h => prior c d q ((coh i).2.2 c d q (forces c d q h))
+
+private theorem chosen_passes_reachable {n : Nat} (rows : List (Row n)) (i : Fin n)
+    (a : PrimitiveUpper) (haveCap : a ∈ reachable rows i) :
+    AllGuarantees (assignment rows .producer i) a.view := by
+  apply (primitive_fold (assignment rows .producer i) (reachable rows i)).mp _ a haveCap
+  intro c d q h
+  exact ((assignment_mirrored rows i).2.2 c d q).mpr h
+
+private theorem prepend_path {n : Nat} {go : Fin n → List (Fin n)} {i j k : Fin n}
+    (edge : j ∈ go i) (path : Ground.Reaches go j k) : Ground.Reaches go i k := by
+  induction path with
+  | self => exact .step .self edge
+  | step _ e ih => exact .step ih e
+
+/-- Do not pick a witness from a bounded list. For each name use the
+meet of every upper demand reachable along the finite graph. Any
+assignment satisfying the read rows also forces each closed lower
+to pass this choice. All original rows then hold at the chosen one. -/
+private theorem assignment_preserves {n : Nat} (rows : List (Row n)) (x : Assignment n)
+    (coh : Coherent x) (old : AllRows rows x) : AllRows rows (assignment rows) := by
+  intro b reader
+  obtain ⟨r,mem,rfl⟩ := List.mem_map.mp reader
+  let z := assignment rows
+  have original := Row.holds_of_mem mem old
+  cases r with
+  | edge i j =>
+    change Accepts CastTable.empty (z .producer i) (z .demand j)
+    refine ⟨(assignment_mirrored rows i).1,(assignment_mirrored rows j).2.1,?_⟩
+    apply (Ground.closed_polar_all_iff _ _).mpr
+    apply (primitive_fold (z .producer i) (reachable rows j)).mpr
+    intro a seen
+    obtain ⟨k,path,has⟩ := (member_reachable rows j a).mp seen
+    have e := (Ground.bare_edge_membership (rows.map Row.bound) i j).mpr
+      (List.mem_map_of_mem (f := Row.bound) mem)
+    exact chosen_passes_reachable rows i a ((member_reachable rows i a).mpr ⟨k,prepend_path e path,has⟩)
+  | lower lo i =>
+    change Accepts CastTable.empty ((reopenGround lo).subst z) (z .demand i)
+    change Accepts CastTable.empty ((reopenGround lo).subst x) (x .demand i) at original
+    rw [reopenGround_subst] at original ⊢
+    refine ⟨original.1,(assignment_mirrored rows i).2.1,?_⟩
+    exact close_under_reachable rows x coh old i lo
+      ((Ground.closed_polar_all_iff _ _).mp original.2.2) CastTable.empty
+  | upper i cap =>
+    change Accepts CastTable.empty (z .producer i) (cap.raw.subst z)
+    rw [cap.raw_subst]
+    refine ⟨(assignment_mirrored rows i).1,(primitive_mirror cap).2.1,?_⟩
+    exact chosen_passes_reachable rows i cap
+      ((member_reachable rows i cap).mpr ⟨i,.self,(upper_mem rows i cap).mpr (.inl mem)⟩) CastTable.empty
+  | interval i lo cap =>
+    change z.Within i ((reopenGround lo).subst z) (cap.raw.subst z)
+    change x.Within i ((reopenGround lo).subst x) (cap.raw.subst x) at original
+    rw [reopenGround_subst,cap.raw_subst] at original ⊢
+    refine ⟨original.1,(primitive_mirror cap).2.1,?_⟩
+    intro c
+    exact ⟨close_under_reachable rows x coh old i lo (fun table => (original.2.2 table).1) c,
+      (fun d q h => ((assignment_mirrored rows i).2.2 c d q).mpr h),
+      chosen_passes_reachable rows i cap
+        ((member_reachable rows i cap).mpr ⟨i,.self,(upper_mem rows i cap).mpr (.inr ⟨lo,mem⟩)⟩) c⟩
+  | closed lo hi =>
+    change Accepts CastTable.empty ((reopenGround lo).subst z) ((reopenGround hi).subst z)
+    change Accepts CastTable.empty ((reopenGround lo).subst x) ((reopenGround hi).subst x) at original
+    simp only [reopenGround_subst] at original ⊢
+    exact original
+
+private theorem parsed_supported {n : Nat} {rows : List (Row n)} {r : Bound (Fin n)}
+    (h : r ∈ rows.map Row.bound) : Ground.supported r := by
+  obtain ⟨origin,_,rfl⟩ := List.mem_map.mp h
+  cases origin <;> exact True.intro
+
+#print axioms assignment_preserves
+
+end PrimitiveCase
+
 /-!
 The case-local telescope embeds into (rather than replacing) the source
 scheme. A formal can either be a shared source name or a fixed
@@ -4551,21 +5166,6 @@ private theorem checkSymbolicPacket_live (s : Scheme) (yes : checkSymbolicPacket
   · exact Ground.open_live s old
   · exact ⟨_,Ground.verified_instance s _ (symbolicFlowWitness_coherent _) exactMixed⟩
 
-private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme := do
-  let pr ← readSymbolicProjection env s arms
-  if pr.branches.rows.all pr.scope.head.inherited || checkSymbolicPacket pr.packet then some pr.packet else none
-
-private theorem symbolicCase_readback {env : Env} {s : Scheme} {arms : List (Pattern × Expr)} {r : Scheme}
-    (ok : symbolicCase env s arms = some r) :
-    ∃ pr : SymbolicProjection env s arms, pr.packet = r ∧
-      (pr.branches.rows.all pr.scope.head.inherited = true ∨ checkSymbolicPacket pr.packet = true) := by
-  obtain ⟨pr,_,selected⟩ := Option.bind_eq_some_iff.mp ok
-  split at selected
-  · rename_i ok
-    exact ⟨pr,Option.some.inj selected,Bool.or_eq_true_iff.mp ok⟩
-  · contradiction
-
-
 private theorem indexedSpine_modes {n : Nat} (p : Polarity) (x : Assignment n)
     (indices : List (Fin n)) : (indexedSpine p x indices).modes = List.replicate indices.length .invariant := by
   induction indices with
@@ -4849,6 +5449,111 @@ private theorem SymbolicProjection.reads_instance {env : Env} {s : Scheme} {arms
   · exact (pr.scope.head.keep_iff x coh).mp (rules _ (.head _))
   · intro b mem
     cases b <;> exact rules _ (.tail _ (List.mem_append_right _ mem))
+
+
+private theorem symbolicSlot_mirrored_of_all {n : Nat} (x : Assignment n)
+    (all : ∀ i, Mirrored (x .producer i) (x .demand i)) (slot : SymbolicSlot n) :
+    Mirrored (slot.at x .producer) (slot.at x .demand) := by
+  cases slot with
+  | name i => exact all i
+  | fixed a =>
+    simp only [SymbolicSlot.at,SymbolicSlot.view,reopenGround_subst]
+    exact Ground.closed_annotation_mirrored a
+
+private theorem symbolicSpine_valid_of_all {n : Nat} (x : Assignment n)
+    (all : ∀ i, Mirrored (x .producer i) (x .demand i))
+    (slots : List (SymbolicSlot n)) :
+    (resolvedSlotSpine .producer x slots).Valid := by
+  induction slots with
+  | nil => exact trivial
+  | cons a tail ih =>
+    have m := symbolicSlot_mirrored_of_all x all a
+    exact ⟨m.1,m.2.1,(fun c d q h => (m.2.2 c d q).mpr h),ih⟩
+
+/-- Keep recognition separate from failure. We only replace the old
+checker if all constraints outside the retained source-validity
+row have been explicitly read. The scheme is never specialized. -/
+private def primitiveProjectionCheck {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) : Option Bool :=
+  (PrimitiveCase.readRows (s.bounds ++ pr.branches.rows)).map
+    (fun rows => Ground.verifyWitness pr.packet (PrimitiveCase.assignment rows))
+
+private theorem primitiveProjectionCheck_exact {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) {answer : Bool}
+    (got : primitiveProjectionCheck pr = some answer) :
+    answer = true ↔ ∃ t, pr.packet.Instance t := by
+  obtain ⟨rules,read,result⟩ := Option.map_eq_some_iff.mp got
+  subst answer
+  let z := PrimitiveCase.assignment rules
+  have coh := PrimitiveCase.assignment_coherent rules
+  constructor
+  · exact fun yes => ⟨_,Ground.verified_instance pr.packet z coh yes⟩
+  · rintro ⟨t,inst⟩
+    obtain ⟨x,old,added,_⟩ := pr.reads_instance inst
+    have same := PrimitiveCase.readRows_eq read
+    have all : PrimitiveCase.AllRows rules x := by
+      intro b listen
+      rw [same] at listen
+      exact (List.mem_append.mp listen).elim (old.2.1 b) (added b)
+    have kept := PrimitiveCase.assignment_preserves rules x old.1 all
+    have held (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds ++ pr.branches.rows) :
+        Centers.Holds z b := kept b (same.symm ▸ mem)
+    have valid : (s.body.subst z).Valid := by
+      rw [pr.scope.head.src_view]
+      exact symbolicSpine_valid_of_all z (PrimitiveCase.assignment_mirrored rules) pr.scope.head.slots
+    have src : SourceWitness s z := ⟨coh,(fun b mem => held b (List.mem_append_left _ mem)),valid⟩
+    have newRows : ∀ b ∈ pr.branches.rows, Centers.Holds z b :=
+      fun b mem => held b (List.mem_append_right _ mem)
+    apply Bool.and_eq_true_iff.mpr
+    refine ⟨(Ground.valid_iff _).mpr (pr.branches.sound z src newRows).1,List.all_eq_true.mpr ?_⟩
+    intro b entry
+    change b ∈ pr.scope.head.keep :: (s.bounds ++ pr.branches.rows) at entry
+    rcases List.mem_cons.mp entry with rfl | inRows
+    · apply (Ground.supported_check_iff z pr.scope.head.keep True.intro).mpr
+      exact (pr.scope.head.keep_iff z coh).mpr valid
+    · exact (Ground.supported_check_iff z b
+        (PrimitiveCase.parsed_supported (same.symm ▸ inRows))).mpr (held b inRows)
+
+private def checkSymbolicProjection {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) : Bool :=
+  match primitiveProjectionCheck pr with
+  | some result => result
+  | none => checkSymbolicPacket pr.packet
+
+private theorem checkSymbolicProjection_live {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) (yes : checkSymbolicProjection pr = true) :
+    ∃ t, pr.packet.Instance t := by
+  cases h : primitiveProjectionCheck pr with
+  | none =>
+    exact checkSymbolicPacket_live pr.packet (by simpa [checkSymbolicProjection,h] using yes)
+  | some b =>
+    exact (primitiveProjectionCheck_exact pr h).mp (by simpa [checkSymbolicProjection,h] using yes)
+
+private theorem checkSymbolicProjection_of_old {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) (yes : Ground.checkOpen pr.packet = true) :
+    checkSymbolicProjection pr = true := by
+  cases h : primitiveProjectionCheck pr with
+  | none => simp [checkSymbolicProjection,h,checkSymbolicPacket,yes]
+  | some b =>
+    simpa [checkSymbolicProjection,h] using
+      (primitiveProjectionCheck_exact pr h).mpr (Ground.open_live _ yes)
+
+#print axioms primitiveProjectionCheck_exact
+
+
+private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme := do
+  let pr ← readSymbolicProjection env s arms
+  if pr.branches.rows.all pr.scope.head.inherited || checkSymbolicProjection pr then some pr.packet else none
+
+private theorem symbolicCase_readback {env : Env} {s : Scheme} {arms : List (Pattern × Expr)} {r : Scheme}
+    (ok : symbolicCase env s arms = some r) :
+    ∃ pr : SymbolicProjection env s arms, pr.packet = r ∧
+      (pr.branches.rows.all pr.scope.head.inherited = true ∨ checkSymbolicProjection pr = true) := by
+  obtain ⟨pr,_,selected⟩ := Option.bind_eq_some_iff.mp ok
+  split at selected
+  · rename_i ok
+    exact ⟨pr,Option.some.inj selected,Bool.or_eq_true_iff.mp ok⟩
+  · contradiction
 
 
 private theorem SymbolicProjection.sound {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
@@ -5187,7 +5892,7 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
             ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
           exact ⟨_,pr.emits_instance x w (fun r mem => pr.scope.head.inherited_holds x w.1 w.2.1 w.2.2 r
             (List.all_eq_true.mp inherited r mem))⟩
-        · exact checkSymbolicPacket_live pr.packet checked
+        · exact checkSymbolicProjection_live pr checked
       refine ⟨⟨ready,?_⟩,?_⟩
       · intro t inst
         obtain ⟨z,zReady,extra,parts⟩ := pr.reads_instance inst
@@ -6922,10 +7627,85 @@ theorem infer_symbolicCase_of_checked (env : Env) (source : Expr) (arms : List (
     infer env (.caseE source arms) = .ok result := by
   obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
   subst result
-  simp [infer,got,symbolicCase,read,checkSymbolicPacket,yes]
+  have accepted := checkSymbolicProjection_of_old pr yes
+  simp [infer,got,symbolicCase,read,accepted]
 
 #print axioms symbolicCaseCandidate_exact
 #print axioms infer_symbolicCase_of_checked
+
+/-- A computable read of the exact primitive fragment of a generated
+case constraint packet. None is outside the fragment (or no arm packet
+was generated), not rejection. -/
+def symbolicCasePrimitiveDecision (env : Env) (source : Scheme) (arms : List (Pattern × Expr)) :
+    Option Bool :=
+  (readSymbolicProjection env source arms).bind primitiveProjectionCheck
+
+/-- Within the explicitly recognized fragment, the returned decision
+is exact for nonemptiness of the original, unspecialized packet. -/
+theorem symbolicCasePrimitiveDecision_exact (env : Env) (source result : Scheme)
+    (arms : List (Pattern × Expr)) (a : Bool)
+    (emitted : symbolicCaseCandidate env source arms = some result)
+    (decided : symbolicCasePrimitiveDecision env source arms = some a) :
+    a = true ↔ ∃ t, result.Instance t := by
+  obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
+  subst result
+  have selected : primitiveProjectionCheck pr = some a := by
+    simpa [symbolicCasePrimitiveDecision,read] using decided
+  exact primitiveProjectionCheck_exact pr selected
+
+/-- Whenever this fragment is recognized, the public entry returns
+exactly the generated scheme if there is a typing, and cannot accept
+the case when the finite decision was negative. -/
+theorem infer_symbolicCasePrimitive_iff (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (scrutinee result : Scheme) (got : infer env source = .ok scrutinee)
+    (emitted : symbolicCaseCandidate env scrutinee arms = some result)
+    (a : Bool) (decided : symbolicCasePrimitiveDecision env scrutinee arms = some a) :
+    (a = true ↔ infer env (.caseE source arms) = .ok result) ∧
+    (a = true ↔ ∃ target, Typing env (.caseE source arms) target) := by
+  have checked := symbolicCasePrimitiveDecision_exact env scrutinee result arms a emitted decided
+  have withType : a = true ↔ ∃ target, Typing env (.caseE source arms) target := by
+    constructor
+    · intro yes
+      obtain ⟨t,w⟩ := checked.mp yes
+      exact ⟨t,(symbolicCaseCandidate_exact env source arms scrutinee result got emitted t).mpr
+        ⟨t,w,subRefl t w.1⟩⟩
+    · rintro ⟨t,typing⟩
+      obtain ⟨u,inst,_⟩ :=
+        (symbolicCaseCandidate_exact env source arms scrutinee result got emitted t).mp typing
+      exact checked.mpr ⟨u,inst⟩
+  refine ⟨⟨?_,?_⟩,withType⟩
+  · intro yes
+    obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
+    subst result
+    have chosen : primitiveProjectionCheck pr = some true := by
+      simpa [symbolicCasePrimitiveDecision,read,yes] using decided
+    simp [infer,got,symbolicCase,read,checkSymbolicProjection,chosen]
+  · intro accept
+    obtain ⟨⟨t,inst⟩,sound⟩ := infer_sound _ _ _ accept
+    exact withType.mpr ⟨t,sound _ inst⟩
+
+theorem infer_symbolicCasePrimitive_rejects (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (scrutinee result : Scheme) (got : infer env source = .ok scrutinee)
+    (emitted : symbolicCaseCandidate env scrutinee arms = some result)
+    (no : symbolicCasePrimitiveDecision env scrutinee arms = some false) :
+    (∃ e, infer env (.caseE source arms) = .error e) ∧
+    ∀ t, ¬ Typing env (.caseE source arms) t := by
+  have rejectTyping : ∀ t, ¬ Typing env (.caseE source arms) t := by
+    intro t w
+    exact Bool.noConfusion ((infer_symbolicCasePrimitive_iff env source arms scrutinee result
+      got emitted false no).2.mpr ⟨t,w⟩)
+  refine ⟨?_,rejectTyping⟩
+  cases h : infer env (.caseE source arms) with
+  | error e => exact ⟨e,rfl⟩
+  | ok s =>
+    obtain ⟨⟨t,inst⟩,sound⟩ := infer_sound _ _ _ h
+    exact (rejectTyping t (sound _ inst)).elim
+
+#print axioms symbolicCasePrimitiveDecision
+#print axioms symbolicCasePrimitiveDecision_exact
+#print axioms infer_symbolicCasePrimitive_iff
+#print axioms infer_symbolicCasePrimitive_rejects
+
 
 /-- For the current runnable implementation the only missing
 principal obligation is existence of a return on every typable
@@ -7053,155 +7833,7 @@ theorem infer_closed_dispatch_complete (env : Env) (fn arg : Expr) (f a : Scheme
 
 #print axioms infer_closed_dispatch_complete
 
-namespace Ground
 
-/-- Directed reachability, independent of the worklist and of any type
-assignment. The length of a walk is not part of the judgment. -/
-inductive Reaches {n : Nat} (next : Fin n → List (Fin n)) (source : Fin n) : Fin n → Prop
-  | self : Reaches next source source
-  | step {u v : Fin n} : Reaches next source u → v ∈ next u → Reaches next source v
-
-private theorem remainingEdges_erase {n : Nat} (next : Fin n → List (Fin n))
-    (unseen : List (Fin n)) (i : Fin n) (visit : i ∈ unseen) :
-    remainingEdges next unseen = (next i).length + remainingEdges next (unseen.erase i) := by
-  induction unseen with
-  | nil => contradiction
-  | cons k tail ih =>
-    by_cases same : k = i
-    · subst k
-      rw [List.erase_cons_head]
-      rfl
-    · have inside : i ∈ tail := (List.mem_cons.mp visit).resolve_left (Ne.symm same)
-      have eq : (k :: tail).erase i = k :: tail.erase i := by simp [same]
-      rw [eq]
-      simp only [remainingEdges]
-      have cost := ih inside
-      omega
-
-private theorem remainder_spec {n : Nat} (next : Fin n → List (Fin n))
-    (fuel : Nat) (unseen todo : List (Fin n)) (nodup : unseen.Nodup)
-    (adequate : flowBudget next unseen todo ≤ fuel) :
-    let rest := remainderFuel next fuel unseen todo
-    (∀ u ∈ rest, u ∈ unseen) ∧
-    (∀ u ∈ todo, u ∉ rest) ∧
-    (∀ u ∈ unseen, u ∉ rest → ∀ v ∈ next u, v ∉ rest) ∧
-    (∀ P : Fin n → Prop, (∀ u ∈ todo, P u) →
-      (∀ u v, P u → v ∈ next u → P v) → ∀ u ∈ unseen, u ∉ rest → P u) := by
-  induction fuel generalizing unseen todo with
-  | zero =>
-    simp [flowBudget] at adequate
-  | succ fuel ih =>
-    dsimp only
-    cases todo with
-    | nil =>
-      change (∀ u ∈ unseen, u ∈ unseen) ∧ (∀ u ∈ ([] : List (Fin n)), u ∉ unseen) ∧ _
-      exact ⟨fun _ h => h,(fun _ h => nomatch h),
-        (fun _ h absent _ _ => False.elim (absent h)),
-        (fun _ _ _ _ h absent => False.elim (absent h))⟩
-    | cons first tail =>
-      by_cases fresh : first ∈ unseen
-      · simp only [remainderFuel,hasName_iff,ite_eq_left fresh,eraseName_eq]
-        have enough : flowBudget next (unseen.erase first) (next first ++ tail) ≤ fuel := by
-          have count := remainingEdges_erase next unseen first fresh
-          simp only [flowBudget,List.length_cons,List.length_append] at adequate ⊢
-          omega
-        obtain ⟨sub,done,closed,sound⟩ :=
-          ih (unseen.erase first) (next first ++ tail) (nodup.erase first) enough
-        refine ⟨(fun u m => List.mem_of_mem_erase (sub u m)),?_,?_,?_⟩
-        · intro u h
-          rcases List.mem_cons.mp h with rfl | inTail
-          · exact fun again => nodup.not_mem_erase (sub _ again)
-          · exact done u (List.mem_append_right _ inTail)
-        · intro u hu absent v hv
-          by_cases same : u = first
-          · subst u
-            exact done v (List.mem_append_left _ hv)
-          · exact closed u ((List.mem_erase_of_ne same).mpr hu) absent v hv
-        · intro P work step u hu absent
-          have base := work first List.mem_cons_self
-          by_cases same : u = first
-          · exact same ▸ base
-          · refine sound P ?_ step u ((List.mem_erase_of_ne same).mpr hu) absent
-            intro v member
-            rcases List.mem_append.mp member with near | far
-            · exact step first v base near
-            · exact work v (List.mem_cons_of_mem _ far)
-      · simp only [remainderFuel,hasName_iff,ite_eq_right fresh]
-        have enough : flowBudget next unseen tail ≤ fuel := by
-          simp only [flowBudget,List.length_cons] at adequate ⊢
-          omega
-        obtain ⟨sub,done,closed,sound⟩ := ih unseen tail nodup enough
-        refine ⟨sub,?_,closed,?_⟩
-        · intro u h
-          rcases List.mem_cons.mp h with rfl | inTail
-          · exact fun again => fresh (sub _ again)
-          · exact done u inTail
-        · exact fun P work step u hu absent =>
-            sound P (fun v mem => work v (List.mem_cons_of_mem _ mem)) step u hu absent
-
-theorem remainder_exact {n : Nat} (next : Fin n → List (Fin n)) (u v : Fin n) :
-    v ∉ remainder next (List.finRange n) [u] ↔ Reaches next u v := by
-  unfold remainder
-  obtain ⟨_,seed,step,sound⟩ := remainder_spec next _ (List.finRange n) [u]
-    (List.nodup_finRange n) (Nat.le_refl _)
-  constructor
-  · exact sound (Reaches next u)
-      (fun j hj => by simp only [List.mem_singleton] at hj; subst j; exact .self)
-      (fun _ _ havePath edge => .step havePath edge) v (List.mem_finRange v)
-  · intro path
-    induction path with
-    | self => exact seed u (by simp)
-    | @step src dst _ edge ih => exact step src (List.mem_finRange src) ih dst edge
-
-private theorem bare_edge_membership {n : Nat} (rows : List (Bound (Fin n))) (u v : Fin n) :
-    v ∈ successors (bareEdges rows) u ↔ (.accepts (.param u) (.param v)) ∈ rows := by
-  constructor
-  · intro h
-    obtain ⟨⟨a,b⟩,ab,chosen⟩ := List.mem_filterMap.mp h
-    change (if a = u then some b else none) = some v at chosen
-    by_cases same : a = u
-    · subst a
-      have eq : b = v := by simpa using chosen
-      subst b
-      obtain ⟨r,hr,hit⟩ := List.mem_filterMap.mp ab
-      cases r <;> try contradiction
-      case accepts p d =>
-        cases p <;> cases d <;> try contradiction
-        case param.param np nd =>
-          have pair : (np,nd) = (u,v) := Option.some.inj hit
-          rw [(Prod.mk.inj pair).1,(Prod.mk.inj pair).2] at hr
-          exact hr
-    · simp [same] at chosen
-  · intro seen
-    apply List.mem_filterMap.mpr
-    exact ⟨(u,v),(List.mem_filterMap.mpr ⟨_,seen,rfl⟩),by simp⟩
-
-/-- Upper demands flow back along bare-name edges. This follows from
-the packet's actual semantics at every cast table, not from identifying
-both variable occurrences or from an arbitrary search limit. -/
-theorem reachable_upper_transfer {n : Nat} (rows : List (Bound (Fin n)))
-    (x : Assignment n) (good : Coherent x)
-    (satisfies : ∀ r ∈ rows, Centers.Holds x r) (u v : Fin n)
-    (path : Reaches (successors (bareEdges rows)) u v) (upper : Demand)
-    (fromEnd : ∀ t, Guarantees t (x .producer v) upper) :
-    ∀ t, Guarantees t (x .producer u) upper := by
-  have related : ∀ j, Reaches (successors (bareEdges rows)) u j →
-      ∀ t, Guarantees t (x .producer u) (x .producer j) := by
-    intro j reach
-    induction reach with
-    | self => exact fun _ _ _ h => h
-    | @step i j _ edge ih =>
-      have row := satisfies (.accepts (.param i) (.param j)) ((bare_edge_membership rows i j).mp edge)
-      change Accepts CastTable.empty (x .producer i) (x .demand j) at row
-      intro t depth q need
-      exact ih t depth q ((closed_polar_all_iff _ _).mp row.2.2 t depth q
-        ((good j).2.2 t depth q need))
-  exact fun t depth q need => related v path t depth q (fromEnd t depth q need)
-
-#print axioms remainder_exact
-#print axioms reachable_upper_transfer
-
-end Ground
 
 namespace Ground
 
