@@ -32,6 +32,7 @@ mutual
     | .zero a => tag "Zero" (instr a)
     | .send o x => tag "Send" (toJson (mark o,x != 0))
     | .resume i r => tag "Resume" (toJson (i,r))
+    | .resumeVar i j => tag "ResumeVar" (toJson (i,j))
     | .cases x t => tag "Cases" (toJson (instr x,table t))
     | .install x a b => tag "Install" (Json.arr #[instr x,toJson (table a),toJson (table b)])
 

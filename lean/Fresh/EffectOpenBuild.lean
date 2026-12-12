@@ -37,6 +37,17 @@ def resume (i k) : Builder (Code.resume (n := n) i k) where
     simp only [Code.resume,Frame.read,List.getElem?_map]
     cases Γ.cont[i]? <;> rfl
 
+def resumeVar (i j) : Builder (Code.resumeVar (n := n) i j) where
+  build Γ := match Γ.vars[j]?, Γ.cont[i]? with
+    | some d, some s => ⟨s,[.integer d]⟩
+    | _, _ => .bad
+  correct Γ a := by
+    simp only [Code.resumeVar,Frame.read,List.getElem?_map]
+    cases Γ.vars[j]? with
+    | none => cases Γ.cont[i]? <;> rfl
+    | some d =>
+      cases Γ.cont[i]? <;> simp [Plan.close,Test.check,Plan.bad,guard] <;> split <;> simp_all <;> rfl
+
 def bind (l : Builder x) (r : Builder y) : Builder (x.bind y) where
   build Γ :=
     let p := l.build Γ

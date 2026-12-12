@@ -55,6 +55,13 @@ struct Env<'p> {
 }
 
 impl<'p> Env<'p> {
+    fn resume(&self, slot: usize, value: u64, stack: &mut Stack<Frame<'p>>) -> Control<'p> {
+        let Some(k) = self.slots.iter().nth(slot) else {
+            return Control::Ret(None);
+        };
+        stack.restore(k);
+        Control::Ret(Some(Value::Int(value)))
+    }
     fn put(&self, x: Value) -> Self {
         Self {
             vars: self.vars.cons(x),
@@ -147,12 +154,10 @@ fn eval<'p>(e: &'p Instr, env: Env<'p>, stack: &mut Stack<Frame<'p>>) -> Control
             payload: *b,
             saved: Saved::default(),
         }),
-        Instr::Resume(i, v) => match env.slots.iter().nth(*i) {
-            None => Ret(None),
-            Some(k) => {
-                stack.restore(k);
-                Ret(Some(Value::Int(*v)))
-            }
+        Instr::Resume(i, v) => env.resume(*i, *v, stack),
+        Instr::ResumeVar(i, j) => match env.vars.iter().nth(*j) {
+            Some(Value::Int(v)) => env.resume(*i, *v, stack),
+            _ => Ret(None),
         },
         Instr::Cases(x, arms) => {
             stack.push(Frame::Cases(arms, env.clone()));

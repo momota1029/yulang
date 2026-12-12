@@ -12,6 +12,7 @@ mutual
     | .isZero x => .isZero (generate x)
     | .send o b => .send o b
     | .resume i y => .resume i y
+    | .resumeVar i j => .resumeVar i j
     | .casesOf x arms => .casesOf (generate x) (values arms)
     | .handle x z mask ops vals =>
       .catchWith (generate x) (handling z mask (operations ops) (values vals))

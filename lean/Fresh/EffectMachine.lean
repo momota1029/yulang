@@ -14,6 +14,7 @@ mutual
     | zero (x : Instr n)
     | send (o : Mark n) (x : Nat)
     | resume (slot reply : Nat)
+    | resumeVar (slot index : Nat)
     | cases (x : Instr n) (arms : Table n)
     | install (x : Instr n) (ops values : Table n)
 
@@ -71,6 +72,9 @@ def enterCode (s : Locals n) : Instr n → State n
   | .resume j v => match s.saved[j]? with
     | none => (.ret none,[])
     | some r => reply r v
+  | .resumeVar j i => match s.vars[i]?, s.saved[j]? with
+    | some (.int v), some r => reply r v
+    | _, _ => (.ret none,[])
   | .cases x a => (.eval x s,[.cases a s])
   | .install x a b => (.eval x s,[.handler a b s])
 

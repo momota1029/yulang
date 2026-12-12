@@ -53,6 +53,21 @@ theorem resume (j i) : Compiles (n := n) (.resume j i) (.resume j i) := by
   · exact .done
   · exact h i
 
+theorem resumeVar (j i) : Compiles (n := n) (.resumeVar j i) (.resumeVar j i) := by
+  intro s σ eq
+  apply Executes.eval
+  have h := eq.2 j
+  simp only [enterCode,eq.1,Code.resumeVar,Code.resume]
+  cases σ.vars[i]? with
+  | none => exact .done
+  | some x =>
+    cases x with
+    | int v =>
+      cases a : s.saved[j]? <;> cases b : σ.cont[j]? <;> simp only [a,b] at h
+      · exact .done
+      · exact h v
+    | _ => exact .done
+
 theorem seq (l : Compiles a x) (r : Compiles b y) :
     Compiles (.seq a b) (.bind x y) := by
   intro s σ eq

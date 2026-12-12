@@ -18,6 +18,18 @@ theorem begin_exact (d : Active n) (s b) :
     cases eq : s.slots[j]? with
     | none => rfl
     | some => exact resume_exact ..
+  | resumeVar j i =>
+    rw [beginCode,enterCode,env_map]
+    simp only [List.getElem?_map]
+    cases s.vars[i]? with
+    | none => rfl
+    | some v =>
+      cases v with
+      | int =>
+        cases s.slots[j]? with
+        | none => rfl
+        | some => exact resume_exact ..
+      | _ => rfl
   | _ => simp [project,beginCode,enterCode,control,more,Deck.push_view,layer,env_map,segment]
 
 theorem put_eq (s : Local n) (v) : env (s.put v) = (env s).put v := by

@@ -48,4 +48,34 @@ def isZero (x : Code n) : Code n where
     | int i => exact ⟨.bit (i == 0),rfl,bit_mem _⟩
     | _ => contradiction
 
+/-- The reply is computed by the caller. A general expression can
+    be bound once with bind before resuming from the new local. -/
+def resumeVar (slot index : Nat) : Code n where
+  run σ := match σ.vars[index]? with
+    | some (.int i) => (resume slot i).run σ
+    | _ => .ret none
+  infer Γ := do
+    let d ← Γ.vars[index]?
+    guard (d.all fun p => decide (p = .int ()))
+    Γ.cont[slot]?
+  Typing Γ s := ∃ d, Γ.vars[index]? = some d ∧
+    (∀ p ∈ d, p = .int ()) ∧ Γ.cont[slot]? = some s
+  exact Γ s := by
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff,guard,List.all_eq_true,decide_eq_true_eq]
+    apply exists_congr
+    intro d
+    apply and_congr_right
+    intro _
+    split
+    · rename_i h; simp only [and_iff_right h]; simp
+    · rename_i h; simp only [h,false_and] <;> simp
+  safe {_ _ _} ty ok := by
+    obtain ⟨d,eq,ints,slotOk⟩ := ty
+    obtain ⟨v,found,mem⟩ := ok.1 _ _ eq
+    rw [found]
+    have check := ints _ mem
+    cases v with
+    | int i => exact (resume slot i).safe slotOk ok
+    | _ => contradiction
+
 end Fresh.Effect.Branch.Code

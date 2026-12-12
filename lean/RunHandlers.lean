@@ -50,6 +50,13 @@ def cases : IO Unit := do
   let actions : List (Term 2) := [
     .resume 0 1, .var 0, .lit (.int 10),
     .bind (.resume 0 7) (.resume 0 0), .bind (.send rb false) (.resume 0 1)]
+  -- Bind an external reply and resume with the caller's value.
+  -- The binding remains live across both resumptions and a shadowing let.
+  for key in [a,b] do
+    let source : Term 2 := .tagged "got" (.send (raw key) true)
+    let body : Term 2 := .bind (.send rb false)
+      (.bind (.resumeVar 0 0) (.resumeVar 0 1))
+    program (.handle source root .glob (.cons key none body none .nil) .nil)
   for bit in [true,false] do
     let send : Term 2 := .send ra bit
     let flag : Term 2 := .tagged "flag" (.isZero send)

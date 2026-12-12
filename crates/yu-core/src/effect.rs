@@ -23,6 +23,8 @@ pub enum Instr {
     Zero(Box<Instr>),
     Send(Mark, bool),
     Resume(usize, u64),
+    /// Read the reply from a local, with independent slot and value indices.
+    ResumeVar(usize, usize),
     Cases(Box<Instr>, Vec<Arm>),
     Install(Box<Instr>, Vec<Arm>, Vec<Arm>),
 }

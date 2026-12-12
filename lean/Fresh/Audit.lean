@@ -8525,3 +8525,12 @@ namespace Fresh.Effect.Logic
 #guard interleave some (fun i => if i = 0 then some 99 else none) 7 = some 6
 #guard interleave some (fun i => some (i + 100)) 7 = some 103
 end Fresh.Effect.Logic
+
+#print axioms Fresh.Effect.Branch.Machine.Compiles.resumeVar
+namespace Fresh.Effect.Branch
+#guard ((Term.resumeVar (n := 1) 0 0).infer
+  ⟨[[.int ()]],[⟨booleans,[]⟩]⟩).isSome
+#guard ((Term.resumeVar (n := 1) 0 0).infer
+  ⟨[[.int (),.bit true]],[⟨booleans,[]⟩]⟩).isNone
+#guard ((Term.resumeVar (n := 1) 0 0).infer ⟨[[.int ()]],[]⟩).isNone
+end Fresh.Effect.Branch

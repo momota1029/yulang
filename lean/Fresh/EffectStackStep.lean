@@ -20,6 +20,9 @@ def beginCode (d : Active n) (s : Local n) : Instr n → Config n
   | .resume j v => match s.slots[j]? with
     | none => (.ret none,d)
     | some r => resume d r v
+  | .resumeVar j i => match s.vars[i]?, s.slots[j]? with
+    | some (.int v), some r => resume d r v
+    | _, _ => (.ret none,d)
   | .cases x a => (.eval x s,d.push (.cases a s))
   | .install x a b => (.eval x s,d.push (.handler a b s))
 

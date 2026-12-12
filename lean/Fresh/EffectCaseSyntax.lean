@@ -14,6 +14,7 @@ mutual
     | isZero (x : Term n)
     | send (o : Mark n) (payload : Bool)
     | resume (index reply : Nat)
+    | resumeVar (slot index : Nat)
     | casesOf (x : Term n) (arms : ValueArms n)
     | handle (x : Term n) (z : Zone n) (mask : Permission)
         (operations : OpArms n) (values : ValueArms n)
@@ -42,6 +43,7 @@ mutual
     | .isZero x => .isZero x.compile
     | .send o b => .send o b
     | .resume i y => .resume i y
+    | .resumeVar i j => .resumeVar i j
     | .casesOf x arms => .casesOf x.compile arms.compile
     | .handle x z mask ops vals => .catchWith x.compile (handler z mask ops.compile vals.compile)
 

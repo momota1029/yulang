@@ -15,6 +15,7 @@ mutual
     | .isZero x => .zero (emit x)
     | .send o b => .send o (encode b)
     | .resume j i => .resume j i
+    | .resumeVar j i => .resumeVar j i
     | .casesOf x arms => .cases (emit x) (emitValues arms)
     | .handle x z _ ops vals => .install (emit x) (emitOps z ops) (emitValues vals)
 
@@ -38,7 +39,7 @@ theorem emit_exact (x : Term n) : Compiles (emit x) x.compile := by
     (motive_2 := fun as => Values (emitValues as) as.compile)
     (motive_3 := fun as => ∀ z, Operations z (emitOps z as) as.compile)
     (motive_4 := fun g => Test (emitTest g) (g.map Term.compile))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ x
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ x
   · intro v; rw [emit,Term.compile]; exact Compiles.lit _
   · intro i; rw [emit,Term.compile]; exact Compiles.read _
   · intro a b l r; rw [emit,Term.compile]; exact l.seq r
@@ -46,6 +47,7 @@ theorem emit_exact (x : Term n) : Compiles (emit x) x.compile := by
   · intro a h; rw [emit,Term.compile]; exact h.zero
   · intro o b; rw [emit,Term.compile]; exact Compiles.send o b
   · intro j i; rw [emit,Term.compile]; exact Compiles.resume j i
+  · intro j i; rw [emit,Term.compile]; exact Compiles.resumeVar j i
   · intro a as c h; rw [emit,Term.compile]; exact c.cases h
   · intro a z mask ops vals c h v
     rw [emit,Term.compile]
