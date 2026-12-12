@@ -4210,6 +4210,67 @@ private theorem SymbolicHead.keep_iff {s : Scheme} (h : SymbolicHead s) (x : Ass
     exact ⟨both.1,both.2.1,fun n q seen => (both.2.2 CastTable.empty n q).mpr seen⟩
 
 
+private def sameDemandRow {n : Nat} : Bound (Fin n) → Bound (Fin n) → Bool
+  | .accepts a b, .accepts c d => decide (a = c ∧ b = d)
+  | _, _ => false
+
+private theorem sameDemandRow_eq {n : Nat} (r q : Bound (Fin n)) :
+    sameDemandRow r q = true → r = q := by
+  cases r <;> cases q <;> try (intro impossible; contradiction)
+  case accepts.accepts left right lo hi =>
+    intro same
+    have eq : left = lo ∧ right = hi := of_decide_eq_true same
+    rw [eq.1,eq.2]
+
+private def includesSymbolicName {n : Nat} (slots : List (SymbolicSlot n)) (i : Fin n) : Bool :=
+  slots.any fun slot =>
+    match slot with
+    | .name j => decide (i = j)
+    | .fixed _ => false
+
+private theorem includesSymbolicName_mem {n : Nat} (slots : List (SymbolicSlot n)) (i : Fin n)
+    (hit : includesSymbolicName slots i = true) : SymbolicSlot.name i ∈ slots := by
+  obtain ⟨slot,mem,h⟩ := List.any_eq_true.mp hit
+  cases slot with
+  | fixed _ => contradiction
+  | name j =>
+    have eq : i = j := of_decide_eq_true h
+    subst j
+    exact mem
+
+private def mirroredNameRow {n : Nat} (slots : List (SymbolicSlot n)) : Bound (Fin n) → Bool
+  | .accepts (.param i) (.param j) => decide (i = j) && includesSymbolicName slots i
+  | _ => false
+
+private def SymbolicHead.inherited {s : Scheme} (h : SymbolicHead s) (row : Bound (Fin s.parameters)) : Bool :=
+  s.bounds.any (sameDemandRow row) || mirroredNameRow h.slots row
+
+/-- If a new arm tests an already-present row, or compares the two
+views of a single name whose invariant point is well formed, that
+row is true at every old witness. Such rows do not require finding a
+new witness for the case, although we retain them in the packet. -/
+private theorem SymbolicHead.inherited_holds {s : Scheme} (h : SymbolicHead s)
+    (x : Assignment s.parameters) (coh : Coherent x)
+    (prior : ∀ r ∈ s.bounds, Centers.Holds x r) (valid : (s.body.subst x).Valid)
+    (r : Bound (Fin s.parameters)) (ok : h.inherited r = true) : Centers.Holds x r := by
+  rcases Bool.or_eq_true_iff.mp ok with old | mirror
+  · obtain ⟨q,mem,agree⟩ := List.any_eq_true.mp old
+    exact (sameDemandRow_eq r q agree).symm ▸ prior q mem
+  · cases r <;> try contradiction
+    case accepts lo hi =>
+      cases lo <;> try contradiction
+      case param i =>
+        cases hi <;> try contradiction
+        case param j =>
+          have evidence : (decide (i = j) && includesSymbolicName h.slots i) = true := mirror
+          obtain ⟨eq,known⟩ := Bool.and_eq_true_iff.mp evidence
+          have same : i = j := of_decide_eq_true eq
+          subst j
+          rw [h.src_view] at valid
+          have mir := symbolic_slot_mirror x coh h.slots valid (.name i) (includesSymbolicName_mem h.slots i known)
+          exact ⟨mir.1,mir.2.1,fun n q h => (mir.2.2 CastTable.empty n q).mpr h⟩
+
+
 /-! A scoped arm generator shares its input telescope through every
     subexpression. In contrast, the public application combines fresh
     schemes from independent expressions. -/
@@ -4465,21 +4526,43 @@ private abbrev SymbolicProjection.packet {env : Env} {s : Scheme} {arms : List (
     (pr : SymbolicProjection env s arms) : Scheme :=
   ⟨s.parameters,pr.scope.head.keep :: (s.bounds ++ pr.branches.rows),pr.branches.body⟩
 
+/-- Follow the existing finite signed graph. An upper fusion that
+cannot be represented contributes bottom for that name only, not for
+unrelated names with lower bounds. The exact verifier still checks
+every row, and the resulting witness is never substituted into the
+returned scheme. -/
+private def symbolicFlowWitness (s : Scheme) : Assignment s.parameters :=
+  let anchors := s.bounds.flatMap fun r => Ground.openAnchors r ++ Ground.reverseAnchors r
+  let edges := Ground.structuralEdges s.bounds
+  let next := Ground.cachedSuccessors edges
+  Ground.cachedAssignment fun i =>
+    (Ground.jointCentreAt (Ground.propagateAnchors next anchors i) i).getD .never
+
+private theorem symbolicFlowWitness_coherent (s : Scheme) : Coherent (symbolicFlowWitness s) := by
+  unfold symbolicFlowWitness
+  exact Ground.cached_coherent _
+
+private def checkSymbolicPacket (s : Scheme) : Bool :=
+  Ground.checkOpen s || Ground.verifyWitness s (symbolicFlowWitness s)
+
+private theorem checkSymbolicPacket_live (s : Scheme) (yes : checkSymbolicPacket s = true) :
+    ∃ t, s.Instance t := by
+  rcases Bool.or_eq_true_iff.mp yes with old | exactMixed
+  · exact Ground.open_live s old
+  · exact ⟨_,Ground.verified_instance s _ (symbolicFlowWitness_coherent _) exactMixed⟩
+
 private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme := do
   let pr ← readSymbolicProjection env s arms
-  if pr.branches.rows.isEmpty || Ground.checkOpen pr.packet then some pr.packet else none
+  if pr.branches.rows.all pr.scope.head.inherited || checkSymbolicPacket pr.packet then some pr.packet else none
 
 private theorem symbolicCase_readback {env : Env} {s : Scheme} {arms : List (Pattern × Expr)} {r : Scheme}
     (ok : symbolicCase env s arms = some r) :
     ∃ pr : SymbolicProjection env s arms, pr.packet = r ∧
-      (pr.branches.rows = [] ∨ Ground.checkOpen pr.packet = true) := by
+      (pr.branches.rows.all pr.scope.head.inherited = true ∨ checkSymbolicPacket pr.packet = true) := by
   obtain ⟨pr,_,selected⟩ := Option.bind_eq_some_iff.mp ok
   split at selected
   · rename_i ok
-    have ready := Bool.or_eq_true_iff.mp ok
-    refine ⟨pr,Option.some.inj selected,ready.elim ?_ .inr⟩
-    intro none
-    exact .inl (List.isEmpty_iff.mp none)
+    exact ⟨pr,Option.some.inj selected,Bool.or_eq_true_iff.mp ok⟩
   · contradiction
 
 
@@ -5098,12 +5181,13 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
       subst packet
       obtain ⟨⟨sourceLive,sourceOK⟩,isDemand⟩ := ss primary wh
       have ready : ∃ t, pr.packet.Instance t := by
-        rcases live with empty | checked
+        rcases live with inherited | checked
         · obtain ⟨input,⟨valid,x,coh,rows,returned⟩⟩ := sourceLive
           have w : SourceWitness primary x :=
             ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
-          exact ⟨_,pr.emits_instance x w (fun _ mem => by rw [empty] at mem; cases mem)⟩
-        · exact Ground.open_live pr.packet checked
+          exact ⟨_,pr.emits_instance x w (fun r mem => pr.scope.head.inherited_holds x w.1 w.2.1 w.2.2 r
+            (List.all_eq_true.mp inherited r mem))⟩
+        · exact checkSymbolicPacket_live pr.packet checked
       refine ⟨⟨ready,?_⟩,?_⟩
       · intro t inst
         obtain ⟨z,zReady,extra,parts⟩ := pr.reads_instance inst
@@ -6838,7 +6922,7 @@ theorem infer_symbolicCase_of_checked (env : Env) (source : Expr) (arms : List (
     infer env (.caseE source arms) = .ok result := by
   obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
   subst result
-  simp [infer,got,symbolicCase,read,yes]
+  simp [infer,got,symbolicCase,read,checkSymbolicPacket,yes]
 
 #print axioms symbolicCaseCandidate_exact
 #print axioms infer_symbolicCase_of_checked
