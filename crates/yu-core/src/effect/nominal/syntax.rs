@@ -1,0 +1,157 @@
+//! Surface entry for declarations followed by a closed enum case.
+//! Unsupported forms are reported before handing operands to the VM.
+use super::{Error, Program, Source};
+use std::{ops::Range, sync::Arc};
+use yu_syntax::{
+    SyntaxEnvironment, SyntaxKind as K, SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
+};
+
+mod declarations;
+mod expressions;
+mod patterns;
+
+pub struct Checked {
+    pub program: Program,
+    /// Byte ranges of arms shadowed by earlier unguarded patterns.
+    pub unreachable: Vec<Range<usize>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub range: Range<usize>,
+    pub cause: Cause,
+    pub constructor: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Cause {
+    Syntax,
+    Unsupported(K),
+    Duplicate(String),
+    Unknown(String),
+    WrongEnum,
+    Arity,
+    IntegerRange,
+    Type(Error),
+}
+
+pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {
+    let header = Arc::new(scan_header(text.clone()));
+    let file = parse_file(text.clone(), header, Arc::new(SyntaxEnvironment::empty()));
+    if let Some(r) = file.structural_recoveries().first() {
+        return Err(Diagnostic {
+            range: r.range().clone(),
+            cause: Cause::Syntax,
+            constructor: None,
+        });
+    }
+    let issues = file.syntax_diagnostics().map_err(|_| Diagnostic {
+        range: 0..text.len(),
+        cause: Cause::Syntax,
+        constructor: None,
+    })?;
+    if let Some(issue) = issues.first() {
+        return Err(Diagnostic {
+            range: issue.primary().clone(),
+            cause: Cause::Syntax,
+            constructor: None,
+        });
+    }
+    let root = Node::new_root(file.green().clone());
+    let mut scope = declarations::Scope::default();
+    let mut statements = root.children().peekable();
+    while statements
+        .peek()
+        .is_some_and(|n| n.kind() == K::EnumDeclaration)
+    {
+        scope.declare(&statements.next().unwrap())?;
+    }
+    scope.prelude(&root)?;
+    while statements
+        .peek()
+        .is_some_and(|n| n.kind() == K::UseDeclaration)
+    {
+        scope.import(&statements.next().unwrap())?;
+    }
+    let statement = statements.next().ok_or_else(|| unsupported(&root))?;
+    if let Some(extra) = statements.next() {
+        return Err(unsupported(&extra));
+    }
+    let case = one(&statement, K::CaseExpression)?;
+    let [scrutinee, block] = children(&case, [K::CaseScrutinee, K::CaseBlock])?;
+    let (owner, subject) = scope.subject(&one(&scrutinee, K::OperatorChain)?)?;
+    let (rows, unreachable) = scope.arms(owner, &block)?;
+    let source = Source {
+        decl: scope.take_decl(owner),
+        subject,
+        rows,
+    };
+    // No effect syntax is accepted here. An injected Install must not
+    // acquire permissions merely by passing through this entry.
+    let program = source.compile(&|_, _| false).map_err(|e| {
+        let mut diagnostic = error(&case, Cause::Type(e));
+        if let Cause::Type(
+            Error::Missing(k) | Error::ExpectedData(k) | Error::ExpectedFunction(k),
+        ) = &diagnostic.cause
+        {
+            diagnostic.constructor = scope.qualified(*k);
+        }
+        diagnostic
+    })?;
+    Ok(Checked {
+        program,
+        unreachable,
+    })
+}
+
+fn error(node: &Node, cause: Cause) -> Diagnostic {
+    let r = node.text_range();
+    Diagnostic {
+        range: usize::from(r.start())..usize::from(r.end()),
+        cause,
+        constructor: None,
+    }
+}
+
+fn unsupported(node: &Node) -> Diagnostic {
+    error(node, Cause::Unsupported(node.kind()))
+}
+
+fn children<const N: usize>(node: &Node, kinds: [K; N]) -> Result<[Node; N], Diagnostic> {
+    let mut iter = node.children();
+    let out = [(); N].map(|_| iter.next());
+    if iter.next().is_some()
+        || out
+            .iter()
+            .zip(kinds)
+            .any(|(n, k)| n.as_ref().map(Node::kind) != Some(k))
+    {
+        return Err(unsupported(node));
+    }
+    Ok(out.map(Option::unwrap))
+}
+
+fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
+    let [child] = children(node, [kind])?;
+    Ok(child)
+}
+
+fn tokens(node: &Node) -> impl Iterator<Item = SyntaxToken> {
+    node.children_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| {
+            !matches!(
+                t.kind(),
+                K::Whitespace | K::Newline | K::LineComment | K::BlockComment
+            )
+        })
+}
+
+fn identifier(node: &Node) -> Result<String, Diagnostic> {
+    let mut names = tokens(node).filter(|t| t.kind() == K::Identifier);
+    let name = names.next().ok_or_else(|| unsupported(node))?;
+    if names.next().is_some() {
+        return Err(unsupported(node));
+    }
+    Ok(name.text().to_owned())
+}

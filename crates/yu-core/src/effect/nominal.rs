@@ -10,6 +10,8 @@ use serde::Deserialize;
 
 mod compile;
 mod run;
+#[cfg(feature = "syntax")]
+pub mod syntax;
 pub use run::{Pause, ResultStep};
 
 #[derive(Debug, Deserialize)]

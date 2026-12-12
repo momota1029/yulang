@@ -5,9 +5,11 @@ edition = "2024"
 publish = false
 
 [features]
+syntax = ["dep:yu-syntax"]
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
+yu-syntax = { path = "../yu-syntax", optional = true }
 cranelift-codegen = { version = "0.135", optional = true, default-features = false, features = ["std", "host-arch"] }
 cranelift-frontend = { version = "0.135", optional = true }
 cranelift-jit = { version = "0.135", optional = true }
@@ -21,3 +23,7 @@ serde_json = "1"
 [[example]]
 name = "time_logic"
 required-features = ["jit"]
+
+[[example]]
+name = "run_enum"
+required-features = ["syntax"]

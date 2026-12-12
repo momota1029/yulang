@@ -759,6 +759,7 @@ dependencies = [
  "num-bigint",
  "serde",
  "serde_json",
+ "yu-syntax",
 ]
 
 [[package]]

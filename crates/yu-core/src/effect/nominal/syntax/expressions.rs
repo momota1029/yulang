@@ -1,0 +1,155 @@
+use super::{
+    Cause, Diagnostic, K, Node, children, declarations::Scope, error, identifier, one, tokens,
+    unsupported,
+};
+use crate::effect::{
+    Instr, Value,
+    call::{Factory, Permission},
+    nominal::{Body, Subject},
+};
+
+impl Scope {
+    pub(super) fn subject(&self, node: &Node) -> Result<(usize, Subject), Diagnostic> {
+        let chain = strip(node)?;
+        let mut parts = chain.children().peekable();
+        let head = parts.next().ok_or_else(|| unsupported(&chain))?;
+        if head.kind() == K::IfExpression && parts.peek().is_none() {
+            let [yes, no] = children(&head, [K::IfArm, K::ElseArm])?;
+            let [cond, left] = children(&yes, [K::Condition, K::OperatorChain])?;
+            let right = one(&no, K::OperatorChain)?;
+            let test = scalar(&one(&cond, K::OperatorChain)?, None)?;
+            let (owner, a) = self.subject(&left)?;
+            let (other, b) = self.subject(&right)?;
+            if owner != other {
+                return Err(error(&right, Cause::WrongEnum));
+            }
+            return Ok((owner, Subject::Branch(test, Box::new(a), Box::new(b))));
+        }
+        if head.kind() != K::IdentifierExpression {
+            return Err(unsupported(&head));
+        }
+        let path = parts.next_if(|p| p.kind() == K::PathTail);
+        let key = self
+            .resolve(&head, path.as_ref())?
+            .ok_or_else(|| error(&head, Cause::Unknown(head.text().to_string().trim().into())))?;
+        let arg = parts.next();
+        if parts.next().is_some() || self.unary(key) != arg.is_some() {
+            return Err(error(&chain, Cause::Arity));
+        }
+        let Some(arg) = arg else {
+            return Ok((key.owner, Subject::Null(key)));
+        };
+        let operand = strip(&argument(&arg)?)?;
+        let value = if operand
+            .children()
+            .next()
+            .is_some_and(|x| x.kind() == K::LambdaExpression)
+        {
+            let lambda = one(&operand, K::LambdaExpression)?;
+            if !tokens(&lambda)
+                .map(|t| t.kind())
+                .eq([K::Backslash, K::Identifier, K::Arrow])
+            {
+                return Err(unsupported(&lambda));
+            }
+            let name = identifier(&lambda)?;
+            if matches!(name.as_str(), "true" | "false") || self.resolve(&lambda, None)?.is_some() {
+                return Err(unsupported(&lambda));
+            }
+            let body = one(&lambda, K::OperatorChain)?;
+            let normal = scalar(&body, Some(&name))?;
+            // A closed unary lambda is the pure normal-return path of
+            // an escaping factory. Its capture is never read.
+            Subject::Fn(
+                key,
+                Box::new(Factory {
+                    action: Instr::Lit(Value::Int(0)),
+                    permit: Permission::Hidden,
+                    rules: vec![],
+                    normal,
+                }),
+            )
+        } else {
+            Subject::Data(key, scalar(&operand, None)?)
+        };
+        Ok((key.owner, value))
+    }
+}
+
+pub(super) fn body(node: &Node, local: Option<&str>) -> Result<Body, Diagnostic> {
+    let chain = strip(node)?;
+    let mut parts = chain.children();
+    if let (Some(name), Some(head), Some(arg)) = (local, parts.next(), parts.next())
+        && parts.next().is_none()
+        && head.kind() == K::IdentifierExpression
+        && identifier(&head)? == name
+    {
+        return Ok(Body::Call(scalar(&argument(&arg)?, None)?));
+    }
+    let x = scalar(&chain, local)?;
+    Ok(if matches!(x, Instr::Read(_)) {
+        Body::Read(x)
+    } else {
+        Body::Ignore(x)
+    })
+}
+
+fn argument(node: &Node) -> Result<Node, Diagnostic> {
+    if !matches!(node.kind(), K::MlArgument | K::CallTail) {
+        return Err(unsupported(node));
+    }
+    one(node, K::OperatorChain)
+}
+
+fn strip(node: &Node) -> Result<Node, Diagnostic> {
+    let mut chain = node.clone();
+    loop {
+        let mut iter = chain.children();
+        let Some(first) = iter.next() else {
+            return Err(unsupported(&chain));
+        };
+        if first.kind() != K::ParenthesizedExpression || iter.next().is_some() {
+            return Ok(chain);
+        }
+        if !tokens(&first).map(|t| t.kind()).eq([K::LParen, K::RParen]) {
+            return Err(unsupported(&first));
+        }
+        chain = one(&first, K::OperatorChain)?;
+    }
+}
+
+pub(super) fn constant(node: &Node) -> Result<Value, Diagnostic> {
+    match scalar(node, None)? {
+        Instr::Lit(v) => Ok(v),
+        _ => Err(unsupported(node)),
+    }
+}
+
+fn scalar(node: &Node, local: Option<&str>) -> Result<Instr, Diagnostic> {
+    let chain = strip(node)?;
+    let mut parts = chain.children();
+    let head = parts.next().ok_or_else(|| unsupported(&chain))?;
+    if parts.next().is_some() {
+        return Err(unsupported(&chain));
+    }
+    match head.kind() {
+        K::IntegerLiteral => {
+            let literal = tokens(&head).next().ok_or_else(|| unsupported(&head))?;
+            let i = literal
+                .text()
+                .parse()
+                .map_err(|_| error(&head, Cause::IntegerRange))?;
+            Ok(Instr::Lit(Value::Int(i)))
+        }
+        K::IdentifierExpression => {
+            let name = identifier(&head)?;
+            match name.as_str() {
+                "true" => Ok(Instr::Lit(Value::Bit(true))),
+                "false" => Ok(Instr::Lit(Value::Bit(false))),
+                x if Some(x) == local && x != "_" => Ok(Instr::Read(0)),
+                _ => Err(error(&head, Cause::Unknown(name))),
+            }
+        }
+        _ => Err(unsupported(&head)),
+    }
+}

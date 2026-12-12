@@ -5,6 +5,34 @@
 Rust で型推論を行い、単相化したプログラムを返す。入力は `Link.Rec.Definitions` と
 `Link.Uses []` に対応する構文木で、Yulang のソーステキストからの変換は含まない。
 
+## Yulang の enum と case を試す
+
+`syntax` feature を有効にすると [syntax::compile](src/effect/nominal/syntax.rs) が
+`yu-syntax` の構文木から [名前付き enum の推論器](src/effect/nominal.rs) を呼び出す。
+[run_enum](examples/run_enum.rs) は標準入力から宣言と一つの `case` を読み、VM の実行結果を表示する。
+
+```sh
+cargo run --locked -q -p yu-core --features syntax --example run_enum <<'EOF'
+enum opt 'a = nil | just 'a
+case just 42: nil -> 0, just x -> x
+EOF
+```
+
+この例の結果は `42`。最初の宣言を省略しても prelude の `opt` を使える。
+`nil` の腕を削ると、入力が `just 42` でも `missing case for opt::nil` となる。
+`case just (\x -> x): nil -> 0, just f -> f 8` の結果は `8` になる。
+
+- `opt` と `result` の constructor は prelude から参照できる。独自の enum は
+  `color::red` のように修飾するか、宣言の後に `use color::*` を置く。
+  未解決の裸の名前はパターンでは束縛になり、後続の到達不能な腕には警告が付く。
+- この入口では引数なし、または宣言した型引数を一つ取る constructor を扱う。
+  scrutinee には条件分岐を使える。値は非負の十進整数（u64）、真偽値、
+  引数か定数を返す閉じた単引数 lambda に限る。腕は定数、取り出した値、
+  取り出した関数への定数の適用を扱う。全体を束縛するパターンはその値を使わない場合に限る。
+- [Lean の証明範囲](../../lean/Fresh/README.md#名前付き-enum-の構築と-case) は名前解決後から始まる。
+  構文木の変換と Rust の実装はテストで検査する。この入口には guard、再帰型、
+  record、外部操作、再帰関数群の単相化や Cranelift への出力は含まない。
+
 ## 命令列を出力する
 
 リポジトリのルートから次を実行する。
