@@ -16307,6 +16307,643 @@ theorem emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.loc
 #print axioms emitLexical_covers
 
 
+/-- Pushing an entire payload list uses the same stored producer discipline as
+a computation let. Written payload order equals de Bruijn order. -/
+private def payloadWorld : Nat → World → World
+  | 0, Γ => Γ
+  | n+1, Γ => underMono (payloadWorld n Γ)
+
+private def payloadFrames : Nat → List PacketPair → List PacketPair
+  | 0, frames => frames
+  | n+1, frames => monoFrame :: (payloadFrames n frames).map (offsetPair 0 1)
+
+private theorem payloadWorld_apply (Γ : World) (inputs : List Demand)
+    (outer types : List MonoTy) :
+    payloadWorld types.length Γ inputs (types ++ outer) =
+      types.map Binding.mono ++ Γ inputs outer := by
+  induction types with
+  | nil => rfl
+  | cons q next ih =>
+    change .mono q :: payloadWorld next.length Γ inputs (next++outer) =
+      .mono q :: (next.map Binding.mono ++ Γ inputs outer)
+    rw [ih]
+
+private theorem payloadWorld_valid (Γ : World) (inputs : List Demand)
+    (outer types : List MonoTy) (iv : ValidWorld Γ inputs outer)
+    (typed : ∀ t ∈ types, t.Valid) :
+    ValidWorld (payloadWorld types.length Γ) inputs (types ++ outer) := by
+  induction types with
+  | nil => exact iv
+  | cons q next ih =>
+    exact validMono _ inputs _ q (ih (fun t mem => typed t (.tail _ mem))) (typed q (.head _))
+
+private theorem payloadFrames_fits {E : List EnumDecl} {Γ : World} {fs : List PacketPair}
+    (h : FrameFits E Γ fs) (k : Nat) : FrameFits E (payloadWorld k Γ) (payloadFrames k fs) := by
+  induction k with
+  | zero => exact h
+  | succ n ih => exact frameMono ih
+
+private def writtenDefault : Pattern → Bool
+  | .wildcard | .bind => true
+  | .ctor .. => false
+
+private def writtenTag (family tag : Nat) : Pattern → Bool
+  | .ctor actualFamily actualTag _ => family == actualFamily && tag == actualTag
+  | .wildcard | .bind => false
+
+/-- This is exactly the frozen coverage condition, exposed as data for
+compiling case. It contains no assumption about a candidate solver. -/
+private def CaseCovered (enums : List EnumDecl) (type : MonoTy) (arms : List (Pattern × Expr)) :
+    Prop :=
+  (∃ arm ∈ arms, writtenDefault arm.1 = true) ∨
+    ∃ family decl args, type = .tycon family args ∧ enums[family]? = some decl ∧
+      args.modes = decl.modes ∧
+      ∀ tag, tag < decl.constructors.length →
+        ∃ arm ∈ arms, writtenTag family tag arm.1 = true
+
+private def CaseNormal (E : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .producer => ∀ src as, e = .caseE src as →
+    ∃ input, LocalTyping E ctx src input ∧ as ≠ [] ∧ CaseCovered E input as ∧
+      ArmsTyping E ctx input as t
+  | .demand => True
+
+private theorem invertCaseNormal {E : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E ctx e t) :
+    CaseNormal E ctx e t := by
+  induction typed using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case caseE c source input arms out sourceTyped ne cover branches _ _ =>
+    intro src as eq
+    cases eq
+    exact ⟨input,sourceTyped,ne,cover,branches⟩
+  case subsume _ _ _ _ _ sub ih =>
+    intro src as eq
+    obtain ⟨input,typed,ne,cover,branches⟩ := ih src as eq
+    exact ⟨input,typed,ne,cover,DeferredCase.widenArms branches _ sub⟩
+  all_goals
+    unfold CaseNormal
+    split
+    · intro _ _ impossible
+      cases impossible
+    · trivial
+
+theorem case_typing_iff {E : List EnumDecl} {Γ : List Binding}
+    (src : Expr) (arms : List (Pattern × Expr)) (t : MonoTy) :
+    LocalTyping E Γ (.caseE src arms) t ↔
+      ∃ input, LocalTyping E Γ src input ∧ arms ≠ [] ∧ CaseCovered E input arms ∧
+        ArmsTyping E Γ input arms t :=
+  ⟨fun h => invertCaseNormal h src arms rfl,
+    fun ⟨_,source,ne,cover,branches⟩ => .caseE source ne cover branches⟩
+
+private theorem case_recover (E : List EnumDecl) (Γ : List Binding)
+    (src : Expr) (arms : List (Pattern × Expr)) : recoverProducer E Γ (.caseE src arms) := by
+  intro d h
+  cases h with
+  | check typed check => exact ⟨_,typed,check⟩
+
+/-- A centered invariant exposure is not mere interval overlap: typing
+validity forces all four views to agree observationally. Consequently
+opening the same input in two arms cannot create different invariant
+observations even if one uses the raw-exposure clause. -/
+theorem same_exposed_invariant_slot (lo p r : MonoTy) (hi d q : Demand)
+    (v : ∀ table, Guarantees table lo hi)
+    (pd : ∀ table, Guarantees table d p)
+    (rq : ∀ table, Guarantees table q r)
+    (left : (lo = p ∧ hi = d) ∨
+      ∃ a b, lo = .union a p ∧ hi = .inter b d)
+    (right : (lo = r ∧ hi = q) ∨
+      ∃ a b, lo = .union a r ∧ hi = .inter b q) :
+    (∀ tab n probe, Probe.holdsAt tab n p probe ↔ Probe.holdsAt tab n r probe) ∧
+    (∀ tab n probe, Probe.holdsAt tab n d probe ↔ Probe.holdsAt tab n q probe) := by
+  have A := DeferredCase.exposed_center_observations lo p hi d v pd left
+  have B := DeferredCase.exposed_center_observations lo r hi q v rq right
+  exact ⟨fun c n probe => ((A c n probe).1).symm.trans (B c n probe).1,
+    fun c n probe => ((A c n probe).2.1).symm.trans (B c n probe).2.1⟩
+
+#print axioms case_typing_iff
+#print axioms same_exposed_invariant_slot
+
+private inductive ExposureCoherent : TyArgs Empty .producer → Prop where
+  | nil : ExposureCoherent .nil
+  | cov {p as} : ExposureCoherent as → ExposureCoherent (.cov p as)
+  | contra {d as} : ExposureCoherent as → ExposureCoherent (.contra d as)
+  | unused {as} : ExposureCoherent as → ExposureCoherent (.unused as)
+  | inv {p d as} : (∀ c, Guarantees c d p) → ExposureCoherent as → ExposureCoherent (.inv p d as)
+
+/-- Covariance compares only the producing view, contravariance only the
+demand view; a phantom carries no view. Invariance compares the observable
+meaning of both views, not their spelling. -/
+private inductive OpeningAgreement : TyArgs Empty .producer → TyArgs Empty .producer → Prop where
+  | nil : OpeningAgreement .nil .nil
+  | cov {p q a b} : p = q → OpeningAgreement a b → OpeningAgreement (.cov p a) (.cov q b)
+  | contra {d e a b} : d = e → OpeningAgreement a b → OpeningAgreement (.contra d a) (.contra e b)
+  | unused {a b} : OpeningAgreement a b → OpeningAgreement (.unused a) (.unused b)
+  | inv {p d q e a b} :
+      (∀ c n test, Probe.holdsAt c n p test ↔ Probe.holdsAt c n q test) →
+      (∀ c n test, Probe.holdsAt c n d test ↔ Probe.holdsAt c n e test) →
+      OpeningAgreement a b → OpeningAgreement (.inv p d a) (.inv q e b)
+
+theorem openings_agree {source a b : TyArgs Empty .producer}
+    (valid : source.Valid) (u : ExposureCoherent a) (v : ExposureCoherent b)
+    (A : source.Exposes a) (B : source.Exposes b) :
+    OpeningAgreement a b := by
+  induction u generalizing source b with
+  | nil =>
+    cases source <;> cases v <;> simp only [TyArgs.Exposes] at A B <;> try contradiction
+    exact .nil
+  | cov tail ih =>
+    cases source <;> cases v <;> simp only [TyArgs.Exposes] at A B <;> try contradiction
+    exact .cov (A.1.symm.trans B.1) (ih valid.2 ‹ExposureCoherent _› A.2 B.2)
+  | contra tail ih =>
+    cases source <;> cases v <;> simp only [TyArgs.Exposes] at A B <;> try contradiction
+    exact .contra (A.1.symm.trans B.1) (ih valid.2 ‹ExposureCoherent _› A.2 B.2)
+  | unused tail ih =>
+    cases source <;> cases v <;> simp only [TyArgs.Exposes] at A B <;> try contradiction
+    simp only [TyArgs.Valid] at valid
+    exact .unused (ih valid ‹ExposureCoherent _› A B)
+  | @inv p d as ld tail ih =>
+    cases source <;> cases v <;> simp only [TyArgs.Exposes] at A B <;> try contradiction
+    rename_i lo hi more q e bs rd r
+    have shared := same_exposed_invariant_slot lo p q hi d e valid.2.2.1 ld rd A.1 B.1
+    exact .inv shared.1 shared.2 (ih valid.2.2.2 r A.2 B.2)
+
+private def hiddenCovDecl : EnumDecl :=
+  ⟨[.covariant],[[.arrow (.param (0 : Fin 1)) .unit]]⟩
+
+private def covOne : Assignment 1 := bothViews .int .int
+private def covTwo : Assignment 1 := bothViews (.inter .int .bool) .int
+private def hiddenField : AnnotationTy (Fin 1) := .arrow (.param 0) .unit
+private def visibleCovType : MonoTy := .tycon 0 (.cov .int .nil)
+
+/-- With a covariance declaration that mentions its hidden view in the
+constructor payload, two coherent openings of the *same* scrutinee expose
+different payload types. The narrow one cannot be used at the other type. -/
+theorem covariance_hidden_view_not_determined :
+    Coherent covOne ∧ Coherent covTwo ∧
+    visibleCovType.Exposes (((hiddenCovDecl.result 0).toTy .producer).subst covOne) ∧
+    visibleCovType.Exposes (((hiddenCovDecl.result 0).toTy .producer).subst covTwo) ∧
+    ¬ Subtype ((hiddenField.toTy .producer).subst covTwo) ((hiddenField.toTy .producer).subst covOne) := by
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · intro j
+    change True ∧ True ∧ ∀ c, Guarantees c (.int : Demand) (.int : MonoTy)
+    exact ⟨trivial,trivial,by intro c n q h; cases n <;> cases q <;> exact h⟩
+  · intro j
+    change (True ∧ True) ∧ True ∧ ∀ c, Guarantees c (.inter .int .bool : Demand) (.int : MonoTy)
+    exact ⟨⟨trivial,trivial⟩,trivial,fun c n test h => Centers.inter_observes.mpr (.inl (by cases n <;> cases test <;> exact h))⟩
+  · change visibleCovType.Exposes visibleCovType
+    simp [visibleCovType,Ty.Exposes,Ty.Valid,TyArgs.Valid,TyArgs.Exposes]
+  · change visibleCovType.Exposes visibleCovType
+    simp [visibleCovType,Ty.Exposes,Ty.Valid,TyArgs.Valid,TyArgs.Exposes]
+  · intro sub
+    have a : Accepts CastTable.empty (.arrow .int .unit) (.arrow .int .unit) :=
+      (Ground.accepts_iff (.arrow .int .unit) (.arrow .int .unit)).mp (by decide)
+    have b := sub.2.2 CastTable.empty (.arrow .int .unit) a
+    have forbidden : Ground.accepts (.arrow (.inter .int .bool) .unit) (.arrow .int .unit) = false := by decide
+    have actual : Ground.accepts (.arrow (.inter .int .bool) .unit) (.arrow .int .unit) = true :=
+      (Ground.accepts_iff _ _).mpr b
+    rw [forbidden] at actual
+    contradiction
+
+#print axioms openings_agree
+#print axioms covariance_hidden_view_not_determined
+
+private def ModeAgreement {n : Nat} (x y : Assignment n) (mode : Variance) (j : Fin n) : Prop :=
+  match mode with
+  | .covariant => x .producer j = y .producer j
+  | .contravariant => x .demand j = y .demand j
+  | .invariant =>
+    (∀ c k test, Probe.holdsAt c k (x .producer j) test ↔ Probe.holdsAt c k (y .producer j) test) ∧
+    (∀ c k test, Probe.holdsAt c k (x .demand j) test ↔ Probe.holdsAt c k (y .demand j) test)
+  | .unused => True
+
+private def resultArgs {n : Nat} (mode : Fin n → Variance) (x : Assignment n) :
+    List (Fin n) → TyArgs Empty .producer
+  | [] => .nil
+  | j::tail =>
+    match mode j with
+    | .covariant => .cov (x .producer j) (resultArgs mode x tail)
+    | .contravariant => .contra (x .demand j) (resultArgs mode x tail)
+    | .invariant => .inv (x .producer j) (x .demand j) (resultArgs mode x tail)
+    | .unused => .unused (resultArgs mode x tail)
+
+private theorem argumentViews {n : Nat} (mode : Fin n → Variance) (x : Assignment n)
+    (indices : List (Fin n)) :
+    argView x .producer (indices.map fun i => (mode i,AnnotationTy.param i)) = resultArgs mode x indices := by
+  induction indices with
+  | nil => rfl
+  | cons j tail ih =>
+    have form : (j::tail).map (fun i => (mode i,AnnotationTy.param i)) =
+        (mode j,AnnotationTy.param j) :: tail.map (fun i => (mode i,AnnotationTy.param i)) := rfl
+    rw [form,resultArgs]
+    cases mode j
+    · exact congrArg (TyArgs.cov (x .producer j)) ih
+    · exact congrArg (TyArgs.contra (x .demand j)) ih
+    · exact congrArg (TyArgs.inv (x .producer j) (x .demand j)) ih
+    · exact congrArg TyArgs.unused ih
+
+private theorem exposure_coh {n : Nat} (mode : Fin n → Variance) (x : Assignment n)
+    (indices : List (Fin n)) (h : Coherent x) :
+    ExposureCoherent (resultArgs mode x indices) := by
+  induction indices with
+  | nil => exact .nil
+  | cons j tail ih =>
+    rw [resultArgs]
+    cases mode j
+    · exact .cov ih
+    · exact .contra ih
+    · exact .inv (h j).2.2 ih
+    · exact .unused ih
+
+private theorem openingAgreement_at {n : Nat} (mode : Fin n → Variance) (x y : Assignment n)
+    (indices : List (Fin n)) (h : OpeningAgreement (resultArgs mode x indices) (resultArgs mode y indices)) :
+    ∀ j ∈ indices, ModeAgreement x y (mode j) j := by
+  induction indices with
+  | nil => intro j no; cases no
+  | cons z more ih =>
+    cases q : mode z
+    · simp only [resultArgs,q] at h
+      cases h with | cov eq rest =>
+      intro j mem
+      rcases List.mem_cons.mp mem with rfl | other
+      · rw [q]
+        exact eq
+      · exact ih rest j other
+    · simp only [resultArgs,q] at h
+      cases h with | contra eq rest =>
+      intro j mem
+      rcases List.mem_cons.mp mem with rfl | other
+      · rw [q]
+        exact eq
+      · exact ih rest j other
+    · simp only [resultArgs,q] at h
+      cases h with | inv lo hi rest =>
+      intro j mem
+      rcases List.mem_cons.mp mem with rfl | other
+      · rw [q]
+        exact ⟨lo,hi⟩
+      · exact ih rest j other
+    · simp only [resultArgs,q] at h
+      cases h with | unused rest =>
+      intro j mem
+      rcases List.mem_cons.mp mem with rfl | other
+      · rw [q]; trivial
+      · exact ih rest j other
+
+private theorem result_exposure_spine (decl : EnumDecl) (family : Nat) (x : Assignment decl.modes.length) :
+    ((decl.result family).toTy .producer).subst x =
+      .tycon family (resultArgs decl.modes.get x (List.finRange decl.modes.length)) := by
+  change Ty.tycon family (argView x .producer (List.ofFn fun i => (decl.modes.get i,AnnotationTy.param i))) = _
+  apply congrArg (Ty.tycon family)
+  simpa only [List.finRange,List.map_ofFn,Function.comp_def] using
+    argumentViews decl.modes.get x (List.finRange decl.modes.length)
+
+/-- General exposed arguments of two arms at the same nominal scrutinee,
+with arbitrary declared variance and without declaration well-formedness
+premises. Hidden views are not identified. -/
+theorem declaration_openings_agree (decl : EnumDecl) (family : Nat)
+    (x y : Assignment decl.modes.length) (input : MonoTy)
+    (hx : Coherent x) (hy : Coherent y)
+    (A : input.Exposes (((decl.result family).toTy .producer).subst x))
+    (B : input.Exposes (((decl.result family).toTy .producer).subst y)) :
+    ∀ j, ModeAgreement x y (decl.modes.get j) j := by
+  rw [result_exposure_spine] at A B
+  let indices := List.finRange decl.modes.length
+  cases input <;> try exact (False.elim A.2)
+  case tycon f as =>
+    have args := openings_agree A.1 (exposure_coh decl.modes.get x indices hx)
+      (exposure_coh decl.modes.get y indices hy) A.2.2 B.2.2
+    exact fun j => openingAgreement_at decl.modes.get x y indices args j (List.mem_finRange j)
+
+private def deadLetBody : Expr := .app (.lit (.int 0)) (.lit (.bool true))
+private def deadValueLet : Expr := .letE (.lam deadLetBody) (.lit .unit)
+
+private theorem deadBody_untypable {E : List EnumDecl} {Γ : List Binding} (t : MonoTy) :
+    ¬ LocalTyping E Γ deadLetBody t := by
+  intro typed
+  obtain ⟨d,r,fn,_,_⟩ := invert_application typed (.lit (.int 0)) (.lit (.bool true)) rfl
+  have contra := litScoped_below (.int 0) fn rfl
+  have yes : Accepts CastTable.empty (.arrow d r) (.arrow .never .any) :=
+    ⟨contra.2.1,⟨trivial,trivial⟩,Ground.arrow_backward d r .never .any
+      (Ground.type_never CastTable.empty d) (fun c => Ground.type_any c r) CastTable.empty⟩
+  have no : Ground.accepts (.int : MonoTy) (.arrow .never .any) = false := by decide
+  have bad := (Ground.accepts_iff _ _).mpr (contra.2.2 CastTable.empty _ yes)
+  change Ground.accepts (.int : MonoTy) (.arrow .never .any) = true at bad
+  rw [no] at bad
+  contradiction
+
+/-- The emitter can still emit this resolved term, but cannot turn the
+unused, ill-typed value RHS into an inhabited scheme. -/
+theorem unused_value_gate_is_real (env : Env) (s : Scheme)
+    (emits : emitLexical env deadValueLet = some s) : ¬ ∃ u, s.Instance u := by
+  rintro ⟨u,inst⟩
+  have proof := (emitLexical_exact env deadValueLet s emits u).mpr ⟨u,inst,subRefl u inst.1⟩
+  have gate := ((value_let_iff (E := env.enums) (Γ := env.locals.map Binding.signature)
+    (r := .lam deadLetBody) (b := .lit .unit) (t := u) rfl).mp proof).1
+  obtain ⟨t,body⟩ := gate
+  obtain ⟨d,r,vd,h,weak⟩ := LambdaReads.lambda_base body deadLetBody rfl
+  exact deadBody_untypable r h
+
+#print axioms declaration_openings_agree
+#print axioms unused_value_gate_is_real
+
+private theorem exposed_spine_normal {source normal : TyArgs Empty .producer}
+    (valid : source.Valid) (coh : ExposureCoherent normal) (shown : source.Exposes normal) :
+    DeferredCase.SameSlots source normal ∧ normal.Valid := by
+  induction coh generalizing source with
+  | nil =>
+    cases source <;> simp only [TyArgs.Exposes] at shown <;> try contradiction
+    exact ⟨⟨rfl,fun _ _ _ _ => Iff.rfl⟩,trivial⟩
+  | cov c ih =>
+    cases source <;> simp only [TyArgs.Exposes] at shown <;> try contradiction
+    obtain ⟨head,rest⟩ := shown
+    cases head
+    obtain ⟨agree,safe⟩ := ih valid.2 rest
+    exact ⟨DeferredCase.sameSlots_cov (fun _ _ _ => Iff.rfl) agree,valid.1,safe⟩
+  | contra c ih =>
+    cases source <;> simp only [TyArgs.Exposes] at shown <;> try contradiction
+    obtain ⟨head,rest⟩ := shown
+    cases head
+    obtain ⟨agree,safe⟩ := ih valid.2 rest
+    exact ⟨DeferredCase.sameSlots_contra (fun _ _ _ => Iff.rfl) agree,valid.1,safe⟩
+  | unused c ih =>
+    cases source <;> simp only [TyArgs.Exposes] at shown <;> try contradiction
+    simp only [TyArgs.Valid] at valid
+    obtain ⟨agree,safe⟩ := ih valid shown
+    exact ⟨DeferredCase.sameSlots_unused agree,safe⟩
+  | @inv p d tail back c ih =>
+    cases source <;> simp only [TyArgs.Exposes] at shown <;> try contradiction
+    rename_i lo hi more
+    have rel := DeferredCase.exposed_center_observations lo p hi d valid.2.2.1 back shown.1
+    obtain ⟨agree,safe⟩ := ih valid.2.2.2 shown.2
+    have lp : p.Valid := by
+      rcases shown.1 with ⟨eq,_⟩ | ⟨lo',hi',eq,_⟩
+      · exact eq ▸ valid.1
+      · have hv := valid.1
+        rw [eq] at hv
+        exact hv.2
+    have hd : d.Valid := by
+      rcases shown.1 with ⟨_,eq⟩ | ⟨lo',hi',_,eq⟩
+      · exact eq ▸ valid.2.1
+      · have hv := valid.2.1
+        rw [eq] at hv
+        exact hv.2
+    exact ⟨DeferredCase.sameSlots_inv (fun c n q => (rel c n q).1)
+      (fun c n q => (rel c n q).2.1) agree,lp,hd,fun c n q h => (rel c n q).2.2.mpr h,safe⟩
+
+private theorem sub_of_sameObs {a b : MonoTy} (av : a.Valid) (bv : b.Valid)
+    (eq : DeferredCase.SameObservations a b) : Subtype a b :=
+  ⟨av,bv,fun c _ h => ⟨av,h.2.1,fun n q test => (eq c n q).mpr (h.2.2 n q test)⟩⟩
+
+/-- The declared type with no extra endpoint syntax has the same
+observations as its actual exposing scrutinee, in all cast tables.
+This step does not equate interval overlap with exposure. -/
+theorem remove_exposed_interval_wrappers (decl : EnumDecl) (family : Nat)
+    (x : Assignment decl.modes.length) (input : MonoTy)
+    (hx : Coherent x)
+    (A : input.Exposes (((decl.result family).toTy .producer).subst x)) :
+    let normal := ((decl.result family).toTy .producer).subst x
+    Subtype input normal ∧ Subtype normal input := by
+  rw [result_exposure_spine] at A ⊢
+  let a := resultArgs decl.modes.get x (List.finRange decl.modes.length)
+  cases input <;> try exact (False.elim A.2)
+  case tycon f as =>
+    obtain ⟨iv,same,view⟩ := A
+    subst f
+    obtain ⟨slots,v⟩ := exposed_spine_normal iv (exposure_coh _ x _ hx) view
+    have obs := DeferredCase.sameObservations_nominal family slots
+    exact ⟨sub_of_sameObs iv v obs,sub_of_sameObs v iv (fun c n q => (obs c n q).symm)⟩
+
+#print axioms remove_exposed_interval_wrappers
+
+private def RegistryCentres {n : Nat} (modes : Fin n → Variance) (ref own : Assignment n) :
+    Assignment n :=
+  fun p j => match modes j with
+    | .invariant => ref p j
+    | _ => own p j
+
+private theorem centres_coherent {n : Nat} (modes : Fin n → Variance) (ref own : Assignment n)
+    (r : Coherent ref) (o : Coherent own) : Coherent (RegistryCentres modes ref own) := by
+  intro j
+  cases q : modes j <;> simp only [RegistryCentres,q] <;> first | exact r j | exact o j
+
+private theorem centres_keep_observations {n : Nat} (modes : Fin n → Variance) (ref own : Assignment n)
+    (good : ∀ j, ModeAgreement ref own (modes j) j) (p : Polarity) (j : Fin n) :
+    DeferredCase.SameObservations (RegistryCentres modes ref own p j) (own p j) := by
+  have g := good j
+  cases q : modes j
+  · simp only [RegistryCentres,q]; exact fun _ _ _ => Iff.rfl
+  · simp only [RegistryCentres,q]; exact fun _ _ _ => Iff.rfl
+  · simp only [RegistryCentres,q]
+    rw [q] at g
+    cases p
+    · exact g.1
+    · exact g.2
+  · simp only [RegistryCentres,q]; exact fun _ _ _ => Iff.rfl
+
+private theorem centres_give_same_result {n : Nat} (modes : Fin n → Variance) (ref own : Assignment n)
+    (good : ∀ j, ModeAgreement ref own (modes j) j) (indices : List (Fin n)) :
+    resultArgs modes (RegistryCentres modes ref own) indices = resultArgs modes ref indices := by
+  induction indices with
+  | nil => rfl
+  | cons j js ih =>
+    have g := good j
+    cases q : modes j
+    · simp only [resultArgs,q,RegistryCentres,ih]
+      rw [q] at g
+      exact congrArg (fun t => TyArgs.cov t (resultArgs modes ref js)) g.symm
+    · simp only [resultArgs,q,RegistryCentres,ih]
+      rw [q] at g
+      exact congrArg (fun t => TyArgs.contra t (resultArgs modes ref js)) g.symm
+    · simp only [resultArgs,q,RegistryCentres,ih]
+    · simp only [resultArgs,q,ih]
+
+private theorem substituted_valid_if_same_observations {n : Nat} (old new : Assignment n)
+    (good : Coherent new) (eq : ∀ p j, DeferredCase.SameObservations (old p j) (new p j))
+    {p : Polarity} (type : Ty (Fin n) p) :
+    (type.subst old).Valid → (type.subst new).Valid := by
+  apply Ty.rec (t := type)
+    (motive_1 := fun _ ty => (ty.subst old).Valid → (ty.subst new).Valid)
+    (motive_2 := fun _ as => (as.subst old).Valid → (as.subst new).Valid)
+    (motive_3 := fun _ fs => (fs.subst old).Valid → (fs.subst new).Valid)
+  case param =>
+    intro pol j _
+    cases pol
+    · exact (good j).2.1
+    · exact (good j).1
+  case arrow => intro _ d r id' ir h; exact ⟨id' h.1,ir h.2⟩
+  case union => intro a b ia ib h; exact ⟨ia h.1,ib h.2⟩
+  case inter => intro a b ia ib h; exact ⟨ia h.1,ib h.2⟩
+  case record => intro _ r ih; exact ih
+  case tycon => intro _ f as ih; exact ih
+  case cov => intro _ a tail ia it h; exact ⟨ia h.1,it h.2⟩
+  case contra => intro _ a tail ia it h; exact ⟨ia h.1,it h.2⟩
+  case unused => intro _ tail ih; exact ih
+  case inv =>
+    intro _ lo hi tail il ih it valid
+    have left := DeferredCase.subst_preserves_observation_agreement old new eq lo
+    have right := DeferredCase.subst_preserves_observation_agreement old new eq hi
+    exact ⟨il valid.1,ih valid.2.1,
+      (fun c n test h => (left c n test).mp (valid.2.2.1 c n test ((right c n test).mpr h))),
+      it valid.2.2.2⟩
+  case cons => intro _ k a tail ia it h; exact ⟨ia h.1,it h.2⟩
+  all_goals intros; exact True.intro
+
+private theorem exposures_reflexive {a : TyArgs Empty .producer} (h : ExposureCoherent a) :
+    a.Exposes a := by
+  induction h with
+  | nil => simp only [TyArgs.Exposes]
+  | cov c ih => simp only [TyArgs.Exposes,true_and]; exact ih
+  | contra c ih => simp only [TyArgs.Exposes,true_and]; exact ih
+  | unused c ih => simpa only [TyArgs.Exposes] using ih
+  | inv d c ih =>
+    simp only [TyArgs.Exposes]
+    exact ⟨.inl ⟨trivial,trivial⟩,ih⟩
+
+private theorem result_exposes_itself (decl : EnumDecl) (f : Nat) (x : Assignment decl.modes.length)
+    (hx : Coherent x) (v : (((decl.result f).toTy .producer).subst x).Valid) :
+    (((decl.result f).toTy .producer).subst x).Exposes (((decl.result f).toTy .producer).subst x) := by
+  rw [result_exposure_spine] at v ⊢
+  exact ⟨v,rfl,exposures_reflexive (exposure_coh _ x _ hx)⟩
+
+private theorem exposed_family_unique {input : MonoTy} (a b : EnumDecl)
+    (f g : Nat) (x : Assignment a.modes.length) (y : Assignment b.modes.length)
+    (A : input.Exposes (((a.result f).toTy .producer).subst x))
+    (B : input.Exposes (((b.result g).toTy .producer).subst y)) : f = g := by
+  rw [result_exposure_spine] at A B
+  cases input <;> try exact (False.elim A.2)
+  exact A.2.1.symm.trans B.2.1
+
+private def plainInput (decl : EnumDecl) (f : Nat) (x : Assignment decl.modes.length) : MonoTy :=
+  ((decl.result f).toTy .producer).subst x
+
+private theorem normalize_matching_arms (E : List EnumDecl) (Γ : List Binding) (decl : EnumDecl)
+    (family : Nat) (x : Assignment decl.modes.length) (input : MonoTy) (out : MonoTy)
+    (haveDecl : E[family]? = some decl) (hx : Coherent x) (A : input.Exposes (plainInput decl family x))
+    (arms : List (Pattern × Expr)) (typed : ArmsTyping E Γ input arms out) :
+    ArmsTyping E Γ (plainInput decl family x) arms out := by
+  cases arms with
+  | nil => exact .nil
+  | cons arm rest =>
+    obtain ⟨p,b⟩ := arm
+    cases typed
+    case cons binds body tail =>
+      have next := normalize_matching_arms E Γ decl family x input out haveDecl hx A rest tail
+      have exactType := remove_exposed_interval_wrappers decl family x input hx A
+      rename_i locals
+      cases p with
+      | wildcard =>
+        change locals = [] at binds
+        subst locals
+        exact .cons rfl body next
+      | bind =>
+        change locals = [input] at binds
+        subst locals
+        have trace := transport_context body _ (.cons (.strengthen exactType.2) (lift_context_refl Γ))
+        exact .cons rfl trace next
+      | ctor f tag arity =>
+        change ∃ dec : EnumDecl, E[f]? = some dec ∧
+          ∃ args, dec.constructors[tag]? = some args ∧ args.length = arity ∧
+            ∃ own : Assignment dec.modes.length, Coherent own ∧ input.Exposes (plainInput dec f own) ∧
+              locals = args.map (fun a => (a.toTy .producer).subst own) ∧ ∀ t ∈ locals, t.Valid at binds
+        obtain ⟨dec,found,args,atTag,count,own,coh,B,localsEq,oldValid⟩ := binds
+        have name : f = family := exposed_family_unique dec decl f family own x B A
+        subst f
+        have same : dec = decl := Option.some.inj (found.symm.trans haveDecl)
+        subst dec
+        let new := RegistryCentres decl.modes.get x own
+        have agree := declaration_openings_agree decl family x own input hx coh A B
+        have cn : Coherent new := centres_coherent decl.modes.get x own hx coh
+        have obs (p : Polarity) (i : Fin decl.modes.length) :
+            DeferredCase.SameObservations (new p i) (own p i) :=
+          centres_keep_observations decl.modes.get x own agree p i
+        have eq : plainInput decl family new = plainInput decl family x := by
+          unfold plainInput
+          rw [result_exposure_spine,result_exposure_spine]
+          exact congrArg (Ty.tycon family) (centres_give_same_result decl.modes.get x own agree _)
+        let before := fun a : AnnotationTy (Fin decl.modes.length) => (a.toTy .producer).subst own
+        let after := fun a : AnnotationTy (Fin decl.modes.length) => (a.toTy .producer).subst new
+        have sub (a : AnnotationTy (Fin decl.modes.length)) (h : a ∈ args) :
+            Subtype (after a) (before a) := by
+          have oldOk : (before a).Valid :=
+            oldValid _ (by rw [localsEq]; exact List.mem_map_of_mem h)
+          have newOk := substituted_valid_if_same_observations own new cn
+            (fun p j c n q => (obs p j c n q).symm) (a.toTy .producer) oldOk
+          exact sub_of_sameObs newOk oldOk
+            (DeferredCase.subst_preserves_observation_agreement new own obs (a.toTy .producer))
+        have opens : (plainInput decl family x).Exposes (plainInput decl family new) := by
+          rw [eq]
+          exact result_exposes_itself decl family x hx exactType.1.2.1
+        have proof : LocalTyping E (List.map (fun a => Binding.mono (before a)) args ++ Γ) b out := by
+          simpa only [localsEq,List.map_map,Function.comp_def,before] using body
+        refine .cons (locals := args.map after) ?_ ?_ next
+        · change ∃ dec : EnumDecl, E[family]? = some dec ∧
+            ∃ params, dec.constructors[tag]? = some params ∧ params.length = arity ∧
+              ∃ y : Assignment dec.modes.length, Coherent y ∧
+                (plainInput decl family x).Exposes (plainInput dec family y) ∧
+                List.map after args = params.map (fun a => (a.toTy .producer).subst y) ∧
+                ∀ t ∈ args.map after, t.Valid
+          refine ⟨decl,haveDecl,args,atTag,count,new,cn,opens,rfl,?_⟩
+          intro t member
+          obtain ⟨a,ha,rfl⟩ := List.mem_map.mp member
+          exact (sub a ha).1
+        · simpa only [List.map_map,Function.comp_def] using transport_context proof _ (lift_mono_payloads args before after sub Γ)
+termination_by structural arms
+
+/-- A case's existing nominal scrutinee can be normalized to its plain
+declared type, and all constructor payloads can be interpreted in that type.
+Only invariant views are replaced in an arm's assignment. Its hidden
+views at covariance, contravariance and unused slots are retained. -/
+theorem normalize_case_opening (E : List EnumDecl) (Γ : List Binding) (decl : EnumDecl)
+    (family : Nat) (x : Assignment decl.modes.length) (input : MonoTy) (out : MonoTy)
+    (haveDecl : E[family]? = some decl) (hx : Coherent x)
+    (A : input.Exposes (plainInput decl family x))
+    (src : Expr) (arms : List (Pattern × Expr))
+    (source : LocalTyping E Γ src input) (branches : ArmsTyping E Γ input arms out) :
+    LocalTyping E Γ src (plainInput decl family x) ∧
+      ArmsTyping E Γ (plainInput decl family x) arms out :=
+  ⟨.subsume source (remove_exposed_interval_wrappers decl family x input hx A).1,
+    normalize_matching_arms E Γ decl family x input out haveDecl hx A arms branches⟩
+
+#print axioms normalize_case_opening
+
+private theorem normalize_case_coverage (E : List EnumDecl) (decl : EnumDecl) (family : Nat)
+    (x : Assignment decl.modes.length) (input : MonoTy) (hx : Coherent x)
+    (A : input.Exposes (plainInput decl family x)) (arms : List (Pattern × Expr))
+    (cov : CaseCovered E input arms) :
+    CaseCovered E (plainInput decl family x) arms := by
+  rcases cov with default | ⟨named,found,args,shape,declared,modes,tags⟩
+  · exact Or.inl default
+  · subst input
+    unfold plainInput at A ⊢
+    rw [result_exposure_spine] at A ⊢
+    obtain ⟨valid,head,atArgs⟩ := A
+    cases head
+    have same := (exposed_spine_normal valid (exposure_coh _ x _ hx) atArgs).1.1
+    exact Or.inr ⟨_,found,_,rfl,declared,same.symm.trans modes,tags⟩
+
+/-- In the normalized case judgment, no branch needs the written widening
+around an exposed invariant center. Coverage, source syntax and the precise
+type of the result are all unchanged. -/
+theorem case_opening_normal_form (E : List EnumDecl) (Γ : List Binding) (decl : EnumDecl)
+    (family : Nat) (x : Assignment decl.modes.length) (input : MonoTy) (out : MonoTy)
+    (lookup : E[family]? = some decl) (hx : Coherent x)
+    (exposure : input.Exposes (plainInput decl family x))
+    (src : Expr) (arms : List (Pattern × Expr))
+    (source : LocalTyping E Γ src input) (branches : ArmsTyping E Γ input arms out)
+    (nonempty : arms ≠ []) (covered : CaseCovered E input arms) :
+    ∃ normalized : MonoTy, normalized = plainInput decl family x ∧
+      LocalTyping E Γ src normalized ∧ CaseCovered E normalized arms ∧
+      ArmsTyping E Γ normalized arms out ∧ LocalTyping E Γ (.caseE src arms) out := by
+  have typed := normalize_case_opening E Γ decl family x input out lookup hx exposure src arms source branches
+  have shape := normalize_case_coverage E decl family x input hx exposure arms covered
+  exact ⟨_,rfl,typed.1,shape,typed.2,(case_typing_iff _ _ _).mpr ⟨_,typed.1,nonempty,shape,typed.2⟩⟩
+
+#print axioms case_opening_normal_form
+
+
 end Compositional
 
 end Yulang.Goal.Impl
