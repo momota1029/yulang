@@ -17698,150 +17698,6 @@ theorem eliminate_flat_open_subtype_frontier {n : Nat} (i : Fin n) (f : Frontier
   · simp [Frontier.project,right]
 
 
-/-- At the common top assignment every incoming row to a selected
-producer or demand slot holds, even if the source mentions that slot. -/
-private def topSink {n : Nat} (active : List (Fin n)) : Bound (Fin n) → Bool
-  | .subtype _ (.param i) | .accepts _ (.param i) => active.contains i
-  | _ => false
-
-private def topFrontierStep {n : Nat} (rows : List (Bound (Fin n))) (active : List (Fin n)) :
-    List (Fin n) :=
-  active.filter (fun i => rows.all (fun r => topSink active r || antitoneBound i r))
-
-private def topFrontier {n : Nat} (rows : List (Bound (Fin n))) : Nat → List (Fin n) → List (Fin n)
-  | 0,active => active
-  | step+1,active =>
-    let next := topFrontierStep rows active
-    if next.length = active.length then active else topFrontier rows step next
-
-/-- The scan stops only at a fixed point: every change removes at least
-one slot, so the input number of slots is a sufficient bound. -/
-private theorem top_frontier_safe {n : Nat} (rows : List (Bound (Fin n))) (fuel : Nat)
-    (active : List (Fin n)) (enough : active.length ≤ fuel) :
-    let picked := topFrontier rows fuel active
-    ∀ i ∈ picked, ∀ r ∈ rows, topSink picked r = false → antitoneBound i r = true := by
-  induction fuel generalizing active with
-  | zero =>
-    cases active with
-    | nil => simp [topFrontier]
-    | cons _ _ => simp at enough
-  | succ fuel ih =>
-    let next := topFrontierStep rows active
-    have sizeOK : next.length ≤ active.length := List.length_filter_le _ _
-    by_cases same : next.length = active.length
-    · have valid := List.length_filter_eq_length_iff.mp same
-      change ∀ i ∈ (if next.length = active.length then active else topFrontier rows fuel next),
-        ∀ r ∈ rows, topSink (if next.length = active.length then active else topFrontier rows fuel next) r = false →
-          antitoneBound i r = true
-      simp only [same,ite_true]
-      intro i used r mem no
-      exact (Bool.or_eq_true_iff.mp (List.all_eq_true.mp (valid i used) r mem)).resolve_left
-        (fun yes => Bool.false_ne_true (no.symm.trans yes))
-    · have less : next.length ≤ fuel := by omega
-      simpa only [topFrontier,show ¬ (topFrontierStep rows active).length = active.length from same,ite_false]
-        using ih next less
-
-private def fitTopBlock {n : Nat} : List (Fin n) → Assignment n → Assignment n
-  | [],a => a
-  | i::more,a => fitSlot (fitTopBlock more a) i .any .any
-
-private theorem top_coherent : ObsCoherent .any .any :=
-  fun c k q held => (AnnotationViews.holds_eq c k .any q).mpr held
-
-private theorem fit_top_block_compatible {n : Nat} (active : List (Fin n)) (a : Assignment n)
-    (good : Intro.Compatible a) : Intro.Compatible (fitTopBlock active a) := by
-  induction active with
-  | nil => exact good
-  | cons i rest ih => exact fit_slot_good _ _ _ _ ih top_coherent
-
-private theorem fit_top_block_inside {n : Nat} (active : List (Fin n)) (a : Assignment n)
-    (v : Polarity) (i : Fin n) (used : i ∈ active) : fitTopBlock active a v i = .any := by
-  induction active with
-  | nil => simp at used
-  | cons j rest ih =>
-    by_cases same : i=j
-    · subst j
-      cases v <;> simp [fitTopBlock,fitSlot]
-    · have later := (List.mem_cons.mp used).resolve_left same
-      simp [fitTopBlock,fitSlot,same,ih later]
-
-private theorem top_sink_holds {n : Nat} (active : List (Fin n)) (a : Assignment n)
-    (r : Bound (Fin n)) (just : topSink active r = true) :
-    Apply.Holds (fitTopBlock active a) r := by
-  cases r with
-  | subtype p q =>
-    cases q <;> simp [topSink] at just
-    rename_i i
-    change Subtype (p.subst (fitTopBlock active a)) (fitTopBlock active a .producer i)
-    rw [fit_top_block_inside active a .producer i just]
-    exact FunctionOrder.subtype_of_probes (any_included _)
-  | accepts p q =>
-    cases q <;> simp [topSink] at just
-    rename_i i
-    change Accepts CastTable.empty (p.subst (fitTopBlock active a)) (fitTopBlock active a .demand i)
-    rw [fit_top_block_inside active a .demand i just]
-    exact FunctionOrder.acceptsAny _ _
-
-private theorem retreat_top_block {n : Nat} (active : List (Fin n)) (a : Assignment n)
-    (r : Bound (Fin n)) (safe : ∀ i ∈ active, antitoneBound i r = true)
-    (valid : Apply.Holds a r) : Apply.Holds (fitTopBlock active a) r := by
-  induction active with
-  | nil => exact valid
-  | cons i rest ih =>
-    exact retreat_antitone_bound _ _ _ _ (any_included _) (any_included _) r
-      (safe i List.mem_cons_self) (ih (fun j used => safe j (List.mem_cons_of_mem _ used)))
-
-private def replaceTopBlock {n : Nat} : List (Fin n) → Bound (Fin n) → Bound (Fin n)
-  | [],row => row
-  | i::rest,row => replaceTopBlock rest (fixedBound i .any .any row)
-
-private theorem replace_top_block_holds {n : Nat} (active : List (Fin n)) (a : Assignment n)
-    (row : Bound (Fin n)) :
-    Apply.Holds a (replaceTopBlock active row) ↔ Apply.Holds (fitTopBlock active a) row := by
-  induction active generalizing row with
-  | nil => rfl
-  | cons i rest ih =>
-    exact (ih (fixedBound i .any .any row)).trans (fixed_bound_holds _ _ _ _ _)
-
-private def topBlockRows {n : Nat} (active : List (Fin n)) (rows : List (Bound (Fin n))) :
-    List (Bound (Fin n)) :=
-  (rows.filter (fun r => !topSink active r)).map (replaceTopBlock active)
-
-private theorem top_block_rows_exact {n : Nat} (active : List (Fin n)) (rows : List (Bound (Fin n)))
-    (safe : ∀ i ∈ active, ∀ r ∈ rows, topSink active r = false → antitoneBound i r = true) :
-    RowsSatisfiable (topBlockRows active rows) ↔ RowsSatisfiable rows := by
-  constructor
-  · rintro ⟨a,good,model⟩
-    refine ⟨fitTopBlock active a,fit_top_block_compatible _ _ good,?_⟩
-    intro r used
-    cases t : topSink active r with
-    | true => exact top_sink_holds active a r t
-    | false =>
-      have kept : r ∈ rows.filter (fun b => !topSink active b) :=
-        List.mem_filter.mpr ⟨used,by simp [t]⟩
-      exact (replace_top_block_holds active a r).mp (model _ (List.mem_map_of_mem kept))
-  · rintro ⟨a,good,model⟩
-    refine ⟨a,good,?_⟩
-    intro r used
-    obtain ⟨original,retained,rfl⟩ := List.mem_map.mp used
-    obtain ⟨there,notSink⟩ := List.mem_filter.mp retained
-    apply (replace_top_block_holds active a original).mpr
-    exact retreat_top_block active a original (fun i mem => safe i mem original there
-      (by simpa only [Bool.not_eq_true'] using notSink)) (model original there)
-
-/-- Remove a whole simultaneous top frontier, not one greedy variable
-at a time. An arrow on the left may mention other selected slots. -/
-def removeTopBlock (s : Scheme) : Scheme :=
-  let active := topFrontier s.bounds s.parameters (List.finRange s.parameters)
-  ⟨s.parameters,topBlockRows active s.bounds,s.body⟩
-
-theorem remove_top_block_exact (s : Scheme) :
-    (∃ t, (removeTopBlock s).Instance t) ↔ ∃ t, s.Instance t := by
-  apply (rows_satisfiable_exact _).symm.trans
-  apply Iff.trans _ (rows_satisfiable_exact s)
-  apply top_block_rows_exact
-  exact top_frontier_safe s.bounds s.parameters (List.finRange s.parameters) (by simp)
-
 end SignedCut
 
 namespace SignedCut
@@ -18109,34 +17965,10 @@ theorem finish_ignored_results_exact (s : Scheme) :
               (exists_congr (drop_bottom_sources_instances s)))))
     · rfl
 
-private def finishTopBlock (s : Scheme) : Scheme :=
-  if (readOutputNetwork s).isSome then s
-  else
-    let shortened := SignedCut.removeTopBlock s
-    if s.bounds.length ≤ shortened.bounds.length then s
-    else
-      let reduced := factorClosedOrigins (SignedCut.prepare (GraphStructural.view shortened))
-      if (readOutputNetwork reduced).isSome then reduced else s
-
-private theorem finish_top_block_exact (s : Scheme) :
-    (∃ t, (finishTopBlock s).Instance t) ↔ ∃ t, s.Instance t := by
-  unfold finishTopBlock
-  split
-  · rfl
-  · dsimp only
-    split
-    · rfl
-    · split
-      · exact (exists_congr (factor_closed_origins_exact _)).trans
-          ((SignedCut.prepare_exists_exact _).trans
-            ((exists_congr (GraphStructural.same_instances _)).trans
-              (SignedCut.remove_top_block_exact s)))
-      · rfl
-
 private def finishPreparedOutput (s : Scheme) : Scheme :=
   let base := factorClosedOrigins s
   if (readOutputNetwork base).isSome then base
-  else finishTopBlock (finishIgnoredResults (finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s))))
+  else finishIgnoredResults (finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s)))
 
 private theorem finish_prepared_output_exact (s : Scheme) :
     (∃ t, (finishPreparedOutput s).Instance t) ↔ ∃ t, s.Instance t := by
@@ -18144,11 +17976,10 @@ private theorem finish_prepared_output_exact (s : Scheme) :
   dsimp only
   split
   · exact exists_congr (factor_closed_origins_exact _)
-  · exact (finish_top_block_exact _).trans
-      ((finish_ignored_results_exact _).trans
-        ((finish_bottom_sources_exact _).trans
-          ((exists_congr (factor_closed_origins_exact _)).trans
-            (SignedCut.finish_retained_flat_exact s))))
+  · exact (finish_ignored_results_exact _).trans
+      ((finish_bottom_sources_exact _).trans
+        ((exists_congr (factor_closed_origins_exact _)).trans
+          (SignedCut.finish_retained_flat_exact s)))
 
 private theorem finish_prepared_output_keeps_readable (s : Scheme)
     (h : (readOutputNetwork (factorClosedOrigins s)).isSome = true) :
