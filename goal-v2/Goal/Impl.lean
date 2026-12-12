@@ -3956,177 +3956,259 @@ private theorem case_from_coverage {env : Env} {source : Expr} {input output : M
         all_goals contradiction
 
 /-!
-A case can return a symbolic payload without guessing the shared
-invariant point. Its declaration parameters map into the *original*
-scheme telescope, and its rows remain in that same telescope.
+The case-local telescope embeds into (rather than replacing) the source
+scheme. A formal can either be a shared source name or a fixed
+closed annotation. A single case can use both kinds of invariant slots.
 -/
 
-private def paramSpine {n : Nat} (p : Polarity) : List (Fin n) → TyArgs (Fin n) p
-  | [] => .nil
-  | i :: more => .inv (.param i) (.param i) (paramSpine p more)
+private inductive SymbolicSlot (n : Nat) where
+  | name (i : Fin n)
+  | fixed (a : ClosedCaseTy)
 
-private theorem paramSpine_subst {n : Nat} (p : Polarity) (x : Assignment n) (names : List (Fin n)) :
-    (paramSpine p names).subst x = indexedSpine p x names := by
-  induction names with
+private def SymbolicSlot.view {n : Nat} : SymbolicSlot n → (p : Polarity) → Ty (Fin n) p
+  | .name i, _ => .param i
+  | .fixed a, p => reopenGround ((a.toTy p).subst (Ground.anyAssignment 0))
+
+private abbrev SymbolicSlot.at {n : Nat} (slot : SymbolicSlot n) (x : Assignment n)
+    (p : Polarity) : Ty Empty p := (slot.view p).subst x
+
+private theorem SymbolicSlot.coherent_at {n : Nat} (slot : SymbolicSlot n)
+    (x : Assignment n) (h : Coherent x) :
+    (slot.at x .demand).Valid ∧ (slot.at x .producer).Valid ∧
+      ∀ c, Guarantees c (slot.at x .demand) (slot.at x .producer) := by
+  cases slot with
+  | name i => exact h i
+  | fixed a =>
+    obtain ⟨vp,vd,two⟩ := Ground.closed_annotation_mirrored a
+    change ((reopenGround ((a.toTy .demand).subst (Ground.anyAssignment 0))).subst x).Valid ∧
+      ((reopenGround ((a.toTy .producer).subst (Ground.anyAssignment 0))).subst x).Valid ∧ _
+    simp only [SymbolicSlot.at,SymbolicSlot.view,reopenGround_subst]
+    exact ⟨vd,vp,fun c n q => (two c n q).mp⟩
+
+private def rawSlotSpine {n : Nat} (p : Polarity) : List (SymbolicSlot n) → TyArgs (Fin n) p
+  | [] => .nil
+  | head :: tail => .inv (head.view .producer) (head.view .demand) (rawSlotSpine p tail)
+
+private def resolvedSlotSpine {n : Nat} (p : Polarity) (x : Assignment n) :
+    List (SymbolicSlot n) → TyArgs Empty p
+  | [] => .nil
+  | head :: tail => .inv (head.at x .producer) (head.at x .demand) (resolvedSlotSpine p x tail)
+
+private theorem rawSlotSpine_subst {n : Nat} (p : Polarity) (x : Assignment n) (slots : List (SymbolicSlot n)) :
+    (rawSlotSpine p slots).subst x = resolvedSlotSpine p x slots := by
+  induction slots with
   | nil => rfl
-  | cons i rest ih =>
-    change TyArgs.inv _ _ ((paramSpine p rest).subst x) = _
+  | cons head tail ih =>
+    change TyArgs.inv _ _ ((rawSlotSpine p tail).subst x) = _
     rw [ih]
     rfl
 
-private def readParamSpine {n : Nat} {p : Polarity} : TyArgs (Fin n) p → Option (List (Fin n))
+private def readBareSymbolicSlot {n : Nat} : Ty (Fin n) .producer → Ty (Fin n) .demand → Option (SymbolicSlot n)
+  | .param i, .param j => if i = j then some (.name i) else none
+  | _, _ => none
+
+private def readRawSlot {n : Nat} (lo : Ty (Fin n) .producer) (hi : Ty (Fin n) .demand) :
+    Option (SymbolicSlot n) :=
+  (readBareSymbolicSlot lo hi).orElse (fun _ => (readGroundSlot lo hi).map SymbolicSlot.fixed)
+
+private theorem readGroundSlot_raw {n : Nat} (lo : Ty (Fin n) .producer) (hi : Ty (Fin n) .demand)
+    (a : ClosedCaseTy) (got : readGroundSlot lo hi = some a) :
+    lo = reopenGround (payloadType a) ∧ hi = reopenGround (negative (Ground.anyAssignment 0) a) := by
+  obtain ⟨chosen,_,proper⟩ := Option.bind_eq_some_iff.mp got
+  split at proper
+  · rename_i two
+    cases Option.some.inj proper
+    exact two
+  · contradiction
+
+private theorem readBareSymbolicSlot_eq {n : Nat} (lo : Ty (Fin n) .producer) (hi : Ty (Fin n) .demand)
+    (slot : SymbolicSlot n) (got : readBareSymbolicSlot lo hi = some slot) :
+    lo = slot.view .producer ∧ hi = slot.view .demand := by
+  cases lo <;> try contradiction
+  case param i =>
+    cases hi <;> try contradiction
+    case param j =>
+      change (if i = j then some (.name i) else none) = some slot at got
+      split at got
+      · rename_i eq
+        subst j
+        cases Option.some.inj got
+        exact ⟨rfl,rfl⟩
+      · contradiction
+
+private theorem readRawSlot_eq {n : Nat} (lo : Ty (Fin n) .producer) (hi : Ty (Fin n) .demand)
+    (slot : SymbolicSlot n) (got : readRawSlot lo hi = some slot) :
+    lo = slot.view .producer ∧ hi = slot.view .demand := by
+  cases bares : readBareSymbolicSlot lo hi with
+  | some named =>
+    have eq : named = slot := by simpa [readRawSlot,bares] using got
+    subst named
+    exact readBareSymbolicSlot_eq lo hi slot bares
+  | none =>
+    have selected : (readGroundSlot lo hi).map SymbolicSlot.fixed = some slot := by
+      simpa [readRawSlot,bares] using got
+    obtain ⟨a,read,eq⟩ := Option.map_eq_some_iff.mp selected
+    cases eq
+    exact readGroundSlot_raw lo hi a read
+
+private def readRawSpine {n : Nat} {p : Polarity} : TyArgs (Fin n) p → Option (List (SymbolicSlot n))
   | .nil => some []
-  | .inv (.param i) (.param j) tail =>
-    if i = j then (readParamSpine tail).map (i :: ·) else none
+  | .inv lo hi rest => do
+    let slot ← readRawSlot lo hi
+    let tail ← readRawSpine rest
+    some (slot :: tail)
   | _ => none
 termination_by structural args => args
 
-private theorem readParamSpine_eq {n : Nat} {p : Polarity} (args : TyArgs (Fin n) p) {names : List (Fin n)}
-    (got : readParamSpine args = some names) : args = paramSpine p names := by
+private theorem readRawSpine_eq {n : Nat} {p : Polarity} (args : TyArgs (Fin n) p)
+    {slots : List (SymbolicSlot n)} (read : readRawSpine args = some slots) :
+    args = rawSlotSpine p slots := by
   induction args using TyArgs.rec
-    (motive_1 := fun _ _ => True) (motive_3 := fun _ _ => True) generalizing names
+    (motive_1 := fun _ _ => True) (motive_3 := fun _ _ => True) generalizing slots
   all_goals try exact True.intro
   all_goals try contradiction
   case nil =>
-    cases Option.some.inj got
+    cases Option.some.inj read
     rfl
-  case inv lo hi tail _ _ ih =>
-    cases lo <;> try contradiction
-    case param i =>
-      cases hi <;> try contradiction
-      case param j =>
-        change (if i = j then (readParamSpine tail).map (i :: ·) else none) = some names at got
-        split at got
-        · rename_i same
-          subst j
-          obtain ⟨rest,ok,eq⟩ := Option.map_eq_some_iff.mp got
-          cases eq
-          change TyArgs.inv (.param i) (.param i) tail = TyArgs.inv (.param i) (.param i) (paramSpine _ rest)
-          rw [ih ok]
-        · contradiction
+  case inv lo hi rest _ _ ih =>
+    obtain ⟨slot,found,after⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨remaining,next,chosen⟩ := Option.bind_eq_some_iff.mp after
+    cases Option.some.inj chosen
+    obtain ⟨low,high⟩ := readRawSlot_eq lo hi slot found
+    change TyArgs.inv lo hi rest = TyArgs.inv (slot.view .producer) (slot.view .demand) (rawSlotSpine _ remaining)
+    rw [low,high,ih next]
 
 private structure SymbolicHead (s : Scheme) where
   family : Nat
-  names : List (Fin s.parameters)
-  nonempty : names ≠ []
-  source : s.body = .tycon family (paramSpine .producer names)
+  slots : List (SymbolicSlot s.parameters)
+  nonempty : slots ≠ []
+  source : s.body = .tycon family (rawSlotSpine .producer slots)
 
 private def readSymbolicHead (s : Scheme) : Option (SymbolicHead s) :=
   match h : s.body with
   | .tycon family args =>
-    match got : readParamSpine args with
+    match got : readRawSpine args with
     | none => none
-    | some names =>
-      if ne : names ≠ [] then some ⟨family,names,ne,h.trans (congrArg (Ty.tycon family) (readParamSpine_eq args got))⟩
+    | some slots =>
+      if ne : slots ≠ [] then some ⟨family,slots,ne,h.trans (congrArg (Ty.tycon family) (readRawSpine_eq args got))⟩
       else none
   | _ => none
 
 private def SymbolicHead.modes {s : Scheme} (h : SymbolicHead s) : List Variance :=
-  List.replicate h.names.length .invariant
+  List.replicate h.slots.length .invariant
 
-private def SymbolicHead.renameName {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
-    (modes : decl.modes = h.modes) (i : Fin decl.modes.length) : Fin s.parameters :=
-  h.names.get (i.cast (by rw [modes,SymbolicHead.modes,List.length_replicate]))
+private def SymbolicHead.slot {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) (i : Fin decl.modes.length) : SymbolicSlot s.parameters :=
+  h.slots.get (i.cast (by rw [modes,SymbolicHead.modes,List.length_replicate]))
 
 private abbrev SymbolicHead.assign {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
     (modes : decl.modes = h.modes) (x : Assignment s.parameters) : Assignment decl.modes.length :=
-  fun p i => x p (h.renameName decl modes i)
+  fun p i => (h.slot decl modes i).at x p
+
+private abbrev SymbolicHead.embed {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+    (modes : decl.modes = h.modes) : (p : Polarity) → Fin decl.modes.length → Ty (Fin s.parameters) p :=
+  fun p i => (h.slot decl modes i).view p
 
 private def SymbolicHead.keep {s : Scheme} (h : SymbolicHead s) : Bound (Fin s.parameters) :=
-  .accepts s.body (.tycon h.family (paramSpine .demand h.names))
+  .accepts s.body (.tycon h.family (rawSlotSpine .demand h.slots))
 
-private theorem finRange_renameName {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
+private theorem finRange_slots {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
     (modes : decl.modes = h.modes) :
-    (List.finRange decl.modes.length).map (h.renameName decl modes) = h.names := by
-  have len : decl.modes.length = h.names.length := by rw [modes,SymbolicHead.modes,List.length_replicate]
-  have castList (a b : Nat) (eq : a = b) (g : Fin b → Fin s.parameters) :
+    (List.finRange decl.modes.length).map (h.slot decl modes) = h.slots := by
+  have len : decl.modes.length = h.slots.length := by rw [modes,SymbolicHead.modes,List.length_replicate]
+  have castList (a b : Nat) (eq : a = b) (g : Fin b → SymbolicSlot s.parameters) :
       (List.ofFn fun i : Fin a => g (i.cast eq)) = List.ofFn g := by cases eq; rfl
   rw [List.finRange,List.map_ofFn]
-  change (List.ofFn fun i : Fin decl.modes.length => h.names.get (i.cast len)) = h.names
+  change (List.ofFn fun i : Fin decl.modes.length => h.slots.get (i.cast len)) = h.slots
   rw [castList _ _ len]
   exact List.ofFn_getElem
 
-private theorem indexedSpine_map {n m : Nat} (p : Polarity) (x : Assignment n) (f : Fin m → Fin n)
+private theorem indexedSpine_resolved {n m : Nat} (p : Polarity) (x : Assignment n) (f : Fin m → SymbolicSlot n)
     (names : List (Fin m)) :
-    indexedSpine p (fun q j => x q (f j)) names = indexedSpine p x (names.map f) := by
+    indexedSpine p (fun q j => (f j).at x q) names = resolvedSlotSpine p x (names.map f) := by
   induction names with
   | nil => rfl
   | cons i rest ih =>
-    change TyArgs.inv _ _ (indexedSpine p (fun q j => x q (f j)) rest) =
-      TyArgs.inv _ _ (indexedSpine p x (rest.map f))
+    change TyArgs.inv _ _ (indexedSpine p (fun q j => (f j).at x q) rest) =
+      TyArgs.inv _ _ (resolvedSlotSpine p x (rest.map f))
     rw [ih]
 
 private theorem symbolic_result {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
     (modes : decl.modes = h.modes) (x : Assignment s.parameters) (p : Polarity) :
     ((decl.result h.family).toTy p).subst (h.assign decl modes x) =
-      .tycon h.family (indexedSpine p x h.names) := by
+      .tycon h.family (resolvedSlotSpine p x h.slots) := by
   have all (i : Fin decl.modes.length) : decl.modes.get i = .invariant := by
     have member : decl.modes.get i ∈ h.modes :=
       Eq.mp (congrArg (fun ms => decl.modes.get i ∈ ms) modes) (decl.modes.get_mem i)
     exact (List.mem_replicate.mp member).2
   rw [result_all_invariant decl all]
-  change Ty.tycon h.family (indexedSpine p (fun q j => x q (h.renameName decl modes j))
+  change Ty.tycon h.family (indexedSpine p (fun q j => (h.slot decl modes j).at x q)
     (List.finRange decl.modes.length)) = _
-  rw [indexedSpine_map,finRange_renameName h decl modes]
+  rw [indexedSpine_resolved,finRange_slots h decl modes]
 
-private theorem symbolic_args_mirror {n : Nat} (x : Assignment n) (coh : Coherent x) (names : List (Fin n))
-    (valid : (indexedSpine .producer x names).Valid) :
-    ArgsMirrored (indexedSpine .producer x names) (indexedSpine .demand x names) := by
-  induction names with
+private theorem SymbolicSlot.mirror_at {n : Nat} (slot : SymbolicSlot n) (x : Assignment n)
+    (coh : Coherent x) (vp : (slot.at x .producer).Valid) (vd : (slot.at x .demand).Valid)
+    (forward : ∀ c, Guarantees c (slot.at x .producer) (slot.at x .demand)) :
+    Mirrored (slot.at x .producer) (slot.at x .demand) :=
+  ⟨vp,vd,fun c n q => ⟨(slot.coherent_at x coh).2.2 c n q,forward c n q⟩⟩
+
+private theorem symbolic_args_mirror {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (slots : List (SymbolicSlot n)) (valid : (resolvedSlotSpine .producer x slots).Valid) :
+    ArgsMirrored (resolvedSlotSpine .producer x slots) (resolvedSlotSpine .demand x slots) := by
+  induction slots with
   | nil =>
     refine ⟨trivial,trivial,rfl,?_⟩
     intro tab depth idx test
     cases depth <;> cases idx <;> cases test <;> rfl
-  | cons i rest ih =>
-    have read : Mirrored (x .producer i) (x .demand i) :=
-      ⟨valid.1,valid.2.1,fun tab n q => ⟨(coh i).2.2 tab n q,valid.2.2.1 tab n q⟩⟩
-    exact invMirrored read (ih valid.2.2.2)
+  | cons slot tail ih =>
+    exact invMirrored (slot.mirror_at x coh valid.1 valid.2.1 valid.2.2.1) (ih valid.2.2.2)
 
-private theorem symbolic_name_mirror {n : Nat} (x : Assignment n) (coh : Coherent x)
-    (names : List (Fin n)) (valid : (indexedSpine .producer x names).Valid) :
-    ∀ i ∈ names, Mirrored (x .producer i) (x .demand i) := by
-  induction names with
+private theorem symbolic_slot_mirror {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (slots : List (SymbolicSlot n)) (valid : (resolvedSlotSpine .producer x slots).Valid) :
+    ∀ slot ∈ slots, Mirrored (slot.at x .producer) (slot.at x .demand) := by
+  induction slots with
   | nil => simp
   | cons a rest ih =>
     intro i mem
     rcases List.mem_cons.mp mem with eq | remaining
     · subst i
-      exact ⟨valid.1,valid.2.1,fun tab n q => ⟨(coh a).2.2 tab n q,valid.2.2.1 tab n q⟩⟩
+      exact a.mirror_at x coh valid.1 valid.2.1 valid.2.2.1
     · exact ih valid.2.2.2 i remaining
 
 private theorem SymbolicHead.scoped_coherent {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
     (modes : decl.modes = h.modes) (x : Assignment s.parameters) (coh : Coherent x) :
-    Coherent (h.assign decl modes x) := fun j => coh (h.renameName decl modes j)
+    Coherent (h.assign decl modes x) := fun j => (h.slot decl modes j).coherent_at x coh
 
 private theorem SymbolicHead.scoped_mirror {s : Scheme} (h : SymbolicHead s) (decl : EnumDecl)
     (modes : decl.modes = h.modes) (x : Assignment s.parameters) (coh : Coherent x)
-    (valid : (indexedSpine .producer x h.names).Valid) :
+    (valid : (resolvedSlotSpine .producer x h.slots).Valid) :
     ∀ j, Mirrored (h.assign decl modes x .producer j) (h.assign decl modes x .demand j) := by
   intro j
-  exact symbolic_name_mirror x coh h.names valid _ (h.names.get_mem _)
+  exact symbolic_slot_mirror x coh h.slots valid _ (h.slots.get_mem _)
 
 private theorem SymbolicHead.src_view {s : Scheme} (h : SymbolicHead s) (x : Assignment s.parameters) :
-    s.body.subst x = .tycon h.family (indexedSpine .producer x h.names) := by
+    s.body.subst x = .tycon h.family (resolvedSlotSpine .producer x h.slots) := by
   rw [h.source]
-  change Ty.tycon h.family ((paramSpine .producer h.names).subst x) = _
-  rw [paramSpine_subst]
+  change Ty.tycon h.family ((rawSlotSpine .producer h.slots).subst x) = _
+  rw [rawSlotSpine_subst]
 
-/-- Replacing a scheme's output must not drop the old output's validity.
-A self-demand on a named invariant spine expresses precisely that
-old condition, without adding a new kind of solver row. -/
+/-- The new returned body may not itself mention the source enum. Its
+self-demand preserves precisely the old output's validity, for each
+shared assignment, even when its spine contains fixed points. -/
 private theorem SymbolicHead.keep_iff {s : Scheme} (h : SymbolicHead s) (x : Assignment s.parameters)
     (coh : Coherent x) : Centers.Holds x h.keep ↔ (s.body.subst x).Valid := by
   change Accepts CastTable.empty (s.body.subst x)
-      ((Ty.tycon h.family (paramSpine .demand h.names)).subst x) ↔ _
+      ((Ty.tycon h.family (rawSlotSpine .demand h.slots)).subst x) ↔ _
   rw [h.src_view]
-  change Accepts CastTable.empty (.tycon h.family (indexedSpine .producer x h.names))
-      (.tycon h.family ((paramSpine .demand h.names).subst x)) ↔ _
-  rw [paramSpine_subst]
+  change Accepts CastTable.empty (.tycon h.family (resolvedSlotSpine .producer x h.slots))
+      (.tycon h.family ((rawSlotSpine .demand h.slots).subst x)) ↔ _
+  rw [rawSlotSpine_subst]
   constructor
   · exact fun check => check.1
   · intro valid
-    have both := appliedMirrored h.family (symbolic_args_mirror x coh h.names valid)
+    have both := appliedMirrored h.family (symbolic_args_mirror x coh h.slots valid)
     exact ⟨both.1,both.2.1,fun n q seen => (both.2.2 CastTable.empty n q).mpr seen⟩
+
 
 /-! A scoped arm generator shares its input telescope through every
     subexpression. In contrast, the public application combines fresh
@@ -4145,11 +4227,16 @@ private inductive ScopedCode {n : Nat} (locals : List (Ty (Fin n) .producer)) :
   | call {f a : Expr} {arg out : Ty (Fin n) .producer} {inp : Ty (Fin n) .demand} :
       ScopedCode locals f (.arrow inp out) → ScopedCode locals a arg → ScopedCode locals (.app f a) out
 
+  | field {e : Expr} {label : Nat} {fields : RecordTy (Fin n) .producer} {type : Ty (Fin n) .producer} :
+      ScopedCode locals e (.record fields) → Ground.requiredField label fields = some type →
+      ScopedCode locals (.field e label) type
+
 private def ScopedCode.rows {n : Nat} {locals : List (Ty (Fin n) .producer)} :
     {e : Expr} → {type : Ty (Fin n) .producer} → ScopedCode locals e type → List (Bound (Fin n))
   | _,_, .read _ | _,_, .lit _ => []
   | _,_, @ScopedCode.call _ _ _ _ arg _ inp f a =>
     .accepts arg inp :: (f.rows ++ a.rows)
+  | _,_, .field src _ => src.rows
 
 private structure ScopedEmit {n : Nat} (locals : List (Ty (Fin n) .producer)) (e : Expr) where
   type : Ty (Fin n) .producer
@@ -4168,8 +4255,48 @@ private def readScoped {n : Nat} (locals : List (Ty (Fin n) .producer)) : (e : E
     match eq : f.type with
     | .arrow _input output => some ⟨output,.call (eq ▸ f.proof) a.proof⟩
     | _ => none
+  | .field source label => do
+    let rec ← readScoped locals source
+    match eq : rec.type with
+    | .record fields =>
+      match found : Ground.requiredField label fields with
+      | none => none
+      | some type => some ⟨type,.field (eq ▸ rec.proof) found⟩
+    | _ => none
   | _ => none
 termination_by structural e => e
+
+/-- Every derivation in the scoped emission grammar is actually read
+by the recursive generator with the same result and constraint code.
+This is generation completeness for that grammar, not unrestricted
+source typing completeness. -/
+private theorem readScoped_complete {n : Nat} {locals : List (Ty (Fin n) .producer)}
+    {e : Expr} {ty : Ty (Fin n) .producer} (code : ScopedCode locals e ty) :
+    readScoped locals e = some ⟨ty,code⟩ := by
+  induction code with
+  | read found =>
+    rw [readScoped]
+    split
+    next actual same =>
+      have eq := Option.some.inj (same.symm.trans found)
+      cases eq
+      rfl
+    next none =>
+      rw [none] at found
+      contradiction
+  | lit value => simp [readScoped]
+  | call funCode argCode funRead argRead =>
+    simp [readScoped,funRead,argRead]
+  | field source found sourceRead =>
+    simp [readScoped,sourceRead]
+    split
+    next none =>
+      rw [none] at found
+      contradiction
+    next actual same =>
+      have eq := Option.some.inj (same.symm.trans found)
+      cases eq
+      rfl
 
 private def scopedBindings {n : Nat} (locals : List (Ty (Fin n) .producer)) (x : Assignment n)
     (captured : List Binding) : List Binding :=
@@ -4187,16 +4314,37 @@ private structure SymbolicScope (env : Env) (s : Scheme) where
 
 private def SymbolicScope.openLocals {env : Env} {s : Scheme} (sc : SymbolicScope env s)
     (fields : List (AnnotationTy (Fin sc.decl.modes.length))) : List (Ty (Fin s.parameters) .producer) :=
-  fields.map (fun a => Application.rename (sc.head.renameName sc.decl sc.modes) (a.toTy .producer))
+  fields.map (fun a => (a.toTy .producer).subst (sc.head.embed sc.decl sc.modes))
+
+/-- The three binding patterns use the same case telescope. Only
+their local monomorphic prefix differs. -/
+private inductive SymbolicPattern {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
+    Pattern → List (Ty (Fin s.parameters) .producer) → Type where
+  | declared {tag : Nat} {templates : List (AnnotationTy (Fin sc.decl.modes.length))} :
+      sc.decl.constructors[tag]? = some templates →
+      SymbolicPattern sc (.ctor sc.head.family tag templates.length) (sc.openLocals templates)
+  | wild : SymbolicPattern sc .wildcard []
+  | whole : SymbolicPattern sc .bind [s.body]
+
+private structure SymbolicPrefix {env : Env} {s : Scheme} (sc : SymbolicScope env s) (p : Pattern) where
+  locals : List (Ty (Fin s.parameters) .producer)
+  view : SymbolicPattern sc p locals
 
 private structure SymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
     (line : Pattern × Expr) where
-  tag : Nat
-  fields : List (AnnotationTy (Fin sc.decl.modes.length))
-  payloads : sc.decl.constructors[tag]? = some fields
-  expression : Expr
-  program : ScopedEmit (sc.openLocals fields) expression
-  shape : line = (.ctor sc.head.family tag fields.length,expression)
+  context : SymbolicPrefix sc line.1
+  program : ScopedEmit context.locals line.2
+
+private def symbolicDefault : Pattern → Bool
+  | .wildcard | .bind => true
+  | _ => false
+
+private def symbolicCovered {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (arms : List (Pattern × Expr)) : Bool :=
+  arms.any (fun line => symbolicDefault line.1) ||
+    (List.range sc.decl.constructors.length).all (fun tag =>
+      arms.any (fun line => matchesArmTag sc.head.family tag line.1))
+
 
 private inductive SymbolicArms {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
     List (Pattern × Expr) → Type where
@@ -4208,8 +4356,7 @@ private structure SymbolicProjection (env : Env) (s : Scheme) (arms : List (Patt
   scope : SymbolicScope env s
   branches : SymbolicArms scope arms
   nonempty : arms ≠ []
-  coverage : (List.range scope.decl.constructors.length).all
-    (fun tag => arms.any (fun a => matchesArmTag scope.head.family tag a.1)) = true
+  coverage : symbolicCovered scope arms = true
 
 private def readSymbolicScope (env : Env) (s : Scheme) : Option (SymbolicScope env s) :=
   match readSymbolicHead s with
@@ -4220,21 +4367,27 @@ private def readSymbolicScope (env : Env) (s : Scheme) : Option (SymbolicScope e
     | some decl =>
       if modes : decl.modes = h.modes then some ⟨h,decl,look,modes⟩ else none
 
-private def readSymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
-    (arm : Pattern × Expr) : Option (SymbolicArm sc arm) :=
-  match arm with
-  | (.ctor fam tag arity,expression) =>
+private def readSymbolicPrefix {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
+    (p : Pattern) → Option (SymbolicPrefix sc p)
+  | .wildcard => some ⟨[],.wild⟩
+  | .bind => some ⟨[s.body],.whole⟩
+  | .ctor fam tag arity =>
     if same : fam = sc.head.family then
-      match fields : sc.decl.constructors[tag]? with
+      match found : sc.decl.constructors[tag]? with
       | none => none
-      | some templates =>
-        if len : templates.length = arity then
-          match readScoped (sc.openLocals templates) expression with
-          | none => none
-          | some program => some ⟨tag,templates,fields,expression,program,by rw [same,len]⟩
+      | some fields =>
+        if len : fields.length = arity then
+          let exactShape : Pattern.ctor sc.head.family tag fields.length = .ctor fam tag arity := by rw [same,len]
+          some ⟨sc.openLocals fields, exactShape ▸ .declared found⟩
         else none
     else none
-  | _ => none
+
+private def readSymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (arm : Pattern × Expr) : Option (SymbolicArm sc arm) := do
+  let localView ← readSymbolicPrefix sc arm.1
+  let pr ← readScoped localView.locals arm.2
+  some ⟨localView,pr⟩
+
 
 private def readSymbolicArms {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
     (arms : List (Pattern × Expr)) → Option (SymbolicArms sc arms)
@@ -4249,8 +4402,7 @@ private def readSymbolicProjection (env : Env) (s : Scheme) (arms : List (Patter
   if (readKnownCase s).isSome then none else do
     let scope ← readSymbolicScope env s
     if ne : arms ≠ [] then
-      if allTags : (List.range scope.decl.constructors.length).all
-          (fun tag => arms.any fun a => matchesArmTag scope.head.family tag a.1) = true then
+      if allTags : symbolicCovered scope arms = true then
         let chosen ← readSymbolicArms scope arms
         some ⟨scope,chosen,ne,allTags⟩
       else none
@@ -4270,6 +4422,38 @@ private def SymbolicArms.body {env : Env} {s : Scheme} {sc : SymbolicScope env s
     | .nil => branch.body
     | .cons _ _ => .union branch.body (body rest)
 termination_by structural a => a
+
+private theorem readSymbolicPrefix_complete {env : Env} {source : Scheme}
+    {sc : SymbolicScope env source} {p : Pattern} {locals : List (Ty (Fin source.parameters) .producer)}
+    (pattern : SymbolicPattern sc p locals) :
+    readSymbolicPrefix sc p = some ⟨locals,pattern⟩ := by
+  cases pattern with
+  | wild => rfl
+  | whole => rfl
+  | declared lookup =>
+    simp [readSymbolicPrefix]
+    split
+    next none =>
+      rw [none] at lookup
+      contradiction
+    next fields same =>
+      have eq := Option.some.inj (same.symm.trans lookup)
+      cases eq
+      simp
+
+private theorem readSymbolicArm_complete {env : Env} {source : Scheme}
+    {sc : SymbolicScope env source} {line : Pattern × Expr} (br : SymbolicArm sc line) :
+    readSymbolicArm sc line = some br := by
+  rcases br with ⟨⟨types,pattern⟩,⟨output,code⟩⟩
+  simp [readSymbolicArm,readSymbolicPrefix_complete pattern,readScoped_complete code]
+
+private theorem readSymbolicArms_complete {env : Env} {source : Scheme}
+    {sc : SymbolicScope env source} {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms) :
+    readSymbolicArms sc arms = some br := by
+  induction br with
+  | nil => rfl
+  | cons head rest ih => simp [readSymbolicArms,readSymbolicArm_complete head,ih]
+
 
 private def SymbolicArms.rows {env : Env} {s : Scheme} {sc : SymbolicScope env s} :
     {arms : List (Pattern × Expr)} → SymbolicArms sc arms → List (Bound (Fin s.parameters))
@@ -4307,11 +4491,20 @@ private theorem indexedSpine_modes {n : Nat} (p : Polarity) (x : Assignment n)
     change .invariant :: (indexedSpine p x tail).modes = .invariant :: _
     rw [ih]
 
-private theorem indexedSpine_exposes_self {n : Nat} (x : Assignment n) (names : List (Fin n)) :
-    (indexedSpine .producer x names).Exposes (indexedSpine .producer x names) := by
-  induction names with
-  | nil => simp [indexedSpine,TyArgs.Exposes]
-  | cons i rest ih => simp [indexedSpine,TyArgs.Exposes,ih]
+private theorem resolvedSlotSpine_modes {n : Nat} (p : Polarity) (x : Assignment n)
+    (slots : List (SymbolicSlot n)) :
+    (resolvedSlotSpine p x slots).modes = List.replicate slots.length .invariant := by
+  induction slots with
+  | nil => rfl
+  | cons slot tail ih =>
+    change .invariant :: (resolvedSlotSpine p x tail).modes = .invariant :: _
+    rw [ih]
+
+private theorem resolvedSlotSpine_exposes_self {n : Nat} (x : Assignment n) (slots : List (SymbolicSlot n)) :
+    (resolvedSlotSpine .producer x slots).Exposes (resolvedSlotSpine .producer x slots) := by
+  induction slots with
+  | nil => simp [resolvedSlotSpine,TyArgs.Exposes]
+  | cons i rest ih => simp [resolvedSlotSpine,TyArgs.Exposes,ih]
 
 private def SourceWitness (s : Scheme) (x : Assignment s.parameters) : Prop :=
   Coherent x ∧ (∀ b ∈ s.bounds, Centers.Holds x b) ∧ (s.body.subst x).Valid
@@ -4333,12 +4526,101 @@ private theorem SymbolicScope.payload_valid {env : Env} {s : Scheme} (sc : Symbo
   rw [sc.head.src_view] at valid
   exact (annotation_mirrored _ (sc.head.scoped_mirror _ _ x w.1 valid) a).1
 
-private theorem symbolic_lookup_mono (types : List MonoTy) (ctx : List Binding) (i : Nat) (t : MonoTy)
-    (hit : types[i]? = some t) : (types.map Binding.mono ++ ctx)[i]? = some (.mono t) := by
-  have idx : i < types.length := List.getElem?_eq_some_iff.mp hit |>.choose
-  have short : i < (types.map Binding.mono).length := by simpa using idx
-  rw [List.getElem?_append_left short,List.getElem?_map,hit]
-  rfl
+private theorem lookup_field_subst {n : Nat} {p : Polarity} (x : Assignment n)
+    (label : Nat) (fs : RecordTy (Fin n) p) (ty : Ty (Fin n) p)
+    (found : Ground.requiredField label fs = some ty) :
+    Ground.requiredField label (fs.subst x) = some (ty.subst x) := by
+  induction fs using RecordTy.rec
+    (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try (exact True.intro)
+  all_goals try contradiction
+  case cons key here tail _ ih =>
+    by_cases same : key = label
+    · have eq : here = ty := by simpa [Ground.requiredField,same] using found
+      simp [Ground.requiredField,RecordTy.subst,eq,same]
+    · have carry : Ground.requiredField label tail = some ty := by
+        simpa [Ground.requiredField,same,Ne.symm same] using found
+      simpa [Ground.requiredField,RecordTy.subst,same,Ne.symm same] using ih ty carry
+
+private theorem lookup_field_valid {p : Polarity} (label : Nat) (fs : RecordTy Empty p)
+    (ty : Ty Empty p) (valid : fs.Valid) (found : Ground.requiredField label fs = some ty) :
+    ty.Valid := by
+  induction fs using RecordTy.rec
+    (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try (exact True.intro)
+  all_goals try contradiction
+  case cons key here tail _ ih =>
+    by_cases same : key = label
+    · have eq : here = ty := by simpa [Ground.requiredField,same] using found
+      exact eq ▸ valid.1
+    · exact ih ty valid.2 (by simpa [Ground.requiredField,same,Ne.symm same] using found)
+
+private theorem lookup_field_observes {p : Polarity} (label : Nat) (fs : RecordTy Empty p)
+    (ty : Ty Empty p) (found : Ground.requiredField label fs = some ty) (c : CastTable)
+    (depth : Nat) (test : Probe) :
+    Probe.holdsAt c depth (.record fs) (.field label test) ↔ Probe.holdsAt c depth ty test := by
+  induction fs using RecordTy.rec
+    (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try (exact True.intro)
+  all_goals try contradiction
+  case cons key here tail _ ih =>
+    rw [fieldAtCons]
+    by_cases same : key = label
+    · have eq : here = ty := by simpa [Ground.requiredField,same] using found
+      simp [eq,same]
+    · rw [ite_eq_right same]
+      exact ih ty (by simpa [Ground.requiredField,same,Ne.symm same] using found)
+
+private theorem one_field_read {p : Polarity} (c : CastTable) (depth label : Nat) (ty : Ty Empty p)
+    (test : Probe) : Probe.holdsAt c depth (.record (.cons label ty .nil)) (.field label test) ↔
+      Probe.holdsAt c depth ty test := by
+  rw [fieldAtCons,ite_eq_left rfl]
+
+private theorem restrict_to_field (fs : RecordTy Empty .producer) (label : Nat) (ty : MonoTy)
+    (found : Ground.requiredField label fs = some ty) (valid : fs.Valid) :
+    Subtype (.record fs) (.record (.cons label ty .nil)) := by
+  refine ⟨valid,⟨lookup_field_valid label fs ty valid found,trivial⟩,?_⟩
+  intro c d fit
+  refine ⟨valid,fit.2.1,?_⟩
+  intro k q ask
+  have read := fit.2.2 k q ask
+  cases q <;> try (cases k <;> exact read)
+  case field key test =>
+    by_cases same : label = key
+    · subst key
+      exact (lookup_field_observes label fs ty found c k test).mpr
+        ((one_field_read c k label ty test).mp read)
+    · rw [fieldAtCons,ite_eq_right same] at read
+      cases k <;> contradiction
+
+private theorem accepts_single_field (c : CastTable) (label : Nat) (a : MonoTy) (b : Demand)
+    (hit : Accepts c a b) : Accepts c (.record (.cons label a .nil)) (.record (.cons label b .nil)) := by
+  refine ⟨⟨hit.1,trivial⟩,⟨hit.2.1,trivial⟩,?_⟩
+  intro k q ask
+  cases q <;> try (cases k <;> exact ask)
+  case field i probe =>
+    by_cases same : label = i
+    · subst i
+      exact (one_field_read c k label a probe).mpr
+        (hit.2.2 k probe ((one_field_read CastTable.empty k label b probe).mp ask))
+    · rw [fieldAtCons,ite_eq_right same] at ask
+      cases k <;> contradiction
+
+private theorem accepts_field_result (c : CastTable) (fs : RecordTy Empty .producer) (label : Nat)
+    (a : MonoTy) (b : Demand) (found : Ground.requiredField label fs = some a)
+    (hit : Accepts c (.record fs) (.record (.cons label b .nil))) : Accepts c a b := by
+  refine ⟨lookup_field_valid label fs a hit.1 found,hit.2.1.1,?_⟩
+  intro k q ask
+  exact (lookup_field_observes label fs a found c k q).mp
+    (hit.2.2 k (.field label q) ((one_field_read CastTable.empty k label b q).mpr ask))
+
+private theorem subtype_field_result (fs : RecordTy Empty .producer) (label : Nat)
+    (a b : MonoTy) (found : Ground.requiredField label fs = some a)
+    (hit : Subtype (.record fs) (.record (.cons label b .nil))) : Subtype a b := by
+  refine ⟨lookup_field_valid label fs a hit.1 found,hit.2.1.1,?_⟩
+  intro c d ask
+  exact accepts_field_result c fs label a d found (hit.2.2 _ _ (accepts_single_field c label b d ask))
+
 
 private theorem scoped_lookup {n : Nat} {locals : List (Ty (Fin n) .producer)} {i : Nat}
     {type : Ty (Fin n) .producer} (read : locals[i]? = some type) (x : Assignment n)
@@ -4367,6 +4649,12 @@ private theorem ScopedCode.sound {n : Nat} {locals : List (Ty (Fin n) .producer)
     have ⟨_,typedA⟩ := ihA (fun r member => holds _ (.tail _ (List.mem_append_right _ member)))
     have fit := holds _ (.head _)
     exact ⟨validF.2,.app typedF (.check typedA fit)⟩
+  | field source found ih =>
+    have ⟨validRec,typedRec⟩ := ih holds
+    have read := lookup_field_subst x _ _ _ found
+    have cast := restrict_to_field _ _ _ read validRec
+    exact ⟨cast.2.1.1,.field (.subsume typedRec cast)⟩
+
 
 
 private theorem SymbolicScope.locals_subst {env : Env} {s : Scheme} (sc : SymbolicScope env s)
@@ -4376,9 +4664,9 @@ private theorem SymbolicScope.locals_subst {env : Env} {s : Scheme} (sc : Symbol
   induction fields with
   | nil => rfl
   | cons a rest ih =>
-    change (Application.rename (sc.head.renameName sc.decl sc.modes) (a.toTy .producer)).subst x ::
+    change ((a.toTy .producer).subst (sc.head.embed sc.decl sc.modes)).subst x ::
       (sc.openLocals rest).map (fun t => t.subst x) = _
-    rw [Application.subst_rename,ih]
+    rw [Application.subst_comp,ih]
     rfl
 
 private theorem SymbolicScope.locals_valid {env : Env} {s : Scheme} (sc : SymbolicScope env s)
@@ -4386,7 +4674,7 @@ private theorem SymbolicScope.locals_valid {env : Env} {s : Scheme} (sc : Symbol
     ∀ t ∈ sc.openLocals fields, (t.subst x).Valid := by
   intro t mem
   obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
-  rw [Application.subst_rename]
+  rw [Application.subst_comp]
   exact sc.payload_valid x w a
 
 private theorem SymbolicScope.bindings_eq {env : Env} {s : Scheme} (sc : SymbolicScope env s)
@@ -4400,31 +4688,45 @@ private theorem SymbolicScope.bindings_eq {env : Env} {s : Scheme} (sc : Symboli
     rfl
   rw [← first,sc.locals_subst]
 
+private theorem SymbolicPattern.locals_valid {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {p : Pattern} {types : List (Ty (Fin s.parameters) .producer)}
+    (pat : SymbolicPattern sc p types) (x : Assignment s.parameters) (w : SourceWitness s x) :
+    ∀ t ∈ types, (t.subst x).Valid := by
+  cases pat with
+  | wild => simp
+  | whole =>
+    intro t mem
+    have eq := List.mem_singleton.mp mem
+    exact eq.symm ▸ w.2.2
+  | declared found => exact sc.locals_valid x w _
+
 private theorem SymbolicArm.sound {env : Env} {s : Scheme} {sc : SymbolicScope env s} {line : Pattern × Expr}
     (br : SymbolicArm sc line) (x : Assignment s.parameters) (w : SourceWitness s x)
     (rows : ∀ r ∈ br.program.proof.rows, Centers.Holds x r) :
     (br.body.subst x).Valid ∧ ArmsTyping env.enums (env.locals.map Binding.signature) (s.body.subst x)
       [line] (br.body.subst x) := by
-  rw [sc.head.src_view]
-  let assignment := sc.head.assign sc.decl sc.modes x
-  let types := br.fields.map (fun a => (a.toTy .producer).subst assignment)
-  let out := br.body.subst x
-  obtain ⟨valid,typed⟩ := br.program.proof.sound env.enums x (env.locals.map Binding.signature)
-    (sc.locals_valid x w br.fields) rows
-  rw [sc.bindings_eq] at typed
-  refine ⟨valid,?_⟩
-  have one : ArmsTyping env.enums (env.locals.map Binding.signature)
-      (.tycon sc.head.family (indexedSpine .producer x sc.head.names))
-      [(.ctor sc.head.family br.tag br.fields.length,br.expression)] out := by
-    refine .cons (locals := types) ?_ typed .nil
-    refine ⟨sc.decl,sc.declaration,br.fields,br.payloads,rfl,assignment,
-      sc.head.scoped_coherent _ _ x w.1,?_,rfl,?_⟩
-    · rw [symbolic_result sc.head sc.decl sc.modes x .producer]
-      exact ⟨sc.head.src_view x ▸ w.2.2,rfl,indexedSpine_exposes_self x sc.head.names⟩
-    · intro ty mem
-      obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
-      exact sc.payload_valid x w a
-  exact (congrArg (fun a => [a]) br.shape).symm ▸ one
+  obtain ⟨p,e⟩ := line
+  obtain ⟨⟨locals,pattern⟩,program⟩ := br
+  obtain ⟨valid,typed⟩ := program.proof.sound env.enums x (env.locals.map Binding.signature)
+    (pattern.locals_valid x w) rows
+  refine ⟨valid,.cons (locals := locals.map (fun t => t.subst x)) ?_ ?_ .nil⟩
+  · cases pattern with
+    | wild => rfl
+    | whole => rfl
+    | declared lookup =>
+      rename_i tag fields
+      let assignment := sc.head.assign sc.decl sc.modes x
+      refine ⟨sc.decl,sc.declaration,fields,lookup,rfl,assignment,
+        sc.head.scoped_coherent _ _ x w.1,?_,sc.locals_subst x fields,?_⟩
+      · rw [symbolic_result sc.head sc.decl sc.modes x .producer,sc.head.src_view]
+        exact ⟨sc.head.src_view x ▸ w.2.2,rfl,resolvedSlotSpine_exposes_self x sc.head.slots⟩
+      · intro ty member
+        obtain ⟨a,mem,eq⟩ := List.mem_map.mp member
+        exact eq ▸ (SymbolicPattern.declared lookup).locals_valid x w a mem
+  · change LocalTyping env.enums ((locals.map (fun t => t.subst x)).map Binding.mono ++
+      env.locals.map Binding.signature) e (program.type.subst x)
+    simpa only [List.map_map,Function.comp_def,scopedBindings] using typed
+
 
 private theorem SymbolicArms.sound {env : Env} {s : Scheme} {sc : SymbolicScope env s}
     {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms) (x : Assignment s.parameters)
@@ -4473,23 +4775,28 @@ private theorem SymbolicProjection.sound {env : Env} {s : Scheme} {arms : List (
     Typing env (.caseE source arms) (pr.payload x) := by
   refine LocalTyping.caseE typedSource pr.nonempty ?_ (pr.branches.sound x w extra).2
   let sc := pr.scope
-  refine .inr ⟨sc.head.family,sc.decl,indexedSpine .producer x sc.head.names,
-    sc.head.src_view x,sc.declaration,(indexedSpine_modes _ _ _).trans sc.modes.symm,?_⟩
-  intro tag tagInRange
-  obtain ⟨⟨pat,e⟩,mem,seen⟩ :=
-    List.any_eq_true.mp (List.all_eq_true.mp pr.coverage tag (List.mem_range.mpr tagInRange))
-  refine ⟨(pat,e),mem,?_⟩
-  cases pat
-  case ctor f i ar =>
-    have check : ((f == sc.head.family) && (i == tag)) = true := seen
-    obtain ⟨fam,chosen⟩ := Bool.and_eq_true_iff.mp check
-    have sameF := beq_iff_eq.mp fam
-    have sameTag := beq_iff_eq.mp chosen
-    subst f
-    subst i
-    change ((sc.head.family == sc.head.family) && (tag == tag)) = true
-    simp
-  all_goals contradiction
+  rcases Bool.or_eq_true_iff.mp pr.coverage with defaults | byTag
+  · obtain ⟨⟨p,e⟩,mem,seen⟩ := List.any_eq_true.mp defaults
+    refine .inl ⟨(p,e),mem,?_⟩
+    cases p <;> first | rfl | contradiction
+  ·
+    refine .inr ⟨sc.head.family,sc.decl,resolvedSlotSpine .producer x sc.head.slots,
+      sc.head.src_view x,sc.declaration,(resolvedSlotSpine_modes _ _ _).trans sc.modes.symm,?_⟩
+    intro tag tagInRange
+    obtain ⟨⟨pat,e⟩,mem,seen⟩ :=
+      List.any_eq_true.mp (List.all_eq_true.mp byTag tag (List.mem_range.mpr tagInRange))
+    refine ⟨(pat,e),mem,?_⟩
+    cases pat
+    case ctor f i ar =>
+      have check : ((f == sc.head.family) && (i == tag)) = true := seen
+      obtain ⟨fam,chosen⟩ := Bool.and_eq_true_iff.mp check
+      have sameF := beq_iff_eq.mp fam
+      have sameTag := beq_iff_eq.mp chosen
+      subst f
+      subst i
+      change ((sc.head.family == sc.head.family) && (tag == tag)) = true
+      simp
+    all_goals contradiction
 
 
 mutual
@@ -4766,6 +5073,7 @@ private theorem ScopedCode.demands {n : Nat} {locals : List (Ty (Fin n) .produce
     rcases List.mem_cons.mp mem with rfl | old
     · exact True.intro
     · exact (List.mem_append.mp old).elim (ihF row) (ihA row)
+  | field src found ih => exact ih
 
 private theorem SymbolicArms.demands {env : Env} {s : Scheme} {sc : SymbolicScope env s}
     {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms) : DemandRows br.rows := by
@@ -6185,126 +6493,94 @@ private theorem principal_arm_cons (env : Env) (head : Pattern × Expr)
           exact ⟨_,(DeferredCase.packet_instance_iff _ _ _).mpr ⟨u,v,instU,instV,rfl⟩,
             (DeferredCase.subtype_union_iff _ _ _).mpr ⟨belowU,belowV⟩⟩
 
-private def MonoLookupInversion (ctx : List Binding) (e : Expr) :
+private def ScopedCoverage {n : Nat} (locals : List (Ty (Fin n) .producer)) (x : Assignment n) (e : Expr) :
     {p : Polarity} → Ty Empty p → Prop
-  | .producer, t => ∀ i raw, e = .var i → ctx[i]? = some (.mono raw) → raw.Valid → Subtype raw t
-  | .demand, _ => True
+  | p, t => ∀ raw (code : ScopedCode locals e raw), (∀ r ∈ code.rows, Centers.Holds x r) ∧
+    (match p,t with
+    | .producer,t => Subtype (raw.subst x) t
+    | .demand,t => Accepts CastTable.empty (raw.subst x) t)
 
-private theorem no_mono_lookup (ctx : List Binding) (e : Expr)
-    {p : Polarity} (t : Ty Empty p) (shape : ∀ i, e ≠ .var i) :
-    @MonoLookupInversion ctx e p t := by
-  cases p
-  · intro i _ eq _ _
-    exact False.elim (shape i eq)
-  · exact trivial
-
-private theorem invert_mono_lookup {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
-    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
-    @MonoLookupInversion ctx e p t := by
+/-- The proof follows the declarative derivation through subsumption
+and checking, while the emitted scope and constraints never change.
+In particular a demand judgment for a field need not have been made
+by inserting a final check rule. -/
+private theorem scoped_cover {n : Nat} (locals : List (Ty (Fin n) .producer)) (x : Assignment n)
+    (captured : List Binding) (localValid : ∀ t ∈ locals, (t.subst x).Valid)
+    {enums : List EnumDecl} {ctx : List Binding} {e : Expr} {p : Polarity} {t : Ty Empty p}
+    (typed : LocalTyping enums ctx e t) :
+    ctx = scopedBindings locals x captured → ScopedCoverage locals x e t := by
   induction typed using LocalTyping.rec
     (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
     (motive_4 := fun _ _ _ _ _ => True)
-  all_goals try (intros; exact True.intro)
+  all_goals try exact True.intro
   case var =>
-    rename_i mode ctx' index b ty found binding branch
-    cases mode
-    · intro i raw eq atIdx valid
-      cases eq
-      have hb : b = .mono raw := Option.some.inj (found.symm.trans atIdx)
-      cases hb
-      cases binding
-      exact subRefl _ valid
-    · trivial
-  case subsume used below ih =>
-    intro i t eq atIdx valid
-    exact subTrans (ih i t eq atIdx valid) below
-  all_goals apply no_mono_lookup; intro _ impossible; contradiction
-
-private def LiteralLookupInversion (e : Expr) : {p : Polarity} → Ty Empty p → Prop
-  | .producer, t => ∀ value, e = .lit value → Subtype (literalType value) t
-  | .demand, _ => True
-
-private theorem no_literal_lookup (e : Expr) {p : Polarity} (t : Ty Empty p)
-    (different : ∀ value, e ≠ .lit value) : LiteralLookupInversion e t := by
-  cases p
-  · intro value eq
-    exact False.elim (different value eq)
-  · trivial
-
-private theorem invert_literal_lookup {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
-    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
-    LiteralLookupInversion e t := by
-  induction typed using LocalTyping.rec
-    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
-    (motive_4 := fun _ _ _ _ _ => True)
-  all_goals try (intros; exact True.intro)
-  case lit =>
-    intro chosen same
-    cases same
-    exact subRefl _ (literal_valid _)
-  case subsume orig below ih =>
-    intro value hit
-    exact subTrans (ih value hit) below
-  all_goals apply no_literal_lookup; intro _ no; contradiction
-
-private theorem ScopedCode.checked_source {n : Nat} {locals : List (Ty (Fin n) .producer)}
-    {e : Expr} {raw : Ty (Fin n) .producer} (code : ScopedCode locals e raw)
-    {enums : List EnumDecl} (x : Assignment n) (captured : List Binding)
-    {target : Demand} (typed : LocalTyping enums (scopedBindings locals x captured) e target) :
-    ∃ t, LocalTyping enums (scopedBindings locals x captured) e t ∧
-      Accepts CastTable.empty t target := by
-  cases typed
-  case var found binding =>
+    rename_i mode Γ idx b ty found binding unused
+    intro ctxEq raw code
     cases code
-    case read hit =>
-      have exactAt := scoped_lookup hit x captured
-      have eq := Option.some.inj (found.symm.trans exactAt)
+    case read atSlot =>
+      rw [ctxEq] at found
+      have eq := Option.some.inj (found.symm.trans (scoped_lookup atSlot x captured))
       cases eq
       cases binding
-  case check typed accept => exact ⟨_,typed,accept⟩
-  all_goals cases code
+      exact ⟨(fun _ no => False.elim (List.not_mem_nil no)),subRefl _ (localValid _ (List.mem_of_getElem? atSlot))⟩
+  case lit =>
+    rename_i ctx' value
+    intro ctxEq raw code
+    cases code
+    refine ⟨(fun _ no => False.elim (List.not_mem_nil no)),?_⟩
+    rw [scoped_literal_view]
+    exact subRefl _ (literal_valid _)
+  case app =>
+    rename_i Γ funE argE input output funTyped argTyped ihF ihA
+    intro ctxEq raw code
+    cases code
+    case call a f =>
+      obtain ⟨funRows,sub⟩ := ihF ctxEq _ f
+      obtain ⟨argRows,fit⟩ := ihA ctxEq _ a
+      refine ⟨?_,arrow_result_transfer sub⟩
+      intro row mem
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact arrow_domain_transfer sub fit
+      · exact (List.mem_append.mp later).elim (funRows row) (argRows row)
+  case field =>
+    rename_i mode Γ record label target codeRecord ih
+    intro ctxEq raw code
+    cases code
+    case field theRecord found =>
+      obtain ⟨rows,related⟩ := ih ctxEq _ theRecord
+      refine ⟨rows,?_⟩
+      have foundClosed := lookup_field_subst x _ _ _ found
+      cases mode
+      · exact subtype_field_result _ _ _ _ foundClosed related
+      · exact accepts_field_result CastTable.empty _ _ _ _ foundClosed related
+  case subsume sourceTyped below ih =>
+    intro ctxEq raw code
+    obtain ⟨rows,sub⟩ := ih ctxEq raw code
+    exact ⟨rows,subTrans sub below⟩
+  case check sourceTyped fit ih =>
+    intro ctxEq raw code
+    obtain ⟨rows,sub⟩ := ih ctxEq raw code
+    exact ⟨rows,sub.2.2 _ _ fit⟩
+  all_goals try (intro _ _ code; cases code)
+  all_goals (intros; exact True.intro)
 
 private theorem ScopedCode.result_le {n : Nat} {locals : List (Ty (Fin n) .producer)}
     {e : Expr} {ty : Ty (Fin n) .producer} (code : ScopedCode locals e ty)
     (enums : List EnumDecl) (x : Assignment n) (captured : List Binding)
     (localValid : ∀ t ∈ locals, (t.subst x).Valid) :
     ∀ target : MonoTy, LocalTyping enums (scopedBindings locals x captured) e target →
-      (∀ r ∈ code.rows, Centers.Holds x r) ∧ Subtype (ty.subst x) target := by
-  induction code with
-  | read hit =>
-    intro target typed
-    refine ⟨(fun _ mem => False.elim (List.not_mem_nil mem)),?_⟩
-    exact invert_mono_lookup typed _ _ rfl (scoped_lookup hit x captured) (localValid _ (List.mem_of_getElem? hit))
-  | lit value =>
-    intro target typed
-    refine ⟨(fun _ mem => False.elim (List.not_mem_nil mem)),?_⟩
-    rw [scoped_literal_view]
-    exact invert_literal_lookup typed value rfl
-  | call hf ha pf pa =>
-    intro target typed
-    obtain ⟨input,output,funTyped,argChecked,small⟩ := invert_application typed _ _ rfl
-    obtain ⟨actual,argTyped,accepted⟩ := ha.checked_source x captured argChecked
-    obtain ⟨fnRows,fnBelow⟩ := pf _ funTyped
-    obtain ⟨argRows,argBelow⟩ := pa actual argTyped
-    have acceptedArg := argBelow.2.2 CastTable.empty input accepted
-    have actualFit := arrow_domain_transfer fnBelow acceptedArg
-    refine ⟨?_,small.elim (fun eq => eq ▸ arrow_result_transfer fnBelow) (subTrans (arrow_result_transfer fnBelow))⟩
-    intro row mem
-    rcases List.mem_cons.mp mem with rfl | later
-    · exact actualFit
-    · rcases List.mem_append.mp later with left | right
-      · exact fnRows _ left
-      · exact argRows _ right
+      (∀ r ∈ code.rows, Centers.Holds x r) ∧ Subtype (ty.subst x) target :=
+  fun _ typed => scoped_cover locals x captured localValid typed rfl ty code
 
 
-private theorem indexedSpine_pointwise {n : Nat} (x : Assignment n) (coh : Coherent x)
-    (indices : List (Fin n)) (valid : (indexedSpine .producer x indices).Valid) :
-    DeferredCase.InvariantPoints (indexedSpine .producer x indices) (indexedSpine .demand x indices) := by
-  induction indices with
+private theorem resolvedSlotSpine_pointwise {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (slots : List (SymbolicSlot n)) (valid : (resolvedSlotSpine .producer x slots).Valid) :
+    DeferredCase.InvariantPoints (resolvedSlotSpine .producer x slots) (resolvedSlotSpine .demand x slots) := by
+  induction slots with
   | nil => exact .nil
-  | cons i tail ih =>
+  | cons slot tail ih =>
     obtain ⟨vp,vd,forward,rest⟩ := valid
-    exact .inv ⟨vp,vd,fun tab k q => ⟨(coh i).2.2 tab k q,forward tab k q⟩⟩ (ih rest)
+    exact .inv (slot.mirror_at x coh vp vd forward) (ih rest)
 
 private theorem SymbolicScope.centres {env : Env} {s : Scheme}
     (sc : SymbolicScope env s) (original : Assignment s.parameters)
@@ -6328,17 +6604,17 @@ private theorem SymbolicScope.centres {env : Env} {s : Scheme}
       intro hz
       have len := congrArg List.length hz
       rw [indexedSpine_modes,List.length_replicate] at len
-      have lenModes : indices.length = sc.head.names.length := by
+      have lenModes : indices.length = sc.head.slots.length := by
         simp only [indices,List.finRange,List.length_ofFn,sc.modes,SymbolicHead.modes,List.length_replicate]
       exact sc.head.nonempty (List.length_eq_zero_iff.mp (lenModes.symm.trans len))
     have samePoint := DeferredCase.invariant_exposure_rigid sc.head.family
-      (indexedSpine_pointwise original w.1 sc.head.names below.1)
+      (resolvedSlotSpine_pointwise original w.1 sc.head.slots below.1)
       (invariant_indexedSpine target coh indices) notEmpty openSpine below
     have collapse (p : Polarity) :
         indexedSpine p (sc.head.assign sc.decl sc.modes original) indices =
-          indexedSpine p original sc.head.names := by
-      rw [indexedSpine_map p original (sc.head.renameName sc.decl sc.modes)]
-      exact congrArg (indexedSpine p original) (finRange_renameName sc.head sc.decl sc.modes)
+          resolvedSlotSpine p original sc.head.slots := by
+      rw [indexedSpine_resolved p original (sc.head.slot sc.decl sc.modes)]
+      exact congrArg (resolvedSlotSpine p original) (finRange_slots sc.head sc.decl sc.modes)
     rw [← collapse .producer,← collapse .demand] at samePoint
     exact fun p i => agreed_index _ _ indices samePoint i (List.mem_finRange i) p
 
@@ -6348,39 +6624,49 @@ private theorem SymbolicArm.below {env : Env} {s : Scheme} {sc : SymbolicScope e
     (below : Subtype (s.body.subst original) input)
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input (arm :: rest) output) :
     (∀ r ∈ br.program.proof.rows, Centers.Holds original r) ∧ Subtype (br.body.subst original) output := by
-  rw [br.shape] at typed
+  obtain ⟨p,e⟩ := arm
+  obtain ⟨⟨locals,pattern⟩,program⟩ := br
   cases typed
-  case cons bindings body tail =>
+  case cons bindings typedBody tail =>
     rename_i types
-    obtain ⟨decl,hasDecl,fields,look,_,chosen,coh,opens,typesEq,wf⟩ := bindings
-    rw [sc.declaration] at hasDecl
-    cases hasDecl
-    rw [br.payloads] at look
-    cases look
-    have agrees := sc.centres original w input chosen coh opens below
-    have transfer (a : AnnotationTy (Fin sc.decl.modes.length)) (mem : a ∈ br.fields) :
-        Subtype ((a.toTy .producer).subst (sc.head.assign sc.decl sc.modes original))
-          ((a.toTy .producer).subst chosen) := by
-      have seen : ((a.toTy .producer).subst chosen) ∈ types := by
-        rw [typesEq]
-        exact List.mem_map_of_mem mem
-      have valid := wf _ seen
-      have live := sc.payload_valid original w a
-      have obs := DeferredCase.subst_preserves_observation_agreement
-        (sc.head.assign sc.decl sc.modes original) chosen agrees (a.toTy .producer)
-      exact ⟨live,valid,fun c _ request => ⟨live,request.2.1,
-        fun n q wants => (obs c n q).mpr (request.2.2 n q wants)⟩⟩
-    rw [typesEq,List.map_map] at body
-    have transported := transport_context body _ (lift_mono_payloads br.fields
-      (fun a => (a.toTy .producer).subst chosen)
-      (fun a => (a.toTy .producer).subst (sc.head.assign sc.decl sc.modes original))
-      transfer _)
-    have actual : LocalTyping env.enums
-        (scopedBindings (sc.openLocals br.fields) original (env.locals.map Binding.signature))
-        br.expression output := by
+    apply program.proof.result_le env.enums original _ (pattern.locals_valid original w) output
+    cases pattern with
+    | wild =>
+      change types = [] at bindings
+      rw [bindings] at typedBody
+      exact typedBody
+    | whole =>
+      change types = [input] at bindings
+      rw [bindings,List.map_cons,List.map_nil,List.cons_append,List.nil_append] at typedBody
+      exact transport_context typedBody _ (.cons (.strengthen below) (lift_context_refl _))
+    | declared lookup =>
+      rename_i tag templates
+      obtain ⟨decl,hasDecl,fields,look,_,chosen,coh,opens,typesEq,wf⟩ := bindings
+      rw [sc.declaration] at hasDecl
+      cases hasDecl
+      rw [lookup] at look
+      cases look
+      have agrees := sc.centres original w input chosen coh opens below
+      have transfer (a : AnnotationTy (Fin sc.decl.modes.length)) (mem : a ∈ templates) :
+          Subtype ((a.toTy .producer).subst (sc.head.assign sc.decl sc.modes original))
+            ((a.toTy .producer).subst chosen) := by
+        have seen : ((a.toTy .producer).subst chosen) ∈ types := by
+          rw [typesEq]
+          exact List.mem_map_of_mem mem
+        have valid := wf _ seen
+        have live := sc.payload_valid original w a
+        have obs := DeferredCase.subst_preserves_observation_agreement
+          (sc.head.assign sc.decl sc.modes original) chosen agrees (a.toTy .producer)
+        exact ⟨live,valid,fun c _ request => ⟨live,request.2.1,
+          fun n q wants => (obs c n q).mpr (request.2.2 n q wants)⟩⟩
+      rw [typesEq,List.map_map] at typedBody
+      have transported := transport_context typedBody _ (lift_mono_payloads templates
+        (fun a => (a.toTy .producer).subst chosen)
+        (fun a => (a.toTy .producer).subst (sc.head.assign sc.decl sc.modes original))
+        transfer _)
       rw [sc.bindings_eq,List.map_map]
       exact transported
-    exact br.program.proof.result_le env.enums original _ (sc.locals_valid original w br.fields) output actual
+
 
 private theorem SymbolicArms.result_le {env : Env} {s : Scheme} {sc : SymbolicScope env s}
     {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms)
