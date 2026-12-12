@@ -239,7 +239,7 @@ handlerの結果 `out : CompTerm α` と外側のscheme環境 `SchemeEnv α` は
 
 - **一般化**: 構文的な値だけを一般化する。環境由来の未確定変数を量化してはならない。計算された binding は単相で共有する。再帰 SCC は同時に扱い、computed-value cycle を通さない。
 - **operation の多相性**: 呼出側は operation-local 型変数を具体化する。handler 側は抽象型として受け取り、任意の具体型へ単一化しない。role 制約があれば、その証拠だけを利用できる。
-- **method / role**: receiver の下界が定まるまで解決を保留する。同じSCC内で型が分かれば既知型の優先順位を使い、SCC確定時にも未知なら可視roleの同名methodを0/1/複数で分ける。解決済みSCCの解釈は後の具体化で選び直さない。field/with、role、effect 行の優先順位を守り、同じ階層の複数候補は曖昧とする。
+- **method / role**: receiver の下界が定まるまで解決を保留する。同じ SCC 内で型が分かれば field・`with:`、role、effect 行の順で探す。SCC 確定時にも値の型が未知なら role、effect 行、record の field 制約の順に調べる。effect 行では捕捉できる出現の親だけを候補にする。同じ階層の複数候補は曖昧とし、解決済み SCC の解釈は後の具体化で選び直さない（章5.8a、6.4）。
 - **cast**: 期待型境界で挿入する。直接の重複規則と、複数の間接経路を区別する。後者は選択が仕様上自由なので、型の主性と elaboration の一意性を同じ定理にしない。
 - **公開表示**: 残余の行変数や実際の制約を消さない。内部の識別子を隠す処理には、型の意味を保つことの根拠が必要になる。
 
@@ -534,7 +534,7 @@ wrap(body, r) ≤ r
 
 ### 10.14.1 SCC確定時の選択と後続代入
 
-`MethodResolution` はSCC最終時点のreceiver知識を受け取る。未知なら、可視roleからmethod名を持つ相異なるroleを数え、0個ならfield制約、1個ならそのrole method、複数なら曖昧とする。同じroleの重複は候補数を増やさず、順序も結果を変えない。既知の構造receiverでは既存の `StructuralBase.Ty.lookup` でfieldの有無を計算し、存在するfieldを優先する。fieldがない場合のnominal/inherent/effect/unionのlookup結果は入力であり、この層が全lookupを実装したとは主張しない。
+effect 行の候補を持たない断片の `MethodResolution` はSCC最終時点のreceiver知識を受け取る。未知なら、可視roleからmethod名を持つ相異なるroleを数え、0個ならfield制約、1個ならそのrole method、複数なら曖昧とする。同じroleの重複は候補数を増やさず、順序も結果を変えない。既知の構造receiverでは既存の `StructuralBase.Ty.lookup` でfieldの有無を計算し、存在するfieldを優先する。既知の型で field がない場合は後続の探索結果を入力とする。未知の型で role がない場合に直ちに field 制約とできるのは、章5.8a の候補もない場合に限る。
 
 `FrozenMethods` は選択済み参照を既存の `.field` または `.app (.method declaration) receiver` へ変換する。`generateDot_exact` と `principalDot_exact` は、選択とfield/methodの契約を直接述べる独立な型判断との双方向一致を証明する。`FrozenDot.principal_substitution_exact` は、captured slotとresult slotを含む任意の後続代入でも同じ選択と宣言の要求が残ることを示す。具体化時のreceiver型でlookupを再実行しない。
 

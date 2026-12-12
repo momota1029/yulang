@@ -1,0 +1,44 @@
+# 型推論から実行までの対応範囲
+
+2026-12-13 時点。[言語仕様](../../spec/README.md) の章ごとに、型推論と単相化に何が届くかを示す。
+仕様の「仮採用」「未定」の扱いは各章に従う。Lean の欄は再利用できる断片の所在を示す。
+断片ごとに入力、型の意味、証明の前提が異なる。[Fresh の検証](check.sh) は
+[別の核](../README.md) の全定理を検証するものではない。
+
+## 実行できる入口
+
+- [yu-syntax](../../crates/yu-syntax/src/lib.rs) が構文木を作る。[構文例の受理](../../spec/parser-gaps.md) は型付けの範囲を表さない。
+- [yu-core](../../crates/yu-core/README.md) の [Definitions::compile](../../crates/yu-core/src/recursive.rs) は、
+  名前を番号に解決した純粋な再帰関数群と [Client](../../crates/yu-core/src/mono/client.rs) を受け取る。
+  [入力例](../../crates/yu-core/examples/identity.json) からは真偽値と整数の二つの入口を持つ命令列が得られる。
+  現在、両クレートを結んで任意の `.yu` を推論・実行する入口はない。
+
+## 仕様と実装の差
+
+| 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
+| --- | --- | --- |
+| [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | 構文木からの名前解決、演算子の宣言、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
+| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、リスト、spread、Index と範囲外の effect、修飾した dot の展開 |
+| §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
+| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | 再帰本体のゼロ分岐以外の一般の条件式、同じ tag の payload の合流、網羅性、guard、or、分割代入、pattern default、非網羅な arm からの転送 |
+| [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean) | `for` と制御移動、label、`labeled`、`sub`、`do`、`$x` と `&x` の展開・スコープ・実行 |
+| [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。一般の union・intersection・never、再帰型、多引数の構築子、record 合成と省略可能 field、struct・enum・type の宣言と構築、全称 field は未接続 |
+| §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
+| [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、shallow・multi-shot の継続と残余行を扱う命令 |
+| **§5.8・[§6.4](../../spec/06-roles.md)** | [型の下界からの選択](IntervalOnlineSolver.lean)、[未知の receiver の role と field](../Yulang/MethodResolution.lean) | [再帰群の選択](../../crates/yu-core/src/recursive/resolve.rs) は名目型の下界と method 名を使う。effect 行からの選択を含む三段の探索、選択先への辺と制約、行の再計算、一般化後の参照固定を一つの推論器に接続する必要がある |
+| §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、条件の型による junction の挿入。標準 API 本体とは区別する |
+| [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | 可視な role・impl の収集、default、関連型、残余 where の一般化、辞書生成と呼び出し側での選択。任意の再帰規則への停止性の拡張は別途検証が必要 |
+| §6.4–5 | [union と変換境界](../Yulang/Methods.lean)、[有限な cast 探索](../Yulang/CastGraph.lean) | union 内で選んだ所有型への変換、ref の特化、ユーザー定義の純粋な cast と高階 wrapper、期待型に応じた挿入 |
+| [§7](../../spec/07-display.md) | [制約付きの報告](IntervalReport.lean) | 変数の共有、残余制約、保護された行、弱多相、再帰、非公開名の扱いを保つ公開型表示と診断 |
+| [§9](../../spec/09-parser-dsl.md) | 構文の受理はパーサ側 | `rule`・短縮形の型付け、capture、全体照合と prefix 実行。§9.5 には最短反復、途中の `..`、二種類の複数項目の制限もある |
+| [§10](../../spec/10-inference-core.md)・単相化 | [再帰群と呼び出し側](EffectLinkRecSource.lean)、[スカラー用コンパイラ](ScalarCompact.lean)、[出力サイズ](IntervalPairOutputSize.lean) | 共通の入力に対する全機能の健全性・完全性、全段階の費用上限、辞書・クロージャ・handler を含むコード生成と評価の一致、Rust 実装の形式的対応 |
+
+## 接続を見分ける例
+
+1. 同じ effect に属する二つの operation に対して `.list` の候補は一つ。異なる二つの親が同名の method を持てば、推論終了時に曖昧となる。保護された出現だけの親や処理済みの親は数えない。
+2. `my f {x = 0} y = x + y` で `f(2)`、`f({x: 1,})` の部分適用、`f()` を区別する。既定値が effect を起こす場合は評価回数と残余行も調べる。
+3. `ask::choose true` だけを処理する arm では `false` の要求と継続が外へ渡る。再開後に起きた同じ操作も、自動では同じ handler に戻らない。
+4. 一般化した `x.size` が role を選んだ場合、同名 field を持つ値を渡しても選択を変えない。利用側の impl がなければ拒否する。
+
+各例で必要なのは、元の式からの選択・型・行と、生成した命令列の実行を同じ入力で検査することである。
+選択だけ、または解決済みの式の評価だけを検査した場合は、その範囲を区別する。
