@@ -2083,3 +2083,23 @@ C696 の `CandidateF` は独立監査を通った。所属は構文から独立�
 5. **C779 までの切断・射影の証明は、置き換え後も公開経路で使うものだけ残せばよい。** 速度は後回し（I-151 §2）。各周で固定 2,818 件の回帰を取り、判定の変化を報告する。
 
 **owner 質問なし。**
+
+## I-155（2026-12-12）固定ゴール v2（型構築子と不変区間）に進む
+
+**`goal/` の v1 は C780 で `main` が証明済みとして凍結のまま残す（以後変更しない）。次の目標は新しい Lake プロジェクト `goal-v2/`。** 内容: 有限の型適用 `Ty.tycon`、宣言ごとの引数の向き（共変・反変・不変・未使用）、不変位置の区間 `[lo, hi]`。オーナーの決定（2026-12-12 再確認）: (1) 区間は重なりで比較する（`[a,b] <: [c,d]` は `a <: d` と `c <: b` だけ）。同じ実引数への区間は §6.5 どおり中心を共有して合流する。(2) case の分岐は要求まで合流しない（`list int`・`list bool` は結果の下界のまま、`list 'x` を要求したときだけ合流して失敗）。(3) 分解した不変 payload は中心に束縛する。詳細は [`goal-v2/README.md`](../../goal-v2/README.md#決定) の「決定」。
+
+1. **凍結ファイル**: `goal-v2/Goal/Spec.lean`・`Main.lean`・`Smoke.lean`・`lakefile.toml`・`lean-toolchain`（SHA-256 は README にも記載）。`Impl.lean` は仮の置き場で、自由に置き換えてよい。他の自由モジュールも追加してよい。
+
+   ```text
+   1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  goal-v2/Goal/Spec.lean
+   34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  goal-v2/Goal/Main.lean
+   f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  goal-v2/Goal/Smoke.lean
+   db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  goal-v2/lakefile.toml
+   ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  goal-v2/lean-toolchain
+   ```
+
+2. **目標**: `theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer`。公理・計算可能性の条件は v1 と同じ。
+3. **進め方**: v1 の証明と判定器（`totalDecision` を含む）は `goal-v2/` の自由モジュールへ写して再利用してよい。v1 の `goal/` は書き換えない。v1 で残っていた作業（I-154 の打ち切り件数の報告など）は C781 で片付いた分を最初の報告でまとめ、以後は v2 に集中する。
+4. **報告**: 各周で凍結ファイルのハッシュ一致、`lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke`、`main` と `Impl.infer` の公理、残る sorry の数を載せる。
+
+**owner 質問なし。**
