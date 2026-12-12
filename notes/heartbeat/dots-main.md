@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 780
-status: completed
-started: 2026-12-12T03:30:00Z
-updated: 2026-12-12T04:20:01Z
-elapsed_min: 50.02
-activity: Fixed pure-core Main proved; focused replay and strict verification passed
-workspace: /tmp/dot-yulang-c780-migrate
+cycle: 781
+status: running
+started: 2026-12-12T04:30:00Z
+updated: 2026-12-12T04:30:00Z
+elapsed_min: 0
+activity: Reconstructed the pinned C780 tree; locate and replace the one legacy search cap
+workspace: /workspace/scratch/1d0b4aaa3394/yulang-c781/goal
 last_local_commit: none
-report: notes/handoff/dots-cycle-780.md
-resume_hint: Respect further supervisor direction; the remaining legacy fallback cap is outside the exact canonical completeness path.
+resume_hint: Read the fresh I-154 inbox and C780 proof; verify inherited eligibility or preserve an exact guarded path, keeping the frozen theorem and returned schemes.
