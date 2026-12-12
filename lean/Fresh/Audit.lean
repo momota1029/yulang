@@ -23,6 +23,8 @@ import Fresh.IntervalProjectionTotal
 import Fresh.IntervalMemoCost
 import Fresh.IntervalPairRowCost
 import Fresh.IntervalPairIncident
+import Fresh.IntervalPairDirect
+import Fresh.IntervalPairShallow
 import Fresh.IntervalPairQuery
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
@@ -2083,6 +2085,12 @@ end Fresh.Interval.Rigid.Pair.Tests
 #print axioms Fresh.Interval.Rigid.Pair.Inv.fire_size
 #print axioms Fresh.Interval.Rigid.Pair.Inv.traffic
 #print axioms Fresh.Interval.Rigid.Pair.cubic
+#print axioms Fresh.Interval.Rigid.Pair.Direct.kernel
+#print axioms Fresh.Interval.Rigid.Pair.Direct.exact
+#print axioms Fresh.Interval.Rigid.Pair.incompatible
+#print axioms Fresh.Interval.Rigid.Pair.leaf
+#print axioms Fresh.Interval.Rigid.Pair.Shallow.short
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.shallow
 #print axioms Fresh.Interval.Center.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_exact

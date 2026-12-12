@@ -22,6 +22,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalPairFact IntervalPairLogic IntervalPairWork IntervalPairClosure \
   IntervalPairSolver IntervalPairCost IntervalPairDepthCost \
   IntervalPairRows IntervalPairRowGraph IntervalPairRowCost IntervalPairIncident \
+  IntervalPairDirect IntervalPairShallow \
   IntervalUnroll IntervalMemoWalk IntervalMemoScan IntervalMemoSolver \
   IntervalMemoVisitCost IntervalMemoCost IntervalPolicy \
   IntervalMemoReady IntervalMemoCover IntervalMemoLeast IntervalMemoWitness IntervalMemoTable \
