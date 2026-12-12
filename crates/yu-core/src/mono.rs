@@ -6,6 +6,7 @@ use num_bigint::BigInt;
 use serde::Deserialize;
 
 pub mod assemble;
+pub mod infer;
 mod link;
 pub mod predict;
 pub mod search;

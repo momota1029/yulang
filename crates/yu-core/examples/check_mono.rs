@@ -4,30 +4,36 @@
 use std::io::{self, BufRead};
 
 use serde::Deserialize;
+use yu_core::interval::exports::Exports;
 use yu_core::mono::assemble::{Draft, Pick, assemble};
+use yu_core::mono::infer;
 use yu_core::mono::predict::{self, Prediction, Statement};
 use yu_core::mono::{Entry, Image, Outcome, Value};
 
 #[derive(Deserialize)]
 struct SolverAnswers {
     body: Vec<Statement>,
-    singles: Vec<Entry>,
-    prefixes: Vec<Vec<Entry>>,
-    solutions: Vec<Vec<Entry>>,
+    exports: Exports,
+    clients: Vec<Vec<Entry>>,
     prediction: Prediction,
+    queries: Vec<(Vec<Entry>, bool)>,
 }
 
 impl SolverAnswers {
     fn select(&self) -> Option<Vec<Entry>> {
-        let singleton = |s| self.singles.contains(&s);
+        for (route, expected) in &self.queries {
+            assert_eq!(
+                infer::solve(&self.exports, route).is_some(),
+                *expected,
+                "export query {route:?}"
+            );
+        }
+        let singleton = |s| infer::solve(&self.exports, &[s]).is_some();
         assert_eq!(predict::predict(&self.body, singleton), self.prediction);
-        predict::select(
-            &self.body,
-            singleton,
-            |r| self.prefixes.iter().any(|p| r == p),
-            |r| self.solutions.iter().any(|s| r == s).then_some(()),
-        )
-        .map(|(entries, ())| entries)
+        infer::select(&self.exports, &self.body, |r| {
+            self.clients.iter().any(|p| p == r).then_some(())
+        })
+        .map(|(entries, (), _)| entries)
     }
 }
 

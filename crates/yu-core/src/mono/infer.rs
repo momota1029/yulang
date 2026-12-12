@@ -1,0 +1,46 @@
+//! Connect scalar prediction and backtracking to actual interval
+//! constraints. The caller supplies the remaining local client check.
+
+use super::{
+    Entry, Scalar,
+    predict::{self, Statement},
+};
+use crate::interval::{
+    Base, Solution,
+    exports::{Demand, Exports},
+};
+
+pub fn select<W>(
+    exports: &Exports,
+    body: &[Statement],
+    mut client: impl FnMut(&[Entry]) -> Option<W>,
+) -> Option<(Vec<Entry>, W, Solution)> {
+    let (route, (local, witness)) = predict::select(
+        body,
+        |s| solve(exports, &[s]).is_some(),
+        |partial| solve(exports, partial).is_some(),
+        |candidate| {
+            let local = client(candidate)?;
+            let witness = solve(exports, candidate)?;
+            Some((local, witness))
+        },
+    )?;
+    Some((route, local, witness))
+}
+
+/// One assignment is shared by all ambient variables in this query.
+/// The prefix check never fixes the assignment for later calls.
+pub fn solve(exports: &Exports, route: &[Entry]) -> Option<Solution> {
+    let base = |s| match s {
+        Scalar::Int => Base::Int,
+        Scalar::Bool => Base::Bool,
+    };
+    exports.solve(route.iter().map(|s| {
+        let (target, input, output) = s.parts();
+        Demand {
+            target,
+            input: base(input),
+            output: base(output),
+        }
+    }))
+}

@@ -1,0 +1,74 @@
+use yu_core::interval::{
+    Base::{Bool, Int},
+    Term::{self, Atom, Hole},
+    View,
+    exports::Exports,
+};
+use yu_core::mono::{
+    Entry::{BoolBool, IntBool, IntInt},
+    infer,
+    predict::{Expression, Statement},
+};
+
+fn identity(slot: u64) -> Exports {
+    let arrow = || Term::Arr(Box::new(Hole(slot)), Box::new(Hole(slot)));
+    Exports {
+        required: vec![],
+        signatures: [(7, vec![(Hole(0), arrow()), (arrow(), Hole(0))])].into(),
+        invariant: vec![],
+    }
+}
+
+#[test]
+fn each_application_gets_fresh_private_variables() {
+    let id = identity(1);
+    assert!(infer::solve(&id, &[BoolBool(7), IntInt(7)]).is_some());
+    assert!(infer::solve(&id, &[IntBool(7)]).is_none());
+    assert!(infer::solve(&id, &[IntInt(8)]).is_none());
+}
+
+#[test]
+fn shared_center_is_returned_as_an_ambient_witness() {
+    let id = identity(2);
+    let x = infer::solve(&id, &[BoolBool(7)]).unwrap();
+    assert!(matches!(x.get(0).view(), View::Atom(Bool)));
+    let y = infer::solve(&id, &[IntInt(7)]).unwrap();
+    assert!(matches!(y.get(0).view(), View::Atom(Int)));
+    assert!(infer::solve(&id, &[BoolBool(7), IntInt(7)]).is_none());
+}
+
+#[test]
+fn unused_declarations_share_captures_but_have_their_own_local_scope() {
+    let mut id = identity(1);
+    id.required.push((Hole(1), Atom(Bool)));
+    assert!(infer::solve(&id, &[IntInt(7)]).is_some());
+    id.required.push((Atom(Int), Hole(1)));
+    assert!(infer::solve(&id, &[]).is_none());
+
+    let mut id = identity(2);
+    id.required.push((Hole(0), Atom(Bool)));
+    assert!(infer::solve(&id, &[BoolBool(7)]).is_some());
+    assert!(infer::solve(&id, &[IntInt(7)]).is_none());
+}
+
+#[test]
+fn repeated_demands_reuse_only_the_same_signature() {
+    let body: Vec<_> = (0..100_000)
+        .map(|i| {
+            Statement::Invoke(
+                i,
+                7,
+                if i % 2 == 0 {
+                    Expression::Int
+                } else {
+                    Expression::Bool
+                },
+            )
+        })
+        .collect();
+    let local = |route: &[_]| Some(route.len());
+    let (entries, count, _) = infer::select(&identity(1), &body, local).unwrap();
+    assert_eq!(count, body.len());
+    assert_eq!(entries[99_999], BoolBool(7));
+    assert!(infer::select(&identity(2), &body, local).is_none());
+}

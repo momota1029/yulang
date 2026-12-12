@@ -1,5 +1,5 @@
 import Fresh.ScalarCompiler
-import Lean.Data.Json
+import Fresh.IntervalExport
 
 /-! Generate test inputs for yu-core from inference. Expected values
     come from the typed source interpreter, before erasure or relocation.
@@ -84,26 +84,40 @@ def statements {fs} : Uses fs → List Json
   | .call i _ _ b | .apply i _ _ b => tag "Unknown" (toJson i) :: statements b
   | .invoke i j a b => tag "Invoke" (.arr #[toJson i,toJson j,expression a]) :: statements b
 
--- Finite solver answers for these small examples only. Reverse the
--- solution list so that Rust must implement the search order itself.
+-- The recursive source fragment has only covariant constructors.
+-- Export formulas once. Each Rust query instantiates its own locals.
+def exportJson (e : Rec.Module) (x : Scc.Output) :=
+  let formula (p : LetPoly.Formula) := toJson
+    ((Center.compile x.exports.variance p.clauses).map fun (a,b) =>
+      (Interval.Export.termJson a,Interval.Export.termJson b))
+  let signatures := e.defs.names.eraseDups.map fun i =>
+    (toString i,formula (x.exports.get i))
+  Json.mkObj [("required",formula x.exports.required),("signatures",Json.mkObj signatures),
+    ("invariant",Json.arr #[])]
+
+def localAccepts (e : Rec.Module) (r : Route) : Bool :=
+  match e.block.lower r with
+  | .ready (q,_) => q.infer.isSome
+  | _ => false
+
+-- The reference search is finite only for the small examples in this
+-- driver. The Rust solver receives the schemes, not their query answers.
 def searchJson (e : Rec.Module) (x : Scc.Output) : Json :=
   let entryList (r : Route) := r.map fun d => entryJson (specialize d.1 d.2)
   let choices := e.body.routes
-  let names := e.block.targets
-  let singles := names.eraseDups.flatMap fun i =>
-    (profile x i).map fun s => entryJson (specialize i s)
-  let prefixes := (choices.flatMap fun r =>
-    (List.range r.length).map (fun n => r.take n)).eraseDups
-  let possible := prefixes.filter (fun r => !r.isEmpty && available x r.reverse)
-  let solutions := choices.filter (fun r => (e.block.attempt x r).isSome)
+  let singleton := e.block.targets.eraseDups.flatMap fun i =>
+    signatures.map fun s => [(i,s)]
+  let prefixes := choices.flatMap fun r =>
+    (List.range (r.length+1)).map (fun n => r.take n)
+  let queries := (singleton ++ prefixes).eraseDups.map fun r => (entryList r,available x r)
+  let clients := choices.filter (localAccepts e)
   let expected := match e.block.prediction x with
     | .ambiguous => Json.str "Ambiguous"
     | .impossible => Json.str "Impossible"
     | .fixed r => tag "Fixed" (toJson (entryList r))
-  Json.mkObj [("body",toJson (statements e.body)),("singles",toJson singles),
-    ("prediction",expected),
-    ("prefixes",toJson (possible.map entryList)),
-    ("solutions",toJson (solutions.reverse.map entryList))]
+  Json.mkObj [("body",toJson (statements e.body)),("exports",exportJson e x),
+    ("prediction",expected),("queries",toJson queries),
+    ("clients",toJson (clients.reverse.map entryList))]
 
 def casesFor (e : Rec.Module) : IO Unit := do
   let some p := compileSelected e | throw (IO.userError "unexpected rejection")
