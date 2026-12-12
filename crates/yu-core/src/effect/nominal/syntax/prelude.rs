@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 /// The bundled module uses exactly the same path as a supplied module.
 #[derive(Clone, Default)]
 pub struct Prelude {
-    exports: Arc<Scope>,
+    pub(super) exports: Arc<Scope>,
 }
 
 impl Prelude {

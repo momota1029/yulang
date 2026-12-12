@@ -6,11 +6,13 @@ use yu_syntax::{
     SyntaxEnvironment, SyntaxKind as K, SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
 };
 
+mod callbacks;
 mod declarations;
 mod expressions;
 mod fields;
 mod patterns;
 mod prelude;
+pub use callbacks::Receiver;
 pub use fields::{Argument, FieldError};
 pub use prelude::Prelude;
 
@@ -35,6 +37,8 @@ pub enum Cause {
     Ambiguous(String),
     Unknown(String),
     WrongEnum,
+    Field(FieldError),
+    InconsistentTypes,
     Arity,
     IntegerRange,
     Type(Error),

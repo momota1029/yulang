@@ -46,18 +46,7 @@ impl Scope {
             .is_some_and(|x| x.kind() == K::LambdaExpression)
         {
             let lambda = one(&operand, K::LambdaExpression)?;
-            if !tokens(&lambda)
-                .map(|t| t.kind())
-                .eq([K::Backslash, K::Identifier, K::Arrow])
-            {
-                return Err(unsupported(&lambda));
-            }
-            let name = identifier(&lambda)?;
-            if matches!(name.as_str(), "true" | "false") || self.resolve(&lambda, None)?.is_some() {
-                return Err(unsupported(&lambda));
-            }
-            let body = one(&lambda, K::OperatorChain)?;
-            let normal = scalar(&body, Some(&name))?;
+            let normal = self.lambda(&lambda)?;
             // A closed unary lambda is the pure normal-return path of
             // an escaping factory. Its capture is never read.
             Subject::Fn(
@@ -73,6 +62,21 @@ impl Scope {
             Subject::Data(key, scalar(&operand, None)?)
         };
         Ok((key.owner, value))
+    }
+
+    pub(super) fn lambda(&self, lambda: &Node) -> Result<Instr, Diagnostic> {
+        if !tokens(lambda)
+            .map(|t| t.kind())
+            .eq([K::Backslash, K::Identifier, K::Arrow])
+        {
+            return Err(unsupported(lambda));
+        }
+        let name = identifier(lambda)?;
+        if matches!(name.as_str(), "true" | "false") || self.resolve(lambda, None)?.is_some() {
+            return Err(unsupported(lambda));
+        }
+        let body = one(lambda, K::OperatorChain)?;
+        scalar(&body, Some(&name))
     }
 }
 
@@ -94,14 +98,14 @@ pub(super) fn body(node: &Node, local: Option<&str>) -> Result<Body, Diagnostic>
     })
 }
 
-fn argument(node: &Node) -> Result<Node, Diagnostic> {
+pub(super) fn argument(node: &Node) -> Result<Node, Diagnostic> {
     if !matches!(node.kind(), K::MlArgument | K::CallTail) {
         return Err(unsupported(node));
     }
     one(node, K::OperatorChain)
 }
 
-fn strip(node: &Node) -> Result<Node, Diagnostic> {
+pub(super) fn strip(node: &Node) -> Result<Node, Diagnostic> {
     let mut chain = node.clone();
     loop {
         let mut iter = chain.children();

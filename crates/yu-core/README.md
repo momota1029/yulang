@@ -63,6 +63,35 @@ struct の型引数、field の結果は型引数または `()`、行は変数�
 受け手の型引数とコールバックの型、操作の印は呼び出し側から与える。
 ソース中の参照の構築、更新、読み出しの実行や、操作の型引数の推論は含まない。
 
+### コールバックを単相化して実行する
+
+[Prelude::compile_callbacks](src/effect/nominal/syntax/callbacks.rs) は受け手の束縛、
+nominal 型の名前と型引数、外側の区間制約を受け取る。次の入力では、
+受け手 `&r` の型を `ref 'e 'a` とし、外側で `'a ≤ int` が必要だとする。
+
+```yulang
+&r.run (\v -> v)
+&r.run \_ -> 42
+&r.run(\n -> n)
+```
+
+2 番目の呼び出しから `int ≤ 'a` が加わる。3 回分を一緒に解くと
+`'a` は `int` になり、[Calls::image](src/effect/field/callbacks.rs) は
+3 つの `int → int` の入口と、引数を返す命令、42 を返す命令を出力する。
+同じ field の型引数の代入は一度、本体の命令は同じものを共有する。
+受け手の field の位置は `slots()`、呼び出しに残る行 `'e` は `effects()` から取得できる。
+
+この入口の対象は引数・整数・真偽値のいずれかを返す閉じた単引数 lambda である。
+得られた解の入出力が `int` か `bool` なら、既存の VM と Cranelift に渡せる。
+書き込みだけで `int ≤ 'a` が付いても `'a = any` は解である。
+解がスカラーに決まらないとき、型検査の結果は使えるが `image()` は該当の呼び出し位置を返す。
+[実行例](tests/callbacks.rs) はコールバックの実行結果を次の入力として渡す。
+受け手の関数本体や局所 handler の実行は含まない。
+
+```sh
+cargo test --locked -p yu-core --features syntax,jit --test callbacks
+```
+
 ## 命令列を出力する
 
 リポジトリのルートから次を実行する。

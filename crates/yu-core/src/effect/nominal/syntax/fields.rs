@@ -38,6 +38,7 @@ enum Kind {
 }
 
 struct Signature {
+    index: usize,
     input: usize,
     output: usize,
     result: Option<usize>,
@@ -51,6 +52,9 @@ enum Slot {
 }
 
 impl Structure {
+    pub(super) fn slot(&self, name: &str) -> Option<usize> {
+        self.fields.get(name).map(|s| s.index)
+    }
     pub(super) fn field(&self, name: &str, args: &[Argument]) -> Result<Field, FieldError> {
         let sig = self.fields.get(name).ok_or(FieldError::UnknownField)?;
         if self.kinds.len() != args.len() {
@@ -115,7 +119,7 @@ impl Structure {
                 kinds: &mut kinds,
                 locals: HashMap::new(),
             };
-            let sig = scope.signature(&one(&field, K::TypeExpression)?)?;
+            let sig = scope.signature(fields.len(), &one(&field, K::TypeExpression)?)?;
             if fields.insert(name.clone(), sig).is_some() {
                 return Err(error(&field, Cause::Duplicate(name)));
             }
@@ -149,7 +153,7 @@ struct Variables<'a> {
 }
 
 impl Variables<'_> {
-    fn signature(&mut self, ty: &Node) -> Result<Signature, Diagnostic> {
+    fn signature(&mut self, index: usize, ty: &Node) -> Result<Signature, Diagnostic> {
         let [group, tail] = children(ty, [K::ParenthesizedTypeGroup, K::TypeArrowTail])?;
         if tokens(ty).next().is_some() {
             return Err(unsupported(ty));
@@ -160,6 +164,7 @@ impl Variables<'_> {
         let (accepts, output) = self.codomain(&inner)?;
         let (emits, result) = self.codomain(&tail)?;
         Ok(Signature {
+            index,
             input,
             output: output.ok_or_else(|| unsupported(&inner))?,
             result,

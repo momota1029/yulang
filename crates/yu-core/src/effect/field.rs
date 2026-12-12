@@ -5,6 +5,8 @@ use crate::interval::{Problem, Term};
 use serde::Deserialize;
 use std::collections::HashSet;
 
+pub mod callbacks;
+
 /// Fixed marks and field-local effect variables, scoped to one field.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Bound {
@@ -56,11 +58,15 @@ impl Field {
     /// A rejected row leaves the constraints untouched.
     pub fn apply(&self, arg: Arrow, row: Row, problem: &mut Problem) -> Option<Row> {
         let out = self.effects.project(row)?;
+        self.constrain(arg, problem);
+        Some(out)
+    }
+
+    fn constrain(&self, arg: Arrow, problem: &mut Problem) {
         problem.inequalities.extend([
             (self.expected.input.clone(), arg.input),
             (arg.output, self.expected.output.clone()),
         ]);
-        Some(out)
     }
 }
 
