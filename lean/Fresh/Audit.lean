@@ -21,6 +21,7 @@ import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
 import Fresh.IntervalProjectionTotal
 import Fresh.IntervalMemoCost
+import Fresh.IntervalPairPeel
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
@@ -1973,6 +1974,58 @@ end Fresh.Interval.Center.Tests
 #print axioms Fresh.Interval.Rigid.only_bounds
 #print axioms Fresh.Interval.Rigid.within_exact
 #print axioms Fresh.Interval.Rigid.add_exact
+
+namespace Fresh.Interval.Rigid.Pair.Tests
+open Fresh.Refine
+
+private def x := I.hole 0
+private def box := I.field "box"
+private def plain : Labels := fun _ => false
+private def inv : Labels := fun _ => true
+private def loop : Constraints := [(x,box x)]
+private def domain : Constraints := [(x,.arr x .any)]
+
+#guard (pool (graph loop)).length = 6
+#guard !finiteCheck plain (graph loop)
+#guard !finiteCheck inv (graph loop)
+#guard finiteCheck plain (graph [(box x,x)])
+#guard finiteCheck plain (graph domain)
+#guard !finiteCheck plain (graph ((.arr x .any,x) :: domain))
+-- Head mismatch is a separate check. The depth graph alone is acyclic.
+#guard finiteCheck plain (graph [(x,.atom .int),(x,.atom .bool)])
+
+end Fresh.Interval.Rigid.Pair.Tests
+
+#print axioms Fresh.Interval.Compatible.downward
+#print axioms Fresh.Interval.Compatible.step_span
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.valid
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.align
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.compatible
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.high_shape
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.low_shape
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.step
+#print axioms Fresh.Interval.Rigid.Pair.single
+#print axioms Fresh.Interval.Rigid.Pair.both
+#print axioms Fresh.Interval.Rigid.Pair.fragments
+#print axioms Fresh.Interval.Rigid.Pair.step_cover
+#print axioms Fresh.Interval.Rigid.Pair.Short.mono
+#print axioms Fresh.Interval.Rigid.Pair.Bounded.step
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.fixed_span
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.built
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.read
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.model
+#print axioms Fresh.Interval.Rigid.Pair.restrict
+#print axioms Fresh.Interval.Rigid.Pair.finite
+#print axioms Fresh.Interval.Rigid.Pair.pool_size
+#print axioms Fresh.Interval.Rigid.Pair.in_pool
+#print axioms Fresh.Interval.Rigid.Pair.root_pool
+#print axioms Fresh.Interval.Rigid.Pair.next_pool
+#print axioms Fresh.Interval.Rigid.Pair.stuck
+#print axioms Fresh.Interval.Rigid.Pair.removed
+#print axioms Fresh.Interval.Rigid.Pair.height
+#print axioms Fresh.Interval.Rigid.Pair.finite_sound
+#print axioms Fresh.Interval.Rigid.Pair.finite_complete
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.finite_exact
 
 namespace Fresh.Interval.Rigid.Memo.Tests
 open Fresh.Refine
