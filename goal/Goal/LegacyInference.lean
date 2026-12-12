@@ -1667,3 +1667,659 @@ theorem legacy_returned_is_principal (env : Env) (expr : Expr) : Covered env exp
 
 
 end Yulang.Goal.ApplyPrincipal
+
+section ExactCompatibleInference
+
+set_option maxHeartbeats 2000000
+set_option linter.unusedSimpArgs false
+
+namespace Yulang.Goal.FiniteTree
+open Lowering
+
+theorem eligible_add_accepts {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand)
+    (xs : List (Bound (Fin n))) (h : eligibleBounds xs) :
+    eligibleBounds (.accepts a b :: xs) := h
+
+theorem eligible_add_subtype {n : Nat} (a b : Ty (Fin n) .producer)
+    (xs : List (Bound (Fin n))) (target : simple b = true) (h : eligibleBounds xs) :
+    eligibleBounds (.subtype a b :: xs) := by
+  unfold eligibleBounds at *
+  simpa only [List.all_cons,Bool.and_eq_true] using And.intro target h
+
+theorem eligible_record_bounded (s : Scheme) (label : Nat) (h : eligible s = true) :
+    eligible (Records.bounded s label) = true := by
+  apply eligible_of_bounds
+  apply eligible_add_subtype _ _ _ rfl
+  exact eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ h)
+
+theorem eligible_record_project (s out : Scheme) (label : Nat)
+    (h : eligible s = true) (found : Records.project s label = some out) :
+    eligible out = true := by
+  obtain ⟨_,_,_,_,rfl⟩ := Records.project_shape s label out found
+  exact eligible_of_bounds (eligible_bounds_of_scheme s h)
+
+theorem eligible_application (f a : Scheme) (dom : Ty (Fin f.parameters) .demand)
+    (cod : Ty (Fin f.parameters) .producer) (hf : eligible f = true) (ha : eligible a = true) :
+    eligible (Apply.packet f a dom cod) = true := by
+  apply eligible_of_bounds
+  apply eligible_add_accepts
+  exact eligible_bounds_append _ _
+    (eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ hf))
+    (eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ ha))
+
+theorem eligible_bounded_application (f a : Scheme) (hf : eligible f = true) (ha : eligible a = true) :
+    eligible (BoundedCall.packet f a) = true := by
+  apply eligible_of_bounds
+  apply eligible_add_subtype _ _ _ rfl
+  apply eligible_add_accepts
+  exact eligible_bounds_append _ _
+    (eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ hf))
+    (eligible_bounds_renamed _ _ (eligible_bounds_of_scheme _ ha))
+
+theorem eligible_attach (family : Nat) (arms src : Scheme)
+    (ha : eligible arms = true) (hs : eligible src = true) :
+    eligible (ClosedCase.attached family arms src) = true :=
+  eligible_of_bounds (eligible_add_accepts _ _ _ (eligible_bounds_of_scheme _ (eligible_arm_join _ _ ha hs)))
+
+theorem record_extend_eligible (label : Nat) (s : Scheme) (rest : Records.Packet)
+    (hs : eligible s = true) (hr : eligible rest.scheme = true) :
+    eligible (Records.extend label s rest).scheme = true :=
+  eligible_of_bounds (eligible_bounds_of_scheme (ClosedCase.join s rest.scheme) (eligible_arm_join s rest.scheme hs hr))
+
+end Yulang.Goal.FiniteTree
+
+namespace Yulang.Goal.Impl
+open FiniteTree
+
+/-- A successful scheme carries a syntactic guarantee about each subtype
+target. No information about witness success is part of the invariant. -/
+private def SchemeReady : Except InferError Scheme → Prop
+  | .ok s => eligible s = true
+  | .error _ => True
+
+private def FieldsReady : Except InferError Records.Packet → Prop
+  | .ok p => eligible p.scheme = true
+  | .error _ => True
+
+private theorem apply_default_ready (fn arg : Scheme) (hFn : eligible fn = true) (hArg : eligible arg = true)
+    (out : Scheme) (got : Apply.solve fn arg = some out) : eligible out = true := by
+  unfold Apply.solve at got
+  split at got
+  · rename_i dom cod _
+    dsimp only at got
+    split at got
+    · cases got
+      exact eligible_application fn arg dom cod hFn hArg
+    · contradiction
+  · contradiction
+
+private theorem inferIntro_ready (env : Env) (e : Expr) : SchemeReady (inferIntro env e) := by
+  cases got : Intro.compile env e with
+  | none => simp [inferIntro,got,SchemeReady]
+  | some s =>
+    rw [inferIntro,got]
+    unfold Intro.compile at got
+    dsimp only at got
+    obtain ⟨_,_,eq⟩ := Option.map_eq_some_iff.mp got
+    subst s
+    rfl
+ 
+private theorem inferFast_ready (env : Env) (e : Expr) : SchemeReady (inferFast env e) := by
+  apply Expr.rec (motive_1 := fun e => SchemeReady (inferFast env e))
+    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
+    (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := e)
+  all_goals try (intros; exact True.intro)
+  all_goals try (intros; apply inferIntro_ready)
+  case lit => intro val; rfl
+  case app =>
+    intro f a ihf iha
+    rw [inferFast]
+    cases fs : inferFast env f <;> cases as : inferFast env a <;>
+      simp only [fs,as,applyInferred,SchemeReady] at ihf iha ⊢
+    all_goals try trivial
+    rename_i fn arg
+    cases got : Apply.solve fn arg with
+    | none => exact trivial
+    | some s => exact apply_default_ready fn arg ihf iha s got
+  case ctor =>
+    intro family tag
+    rw [inferFast]
+    cases got : MonomorphicCtor.emit env family tag with
+    | none => simp [inferCtor,got,SchemeReady]
+    | some s =>
+      unfold inferCtor
+      rw [got]
+      obtain ⟨_,_,_,_,rfl⟩ := MonomorphicCtor.emit_shape env family tag s got
+      rfl
+
+private theorem inferBase_ready (env : Env) (e : Expr) : SchemeReady (inferBase env e) := by
+  unfold inferBase
+  split
+  · rename_i s got
+    simpa only [got] using inferFast_ready env e
+  · split
+    · rename_i s got
+      exact AliasRoutes.lexical_eligible env e s got
+    · exact trivial
+
+def inferBaseUncapped (env : Env) (e : Expr) : Except InferError Scheme :=
+  match inferFast env e with
+  | .ok s => .ok s
+  | .error _ =>
+    match AliasRoutes.certifiedLexicalUncapped env e with
+    | some scheme => .ok scheme
+    | none => .error .untypable
+
+theorem inferBaseUncapped_eq (env : Env) (e : Expr) :
+    inferBaseUncapped env e = inferBase env e := by
+  simp only [inferBaseUncapped,inferBase,AliasRoutes.certifiedLexicalUncapped_eq] <;> rfl
+
+def selectUncapped (label : Nat) : Except InferError Scheme → Except InferError Scheme
+  | .error why => .error why
+  | .ok s => match Records.project s label with
+    | some out => .ok out
+    | none =>
+      let p := Records.bounded s label
+      if LexicalWitness.decideEmitted p then .ok p else .error .untypable
+
+private theorem select_ready (label : Nat) (input : Except InferError Scheme) (ready : SchemeReady input) :
+    SchemeReady (select label input) := by
+  cases input with
+  | error _ => exact trivial
+  | ok src =>
+    cases project : Records.project src label with
+    | some out => simpa only [select,project,SchemeReady] using eligible_record_project src out label ready project
+    | none =>
+      by_cases pass : LexicalWitness.hasWitness (Records.bounded src label) = true
+      · simpa only [select,project,pass,ite_true,SchemeReady] using eligible_record_bounded src label ready
+      · simp [select,project,pass,SchemeReady]
+
+private theorem selectUncapped_eq (label : Nat) (input : Except InferError Scheme) (ready : SchemeReady input) :
+    selectUncapped label input = select label input := by
+  cases input with
+  | error _ => rfl
+  | ok src =>
+    cases project : Records.project src label with
+    | some _ => simp [selectUncapped,select,project]
+    | none =>
+      simp [selectUncapped,select,project,
+        LexicalWitness.decide_emitted_eq_witness _ (eligible_record_bounded src label ready)]
+
+private theorem recovered_ready (fn arg : Scheme) (hFn : eligible fn = true) (hArg : eligible arg = true)
+    (out : Scheme) (got : recoveredApplication fn arg = some out) :
+    eligible out = true := by
+  cases direct : Apply.solve fn arg with
+  | some p =>
+    have eq : p = out := by simpa [recoveredApplication,direct] using got
+    subst out
+    exact apply_default_ready fn arg hFn hArg p direct
+  | none =>
+    cases guided : guidedApplication fn arg with
+    | some p =>
+      have eq : p = out := by simpa [recoveredApplication,direct,guided] using got
+      subst out
+      obtain ⟨d,r,_,rfl,_⟩ := guided_shape _ _ _ guided
+      exact eligible_application fn arg d r hFn hArg
+    | none =>
+      by_cases pass : LexicalWitness.hasWitness (BoundedCall.packet fn arg) = true
+      · have eq : BoundedCall.packet fn arg = out := by simpa [recoveredApplication,direct,guided,pass] using got
+        subst out
+        exact eligible_bounded_application fn arg hFn hArg
+      · simp [recoveredApplication,direct,guided,pass] at got
+
+def guidedUncapped (fn arg : Scheme) : Option Scheme :=
+  match fn.body with
+  | .arrow input output =>
+    let packet := Apply.packet fn arg input output
+    if LexicalWitness.decideEmitted packet then some packet else none
+  | _ => none
+
+def recoveredUncapped (fn arg : Scheme) : Option Scheme :=
+  match Apply.solve fn arg with
+  | some packet => some packet
+  | none =>
+    match guidedUncapped fn arg with
+    | some packet => some packet
+    | none =>
+      let packet := BoundedCall.packet fn arg
+      if LexicalWitness.decideEmitted packet then some packet else none
+
+private theorem recoveredUncapped_eq (f a : Scheme) (hf : eligible f = true) (ha : eligible a = true) :
+    recoveredUncapped f a = recoveredApplication f a := by
+  have guided : guidedUncapped f a = guidedApplication f a := by
+    cases body : f.body <;> try simp [guidedUncapped,guidedApplication,body]
+    case arrow d c =>
+      simp [guidedUncapped,guidedApplication,body,
+        LexicalWitness.decide_emitted_eq_witness _ (eligible_application f a d c hf ha)]
+  simp only [recoveredUncapped,recoveredApplication,guided,
+    LexicalWitness.decide_emitted_eq_witness _ (eligible_bounded_application f a hf ha)] <;> rfl
+
+def applyRecoveredUncapped : Except InferError Scheme → Except InferError Scheme → Except InferError Scheme
+  | .ok fn, .ok arg =>
+    match recoveredUncapped fn arg with
+    | some packet => .ok packet
+    | none => .error .untypable
+  | _, _ => .error .untypable
+
+private theorem applyRecoveredUncapped_eq (f a : Except InferError Scheme)
+    (hf : SchemeReady f) (ha : SchemeReady a) :
+    applyRecoveredUncapped f a = applyRecovered f a := by
+  cases f <;> cases a <;> try rfl
+  rename_i fn arg
+  simp [applyRecoveredUncapped,applyRecovered,recoveredUncapped_eq fn arg hf ha] <;> rfl
+
+private theorem applyRecovered_ready (f a : Except InferError Scheme)
+    (hf : SchemeReady f) (ha : SchemeReady a) :
+    SchemeReady (applyRecovered f a) := by
+  cases f <;> cases a <;> try exact trivial
+  rename_i fn arg
+  cases got : recoveredApplication fn arg with
+  | none => simp [applyRecovered,got,SchemeReady]
+  | some s =>
+    simpa only [applyRecovered,got,SchemeReady] using recovered_ready fn arg hf ha s got
+
+def finishSharedUncapped (env : Env) (rhs : Scheme) (body : Expr) : Except InferError Scheme :=
+  match AliasRoutes.sharedEligible env rhs body with
+  | some s => .ok s
+  | none => .error .untypable
+
+def finishBoundedUncapped (env : Env) (rhs : Scheme) (body : Expr) : Except InferError Scheme :=
+  match AliasRoutes.boundedEligible env rhs body with
+  | some s => .ok s
+  | none => .error .untypable
+
+private theorem finishSharedUncapped_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : eligible rhs = true) : finishSharedUncapped env rhs body = finishShared env rhs body := by
+  simp only [finishSharedUncapped,finishShared,AliasRoutes.sharedEligible_eq _ _ ready]
+  cases AliasRoutes.shared env rhs body <;> rfl
+
+private theorem finishBoundedUncapped_eq (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : eligible rhs = true) : finishBoundedUncapped env rhs body = finishBoundedValue env rhs body := by
+  simp only [finishBoundedUncapped,finishBoundedValue,AliasRoutes.boundedEligible_eq _ _ _ ready]
+  cases AliasRoutes.bounded env rhs body <;> rfl
+
+private theorem finishShared_ready (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : eligible rhs = true) : SchemeReady (finishShared env rhs body) := by
+  unfold finishShared
+  split
+  · exact trivial
+  · rename_i s h
+    exact AliasRoutes.shared_eligible env rhs body ready s h
+
+private theorem finishBounded_ready (env : Env) (rhs : Scheme) (body : Expr)
+    (ready : eligible rhs = true) : SchemeReady (finishBoundedValue env rhs body) := by
+  unfold finishBoundedValue
+  split
+  · exact trivial
+  · rename_i s h
+    exact AliasRoutes.bounded_eligible env rhs body ready s h
+
+
+def attachUncapped (family : Nat) (arms source : Scheme) : Option Scheme :=
+  let candidate := ClosedCase.attached family arms source
+  if LexicalWitness.decideEmitted candidate then some candidate else none
+
+private theorem attachUncapped_eq (family : Nat) (arms source : Scheme)
+    (ha : eligible arms = true) (hs : eligible source = true) :
+    attachUncapped family arms source = ClosedCase.tryAttach family arms source := by
+  simp only [attachUncapped,ClosedCase.tryAttach,LexicalWitness.decide_emitted_eq_witness _
+    (eligible_attach family arms source ha hs)]
+
+def enumSymbolicUncapped (env : Env) (arms : List (Pattern × Expr)) (source : Scheme)
+    (compile : Nat → Except InferError Scheme) : Except InferError Scheme :=
+  match ClosedCase.firstFamily arms with
+  | none => .error .untypable
+  | some family =>
+    if ClosedCase.header env family arms then
+      match compile family with
+      | .error why => .error why
+      | .ok cases =>
+        match attachUncapped family cases source with
+        | none => .error .untypable
+        | some checked => .ok checked
+    else .error .untypable
+
+private theorem enumSymbolicUncapped_eq (env : Env) (arms : List (Pattern × Expr)) (src : Scheme)
+    (compile : Nat → Except InferError Scheme) (hSrc : eligible src = true)
+    (hCompile : ∀ family, SchemeReady (compile family)) :
+    enumSymbolicUncapped env arms src compile = enumSymbolic env arms src compile := by
+  cases family : ClosedCase.firstFamily arms with
+  | none => simp [enumSymbolicUncapped,enumSymbolic,family]
+  | some f =>
+    by_cases flag : ClosedCase.header env f arms = true
+    · cases built : compile f with
+      | error why => simp [enumSymbolicUncapped,enumSymbolic,family,flag,built]
+      | ok cs =>
+        have ready : eligible cs = true := by simpa only [built,SchemeReady] using hCompile f
+        simp [enumSymbolicUncapped,enumSymbolic,family,flag,built,attachUncapped_eq f cs src ready hSrc] <;> rfl
+    · simp [enumSymbolicUncapped,enumSymbolic,family,flag]
+
+private theorem enumSymbolic_ready (env : Env) (arms : List (Pattern × Expr)) (src : Scheme)
+    (compile : Nat → Except InferError Scheme) (hSrc : eligible src = true)
+    (hCompile : ∀ family, SchemeReady (compile family)) :
+    SchemeReady (enumSymbolic env arms src compile) := by
+  cases got : enumSymbolic env arms src compile with
+  | error => exact trivial
+  | ok result =>
+    obtain ⟨family,cases,_,made,packed⟩ := enumSymbolic_shape _ _ _ _ _ got
+    obtain ⟨rfl,_⟩ := ClosedCase.tryAttach_shape _ _ _ _ packed
+    have eligibleArms : eligible cases = true := by simpa only [made,SchemeReady] using hCompile family
+    exact eligible_attach family cases src eligibleArms hSrc
+
+def enumRouteUncapped (env : Env) (arms : List (Pattern × Expr))
+    (source : Except InferError Scheme) (compileArms : Nat → Except InferError Scheme)
+    : Except InferError Scheme :=
+  match source with
+  | .error failure => .error failure
+  | .ok source =>
+    if DefaultCase.nonemptyWildcards arms then compileArms 0
+    else
+      match source.body with
+      | .nominal family =>
+        if ClosedCase.header env family arms then compileArms family else .error .untypable
+      | _ => enumSymbolicUncapped env arms source compileArms
+
+private theorem enumRouteUncapped_eq (env : Env) (arms : List (Pattern × Expr))
+    (source : Except InferError Scheme) (compileArms : Nat → Except InferError Scheme)
+    (hSrc : SchemeReady source) (hCompile : ∀ family, SchemeReady (compileArms family)) :
+    enumRouteUncapped env arms source compileArms = enumRoute env arms source compileArms := by
+  cases source with
+  | error => rfl
+  | ok src =>
+    by_cases flag : DefaultCase.nonemptyWildcards arms = true
+    · simp [enumRouteUncapped,enumRoute,flag]
+    · have eq := enumSymbolicUncapped_eq env arms src compileArms hSrc hCompile
+      simp [enumRouteUncapped,enumRoute,flag,eq] <;> rfl
+
+private theorem enumRoute_ready (env : Env) (arms : List (Pattern × Expr))
+    (source : Except InferError Scheme) (compileArms : Nat → Except InferError Scheme)
+    (hSrc : SchemeReady source) (hCompile : ∀ family, SchemeReady (compileArms family)) :
+    SchemeReady (enumRoute env arms source compileArms) := by
+  cases source with
+  | error => exact trivial
+  | ok src =>
+    by_cases flag : DefaultCase.nonemptyWildcards arms = true
+    · simpa [enumRoute,flag] using hCompile 0
+    · have ready := enumSymbolic_ready env arms src compileArms hSrc hCompile
+      cases body : src.body <;> try simpa [enumRoute,flag,body] using ready
+      case nominal f =>
+        by_cases head : ClosedCase.header env f arms = true
+        · simpa [enumRoute,flag,body,head] using hCompile f
+        · simp [enumRoute,flag,body,head,SchemeReady]
+
+private theorem wrapFields_ready (f : Except InferError Records.Packet) (ready : FieldsReady f) :
+    SchemeReady (wrapFields f) := by
+  cases f
+  · exact trivial
+  · exact ready
+
+private theorem addField_ready (label : Nat) (s : Except InferError Scheme)
+    (fields : Except InferError Records.Packet) (hs : SchemeReady s) (hf : FieldsReady fields) :
+    FieldsReady (addField label s fields) := by
+  cases s <;> cases fields <;> try exact trivial
+  rename_i value rest
+  exact record_extend_eligible label value rest hs hf
+
+
+private theorem inferLegacy_ready (env : Env) (source : Expr) :
+    SchemeReady (inferLegacy env source) := by
+  induction env, source using inferLegacy.induct
+    (motive2 := fun e f arms => SchemeReady (inferEnumArms e f arms))
+    (motive3 := fun e fields => FieldsReady (inferFields e fields))
+  case case1 env e s base =>
+    rw [inferLegacy.eq_1,base]
+    simpa only [base] using inferBase_ready env e
+  case case2 env _ fields base ih =>
+    rw [inferLegacy.eq_1,base]
+    exact wrapFields_ready _ ih
+  case case3 env _ e label base ih =>
+    rw [inferLegacy.eq_1,base]
+    exact select_ready label _ ih
+  case case4 env _ f a base hf ha =>
+    rw [inferLegacy.eq_1,base]
+    exact applyRecovered_ready _ _ hf ha
+  case case5 env _ rhs body _ got base _ =>
+    rw [inferLegacy.eq_1,base]
+    simp [got,SchemeReady]
+  case case6 env _ rhs body s got value absent base ih =>
+    rw [inferLegacy.eq_1,base]
+    have eligibleRhs : eligible s = true := by simpa only [got,SchemeReady] using ih
+    simpa only [got,value,ite_true,absent] using finishBounded_ready env s body eligibleRhs
+  case case7 env _ rhs body s got value sig found base _ ih =>
+    rw [inferLegacy.eq_1,base]
+    simpa only [got,value,ite_true,found] using ih
+  case case8 env _ rhs body s got value absent base ih =>
+    rw [inferLegacy.eq_1,base]
+    have eligibleRhs : eligible s = true := by simpa only [got,SchemeReady] using ih
+    simpa only [got,ite_eq_right value,absent] using finishShared_ready env s body eligibleRhs
+  case case9 env _ rhs body s got value tag found base _ ih =>
+    rw [inferLegacy.eq_1,base]
+    simpa only [got,ite_eq_right value,found] using ih
+  case case10 env _ src body _ got base _ ih =>
+    rw [inferLegacy.eq_1,base]
+    simpa only [got] using ih
+  case case11 env _ src body _ got base _ =>
+    rw [inferLegacy.eq_1,base]
+    simp [got,SchemeReady]
+  case case12 env _ src body _ got base _ =>
+    rw [inferLegacy.eq_1,base]
+    simp [got,SchemeReady]
+  case case13 env _ src body s got absent base ih =>
+    rw [inferLegacy.eq_1,base]
+    have ok : eligible s = true := by simpa only [got,SchemeReady] using ih
+    simpa only [got,absent] using finishShared_ready env s body ok
+  case case14 env _ src body s got tag found base _ ih =>
+    rw [inferLegacy.eq_1,base]
+    simpa only [got,found] using ih
+  case case15 env _ src arms notWild notBind base hSrc hArms =>
+    rw [inferLegacy.eq_1,base]
+    cases arms with
+    | nil => exact enumRoute_ready _ _ _ _ hSrc hArms
+    | cons first rest =>
+      cases rest with
+      | nil =>
+        rcases first with ⟨pat,b⟩
+        cases pat with
+        | wildcard => exact False.elim (notWild b rfl)
+        | bind => exact False.elim (notBind b rfl)
+        | ctor f t ls => exact enumRoute_ready _ _ _ _ hSrc hArms
+      | cons second tail =>
+        rcases first with ⟨pat,b⟩
+        cases pat <;> exact enumRoute_ready _ _ _ _ hSrc hArms
+  case case16 env e _ base isNotRecord isNotField isNotApp isNotLet isNotWild isNotBind isNotCase =>
+    rw [inferLegacy.eq_1,base]
+    split <;> simp_all [SchemeReady]
+  case case17 env family => rw [inferEnumArms.eq_1]; rfl
+  case case18 env family pat body tail absent => simp [inferEnumArms,absent,SchemeReady]
+  case case19 env family pat body tail codes made why got _ =>
+    simp [inferEnumArms,made,got,SchemeReady]
+  case case20 env family pat body tail codes made s got why more _ _ =>
+    simp [inferEnumArms,made,got,more,SchemeReady]
+  case case21 env family pat body tail codes made hd got tl more hHd hTl =>
+    have h₁ : eligible hd = true := by simpa only [got,SchemeReady] using hHd
+    have h₂ : eligible tl = true := by simpa only [more,SchemeReady] using hTl
+    simpa [inferEnumArms,made,got,more,SchemeReady] using eligible_arm_join hd tl h₁ h₂
+  case case22 env => rw [inferFields.eq_1]; rfl
+  case case23 env label e tail hE hTail =>
+    rw [inferFields.eq_2]
+    exact addField_ready label _ _ hE hTail
+
+
+mutual
+  /-- The remaining compatibility path, with each witness check replaced
+  by the exact finite-tree decision for the packet actually produced. -/
+  def inferLegacyUncapped (env : Env) (expr : Expr) : Except InferError Scheme :=
+    match inferBaseUncapped env expr with
+    | .ok scheme => .ok scheme
+    | .error e =>
+      match expr with
+      | .record fields => wrapFields (inferFieldsUncapped env fields)
+      | .field source label => selectUncapped label (inferLegacyUncapped env source)
+      | .app fn arg => applyRecoveredUncapped (inferLegacyUncapped env fn) (inferLegacyUncapped env arg)
+      | .letE rhs body =>
+        match inferLegacyUncapped env rhs with
+        | .error why => .error why
+        | .ok result =>
+          if rhs.isValue then
+            match BoundlessLet.fromScheme result with
+            | none => finishBoundedUncapped env result body
+            | some sig => inferLegacyUncapped (BoundlessLet.extend env sig) body
+          else
+            match ComputedLet.read result.body with
+            | none => finishSharedUncapped env result body
+            | some tag => inferLegacyUncapped (ComputedLet.extend env tag) body
+      | .caseE source [(.wildcard,body)] =>
+        match inferLegacyUncapped env source with
+        | .ok _ => inferLegacyUncapped env body
+        | .error why => .error why
+      | .caseE source [(.bind,body)] =>
+        match inferLegacyUncapped env source with
+        | .error why => .error why
+        | .ok result =>
+          match ComputedLet.read result.body with
+          | none => finishSharedUncapped env result body
+          | some tag => inferLegacyUncapped (ComputedLet.extend env tag) body
+      | .caseE source arms =>
+        enumRouteUncapped env arms (inferLegacyUncapped env source) (fun family => inferEnumArmsUncapped env family arms)
+      | _ => .error e
+  termination_by sizeOf expr
+  decreasing_by all_goals simp_wf <;> omega
+
+  def inferFieldsUncapped (env : Env) : List (Nat × Expr) → Except InferError Records.Packet
+    | [] => .ok Records.empty
+    | (label, expr) :: tail => addField label (inferLegacyUncapped env expr) (inferFieldsUncapped env tail)
+  termination_by fields => sizeOf fields
+  decreasing_by all_goals simp_wf <;> omega
+
+  def inferEnumArmsUncapped (env : Env) (family : Nat) : List (Pattern × Expr) → Except InferError Scheme
+    | [] => .ok ClosedCase.initial
+    | (pat,body)::tail =>
+      match ClosedCase.plan env family pat with
+      | none => .error .untypable
+      | some codes =>
+        match inferLegacyUncapped (ClosedCase.extend env codes) body with
+        | .error failure => .error failure
+        | .ok head =>
+          match inferEnumArmsUncapped env family tail with
+          | .error failure => .error failure
+          | .ok rest => .ok (ClosedCase.join head rest)
+  termination_by arms => sizeOf arms
+  decreasing_by all_goals simp_wf <;> omega
+
+end
+
+private theorem inferEnumArms_ready (env : Env) (family : Nat) (arms : List (Pattern × Expr)) :
+    SchemeReady (inferEnumArms env family arms) := by
+  induction arms with
+  | nil => rw [inferEnumArms.eq_1]; rfl
+  | cons head tail ih =>
+    rcases head with ⟨pat,body⟩
+    cases planned : ClosedCase.plan env family pat with
+    | none => simp [inferEnumArms,planned,SchemeReady]
+    | some codes =>
+      cases front : inferLegacy (ClosedCase.extend env codes) body with
+      | error => simp [inferEnumArms,planned,front,SchemeReady]
+      | ok a =>
+        cases back : inferEnumArms env family tail with
+        | error => simp [inferEnumArms,planned,front,back,SchemeReady]
+        | ok b =>
+          have ea : eligible a = true := by
+            simpa only [front,SchemeReady] using inferLegacy_ready (ClosedCase.extend env codes) body
+          have eb : eligible b = true := by simpa only [back,SchemeReady] using ih
+          simpa [inferEnumArms,planned,front,back,SchemeReady] using eligible_arm_join a b ea eb
+
+-- The compatibility proof compares the whole returned Scheme, not just
+-- whether the two calls succeed or whether their models are equivalent.
+theorem inferLegacyUncapped_eq (env : Env) (source : Expr) :
+    inferLegacyUncapped env source = inferLegacy env source := by
+  induction env, source using inferLegacy.induct
+    (motive2 := fun e f arms => inferEnumArmsUncapped e f arms = inferEnumArms e f arms)
+    (motive3 := fun e fields => inferFieldsUncapped e fields = inferFields e fields)
+  case case1 env e s base =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+  case case2 env _ fields base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simp only [ih] <;> rfl
+  case case3 env _ e label base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simpa only [ih] using selectUncapped_eq label _ (inferLegacy_ready env e)
+  case case4 env _ f a base hf ha =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simpa only [hf,ha] using applyRecoveredUncapped_eq _ _ (inferLegacy_ready env f) (inferLegacy_ready env a)
+  case case5 env _ rhs body _ got base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simp [ih,got] <;> rfl
+  case case6 env _ rhs body s got value absent base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    have good : eligible s = true := by simpa only [got,SchemeReady] using inferLegacy_ready env rhs
+    simpa only [ih,got,value,ite_true,absent] using finishBoundedUncapped_eq env s body good
+  case case7 env _ rhs body s got value sig found base ihRhs ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simpa only [ihRhs,got,value,ite_true,found] using ih
+  case case8 env _ rhs body s got value absent base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    have good : eligible s = true := by simpa only [got,SchemeReady] using inferLegacy_ready env rhs
+    simpa only [ih,got,ite_eq_right value,absent] using finishSharedUncapped_eq env s body good
+  case case9 env _ rhs body s got value tag found base ihRhs ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simpa only [ihRhs,got,ite_eq_right value,found] using ih
+  case case10 env _ src body _ got base ihSrc ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simpa only [ihSrc,got] using ih
+  case case11 env _ src body _ got base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simp [ih,got] <;> rfl
+  case case12 env _ src body _ got base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simp [ih,got] <;> rfl
+  case case13 env _ src body s got absent base ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    have good : eligible s = true := by simpa only [got,SchemeReady] using inferLegacy_ready env src
+    simpa only [ih,got,absent] using finishSharedUncapped_eq env s body good
+  case case14 env _ src body s got tag found base ihSrc ih =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    simpa only [ihSrc,got,found] using ih
+  case case15 env _ src arms notWild notBind base hSrc hArms =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    have hBranches : (fun f => inferEnumArmsUncapped env f arms) = fun f => inferEnumArms env f arms :=
+      funext hArms
+    have route : enumRouteUncapped env arms (inferLegacyUncapped env src) (fun f => inferEnumArmsUncapped env f arms) =
+        enumRoute env arms (inferLegacy env src) (fun f => inferEnumArms env f arms) := by
+      rw [hSrc,hBranches]
+      exact enumRouteUncapped_eq _ _ _ _ (inferLegacy_ready env src) (fun f => inferEnumArms_ready env f arms)
+    cases arms with
+    | nil => exact route
+    | cons first rest =>
+      cases rest with
+      | nil =>
+        rcases first with ⟨pat,b⟩
+        cases pat with
+        | wildcard => exact False.elim (notWild b rfl)
+        | bind => exact False.elim (notBind b rfl)
+        | ctor f t ls => exact route
+      | cons second tail =>
+        rcases first with ⟨pat,b⟩
+        cases pat <;> exact route
+  case case16 env e _ base isNotRecord isNotField isNotApp isNotLet isNotWild isNotBind isNotCase =>
+    rw [inferLegacyUncapped.eq_1,inferLegacy.eq_1,inferBaseUncapped_eq,base]
+    -- Neither eligibility nor equality ever inspects a failure on the other constructors.
+    cases e <;> simp_all
+  case case17 env family => rw [inferEnumArmsUncapped.eq_1,inferEnumArms.eq_1]
+  case case18 env family pat body tail absent => simp [inferEnumArmsUncapped,inferEnumArms,absent] <;> rfl
+  case case19 env family pat body tail codes made why got ih =>
+    simp [inferEnumArmsUncapped,inferEnumArms,made,ih,got] <;> rfl
+  case case20 env family pat body tail codes made s got why more ihHd ihTail =>
+    simp [inferEnumArmsUncapped,inferEnumArms,made,ihHd,got,ihTail,more] <;> rfl
+  case case21 env family pat body tail codes made hd got tl more ihHd ihTail =>
+    simp [inferEnumArmsUncapped,inferEnumArms,made,ihHd,got,ihTail,more] <;> rfl
+  case case22 env => rw [inferFieldsUncapped.eq_1,inferFields.eq_1]
+  case case23 env label e tail ihE ihTail =>
+    rw [inferFieldsUncapped.eq_2,inferFields.eq_2,ihE,ihTail]
+
+#print axioms inferLegacyUncapped
+#print axioms inferLegacy_ready
+#print axioms inferLegacyUncapped_eq
+
+end Yulang.Goal.Impl
+
+end ExactCompatibleInference
