@@ -1,0 +1,64 @@
+C789 exact replay source checkpoint: T40
+Commit: 3c97aa97184834a594aaf79b2474a58fe8736553
+v2 tree: 26ae48a78d3677f79027ca20ce8b4d4e8d7a0a8f
+Goal/Impl.lean Git blob: c3c4e4eeb6e517b97722bb32976d409b2e4e0185
+Lean 4.35.0. GitHub v2 source/config blobs individually downloaded and checked, 8 of 8.
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke: 0
+lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean: 0
+lake env leanchecker --fresh Goal.Impl: 0
+No hosted CI or whole repository build.
+Frozen Main statement: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+Only frozen Goal/Main.lean:11 contains one inherited sorry.
+
+Frozen source/config SHA-256:
+1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  Goal/Smoke.lean
+db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+--- build ---
+✔ [2/5] Built Goal.Spec (2.4s)
+✔ [4/5] Built Goal.Main (205ms)
+✔ [5/5] Built Goal.Smoke (2.3s)
+Build completed successfully (5 jobs).
+
+--- audit ---
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_scopedLambda_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_lambdaCandidateIn_exact' depends on axioms: [propext, Quot.sound]
+'actual_mixed_binders_exact' depends on axioms: [propext, Quot.sound]
+'actual_mixed_binders_covers_former_obstruction' depends on axioms: [propext, Quot.sound]
+'actual_repeated_quantified_capture_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_alias_exact' depends on axioms: [propext, Quot.sound]
+'actual_polymorphic_alias_exact' depends on axioms: [propext, Quot.sound]
+
+--- runtime ---
+56 written mixed-binding scopes, both binder orders, depth through 64; every positive read slot remains independent.
+3 fully applied mixed-binding two-level projections (positive, wrong outer field, wrong inner field); no accidental outer-environment read.
+Six multi-binder records share each captured signature's invariant argument only within that occurrence; subsequent calls pass.
+21 polymorphic alias-chain calls up to depth 64, independent capture instantiation, and positive/incompatible/missing alias-argument controls.
+
+--- C787 fixed regression ---
+150 public cases with 2–3 centres: directed chains, cycles, and reverse reachability; all five primitive values/caps.
+125 public two-successor cases: same centre must meet both reachable caps.
+128 nested variances, 2 arrow-polarity cases: the actual case gate propagates only the directed constraints, including both invariant crossings.
+25 actual nested application cases: a fixed invariant centre is carried to its next use.
+5 output-only interval controls: malformed ground, coupled and shadowed invalid, independent and bottom satisfiable.
+10 actual compound-cap case controls: single applied cap, joined records and equal-domain arrows; 1 unfused cap pair remains unknown and is accepted by fallback.
+12 record-width presentations in real case arms: missing field is a verified negative; shadowed fields do not replace first-written observations.
+18 open applied-head controls: the wrong resolved family or slot mode is a negative decision, not a missing reader.
+
+--- C788 updated regression: deliberate deeper capture changes ---
+45 written nested/duplicate-field lambda shapes; exact read count, including depth 16 and width 64.
+two independent reads + 3 applications; 3 constant results and empty record; a previously unsupported nested capture now has its contextual type.
+3 projection lambda packets, 2 actual valid record-width applications + 1 absent field, and a nested mix of direct and projected reads.
+2 exact applications of a two-field lambda, including disjoint requirements and absent-field rejection.
+Root capture: independent polymorphism, next actual call, correct second outer slot, absent outer slot.
+18 exact lambda-spine packet checks (up to depth 64), 6 new deeper capture successes with 6 missing-context controls, and 3 public staged call chains.
+7 exact projection-chain packet checks up to depth 64, 2 public two-level calls, and a record with two overlapping paths.
+48 public discriminating nested-record calls at up to depth 32; original first-written lookup blocks a shadowed rescue.
+12 capture-free written-body prefix cases to 32 ignored binders and a checked two-call deep projection.
