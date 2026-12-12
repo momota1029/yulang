@@ -44,7 +44,7 @@ import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
 import Fresh.ScalarExecute
-import Fresh.EffectMethodWork
+import Fresh.EffectMethodScc
 
 open Fresh
 
@@ -4312,6 +4312,70 @@ end Fresh.Effect.OpenTests
 #print axioms Fresh.Effect.Dot.Site.call_exact
 #print axioms Fresh.Effect.Dot.Site.execution
 #print axioms Fresh.Effect.Dot.work_bound
+#print axioms Fresh.Effect.Dot.Feedback.answer_exact
+#print axioms Fresh.Effect.Dot.Feedback.probe_exact
+#print axioms Fresh.Effect.Dot.Feedback.Lookup.unique
+#print axioms Fresh.Effect.Dot.Feedback.partition
+#print axioms Fresh.Effect.Dot.Feedback.progress
+#print axioms Fresh.Effect.Dot.Feedback.run_sound
+#print axioms Fresh.Effect.Dot.Feedback.run_exact
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.sites
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.bound
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.terminal
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.reordered
+#print axioms Fresh.Effect.Dot.Feedback.reordered
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.history
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.visible
+#print axioms Fresh.Effect.Dot.Feedback.no_bootstrap
+#print axioms Fresh.Effect.Dot.Feedback.Resolves.unchanged
+#print axioms Fresh.Effect.Dot.Feedback.publish_exact
+#print axioms Fresh.Effect.Dot.Feedback.principal
+#print axioms Fresh.Effect.Dot.Feedback.solve_sound
+#print axioms Fresh.Effect.Dot.Feedback.solve_exact
+
+namespace Fresh.Effect.Dot.Feedback.Examples
+open Block (Member)
+
+private def methods (p i : Nat) : Option Nat :=
+  [((7,4),2),((8,4),3),((8,5),4)].lookup (p,i)
+
+private def watch (producer name : Nat) : Watch :=
+  ⟨0,producer,.atom .int,9,⟨name,none,⟨[],fun _ _ => none⟩,methods⟩⟩
+
+private def loop (hs : List Block.Head) (ann : Option (List Nat) := none) : List Member :=
+  [⟨0,[],[1],ann⟩,⟨1,hs,[0],none⟩,⟨2,[.known 8],[0],none⟩,
+   ⟨3,[],[],none⟩,⟨4,[],[],none⟩]
+
+private def one := [watch 1 4]
+private def both := one ++ [watch 1 5]
+private def seed := loop [.known 7]
+private def plan := (run seed both).plan
+
+#guard plan.map Prod.snd == [(7,2),(8,4)]
+#guard (run seed both).rounds == 2
+#guard (run seed both.reverse).plan.map Prod.snd == [(7,2),(8,4)]
+#guard (run (loop [.known 7,.known 8]) one).plan.isEmpty
+#guard (run (loop [.tail 7]) one).plan.isEmpty
+#guard (run (loop []) one).plan.isEmpty
+#guard !(Block.validate (rows (loop [.known 7] (some [7])) plan))
+#guard Block.validate (rows (loop [.known 7] (some [7,8])) plan)
+#guard match answer (Block.snapshot (rows seed plan)) (watch 1 4) with
+  | .ambiguous => true
+  | _ => false
+
+private def base (bad : Bool) : Interval.Scc.Program :=
+  ⟨fun _ => .covariant,[0,1,2,3,4],[],fun i =>
+    if bad && i == 2 then .atom .bool else .atom .int,
+    fun i => if i = 1 then [.le (.atom .int) (.var 1)] else [],
+    [⟨2,0,.atom .int,.var 2⟩]⟩
+
+#guard (stage (base false) one []).members 0 == [0]
+#guard (stage (base false) one (run seed one).plan).members 0 == [0,2]
+#guard (publish (base false) seed one).isSome
+#guard (publish (base true) seed one).isNone
+#guard (publish (base false) (loop []) one).isNone
+
+end Fresh.Effect.Dot.Feedback.Examples
 
 #print axioms Fresh.Effect.Permission.by_parent
 #print axioms Fresh.Effect.Events.unique

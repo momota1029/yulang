@@ -70,7 +70,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectCorrelation EffectState EffectContracts EffectSummary EffectPlan \
   EffectLambda EffectSource EffectInference EffectPropagation \
   EffectSnapshot EffectBlock EffectMethodRow EffectMethodSelect EffectMethodExact \
-  EffectMethodCall EffectMethodWork EffectStorage EffectCellSolver \
+  EffectMethodCall EffectMethodWork EffectMethodWave EffectMethodOrder \
+  EffectMethodGround EffectMethodScc EffectStorage EffectCellSolver \
   EffectStateHandler EffectStateRun EffectStateCheck EffectStateAction EffectStateSafety \
   EffectClient EffectEchoTerm EffectEchoRank EffectEchoTrace EffectEchoClient \
   EffectPayload EffectPayloadExact EffectPayloadValues \
