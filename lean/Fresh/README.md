@@ -467,6 +467,17 @@ n(n+1) 個の組から、未処理の子がない組を繰り返し取り除く�
 `Pair.decode_eq` は拒否と、成功時に選ぶ代入全体が `Rigid.solve` と一致することを示す。
 入力に現れない変数は両方で `any` となる。表を作るときに解の木の展開は行わない。
 
+[Pair.inspect](IntervalPairPath.lean) は型変数の根から子を一つずつ選び、
+指定された位置での型の外形だけを返す。`true` は関数の引数、`false` は戻り値か
+フィールドの子を選ぶ。存在しない子を指定すると `none` を返す。
+`path_exact` は任意の変数と経路について、従来の解から同じ位置を読んだ結果との一致を示す。
+
+[表の上限](IntervalPairTable.lean) は部分式数 n に対して辺が高々 2n² 個である。
+隣接リストを構築した後、長さ L の経路で読む段数は d = min(L+1, n(n+1)+1) 以下となる。
+[一経路の上限](IntervalPairPathCost.lean) は上下の行から読む要素が高々 2dn² 個、
+順序をそろえる対象が高々 2dn 個である。別の経路にある子は展開しない。
+この上限は木全体の出力には適用できない。
+
 ### 候補型の共有と循環の検出
 
 [Rigid.Memo.solve](IntervalMemoSolver.lean) は各回で一つの表を使い、完成した上下界の組を
@@ -2545,6 +2556,12 @@ method の呼び出しが中間の型を共有する。上の例で使う宣言�
 候補がなければ拒否できる。[validateFirst_eq](ScalarCandidate.lean) は、最初の候補の
 共通の代入を一度求め、その検査で失敗したときだけ従来の探索に戻る方法で、
 署名列、出力型、証人が一致することを示す。この再探索には二回の走査の上限は適用できない。
+
+[Compact.compile](ScalarCompact.lean) は [単独の署名や探索途中の検査](ScalarCompactRoute.lean)
+に `Exports.feasible` を使い、捕捉変数の解は `Pair.prepare` が返す表を環境に保持する。
+`compile_eq` は任意の再帰関数群、ストア、スカラーの呼び出し側について、失敗と、
+成功時のプログラム全体が `fast` と一致することを示す。解を選ぶ順序も変えない。
+再帰関数群自体の解決は従来の `resolve` を共有する。
 `fast_eq` と `fast_program` は
 出力の型と生成するプログラムの一致を示す。`fast_witness` は選んだ代入が先頭の解に使えることを、
 `fast_rejected`、`fast_execution`、`fast_safe` は拒否の同値、ソースとの実行結果の一致、

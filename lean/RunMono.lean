@@ -1,5 +1,5 @@
 import Fresh.RecursiveExport
-import Fresh.ScalarFast
+import Fresh.ScalarCompact
 
 /-! Generate test inputs for yu-core from inference. Expected values
     come from the typed source interpreter, before erasure or relocation.
@@ -147,7 +147,7 @@ def searchJson (e : Rec.Module) (x : Scc.Output) (exhaustive : Bool) : Except St
     ("checks",toJson checks)]
 
 def compileClient : Rec.Module → Option ScalarProgram
-  | ⟨ds,[],b,s⟩ => fast ds s b
+  | ⟨ds,[],b,s⟩ => Compact.compile ds s b
   | _ => none
 
 def casesFor (e : Rec.Module) (exhaustive := true) : IO Unit := do

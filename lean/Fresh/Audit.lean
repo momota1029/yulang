@@ -26,7 +26,7 @@ import Fresh.IntervalPairIncident
 import Fresh.IntervalPairDirect
 import Fresh.IntervalPairShallow
 import Fresh.IntervalPairQuery
-import Fresh.IntervalPairWitness
+import Fresh.IntervalPairPathCost
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
@@ -36,7 +36,7 @@ import Fresh.IntervalComponentLet
 import Fresh.IntervalAmbientSize
 import Fresh.ScalarIndependent
 import Fresh.ScalarTwoPassCost
-import Fresh.ScalarFast
+import Fresh.ScalarCompact
 import Fresh.IntervalOnlineSolver
 import Fresh.IntervalRoleSolver
 import Fresh.IntervalWhereSolver
@@ -2020,6 +2020,19 @@ private def readAt (v cs i) := (prepare v cs).map (fun g => decode v g i)
 #guard readAt plain mixed 100 = some .any
 #guard readAt inv mixed 0 = none
 
+private def project (v cs i p) := (prepare v cs).map fun g =>
+  (inspect (Indexed.build g.edges) v (Indexed.Projection.seed (.hole i)) p).shape
+
+private def nested : Constraints := [(x,.arr (.atom .int) (box (.atom .bool)))]
+
+#guard project plain loop 0 [] = none
+#guard project inv nested 0 [] = some (some (.arr .any .any))
+#guard project inv nested 0 [true] = some (some .any)
+#guard project inv nested 0 [false] = some (some (.field "box" .any))
+#guard project inv nested 0 [false,false] = some (some (.atom .bool))
+#guard project inv nested 0 [false,true] = some none
+#guard project inv nested 101 [] = some (some .any)
+
 end Fresh.Interval.Rigid.Pair.Tests
 
 #print axioms Fresh.Interval.Compatible.downward
@@ -2118,6 +2131,17 @@ end Fresh.Interval.Rigid.Pair.Tests
 #print axioms Fresh.Interval.Rigid.Pair.ready
 #print axioms Fresh.Interval.Rigid.Pair.witness_eq
 #print axioms Fresh.Interval.Rigid.Pair.decode_eq
+#print axioms Fresh.Interval.Rigid.Pair.reindex
+#print axioms Fresh.Interval.Rigid.Pair.node_count
+#print axioms Fresh.Interval.Rigid.Pair.table_bound
+#print axioms Fresh.Interval.Rigid.Pair.root_built
+#print axioms Fresh.Interval.Rigid.Pair.frame_correct
+#print axioms Fresh.Interval.Rigid.Pair.depth_pick
+#print axioms Fresh.Interval.Rigid.Pair.depth_decode
+#print axioms Fresh.Interval.Rigid.Pair.inspect_correct
+#print axioms Fresh.Interval.Rigid.Pair.path_exact
+#print axioms Fresh.Interval.Rigid.Pair.log_cost
+#print axioms Fresh.Interval.Rigid.Pair.path_cost
 #print axioms Fresh.Interval.Center.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_exact
@@ -8125,6 +8149,15 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Mono.fast_witness
 #print axioms Fresh.Mono.fast_safe
 #print axioms Fresh.Mono.fast_execution
+#print axioms Fresh.Mono.Compact.solve_eq
+#print axioms Fresh.Mono.Compact.probe_eq
+#print axioms Fresh.Mono.Compact.profiles_eq
+#print axioms Fresh.Mono.Compact.search_eq
+#print axioms Fresh.Mono.Compact.accept_eq
+#print axioms Fresh.Mono.Compact.fallback
+#print axioms Fresh.Mono.Compact.first_eq
+#print axioms Fresh.Mono.Compact.select_eq
+#print axioms Fresh.Mono.Compact.compile_eq
 
 namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 open Local Rec Fresh.Interval

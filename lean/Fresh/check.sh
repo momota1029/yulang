@@ -27,6 +27,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalMemoVisitCost IntervalMemoCost IntervalPolicy \
   IntervalMemoReady IntervalMemoCover IntervalMemoLeast IntervalMemoWitness IntervalMemoTable \
   IntervalPairTogether IntervalPairSubset IntervalPairSuperset IntervalPairWitness \
+  IntervalPairTable IntervalPairFrame IntervalPairPath IntervalPairPathCost \
   IntervalCenter IntervalCenterSolver IntervalView IntervalReport \
   IntervalScope IntervalLetTyping IntervalLetScheme IntervalLetBounds IntervalLetGenerate \
   IntervalLetSolver IntervalLetUses IntervalLetContext \
@@ -136,7 +137,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   ScalarFacts ScalarProfiles ScalarIndependent ScalarPrediction ScalarDecision ScalarBound ScalarCompiler \
   ScalarLocal ScalarClient ScalarFeasible ScalarSelect ScalarWork ScalarImage ScalarExecute \
   ScalarNeeds ScalarBackward ScalarFirst ScalarForward ScalarTwoPass ScalarTwoPassCost \
-  ScalarCandidate ScalarFast; do
+  ScalarCandidate ScalarFast ScalarCompactRoute ScalarCompact; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
