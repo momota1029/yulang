@@ -1,4 +1,5 @@
 import Fresh.ScalarWork
+import Fresh.IntervalProbeRun
 
 /-! From a recursive group and scalar client to a monomorphic program.
     The resolved group supplies both the export schemes for inference
@@ -20,8 +21,13 @@ variable (ds : Definitions) (s : Store) (b : Link.Uses [])
 
 def scalarModule : Rec.Module := ⟨ds,[],b,s⟩
 
+def resolve := Probe.run ds.group (fun _ h => by contradiction) [] ds.group.dots []
+
+theorem resolve_eq : (resolve ds).result = Scc.Online.infer ds.group :=
+  (Probe.infer_bound ds.group (fun _ h => by contradiction)).1
+
 def direct : Option ScalarProgram := do
-  let x ← Scc.Online.infer ds.group
+  let x ← (resolve ds).result
   let a ← Local.choose ds.group s b x
   let body ← lower b a.route
   return ⟨body,s,assemble ds x.plan,a.output,a.witness⟩
@@ -32,7 +38,7 @@ theorem direct_eq :
   let l := Local.client ds.group s b
   have eq := Local.select_eq ds.group s b
   rw [← Block.firstResult_eq,Local.select] at eq
-  rw [compile,direct]
+  rw [compile,direct,resolve_eq]
   change _ = l.firstResult.bind (generate e)
   cases h : l.firstResult with
   | none =>

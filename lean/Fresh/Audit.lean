@@ -7532,3 +7532,46 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Mono.direct_execution
 #print axioms Fresh.Mono.direct_witness
 #print axioms Fresh.Mono.direct_safe
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Fresh.Mono
+def probePair := {down with body := fun
+  | 0 => .ifZero (.dot 1 "next" 10 .input) (.dot 1 "next" 20 .dec)
+  | i => down.body i}
+
+def probeCost (ds : Rec.Definitions) :=
+  let r := Fresh.Mono.resolve ds
+  (r.rounds,r.graphs,r.result.map (·.plan.length))
+
+#guard probeCost localId = (0,0,some 0)
+#guard probeCost down = (1,1,some 1)
+#guard probeCost probePair = (1,1,some 2)
+#guard probeCost noOwner = (1,1,none)
+#guard probeCost ambiguous = (1,1,none)
+#guard probeCost wrongPayload = (1,1,none)
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Interval.Probe.lower_move
+#print axioms Fresh.Interval.Probe.compile_move
+#print axioms Fresh.Interval.Probe.Related.trans
+#print axioms Fresh.Interval.Probe.Related.down
+#print axioms Fresh.Interval.Probe.child_map
+#print axioms Fresh.Interval.Probe.transport
+#print axioms Fresh.Interval.Probe.head_map
+#print axioms Fresh.Interval.Probe.undo
+#print axioms Fresh.Interval.Probe.shift_outer
+#print axioms Fresh.Interval.Probe.restore_shift
+#print axioms Fresh.Interval.Probe.alias_exact
+#print axioms Fresh.Interval.Probe.shared_eq
+#print axioms Fresh.Interval.Probe.seed_eq
+#print axioms Fresh.Interval.Probe.lower_exact
+#print axioms Fresh.Interval.Probe.pick_eq
+#print axioms Fresh.Interval.Probe.lookup_eq
+#print axioms Fresh.Interval.Probe.batch_eq
+#print axioms Fresh.Interval.Probe.table_bound
+#print axioms Fresh.Interval.Probe.twice_budget
+#print axioms Fresh.Interval.Probe.step_budget
+#print axioms Fresh.Interval.Probe.progress
+#print axioms Fresh.Interval.Probe.run_spec
+#print axioms Fresh.Interval.Probe.infer_bound
+#print axioms Fresh.Mono.resolve_eq

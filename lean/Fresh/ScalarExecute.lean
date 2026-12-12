@@ -75,7 +75,7 @@ theorem direct_execution (out : direct ds s b = some p) {r}
 theorem direct_witness (out : direct ds s b = some p) :
     ∃ r ∈ (scalarModule ds s b).infer, r.Offers p.witness ∧
       r.report.answer.types.output = p.output.ref ∧ r.report.remaining = 0 := by
-  simp only [direct,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
+  simp only [direct,resolve_eq,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
     Option.some.injEq] at out
   obtain ⟨x,h,a,chosen,_,_,rfl⟩ := out
   have eq := Local.select_eq ds.group s b
