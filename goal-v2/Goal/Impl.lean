@@ -4128,21 +4128,75 @@ private theorem SymbolicHead.keep_iff {s : Scheme} (h : SymbolicHead s) (x : Ass
     have both := appliedMirrored h.family (symbolic_args_mirror x coh h.names valid)
     exact ⟨both.1,both.2.1,fun n q seen => (both.2.2 CastTable.empty n q).mpr seen⟩
 
+/-! A scoped arm generator shares its input telescope through every
+    subexpression. In contrast, the public application combines fresh
+    schemes from independent expressions. -/
+
+private def scopedLiteral {n : Nat} : Literal → Ty (Fin n) .producer
+  | .int _ => .int
+  | .bool _ => .bool
+  | .unit => .unit
+
+private inductive ScopedCode {n : Nat} (locals : List (Ty (Fin n) .producer)) :
+    Expr → Ty (Fin n) .producer → Type where
+  | read {i : Nat} {type : Ty (Fin n) .producer} :
+      locals[i]? = some type → ScopedCode locals (.var i) type
+  | lit (value : Literal) : ScopedCode locals (.lit value) (scopedLiteral value)
+  | call {f a : Expr} {arg out : Ty (Fin n) .producer} {inp : Ty (Fin n) .demand} :
+      ScopedCode locals f (.arrow inp out) → ScopedCode locals a arg → ScopedCode locals (.app f a) out
+
+private def ScopedCode.rows {n : Nat} {locals : List (Ty (Fin n) .producer)} :
+    {e : Expr} → {type : Ty (Fin n) .producer} → ScopedCode locals e type → List (Bound (Fin n))
+  | _,_, .read _ | _,_, .lit _ => []
+  | _,_, @ScopedCode.call _ _ _ _ arg _ inp f a =>
+    .accepts arg inp :: (f.rows ++ a.rows)
+
+private structure ScopedEmit {n : Nat} (locals : List (Ty (Fin n) .producer)) (e : Expr) where
+  type : Ty (Fin n) .producer
+  proof : ScopedCode locals e type
+
+private def readScoped {n : Nat} (locals : List (Ty (Fin n) .producer)) : (e : Expr) →
+    Option (ScopedEmit locals e)
+  | .var i =>
+    match ok : locals[i]? with
+    | some type => some ⟨type,.read ok⟩
+    | none => none
+  | .lit l => some ⟨scopedLiteral l,.lit l⟩
+  | .app fn arg => do
+    let f ← readScoped locals fn
+    let a ← readScoped locals arg
+    match eq : f.type with
+    | .arrow _input output => some ⟨output,.call (eq ▸ f.proof) a.proof⟩
+    | _ => none
+  | _ => none
+termination_by structural e => e
+
+private def scopedBindings {n : Nat} (locals : List (Ty (Fin n) .producer)) (x : Assignment n)
+    (captured : List Binding) : List Binding :=
+  (locals.map (fun t => Binding.mono (t.subst x))) ++ captured
+
+private theorem scoped_literal_view {n : Nat} (x : Assignment n) (l : Literal) :
+    (scopedLiteral l).subst x = literalType l := by cases l <;> rfl
+
+
 private structure SymbolicScope (env : Env) (s : Scheme) where
   head : SymbolicHead s
   decl : EnumDecl
   declaration : env.enums[head.family]? = some decl
   modes : decl.modes = head.modes
 
+private def SymbolicScope.openLocals {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (fields : List (AnnotationTy (Fin sc.decl.modes.length))) : List (Ty (Fin s.parameters) .producer) :=
+  fields.map (fun a => Application.rename (sc.head.renameName sc.decl sc.modes) (a.toTy .producer))
+
 private structure SymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
     (line : Pattern × Expr) where
   tag : Nat
   fields : List (AnnotationTy (Fin sc.decl.modes.length))
   payloads : sc.decl.constructors[tag]? = some fields
-  chosen : AnnotationTy (Fin sc.decl.modes.length)
-  index : Nat
-  occurrence : fields[index]? = some chosen
-  shape : line = (.ctor sc.head.family tag fields.length,.var index)
+  expression : Expr
+  program : ScopedEmit (sc.openLocals fields) expression
+  shape : line = (.ctor sc.head.family tag fields.length,expression)
 
 private inductive SymbolicArms {env : Env} {s : Scheme} (sc : SymbolicScope env s) :
     List (Pattern × Expr) → Type where
@@ -4169,15 +4223,15 @@ private def readSymbolicScope (env : Env) (s : Scheme) : Option (SymbolicScope e
 private def readSymbolicArm {env : Env} {s : Scheme} (sc : SymbolicScope env s)
     (arm : Pattern × Expr) : Option (SymbolicArm sc arm) :=
   match arm with
-  | (.ctor fam tag arity,.var index) =>
+  | (.ctor fam tag arity,expression) =>
     if same : fam = sc.head.family then
       match fields : sc.decl.constructors[tag]? with
       | none => none
       | some templates =>
         if len : templates.length = arity then
-          match selected : templates[index]? with
+          match readScoped (sc.openLocals templates) expression with
           | none => none
-          | some a => some ⟨tag,templates,fields,a,index,selected,by rw [same,len]⟩
+          | some program => some ⟨tag,templates,fields,expression,program,by rw [same,len]⟩
         else none
     else none
   | _ => none
@@ -4204,7 +4258,7 @@ private def readSymbolicProjection (env : Env) (s : Scheme) (arms : List (Patter
 
 private def SymbolicArm.body {env : Env} {s : Scheme} {sc : SymbolicScope env s}
     {line : Pattern × Expr} (branch : SymbolicArm sc line) : Ty (Fin s.parameters) .producer :=
-  Application.rename (sc.head.renameName sc.decl sc.modes) (branch.chosen.toTy .producer)
+  branch.program.type
 
 /-- A single telescope is used by every arm. Joining their produced
 types does not instantiate or identify two independent copies. -/
@@ -4217,12 +4271,32 @@ private def SymbolicArms.body {env : Env} {s : Scheme} {sc : SymbolicScope env s
     | .cons _ _ => .union branch.body (body rest)
 termination_by structural a => a
 
+private def SymbolicArms.rows {env : Env} {s : Scheme} {sc : SymbolicScope env s} :
+    {arms : List (Pattern × Expr)} → SymbolicArms sc arms → List (Bound (Fin s.parameters))
+  | _, .nil => []
+  | _, .cons br more => br.program.proof.rows ++ rows more
+termination_by structural a => a
+
 private abbrev SymbolicProjection.packet {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) : Scheme :=
-  ⟨s.parameters,pr.scope.head.keep :: s.bounds,pr.branches.body⟩
+  ⟨s.parameters,pr.scope.head.keep :: (s.bounds ++ pr.branches.rows),pr.branches.body⟩
 
-private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme :=
-  (readSymbolicProjection env s arms).map SymbolicProjection.packet
+private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme := do
+  let pr ← readSymbolicProjection env s arms
+  if pr.branches.rows.isEmpty || Ground.checkOpen pr.packet then some pr.packet else none
+
+private theorem symbolicCase_readback {env : Env} {s : Scheme} {arms : List (Pattern × Expr)} {r : Scheme}
+    (ok : symbolicCase env s arms = some r) :
+    ∃ pr : SymbolicProjection env s arms, pr.packet = r ∧
+      (pr.branches.rows = [] ∨ Ground.checkOpen pr.packet = true) := by
+  obtain ⟨pr,_,selected⟩ := Option.bind_eq_some_iff.mp ok
+  split at selected
+  · rename_i ok
+    have ready := Bool.or_eq_true_iff.mp ok
+    refine ⟨pr,Option.some.inj selected,ready.elim ?_ .inr⟩
+    intro none
+    exact .inl (List.isEmpty_iff.mp none)
+  · contradiction
 
 
 private theorem indexedSpine_modes {n : Nat} (p : Polarity) (x : Assignment n)
@@ -4259,11 +4333,6 @@ private theorem SymbolicScope.payload_valid {env : Env} {s : Scheme} (sc : Symbo
   rw [sc.head.src_view] at valid
   exact (annotation_mirrored _ (sc.head.scoped_mirror _ _ x w.1 valid) a).1
 
-private theorem SymbolicArm.body_eq {env : Env} {s : Scheme} {sc : SymbolicScope env s}
-    {line : Pattern × Expr} (br : SymbolicArm sc line) (x : Assignment s.parameters) :
-    br.body.subst x = (br.chosen.toTy .producer).subst (sc.head.assign sc.decl sc.modes x) :=
-  Application.subst_rename _ _ _
-
 private theorem symbolic_lookup_mono (types : List MonoTy) (ctx : List Binding) (i : Nat) (t : MonoTy)
     (hit : types[i]? = some t) : (types.map Binding.mono ++ ctx)[i]? = some (.mono t) := by
   have idx : i < types.length := List.getElem?_eq_some_iff.mp hit |>.choose
@@ -4271,70 +4340,138 @@ private theorem symbolic_lookup_mono (types : List MonoTy) (ctx : List Binding) 
   rw [List.getElem?_append_left short,List.getElem?_map,hit]
   rfl
 
+private theorem scoped_lookup {n : Nat} {locals : List (Ty (Fin n) .producer)} {i : Nat}
+    {type : Ty (Fin n) .producer} (read : locals[i]? = some type) (x : Assignment n)
+    (captured : List Binding) :
+    (scopedBindings locals x captured)[i]? = some (.mono (type.subst x)) := by
+  unfold scopedBindings
+  have bound := (List.getElem?_eq_some_iff.mp read).choose
+  have within : i < (locals.map (fun t => Binding.mono (t.subst x))).length := by simpa using bound
+  rw [List.getElem?_append_left within,List.getElem?_map,read]
+  rfl
+
+private theorem ScopedCode.sound {n : Nat} {locals : List (Ty (Fin n) .producer)}
+    {e : Expr} {type : Ty (Fin n) .producer} (code : ScopedCode locals e type)
+    (enums : List EnumDecl) (x : Assignment n) (captured : List Binding)
+    (localValid : ∀ t ∈ locals, (t.subst x).Valid) (holds : ∀ r ∈ code.rows, Centers.Holds x r) :
+    (type.subst x).Valid ∧ LocalTyping enums (scopedBindings locals x captured) e (type.subst x) := by
+  induction code with
+  | read hit =>
+    exact ⟨localValid _ (List.mem_of_getElem? hit),.var (scoped_lookup hit x captured) .mono⟩
+  | lit value =>
+    rw [scoped_literal_view]
+    refine ⟨literal_valid value,?_⟩
+    cases value <;> exact .lit
+  | call fn ar ihF ihA =>
+    have ⟨validF,typedF⟩ := ihF (fun r member => holds _ (.tail _ (List.mem_append_left _ member)))
+    have ⟨_,typedA⟩ := ihA (fun r member => holds _ (.tail _ (List.mem_append_right _ member)))
+    have fit := holds _ (.head _)
+    exact ⟨validF.2,.app typedF (.check typedA fit)⟩
+
+
+private theorem SymbolicScope.locals_subst {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (x : Assignment s.parameters) (fields : List (AnnotationTy (Fin sc.decl.modes.length))) :
+    (sc.openLocals fields).map (fun t => t.subst x) =
+      fields.map (fun a => (a.toTy .producer).subst (sc.head.assign sc.decl sc.modes x)) := by
+  induction fields with
+  | nil => rfl
+  | cons a rest ih =>
+    change (Application.rename (sc.head.renameName sc.decl sc.modes) (a.toTy .producer)).subst x ::
+      (sc.openLocals rest).map (fun t => t.subst x) = _
+    rw [Application.subst_rename,ih]
+    rfl
+
+private theorem SymbolicScope.locals_valid {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (x : Assignment s.parameters) (w : SourceWitness s x) (fields : List (AnnotationTy (Fin sc.decl.modes.length))) :
+    ∀ t ∈ sc.openLocals fields, (t.subst x).Valid := by
+  intro t mem
+  obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+  rw [Application.subst_rename]
+  exact sc.payload_valid x w a
+
+private theorem SymbolicScope.bindings_eq {env : Env} {s : Scheme} (sc : SymbolicScope env s)
+    (x : Assignment s.parameters) (fields : List (AnnotationTy (Fin sc.decl.modes.length)))
+    (captured : List Binding) :
+    scopedBindings (sc.openLocals fields) x captured =
+      (fields.map (fun a => (a.toTy .producer).subst (sc.head.assign sc.decl sc.modes x))).map Binding.mono ++ captured := by
+  have first : ((sc.openLocals fields).map (fun t => t.subst x)).map Binding.mono ++ captured =
+      scopedBindings (sc.openLocals fields) x captured := by
+    rw [List.map_map]
+    rfl
+  rw [← first,sc.locals_subst]
+
 private theorem SymbolicArm.sound {env : Env} {s : Scheme} {sc : SymbolicScope env s} {line : Pattern × Expr}
-    (br : SymbolicArm sc line) (x : Assignment s.parameters) (w : SourceWitness s x) :
+    (br : SymbolicArm sc line) (x : Assignment s.parameters) (w : SourceWitness s x)
+    (rows : ∀ r ∈ br.program.proof.rows, Centers.Holds x r) :
     (br.body.subst x).Valid ∧ ArmsTyping env.enums (env.locals.map Binding.signature) (s.body.subst x)
       [line] (br.body.subst x) := by
-  rw [br.body_eq,sc.head.src_view]
+  rw [sc.head.src_view]
   let assignment := sc.head.assign sc.decl sc.modes x
   let types := br.fields.map (fun a => (a.toTy .producer).subst assignment)
-  let out := (br.chosen.toTy .producer).subst assignment
-  refine ⟨sc.payload_valid x w br.chosen,?_⟩
+  let out := br.body.subst x
+  obtain ⟨valid,typed⟩ := br.program.proof.sound env.enums x (env.locals.map Binding.signature)
+    (sc.locals_valid x w br.fields) rows
+  rw [sc.bindings_eq] at typed
+  refine ⟨valid,?_⟩
   have one : ArmsTyping env.enums (env.locals.map Binding.signature)
       (.tycon sc.head.family (indexedSpine .producer x sc.head.names))
-      [(.ctor sc.head.family br.tag br.fields.length,.var br.index)] out := by
-    refine .cons (locals := types) ?_ ?_ .nil
-    · refine ⟨sc.decl,sc.declaration,br.fields,br.payloads,rfl,assignment,
-        sc.head.scoped_coherent _ _ x w.1,?_,rfl,?_⟩
-      · rw [symbolic_result sc.head sc.decl sc.modes x .producer]
-        exact ⟨sc.head.src_view x ▸ w.2.2,rfl,indexedSpine_exposes_self x sc.head.names⟩
-      · intro ty mem
-        obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
-        exact sc.payload_valid x w a
-    · have selected : types[br.index]? = some out := by
-        simp only [types,List.getElem?_map,br.occurrence,Option.map_some]
-        rfl
-      exact .var (symbolic_lookup_mono _ _ _ _ selected) .mono
+      [(.ctor sc.head.family br.tag br.fields.length,br.expression)] out := by
+    refine .cons (locals := types) ?_ typed .nil
+    refine ⟨sc.decl,sc.declaration,br.fields,br.payloads,rfl,assignment,
+      sc.head.scoped_coherent _ _ x w.1,?_,rfl,?_⟩
+    · rw [symbolic_result sc.head sc.decl sc.modes x .producer]
+      exact ⟨sc.head.src_view x ▸ w.2.2,rfl,indexedSpine_exposes_self x sc.head.names⟩
+    · intro ty mem
+      obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+      exact sc.payload_valid x w a
   exact (congrArg (fun a => [a]) br.shape).symm ▸ one
 
 private theorem SymbolicArms.sound {env : Env} {s : Scheme} {sc : SymbolicScope env s}
     {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms) (x : Assignment s.parameters)
-    (w : SourceWitness s x) :
+    (w : SourceWitness s x) (rows : ∀ r ∈ br.rows, Centers.Holds x r) :
     (br.body.subst x).Valid ∧ ArmsTyping env.enums (env.locals.map Binding.signature)
       (s.body.subst x) arms (br.body.subst x) := by
   induction br with
   | nil => exact ⟨trivial,.nil⟩
   | cons hd more ih =>
-    have ⟨live,single⟩ := hd.sound x w
+    have ⟨live,single⟩ := hd.sound x w (fun r mem => rows r (List.mem_append_left _ mem))
+    have remain := ih (fun r mem => rows r (List.mem_append_right _ mem))
     cases more with
     | nil => exact ⟨live,single⟩
     | cons next tail =>
-      exact ⟨⟨live,ih.1⟩,DeferredCase.collect_arms live ih.1 single ih.2⟩
+      exact ⟨⟨live,remain.1⟩,DeferredCase.collect_arms live remain.1 single remain.2⟩
 
 private theorem SymbolicProjection.emits_instance {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
-    (pr : SymbolicProjection env s arms) (x : Assignment s.parameters) (w : SourceWitness s x) :
+    (pr : SymbolicProjection env s arms) (x : Assignment s.parameters) (w : SourceWitness s x)
+    (extra : ∀ r ∈ pr.branches.rows, Centers.Holds x r) :
     pr.packet.Instance (pr.payload x) := by
-  refine ⟨(pr.branches.sound x w).1,x,w.1,?_,rfl⟩
+  refine ⟨(pr.branches.sound x w extra).1,x,w.1,?_,rfl⟩
   intro b mem
-  change b ∈ pr.scope.head.keep :: s.bounds at mem
+  change b ∈ pr.scope.head.keep :: (s.bounds ++ pr.branches.rows) at mem
   rcases List.mem_cons.mp mem with rfl | prior
   · exact (pr.scope.head.keep_iff x w.1).mpr w.2.2
-  · cases b <;> exact w.2.1 _ prior
+  · rcases List.mem_append.mp prior with old | new
+    · cases b <;> exact w.2.1 _ old
+    · cases b <;> exact extra _ new
 
 private theorem SymbolicProjection.reads_instance {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) {t : MonoTy} (inst : pr.packet.Instance t) :
-    ∃ x, SourceWitness s x ∧ pr.payload x = t := by
+    ∃ x, SourceWitness s x ∧ (∀ r ∈ pr.branches.rows, Centers.Holds x r) ∧ pr.payload x = t := by
   obtain ⟨_,x,coh,rules,ret⟩ := inst
-  refine ⟨x,⟨coh,?_,?_⟩,ret⟩
+  refine ⟨x,⟨coh,?_,?_⟩,?_,ret⟩
   · intro b mem
-    cases b <;> exact rules _ (.tail _ mem)
+    cases b <;> exact rules _ (.tail _ (List.mem_append_left _ mem))
   · exact (pr.scope.head.keep_iff x coh).mp (rules _ (.head _))
+  · intro b mem
+    cases b <;> exact rules _ (.tail _ (List.mem_append_right _ mem))
+
 
 private theorem SymbolicProjection.sound {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) (source : Expr) (x : Assignment s.parameters)
-    (w : SourceWitness s x) (typedSource : Typing env source (s.body.subst x)) :
+    (w : SourceWitness s x) (extra : ∀ r ∈ pr.branches.rows, Centers.Holds x r)
+    (typedSource : Typing env source (s.body.subst x)) :
     Typing env (.caseE source arms) (pr.payload x) := by
-  refine LocalTyping.caseE typedSource pr.nonempty ?_ (pr.branches.sound x w).2
+  refine LocalTyping.caseE typedSource pr.nonempty ?_ (pr.branches.sound x w extra).2
   let sc := pr.scope
   refine .inr ⟨sc.head.family,sc.decl,indexedSpine .producer x sc.head.names,
     sc.head.src_view x,sc.declaration,(indexedSpine_modes _ _ _).trans sc.modes.symm,?_⟩
@@ -4620,6 +4757,24 @@ private theorem arm_safe_cons (env : Env) (front : Pattern × Expr) (last : List
           exact DeferredCase.packet_arms_sound first rest
             (fun u h => single_allowed_arm head p fields shape payload (types u h)) (typesR input shape) t inst
 
+private theorem ScopedCode.demands {n : Nat} {locals : List (Ty (Fin n) .producer)}
+    {e : Expr} {ty : Ty (Fin n) .producer} (code : ScopedCode locals e ty) : DemandRows code.rows := by
+  induction code with
+  | read _ | lit _ => exact fun _ mem => False.elim (List.not_mem_nil mem)
+  | call f a ihF ihA =>
+    intro row mem
+    rcases List.mem_cons.mp mem with rfl | old
+    · exact True.intro
+    · exact (List.mem_append.mp old).elim (ihF row) (ihA row)
+
+private theorem SymbolicArms.demands {env : Env} {s : Scheme} {sc : SymbolicScope env s}
+    {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms) : DemandRows br.rows := by
+  induction br with
+  | nil => intro _ mem; exact False.elim (List.not_mem_nil mem)
+  | cons hd _ ih =>
+    intro row mem
+    exact (List.mem_append.mp mem).elim (hd.program.proof.demands row) (ih row)
+
 private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × Expr))
     (ss : SafeReturn env source) (sa : SafeArmReturn env arms) :
     SafeReturn env (.caseE source arms) := by
@@ -4631,21 +4786,26 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
     | some packet =>
       have same : packet = s := by simpa [infer,wh,symbolic] using got
       subst s
-      obtain ⟨pr,_,eq⟩ := Option.map_eq_some_iff.mp symbolic
+      obtain ⟨pr,eq,live⟩ := symbolicCase_readback symbolic
       subst packet
-      obtain ⟨⟨⟨input,inst⟩,sourceOK⟩,isDemand⟩ := ss primary wh
-      obtain ⟨live,x,coh,rows,returned⟩ := inst
-      have w : SourceWitness _ x := ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ live⟩
-      refine ⟨⟨⟨_,pr.emits_instance x w⟩,?_⟩,?_⟩
+      obtain ⟨⟨sourceLive,sourceOK⟩,isDemand⟩ := ss primary wh
+      have ready : ∃ t, pr.packet.Instance t := by
+        rcases live with empty | checked
+        · obtain ⟨input,⟨valid,x,coh,rows,returned⟩⟩ := sourceLive
+          have w : SourceWitness primary x :=
+            ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
+          exact ⟨_,pr.emits_instance x w (fun _ mem => by rw [empty] at mem; cases mem)⟩
+        · exact Ground.open_live pr.packet checked
+      refine ⟨⟨ready,?_⟩,?_⟩
       · intro t inst
-        obtain ⟨z,zReady,parts⟩ := pr.reads_instance inst
+        obtain ⟨z,zReady,extra,parts⟩ := pr.reads_instance inst
         rw [← parts]
-        exact pr.sound source z zReady (sourceOK _ (source_instance_of_witness primary z zReady))
+        exact pr.sound source z zReady extra (sourceOK _ (source_instance_of_witness primary z zReady))
       · intro b mem
-        change b ∈ pr.scope.head.keep :: primary.bounds at mem
+        change b ∈ pr.scope.head.keep :: (primary.bounds ++ pr.branches.rows) at mem
         rcases List.mem_cons.mp mem with rfl | prior
         · exact True.intro
-        · exact isDemand _ prior
+        · exact (List.mem_append.mp prior).elim (isDemand b) (pr.branches.demands b)
     | none =>
       let head := chooseCasePlan primary arms
       by_cases cover : casePlanCovered env (chooseCasePlan primary arms) arms = true
@@ -6060,6 +6220,83 @@ private theorem invert_mono_lookup {enums : List EnumDecl} {ctx : List Binding} 
     exact subTrans (ih i t eq atIdx valid) below
   all_goals apply no_mono_lookup; intro _ impossible; contradiction
 
+private def LiteralLookupInversion (e : Expr) : {p : Polarity} → Ty Empty p → Prop
+  | .producer, t => ∀ value, e = .lit value → Subtype (literalType value) t
+  | .demand, _ => True
+
+private theorem no_literal_lookup (e : Expr) {p : Polarity} (t : Ty Empty p)
+    (different : ∀ value, e ≠ .lit value) : LiteralLookupInversion e t := by
+  cases p
+  · intro value eq
+    exact False.elim (different value eq)
+  · trivial
+
+private theorem invert_literal_lookup {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    LiteralLookupInversion e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case lit =>
+    intro chosen same
+    cases same
+    exact subRefl _ (literal_valid _)
+  case subsume orig below ih =>
+    intro value hit
+    exact subTrans (ih value hit) below
+  all_goals apply no_literal_lookup; intro _ no; contradiction
+
+private theorem ScopedCode.checked_source {n : Nat} {locals : List (Ty (Fin n) .producer)}
+    {e : Expr} {raw : Ty (Fin n) .producer} (code : ScopedCode locals e raw)
+    {enums : List EnumDecl} (x : Assignment n) (captured : List Binding)
+    {target : Demand} (typed : LocalTyping enums (scopedBindings locals x captured) e target) :
+    ∃ t, LocalTyping enums (scopedBindings locals x captured) e t ∧
+      Accepts CastTable.empty t target := by
+  cases typed
+  case var found binding =>
+    cases code
+    case read hit =>
+      have exactAt := scoped_lookup hit x captured
+      have eq := Option.some.inj (found.symm.trans exactAt)
+      cases eq
+      cases binding
+  case check typed accept => exact ⟨_,typed,accept⟩
+  all_goals cases code
+
+private theorem ScopedCode.result_le {n : Nat} {locals : List (Ty (Fin n) .producer)}
+    {e : Expr} {ty : Ty (Fin n) .producer} (code : ScopedCode locals e ty)
+    (enums : List EnumDecl) (x : Assignment n) (captured : List Binding)
+    (localValid : ∀ t ∈ locals, (t.subst x).Valid) :
+    ∀ target : MonoTy, LocalTyping enums (scopedBindings locals x captured) e target →
+      (∀ r ∈ code.rows, Centers.Holds x r) ∧ Subtype (ty.subst x) target := by
+  induction code with
+  | read hit =>
+    intro target typed
+    refine ⟨(fun _ mem => False.elim (List.not_mem_nil mem)),?_⟩
+    exact invert_mono_lookup typed _ _ rfl (scoped_lookup hit x captured) (localValid _ (List.mem_of_getElem? hit))
+  | lit value =>
+    intro target typed
+    refine ⟨(fun _ mem => False.elim (List.not_mem_nil mem)),?_⟩
+    rw [scoped_literal_view]
+    exact invert_literal_lookup typed value rfl
+  | call hf ha pf pa =>
+    intro target typed
+    obtain ⟨input,output,funTyped,argChecked,small⟩ := invert_application typed _ _ rfl
+    obtain ⟨actual,argTyped,accepted⟩ := ha.checked_source x captured argChecked
+    obtain ⟨fnRows,fnBelow⟩ := pf _ funTyped
+    obtain ⟨argRows,argBelow⟩ := pa actual argTyped
+    have acceptedArg := argBelow.2.2 CastTable.empty input accepted
+    have actualFit := arrow_domain_transfer fnBelow acceptedArg
+    refine ⟨?_,small.elim (fun eq => eq ▸ arrow_result_transfer fnBelow) (subTrans (arrow_result_transfer fnBelow))⟩
+    intro row mem
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact actualFit
+    · rcases List.mem_append.mp later with left | right
+      · exact fnRows _ left
+      · exact argRows _ right
+
+
 private theorem indexedSpine_pointwise {n : Nat} (x : Assignment n) (coh : Coherent x)
     (indices : List (Fin n)) (valid : (indexedSpine .producer x indices).Valid) :
     DeferredCase.InvariantPoints (indexedSpine .producer x indices) (indexedSpine .demand x indices) := by
@@ -6110,7 +6347,7 @@ private theorem SymbolicArm.below {env : Env} {s : Scheme} {sc : SymbolicScope e
     (original : Assignment s.parameters) (w : SourceWitness s original) (input output : MonoTy)
     (below : Subtype (s.body.subst original) input)
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input (arm :: rest) output) :
-    Subtype (br.body.subst original) output := by
+    (∀ r ∈ br.program.proof.rows, Centers.Holds original r) ∧ Subtype (br.body.subst original) output := by
   rw [br.shape] at typed
   cases typed
   case cons bindings body tail =>
@@ -6121,43 +6358,59 @@ private theorem SymbolicArm.below {env : Env} {s : Scheme} {sc : SymbolicScope e
     rw [br.payloads] at look
     cases look
     have agrees := sc.centres original w input chosen coh opens below
-    let old := (br.chosen.toTy .producer).subst chosen
-    have selected : types[br.index]? = some old := by
-      rw [typesEq,List.getElem?_map,br.occurrence]
-      rfl
-    have valid : old.Valid := wf old (List.mem_of_getElem? selected)
-    have projected := invert_mono_lookup body br.index old rfl (symbolic_lookup_mono _ _ _ _ selected) valid
-    have observations := DeferredCase.subst_preserves_observation_agreement
-      (sc.head.assign sc.decl sc.modes original) chosen agrees (br.chosen.toTy .producer)
-    have live := sc.payload_valid original w br.chosen
-    rw [br.body_eq]
-    exact subTrans ⟨live,valid,fun c _ request => ⟨live,request.2.1,
-      fun n q wants => (observations c n q).mpr (request.2.2 n q wants)⟩⟩ projected
+    have transfer (a : AnnotationTy (Fin sc.decl.modes.length)) (mem : a ∈ br.fields) :
+        Subtype ((a.toTy .producer).subst (sc.head.assign sc.decl sc.modes original))
+          ((a.toTy .producer).subst chosen) := by
+      have seen : ((a.toTy .producer).subst chosen) ∈ types := by
+        rw [typesEq]
+        exact List.mem_map_of_mem mem
+      have valid := wf _ seen
+      have live := sc.payload_valid original w a
+      have obs := DeferredCase.subst_preserves_observation_agreement
+        (sc.head.assign sc.decl sc.modes original) chosen agrees (a.toTy .producer)
+      exact ⟨live,valid,fun c _ request => ⟨live,request.2.1,
+        fun n q wants => (obs c n q).mpr (request.2.2 n q wants)⟩⟩
+    rw [typesEq,List.map_map] at body
+    have transported := transport_context body _ (lift_mono_payloads br.fields
+      (fun a => (a.toTy .producer).subst chosen)
+      (fun a => (a.toTy .producer).subst (sc.head.assign sc.decl sc.modes original))
+      transfer _)
+    have actual : LocalTyping env.enums
+        (scopedBindings (sc.openLocals br.fields) original (env.locals.map Binding.signature))
+        br.expression output := by
+      rw [sc.bindings_eq,List.map_map]
+      exact transported
+    exact br.program.proof.result_le env.enums original _ (sc.locals_valid original w br.fields) output actual
 
 private theorem SymbolicArms.result_le {env : Env} {s : Scheme} {sc : SymbolicScope env s}
     {arms : List (Pattern × Expr)} (br : SymbolicArms sc arms)
     (original : Assignment s.parameters) (w : SourceWitness s original) (input output : MonoTy)
     (below : Subtype (s.body.subst original) input) (nonempty : arms ≠ [])
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input arms output) :
-    Subtype (br.body.subst original) output := by
+    (∀ r ∈ br.rows, Centers.Holds original r) ∧ Subtype (br.body.subst original) output := by
   induction br with
   | nil => contradiction
   | cons hd tail ih =>
-    have first := hd.below original w input output below typed
+    have ⟨headRows,first⟩ := hd.below original w input output below typed
     cases tail with
-    | nil => exact first
+    | nil =>
+      refine ⟨?_,first⟩
+      intro r mem
+      exact headRows _ (List.mem_append.mp mem |>.elim id (fun impossible => False.elim (List.not_mem_nil impossible)))
     | cons next rest =>
       cases typed
       case cons _ _ remaining =>
-        have nextBelow := ih (by simp) remaining
-        exact (DeferredCase.subtype_union_iff _ _ _).mpr ⟨first,nextBelow⟩
+        have ⟨tailRows,nextBelow⟩ := ih (by simp) remaining
+        refine ⟨?_,(DeferredCase.subtype_union_iff _ _ _).mpr ⟨first,nextBelow⟩⟩
+        intro r mem
+        exact (List.mem_append.mp mem).elim (headRows r) (tailRows r)
 
 private theorem SymbolicProjection.below_arm {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) (original : Assignment s.parameters)
     (w : SourceWitness s original) (input output : MonoTy)
     (below : Subtype (s.body.subst original) input)
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) input arms output) :
-    Subtype (pr.payload original) output :=
+    (∀ r ∈ pr.branches.rows, Centers.Holds original r) ∧ Subtype (pr.payload original) output :=
   pr.branches.result_le original w input output below pr.nonempty typed
 
 
@@ -6172,14 +6425,14 @@ private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern
     | some projected =>
       have packetEq : projected = s := by simpa [infer,got,symbolic] using hs
       subst s
-      obtain ⟨pr,_,eq⟩ := Option.map_eq_some_iff.mp symbolic
+      obtain ⟨pr,eq,_⟩ := symbolicCase_readback symbolic
       subst projected
       obtain ⟨input,output,original,typed,weak⟩ := invert_case ht source arms rfl
       obtain ⟨orig,origInst,sub⟩ := sourcePrincipal sourcePacket got input original
       obtain ⟨valid,x,coh,rows,returned⟩ := origInst
       have w : SourceWitness _ x := ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
-      have take := pr.below_arm x w input output (returned.symm ▸ sub) typed
-      exact ⟨_,pr.emits_instance x w,weak.elim (fun eq => eq ▸ take) (subTrans take)⟩
+      obtain ⟨extra,take⟩ := pr.below_arm x w input output (returned.symm ▸ sub) typed
+      exact ⟨_,pr.emits_instance x w extra,weak.elim (fun eq => eq ▸ take) (subTrans take)⟩
     | none =>
       by_cases covered : casePlanCovered env (chooseCasePlan sourcePacket arms) arms = true
       · have ar : inferArms env (chooseCasePlan sourcePacket arms) arms = .ok s := by
@@ -6258,6 +6511,51 @@ theorem infer_return_principal (env : Env) (e : Expr) :
     | (intro head tail prior more Δ; exact principal_arm_cons Δ head tail prior (more Δ))
     | (intro p e ih; exact ih)
     | (intro _ _ s got; simp [inferArms] at got)
+
+/-- The generated packet before checking nonemptiness. The configured
+checker may be incomplete; an emitted candidate gives a way to state
+that obligation separately from the correctness of generation. -/
+def symbolicCaseCandidate (env : Env) (source : Scheme) (arms : List (Pattern × Expr)) : Option Scheme :=
+  (readSymbolicProjection env source arms).map SymbolicProjection.packet
+
+/-- On a generated symbolic case candidate, the original arm judgment
+is exactly its instance relation followed by declarative weakening.
+This does not assume that the public checker accepted the candidate. -/
+theorem symbolicCaseCandidate_exact (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (scrutinee result : Scheme) (got : infer env source = .ok scrutinee)
+    (emitted : symbolicCaseCandidate env scrutinee arms = some result)
+    (target : MonoTy) :
+    Typing env (.caseE source arms) target ↔ ∃ u, result.Instance u ∧ Subtype u target := by
+  obtain ⟨pr,_,eq⟩ := Option.map_eq_some_iff.mp emitted
+  subst result
+  constructor
+  · intro typed
+    obtain ⟨input,output,original,branches,weak⟩ := invert_case typed source arms rfl
+    obtain ⟨inst,live,below⟩ := infer_return_principal env source scrutinee got input original
+    obtain ⟨valid,x,coh,rows,body⟩ := live
+    have w : SourceWitness scrutinee x :=
+      ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),body.symm ▸ valid⟩
+    obtain ⟨extra,belowArms⟩ := pr.below_arm x w input output (body.symm ▸ below) branches
+    exact ⟨_,pr.emits_instance x w extra,weak.elim (fun h => h ▸ belowArms) (subTrans belowArms)⟩
+  · rintro ⟨u,live,below⟩
+    obtain ⟨x,w,extra,eq⟩ := pr.reads_instance live
+    have sourceOK := (infer_sound env source scrutinee got).2 _ (source_instance_of_witness _ x w)
+    exact .subsume (eq ▸ pr.sound source x w extra sourceOK) below
+
+/-- A checker with a true answer is sufficient for any generated case
+candidate. The previous theorem isolates the unanswered direction on
+checker false: it is a finite-constraint satisfiability question. -/
+theorem infer_symbolicCase_of_checked (env : Env) (source : Expr) (arms : List (Pattern × Expr))
+    (scrutinee result : Scheme) (got : infer env source = .ok scrutinee)
+    (emitted : symbolicCaseCandidate env scrutinee arms = some result)
+    (yes : Ground.checkOpen result = true) :
+    infer env (.caseE source arms) = .ok result := by
+  obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
+  subst result
+  simp [infer,got,symbolicCase,read,yes]
+
+#print axioms symbolicCaseCandidate_exact
+#print axioms infer_symbolicCase_of_checked
 
 /-- For the current runnable implementation the only missing
 principal obligation is existence of a return on every typable

@@ -3,9 +3,9 @@
 cycle: 786
 status: running
 started: 2026-12-12T09:30:00Z
-updated: 2026-12-12T09:40:00Z
-elapsed_min: 10.00
-activity: 複数の構築子枝で、片側制約の共有名を固定せず結果の合併へ残すことを検証
+updated: 2026-12-12T09:50:00Z
+elapsed_min: 20.00
+activity: 枝内の呼び出しと複数の枝で同じ型変数を共有し、判定前の候補と宣言的型付けの同値を検証
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 閉じた推論への回帰なし。次は同じ共有名を枝内の呼び出しの制約にも通す。
+resume_hint: 単独では両方通る枝が、結合すると型付け不能になる対照を Lean で確認。追加の構文は健全性と主型性を保てる分だけ進める。
