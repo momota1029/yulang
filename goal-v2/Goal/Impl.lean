@@ -13076,4 +13076,715 @@ end Compositional
 #print axioms primitiveDecisionUnknown_exact
 
 
+namespace Compositional
+
+/-- A binder obligation stays on the demand side. Its target may mention any
+fresh name allocated by a different node of the same packet. -/
+private abbrev Needs (n : Nat) := List (Nat × Ty (Fin n) .demand)
+
+private def checkNeeds {n : Nat} (c : CastTable) (inputs : List Demand)
+    (x : Assignment n) : Needs n → Prop
+  | [] => True
+  | (index, need) :: rest =>
+      (∃ d, inputs[index]? = some d ∧ (need.subst x).Valid ∧
+        Guarantees c d (need.subst x)) ∧ checkNeeds c inputs x rest
+
+private def here {n : Nat} : Needs n → Ty (Fin n) .demand
+  | [] => .any
+  | (0, need) :: rest => .inter need (here rest)
+  | (_+1, _) :: rest => here rest
+
+private def outside {n : Nat} : Needs n → Needs n
+  | [] => []
+  | (0, _) :: rest => outside rest
+  | (k+1, need) :: rest => (k, need) :: outside rest
+
+/-- Discharging the nearest binder combines exactly its own demands.
+Other demands, including ones from the same argument expression, retain
+their original targets with their de Bruijn indices decremented. -/
+private theorem checkNeeds_peel {n : Nat} (c : CastTable) (d : Demand)
+    (inputs : List Demand) (x : Assignment n) (r : Needs n) :
+    checkNeeds c (d :: inputs) x r ↔
+      ((here r).subst x).Valid ∧ Guarantees c d ((here r).subst x) ∧
+        checkNeeds c inputs x (outside r) := by
+  induction r with
+  | nil =>
+    constructor
+    · intro _
+      refine ⟨trivial,?_,trivial⟩
+      intro k test got
+      cases k <;> cases test <;> first | exact Ground.trivial_probe .. | contradiction
+    · intro _
+      trivial
+  | cons z r ih =>
+    obtain ⟨i,t⟩ := z
+    cases i with
+    | zero =>
+      change ((∃ a, some d = some a ∧ (t.subst x).Valid ∧ Guarantees c a (t.subst x)) ∧
+        checkNeeds c (d :: inputs) x r) ↔
+        ((t.subst x).Valid ∧ ((here r).subst x).Valid) ∧
+        Guarantees c d (.inter (t.subst x) ((here r).subst x)) ∧
+        checkNeeds c inputs x (outside r)
+      constructor
+      · rintro ⟨⟨a,same,valid,guar⟩,h⟩
+        cases Option.some.inj same
+        obtain ⟨v,g,outer⟩ := ih.mp h
+        exact ⟨⟨valid,v⟩,fun k q z => (Centers.inter_observes.mp z).elim (guar k q) (g k q),outer⟩
+      · rintro ⟨⟨valid,v⟩,g,outer⟩
+        refine ⟨⟨d,rfl,valid,fun k q h => g k q (Centers.inter_observes.mpr (.inl h))⟩,?_⟩
+        exact ih.mpr ⟨v,fun k q h => g k q (Centers.inter_observes.mpr (.inr h)),outer⟩
+    | succ i =>
+      change ((∃ a, inputs[i]? = some a ∧ (t.subst x).Valid ∧ Guarantees c a (t.subst x)) ∧
+        checkNeeds c (d :: inputs) x r) ↔
+        ((here r).subst x).Valid ∧ Guarantees c d ((here r).subst x) ∧
+        ((∃ a, inputs[i]? = some a ∧ (t.subst x).Valid ∧ Guarantees c a (t.subst x)) ∧
+          checkNeeds c inputs x (outside r))
+      constructor
+      · rintro ⟨hit,h⟩
+        obtain ⟨v,g,out⟩ := ih.mp h
+        exact ⟨v,g,hit,out⟩
+      · rintro ⟨v,g,hit,out⟩
+        exact ⟨hit,ih.mpr ⟨v,g,out⟩⟩
+
+private structure ScopedResult where
+  packet : Scheme
+  demands : Needs packet.parameters
+
+private def abstract (r : ScopedResult) : ScopedResult :=
+  ⟨⟨r.packet.parameters,r.packet.bounds,.arrow (here r.demands) r.packet.body⟩,
+    outside r.demands⟩
+
+private def locals (inputs : List Demand) (Γ : List Binding) : List Binding :=
+  inputs.map Binding.parameter ++ Γ
+
+/-- A scoped producer has soundness with all tables and a principal
+witness with only the empty-table obligations. These are the right
+directions for the frozen contravariant function type. -/
+private def ValidInputs (inputs : List Demand) : Prop := ∀ d ∈ inputs, d.Valid
+
+private def ScopedExact (depth : Nat) (E : List EnumDecl) (Γ : List Binding) (e : Expr)
+    (r : ScopedResult) : Prop :=
+  (∀ inputs (x : Assignment r.packet.parameters), inputs.length = depth → ValidInputs inputs → Coherent x →
+    Rows x r.packet.bounds → (r.packet.body.subst x).Valid →
+    (∀ c, checkNeeds c inputs x r.demands) →
+    LocalTyping E (locals inputs Γ) e (r.packet.body.subst x)) ∧
+  (∀ inputs t, inputs.length = depth → ValidInputs inputs → LocalTyping E (locals inputs Γ) e t →
+    ∃ x : Assignment r.packet.parameters, Coherent x ∧ Rows x r.packet.bounds ∧
+      checkNeeds CastTable.empty inputs x r.demands ∧ Subtype (r.packet.body.subst x) t)
+
+/-- General lambda discharge. The body can be any syntactic form, and all
+its producer and argument packets can contribute demands to this binder.
+No constant, projection, or application pattern is inspected here. -/
+private theorem abstract_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {r : ScopedResult} (exactBody : ScopedExact (depth+1) E Γ e r) :
+    ScopedExact depth E Γ (.lam e) (abstract r) := by
+  constructor
+  · intro inputs x count allValid coh rows valid outer
+    change ((here r.demands).subst x).Valid ∧ (r.packet.body.subst x).Valid at valid
+    let a := (here r.demands).subst x
+    have reads : ∀ c, checkNeeds c (a :: inputs) x r.demands := fun c =>
+      (checkNeeds_peel c a inputs x r.demands).mpr ⟨valid.1,fun _ _ h => h,outer c⟩
+    have withInput : ValidInputs (a :: inputs) := fun d mem =>
+      (List.mem_cons.mp mem).elim (fun eq => eq.symm ▸ valid.1) (allValid d)
+    exact .lam valid.1
+      (exactBody.1 (a :: inputs) x (congrArg (·+1) count) withInput coh rows valid.2 reads)
+  · intro inputs t count allValid typed
+    obtain ⟨d,out,dv,read,after⟩ := LambdaReads.lambda_base typed e rfl
+    have withInput : ValidInputs (d :: inputs) := fun a mem =>
+      (List.mem_cons.mp mem).elim (fun eq => eq.symm ▸ dv) (allValid a)
+    obtain ⟨x,coh,rows,needs,sub⟩ :=
+      exactBody.2 (d :: inputs) out (congrArg (·+1) count) withInput read
+    obtain ⟨v,g,outer⟩ := (checkNeeds_peel CastTable.empty d inputs x r.demands).mp needs
+    have domain := Application.arrow_observation_weakening v dv sub.1 sub.1
+      g (fun _ _ _ h => h)
+    have codomain := IdentityLambda.arrow_result_subtype d dv sub
+    have combined := subTrans domain codomain
+    exact ⟨x,coh,rows,outer,after.elim (fun eq => eq ▸ combined) (subTrans combined)⟩
+
+#print axioms checkNeeds_peel
+#print axioms abstract_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private structure CheckedResult where
+  parameters : Nat
+  rows : List (Bound (Fin parameters))
+  target : Ty (Fin parameters) .demand
+  needs : Needs parameters
+
+/-- This mode does not round-trip through a producer. Its witness records
+the precise demand at which the declarative judgment checks. -/
+private def CheckedExact (depth : Nat) (E : List EnumDecl) (Γ : List Binding)
+    (e : Expr) (r : CheckedResult) : Prop :=
+ (∀ inputs (x : Assignment r.parameters), inputs.length = depth → ValidInputs inputs → Coherent x →
+    Rows x r.rows → (r.target.subst x).Valid →
+    (∀ c, checkNeeds c inputs x r.needs) →
+    LocalTyping E (locals inputs Γ) e (r.target.subst x)) ∧
+ (∀ inputs (d : Demand), inputs.length = depth → ValidInputs inputs → d.Valid →
+    LocalTyping E (locals inputs Γ) e d →
+    ∃ x : Assignment r.parameters, Coherent x ∧ Rows x r.rows ∧
+      checkNeeds CastTable.empty inputs x r.needs ∧ r.target.subst x = d)
+
+private theorem local_lookup {inputs : List Demand} {Γ : List Binding} {j : Nat}
+    {d : Demand} (got : inputs[j]? = some d) :
+    (locals inputs Γ)[j]? = some (.parameter d) := by
+  have h : j < inputs.length := List.getElem?_eq_some_iff.mp got |>.1
+  rw [locals, List.getElem?_append_left (by simpa using h), List.getElem?_map, got]
+  rfl
+
+private abbrev paramNeed (index : Nat) (path : List Nat) : CheckedResult :=
+  ⟨1, [], .param 0, [(index,LambdaReads.pathNeed path (.param 0))]⟩
+
+private def onlyDemand (d : Demand) : Assignment 1
+  | .demand, _ => d
+  | .producer, _ => .any
+
+/-- All lexical reads through a parameter use the same demand rule. The
+binder reads the original demand even when no producer can represent it. -/
+private theorem paramNeed_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    (index : Nat) (path : List Nat) (inScope : index < depth) :
+    CheckedExact depth E Γ (ScopedLambda.access index path) (paramNeed index path) := by
+  constructor
+  · intro inputs x count allValid coherent rows valid needs
+    change (x .demand 0).Valid at valid
+    let d := x .demand 0
+    have read (c : CastTable) := (needs c).1
+    obtain ⟨input,hit,_,_⟩ := read CastTable.empty
+    apply parameter_path_check_sound index path input d (local_lookup hit) valid
+    intro c
+    obtain ⟨value,eq,_,good⟩ := read c
+    have same : value = input := Option.some.inj (eq.symm.trans hit)
+    rw [same,LambdaReads.pathNeed_subst] at good
+    exact good
+  · intro inputs target count allValid valid typed
+    have hit : index < inputs.length := count.symm ▸ inScope
+    let input := inputs[index]'hit
+    have atInput : inputs[index]? = some input := List.getElem?_eq_getElem hit
+    have iv := allValid input (List.getElem_mem hit)
+    let x := onlyDemand target
+    refine ⟨x, (fun _ => ⟨valid,trivial,positive_any target⟩),
+      (fun _ impossible => (List.not_mem_nil impossible).elim), ?_, rfl⟩
+    refine ⟨⟨input,atInput,?_,?_⟩,trivial⟩
+    · rw [LambdaReads.pathNeed_subst]
+      exact LambdaReads.pathNeed_valid path target valid
+    · rw [LambdaReads.pathNeed_subst]
+      exact (parameter_path_check_principal typed) index path input rfl (local_lookup atInput) iv
+
+#print axioms paramNeed_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private def renameNeeds {n m : Nat} (f : Fin n → Fin m) (r : Needs n) : Needs m :=
+  r.map (fun (k,t) => (k,Application.rename f t))
+
+private theorem checkNeeds_via {n m : Nat} (c : CastTable) (inputs : List Demand)
+    (f : Fin n → Fin m) (x : Assignment m) (r : Needs n) :
+    checkNeeds c inputs x (renameNeeds f r) ↔ checkNeeds c inputs (via f x) r := by
+  induction r with
+  | nil => rfl
+  | cons head r ih =>
+    obtain ⟨k,t⟩ := head
+    change ((∃ v, inputs[k]? = some v ∧ ((Application.rename f t).subst x).Valid ∧
+      Guarantees c v ((Application.rename f t).subst x)) ∧ checkNeeds c inputs x (renameNeeds f r)) ↔ _
+    rw [Application.subst_rename,ih]
+    rfl
+
+private theorem checkNeeds_append {n : Nat} (c : CastTable) (inputs : List Demand)
+    (x : Assignment n) (r s : Needs n) :
+    checkNeeds c inputs x (r ++ s) ↔ checkNeeds c inputs x r ∧ checkNeeds c inputs x s := by
+  induction r with
+  | nil => exact ⟨fun h => ⟨trivial,h⟩, And.right⟩
+  | cons a r ih =>
+    obtain ⟨k,t⟩ := a
+    change (_ ∧ checkNeeds c inputs x (r++s)) ↔ (_ ∧ checkNeeds c inputs x r) ∧ _
+    rw [ih, and_assoc]
+
+private def appCount (f : ScopedResult) (a : CheckedResult) : Nat :=
+    f.packet.parameters + a.parameters + 1
+private def appLeft (f : ScopedResult) (a : CheckedResult) : Fin f.packet.parameters → Fin (appCount f a) :=
+    Application.left 1 ∘ Application.left a.parameters
+private def appRight (f : ScopedResult) (a : CheckedResult) : Fin a.parameters → Fin (appCount f a) :=
+    Application.left 1 ∘ Application.right f.packet.parameters
+private def appOut (f : ScopedResult) (a : CheckedResult) : Fin (appCount f a) :=
+    Application.right (f.packet.parameters+a.parameters) (0 : Fin 1)
+
+private def appRows (f : ScopedResult) (a : CheckedResult) : List (Bound (Fin (appCount f a))) :=
+  let l := appLeft f a
+  let r := appRight f a
+  .subtype (Application.rename l f.packet.body)
+    (.arrow (Application.rename (p := .demand) r a.target) (.param (appOut f a))) ::
+    f.packet.bounds.map (Application.mapBound l) ++ a.rows.map (Application.mapBound r)
+
+private def scopedApp (f : ScopedResult) (a : CheckedResult) : ScopedResult :=
+  ⟨⟨appCount f a,appRows f a,.param (appOut f a)⟩,
+    renameNeeds (appLeft f a) f.demands ++ renameNeeds (appRight f a) a.needs⟩
+
+private theorem appRows_split (f : ScopedResult) (a : CheckedResult) (x : Assignment (appCount f a)) :
+    Rows x (appRows f a) ↔
+      Subtype (f.packet.body.subst (via (appLeft f a) x))
+        (.arrow (a.target.subst (via (appRight f a) x)) (x .producer (appOut f a))) ∧
+      Rows (via (appLeft f a) x) f.packet.bounds ∧ Rows (via (appRight f a) x) a.rows := by
+  simp only [appRows, rows_cons, rows_append, via_rows, and_assoc]
+  change (Subtype ((Application.rename (appLeft f a) f.packet.body).subst x)
+    (.arrow ((Application.rename (p := .demand) (appRight f a) a.target).subst x)
+      (x .producer (appOut f a))) ∧
+    Rows (via (appLeft f a) x) f.packet.bounds ∧ Rows (via (appRight f a) x) a.rows) ↔ _
+  rw [Application.subst_rename,Application.subst_rename]
+  rfl
+
+private theorem appNeeds_split (f : ScopedResult) (a : CheckedResult) (x : Assignment (appCount f a))
+    (c : CastTable) (inputs : List Demand) :
+    checkNeeds c inputs x (scopedApp f a).demands ↔
+      checkNeeds c inputs (via (appLeft f a) x) f.demands ∧
+      checkNeeds c inputs (via (appRight f a) x) a.needs := by
+  change checkNeeds c inputs x (renameNeeds _ _ ++ renameNeeds _ _) ↔ _
+  rw [checkNeeds_append,checkNeeds_via,checkNeeds_via]
+
+/-- Application uses the argument's checked packet directly. In
+particular, it is not necessary to give the argument a producer type
+that accepts the requested intersection. -/
+private theorem scopedApp_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding} {fn arg : Expr}
+    {f : ScopedResult} {a : CheckedResult}
+    (fExact : ScopedExact depth E Γ fn f) (aExact : CheckedExact depth E Γ arg a) :
+    ScopedExact depth E Γ (.app fn arg) (scopedApp f a) := by
+  constructor
+  · intro inputs x count iv coh rows _ needs
+    obtain ⟨rel,lf,ra⟩ := (appRows_split f a x).mp rows
+    have ff := fExact.1 inputs (via (appLeft f a) x) count iv
+      (via_coherent _ _ coh) lf rel.1 (fun c => ((appNeeds_split f a x c inputs).mp (needs c)).1)
+    have aa := aExact.1 inputs (via (appRight f a) x) count iv
+      (via_coherent _ _ coh) ra rel.2.1.1 (fun c => ((appNeeds_split f a x c inputs).mp (needs c)).2)
+    exact .app (.subsume ff rel) aa
+  · intro inputs t count iv typed
+    obtain ⟨dom,out,fnTyped,argTyped,last⟩ := invert_application typed fn arg rfl
+    obtain ⟨l,lc,lr,ln,rel⟩ := fExact.2 inputs (.arrow dom out) count iv fnTyped
+    obtain ⟨r,rc,rr,rn,target⟩ := aExact.2 inputs dom count iv rel.2.1.1 argTyped
+    let x : Assignment (appCount f a) := LambdaReads.joined (LambdaReads.joined l r) (oneValue out)
+    have lx : via (appLeft f a) x = l := by
+      funext p i
+      change LambdaReads.joined (LambdaReads.joined l r) (oneValue out) p
+        (Application.left 1 (Application.left a.parameters i)) = l p i
+      rw [LambdaReads.joined_left,LambdaReads.joined_left]
+    have rx : via (appRight f a) x = r := by
+      funext p i
+      change LambdaReads.joined (LambdaReads.joined l r) (oneValue out) p
+        (Application.left 1 (Application.right f.packet.parameters i)) = r p i
+      rw [LambdaReads.joined_left,LambdaReads.joined_right]
+    have ox : x .producer (appOut f a) = out := by
+      change LambdaReads.joined (LambdaReads.joined l r) (oneValue out) .producer
+        (Application.right (f.packet.parameters+a.parameters) (0 : Fin 1)) = out
+      rw [LambdaReads.joined_right]
+      rfl
+    refine ⟨x,LambdaReads.joined_coherent _ _ (LambdaReads.joined_coherent l r lc rc)
+      (oneValue_coh out rel.2.1.2), ?_, ?_, ?_⟩
+    · apply (appRows_split f a x).mpr
+      rw [lx,rx,ox,target]
+      exact ⟨rel,lr,rr⟩
+    · apply (appNeeds_split f a x _ inputs).mpr
+      rw [lx,rx]
+      exact ⟨ln,rn⟩
+    · change Subtype (x .producer (appOut f a)) t
+      rw [ox]
+      exact last.elim (fun eq => eq ▸ subRefl out rel.2.1.2) id
+
+#print axioms appRows_split
+#print axioms scopedApp_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private theorem parameter_path_read {E : List EnumDecl} {Γ : List Binding}
+    (j : Nat) (path : List Nat) (d : Demand) (v : MonoTy)
+    (atBinder : Γ[j]? = some (.parameter d)) (ok : v.Valid)
+    (canRead : ∀ c, Guarantees c d (LambdaReads.pathNeed path v)) :
+    LocalTyping E Γ (ScopedLambda.access j path) v := by
+  induction path generalizing v with
+  | nil => exact .var atBinder (.parameter ok canRead)
+  | cons k tail ih => exact .field (ih _ ⟨ok,trivial⟩ canRead)
+
+private abbrev paramValue (index : Nat) (path : List Nat) : ScopedResult :=
+  ⟨⟨1,[],.param 0⟩,[(index,LambdaReads.pathNeed path (.param 0))]⟩
+
+private def bothViews (a : Demand) (b : MonoTy) : Assignment 1
+  | .demand, _ => a
+  | .producer, _ => b
+
+/-- For a producing occurrence there really are two views of the fresh
+name: one obligation belongs to the binder, and coherence licenses the
+separate offered result. A checked occurrence has no such extra step. -/
+private theorem paramValue_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    (index : Nat) (path : List Nat) (scope : index < depth) :
+    ScopedExact depth E Γ (ScopedLambda.access index path) (paramValue index path) := by
+  constructor
+  · intro inputs x count iv coherent rows valid needs
+    change (x .producer 0).Valid at valid
+    let d := x .demand 0
+    let v := x .producer 0
+    have get (c : CastTable) := (needs c).1
+    obtain ⟨input,hit,_,_⟩ := get CastTable.empty
+    apply parameter_path_read index path input v (local_lookup hit) valid
+    intro c
+    obtain ⟨a,eq,_,h⟩ := get c
+    have same : a = input := Option.some.inj (eq.symm.trans hit)
+    rw [same,LambdaReads.pathNeed_subst] at h
+    exact fun k q z => h k q
+      (LambdaReads.pathNeed_guarantees path c ((coherent 0).2.2 c) k q z)
+  · intro inputs target count allValid typed
+    have hit : index < inputs.length := count.symm ▸ scope
+    let input := inputs[index]'hit
+    have atInput : inputs[index]? = some input := List.getElem?_eq_getElem hit
+    have iv := allValid input (List.getElem_mem hit)
+    obtain ⟨a,b,valid,coh,reads,lower⟩ :=
+      ScopedLambda.access_principal index path iv (local_lookup atInput) target typed
+    let x := bothViews a b
+    refine ⟨x, (fun _ => ⟨valid,lower.1,coh⟩),
+      (fun _ absent => (List.not_mem_nil absent).elim),?_,lower⟩
+    refine ⟨⟨input,atInput,?_,?_⟩,trivial⟩
+    · rw [LambdaReads.pathNeed_subst]
+      exact LambdaReads.pathNeed_valid path a valid
+    · rw [LambdaReads.pathNeed_subst]
+      exact reads CastTable.empty
+
+#print axioms paramValue_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private abbrev recoverProducer (E : List EnumDecl) (Γ : List Binding) (e : Expr) : Prop :=
+  ∀ d : Demand, LocalTyping E Γ e d →
+    ∃ t : MonoTy, LocalTyping E Γ e t ∧ Accepts CastTable.empty t d
+
+private theorem application_recover (E : List EnumDecl) (Γ : List Binding) (f a : Expr) :
+    recoverProducer E Γ (.app f a) := by
+  intro d t
+  cases t with
+  | check u accepted => exact ⟨_,u,accepted⟩
+
+private theorem lambda_recover (E : List EnumDecl) (Γ : List Binding) (body : Expr) :
+    recoverProducer E Γ (.lam body) := by
+  intro d t
+  cases t with
+  | check u accepted => exact ⟨_,u,accepted⟩
+
+private theorem literal_recover (E : List EnumDecl) (Γ : List Binding) (lit : Literal) :
+    recoverProducer E Γ (.lit lit) := by
+  intro d t
+  cases t with
+  | check u accepted => exact ⟨_,u,accepted⟩
+
+private def checkLeft (r : ScopedResult) : Fin r.packet.parameters → Fin (r.packet.parameters+1) :=
+  Application.left 1
+
+private def checkSlot (r : ScopedResult) : Fin (r.packet.parameters+1) := Application.right r.packet.parameters (0 : Fin 1)
+
+private def fromProducer (r : ScopedResult) : CheckedResult :=
+  ⟨r.packet.parameters+1,
+    .accepts (Application.rename (checkLeft r) r.packet.body) (.param (checkSlot r)) ::
+      r.packet.bounds.map (Application.mapBound (checkLeft r)), .param (checkSlot r),
+    renameNeeds (checkLeft r) r.demands⟩
+
+private theorem fromProducer_rows (r : ScopedResult) (x : Assignment (r.packet.parameters+1)) :
+    Rows x (fromProducer r).rows ↔
+      Accepts CastTable.empty (r.packet.body.subst (via (checkLeft r) x)) (x .demand (checkSlot r)) ∧
+        Rows (via (checkLeft r) x) r.packet.bounds := by
+  simp only [fromProducer, rows_cons, via_rows]
+  change (Accepts CastTable.empty ((Application.rename (checkLeft r) r.packet.body).subst x)
+      (x .demand (checkSlot r)) ∧ Rows (via (checkLeft r) x) r.packet.bounds) ↔ _
+  rw [Application.subst_rename]
+  rfl
+
+/-- Check a producer when the declarative rules admit that factorization.
+This is deliberately not the rule used to check a local parameter. -/
+private theorem fromProducer_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {r : ScopedResult} (exact : ScopedExact depth E Γ e r)
+    (canRecover : ∀ inputs, recoverProducer E (locals inputs Γ) e) :
+    CheckedExact depth E Γ e (fromProducer r) := by
+  constructor
+  · intro inputs x count iv coh rows _ needs
+    change Assignment (r.packet.parameters+1) at x
+    obtain ⟨fit,old⟩ := (fromProducer_rows r x).mp rows
+    exact .check (exact.1 inputs _ count iv (via_coherent _ _ coh) old fit.1
+      (fun c => (checkNeeds_via c inputs _ x _).mp (needs c))) fit
+  · intro inputs d count iv dv checked
+    obtain ⟨t,found,good⟩ := canRecover inputs d checked
+    obtain ⟨a,c,old,needs,below⟩ := exact.2 inputs t count iv found
+    let left := checkLeft r
+    let x : Assignment (r.packet.parameters+1) := LambdaReads.joined a (onlyDemand d)
+    have hL : via left x = a := joined_left _ _
+    have hR : x .demand (checkSlot r) = d := LambdaReads.joined_right a (onlyDemand d) .demand 0
+    have hC : Coherent (onlyDemand d) := fun _ => ⟨dv,trivial,positive_any d⟩
+    refine ⟨x,LambdaReads.joined_coherent _ _ c hC,?_,?_,hR⟩
+    · apply (fromProducer_rows r x).mpr
+      rw [hR]
+      change Accepts CastTable.empty (r.packet.body.subst (via left x)) d ∧ Rows (via left x) r.packet.bounds
+      rw [hL]
+      exact ⟨below.2.2 _ _ good,old⟩
+    · apply (checkNeeds_via CastTable.empty inputs left x _).mpr
+      rwa [hL]
+
+private def litScoped (v : Literal) : ScopedResult := ⟨literalScheme v,[]⟩
+
+private def LitBelow (v : Literal) (e : Expr) : {p : Polarity} → Ty Empty p → Prop
+  | .producer,t => e = .lit v → Subtype (literalType v) t
+  | .demand,_ => True
+
+private theorem litScoped_below (v : Literal) {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (h : LocalTyping E Γ e t) : LitBelow v e t := by
+  induction h using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case lit _ v' =>
+    intro eq
+    cases Expr.lit.inj eq
+    exact subRefl _ (literal_valid v)
+  case subsume _ _ _ _ _ sub ih =>
+    exact fun eq => subTrans (ih eq) sub
+  all_goals
+    first
+    | (intro eq; cases eq)
+    | (rename_i p _ _ _ _ _; cases p <;> first | trivial | (intro eq; cases eq))
+    | (unfold LitBelow; split <;> first | trivial | (intro eq; cases eq))
+
+private theorem litScoped_exact (depth : Nat) (E : List EnumDecl) (Γ : List Binding) (v : Literal) :
+    ScopedExact depth E Γ (.lit v) (litScoped v) := by
+  constructor
+  · intro _ x _ _ _ _ _ _
+    have zero : (literalScheme v).body.subst x = literalType v := by cases v <;> rfl
+    change LocalTyping E _ (.lit v) ((literalScheme v).body.subst x)
+    rw [zero]
+    exact .lit
+  · intro _ _ _ _ h
+    obtain ⟨a,c,r,_,eq⟩ := instance_read _ (literal_instance v)
+    exact ⟨a,c,r,trivial,eq.symm ▸ litScoped_below v h rfl⟩
+
+#print axioms fromProducer_exact
+#print axioms litScoped_exact
+
+end Compositional
+
+
+namespace Compositional
+
+/-- One structural fold returns the producing and checking packet of each
+term. In a call, only the actual argument's checking packet is used. -/
+private def emitScoped (depth : Nat) (e : Expr) : Option (ScopedResult × CheckedResult) :=
+  match e with
+  | .var index =>
+    if index < depth then some (paramValue index [],paramNeed index []) else none
+  | .lit v =>
+    let p := litScoped v
+    some (p,fromProducer p)
+  | .lam body => do
+    let (p,_) ← emitScoped (depth+1) body
+    let f := abstract p
+    pure (f,fromProducer f)
+  | .app fn arg => do
+    let (f,_) ← emitScoped depth fn
+    let (_,a) ← emitScoped depth arg
+    let out := scopedApp f a
+    pure (out,fromProducer out)
+  | _ => none
+termination_by structural e
+
+private theorem emitScoped_exact (e : Expr) (depth : Nat) {p : ScopedResult} {k : CheckedResult}
+    (r : emitScoped depth e = some (p,k)) (E : List EnumDecl) (Γ : List Binding) :
+    ScopedExact depth E Γ e p ∧ CheckedExact depth E Γ e k := by
+  cases e with
+  | var i =>
+    by_cases b : i < depth
+    · have eq : (paramValue i [],paramNeed i []) = (p,k) :=
+        Option.some.inj (by simpa [emitScoped,b] using r)
+      cases eq
+      exact ⟨paramValue_exact i [] b,paramNeed_exact i [] b⟩
+    · simp [emitScoped,b] at r
+  | lit v =>
+    have eq : (litScoped v,fromProducer (litScoped v)) = (p,k) := Option.some.inj r
+    cases eq
+    exact ⟨litScoped_exact _ _ _ _,fromProducer_exact (litScoped_exact _ _ _ _)
+      (fun ctx => literal_recover E (locals ctx Γ) v)⟩
+  | lam body =>
+    cases h : emitScoped (depth+1) body with
+    | none => simp [emitScoped,h] at r
+    | some pair =>
+      obtain ⟨b,j⟩ := pair
+      have eq : (abstract b,fromProducer (abstract b)) = (p,k) :=
+        Option.some.inj (by simpa [emitScoped,h] using r)
+      cases eq
+      have f := abstract_exact (emitScoped_exact body (depth+1) h E Γ).1
+      exact ⟨f,fromProducer_exact f (fun ctx => lambda_recover E (locals ctx Γ) body)⟩
+  | app fn arg =>
+    cases h : emitScoped depth fn with
+    | none => simp [emitScoped,h] at r
+    | some fPacket =>
+      cases j : emitScoped depth arg with
+      | none => simp [emitScoped,h,j] at r
+      | some aPacket =>
+        obtain ⟨f,fc⟩ := fPacket
+        obtain ⟨a,ac⟩ := aPacket
+        have eq : (scopedApp f ac,fromProducer (scopedApp f ac)) = (p,k) :=
+          Option.some.inj (by simpa [emitScoped,h,j] using r)
+        cases eq
+        have app := scopedApp_exact (emitScoped_exact fn depth h E Γ).1
+          (emitScoped_exact arg depth j E Γ).2
+        exact ⟨app,fromProducer_exact app (fun ctx => application_recover E (locals ctx Γ) fn arg)⟩
+  | _ => simp [emitScoped] at r
+termination_by structural e
+
+private def NeedScope {n : Nat} (depth : Nat) (r : Needs n) : Prop :=
+  ∀ a ∈ r, a.1 < depth
+
+private theorem scope_outside {n : Nat} (depth : Nat) (r : Needs n) :
+    NeedScope (depth+1) r → NeedScope depth (outside r) := by
+  induction r with
+  | nil =>
+    intro _ _ no
+    cases no
+  | cons h t ih =>
+    obtain ⟨n,v⟩ := h
+    have take (all : NeedScope (depth+1) ((n,v)::t)) : NeedScope (depth+1) t :=
+      fun h mem => all h (.tail _ mem)
+    intro all
+    cases n with
+    | zero => exact ih (take all)
+    | succ i =>
+      intro a mem
+      rcases List.mem_cons.mp mem with rfl | inTail
+      · exact Nat.lt_of_succ_lt_succ (all (i+1,v) (.head _))
+      · exact ih (take all) a inTail
+
+private theorem scope_rename {n m : Nat} (depth : Nat) (f : Fin n → Fin m) (r : Needs n)
+    (src : NeedScope depth r) : NeedScope depth (renameNeeds f r) := by
+  intro a mem
+  obtain ⟨⟨j,t⟩,seen,rfl⟩ := List.mem_map.mp mem
+  exact src (j,t) seen
+
+private theorem scope_mem_app {n : Nat} {r s : Needs n} {depth : Nat}
+    (a : NeedScope depth r) (b : NeedScope depth s) : NeedScope depth (r++s) :=
+  fun v mem => (List.mem_append.mp mem).elim (a v) (b v)
+
+private theorem emitScoped_bounded (e : Expr) (depth : Nat) {p : ScopedResult} {k : CheckedResult}
+    (r : emitScoped depth e = some (p,k)) :
+    NeedScope depth p.demands ∧ NeedScope depth k.needs := by
+  cases e with
+  | var i =>
+    by_cases b : i < depth
+    · have eq : (paramValue i [],paramNeed i []) = (p,k) :=
+        Option.some.inj (by simpa [emitScoped,b] using r)
+      cases eq
+      constructor <;> (intro v mem; obtain rfl := List.mem_singleton.mp mem; exact b)
+    · simp [emitScoped,b] at r
+  | lit v =>
+    have eq : (litScoped v,fromProducer (litScoped v)) = (p,k) := Option.some.inj r
+    cases eq
+    exact ⟨(fun _ mem => (List.not_mem_nil mem).elim),
+      (fun _ mem => (List.not_mem_nil mem).elim)⟩
+  | lam body =>
+    cases h : emitScoped (depth+1) body with
+    | none => simp [emitScoped,h] at r
+    | some pair =>
+      obtain ⟨b,j⟩ := pair
+      have eq : (abstract b,fromProducer (abstract b)) = (p,k) :=
+        Option.some.inj (by simpa [emitScoped,h] using r)
+      cases eq
+      have lo := scope_outside depth b.demands (emitScoped_bounded body (depth+1) h).1
+      exact ⟨lo,scope_rename depth _ _ lo⟩
+  | app fn arg =>
+    cases h : emitScoped depth fn with
+    | none => simp [emitScoped,h] at r
+    | some fPacket =>
+      cases j : emitScoped depth arg with
+      | none => simp [emitScoped,h,j] at r
+      | some aPacket =>
+        obtain ⟨f,fc⟩ := fPacket
+        obtain ⟨a,ac⟩ := aPacket
+        have eq : (scopedApp f ac,fromProducer (scopedApp f ac)) = (p,k) :=
+          Option.some.inj (by simpa [emitScoped,h,j] using r)
+        cases eq
+        have combine : NeedScope depth (scopedApp f ac).demands :=
+          scope_mem_app (scope_rename depth _ _ (emitScoped_bounded fn depth h).1)
+            (scope_rename depth _ _ (emitScoped_bounded arg depth j).2)
+        exact ⟨combine,scope_rename depth _ _ combine⟩
+  | _ => simp [emitScoped] at r
+termination_by structural e
+
+/-- Closed terms in the structural binder fragment emit one ordinary finite
+scheme. This is separate from public inference until the total solver and
+the remaining grammar are connected. -/
+def emitScopedCore (e : Expr) : Option Scheme :=
+  (emitScoped 0 e).map fun p => p.1.packet
+
+theorem emitScopedCore_exact (env : Env) (e : Expr) (s : Scheme)
+    (emits : emitScopedCore e = some s) (t : MonoTy) :
+    Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨⟨p,k⟩,got,eq⟩ := Option.map_eq_some_iff.mp emits
+  change p.packet = s at eq
+  subst s
+  have h := (emitScoped_exact e 0 got env.enums (env.locals.map Binding.signature)).1
+  have none : p.demands = [] := by
+    cases a : p.demands with
+    | nil => rfl
+    | cons b r =>
+      have bad := (emitScoped_bounded e 0 got).1 b (by rw [a]; exact .head _)
+      exact (Nat.not_lt_zero _ bad).elim
+  have iv : ValidInputs [] := fun _ false => (List.not_mem_nil false).elim
+  constructor
+  · intro typed
+    obtain ⟨x,c,rows,_,lower⟩ := h.2 [] t rfl iv typed
+    exact ⟨_,instance_write _ x c rows lower.1,lower⟩
+  · rintro ⟨u,inst,below⟩
+    obtain ⟨x,c,rows,valid,rfl⟩ := instance_read _ inst
+    exact .subsume (h.1 [] x rfl iv c rows valid (fun _ => by rw [none]; trivial)) below
+
+#print axioms emitScopedCore
+#print axioms emitScopedCore_exact
+
+end Compositional
+
+
+namespace Compositional
+
+/-- The fragment is closed under arbitrary nesting of lambda and application,
+without a syntactic restriction on either child. This says only whether a
+packet can be formed, not whether its rows have a solution. -/
+inductive ScopedCoreSyntax : Nat → Expr → Prop where
+  | var {depth index : Nat} : index < depth → ScopedCoreSyntax depth (.var index)
+  | lit (depth : Nat) (v : Literal) : ScopedCoreSyntax depth (.lit v)
+  | lam {depth : Nat} {body : Expr} :
+      ScopedCoreSyntax (depth+1) body → ScopedCoreSyntax depth (.lam body)
+  | app {depth : Nat} {f a : Expr} :
+      ScopedCoreSyntax depth f → ScopedCoreSyntax depth a → ScopedCoreSyntax depth (.app f a)
+
+private theorem scopedSyntax_emits {d : Nat} {e : Expr} (shape : ScopedCoreSyntax d e) :
+    ∃ r, emitScoped d e = some r := by
+  induction shape with
+  | @var depth index h => exact ⟨(paramValue index [],paramNeed index []),by simp [emitScoped,h]⟩
+  | lit => exact ⟨_,rfl⟩
+  | lam _ ih =>
+    obtain ⟨⟨p,k⟩,hit⟩ := ih
+    exact ⟨(abstract p,fromProducer (abstract p)),by simp [emitScoped,hit]⟩
+  | app _ _ f a =>
+    obtain ⟨⟨f,j⟩,hit⟩ := f
+    obtain ⟨⟨i,a⟩,got⟩ := a
+    exact ⟨(scopedApp f a,fromProducer (scopedApp f a)),by simp [emitScoped,hit,got]⟩
+
+theorem emitScopedCore_covers {e : Expr} (shape : ScopedCoreSyntax 0 e) :
+    ∃ s, emitScopedCore e = some s := by
+  obtain ⟨⟨p,k⟩,yes⟩ := scopedSyntax_emits shape
+  exact ⟨p.packet,by simp [emitScopedCore,yes]⟩
+
+#print axioms emitScopedCore_covers
+
+end Compositional
+
+
 end Yulang.Goal.Impl
