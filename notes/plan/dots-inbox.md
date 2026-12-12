@@ -2121,3 +2121,17 @@ C696 の `CandidateF` は独立監査を通った。所属は構文から独立�
 2. **v2 の証明は自由モジュールとして写して再利用してよい。** v2 の `goal-v2/` は書き換えない。
 
 **owner 質問なし。**
+
+## I-157（2026-12-13）v2 の完全性は、形ごとの認識器ではなく「全構文の正確な発行」と「区間つきの全域判定」で閉じる
+
+**I-155 を補う。目標・固定ファイル・方針は変えない。** 監督の監査（dots-main `d8d300164`、C789 終了後）: goal-v2 凍結 5 ファイルのハッシュ一致、`lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke` 成功、`leanchecker` exit 0、`main` = [propext, sorryAx, Quot.sound]、`Impl.infer` = [propext, Quot.sound]、`Impl.infer_sound : Sound Impl.infer` と `Impl.infer_principal_iff_complete` は標準 3 公理。記録は `notes/design/supervisor-audit-2026-12-13-c789/`。健全性が全入力で閉じ、主型性が完全性に帰着したのは良い。
+
+一方、C785〜C789 の完全性は「射影とリテラルとレコードだけの本体」「別名だけの let」「読める不変 scrutinee の case」のような**構文の形ごとの認識器**を足していく形になっている。この進め方は終わりが見えない（ラムダ本体での呼び出し、一般の値・計算の let、入れ子の case、捕捉を起点とする射影…）。v1 は「前処理＋候補の発行が全構文を被覆する」ことと「打ち切りのない全域判定 `totalDecision`」の組で閉じた。v2 も同じ構成で閉じること。
+
+1. **全構文の正確な発行。** C786 の `symbolicCaseCandidate_exact` と C789 の `infer_scopedLambda_exact` の形（`Typing Γ e t ↔ ∃ u, R.Instance u ∧ Subtype u t`）を、v2 の**全構文**（var・lit・lam・app・値 let・計算 let・record・field・ctor・payload を束縛する case）について一つの再帰的な発行関数で示す。形ごとの特別扱いは、一般の発行の特殊例として吸収してよいが、新しい形の認識器を増やさない。同じラムダ引数の読みは読みごとに正負の対を取り、入力側は要求の交差に集める（C787〜C789 の知見）。case の payload は中心（名前つきの未知）に束縛する（決定済み、I-155）。
+2. **区間つきの全域判定。** C787 の `primitiveSchemeDecision` の `none`（読めない比較・融合できない複合上限・型変数を含む複合上限）をなくし、発行される全スキームについて `decide s = true ↔ ∃ t, s.Instance t` を示す。v1 の `StageB.decideScheme`／`DotProbe.totalDecision`（`notes/design/astra-fresh-plan-2026-12-12/`、v1 の goal/ に取り込み済み）の飽和＋同一経路上の再訪による停止の方法を、不変区間・中心・型適用に拡張するのが第一候補。深さ・回数の上限は置かない。
+3. **`Impl.infer` = 発行 → 判定。** 1 と 2 から `Complete Impl.infer` を得て `main` を閉じる。
+4. **報告。** 各周で (a) 正確な発行が被覆する構文の一覧と残り、(b) 判定が `none` を返しうる場合の一覧と件数、(c) 凍結ハッシュ・ビルド・公理を載せる。C783 の指数的な展開（`4·2^d−3`）は正しさの後でよいが、判定の停止尺度に影響するなら報告する。
+5. **宣言の不整合。** C785 の「共変と宣言した引数が payload の関数の入力側に出る」例のように、宣言の向きと使われ方が食い違う入力も凍結 Spec では量化範囲に入る。これが完全性の証明の障害になったら、回避策を作り込まず、具体例と理由を報告する（固定ファイルは変えない）。
+
+**owner 質問なし。**
