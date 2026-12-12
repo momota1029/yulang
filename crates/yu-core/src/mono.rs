@@ -3,7 +3,7 @@
 //! of an entry in the original entry list.
 
 use num_bigint::BigInt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub mod assemble;
 pub mod client;
@@ -19,7 +19,7 @@ mod vm;
 
 /// Finite output of Fresh.Mono.Program.image, prior to relocation.
 /// Integer operands are decimal strings, labels are unsigned 64-bit numbers.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Image {
     pub code: Vec<(u64, Code)>,
     pub entries: Vec<Entry>,
@@ -38,13 +38,13 @@ pub struct Program {
     entries: Vec<Export>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Code {
     One(Instr),
     IfZero(Instr, Instr),
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Instr {
     Ret(Operand),
     Call(u64, Operand),
@@ -52,15 +52,15 @@ pub enum Instr {
     Chain(u64, u64, Operand),
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Operand {
     Input,
-    Const(#[serde(deserialize_with = "decimal")] BigInt),
+    Const(#[serde(deserialize_with = "decimal", serialize_with = "write_decimal")] BigInt),
     Pred,
 }
 
 /// Each variant names the input type followed by the output type.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Entry {
     IntInt(u64),
     IntBool(u64),
@@ -146,4 +146,8 @@ pub enum Scalar {
 fn decimal<'de, D: serde::Deserializer<'de>>(de: D) -> Result<BigInt, D::Error> {
     let digits = std::borrow::Cow::<'de, str>::deserialize(de)?;
     digits.parse().map_err(serde::de::Error::custom)
+}
+
+fn write_decimal<S: serde::Serializer>(n: &BigInt, out: S) -> Result<S::Ok, S::Error> {
+    out.collect_str(n)
 }

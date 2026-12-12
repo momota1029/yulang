@@ -1,0 +1,20 @@
+{
+  "definitions": {
+    "names": [17],
+    "captured": [],
+    "declarations": {
+      "17": {
+        "param": {"Plain": {"Hole": 7}},
+        "body": {"One": {"Ret": "Input"}}
+      }
+    }
+  },
+  "client": {
+    "captured": {},
+    "body": [
+      {"Invoke": [4, 17, {"Literal": {"Bit": true}}]},
+      {"Invoke": [5, 17, {"Literal": {"Num": "3"}}]}
+    ],
+    "result": 5
+  }
+}

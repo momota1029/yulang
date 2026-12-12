@@ -5,6 +5,27 @@
 Rust で型推論を行い、単相化したプログラムを返す。入力は `Link.Rec.Definitions` と
 `Link.Uses []` に対応する構文木で、Yulang のソーステキストからの変換は含まない。
 
+## 命令列を出力する
+
+リポジトリのルートから次を実行する。
+
+```sh
+cargo run --locked --quiet -p yu-core --example compile_mono < crates/yu-core/examples/identity.json
+```
+
+[入力例](examples/identity.json) は一つの恒等関数を真偽値と整数に適用する。
+[compile_mono](examples/compile_mono.rs) は関数群と呼び出し側を標準入力から一組読み、
+成功時に [Program.image](../../lean/Fresh/MonoImage.lean) に対応する JSON を標準出力に書く。
+
+```json
+{"code":[[17,{"One":{"Ret":"Input"}}]],"entries":[{"BoolBool":17},{"IntInt":17}]}
+```
+
+`code` は関数番号と型を消去した本体の組、`entries` は出現順の型付き入口である。
+整数リテラルは任意精度の十進文字列で渡す。出力には呼び出し側の式や捕捉した値は含まれない。
+Rust で読み戻すときは `Image` にデコードし、`Image::link` の後で各入口を実行できる。
+入力を解釈できない場合や型推論が失敗した場合は、命令列を出力せずに異常終了する。
+
 ## 関数群の推論
 
 [lower](src/recursive/lower.rs) は関数本体から区間制約、呼び出し辺、未解決の method と

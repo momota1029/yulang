@@ -66,7 +66,7 @@ enum Sample {
         assembly: Assembly,
         search: Search,
         output: Scalar,
-        image: Image,
+        image: serde_json::Value,
         cases: Vec<(usize, usize, Value, Outcome)>,
         runs: Vec<(usize, Outcome)>,
     },
@@ -131,6 +131,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .compile(search.client.clone())
             .map_err(|error| format!("source {images}: {error:?}"))?;
         assert_eq!(source.output, output, "source type {images}");
+        assert_eq!(
+            serde_json::to_value(source.image())?,
+            image,
+            "encoded image {images}"
+        );
+        let image: Image = serde_json::from_value(image)?;
         assert_eq!(source.image(), &image, "source image {images}");
         let direct = source
             .link()
