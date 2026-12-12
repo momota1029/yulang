@@ -9,6 +9,7 @@ use std::rc::Rc;
 pub mod arm;
 pub mod call;
 mod chain;
+pub mod field;
 pub mod infer;
 pub mod logic;
 pub mod nominal;
